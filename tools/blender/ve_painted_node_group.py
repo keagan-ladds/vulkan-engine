@@ -1064,15 +1064,45 @@ def material_mode(mat, alpha_used):
     return "Transparent" if blended else "Cutout"
 
 
-def merge_alpha(albedo_node, alpha_node, alpha_from_alpha_output):
+def image_file(img):
+    """The image's file on disk (absolute), or None. (Blender's glTF importer
+    packs the images it loads but keeps their filepath: the file counts.)"""
+    if img is None or not img.filepath:
+        return None
+    path = os.path.normpath(bpy.path.abspath(img.filepath, library=img.library))
+    return path if os.path.isfile(path) else None
+
+
+_FORMAT_EXT = {"PNG": ".png", "JPEG": ".jpg", "TARGA": ".tga", "TARGA_RAW": ".tga", "WEBP": ".webp", "BMP": ".bmp",
+               "OPEN_EXR": ".exr", "HDR": ".hdr", "TIFF": ".tif"}
+
+
+def unpack_image(img, assets_root):
+    """Writes a packed image that has no file on disk (embedded in a .glb or
+    the .blend) to <assets>/textures/<image name>.<ext>, its original bytes,
+    and points the image at it. Returns the file's absolute path."""
+    ext = os.path.splitext(img.filepath)[1].lower() if img.filepath else ""
+    ext = ext or _FORMAT_EXT.get(img.file_format, ".png")
+    name = bpy.path.clean_name(os.path.splitext(img.name)[0]) or "image"
+    path = os.path.join(assets_root, "textures", name + ext)
+    data = bytes(img.packed_file.data)
+    if not (os.path.isfile(path) and os.path.getsize(path) == len(data)):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(data)
+    img.filepath = path  # (stays packed; the file is what the engine loads)
+    return path
+
+
+def merge_alpha(albedo_node, alpha_node, alpha_from_alpha_output, src=None):
     """Writes <albedo>_rgba.png next to the albedo image: its RGB plus the alpha
     image's A (wired from its Alpha output) or R (from Color: a grey alpha
     map). The engine reads alpha from the albedo only. Rewritten only when a
     source is newer. Returns the written file's absolute path."""
     import numpy as np
     a_img, m_img = albedo_node.image, alpha_node.image
-    src = os.path.normpath(bpy.path.abspath(a_img.filepath, library=a_img.library))
-    msrc = os.path.normpath(bpy.path.abspath(m_img.filepath, library=m_img.library))
+    src = src or os.path.normpath(bpy.path.abspath(a_img.filepath, library=a_img.library))
+    msrc = image_file(m_img) or ""
     out = os.path.splitext(src)[0] + "_rgba.png"
     if os.path.isfile(out) and all(os.path.getmtime(out) >= os.path.getmtime(s) for s in (src, msrc) if os.path.isfile(s)):
         return out
@@ -1124,10 +1154,15 @@ def export_material(mat, assets_root):
         return s is not None and s.is_linked
 
     def relative(path):
-        rel = os.path.relpath(path, assets_root) if assets_root else path
+        try:
+            rel = os.path.relpath(path, assets_root) if assets_root else path
+        except ValueError:  # (another drive)
+            return None
         if rel.startswith(".."):
             return None
         return rel.replace("\\", "/")
+
+    files = {}  # image node name -> its file (absolute)
 
     def image_path(sock, what):
         if sock is None:
@@ -1140,10 +1175,14 @@ def export_material(mat, assets_root):
         if node.image is None:
             warnings.append(f"{what}: the image node has no image (ignored)")
             return None, node
-        if node.image.packed_file or not node.image.filepath:
-            warnings.append(f"{what}: '{node.image.name}' is packed / unsaved: save it as a file under assets/")
+        path = image_file(node.image)
+        if path is None and node.image.packed_file and assets_root:
+            path = unpack_image(node.image, assets_root)
+            warnings.append(f"{what}: '{node.image.name}' was packed (no file): written to {relative(path) or path}")
+        if path is None:
+            warnings.append(f"{what}: '{node.image.name}' has no file: save it as a file under assets/")
             return None, node
-        path = os.path.normpath(bpy.path.abspath(node.image.filepath, library=node.image.library))
+        files[node.name] = path
         rel = relative(path)
         if rel is None:
             warnings.append(f"{what}: {path} is outside the assets folder (absolute path written: not portable)")
@@ -1205,7 +1244,7 @@ def export_material(mat, assets_root):
                 warnings.append(f"Alpha: {os.path.basename(albedo)} is a JPEG: it has no alpha channel (use a PNG)")
         else:
             try:
-                merged = merge_alpha(albedo_node, src, out_sock.name == "Alpha")
+                merged = merge_alpha(albedo_node, src, out_sock.name == "Alpha", files.get(albedo_node.name))
                 albedo = relative(merged) or merged.replace("\\", "/")
                 warnings.append(f"Alpha: from {src.image.name}: merged into {os.path.basename(merged)} (the engine's albedo)")
             except (RuntimeError, OSError, ValueError) as e:
@@ -1387,15 +1426,23 @@ def _surface_shader(tree):
 
 
 def _channel_source(sock):
-    """(image node, channel index) when `sock` is fed by a Separate Color /
-    RGB node on an image's Color, else (None, None)."""
+    """(image node, channel index, factor) when `sock` is fed by a Separate
+    Color / RGB node on an image's Color, possibly through a Math Multiply by
+    a constant (how Blender's glTF importer applies roughnessFactor /
+    metallicFactor), else (None, None, None)."""
     node, out = _upstream(sock)
+    factor = 1.0
+    if node is not None and node.type == "MATH" and node.operation == "MULTIPLY":
+        a, b = node.inputs[0], node.inputs[1]
+        if a.is_linked != b.is_linked:
+            factor = (b if a.is_linked else a).default_value
+            node, out = _upstream(a if a.is_linked else b)
     if node is None or node.type not in ("SEPARATE_COLOR", "SEPRGB"):
-        return None, None
+        return None, None, None
     img, _ = _upstream(node.inputs[0])
     if img is None or img.type != "TEX_IMAGE":
-        return None, None
-    return img, list(node.outputs).index(out)
+        return None, None, None
+    return img, list(node.outputs).index(out), factor
 
 
 def convert_to_standard(mat):
@@ -1452,6 +1499,12 @@ def convert_to_standard(mat):
 
     carry("Base Color", "Base Color")
     carry("Alpha", "Alpha")
+    alpha_src, _ = _upstream(P("Alpha"))
+    if alpha_src is not None and alpha_src.type == "TEX_IMAGE" and getattr(mat, "ve_mode", "AUTO") == "AUTO" and hasattr(mat, "ve_mode"):
+        # A textured alpha is a cut-out shape (leaves, cards, fences). Importers
+        # mark glTF BLEND materials Blended, which Auto would export as Transparent.
+        mat.ve_mode = "CUTOUT"
+        notes.append("alpha comes from a texture: Mode set to Cutout (change it in the panel for glass-like blending)")
     # Roughness / metallic: the engine reads them from one ORM image (G, B).
     orm_img = None
     for name, channel in (("Roughness", 1), ("Metallic", 2)):
@@ -1459,10 +1512,10 @@ def convert_to_standard(mat):
         if not src.is_linked:
             G(name).default_value = src.default_value
             continue
-        img, ch = _channel_source(src)
+        img, ch, factor = _channel_source(src)
         if img is not None and ch == channel and (orm_img is None or orm_img == img):
             orm_img = img
-            G(name).default_value = 1.0
+            G(name).default_value = factor
         else:
             from_node, _ = _upstream(src)
             notes.append(f"{name}: wired from {from_node.name if from_node else '?'}, not an ORM image's "
