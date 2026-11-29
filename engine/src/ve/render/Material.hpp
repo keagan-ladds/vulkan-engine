@@ -89,6 +89,9 @@ public:
     /// Built on first use (or from creation, async) and cached; VK_NULL_HANDLE
     /// while it compiles in the background or if it failed: skip the draw.
     VkPipeline pipeline(PassKind kind);
+    /// The pipeline if it's built, without requesting it: safe on worker
+    /// threads recording in parallel (the main thread asked for it first).
+    VkPipeline readyPipeline(PassKind kind) const { return m_pipelines[static_cast<size_t>(kind)]; }
     /// Starts compiling the pipelines this shader will need (forward, and
     /// shadows if it casts them). Renderer::createShader does it already.
     void prewarm();

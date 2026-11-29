@@ -5,10 +5,13 @@
 //
 // Things that never move (building pieces, huts, props) cost nothing per
 // frame on the CPU once they are here: each one is an instance in an
-// InstanceGroup per (mesh, materials, castShadows), so the GPU culls them
-// (camera + directional cascades, Hi-Z occlusion) and draws each batch with
-// one indirect draw. Groups grow (2x, the instances move over) when full and
-// are released when empty.
+// InstanceGroup per (mesh, materials, castShadows, region), so the GPU culls
+// them (camera + directional cascades, Hi-Z occlusion) and draws each batch
+// with one indirect draw. Groups grow (2x, the instances move over) when full
+// and are released when empty. Regions (kRegionSize square, by the entry's
+// centre) keep each group in one part of the world: the group's bounds let
+// views that can't see the region skip it, and the opaque pass draws near
+// groups first, among the other opaque draws (Renderer::drawOpaque).
 //
 // The batcher is plain render data: SceneGatherer decides which renderers
 // are eligible (MeshRenderer::isStatic, active, visible, not skinned, no
@@ -62,10 +65,12 @@ public:
     Handle add(const Desc& desc); ///< may throw (instance buffer full: RendererSettings::maxInstances)
     void remove(Handle h);                                  ///< Removes an entry.
     void setTransform(Handle h, const glm::mat4& world);    ///< Moves an entry (re-uploads its instance).
-    /// Can `h` keep its entry with these fields (same batch)? Otherwise the
-    /// caller removes and adds it again.
+    /// Can `h` keep its entry with these fields at `world` (same batch, same
+    /// region)? Otherwise the caller removes and adds it again.
     bool matches(Handle h, const void* source, const Mesh* mesh, const std::vector<std::shared_ptr<Material>>& materials,
-                 bool castShadows) const;
+                 bool castShadows, const glm::mat4& world) const;
+    /// Side of the square regions static batches are split by (metres).
+    static constexpr float kRegionSize = 64.0f;
     void clear(); ///< drops every entry and group
     /// Hidden groups draw nothing (another scene is being rendered).
     void setHidden(bool hidden);
@@ -96,8 +101,8 @@ public:
     }
 
 private:
-    /// Batch key: mesh, resolved materials per slot, castShadows.
-    using Key = std::tuple<const Mesh*, std::vector<const Material*>, bool>;
+    /// Batch key: mesh, resolved materials per slot, castShadows, region (x, z).
+    using Key = std::tuple<const Mesh*, std::vector<const Material*>, bool, int, int>;
     struct Group {
         Key key;
         std::shared_ptr<Mesh> mesh;
@@ -106,6 +111,7 @@ private:
         std::shared_ptr<InstanceGroup> instances;
         std::vector<Handle> entryOfInstance; ///< InstanceGroup handle -> entry (kNone = free)
         uint32_t count = 0;
+        AABB bounds;              ///< of its entries (InstanceGroup::setBounds)
     };
     struct Entry {
         Group* group = nullptr; ///< null = free slot
@@ -118,7 +124,11 @@ private:
         bool large = false;      ///< in m_large instead of grid cells
     };
 
-    static Key makeKey(const Mesh* mesh, const std::vector<std::shared_ptr<Material>>& materials, bool castShadows);
+    static Key makeKey(const Mesh* mesh, const std::vector<std::shared_ptr<Material>>& materials, bool castShadows,
+                       const glm::ivec2& region);
+    /// The region an entry with this mesh at `world` belongs to.
+    static glm::ivec2 regionOf(const Mesh& mesh, const glm::mat4& world);
+    void refreshBounds(Group& g); ///< recomputes g.bounds from its entries
     Group& groupFor(const Desc& desc);
     void grow(Group& g);
     void releaseGroup(Group& g);

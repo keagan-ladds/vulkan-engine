@@ -75,6 +75,19 @@ struct CompileStatus {
 };
 
 
+class Mesh;
+
+/// What a run of draw calls has bound so far (pipeline, mesh buffers), so
+/// draws recorded by different code (items, instance batches) skip rebinding.
+struct DrawState {
+    VkPipeline pipeline = VK_NULL_HANDLE; ///< Bound graphics pipeline.
+    const Mesh* mesh = nullptr;           ///< Mesh whose vertex / index buffers are bound.
+    /// Recording on a worker thread: pipelines are only looked up (never
+    /// requested), and the draw counters go to `stats` (merged later).
+    bool worker = false;
+    RenderStats* stats = nullptr; ///< where draw counts go (null: the frame's)
+};
+
 class Renderer;
 class Window;
 class Scene;
@@ -266,6 +279,24 @@ public:
     /// Used by the built-in passes; handy for custom geometry passes too.
     void drawItems(RenderContext& ctx, const std::vector<uint32_t>& indices, PassKind kind,
                    uint32_t viewIndex = 0, uint32_t lightIndex = 0, uint32_t flags = 0);
+    /// Draws one item (skipped if it doesn't belong in `kind`, e.g. a non-caster in a shadow pass).
+    /// @param state what's bound so far (shared across a run of draws).
+    void drawItem(RenderContext& ctx, const DrawItem& item, PassKind kind, uint32_t viewIndex, uint32_t lightIndex, uint32_t flags,
+                  DrawState& state);
+    /// A secondary command buffer for recording part of a pass on another
+    /// thread, begun (one-time submit, may contain whole rendering instances).
+    /// `index` picks its command pool: never record two buffers with the
+    /// same index at the same time. Valid until this frame slot comes round
+    /// again; run it from the pass with vkCmdExecuteCommands.
+    VkCommandBuffer beginSecondary(uint32_t frameSlot, uint32_t index);
+    /// Whether passes may record in parallel (RendererSettings::parallelRecording, VE_PARALLEL_RECORDING=0 turns it off).
+    bool parallelRecording() const;
+    /// The opaque pass's draws: the camera's opaque items and the instance
+    /// batches merged in one order: render queue, then nearest first in
+    /// distance bands (8, 16, 32 m...), then by pipeline within a band. Near
+    /// buildings (static batches) and near terrain occlude what's behind them
+    /// whichever path draws them.
+    void drawOpaque(RenderContext& ctx);
 
     // --- Engine internal ------------------------------------------------------------
     /// Builds a material shader's pipeline for one pass kind (thread-safe; requestPipeline schedules it).
@@ -349,6 +380,8 @@ private:
         VkQueryPool timestamps = VK_NULL_HANDLE;   ///< GPU pass timing
         std::vector<RenderPass*> timedPasses;      ///< which pass each query pair belongs to
         bool timestampsWritten = false;
+        std::vector<VkCommandPool> workerPools;    ///< beginSecondary: one pool (and buffer) per index
+        std::vector<VkCommandBuffer> workerCmds;
     };
     static constexpr uint32_t kMaxTimestamps = 128;
     float m_timestampPeriodNs = 0.0f;
@@ -453,6 +486,17 @@ private:
     std::shared_ptr<Texture> m_white, m_black, m_flatNormal;
     std::shared_ptr<StandardMaterial> m_fallbackMaterial; ///< used when a MeshRenderer has no material
     std::unique_ptr<InstanceSystem> m_instances;
+    /// drawOpaque scratch: one entry per item / instance batch, sorted (reused every frame).
+    struct OpaqueDraw {
+        int queue;
+        int band;
+        const Shader* shader;
+        float distance;
+        uint32_t index; ///< item index, or instance batch
+        bool batch;
+    };
+    std::vector<OpaqueDraw> m_opaqueOrder;
+    std::vector<InstanceSystem::ForwardBatch> m_forwardScratch;
     std::vector<ShadowCaster*> m_shadowCasters;
 };
 

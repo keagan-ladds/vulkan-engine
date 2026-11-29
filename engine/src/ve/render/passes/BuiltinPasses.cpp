@@ -261,8 +261,7 @@ void OpaquePass::execute(RenderContext& ctx)
     // Mesh pipelines render to SceneColor + SceneNormal (cleared to 0 = "no surface").
     ctx.beginRendering({{r.sceneColor(), true, clearColor}, {r.sceneNormal(), true, glm::vec4(0.0f)}},
                        {r.sceneDepth(), true, 0.0f});
-    r.drawItems(ctx, ctx.frame->opaque, PassKind::Forward);
-    r.instances().draw(ctx, /*camera view*/ 0, PassKind::Forward, 0);
+    r.drawOpaque(ctx); // items and instance batches, nearest first
     ctx.endRendering();
 }
 

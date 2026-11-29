@@ -149,6 +149,7 @@ void Renderer::shutdown()
         vkDestroyFence(dev, s.inFlight, nullptr);
         vkDestroySemaphore(dev, s.imageAvailable, nullptr);
         vkDestroyCommandPool(dev, s.pool, nullptr);
+        for (VkCommandPool p : s.workerPools) vkDestroyCommandPool(dev, p, nullptr);
     }
     vkDestroyPipelineLayout(dev, m_pipelineLayout, nullptr);
     vkDestroyDescriptorPool(dev, m_globalPool, nullptr);
@@ -759,41 +760,116 @@ void Renderer::bindGlobalSets(VkCommandBuffer cmd)
 // Drawing
 // -----------------------------------------------------------------------------
 
+VkCommandBuffer Renderer::beginSecondary(uint32_t frameSlot, uint32_t index)
+{
+    FrameSlot& slot = m_slots[frameSlot];
+    VkDevice dev = m_device.handle();
+    while (slot.workerPools.size() <= index) {
+        VkCommandPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
+        poolInfo.queueFamilyIndex = m_device.graphicsFamily();
+        VkCommandPool pool = VK_NULL_HANDLE;
+        VK_CHECK(vkCreateCommandPool(dev, &poolInfo, nullptr, &pool));
+        VkCommandBufferAllocateInfo alloc{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+        alloc.commandPool = pool;
+        alloc.level = VK_COMMAND_BUFFER_LEVEL_SECONDARY;
+        alloc.commandBufferCount = 1;
+        VkCommandBuffer cb = VK_NULL_HANDLE;
+        VK_CHECK(vkAllocateCommandBuffers(dev, &alloc, &cb));
+        slot.workerPools.push_back(pool);
+        slot.workerCmds.push_back(cb);
+    }
+    VkCommandBuffer cb = slot.workerCmds[index];
+    VkCommandBufferInheritanceInfo inherit{VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_INFO};
+    VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+    begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    begin.pInheritanceInfo = &inherit;
+    VK_CHECK(vkBeginCommandBuffer(cb, &begin));
+    return cb;
+}
+
+bool Renderer::parallelRecording() const
+{
+    static const bool envOff = [] {
+        const char* e = std::getenv("VE_PARALLEL_RECORDING");
+        return e && e[0] == '0';
+    }();
+    return m_settings.parallelRecording && !envOff;
+}
+
 void Renderer::drawItems(RenderContext& ctx, const std::vector<uint32_t>& indices, PassKind kind,
                          uint32_t viewIndex, uint32_t lightIndex, uint32_t flags)
 {
+    DrawState state;
+    for (uint32_t idx : indices) drawItem(ctx, m_frame.items[idx], kind, viewIndex, lightIndex, flags, state);
+}
+
+void Renderer::drawItem(RenderContext& ctx, const DrawItem& item, PassKind kind, uint32_t viewIndex, uint32_t lightIndex,
+                        uint32_t flags, DrawState& state)
+{
     VkCommandBuffer cmd = ctx.cmd;
-    VkPipeline boundPipeline = VK_NULL_HANDLE;
-    const Mesh* boundMesh = nullptr;
     const bool shadow = kind != PassKind::Forward;
+    Shader& shader = item.material->shader();
+    if (shadow && (!shader.desc().castShadows || !item.castShadows)) return;
 
-    for (uint32_t idx : indices) {
-        const DrawItem& item = m_frame.items[idx];
-        Shader& shader = item.material->shader();
-        if (shadow && (!shader.desc().castShadows || !item.castShadows)) continue;
+    VkPipeline p = state.worker ? shader.readyPipeline(kind) : shader.pipeline(kind);
+    if (!p) return; // (still compiling)
+    if (p != state.pipeline) {
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p);
+        state.pipeline = p;
+    }
+    if (item.mesh != state.mesh) {
+        item.mesh->bind(cmd);
+        state.mesh = item.mesh;
+    }
+    DrawPush push{};
+    push.model = item.world;
+    push.materialIndex = item.material->gpuIndex();
+    push.viewIndex = viewIndex;
+    push.lightIndex = lightIndex;
+    push.flags = flags;
+    vkCmdPushConstants(cmd, m_pipelineLayout, VK_SHADER_STAGE_ALL, 0, sizeof(DrawPush), &push);
+    vkCmdDrawIndexed(cmd, item.submesh->indexCount, 1, item.submesh->firstIndex, 0, 0);
 
-        VkPipeline p = shader.pipeline(kind);
-        if (!p) continue; // (still compiling)
-        if (p != boundPipeline) {
-            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p);
-            boundPipeline = p;
-        }
-        if (item.mesh != boundMesh) {
-            item.mesh->bind(cmd);
-            boundMesh = item.mesh;
-        }
-        DrawPush push{};
-        push.model = item.world;
-        push.materialIndex = item.material->gpuIndex();
-        push.viewIndex = viewIndex;
-        push.lightIndex = lightIndex;
-        push.flags = flags;
-        vkCmdPushConstants(cmd, m_pipelineLayout, VK_SHADER_STAGE_ALL, 0, sizeof(DrawPush), &push);
-        vkCmdDrawIndexed(cmd, item.submesh->indexCount, 1, item.submesh->firstIndex, 0, 0);
+    RenderStats& stats = state.stats ? *state.stats : m_frame.stats;
+    if (shadow) ++stats.shadowDrawCalls;
+    else ++stats.drawCalls;
+    stats.triangles += item.submesh->indexCount / 3;
+}
 
-        if (shadow) ++m_frame.stats.shadowDrawCalls;
-        else ++m_frame.stats.drawCalls;
-        m_frame.stats.triangles += item.submesh->indexCount / 3;
+namespace {
+// Distance bands for the opaque order: 0 within 8 m, then doubling (8-16, 16-32...).
+int distanceBand(float d)
+{
+    if (d < 8.0f) return 0;
+    if (d >= 1e20f) return 1000; // anywhere (instance groups without bounds): after everything placed
+    return std::min(30, int(std::log2(d / 8.0f)) + 1);
+}
+} // namespace
+
+void Renderer::drawOpaque(RenderContext& ctx)
+{
+    std::vector<OpaqueDraw>& order = m_opaqueOrder;
+    order.clear();
+    for (uint32_t idx : m_frame.opaque) {
+        const DrawItem& it = m_frame.items[idx];
+        const Shader* shader = &it.material->shader();
+        order.push_back({int(shader->desc().queue), distanceBand(it.distance), shader, it.distance, idx, false});
+    }
+    m_forwardScratch.clear();
+    m_instances->forwardBatches(m_frame.camera, m_forwardScratch);
+    for (const InstanceSystem::ForwardBatch& b : m_forwardScratch)
+        order.push_back({b.queue, distanceBand(b.distance), b.shader, b.distance, b.batch, true});
+    // Queue, then near bands first, then pipeline (fewer binds), then nearest first.
+    std::sort(order.begin(), order.end(), [](const OpaqueDraw& a, const OpaqueDraw& b) {
+        if (a.queue != b.queue) return a.queue < b.queue;
+        if (a.band != b.band) return a.band < b.band;
+        if (a.shader != b.shader) return a.shader < b.shader;
+        return a.distance < b.distance;
+    });
+    DrawState state;
+    for (const OpaqueDraw& d : order) {
+        if (d.batch) m_instances->drawBatch(ctx, /*camera view*/ 0, PassKind::Forward, 0, d.index, state);
+        else drawItem(ctx, m_frame.items[d.index], PassKind::Forward, 0, 0, 0, state);
     }
 }
 
@@ -1000,6 +1076,7 @@ void Renderer::uploadFrameData(FrameSlot& slot, uint32_t slotIndex)
 void Renderer::recordFrame(FrameSlot& slot, uint32_t slotIndex, uint32_t imageIndex, bool photo, bool offscreen)
 {
     VK_CHECK(vkResetCommandPool(m_device.handle(), slot.pool, 0));
+    for (VkCommandPool p : slot.workerPools) VK_CHECK(vkResetCommandPool(m_device.handle(), p, 0));
     VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
     begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     VK_CHECK(vkBeginCommandBuffer(slot.cmd, &begin));

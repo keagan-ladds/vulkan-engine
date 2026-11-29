@@ -77,6 +77,9 @@ struct RendererSettings {
     /// one every frame. Off = every MeshRenderer takes the per-frame path
     /// (A/B comparisons; F1 > Instance culling).
     bool staticBatching = true;
+    /// Record heavy passes (shadow views) on worker threads into secondary
+    /// command buffers when there's enough to draw (env VE_PARALLEL_RECORDING=0: off).
+    bool parallelRecording = true;
     // --- Anti-aliasing ---
     /// Temporal AA: the camera jitters by a sub-pixel offset every frame and
     /// TemporalAAPass blends each frame into a reprojected history. Smooths
