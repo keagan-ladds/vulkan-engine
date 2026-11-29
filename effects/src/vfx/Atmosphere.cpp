@@ -155,6 +155,10 @@ void AtmospherePass::setup(ve::RenderGraph& g)
     ve::Renderer& r = renderer();
     m_lut = g.createTexture("SkyViewLUT", {.format = VK_FORMAT_R16G16B16A16_SFLOAT, .width = 192, .height = 108});
     m_clouds = g.createTexture("CloudBuffer", {.format = VK_FORMAT_R16G16B16A16_SFLOAT, .scale = 0.5f});
+    m_cloudHistory.setup(r, g, "Cloud", 0.5f);
+    m_cloudHistory.reprojection = TemporalAccumulator::Reprojection::Distant;
+    m_cloudHistory.blend = 0.12f;
+    m_cloudHistory.clipGamma = 1.25f;
 
     m_lutPipeline = r.createFullscreenPipeline({.fragment = "sky_lut.frag", .colorFormats = {VK_FORMAT_R16G16B16A16_SFLOAT}});
     m_cloudPipeline = r.createFullscreenPipeline({.fragment = "clouds.frag", .colorFormats = {VK_FORMAT_R16G16B16A16_SFLOAT}});
@@ -262,6 +266,8 @@ void AtmospherePass::declare(ve::PassBuilder& b)
     ve::Renderer& r = renderer();
     b.use(m_lut, ve::Access::ColorAttachment);
     b.use(m_clouds, ve::Access::ColorAttachment);
+    m_cloudHistory.enabled = temporalClouds && clouds;
+    m_cloudHistory.declare(b);
     b.use(r.sceneDepth(), ve::Access::Sampled);
     b.use(r.sceneDepth(), ve::Access::DepthRead);
     b.use(r.sceneColor(), ve::Access::ColorAttachment);
@@ -288,7 +294,7 @@ void AtmospherePass::execute(ve::RenderContext& ctx)
         }
         CloudPush p{};
         p.layer = {cloudBottom, cloudTop, coverage, cloudDensity};
-        p.shape = {baseScale, detailScale, detailStrength, static_cast<float>(cloudSteps)};
+        p.shape = {baseScale, detailScale, detailStrength, static_cast<float>(temporalClouds ? temporalCloudSteps : cloudSteps)};
         p.sunColor = glm::vec4(cloudLight, static_cast<float>(cloudLightSteps));
         p.ambient = glm::vec4(m_ambientSky + nightAmbient * night * 2.0f, cloudForwardScattering);
         p.wind = m_windOffset;
@@ -301,6 +307,8 @@ void AtmospherePass::execute(ve::RenderContext& ctx)
     }
     ctx.endRendering();
     g.transition(ctx.cmd, m_clouds, ve::Access::Sampled);
+    // Over frames: the noise of few steps averages out (the raw buffer when off).
+    const ve::TextureId cloudTex = m_cloudHistory.resolve(ctx, m_clouds);
 
     // 3. Sky into SceneColor (only where depth == far plane).
     ve::DepthTarget depth;
@@ -316,7 +324,7 @@ void AtmospherePass::execute(ve::RenderContext& ctx)
     }
     p.night = glm::vec4(starBrightness * night, night, 0, 0);
     p.skyLut = lutIndex;
-    p.clouds = g.sampled(m_clouds);
+    p.clouds = g.sampled(cloudTex);
     ctx.bindPipeline(m_skyPipeline);
     ctx.push(p);
     ctx.drawFullscreen();
@@ -344,7 +352,9 @@ void AtmospherePass::onGui()
     ImGui::SliderFloat("Size", &baseScale, 1000.0f, 30000.0f);
     ImGui::SliderFloat("Detail strength", &detailStrength, 0.0f, 1.0f);
     ImGui::SliderFloat2("Wind", &windVelocity.x, -50.0f, 50.0f);
-    ImGui::SliderInt("Steps", &cloudSteps, 8, 128);
+    ImGui::Checkbox("Temporal (accumulate over frames)", &temporalClouds);
+    if (temporalClouds) ImGui::SliderInt("Steps per frame", &temporalCloudSteps, 4, 64);
+    else ImGui::SliderInt("Steps", &cloudSteps, 8, 128);
     ImGui::SliderInt("Light steps", &cloudLightSteps, 1, 12);
 }
 

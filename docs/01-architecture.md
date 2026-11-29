@@ -390,13 +390,13 @@ Default pass list:
 | Shadow | `ShadowPass` (cascades + point cubes; instanced draws in cascades) | engine |
 | Opaque | `OpaquePass` (clears, draws Opaque/AlphaTest queues) | engine |
 | Opaque (10) | `GrassPass` *(per grass layer, added by the game)*: GPU-placed clumps per visible tile | engine (world) |
-| Sky | `AtmospherePass` (sky LUT → half-res clouds → sky where depth == far) | effects |
+| Sky | `AtmospherePass` (sky LUT → half-res clouds, accumulated over frames → sky where depth == far) | effects |
 | AfterOpaque (0) | `ScreenSpaceGIPass` *(opt-in)*: half-res bounce + AO → `scene * ao + bounce` | effects |
 | AfterOpaque (10) | `ScreenSpaceReflectionsPass` *(opt-in)*: half-res trace → premultiplied blend | effects |
 | Transparent (0) | `TransparentPass` (sorted back-to-front; water) | engine |
 | Transparent (9) | `FirePass` | effects |
 | Transparent (10) | `ParticlePass` | effects |
-| Transparent (50) | `VolumetricFogPass` (half-res raymarch → upsample+blend), placed after transparents so water/particles are fogged | effects |
+| Transparent (50) | `VolumetricFogPass` (half-res raymarch, accumulated over frames → upsample+blend), placed after transparents so water/particles are fogged | effects |
 | PostProcess (-10) | `DepthOfFieldPass` *(opt-in)*: half-res prep → gather → blend by CoC | effects |
 | PostProcess | `BloomPass` | effects |
 | Composite | `CompositePass` (exposure + ACES tonemap + grading → Backbuffer) | engine |
@@ -1156,7 +1156,11 @@ Optional add-ons built only on public engine APIs:
 
 - `AtmospherePass`: analytic single-scattering sky (Rayleigh + Mie, tuned for
   warm sunsets), a sun disk, and volumetric clouds raymarched through a slab
-  using a CPU-generated 3D Perlin-Worley noise texture. It also sets the
+  using a CPU-generated 3D Perlin-Worley noise texture. With `temporalClouds`
+  (default) the clouds take 14 steps per frame at a different ray offset each
+  frame and a `TemporalAccumulator` averages them; it reprojects by view
+  direction only (the clouds are kilometres away), so moving and turning keep
+  the history. It also sets the
   hemispherical ambient light in frame globals from the sun elevation. The ground
   term reports its sunlit-bounce share (`Environment::groundSunFraction`, i.e.
   `ambientGround.w`), and `veAmbient` scales that share by the sun shadow
@@ -1170,8 +1174,15 @@ Optional add-ons built only on public engine APIs:
   whose sphere the ray actually crosses. Ambient light is the sky averaged over
   the hemisphere (not the view direction, so fog doesn't glow toward a hidden
   sunset). Beyond the last cascade, sun visibility is the average seen in the
-  last cascade along that ray. A 4×4 ordered (Bayer) jitter is used,
-  and a matching 4-tap box upsample blends the result over SceneColor.
+  last cascade along that ray. With `temporal` (default) it takes 12 steps
+  per frame with a per-frame jitter, accumulated over frames
+  (`TemporalAccumulator`: surfaces by their world position, sky pixels by
+  view direction) and upsampled bilinearly. Without it: `steps` with a 4×4
+  ordered (Bayer) jitter and a matching 4-tap box upsample.
+- `TemporalAccumulator` (SSGI, SSR, clouds, fog): reprojects last frame's
+  result, rejects it where the surface changed, clips it to the current 3×3
+  neighbourhood and blends; drops the history after a camera jump
+  (`cutDistance`).
 - `BloomPass`: threshold + progressive downsample/upsample chain added back into SceneColor.
 - **Screen-space passes (opt-in; not added by `addDefaultEffects`).** They read
   the thin G-buffer `SceneNormal` (§5.4). SSGI and SSR share

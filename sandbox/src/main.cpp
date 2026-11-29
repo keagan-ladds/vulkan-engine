@@ -243,6 +243,8 @@ void buildEffects(ve::Engine& engine)
     fx.fog->density = 0.005f;
     fx.fog->heightFalloff = 0.06f;
     fx.bloom->intensity = 0.05f;
+    // SAVANNA_TEMPORAL=0: clouds and fog without accumulation over frames (all their steps every frame; comparisons).
+    if (!ve::env::flag("SAVANNA_TEMPORAL", true)) fx.atmosphere->temporalClouds = fx.fog->temporal = false;
     // Optional screen-space passes (toggle each in the F1 render-pass list).
     // SAVANNA_SSFX=0 starts with SSGI/SSR off (SAVANNA_SSGI=0 / SAVANNA_SSR=0 for one); SAVANNA_DOF=1 starts with depth of field on.
     const bool ssfx = ve::env::flag("SAVANNA_SSFX", true);

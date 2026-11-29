@@ -17,6 +17,7 @@ layout(push_constant) uniform Push {
     uint depthTex;
     uint skyLut;
     uint noiseTex;  // 3D noise (VE_INVALID = procedural fallback)
+    uint temporal;  // 1: the jitter changes every frame (accumulated by vfx::TemporalAccumulator)
 } pc;
 
 layout(location = 0) in vec2 inUV;
@@ -54,9 +55,11 @@ void main()
     }
 
     int steps = int(pc.scatter.z);
-    // Ordered 4x4 Bayer jitter: every 4x4 block covers all 16 offsets, and
-    // fog_apply's blur averages exactly such a block, so the dither vanishes.
-    float jitter = veBayer4(ivec2(gl_FragCoord.xy));
+    // Temporal: a different offset every frame, averaged over frames.
+    // Otherwise an ordered 4x4 Bayer jitter: every 4x4 block covers all 16
+    // offsets, and fog_apply's blur averages exactly such a block.
+    float jitter = pc.temporal != 0u ? veInterleavedGradientNoise(gl_FragCoord.xy + float(int(frame.time.z) % 64) * 5.588238)
+                                     : veBayer4(ivec2(gl_FragCoord.xy));
     vec3 sunDir = VFX_SUN.xyz;
     float phase = vfxPhaseHG(dot(rd, sunDir), pc.scatter.x);
     vec3 sunLight = pc.sunColor.rgb * phase * pc.sunColor.w;

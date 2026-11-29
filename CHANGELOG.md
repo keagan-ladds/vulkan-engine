@@ -37,6 +37,14 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   rebuilds Z and gives the same result for uncooked maps.
 
 ### Changed
+- **Clouds and fog accumulate over frames.** `AtmospherePass::temporalClouds`
+  (14 steps per frame instead of 40) and `VolumetricFogPass::temporal` (12
+  instead of 24, per-frame jitter, a sharper bilinear upsample instead of the
+  4x4 blur) average their noise with a `TemporalAccumulator`, which now also
+  reprojects sky pixels / distant things by view direction
+  (`TemporalAccumulator::reprojection`) and drops its history after a camera
+  jump (`cutDistance`). Turn them off to get the old look (sandbox:
+  `SAVANNA_TEMPORAL=0`).
 - **World edits rebuild after the drag, not during it.** Dragging a stamp,
   mask, road, exclusion or a field in the editor no longer rebuilds terrain,
   foliage and grass every few frames: they rebuild once it's released (plus

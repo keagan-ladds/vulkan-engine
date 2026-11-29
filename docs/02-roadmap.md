@@ -403,8 +403,9 @@ Ordered roughly by how much they'll bite while building a game.
 
 1. **Motion vectors cover moving objects, not vertex animation.** Wind-blown
    foliage and grass rely on TAA's neighbourhood clipping and get slightly
-   softer. Clouds and fog still blur their own dither instead of
-   reprojecting it.
+   softer. (Clouds and fog now accumulate their noise over frames, with
+   ghosting kept down by neighbourhood clipping; thin moving things in front
+   of bright fog are the worst case.)
 2. **Material params are positional** (slot indices, no reflection). Each
    shader documents its layout in a comment. A SPIR-V reflection layer could
    add named parameters.
@@ -433,7 +434,7 @@ Ordered roughly by how much they'll bite while building a game.
   loop as a fallback
 - [x] Temporal AA (`RendererSettings::temporalAA`): Halton jitter, camera
   reprojection from depth, Catmull-Rom history, YCoCg variance clipping
-- [ ] Temporal reprojection for fog/clouds (fewer steps)
+- [x] Temporal reprojection for fog / clouds: fewer steps per frame (clouds 40 -> 14, fog 24 -> 12) accumulated by `TemporalAccumulator` (sky by view direction, history dropped on camera jumps); `temporalClouds` / `temporal` switch it off
 - [ ] Multithreaded scene gathering / command recording
 - [x] Procedural fire (effects: `vfx::Fire` + `FirePass`; noise flames, coal bed, flicker for lights). Savanna: campfire and torches use it
 - [x] Heat haze above fires (`Fire::haze`: copy of the screen around the fires, noise offsets, depth-aware)
