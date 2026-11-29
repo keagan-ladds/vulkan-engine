@@ -141,7 +141,14 @@ void ShadowPass::execute(RenderContext& ctx)
         ViewJob& job = m_jobs[m_jobCount];
         job.view = &sv;
         job.items.clear();
-        for (uint32_t i : sv.point ? m_lightCasters : m_casters) {
+        // Cascades: culled where they're recorded (on a worker, in parallel).
+        job.cullLater = !sv.point;
+        if (job.cullLater) {
+            totalItems += m_casters.size();
+            ++m_jobCount;
+            continue;
+        }
+        for (uint32_t i : m_lightCasters) {
             // Batched statics: their instance groups draw them into cascades (below).
             if (!sv.point && frame.items[i].instanced) continue;
             if (sv.frustum.intersects(frame.items[i].bounds)) job.items.push_back(i);
@@ -196,10 +203,14 @@ void ShadowPass::execute(RenderContext& ctx)
         return;
     }
     // Workers only look pipelines up: ask for every one they could need now.
+    bool anyCascade = false;
     for (size_t j = 0; j < m_jobCount; ++j) {
-        const PassKind kind = m_jobs[j].view->point ? PassKind::ShadowPoint : PassKind::ShadowDirectional;
-        for (uint32_t i : m_jobs[j].items) frame.items[i].material->shader().pipeline(kind);
+        anyCascade |= m_jobs[j].cullLater;
+        if (m_jobs[j].cullLater) continue;
+        for (uint32_t i : m_jobs[j].items) frame.items[i].material->shader().pipeline(PassKind::ShadowPoint);
     }
+    if (anyCascade)
+        for (uint32_t i : m_casters) frame.items[i].material->shader().pipeline(PassKind::ShadowDirectional);
     r.instances().requestPipelines(PassKind::ShadowDirectional);
     for (size_t j = 0; j < m_jobCount; ++j) {
         m_jobs[j].cmd = r.beginSecondary(ctx.frameSlot, uint32_t(j));
@@ -235,6 +246,13 @@ void ShadowPass::recordView(RenderContext& ctx, ViewJob& job, bool worker)
     Renderer& r = renderer();
     const RendererSettings& s = r.settings();
     const ShadowView& sv = *job.view;
+    if (job.cullLater) {
+        // A cascade's casters in its box (batched statics: their instance groups draw them).
+        job.items.clear();
+        const auto& items = ctx.frame->items;
+        for (uint32_t i : m_casters)
+            if (!items[i].instanced && sv.frustum.intersects(items[i].bounds)) job.items.push_back(i);
+    }
     DepthTarget depth;
     depth.texture = sv.point ? r.pointShadowMap() : r.dirShadowMap();
     depth.clear = true;

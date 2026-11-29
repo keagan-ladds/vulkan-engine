@@ -54,10 +54,12 @@ private:
     struct ViewJob {
         const ShadowView* view = nullptr;
         std::vector<uint32_t> items;      ///< casters in the view (reused between frames)
+        bool cullLater = false;           ///< a cascade: items are culled where it's recorded (worker)
         VkCommandBuffer cmd = VK_NULL_HANDLE; ///< parallel: its secondary command buffer
         RenderStats stats;                ///< parallel: its draw counts (merged after)
     };
-    /// Records one view: begin rendering, items, instance batches, (casters), end.
+    /// Records one view: (cull a cascade's casters,) begin rendering, items,
+    /// instance batches, (other casters), end.
     void recordView(RenderContext& ctx, ViewJob& job, bool worker);
 
     std::vector<uint32_t> m_casters;      ///< this frame's shadow-casting items
