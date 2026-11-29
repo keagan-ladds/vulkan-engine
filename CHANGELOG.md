@@ -84,6 +84,16 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **Prefab overrides and propagation.** Scene files store a prefab instance
+  as the prefab path, its transform and its overrides (what it changes), and
+  loading builds it from the prefab as it is now: editing a prefab changes
+  every instance except where it overrides that. Editor inspector: override
+  count, Apply (write the instance to the prefab, every instance follows),
+  Revert, Unpack; instances in blue in the hierarchy; Save as prefab links
+  the object. Prefab files gain part ids (`"pid"`, version 2; older files and
+  scenes with full copies keep loading and are upgraded when saved).
+  `prefab::overridesOf / applyOverrides / applyToPrefab / revert / unpack /
+  expand`, `GameObject::prefabPart`.
 - **Multiplayer mechanisms (N2 / N3, engine side).** All generic: the game
   keeps every rule (docs/decisions.md D38, conventions "Multiplayer-ready
   gameplay").

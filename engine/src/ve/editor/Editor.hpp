@@ -128,6 +128,8 @@ private:
 
     /// EditorInspector.cpp: the inspector panel.
     void drawInspector();
+    /// The inspector's Prefab section for the instance `root` that the selection belongs to (Apply / Revert / Unpack).
+    void drawPrefabSection(GameObject& root, const GameObject& selection);
     /// owner: the object being edited (undo); null for asset files (no undo: Revert).
     bool drawField(const FieldInfo& field, void* object, GameObject* owner);
 
@@ -228,6 +230,9 @@ private:
     char m_saveAsBuffer[256] = "scenes/untitled.json";
     bool m_openSaveAs = false;
     char m_prefabBuffer[256] = "prefabs/object.prefab";
+    uint64_t m_overridesOf = 0;     ///< instance root whose override count is cached
+    size_t m_overrideCount = 0;     ///< its overrides (prefab::countOverrides)
+    float m_overridesAge = 1e9f;    ///< seconds since counted (diffing serializes the instance: not every frame)
     bool m_openSavePrefab = false;
     bool m_snapToPoints = true; ///< moving an object with SnapPoints snaps it to others nearby
     std::map<std::string, std::vector<std::string>> m_assetLists; ///< listAssets() by extensions

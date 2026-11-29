@@ -19,6 +19,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
+#include <functional>
 #include <fstream>
 #include <string>
 
@@ -268,6 +269,97 @@ void EditorTest::update(float)
         }
         m_markers.reset();
         std::filesystem::remove(std::filesystem::temp_directory_path() / "ve_editortest_markers.gltf");
+    }
+    if (m_frame == 687) {
+        // Prefab overrides and propagation: two instances, each changing something;
+        // the prefab changes (Apply from a third); each keeps its own changes and
+        // gets the rest. Then the compact scene form, Revert, and a legacy
+        // full-copy instance adopting part ids.
+        const std::string path = (std::filesystem::temp_directory_path() / "ve_editortest_lamp.prefab").string();
+        ve::GameObject& src = s.spawn("Lamp post");
+        src.persistent = true;
+        auto addChild = [&](ve::GameObject& parent, const char* name, glm::vec3 at) -> ve::GameObject& {
+            ve::GameObject& c = s.spawn(name);
+            c.persistent = true;
+            c.setParent(&parent, false);
+            c.transform().setLocalPosition(at);
+            return c;
+        };
+        ve::GameObject& lampSrc = addChild(src, "Lamp", {0, 3, 0});
+        auto& light = lampSrc.addComponent<ve::PointLight>();
+        light.persistent = true;
+        light.intensity = 3.0f;
+        addChild(src, "Post", {0, 1, 0});
+        const bool saved = ve::prefab::save(src, path);
+        src.destroy();
+        ve::prefab::clearCache();
+        ve::GameObject* a = ve::prefab::instantiate(s, path, {40, 0, 40});
+        ve::GameObject* b = ve::prefab::instantiate(s, path, {44, 0, 40});
+        ve::GameObject* c = ve::prefab::instantiate(s, path, {48, 0, 40});
+        auto child = [](ve::GameObject* o, const char* name) -> ve::GameObject* {
+            if (!o) return nullptr;
+            for (ve::Transform* t : o->transform().children())
+                if (t->gameObject().name() == name && !t->gameObject().isDestroyed()) return &t->gameObject();
+            return nullptr;
+        };
+        auto lampOf = [&](ve::GameObject* o) { ve::GameObject* l = child(o, "Lamp"); return l ? l->getComponent<ve::PointLight>() : nullptr; };
+        if (!a || !b || !c || !lampOf(a)) {
+            log("prefab overrides: NO (instances: " + std::string(a && b && c ? "yes" : "NO") + ")");
+        } else {
+            const uint64_t aLampId = child(a, "Lamp")->id();
+            lampOf(a)->intensity = 9.0f;                    // A: a field
+            child(b, "Post")->destroy();                    // B: a child removed...
+            addChild(*b, "Flag", {0, 4, 0});                // ...and one added
+            const size_t ovA = ve::prefab::countOverrides(ve::prefab::overridesOf(*a));
+            const size_t ovB = ve::prefab::countOverrides(ve::prefab::overridesOf(*b));
+            // The prefab changes: the light turns red, a sign is added (Apply from C).
+            lampOf(c)->color = {1, 0, 0};
+            addChild(*c, "Sign", {1, 1, 0});
+            const uint64_t aId = a->id(), bId = b->id();
+            c = ve::prefab::applyToPrefab(*c);
+            a = s.findById(aId);
+            b = s.findById(bId);
+            const bool aOk = a && lampOf(a) && std::abs(lampOf(a)->intensity - 9.0f) < 1e-4f && lampOf(a)->color.r > 0.99f &&
+                             lampOf(a)->color.g < 0.01f && child(a, "Sign") && child(a, "Post");
+            const bool bOk = b && lampOf(b) && std::abs(lampOf(b)->intensity - 3.0f) < 1e-4f && lampOf(b)->color.r > 0.99f &&
+                             child(b, "Sign") && !child(b, "Post") && child(b, "Flag");
+            const bool idsKept = a && child(a, "Lamp") && child(a, "Lamp")->id() == aLampId;
+            log("prefab overrides: saved " + std::string(saved ? "yes" : "NO") + ", counted " + std::to_string(ovA) + " / " +
+                std::to_string(ovB) + " " + (ovA == 1 && ovB == 2 ? "yes" : "NO") + "; after Apply: A kept its intensity and got the red light + sign " +
+                (aOk ? "yes" : "NO") + ", B kept its removed post + flag and got the rest " + (bOk ? "yes" : "NO") + ", child ids kept " +
+                (idsKept ? "yes" : "NO"));
+            // Scene form: prefab + overrides; loading it rebuilds the same thing.
+            if (a) {
+                const ve::Json stored = ve::SceneSerializer::serializeObject(*a);
+                const bool compact = stored.contains("prefab") && stored.contains("overrides") && !stored.contains("children");
+                a->destroy();
+                ve::GameObject* back = ve::SceneSerializer::createObject(s, stored);
+                const bool same = back && back->id() == aId && lampOf(back) && std::abs(lampOf(back)->intensity - 9.0f) < 1e-4f && child(back, "Sign");
+                // Revert: exactly the prefab again.
+                ve::GameObject* reverted = back ? ve::prefab::revert(*back) : nullptr;
+                const bool revertOk = reverted && lampOf(reverted) && std::abs(lampOf(reverted)->intensity - 3.0f) < 1e-4f &&
+                                      ve::prefab::countOverrides(ve::prefab::overridesOf(*reverted)) == 0;
+                log("prefab scene form: compact " + std::string(compact ? "yes" : "NO") + " (" + std::to_string(stored.dump().size()) +
+                    " bytes), loads back the same " + (same ? "yes" : "NO") + ", revert " + (revertOk ? "yes" : "NO"));
+                if (reverted) reverted->destroy();
+            }
+            // An instance saved whole by an older version (no part ids): it adopts them.
+            std::function<void(ve::Json&)> strip = [&](ve::Json& j) {
+                j.erase("pid");
+                if (j.contains("children"))
+                    for (ve::Json& k : j["children"]) strip(k);
+            };
+            ve::Json legacy = (*ve::prefab::load(path))["object"]; // (the prefab's tree, as an old scene stored copies)
+            strip(legacy);
+            legacy["components"].push_back({{"type", "PrefabInstance"}, {"fields", {{"prefab", path}}}});
+            ve::GameObject* old = ve::SceneSerializer::createObject(s, legacy, nullptr, true);
+            const size_t oldOv = old ? ve::prefab::countOverrides(ve::prefab::overridesOf(*old)) : 99;
+            log(std::string("prefab legacy instance: adopted part ids, no overrides ") + (oldOv == 0 ? "yes" : "NO"));
+            for (ve::GameObject* o : {old, b, c})
+                if (o) o->destroy();
+        }
+        std::filesystem::remove(path);
+        ve::prefab::clearCache();
     }
     if (m_frame == 690 && ve::env::get("SAVANNA_EDITORTEST") != "hold") {
         log("done");

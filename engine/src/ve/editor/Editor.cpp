@@ -227,6 +227,15 @@ void Editor::onGui()
         if (ImGui::Button("Save") || enter) {
             if (GameObject* sel = selected()) {
                 const bool ok = prefab::save(*sel, m_prefabBuffer);
+                // The object becomes an instance of it (its parts matched to the file's).
+                if (ok && sel->persistent && !sel->getComponent<PrefabInstance>()) {
+                    ObjectState before = snapshot(sel->id());
+                    auto& link = sel->addComponent<PrefabInstance>();
+                    link.persistent = true;
+                    link.prefab = m_prefabBuffer;
+                    prefab::adoptParts(*sel);
+                    pushUndo({"Save as prefab", {before}, {snapshot(sel->id())}});
+                }
                 m_status = ok ? std::string("Saved prefab ") + m_prefabBuffer : "Prefab: can't write the file";
                 m_statusTime = 3.0f;
                 m_assetCacheAge = 1e9f; // list it in Create > Prefab

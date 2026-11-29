@@ -781,12 +781,33 @@ stores nothing per blade.
   the difference to them. Scene files keep entries in a hidden `entries`
   field. Not yet: painting entries in the editor, network replication.
 
-- **Prefabs** (`ve/scene/Prefab.hpp`). A `.prefab` file is JSON holding an
-  object (type, fields, persistent components, children) at the origin.
-  `prefab::instantiate` creates an instance: children's ids are derived from
-  the root's, so a save game recreates them with the same ids. It also adds a
-  `PrefabInstance` component pointing back at the file. Instances are copies:
-  editing the file doesn't update them (no overrides / propagation yet).
+- **Prefabs** (`ve/scene/Prefab.hpp`). A `.prefab` file (version 2) is JSON
+  holding an object (type, fields, persistent components, children) at the
+  origin; every object below the root has a part id (`pid`, kept across
+  saves; legacy files get pre-order numbers, which is how child ids used to
+  be derived, so those stay the same). `prefab::instantiate` creates an
+  instance: children's ids are derived from the root's id and their pid, so a
+  save game, a rebuild or a reference finds them again. It also adds a
+  `PrefabInstance` component pointing back at the file; `GameObject::prefabPart`
+  holds each object's pid.
+  - **Overrides**: `overridesOf(prefabTree, instanceTree)` diffs an
+    instance's whole tree (`serializeObject(o, false, true)`) against the
+    prefab's, matching objects by pid and components by type + order:
+    `objects[pid]` with changed name / active / tag / child transforms /
+    fields / component fields (floats compared with a tolerance),
+    added / removed components, `addedObjects` (stored whole, with their ids)
+    and `removedObjects`. A nested instance inside a prefab is compared (and
+    replaced) as one node. `applyOverrides` is the inverse.
+  - **Scene files** store an instance root as `{id, prefab, position,
+    rotation, scale, overrides}`; `createObject` instantiates the current
+    prefab with them, so prefab edits propagate on load. The editor's undo and
+    Play/Stop restore expand such nodes (`prefab::expand`) to update live
+    objects in place. Instances stored whole by older versions get their
+    parts matched by position in the tree (`adoptParts`) when loaded.
+  - **Editor**: Apply (`applyToPrefab`: write the file, rebuild every instance
+    in the scene with its overrides recomputed against the old prefab),
+    Revert (rebuild without overrides), Unpack (drop the link and pids);
+    Save as prefab links the object to the new file.
   Save games record runtime-spawned instances (a `PrefabInstance` root that
   isn't a level object) under "spawned" and recreate them before restoring
   Saveable state.

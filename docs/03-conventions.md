@@ -668,6 +668,18 @@ and children. Code that builds meshes from fields in `start()` (like
 `BuildPiece`) makes tiny prefabs: just the type and its fields. Instances
 spawned while playing are kept by save games automatically.
 
+Instances stay linked to the file. A scene stores an instance as the prefab
+path, its transform and its **overrides** (what it changes: fields, names,
+child transforms, components or children added and removed), and loading
+builds it from the prefab as it is now. So edit the prefab (or select an
+instance, change it and press **Apply** in the inspector) and every instance
+in every scene follows, except where it overrides that thing. **Revert**
+drops an instance's overrides; **Unpack** makes it a plain copy. Instances
+show in blue in the hierarchy; the inspector counts their overrides.
+In code: `prefab::overridesOf(root)`, `applyToPrefab`, `revert`, `unpack`.
+Each object in a prefab has a part id (`"pid"` in the file): don't edit or
+reuse them by hand, they're how instances match their parts.
+
 ### Building: snap points, previews, placing
 
 Engine mechanics, game rules. A piece is a prefab with `SnapPoint`s
