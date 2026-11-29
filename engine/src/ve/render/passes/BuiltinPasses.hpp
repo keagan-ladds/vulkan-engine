@@ -38,7 +38,9 @@ public:
     void onGui() override;
 };
 
-/// Renders directional cascades and point-light cube faces (caching unchanged faces).
+/// Renders directional cascades and point-light cube faces (caching unchanged
+/// faces). With enough to draw, the views are recorded in parallel, each into
+/// its own secondary command buffer (Renderer::parallelRecording).
 class ShadowPass : public RenderPass {
 public:
     ShadowPass() : RenderPass("Shadows", RenderStage::Shadow) {}
@@ -48,10 +50,20 @@ public:
 
 private:
     uint64_t materialHash(uint32_t gpuIndex); ///< of its GpuMaterial bytes, cached for this frame
+    /// One view to render this frame: its casters, and where it's recorded.
+    struct ViewJob {
+        const ShadowView* view = nullptr;
+        std::vector<uint32_t> items;      ///< casters in the view (reused between frames)
+        VkCommandBuffer cmd = VK_NULL_HANDLE; ///< parallel: its secondary command buffer
+        RenderStats stats;                ///< parallel: its draw counts (merged after)
+    };
+    /// Records one view: begin rendering, items, instance batches, (casters), end.
+    void recordView(RenderContext& ctx, ViewJob& job, bool worker);
 
     std::vector<uint32_t> m_casters;      ///< this frame's shadow-casting items
     std::vector<uint32_t> m_lightCasters; ///< the current point light's casters (in range)
-    std::vector<uint32_t> m_scratch;      ///< the current view's casters
+    std::vector<ViewJob> m_jobs;          ///< this frame's views to render ([0, m_jobCount))
+    size_t m_jobCount = 0;
     std::vector<std::pair<uint64_t, uint64_t>> m_materialHashes; ///< per material: {frame stamp, hash}
     uint64_t m_materialHashStamp = 0;
     std::vector<uint64_t> m_pointFaceHash; ///< per point-shadow layer: inputs of its last render (0 = none)

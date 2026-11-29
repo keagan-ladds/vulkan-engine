@@ -787,6 +787,13 @@ VkCommandBuffer Renderer::beginSecondary(uint32_t frameSlot, uint32_t index)
     return cb;
 }
 
+void Renderer::addDrawStats(const RenderStats& s)
+{
+    m_frame.stats.drawCalls += s.drawCalls;
+    m_frame.stats.shadowDrawCalls += s.shadowDrawCalls;
+    m_frame.stats.triangles += s.triangles;
+}
+
 bool Renderer::parallelRecording() const
 {
     static const bool envOff = [] {
@@ -1016,6 +1023,7 @@ void Renderer::gatherScene(Scene& scene)
     in.shadows = &m_shadowSetup;
     in.statics = &m_staticBatcher;
     in.decals = &m_decals;
+    in.parallel = parallelRecording();
     const uint32_t pointLights = m_sceneGatherer.gather(scene, in, m_frame);
     m_lightClusterer.build(m_frame.camera, *m_lights, pointLights, m_settings.clusteredLights);
     m_lightClusterer.buildDecals(m_frame.camera, *m_decalBuffer, m_frame.decalBoxes);

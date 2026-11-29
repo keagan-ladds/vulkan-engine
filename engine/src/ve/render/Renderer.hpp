@@ -289,6 +289,8 @@ public:
     /// same index at the same time. Valid until this frame slot comes round
     /// again; run it from the pass with vkCmdExecuteCommands.
     VkCommandBuffer beginSecondary(uint32_t frameSlot, uint32_t index);
+    /// Adds draw counts recorded on worker threads to this frame's stats.
+    void addDrawStats(const RenderStats& s);
     /// Whether passes may record in parallel (RendererSettings::parallelRecording, VE_PARALLEL_RECORDING=0 turns it off).
     bool parallelRecording() const;
     /// The opaque pass's draws: the camera's opaque items and the instance

@@ -500,8 +500,13 @@ void InstanceSystem::recordCulling(VkCommandBuffer cmd, uint32_t slotIndex)
 
 void InstanceSystem::draw(RenderContext& ctx, uint32_t cullView, PassKind kind, uint32_t shadowViewIndex)
 {
-    if (m_batches.empty() || cullView >= m_activeViews) return;
     DrawState state;
+    draw(ctx, cullView, kind, shadowViewIndex, state);
+}
+
+void InstanceSystem::draw(RenderContext& ctx, uint32_t cullView, PassKind kind, uint32_t shadowViewIndex, DrawState& state)
+{
+    if (m_batches.empty() || cullView >= m_activeViews) return;
     for (uint32_t b : kind == PassKind::Forward ? m_forwardBatches : m_shadowBatches) drawBatch(ctx, cullView, kind, shadowViewIndex, b, state);
 }
 

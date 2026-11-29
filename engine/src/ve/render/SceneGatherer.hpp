@@ -14,7 +14,10 @@
 //      (Scene::StaticChanges) to the StaticBatcher; batched ones are skipped
 //      below (their instance groups draw them)
 //   4. one DrawItem per other MeshRenderer submesh, with last frame's world
-//      matrix (motion vectors); camera-culled, sorted opaque / transparent lists
+//      matrix (motion vectors); camera-culled, sorted opaque / transparent
+//      lists. With many renderers the items are built and culled in chunks
+//      on the job pool (world matrices are read on this thread first: they
+//      update lazily); the result is the same as one pass.
 //   5. directional + point lights into the LightBuffer, shadow views via
 //      ShadowSetup; batched statics near shadowed point lights as DrawItems
 //   6. decals in view (DecalProjector components + DecalSystem's spawned
@@ -28,6 +31,7 @@
 
 #include "ve/gfx/Vk.hpp"
 
+#include <cfloat>
 #include <cstdint>
 #include <memory>
 #include <unordered_map>
@@ -60,6 +64,7 @@ public:
         const ShadowSetup* shadows = nullptr;  ///< Builds shadow views.
         StaticBatcher* statics = nullptr;  ///< Static batching (null: off).
         DecalSystem* decals = nullptr;  ///< Fire-and-forget decals.
+        bool parallel = false;          ///< May build items on the job pool (Renderer::parallelRecording).
     };
 
     /// Resets `frame`'s per-frame lists and stats and fills them from `scene`
@@ -77,12 +82,22 @@ private:
     bool updateStatics(Scene& scene, const Inputs& in);
     void updateStatic(Scene& scene, MeshRenderer& mr, const Inputs& in);
 
-    struct PrevWorld {
-        glm::mat4 world;
-        uint64_t stamp; ///< gather() call that last saw the renderer
+    uint64_t m_prevWorldStamp = 0; ///< gather() calls so far (MeshRenderer::prevWorldStamp)
+    /// One renderer to turn into draw items (world matrices read on the main thread).
+    struct Source {
+        const MeshRenderer* renderer;
+        glm::mat4 world, prevWorld;
+        bool deforming;
     };
-    std::unordered_map<const MeshRenderer*, PrevWorld> m_prevWorlds; ///< motion vectors
-    uint64_t m_prevWorldStamp = 0;
+    /// What one chunk of sources produced (parallel gather), concatenated in order.
+    struct Chunk {
+        std::vector<DrawItem> items;
+        std::vector<uint32_t> opaque, transparent, moving; ///< indices within the chunk's items
+        float top = -FLT_MAX;
+    };
+    void buildItems(const Inputs& in, const CameraData& cam, size_t begin, size_t end, Chunk& out) const;
+    std::vector<Source> m_sources;
+    std::vector<Chunk> m_chunks;
     std::vector<const MeshRenderer*> m_deforming; ///< this frame's skinned renderers, sorted
     float m_sceneTop = 0.0f; ///< highest point of this frame's draw items
 

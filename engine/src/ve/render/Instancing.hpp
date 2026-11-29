@@ -175,6 +175,8 @@ public:
     void setOcclusion(const std::array<uint32_t, kHiZLevels>* levels) { m_hiz = levels ? *levels : std::array<uint32_t, kHiZLevels>{}; m_hizValid = levels != nullptr; }
     /// In draw passes: one indirect draw per batch for `cullView`.
     void draw(RenderContext& ctx, uint32_t cullView, PassKind kind, uint32_t shadowViewIndex);
+    /// The same, continuing `state` (a worker thread's: DrawState::worker).
+    void draw(RenderContext& ctx, uint32_t cullView, PassKind kind, uint32_t shadowViewIndex, DrawState& state);
     /// One forward (camera) batch, for ordering it among other draws.
     struct ForwardBatch {
         uint32_t batch;        ///< for drawBatch()
