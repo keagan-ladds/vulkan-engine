@@ -14,7 +14,7 @@ project cold and keep going.
 | [05-editor.md](05-editor.md) | The in-engine editor: reflection, inspector, undo, prefabs, how it's split |
 | [06-world.md](06-world.md) | Big worlds: terrain streaming, biomes, foliage, grass |
 | [07-audio.md](07-audio.md) | Audio: buses, 3D sources, zones, music, ambience |
-| [08-world-streaming.md](08-world-streaming.md) | **Proposal:** streaming placed objects by cell (not built yet) |
+| [08-world-streaming.md](08-world-streaming.md) | **Proposal:** cooking the procedural world per sector (terrain, environmental maps, foliage, grass, nav) and streaming it with placed objects (not built yet) |
 | [09-api-stability.md](09-api-stability.md) | What game code can rely on: stable vs evolving APIs, versions, deprecations ([CHANGELOG](../CHANGELOG.md)) |
 | [10-getting-started.md](10-getting-started.md) | **Start a game on the prebuilt engine**: get a package, new project, first code, editor, shipping |
 | [decisions.md](decisions.md) | Architecture decision log: what was chosen, alternatives, and why |

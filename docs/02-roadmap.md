@@ -548,7 +548,7 @@ for later (bigger changes, or behaviour worth deciding deliberately):
 - [x] Upload only changed material slots (`MaterialDirtySet`)
 - [x] Static renderers as GPU instances (`StaticBatcher`, D28) and proxy sets for many simple things (`ve::ProxySet`, D27)
 - [x] Draw static batches in front-to-back order with the opaque list: static groups split by 64 m region with bounds, merged with per-item draws by distance band (`Renderer::drawOpaque`); groups outside a view skipped on the CPU. Stress test: opaque pass 2.2x -> 1.04x the cost without batching
-- [ ] World streaming for placed objects: proposal in [08-world-streaming.md](08-world-streaming.md)
+- [ ] World cooking and streaming (sectors: cooked terrain, environmental maps, foliage, grass, nav; streamed placed objects): proposal in [08-world-streaming.md](08-world-streaming.md)
 - [ ] Motion vectors for skinned meshes
 - [x] Audio low-pass cutoffs go to the audio thread (atomic target, applied in a custom node's process callback)
 - [x] One shared engine job pool (`ve/core/Jobs.hpp`): foliage, terrain LOD, grass bakes, navmesh tiles and shader compiles; no destructor waits for a cancelled bake
