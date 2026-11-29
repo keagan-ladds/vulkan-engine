@@ -86,8 +86,8 @@ public:
     glm::vec2 windVelocity{12.0f, 5.0f}; ///< m/s
     int cloudSteps = 40;          ///< Raymarch steps through the cloud layer per frame without temporalClouds (quality vs speed).
     /// Accumulate the clouds over frames (TemporalAccumulator), so far fewer
-    /// steps per frame (temporalCloudSteps) give the same picture: about
-    /// half the cloud pass's GPU time. Off: cloudSteps every frame.
+    /// steps per frame (temporalCloudSteps) give the same picture (the
+    /// sandbox's sky pass: ~25% less GPU time). Off: cloudSteps every frame.
     bool temporalClouds = true;
     int temporalCloudSteps = 14;  ///< Raymarch steps per frame with temporalClouds.
     int cloudLightSteps = 5;      ///< Steps towards the sun per sample (cloud self-shadowing).
