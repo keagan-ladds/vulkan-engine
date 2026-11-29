@@ -37,6 +37,18 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   rebuilds Z and gives the same result for uncooked maps.
 
 ### Changed
+- **Static batches are drawn nearest first, among the other opaque draws.**
+  `StaticBatcher` splits its groups by 64 m region and keeps their bounds
+  (`InstanceGroup::setBounds`); views that can't see a group skip it on the
+  CPU, and `Renderer::drawOpaque` merges instance batches with per-item draws
+  by distance band. 3,000-piece stress test: static batching used to make the
+  GPU frame 1.7x slower than drawing each piece (overdraw); now the same.
+- **Parallel scene gather and shadow recording.** Draw items are built and
+  culled on the job pool in chunks; shadow views are recorded in parallel
+  into secondary command buffers (`RendererSettings::parallelRecording`,
+  `VE_PARALLEL_RECORDING=0`). `Renderer::beginSecondary`, `drawItem`,
+  `DrawState`, `Shader::readyPipeline` for passes that want to do the same.
+  The F1 / `VE_BENCH` CPU table now lists each pass's recording time.
 - **Clouds and fog accumulate over frames.** `AtmospherePass::temporalClouds`
   (14 steps per frame instead of 40) and `VolumetricFogPass::temporal` (12
   instead of 24, per-frame jitter, a sharper bilinear upsample instead of the

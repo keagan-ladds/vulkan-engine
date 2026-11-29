@@ -435,7 +435,7 @@ Ordered roughly by how much they'll bite while building a game.
 - [x] Temporal AA (`RendererSettings::temporalAA`): Halton jitter, camera
   reprojection from depth, Catmull-Rom history, YCoCg variance clipping
 - [x] Temporal reprojection for fog / clouds: fewer steps per frame (clouds 40 -> 14, fog 24 -> 12) accumulated by `TemporalAccumulator` (sky by view direction, history dropped on camera jumps); `temporalClouds` / `temporal` switch it off
-- [ ] Multithreaded scene gathering / command recording
+- [x] Multithreaded scene gathering / command recording: draw items built and culled in chunks on the job pool; shadow views recorded in parallel into secondary command buffers (`RendererSettings::parallelRecording`). Other passes still record on the main thread (they're cheap); measure on a real GPU before going further
 - [x] Procedural fire (effects: `vfx::Fire` + `FirePass`; noise flames, coal bed, flicker for lights). Savanna: campfire and torches use it
 - [x] Heat haze above fires (`Fire::haze`: copy of the screen around the fires, noise offsets, depth-aware)
 
@@ -547,7 +547,7 @@ for later (bigger changes, or behaviour worth deciding deliberately):
 - [x] Async uploads: a per-frame staging ring flushed at the start of the frame (`Device::flushUploads`); no GPU wait per streamed mesh
 - [x] Upload only changed material slots (`MaterialDirtySet`)
 - [x] Static renderers as GPU instances (`StaticBatcher`, D28) and proxy sets for many simple things (`ve::ProxySet`, D27)
-- [ ] Draw static batches in front-to-back order with the opaque list (the opaque pass lost ~25 % on lavapipe in the stress test)
+- [x] Draw static batches in front-to-back order with the opaque list: static groups split by 64 m region with bounds, merged with per-item draws by distance band (`Renderer::drawOpaque`); groups outside a view skipped on the CPU. Stress test: opaque pass 2.2x -> 1.04x the cost without batching
 - [ ] World streaming for placed objects: proposal in [08-world-streaming.md](08-world-streaming.md)
 - [ ] Motion vectors for skinned meshes
 - [x] Audio low-pass cutoffs go to the audio thread (atomic target, applied in a custom node's process callback)

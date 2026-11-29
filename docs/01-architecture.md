@@ -427,6 +427,10 @@ uploads), and only dirty material slots are copied (D25).
    the other `MeshRenderer`s → draw items (world matrix, world AABB, submesh,
    material). Frustum-cull for the main view. Split into opaque (sorted by
    pipeline, then front-to-back) and transparent (back-to-front) queues.
+   World matrices are read on the main thread (Transform updates them
+   lazily); with 512+ renderers the items are built, culled and sorted into
+   the lists in chunks of 256 on the job pool, joined in order (the same
+   result). Last frame's world matrix is kept on the MeshRenderer.
 3. Gather lights. Assign directional shadow slots (up to
    `settings.maxShadowedDirectionalLights`, each with `settings.cascadeCount`
    cascades) and point shadow slots (closest `settings.maxShadowedPointLights`
@@ -525,7 +529,14 @@ For things there are thousands of (trees, rocks, bushes, later foliage) use
 - **Static renderers** (`MeshRenderer::isStatic`, `GameObject::setStatic`, D28).
   The Renderer's `StaticBatcher` keeps every eligible static renderer (active,
   visible, opaque or cutout, not skinned) as an instance in a group per
-  (mesh, materials, castShadows); groups double when full. The Scene queues
+  (mesh, materials, castShadows, 64 m region); groups double when full and
+  keep their bounds (`InstanceGroup::setBounds`), so a view that can't see a
+  group's region skips its draws on the CPU, and the opaque pass
+  (`Renderer::drawOpaque`) draws instance batches and per-item draws in one
+  order: render queue, distance band (8, 16, 32 m...), pipeline, distance.
+  Before that, batched pieces were drawn after everything else in no
+  spatial order: in the 3,000-piece stress test the opaque pass took 2.2x as
+  long as without batching (GPU, lavapipe); now about the same (1.04x). The Scene queues
   changes (start, `refresh()`, transform dirtying of objects with batched
   renderers, `setActive`, reparenting, destroy, removal), so nothing walks the
   statics per frame. A 16 m grid of their bounds feeds point-light cube faces
@@ -534,6 +545,19 @@ For things there are thousands of (trees, rocks, bushes, later foliage) use
   to ~10 ms and ~1k draws (lavapipe, Release), with identical images.
 - Stats (visible camera/shadow instance draws) are read back from the GPU one
   frame-slot later and shown in the F1 overlay.
+- **Parallel recording** (`RendererSettings::parallelRecording`,
+  VE_PARALLEL_RECORDING=0 turns it off): the shadow pass decides on the main
+  thread which views to draw (point faces: range culling, the face cache),
+  then, with 128+ casters to draw, records each view on the job pool into
+  its own secondary command buffer (`Renderer::beginSecondary`: one command
+  pool per index and frame slot; the buffer holds the whole rendering of the
+  view). Cascades are culled in their job. Workers only look pipelines up
+  (`Shader::readyPipeline`; the main thread requested them first) and keep
+  their own draw counts (`DrawState::stats`, merged with `addDrawStats`).
+  The secondaries run in order; other shadow casters (grass) record on the
+  main thread in a second, loading pass over each cascade. On lavapipe, whose
+  rasteriser uses the same cores, the stress test's main thread went from
+  9.8 to ~7 ms (gather -33%, shadow recording ~-10%).
 - Cutout materials (`StandardMaterial::Mode::Cutout`) use `shadow_cutout.frag` /
   `shadow_point_cutout.frag` (`ShaderDesc::shadowFragment`), so shadows keep the
   alpha holes.
