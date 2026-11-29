@@ -492,10 +492,11 @@ size_t countOverrides(const Json& ov)
 std::vector<GameObject*> instancesOf(Scene& scene, const std::string& path)
 {
     std::vector<GameObject*> out;
-    for (const auto& o : scene.objects()) {
-        if (o->isDestroyed() || !o->persistent) continue;
-        if (const auto* pi = o->getComponent<PrefabInstance>(); pi && pi->prefab == path) out.push_back(o.get());
-    }
+    // (By component: also objects created this frame that haven't started yet.)
+    scene.forEach<PrefabInstance>([&](PrefabInstance& pi) {
+        GameObject& o = pi.gameObject();
+        if (!o.isDestroyed() && o.persistent && !pi.isRemoved() && pi.prefab == path) out.push_back(&o);
+    });
     return out;
 }
 

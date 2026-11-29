@@ -208,7 +208,7 @@ GameObject* SceneSerializer::createObject(Scene& scene, const Json& j, GameObjec
     }
     // An instance stored whole by an older version: its parts get their pids
     // from the prefab (same structure), so it saves as prefab + overrides.
-    if (o->getComponent<PrefabInstance>() && !j.contains("pid") && !newIds) {
+    if (o->getComponent<PrefabInstance>() && !j.contains("pid")) {
         bool hasParts = false;
         for (Transform* c : o->transform().children()) hasParts |= c->gameObject().prefabPart != 0;
         if (!hasParts) prefab::adoptParts(*o);

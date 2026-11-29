@@ -365,6 +365,8 @@ void EditorTest::update(float)
         log("done");
         engine().quit();
     }
+    // SAVANNA_EDITORTEST=prefabs: only the prefab overrides checks (quick): on to them.
+    if (m_frame == 10 && ve::env::get("SAVANNA_EDITORTEST") == "prefabs") m_frame = 686;
 }
 
 } // namespace savanna
