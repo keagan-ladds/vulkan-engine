@@ -16,6 +16,7 @@
 #include <ve/world/Terrain.hpp>
 #include <ve/world/Vegetation.hpp>
 
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
@@ -396,6 +397,84 @@ void EditorTest::update(float)
             " where 25 / 75 expected " + (std::abs(a - 25.0f) < 0.05f && std::abs(b - 75.0f) < 0.05f ? "yes" : "NO") +
             "; procedural detail on top moves it " + std::to_string(c - a) + " m " + (std::abs(c - a) > 0.01f && std::abs(c - a) < 8.0f ? "yes" : "NO"));
         std::filesystem::remove(file);
+    }
+    if (m_frame == 689) {
+        // Cooked terrain sectors: cook a small terrain (2 x 2 sectors), read it
+        // back in a fresh snapshot (it must match live generation), then move a
+        // stamp: only the sectors it left and reached go stale.
+        const std::filesystem::path dir = std::filesystem::temp_directory_path() / "ve_editortest_world";
+        std::filesystem::remove_all(dir);
+        ve::TerrainShape shape;
+        shape.size = 512.0f;
+        shape.borderStart = 150.0f;
+        shape.borderEnd = 240.0f;
+        ve::TerrainBiome grass, rock;
+        grass.name = "Grass";
+        rock.name = "Rock";
+        rock.maxSlope = 1.0f;
+        rock.minHeight = 12.0f;
+        ve::TerrainStampShape hill;
+        hill.mode = ve::TerrainStampShape::Mode::Raise;
+        hill.radius = 20.0f;
+        hill.height = 25.0f;
+        auto make = [&](glm::vec3 stampAt, std::shared_ptr<ve::TerrainSectorCache> cache) {
+            auto d = std::make_shared<ve::TerrainData>(shape, glm::vec3(0.0f), std::vector<ve::TerrainBiome>{grass, rock},
+                                                       std::vector<std::pair<glm::vec3, ve::TerrainStampShape>>{{stampAt, hill}}, 8u << 20);
+            ve::TerrainData::Cooking c;
+            c.cache = std::move(cache);
+            c.shapeHash = 1234;
+            const float r = hill.radius + hill.falloff + 4.0f;
+            c.sources.push_back({{stampAt.x - r, stampAt.z - r, stampAt.x + r, stampAt.z + r}, uint64_t(stampAt.x * 1000.0f) + 7u});
+            d->setCooking(std::move(c));
+            return d;
+        };
+        const glm::vec3 at(100.0f, 0.0f, 100.0f), moved(-100.0f, 0.0f, -100.0f);
+        auto cooker = make(at, std::make_shared<ve::TerrainSectorCache>(dir));
+        const glm::ivec2 n = cooker->sectorCount();
+        bool wrote = n == glm::ivec2(2, 2);
+        for (int z = 0; z < n.y; ++z)
+            for (int x = 0; x < n.x; ++x) wrote = cooker->cookSector(x, z) && wrote;
+        auto cooked = make(at, std::make_shared<ve::TerrainSectorCache>(dir)); // (files read afresh)
+        auto live = make(at, nullptr);
+        // First touch of every tile: reading sector files vs generating.
+        auto touch = [](const ve::TerrainData& d) {
+            const auto t0 = std::chrono::steady_clock::now();
+            float sum = 0.0f;
+            for (float z = -250.0f; z <= 250.0f; z += 64.0f)
+                for (float x = -250.0f; x <= 250.0f; x += 64.0f) sum += d.height(x, z) + d.biomeWeight(1, x, z);
+            (void)sum;
+            return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        };
+        const double readMs = touch(*cooked), liveMs = touch(*live);
+        float dh = 0.0f, dw = 0.0f;
+        for (float z = -250.0f; z <= 250.0f; z += 3.7f)
+            for (float x = -250.0f; x <= 250.0f; x += 3.7f) {
+                dh = std::max(dh, std::abs(cooked->height(x, z) - live->height(x, z)));
+                dw = std::max(dw, std::abs(cooked->biomeWeight(1, x, z) - live->biomeWeight(1, x, z)));
+            }
+        const bool allCooked = cooked->tilesFromCooked() > 0 && cooked->tilesGenerated() == 0;
+        auto after = make(moved, std::make_shared<ve::TerrainSectorCache>(dir));
+        std::string stale;
+        for (int z = 0; z < n.y; ++z)
+            for (int x = 0; x < n.x; ++x)
+                if (!after->sectorCurrent(x, z)) stale += "(" + std::to_string(x) + "," + std::to_string(z) + ")";
+        log("cooked sectors: " + std::to_string(n.x) + "x" + std::to_string(n.y) + " written " + (wrote ? "yes" : "NO") +
+            ", read back " + std::to_string(cooked->tilesFromCooked()) + " tiles, none generated " + (allCooked ? "yes" : "NO") +
+            ", max height error " + std::to_string(dh) + " m, biome error " + std::to_string(dw) + " " +
+            (dh < 0.01f && dw < 0.01f ? "yes" : "NO") + "; moving the stamp makes " + stale + " stale " +
+            (stale == "(0,0)(1,1)" ? "yes" : "NO") + " (16 tiles: read " + std::to_string(int(readMs)) + " ms, generated " +
+            std::to_string(int(liveMs)) + " ms)");
+        std::filesystem::remove_all(dir);
+        // The level's terrain, through Terrain (its sector stamps hash the scene's stamps and roads).
+        if (ve::Terrain* t = ve::Terrain::find(s)) {
+            std::string error;
+            const int cookedNow = t->cookSectors(false, &error);
+            const ve::Terrain::CookStatus st = t->cookStatus();
+            log("level terrain sectors: " + std::to_string(st.current) + " of " + std::to_string(st.sectors) + " current (cooked " +
+                std::to_string(cookedNow) + " now" + (error.empty() ? "" : ": " + error) + "; tiles read " + std::to_string(st.tilesFromCooked) +
+                ", generated " + std::to_string(st.tilesGenerated) + ") " +
+                (st.sectors == 0 || (cookedNow >= 0 && st.current == st.sectors) ? "yes" : "NO"));
+        }
     }
     if (m_frame == 690 && ve::env::get("SAVANNA_EDITORTEST") != "hold") {
         log("done");

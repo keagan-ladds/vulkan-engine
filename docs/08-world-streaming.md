@@ -1,6 +1,6 @@
 # World cooking and streaming (proposal)
 
-**Status:** proposal; sector size, world size, height range and terrain source decided (D39, D40). Built so far: heightmap import (the terrain source, phase 1 groundwork). It replaces the
+**Status:** proposal; sector size, world size, height range and terrain source decided (D39, D40). Built so far: heightmap import (the terrain source) and phase 1 (cooked terrain sectors: see 06-world.md, "Cooked sectors"). It replaces the
 earlier "world streaming for placed objects" proposal (kept below as part of
 the design: section 6) and adds cooking the procedural world.
 
@@ -228,6 +228,20 @@ Each phase ships something usable and is measured before the next.
    --world`); Terrain reads cooked tiles, live fallback in dev. Savanna's 4 km
    map cooks; the autotest checks cooked == live, and stale detection after a
    stamp moves. Measure: terrain CPU at runtime, load time.
+   **Done (2026-11):** `TerrainCook.hpp` (sector files, `TerrainSectorCache`),
+   `TerrainData::setCooking` / `sectorStamp` / `cookSector`, `Terrain`
+   background cook + `cookSectors()`, `vecook --world`. Savanna: 256 sectors,
+   35 MB; a second run recooks nothing (stamps are stable across runs);
+   EditorTest frame 689 checks cooked == live (max 0.8 mm height error) and
+   that moving a stamp makes exactly the two sectors it left and reached
+   stale. Not yet: the editor World menu (Cook all), an F1 line, compression,
+   and failing (rather than generating) in a packaged game. Results below
+   Measured (Release, lavapipe): the test terrain's 16 tiles read in 2 ms
+   vs 7 ms generated; savanna's second run read all 1032 tiles it touched
+   and generated none, but its load time didn't change (2.9 s: the terrain
+   is cheap to generate and GPU work dominates loading). The win grows with
+   what generation costs (heightmaps, many stamps and roads) and is what
+   phases 2-3 build on: cooked foliage and environmental maps.
 2. **Cooked foliage.** Rules run in the cooker; `FoliageSystem` loads per-cell
    instance lists (near / far); save-game overrides on top as now. Measure:
    foliage streaming CPU, memory.

@@ -202,6 +202,8 @@ std::shared_ptr<const TerrainHeightmap> TerrainHeightmap::load(const std::string
         hm->samples.assign(px, px + size_t(w) * size_t(h));
         stbi_image_free(px);
     }
+    const int size[2] = {hm->width, hm->height};
+    hm->hash = terrain_cook::hashBytes(hm->samples.data(), hm->samples.size() * sizeof(uint16_t), terrain_cook::hashBytes(size, sizeof(size)));
     return hm;
 }
 
@@ -532,7 +534,14 @@ std::shared_ptr<const TerrainData::Tile> TerrainData::tile(int tx, int tz) const
         }
     }
     if (!t) {
-        t = generateTile(tx, tz); // outside the lock: other threads keep querying
+        // Outside the lock: other threads keep querying.
+        t = cookedTile(tx, tz);
+        if (t) {
+            ++m_tilesCooked;
+        } else {
+            t = generateTile(tx, tz);
+            ++m_tilesGenerated;
+        }
         std::lock_guard lock(m_mutex);
         auto [it, fresh] = m_tiles.try_emplace(key, Cached{t, ++m_clock});
         if (!fresh) t = it->second.tile; // another thread was faster
@@ -547,6 +556,121 @@ std::shared_ptr<const TerrainData::Tile> TerrainData::tile(int tx, int tz) const
     memo[next] = {m_uid, key, t};
     next = (next + 1) % 4;
     return t;
+}
+
+// ---- Cooked sectors ----
+
+void TerrainData::setCooking(Cooking cooking)
+{
+    m_cooking = std::move(cooking);
+    m_tilesPerSector = m_cooking.cache ? terrain_cook::tilesPerSector(cellSize) : 0;
+}
+
+bool TerrainData::cookable() const
+{
+    return m_tilesPerSector > 0;
+}
+
+glm::ivec2 TerrainData::sectorCount() const
+{
+    if (!cookable()) return {0, 0};
+    const int tiles = (res - 2) / kTileCells + 1; // (tileFor's highest tile + 1)
+    const int n = (tiles + m_tilesPerSector - 1) / m_tilesPerSector;
+    return {n, n};
+}
+
+glm::vec4 TerrainData::sectorBounds(int sx, int sz) const
+{
+    const float side = float(kTileCells * std::max(m_tilesPerSector, 1)) * cellSize;
+    const glm::vec2 lo = origin + glm::vec2(float(sx), float(sz)) * side;
+    return {lo.x, lo.y, lo.x + side, lo.y + side};
+}
+
+uint64_t TerrainData::sectorStamp(int sx, int sz) const
+{
+    const int64_t key = terrainTileKey(sx, sz);
+    {
+        std::lock_guard lock(m_mutex);
+        if (auto it = m_sectorStamps.find(key); it != m_sectorStamps.end()) return it->second;
+    }
+    using terrain_cook::hashBytes;
+    uint64_t h = hashBytes(&m_cooking.shapeHash, sizeof(uint64_t));
+    const uint32_t header[4] = {terrain_cook::kVersion, uint32_t(sx), uint32_t(sz), uint32_t(biomeNames.size())};
+    h = hashBytes(header, sizeof(header), h);
+    // The sector, plus the samples its border slopes read.
+    const float margin = 2.0f * cellSize;
+    glm::vec4 b = sectorBounds(sx, sz);
+    b += glm::vec4(-margin, -margin, margin, margin);
+    auto overlaps = [](const glm::vec4& a, const glm::vec4& c) { return a.x <= c.z && a.z >= c.x && a.y <= c.w && a.w >= c.y; };
+    // Brush edit tiles reaching a rectangle, in key order (the hash mustn't depend on map order).
+    auto hashEdits = [&](const glm::vec4& r) {
+        if (m_edits.empty()) return;
+        const int g0 = int(std::floor((r.x - origin.x) / cellSize)) - m_half, g1 = int(std::ceil((r.z - origin.x) / cellSize)) - m_half;
+        const int k0 = int(std::floor((r.y - origin.y) / cellSize)) - m_half, k1 = int(std::ceil((r.w - origin.y) / cellSize)) - m_half;
+        std::vector<int64_t> keys;
+        for (const auto& [k, tile] : m_edits.tiles) {
+            const glm::ivec2 t = terrainTileCoords(k);
+            const int lo = t.x * TerrainEdits::kTile, lz = t.y * TerrainEdits::kTile;
+            if (lo <= g1 && lo + TerrainEdits::kTile >= g0 && lz <= k1 && lz + TerrainEdits::kTile >= k0) keys.push_back(k);
+        }
+        std::sort(keys.begin(), keys.end());
+        for (int64_t k : keys) {
+            const TerrainEdits::Tile& t = *m_edits.tiles.at(k);
+            h = hashBytes(&k, sizeof(k), h);
+            h = hashBytes(t.height.data(), t.height.size() * sizeof(float), h);
+            h = hashBytes(t.biome.data(), t.biome.size(), h);
+            h = hashBytes(t.paint.data(), t.paint.size(), h);
+        }
+    };
+    for (const TerrainSource& src : m_cooking.sources) {
+        if (!overlaps(src.bounds, b)) continue;
+        h = hashBytes(&src.hash, sizeof(src.hash), h);
+        if (src.readsEdits) hashEdits(src.bounds);
+    }
+    hashEdits(b);
+    std::lock_guard lock(m_mutex);
+    m_sectorStamps[key] = h;
+    return h;
+}
+
+bool TerrainData::sectorCurrent(int sx, int sz) const
+{
+    if (!cookable()) return false;
+    const auto sector = m_cooking.cache->get(sx, sz);
+    return sector && sector->stamp == sectorStamp(sx, sz) && sector->cellSize == cellSize && sector->samples == kTileSamples &&
+           sector->biomeCount == int(biomeNames.size());
+}
+
+std::shared_ptr<const TerrainData::Tile> TerrainData::cookedTile(int tx, int tz) const
+{
+    if (!cookable() || !m_cooking.read) return nullptr;
+    const int sx = tx / m_tilesPerSector, sz = tz / m_tilesPerSector;
+    if (!sectorCurrent(sx, sz)) return nullptr;
+    const terrain_cook::Tile* stored = m_cooking.cache->get(sx, sz)->find(tx, tz);
+    if (!stored) return nullptr;
+    auto t = std::make_shared<Tile>();
+    terrain_cook::unpack(*stored, kTileSamples, int(biomeNames.size()), t->heights, t->biomes);
+    return t;
+}
+
+bool TerrainData::cookSector(int sx, int sz, std::string* error) const
+{
+    if (!cookable()) {
+        if (error) *error = "not cookable (no cook cache, or 256 m isn't a whole number of tiles at this cell size)";
+        return false;
+    }
+    terrain_cook::Sector sector;
+    sector.stamp = sectorStamp(sx, sz);
+    sector.cellSize = cellSize;
+    sector.samples = kTileSamples;
+    sector.biomeCount = int(biomeNames.size());
+    const int tiles = (res - 2) / kTileCells + 1;
+    for (int tz = sz * m_tilesPerSector; tz < std::min(tiles, (sz + 1) * m_tilesPerSector); ++tz)
+        for (int tx = sx * m_tilesPerSector; tx < std::min(tiles, (sx + 1) * m_tilesPerSector); ++tx) {
+            const auto t = generateTile(tx, tz);
+            sector.tiles.push_back(terrain_cook::pack(tx, tz, kTileSamples, t->heights, t->biomes));
+        }
+    return m_cooking.cache->put(sx, sz, std::move(sector), error);
 }
 
 std::shared_ptr<const TerrainData::Tile> TerrainData::tileFor(int& i, int& j) const
@@ -754,11 +878,10 @@ std::shared_ptr<TerrainData> Terrain::generate(bool quiet) const
     });
     const size_t stampCount = stamps.size();
     TerrainOverlays overlays;
-    for (const auto& o : scene().objects()) {
-        auto* road = dynamic_cast<TerrainSpline*>(o.get());
-        if (!road || road->isDestroyed() || !road->activeInHierarchy()) continue;
-        if (Spline* s = road->getComponent<Spline>()) overlays.roads.push_back({s->path(), *road});
-    }
+    // (Including roads spawned this frame: the cook's sector stamps count them too.)
+    scene().forEachActive<TerrainSpline>([&](TerrainSpline& road) {
+        if (Spline* s = road.getComponent<Spline>()) overlays.roads.push_back({s->path(), road});
+    });
     overlays.subBiomes = subBiomes;
     const std::string self = "Terrain '" + name() + "'";
     scene().forEach<TerrainMask>([&](TerrainMask& m) {
@@ -779,10 +902,168 @@ std::shared_ptr<TerrainData> Terrain::generate(bool quiet) const
     shape.heightmapData = loadedHeightmap();
     auto d = std::make_shared<TerrainData>(shape, transform().position(), biomes, std::move(stamps),
                                            size_t(std::max(tileCacheMB, 1.0f) * 1024.0f * 1024.0f), m_edits, std::move(overlays));
+    d->setCooking(cookingInputs(shape));
     if (!quiet)
         log::info("Terrain: {:.0f} m, {}x{} samples in tiles of {} cells (generated on demand), {} biomes, {} stamps",
               float(d->res - 1) * d->cellSize, d->res, d->res, TerrainData::kTileCells, d->biomeNames.size(), stampCount);
     return d;
+}
+
+TerrainData::Cooking Terrain::cookingInputs(const TerrainShape& shape) const
+{
+    TerrainData::Cooking c;
+    const auto& opt = engine().assets().cooking();
+    if (opt.cacheDir.empty()) return c;
+    char name[24];
+    std::snprintf(name, sizeof(name), "%016llx", static_cast<unsigned long long>(id()));
+    const std::filesystem::path folder = opt.cacheDir / "world" / name;
+    if (!m_sectors || m_sectors->folder() != folder) const_cast<Terrain*>(this)->m_sectors = std::make_shared<TerrainSectorCache>(folder);
+    c.cache = m_sectors;
+    c.read = opt.useCooked;
+    auto hashJson = [](const Json& j, uint64_t h) {
+        const std::string text = j.dump();
+        return terrain_cook::hashBytes(text.data(), text.size(), h);
+    };
+    // The terrain's own shape: its fields minus the look, streaming and edits
+    // (edits are hashed per sector), and the biome rules (not their colours).
+    Json own = Json::object();
+    if (const TypeInfo* self = TypeRegistry::get().find("Terrain")) own = SceneSerializer::serializeFields(*self, this);
+    if (own.is_object())
+        for (const char* k : {"edits", "biomes", "subBiomes", "waterLevel", "rockColor", "mudColor", "steepStart", "steepEnd", "borderRockStart",
+                              "borderRockEnd", "borderRock", "brightnessVariation", "rockMaterial", "detailTexture", "detailScales",
+                              "wetnessSlot", "chunkCells", "tileCacheMB", "lodFactor", "colliderDistance", "backgroundCook"})
+            own.erase(k);
+    Json rules = Json::array();
+    for (const TerrainBiome& b : biomes)
+        rules.push_back({b.name, b.minHeight, b.maxHeight, b.maxSlope, b.coverage, b.coverageFrequency, b.coverageSeed});
+    const glm::vec3 centre = transform().position();
+    uint64_t h = hashJson(own, terrain_cook::hashBytes(&centre, sizeof(centre)));
+    h = hashJson(rules, h);
+    const uint64_t heights = shape.heightmapData ? shape.heightmapData->hash : 0;
+    c.shapeHash = terrain_cook::hashBytes(&heights, sizeof(heights), h);
+
+    // Stamps: position and fields.
+    const TypeInfo* stampType = TypeRegistry::get().find("TerrainStamp");
+    scene().forEach<TerrainStamp>([&](TerrainStamp& s) {
+        if (!s.isActive()) return;
+        const glm::vec3 p = s.transform().position();
+        const float r = std::max(s.radius + s.falloff, s.biome.empty() ? 0.0f : s.biomeRadius + s.biomeFalloff) + 4.0f;
+        TerrainSource src;
+        src.bounds = {p.x - r, p.z - r, p.x + r, p.z + r};
+        src.hash = hashJson(stampType ? SceneSerializer::serializeFields(*stampType, &s) : Json(), terrain_cook::hashBytes(&p, sizeof(p)));
+        c.sources.push_back(src);
+    });
+    // Roads: their terrain fields, spline points and placement (not the
+    // spline's edit counter, which restarts every run).
+    const TypeInfo* roadType = TypeRegistry::get().find("TerrainSpline");
+    const TypeInfo* splineType = TypeRegistry::get().find("Spline");
+    scene().forEachActive<TerrainSpline>([&](TerrainSpline& r) {
+        TerrainSpline* road = &r;
+        Spline* spline = road->getComponent<Spline>();
+        if (!spline) return;
+        Json fields = roadType ? SceneSerializer::serializeFields(*roadType, road) : Json();
+        if (fields.is_object())
+            for (const char* k : {"material", "surfaceWidth", "uvLength", "surfaceLift", "castShadows"}) fields.erase(k);
+        const glm::mat4 world = road->transform().worldMatrix();
+        uint64_t rh = hashJson(fields, terrain_cook::hashBytes(&world, sizeof(world)));
+        rh = hashJson(splineType ? SceneSerializer::serializeFields(*splineType, spline) : Json(), rh);
+        TerrainSource src;
+        src.bounds = road->bounds();
+        src.hash = rh;
+        src.readsEdits = road->flatten && road->followGround;
+        c.sources.push_back(src);
+    });
+    return c;
+}
+
+Terrain::CookStatus Terrain::cookStatus() const
+{
+    CookStatus st;
+    const auto d = data();
+    const glm::ivec2 n = d->sectorCount();
+    st.sectors = n.x * n.y;
+    for (int z = 0; z < n.y; ++z)
+        for (int x = 0; x < n.x; ++x)
+            if (d->sectorCurrent(x, z)) ++st.current;
+    st.cooking = m_cookJob.valid() && !m_cookJob.done();
+    st.tilesFromCooked = d->tilesFromCooked();
+    st.tilesGenerated = d->tilesGenerated();
+    if (m_sectors) st.folder = m_sectors->folder();
+    return st;
+}
+
+int Terrain::cookSectors(bool force, std::string* error)
+{
+    if (m_cookJob.valid()) m_cookJob.wait();
+    const auto d = data();
+    if (!d->cookable()) {
+        if (error) *error = engine().assets().cooking().cacheDir.empty() ? "no cook cache" : "cellSize doesn't divide a 256 m sector into whole tiles";
+        return -1;
+    }
+    const glm::ivec2 n = d->sectorCount();
+    std::vector<glm::ivec2> todo;
+    for (int z = 0; z < n.y; ++z)
+        for (int x = 0; x < n.x; ++x)
+            if (force || !d->sectorCurrent(x, z)) todo.push_back({x, z});
+    std::atomic<bool> failed{false};
+    std::mutex errorLock;
+    jobs::parallelFor(todo.size(), [&](size_t i) {
+        std::string e;
+        if (!d->cookSector(todo[i].x, todo[i].y, &e)) {
+            failed = true;
+            std::lock_guard lock(errorLock);
+            if (error) *error = e;
+        }
+    });
+    m_cookCheckedVersion = ~0ull;
+    return failed ? -1 : int(todo.size());
+}
+
+void Terrain::updateCooking(float dt)
+{
+    m_sinceCookCheck += dt;
+    const auto& opt = engine().assets().cooking();
+    if (!backgroundCook || !opt.cookOnDemand || opt.cacheDir.empty() || engine().worldEditsHeld() || m_dirty) return;
+    if (m_cookJob.valid() && !m_cookJob.done()) return;
+    if (m_sinceCookCheck < 1.0f) return;
+    m_sinceCookCheck = 0.0f;
+    const auto d = data();
+    if (!d->cookable()) return;
+    if (m_cookCheckedVersion != m_version) {
+        // Which sectors this snapshot doesn't have current files for, nearest the camera first.
+        m_cookCheckedVersion = m_version;
+        m_staleSectors.clear();
+        const glm::ivec2 n = d->sectorCount();
+        for (int z = 0; z < n.y; ++z)
+            for (int x = 0; x < n.x; ++x)
+                if (!d->sectorCurrent(x, z)) m_staleSectors.push_back({x, z});
+        glm::vec3 eye = transform().position();
+        if (Camera* cam = scene().mainCamera()) eye = cam->transform().position();
+        const glm::vec2 e(eye.x, eye.z);
+        auto dist = [&](glm::ivec2 s) {
+            const glm::vec4 b = d->sectorBounds(s.x, s.y);
+            return glm::length(glm::vec2(b.x + b.z, b.y + b.w) * 0.5f - e);
+        };
+        std::sort(m_staleSectors.begin(), m_staleSectors.end(), [&](glm::ivec2 a, glm::ivec2 b) { return dist(a) > dist(b); });
+        if (!m_staleSectors.empty()) log::info("Terrain: cooking {} of {} sectors in the background", m_staleSectors.size(), n.x * n.y);
+    }
+    if (m_staleSectors.empty()) return;
+    // A few sectors per job (the snapshot stays alive in the job; a newer one
+    // recomputes what's stale).
+    std::vector<glm::ivec2> batch;
+    while (!m_staleSectors.empty() && batch.size() < 4) {
+        batch.push_back(m_staleSectors.back());
+        m_staleSectors.pop_back();
+    }
+    m_cookJob = jobs::submit(
+        [d, batch](const std::atomic<bool>& cancelled) {
+            for (glm::ivec2 s : batch) {
+                if (cancelled) return;
+                std::string error;
+                if (!d->cookSector(s.x, s.y, &error)) log::warnOnce("Terrain: can't write a cooked sector: " + error);
+            }
+        },
+        jobs::Lane::Background);
 }
 
 bool Terrain::roadsChanged(glm::vec4& area)
@@ -896,6 +1177,7 @@ void Terrain::update(float dt)
         }
     }
     if (m_dirty && m_sinceRebuild > 0.25f && !held) rebuild();
+    updateCooking(dt);
     updateNodes(false);
     if (m_sinceColliders >= 0.1f) updateColliders(false);
 }

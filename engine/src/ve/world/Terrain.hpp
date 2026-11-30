@@ -30,9 +30,12 @@
 #include "ve/scene/ObjectRef.hpp"
 #include "ve/scene/Reflection.hpp"
 #include "ve/scene/SaveGame.hpp"
+#include "ve/world/TerrainCook.hpp"
 
 #include <glm/glm.hpp>
 
+#include <atomic>
+#include <filesystem>
 #include <memory>
 #include <mutex>
 #include <unordered_map>
@@ -224,6 +227,7 @@ struct TerrainHeightmap {
     int width = 0;  ///< Samples across (x).
     int height = 0; ///< Samples down (z).
     std::vector<uint16_t> samples; ///< Row-major, width x height.
+    uint64_t hash = 0; ///< Hash of the size and samples (cooked sector stamps notice a re-export).
     /// The value (0..1) at (u, v) in 0..1 across the image, interpolated.
     float sample(float u, float v) const;
     /// Loads a heightmap (an asset path); throws with a message if it can't.
@@ -387,6 +391,33 @@ public:
     /// Sample tiles currently cached (memory use, stats).
     size_t cachedTiles() const;
 
+    // ---- Cooked sectors (TerrainCook.hpp; docs/08-world-streaming.md) ----
+    /// What sector stamps are made of; Terrain sets it right after making the snapshot.
+    struct Cooking {
+        std::shared_ptr<TerrainSectorCache> cache; ///< Where sector files are read / written (null = no cooking).
+        uint64_t shapeHash = 0;                    ///< The terrain's own inputs (fields, biome rules, heightmap, centre).
+        std::vector<TerrainSource> sources;        ///< Stamps and roads, with where they reach.
+        bool read = true;                          ///< Read current sectors instead of generating their tiles.
+    };
+    /// Sets the cooking inputs (before any query; the snapshot isn't shared yet).
+    void setCooking(Cooking cooking);
+    /// Whether this snapshot can be cooked (a cache is set and 256 m is a whole number of tiles).
+    bool cookable() const;
+    /// Sectors per side (x, z) covering the terrain; (0, 0) when not cookable.
+    glm::ivec2 sectorCount() const;
+    /// World-space rectangle (x0, z0, x1, z1) of sector (sx, sz).
+    glm::vec4 sectorBounds(int sx, int sz) const;
+    /// Hash of everything sector (sx, sz)'s samples depend on: the terrain's
+    /// inputs, the sources reaching it and the brush edits near it.
+    uint64_t sectorStamp(int sx, int sz) const;
+    /// Whether sector (sx, sz) has a file with the current stamp.
+    bool sectorCurrent(int sx, int sz) const;
+    /// Generates sector (sx, sz)'s tiles and writes its file. False (and `error`) on failure.
+    bool cookSector(int sx, int sz, std::string* error = nullptr) const;
+    /// Sample tiles this snapshot read from cooked sectors / generated (stats, tests).
+    uint32_t tilesFromCooked() const { return m_tilesCooked.load(); }
+    uint32_t tilesGenerated() const { return m_tilesGenerated.load(); } ///< See tilesFromCooked.
+
 private:
     struct Tile {
         std::vector<float> heights;              ///< 65 x 65
@@ -437,6 +468,13 @@ private:
     mutable std::unordered_map<int64_t, Cached> m_tiles;
     mutable uint64_t m_clock = 0;
     size_t m_maxTiles;
+
+    Cooking m_cooking;
+    int m_tilesPerSector = 0;                                 ///< 0 = not cookable
+    mutable std::unordered_map<int64_t, uint64_t> m_sectorStamps; ///< sectorStamp memo (under m_mutex)
+    mutable std::atomic<uint32_t> m_tilesCooked{0}, m_tilesGenerated{0};
+    /// The cooked copy of tile (tx, tz) if its sector is current, else null.
+    std::shared_ptr<const Tile> cookedTile(int tx, int tz) const;
 };
 
 /// Shape fields (seed, size, cellSize, noise, border...) come from TerrainShape,
@@ -542,7 +580,30 @@ public:
     float loadProgress() const; ///< LOD meshes the view needs that exist (loading screens)
     size_t colliderTiles() const { return m_colliderTiles.size(); } ///< Physics tiles that exist now.
 
+    // ---- Cooked sectors (docs/08-world-streaming.md, phase 1) ----
+    /// How far the terrain's cooked sectors are (F1 overlay, editor, tests).
+    struct CookStatus {
+        int sectors = 0;   ///< Sectors covering the terrain (0 = not cookable: no cook cache, or cellSize doesn't divide 256 m into tiles).
+        int current = 0;   ///< ...of which have a current file.
+        bool cooking = false; ///< A background cook is running.
+        uint32_t tilesFromCooked = 0; ///< Sample tiles the current snapshot read from sector files...
+        uint32_t tilesGenerated = 0;  ///< ...and generated.
+        std::filesystem::path folder; ///< Where the sector files are.
+    };
+    /// The cook state of the current snapshot (stamps every sector: not every frame).
+    CookStatus cookStatus() const;
+    /// Cooks the sectors now, on the calling thread (vecook --world, tests): the
+    /// stale ones, or all with `force`. Returns how many were cooked; -1 (and
+    /// `error`) if the terrain can't be cooked or a file can't be written.
+    int cookSectors(bool force = false, std::string* error = nullptr);
+    /// Cook stale sectors in the background while the editor runs (default:
+    /// on when the engine cooks assets on demand).
+    bool backgroundCook = true;
+
 private:
+    /// Stamps, roads and the terrain's own inputs, hashed for sector stamps.
+    TerrainData::Cooking cookingInputs(const TerrainShape& shape) const;
+    void updateCooking(float dt); ///< background cook of stale sectors, nearest the camera first
     std::shared_ptr<TerrainData> generate(bool quiet = false) const;
     /// Compares the scene's stamps, road splines and sub-biome masks with the
     /// last look: true (and the area to update) if any was added, edited, moved
@@ -603,6 +664,11 @@ private:
     float m_sinceRebuild = 0.0f;
     float m_sinceCheck = 0.0f; ///< edit-state checks are throttled (they serialize the fields)
     uint64_t m_biomeAssetsGeneration = 0; ///< DataAssets::generation() the biome files were read at
+    std::shared_ptr<TerrainSectorCache> m_sectors; ///< cooked sector files (null: no cook cache)
+    jobs::Handle m_cookJob;                        ///< background sector cook
+    float m_sinceCookCheck = 0.0f;
+    uint64_t m_cookCheckedVersion = ~0ull;         ///< snapshot version the stale list is for
+    std::vector<glm::ivec2> m_staleSectors;        ///< of that snapshot, not yet cooked
 };
 
 class TypeRegistry;

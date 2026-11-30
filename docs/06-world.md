@@ -209,6 +209,26 @@ the land around it.
   rebuilds the terrain in the editor. Use a resolution that matches
   `cellSize` (an 8 km terrain at 2 m: 4097 x 4097); it's interpolated
   otherwise.
+- **Cooked sectors.** The terrain is split into 256 m sectors (D39); a
+  sector's file (`cooked/world/<terrain id>/<x>_<z>.vesector`) holds its
+  sample tiles' heights (16-bit, quantized over each tile's own range: under
+  1 cm error for a 1000 m range) and biome weights (8-bit), with a stamp: a
+  hash of everything those samples come from (the terrain's shape fields, its
+  biome rules, the heightmap's contents, the stamps and roads reaching the
+  sector, the brush edits in and around it). Look-only fields (colours,
+  materials, water level) and streaming settings aren't in it. A snapshot
+  reads a tile from its sector file when the stamp matches and generates it
+  otherwise, so an edit just makes the sectors it touches live again until
+  they're recooked. The editor recooks stale sectors in the background
+  (nearest the camera first, a few per second, when the engine cooks on
+  demand; `Terrain::backgroundCook`); `vecook --world scenes/level.json` cooks
+  them offline (incremental; `--force` for all), and `--package` ships them.
+  `Terrain::cookStatus()` / `cookSectors()` for tools and tests. Cooking needs
+  `cellSize` to divide 256 m into whole 64-cell tiles (0.5, 1, 2, 4 m); each
+  file records its cell size and sample counts, so changing resolution only
+  means recooking. Savanna's 4 km terrain: 256 sectors, 35 MB at 2 m with 6
+  biomes (biome weights are most of it; compression comes with phase 2).
+  Masks (sub-biomes) only affect vegetation and aren't cooked yet.
 - **Any size.** Samples are generated per 64-cell tile when something needs
   them; the visible ground is a quadtree LOD and colliders exist only near the
   camera, characters and dynamic bodies (see 01-architecture §5.9). Savanna is

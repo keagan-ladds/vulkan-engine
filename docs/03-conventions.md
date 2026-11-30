@@ -533,7 +533,8 @@ them on the first load of a stale model instead. Code-built meshes
 stale first) writes the game executable, its runtime libraries and one
 `data.vepak` archive: assets (images, sounds and glTF models only as their
 cooked copies; a glTF's `.bin` buffers stay out), cooked files (with
-`cooked/generated/`, engine data the game made on its first run) and shaders.
+`cooked/generated/`, engine data the game made on its first run, and
+`cooked/world/`, terrain sectors: cook them with `--world <scene>`) and shaders.
 `.texture` / `.audio` / `.model` files, hidden files and
 `*.blend` stay out; list more in `assets/.vepackignore` (globs: `*`, `?`,
 `**`, `folder/`). `--loose` writes folders instead of the archive (to look

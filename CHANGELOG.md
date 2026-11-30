@@ -84,6 +84,14 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **Cooked terrain sectors** (world cooking phase 1, docs/08-world-streaming.md).
+  256 m sectors of heights + biome weights in `cooked/world/<terrain id>/`,
+  each stamped with what it was made from; terrain snapshots read current
+  sectors instead of generating, and generate the stale ones live. The editor
+  recooks in the background (`Terrain::backgroundCook`); `vecook --world
+  <scene>` cooks offline and `--package` ships them (`--clean` keeps them).
+  `Terrain::cookStatus()` / `cookSectors()`, `TerrainData::setCooking`,
+  `TerrainSectorCache`, `TerrainHeightmap::hash`.
 - **Imported terrain heightmaps.** `Terrain::heightmap` (16-bit grayscale
   PNG or raw `.r16`), `heightRange` (default 0-1000 m),
   `proceduralOnHeightmap` (procedural detail on top); stamps, roads, masks
