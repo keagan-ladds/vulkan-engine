@@ -216,6 +216,20 @@ struct TerrainOverlays {
     std::vector<Mask> masks; ///< Sub-biome areas.
 };
 
+/// An imported heightmap: a grid of 16-bit heights (0 = the bottom of the
+/// terrain's heightRange, 65535 = the top) laid over the terrain's square
+/// extent, first row at the lowest z. Loaded from a 16-bit grayscale PNG (an
+/// 8-bit one works, coarser) or a raw little-endian `.r16` (square).
+struct TerrainHeightmap {
+    int width = 0;  ///< Samples across (x).
+    int height = 0; ///< Samples down (z).
+    std::vector<uint16_t> samples; ///< Row-major, width x height.
+    /// The value (0..1) at (u, v) in 0..1 across the image, interpolated.
+    float sample(float u, float v) const;
+    /// Loads a heightmap (an asset path); throws with a message if it can't.
+    static std::shared_ptr<const TerrainHeightmap> load(const std::string& path);
+};
+
 /// The terrain's shape parameters (plain data, copied into every TerrainData).
 struct TerrainShape {
     int seed = 1;               ///< Seed of every noise (another seed = another landscape).
@@ -231,6 +245,16 @@ struct TerrainShape {
     float borderHeight = 55.0f;     ///< Height of the border mountains (m).
     float borderNoise = 60.0f;      ///< Distance (m) the border's start wanders by noise.
     float borderNoiseFrequency = 0.009f; ///< Frequency (1/m) of that wandering.
+    /// Imported heights (an asset path: a 16-bit grayscale PNG or a raw .r16)
+    /// covering the terrain's whole extent; "" = fully procedural. With one,
+    /// it replaces baseHeight and the hills, and everything else (stamps,
+    /// roads, border mountains, brush edits) is laid over it.
+    std::string heightmap;
+    glm::vec2 heightRange{0.0f, 1000.0f}; ///< Heights (m, relative to the terrain) of a heightmap's black and white.
+    /// With a heightmap: how much of the procedural hills and waves to add on
+    /// top (0 = none, 1 = all of noiseAmplitude / waves), e.g. small detail.
+    float proceduralOnHeightmap = 0.0f;
+    std::shared_ptr<const TerrainHeightmap> heightmapData; ///< The loaded heightmap (Terrain fills it in; null = none).
 };
 
 /// How the ground is coloured (plain data: the mesh builder thread copies it).
@@ -535,6 +559,10 @@ private:
     std::unique_ptr<TerrainLod> m_lod;
     std::shared_ptr<Shader> m_shader;
     std::shared_ptr<Texture> m_flatDetail; ///< 1x1 mid-grey: no detailTexture
+    /// The heightmap file, loaded (and reloaded when it changes on disk).
+    std::shared_ptr<const TerrainHeightmap> loadedHeightmap() const;
+    mutable std::shared_ptr<const TerrainHeightmap> m_heightmap; ///< loadedHeightmap's cache
+    mutable std::string m_heightmapKey;                          ///< path + file time it was loaded from
     std::vector<std::shared_ptr<Material>> m_levelMaterials;
     std::shared_ptr<Texture> m_layerTable;                                     ///< splat layer parameters
     std::vector<float> m_layerTableData;

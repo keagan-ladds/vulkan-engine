@@ -361,6 +361,42 @@ void EditorTest::update(float)
         std::filesystem::remove(path);
         ve::prefab::clearCache();
     }
+    if (m_frame == 688) {
+        // Imported heightmaps: a raw 16-bit gradient over a small terrain (a
+        // snapshot on its own: the level's terrain isn't touched).
+        const std::filesystem::path file = std::filesystem::temp_directory_path() / "ve_editortest_height.r16";
+        {
+            std::ofstream out(file, std::ios::binary);
+            for (int j = 0; j < 65; ++j)
+                for (int i = 0; i < 65; ++i) {
+                    const auto v = uint16_t(std::lround(double(i) / 64.0 * 65535.0)); // 0 at -x, white at +x
+                    out.put(char(v & 0xff));
+                    out.put(char(v >> 8));
+                }
+        }
+        ve::TerrainShape shape;
+        shape.size = 128.0f;
+        shape.borderStart = shape.borderEnd = 1e6f; // (no border mountains)
+        shape.heightmap = file.string();
+        shape.heightRange = {0.0f, 100.0f};
+        bool loaded = false;
+        try {
+            shape.heightmapData = ve::TerrainHeightmap::load(shape.heightmap);
+            loaded = shape.heightmapData && shape.heightmapData->width == 65;
+        } catch (const std::exception& e) {
+            log(std::string("heightmap: NOT loaded: ") + e.what());
+        }
+        const ve::TerrainData flat(shape, glm::vec3(0.0f), {ve::TerrainBiome{}}, {}, 8u << 20);
+        const float a = flat.height(-32.0f, 0.0f), b = flat.height(32.0f, 10.0f);
+        shape.proceduralOnHeightmap = 1.0f;
+        shape.noiseAmplitude = 8.0f;
+        const ve::TerrainData detailed(shape, glm::vec3(0.0f), {ve::TerrainBiome{}}, {}, 8u << 20);
+        const float c = detailed.height(-32.0f, 0.0f);
+        log("heightmap: loaded " + std::string(loaded ? "yes" : "NO") + ", heights " + std::to_string(a) + " / " + std::to_string(b) +
+            " where 25 / 75 expected " + (std::abs(a - 25.0f) < 0.05f && std::abs(b - 75.0f) < 0.05f ? "yes" : "NO") +
+            "; procedural detail on top moves it " + std::to_string(c - a) + " m " + (std::abs(c - a) > 0.01f && std::abs(c - a) < 8.0f ? "yes" : "NO"));
+        std::filesystem::remove(file);
+    }
     if (m_frame == 690 && ve::env::get("SAVANNA_EDITORTEST") != "hold") {
         log("done");
         engine().quit();

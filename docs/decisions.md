@@ -533,3 +533,17 @@ editing at once, overhead for a small team).
 a player for a 1 km gameplay radius, a village in one or two sectors, and a
 file count in the low thousands. Changing it later means re-cooking, not
 re-authoring: sources aren't stored per sector.
+
+### D40. Terrain heights: 0-1000 m, from an imported heightmap and/or procedural fields (2026-11)
+**Decision:** cooked heights are 16-bit over 0-1000 m (1.5 cm steps). The
+terrain's base comes from an imported heightmap (`Terrain::heightmap`: 16-bit
+PNG or raw `.r16` from a terrain tool, `heightRange` mapping it to metres)
+when one is set, else from the procedural fields; `proceduralOnHeightmap`
+mixes procedural detail over an import. Stamps, roads, masks, border
+mountains and brush edits apply over either.
+**Alternatives:** fully procedural (not manageable for a hand-shaped 8 km
+world); heightmap only (loses quick procedural blocking and detail).
+**Why:** large landforms are best shaped in a terrain tool, local features
+(camps, roads, vistas) best with the engine's stamps and brushes; cooking
+makes both equally cheap at runtime, and the heightmap is simply one more
+source with a stamp.

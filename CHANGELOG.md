@@ -84,6 +84,10 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **Imported terrain heightmaps.** `Terrain::heightmap` (16-bit grayscale
+  PNG or raw `.r16`), `heightRange` (default 0-1000 m),
+  `proceduralOnHeightmap` (procedural detail on top); stamps, roads, masks
+  and brush edits apply over it; re-exports reload. `TerrainHeightmap`.
 - **Prefab overrides and propagation.** Scene files store a prefab instance
   as the prefab path, its transform and its overrides (what it changes), and
   loading builds it from the prefab as it is now: editing a prefab changes

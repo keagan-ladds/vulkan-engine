@@ -197,6 +197,18 @@ the land around it.
   sampled on the job pool and its old body stays until the new one is ready;
   only a missing tile under the camera, a character or a dynamic body is made
   on the spot.
+- **Imported heightmaps.** `Terrain::heightmap` takes a 16-bit grayscale PNG
+  (8-bit works, coarser) or a raw `.r16` (square, little-endian: what Gaea,
+  World Machine and Houdini export) covering the terrain's whole extent,
+  first row at the lowest z. `heightRange` (default 0-1000 m) is what black
+  and white mean. It replaces `baseHeight` and the procedural hills;
+  `proceduralOnHeightmap` (0..1) adds that much of the hills / waves back on
+  top for detail. Stamps, roads, masks, border mountains and brush edits all
+  apply over it, so a big world can come from a terrain tool and still get
+  its camps flattened and its roads cut. Re-exporting the file (same path)
+  rebuilds the terrain in the editor. Use a resolution that matches
+  `cellSize` (an 8 km terrain at 2 m: 4097 x 4097); it's interpolated
+  otherwise.
 - **Any size.** Samples are generated per 64-cell tile when something needs
   them; the visible ground is a quadtree LOD and colliders exist only near the
   camera, characters and dynamic bodies (see 01-architecture §5.9). Savanna is

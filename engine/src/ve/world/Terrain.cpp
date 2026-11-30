@@ -4,6 +4,7 @@
 #include "ve/assets/AssetManager.hpp"
 #include "ve/assets/DataAsset.hpp"
 #include "ve/core/Engine.hpp"
+#include "ve/core/FileSystem.hpp"
 #include "ve/core/Log.hpp"
 #include "ve/core/Profiler.hpp"
 #include "ve/core/Strings.hpp"
@@ -18,7 +19,10 @@
 #include "ve/world/Noise.hpp"
 #include "ve/world/TerrainLod.hpp"
 
+#include <stb_image.h>
+
 #include <algorithm>
+#include <cctype>
 #include <sstream>
 #include <atomic>
 #include <filesystem>
@@ -162,6 +166,45 @@ TerrainData::TerrainData(const TerrainShape& shape, glm::vec3 centre, std::vecto
     m_maxTiles = std::max<size_t>(16, cacheBytes / tileBytes);
 }
 
+float TerrainHeightmap::sample(float u, float v) const
+{
+    if (width <= 0 || height <= 0) return 0.0f;
+    const float x = std::clamp(u, 0.0f, 1.0f) * float(width - 1), z = std::clamp(v, 0.0f, 1.0f) * float(height - 1);
+    const int x0 = std::min(int(x), width - 1), z0 = std::min(int(z), height - 1);
+    const int x1 = std::min(x0 + 1, width - 1), z1 = std::min(z0 + 1, height - 1);
+    const float fx = x - float(x0), fz = z - float(z0);
+    auto at = [&](int i, int j) { return float(samples[size_t(j) * size_t(width) + size_t(i)]) / 65535.0f; };
+    return glm::mix(glm::mix(at(x0, z0), at(x1, z0), fx), glm::mix(at(x0, z1), at(x1, z1), fx), fz);
+}
+
+std::shared_ptr<const TerrainHeightmap> TerrainHeightmap::load(const std::string& path)
+{
+    const std::filesystem::path file = Engine::get().assets().resolve(path);
+    const auto bytes = vfs::read(file);
+    if (!bytes || bytes->empty()) throw std::runtime_error("can't read " + path);
+    auto hm = std::make_shared<TerrainHeightmap>();
+    std::string ext = file.extension().string();
+    std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+    if (ext == ".r16" || ext == ".raw") {
+        // Raw little-endian 16-bit, square (what Gaea / World Machine / Houdini export as "r16").
+        const size_t count = bytes->size() / 2;
+        const auto side = int(std::lround(std::sqrt(double(count))));
+        if (side < 2 || size_t(side) * size_t(side) != count) throw std::runtime_error(path + ": not a square 16-bit raw heightmap");
+        hm->width = hm->height = side;
+        hm->samples.resize(count);
+        for (size_t i = 0; i < count; ++i) hm->samples[i] = uint16_t((*bytes)[2 * i] | ((*bytes)[2 * i + 1] << 8));
+    } else {
+        int w = 0, h = 0, channels = 0;
+        stbi_us* px = stbi_load_16_from_memory(bytes->data(), int(bytes->size()), &w, &h, &channels, 1); // (8-bit images are widened)
+        if (!px) throw std::runtime_error(path + ": " + (stbi_failure_reason() ? stbi_failure_reason() : "can't decode"));
+        hm->width = w;
+        hm->height = h;
+        hm->samples.assign(px, px + size_t(w) * size_t(h));
+        stbi_image_free(px);
+    }
+    return hm;
+}
+
 float TerrainData::generateHeight(glm::vec2 p) const
 {
     float h = baseHeight(p) + editHeight(p);
@@ -298,8 +341,16 @@ float TerrainData::baseHeight(glm::vec2 p) const
 {
     const TerrainShape& t = m_shape;
     const auto seedU = static_cast<uint32_t>(t.seed);
-    float h = t.baseHeight + (noise::fbm(p * t.noiseFrequency, t.noiseOctaves, seedU) - 0.5f) * t.noiseAmplitude +
-              std::sin(p.x * t.waves.y) * std::cos(p.y * t.waves.z) * t.waves.x;
+    const float hills = (noise::fbm(p * t.noiseFrequency, t.noiseOctaves, seedU) - 0.5f) * t.noiseAmplitude +
+                        std::sin(p.x * t.waves.y) * std::cos(p.y * t.waves.z) * t.waves.x;
+    float h = t.baseHeight + hills;
+    if (t.heightmapData) {
+        // Imported heights over the terrain's extent (+ optional procedural detail).
+        const float half = 0.5f * t.size;
+        const float u = (p.x - (m_centre.x - half)) / std::max(t.size, 1e-3f);
+        const float v = (p.y - (m_centre.z - half)) / std::max(t.size, 1e-3f);
+        h = glm::mix(t.heightRange.x, t.heightRange.y, t.heightmapData->sample(u, v)) + hills * t.proceduralOnHeightmap;
+    }
     for (const Stamp& st : m_stamps) {
         const TerrainStampShape& s = st.s;
         const float dist = glm::length(p - glm::vec2(st.pos.x, st.pos.z));
@@ -652,8 +703,46 @@ Json Terrain::editState() const
     }
     const glm::vec3 c = transform().position();
     j.push_back({c.x, c.y, c.z});
+    // The heightmap file itself: a re-export (same path) rebuilds too.
+    if (!heightmap.empty()) {
+        std::error_code ec;
+        std::filesystem::path file;
+        try {
+            file = engine().assets().resolve(heightmap);
+        } catch (const std::exception&) {
+        }
+        const auto t = file.empty() ? std::filesystem::file_time_type{} : std::filesystem::last_write_time(file, ec);
+        j.push_back(uint64_t(t.time_since_epoch().count()));
+    }
     // (Stamps, roads and masks are tracked one by one: roadsChanged().)
     return j;
+}
+
+std::shared_ptr<const TerrainHeightmap> Terrain::loadedHeightmap() const
+{
+    if (heightmap.empty()) {
+        m_heightmap.reset();
+        m_heightmapKey.clear();
+        return nullptr;
+    }
+    // Loaded again when the path or the file changes (a re-export from a terrain tool).
+    std::string key = heightmap;
+    try {
+        std::error_code ec;
+        key += "|" + std::to_string(std::filesystem::last_write_time(engine().assets().resolve(heightmap), ec).time_since_epoch().count());
+    } catch (const std::exception&) {
+    }
+    if (key != m_heightmapKey) {
+        m_heightmapKey = key;
+        try {
+            m_heightmap = TerrainHeightmap::load(heightmap);
+            log::info("Terrain: heightmap {} ({}x{})", heightmap, m_heightmap->width, m_heightmap->height);
+        } catch (const std::exception& e) {
+            m_heightmap.reset();
+            log::warn("Terrain: heightmap {}", e.what());
+        }
+    }
+    return m_heightmap;
 }
 
 std::shared_ptr<TerrainData> Terrain::generate(bool quiet) const
@@ -686,7 +775,9 @@ std::shared_ptr<TerrainData> Terrain::generate(bool quiet) const
         mask.shape = m;
         overlays.masks.push_back(std::move(mask));
     });
-    auto d = std::make_shared<TerrainData>(*this, transform().position(), biomes, std::move(stamps),
+    TerrainShape shape = *this;
+    shape.heightmapData = loadedHeightmap();
+    auto d = std::make_shared<TerrainData>(shape, transform().position(), biomes, std::move(stamps),
                                            size_t(std::max(tileCacheMB, 1.0f) * 1024.0f * 1024.0f), m_edits, std::move(overlays));
     if (!quiet)
         log::info("Terrain: {:.0f} m, {}x{} samples in tiles of {} cells (generated on demand), {} biomes, {} stamps",
@@ -1551,6 +1642,11 @@ void registerTerrainTypes(TypeRegistry& r)
         t.field("borderHeight", &Terrain::borderHeight).range(0.0f, 1000.0f);
         t.field("borderNoise", &Terrain::borderNoise).range(0.0f, 1000.0f);
         t.field("borderNoiseFrequency", &Terrain::borderNoiseFrequency).range(0.0f, 0.1f).speed(0.0001f);
+        t.field("heightmap", &Terrain::heightmap).assets(".png .r16 .raw")
+            .tooltip("imported heights over the whole terrain (16-bit grayscale PNG or raw .r16); empty = procedural");
+        t.field("heightRange", &Terrain::heightRange).tooltip("heights (m) of the heightmap's black and white");
+        t.field("proceduralOnHeightmap", &Terrain::proceduralOnHeightmap).range(0.0f, 1.0f).speed(0.01f)
+            .tooltip("with a heightmap: how much of the procedural hills / waves to add on top");
         t.field("waterLevel", &Terrain::waterLevel);
         t.field("rockColor", &Terrain::rockColor).color();
         t.field("mudColor", &Terrain::mudColor).color();

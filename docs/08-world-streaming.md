@@ -1,6 +1,6 @@
 # World cooking and streaming (proposal)
 
-**Status:** proposal; sector size and world size decided (D39). Nothing here is built yet. It replaces the
+**Status:** proposal; sector size, world size, height range and terrain source decided (D39, D40). Built so far: heightmap import (the terrain source, phase 1 groundwork). It replaces the
 earlier "world streaming for placed objects" proposal (kept below as part of
 the design: section 6) and adds cooking the procedural world.
 
@@ -251,11 +251,12 @@ and rules get expensive inputs); 4 is "stream the world"; 5-8 complete it.
 
 1. ~~**Sector size**~~: **256 m** (decided).
 2. **World size**: **8 x 8 km**, 32 x 32 = 1024 sectors (decided).
-   **Height range** still open: heights over 0-1000 m in 16 bits are 1.5 cm
-   steps; a larger range (mountains) halves the precision per doubling.
-3. **Terrain source**: stay fully procedural (fields + stamps + brushes), or
-   also import heightmaps from an external tool (Gaea, World Machine,
-   Houdini) as a base layer? Cooking makes either equally cheap at runtime.
+   **Height range: 0-1000 m** in 16 bits, 1.5 cm steps (decided).
+3. ~~**Terrain source**~~: **both** (decided): an imported heightmap as the
+   base where there is one (`Terrain::heightmap`, built), the procedural
+   fields where there isn't, optionally mixed (`proceduralOnHeightmap`), with
+   stamps, roads, masks and brushes over either. The cooker treats the
+   heightmap file as one more source.
 4. **Foliage view distance**: how far should big trees be visible? That sizes
    the far lists and the impostor budget.
 5. **Which environmental maps** first? Proposed: slope, distance to water,
