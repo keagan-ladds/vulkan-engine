@@ -21,6 +21,11 @@ private:
     float m_heightBefore = 0.0f; // terrain brush checks
     size_t m_editedTiles = 0;
     ve::ObjectRef<> m_markers; // model marker nodes check
+    // Cooked foliage check (frames 690+): the level's Foliage, its system before the rebuild, the test exclusion.
+    ve::ObjectRef<> m_cookFoliage, m_cookClearing;
+    uint64_t m_cookOldSystem = 0;
+    int m_cookStage = 0, m_cookFrame = 0;
+    bool m_doneLogged = false;
 };
 
 } // namespace savanna

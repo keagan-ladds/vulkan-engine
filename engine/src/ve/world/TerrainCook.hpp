@@ -15,7 +15,7 @@
 // stale sectors in the background (Terrain, when cooking on demand), and
 // `vecook --world <scene>` / `<game> --cook --world <scene>` cooks them all.
 // Each file records its own cell size and sample count, so changing the
-// terrain's resolution just means recooking.
+// terrain's resolution just means recooking. Files are zstd-compressed.
 // =============================================================================
 
 #include <glm/glm.hpp>
@@ -47,7 +47,7 @@ namespace terrain_cook {
 /// Side of a sector (metres): decision D39.
 constexpr float kSectorSize = 256.0f;
 /// Bump when the file format or what's cooked changes: every sector recooks.
-constexpr uint32_t kVersion = 1;
+constexpr uint32_t kVersion = 2;
 
 /// Terrain sample tiles per sector side at this cell size (0: 256 m isn't a
 /// whole number of tiles, and the terrain can't be cooked).
@@ -72,6 +72,11 @@ struct Sector {
     std::vector<Tile> tiles; ///< The tiles in the sector.
     /// The tile (tx, tz), or null.
     const Tile* find(int tx, int tz) const;
+    /// Reads a sector file (nullopt if it's missing, unreadable or another version).
+    static std::optional<Sector> read(const std::filesystem::path& file);
+    /// Writes a sector file. False (and `error`) on failure.
+    static bool write(const std::filesystem::path& file, const Sector& sector, std::string* error);
+    static constexpr const char* kExtension = ".vesector"; ///< File name extension.
 };
 
 /// Writes a sector file (replacing it atomically). False (and `error`) on failure.
@@ -84,30 +89,63 @@ Tile pack(int tx, int tz, int samples, const std::vector<float>& heights, const 
 /// The heights (and biome weights, [biome][sample]) of a stored tile, as floats.
 void unpack(const Tile& tile, int samples, int biomeCount, std::vector<float>& heights, std::vector<std::vector<float>>& biomes);
 
+/// Writes a cooked world file: an 8-character `magic`, `version`, then
+/// `payload` compressed with zstd (replacing the file atomically). False (and `error`) on failure.
+bool writePacked(const std::filesystem::path& file, const char (&magic)[9], uint32_t version, const std::vector<uint8_t>& payload,
+                 std::string* error = nullptr);
+/// The payload of a file writePacked() wrote with this magic and version (nullopt otherwise).
+std::optional<std::vector<uint8_t>> readPacked(const std::filesystem::path& file, const char (&magic)[9], uint32_t version);
+
 /// FNV-1a over bytes, continuing `h` (stamps).
 uint64_t hashBytes(const void* data, size_t size, uint64_t h = 1469598103934665603ull);
 
 } // namespace terrain_cook
 
-/// The cooked sectors of one terrain, shared by its snapshots: files read
-/// once and kept (quantized), new cooks put in. Thread-safe.
-class TerrainSectorCache {
+/// One folder of cooked sector files (`<x>_<z><extension>`), shared by the
+/// snapshots / systems that use it: files read once and kept, new cooks put
+/// in. `S` has static read(path) / write(path, s, error) and kExtension. Thread-safe.
+template <class S>
+class SectorFiles {
 public:
     /// Sectors under `folder` (created when the first one is written).
-    explicit TerrainSectorCache(std::filesystem::path folder) : m_folder(std::move(folder)) {}
+    explicit SectorFiles(std::filesystem::path folder) : m_folder(std::move(folder)) {}
     /// The sector's file name.
-    std::filesystem::path file(int sx, int sz) const;
+    std::filesystem::path file(int sx, int sz) const
+    {
+        return m_folder / (std::to_string(sx) + "_" + std::to_string(sz) + S::kExtension);
+    }
     /// The sector, read on first use; null if there's no (readable) file.
-    std::shared_ptr<const terrain_cook::Sector> get(int sx, int sz);
+    std::shared_ptr<const S> get(int sx, int sz)
+    {
+        const int64_t key = (int64_t(sz) << 32) | int64_t(uint32_t(sx));
+        {
+            std::lock_guard lock(m_mutex);
+            if (auto it = m_sectors.find(key); it != m_sectors.end()) return it->second;
+        }
+        std::shared_ptr<const S> s;
+        if (auto read = S::read(file(sx, sz))) s = std::make_shared<const S>(std::move(*read));
+        std::lock_guard lock(m_mutex);
+        return m_sectors.try_emplace(key, s).first->second;
+    }
     /// Writes a freshly cooked sector and keeps it. False (and `error`) if the file can't be written.
-    bool put(int sx, int sz, terrain_cook::Sector sector, std::string* error = nullptr);
+    bool put(int sx, int sz, S sector, std::string* error = nullptr)
+    {
+        if (!S::write(file(sx, sz), sector, error)) return false;
+        const int64_t key = (int64_t(sz) << 32) | int64_t(uint32_t(sx));
+        std::lock_guard lock(m_mutex);
+        m_sectors[key] = std::make_shared<const S>(std::move(sector));
+        return true;
+    }
     /// The folder the files are in.
     const std::filesystem::path& folder() const { return m_folder; }
 
 private:
     std::filesystem::path m_folder;
     std::mutex m_mutex;
-    std::unordered_map<int64_t, std::shared_ptr<const terrain_cook::Sector>> m_sectors; ///< null entry = no file
+    std::unordered_map<int64_t, std::shared_ptr<const S>> m_sectors; ///< null entry = no file
 };
+
+/// A terrain's cooked sectors (heights and biome weights).
+using TerrainSectorCache = SectorFiles<terrain_cook::Sector>;
 
 } // namespace ve

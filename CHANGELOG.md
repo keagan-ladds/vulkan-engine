@@ -37,6 +37,12 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   rebuilds Z and gives the same result for uncooked maps.
 
 ### Changed
+- Cooked terrain sector files are now zstd-compressed (format version 2:
+  existing ones recook once). Savanna: 35 MB -> 9.4 MB.
+- Fixed: terrain LOD could stop refining for good in wide views (many nodes
+  wanted at once): a node built before its siblings wasn't counted as in use,
+  so the mesh budget evicted it and the four were never ready together; a
+  loading screen waiting on the terrain there would never finish.
 - **Static batches are drawn nearest first, among the other opaque draws.**
   `StaticBatcher` splits its groups by 64 m region and keeps their bounds
   (`InstanceGroup::setBounds`); views that can't see a group skip it on the
@@ -84,6 +90,19 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **Cooked foliage** (world cooking phase 2). Each (layer, cell)'s instance
+  list is cooked per 256 m sector next to the terrain's
+  (`.vefoliage`), stamped with the layer's placement fields, the ground
+  around the cell and the exclusions reaching it; current cells load instead
+  of running the rules (10-40x less CPU per cell), others are placed live and
+  recooked in the background. `vecook --world` / `<game> --cook --world`
+  cook foliage after the terrain (register MeshLibrary meshes before
+  `cookToolMain`). `FoliageCooking`, `FoliageSystem::setCooking` /
+  `cookSectors` / `sectorCurrent` / `cellsDifferingFromLive`, new
+  `FoliageStats` counters, `TerrainData::areaStamp` / `cookFolder`.
+- **An 8 km test world** and a tour of it: `tools/make_test_heightmap.py`,
+  `scenes/bigworld.json`, `SAVANNA_TOUR=<folder>` (screenshots of six views
+  once streaming settled, with streaming stats).
 - **Cooked terrain sectors** (world cooking phase 1, docs/08-world-streaming.md).
   256 m sectors of heights + biome weights in `cooked/world/<terrain id>/`,
   each stamped with what it was made from; terrain snapshots read current

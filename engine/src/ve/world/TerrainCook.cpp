@@ -4,6 +4,8 @@
 #include "ve/core/BinaryIO.hpp"
 #include "ve/core/FileSystem.hpp"
 
+#include <zstd.h>
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -13,8 +15,42 @@ namespace ve {
 namespace terrain_cook {
 
 namespace {
-constexpr char kMagic[8] = {'V', 'E', 'S', 'E', 'C', 'T', 'O', 'R'};
+constexpr char kMagic[9] = "VESECTOR";
 } // namespace
+
+bool writePacked(const std::filesystem::path& file, const char (&magic)[9], uint32_t version, const std::vector<uint8_t>& payload,
+                 std::string* error)
+{
+    std::vector<uint8_t> out(8 + 4 + 8 + ZSTD_compressBound(payload.size()));
+    std::memcpy(out.data(), magic, 8);
+    std::memcpy(out.data() + 8, &version, 4);
+    const uint64_t size = payload.size();
+    std::memcpy(out.data() + 12, &size, 8);
+    const size_t n = ZSTD_compress(out.data() + 20, out.size() - 20, payload.data(), payload.size(), 3);
+    if (ZSTD_isError(n)) {
+        if (error) *error = ZSTD_getErrorName(n);
+        return false;
+    }
+    out.resize(20 + n);
+    std::error_code ec;
+    std::filesystem::create_directories(file.parent_path(), ec);
+    return writeFileReplacing(file, out.data(), out.size(), error);
+}
+
+std::optional<std::vector<uint8_t>> readPacked(const std::filesystem::path& file, const char (&magic)[9], uint32_t version)
+{
+    const auto bytes = vfs::read(file);
+    if (!bytes || bytes->size() < 20 || std::memcmp(bytes->data(), magic, 8) != 0) return std::nullopt;
+    uint32_t v = 0;
+    uint64_t size = 0;
+    std::memcpy(&v, bytes->data() + 8, 4);
+    std::memcpy(&size, bytes->data() + 12, 8);
+    if (v != version || size > (uint64_t(1) << 32)) return std::nullopt;
+    std::vector<uint8_t> out(static_cast<size_t>(size));
+    const size_t n = ZSTD_decompress(out.data(), out.size(), bytes->data() + 20, bytes->size() - 20);
+    if (ZSTD_isError(n) || n != out.size()) return std::nullopt;
+    return out;
+}
 
 int tilesPerSector(float cellSize)
 {
@@ -73,8 +109,6 @@ void unpack(const Tile& t, int samples, int biomeCount, std::vector<float>& heig
 bool write(const std::filesystem::path& file, const Sector& s, std::string* error)
 {
     BinaryWriter w;
-    w.putBytes(kMagic, sizeof(kMagic));
-    w.put<uint32_t>(kVersion);
     w.put<uint64_t>(s.stamp);
     w.put<float>(s.cellSize);
     w.put<int32_t>(s.samples);
@@ -88,19 +122,14 @@ bool write(const std::filesystem::path& file, const Sector& s, std::string* erro
         w.putVector(t.heights);
         w.putVector(t.biomes);
     }
-    std::error_code ec;
-    std::filesystem::create_directories(file.parent_path(), ec);
-    return writeFileReplacing(file, w.data().data(), w.data().size(), error);
+    return writePacked(file, kMagic, kVersion, w.data(), error);
 }
 
 std::optional<Sector> read(const std::filesystem::path& file)
 {
-    const auto bytes = vfs::read(file);
+    const auto bytes = readPacked(file, kMagic, kVersion);
     if (!bytes) return std::nullopt;
     BinaryReader r(*bytes);
-    char magic[8] = {};
-    for (char& c : magic) c = r.get<char>();
-    if (std::memcmp(magic, kMagic, sizeof(kMagic)) != 0 || r.get<uint32_t>() != kVersion) return std::nullopt;
     Sector s;
     s.stamp = r.get<uint64_t>();
     s.cellSize = r.get<float>();
@@ -124,33 +153,16 @@ std::optional<Sector> read(const std::filesystem::path& file)
     return s;
 }
 
+std::optional<Sector> Sector::read(const std::filesystem::path& file)
+{
+    return terrain_cook::read(file);
+}
+
+bool Sector::write(const std::filesystem::path& file, const Sector& sector, std::string* error)
+{
+    return terrain_cook::write(file, sector, error);
+}
+
 } // namespace terrain_cook
-
-std::filesystem::path TerrainSectorCache::file(int sx, int sz) const
-{
-    return m_folder / (std::to_string(sx) + "_" + std::to_string(sz) + ".vesector");
-}
-
-std::shared_ptr<const terrain_cook::Sector> TerrainSectorCache::get(int sx, int sz)
-{
-    const int64_t key = (int64_t(sz) << 32) | int64_t(uint32_t(sx));
-    {
-        std::lock_guard lock(m_mutex);
-        if (auto it = m_sectors.find(key); it != m_sectors.end()) return it->second;
-    }
-    std::shared_ptr<const terrain_cook::Sector> s;
-    if (auto read = terrain_cook::read(file(sx, sz))) s = std::make_shared<const terrain_cook::Sector>(std::move(*read));
-    std::lock_guard lock(m_mutex);
-    return m_sectors.try_emplace(key, s).first->second;
-}
-
-bool TerrainSectorCache::put(int sx, int sz, terrain_cook::Sector sector, std::string* error)
-{
-    if (!terrain_cook::write(file(sx, sz), sector, error)) return false;
-    const int64_t key = (int64_t(sz) << 32) | int64_t(uint32_t(sx));
-    std::lock_guard lock(m_mutex);
-    m_sectors[key] = std::make_shared<const terrain_cook::Sector>(std::move(sector));
-    return true;
-}
 
 } // namespace ve

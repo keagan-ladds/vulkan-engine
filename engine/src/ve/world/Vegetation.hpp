@@ -201,6 +201,10 @@ private:
     bool buildNextMeshes(); ///< while loading: one layer's meshes per frame (true = more to do)
     void refresh(glm::vec4 area); ///< terrain brush edits: re-place around `area` only
     FoliageWorld makeWorld(const std::shared_ptr<const TerrainData>& td) const;
+    /// Cooked cells over this terrain snapshot (layer hashes from m_layerHashes).
+    FoliageCooking makeCooking(const std::shared_ptr<const TerrainData>& td) const;
+    std::vector<uint64_t> m_layerHashes; ///< per system layer: its FoliageType's placement fields, hashed
+    mutable std::shared_ptr<FoliageCellCache> m_cellCache; ///< this object's cooked cells (kept across rebuilds)
     static std::function<float(const FoliageSample&)> makeDensity(const std::shared_ptr<const TerrainData>& td, const LayerDensity& d);
 
     ObjectRef<FoliageSystem> m_system; ///< a hidden child (the editor could still delete it)

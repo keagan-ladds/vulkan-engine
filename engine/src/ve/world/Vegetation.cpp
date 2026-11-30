@@ -505,6 +505,7 @@ void Foliage::rebuild()
     if (types.empty()) return;
 
     m_densities.clear();
+    m_layerHashes.clear();
     const FoliageWorld world = makeWorld(td);
     FoliageSettings settings;
     settings.cellSize = std::max(cellSize, 4.0f);
@@ -559,15 +560,27 @@ void Foliage::rebuild()
             if (index < 0) log::warnOnce(self + ": layer '" + layerName + "' avoids '" + other + "', which isn't an earlier layer");
             else l.avoid.push_back({uint32_t(index), radius});
         }
+        // What placement depends on (cooked cells): the placement fields, the
+        // name (the default seed) and how many variants there are.
+        Json fields = Json::parse(fieldsOf("FoliageType", t), nullptr, false);
+        if (fields.is_object())
+            for (const char* k : {"mesh", "library", "lodThresholds", "autoLods", "impostor", "lodMode", "lodDistances", "collision",
+                                  "colliderSize", "colliderUserValue", "colliderSurface", "viewDistance", "shadowDistance", "castShadows",
+                                  "colliderDistance", "maxInstances", "states", "promoteDistance", "promoteType"})
+                fields.erase(k);
+        const std::string placement = layerName + "|" + std::to_string(l.seed) + "|" + std::to_string(l.variants.size()) + "|" + fields.dump();
+        const uint64_t layerHash = terrain_cook::hashBytes(placement.data(), placement.size());
         try {
             sys.addLayer(std::move(l));
             m_layerNames.push_back(layerName);
             m_densities.push_back(density);
+            m_layerHashes.push_back(layerHash);
         } catch (const std::exception& e) {
             log::warnOnce(self + ": " + e.what());
         }
     }
 
+    sys.setCooking(makeCooking(td));
     GameObject* focus = colliderFocus.empty() ? nullptr : scene().find(colliderFocus);
     sys.setColliderFocus(focus);
     if (preload && !m_built) {
@@ -658,6 +671,29 @@ void Foliage::refresh(glm::vec4 area)
     std::vector<std::function<float(const FoliageSample&)>> densities;
     for (const LayerDensity& d : m_densities) densities.push_back(makeDensity(td, d));
     sys->refresh(makeWorld(td), densities, area);
+    sys->setCooking(makeCooking(td));
+}
+
+FoliageCooking Foliage::makeCooking(const std::shared_ptr<const TerrainData>& td) const
+{
+    FoliageCooking c;
+    const std::filesystem::path terrainFolder = td->cookFolder();
+    if (terrainFolder.empty()) return c; // (the terrain isn't cooked: neither is what grows on it)
+    // A folder per Foliage object, named by its place in the scene (ids of
+    // objects BiomeVegetation spawns change every run; names don't).
+    std::string path;
+    for (const Transform* t = &transform(); t; t = t->parent()) path = t->gameObject().name() + "/" + path;
+    char name[32];
+    std::snprintf(name, sizeof(name), "foliage-%016llx", static_cast<unsigned long long>(terrain_cook::hashBytes(path.data(), path.size())));
+    const std::filesystem::path folder = terrainFolder / name;
+    if (!m_cellCache || m_cellCache->folder() != folder) m_cellCache = std::make_shared<FoliageCellCache>(folder);
+    const auto& opt = engine().assets().cooking();
+    c.cache = m_cellCache;
+    c.layerHashes = m_layerHashes;
+    c.groundStamp = [td](glm::vec4 area) { return td->areaStamp(area); };
+    c.read = opt.useCooked;
+    c.background = opt.cookOnDemand;
+    return c;
 }
 
 // -----------------------------------------------------------------------------

@@ -47,10 +47,12 @@
 #include "ve/render/Instancing.hpp"
 #include "ve/scene/GameObject.hpp"
 #include "ve/scene/ObjectRef.hpp"
+#include "ve/world/FoliageCook.hpp"
 
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 
+#include <atomic>
 #include <cfloat>
 #include <functional>
 #include <memory>
@@ -243,6 +245,24 @@ struct FoliageStats {
     uint32_t bodies = 0;     ///< Static collider bodies existing.
     uint32_t dropped = 0;    ///< instances skipped because a layer's maxInstances was reached
     float generateMs = 0.0f; ///< worker time per (cell, layer), smoothed
+    uint32_t cellsFromCooked = 0; ///< (cell, layer)s loaded from cooked sectors so far...
+    uint32_t cellsGenerated = 0;  ///< ...and placed live (no current cook)
+    uint32_t sectorsCooked = 0;   ///< sectors the background cook wrote so far
+};
+
+/// How a FoliageSystem uses cooked cells (FoliageCook.hpp). The Foliage
+/// object fills it in; code-built systems can too.
+struct FoliageCooking {
+    std::shared_ptr<FoliageCellCache> cache; ///< Where sector files are (null = no cooking).
+    /// Per layer: a hash of its rules and of what it places (stable across
+    /// runs; layers it avoids are folded in by the system). 0 = never cook it.
+    std::vector<uint64_t> layerHashes;
+    /// Hash of the ground inputs (heights, normals, the density callbacks'
+    /// data) in a world rectangle (x0, z0, x1, z1); 0 = unknown (not cooked).
+    /// Runs on worker threads.
+    std::function<uint64_t(glm::vec4 area)> groundStamp;
+    bool read = true;        ///< Load current cells instead of placing them.
+    bool background = false; ///< Cook stale sectors in the background (editor, development builds).
 };
 
 /// Streams procedurally placed instanced foliage (trees, rocks, bushes) around
@@ -308,6 +328,23 @@ public:
     uint64_t overrideRevision() const { return m_overrideRevision; }
     /// The GameObject standing in for an instance while it's promoted (else null).
     GameObject* promoted(FoliageInstanceId id) const;
+
+    // ---- Cooked cells (docs/08-world-streaming.md, phase 2) ----
+    /// Sets how cells are cooked and read (again after the ground changes:
+    /// cells whose stamps changed are placed live until recooked).
+    void setCooking(FoliageCooking cooking);
+    /// Sectors (256 m, world-aligned) covering the world bounds: x0, z0, x1, z1 inclusive.
+    glm::ivec4 sectorRange() const;
+    /// Whether every cooked layer's cells in sector (sx, sz) have current files.
+    bool sectorCurrent(int sx, int sz) const;
+    /// Places sector (sx, sz)'s cells (those not current) and writes its file. False (and `error`) on failure.
+    bool cookSector(int sx, int sz, std::string* error = nullptr) const;
+    /// Cooks every sector now on the worker pool, waiting (vecook --world, tests):
+    /// the stale ones, or all with `force`. Returns how many were written; -1 (and `error`) on failure.
+    int cookSectors(bool force = false, std::string* error = nullptr);
+    /// Diagnostics (tests; slow): places every loaded cell again live and
+    /// returns how many differ from what's loaded (0 = cooked cells match the rules).
+    size_t cellsDifferingFromLive() const;
 
     // ---- Obstacles (navmesh building) ----
     /// Every instance inside `area` (world x0, z0, x1, z1) whose current state
@@ -393,6 +430,14 @@ private:
     void demote(Cell& cell, size_t i);
     void updatePromotion(glm::vec2 focus);
     std::vector<Instance> generate(uint32_t layer, int cx, int cz) const;
+    /// A cell's instances: from its cooked sector when current, else generate().
+    std::vector<Instance> cellInstances(uint32_t layer, int cx, int cz) const;
+    /// Hash of everything cell (cx, cz) of `layer` is placed from (0 = can't be cooked).
+    uint64_t cellStamp(const FoliageCooking& c, uint32_t layer, int cx, int cz) const;
+    std::shared_ptr<const FoliageCooking> cooking() const; ///< the current settings (any thread)
+    glm::ivec4 sectorCells(int sx, int sz) const;          ///< cells whose centres are in the sector (x0, z0, x1, z1 inclusive)
+    void updateCooking(float dt);                          ///< the background cook
+    void hashExclusions();                                 ///< m_exclusionHashes from m_exclusions
     float cellDistance(int cx, int cz, glm::vec2 p) const;
     bool cellInBounds(int cx, int cz) const;
     glm::ivec4 cellRange(int x0, int z0, int x1, int z1) const;
@@ -430,6 +475,15 @@ private:
     /// cell at most). m_jobs, m_results and m_quit are shared with them.
     jobs::DrainGroup m_drains;
     std::mutex m_mutex;
+    mutable std::mutex m_cookMutex;
+    std::shared_ptr<const FoliageCooking> m_cooking; ///< under m_cookMutex
+    std::vector<std::pair<glm::vec4, uint64_t>> m_exclusionHashes; ///< per exclusion: bounds, hash (read by jobs)
+    jobs::Handle m_cookJob;                   ///< background cook (reads this system: cancel + wait before changes)
+    std::vector<glm::ivec2> m_cookOrder;      ///< sectors, nearest the viewer first
+    std::shared_ptr<std::atomic<size_t>> m_cookNext; ///< next index into m_cookOrder
+    std::shared_ptr<std::atomic<uint32_t>> m_cookWritten = std::make_shared<std::atomic<uint32_t>>(0);
+    float m_sinceCookCheck = 0.0f;
+    mutable std::atomic<uint32_t> m_cellsCooked{0}, m_cellsGenerated{0};
     std::vector<Job> m_jobs; ///< sorted farthest-first: drains pop the nearest from the back
     std::vector<Result> m_results;
     bool m_quit = false;

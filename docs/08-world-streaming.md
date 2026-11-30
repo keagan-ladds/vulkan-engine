@@ -245,6 +245,22 @@ Each phase ships something usable and is measured before the next.
 2. **Cooked foliage.** Rules run in the cooker; `FoliageSystem` loads per-cell
    instance lists (near / far); save-game overrides on top as now. Measure:
    foliage streaming CPU, memory.
+   **Done (2026-11):** `FoliageCook.hpp` (`.vefoliage` sectors: per (layer,
+   cell) instance lists with their own stamps), `FoliageSystem::setCooking` /
+   `cookSector` / `cookSectors` / background cook, `Foliage` sets it up over
+   the terrain's cook folder, `vecook --world` cooks foliage after terrain;
+   all cooked files zstd-compressed. Terrain snapshots keep one read mode per
+   sector, and foliage stamps include it, so cooked foliage always matches
+   the terrain samples the game reads. EditorTest frame 690+: cooked cells
+   == live placement (0 of 30600 differ), a clearing makes 4 sectors stale,
+   the background cook redoes them. Not yet: a separate far list (far trees
+   still come from the near cells, as before).
+   **Measured** (Release, lavapipe, the 8 km test world, `SAVANNA_TOUR`): the
+   whole world (1024 sectors, terrain + 13 foliage layers) cooks in 3.2 s;
+   37 MB terrain + 68 MB foliage. Touring six views, live: 141k (cell,
+   layer)s placed at 0.07-0.33 ms each; cooked: all 142k read at
+   0.002-0.08 ms each, no tile or cell generated. Settle times per view were
+   the same (2.75-7 s: GPU-bound on the software renderer).
 3. **Environmental maps.** The global and sector passes; the maps as rule
    inputs; F1 overlays. Savanna: trees that follow water courses and shade.
 4. **Object streaming.** `Streaming`, `WorldStreamer`, records, save games,

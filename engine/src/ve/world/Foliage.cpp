@@ -119,18 +119,21 @@ void FoliageSystem::addExclusion(glm::vec2 center, float radius)
     FoliageExclusionShape e;
     e.center = center;
     e.radius = radius;
-    m_exclusions.push_back(e);
+    addExclusion(e);
 }
 
 void FoliageSystem::addExclusion(const FoliageExclusionShape& shape)
 {
+    stopWorkers();
     m_exclusions.push_back(shape);
+    hashExclusions();
 }
 
 void FoliageSystem::setExclusions(std::vector<FoliageExclusionShape> shapes, glm::vec4 area)
 {
     stopWorkers(); // they read the exclusions
     m_exclusions = std::move(shapes);
+    hashExclusions();
     replaceCells(area);
 }
 
@@ -371,6 +374,12 @@ void FoliageSystem::stopWorkers()
     }
     // Queued drains never start; running ones see m_quit after their current cell.
     m_drains.cancelAndWait();
+    if (m_cookJob.valid()) {
+        m_cookJob.cancel();
+        m_cookJob.wait();
+        m_cookJob = {};
+        m_cookOrder.clear(); // (the next update() starts the cook over: inputs may have changed)
+    }
     m_quit = false;
     m_jobs.clear();
     m_results.clear();
@@ -426,7 +435,7 @@ void FoliageSystem::drain(const std::atomic<bool>& cancelled)
             m_jobs.pop_back();
         }
         const auto t0 = std::chrono::steady_clock::now();
-        std::vector<Instance> instances = generate(job.layer, job.cx, job.cz);
+        std::vector<Instance> instances = cellInstances(job.layer, job.cx, job.cz);
         const float ms = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count();
         {
             std::lock_guard lock(m_mutex);
@@ -546,7 +555,7 @@ void FoliageSystem::preload(const glm::vec3& viewer)
             }
         }
     }
-    jobs::parallelFor(cells.size(), [&](size_t i) { cells[i].instances = generate(cells[i].layer, cells[i].cx, cells[i].cz); });
+    jobs::parallelFor(cells.size(), [&](size_t i) { cells[i].instances = cellInstances(cells[i].layer, cells[i].cx, cells[i].cz); });
     for (Cell& cell : cells) {
         const FoliageLayer& L = m_layers[cell.layer].desc;
         applyInstances(cell, SIZE_MAX);
@@ -574,9 +583,10 @@ void FoliageSystem::preload(const glm::vec3& viewer)
               std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count());
 }
 
-void FoliageSystem::update(float)
+void FoliageSystem::update(float dt)
 {
     VE_PROFILE("Foliage streaming");
+    updateCooking(dt);
     const glm::vec3 viewer3 = viewerPosition();
     const glm::vec2 viewer(viewer3.x, viewer3.z);
     const glm::vec3 focus3 = focusPosition(viewer3);
@@ -705,6 +715,286 @@ void FoliageSystem::update(float)
     m_stats.cells = static_cast<uint32_t>(m_cells.size());
     m_stats.instances = instances;
     m_stats.bodies = bodies;
+}
+
+// -----------------------------------------------------------------------------
+// Cooked cells (FoliageCook.hpp)
+// -----------------------------------------------------------------------------
+
+namespace {
+constexpr float kSector = 256.0f; // (terrain_cook::kSectorSize: world-aligned here)
+
+glm::vec4 tintColor(float tint) { return glm::vec4(tint, tint * (1.0f + (tint - 1.0f) * 0.3f), tint, 1.0f); }
+
+uint64_t hashOf(const void* data, size_t size, uint64_t h) { return terrain_cook::hashBytes(data, size, h); }
+template <class T>
+uint64_t hashOf(const T& v, uint64_t h)
+{
+    return terrain_cook::hashBytes(&v, sizeof(T), h);
+}
+} // namespace
+
+void FoliageSystem::hashExclusions()
+{
+    m_exclusionHashes.clear();
+    for (const FoliageExclusionShape& e : m_exclusions) {
+        uint64_t h = hashOf(e.center, 0x9E37u);
+        h = hashOf(e.radius, h);
+        h = hashOf(uint8_t(e.box), h);
+        h = hashOf(e.halfExtents, h);
+        h = hashOf(e.yaw, h);
+        h = hashOf(e.halfWidth, h);
+        if (e.path && !e.path->empty()) {
+            // The corridor's centre line, sampled (the path has no stable serial form here).
+            const float len = e.path->length();
+            h = hashOf(len, h);
+            for (float d = 0.0f; d <= len + 0.5f; d += 1.0f) {
+                const SplinePath::Sample q = e.path->at(std::min(d, len));
+                h = hashOf(q.position, h);
+                h = hashOf(q.width, h);
+            }
+        }
+        m_exclusionHashes.push_back({e.bounds(), h});
+    }
+}
+
+void FoliageSystem::setCooking(FoliageCooking cooking)
+{
+    // Layers that avoid others are placed from those too: fold their hashes in.
+    std::vector<uint64_t>& h = cooking.layerHashes;
+    h.resize(m_layers.size(), 0);
+    for (size_t l = 0; l < m_layers.size(); ++l) {
+        if (h[l] == 0) continue;
+        uint64_t e = hashOf(h[l], hashOf(m_settings.cellSize, 0x5EEDu));
+        e = hashOf(m_world.boundsMin, hashOf(m_world.boundsMax, e));
+        for (const auto& a : m_layers[l].desc.avoid) {
+            if (a.layer >= l || h[a.layer] == 0) { // (can't happen: avoid refers to earlier layers)
+                e = 0;
+                break;
+            }
+            e = hashOf(h[a.layer], hashOf(a.radius, e));
+        }
+        h[l] = e;
+    }
+    auto shared = std::make_shared<const FoliageCooking>(std::move(cooking));
+    if (m_cookJob.valid()) {
+        m_cookJob.cancel();
+        m_cookJob.wait();
+        m_cookJob = {};
+    }
+    m_cookOrder.clear();
+    std::lock_guard lock(m_cookMutex);
+    m_cooking = std::move(shared);
+}
+
+std::shared_ptr<const FoliageCooking> FoliageSystem::cooking() const
+{
+    std::lock_guard lock(m_cookMutex);
+    return m_cooking;
+}
+
+uint64_t FoliageSystem::cellStamp(const FoliageCooking& c, uint32_t layer, int cx, int cz) const
+{
+    if (!c.cache || !c.groundStamp || layer >= c.layerHashes.size() || c.layerHashes[layer] == 0) return 0;
+    const FoliageLayer& L = m_layers[layer].desc;
+    // Placement looks this far past the cell: jitter, avoided layers' candidates, slopes.
+    float reach = 2.0f * L.spacing;
+    for (const auto& a : L.avoid) reach = std::max(reach, a.radius + 2.0f * m_layers[a.layer].desc.spacing);
+    reach += 2.0f;
+    const float cs = m_settings.cellSize;
+    const glm::vec4 area(float(cx) * cs - reach, float(cz) * cs - reach, float(cx + 1) * cs + reach, float(cz + 1) * cs + reach);
+    const uint64_t ground = c.groundStamp(area);
+    if (ground == 0) return 0;
+    uint64_t h = hashOf(c.layerHashes[layer], hashOf(foliage_cook::kVersion, 0xF011u));
+    h = hashOf(cx, hashOf(cz, h));
+    h = hashOf(ground, h);
+    // Exclusions reaching the area, in a stable order.
+    std::vector<uint64_t> ex;
+    for (const auto& [b, eh] : m_exclusionHashes)
+        if (b.x <= area.z && b.z >= area.x && b.y <= area.w && b.w >= area.y) ex.push_back(eh);
+    std::sort(ex.begin(), ex.end());
+    if (!ex.empty()) h = hashOf(ex.data(), ex.size() * sizeof(uint64_t), h);
+    return h == 0 ? 1 : h;
+}
+
+glm::ivec4 FoliageSystem::sectorCells(int sx, int sz) const
+{
+    // Cell c belongs to the sector holding its centre: floor((c + 0.5) * cs / 256) == s.
+    const float cs = m_settings.cellSize;
+    auto first = [&](int sec) { return int(std::ceil(float(sec) * kSector / cs - 0.5f)); };
+    return {first(sx), first(sz), first(sx + 1) - 1, first(sz + 1) - 1};
+}
+
+glm::ivec4 FoliageSystem::sectorRange() const
+{
+    const glm::vec2 lo = glm::max(m_world.boundsMin, glm::vec2(-1e7f)), hi = glm::min(m_world.boundsMax, glm::vec2(1e7f));
+    return {int(std::floor(lo.x / kSector)), int(std::floor(lo.y / kSector)), int(std::floor(hi.x / kSector)),
+            int(std::floor(hi.y / kSector))};
+}
+
+std::vector<FoliageSystem::Instance> FoliageSystem::cellInstances(uint32_t layer, int cx, int cz) const
+{
+    const auto c = cooking();
+    if (c && c->read) {
+        if (const uint64_t stamp = cellStamp(*c, layer, cx, cz)) {
+            const float cs = m_settings.cellSize;
+            const int sx = int(std::floor((float(cx) + 0.5f) * cs / kSector)), sz = int(std::floor((float(cz) + 0.5f) * cs / kSector));
+            if (const auto sector = c->cache->get(sx, sz)) {
+                const foliage_cook::Cell* cell = sector->find(c->layerHashes[layer], cx, cz);
+                if (cell && cell->stamp == stamp) {
+                    std::vector<Instance> out;
+                    out.reserve(cell->instances.size());
+                    const uint32_t variants = uint32_t(std::max<size_t>(m_layers[layer].desc.variants.size(), 1));
+                    for (const foliage_cook::Instance& i : cell->instances)
+                        out.push_back({i.gx, i.gz, i.variant % variants, i.position, i.rotation, i.scale, tintColor(i.tint)});
+                    ++m_cellsCooked;
+                    return out;
+                }
+            }
+        }
+    }
+    ++m_cellsGenerated;
+    return generate(layer, cx, cz);
+}
+
+bool FoliageSystem::sectorCurrent(int sx, int sz) const
+{
+    const auto c = cooking();
+    if (!c || !c->cache) return false;
+    const auto sector = c->cache->get(sx, sz);
+    const glm::ivec4 r = sectorCells(sx, sz);
+    for (uint32_t l = 0; l < m_layers.size(); ++l)
+        for (int cz = r.y; cz <= r.w; ++cz)
+            for (int cx = r.x; cx <= r.z; ++cx) {
+                if (!cellInBounds(cx, cz)) continue;
+                const uint64_t stamp = cellStamp(*c, l, cx, cz);
+                if (stamp == 0) continue; // (not cooked)
+                const foliage_cook::Cell* cell = sector ? sector->find(c->layerHashes[l], cx, cz) : nullptr;
+                if (!cell || cell->stamp != stamp) return false;
+            }
+    return true;
+}
+
+bool FoliageSystem::cookSector(int sx, int sz, std::string* error) const
+{
+    const auto c = cooking();
+    if (!c || !c->cache) {
+        if (error) *error = "no cooking set up";
+        return false;
+    }
+    const auto old = c->cache->get(sx, sz);
+    foliage_cook::Sector sector;
+    const glm::ivec4 r = sectorCells(sx, sz);
+    bool changed = !old;
+    for (uint32_t l = 0; l < m_layers.size(); ++l)
+        for (int cz = r.y; cz <= r.w; ++cz)
+            for (int cx = r.x; cx <= r.z; ++cx) {
+                if (!cellInBounds(cx, cz)) continue;
+                const uint64_t stamp = cellStamp(*c, l, cx, cz);
+                if (stamp == 0) continue;
+                const uint64_t layerKey = c->layerHashes[l];
+                if (const foliage_cook::Cell* kept = old ? old->find(layerKey, cx, cz) : nullptr; kept && kept->stamp == stamp) {
+                    sector.cells.push_back(*kept);
+                    continue;
+                }
+                changed = true;
+                foliage_cook::Cell cell{layerKey, cx, cz, stamp, {}};
+                for (const Instance& i : generate(l, cx, cz))
+                    cell.instances.push_back({i.gx, i.gz, i.variant, i.position, i.rotation, i.scale, i.custom.x});
+                sector.cells.push_back(std::move(cell));
+            }
+    if (!changed && old && old->cells.size() == sector.cells.size()) return true; // (already current)
+    return c->cache->put(sx, sz, std::move(sector), error);
+}
+
+int FoliageSystem::cookSectors(bool force, std::string* error)
+{
+    stopWorkers();
+    const glm::ivec4 r = sectorRange();
+    std::vector<glm::ivec2> todo;
+    for (int z = r.y; z <= r.w; ++z)
+        for (int x = r.x; x <= r.z; ++x)
+            if (force || !sectorCurrent(x, z)) todo.push_back({x, z});
+    if (force)
+        if (const auto c = cooking(); c && c->cache)
+            for (glm::ivec2 s : todo) std::filesystem::remove(c->cache->file(s.x, s.y)); // (the cache may hold them: recooked anyway)
+    std::atomic<bool> failed{false};
+    std::mutex errorLock;
+    jobs::parallelFor(todo.size(), [&](size_t i) {
+        std::string e;
+        if (!cookSector(todo[i].x, todo[i].y, &e)) {
+            failed = true;
+            std::lock_guard lock(errorLock);
+            if (error) *error = e;
+        }
+    });
+    m_rescan = true;
+    return failed ? -1 : int(todo.size());
+}
+
+size_t FoliageSystem::cellsDifferingFromLive() const
+{
+    std::vector<const Cell*> cells;
+    for (const auto& [key, cell] : m_cells)
+        if (cell.state != CellState::Queued) cells.push_back(&cell);
+    std::atomic<size_t> differ{0};
+    jobs::parallelFor(cells.size(), [&](size_t k) {
+        const Cell& cell = *cells[k];
+        const std::vector<Instance> live = generate(cell.layer, cell.cx, cell.cz);
+        bool same = live.size() == cell.instances.size();
+        for (size_t i = 0; same && i < live.size(); ++i) {
+            const Instance &a = live[i], &b = cell.instances[i];
+            same = a.gx == b.gx && a.gz == b.gz && a.variant == b.variant && a.position == b.position && a.rotation == b.rotation &&
+                   a.scale == b.scale && a.custom == b.custom;
+        }
+        if (!same) ++differ;
+    });
+    return differ.load();
+}
+
+void FoliageSystem::updateCooking(float dt)
+{
+    m_sinceCookCheck += dt;
+    m_stats.cellsFromCooked = m_cellsCooked.load();
+    m_stats.cellsGenerated = m_cellsGenerated.load();
+    m_stats.sectorsCooked = m_cookWritten->load();
+    if (m_sinceCookCheck < 1.0f) return;
+    m_sinceCookCheck = 0.0f;
+    const auto c = cooking();
+    if (!c || !c->cache || !c->background) return;
+    if (m_cookJob.valid() && !m_cookJob.done()) return;
+    {
+        // Streaming comes first: cook only while no cells are waiting.
+        std::lock_guard lock(m_mutex);
+        if (!m_jobs.empty()) return;
+    }
+    if (m_cookOrder.empty()) {
+        // Every sector, nearest the viewer first; the job skips current ones.
+        const glm::ivec4 r = sectorRange();
+        for (int z = r.y; z <= r.w; ++z)
+            for (int x = r.x; x <= r.z; ++x) m_cookOrder.push_back({x, z});
+        const glm::vec3 v3 = viewerPosition();
+        const glm::vec2 v(v3.x, v3.z);
+        auto dist = [&](glm::ivec2 s) { return glm::length((glm::vec2(s) + 0.5f) * kSector - v); };
+        std::sort(m_cookOrder.begin(), m_cookOrder.end(), [&](glm::ivec2 a, glm::ivec2 b) { return dist(a) < dist(b); });
+        m_cookNext = std::make_shared<std::atomic<size_t>>(0);
+    }
+    if (m_cookNext->load() >= m_cookOrder.size()) return; // all current
+    // One job at a time, about 50 ms of work each (it reads this system: stopWorkers() waits for it).
+    m_cookJob = jobs::submit(
+        [this, next = m_cookNext, written = m_cookWritten](const std::atomic<bool>& cancelled) {
+            const auto t0 = std::chrono::steady_clock::now();
+            while (!cancelled && std::chrono::steady_clock::now() - t0 < std::chrono::milliseconds(50)) {
+                const size_t i = next->fetch_add(1);
+                if (i >= m_cookOrder.size()) return;
+                const glm::ivec2 s = m_cookOrder[i];
+                if (sectorCurrent(s.x, s.y)) continue;
+                std::string error;
+                if (cookSector(s.x, s.y, &error)) ++*written;
+                else log::warnOnce("Foliage: can't write a cooked sector: " + error);
+            }
+        },
+        jobs::Lane::Background);
 }
 
 // -----------------------------------------------------------------------------

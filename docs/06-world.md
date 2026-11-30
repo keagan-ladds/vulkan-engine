@@ -226,9 +226,37 @@ the land around it.
   `Terrain::cookStatus()` / `cookSectors()` for tools and tests. Cooking needs
   `cellSize` to divide 256 m into whole 64-cell tiles (0.5, 1, 2, 4 m); each
   file records its cell size and sample counts, so changing resolution only
-  means recooking. Savanna's 4 km terrain: 256 sectors, 35 MB at 2 m with 6
-  biomes (biome weights are most of it; compression comes with phase 2).
-  Masks (sub-biomes) only affect vegetation and aren't cooked yet.
+  means recooking. Files are zstd-compressed: Savanna's 4 km terrain is 256
+  sectors, 9.4 MB at 2 m with 6 biomes; the 8 km test world 37 MB. A snapshot
+  decides per sector, on first use, whether it reads the file or generates,
+  and keeps that for its life (a sector cooked meanwhile doesn't change under
+  what was already sampled); after `cookSectors()` the terrain takes a fresh
+  snapshot that reads them.
+- **Cooked foliage.** What a Foliage object's rules place is cooked per
+  sector too (`cooked/world/<terrain id>/foliage-<hash of its name>/<x>_<z>.vefoliage`):
+  every (layer, 64 m cell)'s instance list, stamped with the layer's
+  placement fields (not its meshes' LODs, view distance, shadows or
+  colliders), the terrain under and around the cell (its sector stamps,
+  sub-biome masks, and whether those samples were cooked), and the
+  exclusions reaching it. A current cell loads instead of running the rules;
+  anything else is placed live. A building placed on the savanna (an
+  exclusion) makes the few sectors around it stale, and the background cook
+  redoes them (`FoliageCooking::background`, on when the engine cooks on
+  demand). `vecook --world` / `<game> --cook --world` cook it after the
+  terrain; use the game's `--cook` when layers use `MeshLibrary` meshes the
+  game registers (it must register them before `cookToolMain`). Savanna: 13
+  layers, 17 MB; the 8 km test world 68 MB, cooked with its terrain in 3 s
+  (Release). A cooked cell loads in ~0.002-0.08 ms instead of 0.07-0.33 ms.
+  Code-built FoliageSystems can cook too (`FoliageSystem::setCooking`).
+- **The 8 km test world.** `python3 tools/make_test_heightmap.py` writes
+  `sandbox/assets/terrain/bigworld.r16` (4097², 32 MB, not in git: plains in
+  the middle, ridged mountains towards the edges, a river valley);
+  `sandbox/assets/scenes/bigworld.json` is the savanna level on it (8192 m,
+  `heightRange` -6..994 m, procedural detail on top). Tour it with
+  `SAVANNA_SCENE=scenes/bigworld.json SAVANNA_TOUR=<folder> ./savanna`: six
+  views (overview from 1.5 km, mountains, river valley, jungle edge, savanna
+  plain, desert from above) saved as PNGs, each once streaming settled, with
+  `[tour]` lines saying what streaming read cooked and generated.
 - **Any size.** Samples are generated per 64-cell tile when something needs
   them; the visible ground is a quadtree LOD and colliders exist only near the
   camera, characters and dynamic bodies (see 01-architecture §5.9). Savanna is

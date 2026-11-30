@@ -99,6 +99,10 @@ void TerrainLod::select(const Key& k, const glm::vec3& camera, std::vector<Key>&
             if (it == m_nodes.end() || !it->second.mesh) {
                 ready = false;
                 request(ck, dist / size);
+            } else {
+                // Built, waiting for its siblings: in use (evicting it first
+                // would keep the four from ever being ready together).
+                it->second.lastUse = m_frame;
             }
         }
         if (ready) {
@@ -198,6 +202,7 @@ void TerrainLod::upload(Result& r)
     // An outdated result is still better than nothing; a node with a mesh waits for the current one.
     if (r.version != m_version && n.mesh) return;
     n.mesh = Mesh::create(*m_renderer, r.mesh, {}, "terrain node");
+    n.lastUse = std::max(n.lastUse, m_frame); // (just built: wanted this frame)
     n.version = r.version;
     n.minY = r.minY;
     n.maxY = r.maxY;

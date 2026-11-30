@@ -13,8 +13,8 @@
 //       --loose                 ...as plain folders (assets/, cooked/, shaders/) instead
 //       --game <name>           which executable (default: the only one next to vecook)
 //       --level <n>             zstd level for the archive (default 9; 0 = store)
-//   vecook --world <scene>      also cook the terrain sectors of that scene (repeatable;
-//                               cooked/world/<terrain id>/; with --force, all of them)
+//   vecook --world <scene>      also cook that scene's world: terrain sectors, then the
+//                               foliage on them (repeatable; cooked/world/; --force: all)
 //   vecook --out <dir> <assets folder>...
 //
 // The same from the game's own executable (`<game> --cook [options]`, calling
@@ -53,6 +53,7 @@
 #include <ve/scene/Scene.hpp>
 #include <ve/scene/SceneSerializer.hpp>
 #include <ve/world/Terrain.hpp>
+#include <ve/world/Vegetation.hpp>
 #include <ve/core/Jobs.hpp>
 #include <ve/core/Pack.hpp>
 #include <ve/core/Window.hpp>
@@ -79,7 +80,7 @@ void usage()
 {
     std::puts("usage: vecook [--out <cache dir>] [--force] [--check] [--clean] [--quiet] [assets folder...]\n"
               "       vecook --package <release dir> [--loose] [--game <executable>] [--level <0-19>] [...]\n"
-              "       vecook --world <scene> [...]   also cook that scene's terrain sectors (cooked/world/)\n"
+              "       vecook --world <scene> [...]   also cook that scene's terrain and foliage sectors (cooked/world/)\n"
               "Cooks every cookable file under the asset folders into the cook cache (images -> BC4 / BC5 / BC7 KTX2,\n"
               "WAV / FLAC -> Ogg Vorbis, glTF -> .vemodel with LODs / impostors; settings: <file>.texture / .audio / .model). --package then writes a release folder:\n"
               "the game's executable and data.vepak (or, with --loose, assets/ cooked/ shaders/). See the header of\n"
@@ -404,6 +405,31 @@ int cookToolMain(int argc, char** argv)
                         st.sectors, st.current, ms, st.folder.string().c_str());
         });
         if (terrains == 0) std::printf("  %s: no terrain\n", world.c_str());
+        // Foliage over the (now cooked) terrain: its systems are built when the
+        // scene starts (BiomeVegetation spawns its own a frame later), so run a few updates.
+        for (int i = 0; i < 8; ++i) {
+            scene.startPending();
+            scene.update(1.0f / 30.0f);
+        }
+        scene.forEachActive<ve::Foliage>([&](ve::Foliage& f) {
+            ve::FoliageSystem* sys = f.system();
+            if (!sys) {
+                std::printf("  %s foliage '%s': no layers built (nothing to cook)\n", world.c_str(), f.name().c_str());
+                return;
+            }
+            const auto c0 = std::chrono::steady_clock::now();
+            std::string error;
+            const int cooked = sys->cookSectors(force, &error);
+            const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - c0).count();
+            const glm::ivec4 r = sys->sectorRange();
+            if (cooked < 0) {
+                std::fprintf(stderr, "  FAILED %s foliage '%s': %s\n", world.c_str(), f.name().c_str(), error.c_str());
+                ++failed;
+                return;
+            }
+            std::printf("  %s foliage '%s': cooked %d of %d sectors, %u layers %6.0f ms\n", world.c_str(), f.name().c_str(), cooked,
+                        (r.z - r.x + 1) * (r.w - r.y + 1), sys->layerCount(), ms);
+        });
     }
     if (clean) {
         for (const fs::path& o : orphans) {

@@ -398,6 +398,9 @@ public:
         uint64_t shapeHash = 0;                    ///< The terrain's own inputs (fields, biome rules, heightmap, centre).
         std::vector<TerrainSource> sources;        ///< Stamps and roads, with where they reach.
         bool read = true;                          ///< Read current sectors instead of generating their tiles.
+        /// Sub-biome masks (vegetation only: not in sector stamps, in areaStamp).
+        std::vector<TerrainSource> maskSources;
+        uint64_t subBiomeHash = 0; ///< The sub-biome definitions (vegetation only).
     };
     /// Sets the cooking inputs (before any query; the snapshot isn't shared yet).
     void setCooking(Cooking cooking);
@@ -412,6 +415,13 @@ public:
     uint64_t sectorStamp(int sx, int sz) const;
     /// Whether sector (sx, sz) has a file with the current stamp.
     bool sectorCurrent(int sx, int sz) const;
+    /// Hash of everything heights, biome weights and sub-biome factors in the
+    /// world rectangle `area` (x0, z0, x1, z1) depend on, including whether
+    /// this snapshot reads them cooked or generates them (vegetation cooking
+    /// stamps its cells with it). 0 when the terrain isn't cookable.
+    uint64_t areaStamp(glm::vec4 area) const;
+    /// The folder this terrain's cooked files are in (empty when not cookable).
+    std::filesystem::path cookFolder() const;
     /// Generates sector (sx, sz)'s tiles and writes its file. False (and `error`) on failure.
     bool cookSector(int sx, int sz, std::string* error = nullptr) const;
     /// Sample tiles this snapshot read from cooked sectors / generated (stats, tests).
@@ -472,6 +482,11 @@ private:
     Cooking m_cooking;
     int m_tilesPerSector = 0;                                 ///< 0 = not cookable
     mutable std::unordered_map<int64_t, uint64_t> m_sectorStamps; ///< sectorStamp memo (under m_mutex)
+    /// Per sector, decided on first use and kept for the snapshot's life: read
+    /// from its file (true) or generated. (A sector cooked meanwhile doesn't
+    /// switch mid-snapshot: everything sampled from one snapshot stays consistent.)
+    mutable std::unordered_map<int64_t, bool> m_sectorReads;
+    bool sectorReads(int sx, int sz) const;
     mutable std::atomic<uint32_t> m_tilesCooked{0}, m_tilesGenerated{0};
     /// The cooked copy of tile (tx, tz) if its sector is current, else null.
     std::shared_ptr<const Tile> cookedTile(int tx, int tz) const;

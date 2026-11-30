@@ -476,7 +476,85 @@ void EditorTest::update(float)
                 (st.sectors == 0 || (cookedNow >= 0 && st.current == st.sectors) ? "yes" : "NO"));
         }
     }
-    if (m_frame == 690 && ve::env::get("SAVANNA_EDITORTEST") != "hold") {
+    if (m_frame == 690) {
+        // Cooked foliage: once the level's foliage has streamed in, cook its
+        // sectors and rebuild the system (it then loads cooked cells), compare
+        // them with live placement, then clear a spot (an exclusion): only the
+        // sectors around it go stale, and the background cook redoes them.
+        if (auto* foliage = s.findFirst<ve::Foliage>()) {
+            m_cookFoliage = foliage;
+            m_cookStage = 1;
+            m_cookFrame = m_frame;
+        } else {
+            log("foliage cook: NO (no Foliage in the level)");
+        }
+    }
+    auto* cookFoliage = m_cookStage > 0 ? dynamic_cast<ve::Foliage*>(m_cookFoliage.get(s)) : nullptr;
+    ve::FoliageSystem* cookSys = cookFoliage ? cookFoliage->system() : nullptr;
+    auto streamed = [&] { return cookSys && cookSys->stats().pending == 0 && cookSys->stats().cells > 0; };
+    if (m_cookStage > 0 && m_cookStage < 6 && !cookSys) {
+        log("foliage cook: NO (the Foliage system is gone)");
+        m_cookStage = 6;
+    } else if (m_cookStage > 0 && m_cookStage < 5 && m_frame > m_cookFrame + 4000) {
+        log("foliage cook: NO (timed out at stage " + std::to_string(m_cookStage) + ")");
+        m_cookStage = 6;
+    }
+    if (m_cookStage == 1 && m_frame > m_cookFrame + 30 && streamed()) {
+        const auto t0 = std::chrono::steady_clock::now();
+        std::string error;
+        const int cooked = cookSys->cookSectors(false, &error);
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        const glm::ivec4 r = cookSys->sectorRange();
+        log("foliage cook: wrote " + std::to_string(cooked) + " of " + std::to_string((r.z - r.x + 1) * (r.w - r.y + 1)) + " sectors in " +
+            std::to_string(int(ms)) + " ms" + (error.empty() ? "" : " (" + error + ")") + " " + (cooked >= 0 ? "yes" : "NO"));
+        m_cookOldSystem = cookSys->id();
+        cookFoliage->markDirty();
+        m_cookStage = 2;
+        m_cookFrame = m_frame;
+    } else if (m_cookStage == 2 && cookSys->id() != m_cookOldSystem && streamed()) {
+        const ve::FoliageStats st = cookSys->stats();
+        const size_t differ = cookSys->cellsDifferingFromLive();
+        log("foliage cooked cells: loaded " + std::to_string(st.cellsFromCooked) + " from sectors, placed " +
+            std::to_string(st.cellsGenerated) + " live, " + std::to_string(differ) + " differ from live placement " +
+            (st.cellsFromCooked > 0 && st.cellsGenerated == 0 && differ == 0 ? "yes" : "NO"));
+        ve::GameObject& clearing = s.spawn("Cook test clearing");
+        clearing.transform().setPosition({300.0f, 0.0f, -300.0f});
+        clearing.addComponent<ve::FoliageExclusion>().radius = 12.0f;
+        m_cookClearing = &clearing;
+        m_cookStage = 3;
+        m_cookFrame = m_frame;
+    } else if (m_cookStage == 3) {
+        // Caught before the background cook redoes them.
+        const glm::ivec4 r = cookSys->sectorRange();
+        std::string stale;
+        int count = 0;
+        for (int z = r.y; z <= r.w; ++z)
+            for (int x = r.x; x <= r.z; ++x)
+                if (!cookSys->sectorCurrent(x, z)) {
+                    stale += "(" + std::to_string(x) + "," + std::to_string(z) + ")";
+                    ++count;
+                }
+        if (count > 0) {
+            // (300, -300) with a 12 m clearing: sector (1, -2), plus neighbours within placement reach.
+            log("foliage clearing at (300, -300) makes " + stale + " stale " +
+                (stale.find("(1,-2)") != std::string::npos && count <= 4 ? "yes" : "NO"));
+            if (ve::GameObject* c = m_cookClearing.get(s)) c->destroy();
+            m_cookStage = 4;
+            m_cookFrame = m_frame;
+        }
+    } else if (m_cookStage == 4 && m_frame > m_cookFrame + 30 && m_frame % 30 == 0) {
+        const glm::ivec4 r = cookSys->sectorRange();
+        int stale = 0;
+        for (int z = r.y; z <= r.w; ++z)
+            for (int x = r.x; x <= r.z; ++x) stale += cookSys->sectorCurrent(x, z) ? 0 : 1;
+        if (stale == 0) {
+            log("foliage background cook: every sector current again after the clearing went, " +
+                std::to_string(cookSys->stats().sectorsCooked) + " sectors rewritten in the background yes");
+            m_cookStage = 5;
+        }
+    }
+    if (m_frame >= 690 && (m_cookStage == 0 || m_cookStage >= 5) && !m_doneLogged && ve::env::get("SAVANNA_EDITORTEST") != "hold") {
+        m_doneLogged = true;
         log("done");
         engine().quit();
     }
