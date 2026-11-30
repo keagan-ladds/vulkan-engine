@@ -465,6 +465,70 @@ void EditorTest::update(float)
             (stale == "(0,0)(1,1)" ? "yes" : "NO") + " (16 tiles: read " + std::to_string(int(readMs)) + " ms, generated " +
             std::to_string(int(liveMs)) + " ms)");
         std::filesystem::remove_all(dir);
+        // Environmental maps on a made-up terrain: a 1 km plain at 50 m with a
+        // hill in one corner (water runs off it) and a pit going below the water
+        // level in the other (a lake, and a hollow the sky is partly hidden in).
+        {
+            const std::filesystem::path mapDir = std::filesystem::temp_directory_path() / "ve_editortest_maps";
+            std::filesystem::remove_all(mapDir);
+            ve::TerrainShape flat;
+            flat.size = 1024.0f;
+            flat.baseHeight = 50.0f;
+            flat.noiseAmplitude = 0.0f;
+            flat.waves = glm::vec3(0.0f);
+            flat.borderStart = flat.borderEnd = 1e6f;
+            ve::TerrainStampShape hillShape, pitShape;
+            hillShape.mode = pitShape.mode = ve::TerrainStampShape::Mode::Raise;
+            hillShape.radius = 40.0f;
+            hillShape.falloff = 260.0f;
+            hillShape.height = 150.0f;
+            pitShape.radius = 50.0f;
+            pitShape.falloff = 60.0f;
+            pitShape.height = -70.0f;
+            pitShape.exponent = 1.0f;
+            const glm::vec3 hillAt(-250.0f, 0.0f, -250.0f), pitAt(250.0f, 0.0f, 250.0f);
+            auto td = std::make_shared<ve::TerrainData>(flat, glm::vec3(0.0f), std::vector<ve::TerrainBiome>{ve::TerrainBiome{}},
+                                                        std::vector<std::pair<glm::vec3, ve::TerrainStampShape>>{{hillAt, hillShape}, {pitAt, pitShape}},
+                                                        8u << 20);
+            ve::TerrainData::Cooking cooking;
+            cooking.cache = std::make_shared<ve::TerrainSectorCache>(mapDir);
+            cooking.shapeHash = 99;
+            td->setCooking(std::move(cooking));
+            const ve::TerrainMapSettings ms;
+            const auto t0 = std::chrono::steady_clock::now();
+            const ve::TerrainMaps maps(td, ms, 0.0f, mapDir / "maps");
+            using M = ve::TerrainMap;
+            const float slopeSide = maps.value(M::Slope, {-250.0f, -100.0f}), slopePlain = maps.value(M::Slope, {300.0f, -300.0f});
+            const float shadePit = maps.value(M::Shade, {250.0f, 250.0f}), shadePlain = maps.value(M::Shade, {-300.0f, 300.0f});
+            const float flowTop = maps.value(M::Flow, {-250.0f, -250.0f}), flowFoot = maps.value(M::Flow, {-60.0f, -60.0f});
+            const float nearLake = maps.value(M::WaterDistance, {250.0f, 330.0f}), farLake = maps.value(M::WaterDistance, {-300.0f, 300.0f});
+            const float wetLake = maps.value(M::Moisture, {250.0f, 320.0f}), wetFar = maps.value(M::Moisture, {-300.0f, 300.0f});
+            const double ms0 = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+            // Cooked: written, then read back by another snapshot the same.
+            const glm::ivec2 n = maps.sectorCount();
+            bool wrote = n == glm::ivec2(4, 4);
+            for (int z = 0; z < n.y; ++z)
+                for (int x = 0; x < n.x; ++x) wrote = maps.cookSector(x, z) && wrote;
+            const ve::TerrainMaps again(td, ms, 0.0f, mapDir / "maps");
+            float diff = 0.0f;
+            for (float z = -500.0f; z <= 500.0f; z += 37.0f)
+                for (float x = -500.0f; x <= 500.0f; x += 37.0f)
+                    for (int m = 0; m < int(M::Count); ++m) diff = std::max(diff, std::abs(again.value(M(m), {x, z}) - maps.value(M(m), {x, z})));
+            const bool readBack = again.sectorsRead() > 0 && again.sectorsComputed() == 0 && again.globalCooked() && diff == 0.0f;
+            std::string ruleError;
+            const auto rules = ve::TerrainMapRule::parse("moisture:0.5..1~0.1, waterDistance:0..80, wetness:1..2", &ruleError);
+            const bool rulesOk = rules.size() == 2 && !ruleError.empty() && rules[0].factor(0.7f) == 1.0f && rules[0].factor(0.3f) == 0.0f &&
+                                 rules[1].map == M::WaterDistance && rules[1].factor(200.0f) == 0.0f;
+            const bool ok = slopeSide > slopePlain + 0.1f && shadePit > shadePlain + 0.05f && flowFoot > flowTop + 0.1f &&
+                            nearLake < 60.0f && farLake > 400.0f && wetLake > 0.8f && wetFar < 0.4f;
+            log("environment maps: slope hill side " + std::to_string(slopeSide) + " / plain " + std::to_string(slopePlain) + ", shade pit " +
+                std::to_string(shadePit) + " / plain " + std::to_string(shadePlain) + ", flow hill foot " + std::to_string(flowFoot) + " / top " +
+                std::to_string(flowTop) + ", water distance " + std::to_string(int(nearLake)) + " / " + std::to_string(int(farLake)) +
+                " m, moisture " + std::to_string(wetLake) + " / " + std::to_string(wetFar) + " " + (ok ? "yes" : "NO") + "; cooked " +
+                (wrote ? "yes" : "NO") + ", read back the same " + (readBack ? "yes" : "NO") + "; rules " + (rulesOk ? "yes" : "NO") + " (" +
+                std::to_string(int(ms0)) + " ms)");
+            std::filesystem::remove_all(mapDir);
+        }
         // The level's terrain, through Terrain (its sector stamps hash the scene's stamps and roads).
         if (ve::Terrain* t = ve::Terrain::find(s)) {
             std::string error;
@@ -517,6 +581,20 @@ void EditorTest::update(float)
         log("foliage cooked cells: loaded " + std::to_string(st.cellsFromCooked) + " from sectors, placed " +
             std::to_string(st.cellsGenerated) + " live, " + std::to_string(differ) + " differ from live placement " +
             (st.cellsFromCooked > 0 && st.cellsGenerated == 0 && differ == 0 ? "yes" : "NO"));
+        // The fever trees follow moisture (their environment rule): wherever they stand it's wet.
+        if (ve::Terrain* t = ve::Terrain::find(s); t && cookFoliage->layerIndex("Fever trees") >= 0) {
+            const auto maps = t->maps();
+            const auto layer = uint32_t(cookFoliage->layerIndex("Fever trees"));
+            int trees = 0, dry = 0;
+            for (float z = -1600.0f; z <= 1600.0f; z += 400.0f)
+                for (float x = -1600.0f; x <= 1600.0f; x += 400.0f)
+                    for (const glm::vec3& p : cookSys->query(layer, {x, z}, 200.0f)) {
+                        ++trees;
+                        dry += maps->value(ve::TerrainMap::Moisture, {p.x, p.z}) < 0.5f ? 1 : 0; // (0.6 with its fade: 0.54)
+                    }
+            log("fever trees follow moisture: " + std::to_string(trees) + " sampled, " + std::to_string(dry) + " on dry ground " +
+                (trees > 0 && dry == 0 ? "yes" : "NO"));
+        }
         ve::GameObject& clearing = s.spawn("Cook test clearing");
         clearing.transform().setPosition({300.0f, 0.0f, -300.0f});
         clearing.addComponent<ve::FoliageExclusion>().radius = 12.0f;

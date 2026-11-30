@@ -248,6 +248,34 @@ the land around it.
   layers, 17 MB; the 8 km test world 68 MB, cooked with its terrain in 3 s
   (Release). A cooked cell loads in ~0.002-0.08 ms instead of 0.07-0.33 ms.
   Code-built FoliageSystems can cook too (`FoliageSystem::setCooking`).
+- **Environmental maps** (`TerrainMaps.hpp`, `Terrain::maps()`, D41): slope,
+  shade (how much sky the terrain around hides, from horizon angles in 8
+  directions out to `mapShadeRadius`), flow (where water collects: upstream
+  area, log scale), waterDistance (m to lakes below `waterLevel` and rivers:
+  flow over `mapRiverArea` km²) and moisture (`mapRainfall`, nearness to
+  water over `mapWetDistance`, flow). A global pass every 16 m over the whole
+  terrain (heights, pits filled so water always drains, accumulation, exact
+  distance transform), a sector pass every 4 m (slope, shade, the global maps
+  refined), both from the generator. Made on first use (thread-safe), and
+  cooked with the terrain once something uses them
+  (`cooked/world/<terrain id>/maps/`: the global maps, and per sector 5
+  8-bit maps; the 8 km world: 15 MB, 1.2 s in Release). A sector's stamp is
+  the terrain under it and the global maps around it, so an edit far away
+  that doesn't change the water around a sector leaves it current. After a
+  brush edit only the edited area's global heights are resampled.
+  **Rules**: `FoliageType::environment` / `GrassLayer::environment`, e.g.
+  `"moisture:0.75..1"` or `"slope:0..0.3, waterDistance:0..80~20"`: each map
+  within [low, high] keeps the candidate, fading out over `~soft` (default a
+  tenth of the range) beyond; units are the map's (metres for
+  waterDistance). Savanna: fever trees grow on wet ground (`moisture:0.75..1`:
+  river banks, lake shores, the swamp), acacias on dry (`moisture:0..0.75`).
+  Foliage cooking stamps include the maps of the cells' area. **See them**:
+  F1 > World maps (each map as a picture around the camera or over the whole
+  terrain; made on a worker), or `SAVANNA_TOUR_MAPS=1` with the tour (PNG of
+  every map, plus where fever trees and acacias grow over moisture). Not
+  modelled: trees shading the ground (shade is the terrain's), rivers aren't
+  drawn (only their effect on maps), closed basins drain across (no lakes
+  except below `waterLevel`).
 - **The 8 km test world.** `python3 tools/make_test_heightmap.py` writes
   `sandbox/assets/terrain/bigworld.r16` (4097², 32 MB, not in git: plains in
   the middle, ridged mountains towards the edges, a river valley);
@@ -257,6 +285,9 @@ the land around it.
   views (overview from 1.5 km, mountains, river valley, jungle edge, savanna
   plain, desert from above) saved as PNGs, each once streaming settled, with
   `[tour]` lines saying what streaming read cooked and generated.
+  `SAVANNA_TOUR_MAPS=1` also writes each environmental map of the whole
+  terrain and `map_moisture_trees.png` (moisture 1.2 km around the first
+  view's target with fever trees red, acacias yellow).
   `SAVANNA_TOUR_VIEWS=1,4` takes only those views, `SAVANNA_TOUR_AT=ex,ez,above,tx,tz`
   one of your own (fractions of the half size), `SAVANNA_TOUR_HIDE=foliage,grass,water`
   removes those first (to see what draws what).

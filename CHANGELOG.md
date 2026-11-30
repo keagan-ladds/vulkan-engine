@@ -97,6 +97,14 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **Environmental maps** (world cooking phase 3, D41): `TerrainMaps` /
+  `Terrain::maps()`: slope, shade, flow, waterDistance and moisture, from a
+  whole-terrain water pass (16 m) and a per-sector pass (4 m); cooked with the
+  terrain once used. Rules: `FoliageType::environment` and
+  `GrassLayer::environment` ("moisture:0.75..1, slope:0..0.3"). Terrain
+  fields `mapRiverArea`, `mapWetDistance`, `mapRainfall`, `mapShadeRadius`.
+  F1 > World maps shows them. `savePng`. Savanna: fever trees on wet ground
+  (rivers, lakes), acacias on dry.
 - **Cooked foliage** (world cooking phase 2). Each (layer, cell)'s instance
   list is cooked per 256 m sector next to the terrain's
   (`.vefoliage`), stamped with the layer's placement fields, the ground

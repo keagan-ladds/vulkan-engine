@@ -430,6 +430,25 @@ int cookToolMain(int argc, char** argv)
             std::printf("  %s foliage '%s': cooked %d of %d sectors, %u layers %6.0f ms\n", world.c_str(), f.name().c_str(), cooked,
                         (r.z - r.x + 1) * (r.w - r.y + 1), sys->layerCount(), ms);
         });
+        // Environmental maps: cooked once something (foliage / grass rules) asked for them.
+        scene.forEachActive<ve::Terrain>([&](ve::Terrain& t) {
+            if (!t.mapsInUse()) return;
+            const auto c0 = std::chrono::steady_clock::now();
+            std::string error;
+            if (t.cookSectors(force, &error) < 0) {
+                std::fprintf(stderr, "  FAILED %s terrain '%s' maps: %s\n", world.c_str(), t.name().c_str(), error.c_str());
+                ++failed;
+                return;
+            }
+            const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - c0).count();
+            const auto maps = t.maps();
+            const glm::ivec2 n = maps->sectorCount();
+            int current = 0;
+            for (int z = 0; z < n.y; ++z)
+                for (int x = 0; x < n.x; ++x) current += maps->sectorCurrent(x, z) ? 1 : 0;
+            std::printf("  %s terrain '%s': environment maps %d of %d sectors current %6.0f ms\n", world.c_str(), t.name().c_str(), current,
+                        n.x * n.y, ms);
+        });
     }
     if (clean) {
         for (const fs::path& o : orphans) {

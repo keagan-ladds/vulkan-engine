@@ -78,7 +78,7 @@ All of these run with Vulkan validation on in Debug builds. Any
 | Clean shutdown | send SIGTERM (`timeout 10 ./savanna`): SDL turns it into a normal quit, so the whole shutdown path runs |
 | Benchmark | `VE_HEADLESS=1 VE_BENCH=120,30 SAVANNA_TIME=17.6 SAVANNA_WEATHER=0 ./savanna` (Release) → `[bench]` lines: main-thread CPU ms, frame ms, physics step, total and per-pass GPU ms, then exit |
 | Screenshot | `VE_HEADLESS=1 VE_CAPTURE=shot.png VE_CAPTURE_FRAME=60 ./savanna` (any test hook works alongside) |
-| Big world (8 km, cooked) | `python3 tools/make_test_heightmap.py` once, build, then in `build-release/bin`: `./savanna --cook --world scenes/bigworld.json` (terrain + foliage sectors) and `SAVANNA_SCENE=scenes/bigworld.json SAVANNA_TOUR=/tmp/tour VE_HEADLESS=1 ./savanna` → six PNGs and `[tour]` lines (sectors cooked, tiles / cells read vs generated, ms per foliage cell). Without the cook step, the same tour shows live generation |
+| Big world (8 km, cooked) | `python3 tools/make_test_heightmap.py` once, build, then in `build-release/bin`: `./savanna --cook --world scenes/bigworld.json` (terrain + foliage sectors) and `SAVANNA_SCENE=scenes/bigworld.json SAVANNA_TOUR=/tmp/tour VE_HEADLESS=1 ./savanna` → six PNGs and `[tour]` lines (sectors cooked, tiles / cells read vs generated, ms per foliage cell, map sectors read vs computed); `SAVANNA_TOUR_MAPS=1` adds a PNG per environmental map. Without the cook step, the same tour shows live generation |
 | Consecutive frames (flicker / jitter checks) | add `VE_CAPTURE_COUNT=8`: saves `shot_0.png` … `shot_7.png`; with `VE_FIXED_DT=0.016667` each frame advances 1/60 s however slow the software renderer is |
 
 **Machines without a display or GPU** (CI, cloud containers): install

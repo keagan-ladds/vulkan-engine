@@ -74,6 +74,8 @@ EXCEPTIONS = {
     ("world/Vegetation.cpp", "gameplay"),
     # Its F1-overlay panel only shows while the overlay is open (UiLayer::debugOverlay).
     ("world/Foliage.cpp", "ui"),
+    # Likewise the terrain's F1 "World maps" window (a picture of an environmental map).
+    ("world/Terrain.cpp", "ui"),
 }
 
 INCLUDE = re.compile(r'^\s*#\s*include\s*[<"]ve/([A-Za-z_]+)/')

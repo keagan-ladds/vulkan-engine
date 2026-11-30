@@ -28,6 +28,7 @@
 
 #include "ve/physics/Physics.hpp"
 #include "ve/render/Instancing.hpp"
+#include "ve/world/TerrainMaps.hpp"
 #include "ve/scene/GameObject.hpp"
 #include "ve/scene/ObjectRef.hpp"
 #include "ve/scene/SaveGame.hpp"
@@ -48,6 +49,7 @@ class GrassPass;
 class Renderer;
 class Terrain;
 class TerrainData;
+class TerrainMaps;
 
 /// Ready-to-draw meshes of one kind of prop.
 struct FoliageMeshes {
@@ -134,6 +136,10 @@ public:
     std::string biomes;          ///< "Savannah:1, Swamp:0.2" (empty = everywhere)
     float biomeThreshold = 0.0f; ///< 0 = density is a probability; >0 = all-or-nothing at this density
     std::string avoid;           ///< "Acacias:2.5, Rocks:1" (earlier layers of the same Foliage)
+    /// Environmental-map rules (TerrainMapRule): "moisture:0.5..1, shade:0..0.4,
+    /// waterDistance:0..80~20" keeps candidates where each map is in range
+    /// (fading out over ~ the soft width). Empty = no map rules.
+    std::string environment;
 
     // ---- Interaction (FoliageSystem::setState, FoliageLink) ----
     /// Extra looks: "Stump = acacia stump; Picked = models/bush_picked.glb"
@@ -195,6 +201,7 @@ private:
         std::vector<std::pair<int, float>> weights;
         float threshold = 0.0f;
         std::string layer; ///< its name (sub-biomes' per-layer factors)
+        std::vector<TerrainMapRule> environment; ///< map rules (FoliageType::environment)
     };
     std::string state() const; ///< what needs a rebuild (exclusions are handled incrementally)
     void rebuild();
@@ -205,7 +212,9 @@ private:
     FoliageCooking makeCooking(const std::shared_ptr<const TerrainData>& td) const;
     std::vector<uint64_t> m_layerHashes; ///< per system layer: its FoliageType's placement fields, hashed
     mutable std::shared_ptr<FoliageCellCache> m_cellCache; ///< this object's cooked cells (kept across rebuilds)
-    static std::function<float(const FoliageSample&)> makeDensity(const std::shared_ptr<const TerrainData>& td, const LayerDensity& d);
+    static std::function<float(const FoliageSample&)> makeDensity(const std::shared_ptr<const TerrainData>& td,
+                                                                 const std::shared_ptr<const TerrainMaps>& maps, const LayerDensity& d);
+    bool m_usesMaps = false; ///< some layer has map rules (the maps are made, and in the cooking stamps)
 
     ObjectRef<FoliageSystem> m_system; ///< a hidden child (the editor could still delete it)
     std::vector<std::pair<uint64_t, uint32_t>> m_pendingOverrides; ///< loaded before the system existed
@@ -255,6 +264,8 @@ public:
     // ---- Where ----
     std::string biomes;           ///< "Savannah:1, Camp:1" (empty = everywhere)
     float biomeThreshold = 0.0f;  ///< >0: hard cut-off instead of thinning
+    /// Environmental-map rules, as FoliageType::environment ("moisture:0.4..1").
+    std::string environment;
     float minGroundHeight = -1e6f; ///< Lowest ground height (m) it grows at.
     float maxGroundHeight = 1e6f;  ///< Highest ground height (m) it grows at.
     float maxSlope = 1.0f;        ///< 1 - normal.y

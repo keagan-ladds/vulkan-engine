@@ -16,9 +16,12 @@
 #include "ve/scene/Components.hpp"
 #include "ve/scene/Scene.hpp"
 #include "ve/scene/SceneSerializer.hpp"
+#include "ve/ui/Gui.hpp"
+#include "ve/ui/UiLayer.hpp"
 #include "ve/world/Noise.hpp"
 #include "ve/world/TerrainLod.hpp"
 
+#include <imgui.h>
 #include <stb_image.h>
 
 #include <algorithm>
@@ -1009,7 +1012,8 @@ TerrainData::Cooking Terrain::cookingInputs(const TerrainShape& shape) const
     if (own.is_object())
         for (const char* k : {"edits", "biomes", "subBiomes", "waterLevel", "rockColor", "mudColor", "steepStart", "steepEnd", "borderRockStart",
                               "borderRockEnd", "borderRock", "brightnessVariation", "rockMaterial", "detailTexture", "detailScales",
-                              "wetnessSlot", "chunkCells", "tileCacheMB", "lodFactor", "colliderDistance", "backgroundCook"})
+                              "wetnessSlot", "chunkCells", "tileCacheMB", "lodFactor", "colliderDistance", "backgroundCook",
+                              "mapRiverArea", "mapWetDistance", "mapRainfall", "mapShadeRadius"})
             own.erase(k);
     Json rules = Json::array();
     for (const TerrainBiome& b : biomes)
@@ -1081,6 +1085,28 @@ TerrainData::Cooking Terrain::cookingInputs(const TerrainShape& shape) const
     return c;
 }
 
+std::shared_ptr<const TerrainMaps> Terrain::maps() const
+{
+    const auto d = data();
+    std::lock_guard lock(m_mutex);
+    if (!m_maps || m_mapsData != d) {
+        TerrainMapSettings s;
+        s.riverArea = mapRiverArea;
+        s.wetDistance = mapWetDistance;
+        s.rainfall = mapRainfall;
+        s.shadeRadius = mapShadeRadius;
+        const std::filesystem::path folder = d->cookFolder();
+        // After brush edits only (same settings), the global heights outside the edit are reused.
+        std::shared_ptr<const TerrainMaps> previous = m_mapsPrevious && m_mapsPrevious->settings() == s ? m_mapsPrevious : nullptr;
+        m_maps = std::make_shared<TerrainMaps>(d, s, waterLevel, folder.empty() ? folder : folder / "maps", previous, m_mapsChanged);
+        m_mapsData = d;
+        m_mapsPrevious.reset();
+        m_mapsChanged = glm::vec4(1e30f, 1e30f, -1e30f, -1e30f);
+    }
+    m_mapsUsed = true;
+    return m_maps;
+}
+
 Terrain::CookStatus Terrain::cookStatus() const
 {
     CookStatus st;
@@ -1124,6 +1150,24 @@ int Terrain::cookSectors(bool force, std::string* error)
     // A fresh snapshot reads what was just cooked (and what grows on it is then
     // placed, and cooked, from those same samples).
     if (!todo.empty() && !failed) rebuild();
+    // The environmental maps, once something uses them (they come from the
+    // generator, not the cooked samples: the snapshot doesn't matter).
+    if (m_mapsUsed && !failed) {
+        const auto maps = this->maps();
+        const glm::ivec2 mn = maps->sectorCount();
+        std::vector<glm::ivec2> mapTodo;
+        for (int z = 0; z < mn.y; ++z)
+            for (int x = 0; x < mn.x; ++x)
+                if (force || !maps->sectorCurrent(x, z)) mapTodo.push_back({x, z});
+        jobs::parallelFor(mapTodo.size(), [&](size_t i) {
+            std::string e;
+            if (!maps->cookSector(mapTodo[i].x, mapTodo[i].y, &e)) {
+                failed = true;
+                std::lock_guard lock(errorLock);
+                if (error) *error = e;
+            }
+        });
+    }
     return failed ? -1 : int(todo.size());
 }
 
@@ -1154,6 +1198,32 @@ void Terrain::updateCooking(float dt)
         };
         std::sort(m_staleSectors.begin(), m_staleSectors.end(), [&](glm::ivec2 a, glm::ivec2 b) { return dist(a) > dist(b); });
         if (!m_staleSectors.empty()) log::info("Terrain: cooking {} of {} sectors in the background", m_staleSectors.size(), n.x * n.y);
+        m_staleMaps.clear();
+        if (m_mapsUsed) {
+            // (after the terrain sectors; nearest first too)
+            const auto maps = this->maps();
+            for (int z = 0; z < n.y; ++z)
+                for (int x = 0; x < n.x; ++x)
+                    if (!maps->sectorCurrent(x, z)) m_staleMaps.push_back({x, z});
+            std::sort(m_staleMaps.begin(), m_staleMaps.end(), [&](glm::ivec2 a, glm::ivec2 b) { return dist(a) > dist(b); });
+        }
+    }
+    if (m_staleSectors.empty() && !m_staleMaps.empty()) {
+        std::vector<glm::ivec2> batch;
+        while (!m_staleMaps.empty() && batch.size() < 4) {
+            batch.push_back(m_staleMaps.back());
+            m_staleMaps.pop_back();
+        }
+        m_cookJob = jobs::submit(
+            [maps = this->maps(), batch](const std::atomic<bool>& cancelled) {
+                for (glm::ivec2 s : batch) {
+                    if (cancelled) return;
+                    std::string error;
+                    if (!maps->cookSector(s.x, s.y, &error)) log::warnOnce("Terrain: can't write cooked maps: " + error);
+                }
+            },
+            jobs::Lane::Background);
+        return;
     }
     if (m_staleSectors.empty()) return;
     // A few sectors per job (the snapshot stays alive in the job; a newer one
@@ -1305,6 +1375,13 @@ void Terrain::rebuild()
     {
         std::lock_guard lock(m_mutex);
         m_data = fresh;
+        // The maps follow lazily (maps()); only brush edits keep the old global heights.
+        if (m_maps) {
+            m_mapsPrevious = editsOnly ? m_maps : nullptr;
+            m_mapsChanged = editsOnly ? area : glm::vec4(1e30f, 1e30f, -1e30f, -1e30f);
+            m_maps.reset();
+            m_mapsData.reset();
+        }
     }
     m_editState = std::move(state);
     ++m_version;
@@ -1925,6 +2002,56 @@ void Terrain::setBiomesJson(const Json& j)
     m_biomeAssetsGeneration = DataAssets::generation();
 }
 
+void Terrain::onGui()
+{
+    // F1 > World maps: what placement rules read, as a picture (north up).
+    if (!engine().ui().debugOverlay) return;
+    ImGui::SetNextWindowPos(ImVec2(ImGui::GetIO().DisplaySize.x - 430.0f, 90.0f), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowCollapsed(true, ImGuiCond_FirstUseEver);
+    if (!ImGui::Begin("World maps")) {
+        ImGui::End();
+        return;
+    }
+    bool changed = false;
+    for (int m = 0; m < int(TerrainMap::Count); ++m) {
+        if (m) ImGui::SameLine();
+        changed |= ImGui::RadioButton(terrainMapName(TerrainMap(m)), &m_guiMap, m);
+    }
+    changed |= ImGui::Checkbox("Whole terrain (else 2 km around the camera)", &m_guiWhole);
+    m_guiAge += time().unscaledDeltaTime;
+    // The picture is made on a worker (it may compute map sectors), shown when ready.
+    if (m_guiJob.valid() && m_guiJob.done() && m_guiPixels) {
+        const ImagePixels& img = *m_guiPixels;
+        m_guiTexture = Texture::create2D(renderer(), uint32_t(img.width), uint32_t(img.height), VK_FORMAT_R8G8B8A8_SRGB, img.rgba.data(),
+                                         img.rgba.size(), false, SamplerType::LinearClamp, "World maps view");
+        m_guiJob = {};
+        m_guiPixels.reset();
+    }
+    if ((changed || m_guiAge > 2.0f) && !m_guiJob.valid()) {
+        m_guiAge = 0.0f;
+        const auto maps = this->maps();
+        glm::vec4 area;
+        if (m_guiWhole) {
+            const auto d = data();
+            area = glm::vec4(d->origin, d->boundsMax());
+        } else {
+            glm::vec3 eye = transform().position();
+            if (Camera* cam = scene().mainCamera()) eye = cam->transform().position();
+            area = glm::vec4(eye.x - 1024.0f, eye.z - 1024.0f, eye.x + 1024.0f, eye.z + 1024.0f);
+        }
+        auto out = std::make_shared<ImagePixels>();
+        m_guiPixels = out;
+        m_guiJob = jobs::submit([maps, out, map = TerrainMap(m_guiMap), area](const std::atomic<bool>&) { *out = maps->image(map, area, 256); },
+                                jobs::Lane::Background);
+    }
+    if (m_guiTexture)
+        if (void* id = ui::System::get().textureId(m_guiTexture)) ImGui::Image(ImTextureID(id), ImVec2(384.0f, 384.0f));
+    if (const auto maps = m_maps) // (not made just for these stats)
+        ImGui::Text("sectors computed %u, read cooked %u; global %s", maps->sectorsComputed(), maps->sectorsRead(),
+                    maps->globalCooked() ? "cooked" : "computed");
+    ImGui::End();
+}
+
 void Terrain::refreshBiomeAssets()
 {
     const uint64_t gen = DataAssets::generation();
@@ -2057,6 +2184,11 @@ void registerTerrainTypes(TypeRegistry& r)
         t.field("detailTexture", &Terrain::detailTexture).assets(".png .jpg .jpeg .tga");
         t.field("detailScales", &Terrain::detailScales);
         t.field("wetnessSlot", &Terrain::wetnessSlot).range(-1.0f, 7.0f);
+        t.field("mapRiverArea", &Terrain::mapRiverArea).range(0.0f, 1000.0f).speed(0.01f)
+            .tooltip("environment maps: km^2 draining through a point from which it's a river");
+        t.field("mapWetDistance", &Terrain::mapWetDistance).range(1.0f, 5000.0f).tooltip("environment maps: moisture falls to 37% this far from water (m)");
+        t.field("mapRainfall", &Terrain::mapRainfall).range(0.0f, 1.0f).speed(0.01f).tooltip("environment maps: moisture everywhere (0..1)");
+        t.field("mapShadeRadius", &Terrain::mapShadeRadius).range(0.0f, 1024.0f).tooltip("environment maps: how far shade looks for the horizon (m)");
         t.property("biomes", FieldKind::Json, [](const Terrain& x) { return x.biomesJson(); },
                    [](Terrain& x, const Json& j) { x.setBiomesJson(j); })
             .tooltip("[{asset: 'biomes/x.biome'} or an inline biome {name, color, ...}]; edit them in the Biomes "

@@ -547,3 +547,22 @@ world); heightmap only (loses quick procedural blocking and detail).
 (camps, roads, vistas) best with the engine's stamps and brushes; cooking
 makes both equally cheap at runtime, and the heightmap is simply one more
 source with a stamp.
+
+### D41. Environmental maps: slope, shade, flow, distance to water, moisture (2026-11)
+**Decision:** the first environmental maps (world cooking phase 3) are slope,
+shade (sky hidden by the terrain around), flow (upstream area), distance to
+water (lakes below the water level + rivers from flow) and moisture (rain +
+nearness to water + flow). A global pass every 16 m over the whole terrain
+(pits filled by priority flood, accumulation, exact distance transform), a
+sector pass every 4 m (slope, horizon shade, the global maps refined), both
+from the generator so they don't depend on cooked samples. Foliage and grass
+read them through data rules (`environment`: "moisture:0.75..1"); nothing in
+the engine knows what a plant wants. Temperature, sun hours and curvature later.
+**Alternatives:** only local maps (cheap, but water and moisture need the
+whole world upstream); per-game map code (the engine would then grow game
+rules).
+**Why:** they're what makes a big world read as natural (gallery forest along
+rivers, sparse growth on dry ridges) and they're too expensive to compute
+while streaming; cooking makes them free at runtime. Sector stamps hash the
+global maps around each sector, so a far edit that doesn't change the water
+there leaves it current.

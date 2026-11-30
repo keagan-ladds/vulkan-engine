@@ -711,7 +711,8 @@
                 "states": "Stump = acacia stump",
                 "promoteDistance": 8,
                 "promoteType": "ChoppableTree",
-                "colliderSurface": "Wood"
+                "colliderSurface": "Wood",
+                "environment": "moisture:0..0.75"
               }
             }
           ]
@@ -750,13 +751,14 @@
                 "minScale": 0.8,
                 "maxScale": 1.2,
                 "minHeight": 0.2,
-                "biomes": "Swamp:1",
+                "biomes": "Swamp:1, Savannah:1",
                 "biomeThreshold": 0.35,
                 "viewDistance": 3000,
-                "maxInstances": 2000,
+                "maxInstances": 8000,
                 "seed": 1003,
                 "shadowDistance": 300,
-                "colliderSurface": "Wood"
+                "colliderSurface": "Wood",
+                "environment": "moisture:0.75..1"
               }
             }
           ]

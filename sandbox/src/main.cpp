@@ -28,6 +28,7 @@
 #include <ve/app/CookTool.hpp>
 #include <ve/debug/Debug.hpp>
 #include <ve/editor/Editor.hpp>
+#include <ve/assets/AssetManager.hpp>
 #include <ve/world/Terrain.hpp>
 #include <ve/world/Vegetation.hpp>
 
@@ -54,6 +55,7 @@
 #include <glm/gtc/constants.hpp>
 
 #include <cstdio>
+#include <chrono>
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
@@ -259,6 +261,51 @@ public:
             if (hide.find("water") != std::string::npos)
                 if (ve::GameObject* w = scene().find("Water")) w->setActive(false);
             logStats("after loading");
+            // SAVANNA_TOUR_MAPS=1: pictures of the environmental maps over the whole terrain.
+            if (ve::env::flag("SAVANNA_TOUR_MAPS")) {
+                const auto t0 = std::chrono::steady_clock::now();
+                const auto maps = terrain->maps();
+                const auto d = terrain->data();
+                for (int m = 0; m < int(ve::TerrainMap::Count); ++m) {
+                    const auto map = ve::TerrainMap(m);
+                    ve::savePng(m_folder + "/map_" + ve::terrainMapName(map) + ".png", maps->image(map, glm::vec4(d->origin, d->boundsMax()), 1024));
+                }
+                // Where two layers grow over the moisture map, 1.2 km around the
+                // first view's target (SAVANNA_TOUR_AT moves it): fever trees
+                // red, acacias yellow (their rules: wet ground / dry ground).
+                if (auto* f = scene().findFirst<ve::Foliage>(); f && f->system()) {
+                    const View& v = views().front();
+                    const glm::vec2 c = v.target * (0.5f * terrain->size);
+                    const glm::vec4 area(c.x - 600.0f, c.y - 600.0f, c.x + 600.0f, c.y + 600.0f);
+                    ve::ImagePixels img = maps->image(ve::TerrainMap::Moisture, area, 800);
+                    auto plot = [&](const char* layerName, glm::u8vec3 colour) {
+                        const int layer = f->layerIndex(layerName);
+                        if (layer < 0) return 0;
+                        int count = 0;
+                        for (const glm::vec3& p : f->system()->query(uint32_t(layer), c, 600.0f)) {
+                            const int x = int((p.x - area.x) / (area.z - area.x) * float(img.width));
+                            const int y = int((area.w - p.z) / (area.w - area.y) * float(img.height));
+                            for (int dy = -1; dy <= 1; ++dy)
+                                for (int dx = -1; dx <= 1; ++dx) {
+                                    const int px = x + dx, py = y + dy;
+                                    if (px < 0 || py < 0 || px >= img.width || py >= img.height) continue;
+                                    uint8_t* q = &img.rgba[(size_t(py) * size_t(img.width) + size_t(px)) * 4];
+                                    q[0] = colour.r;
+                                    q[1] = colour.g;
+                                    q[2] = colour.b;
+                                }
+                            ++count;
+                        }
+                        return count;
+                    };
+                    const int acacias = plot("Acacias", {240, 200, 40}), fever = plot("Fever trees", {230, 40, 40});
+                    ve::savePng(m_folder + "/map_moisture_trees.png", img);
+                    ve::log::info("[tour] moisture with trees: {} acacias, {} fever trees within 600 m", acacias, fever);
+                }
+                ve::log::info("[tour] environment maps written ({:.0f} ms, global pass {})",
+                              std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(),
+                              maps->globalCooked() ? "cooked" : "computed");
+            }
             m_pm.enter();
             next();
             return;
@@ -358,6 +405,11 @@ private:
                         std::to_string(st.cellsFromCooked) + " cooked / " + std::to_string(st.cellsGenerated) + " placed live, " +
                         std::to_string(st.generateMs).substr(0, 5) + " ms per cell";
             }
+        if (t->mapsInUse()) {
+            const auto maps = t->maps();
+            line += "; maps: sectors " + std::to_string(maps->sectorsRead()) + " read / " + std::to_string(maps->sectorsComputed()) +
+                    " computed, global " + (maps->globalCooked() ? "cooked" : "computed");
+        }
         line += "; frame " + std::to_string(time().unscaledDeltaTime * 1000.0f).substr(0, 5) + " ms";
         ve::log::info("{}", line);
     }

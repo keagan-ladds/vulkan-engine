@@ -506,6 +506,8 @@ void Foliage::rebuild()
 
     m_densities.clear();
     m_layerHashes.clear();
+    m_usesMaps = std::any_of(types.begin(), types.end(), [](const FoliageType* t) { return !t->environment.empty(); });
+    const auto maps = m_usesMaps ? terrain->maps() : nullptr;
     const FoliageWorld world = makeWorld(td);
     FoliageSettings settings;
     settings.cellSize = std::max(cellSize, 4.0f);
@@ -553,8 +555,11 @@ void Foliage::rebuild()
         l.spacing = std::max(l.spacing, 0.1f);
         l.maxScale = std::max(l.maxScale, l.minScale);
         if (l.seed == 0) l.seed = nameSeed(layerName);
-        const LayerDensity density{parseBiomeWeights(t->biomes, *td, "FoliageType '" + layerName + "'"), t->biomeThreshold, layerName};
-        l.density = makeDensity(td, density);
+        std::string envError;
+        LayerDensity density{parseBiomeWeights(t->biomes, *td, "FoliageType '" + layerName + "'"), t->biomeThreshold, layerName,
+                             TerrainMapRule::parse(t->environment, &envError)};
+        if (!envError.empty()) log::warnOnce(self + ": layer '" + layerName + "' environment: " + envError);
+        l.density = makeDensity(td, maps, density);
         for (const auto& [other, radius] : parseNameValues(t->avoid)) {
             const int index = layerIndex(other);
             if (index < 0) log::warnOnce(self + ": layer '" + layerName + "' avoids '" + other + "', which isn't an earlier layer");
@@ -648,13 +653,23 @@ FoliageWorld Foliage::makeWorld(const std::shared_ptr<const TerrainData>& td) co
     return world;
 }
 
-std::function<float(const FoliageSample&)> Foliage::makeDensity(const std::shared_ptr<const TerrainData>& td, const LayerDensity& d)
+std::function<float(const FoliageSample&)> Foliage::makeDensity(const std::shared_ptr<const TerrainData>& td,
+                                                                const std::shared_ptr<const TerrainMaps>& maps, const LayerDensity& d)
 {
-    if (d.weights.empty() && d.threshold <= 0.0f && !td->hasSubBiomeAreas()) return {};
-    return [td, weights = d.weights, threshold = d.threshold, layer = d.layer](const FoliageSample& s) {
+    const bool env = maps && !d.environment.empty();
+    if (d.weights.empty() && d.threshold <= 0.0f && !td->hasSubBiomeAreas() && !env) return {};
+    return [td, maps = env ? maps : nullptr, weights = d.weights, threshold = d.threshold, layer = d.layer,
+            rules = d.environment](const FoliageSample& s) {
         const float v = biomeDensity(weights, *td, s.position);
         // Sub-biomes (powerline corridors...) scale what the biome rules allow.
-        return (threshold > 0.0f ? (v >= threshold ? 1.0f : 0.0f) : v) * td->foliageFactor(layer, s.position);
+        float density = (threshold > 0.0f ? (v >= threshold ? 1.0f : 0.0f) : v) * td->foliageFactor(layer, s.position);
+        // Environmental maps (moisture, shade...), only where there's anything left to thin.
+        if (maps)
+            for (const TerrainMapRule& r : rules) {
+                if (density <= 0.0f) break;
+                density *= r.factor(maps->value(r.map, s.position));
+            }
+        return density;
     };
 }
 
@@ -668,8 +683,9 @@ void Foliage::refresh(glm::vec4 area)
     }
     m_terrainVersion = terrain->version();
     auto td = terrain->data();
+    const auto maps = m_usesMaps ? terrain->maps() : nullptr;
     std::vector<std::function<float(const FoliageSample&)>> densities;
-    for (const LayerDensity& d : m_densities) densities.push_back(makeDensity(td, d));
+    for (const LayerDensity& d : m_densities) densities.push_back(makeDensity(td, maps, d));
     sys->refresh(makeWorld(td), densities, area);
     sys->setCooking(makeCooking(td));
 }
@@ -690,7 +706,17 @@ FoliageCooking Foliage::makeCooking(const std::shared_ptr<const TerrainData>& td
     const auto& opt = engine().assets().cooking();
     c.cache = m_cellCache;
     c.layerHashes = m_layerHashes;
-    c.groundStamp = [td](glm::vec4 area) { return td->areaStamp(area); };
+    if (m_usesMaps) {
+        // The maps' stamps too: a layer reads them (they come from the whole world: water upstream).
+        const Terrain* terrain = m_terrain.get(scene());
+        auto maps = terrain ? terrain->maps() : nullptr;
+        c.groundStamp = [td, maps](glm::vec4 area) {
+            const uint64_t ground = td->areaStamp(area), env = maps ? maps->areaStamp(area) : 0;
+            return ground == 0 || env == 0 ? uint64_t(0) : terrain_cook::hashBytes(&env, sizeof(env), ground);
+        };
+    } else {
+        c.groundStamp = [td](glm::vec4 area) { return td->areaStamp(area); };
+    }
     c.read = opt.useCooked;
     c.background = opt.cookOnDemand;
     return c;
@@ -811,6 +837,12 @@ std::function<glm::vec4(glm::vec2)> GrassLayer::makeMask(const std::shared_ptr<c
 {
     const std::string self = "GrassLayer '" + name() + "'";
     auto weights = parseBiomeWeights(biomes, *td, self);
+    std::string envError;
+    const std::vector<TerrainMapRule> rules = TerrainMapRule::parse(environment, &envError);
+    if (!envError.empty()) log::warnOnce(self + " environment: " + envError);
+    std::shared_ptr<const TerrainMaps> maps;
+    if (!rules.empty())
+        if (const Terrain* terrain = Terrain::find(scene())) maps = terrain->maps();
     const auto s = uint32_t(seed);
     // Copies of the settings (not `this`): windowed grass bakes on a worker
     // thread, which must not read a layer being edited or destroyed.
@@ -831,6 +863,11 @@ std::function<glm::vec4(glm::vec2)> GrassLayer::makeMask(const std::shared_ptr<c
         for (const Exclusion& e : exclusions) density *= glm::smoothstep(0.0f, e.falloff, e.shape.distance(p));
         const glm::vec2 sub = td->grassFactors(p); // sub-biomes: thinner / shorter grass
         density *= sub.x;
+        if (maps)
+            for (const TerrainMapRule& r : rules) {
+                if (density <= 0.0f) break;
+                density *= r.factor(maps->value(r.map, p));
+            }
         if (density <= 0.0f) return glm::vec4(0.0f);
         const float colorMix = c.colorFrequency > 0.0f ? noise::fbm(p * c.colorFrequency, 3, 31 + s) : 0.5f;
         const float heightScale =
@@ -1178,6 +1215,8 @@ void registerVegetationTypes(TypeRegistry& r)
         t.field("maxSlope", &FoliageType::maxSlope).range(0.0f, 1.0f).speed(0.01f);
         t.field("clusterFrequency", &FoliageType::clusterFrequency).range(0.0f, 1.0f).speed(0.0005f);
         t.field("clusterCoverage", &FoliageType::clusterCoverage).range(0.0f, 1.0f).speed(0.01f);
+        t.field("environment", &FoliageType::environment)
+            .tooltip("environment-map rules: 'moisture:0.5..1, shade:0..0.4, waterDistance:0..80~20' (slope, shade, flow, waterDistance m, moisture)");
         t.field("avoid", &FoliageType::avoid).tooltip("'Acacias:2.5, Rocks:1': keep this far from earlier layers");
         t.field("minScale", &FoliageType::minScale).range(0.01f, 100.0f).speed(0.01f);
         t.field("maxScale", &FoliageType::maxScale).range(0.01f, 100.0f).speed(0.01f);
@@ -1234,6 +1273,7 @@ void registerVegetationTypes(TypeRegistry& r)
         t.field("maxTilt", &GrassLayer::maxTilt).range(0.0f, 1.5f).speed(0.01f);
         t.field("sway", &GrassLayer::sway).range(0.0f, 5.0f).speed(0.01f);
         t.field("fragmentShader", &GrassLayer::fragmentShader).tooltip("blades: custom fragment shader (empty = engine)");
+        t.field("environment", &GrassLayer::environment).tooltip("environment-map rules, as on FoliageType: 'moisture:0.4..1'");
         t.field("biomes", &GrassLayer::biomes).tooltip("density per terrain biome: 'Savannah:1, Camp:1' (empty = everywhere)");
         t.field("biomeThreshold", &GrassLayer::biomeThreshold).range(0.0f, 1.0f).speed(0.01f);
         t.field("minGroundHeight", &GrassLayer::minGroundHeight);

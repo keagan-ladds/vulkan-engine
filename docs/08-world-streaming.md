@@ -263,6 +263,21 @@ Each phase ships something usable and is measured before the next.
    the same (2.75-7 s: GPU-bound on the software renderer).
 3. **Environmental maps.** The global and sector passes; the maps as rule
    inputs; F1 overlays. Savanna: trees that follow water courses and shade.
+   **Done (2026-11), D41:** `TerrainMaps` (slope, shade, flow, waterDistance,
+   moisture; global pass 16 m: priority flood with a jittered pit queue so
+   water crosses filled basins along meandering paths, accumulation, exact
+   distance transform; sector pass 4 m), cooked per sector + global with
+   content-derived stamps, `environment` rules on FoliageType / GrassLayer,
+   foliage stamps include the maps, F1 > World maps, `SAVANNA_TOUR_MAPS`.
+   Savanna: fever trees on wet ground, acacias on dry. EditorTest checks the
+   maps on a made-up terrain (slope on a hill side, shade in a pit, flow at
+   the foot of a hill, distance and moisture by a lake), cooked == computed,
+   rule parsing, and that every fever tree stands on wet ground.
+   **Measured** (Release, 8 km world): the global pass + every map picture
+   4 s live; cooked: terrain 1.0 s + foliage 2.9 s + maps 1.2 s for the whole
+   world, 15 MB of maps; a cooked tour reads no map sector at all (cooked
+   foliage only needs their stamps). The F1 overlays are pictures in a
+   window, not drawn on the terrain.
 4. **Object streaming.** `Streaming`, `WorldStreamer`, records, save games,
    load task (section 6). Savanna: a few remote points of interest streamed.
 5. **Grass and navigation cooked.** Grass density per sector, nav tiles per
@@ -289,9 +304,8 @@ and rules get expensive inputs); 4 is "stream the world"; 5-8 complete it.
    heightmap file as one more source.
 4. **Foliage view distance**: how far should big trees be visible? That sizes
    the far lists and the impostor budget.
-5. **Which environmental maps** first? Proposed: slope, distance to water,
-   moisture (from flow + rain + biome), shade. Temperature later (altitude +
-   biome).
+5. ~~**Which environmental maps** first?~~ Slope, shade, flow, distance to
+   water, moisture (decided: D41). Temperature later (altitude + biome).
 6. **Cooked data in version control**: never (CI and each machine cook), or
    a shared cache server later for big worlds?
 7. **Multiplayer in phase 4**, or single-player first with the host streaming
