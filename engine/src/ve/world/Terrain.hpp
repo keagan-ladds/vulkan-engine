@@ -397,6 +397,10 @@ public:
 
     /// Sample tiles currently cached (memory use, stats).
     size_t cachedTiles() const;
+    /// Where brush edits in `area` (x0, z0, x1, z1) change the ground: the area
+    /// itself plus every road that follows the ground through it (its height
+    /// profile is smoothed along its whole length).
+    glm::vec4 editReach(glm::vec4 area) const;
 
     // ---- Cooked sectors (TerrainCook.hpp; docs/08-world-streaming.md) ----
     /// What sector stamps are made of; Terrain sets it right after making the snapshot.

@@ -266,7 +266,9 @@ const TerrainMaps::Global& TerrainMaps::global() const
             return d.generateHeight(p);
         };
         const Global* old = m_previous && m_previous->m_globalReady.load() ? m_previous->m_global.get() : nullptr;
-        if (old && old->n == n && old->origin == g->origin && m_changed.x <= m_changed.z) {
+        const bool incremental = old && old->n == n && old->origin == g->origin && m_changed.x <= m_changed.z;
+        if (incremental) stamp = 0; // (only a full pass is written to the cooked file)
+        if (incremental) {
             g->height = old->height;
             const glm::vec4 a = m_changed + glm::vec4(-kGlobalCell, -kGlobalCell, kGlobalCell, kGlobalCell);
             const int i0 = std::max(0, int(std::floor((a.x - g->origin.x) / kGlobalCell))), i1 = std::min(n - 1, int(std::ceil((a.z - g->origin.x) / kGlobalCell)));

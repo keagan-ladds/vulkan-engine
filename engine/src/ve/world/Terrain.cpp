@@ -326,6 +326,18 @@ float TerrainData::editHeight(glm::vec2 p) const
     return glm::mix(glm::mix(h00, h10, fx), glm::mix(h01, h11, fx), fz);
 }
 
+glm::vec4 TerrainData::editReach(glm::vec4 area) const
+{
+    glm::vec4 out = area;
+    for (const RoadSpline& r : m_roads) {
+        if (!r.s.flatten || !r.s.followGround) continue;
+        const glm::vec3 lo = r.path->boundsMin() - r.reach, hi = r.path->boundsMax() + r.reach;
+        if (lo.x > area.z || hi.x < area.x || lo.z > area.w || hi.z < area.y) continue;
+        out = glm::vec4(glm::min(glm::vec2(out), glm::vec2(lo.x, lo.z)), glm::max(glm::vec2(out.z, out.w), glm::vec2(hi.x, hi.z)));
+    }
+    return out;
+}
+
 void TerrainData::adoptTiles(const TerrainData& old, glm::vec4 changed)
 {
     if (old.res != res || old.cellSize != cellSize || old.origin != origin || old.biomeNames != biomeNames) return;
@@ -1367,10 +1379,11 @@ void Terrain::rebuild()
     // Only brush edits since the last rebuild: everything outside the brushed
     // area (sample tiles, LOD meshes, colliders, foliage, grass) stays.
     std::string state = editState().dump();
-    const glm::vec4 area = m_editArea;
-    const bool editsOnly = m_data && state == m_editState && !m_editsReplaced && area.x <= area.z;
+    const bool editsOnly = m_data && state == m_editState && !m_editsReplaced && m_editArea.x <= m_editArea.z;
     std::shared_ptr<const TerrainData> old = m_data;
     auto fresh = generate(editsOnly);
+    // (roads that follow the ground change along their whole length under an edit)
+    const glm::vec4 area = editsOnly ? fresh->editReach(m_editArea) : m_editArea;
     if (editsOnly) fresh->adoptTiles(*old, area);
     {
         std::lock_guard lock(m_mutex);

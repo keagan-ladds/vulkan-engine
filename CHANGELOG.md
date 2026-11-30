@@ -49,6 +49,11 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   and turned layer 3 into 4. Nodes covering more than three textured layers
   now also give the ones they can't blend their texture's average colour
   (`TerrainMaterial::farColor`) instead of the plain biome colour.
+- Fixed: a brush edit under a road that follows the ground changes the road's
+  height profile along its whole length, but only the brushed area was
+  refreshed (sample tiles, LOD, colliders, vegetation, environment maps):
+  the refresh now covers those roads (`TerrainData::editReach`). Incremental
+  environment maps are no longer written to the cooked file.
 - Fixed: terrain LOD could stop refining for good in wide views (many nodes
   wanted at once): a node built before its siblings wasn't counted as in use,
   so the mesh budget evicted it and the four were never ready together; a
