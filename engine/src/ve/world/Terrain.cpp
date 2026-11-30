@@ -344,22 +344,30 @@ void TerrainData::adoptTiles(const TerrainData& old, glm::vec4 changed)
     // Biome weights depend on the slope, which reaches one sample further.
     const float margin = 2.0f * cellSize, tileSize = float(kTileCells) * cellSize;
     std::scoped_lock lock(m_mutex, old.m_mutex);
+    // With cooked sectors, whole sectors are kept or not: a sector reads its
+    // file or generates (m_sectorReads), the same for all its tiles, and the
+    // new snapshot may decide differently for a changed sector (its file may
+    // have been cooked meanwhile), so none of a changed sector's tiles carry over.
+    const bool bySector = cookable() && m_tilesPerSector == old.m_tilesPerSector;
+    auto sectorTouched = [&](int sx, int sz) {
+        const glm::vec4 b = sectorBounds(sx, sz);
+        return b.x - margin <= changed.z && b.z + margin >= changed.x && b.y - margin <= changed.w && b.w + margin >= changed.y;
+    };
     for (const auto& [key, cached] : old.m_tiles) {
         const glm::ivec2 t = terrainTileCoords(key);
         const glm::vec2 lo = origin + glm::vec2(t) * tileSize;
-        const bool touched = lo.x - margin <= changed.z && lo.x + tileSize + margin >= changed.x &&
-                             lo.y - margin <= changed.w && lo.y + tileSize + margin >= changed.y;
+        bool touched = lo.x - margin <= changed.z && lo.x + tileSize + margin >= changed.x &&
+                       lo.y - margin <= changed.w && lo.y + tileSize + margin >= changed.y;
+        if (bySector) touched = touched || sectorTouched(t.x / m_tilesPerSector, t.y / m_tilesPerSector);
         if (!touched) m_tiles.emplace(key, Cached{cached.tile, cached.lastUse});
     }
     m_clock = old.m_clock;
     // The adopted tiles came from the old snapshot's sector modes: keep those
     // (outside the change the sector stamps are the same).
-    if (cookable() && m_tilesPerSector == old.m_tilesPerSector)
+    if (bySector)
         for (const auto& [key, reads] : old.m_sectorReads) {
             const glm::ivec2 sc = terrainTileCoords(key);
-            const glm::vec4 b = sectorBounds(sc.x, sc.y);
-            const bool touched = b.x - margin <= changed.z && b.z + margin >= changed.x && b.y - margin <= changed.w && b.w + margin >= changed.y;
-            if (!touched) m_sectorReads.emplace(key, reads);
+            if (!sectorTouched(sc.x, sc.y)) m_sectorReads.emplace(key, reads);
         }
 }
 

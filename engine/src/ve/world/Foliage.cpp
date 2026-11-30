@@ -942,17 +942,24 @@ size_t FoliageSystem::cellsDifferingFromLive(std::vector<std::string>* layers) c
         const Cell& cell = *cells[k];
         const std::vector<Instance> live = generate(cell.layer, cell.cx, cell.cz);
         bool same = live.size() == cell.instances.size();
+        std::string how;
         for (size_t i = 0; same && i < live.size(); ++i) {
             const Instance &a = live[i], &b = cell.instances[i];
             same = a.gx == b.gx && a.gz == b.gz && a.variant == b.variant && a.position == b.position && a.rotation == b.rotation &&
                    a.scale == b.scale && a.custom == b.custom;
+            if (!same)
+                how = a.gx != b.gx || a.gz != b.gz ? "another instance"
+                      : a.position.x != b.position.x || a.position.z != b.position.z ? "moved"
+                      : a.position.y != b.position.y ? "height " + std::to_string(b.position.y - a.position.y)
+                      : a.rotation != b.rotation ? "turned"
+                      : "variant / scale / tint";
         }
         if (!same) {
             ++differ;
             if (layers) {
                 std::lock_guard lock(m_cookMutex);
                 const std::string name = m_layers[cell.layer].desc.name + "@" + std::to_string(cell.cx) + "," + std::to_string(cell.cz) + ":" +
-                                         std::to_string(cell.instances.size()) + "/" + std::to_string(live.size());
+                                         std::to_string(cell.instances.size()) + "/" + std::to_string(live.size()) + (how.empty() ? "" : " " + how);
                 if (layers->size() < 24) layers->push_back(name);
             }
         }
