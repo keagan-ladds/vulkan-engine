@@ -1375,13 +1375,20 @@ void Terrain::rebuild()
     {
         std::lock_guard lock(m_mutex);
         m_data = fresh;
-        // The maps follow lazily (maps()); only brush edits keep the old global heights.
-        if (m_maps) {
-            m_mapsPrevious = editsOnly ? m_maps : nullptr;
-            m_mapsChanged = editsOnly ? area : glm::vec4(1e30f, 1e30f, -1e30f, -1e30f);
-            m_maps.reset();
-            m_mapsData.reset();
+        // The maps follow lazily (maps()); only brush edits keep the old global
+        // heights (resampled over every area edited since those were made).
+        if (!editsOnly) {
+            m_mapsPrevious.reset();
+            m_mapsChanged = glm::vec4(1e30f, 1e30f, -1e30f, -1e30f);
+        } else if (m_maps) {
+            m_mapsPrevious = m_maps;
+            m_mapsChanged = area;
+        } else if (m_mapsPrevious) {
+            m_mapsChanged = glm::vec4(glm::min(glm::vec2(m_mapsChanged), glm::vec2(area)),
+                                      glm::max(glm::vec2(m_mapsChanged.z, m_mapsChanged.w), glm::vec2(area.z, area.w)));
         }
+        m_maps.reset();
+        m_mapsData.reset();
     }
     m_editState = std::move(state);
     ++m_version;

@@ -344,7 +344,8 @@ public:
     int cookSectors(bool force = false, std::string* error = nullptr);
     /// Diagnostics (tests; slow): places every loaded cell again live and
     /// returns how many differ from what's loaded (0 = cooked cells match the rules).
-    size_t cellsDifferingFromLive() const;
+    /// `layers` (optional) gets a few differing cells: "layer@cx,cz:loaded/live instances".
+    size_t cellsDifferingFromLive(std::vector<std::string>* layers = nullptr) const;
 
     // ---- Obstacles (navmesh building) ----
     /// Every instance inside `area` (world x0, z0, x1, z1) whose current state

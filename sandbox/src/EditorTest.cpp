@@ -577,9 +577,13 @@ void EditorTest::update(float)
         m_cookFrame = m_frame;
     } else if (m_cookStage == 2 && cookSys->id() != m_cookOldSystem && streamed()) {
         const ve::FoliageStats st = cookSys->stats();
-        const size_t differ = cookSys->cellsDifferingFromLive();
+        std::vector<std::string> differLayers;
+        const size_t differ = cookSys->cellsDifferingFromLive(&differLayers);
+        std::string which;
+        for (const std::string& l : differLayers) which += (which.empty() ? " (" : ", ") + l;
+        if (!which.empty()) which += ")";
         log("foliage cooked cells: loaded " + std::to_string(st.cellsFromCooked) + " from sectors, placed " +
-            std::to_string(st.cellsGenerated) + " live, " + std::to_string(differ) + " differ from live placement " +
+            std::to_string(st.cellsGenerated) + " live, " + std::to_string(differ) + " differ from live placement" + which + " " +
             (st.cellsFromCooked > 0 && st.cellsGenerated == 0 && differ == 0 ? "yes" : "NO"));
         // The fever trees follow moisture (their environment rule): wherever they stand it's wet.
         if (ve::Terrain* t = ve::Terrain::find(s); t && cookFoliage->layerIndex("Fever trees") >= 0) {

@@ -932,7 +932,7 @@ int FoliageSystem::cookSectors(bool force, std::string* error)
     return failed ? -1 : int(todo.size());
 }
 
-size_t FoliageSystem::cellsDifferingFromLive() const
+size_t FoliageSystem::cellsDifferingFromLive(std::vector<std::string>* layers) const
 {
     std::vector<const Cell*> cells;
     for (const auto& [key, cell] : m_cells)
@@ -947,7 +947,15 @@ size_t FoliageSystem::cellsDifferingFromLive() const
             same = a.gx == b.gx && a.gz == b.gz && a.variant == b.variant && a.position == b.position && a.rotation == b.rotation &&
                    a.scale == b.scale && a.custom == b.custom;
         }
-        if (!same) ++differ;
+        if (!same) {
+            ++differ;
+            if (layers) {
+                std::lock_guard lock(m_cookMutex);
+                const std::string name = m_layers[cell.layer].desc.name + "@" + std::to_string(cell.cx) + "," + std::to_string(cell.cz) + ":" +
+                                         std::to_string(cell.instances.size()) + "/" + std::to_string(live.size());
+                if (layers->size() < 24) layers->push_back(name);
+            }
+        }
     });
     return differ.load();
 }
