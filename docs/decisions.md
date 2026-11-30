@@ -519,3 +519,17 @@ code. **Cost:** JSON patches are bigger than hand-written deltas (fine for
 world changes, not for per-frame state: that's what NetReplicated is for);
 interest management hides movement and state but not existence (objects are
 spawned on every machine); the server mode still needs a Vulkan device.
+
+### D39. World sectors: 256 m, an 8 km world (2026-11)
+**Decision:** the world cooking and streaming design (docs/08-world-streaming.md)
+uses 256 m square sectors as the unit of cooking, files and streaming, for an
+8 x 8 km world: 32 x 32 = 1024 sectors. Existing units stay as they are inside
+a sector (2 x 2 terrain tiles of 128 m, 4 x 4 foliage cells, 8 x 8 nav tiles,
+16 x 16 grass tiles, 4 x 4 static-batch regions).
+**Alternatives:** 128 m (the terrain tile: finer streaming, ~4x the files);
+64 m (Ubisoft-style small sectors, ~16k files for 64 km²: good for many people
+editing at once, overhead for a small team).
+**Why:** a few hundred KB of cooked data per sector, ~50 sectors loaded around
+a player for a 1 km gameplay radius, a village in one or two sectors, and a
+file count in the low thousands. Changing it later means re-cooking, not
+re-authoring: sources aren't stored per sector.

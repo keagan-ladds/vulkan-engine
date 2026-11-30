@@ -1,6 +1,6 @@
 # World cooking and streaming (proposal)
 
-**Status:** proposal for review. Nothing here is built yet. It replaces the
+**Status:** proposal; sector size and world size decided (D39). Nothing here is built yet. It replaces the
 earlier "world streaming for placed objects" proposal (kept below as part of
 the design: section 6) and adds cooking the procedural world.
 
@@ -68,8 +68,8 @@ depends only on the sources and the seed. That's what makes it cookable.
 
 ## 4. The sector grid
 
-- A **sector** is a square of the world, **256 m** a side (proposed; see the
-  questions). It is the unit of cooking, of files and of streaming.
+- A **sector** is a square of the world, **256 m** a side (decided, D39). It
+  is the unit of cooking, of files and of streaming.
 - It contains the existing units unchanged: 2 x 2 terrain tiles, 4 x 4
   foliage cells, 8 x 8 nav tiles, 16 x 16 grass tiles, 4 x 4 static-batch
   regions.
@@ -249,10 +249,10 @@ and rules get expensive inputs); 4 is "stream the world"; 5-8 complete it.
 
 ## 10. Questions to settle before building
 
-1. **Sector size**: 256 m (proposed) or 128 m (the terrain tile; more files,
-   finer streaming)?
-2. **Target world size and height range**: 8 x 8 km? Heights over 0-1000 m in
-   16 bits are 1.5 cm steps: enough?
+1. ~~**Sector size**~~: **256 m** (decided).
+2. **World size**: **8 x 8 km**, 32 x 32 = 1024 sectors (decided).
+   **Height range** still open: heights over 0-1000 m in 16 bits are 1.5 cm
+   steps; a larger range (mountains) halves the precision per doubling.
 3. **Terrain source**: stay fully procedural (fields + stamps + brushes), or
    also import heightmaps from an external tool (Gaea, World Machine,
    Houdini) as a base layer? Cooking makes either equally cheap at runtime.
