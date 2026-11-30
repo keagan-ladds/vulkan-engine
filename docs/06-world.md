@@ -276,6 +276,18 @@ the land around it.
   modelled: trees shading the ground (shade is the terrain's), rivers aren't
   drawn (only their effect on maps), closed basins drain across (no lakes
   except below `waterLevel`).
+- **Streamed objects** (`WorldStreamer.hpp`, world cooking phase 4): put a
+  `Streaming` component on the root of something placed far out (a camp, a
+  ruin, a prefab instance) and a `WorldStreamer` in the scene (`loadDistance`,
+  default 200 m; `unloadFactor` 1.25; `budgetMs`). It exists only while the
+  main camera or a `StreamingFocus` (players) is within its distance; beyond
+  it it becomes a record (its JSON, a prefab instance as prefab + overrides,
+  and its Saveable state) and comes back from it with the same ids. Save
+  games keep the records; destroyed by gameplay, it's gone for good. Edit
+  mode keeps everything loaded. Keep terrain stamps, roads and foliage
+  exclusions on always-loaded objects (a streamed exclusion would re-place
+  foliage each time it streams): Savanna's outposts have their clearing on a
+  child of the Terrain and stream only the props.
 - **The 8 km test world.** `python3 tools/make_test_heightmap.py` writes
   `sandbox/assets/terrain/bigworld.r16` (4097², 32 MB, not in git: plains in
   the middle, ridged mountains towards the edges, a river valley);

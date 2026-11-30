@@ -280,6 +280,18 @@ Each phase ships something usable and is measured before the next.
    window, not drawn on the terrain.
 4. **Object streaming.** `Streaming`, `WorldStreamer`, records, save games,
    load task (section 6). Savanna: a few remote points of interest streamed.
+   **Done (2026-11):** `WorldStreamer.hpp` (`Streaming`, `StreamingFocus`,
+   `WorldStreamer`): records per 256 m sector, loads / unloads nearest first
+   to a time budget, a loading-screen task, the same ids on reload, Saveable
+   state kept in the record (`save::captureObject` / `applyObject`), save
+   games keep the records (`Scene::setUnloaded`: streamed out isn't
+   "removed"), gameplay-destroyed objects stay gone, F1 > World streaming.
+   Savanna: three remote outposts (door, fences, lamp, fuel barrel) streamed
+   at 220 m; players are focuses. `SAVANNA_STREAMTEST=1` checks start state,
+   load on approach (0.25 s), unload, save while out + load, the door's state
+   across all of it, and that a destroyed outpost stays gone. Not yet: far
+   proxies (`farLook`, phase 6), scene files per sector (phase 8), streaming
+   NetworkObjects (each machine streams around its own focuses).
 5. **Grass and navigation cooked.** Grass density per sector, nav tiles per
    sector.
 6. **Far looks.** Far foliage lists drawn as impostors kilometres away; far

@@ -37,6 +37,9 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   rebuilds Z and gives the same result for uncooked maps.
 
 ### Changed
+- GCC / Clang now warn about a local hiding another local (`-Wshadow=local`,
+  `-Wshadow-uncaptured-local`), as MSVC's /W4 does (C4456): first-party code
+  built with `ve_set_warnings` (games too) may see new warnings.
 - Cooked terrain sector files are now zstd-compressed (format version 2:
   existing ones recook once). Savanna: 35 MB -> 9.4 MB.
 - Fixed: textured ground of odd-numbered biomes (Savanna's Swamp, Jungle,
@@ -97,6 +100,12 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **Streamed objects** (world cooking phase 4): `Streaming` (on a root),
+  `StreamingFocus`, `WorldStreamer` (one per scene): placed objects unload
+  beyond their load distance into records (JSON + Saveable state) and load
+  back with the same ids; save games keep the records. `save::captureObject` /
+  `applyObject`, `Scene::setUnloaded` / `isUnloaded`, F1 > World streaming.
+  Savanna: three remote outposts; players are focuses; `SAVANNA_STREAMTEST=1`.
 - **Environmental maps** (world cooking phase 3, D41): `TerrainMaps` /
   `Terrain::maps()`: slope, shade, flow, waterDistance and moisture, from a
   whole-terrain water pass (16 m) and a per-sector pass (4 m); cooked with the

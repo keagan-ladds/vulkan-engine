@@ -30,6 +30,7 @@
 #include "ve/world/SplineInstancer.hpp"
 #include "ve/world/TerrainSpline.hpp"
 #include "ve/world/Vegetation.hpp"
+#include "ve/world/WorldStreamer.hpp"
 
 #include <SDL.h>
 #include <imgui.h>
@@ -74,6 +75,7 @@ void registerAllTypes()
     registerVegetationTypes(r);
     registerSplineInstancerTypes(r);
     registerTerrainSplineTypes(r);
+    registerStreamingTypes(r);
     registerModelLodGenerator(); // the model cooker's LOD / impostor step (world/LodModel.hpp)
     ui::registerPrefabIconBaker(); // the icon cooker's renderer (ui/PrefabIcon.hpp)
     registerAssetTypes(r); // MaterialAsset (.material files)
@@ -241,6 +243,16 @@ Engine::Engine(const EngineConfig& config) : m_config(config)
     m_ui = std::make_unique<UiLayer>();
     m_ui->init(*this);
     m_ui->addOverlaySection("Network", [this] { drawNetworkOverlay(*m_net); });
+    m_ui->addOverlaySection("World streaming", [this] {
+        const WorldStreamer* w = m_scene ? WorldStreamer::find(*m_scene) : nullptr;
+        if (!w) {
+            ImGui::TextUnformatted("No WorldStreamer in the scene");
+            return;
+        }
+        const WorldStreamerStats& s = w->stats();
+        ImGui::Text("Streamed objects: %u loaded, %u unloaded (records), %u waiting", s.loaded, s.unloaded, s.pending);
+        ImGui::Text("Loads %u, unloads %u so far; %u focus points; load distance %.0f m", s.loads, s.unloads, s.focuses, w->loadDistance);
+    });
     m_scene = std::make_unique<Scene>();
     registerAllTypes(); // reflection: scene files + editor
     if (m_config.enableEditor) {

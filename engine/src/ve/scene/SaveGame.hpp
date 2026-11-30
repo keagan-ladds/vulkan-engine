@@ -39,6 +39,7 @@
 namespace ve {
 
 class Scene;
+class GameObject;
 
 /// Implement on a GameObject or Component subclass to be part of save games.
 class Saveable {
@@ -82,6 +83,12 @@ bool writePlayer(const std::string& slot, const std::string& playerId, const Jso
 std::optional<Json> readPlayer(const std::string& slot, const std::string& playerId);
 /// The player ids that have data in a slot (sorted).
 std::vector<std::string> players(const std::string& slot);
+
+/// The Saveable state of one object and its descendants (keyed as in a save
+/// game): what WorldStreamer keeps while an object is streamed out.
+Json captureObject(const GameObject& root);
+/// Gives `root` and its descendants back the state captureObject() returned.
+void applyObject(GameObject& root, const Json& state);
 
 /// capture + the game's own data + write; read + apply, returning the game's data.
 bool saveGame(Scene& scene, const std::string& slot, const Json& gameData = Json::object());

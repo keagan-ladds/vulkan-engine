@@ -499,6 +499,135 @@
               }
             }
           ]
+        },
+        {
+          "id": "5a1e00000f0100ff",
+          "type": "GameObject",
+          "name": "Outpost (north-east) clearing",
+          "active": true,
+          "position": [
+            700.0,
+            6.0,
+            560.0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "TerrainStamp",
+              "enabled": true,
+              "fields": {
+                "mode": 0,
+                "radius": 10,
+                "falloff": 16
+              }
+            },
+            {
+              "type": "FoliageExclusion",
+              "enabled": true,
+              "fields": {
+                "radius": 12,
+                "falloff": 0,
+                "foliage": true,
+                "grass": false
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a1e00000f0200ff",
+          "type": "GameObject",
+          "name": "Outpost (south-west) clearing",
+          "active": true,
+          "position": [
+            -820.0,
+            6.0,
+            -650.0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "TerrainStamp",
+              "enabled": true,
+              "fields": {
+                "mode": 0,
+                "radius": 10,
+                "falloff": 16
+              }
+            },
+            {
+              "type": "FoliageExclusion",
+              "enabled": true,
+              "fields": {
+                "radius": 12,
+                "falloff": 0,
+                "foliage": true,
+                "grass": false
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a1e00000f0300ff",
+          "type": "GameObject",
+          "name": "Outpost (south) clearing",
+          "active": true,
+          "position": [
+            300.0,
+            6.0,
+            -1000.0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "TerrainStamp",
+              "enabled": true,
+              "fields": {
+                "mode": 0,
+                "radius": 10,
+                "falloff": 16
+              }
+            },
+            {
+              "type": "FoliageExclusion",
+              "enabled": true,
+              "fields": {
+                "radius": 12,
+                "falloff": 0,
+                "foliage": true,
+                "grass": false
+              }
+            }
+          ]
         }
       ]
     },
@@ -3976,6 +4105,435 @@
                 "parameters": "rain:-0.7"
               }
             }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "5a1e00000f000001",
+      "type": "WorldStreamer",
+      "name": "World streamer",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "loadDistance": 220.0,
+        "unloadFactor": 1.25,
+        "budgetMs": 2.0
+      }
+    },
+    {
+      "id": "5a1e00000f010000",
+      "type": "GameObject",
+      "name": "Outpost (north-east)",
+      "active": true,
+      "position": [
+        700.0,
+        6.0,
+        560.0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "components": [
+        {
+          "type": "Streaming",
+          "enabled": true,
+          "fields": {
+            "mode": 1,
+            "loadDistance": 0.0
+          }
+        }
+      ],
+      "children": [
+        {
+          "id": "5a1e00000f010001",
+          "prefab": "prefabs/building/door_timber.prefab",
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        {
+          "id": "5a1e00000f010002",
+          "prefab": "prefabs/building/fence_timber.prefab",
+          "position": [
+            -3.0,
+            0,
+            0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        {
+          "id": "5a1e00000f010003",
+          "prefab": "prefabs/building/fence_timber.prefab",
+          "position": [
+            3.0,
+            0,
+            0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        {
+          "id": "5a1e00000f010004",
+          "prefab": "prefabs/building/lamp_post.prefab",
+          "position": [
+            5.5,
+            0,
+            2.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        {
+          "id": "5a1e00000f010005",
+          "prefab": "prefabs/building/fuel_barrel.prefab",
+          "position": [
+            -4.5,
+            0,
+            2.5
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "id": "5a1e00000f020000",
+      "type": "GameObject",
+      "name": "Outpost (south-west)",
+      "active": true,
+      "position": [
+        -820.0,
+        6.0,
+        -650.0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "components": [
+        {
+          "type": "Streaming",
+          "enabled": true,
+          "fields": {
+            "mode": 1,
+            "loadDistance": 0.0
+          }
+        }
+      ],
+      "children": [
+        {
+          "id": "5a1e00000f020001",
+          "prefab": "prefabs/building/door_timber.prefab",
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        {
+          "id": "5a1e00000f020002",
+          "prefab": "prefabs/building/fence_timber.prefab",
+          "position": [
+            -3.0,
+            0,
+            0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        {
+          "id": "5a1e00000f020003",
+          "prefab": "prefabs/building/fence_timber.prefab",
+          "position": [
+            3.0,
+            0,
+            0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        {
+          "id": "5a1e00000f020004",
+          "prefab": "prefabs/building/lamp_post.prefab",
+          "position": [
+            5.5,
+            0,
+            2.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        {
+          "id": "5a1e00000f020005",
+          "prefab": "prefabs/building/fuel_barrel.prefab",
+          "position": [
+            -4.5,
+            0,
+            2.5
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "id": "5a1e00000f030000",
+      "type": "GameObject",
+      "name": "Outpost (south)",
+      "active": true,
+      "position": [
+        300.0,
+        6.0,
+        -1000.0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "components": [
+        {
+          "type": "Streaming",
+          "enabled": true,
+          "fields": {
+            "mode": 1,
+            "loadDistance": 0.0
+          }
+        }
+      ],
+      "children": [
+        {
+          "id": "5a1e00000f030001",
+          "prefab": "prefabs/building/door_timber.prefab",
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        {
+          "id": "5a1e00000f030002",
+          "prefab": "prefabs/building/fence_timber.prefab",
+          "position": [
+            -3.0,
+            0,
+            0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        {
+          "id": "5a1e00000f030003",
+          "prefab": "prefabs/building/fence_timber.prefab",
+          "position": [
+            3.0,
+            0,
+            0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        {
+          "id": "5a1e00000f030004",
+          "prefab": "prefabs/building/lamp_post.prefab",
+          "position": [
+            5.5,
+            0,
+            2.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        {
+          "id": "5a1e00000f030005",
+          "prefab": "prefabs/building/fuel_barrel.prefab",
+          "position": [
+            -4.5,
+            0,
+            2.5
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "scale": [
+            1,
+            1,
+            1
           ]
         }
       ]

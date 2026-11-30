@@ -1,0 +1,140 @@
+#pragma once
+
+// =============================================================================
+// WorldStreamer - placed objects that load and unload around the player
+// (docs/08-world-streaming.md, phase 4).
+//
+//   // In a scene (or spawned by code): one streamer per scene.
+//   auto& streamer = scene.spawn<ve::WorldStreamer>();
+//   streamer.loadDistance = 250.0f;
+//   // On an object (the root of what streams together: a prefab instance, a camp):
+//   camp.addComponent<ve::Streaming>();                  // Streamed, at the streamer's distance
+//   // On what keeps the world loaded around it (the camera always does):
+//   player.addComponent<ve::StreamingFocus>();           // a host: every player's avatar
+//
+// A streamed object exists only while a focus (the main camera, every
+// StreamingFocus) is within its load distance. Beyond loadDistance x
+// unloadFactor it's written to a record - its JSON (a prefab instance as
+// prefab + overrides) and every Saveable state in it - and destroyed; back in
+// range it's created again from the record, with the same ids (ObjectRefs
+// resolve again) and its state. Records are kept per 256 m sector, so only the
+// sectors around a focus are looked at. Work is spread over frames (budgetMs,
+// nearest first); behind a loading screen the streamer holds it until the
+// start area is settled.
+//
+// Rules:
+//   - Only persistent root objects stream (the whole subtree goes together);
+//     a Streaming component further down is ignored (warned once).
+//   - Destroyed by gameplay while loaded = gone for good (no record).
+//   - Save games: loaded objects save as usual; the streamer is Saveable and
+//     keeps the records of the unloaded ones (Scene::setUnloaded keeps them
+//     out of the save's "removed" list).
+//   - The editor's Edit mode doesn't stream (everything stays loaded); Play
+//     does, and so do loading screens (it's a runInEditor object that skips
+//     Edit mode itself).
+//   - Keep what shapes the world on always-loaded objects: terrain stamps,
+//     roads, foliage exclusions on a streamed object would re-shape the world
+//     each time it streams (and make cooked sectors stale).
+//   - Objects replicated over the network (NetworkObject) shouldn't stream yet:
+//     each machine streams around its own focus.
+// =============================================================================
+
+#include "ve/scene/GameObject.hpp"
+#include "ve/scene/SaveGame.hpp"
+
+#include <glm/glm.hpp>
+
+#include <cstdint>
+#include <unordered_map>
+#include <vector>
+
+namespace ve {
+
+/// Marks the root of something that streams (WorldStreamer).
+class Streaming : public Component {
+public:
+    /// Whether it streams.
+    enum class Mode {
+        AlwaysLoaded, ///< Stays (as without the component): e.g. to switch streaming off in the inspector.
+        Streamed,     ///< Loads within loadDistance of a focus, unloads beyond it x WorldStreamer::unloadFactor.
+    };
+    Mode mode = Mode::Streamed; ///< See Mode.
+    float loadDistance = 0.0f;  ///< Metres (horizontal); 0 = WorldStreamer::loadDistance.
+};
+
+/// Keeps the streamed world loaded around its object (a player's avatar; the
+/// main camera always counts).
+class StreamingFocus : public Component {};
+
+/// A WorldStreamer's counters (F1 overlay, tests).
+struct WorldStreamerStats {
+    uint32_t loaded = 0;   ///< Streamed objects in the scene now.
+    uint32_t unloaded = 0; ///< Streamed objects kept as records.
+    uint32_t pending = 0;  ///< Loads / unloads waiting for budget.
+    uint32_t loads = 0;    ///< Objects created from records so far.
+    uint32_t unloads = 0;  ///< Objects turned into records so far.
+    uint32_t focuses = 0;  ///< Focus points last frame (camera + StreamingFocus).
+};
+
+/// Loads and unloads Streaming objects around the focus points. One per scene.
+class WorldStreamer : public GameObject, public Saveable {
+public:
+    WorldStreamer();
+    /// The scene's streamer (the first one), or null.
+    static WorldStreamer* find(const Scene& scene);
+
+    float loadDistance = 200.0f; ///< Default load distance (m, horizontal) for Streaming objects without their own.
+    float unloadFactor = 1.25f;  ///< Unload beyond loadDistance x this (hysteresis: no flicker at the edge).
+    float budgetMs = 2.0f;       ///< Main-thread time per frame for loads and unloads (at least one each frame).
+
+    void start() override;
+    void update(float dt) override;
+    void onDestroy() override;
+    /// Save games: the records of the objects streamed out (prefab / JSON + state).
+    void saveState(Json& out) const override;
+    /// Restores them: objects the save had streamed out are taken out again.
+    void loadState(const Json& in) override;
+    /// Changes whenever the records change (see Saveable::saveRevision).
+    uint64_t saveRevision() const override { return m_revision; }
+
+    /// Loads (and unloads) everything for a focus at `p` now, ignoring the
+    /// budget (after a teleport, before a cut to a new place).
+    void settleAround(glm::vec3 p);
+    /// Whether this id is a streamed object's root that's unloaded right now.
+    bool isUnloaded(uint64_t id) const { return m_records.count(id) != 0; }
+    /// Streaming counters.
+    const WorldStreamerStats& stats() const { return m_stats; }
+
+private:
+    struct Record {
+        Json object;                ///< SceneSerializer::serializeObject (world transform)
+        Json state;                 ///< save::captureObject
+        glm::vec3 position{0.0f};   ///< where it was when unloaded
+        float loadDistance = 0.0f;  ///< its own, or 0 = the streamer's
+        std::vector<uint64_t> ids;  ///< the subtree's ids (Scene::setUnloaded)
+    };
+    static int64_t sectorKey(glm::vec2 p);
+    float distanceOf(float own) const { return own > 0.0f ? own : loadDistance; }
+    void scan();                          ///< picks up Streaming roots (new or loaded)
+    std::vector<glm::vec3> focusPoints() const;
+    bool unload(uint64_t id);             ///< loaded -> record
+    bool load(uint64_t id);               ///< record -> loaded
+    void step(const std::vector<glm::vec3>& focus, bool unbounded);
+    void addRecord(uint64_t id, Record record);
+
+    std::unordered_map<uint64_t, Record> m_records;                    ///< unloaded roots by id
+    std::unordered_map<int64_t, std::vector<uint64_t>> m_bySector;     ///< record ids per sector
+    std::unordered_map<uint64_t, float> m_loaded;                      ///< loaded roots: own load distance
+    float m_maxDistance = 0.0f;  ///< largest load distance seen (how far around a focus to look)
+    float m_sinceScan = 1e9f;
+    bool m_loadTask = false;     ///< a loading-screen task waits for the first settle
+    bool m_settled = false;
+    uint64_t m_revision = 1;
+    WorldStreamerStats m_stats;
+};
+
+class TypeRegistry;
+/// Registers Streaming, StreamingFocus and WorldStreamer (Engine does this).
+void registerStreamingTypes(TypeRegistry& r);
+
+} // namespace ve

@@ -551,7 +551,8 @@ for later (bigger changes, or behaviour worth deciding deliberately):
 - [ ] World cooking and streaming (sectors: cooked terrain, environmental maps, foliage, grass, nav; streamed placed objects): proposal in [08-world-streaming.md](08-world-streaming.md)
   - [x] Heightmap import; phase 1: cooked terrain sectors (heights + biome weights, background cook, `vecook --world`)
   - [x] Phase 2: cooked foliage; phase 3: environmental maps (slope, shade, flow, distance to water, moisture) as foliage / grass rule inputs
-  - [ ] Phase 4: object streaming; 5-8: grass / nav cooked, far looks, hand edits, big worlds in the editor
+  - [x] Phase 4: object streaming (`Streaming`, `WorldStreamer`, records with state, save games)
+  - [ ] Phases 5-8: grass / nav cooked, far looks, hand edits, big worlds in the editor
 - [ ] Motion vectors for skinned meshes
 - [x] Audio low-pass cutoffs go to the audio thread (atomic target, applied in a custom node's process callback)
 - [x] One shared engine job pool (`ve/core/Jobs.hpp`): foliage, terrain LOD, grass bakes, navmesh tiles and shader compiles; no destructor waits for a cancelled bake

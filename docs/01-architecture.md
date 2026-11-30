@@ -1332,7 +1332,7 @@ Test hooks (environment variables): `SAVANNA_TIME=21.5`, `SAVANNA_WEATHER=0..4`,
 `SAVANNA_NET=host[:port]` / `SAVANNA_NET=join:<address>[:port]` + `SAVANNA_NAME=<name>` (multiplayer),
 `SAVANNA_DRAW=colliders,terrain,characters,navmesh,agents,villagers,shapes` (debug-draw channels), `SAVANNA_POSE=x,y,z,yawDeg,pitchDeg` (fly
 camera), `SAVANNA_AUTOTEST=1` / `SAVANNA_EDITORTEST=1` (scripted smoke tests
-that exit), `SAVANNA_SCENE=file.json` (another scene), `SAVANNA_TOUR=<folder>` (screenshots of six
+that exit), `SAVANNA_SCENE=file.json` (another scene), `SAVANNA_STREAMTEST=1` (world streaming checks, then exit), `SAVANNA_TOUR=<folder>` (screenshots of six
 views spread over the terrain, each once streaming settled, then exit; for big worlds), `SAVANNA_BOUNCETEST=1` (a wall
 with a cube by each face: ambient ground bounce, see `sandbox/src/Stress.hpp`), and
 `VE_VALIDATION=0/1`. Any engine game: `VE_HEADLESS=1` (no window shown,

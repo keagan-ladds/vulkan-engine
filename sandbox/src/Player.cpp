@@ -6,6 +6,7 @@
 #include "SavannaLayout.hpp"
 #include "SceneLookup.hpp"
 
+#include <ve/world/WorldStreamer.hpp>
 #include <ve/gameplay/Interaction.hpp>
 #include <ve/world/Grass.hpp>
 #include <ve/world/Terrain.hpp>
@@ -78,6 +79,7 @@ Player::Player() : GameObject("Player")
 
 void Player::start()
 {
+    addComponent<ve::StreamingFocus>(); // the streamed world loads around every player (a host: all of them)
     // The camera lives on a child "Head" object at eye height: the body only
     // yaws, the head also pitches.
     ve::GameObject& head = scene().spawn("Head");

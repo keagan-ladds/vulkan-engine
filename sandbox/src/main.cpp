@@ -23,6 +23,7 @@
 #include "Props.hpp"
 #include "SavannaLayout.hpp"
 #include "Stress.hpp"
+#include "StreamTest.hpp"
 #include "Vegetation.hpp"
 
 #include <ve/app/CookTool.hpp>
@@ -31,6 +32,7 @@
 #include <ve/assets/AssetManager.hpp>
 #include <ve/world/Terrain.hpp>
 #include <ve/world/Vegetation.hpp>
+#include <ve/world/WorldStreamer.hpp>
 
 #include <random>
 #include <ve/scene/MeshComponents.hpp>
@@ -405,6 +407,10 @@ private:
                         std::to_string(st.cellsFromCooked) + " cooked / " + std::to_string(st.cellsGenerated) + " placed live, " +
                         std::to_string(st.generateMs).substr(0, 5) + " ms per cell";
             }
+        if (const auto* w = ve::WorldStreamer::find(scene())) {
+            const ve::WorldStreamerStats& st = w->stats();
+            line += "; streamed objects " + std::to_string(st.loaded) + " loaded / " + std::to_string(st.unloaded) + " out";
+        }
         if (t->mapsInUse()) {
             const auto maps = t->maps();
             line += "; maps: sectors " + std::to_string(maps->sectorsRead()) + " read / " + std::to_string(maps->sectorsComputed()) +
@@ -632,6 +638,7 @@ void setUpLevel(ve::Engine& engine, const std::vector<ve::GameObject*>& level)
         }
     }
     r.settings().temporalAA = ve::env::flag("SAVANNA_TAA", r.settings().temporalAA); // SAVANNA_TAA=0 turns it off
+    if (ve::env::get("SAVANNA_STREAMTEST")) scene.spawn<StreamTest>(); // world streaming (StreamTest.hpp)
     if (ve::env::get("SAVANNA_AUTOTEST")) {
         // SAVANNA_AUTOTEST=<step>: start at that step (e.g. 23 = navigation only).
         if (const int step = ve::env::integer("SAVANNA_AUTOTEST", 1); step > 1) AutoTest::startAt(step);
@@ -653,7 +660,7 @@ void setUpLevel(ve::Engine& engine, const std::vector<ve::GameObject*>& level)
     // game of the run; SAVANNA_MENU=1 forces it (screenshots).
     // (set at all: these carry values, e.g. SAVANNA_AUTOTEST=23, SAVANNA_NET=host)
     const bool tools = ve::env::get("SAVANNA_AUTOTEST") || ve::env::flag("SAVANNA_EDITOR") || ve::env::get("SAVANNA_EDITORTEST") ||
-                       ve::env::get("SAVANNA_PHOTO") || ve::env::get("SAVANNA_TOUR") || ve::env::get("VE_BENCH") || ve::env::get("SAVANNA_POSE") ||
+                       ve::env::get("SAVANNA_PHOTO") || ve::env::get("SAVANNA_TOUR") || ve::env::get("SAVANNA_STREAMTEST") || ve::env::get("VE_BENCH") || ve::env::get("SAVANNA_POSE") ||
                        ve::env::get("SAVANNA_NET");
     scene.spawn<MainMenu>(ve::env::flag("SAVANNA_MENU") || (!tools && !MainMenu::s_played));
     if (const auto f = ve::env::get("SAVANNA_POSE")) {
