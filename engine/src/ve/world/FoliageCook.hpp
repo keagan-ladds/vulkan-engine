@@ -31,7 +31,7 @@
 namespace ve::foliage_cook {
 
 /// Bump when the file format or placement changes: every cell recooks.
-constexpr uint32_t kVersion = 1;
+constexpr uint32_t kVersion = 2;
 
 /// One placed instance, as stored.
 struct Instance {

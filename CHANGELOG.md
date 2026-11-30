@@ -49,6 +49,12 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   and turned layer 3 into 4. Nodes covering more than three textured layers
   now also give the ones they can't blend their texture's average colour
   (`TerrainMaterial::farColor`) instead of the plain biome colour.
+- Fixed: after a brush edit, single untouched sample tiles of a cooked
+  sector the edit touched were carried over while the new snapshot could
+  read that sector from its file, mixing generated and cooked samples in one
+  sector (millimetres to centimetres apart); foliage cooked from them kept
+  current-looking stamps. Whole sectors carry over now, and cooked foliage
+  is format version 2 (cooked cells from before recook once).
 - Fixed: a brush edit under a road that follows the ground changes the road's
   height profile along its whole length, but only the brushed area was
   refreshed (sample tiles, LOD, colliders, vegetation, environment maps):
