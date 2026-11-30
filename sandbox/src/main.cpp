@@ -250,6 +250,14 @@ public:
         if (!terrain || engine().loading()) return;
         if (m_view < 0) {
             if (m_t < 2.0f) return;
+            // SAVANNA_TOUR_HIDE=foliage,grass,water: remove those (what draws what?).
+            const std::string hide(ve::env::get("SAVANNA_TOUR_HIDE").value_or(""));
+            if (hide.find("foliage") != std::string::npos)
+                scene().forEachActive<ve::Foliage>([](ve::Foliage& f) { f.destroy(); }); // (its system and instances go with it)
+            if (hide.find("grass") != std::string::npos)
+                scene().forEachActive<ve::GrassLayer>([](ve::GrassLayer& g) { g.destroy(); });
+            if (hide.find("water") != std::string::npos)
+                if (ve::GameObject* w = scene().find("Water")) w->setActive(false);
             logStats("after loading");
             m_pm.enter();
             next();
@@ -293,6 +301,16 @@ private:
     };
     static const std::vector<View>& views()
     {
+        // SAVANNA_TOUR_AT=ex,ez,above,tx,tz: one view of your own instead (fractions of the half size, metres above ground).
+        if (const auto at = ve::env::get("SAVANNA_TOUR_AT")) {
+            static std::vector<View> custom;
+            if (custom.empty()) {
+                View c{"custom", {}, 0.0f, {}, 0.0f};
+                std::sscanf(std::string(*at).c_str(), "%f,%f,%f,%f,%f", &c.eye.x, &c.eye.y, &c.above, &c.target.x, &c.target.y);
+                custom.push_back(c);
+            }
+            return custom;
+        }
         static const std::vector<View> v = {
             {"overview", {-0.62f, 0.62f}, 1500.0f, {0.05f, -0.05f}, 0.0f},
             {"mountains", {0.42f, 0.05f}, 80.0f, {0.95f, 0.25f}, 250.0f},
@@ -306,6 +324,10 @@ private:
     void next()
     {
         ++m_view;
+        // SAVANNA_TOUR_VIEWS=1,4: only those views (1-based).
+        if (const auto only = ve::env::get("SAVANNA_TOUR_VIEWS"))
+            while (m_view < int(views().size()) && ("," + std::string(*only) + ",").find("," + std::to_string(m_view + 1) + ",") == std::string::npos)
+                ++m_view;
         m_state = 0;
         m_t = 0.0f;
         if (m_view >= int(views().size())) {

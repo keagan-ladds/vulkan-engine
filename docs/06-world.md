@@ -257,6 +257,9 @@ the land around it.
   views (overview from 1.5 km, mountains, river valley, jungle edge, savanna
   plain, desert from above) saved as PNGs, each once streaming settled, with
   `[tour]` lines saying what streaming read cooked and generated.
+  `SAVANNA_TOUR_VIEWS=1,4` takes only those views, `SAVANNA_TOUR_AT=ex,ez,above,tx,tz`
+  one of your own (fractions of the half size), `SAVANNA_TOUR_HIDE=foliage,grass,water`
+  removes those first (to see what draws what).
 - **Any size.** Samples are generated per 64-cell tile when something needs
   them; the visible ground is a quadtree LOD and colliders exist only near the
   camera, characters and dynamic bodies (see 01-architecture §5.9). Savanna is

@@ -39,6 +39,13 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
 ### Changed
 - Cooked terrain sector files are now zstd-compressed (format version 2:
   existing ones recook once). Savanna: 35 MB -> 9.4 MB.
+- Fixed: textured ground of odd-numbered biomes (Savanna's Swamp, Jungle,
+  Rocky) disappeared in terrain LOD nodes that blend fewer than three layers,
+  showing as flat-coloured squares from afar: the vertex shader decoded the
+  node's packed layer indices with `+ 0.5`, which above 2^23 rounds to even
+  and turned layer 3 into 4. Nodes covering more than three textured layers
+  now also give the ones they can't blend their texture's average colour
+  (`TerrainMaterial::farColor`) instead of the plain biome colour.
 - Fixed: terrain LOD could stop refining for good in wide views (many nodes
   wanted at once): a node built before its siblings wasn't counted as in use,
   so the mesh budget evicted it and the four were never ready together; a

@@ -71,6 +71,10 @@ struct TerrainMaterial {
     /// patches) carrying the albedo's light/dark detail. Keeps a biome's palette
     /// art-directable while the texture adds pebbles, cracks, straw...
     float biomeColor = 0.0f;
+    /// Set by Terrain (not saved): the albedo texture's average colour (linear
+    /// RGB), what the layer fades to far away; x < 0 = unknown / no albedo.
+    /// Terrain LOD meshes use it where a node can't blend this layer.
+    glm::vec3 farColor{-1.0f};
     /// Whether any texture is set.
     bool textured() const { return !albedo.empty() || !normal.empty() || !roughness.empty() || !ao.empty(); }
 };
@@ -385,6 +389,8 @@ public:
                           float* rock = nullptr, float* mud = nullptr) const;
     /// Whether biome `biome` has a textured ground material.
     bool biomeTextured(int biome) const { return m_biomes[size_t(biome)].material.textured(); }
+    /// Biome `biome`'s ground material.
+    const TerrainMaterial& biomeMaterial(int biome) const { return m_biomes[size_t(biome)].material; }
     /// The terrain's centre (its object's position).
     glm::vec3 centre() const { return m_centre; }
 
@@ -635,6 +641,9 @@ private:
     std::unique_ptr<TerrainLod> m_lod;
     std::shared_ptr<Shader> m_shader;
     std::shared_ptr<Texture> m_flatDetail; ///< 1x1 mid-grey: no detailTexture
+    /// Fills in `m.farColor` from its albedo texture (averages cached per file).
+    void fillFarColor(TerrainMaterial& m) const;
+    mutable std::unordered_map<std::string, glm::vec3> m_albedoAverages; ///< fillFarColor's cache
     /// The heightmap file, loaded (and reloaded when it changes on disk).
     std::shared_ptr<const TerrainHeightmap> loadedHeightmap() const;
     mutable std::shared_ptr<const TerrainHeightmap> m_heightmap; ///< loadedHeightmap's cache

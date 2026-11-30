@@ -948,13 +948,43 @@ std::shared_ptr<TerrainData> Terrain::generate(bool quiet) const
     });
     TerrainShape shape = *this;
     shape.heightmapData = loadedHeightmap();
-    auto d = std::make_shared<TerrainData>(shape, transform().position(), biomes, std::move(stamps),
+    std::vector<TerrainBiome> withFar = biomes;
+    for (TerrainBiome& b : withFar) fillFarColor(b.material);
+    auto d = std::make_shared<TerrainData>(shape, transform().position(), std::move(withFar), std::move(stamps),
                                            size_t(std::max(tileCacheMB, 1.0f) * 1024.0f * 1024.0f), m_edits, std::move(overlays));
     d->setCooking(cookingInputs(shape));
     if (!quiet)
         log::info("Terrain: {:.0f} m, {}x{} samples in tiles of {} cells (generated on demand), {} biomes, {} stamps",
               float(d->res - 1) * d->cellSize, d->res, d->res, TerrainData::kTileCells, d->biomeNames.size(), stampCount);
     return d;
+}
+
+void Terrain::fillFarColor(TerrainMaterial& m) const
+{
+    m.farColor = glm::vec3(-1.0f);
+    if (m.albedo.empty()) return;
+    auto it = m_albedoAverages.find(m.albedo);
+    if (it == m_albedoAverages.end()) {
+        glm::vec3 avg(-1.0f);
+        try {
+            const ImagePixels px = engine().assets().loadPixels(m.albedo);
+            if (px.width > 0 && px.height > 0) {
+                // In linear light, as the GPU filters the (sRGB) texture down to its last mip.
+                auto lin = [](uint8_t c) {
+                    const float s = float(c) / 255.0f;
+                    return s <= 0.04045f ? s / 12.92f : std::pow((s + 0.055f) / 1.055f, 2.4f);
+                };
+                glm::dvec3 sum(0.0);
+                const size_t n = size_t(px.width) * size_t(px.height);
+                for (size_t i = 0; i < n; ++i) sum += glm::dvec3(lin(px.rgba[i * 4]), lin(px.rgba[i * 4 + 1]), lin(px.rgba[i * 4 + 2]));
+                avg = glm::vec3(sum / double(n));
+            }
+        } catch (const std::exception& e) {
+            log::warnOnce(std::string("Terrain: ") + e.what());
+        }
+        it = m_albedoAverages.emplace(m.albedo, avg).first;
+    }
+    m.farColor = it->second;
 }
 
 TerrainData::Cooking Terrain::cookingInputs(const TerrainShape& shape) const
@@ -1283,6 +1313,7 @@ void Terrain::rebuild()
     m_editArea = glm::vec4(1e30f, 1e30f, -1e30f, -1e30f);
     m_editsReplaced = false;
     if (!m_started) return;
+    fillFarColor(rockMaterial); // (the LOD meshes read the look, rock included)
     TerrainLod::Settings ls;
     ls.nodeCells = chunkCells;
     ls.lodFactor = std::max(lodFactor, 1.1f);
