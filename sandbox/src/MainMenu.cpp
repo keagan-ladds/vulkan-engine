@@ -415,9 +415,9 @@ void MainMenu::buildControls(ui::Element& content)
         auto& keys = gui::label(row, "", gui::font::body, 20.0f, gui::color::dim);
         keys.anchors({0.0f, 0.5f}, {1.0f, 0.5f}).pivot({0.0f, 0.5f}).at({250.0f, 0.0f}).size({150.0f, 40.0f});
         keys.bind = [action] {
-            ve::Input& in = input();
-            if (in.rebinding() == action) return std::string("Press a key or button...  (Esc cancels)");
-            return in.bindingText(action, ",  ");
+            ve::Input& bindings = input();
+            if (bindings.rebinding() == action) return std::string("Press a key or button...  (Esc cancels)");
+            return bindings.bindingText(action, ",  ");
         };
         auto& rebind = gui::boxButton(row, "Rebind", [action] { input().startRebind(action); }, 18.0f);
         rebind.anchor({1.0f, 0.5f}).pivot({1.0f, 0.5f}).at({-8.0f, 0.0f}).size({120.0f, 36.0f});

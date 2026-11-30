@@ -480,9 +480,9 @@ bool TwoBoneIK::solve()
     const glm::vec3 tReach = a + d * lat;
     auto turn = [](const glm::vec3& from, const glm::vec3& to) { // shortest arc
         const glm::vec3 f = glm::normalize(from), g = glm::normalize(to);
-        const float c = glm::dot(f, g);
-        if (c > 0.999999f) return glm::quat(1, 0, 0, 0);
-        if (c < -0.999999f) {
+        const float cosAngle = glm::dot(f, g);
+        if (cosAngle > 0.999999f) return glm::quat(1, 0, 0, 0);
+        if (cosAngle < -0.999999f) {
             glm::vec3 axis = glm::cross(f, glm::vec3(1, 0, 0));
             if (glm::length(axis) < 1e-3f) axis = glm::cross(f, glm::vec3(0, 1, 0));
             return glm::angleAxis(3.14159265f, glm::normalize(axis));

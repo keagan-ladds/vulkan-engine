@@ -365,9 +365,9 @@ void EditorTest::update(float)
     if (m_frame == 688) {
         // Imported heightmaps: a raw 16-bit gradient over a small terrain (a
         // snapshot on its own: the level's terrain isn't touched).
-        const std::filesystem::path file = std::filesystem::temp_directory_path() / "ve_editortest_height.r16";
+        const std::filesystem::path heightFile = std::filesystem::temp_directory_path() / "ve_editortest_height.r16";
         {
-            std::ofstream out(file, std::ios::binary);
+            std::ofstream out(heightFile, std::ios::binary);
             for (int j = 0; j < 65; ++j)
                 for (int i = 0; i < 65; ++i) {
                     const auto v = uint16_t(std::lround(double(i) / 64.0 * 65535.0)); // 0 at -x, white at +x
@@ -378,7 +378,7 @@ void EditorTest::update(float)
         ve::TerrainShape shape;
         shape.size = 128.0f;
         shape.borderStart = shape.borderEnd = 1e6f; // (no border mountains)
-        shape.heightmap = file.string();
+        shape.heightmap = heightFile.string();
         shape.heightRange = {0.0f, 100.0f};
         bool loaded = false;
         try {
@@ -396,7 +396,7 @@ void EditorTest::update(float)
         log("heightmap: loaded " + std::string(loaded ? "yes" : "NO") + ", heights " + std::to_string(a) + " / " + std::to_string(b) +
             " where 25 / 75 expected " + (std::abs(a - 25.0f) < 0.05f && std::abs(b - 75.0f) < 0.05f ? "yes" : "NO") +
             "; procedural detail on top moves it " + std::to_string(c - a) + " m " + (std::abs(c - a) > 0.01f && std::abs(c - a) < 8.0f ? "yes" : "NO"));
-        std::filesystem::remove(file);
+        std::filesystem::remove(heightFile);
     }
     if (m_frame == 689) {
         // Cooked terrain sectors: cook a small terrain (2 x 2 sectors), read it
@@ -413,17 +413,17 @@ void EditorTest::update(float)
         rock.name = "Rock";
         rock.maxSlope = 1.0f;
         rock.minHeight = 12.0f;
-        ve::TerrainStampShape hill;
-        hill.mode = ve::TerrainStampShape::Mode::Raise;
-        hill.radius = 20.0f;
-        hill.height = 25.0f;
+        ve::TerrainStampShape hillStamp;
+        hillStamp.mode = ve::TerrainStampShape::Mode::Raise;
+        hillStamp.radius = 20.0f;
+        hillStamp.height = 25.0f;
         auto make = [&](glm::vec3 stampAt, std::shared_ptr<ve::TerrainSectorCache> cache) {
             auto d = std::make_shared<ve::TerrainData>(shape, glm::vec3(0.0f), std::vector<ve::TerrainBiome>{grass, rock},
-                                                       std::vector<std::pair<glm::vec3, ve::TerrainStampShape>>{{stampAt, hill}}, 8u << 20);
+                                                       std::vector<std::pair<glm::vec3, ve::TerrainStampShape>>{{stampAt, hillStamp}}, 8u << 20);
             ve::TerrainData::Cooking c;
             c.cache = std::move(cache);
             c.shapeHash = 1234;
-            const float r = hill.radius + hill.falloff + 4.0f;
+            const float r = hillStamp.radius + hillStamp.falloff + 4.0f;
             c.sources.push_back({{stampAt.x - r, stampAt.z - r, stampAt.x + r, stampAt.z + r}, uint64_t(stampAt.x * 1000.0f) + 7u});
             d->setCooking(std::move(c));
             return d;
@@ -505,10 +505,10 @@ void EditorTest::update(float)
             const float wetLake = maps.value(M::Moisture, {250.0f, 320.0f}), wetFar = maps.value(M::Moisture, {-300.0f, 300.0f});
             const double ms0 = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
             // Cooked: written, then read back by another snapshot the same.
-            const glm::ivec2 n = maps.sectorCount();
-            bool wrote = n == glm::ivec2(4, 4);
-            for (int z = 0; z < n.y; ++z)
-                for (int x = 0; x < n.x; ++x) wrote = maps.cookSector(x, z) && wrote;
+            const glm::ivec2 sectors = maps.sectorCount();
+            bool mapsWrote = sectors == glm::ivec2(4, 4);
+            for (int z = 0; z < sectors.y; ++z)
+                for (int x = 0; x < sectors.x; ++x) mapsWrote = maps.cookSector(x, z) && mapsWrote;
             const ve::TerrainMaps again(td, ms, 0.0f, mapDir / "maps");
             float diff = 0.0f;
             for (float z = -500.0f; z <= 500.0f; z += 37.0f)
@@ -525,7 +525,7 @@ void EditorTest::update(float)
                 std::to_string(shadePit) + " / plain " + std::to_string(shadePlain) + ", flow hill foot " + std::to_string(flowFoot) + " / top " +
                 std::to_string(flowTop) + ", water distance " + std::to_string(int(nearLake)) + " / " + std::to_string(int(farLake)) +
                 " m, moisture " + std::to_string(wetLake) + " / " + std::to_string(wetFar) + " " + (ok ? "yes" : "NO") + "; cooked " +
-                (wrote ? "yes" : "NO") + ", read back the same " + (readBack ? "yes" : "NO") + "; rules " + (rulesOk ? "yes" : "NO") + " (" +
+                (mapsWrote ? "yes" : "NO") + ", read back the same " + (readBack ? "yes" : "NO") + "; rules " + (rulesOk ? "yes" : "NO") + " (" +
                 std::to_string(int(ms0)) + " ms)");
             std::filesystem::remove_all(mapDir);
         }
