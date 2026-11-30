@@ -54,7 +54,11 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   read that sector from its file, mixing generated and cooked samples in one
   sector (millimetres to centimetres apart); foliage cooked from them kept
   current-looking stamps. Whole sectors carry over now, and cooked foliage
-  is format version 2 (cooked cells from before recook once).
+  is format version 2 (cooked cells from before recook once). Cooked
+  foliage instances also take their height from the ground when they load
+  (the placement decisions are cooked; the ground may be read live in one
+  snapshot and from its cooked sector in another, which differ by the
+  samples' rounding).
 - Fixed: a brush edit under a road that follows the ground changes the road's
   height profile along its whole length, but only the brushed area was
   refreshed (sample tiles, LOD, colliders, vegetation, environment maps):

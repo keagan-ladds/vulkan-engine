@@ -642,6 +642,8 @@ void EditorTest::update(float)
     }
     // SAVANNA_EDITORTEST=prefabs: only the prefab overrides checks (quick): on to them.
     if (m_frame == 10 && ve::env::get("SAVANNA_EDITORTEST") == "prefabs") m_frame = 686;
+    // SAVANNA_EDITORTEST=cook: the terrain brush, save and reopen, then the cooking checks.
+    if (m_frame == 10 && ve::env::get("SAVANNA_EDITORTEST") == "cook") m_frame = 600;
 }
 
 } // namespace savanna

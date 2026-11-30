@@ -844,9 +844,17 @@ std::vector<FoliageSystem::Instance> FoliageSystem::cellInstances(uint32_t layer
                 if (cell && cell->stamp == stamp) {
                     std::vector<Instance> out;
                     out.reserve(cell->instances.size());
-                    const uint32_t variants = uint32_t(std::max<size_t>(m_layers[layer].desc.variants.size(), 1));
-                    for (const foliage_cook::Instance& i : cell->instances)
-                        out.push_back({i.gx, i.gz, i.variant % variants, i.position, i.rotation, i.scale, tintColor(i.tint)});
+                    const FoliageLayer& L = m_layers[layer].desc;
+                    const uint32_t variants = uint32_t(std::max<size_t>(L.variants.size(), 1));
+                    for (const foliage_cook::Instance& i : cell->instances) {
+                        // The decisions are cooked (which, where, how); the height is the
+                        // ground's now (as makeInstance places it): a sector this snapshot
+                        // reads live instead of cooked (or the other way) differs by its
+                        // samples' rounding, and an instance must sit on the ground it's drawn on.
+                        glm::vec3 p = i.position;
+                        p.y = m_world.height({p.x, p.z}) - L.sink * i.scale;
+                        out.push_back({i.gx, i.gz, i.variant % variants, p, i.rotation, i.scale, tintColor(i.tint)});
+                    }
                     ++m_cellsCooked;
                     return out;
                 }
