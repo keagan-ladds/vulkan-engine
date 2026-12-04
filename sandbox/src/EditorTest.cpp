@@ -668,33 +668,44 @@ void EditorTest::update(float)
                 log("grass mask cook: NO (no cooked mask" + (error.empty() ? "" : ": " + error) + ")");
             }
         }
+        // Rebuild an area around the camp twice: the first brings it up to date
+        // (the foliage above changed under it), the second has the same input
+        // and must come back from the cooked tiles, with the same path.
         if (auto* nav = ve::NavMeshSurface::find(s); nav && nav->ready()) {
-            m_navPathBefore = nav->findPath({0.0f, 0.0f, 0.0f}, {40.0f, 0.0f, 30.0f}).length();
-            m_navCookedBefore = nav->stats().tilesCooked;
-            m_navBuiltBefore = nav->stats().tilesBuiltNow;
-            nav->rebuild({-40.0f, -40.0f, 60.0f, 60.0f}); // same input: back from the cooked tiles
+            nav->rebuild({-40.0f, -40.0f, 60.0f, 60.0f});
             m_navStage = 2;
             m_navFrame = m_frame;
         } else {
-            m_navStage = 3;
+            m_navStage = 4;
         }
-    } else if (m_navStage == 2) {
+    } else if (m_navStage == 2 || m_navStage == 3) {
         auto* nav = ve::NavMeshSurface::find(s);
+        const glm::vec3 from{0.0f, 0.0f, 0.0f}, to{40.0f, 0.0f, 30.0f};
         if (!nav || m_frame > m_navFrame + 1200) {
             log("nav tile cache: NO (timed out)");
-            m_navStage = 3;
+            m_navStage = 4;
         } else if (m_frame > m_navFrame + 5 && nav->stats().pending == 0) {
-            const uint32_t cooked = nav->stats().tilesCooked - m_navCookedBefore;
-            const uint32_t built = nav->stats().tilesBuiltNow - m_navBuiltBefore;
-            const float after = nav->findPath({0.0f, 0.0f, 0.0f}, {40.0f, 0.0f, 30.0f}).length();
-            char line[256];
-            std::snprintf(line, sizeof(line), "nav tile cache: rebuilt area came back %u cooked, %u built; path %.2f m before, %.2f m after %s",
-                          cooked, built, m_navPathBefore, after, cooked > 0 && built == 0 && std::abs(after - m_navPathBefore) < 0.01f ? "yes" : "NO");
-            log(line);
-            m_navStage = 3;
+            if (m_navStage == 2) {
+                m_navPathBefore = nav->findPath(from, to).length();
+                m_navCookedBefore = nav->stats().tilesCooked;
+                m_navBuiltBefore = nav->stats().tilesBuiltNow;
+                nav->rebuild({-40.0f, -40.0f, 60.0f, 60.0f});
+                m_navStage = 3;
+                m_navFrame = m_frame;
+            } else {
+                const uint32_t cooked = nav->stats().tilesCooked - m_navCookedBefore;
+                const uint32_t built = nav->stats().tilesBuiltNow - m_navBuiltBefore;
+                const float after = nav->findPath(from, to).length();
+                char line[256];
+                std::snprintf(line, sizeof(line), "nav tile cache: rebuilt area came back %u cooked, %u built; path %.2f m before, %.2f m after %s",
+                              cooked, built, m_navPathBefore, after,
+                              cooked > 0 && built == 0 && std::abs(after - m_navPathBefore) < 0.001f ? "yes" : "NO");
+                log(line);
+                m_navStage = 4;
+            }
         }
     }
-    if (m_frame >= 690 && m_navStage >= 3 && !m_doneLogged && ve::env::get("SAVANNA_EDITORTEST") != "hold") {
+    if (m_frame >= 690 && m_navStage >= 4 && !m_doneLogged && ve::env::get("SAVANNA_EDITORTEST") != "hold") {
         m_doneLogged = true;
         log("done");
         engine().quit();
