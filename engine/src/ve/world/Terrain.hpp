@@ -409,6 +409,7 @@ public:
         uint64_t shapeHash = 0;                    ///< The terrain's own inputs (fields, biome rules, heightmap, centre).
         std::vector<TerrainSource> sources;        ///< Stamps and roads, with where they reach.
         bool read = true;                          ///< Read current sectors instead of generating their tiles.
+        bool write = true;                         ///< Cooking may write files (development; false in a packaged game).
         /// Sub-biome masks (vegetation only: not in sector stamps, in areaStamp).
         std::vector<TerrainSource> maskSources;
         uint64_t subBiomeHash = 0; ///< The sub-biome definitions (vegetation only).
@@ -433,6 +434,9 @@ public:
     uint64_t areaStamp(glm::vec4 area) const;
     /// The folder this terrain's cooked files are in (empty when not cookable).
     std::filesystem::path cookFolder() const;
+    /// Whether cooked files are read / may be written (the engine's cooking options).
+    bool cookReads() const { return m_cooking.read; }
+    bool cookWrites() const { return m_cooking.write; } ///< See cookReads.
     /// Generates sector (sx, sz)'s tiles and writes its file. False (and `error`) on failure.
     bool cookSector(int sx, int sz, std::string* error = nullptr) const;
     /// Sample tiles this snapshot read from cooked sectors / generated (stats, tests).

@@ -222,6 +222,8 @@ struct FoliageExclusionShape {
     /// Distance from p to the shape's edge: <= 0 inside.
     float distance(glm::vec2 p) const;
     glm::vec4 bounds() const;         ///< world x0, z0, x1, z1
+    /// A hash of the shape, the same every run (cooked foliage / grass stamps).
+    uint64_t hash() const;
     bool operator==(const FoliageExclusionShape&) const = default; ///< Same shape.
 };
 

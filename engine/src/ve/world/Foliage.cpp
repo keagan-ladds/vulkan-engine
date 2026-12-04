@@ -734,28 +734,31 @@ uint64_t hashOf(const T& v, uint64_t h)
 }
 } // namespace
 
+uint64_t FoliageExclusionShape::hash() const
+{
+    uint64_t h = hashOf(center, 0x9E37u);
+    h = hashOf(radius, h);
+    h = hashOf(uint8_t(box), h);
+    h = hashOf(halfExtents, h);
+    h = hashOf(yaw, h);
+    h = hashOf(halfWidth, h);
+    if (path && !path->empty()) {
+        // The corridor's centre line, sampled (the path has no stable serial form here).
+        const float len = path->length();
+        h = hashOf(len, h);
+        for (float d = 0.0f; d <= len + 0.5f; d += 1.0f) {
+            const SplinePath::Sample q = path->at(std::min(d, len));
+            h = hashOf(q.position, h);
+            h = hashOf(q.width, h);
+        }
+    }
+    return h;
+}
+
 void FoliageSystem::hashExclusions()
 {
     m_exclusionHashes.clear();
-    for (const FoliageExclusionShape& e : m_exclusions) {
-        uint64_t h = hashOf(e.center, 0x9E37u);
-        h = hashOf(e.radius, h);
-        h = hashOf(uint8_t(e.box), h);
-        h = hashOf(e.halfExtents, h);
-        h = hashOf(e.yaw, h);
-        h = hashOf(e.halfWidth, h);
-        if (e.path && !e.path->empty()) {
-            // The corridor's centre line, sampled (the path has no stable serial form here).
-            const float len = e.path->length();
-            h = hashOf(len, h);
-            for (float d = 0.0f; d <= len + 0.5f; d += 1.0f) {
-                const SplinePath::Sample q = e.path->at(std::min(d, len));
-                h = hashOf(q.position, h);
-                h = hashOf(q.width, h);
-            }
-        }
-        m_exclusionHashes.push_back({e.bounds(), h});
-    }
+    for (const FoliageExclusionShape& e : m_exclusions) m_exclusionHashes.push_back({e.bounds(), e.hash()});
 }
 
 void FoliageSystem::setCooking(FoliageCooking cooking)

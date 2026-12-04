@@ -248,6 +248,27 @@ the land around it.
   layers, 17 MB; the 8 km test world 68 MB, cooked with its terrain in 3 s
   (Release). A cooked cell loads in ~0.002-0.08 ms instead of 0.07-0.33 ms.
   Code-built FoliageSystems can cook too (`FoliageSystem::setCooking`).
+- **Cooked grass masks** (`GrassCook.hpp`, phase 5). A GrassLayer's mask
+  (density, colour mix, height per texel: biome rules, slope, noise
+  patches, exclusions, sub-biomes, environment rules) is cooked per sector
+  (`cooked/world/<terrain id>/grass-<hash of its name>/<x>_<z>.vegrass`), on
+  the grid its window bake samples, as the bytes the bake would make. The
+  stamp is the layer's mask fields (not its look, meshes or distances), the
+  terrain under the sector, its maps if the layer reads them and the grass
+  exclusions reaching it. The bake reads current sectors and evaluates the
+  rest live; a stale sector is recooked in the background, nearest the
+  camera first. `vecook --world` cooks them after the maps
+  (`GrassLayer::cookSectors`); needs `size * maskResolution` texels to divide
+  256 m into whole texels.
+- **Cached navmesh tiles** (`NavCook.hpp`, phase 5). Each NavMeshSurface tile
+  is kept by a hash of exactly what it was built from (the gathered
+  triangles and blocked flags, settings, placement) in
+  `cooked/world/<terrain id>/nav-<hash of its name>/<x>_<z>.venav`: gathering
+  a tile again with the same input (the next run, a rebuild around a change
+  that didn't change it, streaming back in) takes the stored Detour tile
+  instead of running Recast. Written as tiles are built (when the engine
+  cooks on demand), read whenever cooked files are used; nothing to go stale.
+  `NavMeshSurface::stats()` counts `tilesCooked` / `tilesBuiltNow`.
 - **Environmental maps** (`TerrainMaps.hpp`, `Terrain::maps()`, D41): slope,
   shade (how much sky the terrain around hides, from horizon angles in 8
   directions out to `mapShadeRadius`), flow (where water collects: upstream

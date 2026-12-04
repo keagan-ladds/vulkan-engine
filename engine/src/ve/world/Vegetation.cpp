@@ -803,6 +803,7 @@ void GrassLayer::update(float dt)
         }
     }
     if (!m_pass) return;
+    updateCooking(dt);
     // Live parameters.
     GrassDesc& d = m_pass->desc();
     d.colorA = colorA;
@@ -819,6 +820,77 @@ void GrassLayer::update(float dt)
     d.farDensity = farDensity;
     d.shadowDistance = shadowDistance;
     d.lodBlend = lodBlend;
+}
+
+void GrassLayer::updateCooking(float dt)
+{
+    m_sinceCook += dt;
+    if (m_sinceCook < 1.0f) return;
+    m_sinceCook = 0.0f;
+    const auto cook = m_maskCook;
+    const auto& opt = engine().assets().cooking();
+    if (!cook || !opt.cookOnDemand || engine().worldEditsHeld()) return;
+    if (m_cookJob.valid() && !m_cookJob.done()) return;
+    if (m_cookFor != cook) {
+        // A new mask (rebuilt, re-baked): every sector, nearest the camera first; the job skips current ones.
+        m_cookFor = cook;
+        m_cookOrder.clear();
+        const Terrain* terrain = m_terrain.get(scene());
+        if (!terrain) return;
+        const auto td = terrain->data();
+        const glm::ivec2 n = td->sectorCount();
+        for (int z = 0; z < n.y; ++z)
+            for (int x = 0; x < n.x; ++x) m_cookOrder.push_back({x, z});
+        glm::vec3 eye = transform().position();
+        if (Camera* cam = scene().mainCamera()) eye = cam->transform().position();
+        auto dist = [&](glm::ivec2 s) {
+            const glm::vec4 b = td->sectorBounds(s.x, s.y);
+            return glm::length(glm::vec2(b.x + b.z, b.y + b.w) * 0.5f - glm::vec2(eye.x, eye.z));
+        };
+        std::sort(m_cookOrder.begin(), m_cookOrder.end(), [&](glm::ivec2 a, glm::ivec2 b) { return dist(a) < dist(b); });
+        m_cookNext = std::make_shared<std::atomic<size_t>>(0);
+    }
+    if (!m_cookNext || m_cookNext->load() >= m_cookOrder.size()) return;
+    // About 50 ms of work per job; it owns what it reads (the mask, the order).
+    m_cookJob = jobs::submit(
+        [cook, order = m_cookOrder, next = m_cookNext](const std::atomic<bool>& cancelled) {
+            const auto t0 = std::chrono::steady_clock::now();
+            while (!cancelled && std::chrono::steady_clock::now() - t0 < std::chrono::milliseconds(50)) {
+                const size_t i = next->fetch_add(1);
+                if (i >= order.size()) return;
+                if (cook->sectorCurrent(order[i].x, order[i].y)) continue;
+                std::string error;
+                if (!cook->cookSector(order[i].x, order[i].y, &error)) log::warnOnce("GrassLayer: can't write a cooked sector: " + error);
+            }
+        },
+        jobs::Lane::Background);
+}
+
+int GrassLayer::cookSectors(bool force, std::string* error)
+{
+    if (m_dirty || !m_maskCook) rebuild();
+    const auto cook = m_maskCook;
+    const Terrain* terrain = m_terrain.get(scene());
+    if (!cook || !terrain) {
+        if (error) *error = "the mask can't be cooked (no terrain cook folder, or the texel size doesn't divide 256 m)";
+        return -1;
+    }
+    const glm::ivec2 n = terrain->data()->sectorCount();
+    std::vector<glm::ivec2> todo;
+    for (int z = 0; z < n.y; ++z)
+        for (int x = 0; x < n.x; ++x)
+            if (force || !cook->sectorCurrent(x, z)) todo.push_back({x, z});
+    std::atomic<bool> failed{false};
+    std::mutex errorLock;
+    jobs::parallelFor(todo.size(), [&](size_t i) {
+        std::string e;
+        if (!cook->cookSector(todo[i].x, todo[i].y, &e)) {
+            failed = true;
+            std::lock_guard lock(errorLock);
+            if (error) *error = e;
+        }
+    });
+    return failed ? -1 : int(todo.size());
 }
 
 std::vector<GrassLayer::Exclusion> GrassLayer::exclusions() const
@@ -852,7 +924,7 @@ std::function<glm::vec4(glm::vec2)> GrassLayer::makeMask(const std::shared_ptr<c
     };
     const Settings c{minGroundHeight, maxGroundHeight, biomeThreshold, maxSlope,      patchFrequency,
                      patchContrast,   patchOffset,     colorFrequency, heightFrequency, heightVariation};
-    return [=](glm::vec2 p) {
+    auto live = [=](glm::vec2 p) {
         const float h = td->height(p.x, p.y);
         if (h < c.minGroundHeight || h > c.maxGroundHeight) return glm::vec4(0.0f);
         float density = biomeDensity(weights, *td, p);
@@ -874,6 +946,48 @@ std::function<glm::vec4(glm::vec2)> GrassLayer::makeMask(const std::shared_ptr<c
             c.heightFrequency > 0.0f ? glm::mix(1.0f - c.heightVariation, 1.0f, noise::fbm(p * c.heightFrequency, 2, 13 + s)) : 1.0f;
         return glm::vec4(density, colorMix, heightScale * sub.y, 0.0f);
     };
+    // Cooked sectors (GrassCook.hpp): the same bytes, without evaluating the rules.
+    m_maskCook.reset();
+    const std::filesystem::path terrainFolder = td->cookFolder();
+    const Terrain* terrain = Terrain::find(scene());
+    if (!terrainFolder.empty() && terrain) {
+        std::string path;
+        for (const Transform* t = &transform(); t; t = t->parent()) path = t->gameObject().name() + "/" + path;
+        char folderName[32];
+        std::snprintf(folderName, sizeof(folderName), "grass-%016llx",
+                      static_cast<unsigned long long>(terrain_cook::hashBytes(path.data(), path.size())));
+        if (!m_grassCache || m_grassCache->folder() != terrainFolder / folderName)
+            m_grassCache = std::make_shared<GrassCellCache>(terrainFolder / folderName);
+        // The settings the mask reads (not the look or the drawing).
+        Json fields = Json::parse(fieldsOf("GrassLayer", this), nullptr, false);
+        Json kept = Json::object();
+        for (const char* k : {"biomes", "biomeThreshold", "environment", "minGroundHeight", "maxGroundHeight", "maxSlope", "patchFrequency",
+                              "patchContrast", "patchOffset", "colorFrequency", "heightFrequency", "heightVariation", "seed", "maskResolution"})
+            if (fields.is_object() && fields.contains(k)) kept[k] = fields[k];
+        const std::string text = kept.dump();
+        GrassMaskCook::Inputs in;
+        in.cache = m_grassCache;
+        in.terrain = td;
+        in.maps = maps;
+        in.layerHash = terrain_cook::hashBytes(text.data(), text.size());
+        for (const Exclusion& e : exclusions) {
+            const glm::vec4 b = e.shape.bounds();
+            const float f = std::max(e.falloff, 0.0f);
+            const uint64_t eh = terrain_cook::hashBytes(&e.falloff, sizeof(float), e.shape.hash());
+            in.exclusions.push_back({b + glm::vec4(-f, -f, f, f), eh});
+        }
+        in.origin = td->origin;
+        const float size = float(td->res - 1) * td->cellSize;
+        in.texel = size / float(uint32_t(std::clamp(size * maskResolution, 16.0f, 4096.0f))); // (as rebuild() sizes the mask)
+        in.live = live;
+        in.read = engine().assets().cooking().useCooked;
+        auto cook = std::make_shared<GrassMaskCook>(std::move(in));
+        if (cook->usable()) {
+            m_maskCook = cook;
+            return [cook](glm::vec2 p) { return cook->mask(p); };
+        }
+    }
+    return live;
 }
 
 void GrassLayer::rebuild()

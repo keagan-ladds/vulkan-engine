@@ -25,6 +25,9 @@ private:
     ve::ObjectRef<> m_cookFoliage, m_cookClearing;
     uint64_t m_cookOldSystem = 0;
     int m_cookStage = 0, m_cookFrame = 0;
+    int m_navStage = 0, m_navFrame = 0;
+    uint32_t m_navCookedBefore = 0, m_navBuiltBefore = 0;
+    float m_navPathBefore = 0.0f;
     bool m_doneLogged = false;
 };
 

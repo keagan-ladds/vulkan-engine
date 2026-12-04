@@ -28,6 +28,7 @@
 
 #include "ve/physics/Physics.hpp"
 #include "ve/render/Instancing.hpp"
+#include "ve/world/GrassCook.hpp"
 #include "ve/world/TerrainMaps.hpp"
 #include "ve/scene/GameObject.hpp"
 #include "ve/scene/ObjectRef.hpp"
@@ -291,6 +292,14 @@ public:
     /// The grass render pass it drives (null until built).
     GrassPass* pass() const { return m_pass; }
 
+    // ---- Cooked masks (GrassCook.hpp) ----
+    /// Cooks every sector's mask now (vecook --world, tests): the stale ones,
+    /// or all with `force`. Returns how many were written; -1 (and `error`) if
+    /// the mask can't be cooked (no cook folder, the texel size doesn't divide 256 m).
+    int cookSectors(bool force = false, std::string* error = nullptr);
+    /// The current mask cooking (null when not cookable / not built).
+    std::shared_ptr<const GrassMaskCook> maskCook() const { return m_maskCook; }
+
 private:
     std::string state() const; ///< what needs a rebuild (exclusions are handled incrementally)
     void rebuild();
@@ -305,6 +314,14 @@ private:
 
     GrassPass* m_pass = nullptr;
     std::string m_passName;
+    mutable std::shared_ptr<GrassMaskCook> m_maskCook;      ///< made by makeMask (cooked sectors + live)
+    mutable std::shared_ptr<GrassCellCache> m_grassCache;   ///< this layer's sector files
+    jobs::Handle m_cookJob;                                  ///< background cook (owns its GrassMaskCook)
+    std::shared_ptr<const GrassMaskCook> m_cookFor;          ///< the cook m_cookOrder is for
+    std::vector<glm::ivec2> m_cookOrder;                     ///< sectors, nearest the camera first
+    std::shared_ptr<std::atomic<size_t>> m_cookNext;         ///< next index into m_cookOrder
+    float m_sinceCook = 0.0f;
+    void updateCooking(float dt); ///< the background cook
     std::string m_state;
     std::vector<Exclusion> m_exclusions; ///< as last applied
     uint64_t m_terrainVersion = 0;

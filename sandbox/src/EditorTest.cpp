@@ -6,6 +6,7 @@
 #include <ve/core/Env.hpp>
 #include <ve/core/Log.hpp>
 #include <ve/editor/Editor.hpp>
+#include <ve/nav/Navigation.hpp>
 #include <ve/gameplay/Placement.hpp>
 #include <ve/render/Renderer.hpp>
 #include <ve/scene/MeshComponents.hpp>
@@ -635,7 +636,65 @@ void EditorTest::update(float)
             m_cookStage = 5;
         }
     }
-    if (m_frame >= 690 && (m_cookStage == 0 || m_cookStage >= 5) && !m_doneLogged && ve::env::get("SAVANNA_EDITORTEST") != "hold") {
+    // Cooked grass masks and navmesh tiles (phase 5), once the foliage checks are over.
+    if (m_frame >= 690 && (m_cookStage == 0 || m_cookStage >= 5) && m_navStage == 0) {
+        m_navStage = 1;
+        if (auto* grass = dynamic_cast<ve::GrassLayer*>(s.find("Grass"))) {
+            std::string error;
+            const auto t0 = std::chrono::steady_clock::now();
+            const int cooked = grass->cookSectors(false, &error);
+            const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+            const auto cook = grass->maskCook();
+            // Texel centres around the camp: cooked bytes vs the rules evaluated now.
+            int compared = 0, differ = 0;
+            if (cook) {
+                const glm::vec2 o = cook->origin();
+                const float tx = cook->texel();
+                const uint64_t before = cook->texelsCooked();
+                for (int iz = 0; iz < 200; ++iz)
+                    for (int ix = 0; ix < 200; ++ix) {
+                        const glm::vec2 p = glm::vec2(-200.0f, -200.0f) + glm::vec2(float(ix), float(iz)) * 2.0f;
+                        const glm::vec2 c = o + (glm::floor((p - o) / tx) + 0.5f) * tx;
+                        const glm::vec4 a = glm::clamp(cook->mask(c), 0.0f, 1.0f), b = glm::clamp(cook->liveMask(c), 0.0f, 1.0f);
+                        ++compared;
+                        for (int k = 0; k < 3; ++k) differ += std::lround(a[k] * 255.0f) != std::lround(b[k] * 255.0f) ? 1 : 0;
+                    }
+                log("grass mask cook: wrote " + std::to_string(cooked) + " sectors in " + std::to_string(int(ms)) + " ms, " +
+                    std::to_string(compared) + " texels compared, " + std::to_string(cook->texelsCooked() - before) + " read cooked, " +
+                    std::to_string(differ) + " bytes differ from live " +
+                    (cooked >= 0 && cook->texelsCooked() - before == uint64_t(compared) && differ == 0 ? "yes" : "NO") +
+                    (error.empty() ? "" : " (" + error + ")"));
+            } else {
+                log("grass mask cook: NO (no cooked mask" + (error.empty() ? "" : ": " + error) + ")");
+            }
+        }
+        if (auto* nav = ve::NavMeshSurface::find(s); nav && nav->ready()) {
+            m_navPathBefore = nav->findPath({0.0f, 0.0f, 0.0f}, {40.0f, 0.0f, 30.0f}).length();
+            m_navCookedBefore = nav->stats().tilesCooked;
+            m_navBuiltBefore = nav->stats().tilesBuiltNow;
+            nav->rebuild({-40.0f, -40.0f, 60.0f, 60.0f}); // same input: back from the cooked tiles
+            m_navStage = 2;
+            m_navFrame = m_frame;
+        } else {
+            m_navStage = 3;
+        }
+    } else if (m_navStage == 2) {
+        auto* nav = ve::NavMeshSurface::find(s);
+        if (!nav || m_frame > m_navFrame + 1200) {
+            log("nav tile cache: NO (timed out)");
+            m_navStage = 3;
+        } else if (m_frame > m_navFrame + 5 && nav->stats().pending == 0) {
+            const uint32_t cooked = nav->stats().tilesCooked - m_navCookedBefore;
+            const uint32_t built = nav->stats().tilesBuiltNow - m_navBuiltBefore;
+            const float after = nav->findPath({0.0f, 0.0f, 0.0f}, {40.0f, 0.0f, 30.0f}).length();
+            char line[256];
+            std::snprintf(line, sizeof(line), "nav tile cache: rebuilt area came back %u cooked, %u built; path %.2f m before, %.2f m after %s",
+                          cooked, built, m_navPathBefore, after, cooked > 0 && built == 0 && std::abs(after - m_navPathBefore) < 0.01f ? "yes" : "NO");
+            log(line);
+            m_navStage = 3;
+        }
+    }
+    if (m_frame >= 690 && m_navStage >= 3 && !m_doneLogged && ve::env::get("SAVANNA_EDITORTEST") != "hold") {
         m_doneLogged = true;
         log("done");
         engine().quit();

@@ -115,6 +115,15 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **Cooked grass masks and navmesh tiles** (world cooking phase 5).
+  `GrassCook.hpp`: a GrassLayer's mask is cooked per 256 m sector
+  (`.vegrass`, stamped with its mask fields, terrain, maps and exclusions);
+  its bake reads current sectors and evaluates the rest; stale sectors
+  recook in the background; `GrassLayer::cookSectors`, `maskCook()`;
+  `vecook --world` cooks them. `NavCook.hpp`: NavMeshSurface tiles are kept
+  (`.venav`) by a hash of their gathered input and reused instead of
+  rebuilt; `Stats::tilesCooked` / `tilesBuiltNow`.
+  `FoliageExclusionShape::hash()`.
 - **Streamed objects** (world cooking phase 4): `Streaming` (on a root),
   `StreamingFocus`, `WorldStreamer` (one per scene): placed objects unload
   beyond their load distance into records (JSON + Saveable state) and load

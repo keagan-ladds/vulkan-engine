@@ -294,6 +294,16 @@ Each phase ships something usable and is measured before the next.
    NetworkObjects (each machine streams around its own focuses).
 5. **Grass and navigation cooked.** Grass density per sector, nav tiles per
    sector.
+   **Done (2026-12):** `GrassCook.hpp` (`.vegrass`: a GrassLayer's mask per
+   sector on its bake's texel grid, stamped with its mask fields, the
+   terrain, maps and exclusions; the bake reads current sectors, the rest is
+   evaluated live; background cook nearest first; `vecook --world`).
+   `NavCook.hpp` (`.venav`: navmesh tiles kept by a hash of their gathered
+   input, settings and placement: same input, stored tile, no Recast; written
+   as tiles build). Grass masks are still baked into the GrassPass's window
+   texture (the cooked bytes go in as they are; no per-tile upload path yet).
+   The editor test compares cooked grass texels with live evaluation and
+   rebuilds a navmesh area that comes back from the cache with the same path.
 6. **Far looks.** Far foliage lists drawn as impostors kilometres away; far
    proxies for streamed objects.
 7. **Hand edits on procedural content.** Authored removals, additions and

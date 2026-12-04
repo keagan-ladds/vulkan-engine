@@ -1021,6 +1021,7 @@ TerrainData::Cooking Terrain::cookingInputs(const TerrainShape& shape) const
     if (!m_sectors || m_sectors->folder() != folder) const_cast<Terrain*>(this)->m_sectors = std::make_shared<TerrainSectorCache>(folder);
     c.cache = m_sectors;
     c.read = opt.useCooked;
+    c.write = opt.cookOnDemand;
     auto hashJson = [](const Json& j, uint64_t h) {
         const std::string text = j.dump();
         return terrain_cook::hashBytes(text.data(), text.size(), h);

@@ -13,8 +13,10 @@
 //       --loose                 ...as plain folders (assets/, cooked/, shaders/) instead
 //       --game <name>           which executable (default: the only one next to vecook)
 //       --level <n>             zstd level for the archive (default 9; 0 = store)
-//   vecook --world <scene>      also cook that scene's world: terrain sectors, then the
-//                               foliage on them (repeatable; cooked/world/; --force: all)
+//   vecook --world <scene>      also cook that scene's world: terrain sectors, the
+//                               foliage on them, environment maps, grass masks
+//                               (repeatable; cooked/world/; --force: all; navmesh tiles
+//                               are kept as the game builds them)
 //   vecook --out <dir> <assets folder>...
 //
 // The same from the game's own executable (`<game> --cook [options]`, calling
@@ -80,7 +82,7 @@ void usage()
 {
     std::puts("usage: vecook [--out <cache dir>] [--force] [--check] [--clean] [--quiet] [assets folder...]\n"
               "       vecook --package <release dir> [--loose] [--game <executable>] [--level <0-19>] [...]\n"
-              "       vecook --world <scene> [...]   also cook that scene's terrain and foliage sectors (cooked/world/)\n"
+              "       vecook --world <scene> [...]   also cook that scene's terrain, foliage, maps and grass (cooked/world/)\n"
               "Cooks every cookable file under the asset folders into the cook cache (images -> BC4 / BC5 / BC7 KTX2,\n"
               "WAV / FLAC -> Ogg Vorbis, glTF -> .vemodel with LODs / impostors; settings: <file>.texture / .audio / .model). --package then writes a release folder:\n"
               "the game's executable and data.vepak (or, with --loose, assets/ cooked/ shaders/). See the header of\n"
@@ -448,6 +450,18 @@ int cookToolMain(int argc, char** argv)
                 for (int x = 0; x < n.x; ++x) current += maps->sectorCurrent(x, z) ? 1 : 0;
             std::printf("  %s terrain '%s': environment maps %d of %d sectors current %6.0f ms\n", world.c_str(), t.name().c_str(), current,
                         n.x * n.y, ms);
+        });
+        // Grass masks last: they read the maps (if their rules do), cooked just above.
+        scene.forEachActive<ve::GrassLayer>([&](ve::GrassLayer& g) {
+            const auto c0 = std::chrono::steady_clock::now();
+            std::string error;
+            const int cooked = g.cookSectors(force, &error);
+            const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - c0).count();
+            if (cooked < 0) {
+                std::printf("  %s grass '%s': not cooked (%s)\n", world.c_str(), g.name().c_str(), error.c_str());
+                return;
+            }
+            std::printf("  %s grass '%s': cooked %d mask sectors %6.0f ms\n", world.c_str(), g.name().c_str(), cooked, ms);
         });
     }
     if (clean) {
