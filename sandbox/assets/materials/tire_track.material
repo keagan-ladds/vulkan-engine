@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "albedo": "textures/ground/sand_albedo.png",
+  "normal": "textures/ground/soil_normal.png",
+  "baseColor": [
+    0.78,
+    0.47,
+    0.35,
+    1.0
+  ],
+  "roughness": 0.92,
+  "metallic": 0.0,
+  "normalStrength": 0.6,
+  "uvScale": [
+    0.5,
+    1.0
+  ],
+  "vertexColorWeight": 1.0,
+  "receiveDecals": true
+}

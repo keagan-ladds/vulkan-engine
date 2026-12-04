@@ -218,6 +218,14 @@ struct FoliageExclusionShape {
     /// path instead (wins over circle / box; center unused).
     std::shared_ptr<const SplinePath> path;
     float halfWidth = 0.0f;           ///< path: half the corridor's width (m), scaled by the path's width factor.
+    /// Wheel tracks: > 0 makes the path's corridor this many parallel lanes
+    /// (ruts) `laneSpacing` apart (centre to centre), each `halfWidth` either
+    /// side of its centre line (not scaled by the width factor), with ragged
+    /// edges (laneEdge). What's between and beside them is outside.
+    int lanes = 0;
+    float laneSpacing = 1.7f;         ///< lanes: centre-to-centre distance (m).
+    float edgeNoise = 0.0f;           ///< lanes: how far each edge wanders in and out (m).
+    uint32_t edgeSeed = 0;            ///< lanes: which ragged edge (TerrainSpline::trackSeed).
 
     /// Distance from p to the shape's edge: <= 0 inside.
     float distance(glm::vec2 p) const;
@@ -225,6 +233,14 @@ struct FoliageExclusionShape {
     /// A hash of the shape, the same every run (cooked foliage / grass stamps).
     uint64_t hash() const;
     bool operator==(const FoliageExclusionShape&) const = default; ///< Same shape.
+    /// How far a lane edge is pushed out (> 0) or in at `along` metres down the
+    /// path: -1..1, times edgeNoise for metres. Shared with the road's rut
+    /// meshes (TerrainSpline) so the grass stops where the mesh does.
+    /// @param edge 2 x lane index, + 1 for the edge on the right of travel.
+    static float laneEdge(float along, int edge, uint32_t seed);
+    /// Centre offset of lane `i` of `lanes` (m to the right of the path).
+    static float laneOffset(int i, int lanes, float spacing) { return (float(i) - 0.5f * float(lanes - 1)) * spacing; }
+
 };
 
 /// How a FoliageSystem streams.

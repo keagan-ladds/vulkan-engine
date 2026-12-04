@@ -11,7 +11,7 @@ layout(location = 3) in vec4 inTangent;
 layout(location = 4) in vec4 inColor;
 
 layout(location = 0) out vec3 outWorldPos;
-layout(location = 1) out vec4 outColor; // rgb colour, a = mask.w (free channel)
+layout(location = 1) out vec4 outColor; // rgb colour, a = mask.w (cleared by fine shapes)
 layout(location = 2) out float outTip;  // sway weight: 0 root .. 1 tip
 layout(location = 3) out vec2 outUV;    // card texture coordinates (cards only)
 

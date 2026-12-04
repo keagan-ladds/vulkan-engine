@@ -13,6 +13,7 @@
 //   road.width = 5.0f;          // flat surface
 //   road.biome = "Dirt";        // painted under it (a Terrain biome's name)
 //   road.material = "materials/gravel.material"; // optional surface mesh
+//   road.tracks = 2;            // or: two ruts with grass between (a two-track)
 //
 // The Terrain applies every active TerrainSpline after its generator, stamps
 // and brush edits, in scene order (later roads win where they cross). Moving a
@@ -35,6 +36,8 @@
 
 namespace ve {
 
+class Material;
+class SplinePath;
 class TypeRegistry;
 
 /// A road / path along the Spline on this object (see the top of this file).
@@ -56,6 +59,20 @@ public:
     float surfaceLift = 0.04f;   ///< Mesh height above the ground (m): keeps it from flickering into the terrain.
     bool castShadows = false;    ///< The surface mesh casts shadows (usually not needed).
 
+    // ---- Wheel tracks (optional): a two-track dirt road ----
+    /// > 0: instead of one surface across the width, `material` is laid as
+    /// this many ruts (2 = a two-track), each a strip `trackWidth` wide with a
+    /// sunken floor and ragged edges; the ground between them (the crown) and
+    /// beside them (the verges) stays the terrain's. Pair it with a
+    /// FoliageExclusion with `spline` and `tracks` on, so grass grows on the
+    /// crown and verges and not in the ruts, and a light `biomeStrength`.
+    int tracks = 0;
+    float trackSpacing = 1.7f;   ///< Centre-to-centre distance between neighbouring ruts (m; a car's track: 1.5-1.8).
+    float trackWidth = 0.45f;    ///< Width of each rut (m).
+    float trackDepth = 0.07f;    ///< How far a rut's floor lies below its edges (m).
+    float trackEdgeNoise = 0.12f; ///< How far rut edges wander in and out (m; 0 = straight).
+    int trackSeed = 1;           ///< Which ragged edges (another value: another pattern).
+
     /// Rebuild the surface (the inspector calls it after an edit).
     void markDirty() { m_dirty = true; }
     /// Something the Terrain compares to notice edits: the spline's version and the shape fields.
@@ -65,6 +82,7 @@ public:
 
 private:
     void buildSurface();
+    void buildTracks(const SplinePath& path, const Terrain* terrain, std::shared_ptr<Material> mat); ///< tracks > 0
     std::shared_ptr<InstanceGroup> m_surface;
     uint64_t m_splineVersion = 0;
     uint64_t m_terrainVersion = 0;

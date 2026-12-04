@@ -263,6 +263,17 @@ void Editor::drawCreateMenu()
                                    {"fields", {{"spline", true}, {"width", 8.0f}, {"falloff", 1.5f}, {"foliage", false}, {"grass", true}}}}}),
                      20.0f);
             }
+            if (ImGui::MenuItem("Two-track")) {
+                // A dirt two-track: two ruts (pick their material in the inspector), grass kept on the
+                // crown and verges, trees cleared 7 m wide, the road's biome painted lightly.
+                make("TerrainSpline", "Two-track",
+                     {{"width", 3.4f}, {"falloff", 4.0f}, {"smoothing", 20.0f}, {"biomeStrength", 0.3f}, {"tracks", 2}, {"uvLength", 3.0f}},
+                     Json::array({{{"type", "FoliageExclusion"},
+                                   {"fields", {{"spline", true}, {"width", 7.0f}, {"falloff", 1.0f}, {"foliage", true}, {"grass", false}}}},
+                                  {{"type", "FoliageExclusion"},
+                                   {"fields", {{"spline", true}, {"falloff", 0.12f}, {"foliage", false}, {"grass", true}, {"tracks", true}}}}}),
+                     20.0f);
+            }
             if (ImGui::MenuItem("Path")) {
                 // A 2 m footpath following the ground: gentle shaping, grass worn away.
                 make("TerrainSpline", "Path", {{"width", 2.0f}, {"falloff", 2.0f}, {"smoothing", 8.0f}},

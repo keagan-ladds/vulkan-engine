@@ -3,7 +3,7 @@
 // =============================================================================
 // GrassCook - cooked grass masks (docs/08-world-streaming.md, phase 5).
 //
-// A GrassLayer's mask (density, colour mix, height scale per texel: biome
+// A GrassLayer's mask (density, colour mix, height scale, wheel tracks per texel: biome
 // rules, slope, noise patches, exclusions, sub-biomes, environment maps) is
 // what its window bake spends its time on. Cooking stores it per 256 m
 // sector, on the same texel grid the bake samples (texel centres from the
@@ -36,12 +36,12 @@ class TerrainMaps;
 
 namespace grass_cook {
 /// Bump when the format or what the mask holds changes: every sector recooks.
-constexpr uint32_t kVersion = 1;
-/// One sector's mask: texels x texels, RGB (density, colour mix, height scale).
+constexpr uint32_t kVersion = 2;
+/// One sector's mask: texels x texels, RGBA (density, colour mix, height scale, cleared by fine shapes).
 struct Sector {
     uint64_t stamp = 0;        ///< What it was made from (GrassMaskCook::sectorStamp).
     int texels = 0;            ///< Texels per side.
-    std::vector<uint8_t> rgb;  ///< texels^2 x 3 bytes, rows along x, then z.
+    std::vector<uint8_t> rgba; ///< texels^2 x 4 bytes, rows along x, then z.
     /// Reads a sector file (nullopt if missing, unreadable or another version).
     static std::optional<Sector> read(const std::filesystem::path& file);
     /// Writes a sector file. False (and `error`) on failure.

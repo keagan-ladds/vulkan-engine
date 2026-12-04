@@ -96,7 +96,7 @@ the same GameObject:
   - `collision` gives each item a static box collider (from LOD0's bounds).
   - Everything rebuilds when the spline, the fields or the terrain change,
     live while you drag points in the editor.
-- **`TerrainSpline`** (world/TerrainSpline.hpp; Create > Spline > Road /
+- **`TerrainSpline`** (world/TerrainSpline.hpp; Create > Spline > Road / Two-track /
   Path): a road, track, path or riverbed. The terrain applies every road after
   its generator, stamps and brush edits, in scene order (later roads win where
   they cross):
@@ -109,6 +109,20 @@ the same GameObject:
   - `biome` paints a terrain biome under it (blending out over `biomeFalloff`).
   - `material` lays a surface mesh over it (UV u across, v along every
     `uvLength` m) for edges sharper than the terrain's 2 m samples.
+  - **Wheel tracks** (a two-track dirt road, grass down the middle): set
+    `tracks` (2) and the material is laid as that many ruts instead of one
+    surface: `trackSpacing` apart (1.7 m), `trackWidth` wide (0.45 m), each a
+    strip with a packed, darker floor `trackDepth` below soil pushed up at its
+    edges, the edges wandering in and out by `trackEdgeNoise` (`trackSeed`
+    picks the pattern). Add a FoliageExclusion with `spline`, `grass` and
+    `tracks` on (and a small `falloff`, ~0.12 m): it clears grass only in the
+    ruts, with the same ragged edges as the meshes, so grass keeps the crown
+    and the verges; keep a wider `foliage` exclusion for trees, and paint the
+    biome lightly (`biomeStrength` ~0.3). Ruts are narrower than grass mask
+    texels: the mask keeps how much of each texel they clear (its w), and
+    near the camera a fine detail texture (8 texels/m, 96 m square, rebaked
+    on a worker as the camera moves) draws them sharply. Savanna: the
+    "Two-track" east of the camp (`materials/tire_track.material`).
   - Editing a road re-shapes only the land around it, like a brush stroke:
     sample tiles, LOD meshes, colliders and nearby foliage / grass. Things
     standing on the ground (spline instancers) follow. Navmeshes don't:
@@ -118,7 +132,7 @@ the same GameObject:
 - **Keeping vegetation off the line:** `FoliageExclusion` with `spline` on is
   a corridor `width` metres wide (times each point's width factor) along the
   object's spline. `foliage` / `grass` choose what it clears (grass thins out
-  over `falloff`). The Fence preset clears trees 3 m wide and keeps the grass;
+  over `falloff`); `tracks` (on a road with wheel tracks) clears only its ruts. The Fence preset clears trees 3 m wide and keeps the grass;
   the Powerline preset clears a 14 m corridor of trees. Like every exclusion,
   moving it re-places only the vegetation around it.
 

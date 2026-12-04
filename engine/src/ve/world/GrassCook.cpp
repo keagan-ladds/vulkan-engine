@@ -29,7 +29,7 @@ bool Sector::write(const std::filesystem::path& file, const Sector& s, std::stri
     BinaryWriter w;
     w.put<uint64_t>(s.stamp);
     w.put<int32_t>(s.texels);
-    w.putVector(s.rgb);
+    w.putVector(s.rgba);
     return terrain_cook::writePacked(file, kMagic, kVersion, w.data(), error);
 }
 
@@ -41,8 +41,8 @@ std::optional<Sector> Sector::read(const std::filesystem::path& file)
     Sector s;
     s.stamp = r.get<uint64_t>();
     s.texels = r.get<int32_t>();
-    s.rgb = r.getVector<uint8_t>();
-    if (!r.ok() || s.texels <= 0 || s.texels > 4096 || s.rgb.size() != size_t(s.texels) * size_t(s.texels) * 3) return std::nullopt;
+    s.rgba = r.getVector<uint8_t>();
+    if (!r.ok() || s.texels <= 0 || s.texels > 4096 || s.rgba.size() != size_t(s.texels) * size_t(s.texels) * 4) return std::nullopt;
     return s;
 }
 
@@ -114,9 +114,9 @@ glm::vec4 GrassMaskCook::mask(glm::vec2 p) const
         const int ix = int(std::floor(u.x)), iz = int(std::floor(u.y));
         const int sx = floorDiv(ix, m_texels), sz = floorDiv(iz, m_texels);
         if (const auto s = current(sx, sz)) {
-            const size_t k = (size_t(iz - sz * m_texels) * size_t(m_texels) + size_t(ix - sx * m_texels)) * 3;
+            const size_t k = (size_t(iz - sz * m_texels) * size_t(m_texels) + size_t(ix - sx * m_texels)) * 4;
             ++m_cookedTexels;
-            return glm::vec4(float(s->rgb[k]), float(s->rgb[k + 1]), float(s->rgb[k + 2]), 0.0f) / 255.0f;
+            return glm::vec4(float(s->rgba[k]), float(s->rgba[k + 1]), float(s->rgba[k + 2]), float(s->rgba[k + 3])) / 255.0f;
         }
     }
     ++m_liveTexels;
@@ -136,14 +136,14 @@ bool GrassMaskCook::cookSector(int sx, int sz, std::string* error) const
         return false;
     }
     s.texels = m_texels;
-    s.rgb.resize(size_t(m_texels) * size_t(m_texels) * 3);
+    s.rgba.resize(size_t(m_texels) * size_t(m_texels) * 4);
     const glm::vec2 lo = m_in.origin + glm::vec2(float(sx * m_texels), float(sz * m_texels)) * m_in.texel;
     for (int z = 0; z < m_texels; ++z)
         for (int x = 0; x < m_texels; ++x) {
             // Texel centres, as the bake samples them; the bytes it would make.
             const glm::vec4 m = glm::clamp(m_in.live(lo + (glm::vec2(float(x), float(z)) + 0.5f) * m_in.texel), 0.0f, 1.0f);
-            const size_t k = (size_t(z) * size_t(m_texels) + size_t(x)) * 3;
-            for (int c = 0; c < 3; ++c) s.rgb[k + size_t(c)] = uint8_t(std::lround(m[c] * 255.0f));
+            const size_t k = (size_t(z) * size_t(m_texels) + size_t(x)) * 4;
+            for (int c = 0; c < 4; ++c) s.rgba[k + size_t(c)] = uint8_t(std::lround(m[c] * 255.0f));
         }
     const auto keep = std::make_shared<const grass_cook::Sector>(s);
     if (!m_in.cache->put(sx, sz, std::move(s), error)) return false;

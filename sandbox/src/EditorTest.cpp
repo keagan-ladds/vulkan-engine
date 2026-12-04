@@ -657,7 +657,7 @@ void EditorTest::update(float)
                         const glm::vec2 c = o + (glm::floor((p - o) / tx) + 0.5f) * tx;
                         const glm::vec4 a = glm::clamp(cook->mask(c), 0.0f, 1.0f), b = glm::clamp(cook->liveMask(c), 0.0f, 1.0f);
                         ++compared;
-                        for (int k = 0; k < 3; ++k) differ += std::lround(a[k] * 255.0f) != std::lround(b[k] * 255.0f) ? 1 : 0;
+                        for (int k = 0; k < 4; ++k) differ += std::lround(a[k] * 255.0f) != std::lround(b[k] * 255.0f) ? 1 : 0;
                     }
                 log("grass mask cook: wrote " + std::to_string(cooked) + " sectors in " + std::to_string(int(ms)) + " ms, " +
                     std::to_string(compared) + " texels compared, " + std::to_string(cook->texelsCooked() - before) + " read cooked, " +

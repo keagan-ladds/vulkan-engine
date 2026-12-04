@@ -25,8 +25,10 @@
 #include "ve/world/LodModel.hpp"
 #include "ve/world/Noise.hpp"
 #include "ve/world/Terrain.hpp"
+#include "ve/world/TerrainSpline.hpp"
 
 #include <algorithm>
+#include <cfloat>
 #include <cmath>
 #include <filesystem>
 #include <map>
@@ -113,6 +115,14 @@ FoliageExclusionShape FoliageExclusion::shape() const
         if (Spline* s = gameObject().getComponent<Spline>()) {
             e.path = s->path();
             e.halfWidth = std::max(width, 0.0f) * 0.5f;
+            if (tracks)
+                if (const auto* road = dynamic_cast<const TerrainSpline*>(&gameObject()); road && road->tracks > 0) {
+                    e.lanes = std::min(road->tracks, 8);
+                    e.laneSpacing = std::max(road->trackSpacing, 0.0f);
+                    e.halfWidth = std::max(road->trackWidth, 0.0f) * 0.5f;
+                    e.edgeNoise = std::max(road->trackEdgeNoise, 0.0f);
+                    e.edgeSeed = uint32_t(road->trackSeed);
+                }
             return e;
         }
     }
@@ -779,7 +789,7 @@ void GrassLayer::update(float dt)
                 m_terrainVersion = terrain->version();
                 auto td = terrain->data();
                 m_exclusions = exclusions();
-                m_pass->refresh([td](glm::vec2 p) { return td->height(p.x, p.y); }, makeMask(td, m_exclusions));
+                m_pass->refresh([td](glm::vec2 p) { return td->height(p.x, p.y); }, makeMask(td, m_exclusions), makeDetail(m_exclusions));
             } else {
                 m_dirty = true;
             }
@@ -797,7 +807,7 @@ void GrassLayer::update(float dt)
             if (current != m_exclusions) {
                 m_exclusions = std::move(current);
                 auto td = builtOn->data();
-                m_pass->refresh([td](glm::vec2 p) { return td->height(p.x, p.y); }, makeMask(td, m_exclusions));
+                m_pass->refresh([td](glm::vec2 p) { return td->height(p.x, p.y); }, makeMask(td, m_exclusions), makeDetail(m_exclusions));
                 m_sinceBuild = 0.0f;
             }
         }
@@ -924,6 +934,31 @@ std::function<glm::vec4(glm::vec2)> GrassLayer::makeMask(const std::shared_ptr<c
     };
     const Settings c{minGroundHeight, maxGroundHeight, biomeThreshold, maxSlope,      patchFrequency,
                      patchContrast,   patchOffset,     colorFrequency, heightFrequency, heightVariation};
+    // Fine exclusions (wheel tracks) are narrower than a texel: they go into
+    // w, as the fraction of the texel they clear (4 x 4 samples where one is
+    // near); the detail texture draws them sharply near the camera.
+    std::vector<Exclusion> fine;
+    std::erase_if(exclusions, [&](const Exclusion& e) {
+        if (e.shape.lanes <= 0) return false;
+        fine.push_back(e);
+        return true;
+    });
+    const float maskSize = float(td->res - 1) * td->cellSize;
+    const float texelSize = maskSize / float(uint32_t(std::clamp(maskSize * maskResolution, 16.0f, 4096.0f))); // (as rebuild() sizes the mask)
+    auto fineCleared = [fine, texelSize](glm::vec2 p) {
+        float near = FLT_MAX;
+        for (const Exclusion& e : fine) near = std::min(near, e.shape.distance(p) - e.falloff);
+        if (near > texelSize * 0.75f) return 0.0f;
+        float sum = 0.0f;
+        for (int j = 0; j < 4; ++j)
+            for (int i = 0; i < 4; ++i) {
+                const glm::vec2 q = p + (glm::vec2(float(i), float(j)) - 1.5f) * 0.25f * texelSize;
+                float keep = 1.0f;
+                for (const Exclusion& e : fine) keep *= glm::smoothstep(0.0f, e.falloff, e.shape.distance(q));
+                sum += 1.0f - keep;
+            }
+        return sum / 16.0f;
+    };
     auto live = [=](glm::vec2 p) {
         const float h = td->height(p.x, p.y);
         if (h < c.minGroundHeight || h > c.maxGroundHeight) return glm::vec4(0.0f);
@@ -944,7 +979,7 @@ std::function<glm::vec4(glm::vec2)> GrassLayer::makeMask(const std::shared_ptr<c
         const float colorMix = c.colorFrequency > 0.0f ? noise::fbm(p * c.colorFrequency, 3, 31 + s) : 0.5f;
         const float heightScale =
             c.heightFrequency > 0.0f ? glm::mix(1.0f - c.heightVariation, 1.0f, noise::fbm(p * c.heightFrequency, 2, 13 + s)) : 1.0f;
-        return glm::vec4(density, colorMix, heightScale * sub.y, 0.0f);
+        return glm::vec4(density, colorMix, heightScale * sub.y, fine.empty() ? 0.0f : fineCleared(p));
     };
     // Cooked sectors (GrassCook.hpp): the same bytes, without evaluating the rules.
     m_maskCook.reset();
@@ -970,15 +1005,16 @@ std::function<glm::vec4(glm::vec2)> GrassLayer::makeMask(const std::shared_ptr<c
         in.terrain = td;
         in.maps = maps;
         in.layerHash = terrain_cook::hashBytes(text.data(), text.size());
-        for (const Exclusion& e : exclusions) {
+        std::vector<Exclusion> all = exclusions;
+        all.insert(all.end(), fine.begin(), fine.end());
+        for (const Exclusion& e : all) {
             const glm::vec4 b = e.shape.bounds();
             const float f = std::max(e.falloff, 0.0f);
             const uint64_t eh = terrain_cook::hashBytes(&e.falloff, sizeof(float), e.shape.hash());
             in.exclusions.push_back({b + glm::vec4(-f, -f, f, f), eh});
         }
         in.origin = td->origin;
-        const float size = float(td->res - 1) * td->cellSize;
-        in.texel = size / float(uint32_t(std::clamp(size * maskResolution, 16.0f, 4096.0f))); // (as rebuild() sizes the mask)
+        in.texel = texelSize;
         in.live = live;
         in.read = engine().assets().cooking().useCooked;
         auto cook = std::make_shared<GrassMaskCook>(std::move(in));
@@ -988,6 +1024,52 @@ std::function<glm::vec4(glm::vec2)> GrassLayer::makeMask(const std::shared_ptr<c
         }
     }
     return live;
+}
+
+std::function<void(glm::vec2, float, uint32_t, uint8_t*)> GrassLayer::makeDetail(const std::vector<Exclusion>& exclusions)
+{
+    std::vector<Exclusion> fine;
+    for (const Exclusion& e : exclusions)
+        if (e.shape.lanes > 0 && e.shape.path && !e.shape.path->empty()) fine.push_back(e);
+    if (fine.empty()) return nullptr;
+    return [fine](glm::vec2 lo, float texel, uint32_t res, uint8_t* out) {
+        // Walk each track's lanes and mark the texels they could reach, then
+        // evaluate only those (a road crossing the window: thousands, not the
+        // window's hundreds of thousands).
+        const glm::vec2 hi = lo + glm::vec2(float(res) * texel);
+        std::vector<uint8_t> candidate(size_t(res) * res, 0);
+        for (const Exclusion& e : fine) {
+            const FoliageExclusionShape& sh = e.shape;
+            const glm::vec4 b = sh.bounds();
+            const float pad = e.falloff + texel;
+            if (b.x - pad > hi.x || b.z + pad < lo.x || b.y - pad > hi.y || b.w + pad < lo.y) continue;
+            const float reach = sh.halfWidth + std::abs(sh.edgeNoise) + e.falloff + texel;
+            const float step = texel * 0.5f, len = sh.path->length();
+            for (float d = 0.0f; d <= len; d += step) {
+                const SplinePath::Sample s = sh.path->at(d);
+                if (s.position.x < lo.x - 4.0f || s.position.x > hi.x + 4.0f || s.position.z < lo.y - 4.0f || s.position.z > hi.y + 4.0f) continue;
+                glm::vec2 dir(s.tangent.x, s.tangent.z);
+                dir = glm::length(dir) > 1e-4f ? glm::normalize(dir) : glm::vec2(1.0f, 0.0f);
+                const glm::vec2 right(-dir.y, dir.x);
+                for (int lane = 0; lane < sh.lanes; ++lane) {
+                    const float centre = FoliageExclusionShape::laneOffset(lane, sh.lanes, sh.laneSpacing);
+                    for (float a = -reach; a <= reach; a += step) {
+                        const glm::vec2 q = (glm::vec2(s.position.x, s.position.z) + right * (centre + a) - lo) / texel;
+                        const int x = int(std::floor(q.x)), z = int(std::floor(q.y));
+                        if (x >= 0 && z >= 0 && x < int(res) && z < int(res)) candidate[size_t(z) * res + size_t(x)] = 1;
+                    }
+                }
+            }
+        }
+        for (uint32_t z = 0; z < res; ++z)
+            for (uint32_t x = 0; x < res; ++x) {
+                if (!candidate[size_t(z) * res + x]) continue;
+                const glm::vec2 p = lo + (glm::vec2(float(x), float(z)) + 0.5f) * texel;
+                float keep = 1.0f;
+                for (const Exclusion& e : fine) keep *= glm::smoothstep(0.0f, e.falloff, e.shape.distance(p));
+                out[size_t(z) * res + x] = uint8_t(std::lround((1.0f - keep) * 255.0f));
+            }
+    };
 }
 
 void GrassLayer::rebuild()
@@ -1018,6 +1100,7 @@ void GrassLayer::rebuild()
 
     m_exclusions = exclusions();
     d.mask = makeMask(td, m_exclusions);
+    d.detail = makeDetail(m_exclusions);
     d.bladesPerClump = uint32_t(std::max(bladesPerClump, 1));
     d.clumpRadius = clumpRadius;
     d.castShadows = castShadows;
@@ -1304,6 +1387,8 @@ void registerVegetationTypes(TypeRegistry& r)
         t.field("falloff", &FoliageExclusion::falloff).range(0.0f, 100.0f).speed(0.05f).tooltip("grass thins out over this distance");
         t.field("foliage", &FoliageExclusion::foliage);
         t.field("grass", &FoliageExclusion::grass);
+        t.field("tracks", &FoliageExclusion::tracks)
+            .tooltip("spline on a TerrainSpline with tracks: clear only its wheel tracks (grass stays on the crown and verges)");
     });
     r.add<FoliageType>("FoliageType", [](TypeBuilder<FoliageType>& t) {
         t.category("World");

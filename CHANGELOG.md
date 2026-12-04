@@ -115,6 +115,15 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **Wheel tracks on roads** (two-track dirt roads): `TerrainSpline::tracks`,
+  `trackSpacing`, `trackWidth`, `trackDepth`, `trackEdgeNoise`, `trackSeed`
+  lay the material as ruts with sunken floors and ragged edges;
+  `FoliageExclusion::tracks` clears grass only in them (crown and verges
+  keep theirs). `FoliageExclusionShape` lanes (`lanes`, `laneSpacing`,
+  `edgeNoise`, `edgeSeed`, `laneEdge`, `laneOffset`). Grass: the mask's w is
+  how much of a texel fine shapes clear, and `GrassDesc::detail` /
+  `detailResolution` / `detailWindow` draw them sharply near the camera.
+  Savanna: a "Two-track" east of the camp.
 - **Cooked grass masks and navmesh tiles** (world cooking phase 5).
   `GrassCook.hpp`: a GrassLayer's mask is cooked per 256 m sector
   (`.vegrass`, stamped with its mask fields, terrain, maps and exclusions);
@@ -400,6 +409,9 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   `TerrainBiome`, `TerrainMaterial`.
 
 ### Fixed
+- Road surface meshes (`TerrainSpline::material`) faced down and were culled:
+  only the painted biome showed. They now face up (Savanna's dirt road shows
+  its surface).
 - Enum fields in data files (material `"mode"`, ...) read their names
   (`"Cutout"`, any case) as well as numbers; a name used to be ignored
   silently (the material stayed Opaque).

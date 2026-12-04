@@ -102,6 +102,11 @@ public:
     float falloff = 1.0f;          ///< grass thins out over this distance
     bool foliage = true;           ///< Keeps foliage out.
     bool grass = true;             ///< Keeps grass out.
+    /// spline, on a TerrainSpline with `tracks`: clear only its wheel tracks
+    /// (ruts, with the same ragged edges as its rut meshes) instead of the
+    /// whole corridor; grass stays on the crown between them and the verges.
+    /// `width` is unused then (the road's trackWidth is).
+    bool tracks = false;
 
     FoliageExclusionShape shape() const; ///< in the world, now
 };
@@ -311,6 +316,8 @@ private:
     };
     std::vector<Exclusion> exclusions() const; ///< the scene's active grass exclusions
     std::function<glm::vec4(glm::vec2)> makeMask(const std::shared_ptr<const TerrainData>& td, std::vector<Exclusion> exclusions) const;
+    /// GrassDesc::detail for the fine exclusions (wheel tracks) among `exclusions` (null: none).
+    static std::function<void(glm::vec2, float, uint32_t, uint8_t*)> makeDetail(const std::vector<Exclusion>& exclusions);
 
     GrassPass* m_pass = nullptr;
     std::string m_passName;

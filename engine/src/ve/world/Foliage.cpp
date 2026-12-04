@@ -92,6 +92,23 @@ float FoliageExclusionShape::distance(glm::vec2 p) const
         const glm::vec2 lo(path->boundsMin().x, path->boundsMin().z), hi(path->boundsMax().x, path->boundsMax().z);
         const float outside = glm::length(glm::max(glm::max(lo - p, p - hi), glm::vec2(0.0f)));
         if (outside > reach + kNear) return outside - reach;
+        if (lanes > 0) {
+            // Wheel tracks: the nearest lane's edge (ragged), measured across the path.
+            const float outer = laneOffset(lanes - 1, lanes, laneSpacing) + halfWidth + std::abs(edgeNoise);
+            const float laneOutside = outside - outer;
+            if (laneOutside > kNear) return laneOutside;
+            const auto c = path->closest({p.x, 0.0f, p.y}, outer + kNear, true);
+            if (!std::isfinite(c.separation)) return kNear;
+            float best = FLT_MAX;
+            for (int i = 0; i < lanes; ++i) {
+                const float across = c.side - laneOffset(i, lanes, laneSpacing);
+                const int edge = 2 * i + (across > 0.0f ? 1 : 0);
+                const float half = std::max(halfWidth + edgeNoise * laneEdge(c.distance, edge, edgeSeed), 0.0f);
+                best = std::min(best, std::abs(across) - half);
+            }
+            // (Past the path's ends: the distance beyond them too.)
+            return std::max(best, std::sqrt(std::max(c.separation * c.separation - c.side * c.side, 0.0f)));
+        }
         const auto c = path->closest({p.x, 0.0f, p.y}, reach + kNear, true);
         return std::isfinite(c.separation) ? c.separation - halfWidth * c.width : kNear;
     }
@@ -107,11 +124,18 @@ float FoliageExclusionShape::distance(glm::vec2 p) const
 glm::vec4 FoliageExclusionShape::bounds() const
 {
     if (path) {
-        const float r = halfWidth * path->maxWidth();
+        const float r = lanes > 0 ? laneOffset(lanes - 1, lanes, laneSpacing) + halfWidth + std::abs(edgeNoise) : halfWidth * path->maxWidth();
         return {path->boundsMin().x - r, path->boundsMin().z - r, path->boundsMax().x + r, path->boundsMax().z + r};
     }
     const float r = box ? glm::length(halfExtents) : radius;
     return {center.x - r, center.y - r, center.x + r, center.y + r};
+}
+
+float FoliageExclusionShape::laneEdge(float along, int edge, uint32_t seed)
+{
+    // Two octaves along the edge: wanders over a metre or two, with a little grit.
+    const float n = noise::fbm({along * 0.9f, float(edge) * 7.31f + 0.5f}, 3, 811u + seed * 92821u);
+    return std::clamp((n - 0.5f) * 3.0f, -1.0f, 1.0f); // (fbm stays near 0.5: stretched to use the range)
 }
 
 void FoliageSystem::addExclusion(glm::vec2 center, float radius)
@@ -742,6 +766,12 @@ uint64_t FoliageExclusionShape::hash() const
     h = hashOf(halfExtents, h);
     h = hashOf(yaw, h);
     h = hashOf(halfWidth, h);
+    if (lanes > 0) {
+        h = hashOf(lanes, h);
+        h = hashOf(laneSpacing, h);
+        h = hashOf(edgeNoise, h);
+        h = hashOf(edgeSeed, h);
+    }
     if (path && !path->empty()) {
         // The corridor's centre line, sampled (the path has no stable serial form here).
         const float len = path->length();
