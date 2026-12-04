@@ -37,6 +37,14 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   rebuilds Z and gives the same result for uncooked maps.
 
 ### Changed
+- **Road surfaces blend into the terrain.** `TerrainSpline::edgeFade` (1 m)
+  fades the surface mesh's vertex alpha to 0 beyond the road's edge (and the
+  ruts' outer edges); with a `Transparent` material and `vertexColorWeight` 1
+  it fades out instead of ending in a hard line. Road surfaces are now one
+  `MeshRenderer` (not an instance group), so transparent materials work. The
+  Savanna's dirt road and two-track use the "Camp" soil (new
+  `textures/ground/*_albedo_rgb.png`: the ground colours without the blend
+  height in alpha) instead of the sand texture.
 - GCC / Clang now warn about a local hiding another local (`-Wshadow=local`,
   `-Wshadow-uncaptured-local`), as MSVC's /W4 does (C4456): first-party code
   built with `ve_set_warnings` (games too) may see new warnings.

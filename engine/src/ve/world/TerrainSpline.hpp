@@ -27,7 +27,7 @@
 // do). Navmeshes aren't rebuilt by themselves: call NavMeshSurface::rebuild.
 // =============================================================================
 
-#include "ve/render/Instancing.hpp"
+#include "ve/render/Mesh.hpp"
 #include "ve/scene/GameObject.hpp"
 #include "ve/world/Terrain.hpp"
 
@@ -37,6 +37,7 @@
 namespace ve {
 
 class Material;
+class MeshRenderer;
 class SplinePath;
 class TypeRegistry;
 
@@ -52,12 +53,18 @@ public:
 
     // ---- Surface mesh (optional) ----
     /// A material file for a mesh laid over the road (empty = none: the
-    /// painted biome is the road). Its UVs: u across (0..1), v along.
+    /// painted biome is the road). Its UVs: u across (0..1 over the width;
+    /// beyond in the edge fade), v along.
     std::string material;
     float surfaceWidth = 0.0f;   ///< Mesh width (m; 0 = `width`), times each point's width factor.
     float uvLength = 4.0f;       ///< Metres of road per texture repeat along it.
     float surfaceLift = 0.04f;   ///< Mesh height above the ground (m): keeps it from flickering into the terrain.
     bool castShadows = false;    ///< The surface mesh casts shadows (usually not needed).
+    /// The surface fades out over this many metres beyond its width (and ruts
+    /// beyond their raised edges), into the painted ground under it. Needs a
+    /// material that blends: `"mode": "Transparent"` and `"vertexColorWeight": 1`
+    /// (the fade is the vertex alpha); opaque materials end sharply.
+    float edgeFade = 1.0f;
 
     // ---- Wheel tracks (optional): a two-track dirt road ----
     /// > 0: instead of one surface across the width, `material` is laid as
@@ -83,7 +90,9 @@ public:
 private:
     void buildSurface();
     void buildTracks(const SplinePath& path, const Terrain* terrain, std::shared_ptr<Material> mat); ///< tracks > 0
-    std::shared_ptr<InstanceGroup> m_surface;
+    /// Lays `mesh` (world space) with `mat` as this road's surface (our MeshRenderer).
+    void setSurface(MeshData mesh, std::shared_ptr<Material> mat, const char* suffix);
+    MeshRenderer* m_surface = nullptr; ///< ours (not saved), made on first use
     uint64_t m_splineVersion = 0;
     uint64_t m_terrainVersion = 0;
     bool m_dirty = true;

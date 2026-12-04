@@ -1,11 +1,22 @@
 {
   "version": 1,
-  "albedo": "textures/ground/sand_albedo.png",
-  "normal": "textures/ground/sand_normal.png",
-  "baseColor": [0.78, 0.6, 0.45, 1.0],
+  "mode": "Transparent",
+  "albedo": "textures/ground/soil_albedo_rgb.png",
+  "normal": "textures/ground/soil_normal.png",
+  "occlusion": "textures/ground/soil_ao.png",
+  "baseColor": [
+    1.75,
+    2.0,
+    2.4,
+    0.9
+  ],
   "roughness": 0.95,
   "metallic": 0.0,
-  "normalStrength": 0.8,
-  "uvScale": [1.25, 1.0],
-  "receiveDecals": true
+  "normalStrength": 1.0,
+  "vertexColorWeight": 1.0,
+  "receiveDecals": true,
+  "uvScale": [
+    1.667,
+    1.333
+  ]
 }

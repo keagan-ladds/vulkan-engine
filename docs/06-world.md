@@ -108,7 +108,16 @@ the same GameObject:
     raises it (a riverbed: negative, with a wide falloff).
   - `biome` paints a terrain biome under it (blending out over `biomeFalloff`).
   - `material` lays a surface mesh over it (UV u across, v along every
-    `uvLength` m) for edges sharper than the terrain's 2 m samples.
+    `uvLength` m) for edges sharper than the terrain's 2 m samples. Its
+    vertex colour alpha fades from 1 at the road's edge to 0 over `edgeFade`
+    m beyond it (and at the ruts' outer edges), so with a `Transparent`
+    material that has `vertexColorWeight` 1 the surface blends into the
+    terrain instead of ending in a hard line. Use a colour texture without
+    an alpha channel there: the ground textures keep their blend height in
+    A, which a transparent material would read as opacity (the generator
+    writes `textures/ground/<name>_albedo_rgb.png` copies for this). The
+    Savanna's road materials use the soil the "Camp" biome paints, with
+    `baseColor` above 1 to match its recoloured brightness.
   - **Wheel tracks** (a two-track dirt road, grass down the middle): set
     `tracks` (2) and the material is laid as that many ruts instead of one
     surface: `trackSpacing` apart (1.7 m), `trackWidth` wide (0.45 m), each a
@@ -118,7 +127,7 @@ the same GameObject:
     `tracks` on (and a small `falloff`, ~0.12 m): it clears grass only in the
     ruts, with the same ragged edges as the meshes, so grass keeps the crown
     and the verges; keep a wider `foliage` exclusion for trees, and paint the
-    biome lightly (`biomeStrength` ~0.3). Ruts are narrower than grass mask
+    biome lightly (`biomeStrength` ~0.3-0.45). Ruts are narrower than grass mask
     texels: the mask keeps how much of each texel they clear (its w), and
     near the camera a fine detail texture (8 texels/m, 96 m square, rebaked
     on a worker as the camera moves) draws them sharply. Savanna: the

@@ -5,6 +5,7 @@
 #include "ve/render/Material.hpp"
 #include "ve/render/Mesh.hpp"
 #include "ve/render/Renderer.hpp"
+#include "ve/scene/Components.hpp"
 #include "ve/scene/Reflection.hpp"
 #include "ve/scene/Scene.hpp"
 #include "ve/scene/SceneSerializer.hpp"
@@ -33,7 +34,7 @@ void TerrainSpline::start()
 
 void TerrainSpline::onDestroy()
 {
-    m_surface.reset();
+    m_surface = nullptr; // (the component goes with the object)
 }
 
 std::string TerrainSpline::terrainState()
@@ -43,7 +44,7 @@ std::string TerrainSpline::terrainState()
     if (const TypeInfo* t = TypeRegistry::get().find("TerrainSpline")) {
         Json fields = SceneSerializer::serializeFields(*t, this);
         // (Only the terrain's part: the surface mesh fields don't re-shape the land.)
-        for (const char* k : {"material", "surfaceWidth", "uvLength", "surfaceLift", "castShadows", "tracks", "trackSpacing", "trackWidth",
+        for (const char* k : {"material", "surfaceWidth", "uvLength", "surfaceLift", "castShadows", "edgeFade", "tracks", "trackSpacing", "trackWidth",
                               "trackDepth", "trackEdgeNoise", "trackSeed"})
             fields.erase(k);
         state += fields.dump();
@@ -78,7 +79,7 @@ void TerrainSpline::update(float)
 
 void TerrainSpline::buildSurface()
 {
-    m_surface.reset();
+    if (m_surface) m_surface->visible = false; // (until it's rebuilt below)
     Spline* spline = getComponent<Spline>();
     if (material.empty() || !spline) return;
     const auto path = spline->path();
@@ -96,7 +97,14 @@ void TerrainSpline::buildSurface()
         return;
     }
     const float w = surfaceWidth > 0.0f ? surfaceWidth : width;
-    constexpr int kColumns = 4;
+    // Columns across: the surface (u 0..1), plus a band either side where it
+    // fades out (vertex alpha 1 -> 0) over the painted ground (Transparent materials).
+    const float fade = std::max(edgeFade, 0.0f);
+    std::vector<std::pair<float, float>> columns; // (fraction of the half width, alpha); beyond +-1: fade band
+    if (fade > 0.0f) columns.push_back({-1.0f, 0.0f});
+    for (int c = 0; c <= 4; ++c) columns.push_back({float(c) / 2.0f - 1.0f, 1.0f});
+    if (fade > 0.0f) columns.push_back({1.0f, 0.0f});
+    const auto cols = uint32_t(columns.size());
     constexpr float kStep = 1.0f; // rows every metre: follows the terrain's 2 m samples
     MeshData mesh;
     const float len = path->length();
@@ -108,9 +116,10 @@ void TerrainSpline::buildSurface()
         dir = glm::length(dir) > 1e-4f ? glm::normalize(dir) : glm::vec3(1, 0, 0);
         const glm::vec3 right(-dir.z, 0.0f, dir.x);
         const float half = 0.5f * w * s.width;
-        for (int c = 0; c <= kColumns; ++c) {
-            const float u = float(c) / float(kColumns);
-            glm::vec3 p = s.position + right * ((u * 2.0f - 1.0f) * half);
+        for (uint32_t c = 0; c < cols; ++c) {
+            const auto [t, alpha] = columns[c];
+            const float a = t * half + (alpha == 0.0f ? (t < 0.0f ? -fade : fade) : 0.0f); // (fade columns: beyond the edge)
+            glm::vec3 p = s.position + right * a;
             glm::vec3 n(0, 1, 0);
             if (terrain && terrain->inBounds(p.x, p.z)) {
                 p.y = terrain->height(p.x, p.z);
@@ -121,23 +130,37 @@ void TerrainSpline::buildSurface()
             Vertex v;
             v.position = p + n * surfaceLift;
             v.normal = n;
-            v.uv = {u, d / std::max(uvLength, 0.01f)};
+            v.uv = {(a / std::max(half, 0.01f) + 1.0f) * 0.5f, d / std::max(uvLength, 0.01f)};
             v.tangent = glm::vec4(right, 1.0f);
+            v.color = glm::vec4(1.0f, 1.0f, 1.0f, alpha);
             mesh.vertices.push_back(v);
         }
     }
-    const uint32_t ring = kColumns + 1;
     for (uint32_t r = 0; r + 1 < uint32_t(rows); ++r)
-        for (uint32_t c = 0; c < uint32_t(kColumns); ++c) {
-            const uint32_t a = r * ring + c, b = a + 1, e = a + ring, f = e + 1;
+        for (uint32_t c = 0; c + 1 < cols; ++c) {
+            const uint32_t a = r * cols + c, b = a + 1, e = a + cols, f = e + 1;
             mesh.indices.insert(mesh.indices.end(), {a, b, e, b, f, e}); // counter-clockwise seen from above (front faces up)
         }
-    InstanceGroupDesc desc;
-    desc.name = name() + " surface";
-    desc.lods.push_back({Mesh::create(renderer(), mesh, {}, name() + " surface"), {mat}});
-    desc.castShadows = castShadows;
-    m_surface = renderer().createInstanceGroup(desc, 1);
-    m_surface->add(glm::mat4(1.0f));
+    setSurface(std::move(mesh), std::move(mat), " surface");
+}
+
+void TerrainSpline::setSurface(MeshData mesh, std::shared_ptr<Material> mat, const char* suffix)
+{
+    // A MeshRenderer of our own (not saved: we rebuild it), so blending
+    // materials work (instance groups are opaque only); the mesh is in world
+    // space, so into this object's.
+    const glm::mat4 toLocal = glm::inverse(transform().worldMatrix());
+    const glm::mat3 normalToLocal = glm::transpose(glm::inverse(glm::mat3(toLocal)));
+    for (Vertex& v : mesh.vertices) {
+        v.position = glm::vec3(toLocal * glm::vec4(v.position, 1.0f));
+        v.normal = glm::normalize(normalToLocal * v.normal);
+        v.tangent = glm::vec4(glm::normalize(glm::mat3(toLocal) * glm::vec3(v.tangent)), v.tangent.w);
+    }
+    if (!m_surface) m_surface = &addComponent<MeshRenderer>();
+    m_surface->mesh = Mesh::create(renderer(), mesh, {}, name() + suffix);
+    m_surface->materials = {std::move(mat)};
+    m_surface->castShadows = castShadows;
+    m_surface->visible = true;
 }
 
 void TerrainSpline::buildTracks(const SplinePath& path, const Terrain* terrain, std::shared_ptr<Material> mat)
@@ -195,7 +218,7 @@ void TerrainSpline::buildTracks(const SplinePath& path, const Terrain* terrain, 
                 v.normal = n;
                 v.uv = {float(c) / float(kCols - 1), d / std::max(uvLength, 0.01f)};
                 v.tangent = glm::vec4(right, 1.0f);
-                v.color = glm::vec4(glm::vec3(col.shade), 1.0f);
+                v.color = glm::vec4(glm::vec3(col.shade), col.outer ? 0.0f : 1.0f); // (fades into the ground: Transparent materials)
                 mesh.vertices.push_back(v);
             }
         }
@@ -214,12 +237,7 @@ void TerrainSpline::buildTracks(const SplinePath& path, const Terrain* terrain, 
                 mesh.indices.insert(mesh.indices.end(), {a, b, e, b, f, e});
             }
     }
-    InstanceGroupDesc desc;
-    desc.name = name() + " tracks";
-    desc.lods.push_back({Mesh::create(renderer(), mesh, {}, name() + " tracks"), {std::move(mat)}});
-    desc.castShadows = castShadows;
-    m_surface = renderer().createInstanceGroup(desc, 1);
-    m_surface->add(glm::mat4(1.0f));
+    setSurface(std::move(mesh), std::move(mat), " tracks");
 }
 
 void registerTerrainSplineTypes(TypeRegistry& r)
@@ -240,6 +258,8 @@ void registerTerrainSplineTypes(TypeRegistry& r)
         t.field("uvLength", &TerrainSpline::uvLength).range(0.01f, 1000.0f).speed(0.05f).tooltip("metres per texture repeat along");
         t.field("surfaceLift", &TerrainSpline::surfaceLift).range(0.0f, 1.0f).speed(0.005f);
         t.field("castShadows", &TerrainSpline::castShadows);
+        t.field("edgeFade", &TerrainSpline::edgeFade).range(0.0f, 20.0f).speed(0.05f)
+            .tooltip("the surface fades into the ground over this beyond its width (m; Transparent material with vertexColorWeight 1)");
         t.field("tracks", &TerrainSpline::tracks).range(0.0f, 8.0f)
             .tooltip("> 0: the material is laid as this many ruts (2 = a two-track) instead of one surface");
         t.field("trackSpacing", &TerrainSpline::trackSpacing).range(0.0f, 10.0f).speed(0.01f).tooltip("rut centre to centre (m)");

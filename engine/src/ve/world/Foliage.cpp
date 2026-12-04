@@ -106,8 +106,10 @@ float FoliageExclusionShape::distance(glm::vec2 p) const
                 const float half = std::max(halfWidth + edgeNoise * laneEdge(c.distance, edge, edgeSeed), 0.0f);
                 best = std::min(best, std::abs(across) - half);
             }
-            // (Past the path's ends: the distance beyond them too.)
-            return std::max(best, std::sqrt(std::max(c.separation * c.separation - c.side * c.side, 0.0f)));
+            // Past an open path's ends: the distance beyond them too (elsewhere
+            // separation and side differ only by the tangent's smoothing).
+            const bool atEnd = !path->closed() && (c.distance <= 1e-3f || c.distance >= path->length() - 1e-3f);
+            return atEnd ? std::max(best, std::sqrt(std::max(c.separation * c.separation - c.side * c.side, 0.0f))) : best;
         }
         const auto c = path->closest({p.x, 0.0f, p.y}, reach + kNear, true);
         return std::isfinite(c.separation) ? c.separation - halfWidth * c.width : kNear;

@@ -3662,7 +3662,7 @@
         "falloff": 4.0,
         "smoothing": 20.0,
         "biome": "Camp",
-        "biomeStrength": 0.3,
+        "biomeStrength": 0.45,
         "biomeFalloff": 1.0,
         "material": "materials/tire_track.material",
         "uvLength": 3.0,
