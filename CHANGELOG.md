@@ -123,6 +123,15 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **Far looks** (world cooking phase 6): `FoliageRules::farDistance` /
+  `farMaxInstances` draw a foliage layer on beyond its `viewDistance` from
+  per-sector far lists (last LOD only, no colliders; hidden per cell while
+  the near cell is loaded), and `Streaming::farDistance` draws an unloaded
+  streamed object's meshes as a far proxy (`WorldStreamer::proxyOf`,
+  `WorldStreamerStats::proxies`). `FoliageStats` has `farSectors`,
+  `farInstances`, `farPending`; `FoliageSystem::farListErrors()` for tests.
+  Savanna's big trees use far lists (cells to 600-800 m, far lists to
+  2-3 km); its outposts have far proxies.
 - **Wheel tracks on roads** (two-track dirt roads): `TerrainSpline::tracks`,
   `trackSpacing`, `trackWidth`, `trackDepth`, `trackEdgeNoise`, `trackSeed`
   lay the material as ruts with sunken floors and ragged edges;

@@ -581,7 +581,7 @@ void Foliage::rebuild()
         if (fields.is_object())
             for (const char* k : {"mesh", "library", "lodThresholds", "autoLods", "impostor", "lodMode", "lodDistances", "collision",
                                   "colliderSize", "colliderUserValue", "colliderSurface", "viewDistance", "shadowDistance", "castShadows",
-                                  "colliderDistance", "maxInstances", "states", "promoteDistance", "promoteType"})
+                                  "colliderDistance", "maxInstances", "farDistance", "farMaxInstances", "states", "promoteDistance", "promoteType"})
                 fields.erase(k);
         const std::string placement = layerName + "|" + std::to_string(l.seed) + "|" + std::to_string(l.variants.size()) + "|" + fields.dump();
         const uint64_t layerHash = terrain_cook::hashBytes(placement.data(), placement.size());
@@ -1427,6 +1427,9 @@ void registerVegetationTypes(TypeRegistry& r)
         t.field("castShadows", &FoliageType::castShadows);
         t.field("colliderDistance", &FoliageType::colliderDistance).range(0.0f, 10000.0f);
         t.field("maxInstances", &FoliageType::maxInstances).range(0.0f, 1e7f);
+        t.field("farDistance", &FoliageType::farDistance).range(0.0f, 100000.0f)
+            .tooltip("> viewDistance: drawn on to here (m) as impostors from per-sector far lists (no colliders); 0 = off");
+        t.field("farMaxInstances", &FoliageType::farMaxInstances).range(0.0f, 1e7f).tooltip("0 = estimate");
         t.field("seed", &FoliageType::seed).tooltip("0 = from the object name");
         t.field("states", &FoliageType::states).tooltip("extra looks: 'Stump = library name; Picked = model.glb'");
         t.field("promoteDistance", &FoliageType::promoteDistance).range(0.0f, 200.0f)

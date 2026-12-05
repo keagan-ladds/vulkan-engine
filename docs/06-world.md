@@ -270,6 +270,23 @@ the land around it.
   game registers (it must register them before `cookToolMain`). Savanna: 13
   layers, 17 MB; the 8 km test world 68 MB, cooked with its terrain in 3 s
   (Release). A cooked cell loads in ~0.002-0.08 ms instead of 0.07-0.33 ms.
+- **Far lists** (world cooking phase 6): big trees and rock formations are
+  seen kilometres away, but only need their impostor there. A layer with
+  `farDistance` > `viewDistance` keeps its near cells (all LODs, colliders,
+  states, promotion) within `viewDistance` and draws on out to
+  `farDistance` from far lists: one per (layer, 256 m sector), the sector's
+  cells read from the cooked file (or placed live), each instance drawn with
+  the layer's last LOD only, no shadows past `shadowDistance`, no colliders.
+  A far instance hides while its near cell is loaded and comes back when that
+  unloads, so the two never draw the same tree and leave no gap; instances
+  whose state changed (chopped) aren't drawn far. Sectors wholly inside the
+  near disc aren't loaded. Far lists stream after near cells, under the same
+  instance budget; `farMaxInstances` sizes their groups (0 = estimate). F1 >
+  Foliage shows them per layer. Savanna: the eight tree / boulder layers
+  that used 2.5-3 km view distances now load cells to 600-800 m and far lists
+  to 2-3 km. From the camp at 80 m height: 23k near instances in 4k cells +
+  92k far ones in 1.9k sector lists, instead of 96k instances in 31k cells
+  (and the Fever trees no longer overflow); the picture is the same.
   Code-built FoliageSystems can cook too (`FoliageSystem::setCooking`).
 - **Cooked grass masks** (`GrassCook.hpp`, phase 5). A GrassLayer's mask
   (density, colour mix, height per texel: biome rules, slope, noise
@@ -332,6 +349,16 @@ the land around it.
   exclusions on always-loaded objects (a streamed exclusion would re-place
   foliage each time it streams): Savanna's outposts have their clearing on a
   child of the Terrain and stream only the props.
+  **Far proxies**: with `Streaming::farDistance` (> 0) an unloaded object is
+  still seen from afar: when it unloads, its plain MeshRenderers (mesh,
+  materials, world matrix) are kept with the record, and while a focus is
+  within `farDistance` a non-persistent "<name> (far)" object draws them
+  (static, so GPU-batched; no shadows, colliders, behaviour, lights or
+  skinned meshes). A save game's streamed-out objects get theirs from the
+  freshly loaded copy, kept a few frames (behind the loading screen) until
+  its meshes exist. Savanna's outposts: `farDistance` 1500 m (the
+  `SAVANNA_STREAMTEST` run checks the proxy from the camp, that it goes when
+  the outpost loads, and that it's back after loading a save).
 - **The 8 km test world.** `python3 tools/make_test_heightmap.py` writes
   `sandbox/assets/terrain/bigworld.r16` (4097², 32 MB, not in git: plains in
   the middle, ridged mountains towards the edges, a river valley);

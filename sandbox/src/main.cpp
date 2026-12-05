@@ -315,7 +315,7 @@ public:
         if (ve::Camera* cam = scene().mainCamera()) cam->farPlane = 14000.0f; // (kilometres of view)
         auto* foliage = scene().findFirst<ve::Foliage>();
         const ve::FoliageSystem* sys = foliage ? foliage->system() : nullptr;
-        const bool settled = terrain->loadProgress() >= 0.999f && (!sys || sys->stats().pending == 0);
+        const bool settled = terrain->loadProgress() >= 0.999f && (!sys || (sys->stats().pending == 0 && sys->stats().farPending == 0));
         if (m_state == 0 && ((settled && m_t > 2.5f) || m_t > 60.0f)) {
             if (!settled)
                 ve::log::warn("[tour] {}: still streaming after 60 s (terrain {:.3f}, foliage cells pending {})", views()[size_t(m_view)].name,
@@ -406,6 +406,7 @@ private:
                 line += "; foliage " + std::to_string(st.instances) + " instances in " + std::to_string(st.cells) + " cells, loaded " +
                         std::to_string(st.cellsFromCooked) + " cooked / " + std::to_string(st.cellsGenerated) + " placed live, " +
                         std::to_string(st.generateMs).substr(0, 5) + " ms per cell";
+                if (st.farSectors) line += ", far lists " + std::to_string(st.farInstances) + " instances in " + std::to_string(st.farSectors) + " sectors";
             }
         if (const auto* w = ve::WorldStreamer::find(scene())) {
             const ve::WorldStreamerStats& st = w->stats();

@@ -23,6 +23,17 @@ namespace ve {
 
 namespace {
 
+constexpr float kSectorSize = 256.0f;   // far lists: world-aligned sectors (as the cook's)
+constexpr float kSectorReach = 362.0f;  // a sector's diagonal (m)
+
+// Near groups: with a far list, the loaded cells are the cull (a cell kept
+// past viewDistance by the unload margin hides its far instances, so it must
+// draw); without one, viewDistance.
+float nearCull(const FoliageRules& d)
+{
+    return d.farDistance > d.viewDistance ? FLT_MAX : d.viewDistance;
+}
+
 using noise::hash4;
 float unit(uint32_t h) { return noise::unitFloat(h); }
 
@@ -182,9 +193,30 @@ void FoliageSystem::ensureGroups(LayerData& layer)
         g.name = d.name;
         g.lods = chain;
         g.castShadows = d.castShadows;
-        g.cullDistance = d.viewDistance;
+        g.cullDistance = nearCull(d);
         g.shadowDistance = d.shadowDistance;
         layer.groups[0].push_back(renderer().createInstanceGroup(g, perVariant));
+    }
+    if (d.farDistance <= d.viewDistance) return;
+    uint32_t far = d.farMaxInstances;
+    if (far == 0) {
+        // The ring between the near cells and the far edge (+ a sector's reach), at full density, capped.
+        const double r0 = d.viewDistance * 0.75, r1 = d.farDistance * m_settings.unloadMargin + kSectorReach;
+        const double perArea = std::clamp(double(d.probability), 0.0, 1.0) / (double(d.spacing) * d.spacing);
+        far = static_cast<uint32_t>(std::min(std::numbers::pi * (r1 * r1 - r0 * r0) * perArea, 60000.0));
+    }
+    const uint32_t farPerVariant = far / uint32_t(d.variants.size()) + far / uint32_t(d.variants.size()) / 4 + 64;
+    for (const auto& chain : d.variants) {
+        InstanceGroupDesc g;
+        g.name = d.name + " (far)";
+        InstanceLod last = chain.back();
+        last.screenSize = 0.0f;
+        last.maxDistance = FLT_MAX;
+        g.lods = {last};
+        g.castShadows = d.castShadows && d.shadowDistance > d.viewDistance;
+        g.cullDistance = d.farDistance;
+        g.shadowDistance = d.shadowDistance;
+        layer.farGroups.push_back(renderer().createInstanceGroup(g, farPerVariant));
     }
 }
 
@@ -203,7 +235,7 @@ InstanceGroup* FoliageSystem::groupFor(LayerData& layer, uint32_t state, uint32_
             g.name = layer.desc.name + " (" + layer.desc.states[state - 1].name + ")";
             g.lods = chain;
             g.castShadows = layer.desc.castShadows;
-            g.cullDistance = layer.desc.viewDistance;
+            g.cullDistance = nearCull(layer.desc);
             g.shadowDistance = layer.desc.shadowDistance;
             groups.push_back(renderer().createInstanceGroup(g, cap));
         }
@@ -427,8 +459,23 @@ void FoliageSystem::replaceCells(glm::vec4 area)
         const glm::vec2 lo(float(c.cx) * cs, float(c.cz) * cs);
         const bool near = lo.x - margin <= area.z && lo.x + cs + margin >= area.x && lo.y - margin <= area.w && lo.y + cs + margin >= area.y;
         if (near || c.state == CellState::Queued) {
+            const Cell gone = {c.layer, c.cx, c.cz, 0};
             unload(c);
             it = m_cells.erase(it);
+            setFarCell(gone.layer, gone.cx, gone.cz, false);
+        } else {
+            ++it;
+        }
+    }
+    // Far lists over the area are placed again too (and queued ones: their jobs are gone).
+    for (auto it = m_far.begin(); it != m_far.end();) {
+        FarSector& f = it->second;
+        const glm::vec2 lo(float(f.sx) * kSectorSize, float(f.sz) * kSectorSize);
+        const bool near = lo.x - margin <= area.z && lo.x + kSectorSize + margin >= area.x && lo.y - margin <= area.w &&
+                          lo.y + kSectorSize + margin >= area.y;
+        if (near || f.state == CellState::Queued) {
+            unloadFar(f);
+            it = m_far.erase(it);
         } else {
             ++it;
         }
@@ -461,11 +508,12 @@ void FoliageSystem::drain(const std::atomic<bool>& cancelled)
             m_jobs.pop_back();
         }
         const auto t0 = std::chrono::steady_clock::now();
-        std::vector<Instance> instances = cellInstances(job.layer, job.cx, job.cz);
+        std::vector<FarRange> ranges;
+        std::vector<Instance> instances = job.far ? farInstances(job.layer, job.cx, job.cz, &ranges) : cellInstances(job.layer, job.cx, job.cz);
         const float ms = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count();
         {
             std::lock_guard lock(m_mutex);
-            m_results.push_back({job.key, job.ticket, std::move(instances), ms});
+            m_results.push_back({job.key, job.ticket, std::move(instances), ms, job.far, std::move(ranges)});
         }
         // Other systems' jobs are waiting: give the worker back (update() submits again).
         if (jobs::yieldSuggested()) return;
@@ -485,8 +533,173 @@ size_t FoliageSystem::applyInstances(Cell& cell, size_t budget)
         showInstance(cell, i);
         ++added;
     }
-    if (cell.applied == cell.instances.size()) cell.state = CellState::Loaded;
+    if (cell.applied == cell.instances.size() && cell.state != CellState::Loaded) {
+        cell.state = CellState::Loaded;
+        setFarCell(cell.layer, cell.cx, cell.cz, true); // drawn near now: its far instances hide
+    }
     return added;
+}
+
+// -----------------------------------------------------------------------------
+// Far lists (FoliageRules::farDistance)
+// -----------------------------------------------------------------------------
+
+float FoliageSystem::sectorDistance(int sx, int sz, glm::vec2 p, bool farthest) const
+{
+    const glm::vec2 lo(float(sx) * kSectorSize, float(sz) * kSectorSize), hi = lo + kSectorSize;
+    if (farthest) return glm::length(glm::max(glm::abs(p - lo), glm::abs(p - hi)));
+    return glm::length(glm::max(glm::max(lo - p, p - hi), glm::vec2(0.0f)));
+}
+
+std::vector<FoliageSystem::Instance> FoliageSystem::farInstances(uint32_t layer, int sx, int sz, std::vector<FarRange>* ranges) const
+{
+    // The sector's cells, as the cook groups them (cooked: read; else placed).
+    std::vector<Instance> out;
+    const glm::ivec4 cells = sectorCells(sx, sz);
+    for (int cz = cells.y; cz <= cells.w; ++cz) {
+        for (int cx = cells.x; cx <= cells.z; ++cx) {
+            if (!cellInBounds(cx, cz)) continue;
+            std::vector<Instance> in = cellInstances(layer, cx, cz);
+            if (in.empty()) continue;
+            ranges->push_back({cx, cz, uint32_t(out.size()), uint32_t(out.size() + in.size())});
+            out.insert(out.end(), in.begin(), in.end());
+        }
+    }
+    return out;
+}
+
+FoliageSystem::FarSector* FoliageSystem::farSectorOf(uint32_t layer, int cx, int cz)
+{
+    if (m_far.empty()) return nullptr;
+    // A cell belongs to the sector holding its centre (sectorCells).
+    const float cs = m_settings.cellSize;
+    const int sx = int(std::floor((float(cx) + 0.5f) * cs / kSectorSize)), sz = int(std::floor((float(cz) + 0.5f) * cs / kSectorSize));
+    const auto it = m_far.find(cellKey(layer, sx, sz));
+    return it != m_far.end() ? &it->second : nullptr;
+}
+
+bool FoliageSystem::nearCovers(uint32_t layer, int cx, int cz) const
+{
+    const auto it = m_cells.find(cellKey(layer, cx, cz));
+    return it != m_cells.end() && it->second.state == CellState::Loaded;
+}
+
+void FoliageSystem::showFar(FarSector& far, size_t i)
+{
+    if (far.handles[i] != InstanceGroup::kInvalid) return;
+    const Instance& inst = far.instances[i];
+    // Changed instances (chopped, removed...) aren't drawn far.
+    if (m_overrides.count(FoliageInstanceId{far.layer, inst.gx, inst.gz}.packed())) return;
+    LayerData& layer = m_layers[far.layer];
+    const int index = int(inst.variant % layer.farGroups.size());
+    InstanceGroup& g = *layer.farGroups[size_t(index)];
+    if (g.count() >= g.capacity()) {
+        ++m_stats.dropped;
+        if (layer.farWarned++ == 0)
+            log::warn("Foliage layer '{}': far list full ({} per variant); raise farMaxInstances", layer.desc.name, g.capacity());
+        return;
+    }
+    const glm::mat4 m = glm::translate(glm::mat4(1.0f), inst.position) * glm::mat4_cast(inst.rotation) *
+                        glm::scale(glm::mat4(1.0f), glm::vec3(inst.scale));
+    far.handles[i] = g.add(m, inst.custom);
+    far.groups[i] = index;
+}
+
+void FoliageSystem::hideFar(FarSector& far, size_t i)
+{
+    if (far.handles[i] == InstanceGroup::kInvalid) return;
+    m_layers[far.layer].farGroups[size_t(far.groups[i])]->remove(far.handles[i]);
+    far.handles[i] = InstanceGroup::kInvalid;
+    far.groups[i] = -1;
+}
+
+void FoliageSystem::setFarCell(uint32_t layer, int cx, int cz, bool covered)
+{
+    FarSector* far = farSectorOf(layer, cx, cz);
+    if (!far) return;
+    for (size_t r = 0; r < far->appliedRanges; ++r) {
+        const FarRange& range = far->ranges[r];
+        if (range.cx != cx || range.cz != cz) continue;
+        for (uint32_t i = range.begin; i < range.end; ++i) {
+            if (covered) hideFar(*far, i);
+            else showFar(*far, i);
+        }
+        return;
+    }
+}
+
+size_t FoliageSystem::applyFar(FarSector& far, size_t budget)
+{
+    size_t added = 0;
+    far.handles.resize(far.instances.size(), InstanceGroup::kInvalid);
+    far.groups.resize(far.instances.size(), -1);
+    while (far.appliedRanges < far.ranges.size() && added < budget) {
+        const FarRange& range = far.ranges[far.appliedRanges++];
+        if (nearCovers(far.layer, range.cx, range.cz)) continue; // drawn near
+        for (uint32_t i = range.begin; i < range.end; ++i) showFar(far, i);
+        added += range.end - range.begin;
+    }
+    if (far.appliedRanges == far.ranges.size()) far.state = CellState::Loaded;
+    return added;
+}
+
+glm::uvec2 FoliageSystem::farListErrors() const
+{
+    glm::uvec2 errors(0u);
+    for (const auto& [key, far] : m_far) {
+        if (far.state != CellState::Loaded) continue;
+        for (const FarRange& range : far.ranges) {
+            const bool covered = nearCovers(far.layer, range.cx, range.cz);
+            for (uint32_t i = range.begin; i < range.end; ++i) {
+                const bool drawn = far.handles[i] != InstanceGroup::kInvalid;
+                const Instance& inst = far.instances[i];
+                const bool changed = m_overrides.count(FoliageInstanceId{far.layer, inst.gx, inst.gz}.packed()) != 0;
+                if (covered && drawn) ++errors.x;
+                if (!covered && !drawn && !changed) ++errors.y;
+            }
+        }
+    }
+    return errors;
+}
+
+void FoliageSystem::unloadFar(FarSector& far)
+{
+    for (size_t i = 0; i < far.handles.size(); ++i) hideFar(far, i);
+}
+
+void FoliageSystem::updateFar(glm::vec2 viewer, std::vector<Job>& newJobs, bool& unloaded)
+{
+    // A layer's far lists cover the sectors reaching into [viewDistance, farDistance]:
+    // sectors wholly inside the near cells' disc aren't needed (and go).
+    for (auto it = m_far.begin(); it != m_far.end();) {
+        const FarSector& f = it->second;
+        const FoliageLayer& L = m_layers[f.layer].desc;
+        if (sectorDistance(f.sx, f.sz, viewer) > L.farDistance * m_settings.unloadMargin ||
+            sectorDistance(f.sx, f.sz, viewer, true) < L.viewDistance * 0.7f) {
+            unloadFar(it->second);
+            it = m_far.erase(it);
+            unloaded = true;
+        } else {
+            ++it;
+        }
+    }
+    const glm::ivec4 bounds = sectorRange();
+    for (uint32_t li = 0; li < m_layers.size(); ++li) {
+        const FoliageLayer& L = m_layers[li].desc;
+        if (L.farDistance <= L.viewDistance || m_layers[li].farGroups.empty()) continue;
+        const int r = int(std::ceil(L.farDistance / kSectorSize)) + 1;
+        const int vx = int(std::floor(viewer.x / kSectorSize)), vz = int(std::floor(viewer.y / kSectorSize));
+        for (int sz = std::max(vz - r, bounds.y); sz <= std::min(vz + r, bounds.w); ++sz) {
+            for (int sx = std::max(vx - r, bounds.x); sx <= std::min(vx + r, bounds.z); ++sx) {
+                if (sectorDistance(sx, sz, viewer) > L.farDistance || sectorDistance(sx, sz, viewer, true) < L.viewDistance * 0.8f) continue;
+                const uint64_t key = cellKey(li, sx, sz);
+                if (m_far.count(key)) continue;
+                const uint32_t ticket = m_nextTicket++;
+                m_far.emplace(key, FarSector{li, sx, sz, ticket});
+                newJobs.push_back({key, ticket, li, sx, sz, 0.0f, true});
+            }
+        }
+    }
 }
 
 void FoliageSystem::showInstance(Cell& cell, size_t i)
@@ -631,8 +844,10 @@ void FoliageSystem::update(float dt)
     for (auto it = rescan ? m_cells.begin() : m_cells.end(); it != m_cells.end();) {
         const FoliageLayer& L = m_layers[it->second.layer].desc;
         if (cellDistance(it->second.cx, it->second.cz, viewer) > L.viewDistance * m_settings.unloadMargin) {
+            const Cell gone = {it->second.layer, it->second.cx, it->second.cz, 0};
             unload(it->second);
             it = m_cells.erase(it);
+            setFarCell(gone.layer, gone.cx, gone.cz, false); // drawn far again
             unloaded = true;
         } else {
             ++it;
@@ -657,6 +872,7 @@ void FoliageSystem::update(float dt)
             }
         }
     }
+    if (rescan) updateFar(viewer, newJobs, unloaded);
 
     // 3. Hand jobs to the worker, take its results.
     std::vector<Result> results;
@@ -665,6 +881,10 @@ void FoliageSystem::update(float dt)
         // Drop queued jobs whose cell was unloaded meanwhile.
         if (unloaded) {
             std::erase_if(m_jobs, [&](const Job& j) {
+                if (j.far) {
+                    auto it = m_far.find(j.key);
+                    return it == m_far.end() || it->second.ticket != j.ticket;
+                }
                 auto it = m_cells.find(j.key);
                 return it == m_cells.end() || it->second.ticket != j.ticket;
             });
@@ -673,7 +893,8 @@ void FoliageSystem::update(float dt)
         // Keep the queue sorted farthest-first, so workers just pop the nearest
         // from the back. Re-sorted only when jobs arrive or the viewer moved.
         if (rescan || !newJobs.empty()) {
-            for (Job& j : m_jobs) j.distance = cellDistance(j.cx, j.cz, viewer);
+            // (Far lists after every near cell: those are what's close.)
+            for (Job& j : m_jobs) j.distance = j.far ? 1e7f + sectorDistance(j.cx, j.cz, viewer) : cellDistance(j.cx, j.cz, viewer);
             std::sort(m_jobs.begin(), m_jobs.end(), [](const Job& a, const Job& b) { return a.distance > b.distance; });
         }
         results.swap(m_results);
@@ -686,6 +907,15 @@ void FoliageSystem::update(float dt)
         m_drains.topUp(std::min<size_t>(jobs::workerCount(), m_stats.pending), [this](const std::atomic<bool>& c) { drain(c); });
     }
     for (Result& r : results) {
+        if (r.far) {
+            auto it = m_far.find(r.key);
+            if (it == m_far.end() || it->second.ticket != r.ticket) continue; // stale
+            it->second.instances = std::move(r.instances);
+            it->second.ranges = std::move(r.ranges);
+            it->second.state = CellState::Ready;
+            m_readyWaiting = true;
+            continue;
+        }
         m_stats.generateMs = m_stats.generateMs * 0.95f + r.ms * 0.05f;
         auto it = m_cells.find(r.key);
         if (it == m_cells.end() || it->second.ticket != r.ticket) continue; // stale
@@ -710,7 +940,31 @@ void FoliageSystem::update(float dt)
         budget -= applyInstances(*cell, budget);
     }
     const bool applied = budget < m_settings.instancesPerFrame;
-    m_readyWaiting = !ready.empty() && budget == 0;
+    bool farWaiting = false;
+    if (m_readyWaiting) {
+        // Then far lists (what's left of the budget), nearest first.
+        std::vector<FarSector*> farReady;
+        for (auto& [key, far] : m_far)
+            if (far.state == CellState::Ready) farReady.push_back(&far);
+        std::sort(farReady.begin(), farReady.end(), [&](const FarSector* a, const FarSector* b) {
+            return sectorDistance(a->sx, a->sz, viewer) < sectorDistance(b->sx, b->sz, viewer);
+        });
+        for (FarSector* far : farReady) {
+            if (budget == 0) break;
+            budget -= std::min(budget, applyFar(*far, budget));
+        }
+        farWaiting = !farReady.empty() && budget == 0;
+    }
+    m_readyWaiting = (!ready.empty() && budget == 0) || farWaiting;
+    if (rescan || applied || farWaiting || m_stats.farPending) {
+        m_stats.farSectors = static_cast<uint32_t>(m_far.size());
+        m_stats.farPending = static_cast<uint32_t>(
+            std::count_if(m_far.begin(), m_far.end(), [](const auto& f) { return f.second.state != CellState::Loaded; }));
+        uint32_t far = 0;
+        for (const LayerData& layer : m_layers)
+            for (const auto& g : layer.farGroups) far += g->count();
+        m_stats.farInstances = far;
+    }
     updatePromotion(focus);
 
     // 5. Colliders near the focus (budgeted); dropped with some hysteresis.
@@ -1148,6 +1402,21 @@ void FoliageSystem::setState(FoliageInstanceId id, uint32_t newState)
         }
     }
 
+    // Its far copy, if a far list has it: changed instances aren't drawn far.
+    if (FarSector* far = farSectorOf(id.layer, cellOf(id.layer, id.gx), cellOf(id.layer, id.gz))) {
+        const int cx = cellOf(id.layer, id.gx), cz = cellOf(id.layer, id.gz);
+        for (size_t r = 0; r < far->appliedRanges; ++r) {
+            const FarRange& range = far->ranges[r];
+            if (range.cx != cx || range.cz != cz) continue;
+            for (uint32_t k = range.begin; k < range.end; ++k) {
+                if (far->instances[k].gx != id.gx || far->instances[k].gz != id.gz) continue;
+                if (newState != 0) hideFar(*far, k);
+                else if (!nearCovers(id.layer, cx, cz)) showFar(*far, k);
+            }
+            break;
+        }
+    }
+
     size_t i;
     Cell* cell = loadedCell(id, &i);
     if (!cell || cell->slots[i].state == newState) return;
@@ -1365,6 +1634,7 @@ void FoliageSystem::onGui()
     }
     ImGui::Text("Cells: %u (%u pending), %.2f ms per cell", m_stats.cells, m_stats.pending, m_stats.generateMs);
     ImGui::Text("Instances: %u, static bodies: %u, dropped: %u", m_stats.instances, m_stats.bodies, m_stats.dropped);
+    if (!m_far.empty()) ImGui::Text("Far lists: %u sectors, %u instances", m_stats.farSectors, m_stats.farInstances);
     for (auto& layer : m_layers) {
         uint32_t n = 0, cap = 0;
         for (auto& states : layer.groups) {
@@ -1373,7 +1643,14 @@ void FoliageSystem::onGui()
                 cap += g->capacity();
             }
         }
-        ImGui::Text("  %-10s %6u / %6u  (view %.0f m)", layer.desc.name.c_str(), n, cap, layer.desc.viewDistance);
+        if (layer.farGroups.empty()) {
+            ImGui::Text("  %-10s %6u / %6u  (view %.0f m)", layer.desc.name.c_str(), n, cap, layer.desc.viewDistance);
+        } else {
+            uint32_t fn = 0;
+            for (auto& g : layer.farGroups) fn += g->count();
+            ImGui::Text("  %-10s %6u / %6u  (view %.0f m, far %u to %.0f m)", layer.desc.name.c_str(), n, cap, layer.desc.viewDistance,
+                        fn, layer.desc.farDistance);
+        }
     }
     ImGui::End();
 }

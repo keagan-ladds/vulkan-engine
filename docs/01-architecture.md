@@ -711,6 +711,12 @@ helpers (the instancing helpers are vertex-only).
   hysteresis. `preload(pos)` loads the start area synchronously. Cell scans
   are clamped to the world bounds, so a 3 km view distance on a small map
   costs nothing.
+  Layers with `farDistance` also keep far lists: per (layer, 256 m sector)
+  instance lists (the sector's cells, cooked or placed), drawn in separate
+  last-LOD groups beyond the near cells; a near cell finishing or unloading
+  hides or shows its far instances (`setFarCell`), so the hand-off is per
+  cell. With a far list, the near groups aren't distance-culled (the loaded
+  cells are the cull).
 
 **Interactive foliage.** Instances have stable ids (`FoliageInstanceId`: layer
 + placement grid square). `setState(id, s)` switches one to an alternative

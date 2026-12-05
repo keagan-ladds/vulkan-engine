@@ -20,6 +20,16 @@ namespace {
 constexpr const char* kOutpost = "Outpost (north-east)";
 constexpr float kOutpostX = 700.0f, kOutpostZ = 560.0f;
 const uint64_t kOutpostId = ve::SceneSerializer::idFromString("5a1e00000f010000");
+uint64_t s_proxy = 0; // the outpost's far proxy seen from the camp
+
+// The far proxy drawn for the unloaded outpost: "yes (n parts)" / "NO".
+std::string proxyState(const ve::Scene& scene, const ve::WorldStreamer& w)
+{
+    const uint64_t id = w.proxyOf(kOutpostId);
+    const ve::GameObject* p = id ? scene.findById(id) : nullptr;
+    if (!p) return "NO";
+    return "yes (" + std::to_string(p->transform().children().size()) + " meshes)";
+}
 
 DoorHinge* doorIn(ve::GameObject& root)
 {
@@ -64,6 +74,10 @@ void StreamTest::update(float dt)
         }
         log(std::string("at the camp: outposts streamed out ") + yes(!outpost && w->isUnloaded(kOutpostId) && w->stats().unloaded >= 3) + " (" +
             std::to_string(w->stats().unloaded) + " records, " + std::to_string(w->stats().loaded) + " loaded)");
+        // Streaming::farDistance 1500 m (the outpost is ~900 m away): its meshes stand in.
+        log("far proxy of " + std::string(kOutpost) + " from the camp: " + proxyState(scene(), *w) + ", " +
+            std::to_string(w->stats().proxies) + " proxies drawn");
+        s_proxy = w->proxyOf(kOutpostId);
         walkTo(kOutpostX, kOutpostZ + 15.0f);
         s_step = 1;
         m_t = 0.0f;
@@ -72,8 +86,10 @@ void StreamTest::update(float dt)
         if (!outpost && m_t < 20.0f) return;
         {
             DoorHinge* door = outpost ? doorIn(*outpost) : nullptr;
+            const ve::GameObject* proxy = s_proxy ? scene().findById(s_proxy) : nullptr;
             log(std::string("walked to ") + kOutpost + ": loaded " + yes(outpost != nullptr) + " after " + std::to_string(m_t).substr(0, 4) +
-                " s, with its door " + yes(door != nullptr) + ", children " + std::to_string(outpost ? outpost->transform().children().size() : 0));
+                " s, with its door " + yes(door != nullptr) + ", children " + std::to_string(outpost ? outpost->transform().children().size() : 0) +
+                ", far proxy gone " + yes(s_proxy && (!proxy || proxy->isDestroyed()) && w->proxyOf(kOutpostId) == 0));
             if (door) door->setOpen(true);
         }
         s_step = 2;
@@ -94,7 +110,8 @@ void StreamTest::update(float dt)
         return;
     case 4:
         if (m_t < 2.0f) return;
-        log(std::string("after loading the save: still streamed out ") + yes(!outpost && w && w->isUnloaded(kOutpostId)));
+        log(std::string("after loading the save: still streamed out ") + yes(!outpost && w && w->isUnloaded(kOutpostId)) +
+            ", far proxy " + (w ? proxyState(scene(), *w) : std::string("NO")));
         walkTo(kOutpostX, kOutpostZ + 15.0f);
         s_step = 5;
         m_t = 0.0f;

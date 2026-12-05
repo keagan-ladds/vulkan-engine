@@ -37,6 +37,13 @@
 //     each time it streams (and make cooked sectors stale).
 //   - Objects replicated over the network (NetworkObject) shouldn't stream yet:
 //     each machine streams around its own focus.
+//   - Far proxies (Streaming::farDistance, docs/08-world-streaming.md phase 6):
+//     an unloaded object can still be seen from afar. When it unloads, its
+//     plain MeshRenderers (mesh, materials, world matrix) are kept with the
+//     record, and while a focus is within farDistance a non-persistent proxy
+//     object draws them (static, no shadows): no colliders, behaviour, lights
+//     or skinned meshes. Proxies need the object to have been loaded once this
+//     run (a record that only came from a save game has none until then).
 // =============================================================================
 
 #include "ve/scene/GameObject.hpp"
@@ -45,10 +52,15 @@
 #include <glm/glm.hpp>
 
 #include <cstdint>
+#include <memory>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
 namespace ve {
+
+class Mesh;
+class Material;
 
 /// Marks the root of something that streams (WorldStreamer).
 class Streaming : public Component {
@@ -60,6 +72,10 @@ public:
     };
     Mode mode = Mode::Streamed; ///< See Mode.
     float loadDistance = 0.0f;  ///< Metres (horizontal); 0 = WorldStreamer::loadDistance.
+    /// > 0: while unloaded, a far proxy (its meshes, no shadows or behaviour)
+    /// is drawn within this distance (m, horizontal) of a focus. 0 = nothing
+    /// is drawn while it's unloaded.
+    float farDistance = 0.0f;
 };
 
 /// Keeps the streamed world loaded around its object (a player's avatar; the
@@ -74,6 +90,7 @@ struct WorldStreamerStats {
     uint32_t loads = 0;    ///< Objects created from records so far.
     uint32_t unloads = 0;  ///< Objects turned into records so far.
     uint32_t focuses = 0;  ///< Focus points last frame (camera + StreamingFocus).
+    uint32_t proxies = 0;  ///< Far proxies drawn now (Streaming::farDistance).
 };
 
 /// Loads and unloads Streaming objects around the focus points. One per scene.
@@ -102,16 +119,28 @@ public:
     void settleAround(glm::vec3 p);
     /// Whether this id is a streamed object's root that's unloaded right now.
     bool isUnloaded(uint64_t id) const { return m_records.count(id) != 0; }
+    /// The far proxy object drawn for unloaded root `id` right now (0 = none).
+    uint64_t proxyOf(uint64_t id) const;
     /// Streaming counters.
     const WorldStreamerStats& stats() const { return m_stats; }
 
 private:
+    /// One mesh of a far proxy.
+    struct ProxyPart {
+        std::shared_ptr<Mesh> mesh;
+        std::vector<std::shared_ptr<Material>> materials;
+        glm::mat4 world{1.0f};
+    };
     struct Record {
         Json object;                ///< SceneSerializer::serializeObject (world transform)
         Json state;                 ///< save::captureObject
         glm::vec3 position{0.0f};   ///< where it was when unloaded
         float loadDistance = 0.0f;  ///< its own, or 0 = the streamer's
         std::vector<uint64_t> ids;  ///< the subtree's ids (Scene::setUnloaded)
+        float farDistance = 0.0f;   ///< Streaming::farDistance
+        std::vector<ProxyPart> parts; ///< its meshes when it unloaded (this run)
+        uint64_t proxy = 0;         ///< the proxy object while drawn
+        std::string name;           ///< (the proxy's name)
     };
     static int64_t sectorKey(glm::vec2 p);
     float distanceOf(float own) const { return own > 0.0f ? own : loadDistance; }
@@ -121,11 +150,19 @@ private:
     bool load(uint64_t id);               ///< record -> loaded
     void step(const std::vector<glm::vec3>& focus, bool unbounded);
     void addRecord(uint64_t id, Record record);
+    static std::vector<ProxyPart> captureParts(const GameObject& root);
+    void showProxy(Record& r);
+    void hideProxy(Record& r);
+    void takePendingLooks(); ///< see m_pendingLooks
 
     std::unordered_map<uint64_t, Record> m_records;                    ///< unloaded roots by id
     std::unordered_map<int64_t, std::vector<uint64_t>> m_bySector;     ///< record ids per sector
     std::unordered_map<uint64_t, float> m_loaded;                      ///< loaded roots: own load distance
     float m_maxDistance = 0.0f;  ///< largest load distance seen (how far around a focus to look)
+    float m_maxFar = 0.0f;       ///< largest far proxy distance of a record
+    /// loadState: objects the save had streamed out, kept until their meshes
+    /// exist (a far proxy's look; frames waited so far), then destroyed.
+    std::vector<std::pair<uint64_t, int>> m_pendingLooks;
     float m_sinceScan = 1e9f;
     bool m_loadTask = false;     ///< a loading-screen task waits for the first settle
     bool m_settled = false;

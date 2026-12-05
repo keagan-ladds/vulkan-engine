@@ -553,7 +553,8 @@ for later (bigger changes, or behaviour worth deciding deliberately):
   - [x] Phase 2: cooked foliage; phase 3: environmental maps (slope, shade, flow, distance to water, moisture) as foliage / grass rule inputs
   - [x] Phase 4: object streaming (`Streaming`, `WorldStreamer`, records with state, save games)
   - [x] Phase 5: cooked grass masks (per sector, background cook) and navmesh tiles kept by their input
-  - [ ] Phases 6-8: far looks, hand edits, big worlds in the editor
+  - [x] Phase 6: far looks (far foliage lists drawn as impostors beyond the near cells, far proxies for streamed objects)
+  - [ ] Phases 7-8: hand edits, big worlds in the editor
 - [ ] Motion vectors for skinned meshes
 - [x] Audio low-pass cutoffs go to the audio thread (atomic target, applied in a custom node's process callback)
 - [x] One shared engine job pool (`ve/core/Jobs.hpp`): foliage, terrain LOD, grass bakes, navmesh tiles and shader compiles; no destructor waits for a cancelled bake

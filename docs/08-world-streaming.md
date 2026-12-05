@@ -290,7 +290,7 @@ Each phase ships something usable and is measured before the next.
    at 220 m; players are focuses. `SAVANNA_STREAMTEST=1` checks start state,
    load on approach (0.25 s), unload, save while out + load, the door's state
    across all of it, and that a destroyed outpost stays gone. Not yet: far
-   proxies (`farLook`, phase 6), scene files per sector (phase 8), streaming
+   proxies (phase 6: done), scene files per sector (phase 8), streaming
    NetworkObjects (each machine streams around its own focuses).
 5. **Grass and navigation cooked.** Grass density per sector, nav tiles per
    sector.
@@ -306,6 +306,21 @@ Each phase ships something usable and is measured before the next.
    rebuilds a navmesh area that comes back from the cache with the same path.
 6. **Far looks.** Far foliage lists drawn as impostors kilometres away; far
    proxies for streamed objects.
+   **Done (2026-12):** `FoliageRules::farDistance` (far lists per (layer,
+   sector) from the cooked cells, last LOD only, no colliders / states,
+   hidden per cell while the near cell is loaded; `farMaxInstances`,
+   `FoliageStats::far*`, `farListErrors()` for tests) and
+   `Streaming::farDistance` (far proxies: the unloaded object's
+   MeshRenderers kept with its record and drawn by a non-persistent static
+   object while a focus is in range; save games get them from the loaded
+   copy). Savanna: eight tree / boulder layers near to 600-800 m, far to
+   2-3 km; the outposts' proxies within 1.5 km. The autotest checks no far
+   instance is drawn twice or missing after a teleport; the stream test
+   checks the outpost proxy before / after loading and after a save.
+   **Measured** (Release, lavapipe, camp at 80 m): 23k near instances in
+   4k cells + 92k far in 1.9k lists, vs 96k instances in 31k cells before,
+   with the same picture. Not yet: merged / simplified meshes for proxies
+   (they draw the object's own meshes), far looks cooked per sector.
 7. **Hand edits on procedural content.** Authored removals, additions and
    rule-override areas, with editor tools (paint removal, place instances).
 8. **Big worlds in the editor.** Scene split per sector; the editor loads

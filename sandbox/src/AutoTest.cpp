@@ -735,6 +735,12 @@ void AutoTest::update(float dt)
         log("foliage after teleport: " + std::to_string(fs.instances) + " instances, " + std::to_string(fs.cells) +
             " cells, " + std::to_string(fs.pending) + " pending, " + std::to_string(fs.bodies) + " bodies, " +
             std::to_string(fs.dropped) + " dropped, " + std::to_string(fs.generateMs) + " ms per cell");
+        // Far lists (FoliageRules::farDistance): the teleport moved the near cells; a far
+        // instance shows exactly where no near cell is loaded (no doubles, no gaps).
+        const glm::uvec2 farErrors = foliage->farListErrors();
+        log("far lists after teleport: " + std::to_string(fs.farSectors) + " sectors (" + std::to_string(fs.farPending) + " pending), " +
+            std::to_string(fs.farInstances) + " instances; drawn twice " + std::to_string(farErrors.x) + ", gaps " + std::to_string(farErrors.y) +
+            (fs.farInstances > 0 && farErrors == glm::uvec2(0u) ? " yes" : " NO"));
         // Bushes are deterministic: the instances near the player must match a fresh query.
         const glm::vec3 p = localPlayer(scene())->transform().position();
         logAudio("far corner");
