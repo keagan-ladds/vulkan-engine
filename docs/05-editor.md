@@ -137,6 +137,30 @@ width (systems on the spline use it: a road narrowing), plus **Reverse** and
 **Drop all to ground**. Every change is one undo step. The yellow tick at the
 start shows the direction of travel.
 
+### Big worlds (sector files)
+A level whose WorldStreamer has a `sectorFolder` keeps its streamed objects
+(roots with `Streaming`) in one file per 256 m sector instead of the scene
+file (docs/08-world-streaming.md, phase 8). In Edit mode such a world
+streams around the editor camera like the game does around the player:
+fly there and its objects load; edits to an object are kept when it
+streams out. **Save** writes the scene file without them and rewrites only
+the sector files whose objects changed. Background cooks then stay within
+`cookDistance` of the camera (plus what your edits made stale); cook the
+whole world with `--cook --world`. To convert a level, set `sectorFolder`
+and save. Keep what shapes the world (terrain stamps, roads, foliage
+exclusions and areas) on objects in the scene file.
+
+### Foliage tools (hand edits)
+Select a Foliage object: the inspector's **Foliage tools** section has
+**Place** (pick a layer; click to place one, drag for a row at the layer's
+spacing, random yaw / scale / variant) and **Erase** (a radius over one
+layer or all of them; what it would take out is marked). Each stroke is one
+undo step; "Clear all hand edits" removes them. They're kept in the Foliage
+object's `FoliageEdits` component (saved with the scene): placed instances
+taken out by id ("Layer@gx,gz"), added ones by layer name and position, so
+they survive rule changes and cooking (docs/06-world.md). For a whole
+region thinner or denser, add a `FoliageArea` to an object instead.
+
 ### Terrain tools (E4)
 Select the Terrain: the inspector's **Terrain tools** section has a brush
 (Raise, Lower, Smooth, Flatten, Paint biome), radius and strength. In the

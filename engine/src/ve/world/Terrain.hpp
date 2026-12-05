@@ -42,6 +42,7 @@
 #include <unordered_map>
 #include <utility>
 #include <string>
+#include <set>
 #include <vector>
 
 namespace ve {
@@ -715,6 +716,8 @@ private:
     float m_sinceCookCheck = 0.0f;
     uint64_t m_cookCheckedVersion = ~0ull;         ///< snapshot version the stale list is for
     std::vector<glm::ivec2> m_staleSectors;        ///< of that snapshot, not yet cooked
+    std::set<std::pair<int, int>> m_cookDirty;     ///< sectors edits made stale (cooked whatever the cook scope)
+    bool m_cookScoped = false;                     ///< the stale list was cut to a WorldCookScope
     std::vector<glm::ivec2> m_staleMaps;           ///< map sectors of that snapshot, not yet cooked
     mutable std::shared_ptr<const TerrainMaps> m_maps;     ///< maps() of m_data (null until asked)
     mutable std::shared_ptr<const TerrainData> m_mapsData; ///< the snapshot m_maps is for

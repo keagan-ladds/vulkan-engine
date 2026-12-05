@@ -419,6 +419,8 @@ void Scene::clear()
         flushDestroyed();
     }
     m_byId.clear();
+    m_storedElsewhere.clear();
+    m_unloaded.clear();
     m_unstarted.clear();
     m_removedComponents.clear();
     m_buckets.clear();

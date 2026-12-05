@@ -125,10 +125,11 @@ Json SceneSerializer::serializeObject(const GameObject& o, bool worldTransform, 
     return j;
 }
 
-Json SceneSerializer::serializeScene(const Scene& scene)
+Json SceneSerializer::serializeScene(const Scene& scene, bool forFile)
 {
     Json objects = Json::array();
     for (const auto& o : scene.objects()) {
+        if (forFile && scene.isStoredElsewhere(o->id())) continue; // (in a sector file)
         if (isPersistentRoot(*o)) objects.push_back(serializeObject(*o, o->transform().parent() != nullptr));
     }
     return Json{{"version", 1}, {"objects", std::move(objects)}};
@@ -274,7 +275,7 @@ bool SceneSerializer::save(const Scene& scene, const std::filesystem::path& path
         log::error("Scene: can't write {}", file.string());
         return false;
     }
-    out << serializeScene(scene).dump(2) << '\n';
+    out << serializeScene(scene, true).dump(2) << '\n';
     s_lastPath = path;
     log::info("Scene saved: {}", file.string());
     return true;

@@ -717,6 +717,11 @@ helpers (the instancing helpers are vertex-only).
   hides or shows its far instances (`setFarCell`), so the hand-off is per
   cell. With a far list, the near groups aren't distance-culled (the loaded
   cells are the cull).
+  Hand edits (`setEdits`: removed ids, additions) are applied to a cell's
+  list after it's read or placed, so they never make a sector stale;
+  additions have ids in a band of their own (gz around 4M) mapped to the
+  cell they stand in. Density areas (`setAreas`) scale the keep chance in
+  `candidate` and go into the cell stamps.
 
 **Interactive foliage.** Instances have stable ids (`FoliageInstanceId`: layer
 + placement grid square). `setState(id, s)` switches one to an alternative

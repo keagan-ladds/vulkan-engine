@@ -167,7 +167,7 @@ authored, and both are kept.
 | Area | With streaming |
 |---|---|
 | Save games | Loaded objects as today; unloaded ones from their records (the streamer is a Saveable). |
-| Editor | Edit mode loads everything (phase 8 changes that); Play mode streams; a toggle shows sector bounds and load circles. |
+| Editor | Edit mode loads everything, unless the world uses sector files (phase 8): then it streams around the editor camera; Play mode streams. |
 | Physics | Colliders exist only while loaded; dynamic bodies unload with their sector. |
 | Navigation | Nav tiles are cooked (they don't need loaded colliders); agents exist where things are loaded. |
 | Multiplayer | The host streams around every player; spawn / despawn replication and interest management follow. |
@@ -323,8 +323,49 @@ Each phase ships something usable and is measured before the next.
    (they draw the object's own meshes), far looks cooked per sector.
 7. **Hand edits on procedural content.** Authored removals, additions and
    rule-override areas, with editor tools (paint removal, place instances).
+   **Done (2026-12):** `FoliageEdits` (on the Foliage object, saved with the
+   level: removed placed instances as "Layer@gx,gz", added ones as layer +
+   x, z, yaw, scale, variant) and `FoliageArea` (circle / box / spline
+   corridor with a falloff: per-layer density factors, 0 = none, 2 = up to
+   twice the keep chance). Edits are applied on top of the cell lists, cooked
+   or placed (`FoliageSystem::setEdits`), so they don't make sectors stale
+   and only the cells around a change are re-placed; areas change placement,
+   go into the cell stamps and recook their sectors (`setAreas`). Added
+   instances get ids in a band of their own (`additionId`, `isAddition`):
+   they stream, draw, collide, chop and save like placed ones. Layers are
+   named, so reordering them keeps the edits. Editor: select the Foliage,
+   **Foliage tools** > Place (click / drag at the layer's spacing) or Erase
+   (a radius; one layer or all); one undo step per stroke.
+   `FoliageSystem::instancesNear` / `isLoaded` for tools and tests. The
+   editor test removes a placed acacia, adds one, clears an area: shown at
+   once, the added one choppable, the area's sector stale, all of it intact
+   after the background recook and a rebuild from cooked cells. Not yet:
+   variant swaps per area, painted removal masks (use an area at 0).
 8. **Big worlds in the editor.** Scene split per sector; the editor loads
    sectors around the camera; cooking runs on what's loaded plus what's dirty.
+   **Done (2026-12):** `WorldStreamer::sectorFolder`: streamed objects live in
+   one JSON file per sector (`<folder>/<sx>_<sz>.json`, the objects as the
+   scene file has them, sorted by id) instead of the scene file
+   (`Scene::setStoredElsewhere` keeps them out of it). A sector's file is
+   read only when a focus comes within reach (its objects become records,
+   created when in range), so neither the game nor the editor holds the
+   whole world. Edit mode streams too, around the editor camera; saving the
+   scene writes the sector files whose objects changed (an object counts in
+   the sector it stands in now; files of sectors never read aren't
+   touched). Undo brings a streamed-out object back first; Play / Stop
+   restores the streamer's records with the scene. Save games keep which
+   sectors were read and the loaded objects from them as records. Background
+   cooks (terrain sectors and maps, foliage, grass masks) in a sector-file
+   world being edited cover only `cookDistance` (1 km) around the camera
+   plus the sectors edits made stale (`WorldStreamer::cookScope`); the rest
+   waits for `--cook --world`. Converting a level: set `sectorFolder` on its
+   WorldStreamer and save. `SAVANNA_EDITORTEST=bigworld` switches savanna to
+   sector files, checks Edit mode streams and cooks only around the camera,
+   that the outposts leave the scene file for three sector files, that
+   moving one rewrites one file, and that reopening far away reads none and
+   coming back finds the edit. Not yet: terrain stamps, roads and foliage
+   rules on streamed objects (keep what shapes the world in the scene file),
+   a sector-bounds overlay, locking sectors for several editors.
 
 Phases 1-3 are the core of "cook the world" (the runtime stops generating,
 and rules get expensive inputs); 4 is "stream the world"; 5-8 complete it.

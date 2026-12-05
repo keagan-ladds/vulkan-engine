@@ -1,3 +1,4 @@
+#include "ve/world/WorldStreamer.hpp"
 #include "ve/world/Terrain.hpp"
 #include "ve/world/TerrainSpline.hpp"
 
@@ -1202,14 +1203,28 @@ void Terrain::updateCooking(float dt)
     m_sinceCookCheck = 0.0f;
     const auto d = data();
     if (!d->cookable()) return;
-    if (m_cookCheckedVersion != m_version) {
+    // A big world being edited (sector files): only around the camera, plus
+    // what edits made stale (docs/08-world-streaming.md, phase 8).
+    const WorldCookScope scope = WorldStreamer::cookScope(scene());
+    if (m_cookCheckedVersion != m_version || scope.limited || m_cookScoped) {
         // Which sectors this snapshot doesn't have current files for, nearest the camera first.
-        m_cookCheckedVersion = m_version;
-        m_staleSectors.clear();
         const glm::ivec2 n = d->sectorCount();
+        if (glm::vec4 area; m_cookCheckedVersion != ~0ull && m_cookCheckedVersion != m_version && changedOnlyIn(m_cookCheckedVersion, area))
+            for (int z = 0; z < n.y; ++z)
+                for (int x = 0; x < n.x; ++x) {
+                    const glm::vec4 b = d->sectorBounds(x, z);
+                    if (b.x <= area.z + 32.0f && b.z >= area.x - 32.0f && b.y <= area.w + 32.0f && b.w >= area.y - 32.0f) m_cookDirty.insert({x, z});
+                }
+        m_cookCheckedVersion = m_version;
+        m_cookScoped = scope.limited;
+        m_staleSectors.clear();
         for (int z = 0; z < n.y; ++z)
-            for (int x = 0; x < n.x; ++x)
+            for (int x = 0; x < n.x; ++x) {
+                const bool dirty = m_cookDirty.count({x, z}) != 0;
+                if (!dirty && !scope.contains(d->sectorBounds(x, z))) continue;
                 if (!d->sectorCurrent(x, z)) m_staleSectors.push_back({x, z});
+                else if (dirty) m_cookDirty.erase({x, z});
+            }
         glm::vec3 eye = transform().position();
         if (Camera* cam = scene().mainCamera()) eye = cam->transform().position();
         const glm::vec2 e(eye.x, eye.z);
@@ -1218,14 +1233,14 @@ void Terrain::updateCooking(float dt)
             return glm::length(glm::vec2(b.x + b.z, b.y + b.w) * 0.5f - e);
         };
         std::sort(m_staleSectors.begin(), m_staleSectors.end(), [&](glm::ivec2 a, glm::ivec2 b) { return dist(a) > dist(b); });
-        if (!m_staleSectors.empty()) log::info("Terrain: cooking {} of {} sectors in the background", m_staleSectors.size(), n.x * n.y);
+        if (!m_staleSectors.empty() && !scope.limited) log::info("Terrain: cooking {} of {} sectors in the background", m_staleSectors.size(), n.x * n.y);
         m_staleMaps.clear();
         if (m_mapsUsed) {
             // (after the terrain sectors; nearest first too)
             const auto maps = this->maps();
             for (int z = 0; z < n.y; ++z)
                 for (int x = 0; x < n.x; ++x)
-                    if (!maps->sectorCurrent(x, z)) m_staleMaps.push_back({x, z});
+                    if ((scope.contains(d->sectorBounds(x, z)) || m_cookDirty.count({x, z})) && !maps->sectorCurrent(x, z)) m_staleMaps.push_back({x, z});
             std::sort(m_staleMaps.begin(), m_staleMaps.end(), [&](glm::ivec2 a, glm::ivec2 b) { return dist(a) > dist(b); });
         }
     }

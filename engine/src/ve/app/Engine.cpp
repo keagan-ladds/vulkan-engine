@@ -253,6 +253,7 @@ Engine::Engine(const EngineConfig& config) : m_config(config)
         ImGui::Text("Streamed objects: %u loaded, %u unloaded (records), %u waiting", s.loaded, s.unloaded, s.pending);
         ImGui::Text("Loads %u, unloads %u so far; %u focus points; load distance %.0f m", s.loads, s.unloads, s.focuses, w->loadDistance);
         if (s.proxies) ImGui::Text("Far proxies drawn: %u", s.proxies);
+        if (s.sectorFiles) ImGui::Text("Sector files: %u read of %u", s.sectorsRead, s.sectorFiles);
     });
     m_scene = std::make_unique<Scene>();
     registerAllTypes(); // reflection: scene files + editor

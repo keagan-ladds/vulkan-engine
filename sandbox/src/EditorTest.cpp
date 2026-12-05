@@ -16,6 +16,7 @@
 #include <ve/world/Grass.hpp>
 #include <ve/world/Terrain.hpp>
 #include <ve/world/Vegetation.hpp>
+#include <ve/world/WorldStreamer.hpp>
 
 #include <chrono>
 #include <cmath>
@@ -55,6 +56,10 @@ void EditorTest::update(float)
     const std::filesystem::path file = std::filesystem::temp_directory_path() / "ve_editortest_scene.json";
 
     if (m_frame == 5) ed->setMode(ve::Editor::Mode::Edit);
+    if (ve::env::get("SAVANNA_EDITORTEST") == "bigworld") {
+        if (m_frame >= 60) bigWorld();
+        return;
+    }
     if (m_frame == 30) {
         const VkExtent2D e = renderer().graph().get(renderer().sceneColor()).extent;
         ed->requestPick(glm::ivec2(e.width / 2, e.height * 3 / 4)); // ground in front of the camera
@@ -636,8 +641,103 @@ void EditorTest::update(float)
             m_cookStage = 5;
         }
     }
+    // Hand edits (phase 7), once the cook checks are over: take out a placed
+    // acacia, add one by hand, thin an area to nothing; they show at once, the
+    // added one can be chopped, the area makes its sector stale, and all of it
+    // survives the background recook and a rebuild that reads cooked cells.
+    const int acacias = cookFoliage ? cookFoliage->layerIndex("Acacias") : -1;
+    if (m_cookStage == 5 && m_editStage == 0) {
+        m_editStage = 1;
+        m_editFrame = m_frame;
+        if (acacias < 0) {
+            log("foliage hand edits: NO (no Acacias layer)");
+            m_editStage = 9;
+        } else {
+            const auto layer = uint32_t(acacias);
+            // A loaded acacia near the camp, and another 150+ m away for the area.
+            std::optional<ve::FoliageInstanceInfo> a, b;
+            for (float r = 20.0f; r <= 600.0f && (!a || !b); r += 20.0f)
+                for (const auto& i : cookSys->instancesNear(layer, {0.0f, 0.0f}, r)) {
+                    if (!cookSys->isLoaded(i.id) || i.state != 0) continue;
+                    if (!a) a = i;
+                    else if (!b && glm::length(glm::vec2(i.position.x - a->position.x, i.position.z - a->position.z)) > 150.0f) b = i;
+                }
+            if (!a || !b) {
+                log("foliage hand edits: NO (no loaded acacias near the camp)");
+                m_editStage = 9;
+            } else {
+                auto& edits = cookFoliage->getComponent<ve::FoliageEdits>() ? *cookFoliage->getComponent<ve::FoliageEdits>()
+                                                                             : cookFoliage->addComponent<ve::FoliageEdits>();
+                edits.removed = {ve::FoliageEdits::removedKey("Acacias", a->id)};
+                ve::FoliageEdits::Added added;
+                added.layer = "Acacias";
+                added.position = glm::vec2(a->position.x, a->position.z) + glm::vec2(7.0f, 5.0f);
+                added.yaw = 0.5f;
+                added.scale = 1.2f;
+                edits.added = {added};
+                m_editRemoved = a->id.packed();
+                m_editAdded = cookSys->additionId({layer, added.position, added.yaw, added.scale, 0}).packed();
+                m_editArea = {b->position.x, b->position.z};
+                ve::GameObject& area = s.spawn("Edit test grove");
+                area.transform().setPosition({m_editArea.x, 0.0f, m_editArea.y});
+                auto& fa = area.addComponent<ve::FoliageArea>();
+                fa.radius = 25.0f;
+                fa.falloff = 5.0f;
+                fa.layers = "Acacias:0";
+                m_editAreaObject = &area;
+                const size_t before = cookSys->instancesNear(layer, m_editArea, 20.0f).size();
+                cookFoliage->applyEditsNow();
+                const int sx = int(std::floor(m_editArea.x / 256.0f)), sz = int(std::floor(m_editArea.y / 256.0f));
+                log("foliage area at (" + std::to_string(int(m_editArea.x)) + ", " + std::to_string(int(m_editArea.y)) + "): " +
+                    std::to_string(before) + " acacias within 20 m before, its sector stale " + (!cookSys->sectorCurrent(sx, sz) ? "yes" : "NO"));
+                m_editStage = 2;
+            }
+        }
+    } else if (m_editStage >= 2 && m_editStage < 9 && (!cookSys || m_frame > m_editFrame + 4000)) {
+        log("foliage hand edits: NO (timed out at stage " + std::to_string(m_editStage) + ")");
+        m_editStage = 9;
+    } else if (m_editStage == 2 && m_frame > m_editFrame + 10 && streamed()) {
+        const auto layer = uint32_t(acacias);
+        const ve::FoliageInstanceId removed = ve::FoliageInstanceId::unpack(m_editRemoved), added = ve::FoliageInstanceId::unpack(m_editAdded);
+        const bool gone = !cookSys->isLoaded(removed) && !cookSys->instance(removed);
+        const bool shown = cookSys->isLoaded(added) && cookSys->instance(added).has_value();
+        cookSys->remove(added);
+        const bool chopped = cookSys->state(added) == ve::kFoliageRemoved;
+        cookSys->setState(added, 0);
+        const size_t inArea = cookSys->instancesNear(layer, m_editArea, 20.0f).size();
+        log(std::string("foliage hand edits: removed acacia gone ") + (gone ? "yes" : "NO") + ", added one loaded " + (shown ? "yes" : "NO") +
+            ", choppable " + (chopped ? "yes" : "NO") + ", area thinned to " + std::to_string(inArea) + " " + (inArea == 0 ? "yes" : "NO"));
+        m_editStage = 3;
+    } else if (m_editStage == 3 && m_frame % 30 == 0) {
+        // The background cook brings the area's sectors up to date; then rebuild from cooked cells.
+        const glm::ivec4 r = cookSys->sectorRange();
+        int stale = 0;
+        for (int z = r.y; z <= r.w; ++z)
+            for (int x = r.x; x <= r.z; ++x) stale += cookSys->sectorCurrent(x, z) ? 0 : 1;
+        if (stale == 0) {
+            m_editOldSystem = cookSys->id();
+            cookFoliage->markDirty();
+            m_editStage = 4;
+        }
+    } else if (m_editStage == 4 && cookSys->id() != m_editOldSystem && streamed()) {
+        const ve::FoliageInstanceId removed = ve::FoliageInstanceId::unpack(m_editRemoved), added = ve::FoliageInstanceId::unpack(m_editAdded);
+        const ve::FoliageStats st = cookSys->stats();
+        const size_t differ = cookSys->cellsDifferingFromLive();
+        const bool ok = !cookSys->isLoaded(removed) && cookSys->isLoaded(added) && st.cellsFromCooked > 0 && differ == 0 &&
+                        cookSys->instancesNear(uint32_t(acacias), m_editArea, 20.0f).empty();
+        log("foliage hand edits after the recook: " + std::to_string(st.cellsFromCooked) + " cells read cooked, " + std::to_string(differ) +
+            " differ from live, removed still gone, added still there, area still clear " + (ok ? "yes" : "NO"));
+        // Put the level back.
+        if (auto* e = cookFoliage->getComponent<ve::FoliageEdits>()) cookFoliage->removeComponent(e);
+        if (ve::GameObject* o = m_editAreaObject.get(s)) o->destroy();
+        m_editStage = 5;
+        m_editFrame = m_frame;
+    } else if (m_editStage == 5 && m_frame > m_editFrame + 20 && streamed()) {
+        m_editStage = 9; // (the cells around the edits placed again: the nav checks gather settled input)
+    }
+
     // Cooked grass masks and navmesh tiles (phase 5), once the foliage checks are over.
-    if (m_frame >= 690 && (m_cookStage == 0 || m_cookStage >= 5) && m_navStage == 0) {
+    if (m_frame >= 690 && (m_cookStage == 0 || m_cookStage == 6 || m_editStage >= 9) && m_navStage == 0) {
         m_navStage = 1;
         if (auto* grass = dynamic_cast<ve::GrassLayer*>(s.find("Grass"))) {
             std::string error;
@@ -714,6 +814,140 @@ void EditorTest::update(float)
     if (m_frame == 10 && ve::env::get("SAVANNA_EDITORTEST") == "prefabs") m_frame = 686;
     // SAVANNA_EDITORTEST=cook: the terrain brush, save and reopen, then the cooking checks.
     if (m_frame == 10 && ve::env::get("SAVANNA_EDITORTEST") == "cook") m_frame = 600;
+}
+
+// Big worlds in the editor (docs/08-world-streaming.md, phase 8): switch the
+// level to sector files, check Edit mode streams around the editor camera and
+// cooks only around it, save (the outposts leave the scene file for their
+// sectors' files), edit an outpost, save again (only its file changes), reopen
+// far away (no sector read) and come back (the edit is there).
+void EditorTest::bigWorld()
+{
+    ve::Editor* ed = engine().editor();
+    ve::Scene& s = scene();
+    if (engine().loading()) return;
+    const auto tmp = std::filesystem::temp_directory_path();
+    const std::filesystem::path dir = tmp / "ve_editortest_sectors", file = tmp / "ve_editortest_big.json";
+    ve::GameObject* cam = s.find("Editor Camera");
+    auto* w = ve::WorldStreamer::find(s);
+    auto at = [&](glm::vec3 p) {
+        if (cam) cam->transform().setPosition(p);
+    };
+    auto fileText = [](const std::filesystem::path& p) {
+        std::ifstream in(p);
+        return std::string(std::istreambuf_iterator<char>(in), {});
+    };
+    auto sectorFiles = [&] {
+        std::vector<std::filesystem::path> files;
+        std::error_code ec;
+        for (const auto& e : std::filesystem::directory_iterator(dir, ec)) files.push_back(e.path());
+        std::sort(files.begin(), files.end());
+        return files;
+    };
+    auto finish = [&](const std::string& why) {
+        if (!why.empty()) log("big world: NO (" + why + ")");
+        log("done");
+        m_bigStage = 99;
+        engine().quit();
+    };
+    if (m_bigStage == 99) return;
+    if (!cam || !w) return finish("no editor camera or WorldStreamer");
+    const int since = m_frame - m_bigFrame;
+    auto next = [&] {
+        ++m_bigStage;
+        m_bigFrame = m_frame;
+    };
+    switch (m_bigStage) {
+    case 0: {
+        std::error_code ec;
+        std::filesystem::remove_all(dir, ec);
+        for (const char* id : {"5a1e00000f010000", "5a1e00000f020000", "5a1e00000f030000"}) // (north-east, south-west, south)
+            if (const uint64_t i = ve::SceneSerializer::idFromString(id); s.findById(i) || w->isUnloaded(i)) m_outposts.push_back(i);
+        if (m_outposts.size() != 3)
+            return finish("the three outposts aren't in the level: " + std::to_string(m_outposts.size()) + " loaded, " +
+                          std::to_string(w->stats().unloaded) + " records, " + std::to_string(w->stats().loaded) + " loaded streamed");
+        w->sectorFolder = dir.string();
+        at({0.0f, 60.0f, 0.0f});
+        next();
+        break;
+    }
+    case 1:
+        if (since < 40) break;
+        {
+            int out = 0;
+            for (uint64_t id : m_outposts) out += w->isUnloaded(id) ? 1 : 0;
+            const ve::WorldCookScope scope = ve::WorldStreamer::cookScope(s);
+            log("big world: Edit mode streams around the camera: " + std::to_string(out) + " of 3 outposts streamed out " +
+                (out == 3 ? "yes" : "NO") + "; background cooks within " + std::to_string(int(scope.radius)) + " m of it " +
+                (scope.limited && scope.contains({-10.0f, -10.0f, 10.0f, 10.0f}) && !scope.contains({1900.0f, 1900.0f, 2000.0f, 2000.0f}) ? "yes" : "NO"));
+            const bool saved = ed->saveScene(file);
+            const std::string scene = fileText(file);
+            bool inScene = false, inSectors = true;
+            const auto files = sectorFiles();
+            std::string all;
+            for (const auto& f : files) all += fileText(f);
+            for (uint64_t id : m_outposts) {
+                const std::string sid = ve::SceneSerializer::idToString(id);
+                inScene |= scene.find(sid) != std::string::npos;
+                inSectors &= all.find(sid) != std::string::npos;
+            }
+            log("big world: saved " + std::string(saved ? "yes" : "NO") + "; " + std::to_string(files.size()) +
+                " sector files, the outposts in them and not in the scene file " + (files.size() == 3 && inSectors && !inScene ? "yes" : "NO"));
+        }
+        at({300.0f, 40.0f, -960.0f}); // the south outpost
+        next();
+        break;
+    case 2:
+        if (since < 40) break;
+        if (ve::GameObject* o = s.findById(m_outposts[2])) {
+            o->transform().setPosition(o->transform().position() + glm::vec3(0.0f, 0.0f, 5.0f)); // (an edit)
+            at({0.0f, 60.0f, 0.0f});
+            next();
+        } else {
+            return finish("the south outpost didn't load near the camera");
+        }
+        break;
+    case 3:
+        if (since < 40) break;
+        {
+            std::vector<std::string> before;
+            for (const auto& f : sectorFiles()) before.push_back(fileText(f));
+            const int written = w->writeSectorFiles();
+            const auto files = sectorFiles();
+            int changed = 0;
+            for (size_t i = 0; i < files.size() && i < before.size(); ++i) changed += fileText(files[i]) != before[i] ? 1 : 0;
+            log("big world: after moving the south outpost (now streamed out) " + std::to_string(written) + " file written, " +
+                std::to_string(changed) + " changed " + (written == 1 && changed == 1 && w->isUnloaded(m_outposts[2]) ? "yes" : "NO"));
+            ed->saveScene(file);
+        }
+        at({1800.0f, 80.0f, 1800.0f}); // far from every outpost
+        ed->openScene(file);
+        next();
+        break;
+    case 4:
+        if (since < 60 || !(w = ve::WorldStreamer::find(s))) break;
+        {
+            int here = 0;
+            for (uint64_t id : m_outposts) here += s.findById(id) ? 1 : 0;
+            const auto& st = w->stats();
+            log("big world: reopened far away: " + std::to_string(st.sectorsRead) + " of " + std::to_string(st.sectorFiles) +
+                " sector files read, " + std::to_string(here) + " outposts in the scene " + (st.sectorFiles == 3 && st.sectorsRead == 0 && here == 0 ? "yes" : "NO"));
+        }
+        at({300.0f, 40.0f, -960.0f});
+        next();
+        break;
+    case 5:
+        if (since < 60) break;
+        {
+            ve::GameObject* o = s.findById(m_outposts[2]);
+            const float z = o ? o->transform().position().z : 0.0f;
+            log("big world: back at the south outpost: loaded " + std::string(o ? "yes" : "NO") + ", the edit kept (z " + std::to_string(z) + ") " +
+                (o && std::abs(z - -995.0f) < 0.01f ? "yes" : "NO") + "; read " + std::to_string(w->stats().sectorsRead) + " sector file(s)");
+        }
+        finish("");
+        break;
+    default: break;
+    }
 }
 
 } // namespace savanna

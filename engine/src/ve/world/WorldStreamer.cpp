@@ -1,9 +1,12 @@
 #include "ve/world/WorldStreamer.hpp"
 
+#include "ve/assets/AssetManager.hpp"
 #include "ve/core/Engine.hpp"
+#include "ve/core/FileSystem.hpp"
 #include "ve/core/Log.hpp"
 #include "ve/core/Profiler.hpp"
 #include "ve/scene/Components.hpp"
+#include "ve/scene/Prefab.hpp"
 #include "ve/scene/Reflection.hpp"
 #include "ve/scene/Scene.hpp"
 #include "ve/scene/SceneSerializer.hpp"
@@ -13,7 +16,10 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <fstream>
 #include <functional>
+#include <map>
+#include <sstream>
 #include <typeinfo>
 #include <unordered_set>
 
@@ -37,6 +43,36 @@ std::vector<uint64_t> subtreeIds(const GameObject& root)
     visit(root);
     return ids;
 }
+
+// The ids in an object's JSON (a prefab instance: its whole tree).
+void jsonIds(const Json& j, std::vector<uint64_t>& out)
+{
+    if (j.contains("prefab")) {
+        if (const Json full = prefab::expand(j); !full.is_null()) {
+            jsonIds(full, out);
+            return;
+        }
+    }
+    if (const uint64_t id = SceneSerializer::idFromString(j.value("id", std::string()))) out.push_back(id);
+    if (auto ch = j.find("children"); ch != j.end() && ch->is_array())
+        for (const Json& c : *ch) jsonIds(c, out);
+}
+
+// The Streaming component's fields in an object's JSON (a prefab instance: from its prefab), or null.
+Json streamingFields(const Json& j)
+{
+    const Json full = j.contains("prefab") ? prefab::expand(j) : Json();
+    const Json& o = full.is_null() ? j : full;
+    if (auto cs = o.find("components"); cs != o.end() && cs->is_array())
+        for (const Json& c : *cs)
+            if (c.value("type", std::string()) == "Streaming") return c.value("fields", Json::object());
+    return Json();
+}
+
+glm::ivec2 sectorOfKey(int64_t key)
+{
+    return {int32_t(uint32_t(uint64_t(key) & 0xffffffffu)), int32_t(key >> 32)};
+}
 } // namespace
 
 WorldStreamer::WorldStreamer() : GameObject("World streamer")
@@ -57,6 +93,7 @@ int64_t WorldStreamer::sectorKey(glm::vec2 p)
 
 void WorldStreamer::start()
 {
+    listSectorFiles();
     scan();
     m_sinceScan = 0.0f;
     if (engine().loading()) {
@@ -150,6 +187,7 @@ void WorldStreamer::scan()
             return;
         }
         seen.insert(o.id());
+        if (usesSectorFiles()) scene().setStoredElsewhere(o.id(), true); // (saved in its sector's file)
         m_loaded[o.id()] = s.loadDistance;
         m_maxDistance = std::max(m_maxDistance, distanceOf(s.loadDistance));
     });
@@ -162,6 +200,7 @@ std::vector<glm::vec3> WorldStreamer::focusPoints() const
 {
     std::vector<glm::vec3> f;
     if (Camera* cam = scene().mainCamera()) f.push_back(cam->transform().position());
+    if (engine().editorPaused()) return f; // Edit mode: around the editor's camera only
     scene().forEach<StreamingFocus>([&](StreamingFocus& s) {
         if (s.isActive()) f.push_back(s.transform().position());
     });
@@ -193,6 +232,7 @@ bool WorldStreamer::unload(uint64_t id)
         m_maxFar = std::max(m_maxFar, r.farDistance);
     }
     for (uint64_t sub : r.ids) scene().setUnloaded(sub, true);
+    scene().setStoredElsewhere(id, false);
     o->destroy();
     m_loaded.erase(own);
     addRecord(id, std::move(r));
@@ -218,6 +258,7 @@ bool WorldStreamer::load(uint64_t id)
         log::warn("WorldStreamer: can't create a streamed object again: {}", e.what());
     }
     if (!o) return false;
+    if (usesSectorFiles()) scene().setStoredElsewhere(o->id(), true);
     save::applyObject(*o, r.state);
     m_loaded[id] = r.loadDistance;
     ++m_stats.loads;
@@ -248,6 +289,8 @@ void WorldStreamer::step(const std::vector<glm::vec3>& focus, bool unbounded)
         const int fx = int(std::floor(f.x / kSector)), fz = int(std::floor(f.z / kSector));
         for (int z = fz - reach; z <= fz + reach; ++z)
             for (int x = fx - reach; x <= fx + reach; ++x) {
+                const int64_t key = (int64_t(z) << 32) | int64_t(uint32_t(x));
+                if (m_sectorFiles.count(key) && !m_sectorsRead.count(key)) readSector(key); // (its objects become records)
                 const auto s = m_bySector.find((int64_t(z) << 32) | int64_t(uint32_t(x)));
                 if (s == m_bySector.end()) continue;
                 for (uint64_t id : s->second) {
@@ -285,6 +328,8 @@ void WorldStreamer::step(const std::vector<glm::vec3>& focus, bool unbounded)
     m_stats.loaded = uint32_t(m_loaded.size());
     m_stats.unloaded = uint32_t(m_records.size());
     m_stats.focuses = uint32_t(focus.size());
+    m_stats.sectorFiles = uint32_t(m_sectorFiles.size());
+    m_stats.sectorsRead = uint32_t(m_sectorsRead.size());
     if (m_stats.pending == 0) m_settled = true;
 }
 
@@ -313,7 +358,8 @@ void WorldStreamer::update(float dt)
 {
     VE_PROFILE("World streaming");
     if (!m_pendingLooks.empty()) takePendingLooks();
-    if (engine().editorPaused()) return; // Edit mode: everything stays loaded
+    if (m_listedFolder != sectorFolder) listSectorFiles(); // (changed in the inspector)
+    if (engine().editorPaused() && !streamsInEdit()) return; // Edit mode: everything stays loaded
     m_sinceScan += dt;
     if (m_sinceScan >= 0.5f) {
         m_sinceScan = 0.0f;
@@ -353,6 +399,35 @@ void WorldStreamer::saveState(Json& out) const
                         {"loadDistance", r.loadDistance},
                         {"ids", sub}});
     }
+    // Sector files: the loaded objects that came from them are saved as
+    // records too (they aren't in the level file), and which sectors were read
+    // (their objects are all in the save; unread ones come from their files).
+    if (usesSectorFiles()) {
+        std::vector<uint64_t> loaded;
+        for (const auto& [id, own] : m_loaded) loaded.push_back(id);
+        std::sort(loaded.begin(), loaded.end());
+        for (uint64_t id : loaded) {
+            const GameObject* o = scene().findById(id);
+            if (!o || o->isDestroyed() || !scene().isStoredElsewhere(id)) continue;
+            Json sub = Json::array();
+            for (uint64_t s : subtreeIds(*o)) sub.push_back(SceneSerializer::idToString(s));
+            const glm::vec3 p = o->transform().position();
+            list.push_back({{"id", SceneSerializer::idToString(id)},
+                            {"object", SceneSerializer::serializeObject(*o, true)},
+                            {"state", save::captureObject(*o)},
+                            {"position", {p.x, p.y, p.z}},
+                            {"loadDistance", m_loaded.at(id)},
+                            {"ids", sub}});
+        }
+        std::vector<int64_t> keys(m_sectorsRead.begin(), m_sectorsRead.end());
+        std::sort(keys.begin(), keys.end());
+        Json sectors = Json::array();
+        for (int64_t k : keys) {
+            const glm::ivec2 c = sectorOfKey(k);
+            sectors.push_back({c.x, c.y});
+        }
+        out["sectors"] = std::move(sectors);
+    }
     out["records"] = std::move(list);
 }
 
@@ -370,6 +445,28 @@ void WorldStreamer::loadState(const Json& in)
     m_records.clear();
     m_bySector.clear();
     m_pendingLooks.clear();
+    // Sector files: the save's read sectors replace ours. Objects loaded from
+    // those sectors' files since the scene loaded go (the save has the ones
+    // that were still there); a sector read again later skips ids that exist.
+    std::unordered_set<uint64_t> saved;
+    for (const Json& e : in.value("records", Json::array())) saved.insert(SceneSerializer::idFromString(e.value("id", std::string())));
+    if (auto sectors = in.find("sectors"); sectors != in.end() && sectors->is_array()) {
+        m_sectorsRead.clear();
+        for (const Json& c : *sectors)
+            if (c.is_array() && c.size() == 2) m_sectorsRead.insert((int64_t(c[1].get<int>()) << 32) | int64_t(uint32_t(c[0].get<int>())));
+        for (auto it = m_loaded.begin(); it != m_loaded.end();) {
+            GameObject* o = scene().findById(it->first);
+            const bool fromSaved = o && scene().isStoredElsewhere(it->first) &&
+                                   m_sectorsRead.count(sectorKey({o->transform().position().x, o->transform().position().z}));
+            if (fromSaved && !saved.count(it->first)) {
+                scene().setStoredElsewhere(it->first, false);
+                o->destroy(); // (gone in the save: destroyed by gameplay before it was saved)
+                it = m_loaded.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
     for (const Json& e : in.value("records", Json::array())) {
         const uint64_t id = SceneSerializer::idFromString(e.value("id", std::string()));
         if (!id || !e.contains("object")) continue;
@@ -407,6 +504,163 @@ void WorldStreamer::loadState(const Json& in)
     m_settled = false;
 }
 
+// -----------------------------------------------------------------------------
+// Scene files per sector (phase 8)
+// -----------------------------------------------------------------------------
+
+bool WorldStreamer::streamsInEdit() const
+{
+    return usesSectorFiles();
+}
+
+std::string WorldStreamer::sectorFile(int64_t key) const
+{
+    const glm::ivec2 c = sectorOfKey(key);
+    return sectorFolder + "/" + std::to_string(c.x) + "_" + std::to_string(c.y) + ".json";
+}
+
+void WorldStreamer::listSectorFiles()
+{
+    m_listedFolder = sectorFolder;
+    m_sectorFiles.clear();
+    m_sectorsRead.clear();
+    if (sectorFolder.empty()) return;
+    // (the folder under every asset root, or as it is if absolute; none yet = saving the scene writes them)
+    std::vector<std::filesystem::path> files;
+    const std::filesystem::path folder(sectorFolder);
+    if (folder.is_absolute()) files = vfs::list(folder, false);
+    else
+        for (const auto& root : engine().assets().searchPaths())
+            for (auto& f : vfs::list(root / folder, false)) files.push_back(std::move(f));
+    for (const auto& f : files) {
+        int x = 0, z = 0;
+        char tail[8] = {};
+        if (f.extension() != ".json" || std::sscanf(f.stem().string().c_str(), "%d_%d%7s", &x, &z, tail) != 2) continue;
+        m_sectorFiles.insert((int64_t(z) << 32) | int64_t(uint32_t(x)));
+    }
+    log::info("WorldStreamer: {} sector files in {}", m_sectorFiles.size(), sectorFolder);
+}
+
+void WorldStreamer::readSector(int64_t key)
+{
+    if (!m_sectorsRead.insert(key).second) return;
+    std::optional<std::string> text;
+    try {
+        text = vfs::readText(engine().assets().resolve(sectorFile(key)));
+    } catch (const std::exception&) {
+    }
+    if (!text) {
+        log::warn("WorldStreamer: can't read {}", sectorFile(key));
+        return;
+    }
+    Json file;
+    try {
+        file = Json::parse(*text);
+    } catch (const std::exception& e) {
+        log::error("WorldStreamer: {} is not valid JSON: {}", sectorFile(key), e.what());
+        return;
+    }
+    for (const Json& j : file.value("objects", Json::array())) {
+        const uint64_t id = SceneSerializer::idFromString(j.value("id", std::string()));
+        if (!id || m_records.count(id) || m_loaded.count(id)) continue;
+        if (GameObject* live = scene().findById(id); live && !live->isDestroyed()) continue; // (already here)
+        Record r;
+        r.object = j;
+        r.state = Json::object();
+        const Json& p = j.value("position", Json::array());
+        if (p.is_array() && p.size() == 3) r.position = {p[0].get<float>(), p[1].get<float>(), p[2].get<float>()};
+        r.name = j.value("name", std::string("Streamed object"));
+        jsonIds(j, r.ids);
+        const Json fields = streamingFields(j);
+        if (fields.is_object()) {
+            r.loadDistance = fields.value("loadDistance", 0.0f);
+            r.farDistance = fields.value("farDistance", 0.0f);
+        }
+        m_maxDistance = std::max(m_maxDistance, distanceOf(r.loadDistance));
+        m_maxFar = std::max(m_maxFar, r.farDistance);
+        for (uint64_t sub : r.ids) scene().setUnloaded(sub, true);
+        addRecord(id, std::move(r));
+    }
+}
+
+int WorldStreamer::writeSectorFiles(std::string* error)
+{
+    if (!usesSectorFiles()) return 0;
+    // Every streamed object by the sector it's in now: loaded ones as they
+    // are, unloaded ones from their records.
+    std::map<int64_t, std::vector<std::pair<uint64_t, Json>>> content;
+    for (int pass = 0; pass < 2; ++pass) {
+        content.clear();
+        for (const auto& [id, own] : m_loaded)
+            if (const GameObject* o = scene().findById(id); o && !o->isDestroyed()) {
+                const glm::vec3 p = o->transform().position();
+                content[sectorKey({p.x, p.z})].push_back({id, SceneSerializer::serializeObject(*o, true)});
+            }
+        for (const auto& [id, r] : m_records) content[sectorKey({r.position.x, r.position.z})].push_back({id, r.object});
+        // An object moved into a sector whose file wasn't read: read it first (its objects join).
+        bool more = false;
+        for (const auto& [key, list] : content)
+            if (m_sectorFiles.count(key) && !m_sectorsRead.count(key)) {
+                readSector(key);
+                more = true;
+            }
+        if (!more) break;
+    }
+    std::vector<int64_t> keys(m_sectorsRead.begin(), m_sectorsRead.end());
+    for (const auto& [key, list] : content) keys.push_back(key);
+    std::sort(keys.begin(), keys.end());
+    keys.erase(std::unique(keys.begin(), keys.end()), keys.end());
+    int written = 0;
+    for (int64_t key : keys) {
+        const std::filesystem::path file = SceneSerializer::writablePath(sectorFile(key));
+        std::error_code ec;
+        auto it = content.find(key);
+        if (it == content.end() || it->second.empty()) {
+            if (std::filesystem::remove(file, ec)) ++written; // (emptied)
+            m_sectorFiles.erase(key);
+            continue;
+        }
+        auto& list = it->second;
+        std::sort(list.begin(), list.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+        Json objects = Json::array();
+        for (auto& [id, j] : list) objects.push_back(std::move(j));
+        const std::string text = Json{{"version", 1}, {"objects", std::move(objects)}}.dump(2) + "\n";
+        std::string old;
+        if (std::ifstream in(file, std::ios::binary); in) {
+            std::ostringstream ss;
+            ss << in.rdbuf();
+            old = ss.str();
+        }
+        m_sectorFiles.insert(key);
+        m_sectorsRead.insert(key);
+        if (old == text) continue;
+        std::filesystem::create_directories(file.parent_path(), ec);
+        std::ofstream out(file, std::ios::binary);
+        if (!out || !(out << text)) {
+            if (error) *error = "can't write " + file.string();
+            log::error("WorldStreamer: can't write {}", file.string());
+            return -1;
+        }
+        ++written;
+    }
+    log::info("WorldStreamer: {} sector file(s) written to {}", written, sectorFolder);
+    return written;
+}
+
+WorldCookScope WorldStreamer::cookScope(const Scene& scene)
+{
+    WorldCookScope s;
+    const WorldStreamer* w = find(scene);
+    if (!w || !w->usesSectorFiles() || w->cookDistance <= 0.0f || !Engine::get().editorPaused()) return s;
+    if (Camera* cam = scene.mainCamera()) {
+        const glm::vec3 p = cam->transform().position();
+        s.limited = true;
+        s.center = {p.x, p.z};
+        s.radius = w->cookDistance;
+    }
+    return s;
+}
+
 void registerStreamingTypes(TypeRegistry& r)
 {
     r.add<Streaming>("Streaming", [](TypeBuilder<Streaming>& t) {
@@ -423,6 +677,11 @@ void registerStreamingTypes(TypeRegistry& r)
         t.field("loadDistance", &WorldStreamer::loadDistance).range(1.0f, 100000.0f).tooltip("default load distance (m)");
         t.field("unloadFactor", &WorldStreamer::unloadFactor).range(1.0f, 4.0f).speed(0.01f).tooltip("unload beyond loadDistance x this");
         t.field("budgetMs", &WorldStreamer::budgetMs).range(0.1f, 50.0f).speed(0.05f).tooltip("main-thread time per frame for loads / unloads");
+        t.field("sectorFolder", &WorldStreamer::sectorFolder)
+            .tooltip("folder of per-sector scene files (e.g. scenes/bigworld.sectors): streamed objects are saved there, "
+                     "read when near, and the editor streams too; empty = in the scene file");
+        t.field("cookDistance", &WorldStreamer::cookDistance).range(0.0f, 100000.0f)
+            .tooltip("sector files, editing: background world cooks within this distance (m) of the camera + what edits made stale; 0 = all");
     });
 }
 

@@ -229,6 +229,11 @@ void Editor::drawViewport()
             terrainBrush(*terrain, view, dd, mouse);
             return;
         }
+        if (auto* foliage = dynamic_cast<Foliage*>(sel); foliage && m_foliageTool >= 0) {
+            // Placing / erasing foliage: the brush owns the mouse.
+            foliageBrush(*foliage, view, dd, mouse);
+            return;
+        }
         ImDrawList* fg = ImGui::GetBackgroundDrawList();
         const Gizmo::Event ev = m_gizmo.manipulate(fg, view, sel->transform(), m_gizmoOptions);
         // Modular pieces: while moving, pull the object onto a nearby snap point of another.

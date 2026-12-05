@@ -359,6 +359,11 @@ the land around it.
   its meshes exist. Savanna's outposts: `farDistance` 1500 m (the
   `SAVANNA_STREAMTEST` run checks the proxy from the camp, that it goes when
   the outpost loads, and that it's back after loading a save).
+  **Scene files per sector** (`WorldStreamer::sectorFolder`, phase 8): a big
+  world's streamed objects are saved in `<folder>/<sx>_<sz>.json` instead of
+  the scene file and read only when a focus comes near; the editor's Edit
+  mode then streams around its camera and its background cooks stay within
+  `cookDistance` (docs/05-editor.md, Big worlds).
 - **The 8 km test world.** `python3 tools/make_test_heightmap.py` writes
   `sandbox/assets/terrain/bigworld.r16` (4097², 32 MB, not in git: plains in
   the middle, ridged mountains towards the edges, a river valley);
@@ -484,6 +489,14 @@ the land around it.
 - Optional impostor as the last LOD.
 - Alpha-masked glTF materials become cutout materials automatically, so grass
   cards just work.
+- **Hand edits** (docs/08-world-streaming.md, phase 7): `FoliageEdits` on
+  the Foliage object holds instances taken out ("Layer@gx,gz") and placed by
+  hand (layer, x, z, yaw, scale, variant); the editor's Foliage tools write
+  it. They apply on top of the cells (cooked or placed), so the rules can
+  change under them. A `FoliageArea` (circle, box or spline corridor, with
+  `falloff`) scales layers' density: `layers = "Acacias:0.3, Baobabs:0"`
+  (factors above 1 raise the keep chance up to the rules' density). Areas
+  change placement: their sectors recook.
 - `FoliageExclusion` on any object keeps vegetation out: the camp, inside
   the huts, under building pieces.
   - **Shape:** a circle (`radius`) or a box (`box`, `size`, turning with the

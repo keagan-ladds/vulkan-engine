@@ -44,6 +44,16 @@
 //     object draws them (static, no shadows): no colliders, behaviour, lights
 //     or skinned meshes. Proxies need the object to have been loaded once this
 //     run (a record that only came from a save game has none until then).
+//   - Scene files per sector (sectorFolder, docs/08-world-streaming.md phase
+//     8): a big world's streamed objects live in one JSON file per 256 m
+//     sector ("<folder>/<sx>_<sz>.json") instead of the scene file. They're
+//     read only when a focus comes near (records first, objects when in
+//     range), so neither the game nor the editor holds the whole world. The
+//     editor's Edit mode streams too (around its camera), and saving the scene
+//     writes the sectors whose objects changed (writeSectorFiles); sectors never
+//     read stay as they are on disk. Background cooks (terrain, foliage,
+//     grass) then cover only the sectors within cookDistance of the camera
+//     plus the ones edits made stale (cookScope).
 // =============================================================================
 
 #include "ve/scene/GameObject.hpp"
@@ -55,6 +65,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace ve {
@@ -91,6 +102,23 @@ struct WorldStreamerStats {
     uint32_t unloads = 0;  ///< Objects turned into records so far.
     uint32_t focuses = 0;  ///< Focus points last frame (camera + StreamingFocus).
     uint32_t proxies = 0;  ///< Far proxies drawn now (Streaming::farDistance).
+    uint32_t sectorFiles = 0; ///< Sector files (sectorFolder) present.
+    uint32_t sectorsRead = 0; ///< ...of which read so far.
+};
+
+/// Which sectors background world cooks look at (WorldStreamer::cookScope).
+struct WorldCookScope {
+    bool limited = false;     ///< false: every sector (as without sector files)
+    glm::vec2 center{0.0f};   ///< world x, z the radius is around (the camera)
+    float radius = 0.0f;      ///< m
+    /// Whether a sector with these bounds (min x, min z, max x, max z) is in
+    /// range; a sector edits made stale is cooked whatever this says.
+    bool contains(glm::vec4 bounds) const
+    {
+        if (!limited) return true;
+        const glm::vec2 c = glm::clamp(center, glm::vec2(bounds.x, bounds.y), glm::vec2(bounds.z, bounds.w));
+        return glm::length(c - center) <= radius;
+    }
 };
 
 /// Loads and unloads Streaming objects around the focus points. One per scene.
@@ -103,6 +131,13 @@ public:
     float loadDistance = 200.0f; ///< Default load distance (m, horizontal) for Streaming objects without their own.
     float unloadFactor = 1.25f;  ///< Unload beyond loadDistance x this (hysteresis: no flicker at the edge).
     float budgetMs = 2.0f;       ///< Main-thread time per frame for loads and unloads (at least one each frame).
+    /// Folder (under the assets) of the per-sector scene files, e.g.
+    /// "scenes/bigworld.sectors"; empty = streamed objects live in the scene
+    /// file (no sector files, nothing streams in the editor's Edit mode).
+    std::string sectorFolder;
+    /// Sector files, while editing: background world cooks only within this
+    /// distance (m) of the camera, plus the sectors edits made stale; 0 = all.
+    float cookDistance = 1000.0f;
 
     void start() override;
     void update(float dt) override;
@@ -123,6 +158,19 @@ public:
     uint64_t proxyOf(uint64_t id) const;
     /// Streaming counters.
     const WorldStreamerStats& stats() const { return m_stats; }
+
+    /// Whether this world keeps its streamed objects in sector files.
+    bool usesSectorFiles() const { return !sectorFolder.empty(); }
+    /// Writes the sector files whose objects changed (loaded ones and records,
+    /// by where each is now) and removes ones left empty; sectors never read
+    /// aren't touched. The editor calls it when the scene is saved.
+    /// @return files written or removed, -1 on an error (`error` says which).
+    int writeSectorFiles(std::string* error = nullptr);
+    /// Loads unloaded root `id` now (the editor's undo needs the object back). False if it isn't a record.
+    bool loadNow(uint64_t id) { return load(id); }
+    /// Background world cooks in `scene`: limited around the camera while a
+    /// sector-file world is being edited, else every sector.
+    static WorldCookScope cookScope(const Scene& scene);
 
 private:
     /// One mesh of a far proxy.
@@ -154,6 +202,10 @@ private:
     void showProxy(Record& r);
     void hideProxy(Record& r);
     void takePendingLooks(); ///< see m_pendingLooks
+    void listSectorFiles();               ///< which sector files exist (m_sectorFiles)
+    void readSector(int64_t key);         ///< its file -> records (once)
+    std::string sectorFile(int64_t key) const; ///< "<sectorFolder>/<sx>_<sz>.json"
+    bool streamsInEdit() const;           ///< Edit mode streams (sector files)
 
     std::unordered_map<uint64_t, Record> m_records;                    ///< unloaded roots by id
     std::unordered_map<int64_t, std::vector<uint64_t>> m_bySector;     ///< record ids per sector
@@ -168,6 +220,9 @@ private:
     bool m_settled = false;
     uint64_t m_revision = 1;
     WorldStreamerStats m_stats;
+    std::string m_listedFolder;                   ///< sectorFolder when listSectorFiles ran
+    std::unordered_set<int64_t> m_sectorFiles;    ///< sectors with a file
+    std::unordered_set<int64_t> m_sectorsRead;    ///< sectors whose file was read (or that were written)
 };
 
 class TypeRegistry;

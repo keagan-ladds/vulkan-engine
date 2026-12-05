@@ -89,7 +89,8 @@ public:
     /// or save it as a prefab); instances below it are always stored that way.
     static Json serializeObject(const GameObject& object, bool worldTransform = false, bool expandPrefabRoot = false);
     /// All persistent objects whose parent chain isn't persistent.
-    static Json serializeScene(const Scene& scene);
+    /// @param forFile leave out roots marked Scene::setStoredElsewhere (what save() writes).
+    static Json serializeScene(const Scene& scene, bool forFile = false);
 
     /// Creates an object (+children) from JSON (an instance stored as prefab +
     /// overrides is instantiated from the prefab as it is now). newIds: give it fresh ids (duplicate/paste).

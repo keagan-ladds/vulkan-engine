@@ -123,6 +123,23 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **Big worlds in the editor** (world cooking phase 8):
+  `WorldStreamer::sectorFolder` keeps streamed objects in one scene file
+  per 256 m sector, read only when a focus comes near; the editor's Edit
+  mode then streams around its camera, saving writes the changed sector
+  files (`WorldStreamer::writeSectorFiles`), undo and Play / Stop handle
+  streamed-out objects, and background world cooks stay within
+  `WorldStreamer::cookDistance` of the camera plus what edits made stale
+  (`WorldStreamer::cookScope`, `WorldCookScope`). `Scene::setStoredElsewhere`,
+  `SceneSerializer::serializeScene(scene, forFile)`, `WorldStreamerStats`
+  `sectorFiles` / `sectorsRead` (F1 > World streaming).
+- **Hand edits on procedural foliage** (world cooking phase 7):
+  `FoliageEdits` (instances taken out / placed by hand, by layer name) and
+  `FoliageArea` (per-layer density factors in a circle, box or spline
+  corridor) components; `FoliageSystem::setEdits`, `setAreas`,
+  `instancesNear`, `isLoaded`, `additionId`, `isAddition`;
+  `Foliage::applyEditsNow`. Editor: **Foliage tools** (Place / Erase) in the
+  Foliage inspector, one undo step per stroke.
 - **Far looks** (world cooking phase 6): `FoliageRules::farDistance` /
   `farMaxInstances` draw a foliage layer on beyond its `viewDistance` from
   per-sector far lists (last LOD only, no colliders; hidden per cell while

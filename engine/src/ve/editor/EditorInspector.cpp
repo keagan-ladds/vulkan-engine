@@ -252,6 +252,7 @@ void Editor::drawInspector()
         drawTerrainTools(*terrain);
         drawTerrainBiomes(*terrain);
     }
+    if (auto* foliage = dynamic_cast<Foliage*>(sel)) drawFoliageTools(*foliage);
 
     // --- Components ---
     Component* removeMe = nullptr;

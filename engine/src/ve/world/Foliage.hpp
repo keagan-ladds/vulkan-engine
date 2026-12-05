@@ -60,6 +60,8 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <set>
+#include <unordered_set>
 #include <vector>
 
 namespace ve {
@@ -252,6 +254,34 @@ struct FoliageExclusionShape {
 
 };
 
+/// A foliage instance placed by hand (FoliageSystem::setEdits), on top of
+/// what the rules place: it stands on the ground at `position` and is drawn,
+/// collided, chopped and saved like a placed one.
+struct FoliageAddition {
+    uint32_t layer = 0;       ///< Layer index.
+    glm::vec2 position{0.0f}; ///< World x, z.
+    float yaw = 0.0f;         ///< Radians about Y.
+    float scale = 1.0f;       ///< Uniform scale.
+    uint32_t variant = 0;     ///< Mesh variant (wraps around the layer's count).
+    bool operator==(const FoliageAddition&) const = default; ///< Same addition.
+};
+
+/// A rule override by hand (FoliageSystem::setAreas): inside the shape some
+/// layers grow thinner or denser. Changes placement, so cooked cells it
+/// reaches go stale (it's in their stamps, like an exclusion).
+struct FoliageDensityArea {
+    FoliageExclusionShape shape; ///< Where (circle, box or spline corridor; its distance() <= 0 inside).
+    float falloff = 0.0f;        ///< Metres outside the shape over which the factor fades back to 1.
+    /// Per layer index (missing = 1): 1 = unchanged, 0 = none, 0.3 = thinned
+    /// to 30 %; > 1 = up to that many times the rules' keep chance (as far as
+    /// the grid allows: each grid square holds at most one instance).
+    std::vector<float> factors;
+    /// The density factor for `layer` at `p` (1 outside the shape + falloff).
+    float factor(uint32_t layer, glm::vec2 p) const;
+    uint64_t hash() const;                      ///< The area's hash (cooking stamps; stable across runs).
+    bool operator==(const FoliageDensityArea& o) const { return hash() == o.hash(); } ///< Same area.
+};
+
 /// How a FoliageSystem streams.
 struct FoliageSettings {
     float cellSize = 64.0f;            ///< Streaming cell size (m): placement is generated per cell and layer.
@@ -345,6 +375,8 @@ public:
     /// The nearest instance of `layer` within `radius` (also in unloaded cells).
     std::optional<FoliageInstanceInfo> nearest(uint32_t layer, glm::vec2 p, float radius) const;
     std::optional<FoliageInstanceInfo> instance(FoliageInstanceId id) const; ///< null if the rules place nothing there
+    /// Whether the instance is in a loaded (near) cell now: drawn, unless its state is kFoliageRemoved.
+    bool isLoaded(FoliageInstanceId id) const;
     uint32_t state(FoliageInstanceId id) const; ///< An instance's state (0 = its own look).
     /// Switches an instance's look (and collider) now and whenever its cell streams in again.
     void setState(FoliageInstanceId id, uint32_t state);
@@ -380,6 +412,33 @@ public:
     /// too (x: drawn twice), and ones not drawn though no near cell covers them
     /// and their state wasn't changed (y: gaps), over the far lists fully loaded.
     glm::uvec2 farListErrors() const;
+
+    // ---- Hand edits on the rules (docs/08-world-streaming.md, phase 7) ----
+    /// Authored edits, applied on top of the rules (cooked or placed) as a
+    /// cell's instances are built, so they never make cooked cells stale:
+    /// `removed` = generated instances taken out (id.packed()); `added` =
+    /// instances placed by hand. Unlike setState (save games), these are
+    /// part of the level: the instances simply aren't / are there. Cells
+    /// whose edits changed are placed again; instance states are kept.
+    /// Rules don't react to edits (other layers' `avoid` doesn't see them).
+    void setEdits(std::vector<uint64_t> removed, std::vector<FoliageAddition> added);
+    /// The current hand edits (see setEdits).
+    const std::vector<uint64_t>& removedByHand() const { return m_removedList; }
+    const std::vector<FoliageAddition>& additions() const { return m_addedList; } ///< See setEdits.
+    /// The stable id an addition gets (from its layer and position: two
+    /// additions of a layer less than spacing / 16 apart share one).
+    FoliageInstanceId additionId(const FoliageAddition& a) const;
+    /// Whether an id is an addition's (additionId) rather than a placed instance's.
+    static bool isAddition(FoliageInstanceId id) { return id.gz >= kAdditionBand - kAdditionReach && id.gz <= kAdditionBand + kAdditionReach; }
+    /// Every instance of `layer` within `radius` of `p` (placed by the rules
+    /// and not taken out by hand, or added by hand), whatever its state; also
+    /// in unloaded cells (editor tools).
+    std::vector<FoliageInstanceInfo> instancesNear(uint32_t layer, glm::vec2 p, float radius) const;
+    /// Replaces the rule-override areas and places the cells around `area`
+    /// (x0, z0, x1, z1) again (see FoliageDensityArea).
+    void setAreas(std::vector<FoliageDensityArea> areas, glm::vec4 area);
+    /// The current rule-override areas.
+    const std::vector<FoliageDensityArea>& areas() const { return m_areas; }
 
     // ---- Obstacles (navmesh building) ----
     /// Every instance inside `area` (world x0, z0, x1, z1) whose current state
@@ -472,7 +531,16 @@ private:
         std::vector<FarRange> ranges; ///< far lists
     };
 
+    /// Addition ids: gx = x on a spacing / 16 grid, gz = this + z on it (placed
+    /// instances' grid squares never get near: |g| < kAdditionReach).
+    static constexpr int kAdditionBand = 4194304;
+    static constexpr int kAdditionReach = 2000000;
     static uint64_t cellKey(uint32_t layer, int cx, int cz);
+    glm::ivec2 cellOfId(FoliageInstanceId id) const;   ///< the cell an instance belongs to (additions: by their id)
+    bool addedInstance(FoliageInstanceId id, Instance* out) const; ///< an addition's instance (false: not one)
+    /// What a cell holds: the rules' instances (cooked or placed) with the hand edits applied.
+    void applyEdits(uint32_t layer, int cx, int cz, std::vector<Instance>& instances) const;
+    void replaceAround(const std::vector<glm::vec2>& points); ///< cells around these places are placed again
     bool candidate(uint32_t layer, int gx, int gz, Candidate* out) const;
     bool makeInstance(uint32_t layer, int gx, int gz, Instance* out) const;
     int cellOf(uint32_t layer, int g) const; ///< cell column/row holding grid square g
@@ -523,6 +591,13 @@ private:
     FoliageSettings m_settings;
     std::vector<LayerData> m_layers;
     std::vector<FoliageExclusionShape> m_exclusions;
+    std::vector<FoliageDensityArea> m_areas;                        ///< rule-override areas (read by jobs)
+    std::vector<std::pair<glm::vec4, uint64_t>> m_areaHashes;       ///< per area: reach (x0 z0 x1 z1), hash
+    std::vector<uint64_t> m_removedList;                            ///< setEdits (as given)
+    std::vector<FoliageAddition> m_addedList;                       ///< setEdits (as given)
+    std::unordered_set<uint64_t> m_removed;                         ///< packed ids taken out by hand (read by jobs)
+    std::unordered_map<uint64_t, Instance> m_added;                 ///< addition id -> instance (read by jobs)
+    std::unordered_map<uint64_t, std::vector<uint64_t>> m_addedByCell; ///< cellKey -> addition ids (read by jobs)
     std::unordered_map<uint64_t, Cell> m_cells;
     std::unordered_map<uint64_t, FarSector> m_far; ///< cellKey(layer, sx, sz) -> far list
     std::unordered_map<uint64_t, uint32_t> m_overrides; ///< instance id -> state (main thread only)
@@ -549,6 +624,8 @@ private:
     std::vector<std::pair<glm::vec4, uint64_t>> m_exclusionHashes; ///< per exclusion: bounds, hash (read by jobs)
     jobs::Handle m_cookJob;                   ///< background cook (reads this system: cancel + wait before changes)
     std::vector<glm::ivec2> m_cookOrder;      ///< sectors, nearest the viewer first
+    std::set<std::pair<int, int>> m_cookDirty; ///< sectors re-placed by edits (cooked whatever the WorldCookScope)
+    bool m_cookScoped = false;                 ///< m_cookOrder was cut to a WorldCookScope
     std::shared_ptr<std::atomic<size_t>> m_cookNext; ///< next index into m_cookOrder
     std::shared_ptr<std::atomic<uint32_t>> m_cookWritten = std::make_shared<std::atomic<uint32_t>>(0);
     float m_sinceCookCheck = 0.0f;

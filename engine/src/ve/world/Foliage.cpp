@@ -1,3 +1,4 @@
+#include "ve/world/WorldStreamer.hpp"
 #include "ve/world/Foliage.hpp"
 
 #include "ve/core/Engine.hpp"
@@ -267,9 +268,14 @@ bool FoliageSystem::candidate(uint32_t layerIndex, int gx, int gz, Candidate* ou
     const FoliageLayer& L = m_layers[layerIndex].desc;
     auto rnd = [&](uint32_t k) { return unit(hash4(L.seed, uint32_t(gx), uint32_t(gz), k)); };
 
-    if (rnd(0) >= L.probability) return false;
     const glm::vec2 p = (glm::vec2(float(gx), float(gz)) + 0.5f +
                          (glm::vec2(rnd(1), rnd(2)) - 0.5f) * L.jitter) * L.spacing;
+    // Rule overrides by hand (FoliageDensityArea): < 1 thins, > 1 raises the keep chances.
+    float areaFactor = 1.0f;
+    for (const FoliageDensityArea& a : m_areas) areaFactor *= a.factor(layerIndex, p);
+    const float boost = std::max(areaFactor, 1.0f);
+    if (rnd(0) >= std::min(L.probability * boost, 1.0f)) return false;
+    if (areaFactor < 1.0f && rnd(9) >= areaFactor) return false;
     if (p.x < m_world.boundsMin.x || p.y < m_world.boundsMin.y || p.x > m_world.boundsMax.x || p.y > m_world.boundsMax.y)
         return false;
     for (const FoliageExclusionShape& e : m_exclusions)
@@ -284,7 +290,7 @@ bool FoliageSystem::candidate(uint32_t layerIndex, int gx, int gz, Candidate* ou
     if (h < L.minHeight || h > L.maxHeight) return false;
     const glm::vec3 n = m_world.normal(p);
     if (1.0f - n.y > L.maxSlope) return false;
-    if (L.density && rnd(4) >= L.density(FoliageSample{p, h, n})) return false;
+    if (L.density && rnd(4) >= std::min(L.density(FoliageSample{p, h, n}) * boost, 1.0f)) return false;
 
     for (const auto& a : L.avoid) {
         const float s = m_layers[a.layer].desc.spacing;
@@ -364,8 +370,15 @@ std::vector<glm::vec3> FoliageSystem::query(uint32_t layer, glm::vec2 p, float r
     Candidate c;
     for (int z = oz - reach; z <= oz + reach; ++z) {
         for (int x = ox - reach; x <= ox + reach; ++x) {
-            if (candidate(layer, x, z, &c) && glm::length(c.p - p) <= radius) out.emplace_back(c.p.x, c.h, c.p.y);
+            if (candidate(layer, x, z, &c) && glm::length(c.p - p) <= radius && !m_removed.count(FoliageInstanceId{layer, x, z}.packed()))
+                out.emplace_back(c.p.x, c.h, c.p.y);
         }
+    }
+    for (const auto& [key, added] : m_added) {
+        Instance inst;
+        const FoliageInstanceId id = FoliageInstanceId::unpack(key);
+        if (id.layer == layer && addedInstance(id, &inst) && glm::length(glm::vec2(inst.position.x, inst.position.z) - p) <= radius)
+            out.push_back(inst.position);
     }
     return out;
 }
@@ -445,6 +458,12 @@ void FoliageSystem::stopWorkers()
 
 void FoliageSystem::replaceCells(glm::vec4 area)
 {
+    if (area.x <= area.z && area.y <= area.w) { // (re-placed: their cooks are due, wherever the camera is)
+        const glm::ivec4 r = sectorRange();
+        auto sec = [&](float v, int lo, int hi) { return int(std::clamp(std::floor(v / kSectorSize), float(lo), float(hi))); };
+        for (int z = sec(area.y, r.y, r.w); z <= sec(area.w, r.y, r.w); ++z)
+            for (int x = sec(area.x, r.x, r.z); x <= sec(area.z, r.x, r.z); ++x) m_cookDirty.insert({x, z});
+    }
     float margin = 0.0f; // placement looks this far around (spacing, avoid distances)
     for (const LayerData& layer : m_layers) {
         const FoliageLayer& L = layer.desc;
@@ -1047,6 +1066,155 @@ void FoliageSystem::hashExclusions()
     for (const FoliageExclusionShape& e : m_exclusions) m_exclusionHashes.push_back({e.bounds(), e.hash()});
 }
 
+float FoliageDensityArea::factor(uint32_t layer, glm::vec2 p) const
+{
+    if (layer >= factors.size() || factors[layer] == 1.0f) return 1.0f;
+    const float f = std::max(factors[layer], 0.0f);
+    const glm::vec4 b = shape.bounds();
+    const float pad = std::max(falloff, 0.0f);
+    if (p.x < b.x - pad || p.x > b.z + pad || p.y < b.y - pad || p.y > b.w + pad) return 1.0f;
+    const float d = shape.distance(p);
+    if (d <= 0.0f) return f;
+    if (d >= pad) return 1.0f;
+    const float t = 1.0f - d / pad;
+    return glm::mix(1.0f, f, t * t * (3.0f - 2.0f * t));
+}
+
+uint64_t FoliageDensityArea::hash() const
+{
+    uint64_t h = hashOf(shape.hash(), hashOf(falloff, 0xDE45u));
+    return factors.empty() ? h : hashOf(factors.data(), factors.size() * sizeof(float), h);
+}
+
+void FoliageSystem::setAreas(std::vector<FoliageDensityArea> areas, glm::vec4 area)
+{
+    stopWorkers(); // they read the areas
+    m_areas = std::move(areas);
+    m_areaHashes.clear();
+    for (const FoliageDensityArea& a : m_areas) {
+        const glm::vec4 b = a.shape.bounds();
+        const float pad = std::max(a.falloff, 0.0f);
+        m_areaHashes.push_back({{b.x - pad, b.y - pad, b.z + pad, b.w + pad}, a.hash()});
+    }
+    replaceCells(area);
+}
+
+FoliageInstanceId FoliageSystem::additionId(const FoliageAddition& a) const
+{
+    const float s = a.layer < m_layers.size() ? m_layers[a.layer].desc.spacing / 16.0f : 1.0f;
+    const int fx = std::clamp(int(std::floor(a.position.x / s)), -kAdditionReach, kAdditionReach);
+    const int fz = std::clamp(int(std::floor(a.position.y / s)), -kAdditionReach, kAdditionReach);
+    return {a.layer, fx, kAdditionBand + fz};
+}
+
+glm::ivec2 FoliageSystem::cellOfId(FoliageInstanceId id) const
+{
+    if (!isAddition(id)) return {cellOf(id.layer, id.gx), cellOf(id.layer, id.gz)};
+    // An addition's cell comes from its id (the fine grid), so lookups by id find it.
+    const float s = m_layers[id.layer].desc.spacing / 16.0f, cs = m_settings.cellSize;
+    return {int(std::floor((float(id.gx) + 0.5f) * s / cs)), int(std::floor((float(id.gz - kAdditionBand) + 0.5f) * s / cs))};
+}
+
+bool FoliageSystem::addedInstance(FoliageInstanceId id, Instance* out) const
+{
+    const auto it = m_added.find(id.packed());
+    if (it == m_added.end()) return false;
+    if (out) {
+        *out = it->second;
+        // On the ground as it is now (like placed instances).
+        const FoliageLayer& L = m_layers[id.layer].desc;
+        const glm::vec2 p(out->position.x, out->position.z);
+        out->position.y = m_world.height(p) - L.sink * out->scale;
+        if (L.alignToNormal > 0.0f) {
+            const glm::vec3 up = glm::normalize(glm::mix(glm::vec3(0, 1, 0), m_world.normal(p), L.alignToNormal));
+            out->rotation = glm::rotation(glm::vec3(0, 1, 0), up) * out->rotation;
+        }
+    }
+    return true;
+}
+
+void FoliageSystem::applyEdits(uint32_t layer, int cx, int cz, std::vector<Instance>& instances) const
+{
+    if (!m_removed.empty())
+        std::erase_if(instances, [&](const Instance& i) { return m_removed.count(FoliageInstanceId{layer, i.gx, i.gz}.packed()) != 0; });
+    const auto it = m_addedByCell.find(cellKey(layer, cx, cz));
+    if (it == m_addedByCell.end()) return;
+    Instance inst;
+    for (uint64_t id : it->second)
+        if (addedInstance(FoliageInstanceId::unpack(id), &inst)) instances.push_back(inst);
+}
+
+std::vector<FoliageInstanceInfo> FoliageSystem::instancesNear(uint32_t layer, glm::vec2 p, float radius) const
+{
+    std::vector<FoliageInstanceInfo> out;
+    if (layer >= m_layers.size()) return out;
+    const float s = m_layers[layer].desc.spacing;
+    const int reach = int(std::ceil(radius / s)) + 1;
+    const int ox = int(std::floor(p.x / s)), oz = int(std::floor(p.y / s));
+    Instance inst;
+    auto add = [&](FoliageInstanceId id) {
+        if (glm::length(glm::vec2(inst.position.x, inst.position.z) - p) <= radius)
+            out.push_back({id, inst.position, inst.rotation, inst.scale, inst.variant, state(id)});
+    };
+    for (int z = oz - reach; z <= oz + reach; ++z)
+        for (int x = ox - reach; x <= ox + reach; ++x) {
+            const FoliageInstanceId id{layer, x, z};
+            if (!m_removed.count(id.packed()) && makeInstance(layer, x, z, &inst)) add(id);
+        }
+    for (const auto& [key, added] : m_added) {
+        const FoliageInstanceId id = FoliageInstanceId::unpack(key);
+        if (id.layer == layer && addedInstance(id, &inst)) add(id);
+    }
+    return out;
+}
+
+void FoliageSystem::replaceAround(const std::vector<glm::vec2>& points)
+{
+    for (const glm::vec2& p : points) replaceCells({p.x - 1.0f, p.y - 1.0f, p.x + 1.0f, p.y + 1.0f});
+}
+
+void FoliageSystem::setEdits(std::vector<uint64_t> removed, std::vector<FoliageAddition> added)
+{
+    if (removed == m_removedList && added == m_addedList) return;
+    stopWorkers(); // they read the edits
+    // Where something changed: removals / additions in one list and not the other.
+    std::vector<glm::vec2> changed;
+    std::unordered_set<uint64_t> oldRemoved(m_removedList.begin(), m_removedList.end()), newRemoved(removed.begin(), removed.end());
+    Instance inst;
+    for (uint64_t id : removed)
+        if (!oldRemoved.count(id) && makeInstance(FoliageInstanceId::unpack(id).layer, FoliageInstanceId::unpack(id).gx, FoliageInstanceId::unpack(id).gz, &inst))
+            changed.emplace_back(inst.position.x, inst.position.z);
+    for (uint64_t id : m_removedList)
+        if (!newRemoved.count(id) && makeInstance(FoliageInstanceId::unpack(id).layer, FoliageInstanceId::unpack(id).gx, FoliageInstanceId::unpack(id).gz, &inst))
+            changed.emplace_back(inst.position.x, inst.position.z);
+    for (const FoliageAddition& a : added)
+        if (std::find(m_addedList.begin(), m_addedList.end(), a) == m_addedList.end()) changed.push_back(a.position);
+    for (const FoliageAddition& a : m_addedList)
+        if (std::find(added.begin(), added.end(), a) == added.end()) changed.push_back(a.position);
+
+    m_removedList = std::move(removed);
+    m_addedList = std::move(added);
+    m_removed = std::unordered_set<uint64_t>(m_removedList.begin(), m_removedList.end());
+    m_added.clear();
+    m_addedByCell.clear();
+    for (const FoliageAddition& a : m_addedList) {
+        if (a.layer >= m_layers.size()) continue;
+        const FoliageLayer& L = m_layers[a.layer].desc;
+        const FoliageInstanceId id = additionId(a);
+        const glm::ivec2 c = cellOfId(id);
+        Instance i;
+        i.gx = id.gx;
+        i.gz = id.gz;
+        i.variant = a.variant % uint32_t(std::max<size_t>(L.variants.size(), 1));
+        i.position = {a.position.x, 0.0f, a.position.y};
+        i.rotation = glm::angleAxis(a.yaw, glm::vec3(0, 1, 0));
+        i.scale = a.scale;
+        i.custom = tintColor(1.0f);
+        if (m_added.emplace(id.packed(), i).second) m_addedByCell[cellKey(a.layer, c.x, c.y)].push_back(id.packed());
+    }
+    replaceAround(changed);
+}
+
 void FoliageSystem::setCooking(FoliageCooking cooking)
 {
     // Layers that avoid others are placed from those too: fold their hashes in.
@@ -1103,6 +1271,12 @@ uint64_t FoliageSystem::cellStamp(const FoliageCooking& c, uint32_t layer, int c
         if (b.x <= area.z && b.z >= area.x && b.y <= area.w && b.w >= area.y) ex.push_back(eh);
     std::sort(ex.begin(), ex.end());
     if (!ex.empty()) h = hashOf(ex.data(), ex.size() * sizeof(uint64_t), h);
+    // Rule-override areas reaching it (placement reads them too).
+    std::vector<uint64_t> ar;
+    for (const auto& [b, ah] : m_areaHashes)
+        if (b.x <= area.z && b.z >= area.x && b.y <= area.w && b.w >= area.y) ar.push_back(ah);
+    std::sort(ar.begin(), ar.end());
+    if (!ar.empty()) h = hashOf(ar.data(), ar.size() * sizeof(uint64_t), hashOf(0xA2EAu, h));
     return h == 0 ? 1 : h;
 }
 
@@ -1145,13 +1319,16 @@ std::vector<FoliageSystem::Instance> FoliageSystem::cellInstances(uint32_t layer
                         out.push_back({i.gx, i.gz, i.variant % variants, p, i.rotation, i.scale, tintColor(i.tint)});
                     }
                     ++m_cellsCooked;
+                    applyEdits(layer, cx, cz, out);
                     return out;
                 }
             }
         }
     }
     ++m_cellsGenerated;
-    return generate(layer, cx, cz);
+    std::vector<Instance> out = generate(layer, cx, cz);
+    applyEdits(layer, cx, cz, out);
+    return out;
 }
 
 bool FoliageSystem::sectorCurrent(int sx, int sz) const
@@ -1237,7 +1414,8 @@ size_t FoliageSystem::cellsDifferingFromLive(std::vector<std::string>* layers) c
     std::atomic<size_t> differ{0};
     jobs::parallelFor(cells.size(), [&](size_t k) {
         const Cell& cell = *cells[k];
-        const std::vector<Instance> live = generate(cell.layer, cell.cx, cell.cz);
+        std::vector<Instance> live = generate(cell.layer, cell.cx, cell.cz);
+        applyEdits(cell.layer, cell.cx, cell.cz, live);
         bool same = live.size() == cell.instances.size();
         std::string how;
         for (size_t i = 0; same && i < live.size(); ++i) {
@@ -1280,11 +1458,24 @@ void FoliageSystem::updateCooking(float dt)
         std::lock_guard lock(m_mutex);
         if (!m_jobs.empty()) return;
     }
-    if (m_cookOrder.empty()) {
+    // A big world being edited (sector files): only around the camera, plus
+    // the sectors edits re-placed (docs/08-world-streaming.md, phase 8).
+    const WorldCookScope scope = WorldStreamer::cookScope(scene());
+    if (m_cookOrder.empty() || scope.limited || m_cookScoped) {
         // Every sector, nearest the viewer first; the job skips current ones.
+        m_cookOrder.clear();
+        m_cookScoped = scope.limited;
         const glm::ivec4 r = sectorRange();
         for (int z = r.y; z <= r.w; ++z)
-            for (int x = r.x; x <= r.z; ++x) m_cookOrder.push_back({x, z});
+            for (int x = r.x; x <= r.z; ++x) {
+                const bool dirty = m_cookDirty.count({x, z}) != 0;
+                if (!dirty && !scope.contains(glm::vec4(float(x), float(z), float(x + 1), float(z + 1)) * kSectorSize)) continue;
+                if (scope.limited && sectorCurrent(x, z)) {
+                    m_cookDirty.erase({x, z});
+                    continue;
+                }
+                m_cookOrder.push_back({x, z});
+            }
         const glm::vec3 v3 = viewerPosition();
         const glm::vec2 v(v3.x, v3.z);
         auto dist = [&](glm::ivec2 s) { return glm::length((glm::vec2(s) + 0.5f) * kSector - v); };
@@ -1316,7 +1507,9 @@ void FoliageSystem::updateCooking(float dt)
 std::optional<FoliageInstanceInfo> FoliageSystem::instance(FoliageInstanceId id) const
 {
     Instance inst;
-    if (!id.valid() || id.layer >= m_layers.size() || !makeInstance(id.layer, id.gx, id.gz, &inst)) return std::nullopt;
+    if (!id.valid() || id.layer >= m_layers.size()) return std::nullopt;
+    if (isAddition(id) ? !addedInstance(id, &inst) : (m_removed.count(id.packed()) || !makeInstance(id.layer, id.gx, id.gz, &inst)))
+        return std::nullopt;
     return FoliageInstanceInfo{id, inst.position, inst.rotation, inst.scale, inst.variant, state(id)};
 }
 
@@ -1335,11 +1528,28 @@ std::optional<FoliageInstanceInfo> FoliageSystem::nearest(uint32_t layer, glm::v
             const float d = glm::length(glm::vec2(inst.position.x, inst.position.z) - p);
             if (d > bestDist) continue;
             const FoliageInstanceId id{layer, x, z};
-            if (state(id) == kFoliageRemoved) continue;
+            if (state(id) == kFoliageRemoved || m_removed.count(id.packed())) continue;
             bestDist = d;
             best = FoliageInstanceInfo{id, inst.position, inst.rotation, inst.scale, inst.variant, state(id)};
         }
     }
+    // Additions nearby (their cells around p).
+    const float cs = m_settings.cellSize;
+    const int cr = int(std::ceil(radius / cs));
+    const int pcx = int(std::floor(p.x / cs)), pcz = int(std::floor(p.y / cs));
+    for (int cz = pcz - cr - 1; cz <= pcz + cr + 1 && !m_added.empty(); ++cz)
+        for (int cx = pcx - cr - 1; cx <= pcx + cr + 1; ++cx) {
+            const auto it = m_addedByCell.find(cellKey(layer, cx, cz));
+            if (it == m_addedByCell.end()) continue;
+            for (uint64_t key : it->second) {
+                const FoliageInstanceId id = FoliageInstanceId::unpack(key);
+                if (!addedInstance(id, &inst)) continue;
+                const float d = glm::length(glm::vec2(inst.position.x, inst.position.z) - p);
+                if (d > bestDist || state(id) == kFoliageRemoved) continue;
+                bestDist = d;
+                best = FoliageInstanceInfo{id, inst.position, inst.rotation, inst.scale, inst.variant, state(id)};
+            }
+        }
     return best;
 }
 
@@ -1370,7 +1580,8 @@ const std::string& FoliageSystem::stateName(uint32_t layer, uint32_t state) cons
 FoliageSystem::Cell* FoliageSystem::loadedCell(FoliageInstanceId id, size_t* index)
 {
     if (!id.valid() || id.layer >= m_layers.size()) return nullptr;
-    auto it = m_cells.find(cellKey(id.layer, cellOf(id.layer, id.gx), cellOf(id.layer, id.gz)));
+    const glm::ivec2 c = cellOfId(id);
+    auto it = m_cells.find(cellKey(id.layer, c.x, c.y));
     if (it == m_cells.end()) return nullptr;
     Cell& cell = it->second;
     for (size_t i = 0; i < cell.applied; ++i) {
@@ -1380,6 +1591,12 @@ FoliageSystem::Cell* FoliageSystem::loadedCell(FoliageInstanceId id, size_t* ind
         }
     }
     return nullptr;
+}
+
+bool FoliageSystem::isLoaded(FoliageInstanceId id) const
+{
+    size_t index = 0;
+    return const_cast<FoliageSystem*>(this)->loadedCell(id, &index) != nullptr; // (only looks)
 }
 
 void FoliageSystem::setState(FoliageInstanceId id, uint32_t newState)
@@ -1396,15 +1613,15 @@ void FoliageSystem::setState(FoliageInstanceId id, uint32_t newState)
     if (oldState != newState) ++m_overrideRevision;
     if (oldState != newState && !m_stateListeners.empty()) {
         Instance inst;
-        if (makeInstance(id.layer, id.gx, id.gz, &inst)) {
+        if (isAddition(id) ? addedInstance(id, &inst) : makeInstance(id.layer, id.gx, id.gz, &inst)) {
             const auto listeners = m_stateListeners; // a listener may remove itself
             for (const auto& [lid, fn] : listeners) fn(id, inst.position);
         }
     }
 
     // Its far copy, if a far list has it: changed instances aren't drawn far.
-    if (FarSector* far = farSectorOf(id.layer, cellOf(id.layer, id.gx), cellOf(id.layer, id.gz))) {
-        const int cx = cellOf(id.layer, id.gx), cz = cellOf(id.layer, id.gz);
+    if (FarSector* far = farSectorOf(id.layer, cellOfId(id).x, cellOfId(id).y)) {
+        const int cx = cellOfId(id).x, cz = cellOfId(id).y;
         for (size_t r = 0; r < far->appliedRanges; ++r) {
             const FarRange& range = far->ranges[r];
             if (range.cx != cx || range.cz != cz) continue;
@@ -1446,7 +1663,7 @@ void FoliageSystem::forEachCollider(glm::vec4 area, const std::function<void(con
                 const auto o = m_overrides.find(id.packed());
                 const uint32_t st = o != m_overrides.end() ? o->second : 0;
                 const auto& colliders = collidersFor(layer, st);
-                if (colliders.empty() || !makeInstance(l, gx, gz, &inst)) continue;
+                if (colliders.empty() || m_removed.count(id.packed()) || !makeInstance(l, gx, gz, &inst)) continue;
                 if (inst.position.x < area.x || inst.position.x > area.z || inst.position.z < area.y || inst.position.z > area.w) continue;
                 const Collider& c = colliders[colliders.size() == 1 ? 0 : inst.variant % colliders.size()];
                 const glm::mat4 m = glm::translate(glm::mat4(1.0f), inst.position) * glm::mat4_cast(inst.rotation) *
@@ -1454,6 +1671,17 @@ void FoliageSystem::forEachCollider(glm::vec4 area, const std::function<void(con
                 fn(c, m);
             }
         }
+    }
+    // Additions in the area.
+    for (const auto& [key, added] : m_added) {
+        const FoliageInstanceId id = FoliageInstanceId::unpack(key);
+        const auto o = m_overrides.find(key);
+        const auto& colliders = collidersFor(m_layers[id.layer], o != m_overrides.end() ? o->second : 0);
+        Instance inst;
+        if (colliders.empty() || !addedInstance(id, &inst)) continue;
+        if (inst.position.x < area.x || inst.position.x > area.z || inst.position.z < area.y || inst.position.z > area.w) continue;
+        const Collider& c = colliders[colliders.size() == 1 ? 0 : inst.variant % colliders.size()];
+        fn(c, glm::translate(glm::mat4(1.0f), inst.position) * glm::mat4_cast(inst.rotation) * glm::scale(glm::mat4(1.0f), glm::vec3(inst.scale)));
     }
 }
 

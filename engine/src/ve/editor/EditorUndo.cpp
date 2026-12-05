@@ -8,6 +8,7 @@
 #include "ve/editor/EditorInternal.hpp"
 #include "ve/physics/Physics.hpp"
 #include "ve/scene/Prefab.hpp"
+#include "ve/world/WorldStreamer.hpp"
 #include "ve/scene/Scene.hpp"
 #include "ve/scene/SceneSerializer.hpp"
 
@@ -33,7 +34,10 @@ void Editor::applyStates(const std::vector<ObjectState>& states)
 {
     Scene& scene = m_engine->scene();
     m_editBeforeValid = false;
+    WorldStreamer* streamer = WorldStreamer::find(scene);
     for (const ObjectState& st : states) {
+        // Streamed out since (a big world's Edit mode streams): back first, then edited in place.
+        if (streamer && streamer->isUnloaded(st.id)) streamer->loadNow(st.id);
         GameObject* o = scene.findById(st.id);
         if (o && o->isDestroyed()) o = nullptr;
         if (st.json.is_null()) {

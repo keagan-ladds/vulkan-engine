@@ -111,6 +111,51 @@ public:
     FoliageExclusionShape shape() const; ///< in the world, now
 };
 
+/// Hand edits on a Foliage's rules (docs/08-world-streaming.md, phase 7):
+/// placed instances taken out, and instances placed by hand. A Foliage reads
+/// every FoliageEdits in the scene (the editor's Foliage tools write the one
+/// on the Foliage object). Layers are named (FoliageType object names), so
+/// reordering layers keeps the edits; an edit naming no layer is ignored.
+/// Unlike chopping (a save game's state), these are part of the level.
+class FoliageEdits : public Component {
+public:
+    /// Placed instances taken out: "Layer@gx,gz" (their id's grid square).
+    std::vector<std::string> removed;
+    /// One instance placed by hand (FoliageAddition with a layer name).
+    struct Added {
+        std::string layer;         ///< FoliageType object name.
+        glm::vec2 position{0.0f};  ///< World x, z (it stands on the ground).
+        float yaw = 0.0f;          ///< Radians about Y.
+        float scale = 1.0f;        ///< Uniform scale.
+        int variant = 0;           ///< Mesh variant (wraps).
+        bool operator==(const Added&) const = default; ///< Same addition.
+    };
+    std::vector<Added> added; ///< Instances placed by hand.
+    /// "Layer@gx,gz" for a placed instance's id (`layer` = its layer's name).
+    static std::string removedKey(const std::string& layer, FoliageInstanceId id) { return layer + "@" + std::to_string(id.gx) + "," + std::to_string(id.gz); }
+};
+
+/// A rule override by hand (docs/08-world-streaming.md, phase 7): inside a
+/// circle, a box or a corridor along this object's Spline (like
+/// FoliageExclusion), some layers grow thinner or denser: a clearing in a
+/// forest, a grove on the plain. Changes placement: the cooked sectors it
+/// reaches go stale and recook.
+class FoliageArea : public Component {
+public:
+    bool box = false;              ///< false: a circle of `radius`
+    bool spline = false;           ///< A corridor along the Spline on this object (`width` wide) instead.
+    float width = 20.0f;           ///< spline: full width of the corridor (m).
+    float radius = 30.0f;          ///< Circle radius (m).
+    glm::vec2 size{60.0f, 60.0f};  ///< box: full extents along the object's local x and z
+    glm::vec2 offset{0.0f};        ///< box / circle centre in the object's local x, z
+    float falloff = 10.0f;         ///< Metres outside the shape over which the factors fade back to 1.
+    /// "Layer:factor, ...": 1 = unchanged, 0 = none, 0.3 = thinned to 30 %,
+    /// 2 = up to twice the rules' keep chance (layer = FoliageType object name).
+    std::string layers = "Acacias:0.3";
+
+    FoliageExclusionShape shape() const; ///< in the world, now
+};
+
 /// One foliage layer, on a child of a Foliage object. Its object's name is the
 /// layer name (used by `avoid`).
 /// The placement / streaming fields (spacing, scale, viewDistance...) come
@@ -198,6 +243,9 @@ public:
 
     /// Rebuilds next frame (after changing fields from code).
     void markDirty() { m_dirty = true; }
+    /// Applies the scene's FoliageEdits / FoliageArea changes now (otherwise
+    /// they're picked up within a quarter second). No-op before the first build.
+    void applyEditsNow();
     FoliageSystem* system() const { return m_system.get(scene()); } ///< null before the first build
     /// Layer index of a FoliageType by its object's name (for FoliageSystem::query), -1 if none.
     int layerIndex(const std::string& name) const;
@@ -230,6 +278,9 @@ private:
     std::vector<LayerDensity> m_densities; ///< per system layer
     std::string m_state;
     std::vector<FoliageExclusionShape> m_exclusions; ///< as last applied
+    std::vector<FoliageDensityArea> m_areas;          ///< as last applied
+    std::string m_edits;                              ///< the FoliageEdits as last applied (serialized)
+    void applyAreasAndEdits(FoliageSystem& system, bool force); ///< FoliageArea / FoliageEdits in the scene -> the system
     uint64_t m_terrainVersion = 0;
     ObjectRef<const Terrain> m_terrain; ///< built against (compared by id: it may be deleted)
     bool m_dirty = true;
@@ -326,6 +377,7 @@ private:
     jobs::Handle m_cookJob;                                  ///< background cook (owns its GrassMaskCook)
     std::shared_ptr<const GrassMaskCook> m_cookFor;          ///< the cook m_cookOrder is for
     std::vector<glm::ivec2> m_cookOrder;                     ///< sectors, nearest the camera first
+    bool m_cookScoped = false;                               ///< m_cookOrder was cut to a WorldCookScope
     std::shared_ptr<std::atomic<size_t>> m_cookNext;         ///< next index into m_cookOrder
     float m_sinceCook = 0.0f;
     void updateCooking(float dt); ///< the background cook
