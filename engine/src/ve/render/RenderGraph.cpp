@@ -204,8 +204,9 @@ void RenderGraph::clearPasses()
 VkExtent2D RenderGraph::resolveExtent(const GraphTextureDesc& desc) const
 {
     if (desc.width > 0 && desc.height > 0) return {desc.width, desc.height};
-    return {std::max(1u, static_cast<uint32_t>(std::lround(m_screenExtent.width * desc.scale))),
-            std::max(1u, static_cast<uint32_t>(std::lround(m_screenExtent.height * desc.scale)))};
+    const VkExtent2D base = desc.outputSized ? m_screenExtent : m_renderExtent;
+    return {std::max(1u, static_cast<uint32_t>(std::lround(base.width * desc.scale))),
+            std::max(1u, static_cast<uint32_t>(std::lround(base.height * desc.scale)))};
 }
 
 void RenderGraph::createImage(GraphTexture& tex)
@@ -349,9 +350,10 @@ RenderPass* RenderGraph::findPass(const std::string& name) const
     return nullptr;
 }
 
-void RenderGraph::resize(VkExtent2D screenExtent)
+void RenderGraph::resize(VkExtent2D outputExtent, VkExtent2D renderExtent)
 {
-    m_screenExtent = screenExtent;
+    m_screenExtent = outputExtent;
+    m_renderExtent = renderExtent.width > 0 && renderExtent.height > 0 ? renderExtent : outputExtent;
     // The renderer waits for the GPU to be idle before calling this, so the
     // old images can be destroyed immediately.
     for (auto& t : m_textures) {

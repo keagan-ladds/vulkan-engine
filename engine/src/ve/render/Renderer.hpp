@@ -28,6 +28,7 @@
 #include "ve/gfx/Samplers.hpp"
 #include "ve/gfx/Swapchain.hpp"
 #include "ve/render/Decals.hpp"
+#include "ve/render/Dlss.hpp"
 #include "ve/render/FrameCapture.hpp"
 #include "ve/render/FrameData.hpp"
 #include "ve/render/Instancing.hpp"
@@ -352,8 +353,37 @@ public:
     /// Progress of the photo capture (0..1).
     float photoCaptureProgress() const { return m_capture.photoProgress(); }
     const std::string& lastPhotoPath() const { return m_capture.lastPhotoPath(); } ///< empty until one was written
-    /// The size the scene is rendered at (the window, or a photo being captured).
+    /// The output size: the window, or a photo being captured. Post-processing,
+    /// the backbuffer and the UI work at it.
+    VkExtent2D outputExtent() const;
+    /// The size the scene is rendered at: outputExtent() scaled down while
+    /// upscaling (RendererSettings::upscaler), otherwise the same.
     VkExtent2D renderExtent() const;
+
+    // --- Upscaling (RendererSettings::upscaler) ---------------------------------------
+    /// What resolves / upscales the scene this frame.
+    enum class ActiveUpscaler {
+        None,     ///< Nothing (temporalAA may still resolve at native size).
+        Temporal, ///< TemporalAAPass, at renderScale (or the DLSS fallback scale).
+        Dlss,     ///< DLSS Super Resolution (UpscalePass).
+    };
+    /// What upscales this frame (RendererSettings::upscaler, after fallbacks:
+    /// photos and an unavailable DLSS change it).
+    ActiveUpscaler activeUpscaler() const { return m_activeUpscaler; }
+    /// Whether post-processing reads a separate output-sized image this frame
+    /// (the scene is rendered smaller, or DLSS writes the result): see postColor().
+    bool upscaling() const { return m_upscaling; }
+    /// Whether temporal AA resolves this frame (RendererSettings::temporalAA, or
+    /// the Temporal upscaler); the camera jitters while it or DLSS runs.
+    bool temporalAAActive() const;
+    /// The HDR scene at the output size for post-processing passes (DOF,
+    /// bloom, grading, composite): PostColor while upscaling(), else SceneColor.
+    TextureId postColor() const { return m_upscaling ? m_postColor : m_sceneColor; }
+    /// Depth matching postColor() for passes drawn over the output (debug
+    /// lines): SceneDepth resampled to the output size while upscaling().
+    TextureId outputDepth() const { return m_upscaling ? m_postDepth : m_sceneDepth; }
+    /// The DLSS wrapper (Dlss::status() says whether it's usable and why not).
+    Dlss& dlss() { return *m_dlss; }
 
     /// Built-in graph textures.
     TextureId sceneColor() const { return m_sceneColor; }
@@ -406,6 +436,7 @@ private:
     void recordFrame(FrameSlot& slot, uint32_t slotIndex, uint32_t imageIndex, bool photo, bool offscreen);
     void submitFrame(FrameSlot& slot, uint32_t imageIndex, bool offscreen);
 
+    void updateUpscaling(bool photo);
     void updateJitter(bool photo);
     void gatherScene(Scene& scene);
     void fillGlobals(const Time& time);
@@ -476,6 +507,13 @@ private:
     LightClusterer m_lightClusterer;
     FrameCapture m_capture;
     TemporalAAPass* m_taaPass = nullptr;  ///< the camera only jitters while it runs
+    std::unique_ptr<Dlss> m_dlss;
+    bool m_dlssTried = false;             ///< NGX init attempted (once, on first use)
+    ActiveUpscaler m_activeUpscaler = ActiveUpscaler::None;
+    bool m_upscaling = false;
+    float m_textureLodBias = 0.0f;        ///< FrameGlobals::jitter.z
+    TextureId m_postColor = kNoTexture;   ///< output-sized HDR (created on the first upscaled frame)
+    TextureId m_postDepth = kNoTexture;   ///< output-sized depth (likewise)
     FrameData m_frame;
     glm::mat4 m_prevViewProj{1.0f};
     float m_gpuFrameMs = 0.0f;

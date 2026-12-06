@@ -471,7 +471,7 @@ void VelocityPass::setup(RenderGraph& g)
 
 void VelocityPass::declare(PassBuilder& b)
 {
-    m_active = renderer().settings().temporalAA;
+    m_active = renderer().temporalAAActive() || renderer().activeUpscaler() == Renderer::ActiveUpscaler::Dlss;
     if (!m_active) return;
     b.use(m_velocity, Access::ColorAttachment);
     b.use(renderer().sceneDepth(), Access::Sampled); // velocity.frag keeps only the visible surface
@@ -522,18 +522,19 @@ TemporalAAPass::~TemporalAAPass()
 void TemporalAAPass::setup(RenderGraph& g)
 {
     for (int i = 0; i < 2; ++i)
-        m_history[i] = g.createTexture("TAAHistory" + std::to_string(i), {.format = Renderer::kSceneColorFormat});
+        m_history[i] = g.createTexture("TAAHistory" + std::to_string(i), {.format = Renderer::kSceneColorFormat, .outputSized = true});
     m_pipeline = renderer().createFullscreenPipeline({.fragment = "taa.frag", .colorFormats = {Renderer::kSceneColorFormat}});
 }
 
 void TemporalAAPass::declare(PassBuilder& b)
 {
-    m_active = renderer().settings().temporalAA;
+    m_active = renderer().temporalAAActive();
     if (!m_active) return;
     Renderer& r = renderer();
     const uint32_t w = m_frame & 1u;
     b.use(r.sceneDepth(), Access::Sampled);
-    b.use(r.sceneColor(), Access::Sampled); // then the copy target
+    b.use(r.sceneColor(), Access::Sampled); // then the copy target (not upscaling)
+    if (r.upscaling()) b.use(r.postColor(), Access::TransferDst); // the copy target
     b.use(m_history[w], Access::ColorAttachment);
     b.use(m_history[w ^ 1u], Access::Sampled);
     if (auto* v = graph().findPass<VelocityPass>(); v && v->enabled) b.use(v->velocity(), Access::Sampled);
@@ -548,10 +549,13 @@ void TemporalAAPass::execute(RenderContext& ctx)
     Renderer& r = renderer();
     RenderGraph& g = graph();
     const uint32_t w = m_frame & 1u;
-    const Image& color = g.get(r.sceneColor()).image;
-    const bool valid = m_frame > 0 && ctx.frame->frameNumber == m_lastFrame + 1 &&
-                       color.extent.width == m_extent.width && color.extent.height == m_extent.height;
-    m_extent = color.extent;
+    const VkExtent2D renderSize = g.get(r.sceneColor()).extent;
+    const VkExtent3D historySize = g.get(m_history[w]).image.extent;
+    const bool valid = m_frame > 0 && ctx.frame->frameNumber == m_lastFrame + 1 && historySize.width == m_extent.width &&
+                       historySize.height == m_extent.height && renderSize.width == m_renderSize.width &&
+                       renderSize.height == m_renderSize.height;
+    m_extent = historySize;
+    m_renderSize = renderSize;
     m_lastFrame = ctx.frame->frameNumber;
 
     // 1. Resolve into this frame's history.
@@ -559,22 +563,199 @@ void TemporalAAPass::execute(RenderContext& ctx)
     ctx.fullscreen({{m_history[w]}}, m_pipeline,
                    TaaPush{g.sampled(r.sceneColor()), g.sampled(m_history[w ^ 1u]), g.sampled(r.sceneDepth()), valid ? 1u : 0u,
                            feedback, vel && vel->enabled ? g.sampled(vel->velocity()) : ~0u});
-    // 2. Copy it back over the scene colour for the following passes.
+    // 2. Copy it to what the following passes read: back over the scene
+    // colour, or (upscaling) into the output-sized PostColor.
+    const TextureId target = r.postColor();
     g.transition(ctx.cmd, m_history[w], Access::TransferSrc);
-    g.transition(ctx.cmd, r.sceneColor(), Access::TransferDst);
+    g.transition(ctx.cmd, target, Access::TransferDst);
     VkImageCopy region{};
     region.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
     region.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-    region.extent = color.extent;
-    vkCmdCopyImage(ctx.cmd, g.get(m_history[w]).image.handle, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, color.handle,
-                   VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+    region.extent = historySize;
+    vkCmdCopyImage(ctx.cmd, g.get(m_history[w]).image.handle, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                   g.get(target).image.handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
     ++m_frame;
 }
 
 void TemporalAAPass::onGui()
 {
     ImGui::Checkbox("Enabled (jitters the camera)", &renderer().settings().temporalAA);
+    if (renderer().activeUpscaler() == Renderer::ActiveUpscaler::Temporal)
+        ImGui::TextDisabled("On for the Temporal upscaler (see Upscaling)");
     ImGui::SliderFloat("Feedback", &feedback, 0.5f, 0.98f);
+}
+
+// -----------------------------------------------------------------------------
+// UpscalePass
+// -----------------------------------------------------------------------------
+
+namespace {
+struct MotionPush { // dlss_motion.frag
+    uint32_t depth;
+    uint32_t velocity; // VelocityPass output (~0u = none)
+};
+
+// READ_ONLY_OPTIMAL (the graph's sampled layout) <-> SHADER_READ_ONLY_OPTIMAL
+// (what NGX expects of its inputs) around the DLSS evaluation.
+void ngxInputBarrier(VkCommandBuffer cmd, const GraphTexture& t, bool toNgx)
+{
+    const VkImageAspectFlags aspect = vk::isDepthFormat(t.desc.format) ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
+    const VkImageSubresourceRange range{aspect, 0, 1, 0, 1};
+    constexpr VkPipelineStageFlags2 stages = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+    if (toNgx)
+        vk::imageBarrier(cmd, t.image.handle, range, VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                         stages, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                         VK_ACCESS_2_SHADER_READ_BIT);
+    else
+        vk::imageBarrier(cmd, t.image.handle, range, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL,
+                         VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_SHADER_READ_BIT, stages,
+                         VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+}
+
+Dlss::ImageRef imageRef(const GraphTexture& t)
+{
+    return {t.image.handle, t.image.view, t.desc.format, t.extent,
+            VkImageAspectFlags(vk::isDepthFormat(t.desc.format) ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT)};
+}
+} // namespace
+
+UpscalePass::~UpscalePass()
+{
+    renderer().destroyPipeline(m_motionPipeline);
+    renderer().destroyPipeline(m_depthPipeline);
+}
+
+void UpscalePass::setup(RenderGraph&)
+{
+    Renderer& r = renderer();
+    m_motionPipeline = r.createFullscreenPipeline({.fragment = "dlss_motion.frag", .colorFormats = {VK_FORMAT_R16G16_SFLOAT}});
+    VkShaderModule vert = r.loadShader("fullscreen.vert"), frag = r.loadShader("depth_resample.frag");
+    PipelineBuilder b;
+    b.shaders(vert, frag)
+        .layout(r.pipelineLayout())
+        .cull(CullMode::None)
+        .depthAttachment(Renderer::kDepthFormat)
+        .depthTest(true, true, VK_COMPARE_OP_ALWAYS);
+    m_depthPipeline = b.build(r.device().handle());
+    vkDestroyShaderModule(r.device().handle(), vert, nullptr);
+    vkDestroyShaderModule(r.device().handle(), frag, nullptr);
+}
+
+void UpscalePass::prepare(FrameData&)
+{
+    Renderer& r = renderer();
+    if (!r.upscaling()) m_mode = Mode::Off;
+    else if (r.activeUpscaler() == Renderer::ActiveUpscaler::Dlss) m_mode = Mode::Dlss;
+    else if (r.temporalAAActive()) m_mode = Mode::DepthOnly; // TAA wrote PostColor
+    else m_mode = Mode::Blit;
+    if (m_mode == Mode::Dlss && m_motion == kNoTexture)
+        m_motion = graph().createTexture("DlssMotion", {.format = VK_FORMAT_R16G16_SFLOAT, .sampler = SamplerType::NearestClamp});
+}
+
+void UpscalePass::declare(PassBuilder& b)
+{
+    if (m_mode == Mode::Off) return;
+    Renderer& r = renderer();
+    b.use(r.sceneDepth(), Access::Sampled);
+    b.use(r.outputDepth(), Access::DepthAttachment);
+    if (m_mode == Mode::Blit) {
+        b.use(r.sceneColor(), Access::TransferSrc);
+        b.use(r.postColor(), Access::TransferDst);
+    } else if (m_mode == Mode::Dlss) {
+        b.use(r.sceneColor(), Access::Sampled);
+        if (auto* v = graph().findPass<VelocityPass>(); v && v->enabled) b.use(v->velocity(), Access::Sampled);
+        b.use(m_motion, Access::ColorAttachment);
+        b.use(r.postColor(), Access::StorageWrite);
+    }
+}
+
+void UpscalePass::blit(RenderContext& ctx)
+{
+    Renderer& r = renderer();
+    RenderGraph& g = graph();
+    g.transition(ctx.cmd, r.sceneColor(), Access::TransferSrc);
+    g.transition(ctx.cmd, r.postColor(), Access::TransferDst);
+    const VkExtent2D src = g.get(r.sceneColor()).extent, dst = g.get(r.postColor()).extent;
+    VkImageBlit region{};
+    region.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    region.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    region.srcOffsets[1] = {int32_t(src.width), int32_t(src.height), 1};
+    region.dstOffsets[1] = {int32_t(dst.width), int32_t(dst.height), 1};
+    vkCmdBlitImage(ctx.cmd, g.get(r.sceneColor()).image.handle, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                   g.get(r.postColor()).image.handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region, VK_FILTER_LINEAR);
+}
+
+void UpscalePass::execute(RenderContext& ctx)
+{
+    if (m_mode == Mode::Off) return;
+    Renderer& r = renderer();
+    RenderGraph& g = graph();
+
+    // Output-sized depth for what's drawn over the output (debug lines).
+    DepthTarget depth;
+    depth.texture = r.outputDepth();
+    ctx.beginRendering({}, depth);
+    ctx.bindPipeline(m_depthPipeline);
+    const uint32_t depthIndex = g.sampled(r.sceneDepth());
+    ctx.push(depthIndex);
+    ctx.drawFullscreen();
+    ctx.endRendering();
+
+    if (m_mode == Mode::Blit) {
+        blit(ctx);
+        return;
+    }
+    if (m_mode != Mode::Dlss) return;
+
+    // 1. Motion for every pixel: VelocityPass's where something moved, else the camera's.
+    const auto* vel = g.findPass<VelocityPass>();
+    ctx.fullscreen({{m_motion}}, m_motionPipeline,
+                   MotionPush{depthIndex, vel && vel->enabled ? g.sampled(vel->velocity()) : ~0u});
+    g.transition(ctx.cmd, m_motion, Access::Sampled);
+
+    // 2. DLSS: inputs in SHADER_READ_ONLY_OPTIMAL, output in GENERAL.
+    const GraphTexture& color = g.get(r.sceneColor());
+    const GraphTexture& sceneDepth = g.get(r.sceneDepth());
+    const GraphTexture& motion = g.get(m_motion);
+    const GraphTexture& out = g.get(r.postColor());
+    for (const GraphTexture* t : {&color, &sceneDepth, &motion}) ngxInputBarrier(ctx.cmd, *t, true);
+    const FrameData& f = *ctx.frame;
+    Dlss::Inputs in;
+    in.color = imageRef(color);
+    in.depth = imageRef(sceneDepth);
+    in.motion = imageRef(motion);
+    in.output = imageRef(out);
+    // FrameGlobals::jitter is how far the image moved (UV): the sample moved the other way.
+    in.jitter = -glm::vec2(f.globals.jitter) * glm::vec2(f.globals.screenSize);
+    in.reset = f.frameNumber != m_lastDlssFrame + 1;
+    in.quality = r.settings().dlssQuality;
+    in.preset = r.settings().dlssPreset;
+    const bool ok = r.dlss().evaluate(ctx.cmd, in);
+    for (const GraphTexture* t : {&color, &sceneDepth, &motion}) ngxInputBarrier(ctx.cmd, *t, false);
+    m_lastDlssFrame = f.frameNumber;
+    if (!ok) blit(ctx); // something to look at rather than garbage
+}
+
+void UpscalePass::onGui()
+{
+    Renderer& r = renderer();
+    RendererSettings& s = r.settings();
+    int upscaler = int(s.upscaler);
+    if (ImGui::Combo("Upscaler", &upscaler, "None (native)\0Temporal (TAA)\0DLSS\0")) s.upscaler = Upscaler(upscaler);
+    if (s.upscaler == Upscaler::Temporal) ImGui::SliderFloat("Render scale", &s.renderScale, 0.33f, 1.0f, "%.2f");
+    if (s.upscaler == Upscaler::Dlss) {
+        int q = int(s.dlssQuality);
+        if (ImGui::Combo("DLSS mode", &q, "DLAA\0Quality\0Balanced\0Performance\0Ultra Performance\0"))
+            s.dlssQuality = DlssQuality(q);
+        static const char* kPresets[] = {"Default", "J", "K", "L", "M"};
+        int preset = s.dlssPreset >= 10 && s.dlssPreset <= 13 ? int(s.dlssPreset) - 9 : 0;
+        if (ImGui::Combo("DLSS preset", &preset, kPresets, IM_ARRAYSIZE(kPresets))) s.dlssPreset = preset == 0 ? 0u : uint32_t(preset + 9);
+        ImGui::TextDisabled("%s", r.dlss().status().c_str());
+    }
+    const VkExtent2D in = r.renderExtent(), out = r.outputExtent();
+    static const char* kActive[] = {"none", "temporal AA", "DLSS"};
+    ImGui::Text("Scene %ux%u -> output %ux%u (%s)", in.width, in.height, out.width, out.height,
+                kActive[int(r.activeUpscaler())]);
 }
 
 // -----------------------------------------------------------------------------
@@ -595,7 +776,7 @@ struct CompositePush {
 
 CompositePass::CompositePass()
     : FullscreenPass("Composite", RenderStage::Composite, 0,
-                     {.fragment = "composite.frag", .output = "Backbuffer", .inputs = {"SceneColor"}})
+                     {.fragment = "composite.frag", .output = "Backbuffer", .inputs = {"PostColor"}})
 {
 }
 

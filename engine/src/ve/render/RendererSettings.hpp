@@ -9,8 +9,26 @@
 #include <glm/glm.hpp>
 
 #include <cstdint>
+#include <string>
 
 namespace ve {
+
+/// How the scene gets from its render resolution to the output (window /
+/// photo) resolution (RendererSettings::upscaler).
+enum class Upscaler : uint8_t {
+    None,     ///< The scene renders at the output size (temporalAA decides about TAA).
+    Temporal, ///< Renders at renderScale; temporal AA upscales (always on in this mode).
+    Dlss,     ///< NVIDIA DLSS Super Resolution at dlssQuality (falls back to Temporal where it's unavailable).
+};
+
+/// DLSS quality modes: how much smaller than the output the scene is rendered.
+enum class DlssQuality : uint8_t {
+    Dlaa,             ///< 1x: anti-aliasing only, no upscaling.
+    Quality,          ///< about 0.67x per axis.
+    Balanced,         ///< about 0.58x per axis.
+    Performance,      ///< 0.5x per axis.
+    UltraPerformance, ///< about 0.33x per axis.
+};
 
 /// The renderer's options (EngineConfig::renderer; renderer().settings() at runtime).
 struct RendererSettings {
@@ -85,6 +103,23 @@ struct RendererSettings {
     /// TemporalAAPass blends each frame into a reprojected history. Smooths
     /// edges, foliage cutouts and dithering; moving objects can smear slightly.
     bool temporalAA = false;
+    // --- Upscaling (docs/01-architecture.md, "Upscaling") ---
+    /// Render the scene smaller than the output and upscale it before post-
+    /// processing (bloom, DOF, grading and the UI run at the output size).
+    /// Env: VE_UPSCALER=none|temporal|dlss.
+    Upscaler upscaler = Upscaler::None;
+    /// Upscaler::Temporal: the scene's size per axis as a fraction of the
+    /// output, 0.33..1 (1 = TAA at native resolution). Env: VE_RENDER_SCALE.
+    float renderScale = 0.75f;
+    /// Upscaler::Dlss: the quality mode (sets the render size). Also the
+    /// render scale of the Temporal fallback when DLSS is unavailable.
+    DlssQuality dlssQuality = DlssQuality::Quality;
+    /// Upscaler::Dlss: the DLSS model preset (NGX render preset hint), 0 =
+    /// NVIDIA's default for the quality mode; 10..13 = presets J, K, L, M.
+    uint32_t dlssPreset = 0;
+    /// NGX project id the application registers DLSS under (a GUID-like
+    /// string; NVIDIA hands out one per shipping title). Empty = the engine's.
+    std::string dlssProjectId;
     uint32_t maxInstances = 262144;               ///< total across all groups (64 B each)
     uint32_t maxVisibleInstancesPerView = 1u << 20; ///< sum over batches of group capacity (4 B each, per cull view)
     // --- GPU skinning (SkinnedMeshRenderer) ---

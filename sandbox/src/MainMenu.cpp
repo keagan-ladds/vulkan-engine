@@ -27,10 +27,12 @@
 #include <vfx/DayNight.hpp>
 #include <vfx/Weather.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <format>
+#include <iterator>
 
 namespace savanna {
 
@@ -394,6 +396,26 @@ void MainMenu::buildSettings(ui::Element& content)
         };
     };
     toggle("Temporal anti-aliasing", &m_settings.taa);
+    {
+        // Upscaling: the scene rendered smaller, then upscaled (DLSS falls back
+        // to temporal AA without an RTX GPU).
+        static const char* kModes[] = {"Off", "Temporal 75%", "DLSS Quality", "DLSS Balanced", "DLSS Performance"};
+        constexpr int kCount = int(std::size(kModes));
+        m_settings.upscaling = std::clamp(m_settings.upscaling, 0, kCount - 1);
+        auto& row = list.add<ui::Element>("Upscaling");
+        row.size({10.0f, 48.0f});
+        auto& l = gui::label(row, "Upscaling", gui::font::body, 22.0f, gui::color::text);
+        l.anchor({0.0f, 0.5f}).pivot({0.0f, 0.5f}).size({280.0f, 40.0f});
+        auto& b = gui::boxButton(row, kModes[m_settings.upscaling], {}, 20.0f);
+        b.name = "cycle:Upscaling";
+        b.anchor({0.0f, 0.5f}).pivot({0.0f, 0.5f}).at({290.0f, 0.0f}).size({240.0f, 42.0f});
+        b.onClick = [this, &b] {
+            m_settings.upscaling = (m_settings.upscaling + 1) % kCount;
+            b.label().text = kModes[m_settings.upscaling];
+            applySettings();
+            saveSettings();
+        };
+    }
     toggle("Controls help", &m_settings.help);
 }
 
@@ -552,6 +574,13 @@ void MainMenu::applySettings()
     a.setBusVolume("Ambient", m_settings.ambience);
     a.setBusVolume("Weather", m_settings.ambience);
     if (!ve::env::get("SAVANNA_TAA")) renderer().settings().temporalAA = m_settings.taa; // (tests choose)
+    if (!ve::env::get("VE_UPSCALER")) {
+        ve::RendererSettings& rs = renderer().settings();
+        const int u = m_settings.upscaling;
+        rs.upscaler = u == 0 ? ve::Upscaler::None : u == 1 ? ve::Upscaler::Temporal : ve::Upscaler::Dlss;
+        rs.renderScale = 0.75f;
+        rs.dlssQuality = u == 4 ? ve::DlssQuality::Performance : u == 3 ? ve::DlssQuality::Balanced : ve::DlssQuality::Quality;
+    }
     if (Player* player = localPlayer(scene())) {
         player->mouseSensitivity = glm::mix(0.0008f, 0.0043f, m_settings.mouse);
         if (ve::Camera* cam = player->camera()) cam->fovDegrees = glm::mix(55.0f, 95.0f, m_settings.fov);
@@ -563,6 +592,7 @@ void MainMenu::saveSettings() const
 {
     const ve::Json j{{"master", m_settings.master}, {"music", m_settings.music}, {"effects", m_settings.effects}, {"ambience", m_settings.ambience},
                      {"mouse", m_settings.mouse},   {"fov", m_settings.fov},     {"taa", m_settings.taa},         {"help", m_settings.help},
+                     {"upscaling", m_settings.upscaling},
                      {"playerName", m_settings.playerName}, {"address", m_settings.address}, {"port", m_settings.port}};
     ve::save::writeConfig("settings", j);
 }
@@ -581,6 +611,7 @@ void MainMenu::loadSettings()
         m_settings.fov = j.value("fov", m_settings.fov);
         m_settings.taa = j.value("taa", m_settings.taa);
         m_settings.help = j.value("help", m_settings.help);
+        m_settings.upscaling = j.value("upscaling", m_settings.upscaling);
         m_settings.playerName = j.value("playerName", m_settings.playerName);
         m_settings.address = j.value("address", m_settings.address);
         m_settings.port = j.value("port", m_settings.port);

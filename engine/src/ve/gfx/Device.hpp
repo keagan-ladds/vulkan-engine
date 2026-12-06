@@ -19,6 +19,7 @@
 #include <deque>
 #include <functional>
 #include <span>
+#include <string>
 #include <vector>
 
 namespace ve {
@@ -42,6 +43,16 @@ struct DeviceFeatures {
 void recordMipChain(VkCommandBuffer cmd, const Image& image, VkImageLayout mip0Layout, VkPipelineStageFlags2 mip0Stage,
                     VkAccessFlags2 mip0Access);
 
+/// Extensions Device::init enables where the loader / GPU has them, on top of
+/// what the engine always needs (e.g. what NVIDIA NGX / DLSS asks for). A
+/// missing one is skipped; Device::hasExtension() tells which were enabled.
+struct DeviceOptionalExtensions {
+    std::vector<std::string> instance; ///< Instance extension names.
+    std::vector<std::string> device;   ///< Device extension names.
+    /// Also enable the bufferDeviceAddress feature (when supported).
+    bool bufferDeviceAddress = false;
+};
+
 /// The Vulkan instance, physical / logical device, queue and memory
 /// allocator (VMA), plus deferred destruction and uploads. Owned by the Renderer.
 class Device {
@@ -53,8 +64,13 @@ public:
     Device(const Device&) = delete;
     Device& operator=(const Device&) = delete;
 
+    using OptionalExtensions = DeviceOptionalExtensions; ///< see DeviceOptionalExtensions
+
     /// Creates the instance (with validation layers if asked), picks a GPU, creates the device.
-    void init(const Window& window, bool enableValidation);
+    /// @param optional extensions enabled only if available (see OptionalExtensions)
+    void init(const Window& window, bool enableValidation, const OptionalExtensions& optional = {});
+    /// Whether instance or device extension `name` was enabled.
+    bool hasExtension(const std::string& name) const;
     /// Destroys everything (the GPU must be idle).
     void shutdown();
 
@@ -156,14 +172,15 @@ public:
     void setDebugName(VkObjectType type, uint64_t handle, const char* name) const;
 
 private:
-    void createInstance(const Window& window);
+    void createInstance(const Window& window, const std::vector<std::string>& optional);
     void pickPhysicalDevice();
-    void createLogicalDevice();
+    void createLogicalDevice(const OptionalExtensions& optional);
     void createAllocator();
     void createPipelineCache();
     void savePipelineCache();
 
     bool m_validation = false;
+    std::vector<std::string> m_extensions; ///< enabled instance + device extensions
     VkInstance m_instance = VK_NULL_HANDLE;
     VkDebugUtilsMessengerEXT m_debugMessenger = VK_NULL_HANDLE;
     VkSurfaceKHR m_surface = VK_NULL_HANDLE;

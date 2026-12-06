@@ -43,7 +43,7 @@ layout(set = 0, binding = 0, std140) uniform VeFrameGlobals {
     mat4 prevViewProj;
     vec4 cameraPosition;   // xyz, w = near
     vec4 cameraForward;    // xyz, w = far
-    vec4 screenSize;       // w, h, 1/w, 1/h
+    vec4 screenSize;       // render size: w, h, 1/w, 1/h (the scene, before upscaling)
     vec4 time;             // time, dt, frame, realTime
     vec4 ambientSky;
     vec4 ambientGround;    // rgb, w = sunlit-bounce fraction (scaled by sun visibility: veAmbientGround)
@@ -51,7 +51,8 @@ layout(set = 0, binding = 0, std140) uniform VeFrameGlobals {
     vec4 shadowParams;     // normal bias (texels), pcf radius (texels), dir res, point res
     uvec4 builtinTextures; // SceneDepth, SceneColor, SceneNormal
     vec4 globalParams[8];
-    vec4 jitter;           // xy = how far the sub-pixel camera jitter moved the image, in UV units (TAA, photo mode)
+    vec4 jitter;           // xy = how far the sub-pixel camera jitter moved the image, in UV units (TAA, photo mode), z = material texture LOD bias
+    vec4 outputSize;       // output size (post-processing, backbuffer): w, h, 1/w, 1/h
     vec4 grassBenders[VE_MAX_GRASS_BENDERS]; // xyz = position (feet), w = radius (0 = unused)
 } frame;
 
@@ -215,7 +216,13 @@ void veLodDither(float fade)
 
 // ---- Helpers -----------------------------------------------------------------
 
+// Material sampling: fragment shaders add the frame's LOD bias (negative
+// while upscaling, so textures keep the output resolution's sharpness).
+#ifdef VE_FRAGMENT_STAGE
+vec4 veSample(uint index, vec2 uv) { return texture(veTextures[nonuniformEXT(index)], uv, frame.jitter.z); }
+#else
 vec4 veSample(uint index, vec2 uv) { return texture(veTextures[nonuniformEXT(index)], uv); }
+#endif
 vec4 veSampleLod(uint index, vec2 uv, float lod) { return textureLod(veTextures[nonuniformEXT(index)], uv, lod); }
 vec4 veSampleGrad(uint index, vec2 uv, vec2 dx, vec2 dy) { return textureGrad(veTextures[nonuniformEXT(index)], uv, dx, dy); }
 vec4 veSample3D(uint index, vec3 uvw) { return texture(veTextures3D[nonuniformEXT(index)], uvw); }

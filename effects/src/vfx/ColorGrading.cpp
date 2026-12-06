@@ -56,14 +56,14 @@ ColorGradingSettings ColorGradingSettings::sunBleached()
 
 ColorGradingPass::ColorGradingPass()
     : FullscreenPass("Color grading", ve::RenderStage::PostProcess, 100,
-                     {.fragment = "color_grading.frag", .output = "GradedColor", .inputs = {"SceneColor"}})
+                     {.fragment = "color_grading.frag", .output = "GradedColor", .inputs = {"PostColor"}})
 {
 }
 
 void ColorGradingPass::setup(ve::RenderGraph& g)
 {
     if (g.texture("GradedColor") == ve::kNoTexture)
-        g.createTexture("GradedColor", {.format = VK_FORMAT_R16G16B16A16_SFLOAT});
+        g.createTexture("GradedColor", {.format = VK_FORMAT_R16G16B16A16_SFLOAT, .outputSized = true});
     m_output = g.texture("GradedColor");
     FullscreenPass::setup(g);
 }

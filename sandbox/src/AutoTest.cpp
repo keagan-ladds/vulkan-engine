@@ -830,13 +830,43 @@ void AutoTest::update(float dt)
     } else if (m_step == 9 && m_t > 2.0f) {
         const auto info = scene().findFirst<ve::Foliage>()->system()->instance(m_tree);
         localPlayer(scene())->setPose(groundAt(glm::vec2(info->position.x + 3.0f, info->position.z)), 90.0f, -28.0f);
+        // Upscaling while looking at the stump: DLSS Performance (half size per
+        // axis); without an RTX GPU / the SDK, temporal AA upscales instead.
+        m_savedRenderer = renderer().settings();
+        renderer().settings().upscaler = ve::Upscaler::Dlss;
+        renderer().settings().dlssQuality = ve::DlssQuality::Performance;
         m_t = 0.0f;
         ++m_step;
     } else if (m_step == 10 && m_t > 2.0f) {
         shot("2-stump");
+        ve::Renderer& r = renderer();
+        ve::RenderGraph& g = r.graph();
+        const VkExtent2D in = r.renderExtent(), out = r.outputExtent();
+        auto size = [&](const char* name) {
+            const ve::TextureId id = g.texture(name);
+            return id == ve::kNoTexture ? VkExtent2D{0, 0} : g.get(id).extent;
+        };
+        auto same = [](VkExtent2D a, VkExtent2D b) { return a.width == b.width && a.height == b.height; };
+        const bool dlss = r.activeUpscaler() == ve::Renderer::ActiveUpscaler::Dlss;
+        const bool halfSize = dlss || (std::abs(int(in.width) - int(out.width / 2)) <= 1 && std::abs(int(in.height) - int(out.height / 2)) <= 1);
+        const bool sizes = same(size("SceneColor"), in) && same(size("SceneDepth"), in) && same(size("PostColor"), out) &&
+                           same(size("PostDepth"), out) && same(size("TAAHistory0"), out) && same(size("GradedColor"), out);
+        log("upscaling: " + std::string(dlss ? "DLSS" : r.activeUpscaler() == ve::Renderer::ActiveUpscaler::Temporal ? "temporal AA" : "NONE") +
+            " (" + r.dlss().status() + "), scene " + std::to_string(in.width) + "x" + std::to_string(in.height) + " -> output " +
+            std::to_string(out.width) + "x" + std::to_string(out.height) + ": render size " + (halfSize ? "ok" : "NO") +
+            ", scene / post textures sized " + (sizes ? "ok" : "NO") + ", post-processing reads PostColor " +
+            (r.upscaling() && r.postColor() == g.texture("PostColor") ? "yes" : "NO"));
+        r.settings().upscaler = m_savedRenderer.upscaler;
+        r.settings().dlssQuality = m_savedRenderer.dlssQuality;
         m_t = 0.0f;
         ++m_step;
     } else if (m_step == 11 && m_t > 0.3f) {
+        {
+            ve::Renderer& r = renderer();
+            const VkExtent2D in = r.renderExtent(), out = r.outputExtent();
+            log(std::string("upscaling off again: scene at the output size ") +
+                (in.width == out.width && in.height == out.height && !r.upscaling() ? "yes" : "NO"));
+        }
         ve::FoliageSystem* foliage = scene().findFirst<ve::Foliage>()->system();
         auto* obj = foliage->promoted(m_tree);
         auto* link = obj ? obj->getComponent<ve::FoliageLink>() : nullptr;

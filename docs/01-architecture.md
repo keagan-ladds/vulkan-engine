@@ -285,6 +285,46 @@ TAA uses that motion where present and camera motion from depth elsewhere,
 so moving objects keep their history instead of ghosting. Vertex animation
 (wind, and later skinning) isn't included yet.
 
+**Upscaling** (`RendererSettings::upscaler`: `None`, `Temporal`, `Dlss`;
+env `VE_UPSCALER`, `VE_RENDER_SCALE`, `VE_DLSS_QUALITY`; F1 > Upscaling;
+Savanna's Settings > Upscaling). The scene can render smaller than the output
+and be upscaled before post-processing, so bloom, DOF, grading, the composite
+and the UI stay at full resolution. The graph has two sizes:
+`RenderGraph::renderExtent()` (the scene) and `screenExtent()` (the output);
+screen-relative textures follow the render size unless
+`GraphTextureDesc::outputSized` (post-processing buffers, TAA history,
+picking). `Renderer::updateUpscaling` picks the mode and size each frame and
+resizes the graph when it changes; photos never upscale.
+- *Temporal*: renders at `renderScale` (0.33..1) and TAA upscales: the
+  history is output-sized, each output pixel weighs the 3×3 render pixels
+  around it by distance in output pixels, and where no sample lands near it
+  the history counts for more. More jitter positions while upscaling
+  (8 × scale², up to 128).
+- *Dlss*: NVIDIA DLSS Super Resolution through NGX (`ve/render/Dlss.hpp`), at
+  the quality mode's size (`dlssQuality`: DLAA, Quality, Balanced,
+  Performance, Ultra Performance; NGX's optimal size), with an optional
+  preset (`dlssPreset`, J..M). `UpscalePass` fills a motion vector for every
+  pixel (`dlss_motion.frag`: VelocityPass's where something moved, else the
+  camera's from depth) and DLSS reads the jittered HDR scene, reversed-Z
+  depth and the motion (flags IsHDR, MVLowRes, DepthInverted, AutoExposure),
+  writing PostColor. TAA is off meanwhile. DLSS needs the SDK at build time
+  (`-DVE_DLSS_SDK_DIR=<github.com/NVIDIA/DLSS checkout>`: links NGX, copies
+  the runtime library next to the game) and an RTX GPU at run time; NGX
+  starts on first use, and anywhere it can't (no SDK, other GPU, old driver,
+  missing library) the renderer logs why (`Dlss::status()`) and upscales
+  with TAA at the same scale.
+
+While upscaling, post-processing reads `Renderer::postColor()` (PostColor,
+output-sized; SceneColor otherwise): a `FullscreenPass` input or output named
+`"PostColor"` resolves to it every frame, and custom post effects should use
+it rather than SceneColor. `Renderer::outputDepth()` is SceneDepth resampled
+to the output size (debug lines test against it). `frame.screenSize` is the
+render size and `frame.outputSize` the output size; `frame.jitter.z` is a
+negative texture LOD bias (log2 of the scale) that `veSample` adds in
+fragment shaders, so materials keep the output resolution's sharpness. If
+neither TAA nor DLSS fills PostColor (TAA pass disabled, DLSS failed), it's
+a bilinear blit.
+
 Set 0 has one copy per frame in flight. Set 1 is a single update-after-bind
 bindless set. Because every shader shares the layout, descriptor sets are bound
 once per pass and any shader can read any texture by index. A material is just

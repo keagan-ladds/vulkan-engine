@@ -16,9 +16,14 @@ FullscreenPass::~FullscreenPass()
 
 void FullscreenPass::setup(RenderGraph& g)
 {
-    m_output = g.texture(m_desc.output);
+    m_postOutput = m_desc.output == "PostColor"; // resolved per frame (outputTexture)
+    m_output = m_postOutput ? renderer().sceneColor() : g.texture(m_desc.output);
     if (m_output == kNoTexture) throw std::runtime_error(name() + ": unknown output texture " + m_desc.output);
     for (const auto& in : m_desc.inputs) {
+        if (in == "PostColor") { // resolved per frame (inputTexture)
+            m_inputs.push_back(kNoTexture);
+            continue;
+        }
         const TextureId id = g.texture(in);
         if (id == kNoTexture) throw std::runtime_error(name() + ": unknown input texture " + in);
         m_inputs.push_back(id);
@@ -39,13 +44,13 @@ void FullscreenPass::setup(RenderGraph& g)
 
 void FullscreenPass::declare(PassBuilder& b)
 {
-    for (TextureId in : m_inputs) b.use(in, Access::Sampled);
+    for (size_t i = 0; i < m_inputs.size(); ++i) b.use(inputTexture(i), Access::Sampled);
     if (m_depth != kNoTexture) b.use(m_depth, Access::DepthRead);
     if (m_desc.samplesShadows) {
         b.use(renderer().dirShadowMap(), Access::Sampled);
         b.use(renderer().pointShadowMap(), Access::Sampled);
     }
-    b.use(m_output, Access::ColorAttachment);
+    b.use(outputTexture(), Access::ColorAttachment);
 }
 
 void FullscreenPass::execute(RenderContext& ctx)
@@ -55,7 +60,7 @@ void FullscreenPass::execute(RenderContext& ctx)
         depth.texture = m_depth;
         depth.readOnly = true;
     }
-    ctx.beginRendering({{m_output, m_desc.clear, m_desc.clearColor}}, depth);
+    ctx.beginRendering({{outputTexture(), m_desc.clear, m_desc.clearColor}}, depth);
     ctx.bindPipeline(m_pipeline);
     if (m_pushSize > 0) ctx.pushConstants(m_push.data(), m_pushSize);
     ctx.drawFullscreen();
@@ -64,7 +69,17 @@ void FullscreenPass::execute(RenderContext& ctx)
 
 uint32_t FullscreenPass::inputIndex(size_t i) const
 {
-    return graph().sampled(m_inputs[i]);
+    return graph().sampled(inputTexture(i));
+}
+
+TextureId FullscreenPass::outputTexture() const
+{
+    return m_postOutput ? renderer().postColor() : m_output;
+}
+
+TextureId FullscreenPass::inputTexture(size_t i) const
+{
+    return m_inputs[i] == kNoTexture ? renderer().postColor() : m_inputs[i];
 }
 
 } // namespace ve

@@ -24,7 +24,7 @@ void main()
     }
     if (a.w < eps) a = mix(a, b, (eps - a.w) / (b.w - a.w));
     if (b.w < eps) b = mix(b, a, (eps - b.w) / (a.w - b.w));
-    const vec2 size = frame.screenSize.xy;
+    const vec2 size = frame.outputSize.xy;
     const vec2 sa = a.xy / a.w * 0.5 * size, sb = b.xy / b.w * 0.5 * size;
     vec2 dir = sb - sa;
     dir = length(dir) > 1e-4 ? normalize(dir) : vec2(1.0, 0.0);

@@ -47,7 +47,7 @@ struct FrameGlobals {
     glm::mat4 prevViewProj;  ///< Last frame's world to clip (motion vectors, TAA).
     glm::vec4 cameraPosition; ///< xyz, w = near plane
     glm::vec4 cameraForward;  ///< xyz, w = far plane
-    glm::vec4 screenSize;     ///< width, height, 1/width, 1/height
+    glm::vec4 screenSize;     ///< the scene's render size: width, height, 1/width, 1/height (smaller than outputSize while upscaling)
     glm::vec4 time;           ///< x = time, y = delta time, z = frame index, w = real time
     glm::vec4 ambientSky;     ///< rgb (pre-multiplied by intensity), w unused
     glm::vec4 ambientGround;  ///< rgb, w = sunlit-bounce fraction (Environment::groundSunFraction)
@@ -55,7 +55,11 @@ struct FrameGlobals {
     glm::vec4 shadowParams;   ///< x = normal bias (texels), y = PCF radius (texels), z = dir shadow map size, w = point shadow map size
     glm::uvec4 builtinTextures; ///< x = SceneDepth, y = SceneColor, z = SceneNormal (bindless indices), w = reserved
     glm::vec4 globalParams[kGlobalParamCount]; ///< free-form game/effect globals (see vfx.glsl for the effects convention)
-    glm::vec4 jitter; ///< xy = how far this frame's sub-pixel camera jitter moved the image, in UV units (TAA, photo mode)
+    /// xy = how far this frame's sub-pixel camera jitter moved the image, in
+    /// UV units (TAA, photo mode); z = texture LOD bias for material sampling
+    /// (negative while upscaling: textures stay as sharp as at the output size); w unused.
+    glm::vec4 jitter;
+    glm::vec4 outputSize; ///< output (post-processing, backbuffer) size: width, height, 1/width, 1/height
     glm::vec4 grassBenders[kMaxGrassBenders]; ///< xyz = position (feet), w = radius (0 = unused); see ve::GrassBender
 };
 

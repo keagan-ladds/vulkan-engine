@@ -214,6 +214,21 @@ Engine::Engine(const EngineConfig& config) : m_config(config)
         log::info("Engine: dedicated server mode ({:.0f} ticks per second)", m_config.serverTickRate);
     }
     if (const char* a = std::getenv("VE_ASYNC_PIPELINES"); a && *a) rs.asyncPipelines = a[0] != '0';
+    // Upscaling: VE_UPSCALER=none|temporal|dlss, VE_RENDER_SCALE=0.33..1 (Temporal),
+    // VE_DLSS_QUALITY=dlaa|quality|balanced|performance|ultra.
+    if (const char* u = std::getenv("VE_UPSCALER"); u && *u) {
+        const std::string v = u;
+        rs.upscaler = v == "temporal" ? Upscaler::Temporal : v == "dlss" ? Upscaler::Dlss : Upscaler::None;
+    }
+    if (const char* sc = std::getenv("VE_RENDER_SCALE"); sc && *sc) rs.renderScale = std::strtof(sc, nullptr);
+    if (const char* q = std::getenv("VE_DLSS_QUALITY"); q && *q) {
+        const std::string v = q;
+        rs.dlssQuality = v == "dlaa"          ? DlssQuality::Dlaa
+                         : v == "balanced"    ? DlssQuality::Balanced
+                         : v == "performance" ? DlssQuality::Performance
+                         : v == "ultra"       ? DlssQuality::UltraPerformance
+                                              : DlssQuality::Quality;
+    }
     // VE_FIXED_DT=0.016667: every frame advances time by this much, however long it
     // took (headless tests on slow software rendering see real-time motion per frame).
     if (const char* f = std::getenv("VE_FIXED_DT"); f && *f) m_fixedFrameDt = std::strtof(f, nullptr);

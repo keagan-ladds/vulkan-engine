@@ -56,7 +56,8 @@ class SceneGatherer {
 public:
     /// What it needs from the renderer.
     struct Inputs {
-        VkExtent2D extent{1, 1};        ///< render size (camera aspect)
+        VkExtent2D extent{1, 1};        ///< render size in pixels (jitter scale)
+        VkExtent2D outputExtent{0, 0};  ///< output size (camera aspect; {0, 0} = extent)
         glm::vec2 jitter{0.0f};         ///< sub-pixel camera offset this frame (pixels)
         SkinningSystem* skinning = nullptr;  ///< GPU skinning (skinned renderers).
         Material* fallbackMaterial = nullptr; ///< for MeshRenderers without a material

@@ -11,6 +11,10 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
 ## [Unreleased]
 
 ### Breaking
+- **`Renderer::renderExtent()` is now the scene's render size**, which is
+  smaller than the window while upscaling. Code that wants the window / photo
+  size (UI layout, photo resolutions) calls the new `Renderer::outputExtent()`.
+  The two are the same unless `RendererSettings::upscaler` is set.
 - **Network protocol changed** (player ids in the hello, snapshots, replies):
   hosts and clients must run the same engine version. `Transport::Stats`
   byte counts are now real totals per connection (ENet's reset every second).
@@ -123,6 +127,19 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **Upscaling and DLSS.** `RendererSettings::upscaler` renders the scene
+  smaller and upscales it before post-processing: `Upscaler::Temporal` (TAA
+  upscales from `renderScale`) or `Upscaler::Dlss` (NVIDIA DLSS Super
+  Resolution through NGX at `dlssQuality` / `dlssPreset`; build with
+  `-DVE_DLSS_SDK_DIR=<NVIDIA DLSS SDK>`, needs an RTX GPU, falls back to TAA
+  anywhere else). Env `VE_UPSCALER=none|temporal|dlss`, `VE_RENDER_SCALE`,
+  `VE_DLSS_QUALITY`; F1 > Upscaling; Savanna's Settings > Upscaling. For
+  custom passes: `GraphTextureDesc::outputSized`, `Renderer::postColor()` /
+  `outputDepth()` / `outputExtent()`, `"PostColor"` as a `FullscreenPass`
+  input or output, `frame.outputSize` in shaders (`frame.screenSize` is the
+  render size), `Device::init` optional extensions. Post-processing passes
+  that read or write SceneColor should use `postColor()`, or they work on
+  the small image while upscaling.
 - **Big worlds in the editor** (world cooking phase 8):
   `WorldStreamer::sectorFolder` keeps streamed objects in one scene file
   per 256 m sector, read only when a focus comes near; the editor's Edit
