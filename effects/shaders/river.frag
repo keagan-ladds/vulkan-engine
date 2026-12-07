@@ -172,7 +172,7 @@ void main()
             vec2 split = sunDir * m.params[4].w * 0.06 * m.params[4].y * (0.4 + min(bedDepth, 2.0));
             vec3 lines = vfxCaustics(entry, flow * step(0.5, flowing), m.params[4].y, split);
             float sun = strength * vfxSunShadow(bed);
-            behind *= (1.0 - 0.3 * sun) + sun * 4.0 * lines; // (between the lines a little darker: the light went into them)
+            behind *= (1.0 - 0.15 * sun) + sun * 2.5 * lines; // (between the lines a little darker: the light went into them)
         }
 
         // Through the water: each colour absorbed along the path (the

@@ -78,7 +78,7 @@ struct WaterLook {
     /// Caustics: the net of bright lines sunlight focused by the waves draws
     /// on the bed (0 = none, 1 = clear shallow water; fade with depth, in
     /// shade, with a low sun, and through murky water).
-    float caustics = 1.0f;
+    float caustics = 0.7f;
     float causticScale = 0.6f;    ///< Size of a caustic cell (m across).
     /// Rainbow fringes on the caustic lines (each colour bent a little
     /// differently: 0 = white lines, 1 = strong fringes).

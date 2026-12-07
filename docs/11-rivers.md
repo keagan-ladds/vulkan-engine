@@ -831,7 +831,7 @@ with docs, CHANGELOG and an autotest.
        green along the sun's direction. This gives rainbow fringes, wider in
        deeper water.
    - New `WaterLook` fields:
-     - `caustics`: 1, 0 = off. The Pond and Swamp presets use less.
+     - `caustics`: 0.7, 0 = off. The Pond and Swamp presets use less.
      - `causticScale`: the cell size, 0.6 m.
      - `causticDispersion`: 0.35, 0 = white lines.
      - `refraction`: 0.5.
