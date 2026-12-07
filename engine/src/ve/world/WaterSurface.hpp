@@ -35,11 +35,16 @@
 // The engine draws nothing itself: the look is a plug-in. Effects code (the
 // vfx module) registers a material factory with setMaterialFactory(); without
 // one, no water is drawn. The sea is not part of this (vfx::Water).
+//
+// It also tracks the scene's WaterDisturbers (WaterInteraction.hpp) in
+// lateUpdate: their depth and motion, their events, and the impulses() the
+// effects module's ripple simulation reads; splash() adds one-off ones.
 // =============================================================================
 
 #include "ve/core/Jobs.hpp"
 #include "ve/render/Mesh.hpp"
 #include "ve/scene/GameObject.hpp"
+#include "ve/world/WaterInteraction.hpp"
 
 #include <glm/glm.hpp>
 
@@ -102,6 +107,7 @@ public:
 
     WaterSurface();
     void update(float dt) override;
+    void lateUpdate(float dt) override; ///< Tracks the disturbers (after everything moved).
     void onDestroy() override;
 
     /// The scene's WaterSurface, spawned if there is none.
@@ -162,6 +168,31 @@ public:
     /// Rebuilds next frame (after changing the settings from code).
     void markDirty() { m_dirty = true; }
 
+    // --- Interaction (WaterInteraction.hpp) --------------------------------
+    /// A one-off disturbance at `position` (world; the water surface there is
+    /// used): a thrown rock, an explosion. `radius` in m; `strength` = how far
+    /// it pushes the surface down (m, 0.05 a pebble .. 1 a boulder). Nothing
+    /// happens where there is no water. Fed to the simulation next frame.
+    void splash(const glm::vec3& position, float radius, float strength);
+    /// This frame's disturbances for the ripple simulation: every disturber
+    /// in the water, then the splashes (the effects module reads them).
+    const std::vector<WaterImpulse>& impulses() const { return m_impulses; }
+    /// Calls `listener` with every disturber's events; returns an id for unlisten().
+    int listen(WaterListener listener);
+    /// Stops calling a listener (listen()'s id).
+    void unlisten(int id);
+    /// Disturbers tracked last frame, and how many of them were in the water.
+    struct DisturberStats {
+        uint32_t tracked = 0;  ///< WaterDisturbers in the scene (active).
+        uint32_t inWater = 0;  ///< Of those, in the water.
+        uint32_t splashes = 0; ///< splash() calls fed last frame.
+    };
+    /// See DisturberStats.
+    DisturberStats disturberStats() const { return m_disturberStats; }
+    /// Sets what F1 > Water shows about the ripple simulation (the effects
+    /// module's cascades and their cost; null: nothing).
+    static void setSimulationPanel(std::function<void()> panel);
+
 private:
     struct Built {
         std::array<std::vector<ChunkMesh>, LevelCount> levels;
@@ -176,6 +207,8 @@ private:
         int level = -1;                                         ///< drawn now
         uint64_t object = 0;                                    ///< its GameObject id
     };
+    void updateDisturbers(float dt);
+    static std::function<void()>& simulationPanel(); ///< setSimulationPanel's (drawStats calls it)
     void startBuild(std::shared_ptr<const TerrainData> td);
     void applyBuild();
     void updateMaterials();
@@ -196,6 +229,11 @@ private:
     float m_buildMs = 0.0f;                               ///< the applied build's time (Stats::buildMs)
     bool m_dirty = true;
     bool m_warned = false;
+    std::vector<WaterImpulse> m_impulses;                 ///< this frame's (impulses())
+    std::vector<WaterImpulse> m_splashes;                 ///< splash() calls since the last lateUpdate
+    std::vector<std::pair<int, WaterListener>> m_listeners;
+    int m_nextListener = 1;
+    DisturberStats m_disturberStats;
 };
 
 class TypeRegistry;

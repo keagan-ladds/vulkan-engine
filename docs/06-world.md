@@ -222,13 +222,44 @@ water drawn with a spline:
   `farDistance`, 1500 m: 32 m sections and a cheap shader the full one
   fades into first, so there is no pop); the settings are on the scene's
   `WaterSurface` (one per scene, hidden in the hierarchy).
+- **Things in the water** (`ve/world/WaterInteraction.hpp`):
+  - A `WaterDisturber` component on a foot, a wheel or a hull is tracked by
+    the scene's `WaterSurface` (in `lateUpdate`). It reads the position (with
+    `offset`) and the motion from the transform, and the depth from
+    `Terrain::water()`. While it is in the water it pushes the ripple
+    simulation in proportion to its speed through the water, with a splash
+    when it comes in fast from above. It leaves `foam` and fades out deeper
+    than 1.5 to 3 m.
+  - It raises `WaterEvent`s (`Enter`, `Leave`, `DepthPast` for each of its
+    `depthMarks`) through its `onWater` and `WaterSurface::listen`. Its
+    `inWater()`, `depth()`, `velocity()` and `water()` are there to poll.
+  - `WaterSurface::splash(pos, radius, strength)` is a one-off push (m).
+  - `Buoyancy` floats a dynamic `Rigidbody`:
+    - sample points (default: the corners of 80 % of the shape) are each
+      pushed up by the water they displace;
+    - `drag` pulls it towards the water's velocity, so the flow carries it
+      (`flowPush`);
+    - `angularDrag` calms its spin;
+    - `submerged()` says how much of it is under.
+  - The ripples themselves are the effects module's `vfx::WaterSimPass`:
+    - nested windows around the camera (`RendererSettings::waterSim`:
+      `WaterSimSettings`; 3 x 256² from 32 m by default, changeable at runtime);
+    - a damped wave equation carried by the river's flow;
+    - foam that decays;
+    - `river.frag` adds its normals and foam.
+
+  F1 > Water shows the disturbers, the settings, the cascades and the cost.
 
 Savanna: the "Swamp river" from the north-west hills through a ford on the
 dirt road into the swamp, the "Kopje stream" joining it, and the "Hippo pool"
 west of the swamp. They paint "Swamp" on their banks and "Rocky" on the
 river's bed, lay the "Riverbank" sub-biome (no baobabs or quiver trees, few
 acacias, taller grass) along the shore, and "River reeds" grow in their
-shallows. The autotest's `water:` lines check them.
+shallows. The player wades (a `WaterDisturber` at the feet: ripples, foam,
+slower walking the deeper it gets), thrown rocks splash, and three barrels
+drift down the river (`DriftingBarrels`, `sandbox/src/RiverLife.cpp`:
+`Buoyancy` and a `WaterDisturber` each, put back at the top when they reach
+the swamp). The autotest's `water:` lines check them.
 
 ### Sub-biomes: variations inside a biome
 

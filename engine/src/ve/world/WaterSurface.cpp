@@ -2,6 +2,7 @@
 
 #include "ve/core/Log.hpp"
 #include "ve/render/Material.hpp"
+#include "ve/render/Renderer.hpp"
 #include "ve/scene/Components.hpp"
 #include "ve/scene/Reflection.hpp"
 #include "ve/scene/Scene.hpp"
@@ -554,6 +555,23 @@ void WaterSurface::drawStats() const
     }
     ImGui::Text("Profile solve %.2f ms (per terrain snapshot), mesh build %.1f ms (worker), %u builds", s.solveMs, s.buildMs, m_builds);
     ImGui::TextDisabled("Levels: near < %.0f m < mid < %.0f m < far", nearDistance, farDistance);
+
+    // Interaction: the disturbers, then the ripple simulation's settings and
+    // (from the effects module) its cascades and cost.
+    ImGui::SeparatorText("Ripples and foam");
+    ImGui::Text("Disturbers %u, %u in the water, %u splashes, %zu impulses", m_disturberStats.tracked,
+                m_disturberStats.inWater, m_disturberStats.splashes, m_impulses.size());
+    WaterSimSettings& sim = renderer().settings().waterSim;
+    ImGui::Checkbox("Simulate", &sim.enabled);
+    ImGui::SameLine();
+    ImGui::Checkbox("Foam", &sim.foam);
+    ImGui::SliderInt("Cascades", &sim.cascades, 1, 4);
+    ImGui::SliderInt("Resolution", &sim.resolution, 64, 1024);
+    ImGui::SliderFloat("Inner size (m)", &sim.innerSize, 4.0f, 512.0f, "%.0f", ImGuiSliderFlags_Logarithmic);
+    ImGui::SliderFloat("Look ahead", &sim.lookAhead, 0.0f, 0.45f);
+    ImGui::SliderInt("Max disturbers", &sim.maxDisturbers, 0, 256);
+    if (simulationPanel()) simulationPanel()();
+    else ImGui::TextDisabled("No simulation (the effects module's WaterSimPass runs it)");
 }
 
 void WaterSurface::clearChunks()

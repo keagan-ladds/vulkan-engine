@@ -51,6 +51,7 @@
 #include <ve/world/SplineInstancer.hpp>
 #include <ve/world/TerrainSpline.hpp>
 #include <ve/world/WaterBody.hpp>
+#include <ve/world/WaterInteraction.hpp>
 #include <ve/world/WaterSurface.hpp>
 #include <ve/assets/IconCook.hpp>
 #include <ve/ui/PrefabIcon.hpp>
@@ -59,6 +60,7 @@
 #include <ve/world/Vegetation.hpp>
 #include <vfx/DayNight.hpp>
 #include <vfx/Weather.hpp>
+#include <vfx/WaterSim.hpp>
 
 #include <array>
 #include <cmath>
@@ -126,6 +128,149 @@ class SpawnOnDestroy : public ve::GameObject {
 public:
     SpawnOnDestroy() : GameObject("SpawnOnDestroy") {}
     void onDestroy() override { scene().spawn("SpawnedFromOnDestroy"); }
+};
+
+// Water interaction (docs/11-rivers.md section 9, phase 6), on its own clock
+// next to the other steps: a disturber walks from the Swamp river's bank to
+// its middle and back (events, depth, impulses), a crate floats in the hippo
+// pool (Buoyancy), a splash in the water and one on land, a drifting barrel
+// goes downstream, and the ripple simulation runs.
+class WaterProbe : public ve::GameObject {
+public:
+    WaterProbe() : GameObject("WaterProbe") {}
+    void update(float dt) override
+    {
+        auto log = [](const std::string& s) { std::fprintf(stderr, "[autotest] %s\n", s.c_str()); };
+        auto yes = [](bool b) { return std::string(b ? "yes" : "NO"); };
+        const ve::Terrain* terrain = ve::Terrain::find(scene());
+        auto* surface = scene().findFirst<ve::WaterSurface>();
+        ve::GameObject* riverObj = scene().find("Swamp river");
+        ve::Spline* spline = riverObj ? riverObj->getComponent<ve::Spline>() : nullptr;
+        if (!terrain || !surface || !spline) {
+            log("water: interaction - no terrain, surface or river NO");
+            destroy();
+            return;
+        }
+        const auto path = spline->path();
+        m_t += dt;
+        if (!m_started) {
+            m_started = true;
+            // The bank: out from the centre line (200 m along) until dry, then 4 m more.
+            const ve::SplinePath::Sample c = path->at(200.0f);
+            const glm::vec3 right = glm::normalize(glm::cross(c.tangent, glm::vec3(0, 1, 0)));
+            float out = 0.0f;
+            while (out < 60.0f && terrain->water(c.position.x + right.x * out, c.position.z + right.z * out).wet) out += 0.5f;
+            m_centre = {c.position.x, c.position.z};
+            m_bank = m_centre + glm::vec2(right.x, right.z) * (out + 4.0f);
+            ve::GameObject& w = scene().spawn("Wader");
+            w.addComponent<ve::WaterDisturber>().depthMarks = {0.3f};
+            m_wader = &w;
+            placeWader(0.0f);
+            m_listener = surface->listen([this](ve::WaterDisturber& d, const ve::WaterEvent& e) {
+                if (&d.gameObject() != m_wader.get(scene())) return;
+                if (e.kind == ve::WaterEvent::Enter) ++m_enter;
+                if (e.kind == ve::WaterEvent::Leave) ++m_leave;
+                if (e.kind == ve::WaterEvent::DepthPast) ++(e.deeper ? m_deeper : m_shallower);
+            });
+            // A 0.8 m crate of 150 kg in the still pool: floats 150 / 512 = 29 % under.
+            const glm::vec2 pool(-330.0f, 40.0f);
+            const ve::WaterSample pw = terrain->water(pool.x, pool.y);
+            m_poolSurface = pw.surface;
+            ve::GameObject& crate = scene().spawn("Float crate");
+            crate.transform().setPosition({pool.x, pw.surface + 1.0f, pool.y});
+            crate.addComponent<ve::PrimitiveRenderer>().size = glm::vec3(0.8f);
+            auto& body = crate.addComponent<ve::Rigidbody>(ve::Collider{}, ve::BodyType::Dynamic);
+            body.shape = ve::ColliderShape::Box;
+            body.shapeSize = glm::vec3(0.8f);
+            body.mass = 150.0f;
+            crate.addComponent<ve::Buoyancy>();
+            m_crate = &crate;
+            log("water: interaction - pool water " + std::to_string(pw.depth) + " m deep: " + yes(pw.wet && pw.depth > 1.0f));
+            // A barrel: how far along the river it is now.
+            for (ve::GameObject* b : scene().findAllWithTag("barrel")) {
+                const auto cl = path->closest(b->transform().position(), 60.0f);
+                if (std::isfinite(cl.separation)) {
+                    m_barrel = b;
+                    m_barrelStart = cl.distance;
+                    break;
+                }
+            }
+            return;
+        }
+        // 0..3 s in, 3..5 s back out.
+        if (m_t < 5.0f) {
+            placeWader(m_t < 3.0f ? m_t / 3.0f : 1.0f - (m_t - 3.0f) / 2.0f);
+            if (auto* w = m_wader.get(scene())) {
+                const auto* d = w->getComponent<ve::WaterDisturber>();
+                const glm::vec2 p(d->position().x, d->position().z);
+                for (const ve::WaterImpulse& i : surface->impulses())
+                    if (glm::distance(glm::vec2(i.position.x, i.position.z), p) < 0.5f) ++m_impulses;
+                if (d->inWater()) m_deepest = std::max(m_deepest, d->depth());
+            }
+        }
+        if (!m_splashed && m_t > 1.0f) {
+            m_splashed = true;
+            surface->splash({m_centre.x, 0.0f, m_centre.y}, 0.5f, 0.3f);
+            surface->splash({m_bank.x + 50.0f, 0.0f, m_bank.y}, 0.5f, 0.3f); // (dry: ignored)
+            m_splashFrame = true;
+            return;
+        }
+        if (m_splashFrame) {
+            // splash() is fed at the next lateUpdate: by now it is in impulses().
+            m_splashFrame = false;
+            int wet = 0;
+            for (const ve::WaterImpulse& i : surface->impulses())
+                if (i.push > 0.29f && i.push < 0.31f) ++wet;
+            m_splashes = wet;
+        }
+        if (m_t < 9.0f) return;
+        const ve::GameObject* crate = m_crate.get(scene());
+        const auto* buoy = crate ? crate->getComponent<ve::Buoyancy>() : nullptr;
+        const auto* rb = crate ? crate->getComponent<ve::Rigidbody>() : nullptr;
+        const float under = buoy ? buoy->submerged() : 0.0f;
+        const float crateY = crate ? crate->transform().position().y - m_poolSurface : 1e9f;
+        const float crateV = rb ? std::abs(rb->linearVelocity().y) : 1e9f;
+        log("water: interaction - events enter " + std::to_string(m_enter) + ", leave " + std::to_string(m_leave) +
+            ", past 0.3 m deeper " + std::to_string(m_deeper) + " / shallower " + std::to_string(m_shallower) + ": " +
+            yes(m_enter == 1 && m_leave == 1 && m_deeper == 1 && m_shallower == 1) + "; deepest " + std::to_string(m_deepest) +
+            " m, impulses fed " + std::to_string(m_impulses) + ": " + yes(m_deepest > 0.5f && m_impulses > 30));
+        log("water: interaction - splashes fed " + std::to_string(m_splashes) + " (the wet one only): " + yes(m_splashes == 1));
+        log("water: interaction - crate floats " + std::to_string(under * 100.0f) + " % under (29 % expected), centre " +
+            std::to_string(crateY) + " m from the surface, bobbing " + std::to_string(crateV) + " m/s: " +
+            yes(under > 0.15f && under < 0.45f && std::abs(crateY) < 0.4f && crateV < 0.3f));
+        float drifted = 0.0f;
+        if (const ve::GameObject* b = m_barrel.get(scene())) {
+            const auto cl = path->closest(b->transform().position(), 60.0f);
+            if (std::isfinite(cl.separation)) drifted = cl.distance - m_barrelStart;
+        }
+        log("water: interaction - a barrel drifted " + std::to_string(drifted) + " m downstream in 9 s: " + yes(drifted > 1.0f));
+        const auto* sim = renderer().graph().findPass<vfx::WaterSimPass>();
+        const auto& want = renderer().settings().waterSim;
+        const size_t cascades = sim ? sim->cascades().size() : 0;
+        log("water: interaction - ripple simulation " + std::to_string(cascades) + " cascades of " + std::to_string(want.resolution) +
+            "^2 from " + std::to_string(int(want.innerSize)) + " m, " + std::to_string(sim ? sim->steps() : 0) + " steps, " +
+            std::to_string(sim ? sim->impulses() : 0u) + " impulses: " + yes(cascades == size_t(want.cascades) && sim->steps() > 0));
+        surface->unlisten(m_listener);
+        if (auto* w = m_wader.get(scene())) w->destroy();
+        if (auto* c = m_crate.get(scene())) c->destroy();
+        destroy();
+    }
+
+private:
+    void placeWader(float k)
+    {
+        ve::GameObject* w = m_wader.get(scene());
+        const ve::Terrain* terrain = ve::Terrain::find(scene());
+        if (!w || !terrain) return;
+        const glm::vec2 p = glm::mix(m_bank, m_centre, k);
+        w->transform().setPosition({p.x, terrain->height(p.x, p.y) + 0.1f, p.y});
+    }
+    float m_t = 0.0f;
+    bool m_started = false, m_splashed = false, m_splashFrame = false;
+    glm::vec2 m_centre{0.0f}, m_bank{0.0f};
+    ve::ObjectRef<> m_wader, m_crate, m_barrel;
+    int m_listener = 0, m_enter = 0, m_leave = 0, m_deeper = 0, m_shallower = 0, m_impulses = 0, m_splashes = 0;
+    float m_deepest = 0.0f, m_poolSurface = 0.0f, m_barrelStart = 0.0f;
 };
 
 } // namespace
@@ -600,6 +745,7 @@ void AutoTest::update(float dt)
                             (levelsSet == int(ws->chunks().size()) && nearAround > 0 ? "yes" : "NO"));
                     }
                 }
+                scene().spawn<WaterProbe>(); // (phase 6: interaction, over the next 9 s)
             } else {
                 log("water: savanna's river, stream or pool missing NO");
             }

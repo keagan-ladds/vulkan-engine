@@ -10,6 +10,7 @@
 #include "vfx/Bloom.hpp"
 #include "vfx/Particles.hpp"
 #include "vfx/VolumetricFog.hpp"
+#include "vfx/WaterSim.hpp"
 
 #include <ve/render/Renderer.hpp>
 
@@ -85,6 +86,7 @@ Effects addDefaultEffects(ve::Renderer& renderer)
     fx.fire = &g.addPass<FirePass>();
     fx.particles = &g.addPass<ParticlePass>();
     fx.bloom = &g.addPass<BloomPass>();
+    fx.waterSim = &g.addPass<WaterSimPass>();
     renderer.setGlobalParam(SlotWind, glm::vec4(0.8f, 0.6f, 3.0f, 1.0f));
     renderer.setGlobalParam(SlotWeather, glm::vec4(0.0f, 0.0f, 0.4f, 1.0f));
     return fx;

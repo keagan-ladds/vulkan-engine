@@ -130,6 +130,23 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **Things in the water** (docs/11-rivers.md, phase 6). New in
+  `ve/world/WaterInteraction.hpp`:
+  - `ve::WaterDisturber` (a foot, a wheel, a hull: `radius`, `strength`,
+    `foam`, `offset`, `depthMarks`). The scene's `WaterSurface` tracks its
+    depth and motion and raises `WaterEvent`s (enter, leave, depth past a
+    mark) through `onWater` and `WaterSurface::listen`.
+  - `WaterSurface::splash(pos, radius, strength)` for one-off pushes.
+  - `ve::Buoyancy`, which floats a dynamic `Rigidbody`: displaced depth at
+    sample points, drag towards the water's velocity, so the flow carries it.
+
+  The effects module adds `vfx::WaterSimPass` (in `addDefaultEffects`): a
+  ripple and foam simulation in nested windows around the camera, which the
+  disturbers feed, carried by the rivers' flow and shown by `river.frag`. Its
+  size and detail are `RendererSettings::waterSim` (`WaterSimSettings`),
+  changeable at runtime in F1 > Water. Effects global slots 4-7 are now used
+  by it. In Savanna, the player's wading leaves a wake and slows them down,
+  thrown rocks splash, and barrels drift down the swamp river.
 - **Rivers and lakes** (docs/11-rivers.md, phase 1: carving and the water
   query). `ve::River` (an open Spline, source to mouth: `width`, `depth`,
   `bankFalloff`, `bankShape`, `edgeNoise`, `freeboard`, `flowSpeed`,

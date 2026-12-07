@@ -25,6 +25,7 @@
 namespace ve {
 class Mesh;
 class Material;
+class WaterDisturber;
 } // namespace ve
 
 namespace ve {
@@ -93,6 +94,7 @@ public:
 private:
     ve::ComponentRef<ve::SpotLight> m_torch; // the editor can delete it
     ve::CharacterController* m_controller = nullptr; // on this object, added in code (the editor can't remove it)
+    ve::WaterDisturber* m_wade = nullptr;           // at the feet: ripples, foam, and how deep we are wading
     ve::ObjectRef<> m_head; // a child (the camera): the editor can delete it
     glm::vec3 m_walkVelocity{0.0f};
     float m_yaw = 0.0f, m_pitch = 0.0f;

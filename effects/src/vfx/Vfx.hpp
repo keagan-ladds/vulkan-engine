@@ -27,6 +27,7 @@ class VolumetricFogPass;
 class BloomPass;
 class ParticlePass;
 class FirePass;
+class WaterSimPass;
 
 /// Slots in ve::FrameGlobals::globalParams used by the effects (see vfx.glsl).
 enum GlobalSlot : uint32_t {
@@ -34,6 +35,10 @@ enum GlobalSlot : uint32_t {
     SlotWeather = 1,  ///< x wetness, y rain, z cloud coverage, w fog multiplier
     SlotSun = 2,      ///< xyz towards sun, w illuminance
     SlotSunColor = 3, ///< rgb sun radiance after the atmosphere
+    SlotWaterSimOrigins01 = 4, ///< ripple simulation (WaterSimPass): corners of cascades 0, 1 (world x, z, x, z)
+    SlotWaterSimOrigins23 = 5, ///< corners of cascades 2, 3
+    SlotWaterSimTextures = 6,  ///< sampled texture index of each cascade (-1 = none)
+    SlotWaterSim = 7,          ///< x inner window size (m), y cascade count (0 = off)
 };
 
 /// The effect passes vfx::addDefaultEffects added (null for ones left out).
@@ -43,9 +48,11 @@ struct Effects {
     ParticlePass* particles = nullptr;  ///< Particles.
     FirePass* fire = nullptr;  ///< Fire.
     BloomPass* bloom = nullptr;  ///< Bloom.
+    WaterSimPass* waterSim = nullptr; ///< Ripples and foam on rivers and lakes.
 };
 
-/// Adds sky + clouds, volumetric fog, fire, particles and bloom with sensible defaults.
+/// Adds sky + clouds, volumetric fog, fire, particles, bloom and the water
+/// ripple simulation with sensible defaults.
 /// Also registers the effects' scene types (registerTypes()).
 Effects addDefaultEffects(ve::Renderer& renderer);
 

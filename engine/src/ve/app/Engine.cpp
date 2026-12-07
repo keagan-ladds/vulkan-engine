@@ -31,6 +31,7 @@
 #include "ve/world/TerrainSpline.hpp"
 #include "ve/world/Vegetation.hpp"
 #include "ve/world/WaterBody.hpp"
+#include "ve/world/WaterInteraction.hpp"
 #include "ve/world/WaterSurface.hpp"
 #include "ve/world/WorldStreamer.hpp"
 
@@ -79,6 +80,7 @@ void registerAllTypes()
     registerTerrainSplineTypes(r);
     registerWaterBodyTypes(r);
     registerWaterSurfaceTypes(r);
+    registerWaterInteractionTypes(r);
     registerStreamingTypes(r);
     registerModelLodGenerator(); // the model cooker's LOD / impostor step (world/LodModel.hpp)
     ui::registerPrefabIconBaker(); // the icon cooker's renderer (ui/PrefabIcon.hpp)

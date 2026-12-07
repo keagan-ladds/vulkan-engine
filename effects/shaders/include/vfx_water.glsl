@@ -21,3 +21,32 @@ vec3 vfxWaterFar(VeMaterial m, vec3 pos, vec3 V, out float alpha)
     alpha = clamp(0.8 + fresnel, 0.0, 1.0);
     return mix(lit, sky * 0.55 + VFX_SUN_COLOR.rgb * glint, fresnel);
 }
+
+// The ripple simulation (vfx::WaterSimPass) at world xz `p`: xy = the height's
+// slope (dh/dx, dh/dz), z = foam 0..1. The finest cascade holding the point,
+// blended into the next one over the outer 10 % of each window (and into
+// nothing at the outermost one's edge). 0 where nothing is simulated.
+vec3 vfxWaterSim(vec2 p)
+{
+    int count = int(VFX_WATER_SIM.y + 0.5);
+    vec3 acc = vec3(0.0);
+    for (int i = count - 1; i >= 0; --i) {
+        float tex = VFX_WATER_SIM_TEXTURES[i];
+        if (tex < 0.0) continue;
+        vec4 corners = i < 2 ? VFX_WATER_SIM_ORIGINS01 : VFX_WATER_SIM_ORIGINS23;
+        vec2 corner = (i % 2) == 0 ? corners.xy : corners.zw;
+        float size = VFX_WATER_SIM.x * float(1 << i);
+        vec2 uv = (p - corner) / size;
+        float edge = min(min(uv.x, uv.y), min(1.0 - uv.x, 1.0 - uv.y));
+        if (edge <= 0.0) continue;
+        uint t = uint(tex + 0.5);
+        float res = float(textureSize(veTextures[nonuniformEXT(t)], 0).x);
+        float d = 1.0 / res, texel = size / res;
+        vec4 c = veSampleLod(t, uv, 0.0);
+        float hl = veSampleLod(t, uv - vec2(d, 0.0), 0.0).r, hr = veSampleLod(t, uv + vec2(d, 0.0), 0.0).r;
+        float hd = veSampleLod(t, uv - vec2(0.0, d), 0.0).r, hu = veSampleLod(t, uv + vec2(0.0, d), 0.0).r;
+        vec3 s = vec3((hr - hl) / (2.0 * texel), (hu - hd) / (2.0 * texel), c.b);
+        acc = mix(acc, s, smoothstep(0.0, 0.1, edge));
+    }
+    return acc;
+}

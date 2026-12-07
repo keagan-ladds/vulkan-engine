@@ -8,7 +8,9 @@
 //    (Vlachos, "Water Flow in Portal 2", 2010); a fine and a broad scale;
 //  - foam at the shore (wider where it flows fast), at rapids and joins
 //    (vertex turbulence), broken up by the texture's foam pattern;
-//  - still water (lakes) drifts slowly with the wind instead.
+//  - still water (lakes) drifts slowly with the wind instead;
+//  - ripples and foam from things moving in the water (vfx::WaterSimPass's
+//    cascades, vfxWaterSim in vfx_water.glsl).
 // Material: params[0] deep colour, params[1] shallow colour,
 //           params[2] = absorption, shore foam, ripple scale, ripple strength,
 //           params[3] = rapids foam, flow scale (m), flow strength, far distance (m:
@@ -65,6 +67,10 @@ void main()
     }
     float flowStrength = m.params[3].z * mix(0.4, 1.0, flowing) * (1.0 + 2.0 * turb);
     vec2 slope = ((fine.rg * 2.0 - 1.0) + (broad.rg * 2.0 - 1.0) * 0.6) * flowStrength;
+    // Ripples from things moving in the water (vfx::WaterSimPass): the
+    // normal tilts away from the simulated height's slope.
+    vec3 sim = vfxWaterSim(inWorldPos.xz);
+    slope -= clamp(sim.xy * 1.5, vec2(-2.0), vec2(2.0));
 
     vec2 p = inWorldPos.xz * m.params[2].z;
     float e = 0.05;
@@ -116,7 +122,8 @@ void main()
     float shoreFoam = smoothstep(0.25 + 0.2 * speed, 0.0, depth) * m.params[2].y * (0.5 + 0.5 * pattern);
     float t = clamp(turb, 0.0, 1.0);
     float rapids = smoothstep(1.0 - 0.6 * t, 1.2 - 0.6 * t, pattern) * min(turb * 1.5, 1.0);
-    float foam = clamp(shoreFoam + rapids, 0.0, 1.0);
+    float wake = smoothstep(0.05, 0.6, sim.z * (0.55 + 0.9 * pattern)); // foam disturbers left, broken up
+    float foam = clamp(shoreFoam + rapids + wake, 0.0, 1.0);
     VeSurface fs = veDefaultSurface(inWorldPos, N, vec3(0.85));
     fs.roughness = 1.0;
     vec3 foamColor = veEvaluateLighting(fs);

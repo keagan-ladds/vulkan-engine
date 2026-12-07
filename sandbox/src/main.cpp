@@ -21,6 +21,7 @@
 #include "Multiplayer.hpp"
 #include "Pickups.hpp"
 #include "Props.hpp"
+#include "RiverLife.hpp"
 #include "SavannaLayout.hpp"
 #include "Stress.hpp"
 #include "StreamTest.hpp"
@@ -590,6 +591,11 @@ void setUpLevel(ve::Engine& engine, const std::vector<ve::GameObject*>& level)
     scene.spawn<Multiplayer>();     // avatars, the host's world for joiners (Multiplayer.hpp)
     if (const auto nt = ve::env::get("SAVANNA_NETTEST")) scene.spawn<NetTest>(*nt == "host");
     scene.spawn<Regrowth>(); // berry bushes grow back (Harvest.hpp)
+    scene.spawn<DriftingBarrels>(); // barrels floating down the Swamp river (RiverLife.hpp)
+    if (const auto wader = ve::env::get("SAVANNA_WADER")) { // x,z: a disturber walking circles there (RiverLife.hpp)
+        glm::vec2 c(0.0f);
+        if (std::sscanf(std::string(*wader).c_str(), "%f,%f", &c.x, &c.y) == 2) scene.spawn<WakeTest>(c);
+    }
     spawnPickups(scene, terrain, player); // stones and sticks lying around (Pickups.hpp)
     auto& photoMode = scene.spawn<vfx::PhotoMode>(); // F12: free camera, DOF, max-quality screenshots
 

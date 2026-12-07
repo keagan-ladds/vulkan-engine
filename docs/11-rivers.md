@@ -715,8 +715,8 @@ with docs, CHANGELOG and an autotest.
    `SAVANNA_EDITORTEST=river` opens the profile on the swamp river (with
    `SAVANNA_EDITORTEST_SHOT`, a screenshot). **Different from the design:**
    there is no separate "Water tool": the other bodies show while editing a
-   river or lake's points. **Not yet:** the simulation window and disturbers
-   in F1 > Water (phase 6), dragging a whole river's surface (only locks).
+   river or lake's points. **Not yet:** dragging a whole river's surface (only
+   locks). (The simulation and disturbers in F1 > Water came with phase 6.)
    **Fixed after review (2026-12):** (1) Savanna's 4 km sea plane at y = 0
    showed through the hippo pool (its bed goes below 0): it is replaced by
    "Swamp water", a Lake with `carve` off at level 0 over the swamp basin.
@@ -739,6 +739,62 @@ with docs, CHANGELOG and an autotest.
    events. Savanna: the player wading leaves ripples and foam, the truck
    throws foam at the ford, barrels drift downstream. Splash particles and
    sounds stay in the sandbox (the game side).
+   **Done (2026-12):**
+   - **Engine** (`ve/world/WaterInteraction.hpp`):
+     - `WaterDisturber` (`radius`, `strength`, `foam`, `offset`, `depthMarks`,
+       `onWater`), tracked by `WaterSurface::lateUpdate`. Each frame it gets
+       its position, velocity, `water()` and depth. While in the water it
+       makes a `WaterImpulse`: a push proportional to its speed relative to
+       the flow, plus a splash when it enters falling, fading out deeper
+       than 1.5-3 m.
+     - `WaterEvent` Enter / Leave / DepthPast, through `onWater` and
+       `WaterSurface::listen` / `unlisten`.
+     - `WaterSurface::splash()` (ignored on dry land), `impulses()`,
+       `disturberStats()`.
+     - `Buoyancy`:
+       - sample points (default: the corners of 80 % of the shape), each
+         lifted by the displaced volume;
+       - drag towards the water's velocity (`flowPush` of the flow);
+       - `bobDamping` for vertical motion, `angularDrag` for spin;
+       - impulses at the points in `fixedUpdate`.
+   - **Settings:** `WaterSimSettings` lives in `RendererSettings::waterSim`,
+     edited in F1 > Water. F1 > Water also shows the disturbers, the cascades
+     (size, texel, corner), the steps, the impulses, the flow-grid CPU time
+     and the GPU time.
+   - **Effects:** `vfx::WaterSimPass` (added by `addDefaultEffects`).
+     - **Different from the design:** full-screen fragment passes into
+       RGBA16F cascade textures (r height, g last height, b foam),
+       ping-ponged. The effects module has no compute path yet, and this is
+       the same work.
+     - The windows sit ahead of the camera by `lookAhead` of each one's own
+       size. They are snapped to whole texels and scroll their contents.
+     - One shared step count, set by the finest cascade's CFL (Courant
+       number 0.5).
+     - Advection is semi-Lagrangian, from a 32² flow grid per cascade
+       (rg flow, b wet; land damps waves 13x). The grid is refilled from
+       `TerrainData::water()` when the window has moved a tenth of its size,
+       one cascade per frame.
+     - Impulses (at most 256, the nearest first) reach the GPU in a 256 x 2
+       RGBA32F texture copied from a host buffer.
+     - Globals 4-7 carry the corners, texture indices, inner size and count.
+       `vfxWaterSim()` (vfx_water.glsl) blends the cascades over their outer
+       10 %, and `river.frag` adds the slope to its normal and the foam,
+       broken up by its foam pattern.
+   - **Savanna:**
+     - The player has a disturber at the feet (marks 0.45 / 1.1 m) and walks
+       slower the deeper the water.
+     - Thrown rocks carry a disturber, so they splash on entry.
+     - `DriftingBarrels` (`sandbox/src/RiverLife.cpp`): three buoyant
+       barrels drift down the swamp river and go back to the top at the
+       mouth or when stuck.
+     - There is no truck in the sandbox yet, so its foam waits for a vehicle.
+   - **Autotest:** `water: interaction` lines check the events (one enter,
+     one leave, one each way past a 0.3 m mark), the impulses fed while
+     wading, a splash in the water (and none on land), a 150 kg crate
+     floating in the hippo pool, a barrel drifting downstream, and the
+     cascades stepping.
+   - **Not yet:** a GPU readback check that foam lands downstream, and
+     splash particles and sounds (game side).
 
 Separately, at any time (it doesn't depend on the above): **image stamps**
 (`TerrainStampShape::Mode::Image`, section 2).
