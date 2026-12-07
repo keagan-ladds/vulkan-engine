@@ -277,8 +277,10 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   file's fields as inputs, exported like VE Painted (by hand or with the glTF
   export). Panel: Mode / Cutoff per material, **Convert to VE Standard** for
   imported Principled (+ Translucent) materials; an alpha wired from a
-  separate image is merged into `<albedo>_rgba.png`. VE Painted gains the
-  translucency inputs. Tested by `tools/blender/test_ve_standard.py`.
+  separate image is merged into `<albedo>_rgba.png`. Packed images (Blender's
+  glTF importer packs what it loads) export as their file on disk, or are
+  written to `assets/textures/` when they have none (.glb / .blend). VE
+  Painted gains the translucency inputs. Tested by `tools/blender/test_ve_standard.py`.
 - **Installable engine package**: `cmake --install <build> --component
   VulkanEngine --prefix <dir>` makes a relocatable package (headers, static
   libraries, vecook, compiled shaders + GLSL includes, a
