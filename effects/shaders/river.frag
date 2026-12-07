@@ -162,7 +162,7 @@ void main()
         // surface. Added light: the bed's own colour (lit) times the focused
         // sun, brightest in shallow water, gone in shade or with a low sun.
         float bedDepth = max(inWorldPos.y - bed.y, 0.0);
-        float strength = m.params[4].x * smoothstep(0.02, 0.25, VFX_SUN.y) * smoothstep(0.02, 0.2, bedDepth) * exp(-bedDepth * 0.25);
+        float strength = m.params[4].x * smoothstep(0.02, 0.25, VFX_SUN.y) * smoothstep(0.1, 0.7, bedDepth) * exp(-bedDepth * 0.25);
         if (strength > 0.001 && rawDepth > 0.0) {
             vec3 Ld = refract(-VFX_SUN.xyz, vec3(0.0, 1.0, 0.0), 1.0 / 1.33);
             vec2 entry = bed.xz - Ld.xz * (bedDepth / max(-Ld.y, 0.2));

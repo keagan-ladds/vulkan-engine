@@ -221,7 +221,13 @@ std::shared_ptr<const TerrainHeightmap> TerrainHeightmap::load(const std::string
 
 float TerrainData::generateHeight(glm::vec2 p) const
 {
-    float h = groundBeforeRoads(p);
+    const float ground = groundBeforeRoads(p);
+    float h = ground;
+    // Under a river or lake a road never raises the bed: it can't dam the
+    // water, so it dips to the bed (a ford; a bridge is placed over the
+    // channel). Fades in over the first 0.3 m of depth so the road comes
+    // down the bank smoothly. Looked up once, for the first road here.
+    float underWater = -1.0f;
     // Roads over everything (inside their width they win over brush edits too).
     for (const RoadSpline& r : m_roads) {
         if (!r.s.flatten) continue;
@@ -231,7 +237,14 @@ float TerrainData::generateHeight(glm::vec2 p) const
         if (!std::isfinite(c.separation)) continue;
         const float half = 0.5f * std::max(r.s.width, 0.0f) * c.width;
         const float w = 1.0f - smooth(half, half + std::max(r.s.falloff, 0.01f), c.separation);
-        if (w > 0.0f) h = glm::mix(h, roadHeight(r, c), w);
+        if (w <= 0.0f) continue;
+        float road = roadHeight(r, c);
+        if (underWater < 0.0f) {
+            const WaterSample water = (m_rivers.empty() && m_lakes.empty()) ? WaterSample{} : waterAt(p, ground);
+            underWater = water.wet && water.body != 0 ? smooth(0.0f, 0.3f, water.depth) : 0.0f;
+        }
+        if (underWater > 0.0f) road = glm::mix(road, std::min(road, ground), underWater);
+        h = glm::mix(h, road, w);
     }
     return h;
 }

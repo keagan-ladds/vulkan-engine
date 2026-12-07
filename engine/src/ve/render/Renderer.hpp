@@ -112,7 +112,7 @@ struct Environment {
 };
 
 /// The renderer's own shaders (Renderer::builtinShader).
-enum class BuiltinShader { Standard, StandardCutout, StandardTransparent, Unlit, Impostor, Count };
+enum class BuiltinShader { Standard, StandardCutout, StandardTransparent, Unlit, Impostor, StandardGround, Count };
 
 /// Something that draws its own geometry into the directional shadow cascades
 /// (e.g. GrassPass). ShadowPass calls drawShadow() for every directional

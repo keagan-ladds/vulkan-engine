@@ -95,8 +95,8 @@ void registerAssetTypes(TypeRegistry& r)
 {
     r.add<MaterialAsset>("MaterialAsset", [](TypeBuilder<MaterialAsset>& t) {
         t.category("Assets");
-        t.enumField("mode", &MaterialAsset::mode, {"Opaque", "Cutout", "Transparent"})
-            .tooltip("Cutout: alpha test + double sided; Transparent: blended, no shadows");
+        t.enumField("mode", &MaterialAsset::mode, {"Opaque", "Cutout", "Transparent", "Ground"})
+            .tooltip("Cutout: alpha test + double sided; Transparent: blended, no shadows; Ground: blended onto the ground (roads, tracks), drawn with the opaque scene so water covers it");
         t.field("vertexShader", &MaterialAsset::vertexShader).tooltip("custom shader (empty = standard.vert)");
         t.field("fragmentShader", &MaterialAsset::fragmentShader).tooltip("custom shader with StandardMaterial's layout (empty = standard.frag)");
         t.field("baseColor", &MaterialAsset::baseColor).color();

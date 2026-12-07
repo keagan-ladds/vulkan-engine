@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "mode": "Transparent",
+  "mode": "Ground",
   "albedo": "textures/ground/soil_albedo_rgb.png",
   "normal": "textures/ground/soil_normal.png",
   "occlusion": "textures/ground/soil_ao.png",

@@ -358,6 +358,13 @@ void Renderer::createDefaults()
     transparent.queue = RenderQueue::Transparent;
     m_builtinShaders[size_t(BuiltinShader::StandardTransparent)] = createShader(transparent);
 
+    // Blended onto the ground, with the opaque scene (StandardMaterial::Mode::Ground).
+    ShaderDesc ground = transparent;
+    ground.name = "StandardGround";
+    ground.queue = RenderQueue::Ground;
+    ground.rayTracing = RayTracedSurface::None;
+    m_builtinShaders[size_t(BuiltinShader::StandardGround)] = createShader(ground);
+
     ShaderDesc unlit = standard;
     unlit.name = "Unlit";
     unlit.fragment = "unlit.frag";
@@ -614,8 +621,8 @@ VkPipeline Renderer::buildMeshPipeline(const ShaderDesc& desc, PassKind kind)
             .cull(desc.cull)
             .polygonMode(wire ? VK_POLYGON_MODE_LINE : VK_POLYGON_MODE_FILL)
             .colorAttachment(kSceneColorFormat, desc.blend)
-            // Opaque shaders also write the thin G-buffer; transparent ones leave it alone.
-            .colorAttachment(kSceneNormalFormat, BlendMode::Opaque, desc.queue < RenderQueue::Transparent)
+            // Opaque shaders also write the thin G-buffer; blended ones leave it alone.
+            .colorAttachment(kSceneNormalFormat, BlendMode::Opaque, desc.queue < RenderQueue::Transparent && desc.blend == BlendMode::Opaque)
             .depthAttachment(kDepthFormat)
             .depthTest(desc.depthTest, desc.depthWrite, VK_COMPARE_OP_GREATER_OR_EQUAL);
     } else {

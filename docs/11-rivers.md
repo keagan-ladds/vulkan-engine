@@ -252,9 +252,13 @@ answers too, so game code has a single call to make.
   **rivers and lakes** → roads → (cooked). Water carves after the hand edits
   because a river must hold its water whatever was sculpted. Roads come after
   water so that they cross it:
-  - **Fords**: a road with `followGround` across a shallow river follows the
-    bed. Drawing the river shallower there (`depth` 0.3 at that point) makes a
-    drivable ford. The water stays over the road (section 6.1).
+  - **Fords**: under a river or lake a road never raises the ground; it
+    can only lower it. Its height is clamped to the bed, fading in over the
+    first 0.3 m of depth (`TerrainData::generateHeight`). So the water always
+    flows over a road and is never dammed by it, followGround or not.
+    Drawing the river shallower there (`depth` 0.3 at that point) makes a
+    drivable ford. Road meshes use `"mode": "Ground"` materials so the water
+    covers them (they show through it like the rest of the bed).
   - **Bridges**: a road with `bridge` on stops flattening wherever the water
     query says wet (it keeps its profile across but doesn't fill the channel),
     and the game places a bridge prefab or a `SplineInstancer` deck there.
@@ -825,8 +829,10 @@ with docs, CHANGELOG and an autotest.
      - The bed between the lines is a little darker.
      - Running water carries the net along with two phases cross-faded.
      - They light the bed where the sun's refracted ray entered the surface.
-     - They fade with depth, in shade, with a low sun, and where a cell
-       shrinks to a few pixels.
+     - They are faint in very shallow water (they build up from 0.1 to
+       0.7 m deep, as the waves need depth to focus the light). They fade
+       again with depth, in shade, with a low sun, and where a cell shrinks
+       to a few pixels.
      - **Dispersion** (optional): the red and blue nets are offset from the
        green along the sun's direction. This gives rainbow fringes, wider in
        deeper water.

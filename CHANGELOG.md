@@ -160,6 +160,13 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
     - `refraction`.
   - `vfx::WaterRefractionPass` (added by `addDefaultEffects`) copies the scene
     for it.
+- **Roads no longer dam rivers.** Under a river or lake, a road's flattening
+  can only lower the ground, never raise it, so the water flows over the
+  road (a ford). Terrain cook version 3: cooked sectors recook.
+- **New material mode `Ground`** (`StandardMaterial::Mode::Ground`): blended
+  like `Transparent`, but drawn with the opaque scene so water covers it.
+  Use it for road and track meshes. Savanna's `dirt_road` and `tire_track`
+  use it.
 
   Ripples from things in the water are finer (512² windows by default) and
   show at once: a bow ahead of a moving disturber and a trough behind it.

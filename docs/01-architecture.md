@@ -361,7 +361,7 @@ material slot) and a local AABB.
 
 - `ShaderDesc` names a vertex and fragment SPIR-V file and pipeline state:
   blend mode (opaque / alpha / additive / premultiplied), cull mode, depth
-  test/write, render queue (Opaque 2000, AlphaTest 2450, Transparent 3000), shadow
+  test/write, render queue (Opaque 2000, AlphaTest 2450, Ground 2500, Transparent 3000), shadow
   casting, and optional custom shadow vertex/fragment shaders (e.g. for wind sway).
 - `Shader` builds and caches pipelines for each *pass kind* (Forward,
   ShadowDirectional, ShadowPoint). With `RendererSettings::asyncPipelines`
@@ -384,7 +384,7 @@ material slot) and a local AABB.
 - **Forward pipelines have two colour targets:** SceneColor, plus SceneNormal
   (the thin G-buffer). Opaque/AlphaTest shaders write
   `layout(location = 1) out vec4 outGBuffer = veGBuffer(N, roughness)`.
-  Transparent pipelines get write mask 0 on the second target, so they don't
+  Blended pipelines (Transparent, Ground) get write mask 0 on the second target, so they don't
   need the output. This uses `independentBlend`, which is a required device
   feature.
 - `StandardMaterial` wraps the built-in PBR shader (`standard.vert/frag`):
@@ -678,6 +678,13 @@ For things there are thousands of (trees, rocks, bushes, later foliage) use
   main thread in a second, loading pass over each cascade. On lavapipe, whose
   rasteriser uses the same cores, the stress test's main thread went from
   9.8 to ~7 ms (gather -33%, shadow recording ~-10%).
+- Ground materials (`StandardMaterial::Mode::Ground`, `"mode": "Ground"`)
+  blend like transparent ones but draw in `OpaquePass` after everything
+  opaque (queue 2500), with no depth or G-buffer writes, no shadows, and not
+  seen by rays. They're for surfaces lying on the ground (road and track
+  meshes). Effects that copy the opaque scene, such as water refraction,
+  see them, so a river covers a road instead of the road drawing on top of
+  it.
 - Cutout materials (`StandardMaterial::Mode::Cutout`) use `shadow_cutout.frag` /
   `shadow_point_cutout.frag` (`ShaderDesc::shadowFragment`), so shadows keep the
   alpha holes.

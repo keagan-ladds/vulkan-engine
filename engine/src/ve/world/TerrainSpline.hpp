@@ -62,8 +62,10 @@ public:
     bool castShadows = false;    ///< The surface mesh casts shadows (usually not needed).
     /// The surface fades out over this many metres beyond its width (and ruts
     /// beyond their raised edges), into the painted ground under it. Needs a
-    /// material that blends: `"mode": "Transparent"` and `"vertexColorWeight": 1`
-    /// (the fade is the vertex alpha); opaque materials end sharply.
+    /// material that blends: `"mode": "Ground"` (or "Transparent", which draws
+    /// over water: Ground is drawn with the opaque scene, so a river covers
+    /// it) and `"vertexColorWeight": 1` (the fade is the vertex alpha); opaque
+    /// materials end sharply.
     float edgeFade = 1.0f;
 
     // ---- Wheel tracks (optional): a two-track dirt road ----

@@ -464,6 +464,7 @@ std::shared_ptr<Shader> AssetManager::materialShader(StandardMaterial::Mode mode
 {
     const BuiltinShader builtin = mode == StandardMaterial::Mode::Cutout        ? BuiltinShader::StandardCutout
                                   : mode == StandardMaterial::Mode::Transparent ? BuiltinShader::StandardTransparent
+                                  : mode == StandardMaterial::Mode::Ground      ? BuiltinShader::StandardGround
                                                                                 : BuiltinShader::Standard;
     std::shared_ptr<Shader> base = m_renderer->builtinShader(builtin);
     if (vertex.empty() && fragment.empty()) return base;
