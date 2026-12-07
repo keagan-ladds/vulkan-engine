@@ -74,6 +74,10 @@ struct GraphTextureDesc {
     /// Size: if width/height are 0 the texture is screen-relative, scaled by
     /// `scale` (0.5 = half resolution) and recreated on resize.
     float scale = 1.0f;
+    /// Screen-relative to the output size (after upscaling: post-processing,
+    /// the backbuffer) instead of the render size (the scene, before it;
+    /// RendererSettings::upscaler). The same when nothing upscales.
+    bool outputSized = false;
     uint32_t width = 0;  ///< Fixed width in pixels (0 = screen-relative, see above).
     uint32_t height = 0;  ///< Fixed height in pixels (0 = screen-relative).
     uint32_t layers = 1;  ///< Array layers (shadow cascades, cube faces x lights).
@@ -293,10 +297,14 @@ public:
     const std::vector<std::unique_ptr<RenderPass>>& passes() const { return m_passes; }
 
     // --- Engine internal -----------------------------------------------------
-    /// Engine: the window changed size (screen-relative textures are recreated).
-    void resize(VkExtent2D screenExtent);
-    /// The current screen size in pixels.
+    /// Engine: the window or the render resolution changed (screen-relative
+    /// textures are recreated). `renderExtent` is the scene's size before
+    /// upscaling ({0, 0} = the same as the output).
+    void resize(VkExtent2D outputExtent, VkExtent2D renderExtent = {0, 0});
+    /// The output size in pixels (window / photo; post-processing works at it).
     VkExtent2D screenExtent() const { return m_screenExtent; }
+    /// The scene's render size in pixels (smaller than screenExtent() while upscaling).
+    VkExtent2D renderExtent() const { return m_renderExtent; }
     /// Runs every enabled pass's prepare().
     void prepare(FrameData& frame);
     /// Declares, barriers and executes every enabled pass.
@@ -330,6 +338,7 @@ private:
     std::vector<std::unique_ptr<RenderPass>> m_passes;
     uint64_t m_sequence = 0;
     VkExtent2D m_screenExtent{1, 1};
+    VkExtent2D m_renderExtent{1, 1};
     std::vector<VkImageMemoryBarrier2> m_barriers; ///< scratch
     VkQueryPool m_queryPool = VK_NULL_HANDLE;
     uint32_t m_queryCapacity = 0;

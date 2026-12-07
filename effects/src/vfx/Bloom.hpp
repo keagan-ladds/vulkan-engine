@@ -1,10 +1,10 @@
 #pragma once
 
 // =============================================================================
-// BloomPass - "physically based" bloom: SceneColor is progressively
+// BloomPass - "physically based" bloom: the HDR scene (Renderer::postColor()) is progressively
 // downsampled into a chain of half-size textures (Bloom0..BloomN), then
 // upsampled back with a tent filter, accumulating at each level, and finally
-// added onto SceneColor. Bright things (sun, fire, emissive) glow softly.
+// added back onto it. Bright things (sun, fire, emissive) glow softly.
 // =============================================================================
 
 #include <ve/render/PipelineHandle.hpp>

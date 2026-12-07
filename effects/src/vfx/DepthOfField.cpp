@@ -30,8 +30,8 @@ DepthOfFieldPass::~DepthOfFieldPass()
 
 void DepthOfFieldPass::setup(ve::RenderGraph& g)
 {
-    m_prep = g.createTexture("DOFPrep", {.format = VK_FORMAT_R16G16B16A16_SFLOAT, .scale = m_scale});
-    m_buffer = g.createTexture("DOFBuffer", {.format = VK_FORMAT_R16G16B16A16_SFLOAT, .scale = m_scale});
+    m_prep = g.createTexture("DOFPrep", {.format = VK_FORMAT_R16G16B16A16_SFLOAT, .scale = m_scale, .outputSized = true});
+    m_buffer = g.createTexture("DOFBuffer", {.format = VK_FORMAT_R16G16B16A16_SFLOAT, .scale = m_scale, .outputSized = true});
     ve::Renderer& r = renderer();
     m_prepPipeline = r.createFullscreenPipeline({.fragment = "dof_prep.frag", .colorFormats = {VK_FORMAT_R16G16B16A16_SFLOAT}});
     m_gather = r.createFullscreenPipeline({.fragment = "dof_gather.frag", .colorFormats = {VK_FORMAT_R16G16B16A16_SFLOAT}});
@@ -44,7 +44,7 @@ void DepthOfFieldPass::declare(ve::PassBuilder& b)
 {
     ve::Renderer& r = renderer();
     b.use(r.sceneDepth(), ve::Access::Sampled);
-    b.use(r.sceneColor(), ve::Access::Sampled); // becomes a colour attachment for the composite
+    b.use(r.postColor(), ve::Access::Sampled); // becomes a colour attachment for the composite
     b.use(m_prep, ve::Access::ColorAttachment);
     b.use(m_buffer, ve::Access::ColorAttachment);
 }
@@ -58,7 +58,7 @@ void DepthOfFieldPass::execute(ve::RenderContext& ctx)
     p.params = {focusDistance, focusRange, maxBlur, autoFocus ? 1.0f : 0.0f};
     p.params2 = {static_cast<float>(taps), nearBlur, aperture, 0.0f};
     p.depthTex = g.sampled(r.sceneDepth());
-    p.colorTex = g.sampled(r.sceneColor());
+    p.colorTex = g.sampled(r.postColor());
 
     // 1. Colour + linear depth at reduced resolution.
     ctx.fullscreen({{m_prep}}, m_prepPipeline, p);
@@ -71,8 +71,8 @@ void DepthOfFieldPass::execute(ve::RenderContext& ctx)
 
     // 3. Blend over the scene by full-resolution CoC.
     p.blurTex = g.sampled(m_buffer);
-    g.transition(ctx.cmd, r.sceneColor(), ve::Access::ColorAttachment);
-    ctx.fullscreen({{r.sceneColor()}}, m_apply, p);
+    g.transition(ctx.cmd, r.postColor(), ve::Access::ColorAttachment);
+    ctx.fullscreen({{r.postColor()}}, m_apply, p);
 }
 
 void DepthOfFieldPass::onGui()

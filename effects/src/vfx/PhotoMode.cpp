@@ -140,7 +140,7 @@ void PhotoMode::onDestroy()
 ve::Renderer::PhotoCaptureSettings PhotoMode::captureSettings() const
 {
     ve::Renderer::PhotoCaptureSettings s;
-    const VkExtent2D win = const_cast<PhotoMode*>(this)->renderer().renderExtent();
+    const VkExtent2D win = const_cast<PhotoMode*>(this)->renderer().outputExtent();
     switch (resolution) {
     case 0: s.width = win.width, s.height = win.height; break;
     case 1: s.width = win.width * 2, s.height = win.height * 2; break;
@@ -254,7 +254,7 @@ void PhotoMode::update(float)
         // DOF blur is in pixels: keep the look at a higher resolution.
         if (auto* dof = r.graph().findPass<DepthOfFieldPass>()) {
             m_savedDofMaxBlur = dof->maxBlur;
-            dof->maxBlur *= float(s.height) / float(std::max(1u, r.renderExtent().height));
+            dof->maxBlur *= float(s.height) / float(std::max(1u, r.outputExtent().height));
         }
         r.beginPhotoCapture(s);
         m_capturing = true;

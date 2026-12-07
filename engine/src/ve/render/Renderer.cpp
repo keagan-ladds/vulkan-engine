@@ -60,7 +60,8 @@ void Renderer::init(Window& window, const RendererSettings& settings, bool valid
     m_settings = settings;
     m_shaderDirs = std::move(shaderDirectories);
 
-    m_device.init(window, validation);
+    m_device.init(window, validation, Dlss::requiredExtensions()); // (nothing without the DLSS SDK)
+    m_dlss = std::make_unique<Dlss>();
     m_samplers.init(m_device);
     m_bindless.init(m_device);
     m_swapchain.create(m_device, window.drawableSize(), m_settings.vsync);
@@ -124,6 +125,7 @@ void Renderer::shutdown()
     if (!m_initialized) return;
     finishPipelineJobs(true); // (jobs use the device)
     m_device.waitIdle();
+    if (m_dlss) m_dlss->shutdown();
 
     // Release everything that defers its destruction through the device first.
     // Freed bindless slots normally get re-pointed at the white texture; it is
@@ -389,6 +391,7 @@ void Renderer::createDefaultPasses()
     m_graph->addPass<HiZPass>();
     m_graph->addPass<VelocityPass>();
     m_taaPass = &m_graph->addPass<TemporalAAPass>();
+    m_graph->addPass<UpscalePass>();
     m_graph->addPass<CompositePass>();
     m_graph->addPass<DebugLinePass>(); // ve::debug lines over the finished image
 }
@@ -910,13 +913,25 @@ void Renderer::drawOpaque(RenderContext& ctx)
 // Frame
 // -----------------------------------------------------------------------------
 
-VkExtent2D Renderer::renderExtent() const
+VkExtent2D Renderer::outputExtent() const
 {
     if (m_capture.photoRendering()) {
         const Image& photo = m_capture.photoTarget();
         return {photo.extent.width, photo.extent.height};
     }
     return m_swapchain.extent();
+}
+
+VkExtent2D Renderer::renderExtent() const
+{
+    return m_graph->renderExtent();
+}
+
+bool Renderer::temporalAAActive() const
+{
+    if (!m_taaPass || !m_taaPass->enabled) return false;
+    return m_activeUpscaler == ActiveUpscaler::Temporal ||
+           (m_settings.temporalAA && m_activeUpscaler != ActiveUpscaler::Dlss);
 }
 
 bool Renderer::render(Scene& scene, const Time& time)
@@ -995,6 +1010,7 @@ void Renderer::prepareFrame(Scene& scene, const Time& time, FrameSlot& slot, uin
     m_frame.deltaTime = time.deltaTime;
     m_frame.time = time.time;
     m_frame.frameNumber = m_frameNumber;
+    updateUpscaling(photo);
     updateJitter(photo);
     m_graph->maxStage = photo ? int(RenderStage::Overlay) : (1 << 30);
     m_graph->loadingFrame = m_loadingFrames;
@@ -1023,7 +1039,56 @@ void Renderer::prepareFrame(Scene& scene, const Time& time, FrameSlot& slot, uin
     uploadFrameData(slot, slotIndex);
 }
 
-// Sub-pixel camera offset: photo samples, or TAA's 8 positions.
+// Picks this frame's upscaler (RendererSettings::upscaler; none in photos, the
+// Temporal fallback where DLSS is unavailable) and the render size, and resizes
+// the graph's scene textures when it changed.
+void Renderer::updateUpscaling(bool photo)
+{
+    const VkExtent2D out = outputExtent();
+    auto scaled = [&](float scale) {
+        scale = std::clamp(scale, 0.33f, 1.0f);
+        return VkExtent2D{std::max(1u, uint32_t(std::lround(float(out.width) * scale))),
+                          std::max(1u, uint32_t(std::lround(float(out.height) * scale)))};
+    };
+    ActiveUpscaler mode = ActiveUpscaler::None;
+    VkExtent2D render = out;
+    if (!photo && m_settings.upscaler == Upscaler::Temporal) {
+        mode = ActiveUpscaler::Temporal;
+        render = scaled(m_settings.renderScale);
+    } else if (!photo && m_settings.upscaler == Upscaler::Dlss) {
+        if (!m_dlssTried) { // NGX starts on first use
+            m_dlssTried = true;
+            if (!m_dlss->init(m_device, m_settings.dlssProjectId, executableDirectory()))
+                log::warn("Renderer: {}; upscaling with temporal AA instead", m_dlss->status());
+        }
+        if (m_dlss->available()) {
+            mode = ActiveUpscaler::Dlss;
+            render = m_dlss->renderExtent(out, m_settings.dlssQuality);
+        } else {
+            mode = ActiveUpscaler::Temporal;
+            render = scaled(Dlss::defaultScale(m_settings.dlssQuality));
+        }
+    }
+    const bool upscaling = mode == ActiveUpscaler::Dlss || render.width != out.width || render.height != out.height;
+    if (upscaling && m_postColor == kNoTexture) {
+        m_postColor = m_graph->createTexture("PostColor", {.format = kSceneColorFormat, .outputSized = true, .storage = true});
+        m_postDepth = m_graph->createTexture("PostDepth", {.format = kDepthFormat, .outputSized = true,
+                                                           .sampler = SamplerType::NearestClamp});
+    }
+    const VkExtent2D curRender = m_graph->renderExtent(), curOut = m_graph->screenExtent();
+    if (curRender.width != render.width || curRender.height != render.height || curOut.width != out.width ||
+        curOut.height != out.height) {
+        m_device.waitIdle();
+        m_graph->resize(out, render);
+    }
+    m_activeUpscaler = mode;
+    m_upscaling = upscaling;
+    // Textures as sharp as at the output size (rendering smaller would pick blurrier mips).
+    m_textureLodBias = render.width < out.width ? std::log2(float(render.width) / float(out.width)) : 0.0f;
+}
+
+// Sub-pixel camera offset: photo samples, or TAA's / DLSS's Halton positions
+// (8 per output pixel's worth of render pixels: more while upscaling).
 void Renderer::updateJitter(bool photo)
 {
     // Halton (2, 3): evenly spread sub-pixel offsets for any sample count.
@@ -1038,8 +1103,11 @@ void Renderer::updateJitter(bool photo)
     m_jitter = glm::vec2(0.0f);
     if (const uint32_t sample = photo ? m_capture.photoSample() : 0; sample > 0) { // 0 = photo warm-up
         m_jitter = glm::vec2(halton(sample, 2), halton(sample, 3)) - 0.5f;
-    } else if (m_settings.temporalAA && m_taaPass->enabled) { // no jitter without the resolve
-        const uint32_t k = m_frameNumber % 8u + 1u; // 8 positions
+    } else if (temporalAAActive() || m_activeUpscaler == ActiveUpscaler::Dlss) { // no jitter without the resolve
+        const VkExtent2D out = outputExtent(), render = renderExtent();
+        const float ratio = float(out.width) / float(std::max(1u, render.width));
+        const uint32_t phases = std::clamp(uint32_t(std::lround(8.0f * ratio * ratio)), 8u, 128u);
+        const uint32_t k = uint32_t(m_frameNumber % phases) + 1u;
         m_jitter = glm::vec2(halton(k, 2), halton(k, 3)) - 0.5f;
     }
 }
@@ -1050,6 +1118,7 @@ void Renderer::gatherScene(Scene& scene)
 {
     SceneGatherer::Inputs in;
     in.extent = renderExtent();
+    in.outputExtent = outputExtent();
     in.jitter = m_jitter;
     in.skinning = m_skinning.get();
     in.fallbackMaterial = m_fallbackMaterial.get();
@@ -1083,7 +1152,9 @@ void Renderer::fillGlobals(const Time& time)
     g.prevViewProj = m_frameNumber == 0 ? cam.viewProjNoJitter : m_prevViewProj;
     // How far the image moved: adding j to proj[2] moves NDC by -j * proj[2][3]
     // (= -j, as clip.w = -z), so content shifts by minus the jitter.
-    g.jitter = glm::vec4(-m_jitter.x / float(ext.width), -m_jitter.y / float(ext.height), 0.0f, 0.0f);
+    g.jitter = glm::vec4(-m_jitter.x / float(ext.width), -m_jitter.y / float(ext.height), m_textureLodBias, 0.0f);
+    const VkExtent2D out = outputExtent();
+    g.outputSize = glm::vec4(float(out.width), float(out.height), 1.0f / float(out.width), 1.0f / float(out.height));
     g.cameraPosition = glm::vec4(cam.position, cam.nearPlane);
     g.cameraForward = glm::vec4(cam.forward, cam.farPlane);
     g.screenSize = glm::vec4(float(ext.width), float(ext.height), 1.0f / float(ext.width), 1.0f / float(ext.height));

@@ -222,7 +222,7 @@ void recordMipChain(VkCommandBuffer cmd, const Image& image, VkImageLayout mip0L
 // Init / shutdown
 // -----------------------------------------------------------------------------
 
-void Device::init(const Window& window, bool enableValidation)
+void Device::init(const Window& window, bool enableValidation, const OptionalExtensions& optional)
 {
     m_validation = enableValidation;
     if (m_validation && !hasLayer(kValidationLayer)) {
@@ -230,10 +230,10 @@ void Device::init(const Window& window, bool enableValidation)
         m_validation = false;
     }
 
-    createInstance(window);
+    createInstance(window, optional.instance);
     m_surface = window.createSurface(m_instance);
     pickPhysicalDevice();
-    createLogicalDevice();
+    createLogicalDevice(optional);
     createAllocator();
 
     VkCommandPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
@@ -337,7 +337,12 @@ void Device::shutdown()
     m_device = VK_NULL_HANDLE;
 }
 
-void Device::createInstance(const Window& window)
+bool Device::hasExtension(const std::string& name) const
+{
+    return std::find(m_extensions.begin(), m_extensions.end(), name) != m_extensions.end();
+}
+
+void Device::createInstance(const Window& window, const std::vector<std::string>& optional)
 {
     uint32_t loaderVersion = 0;
     vkEnumerateInstanceVersion(&loaderVersion);
@@ -352,6 +357,20 @@ void Device::createInstance(const Window& window)
 
     std::vector<const char*> extensions = window.requiredVulkanExtensions();
     if (m_validation) extensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
+    if (!optional.empty()) {
+        uint32_t n = 0;
+        vkEnumerateInstanceExtensionProperties(nullptr, &n, nullptr);
+        std::vector<VkExtensionProperties> available(n);
+        vkEnumerateInstanceExtensionProperties(nullptr, &n, available.data());
+        for (const std::string& want : optional) {
+            const bool has = std::any_of(available.begin(), available.end(),
+                                         [&](const VkExtensionProperties& e) { return want == e.extensionName; });
+            const bool dup = std::any_of(extensions.begin(), extensions.end(), [&](const char* e) { return want == e; });
+            if (has && !dup) extensions.push_back(want.c_str());
+            else if (!has) log::info("Vulkan: optional instance extension {} not available", want);
+        }
+    }
+    for (const char* e : extensions) m_extensions.emplace_back(e);
 
     VkInstanceCreateInfo info{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
     info.pApplicationInfo = &app;
@@ -428,7 +447,7 @@ void Device::pickPhysicalDevice()
               VK_API_VERSION_MAJOR(m_properties.apiVersion), VK_API_VERSION_MINOR(m_properties.apiVersion));
 }
 
-void Device::createLogicalDevice()
+void Device::createLogicalDevice(const OptionalExtensions& optional)
 {
     FeatureChain supported;
     vkGetPhysicalDeviceFeatures2(m_physicalDevice, &supported.core);
@@ -489,12 +508,34 @@ void Device::createLogicalDevice()
     // Shaders target vulkan1.3, where glslc emits `discard` as
     // OpDemoteToHelperInvocation; the capability needs this feature (core in 1.3).
     enable.v13.shaderDemoteToHelperInvocation = VK_TRUE;
+    if (optional.bufferDeviceAddress) enable.v12.bufferDeviceAddress = supported.v12.bufferDeviceAddress;
 
     const float priority = 1.0f;
     VkDeviceQueueCreateInfo queueInfo{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
     queueInfo.queueFamilyIndex = m_graphicsFamily;
     queueInfo.queueCount = 1;
     queueInfo.pQueuePriorities = &priority;
+
+    // Optional extensions asked for by plugins (DLSS) when the GPU has them.
+    if (!optional.device.empty()) {
+        uint32_t n = 0;
+        vkEnumerateDeviceExtensionProperties(m_physicalDevice, nullptr, &n, nullptr);
+        std::vector<VkExtensionProperties> available(n);
+        vkEnumerateDeviceExtensionProperties(m_physicalDevice, nullptr, &n, available.data());
+        for (const std::string& want : optional.device) {
+            // Buffer device addresses are core (Vulkan 1.2): with the core feature on, the
+            // old extension names must not be enabled as well (DLSS asks for the EXT one).
+            if (enable.v12.bufferDeviceAddress &&
+                (want == VK_EXT_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME || want == VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME))
+                continue;
+            const bool has = std::any_of(available.begin(), available.end(),
+                                         [&](const VkExtensionProperties& e) { return want == e.extensionName; });
+            const bool dup = std::any_of(extensions.begin(), extensions.end(), [&](const char* e) { return want == e; });
+            if (has && !dup) extensions.push_back(want.c_str());
+            else if (!has) log::info("Vulkan: optional device extension {} not available", want);
+        }
+    }
+    for (const char* e : extensions) m_extensions.emplace_back(e);
 
     VkDeviceCreateInfo info{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
     info.pNext = &enable.core;

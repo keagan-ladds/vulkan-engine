@@ -78,7 +78,8 @@ void SceneGatherer::buildItems(const Inputs& in, const CameraData& cam, size_t b
 void SceneGatherer::setupCamera(Scene& scene, const Inputs& in, CameraData& cam) const
 {
     const VkExtent2D ext = in.extent;
-    cam.aspect = static_cast<float>(ext.width) / static_cast<float>(std::max(1u, ext.height));
+    const VkExtent2D shape = in.outputExtent.width > 0 && in.outputExtent.height > 0 ? in.outputExtent : ext;
+    cam.aspect = static_cast<float>(shape.width) / static_cast<float>(std::max(1u, shape.height));
 
     glm::vec3 pos(0.0f, 2.0f, 5.0f);
     glm::quat rot(1.0f, 0.0f, 0.0f, 0.0f);

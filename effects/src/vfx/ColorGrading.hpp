@@ -9,7 +9,7 @@
 //   grade.settings.lut = assets.loadTexture("textures/my_grade_lut.png"); // optional; give it a
 //   // my_grade_lut.png.texture: {"type": "Data", "mipmaps": false, "compress": false, "wrap": "Clamp"}
 //
-// Works on HDR SceneColor after bloom/DOF (RenderStage::PostProcess, last):
+// Works on the HDR scene (Renderer::postColor()) after bloom/DOF (RenderStage::PostProcess, last):
 // exposure (the CompositePass exposure, so day/night adaptation and lightning
 // still apply) -> white balance -> colour filter -> contrast -> saturation /
 // vibrance -> tonemap (ACES fitted / ACES Hill / AgX / Filmic (Hable) /

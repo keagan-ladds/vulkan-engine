@@ -41,8 +41,13 @@ public:
     /// What the pass reads and writes, and its pipeline state.
     struct Desc {
         std::string fragment;                 ///< SPIR-V name, e.g. "composite.frag"
-        std::string output = "SceneColor";   ///< graph texture to render into ("Backbuffer" for the swapchain)
-        std::vector<std::string> inputs;      ///< graph textures sampled by the shader
+        /// Graph texture to render into ("Backbuffer" for the swapchain;
+        /// "PostColor" for post-processing after upscaling, see inputs).
+        std::string output = "SceneColor";
+        /// Graph textures sampled by the shader. "PostColor" means the HDR
+        /// scene at the output size (Renderer::postColor(): SceneColor, or the
+        /// upscaled image while upscaling), resolved every frame.
+        std::vector<std::string> inputs;
         BlendMode blend = BlendMode::Opaque;  ///< How the output is blended over the target.
         bool clear = false;                   ///< Clear the output first.
         glm::vec4 clearColor{0.0f};           ///< Clear value.
@@ -63,7 +68,8 @@ public:
 
     /// Bindless index of input `i` (as listed in Desc::inputs).
     uint32_t inputIndex(size_t i) const;
-    TextureId inputTexture(size_t i) const { return m_inputs[i]; } ///< Graph texture of input `i`.
+    TextureId inputTexture(size_t i) const; ///< Graph texture of input `i` (this frame's, for "PostColor").
+    TextureId outputTexture() const;        ///< Graph texture rendered into this frame (this frame's, for "PostColor").
 
     /// Sets the push constants the shader gets (call in prepare(); at most kPushConstantBytes).
     template <class T>
@@ -76,8 +82,9 @@ public:
 
 protected:
     Desc m_desc;                                       ///< As given.
-    std::vector<TextureId> m_inputs;                   ///< Resolved inputs.
-    TextureId m_output = kNoTexture;                   ///< Resolved output.
+    std::vector<TextureId> m_inputs;                   ///< Resolved inputs (kNoTexture = "PostColor", see inputTexture()).
+    TextureId m_output = kNoTexture;                   ///< Resolved output (see outputTexture()).
+    bool m_postOutput = false;                         ///< Desc::output is "PostColor".
     TextureId m_depth = kNoTexture;                    ///< Resolved depth (kNoTexture = none).
     PipelineHandle m_pipeline;                         ///< The pass's pipeline.
     std::array<uint8_t, kPushConstantBytes> m_push{};  ///< Push constants set by setPush.

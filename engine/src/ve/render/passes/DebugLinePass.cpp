@@ -90,7 +90,7 @@ void DebugLinePass::declare(PassBuilder& b)
 {
     Renderer& r = renderer();
     b.use(r.backbuffer(), Access::ColorAttachment);
-    b.use(r.sceneDepth(), Access::DepthRead);
+    b.use(r.outputDepth(), Access::DepthRead);
 }
 
 void DebugLinePass::execute(RenderContext& ctx)
@@ -98,7 +98,7 @@ void DebugLinePass::execute(RenderContext& ctx)
     if (m_tested + m_untested == 0) return;
     Renderer& r = renderer();
     DepthTarget depth;
-    depth.texture = r.sceneDepth();
+    depth.texture = r.outputDepth();
     depth.readOnly = true;
     ctx.beginRendering({{r.backbuffer()}}, depth);
     VkBuffer vb = m_buffers[m_slot].handle;

@@ -38,7 +38,7 @@ void BloomPass::setup(ve::RenderGraph& g)
     constexpr VkFormat fmt = VK_FORMAT_R16G16B16A16_SFLOAT;
     float scale = 0.5f;
     for (int i = 0; i < m_levels; ++i) {
-        m_chain.push_back(g.createTexture("Bloom" + std::to_string(i), {.format = fmt, .scale = scale}));
+        m_chain.push_back(g.createTexture("Bloom" + std::to_string(i), {.format = fmt, .scale = scale, .outputSized = true}));
         scale *= 0.5f;
     }
     ve::Renderer& r = renderer();
@@ -50,7 +50,7 @@ void BloomPass::setup(ve::RenderGraph& g)
 
 void BloomPass::declare(ve::PassBuilder& b)
 {
-    b.use(renderer().sceneColor(), ve::Access::Sampled);
+    b.use(renderer().postColor(), ve::Access::Sampled);
     for (ve::TextureId t : m_chain) b.use(t, ve::Access::ColorAttachment);
 }
 
@@ -63,7 +63,7 @@ void BloomPass::execute(ve::RenderContext& ctx)
     };
 
     // Downsample chain: SceneColor -> Bloom0 -> Bloom1 -> ...
-    ve::TextureId src = renderer().sceneColor();
+    ve::TextureId src = renderer().postColor();
     for (int i = 0; i < m_levels; ++i) {
         const ve::TextureId dst = m_chain[i];
         ctx.fullscreen({{dst}}, m_down, DownPush{texel(src), g.sampled(src), i == 0 ? 1u : 0u, threshold, knee});
@@ -78,8 +78,8 @@ void BloomPass::execute(ve::RenderContext& ctx)
         g.transition(ctx.cmd, dst, ve::Access::Sampled);
     }
     // Composite onto the scene.
-    g.transition(ctx.cmd, renderer().sceneColor(), ve::Access::ColorAttachment);
-    ctx.fullscreen({{renderer().sceneColor()}}, m_composite, UpPush{texel(m_chain[0]), g.sampled(m_chain[0]), intensity, radius});
+    g.transition(ctx.cmd, renderer().postColor(), ve::Access::ColorAttachment);
+    ctx.fullscreen({{renderer().postColor()}}, m_composite, UpPush{texel(m_chain[0]), g.sampled(m_chain[0]), intensity, radius});
 }
 
 void BloomPass::onGui()

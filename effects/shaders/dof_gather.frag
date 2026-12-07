@@ -26,7 +26,7 @@ void main()
     for (int i = 0; i < taps; ++i) {
         float r = sqrt((float(i) + 0.5) / float(taps)) * maxRadius;
         float a = float(i) * 2.39996323 + rot;
-        vec2 uv = inUV + vec2(cos(a), sin(a)) * r * frame.screenSize.zw;
+        vec2 uv = inUV + vec2(cos(a), sin(a)) * r * frame.outputSize.zw;
         vec4 tap = veSampleLod(pc.blurTex, uv, 0.0);
         float d = tap.a;
         float coc = dofCoc(d, focus) * pc.params.z;

@@ -11,6 +11,10 @@
 //   - The current frame is resampled at the unjittered pixel centre (a
 //     Gaussian over the 3x3 texels), so the jitter itself never shows.
 //   - Blending happens on tonemapped values so bright pixels don't flicker.
+//   - Upscaling (Temporal upscaler): this runs at the output size, the history
+//     is output-sized, and each output pixel weighs the render pixels around
+//     it by their distance in output pixels; where no sample lands near it,
+//     it leans on the history (the jitter covers every spot over a few frames).
 #define VE_CUSTOM_PUSH_CONSTANTS
 #include "ve.glsl"
 
@@ -36,7 +40,7 @@ vec3 historyAt(vec2 uv) { return textureLod(veTextures[nonuniformEXT(pc.history)
 // Catmull-Rom with 5 bilinear taps (the corner taps are negligible).
 vec3 historyCatmullRom(vec2 uv)
 {
-    vec2 size = frame.screenSize.xy, inv = frame.screenSize.zw;
+    vec2 size = frame.outputSize.xy, inv = frame.outputSize.zw;
     vec2 pos = uv * size;
     vec2 c = floor(pos - 0.5) + 0.5;
     vec2 f = pos - c;
@@ -67,11 +71,15 @@ vec3 clipToBox(vec3 lo, vec3 hi, vec3 h)
 
 void main()
 {
-    ivec2 p = ivec2(gl_FragCoord.xy);
+    // This output pixel's centre in render pixels, and the render texel it's in.
+    vec2 rp = inUV * frame.screenSize.xy;
+    ivec2 p = ivec2(floor(rp));
+    float scale = frame.outputSize.x * frame.screenSize.z; // output pixels per render pixel (1 = not upscaling)
     ivec2 maxP = textureSize(veTextures[nonuniformEXT(pc.current)], 0) - 1;
+    p = clamp(p, ivec2(0), maxP);
     vec3 m1 = vec3(0.0), m2 = vec3(0.0), cur = vec3(0.0);
-    float curWeight = 0.0;
-    vec2 jitterPx = frame.jitter.xy * frame.screenSize.xy; // how far the image moved
+    float curWeight = 0.0, maxWeight = 0.0;
+    vec2 jitterPx = frame.jitter.xy * frame.screenSize.xy; // how far the image moved (render pixels)
     float closest = -1.0;
     ivec2 closestP = p;
     for (int y = -1; y <= 1; ++y) {
@@ -80,12 +88,14 @@ void main()
             vec3 c = toYCoCg(tonemap(max(texelFetch(veTextures[nonuniformEXT(pc.current)], q, 0).rgb, vec3(0.0))));
             m1 += c;
             m2 += c * c;
-            // Texel q shows what is at q - jitter without jitter: weight it by
-            // its distance from this pixel's (unjittered) centre.
-            vec2 o = vec2(x, y) - jitterPx;
+            // Texel q shows what is at its centre minus the jitter without
+            // jitter: weight it by its distance from this pixel's centre, in
+            // output pixels.
+            vec2 o = (vec2(p + ivec2(x, y)) + 0.5 - jitterPx - rp) * scale;
             float w = exp(-2.29 * dot(o, o));
             cur += c * w;
             curWeight += w;
+            maxWeight = max(maxWeight, w);
             float d = texelFetch(veTextures[nonuniformEXT(pc.depth)], q, 0).r; // reversed-Z: larger = closer
             if (d > closest) {
                 closest = d;
@@ -93,7 +103,7 @@ void main()
             }
         }
     }
-    cur /= curWeight;
+    cur /= max(curWeight, 1e-20);
     if (pc.historyValid == 0u) {
         outColor = vec4(untonemap(fromYCoCg(cur)), 1.0);
         return;
@@ -120,7 +130,9 @@ void main()
     vec3 mean = m1 / 9.0, sigma = sqrt(max(m2 / 9.0 - mean * mean, 0.0));
     vec3 hist = clipToBox(mean - 1.25 * sigma, mean + 1.25 * sigma, toYCoCg(tonemap(historyCatmullRom(huv))));
     // Fast motion: rely a little more on the current frame (less smearing).
-    float speed = length(motion * frame.screenSize.xy);
+    float speed = length(motion * frame.outputSize.xy);
     float feedback = pc.feedback * mix(1.0, 0.85, clamp(speed * 0.125, 0.0, 1.0));
-    outColor = vec4(untonemap(fromYCoCg(mix(cur, hist, feedback))), 1.0);
+    // Upscaling: this frame's samples count as much as one lands near the pixel.
+    float alpha = (1.0 - feedback) * (scale > 1.001 ? clamp(maxWeight, 0.05, 1.0) : 1.0);
+    outColor = vec4(untonemap(fromYCoCg(mix(hist, cur, alpha))), 1.0);
 }
