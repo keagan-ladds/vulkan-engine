@@ -523,6 +523,11 @@ void Device::createLogicalDevice(const OptionalExtensions& optional)
         std::vector<VkExtensionProperties> available(n);
         vkEnumerateDeviceExtensionProperties(m_physicalDevice, nullptr, &n, available.data());
         for (const std::string& want : optional.device) {
+            // Buffer device addresses are core (Vulkan 1.2): with the core feature on, the
+            // old extension names must not be enabled as well (DLSS asks for the EXT one).
+            if (enable.v12.bufferDeviceAddress &&
+                (want == VK_EXT_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME || want == VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME))
+                continue;
             const bool has = std::any_of(available.begin(), available.end(),
                                          [&](const VkExtensionProperties& e) { return want == e.extensionName; });
             const bool dup = std::any_of(extensions.begin(), extensions.end(), [&](const char* e) { return want == e; });
