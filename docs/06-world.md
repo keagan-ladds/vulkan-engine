@@ -214,7 +214,11 @@ water drawn with a spline:
   where rivers join, and a river fades out over the water it flows into.
   Each body's look is its `WaterLook` fields: `deepColor`, `shallowColor`,
   `absorption`, `shoreFoam`, `rapidsFoam`, `flowScale`, `flowStrength`,
-  `rippleScale`, `rippleStrength` (they never re-shape the terrain). The
+  `rippleScale`, `rippleStrength`, `caustics` (sunlight patterns on the bed,
+  0 = none), `causticScale`, `refraction` (they never re-shape the terrain).
+  Looking in, the bed shows through the water (bent by the ripples, each
+  colour absorbed along the way: `vfx::WaterRefractionPass` copies the scene
+  for it). The
   shader is the effects' (`vfx::riverWaterMaterial`, `river.frag`); without
   the effects module nothing is drawn. The `Water` plane (vfx) stays the sea.
   Three levels of detail per 256 m sector, built on a worker: near (within
@@ -243,7 +247,7 @@ water drawn with a spline:
     - `submerged()` says how much of it is under.
   - The ripples themselves are the effects module's `vfx::WaterSimPass`:
     - nested windows around the camera (`RendererSettings::waterSim`:
-      `WaterSimSettings`; 3 x 256² from 32 m by default, changeable at runtime);
+      `WaterSimSettings`; 3 x 512² from 32 m by default, changeable at runtime);
     - a damped wave equation carried by the river's flow;
     - foam that decays;
     - `river.frag` adds its normals and foam.

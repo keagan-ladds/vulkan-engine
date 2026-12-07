@@ -78,7 +78,7 @@ Player::Player() : GameObject("Player")
     // Wading leaves ripples and foam (the engine's ripple simulation), and
     // tells us how deep the water at our feet is.
     m_wade = &addComponent<ve::WaterDisturber>();
-    m_wade->radius = 0.35f;
+    m_wade->radius = 0.2f; // (the legs: narrow, so the ripples are small)
     m_wade->depthMarks = {0.45f, 1.1f}; // knee deep, waist deep
     addComponent<ve::Interactor>().action = "Use";   // looks for ve::Interactables (trees, bushes, sunstones)
 }

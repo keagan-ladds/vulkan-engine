@@ -60,6 +60,7 @@
 #include <ve/world/Vegetation.hpp>
 #include <vfx/DayNight.hpp>
 #include <vfx/Weather.hpp>
+#include <vfx/RiverWater.hpp>
 #include <vfx/WaterSim.hpp>
 
 #include <array>
@@ -250,6 +251,11 @@ public:
         log("water: interaction - ripple simulation " + std::to_string(cascades) + " cascades of " + std::to_string(want.resolution) +
             "^2 from " + std::to_string(int(want.innerSize)) + " m, " + std::to_string(sim ? sim->steps() : 0) + " steps, " +
             std::to_string(sim ? sim->impulses() : 0u) + " impulses: " + yes(cascades == size_t(want.cascades) && sim->steps() > 0));
+        // The look (refraction and caustics): the scene copy exists and the river has caustics on.
+        const auto* refr = renderer().graph().findPass<vfx::WaterRefractionPass>();
+        const auto* river = dynamic_cast<const ve::River*>(scene().find("Swamp river"));
+        log("water: look - refraction pass " + yes(refr && refr->copy() != ve::kNoTexture) + ", river caustics " +
+            std::to_string(river ? river->caustics : -1.0f) + ": " + yes(river && river->caustics > 0.0f));
         surface->unlisten(m_listener);
         if (auto* w = m_wader.get(scene())) w->destroy();
         if (auto* c = m_crate.get(scene())) c->destroy();

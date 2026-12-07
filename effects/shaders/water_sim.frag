@@ -8,9 +8,11 @@
 //    m/s), so ripples and foam drift downstream.
 //  - Waves: h' = h + (h - h_prev) * damping + (c dt / dx)^2 * laplacian(h).
 //    On land (flow grid b = 0) they die out quickly: shores absorb them.
-//  - Impulses (the first step of a frame): each pushes the surface down by
-//    `push` metres under a smooth bump of its radius (at least 1.5 texels, the
-//    push spread to keep the same volume) and adds foam.
+//  - Impulses (the first step of a frame): under a smooth bump of its radius
+//    (at least 1.5 texels, the push spread to keep the same volume) each
+//    raises a bow ahead of its motion and a trough behind it (a moving body
+//    shoves water forward: visible at once, not only once rings spread),
+//    pushes the surface down a little (a still splash: all down), and adds foam.
 #define VE_CUSTOM_PUSH_CONSTANTS
 #include "ve.glsl"
 
@@ -83,7 +85,11 @@ void main()
             if (q >= 1.0) continue;
             float w = (1.0 - q) * (1.0 - q);
             float spread = (a.w * a.w) / (r * r); // (the same volume when widened)
-            h -= b.z * w * spread * 3.0; // (the height, not the last one: the bump starts moving)
+            float speed = length(b.xy);
+            float ahead = speed > 0.05 ? dot(dp / r, b.xy / speed) : 0.0; // -1 behind .. 1 ahead
+            float moving = clamp(speed / 1.5, 0.0, 1.0);
+            // (the height, not the last one: the shape starts moving)
+            h += b.z * w * spread * (0.8 * ahead * moving - mix(1.5, 0.25, moving));
             if ((pc.flags & kFoam) != 0u) foam += b.w * w;
         }
     }

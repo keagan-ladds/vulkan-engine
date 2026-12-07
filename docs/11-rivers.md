@@ -468,7 +468,7 @@ changeable at runtime; a change re-creates the textures and starts flat):
 |---|---|---|
 | `enabled` | true | off: no simulation; disturbers are still tracked (events, buoyancy) |
 | `cascades` | 3 | number of nested windows (1-4) |
-| `resolution` | 256 | texels across each window (64-1024) |
+| `resolution` | 512 | texels across each window (64-1024) |
 | `innerSize` | 32 m | size of the finest window; each next one is twice the size |
 | `lookAhead` | 0.25 | how far the windows sit ahead of the camera, as a fraction of their size |
 | `foam` | true | the foam textures (off: ripples only) |
@@ -795,6 +795,35 @@ with docs, CHANGELOG and an autotest.
      cascades stepping.
    - **Not yet:** a GPU readback check that foam lands downstream, and
      splash particles and sounds (game side).
+
+   **After review (2026-12):** ripples were too big and seemed late.
+   - Finer by default: 512² per window (6.25 cm texels).
+   - A disturbance is now shaped by its motion. It raises a bow ahead and a
+     trough behind straight away, instead of only a dip that becomes visible
+     once rings spread.
+   - It pushes about a third as hard, and its slope tilts the normal at most
+     0.5. The player's disturber is 0.2 m (the legs).
+   - Waves are damped faster (1.6/s) and spread a little slower (1.2 m/s).
+
+   **A more realistic look:**
+   - `vfx::WaterRefractionPass` copies the opaque scene before the
+     transparent pass, only while full-shader water is drawn
+     (`WaterSurface::drawsFullShader`).
+   - `river.frag` shows the bed through the water. It is bent by the ripples
+     (a world offset projected to the screen, never onto things in front),
+     absorbed per colour along the path (`shallowColor`'s hue passes,
+     `absorption` sets how fast), and replaced by the light the water
+     scatters (`deepColor`, lit). Schlick Fresnel blends it to the reflection.
+   - **Caustics** are not real-time, as asked: a 256² tiling texture made at
+     startup by refracting photons through a wavy tiling surface onto a
+     plane. Two turned copies are combined with `min()`, carried by the flow,
+     and divided by their measured mean.
+     - They light the bed where the sun's refracted ray entered the surface.
+     - They fade with depth, in shade, with a low sun, and where a tile
+       shrinks to a few pixels.
+   - New `WaterLook` fields: `caustics` (0.6, 0 = off; the Pond and Swamp
+     presets use less), `causticScale` (2.5 m) and `refraction` (0.5).
+   - Without the refraction pass the old blended look is used.
 
 Separately, at any time (it doesn't depend on the above): **image stamps**
 (`TerrainStampShape::Mode::Image`, section 2).

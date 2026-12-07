@@ -87,6 +87,7 @@ Effects addDefaultEffects(ve::Renderer& renderer)
     fx.particles = &g.addPass<ParticlePass>();
     fx.bloom = &g.addPass<BloomPass>();
     fx.waterSim = &g.addPass<WaterSimPass>();
+    g.addPass<WaterRefractionPass>();
     renderer.setGlobalParam(SlotWind, glm::vec4(0.8f, 0.6f, 3.0f, 1.0f));
     renderer.setGlobalParam(SlotWeather, glm::vec4(0.0f, 0.0f, 0.4f, 1.0f));
     return fx;

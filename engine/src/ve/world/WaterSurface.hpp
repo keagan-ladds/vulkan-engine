@@ -75,6 +75,13 @@ struct WaterLook {
     float flowStrength = 0.5f;    ///< Normal strength of the flowing pattern (0 = flat).
     float rippleScale = 0.35f;    ///< Wind ripples: pattern frequency (larger = smaller ripples).
     float rippleStrength = 0.12f; ///< Wind ripples: normal strength.
+    /// Sunlight focused into moving bright lines on the bed under the water
+    /// (0 = none, 1 = clear shallow water; fades with depth and in shade).
+    float caustics = 0.6f;
+    float causticScale = 2.5f;    ///< Size of the caustic pattern (m per repeat).
+    /// How much the bed seen through the water bends with the ripples
+    /// (0 = none, 1 = strong).
+    float refraction = 0.5f;
     bool operator==(const WaterLook&) const = default; ///< Field-wise equality.
 };
 
@@ -148,6 +155,9 @@ public:
     };
     /// See ChunkInfo.
     std::vector<ChunkInfo> chunks() const;
+    /// Whether any chunk is drawn at the near or mid level (the full shader):
+    /// effects skip their per-frame water work (the refraction copy) otherwise.
+    bool drawsFullShader() const;
     /// What the surface costs now (F1 > Water).
     struct Stats {
         std::array<uint32_t, LevelCount> chunks{};    ///< Chunks drawn at each level.

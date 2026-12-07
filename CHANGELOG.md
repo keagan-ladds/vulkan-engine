@@ -147,6 +147,17 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   changeable at runtime in F1 > Water. Effects global slots 4-7 are now used
   by it. In Savanna, the player's wading leaves a wake and slows them down,
   thrown rocks splash, and barrels drift down the swamp river.
+- **Rivers and lakes look more like water.** Looking in, you see the bed
+  through the water:
+  - It is bent by the ripples and darkened colour by colour with depth, and
+    the water's own colour fills in.
+  - Sunlit shallows get caustics (a texture generated at startup).
+  - New look fields: `caustics` (0 = off), `causticScale` and `refraction`.
+  - `vfx::WaterRefractionPass` (added by `addDefaultEffects`) copies the scene
+    for it.
+
+  Ripples from things in the water are finer (512² windows by default) and
+  show at once: a bow ahead of a moving disturber and a trough behind it.
 - **Rivers and lakes** (docs/11-rivers.md, phase 1: carving and the water
   query). `ve::River` (an open Spline, source to mouth: `width`, `depth`,
   `bankFalloff`, `bankShape`, `edgeNoise`, `freeboard`, `flowSpeed`,

@@ -1,5 +1,6 @@
 #include "RiverLife.hpp"
 
+#include <ve/core/Log.hpp>
 #include <ve/physics/Physics.hpp>
 #include <ve/scene/MeshComponents.hpp>
 #include <ve/scene/Scene.hpp>
@@ -102,9 +103,13 @@ void DriftingBarrels::update(float dt)
 void WakeTest::start()
 {
     auto& d = addComponent<ve::WaterDisturber>();
-    d.radius = 0.4f;
-    d.strength = 1.2f;
+    d.radius = 0.2f; // (legs, as the player's)
     update(0.0f);
+    if (const ve::Terrain* terrain = ve::Terrain::find(scene())) {
+        const ve::WaterSample w = terrain->water(m_centre.x, m_centre.y);
+        ve::log::info("Wake test at {:.1f}, {:.1f}: ground {:.2f}, water {} at {:.2f} ({:.2f} m deep)", m_centre.x, m_centre.y,
+                      terrain->height(m_centre.x, m_centre.y), w.wet ? "yes" : "no", w.surface, w.depth);
+    }
 }
 
 void WakeTest::update(float dt)

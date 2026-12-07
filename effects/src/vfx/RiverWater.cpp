@@ -1,8 +1,10 @@
 #include "vfx/RiverWater.hpp"
 
+#include <ve/render/FrameData.hpp>
 #include <ve/render/Material.hpp>
 #include <ve/render/Renderer.hpp>
 #include <ve/render/Texture.hpp>
+#include <ve/scene/Scene.hpp>
 
 #include <glm/glm.hpp>
 
@@ -87,6 +89,66 @@ std::vector<uint8_t> rippleTexture(int n)
     return px;
 }
 
+/// The tiling caustic texture (r, 0..1 = 0..4x the mean light): sunlight
+/// through a wavy, tiling surface onto a plane below it. Photons start on a
+/// grid (4 per texel), are bent by the surface's slope and gathered where
+/// they land (wrapped), which bunches them into the bright net of lines
+/// sunlit shallows show. `mean` returns how bright two copies of it combined
+/// with min() are on average (river.frag divides by it).
+std::vector<uint8_t> causticTexture(int n, float& mean)
+{
+    const std::vector<float> h = ridgedTile(n, 53, {3, 5, 8});
+    auto height = [&](int x, int y) { return h[size_t((y % n + n) % n) * size_t(n) + size_t((x % n + n) % n)]; };
+    float most = 1e-6f;
+    for (int y = 0; y < n; ++y)
+        for (int x = 0; x < n; ++x)
+            most = std::max({most, std::abs(height(x + 1, y) - height(x - 1, y)), std::abs(height(x, y + 1) - height(x, y - 1))});
+    std::vector<float> light(size_t(n) * size_t(n), 0.0f);
+    const float bend = float(n) * 0.06f / most; // texels moved per unit of slope: a strongest bend of 6 % of the tile
+    constexpr int kSub = 2;
+    for (int y = 0; y < n * kSub; ++y)
+        for (int x = 0; x < n * kSub; ++x) {
+            const float px = (float(x) + 0.5f) / kSub, py = (float(y) + 0.5f) / kSub;
+            const int ix = int(px), iy = int(py);
+            const glm::vec2 slope(height(ix + 1, iy) - height(ix - 1, iy), height(ix, iy + 1) - height(ix, iy - 1));
+            const glm::vec2 q = glm::vec2(px, py) - slope * bend - 0.5f;
+            const int qx = int(std::floor(q.x)), qy = int(std::floor(q.y));
+            const float fx = q.x - float(qx), fy = q.y - float(qy);
+            auto add = [&](int cx, int cy, float w) { light[size_t((cy % n + n) % n) * size_t(n) + size_t((cx % n + n) % n)] += w; };
+            add(qx, qy, (1 - fx) * (1 - fy));
+            add(qx + 1, qy, fx * (1 - fy));
+            add(qx, qy + 1, (1 - fx) * fy);
+            add(qx + 1, qy + 1, fx * fy);
+        }
+    // A light blur (photon noise), then 0..1 = 0..4x the mean.
+    std::vector<float> soft(light.size());
+    for (int y = 0; y < n; ++y)
+        for (int x = 0; x < n; ++x) {
+            float s = 0.0f;
+            for (int dy = -1; dy <= 1; ++dy)
+                for (int dx = -1; dx <= 1; ++dx)
+                    s += light[size_t(((y + dy) % n + n) % n) * size_t(n) + size_t(((x + dx) % n + n) % n)] * (dx == 0 && dy == 0 ? 4.0f : dx == 0 || dy == 0 ? 2.0f : 1.0f);
+            soft[size_t(y) * size_t(n) + size_t(x)] = s / 16.0f / float(kSub * kSub);
+        }
+    std::vector<uint8_t> px(soft.size());
+    for (size_t i = 0; i < soft.size(); ++i) px[i] = uint8_t(std::clamp(soft[i] * 0.25f, 0.0f, 1.0f) * 255.0f + 0.5f);
+    // The shader's combination: min of the texture and a turned, scaled copy.
+    double sum = 0.0;
+    const int samples = 64;
+    for (int y = 0; y < samples; ++y)
+        for (int x = 0; x < samples; ++x) {
+            const glm::vec2 a((float(x) + 0.5f) / samples, (float(y) + 0.5f) / samples);
+            const glm::vec2 b(a.x * 1.13f - a.y * 0.42f + 0.31f, a.x * 0.42f + a.y * 1.13f + 0.77f);
+            auto at = [&](glm::vec2 uv) {
+                const int cx = ((int(std::floor(uv.x * float(n))) % n) + n) % n, cy = ((int(std::floor(uv.y * float(n))) % n) + n) % n;
+                return float(px[size_t(cy) * size_t(n) + size_t(cx)]) / 255.0f;
+            };
+            sum += std::min(at(a), at(b));
+        }
+    mean = std::max(float(sum / double(samples * samples)), 1e-3f);
+    return px;
+}
+
 } // namespace
 
 void riverWaterMaterial(ve::Renderer& r, const ve::WaterLook& look, const ve::WaterMaterialKind& kind, std::shared_ptr<ve::Material>& material)
@@ -95,6 +157,8 @@ void riverWaterMaterial(ve::Renderer& r, const ve::WaterLook& look, const ve::Wa
     // live as long as one of those does (each holds them).
     static std::weak_ptr<ve::Shader> sharedShaders[2]; // full, far
     static std::weak_ptr<ve::Texture> sharedRipples;
+    static std::weak_ptr<ve::Texture> sharedCaustics;
+    static float causticMean = 1.0f;
     if (!material) {
         std::shared_ptr<ve::Shader> shader = sharedShaders[kind.far ? 1 : 0].lock();
         if (!shader) {
@@ -118,17 +182,70 @@ void riverWaterMaterial(ve::Renderer& r, const ve::WaterLook& look, const ve::Wa
                                            ve::SamplerType::LinearRepeat, "river ripples");
             sharedRipples = ripples;
         }
+        std::shared_ptr<ve::Texture> caustics = sharedCaustics.lock();
+        if (!caustics && !kind.far) {
+            constexpr int kSize = 256;
+            const std::vector<uint8_t> px = causticTexture(kSize, causticMean);
+            caustics = ve::Texture::create2D(r, kSize, kSize, VK_FORMAT_R8_UNORM, px.data(), px.size(), true,
+                                             ve::SamplerType::LinearRepeat, "river caustics");
+            sharedCaustics = caustics;
+        }
         material = r.createMaterial(shader);
         // The atmosphere's sky LUT, as vfx::Water uses it.
         const ve::TextureId lut = r.graph().texture("SkyViewLUT");
         material->setTextureIndex(0, lut != ve::kNoTexture ? r.graph().sampled(lut) : ve::kInvalidIndex);
         material->setTexture(1, ripples);
+        if (!kind.far) {
+            material->setTexture(2, caustics);
+            // The scene behind the water (WaterRefractionPass; none: blend over it instead).
+            const ve::TextureId behind = r.graph().texture("WaterRefraction");
+            material->setTextureIndex(3, behind != ve::kNoTexture ? r.graph().sampled(behind) : ve::kInvalidIndex);
+        }
     }
     material->setVector(0, look.deepColor);
     material->setVector(1, look.shallowColor);
     material->setVector(2, {look.absorption, look.shoreFoam, look.rippleScale, look.rippleStrength});
     material->setVector(3, {look.rapidsFoam, std::max(look.flowScale, 0.25f), look.flowStrength,
                                 kind.far ? 0.0f : std::max(kind.farDistance, 0.0f)});
+    material->setVector(4, {std::max(look.caustics, 0.0f), std::max(look.causticScale, 0.25f), std::max(look.refraction, 0.0f), causticMean});
+}
+
+// --- WaterRefractionPass -----------------------------------------------------
+
+WaterRefractionPass::WaterRefractionPass() : RenderPass("Water refraction", ve::RenderStage::AfterOpaque, 900) {}
+
+void WaterRefractionPass::setup(ve::RenderGraph& g)
+{
+    m_copy = g.createTexture("WaterRefraction", {.format = ve::Renderer::kSceneColorFormat, .scale = 1.0f});
+}
+
+void WaterRefractionPass::prepare(ve::FrameData& frame)
+{
+    const auto* surface = frame.scene ? frame.scene->findFirst<ve::WaterSurface>() : nullptr;
+    m_active = !m_filled || (surface && surface->drawsFullShader());
+}
+
+void WaterRefractionPass::declare(ve::PassBuilder& b)
+{
+    if (!m_active) return;
+    b.use(renderer().sceneColor(), ve::Access::TransferSrc);
+    b.use(m_copy, ve::Access::TransferDst);
+}
+
+void WaterRefractionPass::execute(ve::RenderContext& ctx)
+{
+    if (!m_active) return;
+    ve::RenderGraph& g = *ctx.graph;
+    const ve::GraphTexture& src = g.get(renderer().sceneColor());
+    const ve::GraphTexture& dst = g.get(m_copy);
+    VkImageCopy region{};
+    region.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    region.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    region.extent = {std::min(src.extent.width, dst.extent.width), std::min(src.extent.height, dst.extent.height), 1};
+    vkCmdCopyImage(ctx.cmd, src.image.handle, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst.image.handle,
+                   VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+    g.transition(ctx.cmd, m_copy, ve::Access::Sampled);
+    m_filled = true;
 }
 
 } // namespace vfx

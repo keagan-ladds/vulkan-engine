@@ -364,7 +364,7 @@ void Editor::drawCreateMenu()
                 Json f{{"depth", 1.2f}, {"shelf", 5.0f}, {"bankFalloff", 3.0f}, {"edgeNoise", 0.6f}, {"edgeNoiseScale", 8.0f},
                        {"biome", has({"Mud", "Riverbank", "Swamp"}, false)}, {"biomeStrength", 0.7f}, {"biomeFalloff", 3.0f},
                        {"bankSubBiome", has({"Reeds", "Reedbed", "Riverbank"}, true)}, {"bankSubBiomeWidth", 3.0f}, {"shoreMargin", 0.5f},
-                       {"absorption", 2.0f}, {"rippleStrength", 0.08f}};
+                       {"absorption", 2.0f}, {"rippleStrength", 0.08f}, {"caustics", 0.4f}};
                 colors(f, {0.07f, 0.08f, 0.04f}, {0.25f, 0.24f, 0.14f});
                 lake("Pond", std::move(f), 12.0f);
             }
@@ -374,7 +374,7 @@ void Editor::drawCreateMenu()
                 Json f{{"depth", 0.8f}, {"shelf", 6.0f}, {"bedNoise", 0.7f}, {"bedNoiseScale", 18.0f}, {"edgeNoise", 4.0f}, {"edgeNoiseScale", 25.0f},
                        {"bankFalloff", 6.0f}, {"biome", has({"Swamp", "Marsh", "Wetland", "Mud"}, false)}, {"biomeStrength", 0.8f},
                        {"biomeFalloff", 15.0f}, {"bankSubBiome", has({"Riverbank", "Reeds", "Reedbed"}, true)}, {"bankSubBiomeWidth", 8.0f},
-                       {"shoreMargin", -2.0f}, {"absorption", 3.0f}, {"shoreFoam", 0.1f}, {"rippleStrength", 0.05f}};
+                       {"shoreMargin", -2.0f}, {"absorption", 3.0f}, {"shoreFoam", 0.1f}, {"rippleStrength", 0.05f}, {"caustics", 0.2f}};
                 colors(f, {0.06f, 0.07f, 0.03f}, {0.20f, 0.20f, 0.10f});
                 lake("Swamp", std::move(f), 50.0f);
             }

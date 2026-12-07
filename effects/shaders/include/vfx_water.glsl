@@ -50,3 +50,29 @@ vec3 vfxWaterSim(vec2 p)
     }
     return acc;
 }
+
+// One copy of the caustics: the texture and a turned, scaled copy of it,
+// each wobbling its own way, combined with min() (the lines cross and
+// break up like real ones; RiverWater.cpp's causticTexture measures this
+// combination's mean for the same turn and scale).
+float vfxCausticLayer(uint tex, vec2 uv, float t)
+{
+    vec2 a = uv + vec2(0.013, 0.021) * t;
+    vec2 b = vec2(uv.x * 1.13 - uv.y * 0.42 + 0.31, uv.x * 0.42 + uv.y * 1.13 + 0.77) + vec2(-0.017, 0.009) * t;
+    return min(veSample(tex, a).r, veSample(tex, b).r);
+}
+
+// Caustic light at world xz `p` (tiles of `scale` m), carried along by
+// `flow` (m/s; zero for still water): two phases half a cycle apart,
+// cross-faded, as the flowing ripples do. Divide by the texture's mean.
+float vfxCaustics(uint tex, vec2 p, vec2 flow, float scale)
+{
+    float t = frame.time.x;
+    if (dot(flow, flow) < 1e-4) return vfxCausticLayer(tex, p / scale, t);
+    const float cycle = 4.0;
+    float p0 = fract(t / cycle), p1 = fract(t / cycle + 0.5);
+    float w = abs(1.0 - 2.0 * p0);
+    float a = vfxCausticLayer(tex, (p - flow * (p0 * cycle)) / scale, t);
+    float b = vfxCausticLayer(tex, (p - flow * (p1 * cycle)) / scale + vec2(0.37, 0.61), t);
+    return mix(a, b, w);
+}

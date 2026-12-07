@@ -7,10 +7,15 @@
 //
 // The shader moves a generated, tiling ripple texture along each vertex's
 // flow (two phases half a cycle apart, cross-faded: no visible reset),
-// foams at the shore, the rapids and the joins (vertex turbulence), tints by
-// depth like vfx::Water, and reflects the sky (and the scene, with ray tracing).
+// foams at the shore, the rapids and the joins (vertex turbulence), and
+// reflects the sky (and the scene, with ray tracing). Looking in, it shows
+// the bed through the water (WaterRefractionPass's copy of the scene, bent
+// by the ripples), absorbed per colour channel along the path and lit by the
+// light the water scatters, with caustics (a generated tiling texture:
+// sunlight refracted through a wavy surface onto a plane) on the bed.
 // =============================================================================
 
+#include <ve/render/RenderGraph.hpp>
 #include <ve/world/WaterSurface.hpp>
 
 #include <memory>
@@ -27,5 +32,27 @@ namespace vfx {
 /// `kind.far`: the far level's (river_far.frag) instead of the full one.
 void riverWaterMaterial(ve::Renderer& renderer, const ve::WaterLook& look, const ve::WaterMaterialKind& kind,
                         std::shared_ptr<ve::Material>& material);
+
+/// Copies the opaque scene (SceneColor, after the sky and screen-space
+/// effects) into "WaterRefraction" before the transparent pass, so rivers
+/// and lakes can show what is under them, bent by their ripples. Only on
+/// frames where a WaterSurface draws a chunk with the full shader.
+/// addDefaultEffects adds it; without it the water blends over the scene
+/// instead (no refraction or caustics).
+class WaterRefractionPass : public ve::RenderPass {
+public:
+    WaterRefractionPass();
+    void setup(ve::RenderGraph& graph) override;
+    void prepare(ve::FrameData& frame) override;
+    void declare(ve::PassBuilder& builder) override;
+    void execute(ve::RenderContext& ctx) override;
+    /// The copy (sampled by river.frag: material textures[3]).
+    ve::TextureId copy() const { return m_copy; }
+
+private:
+    ve::TextureId m_copy = ve::kNoTexture;
+    bool m_active = false;
+    bool m_filled = false; ///< copied at least once (until then: copy every frame)
+};
 
 } // namespace vfx

@@ -7,7 +7,7 @@
 //
 // Nested square windows ("cascades") around the camera, each twice the size
 // of the one inside it at the same texel count (ve::RendererSettings::waterSim:
-// 3 x 256^2 from 32 m = 12.5 cm, 25 cm, 50 cm texels). Each sits ahead of the
+// 3 x 512^2 from 32 m = 6.25 cm, 12.5 cm, 25 cm texels). Each sits ahead of the
 // camera along its view by `lookAhead` of its size, and scrolls in whole
 // texels of its own size; texels that come in start flat. Per cascade and
 // step (water_sim.frag, a full-screen pass into the cascade's texture):
@@ -59,8 +59,8 @@ public:
     void execute(ve::RenderContext& ctx) override;
     void onGui() override;
 
-    float waveSpeed = 1.4f;  ///< How fast ripples spread (m/s).
-    float damping = 0.9f;    ///< How quickly ripples die out (1/s).
+    float waveSpeed = 1.2f;  ///< How fast ripples spread (m/s).
+    float damping = 1.6f;    ///< How quickly ripples die out (1/s).
     float foamDecay = 0.35f; ///< How quickly foam fades (1/s: about 2 s to half).
     float maxStep = 1.0f / 20.0f; ///< Longest frame simulated (s): a hitch doesn't blow it up.
 

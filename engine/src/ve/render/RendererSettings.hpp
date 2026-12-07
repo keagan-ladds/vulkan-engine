@@ -38,7 +38,7 @@ enum class DlssQuality : uint8_t {
 struct WaterSimSettings {
     bool enabled = true;     ///< Off: no simulation (disturbers are still tracked: events, buoyancy).
     int cascades = 3;        ///< Nested windows (1..4).
-    int resolution = 256;    ///< Texels across each window (64..1024).
+    int resolution = 512;    ///< Texels across each window (64..1024): 512 over 32 m = 6 cm texels.
     float innerSize = 32.0f; ///< Size of the finest window (m, 4..512); each next one is twice the size.
     /// How far the windows sit ahead of the camera along its view (fraction
     /// of each window's size, 0..0.45): more detail where the player looks.

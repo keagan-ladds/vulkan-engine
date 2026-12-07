@@ -43,7 +43,8 @@ float paintReach(const TerrainWaterPaint& p)
 
 /// The WaterLook fields (drawing only: the terrain ignores them).
 const char* const kLookFields[] = {"deepColor", "shallowColor", "absorption", "shoreFoam", "rapidsFoam",
-                                   "flowScale", "flowStrength", "rippleScale", "rippleStrength"};
+                                   "flowScale", "flowStrength", "rippleScale", "rippleStrength",
+                                   "caustics", "causticScale", "refraction"};
 
 std::string fieldsState(const char* type, const void* object)
 {
@@ -251,6 +252,9 @@ template <class T> void lookFields(TypeBuilder<T>& t)
     t.field("flowStrength", &T::flowStrength).range(0.0f, 4.0f).speed(0.01f).tooltip("how strong the flowing ripples are");
     t.field("rippleScale", &T::rippleScale).range(0.01f, 5.0f).speed(0.01f).tooltip("wind ripples: larger = smaller ripples");
     t.field("rippleStrength", &T::rippleStrength).range(0.0f, 1.0f).speed(0.005f).tooltip("wind ripples' strength");
+    t.field("caustics", &T::caustics).range(0.0f, 3.0f).speed(0.01f).tooltip("sunlight patterns on the bed (0 = none)");
+    t.field("causticScale", &T::causticScale).range(0.25f, 20.0f).speed(0.01f).tooltip("size of the caustic pattern (m per repeat)");
+    t.field("refraction", &T::refraction).range(0.0f, 2.0f).speed(0.01f).tooltip("how much the bed seen through the water bends");
 }
 
 /// The TerrainWaterPaint fields, shared by River and Lake.

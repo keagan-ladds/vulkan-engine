@@ -501,6 +501,13 @@ void WaterSurface::updateLevels()
     }
 }
 
+bool WaterSurface::drawsFullShader() const
+{
+    for (const auto& [key, ch] : m_chunks)
+        if ((ch.level == Near || ch.level == Mid) && ch.data[size_t(ch.level)]) return true;
+    return false;
+}
+
 std::vector<WaterSurface::ChunkInfo> WaterSurface::chunks() const
 {
     std::vector<ChunkInfo> out;
