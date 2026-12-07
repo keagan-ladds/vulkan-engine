@@ -41,6 +41,9 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   rebuilds Z and gives the same result for uncooked maps.
 
 ### Changed
+- **Roads that follow the ground read it after water carving**, so a road
+  across a river dips into the riverbed (a ford). Scenes without rivers or
+  lakes are unchanged.
 - **Road surfaces blend into the terrain.** `TerrainSpline::edgeFade` (1 m)
   fades the surface mesh's vertex alpha to 0 beyond the road's edge (and the
   ruts' outer edges); with a `Transparent` material and `vertexColorWeight` 1
@@ -127,6 +130,24 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **Rivers and lakes** (docs/11-rivers.md, phase 1: carving and the water
+  query). `ve::River` (an open Spline, source to mouth: `width`, `depth`,
+  `bankFalloff`, `bankShape`, `edgeNoise`, `freeboard`, `flowSpeed`,
+  `smoothing`) and `ve::Lake` (a closed Spline at its object's height:
+  `carve`, `depth`, `shelf`, `bedNoise`...) in `ve/world/WaterBody.hpp`, Create >
+  Water in the editor. The terrain carves them after brush edits and before
+  roads; a river's water surface follows the smoothed ground and never rises
+  downstream, rivers ending in other rivers, lakes or the sea end at their
+  height, and locked points ("lock" channel) hold their own. Banks become mud
+  near the water. `Terrain::water(x, z)` / `TerrainData::water` returns a
+  `WaterSample` (wet, surface, depth, flow, shore distance, body) for rivers,
+  lakes and the sea (`waterLevel`). Water bodies are cooked-sector sources.
+  Not drawn yet (phase 3).
+- **Spline channels**: named per-point values (`Spline::addChannel`,
+  `setPointChannel`, `SplinePath::channel(index, distance)`), interpolated
+  like the width factor and kept in step when points are inserted, removed
+  or reversed; saved as `{"channels": [...], "points": [[x, y, z, w, ...]]}`
+  (the plain array format still loads). The editor's point inspector shows them.
 - **Upscaling and DLSS.** `RendererSettings::upscaler` renders the scene
   smaller and upscales it before post-processing: `Upscaler::Temporal` (TAA
   upscales from `renderScale`) or `Upscaler::Dlss` (NVIDIA DLSS Super

@@ -20,6 +20,16 @@
 // closest-point queries; it is immutable and shared (terrain snapshots and
 // worker threads hold it).
 //
+// Named per-point channels carry more values per point than the width: a
+// river's depth, bank falloff, edge noise and speed factors (see River).
+//
+//   const int depth = s.addChannel("depth");     // every point gets 1
+//   s.setPointChannel(2, depth, 2.5f);           // point 2: 2.5 x the nominal depth
+//   float d = path->channel(path->channelIndex("depth"), distance); // interpolated
+//
+// Channel values live in the points, so inserting, removing and reversing
+// points keeps them in step; a point without a value reads 1.
+//
 // Systems that follow a spline (SplineInstancer, TerrainSpline, ...) look for
 // the Spline on their own object and rebuild when version() changes. The
 // editor edits points in the viewport (docs/05-editor.md, "Splines").
@@ -33,6 +43,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -44,6 +55,10 @@ using Json = nlohmann::json;
 struct SplinePoint {
     glm::vec3 position{0.0f}; ///< Where the curve passes (local space, metres).
     float width = 1.0f;       ///< Width factor here (1 = the user's nominal width), interpolated between points.
+    /// Values of the Spline's named channels at this point, in the order of
+    /// Spline::channels() (missing entries read 1). Usually factors of a
+    /// nominal value set on the component that reads them (a river's depth).
+    std::vector<float> channels;
 };
 
 /// A spline sampled in world space: a polyline with distances along it.
@@ -65,7 +80,9 @@ public:
 
     /// Samples the curve through `points` (local space, transformed by `toWorld`).
     /// @param step target distance between samples (m).
-    static SplinePath build(const std::vector<SplinePoint>& points, bool closed, const glm::mat4& toWorld, float step = 0.5f);
+    /// @param channelNames names of the points' channel values (SplinePoint::channels), interpolated along the path like width.
+    static SplinePath build(const std::vector<SplinePoint>& points, bool closed, const glm::mat4& toWorld, float step = 0.5f,
+                            std::vector<std::string> channelNames = {});
 
     /// Whether the path has no length (fewer than two points).
     bool empty() const { return m_samples.size() < 2; }
@@ -88,6 +105,15 @@ public:
     float pointDistance(size_t i) const { return i < m_pointDistances.size() ? m_pointDistances[i] : 0.0f; }
     /// Index of the control point that starts the segment containing `distance`.
     size_t segmentAt(float distance) const;
+    /// Index of a named per-point channel (Spline::addChannel), or -1 if the spline has none of that name.
+    int channelIndex(const std::string& name) const;
+    /// A channel's value `distance` metres along (interpolated between points
+    /// like width, clamped / wrapped like at()); 1 when `index` is -1 or out of range.
+    float channel(int index, float distance) const;
+    /// A channel's value at control point `point` (1 when either is out of range).
+    float pointChannel(size_t point, int index) const;
+    /// Number of control points the path was built from.
+    size_t pointCount() const { return m_pointCount; }
     /// World bounds of the samples.
     glm::vec3 boundsMin() const { return m_min; }
     /// World bounds of the samples.
@@ -97,6 +123,10 @@ private:
     void buildGrid();
     std::vector<Sample> m_samples;
     std::vector<float> m_pointDistances;
+    std::vector<std::string> m_channelNames;
+    std::vector<float> m_channelValues; ///< per sample: channelNames.size() values
+    std::vector<float> m_pointChannels; ///< per control point: channelNames.size() values
+    size_t m_pointCount = 0;
     bool m_closed = false;
     float m_maxWidth = 1.0f;
     glm::vec3 m_min{0.0f}, m_max{0.0f};
@@ -124,6 +154,17 @@ public:
     /// Reverses the direction (point order).
     void reverse();
 
+    /// The names of the per-point channels (see the top of this file).
+    const std::vector<std::string>& channels() const { return m_channels; }
+    /// Index of channel `name`, or -1.
+    int channelIndex(const std::string& name) const;
+    /// Adds channel `name` (if it isn't there yet) with every point at `initial`; returns its index.
+    int addChannel(const std::string& name, float initial = 1.0f);
+    /// Point `point`'s value of channel `channel` (1 if either is out of range or unset).
+    float pointChannel(size_t point, int channel) const;
+    /// Sets point `point`'s value of channel `channel` (ignored if either is out of range).
+    void setPointChannel(size_t point, int channel, float value);
+
     /// The world-space path (rebuilt when the points or the object's transform changed).
     std::shared_ptr<const SplinePath> path();
     /// Changes whenever the points, closed or the world transform change (poll it to rebuild what follows the spline).
@@ -134,14 +175,16 @@ public:
     /// Converts a local point position to world space.
     glm::vec3 toWorld(const glm::vec3& local) const;
 
-    /// The points as JSON: [[x, y, z, width], ...] (scene files).
+    /// The points as JSON (scene files): [[x, y, z, width], ...], or with
+    /// channels {"channels": ["depth", ...], "points": [[x, y, z, width, depth, ...], ...]}.
     Json pointsJson() const;
-    /// Sets the points from pointsJson()'s format (also accepts [x, y, z]).
+    /// Sets the points (and channels) from pointsJson()'s formats (also accepts [x, y, z]).
     void setPointsJson(const Json& json);
 
 private:
     void changed() { ++m_version; }
     std::vector<SplinePoint> m_points;
+    std::vector<std::string> m_channels;
     bool m_closed = false;
     uint64_t m_version = 1;
     uint64_t m_builtVersion = 0;

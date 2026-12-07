@@ -30,6 +30,7 @@
 #include "ve/world/SplineInstancer.hpp"
 #include "ve/world/TerrainSpline.hpp"
 #include "ve/world/Vegetation.hpp"
+#include "ve/world/WaterBody.hpp"
 #include "ve/world/WorldStreamer.hpp"
 
 #include <SDL.h>
@@ -75,6 +76,7 @@ void registerAllTypes()
     registerVegetationTypes(r);
     registerSplineInstancerTypes(r);
     registerTerrainSplineTypes(r);
+    registerWaterBodyTypes(r);
     registerStreamingTypes(r);
     registerModelLodGenerator(); // the model cooker's LOD / impostor step (world/LodModel.hpp)
     ui::registerPrefabIconBaker(); // the icon cooker's renderer (ui/PrefabIcon.hpp)

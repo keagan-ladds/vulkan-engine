@@ -50,6 +50,7 @@
 #include <ve/world/LodModel.hpp>
 #include <ve/world/SplineInstancer.hpp>
 #include <ve/world/TerrainSpline.hpp>
+#include <ve/world/WaterBody.hpp>
 #include <ve/assets/IconCook.hpp>
 #include <ve/ui/PrefabIcon.hpp>
 #include <ve/world/Terrain.hpp>
@@ -374,6 +375,80 @@ void AutoTest::update(float dt)
                 last.position.z += 12.0f;
                 sp->setPoint(sp->points().size() - 1, last);
                 m_roadMoved = true;
+            }
+        }
+        // Rivers and lakes (docs/11-rivers.md): the water surface never rises
+        // downstream, the channel is carved to its depth, the banks hold the
+        // water, the stream ends at the river's height, the river at the sea's,
+        // the dirt road fords the river, the pool is carved to its depth.
+        {
+            ve::River* river = nullptr;
+            ve::River* stream = nullptr;
+            ve::Lake* pool = nullptr;
+            for (const auto& o : scene().objects()) {
+                if (o->isDestroyed()) continue;
+                if (auto* r = dynamic_cast<ve::River*>(o.get())) (r->name() == "Swamp river" ? river : stream) = r;
+                if (auto* l = dynamic_cast<ve::Lake*>(o.get()); l && l->name() == "Hippo pool") pool = l;
+            }
+            auto* terrain = ve::Terrain::find(scene());
+            if (river && stream && pool && terrain) {
+                const auto data = terrain->data();
+                size_t ri = 0, si = 0;
+                bool monotonic = data->riverCount() == 2;
+                for (size_t i = 0; i < data->riverCount(); ++i) {
+                    if (data->riverId(i) == river->id()) ri = i;
+                    if (data->riverId(i) == stream->id()) si = i;
+                    const auto& prof = data->riverProfile(i);
+                    for (size_t k = 1; k < prof.size(); ++k) monotonic = monotonic && prof[k] <= prof[k - 1] + 1e-5f;
+                }
+                // Depth at the centre line (away from the ends and the ford: point 5).
+                const auto rp = river->spline()->path();
+                const int depthCh = rp->channelIndex("depth");
+                float worstDepth = 0.0f, lowestBank = 1e9f;
+                int samples = 0;
+                for (float d = 30.0f; d < rp->length() - 40.0f; d += 37.0f) {
+                    const float fordAt = rp->pointDistance(5);
+                    if (std::abs(d - fordAt) < 40.0f) continue;
+                    const auto s = rp->at(d);
+                    const ve::WaterSample w = terrain->water(s.position.x, s.position.z);
+                    const float expected = river->depth * rp->channel(depthCh, d);
+                    worstDepth = std::max(worstDepth, std::abs(w.depth - expected));
+                    // The bank, a third of the way out through its falloff (noise aside: +edgeNoise).
+                    const glm::vec3 right = glm::normalize(glm::vec3(-s.tangent.z, 0.0f, s.tangent.x));
+                    const float out = 0.5f * river->width * s.width + river->edgeNoise + river->bankFalloff * 0.33f;
+                    for (float side : {-1.0f, 1.0f}) {
+                        const glm::vec3 b = s.position + right * out * side;
+                        lowestBank = std::min(lowestBank, terrain->height(b.x, b.z) - w.surface);
+                    }
+                    ++samples;
+                }
+                // The stream ends at the river's surface; the river at the sea's.
+                const auto sp = stream->spline()->path();
+                const glm::vec3 mouth = sp->samples().back().position;
+                const float streamEnd = data->riverProfile(si).back();
+                const float riverThere = terrain->water(mouth.x, mouth.z).surface;
+                const float riverEnd = data->riverProfile(ri).back();
+                // The ford: where the dirt road crosses, the road is under shallow water.
+                const glm::vec3 ford = rp->at(rp->pointDistance(5)).position;
+                const ve::WaterSample fw = terrain->water(ford.x, ford.z);
+                // The pool: carved to its depth in the middle, at its level.
+                const glm::vec3 pc = pool->transform().position();
+                const ve::WaterSample pw = terrain->water(pc.x, pc.z);
+                const ve::WaterSample dry = terrain->water(20.0f, 10.0f); // the camp
+                log("water: " + std::to_string(data->riverCount()) + " rivers, " + std::to_string(data->lakeCount()) +
+                    " lakes; surfaces never rise downstream: " + (monotonic ? "yes" : "NO") + "; river depth at the centre within " +
+                    std::to_string(worstDepth) + " m of its depth over " + std::to_string(samples) + " samples" +
+                    (samples >= 5 && worstDepth < 0.3f ? " (yes)" : " NO") + ", banks above the water (lowest +" + std::to_string(lowestBank) +
+                    " m): " + (lowestBank > 0.0f ? "yes" : "NO"));
+                log("water: stream ends at " + std::to_string(streamEnd) + " m, the river there " + std::to_string(riverThere) + " m" +
+                    (std::abs(streamEnd - riverThere) < 0.05f ? " (yes)" : " NO") + "; river mouth at " + std::to_string(riverEnd) +
+                    " m (sea level " + std::to_string(terrain->waterLevel) + "): " + (std::abs(riverEnd - terrain->waterLevel) < 0.01f ? "yes" : "NO") +
+                    "; ford " + std::to_string(fw.depth) + " m deep, flowing " + std::to_string(glm::length(fw.flow)) + " m/s: " +
+                    (fw.wet && fw.depth < 0.6f && glm::length(fw.flow) > 0.05f ? "yes" : "NO") + "; pool " + std::to_string(pw.depth) +
+                    " m deep at level " + std::to_string(pw.surface) + (pw.wet && std::abs(pw.depth - pool->depth) < 0.3f ? " (yes)" : " NO") +
+                    "; the camp is dry: " + (!dry.wet ? "yes" : "NO"));
+            } else {
+                log("water: savanna's river, stream or pool missing NO");
             }
         }
         // Wheel tracks (TerrainSpline "Two-track", tracks 2): its grass

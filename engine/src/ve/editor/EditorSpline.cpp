@@ -20,6 +20,7 @@
 #include "ve/world/Terrain.hpp"
 #include "ve/world/TerrainSpline.hpp"
 #include "ve/world/Vegetation.hpp"
+#include "ve/world/WaterBody.hpp"
 
 #include <imgui.h>
 
@@ -96,6 +97,27 @@ bool Editor::splineViewport(Spline& spline, const ViewProjector& view, DebugDraw
     if (auto* road = dynamic_cast<TerrainSpline*>(&spline.gameObject())) {
         edges(road->width * 0.5f, IM_COL32(255, 170, 60, 220));
         edges(road->width * 0.5f + road->falloff, IM_COL32(255, 170, 60, 90));
+    }
+    if (auto* river = dynamic_cast<River*>(&spline.gameObject())) {
+        edges(river->width * 0.5f, IM_COL32(70, 150, 255, 230));                      // the water line...
+        edges(river->width * 0.5f + river->bankFalloff, IM_COL32(90, 220, 255, 90)); // ...and where the banks end
+        // Flow arrows every 20 m (point order is the direction of flow).
+        for (float d = 10.0f; d < path->length(); d += 20.0f) {
+            const auto s = path->at(d);
+            const glm::vec3 f = s.tangent * view.worldSize(s.position, 18.0f);
+            const glm::vec3 side = glm::vec3(-s.tangent.z, 0.0f, s.tangent.x) * view.worldSize(s.position, 6.0f);
+            dd.line(s.position, s.position + f, IM_COL32(70, 150, 255, 255), 2.0f);
+            dd.line(s.position + f, s.position + f * 0.6f + side, IM_COL32(70, 150, 255, 255), 2.0f);
+            dd.line(s.position + f, s.position + f * 0.6f - side, IM_COL32(70, 150, 255, 255), 2.0f);
+        }
+    }
+    if (auto* lake = dynamic_cast<Lake*>(&spline.gameObject())) {
+        // The shoreline is the curve; the water level and the banks around it.
+        const glm::vec3 c = lake->transform().position();
+        for (size_t i = 1; i < samples.size(); ++i) {
+            const glm::vec3 a(samples[i - 1].position.x, c.y, samples[i - 1].position.z), b(samples[i].position.x, c.y, samples[i].position.z);
+            dd.line(a, b, IM_COL32(70, 150, 255, 230), 2.0f);
+        }
     }
     for (const auto& c : spline.gameObject().components())
         if (auto* fe = dynamic_cast<FoliageExclusion*>(c.get()); fe && fe->spline && !fe->isRemoved())
@@ -233,6 +255,10 @@ void Editor::drawSplineTools(Spline& spline)
         };
         edited(ImGui::DragFloat3("Position (local)", &p.position.x, 0.05f));
         edited(ImGui::DragFloat("Width", &p.width, 0.01f, 0.0f, 100.0f));
+        // Named channels (a river's depth, bank, noise, speed...: factors of the component's own values).
+        p.channels.resize(spline.channels().size(), 1.0f);
+        for (size_t c = 0; c < spline.channels().size(); ++c)
+            edited(ImGui::DragFloat(spline.channels()[c].c_str(), &p.channels[c], 0.01f, 0.0f, 100.0f));
         if (ImGui::SmallButton("Remove point")) removeSelectedSplinePoint(spline);
     }
     ImGui::Separator();

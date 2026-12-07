@@ -119,7 +119,11 @@ Load with `ve::SceneSerializer::load(scene, "scenes/x.json")`.
 **Create > Spline** makes a short spline in front of the camera and starts
 point editing: a plain Spline, or a preset with what follows it (Fence,
 Powerline: `SplineInstancer`; Road, Two-track, Path: `TerrainSpline`; each with a
-vegetation corridor; docs/06-world.md "Splines"). Select any object with a `Spline` component; its curve is drawn
+vegetation corridor; docs/06-world.md "Splines"). **Create > Water** does the
+same for rivers (River, Stream: drawn from source to mouth) and lakes (Lake,
+Pond, Swamp: a closed shoreline at the object's height); a selected river
+shows its water line, bank falloff and flow arrows (docs/06-world.md, "Rivers
+and lakes"). Select any object with a `Spline` component; its curve is drawn
 in the viewport. Press **Tab** (or the inspector's **Edit points**) to edit:
 
 | Input | Does |
@@ -133,7 +137,8 @@ in the viewport. Press **Tab** (or the inspector's **Edit points**) to edit:
 "Snap to ground" puts dragged and added points on the terrain or on colliders
 (whichever the mouse ray meets first); off, they move in the horizontal plane
 at their height. The inspector shows the selected point's local position and
-width (systems on the spline use it: a road narrowing), plus **Reverse** and
+width (systems on the spline use it: a road narrowing) and the spline's
+named channels (a river's depth, bank, noise, speed and lock factors), plus **Reverse** and
 **Drop all to ground**. Every change is one undo step. The yellow tick at the
 start shows the direction of travel.
 

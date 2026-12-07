@@ -1,6 +1,7 @@
 #include "ve/world/WorldStreamer.hpp"
 #include "ve/world/Terrain.hpp"
 #include "ve/world/TerrainSpline.hpp"
+#include "ve/world/WaterBody.hpp"
 
 #include "ve/assets/AssetManager.hpp"
 #include "ve/assets/DataAsset.hpp"
@@ -96,8 +97,12 @@ TerrainData::TerrainData(const TerrainShape& shape, glm::vec3 centre, std::vecto
         const int biome = st.biome.empty() ? -1 : biomeIndex(st.biome);
         m_stamps.push_back({pos, std::move(st), biome});
     }
-    // Road splines, after the stamps and edits are in place (their height
-    // profiles sample the ground without roads).
+    // Rivers and lakes (TerrainWater.cpp): profiles solved over the generator
+    // and edits; they carve before roads.
+    buildWater(overlays);
+    // Road splines, after the stamps, edits and water are in place (their
+    // height profiles sample the ground without roads: a road across a river
+    // dips into its bed, a ford).
     for (auto& [path, s] : overlays.roads) {
         if (!path || path->empty()) continue;
         RoadSpline r;
@@ -113,7 +118,7 @@ TerrainData::TerrainData(const TerrainShape& shape, glm::vec3 centre, std::vecto
             std::vector<float> g(n);
             for (size_t i = 0; i < n; ++i) {
                 const glm::vec3 q = r.path->at(float(i) * kProfileStep).position;
-                g[i] = baseHeight({q.x, q.z}) + editHeight({q.x, q.z});
+                g[i] = groundBeforeRoads({q.x, q.z});
             }
             const int radius = std::max(0, int(r.s.smoothing * 0.25f / kProfileStep));
             for (int pass = 0; pass < 2 && radius > 0; ++pass) {
@@ -213,7 +218,7 @@ std::shared_ptr<const TerrainHeightmap> TerrainHeightmap::load(const std::string
 
 float TerrainData::generateHeight(glm::vec2 p) const
 {
-    float h = baseHeight(p) + editHeight(p);
+    float h = groundBeforeRoads(p);
     // Roads over everything (inside their width they win over brush edits too).
     for (const RoadSpline& r : m_roads) {
         if (!r.s.flatten) continue;
@@ -330,6 +335,17 @@ float TerrainData::editHeight(glm::vec2 p) const
 glm::vec4 TerrainData::editReach(glm::vec4 area) const
 {
     glm::vec4 out = area;
+    auto grow = [&](const glm::vec4& b) {
+        out = glm::vec4(glm::min(glm::vec2(out), glm::vec2(b.x, b.y)), glm::max(glm::vec2(out.z, out.w), glm::vec2(b.z, b.w)));
+    };
+    // A river's water surface follows the ground along its whole length, and
+    // rivers that meet it follow its surface: an edit under any river can
+    // change every river.
+    for (const RiverData& r : m_rivers)
+        if (r.box.x <= area.z && r.box.z >= area.x && r.box.y <= area.w && r.box.w >= area.y) {
+            for (const RiverData& o : m_rivers) grow(o.box);
+            break;
+        }
     for (const RoadSpline& r : m_roads) {
         if (!r.s.flatten || !r.s.followGround) continue;
         const glm::vec3 lo = r.path->boundsMin() - r.reach, hi = r.path->boundsMax() + r.reach;
@@ -498,7 +514,12 @@ glm::vec3 TerrainData::groundColor(const TerrainLook& look, glm::vec2 p, float h
     }
     if (m_biomes.empty()) c = glm::vec3(0.5f);
     c *= 1.0f - look.brightnessVariation * 0.5f + look.brightnessVariation * noise::fbm(p * 0.15f, 2, 51);
-    const float mud = smooth(look.waterLevel + 1.0f, look.waterLevel - 0.2f, h);
+    float mud = smooth(look.waterLevel + 1.0f, look.waterLevel - 0.2f, h);
+    if (!m_rivers.empty() || !m_lakes.empty()) {
+        // River banks and lake shores: mud up to a metre above their water.
+        const float surface = waterSurfaceNear(p);
+        if (surface > -1e29f) mud = std::max(mud, smooth(surface + 1.0f, surface - 0.2f, h));
+    }
     c = glm::mix(c, look.mudColor, mud);
     const float steep = smooth(look.steepStart, look.steepEnd, 1.0f - n.y);
     const float edge = smooth(look.borderRockStart, look.borderRockEnd, std::max(std::abs(p.x - m_centre.x), std::abs(p.y - m_centre.z)));
@@ -954,6 +975,14 @@ std::shared_ptr<TerrainData> Terrain::generate(bool quiet) const
     scene().forEachActive<TerrainSpline>([&](TerrainSpline& road) {
         if (Spline* s = road.getComponent<Spline>()) overlays.roads.push_back({s->path(), road});
     });
+    // Rivers and lakes (WaterBody.hpp), and the sea.
+    scene().forEachActive<River>([&](River& river) {
+        if (Spline* s = river.spline()) overlays.rivers.push_back({s->path(), river, river.id()});
+    });
+    scene().forEachActive<Lake>([&](Lake& lake) {
+        if (Spline* s = lake.spline()) overlays.lakes.push_back({s->path(), lake, lake.level(), lake.id()});
+    });
+    overlays.seaLevel = waterLevel;
     overlays.subBiomes = subBiomes;
     const std::string self = "Terrain '" + name() + "'";
     scene().forEach<TerrainMask>([&](TerrainMask& m) {
@@ -1077,6 +1106,40 @@ TerrainData::Cooking Terrain::cookingInputs(const TerrainShape& shape) const
         src.readsEdits = road->flatten && road->followGround;
         c.sources.push_back(src);
     });
+    // Rivers and lakes: their fields, spline points and placement. Rivers
+    // meet each other and lakes (their water surfaces depend on each other),
+    // and read the ground along their whole length, so every water body's
+    // hash covers all of them and the sea level.
+    {
+        const TypeInfo* riverType = TypeRegistry::get().find("River");
+        const TypeInfo* lakeType = TypeRegistry::get().find("Lake");
+        uint64_t all = terrain_cook::hashBytes(&waterLevel, sizeof(waterLevel), 0x3A7E5u);
+        std::vector<std::pair<glm::vec4, bool>> bodies; // bounds, reads the ground
+        scene().forEachActive<River>([&](River& river) {
+            Spline* sp = river.spline();
+            if (!sp) return;
+            const glm::mat4 world = river.transform().worldMatrix();
+            all = hashJson(riverType ? SceneSerializer::serializeFields(*riverType, &river) : Json(), terrain_cook::hashBytes(&world, sizeof(world), all));
+            all = hashJson(splineType ? SceneSerializer::serializeFields(*splineType, sp) : Json(), all);
+            bodies.push_back({river.bounds(), true});
+        });
+        scene().forEachActive<Lake>([&](Lake& lake) {
+            Spline* sp = lake.spline();
+            if (!sp) return;
+            const glm::mat4 world = lake.transform().worldMatrix();
+            all = hashJson(lakeType ? SceneSerializer::serializeFields(*lakeType, &lake) : Json(), terrain_cook::hashBytes(&world, sizeof(world), all));
+            all = hashJson(splineType ? SceneSerializer::serializeFields(*splineType, sp) : Json(), all);
+            bodies.push_back({lake.bounds(), false});
+        });
+        for (const auto& [b, readsGround] : bodies) {
+            if (b.x > b.z) continue;
+            TerrainSource src;
+            src.bounds = b;
+            src.hash = all;
+            src.readsEdits = readsGround;
+            c.sources.push_back(src);
+        }
+    }
     // Sub-biome masks and definitions: only vegetation reads them (areaStamp).
     {
         Json defs = Json::array();
@@ -1351,8 +1414,43 @@ bool Terrain::roadsChanged(glm::vec4& area)
             grow(b);
         }
     });
+    // Rivers and lakes: a change can move the water surface of every river
+    // that meets it, so any water change re-shapes the land of all of them,
+    // and of the roads that follow the ground across them.
+    glm::vec4 water(1e30f, 1e30f, -1e30f, -1e30f);
+    bool waterChanged = false;
+    auto growWater = [&](const glm::vec4& b) {
+        if (b.x > b.z) return;
+        water = glm::vec4(glm::min(glm::vec2(water), glm::vec2(b)), glm::max(glm::vec2(water.z, water.w), glm::vec2(b.z, b.w)));
+    };
+    auto trackWater = [&](uint64_t key, std::string state, glm::vec4 b) {
+        auto& entry = now[key];
+        entry = {std::move(state), b};
+        growWater(b);
+        auto old = m_roads.find(key);
+        if (old == m_roads.end() || old->second.first != entry.first) {
+            waterChanged = true;
+            if (old != m_roads.end()) growWater(old->second.second);
+        }
+    };
+    scene().forEachActive<River>([&](River& r) { trackWater(r.id() ^ 0x2000000000000000ull, "river" + r.terrainState(), r.bounds()); });
+    scene().forEachActive<Lake>([&](Lake& l) { trackWater(l.id() ^ 0x1000000000000000ull, "lake" + l.terrainState(), l.bounds()); });
     for (const auto& [id, entry] : m_roads)
-        if (!now.count(id)) grow(entry.second); // removed
+        if (!now.count(id)) {
+            grow(entry.second); // removed
+            if (entry.first.rfind("river", 0) == 0 || entry.first.rfind("lake", 0) == 0) {
+                waterChanged = true;
+                growWater(entry.second);
+            }
+        }
+    if (waterChanged && water.x <= water.z) {
+        grow(water);
+        for (const auto& o : scene().objects())
+            if (auto* road = dynamic_cast<TerrainSpline*>(o.get()); road && !road->isDestroyed() && road->activeInHierarchy() && road->followGround) {
+                const glm::vec4 b = road->bounds();
+                if (b.x <= water.z && b.z >= water.x && b.y <= water.w && b.w >= water.y) grow(b);
+            }
+    }
     m_roads = std::move(now);
     return area.x <= area.z;
 }

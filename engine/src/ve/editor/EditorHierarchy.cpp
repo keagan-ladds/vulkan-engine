@@ -13,6 +13,7 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cctype>
 #include <cstring>
 #include <filesystem>
@@ -281,6 +282,44 @@ void Editor::drawCreateMenu()
                                    {"fields", {{"spline", true}, {"width", 3.0f}, {"falloff", 1.0f}, {"foliage", true}, {"grass", true}}}}}),
                      10.0f);
             }
+            ImGui::EndMenu();
+        }
+        if (ImGui::BeginMenu("Water")) {
+            // Rivers (drawn from source to mouth) and lakes (a closed shoreline at the
+            // object's height); docs/11-rivers.md. Ctrl+click adds points.
+            auto river = [&](const char* name, Json fields, float halfLength) {
+                const glm::vec3 p = placementPoint(*m_engine, view);
+                Json comps = Json::array({{{"type", "Spline"},
+                                           {"fields", {{"points", Json::array({{-halfLength, 0.0f, 0.0f, 1.0f}, {halfLength, 0.0f, 0.0f, 1.0f}})}}}}});
+                Json j{{"type", "River"}, {"name", name}, {"position", {p.x, p.y, p.z}}, {"components", comps}, {"fields", std::move(fields)}};
+                if (GameObject* o = createObject(j, nullptr, std::string("Create ") + name)) {
+                    select(o);
+                    m_splineEdit = true;
+                    m_splinePoint = 1;
+                }
+            };
+            auto lake = [&](const char* name, Json fields, float radius) {
+                const glm::vec3 p = placementPoint(*m_engine, view);
+                Json pts = Json::array();
+                for (int i = 0; i < 8; ++i) {
+                    const float a = float(i) / 8.0f * 6.2831853f;
+                    pts.push_back({std::cos(a) * radius, 0.0f, std::sin(a) * radius, 1.0f});
+                }
+                Json comps = Json::array({{{"type", "Spline"}, {"fields", {{"closed", true}, {"points", std::move(pts)}}}}});
+                Json j{{"type", "Lake"}, {"name", name}, {"position", {p.x, p.y, p.z}}, {"components", comps}, {"fields", std::move(fields)}};
+                if (GameObject* o = createObject(j, nullptr, std::string("Create ") + name)) {
+                    select(o);
+                    m_splineEdit = true;
+                    m_splinePoint = 0;
+                }
+            };
+            if (ImGui::MenuItem("River")) river("River", {{"width", 14.0f}, {"depth", 2.0f}, {"bankFalloff", 8.0f}}, 40.0f);
+            if (ImGui::MenuItem("Stream"))
+                river("Stream", {{"width", 3.0f}, {"depth", 0.5f}, {"bankFalloff", 3.0f}, {"edgeNoise", 0.4f}, {"edgeNoiseScale", 6.0f}, {"smoothing", 30.0f}}, 15.0f);
+            if (ImGui::MenuItem("Lake")) lake("Lake", {{"depth", 4.0f}, {"shelf", 20.0f}}, 60.0f);
+            if (ImGui::MenuItem("Pond")) lake("Pond", {{"depth", 1.2f}, {"shelf", 5.0f}, {"bankFalloff", 3.0f}, {"edgeNoise", 0.6f}, {"edgeNoiseScale", 8.0f}}, 12.0f);
+            if (ImGui::MenuItem("Swamp"))
+                lake("Swamp", {{"depth", 0.8f}, {"shelf", 6.0f}, {"bedNoise", 0.7f}, {"bedNoiseScale", 18.0f}, {"edgeNoise", 4.0f}, {"edgeNoiseScale", 25.0f}}, 50.0f);
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("Audio")) {

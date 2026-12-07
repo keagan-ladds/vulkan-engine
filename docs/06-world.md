@@ -145,6 +145,52 @@ the same GameObject:
   the Powerline preset clears a 14 m corridor of trees. Like every exclusion,
   moving it re-places only the vegetation around it.
 
+### Rivers and lakes
+
+`River` and `Lake` (world/WaterBody.hpp; Create > Water > River / Stream /
+Lake / Pond / Swamp; design and phases: [11-rivers.md](11-rivers.md)) are
+water drawn with a spline:
+
+- A **river** is an open spline drawn from source to mouth (the point order is
+  the flow). Its channel is `width` wide at the water line and `depth` deep at
+  the centre (`bankShape`: 1 a V, 2 a U, 4+ a flat bed), its banks blend back
+  into the land over `bankFalloff`, and its shorelines wander by `edgeNoise`
+  (each side its own pattern, `edgeNoiseScale` m per wiggle). Per point:
+  the width factor and the "depth", "bank", "noise" and "speed" channels
+  scale those (the point inspector shows them): make a ford by setting a
+  point's depth to 0.2.
+- Its **water surface** follows the ground along it, smoothed over
+  `smoothing` m (plus `surfaceOffset`), and never rises downstream: where the
+  land rises under the path, the river cuts through. A point with "lock" 1
+  holds the water at its own height (water just upstream pools up to it, a
+  weir). A river whose last point is in another river's water, or inside a
+  lake, ends at that water's height (a tributary); one whose first point is,
+  starts at it. No river surface is below the terrain's `waterLevel` (the
+  sea), so one that reaches the sea ends at it.
+- Where the land beside the water is lower than the water, the banks become a
+  levee `freeboard` above it: water never spills over.
+- A **lake** is a closed spline (the shoreline) with the water at its object's
+  height. It digs its bed to `depth`, reached `shelf` m in from the shore, with
+  `bedNoise` bumps (shallows; islands in a swamp); `carve` off only fills
+  what the terrain already has below the level.
+- The terrain applies water after its generator, stamps and brush edits and
+  before roads: a road that follows the ground across a river dips into its
+  bed (a ford). Ground near any water line turns to mud.
+- **Query it**: `Terrain::water(x, z)` gives a `WaterSample`: `wet`, `surface`,
+  `depth`, `flow` (m/s, along rivers: fastest at the centre, from depth and
+  slope unless `flowSpeed` is set), `shore` (m to the shoreline, > 0 in the
+  water) and `body` (the River / Lake id; 0 the sea). Thread-safe.
+- Changing any water re-shapes the land of every water body (their surfaces
+  depend on each other) and of the roads crossing them; water bodies count in
+  the cooked sectors' stamps.
+- Not drawn yet: the existing `Water` plane is the sea (11-rivers.md, phase 3).
+  Keep trees out of the water with a `FoliageExclusion` (`spline` on for
+  rivers, a circle for a pond) until water clears vegetation by itself (phase 2).
+
+Savanna: the "Swamp river" from the north-west hills through a ford on the
+dirt road into the swamp, the "Kopje stream" joining it, and the "Hippo pool"
+west of the swamp; the autotest's `water:` lines check them.
+
 ### Sub-biomes: variations inside a biome
 
 A biome decides the ground and what grows there. A **sub-biome**

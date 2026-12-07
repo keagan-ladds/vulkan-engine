@@ -210,6 +210,60 @@ struct TerrainMaskShape {
 /// or, without one, in a circle around it. See TerrainSubBiome.
 class TerrainMask : public Component, public TerrainMaskShape {};
 
+/// What a river does to the terrain (plain data, copied into every
+/// TerrainData). Used by River (world/Water.hpp; docs/11-rivers.md). Per-point
+/// values are factors of these, from the spline's width factor and its
+/// "depth", "bank", "noise" and "speed" channels.
+struct TerrainRiverShape {
+    float width = 8.0f;          ///< Wet width at the water line (m), times each point's width factor.
+    float depth = 1.5f;          ///< Water depth at the centre of the channel (m), times the "depth" channel.
+    float bankFalloff = 6.0f;    ///< The banks blend back into the land over this distance each side (m), times the "bank" channel.
+    /// Cross-section: 1 = a V, 2 = a U, 4 or more = a flat bed with steep sides.
+    float bankShape = 2.0f;
+    float edgeNoise = 1.0f;      ///< How far each shoreline wanders in and out (m), times the "noise" channel; 0 = smooth.
+    float edgeNoiseScale = 14.0f; ///< Metres along the river per wiggle of the shoreline.
+    int edgeSeed = 3;            ///< Which wiggles (another value: another pattern).
+    /// Where the land beside the river is lower than the water, the banks are
+    /// raised to at least this far above it (m): the water never spills over.
+    float freeboard = 0.3f;
+    /// Surface speed (m/s), times the "speed" channel; 0 = from depth and slope.
+    float flowSpeed = 0.0f;
+    float smoothing = 80.0f;     ///< The water surface follows the ground smoothed over this length (m).
+    float surfaceOffset = 0.0f;  ///< Moves the computed water surface up / down (m).
+};
+
+/// What a lake, pond or swamp does to the terrain (plain data). Used by Lake
+/// (world/Water.hpp): a closed spline is the shoreline, its object's height
+/// the water level.
+struct TerrainLakeShape {
+    /// Dig the bed (to `depth`); off: only fill what the terrain already has
+    /// below the level inside the shoreline (a basin from a heightmap).
+    bool carve = true;
+    float depth = 3.0f;          ///< Deepest water (m), reached `shelf` metres in from the shore.
+    float shelf = 12.0f;         ///< Distance from the shore to full depth (m).
+    float bedNoise = 0.0f;       ///< Bumps on the bed (m): shallows, and islands where they break the surface (swamps).
+    float bedNoiseScale = 30.0f; ///< Size of those bumps (m).
+    int bedSeed = 5;             ///< Which bumps.
+    float bankFalloff = 6.0f;    ///< The banks blend back into the land over this distance (m), times the "bank" channel.
+    float edgeNoise = 1.5f;      ///< How far the shoreline wanders in and out (m), times the "noise" channel.
+    float edgeNoiseScale = 18.0f; ///< Metres of shore per wiggle.
+    int edgeSeed = 9;            ///< Which wiggles.
+    float freeboard = 0.3f;      ///< Banks at least this far above the water within the falloff (m).
+};
+
+/// The water at a point (TerrainData::water, Terrain::water): rivers, lakes
+/// and the terrain's waterLevel (the sea). Thread-safe to query.
+struct WaterSample {
+    bool wet = false;        ///< There is water above the ground here.
+    float surface = 0.0f;    ///< Water surface height (m, world); meaningful when wet or near the shore (shore > -bankFalloff).
+    float depth = 0.0f;      ///< Surface minus ground (m; 0 when dry).
+    glm::vec2 flow{0.0f};    ///< Surface velocity (m/s, world x, z); 0 for lakes and the sea.
+    /// Distance to the shoreline (m): > 0 in the water, < 0 on land (only
+    /// known out to the body's bank falloff; -1e30 when no body is near).
+    float shore = -1e30f;
+    uint64_t body = 0;       ///< The River / Lake object's id; 0 = the sea (waterLevel) or none.
+};
+
 /// Everything laid over the generated terrain, in a TerrainData snapshot:
 /// road splines (applied in order) and sub-biome masks.
 struct TerrainOverlays {
@@ -223,6 +277,24 @@ struct TerrainOverlays {
         TerrainMaskShape shape;                 ///< Which sub-biome, how wide, how strong.
     };
     std::vector<Mask> masks; ///< Sub-biome areas.
+    /// A river: world-space path (source to mouth) and shape.
+    struct River {
+        std::shared_ptr<const SplinePath> path; ///< Its spline, with the per-point channels.
+        TerrainRiverShape shape;                ///< Width, depth, banks...
+        uint64_t id = 0;                        ///< Its object's id (WaterSample::body).
+    };
+    std::vector<River> rivers; ///< Rivers (carved after brush edits, before roads).
+    /// A lake: closed shoreline path and shape, water at `level`.
+    struct Lake {
+        std::shared_ptr<const SplinePath> path; ///< The shoreline (closed).
+        TerrainLakeShape shape;                 ///< Depth, shelf, banks...
+        float level = 0.0f;                     ///< Water surface height (m, world).
+        uint64_t id = 0;                        ///< Its object's id (WaterSample::body).
+    };
+    std::vector<Lake> lakes; ///< Lakes, ponds and swamps.
+    /// The sea (Terrain::waterLevel): ground below it counts as wet in
+    /// water(); -1e30 = none.
+    float seaLevel = -1e30f;
 };
 
 /// An imported heightmap: a grid of 16-bit heights (0 = the bottom of the
@@ -396,6 +468,26 @@ public:
     /// The terrain's centre (its object's position).
     glm::vec3 centre() const { return m_centre; }
 
+    // ---- Water (rivers, lakes, the sea: docs/11-rivers.md) ----
+    /// The water at world x, z: surface, depth, flow, distance to the shore.
+    WaterSample water(float x, float z) const;
+    /// A river's water surface `distance` metres from its source (m, world),
+    /// or NaN when `index` is out of range. Rivers are in TerrainOverlays order.
+    float riverSurface(size_t index, float distance) const;
+    /// Number of rivers / lakes in this snapshot.
+    size_t riverCount() const { return m_rivers.size(); }
+    size_t lakeCount() const { return m_lakes.size(); } ///< See riverCount.
+    /// A river's solved water surface, one height every riverProfileStep()
+    /// metres from the source, the last at its mouth (never rising
+    /// downstream); empty when out of range.
+    const std::vector<float>& riverProfile(size_t index) const;
+    /// Metres between riverProfile() entries (about 2; 0 when out of range).
+    float riverProfileStep(size_t index) const { return index < m_rivers.size() ? m_rivers[index].step : 0.0f; }
+    /// The River object id of river `index` (0 when out of range).
+    uint64_t riverId(size_t index) const { return index < m_rivers.size() ? m_rivers[index].r.id : 0; }
+    /// Ground height before roads: the generator, brush edits and water carving (no roads).
+    float groundBeforeRoads(glm::vec2 p) const;
+
     /// Sample tiles currently cached (memory use, stats).
     size_t cachedTiles() const;
     /// Where brush edits in `area` (x0, z0, x1, z1) change the ground: the area
@@ -463,6 +555,56 @@ private:
     };
     static constexpr float kProfileStep = 2.0f;
     float roadHeight(const RoadSpline& r, const SplinePath::Closest& c) const;
+    /// A river ready to carve and query (TerrainWater.cpp).
+    struct RiverData {
+        TerrainOverlays::River r;
+        int depthCh = -1, bankCh = -1, noiseCh = -1, speedCh = -1, lockCh = -1; ///< path channel indices
+        float step = kProfileStep;  ///< m between profile entries (the last is at the mouth)
+        std::vector<float> surface; ///< water height every `step` m (never rising downstream)
+        std::vector<float> speed;   ///< centre-line surface speed (m/s) at the same steps
+        float reach = 0.0f;         ///< widest influence from the path (m)
+        float maxHalf = 0.0f;       ///< widest wet half width incl. noise (m)
+        glm::vec4 box{0.0f};        ///< x0, z0, x1, z1 of everything it touches
+        int joinsLake = -1, joinsRiver = -1, leavesLake = -1, leavesRiver = -1; ///< what its mouth / source meets
+    };
+    /// A lake ready to carve and query.
+    struct LakeData {
+        TerrainOverlays::Lake l;
+        int bankCh = -1, noiseCh = -1;
+        float reach = 0.0f;      ///< widest influence outside the shore (m)
+        float inner = 0.0f;      ///< how far inside the shore the shelf / noise are looked for (m)
+        float winding = 1.0f;    ///< +1: the inside is to the right of the path's direction, -1: to the left
+        glm::vec4 box{0.0f};     ///< bounds incl. reach
+        /// Inside / outside the shoreline on a coarse grid (for points far from the shore).
+        std::vector<uint8_t> inside;
+        glm::vec2 gridOrigin{0.0f};
+        float gridCell = 4.0f;
+        int gridW = 0, gridH = 0;
+    };
+    /// What one water body does at a point (internal to carving / water()).
+    struct WaterHit {
+        float shore = -1e30f;    ///< distance to the shoreline (m; > 0 in the water)
+        float surface = 0.0f;    ///< water height
+        float bed = 0.0f;        ///< the channel's bed height (where shore > 0)
+        float bankWeight = 0.0f; ///< 0..1: how much the bank shape replaces the land (where shore <= 0)
+        float bankFalloff = 0.0f;///< m
+        float freeboard = 0.0f;  ///< m
+        glm::vec2 flow{0.0f};    ///< m/s
+        bool carves = true;      ///< false: a lake that only fills
+    };
+    void buildWater(TerrainOverlays& overlays);
+    void solveRiver(RiverData& r);
+    bool riverHit(const RiverData& r, glm::vec2 p, WaterHit& hit) const;
+    bool lakeHit(const LakeData& l, glm::vec2 p, WaterHit& hit) const;
+    bool lakeInside(const LakeData& l, glm::vec2 p) const;
+    float profileAt(const std::vector<float>& v, float step, float distance) const;
+    /// Carves rivers and lakes into ground height `h` at p.
+    float carveWater(glm::vec2 p, float h) const;
+    /// The highest water surface of the bodies whose banks reach p (or the sea level; -1e30 = none).
+    float waterSurfaceNear(glm::vec2 p) const;
+    std::vector<RiverData> m_rivers;
+    std::vector<LakeData> m_lakes;
+    float m_seaLevel = -1e30f;
     std::shared_ptr<const Tile> tile(int tx, int tz) const;
     std::shared_ptr<const Tile> generateTile(int tx, int tz) const;
     /// Tile and local sample index holding grid sample (i, j) (clamped).
@@ -558,6 +700,9 @@ public:
     float slope(float x, float z) const { return 1.0f - normal(x, z).y; }
     /// How much of the named biome is at x, z (0..1; 0 for an unknown name).
     float biomeWeight(const std::string& biome, float x, float z) const;
+    /// The water at x, z: rivers, lakes (WaterBody.hpp) and the sea
+    /// (waterLevel): depth, surface height, flow (docs/11-rivers.md).
+    WaterSample water(float x, float z) const { return data()->water(x, z); }
     /// Whether x, z is on the terrain, at least `margin` metres inside its edges.
     bool inBounds(float x, float z, float margin = 0.0f) const { return data()->inBounds(x, z, margin); }
     /// The terrain's minimum world x, z.
