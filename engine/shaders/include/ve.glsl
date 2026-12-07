@@ -53,6 +53,7 @@ layout(set = 0, binding = 0, std140) uniform VeFrameGlobals {
     vec4 globalParams[8];
     vec4 jitter;           // xy = how far the sub-pixel camera jitter moved the image, in UV units (TAA, photo mode)
     vec4 grassBenders[VE_MAX_GRASS_BENDERS]; // xyz = position (feet), w = radius (0 = unused)
+    vec4 rayTracing;       // x = tan(sun angular radius), y = ray origin offset (m), z = 1: ray-traced dir shadows, w = 1: TLAS valid
 } frame;
 
 struct VeDirectionalLight {
@@ -66,7 +67,7 @@ struct VeDirectionalLight {
 struct VePointLight {
     vec4 positionRange;
     vec4 color;
-    ivec4 shadow;       // cube index (-1 none), first view
+    ivec4 shadow;       // cube index (-1 none), first view, z = 1: ray-traced shadows, w = source radius (float bits)
     vec4 params;        // x = shadow bias, y = spot: 1 / (cos inner - cos outer), z = cookie texture (-1 none), w = chromatic aberration
     vec4 spot;          // spot lights: xyz = direction it shines, w = cos(outer angle); point lights: w = -2
     vec4 spotBasis;     // spot lights: xyz = the light's right axis, w = 1 / tan(outer angle)

@@ -123,6 +123,33 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **Hardware ray tracing** (GPUs with `VK_KHR_ray_query`; everything else
+  keeps the rasterised path). `Renderer::rayTracing()` (`RayTracingSystem`)
+  keeps the scene in acceleration structures every frame: meshes, terrain,
+  skinned characters and instance groups (with their own LOD). On by default
+  (`RendererSettings::rayTracing`, F1 > Ray tracing; `VE_RAY_TRACING=0` at
+  startup):
+  - ray-traced sun shadows (`rayTracedShadows`, `sunAngularDiameter` for soft
+    penumbrae, extra rays only in penumbrae so they don't flicker): exact at
+    any distance, cascades only for what rays can't see;
+    fog shafts and water glints trace them too;
+  - ray-traced point / spot light shadows (same switch): soft by the new
+    `PointLight::sourceRadius`, every shadowed light (no
+    `maxShadowedPointLights` limit), instance groups cast too;
+  - `vfx::Water` reflects the scene (trees, the far shore, fires at night);
+  - `vfx::ScreenSpaceGIPass` and `ScreenSpaceReflectionsPass` trace rays
+    against the whole scene (`rayTracing = false` keeps screen space): GI,
+    AO and reflections from off-screen and hidden geometry. Grass still
+    darkens the ground around it (a short depth-buffer probe per GI ray), and
+    `ScreenSpaceGIPass::rtBounceScale` (0.5) tones down the traced bounce.
+  Materials say how rays see them with `ShaderDesc::rayTracing`
+  (`RayTracedSurface::Standard` / `Constant` / `None`); a custom shader
+  receives traced shadows if its source has the `@ve-ray-tracing` marker
+  (docs/03-conventions.md, "Ray tracing"; `impostor.frag` and the game
+  template's toon shader have it). Vertex and index buffers get
+  device addresses on ray tracing GPUs. Sandbox: `SAVANNA_RT`,
+  `SAVANNA_RT_SHADOWS`, `SAVANNA_RT_FX`, `SAVANNA_RT_LOD_BIAS`,
+  `SAVANNA_SUN_SIZE`; the autotest checks it.
 - **Big worlds in the editor** (world cooking phase 8):
   `WorldStreamer::sectorFolder` keeps streamed objects in one scene file
   per 256 m sector, read only when a focus comes near; the editor's Edit

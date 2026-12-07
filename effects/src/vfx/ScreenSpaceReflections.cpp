@@ -21,14 +21,14 @@ struct ApplyPush {
 ScreenSpaceReflectionsPass::ScreenSpaceReflectionsPass(float resolutionScale)
     // Premultiplied: rgb = reflection * weight, a = weight.
     : ScreenSpaceTracePass("Screen-space reflections", 10, resolutionScale,
-                           {"SSR", "ssr.frag", "ssr_apply.frag", ve::BlendMode::Premultiplied})
+                           {"SSR", "ssr.frag", "ssr_apply.frag", ve::BlendMode::Premultiplied, "rt_reflections.frag"})
 {
     temporal.blend = 0.2f; // reflections move with parallax: keep less history than GI
 }
 
 void ScreenSpaceReflectionsPass::pushTrace(ve::RenderContext& ctx, const Inputs& in)
 {
-    ctx.push(TracePush{{maxDistance, thickness, static_cast<float>(steps), maxRoughness},
+    ctx.push(TracePush{{rayTraced() ? rtMaxDistance : maxDistance, thickness, static_cast<float>(steps), maxRoughness},
                        {intensity, edgeFade, 0.0f, 0.0f},
                        in.depth,
                        in.normal,
@@ -42,8 +42,14 @@ void ScreenSpaceReflectionsPass::pushApply(ve::RenderContext& ctx, const Inputs&
 
 void ScreenSpaceReflectionsPass::onGui()
 {
+    if (renderer().rayTracing().supported()) {
+        ImGui::Checkbox("Hardware ray tracing", &rayTracing);
+        ImGui::SameLine();
+        ImGui::TextDisabled(rayTraced() ? "(tracing)" : "(screen space)");
+    }
     ImGui::SliderFloat("Intensity", &intensity, 0.0f, 2.0f);
-    ImGui::SliderFloat("Max distance", &maxDistance, 2.0f, 200.0f);
+    if (rayTraced()) ImGui::SliderFloat("Ray length", &rtMaxDistance, 10.0f, 2000.0f, "%.0f", ImGuiSliderFlags_Logarithmic);
+    else ImGui::SliderFloat("Max distance", &maxDistance, 2.0f, 200.0f);
     ImGui::SliderFloat("Thickness", &thickness, 0.05f, 5.0f);
     ImGui::SliderInt("Steps", &steps, 8, 128);
     ImGui::SliderFloat("Max roughness", &maxRoughness, 0.05f, 1.0f);

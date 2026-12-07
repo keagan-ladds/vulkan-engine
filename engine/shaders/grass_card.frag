@@ -1,4 +1,5 @@
 #version 460
+// @ve-ray-tracing (also built with ray-traced directional shadows: cmake/Shaders.cmake)
 // GrassPass fragment shader for alpha-clipped grass cards: texture (textures[2])
 // x clump colour, discard below the alpha cutoff (params[5].y). Lit like
 // grass_field.frag (normal up, back-lit translucency).

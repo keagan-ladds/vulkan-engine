@@ -17,6 +17,7 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include <algorithm>
+#include <bit>
 #include <cfloat>
 
 namespace ve {
@@ -346,6 +347,14 @@ uint32_t SceneGatherer::gatherLights(Scene& scene, const Inputs& in, FrameData& 
             g.spotBasis = glm::vec4(glm::normalize(l.transform().right()), 1.0f / std::tan(outer));
         }
 
+        // Ray traced: every shadowed light, from its whole source (soft), no cube map.
+        if (in.rayTracedShadows) {
+            if (l.castShadows && points[i].distance - l.range < settings.maxShadowDistance) {
+                g.shadow = glm::ivec4(-1, 0, 1, std::bit_cast<int32_t>(std::max(l.sourceRadius, 0.0f)));
+                ++frame.stats.rayTracedPointLights;
+            }
+            continue;
+        }
         const bool wantsShadow = l.castShadows && cubeSlots < settings.maxShadowedPointLights &&
                                  points[i].distance - l.range < settings.maxShadowDistance;
         if (wantsShadow) {

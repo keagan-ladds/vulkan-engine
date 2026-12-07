@@ -57,6 +57,11 @@ struct FrameGlobals {
     glm::vec4 globalParams[kGlobalParamCount]; ///< free-form game/effect globals (see vfx.glsl for the effects convention)
     glm::vec4 jitter; ///< xy = how far this frame's sub-pixel camera jitter moved the image, in UV units (TAA, photo mode)
     glm::vec4 grassBenders[kMaxGrassBenders]; ///< xyz = position (feet), w = radius (0 = unused); see ve::GrassBender
+    /// Hardware ray tracing (RayTracingSystem): x = tan of the sun's angular
+    /// radius (soft shadows; 0 = hard), y = ray origin offset (m), z = 1 if
+    /// directional shadows are ray traced this frame, w = 1 if the scene's
+    /// acceleration structure (set 0, binding 15) is valid for effects to trace.
+    glm::vec4 rayTracing;
 };
 
 /// A directional light as shaders see it (LightBuffer).
@@ -72,7 +77,7 @@ struct GpuDirectionalLight {
 struct GpuPointLight {
     glm::vec4 positionRange; ///< xyz = position, w = range
     glm::vec4 color;         ///< rgb = colour * intensity
-    glm::ivec4 shadow;       ///< x = cube index in PointShadowMap (-1 = none), y = first shadow view index
+    glm::ivec4 shadow;       ///< x = cube index in PointShadowMap (-1 = none), y = first shadow view index, z = 1: ray-traced shadows, w = their source radius (float bits, m)
     glm::vec4 params;        ///< x = shadow bias, y = spot: 1 / (cos inner - cos outer), z = cookie texture index (-1 = none), w = chromatic aberration (0 = off)
     glm::vec4 spot;          ///< spot lights: xyz = direction it shines, w = cos(outer angle); point lights: w = -2
     glm::vec4 spotBasis;     ///< spot lights: xyz = the light's right axis (cookie orientation), w = 1 / tan(outer angle)
@@ -183,5 +188,43 @@ struct DrawIndexedIndirect {
     uint32_t firstInstance;  ///< First entry in the visible-instance list.
 };
 static_assert(sizeof(DrawIndexedIndirect) == 20);
+
+// ---- Hardware ray tracing (see render/RayTracing.hpp, ve_raytracing.glsl) ----
+
+constexpr uint32_t kRtGeometryAlphaTest = 1u << 0;  ///< GpuRtGeometry::flags: StandardMaterial alpha cutoff (params[1].w) applies
+constexpr uint32_t kRtGeometryConstant = 1u << 1;   ///< GpuRtGeometry::flags: albedo is GpuRtGeometry::albedo, not the material's
+constexpr uint32_t kRtGeometryDoubleSided = 1u << 2; ///< GpuRtGeometry::flags: back faces shade like front faces
+constexpr uint32_t kRtGeometrySkip = 1u << 3;       ///< GpuRtGeometry::flags: rays pass through (transparent, RayTracedSurface::None, not drawn)
+
+/// What hit shading knows about one submesh in the scene's acceleration
+/// structure (set 0, binding 16). A TLAS instance's custom index is the
+/// record of its first submesh; geometry i of its BLAS is record + i. 48 bytes.
+struct GpuRtGeometry {
+    glm::uvec4 addresses; ///< xy = vertex buffer address (lo, hi) of vertex 0, zw = index buffer address (lo, hi)
+    uint32_t firstIndex;  ///< First index of the submesh in the index buffer.
+    uint32_t material;    ///< Index into the material buffer.
+    uint32_t flags;       ///< kRtGeometry* bits.
+    uint32_t pad;         ///< (Padding.)
+    glm::vec4 albedo;     ///< kRtGeometryConstant: rgb = linear albedo; otherwise unused
+};
+static_assert(sizeof(GpuRtGeometry) == 48);
+
+/// One instance group as rt_instances.comp sees it (which BLAS each LOD uses). 112 bytes.
+struct GpuRtGroup {
+    glm::vec4 localSphere;    ///< bounding sphere of LOD 0 in mesh space (xyz centre, w radius)
+    glm::vec4 lodDistances;   ///< LOD thresholds, same metric as GpuInstanceGroup
+    glm::uvec4 blasLo;        ///< per LOD: BLAS device address low bits (0 with blasHi 0 = no BLAS: skip that LOD)
+    glm::uvec4 blasHi;        ///< per LOD: high bits
+    glm::uvec4 geometry;      ///< per LOD: first GpuRtGeometry record
+    uint32_t firstInstance;   ///< into the instance buffer
+    uint32_t count;           ///< instances in the group
+    uint32_t lodCount;        ///< LODs (1..4)
+    uint32_t flags;           ///< bit 1: screen-size LOD metric; bits 8-15: TLAS instance mask; bit 16 + i: LOD i needs no alpha test (forced opaque)
+    float maxDistance;        ///< instances further from the camera are left out
+    uint32_t lodBias;         ///< LODs coarser than the camera would use
+    uint32_t outFirst;        ///< first TLAS instance of the group (traced groups are packed one after another)
+    uint32_t pad;             ///< (Padding.)
+};
+static_assert(sizeof(GpuRtGroup) == 112);
 
 } // namespace ve
