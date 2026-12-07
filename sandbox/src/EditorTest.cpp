@@ -147,6 +147,12 @@ void EditorTest::update(float)
             }
         }
     }
+    // (The terrain looks for edits every quarter second: wait for its rebuild.)
+    if (m_frame == 145)
+        if (auto* t = ve::Terrain::find(s); t && t->version() <= m_terrainVersion && ++m_stampWait < 600) {
+            m_frame = 144;
+            return;
+        }
     if (m_frame == 145) {
         // The reopened scene loads in the background: vegetation may only exist now.
         if (!m_foliageSystem)
@@ -899,6 +905,7 @@ bool EditorTest::waterChecks()
         setY(1, y1);
         setY(2, y1 + 2.0f);
         m_waterData = td.get();
+        m_waterVersion = terrain->version();
         m_waterFrame = 0;
         m_waterStage = 1;
         return true;
@@ -928,11 +935,28 @@ bool EditorTest::waterChecks()
                 " sectors, solve " + std::to_string(st.solveMs) + " ms, build " + std::to_string(st.buildMs) + " ms: " +
                 (counted == drawn && counted > 0 && st.bodies >= 3 && st.triangles[0] > 0 ? "yes" : "NO"));
         }
+        // Editing the stream re-shapes only the land around it (and the roads
+        // across it): not the river it joins, the pool or the swamp.
+        glm::vec4 area(0.0f);
+        const bool local = terrain->changedOnlyIn(m_waterVersion, area);
+        auto in = [&](glm::vec2 p) { return p.x >= area.x && p.x <= area.z && p.y >= area.y && p.y <= area.w; };
+        const bool small = local && !in({-330.0f, 40.0f}) && !in({-130.0f, 110.0f}) && !in({-470.0f, -420.0f});
+        log("water: editing the stream rebuilt " + std::to_string(int(area.z - area.x)) + " x " + std::to_string(int(area.w - area.y)) +
+            " m of land (x " + std::to_string(int(area.x)) + ".." + std::to_string(int(area.z)) + ", z " + std::to_string(int(area.y)) + ".." +
+            std::to_string(int(area.w)) + "), not the pool, the swamp or the river's source: " + (small ? "yes" : "NO"));
         // Put the stream back as it was.
         sp->setPoints(m_waterPoints);
         stream->joinsInto = ve::ObjectRef<>();
+        m_waterVersion = terrain->version();
+        m_waterFrame = 0;
         m_waterStage = 2;
-        return false;
+        return true;
+    }
+    if (m_waterStage == 2) {
+        // Wait for the terrain to take that back (so the stamp checks that
+        // follow see only their own rebuild).
+        if (terrain->version() <= m_waterVersion && ++m_waterFrame < 1500) return true;
+        m_waterStage = 3;
     }
     return false;
 }

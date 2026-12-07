@@ -182,9 +182,19 @@ water drawn with a spline:
   `depth`, `flow` (m/s, along rivers: fastest at the centre, from depth and
   slope unless `flowSpeed` is set), `shore` (m to the shoreline, > 0 in the
   water) and `body` (the River / Lake id; 0 the sea). Thread-safe.
-- Changing any water re-shapes the land of every water body (their surfaces
-  depend on each other) and of the roads crossing them; water bodies count in
-  the cooked sectors' stamps.
+- Changing a water body re-shapes its own land (where it was and where it
+  is), that of the rivers whose surface depends on it (the ones flowing into
+  it or leaving it, and theirs in turn) and of the roads following the ground
+  across those; nothing else rebuilds or re-cooks. Changing its look
+  (colours, foam, ripples) re-shapes nothing. Water bodies count in the
+  cooked sectors' stamps the same way.
+- Where a river flows into other water, its surface becomes the other's once
+  inside it (easing down to it before), and its ribbon fades out by how far
+  inside it is, its edges sooner: the two surfaces meet flat, without a seam.
+- A `vfx::Water` plane (the sea) is drawn everywhere at its height, also
+  under lakes and rivers whose beds go below it, where it shows through. Keep
+  it below every carved bed, or use a Lake with `carve` off over the low
+  ground instead (Savanna's swamp: "Swamp water").
 - **Painting** (on both): `biome` paints a Terrain biome on the banks (at
   `biomeStrength`, fading out over `biomeFalloff` m beyond the water line),
   `bedBiome` one under the water (full a metre in from the shore).

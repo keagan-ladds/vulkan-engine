@@ -195,60 +195,87 @@ void TerrainData::buildWater(TerrainOverlays& overlays)
             solve(size_t(*dep));
         }
         solveRiver(r);
-        auto parentSurface = [&](glm::vec3 p, int lake, int river, float& out) {
+        // The other water's surface at p, and how far p is inside it (m; < 0 outside).
+        auto parentAt = [&](glm::vec3 p, int lake, int river, float& surface) -> float {
             if (lake >= 0) {
-                out = m_lakes[size_t(lake)].l.level;
-                return true;
+                surface = m_lakes[size_t(lake)].l.level;
+                WaterHit h;
+                return lakeHit(m_lakes[size_t(lake)], {p.x, p.z}, h) ? h.shore : -1e30f;
             }
-            if (river >= 0) {
-                const RiverData& o = m_rivers[size_t(river)];
-                const SplinePath::Closest c = o.r.path->closest(p, o.maxHalf + 1.0f, true);
-                if (!std::isfinite(c.separation)) return false;
-                out = profileAt(o.surface, o.step, c.distance);
-                return true;
-            }
-            return false;
+            const RiverData& o = m_rivers[size_t(river)];
+            const SplinePath::Closest c = o.r.path->closest(p, o.maxHalf + 50.0f, true);
+            if (!std::isfinite(c.separation)) return -1e30f;
+            surface = profileAt(o.surface, o.step, c.distance);
+            return riverHalfWidth(size_t(river), c.distance, c.side) - c.separation;
         };
-        const auto& smp = r.r.path->samples();
-        float level = 0.0f;
+        const size_t n = r.surface.size();
+        auto pointAt = [&](size_t k) { return r.r.path->at(std::min(float(k) * r.step, r.r.path->length())).position; };
         // Over how many entries a height step to other water is eased (about
         // a 3 % grade, so it shows as rapids rather than a fall), at least 2.
         auto rampLength = [&](float drop) {
             const float metres = std::clamp(drop / 0.03f, 2.0f * r.step, 200.0f);
             return std::max<size_t>(2, size_t(std::ceil(metres / r.step)));
         };
-        // Ending in other water: end at its height (and never below it
-        // upstream), easing down to it.
-        if (parentSurface(smp.back().position, r.joinsLake, r.joinsRiver, level) && !r.surface.empty()) {
-            for (float& y : r.surface) y = std::max(y, level);
-            const size_t n = r.surface.size();
-            const size_t len = std::min(rampLength(r.surface[n - 1] - level), n - 1);
-            const float top = r.surface[n - 1 - len];
-            for (size_t k = 0; k <= len; ++k) {
-                float& y = r.surface[n - 1 - len + k];
-                y = std::min(y, top + (level - top) * float(k) / float(len));
+        // Ending in other water: where it enters that water its surface is
+        // the other's (the two meet flat), easing down to it before (never
+        // below it upstream).
+        if ((r.joinsLake >= 0 || r.joinsRiver >= 0) && n >= 2) {
+            float level = 0.0f;
+            size_t e = n - 1; // the first entry of the run inside the other water, to the mouth
+            parentAt(pointAt(n - 1), r.joinsLake, r.joinsRiver, level);
+            while (e > 0) {
+                float y = 0.0f;
+                if (parentAt(pointAt(e - 1), r.joinsLake, r.joinsRiver, y) <= 0.0f) break;
+                --e;
             }
-            r.surface.back() = level;
+            parentAt(pointAt(e), r.joinsLake, r.joinsRiver, level);
+            for (size_t k = 0; k < e; ++k) r.surface[k] = std::max(r.surface[k], level);
+            if (e > 0) {
+                const size_t len = std::min(rampLength(r.surface[e] - level), e);
+                const float top = r.surface[e - len];
+                for (size_t k = 0; k <= len; ++k) {
+                    float& y = r.surface[e - len + k];
+                    y = std::min(y, top + (level - top) * float(k) / float(len));
+                }
+            }
+            r.surface[e] = level;
+            for (size_t k = e + 1; k < n; ++k) {
+                float y = level;
+                parentAt(pointAt(k), r.joinsLake, r.joinsRiver, y);
+                r.surface[k] = std::min(y, r.surface[k - 1]);
+            }
         }
-        // Leaving other water: start at its height (and never above it
-        // downstream), easing down from it.
-        if (parentSurface(smp.front().position, r.leavesLake, r.leavesRiver, level) && !r.surface.empty()) {
-            for (float& y : r.surface) y = std::min(y, level);
-            const size_t n = r.surface.size();
-            const size_t len = std::min(rampLength(level - r.surface[0]), n - 1);
-            const float bottom = r.surface[len];
-            for (size_t k = 0; k <= len; ++k) {
-                float& y = r.surface[k];
-                y = std::max(y, level + (bottom - level) * float(k) / float(len));
+        // Leaving other water: inside it, its surface; easing down from it
+        // after (never above it downstream).
+        if ((r.leavesLake >= 0 || r.leavesRiver >= 0) && n >= 2) {
+            size_t e = 0; // the last entry of the run inside the other water, from the source
+            while (e + 1 < n) {
+                float y = 0.0f;
+                if (parentAt(pointAt(e + 1), r.leavesLake, r.leavesRiver, y) <= 0.0f) break;
+                ++e;
             }
-            r.surface.front() = level;
+            float level = 0.0f;
+            parentAt(pointAt(e), r.leavesLake, r.leavesRiver, level);
+            for (size_t k = e + 1; k < n; ++k) r.surface[k] = std::min(r.surface[k], level);
+            if (e + 1 < n) {
+                const size_t len = std::min(rampLength(level - r.surface[e]), n - 1 - e);
+                const float bottom = r.surface[e + len];
+                for (size_t k = 0; k <= len; ++k) {
+                    float& y = r.surface[e + k];
+                    y = std::max(y, level + (bottom - level) * float(k) / float(len));
+                }
+            }
+            for (size_t k = e + 1; k-- > 0;) {
+                float y = level;
+                parentAt(pointAt(k), r.leavesLake, r.leavesRiver, y);
+                r.surface[k] = k == e ? level : std::max(y, r.surface[k + 1]);
+            }
         }
         // The sea: no river surface below it (a river reaching it ends at it).
         if (m_seaLevel > -1e29f)
             for (float& y : r.surface) y = std::max(y, m_seaLevel);
         // Speed along the centre line: from depth and the slope over ~20 m
         // (a Manning-like rule), unless the river sets one.
-        const size_t n = r.surface.size();
         r.speed.assign(n, 0.0f);
         const int span = std::max(1, int(10.0f / r.step));
         for (size_t k = 0; k < n; ++k) {

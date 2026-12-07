@@ -21,6 +21,7 @@ private:
     const void* m_foliageSystem = nullptr; // W4: vegetation must regenerate after a terrain edit
     std::string m_grassPass; // pass name (a new pass may reuse the old one's address)
     size_t m_bouldersNew = 0;
+    int m_stampWait = 0; // frames spent waiting for the terrain to take the moved stamp
     int m_reopenWait = 0; // frames spent waiting for the scene reopened in Edit mode to finish loading
     float m_heightBefore = 0.0f; // terrain brush checks
     size_t m_editedTiles = 0;
@@ -34,7 +35,8 @@ private:
     /// The river editing checks (true: not done, call again next frame).
     bool waterChecks();
     int m_waterStage = 0, m_waterFrame = 0;
-    const void* m_waterData = nullptr;        // the terrain snapshot before the lock edits
+    const void* m_waterData = nullptr;
+    uint64_t m_waterVersion = 0;               // the terrain's version before the lock edits        // the terrain snapshot before the lock edits
     std::vector<ve::SplinePoint> m_waterPoints; // the stream's points, put back after
     int m_bigStage = 0, m_bigFrame = 0;
     std::vector<uint64_t> m_outposts;

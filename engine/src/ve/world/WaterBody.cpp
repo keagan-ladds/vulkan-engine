@@ -50,11 +50,17 @@ std::string fieldsState(const char* type, const void* object)
     const TypeInfo* t = TypeRegistry::get().find(type);
     if (!t) return {};
     auto j = SceneSerializer::serializeFields(*t, object);
-    for (const char* f : kLookFields) j.erase(f);
+    eraseWaterLookFields(j);
     return j.dump();
 }
 
 } // namespace
+
+void eraseWaterLookFields(Json& fields)
+{
+    if (fields.is_object())
+        for (const char* f : kLookFields) fields.erase(f);
+}
 
 // --- River -------------------------------------------------------------------------
 

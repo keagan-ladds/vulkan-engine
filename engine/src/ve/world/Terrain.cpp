@@ -33,6 +33,8 @@
 #include <filesystem>
 #include <chrono>
 #include <cmath>
+#include <functional>
+#include <unordered_set>
 
 namespace ve {
 
@@ -1114,36 +1116,49 @@ TerrainData::Cooking Terrain::cookingInputs(const TerrainShape& shape) const
         src.readsEdits = road->flatten && road->followGround;
         c.sources.push_back(src);
     });
-    // Rivers and lakes: their fields, spline points and placement. Rivers
-    // meet each other and lakes (their water surfaces depend on each other),
-    // and read the ground along their whole length, so every water body's
-    // hash covers all of them and the sea level.
+    // Rivers and lakes: their shape fields (not the look), spline points and
+    // placement, and the sea level. A river's surface depends on the water it
+    // flows into and leaves (and theirs), so its hash covers those too; a
+    // change elsewhere leaves its sectors alone.
     {
         const TypeInfo* riverType = TypeRegistry::get().find("River");
         const TypeInfo* lakeType = TypeRegistry::get().find("Lake");
-        uint64_t all = terrain_cook::hashBytes(&waterLevel, sizeof(waterLevel), 0x3A7E5u);
-        std::vector<std::pair<glm::vec4, bool>> bodies; // bounds, reads the ground
+        const uint64_t sea = terrain_cook::hashBytes(&waterLevel, sizeof(waterLevel), 0x3A7E5u);
+        std::unordered_map<uint64_t, uint64_t> bodyHash; // body id -> its own hash
+        std::vector<std::tuple<uint64_t, glm::vec4, bool>> bodies; // id, bounds, reads the ground
+        auto body = [&](GameObject& o, const TypeInfo* type, Spline* sp, glm::vec4 bounds, bool readsGround) {
+            Json fields = type ? SceneSerializer::serializeFields(*type, &o) : Json();
+            eraseWaterLookFields(fields);
+            const glm::mat4 world = o.transform().worldMatrix();
+            uint64_t fh = hashJson(fields, terrain_cook::hashBytes(&world, sizeof(world), sea));
+            bodyHash[o.id()] = hashJson(splineType ? SceneSerializer::serializeFields(*splineType, sp) : Json(), fh);
+            bodies.push_back({o.id(), bounds, readsGround});
+        };
         scene().forEachActive<River>([&](River& river) {
-            Spline* sp = river.spline();
-            if (!sp) return;
-            const glm::mat4 world = river.transform().worldMatrix();
-            all = hashJson(riverType ? SceneSerializer::serializeFields(*riverType, &river) : Json(), terrain_cook::hashBytes(&world, sizeof(world), all));
-            all = hashJson(splineType ? SceneSerializer::serializeFields(*splineType, sp) : Json(), all);
-            bodies.push_back({river.bounds(), true});
+            if (Spline* sp = river.spline()) body(river, riverType, sp, river.bounds(), true);
         });
         scene().forEachActive<Lake>([&](Lake& lake) {
-            Spline* sp = lake.spline();
-            if (!sp) return;
-            const glm::mat4 world = lake.transform().worldMatrix();
-            all = hashJson(lakeType ? SceneSerializer::serializeFields(*lakeType, &lake) : Json(), terrain_cook::hashBytes(&world, sizeof(world), all));
-            all = hashJson(splineType ? SceneSerializer::serializeFields(*splineType, sp) : Json(), all);
-            bodies.push_back({lake.bounds(), false});
+            if (Spline* sp = lake.spline()) body(lake, lakeType, sp, lake.bounds(), false);
         });
-        for (const auto& [b, readsGround] : bodies) {
+        const auto parents = waterParents();
+        std::unordered_map<uint64_t, uint64_t> full;
+        std::function<uint64_t(uint64_t, int)> hashOf = [&](uint64_t id, int depth) -> uint64_t {
+            if (auto f = full.find(id); f != full.end()) return f->second;
+            auto o = bodyHash.find(id);
+            uint64_t wh = o != bodyHash.end() ? o->second : 0;
+            if (auto p = parents.find(id); p != parents.end() && depth < 32) // (depth: cycles)
+                for (uint64_t parent : p->second) {
+                    const uint64_t ph = hashOf(parent, depth + 1);
+                    wh = terrain_cook::hashBytes(&ph, sizeof(ph), wh);
+                }
+            if (depth == 0) full[id] = wh;
+            return wh;
+        };
+        for (const auto& [id, b, readsGround] : bodies) {
             if (b.x > b.z) continue;
             TerrainSource src;
             src.bounds = b;
-            src.hash = all;
+            src.hash = hashOf(id, 0);
             src.readsEdits = readsGround;
             c.sources.push_back(src);
         }
@@ -1351,9 +1366,36 @@ void Terrain::updateCooking(float dt)
         jobs::Lane::Background);
 }
 
-bool Terrain::roadsChanged(glm::vec4& area)
+std::unordered_map<uint64_t, std::vector<uint64_t>> Terrain::waterParents() const
+{
+    std::unordered_map<uint64_t, std::vector<uint64_t>> out;
+    // As the current snapshot found them (no lock: the main thread is the
+    // only writer, and data() calls generate() with the lock held).
+    if (const std::shared_ptr<const TerrainData> d = m_data)
+        for (size_t i = 0; i < d->riverCount(); ++i) {
+            const TerrainData::RiverLinks l = d->riverLinks(i);
+            auto& ps = out[d->riverId(i)];
+            for (int r : {l.mouthRiver, l.sourceRiver})
+                if (r >= 0) ps.push_back(d->riverId(size_t(r)));
+            for (int k : {l.mouthLake, l.sourceLake})
+                if (k >= 0) ps.push_back(d->lakeId(size_t(k)));
+        }
+    // Named joins (they may be newer than the snapshot).
+    scene().forEachActive<River>([&](River& r) {
+        for (uint64_t p : {r.joinsInto.id(), r.branchesFrom.id()})
+            if (p) out[r.id()].push_back(p);
+    });
+    return out;
+}
+
+bool Terrain::roadsChanged(glm::vec4& area, glm::vec4& ground)
 {
     area = glm::vec4(1e30f, 1e30f, -1e30f, -1e30f);
+    ground = area;
+    auto growGround = [&](const glm::vec4& b) {
+        if (b.x > b.z) return;
+        ground = glm::vec4(glm::min(glm::vec2(ground), glm::vec2(b)), glm::max(glm::vec2(ground.z, ground.w), glm::vec2(b.z, b.w)));
+    };
     auto grow = [&](const glm::vec4& b) {
         if (b.x > b.z) return;
         area = glm::vec4(glm::min(glm::vec2(area), glm::vec2(b)), glm::max(glm::vec2(area.z, area.w), glm::vec2(b.z, b.w)));
@@ -1372,7 +1414,9 @@ bool Terrain::roadsChanged(glm::vec4& area)
             grow(entry.second);       // ...and where it is now
         }
     }
-    // Stamps: a moved or edited stamp re-shapes only the land it covered and covers.
+    // Stamps: a moved or edited stamp re-shapes only the land it covered and
+    // covers. That is ground under the water and roads, like a brush stroke
+    // (`ground`: the rebuild grows it by what follows the ground there).
     const TypeInfo* stampType = TypeRegistry::get().find("TerrainStamp");
     scene().forEach<TerrainStamp>([&](TerrainStamp& s) {
         if (!s.isActive()) return;
@@ -1386,10 +1430,10 @@ bool Terrain::roadsChanged(glm::vec4& area)
         entry = {state, b};
         auto old = m_roads.find(key);
         if (old == m_roads.end()) {
-            grow(b);
+            growGround(b);
         } else if (old->second.first != entry.first) {
-            grow(old->second.second);
-            grow(b);
+            growGround(old->second.second);
+            growGround(b);
         }
     });
     // Sub-biome masks: only vegetation changes, but the same local refresh does it.
@@ -1422,36 +1466,57 @@ bool Terrain::roadsChanged(glm::vec4& area)
             grow(b);
         }
     });
-    // Rivers and lakes: a change can move the water surface of every river
-    // that meets it, so any water change re-shapes the land of all of them,
-    // and of the roads that follow the ground across them.
+    // Rivers and lakes: a changed body re-shapes the land where it was and
+    // where it is, and that of the rivers whose surface depends on it (those
+    // flowing into it or leaving it, and theirs in turn), and of the roads
+    // that follow the ground across those. Other water stays as it is.
+    constexpr uint64_t kRiverKey = 0x2000000000000000ull, kLakeKey = 0x1000000000000000ull;
+    std::unordered_map<uint64_t, glm::vec4> bodyBounds;
+    std::vector<uint64_t> changedWater;
     glm::vec4 water(1e30f, 1e30f, -1e30f, -1e30f);
-    bool waterChanged = false;
     auto growWater = [&](const glm::vec4& b) {
         if (b.x > b.z) return;
         water = glm::vec4(glm::min(glm::vec2(water), glm::vec2(b)), glm::max(glm::vec2(water.z, water.w), glm::vec2(b.z, b.w)));
     };
-    auto trackWater = [&](uint64_t key, std::string state, glm::vec4 b) {
+    auto trackWater = [&](uint64_t id, uint64_t key, std::string state, glm::vec4 b) {
+        bodyBounds[id] = b;
         auto& entry = now[key];
         entry = {std::move(state), b};
-        growWater(b);
         auto old = m_roads.find(key);
         if (old == m_roads.end() || old->second.first != entry.first) {
-            waterChanged = true;
+            changedWater.push_back(id);
+            growWater(b);
             if (old != m_roads.end()) growWater(old->second.second);
         }
     };
-    scene().forEachActive<River>([&](River& r) { trackWater(r.id() ^ 0x2000000000000000ull, "river" + r.terrainState(), r.bounds()); });
-    scene().forEachActive<Lake>([&](Lake& l) { trackWater(l.id() ^ 0x1000000000000000ull, "lake" + l.terrainState(), l.bounds()); });
-    for (const auto& [id, entry] : m_roads)
-        if (!now.count(id)) {
+    scene().forEachActive<River>([&](River& r) { trackWater(r.id(), r.id() ^ kRiverKey, "river" + r.terrainState(), r.bounds()); });
+    scene().forEachActive<Lake>([&](Lake& l) { trackWater(l.id(), l.id() ^ kLakeKey, "lake" + l.terrainState(), l.bounds()); });
+    for (const auto& [key, entry] : m_roads)
+        if (!now.count(key)) {
             grow(entry.second); // removed
-            if (entry.first.rfind("river", 0) == 0 || entry.first.rfind("lake", 0) == 0) {
-                waterChanged = true;
+            if ((key & 0x4000000000000000ull) && entry.first.rfind("river", 0) != 0 && entry.first.rfind("lake", 0) != 0)
+                growGround(entry.second); // (a stamp, maybe: under the water)
+            const bool river = entry.first.rfind("river", 0) == 0, lake = entry.first.rfind("lake", 0) == 0;
+            if (river || lake) {
+                changedWater.push_back(key ^ (river ? kRiverKey : kLakeKey));
                 growWater(entry.second);
             }
         }
-    if (waterChanged && water.x <= water.z) {
+    if (!changedWater.empty()) {
+        // The rivers depending on a changed body, transitively.
+        std::unordered_map<uint64_t, std::vector<uint64_t>> dependents;
+        for (const auto& [child, ps] : waterParents())
+            for (uint64_t p : ps) dependents[p].push_back(child);
+        std::unordered_set<uint64_t> seen(changedWater.begin(), changedWater.end());
+        for (size_t k = 0; k < changedWater.size(); ++k)
+            if (auto d = dependents.find(changedWater[k]); d != dependents.end())
+                for (uint64_t child : d->second)
+                    if (seen.insert(child).second) {
+                        changedWater.push_back(child);
+                        if (auto b = bodyBounds.find(child); b != bodyBounds.end()) growWater(b->second);
+                    }
+    }
+    if (water.x <= water.z) {
         grow(water);
         for (const auto& o : scene().objects())
             if (auto* road = dynamic_cast<TerrainSpline*>(o.get()); road && !road->isDestroyed() && road->activeInHierarchy() && road->followGround) {
@@ -1460,13 +1525,14 @@ bool Terrain::roadsChanged(glm::vec4& area)
             }
     }
     m_roads = std::move(now);
-    return area.x <= area.z;
+    return area.x <= area.z || ground.x <= ground.z;
 }
 
 void Terrain::start()
 {
-    roadsChanged(m_editArea); // (the roads the first build includes: no change yet)
-    m_editArea = glm::vec4(1e30f, 1e30f, -1e30f, -1e30f);
+    glm::vec4 shapes, ground;
+    roadsChanged(shapes, ground); // (the roads the first build includes: no change yet)
+    m_editArea = m_shapeArea = glm::vec4(1e30f, 1e30f, -1e30f, -1e30f);
     m_started = true;
     data();
     m_lod = std::make_unique<TerrainLod>(renderer());
@@ -1489,10 +1555,14 @@ void Terrain::update(float dt)
         refreshBiomeAssets(); // a .biome file was edited (editor or on disk)
         if (editState().dump() != m_editState) m_dirty = true;
         // Road splines: like a brush stroke, only the land around them changes.
-        glm::vec4 roads;
-        if (roadsChanged(roads)) {
-            m_editArea = glm::vec4(glm::min(glm::vec2(m_editArea), glm::vec2(roads)),
-                                   glm::max(glm::vec2(m_editArea.z, m_editArea.w), glm::vec2(roads.z, roads.w)));
+        glm::vec4 roads, ground;
+        if (roadsChanged(roads, ground)) {
+            auto merge = [](glm::vec4& into, const glm::vec4& b) {
+                if (b.x > b.z) return;
+                into = glm::vec4(glm::min(glm::vec2(into), glm::vec2(b)), glm::max(glm::vec2(into.z, into.w), glm::vec2(b.z, b.w)));
+            };
+            merge(m_shapeArea, roads); // (roads, masks, water: already their whole reach)
+            merge(m_editArea, ground); // (stamps: like brush strokes)
             m_dirty = true;
         }
     }
@@ -1509,11 +1579,17 @@ void Terrain::rebuild()
     // Only brush edits since the last rebuild: everything outside the brushed
     // area (sample tiles, LOD meshes, colliders, foliage, grass) stays.
     std::string state = editState().dump();
-    const bool editsOnly = m_data && state == m_editState && !m_editsReplaced && m_editArea.x <= m_editArea.z;
+    const bool editsOnly = m_data && state == m_editState && !m_editsReplaced && (m_editArea.x <= m_editArea.z || m_shapeArea.x <= m_shapeArea.z);
     std::shared_ptr<const TerrainData> old = m_data;
     auto fresh = generate(editsOnly);
-    // (roads that follow the ground change along their whole length under an edit)
-    const glm::vec4 area = editsOnly ? fresh->editReach(m_editArea) : m_editArea;
+    // Ground edits (brushes, stamps) reach the rivers and roads that follow
+    // the ground there along their whole length; road, mask and water changes
+    // came with their reach.
+    glm::vec4 area = m_shapeArea;
+    if (m_editArea.x <= m_editArea.z) {
+        const glm::vec4 g = editsOnly ? fresh->editReach(m_editArea) : m_editArea;
+        area = area.x <= area.z ? glm::vec4(glm::min(glm::vec2(area), glm::vec2(g)), glm::max(glm::vec2(area.z, area.w), glm::vec2(g.z, g.w))) : g;
+    }
     if (editsOnly) fresh->adoptTiles(*old, area);
     {
         std::lock_guard lock(m_mutex);
@@ -1537,7 +1613,7 @@ void Terrain::rebuild()
     ++m_version;
     m_changes.push_back({m_version, editsOnly, area});
     if (m_changes.size() > 64) m_changes.erase(m_changes.begin());
-    m_editArea = glm::vec4(1e30f, 1e30f, -1e30f, -1e30f);
+    m_editArea = m_shapeArea = glm::vec4(1e30f, 1e30f, -1e30f, -1e30f);
     m_editsReplaced = false;
     if (!m_started) return;
     fillFarColor(rockMaterial); // (the LOD meshes read the look, rock included)

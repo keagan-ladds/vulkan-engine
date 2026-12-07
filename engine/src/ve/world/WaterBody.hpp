@@ -135,6 +135,10 @@ struct RiverProfileView {
 /// @param deepCut ground this far above the water (m) or more counts as a deep cut
 RiverProfileView riverProfileView(const TerrainData& td, uint64_t riverId, float deepCut = 4.0f);
 
+/// Removes the WaterLook fields (colours, foam, ripples: drawing only) from a
+/// River's or Lake's serialized fields, leaving what shapes the terrain.
+void eraseWaterLookFields(Json& fields);
+
 /// Registers River and Lake with reflection (the Engine does at startup).
 void registerWaterBodyTypes(TypeRegistry& r);
 

@@ -105,6 +105,24 @@ void buildRiver(Chunks& chunks, const TerrainData& td, size_t i, const WaterDeta
     const float mouthFade = fadeInto(links.mouthRiver, links.mouthLake, path->samples().back().position, seaMouth);
     const float sourceFade = fadeInto(links.sourceRiver, links.sourceLake, path->samples().front().position, false);
 
+    // How far p is inside the water at the other end of a link (m; < 0 outside).
+    auto insideOf = [&](int river, int lake, glm::vec2 p) -> float {
+        if (lake >= 0) {
+            const float shore = td.lakeShore(size_t(lake), p);
+            return shore < -1e29f ? -100.0f : shore;
+        }
+        if (river >= 0)
+            if (const SplinePath* pp = td.riverPath(size_t(river)); pp && !pp->empty()) {
+                const SplinePath::Closest c = pp->closest({p.x, 0.0f, p.y}, 1e4f, true);
+                return td.riverHalfWidth(size_t(river), c.distance, c.side) - c.separation;
+            }
+        return -100.0f; // (the sea: only the fade along the length)
+    };
+    // Where that applies (from the end, m) and over how far it fades (m).
+    const float mouthReach = mouthFade + 2.0f * ownHalf + 2.0f * overlap + 8.0f, sourceReach = sourceFade + 2.0f * ownHalf + 2.0f * overlap + 8.0f;
+    const float mouthBlend = std::clamp(2.0f * ownHalf, 2.0f, std::max(mouthFade, 2.0f));
+    const float sourceBlend = std::clamp(2.0f * ownHalf, 2.0f, std::max(sourceFade, 2.0f));
+
     // Foam where other rivers meet this one.
     std::vector<FoamSpot> foam;
     for (size_t j = 0; j < td.riverCount(); ++j) {
@@ -192,6 +210,7 @@ void buildRiver(Chunks& chunks, const TerrainData& td, size_t i, const WaterDeta
         float fade = 1.0f;
         if (mouthFade > 0.0f) fade = std::min(fade, smooth01(0.0f, mouthFade, len - d));
         if (sourceFade > 0.0f) fade = std::min(fade, smooth01(0.0f, sourceFade, d));
+        const bool nearMouth = mouthFade > 0.0f && len - d < mouthReach, nearSource = sourceFade > 0.0f && d < sourceReach;
         for (int j = 0; j < m; ++j) {
             const float a = float(j) / float(m - 1);
             const float off = -offL + (offL + offR) * a;
@@ -201,12 +220,19 @@ void buildRiver(Chunks& chunks, const TerrainData& td, size_t i, const WaterDeta
             const glm::vec2 flow = dir * speed * (0.2f + 0.8f * (1.0f - u * u));
             float turb = rapids;
             for (const FoamSpot& f : foam) turb = std::max(turb, 1.0f - glm::length(p - f.p) / f.radius);
+            // Over the other water it ends in (or leaves), fade by how far
+            // inside it the vertex is, the ribbon's edges (past its own water
+            // line) sooner: the two surfaces meet flat, without a seam.
+            float alpha = fade;
+            const float pastEdge = std::max(0.0f, std::abs(off) - half);
+            if (nearMouth) alpha = std::min(alpha, 1.0f - smooth01(-0.5f, mouthBlend, insideOf(links.mouthRiver, links.mouthLake, p) + 3.0f * pastEdge));
+            if (nearSource) alpha = std::min(alpha, 1.0f - smooth01(-0.5f, sourceBlend, insideOf(links.sourceRiver, links.sourceLake, p) + 3.0f * pastEdge));
             Vertex& v = sections[k * size_t(m) + size_t(j)];
             v.position = {p.x, surface, p.y};
             v.normal = {0.0f, 1.0f, 0.0f};
             v.uv = {a, d};
             v.tangent = {flow.x, 0.0f, flow.y, phase};
-            v.color = {std::clamp(turb, 0.0f, 1.0f), std::clamp((half - std::abs(off)) / half, 0.0f, 1.0f), 1.0f, fade};
+            v.color = {std::clamp(turb, 0.0f, 1.0f), std::clamp((half - std::abs(off)) / half, 0.0f, 1.0f), 1.0f, alpha};
         }
     }
 
@@ -272,11 +298,23 @@ void buildLake(Chunks& chunks, const TerrainData& td, size_t i, float cell, floa
         verts.emplace(std::make_pair(ci, g), index);
         return index;
     };
+    // Also every cell the shoreline passes within `reach` of: then a sector
+    // has the lake at every level or at none (the cells of a sector cover it
+    // whatever their size), even where a coarse cell's corners miss a bulge.
+    std::vector<uint8_t> nearShore(size_t(w) * size_t(h), 0);
+    const float reach = overlap + 2.0f;
+    for (const auto& smp : path->samples()) {
+        const glm::vec2 q(smp.position.x, smp.position.z);
+        const int x0 = std::max(0, int(std::floor((q.x - reach - lo.x) / cell))), x1 = std::min(w - 1, int(std::floor((q.x + reach - lo.x) / cell)));
+        const int z0 = std::max(0, int(std::floor((q.y - reach - lo.y) / cell))), z1 = std::min(h - 1, int(std::floor((q.y + reach - lo.y) / cell)));
+        for (int z = z0; z <= z1; ++z)
+            for (int x = x0; x <= x1; ++x) nearShore[size_t(z) * size_t(w) + size_t(x)] = 1;
+    }
     for (int z = 0; z < h; ++z)
         for (int x = 0; x < w; ++x) {
             const size_t g = size_t(z) * size_t(w + 1) + size_t(x);
             const float s = std::max({shore[g], shore[g + 1], shore[g + size_t(w) + 1], shore[g + size_t(w) + 2]});
-            if (s <= -overlap) continue;
+            if (s <= -overlap && !nearShore[size_t(z) * size_t(w) + size_t(x)]) continue;
             const size_t ci = chunks.get(id, chunks.sectorOf(lo + (glm::vec2(float(x), float(z)) + 0.5f) * cell));
             const uint32_t p00 = vertex(ci, x, z), p10 = vertex(ci, x + 1, z), p01 = vertex(ci, x, z + 1), p11 = vertex(ci, x + 1, z + 1);
             auto& idx = chunks.out[ci].data.indices;

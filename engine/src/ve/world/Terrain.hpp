@@ -885,7 +885,15 @@ private:
     /// Compares the scene's stamps, road splines and sub-biome masks with the
     /// last look: true (and the area to update) if any was added, edited, moved
     /// or removed. (Each is local: only that area is rebuilt, like a brush stroke.)
-    bool roadsChanged(glm::vec4& area);
+    /// Which roads, masks, stamps and water bodies changed since the last
+    /// call: `area` gets the land roads, masks and water re-shape (with their
+    /// reach), `ground` the land stamps re-shape (the rebuild grows it by what
+    /// follows the ground there). True if anything changed.
+    bool roadsChanged(glm::vec4& area, glm::vec4& ground);
+    /// Each River's id -> the water bodies (River / Lake ids) its surface
+    /// depends on: what its mouth flows into and its source leaves (named,
+    /// else as the current snapshot found them).
+    std::unordered_map<uint64_t, std::vector<uint64_t>> waterParents() const;
     Json editState() const; ///< own fields + position + stamps: rebuild when it changes
     void rebuild();         ///< new data snapshot; meshes and colliders follow
     void updateMaterials(); ///< one material per LOD level (morph range), sharing the look
@@ -929,7 +937,8 @@ private:
     TerrainEdits m_edits;
     uint64_t m_editsVersion = 0;
     bool m_editsReplaced = false; ///< loaded / cleared / undone: rebuild everything
-    glm::vec4 m_editArea{1e30f, 1e30f, -1e30f, -1e30f}; ///< brushed since the last rebuild
+    glm::vec4 m_editArea{1e30f, 1e30f, -1e30f, -1e30f}; ///< brushed (or stamps moved) since the last rebuild: grown by editReach
+    glm::vec4 m_shapeArea{1e30f, 1e30f, -1e30f, -1e30f}; ///< re-shaped by roads, masks, water since the last rebuild (reach included)
     /// Road splines and masks as last seen: object / component id -> (state, bounds).
     std::unordered_map<uint64_t, std::pair<std::string, glm::vec4>> m_roads;
     struct Change {

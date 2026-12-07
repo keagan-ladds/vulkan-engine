@@ -143,6 +143,14 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   `WaterSample` (wet, surface, depth, flow, shore distance, body) for rivers,
   lakes and the sea (`waterLevel`). Water bodies are cooked-sector sources.
   Not drawn yet (phase 3).
+- **Water edits are local** (docs/11-rivers.md, phase 5 fixes). Changing a
+  river or lake rebuilds and re-cooks the land of that body, the rivers that
+  depend on it and the roads across those, not of every water body (and
+  every river near any of them); look fields re-shape nothing. Rivers meet
+  the water they join flat (the surface takes the other's height once
+  inside it) and fade out by how far inside it they are: no seam. Savanna's
+  sea plane is replaced by a swamp Lake (`carve` off). New:
+  `eraseWaterLookFields`.
 - **River editing tools** (docs/11-rivers.md, phase 5; docs/05-editor.md
   "Rivers and lakes"). Dragging a river's first or last point onto other
   water snaps it there and sets the new `River::branchesFrom` /

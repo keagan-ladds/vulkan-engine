@@ -211,7 +211,9 @@ Lake / Pond / Swamp.
   biome on its banks and bed, reeds through the shallows, and dark, slow,
   still-water shading.
 - The global `Terrain::waterLevel` and the `vfx::Water` plane stay as the sea
-  (or a world-wide water table) and keep working as they do now.
+  (or a world-wide water table) and keep working as they do now. The plane
+  shows through any lake or river carved below it, so a level whose "sea" is
+  really low ground (Savanna's swamp) uses a Lake with `carve` off instead.
 
 ### 4.6 Where it lives
 
@@ -715,6 +717,23 @@ with docs, CHANGELOG and an autotest.
    there is no separate "Water tool": the other bodies show while editing a
    river or lake's points. **Not yet:** the simulation window and disturbers
    in F1 > Water (phase 6), dragging a whole river's surface (only locks).
+   **Fixed after review (2026-12):** (1) Savanna's 4 km sea plane at y = 0
+   showed through the hippo pool (its bed goes below 0): it is replaced by
+   "Swamp water", a Lake with `carve` off at level 0 over the swamp basin.
+   Lake chunks now also take every cell the shoreline passes near, so a
+   ragged shore gives the same chunks at every level. (2) Joins: a river's
+   surface takes the other water's height from where it enters it (the ease
+   ends there, not at the other's centre line), and its ribbon fades by how
+   far inside the other water each vertex is, the edges past its own water
+   line sooner: no seam or raised edge over the parent. (3) Editing water
+   rebuilt (and re-cooked) the land of every water body and every road
+   crossing any of them, and `editReach` then grew it by every river:
+   most of Savanna. Now a change reaches the body, the rivers depending on it
+   (`Terrain::waterParents`: joins named or found), and the roads crossing
+   those; only brush strokes and stamps go through `editReach`; each body's
+   cook hash covers its own shape (not its look) and its parents'. Editing
+   the kopje stream rebuilds 137 x 185 m (was 393 x 583 m, the swamp river's
+   box and more).
 6. **Interaction foundations.** `WaterDisturber`, the ripple and foam
    simulation pass, near-shader hookup, `splash()`, `Buoyancy`, enter / leave
    events. Savanna: the player wading leaves ripples and foam, the truck
