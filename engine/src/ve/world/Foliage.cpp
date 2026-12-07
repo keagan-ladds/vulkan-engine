@@ -1506,7 +1506,7 @@ void FoliageSystem::updateCooking(float dt)
 
 std::optional<FoliageInstanceInfo> FoliageSystem::instance(FoliageInstanceId id) const
 {
-    Instance inst;
+    Instance inst{};
     if (!id.valid() || id.layer >= m_layers.size()) return std::nullopt;
     if (isAddition(id) ? !addedInstance(id, &inst) : (m_removed.count(id.packed()) || !makeInstance(id.layer, id.gx, id.gz, &inst)))
         return std::nullopt;
