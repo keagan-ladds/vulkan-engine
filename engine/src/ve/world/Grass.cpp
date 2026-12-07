@@ -207,6 +207,7 @@ void GrassPass::setup(RenderGraph&)
         sd.fragment = !src.fragmentShader.empty() ? src.fragmentShader : lod.cards ? "grass_card.frag" : "grass_field.frag";
         sd.cull = CullMode::None;
         sd.castShadows = d.castShadows;
+        sd.rayTracing = RayTracedSurface::None; // generated in the vertex shader: cascades only
         sd.shadowVertex = "grass_shadow.vert";
         sd.shadowFragment = lod.cards ? "grass_card_shadow.frag" : ""; // blades: depth only
         // Share shaders between LODs that use the same programs.

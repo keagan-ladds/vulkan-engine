@@ -90,6 +90,31 @@ struct RendererSettings {
     // --- GPU skinning (SkinnedMeshRenderer) ---
     uint32_t maxSkinnedVertices = 262144; ///< rest + output vertices of all skinned meshes (64 B each, twice)
     uint32_t maxSkinJoints = 8192;        ///< joint matrices per frame (64 B each, per frame in flight)
+    // --- Hardware ray tracing (RayTracingSystem; needs DeviceFeatures::rayTracing) ---
+    /// Keep the scene's acceleration structures up to date every frame so
+    /// shaders can trace rays against it (ray-traced shadows here; RT
+    /// reflections and GI in the effects module). Ignored on GPUs without
+    /// ray tracing (everything falls back to the rasterised techniques).
+    /// Env: VE_RAY_TRACING=0 doesn't even enable it on the device.
+    bool rayTracing = true;
+    /// Directional (sun / moon) shadows traced against the scene instead of
+    /// read from the cascades: exact at any distance, no acne or peter-panning,
+    /// soft with distance (sunAngularDiameter). The cascades then only hold
+    /// what isn't in the acceleration structure (grass, ShadowCasters).
+    bool rayTracedShadows = true;
+    /// Apparent size of the sun in degrees (0.53 = the real one): ray-traced
+    /// shadows get penumbrae that grow with distance from the caster. Jittered
+    /// per frame, so wider values need temporal AA to look smooth; 0 = hard.
+    float sunAngularDiameter = 0.53f;
+    /// Instances (InstanceGroup) further than this from the camera (m) are left
+    /// out of the acceleration structure; MeshRenderers and terrain always go in.
+    float rayTracingDistance = 800.0f;
+    /// Instances use this many LODs coarser than the camera sees in the
+    /// acceleration structure (secondary rays don't need full detail).
+    uint32_t rayTracingLodBias = 1;
+    /// Triangles of new meshes built into BLASes per frame at most (spreads the
+    /// cost of streaming; loading screens build everything at once).
+    uint32_t rayTracingBuildBudget = 2000000;
 };
 
 } // namespace ve

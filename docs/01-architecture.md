@@ -387,6 +387,7 @@ Default pass list:
 | Stage (order) | Pass | Module |
 |---|---|---|
 | Shadow (-100) | `InstanceCullPass` (upload changed instances, GPU culling → indirect commands) | engine |
+| Shadow (-50) | `RayTracingPass` (ray tracing GPUs: BLAS builds / refits, instance-group TLAS instances, TLAS build; §5.6b) | engine |
 | Shadow | `ShadowPass` (cascades + point cubes; instanced draws in cascades) | engine |
 | Opaque | `OpaquePass` (clears, draws Opaque/AlphaTest queues) | engine |
 | Opaque (10) | `GrassPass` *(per grass layer, added by the game)*: GPU-placed clumps per visible tile | engine (world) |
@@ -470,6 +471,57 @@ uploads), and only dirty material slots are copied (D25).
   to 9 taps).
 - Everything is configurable via `RendererSettings` (counts, cascade count,
   resolutions, split lambda, biases, max shadow distance).
+
+### 5.6b Hardware ray tracing (`render/RayTracing`)
+
+On GPUs with `VK_KHR_acceleration_structure` + `VK_KHR_ray_query`
+(`DeviceFeatures::rayTracing`; `VE_RAY_TRACING=0` turns it off at device
+creation) the frame is still rasterised, and shaders trace rays with ray
+queries where that beats a screen-space or shadow-map approximation. Every
+effect keeps its rasterised path for other GPUs and for
+`RendererSettings::rayTracing = false`.
+
+- **The scene**, rebuilt every frame by `RayTracingSystem` (prepared on the CPU
+  after the instances, recorded by `RayTracingPass` after skinning and
+  instance culling):
+  - one BLAS per `Mesh` (each submesh a geometry), built the first time it's
+    drawn under a per-frame triangle budget (`rayTracingBuildBudget`; no
+    budget on loading screens), then compacted. Freed with the mesh, or after
+    ~10 s unused (terrain nodes come and go). Skinned meshes
+    (`DrawItem::deforming`) get one per frame in flight, refitted every frame;
+  - a TLAS per frame in flight. Instance groups are expanded on the GPU
+    (`rt_instances.comp`): every instance gets the LOD the camera would use
+    plus `rayTracingLodBias`, moved to the nearest LOD that has a BLAS
+    (impostors have none), and is dropped beyond `rayTracingDistance`. Traced
+    groups are packed one after another (only they take TLAS slots). Other
+    `MeshRenderer`s (terrain nodes, skinned meshes, props) are written by the CPU;
+  - `GpuRtGeometry` records (set 0 binding 16; the TLAS is binding 15, both
+    only in the layout on ray tracing GPUs): vertex / index addresses and
+    material per submesh, for alpha tests and hit shading. Instance masks:
+    bit 0 casts shadows, bit 1 seen by reflection / GI rays.
+- **Materials** say how rays see them with `ShaderDesc::rayTracing`
+  (`RayTracedSurface`): `Standard` (the StandardMaterial layout: albedo,
+  alpha cutoff, emissive), `Constant` (`rayTracingAlbedo`; terrain) or `None`
+  (left out: grass, impostors; transparent queues are always left out).
+- **Shader variants:** a shader source containing the marker
+  `@ve-ray-tracing` is also compiled with `-DVE_RAY_TRACING` to
+  `name.rt.spv` (`cmake/Shaders.cmake`), and `Renderer::findShader` prefers
+  that variant on ray tracing GPUs. In it, `veDirectionalShadow`
+  (`ve_lighting.glsl`) multiplies the cascades by a shadow ray
+  (`ve_raytracing.glsl`: jittered across the sun's disc,
+  `sunAngularDiameter`, for soft penumbrae that temporal AA averages).
+- **Ray-traced sun shadows** (`rayTracedShadows`): the cascades then hold only
+  what rays can't see (`RayTracedSurface::None` materials, grass, groups or
+  meshes whose BLAS is still being built), so they're cheaper, and everything
+  else gets exact contact-hardening shadows at any distance up to
+  `rayTracingDistance`. Point lights keep their cube maps.
+- **Ray-traced GI and reflections:** `vfx::ScreenSpaceGIPass` /
+  `ScreenSpaceReflectionsPass` trace `rt_gi.frag` / `rt_reflections.frag`
+  (§10) instead of marching the depth buffer.
+- Cost (RTX 5070 Ti Laptop, Savanna camp, 117k instances, ~28k traced):
+  `RayTracingPass` 0.25 ms; shadows 0.9 → 0.55 ms (fewer cascade casters);
+  GI and reflections cost the same as their screen-space versions. Total
+  GPU time equals the rasterised path.
 
 ### 5.7 GPU-driven instancing
 
@@ -1264,6 +1316,16 @@ Optional add-ons built only on public engine APIs:
     weighted by Fresnel, edge/distance/roughness fades and back-face rejection.
     Transparent geometry and particles are not in SceneColor yet, so they are
     not reflected.
+  - **With hardware ray tracing** (§5.6b; `rayTracing`, on by default) both
+    trace rays against the whole scene instead of the depth buffer
+    (`rt_gi.frag`, `rt_reflections.frag`; the accumulation and apply passes
+    are shared). Off-screen and hidden geometry occludes, bounces and
+    reflects. Hits on screen whose depth agrees reuse the lit SceneColor; others are shaded
+    from their material (`rt_effects.glsl`: sun with a shadow ray, ambient,
+    emissive). GI: `rtRays` cosine rays per pixel, bounce gathered up to
+    `rayLength`; reflections: one GGX-sampled ray per pixel up to
+    `rtMaxDistance`, glossy lobes averaged over frames. Switching between
+    rays and marching drops the history.
   - `DepthOfFieldPass`: thin-lens CoC = `aperture · |1/focus − 1/depth|`
     (outside a sharp `focusRange`), with auto focus from centre-screen depth.
     Half-res prep packs colour + linear depth; a golden-angle gather where

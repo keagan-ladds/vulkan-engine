@@ -12,6 +12,9 @@
 #define VE_LIGHTING_GLSL
 
 #include "ve.glsl"
+#ifdef VE_RAY_TRACING
+#include "ve_raytracing.glsl"
+#endif
 
 struct VeSurface {
     vec3 position;  // world
@@ -89,8 +92,9 @@ float veSampleCascade(VeDirectionalLight L, int c, vec3 P, vec3 N)
     return sum / 9.0;
 }
 
-// Visibility (0 = fully shadowed, 1 = lit) of directional light `i`.
-float veDirectionalShadow(uint i, vec3 P, vec3 N, float viewDepth)
+// Visibility (0 = fully shadowed, 1 = lit) of directional light `i` from its
+// shadow cascades.
+float veCascadedShadow(uint i, vec3 P, vec3 N, float viewDepth)
 {
     VeDirectionalLight L = lights.directional[i];
     if (L.shadow.x < 0) return 1.0;
@@ -113,6 +117,22 @@ float veDirectionalShadow(uint i, vec3 P, vec3 N, float viewDepth)
     float last = L.cascadeSplits[L.shadow.y - 1];
     float fade = clamp((last - viewDepth) / (last * 0.1), 0.0, 1.0);
     return mix(1.0, shadow, fade);
+}
+
+// Visibility (0 = fully shadowed, 1 = lit) of directional light `i`. In a
+// shader's ray-tracing variant (VE_RAY_TRACING) with ray-traced shadows on, a
+// ray towards the light; the cascades then only hold what isn't in the
+// acceleration structure (grass), so both are combined.
+float veDirectionalShadow(uint i, vec3 P, vec3 N, float viewDepth)
+{
+#ifdef VE_RAY_TRACING
+    if (frame.rayTracing.z > 0.5 && lights.directional[i].shadow.x >= 0) {
+        float raster = veCascadedShadow(i, P, N, viewDepth);
+        if (raster <= 0.0) return 0.0;
+        return raster * veRtDirectionalShadow(i, P, N, viewDepth);
+    }
+#endif
+    return veCascadedShadow(i, P, N, viewDepth);
 }
 
 // Visibility of point light `i`.
@@ -222,6 +242,17 @@ float veGroundBounceVisibility(VeSurface s)
     vec3 centre = s.position + vec3(0.0, 1.5, 0.0) + (len > 1e-3 ? vec3(dir.x, 0.0, dir.y) * 2.5 : vec3(0.0));
     // Ring taps at 45 degrees to the normal: two nearer the surface, two further out.
     const vec2 ring[4] = vec2[](vec2(1.06, 1.06), vec2(1.06, -1.06), vec2(-1.06, 1.06), vec2(-1.06, -1.06));
+#if defined(VE_RAY_TRACING) && defined(VE_FRAGMENT_STAGE)
+    // Ray traced: one tap per pixel and frame (a different one each frame and
+    // across neighbouring pixels; temporal AA averages them) instead of four rays.
+    if (frame.rayTracing.z > 0.5) {
+        int k = int(fract(veInterleavedGradientNoise(gl_FragCoord.xy) + frame.time.z * 0.25) * 4.0) & 3;
+        vec2 o = dir * ring[k].x + side * ring[k].y;
+        vec3 p = centre + vec3(o.x, 0.0, o.y);
+        float viewDepth = dot(p - frame.cameraPosition.xyz, frame.cameraForward.xyz);
+        return veDirectionalShadow(0u, p, vec3(0.0, 1.0, 0.0), viewDepth);
+    }
+#endif
     float sum = 0.0;
     for (int k = 0; k < 4; ++k) {
         vec2 o = dir * ring[k].x + side * ring[k].y;

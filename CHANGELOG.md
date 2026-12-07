@@ -123,6 +123,24 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **Hardware ray tracing** (GPUs with `VK_KHR_ray_query`; everything else
+  keeps the rasterised path). `Renderer::rayTracing()` (`RayTracingSystem`)
+  keeps the scene in acceleration structures every frame: meshes, terrain,
+  skinned characters and instance groups (with their own LOD). On by default
+  (`RendererSettings::rayTracing`, F1 > Ray tracing; `VE_RAY_TRACING=0` at
+  startup):
+  - ray-traced sun shadows (`rayTracedShadows`, `sunAngularDiameter` for soft
+    penumbrae): exact at any distance, cascades only for what rays can't see;
+  - `vfx::ScreenSpaceGIPass` and `ScreenSpaceReflectionsPass` trace rays
+    against the whole scene (`rayTracing = false` keeps screen space): GI,
+    AO and reflections from off-screen and hidden geometry.
+  Materials say how rays see them with `ShaderDesc::rayTracing`
+  (`RayTracedSurface::Standard` / `Constant` / `None`); a custom shader
+  receives traced shadows if its source has the `@ve-ray-tracing` marker
+  (docs/03-conventions.md, "Ray tracing"). Vertex and index buffers get
+  device addresses on ray tracing GPUs. Sandbox: `SAVANNA_RT`,
+  `SAVANNA_RT_SHADOWS`, `SAVANNA_RT_FX`, `SAVANNA_RT_LOD_BIAS`,
+  `SAVANNA_SUN_SIZE`; the autotest checks it.
 - **Big worlds in the editor** (world cooking phase 8):
   `WorldStreamer::sectorFolder` keeps streamed objects in one scene file
   per 256 m sector, read only when a focus comes near; the editor's Edit

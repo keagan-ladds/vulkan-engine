@@ -51,6 +51,21 @@ enum class RenderQueue : int {
 /// The kinds of pass a mesh shader has a pipeline for.
 enum class PassKind : uint32_t { Forward, ShadowDirectional, ShadowPoint, Count };
 
+/// How geometry drawn with a shader appears to hardware ray tracing (shadow,
+/// reflection and GI rays; see render/RayTracing.hpp).
+enum class RayTracedSurface : uint32_t {
+    /// In the acceleration structure; hit shading reads the material with the
+    /// StandardMaterial parameter layout (base colour x albedo texture, alpha
+    /// cutoff, emissive). Right for standard.frag and shaders that keep its layout.
+    Standard,
+    /// In the acceleration structure, opaque, with ShaderDesc::rayTracingAlbedo
+    /// as its colour (custom parameter layouts, e.g. terrain).
+    Constant,
+    /// Left out: never hit by rays (impostors, water, swaying grass cards).
+    /// Its directional shadows still come from the cascades.
+    None,
+};
+
 /// What a Shader is made of: its GLSL programs (SPIR-V names) and fixed pipeline state.
 struct ShaderDesc {
     std::string name = "unnamed";  ///< Shown in logs and compile events ("water").
@@ -69,6 +84,10 @@ struct ShaderDesc {
     bool castShadows = true;  ///< Draw into shadow maps.
     bool wireframe = false;  ///< Draw as lines (debug; needs fillModeNonSolid).
     RenderQueue queue = RenderQueue::Opaque;  ///< When it's drawn (see RenderQueue).
+    /// How rays see this geometry (transparent shaders are always left out).
+    RayTracedSurface rayTracing = RayTracedSurface::Standard;
+    /// RayTracedSurface::Constant: the surface's linear albedo at ray hits.
+    glm::vec3 rayTracingAlbedo{0.5f};
 };
 
 /// A shader: programs + pipeline state (ShaderDesc), shared by many materials.

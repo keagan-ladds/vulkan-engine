@@ -53,6 +53,7 @@ layout(set = 0, binding = 0, std140) uniform VeFrameGlobals {
     vec4 globalParams[8];
     vec4 jitter;           // xy = how far the sub-pixel camera jitter moved the image, in UV units (TAA, photo mode)
     vec4 grassBenders[VE_MAX_GRASS_BENDERS]; // xyz = position (feet), w = radius (0 = unused)
+    vec4 rayTracing;       // x = tan(sun angular radius), y = ray origin offset (m), z = 1: ray-traced dir shadows, w = 1: TLAS valid
 } frame;
 
 struct VeDirectionalLight {

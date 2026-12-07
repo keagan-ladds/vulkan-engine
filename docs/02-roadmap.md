@@ -438,6 +438,8 @@ Ordered roughly by how much they'll bite while building a game.
 - [x] Multithreaded scene gathering / command recording: draw items built and culled in chunks on the job pool; shadow views recorded in parallel into secondary command buffers (`RendererSettings::parallelRecording`). Other passes still record on the main thread (they're cheap); measure on a real GPU before going further
 - [x] Procedural fire (effects: `vfx::Fire` + `FirePass`; noise flames, coal bed, flicker for lights). Savanna: campfire and torches use it
 - [x] Heat haze above fires (`Fire::haze`: copy of the screen around the fires, noise offsets, depth-aware)
+- [x] Hardware ray tracing (ray queries, GPUs that have it): per-mesh BLASes (compacted, evicted when unused; skinned meshes refitted), TLAS per frame with instance groups expanded on the GPU, ray-traced sun shadows, ray-traced GI + AO and reflections in the SSGI / SSR passes; same GPU time as the rasterised path on an RTX 5070 Ti Laptop
+- Later (ray tracing): ray-traced point-light shadows, DLSS Ray Reconstruction as the denoiser, translucent shadows (leaves), per-instance ray tracing opt-out
 
 ### F4 — Building & gameplay systems
 Engine provides mechanisms, the game (Savanna here) the rules and content.

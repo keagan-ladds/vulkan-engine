@@ -1,4 +1,5 @@
 #version 460
+// @ve-ray-tracing (also built with ray-traced directional shadows: cmake/Shaders.cmake)
 // Water (transparent queue). Shows several engine features at once:
 //  - reads SceneDepth (frame.builtinTextures.x) to know how deep the water is
 //    -> clear shallows, murky depths, foam on the shore

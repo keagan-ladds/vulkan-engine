@@ -121,6 +121,7 @@ public:
 
 private:
     friend class InstanceSystem;
+    friend class RayTracingSystem; // reads the instance range and bounds
     InstanceGroup(InstanceSystem& system, InstanceGroupDesc desc, uint32_t capacity, uint32_t firstInstance);
     void markDirty(uint32_t slot);
 
@@ -134,6 +135,7 @@ private:
     std::vector<Handle> m_freeHandles;
     uint32_t m_dirtyBegin = 0, m_dirtyEnd = 0; ///< slots to upload
     glm::vec4 m_localSphere{0.0f};
+    bool m_inRayTracing = false; ///< in this frame's TLAS (a BLAS of one of its LODs is built; RayTracingSystem)
     AABB m_bounds;
     bool m_hasBounds = false;
     bool m_hidden = false;
@@ -199,6 +201,9 @@ public:
     /// Requests the pipelines its batches need for `kind` (main thread, before
     /// recording batches on workers: they only look pipelines up).
     void requestPipelines(PassKind kind);
+    /// Ray-traced directional shadows this frame: the cascades then skip
+    /// batches of groups that rays see (RayTracingSystem traces them instead).
+    void setRayTracedShadows(bool on) { m_rayTracedShadows = on; }
     /// Whether there are no groups.
     bool empty() const { return m_groups.empty(); }
 
@@ -217,6 +222,7 @@ public:
     void release(InstanceGroup* group);
 
 private:
+    friend class RayTracingSystem; // walks the groups
     struct Batch {
         InstanceGroup* group;
         uint32_t lod;
@@ -224,6 +230,7 @@ private:
         uint32_t firstIndex, indexCount;
         Material* material;
         uint32_t visibleOffset; ///< within a view's region of the visible buffer
+        bool rayTraced = false; ///< its group can be ray traced (a traceable LOD); whether it is this frame: group->m_inRayTracing
     };
     struct Slot {
         Buffer groups;   ///< GpuInstanceGroup[]
@@ -274,6 +281,7 @@ private:
     float m_lodScale = 1.0f;
     std::array<uint32_t, kHiZLevels> m_hiz{};
     bool m_hizValid = false;
+    bool m_rayTracedShadows = false;
     bool m_layoutDirty = true;
     PipelineHandle m_cullPipeline;
     InstanceStats m_stats;

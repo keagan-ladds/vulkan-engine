@@ -433,6 +433,38 @@ need opaque shaders to write the thin G-buffer (see the custom-material recipe).
 SSR reflects only smooth surfaces (`maxRoughness`), so lower a material's
 roughness (e.g. wet terrain) to make it reflective.
 
+On GPUs with hardware ray tracing both trace rays against the whole scene
+(off-screen things reflect and occlude too); `pass.rayTracing = false` keeps
+the screen-space version.
+
+### Ray tracing (GPUs that have it)
+
+Nothing to do for the common case: StandardMaterial shaders, terrain and
+instance groups are in the ray tracing scene, sun shadows are traced and
+SSGI / SSR trace rays. `RendererSettings::rayTracing` (all of it) and
+`rayTracedShadows` switch it at runtime (F1 > Ray tracing has both, plus
+stats); `Renderer::rayTracing().supported()` says whether the GPU can.
+
+- **Custom shaders:** say how rays see the material, in its `ShaderDesc`:
+  ```cpp
+  desc.rayTracing = ve::RayTracedSurface::Standard; // StandardMaterial params/texture layout (default)
+  desc.rayTracing = ve::RayTracedSurface::Constant; // a flat colour:
+  desc.rayTracingAlbedo = {0.3f, 0.25f, 0.17f};
+  desc.rayTracing = ve::RayTracedSurface::None;     // invisible to rays (it keeps shadow-map shadows)
+  ```
+  A surface whose shape doesn't come from its mesh (vertex-shader wind, GPU
+  grass) should be `None`: rays would see the undeformed mesh.
+- **Receiving ray-traced shadows:** a fragment shader that calls
+  `veDirectionalShadow` (directly or via `veShadeStandard`) gets them if its
+  source contains the marker `@ve-ray-tracing` in a comment (the build then
+  also makes `name.rt.spv`). Re-run CMake after adding the marker.
+- **Tracing rays yourself:** in a shader built for ray tracing GPUs only (like
+  `rt_gi.frag`), `#include "ve_raytracing.glsl"`: `veRtVisible(origin, dir,
+  tMax)` for shadow rays, `veRtTrace(origin, dir, tMax, VE_RT_MASK_VISIBLE,
+  hit)` for the closest hit (position, normal, albedo, emissive),
+  `veRtShadeHit(hit)` for its light. Create such a pipeline only when
+  `supported()`.
+
 ### Add a custom (non-full-screen) render pass
 
 Derive from `ve::RenderPass`. In `declare()` list every texture you touch with

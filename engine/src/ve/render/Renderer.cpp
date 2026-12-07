@@ -106,6 +106,9 @@ void Renderer::init(Window& window, const RendererSettings& settings, bool valid
                           {m_skinning->matrixBuffer(slot), 0, VK_WHOLE_SIZE},
                           {m_skinning->outputBuffer(), 0, VK_WHOLE_SIZE}});
     }
+    m_rayTracing = std::make_unique<RayTracingSystem>();
+    m_rayTracing->init(*this);
+    for (uint32_t slot = 0; slot < Device::kFramesInFlight; ++slot) m_rayTracing->writeDescriptors(m_slots[slot].set, slot);
     createDefaultPasses();
     m_hotReload = std::make_unique<ShaderHotReload>(m_shaderDirs);
     m_hotReload->onCompile = [this](const std::string& name, bool started, bool ok, float ms, const std::string& output) {
@@ -131,6 +134,7 @@ void Renderer::shutdown()
     m_decals.clear();        // (their textures)
     if (m_instances) m_instances->shutdown();
     if (m_skinning) m_skinning->shutdown();
+    if (m_rayTracing) m_rayTracing->shutdown();
     m_fallbackMaterial.reset();
     m_builtinShaders = {};
     m_white.reset();
@@ -168,7 +172,7 @@ void Renderer::createGlobalLayout()
     VkDevice dev = m_device.handle();
 
     // set 0: per-frame data shared by every shader (see ve.glsl).
-    VkDescriptorSetLayoutBinding b[15]{};
+    VkDescriptorSetLayoutBinding b[17]{};
     b[0] = {0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_ALL, nullptr};
     b[1] = {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_ALL, nullptr};
     b[2] = {2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_ALL, nullptr};
@@ -180,20 +184,27 @@ void Renderer::createGlobalLayout()
     for (uint32_t i = 10; i < 14; ++i) b[i] = {i, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_ALL, nullptr};
     // Decals (DecalBuffer).
     b[14] = {14, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_ALL, nullptr};
+    // Hardware ray tracing (RayTracingSystem, ve_raytracing.glsl): the scene's
+    // TLAS and its geometry records. Only on GPUs that support it (the
+    // descriptor type needs the extension); other shaders never declare them.
+    const bool rt = m_device.features().rayTracing;
+    b[15] = {15, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1, VK_SHADER_STAGE_ALL, nullptr};
+    b[16] = {16, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_ALL, nullptr};
     VkDescriptorSetLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-    layoutInfo.bindingCount = 15;
+    layoutInfo.bindingCount = rt ? 17 : 15;
     layoutInfo.pBindings = b;
     VK_CHECK(vkCreateDescriptorSetLayout(dev, &layoutInfo, nullptr, &m_globalSetLayout));
 
     const uint32_t n = Device::kFramesInFlight;
-    VkDescriptorPoolSize sizes[3] = {
+    VkDescriptorPoolSize sizes[4] = {
         {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, n},
-        {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 12 * n},
+        {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 13 * n},
         {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2 * n},
+        {VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, n},
     };
     VkDescriptorPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     poolInfo.maxSets = n;
-    poolInfo.poolSizeCount = 3;
+    poolInfo.poolSizeCount = rt ? 4 : 3;
     poolInfo.pPoolSizes = sizes;
     VK_CHECK(vkCreateDescriptorPool(dev, &poolInfo, nullptr, &m_globalPool));
 
@@ -359,6 +370,8 @@ void Renderer::createDefaults()
     impostor.shadowFragment = "impostor_shadow.frag";
     impostor.cull = CullMode::None;
     impostor.queue = RenderQueue::AlphaTest;
+    // Rays see the tree's real mesh (another LOD), never the billboard.
+    impostor.rayTracing = RayTracedSurface::None;
     m_builtinShaders[size_t(BuiltinShader::Impostor)] = createShader(impostor);
 
     m_fallbackMaterial = createStandardMaterial();
@@ -369,6 +382,7 @@ void Renderer::createDefaultPasses()
 {
     m_graph->addPass<SkinningPass>();
     m_graph->addPass<InstanceCullPass>();
+    m_graph->addPass<RayTracingPass>();
     m_graph->addPass<ShadowPass>();
     m_graph->addPass<OpaquePass>();
     m_graph->addPass<TransparentPass>();
@@ -557,6 +571,14 @@ glm::vec4 Renderer::globalParam(uint32_t index) const
 
 std::filesystem::path Renderer::findShader(const std::string& name) const
 {
+    // GPUs with ray tracing use a shader's ray-tracing variant where there is
+    // one (`// @ve-ray-tracing` sources: cmake/Shaders.cmake).
+    if (m_device.features().rayTracing) {
+        for (const auto& dir : m_shaderDirs) {
+            auto p = dir / (name + ".rt.spv");
+            if (vfs::exists(p)) return p;
+        }
+    }
     for (const auto& dir : m_shaderDirs) {
         auto p = dir / (name + ".spv");
         if (vfs::exists(p)) return p; // (disk, or a packaged game's archive)
@@ -659,8 +681,12 @@ void Renderer::destroyPipeline(PipelineHandle& h)
     h = PipelineHandle{};
 }
 
-void Renderer::reloadShaders(const std::vector<std::string>& names)
+void Renderer::reloadShaders(const std::vector<std::string>& changed)
 {
+    // A ray-tracing variant ("standard.frag.rt") stands for its shader.
+    std::vector<std::string> names = changed;
+    for (const std::string& n : changed)
+        if (n.size() > 3 && n.compare(n.size() - 3, 3, ".rt") == 0) names.push_back(n.substr(0, n.size() - 3));
     auto has = [&](const std::string& n) { return !n.empty() && std::find(names.begin(), names.end(), n) != names.end(); };
     uint32_t rebuilt = 0;
     for (RawPipeline& raw : m_rawPipelines) {
@@ -981,6 +1007,14 @@ void Renderer::prepareFrame(Scene& scene, const Time& time, FrameSlot& slot, uin
     {
         VE_PROFILE("Instances");
         m_instances->prepare(slotIndex, m_frame); // also assigns ShadowView::cullView
+    }
+    {
+        VE_PROFILE("Ray tracing");
+        // (The pass that builds the structures must run this frame, or nothing may trace.)
+        const auto* rtPass = m_graph->findPass<RayTracingPass>();
+        m_rayTracing->prepare(m_frame, slotIndex, rtPass && rtPass->enabled); // also sets m_frame.globals.rayTracing
+        if (m_rayTracing->needsDescriptorWrite(slotIndex)) m_rayTracing->writeDescriptors(slot.set, slotIndex);
+        m_instances->setRayTracedShadows(rayTracedShadowsActive());
     }
     {
         VE_PROFILE("Pass prepare");
