@@ -443,6 +443,13 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   `TerrainBiome`, `TerrainMaterial`.
 
 ### Fixed
+- A level loaded in the editor's Edit mode (`SAVANNA_EDITOR=1`, or reopening
+  a scene) never finished loading when it had a `WorldStreamer` without sector
+  files: "Streaming the world" stayed at half (the progress stuck at ~94%), so
+  the game stayed paused and terrain edits didn't rebuild. Edit mode keeps
+  everything loaded, so the streamer now reports itself settled there. The
+  editor test checks the reopened scene finishes loading.
+- `FoliageSystem::instance`: MSVC warning C4701 (potentially uninitialised local).
 - Road surface meshes (`TerrainSpline::material`) faced down and were culled:
   only the painted biome showed. They now face up (Savanna's dirt road shows
   its surface).

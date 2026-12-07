@@ -136,6 +136,13 @@ void EditorTest::update(float)
             log("terrain rebuilt: " + std::string(t->version() > m_terrainVersion ? "yes" : "NO") + ", old " +
                 std::to_string(t->height(120, -80)) + ", new spot " + std::to_string(t->height(160, -80)));
     }
+    // The scene reopened in Edit mode must finish loading: every load task
+    // (e.g. "Streaming the world") has to settle without the game running.
+    if (m_frame == 175 && engine().loading() && ++m_reopenWait < 3000) {
+        m_frame = 174; // (again next frame)
+        return;
+    }
+    if (m_frame == 175) log(std::string("reopened scene finished loading in Edit mode: ") + (engine().loading() ? "NO" : "yes"));
     // Vegetation follows (its own throttle): moving a stamp is a local change,
     // so foliage and grass refresh the area around it in place (no new system).
     if (m_frame == 175) {

@@ -359,7 +359,13 @@ void WorldStreamer::update(float dt)
     VE_PROFILE("World streaming");
     if (!m_pendingLooks.empty()) takePendingLooks();
     if (m_listedFolder != sectorFolder) listSectorFiles(); // (changed in the inspector)
-    if (engine().editorPaused() && !streamsInEdit()) return; // Edit mode: everything stays loaded
+    if (engine().editorPaused() && !streamsInEdit()) {
+        // Edit mode: everything stays loaded, so there's nothing to wait for
+        // (a level loaded straight into the editor would otherwise hold its
+        // loading screen on "Streaming the world" forever).
+        m_settled = true;
+        return;
+    }
     m_sinceScan += dt;
     if (m_sinceScan >= 0.5f) {
         m_sinceScan = 0.0f;
