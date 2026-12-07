@@ -12,6 +12,7 @@ ScreenSpaceTracePass::~ScreenSpaceTracePass()
 {
     renderer().destroyPipeline(m_trace);
     renderer().destroyPipeline(m_apply);
+    renderer().destroyPipeline(m_rayTrace);
 }
 
 void ScreenSpaceTracePass::setup(ve::RenderGraph& g)
@@ -20,6 +21,9 @@ void ScreenSpaceTracePass::setup(ve::RenderGraph& g)
     temporal.setup(renderer(), g, m_shaders.prefix, m_scale);
     ve::Renderer& r = renderer();
     m_trace = r.createFullscreenPipeline({.fragment = m_shaders.trace, .colorFormats = {VK_FORMAT_R16G16B16A16_SFLOAT}});
+    // (Ray queries in a shader need the GPU feature even to create the module.)
+    if (!m_shaders.rayTrace.empty() && r.rayTracing().supported())
+        m_rayTrace = r.createFullscreenPipeline({.fragment = m_shaders.rayTrace, .colorFormats = {VK_FORMAT_R16G16B16A16_SFLOAT}});
     m_apply = r.createFullscreenPipeline({.fragment = m_shaders.apply,
                                           .colorFormats = {ve::Renderer::kSceneColorFormat},
                                           .blend = m_shaders.applyBlend});
@@ -42,9 +46,13 @@ void ScreenSpaceTracePass::execute(ve::RenderContext& ctx)
     const Inputs in{g.sampled(r.sceneDepth()), g.sampled(r.sceneNormal()),
                     g.sampled(r.sceneColor())};
 
-    // 1. Trace (the shaders write every pixel, so no clear).
+    // 1. Trace (the shaders write every pixel, so no clear). Switching between
+    // rays and screen-space marching drops the history (they converge differently).
+    const bool rt = rayTracing && m_rayTrace && r.rayTracing().active();
+    if (rt != m_rayTraced) temporal.invalidate();
+    m_rayTraced = rt;
     ctx.beginRendering({{m_buffer}});
-    ctx.bindPipeline(m_trace);
+    ctx.bindPipeline(rt ? m_rayTrace : m_trace);
     pushTrace(ctx, in);
     ctx.drawFullscreen();
     ctx.endRendering();

@@ -1,4 +1,5 @@
 #version 460
+// @ve-ray-tracing (also built with ray-traced directional shadows: cmake/Shaders.cmake)
 #include "ve_lighting.glsl"
 #include "vfx.glsl"
 

@@ -40,6 +40,18 @@ public:
     void onGui() override;
 };
 
+/// Hardware ray tracing: builds this frame's acceleration structures
+/// (RayTracingSystem::record) after skinning and instance culling, before
+/// anything traces rays. Does nothing on GPUs without ray tracing; disabling
+/// it turns ray tracing off (every effect falls back to its rasterised path).
+class RayTracingPass : public RenderPass {
+public:
+    RayTracingPass() : RenderPass("Ray tracing", RenderStage::Shadow, -50) { runsWhileLoading = true; } ///< (loading screens build BLASes without a budget)
+    void declare(PassBuilder&) override {}
+    void execute(RenderContext& ctx) override;
+    void onGui() override;
+};
+
 /// Renders directional cascades and point-light cube faces (caching unchanged
 /// faces). With enough to draw, the views are recorded in parallel, each into
 /// its own secondary command buffer (Renderer::parallelRecording).

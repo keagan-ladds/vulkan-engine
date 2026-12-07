@@ -8,7 +8,10 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <cstdlib>
 #include <iterator>
+#include <string>
+#include <type_traits>
 #include <vector>
 
 namespace ve {
@@ -70,11 +73,19 @@ struct FeatureChain {
     VkPhysicalDeviceFeatures2 core{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
     VkPhysicalDeviceVulkan12Features v12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
     VkPhysicalDeviceVulkan13Features v13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
+    // Ray tracing (only chained when the extensions exist: see withRayTracing).
+    VkPhysicalDeviceAccelerationStructureFeaturesKHR as{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR};
+    VkPhysicalDeviceRayQueryFeaturesKHR rq{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR};
 
     FeatureChain()
     {
         core.pNext = &v12;
         v12.pNext = &v13;
+    }
+    void withRayTracing()
+    {
+        v13.pNext = &as;
+        as.pNext = &rq;
     }
     FeatureChain(const FeatureChain&) = delete;
 };
@@ -93,6 +104,19 @@ bool supportsRequired(const FeatureChain& f)
            f.core.features.imageCubeArray && // point shadow cube arrays
            f.core.features.drawIndirectFirstInstance && // GPU-driven instancing
            f.core.features.independentBlend; // SceneColor blends while SceneNormal doesn't
+}
+
+// Extensions hardware ray tracing (ray queries) needs.
+constexpr const char* kRayTracingExtensions[] = {
+    VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME,
+    VK_KHR_RAY_QUERY_EXTENSION_NAME,
+    VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME, // required by acceleration_structure
+};
+
+bool rayTracingWanted()
+{
+    const char* v = std::getenv("VE_RAY_TRACING");
+    return !(v && std::string(v) == "0");
 }
 
 } // namespace
@@ -435,7 +459,30 @@ void Device::createLogicalDevice(const OptionalExtensions& optional)
     m_features.fillModeNonSolid = supported.core.features.fillModeNonSolid;
     m_features.textureCompressionBC = supported.core.features.textureCompressionBC;
 
+    // Hardware ray tracing (ray queries from any shader stage): optional.
+    std::vector<const char*> extensions = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+    bool rtExtensions = rayTracingWanted();
+    for (const char* e : kRayTracingExtensions) rtExtensions = rtExtensions && hasDeviceExtension(m_physicalDevice, e);
+    if (rtExtensions) {
+        FeatureChain rt;
+        rt.withRayTracing();
+        vkGetPhysicalDeviceFeatures2(m_physicalDevice, &rt.core);
+        m_features.rayTracing = rt.as.accelerationStructure && rt.rq.rayQuery && rt.v12.bufferDeviceAddress;
+    }
+
     FeatureChain enable;
+    if (m_features.rayTracing) {
+        enable.withRayTracing();
+        enable.as.accelerationStructure = VK_TRUE;
+        enable.rq.rayQuery = VK_TRUE;
+        enable.v12.bufferDeviceAddress = VK_TRUE;
+        for (const char* e : kRayTracingExtensions) extensions.push_back(e);
+        VkPhysicalDeviceAccelerationStructurePropertiesKHR asProps{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR};
+        VkPhysicalDeviceProperties2 props2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
+        props2.pNext = &asProps;
+        vkGetPhysicalDeviceProperties2(m_physicalDevice, &props2);
+        m_features.asScratchAlignment = asProps.minAccelerationStructureScratchOffsetAlignment;
+    }
     enable.core.features.samplerAnisotropy = m_features.samplerAnisotropy;
     enable.core.features.depthClamp = m_features.depthClamp;
     enable.core.features.fillModeNonSolid = m_features.fillModeNonSolid;
@@ -469,7 +516,7 @@ void Device::createLogicalDevice(const OptionalExtensions& optional)
     queueInfo.queueCount = 1;
     queueInfo.pQueuePriorities = &priority;
 
-    std::vector<const char*> extensions = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+    // Optional extensions asked for by plugins (DLSS) when the GPU has them.
     if (!optional.device.empty()) {
         uint32_t n = 0;
         vkEnumerateDeviceExtensionProperties(m_physicalDevice, nullptr, &n, nullptr);
@@ -493,6 +540,23 @@ void Device::createLogicalDevice(const OptionalExtensions& optional)
     info.ppEnabledExtensionNames = extensions.data();
     VK_CHECK(vkCreateDevice(m_physicalDevice, &info, nullptr, &m_device));
     vkGetDeviceQueue(m_device, m_graphicsFamily, 0, &m_graphicsQueue);
+
+    if (m_features.rayTracing) {
+        auto load = [&](auto& fn, const char* name) {
+            fn = reinterpret_cast<std::remove_reference_t<decltype(fn)>>(vkGetDeviceProcAddr(m_device, name));
+            if (!fn) m_features.rayTracing = false;
+        };
+        load(m_rt.createAccelerationStructure, "vkCreateAccelerationStructureKHR");
+        load(m_rt.destroyAccelerationStructure, "vkDestroyAccelerationStructureKHR");
+        load(m_rt.getBuildSizes, "vkGetAccelerationStructureBuildSizesKHR");
+        load(m_rt.getDeviceAddress, "vkGetAccelerationStructureDeviceAddressKHR");
+        load(m_rt.cmdBuild, "vkCmdBuildAccelerationStructuresKHR");
+        load(m_rt.cmdWriteProperties, "vkCmdWriteAccelerationStructuresPropertiesKHR");
+        load(m_rt.cmdCopy, "vkCmdCopyAccelerationStructureKHR");
+        if (!m_features.rayTracing) m_rt = {};
+    }
+    log::info("Ray tracing: {}", m_features.rayTracing ? "available (ray queries)"
+                                 : rayTracingWanted() ? "not supported by this GPU / driver" : "off (VE_RAY_TRACING=0)");
 }
 
 void Device::createAllocator()
@@ -502,6 +566,8 @@ void Device::createAllocator()
     info.device = m_device;
     info.instance = m_instance;
     info.vulkanApiVersion = VK_API_VERSION_1_3;
+    // Buffer device addresses (ray tracing: acceleration structure inputs, hit shading).
+    if (m_features.rayTracing) info.flags |= VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT;
     VK_CHECK(vmaCreateAllocator(&info, &m_allocator));
 }
 
@@ -557,6 +623,10 @@ Buffer Device::createBuffer(VkDeviceSize size, VkBufferUsageFlags usage, MemoryU
     info.size = size;
     info.usage = usage;
     if (memory == MemoryUsage::GpuOnly) info.usage |= VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+    // Ray tracing: any mesh geometry may be built into an acceleration
+    // structure and read by hit shading through its address.
+    if (m_features.rayTracing && (usage & (VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT)))
+        info.usage |= VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR;
 
     VmaAllocationCreateInfo alloc{};
     alloc.usage = VMA_MEMORY_USAGE_AUTO;
@@ -576,6 +646,13 @@ Buffer Device::createBuffer(VkDeviceSize size, VkBufferUsageFlags usage, MemoryU
     buffer.mapped = allocInfo.pMappedData;
     if (debugName) setDebugName(VK_OBJECT_TYPE_BUFFER, reinterpret_cast<uint64_t>(buffer.handle), debugName);
     return buffer;
+}
+
+VkDeviceAddress Device::bufferAddress(VkBuffer buffer) const
+{
+    VkBufferDeviceAddressInfo info{VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO};
+    info.buffer = buffer;
+    return vkGetBufferDeviceAddress(m_device, &info);
 }
 
 void Device::destroyBuffer(Buffer& buffer)

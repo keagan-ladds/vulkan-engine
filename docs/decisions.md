@@ -566,3 +566,26 @@ rivers, sparse growth on dry ridges) and they're too expensive to compute
 while streaming; cooking makes them free at runtime. Sector stamps hash the
 global maps around each sector, so a far edit that doesn't change the water
 there leaves it current.
+
+### D42. Hardware ray tracing: ray queries alongside the rasteriser (2026-12)
+**Decision:** ray tracing is an optional layer on the forward rasteriser, not
+a separate renderer. Ray queries (`VK_KHR_ray_query`) from the existing
+fragment shaders, no ray tracing pipelines / shader binding tables. One BLAS
+per mesh, a TLAS per frame in flight rebuilt every frame (instance groups
+expanded on the GPU with their own LOD), materials described for rays by
+`RayTracedSurface`. Used for sun shadows (replacing the cascades for
+everything rays can see), SSGI and SSR (rays instead of depth-buffer
+marching, same accumulation and apply), point and spot light shadows
+(rays to the light's source disc instead of cube maps) and water
+reflections.
+**Alternatives:** full path tracing (far too slow for this content and
+the GPUs it targets); ray tracing pipelines (SBT management for little gain
+when every hit is shaded from the same material layout); refitting the TLAS
+(instances change LOD and visibility every frame anyway, and the build is
+0.1-0.2 ms).
+**Why:** each effect replaces a known weakness (cascade resolution and
+range, missing off-screen GI / reflections) without touching how games write
+materials or scenes, and the rasterised path stays the reference on every
+other GPU. Ray Reconstruction would need DLSS (not on main); the denoiser is
+the existing temporal accumulation and the apply passes' 4x4 filter.
+

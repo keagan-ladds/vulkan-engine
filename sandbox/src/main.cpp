@@ -443,8 +443,14 @@ void buildEffects(ve::Engine& engine)
     // Optional screen-space passes (toggle each in the F1 render-pass list).
     // SAVANNA_SSFX=0 starts with SSGI/SSR off (SAVANNA_SSGI=0 / SAVANNA_SSR=0 for one); SAVANNA_DOF=1 starts with depth of field on.
     const bool ssfx = ve::env::flag("SAVANNA_SSFX", true);
-    r.graph().addPass<vfx::ScreenSpaceGIPass>().enabled = ssfx && ve::env::flag("SAVANNA_SSGI", true);
-    r.graph().addPass<vfx::ScreenSpaceReflectionsPass>().enabled = ssfx && ve::env::flag("SAVANNA_SSR", true);
+    // On ray tracing GPUs both trace hardware rays; SAVANNA_RT_FX=0 keeps them screen space.
+    const bool rtFx = ve::env::flag("SAVANNA_RT_FX", true);
+    auto& ssgi = r.graph().addPass<vfx::ScreenSpaceGIPass>();
+    ssgi.enabled = ssfx && ve::env::flag("SAVANNA_SSGI", true);
+    ssgi.rayTracing = rtFx;
+    auto& ssr = r.graph().addPass<vfx::ScreenSpaceReflectionsPass>();
+    ssr.enabled = ssfx && ve::env::flag("SAVANNA_SSR", true);
+    ssr.rayTracing = rtFx;
     r.graph().addPass<vfx::DepthOfFieldPass>().enabled = ve::env::flag("SAVANNA_DOF");
     // Colour grading + tonemapping (off by default: the composite's plain ACES).
     // Turn it on in F1 > Render passes > Color grading and pick a preset, or SAVANNA_GRADE=1.
@@ -639,6 +645,13 @@ void setUpLevel(ve::Engine& engine, const std::vector<ve::GameObject*>& level)
         }
     }
     r.settings().temporalAA = ve::env::flag("SAVANNA_TAA", r.settings().temporalAA); // SAVANNA_TAA=0 turns it off
+    // Hardware ray tracing (GPUs that have it): SAVANNA_RT=0 = everything rasterised
+    // (A/B comparisons without restarting the device: VE_RAY_TRACING=0 does that),
+    // SAVANNA_RT_SHADOWS=0 = cascaded sun shadows, SAVANNA_RT_LOD_BIAS=<n>, SAVANNA_SUN_SIZE=<degrees>.
+    r.settings().rayTracing = ve::env::flag("SAVANNA_RT", r.settings().rayTracing);
+    r.settings().rayTracedShadows = ve::env::flag("SAVANNA_RT_SHADOWS", r.settings().rayTracedShadows);
+    r.settings().rayTracingLodBias = static_cast<uint32_t>(ve::env::integer("SAVANNA_RT_LOD_BIAS", int(r.settings().rayTracingLodBias)));
+    if (const auto v = ve::env::get("SAVANNA_SUN_SIZE")) r.settings().sunAngularDiameter = std::stof(std::string(*v));
     if (ve::env::get("SAVANNA_STREAMTEST")) scene.spawn<StreamTest>(); // world streaming (StreamTest.hpp)
     if (ve::env::get("SAVANNA_AUTOTEST")) {
         // SAVANNA_AUTOTEST=<step>: start at that step (e.g. 23 = navigation only).

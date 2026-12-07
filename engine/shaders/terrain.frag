@@ -1,4 +1,5 @@
 #version 460
+// @ve-ray-tracing (also built with ray-traced directional shadows: cmake/Shaders.cmake)
 // ve::Terrain material:
 //   params[0].xy = detail texture scales (near, far)
 //   params[1].w  = global param slot holding wetness in .x (-1 = none; the effects' weather uses slot 1)

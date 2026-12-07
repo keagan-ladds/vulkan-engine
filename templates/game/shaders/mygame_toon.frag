@@ -1,4 +1,5 @@
 #version 460
+// @ve-ray-tracing (also built with ray-traced shadows: cmake/Shaders.cmake)
 // Example custom fragment shader: toon (cel) shading instead of the engine's
 // PBR. Paired with the engine's standard.vert, so the inputs below are what
 // that vertex shader outputs.

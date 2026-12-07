@@ -38,6 +38,8 @@
 #include <ve/render/Texture.hpp>
 #include <ve/scene/MeshComponents.hpp>
 #include <ve/scene/SaveGame.hpp>
+#include <vfx/ScreenSpaceGI.hpp>
+#include <vfx/ScreenSpaceReflections.hpp>
 #include <ve/scene/SceneSerializer.hpp>
 #include <ve/scene/Spline.hpp>
 #include <ve/scene/Scene.hpp>
@@ -604,8 +606,12 @@ void AutoTest::update(float dt)
                     for (const ve::ShadowView& v : f.shadowViews) faces += v.point && v.lightIndex == i ? 1u : 0u;
                 }
                 const auto* p = localPlayer(scene());
+                // (With ray-traced shadows it renders no faces: it traces shadow rays instead.)
+                const bool traced = spots >= 0 && f.lights->point[spots].shadow.z != 0;
                 log(std::string("spot light: torch on: ") + (p && p->torch() && p->torch()->enabled ? "yes" : "NO") + ", on the GPU as a spot: " +
-                    (spots >= 0 ? "yes" : "NO") + ", shadow faces rendered: " + std::to_string(faces) + (faces > 0 && faces < 6 ? " (fewer than 6: yes)" : " NO"));
+                    (spots >= 0 ? "yes" : "NO") +
+                    (traced ? std::string(", shadows ray traced: yes")
+                            : ", shadow faces rendered: " + std::to_string(faces) + (faces > 0 && faces < 6 ? " (fewer than 6: yes)" : " NO")));
                 // Its cookie (beam mask) loaded and reached the GPU with the chromatic aberration amount.
                 if (const ve::SpotLight* t = p ? p->torch() : nullptr; t && !t->cookie.empty()) {
                     const ve::GpuPointLight* g = spots >= 0 ? &f.lights->point[spots] : nullptr;
@@ -1686,7 +1692,56 @@ void AutoTest::physicsSteps(const std::function<void(const std::string&)>& log)
         v->pointer()->clearTarget();
         m_t = 0.0f;
         m_stepFrame = m_frames;
-        m_step = 47; // the UI steps
+        m_step = 80; // ray tracing, then the UI steps
+        break;
+    }
+    case 80:
+    case 81:
+    case 82: { // hardware ray tracing (GPUs that have it): the scene's structures, effects, off and on again
+        auto yes = [](bool b) { return std::string(b ? "yes" : "NO"); };
+        ve::Renderer& r = renderer();
+        ve::RayTracingSystem& rt = r.rayTracing();
+        const uint32_t frames = m_frames - m_stepFrame;
+        auto* gi = r.graph().findPass<vfx::ScreenSpaceGIPass>();
+        auto* ssr = r.graph().findPass<vfx::ScreenSpaceReflectionsPass>();
+        auto next = [&](int step) {
+            m_stepFrame = m_frames;
+            m_t = 0.0f;
+            m_step = step;
+        };
+        if (!rt.supported()) {
+            log("ray tracing: not supported by this GPU (skipped)");
+            next(47);
+            break;
+        }
+        if (m_step == 80) {
+            if (frames < 4) break;
+            const ve::RayTracingStats& s = rt.stats();
+            const bool ok = rt.active() && s.blasCount > 0 && s.meshInstances > 0 && s.groupInstanceSlots > 0 && s.geometryRecords > 0;
+            log("ray tracing: active " + yes(rt.active()) + ", " + std::to_string(s.blasCount) + " BLASes (" +
+                std::to_string(s.blasBytes >> 20) + " MB), " + std::to_string(s.blasPending) + " pending, " +
+                std::to_string(s.meshInstances) + " mesh instances + " + std::to_string(s.groupInstanceSlots) +
+                " group slots, " + std::to_string(s.dynamicBlas) + " skinned refits, shadows traced " +
+                yes(r.rayTracedShadowsActive()) + (ok ? "" : " (NO)"));
+            log("ray tracing: GI traced " + yes(!gi || !gi->enabled || gi->rayTraced()) + ", reflections traced " +
+                yes(!ssr || !ssr->enabled || ssr->rayTraced()) + ", skinned villagers refitted " + yes(s.dynamicBlas > 0) +
+                ", fire / torch shadows traced " + yes(r.stats().rayTracedPointLights > 0) + " (" +
+                std::to_string(r.stats().rayTracedPointLights) + " lights, " + std::to_string(r.stats().shadowViews) + " shadow views)");
+            r.settings().rayTracing = false;
+            next(81);
+        } else if (m_step == 81) {
+            if (frames < 4) break;
+            log("ray tracing: switched off: inactive " + yes(!rt.active() && !r.rayTracedShadowsActive()) +
+                ", fires back to cube maps " + yes(r.stats().rayTracedPointLights == 0) +
+                ", effects back to screen space " + yes((!gi || !gi->rayTraced()) && (!ssr || !ssr->rayTraced())));
+            r.settings().rayTracing = true;
+            next(82);
+        } else {
+            if (frames < 4) break;
+            log("ray tracing: switched on again: active " + yes(rt.active()) + ", shadows traced " + yes(r.rayTracedShadowsActive()) +
+                ", " + std::to_string(rt.stats().blasCount) + " BLASes kept");
+            next(47); // the UI steps
+        }
         break;
     }
     default: break;

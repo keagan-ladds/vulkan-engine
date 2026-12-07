@@ -62,6 +62,32 @@ void InstanceCullPass::execute(RenderContext& ctx)
     renderer().instances().recordCulling(ctx.cmd, ctx.frameSlot);
 }
 
+void RayTracingPass::execute(RenderContext& ctx)
+{
+    renderer().rayTracing().record(ctx.cmd, ctx.frameSlot);
+}
+
+void RayTracingPass::onGui()
+{
+    RayTracingSystem& rt = renderer().rayTracing();
+    if (!rt.supported()) {
+        ImGui::TextDisabled("Not supported by this GPU / driver (or VE_RAY_TRACING=0)");
+        return;
+    }
+    RendererSettings& s = renderer().settings();
+    ImGui::Checkbox("Ray tracing", &s.rayTracing);
+    ImGui::Checkbox("Ray-traced sun shadows", &s.rayTracedShadows);
+    ImGui::SliderFloat("Sun size (deg)", &s.sunAngularDiameter, 0.0f, 5.0f, "%.2f");
+    ImGui::SliderFloat("Instance distance (m)", &s.rayTracingDistance, 50.0f, 3000.0f, "%.0f", ImGuiSliderFlags_Logarithmic);
+    int bias = static_cast<int>(s.rayTracingLodBias);
+    if (ImGui::SliderInt("LOD bias", &bias, 0, 3)) s.rayTracingLodBias = static_cast<uint32_t>(bias);
+    const RayTracingStats& st = rt.stats();
+    ImGui::Text("BLAS: %u (%u pending, %u built, %u skinned refits)", st.blasCount, st.blasPending, st.blasBuilt, st.dynamicBlas);
+    ImGui::Text("BLAS memory: %.1f MB (%u compacted, %u evicted)", double(st.blasBytes) / (1024.0 * 1024.0), st.blasCompacted, st.blasEvicted);
+    ImGui::Text("TLAS: %u mesh instances, %u group slots, %u records (%.1f MB)", st.meshInstances, st.groupInstanceSlots,
+                st.geometryRecords, double(st.tlasBytes) / (1024.0 * 1024.0));
+}
+
 void OpaquePass::onGui()
 {
     // Decals are applied by the material shaders while this pass draws.
@@ -250,8 +276,15 @@ void ShadowPass::recordView(RenderContext& ctx, ViewJob& job, bool worker)
         // A cascade's casters in its box (batched statics: their instance groups draw them).
         job.items.clear();
         const auto& items = ctx.frame->items;
+        // Ray-traced directional shadows: rays see every mesh except
+        // RayTracedSurface::None ones (and meshes whose BLAS is still being
+        // built); only those still go into the cascades.
+        const bool traced = r.rayTracedShadowsActive();
         for (uint32_t i : m_casters)
-            if (!items[i].instanced && sv.frustum.intersects(items[i].bounds)) job.items.push_back(i);
+            if (!items[i].instanced && sv.frustum.intersects(items[i].bounds) &&
+                (!traced || !items[i].material || items[i].material->shader().desc().rayTracing == RayTracedSurface::None ||
+                 !r.rayTracing().traces(items[i].mesh, items[i].deforming)))
+                job.items.push_back(i);
     }
     DepthTarget depth;
     depth.texture = sv.point ? r.pointShadowMap() : r.dirShadowMap();

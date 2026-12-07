@@ -1,4 +1,5 @@
 #version 460
+// @ve-ray-tracing (also built with ray-traced shadows: cmake/Shaders.cmake)
 #include "ve_lighting.glsl"
 #include "ve_impostor.glsl"
 

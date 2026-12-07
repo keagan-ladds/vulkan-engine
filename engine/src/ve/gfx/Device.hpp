@@ -35,6 +35,25 @@ struct DeviceFeatures {
     /// BC1-7 block-compressed textures (every desktop GPU): cooked textures use
     /// BC4 / BC5 / BC7. Without it the asset manager loads the source images.
     bool textureCompressionBC = false;
+    /// Hardware ray tracing through ray queries (VK_KHR_acceleration_structure
+    /// + VK_KHR_ray_query + buffer device addresses): RTX / RDNA2 / Arc and
+    /// newer. Off when the GPU lacks it or the env var VE_RAY_TRACING=0.
+    bool rayTracing = false;
+    /// Ray tracing: required alignment of acceleration-structure scratch
+    /// memory, in bytes (0 without ray tracing).
+    uint32_t asScratchAlignment = 0;
+};
+
+/// Entry points of VK_KHR_acceleration_structure (not exported by the Vulkan
+/// loader, so fetched with vkGetDeviceProcAddr). All null without ray tracing.
+struct RayTracingFunctions {
+    PFN_vkCreateAccelerationStructureKHR createAccelerationStructure = nullptr;  ///< vkCreateAccelerationStructureKHR
+    PFN_vkDestroyAccelerationStructureKHR destroyAccelerationStructure = nullptr;  ///< vkDestroyAccelerationStructureKHR
+    PFN_vkGetAccelerationStructureBuildSizesKHR getBuildSizes = nullptr;  ///< vkGetAccelerationStructureBuildSizesKHR
+    PFN_vkGetAccelerationStructureDeviceAddressKHR getDeviceAddress = nullptr;  ///< vkGetAccelerationStructureDeviceAddressKHR
+    PFN_vkCmdBuildAccelerationStructuresKHR cmdBuild = nullptr;  ///< vkCmdBuildAccelerationStructuresKHR
+    PFN_vkCmdWriteAccelerationStructuresPropertiesKHR cmdWriteProperties = nullptr;  ///< vkCmdWriteAccelerationStructuresPropertiesKHR (compacted sizes)
+    PFN_vkCmdCopyAccelerationStructureKHR cmdCopy = nullptr;  ///< vkCmdCopyAccelerationStructureKHR (compaction)
 };
 
 /// Fills mips 1..n of `image` by successive half-size blits of mip 0 (which is
@@ -93,6 +112,11 @@ public:
     const VkPhysicalDeviceProperties& properties() const { return m_properties; }
     /// The optional features enabled.
     const DeviceFeatures& features() const { return m_features; }
+    /// Ray tracing entry points (all null unless features().rayTracing).
+    const RayTracingFunctions& rt() const { return m_rt; }
+    /// GPU address of a buffer created with VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT
+    /// (vertex and index buffers get it automatically when ray tracing is on).
+    VkDeviceAddress bufferAddress(VkBuffer buffer) const;
     /// Whether validation layers are on.
     bool validationEnabled() const { return m_validation; }
     /// Shared by every pipeline (see setPipelineCache in Pipeline.hpp); loaded
@@ -111,7 +135,9 @@ public:
     void waitIdle() const;
 
     // --- Resources ---------------------------------------------------------------
-    /// Creates a buffer.
+    /// Creates a buffer. With ray tracing on, vertex and index buffers also get
+    /// SHADER_DEVICE_ADDRESS + ACCELERATION_STRUCTURE_BUILD_INPUT usage (so
+    /// meshes can go into acceleration structures and be read by hit shading).
     /// @param memory where it lives (GPU only, CPU-visible for uploads / readback...).
     /// @param debugName shown in validation messages and GPU debuggers.
     Buffer createBuffer(VkDeviceSize size, VkBufferUsageFlags usage, MemoryUsage memory,
@@ -187,6 +213,7 @@ private:
     VkPhysicalDevice m_physicalDevice = VK_NULL_HANDLE;
     VkPhysicalDeviceProperties m_properties{};
     DeviceFeatures m_features{};
+    RayTracingFunctions m_rt{};
     VkDevice m_device = VK_NULL_HANDLE;
     VkQueue m_graphicsQueue = VK_NULL_HANDLE;
     uint32_t m_graphicsFamily = UINT32_MAX;

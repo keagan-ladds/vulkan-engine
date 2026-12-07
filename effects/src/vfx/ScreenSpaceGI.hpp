@@ -15,6 +15,11 @@
 // before ScreenSpaceReflectionsPass (so reflections include the bounce).
 // The thin G-buffer has no albedo, so the bounce is tinted by the receiving
 // pixel's own colour (an approximation).
+//
+// With hardware ray tracing (ve::RayTracingSystem) the rays are traced against
+// the whole scene instead (rt_gi.frag): occlusion and bounce from things off
+// screen or hidden, longer bounce rays; on-screen hits reuse the lit
+// SceneColor, others are shaded from their material (sun + shadow ray, ambient).
 // =============================================================================
 
 #include "vfx/ScreenSpaceTrace.hpp"
@@ -33,6 +38,13 @@ public:
     float aoStrength = 0.7f; ///< 0 = no occlusion
     int rays = 3;            ///< per pixel per frame (x 16 rotations in the 4x4 upsample, x ~10 frames accumulated)
     int steps = 8;           ///< per ray
+    float rayLength = 12.0f; ///< ray traced: how far bounce light is gathered from (m); AO still uses `radius`
+    int rtRays = 2;          ///< ray traced: rays per pixel per frame
+    /// Ray traced: `intensity` is multiplied by this. Rays gather bounce from
+    /// much further than the screen-space march, and the ambient light already
+    /// has a ground bounce of its own, so full strength washes out contact
+    /// occlusion (0.5: about the screen-space look in sun, a little darker in shade).
+    float rtBounceScale = 0.5f;
 
 protected:
     void pushTrace(ve::RenderContext& ctx, const Inputs& in) override;

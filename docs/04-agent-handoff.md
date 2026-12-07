@@ -80,6 +80,7 @@ All of these run with Vulkan validation on in Debug builds. Any
 | Screenshot | `VE_HEADLESS=1 VE_CAPTURE=shot.png VE_CAPTURE_FRAME=60 ./savanna` (any test hook works alongside) |
 | Upscaling | add `VE_UPSCALER=temporal VE_RENDER_SCALE=0.5` (or `VE_UPSCALER=dlss VE_DLSS_QUALITY=performance`: TAA fallback without an RTX GPU) to any run; the autotest's stump step checks the sizes (`[autotest] upscaling:`). DLSS code compiles only with `-DVE_DLSS_SDK_DIR=<NVIDIA DLSS checkout>` |
 | Big worlds in the editor | `SAVANNA_EDITORTEST=bigworld VE_HEADLESS=1 ./savanna` → `[editortest] big world:` lines (savanna switched to sector files in /tmp: Edit mode streams and cooks around the camera, save splits the outposts out, an edit rewrites one file, reopen far away reads none, the edit is back), then exit |
+| Ray tracing A/B | ray tracing GPUs: `VE_HEADLESS=1 SAVANNA_TIME=16.5 SAVANNA_WEATHER=0 VE_CAPTURE=a.png VE_CAPTURE_FRAME=90 VE_BENCH=30,100 ./savanna`, then the same with `VE_RAY_TRACING=0` (no ray tracing at all), `SAVANNA_RT_SHADOWS=0` (cascaded sun shadows) or `SAVANNA_RT_FX=0` (screen-space GI / reflections). `SAVANNA_RT_LOD_BIAS=<n>`, `SAVANNA_SUN_SIZE=<degrees>` tune. Views worth comparing: fog shafts `SAVANNA_TIME=17.6 SAVANNA_WEATHER=1`; fire shadows `SAVANNA_TIME=21.3 SAVANNA_POSE=27,3.4,17,45,-10`; water reflections `SAVANNA_TIME=16.5 SAVANNA_POSE=-66,5,98,135,-10`. The autotest's `ray tracing:` lines check structures, skinned refits, effects and switching off / on (`not supported` elsewhere) |
 | World streaming | `SAVANNA_STREAMTEST=1 VE_HEADLESS=1 ./savanna` → `[streamtest]` lines (outposts out at the start, loaded on approach, unloaded, saved + loaded while out, door state kept, destroyed stays gone), then exit |
 | Big world (8 km, cooked) | `python3 tools/make_test_heightmap.py` once, build, then in `build-release/bin`: `./savanna --cook --world scenes/bigworld.json` (terrain, foliage, maps and grass sectors) and `SAVANNA_SCENE=scenes/bigworld.json SAVANNA_TOUR=/tmp/tour VE_HEADLESS=1 ./savanna` → six PNGs and `[tour]` lines (sectors cooked, tiles / cells read vs generated, ms per foliage cell, map sectors read vs computed); `SAVANNA_TOUR_MAPS=1` adds a PNG per environmental map. Without the cook step, the same tour shows live generation |
 | Consecutive frames (flicker / jitter checks) | add `VE_CAPTURE_COUNT=8`: saves `shot_0.png` … `shot_7.png`; with `VE_FIXED_DT=0.016667` each frame advances 1/60 s however slow the software renderer is |
@@ -101,6 +102,11 @@ north (-Z), 90 looks west (-X).
 
 ## 5. Gotchas (learned the hard way)
 
+- **Ray tracing shader variants:** a shader whose source has the marker
+  `@ve-ray-tracing` is built twice (`name.spv`, `name.rt.spv`), and ray
+  tracing GPUs load the `.rt` one. Adding the marker needs a CMake re-run;
+  testing only on a ray tracing GPU leaves the plain variant unexercised
+  (`VE_RAY_TRACING=0`).
 - **Static renderers need `refresh()` after code changes their fields**
   (mesh, materials, visible, castShadows, enabled): they're GPU instances
   and nothing re-reads them per frame. Transform, `setActive` and destroy are

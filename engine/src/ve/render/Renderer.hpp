@@ -33,6 +33,7 @@
 #include "ve/render/FrameData.hpp"
 #include "ve/render/Instancing.hpp"
 #include "ve/render/LightClusterer.hpp"
+#include "ve/render/RayTracing.hpp"
 #include "ve/render/SceneGatherer.hpp"
 #include "ve/render/ShadowSetup.hpp"
 #include "ve/render/StaticBatcher.hpp"
@@ -206,6 +207,14 @@ public:
     std::shared_ptr<Material> createMaterial(std::shared_ptr<Shader> shader);
     /// GPU skinning of SkinnedMeshRenderers.
     SkinningSystem& skinning() { return *m_skinning; }
+    /// Hardware ray tracing: the scene's acceleration structures (see RayTracing.hpp).
+    RayTracingSystem& rayTracing() { return *m_rayTracing; }
+    /// Whether directional shadows are ray traced this frame (GPU support,
+    /// RendererSettings::rayTracing and rayTracedShadows).
+    bool rayTracedShadowsActive() const
+    {
+        return m_rayTracing && m_rayTracing->active() && m_settings.rayTracedShadows;
+    }
     /// Loading screens (Engine::beginLoading): frames draw only the UI over a
     /// cleared screen, plus the passes with runsWhileLoading.
     void setLoadingFrames(bool on, const glm::vec4& clearColor = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f))
@@ -497,6 +506,7 @@ private:
     MaterialDirtySet m_materialDirty;             ///< changed slots not yet in every frame slot's buffer
 
     std::unique_ptr<SkinningSystem> m_skinning;
+    std::unique_ptr<RayTracingSystem> m_rayTracing;
     std::unique_ptr<LightBuffer> m_lights; ///< ~110 KB, heap allocated (only the used part is uploaded)
     std::unique_ptr<DecalBuffer> m_decalBuffer; ///< ~210 KB, likewise
     DecalSystem m_decals;

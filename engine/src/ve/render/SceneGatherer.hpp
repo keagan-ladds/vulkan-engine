@@ -66,6 +66,9 @@ public:
         StaticBatcher* statics = nullptr;  ///< Static batching (null: off).
         DecalSystem* decals = nullptr;  ///< Fire-and-forget decals.
         bool parallel = false;          ///< May build items on the job pool (Renderer::parallelRecording).
+        /// Shadows are ray traced this frame: shadowed point lights get shadow
+        /// rays (GpuPointLight::shadow.z = 1) instead of cube maps.
+        bool rayTracedShadows = false;
     };
 
     /// Resets `frame`'s per-frame lists and stats and fills them from `scene`

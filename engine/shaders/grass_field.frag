@@ -1,4 +1,5 @@
 #version 460
+// @ve-ray-tracing (also built with ray-traced directional shadows: cmake/Shaders.cmake)
 // Default GrassPass fragment shader: lit as if the normal pointed up (like the
 // ground, keeps a field soft instead of noisy), darker at the roots, with
 // back-lit translucency from the first directional light.

@@ -254,6 +254,8 @@ void Mesh::setBounds(const AABB& bounds)
 
 Mesh::~Mesh()
 {
+    // Its acceleration structures go too (deferred like the buffers).
+    m_renderer->rayTracing().forgetMesh(this);
     // The GPU may still be drawing this mesh: destroy the buffers later.
     Device* device = &m_renderer->device();
     Buffer vb = m_vertices, ib = m_indices;
