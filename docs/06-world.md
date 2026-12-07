@@ -214,8 +214,9 @@ water drawn with a spline:
   where rivers join, and a river fades out over the water it flows into.
   Each body's look is its `WaterLook` fields: `deepColor`, `shallowColor`,
   `absorption`, `shoreFoam`, `rapidsFoam`, `flowScale`, `flowStrength`,
-  `rippleScale`, `rippleStrength`, `caustics` (sunlight patterns on the bed,
-  0 = none), `causticScale`, `refraction` (they never re-shape the terrain).
+  `rippleScale`, `rippleStrength`, `caustics` (bright lines of focused sunlight on the bed,
+  0 = none), `causticScale` (cell size, m), `causticDispersion` (rainbow
+  fringes, 0 = white), `refraction` (they never re-shape the terrain).
   Looking in, the bed shows through the water (bent by the ripples, each
   colour absorbed along the way: `vfx::WaterRefractionPass` copies the scene
   for it). The

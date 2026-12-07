@@ -15,16 +15,16 @@
 //           params[2] = absorption, shore foam, ripple scale, ripple strength,
 //           params[3] = rapids foam, flow scale (m), flow strength, far distance (m:
 //           the look fades into river_far.frag's over the last 40 % before it);
-//           params[4] = caustics strength, caustic scale (m), refraction, the caustic
-//           texture's mean (min of two copies: vfxCaustics divides by it),
+//           params[4] = caustics strength, caustic cell size (m), refraction, caustic dispersion,
 //           textures[0] sky view LUT, textures[1] ripples (rg normal, b foam, a height),
-//           textures[2] caustics, textures[3] the scene behind (vfx::WaterRefractionPass;
+//           textures[3] the scene behind (vfx::WaterRefractionPass;
 //           VE_INVALID: blend over the scene instead, no refraction or caustics).
 // Looking in: the bed (the copy, bent by the ripples and never by what is in
 // front of the water), each colour absorbed along the path through the water
 // (shallowColor's hue passes, absorption sets how fast) and replaced by the
-// light the water scatters (deepColor, lit); caustics brighten the sunlit bed
-// where the sun's refracted ray entered the surface; Schlick Fresnel to the
+// light the water scatters (deepColor, lit); caustics (vfxCaustics: sharp
+// bright lines, optionally colour-fringed) light the sunlit bed under where
+// the sun's refracted ray entered the surface; Schlick Fresnel to the
 // reflection.
 #include "ve_lighting.glsl"
 #include "vfx.glsl"
@@ -157,18 +157,22 @@ void main()
         float path = rawDepth > 0.0 ? min(distance(bed, inWorldPos), 80.0) : 80.0; // (sky: deep)
         vec3 behind = veSampleLod(m.textures[3], ruv, 0.0).rgb;
 
-        // Caustics: the bright net of sunlight focused by the waves, where
-        // the sun's refracted ray into this bed point entered the surface.
+        // Caustics: the bright net of sunlight focused by the waves, at the
+        // point the sun's refracted ray into this bed point entered the
+        // surface. Added light: the bed's own colour (lit) times the focused
+        // sun, brightest in shallow water, gone in shade or with a low sun.
         float bedDepth = max(inWorldPos.y - bed.y, 0.0);
-        float strength = m.params[4].x * smoothstep(0.02, 0.2, VFX_SUN.y) * smoothstep(0.03, 0.3, bedDepth) * exp(-bedDepth * 0.3);
-        if (strength > 0.001 && m.textures[2] != VE_INVALID && rawDepth > 0.0) {
+        float strength = m.params[4].x * smoothstep(0.02, 0.25, VFX_SUN.y) * smoothstep(0.02, 0.2, bedDepth) * exp(-bedDepth * 0.25);
+        if (strength > 0.001 && rawDepth > 0.0) {
             vec3 Ld = refract(-VFX_SUN.xyz, vec3(0.0, 1.0, 0.0), 1.0 / 1.33);
             vec2 entry = bed.xz - Ld.xz * (bedDepth / max(-Ld.y, 0.2));
-            // (faded out where a tile shrinks to a few pixels: it would only shimmer)
-            float footprint = length(fwidth(entry)) / m.params[4].y;
-            strength *= 1.0 - smoothstep(0.01, 0.04, footprint);
-            float c = min(vfxCaustics(m.textures[2], entry, flow * step(0.5, flowing), m.params[4].y) / max(m.params[4].w, 1e-3), 3.0);
-            behind *= max(1.0 + strength * vfxSunShadow(bed) * (c - 1.0), 0.0);
+            // Dispersion: blue bends more than red, so their nets sit a little
+            // apart along the sun's direction (exaggerated, as in photos).
+            vec2 sunDir = length(VFX_SUN.xz) > 0.05 ? normalize(VFX_SUN.xz) : vec2(0.7071);
+            vec2 split = sunDir * m.params[4].w * 0.06 * m.params[4].y * (0.4 + min(bedDepth, 2.0));
+            vec3 lines = vfxCaustics(entry, flow * step(0.5, flowing), m.params[4].y, split);
+            float sun = strength * vfxSunShadow(bed);
+            behind *= (1.0 - 0.3 * sun) + sun * 4.0 * lines; // (between the lines a little darker: the light went into them)
         }
 
         // Through the water: each colour absorbed along the path (the

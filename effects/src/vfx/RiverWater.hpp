@@ -11,8 +11,10 @@
 // reflects the sky (and the scene, with ray tracing). Looking in, it shows
 // the bed through the water (WaterRefractionPass's copy of the scene, bent
 // by the ripples), absorbed per colour channel along the path and lit by the
-// light the water scatters, with caustics (a generated tiling texture:
-// sunlight refracted through a wavy surface onto a plane) on the bed.
+// light the water scatters, with caustics on the bed: the sharp, bright,
+// moving net of lines sunlight focused by the waves draws on a shallow bed
+// (procedural: the edges of drifting cells, warped), optionally split into
+// colours at their edges (dispersion).
 // =============================================================================
 
 #include <ve/render/RenderGraph.hpp>

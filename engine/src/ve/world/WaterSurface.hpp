@@ -75,10 +75,14 @@ struct WaterLook {
     float flowStrength = 0.5f;    ///< Normal strength of the flowing pattern (0 = flat).
     float rippleScale = 0.35f;    ///< Wind ripples: pattern frequency (larger = smaller ripples).
     float rippleStrength = 0.12f; ///< Wind ripples: normal strength.
-    /// Sunlight focused into moving bright lines on the bed under the water
-    /// (0 = none, 1 = clear shallow water; fades with depth and in shade).
-    float caustics = 0.6f;
-    float causticScale = 2.5f;    ///< Size of the caustic pattern (m per repeat).
+    /// Caustics: the net of bright lines sunlight focused by the waves draws
+    /// on the bed (0 = none, 1 = clear shallow water; fade with depth, in
+    /// shade, with a low sun, and through murky water).
+    float caustics = 1.0f;
+    float causticScale = 0.6f;    ///< Size of a caustic cell (m across).
+    /// Rainbow fringes on the caustic lines (each colour bent a little
+    /// differently: 0 = white lines, 1 = strong fringes).
+    float causticDispersion = 0.35f;
     /// How much the bed seen through the water bends with the ripples
     /// (0 = none, 1 = strong).
     float refraction = 0.5f;

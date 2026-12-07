@@ -51,28 +51,99 @@ vec3 vfxWaterSim(vec2 p)
     return acc;
 }
 
-// One copy of the caustics: the texture and a turned, scaled copy of it,
-// each wobbling its own way, combined with min() (the lines cross and
-// break up like real ones; RiverWater.cpp's causticTexture measures this
-// combination's mean for the same turn and scale).
-float vfxCausticLayer(uint tex, vec2 uv, float t)
+// Caustics: the net of bright lines sunlight focused by the waves draws on
+// a shallow bed. Procedural: the edges of Voronoi cells whose centres drift
+// on small circles (the net changes shape as real ones do), with the domain
+// warped so the lines wobble. Returns 0..1 (1 on a line), anti-aliased:
+// lines keep at least ~1.5 pixels wide and fade out where a cell is only a
+// few pixels across.
+vec2 vfxCausticHash(vec2 p)
 {
-    vec2 a = uv + vec2(0.013, 0.021) * t;
-    vec2 b = vec2(uv.x * 1.13 - uv.y * 0.42 + 0.31, uv.x * 0.42 + uv.y * 1.13 + 0.77) + vec2(-0.017, 0.009) * t;
-    return min(veSample(tex, a).r, veSample(tex, b).r);
+    p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)));
+    return fract(sin(p) * 43758.5453);
 }
 
-// Caustic light at world xz `p` (tiles of `scale` m), carried along by
-// `flow` (m/s; zero for still water): two phases half a cycle apart,
-// cross-faded, as the flowing ripples do. Divide by the texture's mean.
-float vfxCaustics(uint tex, vec2 p, vec2 flow, float scale)
+// Distance (in cells) to the nearest cell edge at `p` (cells 1 across),
+// centres moving with time `t` (Quilez, "Voronoi edges", 2012).
+float vfxCausticEdge(vec2 p, float t)
+{
+    vec2 n = floor(p), f = fract(p);
+    vec2 mg = vec2(0.0), mr = vec2(0.0);
+    float md = 8.0;
+    for (int j = -1; j <= 1; ++j)
+        for (int i = -1; i <= 1; ++i) {
+            vec2 g = vec2(float(i), float(j));
+            vec2 o = vfxCausticHash(n + g);
+            o = 0.5 + 0.38 * sin(t * (0.6 + 0.5 * o.yx) + 6.2831 * o);
+            vec2 r = g + o - f;
+            float d = dot(r, r);
+            if (d < md) {
+                md = d;
+                mr = r;
+                mg = g;
+            }
+        }
+    md = 8.0;
+    for (int j = -2; j <= 2; ++j)
+        for (int i = -2; i <= 2; ++i) {
+            vec2 g = mg + vec2(float(i), float(j));
+            vec2 o = vfxCausticHash(n + g);
+            o = 0.5 + 0.38 * sin(t * (0.6 + 0.5 * o.yx) + 6.2831 * o);
+            vec2 r = g + o - f;
+            if (dot(mr - r, mr - r) > 1e-5) md = min(md, dot(0.5 * (mr + r), normalize(r - mr)));
+        }
+    return md;
+}
+
+// The lines at `uv` (in cells), `aa` = cells per pixel.
+float vfxCausticLines(vec2 uv, float t, float aa)
+{
+    // Wobble: a slow, smooth warp of the domain.
+    vec2 q = uv + 0.18 * vec2(sin(uv.y * 1.9 + t * 0.7) + sin(uv.y * 0.7 - t * 0.4),
+                               sin(uv.x * 1.7 - t * 0.6) + sin(uv.x * 0.8 + t * 0.5));
+    float e = vfxCausticEdge(q, t);
+    // Sharp core and a soft glow around it (light not quite in focus).
+    float width = max(0.03, aa * 1.5);
+    float core = 1.0 - smoothstep(0.0, width, e);
+    float glow = exp(-e * 14.0);
+    // Brighter and fatter in places, dimmer in others (the waves focus
+    // unevenly), drifting.
+    float focus = 0.55 + 0.45 * sin(q.x * 2.3 + t * 0.9) * sin(q.y * 1.9 - t * 0.7);
+    // Thin lines carry the focused light: thinner (relative to the pixel) = less.
+    return (core * core * (0.03 / width) + 0.25 * glow) * (0.4 + focus) * (1.0 - smoothstep(0.08, 0.3, aa));
+}
+
+// Caustic light at world xz `p` (cells `scale` m across), carried along by
+// `flow` (m/s; zero for still water: two phases half a cycle apart,
+// cross-faded), with each colour shifted along `split` (m: dispersion).
+vec3 vfxCaustics(vec2 p, vec2 flow, float scale, vec2 split)
 {
     float t = frame.time.x;
-    if (dot(flow, flow) < 1e-4) return vfxCausticLayer(tex, p / scale, t);
-    const float cycle = 4.0;
+    float aa = length(fwidth(p)) / scale;
+    vec3 c;
+    if (dot(flow, flow) < 1e-4) {
+        vec2 uv = p / scale;
+        c.g = vfxCausticLines(uv, t, aa);
+        if (dot(split, split) > 1e-8) {
+            c.r = vfxCausticLines(uv - split / scale, t, aa);
+            c.b = vfxCausticLines(uv + split / scale, t, aa);
+        } else {
+            c.rb = c.gg;
+        }
+        return c;
+    }
+    const float cycle = 6.0;
     float p0 = fract(t / cycle), p1 = fract(t / cycle + 0.5);
     float w = abs(1.0 - 2.0 * p0);
-    float a = vfxCausticLayer(tex, (p - flow * (p0 * cycle)) / scale, t);
-    float b = vfxCausticLayer(tex, (p - flow * (p1 * cycle)) / scale + vec2(0.37, 0.61), t);
-    return mix(a, b, w);
+    vec2 a = (p - flow * (p0 * cycle)) / scale, b = (p - flow * (p1 * cycle)) / scale + vec2(3.7, 6.1);
+    vec2 s = split / scale;
+    bool fringes = dot(s, s) > 1e-8;
+    c.g = mix(vfxCausticLines(a, t, aa), vfxCausticLines(b, t, aa), w);
+    if (fringes) {
+        c.r = mix(vfxCausticLines(a - s, t, aa), vfxCausticLines(b - s, t, aa), w);
+        c.b = mix(vfxCausticLines(a + s, t, aa), vfxCausticLines(b + s, t, aa), w);
+    } else {
+        c.rb = c.gg;
+    }
+    return c;
 }

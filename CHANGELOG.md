@@ -151,8 +151,13 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   through the water:
   - It is bent by the ripples and darkened colour by colour with depth, and
     the water's own colour fills in.
-  - Sunlit shallows get caustics (a texture generated at startup).
-  - New look fields: `caustics` (0 = off), `causticScale` and `refraction`.
+  - Sunlit shallows get caustics: a sharp, bright, moving net of lines on
+    the bed, with optional rainbow fringes.
+  - New look fields:
+    - `caustics` (0 = off);
+    - `causticScale` (cell size);
+    - `causticDispersion` (0 = white lines);
+    - `refraction`.
   - `vfx::WaterRefractionPass` (added by `addDefaultEffects`) copies the scene
     for it.
 

@@ -814,15 +814,27 @@ with docs, CHANGELOG and an autotest.
      absorbed per colour along the path (`shallowColor`'s hue passes,
      `absorption` sets how fast), and replaced by the light the water
      scatters (`deepColor`, lit). Schlick Fresnel blends it to the reflection.
-   - **Caustics** are not real-time, as asked: a 256² tiling texture made at
-     startup by refracting photons through a wavy tiling surface onto a
-     plane. Two turned copies are combined with `min()`, carried by the flow,
-     and divided by their measured mean.
+   - **Caustics** are procedural and not physically simulated
+     (`vfx_water.glsl` `vfxCaustics`): the sharp, bright net of lines a
+     sunlit pool floor shows.
+     - The lines are the edges of Voronoi cells whose centres drift on small
+       circles, so the net changes shape. The domain is warped so the lines
+       wobble.
+     - Each line has a sharp core (at least 1.5 px wide, dimmer when thinner)
+       and a soft glow. Brightness varies slowly along the lines.
+     - The bed between the lines is a little darker.
+     - Running water carries the net along with two phases cross-faded.
      - They light the bed where the sun's refracted ray entered the surface.
-     - They fade with depth, in shade, with a low sun, and where a tile
+     - They fade with depth, in shade, with a low sun, and where a cell
        shrinks to a few pixels.
-   - New `WaterLook` fields: `caustics` (0.6, 0 = off; the Pond and Swamp
-     presets use less), `causticScale` (2.5 m) and `refraction` (0.5).
+     - **Dispersion** (optional): the red and blue nets are offset from the
+       green along the sun's direction. This gives rainbow fringes, wider in
+       deeper water.
+   - New `WaterLook` fields:
+     - `caustics`: 1, 0 = off. The Pond and Swamp presets use less.
+     - `causticScale`: the cell size, 0.6 m.
+     - `causticDispersion`: 0.35, 0 = white lines.
+     - `refraction`: 0.5.
    - Without the refraction pass the old blended look is used.
 
 Separately, at any time (it doesn't depend on the above): **image stamps**
