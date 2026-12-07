@@ -40,6 +40,11 @@ public:
     int steps = 8;           ///< per ray
     float rayLength = 12.0f; ///< ray traced: how far bounce light is gathered from (m); AO still uses `radius`
     int rtRays = 2;          ///< ray traced: rays per pixel per frame
+    /// Ray traced: `intensity` is multiplied by this. Rays gather bounce from
+    /// much further than the screen-space march, and the ambient light already
+    /// has a ground bounce of its own, so full strength washes out contact
+    /// occlusion (0.5: about the screen-space look in sun, a little darker in shade).
+    float rtBounceScale = 0.5f;
 
 protected:
     void pushTrace(ve::RenderContext& ctx, const Inputs& in) override;

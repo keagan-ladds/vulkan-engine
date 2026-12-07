@@ -508,8 +508,13 @@ effect keeps its rasterised path for other GPUs and for
   `name.rt.spv` (`cmake/Shaders.cmake`), and `Renderer::findShader` prefers
   that variant on ray tracing GPUs. In it, `veDirectionalShadow`
   (`ve_lighting.glsl`) multiplies the cascades by a shadow ray
-  (`ve_raytracing.glsl`: jittered across the sun's disc,
-  `sunAngularDiameter`, for soft penumbrae that temporal AA averages).
+  (`ve_raytracing.glsl`, `veRtSoftShadow`: soft across the sun's disc,
+  `sunAngularDiameter`). It is adaptive: one ray where it gets through or
+  where the caster is close enough for a sharper-than-a-pixel shadow, a
+  second (cheap, no alpha test, when solid geometry stopped the first)
+  through the opposite side of the disc, and four rays averaged where the
+  two disagree, i.e. in penumbrae. The pattern turns per pixel and frame for
+  temporal AA, so penumbrae flicker no more than the cascades' PCF.
 - **Ray-traced sun shadows** (`rayTracedShadows`): the cascades then hold only
   what rays can't see (`RayTracedSurface::None` materials, grass, groups or
   meshes whose BLAS is still being built), so they're cheaper, and everything
@@ -520,8 +525,8 @@ effect keeps its rasterised path for other GPUs and for
   other step (a checkerboard flipped each frame), skips negligible steps and
   treats cutouts as solid, which costs about 0.25 ms over the cascades.
 - **Ray-traced point-light shadows** (same switch): every shadowed
-  `PointLight` / `SpotLight` traces one ray per pixel towards a point on its
-  source disc (`PointLight::sourceRadius`: sharp at the caster, softer
+  `PointLight` / `SpotLight` traces rays towards its source disc the same
+  adaptive way (`PointLight::sourceRadius`: sharp at the caster, softer
   further away). There's no cube-map limit (`maxShadowedPointLights`) and
   no cube faces are rendered. Instance groups now cast too (the cube maps
   only had batched statics). `GpuPointLight::shadow.z` = 1 marks these lights.
@@ -529,6 +534,9 @@ effect keeps its rasterised path for other GPUs and for
   `ScreenSpaceReflectionsPass` trace `rt_gi.frag` / `rt_reflections.frag`
   (§10) instead of marching the depth buffer. `vfx::Water` reflects the scene
   with one ray per pixel (`water.frag`'s `.rt` variant).
+- **Ambient ground bounce** (`veGroundBounceVisibility`): one of the four
+  taps per pixel (turning every frame), the cascades (grass) times a hard
+  ray that ignores alpha and looks 150 m out.
 - **Hit shading** (`veRtShadeHit`): albedo / emissive from the material,
   the sun with a shadow ray, point lights in range (a shadow ray for shadowed
   ones), the hemispherical ambient. A back-face hit within 0.3 m of the ray
@@ -539,8 +547,9 @@ effect keeps its rasterised path for other GPUs and for
 - Cost (RTX 5070 Ti Laptop, Savanna camp, 117k instances, ~28k traced):
   `RayTracingPass` 0.25 ms; shadows 0.9 → 0.4-0.55 ms (fewer cascade
   casters, no cube faces); GI and reflections cost the same as their
-  screen-space versions. Total GPU time is at or below the rasterised path
-  (hazy evening 3.7 vs 3.8 ms, night at the campfire 2.9 vs 3.4 ms).
+  screen-space versions; soft shadows add 0.45-0.9 ms to the opaque pass.
+  Total GPU time is close to the rasterised path (afternoon at the camp 3.7
+  vs 3.5 ms, dusk at the campfire 6.4 vs 6.0 ms).
 
 ### 5.7 GPU-driven instancing
 
@@ -1342,7 +1351,11 @@ Optional add-ons built only on public engine APIs:
     reflects. Hits on screen whose depth agrees reuse the lit SceneColor; others are shaded
     from their material (`rt_effects.glsl`: sun with a shadow ray, ambient,
     emissive). GI: `rtRays` cosine rays per pixel, bounce gathered up to
-    `rayLength`; reflections: one GGX-sampled ray per pixel up to
+    `rayLength` and scaled by `rtBounceScale` (rays find more lit surfaces
+    than the depth march, so full strength washed out contact shading);
+    each ray also takes a short march of the depth buffer up to `aoRadius`
+    or the hit, so what's only on screen (grass, which isn't in the scene's
+    acceleration structure) still darkens the ground around it; reflections: one GGX-sampled ray per pixel up to
     `rtMaxDistance`, glossy lobes averaged over frames. Switching between
     rays and marching drops the history.
   - `DepthOfFieldPass`: thin-lens CoC = `aperture · |1/focus − 1/depth|`

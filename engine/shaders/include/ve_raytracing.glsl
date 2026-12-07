@@ -211,10 +211,96 @@ vec3 veRtShadeHit(VeRtHit h)
     return c + hemi * diffuse;
 }
 
-// Directional light `i`'s ray-traced visibility at surface point P (normal N):
-// one ray towards the light, jittered across the sun's disc (frame.rayTracing.x
-// = tan of its angular radius) so penumbrae grow with distance from the caster;
-// the jitter changes every frame for temporal AA to average.
+// Distance to the first solid thing (with the shadow mask) between `origin`
+// and origin + dir * tMax, or -1 when there is none. `cutout` says whether it
+// was alpha-tested geometry (leaves, reeds), where rays a few cm apart can
+// differ.
+float veRtOccluder(vec3 origin, vec3 dir, float tMax, out bool cutout)
+{
+    rayQueryEXT rq;
+    rayQueryInitializeEXT(rq, veScene, gl_RayFlagsTerminateOnFirstHitEXT, VE_RT_MASK_SHADOW, origin, 0.0, dir, tMax);
+    while (rayQueryProceedEXT(rq)) {
+        if (rayQueryGetIntersectionTypeEXT(rq, false) == gl_RayQueryCandidateIntersectionTriangleEXT && veRtCandidateSolid(rq))
+            rayQueryConfirmIntersectionEXT(rq);
+    }
+    cutout = false;
+    if (rayQueryGetIntersectionTypeEXT(rq, true) == gl_RayQueryCommittedIntersectionNoneEXT) return -1.0;
+    uint id = rayQueryGetIntersectionInstanceCustomIndexEXT(rq, true) + rayQueryGetIntersectionGeometryIndexEXT(rq, true);
+    cutout = (veRtGeometries[id].flags & VE_RT_ALPHA_TEST) != 0u;
+    return rayQueryGetIntersectionTEXT(rq, true);
+}
+
+// A hard shadow ray that treats cutouts (leaves, reed screens) as solid: no
+// alpha test, much cheaper. For soft, low-frequency terms (ambient bounce
+// visibility, fog) where the detail is lost anyway.
+float veRtVisibleCoarse(vec3 origin, vec3 dir, float tMax)
+{
+    rayQueryEXT rq;
+    rayQueryInitializeEXT(rq, veScene, gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsOpaqueEXT, VE_RT_MASK_SHADOW,
+                          origin, 0.0, dir, tMax);
+    while (rayQueryProceedEXT(rq)) {}
+    return rayQueryGetIntersectionTypeEXT(rq, true) == gl_RayQueryCommittedIntersectionNoneEXT ? 1.0 : 0.0;
+}
+
+// Visibility of an area light from `origin`: the fraction of rays reaching a
+// disc facing the point, around `centre` (a point for local lights;
+// origin + l for directional ones, `directional` true) with radius `radius`
+// (in the same units: tan of the angular radius for directional lights),
+// spanned by T and B. `footprint` is a pixel's size at the point (m).
+// Adaptive, so most pixels cost one ray and only penumbrae pay for more:
+// - The first ray goes through the disc at 0.7 of its radius. If it gets
+//   through, the point counts as lit (rays towards the sky are the expensive
+//   ones; the first ray's point on the disc turns every frame, so the outer
+//   half of a penumbra still darkens on average).
+// - If it's blocked and the penumbra a caster that far away throws is
+//   narrower than a pixel, the shadow is hard here: done.
+// - Otherwise a second ray through the opposite side of the disc (a cheap
+//   one that ignores alpha when solid geometry stopped the first). Both
+//   blocked: shadowed.
+// - Otherwise the point is in a penumbra: two more rays inside the disc, and
+//   the average of all four.
+// The pattern turns per pixel and frame (`n0`) for temporal AA to average the
+// rest, so penumbrae are smooth instead of one-ray noise.
+float veRtSoftShadow(vec3 origin, vec3 centre, bool directional, vec3 T, vec3 B, float radius, float n0, float footprint)
+{
+    float theta = 6.2831853 * fract(n0 + fract(frame.time.z * 0.6180340));
+    float lit = 0.0;
+    for (int k = 0; k < 4; ++k) {
+        // k 0, 1: opposite points at 0.7 of the radius; k 2, 3: at 0.35 and 0.87, turned 137 degrees apart.
+        float r = k < 2 ? 0.7 : sqrt((float(k - 2) + 0.5) * 0.5);
+        float phi = theta + (k < 2 ? float(k) * 3.1415927 : float(k - 2) * 2.3999632 + 0.5);
+        vec3 d = centre + (T * cos(phi) + B * sin(phi)) * (r * radius) - origin;
+        float len = length(d);
+        vec3 dir = d / max(len, 1e-6);
+        // (Local lights: stop just short of the light, so whatever holds it, e.g. a torch head, doesn't count.)
+        float tMax = directional ? 1e4 : max(len - 0.05, 0.0);
+        if (k > 0) {
+            lit += veRtVisible(origin, dir, tMax);
+            if (k == 1 && lit == 0.0) return 0.0;
+            continue;
+        }
+        bool cutout;
+        float t = veRtOccluder(origin, dir, tMax, cutout);
+        if (t < 0.0) return 1.0;
+        // Penumbra width at the receiver from a caster at distance t.
+        float w = 2.0 * radius * (directional ? t : t / max(len - t, 1e-3));
+        if (w <= footprint) return 0.0;
+        if (!cutout) {
+            vec3 d1 = centre - (T * cos(phi) + B * sin(phi)) * (r * radius) - origin;
+            if (veRtVisibleCoarse(origin, normalize(d1), directional ? 1e4 : max(length(d1) - 0.05, 0.0)) == 0.0) return 0.0;
+            lit = 1.0;
+            k = 1; // the opposite ray got through: penumbra
+        }
+    }
+    return lit * 0.25;
+}
+
+// A pixel's size (m) at view depth `viewDepth`.
+float veRtPixelFootprint(float viewDepth) { return viewDepth * 2.0 / (abs(frame.proj[1][1]) * frame.screenSize.y); }
+
+// Directional light `i`'s ray-traced visibility at surface point P (normal N),
+// soft across the sun's disc (frame.rayTracing.x = tan of its angular radius):
+// penumbrae grow with distance from the caster.
 float veRtDirectionalShadow(uint i, vec3 P, vec3 N, float viewDepth)
 {
     vec3 l = -lights.directional[i].direction.xyz;
@@ -225,22 +311,17 @@ float veRtDirectionalShadow(uint i, vec3 P, vec3 N, float viewDepth)
 #else
     float n0 = fract(sin(dot(P, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
 #endif
-    float frameOffset = fract(frame.time.z * 0.6180340);
-    float r = sqrt(fract(n0 + frameOffset)) * frame.rayTracing.x;
-    float phi = 6.2831853 * fract(n0 * 7.31 + frameOffset * 1.618034);
-    vec3 dir = normalize(l + (T * cos(phi) + B * sin(phi)) * r);
     // Offset off the surface: rays start from what was rasterised, which can
     // differ from the (coarser LOD, unmorphed terrain) acceleration structure
     // by a few cm, more far away.
     float bias = frame.rayTracing.y * (1.0 + viewDepth * 0.02);
     vec3 origin = P + N * bias + l * bias;
-    return veRtVisible(origin, dir, 1e4);
+    return veRtSoftShadow(origin, origin + l, true, T, B, frame.rayTracing.x, n0, veRtPixelFootprint(viewDepth));
 }
 
-// Point light L's ray-traced visibility at surface point P (normal N): one
-// ray towards a point on the light's source disc (radius L.shadow.w, facing
-// P), a different one every frame for temporal AA to average, so shadows
-// are sharp where they touch the caster and soften away from it.
+// Point light L's ray-traced visibility at surface point P (normal N), soft
+// across its source disc (radius L.shadow.w, facing P): sharp where shadows
+// touch the caster, softer away from it.
 float veRtPointShadow(VePointLight L, vec3 P, vec3 N)
 {
     vec3 toLight = L.positionRange.xyz - P;
@@ -254,17 +335,10 @@ float veRtPointShadow(VePointLight L, vec3 P, vec3 N)
 #else
     float n0 = fract(sin(dot(P, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
 #endif
-    float frameOffset = fract(frame.time.z * 0.6180340);
-    float r = sqrt(fract(n0 + frameOffset)) * intBitsToFloat(L.shadow.w);
-    float phi = 6.2831853 * fract(n0 * 7.31 + frameOffset * 1.618034);
-    vec3 target = L.positionRange.xyz + (T * cos(phi) + B * sin(phi)) * r;
     float viewDepth = abs(dot(P - frame.cameraPosition.xyz, frame.cameraForward.xyz));
     float bias = frame.rayTracing.y * (1.0 + viewDepth * 0.02);
     vec3 origin = P + N * bias + l * bias;
-    vec3 d = target - origin;
-    float len = length(d);
-    // (Stops just short of the light: whatever holds it, e.g. a torch head, doesn't count.)
-    return veRtVisible(origin, d / max(len, 1e-4), max(len - 0.05, 0.0));
+    return veRtSoftShadow(origin, L.positionRange.xyz, false, T, B, intBitsToFloat(L.shadow.w), n0, veRtPixelFootprint(viewDepth));
 }
 
 #endif // VE_RAYTRACING_GLSL

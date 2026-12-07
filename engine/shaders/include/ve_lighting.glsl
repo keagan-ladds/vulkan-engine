@@ -246,14 +246,18 @@ float veGroundBounceVisibility(VeSurface s)
     // Ring taps at 45 degrees to the normal: two nearer the surface, two further out.
     const vec2 ring[4] = vec2[](vec2(1.06, 1.06), vec2(1.06, -1.06), vec2(-1.06, 1.06), vec2(-1.06, -1.06));
 #if defined(VE_RAY_TRACING) && defined(VE_FRAGMENT_STAGE)
-    // Ray traced: one tap per pixel and frame (a different one each frame and
-    // across neighbouring pixels; temporal AA averages them) instead of four rays.
-    if (frame.rayTracing.z > 0.5) {
+    // Ray traced: one of the four taps per pixel (which one changes across
+    // neighbouring pixels and every frame; temporal AA averages them): the
+    // cascades (grass) times a cheap hard ray that only looks 150 m out. This
+    // term is soft anyway.
+    if (frame.rayTracing.z > 0.5 && lights.directional[0].shadow.x >= 0) {
         int k = int(fract(veInterleavedGradientNoise(gl_FragCoord.xy) + frame.time.z * 0.25) * 4.0) & 3;
         vec2 o = dir * ring[k].x + side * ring[k].y;
         vec3 p = centre + vec3(o.x, 0.0, o.y);
         float viewDepth = dot(p - frame.cameraPosition.xyz, frame.cameraForward.xyz);
-        return veDirectionalShadow(0u, p, vec3(0.0, 1.0, 0.0), viewDepth);
+        float v = veCascadedShadow(0u, p, vec3(0.0, 1.0, 0.0), viewDepth);
+        if (v > 0.0) v *= veRtVisibleCoarse(p, -lights.directional[0].direction.xyz, 150.0);
+        return v;
     }
 #endif
     float sum = 0.0;

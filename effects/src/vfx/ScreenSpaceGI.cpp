@@ -31,7 +31,7 @@ void ScreenSpaceGIPass::pushTrace(ve::RenderContext& ctx, const Inputs& in)
 {
     // rt_gi.frag: w = bounce ray length; ssgi.frag: w = march steps.
     const float w = rayTraced() ? rayLength : static_cast<float>(steps);
-    ctx.push(TracePush{{radius, intensity, aoStrength, w},
+    ctx.push(TracePush{{radius, intensity * (rayTraced() ? rtBounceScale : 1.0f), aoStrength, w},
                        in.depth,
                        in.normal,
                        in.color,
@@ -55,6 +55,7 @@ void ScreenSpaceGIPass::onGui()
     ImGui::SliderFloat("Radius", &radius, 0.25f, 10.0f);
     if (rayTraced()) {
         ImGui::SliderFloat("Bounce ray length", &rayLength, 1.0f, 50.0f);
+        ImGui::SliderFloat("Ray-traced bounce scale", &rtBounceScale, 0.0f, 1.0f);
         ImGui::SliderInt("Rays", &rtRays, 1, 8);
     } else {
         ImGui::SliderInt("Rays", &rays, 1, 16);

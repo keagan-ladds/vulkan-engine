@@ -8,6 +8,9 @@
 // A few cosine-distributed rays per pixel (Bayer-rotated, like ssgi.frag, so
 // the apply pass's 4x4 average sees all 16 rotations); hits closer than the
 // AO radius occlude; every hit's radiance bounces (rt_effects.glsl).
+// Each ray also takes a short screen-space march (as ssgi.frag) within the AO
+// radius: things the rays can't see (grass, anything RayTracedSurface::None)
+// still give contact occlusion where they meet the ground.
 #define VE_CUSTOM_PUSH_CONSTANTS
 #include "ve.glsl"
 #include "rt_effects.glsl"
@@ -22,6 +25,32 @@ layout(push_constant) uniform Push {
 
 layout(location = 0) in vec2 inUV;
 layout(location = 0) out vec4 outColor;
+
+// The first depth-buffer hit along origin + dir * t within tMax (4 steps,
+// quadratic, jittered), or -1. Like ssgi.frag's march.
+float screenHit(vec3 origin, vec3 dir, float tMax, float jitter, out vec2 hitUV)
+{
+    hitUV = vec2(0.0);
+    vec4 clip0 = frame.viewProj * vec4(origin, 1.0);
+    vec4 clipDir = frame.viewProj * vec4(dir, 0.0);
+    for (int s = 0; s < 4; ++s) {
+        float f = (float(s) + jitter) / 4.0;
+        float t = tMax * f * f + 0.05;
+        if (t > tMax) break;
+        vec4 clip = clip0 + clipDir * t;
+        if (clip.w <= frame.cameraPosition.w) break;
+        vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
+        if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) break;
+        float sd = veSampleLod(pc.depthTex, uv, 0.0).r;
+        if (sd <= 0.0) continue; // sky
+        float diff = clip.w - veLinearDepth(sd);
+        if (diff > 0.02 && diff < tMax) {
+            hitUV = uv;
+            return t;
+        }
+    }
+    return -1.0;
+}
 
 void main()
 {
@@ -54,7 +83,18 @@ void main()
         float sinTheta = sqrt(u);
         vec3 dir = normalize(T * (cos(phi) * sinTheta) + B * (sin(phi) * sinTheta) + N * sqrt(1.0 - u));
         VeRtHit h;
-        if (!veRtTrace(origin, dir, rayLength, VE_RT_MASK_VISIBLE, h)) continue;
+        bool hit = veRtTrace(origin, dir, rayLength, VE_RT_MASK_VISIBLE, h);
+        // Closer things the rays don't see (grass), from the depth buffer.
+        vec2 sUV;
+        float st = screenHit(origin, dir, min(aoRadius, hit ? h.t : aoRadius), uJitter, sUV);
+        if (st > 0.0) {
+            float f = st / aoRadius;
+            occlusion += 1.0 - f * f;
+            vec3 c = veSampleLod(pc.colorTex, sUV, 0.0).rgb;
+            bounce += c * min(1.0, 4.0 / max(veLuminance(c), 1e-4));
+            continue;
+        }
+        if (!hit) continue;
         float f = h.t / aoRadius;
         if (f < 1.0) occlusion += 1.0 - f * f;
         // Bounce fades out towards the end of the ray (no hard cut-off).

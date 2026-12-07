@@ -465,7 +465,8 @@ stats); `Renderer::rayTracing().supported()` says whether the GPU can.
   of the glowing thing (campfire 0.3 m, torch 0.07 m); 0 is a hard point.
 - **Tracing rays yourself:** in a shader built for ray tracing GPUs only (like
   `rt_gi.frag`), `#include "ve_raytracing.glsl"`: `veRtVisible(origin, dir,
-  tMax)` for shadow rays, `veRtTrace(origin, dir, tMax, VE_RT_MASK_VISIBLE,
+  tMax)` for shadow rays (`veRtVisibleCoarse` ignores alpha: cheaper, for
+  soft terms where leaves can count as solid), `veRtTrace(origin, dir, tMax, VE_RT_MASK_VISIBLE,
   hit)` for the closest hit (position, normal, albedo, emissive),
   `veRtShadeHit(hit)` for its light. Create such a pipeline only when
   `supported()`.

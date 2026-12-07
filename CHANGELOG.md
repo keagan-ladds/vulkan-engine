@@ -130,7 +130,8 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   (`RendererSettings::rayTracing`, F1 > Ray tracing; `VE_RAY_TRACING=0` at
   startup):
   - ray-traced sun shadows (`rayTracedShadows`, `sunAngularDiameter` for soft
-    penumbrae): exact at any distance, cascades only for what rays can't see;
+    penumbrae, extra rays only in penumbrae so they don't flicker): exact at
+    any distance, cascades only for what rays can't see;
     fog shafts and water glints trace them too;
   - ray-traced point / spot light shadows (same switch): soft by the new
     `PointLight::sourceRadius`, every shadowed light (no
@@ -138,7 +139,9 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   - `vfx::Water` reflects the scene (trees, the far shore, fires at night);
   - `vfx::ScreenSpaceGIPass` and `ScreenSpaceReflectionsPass` trace rays
     against the whole scene (`rayTracing = false` keeps screen space): GI,
-    AO and reflections from off-screen and hidden geometry.
+    AO and reflections from off-screen and hidden geometry. Grass still
+    darkens the ground around it (a short depth-buffer probe per GI ray), and
+    `ScreenSpaceGIPass::rtBounceScale` (0.5) tones down the traced bounce.
   Materials say how rays see them with `ShaderDesc::rayTracing`
   (`RayTracedSurface::Standard` / `Constant` / `None`); a custom shader
   receives traced shadows if its source has the `@ve-ray-tracing` marker

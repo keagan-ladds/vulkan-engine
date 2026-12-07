@@ -132,13 +132,7 @@ float vfxSunRayVisible(vec3 p, bool coarse)
 {
 #ifdef VE_RAY_TRACING
     vec3 l = -lights.directional[0].direction.xyz;
-    if (coarse) {
-        rayQueryEXT rq;
-        rayQueryInitializeEXT(rq, veScene, gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsOpaqueEXT, VE_RT_MASK_SHADOW,
-                              p, 0.0, l, 400.0); // (far hills shading the fog: lost in its haze anyway)
-        while (rayQueryProceedEXT(rq)) {}
-        return rayQueryGetIntersectionTypeEXT(rq, true) == gl_RayQueryCommittedIntersectionNoneEXT ? 1.0 : 0.0;
-    }
+    if (coarse) return veRtVisibleCoarse(p, l, 400.0); // (far hills shading the fog: lost in its haze anyway)
     return veRtVisible(p + l * 0.05, l, 1e4);
 #else
     return 1.0;
