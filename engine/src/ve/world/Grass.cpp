@@ -28,6 +28,7 @@ GrassPass::~GrassPass()
     // A bake in flight owns its copy of the callbacks and its output: tell it
     // to stop (at its next row) and forget it, no waiting.
     m_pending.job.cancel();
+    m_detailJob.cancel();
 }
 
 MeshData GrassDesc::cardMeshCrossed(uint32_t quads, float width)
@@ -73,7 +74,7 @@ GrassPass::Baked GrassPass::bake(const BakeInput& d, glm::vec2 lo, glm::vec2 siz
             k.heights[size_t(z) * res + x] = d.height(p);
         }
     }
-    // Mask: x density, y colour mix, z height scale, w free (sampled at texel centres).
+    // Mask: x density, y colour mix, z height scale, w cleared by fine shapes (sampled at texel centres).
     k.mask.resize(size_t(mres) * mres * 4);
     for (uint32_t z = 0; z < mres; ++z) {
         if (cancelled()) return k;
@@ -286,11 +287,56 @@ void gatherBenders(FrameData& frame)
 }
 } // namespace
 
-void GrassPass::refresh(std::function<float(glm::vec2)> height, std::function<glm::vec4(glm::vec2)> mask)
+void GrassPass::refresh(std::function<float(glm::vec2)> height, std::function<glm::vec4(glm::vec2)> mask,
+                        std::function<void(glm::vec2, float, uint32_t, uint8_t*)> detail)
 {
     m_desc.height = std::move(height);
     m_desc.mask = std::move(mask);
+    m_desc.detail = std::move(detail);
+    m_detailStale = true;
     m_refresh = true;
+}
+
+void GrassPass::updateDetail(glm::vec2 eye)
+{
+    const GrassDesc& d = m_desc;
+    if (m_detailJob.valid() && m_detailJob.done()) {
+        if (!m_detailJob.cancelled() && m_detailResult && m_detailResult->res > 0) {
+            const DetailBake& b = *m_detailResult;
+            m_detailTexture = Texture::create2D(renderer(), b.res, b.res, VK_FORMAT_R8_UNORM, b.cleared.data(), b.cleared.size(), false,
+                                                SamplerType::LinearClamp, d.name + " detail");
+            m_detailLo = b.lo;
+            m_detailSize = glm::vec2(float(b.res) * b.texel);
+            for (Lod& lod : m_lods) lod.material->setTexture(3, m_detailTexture);
+        }
+        m_detailJob = {};
+        m_detailResult.reset();
+    }
+    if (!d.detail) {
+        if (m_detailTexture) {
+            m_detailTexture.reset();
+            m_detailSize = glm::vec2(0.0f);
+            for (Lod& lod : m_lods) lod.material->setTexture(3, nullptr);
+        }
+        m_detailStale = false;
+        return;
+    }
+    if (m_detailJob.valid()) return;
+    // Bake around the camera when it has crossed a quarter of the window (or the shapes changed).
+    const float window = std::max(d.detailWindow, 8.0f);
+    const float texel = 1.0f / std::clamp(d.detailResolution, 0.5f, 64.0f);
+    const glm::vec2 off = glm::abs(eye - (m_detailLo + m_detailSize * 0.5f));
+    if (m_detailTexture && !m_detailStale && std::max(off.x, off.y) < window * 0.25f) return;
+    m_detailStale = false;
+    auto result = std::make_shared<DetailBake>();
+    result->res = uint32_t(std::ceil(window / texel));
+    result->texel = texel;
+    result->lo = glm::floor((eye - glm::vec2(window * 0.5f)) / texel) * texel; // (on the texel grid: no shimmer as it moves)
+    m_detailResult = result;
+    m_detailJob = jobs::submit([fill = d.detail, result](const std::atomic<bool>& cancelled) {
+        result->cleared.assign(size_t(result->res) * result->res, 0);
+        if (!cancelled) fill(result->lo, result->texel, result->res, result->cleared.data());
+    });
 }
 
 void GrassPass::startBake(glm::vec2 lo)
@@ -334,6 +380,7 @@ void GrassPass::prepare(FrameData& frame)
             }
         }
     }
+    updateDetail({frame.camera.position.x, frame.camera.position.z});
     updateMaterial();
 }
 
@@ -352,6 +399,9 @@ void GrassPass::updateMaterial()
         m.setVector(4, {d.farDensity, float(d.windSlot), d.sway, d.maxTilt});
         m.setVector(5, {lod.cards ? 1.0f : 0.0f, d.alphaCutoff, 0.0f, 0.0f});
         m.setVector(6, {lod.minDistance, std::min(lod.maxDistance, 1e30f), blend, 0.0f});
+        // Detail (wheel tracks) around the camera: its corner, 1 / size (0: none), and the width of its fade (uv).
+        const bool detail = m_detailTexture && m_detailSize.x > 0.0f;
+        m.setVector(7, detail ? glm::vec4(m_detailLo, 1.0f / m_detailSize) : glm::vec4(0.0f));
     }
 }
 

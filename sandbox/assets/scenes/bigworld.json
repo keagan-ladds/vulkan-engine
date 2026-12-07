@@ -1,0 +1,4550 @@
+{
+  "objects": [
+    {
+      "id": "5a1e00000000b0b1",
+      "type": "Terrain",
+      "name": "Terrain",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "seed": 1,
+        "size": 8192.0,
+        "cellSize": 2.0,
+        "biomes": [
+          {
+            "name": "Savannah",
+            "color": [
+              0.72,
+              0.56,
+              0.29
+            ],
+            "color2": [
+              0.45,
+              0.46,
+              0.21
+            ],
+            "colorNoiseFrequency": 0.012,
+            "colorNoiseSeed": 31,
+            "patchColor": [
+              0.58,
+              0.31,
+              0.17
+            ],
+            "patchFrequency": 0.02,
+            "patchSeed": 41,
+            "patchCoverage": 0.35,
+            "patchStrength": 0.85,
+            "material": {
+              "albedo": "textures/ground/soil_albedo.png",
+              "normal": "textures/ground/soil_normal.png",
+              "roughness": "textures/ground/soil_roughness.png",
+              "ao": "textures/ground/soil_ao.png",
+              "size": 3.0,
+              "tint": [
+                1,
+                1,
+                1
+              ],
+              "normalStrength": 1.0,
+              "biomeColor": 0.9
+            }
+          },
+          {
+            "name": "Swamp",
+            "color": [
+              0.2,
+              0.25,
+              0.1
+            ],
+            "color2": [
+              0.2,
+              0.25,
+              0.1
+            ]
+          },
+          {
+            "name": "Desert",
+            "color": [
+              0.86,
+              0.71,
+              0.46
+            ],
+            "color2": [
+              0.8,
+              0.62,
+              0.38
+            ],
+            "colorNoiseFrequency": 0.006,
+            "colorNoiseSeed": 32,
+            "patchColor": [
+              0.74,
+              0.47,
+              0.29
+            ],
+            "patchFrequency": 0.004,
+            "patchSeed": 42,
+            "patchCoverage": 0.3,
+            "patchStrength": 0.6,
+            "material": {
+              "albedo": "textures/ground/sand_albedo.png",
+              "normal": "textures/ground/sand_normal.png",
+              "roughness": "textures/ground/sand_roughness.png",
+              "ao": "textures/ground/sand_ao.png",
+              "size": 4.0,
+              "tint": [
+                1.05,
+                1.08,
+                1.08
+              ],
+              "normalStrength": 1.0
+            }
+          },
+          {
+            "name": "Jungle",
+            "color": [
+              0.17,
+              0.25,
+              0.09
+            ],
+            "color2": [
+              0.25,
+              0.29,
+              0.11
+            ],
+            "colorNoiseFrequency": 0.01,
+            "colorNoiseSeed": 33,
+            "patchColor": [
+              0.29,
+              0.21,
+              0.12
+            ],
+            "patchFrequency": 0.02,
+            "patchSeed": 43,
+            "patchCoverage": 0.3,
+            "patchStrength": 0.7,
+            "material": {
+              "albedo": "textures/ground/leaves_albedo.png",
+              "normal": "textures/ground/leaves_normal.png",
+              "roughness": "textures/ground/leaves_roughness.png",
+              "ao": "textures/ground/leaves_ao.png",
+              "size": 2.5,
+              "tint": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "normalStrength": 1.0
+            }
+          },
+          {
+            "name": "Camp",
+            "color": [
+              0.522,
+              0.279,
+              0.153
+            ],
+            "color2": [
+              0.522,
+              0.279,
+              0.153
+            ],
+            "material": {
+              "albedo": "textures/ground/soil_albedo.png",
+              "normal": "textures/ground/soil_normal.png",
+              "roughness": "textures/ground/soil_roughness.png",
+              "ao": "textures/ground/soil_ao.png",
+              "size": 3.0,
+              "tint": [
+                1,
+                1,
+                1
+              ],
+              "normalStrength": 1.0,
+              "biomeColor": 0.6
+            }
+          },
+          {
+            "name": "Rocky",
+            "color": [
+              0.5,
+              0.46,
+              0.41
+            ],
+            "color2": [
+              0.5,
+              0.46,
+              0.41
+            ],
+            "material": {
+              "albedo": "textures/ground/rock_albedo.png",
+              "normal": "textures/ground/rock_normal.png",
+              "roughness": "textures/ground/rock_roughness.png",
+              "ao": "textures/ground/rock_ao.png",
+              "size": 6.0,
+              "tint": [
+                1.1,
+                1.1,
+                1.1
+              ],
+              "normalStrength": 1.0
+            }
+          }
+        ],
+        "borderStart": 3700.0,
+        "borderEnd": 4060.0,
+        "borderHeight": 120.0,
+        "borderNoise": 120.0,
+        "borderRockStart": 3750.0,
+        "borderRockEnd": 4040.0,
+        "detailTexture": "textures/ground_detail.png",
+        "rockMaterial": {
+          "albedo": "textures/ground/rock_albedo.png",
+          "normal": "textures/ground/rock_normal.png",
+          "roughness": "textures/ground/rock_roughness.png",
+          "ao": "textures/ground/rock_ao.png",
+          "size": 8.0,
+          "tint": [
+            1.15,
+            1.15,
+            1.15
+          ],
+          "normalStrength": 1.0
+        },
+        "subBiomes": [
+          {
+            "name": "Powerline corridor",
+            "foliage": 0.0,
+            "layers": "Rocks:1, Boulders:1, Bushes:0.3",
+            "grass": 1.0,
+            "grassHeight": 0.45
+          }
+        ],
+        "heightmap": "terrain/bigworld.r16",
+        "heightRange": [
+          -6.0,
+          994.0
+        ],
+        "proceduralOnHeightmap": 1.0,
+        "tileCacheMB": 256.0
+      },
+      "children": [
+        {
+          "id": "5a1e00000000b011",
+          "type": "GameObject",
+          "name": "Swamp basin",
+          "active": true,
+          "position": [
+            -130,
+            -1.3,
+            110
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "TerrainStamp",
+              "enabled": true,
+              "fields": {
+                "mode": 0,
+                "radius": 55,
+                "falloff": 85,
+                "noiseAmplitude": 3.2,
+                "noiseFrequency": 0.025,
+                "noiseSeed": 7,
+                "biome": "Swamp",
+                "biomeRadius": 55,
+                "biomeFalloff": 85,
+                "biomeStrength": 1.0
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a1e00000000b012",
+          "type": "GameObject",
+          "name": "Kopje",
+          "active": true,
+          "position": [
+            120,
+            0,
+            -80
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "TerrainStamp",
+              "enabled": true,
+              "fields": {
+                "mode": 1,
+                "radius": 0,
+                "falloff": 48,
+                "height": 24,
+                "exponent": 1.6,
+                "ridgeAmount": 5,
+                "ridgeFrequency": 0.03,
+                "ridgeSeed": 11,
+                "biome": "Rocky",
+                "biomeRadius": 20,
+                "biomeFalloff": 30,
+                "biomeStrength": 0.9
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a1e00000000b013",
+          "type": "GameObject",
+          "name": "Small kopje",
+          "active": true,
+          "position": [
+            -50,
+            0,
+            -140
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "TerrainStamp",
+              "enabled": true,
+              "fields": {
+                "mode": 1,
+                "radius": 0,
+                "falloff": 26,
+                "height": 13,
+                "exponent": 1.4,
+                "biome": "Rocky",
+                "biomeRadius": 8,
+                "biomeFalloff": 20,
+                "biomeStrength": 0.9
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a1e00000000b014",
+          "type": "GameObject",
+          "name": "Camp clearing",
+          "active": true,
+          "position": [
+            20,
+            3.2,
+            10
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "TerrainStamp",
+              "enabled": true,
+              "fields": {
+                "mode": 0,
+                "radius": 14,
+                "falloff": 20,
+                "biome": "Camp",
+                "biomeRadius": 8,
+                "biomeFalloff": 18,
+                "biomeStrength": 0.8
+              }
+            },
+            {
+              "type": "FoliageExclusion",
+              "enabled": true,
+              "fields": {
+                "radius": 26,
+                "falloff": 0,
+                "foliage": true,
+                "grass": false
+              }
+            },
+            {
+              "type": "FoliageExclusion",
+              "enabled": true,
+              "fields": {
+                "radius": 8,
+                "falloff": 6,
+                "foliage": false,
+                "grass": true
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a1e00000d000001",
+          "type": "GameObject",
+          "name": "Desert",
+          "active": true,
+          "position": [
+            1250,
+            0,
+            -350
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "fields": {},
+          "components": [
+            {
+              "type": "TerrainStamp",
+              "enabled": true,
+              "fields": {
+                "mode": 1,
+                "radius": 650,
+                "falloff": 350,
+                "height": 4,
+                "exponent": 1.0,
+                "ridgeAmount": 9,
+                "ridgeFrequency": 0.014,
+                "ridgeSeed": 21,
+                "biome": "Desert",
+                "biomeRadius": 700,
+                "biomeFalloff": 280,
+                "biomeStrength": 1.0
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a1e00000d000002",
+          "type": "GameObject",
+          "name": "Jungle",
+          "active": true,
+          "position": [
+            -1200,
+            0,
+            450
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "fields": {},
+          "components": [
+            {
+              "type": "TerrainStamp",
+              "enabled": true,
+              "fields": {
+                "mode": 1,
+                "radius": 650,
+                "falloff": 380,
+                "height": 14,
+                "exponent": 0.8,
+                "ridgeAmount": 20,
+                "ridgeFrequency": 0.005,
+                "ridgeSeed": 31,
+                "biome": "Jungle",
+                "biomeRadius": 720,
+                "biomeFalloff": 300,
+                "biomeStrength": 1.0
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a1e00000f0100ff",
+          "type": "GameObject",
+          "name": "Outpost (north-east) clearing",
+          "active": true,
+          "position": [
+            700.0,
+            6.0,
+            560.0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "TerrainStamp",
+              "enabled": true,
+              "fields": {
+                "mode": 0,
+                "radius": 10,
+                "falloff": 16
+              }
+            },
+            {
+              "type": "FoliageExclusion",
+              "enabled": true,
+              "fields": {
+                "radius": 12,
+                "falloff": 0,
+                "foliage": true,
+                "grass": false
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a1e00000f0200ff",
+          "type": "GameObject",
+          "name": "Outpost (south-west) clearing",
+          "active": true,
+          "position": [
+            -820.0,
+            6.0,
+            -650.0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "TerrainStamp",
+              "enabled": true,
+              "fields": {
+                "mode": 0,
+                "radius": 10,
+                "falloff": 16
+              }
+            },
+            {
+              "type": "FoliageExclusion",
+              "enabled": true,
+              "fields": {
+                "radius": 12,
+                "falloff": 0,
+                "foliage": true,
+                "grass": false
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a1e00000f0300ff",
+          "type": "GameObject",
+          "name": "Outpost (south) clearing",
+          "active": true,
+          "position": [
+            300.0,
+            6.0,
+            -1000.0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "TerrainStamp",
+              "enabled": true,
+              "fields": {
+                "mode": 0,
+                "radius": 10,
+                "falloff": 16
+              }
+            },
+            {
+              "type": "FoliageExclusion",
+              "enabled": true,
+              "fields": {
+                "radius": 12,
+                "falloff": 0,
+                "foliage": true,
+                "grass": false
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "5a1e00000000a001",
+      "type": "Weather",
+      "name": "Weather",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "startWeather": 1,
+        "rainSound": "audio/rain_loop.wav",
+        "stormSound": "audio/rain_thunder_loop.wav",
+        "windSound": "audio/wind_loop.wav"
+      }
+    },
+    {
+      "id": "5a1e00000000a002",
+      "type": "DayNightCycle",
+      "name": "DayNight",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "timeOfDay": 17.3,
+        "timeKeys": true
+      }
+    },
+    {
+      "id": "5a1e00000000a003",
+      "type": "Water",
+      "name": "Water",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "size": [
+          4096,
+          4096
+        ]
+      }
+    },
+    {
+      "id": "0620f0877e5fe381",
+      "type": "Foliage",
+      "name": "Foliage",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "edgeMargin": 45,
+        "colliderFocus": "Player",
+        "preload": true
+      },
+      "children": [
+        {
+          "id": "f2ed66ffdcc99396",
+          "type": "GameObject",
+          "name": "Baobabs",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.13,
+                "sink": 0.15,
+                "library": "baobab",
+                "spacing": 30,
+                "probability": 0.3,
+                "minScale": 0.9,
+                "maxScale": 1.3,
+                "viewDistance": 3000,
+                "maxInstances": 4000,
+                "seed": 1001,
+                "biomes": "Savannah:1, Camp:1",
+                "biomeThreshold": 0.65,
+                "minHeight": 0.6,
+                "maxSlope": 0.34,
+                "shadowDistance": 300,
+                "colliderSurface": "Wood"
+              }
+            }
+          ]
+        },
+        {
+          "id": "21bade026a6ae768",
+          "type": "GameObject",
+          "name": "Acacias",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.13,
+                "sink": 0.15,
+                "library": "acacia",
+                "spacing": 8.5,
+                "probability": 0.82,
+                "minScale": 0.8,
+                "maxScale": 1.3,
+                "clusterFrequency": 0.012,
+                "clusterCoverage": 0.5,
+                "avoid": "Baobabs:12",
+                "viewDistance": 1500,
+                "maxInstances": 30000,
+                "seed": 1002,
+                "biomes": "Savannah:1, Camp:1",
+                "biomeThreshold": 0.65,
+                "minHeight": 0.6,
+                "maxSlope": 0.34,
+                "shadowDistance": 300,
+                "states": "Stump = acacia stump",
+                "promoteDistance": 8,
+                "promoteType": "ChoppableTree",
+                "colliderSurface": "Wood",
+                "environment": "moisture:0..0.75"
+              }
+            }
+          ]
+        },
+        {
+          "id": "9dd8904f07489671",
+          "type": "GameObject",
+          "name": "Fever trees",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.13,
+                "sink": 0.15,
+                "library": "fever tree",
+                "spacing": 5.5,
+                "probability": 0.6,
+                "minScale": 0.8,
+                "maxScale": 1.2,
+                "minHeight": 0.2,
+                "biomes": "Swamp:1, Savannah:1",
+                "biomeThreshold": 0.35,
+                "viewDistance": 3000,
+                "maxInstances": 8000,
+                "seed": 1003,
+                "shadowDistance": 300,
+                "colliderSurface": "Wood",
+                "environment": "moisture:0.75..1"
+              }
+            }
+          ]
+        },
+        {
+          "id": "6102dd7063e8540e",
+          "type": "GameObject",
+          "name": "Boulders",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.13,
+                "sink": 0.15,
+                "library": "boulder",
+                "spacing": 6,
+                "probability": 0.35,
+                "minScale": 2,
+                "maxScale": 5,
+                "minHeight": 0.5,
+                "alignToNormal": 0.5,
+                "biomes": "Rocky:1.11",
+                "biomeThreshold": 0.5,
+                "viewDistance": 3000,
+                "maxInstances": 500,
+                "seed": 1004,
+                "shadowDistance": 300,
+                "colliderSurface": "Stone"
+              }
+            }
+          ]
+        },
+        {
+          "id": "466de486522c4f8d",
+          "type": "GameObject",
+          "name": "Rocks",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.13,
+                "sink": 0.15,
+                "library": "rock",
+                "spacing": 6,
+                "probability": 0.18,
+                "minScale": 0.4,
+                "maxScale": 1.4,
+                "minHeight": 0.3,
+                "alignToNormal": 0.7,
+                "avoid": "Boulders:3",
+                "viewDistance": 450,
+                "shadowDistance": 50,
+                "colliderDistance": 40,
+                "seed": 1005,
+                "biomes": "*:1, Jungle:-0.7",
+                "colliderSurface": "Stone"
+              }
+            }
+          ]
+        },
+        {
+          "id": "83faac572f564652",
+          "type": "GameObject",
+          "name": "Bushes",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.13,
+                "sink": 0.15,
+                "library": "bush",
+                "spacing": 4.5,
+                "probability": 0.5,
+                "minScale": 0.7,
+                "maxScale": 1.4,
+                "minHeight": 0.3,
+                "avoid": "Baobabs:5, Acacias:2.5, Fever trees:1.5, Boulders:3",
+                "viewDistance": 350,
+                "shadowDistance": 60,
+                "colliderDistance": 40,
+                "seed": 1006,
+                "biomes": "*:1, Desert:-0.85, Jungle:-1"
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a1e00000d00e001",
+          "type": "GameObject",
+          "name": "Berry bushes",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "fields": {},
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.1,
+                "sink": 0.15,
+                "library": "berry bush",
+                "states": "Picked = berry bush (picked)",
+                "promoteDistance": 6,
+                "promoteType": "BerryBush",
+                "spacing": 18,
+                "probability": 0.35,
+                "minScale": 0.8,
+                "maxScale": 1.1,
+                "minHeight": 0.4,
+                "maxSlope": 0.3,
+                "avoid": "Baobabs:5, Acacias:3",
+                "biomes": "Savannah:1, Camp:1",
+                "biomeThreshold": 0.6,
+                "viewDistance": 300,
+                "shadowDistance": 60,
+                "colliderDistance": 40,
+                "seed": 1106
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a1e00000d000003",
+          "type": "GameObject",
+          "name": "Jungle trees",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "fields": {},
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.13,
+                "sink": 0.15,
+                "library": "jungle tree",
+                "spacing": 8,
+                "probability": 0.8,
+                "minScale": 0.85,
+                "maxScale": 1.3,
+                "clusterFrequency": 0.008,
+                "clusterCoverage": 0.75,
+                "minHeight": 0.5,
+                "maxSlope": 0.45,
+                "biomes": "Jungle:1",
+                "biomeThreshold": 0.5,
+                "viewDistance": 2500,
+                "maxInstances": 30000,
+                "seed": 1101,
+                "shadowDistance": 300,
+                "colliderSurface": "Wood"
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a1e00000d000004",
+          "type": "GameObject",
+          "name": "Palms",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "fields": {},
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.13,
+                "sink": 0.15,
+                "library": "palm",
+                "spacing": 11,
+                "probability": 0.45,
+                "minScale": 0.8,
+                "maxScale": 1.2,
+                "avoid": "Jungle trees:4",
+                "minHeight": 0.3,
+                "maxSlope": 0.4,
+                "biomes": "Jungle:1, Swamp:0.3",
+                "biomeThreshold": 0.4,
+                "viewDistance": 2500,
+                "maxInstances": 12000,
+                "seed": 1102,
+                "shadowDistance": 300,
+                "colliderSurface": "Wood"
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a1e00000d000005",
+          "type": "GameObject",
+          "name": "Undergrowth",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "fields": {},
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.13,
+                "sink": 0.15,
+                "library": "undergrowth",
+                "spacing": 3.5,
+                "probability": 0.65,
+                "minScale": 0.7,
+                "maxScale": 1.5,
+                "avoid": "Jungle trees:1.5, Palms:1",
+                "minHeight": 0.3,
+                "biomes": "Jungle:1",
+                "biomeThreshold": 0.35,
+                "viewDistance": 300,
+                "shadowDistance": 60,
+                "colliderDistance": 40,
+                "seed": 1103
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a1e00000d000006",
+          "type": "GameObject",
+          "name": "Quiver trees",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "fields": {},
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.13,
+                "sink": 0.15,
+                "library": "quiver tree",
+                "spacing": 35,
+                "probability": 0.35,
+                "minScale": 0.8,
+                "maxScale": 1.3,
+                "alignToNormal": 0.2,
+                "minHeight": 0.5,
+                "maxSlope": 0.35,
+                "biomes": "Desert:1",
+                "biomeThreshold": 0.6,
+                "viewDistance": 2500,
+                "maxInstances": 3000,
+                "seed": 1104,
+                "shadowDistance": 300,
+                "colliderSurface": "Wood"
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a1e00000d000007",
+          "type": "GameObject",
+          "name": "Desert shrubs",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "fields": {},
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.2,
+                "sink": 0.15,
+                "library": "dry bush",
+                "spacing": 14,
+                "probability": 0.35,
+                "minScale": 0.5,
+                "maxScale": 0.9,
+                "minHeight": 0.3,
+                "biomes": "Desert:1",
+                "biomeThreshold": 0.5,
+                "viewDistance": 400,
+                "shadowDistance": 60,
+                "colliderDistance": 40,
+                "seed": 1105
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a1e00000d000008",
+          "type": "GameObject",
+          "name": "Test trees (glTF)",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "fields": {},
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "mesh": "models/test_tree.gltf",
+                "tint": 0.12,
+                "sink": 0.1,
+                "spacing": 55,
+                "probability": 0.25,
+                "minScale": 0.8,
+                "maxScale": 1.25,
+                "minHeight": 0.6,
+                "maxSlope": 0.3,
+                "biomes": "Savannah:1",
+                "biomeThreshold": 0.6,
+                "viewDistance": 2500,
+                "maxInstances": 2000,
+                "shadowDistance": 250,
+                "collision": 3,
+                "colliderSize": [
+                  0.25,
+                  2.2,
+                  0.25
+                ],
+                "colliderSurface": "Wood",
+                "seed": 1106
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "781b9a43d04ce50b",
+      "type": "GrassLayer",
+      "name": "Grass",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "biomes": "*:1, Rocky:-1.2, Swamp:-0.8, Desert:-1.2, Jungle:-0.6",
+        "biomeThreshold": 0.5,
+        "minGroundHeight": 0.25,
+        "maxSlope": 0.34,
+        "patchFrequency": 0.03,
+        "patchContrast": 2.0,
+        "patchOffset": 0.2,
+        "colorFrequency": 0.012,
+        "heightFrequency": 0.05,
+        "heightVariation": 0.3,
+        "colorA": [
+          0.78,
+          0.63,
+          0.32
+        ],
+        "colorB": [
+          0.55,
+          0.55,
+          0.26
+        ],
+        "spacing": 0.75,
+        "bladesPerClump": 6,
+        "clumpRadius": 0.3,
+        "minHeight": 0.45,
+        "maxHeight": 1.05,
+        "bladeWidth": 0.06,
+        "fragmentShader": "grass.frag",
+        "castShadows": true,
+        "shadowDistance": 30
+      }
+    },
+    {
+      "id": "5a1e00000d000008",
+      "type": "GrassLayer",
+      "name": "Jungle grass",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "biomes": "Jungle:1",
+        "biomeThreshold": 0.4,
+        "minGroundHeight": 0.25,
+        "maxSlope": 0.45,
+        "patchFrequency": 0.02,
+        "patchContrast": 2.0,
+        "patchOffset": 0.0,
+        "colorFrequency": 0.012,
+        "heightFrequency": 0.05,
+        "heightVariation": 0.3,
+        "colorA": [
+          0.2,
+          0.36,
+          0.1
+        ],
+        "colorB": [
+          0.3,
+          0.42,
+          0.13
+        ],
+        "spacing": 0.7,
+        "bladesPerClump": 6,
+        "clumpRadius": 0.3,
+        "minHeight": 0.6,
+        "maxHeight": 1.4,
+        "bladeWidth": 0.06,
+        "fragmentShader": "grass.frag",
+        "castShadows": true,
+        "shadowDistance": 30
+      }
+    },
+    {
+      "id": "5a1e00000d000009",
+      "type": "GrassLayer",
+      "name": "Dune grass",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "biomes": "Desert:1",
+        "biomeThreshold": 0.5,
+        "minGroundHeight": 0.25,
+        "maxSlope": 0.34,
+        "patchFrequency": 0.05,
+        "patchContrast": 3.0,
+        "patchOffset": 1.2,
+        "colorFrequency": 0.012,
+        "heightFrequency": 0.05,
+        "heightVariation": 0.3,
+        "colorA": [
+          0.8,
+          0.7,
+          0.42
+        ],
+        "colorB": [
+          0.66,
+          0.6,
+          0.33
+        ],
+        "spacing": 1.6,
+        "bladesPerClump": 5,
+        "clumpRadius": 0.3,
+        "minHeight": 0.35,
+        "maxHeight": 0.75,
+        "bladeWidth": 0.06,
+        "fragmentShader": "grass.frag",
+        "castShadows": true,
+        "shadowDistance": 30
+      }
+    },
+    {
+      "id": "27e47ffc284a2d4f",
+      "type": "GrassLayer",
+      "name": "Reeds",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "biomes": "Swamp:1",
+        "biomeThreshold": 0.4,
+        "minGroundHeight": -0.5,
+        "maxGroundHeight": 0.6,
+        "colorFrequency": 0.05,
+        "heightVariation": 0.0,
+        "colorA": [
+          0.3,
+          0.4,
+          0.14
+        ],
+        "colorB": [
+          0.42,
+          0.46,
+          0.18
+        ],
+        "spacing": 1.2,
+        "bladesPerClump": 5,
+        "clumpRadius": 0.3,
+        "minHeight": 1.4,
+        "maxHeight": 2.3,
+        "bladeWidth": 0.03,
+        "radius": 140,
+        "shadowDistance": 40,
+        "fragmentShader": "grass.frag",
+        "castShadows": true
+      }
+    },
+    {
+      "active": true,
+      "fields": {
+        "baseIntensity": 22.0
+      },
+      "id": "917bf40158ca20e2",
+      "name": "Campfire",
+      "position": [
+        20.0,
+        3.200000047683716,
+        10.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "type": "Campfire"
+    },
+    {
+      "active": true,
+      "fields": {
+        "model": "models/villager.gltf",
+        "wanderRadius": 6.0,
+        "speed": 1.2,
+        "restTime": 3.0,
+        "seed": 1
+      },
+      "id": "a11ce00000000c01",
+      "name": "Villager",
+      "position": [
+        22.5,
+        3.2,
+        14.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "type": "Villager"
+    },
+    {
+      "active": true,
+      "fields": {
+        "model": "models/villager.gltf",
+        "wanderRadius": 6.0,
+        "speed": 1.2,
+        "restTime": 3.0,
+        "seed": 2
+      },
+      "id": "a11ce00000000c02",
+      "name": "Villager",
+      "position": [
+        17.0,
+        3.2,
+        8.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "type": "Villager"
+    },
+    {
+      "id": "a11ce00000000d01",
+      "type": "GameObject",
+      "name": "Navigation",
+      "active": true,
+      "position": [
+        20.0,
+        0.0,
+        10.0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "components": [
+        {
+          "type": "NavMeshSurface",
+          "enabled": true,
+          "fields": {
+            "size": [
+              192.0,
+              400.0,
+              192.0
+            ],
+            "agentRadius": 0.35,
+            "agentHeight": 1.8,
+            "agentMaxClimb": 0.45,
+            "maxSlopeDegrees": 40.0,
+            "cellSize": 0.2,
+            "tileSize": 32.0,
+            "maxWaterDepth": 0.3,
+            "includeTerrain": true,
+            "includeStaticBodies": true,
+            "includeFoliage": true,
+            "streamRadius": 0.0,
+            "showDebug": false
+          }
+        }
+      ]
+    },
+    {
+      "active": true,
+      "children": [
+        {
+          "active": true,
+          "components": [
+            {
+              "enabled": true,
+              "fields": {
+                "effects": [
+                  {
+                    "bus": "Weather",
+                    "lowpass": 450.0,
+                    "volume": 0.30000001192092896
+                  },
+                  {
+                    "bus": "Ambient",
+                    "lowpass": 900.0,
+                    "volume": 0.44999998807907104
+                  }
+                ],
+                "fadeTime": 0.3499999940395355,
+                "halfExtents": [
+                  2.0,
+                  2.0,
+                  2.0
+                ],
+                "height": 4.0,
+                "radius": 2.4000000953674316,
+                "shape": 2
+              },
+              "type": "AudioZone"
+            }
+          ],
+          "id": "3b2bfa898c9f5498",
+          "name": "HutZone",
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "type": "GameObject"
+        }
+      ],
+      "components": [
+        {
+          "enabled": true,
+          "fields": {
+            "hiddenNodes": "",
+            "path": "models/rondavel.gltf",
+            "staticColliders": true
+          },
+          "type": "ModelInstance"
+        },
+        {
+          "type": "FoliageExclusion",
+          "enabled": true,
+          "fields": {
+            "radius": 2.8,
+            "falloff": 0.8,
+            "foliage": false,
+            "grass": true
+          }
+        }
+      ],
+      "id": "3ad5f25ae14bcc26",
+      "name": "Hut",
+      "position": [
+        9.663381576538086,
+        3.1500000953674316,
+        6.237778186798096
+      ],
+      "rotation": [
+        0.0,
+        -0.5735764503479004,
+        0.0,
+        -0.8191520571708679
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "tag": "hut",
+      "type": "GameObject"
+    },
+    {
+      "active": true,
+      "fields": {
+        "intensity": 7.0
+      },
+      "id": "77fb2c4d2e1d728a",
+      "name": "Torch",
+      "position": [
+        13.337164878845215,
+        3.200000047683716,
+        6.085077285766602
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "type": "Torch"
+    },
+    {
+      "active": true,
+      "children": [
+        {
+          "active": true,
+          "components": [
+            {
+              "enabled": true,
+              "fields": {
+                "effects": [
+                  {
+                    "bus": "Weather",
+                    "lowpass": 450.0,
+                    "volume": 0.30000001192092896
+                  },
+                  {
+                    "bus": "Ambient",
+                    "lowpass": 900.0,
+                    "volume": 0.44999998807907104
+                  }
+                ],
+                "fadeTime": 0.3499999940395355,
+                "halfExtents": [
+                  2.0,
+                  2.0,
+                  2.0
+                ],
+                "height": 4.0,
+                "radius": 2.4000000953674316,
+                "shape": 2
+              },
+              "type": "AudioZone"
+            }
+          ],
+          "id": "22a9e01422874ef3",
+          "name": "HutZone",
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "type": "GameObject"
+        }
+      ],
+      "components": [
+        {
+          "enabled": true,
+          "fields": {
+            "hiddenNodes": "Door",
+            "path": "models/rondavel.gltf",
+            "staticColliders": true
+          },
+          "type": "ModelInstance"
+        },
+        {
+          "type": "FoliageExclusion",
+          "enabled": true,
+          "fields": {
+            "radius": 2.8,
+            "falloff": 0.8,
+            "foliage": false,
+            "grass": true
+          }
+        }
+      ],
+      "id": "65af582feff09d1c",
+      "name": "Hut (open)",
+      "position": [
+        19.04128646850586,
+        3.1500000953674316,
+        -0.9581422805786133
+      ],
+      "rotation": [
+        0.0,
+        -0.04361945390701294,
+        0.0,
+        -0.9990482330322266
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "tag": "hut",
+      "type": "GameObject"
+    },
+    {
+      "active": true,
+      "fields": {
+        "intensity": 7.0
+      },
+      "id": "84a90f37ec4329a6",
+      "name": "Torch",
+      "position": [
+        20.732288360595703,
+        3.200000047683716,
+        2.3069019317626953
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "type": "Torch"
+    },
+    {
+      "active": true,
+      "children": [
+        {
+          "active": true,
+          "components": [
+            {
+              "enabled": true,
+              "fields": {
+                "effects": [
+                  {
+                    "bus": "Weather",
+                    "lowpass": 450.0,
+                    "volume": 0.30000001192092896
+                  },
+                  {
+                    "bus": "Ambient",
+                    "lowpass": 900.0,
+                    "volume": 0.44999998807907104
+                  }
+                ],
+                "fadeTime": 0.3499999940395355,
+                "halfExtents": [
+                  2.0,
+                  2.0,
+                  2.0
+                ],
+                "height": 4.0,
+                "radius": 2.4000000953674316,
+                "shape": 2
+              },
+              "type": "AudioZone"
+            }
+          ],
+          "id": "58c8874b08b4c135",
+          "name": "HutZone",
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "type": "GameObject"
+        }
+      ],
+      "components": [
+        {
+          "enabled": true,
+          "fields": {
+            "hiddenNodes": "",
+            "path": "models/rondavel.gltf",
+            "staticColliders": true
+          },
+          "type": "ModelInstance"
+        },
+        {
+          "type": "FoliageExclusion",
+          "enabled": true,
+          "fields": {
+            "radius": 2.8,
+            "falloff": 0.8,
+            "foliage": false,
+            "grass": true
+          }
+        }
+      ],
+      "id": "ca94a2eeabec7633",
+      "name": "Hut",
+      "position": [
+        29.52627944946289,
+        3.1500000953674316,
+        4.499998092651367
+      ],
+      "rotation": [
+        0.0,
+        0.4999999403953552,
+        0.0,
+        -0.866025447845459
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "tag": "hut",
+      "type": "GameObject"
+    },
+    {
+      "active": true,
+      "fields": {
+        "intensity": 7.0
+      },
+      "id": "5669e7d202e74c96",
+      "name": "Torch",
+      "position": [
+        27.28179359436035,
+        3.200000047683716,
+        7.412433624267578
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "type": "Torch"
+    },
+    {
+      "active": true,
+      "components": [
+        {
+          "enabled": true,
+          "fields": {
+            "mask": "textures/decals/puddle_mask.png",
+            "color": [
+              0.3,
+              0.28,
+              0.26,
+              1.0
+            ],
+            "blend": 1,
+            "roughness": 1.0,
+            "roughnessOpacity": 1.0,
+            "flatten": 1.0
+          },
+          "type": "DecalProjector"
+        }
+      ],
+      "id": "d3ca1f0e5a7b2c41",
+      "name": "Puddle",
+      "position": [
+        23.6,
+        3.2,
+        12.4
+      ],
+      "rotation": [
+        -0.70710678,
+        0.0,
+        0.0,
+        0.70710678
+      ],
+      "scale": [
+        3.2,
+        2.2,
+        1.0
+      ],
+      "type": "GameObject"
+    },
+    {
+      "active": true,
+      "components": [
+        {
+          "enabled": true,
+          "fields": {
+            "mask": "textures/decals/puddle_mask.png",
+            "color": [
+              0.3,
+              0.28,
+              0.26,
+              1.0
+            ],
+            "blend": 1,
+            "roughness": 1.0,
+            "roughnessOpacity": 1.0,
+            "flatten": 1.0
+          },
+          "type": "DecalProjector"
+        }
+      ],
+      "id": "d3ca1f0e5a7b2c42",
+      "name": "Puddle",
+      "position": [
+        16.4,
+        3.2,
+        13.2
+      ],
+      "rotation": [
+        -0.6830127,
+        -0.1830127,
+        -0.1830127,
+        0.6830127
+      ],
+      "scale": [
+        2.0,
+        1.4,
+        1.0
+      ],
+      "type": "GameObject"
+    },
+    {
+      "active": true,
+      "components": [
+        {
+          "enabled": true,
+          "fields": {
+            "albedo": "textures/decals/crack_albedo.png",
+            "normal": "textures/decals/crack_normal.png",
+            "normalStrength": 1.5,
+            "roughness": 1.0,
+            "roughnessOpacity": 0.6,
+            "sortOrder": 1
+          },
+          "type": "DecalProjector"
+        }
+      ],
+      "id": "d3ca1f0e5a7b2c43",
+      "name": "Wall crack",
+      "position": [
+        30.83,
+        4.45,
+        6.75
+      ],
+      "rotation": [
+        0.0,
+        0.258819,
+        0.0,
+        0.965926
+      ],
+      "scale": [
+        1.6,
+        1.6,
+        0.8
+      ],
+      "type": "GameObject"
+    },
+    {
+      "active": true,
+      "children": [
+        {
+          "active": true,
+          "components": [
+            {
+              "enabled": true,
+              "fields": {
+                "castShadows": true,
+                "color": [
+                  0.75,
+                  0.550000011920929,
+                  0.3799999952316284,
+                  1.0
+                ],
+                "metallic": 0.0,
+                "roughness": 0.800000011920929,
+                "shape": 0,
+                "size": [
+                  0.800000011920929,
+                  0.800000011920929,
+                  0.800000011920929
+                ],
+                "texture": "textures/thatch.png",
+                "uvScale": [
+                  1.0,
+                  1.0
+                ]
+              },
+              "type": "PrimitiveRenderer"
+            },
+            {
+              "enabled": true,
+              "fields": {
+                "angularDamping": 0.05000000074505806,
+                "continuousCollision": false,
+                "friction": 0.6000000238418579,
+                "linearDamping": 0.05000000074505806,
+                "mass": 15.0,
+                "restitution": 0.10000000149011612,
+                "shape": 1,
+                "shapeOffset": [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "shapeSize": [
+                  0.800000011920929,
+                  0.800000011920929,
+                  0.800000011920929
+                ],
+                "type": 2
+              },
+              "type": "Rigidbody"
+            }
+          ],
+          "id": "79c4a62d9293c2a0",
+          "name": "Crate",
+          "position": [
+            -1.2299156188964844,
+            0.40001344680786133,
+            -6.031990051269531e-05
+          ],
+          "rotation": [
+            -1.6110519936773926e-05,
+            1.3671907254320104e-05,
+            3.065842611249536e-05,
+            1.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "tag": "crate",
+          "type": "GameObject"
+        },
+        {
+          "active": true,
+          "components": [
+            {
+              "enabled": true,
+              "fields": {
+                "castShadows": true,
+                "color": [
+                  0.75,
+                  0.550000011920929,
+                  0.3799999952316284,
+                  1.0
+                ],
+                "metallic": 0.0,
+                "roughness": 0.800000011920929,
+                "shape": 0,
+                "size": [
+                  0.800000011920929,
+                  0.800000011920929,
+                  0.800000011920929
+                ],
+                "texture": "textures/thatch.png",
+                "uvScale": [
+                  1.0,
+                  1.0
+                ]
+              },
+              "type": "PrimitiveRenderer"
+            },
+            {
+              "enabled": true,
+              "fields": {
+                "angularDamping": 0.05000000074505806,
+                "continuousCollision": false,
+                "friction": 0.6000000238418579,
+                "linearDamping": 0.05000000074505806,
+                "mass": 15.0,
+                "restitution": 0.10000000149011612,
+                "shape": 1,
+                "shapeOffset": [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "shapeSize": [
+                  0.800000011920929,
+                  0.800000011920929,
+                  0.800000011920929
+                ],
+                "type": 2
+              },
+              "type": "Rigidbody"
+            }
+          ],
+          "id": "425a6c6a2da835b1",
+          "name": "Crate",
+          "position": [
+            -0.40990638732910156,
+            0.39995503425598145,
+            -9.018182754516602e-05
+          ],
+          "rotation": [
+            -2.6106736186193302e-05,
+            -1.711101685941685e-05,
+            -1.1437985449447297e-05,
+            1.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "tag": "crate",
+          "type": "GameObject"
+        },
+        {
+          "active": true,
+          "components": [
+            {
+              "enabled": true,
+              "fields": {
+                "castShadows": true,
+                "color": [
+                  0.75,
+                  0.550000011920929,
+                  0.3799999952316284,
+                  1.0
+                ],
+                "metallic": 0.0,
+                "roughness": 0.800000011920929,
+                "shape": 0,
+                "size": [
+                  0.800000011920929,
+                  0.800000011920929,
+                  0.800000011920929
+                ],
+                "texture": "textures/thatch.png",
+                "uvScale": [
+                  1.0,
+                  1.0
+                ]
+              },
+              "type": "PrimitiveRenderer"
+            },
+            {
+              "enabled": true,
+              "fields": {
+                "angularDamping": 0.05000000074505806,
+                "continuousCollision": false,
+                "friction": 0.6000000238418579,
+                "linearDamping": 0.05000000074505806,
+                "mass": 15.0,
+                "restitution": 0.10000000149011612,
+                "shape": 1,
+                "shapeOffset": [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "shapeSize": [
+                  0.800000011920929,
+                  0.800000011920929,
+                  0.800000011920929
+                ],
+                "type": 2
+              },
+              "type": "Rigidbody"
+            }
+          ],
+          "id": "888d11df060e1295",
+          "name": "Crate",
+          "position": [
+            0.4098930358886719,
+            0.3999025821685791,
+            -7.635354995727539e-05
+          ],
+          "rotation": [
+            -4.691312278737314e-05,
+            -2.1616564481519163e-05,
+            1.505957425251836e-05,
+            1.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "tag": "crate",
+          "type": "GameObject"
+        },
+        {
+          "active": true,
+          "components": [
+            {
+              "enabled": true,
+              "fields": {
+                "castShadows": true,
+                "color": [
+                  0.75,
+                  0.550000011920929,
+                  0.3799999952316284,
+                  1.0
+                ],
+                "metallic": 0.0,
+                "roughness": 0.800000011920929,
+                "shape": 0,
+                "size": [
+                  0.800000011920929,
+                  0.800000011920929,
+                  0.800000011920929
+                ],
+                "texture": "textures/thatch.png",
+                "uvScale": [
+                  1.0,
+                  1.0
+                ]
+              },
+              "type": "PrimitiveRenderer"
+            },
+            {
+              "enabled": true,
+              "fields": {
+                "angularDamping": 0.05000000074505806,
+                "continuousCollision": false,
+                "friction": 0.6000000238418579,
+                "linearDamping": 0.05000000074505806,
+                "mass": 15.0,
+                "restitution": 0.10000000149011612,
+                "shape": 1,
+                "shapeOffset": [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "shapeSize": [
+                  0.800000011920929,
+                  0.800000011920929,
+                  0.800000011920929
+                ],
+                "type": 2
+              },
+              "type": "Rigidbody"
+            }
+          ],
+          "id": "beda953fb17d97da",
+          "name": "Crate",
+          "position": [
+            1.2298660278320312,
+            0.4000093936920166,
+            -5.91278076171875e-05
+          ],
+          "rotation": [
+            2.4960143491625786e-05,
+            1.9603781765908934e-05,
+            1.540130324428901e-05,
+            1.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "tag": "crate",
+          "type": "GameObject"
+        },
+        {
+          "active": true,
+          "components": [
+            {
+              "enabled": true,
+              "fields": {
+                "castShadows": true,
+                "color": [
+                  0.75,
+                  0.550000011920929,
+                  0.3799999952316284,
+                  1.0
+                ],
+                "metallic": 0.0,
+                "roughness": 0.800000011920929,
+                "shape": 0,
+                "size": [
+                  0.800000011920929,
+                  0.800000011920929,
+                  0.800000011920929
+                ],
+                "texture": "textures/thatch.png",
+                "uvScale": [
+                  1.0,
+                  1.0
+                ]
+              },
+              "type": "PrimitiveRenderer"
+            },
+            {
+              "enabled": true,
+              "fields": {
+                "angularDamping": 0.05000000074505806,
+                "continuousCollision": false,
+                "friction": 0.6000000238418579,
+                "linearDamping": 0.05000000074505806,
+                "mass": 15.0,
+                "restitution": 0.10000000149011612,
+                "shape": 1,
+                "shapeOffset": [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "shapeSize": [
+                  0.800000011920929,
+                  0.800000011920929,
+                  0.800000011920929
+                ],
+                "type": 2
+              },
+              "type": "Rigidbody"
+            }
+          ],
+          "id": "b7f988b7b6a10aed",
+          "name": "Crate",
+          "position": [
+            -0.8198051452636719,
+            1.2000367641448975,
+            -0.0001334547996520996
+          ],
+          "rotation": [
+            -3.1094386940822005e-05,
+            -2.8890341127407737e-05,
+            -8.722482016310096e-05,
+            1.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "tag": "crate",
+          "type": "GameObject"
+        },
+        {
+          "active": true,
+          "components": [
+            {
+              "enabled": true,
+              "fields": {
+                "castShadows": true,
+                "color": [
+                  0.75,
+                  0.550000011920929,
+                  0.3799999952316284,
+                  1.0
+                ],
+                "metallic": 0.0,
+                "roughness": 0.800000011920929,
+                "shape": 0,
+                "size": [
+                  0.800000011920929,
+                  0.800000011920929,
+                  0.800000011920929
+                ],
+                "texture": "textures/thatch.png",
+                "uvScale": [
+                  1.0,
+                  1.0
+                ]
+              },
+              "type": "PrimitiveRenderer"
+            },
+            {
+              "enabled": true,
+              "fields": {
+                "angularDamping": 0.05000000074505806,
+                "continuousCollision": false,
+                "friction": 0.6000000238418579,
+                "linearDamping": 0.05000000074505806,
+                "mass": 15.0,
+                "restitution": 0.10000000149011612,
+                "shape": 1,
+                "shapeOffset": [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "shapeSize": [
+                  0.800000011920929,
+                  0.800000011920929,
+                  0.800000011920929
+                ],
+                "type": 2
+              },
+              "type": "Rigidbody"
+            }
+          ],
+          "id": "b841e0f5dca31e7e",
+          "name": "Crate",
+          "position": [
+            1.52587890625e-05,
+            1.199908971786499,
+            -0.0001513361930847168
+          ],
+          "rotation": [
+            -2.3528946258011274e-05,
+            -1.4687755538034253e-05,
+            -4.8945366870611906e-08,
+            1.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "tag": "crate",
+          "type": "GameObject"
+        },
+        {
+          "active": true,
+          "components": [
+            {
+              "enabled": true,
+              "fields": {
+                "castShadows": true,
+                "color": [
+                  0.75,
+                  0.550000011920929,
+                  0.3799999952316284,
+                  1.0
+                ],
+                "metallic": 0.0,
+                "roughness": 0.800000011920929,
+                "shape": 0,
+                "size": [
+                  0.800000011920929,
+                  0.800000011920929,
+                  0.800000011920929
+                ],
+                "texture": "textures/thatch.png",
+                "uvScale": [
+                  1.0,
+                  1.0
+                ]
+              },
+              "type": "PrimitiveRenderer"
+            },
+            {
+              "enabled": true,
+              "fields": {
+                "angularDamping": 0.05000000074505806,
+                "continuousCollision": false,
+                "friction": 0.6000000238418579,
+                "linearDamping": 0.05000000074505806,
+                "mass": 15.0,
+                "restitution": 0.10000000149011612,
+                "shape": 1,
+                "shapeOffset": [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "shapeSize": [
+                  0.800000011920929,
+                  0.800000011920929,
+                  0.800000011920929
+                ],
+                "type": 2
+              },
+              "type": "Rigidbody"
+            }
+          ],
+          "id": "4465b82b4549cd99",
+          "name": "Crate",
+          "position": [
+            0.8196964263916016,
+            1.199974775314331,
+            -0.00014865398406982422
+          ],
+          "rotation": [
+            -2.9286255085025914e-05,
+            -6.591023975488497e-06,
+            4.077667836099863e-05,
+            1.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "tag": "crate",
+          "type": "GameObject"
+        },
+        {
+          "active": true,
+          "components": [
+            {
+              "enabled": true,
+              "fields": {
+                "castShadows": true,
+                "color": [
+                  0.75,
+                  0.550000011920929,
+                  0.3799999952316284,
+                  1.0
+                ],
+                "metallic": 0.0,
+                "roughness": 0.800000011920929,
+                "shape": 0,
+                "size": [
+                  0.800000011920929,
+                  0.800000011920929,
+                  0.800000011920929
+                ],
+                "texture": "textures/thatch.png",
+                "uvScale": [
+                  1.0,
+                  1.0
+                ]
+              },
+              "type": "PrimitiveRenderer"
+            },
+            {
+              "enabled": true,
+              "fields": {
+                "angularDamping": 0.05000000074505806,
+                "continuousCollision": false,
+                "friction": 0.6000000238418579,
+                "linearDamping": 0.05000000074505806,
+                "mass": 15.0,
+                "restitution": 0.10000000149011612,
+                "shape": 1,
+                "shapeOffset": [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "shapeSize": [
+                  0.800000011920929,
+                  0.800000011920929,
+                  0.800000011920929
+                ],
+                "type": 2
+              },
+              "type": "Rigidbody"
+            }
+          ],
+          "id": "030820c5bb9dbfd7",
+          "name": "Crate",
+          "position": [
+            -0.4095897674560547,
+            1.9999253749847412,
+            -9.196996688842773e-05
+          ],
+          "rotation": [
+            1.748096474329941e-05,
+            -2.6580330086289905e-05,
+            -0.00016473485447932035,
+            1.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "tag": "crate",
+          "type": "GameObject"
+        },
+        {
+          "active": true,
+          "components": [
+            {
+              "enabled": true,
+              "fields": {
+                "castShadows": true,
+                "color": [
+                  0.75,
+                  0.550000011920929,
+                  0.3799999952316284,
+                  1.0
+                ],
+                "metallic": 0.0,
+                "roughness": 0.800000011920929,
+                "shape": 0,
+                "size": [
+                  0.800000011920929,
+                  0.800000011920929,
+                  0.800000011920929
+                ],
+                "texture": "textures/thatch.png",
+                "uvScale": [
+                  1.0,
+                  1.0
+                ]
+              },
+              "type": "PrimitiveRenderer"
+            },
+            {
+              "enabled": true,
+              "fields": {
+                "angularDamping": 0.05000000074505806,
+                "continuousCollision": false,
+                "friction": 0.6000000238418579,
+                "linearDamping": 0.05000000074505806,
+                "mass": 15.0,
+                "restitution": 0.10000000149011612,
+                "shape": 1,
+                "shapeOffset": [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "shapeSize": [
+                  0.800000011920929,
+                  0.800000011920929,
+                  0.800000011920929
+                ],
+                "type": 2
+              },
+              "type": "Rigidbody"
+            }
+          ],
+          "id": "351c1cc1643c652e",
+          "name": "Crate",
+          "position": [
+            0.4095745086669922,
+            1.999901533126831,
+            -0.00013458728790283203
+          ],
+          "rotation": [
+            -6.408239278243855e-05,
+            -6.887929885124322e-06,
+            0.00010554483014857396,
+            1.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "tag": "crate",
+          "type": "GameObject"
+        },
+        {
+          "active": true,
+          "components": [
+            {
+              "enabled": true,
+              "fields": {
+                "castShadows": true,
+                "color": [
+                  0.75,
+                  0.550000011920929,
+                  0.3799999952316284,
+                  1.0
+                ],
+                "metallic": 0.0,
+                "roughness": 0.800000011920929,
+                "shape": 0,
+                "size": [
+                  0.800000011920929,
+                  0.800000011920929,
+                  0.800000011920929
+                ],
+                "texture": "textures/thatch.png",
+                "uvScale": [
+                  1.0,
+                  1.0
+                ]
+              },
+              "type": "PrimitiveRenderer"
+            },
+            {
+              "enabled": true,
+              "fields": {
+                "angularDamping": 0.05000000074505806,
+                "continuousCollision": false,
+                "friction": 0.6000000238418579,
+                "linearDamping": 0.05000000074505806,
+                "mass": 15.0,
+                "restitution": 0.10000000149011612,
+                "shape": 1,
+                "shapeOffset": [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "shapeSize": [
+                  0.800000011920929,
+                  0.800000011920929,
+                  0.800000011920929
+                ],
+                "type": 2
+              },
+              "type": "Rigidbody"
+            }
+          ],
+          "id": "f3bb3a440e00ecac",
+          "name": "Crate",
+          "position": [
+            0.0,
+            2.8008382320404053,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "tag": "crate",
+          "type": "GameObject"
+        }
+      ],
+      "id": "3aec950cd210294b",
+      "name": "Crates",
+      "position": [
+        24.0,
+        3.200000047683716,
+        1.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "type": "GameObject"
+    },
+    {
+      "active": true,
+      "id": "36eb4386a05cd29d",
+      "name": "Reed screen",
+      "position": [
+        21.0,
+        3.1500000953674316,
+        17.5
+      ],
+      "rotation": [
+        -0.0,
+        -0.6087614297866821,
+        -0.0,
+        0.7933533191680908
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "type": "ReedScreen"
+    },
+    {
+      "active": true,
+      "id": "27ccc75df1af1dd7",
+      "name": "Reed screen",
+      "position": [
+        18.299999237060547,
+        3.1500000953674316,
+        17.899999618530273
+      ],
+      "rotation": [
+        -0.0,
+        -0.5519369840621948,
+        -0.0,
+        0.8338858485221863
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "type": "ReedScreen"
+    },
+    {
+      "active": true,
+      "id": "ac63b521619f0efd",
+      "name": "Reed screen",
+      "position": [
+        15.600000381469727,
+        3.1500000953674316,
+        18.299999237060547
+      ],
+      "rotation": [
+        -0.0,
+        -0.49242356419563293,
+        -0.0,
+        0.8703556656837463
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "type": "ReedScreen"
+    },
+    {
+      "active": true,
+      "id": "a04141c71a529d1c",
+      "name": "Sunstone",
+      "position": [
+        8.953193664550781,
+        3.8965342044830322,
+        31.652259826660156
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "tag": "collectible",
+      "type": "Sunstone"
+    },
+    {
+      "active": true,
+      "id": "21f69f0ac0443087",
+      "name": "Sunstone",
+      "position": [
+        97.53715515136719,
+        4.0675458908081055,
+        62.832427978515625
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "tag": "collectible",
+      "type": "Sunstone"
+    },
+    {
+      "active": true,
+      "id": "898918fa78e710b7",
+      "name": "Sunstone",
+      "position": [
+        -69.69037628173828,
+        0.9283567070960999,
+        49.85252380371094
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "tag": "collectible",
+      "type": "Sunstone"
+    },
+    {
+      "active": true,
+      "id": "ad41ce115a2b1dd0",
+      "name": "Sunstone",
+      "position": [
+        -32.345970153808594,
+        3.869973659515381,
+        -0.6815948486328125
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "tag": "collectible",
+      "type": "Sunstone"
+    },
+    {
+      "active": true,
+      "id": "634a5a3608edb3a0",
+      "name": "Sunstone",
+      "position": [
+        82.83041381835938,
+        4.603783130645752,
+        73.13359069824219
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "tag": "collectible",
+      "type": "Sunstone"
+    },
+    {
+      "active": true,
+      "id": "7f225c9a1787ac77",
+      "name": "Sunstone",
+      "position": [
+        102.78109741210938,
+        7.443018436431885,
+        -42.38783264160156
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "tag": "collectible",
+      "type": "Sunstone"
+    },
+    {
+      "active": true,
+      "id": "62b3df6788a8ac9c",
+      "name": "Sunstone",
+      "position": [
+        32.53782653808594,
+        5.916562080383301,
+        -19.19327163696289
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "tag": "collectible",
+      "type": "Sunstone"
+    },
+    {
+      "active": true,
+      "id": "3449287f21932a24",
+      "name": "Sunstone",
+      "position": [
+        -46.54057312011719,
+        2.0256669521331787,
+        78.9591064453125
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "tag": "collectible",
+      "type": "Sunstone"
+    },
+    {
+      "active": true,
+      "id": "4c524c9a16cdfe8d",
+      "name": "Sunstone",
+      "position": [
+        2.9340667724609375,
+        3.698634624481201,
+        23.56792449951172
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "tag": "collectible",
+      "type": "Sunstone"
+    },
+    {
+      "active": true,
+      "id": "3604c274ffb22929",
+      "name": "Sunstone",
+      "position": [
+        -3.8398361206054688,
+        5.692264080047607,
+        -45.01958465576172
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "tag": "collectible",
+      "type": "Sunstone"
+    },
+    {
+      "active": true,
+      "id": "31d971093bf41e9b",
+      "name": "Sunstone",
+      "position": [
+        -10.286571502685547,
+        4.305281162261963,
+        91.87744140625
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "tag": "collectible",
+      "type": "Sunstone"
+    },
+    {
+      "active": true,
+      "id": "73f55b8360bd5342",
+      "name": "Sunstone",
+      "position": [
+        81.8260498046875,
+        4.503493785858154,
+        11.376480102539062
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "tag": "collectible",
+      "type": "Sunstone"
+    },
+    {
+      "id": "5a1e00000e000001",
+      "type": "SplineInstancer",
+      "name": "Paddock fence",
+      "active": true,
+      "position": [
+        70.0,
+        0.0,
+        40.0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "mesh": "models/fence_post.gltf",
+        "spacing": 2.5,
+        "collision": true,
+        "cableAttach": "0,1.0,0; 0,0.55,0",
+        "cableRadius": 0.04,
+        "cableColor": [
+          0.3,
+          0.21,
+          0.13
+        ],
+        "randomYaw": 4.0,
+        "seed": 3
+      },
+      "components": [
+        {
+          "type": "Spline",
+          "enabled": true,
+          "fields": {
+            "closed": true,
+            "points": [
+              [
+                -15,
+                0,
+                -14,
+                1
+              ],
+              [
+                16,
+                0,
+                -15,
+                1
+              ],
+              [
+                17,
+                0,
+                13,
+                1
+              ],
+              [
+                -3,
+                0,
+                17,
+                1
+              ],
+              [
+                -16,
+                0,
+                8,
+                1
+              ]
+            ]
+          }
+        },
+        {
+          "type": "FoliageExclusion",
+          "enabled": true,
+          "fields": {
+            "spline": true,
+            "width": 3.0,
+            "falloff": 0.5,
+            "foliage": true,
+            "grass": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "5a1e00000e000002",
+      "type": "SplineInstancer",
+      "name": "Powerline",
+      "active": true,
+      "position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "mesh": "models/power_pole.gltf",
+        "spacing": 45.0,
+        "cableAttach": "0,8.65,-1.0; 0,8.65,0; 0,8.65,1.0",
+        "cableSag": 0.03,
+        "cableRadius": 0.012,
+        "viewDistance": 2500.0,
+        "randomYaw": 1.5
+      },
+      "components": [
+        {
+          "type": "Spline",
+          "enabled": true,
+          "fields": {
+            "closed": false,
+            "points": [
+              [
+                300,
+                0,
+                -250,
+                1
+              ],
+              [
+                220,
+                0,
+                -185,
+                1
+              ],
+              [
+                150,
+                0,
+                -30,
+                1
+              ],
+              [
+                52,
+                0,
+                -6,
+                1
+              ]
+            ]
+          }
+        },
+        {
+          "type": "TerrainMask",
+          "enabled": true,
+          "fields": {
+            "subBiome": "Powerline corridor",
+            "strength": 1.0,
+            "width": 16.0,
+            "falloff": 4.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "5a1e00000e000003",
+      "type": "TerrainSpline",
+      "name": "Dirt road",
+      "active": true,
+      "position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "width": 5.0,
+        "falloff": 6.0,
+        "smoothing": 30.0,
+        "biome": "Camp",
+        "biomeStrength": 1.0,
+        "biomeFalloff": 2.5,
+        "material": "materials/dirt_road.material",
+        "uvLength": 4.0
+      },
+      "components": [
+        {
+          "type": "Spline",
+          "enabled": true,
+          "fields": {
+            "closed": false,
+            "points": [
+              [
+                2,
+                0,
+                -6,
+                1
+              ],
+              [
+                -55,
+                0,
+                -32,
+                1
+              ],
+              [
+                -125,
+                0,
+                -22,
+                1
+              ],
+              [
+                -195,
+                0,
+                -58,
+                1
+              ],
+              [
+                -275,
+                0,
+                -42,
+                1
+              ]
+            ]
+          }
+        },
+        {
+          "type": "FoliageExclusion",
+          "enabled": true,
+          "fields": {
+            "spline": true,
+            "width": 14.0,
+            "falloff": 1.0,
+            "foliage": true,
+            "grass": false
+          }
+        },
+        {
+          "type": "FoliageExclusion",
+          "enabled": true,
+          "fields": {
+            "spline": true,
+            "width": 7.0,
+            "falloff": 1.5,
+            "foliage": false,
+            "grass": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "5a1e00000e000004",
+      "type": "TerrainSpline",
+      "name": "Footpath",
+      "active": true,
+      "position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "width": 1.6,
+        "falloff": 2.0,
+        "smoothing": 8.0,
+        "biome": "Camp",
+        "biomeStrength": 0.85,
+        "biomeFalloff": 1.0
+      },
+      "components": [
+        {
+          "type": "Spline",
+          "enabled": true,
+          "fields": {
+            "closed": false,
+            "points": [
+              [
+                8,
+                0,
+                30,
+                1
+              ],
+              [
+                -20,
+                0,
+                52,
+                1
+              ],
+              [
+                -58,
+                0,
+                62,
+                1
+              ],
+              [
+                -92,
+                0,
+                84,
+                1
+              ]
+            ]
+          }
+        },
+        {
+          "type": "FoliageExclusion",
+          "enabled": true,
+          "fields": {
+            "spline": true,
+            "width": 2.6,
+            "falloff": 0.8,
+            "foliage": true,
+            "grass": true
+          }
+        }
+      ]
+    },
+    {
+      "active": true,
+      "id": "efbe1843525a7fe6",
+      "name": "PlayerStart",
+      "position": [
+        29.0,
+        3.200000047683716,
+        15.0
+      ],
+      "rotation": [
+        0.0,
+        0.6293204426765442,
+        0.0,
+        0.77714604139328
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "type": "PlayerStart"
+    },
+    {
+      "id": "bd69ef4ecdbe1f86",
+      "type": "GameObject",
+      "name": "Music",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "children": [
+        {
+          "id": "ce33162ebd17f9ab",
+          "type": "GameObject",
+          "name": "Explore",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "MusicMood",
+              "enabled": true,
+              "fields": {
+                "tracks": "audio/ambient_01.wav; audio/ambient_02.wav",
+                "shuffle": true,
+                "volume": 0.15,
+                "fadeIn": 5,
+                "gap": [
+                  15,
+                  45
+                ],
+                "playOnStart": true
+              }
+            }
+          ]
+        },
+        {
+          "id": "c707ff8e9ba6028d",
+          "type": "GameObject",
+          "name": "Camp",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "MusicMood",
+              "enabled": true,
+              "fields": {
+                "tracks": "audio/ambient_02.wav",
+                "shuffle": true,
+                "volume": 0.15,
+                "fadeIn": 4,
+                "gap": [
+                  6,
+                  20
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "23e66a226e5150c0",
+          "type": "GameObject",
+          "name": "Combat",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "MusicMood",
+              "enabled": true,
+              "fields": {
+                "tracks": "audio/ambient_01.wav",
+                "shuffle": true,
+                "volume": 0.3,
+                "fadeIn": 1,
+                "gap": [
+                  0,
+                  2
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "bd943a9009bef2ee",
+          "type": "GameObject",
+          "name": "Camp music zone",
+          "active": true,
+          "position": [
+            20,
+            3.2,
+            10
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "MusicZone",
+              "enabled": true,
+              "fields": {
+                "mood": "Camp",
+                "radius": 20,
+                "height": 0,
+                "exitMargin": 3,
+                "priority": 0
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "15d1af3e1ce2d897",
+      "type": "GameObject",
+      "name": "Ambience",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "children": [
+        {
+          "id": "a83feeb2fca5b16e",
+          "type": "GameObject",
+          "name": "Crickets",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "AmbientLayer",
+              "enabled": true,
+              "fields": {
+                "bus": "Ambient",
+                "loop": "audio/ambience/crickets_loop.wav",
+                "volume": 0.45,
+                "fromHour": 19.0,
+                "toHour": 5.5,
+                "hourFade": 1.0,
+                "biomes": "Savannah:1, Camp:0.8, Rocky:0.5, Swamp:0.3",
+                "parameters": "rain:-0.8, wind:-0.4"
+              }
+            }
+          ]
+        },
+        {
+          "id": "804c1e28dfee51b0",
+          "type": "GameObject",
+          "name": "Swamp frogs",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "AmbientLayer",
+              "enabled": true,
+              "fields": {
+                "bus": "Ambient",
+                "loop": "audio/ambience/frogs_loop.wav",
+                "volume": 0.5,
+                "fromHour": 18.0,
+                "toHour": 7.0,
+                "hourFade": 1.0,
+                "biomes": "Swamp:1",
+                "biomeRadius": 25
+              }
+            }
+          ]
+        },
+        {
+          "id": "dd9911de5ae194eb",
+          "type": "GameObject",
+          "name": "Day insects",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "AmbientLayer",
+              "enabled": true,
+              "fields": {
+                "bus": "Ambient",
+                "loop": "audio/ambience/day_insects_loop.wav",
+                "volume": 0.15,
+                "fromHour": 9.5,
+                "toHour": 17.5,
+                "hourFade": 1.5,
+                "biomes": "Savannah:1, Rocky:0.6",
+                "parameters": "rain:-1, wind:-0.5"
+              }
+            }
+          ]
+        },
+        {
+          "id": "01101d03c7040d89",
+          "type": "GameObject",
+          "name": "Dawn birds",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "AmbientLayer",
+              "enabled": true,
+              "fields": {
+                "bus": "Ambient",
+                "oneShots": "audio/ambience/bird_1.wav; audio/ambience/bird_2.wav; audio/ambience/bird_3.wav",
+                "volume": 0.5,
+                "interval": [
+                  1.5,
+                  6
+                ],
+                "distance": [
+                  12,
+                  40
+                ],
+                "fromHour": 5.25,
+                "toHour": 9.5,
+                "hourFade": 1.0,
+                "biomes": "*:1, Swamp:-0.3",
+                "parameters": "rain:-1"
+              }
+            }
+          ]
+        },
+        {
+          "id": "7cf814401ba260b3",
+          "type": "GameObject",
+          "name": "Day birds",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "AmbientLayer",
+              "enabled": true,
+              "fields": {
+                "bus": "Ambient",
+                "oneShots": "audio/ambience/bird_4.wav; audio/ambience/bird_1.wav",
+                "volume": 0.35,
+                "interval": [
+                  6,
+                  18
+                ],
+                "distance": [
+                  15,
+                  45
+                ],
+                "fromHour": 9.0,
+                "toHour": 17.75,
+                "hourFade": 1.0,
+                "biomes": "*:1, Rocky:-0.5",
+                "parameters": "rain:-1"
+              }
+            }
+          ]
+        },
+        {
+          "id": "afafbc2aa59e3512",
+          "type": "GameObject",
+          "name": "Hyenas",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "AmbientLayer",
+              "enabled": true,
+              "fields": {
+                "bus": "Ambient",
+                "oneShots": "audio/ambience/hyena_1.wav",
+                "volume": 0.5,
+                "interval": [
+                  25,
+                  70
+                ],
+                "distance": [
+                  60,
+                  120
+                ],
+                "heightRange": 0,
+                "fromHour": 20.0,
+                "toHour": 4.5,
+                "hourFade": 0.5,
+                "biomes": "Savannah:1, Rocky:1",
+                "parameters": "rain:-0.7"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "5a1e00000f000001",
+      "type": "WorldStreamer",
+      "name": "World streamer",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "loadDistance": 220.0,
+        "unloadFactor": 1.25,
+        "budgetMs": 2.0
+      }
+    },
+    {
+      "id": "5a1e00000f010000",
+      "type": "GameObject",
+      "name": "Outpost (north-east)",
+      "active": true,
+      "position": [
+        700.0,
+        6.0,
+        560.0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "components": [
+        {
+          "type": "Streaming",
+          "enabled": true,
+          "fields": {
+            "mode": 1,
+            "loadDistance": 0.0
+          }
+        }
+      ],
+      "children": [
+        {
+          "id": "5a1e00000f010001",
+          "prefab": "prefabs/building/door_timber.prefab",
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        {
+          "id": "5a1e00000f010002",
+          "prefab": "prefabs/building/fence_timber.prefab",
+          "position": [
+            -3.0,
+            0,
+            0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        {
+          "id": "5a1e00000f010003",
+          "prefab": "prefabs/building/fence_timber.prefab",
+          "position": [
+            3.0,
+            0,
+            0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        {
+          "id": "5a1e00000f010004",
+          "prefab": "prefabs/building/lamp_post.prefab",
+          "position": [
+            5.5,
+            0,
+            2.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        {
+          "id": "5a1e00000f010005",
+          "prefab": "prefabs/building/fuel_barrel.prefab",
+          "position": [
+            -4.5,
+            0,
+            2.5
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "id": "5a1e00000f020000",
+      "type": "GameObject",
+      "name": "Outpost (south-west)",
+      "active": true,
+      "position": [
+        -820.0,
+        6.0,
+        -650.0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "components": [
+        {
+          "type": "Streaming",
+          "enabled": true,
+          "fields": {
+            "mode": 1,
+            "loadDistance": 0.0
+          }
+        }
+      ],
+      "children": [
+        {
+          "id": "5a1e00000f020001",
+          "prefab": "prefabs/building/door_timber.prefab",
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        {
+          "id": "5a1e00000f020002",
+          "prefab": "prefabs/building/fence_timber.prefab",
+          "position": [
+            -3.0,
+            0,
+            0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        {
+          "id": "5a1e00000f020003",
+          "prefab": "prefabs/building/fence_timber.prefab",
+          "position": [
+            3.0,
+            0,
+            0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        {
+          "id": "5a1e00000f020004",
+          "prefab": "prefabs/building/lamp_post.prefab",
+          "position": [
+            5.5,
+            0,
+            2.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        {
+          "id": "5a1e00000f020005",
+          "prefab": "prefabs/building/fuel_barrel.prefab",
+          "position": [
+            -4.5,
+            0,
+            2.5
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "id": "5a1e00000f030000",
+      "type": "GameObject",
+      "name": "Outpost (south)",
+      "active": true,
+      "position": [
+        300.0,
+        6.0,
+        -1000.0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "components": [
+        {
+          "type": "Streaming",
+          "enabled": true,
+          "fields": {
+            "mode": 1,
+            "loadDistance": 0.0
+          }
+        }
+      ],
+      "children": [
+        {
+          "id": "5a1e00000f030001",
+          "prefab": "prefabs/building/door_timber.prefab",
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        {
+          "id": "5a1e00000f030002",
+          "prefab": "prefabs/building/fence_timber.prefab",
+          "position": [
+            -3.0,
+            0,
+            0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        {
+          "id": "5a1e00000f030003",
+          "prefab": "prefabs/building/fence_timber.prefab",
+          "position": [
+            3.0,
+            0,
+            0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        {
+          "id": "5a1e00000f030004",
+          "prefab": "prefabs/building/lamp_post.prefab",
+          "position": [
+            5.5,
+            0,
+            2.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        {
+          "id": "5a1e00000f030005",
+          "prefab": "prefabs/building/fuel_barrel.prefab",
+          "position": [
+            -4.5,
+            0,
+            2.5
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        }
+      ]
+    }
+  ],
+  "version": 1
+}

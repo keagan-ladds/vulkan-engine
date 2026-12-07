@@ -47,10 +47,12 @@
 #include "ve/render/Instancing.hpp"
 #include "ve/scene/GameObject.hpp"
 #include "ve/scene/ObjectRef.hpp"
+#include "ve/world/FoliageCook.hpp"
 
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 
+#include <atomic>
 #include <cfloat>
 #include <functional>
 #include <memory>
@@ -58,6 +60,8 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <set>
+#include <unordered_set>
 #include <vector>
 
 namespace ve {
@@ -148,6 +152,15 @@ struct FoliageRules {
     bool castShadows = true;         ///< Casts shadows at all.
     float colliderDistance = 60.0f;  ///< colliders exist within this distance of the collider focus
     uint32_t maxInstances = 0;       ///< loaded at once; 0 = estimate from viewDistance/spacing
+    /// Far list (> viewDistance; 0 = off): beyond viewDistance the layer is
+    /// still drawn, out to this distance (m), from whole 256 m sectors of
+    /// instances drawn with their last LOD only (the impostor): no colliders,
+    /// states or promotion, so they cost a transform each. A far instance is
+    /// hidden while its near cell is loaded; instances whose state was changed
+    /// (chopped, removed) aren't drawn far. Big trees: a short viewDistance
+    /// (a few hundred m) and a farDistance of kilometres.
+    float farDistance = 0.0f;
+    uint32_t farMaxInstances = 0;    ///< Far instances drawn at once; 0 = estimate from farDistance / spacing.
     uint32_t seed = 0;               ///< Placement seed (another seed = another arrangement).
 };
 
@@ -216,11 +229,57 @@ struct FoliageExclusionShape {
     /// path instead (wins over circle / box; center unused).
     std::shared_ptr<const SplinePath> path;
     float halfWidth = 0.0f;           ///< path: half the corridor's width (m), scaled by the path's width factor.
+    /// Wheel tracks: > 0 makes the path's corridor this many parallel lanes
+    /// (ruts) `laneSpacing` apart (centre to centre), each `halfWidth` either
+    /// side of its centre line (not scaled by the width factor), with ragged
+    /// edges (laneEdge). What's between and beside them is outside.
+    int lanes = 0;
+    float laneSpacing = 1.7f;         ///< lanes: centre-to-centre distance (m).
+    float edgeNoise = 0.0f;           ///< lanes: how far each edge wanders in and out (m).
+    uint32_t edgeSeed = 0;            ///< lanes: which ragged edge (TerrainSpline::trackSeed).
 
     /// Distance from p to the shape's edge: <= 0 inside.
     float distance(glm::vec2 p) const;
     glm::vec4 bounds() const;         ///< world x0, z0, x1, z1
+    /// A hash of the shape, the same every run (cooked foliage / grass stamps).
+    uint64_t hash() const;
     bool operator==(const FoliageExclusionShape&) const = default; ///< Same shape.
+    /// How far a lane edge is pushed out (> 0) or in at `along` metres down the
+    /// path: -1..1, times edgeNoise for metres. Shared with the road's rut
+    /// meshes (TerrainSpline) so the grass stops where the mesh does.
+    /// @param edge 2 x lane index, + 1 for the edge on the right of travel.
+    static float laneEdge(float along, int edge, uint32_t seed);
+    /// Centre offset of lane `i` of `lanes` (m to the right of the path).
+    static float laneOffset(int i, int lanes, float spacing) { return (float(i) - 0.5f * float(lanes - 1)) * spacing; }
+
+};
+
+/// A foliage instance placed by hand (FoliageSystem::setEdits), on top of
+/// what the rules place: it stands on the ground at `position` and is drawn,
+/// collided, chopped and saved like a placed one.
+struct FoliageAddition {
+    uint32_t layer = 0;       ///< Layer index.
+    glm::vec2 position{0.0f}; ///< World x, z.
+    float yaw = 0.0f;         ///< Radians about Y.
+    float scale = 1.0f;       ///< Uniform scale.
+    uint32_t variant = 0;     ///< Mesh variant (wraps around the layer's count).
+    bool operator==(const FoliageAddition&) const = default; ///< Same addition.
+};
+
+/// A rule override by hand (FoliageSystem::setAreas): inside the shape some
+/// layers grow thinner or denser. Changes placement, so cooked cells it
+/// reaches go stale (it's in their stamps, like an exclusion).
+struct FoliageDensityArea {
+    FoliageExclusionShape shape; ///< Where (circle, box or spline corridor; its distance() <= 0 inside).
+    float falloff = 0.0f;        ///< Metres outside the shape over which the factor fades back to 1.
+    /// Per layer index (missing = 1): 1 = unchanged, 0 = none, 0.3 = thinned
+    /// to 30 %; > 1 = up to that many times the rules' keep chance (as far as
+    /// the grid allows: each grid square holds at most one instance).
+    std::vector<float> factors;
+    /// The density factor for `layer` at `p` (1 outside the shape + falloff).
+    float factor(uint32_t layer, glm::vec2 p) const;
+    uint64_t hash() const;                      ///< The area's hash (cooking stamps; stable across runs).
+    bool operator==(const FoliageDensityArea& o) const { return hash() == o.hash(); } ///< Same area.
 };
 
 /// How a FoliageSystem streams.
@@ -243,6 +302,27 @@ struct FoliageStats {
     uint32_t bodies = 0;     ///< Static collider bodies existing.
     uint32_t dropped = 0;    ///< instances skipped because a layer's maxInstances was reached
     float generateMs = 0.0f; ///< worker time per (cell, layer), smoothed
+    uint32_t cellsFromCooked = 0; ///< (cell, layer)s loaded from cooked sectors so far...
+    uint32_t cellsGenerated = 0;  ///< ...and placed live (no current cook)
+    uint32_t sectorsCooked = 0;   ///< sectors the background cook wrote so far
+    uint32_t farSectors = 0;      ///< (layer, sector) far lists loaded or loading (FoliageRules::farDistance)
+    uint32_t farInstances = 0;    ///< far instances drawn
+    uint32_t farPending = 0;      ///< far lists not fully drawn yet (queued, or waiting for the instance budget)
+};
+
+/// How a FoliageSystem uses cooked cells (FoliageCook.hpp). The Foliage
+/// object fills it in; code-built systems can too.
+struct FoliageCooking {
+    std::shared_ptr<FoliageCellCache> cache; ///< Where sector files are (null = no cooking).
+    /// Per layer: a hash of its rules and of what it places (stable across
+    /// runs; layers it avoids are folded in by the system). 0 = never cook it.
+    std::vector<uint64_t> layerHashes;
+    /// Hash of the ground inputs (heights, normals, the density callbacks'
+    /// data) in a world rectangle (x0, z0, x1, z1); 0 = unknown (not cooked).
+    /// Runs on worker threads.
+    std::function<uint64_t(glm::vec4 area)> groundStamp;
+    bool read = true;        ///< Load current cells instead of placing them.
+    bool background = false; ///< Cook stale sectors in the background (editor, development builds).
 };
 
 /// Streams procedurally placed instanced foliage (trees, rocks, bushes) around
@@ -295,6 +375,8 @@ public:
     /// The nearest instance of `layer` within `radius` (also in unloaded cells).
     std::optional<FoliageInstanceInfo> nearest(uint32_t layer, glm::vec2 p, float radius) const;
     std::optional<FoliageInstanceInfo> instance(FoliageInstanceId id) const; ///< null if the rules place nothing there
+    /// Whether the instance is in a loaded (near) cell now: drawn, unless its state is kFoliageRemoved.
+    bool isLoaded(FoliageInstanceId id) const;
     uint32_t state(FoliageInstanceId id) const; ///< An instance's state (0 = its own look).
     /// Switches an instance's look (and collider) now and whenever its cell streams in again.
     void setState(FoliageInstanceId id, uint32_t state);
@@ -303,9 +385,60 @@ public:
     const std::string& stateName(uint32_t layer, uint32_t state) const; ///< The name of a layer's state ("" for 0).
     /// Every changed instance as (id.packed(), state): store it in a save game, give it back after loading.
     std::vector<std::pair<uint64_t, uint32_t>> overrides() const;
-    void setOverrides(const std::vector<std::pair<uint64_t, uint32_t>>& states); ///< Restores what overrides() returned.
+    void setOverrides(const std::vector<std::pair<uint64_t, uint32_t>>& states); ///< Restores what overrides() returned (touches only instances that differ).
+    /// Bumps whenever an instance's state changes (save games / replication watch it).
+    uint64_t overrideRevision() const { return m_overrideRevision; }
     /// The GameObject standing in for an instance while it's promoted (else null).
     GameObject* promoted(FoliageInstanceId id) const;
+
+    // ---- Cooked cells (docs/08-world-streaming.md, phase 2) ----
+    /// Sets how cells are cooked and read (again after the ground changes:
+    /// cells whose stamps changed are placed live until recooked).
+    void setCooking(FoliageCooking cooking);
+    /// Sectors (256 m, world-aligned) covering the world bounds: x0, z0, x1, z1 inclusive.
+    glm::ivec4 sectorRange() const;
+    /// Whether every cooked layer's cells in sector (sx, sz) have current files.
+    bool sectorCurrent(int sx, int sz) const;
+    /// Places sector (sx, sz)'s cells (those not current) and writes its file. False (and `error`) on failure.
+    bool cookSector(int sx, int sz, std::string* error = nullptr) const;
+    /// Cooks every sector now on the worker pool, waiting (vecook --world, tests):
+    /// the stale ones, or all with `force`. Returns how many were written; -1 (and `error`) on failure.
+    int cookSectors(bool force = false, std::string* error = nullptr);
+    /// Diagnostics (tests; slow): places every loaded cell again live and
+    /// returns how many differ from what's loaded (0 = cooked cells match the rules).
+    /// `layers` (optional) gets a few differing cells: "layer@cx,cz:loaded/live instances".
+    size_t cellsDifferingFromLive(std::vector<std::string>* layers = nullptr) const;
+    /// Diagnostics (tests): far instances drawn while their near cell is loaded
+    /// too (x: drawn twice), and ones not drawn though no near cell covers them
+    /// and their state wasn't changed (y: gaps), over the far lists fully loaded.
+    glm::uvec2 farListErrors() const;
+
+    // ---- Hand edits on the rules (docs/08-world-streaming.md, phase 7) ----
+    /// Authored edits, applied on top of the rules (cooked or placed) as a
+    /// cell's instances are built, so they never make cooked cells stale:
+    /// `removed` = generated instances taken out (id.packed()); `added` =
+    /// instances placed by hand. Unlike setState (save games), these are
+    /// part of the level: the instances simply aren't / are there. Cells
+    /// whose edits changed are placed again; instance states are kept.
+    /// Rules don't react to edits (other layers' `avoid` doesn't see them).
+    void setEdits(std::vector<uint64_t> removed, std::vector<FoliageAddition> added);
+    /// The current hand edits (see setEdits).
+    const std::vector<uint64_t>& removedByHand() const { return m_removedList; }
+    const std::vector<FoliageAddition>& additions() const { return m_addedList; } ///< See setEdits.
+    /// The stable id an addition gets (from its layer and position: two
+    /// additions of a layer less than spacing / 16 apart share one).
+    FoliageInstanceId additionId(const FoliageAddition& a) const;
+    /// Whether an id is an addition's (additionId) rather than a placed instance's.
+    static bool isAddition(FoliageInstanceId id) { return id.gz >= kAdditionBand - kAdditionReach && id.gz <= kAdditionBand + kAdditionReach; }
+    /// Every instance of `layer` within `radius` of `p` (placed by the rules
+    /// and not taken out by hand, or added by hand), whatever its state; also
+    /// in unloaded cells (editor tools).
+    std::vector<FoliageInstanceInfo> instancesNear(uint32_t layer, glm::vec2 p, float radius) const;
+    /// Replaces the rule-override areas and places the cells around `area`
+    /// (x0, z0, x1, z1) again (see FoliageDensityArea).
+    void setAreas(std::vector<FoliageDensityArea> areas, glm::vec4 area);
+    /// The current rule-override areas.
+    const std::vector<FoliageDensityArea>& areas() const { return m_areas; }
 
     // ---- Obstacles (navmesh building) ----
     /// Every instance inside `area` (world x0, z0, x1, z1) whose current state
@@ -334,11 +467,31 @@ private:
         uint32_t variant;
         float scale, yaw, tint;
     };
+    enum class CellState { Queued, Ready, Loaded };
     struct LayerData {
         FoliageLayer desc;
         std::vector<std::vector<std::shared_ptr<InstanceGroup>>> groups; ///< [state][variant]; extra states created on first use
         uint32_t capacity = 0;                                          ///< per base variant group
         uint32_t capacityWarned = 0;
+        std::vector<std::shared_ptr<InstanceGroup>> farGroups; ///< per variant: the last LOD (farDistance > 0)
+        uint32_t farWarned = 0;
+    };
+    /// A run of a far list's instances that come from one cell.
+    struct FarRange {
+        int cx, cz;
+        uint32_t begin, end;
+    };
+    /// One layer's far list for one 256 m sector (FoliageRules::farDistance).
+    struct FarSector {
+        uint32_t layer;
+        int sx, sz;
+        uint32_t ticket;
+        CellState state = CellState::Queued;
+        std::vector<Instance> instances;
+        std::vector<FarRange> ranges;              ///< instances grouped by cell
+        std::vector<InstanceGroup::Handle> handles; ///< per instance (kInvalid = not drawn)
+        std::vector<int> groups;                    ///< per instance: farGroups index (-1 = not drawn)
+        size_t appliedRanges = 0;                   ///< ranges added so far
     };
     /// What became of one generated instance.
     struct Slot {
@@ -349,7 +502,6 @@ private:
         bool hasBody = false;
         uint64_t promoted = 0; ///< GameObject id while promoted
     };
-    enum class CellState { Queued, Ready, Loaded };
     struct Cell {
         uint32_t layer;
         int cx, cz;
@@ -366,17 +518,29 @@ private:
         uint64_t key;
         uint32_t ticket;
         uint32_t layer;
-        int cx, cz;
+        int cx, cz;     ///< cell (or sector, for a far list)
         float distance; ///< to the viewer when the queue was last sorted
+        bool far = false; ///< a far list (sector cx, cz) instead of a cell
     };
     struct Result {
         uint64_t key;
         uint32_t ticket;
         std::vector<Instance> instances;
         float ms;
+        bool far = false;
+        std::vector<FarRange> ranges; ///< far lists
     };
 
+    /// Addition ids: gx = x on a spacing / 16 grid, gz = this + z on it (placed
+    /// instances' grid squares never get near: |g| < kAdditionReach).
+    static constexpr int kAdditionBand = 4194304;
+    static constexpr int kAdditionReach = 2000000;
     static uint64_t cellKey(uint32_t layer, int cx, int cz);
+    glm::ivec2 cellOfId(FoliageInstanceId id) const;   ///< the cell an instance belongs to (additions: by their id)
+    bool addedInstance(FoliageInstanceId id, Instance* out) const; ///< an addition's instance (false: not one)
+    /// What a cell holds: the rules' instances (cooked or placed) with the hand edits applied.
+    void applyEdits(uint32_t layer, int cx, int cz, std::vector<Instance>& instances) const;
+    void replaceAround(const std::vector<glm::vec2>& points); ///< cells around these places are placed again
     bool candidate(uint32_t layer, int gx, int gz, Candidate* out) const;
     bool makeInstance(uint32_t layer, int gx, int gz, Instance* out) const;
     int cellOf(uint32_t layer, int g) const; ///< cell column/row holding grid square g
@@ -391,6 +555,14 @@ private:
     void demote(Cell& cell, size_t i);
     void updatePromotion(glm::vec2 focus);
     std::vector<Instance> generate(uint32_t layer, int cx, int cz) const;
+    /// A cell's instances: from its cooked sector when current, else generate().
+    std::vector<Instance> cellInstances(uint32_t layer, int cx, int cz) const;
+    /// Hash of everything cell (cx, cz) of `layer` is placed from (0 = can't be cooked).
+    uint64_t cellStamp(const FoliageCooking& c, uint32_t layer, int cx, int cz) const;
+    std::shared_ptr<const FoliageCooking> cooking() const; ///< the current settings (any thread)
+    glm::ivec4 sectorCells(int sx, int sz) const;          ///< cells whose centres are in the sector (x0, z0, x1, z1 inclusive)
+    void updateCooking(float dt);                          ///< the background cook
+    void hashExclusions();                                 ///< m_exclusionHashes from m_exclusions
     float cellDistance(int cx, int cz, glm::vec2 p) const;
     bool cellInBounds(int cx, int cz) const;
     glm::ivec4 cellRange(int x0, int z0, int x1, int z1) const;
@@ -399,6 +571,17 @@ private:
     void replaceCells(glm::vec4 area); ///< unload the cells near area (and queued ones) to be placed again
     void drain(const std::atomic<bool>& cancelled); ///< a pool job: generates queued cells, nearest first
     size_t applyInstances(Cell& cell, size_t budget);
+    // ---- Far lists ----
+    float sectorDistance(int sx, int sz, glm::vec2 p, bool farthest = false) const; ///< nearest (or farthest) point
+    std::vector<Instance> farInstances(uint32_t layer, int sx, int sz, std::vector<FarRange>* ranges) const; ///< (workers)
+    FarSector* farSectorOf(uint32_t layer, int cx, int cz); ///< the far list holding cell (cx, cz), if loaded
+    bool nearCovers(uint32_t layer, int cx, int cz) const;  ///< the cell is loaded near (its far instances hide)
+    void showFar(FarSector& far, size_t i);
+    void hideFar(FarSector& far, size_t i);
+    void setFarCell(uint32_t layer, int cx, int cz, bool covered); ///< a near cell loaded / went
+    size_t applyFar(FarSector& far, size_t budget);
+    void unloadFar(FarSector& far);
+    void updateFar(glm::vec2 viewer, std::vector<Job>& newJobs, bool& unloaded); ///< far lists in / out of range
     void unload(Cell& cell);
     void destroyBodies(Cell& cell);
     glm::vec3 viewerPosition() const;
@@ -408,8 +591,17 @@ private:
     FoliageSettings m_settings;
     std::vector<LayerData> m_layers;
     std::vector<FoliageExclusionShape> m_exclusions;
+    std::vector<FoliageDensityArea> m_areas;                        ///< rule-override areas (read by jobs)
+    std::vector<std::pair<glm::vec4, uint64_t>> m_areaHashes;       ///< per area: reach (x0 z0 x1 z1), hash
+    std::vector<uint64_t> m_removedList;                            ///< setEdits (as given)
+    std::vector<FoliageAddition> m_addedList;                       ///< setEdits (as given)
+    std::unordered_set<uint64_t> m_removed;                         ///< packed ids taken out by hand (read by jobs)
+    std::unordered_map<uint64_t, Instance> m_added;                 ///< addition id -> instance (read by jobs)
+    std::unordered_map<uint64_t, std::vector<uint64_t>> m_addedByCell; ///< cellKey -> addition ids (read by jobs)
     std::unordered_map<uint64_t, Cell> m_cells;
+    std::unordered_map<uint64_t, FarSector> m_far; ///< cellKey(layer, sx, sz) -> far list
     std::unordered_map<uint64_t, uint32_t> m_overrides; ///< instance id -> state (main thread only)
+    uint64_t m_overrideRevision = 0; ///< overrideRevision()
     std::vector<FoliageInstanceId> m_promoted;          ///< instances currently stood in for by GameObjects
     std::vector<std::pair<uint32_t, StateListener>> m_stateListeners;
     uint32_t m_nextListener = 1;
@@ -427,6 +619,17 @@ private:
     /// cell at most). m_jobs, m_results and m_quit are shared with them.
     jobs::DrainGroup m_drains;
     std::mutex m_mutex;
+    mutable std::mutex m_cookMutex;
+    std::shared_ptr<const FoliageCooking> m_cooking; ///< under m_cookMutex
+    std::vector<std::pair<glm::vec4, uint64_t>> m_exclusionHashes; ///< per exclusion: bounds, hash (read by jobs)
+    jobs::Handle m_cookJob;                   ///< background cook (reads this system: cancel + wait before changes)
+    std::vector<glm::ivec2> m_cookOrder;      ///< sectors, nearest the viewer first
+    std::set<std::pair<int, int>> m_cookDirty; ///< sectors re-placed by edits (cooked whatever the WorldCookScope)
+    bool m_cookScoped = false;                 ///< m_cookOrder was cut to a WorldCookScope
+    std::shared_ptr<std::atomic<size_t>> m_cookNext; ///< next index into m_cookOrder
+    std::shared_ptr<std::atomic<uint32_t>> m_cookWritten = std::make_shared<std::atomic<uint32_t>>(0);
+    float m_sinceCookCheck = 0.0f;
+    mutable std::atomic<uint32_t> m_cellsCooked{0}, m_cellsGenerated{0};
     std::vector<Job> m_jobs; ///< sorted farthest-first: drains pop the nearest from the back
     std::vector<Result> m_results;
     bool m_quit = false;

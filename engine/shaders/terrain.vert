@@ -29,6 +29,8 @@ void main()
     outNormal = normalize(mat3(veModelMatrix()) * mix(inNormal, parentNormal, morph));
     outColor = inColor.rgb;
     outSplat = vec3(inUV, inTangent.w);
-    outLayers = uint(inColor.a + 0.5);
+    // (round, not + 0.5: above 2^23 floats are whole numbers 1 apart, and
+    // x + 0.5 rounds to even, turning an odd layer index into the next one)
+    outLayers = uint(round(inColor.a));
     gl_Position = frame.viewProj * world;
 }

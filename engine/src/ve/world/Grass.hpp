@@ -82,7 +82,18 @@ struct GrassDesc {
     /// (by value / shared_ptr): a bake in flight when the pass is destroyed
     /// isn't waited for, it stops at its next row).
     std::function<float(glm::vec2)> height;   ///< required; must match the rendered ground
-    std::function<glm::vec4(glm::vec2)> mask; ///< x density 0..1, y colour mix A->B, z height scale, w free; null = full
+    /// x density 0..1, y colour mix A->B, z height scale, w how much of the
+    /// texel fine shapes clear (wheel tracks, averaged over it: what `detail`
+    /// draws sharply near the camera); null = full
+    std::function<glm::vec4(glm::vec2)> mask;
+    /// Fine shapes (wheel tracks: narrower than mask texels), drawn sharply
+    /// near the camera: fills `res` x `res` bytes (rows along x, then z) with
+    /// how much grass is cleared (0..255) at texel centres lo + (i + 0.5) *
+    /// texel. Baked on a worker like the window (same rules: thread-safe, owns
+    /// what it captures). Within detailWindow it replaces the mask's w. Null = none.
+    std::function<void(glm::vec2 lo, float texel, uint32_t res, uint8_t* out)> detail;
+    float detailResolution = 8.0f; ///< detail texels per metre
+    float detailWindow = 96.0f;    ///< detail covers this square around the camera (m); fades to the mask's w at its edge
     glm::vec3 colorA{0.55f, 0.6f, 0.25f};  ///< First tint (linear RGB), mask.y = 0.
     glm::vec3 colorB{0.75f, 0.65f, 0.35f}; ///< Second tint, mask.y = 1.
 
@@ -164,7 +175,9 @@ public:
     /// The ground changed (e.g. terrain brush edits): new height / mask
     /// functions; the baked area is re-baked on a worker thread and swapped in
     /// when ready (the old textures stay meanwhile).
-    void refresh(std::function<float(glm::vec2)> height, std::function<glm::vec4(glm::vec2)> mask);
+    /// `detail` replaces GrassDesc::detail (null: none).
+    void refresh(std::function<float(glm::vec2)> height, std::function<glm::vec4(glm::vec2)> mask,
+                 std::function<void(glm::vec2, float, uint32_t, uint8_t*)> detail = nullptr);
     /// An LOD's material (set extra parameters for a custom shader).
     Material& material(size_t lod = 0) { return *m_lods.at(lod).material; }
     /// Number of LODs.
@@ -223,6 +236,19 @@ private:
         std::shared_ptr<Baked> result;
     };
     PendingBake m_pending;
+    /// The detail texture (GrassDesc::detail) around the camera.
+    struct DetailBake {
+        glm::vec2 lo{0.0f};
+        float texel = 0.125f;
+        uint32_t res = 0;
+        std::vector<uint8_t> cleared;
+    };
+    std::shared_ptr<Texture> m_detailTexture;
+    glm::vec2 m_detailLo{0.0f}, m_detailSize{0.0f};
+    bool m_detailStale = false; ///< refresh() changed it: bake again where it is
+    jobs::Handle m_detailJob;
+    std::shared_ptr<DetailBake> m_detailResult;
+    void updateDetail(glm::vec2 eye); ///< bakes / swaps in the detail texture
     uint32_t m_lastTiles = 0, m_lastClumps = 0, m_shadowClumps = 0, m_lastShadowClumps = 0;
     bool m_registered = false;
 };

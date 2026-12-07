@@ -390,13 +390,13 @@ Default pass list:
 | Shadow | `ShadowPass` (cascades + point cubes; instanced draws in cascades) | engine |
 | Opaque | `OpaquePass` (clears, draws Opaque/AlphaTest queues) | engine |
 | Opaque (10) | `GrassPass` *(per grass layer, added by the game)*: GPU-placed clumps per visible tile | engine (world) |
-| Sky | `AtmospherePass` (sky LUT → half-res clouds → sky where depth == far) | effects |
+| Sky | `AtmospherePass` (sky LUT → half-res clouds, accumulated over frames → sky where depth == far) | effects |
 | AfterOpaque (0) | `ScreenSpaceGIPass` *(opt-in)*: half-res bounce + AO → `scene * ao + bounce` | effects |
 | AfterOpaque (10) | `ScreenSpaceReflectionsPass` *(opt-in)*: half-res trace → premultiplied blend | effects |
 | Transparent (0) | `TransparentPass` (sorted back-to-front; water) | engine |
 | Transparent (9) | `FirePass` | effects |
 | Transparent (10) | `ParticlePass` | effects |
-| Transparent (50) | `VolumetricFogPass` (half-res raymarch → upsample+blend), placed after transparents so water/particles are fogged | effects |
+| Transparent (50) | `VolumetricFogPass` (half-res raymarch, accumulated over frames → upsample+blend), placed after transparents so water/particles are fogged | effects |
 | PostProcess (-10) | `DepthOfFieldPass` *(opt-in)*: half-res prep → gather → blend by CoC | effects |
 | PostProcess | `BloomPass` | effects |
 | Composite | `CompositePass` (exposure + ACES tonemap + grading → Backbuffer) | engine |
@@ -427,6 +427,10 @@ uploads), and only dirty material slots are copied (D25).
    the other `MeshRenderer`s → draw items (world matrix, world AABB, submesh,
    material). Frustum-cull for the main view. Split into opaque (sorted by
    pipeline, then front-to-back) and transparent (back-to-front) queues.
+   World matrices are read on the main thread (Transform updates them
+   lazily); with 512+ renderers the items are built, culled and sorted into
+   the lists in chunks of 256 on the job pool, joined in order (the same
+   result). Last frame's world matrix is kept on the MeshRenderer.
 3. Gather lights. Assign directional shadow slots (up to
    `settings.maxShadowedDirectionalLights`, each with `settings.cascadeCount`
    cascades) and point shadow slots (closest `settings.maxShadowedPointLights`
@@ -525,7 +529,14 @@ For things there are thousands of (trees, rocks, bushes, later foliage) use
 - **Static renderers** (`MeshRenderer::isStatic`, `GameObject::setStatic`, D28).
   The Renderer's `StaticBatcher` keeps every eligible static renderer (active,
   visible, opaque or cutout, not skinned) as an instance in a group per
-  (mesh, materials, castShadows); groups double when full. The Scene queues
+  (mesh, materials, castShadows, 64 m region); groups double when full and
+  keep their bounds (`InstanceGroup::setBounds`), so a view that can't see a
+  group's region skips its draws on the CPU, and the opaque pass
+  (`Renderer::drawOpaque`) draws instance batches and per-item draws in one
+  order: render queue, distance band (8, 16, 32 m...), pipeline, distance.
+  Before that, batched pieces were drawn after everything else in no
+  spatial order: in the 3,000-piece stress test the opaque pass took 2.2x as
+  long as without batching (GPU, lavapipe); now about the same (1.04x). The Scene queues
   changes (start, `refresh()`, transform dirtying of objects with batched
   renderers, `setActive`, reparenting, destroy, removal), so nothing walks the
   statics per frame. A 16 m grid of their bounds feeds point-light cube faces
@@ -534,6 +545,19 @@ For things there are thousands of (trees, rocks, bushes, later foliage) use
   to ~10 ms and ~1k draws (lavapipe, Release), with identical images.
 - Stats (visible camera/shadow instance draws) are read back from the GPU one
   frame-slot later and shown in the F1 overlay.
+- **Parallel recording** (`RendererSettings::parallelRecording`,
+  VE_PARALLEL_RECORDING=0 turns it off): the shadow pass decides on the main
+  thread which views to draw (point faces: range culling, the face cache),
+  then, with 128+ casters to draw, records each view on the job pool into
+  its own secondary command buffer (`Renderer::beginSecondary`: one command
+  pool per index and frame slot; the buffer holds the whole rendering of the
+  view). Cascades are culled in their job. Workers only look pipelines up
+  (`Shader::readyPipeline`; the main thread requested them first) and keep
+  their own draw counts (`DrawState::stats`, merged with `addDrawStats`).
+  The secondaries run in order; other shadow casters (grass) record on the
+  main thread in a second, loading pass over each cascade. On lavapipe, whose
+  rasteriser uses the same cores, the stress test's main thread went from
+  9.8 to ~7 ms (gather -33%, shadow recording ~-10%).
 - Cutout materials (`StandardMaterial::Mode::Cutout`) use `shadow_cutout.frag` /
   `shadow_point_cutout.frag` (`ShaderDesc::shadowFragment`), so shadows keep the
   alpha holes.
@@ -687,6 +711,17 @@ helpers (the instancing helpers are vertex-only).
   hysteresis. `preload(pos)` loads the start area synchronously. Cell scans
   are clamped to the world bounds, so a 3 km view distance on a small map
   costs nothing.
+  Layers with `farDistance` also keep far lists: per (layer, 256 m sector)
+  instance lists (the sector's cells, cooked or placed), drawn in separate
+  last-LOD groups beyond the near cells; a near cell finishing or unloading
+  hides or shows its far instances (`setFarCell`), so the hand-off is per
+  cell. With a far list, the near groups aren't distance-culled (the loaded
+  cells are the cull).
+  Hand edits (`setEdits`: removed ids, additions) are applied to a cell's
+  list after it's read or placed, so they never make a sector stale;
+  additions have ids in a band of their own (gz around 4M) mapped to the
+  cell they stand in. Density areas (`setAreas`) scale the keep chance in
+  `candidate` and go into the cell stamps.
 
 **Interactive foliage.** Instances have stable ids (`FoliageInstanceId`: layer
 + placement grid square). `setState(id, s)` switches one to an alternative
@@ -757,18 +792,33 @@ stores nothing per blade.
   the difference to them. Scene files keep entries in a hidden `entries`
   field. Not yet: painting entries in the editor, network replication.
 
-- **Inventory** (`ve/gameplay/Inventory.hpp`). `ve::Inventory`: a fixed number
-  of slots of `{item, count}` with stacking (per-item max stack from a
-  callback, `kDefaultMaxStack` otherwise), add / remove / count / move-or-swap
-  and JSON save / load. Item definitions, icons and the inventory screen are
-  the game's (Savanna's `Inventory.*`).
-
-- **Prefabs** (`ve/scene/Prefab.hpp`). A `.prefab` file is JSON holding an
-  object (type, fields, persistent components, children) at the origin.
-  `prefab::instantiate` creates an instance: children's ids are derived from
-  the root's, so a save game recreates them with the same ids. It also adds a
-  `PrefabInstance` component pointing back at the file. Instances are copies:
-  editing the file doesn't update them (no overrides / propagation yet).
+- **Prefabs** (`ve/scene/Prefab.hpp`). A `.prefab` file (version 2) is JSON
+  holding an object (type, fields, persistent components, children) at the
+  origin; every object below the root has a part id (`pid`, kept across
+  saves; legacy files get pre-order numbers, which is how child ids used to
+  be derived, so those stay the same). `prefab::instantiate` creates an
+  instance: children's ids are derived from the root's id and their pid, so a
+  save game, a rebuild or a reference finds them again. It also adds a
+  `PrefabInstance` component pointing back at the file; `GameObject::prefabPart`
+  holds each object's pid.
+  - **Overrides**: `overridesOf(prefabTree, instanceTree)` diffs an
+    instance's whole tree (`serializeObject(o, false, true)`) against the
+    prefab's, matching objects by pid and components by type + order:
+    `objects[pid]` with changed name / active / tag / child transforms /
+    fields / component fields (floats compared with a tolerance),
+    added / removed components, `addedObjects` (stored whole, with their ids)
+    and `removedObjects`. A nested instance inside a prefab is compared (and
+    replaced) as one node. `applyOverrides` is the inverse.
+  - **Scene files** store an instance root as `{id, prefab, position,
+    rotation, scale, overrides}`; `createObject` instantiates the current
+    prefab with them, so prefab edits propagate on load. The editor's undo and
+    Play/Stop restore expand such nodes (`prefab::expand`) to update live
+    objects in place. Instances stored whole by older versions get their
+    parts matched by position in the tree (`adoptParts`) when loaded.
+  - **Editor**: Apply (`applyToPrefab`: write the file, rebuild every instance
+    in the scene with its overrides recomputed against the old prefab),
+    Revert (rebuild without overrides), Unpack (drop the link and pids);
+    Save as prefab links the object to the new file.
   Save games record runtime-spawned instances (a `PrefabInstance` root that
   isn't a level object) under "spawned" and recreate them before restoring
   Saveable state.
@@ -873,9 +923,54 @@ GameObject / Component) is the session: offline by default, `host(port)` or
   in saves, owners, state and transforms. The client applies the snapshot
   in `onJoined` (default `save::apply`), possibly after rebuilding the level
   (messages wait while loading).
+- **Identity:** each player sends a stable `playerId` with its hello (the
+  game's, or a random one kept in the save folder's `network` config); the
+  host refuses a second connection with the same id. `PeerInfo` carries it,
+  `findPlayer(id)` maps back to the session's PeerId, and
+  `save::writePlayer` / `readPlayer` keep per-player data next to a slot.
+  The host may set each peer's player object (replicated to everyone).
+- **Requests:** `toServer(name, payload, reply)` gets an answer (`kRequest`
+  -> `kReply`): accepted unless the handler called `reject(reason)`, or
+  refused when nobody handles it, the sender's budget
+  (`Config::maxRequestsPerSecond`, a token bucket) ran out or the
+  connection dropped. `on(name, fn, From)` limits who may send a message.
+  `kick(peer, reason)`.
+- **Snapshots (host -> clients):** each flush the host builds, per client,
+  packets of the NetworkTransform objects relevant to it (`kSnapshot`, one
+  UDP datagram each): positions in millimetres, as differences from the
+  last pose that client acknowledged (`kView` carries its newest packet
+  number and its camera position), rotations in 32 bits and only when they
+  changed; acknowledged unchanged poses aren't sent. Client-owned objects
+  reach the host as before (`kTransform`) and go to the others in their
+  snapshots. Interest management: an object with a `relevanceRadius` goes
+  only to clients whose camera (or player object) is within it; coming back
+  in range sends its state at once.
+- **Dynamic bodies** on a machine that doesn't own them become kinematic
+  (they follow the samples and still push), and dynamic again when owned.
+- **Save state replication:** NetworkObjects with `replicateSaveState`
+  (host-owned) have their Saveable parts watched (`saveRevision()`, or
+  compared once a second when it's 0); a change goes to every client as a
+  JSON patch (`json::diff`), or whole when that's smaller. Clients keep a
+  mirror, patch it and `loadState` it; a patch that doesn't apply asks for
+  the whole state (`kSaveRequest`). The joining snapshot is taken right
+  after pending changes went out, so everyone starts from the same state.
+- **Lag compensation:** the host keeps `Config::historySeconds` of poses per
+  NetworkTransform; `viewTime(peer)` = now - half the round trip - the
+  interpolation delay; `rewind(peer, fn)` moves transforms there for `fn`.
+- **Traffic:** the transport counts bytes and packets per connection (ENet
+  resets its own counters every second); `bandwidth()` and
+  `PeerInfo::sentPerSecond` / `receivedPerSecond`, shown in F1 > Network
+  (an overlay section the app module adds: `UiLayer::addOverlaySection`).
+  `Transport::Simulation` (VE_NET_SIM) delays every packet sent, adds
+  jitter and drops unreliable ones (reliable ones keep their order).
+- **Dedicated server:** `EngineConfig::server` / VE_SERVER=1: headless, no
+  audio or editor, `serverTickRate` frames per second, and a keep-alive
+  render about once a second. It still creates a Vulkan device (lavapipe
+  works without a GPU); a renderer-less engine is a bigger change.
 - **Messages:** one byte type + payload (`ve/net/Stream.hpp`); spawns, state,
   requests reliable and ordered; transforms unreliable. The transport
-  (`ve/net/Transport.hpp`, ENet) is internal to the engine.
+  (`ve/net/Transport.hpp`, ENet) is internal to the engine. The module
+  depends on `physics` (bodies that follow) and `anim` (NetworkAnimator).
 
 ## 6. Physics
 
@@ -1117,7 +1212,11 @@ Optional add-ons built only on public engine APIs:
 
 - `AtmospherePass`: analytic single-scattering sky (Rayleigh + Mie, tuned for
   warm sunsets), a sun disk, and volumetric clouds raymarched through a slab
-  using a CPU-generated 3D Perlin-Worley noise texture. It also sets the
+  using a CPU-generated 3D Perlin-Worley noise texture. With `temporalClouds`
+  (default) the clouds take 14 steps per frame at a different ray offset each
+  frame and a `TemporalAccumulator` averages them; it reprojects by view
+  direction only (the clouds are kilometres away), so moving and turning keep
+  the history. It also sets the
   hemispherical ambient light in frame globals from the sun elevation. The ground
   term reports its sunlit-bounce share (`Environment::groundSunFraction`, i.e.
   `ambientGround.w`), and `veAmbient` scales that share by the sun shadow
@@ -1131,8 +1230,15 @@ Optional add-ons built only on public engine APIs:
   whose sphere the ray actually crosses. Ambient light is the sky averaged over
   the hemisphere (not the view direction, so fog doesn't glow toward a hidden
   sunset). Beyond the last cascade, sun visibility is the average seen in the
-  last cascade along that ray. A 4×4 ordered (Bayer) jitter is used,
-  and a matching 4-tap box upsample blends the result over SceneColor.
+  last cascade along that ray. With `temporal` (default) it takes 12 steps
+  per frame with a per-frame jitter, accumulated over frames
+  (`TemporalAccumulator`: surfaces by their world position, sky pixels by
+  view direction) and upsampled bilinearly. Without it: `steps` with a 4×4
+  ordered (Bayer) jitter and a matching 4-tap box upsample.
+- `TemporalAccumulator` (SSGI, SSR, clouds, fog): reprojects last frame's
+  result, rejects it where the surface changed, clips it to the current 3×3
+  neighbourhood and blends; drops the history after a camera jump
+  (`cutDistance`).
 - `BloomPass`: threshold + progressive downsample/upsample chain added back into SceneColor.
 - **Screen-space passes (opt-in; not added by `addDefaultEffects`).** They read
   the thin G-buffer `SceneNormal` (§5.4). SSGI and SSR share
@@ -1227,8 +1333,8 @@ Optional add-ons built only on public engine APIs:
 | `SceneLookup.hpp`, `Footsteps.hpp` | Cached by-id lookups (`localPlayer`, `findCached<T>`: no per-frame scene scans or name lookups), footstep sound by surface for the player and villagers |
 | `Pickups.*` | About 3,500 stones and sticks in one `ve::ProxySet` (deterministic scatter), promoted near the player into `Interactable` pickups that go into the inventory |
 | `Villager.*` | Navmesh agents with animation: Idle / Walk crossfades, a "Wave" layer on the right arm (greeting the player), footstep events of the Walk clip (sounds by surface), FootIK on slopes, a "Villagers" debug-draw channel |
-| `Multiplayer.*` | On `ve/net`: host / join from `SAVANNA_NET`, player avatars (NetworkObject + NetworkTransform + replicated name), the host's world snapshot without its own player, clock / weather sync, `NetTest` (two-process test, `tools/nettest.sh`); building requests live in `Building.cpp` |
-| `MainMenu.*`, `GameUi.*`, `Inventory.*` | The game's UI on `ve/ui`: a theme (fonts in `assets/fonts`, colours, builders); title screen over the live world at sunset (own camera, held clock), pause menu, load / settings / controls panels; inventory (items with baked icons, slots, drag & drop; the container itself is the engine's `ve::Inventory`) |
+| `Multiplayer.*` | On `ve/net`: host / join from `SAVANNA_NET`, player avatars (NetworkObject + NetworkTransform + replicated name), the host's world snapshot without its own player, clock / weather sync, foliage changes replicated as save state, `NetTest` (two-process test of the session mechanisms, `tools/nettest.sh`); building requests live in `Building.cpp` |
+| `MainMenu.*`, `GameUi.*`, `Inventory.*` | The game's UI on `ve/ui`: a theme (fonts in `assets/fonts`, colours, builders); title screen over the live world at sunset (own camera, held clock), pause menu, load / settings / controls panels; inventory (items with baked icons, slots, drag & drop; the container is `ItemStacks.*`) |
 | `assets/scenes/savanna.json` | The level (edit with F2): a 4 km Terrain + biomes (savannah, swamp, desert, jungle, camp, rocky) + stamps, Water, Weather, DayNight, Foliage (11 FoliageTypes) + GrassLayers (grass, reeds, jungle grass, dune grass with the sandbox's `grass.frag`), campfire, huts (ModelInstance, one with `hiddenNodes: Door`) + AudioZones + FoliageExclusions, torches, crates (PrimitiveRenderer + Rigidbody), reed screens, sunstones, ambience, PlayerStart |
 | `main.cpp` | Wiring: effects, glTF instancing with mesh colliders, crate pyramid (dynamic bodies), weather, test hooks |
 
@@ -1237,7 +1343,8 @@ Test hooks (environment variables): `SAVANNA_TIME=21.5`, `SAVANNA_WEATHER=0..4`,
 `SAVANNA_NET=host[:port]` / `SAVANNA_NET=join:<address>[:port]` + `SAVANNA_NAME=<name>` (multiplayer),
 `SAVANNA_DRAW=colliders,terrain,characters,navmesh,agents,villagers,shapes` (debug-draw channels), `SAVANNA_POSE=x,y,z,yawDeg,pitchDeg` (fly
 camera), `SAVANNA_AUTOTEST=1` / `SAVANNA_EDITORTEST=1` (scripted smoke tests
-that exit), `SAVANNA_SCENE=file.json` (another scene), `SAVANNA_BOUNCETEST=1` (a wall
+that exit), `SAVANNA_SCENE=file.json` (another scene), `SAVANNA_STREAMTEST=1` (world streaming checks, then exit), `SAVANNA_TOUR=<folder>` (screenshots of six
+views spread over the terrain, each once streaming settled, then exit; for big worlds), `SAVANNA_BOUNCETEST=1` (a wall
 with a cube by each face: ambient ground bounce, see `sandbox/src/Stress.hpp`), and
 `VE_VALIDATION=0/1`. Any engine game: `VE_HEADLESS=1` (no window shown,
 offscreen rendering) and `VE_CAPTURE=out.png` + `VE_CAPTURE_FRAME=N` (save

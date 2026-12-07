@@ -35,6 +35,7 @@
 #include "ve/core/Jobs.hpp"
 #include "ve/scene/Components.hpp"
 #include "ve/scene/ObjectRef.hpp"
+#include "ve/nav/NavCook.hpp"
 
 #include <glm/glm.hpp>
 
@@ -122,6 +123,8 @@ public:
         uint32_t polygons = 0;   ///< Polygons in them.
         uint32_t pending = 0;    ///< Tiles queued or being built.
         float lastTileMs = 0.0f; ///< worker time to build one tile, smoothed
+        uint32_t tilesCooked = 0; ///< Tiles taken from cooked files (same input as when built) so far.
+        uint32_t tilesBuiltNow = 0; ///< Tiles built (Recast) so far.
     };
     /// Build statistics.
     const Stats& stats() const { return m_stats; }
@@ -147,6 +150,7 @@ private:
         std::vector<float> verts;      ///< xyz per vertex, 3 vertices per triangle
         std::vector<uint8_t> blocked;  ///< per triangle: 1 = never walkable (deep water)
         glm::vec3 bmin, bmax;          ///< the tile's bounds (+ border)
+        uint64_t input = 0;            ///< hash of all of the above + settings + placement (NavCook.hpp)
     };
     struct TileResult {
         int tx, tz;
@@ -154,6 +158,8 @@ private:
         unsigned char* data = nullptr; ///< dtNavMesh tile data (owned until added)
         int size = 0;
         float ms = 0.0f;
+        uint64_t input = 0;  ///< TileJob::input
+        bool cooked = false; ///< taken from a cooked file (not built)
     };
     struct BodyCache {
         glm::mat4 transform;
@@ -188,6 +194,12 @@ private:
     glm::vec4 tileArea(int tx, int tz) const; ///< world x0, z0, x1, z1
     glm::ivec4 tilesTouching(glm::vec4 area) const;
 
+    std::shared_ptr<NavTileCache> m_tileCache;                     ///< cooked tiles (null: none)
+    bool m_cookRead = false, m_cookWrite = false;
+    std::unordered_map<int64_t, nav_cook::Sector> m_unsaved;       ///< sectors with new tiles, written every few seconds
+    float m_sinceFlush = 0.0f;
+    void flushCooked();                                            ///< writes m_unsaved
+    int64_t tileSector(int tx, int tz) const;                      ///< the 256 m sector holding a tile (key)
     dtNavMesh* m_nav = nullptr;
     dtNavMeshQuery* m_query = nullptr;
     dtCrowd* m_crowd = nullptr;

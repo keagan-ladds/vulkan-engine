@@ -56,6 +56,8 @@ struct ImagePixels {
     int height = 0;            ///< Pixels down.
     std::vector<uint8_t> rgba; ///< width * height * 4 bytes, rows top to bottom.
 };
+/// Writes pixels as a PNG file (debug pictures, tools). False if it can't.
+bool savePng(const std::filesystem::path& file, const ImagePixels& image);
 
 /// Loads and caches assets by path: textures, models, sounds and material
 /// files, found through the search paths (`<exe>/assets` and the game's) and

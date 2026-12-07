@@ -7,6 +7,8 @@
 #include "ve/core/Engine.hpp"
 #include "ve/editor/EditorInternal.hpp"
 #include "ve/physics/Physics.hpp"
+#include "ve/scene/Prefab.hpp"
+#include "ve/world/WorldStreamer.hpp"
 #include "ve/scene/Scene.hpp"
 #include "ve/scene/SceneSerializer.hpp"
 
@@ -32,7 +34,10 @@ void Editor::applyStates(const std::vector<ObjectState>& states)
 {
     Scene& scene = m_engine->scene();
     m_editBeforeValid = false;
+    WorldStreamer* streamer = WorldStreamer::find(scene);
     for (const ObjectState& st : states) {
+        // Streamed out since (a big world's Edit mode streams): back first, then edited in place.
+        if (streamer && streamer->isUnloaded(st.id)) streamer->loadNow(st.id);
         GameObject* o = scene.findById(st.id);
         if (o && o->isDestroyed()) o = nullptr;
         if (st.json.is_null()) {
@@ -40,7 +45,9 @@ void Editor::applyStates(const std::vector<ObjectState>& states)
             continue;
         }
         GameObject* parent = st.parent ? scene.findById(st.parent) : nullptr;
-        if (o && SceneSerializer::applyObject(*o, st.json)) {
+        // A prefab instance (stored as prefab + overrides): in place from its whole tree when it still fits.
+        const Json expanded = st.json.contains("prefab") ? prefab::expand(st.json) : Json();
+        if (o && SceneSerializer::applyObject(*o, expanded.is_null() ? st.json : expanded)) {
             const Transform* want = parent ? &parent->transform() : nullptr;
             if (o->transform().parent() != want) o->setParent(parent, false);
             afterTransformEdit(*o);
@@ -175,6 +182,13 @@ void Editor::restoreSnapshot(const Json& snapshot)
             for (const Json& c : *ch) collectIds(c);
     };
     std::function<void(const Json&, GameObject*)> apply = [&](const Json& j, GameObject* parent) {
+        // A prefab instance (prefab + overrides): its whole tree, so it's restored in place too.
+        if (j.contains("prefab")) {
+            if (const Json full = prefab::expand(j); !full.is_null()) {
+                apply(full, parent);
+                return;
+            }
+        }
         const uint64_t id = SceneSerializer::idFromString(j.value("id", std::string()));
         keep.insert(id);
         GameObject* o = scene.findById(id);

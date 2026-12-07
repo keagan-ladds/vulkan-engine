@@ -10,7 +10,7 @@ in C++ (the Unity split). Press **F2** in any game built on the engine.
 | E1 | Reflection (types describe their fields), scene files (JSON), persistent object IDs | ✅ |
 | E2 | Editor MVP: hierarchy, inspector, GPU picking, move/rotate/scale gizmo, debug shapes, Play/Stop with restore, undo/redo, save/load, editor camera | ✅ |
 | E2b | Savanna's hand-placed content moved to `sandbox/assets/scenes/savanna.json` (camp, huts + audio zones, torches, crates, reed screens, sunstones, ambience, PlayerStart) | ✅ |
-| E3 | Prefabs ✅ (Edit > Save as prefab, Create > Prefab, `PrefabInstance` link), snap points ✅ (dragging an object with `SnapPoint`s snaps it onto others', drawn on the selection; toolbar "Snap points"); asset browser with drag & drop, multi-select, prefab overrides / propagation planned | partly |
+| E3 | Prefabs ✅ (Edit > Save as prefab, Create > Prefab, `PrefabInstance` link), prefab overrides + propagation ✅ (inspector: override count, Apply / Revert / Unpack; instances in blue), snap points ✅ (dragging an object with `SnapPoint`s snaps it onto others', drawn on the selection; toolbar "Snap points"); asset browser with drag & drop, multi-select planned | partly |
 | E4 | World tools: terrain sculpt/paint ✅; foliage paint/exclusions planned | partly |
 
 ## Design
@@ -118,7 +118,7 @@ Load with `ve::SceneSerializer::load(scene, "scenes/x.json")`.
 ### Splines
 **Create > Spline** makes a short spline in front of the camera and starts
 point editing: a plain Spline, or a preset with what follows it (Fence,
-Powerline: `SplineInstancer`; Road, Path: `TerrainSpline`; each with a
+Powerline: `SplineInstancer`; Road, Two-track, Path: `TerrainSpline`; each with a
 vegetation corridor; docs/06-world.md "Splines"). Select any object with a `Spline` component; its curve is drawn
 in the viewport. Press **Tab** (or the inspector's **Edit points**) to edit:
 
@@ -136,6 +136,30 @@ at their height. The inspector shows the selected point's local position and
 width (systems on the spline use it: a road narrowing), plus **Reverse** and
 **Drop all to ground**. Every change is one undo step. The yellow tick at the
 start shows the direction of travel.
+
+### Big worlds (sector files)
+A level whose WorldStreamer has a `sectorFolder` keeps its streamed objects
+(roots with `Streaming`) in one file per 256 m sector instead of the scene
+file (docs/08-world-streaming.md, phase 8). In Edit mode such a world
+streams around the editor camera like the game does around the player:
+fly there and its objects load; edits to an object are kept when it
+streams out. **Save** writes the scene file without them and rewrites only
+the sector files whose objects changed. Background cooks then stay within
+`cookDistance` of the camera (plus what your edits made stale); cook the
+whole world with `--cook --world`. To convert a level, set `sectorFolder`
+and save. Keep what shapes the world (terrain stamps, roads, foliage
+exclusions and areas) on objects in the scene file.
+
+### Foliage tools (hand edits)
+Select a Foliage object: the inspector's **Foliage tools** section has
+**Place** (pick a layer; click to place one, drag for a row at the layer's
+spacing, random yaw / scale / variant) and **Erase** (a radius over one
+layer or all of them; what it would take out is marked). Each stroke is one
+undo step; "Clear all hand edits" removes them. They're kept in the Foliage
+object's `FoliageEdits` component (saved with the scene): placed instances
+taken out by id ("Layer@gx,gz"), added ones by layer name and position, so
+they survive rule changes and cooking (docs/06-world.md). For a whole
+region thinner or denser, add a `FoliageArea` to an object instead.
 
 ### Terrain tools (E4)
 Select the Terrain: the inspector's **Terrain tools** section has a brush

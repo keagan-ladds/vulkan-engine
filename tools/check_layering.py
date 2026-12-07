@@ -29,7 +29,7 @@ ALLOWED = {
     "physics": {"core", "render", "scene"},
     "anim": {"core", "render", "scene", "physics"},
     "gameplay": {"core", "render", "scene", "physics"},
-    "net": {"core", "scene"},
+    "net": {"core", "scene", "physics", "anim"},  # (bodies follow replicated poses; NetworkAnimator)
     "world": {"core", "gfx", "render", "scene", "assets", "physics"},
     "nav": {"core", "render", "scene", "physics", "world"},
     "assets": {"core", "gfx", "render", "scene", "anim", "physics", "audio"},
@@ -74,6 +74,8 @@ EXCEPTIONS = {
     ("world/Vegetation.cpp", "gameplay"),
     # Its F1-overlay panel only shows while the overlay is open (UiLayer::debugOverlay).
     ("world/Foliage.cpp", "ui"),
+    # Likewise the terrain's F1 "World maps" window (a picture of an environmental map).
+    ("world/Terrain.cpp", "ui"),
 }
 
 INCLUDE = re.compile(r'^\s*#\s*include\s*[<"]ve/([A-Za-z_]+)/')

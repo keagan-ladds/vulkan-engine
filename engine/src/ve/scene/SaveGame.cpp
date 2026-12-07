@@ -94,7 +94,7 @@ Json capture(Scene& scene)
         }
     }
     for (uint64_t id : scene.levelObjects())
-        if (!scene.findById(id)) removed.push_back(idToHex(id));
+        if (!scene.findById(id) && !scene.isUnloaded(id)) removed.push_back(idToHex(id)); // (streamed out isn't removed)
     // Prefab instances spawned while playing (player buildings): recreated on load.
     Json spawned = Json::array();
     const std::unordered_set<uint64_t> level(scene.levelObjects().begin(), scene.levelObjects().end());
@@ -109,6 +109,41 @@ Json capture(Scene& scene)
                            {"rotation", {q.x, q.y, q.z, q.w}}, {"scale", {sc.x, sc.y, sc.z}}});
     }
     return Json{{"version", 1}, {"moved", moved}, {"removed", removed}, {"spawned", spawned}, {"state", state}};
+}
+
+Json captureObject(const GameObject& root)
+{
+    Json state = Json::object();
+    std::function<void(const GameObject&)> visit = [&](const GameObject& o) {
+        if (const auto* s = dynamic_cast<const Saveable*>(&o)) {
+            Json j = Json::object();
+            s->saveState(j);
+            state[objectKey(o)] = std::move(j);
+        }
+        for (const auto& c : o.components())
+            if (const auto* s = dynamic_cast<const Saveable*>(c.get())) {
+                Json j = Json::object();
+                s->saveState(j);
+                state[componentKey(o, *c)] = std::move(j);
+            }
+        for (const Transform* c : o.transform().children()) visit(c->gameObject());
+    };
+    visit(root);
+    return state;
+}
+
+void applyObject(GameObject& root, const Json& state)
+{
+    if (!state.is_object() || state.empty()) return;
+    std::function<void(GameObject&)> visit = [&](GameObject& o) {
+        if (auto* s = dynamic_cast<Saveable*>(&o))
+            if (auto it = state.find(objectKey(o)); it != state.end()) s->loadState(*it);
+        for (const auto& c : o.components())
+            if (auto* s = dynamic_cast<Saveable*>(c.get()))
+                if (auto it = state.find(componentKey(o, *c)); it != state.end()) s->loadState(*it);
+        for (Transform* c : o.transform().children()) visit(c->gameObject());
+    };
+    visit(root);
 }
 
 void apply(Scene& scene, const Json& save)
@@ -261,10 +296,39 @@ std::vector<SlotInfo> slots()
     return out;
 }
 
+namespace {
+// <folder>/players/<slot>/<player id>.json
+std::filesystem::path playersFolder(const std::string& slot)
+{
+    return folder() / "players" / slotPath(slot).stem();
+}
+} // namespace
+
 bool remove(const std::string& slot)
 {
     std::error_code ec;
+    std::filesystem::remove_all(playersFolder(slot), ec);
     return std::filesystem::remove(slotPath(slot), ec);
+}
+
+bool writePlayer(const std::string& slot, const std::string& playerId, const Json& data)
+{
+    return writeJsonAtomic(playersFolder(slot) / (safeName(playerId, "player") + ".json"), data);
+}
+
+std::optional<Json> readPlayer(const std::string& slot, const std::string& playerId)
+{
+    return readJson(playersFolder(slot) / (safeName(playerId, "player") + ".json"), "Player '" + playerId + "' of save '" + slot + "'");
+}
+
+std::vector<std::string> players(const std::string& slot)
+{
+    std::vector<std::string> out;
+    std::error_code ec;
+    for (const auto& e : std::filesystem::directory_iterator(playersFolder(slot), ec))
+        if (e.is_regular_file() && e.path().extension() == ".json") out.push_back(e.path().stem().string());
+    std::sort(out.begin(), out.end());
+    return out;
 }
 
 bool saveGame(Scene& scene, const std::string& slot, const Json& gameData)

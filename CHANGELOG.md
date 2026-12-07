@@ -11,6 +11,14 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
 ## [Unreleased]
 
 ### Breaking
+- **Network protocol changed** (player ids in the hello, snapshots, replies):
+  hosts and clients must run the same engine version. `Transport::Stats`
+  byte counts are now real totals per connection (ENet's reset every second).
+- **`ve::Inventory` is gone from the engine.** Inventories are game rules
+  (slots, stacking, what an item is), and the engine shouldn't decide them.
+  The same class lives on in the sandbox as `savanna::ItemStacks`
+  (`sandbox/src/ItemStacks.*`). Migration: copy those two files into your
+  game (or write your own), and drop `#include <ve/gameplay/Inventory.hpp>`.
 - **Material extra slots end at params 10 / textures 14.** The standard
   layout now uses params[11] and textures[15] for translucency, so a material
   file's `"params"` / `"textures"` entries for those slots are ignored (with
@@ -29,6 +37,66 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   rebuilds Z and gives the same result for uncooked maps.
 
 ### Changed
+- **Road surfaces blend into the terrain.** `TerrainSpline::edgeFade` (1 m)
+  fades the surface mesh's vertex alpha to 0 beyond the road's edge (and the
+  ruts' outer edges); with a `Transparent` material and `vertexColorWeight` 1
+  it fades out instead of ending in a hard line. Road surfaces are now one
+  `MeshRenderer` (not an instance group), so transparent materials work. The
+  Savanna's dirt road and two-track use the "Camp" soil (new
+  `textures/ground/*_albedo_rgb.png`: the ground colours without the blend
+  height in alpha) instead of the sand texture.
+- GCC / Clang now warn about a local hiding another local (`-Wshadow=local`,
+  `-Wshadow-uncaptured-local`), as MSVC's /W4 does (C4456): first-party code
+  built with `ve_set_warnings` (games too) may see new warnings.
+- Cooked terrain sector files are now zstd-compressed (format version 2:
+  existing ones recook once). Savanna: 35 MB -> 9.4 MB.
+- Fixed: textured ground of odd-numbered biomes (Savanna's Swamp, Jungle,
+  Rocky) disappeared in terrain LOD nodes that blend fewer than three layers,
+  showing as flat-coloured squares from afar: the vertex shader decoded the
+  node's packed layer indices with `+ 0.5`, which above 2^23 rounds to even
+  and turned layer 3 into 4. Nodes covering more than three textured layers
+  now also give the ones they can't blend their texture's average colour
+  (`TerrainMaterial::farColor`) instead of the plain biome colour.
+- Fixed: after a brush edit, single untouched sample tiles of a cooked
+  sector the edit touched were carried over while the new snapshot could
+  read that sector from its file, mixing generated and cooked samples in one
+  sector (millimetres to centimetres apart); foliage cooked from them kept
+  current-looking stamps. Whole sectors carry over now, and cooked foliage
+  is format version 2 (cooked cells from before recook once). Cooked
+  foliage instances also take their height from the ground when they load
+  (the placement decisions are cooked; the ground may be read live in one
+  snapshot and from its cooked sector in another, which differ by the
+  samples' rounding).
+- Fixed: a brush edit under a road that follows the ground changes the road's
+  height profile along its whole length, but only the brushed area was
+  refreshed (sample tiles, LOD, colliders, vegetation, environment maps):
+  the refresh now covers those roads (`TerrainData::editReach`). Incremental
+  environment maps are no longer written to the cooked file.
+- Fixed: terrain LOD could stop refining for good in wide views (many nodes
+  wanted at once): a node built before its siblings wasn't counted as in use,
+  so the mesh budget evicted it and the four were never ready together; a
+  loading screen waiting on the terrain there would never finish.
+- **Static batches are drawn nearest first, among the other opaque draws.**
+  `StaticBatcher` splits its groups by 64 m region and keeps their bounds
+  (`InstanceGroup::setBounds`); views that can't see a group skip it on the
+  CPU, and `Renderer::drawOpaque` merges instance batches with per-item draws
+  by distance band. 3,000-piece stress test: static batching used to make the
+  GPU frame 1.7x slower than drawing each piece (overdraw); now the same.
+- **Parallel scene gather and shadow recording.** Draw items are built and
+  culled on the job pool in chunks; shadow views are recorded in parallel
+  into secondary command buffers (`RendererSettings::parallelRecording`,
+  `VE_PARALLEL_RECORDING=0`). `Renderer::beginSecondary`, `drawItem`,
+  `DrawState`, `Shader::readyPipeline` for passes that want to do the same.
+  The F1 / `VE_BENCH` CPU table now lists each pass's recording time.
+- **Clouds and fog accumulate over frames.** `AtmospherePass::temporalClouds`
+  (14 steps per frame instead of 40) and `VolumetricFogPass::temporal` (12
+  instead of 24, per-frame jitter, a sharper bilinear upsample instead of the
+  4x4 blur) average their noise with a `TemporalAccumulator`, which now also
+  reprojects sky pixels / distant things by view direction
+  (`TemporalAccumulator::reprojection`) and drops its history after a camera
+  jump (`cutDistance`). Savanna at sunset: sky pass -26%, fog pass -38% GPU
+  time, the same picture. Turn them off to get the old look (sandbox:
+  `SAVANNA_TEMPORAL=0`).
 - **World edits rebuild after the drag, not during it.** Dragging a stamp,
   mask, road, exclusion or a field in the editor no longer rebuilds terrain,
   foliage and grass every few frames: they rebuild once it's released (plus
@@ -55,6 +123,121 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **Big worlds in the editor** (world cooking phase 8):
+  `WorldStreamer::sectorFolder` keeps streamed objects in one scene file
+  per 256 m sector, read only when a focus comes near; the editor's Edit
+  mode then streams around its camera, saving writes the changed sector
+  files (`WorldStreamer::writeSectorFiles`), undo and Play / Stop handle
+  streamed-out objects, and background world cooks stay within
+  `WorldStreamer::cookDistance` of the camera plus what edits made stale
+  (`WorldStreamer::cookScope`, `WorldCookScope`). `Scene::setStoredElsewhere`,
+  `SceneSerializer::serializeScene(scene, forFile)`, `WorldStreamerStats`
+  `sectorFiles` / `sectorsRead` (F1 > World streaming).
+- **Hand edits on procedural foliage** (world cooking phase 7):
+  `FoliageEdits` (instances taken out / placed by hand, by layer name) and
+  `FoliageArea` (per-layer density factors in a circle, box or spline
+  corridor) components; `FoliageSystem::setEdits`, `setAreas`,
+  `instancesNear`, `isLoaded`, `additionId`, `isAddition`;
+  `Foliage::applyEditsNow`. Editor: **Foliage tools** (Place / Erase) in the
+  Foliage inspector, one undo step per stroke.
+- **Far looks** (world cooking phase 6): `FoliageRules::farDistance` /
+  `farMaxInstances` draw a foliage layer on beyond its `viewDistance` from
+  per-sector far lists (last LOD only, no colliders; hidden per cell while
+  the near cell is loaded), and `Streaming::farDistance` draws an unloaded
+  streamed object's meshes as a far proxy (`WorldStreamer::proxyOf`,
+  `WorldStreamerStats::proxies`). `FoliageStats` has `farSectors`,
+  `farInstances`, `farPending`; `FoliageSystem::farListErrors()` for tests.
+  Savanna's big trees use far lists (cells to 600-800 m, far lists to
+  2-3 km); its outposts have far proxies.
+- **Wheel tracks on roads** (two-track dirt roads): `TerrainSpline::tracks`,
+  `trackSpacing`, `trackWidth`, `trackDepth`, `trackEdgeNoise`, `trackSeed`
+  lay the material as ruts with sunken floors and ragged edges;
+  `FoliageExclusion::tracks` clears grass only in them (crown and verges
+  keep theirs). `FoliageExclusionShape` lanes (`lanes`, `laneSpacing`,
+  `edgeNoise`, `edgeSeed`, `laneEdge`, `laneOffset`). Grass: the mask's w is
+  how much of a texel fine shapes clear, and `GrassDesc::detail` /
+  `detailResolution` / `detailWindow` draw them sharply near the camera.
+  Savanna: a "Two-track" east of the camp.
+- **Cooked grass masks and navmesh tiles** (world cooking phase 5).
+  `GrassCook.hpp`: a GrassLayer's mask is cooked per 256 m sector
+  (`.vegrass`, stamped with its mask fields, terrain, maps and exclusions);
+  its bake reads current sectors and evaluates the rest; stale sectors
+  recook in the background; `GrassLayer::cookSectors`, `maskCook()`;
+  `vecook --world` cooks them. `NavCook.hpp`: NavMeshSurface tiles are kept
+  (`.venav`) by a hash of their gathered input and reused instead of
+  rebuilt; `Stats::tilesCooked` / `tilesBuiltNow`.
+  `FoliageExclusionShape::hash()`.
+- **Streamed objects** (world cooking phase 4): `Streaming` (on a root),
+  `StreamingFocus`, `WorldStreamer` (one per scene): placed objects unload
+  beyond their load distance into records (JSON + Saveable state) and load
+  back with the same ids; save games keep the records. `save::captureObject` /
+  `applyObject`, `Scene::setUnloaded` / `isUnloaded`, F1 > World streaming.
+  Savanna: three remote outposts; players are focuses; `SAVANNA_STREAMTEST=1`.
+- **Environmental maps** (world cooking phase 3, D41): `TerrainMaps` /
+  `Terrain::maps()`: slope, shade, flow, waterDistance and moisture, from a
+  whole-terrain water pass (16 m) and a per-sector pass (4 m); cooked with the
+  terrain once used. Rules: `FoliageType::environment` and
+  `GrassLayer::environment` ("moisture:0.75..1, slope:0..0.3"). Terrain
+  fields `mapRiverArea`, `mapWetDistance`, `mapRainfall`, `mapShadeRadius`.
+  F1 > World maps shows them. `savePng`. Savanna: fever trees on wet ground
+  (rivers, lakes), acacias on dry.
+- **Cooked foliage** (world cooking phase 2). Each (layer, cell)'s instance
+  list is cooked per 256 m sector next to the terrain's
+  (`.vefoliage`), stamped with the layer's placement fields, the ground
+  around the cell and the exclusions reaching it; current cells load instead
+  of running the rules (10-40x less CPU per cell), others are placed live and
+  recooked in the background. `vecook --world` / `<game> --cook --world`
+  cook foliage after the terrain (register MeshLibrary meshes before
+  `cookToolMain`). `FoliageCooking`, `FoliageSystem::setCooking` /
+  `cookSectors` / `sectorCurrent` / `cellsDifferingFromLive`, new
+  `FoliageStats` counters, `TerrainData::areaStamp` / `cookFolder`.
+- **An 8 km test world** and a tour of it: `tools/make_test_heightmap.py`,
+  `scenes/bigworld.json`, `SAVANNA_TOUR=<folder>` (screenshots of six views
+  once streaming settled, with streaming stats).
+- **Cooked terrain sectors** (world cooking phase 1, docs/08-world-streaming.md).
+  256 m sectors of heights + biome weights in `cooked/world/<terrain id>/`,
+  each stamped with what it was made from; terrain snapshots read current
+  sectors instead of generating, and generate the stale ones live. The editor
+  recooks in the background (`Terrain::backgroundCook`); `vecook --world
+  <scene>` cooks offline and `--package` ships them (`--clean` keeps them).
+  `Terrain::cookStatus()` / `cookSectors()`, `TerrainData::setCooking`,
+  `TerrainSectorCache`, `TerrainHeightmap::hash`.
+- **Imported terrain heightmaps.** `Terrain::heightmap` (16-bit grayscale
+  PNG or raw `.r16`), `heightRange` (default 0-1000 m),
+  `proceduralOnHeightmap` (procedural detail on top); stamps, roads, masks
+  and brush edits apply over it; re-exports reload. `TerrainHeightmap`.
+- **Prefab overrides and propagation.** Scene files store a prefab instance
+  as the prefab path, its transform and its overrides (what it changes), and
+  loading builds it from the prefab as it is now: editing a prefab changes
+  every instance except where it overrides that. Editor inspector: override
+  count, Apply (write the instance to the prefab, every instance follows),
+  Revert, Unpack; instances in blue in the hierarchy; Save as prefab links
+  the object. Prefab files gain part ids (`"pid"`, version 2; older files and
+  scenes with full copies keep loading and are upgraded when saved).
+  `prefab::overridesOf / applyOverrides / applyToPrefab / revert / unpack /
+  expand`, `GameObject::prefabPart`.
+- **Multiplayer mechanisms (N2 / N3, engine side).** All generic: the game
+  keeps every rule (docs/decisions.md D38, conventions "Multiplayer-ready
+  gameplay").
+  - Stable player ids (`Network::playerId`, `PeerInfo::playerId`,
+    `findPlayer`), per-player save files (`save::writePlayer` /
+    `readPlayer` / `players`), player objects (`setPlayerObject`,
+    `withinReach`, `viewpoint`), `kick`, `onPeersChanged`.
+  - Requests with answers: `toServer(name, payload, reply)` and `reject()`
+    in the host's handler (predict, undo if refused); `on(name, fn, From)`
+    says who may send a message; a per-client request budget
+    (`Config::maxRequestsPerSecond`).
+  - Replication: dynamic bodies follow kinematically where they aren't
+    owned; `NetworkAnimator` (ve/net/NetworkAnimator.hpp); any `Saveable`'s
+    state with `NetworkObject::replicateSaveState` (JSON patches;
+    `Saveable::saveRevision()`; Foliage and Terrain implement it).
+  - Interest management (`relevanceRadius`), per-client snapshots
+    delta-encoded against acknowledged poses, `Network::bandwidth()`,
+    F1 > Network, lag compensation (`poseAt`, `viewTime`, `rewind`), a
+    bad-network simulator (`VE_NET_SIM`, `Transport::Simulation`), dedicated
+    server mode (`EngineConfig::server`, `VE_SERVER=1`, `Engine::isServer()`).
+  - `Animator::looping` / `clipSpeed` / `layerWeightTarget`,
+    `UiLayer::addOverlaySection`, `FoliageSystem::overrideRevision`.
 - **Material translucency** (leaves, paper, cloth): `"translucency"`,
   `"translucencyColor"`, `"translucencyTexture"` in material files,
   `StandardMaterial::setTranslucency` / `setTranslucencyTexture`. Light
@@ -260,6 +443,16 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   `TerrainBiome`, `TerrainMaterial`.
 
 ### Fixed
+- A level loaded in the editor's Edit mode (`SAVANNA_EDITOR=1`, or reopening
+  a scene) never finished loading when it had a `WorldStreamer` without sector
+  files: "Streaming the world" stayed at half (the progress stuck at ~94%), so
+  the game stayed paused and terrain edits didn't rebuild. Edit mode keeps
+  everything loaded, so the streamer now reports itself settled there. The
+  editor test checks the reopened scene finishes loading.
+- `FoliageSystem::instance`: MSVC warning C4701 (potentially uninitialised local).
+- Road surface meshes (`TerrainSpline::material`) faced down and were culled:
+  only the painted biome showed. They now face up (Savanna's dirt road shows
+  its surface).
 - Enum fields in data files (material `"mode"`, ...) read their names
   (`"Cutout"`, any case) as well as numbers; a name used to be ignored
   silently (the material stayed Opaque).

@@ -3,12 +3,13 @@
 //
 // Material layout written by GrassPass:
 //   params[0] = boundsMin.xy, 1/boundsSize.xy      textures[0] = heights (R32F, exact samples)
-//   params[1] = colorA.rgb, spacing                textures[1] = mask (x density, y colour mix, z height scale, w free)
+//   params[1] = colorA.rgb, spacing                textures[1] = mask (x density, y colour mix, z height scale, w cleared by fine shapes)
 //   params[2] = colorB.rgb, radius
 //   params[3] = minHeight, maxHeight, bladeWidth, fadeStart
 //   params[4] = farDensity, windSlot (-1 none), sway, maxTilt (radians)
 //   params[5] = mode (0 blades, 1 mesh/cards), alphaCutoff  textures[2] = card / mesh texture
 //   params[6] = this LOD's camera distance range (min, max), dither width
+//   params[7] = detail texture corner xy, 1/size (z = 0: none)  textures[3] = detail (R: grass cleared, fine shapes)
 // draw.custom = tile origin x/z, tile size, clumps per full tile.
 //
 // Blade mode, the clump mesh: per blade 3 vertices; tangent.xyz = blade root in
@@ -69,6 +70,16 @@ VeGrassClump veGrassClump(VeMaterial m)
 
     vec2 uv = (xz - m.params[0].xy) * m.params[0].zw;
     c.mask = veSampleLod(m.textures[1], uv, 0.0);
+    // Fine shapes (wheel tracks): mask.w is how much of the texel they clear,
+    // averaged; near the camera the detail texture says it sharply.
+    float cleared = c.mask.w;
+    if (m.params[7].z > 0.0) {
+        vec2 duv = (xz - m.params[7].xy) * m.params[7].zw;
+        vec2 edge = min(duv, 1.0 - duv);
+        float inside = smoothstep(0.0, 0.12, min(edge.x, edge.y)); // fades to the average over the outer 12%
+        if (inside > 0.0) cleared = mix(cleared, veSampleLod(m.textures[3], duv, 0.0).r, inside);
+    }
+    c.mask.x *= 1.0 - cleared;
     float radius = m.params[2].w;
     float fadeStart = m.params[3].w;
     c.distance = length(xz - frame.cameraPosition.xz);

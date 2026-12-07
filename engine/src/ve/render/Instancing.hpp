@@ -23,10 +23,13 @@
 // =============================================================================
 
 #include "ve/gfx/Resources.hpp"
+#include "ve/render/Geometry.hpp"
 #include "ve/render/GpuTypes.hpp"
 #include "ve/render/Material.hpp"
 #include "ve/render/PipelineHandle.hpp"
 
+#include <array>
+#include <atomic>
 #include <cfloat>
 #include <memory>
 #include <string>
@@ -38,6 +41,8 @@ class Renderer;
 class Mesh;
 class RenderContext;
 struct FrameData;
+struct CameraData;
+struct DrawState;
 class InstanceSystem;
 
 /// One level of detail. Selection is by screen size if the group's first LOD
@@ -98,6 +103,21 @@ public:
     bool hidden() const { return m_hidden; }
     /// The description it was created with.
     const InstanceGroupDesc& desc() const { return m_desc; }
+    /// Where its instances are, if the owner keeps track (world AABB): views
+    /// that can't see that box skip the group's draws on the CPU, and the
+    /// opaque pass draws nearer groups first. Without bounds the group may be
+    /// anywhere (foliage streaming over the whole world).
+    void setBounds(const AABB& bounds)
+    {
+        m_bounds = bounds;
+        m_hasBounds = true;
+    }
+    /// Back to "anywhere".
+    void clearBounds() { m_hasBounds = false; }
+    /// Whether setBounds() was given.
+    bool hasBounds() const { return m_hasBounds; }
+    /// The box from setBounds().
+    const AABB& bounds() const { return m_bounds; }
 
 private:
     friend class InstanceSystem;
@@ -114,6 +134,8 @@ private:
     std::vector<Handle> m_freeHandles;
     uint32_t m_dirtyBegin = 0, m_dirtyEnd = 0; ///< slots to upload
     glm::vec4 m_localSphere{0.0f};
+    AABB m_bounds;
+    bool m_hasBounds = false;
     bool m_hidden = false;
     uint32_t drawnCount() const { return m_hidden ? 0u : count(); } ///< what the GPU culls
 };
@@ -153,6 +175,20 @@ public:
     void setOcclusion(const std::array<uint32_t, kHiZLevels>* levels) { m_hiz = levels ? *levels : std::array<uint32_t, kHiZLevels>{}; m_hizValid = levels != nullptr; }
     /// In draw passes: one indirect draw per batch for `cullView`.
     void draw(RenderContext& ctx, uint32_t cullView, PassKind kind, uint32_t shadowViewIndex);
+    /// The same, continuing `state` (a worker thread's: DrawState::worker).
+    void draw(RenderContext& ctx, uint32_t cullView, PassKind kind, uint32_t shadowViewIndex, DrawState& state);
+    /// One forward (camera) batch, for ordering it among other draws.
+    struct ForwardBatch {
+        uint32_t batch;        ///< for drawBatch()
+        const Shader* shader;  ///< its material's shader (pipeline grouping)
+        int queue;             ///< its shader's RenderQueue
+        float distance;        ///< camera to the group's bounds (FLT_MAX: no bounds)
+    };
+    /// The camera's forward batches that can draw something this frame (not
+    /// empty, bounds in view, pipeline ready), appended to `out`.
+    void forwardBatches(const CameraData& camera, std::vector<ForwardBatch>& out) const;
+    /// Draws one batch for `cullView` (state: what's bound, shared with other draws).
+    void drawBatch(RenderContext& ctx, uint32_t cullView, PassKind kind, uint32_t shadowViewIndex, uint32_t batch, DrawState& state);
     /// After the frame: copy draw counts for stats; read them back when the slot comes around again.
     void recordReadback(VkCommandBuffer cmd, uint32_t slot);
     /// Reads back the draw counts recorded for `slot` (stats).
@@ -160,6 +196,9 @@ public:
 
     /// Counters of the last frames.
     const InstanceStats& stats() const { return m_stats; }
+    /// Requests the pipelines its batches need for `kind` (main thread, before
+    /// recording batches on workers: they only look pipelines up).
+    void requestPipelines(PassKind kind);
     /// Whether there are no groups.
     bool empty() const { return m_groups.empty(); }
 
@@ -214,8 +253,8 @@ private:
 
     Renderer* m_renderer = nullptr;
     uint32_t m_maxInstances = 0, m_maxVisiblePerView = 0;
-    static constexpr uint32_t kMaxGroups = 1024;
-    static constexpr uint32_t kMaxBatches = 2048;
+    static constexpr uint32_t kMaxGroups = 4096;  // (static batches are split by region: many small groups)
+    static constexpr uint32_t kMaxBatches = 8192;
     Buffer m_instances; ///< GpuInstance[maxInstances], device local
     Buffer m_visible;   ///< uint[m_visibleCapacity]: active views x m_visiblePerView, grown on demand
     Buffer m_commands;  ///< DrawIndexedIndirect[kMaxViews * kMaxBatches]
@@ -229,7 +268,8 @@ private:
     std::vector<Range> m_freeRanges; ///< sorted by first, never two adjacent
     uint32_t m_visiblePerView = 0;
     uint32_t m_activeViews = 1;
-    uint32_t m_drawsThisFrame = 0;
+    std::array<Frustum, kMaxViews> m_viewFrustums{}; ///< CPU copies of the cull views (whole groups skipped)
+    std::atomic<uint32_t> m_drawsThisFrame{0}; ///< (draws may be recorded on several threads)
     std::vector<VkBufferCopy> m_copyRegions; ///< recordCulling scratch (reused every frame)
     float m_lodScale = 1.0f;
     std::array<uint32_t, kHiZLevels> m_hiz{};

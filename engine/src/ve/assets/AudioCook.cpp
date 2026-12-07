@@ -204,19 +204,19 @@ CookedState checkCookedAudio(const std::filesystem::path& cooked, const std::fil
     std::unique_ptr<std::istream> in = vfs::open(cooked);
     if (!in) return CookedState::Unusable;
     ov_callbacks callbacks{};
-    callbacks.read_func = [](void* ptr, size_t size, size_t count, void* source) -> size_t {
-        auto* s = static_cast<std::istream*>(source);
+    callbacks.read_func = [](void* ptr, size_t size, size_t count, void* stream) -> size_t {
+        auto* s = static_cast<std::istream*>(stream);
         s->read(static_cast<char*>(ptr), std::streamsize(size * count));
         return size ? size_t(s->gcount()) / size : 0;
     };
-    callbacks.seek_func = [](void* source, ogg_int64_t offset, int whence) -> int {
-        auto* s = static_cast<std::istream*>(source);
+    callbacks.seek_func = [](void* stream, ogg_int64_t offset, int whence) -> int {
+        auto* s = static_cast<std::istream*>(stream);
         s->clear();
         s->seekg(std::streamoff(offset), whence == SEEK_SET ? std::ios::beg : whence == SEEK_CUR ? std::ios::cur : std::ios::end);
         return s->fail() ? -1 : 0;
     };
     callbacks.close_func = nullptr; // (the stream is ours)
-    callbacks.tell_func = [](void* source) -> long { return long(static_cast<std::istream*>(source)->tellg()); };
+    callbacks.tell_func = [](void* stream) -> long { return long(static_cast<std::istream*>(stream)->tellg()); };
     OggVorbis_File vf;
     if (ov_open_callbacks(in.get(), &vf, nullptr, 0, callbacks) != 0) return CookedState::Unusable;
     const char* text = vorbis_comment_query(ov_comment(&vf, -1), "VE_COOK", 0);

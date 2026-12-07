@@ -233,8 +233,8 @@ void Hud::start()
     promptText.fill();
     promptText.alignX = ui::Align::Center;
     promptText.bind = [this, &pill, &promptText]() -> std::string {
-        const GameState& gs = gameState();
-        std::string text = gs.messageTimer > 0.0f ? gs.message : std::string();
+        const GameState& state = gameState();
+        std::string text = state.messageTimer > 0.0f ? state.message : std::string();
         const Player* p = player();
         if (const auto* who = p ? p->getComponent<ve::Interactor>() : nullptr; who && text.empty())
             if (const std::string prompt = who->prompt(); !prompt.empty()) text = "[E]  " + prompt;
@@ -242,7 +242,7 @@ void Hud::start()
         // Fit the pill to the text.
         const float w = std::max(200.0f, float(text.size()) * 11.5f + 60.0f);
         pill.size({w, 44.0f});
-        promptText.color = gs.messageTimer > 0.0f ? gui::color::text : gui::color::gold;
+        promptText.color = state.messageTimer > 0.0f ? gui::color::text : gui::color::gold;
         return text;
     };
 

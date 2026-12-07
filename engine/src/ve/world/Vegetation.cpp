@@ -1,3 +1,4 @@
+#include "ve/world/WorldStreamer.hpp"
 #include "ve/world/Vegetation.hpp"
 
 #include "ve/assets/ModelData.hpp"
@@ -25,8 +26,10 @@
 #include "ve/world/LodModel.hpp"
 #include "ve/world/Noise.hpp"
 #include "ve/world/Terrain.hpp"
+#include "ve/world/TerrainSpline.hpp"
 
 #include <algorithm>
+#include <cfloat>
 #include <cmath>
 #include <filesystem>
 #include <map>
@@ -106,19 +109,20 @@ glm::vec4 changedArea(const std::vector<FoliageExclusionShape>& a, const std::ve
 }
 } // namespace
 
-FoliageExclusionShape FoliageExclusion::shape() const
+namespace {
+// A circle / box / corridor around `c`'s object (FoliageExclusion, FoliageArea).
+FoliageExclusionShape objectShape(const Component& c, bool box, bool spline, float width, float radius, glm::vec2 size, glm::vec2 offset)
 {
     FoliageExclusionShape e;
-    if (spline) {
-        if (Spline* s = gameObject().getComponent<Spline>()) {
+    if (spline)
+        if (Spline* s = c.gameObject().getComponent<Spline>()) {
             e.path = s->path();
             e.halfWidth = std::max(width, 0.0f) * 0.5f;
             return e;
         }
-    }
-    const Transform& t = transform();
-    const glm::vec3 c = t.transformPoint(glm::vec3(offset.x, 0.0f, offset.y));
-    e.center = {c.x, c.z};
+    const Transform& t = c.transform();
+    const glm::vec3 p = t.transformPoint(glm::vec3(offset.x, 0.0f, offset.y));
+    e.center = {p.x, p.z};
     e.radius = radius;
     e.box = box;
     const glm::vec3 right = t.rotation() * glm::vec3(1, 0, 0);
@@ -126,6 +130,29 @@ FoliageExclusionShape FoliageExclusion::shape() const
     const glm::vec3 sc = t.localScale();
     e.halfExtents = size * 0.5f * glm::vec2(std::abs(sc.x), std::abs(sc.z));
     return e;
+}
+} // namespace
+
+FoliageExclusionShape FoliageArea::shape() const
+{
+    return objectShape(*this, box, spline, width, radius, size, offset);
+}
+
+FoliageExclusionShape FoliageExclusion::shape() const
+{
+    if (spline && gameObject().getComponent<Spline>()) {
+        FoliageExclusionShape e = objectShape(*this, false, true, width, radius, size, offset);
+        if (tracks)
+            if (const auto* road = dynamic_cast<const TerrainSpline*>(&gameObject()); road && road->tracks > 0) {
+                e.lanes = std::min(road->tracks, 8);
+                e.laneSpacing = std::max(road->trackSpacing, 0.0f);
+                e.halfWidth = std::max(road->trackWidth, 0.0f) * 0.5f;
+                e.edgeNoise = std::max(road->trackEdgeNoise, 0.0f);
+                e.edgeSeed = uint32_t(road->trackSeed);
+            }
+        return e;
+    }
+    return objectShape(*this, box, false, width, radius, size, offset);
 }
 
 // "a:1, b:2" -> {{"a", 1}, {"b", 2}}; a bare name means 1.
@@ -443,11 +470,89 @@ void Foliage::update(float dt)
             m_exclusions = shapes;
             if (area.x <= area.z) system->setExclusions(std::move(shapes), area);
         }
+        applyAreasAndEdits(*system, false);
     }
 
     // The focus is looked up by name (it may be spawned or renamed later); the
     // system remembers its id and follows it every frame.
     if (system && check) system->setColliderFocus(colliderFocus.empty() ? nullptr : scene().find(colliderFocus));
+}
+
+void Foliage::applyEditsNow()
+{
+    if (FoliageSystem* sys = system()) applyAreasAndEdits(*sys, false);
+}
+
+void Foliage::applyAreasAndEdits(FoliageSystem& sys, bool force)
+{
+    auto layerOf = [&](const std::string& name) { return layerIndex(name); };
+    // Rule-override areas: per-layer factors by name.
+    std::vector<FoliageDensityArea> areas;
+    scene().forEach<FoliageArea>([&](FoliageArea& a) {
+        if (!a.isActive()) return;
+        FoliageDensityArea d;
+        d.shape = a.shape();
+        d.falloff = std::max(a.falloff, 0.0f);
+        for (const auto& [layer, factor] : parseNameValues(a.layers)) {
+            const int i = layerOf(layer);
+            if (i < 0) {
+                log::warnOnce("FoliageArea '" + a.gameObject().name() + "': no layer '" + layer + "'");
+                continue;
+            }
+            if (d.factors.size() <= size_t(i)) d.factors.resize(size_t(i) + 1, 1.0f);
+            d.factors[size_t(i)] = factor;
+        }
+        if (!d.factors.empty()) areas.push_back(std::move(d));
+    });
+    if (force || areas != m_areas) {
+        // Where they differ (bounds + falloff), placed again.
+        glm::vec4 area(1e30f, 1e30f, -1e30f, -1e30f);
+        auto add = [&](const std::vector<FoliageDensityArea>& from, const std::vector<FoliageDensityArea>& other) {
+            for (const auto& a : from) {
+                if (std::find(other.begin(), other.end(), a) != other.end()) continue;
+                const glm::vec4 b = a.shape.bounds();
+                const float pad = a.falloff + 1.0f;
+                area = {std::min(area.x, b.x - pad), std::min(area.y, b.y - pad), std::max(area.z, b.z + pad), std::max(area.w, b.w + pad)};
+            }
+        };
+        add(areas, m_areas);
+        add(m_areas, areas);
+        m_areas = areas;
+        sys.setAreas(std::move(areas), area);
+    }
+
+    // Hand edits: the scene's FoliageEdits, by layer name.
+    std::string signature;
+    std::vector<const FoliageEdits*> all;
+    scene().forEach<FoliageEdits>([&](FoliageEdits& e) {
+        if (!e.isActive()) return;
+        all.push_back(&e);
+        signature += fieldsOf("FoliageEdits", &e);
+    });
+    if (!force && signature == m_edits) return;
+    m_edits = signature;
+    std::vector<uint64_t> removed;
+    std::vector<FoliageAddition> added;
+    for (const FoliageEdits* e : all) {
+        for (const std::string& key : e->removed) {
+            const size_t at = key.rfind('@'), comma = key.rfind(',');
+            if (at == std::string::npos || comma == std::string::npos || comma < at) continue;
+            const int layer = layerOf(key.substr(0, at));
+            if (layer < 0) continue;
+            try {
+                const int gx = std::stoi(key.substr(at + 1, comma - at - 1)), gz = std::stoi(key.substr(comma + 1));
+                removed.push_back(FoliageInstanceId{uint32_t(layer), gx, gz}.packed());
+            } catch (const std::exception&) {
+                log::warnOnce("FoliageEdits: can't read '" + key + "'");
+            }
+        }
+        for (const FoliageEdits::Added& a : e->added) {
+            const int layer = layerOf(a.layer);
+            if (layer < 0) continue;
+            added.push_back({uint32_t(layer), a.position, a.yaw, std::max(a.scale, 0.001f), uint32_t(std::max(a.variant, 0))});
+        }
+    }
+    sys.setEdits(std::move(removed), std::move(added));
 }
 
 bool Foliage::buildNextMeshes()
@@ -505,6 +610,9 @@ void Foliage::rebuild()
     if (types.empty()) return;
 
     m_densities.clear();
+    m_layerHashes.clear();
+    m_usesMaps = std::any_of(types.begin(), types.end(), [](const FoliageType* t) { return !t->environment.empty(); });
+    const auto maps = m_usesMaps ? terrain->maps() : nullptr;
     const FoliageWorld world = makeWorld(td);
     FoliageSettings settings;
     settings.cellSize = std::max(cellSize, 4.0f);
@@ -517,6 +625,7 @@ void Foliage::rebuild()
     sys.runInEditor = true;
     sys.setParent(this, true);
     m_system = &sys;
+    ++m_systemBuilds;
     m_exclusions = exclusionShapes(scene());
     for (const FoliageExclusionShape& e : m_exclusions) sys.addExclusion(e);
 
@@ -551,22 +660,38 @@ void Foliage::rebuild()
         l.spacing = std::max(l.spacing, 0.1f);
         l.maxScale = std::max(l.maxScale, l.minScale);
         if (l.seed == 0) l.seed = nameSeed(layerName);
-        const LayerDensity density{parseBiomeWeights(t->biomes, *td, "FoliageType '" + layerName + "'"), t->biomeThreshold, layerName};
-        l.density = makeDensity(td, density);
+        std::string envError;
+        LayerDensity density{parseBiomeWeights(t->biomes, *td, "FoliageType '" + layerName + "'"), t->biomeThreshold, layerName,
+                             TerrainMapRule::parse(t->environment, &envError)};
+        if (!envError.empty()) log::warnOnce(self + ": layer '" + layerName + "' environment: " + envError);
+        l.density = makeDensity(td, maps, density);
         for (const auto& [other, radius] : parseNameValues(t->avoid)) {
             const int index = layerIndex(other);
             if (index < 0) log::warnOnce(self + ": layer '" + layerName + "' avoids '" + other + "', which isn't an earlier layer");
             else l.avoid.push_back({uint32_t(index), radius});
         }
+        // What placement depends on (cooked cells): the placement fields, the
+        // name (the default seed) and how many variants there are.
+        Json fields = Json::parse(fieldsOf("FoliageType", t), nullptr, false);
+        if (fields.is_object())
+            for (const char* k : {"mesh", "library", "lodThresholds", "autoLods", "impostor", "lodMode", "lodDistances", "collision",
+                                  "colliderSize", "colliderUserValue", "colliderSurface", "viewDistance", "shadowDistance", "castShadows",
+                                  "colliderDistance", "maxInstances", "farDistance", "farMaxInstances", "states", "promoteDistance", "promoteType"})
+                fields.erase(k);
+        const std::string placement = layerName + "|" + std::to_string(l.seed) + "|" + std::to_string(l.variants.size()) + "|" + fields.dump();
+        const uint64_t layerHash = terrain_cook::hashBytes(placement.data(), placement.size());
         try {
             sys.addLayer(std::move(l));
             m_layerNames.push_back(layerName);
             m_densities.push_back(density);
+            m_layerHashes.push_back(layerHash);
         } catch (const std::exception& e) {
             log::warnOnce(self + ": " + e.what());
         }
     }
 
+    applyAreasAndEdits(sys, true);
+    sys.setCooking(makeCooking(td));
     GameObject* focus = colliderFocus.empty() ? nullptr : scene().find(colliderFocus);
     sys.setColliderFocus(focus);
     if (preload && !m_built) {
@@ -597,9 +722,17 @@ void Foliage::saveState(Json& out) const
 {
     Json list = Json::array();
     const FoliageSystem* sys = system();
-    const auto overrides = sys ? sys->overrides() : m_pendingOverrides;
+    auto overrides = sys ? sys->overrides() : m_pendingOverrides;
+    std::sort(overrides.begin(), overrides.end()); // (stable output: replication sends differences)
     for (const auto& [id, state] : overrides) list.push_back({id, state});
     out["overrides"] = std::move(list);
+}
+
+uint64_t Foliage::saveRevision() const
+{
+    // (+ a count of rebuilds: a new system starts its own count again)
+    const FoliageSystem* sys = system();
+    return (sys ? sys->overrideRevision() : 0) + (uint64_t(m_systemBuilds) << 40) + 1;
 }
 
 void Foliage::loadState(const Json& in)
@@ -626,13 +759,23 @@ FoliageWorld Foliage::makeWorld(const std::shared_ptr<const TerrainData>& td) co
     return world;
 }
 
-std::function<float(const FoliageSample&)> Foliage::makeDensity(const std::shared_ptr<const TerrainData>& td, const LayerDensity& d)
+std::function<float(const FoliageSample&)> Foliage::makeDensity(const std::shared_ptr<const TerrainData>& td,
+                                                                const std::shared_ptr<const TerrainMaps>& maps, const LayerDensity& d)
 {
-    if (d.weights.empty() && d.threshold <= 0.0f && !td->hasSubBiomeAreas()) return {};
-    return [td, weights = d.weights, threshold = d.threshold, layer = d.layer](const FoliageSample& s) {
+    const bool env = maps && !d.environment.empty();
+    if (d.weights.empty() && d.threshold <= 0.0f && !td->hasSubBiomeAreas() && !env) return {};
+    return [td, maps = env ? maps : nullptr, weights = d.weights, threshold = d.threshold, layer = d.layer,
+            rules = d.environment](const FoliageSample& s) {
         const float v = biomeDensity(weights, *td, s.position);
         // Sub-biomes (powerline corridors...) scale what the biome rules allow.
-        return (threshold > 0.0f ? (v >= threshold ? 1.0f : 0.0f) : v) * td->foliageFactor(layer, s.position);
+        float density = (threshold > 0.0f ? (v >= threshold ? 1.0f : 0.0f) : v) * td->foliageFactor(layer, s.position);
+        // Environmental maps (moisture, shade...), only where there's anything left to thin.
+        if (maps)
+            for (const TerrainMapRule& r : rules) {
+                if (density <= 0.0f) break;
+                density *= r.factor(maps->value(r.map, s.position));
+            }
+        return density;
     };
 }
 
@@ -646,9 +789,43 @@ void Foliage::refresh(glm::vec4 area)
     }
     m_terrainVersion = terrain->version();
     auto td = terrain->data();
+    const auto maps = m_usesMaps ? terrain->maps() : nullptr;
     std::vector<std::function<float(const FoliageSample&)>> densities;
-    for (const LayerDensity& d : m_densities) densities.push_back(makeDensity(td, d));
+    for (const LayerDensity& d : m_densities) densities.push_back(makeDensity(td, maps, d));
     sys->refresh(makeWorld(td), densities, area);
+    sys->setCooking(makeCooking(td));
+}
+
+FoliageCooking Foliage::makeCooking(const std::shared_ptr<const TerrainData>& td) const
+{
+    FoliageCooking c;
+    const std::filesystem::path terrainFolder = td->cookFolder();
+    if (terrainFolder.empty()) return c; // (the terrain isn't cooked: neither is what grows on it)
+    // A folder per Foliage object, named by its place in the scene (ids of
+    // objects BiomeVegetation spawns change every run; names don't).
+    std::string path;
+    for (const Transform* t = &transform(); t; t = t->parent()) path = t->gameObject().name() + "/" + path;
+    char name[32];
+    std::snprintf(name, sizeof(name), "foliage-%016llx", static_cast<unsigned long long>(terrain_cook::hashBytes(path.data(), path.size())));
+    const std::filesystem::path folder = terrainFolder / name;
+    if (!m_cellCache || m_cellCache->folder() != folder) m_cellCache = std::make_shared<FoliageCellCache>(folder);
+    const auto& opt = engine().assets().cooking();
+    c.cache = m_cellCache;
+    c.layerHashes = m_layerHashes;
+    if (m_usesMaps) {
+        // The maps' stamps too: a layer reads them (they come from the whole world: water upstream).
+        const Terrain* terrain = m_terrain.get(scene());
+        auto maps = terrain ? terrain->maps() : nullptr;
+        c.groundStamp = [td, maps](glm::vec4 area) {
+            const uint64_t ground = td->areaStamp(area), env = maps ? maps->areaStamp(area) : 0;
+            return ground == 0 || env == 0 ? uint64_t(0) : terrain_cook::hashBytes(&env, sizeof(env), ground);
+        };
+    } else {
+        c.groundStamp = [td](glm::vec4 area) { return td->areaStamp(area); };
+    }
+    c.read = opt.useCooked;
+    c.background = opt.cookOnDemand;
+    return c;
 }
 
 // -----------------------------------------------------------------------------
@@ -708,7 +885,7 @@ void GrassLayer::update(float dt)
                 m_terrainVersion = terrain->version();
                 auto td = terrain->data();
                 m_exclusions = exclusions();
-                m_pass->refresh([td](glm::vec2 p) { return td->height(p.x, p.y); }, makeMask(td, m_exclusions));
+                m_pass->refresh([td](glm::vec2 p) { return td->height(p.x, p.y); }, makeMask(td, m_exclusions), makeDetail(m_exclusions));
             } else {
                 m_dirty = true;
             }
@@ -726,12 +903,13 @@ void GrassLayer::update(float dt)
             if (current != m_exclusions) {
                 m_exclusions = std::move(current);
                 auto td = builtOn->data();
-                m_pass->refresh([td](glm::vec2 p) { return td->height(p.x, p.y); }, makeMask(td, m_exclusions));
+                m_pass->refresh([td](glm::vec2 p) { return td->height(p.x, p.y); }, makeMask(td, m_exclusions), makeDetail(m_exclusions));
                 m_sinceBuild = 0.0f;
             }
         }
     }
     if (!m_pass) return;
+    updateCooking(dt);
     // Live parameters.
     GrassDesc& d = m_pass->desc();
     d.colorA = colorA;
@@ -750,6 +928,81 @@ void GrassLayer::update(float dt)
     d.lodBlend = lodBlend;
 }
 
+void GrassLayer::updateCooking(float dt)
+{
+    m_sinceCook += dt;
+    if (m_sinceCook < 1.0f) return;
+    m_sinceCook = 0.0f;
+    const auto cook = m_maskCook;
+    const auto& opt = engine().assets().cooking();
+    if (!cook || !opt.cookOnDemand || engine().worldEditsHeld()) return;
+    if (m_cookJob.valid() && !m_cookJob.done()) return;
+    // A big world being edited (sector files): only the sectors around the camera.
+    const WorldCookScope scope = WorldStreamer::cookScope(scene());
+    if (m_cookFor != cook || scope.limited || m_cookScoped) {
+        // A new mask (rebuilt, re-baked): every sector, nearest the camera first; the job skips current ones.
+        m_cookFor = cook;
+        m_cookScoped = scope.limited;
+        m_cookOrder.clear();
+        const Terrain* terrain = m_terrain.get(scene());
+        if (!terrain) return;
+        const auto td = terrain->data();
+        const glm::ivec2 n = td->sectorCount();
+        for (int z = 0; z < n.y; ++z)
+            for (int x = 0; x < n.x; ++x)
+                if (scope.contains(td->sectorBounds(x, z))) m_cookOrder.push_back({x, z});
+        glm::vec3 eye = transform().position();
+        if (Camera* cam = scene().mainCamera()) eye = cam->transform().position();
+        auto dist = [&](glm::ivec2 s) {
+            const glm::vec4 b = td->sectorBounds(s.x, s.y);
+            return glm::length(glm::vec2(b.x + b.z, b.y + b.w) * 0.5f - glm::vec2(eye.x, eye.z));
+        };
+        std::sort(m_cookOrder.begin(), m_cookOrder.end(), [&](glm::ivec2 a, glm::ivec2 b) { return dist(a) < dist(b); });
+        m_cookNext = std::make_shared<std::atomic<size_t>>(0);
+    }
+    if (!m_cookNext || m_cookNext->load() >= m_cookOrder.size()) return;
+    // About 50 ms of work per job; it owns what it reads (the mask, the order).
+    m_cookJob = jobs::submit(
+        [cook, order = m_cookOrder, next = m_cookNext](const std::atomic<bool>& cancelled) {
+            const auto t0 = std::chrono::steady_clock::now();
+            while (!cancelled && std::chrono::steady_clock::now() - t0 < std::chrono::milliseconds(50)) {
+                const size_t i = next->fetch_add(1);
+                if (i >= order.size()) return;
+                if (cook->sectorCurrent(order[i].x, order[i].y)) continue;
+                std::string error;
+                if (!cook->cookSector(order[i].x, order[i].y, &error)) log::warnOnce("GrassLayer: can't write a cooked sector: " + error);
+            }
+        },
+        jobs::Lane::Background);
+}
+
+int GrassLayer::cookSectors(bool force, std::string* error)
+{
+    if (m_dirty || !m_maskCook) rebuild();
+    const auto cook = m_maskCook;
+    const Terrain* terrain = m_terrain.get(scene());
+    if (!cook || !terrain) {
+        if (error) *error = "the mask can't be cooked (no terrain cook folder, or the texel size doesn't divide 256 m)";
+        return -1;
+    }
+    const glm::ivec2 n = terrain->data()->sectorCount();
+    std::vector<glm::ivec2> todo;
+    for (int z = 0; z < n.y; ++z)
+        for (int x = 0; x < n.x; ++x)
+            if (force || !cook->sectorCurrent(x, z)) todo.push_back({x, z});
+    std::atomic<bool> failed{false};
+    std::mutex errorLock;
+    jobs::parallelFor(todo.size(), [&](size_t i) {
+        std::string e;
+        if (!cook->cookSector(todo[i].x, todo[i].y, &e)) {
+            failed = true;
+            std::lock_guard lock(errorLock);
+            if (error) *error = e;
+        }
+    });
+    return failed ? -1 : int(todo.size());
+}
+
 std::vector<GrassLayer::Exclusion> GrassLayer::exclusions() const
 {
     // Like exclusionShapes() for grass, plus each one's falloff (fades the grass).
@@ -766,6 +1019,12 @@ std::function<glm::vec4(glm::vec2)> GrassLayer::makeMask(const std::shared_ptr<c
 {
     const std::string self = "GrassLayer '" + name() + "'";
     auto weights = parseBiomeWeights(biomes, *td, self);
+    std::string envError;
+    const std::vector<TerrainMapRule> rules = TerrainMapRule::parse(environment, &envError);
+    if (!envError.empty()) log::warnOnce(self + " environment: " + envError);
+    std::shared_ptr<const TerrainMaps> maps;
+    if (!rules.empty())
+        if (const Terrain* terrain = Terrain::find(scene())) maps = terrain->maps();
     const auto s = uint32_t(seed);
     // Copies of the settings (not `this`): windowed grass bakes on a worker
     // thread, which must not read a layer being edited or destroyed.
@@ -775,7 +1034,32 @@ std::function<glm::vec4(glm::vec2)> GrassLayer::makeMask(const std::shared_ptr<c
     };
     const Settings c{minGroundHeight, maxGroundHeight, biomeThreshold, maxSlope,      patchFrequency,
                      patchContrast,   patchOffset,     colorFrequency, heightFrequency, heightVariation};
-    return [=](glm::vec2 p) {
+    // Fine exclusions (wheel tracks) are narrower than a texel: they go into
+    // w, as the fraction of the texel they clear (4 x 4 samples where one is
+    // near); the detail texture draws them sharply near the camera.
+    std::vector<Exclusion> fine;
+    std::erase_if(exclusions, [&](const Exclusion& e) {
+        if (e.shape.lanes <= 0) return false;
+        fine.push_back(e);
+        return true;
+    });
+    const float maskSize = float(td->res - 1) * td->cellSize;
+    const float texelSize = maskSize / float(uint32_t(std::clamp(maskSize * maskResolution, 16.0f, 4096.0f))); // (as rebuild() sizes the mask)
+    auto fineCleared = [fine, texelSize](glm::vec2 p) {
+        float near = FLT_MAX;
+        for (const Exclusion& e : fine) near = std::min(near, e.shape.distance(p) - e.falloff);
+        if (near > texelSize * 0.75f) return 0.0f;
+        float sum = 0.0f;
+        for (int j = 0; j < 4; ++j)
+            for (int i = 0; i < 4; ++i) {
+                const glm::vec2 q = p + (glm::vec2(float(i), float(j)) - 1.5f) * 0.25f * texelSize;
+                float keep = 1.0f;
+                for (const Exclusion& e : fine) keep *= glm::smoothstep(0.0f, e.falloff, e.shape.distance(q));
+                sum += 1.0f - keep;
+            }
+        return sum / 16.0f;
+    };
+    auto live = [=](glm::vec2 p) {
         const float h = td->height(p.x, p.y);
         if (h < c.minGroundHeight || h > c.maxGroundHeight) return glm::vec4(0.0f);
         float density = biomeDensity(weights, *td, p);
@@ -786,11 +1070,105 @@ std::function<glm::vec4(glm::vec2)> GrassLayer::makeMask(const std::shared_ptr<c
         for (const Exclusion& e : exclusions) density *= glm::smoothstep(0.0f, e.falloff, e.shape.distance(p));
         const glm::vec2 sub = td->grassFactors(p); // sub-biomes: thinner / shorter grass
         density *= sub.x;
+        if (maps)
+            for (const TerrainMapRule& r : rules) {
+                if (density <= 0.0f) break;
+                density *= r.factor(maps->value(r.map, p));
+            }
         if (density <= 0.0f) return glm::vec4(0.0f);
         const float colorMix = c.colorFrequency > 0.0f ? noise::fbm(p * c.colorFrequency, 3, 31 + s) : 0.5f;
         const float heightScale =
             c.heightFrequency > 0.0f ? glm::mix(1.0f - c.heightVariation, 1.0f, noise::fbm(p * c.heightFrequency, 2, 13 + s)) : 1.0f;
-        return glm::vec4(density, colorMix, heightScale * sub.y, 0.0f);
+        return glm::vec4(density, colorMix, heightScale * sub.y, fine.empty() ? 0.0f : fineCleared(p));
+    };
+    // Cooked sectors (GrassCook.hpp): the same bytes, without evaluating the rules.
+    m_maskCook.reset();
+    const std::filesystem::path terrainFolder = td->cookFolder();
+    const Terrain* terrain = Terrain::find(scene());
+    if (!terrainFolder.empty() && terrain) {
+        std::string path;
+        for (const Transform* t = &transform(); t; t = t->parent()) path = t->gameObject().name() + "/" + path;
+        char folderName[32];
+        std::snprintf(folderName, sizeof(folderName), "grass-%016llx",
+                      static_cast<unsigned long long>(terrain_cook::hashBytes(path.data(), path.size())));
+        if (!m_grassCache || m_grassCache->folder() != terrainFolder / folderName)
+            m_grassCache = std::make_shared<GrassCellCache>(terrainFolder / folderName);
+        // The settings the mask reads (not the look or the drawing).
+        Json fields = Json::parse(fieldsOf("GrassLayer", this), nullptr, false);
+        Json kept = Json::object();
+        for (const char* k : {"biomes", "biomeThreshold", "environment", "minGroundHeight", "maxGroundHeight", "maxSlope", "patchFrequency",
+                              "patchContrast", "patchOffset", "colorFrequency", "heightFrequency", "heightVariation", "seed", "maskResolution"})
+            if (fields.is_object() && fields.contains(k)) kept[k] = fields[k];
+        const std::string text = kept.dump();
+        GrassMaskCook::Inputs in;
+        in.cache = m_grassCache;
+        in.terrain = td;
+        in.maps = maps;
+        in.layerHash = terrain_cook::hashBytes(text.data(), text.size());
+        std::vector<Exclusion> all = exclusions;
+        all.insert(all.end(), fine.begin(), fine.end());
+        for (const Exclusion& e : all) {
+            const glm::vec4 b = e.shape.bounds();
+            const float f = std::max(e.falloff, 0.0f);
+            const uint64_t eh = terrain_cook::hashBytes(&e.falloff, sizeof(float), e.shape.hash());
+            in.exclusions.push_back({b + glm::vec4(-f, -f, f, f), eh});
+        }
+        in.origin = td->origin;
+        in.texel = texelSize;
+        in.live = live;
+        in.read = engine().assets().cooking().useCooked;
+        auto cook = std::make_shared<GrassMaskCook>(std::move(in));
+        if (cook->usable()) {
+            m_maskCook = cook;
+            return [cook](glm::vec2 p) { return cook->mask(p); };
+        }
+    }
+    return live;
+}
+
+std::function<void(glm::vec2, float, uint32_t, uint8_t*)> GrassLayer::makeDetail(const std::vector<Exclusion>& exclusions)
+{
+    std::vector<Exclusion> fine;
+    for (const Exclusion& e : exclusions)
+        if (e.shape.lanes > 0 && e.shape.path && !e.shape.path->empty()) fine.push_back(e);
+    if (fine.empty()) return nullptr;
+    return [fine](glm::vec2 lo, float texel, uint32_t res, uint8_t* out) {
+        // Walk each track's lanes and mark the texels they could reach, then
+        // evaluate only those (a road crossing the window: thousands, not the
+        // window's hundreds of thousands).
+        const glm::vec2 hi = lo + glm::vec2(float(res) * texel);
+        std::vector<uint8_t> candidate(size_t(res) * res, 0);
+        for (const Exclusion& e : fine) {
+            const FoliageExclusionShape& sh = e.shape;
+            const glm::vec4 b = sh.bounds();
+            const float pad = e.falloff + texel;
+            if (b.x - pad > hi.x || b.z + pad < lo.x || b.y - pad > hi.y || b.w + pad < lo.y) continue;
+            const float reach = sh.halfWidth + std::abs(sh.edgeNoise) + e.falloff + texel;
+            const float step = texel * 0.5f, len = sh.path->length();
+            for (float d = 0.0f; d <= len; d += step) {
+                const SplinePath::Sample s = sh.path->at(d);
+                if (s.position.x < lo.x - 4.0f || s.position.x > hi.x + 4.0f || s.position.z < lo.y - 4.0f || s.position.z > hi.y + 4.0f) continue;
+                glm::vec2 dir(s.tangent.x, s.tangent.z);
+                dir = glm::length(dir) > 1e-4f ? glm::normalize(dir) : glm::vec2(1.0f, 0.0f);
+                const glm::vec2 right(-dir.y, dir.x);
+                for (int lane = 0; lane < sh.lanes; ++lane) {
+                    const float centre = FoliageExclusionShape::laneOffset(lane, sh.lanes, sh.laneSpacing);
+                    for (float a = -reach; a <= reach; a += step) {
+                        const glm::vec2 q = (glm::vec2(s.position.x, s.position.z) + right * (centre + a) - lo) / texel;
+                        const int x = int(std::floor(q.x)), z = int(std::floor(q.y));
+                        if (x >= 0 && z >= 0 && x < int(res) && z < int(res)) candidate[size_t(z) * res + size_t(x)] = 1;
+                    }
+                }
+            }
+        }
+        for (uint32_t z = 0; z < res; ++z)
+            for (uint32_t x = 0; x < res; ++x) {
+                if (!candidate[size_t(z) * res + x]) continue;
+                const glm::vec2 p = lo + (glm::vec2(float(x), float(z)) + 0.5f) * texel;
+                float keep = 1.0f;
+                for (const Exclusion& e : fine) keep *= glm::smoothstep(0.0f, e.falloff, e.shape.distance(p));
+                out[size_t(z) * res + x] = uint8_t(std::lround((1.0f - keep) * 255.0f));
+            }
     };
 }
 
@@ -822,6 +1200,7 @@ void GrassLayer::rebuild()
 
     m_exclusions = exclusions();
     d.mask = makeMask(td, m_exclusions);
+    d.detail = makeDetail(m_exclusions);
     d.bladesPerClump = uint32_t(std::max(bladesPerClump, 1));
     d.clumpRadius = clumpRadius;
     d.castShadows = castShadows;
@@ -1108,6 +1487,8 @@ void registerVegetationTypes(TypeRegistry& r)
         t.field("falloff", &FoliageExclusion::falloff).range(0.0f, 100.0f).speed(0.05f).tooltip("grass thins out over this distance");
         t.field("foliage", &FoliageExclusion::foliage);
         t.field("grass", &FoliageExclusion::grass);
+        t.field("tracks", &FoliageExclusion::tracks)
+            .tooltip("spline on a TerrainSpline with tracks: clear only its wheel tracks (grass stays on the crown and verges)");
     });
     r.add<FoliageType>("FoliageType", [](TypeBuilder<FoliageType>& t) {
         t.category("World");
@@ -1133,6 +1514,8 @@ void registerVegetationTypes(TypeRegistry& r)
         t.field("maxSlope", &FoliageType::maxSlope).range(0.0f, 1.0f).speed(0.01f);
         t.field("clusterFrequency", &FoliageType::clusterFrequency).range(0.0f, 1.0f).speed(0.0005f);
         t.field("clusterCoverage", &FoliageType::clusterCoverage).range(0.0f, 1.0f).speed(0.01f);
+        t.field("environment", &FoliageType::environment)
+            .tooltip("environment-map rules: 'moisture:0.5..1, shade:0..0.4, waterDistance:0..80~20' (slope, shade, flow, waterDistance m, moisture)");
         t.field("avoid", &FoliageType::avoid).tooltip("'Acacias:2.5, Rocks:1': keep this far from earlier layers");
         t.field("minScale", &FoliageType::minScale).range(0.01f, 100.0f).speed(0.01f);
         t.field("maxScale", &FoliageType::maxScale).range(0.01f, 100.0f).speed(0.01f);
@@ -1144,6 +1527,9 @@ void registerVegetationTypes(TypeRegistry& r)
         t.field("castShadows", &FoliageType::castShadows);
         t.field("colliderDistance", &FoliageType::colliderDistance).range(0.0f, 10000.0f);
         t.field("maxInstances", &FoliageType::maxInstances).range(0.0f, 1e7f);
+        t.field("farDistance", &FoliageType::farDistance).range(0.0f, 100000.0f)
+            .tooltip("> viewDistance: drawn on to here (m) as impostors from per-sector far lists (no colliders); 0 = off");
+        t.field("farMaxInstances", &FoliageType::farMaxInstances).range(0.0f, 1e7f).tooltip("0 = estimate");
         t.field("seed", &FoliageType::seed).tooltip("0 = from the object name");
         t.field("states", &FoliageType::states).tooltip("extra looks: 'Stump = library name; Picked = model.glb'");
         t.field("promoteDistance", &FoliageType::promoteDistance).range(0.0f, 200.0f)
@@ -1158,6 +1544,51 @@ void registerVegetationTypes(TypeRegistry& r)
         t.field("bodiesPerFrame", &Foliage::bodiesPerFrame).range(1.0f, 1e5f);
         t.field("colliderFocus", &Foliage::colliderFocus).tooltip("object name; colliders stream around it (else the camera)");
         t.field("preload", &Foliage::preload);
+    });
+    r.add<FoliageEdits>("FoliageEdits", [](TypeBuilder<FoliageEdits>& t) {
+        t.category("World");
+        t.property("removed", FieldKind::Json,
+                   [](const FoliageEdits& e) { return Json(e.removed); },
+                   [](FoliageEdits& e, const Json& j) {
+                       e.removed.clear();
+                       if (j.is_array())
+                           for (const Json& k : j)
+                               if (k.is_string()) e.removed.push_back(k.get<std::string>());
+                   })
+            .tooltip("placed instances taken out: \"Layer@gx,gz\" (the editor's Foliage tools write these)");
+        t.property("added", FieldKind::Json,
+                   [](const FoliageEdits& e) {
+                       Json list = Json::array();
+                       for (const auto& a : e.added)
+                           list.push_back({{"layer", a.layer}, {"x", a.position.x}, {"z", a.position.y}, {"yaw", a.yaw}, {"scale", a.scale}, {"variant", a.variant}});
+                       return list;
+                   },
+                   [](FoliageEdits& e, const Json& j) {
+                       e.added.clear();
+                       if (!j.is_array()) return;
+                       for (const Json& a : j) {
+                           if (!a.is_object()) continue;
+                           FoliageEdits::Added x;
+                           x.layer = a.value("layer", std::string());
+                           x.position = {a.value("x", 0.0f), a.value("z", 0.0f)};
+                           x.yaw = a.value("yaw", 0.0f);
+                           x.scale = a.value("scale", 1.0f);
+                           x.variant = a.value("variant", 0);
+                           e.added.push_back(std::move(x));
+                       }
+                   })
+            .tooltip(R"(instances placed by hand: [{"layer": "Baobabs", "x": 10, "z": 20, "yaw": 1.2, "scale": 1, "variant": 0}])");
+    });
+    r.add<FoliageArea>("FoliageArea", [](TypeBuilder<FoliageArea>& t) {
+        t.category("World");
+        t.field("box", &FoliageArea::box).tooltip("a box (size, turning with the object) instead of a circle (radius)");
+        t.field("spline", &FoliageArea::spline).tooltip("a corridor along this object's Spline (width)");
+        t.field("width", &FoliageArea::width).range(0.0f, 10000.0f).speed(0.1f).tooltip("spline: full corridor width (m)");
+        t.field("radius", &FoliageArea::radius).range(0.0f, 100000.0f).speed(0.1f);
+        t.field("size", &FoliageArea::size).tooltip("box: full extents along the object's local x and z");
+        t.field("offset", &FoliageArea::offset).tooltip("centre in the object's local x, z");
+        t.field("falloff", &FoliageArea::falloff).range(0.0f, 1000.0f).speed(0.1f).tooltip("m outside the shape over which factors fade to 1");
+        t.field("layers", &FoliageArea::layers).tooltip("'Acacias:0.3, Baobabs:0, Bushes:2': density factor per layer (1 = unchanged)");
     });
     r.add<BiomeVegetation>("BiomeVegetation", [](TypeBuilder<BiomeVegetation>& t) {
         t.category("World");
@@ -1189,6 +1620,7 @@ void registerVegetationTypes(TypeRegistry& r)
         t.field("maxTilt", &GrassLayer::maxTilt).range(0.0f, 1.5f).speed(0.01f);
         t.field("sway", &GrassLayer::sway).range(0.0f, 5.0f).speed(0.01f);
         t.field("fragmentShader", &GrassLayer::fragmentShader).tooltip("blades: custom fragment shader (empty = engine)");
+        t.field("environment", &GrassLayer::environment).tooltip("environment-map rules, as on FoliageType: 'moisture:0.4..1'");
         t.field("biomes", &GrassLayer::biomes).tooltip("density per terrain biome: 'Savannah:1, Camp:1' (empty = everywhere)");
         t.field("biomeThreshold", &GrassLayer::biomeThreshold).range(0.0f, 1.0f).speed(0.01f);
         t.field("minGroundHeight", &GrassLayer::minGroundHeight);

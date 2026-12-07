@@ -194,6 +194,10 @@ public:
     /// Changes the id (scene loading, networking); the scene's id index follows.
     void setId(uint64_t id);
     bool persistent = false;      ///< Saved in scene files (objects made in the editor or loaded from a file).
+    /// Engine internal (prefabs): which object of its prefab this one is (the
+    /// prefab file's "pid"; 0 = a prefab's root, or not from a prefab).
+    /// Instances' overrides and propagation match objects by it.
+    uint64_t prefabPart = 0;
     bool runInEditor = false;     ///< Keeps updating while the editor has the game paused (and while loading).
     bool hideInHierarchy = false; ///< Not listed in the editor's hierarchy (editor internals, helpers).
 

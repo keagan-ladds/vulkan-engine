@@ -77,6 +77,10 @@ public:
     uint32_t staticEntry() const { return m_staticEntry; } ///< batch entry (StaticBatcher), or kNoStaticEntry
     /// SceneGatherer: records the renderer's batch entry.
     void setStaticEntry(uint32_t entry) { m_staticEntry = entry; }
+    /// SceneGatherer: last drawn frame's world matrix (motion vectors) and the
+    /// gather that recorded it (0 = never drawn: there's no previous one).
+    glm::mat4 prevWorld{1.0f};
+    uint64_t prevWorldStamp = 0; ///< see prevWorld
 
 private:
     friend class Scene;

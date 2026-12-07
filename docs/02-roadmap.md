@@ -7,14 +7,20 @@ verification workflow.
 
 Legend: `[x]` done · `[ ]` todo · `[~]` partially done (see note)
 
-## Status snapshot (2026-11-20)
+## Status snapshot (2026-11-28)
 
 Phases 0–13 are done, as are F2 (animation), most of F3, F5 tooling and the
 engine side of F4 (interaction, save games, loading screens, gamepad,
 profiler, navmesh + agents, prefabs, snap / placement, game UI), plus the
 Savanna building kit, menus and inventory. Multiplayer (F6) has its
 foundation: host-authoritative sessions, object replication and requests;
-Savanna players see each other and build together.
+Savanna players see each other and build together. Since 11-20: spot
+lights, model cooking (`.vemodel`, offline LODs / impostors), splines (fences,
+powerlines, roads, sub-biomes), spatial lookups, prefab icons, an installable
+engine package, a getting-started guide, and the engine side of N2 / N3
+(player ids, requests with answers, generic replication, interest
+management, delta snapshots, lag compensation, a network simulator, server
+mode; D38). `ve::Inventory` moved out of the engine into the game.
 
 - Zero Vulkan validation messages through the autotest (which also covers
   save / load, navigation and building) and the editor test.
@@ -23,13 +29,12 @@ Savanna players see each other and build together.
   dangling-pointer fixes (UI handlers, editor camera, component removal,
   weather, interactor, foliage focus, sandbox player refs), a network authority
   hole closed, per-frame allocations / scans removed, Clang + GCC Release
-  warnings fixed, generic code moved into the engine (`ve::Inventory`,
-  `buildLodChain`, `ve::env`, `ve::math`, config files) and game tuning out
+  warnings fixed, generic code moved into the engine (`buildLodChain`, `ve::env`, `ve::math`, config files) and game tuning out
   of it.
 
-Next up: F6 N2 (gameplay through the host: interactions, pickups,
-villagers, doors) alongside game-side F4 (animal AI, crafting, building
-follow-ups, combat). New gameplay should be written host-authoritative from
+Next up: Savanna's side of N2 (chopping / picking, doors, villagers,
+inventories per player through the host, on the new mechanisms) alongside
+game-side F4 (animal AI, crafting, building follow-ups, combat). New gameplay should be written host-authoritative from
 the start (see conventions, "Multiplayer-ready gameplay"). Also see
 [Known issues](#known-issues--tech-debt).
 
@@ -398,8 +403,9 @@ Ordered roughly by how much they'll bite while building a game.
 
 1. **Motion vectors cover moving objects, not vertex animation.** Wind-blown
    foliage and grass rely on TAA's neighbourhood clipping and get slightly
-   softer. Clouds and fog still blur their own dither instead of
-   reprojecting it.
+   softer. (Clouds and fog now accumulate their noise over frames, with
+   ghosting kept down by neighbourhood clipping; thin moving things in front
+   of bright fog are the worst case.)
 2. **Material params are positional** (slot indices, no reflection). Each
    shader documents its layout in a comment. A SPIR-V reflection layer could
    add named parameters.
@@ -428,8 +434,8 @@ Ordered roughly by how much they'll bite while building a game.
   loop as a fallback
 - [x] Temporal AA (`RendererSettings::temporalAA`): Halton jitter, camera
   reprojection from depth, Catmull-Rom history, YCoCg variance clipping
-- [ ] Temporal reprojection for fog/clouds (fewer steps)
-- [ ] Multithreaded scene gathering / command recording
+- [x] Temporal reprojection for fog / clouds: fewer steps per frame (clouds 40 -> 14, fog 24 -> 12) accumulated by `TemporalAccumulator` (sky by view direction, history dropped on camera jumps); `temporalClouds` / `temporal` switch it off
+- [x] Multithreaded scene gathering / command recording: draw items built and culled in chunks on the job pool; shadow views recorded in parallel into secondary command buffers (`RendererSettings::parallelRecording`). Other passes still record on the main thread (they're cheap); measure on a real GPU before going further
 - [x] Procedural fire (effects: `vfx::Fire` + `FirePass`; noise flames, coal bed, flicker for lights). Savanna: campfire and torches use it
 - [x] Heat haze above fires (`Fire::haze`: copy of the screen around the fires, noise offsets, depth-aware)
 
@@ -438,7 +444,7 @@ Engine provides mechanisms, the game (Savanna here) the rules and content.
 - [x] Interaction (engine): `ve::Interactable` + `ve::Interactor` (eye ray, then view cone with line of sight; focus / prompt / use); Savanna's trees, berry bushes and sunstones use it, its HUD shows the prompt; the autotest chops and collects through it
 - [x] Navmesh (engine): `NavMeshSurface` (tiled Recast build from terrain + static colliders + foliage colliders on worker threads, loading task, rebuilds around chopped trees, optional streaming around the camera), queries (paths, nearest / random points, raycast), `NavAgent` (Detour crowd: path following + avoidance). Savanna: villagers idle / wander / follow the player when asked (game-side state machine)
 - [ ] Animal AI (herds grazing, fleeing the player) on the same agents, in the game
-- [x] Inventory (game): item types with baked icons, 24-slot stacks (add / remove / move / merge), saved with the game; inventory screen (Tab / I, drag & drop, details)
+- [x] Inventory (game; `ItemStacks`, no longer in the engine): item types with baked icons, 24-slot stacks (add / remove / move / merge), saved with the game; inventory screen (Tab / I, drag & drop, details)
 - [ ] Crafting (game; recipes as data files)
 - [x] Grid/snap building (engine: prefabs, `SnapPoint` + `findSnap`, grid helpers, `PlacementBox` + `fits`, `PlacementPreview` ghost, save games keep spawned prefab instances; editor snaps on drag. Savanna: 12-kind kit (foundation, floor, mud / plaster walls, door, window, post, beam, metal / thatch roofs, stairs, railing, fence) as prefabs, build mode B, navmesh rebuilds; autotest builds, saves, reloads)
 - [x] Foliage exclusions on building pieces: `FoliageExclusion` boxes (turn with the object), applied incrementally while playing (foliage re-places nearby cells keeping states, grass re-bakes in the background); Savanna's foundation and stairs prefabs carry one
@@ -464,21 +470,35 @@ and ask the host for everything else (decision D19).
 - [x] Savanna: `SAVANNA_NET=host` / `join:<address>`, player avatars (villager model, walk / idle from speed, replicated name), building through the host (`build.place` / `build.remove`, navmesh rebuilt everywhere), host clock and weather sent to clients
 - [x] Test: `tools/nettest.sh` runs a host and a client process headless over localhost: snapshot (piece placed before joining), live spawns, interpolated avatar movement, a client build request, the client leaving (its avatar despawned)
 
-**N2 — Gameplay through the host**
-- [ ] Interactions as requests: chopping / picking (foliage overrides replicated), sunstones, doors (`DoorHinge` as NetReplicated), throwing rocks (host-simulated physics)
-- [ ] Villagers / animals: simulated on the host, NetworkTransform + animation state for clients
-- [ ] Inventories per player (the host keeps each player's; saved per player id)
-- [ ] Save games in a hosted world: the host saves, players keep their characters (a character file per player)
+**N2 — Gameplay through the host** (engine side ✅; game side in progress)
+
+Engine mechanisms (generic: no gameplay rules in the engine, decision D38):
+- [x] Stable player ids (`Network::playerId`, remembered per user), `PeerInfo::playerId`, `findPlayer`; a second connection with the same id is refused
+- [x] Per-player save data next to a slot (`save::writePlayer` / `readPlayer` / `players`)
+- [x] Player objects per peer (`setPlayerObject`, replicated) and `withinReach` / `viewpoint` for validating requests
+- [x] Requests with answers (`toServer(name, payload, reply)`, `reject(reason)`): predict, undo if refused
+- [x] Who may send what (`on(name, fn, From::Clients / Host)`), a per-client request budget (`Config::maxRequestsPerSecond`), `kick`
+- [x] `onPeersChanged` on every machine (player lists)
+- [x] Dynamic bodies follow the owner kinematically on other machines (thrown things simulated by their owner, usually the host)
+- [x] `NetworkAnimator`: Animator playback (clips per layer, looping, speeds, layer weights) from the owner
+- [x] Save state replication: any `Saveable` on a `NetworkObject` with `replicateSaveState` (Foliage's chopped trees, Terrain edits, game objects) as JSON patches when it changes (`saveRevision()`)
+
+Savanna (game rules on top):
+- [x] Foliage changes made on the host reach everyone (the Foliage object replicates its save state)
+- [ ] Chopping / picking requested by clients (`tree.chop` through the host, with prediction), sunstones, doors (`DoorHinge` as NetReplicated), throwing rocks (host-simulated physics)
+- [ ] Villagers / animals simulated on the host (NetworkTransform + NetworkAnimator)
+- [ ] Inventories per player (the host keeps each player's by player id; `save::writePlayer`)
+- [ ] Save games in a hosted world: the host saves, players keep their characters
 - [x] Menu: Host game / Join game (name, address, port fields), connection status in the panel
 - [ ] Connection errors / players joining in the HUD, player list (Tab), joining from a played title world (reload first)
-- [ ] The host validates requests (piece fits, reach, materials)
+- [ ] The host validates requests (piece fits, reach, materials) with `withinReach` / `reject`
 
 **N3 — Quality**
-- [ ] Interest management: only send what's near each player (big worlds), per-object send priority
-- [ ] Delta-compressed snapshots instead of whole transforms; bandwidth stats in F1
-- [ ] Client-side prediction for actions with latency (placing, hitting), lag compensation for combat
-- [ ] Dedicated server build (headless, no window / GPU), NAT punch-through or relay, Steam / platform sessions
-- [ ] Network conditions simulator (latency / loss) for tests
+- [x] Interest management: `relevanceRadius` per object (or `Config::relevanceRadius`) around each client's camera / player object; catch-up on re-entry. Not yet: priorities, hiding objects' existence
+- [x] Snapshots per client delta-encoded against the last acknowledged pose (mm, 32-bit rotations, unchanged poses not sent); bandwidth in F1 > Network
+- [x] Lag compensation primitives: pose history, `viewTime(peer)`, `rewind(peer, fn)`. Not yet: client-side prediction of movement other than requests
+- [x] Dedicated server mode (`EngineConfig::server`, VE_SERVER=1: headless, no audio / editor, fixed tick rate). Not yet: running without a Vulkan device, NAT punch-through / relay, Steam / platform sessions
+- [x] Network conditions simulator (`VE_NET_SIM`, `NETTEST_SIM` for tools/nettest.sh)
 
 ### F7 — Engine follow-ups (debugging, physics, animation, UI)
 - [x] Debug drawing (`ve/debug`): lines / shapes / labels from anywhere, depth-tested over the final image with faint hidden parts, durations, channels in F1 (physics colliders, terrain, characters, navmesh, nav agents; games add their own). Savanna: "Villagers" channel, `SAVANNA_DRAW`
@@ -511,7 +531,7 @@ and ask the host for everything else (decision D19).
 ### F5 — Tooling
 - [x] Shader hot-reload: edited GLSL (or any include) is recompiled with the build's own glslc command and its pipelines rebuilt; errors keep the old shader (`ShaderHotReload`, `PipelineHandle`); compiles run in the background, the frame never waits for glslc
 - [x] Scene serialization (JSON scene files, editor save / load)
-- [x] Prefabs (E3): `.prefab` files, `prefab::instantiate`, `PrefabInstance` link, editor Save as prefab / Create > Prefab (no overrides / propagation yet)
+- [x] Prefabs (E3): `.prefab` files, `prefab::instantiate`, `PrefabInstance` link, editor Save as prefab / Create > Prefab; overrides and propagation (scenes store instances as prefab + overrides, Apply / Revert / Unpack, part ids)
 - [x] Loading screens (engine): `Engine::beginLoading(loadingScene)` + load steps (main thread, one per frame) + load tasks (progress of work over frames); the game's loading scene (UI) is drawn while the world streams in editor-paused mode. Foliage fills its cells on a worker pool (cores − 1) instead of the blocking preload. Savanna: sunset title, progress bar, tips. Loading waits for the area around the viewer (foliage `readyDistance`; terrain LOD on a worker pool, unbudgeted uploads): 2.4 s -> 0.9 s in Release. In the editor: no loading scene, a progress panel over the world as it fills in (also `openScene`)
 - [x] Save/load: `ve::save` (slots, capture / apply: moved and removed level objects, `ve::Saveable` hooks; Foliage overrides, Terrain edits and time of day built in). Savanna: F5 / F9 (reload behind the loading screen, then apply), player + regrowth Saveable, counters as game data; the autotest saves, changes things, loads and checks
 - [x] Gamepad input + rebinding (engine): SDL game controllers, axes with radial dead zones, triggers as actions, `startRebind`, bindings JSON, virtual pad for tests. Savanna: pad layout for the player, F10 controls window saved to `config/controls.json`
@@ -527,8 +547,15 @@ for later (bigger changes, or behaviour worth deciding deliberately):
 - [x] Async uploads: a per-frame staging ring flushed at the start of the frame (`Device::flushUploads`); no GPU wait per streamed mesh
 - [x] Upload only changed material slots (`MaterialDirtySet`)
 - [x] Static renderers as GPU instances (`StaticBatcher`, D28) and proxy sets for many simple things (`ve::ProxySet`, D27)
-- [ ] Draw static batches in front-to-back order with the opaque list (the opaque pass lost ~25 % on lavapipe in the stress test)
-- [ ] World streaming for placed objects: proposal in [08-world-streaming.md](08-world-streaming.md)
+- [x] Draw static batches in front-to-back order with the opaque list: static groups split by 64 m region with bounds, merged with per-item draws by distance band (`Renderer::drawOpaque`); groups outside a view skipped on the CPU. Stress test: opaque pass 2.2x -> 1.04x the cost without batching
+- [x] World cooking and streaming (sectors: cooked terrain, environmental maps, foliage, grass, nav; streamed placed objects): [08-world-streaming.md](08-world-streaming.md)
+  - [x] Heightmap import; phase 1: cooked terrain sectors (heights + biome weights, background cook, `vecook --world`)
+  - [x] Phase 2: cooked foliage; phase 3: environmental maps (slope, shade, flow, distance to water, moisture) as foliage / grass rule inputs
+  - [x] Phase 4: object streaming (`Streaming`, `WorldStreamer`, records with state, save games)
+  - [x] Phase 5: cooked grass masks (per sector, background cook) and navmesh tiles kept by their input
+  - [x] Phase 6: far looks (far foliage lists drawn as impostors beyond the near cells, far proxies for streamed objects)
+  - [x] Phase 7: hand edits on procedural foliage (`FoliageEdits` removals / additions, `FoliageArea` density overrides, editor Place / Erase tools)
+  - [x] Phase 8: big worlds in the editor (scene files per sector, Edit mode streams around the camera, background cooks around it plus what edits made stale)
 - [ ] Motion vectors for skinned meshes
 - [x] Audio low-pass cutoffs go to the audio thread (atomic target, applied in a custom node's process callback)
 - [x] One shared engine job pool (`ve/core/Jobs.hpp`): foliage, terrain LOD, grass bakes, navmesh tiles and shader compiles; no destructor waits for a cancelled bake

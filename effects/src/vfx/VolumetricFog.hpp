@@ -6,11 +6,14 @@
 // nearby point lights.
 //
 // Two steps: raymarch at reduced resolution into "FogBuffer" (rgb = light
-// scattered towards the camera, a = transmittance), then upsample and blend
-// over SceneColor. Runs at the end of RenderStage::Transparent, so water and
+// scattered towards the camera, a = transmittance), accumulated over frames
+// (temporal: fewer steps per frame, each at a different offset), then
+// upsample and blend over SceneColor. Runs at the end of RenderStage::Transparent, so water and
 // particles get fogged too. Requires AtmospherePass (uses its SkyViewLUT and
 // cloud noise).
 // =============================================================================
+
+#include "vfx/TemporalAccumulator.hpp"
 
 #include <ve/render/PipelineHandle.hpp>
 #include <ve/render/RenderGraph.hpp>
@@ -36,7 +39,12 @@ public:
     float noise = 0.6f;          ///< 0 = uniform, 1 = very patchy
     float anisotropy = 0.55f;    ///< forward scattering: glow towards the sun
     float maxDistance = 900.0f;  ///< fog ray length for sky pixels
-    int steps = 24;  ///< Raymarch steps per pixel (quality vs speed).
+    int steps = 24;  ///< Raymarch steps per pixel without temporal (quality vs speed).
+    /// Accumulate the fog over frames (TemporalAccumulator; sky pixels by view
+    /// direction): temporalSteps per frame instead of `steps`, and a sharper
+    /// upsample (no blur over the dither). Off: `steps` with a fixed dither.
+    bool temporal = true;
+    int temporalSteps = 12; ///< Raymarch steps per pixel and frame with `temporal`.
     float ambient = 0.5f;  ///< Ambient (sky) light scattered by the fog.
     float sunShafts = 0.4f;  ///< Strength of sun light scattered by the fog (shafts).
     glm::vec3 albedo{1.0f, 0.97f, 0.92f};  ///< Fog colour (scattering albedo, linear RGB).
@@ -51,6 +59,7 @@ private:
     uint32_t m_noise = 0xFFFFFFFFu;
     ve::PipelineHandle m_march;
     ve::PipelineHandle m_apply;
+    TemporalAccumulator m_history; ///< temporal
 };
 
 } // namespace vfx

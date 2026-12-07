@@ -374,6 +374,45 @@ void AutoTest::update(float dt)
                 m_roadMoved = true;
             }
         }
+        // Wheel tracks (TerrainSpline "Two-track", tracks 2): its grass
+        // exclusion clears the ruts only, so grass keeps the crown between
+        // them and the verges; the grass mask's w says how much of a texel
+        // the ruts clear (the detail texture draws them sharply up close).
+        {
+            ve::TerrainSpline* track = nullptr;
+            for (const auto& o : scene().objects())
+                if (auto* ts = dynamic_cast<ve::TerrainSpline*>(o.get()); ts && !ts->isDestroyed() && ts->name() == "Two-track") track = ts;
+            const ve::FoliageExclusion* rutsOnly = nullptr;
+            if (track)
+                for (const auto& c : track->components())
+                    if (auto* e = dynamic_cast<const ve::FoliageExclusion*>(c.get()); e && e->tracks && e->grass) rutsOnly = e;
+            auto* grass = dynamic_cast<ve::GrassLayer*>(scene().find("Grass"));
+            const auto cook = grass ? grass->maskCook() : nullptr;
+            int samples = 0, rutsClear = 0, crownKept = 0, vergeKept = 0, maskRuts = 0, maskCrown = 0;
+            if (track && rutsOnly) {
+                const ve::FoliageExclusionShape shape = rutsOnly->shape();
+                const auto tp = track->getComponent<ve::Spline>()->path();
+                const float half = 0.5f * track->trackSpacing;
+                for (float d = 10.0f; d < tp->length() - 10.0f; d += 15.0f, ++samples) {
+                    const auto s = tp->at(d);
+                    const glm::vec2 c(s.position.x, s.position.z);
+                    const glm::vec2 right = glm::normalize(glm::vec2(-s.tangent.z, s.tangent.x));
+                    rutsClear += shape.distance(c + right * half) < 0.0f && shape.distance(c - right * half) < 0.0f ? 1 : 0;
+                    crownKept += shape.distance(c) > 0.0f ? 1 : 0;
+                    vergeKept += shape.distance(c + right * (half + 1.0f)) > 0.0f ? 1 : 0;
+                    if (cook) {
+                        maskRuts += cook->liveMask(c + right * half).w > 0.15f ? 1 : 0;
+                        maskCrown += cook->liveMask(c).w < 0.05f ? 1 : 0;
+                    }
+                }
+            }
+            log("wheel tracks: two-track sampled " + std::to_string(samples) + "x, ruts cleared " + std::to_string(rutsClear) + ", crown kept " +
+                std::to_string(crownKept) + ", verges kept " + std::to_string(vergeKept) + "; grass mask: ruts in w " + std::to_string(maskRuts) +
+                ", crown clear " + std::to_string(maskCrown) + " " +
+                (samples > 5 && rutsClear == samples && crownKept == samples && vergeKept == samples && maskRuts == samples && maskCrown == samples
+                     ? "yes"
+                     : "NO"));
+        }
         // Physics: ray straight down onto the terrain, player standing, crates resting.
         const glm::vec3 above(layout::kCamp.x + 3.0f, 200.0f, layout::kCamp.y + 3.0f);
         if (auto hit = physics().raycast(above, {0, -1, 0}, 400.0f)) {
@@ -696,6 +735,12 @@ void AutoTest::update(float dt)
         log("foliage after teleport: " + std::to_string(fs.instances) + " instances, " + std::to_string(fs.cells) +
             " cells, " + std::to_string(fs.pending) + " pending, " + std::to_string(fs.bodies) + " bodies, " +
             std::to_string(fs.dropped) + " dropped, " + std::to_string(fs.generateMs) + " ms per cell");
+        // Far lists (FoliageRules::farDistance): the teleport moved the near cells; a far
+        // instance shows exactly where no near cell is loaded (no doubles, no gaps).
+        const glm::uvec2 farErrors = foliage->farListErrors();
+        log("far lists after teleport: " + std::to_string(fs.farSectors) + " sectors (" + std::to_string(fs.farPending) + " pending), " +
+            std::to_string(fs.farInstances) + " instances; drawn twice " + std::to_string(farErrors.x) + ", gaps " + std::to_string(farErrors.y) +
+            (fs.farInstances > 0 && farErrors == glm::uvec2(0u) ? " yes" : " NO"));
         // Bushes are deterministic: the instances near the player must match a fresh query.
         const glm::vec3 p = localPlayer(scene())->transform().position();
         logAudio("far corner");

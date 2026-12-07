@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "mode": "Transparent",
+  "albedo": "textures/ground/soil_albedo_rgb.png",
+  "normal": "textures/ground/soil_normal.png",
+  "occlusion": "textures/ground/soil_ao.png",
+  "baseColor": [
+    1.4,
+    1.5,
+    1.75,
+    0.9
+  ],
+  "roughness": 0.95,
+  "metallic": 0.0,
+  "normalStrength": 1.0,
+  "vertexColorWeight": 1.0,
+  "receiveDecals": false,
+  "uvScale": [
+    0.25,
+    1.0
+  ]
+}

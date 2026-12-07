@@ -99,6 +99,10 @@ void TerrainLod::select(const Key& k, const glm::vec3& camera, std::vector<Key>&
             if (it == m_nodes.end() || !it->second.mesh) {
                 ready = false;
                 request(ck, dist / size);
+            } else {
+                // Built, waiting for its siblings: in use (evicting it first
+                // would keep the four from ever being ready together).
+                it->second.lastUse = m_frame;
             }
         }
         if (ready) {
@@ -198,6 +202,7 @@ void TerrainLod::upload(Result& r)
     // An outdated result is still better than nothing; a node with a mesh waits for the current one.
     if (r.version != m_version && n.mesh) return;
     n.mesh = Mesh::create(*m_renderer, r.mesh, {}, "terrain node");
+    n.lastUse = std::max(n.lastUse, m_frame); // (just built: wanted this frame)
     n.version = r.version;
     n.minY = r.minY;
     n.maxY = r.maxY;
@@ -356,9 +361,35 @@ MeshData TerrainLod::build(const Job& job, float& minY, float& maxY)
             if (used) channel[c] = int(order[size_t(c)]);
             packed += float(used ? order[size_t(c)] : 255) * float(1 << (8 * c));
         }
+        // Layers that didn't make the node's three (a big far node covering
+        // many biomes): their weight stays in the vertex colour, so give it
+        // the colour the layer fades to far away (its texture's average, as
+        // terrain.frag does), not the plain biome colour.
+        std::vector<glm::vec3> farColor(layers, glm::vec3(-1.0f)), farTint(layers, glm::vec3(1.0f));
+        std::vector<float> farBiome(layers, 0.0f);
+        for (size_t k = 0; k < layers; ++k) {
+            const TerrainMaterial& m = k < nb ? d.biomeMaterial(int(k)) : look.rockMaterial;
+            farColor[k] = m.farColor;
+            farTint[k] = m.tint;
+            farBiome[k] = std::clamp(m.biomeColor, 0.0f, 1.0f);
+        }
         for (size_t vi = 0; vi < md.vertices.size(); ++vi) {
             const float* lw = &layerWeights[vi * layers];
             Vertex& v = md.vertices[vi];
+            float kept = 0.0f, dropped = 0.0f;
+            for (int c = 0; c < 3; ++c) kept += channel[c] >= 0 ? lw[channel[c]] : 0.0f;
+            const glm::vec3 base(v.color);
+            glm::vec3 acc(0.0f);
+            for (size_t k = 0; k < layers; ++k) {
+                if (lw[k] <= 0.0f || int(k) == channel[0] || int(k) == channel[1] || int(k) == channel[2]) continue;
+                const glm::vec3 far = farColor[k].x < 0.0f ? base : glm::mix(farColor[k], base, farBiome[k]) * farTint[k];
+                acc += far * lw[k];
+                dropped += lw[k];
+            }
+            if (dropped > 1e-4f) {
+                const float plain = std::max(1.0f - kept - dropped, 0.0f);
+                v.color = glm::vec4((base * plain + acc) / (plain + dropped), v.color.a);
+            }
             v.color.a = packed;
             v.uv = {channel[0] >= 0 ? lw[channel[0]] : 0.0f, channel[1] >= 0 ? lw[channel[1]] : 0.0f};
             v.tangent.w = channel[2] >= 0 ? lw[channel[2]] : 0.0f;

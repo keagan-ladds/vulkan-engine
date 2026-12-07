@@ -128,6 +128,8 @@ private:
 
     /// EditorInspector.cpp: the inspector panel.
     void drawInspector();
+    /// The inspector's Prefab section for the instance `root` that the selection belongs to (Apply / Revert / Unpack).
+    void drawPrefabSection(GameObject& root, const GameObject& selection);
     /// owner: the object being edited (undo); null for asset files (no undo: Revert).
     bool drawField(const FieldInfo& field, void* object, GameObject* owner);
 
@@ -154,6 +156,11 @@ private:
     void newAssetDialog(const std::string& path, Json content, std::function<void(const std::string&)> onCreated);
     /// Terrain brush in the viewport (true = the tool owns the mouse this frame).
     bool terrainBrush(Terrain& terrain, const ViewProjector& view, DebugDraw& dd, glm::vec2 mouse);
+
+    /// EditorFoliage.cpp: hand edits on a Foliage (FoliageEdits): place / erase.
+    void drawFoliageTools(Foliage& foliage);
+    /// Foliage brush in the viewport (true = the tool owns the mouse this frame).
+    bool foliageBrush(Foliage& foliage, const ViewProjector& view, DebugDraw& dd, glm::vec2 mouse);
 
     /// EditorSpline.cpp: spline point editing.
     /// Where the mouse ray meets the ground: terrain or a (non-terrain) collider, whichever is nearer.
@@ -187,6 +194,14 @@ private:
     glm::vec2 m_splineDragMouse{0.0f};
     float m_splineDragY = 0.0f;
 
+    int m_foliageTool = -1;        ///< 0 = place, 1 = erase, -1 = off
+    std::string m_foliageLayer;    ///< layer (FoliageType object name) placed / erased
+    bool m_foliageAllLayers = false; ///< erase: every layer
+    float m_foliageRadius = 8.0f;  ///< erase brush radius (m)
+    bool m_foliageStroke = false;  ///< a place / erase stroke is under way (one undo step)
+    glm::vec2 m_foliageLast{1e30f}; ///< where the stroke last placed (spacing)
+    uint32_t m_foliageSeed = 1;    ///< placement randomness
+
     int m_terrainTool = -1; ///< Terrain::Brush::Mode, -1 = off
     Terrain::Brush m_brush;
     bool m_brushing = false;
@@ -211,6 +226,7 @@ private:
     char m_filter[64] = {};
 
     Json m_playSnapshot;
+    Json m_playStreamer; ///< the WorldStreamer's records when Play was pressed (restored on Stop)
     std::vector<UndoEntry> m_undo, m_redo;
     /// The selection's "before" state for one-frame edits (checkbox / combo,
     /// see drawField). Serializing the subtree is costly, so it's cached and
@@ -228,6 +244,9 @@ private:
     char m_saveAsBuffer[256] = "scenes/untitled.json";
     bool m_openSaveAs = false;
     char m_prefabBuffer[256] = "prefabs/object.prefab";
+    uint64_t m_overridesOf = 0;     ///< instance root whose override count is cached
+    size_t m_overrideCount = 0;     ///< its overrides (prefab::countOverrides)
+    float m_overridesAge = 1e9f;    ///< seconds since counted (diffing serializes the instance: not every frame)
     bool m_openSavePrefab = false;
     bool m_snapToPoints = true; ///< moving an object with SnapPoints snaps it to others nearby
     std::map<std::string, std::vector<std::string>> m_assetLists; ///< listAssets() by extensions

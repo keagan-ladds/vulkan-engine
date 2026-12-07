@@ -3,9 +3,11 @@
 
 #include "ve/editor/Editor.hpp"
 
+#include "ve/core/Engine.hpp"
 #include "ve/editor/EditorInternal.hpp"
 #include "ve/scene/Spline.hpp"
 #include "ve/scene/Components.hpp"
+#include "ve/scene/Prefab.hpp"
 #include "ve/scene/Scene.hpp"
 #include "ve/scene/SceneSerializer.hpp"
 
@@ -194,6 +196,16 @@ void Editor::drawInspector()
             ImGui::SetTooltip("Created by game code. Edits are live but not saved.\nRight-click it in the hierarchy to make it persistent.");
     }
     ImGui::TextDisabled("Type: %s   id %s", type ? type->name.c_str() : "(unregistered)", SceneSerializer::idToString(sel->id()).c_str());
+    if (sel->persistent)
+        if (GameObject* root = prefab::instanceRootOf(*sel)) {
+            drawPrefabSection(*root, *sel);
+            sel = selected(); // (Apply / Revert rebuild it: the same id, another object)
+            if (!sel) {
+                ImGui::PopItemWidth();
+                ImGui::End();
+                return;
+            }
+        }
 
     // --- Transform (local) ---
     if (ImGui::CollapsingHeader("Transform", ImGuiTreeNodeFlags_DefaultOpen)) {
@@ -240,6 +252,7 @@ void Editor::drawInspector()
         drawTerrainTools(*terrain);
         drawTerrainBiomes(*terrain);
     }
+    if (auto* foliage = dynamic_cast<Foliage*>(sel)) drawFoliageTools(*foliage);
 
     // --- Components ---
     Component* removeMe = nullptr;
@@ -316,6 +329,60 @@ void Editor::drawInspector()
     }
     ImGui::PopItemWidth();
     ImGui::End();
+}
+
+void Editor::drawPrefabSection(GameObject& root, const GameObject& selection)
+{
+    const auto* pi = root.getComponent<PrefabInstance>();
+    if (!pi) return;
+    ImGui::SeparatorText("Prefab");
+    ImGui::TextWrapped("%s%s", pi->prefab.c_str(), &root == &selection ? "" : "  (this object is part of it)");
+    // Overrides: what this instance changes from the file (counted now and then:
+    // it serializes the instance).
+    m_overridesAge += ImGui::GetIO().DeltaTime;
+    if (m_overridesOf != root.id() || m_overridesAge > 0.5f) {
+        m_overridesOf = root.id();
+        m_overridesAge = 0.0f;
+        m_overrideCount = prefab::countOverrides(prefab::overridesOf(root));
+    }
+    if (m_overrideCount) ImGui::TextColored(ImVec4(0.95f, 0.75f, 0.35f, 1.0f), "%zu override(s)", m_overrideCount);
+    else ImGui::TextDisabled("same as the prefab");
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Overrides are what this instance changes from the prefab.\n"
+                          "Edits to the prefab reach every instance, except where they override it.");
+    const uint64_t id = root.id();
+    if (ImGui::Button("Apply")) {
+        // Not undoable: it writes the prefab file (and rebuilds every instance of it).
+        const size_t others = prefab::instancesOf(m_engine->scene(), pi->prefab).size() - 1;
+        const std::string path = pi->prefab;
+        m_status = prefab::applyToPrefab(root) ? "Applied to " + path + " (" + std::to_string(others) + " other instance(s) updated)"
+                                               : "Prefab: can't write " + path;
+        m_statusTime = 4.0f;
+        m_overridesAge = 1e9f;
+        m_editBeforeValid = false;
+        return;
+    }
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Write this instance to the prefab file: every instance of it\nchanges (keeping its own overrides). Can't be undone.");
+    ImGui::SameLine();
+    ImGui::BeginDisabled(m_overrideCount == 0);
+    if (ImGui::Button("Revert")) {
+        ObjectState before = snapshot(id);
+        if (GameObject* n = prefab::revert(root)) pushUndo({"Revert to prefab", {before}, {snapshot(n->id())}});
+        m_overridesAge = 1e9f;
+        ImGui::EndDisabled();
+        return;
+    }
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Drop this instance's overrides: exactly the prefab again.");
+    ImGui::SameLine();
+    if (ImGui::Button("Unpack")) {
+        ObjectState before = snapshot(id);
+        prefab::unpack(root);
+        pushUndo({"Unpack prefab", {before}, {snapshot(id)}});
+        return;
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("No longer linked to the prefab: a plain copy (prefab edits stop reaching it).");
 }
 
 } // namespace ve

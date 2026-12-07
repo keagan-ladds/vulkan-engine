@@ -1,5 +1,7 @@
 #include "ve/assets/AssetManager.hpp"
 
+#include <stb_image_write.h>
+
 #include "ve/assets/DataAsset.hpp"
 #include "ve/assets/AudioCook.hpp"
 #include "ve/assets/Cookers.hpp"
@@ -557,6 +559,12 @@ std::shared_ptr<Texture> loadTextureMemory(Renderer& renderer, const void* data,
                                  mipmaps, sampler, name);
     stbi_image_free(px);
     return tex;
+}
+
+bool savePng(const std::filesystem::path& file, const ImagePixels& image)
+{
+    if (image.width <= 0 || image.height <= 0 || image.rgba.size() < size_t(image.width) * size_t(image.height) * 4) return false;
+    return stbi_write_png(file.string().c_str(), image.width, image.height, 4, image.rgba.data(), image.width * 4) != 0;
 }
 
 } // namespace ve

@@ -7,6 +7,7 @@
 #include "ve/render/Skinning.hpp"
 #include "ve/render/StaticBatcher.hpp"
 #include "ve/render/Texture.hpp"
+#include "ve/core/Jobs.hpp"
 #include "ve/core/Log.hpp"
 #include "ve/scene/Components.hpp"
 #include "ve/scene/Decal.hpp"
@@ -35,6 +36,42 @@ uint32_t SceneGatherer::gather(Scene& scene, const Inputs& in, FrameData& frame)
     const uint32_t points = gatherLights(scene, in, frame);
     gatherDecals(scene, in, frame);
     return points;
+}
+
+void SceneGatherer::buildItems(const Inputs& in, const CameraData& cam, size_t begin, size_t end, Chunk& out) const
+{
+    out.items.clear();
+    out.opaque.clear();
+    out.transparent.clear();
+    out.moving.clear();
+    out.top = -FLT_MAX;
+    for (size_t s = begin; s < end; ++s) {
+        const Source& src = m_sources[s];
+        const MeshRenderer& mr = *src.renderer;
+        for (const Submesh& sm : mr.mesh->submeshes()) {
+            Material* mat = mr.material(sm.materialSlot);
+            if (!mat) mat = in.fallbackMaterial;
+            DrawItem item;
+            item.mesh = mr.mesh.get();
+            item.submesh = &sm;
+            item.material = mat;
+            item.world = src.world;
+            item.prevWorld = src.prevWorld;
+            item.bounds = sm.bounds.transformed(src.world);
+            item.distance = glm::length(item.bounds.center() - cam.position);
+            item.castShadows = mr.castShadows;
+            item.deforming = src.deforming;
+            item.owner = &mr.gameObject();
+            out.top = std::max(out.top, item.bounds.max.y);
+            const auto i = static_cast<uint32_t>(out.items.size());
+            if (cam.frustum.intersects(item.bounds)) {
+                const bool transparent = mat->shader().transparent();
+                (transparent ? out.transparent : out.opaque).push_back(i);
+                if (!transparent && item.prevWorld != item.world) out.moving.push_back(i);
+            }
+            out.items.push_back(item);
+        }
+    }
 }
 
 void SceneGatherer::setupCamera(Scene& scene, const Inputs& in, CameraData& cam) const
@@ -81,54 +118,45 @@ void SceneGatherer::gatherDrawItems(Scene& scene, const Inputs& in, FrameData& f
     std::sort(m_deforming.begin(), m_deforming.end());
     // Static renderers: apply what changed since last frame (no scan).
     m_staticsActive = updateStatics(scene, in);
-    // Last frame's world matrices (motion vectors for moving objects). One
-    // persistent map, stamped with the frame that last saw each renderer:
-    // no per-frame rebuild, only new renderers allocate.
+    // The renderers to draw, with this and last frame's world matrices (read
+    // here: Transform updates them lazily, not safe from other threads).
+    // Last frame's matrix lives on the renderer (stamped with the gather that
+    // saw it): one that wasn't drawn last frame has none (prev = world).
     const uint64_t stamp = ++m_prevWorldStamp;
-    size_t seen = 0;
+    m_sources.clear();
     scene.forEach<MeshRenderer>([&](MeshRenderer& mr) {
         if (mr.staticEntry() != MeshRenderer::kNoStaticEntry) return; // batched: its instance group draws it
         if (!mr.isActive() || !mr.visible || !mr.mesh) return;
         const glm::mat4& world = mr.transform().worldMatrix();
-        const auto prev = m_prevWorlds.try_emplace(&mr, PrevWorld{world, stamp}).first; // new: prev = world
-        const glm::mat4 prevWorld = prev->second.world;
-        prev->second = {world, stamp};
-        ++seen;
+        const glm::mat4 prevWorld = mr.prevWorldStamp == stamp - 1 ? mr.prevWorld : world;
+        mr.prevWorld = world;
+        mr.prevWorldStamp = stamp;
         const bool deforming = !m_deforming.empty() && std::binary_search(m_deforming.begin(), m_deforming.end(), &mr);
-        for (const Submesh& sm : mr.mesh->submeshes()) {
-            Material* mat = mr.material(sm.materialSlot);
-            if (!mat) mat = in.fallbackMaterial;
-            DrawItem item;
-            item.mesh = mr.mesh.get();
-            item.submesh = &sm;
-            item.material = mat;
-            item.world = world;
-            item.prevWorld = prevWorld;
-            item.bounds = sm.bounds.transformed(world);
-            item.distance = glm::length(item.bounds.center() - cam.position);
-            item.castShadows = mr.castShadows;
-            item.deforming = deforming;
-            item.owner = &mr.gameObject();
-            m_sceneTop = std::max(m_sceneTop, item.bounds.max.y);
-            frame.items.push_back(item);
-        }
+        m_sources.push_back({&mr, world, prevWorld, deforming});
     });
-    // Forget renderers not drawn this frame (destroyed or hidden): a new
-    // renderer at a recycled address must not inherit a stale matrix.
-    if (m_prevWorlds.size() != seen) std::erase_if(m_prevWorlds, [&](const auto& kv) { return kv.second.stamp != stamp; });
+
+    // Items, culled and sorted into lists: in chunks on the job pool when
+    // there are many (same result: chunks are joined in order).
+    constexpr size_t kChunk = 256;
+    const size_t chunkCount = std::max<size_t>(1, (m_sources.size() + kChunk - 1) / kChunk);
+    if (m_chunks.size() < chunkCount) m_chunks.resize(chunkCount);
+    auto build = [&](size_t c) { buildItems(in, cam, c * kChunk, std::min(m_sources.size(), (c + 1) * kChunk), m_chunks[c]); };
+    if (chunkCount >= 2 && in.parallel) jobs::parallelFor(chunkCount, build);
+    else for (size_t c = 0; c < chunkCount; ++c) build(c);
+    for (size_t c = 0; c < chunkCount; ++c) {
+        const Chunk& ch = m_chunks[c];
+        const auto base = static_cast<uint32_t>(frame.items.size());
+        frame.items.insert(frame.items.end(), ch.items.begin(), ch.items.end());
+        for (uint32_t i : ch.opaque) frame.opaque.push_back(base + i);
+        for (uint32_t i : ch.transparent) frame.transparent.push_back(base + i);
+        for (uint32_t i : ch.moving) frame.moving.push_back(base + i);
+        m_sceneTop = std::max(m_sceneTop, ch.top);
+    }
     frame.stats.totalObjects = static_cast<uint32_t>(frame.items.size());
     if (m_staticsActive) {
         frame.stats.staticObjects = in.statics->submeshCount();
         frame.stats.totalObjects += frame.stats.staticObjects;
         m_sceneTop = std::max(m_sceneTop, in.statics->top());
-    }
-
-    for (uint32_t i = 0; i < frame.items.size(); ++i) {
-        const DrawItem& it = frame.items[i];
-        if (!cam.frustum.intersects(it.bounds)) continue;
-        const bool transparent = it.material->shader().transparent();
-        (transparent ? frame.transparent : frame.opaque).push_back(i);
-        if (!transparent && it.prevWorld != it.world) frame.moving.push_back(i);
     }
     frame.stats.visibleObjects = static_cast<uint32_t>(frame.opaque.size() + frame.transparent.size());
 
@@ -231,7 +259,7 @@ void SceneGatherer::updateStatic(Scene& scene, MeshRenderer& mr, const Inputs& i
     }
     const glm::mat4& world = mr.transform().worldMatrix(); // (cleans it: the next move reports again)
     if (entry != MeshRenderer::kNoStaticEntry) {
-        if (batcher.matches(entry, &mr, mr.mesh.get(), materials, mr.castShadows)) {
+        if (batcher.matches(entry, &mr, mr.mesh.get(), materials, mr.castShadows, world)) {
             batcher.setTransform(entry, world);
             return;
         }

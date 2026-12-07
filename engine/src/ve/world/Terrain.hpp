@@ -30,14 +30,19 @@
 #include "ve/scene/ObjectRef.hpp"
 #include "ve/scene/Reflection.hpp"
 #include "ve/scene/SaveGame.hpp"
+#include "ve/world/TerrainCook.hpp"
+#include "ve/world/TerrainMaps.hpp"
 
 #include <glm/glm.hpp>
 
+#include <atomic>
+#include <filesystem>
 #include <memory>
 #include <mutex>
 #include <unordered_map>
 #include <utility>
 #include <string>
+#include <set>
 #include <vector>
 
 namespace ve {
@@ -68,6 +73,10 @@ struct TerrainMaterial {
     /// patches) carrying the albedo's light/dark detail. Keeps a biome's palette
     /// art-directable while the texture adds pebbles, cracks, straw...
     float biomeColor = 0.0f;
+    /// Set by Terrain (not saved): the albedo texture's average colour (linear
+    /// RGB), what the layer fades to far away; x < 0 = unknown / no albedo.
+    /// Terrain LOD meshes use it where a node can't blend this layer.
+    glm::vec3 farColor{-1.0f};
     /// Whether any texture is set.
     bool textured() const { return !albedo.empty() || !normal.empty() || !roughness.empty() || !ao.empty(); }
 };
@@ -216,6 +225,21 @@ struct TerrainOverlays {
     std::vector<Mask> masks; ///< Sub-biome areas.
 };
 
+/// An imported heightmap: a grid of 16-bit heights (0 = the bottom of the
+/// terrain's heightRange, 65535 = the top) laid over the terrain's square
+/// extent, first row at the lowest z. Loaded from a 16-bit grayscale PNG (an
+/// 8-bit one works, coarser) or a raw little-endian `.r16` (square).
+struct TerrainHeightmap {
+    int width = 0;  ///< Samples across (x).
+    int height = 0; ///< Samples down (z).
+    std::vector<uint16_t> samples; ///< Row-major, width x height.
+    uint64_t hash = 0; ///< Hash of the size and samples (cooked sector stamps notice a re-export).
+    /// The value (0..1) at (u, v) in 0..1 across the image, interpolated.
+    float sample(float u, float v) const;
+    /// Loads a heightmap (an asset path); throws with a message if it can't.
+    static std::shared_ptr<const TerrainHeightmap> load(const std::string& path);
+};
+
 /// The terrain's shape parameters (plain data, copied into every TerrainData).
 struct TerrainShape {
     int seed = 1;               ///< Seed of every noise (another seed = another landscape).
@@ -231,6 +255,16 @@ struct TerrainShape {
     float borderHeight = 55.0f;     ///< Height of the border mountains (m).
     float borderNoise = 60.0f;      ///< Distance (m) the border's start wanders by noise.
     float borderNoiseFrequency = 0.009f; ///< Frequency (1/m) of that wandering.
+    /// Imported heights (an asset path: a 16-bit grayscale PNG or a raw .r16)
+    /// covering the terrain's whole extent; "" = fully procedural. With one,
+    /// it replaces baseHeight and the hills, and everything else (stamps,
+    /// roads, border mountains, brush edits) is laid over it.
+    std::string heightmap;
+    glm::vec2 heightRange{0.0f, 1000.0f}; ///< Heights (m, relative to the terrain) of a heightmap's black and white.
+    /// With a heightmap: how much of the procedural hills and waves to add on
+    /// top (0 = none, 1 = all of noiseAmplitude / waves), e.g. small detail.
+    float proceduralOnHeightmap = 0.0f;
+    std::shared_ptr<const TerrainHeightmap> heightmapData; ///< The loaded heightmap (Terrain fills it in; null = none).
 };
 
 /// How the ground is coloured (plain data: the mesh builder thread copies it).
@@ -357,11 +391,58 @@ public:
                           float* rock = nullptr, float* mud = nullptr) const;
     /// Whether biome `biome` has a textured ground material.
     bool biomeTextured(int biome) const { return m_biomes[size_t(biome)].material.textured(); }
+    /// Biome `biome`'s ground material.
+    const TerrainMaterial& biomeMaterial(int biome) const { return m_biomes[size_t(biome)].material; }
     /// The terrain's centre (its object's position).
     glm::vec3 centre() const { return m_centre; }
 
     /// Sample tiles currently cached (memory use, stats).
     size_t cachedTiles() const;
+    /// Where brush edits in `area` (x0, z0, x1, z1) change the ground: the area
+    /// itself plus every road that follows the ground through it (its height
+    /// profile is smoothed along its whole length).
+    glm::vec4 editReach(glm::vec4 area) const;
+
+    // ---- Cooked sectors (TerrainCook.hpp; docs/08-world-streaming.md) ----
+    /// What sector stamps are made of; Terrain sets it right after making the snapshot.
+    struct Cooking {
+        std::shared_ptr<TerrainSectorCache> cache; ///< Where sector files are read / written (null = no cooking).
+        uint64_t shapeHash = 0;                    ///< The terrain's own inputs (fields, biome rules, heightmap, centre).
+        std::vector<TerrainSource> sources;        ///< Stamps and roads, with where they reach.
+        bool read = true;                          ///< Read current sectors instead of generating their tiles.
+        bool write = true;                         ///< Cooking may write files (development; false in a packaged game).
+        /// Sub-biome masks (vegetation only: not in sector stamps, in areaStamp).
+        std::vector<TerrainSource> maskSources;
+        uint64_t subBiomeHash = 0; ///< The sub-biome definitions (vegetation only).
+    };
+    /// Sets the cooking inputs (before any query; the snapshot isn't shared yet).
+    void setCooking(Cooking cooking);
+    /// Whether this snapshot can be cooked (a cache is set and 256 m is a whole number of tiles).
+    bool cookable() const;
+    /// Sectors per side (x, z) covering the terrain; (0, 0) when not cookable.
+    glm::ivec2 sectorCount() const;
+    /// World-space rectangle (x0, z0, x1, z1) of sector (sx, sz).
+    glm::vec4 sectorBounds(int sx, int sz) const;
+    /// Hash of everything sector (sx, sz)'s samples depend on: the terrain's
+    /// inputs, the sources reaching it and the brush edits near it.
+    uint64_t sectorStamp(int sx, int sz) const;
+    /// Whether sector (sx, sz) has a file with the current stamp.
+    bool sectorCurrent(int sx, int sz) const;
+    /// Hash of everything heights, biome weights and sub-biome factors in the
+    /// world rectangle `area` (x0, z0, x1, z1) depend on, including whether
+    /// this snapshot reads them cooked or generates them (vegetation cooking
+    /// stamps its cells with it). 0 when the terrain isn't cookable.
+    uint64_t areaStamp(glm::vec4 area) const;
+    /// The folder this terrain's cooked files are in (empty when not cookable).
+    std::filesystem::path cookFolder() const;
+    /// Whether cooked files are read / may be written (the engine's cooking options).
+    bool cookReads() const { return m_cooking.read; }
+    bool cookWrites() const { return m_cooking.write; } ///< See cookReads.
+    /// Generates sector (sx, sz)'s tiles and writes its file. False (and `error`) on failure.
+    bool cookSector(int sx, int sz, std::string* error = nullptr) const;
+    /// Sample tiles this snapshot read from cooked sectors / generated (stats, tests).
+    uint32_t tilesFromCooked() const { return m_tilesCooked.load(); }
+    uint32_t tilesGenerated() const { return m_tilesGenerated.load(); } ///< See tilesFromCooked.
 
 private:
     struct Tile {
@@ -413,6 +494,18 @@ private:
     mutable std::unordered_map<int64_t, Cached> m_tiles;
     mutable uint64_t m_clock = 0;
     size_t m_maxTiles;
+
+    Cooking m_cooking;
+    int m_tilesPerSector = 0;                                 ///< 0 = not cookable
+    mutable std::unordered_map<int64_t, uint64_t> m_sectorStamps; ///< sectorStamp memo (under m_mutex)
+    /// Per sector, decided on first use and kept for the snapshot's life: read
+    /// from its file (true) or generated. (A sector cooked meanwhile doesn't
+    /// switch mid-snapshot: everything sampled from one snapshot stays consistent.)
+    mutable std::unordered_map<int64_t, bool> m_sectorReads;
+    bool sectorReads(int sx, int sz) const;
+    mutable std::atomic<uint32_t> m_tilesCooked{0}, m_tilesGenerated{0};
+    /// The cooked copy of tile (tx, tz) if its sector is current, else null.
+    std::shared_ptr<const Tile> cookedTile(int tx, int tz) const;
 };
 
 /// Shape fields (seed, size, cellSize, noise, border...) come from TerrainShape,
@@ -423,6 +516,8 @@ class Terrain : public GameObject, public TerrainShape, public TerrainLook, publ
 public:
     /// Save games: runtime edits (brushes applied by the game).
     void saveState(Json& out) const override { out["edits"] = editsJson(); }
+    /// Changes with every rebuild (brush edits included): see Saveable::saveRevision.
+    uint64_t saveRevision() const override { return m_version + 1; }
     void loadState(const Json& in) override
     {
         if (in.contains("edits")) setEditsJson(in["edits"]);
@@ -431,6 +526,8 @@ public:
     ~Terrain() override;
     void start() override;
     void update(float dt) override;
+    /// F1 overlay: the World maps window (TerrainMaps, as pictures).
+    void onGui() override;
     void onDestroy() override;
 
     // ---- Streaming / LOD ----
@@ -516,7 +613,41 @@ public:
     float loadProgress() const; ///< LOD meshes the view needs that exist (loading screens)
     size_t colliderTiles() const { return m_colliderTiles.size(); } ///< Physics tiles that exist now.
 
+    // ---- Cooked sectors (docs/08-world-streaming.md, phase 1) ----
+    /// How far the terrain's cooked sectors are (F1 overlay, editor, tests).
+    struct CookStatus {
+        int sectors = 0;   ///< Sectors covering the terrain (0 = not cookable: no cook cache, or cellSize doesn't divide 256 m into tiles).
+        int current = 0;   ///< ...of which have a current file.
+        bool cooking = false; ///< A background cook is running.
+        uint32_t tilesFromCooked = 0; ///< Sample tiles the current snapshot read from sector files...
+        uint32_t tilesGenerated = 0;  ///< ...and generated.
+        std::filesystem::path folder; ///< Where the sector files are.
+    };
+    /// The cook state of the current snapshot (stamps every sector: not every frame).
+    CookStatus cookStatus() const;
+    /// Cooks the sectors now, on the calling thread (vecook --world, tests): the
+    /// stale ones, or all with `force`. Returns how many were cooked; -1 (and
+    /// `error`) if the terrain can't be cooked or a file can't be written.
+    int cookSectors(bool force = false, std::string* error = nullptr);
+    /// Cook stale sectors in the background while the editor runs (default:
+    /// on when the engine cooks assets on demand).
+    bool backgroundCook = true;
+
+    // ---- Environmental maps (TerrainMaps.hpp; docs/06-world.md) ----
+    float mapRiverArea = 0.5f;     ///< km^2 draining through a point from which it counts as a river (water for waterDistance, moisture).
+    float mapWetDistance = 120.0f; ///< Moisture falls to 37% this far (m) from water.
+    float mapRainfall = 0.25f;     ///< Moisture everywhere before water is counted (0..1).
+    float mapShadeRadius = 400.0f; ///< How far (m) shade looks for the horizon.
+    /// The environmental maps of the current snapshot (made on first use;
+    /// cooked with the sectors once something has asked for them).
+    std::shared_ptr<const TerrainMaps> maps() const;
+    /// Whether anything has asked for maps() (then they're cooked with the sectors).
+    bool mapsInUse() const { return m_mapsUsed; }
+
 private:
+    /// Stamps, roads and the terrain's own inputs, hashed for sector stamps.
+    TerrainData::Cooking cookingInputs(const TerrainShape& shape) const;
+    void updateCooking(float dt); ///< background cook of stale sectors, nearest the camera first
     std::shared_ptr<TerrainData> generate(bool quiet = false) const;
     /// Compares the scene's stamps, road splines and sub-biome masks with the
     /// last look: true (and the area to update) if any was added, edited, moved
@@ -533,6 +664,13 @@ private:
     std::unique_ptr<TerrainLod> m_lod;
     std::shared_ptr<Shader> m_shader;
     std::shared_ptr<Texture> m_flatDetail; ///< 1x1 mid-grey: no detailTexture
+    /// Fills in `m.farColor` from its albedo texture (averages cached per file).
+    void fillFarColor(TerrainMaterial& m) const;
+    mutable std::unordered_map<std::string, glm::vec3> m_albedoAverages; ///< fillFarColor's cache
+    /// The heightmap file, loaded (and reloaded when it changes on disk).
+    std::shared_ptr<const TerrainHeightmap> loadedHeightmap() const;
+    mutable std::shared_ptr<const TerrainHeightmap> m_heightmap; ///< loadedHeightmap's cache
+    mutable std::string m_heightmapKey;                          ///< path + file time it was loaded from
     std::vector<std::shared_ptr<Material>> m_levelMaterials;
     std::shared_ptr<Texture> m_layerTable;                                     ///< splat layer parameters
     std::vector<float> m_layerTableData;
@@ -573,6 +711,26 @@ private:
     float m_sinceRebuild = 0.0f;
     float m_sinceCheck = 0.0f; ///< edit-state checks are throttled (they serialize the fields)
     uint64_t m_biomeAssetsGeneration = 0; ///< DataAssets::generation() the biome files were read at
+    std::shared_ptr<TerrainSectorCache> m_sectors; ///< cooked sector files (null: no cook cache)
+    jobs::Handle m_cookJob;                        ///< background sector cook
+    float m_sinceCookCheck = 0.0f;
+    uint64_t m_cookCheckedVersion = ~0ull;         ///< snapshot version the stale list is for
+    std::vector<glm::ivec2> m_staleSectors;        ///< of that snapshot, not yet cooked
+    std::set<std::pair<int, int>> m_cookDirty;     ///< sectors edits made stale (cooked whatever the cook scope)
+    bool m_cookScoped = false;                     ///< the stale list was cut to a WorldCookScope
+    std::vector<glm::ivec2> m_staleMaps;           ///< map sectors of that snapshot, not yet cooked
+    mutable std::shared_ptr<const TerrainMaps> m_maps;     ///< maps() of m_data (null until asked)
+    mutable std::shared_ptr<const TerrainData> m_mapsData; ///< the snapshot m_maps is for
+    mutable std::shared_ptr<const TerrainMaps> m_mapsPrevious; ///< the last snapshot's (global heights reused after edits)
+    mutable glm::vec4 m_mapsChanged{1e30f, 1e30f, -1e30f, -1e30f}; ///< area edited since m_mapsPrevious
+    mutable bool m_mapsUsed = false;               ///< something asked for maps: cook them too
+    // F1 > World maps
+    int m_guiMap = int(TerrainMap::Moisture);
+    bool m_guiWhole = false;
+    float m_guiAge = 1e9f;
+    std::shared_ptr<Texture> m_guiTexture;
+    jobs::Handle m_guiJob;                  ///< making the next picture
+    std::shared_ptr<ImagePixels> m_guiPixels; ///< its result
 };
 
 class TypeRegistry;

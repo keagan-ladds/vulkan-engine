@@ -315,8 +315,10 @@ settings files). Run it from there to check nothing still reads source assets.
 
 Use `mygame --cook` rather than the package's `vecook` when your prefabs use
 your own types (prefab icons are rendered with them). `--cook --check` lists
-assets whose cooked copies are missing or stale. More in 03-conventions.md
-("Packaging a release").
+assets whose cooked copies are missing or stale. Add `--world scenes/level.json`
+(once per level) to cook its terrain sectors too, so the shipped game reads
+them instead of generating the terrain (06-world.md, "Cooked sectors"). More
+in 03-conventions.md ("Packaging a release").
 
 ## 9. Upgrade the engine
 

@@ -98,7 +98,11 @@ void Editor::drawHierarchyNode(GameObject& o)
     if (!o.persistent) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.55f, 0.55f, 0.55f, 1.0f));
     else if (!o.activeSelf()) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.7f, 0.5f, 0.5f, 1.0f));
     ImGui::PushID(static_cast<int>(o.id() ^ (o.id() >> 32)));
+    // Prefab instances in blue (like the editors people know).
+    const bool instance = o.getComponent<PrefabInstance>() != nullptr;
+    if (instance) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.55f, 0.75f, 1.0f, 1.0f));
     const bool open = ImGui::TreeNodeEx("##node", flags, "%s", o.name().c_str());
+    if (instance) ImGui::PopStyleColor();
     if (!o.persistent || !o.activeSelf()) ImGui::PopStyleColor();
     if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) select(&o);
 
@@ -189,16 +193,11 @@ void Editor::drawCreateMenu()
             if (prefabs.empty()) ImGui::TextDisabled("No .prefab files in assets/ (Edit > Save as prefab)");
             for (const auto& path : prefabs) {
                 if (!ImGui::MenuItem(path.c_str())) continue;
-                if (const Json* pj = prefab::load(path)) {
-                    // A copy of the prefab's object, linked back to it, in front of the camera.
-                    const auto obj = pj->find("object");
-                    Json j = obj != pj->end() ? *obj : Json::object(); // (copied once: it's edited below)
+                if (prefab::load(path)) {
+                    // An instance (linked to the file: prefab edits reach it), in front of the camera.
                     const glm::vec3 p = placementPoint(*m_engine, view);
-                    j["position"] = {p.x, p.y, p.z};
-                    Json& comps = j["components"];
-                    if (!comps.is_array()) comps = Json::array();
-                    comps.push_back({{"type", "PrefabInstance"}, {"fields", {{"prefab", path}}}});
-                    createObject(j, nullptr, "Create " + std::filesystem::path(path).stem().string());
+                    createObject(Json{{"prefab", path}, {"position", {p.x, p.y, p.z}}}, nullptr,
+                                 "Create " + std::filesystem::path(path).stem().string());
                 }
             }
             ImGui::EndMenu();
@@ -262,6 +261,17 @@ void Editor::drawCreateMenu()
                                    {"fields", {{"spline", true}, {"width", 16.0f}, {"falloff", 1.0f}, {"foliage", true}, {"grass", false}}}},
                                   {{"type", "FoliageExclusion"},
                                    {"fields", {{"spline", true}, {"width", 8.0f}, {"falloff", 1.5f}, {"foliage", false}, {"grass", true}}}}}),
+                     20.0f);
+            }
+            if (ImGui::MenuItem("Two-track")) {
+                // A dirt two-track: two ruts (pick their material in the inspector), grass kept on the
+                // crown and verges, trees cleared 7 m wide, the road's biome painted lightly.
+                make("TerrainSpline", "Two-track",
+                     {{"width", 3.4f}, {"falloff", 4.0f}, {"smoothing", 20.0f}, {"biomeStrength", 0.3f}, {"tracks", 2}, {"uvLength", 3.0f}},
+                     Json::array({{{"type", "FoliageExclusion"},
+                                   {"fields", {{"spline", true}, {"width", 7.0f}, {"falloff", 1.0f}, {"foliage", true}, {"grass", false}}}},
+                                  {{"type", "FoliageExclusion"},
+                                   {"fields", {{"spline", true}, {"falloff", 0.12f}, {"foliage", false}, {"grass", true}, {"tracks", true}}}}}),
                      20.0f);
             }
             if (ImGui::MenuItem("Path")) {

@@ -5,6 +5,7 @@
 #include "ve/core/FileSystem.hpp"
 #include "ve/core/Log.hpp"
 #include "ve/scene/Ids.hpp"
+#include "ve/scene/Prefab.hpp"
 
 #include <glm/gtc/quaternion.hpp>
 
@@ -68,11 +69,30 @@ Json SceneSerializer::serializeComponent(const Component& c)
     return j;
 }
 
-Json SceneSerializer::serializeObject(const GameObject& o, bool worldTransform)
+Json SceneSerializer::serializeObject(const GameObject& o, bool worldTransform, bool expandPrefabRoot)
 {
     const TypeInfo* type = TypeRegistry::get().of(o);
     Json j;
     j["id"] = idToString(o.id());
+    if (o.prefabPart) j["pid"] = o.prefabPart;
+    // A prefab instance: the prefab's path, where it is, what it changes.
+    if (const auto* pi = expandPrefabRoot ? nullptr : o.getComponent<PrefabInstance>(); pi && !pi->isRemoved()) {
+        if (const Json* pj = prefab::load(pi->prefab)) {
+            const Transform& t = o.transform();
+            const glm::vec3 p = worldTransform ? t.position() : t.localPosition();
+            const glm::quat q = worldTransform ? t.rotation() : t.localRotation();
+            const glm::vec3 s = t.localScale();
+            j["prefab"] = pi->prefab;
+            j["position"] = {p.x, p.y, p.z};
+            j["rotation"] = {q.x, q.y, q.z, q.w};
+            j["scale"] = {s.x, s.y, s.z};
+            if (!pi->saveInGame) j["saveInGame"] = false;
+            Json ov = prefab::overridesOf((*pj)["object"], serializeObject(o, false, true));
+            if (!ov.empty()) j["overrides"] = std::move(ov);
+            return j;
+        }
+        // (The prefab can't be read: stored whole, so nothing is lost.)
+    }
     j["type"] = type ? type->name : std::string("GameObject");
     j["name"] = o.name();
     j["active"] = o.activeSelf();
@@ -105,10 +125,11 @@ Json SceneSerializer::serializeObject(const GameObject& o, bool worldTransform)
     return j;
 }
 
-Json SceneSerializer::serializeScene(const Scene& scene)
+Json SceneSerializer::serializeScene(const Scene& scene, bool forFile)
 {
     Json objects = Json::array();
     for (const auto& o : scene.objects()) {
+        if (forFile && scene.isStoredElsewhere(o->id())) continue; // (in a sector file)
         if (isPersistentRoot(*o)) objects.push_back(serializeObject(*o, o->transform().parent() != nullptr));
     }
     return Json{{"version", 1}, {"objects", std::move(objects)}};
@@ -130,6 +151,29 @@ void applyTransformAndBasics(GameObject& o, const Json& j)
 
 GameObject* SceneSerializer::createObject(Scene& scene, const Json& j, GameObject* parent, bool newIds)
 {
+    // A prefab instance (prefab + overrides): the prefab as it is now, with them.
+    if (auto pf = j.find("prefab"); pf != j.end() && pf->is_string()) {
+        const std::string path = pf->get<std::string>();
+        if (const Json* pj = prefab::load(path)) {
+            const uint64_t id = newIds ? 0 : idFromString(j.value("id", std::string()));
+            const glm::vec3 pos = detail::vecFromJson(member(j, "position"), glm::vec3(0.0f));
+            const glm::vec4 q = detail::vecFromJson(member(j, "rotation"), glm::vec4(0, 0, 0, 1));
+            const glm::vec3 scale = detail::vecFromJson(member(j, "scale"), glm::vec3(1.0f));
+            const Json& ov = member(j, "overrides");
+            GameObject* o = prefab::instantiateJson(scene, *pj, path, pos, glm::normalize(glm::quat(q.w, q.x, q.y, q.z)), parent, id,
+                                                    ov.is_object() ? &ov : nullptr, &scale);
+            if (o) {
+                o->prefabPart = j.value("pid", uint64_t(0));
+                if (auto* pi = o->getComponent<PrefabInstance>()) pi->saveInGame = j.value("saveInGame", true);
+                return o;
+            }
+        }
+        log::warn("Scene: prefab '{}' can't be loaded; '{}' is missing", path, j.value("id", std::string()));
+        GameObject* o = &scene.spawn("Missing prefab " + path);
+        o->persistent = false; // (not saved over the reference: fix the prefab and reload)
+        if (parent) o->setParent(parent, false);
+        return o;
+    }
     const std::string typeName = j.value("type", std::string("GameObject"));
     const TypeInfo* type = TypeRegistry::get().find(typeName);
     if (!type || !type->spawn) {
@@ -139,6 +183,7 @@ GameObject* SceneSerializer::createObject(Scene& scene, const Json& j, GameObjec
     }
     GameObject* o = type->spawn(scene);
     o->persistent = true;
+    o->prefabPart = j.value("pid", uint64_t(0));
     const uint64_t id = newIds ? 0 : idFromString(j.value("id", std::string()));
     o->setId(id != 0 && !scene.findById(id) ? id : newObjectId());
     if (parent) o->setParent(parent, false);
@@ -161,6 +206,13 @@ GameObject* SceneSerializer::createObject(Scene& scene, const Json& j, GameObjec
     }
     if (auto it = j.find("children"); it != j.end() && it->is_array()) {
         for (const Json& cj : *it) createObject(scene, cj, o, newIds);
+    }
+    // An instance stored whole by an older version: its parts get their pids
+    // from the prefab (same structure), so it saves as prefab + overrides.
+    if (o->getComponent<PrefabInstance>() && !j.contains("pid")) {
+        bool hasParts = false;
+        for (Transform* c : o->transform().children()) hasParts |= c->gameObject().prefabPart != 0;
+        if (!hasParts) prefab::adoptParts(*o);
     }
     return o;
 }
@@ -223,7 +275,7 @@ bool SceneSerializer::save(const Scene& scene, const std::filesystem::path& path
         log::error("Scene: can't write {}", file.string());
         return false;
     }
-    out << serializeScene(scene).dump(2) << '\n';
+    out << serializeScene(scene, true).dump(2) << '\n';
     s_lastPath = path;
     log::info("Scene saved: {}", file.string());
     return true;

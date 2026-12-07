@@ -23,12 +23,16 @@
 #include "Props.hpp"
 #include "SavannaLayout.hpp"
 #include "Stress.hpp"
+#include "StreamTest.hpp"
 #include "Vegetation.hpp"
 
 #include <ve/app/CookTool.hpp>
 #include <ve/debug/Debug.hpp>
 #include <ve/editor/Editor.hpp>
+#include <ve/assets/AssetManager.hpp>
 #include <ve/world/Terrain.hpp>
+#include <ve/world/Vegetation.hpp>
+#include <ve/world/WorldStreamer.hpp>
 
 #include <random>
 #include <ve/scene/MeshComponents.hpp>
@@ -53,8 +57,10 @@
 #include <glm/gtc/constants.hpp>
 
 #include <cstdio>
+#include <chrono>
 #include <cstdlib>
 #include <exception>
+#include <filesystem>
 #include <functional>
 #include <iostream>
 #include <string>
@@ -231,6 +237,195 @@ private:
     int m_state = 0;
 };
 
+// SAVANNA_TOUR=<folder> test hook (big worlds: SAVANNA_SCENE=scenes/bigworld.json):
+// flies the photo camera to a few views spread over the terrain, waits at each
+// until the terrain and foliage around it have streamed in, saves a screenshot
+// and logs what streaming did (cooked vs generated, times), then quits.
+class WorldTour : public ve::GameObject {
+public:
+    WorldTour(vfx::PhotoMode& pm, std::string folder) : GameObject("WorldTour"), m_pm(pm), m_folder(std::move(folder))
+    {
+        runInEditor = true;
+    }
+    void update(float) override
+    {
+        m_t += time().unscaledDeltaTime;
+        const ve::Terrain* terrain = ve::Terrain::find(scene());
+        if (!terrain || engine().loading()) return;
+        if (m_view < 0) {
+            if (m_t < 2.0f) return;
+            // SAVANNA_TOUR_HIDE=foliage,grass,water: remove those (what draws what?).
+            const std::string hide(ve::env::get("SAVANNA_TOUR_HIDE").value_or(""));
+            if (hide.find("foliage") != std::string::npos)
+                scene().forEachActive<ve::Foliage>([](ve::Foliage& f) { f.destroy(); }); // (its system and instances go with it)
+            if (hide.find("grass") != std::string::npos)
+                scene().forEachActive<ve::GrassLayer>([](ve::GrassLayer& g) { g.destroy(); });
+            if (hide.find("water") != std::string::npos)
+                if (ve::GameObject* w = scene().find("Water")) w->setActive(false);
+            logStats("after loading");
+            // SAVANNA_TOUR_MAPS=1: pictures of the environmental maps over the whole terrain.
+            if (ve::env::flag("SAVANNA_TOUR_MAPS")) {
+                const auto t0 = std::chrono::steady_clock::now();
+                const auto maps = terrain->maps();
+                const auto d = terrain->data();
+                for (int m = 0; m < int(ve::TerrainMap::Count); ++m) {
+                    const auto map = ve::TerrainMap(m);
+                    ve::savePng(m_folder + "/map_" + ve::terrainMapName(map) + ".png", maps->image(map, glm::vec4(d->origin, d->boundsMax()), 1024));
+                }
+                // Where two layers grow over the moisture map, 1.2 km around the
+                // first view's target (SAVANNA_TOUR_AT moves it): fever trees
+                // red, acacias yellow (their rules: wet ground / dry ground).
+                if (auto* f = scene().findFirst<ve::Foliage>(); f && f->system()) {
+                    const View& v = views().front();
+                    const glm::vec2 c = v.target * (0.5f * terrain->size);
+                    const glm::vec4 area(c.x - 600.0f, c.y - 600.0f, c.x + 600.0f, c.y + 600.0f);
+                    ve::ImagePixels img = maps->image(ve::TerrainMap::Moisture, area, 800);
+                    auto plot = [&](const char* layerName, glm::u8vec3 colour) {
+                        const int layer = f->layerIndex(layerName);
+                        if (layer < 0) return 0;
+                        int count = 0;
+                        for (const glm::vec3& p : f->system()->query(uint32_t(layer), c, 600.0f)) {
+                            const int x = int((p.x - area.x) / (area.z - area.x) * float(img.width));
+                            const int y = int((area.w - p.z) / (area.w - area.y) * float(img.height));
+                            for (int dy = -1; dy <= 1; ++dy)
+                                for (int dx = -1; dx <= 1; ++dx) {
+                                    const int px = x + dx, py = y + dy;
+                                    if (px < 0 || py < 0 || px >= img.width || py >= img.height) continue;
+                                    uint8_t* q = &img.rgba[(size_t(py) * size_t(img.width) + size_t(px)) * 4];
+                                    q[0] = colour.r;
+                                    q[1] = colour.g;
+                                    q[2] = colour.b;
+                                }
+                            ++count;
+                        }
+                        return count;
+                    };
+                    const int acacias = plot("Acacias", {240, 200, 40}), fever = plot("Fever trees", {230, 40, 40});
+                    ve::savePng(m_folder + "/map_moisture_trees.png", img);
+                    ve::log::info("[tour] moisture with trees: {} acacias, {} fever trees within 600 m", acacias, fever);
+                }
+                ve::log::info("[tour] environment maps written ({:.0f} ms, global pass {})",
+                              std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(),
+                              maps->globalCooked() ? "cooked" : "computed");
+            }
+            m_pm.enter();
+            next();
+            return;
+        }
+        if (ve::Camera* cam = scene().mainCamera()) cam->farPlane = 14000.0f; // (kilometres of view)
+        auto* foliage = scene().findFirst<ve::Foliage>();
+        const ve::FoliageSystem* sys = foliage ? foliage->system() : nullptr;
+        const bool settled = terrain->loadProgress() >= 0.999f && (!sys || (sys->stats().pending == 0 && sys->stats().farPending == 0));
+        if (m_state == 0 && ((settled && m_t > 2.5f) || m_t > 60.0f)) {
+            if (!settled)
+                ve::log::warn("[tour] {}: still streaming after 60 s (terrain {:.3f}, foliage cells pending {})", views()[size_t(m_view)].name,
+                              terrain->loadProgress(), sys ? sys->stats().pending : 0u);
+            m_settleSeconds = m_t;
+            // A plain photo-mode capture: the view without the UI.
+            m_previous = m_pm.lastPhoto();
+            m_pm.outputDirectory = m_folder;
+            m_pm.samples = 1;
+            m_pm.resolution = 0;
+            m_pm.maxQuality = false;
+            m_pm.takePhoto();
+            m_state = 1;
+        } else if (m_state == 1 && m_pm.lastPhoto() != m_previous && std::filesystem::exists(m_pm.lastPhoto())) {
+            std::error_code ec;
+            std::filesystem::rename(m_pm.lastPhoto(), m_folder + "/" + std::to_string(m_view + 1) + "_" + views()[size_t(m_view)].name + ".png", ec);
+            logStats(std::string(views()[size_t(m_view)].name) + " (settled in " + std::to_string(m_settleSeconds).substr(0, 4) + " s)");
+            m_t = 0.0f;
+            m_state = 2;
+        } else if (m_state == 2 && m_t > 1.1f) { // (photo file names have 1 s resolution)
+            next();
+        }
+    }
+
+private:
+    struct View {
+        const char* name;
+        glm::vec2 eye;    ///< x, z as fractions of the terrain's half size
+        float above;      ///< metres above the ground there
+        glm::vec2 target; ///< x, z as fractions
+        float targetAbove;
+    };
+    static const std::vector<View>& views()
+    {
+        // SAVANNA_TOUR_AT=ex,ez,above,tx,tz: one view of your own instead (fractions of the half size, metres above ground).
+        if (const auto at = ve::env::get("SAVANNA_TOUR_AT")) {
+            static std::vector<View> custom;
+            if (custom.empty()) {
+                View c{"custom", {}, 0.0f, {}, 0.0f};
+                std::sscanf(std::string(*at).c_str(), "%f,%f,%f,%f,%f", &c.eye.x, &c.eye.y, &c.above, &c.target.x, &c.target.y);
+                custom.push_back(c);
+            }
+            return custom;
+        }
+        static const std::vector<View> v = {
+            {"overview", {-0.62f, 0.62f}, 1500.0f, {0.05f, -0.05f}, 0.0f},
+            {"mountains", {0.42f, 0.05f}, 80.0f, {0.95f, 0.25f}, 250.0f},
+            {"river_valley", {-0.10f, 0.22f}, 120.0f, {0.25f, 0.62f}, 0.0f},
+            {"jungle_edge", {-0.20f, 0.15f}, 6.0f, {-0.33f, 0.12f}, 4.0f},
+            {"savanna_plain", {0.05f, 0.08f}, 2.2f, {0.25f, -0.05f}, 2.0f},
+            {"desert_from_above", {0.22f, 0.05f}, 260.0f, {0.31f, -0.09f}, 0.0f},
+        };
+        return v;
+    }
+    void next()
+    {
+        ++m_view;
+        // SAVANNA_TOUR_VIEWS=1,4: only those views (1-based).
+        if (const auto only = ve::env::get("SAVANNA_TOUR_VIEWS"))
+            while (m_view < int(views().size()) && ("," + std::string(*only) + ",").find("," + std::to_string(m_view + 1) + ",") == std::string::npos)
+                ++m_view;
+        m_state = 0;
+        m_t = 0.0f;
+        if (m_view >= int(views().size())) {
+            m_pm.exit();
+            engine().quit();
+            return;
+        }
+        const ve::Terrain& t = *ve::Terrain::find(scene());
+        const float half = 0.5f * t.size;
+        const View& v = views()[size_t(m_view)];
+        const glm::vec2 e = v.eye * half, g = v.target * half;
+        const glm::vec3 eye(e.x, t.height(e.x, e.y) + v.above, e.y);
+        const glm::vec3 target(g.x, t.height(g.x, g.y) + v.targetAbove, g.y);
+        const glm::vec3 d = target - eye;
+        m_pm.setView(eye, glm::degrees(ve::math::yawOf(d)), glm::degrees(ve::math::pitchOf(d)));
+    }
+    void logStats(const std::string& what)
+    {
+        const ve::Terrain* t = ve::Terrain::find(scene());
+        const ve::Terrain::CookStatus c = t->cookStatus();
+        std::string line = "[tour] " + what + ": terrain " + std::to_string(int(t->size)) + " m, sectors " + std::to_string(c.current) + "/" +
+                           std::to_string(c.sectors) + " cooked, tiles read " + std::to_string(c.tilesFromCooked) + " / generated " +
+                           std::to_string(c.tilesGenerated);
+        if (auto* f = scene().findFirst<ve::Foliage>())
+            if (const ve::FoliageSystem* sys = f->system()) {
+                const ve::FoliageStats& st = sys->stats();
+                line += "; foliage " + std::to_string(st.instances) + " instances in " + std::to_string(st.cells) + " cells, loaded " +
+                        std::to_string(st.cellsFromCooked) + " cooked / " + std::to_string(st.cellsGenerated) + " placed live, " +
+                        std::to_string(st.generateMs).substr(0, 5) + " ms per cell";
+                if (st.farSectors) line += ", far lists " + std::to_string(st.farInstances) + " instances in " + std::to_string(st.farSectors) + " sectors";
+            }
+        if (const auto* w = ve::WorldStreamer::find(scene())) {
+            const ve::WorldStreamerStats& st = w->stats();
+            line += "; streamed objects " + std::to_string(st.loaded) + " loaded / " + std::to_string(st.unloaded) + " out";
+        }
+        if (t->mapsInUse()) {
+            const auto maps = t->maps();
+            line += "; maps: sectors " + std::to_string(maps->sectorsRead()) + " read / " + std::to_string(maps->sectorsComputed()) +
+                    " computed, global " + (maps->globalCooked() ? "cooked" : "computed");
+        }
+        line += "; frame " + std::to_string(time().unscaledDeltaTime * 1000.0f).substr(0, 5) + " ms";
+        ve::log::info("{}", line);
+    }
+    vfx::PhotoMode& m_pm;
+    std::string m_folder, m_previous;
+    float m_t = 0.0f, m_settleSeconds = 0.0f;
+    int m_view = -1, m_state = 0;
+};
+
 // The loading screen's label while the level builds (first load and reloads).
 constexpr const char* kLevelStep = "Loading the savanna";
 
@@ -243,6 +438,8 @@ void buildEffects(ve::Engine& engine)
     fx.fog->density = 0.005f;
     fx.fog->heightFalloff = 0.06f;
     fx.bloom->intensity = 0.05f;
+    // SAVANNA_TEMPORAL=0: clouds and fog without accumulation over frames (all their steps every frame; comparisons).
+    if (!ve::env::flag("SAVANNA_TEMPORAL", true)) fx.atmosphere->temporalClouds = fx.fog->temporal = false;
     // Optional screen-space passes (toggle each in the F1 render-pass list).
     // SAVANNA_SSFX=0 starts with SSGI/SSR off (SAVANNA_SSGI=0 / SAVANNA_SSR=0 for one); SAVANNA_DOF=1 starts with depth of field on.
     const bool ssfx = ve::env::flag("SAVANNA_SSFX", true);
@@ -442,6 +639,7 @@ void setUpLevel(ve::Engine& engine, const std::vector<ve::GameObject*>& level)
         }
     }
     r.settings().temporalAA = ve::env::flag("SAVANNA_TAA", r.settings().temporalAA); // SAVANNA_TAA=0 turns it off
+    if (ve::env::get("SAVANNA_STREAMTEST")) scene.spawn<StreamTest>(); // world streaming (StreamTest.hpp)
     if (ve::env::get("SAVANNA_AUTOTEST")) {
         // SAVANNA_AUTOTEST=<step>: start at that step (e.g. 23 = navigation only).
         if (const int step = ve::env::integer("SAVANNA_AUTOTEST", 1); step > 1) AutoTest::startAt(step);
@@ -454,12 +652,16 @@ void setUpLevel(ve::Engine& engine, const std::vector<ve::GameObject*>& level)
         std::sscanf(std::string(*p).c_str(), "%d,%d,%f", &samples, &res, &aperture);
         scene.spawn<PhotoShot>(photoMode, samples, res, aperture);
     }
+    if (const auto tour = ve::env::get("SAVANNA_TOUR")) {
+        std::filesystem::create_directories(std::string(*tour));
+        scene.spawn<WorldTour>(photoMode, std::string(*tour));
+    }
     // The title screen (MainMenu.hpp): a sunset over the savanna with the menu,
     // when the game is played (not tests / tools), and only before the first
     // game of the run; SAVANNA_MENU=1 forces it (screenshots).
     // (set at all: these carry values, e.g. SAVANNA_AUTOTEST=23, SAVANNA_NET=host)
     const bool tools = ve::env::get("SAVANNA_AUTOTEST") || ve::env::flag("SAVANNA_EDITOR") || ve::env::get("SAVANNA_EDITORTEST") ||
-                       ve::env::get("SAVANNA_PHOTO") || ve::env::get("VE_BENCH") || ve::env::get("SAVANNA_POSE") ||
+                       ve::env::get("SAVANNA_PHOTO") || ve::env::get("SAVANNA_TOUR") || ve::env::get("SAVANNA_STREAMTEST") || ve::env::get("VE_BENCH") || ve::env::get("SAVANNA_POSE") ||
                        ve::env::get("SAVANNA_NET");
     scene.spawn<MainMenu>(ve::env::flag("SAVANNA_MENU") || (!tools && !MainMenu::s_played));
     if (const auto f = ve::env::get("SAVANNA_POSE")) {
@@ -524,6 +726,7 @@ int main(int argc, char** argv)
     // `savanna --cook [vecook options]`: cook / check / package with this
     // game's types registered (prefab icons of game objects need them).
     if (argc > 1 && std::string(argv[1]) == "--cook") {
+        savanna::registerPropMeshes(); // (--world: the level's foliage layers use these meshes)
         argv[1] = argv[0];
         return ve::cookToolMain(argc - 1, argv + 1);
     }

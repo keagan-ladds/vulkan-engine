@@ -4,3 +4,4 @@ build-*/
 compile_commands.json
 imgui.ini
 __pycache__/
+sandbox/assets/terrain/bigworld.r16

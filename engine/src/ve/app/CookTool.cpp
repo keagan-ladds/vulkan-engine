@@ -13,6 +13,10 @@
 //       --loose                 ...as plain folders (assets/, cooked/, shaders/) instead
 //       --game <name>           which executable (default: the only one next to vecook)
 //       --level <n>             zstd level for the archive (default 9; 0 = store)
+//   vecook --world <scene>      also cook that scene's world: terrain sectors, the
+//                               foliage on them, environment maps, grass masks
+//                               (repeatable; cooked/world/; --force: all; navmesh tiles
+//                               are kept as the game builds them)
 //   vecook --out <dir> <assets folder>...
 //
 // The same from the game's own executable (`<game> --cook [options]`, calling
@@ -41,13 +45,17 @@
 //     segments; no '/' = matched against the file name; a trailing '/' = a folder.
 // plus the compiled shaders (build/bin/shaders/*.spv) and data the engine
 // generated into the cache (cooked/generated/: e.g. the cloud noise, written
-// by the first run of the game).
+// by the first run of the game) and cooked terrain sectors (cooked/world/).
 // =============================================================================
 
 #include "ve/app/CookTool.hpp"
 
 #include <ve/assets/Cookers.hpp>
 #include <ve/core/Engine.hpp>
+#include <ve/scene/Scene.hpp>
+#include <ve/scene/SceneSerializer.hpp>
+#include <ve/world/Terrain.hpp>
+#include <ve/world/Vegetation.hpp>
 #include <ve/core/Jobs.hpp>
 #include <ve/core/Pack.hpp>
 #include <ve/core/Window.hpp>
@@ -74,6 +82,7 @@ void usage()
 {
     std::puts("usage: vecook [--out <cache dir>] [--force] [--check] [--clean] [--quiet] [assets folder...]\n"
               "       vecook --package <release dir> [--loose] [--game <executable>] [--level <0-19>] [...]\n"
+              "       vecook --world <scene> [...]   also cook that scene's terrain, foliage, maps and grass (cooked/world/)\n"
               "Cooks every cookable file under the asset folders into the cook cache (images -> BC4 / BC5 / BC7 KTX2,\n"
               "WAV / FLAC -> Ogg Vorbis, glTF -> .vemodel with LODs / impostors; settings: <file>.texture / .audio / .model). --package then writes a release folder:\n"
               "the game's executable and data.vepak (or, with --loose, assets/ cooked/ shaders/). See the header of\n"
@@ -183,6 +192,7 @@ int cookToolMain(int argc, char** argv)
     ve::Engine::registerTypes();
     fs::path out, packageDir;
     std::vector<fs::path> roots;
+    std::vector<std::string> worlds; // scenes whose terrain sectors to cook (--world)
     std::string game;
     bool force = false, check = false, clean = false, quiet = false, loose = false;
     int level = 9;
@@ -192,6 +202,7 @@ int cookToolMain(int argc, char** argv)
         else if (a == "--package" && i + 1 < argc) packageDir = argv[++i];
         else if (a == "--game" && i + 1 < argc) game = argv[++i];
         else if (a == "--level" && i + 1 < argc) level = std::clamp(std::atoi(argv[++i]), 0, 19);
+        else if (a == "--world" && i + 1 < argc) worlds.emplace_back(argv[++i]);
         else if (a == "--loose") loose = true;
         else if (a == "--force") force = true;
         else if (a == "--check") check = true;
@@ -284,7 +295,7 @@ int cookToolMain(int argc, char** argv)
         std::error_code ec;
         for (auto it = fs::recursive_directory_iterator(out, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
         {
-            if (it->is_directory() && it->path() == out / "generated") { // engine-made data, not cooked from an asset
+            if (it->is_directory() && (it->path() == out / "generated" || it->path() == out / "world")) { // engine-made data, not cooked from an asset
                 it.disable_recursion_pending();
                 continue;
             }
@@ -328,9 +339,11 @@ int cookToolMain(int argc, char** argv)
         if (!quiet) std::printf("  %-48s %s %8s %6.0f ms\n", a.name.c_str(), r.summary.c_str(), human(r.bytes).c_str(), ms);
     };
     ve::jobs::parallelFor(cpuTodo.size(), [&](size_t k) { cookOne(assets[cpuTodo[k]]); });
-    if (!gpuTodo.empty()) {
+    std::unique_ptr<ve::Engine> engine;
+    auto startEngine = [&](const char* forWhat) {
         // A headless engine for the renderer, reading the same asset folders and
         // cook cache (textures and materials the models use resolve as in the game).
+        if (engine) return true;
         ve::EngineConfig config;
         config.title = "vecook";
         config.width = 64;
@@ -342,18 +355,114 @@ int cookToolMain(int argc, char** argv)
         config.cookOnDemand = false; // textures were cooked above; nothing else to cook in the background
         config.cookCache = out;
         config.assetPaths = roots;
-        std::unique_ptr<ve::Engine> engine;
         try {
             engine = std::make_unique<ve::Engine>(config);
         } catch (const std::exception& e) {
             std::fprintf(stderr,
-                         "vecook: can't start the renderer for %zu model(s) with LODs / impostors: %s\n"
+                         "vecook: can't start the engine for %s: %s\n"
                          "  (it needs a Vulkan device and a display, like the game: on a Linux server run vecook under xvfb-run -a)\n",
-                         gpuTodo.size(), e.what());
+                         forWhat, e.what());
+            return false;
+        }
+        return true;
+    };
+    if (!gpuTodo.empty()) {
+        const std::string what = std::to_string(gpuTodo.size()) + " model(s) with LODs / impostors";
+        if (startEngine(what.c_str())) {
+            for (size_t i : gpuTodo) cookOne(assets[i]);
+        } else {
             failed += int(gpuTodo.size());
         }
-        if (engine)
-            for (size_t i : gpuTodo) cookOne(assets[i]);
+    }
+    // Terrain sectors of the --world scenes (ve/world/TerrainCook.hpp): the
+    // scene is loaded on the headless engine and each terrain cooks its stale sectors.
+    for (const std::string& world : worlds) {
+        if (!startEngine(("the world " + world).c_str())) {
+            ++failed;
+            break;
+        }
+        ve::Scene& scene = engine->scene();
+        scene.clear();
+        try {
+            ve::SceneSerializer::load(scene, world);
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "  FAILED %s: %s\n", world.c_str(), e.what());
+            ++failed;
+            continue;
+        }
+        int terrains = 0;
+        scene.forEachActive<ve::Terrain>([&](ve::Terrain& t) {
+            ++terrains;
+            const auto c0 = std::chrono::steady_clock::now();
+            std::string error;
+            const int cooked = t.cookSectors(force, &error);
+            const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - c0).count();
+            if (cooked < 0) {
+                std::fprintf(stderr, "  FAILED %s terrain '%s': %s\n", world.c_str(), t.name().c_str(), error.c_str());
+                ++failed;
+                return;
+            }
+            const ve::Terrain::CookStatus st = t.cookStatus();
+            std::printf("  %s terrain '%s': cooked %d of %d sectors (%d current) %6.0f ms -> %s\n", world.c_str(), t.name().c_str(), cooked,
+                        st.sectors, st.current, ms, st.folder.string().c_str());
+        });
+        if (terrains == 0) std::printf("  %s: no terrain\n", world.c_str());
+        // Foliage over the (now cooked) terrain: its systems are built when the
+        // scene starts (BiomeVegetation spawns its own a frame later), so run a few updates.
+        for (int i = 0; i < 8; ++i) {
+            scene.startPending();
+            scene.update(1.0f / 30.0f);
+        }
+        scene.forEachActive<ve::Foliage>([&](ve::Foliage& f) {
+            ve::FoliageSystem* sys = f.system();
+            if (!sys) {
+                std::printf("  %s foliage '%s': no layers built (nothing to cook)\n", world.c_str(), f.name().c_str());
+                return;
+            }
+            const auto c0 = std::chrono::steady_clock::now();
+            std::string error;
+            const int cooked = sys->cookSectors(force, &error);
+            const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - c0).count();
+            const glm::ivec4 r = sys->sectorRange();
+            if (cooked < 0) {
+                std::fprintf(stderr, "  FAILED %s foliage '%s': %s\n", world.c_str(), f.name().c_str(), error.c_str());
+                ++failed;
+                return;
+            }
+            std::printf("  %s foliage '%s': cooked %d of %d sectors, %u layers %6.0f ms\n", world.c_str(), f.name().c_str(), cooked,
+                        (r.z - r.x + 1) * (r.w - r.y + 1), sys->layerCount(), ms);
+        });
+        // Environmental maps: cooked once something (foliage / grass rules) asked for them.
+        scene.forEachActive<ve::Terrain>([&](ve::Terrain& t) {
+            if (!t.mapsInUse()) return;
+            const auto c0 = std::chrono::steady_clock::now();
+            std::string error;
+            if (t.cookSectors(force, &error) < 0) {
+                std::fprintf(stderr, "  FAILED %s terrain '%s' maps: %s\n", world.c_str(), t.name().c_str(), error.c_str());
+                ++failed;
+                return;
+            }
+            const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - c0).count();
+            const auto maps = t.maps();
+            const glm::ivec2 n = maps->sectorCount();
+            int current = 0;
+            for (int z = 0; z < n.y; ++z)
+                for (int x = 0; x < n.x; ++x) current += maps->sectorCurrent(x, z) ? 1 : 0;
+            std::printf("  %s terrain '%s': environment maps %d of %d sectors current %6.0f ms\n", world.c_str(), t.name().c_str(), current,
+                        n.x * n.y, ms);
+        });
+        // Grass masks last: they read the maps (if their rules do), cooked just above.
+        scene.forEachActive<ve::GrassLayer>([&](ve::GrassLayer& g) {
+            const auto c0 = std::chrono::steady_clock::now();
+            std::string error;
+            const int cooked = g.cookSectors(force, &error);
+            const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - c0).count();
+            if (cooked < 0) {
+                std::printf("  %s grass '%s': not cooked (%s)\n", world.c_str(), g.name().c_str(), error.c_str());
+                return;
+            }
+            std::printf("  %s grass '%s': cooked %d mask sectors %6.0f ms\n", world.c_str(), g.name().c_str(), cooked, ms);
+        });
     }
     if (clean) {
         for (const fs::path& o : orphans) {
@@ -397,10 +506,12 @@ int cookToolMain(int argc, char** argv)
         } else if (!madeInto.count(a.source.lexically_normal())) ship.push_back({"assets/" + a.name, a.source});
     }
     std::error_code ec;
-    for (auto it = fs::recursive_directory_iterator(out / "generated", ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
-        if (it->is_regular_file() && !it->path().filename().string().ends_with(".tmp"))
-            ship.push_back({"cooked/" + fs::relative(it->path(), out).generic_string(), it->path()});
-    ec.clear(); // (no generated/ folder is fine)
+    for (const char* made : {"generated", "world"}) { // engine-made data: generated assets, cooked terrain sectors
+        for (auto it = fs::recursive_directory_iterator(out / made, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
+            if (it->is_regular_file() && !it->path().filename().string().ends_with(".tmp"))
+                ship.push_back({"cooked/" + fs::relative(it->path(), out).generic_string(), it->path()});
+        ec.clear(); // (no such folder is fine)
+    }
     for (const auto& e : fs::directory_iterator(exeDir / "shaders", ec))
         if (e.is_regular_file() && e.path().extension() == ".spv") ship.push_back({"shaders/" + e.path().filename().string(), e.path()});
     std::sort(ship.begin(), ship.end(), [](const Ship& a, const Ship& b) { return a.name < b.name; });

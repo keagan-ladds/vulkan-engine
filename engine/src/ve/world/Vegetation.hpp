@@ -28,6 +28,8 @@
 
 #include "ve/physics/Physics.hpp"
 #include "ve/render/Instancing.hpp"
+#include "ve/world/GrassCook.hpp"
+#include "ve/world/TerrainMaps.hpp"
 #include "ve/scene/GameObject.hpp"
 #include "ve/scene/ObjectRef.hpp"
 #include "ve/scene/SaveGame.hpp"
@@ -48,6 +50,7 @@ class GrassPass;
 class Renderer;
 class Terrain;
 class TerrainData;
+class TerrainMaps;
 
 /// Ready-to-draw meshes of one kind of prop.
 struct FoliageMeshes {
@@ -99,6 +102,56 @@ public:
     float falloff = 1.0f;          ///< grass thins out over this distance
     bool foliage = true;           ///< Keeps foliage out.
     bool grass = true;             ///< Keeps grass out.
+    /// spline, on a TerrainSpline with `tracks`: clear only its wheel tracks
+    /// (ruts, with the same ragged edges as its rut meshes) instead of the
+    /// whole corridor; grass stays on the crown between them and the verges.
+    /// `width` is unused then (the road's trackWidth is).
+    bool tracks = false;
+
+    FoliageExclusionShape shape() const; ///< in the world, now
+};
+
+/// Hand edits on a Foliage's rules (docs/08-world-streaming.md, phase 7):
+/// placed instances taken out, and instances placed by hand. A Foliage reads
+/// every FoliageEdits in the scene (the editor's Foliage tools write the one
+/// on the Foliage object). Layers are named (FoliageType object names), so
+/// reordering layers keeps the edits; an edit naming no layer is ignored.
+/// Unlike chopping (a save game's state), these are part of the level.
+class FoliageEdits : public Component {
+public:
+    /// Placed instances taken out: "Layer@gx,gz" (their id's grid square).
+    std::vector<std::string> removed;
+    /// One instance placed by hand (FoliageAddition with a layer name).
+    struct Added {
+        std::string layer;         ///< FoliageType object name.
+        glm::vec2 position{0.0f};  ///< World x, z (it stands on the ground).
+        float yaw = 0.0f;          ///< Radians about Y.
+        float scale = 1.0f;        ///< Uniform scale.
+        int variant = 0;           ///< Mesh variant (wraps).
+        bool operator==(const Added&) const = default; ///< Same addition.
+    };
+    std::vector<Added> added; ///< Instances placed by hand.
+    /// "Layer@gx,gz" for a placed instance's id (`layer` = its layer's name).
+    static std::string removedKey(const std::string& layer, FoliageInstanceId id) { return layer + "@" + std::to_string(id.gx) + "," + std::to_string(id.gz); }
+};
+
+/// A rule override by hand (docs/08-world-streaming.md, phase 7): inside a
+/// circle, a box or a corridor along this object's Spline (like
+/// FoliageExclusion), some layers grow thinner or denser: a clearing in a
+/// forest, a grove on the plain. Changes placement: the cooked sectors it
+/// reaches go stale and recook.
+class FoliageArea : public Component {
+public:
+    bool box = false;              ///< false: a circle of `radius`
+    bool spline = false;           ///< A corridor along the Spline on this object (`width` wide) instead.
+    float width = 20.0f;           ///< spline: full width of the corridor (m).
+    float radius = 30.0f;          ///< Circle radius (m).
+    glm::vec2 size{60.0f, 60.0f};  ///< box: full extents along the object's local x and z
+    glm::vec2 offset{0.0f};        ///< box / circle centre in the object's local x, z
+    float falloff = 10.0f;         ///< Metres outside the shape over which the factors fade back to 1.
+    /// "Layer:factor, ...": 1 = unchanged, 0 = none, 0.3 = thinned to 30 %,
+    /// 2 = up to twice the rules' keep chance (layer = FoliageType object name).
+    std::string layers = "Acacias:0.3";
 
     FoliageExclusionShape shape() const; ///< in the world, now
 };
@@ -134,6 +187,10 @@ public:
     std::string biomes;          ///< "Savannah:1, Swamp:0.2" (empty = everywhere)
     float biomeThreshold = 0.0f; ///< 0 = density is a probability; >0 = all-or-nothing at this density
     std::string avoid;           ///< "Acacias:2.5, Rocks:1" (earlier layers of the same Foliage)
+    /// Environmental-map rules (TerrainMapRule): "moisture:0.5..1, shade:0..0.4,
+    /// waterDistance:0..80~20" keeps candidates where each map is in range
+    /// (fading out over ~ the soft width). Empty = no map rules.
+    std::string environment;
 
     // ---- Interaction (FoliageSystem::setState, FoliageLink) ----
     /// Extra looks: "Stump = acacia stump; Picked = models/bush_picked.glb"
@@ -167,6 +224,8 @@ public:
     /// Save games: every instance whose state changed (chopped trees, picked bushes).
     void saveState(Json& out) const override;
     void loadState(const Json& in) override;
+    /// Changes when an instance's state does (see Saveable::saveRevision).
+    uint64_t saveRevision() const override;
     void start() override;
     void update(float dt) override;
     /// The layers' names, in FoliageSystem layer order (index = layer).
@@ -184,6 +243,9 @@ public:
 
     /// Rebuilds next frame (after changing fields from code).
     void markDirty() { m_dirty = true; }
+    /// Applies the scene's FoliageEdits / FoliageArea changes now (otherwise
+    /// they're picked up within a quarter second). No-op before the first build.
+    void applyEditsNow();
     FoliageSystem* system() const { return m_system.get(scene()); } ///< null before the first build
     /// Layer index of a FoliageType by its object's name (for FoliageSystem::query), -1 if none.
     int layerIndex(const std::string& name) const;
@@ -193,21 +255,32 @@ private:
         std::vector<std::pair<int, float>> weights;
         float threshold = 0.0f;
         std::string layer; ///< its name (sub-biomes' per-layer factors)
+        std::vector<TerrainMapRule> environment; ///< map rules (FoliageType::environment)
     };
     std::string state() const; ///< what needs a rebuild (exclusions are handled incrementally)
     void rebuild();
     bool buildNextMeshes(); ///< while loading: one layer's meshes per frame (true = more to do)
     void refresh(glm::vec4 area); ///< terrain brush edits: re-place around `area` only
     FoliageWorld makeWorld(const std::shared_ptr<const TerrainData>& td) const;
-    static std::function<float(const FoliageSample&)> makeDensity(const std::shared_ptr<const TerrainData>& td, const LayerDensity& d);
+    /// Cooked cells over this terrain snapshot (layer hashes from m_layerHashes).
+    FoliageCooking makeCooking(const std::shared_ptr<const TerrainData>& td) const;
+    std::vector<uint64_t> m_layerHashes; ///< per system layer: its FoliageType's placement fields, hashed
+    mutable std::shared_ptr<FoliageCellCache> m_cellCache; ///< this object's cooked cells (kept across rebuilds)
+    static std::function<float(const FoliageSample&)> makeDensity(const std::shared_ptr<const TerrainData>& td,
+                                                                 const std::shared_ptr<const TerrainMaps>& maps, const LayerDensity& d);
+    bool m_usesMaps = false; ///< some layer has map rules (the maps are made, and in the cooking stamps)
 
     ObjectRef<FoliageSystem> m_system; ///< a hidden child (the editor could still delete it)
     std::vector<std::pair<uint64_t, uint32_t>> m_pendingOverrides; ///< loaded before the system existed
     bool m_hasPendingOverrides = false;
+    uint64_t m_systemBuilds = 0; ///< saveRevision: systems built so far
     std::vector<std::string> m_layerNames;
     std::vector<LayerDensity> m_densities; ///< per system layer
     std::string m_state;
     std::vector<FoliageExclusionShape> m_exclusions; ///< as last applied
+    std::vector<FoliageDensityArea> m_areas;          ///< as last applied
+    std::string m_edits;                              ///< the FoliageEdits as last applied (serialized)
+    void applyAreasAndEdits(FoliageSystem& system, bool force); ///< FoliageArea / FoliageEdits in the scene -> the system
     uint64_t m_terrainVersion = 0;
     ObjectRef<const Terrain> m_terrain; ///< built against (compared by id: it may be deleted)
     bool m_dirty = true;
@@ -248,6 +321,8 @@ public:
     // ---- Where ----
     std::string biomes;           ///< "Savannah:1, Camp:1" (empty = everywhere)
     float biomeThreshold = 0.0f;  ///< >0: hard cut-off instead of thinning
+    /// Environmental-map rules, as FoliageType::environment ("moisture:0.4..1").
+    std::string environment;
     float minGroundHeight = -1e6f; ///< Lowest ground height (m) it grows at.
     float maxGroundHeight = 1e6f;  ///< Highest ground height (m) it grows at.
     float maxSlope = 1.0f;        ///< 1 - normal.y
@@ -273,6 +348,14 @@ public:
     /// The grass render pass it drives (null until built).
     GrassPass* pass() const { return m_pass; }
 
+    // ---- Cooked masks (GrassCook.hpp) ----
+    /// Cooks every sector's mask now (vecook --world, tests): the stale ones,
+    /// or all with `force`. Returns how many were written; -1 (and `error`) if
+    /// the mask can't be cooked (no cook folder, the texel size doesn't divide 256 m).
+    int cookSectors(bool force = false, std::string* error = nullptr);
+    /// The current mask cooking (null when not cookable / not built).
+    std::shared_ptr<const GrassMaskCook> maskCook() const { return m_maskCook; }
+
 private:
     std::string state() const; ///< what needs a rebuild (exclusions are handled incrementally)
     void rebuild();
@@ -284,9 +367,20 @@ private:
     };
     std::vector<Exclusion> exclusions() const; ///< the scene's active grass exclusions
     std::function<glm::vec4(glm::vec2)> makeMask(const std::shared_ptr<const TerrainData>& td, std::vector<Exclusion> exclusions) const;
+    /// GrassDesc::detail for the fine exclusions (wheel tracks) among `exclusions` (null: none).
+    static std::function<void(glm::vec2, float, uint32_t, uint8_t*)> makeDetail(const std::vector<Exclusion>& exclusions);
 
     GrassPass* m_pass = nullptr;
     std::string m_passName;
+    mutable std::shared_ptr<GrassMaskCook> m_maskCook;      ///< made by makeMask (cooked sectors + live)
+    mutable std::shared_ptr<GrassCellCache> m_grassCache;   ///< this layer's sector files
+    jobs::Handle m_cookJob;                                  ///< background cook (owns its GrassMaskCook)
+    std::shared_ptr<const GrassMaskCook> m_cookFor;          ///< the cook m_cookOrder is for
+    std::vector<glm::ivec2> m_cookOrder;                     ///< sectors, nearest the camera first
+    bool m_cookScoped = false;                               ///< m_cookOrder was cut to a WorldCookScope
+    std::shared_ptr<std::atomic<size_t>> m_cookNext;         ///< next index into m_cookOrder
+    float m_sinceCook = 0.0f;
+    void updateCooking(float dt); ///< the background cook
     std::string m_state;
     std::vector<Exclusion> m_exclusions; ///< as last applied
     uint64_t m_terrainVersion = 0;

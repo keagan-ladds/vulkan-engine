@@ -495,3 +495,74 @@ of the same install rules).
 version; static linking keeps a shipped game a single executable. **Cost:** a
 package per compiler (MSVC vs MinGW) and build type (Debug libraries carry a
 `d` suffix, so both fit in one folder).
+
+### D38. Networking: the engine gives mechanisms, never gameplay rules (2026-11)
+**Decision:** the engine's multiplayer support stops at mechanisms any game
+needs whatever its rules: identity (stable player ids, player objects,
+per-player save files), requests with answers (`reject`, `From`, a request
+budget), generic replication (transforms with bodies that follow, Animator
+playback, any `Saveable`'s state as JSON patches), interest management by
+distance, per-client delta-encoded snapshots, lag-compensation history, a
+bad-network simulator and a server mode. What a request means, who may do
+it, reach distances, what a player's character holds and inventories are
+the game's. `ve::Inventory` left the engine for the same reason (it lives on
+as Savanna's `ItemStacks`).
+**Alternatives:** engine-side gameplay replication (inventories per player,
+pickups, doors, combat) as ready-made systems; a full ECS-style replication
+graph with per-field serializers.
+**Why:** a different game mode (a shooter, a builder, a race) shouldn't need
+engine changes; every gameplay-shaped API in the engine ends up encoding one
+game's rules. Replicating `Saveable` state reuses what save games already
+cover (late joiners already get the same data through the save capture), so
+engine systems (Foliage, Terrain) and game objects replicate with no extra
+code. **Cost:** JSON patches are bigger than hand-written deltas (fine for
+world changes, not for per-frame state: that's what NetReplicated is for);
+interest management hides movement and state but not existence (objects are
+spawned on every machine); the server mode still needs a Vulkan device.
+
+### D39. World sectors: 256 m, an 8 km world (2026-11)
+**Decision:** the world cooking and streaming design (docs/08-world-streaming.md)
+uses 256 m square sectors as the unit of cooking, files and streaming, for an
+8 x 8 km world: 32 x 32 = 1024 sectors. Existing units stay as they are inside
+a sector (2 x 2 terrain tiles of 128 m, 4 x 4 foliage cells, 8 x 8 nav tiles,
+16 x 16 grass tiles, 4 x 4 static-batch regions).
+**Alternatives:** 128 m (the terrain tile: finer streaming, ~4x the files);
+64 m (Ubisoft-style small sectors, ~16k files for 64 km²: good for many people
+editing at once, overhead for a small team).
+**Why:** a few hundred KB of cooked data per sector, ~50 sectors loaded around
+a player for a 1 km gameplay radius, a village in one or two sectors, and a
+file count in the low thousands. Changing it later means re-cooking, not
+re-authoring: sources aren't stored per sector.
+
+### D40. Terrain heights: 0-1000 m, from an imported heightmap and/or procedural fields (2026-11)
+**Decision:** cooked heights are 16-bit over 0-1000 m (1.5 cm steps). The
+terrain's base comes from an imported heightmap (`Terrain::heightmap`: 16-bit
+PNG or raw `.r16` from a terrain tool, `heightRange` mapping it to metres)
+when one is set, else from the procedural fields; `proceduralOnHeightmap`
+mixes procedural detail over an import. Stamps, roads, masks, border
+mountains and brush edits apply over either.
+**Alternatives:** fully procedural (not manageable for a hand-shaped 8 km
+world); heightmap only (loses quick procedural blocking and detail).
+**Why:** large landforms are best shaped in a terrain tool, local features
+(camps, roads, vistas) best with the engine's stamps and brushes; cooking
+makes both equally cheap at runtime, and the heightmap is simply one more
+source with a stamp.
+
+### D41. Environmental maps: slope, shade, flow, distance to water, moisture (2026-11)
+**Decision:** the first environmental maps (world cooking phase 3) are slope,
+shade (sky hidden by the terrain around), flow (upstream area), distance to
+water (lakes below the water level + rivers from flow) and moisture (rain +
+nearness to water + flow). A global pass every 16 m over the whole terrain
+(pits filled by priority flood, accumulation, exact distance transform), a
+sector pass every 4 m (slope, horizon shade, the global maps refined), both
+from the generator so they don't depend on cooked samples. Foliage and grass
+read them through data rules (`environment`: "moisture:0.75..1"); nothing in
+the engine knows what a plant wants. Temperature, sun hours and curvature later.
+**Alternatives:** only local maps (cheap, but water and moisture need the
+whole world upstream); per-game map code (the engine would then grow game
+rules).
+**Why:** they're what makes a big world read as natural (gallery forest along
+rivers, sparse growth on dry ridges) and they're too expensive to compute
+while streaming; cooking makes them free at runtime. Sector stamps hash the
+global maps around each sector, so a far edit that doesn't change the water
+there leaves it current.

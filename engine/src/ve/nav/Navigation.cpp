@@ -85,6 +85,7 @@ NavMeshSurface* NavMeshSurface::find(const Scene& scene)
 
 void NavMeshSurface::destroyNav()
 {
+    flushCooked();
     // Tile builds only read their own TileJob: drop them, a build in flight
     // finishes into the old queue (freed with it) without us waiting.
     if (m_queue) {
@@ -123,6 +124,28 @@ void NavMeshSurface::start()
             return s->progress();
         });
     }
+}
+
+int64_t NavMeshSurface::tileSector(int tx, int tz) const
+{
+    const float ts = m_built.tileSize;
+    const glm::vec2 lo(m_origin.x + float(tx) * ts, m_origin.z + float(tz) * ts);
+    return terrainTileKey(int(std::floor(lo.x / 256.0f)), int(std::floor(lo.y / 256.0f)));
+}
+
+void NavMeshSurface::flushCooked()
+{
+    if (!m_tileCache) {
+        m_unsaved.clear();
+        return;
+    }
+    for (auto& [key, sector] : m_unsaved) {
+        const glm::ivec2 sc = terrainTileCoords(key);
+        std::string error;
+        if (!m_tileCache->put(sc.x, sc.y, std::move(sector), &error)) log::warnOnce("NavMeshSurface: can't write cooked tiles: " + error);
+    }
+    m_unsaved.clear();
+    m_sinceFlush = 0.0f;
 }
 
 void NavMeshSurface::build()
@@ -164,6 +187,23 @@ void NavMeshSurface::build()
     m_crowd = dtAllocCrowd();
     m_crowd->init(kMaxAgents, std::max(1.0f, s.agentRadius * 3.0f), m_nav);
     ++m_generation;
+
+    // Cooked tiles (NavCook.hpp): a folder per surface next to the terrain's
+    // cooked files (or in the cook cache), named by its place in the scene.
+    {
+        m_tileCache.reset();
+        const auto td = terrain ? terrain->data() : nullptr;
+        const std::filesystem::path base = td ? td->cookFolder() : std::filesystem::path();
+        m_cookRead = td && td->cookReads();
+        m_cookWrite = td && td->cookWrites();
+        if (!base.empty()) {
+            std::string path;
+            for (const Transform* t = &transform(); t; t = t->parent()) path = t->gameObject().name() + "/" + path;
+            char name[32];
+            std::snprintf(name, sizeof(name), "nav-%016llx", static_cast<unsigned long long>(terrain_cook::hashBytes(path.data(), path.size())));
+            m_tileCache = std::make_shared<NavTileCache>(base / name);
+        }
+    }
 
     // Tile builds run as pool jobs (queueTile()) on this navmesh's queue.
     m_queue = std::make_shared<BuildQueue>();
@@ -217,6 +257,42 @@ void NavMeshSurface::queueTile(int tx, int tz)
     job.version = m_nextVersion++;
     m_tileVersion[tileKey(tx, tz)] = job.version;
     gather(job);
+    // The tile's whole input, hashed: a cooked tile built from the same input is the same tile.
+    {
+        uint64_t h = terrain_cook::hashBytes(&nav_cook::kVersion, sizeof(uint32_t));
+        h = terrain_cook::hashBytes(&m_built, sizeof(NavMeshSettings), h);
+        h = terrain_cook::hashBytes(&m_origin, sizeof(m_origin), h);
+        const int t[2] = {tx, tz};
+        h = terrain_cook::hashBytes(t, sizeof(t), h);
+        h = terrain_cook::hashBytes(job.verts.data(), job.verts.size() * sizeof(float), h);
+        h = terrain_cook::hashBytes(job.blocked.data(), job.blocked.size(), h);
+        h = terrain_cook::hashBytes(&job.bmin, sizeof(glm::vec3), h);
+        job.input = terrain_cook::hashBytes(&job.bmax, sizeof(glm::vec3), h);
+    }
+    if (m_tileCache && m_cookRead) {
+        const int64_t sk = tileSector(tx, tz);
+        const glm::ivec2 sc = terrainTileCoords(sk);
+        const nav_cook::Tile* cooked = nullptr;
+        if (auto u = m_unsaved.find(sk); u != m_unsaved.end()) cooked = u->second.find(tx, tz, job.input);
+        std::shared_ptr<const nav_cook::Sector> sector;
+        if (!cooked) {
+            sector = m_tileCache->get(sc.x, sc.y);
+            if (sector) cooked = sector->find(tx, tz, job.input);
+        }
+        if (cooked) {
+            TileResult r{tx, tz, job.version};
+            r.input = job.input;
+            r.cooked = true;
+            if (!cooked->data.empty()) {
+                r.size = int(cooked->data.size());
+                r.data = static_cast<unsigned char*>(dtAlloc(cooked->data.size(), DT_ALLOC_PERM));
+                std::memcpy(r.data, cooked->data.data(), cooked->data.size());
+            }
+            std::lock_guard lock(m_queue->mutex);
+            m_queue->results.push_back(r);
+            return;
+        }
+    }
     {
         std::lock_guard lock(m_queue->mutex);
         m_queue->jobs.push_back(std::move(job));
@@ -342,6 +418,7 @@ NavMeshSurface::TileResult NavMeshSurface::buildTile(const NavMeshSettings& s, c
 {
     const auto t0 = std::chrono::steady_clock::now();
     TileResult out{job.tx, job.tz, job.version};
+    out.input = job.input;
     const int ntris = int(job.blocked.size());
     if (ntris == 0) return out;
 
@@ -498,6 +575,25 @@ void NavMeshSurface::applyResults()
             dtFree(r.data);
             continue;
         }
+        // Built (not cooked): keep it for the next time the same input is gathered.
+        if (r.cooked) {
+            ++m_stats.tilesCooked;
+        } else {
+            ++m_stats.tilesBuiltNow;
+            if (m_tileCache && m_cookWrite && r.input) {
+                const int64_t sk = tileSector(r.tx, r.tz);
+                auto u = m_unsaved.find(sk);
+                if (u == m_unsaved.end()) {
+                    const glm::ivec2 sc = terrainTileCoords(sk);
+                    const auto onDisk = m_tileCache->get(sc.x, sc.y);
+                    u = m_unsaved.emplace(sk, onDisk ? *onDisk : nav_cook::Sector{}).first;
+                }
+                std::erase_if(u->second.tiles, [&](const nav_cook::Tile& t) { return t.tx == r.tx && t.tz == r.tz; });
+                nav_cook::Tile t{r.tx, r.tz, r.input, {}};
+                if (r.data) t.data.assign(r.data, r.data + r.size);
+                u->second.tiles.push_back(std::move(t));
+            }
+        }
         if (const dtTileRef old = m_nav->getTileRefAt(r.tx, r.tz, 0)) m_nav->removeTile(old, nullptr, nullptr);
         if (r.data && dtStatusFailed(m_nav->addTile(r.data, r.size, DT_TILE_FREE_DATA, 0, nullptr))) dtFree(r.data);
         m_tilesBuilt.insert(key);
@@ -582,6 +678,8 @@ void NavMeshSurface::update(float dt)
 {
     VE_PROFILE("Navigation");
     pump();
+    m_sinceFlush += dt;
+    if (!m_unsaved.empty() && m_sinceFlush > 2.0f) flushCooked(); // (new tiles, a few seconds' worth at a time)
     if (m_crowd && dt > 0.0f) m_crowd->update(dt, nullptr);
 }
 

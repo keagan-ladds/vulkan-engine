@@ -15,6 +15,11 @@
 //           return ve::cookToolMain(argc - 1, argv + 1);
 //       }
 //       ...
+//
+// With `--world <scene>` the scene is loaded and started on a headless engine
+// to cook its terrain and foliage: register whatever the scene's objects need
+// that the game normally sets up at startup (MeshLibrary meshes for foliage
+// layers) before calling cookToolMain.
 // =============================================================================
 
 namespace ve {

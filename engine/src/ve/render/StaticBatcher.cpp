@@ -15,12 +15,30 @@ constexpr uint32_t kInitialCapacity = 16;
 } // namespace
 
 StaticBatcher::Key StaticBatcher::makeKey(const Mesh* mesh, const std::vector<std::shared_ptr<Material>>& materials,
-                                          bool castShadows)
+                                          bool castShadows, const glm::ivec2& region)
 {
     std::vector<const Material*> mats;
     mats.reserve(materials.size());
     for (const auto& m : materials) mats.push_back(m.get());
-    return {mesh, std::move(mats), castShadows};
+    return {mesh, std::move(mats), castShadows, region.x, region.y};
+}
+
+glm::ivec2 StaticBatcher::regionOf(const Mesh& mesh, const glm::mat4& world)
+{
+    const glm::vec3 c = mesh.bounds().transformed(world).center();
+    return {int(std::floor(c.x / kRegionSize)), int(std::floor(c.z / kRegionSize))};
+}
+
+void StaticBatcher::refreshBounds(Group& g)
+{
+    AABB b{glm::vec3(FLT_MAX), glm::vec3(-FLT_MAX)};
+    for (Handle e : g.entryOfInstance) {
+        if (e == kNone) continue;
+        b.min = glm::min(b.min, m_entries[e].bounds.min);
+        b.max = glm::max(b.max, m_entries[e].bounds.max);
+    }
+    g.bounds = b;
+    if (b.min.x <= b.max.x) g.instances->setBounds(b);
 }
 
 InstanceGroupDesc StaticBatcher::groupDesc(const Group& g) const
@@ -34,7 +52,7 @@ InstanceGroupDesc StaticBatcher::groupDesc(const Group& g) const
 
 StaticBatcher::Group& StaticBatcher::groupFor(const Desc& desc)
 {
-    Key key = makeKey(desc.mesh.get(), desc.materials, desc.castShadows);
+    Key key = makeKey(desc.mesh.get(), desc.materials, desc.castShadows, regionOf(*desc.mesh, desc.world));
     auto it = m_groupByKey.find(key);
     if (it != m_groupByKey.end()) return *it->second;
     auto g = std::make_unique<Group>();
@@ -44,6 +62,7 @@ StaticBatcher::Group& StaticBatcher::groupFor(const Desc& desc)
     g->castShadows = desc.castShadows;
     g->instances = m_renderer->createInstanceGroup(groupDesc(*g), kInitialCapacity);
     g->instances->setHidden(m_hidden);
+    g->bounds = AABB{glm::vec3(FLT_MAX), glm::vec3(-FLT_MAX)};
     return *m_groupByKey.emplace(std::move(key), std::move(g)).first->second;
 }
 
@@ -67,6 +86,7 @@ void StaticBatcher::grow(Group& g)
     }
     g.instances = std::move(bigger);
     g.entryOfInstance = std::move(entryOf);
+    if (g.bounds.min.x <= g.bounds.max.x) g.instances->setBounds(g.bounds);
 }
 
 void StaticBatcher::releaseGroup(Group& g)
@@ -98,6 +118,9 @@ StaticBatcher::Handle StaticBatcher::add(const Desc& desc)
     if (g.entryOfInstance.size() <= e.instance) g.entryOfInstance.resize(e.instance + 1, kNone);
     g.entryOfInstance[e.instance] = h;
     ++g.count;
+    g.bounds.min = glm::min(g.bounds.min, e.bounds.min);
+    g.bounds.max = glm::max(g.bounds.max, e.bounds.max);
+    g.instances->setBounds(g.bounds);
     m_submeshes += static_cast<uint32_t>(desc.mesh->submeshes().size());
     if (!m_topDirty) m_top = std::max(m_top, e.bounds.max.y);
     insertGrid(h);
@@ -117,6 +140,7 @@ void StaticBatcher::remove(Handle h)
     e = Entry{};
     m_free.push_back(h);
     if (--g.count == 0) releaseGroup(g);
+    else refreshBounds(g);
 }
 
 void StaticBatcher::setTransform(Handle h, const glm::mat4& world)
@@ -130,15 +154,17 @@ void StaticBatcher::setTransform(Handle h, const glm::mat4& world)
     e.bounds = e.group->mesh->bounds().transformed(world);
     if (!m_topDirty) m_top = std::max(m_top, e.bounds.max.y);
     e.group->instances->set(e.instance, world);
+    refreshBounds(*e.group);
     insertGrid(h);
 }
 
 bool StaticBatcher::matches(Handle h, const void* source, const Mesh* mesh,
-                            const std::vector<std::shared_ptr<Material>>& materials, bool castShadows) const
+                            const std::vector<std::shared_ptr<Material>>& materials, bool castShadows, const glm::mat4& world) const
 {
     if (h >= m_entries.size() || !m_entries[h].group || m_entries[h].source != source) return false;
     const Group& g = *m_entries[h].group;
     if (g.mesh.get() != mesh || g.castShadows != castShadows || g.materials.size() != materials.size()) return false;
+    if (const glm::ivec2 r = regionOf(*mesh, world); r.x != std::get<3>(g.key) || r.y != std::get<4>(g.key)) return false; // moved to another region
     for (size_t i = 0; i < materials.size(); ++i) {
         if (g.materials[i] != materials[i]) return false;
     }

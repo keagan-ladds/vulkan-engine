@@ -17,6 +17,7 @@
 #include "ve/scene/Spline.hpp"
 #include "ve/scene/Components.hpp"
 #include "ve/scene/Prefab.hpp"
+#include "ve/world/WorldStreamer.hpp"
 #include "ve/scene/Scene.hpp"
 #include "ve/scene/SceneSerializer.hpp"
 #include "ve/ui/UiLayer.hpp"
@@ -79,11 +80,22 @@ void Editor::setMode(Mode mode)
     if (m_mode == Mode::Play && mode != Mode::Play && !m_playSnapshot.is_null()) {
         // Stop: every persistent object back to how it was when Play was pressed.
         restoreSnapshot(m_playSnapshot);
+        // The streamer's records too (what was streamed out when Play was
+        // pressed is taken out again; in a sector-file world, Edit mode's own).
+        if (auto* w = WorldStreamer::find(scene); w && m_playStreamer.is_object()) w->loadState(m_playStreamer);
         m_playSnapshot = Json();
+        m_playStreamer = Json();
         m_status = "Stopped: scene restored";
         m_statusTime = 3.0f;
     }
-    if (mode == Mode::Play) m_playSnapshot = SceneSerializer::serializeScene(scene);
+    if (mode == Mode::Play) {
+        m_playSnapshot = SceneSerializer::serializeScene(scene);
+        m_playStreamer = Json();
+        if (auto* w = WorldStreamer::find(scene)) {
+            m_playStreamer = Json::object();
+            w->saveState(m_playStreamer);
+        }
+    }
 
     if (mode == Mode::Edit) {
         in.setMouseCaptured(false);
@@ -227,6 +239,15 @@ void Editor::onGui()
         if (ImGui::Button("Save") || enter) {
             if (GameObject* sel = selected()) {
                 const bool ok = prefab::save(*sel, m_prefabBuffer);
+                // The object becomes an instance of it (its parts matched to the file's).
+                if (ok && sel->persistent && !sel->getComponent<PrefabInstance>()) {
+                    ObjectState before = snapshot(sel->id());
+                    auto& link = sel->addComponent<PrefabInstance>();
+                    link.persistent = true;
+                    link.prefab = m_prefabBuffer;
+                    prefab::adoptParts(*sel);
+                    pushUndo({"Save as prefab", {before}, {snapshot(sel->id())}});
+                }
                 m_status = ok ? std::string("Saved prefab ") + m_prefabBuffer : "Prefab: can't write the file";
                 m_statusTime = 3.0f;
                 m_assetCacheAge = 1e9f; // list it in Create > Prefab
@@ -257,9 +278,17 @@ void Editor::onGui()
 
 bool Editor::saveScene(const std::filesystem::path& path)
 {
-    const bool ok = SceneSerializer::save(m_engine->scene(), path);
+    bool ok = SceneSerializer::save(m_engine->scene(), path);
+    // A big world: its streamed objects go to their sectors' files (the ones that changed).
+    std::string sectors;
+    if (auto* w = WorldStreamer::find(m_engine->scene()); ok && w && w->usesSectorFiles()) {
+        std::string error;
+        const int n = w->writeSectorFiles(&error);
+        ok = n >= 0;
+        sectors = n >= 0 ? " (" + std::to_string(n) + " sector file(s) written)" : " (" + error + ")";
+    }
     if (ok) m_scenePath = path.generic_string();
-    m_status = ok ? "Saved " + path.generic_string() : "Save failed: " + path.generic_string();
+    m_status = (ok ? "Saved " + path.generic_string() : "Save failed: " + path.generic_string()) + sectors;
     m_statusTime = 3.0f;
     return ok;
 }

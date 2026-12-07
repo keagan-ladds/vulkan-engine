@@ -21,6 +21,7 @@ struct FogPush {
     uint32_t depthTex;
     uint32_t skyLut;
     uint32_t noiseTex;
+    uint32_t temporal;
 };
 } // namespace
 
@@ -41,6 +42,10 @@ void VolumetricFogPass::setup(ve::RenderGraph& g)
     if (m_lut == ve::kNoTexture) throw std::runtime_error("VolumetricFogPass requires AtmospherePass (SkyViewLUT)");
     if (auto* atmo = g.findPass<AtmospherePass>()) m_noise = atmo->noiseTextureIndex();
     m_fog = g.createTexture("FogBuffer", {.format = VK_FORMAT_R16G16B16A16_SFLOAT, .scale = m_scale});
+    m_history.setup(renderer(), g, "Fog", m_scale);
+    m_history.reprojection = TemporalAccumulator::Reprojection::SurfacesAndSky;
+    m_history.blend = 0.12f;
+    m_history.clipGamma = 1.25f;
 
     ve::Renderer& r = renderer();
     m_march = r.createFullscreenPipeline({.fragment = "fog.frag", .colorFormats = {VK_FORMAT_R16G16B16A16_SFLOAT}});
@@ -65,6 +70,8 @@ void VolumetricFogPass::declare(ve::PassBuilder& b)
     b.use(m_lut, ve::Access::Sampled);
     b.use(r.dirShadowMap(), ve::Access::Sampled);
     b.use(m_fog, ve::Access::ColorAttachment);
+    m_history.enabled = temporal;
+    m_history.declare(b);
     b.use(r.sceneColor(), ve::Access::ColorAttachment);
 }
 
@@ -76,17 +83,19 @@ void VolumetricFogPass::execute(ve::RenderContext& ctx)
 
     FogPush p{};
     p.density = {density, heightFalloff, baseHeight, noise};
-    p.scatter = {anisotropy, maxDistance, static_cast<float>(steps), ambient};
+    p.scatter = {anisotropy, maxDistance, static_cast<float>(temporal ? temporalSteps : steps), ambient};
     p.sunColor = glm::vec4(glm::vec3(frame.globals.globalParams[SlotSunColor]), sunShafts);
     p.tint = glm::vec4(albedo, pointLightGlow);
     p.wind = m_wind;
     p.depthTex = g.sampled(r.sceneDepth());
     p.skyLut = g.sampled(m_lut);
     p.noiseTex = m_noise;
+    p.temporal = temporal ? 1u : 0u;
 
     // 1. Raymarch at reduced resolution.
     ctx.fullscreen({{m_fog}}, m_march, p);
     g.transition(ctx.cmd, m_fog, ve::Access::Sampled);
+    const ve::TextureId fogTex = m_history.resolve(ctx, m_fog); // (the raw buffer when not temporal)
 
     // 2. Upsample + blend over the scene.
     ctx.beginRendering({{r.sceneColor()}});
@@ -94,9 +103,10 @@ void VolumetricFogPass::execute(ve::RenderContext& ctx)
     struct ApplyPush {
         glm::vec2 size;
         uint32_t fog;
+        uint32_t smoothed;
     };
-    const ve::GraphTexture& fog = g.get(m_fog);
-    ctx.push(ApplyPush{{float(fog.extent.width), float(fog.extent.height)}, fog.sampledIndex});
+    const ve::GraphTexture& fog = g.get(fogTex);
+    ctx.push(ApplyPush{{float(fog.extent.width), float(fog.extent.height)}, fog.sampledIndex, temporal ? 1u : 0u});
     ctx.drawFullscreen();
     ctx.endRendering();
 }
@@ -112,7 +122,9 @@ void VolumetricFogPass::onGui()
     ImGui::SliderFloat("Ambient", &ambient, 0.0f, 3.0f);
     ImGui::SliderFloat("Point light glow", &pointLightGlow, 0.0f, 5.0f);
     ImGui::SliderFloat("Max distance", &maxDistance, 50.0f, 3000.0f);
-    ImGui::SliderInt("Steps", &steps, 4, 96);
+    ImGui::Checkbox("Temporal (accumulate over frames)", &temporal);
+    if (temporal) ImGui::SliderInt("Steps per frame", &temporalSteps, 2, 64);
+    else ImGui::SliderInt("Steps", &steps, 4, 96);
     ImGui::ColorEdit3("Albedo", &albedo.x);
 }
 

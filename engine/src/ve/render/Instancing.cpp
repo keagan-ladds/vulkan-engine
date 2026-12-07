@@ -358,11 +358,13 @@ void InstanceSystem::prepare(uint32_t slotIndex, FrameData& frame)
     auto* views = static_cast<GpuCullView*>(s.views.mapped);
     for (int p = 0; p < 6; ++p) views[0].planes[p] = frame.camera.frustum.planes[p];
     views[0].position = glm::vec4(frame.camera.position, 0.0f);
+    m_viewFrustums[0] = frame.camera.frustum;
     uint32_t v = 1;
     for (ShadowView& sv : frame.shadowViews) {
         sv.cullView = kInvalidIndex;
         if (sv.point || v >= kMaxViews) continue; // point-light shadows don't draw instances
         for (int p = 0; p < 6; ++p) views[v].planes[p] = sv.frustum.planes[p];
+        m_viewFrustums[v] = sv.frustum;
         // Casters smaller than ~2 texels of this cascade can't cast a visible shadow.
         views[v].position = glm::vec4(frame.camera.position, sv.texelSize * m_renderer->settings().shadowMinCasterTexels);
         sv.cullView = v++;
@@ -498,35 +500,63 @@ void InstanceSystem::recordCulling(VkCommandBuffer cmd, uint32_t slotIndex)
 
 void InstanceSystem::draw(RenderContext& ctx, uint32_t cullView, PassKind kind, uint32_t shadowViewIndex)
 {
-    if (m_batches.empty() || cullView >= m_activeViews) return;
-    const uint32_t batchCount = static_cast<uint32_t>(m_batches.size());
-    VkPipeline bound = VK_NULL_HANDLE;
-    const Mesh* boundMesh = nullptr;
-    for (uint32_t b : kind == PassKind::Forward ? m_forwardBatches : m_shadowBatches) {
-        const Batch& bt = m_batches[b];
-        if (bt.group->drawnCount() == 0) continue;
+    DrawState state;
+    draw(ctx, cullView, kind, shadowViewIndex, state);
+}
 
-        VkPipeline p = bt.material->shader().pipeline(kind);
-        if (!p) continue; // (still compiling)
-        if (p != bound) {
-            vkCmdBindPipeline(ctx.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p);
-            bound = p;
-        }
-        if (bt.mesh != boundMesh) {
-            bt.mesh->bind(ctx.cmd);
-            boundMesh = bt.mesh;
-        }
-        DrawPush push{};
-        push.model = glm::mat4(1.0f);
-        push.materialIndex = bt.material->gpuIndex();
-        push.viewIndex = shadowViewIndex;
-        push.flags = kDrawFlagInstanced;
-        vkCmdPushConstants(ctx.cmd, m_renderer->pipelineLayout(), VK_SHADER_STAGE_ALL, 0, sizeof(push), &push);
-        vkCmdDrawIndexedIndirect(ctx.cmd, m_commands.handle,
-                                 VkDeviceSize(cullView * batchCount + b) * sizeof(DrawIndexedIndirect), 1,
-                                 sizeof(DrawIndexedIndirect));
-        ++m_drawsThisFrame;
+void InstanceSystem::draw(RenderContext& ctx, uint32_t cullView, PassKind kind, uint32_t shadowViewIndex, DrawState& state)
+{
+    if (m_batches.empty() || cullView >= m_activeViews) return;
+    for (uint32_t b : kind == PassKind::Forward ? m_forwardBatches : m_shadowBatches) drawBatch(ctx, cullView, kind, shadowViewIndex, b, state);
+}
+
+void InstanceSystem::requestPipelines(PassKind kind)
+{
+    for (uint32_t b : kind == PassKind::Forward ? m_forwardBatches : m_shadowBatches) m_batches[b].material->shader().pipeline(kind);
+}
+
+void InstanceSystem::forwardBatches(const CameraData& camera, std::vector<ForwardBatch>& out) const
+{
+    for (uint32_t b : m_forwardBatches) {
+        const Batch& bt = m_batches[b];
+        const InstanceGroup& g = *bt.group;
+        if (g.drawnCount() == 0) continue;
+        if (g.m_hasBounds && !m_viewFrustums[0].intersects(g.m_bounds)) continue;
+        Shader& shader = bt.material->shader();
+        if (!shader.pipeline(PassKind::Forward)) continue; // (still compiling)
+        float distance = FLT_MAX;
+        if (g.m_hasBounds) distance = glm::length(glm::max(glm::abs(camera.position - g.m_bounds.center()) - g.m_bounds.extents(), glm::vec3(0.0f)));
+        out.push_back({b, &shader, int(shader.desc().queue), distance});
     }
+}
+
+void InstanceSystem::drawBatch(RenderContext& ctx, uint32_t cullView, PassKind kind, uint32_t shadowViewIndex, uint32_t b, DrawState& state)
+{
+    if (cullView >= m_activeViews || b >= m_batches.size()) return;
+    const Batch& bt = m_batches[b];
+    if (bt.group->drawnCount() == 0) return;
+    // The whole group out of this view: no draw at all (the GPU would cull every instance).
+    if (bt.group->m_hasBounds && !m_viewFrustums[cullView].intersects(bt.group->m_bounds)) return;
+    VkPipeline p = state.worker ? bt.material->shader().readyPipeline(kind) : bt.material->shader().pipeline(kind);
+    if (!p) return; // (still compiling)
+    if (p != state.pipeline) {
+        vkCmdBindPipeline(ctx.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p);
+        state.pipeline = p;
+    }
+    if (bt.mesh != state.mesh) {
+        bt.mesh->bind(ctx.cmd);
+        state.mesh = bt.mesh;
+    }
+    DrawPush push{};
+    push.model = glm::mat4(1.0f);
+    push.materialIndex = bt.material->gpuIndex();
+    push.viewIndex = shadowViewIndex;
+    push.flags = kDrawFlagInstanced;
+    vkCmdPushConstants(ctx.cmd, m_renderer->pipelineLayout(), VK_SHADER_STAGE_ALL, 0, sizeof(push), &push);
+    const uint32_t batchCount = static_cast<uint32_t>(m_batches.size());
+    vkCmdDrawIndexedIndirect(ctx.cmd, m_commands.handle, VkDeviceSize(cullView * batchCount + b) * sizeof(DrawIndexedIndirect), 1,
+                             sizeof(DrawIndexedIndirect));
+    ++m_drawsThisFrame;
 }
 
 void InstanceSystem::recordReadback(VkCommandBuffer cmd, uint32_t slotIndex)
@@ -537,7 +567,7 @@ void InstanceSystem::recordReadback(VkCommandBuffer cmd, uint32_t slotIndex)
     const VkBufferCopy copy{0, 0, VkDeviceSize(s.viewCount) * s.batchCount * sizeof(DrawIndexedIndirect)};
     vkCmdCopyBuffer(cmd, m_commands.handle, s.readback.handle, 1, &copy);
     s.hasReadback = true;
-    m_stats.drawCalls = m_drawsThisFrame;
+    m_stats.drawCalls = m_drawsThisFrame.load();
 }
 
 void InstanceSystem::collectStats(uint32_t slotIndex)

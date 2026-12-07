@@ -30,6 +30,7 @@
 #include <string_view>
 #include <typeindex>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace ve {
@@ -187,6 +188,25 @@ public:
     const std::vector<uint64_t>& levelObjects() const { return m_levelObjects; }
     /// Records a level object's id (SceneSerializer does this while loading).
     void addLevelObject(uint64_t id) { m_levelObjects.push_back(id); }
+    /// Marks an object as streamed out (WorldStreamer): gone from the scene for
+    /// now, not for good, so save games don't record it as removed.
+    void setUnloaded(uint64_t id, bool unloaded)
+    {
+        if (unloaded) m_unloaded.insert(id);
+        else m_unloaded.erase(id);
+    }
+    /// Whether setUnloaded marked this id streamed out.
+    bool isUnloaded(uint64_t id) const { return m_unloaded.count(id) != 0; }
+    /// Marks a root object as kept in another file (WorldStreamer sector
+    /// files): SceneSerializer::save leaves it out of the scene file. Editor
+    /// snapshots (serializeScene) still include it.
+    void setStoredElsewhere(uint64_t id, bool elsewhere)
+    {
+        if (elsewhere) m_storedElsewhere.insert(id);
+        else m_storedElsewhere.erase(id);
+    }
+    /// Whether setStoredElsewhere marked this id.
+    bool isStoredElsewhere(uint64_t id) const { return m_storedElsewhere.count(id) != 0; }
 
     // --- Static renderers (MeshRenderer::isStatic) -------------------------------------
     /// The renderer batches static renderers into GPU instance groups once
@@ -263,6 +283,8 @@ public:
 
 private:
     std::vector<uint64_t> m_levelObjects;
+    std::unordered_set<uint64_t> m_unloaded; ///< setUnloaded
+    std::unordered_set<uint64_t> m_storedElsewhere; ///< setStoredElsewhere
     friend class GameObject;
     /// Components registered under one exact type, in no particular order
     /// (unregistering swaps the last one into the gap).

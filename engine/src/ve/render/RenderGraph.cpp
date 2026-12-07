@@ -1,6 +1,7 @@
 #include "ve/render/RenderGraph.hpp"
 
 #include "ve/core/Log.hpp"
+#include "ve/core/Profiler.hpp"
 #include "ve/gfx/Bindless.hpp"
 #include "ve/gfx/Device.hpp"
 #include "ve/render/Renderer.hpp"
@@ -387,7 +388,10 @@ void RenderGraph::execute(RenderContext& ctx)
         const auto q = static_cast<uint32_t>(m_timed.size() * 2);
         const bool timed = m_queryPool && q + 1 < m_queryCapacity;
         if (timed) vkCmdWriteTimestamp2(ctx.cmd, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, m_queryPool, q);
-        pass->execute(ctx);
+        {
+            Profiler::Scope zone(pass->name().c_str()); // (CPU recording time per pass: F1 > CPU zones)
+            pass->execute(ctx);
+        }
         if (timed) {
             vkCmdWriteTimestamp2(ctx.cmd, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, m_queryPool, q + 1);
             m_timed.push_back(pass.get());

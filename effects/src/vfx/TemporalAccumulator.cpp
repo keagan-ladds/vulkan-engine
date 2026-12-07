@@ -13,6 +13,7 @@ struct Push { // temporal_accumulate.frag
     uint32_t history;
     uint32_t historyDepth;
     uint32_t depthTex;
+    uint32_t mode; // Reprojection
 };
 } // namespace
 
@@ -53,6 +54,10 @@ ve::TextureId TemporalAccumulator::resolve(ve::RenderContext& ctx, ve::TextureId
     }
     ve::RenderGraph& g = *ctx.graph;
     const uint32_t w = m_frame & 1u;
+    // A teleport or a cut: last frame's picture has nothing to do with this one.
+    const glm::vec3 camera = ctx.frame->camera.position;
+    if (glm::distance(camera, m_lastCamera) > cutDistance) m_valid = false;
+    m_lastCamera = camera;
     Push p{};
     p.blend = blend;
     p.clipGamma = clipGamma;
@@ -61,6 +66,7 @@ ve::TextureId TemporalAccumulator::resolve(ve::RenderContext& ctx, ve::TextureId
     p.history = g.sampled(m_history[w ^ 1u]);
     p.historyDepth = g.sampled(m_depth[w ^ 1u]);
     p.depthTex = g.sampled(m_renderer->sceneDepth());
+    p.mode = uint32_t(reprojection);
     ctx.fullscreen({{m_history[w]}, {m_depth[w]}}, m_pipeline, p);
     // Both become next frame's (sampled) history.
     g.transition(ctx.cmd, m_history[w], ve::Access::Sampled);

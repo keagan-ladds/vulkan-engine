@@ -66,7 +66,7 @@ All of these run with Vulkan validation on in Debug builds. Any
 |---|---|
 | Header documentation | `python3 tools/check_docs.py --changed` (headers this branch touched; exit 1 if anything is undocumented), `python3 tools/check_docs.py` (whole codebase), `cmake --build build --target docs` (HTML reference in `build/docs/html`). Needs `doxygen` |
 | Smoke test (pickup, weather, exits by itself) | `cd build/bin && SAVANNA_AUTOTEST=1 ./savanna` → `[autotest]` lines, exit code 0 |
-| Multiplayer (host + client processes) | `tools/nettest.sh build-release/bin /tmp/net` → `[nettest host]` / `[nettest client]` lines, exit 0; screenshots `net-host.png`, `net-client.png` |
+| Multiplayer (host + client processes) | `tools/nettest.sh build-release/bin /tmp/net` → `[nettest host]` / `[nettest client]` lines (building, avatars, player ids, per-player saves, replies, `From`, bodies that follow, NetworkAnimator, foliage save state, interest, lag compensation, request budget, bandwidth, kick), exit 0; screenshots `net-host.png`, `net-client.png`. Also with `NETTEST_SIM="latency=80,jitter=20,loss=0.05"` (bad network) and `NETTEST_SERVER=1` (host as dedicated server) |
 | Title screen | `VE_HEADLESS=1 SAVANNA_MENU=1 VE_CAPTURE=title.png VE_CAPTURE_FRAME=60 VE_BENCH=4,62 ./savanna` |
 | Specific view | `SAVANNA_TIME=21.3 SAVANNA_WEATHER=3 SAVANNA_POSE=36,4,22,60,-8 SAVANNA_DEBUG=1 ./savanna` |
 | Performance | `SAVANNA_DEBUG=1` → F1 overlay shows FPS, total GPU ms and **per-pass GPU ms** |
@@ -78,6 +78,9 @@ All of these run with Vulkan validation on in Debug builds. Any
 | Clean shutdown | send SIGTERM (`timeout 10 ./savanna`): SDL turns it into a normal quit, so the whole shutdown path runs |
 | Benchmark | `VE_HEADLESS=1 VE_BENCH=120,30 SAVANNA_TIME=17.6 SAVANNA_WEATHER=0 ./savanna` (Release) → `[bench]` lines: main-thread CPU ms, frame ms, physics step, total and per-pass GPU ms, then exit |
 | Screenshot | `VE_HEADLESS=1 VE_CAPTURE=shot.png VE_CAPTURE_FRAME=60 ./savanna` (any test hook works alongside) |
+| Big worlds in the editor | `SAVANNA_EDITORTEST=bigworld VE_HEADLESS=1 ./savanna` → `[editortest] big world:` lines (savanna switched to sector files in /tmp: Edit mode streams and cooks around the camera, save splits the outposts out, an edit rewrites one file, reopen far away reads none, the edit is back), then exit |
+| World streaming | `SAVANNA_STREAMTEST=1 VE_HEADLESS=1 ./savanna` → `[streamtest]` lines (outposts out at the start, loaded on approach, unloaded, saved + loaded while out, door state kept, destroyed stays gone), then exit |
+| Big world (8 km, cooked) | `python3 tools/make_test_heightmap.py` once, build, then in `build-release/bin`: `./savanna --cook --world scenes/bigworld.json` (terrain, foliage, maps and grass sectors) and `SAVANNA_SCENE=scenes/bigworld.json SAVANNA_TOUR=/tmp/tour VE_HEADLESS=1 ./savanna` → six PNGs and `[tour]` lines (sectors cooked, tiles / cells read vs generated, ms per foliage cell, map sectors read vs computed); `SAVANNA_TOUR_MAPS=1` adds a PNG per environmental map. Without the cook step, the same tour shows live generation |
 | Consecutive frames (flicker / jitter checks) | add `VE_CAPTURE_COUNT=8`: saves `shot_0.png` … `shot_7.png`; with `VE_FIXED_DT=0.016667` each frame advances 1/60 s however slow the software renderer is |
 
 **Machines without a display or GPU** (CI, cloud containers): install

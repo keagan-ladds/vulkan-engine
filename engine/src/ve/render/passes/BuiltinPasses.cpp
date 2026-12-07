@@ -1,5 +1,7 @@
 #include "ve/render/passes/BuiltinPasses.hpp"
 
+#include "ve/core/Jobs.hpp"
+
 #include "ve/gfx/Pipeline.hpp"
 #include "ve/render/Mesh.hpp"
 #include "ve/render/Renderer.hpp"
@@ -117,6 +119,10 @@ void ShadowPass::execute(RenderContext& ctx)
     }
     ++m_materialHashStamp;
 
+    // 1. Which views to render and what's in each (main thread: cheap, and the
+    //    point-face cache is shared state).
+    m_jobCount = 0;
+    size_t totalItems = 0;
     uint32_t rangeLight = kInvalidIndex; // point light whose casters m_lightCasters holds
     for (const ShadowView& sv : frame.shadowViews) {
         // Cull shadow casters against this view (cascade box or cube face +
@@ -131,18 +137,28 @@ void ShadowPass::execute(RenderContext& ctx)
                 if (glm::length(closest - sv.lightPosition) <= sv.range) m_lightCasters.push_back(i);
             }
         }
-        m_scratch.clear();
-        for (uint32_t i : sv.point ? m_lightCasters : m_casters) {
+        if (m_jobs.size() <= m_jobCount) m_jobs.emplace_back();
+        ViewJob& job = m_jobs[m_jobCount];
+        job.view = &sv;
+        job.items.clear();
+        // Cascades: culled where they're recorded (on a worker, in parallel).
+        job.cullLater = !sv.point;
+        if (job.cullLater) {
+            totalItems += m_casters.size();
+            ++m_jobCount;
+            continue;
+        }
+        for (uint32_t i : m_lightCasters) {
             // Batched statics: their instance groups draw them into cascades (below).
             if (!sv.point && frame.items[i].instanced) continue;
-            if (sv.frustum.intersects(frame.items[i].bounds)) m_scratch.push_back(i);
+            if (sv.frustum.intersects(frame.items[i].bounds)) job.items.push_back(i);
         }
 
         // Faces with deforming (skinned) casters change even though the
         // inputs hashed below don't: never cache those.
         bool cacheable = sv.point && s.cachePointShadows;
         if (cacheable) {
-            for (uint32_t i : m_scratch) {
+            for (uint32_t i : job.items) {
                 if (frame.items[i].deforming) {
                     cacheable = false;
                     break;
@@ -156,7 +172,7 @@ void ShadowPass::execute(RenderContext& ctx)
             fh.add(r.contentEpoch());
             fh.addBytes(&sv.viewProj, sizeof(sv.viewProj));
             fh.add(uint64_t(sv.range * 1000.0f));
-            for (uint32_t i : m_scratch) {
+            for (uint32_t i : job.items) {
                 const DrawItem& it = frame.items[i];
                 fh.add(reinterpret_cast<uintptr_t>(it.mesh));
                 fh.add(reinterpret_cast<uintptr_t>(it.submesh));
@@ -175,28 +191,94 @@ void ShadowPass::execute(RenderContext& ctx)
         } else if (sv.point && sv.layer < m_pointFaceHash.size()) {
             m_pointFaceHash[sv.layer] = 0;
         }
+        totalItems += job.items.size();
+        ++m_jobCount;
+    }
 
+    // 2. Record. A few draws: right here. Many: one secondary command buffer
+    //    per view, recorded on the job pool, run in order.
+    const bool parallel = r.parallelRecording() && m_jobCount >= 2 && totalItems >= 128;
+    if (!parallel) {
+        for (size_t j = 0; j < m_jobCount; ++j) recordView(ctx, m_jobs[j], false);
+        return;
+    }
+    // Workers only look pipelines up: ask for every one they could need now.
+    bool anyCascade = false;
+    for (size_t j = 0; j < m_jobCount; ++j) {
+        anyCascade |= m_jobs[j].cullLater;
+        if (m_jobs[j].cullLater) continue;
+        for (uint32_t i : m_jobs[j].items) frame.items[i].material->shader().pipeline(PassKind::ShadowPoint);
+    }
+    if (anyCascade)
+        for (uint32_t i : m_casters) frame.items[i].material->shader().pipeline(PassKind::ShadowDirectional);
+    r.instances().requestPipelines(PassKind::ShadowDirectional);
+    for (size_t j = 0; j < m_jobCount; ++j) {
+        m_jobs[j].cmd = r.beginSecondary(ctx.frameSlot, uint32_t(j));
+        m_jobs[j].stats = {};
+    }
+    jobs::parallelFor(m_jobCount, [&](size_t j) {
+        RenderContext sub = ctx;
+        sub.cmd = m_jobs[j].cmd;
+        r.bindGlobalSets(sub.cmd);
+        recordView(sub, m_jobs[j], true);
+        VK_CHECK(vkEndCommandBuffer(sub.cmd));
+    });
+    const std::vector<ShadowCaster*>& casters = r.shadowCasters();
+    for (size_t j = 0; j < m_jobCount; ++j) {
+        ViewJob& job = m_jobs[j];
+        vkCmdExecuteCommands(ctx.cmd, 1, &job.cmd);
+        r.addDrawStats(job.stats);
+        // Other casters (grass) record on this thread: a second, loading pass over the cascade.
+        if (job.view->point || casters.empty()) continue;
+        const ShadowView& sv = *job.view;
         DepthTarget depth;
-        depth.texture = sv.point ? r.pointShadowMap() : r.dirShadowMap();
-        depth.clear = true;
-        depth.clearValue = 1.0f;
+        depth.texture = r.dirShadowMap();
         depth.layer = static_cast<int>(sv.layer);
         ctx.beginRendering({}, depth);
-        // Slope-scaled depth bias pushes depth away from the light to avoid
-        // "shadow acne". Point shadows write their own depth (distance) in the
-        // fragment shader, where raster bias doesn't apply; they bias in the shader.
-        if (sv.point) vkCmdSetDepthBias(ctx.cmd, 0.0f, 0.0f, 0.0f);
-        else vkCmdSetDepthBias(ctx.cmd, s.shadowDepthBiasConstant, 0.0f, s.shadowDepthBiasSlope);
-        r.drawItems(ctx, m_scratch, sv.point ? PassKind::ShadowPoint : PassKind::ShadowDirectional, sv.viewIndex,
-                    sv.lightIndex, sv.point ? kDrawFlagPointShadow : 0);
-        if (!sv.point && sv.cullView != kInvalidIndex) {
-            r.instances().draw(ctx, sv.cullView, PassKind::ShadowDirectional, sv.viewIndex);
-        }
-        if (!sv.point) {
-            for (ShadowCaster* caster : r.shadowCasters()) caster->drawShadow(ctx, sv);
-        }
+        vkCmdSetDepthBias(ctx.cmd, s.shadowDepthBiasConstant, 0.0f, s.shadowDepthBiasSlope);
+        for (ShadowCaster* caster : casters) caster->drawShadow(ctx, sv);
         ctx.endRendering();
     }
+}
+
+void ShadowPass::recordView(RenderContext& ctx, ViewJob& job, bool worker)
+{
+    Renderer& r = renderer();
+    const RendererSettings& s = r.settings();
+    const ShadowView& sv = *job.view;
+    if (job.cullLater) {
+        // A cascade's casters in its box (batched statics: their instance groups draw them).
+        job.items.clear();
+        const auto& items = ctx.frame->items;
+        for (uint32_t i : m_casters)
+            if (!items[i].instanced && sv.frustum.intersects(items[i].bounds)) job.items.push_back(i);
+    }
+    DepthTarget depth;
+    depth.texture = sv.point ? r.pointShadowMap() : r.dirShadowMap();
+    depth.clear = true;
+    depth.clearValue = 1.0f;
+    depth.layer = static_cast<int>(sv.layer);
+    ctx.beginRendering({}, depth);
+    // Slope-scaled depth bias pushes depth away from the light to avoid
+    // "shadow acne". Point shadows write their own depth (distance) in the
+    // fragment shader, where raster bias doesn't apply; they bias in the shader.
+    if (sv.point) vkCmdSetDepthBias(ctx.cmd, 0.0f, 0.0f, 0.0f);
+    else vkCmdSetDepthBias(ctx.cmd, s.shadowDepthBiasConstant, 0.0f, s.shadowDepthBiasSlope);
+    DrawState state;
+    state.worker = worker;
+    if (worker) state.stats = &job.stats;
+    const PassKind kind = sv.point ? PassKind::ShadowPoint : PassKind::ShadowDirectional;
+    const uint32_t flags = sv.point ? kDrawFlagPointShadow : 0;
+    for (uint32_t i : job.items) r.drawItem(ctx, ctx.frame->items[i], kind, sv.viewIndex, sv.lightIndex, flags, state);
+    if (!sv.point && sv.cullView != kInvalidIndex) {
+        DrawState batches;
+        batches.worker = worker;
+        r.instances().draw(ctx, sv.cullView, PassKind::ShadowDirectional, sv.viewIndex, batches);
+    }
+    if (!sv.point && !worker) {
+        for (ShadowCaster* caster : r.shadowCasters()) caster->drawShadow(ctx, sv);
+    }
+    ctx.endRendering();
 }
 
 uint64_t ShadowPass::materialHash(uint32_t gpuIndex)
@@ -261,8 +343,7 @@ void OpaquePass::execute(RenderContext& ctx)
     // Mesh pipelines render to SceneColor + SceneNormal (cleared to 0 = "no surface").
     ctx.beginRendering({{r.sceneColor(), true, clearColor}, {r.sceneNormal(), true, glm::vec4(0.0f)}},
                        {r.sceneDepth(), true, 0.0f});
-    r.drawItems(ctx, ctx.frame->opaque, PassKind::Forward);
-    r.instances().draw(ctx, /*camera view*/ 0, PassKind::Forward, 0);
+    r.drawOpaque(ctx); // items and instance batches, nearest first
     ctx.endRendering();
 }
 

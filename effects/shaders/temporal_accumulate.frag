@@ -1,11 +1,13 @@
 #version 460
 // Temporal accumulation of a noisy screen-space buffer (vfx::TemporalAccumulator,
-// used by SSGI and SSR; any resolution). Reprojects last frame's
+// used by SSGI, SSR, clouds and fog; any resolution). Reprojects last frame's
 // accumulated result with frame.prevViewProj, rejects it where the surface
 // changed (stored linear depth differs) or it left the screen, clips it to the
 // current 3x3 neighbourhood's mean +- gamma*sigma (limits ghosting) and blends
-// in this frame's trace. Outputs: 0 = accumulated (same layout as the input),
-// 1 = linear depth (for next frame's rejection).
+// in this frame's trace. Sky pixels (mode 1) and everything (mode 2) are
+// reprojected by view direction instead (things at infinity).
+// Outputs: 0 = accumulated (same layout as the input), 1 = linear depth for
+// next frame's rejection (0 = sky; -1 = covered, in mode 2).
 #define VE_CUSTOM_PUSH_CONSTANTS
 #include "ve.glsl"
 
@@ -17,6 +19,7 @@ layout(push_constant) uniform Push {
     uint history;       // last frame's accumulated
     uint historyDepth;  // last frame's linear depth
     uint depthTex;      // SceneDepth
+    uint mode;          // 0 = surfaces, 1 = surfaces + sky by direction, 2 = all by direction
 } pc;
 
 layout(location = 0) in vec2 inUV;
@@ -29,12 +32,14 @@ void main()
 {
     float depth = veSampleLod(pc.depthTex, inUV, 0.0).r;
     ivec2 texel = ivec2(gl_FragCoord.xy);
-    if (depth <= 0.0) {
+    // By view direction: sky pixels in mode 1, everything in mode 2 (reversed-Z: depth 0 = nothing drawn).
+    bool byDirection = pc.mode == 2u || (pc.mode == 1u && depth <= 0.0);
+    if (!byDirection && depth <= 0.0) {
         outAccum = cur0();
         outDepth = 0.0;
         return;
     }
-    float lin = veLinearDepth(depth);
+    float lin = depth > 0.0 ? veLinearDepth(depth) : 0.0;
 
     // Neighbourhood statistics of the current (noisy) trace.
     vec4 m1 = vec4(0.0), m2 = vec4(0.0);
@@ -53,11 +58,16 @@ void main()
 
     vec4 result = mean; // fresh pixels: start from the local mean (less noisy than one texel)
     if (pc.historyValid != 0u) {
-        vec4 prev = frame.prevViewProj * vec4(veWorldFromDepth(inUV, depth), 1.0);
+        vec4 prev = byDirection ? frame.prevViewProj * vec4(veViewRay(inUV), 0.0) // a point at infinity
+                                : frame.prevViewProj * vec4(veWorldFromDepth(inUV, depth), 1.0);
         vec2 prevUV = prev.xy / prev.w * 0.5 + 0.5;
         if (prev.w > 0.0 && all(greaterThanEqual(prevUV, vec2(0.0))) && all(lessThanEqual(prevUV, vec2(1.0)))) {
             float hd = veSampleLod(pc.historyDepth, prevUV, 0.0).r;
-            if (hd > 0.0 && abs(hd - prev.w) < 0.05 * prev.w + 0.05) {
+            bool keep;
+            if (pc.mode == 2u) keep = (hd < -0.5) == (depth > 0.0);  // same coverage as last frame (revealed sky starts afresh)
+            else if (byDirection) keep = hd == 0.0;                  // it was sky then too
+            else keep = hd > 0.0 && abs(hd - prev.w) < 0.05 * prev.w + 0.05;
+            if (keep) {
                 vec4 hist = veSampleLod(pc.history, prevUV, 0.0);
                 hist = clamp(hist, mean - pc.clipGamma * sigma, mean + pc.clipGamma * sigma);
                 result = mix(hist, cur, pc.blend);
@@ -65,5 +75,5 @@ void main()
         }
     }
     outAccum = result;
-    outDepth = lin;
+    outDepth = pc.mode == 2u ? (depth > 0.0 ? -1.0 : 0.0) : lin;
 }

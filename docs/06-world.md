@@ -96,7 +96,7 @@ the same GameObject:
   - `collision` gives each item a static box collider (from LOD0's bounds).
   - Everything rebuilds when the spline, the fields or the terrain change,
     live while you drag points in the editor.
-- **`TerrainSpline`** (world/TerrainSpline.hpp; Create > Spline > Road /
+- **`TerrainSpline`** (world/TerrainSpline.hpp; Create > Spline > Road / Two-track /
   Path): a road, track, path or riverbed. The terrain applies every road after
   its generator, stamps and brush edits, in scene order (later roads win where
   they cross):
@@ -108,7 +108,30 @@ the same GameObject:
     raises it (a riverbed: negative, with a wide falloff).
   - `biome` paints a terrain biome under it (blending out over `biomeFalloff`).
   - `material` lays a surface mesh over it (UV u across, v along every
-    `uvLength` m) for edges sharper than the terrain's 2 m samples.
+    `uvLength` m) for edges sharper than the terrain's 2 m samples. Its
+    vertex colour alpha fades from 1 at the road's edge to 0 over `edgeFade`
+    m beyond it (and at the ruts' outer edges), so with a `Transparent`
+    material that has `vertexColorWeight` 1 the surface blends into the
+    terrain instead of ending in a hard line. Use a colour texture without
+    an alpha channel there: the ground textures keep their blend height in
+    A, which a transparent material would read as opacity (the generator
+    writes `textures/ground/<name>_albedo_rgb.png` copies for this). The
+    Savanna's road materials use the soil the "Camp" biome paints, with
+    `baseColor` above 1 to match its recoloured brightness.
+  - **Wheel tracks** (a two-track dirt road, grass down the middle): set
+    `tracks` (2) and the material is laid as that many ruts instead of one
+    surface: `trackSpacing` apart (1.7 m), `trackWidth` wide (0.45 m), each a
+    strip with a packed, darker floor `trackDepth` below soil pushed up at its
+    edges, the edges wandering in and out by `trackEdgeNoise` (`trackSeed`
+    picks the pattern). Add a FoliageExclusion with `spline`, `grass` and
+    `tracks` on (and a small `falloff`, ~0.12 m): it clears grass only in the
+    ruts, with the same ragged edges as the meshes, so grass keeps the crown
+    and the verges; keep a wider `foliage` exclusion for trees, and paint the
+    biome lightly (`biomeStrength` ~0.3-0.45). Ruts are narrower than grass mask
+    texels: the mask keeps how much of each texel they clear (its w), and
+    near the camera a fine detail texture (8 texels/m, 96 m square, rebaked
+    on a worker as the camera moves) draws them sharply. Savanna: the
+    "Two-track" east of the camp (`materials/tire_track.material`).
   - Editing a road re-shapes only the land around it, like a brush stroke:
     sample tiles, LOD meshes, colliders and nearby foliage / grass. Things
     standing on the ground (spline instancers) follow. Navmeshes don't:
@@ -118,7 +141,7 @@ the same GameObject:
 - **Keeping vegetation off the line:** `FoliageExclusion` with `spline` on is
   a corridor `width` metres wide (times each point's width factor) along the
   object's spline. `foliage` / `grass` choose what it clears (grass thins out
-  over `falloff`). The Fence preset clears trees 3 m wide and keeps the grass;
+  over `falloff`); `tracks` (on a road with wheel tracks) clears only its ruts. The Fence preset clears trees 3 m wide and keeps the grass;
   the Powerline preset clears a 14 m corridor of trees. Like every exclusion,
   moving it re-places only the vegetation around it.
 
@@ -197,6 +220,165 @@ the land around it.
   sampled on the job pool and its old body stays until the new one is ready;
   only a missing tile under the camera, a character or a dynamic body is made
   on the spot.
+- **Imported heightmaps.** `Terrain::heightmap` takes a 16-bit grayscale PNG
+  (8-bit works, coarser) or a raw `.r16` (square, little-endian: what Gaea,
+  World Machine and Houdini export) covering the terrain's whole extent,
+  first row at the lowest z. `heightRange` (default 0-1000 m) is what black
+  and white mean. It replaces `baseHeight` and the procedural hills;
+  `proceduralOnHeightmap` (0..1) adds that much of the hills / waves back on
+  top for detail. Stamps, roads, masks, border mountains and brush edits all
+  apply over it, so a big world can come from a terrain tool and still get
+  its camps flattened and its roads cut. Re-exporting the file (same path)
+  rebuilds the terrain in the editor. Use a resolution that matches
+  `cellSize` (an 8 km terrain at 2 m: 4097 x 4097); it's interpolated
+  otherwise.
+- **Cooked sectors.** The terrain is split into 256 m sectors (D39); a
+  sector's file (`cooked/world/<terrain id>/<x>_<z>.vesector`) holds its
+  sample tiles' heights (16-bit, quantized over each tile's own range: under
+  1 cm error for a 1000 m range) and biome weights (8-bit), with a stamp: a
+  hash of everything those samples come from (the terrain's shape fields, its
+  biome rules, the heightmap's contents, the stamps and roads reaching the
+  sector, the brush edits in and around it). Look-only fields (colours,
+  materials, water level) and streaming settings aren't in it. A snapshot
+  reads a tile from its sector file when the stamp matches and generates it
+  otherwise, so an edit just makes the sectors it touches live again until
+  they're recooked. The editor recooks stale sectors in the background
+  (nearest the camera first, a few per second, when the engine cooks on
+  demand; `Terrain::backgroundCook`); `vecook --world scenes/level.json` cooks
+  them offline (incremental; `--force` for all), and `--package` ships them.
+  `Terrain::cookStatus()` / `cookSectors()` for tools and tests. Cooking needs
+  `cellSize` to divide 256 m into whole 64-cell tiles (0.5, 1, 2, 4 m); each
+  file records its cell size and sample counts, so changing resolution only
+  means recooking. Files are zstd-compressed: Savanna's 4 km terrain is 256
+  sectors, 9.4 MB at 2 m with 6 biomes; the 8 km test world 37 MB. A snapshot
+  decides per sector, on first use, whether it reads the file or generates,
+  and keeps that for its life (a sector cooked meanwhile doesn't change under
+  what was already sampled); after `cookSectors()` the terrain takes a fresh
+  snapshot that reads them.
+- **Cooked foliage.** What a Foliage object's rules place is cooked per
+  sector too (`cooked/world/<terrain id>/foliage-<hash of its name>/<x>_<z>.vefoliage`):
+  every (layer, 64 m cell)'s instance list, stamped with the layer's
+  placement fields (not its meshes' LODs, view distance, shadows or
+  colliders), the terrain under and around the cell (its sector stamps,
+  sub-biome masks, and whether those samples were cooked), and the
+  exclusions reaching it. A current cell loads instead of running the rules;
+  anything else is placed live. A building placed on the savanna (an
+  exclusion) makes the few sectors around it stale, and the background cook
+  redoes them (`FoliageCooking::background`, on when the engine cooks on
+  demand). `vecook --world` / `<game> --cook --world` cook it after the
+  terrain; use the game's `--cook` when layers use `MeshLibrary` meshes the
+  game registers (it must register them before `cookToolMain`). Savanna: 13
+  layers, 17 MB; the 8 km test world 68 MB, cooked with its terrain in 3 s
+  (Release). A cooked cell loads in ~0.002-0.08 ms instead of 0.07-0.33 ms.
+- **Far lists** (world cooking phase 6): big trees and rock formations are
+  seen kilometres away, but only need their impostor there. A layer with
+  `farDistance` > `viewDistance` keeps its near cells (all LODs, colliders,
+  states, promotion) within `viewDistance` and draws on out to
+  `farDistance` from far lists: one per (layer, 256 m sector), the sector's
+  cells read from the cooked file (or placed live), each instance drawn with
+  the layer's last LOD only, no shadows past `shadowDistance`, no colliders.
+  A far instance hides while its near cell is loaded and comes back when that
+  unloads, so the two never draw the same tree and leave no gap; instances
+  whose state changed (chopped) aren't drawn far. Sectors wholly inside the
+  near disc aren't loaded. Far lists stream after near cells, under the same
+  instance budget; `farMaxInstances` sizes their groups (0 = estimate). F1 >
+  Foliage shows them per layer. Savanna: the eight tree / boulder layers
+  that used 2.5-3 km view distances now load cells to 600-800 m and far lists
+  to 2-3 km. From the camp at 80 m height: 23k near instances in 4k cells +
+  92k far ones in 1.9k sector lists, instead of 96k instances in 31k cells
+  (and the Fever trees no longer overflow); the picture is the same.
+  Code-built FoliageSystems can cook too (`FoliageSystem::setCooking`).
+- **Cooked grass masks** (`GrassCook.hpp`, phase 5). A GrassLayer's mask
+  (density, colour mix, height per texel: biome rules, slope, noise
+  patches, exclusions, sub-biomes, environment rules) is cooked per sector
+  (`cooked/world/<terrain id>/grass-<hash of its name>/<x>_<z>.vegrass`), on
+  the grid its window bake samples, as the bytes the bake would make. The
+  stamp is the layer's mask fields (not its look, meshes or distances), the
+  terrain under the sector, its maps if the layer reads them and the grass
+  exclusions reaching it. The bake reads current sectors and evaluates the
+  rest live; a stale sector is recooked in the background, nearest the
+  camera first. `vecook --world` cooks them after the maps
+  (`GrassLayer::cookSectors`); needs `size * maskResolution` texels to divide
+  256 m into whole texels.
+- **Cached navmesh tiles** (`NavCook.hpp`, phase 5). Each NavMeshSurface tile
+  is kept by a hash of exactly what it was built from (the gathered
+  triangles and blocked flags, settings, placement) in
+  `cooked/world/<terrain id>/nav-<hash of its name>/<x>_<z>.venav`: gathering
+  a tile again with the same input (the next run, a rebuild around a change
+  that didn't change it, streaming back in) takes the stored Detour tile
+  instead of running Recast. Written as tiles are built (when the engine
+  cooks on demand), read whenever cooked files are used; nothing to go stale.
+  `NavMeshSurface::stats()` counts `tilesCooked` / `tilesBuiltNow`.
+- **Environmental maps** (`TerrainMaps.hpp`, `Terrain::maps()`, D41): slope,
+  shade (how much sky the terrain around hides, from horizon angles in 8
+  directions out to `mapShadeRadius`), flow (where water collects: upstream
+  area, log scale), waterDistance (m to lakes below `waterLevel` and rivers:
+  flow over `mapRiverArea` km²) and moisture (`mapRainfall`, nearness to
+  water over `mapWetDistance`, flow). A global pass every 16 m over the whole
+  terrain (heights, pits filled so water always drains, accumulation, exact
+  distance transform), a sector pass every 4 m (slope, shade, the global maps
+  refined), both from the generator. Made on first use (thread-safe), and
+  cooked with the terrain once something uses them
+  (`cooked/world/<terrain id>/maps/`: the global maps, and per sector 5
+  8-bit maps; the 8 km world: 15 MB, 1.2 s in Release). A sector's stamp is
+  the terrain under it and the global maps around it, so an edit far away
+  that doesn't change the water around a sector leaves it current. After a
+  brush edit only the edited area's global heights are resampled.
+  **Rules**: `FoliageType::environment` / `GrassLayer::environment`, e.g.
+  `"moisture:0.75..1"` or `"slope:0..0.3, waterDistance:0..80~20"`: each map
+  within [low, high] keeps the candidate, fading out over `~soft` (default a
+  tenth of the range) beyond; units are the map's (metres for
+  waterDistance). Savanna: fever trees grow on wet ground (`moisture:0.75..1`:
+  river banks, lake shores, the swamp), acacias on dry (`moisture:0..0.75`).
+  Foliage cooking stamps include the maps of the cells' area. **See them**:
+  F1 > World maps (each map as a picture around the camera or over the whole
+  terrain; made on a worker), or `SAVANNA_TOUR_MAPS=1` with the tour (PNG of
+  every map, plus where fever trees and acacias grow over moisture). Not
+  modelled: trees shading the ground (shade is the terrain's), rivers aren't
+  drawn (only their effect on maps), closed basins drain across (no lakes
+  except below `waterLevel`).
+- **Streamed objects** (`WorldStreamer.hpp`, world cooking phase 4): put a
+  `Streaming` component on the root of something placed far out (a camp, a
+  ruin, a prefab instance) and a `WorldStreamer` in the scene (`loadDistance`,
+  default 200 m; `unloadFactor` 1.25; `budgetMs`). It exists only while the
+  main camera or a `StreamingFocus` (players) is within its distance; beyond
+  it it becomes a record (its JSON, a prefab instance as prefab + overrides,
+  and its Saveable state) and comes back from it with the same ids. Save
+  games keep the records; destroyed by gameplay, it's gone for good. Edit
+  mode keeps everything loaded. Keep terrain stamps, roads and foliage
+  exclusions on always-loaded objects (a streamed exclusion would re-place
+  foliage each time it streams): Savanna's outposts have their clearing on a
+  child of the Terrain and stream only the props.
+  **Far proxies**: with `Streaming::farDistance` (> 0) an unloaded object is
+  still seen from afar: when it unloads, its plain MeshRenderers (mesh,
+  materials, world matrix) are kept with the record, and while a focus is
+  within `farDistance` a non-persistent "<name> (far)" object draws them
+  (static, so GPU-batched; no shadows, colliders, behaviour, lights or
+  skinned meshes). A save game's streamed-out objects get theirs from the
+  freshly loaded copy, kept a few frames (behind the loading screen) until
+  its meshes exist. Savanna's outposts: `farDistance` 1500 m (the
+  `SAVANNA_STREAMTEST` run checks the proxy from the camp, that it goes when
+  the outpost loads, and that it's back after loading a save).
+  **Scene files per sector** (`WorldStreamer::sectorFolder`, phase 8): a big
+  world's streamed objects are saved in `<folder>/<sx>_<sz>.json` instead of
+  the scene file and read only when a focus comes near; the editor's Edit
+  mode then streams around its camera and its background cooks stay within
+  `cookDistance` (docs/05-editor.md, Big worlds).
+- **The 8 km test world.** `python3 tools/make_test_heightmap.py` writes
+  `sandbox/assets/terrain/bigworld.r16` (4097², 32 MB, not in git: plains in
+  the middle, ridged mountains towards the edges, a river valley);
+  `sandbox/assets/scenes/bigworld.json` is the savanna level on it (8192 m,
+  `heightRange` -6..994 m, procedural detail on top). Tour it with
+  `SAVANNA_SCENE=scenes/bigworld.json SAVANNA_TOUR=<folder> ./savanna`: six
+  views (overview from 1.5 km, mountains, river valley, jungle edge, savanna
+  plain, desert from above) saved as PNGs, each once streaming settled, with
+  `[tour]` lines saying what streaming read cooked and generated.
+  `SAVANNA_TOUR_MAPS=1` also writes each environmental map of the whole
+  terrain and `map_moisture_trees.png` (moisture 1.2 km around the first
+  view's target with fever trees red, acacias yellow).
+  `SAVANNA_TOUR_VIEWS=1,4` takes only those views, `SAVANNA_TOUR_AT=ex,ez,above,tx,tz`
+  one of your own (fractions of the half size), `SAVANNA_TOUR_HIDE=foliage,grass,water`
+  removes those first (to see what draws what).
 - **Any size.** Samples are generated per 64-cell tile when something needs
   them; the visible ground is a quadtree LOD and colliders exist only near the
   camera, characters and dynamic bodies (see 01-architecture §5.9). Savanna is
@@ -307,6 +489,14 @@ the land around it.
 - Optional impostor as the last LOD.
 - Alpha-masked glTF materials become cutout materials automatically, so grass
   cards just work.
+- **Hand edits** (docs/08-world-streaming.md, phase 7): `FoliageEdits` on
+  the Foliage object holds instances taken out ("Layer@gx,gz") and placed by
+  hand (layer, x, z, yaw, scale, variant); the editor's Foliage tools write
+  it. They apply on top of the cells (cooked or placed), so the rules can
+  change under them. A `FoliageArea` (circle, box or spline corridor, with
+  `falloff`) scales layers' density: `layers = "Acacias:0.3, Baobabs:0"`
+  (factors above 1 raise the keep chance up to the rules' density). Areas
+  change placement: their sectors recook.
 - `FoliageExclusion` on any object keeps vegetation out: the camp, inside
   the huts, under building pieces.
   - **Shape:** a circle (`radius`) or a box (`box`, `size`, turning with the
