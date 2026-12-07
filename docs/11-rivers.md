@@ -135,8 +135,8 @@ Create > Water > River / Stream / Rapids presets.
 | `bedBiome` | | biome painted under water (gravel, silt) |
 | `bankSubBiome`, `bankSubBiomeWidth` | | sub-biome laid along the banks (reed beds, no tall trees) |
 | `clearFoliage`, `clearGrass`, `shoreMargin` | | the wet area and `shoreMargin` m beyond it keep foliage / grass out |
-| `joinsInto` | | the river (an `ObjectRef<River>`) this one flows into; set by snapping its last point onto another river or into a lake |
-| `branchesFrom` | | the river this one leaves (a fork or delta arm); set by snapping its first point |
+| `joinsInto` | | the River or Lake (an `ObjectRef<>`) this one flows into; set by snapping its last point onto another river or into a lake (empty: the water its last point is in) |
+| `branchesFrom` | | the River or Lake this one leaves (a fork or delta arm); set by snapping its first point (empty: the water its first point is in) |
 
 **Cross-section** at distance `s` from the centre line, with half-width `h`
 (width x factor / 2, + edge noise) and surface height `y`:
@@ -581,8 +581,8 @@ with docs, CHANGELOG and an autotest.
    the ford (0.23 m, flowing 1 m/s), the pool's depth and a dry camp.
    **Different from the design:** joins are found by position only (a river's
    end within another's wet width plus half its bank falloff, or inside a
-   lake); there are no `joinsInto` / `branchesFrom` fields yet (phase 5's
-   snapping can add them if position isn't enough). **Not yet:** the overlay
+   lake); phase 5 added `joinsInto` / `branchesFrom`, which win over
+   position when set. **Not yet:** the overlay
    grid (each sample still tests every body's bounds: fine for tens of
    bodies), cooked profiles and water grids (profiles are solved again for every
    snapshot; carved heights are cooked with the sectors), bridges (`bridge` on roads), and a cooked == live check with
@@ -685,6 +685,36 @@ with docs, CHANGELOG and an autotest.
    plane are still made (tiny).
 5. **Editor tools.** Channel inspector, joining by snapping, profile window,
    F1 > Water, presets polished.
+   **Done (2026-12):** `River::joinsInto` / `branchesFrom` (`ObjectRef<>` to
+   a River or Lake, saved by id, hidden in the generic inspector): the join
+   solve uses the named body when it exists and falls back to position.
+   `findWaterJoin(scene, river, p, slack)` finds what an end at p joins (a
+   lake around it, else the nearest river centre line within its wet half
+   width + slack); the editor's point drag (and `Editor::moveSplinePoint`)
+   snaps a river's first / last point onto it within ~14 px and sets or
+   clears the link in the same undo step. The viewport draws the terrain's
+   own wet edge (noise included, at the water's height), the mesh overlap,
+   rapids in white, flow arrows sized by speed, join rings, and the other
+   bodies thinly while editing. The point inspector has ranges, tooltips and
+   the resulting values for the channels, `lock` as a checkbox, Alt+click /
+   **Select all** to edit several points, and a **Joins** section with
+   **Unjoin**. `riverProfileView(td, id)` (`RiverProfileView`: ground before
+   carving via `TerrainData::groundBeforeWater`, surface, bed, speed, grade,
+   locks with wanted / held heights, deep cuts) feeds the River profile
+   window (cached per snapshot; drag locks, double-click selects a point,
+   warnings for cuts deeper than 4 m and clamped locks). F1 > Water:
+   `WaterSurface::stats()` (chunks / triangles per level, bodies, sectors,
+   mesh build ms) and `TerrainData::waterSolveMs()`. The presets set looks,
+   paint and clearing, with biome names taken only if the terrain has them.
+   The editor test's `water:` lines check unjoin / snap (0.000002 m off the
+   centre line) / undo / redo, the terrain using the link, two locks with
+   the second clamped to the first, and the F1 stats; Savanna's water solves
+   in 0.2 ms and its three levels build in ~11 ms on a worker.
+   `SAVANNA_EDITORTEST=river` opens the profile on the swamp river (with
+   `SAVANNA_EDITORTEST_SHOT`, a screenshot). **Different from the design:**
+   there is no separate "Water tool": the other bodies show while editing a
+   river or lake's points. **Not yet:** the simulation window and disturbers
+   in F1 > Water (phase 6), dragging a whole river's surface (only locks).
 6. **Interaction foundations.** `WaterDisturber`, the ripple and foam
    simulation pass, near-shader hookup, `splash()`, `Buoyancy`, enter / leave
    events. Savanna: the player wading leaves ripples and foam, the truck

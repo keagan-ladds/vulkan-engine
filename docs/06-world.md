@@ -163,9 +163,11 @@ water drawn with a spline:
   `smoothing` m (plus `surfaceOffset`), and never rises downstream: where the
   land rises under the path, the river cuts through. A point with "lock" 1
   holds the water at its own height (water just upstream pools up to it, a
-  weir). A river whose last point is in another river's water, or inside a
-  lake, ends at that water's height (a tributary); one whose first point is,
-  starts at it. No river surface is below the terrain's `waterLevel` (the
+  weir). A river ends at the height of the water it flows into (a
+  tributary) and starts at the height of the water it leaves (a fork):
+  `joinsInto` / `branchesFrom` when set (the editor sets them when you drag
+  an end onto a river or into a lake; `findWaterJoin` finds the water from
+  code), else whatever river's water or lake its last / first point is in. No river surface is below the terrain's `waterLevel` (the
   sea), so one that reaches the sea ends at it.
 - Where the land beside the water is lower than the water, the banks become a
   levee `freeboard` above it: water never spills over.

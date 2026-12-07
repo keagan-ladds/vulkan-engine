@@ -301,6 +301,12 @@ struct TerrainOverlays {
         std::shared_ptr<const SplinePath> path; ///< Its spline, with the per-point channels.
         TerrainRiverShape shape;                ///< Width, depth, banks...
         uint64_t id = 0;                        ///< Its object's id (WaterSample::body).
+        /// The River or Lake its mouth flows into (River::joinsInto's id; 0 =
+        /// found by position: the water its last point is in).
+        uint64_t joinsInto = 0;
+        /// The River or Lake its source leaves (River::branchesFrom's id; 0 =
+        /// found by position: the water its first point is in).
+        uint64_t branchesFrom = 0;
     };
     std::vector<River> rivers; ///< Rivers (carved after brush edits, before roads).
     /// A lake: closed shoreline path and shape, water at `level`.
@@ -550,6 +556,13 @@ public:
     bool hasVegetationFactors() const { return !m_masks.empty() || m_waterClears || m_waterSubBiomes; }
     /// Ground height before roads: the generator, brush edits and water carving (no roads).
     float groundBeforeRoads(glm::vec2 p) const;
+    /// Ground height before water and roads: the generator and brush edits
+    /// only (what a river's profile is solved from; the editor's profile window).
+    float groundBeforeWater(glm::vec2 p) const { return baseHeight(p) + editHeight(p); }
+    /// The index of the river whose object id is `id` (-1 if none).
+    int riverIndex(uint64_t id) const;
+    /// Milliseconds the rivers' and lakes' set-up and profile solve took in this snapshot (F1 > Water).
+    float waterSolveMs() const { return m_waterMs; }
 
     /// Sample tiles currently cached (memory use, stats).
     size_t cachedTiles() const;
@@ -679,6 +692,7 @@ private:
     std::vector<RiverData> m_rivers;
     std::vector<LakeData> m_lakes;
     float m_seaLevel = -1e30f;
+    float m_waterMs = 0.0f; ///< buildWater's time (waterSolveMs)
     std::shared_ptr<const Tile> tile(int tx, int tz) const;
     std::shared_ptr<const Tile> generateTile(int tx, int tz) const;
     /// Tile and local sample index holding grid sample (i, j) (clamped).

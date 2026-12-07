@@ -274,6 +274,11 @@ Engine::Engine(const EngineConfig& config) : m_config(config)
         if (s.proxies) ImGui::Text("Far proxies drawn: %u", s.proxies);
         if (s.sectorFiles) ImGui::Text("Sector files: %u read of %u", s.sectorsRead, s.sectorFiles);
     });
+    m_ui->addOverlaySection("Water", [this] {
+        const WaterSurface* w = m_scene ? m_scene->findFirst<WaterSurface>() : nullptr;
+        if (w) w->drawStats();
+        else ImGui::TextUnformatted("No rivers or lakes in the scene");
+    });
     m_scene = std::make_unique<Scene>();
     registerAllTypes(); // reflection: scene files + editor
     if (m_config.enableEditor) {

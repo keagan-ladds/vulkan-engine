@@ -3,6 +3,9 @@
 // delete, undo/redo, save, Play/Stop and reload - without mouse input.
 #include <ve/scene/GameObject.hpp>
 #include <ve/scene/ObjectRef.hpp>
+#include <ve/scene/Spline.hpp>
+
+#include <vector>
 
 namespace savanna {
 
@@ -28,6 +31,11 @@ private:
     int m_cookStage = 0, m_cookFrame = 0;
     // Big worlds in the editor (SAVANNA_EDITORTEST=bigworld, phase 8).
     void bigWorld();
+    /// The river editing checks (true: not done, call again next frame).
+    bool waterChecks();
+    int m_waterStage = 0, m_waterFrame = 0;
+    const void* m_waterData = nullptr;        // the terrain snapshot before the lock edits
+    std::vector<ve::SplinePoint> m_waterPoints; // the stream's points, put back after
     int m_bigStage = 0, m_bigFrame = 0;
     std::vector<uint64_t> m_outposts;
     // Hand edits on the foliage (docs/08-world-streaming.md, phase 7).

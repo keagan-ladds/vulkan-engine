@@ -14,6 +14,7 @@
 #include "ve/world/Noise.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <functional>
 #include <limits>
@@ -56,6 +57,12 @@ float TerrainData::profileAt(const std::vector<float>& v, float step, float dist
 
 void TerrainData::buildWater(TerrainOverlays& overlays)
 {
+    // How long the set-up and the profile solve take (F1 > Water), however it returns.
+    struct Timer {
+        float& out;
+        std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
+        ~Timer() { out = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count(); }
+    } timer{m_waterMs};
     m_seaLevel = overlays.seaLevel;
     // ---- Lakes ----
     for (TerrainOverlays::Lake& in : overlays.lakes) {
@@ -132,8 +139,23 @@ void TerrainData::buildWater(TerrainOverlays& overlays)
     }
     if (m_rivers.empty()) return;
 
-    // What each river's mouth and source meet: a lake (inside its shore), or
-    // another river (within its wet width). Lakes win.
+    // What each river's mouth and source meet: the body it names
+    // (River::joinsInto / branchesFrom, set by snapping in the editor), else a
+    // lake (inside its shore), or another river (within its wet width). Lakes win.
+    auto named = [&](size_t self, uint64_t id, int& lake, int& river) {
+        if (id == 0) return false;
+        for (size_t k = 0; k < m_lakes.size(); ++k)
+            if (m_lakes[k].l.id == id) {
+                lake = int(k);
+                return true;
+            }
+        for (size_t k = 0; k < m_rivers.size(); ++k)
+            if (k != self && m_rivers[k].r.id == id) {
+                river = int(k);
+                return true;
+            }
+        return false; // (gone or inactive: by position)
+    };
     auto meets = [&](size_t self, glm::vec3 p, int& lake, int& river) {
         for (size_t k = 0; k < m_lakes.size() && lake < 0; ++k)
             if (inBox(m_lakes[k].box, {p.x, p.z}) && lakeInside(m_lakes[k], {p.x, p.z})) lake = int(k);
@@ -152,8 +174,9 @@ void TerrainData::buildWater(TerrainOverlays& overlays)
     };
     for (size_t i = 0; i < m_rivers.size(); ++i) {
         const auto& smp = m_rivers[i].r.path->samples();
-        meets(i, smp.back().position, m_rivers[i].joinsLake, m_rivers[i].joinsRiver);
-        meets(i, smp.front().position, m_rivers[i].leavesLake, m_rivers[i].leavesRiver);
+        RiverData& r = m_rivers[i];
+        if (!named(i, r.r.joinsInto, r.joinsLake, r.joinsRiver)) meets(i, smp.back().position, r.joinsLake, r.joinsRiver);
+        if (!named(i, r.r.branchesFrom, r.leavesLake, r.leavesRiver)) meets(i, smp.front().position, r.leavesLake, r.leavesRiver);
     }
 
     // Solve in dependency order: a river after the rivers it meets (cycles: the
@@ -540,6 +563,13 @@ float TerrainData::riverHalfWidth(size_t index, float distance, float side) cons
 float TerrainData::riverSpeed(size_t index, float distance) const
 {
     return index < m_rivers.size() ? profileAt(m_rivers[index].speed, m_rivers[index].step, distance) : 0.0f;
+}
+
+int TerrainData::riverIndex(uint64_t id) const
+{
+    for (size_t i = 0; i < m_rivers.size(); ++i)
+        if (m_rivers[i].r.id == id) return int(i);
+    return -1;
 }
 
 TerrainData::RiverLinks TerrainData::riverLinks(size_t index) const

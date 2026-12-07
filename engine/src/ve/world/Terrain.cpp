@@ -985,7 +985,7 @@ std::shared_ptr<TerrainData> Terrain::generate(bool quiet) const
     });
     // Rivers and lakes (WaterBody.hpp), and the sea.
     scene().forEachActive<River>([&](River& river) {
-        if (Spline* s = river.spline()) overlays.rivers.push_back({s->path(), river, river.id()});
+        if (Spline* s = river.spline()) overlays.rivers.push_back({s->path(), river, river.id(), river.joinsInto.id(), river.branchesFrom.id()});
     });
     scene().forEachActive<Lake>([&](Lake& lake) {
         if (Spline* s = lake.spline()) overlays.lakes.push_back({s->path(), lake, lake.level(), lake.id()});

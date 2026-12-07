@@ -1,11 +1,14 @@
 #include "ve/world/WaterBody.hpp"
 
 #include "ve/scene/Reflection.hpp"
+#include "ve/scene/Scene.hpp"
 #include "ve/scene/SceneSerializer.hpp"
 #include "ve/scene/Spline.hpp"
 #include "ve/scene/Transform.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <limits>
 
 namespace ve {
 
@@ -140,6 +143,92 @@ glm::vec4 Lake::bounds()
     return grownBounds(s, out + 4.0f);
 }
 
+// --- Joins and profiles -----------------------------------------------------------
+
+WaterJoin findWaterJoin(Scene& scene, const River& self, glm::vec3 p, float slack)
+{
+    WaterJoin out;
+    // A lake around p (its shoreline as a polygon: crossings of a ray along +x).
+    scene.forEachActive<Lake>([&](Lake& lake) {
+        Spline* s = out.body ? nullptr : lake.spline();
+        if (!s || s->path()->empty()) return;
+        const auto path = s->path();
+        if (p.x < path->boundsMin().x || p.x > path->boundsMax().x || p.z < path->boundsMin().z || p.z > path->boundsMax().z) return;
+        const auto& smp = path->samples();
+        bool inside = false;
+        for (size_t i = 0, j = smp.size() - 1; i < smp.size(); j = i++) {
+            const glm::vec3 a = smp[i].position, b = smp[j].position;
+            if ((a.z > p.z) != (b.z > p.z) && p.x < a.x + (p.z - a.z) / (b.z - a.z) * (b.x - a.x)) inside = !inside;
+        }
+        if (inside) {
+            out.body = &lake;
+            out.point = p;
+        }
+    });
+    if (out.body) return out;
+    // Else the nearest river centre line within its half width (+ slack).
+    float best = std::numeric_limits<float>::infinity();
+    scene.forEachActive<River>([&](River& river) {
+        if (&river == &self) return;
+        Spline* s = river.spline();
+        if (!s || s->path()->empty()) return;
+        const auto path = s->path();
+        const float reach = 0.5f * std::max(river.width, 0.0f) * path->maxWidth() + slack;
+        const SplinePath::Closest c = path->closest(p, reach, true);
+        if (!std::isfinite(c.separation) || c.separation > 0.5f * river.width * c.width + slack || c.separation >= best) return;
+        best = c.separation;
+        out.body = &river;
+        out.point = path->at(c.distance).position;
+    });
+    return out;
+}
+
+RiverProfileView riverProfileView(const TerrainData& td, uint64_t riverId, float deepCut)
+{
+    RiverProfileView v;
+    const int index = td.riverIndex(riverId);
+    if (index < 0) return v;
+    const size_t i = size_t(index);
+    const SplinePath& path = *td.riverPath(i);
+    v.surface = td.riverProfile(i);
+    v.step = td.riverProfileStep(i);
+    const size_t n = v.surface.size();
+    v.ground.resize(n);
+    v.bed.resize(n);
+    v.speed.resize(n);
+    v.grade.resize(n);
+    const int span = std::max(1, int(std::lround(5.0f / std::max(v.step, 0.01f))));
+    for (size_t k = 0; k < n; ++k) {
+        const float d = std::min(v.distance(k), path.length());
+        const glm::vec3 c = path.at(d).position;
+        v.ground[k] = td.groundBeforeWater({c.x, c.z});
+        v.bed[k] = td.groundBeforeRoads({c.x, c.z});
+        v.speed[k] = td.riverSpeed(i, d);
+        const size_t a = size_t(std::max(0, int(k) - span)), b = std::min(n - 1, k + size_t(span));
+        v.grade[k] = b > a ? std::max(v.surface[a] - v.surface[b], 0.0f) / (float(b - a) * v.step) : 0.0f;
+    }
+    // Locks: the height each asks for and the water there.
+    const int lockCh = path.channelIndex("lock");
+    for (size_t p = 0; lockCh >= 0 && p < path.pointCount(); ++p) {
+        if (path.pointChannel(p, lockCh) < 0.5f) continue;
+        RiverProfileView::Lock l;
+        l.point = p;
+        l.distance = path.pointDistance(p);
+        l.wanted = path.at(l.distance).position.y;
+        l.held = td.riverSurface(i, l.distance);
+        v.locks.push_back(l);
+    }
+    // Deep cuts: runs where the ground stands deepCut or more above the water.
+    for (size_t k = 0; k < n; ++k) {
+        const float above = v.ground[k] - v.surface[k];
+        if (above < deepCut) continue;
+        if (v.cuts.empty() || v.cuts.back().to < v.distance(k) - v.step * 1.5f) v.cuts.push_back({v.distance(k), v.distance(k), 0.0f});
+        v.cuts.back().to = v.distance(k);
+        v.cuts.back().depth = std::max(v.cuts.back().depth, above);
+    }
+    return v;
+}
+
 // --- Reflection --------------------------------------------------------------------
 
 namespace {
@@ -192,6 +281,18 @@ void registerWaterBodyTypes(TypeRegistry& r)
         t.field("flowSpeed", &River::flowSpeed).range(0.0f, 30.0f).speed(0.01f).tooltip("surface speed (m/s), x each point's speed; 0 = from depth and slope");
         t.field("smoothing", &River::smoothing).range(0.0f, 5000.0f).speed(0.5f).tooltip("the water surface follows the ground smoothed over this (m)");
         t.field("surfaceOffset", &River::surfaceOffset).range(-100.0f, 100.0f).speed(0.01f).tooltip("raises / lowers the computed water surface (m)");
+        // Joins (set by snapping an end in the editor; shown and cleared in its spline tools).
+        auto ref = [&](const char* name, ObjectRef<> River::*member) {
+            t.property(
+                 name, FieldKind::String,
+                 [member](const River& rv) { return Json((rv.*member).id() ? SceneSerializer::idToString((rv.*member).id()) : std::string()); },
+                 [member](River& rv, const Json& j) {
+                     if (j.is_string()) rv.*member = ObjectRef<>(SceneSerializer::idFromString(j.get<std::string>()));
+                 })
+                .hidden();
+        };
+        ref("joinsInto", &River::joinsInto);
+        ref("branchesFrom", &River::branchesFrom);
         paintFields(t);
         lookFields(t);
     });

@@ -10,8 +10,12 @@
 #include "ve/world/Terrain.hpp"
 #include "ve/world/WaterBody.hpp"
 
+#include <imgui.h>
+
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <set>
 
 namespace ve {
 
@@ -357,10 +361,12 @@ void WaterSurface::startBuild(std::shared_ptr<const TerrainData> td)
     m_result = out;
     const std::array<WaterDetail, LevelCount> details{detail(Near), detail(Mid), detail(Far)};
     m_job = jobs::submit([td = std::move(td), out, details](const std::atomic<bool>& cancelled) {
+        const auto t0 = std::chrono::steady_clock::now();
         for (int l = 0; l < LevelCount; ++l) {
             if (cancelled) return;
             out->levels[size_t(l)] = buildChunks(*td, details[size_t(l)]);
         }
+        out->ms = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count();
     });
 }
 
@@ -368,6 +374,7 @@ void WaterSurface::applyBuild()
 {
     m_built = std::move(m_result);
     m_result.reset();
+    m_buildMs = m_built->ms;
     m_job = {};
     ++m_builds;
     // Reuse the objects of the chunks that are still there (no frame without water).
@@ -465,6 +472,50 @@ std::vector<WaterSurface::ChunkInfo> WaterSurface::chunks() const
         out.push_back(i);
     }
     return out;
+}
+
+WaterSurface::Stats WaterSurface::stats() const
+{
+    Stats s;
+    std::set<std::pair<int, int>> sectors;
+    std::set<uint64_t> bodies;
+    for (const auto& [key, ch] : m_chunks) {
+        sectors.insert({ch.sector.x, ch.sector.y});
+        bodies.insert(ch.body);
+        if (ch.level < 0 || !ch.data[size_t(ch.level)]) continue;
+        ++s.chunks[size_t(ch.level)];
+        s.triangles[size_t(ch.level)] += uint32_t(ch.data[size_t(ch.level)]->data.indices.size() / 3);
+    }
+    s.sectors = uint32_t(sectors.size());
+    s.bodies = uint32_t(bodies.size());
+    s.buildMs = m_buildMs;
+    s.solveMs = m_data ? m_data->waterSolveMs() : 0.0f;
+    return s;
+}
+
+void WaterSurface::drawStats() const
+{
+    const Stats s = stats();
+    ImGui::Text("%u bodies in %u sectors; %s", s.bodies, s.sectors, building() ? "rebuilding..." : "built");
+    static const char* kNames[] = {"Near", "Mid", "Far"};
+    if (ImGui::BeginTable("##waterlevels", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
+        ImGui::TableSetupColumn("Level");
+        ImGui::TableSetupColumn("Chunks");
+        ImGui::TableSetupColumn("Triangles");
+        ImGui::TableHeadersRow();
+        for (int l = 0; l < LevelCount; ++l) {
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(kNames[l]);
+            ImGui::TableNextColumn();
+            ImGui::Text("%u", s.chunks[size_t(l)]);
+            ImGui::TableNextColumn();
+            ImGui::Text("%u", s.triangles[size_t(l)]);
+        }
+        ImGui::EndTable();
+    }
+    ImGui::Text("Profile solve %.2f ms (per terrain snapshot), mesh build %.1f ms (worker), %u builds", s.solveMs, s.buildMs, m_builds);
+    ImGui::TextDisabled("Levels: near < %.0f m < mid < %.0f m < far", nearDistance, farDistance);
 }
 
 void WaterSurface::clearChunks()

@@ -142,6 +142,19 @@ public:
     };
     /// See ChunkInfo.
     std::vector<ChunkInfo> chunks() const;
+    /// What the surface costs now (F1 > Water).
+    struct Stats {
+        std::array<uint32_t, LevelCount> chunks{};    ///< Chunks drawn at each level.
+        std::array<uint32_t, LevelCount> triangles{}; ///< Triangles drawn at each level.
+        uint32_t sectors = 0;      ///< 256 m sectors with any water.
+        uint32_t bodies = 0;       ///< Rivers and lakes with a surface.
+        float buildMs = 0.0f;      ///< The last rebuild of every level's meshes (worker thread, ms).
+        float solveMs = 0.0f;      ///< The terrain snapshot's river / lake profile solve (ms).
+    };
+    /// See Stats.
+    Stats stats() const;
+    /// Draws stats() (the engine's F1 overlay, "Water" section).
+    void drawStats() const;
     /// How many times the chunks were rebuilt from a new snapshot (tests).
     uint32_t builds() const { return m_builds; }
     /// Whether a build is running (tests: wait for it).
@@ -152,6 +165,7 @@ public:
 private:
     struct Built {
         std::array<std::vector<ChunkMesh>, LevelCount> levels;
+        float ms = 0.0f; ///< how long the build took
     };
     struct Chunk {
         uint64_t body = 0;
@@ -179,6 +193,7 @@ private:
     std::unordered_map<uint64_t, WaterLook> m_looks;      ///< per body, as last applied
     float m_appliedFar = -1.0f;                           ///< farDistance the materials were made for
     uint32_t m_builds = 0;
+    float m_buildMs = 0.0f;                               ///< the applied build's time (Stats::buildMs)
     bool m_dirty = true;
     bool m_warned = false;
 };

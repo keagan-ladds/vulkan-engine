@@ -143,6 +143,18 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   `WaterSample` (wet, surface, depth, flow, shore distance, body) for rivers,
   lakes and the sea (`waterLevel`). Water bodies are cooked-sector sources.
   Not drawn yet (phase 3).
+- **River editing tools** (docs/11-rivers.md, phase 5; docs/05-editor.md
+  "Rivers and lakes"). Dragging a river's first or last point onto other
+  water snaps it there and sets the new `River::branchesFrom` /
+  `River::joinsInto` (`ObjectRef`s the terrain's join solve prefers to
+  position; `TerrainOverlays::River` gains `joinsInto` / `branchesFrom` ids).
+  The River profile window (ground before carving, bed, water, rapids, deep
+  cuts, draggable locks, warnings), the channel inspector (ranges, tooltips,
+  several points at once with Alt+click), F1 > Water (`WaterSurface::stats()`
+  / `drawStats()`), and Create > Water presets with looks and biomes. New
+  API: `findWaterJoin`, `riverProfileView` / `RiverProfileView`,
+  `Editor::moveSplinePoint`, `TerrainData::groundBeforeWater`, `riverIndex`,
+  `waterSolveMs`.
 - **Water levels of detail** (docs/11-rivers.md, phase 4). `WaterSurface`
   builds near, mid and far meshes on a worker and picks one per 256 m sector
   by distance (`nearDistance`, `farDistance`, `hysteresis`, `midStep`,

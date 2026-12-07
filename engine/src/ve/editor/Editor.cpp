@@ -216,6 +216,7 @@ void Editor::onGui()
     drawMenuBar();
     drawHierarchy();
     drawInspector();
+    if (auto* river = dynamic_cast<River*>(selected())) drawRiverProfile(*river);
     drawViewport();
     // A drag in progress (the move gizmo, a spline point, an inspector field):
     // terrain / foliage / grass rebuild once it ends (Engine::worldEditsHeld).
