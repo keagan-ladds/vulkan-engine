@@ -50,7 +50,8 @@ struct Effects {
 Effects addDefaultEffects(ve::Renderer& renderer);
 
 /// Registers Fire, Weather, DayNightCycle and Water for scene files and the
-/// editor (called by addDefaultEffects; safe to call more than once).
+/// editor, and the rivers' and lakes' material (ve::WaterSurface; RiverWater.hpp)
+/// (called by addDefaultEffects; safe to call more than once).
 /// ParticleEmitter isn't a scene type yet: add it from code.
 void registerTypes();
 

@@ -3,6 +3,7 @@
 #include <ve/scene/Reflection.hpp>
 #include "vfx/Weather.hpp"
 #include "vfx/Water.hpp"
+#include "vfx/RiverWater.hpp"
 #include "vfx/DayNight.hpp"
 
 #include "vfx/Atmosphere.hpp"
@@ -20,6 +21,8 @@ void registerTypes()
     if (done) return;
     done = true;
     ve::TypeRegistry& r = ve::TypeRegistry::get();
+    // Rivers and lakes are drawn with the effects' water shader.
+    ve::WaterSurface::setMaterialFactory(&riverWaterMaterial);
 
     r.add<Fire>("Fire", [](ve::TypeBuilder<Fire>& t) {
         t.category("Effects");

@@ -1,0 +1,127 @@
+#version 460
+// @ve-ray-tracing (also built with ray-traced directional shadows: cmake/Shaders.cmake)
+// Rivers and lakes, near (ve::WaterSurface; docs/11-rivers.md 6.2). Like
+// water.frag (depth colour, soft shores, sky / ray-traced reflections, rain),
+// plus moving water:
+//  - flow-mapped normals: a tiling ripple texture slid along the vertex flow,
+//    twice, half a cycle apart, cross-faded so its reset never shows
+//    (Vlachos, "Water Flow in Portal 2", 2010); a fine and a broad scale;
+//  - foam at the shore (wider where it flows fast), at rapids and joins
+//    (vertex turbulence), broken up by the texture's foam pattern;
+//  - still water (lakes) drifts slowly with the wind instead.
+// Material: params[0] deep colour, params[1] shallow colour,
+//           params[2] = absorption, shore foam, ripple scale, ripple strength,
+//           params[3] = rapids foam, flow scale (m), flow strength;
+//           textures[0] sky view LUT, textures[1] ripples (rg normal, b foam, a height).
+#include "ve_lighting.glsl"
+#include "vfx.glsl"
+
+layout(location = 0) in vec3 inWorldPos;
+layout(location = 1) in vec2 inUV;
+layout(location = 2) in vec3 inFlow;  // xy flow (m/s, world x, z), z phase offset
+layout(location = 3) in vec4 inColor; // r turbulence, g shore, b flowing, a fade
+layout(location = 0) out vec4 outColor;
+
+const float kCycle = 1.6; // seconds per flow cycle
+
+float waveHeight(vec2 p)
+{
+    float t = frame.time.x;
+    vec2 w = VFX_WIND.xy * t * 0.4;
+    return veValueNoise(vec3(p * 0.35 + w, t * 0.3)) * 0.6 + veValueNoise(vec3(p * 1.1 - w * 1.7, t * 0.5)) * 0.4;
+}
+
+// The ripple texture at world p (in tiles of `scale` m), slid along `flow`:
+// two phases cross-faded.
+vec4 flowSample(uint tex, vec2 p, vec2 flow, float phase, float scale)
+{
+    float t = frame.time.x / kCycle + phase;
+    float p0 = fract(t), p1 = fract(t + 0.5);
+    float w1 = abs(1.0 - 2.0 * p0); // layer 0 is reset (p0 = 0) when layer 1 is full
+    vec2 uv = p / scale;
+    vec4 a = veSample(tex, uv - flow * (p0 * kCycle) / scale);
+    vec4 b = veSample(tex, uv - flow * (p1 * kCycle) / scale + vec2(0.37, 0.61));
+    return mix(a, b, w1);
+}
+
+void main()
+{
+    VeMaterial m = veMaterial();
+    vec3 V = normalize(frame.cameraPosition.xyz - inWorldPos);
+    float flowing = inColor.b;
+    float turb = clamp(inColor.r * m.params[3].x, 0.0, 1.5);
+    vec2 flow = mix(VFX_WIND.xy * 0.12, inFlow.xy, flowing);
+    float speed = length(inFlow.xy) * flowing;
+
+    // Normals: the flowing pattern (fine + broad), then wind ripples and rain.
+    float scale = m.params[3].y;
+    vec3 N = vec3(0.0, 1.0, 0.0);
+    vec4 fine = vec4(0.5, 0.5, 0.0, 0.0), broad = fine;
+    if (m.textures[1] != VE_INVALID) {
+        fine = flowSample(m.textures[1], inWorldPos.xz, flow, inFlow.z, scale);
+        broad = flowSample(m.textures[1], inWorldPos.xz, flow * 0.8, inFlow.z + 0.5, scale * 3.7);
+    }
+    float flowStrength = m.params[3].z * mix(0.4, 1.0, flowing) * (1.0 + 2.0 * turb);
+    vec2 slope = ((fine.rg * 2.0 - 1.0) + (broad.rg * 2.0 - 1.0) * 0.6) * flowStrength;
+
+    vec2 p = inWorldPos.xz * m.params[2].z;
+    float e = 0.05;
+    float h0 = waveHeight(p);
+    vec2 grad = vec2(waveHeight(p + vec2(e, 0)) - h0, waveHeight(p + vec2(0, e)) - h0) / e;
+    float rain = VFX_WEATHER.y;
+    if (rain > 0.01) {
+        float rp = veValueNoise(vec3(inWorldPos.xz * 6.0, frame.time.x * 8.0));
+        grad += (vec2(dFdx(rp), dFdy(rp)) * 40.0) * rain;
+    }
+    float ripple = m.params[2].w * (1.0 + rain * 2.0) * mix(1.0, 0.5, flowing);
+    N = normalize(vec3(slope.x - grad.x * ripple, 1.0, slope.y - grad.y * ripple));
+
+    // Water depth along the view ray: scene behind the surface minus surface.
+    vec2 screenUV = gl_FragCoord.xy * frame.screenSize.zw;
+    float sceneDist = veLinearDepth(veSampleLod(frame.builtinTextures.x, screenUV, 0.0).r);
+    float surfaceDist = veLinearDepth(gl_FragCoord.z);
+    float depth = max(sceneDist - surfaceDist, 0.0);
+
+    // Body colour: shallow -> deep with distance through the water; churned
+    // water is lighter.
+    float absorb = 1.0 - exp(-depth * m.params[2].x);
+    vec3 body = mix(m.params[1].rgb, m.params[0].rgb, absorb);
+    body = mix(body, m.params[1].rgb * 1.6, clamp(turb, 0.0, 1.0) * 0.35);
+    VeSurface s = veDefaultSurface(inWorldPos, vec3(0, 1, 0), body);
+    s.roughness = 1.0;
+    vec3 lit = veEvaluateLighting(s);
+
+    // Reflection of the sky + a sharp sun glint.
+    float fresnel = min(0.02 + 0.98 * pow(1.0 - max(dot(N, V), 0.0), 5.0), 0.65);
+    vec3 R = reflect(-V, N);
+    R.y = abs(R.y);
+    vec3 sky = m.textures[0] != VE_INVALID ? vfxSampleSky(m.textures[0], R, VFX_SUN.xyz) : frame.ambientSky.rgb;
+    float glint = pow(max(dot(R, VFX_SUN.xyz), 0.0), 900.0) * 60.0;
+    vec3 reflection = sky * 0.55 + (glint > 0.0 ? VFX_SUN_COLOR.rgb * glint * vfxSunShadow(inWorldPos) : vec3(0.0));
+#ifdef VE_RAY_TRACING
+    if (frame.rayTracing.w > 0.5) {
+        VeRtHit hit;
+        if (veRtTrace(inWorldPos + vec3(0.0, 0.02, 0.0), R, 2000.0, VE_RT_MASK_VISIBLE, hit)) {
+            vec3 c = veRtShadeHit(hit);
+            c *= min(1.0, 16.0 / max(veLuminance(c), 1e-4)); // (no fireflies from emissive edges)
+            reflection = mix(c, sky * 0.55, 1.0 - exp(-hit.t / 900.0));
+        }
+    }
+#endif
+
+    // Foam: the shore (wider where the water is fast), rapids and joins.
+    float pattern = mix(fine.b, broad.b, 0.35);
+    float shoreFoam = smoothstep(0.25 + 0.2 * speed, 0.0, depth) * m.params[2].y * (0.5 + 0.5 * pattern);
+    float t = clamp(turb, 0.0, 1.0);
+    float rapids = smoothstep(1.0 - 0.6 * t, 1.2 - 0.6 * t, pattern) * min(turb * 1.5, 1.0);
+    float foam = clamp(shoreFoam + rapids, 0.0, 1.0);
+    VeSurface fs = veDefaultSurface(inWorldPos, N, vec3(0.85));
+    fs.roughness = 1.0;
+    vec3 foamColor = veEvaluateLighting(fs);
+
+    vec3 color = mix(mix(lit, reflection, fresnel), foamColor, foam);
+    float alpha = clamp(absorb * 0.85 + fresnel + foam, 0.0, 1.0);
+    alpha *= smoothstep(0.0, 0.08, depth); // soft edge where water meets land
+    alpha *= inColor.a;                    // a tributary fading into its parent
+    outColor = vec4(color, alpha);
+}

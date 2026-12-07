@@ -1,6 +1,6 @@
 # Rivers, lakes and water (proposal)
 
-**Status:** design agreed (D43, section 13); phases 1-2 built (section 12).
+**Status:** design agreed (D43, section 13); phases 1-3 built (section 12).
 
 ## 1. Goal
 
@@ -617,6 +617,33 @@ with docs, CHANGELOG and an autotest.
    when*: Savanna's river flows visibly in the right direction, foams at its
    rapids and where it meets the tributary, and has no seams at joins (with and
    without ray tracing).
+   **Done (2026-12):** `WaterSurface` (`world/WaterSurface.hpp`, one per
+   scene, made by the first River / Lake) builds a chunk per (body, 256 m
+   sector) from the snapshot (`buildChunks`, any thread), as child objects
+   with a `MeshRenderer` each, again whenever the snapshot changes. Rivers:
+   a cross-section every 2 m, 4-17 vertices across (1 m), following each
+   side's wet edge plus `overlap` (1.5 m), the inner side kept within the
+   bend's radius; the strip's border section is in both chunks, so they meet
+   exactly. Lakes: a grid (2 m) where any corner is within `overlap` of the
+   water. Vertex data as in 6.1 (flow in the tangent, turbulence / shore /
+   flowing / fade in the colour). Turbulence comes from the drop over 10 m
+   (1.2-4.5 %) and from rivers joining or leaving (foam spots). A river
+   fades out over the water it flows into (its parent's half width; a lake
+   or the sea: its own width). The look is a plug-in:
+   `WaterSurface::setMaterialFactory`, set by `vfx::registerTypes` to
+   `vfx::riverWaterMaterial` (`river.vert` / `river.frag`, with an `.rt`
+   variant for reflections). `WaterLook` on River / Lake (deep / shallow
+   colour, absorption, shore and rapids foam, flow scale and strength, wind
+   ripples) changes the material only, never the terrain. **Also:** a river
+   ending in other water now eases down to its level over a 3 % grade (it
+   used to drop in its last 2 m: a little waterfall), and one leaving water
+   eases down from it. **Different from the design:** the water textures are
+   generated at startup by the effects (a 256 px tiling ripple texture:
+   normal, foam pattern, height), not files from `generate_assets.py`;
+   tributaries keep their own flow up to the join (their fade hides the
+   change). **Not yet:** a background build (chunks are built on the main
+   thread when the snapshot changes: a few ms for Savanna), joins between a
+   river and a lake drawn as one, the upscaling check (phase 4).
 4. **Streaming and far looks.** `WaterSurface` streaming, mid and far
    levels, `water_far.frag`, cross-fades, the far edge fixes; the upscaling
    check (and the reactive mask if needed). *Done when*: the 8 km tour shows its

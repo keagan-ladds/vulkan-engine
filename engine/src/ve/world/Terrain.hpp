@@ -496,6 +496,8 @@ public:
     /// A river's water surface `distance` metres from its source (m, world),
     /// or NaN when `index` is out of range. Rivers are in TerrainOverlays order.
     float riverSurface(size_t index, float distance) const;
+    /// The sea level (Terrain::waterLevel when it was made; -1e30 = no sea).
+    float seaLevel() const { return m_seaLevel; }
     /// Number of rivers / lakes in this snapshot.
     size_t riverCount() const { return m_rivers.size(); }
     size_t lakeCount() const { return m_lakes.size(); } ///< See riverCount.
@@ -512,6 +514,34 @@ public:
     WaterSample waterAt(glm::vec2 p, float ground) const;
     /// River `index`'s path (null when out of range).
     const SplinePath* riverPath(size_t index) const { return index < m_rivers.size() ? m_rivers[index].r.path.get() : nullptr; }
+    /// River `index`'s shape (null when out of range).
+    const TerrainRiverShape* riverShape(size_t index) const { return index < m_rivers.size() ? &m_rivers[index].r.shape : nullptr; }
+    /// River `index`'s wet half width `distance` metres from its source, on
+    /// one side (`side` < 0 left, > 0 right of the direction of flow), edge
+    /// noise included (m; 0 when out of range).
+    float riverHalfWidth(size_t index, float distance, float side) const;
+    /// River `index`'s surface speed on its centre line `distance` metres from
+    /// its source (m/s; 0 when out of range). Across the river it falls to 20 %
+    /// at the water line: speed * (0.2 + 0.8 * (1 - u^2)), u = 0 centre .. 1 edge.
+    float riverSpeed(size_t index, float distance) const;
+    /// What a river's ends meet (indices into the rivers / lakes; -1 = nothing).
+    struct RiverLinks {
+        int mouthRiver = -1;  ///< the river its mouth ends in (a tributary)
+        int mouthLake = -1;   ///< the lake its mouth ends in
+        int sourceRiver = -1; ///< the river its source leaves (a branch)
+        int sourceLake = -1;  ///< the lake its source leaves
+    };
+    /// River `index`'s links (all -1 when out of range).
+    RiverLinks riverLinks(size_t index) const;
+    /// Lake `index`'s shoreline, a closed path (null when out of range).
+    const SplinePath* lakePath(size_t index) const { return index < m_lakes.size() ? m_lakes[index].l.path.get() : nullptr; }
+    /// Lake `index`'s water level (m, world; 0 when out of range).
+    float lakeLevel(size_t index) const { return index < m_lakes.size() ? m_lakes[index].l.level : 0.0f; }
+    /// The Lake object id of lake `index` (0 when out of range).
+    uint64_t lakeId(size_t index) const { return index < m_lakes.size() ? m_lakes[index].l.id : 0; }
+    /// Distance from p to lake `index`'s shoreline, edge noise included (m;
+    /// > 0 inside, < 0 outside; -1e30 beyond its banks or out of range).
+    float lakeShore(size_t index, glm::vec2 p) const;
     /// How much vegetation water leaves at p (0..1, 1 = none cleared): its
     /// bodies' clearFoliage (`grass` false) or clearGrass (`grass` true) out to their shoreMargin.
     float waterKeep(glm::vec2 p, bool grass) const;

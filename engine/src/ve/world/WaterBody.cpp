@@ -38,10 +38,17 @@ float paintReach(const TerrainWaterPaint& p)
                      p.clearFoliage || p.clearGrass ? p.shoreMargin + 1.0f : 0.0f});
 }
 
+/// The WaterLook fields (drawing only: the terrain ignores them).
+const char* const kLookFields[] = {"deepColor", "shallowColor", "absorption", "shoreFoam", "rapidsFoam",
+                                   "flowScale", "flowStrength", "rippleScale", "rippleStrength"};
+
 std::string fieldsState(const char* type, const void* object)
 {
     const TypeInfo* t = TypeRegistry::get().find(type);
-    return t ? SceneSerializer::serializeFields(*t, object).dump() : std::string();
+    if (!t) return {};
+    auto j = SceneSerializer::serializeFields(*t, object);
+    for (const char* f : kLookFields) j.erase(f);
+    return j.dump();
 }
 
 } // namespace
@@ -60,6 +67,7 @@ void River::start()
         s.persistent = persistent;
     }
     spline();
+    WaterSurface::ensure(scene());
 }
 
 Spline* River::spline()
@@ -100,6 +108,7 @@ void Lake::start()
         s.persistent = persistent;
     }
     spline();
+    WaterSurface::ensure(scene());
 }
 
 Spline* Lake::spline()
@@ -134,6 +143,20 @@ glm::vec4 Lake::bounds()
 // --- Reflection --------------------------------------------------------------------
 
 namespace {
+
+/// The WaterLook fields, shared by River and Lake.
+template <class T> void lookFields(TypeBuilder<T>& t)
+{
+    t.field("deepColor", &T::deepColor).color();
+    t.field("shallowColor", &T::shallowColor).color();
+    t.field("absorption", &T::absorption).range(0.0f, 10.0f).speed(0.01f).tooltip("how quickly shallow turns to deep (per m)");
+    t.field("shoreFoam", &T::shoreFoam).range(0.0f, 2.0f).speed(0.01f).tooltip("foam where the water meets the ground");
+    t.field("rapidsFoam", &T::rapidsFoam).range(0.0f, 4.0f).speed(0.01f).tooltip("foam and rough water at rapids and joins");
+    t.field("flowScale", &T::flowScale).range(0.25f, 64.0f).speed(0.05f).tooltip("size of the flowing ripples (m per repeat)");
+    t.field("flowStrength", &T::flowStrength).range(0.0f, 4.0f).speed(0.01f).tooltip("how strong the flowing ripples are");
+    t.field("rippleScale", &T::rippleScale).range(0.01f, 5.0f).speed(0.01f).tooltip("wind ripples: larger = smaller ripples");
+    t.field("rippleStrength", &T::rippleStrength).range(0.0f, 1.0f).speed(0.005f).tooltip("wind ripples' strength");
+}
 
 /// The TerrainWaterPaint fields, shared by River and Lake.
 template <class T> void paintFields(TypeBuilder<T>& t)
@@ -170,6 +193,7 @@ void registerWaterBodyTypes(TypeRegistry& r)
         t.field("smoothing", &River::smoothing).range(0.0f, 5000.0f).speed(0.5f).tooltip("the water surface follows the ground smoothed over this (m)");
         t.field("surfaceOffset", &River::surfaceOffset).range(-100.0f, 100.0f).speed(0.01f).tooltip("raises / lowers the computed water surface (m)");
         paintFields(t);
+        lookFields(t);
     });
     r.add<Lake>("Lake", [](TypeBuilder<Lake>& t) {
         t.category("World");
@@ -185,6 +209,7 @@ void registerWaterBodyTypes(TypeRegistry& r)
         t.field("edgeSeed", &Lake::edgeSeed);
         t.field("freeboard", &Lake::freeboard).range(0.0f, 20.0f).speed(0.01f).tooltip("banks at least this far above the water (m)");
         paintFields(t);
+        lookFields(t);
     });
 }
 

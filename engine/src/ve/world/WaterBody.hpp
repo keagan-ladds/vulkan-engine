@@ -25,10 +25,12 @@
 // water's height; one whose first point is, starts at it.
 //
 // Query the water anywhere with Terrain::water(x, z) (depth, surface, flow).
+// The WaterSurface draws them (WaterLook: colour, foam, ripples).
 // =============================================================================
 
 #include "ve/scene/GameObject.hpp"
 #include "ve/world/Terrain.hpp"
+#include "ve/world/WaterSurface.hpp"
 
 #include <glm/glm.hpp>
 
@@ -40,14 +42,15 @@ class Spline;
 class TypeRegistry;
 
 /// A river along the Spline on this object, drawn from source to mouth (see
-/// the top of this file). The shape fields are TerrainRiverShape's.
-class River : public GameObject, public TerrainRiverShape {
+/// the top of this file). The shape fields are TerrainRiverShape's, the
+/// look WaterLook's.
+class River : public GameObject, public TerrainRiverShape, public WaterLook {
 public:
     River();
     void start() override;
     /// The spline with this river's channels ("depth", "bank", "noise", "speed", "lock") added; null if none.
     Spline* spline();
-    /// Something the Terrain compares to notice edits: the spline's version and the shape fields.
+    /// Something the Terrain compares to notice edits: the spline's version and the shape fields (not the look).
     std::string terrainState();
     /// The world-space area the river affects (x0, z0, x1, z1), or an empty one (x0 > x1).
     glm::vec4 bounds();
@@ -55,8 +58,8 @@ public:
 
 /// A lake, pond or swamp: the closed Spline on this object is the shoreline,
 /// the object's height the water level (see the top of this file). The shape
-/// fields are TerrainLakeShape's.
-class Lake : public GameObject, public TerrainLakeShape {
+/// fields are TerrainLakeShape's, the look WaterLook's.
+class Lake : public GameObject, public TerrainLakeShape, public WaterLook {
 public:
     Lake();
     void start() override;
@@ -64,7 +67,7 @@ public:
     Spline* spline();
     /// The water level (m, world): the object's height.
     float level() const;
-    /// Something the Terrain compares to notice edits: the spline's version, the level and the shape fields.
+    /// Something the Terrain compares to notice edits: the spline's version, the level and the shape fields (not the look).
     std::string terrainState();
     /// The world-space area the lake affects (x0, z0, x1, z1), or an empty one (x0 > x1).
     glm::vec4 bounds();

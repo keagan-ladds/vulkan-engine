@@ -51,6 +51,7 @@
 #include <ve/world/SplineInstancer.hpp>
 #include <ve/world/TerrainSpline.hpp>
 #include <ve/world/WaterBody.hpp>
+#include <ve/world/WaterSurface.hpp>
 #include <ve/assets/IconCook.hpp>
 #include <ve/ui/PrefabIcon.hpp>
 #include <ve/world/Terrain.hpp>
@@ -60,7 +61,9 @@
 #include <vfx/Weather.hpp>
 
 #include <cmath>
+#include <map>
 #include <set>
+#include <tuple>
 #include <cstdio>
 #include <functional>
 #include <stdexcept>
@@ -491,6 +494,60 @@ void AutoTest::update(float dt)
                     (grassIn < 0.01f && reedsIn > 0.99f ? "yes" : "NO"));
                 log("water: maps - waterDepth at the centre >= " + std::to_string(mapDepth) + " m, waterDistance <= " +
                     std::to_string(mapDistance) + " m (the global pass is 16 m): " + (maps && mapDepth > 0.5f && mapDistance < 12.0f ? "yes" : "NO"));
+                // The surface (phase 3): chunks for every body, flow along the
+                // river, chunks meeting exactly at sector borders, rapids where
+                // the stream drops into the river, foam at the join, the stream
+                // fading out over the river, heights on the water.
+                {
+                    const auto* ws = scene().findFirst<ve::WaterSurface>();
+                    const auto chunks = ve::WaterSurface::buildChunks(*data);
+                    int riverChunks = 0, streamChunks = 0, poolChunks = 0, against = 0, flowing = 0, unmatched = 0;
+                    float worstHeight = 0.0f, streamRapids = 0.0f, joinFoam = 0.0f, streamEndFade = 1.0f;
+                    std::map<std::tuple<long long, long long, long long, uint64_t>, int> shared; // vertex (mm) per body -> chunks
+                    auto key = [](const glm::vec3& p, uint64_t body) {
+                        return std::make_tuple(std::llround(p.x * 1000.0), std::llround(p.y * 1000.0), std::llround(p.z * 1000.0), body);
+                    };
+                    for (const auto& c : chunks)
+                        for (const auto& v : c.data.vertices) ++shared[key(v.position + c.origin, c.body)];
+                    const float streamLen = sp->length();
+                    for (const auto& c : chunks) {
+                        riverChunks += c.body == river->id();
+                        streamChunks += c.body == stream->id();
+                        poolChunks += c.body == pool->id();
+                        float firstV = 1e30f;
+                        for (const auto& v : c.data.vertices) firstV = std::min(firstV, v.uv.y);
+                        for (const auto& v : c.data.vertices) {
+                            const glm::vec3 p = v.position + c.origin;
+                            const glm::vec2 flow(v.tangent.x, v.tangent.z);
+                            if (c.body == river->id() || c.body == stream->id()) {
+                                // The strip's first section is shared with the chunk before (except at the source).
+                                if (v.uv.y == firstV && v.uv.y > 0.0f && shared[key(p, c.body)] < 2) ++unmatched;
+                                const ve::WaterSample w = terrain->water(p.x, p.z);
+                                if (w.wet && w.body == c.body && w.shore > 1.0f && glm::length(w.flow) > 0.05f) {
+                                    ++flowing;
+                                    if (glm::dot(flow, w.flow) <= 0.0f) ++against;
+                                    if (v.color.a > 0.99f) worstHeight = std::max(worstHeight, std::abs(p.y - w.surface));
+                                }
+                            }
+                            if (c.body == stream->id()) {
+                                if (v.uv.y > streamLen - 30.0f && v.uv.y < streamLen - 8.0f) streamRapids = std::max(streamRapids, v.color.r);
+                                if (v.uv.y > streamLen - 0.01f) streamEndFade = std::min(streamEndFade, v.color.a);
+                            }
+                            if (c.body == river->id() && glm::length(glm::vec2(p.x - mouth.x, p.z - mouth.z)) < 3.0f)
+                                joinFoam = std::max(joinFoam, v.color.r);
+                        }
+                    }
+                    log("water: surface - " + std::to_string(ws ? ws->chunks().size() : 0) + " chunks drawn (river " + std::to_string(riverChunks) +
+                        ", stream " + std::to_string(streamChunks) + ", pool " + std::to_string(poolChunks) + "): " +
+                        (ws && ws->chunks().size() == chunks.size() && riverChunks > 1 && streamChunks > 0 && poolChunks > 0 ? "yes" : "NO") +
+                        "; flow along the water at " + std::to_string(flowing) + " vertices, against it " + std::to_string(against) +
+                        (flowing > 100 && against == 0 ? " (yes)" : " NO") + "; sector borders unmatched " + std::to_string(unmatched) +
+                        (unmatched == 0 ? " (yes)" : " NO") + "; heights off by " + std::to_string(worstHeight) + " m" +
+                        (worstHeight < 0.02f ? " (yes)" : " NO"));
+                    log("water: surface - stream rapids " + std::to_string(streamRapids) + (streamRapids > 0.3f ? " (yes)" : " NO") +
+                        ", foam at the join " + std::to_string(joinFoam) + (joinFoam > 0.5f ? " (yes)" : " NO") +
+                        ", the stream fades out over the river (" + std::to_string(streamEndFade) + "): " + (streamEndFade < 0.01f ? "yes" : "NO"));
+                }
             } else {
                 log("water: savanna's river, stream or pool missing NO");
             }

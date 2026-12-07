@@ -188,14 +188,36 @@ void TerrainData::buildWater(TerrainOverlays& overlays)
         };
         const auto& smp = r.r.path->samples();
         float level = 0.0f;
-        // Ending in other water: end at its height (and never below it upstream).
+        // Over how many entries a height step to other water is eased (about
+        // a 3 % grade, so it shows as rapids rather than a fall), at least 2.
+        auto rampLength = [&](float drop) {
+            const float metres = std::clamp(drop / 0.03f, 2.0f * r.step, 200.0f);
+            return std::max<size_t>(2, size_t(std::ceil(metres / r.step)));
+        };
+        // Ending in other water: end at its height (and never below it
+        // upstream), easing down to it.
         if (parentSurface(smp.back().position, r.joinsLake, r.joinsRiver, level) && !r.surface.empty()) {
             for (float& y : r.surface) y = std::max(y, level);
+            const size_t n = r.surface.size();
+            const size_t len = std::min(rampLength(r.surface[n - 1] - level), n - 1);
+            const float top = r.surface[n - 1 - len];
+            for (size_t k = 0; k <= len; ++k) {
+                float& y = r.surface[n - 1 - len + k];
+                y = std::min(y, top + (level - top) * float(k) / float(len));
+            }
             r.surface.back() = level;
         }
-        // Leaving other water: start at its height (and never above it downstream).
+        // Leaving other water: start at its height (and never above it
+        // downstream), easing down from it.
         if (parentSurface(smp.front().position, r.leavesLake, r.leavesRiver, level) && !r.surface.empty()) {
             for (float& y : r.surface) y = std::min(y, level);
+            const size_t n = r.surface.size();
+            const size_t len = std::min(rampLength(level - r.surface[0]), n - 1);
+            const float bottom = r.surface[len];
+            for (size_t k = 0; k <= len; ++k) {
+                float& y = r.surface[k];
+                y = std::max(y, level + (bottom - level) * float(k) / float(len));
+            }
             r.surface.front() = level;
         }
         // The sea: no river surface below it (a river reaching it ends at it).
@@ -500,6 +522,42 @@ float TerrainData::riverSurface(size_t index, float distance) const
 {
     if (index >= m_rivers.size()) return std::numeric_limits<float>::quiet_NaN();
     return profileAt(m_rivers[index].surface, m_rivers[index].step, distance);
+}
+
+float TerrainData::riverHalfWidth(size_t index, float distance, float side) const
+{
+    if (index >= m_rivers.size()) return 0.0f;
+    const RiverData& r = m_rivers[index];
+    const SplinePath& path = *r.r.path;
+    const TerrainRiverShape& s = r.r.shape;
+    const float noiseAmp = std::max(s.edgeNoise, 0.0f) * path.channel(r.noiseCh, distance);
+    // (as riverHit: the noise pattern of the side the point is on)
+    return std::max(0.5f * std::max(s.width, 0.0f) * path.at(distance).width +
+                        noiseAmp * edgeNoise(distance, s.edgeNoiseScale, side > 0.0f ? 1.0f : -1.0f, s.edgeSeed),
+                    0.3f);
+}
+
+float TerrainData::riverSpeed(size_t index, float distance) const
+{
+    return index < m_rivers.size() ? profileAt(m_rivers[index].speed, m_rivers[index].step, distance) : 0.0f;
+}
+
+TerrainData::RiverLinks TerrainData::riverLinks(size_t index) const
+{
+    RiverLinks l;
+    if (index >= m_rivers.size()) return l;
+    const RiverData& r = m_rivers[index];
+    l.mouthRiver = r.joinsRiver;
+    l.mouthLake = r.joinsLake;
+    l.sourceRiver = r.leavesRiver;
+    l.sourceLake = r.leavesLake;
+    return l;
+}
+
+float TerrainData::lakeShore(size_t index, glm::vec2 p) const
+{
+    WaterHit hit;
+    return index < m_lakes.size() && lakeHit(m_lakes[index], p, hit) ? hit.shore : -1e30f;
 }
 
 const std::vector<float>& TerrainData::riverProfile(size_t index) const

@@ -143,6 +143,19 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   `WaterSample` (wet, surface, depth, flow, shore distance, body) for rivers,
   lakes and the sea (`waterLevel`). Water bodies are cooked-sector sources.
   Not drawn yet (phase 3).
+- **Rivers and lakes are drawn** (docs/11-rivers.md, phase 3).
+  `ve::WaterSurface` (made by the first River or Lake) builds their surface
+  in chunks of 256 m from the terrain snapshot: ribbons along rivers with
+  their flow, turbulence (rapids, joins), shore distance and fades in the
+  vertices, and grids over lakes. The look is a plug-in:
+  `WaterSurface::setMaterialFactory`, which `vfx::registerTypes` sets to
+  `vfx::riverWaterMaterial` (`river.vert` / `river.frag`: flow-mapped
+  ripples, foam at the shore, rapids and joins, depth colour, sky and
+  ray-traced reflections). River and Lake gain `WaterLook` fields
+  (`deepColor`, `shallowColor`, `absorption`, `shoreFoam`, `rapidsFoam`,
+  `flowScale`, `flowStrength`, `rippleScale`, `rippleStrength`).
+  `TerrainData` gains `riverShape`, `riverHalfWidth`, `riverSpeed`,
+  `riverLinks`, `lakePath`, `lakeLevel`, `lakeId`, `lakeShore`, `seaLevel`.
 - **Water paints the land** (docs/11-rivers.md, phase 2). Rivers and lakes
   (`TerrainWaterPaint`) paint a `biome` on their banks (out to
   `biomeFalloff`) and a `bedBiome` under the water, lay a `bankSubBiome`

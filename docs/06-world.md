@@ -193,7 +193,18 @@ water drawn with a spline:
   negative lets it into the shallows), exact on noisy shores, so no
   `FoliageExclusion` is needed. A `GrassLayer` with `inWater` grows only in
   the water, where it is `minWaterDepth..maxWaterDepth` deep (reeds).
-- Not drawn yet: the existing `Water` plane is the sea (11-rivers.md, phase 3).
+- **Drawn** by `WaterSurface` (made by the first River / Lake; one per
+  scene): a ribbon along each river and a grid over each lake, a chunk per
+  256 m sector, built from the terrain snapshot whenever it changes. The
+  edges reach `overlap` (1.5 m) under the banks, so the shoreline is where
+  the water meets the ground. Rivers flow (their speed and direction are in
+  the vertices), foam at rapids (a drop of more than ~1.2 % over 10 m) and
+  where rivers join, and a river fades out over the water it flows into.
+  Each body's look is its `WaterLook` fields: `deepColor`, `shallowColor`,
+  `absorption`, `shoreFoam`, `rapidsFoam`, `flowScale`, `flowStrength`,
+  `rippleScale`, `rippleStrength` (they never re-shape the terrain). The
+  shader is the effects' (`vfx::riverWaterMaterial`, `river.frag`); without
+  the effects module nothing is drawn. The `Water` plane (vfx) stays the sea.
 
 Savanna: the "Swamp river" from the north-west hills through a ford on the
 dirt road into the swamp, the "Kopje stream" joining it, and the "Hippo pool"
