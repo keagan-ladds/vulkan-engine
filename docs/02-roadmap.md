@@ -438,9 +438,10 @@ Ordered roughly by how much they'll bite while building a game.
   the graph (`GraphTextureDesc::outputSized`), post-processing on an
   output-sized PostColor, TAA as an upscaler (`renderScale`), NVIDIA DLSS
   Super Resolution through NGX when built with `VE_DLSS_SDK_DIR` (falls back
-  to TAA), texture LOD bias. Untested on an RTX GPU so far (no NVIDIA GPU in
-  CI): the jitter sign and NGX input layouts are the first things to check
-  there. Later: FSR / XeSS behind the same setting, skinning / wind in the
+  to TAA), texture LOD bias. Checked on an RTX 5070 Ti (DLSS SDK 310.9.16,
+  Windows / MSVC): NGX starts, the inputs are accepted, and the jitter sign
+  was fixed by comparing against native (the image moved, as is; CI has no
+  NVIDIA GPU, so this isn't tested there). Later: FSR / XeSS behind the same setting, skinning / wind in the
   motion vectors, reactive mask for particles
 - [x] Temporal reprojection for fog / clouds: fewer steps per frame (clouds 40 -> 14, fog 24 -> 12) accumulated by `TemporalAccumulator` (sky by view direction, history dropped on camera jumps); `temporalClouds` / `temporal` switch it off
 - [x] Multithreaded scene gathering / command recording: draw items built and culled in chunks on the job pool; shadow views recorded in parallel into secondary command buffers (`RendererSettings::parallelRecording`). Other passes still record on the main thread (they're cheap); measure on a real GPU before going further

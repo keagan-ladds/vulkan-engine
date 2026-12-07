@@ -725,8 +725,11 @@ void UpscalePass::execute(RenderContext& ctx)
     in.depth = imageRef(sceneDepth);
     in.motion = imageRef(motion);
     in.output = imageRef(out);
-    // FrameGlobals::jitter is how far the image moved (UV): the sample moved the other way.
-    in.jitter = -glm::vec2(f.globals.jitter) * glm::vec2(f.globals.screenSize);
+    // DLSS wants FrameGlobals::jitter (how far the image moved, in UV) in
+    // render pixels, as is. Measured on an RTX GPU: negating either axis puts
+    // each frame's samples in the wrong place (thin lines break up and double,
+    // and the image drifts 2-3x further from native).
+    in.jitter = glm::vec2(f.globals.jitter) * glm::vec2(f.globals.screenSize);
     in.reset = f.frameNumber != m_lastDlssFrame + 1;
     in.quality = r.settings().dlssQuality;
     in.preset = r.settings().dlssPreset;
