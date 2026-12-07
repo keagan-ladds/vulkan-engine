@@ -131,13 +131,19 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   startup):
   - ray-traced sun shadows (`rayTracedShadows`, `sunAngularDiameter` for soft
     penumbrae): exact at any distance, cascades only for what rays can't see;
+    fog shafts and water glints trace them too;
+  - ray-traced point / spot light shadows (same switch): soft by the new
+    `PointLight::sourceRadius`, every shadowed light (no
+    `maxShadowedPointLights` limit), instance groups cast too;
+  - `vfx::Water` reflects the scene (trees, the far shore, fires at night);
   - `vfx::ScreenSpaceGIPass` and `ScreenSpaceReflectionsPass` trace rays
     against the whole scene (`rayTracing = false` keeps screen space): GI,
     AO and reflections from off-screen and hidden geometry.
   Materials say how rays see them with `ShaderDesc::rayTracing`
   (`RayTracedSurface::Standard` / `Constant` / `None`); a custom shader
   receives traced shadows if its source has the `@ve-ray-tracing` marker
-  (docs/03-conventions.md, "Ray tracing"). Vertex and index buffers get
+  (docs/03-conventions.md, "Ray tracing"; `impostor.frag` and the game
+  template's toon shader have it). Vertex and index buffers get
   device addresses on ray tracing GPUs. Sandbox: `SAVANNA_RT`,
   `SAVANNA_RT_SHADOWS`, `SAVANNA_RT_FX`, `SAVANNA_RT_LOD_BIAS`,
   `SAVANNA_SUN_SIZE`; the autotest checks it.

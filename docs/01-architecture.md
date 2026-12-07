@@ -514,14 +514,33 @@ effect keeps its rasterised path for other GPUs and for
   what rays can't see (`RayTracedSurface::None` materials, grass, groups or
   meshes whose BLAS is still being built), so they're cheaper, and everything
   else gets exact contact-hardening shadows at any distance up to
-  `rayTracingDistance`. Point lights keep their cube maps.
+  `rayTracingDistance`. Effects that read the sun's shadow themselves
+  (`vfxSunShadow`: water glints, grass back-light; the volumetric fog's
+  shafts) add a shadow ray in their `.rt` variants. The fog traces every
+  other step (a checkerboard flipped each frame), skips negligible steps and
+  treats cutouts as solid, which costs about 0.25 ms over the cascades.
+- **Ray-traced point-light shadows** (same switch): every shadowed
+  `PointLight` / `SpotLight` traces one ray per pixel towards a point on its
+  source disc (`PointLight::sourceRadius`: sharp at the caster, softer
+  further away). There's no cube-map limit (`maxShadowedPointLights`) and
+  no cube faces are rendered. Instance groups now cast too (the cube maps
+  only had batched statics). `GpuPointLight::shadow.z` = 1 marks these lights.
 - **Ray-traced GI and reflections:** `vfx::ScreenSpaceGIPass` /
   `ScreenSpaceReflectionsPass` trace `rt_gi.frag` / `rt_reflections.frag`
-  (§10) instead of marching the depth buffer.
+  (§10) instead of marching the depth buffer. `vfx::Water` reflects the scene
+  with one ray per pixel (`water.frag`'s `.rt` variant).
+- **Hit shading** (`veRtShadeHit`): albedo / emissive from the material,
+  the sun with a shadow ray, point lights in range (a shadow ray for shadowed
+  ones), the hemispherical ambient. A back-face hit within 0.3 m of the ray
+  start counts as "inside something" (black). Further away it is shaded
+  two-sided, so meshes with inside-out parts don't turn black.
+- Instances use no facing flip: with the engine's projection, Vulkan ray
+  tracing's front faces are the rasteriser's.
 - Cost (RTX 5070 Ti Laptop, Savanna camp, 117k instances, ~28k traced):
-  `RayTracingPass` 0.25 ms; shadows 0.9 → 0.55 ms (fewer cascade casters);
-  GI and reflections cost the same as their screen-space versions. Total
-  GPU time equals the rasterised path.
+  `RayTracingPass` 0.25 ms; shadows 0.9 → 0.4-0.55 ms (fewer cascade
+  casters, no cube faces); GI and reflections cost the same as their
+  screen-space versions. Total GPU time is at or below the rasterised path
+  (hazy evening 3.7 vs 3.8 ms, night at the campfire 2.9 vs 3.4 ms).
 
 ### 5.7 GPU-driven instancing
 

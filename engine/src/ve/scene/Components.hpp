@@ -100,7 +100,9 @@ public:
 };
 
 /// Omni light with a finite range. The closest
-/// `RendererSettings::maxShadowedPointLights` shadowed lights get cube shadow maps.
+/// `RendererSettings::maxShadowedPointLights` shadowed lights get cube shadow
+/// maps; with ray-traced shadows (Renderer::rayTracedShadowsActive) every
+/// shadowed light traces shadow rays instead, soft by `sourceRadius`.
 class PointLight : public Component {
 public:
     glm::vec3 color{1.0f, 0.7f, 0.4f};  ///< Linear RGB colour.
@@ -108,6 +110,10 @@ public:
     float range = 10.0f;  ///< Metres; the light fades to zero at this distance.
     bool castShadows = false;  ///< Gets a cube shadow map (if among the closest; see above).
     float shadowBias = 0.02f; ///< in units of range (fraction)
+    /// Radius of the glowing thing (m; e.g. a campfire's flames 0.3, a torch
+    /// 0.06). Ray-traced shadows only: the bigger, the softer the shadows
+    /// (sharp at the caster, blurring with distance). 0 = a point (hard).
+    float sourceRadius = 0.1f;
 };
 
 /// A light that shines in a cone: torches, headlights, stage and street lamps.

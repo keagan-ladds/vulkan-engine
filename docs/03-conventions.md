@@ -455,9 +455,14 @@ stats); `Renderer::rayTracing().supported()` says whether the GPU can.
   A surface whose shape doesn't come from its mesh (vertex-shader wind, GPU
   grass) should be `None`: rays would see the undeformed mesh.
 - **Receiving ray-traced shadows:** a fragment shader that calls
-  `veDirectionalShadow` (directly or via `veShadeStandard`) gets them if its
-  source contains the marker `@ve-ray-tracing` in a comment (the build then
-  also makes `name.rt.spv`). Re-run CMake after adding the marker.
+  `veDirectionalShadow` / `vePointShadow` (directly or via
+  `veShadeStandard` / `veEvaluateLighting`) or `vfxSunShadow` gets them if
+  its source contains the marker `@ve-ray-tracing` in a comment (the build
+  then also makes `name.rt.spv`). Without it, on ray tracing GPUs, sun
+  shadows miss what rays see and shadowed point lights cast none. Re-run
+  CMake after adding the marker.
+- **Soft fire and lamp shadows:** set `PointLight::sourceRadius` to the size
+  of the glowing thing (campfire 0.3 m, torch 0.07 m); 0 is a hard point.
 - **Tracing rays yourself:** in a shader built for ray tracing GPUs only (like
   `rt_gi.frag`), `#include "ve_raytracing.glsl"`: `veRtVisible(origin, dir,
   tMax)` for shadow rays, `veRtTrace(origin, dir, tMax, VE_RT_MASK_VISIBLE,

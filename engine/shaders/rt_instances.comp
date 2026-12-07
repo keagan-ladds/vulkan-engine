@@ -60,9 +60,8 @@ layout(push_constant) uniform Push {
     vec4 camera;    // xyz camera position
 } pc;
 
-// VK_GEOMETRY_INSTANCE_TRIANGLE_FLIP_FACING_BIT_KHR (counter-clockwise = front, like
-// the rasteriser) and VK_GEOMETRY_INSTANCE_FORCE_OPAQUE_BIT_KHR.
-const uint kFlipFacing = 0x2u;
+// VK_GEOMETRY_INSTANCE_FORCE_OPAQUE_BIT_KHR. (No facing flip: ray tracing's
+// front faces already match the rasteriser's, RayTracingSystem.)
 const uint kForceOpaque = 0x4u;
 
 void main()
@@ -99,7 +98,7 @@ void main()
         if ((g.blasLo[l] | g.blasHi[l]) != 0u) pick = int(l);
     if (pick < 0) return;
 
-    uint flags = kFlipFacing | (((g.flags >> (16 + pick)) & 1u) != 0u ? kForceOpaque : 0u);
+    uint flags = ((g.flags >> (16 + pick)) & 1u) != 0u ? kForceOpaque : 0u;
     TlasInstance o;
     o.rows[0] = inst.rows[0];
     o.rows[1] = inst.rows[1];

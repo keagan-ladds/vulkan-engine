@@ -114,7 +114,7 @@ struct VeRtHit {
     vec3 emissive;    // linear, intensity applied
     float roughness;
     float metallic;
-    bool frontFace;   // the ray hit the triangle's front (or the geometry is double sided)
+    bool frontFace;   // the ray hit the triangle's front (or the geometry is double sided); veRtSeesInside says what a back face means
 };
 
 // Traces `dir` (unit) from `origin` up to tMax; false on a miss.
@@ -171,12 +171,18 @@ bool veRtTrace(vec3 origin, vec3 dir, float tMax, uint mask, out VeRtHit hit)
 }
 
 // Light leaving a hit towards the ray's origin (diffuse only): directional
-// lights with a shadow ray each, the hemispherical ambient, emissive. Point
-// lights are left out (effects take on-screen hits from the lit SceneColor,
-// which has them).
+// lights with a shadow ray each, point lights in range (a hard shadow ray for
+// shadowed ones), the hemispherical ambient, emissive.
+// Whether a hit is the inside of something the ray started in (a back face
+// right next to the origin: the origin was pushed into a wall or the
+// ground): it sees nothing lit. A back face further away is shaded as if
+// two-sided: a mesh with inside-out parts (low-poly trunks) shouldn't turn black.
+bool veRtSeesInside(VeRtHit h) { return !h.frontFace && h.t < 0.3; }
+
 vec3 veRtShadeHit(VeRtHit h)
 {
-    if (!h.frontFace) return vec3(0.0); // inside a closed mesh / behind a one-sided wall
+    if (veRtSeesInside(h)) return vec3(0.0);
+    if (!h.frontFace) h.normal = -h.normal;
     vec3 diffuse = h.albedo * (1.0 - h.metallic);
     vec3 c = h.emissive;
     for (uint i = 0u; i < frame.lightCounts.x; ++i) {
@@ -186,6 +192,20 @@ vec3 veRtShadeHit(VeRtHit h)
         if (ndl <= 0.0) continue;
         float vis = L.shadow.x < 0 ? 1.0 : veRtVisible(h.position + h.normal * 0.05, l, 1e4);
         c += diffuse / VE_PI * L.color.rgb * (ndl * vis);
+    }
+    for (uint i = 0u; i < frame.lightCounts.y; ++i) {
+        VePointLight L = lights.point[i];
+        vec3 toLight = L.positionRange.xyz - h.position;
+        float dist = length(toLight);
+        if (dist >= L.positionRange.w || dist < 1e-3) continue;
+        vec3 l = toLight / dist;
+        float ndl = dot(h.normal, l);
+        if (ndl <= 0.0) continue;
+        float r = dist / L.positionRange.w;
+        float window = clamp(1.0 - r * r * r * r, 0.0, 1.0);
+        float atten = window * window / (dist * dist + 1.0);
+        float vis = L.shadow.z != 0 ? veRtVisible(h.position + h.normal * 0.05, l, max(dist - 0.1, 0.0)) : 1.0;
+        c += diffuse / VE_PI * L.color.rgb * veSpotColor(L, l) * (ndl * atten * vis);
     }
     vec3 hemi = mix(frame.ambientGround.rgb, frame.ambientSky.rgb, h.normal.y * 0.5 + 0.5);
     return c + hemi * diffuse;
@@ -215,6 +235,36 @@ float veRtDirectionalShadow(uint i, vec3 P, vec3 N, float viewDepth)
     float bias = frame.rayTracing.y * (1.0 + viewDepth * 0.02);
     vec3 origin = P + N * bias + l * bias;
     return veRtVisible(origin, dir, 1e4);
+}
+
+// Point light L's ray-traced visibility at surface point P (normal N): one
+// ray towards a point on the light's source disc (radius L.shadow.w, facing
+// P), a different one every frame for temporal AA to average, so shadows
+// are sharp where they touch the caster and soften away from it.
+float veRtPointShadow(VePointLight L, vec3 P, vec3 N)
+{
+    vec3 toLight = L.positionRange.xyz - P;
+    float dist = length(toLight);
+    if (dist < 1e-3) return 1.0;
+    vec3 l = toLight / dist;
+    vec3 T = normalize(abs(l.y) < 0.99 ? cross(l, vec3(0.0, 1.0, 0.0)) : cross(l, vec3(1.0, 0.0, 0.0)));
+    vec3 B = cross(l, T);
+#ifdef VE_FRAGMENT_STAGE
+    float n0 = veInterleavedGradientNoise(gl_FragCoord.xy + 17.0);
+#else
+    float n0 = fract(sin(dot(P, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+#endif
+    float frameOffset = fract(frame.time.z * 0.6180340);
+    float r = sqrt(fract(n0 + frameOffset)) * intBitsToFloat(L.shadow.w);
+    float phi = 6.2831853 * fract(n0 * 7.31 + frameOffset * 1.618034);
+    vec3 target = L.positionRange.xyz + (T * cos(phi) + B * sin(phi)) * r;
+    float viewDepth = abs(dot(P - frame.cameraPosition.xyz, frame.cameraForward.xyz));
+    float bias = frame.rayTracing.y * (1.0 + viewDepth * 0.02);
+    vec3 origin = P + N * bias + l * bias;
+    vec3 d = target - origin;
+    float len = length(d);
+    // (Stops just short of the light: whatever holds it, e.g. a torch head, doesn't count.)
+    return veRtVisible(origin, d / max(len, 1e-4), max(len - 0.05, 0.0));
 }
 
 #endif // VE_RAYTRACING_GLSL

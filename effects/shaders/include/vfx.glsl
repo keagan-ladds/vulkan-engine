@@ -12,6 +12,9 @@
 #define VFX_GLSL
 
 #include "ve.glsl"
+#ifdef VE_RAY_TRACING
+#include "ve_raytracing.glsl"
+#endif
 
 #define VFX_WIND frame.globalParams[0]
 #define VFX_WEATHER frame.globalParams[1]
@@ -110,10 +113,46 @@ int vfxSunCascadeCount()
     return frame.lightCounts.x == 0u || lights.directional[0].shadow.x < 0 ? 0 : lights.directional[0].shadow.y;
 }
 
+// Whether the sun's shadows are ray traced this frame: the cascades then hold
+// only what rays can't see (grass), so shadow lookups also need a ray
+// (vfxSunRayVisible). Always false in shaders without the @ve-ray-tracing marker.
+bool vfxSunRayTraced()
+{
+#ifdef VE_RAY_TRACING
+    return frame.rayTracing.z > 0.5 && frame.lightCounts.x > 0u && lights.directional[0].shadow.x >= 0;
+#else
+    return false;
+#endif
+}
+
+// 1 if nothing blocks the sun from p (a hard shadow ray; ray tracing variants
+// only). `coarse`: cutouts (leaves, reed screens) count as solid, no alpha
+// test: much cheaper, for volumes (fog) where the detail is lost anyway.
+float vfxSunRayVisible(vec3 p, bool coarse)
+{
+#ifdef VE_RAY_TRACING
+    vec3 l = -lights.directional[0].direction.xyz;
+    if (coarse) {
+        rayQueryEXT rq;
+        rayQueryInitializeEXT(rq, veScene, gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsOpaqueEXT, VE_RT_MASK_SHADOW,
+                              p, 0.0, l, 400.0); // (far hills shading the fog: lost in its haze anyway)
+        while (rayQueryProceedEXT(rq)) {}
+        return rayQueryGetIntersectionTypeEXT(rq, true) == gl_RayQueryCommittedIntersectionNoneEXT ? 1.0 : 0.0;
+    }
+    return veRtVisible(p + l * 0.05, l, 1e4);
+#else
+    return 1.0;
+#endif
+}
+
+// Sun visibility at p: the cascades, times a shadow ray when the sun's
+// shadows are ray traced (in shaders with the @ve-ray-tracing marker).
 float vfxSunShadow(vec3 p)
 {
     int cascade;
-    return vfxSunShadowCascade(p, cascade);
+    float v = vfxSunShadowCascade(p, cascade);
+    if (v > 0.0 && vfxSunRayTraced()) v *= vfxSunRayVisible(p, false);
+    return v;
 }
 
 float vfxRemap(float v, float lo, float hi, float newLo, float newHi)

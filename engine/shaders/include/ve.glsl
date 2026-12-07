@@ -67,7 +67,7 @@ struct VeDirectionalLight {
 struct VePointLight {
     vec4 positionRange;
     vec4 color;
-    ivec4 shadow;       // cube index (-1 none), first view
+    ivec4 shadow;       // cube index (-1 none), first view, z = 1: ray-traced shadows, w = source radius (float bits)
     vec4 params;        // x = shadow bias, y = spot: 1 / (cos inner - cos outer), z = cookie texture (-1 none), w = chromatic aberration
     vec4 spot;          // spot lights: xyz = direction it shines, w = cos(outer angle); point lights: w = -2
     vec4 spotBasis;     // spot lights: xyz = the light's right axis, w = 1 / tan(outer angle)

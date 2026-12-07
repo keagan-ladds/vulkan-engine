@@ -575,7 +575,9 @@ per mesh, a TLAS per frame in flight rebuilt every frame (instance groups
 expanded on the GPU with their own LOD), materials described for rays by
 `RayTracedSurface`. Used for sun shadows (replacing the cascades for
 everything rays can see), SSGI and SSR (rays instead of depth-buffer
-marching, same accumulation and apply). Point-light shadows stay cube maps.
+marching, same accumulation and apply), point and spot light shadows
+(rays to the light's source disc instead of cube maps) and water
+reflections.
 **Alternatives:** full path tracing (far too slow for this content and
 the GPUs it targets); ray tracing pipelines (SBT management for little gain
 when every hit is shaded from the same material layout); refitting the TLAS

@@ -1,4 +1,5 @@
 #version 460
+// @ve-ray-tracing (sun shafts from shadow rays when the sun's shadows are ray traced: cmake/Shaders.cmake)
 // Volumetric height fog with sun shafts, rendered at reduced resolution into
 // FogBuffer (rgb = in-scattered light, a = transmittance) and then blended
 // over SceneColor by fog_apply.frag.
@@ -81,6 +82,9 @@ void main()
     int lastCascade = vfxSunCascadeCount() - 1;
     float farVisSum = 0.0, farVisWeight = 0.0;
     float nearVis = vfxSunShadow(ro + sunDir * 0.5);
+    bool rayTraced = vfxSunRayTraced();
+    int rtParity = (int(gl_FragCoord.x) + int(gl_FragCoord.y) + int(frame.time.z)) & 1;
+    float rtVis = 1.0; // last shadow ray's result
 
     // Sun shadow along the ray without a cascade search and a mat4 per step:
     // view depth grows linearly with t, so the cascade index only ever moves
@@ -121,7 +125,16 @@ void main()
                 vis = texture(veDirShadowMap, vec4(ndc.xy * 0.5 + 0.5, float(SL.shadow.z + cascade), ndc.z));
             }
         }
-        if (cascade > lastCascade && lastCascade >= 0) {
+        if (rayTraced) {
+            // The cascades hold only grass: everything else casts through a
+            // shadow ray, beyond the cascades too. Every other step (a
+            // checkerboard that flips every frame; the accumulation and the
+            // upsample fill in), and not where the step adds next to nothing.
+            if (cascade > lastCascade) vis = 1.0;
+            bool traceNow = i == 0 || ((i + rtParity) & 1) == 0;
+            if (vis > 0.0 && traceNow && T * (1.0 - exp(-sigma * ds)) > 0.0005) rtVis = vfxSunRayVisible(p, true);
+            vis *= rtVis;
+        } else if (cascade > lastCascade && lastCascade >= 0) {
             vis = farVisWeight > 0.0 ? farVisSum / farVisWeight : nearVis;
         } else if (cascade == lastCascade) {
             farVisSum += vis * ds;

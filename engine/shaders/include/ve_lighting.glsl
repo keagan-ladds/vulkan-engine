@@ -139,6 +139,9 @@ float veDirectionalShadow(uint i, vec3 P, vec3 N, float viewDepth)
 float vePointShadow(uint i, vec3 P, vec3 N)
 {
     VePointLight L = lights.point[i];
+#ifdef VE_RAY_TRACING
+    if (L.shadow.z != 0) return frame.rayTracing.w > 0.5 ? veRtPointShadow(L, P, N) : 1.0;
+#endif
     if (L.shadow.x < 0) return 1.0;
     vec3 lightPos = L.positionRange.xyz;
     float range = L.positionRange.w;

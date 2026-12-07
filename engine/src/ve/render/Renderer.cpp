@@ -1058,6 +1058,10 @@ void Renderer::gatherScene(Scene& scene)
     in.statics = &m_staticBatcher;
     in.decals = &m_decals;
     in.parallel = parallelRecording();
+    // (As RayTracingSystem::prepare will decide later this frame.)
+    const auto* rtPass = m_graph->findPass<RayTracingPass>();
+    in.rayTracedShadows = m_rayTracing && m_rayTracing->supported() && m_settings.rayTracing && m_settings.rayTracedShadows &&
+                          rtPass && rtPass->enabled;
     const uint32_t pointLights = m_sceneGatherer.gather(scene, in, m_frame);
     m_lightClusterer.build(m_frame.camera, *m_lights, pointLights, m_settings.clusteredLights);
     m_lightClusterer.buildDecals(m_frame.camera, *m_decalBuffer, m_frame.decalBoxes);

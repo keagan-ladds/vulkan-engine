@@ -6,6 +6,9 @@
 //  - samples the atmosphere's SkyViewLUT through the bindless table
 //    (material textures[0]) for sky reflections
 //  - reacts to rain (VFX_WEATHER.y) with ripples
+//  - with hardware ray tracing (its .rt variant), reflects the scene: trees,
+//    huts, the far shore, fires at night (a ray per pixel, shaded from the
+//    hit's material: ve_raytracing.glsl)
 // Material: params[0] deep colour, params[1] shallow colour,
 //           params[2] = absorption, foam, ripple scale, ripple strength.
 #include "ve_lighting.glsl"
@@ -61,6 +64,17 @@ void main()
     float glint = pow(max(dot(R, VFX_SUN.xyz), 0.0), 900.0) * 60.0;
     // The glint is exactly 0 on almost every pixel: only look up its shadow where it isn't.
     vec3 reflection = sky * 0.55 + (glint > 0.0 ? VFX_SUN_COLOR.rgb * glint * vfxSunShadow(inWorldPos) : vec3(0.0));
+#ifdef VE_RAY_TRACING
+    if (frame.rayTracing.w > 0.5) {
+        VeRtHit hit;
+        if (veRtTrace(inWorldPos + vec3(0.0, 0.02, 0.0), R, 2000.0, VE_RT_MASK_VISIBLE, hit)) {
+            vec3 c = veRtShadeHit(hit);
+            c *= min(1.0, 16.0 / max(veLuminance(c), 1e-4)); // (no fireflies from emissive edges)
+            // Far hits fade into the sky, as the scene itself does into the haze.
+            reflection = mix(c, sky * 0.55, 1.0 - exp(-hit.t / 900.0));
+        }
+    }
+#endif
 
     // Foam where the water is very shallow.
     float foam = smoothstep(0.25, 0.0, depth) * m.params[2].y * (0.6 + 0.4 * h0);

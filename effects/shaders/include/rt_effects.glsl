@@ -16,7 +16,7 @@
 // depthTex / colorTex: SceneDepth and the lit SceneColor (bindless indices).
 vec3 rtHitRadiance(VeRtHit h, uint depthTex, uint colorTex, float maxLuminance)
 {
-    if (!h.frontFace) return vec3(0.0);
+    if (veRtSeesInside(h)) return vec3(0.0);
     vec3 c;
     vec4 clip = frame.viewProj * vec4(h.position, 1.0);
     vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
