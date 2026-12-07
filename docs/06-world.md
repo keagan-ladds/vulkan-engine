@@ -183,13 +183,24 @@ water drawn with a spline:
 - Changing any water re-shapes the land of every water body (their surfaces
   depend on each other) and of the roads crossing them; water bodies count in
   the cooked sectors' stamps.
+- **Painting** (on both): `biome` paints a Terrain biome on the banks (at
+  `biomeStrength`, fading out over `biomeFalloff` m beyond the water line),
+  `bedBiome` one under the water (full a metre in from the shore).
+  `bankSubBiome` lays a sub-biome `bankSubBiomeWidth` m either side of the
+  water line (fading over 2 m), as a `TerrainMask` would: its layer factors
+  and grass apply there. `clearFoliage` / `clearGrass` keep foliage and grass
+  out of the water and `shoreMargin` m beyond it (fading in over a metre;
+  negative lets it into the shallows), exact on noisy shores, so no
+  `FoliageExclusion` is needed. A `GrassLayer` with `inWater` grows only in
+  the water, where it is `minWaterDepth..maxWaterDepth` deep (reeds).
 - Not drawn yet: the existing `Water` plane is the sea (11-rivers.md, phase 3).
-  Keep trees out of the water with a `FoliageExclusion` (`spline` on for
-  rivers, a circle for a pond) until water clears vegetation by itself (phase 2).
 
 Savanna: the "Swamp river" from the north-west hills through a ford on the
 dirt road into the swamp, the "Kopje stream" joining it, and the "Hippo pool"
-west of the swamp; the autotest's `water:` lines check them.
+west of the swamp. They paint "Swamp" on their banks and "Rocky" on the
+river's bed, lay the "Riverbank" sub-biome (no baobabs or quiver trees, few
+acacias, taller grass) along the shore, and "River reeds" grow in their
+shallows. The autotest's `water:` lines check them.
 
 ### Sub-biomes: variations inside a biome
 
@@ -358,8 +369,9 @@ the land around it.
 - **Environmental maps** (`TerrainMaps.hpp`, `Terrain::maps()`, D41): slope,
   shade (how much sky the terrain around hides, from horizon angles in 8
   directions out to `mapShadeRadius`), flow (where water collects: upstream
-  area, log scale), waterDistance (m to lakes below `waterLevel` and rivers:
-  flow over `mapRiverArea` km²) and moisture (`mapRainfall`, nearness to
+  area, log scale), waterDistance (m to lakes below `waterLevel`, authored
+  rivers and lakes, and rivers from the flow: over `mapRiverArea` km²),
+  waterDepth (m of water over the ground: rivers, lakes, the sea) and moisture (`mapRainfall`, nearness to
   water over `mapWetDistance`, flow). A global pass every 16 m over the whole
   terrain (heights, pits filled so water always drains, accumulation, exact
   distance transform), a sector pass every 4 m (slope, shade, the global maps

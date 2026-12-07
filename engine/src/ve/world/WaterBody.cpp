@@ -31,6 +31,13 @@ float maxChannel(const Spline& s, const char* name)
     return m;
 }
 
+/// How far beyond the water line its painting reaches (m).
+float paintReach(const TerrainWaterPaint& p)
+{
+    return std::max({p.biome.empty() ? 0.0f : p.biomeFalloff, p.bankSubBiome.empty() ? 0.0f : p.bankSubBiomeWidth + 2.0f,
+                     p.clearFoliage || p.clearGrass ? p.shoreMargin + 1.0f : 0.0f});
+}
+
 std::string fieldsState(const char* type, const void* object)
 {
     const TypeInfo* t = TypeRegistry::get().find(type);
@@ -76,7 +83,7 @@ glm::vec4 River::bounds()
     if (!s) return kEmpty;
     const float half = 0.5f * std::max(width, 0.0f) * (s->path()->empty() ? 1.0f : s->path()->maxWidth());
     return grownBounds(s, half + std::max(edgeNoise, 0.0f) * maxChannel(*s, "noise") +
-                              std::max(bankFalloff, 0.01f) * maxChannel(*s, "bank") + 4.0f);
+                              std::max(std::max(bankFalloff, 0.01f) * maxChannel(*s, "bank"), paintReach(*this)) + 4.0f);
 }
 
 // --- Lake --------------------------------------------------------------------------
@@ -119,11 +126,31 @@ glm::vec4 Lake::bounds()
 {
     Spline* s = spline();
     if (!s) return kEmpty;
-    const float out = std::max(edgeNoise, 0.0f) * maxChannel(*s, "noise") + std::max(bankFalloff, 0.01f) * maxChannel(*s, "bank");
+    const float out = std::max(edgeNoise, 0.0f) * maxChannel(*s, "noise") +
+                      std::max(std::max(bankFalloff, 0.01f) * maxChannel(*s, "bank"), paintReach(*this));
     return grownBounds(s, out + 4.0f);
 }
 
 // --- Reflection --------------------------------------------------------------------
+
+namespace {
+
+/// The TerrainWaterPaint fields, shared by River and Lake.
+template <class T> void paintFields(TypeBuilder<T>& t)
+{
+    t.field("biome", &T::biome).tooltip("a Terrain biome painted on the banks, out to biomeFalloff (empty = none)");
+    t.field("biomeStrength", &T::biomeStrength).range(0.0f, 1.0f).speed(0.01f);
+    t.field("biomeFalloff", &T::biomeFalloff).range(0.0f, 500.0f).speed(0.05f).tooltip("beyond the water line (m)");
+    t.field("bedBiome", &T::bedBiome).tooltip("a Terrain biome painted under the water (empty = none)");
+    t.field("bedBiomeStrength", &T::bedBiomeStrength).range(0.0f, 1.0f).speed(0.01f);
+    t.field("bankSubBiome", &T::bankSubBiome).tooltip("a Terrain sub-biome laid along the shore (empty = none)");
+    t.field("bankSubBiomeWidth", &T::bankSubBiomeWidth).range(0.0f, 500.0f).speed(0.05f).tooltip("either side of the water line (m)");
+    t.field("clearFoliage", &T::clearFoliage).tooltip("no foliage in the water or within shoreMargin");
+    t.field("clearGrass", &T::clearGrass).tooltip("no grass in the water (except inWater grass layers) or within shoreMargin");
+    t.field("shoreMargin", &T::shoreMargin).range(-50.0f, 100.0f).speed(0.05f).tooltip("vegetation kept this far beyond the water line (m)");
+}
+
+} // namespace
 
 void registerWaterBodyTypes(TypeRegistry& r)
 {
@@ -142,6 +169,7 @@ void registerWaterBodyTypes(TypeRegistry& r)
         t.field("flowSpeed", &River::flowSpeed).range(0.0f, 30.0f).speed(0.01f).tooltip("surface speed (m/s), x each point's speed; 0 = from depth and slope");
         t.field("smoothing", &River::smoothing).range(0.0f, 5000.0f).speed(0.5f).tooltip("the water surface follows the ground smoothed over this (m)");
         t.field("surfaceOffset", &River::surfaceOffset).range(-100.0f, 100.0f).speed(0.01f).tooltip("raises / lowers the computed water surface (m)");
+        paintFields(t);
     });
     r.add<Lake>("Lake", [](TypeBuilder<Lake>& t) {
         t.category("World");
@@ -156,6 +184,7 @@ void registerWaterBodyTypes(TypeRegistry& r)
         t.field("edgeNoiseScale", &Lake::edgeNoiseScale).range(0.5f, 1000.0f).speed(0.1f).tooltip("metres of shore per wiggle");
         t.field("edgeSeed", &Lake::edgeSeed);
         t.field("freeboard", &Lake::freeboard).range(0.0f, 20.0f).speed(0.01f).tooltip("banks at least this far above the water (m)");
+        paintFields(t);
     });
 }
 

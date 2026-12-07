@@ -763,7 +763,7 @@ std::function<float(const FoliageSample&)> Foliage::makeDensity(const std::share
                                                                 const std::shared_ptr<const TerrainMaps>& maps, const LayerDensity& d)
 {
     const bool env = maps && !d.environment.empty();
-    if (d.weights.empty() && d.threshold <= 0.0f && !td->hasSubBiomeAreas() && !env) return {};
+    if (d.weights.empty() && d.threshold <= 0.0f && !td->hasVegetationFactors() && !env) return {};
     return [td, maps = env ? maps : nullptr, weights = d.weights, threshold = d.threshold, layer = d.layer,
             rules = d.environment](const FoliageSample& s) {
         const float v = biomeDensity(weights, *td, s.position);
@@ -864,7 +864,8 @@ std::string GrassLayer::state() const
     std::ostringstream s;
     s << mesh << '|' << lodDistances.x << ',' << lodDistances.y << ',' << lodDistances.z << '|' << texture << '|' << cards
       << '|' << bladesPerClump << '|' << clumpRadius << '|' << fragmentShader << '|' << biomes << '|' << biomeThreshold
-      << '|' << minGroundHeight << '|' << maxGroundHeight << '|' << maxSlope << '|' << patchFrequency << '|'
+      << '|' << minGroundHeight << '|' << maxGroundHeight << '|' << maxSlope << '|' << inWater << ',' << minWaterDepth << ','
+      << maxWaterDepth << '|' << patchFrequency << '|'
       << patchContrast << '|' << patchOffset << '|' << colorFrequency << '|' << heightFrequency << '|' << heightVariation
       << '|' << seed << '|' << maskResolution << '|' << castShadows << '|' << activeInHierarchy();
     return s.str();
@@ -1030,10 +1031,11 @@ std::function<glm::vec4(glm::vec2)> GrassLayer::makeMask(const std::shared_ptr<c
     // thread, which must not read a layer being edited or destroyed.
     struct Settings {
         float minGroundHeight, maxGroundHeight, biomeThreshold, maxSlope, patchFrequency, patchContrast, patchOffset,
-            colorFrequency, heightFrequency, heightVariation;
+            colorFrequency, heightFrequency, heightVariation, minWaterDepth, maxWaterDepth;
+        bool inWater;
     };
-    const Settings c{minGroundHeight, maxGroundHeight, biomeThreshold, maxSlope,      patchFrequency,
-                     patchContrast,   patchOffset,     colorFrequency, heightFrequency, heightVariation};
+    const Settings c{minGroundHeight, maxGroundHeight, biomeThreshold,  maxSlope,      patchFrequency, patchContrast, patchOffset,
+                     colorFrequency,  heightFrequency, heightVariation, minWaterDepth, maxWaterDepth,  inWater};
     // Fine exclusions (wheel tracks) are narrower than a texel: they go into
     // w, as the fraction of the texel they clear (4 x 4 samples where one is
     // near); the detail texture draws them sharply near the camera.
@@ -1068,7 +1070,13 @@ std::function<glm::vec4(glm::vec2)> GrassLayer::makeMask(const std::shared_ptr<c
         if (c.patchFrequency > 0.0f)
             density *= std::clamp(noise::fbm(p * c.patchFrequency, 2, 61 + s) * c.patchContrast - c.patchOffset, 0.0f, 1.0f);
         for (const Exclusion& e : exclusions) density *= glm::smoothstep(0.0f, e.falloff, e.shape.distance(p));
-        const glm::vec2 sub = td->grassFactors(p); // sub-biomes: thinner / shorter grass
+        if (c.inWater) {
+            // Reeds, lilies: only in water within the depth range.
+            const WaterSample w = td->waterAt(p, h);
+            const float lo = c.minWaterDepth, hi = std::max(c.maxWaterDepth, lo);
+            density *= w.wet ? glm::smoothstep(lo - 0.05f, lo + 0.05f, w.depth) * (1.0f - glm::smoothstep(hi - 0.05f, hi + 0.05f, w.depth)) : 0.0f;
+        }
+        const glm::vec2 sub = td->grassFactors(p, c.inWater); // sub-biomes: thinner / shorter grass; water clearing
         density *= sub.x;
         if (maps)
             for (const TerrainMapRule& r : rules) {
@@ -1096,7 +1104,8 @@ std::function<glm::vec4(glm::vec2)> GrassLayer::makeMask(const std::shared_ptr<c
         // The settings the mask reads (not the look or the drawing).
         Json fields = Json::parse(fieldsOf("GrassLayer", this), nullptr, false);
         Json kept = Json::object();
-        for (const char* k : {"biomes", "biomeThreshold", "environment", "minGroundHeight", "maxGroundHeight", "maxSlope", "patchFrequency",
+        for (const char* k : {"biomes", "biomeThreshold", "environment", "minGroundHeight", "maxGroundHeight", "maxSlope", "inWater",
+                              "minWaterDepth", "maxWaterDepth", "patchFrequency",
                               "patchContrast", "patchOffset", "colorFrequency", "heightFrequency", "heightVariation", "seed", "maskResolution"})
             if (fields.is_object() && fields.contains(k)) kept[k] = fields[k];
         const std::string text = kept.dump();
@@ -1626,6 +1635,9 @@ void registerVegetationTypes(TypeRegistry& r)
         t.field("minGroundHeight", &GrassLayer::minGroundHeight);
         t.field("maxGroundHeight", &GrassLayer::maxGroundHeight);
         t.field("maxSlope", &GrassLayer::maxSlope).range(0.0f, 1.0f).speed(0.01f);
+        t.field("inWater", &GrassLayer::inWater).tooltip("grows in water (reeds, lilies), between minWaterDepth and maxWaterDepth");
+        t.field("minWaterDepth", &GrassLayer::minWaterDepth).range(0.0f, 20.0f).speed(0.01f).tooltip("inWater: shallowest (m)");
+        t.field("maxWaterDepth", &GrassLayer::maxWaterDepth).range(0.0f, 20.0f).speed(0.01f).tooltip("inWater: deepest (m)");
         t.field("patchFrequency", &GrassLayer::patchFrequency).range(0.0f, 1.0f).speed(0.001f);
         t.field("patchContrast", &GrassLayer::patchContrast).range(0.0f, 10.0f).speed(0.01f);
         t.field("patchOffset", &GrassLayer::patchOffset).range(-2.0f, 2.0f).speed(0.01f);

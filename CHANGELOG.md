@@ -143,6 +143,18 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   `WaterSample` (wet, surface, depth, flow, shore distance, body) for rivers,
   lakes and the sea (`waterLevel`). Water bodies are cooked-sector sources.
   Not drawn yet (phase 3).
+- **Water paints the land** (docs/11-rivers.md, phase 2). Rivers and lakes
+  (`TerrainWaterPaint`) paint a `biome` on their banks (out to
+  `biomeFalloff`) and a `bedBiome` under the water, lay a `bankSubBiome`
+  along the shore (`bankSubBiomeWidth` either side), and keep foliage and
+  grass out of the water and `shoreMargin` beyond (`clearFoliage`,
+  `clearGrass`): no `FoliageExclusion` needed. Grass layers can grow in the
+  water instead (`GrassLayer::inWater`, `minWaterDepth..maxWaterDepth`:
+  reeds). The environmental maps count authored water for `waterDistance`
+  and `moisture`, and have a new `waterDepth` map (`TerrainMap::WaterDepth`,
+  m; maps format version 4, so cooked maps are made again).
+  `TerrainData::waterAt(p, ground)`, `waterKeep`, `hasVegetationFactors`;
+  `grassFactors(p, inWater)`.
 - **Spline channels**: named per-point values (`Spline::addChannel`,
   `setPointChannel`, `SplinePath::channel(index, distance)`), interpolated
   like the width factor and kept in step when points are inserted, removed

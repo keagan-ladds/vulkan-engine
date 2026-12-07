@@ -232,6 +232,13 @@
             "layers": "Rocks:1, Boulders:1, Bushes:0.3",
             "grass": 1.0,
             "grassHeight": 0.45
+          },
+          {
+            "name": "Riverbank",
+            "foliage": 1.0,
+            "layers": "Baobabs:0, Acacias:0.15, Quiver trees:0, Desert shrubs:0",
+            "grass": 1.0,
+            "grassHeight": 1.35
           }
         ]
       },
@@ -1585,6 +1592,58 @@
         "shadowDistance": 40,
         "fragmentShader": "grass.frag",
         "castShadows": true
+      }
+    },
+    {
+      "id": "5a1e00000f000004",
+      "type": "GrassLayer",
+      "name": "River reeds",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "colorFrequency": 0.05,
+        "heightVariation": 0.0,
+        "colorA": [
+          0.3,
+          0.4,
+          0.14
+        ],
+        "colorB": [
+          0.42,
+          0.46,
+          0.18
+        ],
+        "spacing": 1.4,
+        "bladesPerClump": 5,
+        "clumpRadius": 0.3,
+        "minHeight": 1.4,
+        "maxHeight": 2.3,
+        "bladeWidth": 0.03,
+        "radius": 140,
+        "shadowDistance": 40,
+        "fragmentShader": "grass.frag",
+        "castShadows": true,
+        "inWater": true,
+        "minWaterDepth": 0.0,
+        "maxWaterDepth": 0.45,
+        "patchFrequency": 0.06,
+        "patchContrast": 3.0,
+        "patchOffset": 0.6
       }
     },
     {
@@ -3679,7 +3738,15 @@
         "bankFalloff": 9.0,
         "edgeNoise": 1.5,
         "edgeNoiseScale": 16.0,
-        "smoothing": 90.0
+        "smoothing": 90.0,
+        "biome": "Swamp",
+        "biomeStrength": 0.75,
+        "biomeFalloff": 6.0,
+        "bedBiome": "Rocky",
+        "bedBiomeStrength": 0.7,
+        "bankSubBiome": "Riverbank",
+        "bankSubBiomeWidth": 12.0,
+        "shoreMargin": 0.6
       },
       "components": [
         {
@@ -3798,17 +3865,6 @@
               ]
             }
           }
-        },
-        {
-          "type": "FoliageExclusion",
-          "enabled": true,
-          "fields": {
-            "spline": true,
-            "width": 22.0,
-            "falloff": 2.0,
-            "foliage": true,
-            "grass": true
-          }
         }
       ]
     },
@@ -3839,7 +3895,15 @@
         "bankFalloff": 4.0,
         "edgeNoise": 0.5,
         "edgeNoiseScale": 7.0,
-        "smoothing": 40.0
+        "smoothing": 40.0,
+        "biome": "Swamp",
+        "biomeStrength": 0.75,
+        "biomeFalloff": 3.0,
+        "bedBiome": "Rocky",
+        "bedBiomeStrength": 0.7,
+        "bankSubBiome": "Riverbank",
+        "bankSubBiomeWidth": 5.0,
+        "shoreMargin": 0.6
       },
       "components": [
         {
@@ -3903,17 +3967,6 @@
               ]
             }
           }
-        },
-        {
-          "type": "FoliageExclusion",
-          "enabled": true,
-          "fields": {
-            "spline": true,
-            "width": 8.0,
-            "falloff": 2.0,
-            "foliage": true,
-            "grass": true
-          }
         }
       ]
     },
@@ -3944,7 +3997,15 @@
         "shelf": 14.0,
         "bankFalloff": 7.0,
         "edgeNoise": 2.0,
-        "edgeNoiseScale": 14.0
+        "edgeNoiseScale": 14.0,
+        "biome": "Swamp",
+        "biomeStrength": 0.75,
+        "biomeFalloff": 6.0,
+        "bedBiome": "Swamp",
+        "bedBiomeStrength": 0.7,
+        "bankSubBiome": "Riverbank",
+        "bankSubBiomeWidth": 12.0,
+        "shoreMargin": 0.6
       },
       "components": [
         {
@@ -4024,16 +4085,6 @@
                 ]
               ]
             }
-          }
-        },
-        {
-          "type": "FoliageExclusion",
-          "enabled": true,
-          "fields": {
-            "radius": 52.0,
-            "falloff": 3.0,
-            "foliage": true,
-            "grass": true
           }
         }
       ]

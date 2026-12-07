@@ -1,6 +1,6 @@
 # Rivers, lakes and water (proposal)
 
-**Status:** design agreed (D43, section 13); phase 1 built (section 12).
+**Status:** design agreed (D43, section 13); phases 1-2 built (section 12).
 
 ## 1. Goal
 
@@ -591,6 +591,25 @@ with docs, CHANGELOG and an autotest.
    `bankSubBiome`, authored water in the environmental maps (+ `waterDepth`),
    nav area. *Done when*: trees stay out of the water, reeds grow in the
    shallows, fever trees follow the new river.
+   **Done (2026-12):** `TerrainWaterPaint` on `River` and `Lake`: bank and bed
+   biomes (in `generateBiomes`, before the later-biomes-paint-over step, so
+   roads still paint over rivers), `bankSubBiome` (added to `subBiomeWeight`,
+   so layer factors and grass follow it), `clearFoliage` / `clearGrass` with
+   `shoreMargin` (`TerrainData::waterKeep`, folded into `foliageFactor` and
+   `grassFactors`), `GrassLayer::inWater` with a depth band. The maps' global
+   pass marks authored water (every wet cell, and each river's path every 8 m
+   so narrow streams count) as water for `waterDistance` / `moisture`; the new
+   `waterDepth` map comes from `waterAt` (maps version 4). Savanna: the
+   river, stream and pool lost their `FoliageExclusion`s and paint "Swamp" /
+   "Rocky" and the "Riverbank" sub-biome; a "River reeds" layer grows in their
+   shallows. The autotest's `water: paint` / `water: maps` lines check no
+   trees in the water, the bank / bed / sub-biome weights, no baobabs on the
+   banks, grass cleared in the water but not for an `inWater` layer, and the
+   maps' depth and distance at the river. **Different from the design:** no
+   new exclusion kind; clearing is a density factor (like sub-biomes), which
+   reaches foliage, grass and their cooking stamps in one place. **Not
+   yet:** the nav area (deep water as non-walkable): left for when a game
+   needs agents to avoid water (a gathered-input change in `NavMeshSurface`).
 3. **The surface, near.** Ribbon and lake meshes with flow vertex data, joins,
    chunks per sector; the new near shader (flow normals, foam sources, rapids,
    per-body colour) in effects, registered through the engine hook; water

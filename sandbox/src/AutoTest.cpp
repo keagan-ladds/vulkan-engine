@@ -54,6 +54,7 @@
 #include <ve/assets/IconCook.hpp>
 #include <ve/ui/PrefabIcon.hpp>
 #include <ve/world/Terrain.hpp>
+#include <ve/world/TerrainMaps.hpp>
 #include <ve/world/Vegetation.hpp>
 #include <vfx/DayNight.hpp>
 #include <vfx/Weather.hpp>
@@ -447,6 +448,49 @@ void AutoTest::update(float dt)
                     (fw.wet && fw.depth < 0.6f && glm::length(fw.flow) > 0.05f ? "yes" : "NO") + "; pool " + std::to_string(pw.depth) +
                     " m deep at level " + std::to_string(pw.surface) + (pw.wet && std::abs(pw.depth - pool->depth) < 0.3f ? " (yes)" : " NO") +
                     "; the camp is dry: " + (!dry.wet ? "yes" : "NO"));
+                // Painting (phase 2): no trees in the water, the river's
+                // biomes on its banks and bed, its sub-biome along the shore,
+                // grass cleared in the water except for inWater layers, and
+                // the environmental maps see the water.
+                int treesInWater = 0;
+                float bankBiome = 1.0f, bedBiome = 1.0f, bankSub = 1.0f, baobabs = 0.0f, grassIn = 0.0f, reedsIn = 1.0f;
+                float mapDepth = 1e9f, mapDistance = 0.0f;
+                const int swampB = data->biomeIndex(river->biome), rockyB = data->biomeIndex(river->bedBiome);
+                const int bankS = data->subBiomeIndex(river->bankSubBiome);
+                const auto maps = terrain->maps();
+                for (float d = 30.0f; d < rp->length() - 40.0f; d += 37.0f) {
+                    if (std::abs(d - rp->pointDistance(5)) < 40.0f) continue;
+                    const auto s = rp->at(d);
+                    const glm::vec2 c(s.position.x, s.position.z);
+                    treesInWater += foliageAt(s.position, std::max(0.5f * river->width * s.width - 1.0f, 0.5f));
+                    bedBiome = std::min(bedBiome, data->biomeWeight(rockyB, c.x, c.y));
+                    grassIn = std::max(grassIn, data->grassFactors(c).x);
+                    reedsIn = std::min(reedsIn, data->grassFactors(c, true).x);
+                    if (maps) {
+                        mapDepth = std::min(mapDepth, maps->value(ve::TerrainMap::WaterDepth, c));
+                        mapDistance = std::max(mapDistance, maps->value(ve::TerrainMap::WaterDistance, c));
+                    }
+                    // Just past the water line, either side.
+                    const glm::vec2 right = glm::normalize(glm::vec2(-s.tangent.z, s.tangent.x));
+                    for (float side : {-1.0f, 1.0f}) {
+                        float out = 0.0f;
+                        while (out < 60.0f && terrain->water(c.x + right.x * side * out, c.y + right.y * side * out).wet) out += 0.25f;
+                        const glm::vec2 b = c + right * side * (out + 1.5f);
+                        bankBiome = std::min(bankBiome, data->biomeWeight(swampB, b.x, b.y));
+                        bankSub = std::min(bankSub, data->subBiomeWeight(bankS, b.x, b.y));
+                        baobabs = std::max(baobabs, data->foliageFactor("Baobabs", b));
+                    }
+                }
+                treesInWater += foliageAt(pc, 0.5f * pool->shelf);
+                log("water: paint - trees in the water " + std::to_string(treesInWater) + (treesInWater == 0 ? " (yes)" : " NO") +
+                    "; bank biome " + river->biome + " >= " + std::to_string(bankBiome) + (bankBiome > 0.5f ? " (yes)" : " NO") +
+                    "; bed biome " + river->bedBiome + " >= " + std::to_string(bedBiome) + (bedBiome > 0.5f ? " (yes)" : " NO") +
+                    "; bank sub-biome " + river->bankSubBiome + " >= " + std::to_string(bankSub) + (bankSub > 0.99f ? " (yes)" : " NO") +
+                    ", no baobabs there (" + std::to_string(baobabs) + "): " + (baobabs == 0.0f ? "yes" : "NO") +
+                    "; grass in the water " + std::to_string(grassIn) + ", inWater grass " + std::to_string(reedsIn) + ": " +
+                    (grassIn < 0.01f && reedsIn > 0.99f ? "yes" : "NO"));
+                log("water: maps - waterDepth at the centre >= " + std::to_string(mapDepth) + " m, waterDistance <= " +
+                    std::to_string(mapDistance) + " m (the global pass is 16 m): " + (maps && mapDepth > 0.5f && mapDistance < 12.0f ? "yes" : "NO"));
             } else {
                 log("water: savanna's river, stream or pool missing NO");
             }

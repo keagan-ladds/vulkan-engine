@@ -163,6 +163,7 @@ TerrainData::TerrainData(const TerrainShape& shape, glm::vec3 centre, std::vecto
         }
         m_subBiomeLayers.push_back(std::move(layers));
     }
+    resolveWaterPaint();
     for (TerrainOverlays::Mask& m : overlays.masks) {
         const int index = subBiomeIndex(m.shape.subBiome);
         if (index < 0) continue; // (an unknown name: the Terrain logs it)
@@ -264,13 +265,16 @@ float TerrainData::subBiomeWeight(int index, float x, float z) const
     float w = 0.0f;
     for (const MaskArea& a : m_masks)
         if (a.subBiome == index) w = std::max(w, maskWeight(a, {x, z}));
+    if (m_waterSubBiomes) w = std::max(w, waterSubBiomeWeight(index, {x, z}));
     return w;
 }
 
 float TerrainData::foliageFactor(const std::string& layer, glm::vec2 p) const
 {
-    if (m_masks.empty()) return 1.0f;
-    float f = 1.0f;
+    if (!hasVegetationFactors()) return 1.0f;
+    float f = m_waterClears ? waterKeep(p, false) : 1.0f;
+    if (f <= 0.0f) return 0.0f;
+    if (m_masks.empty() && !m_waterSubBiomes) return f;
     for (size_t i = 0; i < m_subBiomes.size(); ++i) {
         const float w = subBiomeWeight(int(i), p.x, p.y);
         if (w <= 0.0f) continue;
@@ -282,10 +286,11 @@ float TerrainData::foliageFactor(const std::string& layer, glm::vec2 p) const
     return f;
 }
 
-glm::vec2 TerrainData::grassFactors(glm::vec2 p) const
+glm::vec2 TerrainData::grassFactors(glm::vec2 p, bool inWater) const
 {
     glm::vec2 f(1.0f);
-    if (m_masks.empty()) return f;
+    if (m_waterClears && !inWater) f.x = waterKeep(p, true);
+    if (f.x <= 0.0f || (m_masks.empty() && !m_waterSubBiomes)) return f;
     for (size_t i = 0; i < m_subBiomes.size(); ++i) {
         const float w = subBiomeWeight(int(i), p.x, p.y);
         if (w <= 0.0f) continue;
@@ -454,6 +459,7 @@ void TerrainData::generateBiomes(glm::vec2 p, float h, float slope, float* w) co
         const float k = st.s.biomeStrength * (1.0f - smooth(st.s.biomeRadius, st.s.biomeRadius + std::max(st.s.biomeFalloff, 0.01f), dist));
         w[size_t(st.biome)] = std::max(w[size_t(st.biome)], k);
     }
+    float road = 0.0f; // the strongest road paint here: water paints under it
     for (const RoadSpline& r : m_roads) {
         if (r.biome <= 0) continue;
         const glm::vec3 lo = r.path->boundsMin(), hi = r.path->boundsMax();
@@ -463,7 +469,9 @@ void TerrainData::generateBiomes(glm::vec2 p, float h, float slope, float* w) co
         const float half = 0.5f * std::max(r.s.width, 0.0f) * c.width;
         const float k = r.s.biomeStrength * (1.0f - smooth(half, half + std::max(r.s.biomeFalloff, 0.01f), c.separation));
         w[size_t(r.biome)] = std::max(w[size_t(r.biome)], k);
+        road = std::max(road, k);
     }
+    if ((!m_rivers.empty() || !m_lakes.empty()) && road < 1.0f) paintWaterBiomes(p, w, 1.0f - road);
     // Later biomes paint over earlier ones; biome 0 gets what's left.
     float remaining = 1.0f;
     for (size_t b = nb - 1; b >= 1; --b) {

@@ -9,11 +9,13 @@
 //   flow           where water collects: upstream area, log scale (0 a ridge .. 1 a big river)
 //   waterDistance  metres to the nearest water (lakes below the water level, rivers)
 //   moisture       0 dry .. 1 wet: rainfall, nearness to water, flow
+//   waterDepth     metres of water over the ground (rivers, lakes, the sea; 0 on land)
 //
 // Two passes, as in the proposal:
 //   - global, every 16 m over the whole terrain: heights, then pits filled
 //     (priority flood) so water always finds a way out, flow accumulation,
-//     water (lakes + rivers: upstream area >= riverArea), the distance to it
+//     water (lakes, upstream area >= riverArea, and the authored rivers and
+//     lakes: TerrainData::waterAt), the distance to it
 //     (exact Euclidean transform), moisture;
 //   - per 256 m sector, every 4 m: slope and shade from the heights there
 //     (shade: horizon angles in 8 directions, near ones from the sector's own
@@ -59,9 +61,10 @@ enum class TerrainMap : uint8_t {
     Flow,          ///< Upstream area, log scale (0..1; 1 = 25 km^2 or more drain through here).
     WaterDistance, ///< Metres to the nearest water (0..1024; more is 1024).
     Moisture,      ///< 0 dry .. 1 wet.
+    WaterDepth,    ///< Depth of the water over the ground (m, 0..32; 0 on land): rivers, lakes, the sea.
     Count          ///< (number of maps)
 };
-/// A map's name as rules write it ("slope", "shade", "flow", "waterDistance", "moisture").
+/// A map's name as rules write it ("slope", "shade", "flow", "waterDistance", "moisture", "waterDepth").
 const char* terrainMapName(TerrainMap map);
 /// The map with that name (case-insensitive), or nullopt.
 std::optional<TerrainMap> terrainMapByName(std::string_view name);
@@ -91,7 +94,7 @@ struct TerrainMapRule {
 
 namespace terrain_maps {
 /// Bump when what the maps compute changes: every map recooks.
-constexpr uint32_t kVersion = 3;
+constexpr uint32_t kVersion = 4;
 constexpr float kGlobalCell = 16.0f; ///< Global pass spacing (m).
 constexpr float kSectorCell = 4.0f;  ///< Sector pass spacing (m).
 constexpr int kSectorSamples = 65;   ///< Samples per sector side (256 m / 4 m + 1).

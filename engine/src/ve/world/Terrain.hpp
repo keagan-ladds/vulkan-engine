@@ -210,11 +210,30 @@ struct TerrainMaskShape {
 /// or, without one, in a circle around it. See TerrainSubBiome.
 class TerrainMask : public Component, public TerrainMaskShape {};
 
+/// What a river or lake paints around itself (docs/11-rivers.md, phase 2):
+/// biomes, a sub-biome along the shore, and vegetation kept out of the water.
+struct TerrainWaterPaint {
+    /// A Terrain biome (by name) painted on the banks, from the water line out
+    /// to `biomeFalloff` beyond it (mud, river sand); empty = none.
+    std::string biome;
+    float biomeStrength = 1.0f;  ///< 0..1: how much of `biome` is painted.
+    float biomeFalloff = 4.0f;   ///< How far beyond the water line the bank biome reaches (m); it fades out over its outer half.
+    std::string bedBiome;        ///< A biome painted under the water (gravel, silt); empty = none.
+    float bedBiomeStrength = 1.0f; ///< 0..1: how much of `bedBiome` is painted.
+    /// A Terrain sub-biome (by name) laid along the shore, `bankSubBiomeWidth`
+    /// either side of the water line (reed beds; no tall trees); empty = none.
+    std::string bankSubBiome;
+    float bankSubBiomeWidth = 6.0f; ///< Half width of that band (m); it fades out over 2 m more.
+    bool clearFoliage = true;    ///< No foliage in the water or within `shoreMargin` of it.
+    bool clearGrass = true;      ///< No grass in the water (except GrassLayers with `inWater`) or within `shoreMargin`.
+    float shoreMargin = 1.0f;    ///< How far beyond the water line vegetation is kept out (m; < 0 lets it into the shallows).
+};
+
 /// What a river does to the terrain (plain data, copied into every
 /// TerrainData). Used by River (world/Water.hpp; docs/11-rivers.md). Per-point
 /// values are factors of these, from the spline's width factor and its
 /// "depth", "bank", "noise" and "speed" channels.
-struct TerrainRiverShape {
+struct TerrainRiverShape : TerrainWaterPaint {
     float width = 8.0f;          ///< Wet width at the water line (m), times each point's width factor.
     float depth = 1.5f;          ///< Water depth at the centre of the channel (m), times the "depth" channel.
     float bankFalloff = 6.0f;    ///< The banks blend back into the land over this distance each side (m), times the "bank" channel.
@@ -235,7 +254,7 @@ struct TerrainRiverShape {
 /// What a lake, pond or swamp does to the terrain (plain data). Used by Lake
 /// (world/Water.hpp): a closed spline is the shoreline, its object's height
 /// the water level.
-struct TerrainLakeShape {
+struct TerrainLakeShape : TerrainWaterPaint {
     /// Dig the bed (to `depth`); off: only fill what the terrain already has
     /// below the level inside the shoreline (a basin from a heightmap).
     bool carve = true;
@@ -431,12 +450,15 @@ public:
     int subBiomeIndex(const std::string& name) const;
     /// How much of sub-biome `index` is at x, z (0..1).
     float subBiomeWeight(int index, float x, float z) const;
-    /// Whether any sub-biome is laid anywhere (else the factors below are all 1).
+    /// Whether any sub-biome is laid by a TerrainMask anywhere (water bodies
+    /// lay theirs too: hasVegetationFactors() says whether the factors below can be other than 1).
     bool hasSubBiomeAreas() const { return !m_masks.empty(); }
-    /// Density factor of the foliage layer named `layer` at p (1 = unchanged).
+    /// Density factor of the foliage layer named `layer` at p (1 = unchanged;
+    /// sub-biomes and water clearing).
     float foliageFactor(const std::string& layer, glm::vec2 p) const;
-    /// Grass factors at p: x density, y height (1 = unchanged).
-    glm::vec2 grassFactors(glm::vec2 p) const;
+    /// Grass factors at p: x density, y height (1 = unchanged). Includes water
+    /// clearing (waterKeep) unless `inWater` (a layer that grows in water).
+    glm::vec2 grassFactors(glm::vec2 p, bool inWater = false) const;
     /// Whether x, z is on the terrain, at least `margin` metres inside its edges.
     bool inBounds(float x, float z, float margin = 0.0f) const;
     /// The far corner (x, z) of the sample grid.
@@ -485,6 +507,17 @@ public:
     float riverProfileStep(size_t index) const { return index < m_rivers.size() ? m_rivers[index].step : 0.0f; }
     /// The River object id of river `index` (0 when out of range).
     uint64_t riverId(size_t index) const { return index < m_rivers.size() ? m_rivers[index].r.id : 0; }
+    /// The water at p for a ground height of `ground` (water() with the ground
+    /// already known: the maps pass its own heights).
+    WaterSample waterAt(glm::vec2 p, float ground) const;
+    /// River `index`'s path (null when out of range).
+    const SplinePath* riverPath(size_t index) const { return index < m_rivers.size() ? m_rivers[index].r.path.get() : nullptr; }
+    /// How much vegetation water leaves at p (0..1, 1 = none cleared): its
+    /// bodies' clearFoliage (`grass` false) or clearGrass (`grass` true) out to their shoreMargin.
+    float waterKeep(glm::vec2 p, bool grass) const;
+    /// Whether anything other than biome rules changes vegetation density:
+    /// sub-biome areas, or water bodies that clear vegetation or lay a sub-biome.
+    bool hasVegetationFactors() const { return !m_masks.empty() || m_waterClears || m_waterSubBiomes; }
     /// Ground height before roads: the generator, brush edits and water carving (no roads).
     float groundBeforeRoads(glm::vec2 p) const;
 
@@ -566,11 +599,13 @@ private:
         float maxHalf = 0.0f;       ///< widest wet half width incl. noise (m)
         glm::vec4 box{0.0f};        ///< x0, z0, x1, z1 of everything it touches
         int joinsLake = -1, joinsRiver = -1, leavesLake = -1, leavesRiver = -1; ///< what its mouth / source meets
+        int biome = -1, bedBiome = -1, subBiome = -1; ///< painted biome / bed biome / bank sub-biome indices (-1 none)
     };
     /// A lake ready to carve and query.
     struct LakeData {
         TerrainOverlays::Lake l;
         int bankCh = -1, noiseCh = -1;
+        int biome = -1, bedBiome = -1, subBiome = -1; ///< painted biome / bed biome / bank sub-biome indices (-1 none)
         float reach = 0.0f;      ///< widest influence outside the shore (m)
         float inner = 0.0f;      ///< how far inside the shore the shelf / noise are looked for (m)
         float winding = 1.0f;    ///< +1: the inside is to the right of the path's direction, -1: to the left
@@ -602,6 +637,15 @@ private:
     float carveWater(glm::vec2 p, float h) const;
     /// The highest water surface of the bodies whose banks reach p (or the sea level; -1e30 = none).
     float waterSurfaceNear(glm::vec2 p) const;
+    /// Paints the water bodies' bank and bed biomes into biome weights `w` at
+    /// p, times `scale` (1 - the road paint there: roads paint over water).
+    void paintWaterBiomes(glm::vec2 p, float* w, float scale) const;
+    /// How much of sub-biome `index` the water bodies' banks lay at p (0..1).
+    float waterSubBiomeWeight(int index, glm::vec2 p) const;
+    /// Resolves the water bodies' biome / sub-biome names (after m_subBiomes is set).
+    void resolveWaterPaint();
+    bool m_waterClears = false;     ///< some water body clears foliage or grass
+    bool m_waterSubBiomes = false;  ///< some water body lays a bank sub-biome
     std::vector<RiverData> m_rivers;
     std::vector<LakeData> m_lakes;
     float m_seaLevel = -1e30f;

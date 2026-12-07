@@ -37,6 +37,13 @@ float edgeNoise(float distance, float scale, float side, int seed)
 
 bool inBox(const glm::vec4& b, glm::vec2 p) { return p.x >= b.x && p.x <= b.z && p.y >= b.y && p.y <= b.w; }
 
+/// The paint fields' reach beyond the water line (m): how far out a body must still be found.
+float paintReach(const TerrainWaterPaint& p)
+{
+    return std::max({p.biome.empty() ? 0.0f : p.biomeFalloff, p.bankSubBiome.empty() ? 0.0f : p.bankSubBiomeWidth + 2.0f,
+                     p.clearFoliage || p.clearGrass ? p.shoreMargin + 1.0f : 0.0f});
+}
+
 } // namespace
 
 float TerrainData::profileAt(const std::vector<float>& v, float step, float distance) const
@@ -65,7 +72,7 @@ void TerrainData::buildWater(TerrainOverlays& overlays)
         }
         const TerrainLakeShape& s = l.l.shape;
         const float noiseReach = std::max(s.edgeNoise, 0.0f) * maxNoise;
-        l.reach = std::max(s.bankFalloff, 0.01f) * maxBank + noiseReach + cellSize;
+        l.reach = std::max(std::max(s.bankFalloff, 0.01f) * maxBank, paintReach(s)) + noiseReach + cellSize;
         l.inner = std::max(s.shelf, 1.0f) + noiseReach + cellSize;
         // Winding: with positive signed area (x, z), the inside is on the side
         // SplinePath::Closest::side calls positive (right of travel).
@@ -119,7 +126,7 @@ void TerrainData::buildWater(TerrainOverlays& overlays)
         }
         const TerrainRiverShape& s = r.r.shape;
         r.maxHalf = 0.5f * std::max(s.width, 0.0f) * path.maxWidth() + std::max(s.edgeNoise, 0.0f) * maxNoise;
-        r.reach = r.maxHalf + std::max(s.bankFalloff, 0.01f) * maxBank + cellSize;
+        r.reach = r.maxHalf + std::max(std::max(s.bankFalloff, 0.01f) * maxBank, paintReach(s)) + cellSize;
         r.box = {path.boundsMin().x - r.reach, path.boundsMin().z - r.reach, path.boundsMax().x + r.reach, path.boundsMax().z + r.reach};
         m_rivers.push_back(std::move(r));
     }
@@ -290,7 +297,7 @@ bool TerrainData::riverHit(const RiverData& r, glm::vec2 p, WaterHit& hit) const
     const float half = std::max(0.5f * std::max(s.width, 0.0f) * c.width + noiseAmp * edgeNoise(d, s.edgeNoiseScale, c.side, s.edgeSeed), 0.3f);
     const float falloff = std::max(s.bankFalloff * path.channel(r.bankCh, d), 0.01f);
     hit.shore = half - c.separation;
-    if (hit.shore <= -falloff) return false;
+    if (hit.shore <= -std::max(falloff, paintReach(s))) return false;
     hit.surface = profileAt(r.surface, r.step, d);
     const float depth = std::max(s.depth * path.channel(r.depthCh, d), 0.0f);
     const float u = std::clamp(c.separation / half, 0.0f, 1.0f);
@@ -323,7 +330,7 @@ bool TerrainData::lakeHit(const LakeData& l, glm::vec2 p, WaterHit& hit) const
         if (!lakeInside(l, p)) return false;
         shore = look; // far inside
     }
-    if (shore <= -falloff) return false;
+    if (shore <= -std::max(falloff, paintReach(s))) return false;
     hit.shore = shore;
     hit.surface = l.l.level;
     float bed = l.l.level - std::max(s.depth, 0.0f) * smoothW(0.0f, std::max(s.shelf, 0.1f), shore);
@@ -377,9 +384,12 @@ float TerrainData::groundBeforeRoads(glm::vec2 p) const
 
 WaterSample TerrainData::water(float x, float z) const
 {
+    return waterAt({x, z}, height(x, z));
+}
+
+WaterSample TerrainData::waterAt(glm::vec2 p, float ground) const
+{
     WaterSample out;
-    const glm::vec2 p(x, z);
-    const float ground = height(x, z);
     auto consider = [&](const WaterHit& w, uint64_t body) {
         const bool wet = w.surface > ground && w.shore > -kWaterOverlap;
         const float depth = wet ? w.surface - ground : 0.0f;
@@ -418,6 +428,72 @@ float TerrainData::waterSurfaceNear(glm::vec2 p) const
     for (const RiverData& r : m_rivers)
         if (riverHit(r, p, w = WaterHit{})) surface = std::max(surface, w.surface);
     return surface;
+}
+
+void TerrainData::resolveWaterPaint()
+{
+    auto resolve = [&](const TerrainWaterPaint& paint, int& biome, int& bed, int& sub) {
+        biome = paint.biome.empty() ? -1 : biomeIndex(paint.biome);
+        bed = paint.bedBiome.empty() ? -1 : biomeIndex(paint.bedBiome);
+        sub = paint.bankSubBiome.empty() ? -1 : subBiomeIndex(paint.bankSubBiome);
+        m_waterClears = m_waterClears || paint.clearFoliage || paint.clearGrass;
+        m_waterSubBiomes = m_waterSubBiomes || sub >= 0;
+    };
+    for (RiverData& r : m_rivers) resolve(r.r.shape, r.biome, r.bedBiome, r.subBiome);
+    for (LakeData& l : m_lakes) resolve(l.l.shape, l.biome, l.bedBiome, l.subBiome);
+}
+
+void TerrainData::paintWaterBiomes(glm::vec2 p, float* w, float scale) const
+{
+    auto paint = [&](const WaterHit& hit, const TerrainWaterPaint& s, int biome, int bed) {
+        if (biome > 0) {
+            // From the water line (and under the water, unless a bed biome
+            // takes over) out to biomeFalloff, fading over its outer half.
+            const float out = std::max(s.biomeFalloff, 0.01f);
+            const float k = scale * std::clamp(s.biomeStrength, 0.0f, 1.0f) * (1.0f - smoothW(0.5f * out, out, -hit.shore));
+            w[size_t(biome)] = std::max(w[size_t(biome)], k);
+        }
+        if (bed > 0 && hit.shore > 0.0f) {
+            const float k = scale * std::clamp(s.bedBiomeStrength, 0.0f, 1.0f) * smoothW(0.0f, 1.0f, hit.shore);
+            w[size_t(bed)] = std::max(w[size_t(bed)], k);
+        }
+    };
+    WaterHit hit;
+    for (const LakeData& l : m_lakes)
+        if ((l.biome > 0 || l.bedBiome > 0) && lakeHit(l, p, hit = WaterHit{})) paint(hit, l.l.shape, l.biome, l.bedBiome);
+    for (const RiverData& r : m_rivers)
+        if ((r.biome > 0 || r.bedBiome > 0) && riverHit(r, p, hit = WaterHit{})) paint(hit, r.r.shape, r.biome, r.bedBiome);
+}
+
+float TerrainData::waterSubBiomeWeight(int index, glm::vec2 p) const
+{
+    float w = 0.0f;
+    auto band = [&](const WaterHit& hit, const TerrainWaterPaint& s) {
+        const float half = std::max(s.bankSubBiomeWidth, 0.0f);
+        w = std::max(w, 1.0f - smoothW(half, half + 2.0f, std::abs(hit.shore)));
+    };
+    WaterHit hit;
+    for (const LakeData& l : m_lakes)
+        if (l.subBiome == index && lakeHit(l, p, hit = WaterHit{})) band(hit, l.l.shape);
+    for (const RiverData& r : m_rivers)
+        if (r.subBiome == index && riverHit(r, p, hit = WaterHit{})) band(hit, r.r.shape);
+    return w;
+}
+
+float TerrainData::waterKeep(glm::vec2 p, bool grass) const
+{
+    float keep = 1.0f;
+    auto clear = [&](const WaterHit& hit, const TerrainWaterPaint& s) {
+        if (!(grass ? s.clearGrass : s.clearFoliage)) return;
+        // Cleared inside the water line + shoreMargin, back over a metre more.
+        keep = std::min(keep, smoothW(s.shoreMargin, s.shoreMargin + 1.0f, -hit.shore));
+    };
+    WaterHit hit;
+    for (const LakeData& l : m_lakes)
+        if (lakeHit(l, p, hit = WaterHit{})) clear(hit, l.l.shape);
+    for (const RiverData& r : m_rivers)
+        if (riverHit(r, p, hit = WaterHit{})) clear(hit, r.r.shape);
+    return keep;
 }
 
 float TerrainData::riverSurface(size_t index, float distance) const
