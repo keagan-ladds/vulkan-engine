@@ -143,6 +143,14 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   `WaterSample` (wet, surface, depth, flow, shore distance, body) for rivers,
   lakes and the sea (`waterLevel`). Water bodies are cooked-sector sources.
   Not drawn yet (phase 3).
+- **Water levels of detail** (docs/11-rivers.md, phase 4). `WaterSurface`
+  builds near, mid and far meshes on a worker and picks one per 256 m sector
+  by distance (`nearDistance`, `farDistance`, `hysteresis`, `midStep`,
+  `farStep`); `river_far.frag` draws far water cheaply and `river.frag`
+  fades into its look first. `WaterMaterialFactory` takes a
+  `WaterMaterialKind` (far or not, the far distance): factories written for
+  phase 3 need the extra parameter. `WaterSurface::buildChunks` takes a
+  `WaterDetail`. The 8 km test world has a river.
 - **Rivers and lakes are drawn** (docs/11-rivers.md, phase 3).
   `ve::WaterSurface` (made by the first River or Lake) builds their surface
   in chunks of 256 m from the terrain snapshot: ribbons along rivers with

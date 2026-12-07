@@ -11,10 +11,12 @@
 //  - still water (lakes) drifts slowly with the wind instead.
 // Material: params[0] deep colour, params[1] shallow colour,
 //           params[2] = absorption, shore foam, ripple scale, ripple strength,
-//           params[3] = rapids foam, flow scale (m), flow strength;
+//           params[3] = rapids foam, flow scale (m), flow strength, far distance (m:
+//           the look fades into river_far.frag's over the last 40 % before it);
 //           textures[0] sky view LUT, textures[1] ripples (rg normal, b foam, a height).
 #include "ve_lighting.glsl"
 #include "vfx.glsl"
+#include "vfx_water.glsl"
 
 layout(location = 0) in vec3 inWorldPos;
 layout(location = 1) in vec2 inUV;
@@ -122,6 +124,19 @@ void main()
     vec3 color = mix(mix(lit, reflection, fresnel), foamColor, foam);
     float alpha = clamp(absorb * 0.85 + fresnel + foam, 0.0, 1.0);
     alpha *= smoothstep(0.0, 0.08, depth); // soft edge where water meets land
+    // Far away: into the far level's look (no pop when it takes over).
+    float farDistance = m.params[3].w;
+    if (farDistance > 0.0) {
+        float k = smoothstep(0.6 * farDistance, farDistance, length(frame.cameraPosition.xyz - inWorldPos));
+        if (k > 0.0) {
+            float farAlpha;
+            vec3 far = vfxWaterFar(m, inWorldPos, V, farAlpha);
+            color = mix(color, far, k);
+            alpha = mix(alpha, farAlpha, k);
+        }
+    }
+    // Rivers (u = 0..1 across) fade out below ~3 pixels wide, as far away.
+    if (flowing > 0.5) alpha *= smoothstep(1.5, 4.0, 1.0 / max(fwidth(inUV.x), 1e-4));
     alpha *= inColor.a;                    // a tributary fading into its parent
     outColor = vec4(color, alpha);
 }

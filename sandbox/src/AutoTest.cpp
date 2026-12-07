@@ -60,6 +60,7 @@
 #include <vfx/DayNight.hpp>
 #include <vfx/Weather.hpp>
 
+#include <array>
 #include <cmath>
 #include <map>
 #include <set>
@@ -547,6 +548,57 @@ void AutoTest::update(float dt)
                     log("water: surface - stream rapids " + std::to_string(streamRapids) + (streamRapids > 0.3f ? " (yes)" : " NO") +
                         ", foam at the join " + std::to_string(joinFoam) + (joinFoam > 0.5f ? " (yes)" : " NO") +
                         ", the stream fades out over the river (" + std::to_string(streamEndFade) + "): " + (streamEndFade < 0.01f ? "yes" : "NO"));
+                    // Levels of detail (phase 4): every level cuts the water
+                    // into the same (body, sector) chunks, the rivers' border
+                    // sections end at the same points at every level (so
+                    // neighbours at different levels meet), detail falls with
+                    // the level, and the chunks around the camera are near.
+                    if (ws) {
+                        std::array<std::vector<ve::WaterSurface::ChunkMesh>, 3> lv;
+                        std::array<size_t, 3> verts{};
+                        std::array<std::map<std::tuple<uint64_t, int, int>, std::pair<glm::vec3, glm::vec3>>, 3> borders;
+                        for (int l = 0; l < 3; ++l) {
+                            lv[size_t(l)] = ve::WaterSurface::buildChunks(*data, ws->detail(ve::WaterSurface::Level(l)));
+                            for (const auto& c : lv[size_t(l)]) {
+                                verts[size_t(l)] += c.data.vertices.size();
+                                if (c.body != river->id() && c.body != stream->id()) continue;
+                                float first = 1e30f;
+                                for (const auto& v : c.data.vertices) first = std::min(first, v.uv.y);
+                                glm::vec3 left(0.0f), right(0.0f);
+                                for (const auto& v : c.data.vertices) {
+                                    if (v.uv.y != first) continue;
+                                    if (v.uv.x == 0.0f) left = v.position + c.origin;
+                                    if (v.uv.x == 1.0f) right = v.position + c.origin;
+                                }
+                                borders[size_t(l)][std::make_tuple(c.body, c.sector.x, c.sector.y)] = {left, right};
+                            }
+                        }
+                        auto keys = [](const std::vector<ve::WaterSurface::ChunkMesh>& cs) {
+                            std::set<std::tuple<uint64_t, int, int>> k;
+                            for (const auto& c : cs) k.insert(std::make_tuple(c.body, c.sector.x, c.sector.y));
+                            return k;
+                        };
+                        const bool sameChunks = keys(lv[0]) == keys(lv[1]) && keys(lv[0]) == keys(lv[2]);
+                        float borderGap = 0.0f;
+                        for (int l = 1; l < 3; ++l)
+                            for (const auto& [k, b] : borders[size_t(l)])
+                                if (auto it = borders[0].find(k); it != borders[0].end())
+                                    borderGap = std::max({borderGap, glm::length(b.first - it->second.first), glm::length(b.second - it->second.second)});
+                        int nearAround = 0, levelsSet = 0;
+                        const glm::vec3 eye = scene().mainCamera() ? scene().mainCamera()->transform().position() : glm::vec3(0.0f);
+                        for (const auto& c : ws->chunks()) {
+                            levelsSet += c.level >= 0;
+                            const glm::vec2 lo = data->origin + glm::vec2(c.sector) * 256.0f;
+                            const glm::vec2 d = glm::max(glm::max(lo - glm::vec2(eye.x, eye.z), glm::vec2(eye.x, eye.z) - (lo + 256.0f)), glm::vec2(0.0f));
+                            if (glm::length(d) < ws->nearDistance - ws->hysteresis) nearAround += c.level == ve::WaterSurface::Near ? 1 : -1000;
+                        }
+                        log("water: levels - same chunks at every level: " + std::string(sameChunks ? "yes" : "NO") + "; border sections apart by " +
+                            std::to_string(borderGap) + " m between levels" + (borderGap < 1e-3f ? " (yes)" : " NO") + "; vertices near / mid / far " +
+                            std::to_string(verts[0]) + " / " + std::to_string(verts[1]) + " / " + std::to_string(verts[2]) +
+                            (verts[0] > 2 * verts[1] && verts[1] > 2 * verts[2] ? " (yes)" : " NO") + "; " + std::to_string(levelsSet) + " of " +
+                            std::to_string(ws->chunks().size()) + " drawn, near around the camera: " +
+                            (levelsSet == int(ws->chunks().size()) && nearAround > 0 ? "yes" : "NO"));
+                    }
                 }
             } else {
                 log("water: savanna's river, stream or pool missing NO");

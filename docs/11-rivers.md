@@ -1,6 +1,6 @@
 # Rivers, lakes and water (proposal)
 
-**Status:** design agreed (D43, section 13); phases 1-3 built (section 12).
+**Status:** design agreed (D43, section 13); phases 1-4 built (section 12).
 
 ## 1. Goal
 
@@ -649,6 +649,40 @@ with docs, CHANGELOG and an autotest.
    check (and the reactive mask if needed). *Done when*: the 8 km tour shows its
    river from 3 km without popping, and the F1 numbers are measured and
    written down here.
+   **Done (2026-12):** `WaterSurface` builds all three levels on a worker
+   (`jobs::submit`) whenever the snapshot changes, keeping the old surface
+   until the new one is ready and reusing the chunk objects that remain.
+   Near (2 m sections, 1 m across, 2 m lake cells), mid (8 m, 4 m, 8 m) and
+   far (32 m, 2 vertices across, 32 m cells); each (body, sector) picks its
+   level from the camera's distance to the sector (`nearDistance` 500,
+   `farDistance` 1500, `hysteresis` 40 m), and near meshes are uploaded only
+   while near. Every level cuts a river where its centre line crosses a
+   sector border, and lake grids are aligned to the sectors, so all levels
+   have the same chunks and neighbours at different levels meet exactly (a
+   cross-section is a straight line; the bend limit is measured over a fixed
+   4 m). `river_far.frag` (with `vfx_water.glsl`, shared with `river.frag`):
+   body colour, fresnel sky, a soft glint, no depth read; `river.frag` fades
+   into that look over the last 40 % before `farDistance`
+   (`WaterMaterialKind`). Rivers narrower than ~3 px fade out at every
+   level. The 8 km world has a river ("Big river": 4 km from the eastern
+   mountains to the sea, 8 to 36 m wide). **Measured** (RTX 5070 Ti laptop,
+   1600x900): the Savanna river filling most of the screen costs 0.6 ms in
+   Transparent with ray-traced reflections (0.22 ms without), 5 draw calls;
+   the 8 km world's river from 1-2.5 km away (`SAVANNA_TOUR_WATER` A/B over
+   the river's pixels, summed RGB difference out of 765): drawn far, it is
+   within 3-8 of an all-far render; drawn mid, within 3.5 of an all-mid
+   one; the full shader there differs from the far one by ~10 even
+   unblended, so the switch can't pop by more. From 3 km the river is a
+   3-5 px line. **Upscaling**: rapids up close with no upscaling, TAA at
+   0.5 scale and DLSS performance (static camera, the water moving): no
+   ghosting or trails along the flow; TAA is softer (edge energy 8.9 against
+   12.2 native), DLSS keeps the ripples and foam (17.1): no reactive mask
+   needed so far. **Different from the design:** far chunks are per body,
+   not merged per sector (a few dozen draws for a big world's rivers), and
+   the levels switch without a dithered cross-fade (the looks converge
+   instead). **Not yet:** a wider overlap far away (every level needs the
+   same border sections), far meshes for bodies beyond the camera's far
+   plane are still made (tiny).
 5. **Editor tools.** Channel inspector, joining by snapping, profile window,
    F1 > Water, presets polished.
 6. **Interaction foundations.** `WaterDisturber`, the ripple and foam

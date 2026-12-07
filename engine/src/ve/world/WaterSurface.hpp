@@ -3,11 +3,27 @@
 // =============================================================================
 // WaterSurface - the visible surface of the rivers and lakes (docs/11-rivers.md).
 //
-// One per scene, made by the first River or Lake that starts. It builds a mesh
-// per (water body, 256 m sector) from the terrain's water data: a ribbon along
-// each river (a cross-section every `step` metres) and a grid over each lake,
-// both reaching `overlap` metres past the water line, under the banks (the
-// shoreline is where the surface meets the ground). The vertices carry the flow:
+// One per scene, made by the first River or Lake that starts. It builds the
+// surface of each (water body, 256 m sector) from the terrain's water data at
+// three levels of detail, on a worker thread whenever the terrain snapshot
+// changes (the old surface stays until the new one is ready):
+//
+//   level   used                         river sections   across    lake cells   shader
+//   Near    within nearDistance          step (2 m)       1 m       2 m          the full one
+//   Mid     up to farDistance            midStep (8 m)    4 m       8 m          the full one
+//   Far     beyond                       farStep (32 m)   2 verts   32 m         the far one (no depth read, no flow)
+//
+// Each (body, sector) picks its level from the camera's distance to the
+// sector (with `hysteresis`); near meshes are only on the GPU while near.
+// Every level cuts a river where its centre line crosses a sector border, so
+// neighbouring chunks meet exactly whatever their levels (a cross-section is
+// a straight line: more vertices along it change nothing). The full shader
+// fades into the far one's look before farDistance, so the switch doesn't show.
+//
+// A river is a ribbon (a cross-section every step metres), a lake a grid
+// aligned to the sectors; both reach `overlap` metres past the water line,
+// under the banks (the shoreline is where the surface meets the ground). The
+// vertices carry the flow:
 //
 //   position  surface point (relative to the chunk's object)
 //   uv        u across a river (0 left .. 1 right), v metres along it; lakes: world x, z
@@ -21,13 +37,17 @@
 // one, no water is drawn. The sea is not part of this (vfx::Water).
 // =============================================================================
 
-#include "ve/scene/GameObject.hpp"
+#include "ve/core/Jobs.hpp"
 #include "ve/render/Mesh.hpp"
+#include "ve/scene/GameObject.hpp"
 
 #include <glm/glm.hpp>
 
+#include <array>
 #include <functional>
+#include <map>
 #include <memory>
+#include <tuple>
 #include <unordered_map>
 #include <vector>
 
@@ -53,14 +73,33 @@ struct WaterLook {
     bool operator==(const WaterLook&) const = default; ///< Field-wise equality.
 };
 
+/// Which material a WaterMaterialFactory is asked for.
+struct WaterMaterialKind {
+    bool far = false;            ///< The far level's (cheap, no depth read) instead of the full one.
+    float farDistance = 1500.0f; ///< Where the far level starts (m): the full material fades into the far look before it.
+};
+
 /// Makes or updates the material that draws one water body's surface.
 /// `material` is null the first time (create it), else the one made before
 /// (update its parameters). See WaterSurface.
-using WaterMaterialFactory = std::function<void(Renderer& renderer, const WaterLook& look, std::shared_ptr<Material>& material)>;
+using WaterMaterialFactory =
+    std::function<void(Renderer& renderer, const WaterLook& look, const WaterMaterialKind& kind, std::shared_ptr<Material>& material)>;
+
+/// Mesh detail for WaterSurface::buildChunks.
+struct WaterDetail {
+    float step = 2.0f;     ///< Metres between a river's cross-sections (0.5..64).
+    float across = 1.0f;   ///< Metres between a river's vertices across it.
+    int minAcross = 4;     ///< Fewest vertices across a river (2..17; at most 17).
+    float lakeCell = 2.0f; ///< A lake's grid cell (m; 256 is a whole number of them, else rounded so).
+    float overlap = 1.5f;  ///< The surface reaches this far past the water line, under the banks (m).
+};
 
 /// The surface of every river and lake in the scene (see the top of this file).
 class WaterSurface : public GameObject {
 public:
+    /// A level of detail (see the top of this file).
+    enum Level { Near = 0, Mid = 1, Far = 2, LevelCount = 3 };
+
     WaterSurface();
     void update(float dt) override;
     void onDestroy() override;
@@ -71,44 +110,74 @@ public:
     /// in vfx::registerTypes). Null: no water is drawn.
     static void setMaterialFactory(WaterMaterialFactory factory);
 
-    float step = 2.0f;     ///< Metres between a river's cross-sections (0.5..32).
-    float across = 1.0f;   ///< Metres between a river's vertices across it (4..17 vertices).
-    float lakeCell = 2.0f; ///< A lake's grid cell (m, 0.5..32).
-    float overlap = 1.5f;  ///< The surface reaches this far past the water line, under the banks (m).
+    float step = 2.0f;           ///< Near: metres between a river's cross-sections.
+    float across = 1.0f;         ///< Near: metres between a river's vertices across it.
+    float lakeCell = 2.0f;       ///< Near: a lake's grid cell (m).
+    float overlap = 1.5f;        ///< The surface reaches this far past the water line, under the banks (m; every level).
+    float nearDistance = 500.0f; ///< The near level within this distance of the camera (m, to the sector).
+    float midStep = 8.0f;        ///< Mid: metres between a river's cross-sections (4 m across, lake cells this size).
+    float farDistance = 1500.0f; ///< The far level beyond this distance (m, to the sector).
+    float farStep = 32.0f;       ///< Far: metres between a river's cross-sections (2 vertices across, lake cells this size).
+    float hysteresis = 40.0f;    ///< A sector changes level only this far past the switch distance (m).
+
+    /// The mesh detail of a level from the fields above.
+    WaterDetail detail(Level level) const;
 
     /// One chunk's mesh: a water body's surface in one 256 m sector.
     struct ChunkMesh {
         uint64_t body = 0;        ///< River / Lake object id.
         glm::ivec2 sector{0};     ///< 256 m sector from the terrain's origin.
-        glm::vec3 origin{0.0f};   ///< World position the vertices are relative to.
+        glm::vec3 origin{0.0f};   ///< World position the vertices are relative to (the sector's corner).
         MeshData data;            ///< Vertices (see the top of this file) and triangles.
     };
-    /// Builds every chunk of `td`'s water (any thread). Settings as the fields above.
-    static std::vector<ChunkMesh> buildChunks(const TerrainData& td, float step = 2.0f, float across = 1.0f,
-                                              float lakeCell = 2.0f, float overlap = 1.5f);
+    /// Builds every chunk of `td`'s water at one level of detail (any thread).
+    static std::vector<ChunkMesh> buildChunks(const TerrainData& td, const WaterDetail& detail = {});
 
-    /// The chunks drawn now (body, sector, vertex count): for tests and stats.
+    /// The chunks now (body, sector, level drawn, vertex count): for tests and stats.
     struct ChunkInfo {
         uint64_t body = 0;        ///< River / Lake object id.
         glm::ivec2 sector{0};     ///< 256 m sector.
-        uint32_t vertices = 0;    ///< Vertex count.
+        int level = -1;           ///< Level drawn (Level), -1 none (no mesh at that level).
+        uint32_t vertices = 0;    ///< Vertices drawn.
     };
     /// See ChunkInfo.
-    const std::vector<ChunkInfo>& chunks() const { return m_info; }
-    /// How many times the chunks were built (tests: edits rebuild them).
+    std::vector<ChunkInfo> chunks() const;
+    /// How many times the chunks were rebuilt from a new snapshot (tests).
     uint32_t builds() const { return m_builds; }
+    /// Whether a build is running (tests: wait for it).
+    bool building() const { return m_job.valid() && !m_job.done(); }
     /// Rebuilds next frame (after changing the settings from code).
     void markDirty() { m_dirty = true; }
 
 private:
-    void rebuild(const std::shared_ptr<const TerrainData>& td);
+    struct Built {
+        std::array<std::vector<ChunkMesh>, LevelCount> levels;
+    };
+    struct Chunk {
+        uint64_t body = 0;
+        glm::ivec2 sector{0};
+        glm::vec4 rect{0.0f};                                   ///< x0, z0, x1, z1
+        std::array<const ChunkMesh*, LevelCount> data{};        ///< into m_built (null: nothing at that level)
+        std::array<std::shared_ptr<Mesh>, LevelCount> mesh{};   ///< uploaded (near: only while near)
+        int level = -1;                                         ///< drawn now
+        uint64_t object = 0;                                    ///< its GameObject id
+    };
+    void startBuild(std::shared_ptr<const TerrainData> td);
+    void applyBuild();
     void updateMaterials();
+    void updateLevels();
     void clearChunks();
-    std::shared_ptr<const TerrainData> m_data;           ///< the snapshot the chunks were built from
-    std::vector<uint64_t> m_chunkObjects;                ///< ids of the chunk objects
-    std::vector<ChunkInfo> m_info;
-    std::unordered_map<uint64_t, std::shared_ptr<Material>> m_materials; ///< per body
-    std::unordered_map<uint64_t, WaterLook> m_looks;     ///< per body, as last applied
+    std::shared_ptr<Material> material(uint64_t body, bool far);
+
+    std::shared_ptr<const TerrainData> m_data;            ///< the snapshot the chunks were (or are being) built from
+    jobs::Handle m_job;
+    std::shared_ptr<Built> m_result;                      ///< the job's output
+    std::shared_ptr<Built> m_built;                       ///< what the chunks point into
+    std::map<std::tuple<uint64_t, int, int>, Chunk> m_chunks;
+    std::unordered_map<uint64_t, std::shared_ptr<Material>> m_materials;    ///< per body: the full material
+    std::unordered_map<uint64_t, std::shared_ptr<Material>> m_farMaterials; ///< per body: the far one
+    std::unordered_map<uint64_t, WaterLook> m_looks;      ///< per body, as last applied
+    float m_appliedFar = -1.0f;                           ///< farDistance the materials were made for
     uint32_t m_builds = 0;
     bool m_dirty = true;
     bool m_warned = false;

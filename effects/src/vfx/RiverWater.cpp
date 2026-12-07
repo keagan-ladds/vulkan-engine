@@ -89,26 +89,26 @@ std::vector<uint8_t> rippleTexture(int n)
 
 } // namespace
 
-void riverWaterMaterial(ve::Renderer& r, const ve::WaterLook& look, std::shared_ptr<ve::Material>& material)
+void riverWaterMaterial(ve::Renderer& r, const ve::WaterLook& look, const ve::WaterMaterialKind& kind, std::shared_ptr<ve::Material>& material)
 {
     // The shader and texture are shared by every water body's material, and
     // live as long as one of those does (each holds them).
-    static std::weak_ptr<ve::Shader> sharedShader;
+    static std::weak_ptr<ve::Shader> sharedShaders[2]; // full, far
     static std::weak_ptr<ve::Texture> sharedRipples;
     if (!material) {
-        std::shared_ptr<ve::Shader> shader = sharedShader.lock();
+        std::shared_ptr<ve::Shader> shader = sharedShaders[kind.far ? 1 : 0].lock();
         if (!shader) {
             ve::ShaderDesc desc;
-            desc.name = "River water";
+            desc.name = kind.far ? "River water (far)" : "River water";
             desc.vertex = "river.vert";
-            desc.fragment = "river.frag";
+            desc.fragment = kind.far ? "river_far.frag" : "river.frag";
             desc.blend = ve::BlendMode::AlphaBlend;
             desc.queue = ve::RenderQueue::Transparent;
             desc.depthWrite = false;
             desc.castShadows = false;
             desc.cull = ve::CullMode::None;
             shader = r.createShader(desc);
-            sharedShader = shader;
+            sharedShaders[kind.far ? 1 : 0] = shader;
         }
         std::shared_ptr<ve::Texture> ripples = sharedRipples.lock();
         if (!ripples) {
@@ -127,7 +127,8 @@ void riverWaterMaterial(ve::Renderer& r, const ve::WaterLook& look, std::shared_
     material->setVector(0, look.deepColor);
     material->setVector(1, look.shallowColor);
     material->setVector(2, {look.absorption, look.shoreFoam, look.rippleScale, look.rippleStrength});
-    material->setVector(3, {look.rapidsFoam, std::max(look.flowScale, 0.25f), look.flowStrength, 0.0f});
+    material->setVector(3, {look.rapidsFoam, std::max(look.flowScale, 0.25f), look.flowStrength,
+                                kind.far ? 0.0f : std::max(kind.farDistance, 0.0f)});
 }
 
 } // namespace vfx

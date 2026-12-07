@@ -205,6 +205,11 @@ water drawn with a spline:
   `rippleScale`, `rippleStrength` (they never re-shape the terrain). The
   shader is the effects' (`vfx::riverWaterMaterial`, `river.frag`); without
   the effects module nothing is drawn. The `Water` plane (vfx) stays the sea.
+  Three levels of detail per 256 m sector, built on a worker: near (within
+  `nearDistance`, 500 m: 2 m sections), mid (8 m) and far (beyond
+  `farDistance`, 1500 m: 32 m sections and a cheap shader the full one
+  fades into first, so there is no pop); the settings are on the scene's
+  `WaterSurface` (one per scene, hidden in the hierarchy).
 
 Savanna: the "Swamp river" from the north-west hills through a ford on the
 dirt road into the swamp, the "Kopje stream" joining it, and the "Hippo pool"

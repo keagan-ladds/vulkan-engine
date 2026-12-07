@@ -17,7 +17,7 @@ project cold and keep going.
 | [08-world-streaming.md](08-world-streaming.md) | **Proposal:** cooking the procedural world per sector (terrain, environmental maps, foliage, grass, nav) and streaming it with placed objects (not built yet) |
 | [09-api-stability.md](09-api-stability.md) | What game code can rely on: stable vs evolving APIs, versions, deprecations ([CHANGELOG](../CHANGELOG.md)) |
 | [10-getting-started.md](10-getting-started.md) | **Start a game on the prebuilt engine**: get a package, new project, first code, editor, shipping |
-| [11-rivers.md](11-rivers.md) | **Proposal:** spline rivers, lakes and swamps: carving, painting, flowing surface, streaming / far looks, water interaction (phases 1-3 built: carving, the water query, painting, the near surface) |
+| [11-rivers.md](11-rivers.md) | **Proposal:** spline rivers, lakes and swamps: carving, painting, flowing surface, streaming / far looks, water interaction (phases 1-4 built: carving, the water query, painting, the surface near and far) |
 | [decisions.md](decisions.md) | Architecture decision log: what was chosen, alternatives, and why |
 
 ## Quick start

@@ -12,14 +12,13 @@
 
 #include <algorithm>
 #include <cmath>
-#include <map>
-#include <tuple>
 
 namespace ve {
 
 namespace {
 
 constexpr float kSector = 256.0f; ///< chunk size (m): the terrain's sectors
+constexpr float kBendLook = 4.0f; ///< metres either side a bend's radius is measured over (the same at every level)
 
 WaterMaterialFactory& factory()
 {
@@ -71,16 +70,16 @@ struct FoamSpot {
     float radius = 1.0f;
 };
 
-void buildRiver(Chunks& chunks, const TerrainData& td, size_t i, float step, float across, float overlap)
+void buildRiver(Chunks& chunks, const TerrainData& td, size_t i, const WaterDetail& det)
 {
     const SplinePath* path = td.riverPath(i);
     const TerrainRiverShape* shape = td.riverShape(i);
     if (!path || path->empty() || !shape) return;
     const uint64_t id = td.riverId(i);
     const float len = path->length();
-    const int n = std::max(2, int(std::ceil(len / step)) + 1);
+    const float overlap = det.overlap;
     const float widest = std::max(shape->width, 0.0f) * path->maxWidth() + 2.0f * (overlap + std::max(shape->edgeNoise, 0.0f));
-    const int m = std::clamp(int(std::ceil(widest / across)) + 1, 4, 17);
+    const int m = std::clamp(int(std::ceil(widest / det.across)) + 1, std::clamp(det.minAcross, 2, 17), 17);
     const float phase = phaseOf(id);
 
     // Fades at the ends: where it flows into other water (or leaves it), the
@@ -115,10 +114,49 @@ void buildRiver(Chunks& chunks, const TerrainData& td, size_t i, float step, flo
         if (lj.sourceRiver == int(i)) foam.push_back({{pj->samples().front().position.x, pj->samples().front().position.z}, 0.6f * r});
     }
 
+    // Runs: the stretches between the centre line's sector crossings (found
+    // the same way at every level, so every level's chunks are the same).
+    auto sectorAt = [&](float d) {
+        const glm::vec3 p = path->at(d).position;
+        return chunks.sectorOf({p.x, p.z});
+    };
+    std::vector<float> cuts{0.0f};
+    {
+        glm::ivec2 prev = sectorAt(0.0f);
+        for (float d = 1.0f;; d += 1.0f) {
+            const float dd = std::min(d, len);
+            const glm::ivec2 s = sectorAt(dd);
+            if (s != prev) {
+                float lo = dd - 1.0f, hi = dd; // (bisect to the crossing)
+                for (int k = 0; k < 20; ++k) {
+                    const float mid = 0.5f * (lo + hi);
+                    (sectorAt(mid) == prev ? lo : hi) = mid;
+                }
+                if (hi - cuts.back() > 1e-3f) cuts.push_back(hi);
+                prev = s;
+            }
+            if (dd >= len) break;
+        }
+        if (len - cuts.back() > 1e-3f) cuts.push_back(len);
+        else cuts.back() = len;
+    }
+    // Section distances (shared between runs) and each run's first section.
+    std::vector<float> ds;
+    std::vector<size_t> runStart;
+    for (size_t r = 0; r + 1 < cuts.size(); ++r) {
+        const float a = cuts[r], b = cuts[r + 1];
+        const int count = std::max(1, int(std::ceil((b - a) / det.step)));
+        runStart.push_back(ds.empty() ? 0 : ds.size() - 1); // (the previous run's last section)
+        if (ds.empty()) ds.push_back(a);
+        for (int k = 1; k <= count; ++k) ds.push_back(k == count ? b : a + (b - a) * float(k) / float(count));
+    }
+    runStart.push_back(ds.size() - 1); // (the last run's last section)
+    const size_t n = ds.size();
+
     // The cross-sections (world space).
-    std::vector<Vertex> sections(size_t(n) * size_t(m));
-    for (int k = 0; k < n; ++k) {
-        const float d = len * float(k) / float(n - 1);
+    std::vector<Vertex> sections(n * size_t(m));
+    for (size_t k = 0; k < n; ++k) {
+        const float d = ds[k];
         const SplinePath::Sample s = path->at(d);
         glm::vec2 dir(s.tangent.x, s.tangent.z);
         dir = glm::length(dir) > 1e-5f ? glm::normalize(dir) : glm::vec2(0.0f, 1.0f);
@@ -128,15 +166,17 @@ void buildRiver(Chunks& chunks, const TerrainData& td, size_t i, float step, flo
         // On a bend the inner side's vertices would fold over: keep them
         // inside the bend's radius.
         {
-            const float h = std::max(step, 1.0f);
-            const glm::vec3 t0 = path->at(std::max(d - h, 0.0f)).tangent, t1 = path->at(std::min(d + h, len)).tangent;
-            const glm::vec2 a = glm::normalize(glm::vec2(t0.x, t0.z) + 1e-6f), b = glm::normalize(glm::vec2(t1.x, t1.z) + 1e-6f);
-            const float turn = std::acos(std::clamp(glm::dot(a, b), -1.0f, 1.0f));
-            const float span = std::min(d + h, len) - std::max(d - h, 0.0f);
-            if (turn > 1e-4f && span > 1e-3f) {
-                const float radius = 0.9f * span / turn;
-                if (glm::dot(b - a, right) > 0.0f) offR = std::min(offR, radius); // turning right: the right is inside
-                else offL = std::min(offL, radius);
+            const float d0 = std::max(d - kBendLook, 0.0f), d1 = std::min(d + kBendLook, len);
+            const glm::vec3 t0 = path->at(d0).tangent, t1 = path->at(d1).tangent;
+            const glm::vec2 a(t0.x, t0.z), b(t1.x, t1.z);
+            if (glm::length(a) > 1e-5f && glm::length(b) > 1e-5f && d1 > d0) {
+                const glm::vec2 na = glm::normalize(a), nb = glm::normalize(b);
+                const float turn = std::acos(std::clamp(glm::dot(na, nb), -1.0f, 1.0f));
+                if (turn > 1e-4f) {
+                    const float radius = 0.9f * (d1 - d0) / turn;
+                    if (glm::dot(nb - na, right) > 0.0f) offR = std::min(offR, radius); // turning right: the right is inside
+                    else offL = std::min(offL, radius);
+                }
             }
         }
         const float surface = td.riverSurface(i, d);
@@ -157,7 +197,7 @@ void buildRiver(Chunks& chunks, const TerrainData& td, size_t i, float step, flo
             const glm::vec2 flow = dir * speed * (0.2f + 0.8f * (1.0f - u * u));
             float turb = rapids;
             for (const FoamSpot& f : foam) turb = std::max(turb, 1.0f - glm::length(p - f.p) / f.radius);
-            Vertex& v = sections[size_t(k) * size_t(m) + size_t(j)];
+            Vertex& v = sections[k * size_t(m) + size_t(j)];
             v.position = {p.x, surface, p.y};
             v.normal = {0.0f, 1.0f, 0.0f};
             v.uv = {a, d};
@@ -166,32 +206,28 @@ void buildRiver(Chunks& chunks, const TerrainData& td, size_t i, float step, flo
         }
     }
 
-    // Cut into chunks by sector, a strip per sector the river crosses (the
-    // section on a border is in both chunks, so they meet exactly).
-    std::map<size_t, std::pair<int, uint32_t>> last; // chunk -> (section, its first vertex)
-    auto emit = [&](size_t ci, int k) -> uint32_t {
-        auto it = last.find(ci);
-        if (it != last.end() && it->second.first == k) return it->second.second;
+    // A strip per run, in its sector's chunk (a run's first section is the
+    // previous run's last: in both chunks, so they meet exactly).
+    for (size_t r = 0; r + 1 < runStart.size(); ++r) {
+        const size_t k0 = runStart[r];
+        const size_t k1 = runStart[r + 1];
+        if (k1 <= k0) continue;
+        const size_t ci = chunks.get(id, sectorAt(0.5f * (cuts[r] + cuts[r + 1])));
         WaterSurface::ChunkMesh& c = chunks.out[ci];
         const uint32_t base = uint32_t(c.data.vertices.size());
-        for (int j = 0; j < m; ++j) {
-            Vertex v = sections[size_t(k) * size_t(m) + size_t(j)];
-            v.position -= c.origin;
-            c.data.vertices.push_back(v);
-        }
-        last[ci] = {k, base};
-        return base;
-    };
-    for (int k = 0; k + 1 < n; ++k) {
-        const glm::vec3 a = sections[size_t(k) * size_t(m) + size_t(m / 2)].position;
-        const glm::vec3 b = sections[size_t(k + 1) * size_t(m) + size_t(m / 2)].position;
-        const size_t ci = chunks.get(id, chunks.sectorOf(0.5f * glm::vec2(a.x + b.x, a.z + b.z)));
-        const uint32_t b0 = emit(ci, k), b1 = emit(ci, k + 1);
-        auto& idx = chunks.out[ci].data.indices;
-        for (int j = 0; j + 1 < m; ++j) {
-            const uint32_t p00 = b0 + uint32_t(j), p01 = p00 + 1, p10 = b1 + uint32_t(j), p11 = p10 + 1;
-            idx.insert(idx.end(), {p00, p10, p01, p01, p10, p11});
-        }
+        for (size_t k = k0; k <= k1; ++k)
+            for (int j = 0; j < m; ++j) {
+                Vertex v = sections[k * size_t(m) + size_t(j)];
+                v.position -= c.origin;
+                c.data.vertices.push_back(v);
+            }
+        auto& idx = c.data.indices;
+        for (size_t k = 0; k < k1 - k0; ++k)
+            for (int j = 0; j + 1 < m; ++j) {
+                const uint32_t p00 = base + uint32_t(k * size_t(m) + size_t(j)), p01 = p00 + 1;
+                const uint32_t p10 = p00 + uint32_t(m), p11 = p10 + 1;
+                idx.insert(idx.end(), {p00, p10, p01, p01, p10, p11});
+            }
     }
 }
 
@@ -203,11 +239,14 @@ void buildLake(Chunks& chunks, const TerrainData& td, size_t i, float cell, floa
     const float level = td.lakeLevel(i);
     const float phase = phaseOf(id);
     // A grid over the shoreline's bounds (plus room for edge noise and the
-    // overlap); cells with a corner within `overlap` of the water are drawn.
+    // overlap), aligned to the sectors (256 m is a whole number of cells);
+    // cells with a corner within `overlap` of the water are drawn.
     const float margin = overlap + 24.0f;
-    const glm::vec2 lo = glm::vec2(path->boundsMin().x, path->boundsMin().z) - margin;
+    glm::vec2 lo = glm::vec2(path->boundsMin().x, path->boundsMin().z) - margin;
     const glm::vec2 hi = glm::vec2(path->boundsMax().x, path->boundsMax().z) + margin;
-    cell = std::max(cell, std::max(hi.x - lo.x, hi.y - lo.y) / 512.0f); // (huge lakes: coarser until LODs, phase 4)
+    cell = std::max(cell, std::max(hi.x - lo.x, hi.y - lo.y) / 512.0f); // (huge lakes: coarser)
+    cell = kSector / std::max(1.0f, std::floor(kSector / cell));
+    lo = td.origin + glm::floor((lo - td.origin) / cell) * cell;
     const int w = std::max(1, int(std::ceil((hi.x - lo.x) / cell))), h = std::max(1, int(std::ceil((hi.y - lo.y) / cell)));
     std::vector<float> shore(size_t(w + 1) * size_t(h + 1));
     for (int z = 0; z <= h; ++z)
@@ -241,6 +280,13 @@ void buildLake(Chunks& chunks, const TerrainData& td, size_t i, float cell, floa
         }
 }
 
+/// Horizontal distance from p to a rectangle (x0, z0, x1, z1); 0 inside.
+float distanceTo(glm::vec4 r, glm::vec2 p)
+{
+    const glm::vec2 d = glm::max(glm::max(glm::vec2(r.x, r.y) - p, p - glm::vec2(r.z, r.w)), glm::vec2(0.0f));
+    return glm::length(d);
+}
+
 } // namespace
 
 WaterSurface::WaterSurface() : GameObject("WaterSurface")
@@ -260,15 +306,28 @@ void WaterSurface::setMaterialFactory(WaterMaterialFactory f)
     factory() = std::move(f);
 }
 
-std::vector<WaterSurface::ChunkMesh> WaterSurface::buildChunks(const TerrainData& td, float step, float across, float lakeCell, float overlap)
+WaterDetail WaterSurface::detail(Level level) const
 {
-    step = std::clamp(step, 0.5f, 32.0f);
-    across = std::clamp(across, 0.25f, 64.0f);
-    lakeCell = std::clamp(lakeCell, 0.5f, 32.0f);
-    overlap = std::max(overlap, 0.0f);
+    WaterDetail d;
+    d.overlap = std::max(overlap, 0.0f);
+    switch (level) {
+    case Near: d.step = step; d.across = across; d.minAcross = 4; d.lakeCell = lakeCell; break;
+    case Mid: d.step = midStep; d.across = 4.0f; d.minAcross = 3; d.lakeCell = midStep; break;
+    default: d.step = farStep; d.across = 1e6f; d.minAcross = 2; d.lakeCell = farStep; break;
+    }
+    return d;
+}
+
+std::vector<WaterSurface::ChunkMesh> WaterSurface::buildChunks(const TerrainData& td, const WaterDetail& in)
+{
+    WaterDetail det = in;
+    det.step = std::clamp(det.step, 0.5f, 64.0f);
+    det.across = std::max(det.across, 0.25f);
+    det.lakeCell = std::clamp(det.lakeCell, 0.5f, 64.0f);
+    det.overlap = std::max(det.overlap, 0.0f);
     Chunks chunks{td, {}, {}};
-    for (size_t i = 0; i < td.riverCount(); ++i) buildRiver(chunks, td, i, step, across, overlap);
-    for (size_t i = 0; i < td.lakeCount(); ++i) buildLake(chunks, td, i, lakeCell, overlap);
+    for (size_t i = 0; i < td.riverCount(); ++i) buildRiver(chunks, td, i, det);
+    for (size_t i = 0; i < td.lakeCount(); ++i) buildLake(chunks, td, i, det.lakeCell, det.overlap);
     std::erase_if(chunks.out, [](const ChunkMesh& c) { return c.data.indices.empty(); });
     return std::move(chunks.out);
 }
@@ -284,53 +343,140 @@ void WaterSurface::update(float)
     }
     updateMaterials();
     std::shared_ptr<const TerrainData> td = terrain->data();
-    if (td && (td != m_data || m_dirty)) rebuild(td);
+    if (td && (td != m_data || m_dirty)) startBuild(td);
+    if (m_result && m_job.done() && !m_job.cancelled()) applyBuild();
+    updateLevels();
+}
+
+void WaterSurface::startBuild(std::shared_ptr<const TerrainData> td)
+{
+    m_dirty = false;
+    m_data = td;
+    m_job.cancel();
+    auto out = std::make_shared<Built>();
+    m_result = out;
+    const std::array<WaterDetail, LevelCount> details{detail(Near), detail(Mid), detail(Far)};
+    m_job = jobs::submit([td = std::move(td), out, details](const std::atomic<bool>& cancelled) {
+        for (int l = 0; l < LevelCount; ++l) {
+            if (cancelled) return;
+            out->levels[size_t(l)] = buildChunks(*td, details[size_t(l)]);
+        }
+    });
+}
+
+void WaterSurface::applyBuild()
+{
+    m_built = std::move(m_result);
+    m_result.reset();
+    m_job = {};
+    ++m_builds;
+    // Reuse the objects of the chunks that are still there (no frame without water).
+    std::map<std::tuple<uint64_t, int, int>, Chunk> next;
+    for (int l = 0; l < LevelCount; ++l)
+        for (const ChunkMesh& c : m_built->levels[size_t(l)]) {
+            Chunk& ch = next[std::make_tuple(c.body, c.sector.x, c.sector.y)];
+            ch.body = c.body;
+            ch.sector = c.sector;
+            ch.rect = {c.origin.x, c.origin.z, c.origin.x + kSector, c.origin.z + kSector};
+            ch.data[size_t(l)] = &c;
+        }
+    for (auto& [key, old] : m_chunks) {
+        auto it = next.find(key);
+        if (it != next.end()) it->second.object = old.object;
+        else if (GameObject* o = scene().findById(old.object)) o->destroy();
+    }
+    m_chunks = std::move(next);
+    for (auto& [key, ch] : m_chunks) {
+        if (ch.object && scene().findById(ch.object)) continue;
+        GameObject& o = scene().spawn("Water chunk");
+        o.hideInHierarchy = true;
+        o.setParent(this, false);
+        o.transform().setPosition(glm::vec3(ch.rect.x, 0.0f, ch.rect.y));
+        auto& mr = o.addComponent<MeshRenderer>();
+        mr.castShadows = false;
+        mr.visible = false;
+        ch.object = o.id();
+    }
+}
+
+std::shared_ptr<Material> WaterSurface::material(uint64_t body, bool far)
+{
+    auto& mat = (far ? m_farMaterials : m_materials)[body];
+    if (!mat) {
+        auto it = m_looks.find(body);
+        factory()(renderer(), it != m_looks.end() ? it->second : WaterLook{}, WaterMaterialKind{far, farDistance}, mat);
+    }
+    return mat;
 }
 
 void WaterSurface::updateMaterials()
 {
+    const bool farChanged = m_appliedFar != farDistance;
+    m_appliedFar = farDistance;
     auto apply = [&](uint64_t id, const WaterLook& look) {
-        auto& mat = m_materials[id];
         auto it = m_looks.find(id);
-        if (mat && it != m_looks.end() && it->second == look) return;
-        factory()(renderer(), look, mat);
+        if (!farChanged && it != m_looks.end() && it->second == look) return;
         m_looks[id] = look;
+        for (bool far : {false, true})
+            if (auto& mat = (far ? m_farMaterials : m_materials)[id]; mat) factory()(renderer(), look, WaterMaterialKind{far, farDistance}, mat);
     };
     scene().forEachActive<River>([&](River& r) { apply(r.id(), r); });
     scene().forEachActive<Lake>([&](Lake& l) { apply(l.id(), l); });
 }
 
-void WaterSurface::clearChunks()
+void WaterSurface::updateLevels()
 {
-    for (uint64_t id : m_chunkObjects)
-        if (GameObject* o = scene().findById(id)) o->destroy();
-    m_chunkObjects.clear();
-    m_info.clear();
+    if (m_chunks.empty()) return;
+    glm::vec2 eye(0.0f);
+    if (Camera* cam = scene().mainCamera()) eye = {cam->transform().position().x, cam->transform().position().z};
+    const float nearD = std::max(nearDistance, 0.0f), farD = std::max(farDistance, nearD), h = std::max(hysteresis, 0.0f);
+    auto levelAt = [&](float d) { return d < nearD ? Near : d < farD ? Mid : Far; };
+    for (auto& [key, ch] : m_chunks) {
+        const float dist = distanceTo(ch.rect, eye);
+        int level = ch.level;
+        if (level < 0 || level < levelAt(dist - h) || level > levelAt(dist + h)) level = levelAt(dist);
+        // Near meshes only stay uploaded while near.
+        if (level != Near && dist > nearD + 2.0f * h) ch.mesh[Near].reset();
+        if (level == ch.level) continue;
+        ch.level = level;
+        GameObject* o = scene().findById(ch.object);
+        MeshRenderer* mr = o ? o->getComponent<MeshRenderer>() : nullptr;
+        if (!mr) continue;
+        const ChunkMesh* data = ch.data[size_t(level)];
+        if (!data) {
+            mr->visible = false;
+            continue;
+        }
+        auto& mesh = ch.mesh[size_t(level)];
+        if (!mesh) mesh = Mesh::create(renderer(), data->data, {}, "water chunk");
+        mr->mesh = mesh;
+        mr->materials = {material(ch.body, level == Far)};
+        mr->visible = mr->materials.front() != nullptr;
+    }
 }
 
-void WaterSurface::rebuild(const std::shared_ptr<const TerrainData>& td)
+std::vector<WaterSurface::ChunkInfo> WaterSurface::chunks() const
 {
-    m_data = td;
-    m_dirty = false;
-    ++m_builds;
-    clearChunks();
-    for (ChunkMesh& c : buildChunks(*td, step, across, lakeCell, overlap)) {
-        auto& mat = m_materials[c.body];
-        if (!mat) factory()(renderer(), WaterLook{}, mat); // (a body with no object: the default look)
-        if (!mat) continue;
-        GameObject& o = scene().spawn("Water chunk");
-        o.hideInHierarchy = true;
-        o.transform().setPosition(c.origin);
-        auto mesh = Mesh::create(renderer(), c.data, {}, "water chunk");
-        auto& mr = o.addComponent<MeshRenderer>(mesh, mat);
-        mr.castShadows = false;
-        m_chunkObjects.push_back(o.id());
-        m_info.push_back({c.body, c.sector, uint32_t(c.data.vertices.size())});
+    std::vector<ChunkInfo> out;
+    for (const auto& [key, ch] : m_chunks) {
+        ChunkInfo i{ch.body, ch.sector, ch.level, 0};
+        if (ch.level >= 0 && ch.data[size_t(ch.level)]) i.vertices = uint32_t(ch.data[size_t(ch.level)]->data.vertices.size());
+        else i.level = -1;
+        out.push_back(i);
     }
+    return out;
+}
+
+void WaterSurface::clearChunks()
+{
+    for (auto& [key, ch] : m_chunks)
+        if (GameObject* o = scene().findById(ch.object)) o->destroy();
+    m_chunks.clear();
 }
 
 void WaterSurface::onDestroy()
 {
+    m_job.cancel();
     clearChunks();
 }
 
@@ -338,10 +484,15 @@ void registerWaterSurfaceTypes(TypeRegistry& r)
 {
     r.add<WaterSurface>("WaterSurface", [](TypeBuilder<WaterSurface>& t) {
         t.category("World");
-        t.field("step", &WaterSurface::step).range(0.5f, 32.0f).speed(0.05f).tooltip("metres between a river's cross-sections");
-        t.field("across", &WaterSurface::across).range(0.25f, 64.0f).speed(0.05f).tooltip("metres between a river's vertices across it");
-        t.field("lakeCell", &WaterSurface::lakeCell).range(0.5f, 32.0f).speed(0.05f).tooltip("a lake's grid cell (m)");
+        t.field("step", &WaterSurface::step).range(0.5f, 64.0f).speed(0.05f).tooltip("near: metres between a river's cross-sections");
+        t.field("across", &WaterSurface::across).range(0.25f, 64.0f).speed(0.05f).tooltip("near: metres between a river's vertices across it");
+        t.field("lakeCell", &WaterSurface::lakeCell).range(0.5f, 64.0f).speed(0.05f).tooltip("near: a lake's grid cell (m)");
         t.field("overlap", &WaterSurface::overlap).range(0.0f, 20.0f).speed(0.05f).tooltip("the surface reaches this far under the banks (m)");
+        t.field("nearDistance", &WaterSurface::nearDistance).range(0.0f, 100000.0f).speed(1.0f).tooltip("the near level within this (m)");
+        t.field("midStep", &WaterSurface::midStep).range(0.5f, 64.0f).speed(0.05f).tooltip("mid: metres between cross-sections (and lake cells)");
+        t.field("farDistance", &WaterSurface::farDistance).range(0.0f, 100000.0f).speed(1.0f).tooltip("the far level beyond this (m)");
+        t.field("farStep", &WaterSurface::farStep).range(0.5f, 64.0f).speed(0.05f).tooltip("far: metres between cross-sections (and lake cells)");
+        t.field("hysteresis", &WaterSurface::hysteresis).range(0.0f, 1000.0f).speed(0.5f).tooltip("level changes this far past the switch (m)");
         t.onChanged([](WaterSurface& w) { w.markDirty(); });
     });
 }

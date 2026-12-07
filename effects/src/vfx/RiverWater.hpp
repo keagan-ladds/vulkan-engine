@@ -3,7 +3,7 @@
 // =============================================================================
 // RiverWater - the near look of rivers and lakes (docs/11-rivers.md, 6.2):
 // the material factory ve::WaterSurface draws them with (river.vert /
-// river.frag). registerTypes() installs it.
+// river.frag; river_far.frag for the far level). registerTypes() installs it.
 //
 // The shader moves a generated, tiling ripple texture along each vertex's
 // flow (two phases half a cycle apart, cross-faded: no visible reset),
@@ -24,6 +24,8 @@ namespace vfx {
 
 /// ve::WaterMaterialFactory for rivers and lakes: makes the material the
 /// first time (`material` null), then sets its parameters from `look`.
-void riverWaterMaterial(ve::Renderer& renderer, const ve::WaterLook& look, std::shared_ptr<ve::Material>& material);
+/// `kind.far`: the far level's (river_far.frag) instead of the full one.
+void riverWaterMaterial(ve::Renderer& renderer, const ve::WaterLook& look, const ve::WaterMaterialKind& kind,
+                        std::shared_ptr<ve::Material>& material);
 
 } // namespace vfx
