@@ -209,6 +209,13 @@ void InstanceSystem::shutdown()
     m_renderer = nullptr;
 }
 
+uint32_t InstanceSystem::largestFreeRun() const
+{
+    uint32_t largest = 0;
+    for (const Range& r : m_freeRanges) largest = std::max(largest, r.count);
+    return largest;
+}
+
 uint32_t InstanceSystem::allocateRange(uint32_t count)
 {
     for (auto it = m_freeRanges.begin(); it != m_freeRanges.end(); ++it) {

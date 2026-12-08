@@ -198,6 +198,9 @@ public:
 
     /// Counters of the last frames.
     const InstanceStats& stats() const { return m_stats; }
+    /// The biggest group createGroup can make now (instances: the largest
+    /// free run in the instance buffer, RendererSettings::maxInstances in all).
+    uint32_t largestFreeRun() const;
     /// Requests the pipelines its batches need for `kind` (main thread, before
     /// recording batches on workers: they only look pipelines up).
     void requestPipelines(PassKind kind);

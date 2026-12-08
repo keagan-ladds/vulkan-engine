@@ -160,6 +160,12 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
     - `refraction`.
   - `vfx::WaterRefractionPass` (added by `addDefaultEffects`) copies the scene
     for it.
+- **A foliage type bigger than the instance buffer no longer crashes.** For
+  example, a dense model type in the editor used to stop with a fatal
+  "Instance buffer full". The layer now first reclaims the room of groups
+  it just replaced. If that's still not enough, it shrinks to half the room
+  left and logs a warning naming the settings to change. New
+  `Renderer::instanceRoom()` and `reclaimInstanceRoom()`.
 - **Roads no longer dam rivers.** Under a river or lake, a road's flattening
   can only lower the ground, never raise it, so the water flows over the
   road (a ford). Terrain cook version 3: cooked sectors recook.

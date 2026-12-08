@@ -29,6 +29,7 @@
 #include <ve/physics/Physics.hpp>
 #include <ve/render/Instancing.hpp>
 #include <ve/render/Mesh.hpp>
+#include <ve/render/Primitives.hpp>
 #include <ve/render/Renderer.hpp>
 #include <ve/scene/Components.hpp>
 #include <ve/scene/Decal.hpp>
@@ -1121,6 +1122,33 @@ void AutoTest::update(float dt)
         log("foliage after teleport: " + std::to_string(fs.instances) + " instances, " + std::to_string(fs.cells) +
             " cells, " + std::to_string(fs.pending) + " pending, " + std::to_string(fs.bodies) + " bodies, " +
             std::to_string(fs.dropped) + " dropped, " + std::to_string(fs.generateMs) + " ms per cell");
+        {
+            // A foliage layer asking for more than the instance buffer holds
+            // (a dense model type in the editor) shrinks to fit, with a
+            // warning, instead of a fatal "instance buffer full".
+            const uint32_t before = renderer().instanceRoom();
+            bool threw = false;
+            uint32_t during = 0;
+            {
+                ve::FoliageWorld world;
+                world.height = [](glm::vec2) { return 0.0f; };
+                ve::FoliageSystem test(world);
+                ve::FoliageLayer layer;
+                layer.name = "Instance buffer test";
+                layer.variants = {{ve::InstanceLod{ve::Mesh::create(renderer(), ve::primitives::cube()), {}}}};
+                layer.maxInstances = before * 4;
+                layer.farDistance = 0.0f;
+                try {
+                    test.addLayer(std::move(layer));
+                } catch (const std::exception&) {
+                    threw = true;
+                }
+                during = renderer().instanceRoom();
+            }
+            const bool ok = !threw && during > 0 && during + 64 >= before / 2;
+            log("foliage: oversized layer - threw " + std::string(threw ? "yes" : "no") + ", instance room " + std::to_string(before) +
+                " -> " + std::to_string(during) + ": " + (ok ? "yes" : "NO"));
+        }
         // Far lists (FoliageRules::farDistance): the teleport moved the near cells; a far
         // instance shows exactly where no near cell is loaded (no doubles, no gaps).
         const glm::uvec2 farErrors = foliage->farListErrors();

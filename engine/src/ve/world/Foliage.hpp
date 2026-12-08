@@ -567,6 +567,9 @@ private:
     bool cellInBounds(int cx, int cz) const;
     glm::ivec4 cellRange(int x0, int z0, int x1, int z1) const;
     void ensureGroups(LayerData& layer);
+    /// An instance group for `layer` of `wanted` capacity, or smaller if the
+    /// instance buffer is short (with a warning).
+    std::shared_ptr<InstanceGroup> makeGroup(const LayerData& layer, const InstanceGroupDesc& g, uint32_t wanted);
     void stopWorkers();
     void replaceCells(glm::vec4 area); ///< unload the cells near area (and queued ones) to be placed again
     void drain(const std::atomic<bool>& cancelled); ///< a pool job: generates queued cells, nearest first

@@ -175,6 +175,25 @@ void FoliageSystem::setExclusions(std::vector<FoliageExclusionShape> shapes, glm
     replaceCells(area);
 }
 
+std::shared_ptr<InstanceGroup> FoliageSystem::makeGroup(const LayerData& layer, const InstanceGroupDesc& g, uint32_t wanted)
+{
+    // The shared instance buffer (RendererSettings::maxInstances) may not hold
+    // what a dense layer asks for: take half of what's left rather than fail
+    // (and leave the other half for the layers and props still to come). The
+    // layer then fills up early, which its own "is full" warning reports.
+    uint32_t room = renderer().instanceRoom();
+    // Groups just replaced (an edited type) give their room back a few frames late.
+    if (wanted + wanted / 4 > room) room = renderer().reclaimInstanceRoom();
+    uint32_t capacity = wanted;
+    if (wanted + wanted / 4 > room) {
+        capacity = std::max(room / 2, std::min(room, 1u));
+        log::warn("Foliage layer '{}' ({}): wants {} instances but the instance buffer has room for {}; using {}. "
+                  "Raise RendererSettings::maxInstances, or lower the type's density or maxInstances",
+                  layer.desc.name, g.name, wanted, room, capacity);
+    }
+    return renderer().createInstanceGroup(g, capacity);
+}
+
 void FoliageSystem::ensureGroups(LayerData& layer)
 {
     const FoliageLayer& d = layer.desc;
@@ -196,7 +215,7 @@ void FoliageSystem::ensureGroups(LayerData& layer)
         g.castShadows = d.castShadows;
         g.cullDistance = nearCull(d);
         g.shadowDistance = d.shadowDistance;
-        layer.groups[0].push_back(renderer().createInstanceGroup(g, perVariant));
+        layer.groups[0].push_back(makeGroup(layer, g, perVariant));
     }
     if (d.farDistance <= d.viewDistance) return;
     uint32_t far = d.farMaxInstances;
@@ -217,7 +236,7 @@ void FoliageSystem::ensureGroups(LayerData& layer)
         g.castShadows = d.castShadows && d.shadowDistance > d.viewDistance;
         g.cullDistance = d.farDistance;
         g.shadowDistance = d.shadowDistance;
-        layer.farGroups.push_back(renderer().createInstanceGroup(g, farPerVariant));
+        layer.farGroups.push_back(makeGroup(layer, g, farPerVariant));
     }
 }
 
@@ -238,7 +257,7 @@ InstanceGroup* FoliageSystem::groupFor(LayerData& layer, uint32_t state, uint32_
             g.castShadows = layer.desc.castShadows;
             g.cullDistance = nearCull(layer.desc);
             g.shadowDistance = layer.desc.shadowDistance;
-            groups.push_back(renderer().createInstanceGroup(g, cap));
+            groups.push_back(makeGroup(layer, g, cap));
         }
     }
     *index = int(variant % groups.size());

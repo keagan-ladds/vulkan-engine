@@ -331,6 +331,18 @@ std::shared_ptr<InstanceGroup> Renderer::createInstanceGroup(InstanceGroupDesc d
     return m_instances->createGroup(std::move(desc), capacity);
 }
 
+uint32_t Renderer::instanceRoom() const
+{
+    return m_instances->largestFreeRun();
+}
+
+uint32_t Renderer::reclaimInstanceRoom()
+{
+    m_device.waitIdle();
+    m_device.flushDeletions();
+    return m_instances->largestFreeRun();
+}
+
 void Renderer::createDefaults()
 {
     m_white = Texture::solid(*this, 255, 255, 255, 255, true, "white");
