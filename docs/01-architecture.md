@@ -645,7 +645,10 @@ For things there are thousands of (trees, rocks, bushes, later foliage) use
   calls `reclaimInstanceRoom()` (waits for the GPU and gives back the room
   of groups destroyed in the last frames, since an edited layer's old groups
   are still held). If it is still short, the layer takes half of what's
-  left and logs a warning, instead of the fatal error.
+  left (possibly 0: a group of capacity 0 takes no room and shows nothing)
+  and logs a warning, instead of the fatal error. A rebuilt `Foliage`
+  object releases the old system's groups (`FoliageSystem::releaseInstances`)
+  before building the new one, so a rebuild never needs room for both.
 - Limits: `RendererSettings::maxInstances`, `maxVisibleInstancesPerView`
   (cap on the sum of batch capacities), 1024 groups, 2048 batches, cull views
   for every possible cascade (`kMaxDirectionalLights × kMaxCascades`). The

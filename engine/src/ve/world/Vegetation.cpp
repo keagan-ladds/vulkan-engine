@@ -594,6 +594,9 @@ void Foliage::rebuild()
             m_pendingOverrides = old->overrides();
             m_hasPendingOverrides = !m_pendingOverrides.empty();
         }
+        // Its instance groups go now, not at the end of the frame: the new
+        // system's layers need the room.
+        old->releaseInstances();
         old->destroy();
     }
     m_system.reset();

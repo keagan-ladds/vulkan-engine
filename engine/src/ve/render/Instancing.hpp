@@ -165,7 +165,8 @@ public:
     /// Frees the GPU buffers.
     void shutdown();
 
-    /// A new group with room for `capacity` instances (Renderer::createInstanceGroup).
+    /// A new group with room for `capacity` instances (Renderer::createInstanceGroup;
+    /// 0 = a group that takes no room and never holds anything).
     std::shared_ptr<InstanceGroup> createGroup(InstanceGroupDesc desc, uint32_t capacity);
 
     /// Per frame (Renderer): build GPU data for this frame slot, assign cull views.

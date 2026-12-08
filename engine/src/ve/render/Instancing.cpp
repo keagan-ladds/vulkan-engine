@@ -264,7 +264,8 @@ std::shared_ptr<InstanceGroup> InstanceSystem::createGroup(InstanceGroupDesc des
         if (!lod.mesh) throw std::runtime_error("InstanceGroup '" + desc.name + "': LOD without a mesh");
     }
     if (m_groups.size() >= kMaxGroups) throw std::runtime_error("Too many instance groups");
-    const uint32_t first = allocateRange(std::max(1u, capacity));
+    // (A group of capacity 0 takes no room: it never holds anything.)
+    const uint32_t first = capacity > 0 ? allocateRange(capacity) : 0;
     std::shared_ptr<InstanceGroup> group(new InstanceGroup(*this, std::move(desc), capacity, first));
     m_groups.push_back(group.get());
     m_layoutDirty = true;
@@ -282,7 +283,8 @@ void InstanceSystem::release(InstanceGroup* group)
     m_shadowBatches.clear();
     if (!m_renderer) return;
     // The GPU may still be culling/drawing this range for in-flight frames.
-    const Range range{group->m_firstInstance, std::max(1u, group->m_capacity)};
+    if (group->m_capacity == 0) return; // (took no room)
+    const Range range{group->m_firstInstance, group->m_capacity};
     m_renderer->device().deferDestroy([this, range] { freeRange(range); });
 }
 

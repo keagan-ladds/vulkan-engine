@@ -186,7 +186,7 @@ std::shared_ptr<InstanceGroup> FoliageSystem::makeGroup(const LayerData& layer, 
     if (wanted + wanted / 4 > room) room = renderer().reclaimInstanceRoom();
     uint32_t capacity = wanted;
     if (wanted + wanted / 4 > room) {
-        capacity = std::max(room / 2, std::min(room, 1u));
+        capacity = room / 2; // (0 when there's none: a group that shows nothing)
         log::warn("Foliage layer '{}' ({}): wants {} instances but the instance buffer has room for {}; using {}. "
                   "Raise RendererSettings::maxInstances, or lower the type's density or maxInstances",
                   layer.desc.name, g.name, wanted, room, capacity);
@@ -811,6 +811,7 @@ void FoliageSystem::unload(Cell& cell)
 
 void FoliageSystem::preload(const glm::vec3& viewer)
 {
+    if (m_released) return;
     const glm::vec2 v(viewer.x, viewer.z);
     const glm::vec3 focus = focusPosition(viewer);
     const auto t0 = std::chrono::steady_clock::now();
@@ -860,8 +861,22 @@ void FoliageSystem::preload(const glm::vec3& viewer)
               std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count());
 }
 
+void FoliageSystem::releaseInstances()
+{
+    stopWorkers();
+    for (auto& [key, cell] : m_cells) destroyBodies(cell);
+    m_cells.clear();
+    m_far.clear();
+    for (LayerData& layer : m_layers) {
+        layer.groups.clear();
+        layer.farGroups.clear();
+    }
+    m_released = true;
+}
+
 void FoliageSystem::update(float dt)
 {
+    if (m_released) return;
     VE_PROFILE("Foliage streaming");
     updateCooking(dt);
     const glm::vec3 viewer3 = viewerPosition();

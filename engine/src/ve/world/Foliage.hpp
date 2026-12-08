@@ -363,6 +363,11 @@ public:
     void update(float dt) override;
     void onGui() override;
     void onDestroy() override;
+    /// Lets go of its instance groups and bodies now (destroy() only takes
+    /// effect at the end of the frame). For a system about to be replaced:
+    /// the new one's layers get the instance buffer room. It shows and
+    /// streams nothing afterwards.
+    void releaseInstances();
     /// Streaming counters (F1 overlay).
     const FoliageStats& stats() const { return m_stats; }
 
@@ -602,6 +607,7 @@ private:
     std::unordered_map<uint64_t, Instance> m_added;                 ///< addition id -> instance (read by jobs)
     std::unordered_map<uint64_t, std::vector<uint64_t>> m_addedByCell; ///< cellKey -> addition ids (read by jobs)
     std::unordered_map<uint64_t, Cell> m_cells;
+    bool m_released = false; ///< releaseInstances(): update() does nothing
     std::unordered_map<uint64_t, FarSector> m_far; ///< cellKey(layer, sx, sz) -> far list
     std::unordered_map<uint64_t, uint32_t> m_overrides; ///< instance id -> state (main thread only)
     uint64_t m_overrideRevision = 0; ///< overrideRevision()

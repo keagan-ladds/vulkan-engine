@@ -1145,9 +1145,28 @@ void AutoTest::update(float dt)
                 }
                 during = renderer().instanceRoom();
             }
-            const bool ok = !threw && during > 0 && during + 64 >= before / 2;
+            // A group with no room at all (the buffer full) is allowed and
+            // draws nothing; kept until the next step so frames draw it.
+            std::shared_ptr<ve::InstanceGroup>& empty = m_emptyGroup;
+            bool emptyOk = true;
+            try {
+                ve::InstanceGroupDesc g;
+                g.name = "Empty test group";
+                g.lods = {ve::InstanceLod{ve::Mesh::create(renderer(), ve::primitives::cube()), {}}};
+                const uint32_t room = renderer().instanceRoom();
+                empty = renderer().createInstanceGroup(g, 0);
+                emptyOk = empty->capacity() == 0 && renderer().instanceRoom() == room;
+            } catch (const std::exception&) {
+                emptyOk = false;
+            }
+            const bool ok = !threw && during > 0 && during + 64 >= before / 2 && emptyOk;
             log("foliage: oversized layer - threw " + std::string(threw ? "yes" : "no") + ", instance room " + std::to_string(before) +
-                " -> " + std::to_string(during) + ": " + (ok ? "yes" : "NO"));
+                " -> " + std::to_string(during) + ", empty group " + (emptyOk ? "yes" : "no") + ": " + (ok ? "yes" : "NO"));
+            // A rebuild (an edited FoliageType in the editor) must not need room
+            // for two systems at once: checked at the next step.
+            m_roomBeforeRebuild = renderer().reclaimInstanceRoom(); // (the test layer's room back)
+            m_systemBeforeRebuild = foliage;
+            foliageObject->markDirty();
         }
         // Far lists (FoliageRules::farDistance): the teleport moved the near cells; a far
         // instance shows exactly where no near cell is loaded (no doubles, no gaps).
@@ -1169,6 +1188,20 @@ void AutoTest::update(float dt)
         m_t = 0.0f;
         ++m_step;
     } else if (m_step == 4 && m_t > 2.0f) {
+        {
+            // The rebuild asked for at the last step: the new system's groups
+            // are as big as the old ones, not shrunk because the old system
+            // still held its room.
+            const auto* foliageObject = scene().findFirst<ve::Foliage>();
+            const bool rebuilt = foliageObject->system() && foliageObject->system() != m_systemBeforeRebuild;
+            m_emptyGroup.reset();
+            const uint32_t room = renderer().reclaimInstanceRoom();
+            // (Less room is fine: the teleport at the last step streams other
+            // groups in. More would mean the new layers came out smaller.)
+            const bool same = room <= m_roomBeforeRebuild + 64;
+            log("foliage: rebuild " + std::string(rebuilt ? "yes" : "no") + ", instance room " + std::to_string(m_roomBeforeRebuild) +
+                " -> " + std::to_string(room) + ": " + (rebuilt && same ? "yes" : "NO"));
+        }
         const ve::AudioBus& weather = audio().bus("Weather");
         int inside = 0;
         scene().forEach<ve::AudioZone>([&](ve::AudioZone& z) { inside += z.listenerInside() ? 1 : 0; });
