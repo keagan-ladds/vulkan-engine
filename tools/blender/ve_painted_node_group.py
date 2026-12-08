@@ -80,6 +80,13 @@ The mesh's active Color Attribute (Vertex Paint mode):
   0.5 in a Byte Color attribute stores ~0.21); use a float Color attribute if
   you want exact numbers.
 
+Or from the Paint Mask input (Blender only): connect any vector / colour
+(a painted image, procedural masks...) and it replaces the vertex colours:
+x = dirt, y = wear, z = wetness, 0..1. Unconnected (its hidden default is
+-1, -1, -1) the vertex colours are used. Handy for painting details you then
+bake (albedo, roughness, normals) onto the mesh's own textures. The engine
+still reads vertex colours: the export warns while it's connected.
+
 Inputs = the material file's values
 -----------------------------------
   Base Color / Roughness / Metallic          "baseColor", "roughness", "metallic" (x the textures)
@@ -160,6 +167,8 @@ INPUT_DEFAULTS = {
     "Normal Strength": 1.0,
     "Baked Normal": (0.5, 0.5, 1.0, 1.0),
     "Baked Normal Strength": 1.0,
+    # (-1, -1, -1) = not connected: the paint comes from the vertex colours.
+    "Paint Mask": (-1.0, -1.0, -1.0),
     "Dirt Strength": 1.0,
     "Wear Strength": 1.0,
     "Wet Strength": 1.0,
@@ -319,13 +328,21 @@ def remove_unused(group, keep):
 
 # --- The node group ----------------------------------------------------------
 
+def group_users(group):
+    """Every group node using `group`, in materials and in other node groups."""
+    trees = [m.node_tree for m in bpy.data.materials if m.node_tree is not None]
+    trees += [t for t in bpy.data.node_groups if t is not group]
+    return [n for t in trees for n in t.nodes if n.type == "GROUP" and n.node_tree is group]
+
+
 def build_group():
     group = bpy.data.node_groups.get(GROUP_NAME)
     if group is None:
         group = bpy.data.node_groups.new(GROUP_NAME, "ShaderNodeTree")
     group.nodes.clear()  # (the inside is rebuilt; the interface is updated in place, see add_input)
     group.use_fake_user = True
-    group.description = "The engine's standard_painted.frag: vertex-painted dirt (R), wear (G), wetness (B)"
+    group.description = ("The engine's standard_painted.frag: vertex-painted dirt (R), wear (G), wetness (B); "
+                         "or from the Paint Mask input (x, y, z) when it's connected")
 
     # Inputs, named after the material file's fields.
     add_input(group, "Base Color", "NodeSocketColor")
@@ -337,7 +354,21 @@ def build_group():
     add_input(group, "Normal Strength", "NodeSocketFloat", lo=0.0, hi=4.0)
     add_input(group, "Baked Normal", "NodeSocketColor")
     add_input(group, "Baked Normal Strength", "NodeSocketFloat", lo=0.0, hi=4.0)
-    paint = ["Dirt Strength", "Wear Strength", "Wet Strength", "Grunge Breakup", "Edge Sharpness"]
+    paint = ["Paint Mask", "Dirt Strength", "Wear Strength", "Wet Strength", "Grunge Breakup", "Edge Sharpness"]
+    # Optional paint from any node (a painted texture, procedural masks...)
+    # instead of the vertex colours: x = dirt, y = wear, z = wetness. Left
+    # unconnected it keeps the (-1, -1, -1) default, which means "use the
+    # vertex colours"; the field is hidden so only a link changes it.
+    mask_created = _find(group, "SOCKET", "Paint Mask", "INPUT") is None
+    mask_socket = add_input(group, "Paint Mask", "NodeSocketVector")
+    mask_socket.hide_value = True
+    if mask_created:
+        # Group nodes that existed before this input got (0, 0, 0), which
+        # would read as "a mask with no paint": give them the default.
+        for node in group_users(group):
+            target = next((x for x in node.inputs if x.name == "Paint Mask"), None)
+            if target is not None and not target.is_linked:
+                target.default_value = INPUT_DEFAULTS["Paint Mask"]
     add_input(group, "Dirt Strength", "NodeSocketFloat", lo=0.0, hi=1.0, factor=True)
     add_input(group, "Wear Strength", "NodeSocketFloat", lo=0.0, hi=1.0, factor=True)
     add_input(group, "Wet Strength", "NodeSocketFloat", lo=0.0, hi=1.0, factor=True)
@@ -380,10 +411,15 @@ def build_group():
     gout = b.node("NodeGroupOutput", 1400, 0)
     I = lambda name: socket(gin.outputs, name)
 
-    # The paint: the active colour attribute (black if the mesh has none).
-    attr = b.node("ShaderNodeVertexColor", -1400, 500, label="Paint (active Color Attribute)")
-    sep = b.node("ShaderNodeSeparateColor", -1200, 500)
-    b.link(socket(attr.outputs, "Color"), sep.inputs[0])
+    # The paint: the Paint Mask input when connected (x >= 0), else the active
+    # colour attribute (black if the mesh has none).
+    attr = b.node("ShaderNodeVertexColor", -1600, 560, label="Paint (active Color Attribute)")
+    mask_in = b.node("ShaderNodeSeparateXYZ", -1600, 680, label="Paint Mask")
+    b.link(I("Paint Mask"), mask_in.inputs[0])
+    use_mask = b.math("GREATER_THAN", mask_in.outputs[0], -0.5, -1400, 680, label="Paint Mask connected")
+    paint = b.mix("VECTOR", use_mask, socket(attr.outputs, "Color"), I("Paint Mask"), -1400, 560, label="paint source")
+    sep = b.node("ShaderNodeSeparateXYZ", -1200, 500)
+    b.link(paint, sep.inputs[0])
 
     # painted = mix(painted, 1 - painted, invert >= 0.5)
     def channel(index, invert_name, y):
@@ -1276,6 +1312,10 @@ def export_material(mat, assets_root):
                     overlay_scale = src.outputs[0].default_value if src is not None and src.type == "VALUE" else socket(vm.inputs, "Scale").default_value
                 elif node.projection != "BOX":
                     warnings.append(f"{name}: not on world position x scale (Convert to triplanar): the engine samples it in world space")
+        mask = next((x for x in g.inputs if x.name == "Paint Mask"), None)  # (not in older copies: fine)
+        if mask is not None and mask.is_linked:
+            warnings.append("Paint Mask is connected: it's for Blender (painting / baking); the engine reads the mesh's "
+                            "vertex colours, so bake the result into textures or the mask into the Color Attribute")
         if not linked("Grunge") and value("Grunge Breakup") > 0:
             warnings.append("Grunge Breakup > 0 without a grunge image: the engine uses no breakup then")
         # Baked normal (slot 8) and params[9]: strength, its UV scale (a Mapping node on its UVs).

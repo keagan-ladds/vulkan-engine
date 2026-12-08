@@ -123,6 +123,13 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **VE Painted: optional Paint Mask input** (Blender node group,
+  `tools/blender/ve_painted_node_group.py`). Connect a vector (x dirt, y wear,
+  z wetness) to paint from textures or procedural masks instead of the vertex
+  colours, e.g. for details you bake onto the mesh; unconnected, nothing
+  changes. Re-run the script (or "Create / update VE nodes") in existing
+  .blend files to get it. The engine still reads vertex colours, and the
+  export warns while the mask is connected.
 - **Big worlds in the editor** (world cooking phase 8):
   `WorldStreamer::sectorFolder` keeps streamed objects in one scene file
   per 256 m sector, read only when a focus comes near; the editor's Edit

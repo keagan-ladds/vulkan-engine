@@ -303,8 +303,11 @@ the material file's fields as inputs, translucency included; the preview
 uses the engine's maths) and a "VE Painted" node group with the same maths
 and inputs named like the material file's values, plus an example material
 showing the wiring, so vertex / texture painting looks like the engine while
-you paint. Mark it as an asset (the script does) to reuse it in every
-project. `tools/blender/test_ve_painted.py` / `test_ve_standard.py` check the
+you paint. VE Painted's optional **Paint Mask** input (a vector: x dirt,
+y wear, z wetness) replaces the vertex colours while connected, for painting
+details from textures or procedural masks that you then bake onto the mesh
+(the engine itself still reads vertex colours). Mark it as an asset (the
+script does) to reuse it in every project. `tools/blender/test_ve_painted.py` / `test_ve_standard.py` check the
 groups against the shaders and the export (`blender -b --factory-startup
 --python <test>`). **Imported models** (glTF, FBX, Poly Haven): Material tab >
 VE Engine > **Convert to VE Standard** (or "Convert selected objects") rewires
