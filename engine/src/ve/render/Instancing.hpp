@@ -165,7 +165,8 @@ public:
     /// Frees the GPU buffers.
     void shutdown();
 
-    /// A new group with room for `capacity` instances (Renderer::createInstanceGroup).
+    /// A new group with room for `capacity` instances (Renderer::createInstanceGroup;
+    /// 0 = a group that takes no room and never holds anything).
     std::shared_ptr<InstanceGroup> createGroup(InstanceGroupDesc desc, uint32_t capacity);
 
     /// Per frame (Renderer): build GPU data for this frame slot, assign cull views.
@@ -198,6 +199,9 @@ public:
 
     /// Counters of the last frames.
     const InstanceStats& stats() const { return m_stats; }
+    /// The biggest group createGroup can make now (instances: the largest
+    /// free run in the instance buffer, RendererSettings::maxInstances in all).
+    uint32_t largestFreeRun() const;
     /// Requests the pipelines its batches need for `kind` (main thread, before
     /// recording batches on workers: they only look pipelines up).
     void requestPipelines(PassKind kind);

@@ -152,6 +152,7 @@ static std::shared_ptr<Shader> standardShaderFor(Renderer& r, StandardMaterial::
     switch (mode) {
     case StandardMaterial::Mode::Cutout: return r.builtinShader(BuiltinShader::StandardCutout);
     case StandardMaterial::Mode::Transparent: return r.builtinShader(BuiltinShader::StandardTransparent);
+    case StandardMaterial::Mode::Ground: return r.builtinShader(BuiltinShader::StandardGround);
     default: return r.builtinShader(BuiltinShader::Standard);
     }
 }

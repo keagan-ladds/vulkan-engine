@@ -589,3 +589,25 @@ materials or scenes, and the rasterised path stays the reference on every
 other GPU. Ray Reconstruction would need DLSS (not on main); the denoiser is
 the existing temporal accumulation and the apply passes' 4x4 filter.
 
+
+### D43. Rivers and lakes: part of the terrain snapshot, drawn by effects (2026-12)
+**Decision:** rivers (`River`, an open Spline) and lakes (`Lake`, a closed
+Spline at its object's height) are terrain overlays like roads: copied into
+every `TerrainData`, carving after brush edits and before roads, painting
+biomes, and answering `water(x, z)` (surface, depth, flow, shore distance) for
+everyone (vegetation, maps, gameplay). A river's surface is computed from the
+smoothed ground along it and never rises downstream; locks, joins and lakes
+pin it. Per-point values (depth, bank falloff, edge noise, speed, lock) are
+named channels on `Spline`. The engine builds the water geometry (flow in
+the vertices), its chunks and LODs; the shaders and the interaction
+simulation (cascaded windows around the camera, sizes and resolution as
+runtime settings) live in effects. Design: docs/11-rivers.md.
+**Alternatives:** a separate water system with its own copy of the shapes
+(two descriptions to keep in step, and terrain workers would need to lock
+it); flow textures painted per river (flow from the spline tangent needs
+none); one simulation window (cascades give the detail where it's seen for
+less memory).
+**Why:** one immutable description means carving, painting, cooking and
+queries can never disagree, and sector stamps cover water for free. Keeping
+the look in effects follows the layering rule, and the engine/game split
+for interaction follows D38: mechanisms in the engine, rules in the game.

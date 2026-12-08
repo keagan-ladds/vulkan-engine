@@ -7,6 +7,10 @@
 //   [1] weather: x = wetness 0..1, y = rain 0..1, z = cloud coverage 0..1, w = fog multiplier
 //   [2] sun:     xyz = direction TOWARDS the sun, w = sun illuminance
 //   [3] sunColor: rgb = sun colour at the ground (after atmosphere), w = unused
+//   [4] water sim: corners of ripple cascades 0, 1 (world x, z, x, z)   (vfx::WaterSimPass)
+//   [5] water sim: corners of cascades 2, 3
+//   [6] water sim: sampled texture index of cascades 0..3 (-1 = none)
+//   [7] water sim: x = inner window size (m), y = cascade count (0 = off)
 // =============================================================================
 #ifndef VFX_GLSL
 #define VFX_GLSL
@@ -20,6 +24,10 @@
 #define VFX_WEATHER frame.globalParams[1]
 #define VFX_SUN frame.globalParams[2]
 #define VFX_SUN_COLOR frame.globalParams[3]
+#define VFX_WATER_SIM_ORIGINS01 frame.globalParams[4]
+#define VFX_WATER_SIM_ORIGINS23 frame.globalParams[5]
+#define VFX_WATER_SIM_TEXTURES frame.globalParams[6]
+#define VFX_WATER_SIM frame.globalParams[7]
 
 // ---- Atmosphere (physically based single scattering, Earth-like) -------------
 const float VFX_EARTH_RADIUS = 6360e3;

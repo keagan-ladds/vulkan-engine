@@ -326,6 +326,12 @@ public:
     float minGroundHeight = -1e6f; ///< Lowest ground height (m) it grows at.
     float maxGroundHeight = 1e6f;  ///< Highest ground height (m) it grows at.
     float maxSlope = 1.0f;        ///< 1 - normal.y
+    /// Grows in water (reeds, lilies): only where Terrain::water() is wet and
+    /// its depth is within minWaterDepth..maxWaterDepth, and water bodies'
+    /// clearGrass doesn't apply. Off: grass stays out of water that clears it.
+    bool inWater = false;
+    float minWaterDepth = 0.0f;   ///< inWater: shallowest water it grows in (m).
+    float maxWaterDepth = 0.6f;   ///< inWater: deepest water it grows in (m).
     float patchFrequency = 0.0f;  ///< noise patches (0 = off): density *= clamp(fbm * contrast - offset)
     float patchContrast = 2.0f;   ///< See patchFrequency.
     float patchOffset = 0.2f;     ///< See patchFrequency.

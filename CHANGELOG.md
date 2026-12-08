@@ -41,6 +41,9 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   rebuilds Z and gives the same result for uncooked maps.
 
 ### Changed
+- **Roads that follow the ground read it after water carving**, so a road
+  across a river dips into the riverbed (a ford). Scenes without rivers or
+  lakes are unchanged.
 - **Road surfaces blend into the terrain.** `TerrainSpline::edgeFade` (1 m)
   fades the surface mesh's vertex alpha to 0 beyond the road's edge (and the
   ruts' outer edges); with a `Transparent` material and `vertexColorWeight` 1
@@ -127,6 +130,129 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **Things in the water** (docs/11-rivers.md, phase 6). New in
+  `ve/world/WaterInteraction.hpp`:
+  - `ve::WaterDisturber` (a foot, a wheel, a hull: `radius`, `strength`,
+    `foam`, `offset`, `depthMarks`). The scene's `WaterSurface` tracks its
+    depth and motion and raises `WaterEvent`s (enter, leave, depth past a
+    mark) through `onWater` and `WaterSurface::listen`.
+  - `WaterSurface::splash(pos, radius, strength)` for one-off pushes.
+  - `ve::Buoyancy`, which floats a dynamic `Rigidbody`: displaced depth at
+    sample points, drag towards the water's velocity, so the flow carries it.
+
+  The effects module adds `vfx::WaterSimPass` (in `addDefaultEffects`): a
+  ripple and foam simulation in nested windows around the camera, which the
+  disturbers feed, carried by the rivers' flow and shown by `river.frag`. Its
+  size and detail are `RendererSettings::waterSim` (`WaterSimSettings`),
+  changeable at runtime in F1 > Water. Effects global slots 4-7 are now used
+  by it. In Savanna, the player's wading leaves a wake and slows them down,
+  thrown rocks splash, and barrels drift down the swamp river.
+- **Rivers and lakes look more like water.** Looking in, you see the bed
+  through the water:
+  - It is bent by the ripples and darkened colour by colour with depth, and
+    the water's own colour fills in.
+  - Sunlit shallows get caustics: a sharp, bright, moving net of lines on
+    the bed, with optional rainbow fringes.
+  - New look fields:
+    - `caustics` (0 = off);
+    - `causticScale` (cell size);
+    - `causticDispersion` (0 = white lines);
+    - `refraction`.
+  - `vfx::WaterRefractionPass` (added by `addDefaultEffects`) copies the scene
+    for it.
+- **Editing foliage no longer runs out of instance buffer.** Changing a
+  `FoliageType` in the editor rebuilt the whole foliage system while the
+  old one still held all its instance groups (released at the end of the
+  frame), so every rebuild needed room for two. With dense model types
+  that stopped with a fatal "Instance buffer full".
+  - The old system now lets go of its groups first
+    (`FoliageSystem::releaseInstances`), and freshly freed room is
+    reclaimed at once.
+  - A layer that still doesn't fit shrinks to half the room left, with a
+    warning naming the settings to change, instead of the fatal error.
+  - Instance groups may have capacity 0 (no room taken, nothing shown).
+  - New `Renderer::instanceRoom()` and `reclaimInstanceRoom()`.
+- **Roads no longer dam rivers.** Under a river or lake, a road's flattening
+  can only lower the ground, never raise it, so the water flows over the
+  road (a ford). Terrain cook version 3: cooked sectors recook.
+- **New material mode `Ground`** (`StandardMaterial::Mode::Ground`): blended
+  like `Transparent`, but drawn with the opaque scene so water covers it.
+  Use it for road and track meshes. Savanna's `dirt_road` and `tire_track`
+  use it.
+
+  Ripples from things in the water are finer (512² windows by default) and
+  show at once: a bow ahead of a moving disturber and a trough behind it.
+- **Rivers and lakes** (docs/11-rivers.md, phase 1: carving and the water
+  query). `ve::River` (an open Spline, source to mouth: `width`, `depth`,
+  `bankFalloff`, `bankShape`, `edgeNoise`, `freeboard`, `flowSpeed`,
+  `smoothing`) and `ve::Lake` (a closed Spline at its object's height:
+  `carve`, `depth`, `shelf`, `bedNoise`...) in `ve/world/WaterBody.hpp`, Create >
+  Water in the editor. The terrain carves them after brush edits and before
+  roads; a river's water surface follows the smoothed ground and never rises
+  downstream, rivers ending in other rivers, lakes or the sea end at their
+  height, and locked points ("lock" channel) hold their own. Banks become mud
+  near the water. `Terrain::water(x, z)` / `TerrainData::water` returns a
+  `WaterSample` (wet, surface, depth, flow, shore distance, body) for rivers,
+  lakes and the sea (`waterLevel`). Water bodies are cooked-sector sources.
+  Not drawn yet (phase 3).
+- **Water edits are local** (docs/11-rivers.md, phase 5 fixes). Changing a
+  river or lake rebuilds and re-cooks the land of that body, the rivers that
+  depend on it and the roads across those, not of every water body (and
+  every river near any of them); look fields re-shape nothing. Rivers meet
+  the water they join flat (the surface takes the other's height once
+  inside it) and fade out by how far inside it they are: no seam. Savanna's
+  sea plane is replaced by a swamp Lake (`carve` off). New:
+  `eraseWaterLookFields`.
+- **River editing tools** (docs/11-rivers.md, phase 5; docs/05-editor.md
+  "Rivers and lakes"). Dragging a river's first or last point onto other
+  water snaps it there and sets the new `River::branchesFrom` /
+  `River::joinsInto` (`ObjectRef`s the terrain's join solve prefers to
+  position; `TerrainOverlays::River` gains `joinsInto` / `branchesFrom` ids).
+  The River profile window (ground before carving, bed, water, rapids, deep
+  cuts, draggable locks, warnings), the channel inspector (ranges, tooltips,
+  several points at once with Alt+click), F1 > Water (`WaterSurface::stats()`
+  / `drawStats()`), and Create > Water presets with looks and biomes. New
+  API: `findWaterJoin`, `riverProfileView` / `RiverProfileView`,
+  `Editor::moveSplinePoint`, `TerrainData::groundBeforeWater`, `riverIndex`,
+  `waterSolveMs`.
+- **Water levels of detail** (docs/11-rivers.md, phase 4). `WaterSurface`
+  builds near, mid and far meshes on a worker and picks one per 256 m sector
+  by distance (`nearDistance`, `farDistance`, `hysteresis`, `midStep`,
+  `farStep`); `river_far.frag` draws far water cheaply and `river.frag`
+  fades into its look first. `WaterMaterialFactory` takes a
+  `WaterMaterialKind` (far or not, the far distance): factories written for
+  phase 3 need the extra parameter. `WaterSurface::buildChunks` takes a
+  `WaterDetail`. The 8 km test world has a river.
+- **Rivers and lakes are drawn** (docs/11-rivers.md, phase 3).
+  `ve::WaterSurface` (made by the first River or Lake) builds their surface
+  in chunks of 256 m from the terrain snapshot: ribbons along rivers with
+  their flow, turbulence (rapids, joins), shore distance and fades in the
+  vertices, and grids over lakes. The look is a plug-in:
+  `WaterSurface::setMaterialFactory`, which `vfx::registerTypes` sets to
+  `vfx::riverWaterMaterial` (`river.vert` / `river.frag`: flow-mapped
+  ripples, foam at the shore, rapids and joins, depth colour, sky and
+  ray-traced reflections). River and Lake gain `WaterLook` fields
+  (`deepColor`, `shallowColor`, `absorption`, `shoreFoam`, `rapidsFoam`,
+  `flowScale`, `flowStrength`, `rippleScale`, `rippleStrength`).
+  `TerrainData` gains `riverShape`, `riverHalfWidth`, `riverSpeed`,
+  `riverLinks`, `lakePath`, `lakeLevel`, `lakeId`, `lakeShore`, `seaLevel`.
+- **Water paints the land** (docs/11-rivers.md, phase 2). Rivers and lakes
+  (`TerrainWaterPaint`) paint a `biome` on their banks (out to
+  `biomeFalloff`) and a `bedBiome` under the water, lay a `bankSubBiome`
+  along the shore (`bankSubBiomeWidth` either side), and keep foliage and
+  grass out of the water and `shoreMargin` beyond (`clearFoliage`,
+  `clearGrass`): no `FoliageExclusion` needed. Grass layers can grow in the
+  water instead (`GrassLayer::inWater`, `minWaterDepth..maxWaterDepth`:
+  reeds). The environmental maps count authored water for `waterDistance`
+  and `moisture`, and have a new `waterDepth` map (`TerrainMap::WaterDepth`,
+  m; maps format version 4, so cooked maps are made again).
+  `TerrainData::waterAt(p, ground)`, `waterKeep`, `hasVegetationFactors`;
+  `grassFactors(p, inWater)`.
+- **Spline channels**: named per-point values (`Spline::addChannel`,
+  `setPointChannel`, `SplinePath::channel(index, distance)`), interpolated
+  like the width factor and kept in step when points are inserted, removed
+  or reversed; saved as `{"channels": [...], "points": [[x, y, z, w, ...]]}`
+  (the plain array format still loads). The editor's point inspector shows them.
 - **Upscaling and DLSS.** `RendererSettings::upscaler` renders the scene
   smaller and upscales it before post-processing: `Upscaler::Temporal` (TAA
   upscales from `renderScale`) or `Upscaler::Dlss` (NVIDIA DLSS Super

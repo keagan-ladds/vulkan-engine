@@ -29,6 +29,7 @@
 #include <ve/physics/Physics.hpp>
 #include <ve/render/Instancing.hpp>
 #include <ve/render/Mesh.hpp>
+#include <ve/render/Primitives.hpp>
 #include <ve/render/Renderer.hpp>
 #include <ve/scene/Components.hpp>
 #include <ve/scene/Decal.hpp>
@@ -50,15 +51,24 @@
 #include <ve/world/LodModel.hpp>
 #include <ve/world/SplineInstancer.hpp>
 #include <ve/world/TerrainSpline.hpp>
+#include <ve/world/WaterBody.hpp>
+#include <ve/world/WaterInteraction.hpp>
+#include <ve/world/WaterSurface.hpp>
 #include <ve/assets/IconCook.hpp>
 #include <ve/ui/PrefabIcon.hpp>
 #include <ve/world/Terrain.hpp>
+#include <ve/world/TerrainMaps.hpp>
 #include <ve/world/Vegetation.hpp>
 #include <vfx/DayNight.hpp>
 #include <vfx/Weather.hpp>
+#include <vfx/RiverWater.hpp>
+#include <vfx/WaterSim.hpp>
 
+#include <array>
 #include <cmath>
+#include <map>
 #include <set>
+#include <tuple>
 #include <cstdio>
 #include <functional>
 #include <stdexcept>
@@ -120,6 +130,154 @@ class SpawnOnDestroy : public ve::GameObject {
 public:
     SpawnOnDestroy() : GameObject("SpawnOnDestroy") {}
     void onDestroy() override { scene().spawn("SpawnedFromOnDestroy"); }
+};
+
+// Water interaction (docs/11-rivers.md section 9, phase 6), on its own clock
+// next to the other steps: a disturber walks from the Swamp river's bank to
+// its middle and back (events, depth, impulses), a crate floats in the hippo
+// pool (Buoyancy), a splash in the water and one on land, a drifting barrel
+// goes downstream, and the ripple simulation runs.
+class WaterProbe : public ve::GameObject {
+public:
+    WaterProbe() : GameObject("WaterProbe") {}
+    void update(float dt) override
+    {
+        auto log = [](const std::string& s) { std::fprintf(stderr, "[autotest] %s\n", s.c_str()); };
+        auto yes = [](bool b) { return std::string(b ? "yes" : "NO"); };
+        const ve::Terrain* terrain = ve::Terrain::find(scene());
+        auto* surface = scene().findFirst<ve::WaterSurface>();
+        ve::GameObject* riverObj = scene().find("Swamp river");
+        ve::Spline* spline = riverObj ? riverObj->getComponent<ve::Spline>() : nullptr;
+        if (!terrain || !surface || !spline) {
+            log("water: interaction - no terrain, surface or river NO");
+            destroy();
+            return;
+        }
+        const auto path = spline->path();
+        m_t += dt;
+        if (!m_started) {
+            m_started = true;
+            // The bank: out from the centre line (200 m along) until dry, then 4 m more.
+            const ve::SplinePath::Sample c = path->at(200.0f);
+            const glm::vec3 right = glm::normalize(glm::cross(c.tangent, glm::vec3(0, 1, 0)));
+            float out = 0.0f;
+            while (out < 60.0f && terrain->water(c.position.x + right.x * out, c.position.z + right.z * out).wet) out += 0.5f;
+            m_centre = {c.position.x, c.position.z};
+            m_bank = m_centre + glm::vec2(right.x, right.z) * (out + 4.0f);
+            ve::GameObject& w = scene().spawn("Wader");
+            w.addComponent<ve::WaterDisturber>().depthMarks = {0.3f};
+            m_wader = &w;
+            placeWader(0.0f);
+            m_listener = surface->listen([this](ve::WaterDisturber& d, const ve::WaterEvent& e) {
+                if (&d.gameObject() != m_wader.get(scene())) return;
+                if (e.kind == ve::WaterEvent::Enter) ++m_enter;
+                if (e.kind == ve::WaterEvent::Leave) ++m_leave;
+                if (e.kind == ve::WaterEvent::DepthPast) ++(e.deeper ? m_deeper : m_shallower);
+            });
+            // A 0.8 m crate of 150 kg in the still pool: floats 150 / 512 = 29 % under.
+            const glm::vec2 pool(-330.0f, 40.0f);
+            const ve::WaterSample pw = terrain->water(pool.x, pool.y);
+            m_poolSurface = pw.surface;
+            ve::GameObject& crate = scene().spawn("Float crate");
+            crate.transform().setPosition({pool.x, pw.surface + 1.0f, pool.y});
+            crate.addComponent<ve::PrimitiveRenderer>().size = glm::vec3(0.8f);
+            auto& body = crate.addComponent<ve::Rigidbody>(ve::Collider{}, ve::BodyType::Dynamic);
+            body.shape = ve::ColliderShape::Box;
+            body.shapeSize = glm::vec3(0.8f);
+            body.mass = 150.0f;
+            crate.addComponent<ve::Buoyancy>();
+            m_crate = &crate;
+            log("water: interaction - pool water " + std::to_string(pw.depth) + " m deep: " + yes(pw.wet && pw.depth > 1.0f));
+            // A barrel: how far along the river it is now.
+            for (ve::GameObject* b : scene().findAllWithTag("barrel")) {
+                const auto cl = path->closest(b->transform().position(), 60.0f);
+                if (std::isfinite(cl.separation)) {
+                    m_barrel = b;
+                    m_barrelStart = cl.distance;
+                    break;
+                }
+            }
+            return;
+        }
+        // 0..3 s in, 3..5 s back out.
+        if (m_t < 5.0f) {
+            placeWader(m_t < 3.0f ? m_t / 3.0f : 1.0f - (m_t - 3.0f) / 2.0f);
+            if (auto* w = m_wader.get(scene())) {
+                const auto* d = w->getComponent<ve::WaterDisturber>();
+                const glm::vec2 p(d->position().x, d->position().z);
+                for (const ve::WaterImpulse& i : surface->impulses())
+                    if (glm::distance(glm::vec2(i.position.x, i.position.z), p) < 0.5f) ++m_impulses;
+                if (d->inWater()) m_deepest = std::max(m_deepest, d->depth());
+            }
+        }
+        if (!m_splashed && m_t > 1.0f) {
+            m_splashed = true;
+            surface->splash({m_centre.x, 0.0f, m_centre.y}, 0.5f, 0.3f);
+            surface->splash({m_bank.x + 50.0f, 0.0f, m_bank.y}, 0.5f, 0.3f); // (dry: ignored)
+            m_splashFrame = true;
+            return;
+        }
+        if (m_splashFrame) {
+            // splash() is fed at the next lateUpdate: by now it is in impulses().
+            m_splashFrame = false;
+            int wet = 0;
+            for (const ve::WaterImpulse& i : surface->impulses())
+                if (i.push > 0.29f && i.push < 0.31f) ++wet;
+            m_splashes = wet;
+        }
+        if (m_t < 9.0f) return;
+        const ve::GameObject* crate = m_crate.get(scene());
+        const auto* buoy = crate ? crate->getComponent<ve::Buoyancy>() : nullptr;
+        const auto* rb = crate ? crate->getComponent<ve::Rigidbody>() : nullptr;
+        const float under = buoy ? buoy->submerged() : 0.0f;
+        const float crateY = crate ? crate->transform().position().y - m_poolSurface : 1e9f;
+        const float crateV = rb ? std::abs(rb->linearVelocity().y) : 1e9f;
+        log("water: interaction - events enter " + std::to_string(m_enter) + ", leave " + std::to_string(m_leave) +
+            ", past 0.3 m deeper " + std::to_string(m_deeper) + " / shallower " + std::to_string(m_shallower) + ": " +
+            yes(m_enter == 1 && m_leave == 1 && m_deeper == 1 && m_shallower == 1) + "; deepest " + std::to_string(m_deepest) +
+            " m, impulses fed " + std::to_string(m_impulses) + ": " + yes(m_deepest > 0.5f && m_impulses > 30));
+        log("water: interaction - splashes fed " + std::to_string(m_splashes) + " (the wet one only): " + yes(m_splashes == 1));
+        log("water: interaction - crate floats " + std::to_string(under * 100.0f) + " % under (29 % expected), centre " +
+            std::to_string(crateY) + " m from the surface, bobbing " + std::to_string(crateV) + " m/s: " +
+            yes(under > 0.15f && under < 0.45f && std::abs(crateY) < 0.4f && crateV < 0.3f));
+        float drifted = 0.0f;
+        if (const ve::GameObject* b = m_barrel.get(scene())) {
+            const auto cl = path->closest(b->transform().position(), 60.0f);
+            if (std::isfinite(cl.separation)) drifted = cl.distance - m_barrelStart;
+        }
+        log("water: interaction - a barrel drifted " + std::to_string(drifted) + " m downstream in 9 s: " + yes(drifted > 1.0f));
+        const auto* sim = renderer().graph().findPass<vfx::WaterSimPass>();
+        const auto& want = renderer().settings().waterSim;
+        const size_t cascades = sim ? sim->cascades().size() : 0;
+        log("water: interaction - ripple simulation " + std::to_string(cascades) + " cascades of " + std::to_string(want.resolution) +
+            "^2 from " + std::to_string(int(want.innerSize)) + " m, " + std::to_string(sim ? sim->steps() : 0) + " steps, " +
+            std::to_string(sim ? sim->impulses() : 0u) + " impulses: " + yes(cascades == size_t(want.cascades) && sim->steps() > 0));
+        // The look (refraction and caustics): the scene copy exists and the river has caustics on.
+        const auto* refr = renderer().graph().findPass<vfx::WaterRefractionPass>();
+        const auto* river = dynamic_cast<const ve::River*>(scene().find("Swamp river"));
+        log("water: look - refraction pass " + yes(refr && refr->copy() != ve::kNoTexture) + ", river caustics " +
+            std::to_string(river ? river->caustics : -1.0f) + ": " + yes(river && river->caustics > 0.0f));
+        surface->unlisten(m_listener);
+        if (auto* w = m_wader.get(scene())) w->destroy();
+        if (auto* c = m_crate.get(scene())) c->destroy();
+        destroy();
+    }
+
+private:
+    void placeWader(float k)
+    {
+        ve::GameObject* w = m_wader.get(scene());
+        const ve::Terrain* terrain = ve::Terrain::find(scene());
+        if (!w || !terrain) return;
+        const glm::vec2 p = glm::mix(m_bank, m_centre, k);
+        w->transform().setPosition({p.x, terrain->height(p.x, p.y) + 0.1f, p.y});
+    }
+    float m_t = 0.0f;
+    bool m_started = false, m_splashed = false, m_splashFrame = false;
+    glm::vec2 m_centre{0.0f}, m_bank{0.0f};
+    ve::ObjectRef<> m_wader, m_crate, m_barrel;
+    int m_listener = 0, m_enter = 0, m_leave = 0, m_deeper = 0, m_shallower = 0, m_impulses = 0, m_splashes = 0;
+    float m_deepest = 0.0f, m_poolSurface = 0.0f, m_barrelStart = 0.0f;
 };
 
 } // namespace
@@ -374,6 +532,229 @@ void AutoTest::update(float dt)
                 last.position.z += 12.0f;
                 sp->setPoint(sp->points().size() - 1, last);
                 m_roadMoved = true;
+            }
+        }
+        // Rivers and lakes (docs/11-rivers.md): the water surface never rises
+        // downstream, the channel is carved to its depth, the banks hold the
+        // water, the stream ends at the river's height, the river at the sea's,
+        // the dirt road fords the river, the pool is carved to its depth.
+        {
+            ve::River* river = nullptr;
+            ve::River* stream = nullptr;
+            ve::Lake* pool = nullptr;
+            for (const auto& o : scene().objects()) {
+                if (o->isDestroyed()) continue;
+                if (auto* r = dynamic_cast<ve::River*>(o.get())) (r->name() == "Swamp river" ? river : stream) = r;
+                if (auto* l = dynamic_cast<ve::Lake*>(o.get()); l && l->name() == "Hippo pool") pool = l;
+            }
+            auto* terrain = ve::Terrain::find(scene());
+            if (river && stream && pool && terrain) {
+                const auto data = terrain->data();
+                size_t ri = 0, si = 0;
+                bool monotonic = data->riverCount() == 2;
+                for (size_t i = 0; i < data->riverCount(); ++i) {
+                    if (data->riverId(i) == river->id()) ri = i;
+                    if (data->riverId(i) == stream->id()) si = i;
+                    const auto& prof = data->riverProfile(i);
+                    for (size_t k = 1; k < prof.size(); ++k) monotonic = monotonic && prof[k] <= prof[k - 1] + 1e-5f;
+                }
+                // Depth at the centre line (away from the ends and the ford: point 5).
+                const auto rp = river->spline()->path();
+                const int depthCh = rp->channelIndex("depth");
+                float worstDepth = 0.0f, lowestBank = 1e9f;
+                int samples = 0;
+                for (float d = 30.0f; d < rp->length() - 40.0f; d += 37.0f) {
+                    const float fordAt = rp->pointDistance(5);
+                    if (std::abs(d - fordAt) < 40.0f) continue;
+                    const auto s = rp->at(d);
+                    const ve::WaterSample w = terrain->water(s.position.x, s.position.z);
+                    const float expected = river->depth * rp->channel(depthCh, d);
+                    worstDepth = std::max(worstDepth, std::abs(w.depth - expected));
+                    // The bank, a third of the way out through its falloff (noise aside: +edgeNoise).
+                    const glm::vec3 right = glm::normalize(glm::vec3(-s.tangent.z, 0.0f, s.tangent.x));
+                    const float out = 0.5f * river->width * s.width + river->edgeNoise + river->bankFalloff * 0.33f;
+                    for (float side : {-1.0f, 1.0f}) {
+                        const glm::vec3 b = s.position + right * out * side;
+                        lowestBank = std::min(lowestBank, terrain->height(b.x, b.z) - w.surface);
+                    }
+                    ++samples;
+                }
+                // The stream ends at the river's surface; the river at the sea's.
+                const auto sp = stream->spline()->path();
+                const glm::vec3 mouth = sp->samples().back().position;
+                const float streamEnd = data->riverProfile(si).back();
+                const float riverThere = terrain->water(mouth.x, mouth.z).surface;
+                const float riverEnd = data->riverProfile(ri).back();
+                // The ford: where the dirt road crosses, the road is under shallow water.
+                const glm::vec3 ford = rp->at(rp->pointDistance(5)).position;
+                const ve::WaterSample fw = terrain->water(ford.x, ford.z);
+                // The pool: carved to its depth in the middle, at its level.
+                const glm::vec3 pc = pool->transform().position();
+                const ve::WaterSample pw = terrain->water(pc.x, pc.z);
+                const ve::WaterSample dry = terrain->water(20.0f, 10.0f); // the camp
+                log("water: " + std::to_string(data->riverCount()) + " rivers, " + std::to_string(data->lakeCount()) +
+                    " lakes; surfaces never rise downstream: " + (monotonic ? "yes" : "NO") + "; river depth at the centre within " +
+                    std::to_string(worstDepth) + " m of its depth over " + std::to_string(samples) + " samples" +
+                    (samples >= 5 && worstDepth < 0.3f ? " (yes)" : " NO") + ", banks above the water (lowest +" + std::to_string(lowestBank) +
+                    " m): " + (lowestBank > 0.0f ? "yes" : "NO"));
+                log("water: stream ends at " + std::to_string(streamEnd) + " m, the river there " + std::to_string(riverThere) + " m" +
+                    (std::abs(streamEnd - riverThere) < 0.05f ? " (yes)" : " NO") + "; river mouth at " + std::to_string(riverEnd) +
+                    " m (sea level " + std::to_string(terrain->waterLevel) + "): " + (std::abs(riverEnd - terrain->waterLevel) < 0.01f ? "yes" : "NO") +
+                    "; ford " + std::to_string(fw.depth) + " m deep, flowing " + std::to_string(glm::length(fw.flow)) + " m/s: " +
+                    (fw.wet && fw.depth < 0.6f && glm::length(fw.flow) > 0.05f ? "yes" : "NO") + "; pool " + std::to_string(pw.depth) +
+                    " m deep at level " + std::to_string(pw.surface) + (pw.wet && std::abs(pw.depth - pool->depth) < 0.3f ? " (yes)" : " NO") +
+                    "; the camp is dry: " + (!dry.wet ? "yes" : "NO"));
+                // Painting (phase 2): no trees in the water, the river's
+                // biomes on its banks and bed, its sub-biome along the shore,
+                // grass cleared in the water except for inWater layers, and
+                // the environmental maps see the water.
+                int treesInWater = 0;
+                float bankBiome = 1.0f, bedBiome = 1.0f, bankSub = 1.0f, baobabs = 0.0f, grassIn = 0.0f, reedsIn = 1.0f;
+                float mapDepth = 1e9f, mapDistance = 0.0f;
+                const int swampB = data->biomeIndex(river->biome), rockyB = data->biomeIndex(river->bedBiome);
+                const int bankS = data->subBiomeIndex(river->bankSubBiome);
+                const auto maps = terrain->maps();
+                for (float d = 30.0f; d < rp->length() - 40.0f; d += 37.0f) {
+                    if (std::abs(d - rp->pointDistance(5)) < 40.0f) continue;
+                    const auto s = rp->at(d);
+                    const glm::vec2 c(s.position.x, s.position.z);
+                    treesInWater += foliageAt(s.position, std::max(0.5f * river->width * s.width - 1.0f, 0.5f));
+                    bedBiome = std::min(bedBiome, data->biomeWeight(rockyB, c.x, c.y));
+                    grassIn = std::max(grassIn, data->grassFactors(c).x);
+                    reedsIn = std::min(reedsIn, data->grassFactors(c, true).x);
+                    if (maps) {
+                        mapDepth = std::min(mapDepth, maps->value(ve::TerrainMap::WaterDepth, c));
+                        mapDistance = std::max(mapDistance, maps->value(ve::TerrainMap::WaterDistance, c));
+                    }
+                    // Just past the water line, either side.
+                    const glm::vec2 right = glm::normalize(glm::vec2(-s.tangent.z, s.tangent.x));
+                    for (float side : {-1.0f, 1.0f}) {
+                        float out = 0.0f;
+                        while (out < 60.0f && terrain->water(c.x + right.x * side * out, c.y + right.y * side * out).wet) out += 0.25f;
+                        const glm::vec2 b = c + right * side * (out + 1.5f);
+                        bankBiome = std::min(bankBiome, data->biomeWeight(swampB, b.x, b.y));
+                        bankSub = std::min(bankSub, data->subBiomeWeight(bankS, b.x, b.y));
+                        baobabs = std::max(baobabs, data->foliageFactor("Baobabs", b));
+                    }
+                }
+                treesInWater += foliageAt(pc, 0.5f * pool->shelf);
+                log("water: paint - trees in the water " + std::to_string(treesInWater) + (treesInWater == 0 ? " (yes)" : " NO") +
+                    "; bank biome " + river->biome + " >= " + std::to_string(bankBiome) + (bankBiome > 0.5f ? " (yes)" : " NO") +
+                    "; bed biome " + river->bedBiome + " >= " + std::to_string(bedBiome) + (bedBiome > 0.5f ? " (yes)" : " NO") +
+                    "; bank sub-biome " + river->bankSubBiome + " >= " + std::to_string(bankSub) + (bankSub > 0.99f ? " (yes)" : " NO") +
+                    ", no baobabs there (" + std::to_string(baobabs) + "): " + (baobabs == 0.0f ? "yes" : "NO") +
+                    "; grass in the water " + std::to_string(grassIn) + ", inWater grass " + std::to_string(reedsIn) + ": " +
+                    (grassIn < 0.01f && reedsIn > 0.99f ? "yes" : "NO"));
+                log("water: maps - waterDepth at the centre >= " + std::to_string(mapDepth) + " m, waterDistance <= " +
+                    std::to_string(mapDistance) + " m (the global pass is 16 m): " + (maps && mapDepth > 0.5f && mapDistance < 12.0f ? "yes" : "NO"));
+                // The surface (phase 3): chunks for every body, flow along the
+                // river, chunks meeting exactly at sector borders, rapids where
+                // the stream drops into the river, foam at the join, the stream
+                // fading out over the river, heights on the water.
+                {
+                    const auto* ws = scene().findFirst<ve::WaterSurface>();
+                    const auto chunks = ve::WaterSurface::buildChunks(*data);
+                    int riverChunks = 0, streamChunks = 0, poolChunks = 0, against = 0, flowing = 0, unmatched = 0;
+                    float worstHeight = 0.0f, streamRapids = 0.0f, joinFoam = 0.0f, streamEndFade = 1.0f;
+                    std::map<std::tuple<long long, long long, long long, uint64_t>, int> shared; // vertex (mm) per body -> chunks
+                    auto key = [](const glm::vec3& p, uint64_t body) {
+                        return std::make_tuple(std::llround(p.x * 1000.0), std::llround(p.y * 1000.0), std::llround(p.z * 1000.0), body);
+                    };
+                    for (const auto& c : chunks)
+                        for (const auto& v : c.data.vertices) ++shared[key(v.position + c.origin, c.body)];
+                    const float streamLen = sp->length();
+                    for (const auto& c : chunks) {
+                        riverChunks += c.body == river->id();
+                        streamChunks += c.body == stream->id();
+                        poolChunks += c.body == pool->id();
+                        float firstV = 1e30f;
+                        for (const auto& v : c.data.vertices) firstV = std::min(firstV, v.uv.y);
+                        for (const auto& v : c.data.vertices) {
+                            const glm::vec3 p = v.position + c.origin;
+                            const glm::vec2 flow(v.tangent.x, v.tangent.z);
+                            if (c.body == river->id() || c.body == stream->id()) {
+                                // The strip's first section is shared with the chunk before (except at the source).
+                                if (v.uv.y == firstV && v.uv.y > 0.0f && shared[key(p, c.body)] < 2) ++unmatched;
+                                const ve::WaterSample w = terrain->water(p.x, p.z);
+                                if (w.wet && w.body == c.body && w.shore > 1.0f && glm::length(w.flow) > 0.05f) {
+                                    ++flowing;
+                                    if (glm::dot(flow, w.flow) <= 0.0f) ++against;
+                                    if (v.color.a > 0.99f) worstHeight = std::max(worstHeight, std::abs(p.y - w.surface));
+                                }
+                            }
+                            if (c.body == stream->id()) {
+                                if (v.uv.y > streamLen - 30.0f && v.uv.y < streamLen - 8.0f) streamRapids = std::max(streamRapids, v.color.r);
+                                if (v.uv.y > streamLen - 0.01f) streamEndFade = std::min(streamEndFade, v.color.a);
+                            }
+                            if (c.body == river->id() && glm::length(glm::vec2(p.x - mouth.x, p.z - mouth.z)) < 3.0f)
+                                joinFoam = std::max(joinFoam, v.color.r);
+                        }
+                    }
+                    log("water: surface - " + std::to_string(ws ? ws->chunks().size() : 0) + " chunks drawn (river " + std::to_string(riverChunks) +
+                        ", stream " + std::to_string(streamChunks) + ", pool " + std::to_string(poolChunks) + "): " +
+                        (ws && ws->chunks().size() == chunks.size() && riverChunks > 1 && streamChunks > 0 && poolChunks > 0 ? "yes" : "NO") +
+                        "; flow along the water at " + std::to_string(flowing) + " vertices, against it " + std::to_string(against) +
+                        (flowing > 100 && against == 0 ? " (yes)" : " NO") + "; sector borders unmatched " + std::to_string(unmatched) +
+                        (unmatched == 0 ? " (yes)" : " NO") + "; heights off by " + std::to_string(worstHeight) + " m" +
+                        (worstHeight < 0.02f ? " (yes)" : " NO"));
+                    log("water: surface - stream rapids " + std::to_string(streamRapids) + (streamRapids > 0.3f ? " (yes)" : " NO") +
+                        ", foam at the join " + std::to_string(joinFoam) + (joinFoam > 0.5f ? " (yes)" : " NO") +
+                        ", the stream fades out over the river (" + std::to_string(streamEndFade) + "): " + (streamEndFade < 0.01f ? "yes" : "NO"));
+                    // Levels of detail (phase 4): every level cuts the water
+                    // into the same (body, sector) chunks, the rivers' border
+                    // sections end at the same points at every level (so
+                    // neighbours at different levels meet), detail falls with
+                    // the level, and the chunks around the camera are near.
+                    if (ws) {
+                        std::array<std::vector<ve::WaterSurface::ChunkMesh>, 3> lv;
+                        std::array<size_t, 3> verts{};
+                        std::array<std::map<std::tuple<uint64_t, int, int>, std::pair<glm::vec3, glm::vec3>>, 3> borders;
+                        for (int l = 0; l < 3; ++l) {
+                            lv[size_t(l)] = ve::WaterSurface::buildChunks(*data, ws->detail(ve::WaterSurface::Level(l)));
+                            for (const auto& c : lv[size_t(l)]) {
+                                verts[size_t(l)] += c.data.vertices.size();
+                                if (c.body != river->id() && c.body != stream->id()) continue;
+                                float first = 1e30f;
+                                for (const auto& v : c.data.vertices) first = std::min(first, v.uv.y);
+                                glm::vec3 left(0.0f), right(0.0f);
+                                for (const auto& v : c.data.vertices) {
+                                    if (v.uv.y != first) continue;
+                                    if (v.uv.x == 0.0f) left = v.position + c.origin;
+                                    if (v.uv.x == 1.0f) right = v.position + c.origin;
+                                }
+                                borders[size_t(l)][std::make_tuple(c.body, c.sector.x, c.sector.y)] = {left, right};
+                            }
+                        }
+                        auto keys = [](const std::vector<ve::WaterSurface::ChunkMesh>& cs) {
+                            std::set<std::tuple<uint64_t, int, int>> k;
+                            for (const auto& c : cs) k.insert(std::make_tuple(c.body, c.sector.x, c.sector.y));
+                            return k;
+                        };
+                        const bool sameChunks = keys(lv[0]) == keys(lv[1]) && keys(lv[0]) == keys(lv[2]);
+                        float borderGap = 0.0f;
+                        for (int l = 1; l < 3; ++l)
+                            for (const auto& [k, b] : borders[size_t(l)])
+                                if (auto it = borders[0].find(k); it != borders[0].end())
+                                    borderGap = std::max({borderGap, glm::length(b.first - it->second.first), glm::length(b.second - it->second.second)});
+                        int nearAround = 0, levelsSet = 0;
+                        const glm::vec3 eye = scene().mainCamera() ? scene().mainCamera()->transform().position() : glm::vec3(0.0f);
+                        for (const auto& c : ws->chunks()) {
+                            levelsSet += c.level >= 0;
+                            const glm::vec2 lo = data->origin + glm::vec2(c.sector) * 256.0f;
+                            const glm::vec2 d = glm::max(glm::max(lo - glm::vec2(eye.x, eye.z), glm::vec2(eye.x, eye.z) - (lo + 256.0f)), glm::vec2(0.0f));
+                            if (glm::length(d) < ws->nearDistance - ws->hysteresis) nearAround += c.level == ve::WaterSurface::Near ? 1 : -1000;
+                        }
+                        log("water: levels - same chunks at every level: " + std::string(sameChunks ? "yes" : "NO") + "; border sections apart by " +
+                            std::to_string(borderGap) + " m between levels" + (borderGap < 1e-3f ? " (yes)" : " NO") + "; vertices near / mid / far " +
+                            std::to_string(verts[0]) + " / " + std::to_string(verts[1]) + " / " + std::to_string(verts[2]) +
+                            (verts[0] > 2 * verts[1] && verts[1] > 2 * verts[2] ? " (yes)" : " NO") + "; " + std::to_string(levelsSet) + " of " +
+                            std::to_string(ws->chunks().size()) + " drawn, near around the camera: " +
+                            (levelsSet == int(ws->chunks().size()) && nearAround > 0 ? "yes" : "NO"));
+                    }
+                }
+                scene().spawn<WaterProbe>(); // (phase 6: interaction, over the next 9 s)
+            } else {
+                log("water: savanna's river, stream or pool missing NO");
             }
         }
         // Wheel tracks (TerrainSpline "Two-track", tracks 2): its grass
@@ -741,6 +1122,52 @@ void AutoTest::update(float dt)
         log("foliage after teleport: " + std::to_string(fs.instances) + " instances, " + std::to_string(fs.cells) +
             " cells, " + std::to_string(fs.pending) + " pending, " + std::to_string(fs.bodies) + " bodies, " +
             std::to_string(fs.dropped) + " dropped, " + std::to_string(fs.generateMs) + " ms per cell");
+        {
+            // A foliage layer asking for more than the instance buffer holds
+            // (a dense model type in the editor) shrinks to fit, with a
+            // warning, instead of a fatal "instance buffer full".
+            const uint32_t before = renderer().instanceRoom();
+            bool threw = false;
+            uint32_t during = 0;
+            {
+                ve::FoliageWorld world;
+                world.height = [](glm::vec2) { return 0.0f; };
+                ve::FoliageSystem test(world);
+                ve::FoliageLayer layer;
+                layer.name = "Instance buffer test";
+                layer.variants = {{ve::InstanceLod{ve::Mesh::create(renderer(), ve::primitives::cube()), {}}}};
+                layer.maxInstances = before * 4;
+                layer.farDistance = 0.0f;
+                try {
+                    test.addLayer(std::move(layer));
+                } catch (const std::exception&) {
+                    threw = true;
+                }
+                during = renderer().instanceRoom();
+            }
+            // A group with no room at all (the buffer full) is allowed and
+            // draws nothing; kept until the next step so frames draw it.
+            std::shared_ptr<ve::InstanceGroup>& empty = m_emptyGroup;
+            bool emptyOk = true;
+            try {
+                ve::InstanceGroupDesc g;
+                g.name = "Empty test group";
+                g.lods = {ve::InstanceLod{ve::Mesh::create(renderer(), ve::primitives::cube()), {}}};
+                const uint32_t room = renderer().instanceRoom();
+                empty = renderer().createInstanceGroup(g, 0);
+                emptyOk = empty->capacity() == 0 && renderer().instanceRoom() == room;
+            } catch (const std::exception&) {
+                emptyOk = false;
+            }
+            const bool ok = !threw && during > 0 && during + 64 >= before / 2 && emptyOk;
+            log("foliage: oversized layer - threw " + std::string(threw ? "yes" : "no") + ", instance room " + std::to_string(before) +
+                " -> " + std::to_string(during) + ", empty group " + (emptyOk ? "yes" : "no") + ": " + (ok ? "yes" : "NO"));
+            // A rebuild (an edited FoliageType in the editor) must not need room
+            // for two systems at once: checked at the next step.
+            m_roomBeforeRebuild = renderer().reclaimInstanceRoom(); // (the test layer's room back)
+            m_systemBeforeRebuild = foliage;
+            foliageObject->markDirty();
+        }
         // Far lists (FoliageRules::farDistance): the teleport moved the near cells; a far
         // instance shows exactly where no near cell is loaded (no doubles, no gaps).
         const glm::uvec2 farErrors = foliage->farListErrors();
@@ -761,6 +1188,20 @@ void AutoTest::update(float dt)
         m_t = 0.0f;
         ++m_step;
     } else if (m_step == 4 && m_t > 2.0f) {
+        {
+            // The rebuild asked for at the last step: the new system's groups
+            // are as big as the old ones, not shrunk because the old system
+            // still held its room.
+            const auto* foliageObject = scene().findFirst<ve::Foliage>();
+            const bool rebuilt = foliageObject->system() && foliageObject->system() != m_systemBeforeRebuild;
+            m_emptyGroup.reset();
+            const uint32_t room = renderer().reclaimInstanceRoom();
+            // (Less room is fine: the teleport at the last step streams other
+            // groups in. More would mean the new layers came out smaller.)
+            const bool same = room <= m_roomBeforeRebuild + 64;
+            log("foliage: rebuild " + std::string(rebuilt ? "yes" : "no") + ", instance room " + std::to_string(m_roomBeforeRebuild) +
+                " -> " + std::to_string(room) + ": " + (rebuilt && same ? "yes" : "NO"));
+        }
         const ve::AudioBus& weather = audio().bus("Weather");
         int inside = 0;
         scene().forEach<ve::AudioZone>([&](ve::AudioZone& z) { inside += z.listenerInside() ? 1 : 0; });

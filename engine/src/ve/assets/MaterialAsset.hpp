@@ -60,7 +60,7 @@ class TypeRegistry;
 struct MaterialAsset {
     using Json = nlohmann::json; ///< (nlohmann::json)
 
-    StandardMaterial::Mode mode = StandardMaterial::Mode::Opaque; ///< Cutout: alpha test, double sided
+    StandardMaterial::Mode mode = StandardMaterial::Mode::Opaque; ///< Cutout: alpha test, double sided; Transparent: blended; Ground: blended onto the ground, under water
     std::string vertexShader;   ///< empty = standard.vert
     std::string fragmentShader; ///< empty = standard.frag
 

@@ -108,6 +108,9 @@ private:
     float m_followStart = 0.0f;
     ve::ObjectRef<Villager> m_follower;
     float m_t = 0.0f;
+    uint32_t m_roomBeforeRebuild = 0;              // instance buffer room before a forced foliage rebuild
+    const ve::FoliageSystem* m_systemBeforeRebuild = nullptr; // ...and the system it replaces
+    std::shared_ptr<ve::InstanceGroup> m_emptyGroup; // a group of capacity 0, drawn for a step
     int m_step;
 };
 

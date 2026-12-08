@@ -30,6 +30,9 @@
 #include "ve/world/SplineInstancer.hpp"
 #include "ve/world/TerrainSpline.hpp"
 #include "ve/world/Vegetation.hpp"
+#include "ve/world/WaterBody.hpp"
+#include "ve/world/WaterInteraction.hpp"
+#include "ve/world/WaterSurface.hpp"
 #include "ve/world/WorldStreamer.hpp"
 
 #include <SDL.h>
@@ -75,6 +78,9 @@ void registerAllTypes()
     registerVegetationTypes(r);
     registerSplineInstancerTypes(r);
     registerTerrainSplineTypes(r);
+    registerWaterBodyTypes(r);
+    registerWaterSurfaceTypes(r);
+    registerWaterInteractionTypes(r);
     registerStreamingTypes(r);
     registerModelLodGenerator(); // the model cooker's LOD / impostor step (world/LodModel.hpp)
     ui::registerPrefabIconBaker(); // the icon cooker's renderer (ui/PrefabIcon.hpp)
@@ -269,6 +275,11 @@ Engine::Engine(const EngineConfig& config) : m_config(config)
         ImGui::Text("Loads %u, unloads %u so far; %u focus points; load distance %.0f m", s.loads, s.unloads, s.focuses, w->loadDistance);
         if (s.proxies) ImGui::Text("Far proxies drawn: %u", s.proxies);
         if (s.sectorFiles) ImGui::Text("Sector files: %u read of %u", s.sectorsRead, s.sectorFiles);
+    });
+    m_ui->addOverlaySection("Water", [this] {
+        const WaterSurface* w = m_scene ? m_scene->findFirst<WaterSurface>() : nullptr;
+        if (w) w->drawStats();
+        else ImGui::TextUnformatted("No rivers or lakes in the scene");
     });
     m_scene = std::make_unique<Scene>();
     registerAllTypes(); // reflection: scene files + editor

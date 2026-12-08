@@ -363,6 +363,11 @@ public:
     void update(float dt) override;
     void onGui() override;
     void onDestroy() override;
+    /// Lets go of its instance groups and bodies now (destroy() only takes
+    /// effect at the end of the frame). For a system about to be replaced:
+    /// the new one's layers get the instance buffer room. It shows and
+    /// streams nothing afterwards.
+    void releaseInstances();
     /// Streaming counters (F1 overlay).
     const FoliageStats& stats() const { return m_stats; }
 
@@ -567,6 +572,9 @@ private:
     bool cellInBounds(int cx, int cz) const;
     glm::ivec4 cellRange(int x0, int z0, int x1, int z1) const;
     void ensureGroups(LayerData& layer);
+    /// An instance group for `layer` of `wanted` capacity, or smaller if the
+    /// instance buffer is short (with a warning).
+    std::shared_ptr<InstanceGroup> makeGroup(const LayerData& layer, const InstanceGroupDesc& g, uint32_t wanted);
     void stopWorkers();
     void replaceCells(glm::vec4 area); ///< unload the cells near area (and queued ones) to be placed again
     void drain(const std::atomic<bool>& cancelled); ///< a pool job: generates queued cells, nearest first
@@ -599,6 +607,7 @@ private:
     std::unordered_map<uint64_t, Instance> m_added;                 ///< addition id -> instance (read by jobs)
     std::unordered_map<uint64_t, std::vector<uint64_t>> m_addedByCell; ///< cellKey -> addition ids (read by jobs)
     std::unordered_map<uint64_t, Cell> m_cells;
+    bool m_released = false; ///< releaseInstances(): update() does nothing
     std::unordered_map<uint64_t, FarSector> m_far; ///< cellKey(layer, sx, sz) -> far list
     std::unordered_map<uint64_t, uint32_t> m_overrides; ///< instance id -> state (main thread only)
     uint64_t m_overrideRevision = 0; ///< overrideRevision()

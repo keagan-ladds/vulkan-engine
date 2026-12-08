@@ -1,0 +1,264 @@
+#include "ve/world/WaterInteraction.hpp"
+
+#include "ve/physics/Physics.hpp"
+#include "ve/scene/Reflection.hpp"
+#include "ve/scene/Scene.hpp"
+#include "ve/scene/Transform.hpp"
+#include "ve/world/WaterSurface.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace ve {
+
+namespace {
+
+constexpr float kGravity = 9.81f;
+
+/// How much a disturber at `depth` below the surface (m) touches it: none
+/// above the surface by more than its radius, fully once its centre is under,
+/// fading out again deeper than 1.5 .. 3 m (a fish doesn't ripple the surface).
+float surfaceContact(float depth, float radius)
+{
+    const float r = std::max(radius, 0.01f);
+    const float in = std::clamp((depth + r) / r, 0.0f, 1.0f);
+    const float deep = std::clamp((depth - 1.5f) / 1.5f, 0.0f, 1.0f);
+    return in * (1.0f - deep * deep * (3.0f - 2.0f * deep));
+}
+
+} // namespace
+
+// --- WaterDisturber ----------------------------------------------------------
+
+void WaterDisturber::start()
+{
+    // The scene's WaterSurface tracks disturbers (there may be no river or
+    // lake yet: the sea, or water added later in the editor).
+    WaterSurface::ensure(gameObject().scene());
+}
+
+// --- WaterSurface: disturbers, splashes, events ------------------------------
+
+std::function<void()>& WaterSurface::simulationPanel()
+{
+    static std::function<void()> panel;
+    return panel;
+}
+
+void WaterSurface::setSimulationPanel(std::function<void()> panel)
+{
+    simulationPanel() = std::move(panel);
+}
+
+int WaterSurface::listen(WaterListener listener)
+{
+    const int id = m_nextListener++;
+    m_listeners.emplace_back(id, std::move(listener));
+    return id;
+}
+
+void WaterSurface::unlisten(int id)
+{
+    std::erase_if(m_listeners, [id](const auto& l) { return l.first == id; });
+}
+
+void WaterSurface::splash(const glm::vec3& position, float radius, float strength)
+{
+    WaterImpulse i;
+    i.position = position;
+    i.radius = std::max(radius, 0.05f);
+    i.push = std::max(strength, 0.0f);
+    i.foam = std::clamp(strength * 2.0f, 0.0f, 1.0f);
+    m_splashes.push_back(i);
+}
+
+void WaterSurface::lateUpdate(float dt)
+{
+    updateDisturbers(dt);
+}
+
+void WaterSurface::updateDisturbers(float dt)
+{
+    m_impulses.clear();
+    m_disturberStats = {};
+    const Terrain* terrain = Terrain::find(scene());
+    std::vector<std::pair<WaterDisturber*, WaterEvent>> events;
+    scene().forEach<WaterDisturber>([&](WaterDisturber& d) {
+        if (!d.isActive()) {
+            d.m_tracked = false;
+            d.m_inWater = false;
+            return;
+        }
+        ++m_disturberStats.tracked;
+        const glm::vec3 p = d.transform().transformPoint(d.offset);
+        d.m_velocity = d.m_tracked && dt > 0.0f ? (p - d.m_position) / dt : glm::vec3(0.0f);
+        // A teleport isn't motion.
+        if (glm::length(d.m_velocity) > 100.0f) d.m_velocity = glm::vec3(0.0f);
+        d.m_position = p;
+        d.m_water = terrain ? terrain->water(p.x, p.z) : WaterSample{};
+        const float before = d.m_depth;
+        const bool wasIn = d.m_inWater, wasTracked = d.m_tracked;
+        d.m_depth = d.m_water.wet ? d.m_water.surface - p.y : -1e30f;
+        d.m_inWater = d.m_water.wet && d.m_depth > -std::max(d.radius, 0.01f);
+        d.m_tracked = true;
+
+        const glm::vec3 rel = d.m_velocity - glm::vec3(d.m_water.flow.x, 0.0f, d.m_water.flow.y);
+        const float speed = glm::length(rel);
+        WaterEvent e;
+        e.position = p;
+        e.depth = d.m_depth;
+        e.speed = speed;
+        e.body = d.m_water.body;
+        if (wasTracked) {
+            if (d.m_inWater != wasIn) {
+                e.kind = d.m_inWater ? WaterEvent::Enter : WaterEvent::Leave;
+                events.emplace_back(&d, e);
+            }
+            if (d.m_water.wet && before > -1e29f)
+                for (float mark : d.depthMarks)
+                    if ((before < mark) != (d.m_depth < mark)) {
+                        WaterEvent m = e;
+                        m.kind = WaterEvent::DepthPast;
+                        m.mark = mark;
+                        m.deeper = d.m_depth >= mark;
+                        events.emplace_back(&d, m);
+                    }
+        }
+        if (!d.m_inWater) return;
+        ++m_disturberStats.inWater;
+        // Into the simulation: pushes the surface in proportion to its speed
+        // through the water (a still foot in still water leaves no ripples),
+        // plus a splash where it came in fast from above.
+        const float contact = surfaceContact(d.m_depth, d.radius);
+        WaterImpulse i;
+        i.position = {p.x, d.m_water.surface, p.z};
+        i.radius = std::max(d.radius, 0.05f);
+        i.velocity = {rel.x, rel.z};
+        i.push = d.strength * contact * std::min(speed, 6.0f) * dt * 0.25f;
+        if (wasTracked && !wasIn) i.push += d.strength * std::clamp(-d.m_velocity.y, 0.0f, 12.0f) * 0.04f;
+        i.foam = d.foam * contact * std::clamp(speed * 0.5f, 0.0f, 1.0f) * std::min(dt * 4.0f, 1.0f);
+        if (i.push > 0.0f || i.foam > 0.0f) m_impulses.push_back(i);
+    });
+    // Splashes: only where there is water, at its surface.
+    m_disturberStats.splashes = uint32_t(m_splashes.size());
+    for (WaterImpulse i : m_splashes) {
+        const WaterSample w = terrain ? terrain->water(i.position.x, i.position.z) : WaterSample{};
+        if (!w.wet) continue;
+        i.position.y = w.surface;
+        m_impulses.push_back(i);
+    }
+    m_splashes.clear();
+    // Events last: a listener may add, remove or move disturbers.
+    for (auto& [d, e] : events) {
+        if (d->onWater) d->onWater(*d, e);
+        for (auto& [id, l] : m_listeners)
+            if (l) l(*d, e);
+    }
+}
+
+// --- Buoyancy -----------------------------------------------------------------
+
+void Buoyancy::fixedUpdate(float dt)
+{
+    Rigidbody* rb = gameObject().getComponent<Rigidbody>();
+    const Terrain* terrain = Terrain::find(gameObject().scene());
+    m_submerged = 0.0f;
+    if (!rb || !rb->created() || rb->type != BodyType::Dynamic || !terrain || dt <= 0.0f) return;
+
+    // The shape: sample points, volume and the height each point stands for.
+    const glm::vec3 size = rb->shapeSize * transform().localScale();
+    std::vector<glm::vec3> local = points;
+    if (local.empty()) {
+        if (rb->shape != ColliderShape::Custom) {
+            const glm::vec3 h = rb->shapeSize * 0.4f;
+            for (int c = 0; c < 8; ++c)
+                local.push_back(rb->shapeOffset + glm::vec3(c & 1 ? h.x : -h.x, c & 2 ? h.y : -h.y, c & 4 ? h.z : -h.z));
+        } else {
+            local.push_back(glm::vec3(0.0f));
+        }
+    }
+    float vol = volume;
+    if (vol <= 0.0f) {
+        switch (rb->shape) {
+        case ColliderShape::Sphere: vol = 4.18879f * std::pow(size.x * 0.5f, 3.0f); break;
+        case ColliderShape::Capsule:
+        case ColliderShape::Cylinder: vol = 3.14159f * size.x * size.x * 0.25f * size.y; break;
+        default: vol = size.x * size.y * size.z; break;
+        }
+    }
+    const float height = pointHeight > 0.0f ? pointHeight : std::max(size.y * 0.5f, 0.05f);
+    const float mass = rb->mass > 0.0f ? rb->mass : vol * 1000.0f;
+    const float n = float(local.size());
+    const glm::vec3 centre = transform().position();
+    const glm::vec3 v = rb->linearVelocity(), w = rb->angularVelocity();
+    float under = 0.0f;
+    for (const glm::vec3& lp : local) {
+        const glm::vec3 p = transform().transformPoint(lp);
+        const WaterSample s = terrain->water(p.x, p.z);
+        if (!s.wet) continue;
+        // Fully under at `height` below the point's own height, out at the surface.
+        const float f = std::clamp((s.surface - (p.y - height * 0.5f)) / height, 0.0f, 1.0f);
+        if (f <= 0.0f) continue;
+        under += f;
+        // Archimedes: the displaced water's weight, up.
+        glm::vec3 impulse(0.0f, waterDensity * kGravity * (vol / n) * f * dt, 0.0f);
+        // Drag towards the water's velocity (the flow carries it along).
+        const glm::vec3 pv = v + glm::cross(w, p - centre);
+        const glm::vec3 waterV(s.flow.x * flowPush, 0.0f, s.flow.y * flowPush);
+        const glm::vec3 rel = pv - waterV;
+        const float k = 1.0f - std::exp(-std::max(drag, 0.0f) * f * dt);
+        const float kv = 1.0f - std::exp(-std::max(bobDamping, 0.0f) * f * dt);
+        impulse -= (mass / n) * glm::vec3(rel.x * k, rel.y * kv, rel.z * k);
+        rb->addImpulseAt(impulse, p);
+    }
+    m_submerged = under / n;
+    if (m_submerged > 0.0f && angularDrag > 0.0f) rb->setAngularVelocity(w * std::exp(-angularDrag * m_submerged * dt));
+}
+
+// --- Reflection ---------------------------------------------------------------
+
+void registerWaterInteractionTypes(TypeRegistry& r)
+{
+    r.add<WaterDisturber>("WaterDisturber", [](TypeBuilder<WaterDisturber>& t) {
+        t.category("World");
+        t.field("radius", &WaterDisturber::radius).range(0.01f, 20.0f).speed(0.01f).tooltip("size of the disturbance (m)");
+        t.field("strength", &WaterDisturber::strength).range(0.0f, 10.0f).speed(0.01f).tooltip("how hard it pushes the water when it moves (1 = a wading person)");
+        t.field("foam", &WaterDisturber::foam).range(0.0f, 4.0f).speed(0.01f).tooltip("foam it leaves when it moves");
+        t.field("offset", &WaterDisturber::offset).tooltip("where on the object (m, local)");
+        t.property(
+             "depthMarks", FieldKind::Json, [](const WaterDisturber& d) { return Json(d.depthMarks); },
+             [](WaterDisturber& d, const Json& j) {
+                 d.depthMarks.clear();
+                 if (j.is_array())
+                     for (const Json& v : j)
+                         if (v.is_number()) d.depthMarks.push_back(v.get<float>());
+             })
+            .tooltip("depths (m) whose crossing raises an event, e.g. [0.6, 1.2]");
+    });
+    r.add<Buoyancy>("Buoyancy", [](TypeBuilder<Buoyancy>& t) {
+        t.category("Physics");
+        t.property(
+             "points", FieldKind::Json,
+             [](const Buoyancy& b) {
+                 Json a = Json::array();
+                 for (const glm::vec3& p : b.points) a.push_back({p.x, p.y, p.z});
+                 return a;
+             },
+             [](Buoyancy& b, const Json& j) {
+                 b.points.clear();
+                 if (j.is_array())
+                     for (const Json& v : j)
+                         if (v.is_array() && v.size() == 3) b.points.emplace_back(v[0].get<float>(), v[1].get<float>(), v[2].get<float>());
+             })
+            .tooltip("sample points (local m, [[x,y,z],...]); empty = the corners of the Rigidbody's shape");
+        t.field("volume", &Buoyancy::volume).range(0.0f, 10000.0f).speed(0.01f).tooltip("m^3 that can go under; 0 = from the shape");
+        t.field("pointHeight", &Buoyancy::pointHeight).range(0.0f, 100.0f).speed(0.01f).tooltip("each point is fully under this far below it (m); 0 = half the shape");
+        t.field("waterDensity", &Buoyancy::waterDensity).range(100.0f, 3000.0f).speed(1.0f).tooltip("kg/m^3");
+        t.field("drag", &Buoyancy::drag).range(0.0f, 20.0f).speed(0.01f).tooltip("speed lost per second relative to the water (1/s)");
+        t.field("bobDamping", &Buoyancy::bobDamping).range(0.0f, 50.0f).speed(0.05f).tooltip("vertical speed lost per second under water (1/s)");
+        t.field("angularDrag", &Buoyancy::angularDrag).range(0.0f, 20.0f).speed(0.01f).tooltip("spin lost per second under water (1/s)");
+        t.field("flowPush", &Buoyancy::flowPush).range(0.0f, 2.0f).speed(0.01f).tooltip("how much the flow carries it (1 = at its speed)");
+    });
+}
+
+} // namespace ve

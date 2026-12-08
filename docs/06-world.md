@@ -145,6 +145,127 @@ the same GameObject:
   the Powerline preset clears a 14 m corridor of trees. Like every exclusion,
   moving it re-places only the vegetation around it.
 
+### Rivers and lakes
+
+`River` and `Lake` (world/WaterBody.hpp; Create > Water > River / Stream /
+Lake / Pond / Swamp; design and phases: [11-rivers.md](11-rivers.md)) are
+water drawn with a spline:
+
+- A **river** is an open spline drawn from source to mouth (the point order is
+  the flow). Its channel is `width` wide at the water line and `depth` deep at
+  the centre (`bankShape`: 1 a V, 2 a U, 4+ a flat bed), its banks blend back
+  into the land over `bankFalloff`, and its shorelines wander by `edgeNoise`
+  (each side its own pattern, `edgeNoiseScale` m per wiggle). Per point:
+  the width factor and the "depth", "bank", "noise" and "speed" channels
+  scale those (the point inspector shows them): make a ford by setting a
+  point's depth to 0.2.
+- Its **water surface** follows the ground along it, smoothed over
+  `smoothing` m (plus `surfaceOffset`), and never rises downstream: where the
+  land rises under the path, the river cuts through. A point with "lock" 1
+  holds the water at its own height (water just upstream pools up to it, a
+  weir). A river ends at the height of the water it flows into (a
+  tributary) and starts at the height of the water it leaves (a fork):
+  `joinsInto` / `branchesFrom` when set (the editor sets them when you drag
+  an end onto a river or into a lake; `findWaterJoin` finds the water from
+  code), else whatever river's water or lake its last / first point is in. No river surface is below the terrain's `waterLevel` (the
+  sea), so one that reaches the sea ends at it.
+- Where the land beside the water is lower than the water, the banks become a
+  levee `freeboard` above it: water never spills over.
+- A **lake** is a closed spline (the shoreline) with the water at its object's
+  height. It digs its bed to `depth`, reached `shelf` m in from the shore, with
+  `bedNoise` bumps (shallows; islands in a swamp); `carve` off only fills
+  what the terrain already has below the level.
+- The terrain applies water after its generator, stamps and brush edits and
+  before roads: a road that follows the ground across a river dips into its
+  bed (a ford). Ground near any water line turns to mud.
+- **Query it**: `Terrain::water(x, z)` gives a `WaterSample`: `wet`, `surface`,
+  `depth`, `flow` (m/s, along rivers: fastest at the centre, from depth and
+  slope unless `flowSpeed` is set), `shore` (m to the shoreline, > 0 in the
+  water) and `body` (the River / Lake id; 0 the sea). Thread-safe.
+- Changing a water body re-shapes its own land (where it was and where it
+  is), that of the rivers whose surface depends on it (the ones flowing into
+  it or leaving it, and theirs in turn) and of the roads following the ground
+  across those; nothing else rebuilds or re-cooks. Changing its look
+  (colours, foam, ripples) re-shapes nothing. Water bodies count in the
+  cooked sectors' stamps the same way.
+- Where a river flows into other water, its surface becomes the other's once
+  inside it (easing down to it before), and its ribbon fades out by how far
+  inside it is, its edges sooner: the two surfaces meet flat, without a seam.
+- A `vfx::Water` plane (the sea) is drawn everywhere at its height, also
+  under lakes and rivers whose beds go below it, where it shows through. Keep
+  it below every carved bed, or use a Lake with `carve` off over the low
+  ground instead (Savanna's swamp: "Swamp water").
+- **Painting** (on both): `biome` paints a Terrain biome on the banks (at
+  `biomeStrength`, fading out over `biomeFalloff` m beyond the water line),
+  `bedBiome` one under the water (full a metre in from the shore).
+  `bankSubBiome` lays a sub-biome `bankSubBiomeWidth` m either side of the
+  water line (fading over 2 m), as a `TerrainMask` would: its layer factors
+  and grass apply there. `clearFoliage` / `clearGrass` keep foliage and grass
+  out of the water and `shoreMargin` m beyond it (fading in over a metre;
+  negative lets it into the shallows), exact on noisy shores, so no
+  `FoliageExclusion` is needed. A `GrassLayer` with `inWater` grows only in
+  the water, where it is `minWaterDepth..maxWaterDepth` deep (reeds).
+- **Drawn** by `WaterSurface` (made by the first River / Lake; one per
+  scene): a ribbon along each river and a grid over each lake, a chunk per
+  256 m sector, built from the terrain snapshot whenever it changes. The
+  edges reach `overlap` (1.5 m) under the banks, so the shoreline is where
+  the water meets the ground. Rivers flow (their speed and direction are in
+  the vertices), foam at rapids (a drop of more than ~1.2 % over 10 m) and
+  where rivers join, and a river fades out over the water it flows into.
+  Each body's look is its `WaterLook` fields: `deepColor`, `shallowColor`,
+  `absorption`, `shoreFoam`, `rapidsFoam`, `flowScale`, `flowStrength`,
+  `rippleScale`, `rippleStrength`, `caustics` (bright lines of focused sunlight on the bed,
+  0 = none), `causticScale` (cell size, m), `causticDispersion` (rainbow
+  fringes, 0 = white), `refraction` (they never re-shape the terrain).
+  Looking in, the bed shows through the water (bent by the ripples, each
+  colour absorbed along the way: `vfx::WaterRefractionPass` copies the scene
+  for it). The
+  shader is the effects' (`vfx::riverWaterMaterial`, `river.frag`); without
+  the effects module nothing is drawn. The `Water` plane (vfx) stays the sea.
+  Three levels of detail per 256 m sector, built on a worker: near (within
+  `nearDistance`, 500 m: 2 m sections), mid (8 m) and far (beyond
+  `farDistance`, 1500 m: 32 m sections and a cheap shader the full one
+  fades into first, so there is no pop); the settings are on the scene's
+  `WaterSurface` (one per scene, hidden in the hierarchy).
+- **Things in the water** (`ve/world/WaterInteraction.hpp`):
+  - A `WaterDisturber` component on a foot, a wheel or a hull is tracked by
+    the scene's `WaterSurface` (in `lateUpdate`). It reads the position (with
+    `offset`) and the motion from the transform, and the depth from
+    `Terrain::water()`. While it is in the water it pushes the ripple
+    simulation in proportion to its speed through the water, with a splash
+    when it comes in fast from above. It leaves `foam` and fades out deeper
+    than 1.5 to 3 m.
+  - It raises `WaterEvent`s (`Enter`, `Leave`, `DepthPast` for each of its
+    `depthMarks`) through its `onWater` and `WaterSurface::listen`. Its
+    `inWater()`, `depth()`, `velocity()` and `water()` are there to poll.
+  - `WaterSurface::splash(pos, radius, strength)` is a one-off push (m).
+  - `Buoyancy` floats a dynamic `Rigidbody`:
+    - sample points (default: the corners of 80 % of the shape) are each
+      pushed up by the water they displace;
+    - `drag` pulls it towards the water's velocity, so the flow carries it
+      (`flowPush`);
+    - `angularDrag` calms its spin;
+    - `submerged()` says how much of it is under.
+  - The ripples themselves are the effects module's `vfx::WaterSimPass`:
+    - nested windows around the camera (`RendererSettings::waterSim`:
+      `WaterSimSettings`; 3 x 512² from 32 m by default, changeable at runtime);
+    - a damped wave equation carried by the river's flow;
+    - foam that decays;
+    - `river.frag` adds its normals and foam.
+
+  F1 > Water shows the disturbers, the settings, the cascades and the cost.
+
+Savanna: the "Swamp river" from the north-west hills through a ford on the
+dirt road into the swamp, the "Kopje stream" joining it, and the "Hippo pool"
+west of the swamp. They paint "Swamp" on their banks and "Rocky" on the
+river's bed, lay the "Riverbank" sub-biome (no baobabs or quiver trees, few
+acacias, taller grass) along the shore, and "River reeds" grow in their
+shallows. The player wades (a `WaterDisturber` at the feet: ripples, foam,
+slower walking the deeper it gets), thrown rocks splash, and three barrels
+drift down the river (`DriftingBarrels`, `sandbox/src/RiverLife.cpp`:
+`Buoyancy` and a `WaterDisturber` each, put back at the top when they reach
+the swamp). The autotest's `water:` lines check them.
+
 ### Sub-biomes: variations inside a biome
 
 A biome decides the ground and what grows there. A **sub-biome**
@@ -312,8 +433,9 @@ the land around it.
 - **Environmental maps** (`TerrainMaps.hpp`, `Terrain::maps()`, D41): slope,
   shade (how much sky the terrain around hides, from horizon angles in 8
   directions out to `mapShadeRadius`), flow (where water collects: upstream
-  area, log scale), waterDistance (m to lakes below `waterLevel` and rivers:
-  flow over `mapRiverArea` km²) and moisture (`mapRainfall`, nearness to
+  area, log scale), waterDistance (m to lakes below `waterLevel`, authored
+  rivers and lakes, and rivers from the flow: over `mapRiverArea` km²),
+  waterDepth (m of water over the ground: rivers, lakes, the sea) and moisture (`mapRainfall`, nearness to
   water over `mapWetDistance`, flow). A global pass every 16 m over the whole
   terrain (heights, pits filled so water always drains, accumulation, exact
   distance transform), a sector pass every 4 m (slope, shade, the global maps

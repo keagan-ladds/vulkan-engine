@@ -30,6 +30,24 @@ enum class DlssQuality : uint8_t {
     UltraPerformance, ///< about 0.33x per axis.
 };
 
+/// The water ripple and foam simulation (docs/11-rivers.md section 9; the
+/// effects module's WaterSimPass runs it, rivers and lakes show it). Nested
+/// square windows ("cascades") around the camera, each twice the size of the
+/// one inside it at the same texel count. Changeable at runtime: a change
+/// re-creates the textures, which start flat.
+struct WaterSimSettings {
+    bool enabled = true;     ///< Off: no simulation (disturbers are still tracked: events, buoyancy).
+    int cascades = 3;        ///< Nested windows (1..4).
+    int resolution = 512;    ///< Texels across each window (64..1024): 512 over 32 m = 6 cm texels.
+    float innerSize = 32.0f; ///< Size of the finest window (m, 4..512); each next one is twice the size.
+    /// How far the windows sit ahead of the camera along its view (fraction
+    /// of each window's size, 0..0.45): more detail where the player looks.
+    float lookAhead = 0.25f;
+    bool foam = true;        ///< Foam that disturbers leave and the flow carries (off: ripples only).
+    int maxDisturbers = 64;  ///< Disturbers fed per frame, nearest the camera first (0..256).
+    bool operator==(const WaterSimSettings&) const = default; ///< Field-wise equality.
+};
+
 /// The renderer's options (EngineConfig::renderer; renderer().settings() at runtime).
 struct RendererSettings {
     bool vsync = true;       ///< Wait for the display's refresh (no tearing).
@@ -150,6 +168,8 @@ struct RendererSettings {
     /// Triangles of new meshes built into BLASes per frame at most (spreads the
     /// cost of streaming; loading screens build everything at once).
     uint32_t rayTracingBuildBudget = 2000000;
+    // --- Water ---
+    WaterSimSettings waterSim; ///< The ripple and foam simulation (see WaterSimSettings).
 };
 
 } // namespace ve

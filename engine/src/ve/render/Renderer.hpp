@@ -112,7 +112,7 @@ struct Environment {
 };
 
 /// The renderer's own shaders (Renderer::builtinShader).
-enum class BuiltinShader { Standard, StandardCutout, StandardTransparent, Unlit, Impostor, Count };
+enum class BuiltinShader { Standard, StandardCutout, StandardTransparent, Unlit, Impostor, StandardGround, Count };
 
 /// Something that draws its own geometry into the directional shadow cascades
 /// (e.g. GrassPass). ShadowPass calls drawShadow() for every directional
@@ -228,6 +228,15 @@ public:
     const glm::vec4& loadingClearColor() const { return m_loadingClear; }
     /// Thousands of copies of a mesh, culled and drawn on the GPU (see Instancing.hpp).
     std::shared_ptr<InstanceGroup> createInstanceGroup(InstanceGroupDesc desc, uint32_t capacity);
+    /// The biggest capacity createInstanceGroup can give a group now
+    /// (instances; it throws beyond this). Systems that size their groups
+    /// themselves (foliage) shrink to fit instead of failing.
+    uint32_t instanceRoom() const;
+    /// instanceRoom() after giving back the space of groups destroyed in the
+    /// last frames (their release waits for the GPU: replacing big groups
+    /// briefly needs room for both). Waits for the GPU to go idle: call it
+    /// only between frames, when instanceRoom() is short.
+    uint32_t reclaimInstanceRoom();
     /// The GPU instancing system (instance groups, culling).
     InstanceSystem& instances() { return *m_instances; }
     /// Static MeshRenderers batched into instance groups (RendererSettings::staticBatching).

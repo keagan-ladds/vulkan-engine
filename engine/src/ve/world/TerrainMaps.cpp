@@ -26,6 +26,7 @@ constexpr char kSectorMagic[9] = "VEMAPSEC";
 constexpr char kGlobalMagic[9] = "VEMAPGLB";
 constexpr float kSector = 256.0f;
 constexpr float kMaxDistance = 1024.0f;
+constexpr float kMaxDepth = 32.0f; // waterDepth's range (m)
 constexpr int kMargin = 8; // sector pass: extra 4 m samples around the sector (32 m: near horizons, slopes)
 
 uint64_t hashOf(const void* data, size_t size, uint64_t h) { return terrain_cook::hashBytes(data, size, h); }
@@ -90,6 +91,7 @@ const char* terrainMapName(TerrainMap map)
     case TerrainMap::Flow: return "flow";
     case TerrainMap::WaterDistance: return "waterDistance";
     case TerrainMap::Moisture: return "moisture";
+    case TerrainMap::WaterDepth: return "waterDepth";
     default: return "";
     }
 }
@@ -355,6 +357,24 @@ const TerrainMaps::Global& TerrainMaps::global() const
             g->flow[k] = std::clamp(float(std::log10(acc[k]) / 5.0), 0.0f, 1.0f); // 1e5 cells = 25.6 km^2
             g->water[k] = (H[k] < m_waterLevel || acc[k] >= riverCells) ? 1 : 0;
         }
+        // Authored rivers and lakes (WaterBody.hpp): every cell whose centre is
+        // in their water, and the cells along every river's course (narrower
+        // than a cell, a stream would otherwise slip between the samples).
+        if (d.riverCount() > 0 || d.lakeCount() > 0) {
+            for (int j = 0; j < n; ++j)
+                for (int i = 0; i < n; ++i) {
+                    const size_t k = size_t(j) * size_t(n) + size_t(i);
+                    if (!g->water[k] && d.waterAt(g->origin + glm::vec2(float(i), float(j)) * kGlobalCell, H[k]).wet) g->water[k] = 1;
+                }
+            for (size_t r = 0; r < d.riverCount(); ++r) {
+                const SplinePath* path = d.riverPath(r);
+                for (float dist = 0.0f; path && dist <= path->length(); dist += kGlobalCell * 0.5f) {
+                    const glm::vec3 q = path->at(dist).position;
+                    const int i = int(std::lround((q.x - g->origin.x) / kGlobalCell)), j = int(std::lround((q.z - g->origin.y) / kGlobalCell));
+                    if (i >= 0 && j >= 0 && i < n && j < n) g->water[size_t(j) * size_t(n) + size_t(i)] = 1;
+                }
+            }
+        }
 
         // 3. Distance to water (exact Euclidean transform, rows then columns).
         std::vector<double> f(count);
@@ -471,12 +491,12 @@ uint64_t TerrainMaps::areaStamp(glm::vec4 area) const
 float TerrainMaps::decode(TerrainMap map, uint8_t v) const
 {
     const float t = float(v) / 255.0f;
-    return map == TerrainMap::WaterDistance ? t * kMaxDistance : t;
+    return map == TerrainMap::WaterDistance ? t * kMaxDistance : map == TerrainMap::WaterDepth ? t * kMaxDepth : t;
 }
 
 uint8_t TerrainMaps::encode(TerrainMap map, float v) const
 {
-    const float t = map == TerrainMap::WaterDistance ? v / kMaxDistance : v;
+    const float t = map == TerrainMap::WaterDistance ? v / kMaxDistance : map == TerrainMap::WaterDepth ? v / kMaxDepth : v;
     return uint8_t(std::lround(std::clamp(t, 0.0f, 1.0f) * 255.0f));
 }
 
@@ -534,6 +554,7 @@ std::shared_ptr<const TerrainMaps::SectorData> TerrainMaps::computeSector(int sx
             out->maps[size_t(TerrainMap::Flow)][k] = encode(TerrainMap::Flow, g.at(g.flow, p));
             out->maps[size_t(TerrainMap::WaterDistance)][k] = encode(TerrainMap::WaterDistance, g.at(g.distance, p));
             out->maps[size_t(TerrainMap::Moisture)][k] = encode(TerrainMap::Moisture, g.at(g.moisture, p));
+            out->maps[size_t(TerrainMap::WaterDepth)][k] = encode(TerrainMap::WaterDepth, d.waterAt(p, h0).depth);
         }
     }
     return out;
@@ -620,12 +641,14 @@ ImagePixels TerrainMaps::image(TerrainMap map, glm::vec4 area, int width) const
                               area.w - (float(y) + 0.5f) / float(img.height) * (area.w - area.y));
             float v = coarse ? globalValue(map, p) : value(map, p);
             if (map == TerrainMap::WaterDistance) v = 1.0f - std::sqrt(std::min(v, kMaxDistance) / kMaxDistance); // near = bright
+            if (map == TerrainMap::WaterDepth) v = std::sqrt(std::min(v, 8.0f) / 8.0f); // (0..8 m shown)
             v = std::clamp(v, 0.0f, 1.0f);
             // Ramp: dark blue-black -> green -> yellow -> white.
             const glm::vec3 c = v < 0.5f ? glm::mix(glm::vec3(0.05f, 0.05f, 0.12f), glm::vec3(0.2f, 0.65f, 0.3f), v * 2.0f)
                                          : glm::mix(glm::vec3(0.2f, 0.65f, 0.3f), glm::vec3(1.0f, 0.95f, 0.6f), v * 2.0f - 1.0f);
             const bool water = g.at(g.distance, p) < kGlobalCell * 0.5f;
-            const glm::vec3 col = water && map != TerrainMap::Slope && map != TerrainMap::Shade ? glm::vec3(0.15f, 0.35f, 0.9f) : c;
+            const glm::vec3 col =
+                water && map != TerrainMap::Slope && map != TerrainMap::Shade && map != TerrainMap::WaterDepth ? glm::vec3(0.15f, 0.35f, 0.9f) : c;
             uint8_t* px = &img.rgba[(size_t(y) * size_t(img.width) + size_t(x)) * 4];
             px[0] = uint8_t(col.r * 255.0f);
             px[1] = uint8_t(col.g * 255.0f);

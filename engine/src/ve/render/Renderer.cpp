@@ -331,6 +331,18 @@ std::shared_ptr<InstanceGroup> Renderer::createInstanceGroup(InstanceGroupDesc d
     return m_instances->createGroup(std::move(desc), capacity);
 }
 
+uint32_t Renderer::instanceRoom() const
+{
+    return m_instances->largestFreeRun();
+}
+
+uint32_t Renderer::reclaimInstanceRoom()
+{
+    m_device.waitIdle();
+    m_device.flushDeletions();
+    return m_instances->largestFreeRun();
+}
+
 void Renderer::createDefaults()
 {
     m_white = Texture::solid(*this, 255, 255, 255, 255, true, "white");
@@ -357,6 +369,13 @@ void Renderer::createDefaults()
     transparent.castShadows = false;
     transparent.queue = RenderQueue::Transparent;
     m_builtinShaders[size_t(BuiltinShader::StandardTransparent)] = createShader(transparent);
+
+    // Blended onto the ground, with the opaque scene (StandardMaterial::Mode::Ground).
+    ShaderDesc ground = transparent;
+    ground.name = "StandardGround";
+    ground.queue = RenderQueue::Ground;
+    ground.rayTracing = RayTracedSurface::None;
+    m_builtinShaders[size_t(BuiltinShader::StandardGround)] = createShader(ground);
 
     ShaderDesc unlit = standard;
     unlit.name = "Unlit";
@@ -614,8 +633,8 @@ VkPipeline Renderer::buildMeshPipeline(const ShaderDesc& desc, PassKind kind)
             .cull(desc.cull)
             .polygonMode(wire ? VK_POLYGON_MODE_LINE : VK_POLYGON_MODE_FILL)
             .colorAttachment(kSceneColorFormat, desc.blend)
-            // Opaque shaders also write the thin G-buffer; transparent ones leave it alone.
-            .colorAttachment(kSceneNormalFormat, BlendMode::Opaque, desc.queue < RenderQueue::Transparent)
+            // Opaque shaders also write the thin G-buffer; blended ones leave it alone.
+            .colorAttachment(kSceneNormalFormat, BlendMode::Opaque, desc.queue < RenderQueue::Transparent && desc.blend == BlendMode::Opaque)
             .depthAttachment(kDepthFormat)
             .depthTest(desc.depthTest, desc.depthWrite, VK_COMPARE_OP_GREATER_OR_EQUAL);
     } else {
