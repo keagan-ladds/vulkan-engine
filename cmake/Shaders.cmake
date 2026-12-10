@@ -16,6 +16,12 @@
 # ve.glsl correctly rebuilds every shader that includes it. Next to each .spv
 # go <name>.spv.cmd (the command) and <name>.spv.d (the depfile), which the
 # running app uses to recompile edited shaders (shader hot-reload).
+#
+# Ray-tracing variants: a shader whose source contains the marker comment
+# `// @ve-ray-tracing` is compiled a second time with -DVE_RAY_TRACING to
+# <filename>.rt.spv. On GPUs with hardware ray tracing the renderer loads that
+# variant instead (Renderer::findShader); with VE_RAY_TRACING defined,
+# ve_lighting.glsl traces the directional shadows (ve_raytracing.glsl).
 # =============================================================================
 function(ve_compile_shaders TARGET)
     cmake_parse_arguments(ARG "" "" "SOURCES;INCLUDE_DIRS" ${ARGN})
@@ -41,22 +47,38 @@ function(ve_compile_shaders TARGET)
         elseif(EXT STREQUAL ".comp")
             set(STAGE_DEFINE "-DVE_COMPUTE_STAGE")
         endif()
-        # The same command, one argument per line, for shader hot-reload
-        # (engine/src/ve/render/ShaderHotReload.hpp).
-        set(CMD_ARGS "${Vulkan_GLSLC_EXECUTABLE}" --target-env=vulkan1.3 -O -g ${STAGE_DEFINE} ${INCLUDE_FLAGS}
-                     -MD -MF "${OUT}.d" "${SRC_ABS}" -o "${OUT}")
-        list(JOIN CMD_ARGS "\n" CMD_TEXT)
-        file(CONFIGURE OUTPUT "${OUT}.cmd" CONTENT "${CMD_TEXT}\n" @ONLY)
-        add_custom_command(
-            OUTPUT  "${OUT}"
-            COMMAND ${CMAKE_COMMAND} -E make_directory "${VE_SHADER_OUTPUT_DIR}"
-            COMMAND ${Vulkan_GLSLC_EXECUTABLE} --target-env=vulkan1.3 -O -g ${STAGE_DEFINE} ${INCLUDE_FLAGS}
-                    -MD -MF "${OUT}.d" "${SRC_ABS}" -o "${OUT}"
-            DEPENDS "${SRC_ABS}"
-            DEPFILE "${OUT}.d"
-            COMMENT "glslc ${NAME}"
-            VERBATIM)
-        list(APPEND OUTPUTS "${OUT}")
+        # Every shader once; marked ones (see the top) again with VE_RAY_TRACING.
+        set(VARIANT_OUTS "${OUT}")
+        set(VARIANT_DEFINES "-DVE_NO_VARIANT")
+        file(READ "${SRC_ABS}" SRC_TEXT)
+        string(FIND "${SRC_TEXT}" "@ve-ray-tracing" RT_MARKER)
+        if(NOT RT_MARKER EQUAL -1)
+            list(APPEND VARIANT_OUTS "${VE_SHADER_OUTPUT_DIR}/${NAME}.rt.spv")
+            list(APPEND VARIANT_DEFINES "-DVE_RAY_TRACING")
+        endif()
+        list(LENGTH VARIANT_OUTS VARIANT_COUNT)
+        math(EXPR VARIANT_LAST "${VARIANT_COUNT} - 1")
+        foreach(V RANGE ${VARIANT_LAST})
+            list(GET VARIANT_OUTS ${V} VOUT)
+            list(GET VARIANT_DEFINES ${V} VDEFINE)
+            get_filename_component(VNAME "${VOUT}" NAME)
+            # The same command, one argument per line, for shader hot-reload
+            # (engine/src/ve/render/ShaderHotReload.hpp).
+            set(CMD_ARGS "${Vulkan_GLSLC_EXECUTABLE}" --target-env=vulkan1.3 -O -g ${STAGE_DEFINE} ${VDEFINE} ${INCLUDE_FLAGS}
+                         -MD -MF "${VOUT}.d" "${SRC_ABS}" -o "${VOUT}")
+            list(JOIN CMD_ARGS "\n" CMD_TEXT)
+            file(CONFIGURE OUTPUT "${VOUT}.cmd" CONTENT "${CMD_TEXT}\n" @ONLY)
+            add_custom_command(
+                OUTPUT  "${VOUT}"
+                COMMAND ${CMAKE_COMMAND} -E make_directory "${VE_SHADER_OUTPUT_DIR}"
+                COMMAND ${Vulkan_GLSLC_EXECUTABLE} --target-env=vulkan1.3 -O -g ${STAGE_DEFINE} ${VDEFINE} ${INCLUDE_FLAGS}
+                        -MD -MF "${VOUT}.d" "${SRC_ABS}" -o "${VOUT}"
+                DEPENDS "${SRC_ABS}"
+                DEPFILE "${VOUT}.d"
+                COMMENT "glslc ${VNAME}"
+                VERBATIM)
+            list(APPEND OUTPUTS "${VOUT}")
+        endforeach()
     endforeach()
 
     # Recorded so the package export (cmake/Package.cmake) knows which .spv

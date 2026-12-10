@@ -7,16 +7,27 @@
 //   [1] weather: x = wetness 0..1, y = rain 0..1, z = cloud coverage 0..1, w = fog multiplier
 //   [2] sun:     xyz = direction TOWARDS the sun, w = sun illuminance
 //   [3] sunColor: rgb = sun colour at the ground (after atmosphere), w = unused
+//   [4] water sim: corners of ripple cascades 0, 1 (world x, z, x, z)   (vfx::WaterSimPass)
+//   [5] water sim: corners of cascades 2, 3
+//   [6] water sim: sampled texture index of cascades 0..3 (-1 = none)
+//   [7] water sim: x = inner window size (m), y = cascade count (0 = off)
 // =============================================================================
 #ifndef VFX_GLSL
 #define VFX_GLSL
 
 #include "ve.glsl"
+#ifdef VE_RAY_TRACING
+#include "ve_raytracing.glsl"
+#endif
 
 #define VFX_WIND frame.globalParams[0]
 #define VFX_WEATHER frame.globalParams[1]
 #define VFX_SUN frame.globalParams[2]
 #define VFX_SUN_COLOR frame.globalParams[3]
+#define VFX_WATER_SIM_ORIGINS01 frame.globalParams[4]
+#define VFX_WATER_SIM_ORIGINS23 frame.globalParams[5]
+#define VFX_WATER_SIM_TEXTURES frame.globalParams[6]
+#define VFX_WATER_SIM frame.globalParams[7]
 
 // ---- Atmosphere (physically based single scattering, Earth-like) -------------
 const float VFX_EARTH_RADIUS = 6360e3;
@@ -110,10 +121,40 @@ int vfxSunCascadeCount()
     return frame.lightCounts.x == 0u || lights.directional[0].shadow.x < 0 ? 0 : lights.directional[0].shadow.y;
 }
 
+// Whether the sun's shadows are ray traced this frame: the cascades then hold
+// only what rays can't see (grass), so shadow lookups also need a ray
+// (vfxSunRayVisible). Always false in shaders without the @ve-ray-tracing marker.
+bool vfxSunRayTraced()
+{
+#ifdef VE_RAY_TRACING
+    return frame.rayTracing.z > 0.5 && frame.lightCounts.x > 0u && lights.directional[0].shadow.x >= 0;
+#else
+    return false;
+#endif
+}
+
+// 1 if nothing blocks the sun from p (a hard shadow ray; ray tracing variants
+// only). `coarse`: cutouts (leaves, reed screens) count as solid, no alpha
+// test: much cheaper, for volumes (fog) where the detail is lost anyway.
+float vfxSunRayVisible(vec3 p, bool coarse)
+{
+#ifdef VE_RAY_TRACING
+    vec3 l = -lights.directional[0].direction.xyz;
+    if (coarse) return veRtVisibleCoarse(p, l, 400.0); // (far hills shading the fog: lost in its haze anyway)
+    return veRtVisible(p + l * 0.05, l, 1e4);
+#else
+    return 1.0;
+#endif
+}
+
+// Sun visibility at p: the cascades, times a shadow ray when the sun's
+// shadows are ray traced (in shaders with the @ve-ray-tracing marker).
 float vfxSunShadow(vec3 p)
 {
     int cascade;
-    return vfxSunShadowCascade(p, cascade);
+    float v = vfxSunShadowCascade(p, cascade);
+    if (v > 0.0 && vfxSunRayTraced()) v *= vfxSunRayVisible(p, false);
+    return v;
 }
 
 float vfxRemap(float v, float lo, float hi, float newLo, float newHi)

@@ -190,14 +190,17 @@ arm.image = orm_img
 sep = tree.nodes.new("ShaderNodeSeparateColor")
 tree.links.new(arm.outputs["Color"], sep.inputs[0])
 tree.links.new(sep.outputs[1], p.inputs["Roughness"])
+factor = tree.nodes.new("ShaderNodeMath")  # (Blender's glTF importer: Blue x metallicFactor -> Metallic)
+factor.operation = "MULTIPLY"
+factor.inputs[1].default_value = 0.25
+tree.links.new(sep.outputs[2], factor.inputs[0])
+tree.links.new(factor.outputs[0], p.inputs["Metallic"])
 nimg = tree.nodes.new("ShaderNodeTexImage")
 nimg.image = nrm_img
 nm = tree.nodes.new("ShaderNodeNormalMap")
 nm.inputs["Strength"].default_value = 0.8
 tree.links.new(nimg.outputs["Color"], nm.inputs["Color"])
 tree.links.new(nm.outputs["Normal"], p.inputs["Normal"])
-p.inputs["Metallic"].default_value = 0.0
-
 notes = ns["convert_to_standard"](mat)
 for n in notes:
     print("     convert note:", n)
@@ -209,10 +212,38 @@ check("converted: base colour / alpha / ORM / normal images", up("Base Color") =
 check("converted: normal strength, translucency 0.3, colour white",
       abs(g.inputs["Normal Strength"].default_value - 0.8) < 1e-4 and abs(g.inputs["Translucency"].default_value - 0.3) < 1e-4
       and tuple(g.inputs["Translucency Color"].default_value)[:3] == (1.0, 1.0, 1.0))
+check("converted: metallic through the importer's factor node (ORM B x 0.25)",
+      abs(g.inputs["Metallic"].default_value - 0.25) < 1e-4 and not any("Metallic" in n for n in notes), str(notes))
+mat.surface_render_method = "BLENDED"  # (what the glTF importer sets for alphaMode BLEND)
 path, _ = ns["export_material"](mat, root)
 data = json.load(open(path, encoding="utf-8"))
-check("converted material exports", data.get("translucency") == 0.3 and data.get("mode") == "Cutout"
-      and data.get("albedo") == "textures/leaf_albedo_rgba.png", f"{data.get('translucency')} {data.get('mode')} {data.get('albedo')}")
+check("converted material exports (textured alpha: Cutout even when Blended)", data.get("translucency") == 0.3
+      and data.get("mode") == "Cutout" and data.get("albedo") == "textures/leaf_albedo_rgba.png",
+      f"{data.get('translucency')} {data.get('mode')} {data.get('albedo')}")
+
+# --- 4. packed images (Blender's glTF importer packs; .glb / .blend embed) ----
+mat = new_material("Packed Test")
+tree = mat.node_tree
+g = tree.nodes.new("ShaderNodeGroup")
+g.node_tree = bpy.data.node_groups["VE Standard"]
+o = tree.nodes.new("ShaderNodeOutputMaterial")
+tree.links.new(g.outputs["BSDF"], o.inputs["Surface"])
+orm_img.pack()  # packed, but its file is still on disk: the file is used
+embedded = bpy.data.images.new("crate_albedo", W, W)
+embedded.pixels.foreach_set([0.5] * (W * W * 4))
+embedded.pack()  # packed with no file at all (a .glb's image): written out
+for im, to in ((embedded, "Base Color"), (orm_img, "ORM")):
+    n = tree.nodes.new("ShaderNodeTexImage")
+    n.image = im
+    tree.links.new(n.outputs["Color"], g.inputs[to])
+path, warnings = ns["export_material"](mat, root)
+for w in warnings:
+    print("     export warning:", w)
+data = json.load(open(path, encoding="utf-8"))
+check("packed image with its file on disk: that file", data.get("metallicRoughness") == "textures/leaf_orm.png",
+      data.get("metallicRoughness"))
+check("packed image without a file: written to textures/", data.get("albedo") == "textures/crate_albedo.png"
+      and os.path.isfile(os.path.join(root, "textures", "crate_albedo.png")), data.get("albedo"))
 
 print("FAILURES:", len(failures))
 sys.exit(1 if failures else 0)

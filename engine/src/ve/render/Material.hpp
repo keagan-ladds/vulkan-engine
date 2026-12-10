@@ -44,12 +44,31 @@ enum class RenderQueue : int {
     Background = 1000,
     Opaque = 2000,
     AlphaTest = 2450,
+    /// Blended surfaces lying on the ground (roads, wheel tracks): drawn with
+    /// the opaque things, after them, so effects that read the opaque scene
+    /// (water refraction, ...) see them under the water instead of on top.
+    Ground = 2500,
     Transparent = 3000, ///< >= Transparent: drawn by TransparentPass, sorted back to front
     Overlay = 4000,
 };
 
 /// The kinds of pass a mesh shader has a pipeline for.
 enum class PassKind : uint32_t { Forward, ShadowDirectional, ShadowPoint, Count };
+
+/// How geometry drawn with a shader appears to hardware ray tracing (shadow,
+/// reflection and GI rays; see render/RayTracing.hpp).
+enum class RayTracedSurface : uint32_t {
+    /// In the acceleration structure; hit shading reads the material with the
+    /// StandardMaterial parameter layout (base colour x albedo texture, alpha
+    /// cutoff, emissive). Right for standard.frag and shaders that keep its layout.
+    Standard,
+    /// In the acceleration structure, opaque, with ShaderDesc::rayTracingAlbedo
+    /// as its colour (custom parameter layouts, e.g. terrain).
+    Constant,
+    /// Left out: never hit by rays (impostors, water, swaying grass cards).
+    /// Its directional shadows still come from the cascades.
+    None,
+};
 
 /// What a Shader is made of: its GLSL programs (SPIR-V names) and fixed pipeline state.
 struct ShaderDesc {
@@ -69,6 +88,10 @@ struct ShaderDesc {
     bool castShadows = true;  ///< Draw into shadow maps.
     bool wireframe = false;  ///< Draw as lines (debug; needs fillModeNonSolid).
     RenderQueue queue = RenderQueue::Opaque;  ///< When it's drawn (see RenderQueue).
+    /// How rays see this geometry (transparent shaders are always left out).
+    RayTracedSurface rayTracing = RayTracedSurface::Standard;
+    /// RayTracedSurface::Constant: the surface's linear albedo at ray hits.
+    glm::vec3 rayTracingAlbedo{0.5f};
 };
 
 /// A shader: programs + pipeline state (ShaderDesc), shared by many materials.
@@ -190,8 +213,10 @@ private:
 /// Custom shaders may use params 4-10 and textures 5-14 for their own inputs.
 class StandardMaterial : public Material {
 public:
-    /// Opaque; Cutout (alpha-tested, double sided); Transparent (blended, sorted).
-    enum class Mode { Opaque, Cutout, Transparent };
+    /// Opaque; Cutout (alpha-tested, double sided); Transparent (blended,
+    /// sorted); Ground (blended onto the ground under it, drawn with the
+    /// opaque scene: roads and tracks; no shadows, not seen by rays).
+    enum class Mode { Opaque, Cutout, Transparent, Ground };
 
     /// A standard material in `mode` (normally via Renderer::createStandardMaterial).
     explicit StandardMaterial(Renderer& renderer, Mode mode = Mode::Opaque);

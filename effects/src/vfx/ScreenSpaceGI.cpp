@@ -23,17 +23,19 @@ struct ApplyPush {
 ScreenSpaceGIPass::ScreenSpaceGIPass(float resolutionScale)
     // Depth-aware 4x4 upsample; blend: dst = src.rgb + dst * src.a.
     : ScreenSpaceTracePass("Screen-space GI", 0, resolutionScale,
-                           {"SSGI", "ssgi.frag", "ssgi_apply.frag", ve::BlendMode::InscatterTransmittance})
+                           {"SSGI", "ssgi.frag", "ssgi_apply.frag", ve::BlendMode::InscatterTransmittance, "rt_gi.frag"})
 {
 }
 
 void ScreenSpaceGIPass::pushTrace(ve::RenderContext& ctx, const Inputs& in)
 {
-    ctx.push(TracePush{{radius, intensity, aoStrength, static_cast<float>(steps)},
+    // rt_gi.frag: w = bounce ray length; ssgi.frag: w = march steps.
+    const float w = rayTraced() ? rayLength : static_cast<float>(steps);
+    ctx.push(TracePush{{radius, intensity * (rayTraced() ? rtBounceScale : 1.0f), aoStrength, w},
                        in.depth,
                        in.normal,
                        in.color,
-                       static_cast<uint32_t>(rays)});
+                       static_cast<uint32_t>(rayTraced() ? rtRays : rays)});
 }
 
 void ScreenSpaceGIPass::pushApply(ve::RenderContext& ctx, const Inputs& in, uint32_t result, glm::vec2 size)
@@ -43,11 +45,22 @@ void ScreenSpaceGIPass::pushApply(ve::RenderContext& ctx, const Inputs& in, uint
 
 void ScreenSpaceGIPass::onGui()
 {
+    if (renderer().rayTracing().supported()) {
+        ImGui::Checkbox("Hardware ray tracing", &rayTracing);
+        ImGui::SameLine();
+        ImGui::TextDisabled(rayTraced() ? "(tracing)" : "(screen space)");
+    }
     ImGui::SliderFloat("Bounce intensity", &intensity, 0.0f, 4.0f);
     ImGui::SliderFloat("AO strength", &aoStrength, 0.0f, 1.0f);
     ImGui::SliderFloat("Radius", &radius, 0.25f, 10.0f);
-    ImGui::SliderInt("Rays", &rays, 1, 16);
-    ImGui::SliderInt("Steps", &steps, 2, 32);
+    if (rayTraced()) {
+        ImGui::SliderFloat("Bounce ray length", &rayLength, 1.0f, 50.0f);
+        ImGui::SliderFloat("Ray-traced bounce scale", &rtBounceScale, 0.0f, 1.0f);
+        ImGui::SliderInt("Rays", &rtRays, 1, 8);
+    } else {
+        ImGui::SliderInt("Rays", &rays, 1, 16);
+        ImGui::SliderInt("Steps", &steps, 2, 32);
+    }
     ImGui::Checkbox("Temporal accumulation", &temporal.enabled);
     if (temporal.enabled) ImGui::SliderFloat("New frame weight", &temporal.blend, 0.02f, 1.0f);
 }

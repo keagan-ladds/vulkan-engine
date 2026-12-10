@@ -56,7 +56,8 @@ class SceneGatherer {
 public:
     /// What it needs from the renderer.
     struct Inputs {
-        VkExtent2D extent{1, 1};        ///< render size (camera aspect)
+        VkExtent2D extent{1, 1};        ///< render size in pixels (jitter scale)
+        VkExtent2D outputExtent{0, 0};  ///< output size (camera aspect; {0, 0} = extent)
         glm::vec2 jitter{0.0f};         ///< sub-pixel camera offset this frame (pixels)
         SkinningSystem* skinning = nullptr;  ///< GPU skinning (skinned renderers).
         Material* fallbackMaterial = nullptr; ///< for MeshRenderers without a material
@@ -65,6 +66,9 @@ public:
         StaticBatcher* statics = nullptr;  ///< Static batching (null: off).
         DecalSystem* decals = nullptr;  ///< Fire-and-forget decals.
         bool parallel = false;          ///< May build items on the job pool (Renderer::parallelRecording).
+        /// Shadows are ray traced this frame: shadowed point lights get shadow
+        /// rays (GpuPointLight::shadow.z = 1) instead of cube maps.
+        bool rayTracedShadows = false;
     };
 
     /// Resets `frame`'s per-frame lists and stats and fills them from `scene`

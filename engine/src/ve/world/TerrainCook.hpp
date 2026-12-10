@@ -47,7 +47,7 @@ namespace terrain_cook {
 /// Side of a sector (metres): decision D39.
 constexpr float kSectorSize = 256.0f;
 /// Bump when the file format or what's cooked changes: every sector recooks.
-constexpr uint32_t kVersion = 2;
+constexpr uint32_t kVersion = 3;
 
 /// Terrain sample tiles per sector side at this cell size (0: 256 m isn't a
 /// whole number of tiles, and the terrain can't be cooked).

@@ -10,6 +10,7 @@
 #include <ve/gameplay/Interaction.hpp>
 #include <ve/world/Grass.hpp>
 #include <ve/world/Terrain.hpp>
+#include <ve/world/WaterInteraction.hpp>
 
 #include <ve/assets/AssetManager.hpp>
 #include <ve/audio/Audio.hpp>
@@ -74,6 +75,11 @@ Player::Player() : GameObject("Player")
     m_controller->maxSlopeDegrees = 48.0f;
     m_controller->stepHeight = 0.45f;
     addComponent<ve::GrassBender>().radius = 0.7f; // walking through grass parts it
+    // Wading leaves ripples and foam (the engine's ripple simulation), and
+    // tells us how deep the water at our feet is.
+    m_wade = &addComponent<ve::WaterDisturber>();
+    m_wade->radius = 0.2f; // (the legs: narrow, so the ripples are small)
+    m_wade->depthMarks = {0.45f, 1.1f}; // knee deep, waist deep
     addComponent<ve::Interactor>().action = "Use";   // looks for ve::Interactables (trees, bushes, sunstones)
 }
 
@@ -216,6 +222,10 @@ void Player::throwRock()
     body.friction = 0.8f;
     body.continuousCollision = true; // fast + small: don't tunnel through things
     body.setLinearVelocity(dir * throwSpeed + m_controller->velocity());
+    // A splash where it lands in water (the disturber's entry, scaled by how fast it falls).
+    auto& splash = rock.addComponent<ve::WaterDisturber>();
+    splash.radius = 0.3f;
+    splash.strength = 2.0f;
 
     // Keep the world tidy: only the most recent rocks stay.
     m_thrown.push_back(&rock);
@@ -328,7 +338,9 @@ void Player::fixedUpdate(float)
     if (glm::length(wish) > 1.0f) wish = glm::normalize(wish);
     const glm::vec3 feet = transform().position();
     const ve::Terrain* terrain = ve::Terrain::find(scene());
-    const bool wading = terrain && terrain->height(feet.x, feet.z) < terrain->waterLevel - 0.3f;
+    // Water slows us down, more the deeper it is (knee deep: 3/4, waist deep: under half).
+    const float wadeDepth = m_wade && m_wade->inWater() ? std::max(m_wade->depth(), 0.0f) : 0.0f;
+    const bool wading = wadeDepth > 0.0f || (terrain && terrain->height(feet.x, feet.z) < terrain->waterLevel - 0.3f);
     const float dt = time().fixedDeltaTime;
     m_sprinting = in.actionDown("Sprint") && !m_exhausted && glm::length(wish) > 0.1f && m_controller->grounded();
     if (m_sprinting) {
@@ -337,7 +349,7 @@ void Player::fixedUpdate(float)
         if (stamina <= 0.0f) m_exhausted = true;
     }
     float speed = m_sprinting ? sprintSpeed : walkSpeed;
-    if (wading) speed *= 0.5f;
+    if (wading) speed *= wadeDepth > 0.0f ? 1.0f - 0.6f * std::min(wadeDepth / 1.1f, 1.0f) : 0.5f;
 
     // Smooth the horizontal velocity: snappy on the ground, floaty in the air.
     const float accel = m_controller->grounded() ? 12.0f : 2.0f;

@@ -119,7 +119,12 @@ Load with `ve::SceneSerializer::load(scene, "scenes/x.json")`.
 **Create > Spline** makes a short spline in front of the camera and starts
 point editing: a plain Spline, or a preset with what follows it (Fence,
 Powerline: `SplineInstancer`; Road, Two-track, Path: `TerrainSpline`; each with a
-vegetation corridor; docs/06-world.md "Splines"). Select any object with a `Spline` component; its curve is drawn
+vegetation corridor; docs/06-world.md "Splines"). **Create > Water** does the
+same for rivers (River, Stream: drawn from source to mouth) and lakes (Lake,
+Pond, Swamp: a closed shoreline at the object's height), each with its own
+widths, depths, colours and clearing, and the bank / bed biomes when the
+terrain has one of the usual names (Riverbank, Mud, Swamp, Rocky, Reeds...).
+See "Rivers and lakes" below. Select any object with a `Spline` component; its curve is drawn
 in the viewport. Press **Tab** (or the inspector's **Edit points**) to edit:
 
 | Input | Does |
@@ -127,15 +132,43 @@ in the viewport. Press **Tab** (or the inspector's **Edit points**) to edit:
 | Click a point | select it; drag to move it along the ground |
 | Shift + drag | move the point up / down |
 | Ctrl + click | add a point: on the curve it is inserted there, else after the selected point (or at the end) |
+| Alt + click | add / remove a point to the selection: width and channel edits in the inspector apply to every selected point (**Select all** selects them all) |
 | Delete | remove the selected point (not the object) |
 | Esc / Tab | stop editing (the move gizmo is back: it moves the whole spline) |
 
 "Snap to ground" puts dragged and added points on the terrain or on colliders
 (whichever the mouse ray meets first); off, they move in the horizontal plane
 at their height. The inspector shows the selected point's local position and
-width (systems on the spline use it: a road narrowing), plus **Reverse** and
+width (systems on the spline use it: a road narrowing) and the spline's
+named channels (a river's depth, bank, noise, speed and lock factors), plus **Reverse** and
 **Drop all to ground**. Every change is one undo step. The yellow tick at the
 start shows the direction of travel.
+
+### Rivers and lakes
+docs/11-rivers.md, section 10. A selected river draws its wet edge as the
+terrain has it (with its edge noise, at the water's height), the mesh's
+overlap past it (dim), where its banks end (cyan), flow arrows every 20 m
+(longer where faster), its rapids in white and a ring at each end that
+joins other water (white: joined by snapping; pale: found by position).
+While editing points, every other river and lake shows thinly.
+
+- **Joining.** Drag a river's last point onto another river (within its
+  water, plus ~14 pixels) or into a lake: it snaps onto the other river's
+  centre line and the river's `joinsInto` is set (the first point:
+  `branchesFrom`, a fork or delta arm). The inspector's **Joins** shows them
+  (**Unjoin** clears one); dragging the end away from the water clears it
+  too. A river with no join set still joins whatever water its end is in.
+- **Channels.** The point inspector shows a river's channels with their
+  ranges and tooltips and what they come to (`= 1.2 m`); `lock` is a
+  checkbox (hold the water at the point's height).
+- **Profile...** (river inspector) opens the **River profile** window: the
+  river unrolled from source to mouth with the ground under its centre line
+  before carving (brown), the bed, the water (blue; rapids white), deep cuts
+  (red) and locks (diamonds). Drag a lock up or down to move its point (one
+  undo step); double-click to select the nearest point. Warnings list deep
+  cuts through a rise and locks the solve couldn't hold.
+- **F1 > Water**: chunks and triangles drawn at each level, bodies and
+  sectors with water, the profile solve and mesh build times.
 
 ### Big worlds (sector files)
 A level whose WorldStreamer has a `sectorFolder` keeps its streamed objects

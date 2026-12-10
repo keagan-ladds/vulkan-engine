@@ -60,7 +60,8 @@ void Renderer::init(Window& window, const RendererSettings& settings, bool valid
     m_settings = settings;
     m_shaderDirs = std::move(shaderDirectories);
 
-    m_device.init(window, validation);
+    m_device.init(window, validation, Dlss::requiredExtensions()); // (nothing without the DLSS SDK)
+    m_dlss = std::make_unique<Dlss>();
     m_samplers.init(m_device);
     m_bindless.init(m_device);
     m_swapchain.create(m_device, window.drawableSize(), m_settings.vsync);
@@ -106,6 +107,9 @@ void Renderer::init(Window& window, const RendererSettings& settings, bool valid
                           {m_skinning->matrixBuffer(slot), 0, VK_WHOLE_SIZE},
                           {m_skinning->outputBuffer(), 0, VK_WHOLE_SIZE}});
     }
+    m_rayTracing = std::make_unique<RayTracingSystem>();
+    m_rayTracing->init(*this);
+    for (uint32_t slot = 0; slot < Device::kFramesInFlight; ++slot) m_rayTracing->writeDescriptors(m_slots[slot].set, slot);
     createDefaultPasses();
     m_hotReload = std::make_unique<ShaderHotReload>(m_shaderDirs);
     m_hotReload->onCompile = [this](const std::string& name, bool started, bool ok, float ms, const std::string& output) {
@@ -121,6 +125,7 @@ void Renderer::shutdown()
     if (!m_initialized) return;
     finishPipelineJobs(true); // (jobs use the device)
     m_device.waitIdle();
+    if (m_dlss) m_dlss->shutdown();
 
     // Release everything that defers its destruction through the device first.
     // Freed bindless slots normally get re-pointed at the white texture; it is
@@ -131,6 +136,7 @@ void Renderer::shutdown()
     m_decals.clear();        // (their textures)
     if (m_instances) m_instances->shutdown();
     if (m_skinning) m_skinning->shutdown();
+    if (m_rayTracing) m_rayTracing->shutdown();
     m_fallbackMaterial.reset();
     m_builtinShaders = {};
     m_white.reset();
@@ -168,7 +174,7 @@ void Renderer::createGlobalLayout()
     VkDevice dev = m_device.handle();
 
     // set 0: per-frame data shared by every shader (see ve.glsl).
-    VkDescriptorSetLayoutBinding b[15]{};
+    VkDescriptorSetLayoutBinding b[17]{};
     b[0] = {0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_ALL, nullptr};
     b[1] = {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_ALL, nullptr};
     b[2] = {2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_ALL, nullptr};
@@ -180,20 +186,27 @@ void Renderer::createGlobalLayout()
     for (uint32_t i = 10; i < 14; ++i) b[i] = {i, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_ALL, nullptr};
     // Decals (DecalBuffer).
     b[14] = {14, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_ALL, nullptr};
+    // Hardware ray tracing (RayTracingSystem, ve_raytracing.glsl): the scene's
+    // TLAS and its geometry records. Only on GPUs that support it (the
+    // descriptor type needs the extension); other shaders never declare them.
+    const bool rt = m_device.features().rayTracing;
+    b[15] = {15, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1, VK_SHADER_STAGE_ALL, nullptr};
+    b[16] = {16, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_ALL, nullptr};
     VkDescriptorSetLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-    layoutInfo.bindingCount = 15;
+    layoutInfo.bindingCount = rt ? 17 : 15;
     layoutInfo.pBindings = b;
     VK_CHECK(vkCreateDescriptorSetLayout(dev, &layoutInfo, nullptr, &m_globalSetLayout));
 
     const uint32_t n = Device::kFramesInFlight;
-    VkDescriptorPoolSize sizes[3] = {
+    VkDescriptorPoolSize sizes[4] = {
         {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, n},
-        {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 12 * n},
+        {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 13 * n},
         {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2 * n},
+        {VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, n},
     };
     VkDescriptorPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     poolInfo.maxSets = n;
-    poolInfo.poolSizeCount = 3;
+    poolInfo.poolSizeCount = rt ? 4 : 3;
     poolInfo.pPoolSizes = sizes;
     VK_CHECK(vkCreateDescriptorPool(dev, &poolInfo, nullptr, &m_globalPool));
 
@@ -318,6 +331,18 @@ std::shared_ptr<InstanceGroup> Renderer::createInstanceGroup(InstanceGroupDesc d
     return m_instances->createGroup(std::move(desc), capacity);
 }
 
+uint32_t Renderer::instanceRoom() const
+{
+    return m_instances->largestFreeRun();
+}
+
+uint32_t Renderer::reclaimInstanceRoom()
+{
+    m_device.waitIdle();
+    m_device.flushDeletions();
+    return m_instances->largestFreeRun();
+}
+
 void Renderer::createDefaults()
 {
     m_white = Texture::solid(*this, 255, 255, 255, 255, true, "white");
@@ -345,6 +370,13 @@ void Renderer::createDefaults()
     transparent.queue = RenderQueue::Transparent;
     m_builtinShaders[size_t(BuiltinShader::StandardTransparent)] = createShader(transparent);
 
+    // Blended onto the ground, with the opaque scene (StandardMaterial::Mode::Ground).
+    ShaderDesc ground = transparent;
+    ground.name = "StandardGround";
+    ground.queue = RenderQueue::Ground;
+    ground.rayTracing = RayTracedSurface::None;
+    m_builtinShaders[size_t(BuiltinShader::StandardGround)] = createShader(ground);
+
     ShaderDesc unlit = standard;
     unlit.name = "Unlit";
     unlit.fragment = "unlit.frag";
@@ -359,6 +391,8 @@ void Renderer::createDefaults()
     impostor.shadowFragment = "impostor_shadow.frag";
     impostor.cull = CullMode::None;
     impostor.queue = RenderQueue::AlphaTest;
+    // Rays see the tree's real mesh (another LOD), never the billboard.
+    impostor.rayTracing = RayTracedSurface::None;
     m_builtinShaders[size_t(BuiltinShader::Impostor)] = createShader(impostor);
 
     m_fallbackMaterial = createStandardMaterial();
@@ -369,12 +403,14 @@ void Renderer::createDefaultPasses()
 {
     m_graph->addPass<SkinningPass>();
     m_graph->addPass<InstanceCullPass>();
+    m_graph->addPass<RayTracingPass>();
     m_graph->addPass<ShadowPass>();
     m_graph->addPass<OpaquePass>();
     m_graph->addPass<TransparentPass>();
     m_graph->addPass<HiZPass>();
     m_graph->addPass<VelocityPass>();
     m_taaPass = &m_graph->addPass<TemporalAAPass>();
+    m_graph->addPass<UpscalePass>();
     m_graph->addPass<CompositePass>();
     m_graph->addPass<DebugLinePass>(); // ve::debug lines over the finished image
 }
@@ -557,6 +593,14 @@ glm::vec4 Renderer::globalParam(uint32_t index) const
 
 std::filesystem::path Renderer::findShader(const std::string& name) const
 {
+    // GPUs with ray tracing use a shader's ray-tracing variant where there is
+    // one (`// @ve-ray-tracing` sources: cmake/Shaders.cmake).
+    if (m_device.features().rayTracing) {
+        for (const auto& dir : m_shaderDirs) {
+            auto p = dir / (name + ".rt.spv");
+            if (vfs::exists(p)) return p;
+        }
+    }
     for (const auto& dir : m_shaderDirs) {
         auto p = dir / (name + ".spv");
         if (vfs::exists(p)) return p; // (disk, or a packaged game's archive)
@@ -589,8 +633,8 @@ VkPipeline Renderer::buildMeshPipeline(const ShaderDesc& desc, PassKind kind)
             .cull(desc.cull)
             .polygonMode(wire ? VK_POLYGON_MODE_LINE : VK_POLYGON_MODE_FILL)
             .colorAttachment(kSceneColorFormat, desc.blend)
-            // Opaque shaders also write the thin G-buffer; transparent ones leave it alone.
-            .colorAttachment(kSceneNormalFormat, BlendMode::Opaque, desc.queue < RenderQueue::Transparent)
+            // Opaque shaders also write the thin G-buffer; blended ones leave it alone.
+            .colorAttachment(kSceneNormalFormat, BlendMode::Opaque, desc.queue < RenderQueue::Transparent && desc.blend == BlendMode::Opaque)
             .depthAttachment(kDepthFormat)
             .depthTest(desc.depthTest, desc.depthWrite, VK_COMPARE_OP_GREATER_OR_EQUAL);
     } else {
@@ -659,8 +703,12 @@ void Renderer::destroyPipeline(PipelineHandle& h)
     h = PipelineHandle{};
 }
 
-void Renderer::reloadShaders(const std::vector<std::string>& names)
+void Renderer::reloadShaders(const std::vector<std::string>& changed)
 {
+    // A ray-tracing variant ("standard.frag.rt") stands for its shader.
+    std::vector<std::string> names = changed;
+    for (const std::string& n : changed)
+        if (n.size() > 3 && n.compare(n.size() - 3, 3, ".rt") == 0) names.push_back(n.substr(0, n.size() - 3));
     auto has = [&](const std::string& n) { return !n.empty() && std::find(names.begin(), names.end(), n) != names.end(); };
     uint32_t rebuilt = 0;
     for (RawPipeline& raw : m_rawPipelines) {
@@ -884,13 +932,25 @@ void Renderer::drawOpaque(RenderContext& ctx)
 // Frame
 // -----------------------------------------------------------------------------
 
-VkExtent2D Renderer::renderExtent() const
+VkExtent2D Renderer::outputExtent() const
 {
     if (m_capture.photoRendering()) {
         const Image& photo = m_capture.photoTarget();
         return {photo.extent.width, photo.extent.height};
     }
     return m_swapchain.extent();
+}
+
+VkExtent2D Renderer::renderExtent() const
+{
+    return m_graph->renderExtent();
+}
+
+bool Renderer::temporalAAActive() const
+{
+    if (!m_taaPass || !m_taaPass->enabled) return false;
+    return m_activeUpscaler == ActiveUpscaler::Temporal ||
+           (m_settings.temporalAA && m_activeUpscaler != ActiveUpscaler::Dlss);
 }
 
 bool Renderer::render(Scene& scene, const Time& time)
@@ -969,6 +1029,7 @@ void Renderer::prepareFrame(Scene& scene, const Time& time, FrameSlot& slot, uin
     m_frame.deltaTime = time.deltaTime;
     m_frame.time = time.time;
     m_frame.frameNumber = m_frameNumber;
+    updateUpscaling(photo);
     updateJitter(photo);
     m_graph->maxStage = photo ? int(RenderStage::Overlay) : (1 << 30);
     m_graph->loadingFrame = m_loadingFrames;
@@ -983,13 +1044,70 @@ void Renderer::prepareFrame(Scene& scene, const Time& time, FrameSlot& slot, uin
         m_instances->prepare(slotIndex, m_frame); // also assigns ShadowView::cullView
     }
     {
+        VE_PROFILE("Ray tracing");
+        // (The pass that builds the structures must run this frame, or nothing may trace.)
+        const auto* rtPass = m_graph->findPass<RayTracingPass>();
+        m_rayTracing->prepare(m_frame, slotIndex, rtPass && rtPass->enabled); // also sets m_frame.globals.rayTracing
+        if (m_rayTracing->needsDescriptorWrite(slotIndex)) m_rayTracing->writeDescriptors(slot.set, slotIndex);
+        m_instances->setRayTracedShadows(rayTracedShadowsActive());
+    }
+    {
         VE_PROFILE("Pass prepare");
         m_graph->prepare(m_frame);
     }
     uploadFrameData(slot, slotIndex);
 }
 
-// Sub-pixel camera offset: photo samples, or TAA's 8 positions.
+// Picks this frame's upscaler (RendererSettings::upscaler; none in photos, the
+// Temporal fallback where DLSS is unavailable) and the render size, and resizes
+// the graph's scene textures when it changed.
+void Renderer::updateUpscaling(bool photo)
+{
+    const VkExtent2D out = outputExtent();
+    auto scaled = [&](float scale) {
+        scale = std::clamp(scale, 0.33f, 1.0f);
+        return VkExtent2D{std::max(1u, uint32_t(std::lround(float(out.width) * scale))),
+                          std::max(1u, uint32_t(std::lround(float(out.height) * scale)))};
+    };
+    ActiveUpscaler mode = ActiveUpscaler::None;
+    VkExtent2D render = out;
+    if (!photo && m_settings.upscaler == Upscaler::Temporal) {
+        mode = ActiveUpscaler::Temporal;
+        render = scaled(m_settings.renderScale);
+    } else if (!photo && m_settings.upscaler == Upscaler::Dlss) {
+        if (!m_dlssTried) { // NGX starts on first use
+            m_dlssTried = true;
+            if (!m_dlss->init(m_device, m_settings.dlssProjectId, executableDirectory()))
+                log::warn("Renderer: {}; upscaling with temporal AA instead", m_dlss->status());
+        }
+        if (m_dlss->available()) {
+            mode = ActiveUpscaler::Dlss;
+            render = m_dlss->renderExtent(out, m_settings.dlssQuality);
+        } else {
+            mode = ActiveUpscaler::Temporal;
+            render = scaled(Dlss::defaultScale(m_settings.dlssQuality));
+        }
+    }
+    const bool upscaling = mode == ActiveUpscaler::Dlss || render.width != out.width || render.height != out.height;
+    if (upscaling && m_postColor == kNoTexture) {
+        m_postColor = m_graph->createTexture("PostColor", {.format = kSceneColorFormat, .outputSized = true, .storage = true});
+        m_postDepth = m_graph->createTexture("PostDepth", {.format = kDepthFormat, .outputSized = true,
+                                                           .sampler = SamplerType::NearestClamp});
+    }
+    const VkExtent2D curRender = m_graph->renderExtent(), curOut = m_graph->screenExtent();
+    if (curRender.width != render.width || curRender.height != render.height || curOut.width != out.width ||
+        curOut.height != out.height) {
+        m_device.waitIdle();
+        m_graph->resize(out, render);
+    }
+    m_activeUpscaler = mode;
+    m_upscaling = upscaling;
+    // Textures as sharp as at the output size (rendering smaller would pick blurrier mips).
+    m_textureLodBias = render.width < out.width ? std::log2(float(render.width) / float(out.width)) : 0.0f;
+}
+
+// Sub-pixel camera offset: photo samples, or TAA's / DLSS's Halton positions
+// (8 per output pixel's worth of render pixels: more while upscaling).
 void Renderer::updateJitter(bool photo)
 {
     // Halton (2, 3): evenly spread sub-pixel offsets for any sample count.
@@ -1004,8 +1122,11 @@ void Renderer::updateJitter(bool photo)
     m_jitter = glm::vec2(0.0f);
     if (const uint32_t sample = photo ? m_capture.photoSample() : 0; sample > 0) { // 0 = photo warm-up
         m_jitter = glm::vec2(halton(sample, 2), halton(sample, 3)) - 0.5f;
-    } else if (m_settings.temporalAA && m_taaPass->enabled) { // no jitter without the resolve
-        const uint32_t k = m_frameNumber % 8u + 1u; // 8 positions
+    } else if (temporalAAActive() || m_activeUpscaler == ActiveUpscaler::Dlss) { // no jitter without the resolve
+        const VkExtent2D out = outputExtent(), render = renderExtent();
+        const float ratio = float(out.width) / float(std::max(1u, render.width));
+        const uint32_t phases = std::clamp(uint32_t(std::lround(8.0f * ratio * ratio)), 8u, 128u);
+        const uint32_t k = uint32_t(m_frameNumber % phases) + 1u;
         m_jitter = glm::vec2(halton(k, 2), halton(k, 3)) - 0.5f;
     }
 }
@@ -1016,6 +1137,7 @@ void Renderer::gatherScene(Scene& scene)
 {
     SceneGatherer::Inputs in;
     in.extent = renderExtent();
+    in.outputExtent = outputExtent();
     in.jitter = m_jitter;
     in.skinning = m_skinning.get();
     in.fallbackMaterial = m_fallbackMaterial.get();
@@ -1024,6 +1146,10 @@ void Renderer::gatherScene(Scene& scene)
     in.statics = &m_staticBatcher;
     in.decals = &m_decals;
     in.parallel = parallelRecording();
+    // (As RayTracingSystem::prepare will decide later this frame.)
+    const auto* rtPass = m_graph->findPass<RayTracingPass>();
+    in.rayTracedShadows = m_rayTracing && m_rayTracing->supported() && m_settings.rayTracing && m_settings.rayTracedShadows &&
+                          rtPass && rtPass->enabled;
     const uint32_t pointLights = m_sceneGatherer.gather(scene, in, m_frame);
     m_lightClusterer.build(m_frame.camera, *m_lights, pointLights, m_settings.clusteredLights);
     m_lightClusterer.buildDecals(m_frame.camera, *m_decalBuffer, m_frame.decalBoxes);
@@ -1045,7 +1171,9 @@ void Renderer::fillGlobals(const Time& time)
     g.prevViewProj = m_frameNumber == 0 ? cam.viewProjNoJitter : m_prevViewProj;
     // How far the image moved: adding j to proj[2] moves NDC by -j * proj[2][3]
     // (= -j, as clip.w = -z), so content shifts by minus the jitter.
-    g.jitter = glm::vec4(-m_jitter.x / float(ext.width), -m_jitter.y / float(ext.height), 0.0f, 0.0f);
+    g.jitter = glm::vec4(-m_jitter.x / float(ext.width), -m_jitter.y / float(ext.height), m_textureLodBias, 0.0f);
+    const VkExtent2D out = outputExtent();
+    g.outputSize = glm::vec4(float(out.width), float(out.height), 1.0f / float(out.width), 1.0f / float(out.height));
     g.cameraPosition = glm::vec4(cam.position, cam.nearPlane);
     g.cameraForward = glm::vec4(cam.forward, cam.farPlane);
     g.screenSize = glm::vec4(float(ext.width), float(ext.height), 1.0f / float(ext.width), 1.0f / float(ext.height));

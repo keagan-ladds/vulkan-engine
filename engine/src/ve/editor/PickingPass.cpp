@@ -26,9 +26,10 @@ PickingPass::~PickingPass()
 void PickingPass::setup(RenderGraph& g)
 {
     m_ids = g.createTexture("PickIds", {.format = VK_FORMAT_R32_SFLOAT,
+                                        .outputSized = true, // picked with window coordinates
                                         .extraUsage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
                                         .sampler = SamplerType::NearestClamp});
-    m_depth = g.createTexture("PickDepth", {.format = Renderer::kDepthFormat, .sampler = SamplerType::NearestClamp});
+    m_depth = g.createTexture("PickDepth", {.format = Renderer::kDepthFormat, .outputSized = true, .sampler = SamplerType::NearestClamp});
 
     Renderer& r = renderer();
     const auto binding = Vertex::binding();

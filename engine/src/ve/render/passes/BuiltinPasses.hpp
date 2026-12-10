@@ -9,7 +9,9 @@
 //   OpaquePass       Opaque      clears SceneColor/SceneDepth, draws opaque + alpha-test queues
 //   TransparentPass  Transparent draws the transparent queue back to front
 //   VelocityPass     AfterOpaque motion vectors of moving objects (for TAA)
-//   TemporalAAPass   PostProcess temporal anti-aliasing (RendererSettings::temporalAA), before other post effects
+//   TemporalAAPass   PostProcess temporal anti-aliasing (RendererSettings::temporalAA), before other post effects;
+//                                also the Temporal upscaler (scene at render size -> PostColor at output size)
+//   UpscalePass      PostProcess DLSS (-> PostColor), output-sized depth for overlays, fallback blit
 //   CompositePass    Composite   exposure + tonemapping + simple grading -> Backbuffer
 //
 // Effects (sky, fog, bloom, particles) live in the optional ve_effects module
@@ -34,6 +36,18 @@ class InstanceCullPass : public RenderPass {
 public:
     InstanceCullPass() : RenderPass("Instance culling", RenderStage::Shadow, -100) { runsWhileLoading = true; } ///< instance uploads
     void declare(PassBuilder& builder) override; ///< last frame's depth pyramid, if occlusion culling
+    void execute(RenderContext& ctx) override;
+    void onGui() override;
+};
+
+/// Hardware ray tracing: builds this frame's acceleration structures
+/// (RayTracingSystem::record) after skinning and instance culling, before
+/// anything traces rays. Does nothing on GPUs without ray tracing; disabling
+/// it turns ray tracing off (every effect falls back to its rasterised path).
+class RayTracingPass : public RenderPass {
+public:
+    RayTracingPass() : RenderPass("Ray tracing", RenderStage::Shadow, -50) { runsWhileLoading = true; } ///< (loading screens build BLASes without a budget)
+    void declare(PassBuilder&) override {}
     void execute(RenderContext& ctx) override;
     void onGui() override;
 };
@@ -120,7 +134,7 @@ private:
 /// last frame minus where it is now, in UV), where it is the visible surface.
 /// Everything else keeps the cleared value (> 10 = "not moving"), for which
 /// TAA derives the motion from depth and the camera. Vertex animation (wind,
-/// skinning) isn't included. Only runs with TAA.
+/// skinning) isn't included. Only runs with TAA or DLSS.
 class VelocityPass : public RenderPass {
 public:
     VelocityPass() : RenderPass("Motion vectors", RenderStage::AfterOpaque, -1000) {}
@@ -139,7 +153,10 @@ private:
 /// Temporal anti-aliasing: blends the (jittered) frame into a history
 /// reprojected with the camera motion (from depth), clipped to the current
 /// 3x3 neighbourhood so moving objects don't leave trails. Only runs while
-/// RendererSettings::temporalAA is on (which also jitters the camera).
+/// Renderer::temporalAAActive() (RendererSettings::temporalAA or the Temporal
+/// upscaler; it also jitters the camera). While upscaling, the history is at
+/// the output size and each output pixel weighs the render pixels around it
+/// by distance: the result goes to PostColor instead of back into SceneColor.
 class TemporalAAPass : public RenderPass {
 public:
     TemporalAAPass() : RenderPass("Temporal AA", RenderStage::PostProcess, -100) {}
@@ -155,9 +172,36 @@ private:
     TextureId m_history[2] = {kNoTexture, kNoTexture};
     PipelineHandle m_pipeline;
     uint32_t m_frame = 0;
-    VkExtent3D m_extent{};
+    VkExtent3D m_extent{};     ///< history size of the last resolve
+    VkExtent2D m_renderSize{}; ///< scene size of the last resolve
     uint64_t m_lastFrame = 0; ///< frame number of the last resolve (history is stale after a gap)
     bool m_active = false;
+};
+
+/// While Renderer::upscaling(): resamples SceneDepth into the output-sized
+/// PostDepth (Renderer::outputDepth(), for debug lines over the output) and,
+/// for Renderer::ActiveUpscaler::Dlss, fills motion vectors for every pixel
+/// (VelocityPass's, else camera motion from depth) and has DLSS write PostColor.
+/// If nothing else wrote PostColor (TAA disabled, DLSS failed), it is a
+/// bilinear blit of SceneColor. Its F1 section holds the upscaler settings.
+class UpscalePass : public RenderPass {
+public:
+    UpscalePass() : RenderPass("Upscaling", RenderStage::PostProcess, -90) {}
+    ~UpscalePass() override;
+    void setup(RenderGraph& graph) override;
+    void prepare(FrameData& frame) override;
+    void declare(PassBuilder& builder) override;
+    void execute(RenderContext& ctx) override;
+    void onGui() override;
+
+private:
+    enum class Mode { Off, DepthOnly, Dlss, Blit };
+    void blit(RenderContext& ctx); ///< SceneColor -> PostColor (bilinear)
+    Mode m_mode = Mode::Off;
+    TextureId m_motion = kNoTexture;  ///< DLSS motion vectors (render size; created on first use)
+    PipelineHandle m_motionPipeline;  ///< dlss_motion.frag
+    VkPipeline m_depthPipeline = VK_NULL_HANDLE; ///< depth_resample.frag (writes depth only)
+    uint64_t m_lastDlssFrame = ~0ull;
 };
 
 /// HDR -> display. Settings are public so games can drive them (e.g. dim at night).

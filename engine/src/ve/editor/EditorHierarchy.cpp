@@ -13,6 +13,7 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cctype>
 #include <cstring>
 #include <filesystem>
@@ -280,6 +281,102 @@ void Editor::drawCreateMenu()
                      Json::array({{{"type", "FoliageExclusion"},
                                    {"fields", {{"spline", true}, {"width", 3.0f}, {"falloff", 1.0f}, {"foliage", true}, {"grass", true}}}}}),
                      10.0f);
+            }
+            ImGui::EndMenu();
+        }
+        if (ImGui::BeginMenu("Water")) {
+            // Rivers (drawn from source to mouth) and lakes (a closed shoreline at the
+            // object's height); docs/11-rivers.md. Ctrl+click adds points.
+            // Each preset fills in its shape, its look and what it paints; the
+            // biomes only if the scene's terrain has one of the names.
+            auto has = [&](std::initializer_list<const char*> names, bool sub) -> std::string {
+                if (Terrain* t = Terrain::find(m_engine->scene()))
+                    for (const char* n : names) {
+                        if (!sub && std::any_of(t->biomes.begin(), t->biomes.end(), [&](const TerrainBiome& b) { return b.name == n; })) return n;
+                        if (sub && std::any_of(t->subBiomes.begin(), t->subBiomes.end(), [&](const TerrainSubBiome& b) { return b.name == n; })) return n;
+                    }
+                return {};
+            };
+            auto colors = [](Json& f, glm::vec3 deep, glm::vec3 shallow) {
+                f["deepColor"] = {deep.x, deep.y, deep.z, 1.0f};
+                f["shallowColor"] = {shallow.x, shallow.y, shallow.z, 1.0f};
+            };
+            auto river = [&](const char* name, Json fields, float halfLength) {
+                const glm::vec3 p = placementPoint(*m_engine, view);
+                // Three points with a gentle bend (source first: the river flows along +x).
+                Json comps = Json::array({{{"type", "Spline"},
+                                           {"fields", {{"points", Json::array({{-halfLength, 0.0f, 0.0f, 1.0f},
+                                                                               {0.0f, 0.0f, halfLength * 0.3f, 1.0f},
+                                                                               {halfLength, 0.0f, 0.0f, 1.0f}})}}}}});
+                Json j{{"type", "River"}, {"name", name}, {"position", {p.x, p.y, p.z}}, {"components", comps}, {"fields", std::move(fields)}};
+                if (GameObject* o = createObject(j, nullptr, std::string("Create ") + name)) {
+                    select(o);
+                    m_splineEdit = true;
+                    m_splinePoint = 2;
+                    m_splineMore.clear();
+                }
+            };
+            auto lake = [&](const char* name, Json fields, float radius) {
+                const glm::vec3 p = placementPoint(*m_engine, view);
+                Json pts = Json::array();
+                for (int i = 0; i < 8; ++i) {
+                    const float a = float(i) / 8.0f * 6.2831853f;
+                    const float r = radius * (i % 2 ? 0.85f : 1.0f); // (a little irregular)
+                    pts.push_back({std::cos(a) * r, 0.0f, std::sin(a) * r, 1.0f});
+                }
+                Json comps = Json::array({{{"type", "Spline"}, {"fields", {{"closed", true}, {"points", std::move(pts)}}}}});
+                Json j{{"type", "Lake"}, {"name", name}, {"position", {p.x, p.y, p.z}}, {"components", comps}, {"fields", std::move(fields)}};
+                if (GameObject* o = createObject(j, nullptr, std::string("Create ") + name)) {
+                    select(o);
+                    m_splineEdit = true;
+                    m_splinePoint = 0;
+                    m_splineMore.clear();
+                }
+            };
+            if (ImGui::MenuItem("River")) {
+                // 14 m wide, 2 m deep, gently wandering banks; mud on the banks, gravel below, reeds along the shore.
+                Json f{{"width", 14.0f}, {"depth", 2.0f}, {"bankFalloff", 8.0f}, {"edgeNoise", 1.5f}, {"edgeNoiseScale", 20.0f},
+                       {"biome", has({"Riverbank", "Mud", "Swamp", "Marsh", "Wetland"}, false)}, {"biomeStrength", 0.6f}, {"biomeFalloff", 6.0f},
+                       {"bedBiome", has({"Rocky", "Gravel", "Stone"}, false)}, {"bedBiomeStrength", 0.6f},
+                       {"bankSubBiome", has({"Riverbank", "Reeds", "Reedbed"}, true)}, {"bankSubBiomeWidth", 6.0f}, {"shoreMargin", 1.5f}};
+                colors(f, {0.04f, 0.08f, 0.06f}, {0.20f, 0.24f, 0.15f});
+                river("River", std::move(f), 40.0f);
+            }
+            if (ImGui::MenuItem("Stream")) {
+                // 3 m wide, half a metre deep, clear and quick over stones: more foam at its rapids.
+                Json f{{"width", 3.0f}, {"depth", 0.5f}, {"bankFalloff", 3.0f}, {"edgeNoise", 0.4f}, {"edgeNoiseScale", 6.0f}, {"smoothing", 30.0f},
+                       {"bedBiome", has({"Rocky", "Gravel", "Stone"}, false)}, {"bedBiomeStrength", 0.8f}, {"shoreMargin", 0.5f},
+                       {"absorption", 2.5f}, {"rapidsFoam", 1.4f}, {"flowScale", 2.0f}, {"flowStrength", 0.6f}};
+                colors(f, {0.05f, 0.10f, 0.09f}, {0.30f, 0.33f, 0.25f});
+                river("Stream", std::move(f), 15.0f);
+            }
+            if (ImGui::MenuItem("Lake")) {
+                // 4 m deep, a 20 m shelf; sand on the shore, reeds round it.
+                Json f{{"depth", 4.0f}, {"shelf", 20.0f}, {"bankFalloff", 8.0f}, {"edgeNoise", 2.0f}, {"edgeNoiseScale", 24.0f},
+                       {"biome", has({"Sand", "Beach", "Riverbank", "Mud"}, false)}, {"biomeStrength", 0.5f}, {"biomeFalloff", 5.0f},
+                       {"bankSubBiome", has({"Riverbank", "Reeds", "Reedbed"}, true)}, {"bankSubBiomeWidth", 5.0f}, {"shoreMargin", 2.0f},
+                       {"rippleStrength", 0.15f}};
+                colors(f, {0.03f, 0.07f, 0.08f}, {0.18f, 0.24f, 0.18f});
+                lake("Lake", std::move(f), 60.0f);
+            }
+            if (ImGui::MenuItem("Pond")) {
+                // A small, shallow, murky pool: a waterhole.
+                Json f{{"depth", 1.2f}, {"shelf", 5.0f}, {"bankFalloff", 3.0f}, {"edgeNoise", 0.6f}, {"edgeNoiseScale", 8.0f},
+                       {"biome", has({"Mud", "Riverbank", "Swamp"}, false)}, {"biomeStrength", 0.7f}, {"biomeFalloff", 3.0f},
+                       {"bankSubBiome", has({"Reeds", "Reedbed", "Riverbank"}, true)}, {"bankSubBiomeWidth", 3.0f}, {"shoreMargin", 0.5f},
+                       {"absorption", 2.0f}, {"rippleStrength", 0.08f}, {"caustics", 0.4f}};
+                colors(f, {0.07f, 0.08f, 0.04f}, {0.25f, 0.24f, 0.14f});
+                lake("Pond", std::move(f), 12.0f);
+            }
+            if (ImGui::MenuItem("Swamp")) {
+                // Shallow water with islands (bed noise breaking the surface), a ragged
+                // shore, swamp biome all round, plants let into the shallows.
+                Json f{{"depth", 0.8f}, {"shelf", 6.0f}, {"bedNoise", 0.7f}, {"bedNoiseScale", 18.0f}, {"edgeNoise", 4.0f}, {"edgeNoiseScale", 25.0f},
+                       {"bankFalloff", 6.0f}, {"biome", has({"Swamp", "Marsh", "Wetland", "Mud"}, false)}, {"biomeStrength", 0.8f},
+                       {"biomeFalloff", 15.0f}, {"bankSubBiome", has({"Riverbank", "Reeds", "Reedbed"}, true)}, {"bankSubBiomeWidth", 8.0f},
+                       {"shoreMargin", -2.0f}, {"absorption", 3.0f}, {"shoreFoam", 0.1f}, {"rippleStrength", 0.05f}, {"caustics", 0.2f}};
+                colors(f, {0.06f, 0.07f, 0.03f}, {0.20f, 0.20f, 0.10f});
+                lake("Swamp", std::move(f), 50.0f);
             }
             ImGui::EndMenu();
         }

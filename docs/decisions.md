@@ -566,3 +566,48 @@ rivers, sparse growth on dry ridges) and they're too expensive to compute
 while streaming; cooking makes them free at runtime. Sector stamps hash the
 global maps around each sector, so a far edit that doesn't change the water
 there leaves it current.
+
+### D42. Hardware ray tracing: ray queries alongside the rasteriser (2026-12)
+**Decision:** ray tracing is an optional layer on the forward rasteriser, not
+a separate renderer. Ray queries (`VK_KHR_ray_query`) from the existing
+fragment shaders, no ray tracing pipelines / shader binding tables. One BLAS
+per mesh, a TLAS per frame in flight rebuilt every frame (instance groups
+expanded on the GPU with their own LOD), materials described for rays by
+`RayTracedSurface`. Used for sun shadows (replacing the cascades for
+everything rays can see), SSGI and SSR (rays instead of depth-buffer
+marching, same accumulation and apply), point and spot light shadows
+(rays to the light's source disc instead of cube maps) and water
+reflections.
+**Alternatives:** full path tracing (far too slow for this content and
+the GPUs it targets); ray tracing pipelines (SBT management for little gain
+when every hit is shaded from the same material layout); refitting the TLAS
+(instances change LOD and visibility every frame anyway, and the build is
+0.1-0.2 ms).
+**Why:** each effect replaces a known weakness (cascade resolution and
+range, missing off-screen GI / reflections) without touching how games write
+materials or scenes, and the rasterised path stays the reference on every
+other GPU. Ray Reconstruction would need DLSS (not on main); the denoiser is
+the existing temporal accumulation and the apply passes' 4x4 filter.
+
+
+### D43. Rivers and lakes: part of the terrain snapshot, drawn by effects (2026-12)
+**Decision:** rivers (`River`, an open Spline) and lakes (`Lake`, a closed
+Spline at its object's height) are terrain overlays like roads: copied into
+every `TerrainData`, carving after brush edits and before roads, painting
+biomes, and answering `water(x, z)` (surface, depth, flow, shore distance) for
+everyone (vegetation, maps, gameplay). A river's surface is computed from the
+smoothed ground along it and never rises downstream; locks, joins and lakes
+pin it. Per-point values (depth, bank falloff, edge noise, speed, lock) are
+named channels on `Spline`. The engine builds the water geometry (flow in
+the vertices), its chunks and LODs; the shaders and the interaction
+simulation (cascaded windows around the camera, sizes and resolution as
+runtime settings) live in effects. Design: docs/11-rivers.md.
+**Alternatives:** a separate water system with its own copy of the shapes
+(two descriptions to keep in step, and terrain workers would need to lock
+it); flow textures painted per river (flow from the spline tangent needs
+none); one simulation window (cascades give the detail where it's seen for
+less memory).
+**Why:** one immutable description means carving, painting, cooking and
+queries can never disagree, and sector stamps cover water for free. Keeping
+the look in effects follows the layering rule, and the engine/game split
+for interaction follows D38: mechanisms in the engine, rules in the game.

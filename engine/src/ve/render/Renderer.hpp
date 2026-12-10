@@ -28,10 +28,12 @@
 #include "ve/gfx/Samplers.hpp"
 #include "ve/gfx/Swapchain.hpp"
 #include "ve/render/Decals.hpp"
+#include "ve/render/Dlss.hpp"
 #include "ve/render/FrameCapture.hpp"
 #include "ve/render/FrameData.hpp"
 #include "ve/render/Instancing.hpp"
 #include "ve/render/LightClusterer.hpp"
+#include "ve/render/RayTracing.hpp"
 #include "ve/render/SceneGatherer.hpp"
 #include "ve/render/ShadowSetup.hpp"
 #include "ve/render/StaticBatcher.hpp"
@@ -110,7 +112,7 @@ struct Environment {
 };
 
 /// The renderer's own shaders (Renderer::builtinShader).
-enum class BuiltinShader { Standard, StandardCutout, StandardTransparent, Unlit, Impostor, Count };
+enum class BuiltinShader { Standard, StandardCutout, StandardTransparent, Unlit, Impostor, StandardGround, Count };
 
 /// Something that draws its own geometry into the directional shadow cascades
 /// (e.g. GrassPass). ShadowPass calls drawShadow() for every directional
@@ -205,6 +207,14 @@ public:
     std::shared_ptr<Material> createMaterial(std::shared_ptr<Shader> shader);
     /// GPU skinning of SkinnedMeshRenderers.
     SkinningSystem& skinning() { return *m_skinning; }
+    /// Hardware ray tracing: the scene's acceleration structures (see RayTracing.hpp).
+    RayTracingSystem& rayTracing() { return *m_rayTracing; }
+    /// Whether directional shadows are ray traced this frame (GPU support,
+    /// RendererSettings::rayTracing and rayTracedShadows).
+    bool rayTracedShadowsActive() const
+    {
+        return m_rayTracing && m_rayTracing->active() && m_settings.rayTracedShadows;
+    }
     /// Loading screens (Engine::beginLoading): frames draw only the UI over a
     /// cleared screen, plus the passes with runsWhileLoading.
     void setLoadingFrames(bool on, const glm::vec4& clearColor = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f))
@@ -218,6 +228,15 @@ public:
     const glm::vec4& loadingClearColor() const { return m_loadingClear; }
     /// Thousands of copies of a mesh, culled and drawn on the GPU (see Instancing.hpp).
     std::shared_ptr<InstanceGroup> createInstanceGroup(InstanceGroupDesc desc, uint32_t capacity);
+    /// The biggest capacity createInstanceGroup can give a group now
+    /// (instances; it throws beyond this). Systems that size their groups
+    /// themselves (foliage) shrink to fit instead of failing.
+    uint32_t instanceRoom() const;
+    /// instanceRoom() after giving back the space of groups destroyed in the
+    /// last frames (their release waits for the GPU: replacing big groups
+    /// briefly needs room for both). Waits for the GPU to go idle: call it
+    /// only between frames, when instanceRoom() is short.
+    uint32_t reclaimInstanceRoom();
     /// The GPU instancing system (instance groups, culling).
     InstanceSystem& instances() { return *m_instances; }
     /// Static MeshRenderers batched into instance groups (RendererSettings::staticBatching).
@@ -352,8 +371,37 @@ public:
     /// Progress of the photo capture (0..1).
     float photoCaptureProgress() const { return m_capture.photoProgress(); }
     const std::string& lastPhotoPath() const { return m_capture.lastPhotoPath(); } ///< empty until one was written
-    /// The size the scene is rendered at (the window, or a photo being captured).
+    /// The output size: the window, or a photo being captured. Post-processing,
+    /// the backbuffer and the UI work at it.
+    VkExtent2D outputExtent() const;
+    /// The size the scene is rendered at: outputExtent() scaled down while
+    /// upscaling (RendererSettings::upscaler), otherwise the same.
     VkExtent2D renderExtent() const;
+
+    // --- Upscaling (RendererSettings::upscaler) ---------------------------------------
+    /// What resolves / upscales the scene this frame.
+    enum class ActiveUpscaler {
+        None,     ///< Nothing (temporalAA may still resolve at native size).
+        Temporal, ///< TemporalAAPass, at renderScale (or the DLSS fallback scale).
+        Dlss,     ///< DLSS Super Resolution (UpscalePass).
+    };
+    /// What upscales this frame (RendererSettings::upscaler, after fallbacks:
+    /// photos and an unavailable DLSS change it).
+    ActiveUpscaler activeUpscaler() const { return m_activeUpscaler; }
+    /// Whether post-processing reads a separate output-sized image this frame
+    /// (the scene is rendered smaller, or DLSS writes the result): see postColor().
+    bool upscaling() const { return m_upscaling; }
+    /// Whether temporal AA resolves this frame (RendererSettings::temporalAA, or
+    /// the Temporal upscaler); the camera jitters while it or DLSS runs.
+    bool temporalAAActive() const;
+    /// The HDR scene at the output size for post-processing passes (DOF,
+    /// bloom, grading, composite): PostColor while upscaling(), else SceneColor.
+    TextureId postColor() const { return m_upscaling ? m_postColor : m_sceneColor; }
+    /// Depth matching postColor() for passes drawn over the output (debug
+    /// lines): SceneDepth resampled to the output size while upscaling().
+    TextureId outputDepth() const { return m_upscaling ? m_postDepth : m_sceneDepth; }
+    /// The DLSS wrapper (Dlss::status() says whether it's usable and why not).
+    Dlss& dlss() { return *m_dlss; }
 
     /// Built-in graph textures.
     TextureId sceneColor() const { return m_sceneColor; }
@@ -406,6 +454,7 @@ private:
     void recordFrame(FrameSlot& slot, uint32_t slotIndex, uint32_t imageIndex, bool photo, bool offscreen);
     void submitFrame(FrameSlot& slot, uint32_t imageIndex, bool offscreen);
 
+    void updateUpscaling(bool photo);
     void updateJitter(bool photo);
     void gatherScene(Scene& scene);
     void fillGlobals(const Time& time);
@@ -466,6 +515,7 @@ private:
     MaterialDirtySet m_materialDirty;             ///< changed slots not yet in every frame slot's buffer
 
     std::unique_ptr<SkinningSystem> m_skinning;
+    std::unique_ptr<RayTracingSystem> m_rayTracing;
     std::unique_ptr<LightBuffer> m_lights; ///< ~110 KB, heap allocated (only the used part is uploaded)
     std::unique_ptr<DecalBuffer> m_decalBuffer; ///< ~210 KB, likewise
     DecalSystem m_decals;
@@ -476,6 +526,13 @@ private:
     LightClusterer m_lightClusterer;
     FrameCapture m_capture;
     TemporalAAPass* m_taaPass = nullptr;  ///< the camera only jitters while it runs
+    std::unique_ptr<Dlss> m_dlss;
+    bool m_dlssTried = false;             ///< NGX init attempted (once, on first use)
+    ActiveUpscaler m_activeUpscaler = ActiveUpscaler::None;
+    bool m_upscaling = false;
+    float m_textureLodBias = 0.0f;        ///< FrameGlobals::jitter.z
+    TextureId m_postColor = kNoTexture;   ///< output-sized HDR (created on the first upscaled frame)
+    TextureId m_postDepth = kNoTexture;   ///< output-sized depth (likewise)
     FrameData m_frame;
     glm::mat4 m_prevViewProj{1.0f};
     float m_gpuFrameMs = 0.0f;

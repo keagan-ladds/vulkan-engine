@@ -12,7 +12,7 @@ layout(location = 0) out vec4 outColor;
 void main()
 {
     // Nearest depth of the 2x2 footprint keeps silhouettes on the foreground side.
-    vec2 o = 0.5 * frame.screenSize.zw;
+    vec2 o = 0.5 * frame.outputSize.zw;
     float d = min(min(dofDepth(inUV + vec2(-o.x, -o.y)), dofDepth(inUV + vec2(o.x, -o.y))),
                   min(dofDepth(inUV + vec2(-o.x, o.y)), dofDepth(inUV + vec2(o.x, o.y))));
     outColor = vec4(veSampleLod(pc.colorTex, inUV, 0.0).rgb, d);

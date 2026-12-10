@@ -21,6 +21,7 @@
 #include "Multiplayer.hpp"
 #include "Pickups.hpp"
 #include "Props.hpp"
+#include "RiverLife.hpp"
 #include "SavannaLayout.hpp"
 #include "Stress.hpp"
 #include "StreamTest.hpp"
@@ -31,6 +32,7 @@
 #include <ve/editor/Editor.hpp>
 #include <ve/assets/AssetManager.hpp>
 #include <ve/world/Terrain.hpp>
+#include <ve/world/WaterSurface.hpp>
 #include <ve/world/Vegetation.hpp>
 #include <ve/world/WorldStreamer.hpp>
 
@@ -241,6 +243,16 @@ private:
 // flies the photo camera to a few views spread over the terrain, waits at each
 // until the terrain and foliage around it have streamed in, saves a screenshot
 // and logs what streaming did (cooked vs generated, times), then quits.
+// SAVANNA_HIDE_RIVERS=1 test hook: keeps the WaterSurface (rivers and lakes) inactive.
+class HideRivers : public ve::GameObject {
+public:
+    HideRivers() : GameObject("HideRivers") { runInEditor = true; }
+    void update(float) override
+    {
+        if (auto* ws = scene().findFirst<ve::WaterSurface>(); ws && ws->activeSelf()) ws->setActive(false);
+    }
+};
+
 class WorldTour : public ve::GameObject {
 public:
     WorldTour(vfx::PhotoMode& pm, std::string folder) : GameObject("WorldTour"), m_pm(pm), m_folder(std::move(folder))
@@ -260,8 +272,17 @@ public:
                 scene().forEachActive<ve::Foliage>([](ve::Foliage& f) { f.destroy(); }); // (its system and instances go with it)
             if (hide.find("grass") != std::string::npos)
                 scene().forEachActive<ve::GrassLayer>([](ve::GrassLayer& g) { g.destroy(); });
-            if (hide.find("water") != std::string::npos)
+            if (hide.find("water") != std::string::npos) {
                 if (ve::GameObject* w = scene().find("Water")) w->setActive(false);
+                if (auto* ws = scene().findFirst<ve::WaterSurface>()) ws->setActive(false); // (rivers and lakes)
+            }
+            // SAVANNA_TOUR_WATER=near,far: the rivers' and lakes' level distances
+            // (m; A/B shots of the switch: e.g. 0,100000 = all mid).
+            if (const auto wl = ve::env::get("SAVANNA_TOUR_WATER"))
+                if (auto* ws = scene().findFirst<ve::WaterSurface>()) {
+                    std::sscanf(std::string(*wl).c_str(), "%f,%f", &ws->nearDistance, &ws->farDistance);
+                    ws->markDirty();
+                }
             logStats("after loading");
             // SAVANNA_TOUR_MAPS=1: pictures of the environmental maps over the whole terrain.
             if (ve::env::flag("SAVANNA_TOUR_MAPS")) {
@@ -443,8 +464,14 @@ void buildEffects(ve::Engine& engine)
     // Optional screen-space passes (toggle each in the F1 render-pass list).
     // SAVANNA_SSFX=0 starts with SSGI/SSR off (SAVANNA_SSGI=0 / SAVANNA_SSR=0 for one); SAVANNA_DOF=1 starts with depth of field on.
     const bool ssfx = ve::env::flag("SAVANNA_SSFX", true);
-    r.graph().addPass<vfx::ScreenSpaceGIPass>().enabled = ssfx && ve::env::flag("SAVANNA_SSGI", true);
-    r.graph().addPass<vfx::ScreenSpaceReflectionsPass>().enabled = ssfx && ve::env::flag("SAVANNA_SSR", true);
+    // On ray tracing GPUs both trace hardware rays; SAVANNA_RT_FX=0 keeps them screen space.
+    const bool rtFx = ve::env::flag("SAVANNA_RT_FX", true);
+    auto& ssgi = r.graph().addPass<vfx::ScreenSpaceGIPass>();
+    ssgi.enabled = ssfx && ve::env::flag("SAVANNA_SSGI", true);
+    ssgi.rayTracing = rtFx;
+    auto& ssr = r.graph().addPass<vfx::ScreenSpaceReflectionsPass>();
+    ssr.enabled = ssfx && ve::env::flag("SAVANNA_SSR", true);
+    ssr.rayTracing = rtFx;
     r.graph().addPass<vfx::DepthOfFieldPass>().enabled = ve::env::flag("SAVANNA_DOF");
     // Colour grading + tonemapping (off by default: the composite's plain ACES).
     // Turn it on in F1 > Render passes > Color grading and pick a preset, or SAVANNA_GRADE=1.
@@ -564,6 +591,11 @@ void setUpLevel(ve::Engine& engine, const std::vector<ve::GameObject*>& level)
     scene.spawn<Multiplayer>();     // avatars, the host's world for joiners (Multiplayer.hpp)
     if (const auto nt = ve::env::get("SAVANNA_NETTEST")) scene.spawn<NetTest>(*nt == "host");
     scene.spawn<Regrowth>(); // berry bushes grow back (Harvest.hpp)
+    scene.spawn<DriftingBarrels>(); // barrels floating down the Swamp river (RiverLife.hpp)
+    if (const auto wader = ve::env::get("SAVANNA_WADER")) { // x,z: a disturber walking circles there (RiverLife.hpp)
+        glm::vec2 c(0.0f);
+        if (std::sscanf(std::string(*wader).c_str(), "%f,%f", &c.x, &c.y) == 2) scene.spawn<WakeTest>(c);
+    }
     spawnPickups(scene, terrain, player); // stones and sticks lying around (Pickups.hpp)
     auto& photoMode = scene.spawn<vfx::PhotoMode>(); // F12: free camera, DOF, max-quality screenshots
 
@@ -639,6 +671,13 @@ void setUpLevel(ve::Engine& engine, const std::vector<ve::GameObject*>& level)
         }
     }
     r.settings().temporalAA = ve::env::flag("SAVANNA_TAA", r.settings().temporalAA); // SAVANNA_TAA=0 turns it off
+    // Hardware ray tracing (GPUs that have it): SAVANNA_RT=0 = everything rasterised
+    // (A/B comparisons without restarting the device: VE_RAY_TRACING=0 does that),
+    // SAVANNA_RT_SHADOWS=0 = cascaded sun shadows, SAVANNA_RT_LOD_BIAS=<n>, SAVANNA_SUN_SIZE=<degrees>.
+    r.settings().rayTracing = ve::env::flag("SAVANNA_RT", r.settings().rayTracing);
+    r.settings().rayTracedShadows = ve::env::flag("SAVANNA_RT_SHADOWS", r.settings().rayTracedShadows);
+    r.settings().rayTracingLodBias = static_cast<uint32_t>(ve::env::integer("SAVANNA_RT_LOD_BIAS", int(r.settings().rayTracingLodBias)));
+    if (const auto v = ve::env::get("SAVANNA_SUN_SIZE")) r.settings().sunAngularDiameter = std::stof(std::string(*v));
     if (ve::env::get("SAVANNA_STREAMTEST")) scene.spawn<StreamTest>(); // world streaming (StreamTest.hpp)
     if (ve::env::get("SAVANNA_AUTOTEST")) {
         // SAVANNA_AUTOTEST=<step>: start at that step (e.g. 23 = navigation only).
@@ -668,6 +707,8 @@ void setUpLevel(ve::Engine& engine, const std::vector<ve::GameObject*>& level)
         float x, y, z, yaw, pitch;
         if (std::sscanf(std::string(*f).c_str(), "%f,%f,%f,%f,%f", &x, &y, &z, &yaw, &pitch) == 5) player.setPose({x, y, z}, yaw, pitch);
     }
+    // SAVANNA_HIDE_RIVERS=1: the rivers' and lakes' surfaces aren't drawn (A/B timings).
+    if (ve::env::flag("SAVANNA_HIDE_RIVERS")) scene.spawn<HideRivers>();
 }
 
 

@@ -9,8 +9,44 @@
 #include <glm/glm.hpp>
 
 #include <cstdint>
+#include <string>
 
 namespace ve {
+
+/// How the scene gets from its render resolution to the output (window /
+/// photo) resolution (RendererSettings::upscaler).
+enum class Upscaler : uint8_t {
+    None,     ///< The scene renders at the output size (temporalAA decides about TAA).
+    Temporal, ///< Renders at renderScale; temporal AA upscales (always on in this mode).
+    Dlss,     ///< NVIDIA DLSS Super Resolution at dlssQuality (falls back to Temporal where it's unavailable).
+};
+
+/// DLSS quality modes: how much smaller than the output the scene is rendered.
+enum class DlssQuality : uint8_t {
+    Dlaa,             ///< 1x: anti-aliasing only, no upscaling.
+    Quality,          ///< about 0.67x per axis.
+    Balanced,         ///< about 0.58x per axis.
+    Performance,      ///< 0.5x per axis.
+    UltraPerformance, ///< about 0.33x per axis.
+};
+
+/// The water ripple and foam simulation (docs/11-rivers.md section 9; the
+/// effects module's WaterSimPass runs it, rivers and lakes show it). Nested
+/// square windows ("cascades") around the camera, each twice the size of the
+/// one inside it at the same texel count. Changeable at runtime: a change
+/// re-creates the textures, which start flat.
+struct WaterSimSettings {
+    bool enabled = true;     ///< Off: no simulation (disturbers are still tracked: events, buoyancy).
+    int cascades = 3;        ///< Nested windows (1..4).
+    int resolution = 512;    ///< Texels across each window (64..1024): 512 over 32 m = 6 cm texels.
+    float innerSize = 32.0f; ///< Size of the finest window (m, 4..512); each next one is twice the size.
+    /// How far the windows sit ahead of the camera along its view (fraction
+    /// of each window's size, 0..0.45): more detail where the player looks.
+    float lookAhead = 0.25f;
+    bool foam = true;        ///< Foam that disturbers leave and the flow carries (off: ripples only).
+    int maxDisturbers = 64;  ///< Disturbers fed per frame, nearest the camera first (0..256).
+    bool operator==(const WaterSimSettings&) const = default; ///< Field-wise equality.
+};
 
 /// The renderer's options (EngineConfig::renderer; renderer().settings() at runtime).
 struct RendererSettings {
@@ -85,11 +121,55 @@ struct RendererSettings {
     /// TemporalAAPass blends each frame into a reprojected history. Smooths
     /// edges, foliage cutouts and dithering; moving objects can smear slightly.
     bool temporalAA = false;
+    // --- Upscaling (docs/01-architecture.md, "Upscaling") ---
+    /// Render the scene smaller than the output and upscale it before post-
+    /// processing (bloom, DOF, grading and the UI run at the output size).
+    /// Env: VE_UPSCALER=none|temporal|dlss.
+    Upscaler upscaler = Upscaler::None;
+    /// Upscaler::Temporal: the scene's size per axis as a fraction of the
+    /// output, 0.33..1 (1 = TAA at native resolution). Env: VE_RENDER_SCALE.
+    float renderScale = 0.75f;
+    /// Upscaler::Dlss: the quality mode (sets the render size). Also the
+    /// render scale of the Temporal fallback when DLSS is unavailable.
+    DlssQuality dlssQuality = DlssQuality::Quality;
+    /// Upscaler::Dlss: the DLSS model preset (NGX render preset hint), 0 =
+    /// NVIDIA's default for the quality mode; 10..13 = presets J, K, L, M.
+    uint32_t dlssPreset = 0;
+    /// NGX project id the application registers DLSS under (a GUID-like
+    /// string; NVIDIA hands out one per shipping title). Empty = the engine's.
+    std::string dlssProjectId;
     uint32_t maxInstances = 262144;               ///< total across all groups (64 B each)
     uint32_t maxVisibleInstancesPerView = 1u << 20; ///< sum over batches of group capacity (4 B each, per cull view)
     // --- GPU skinning (SkinnedMeshRenderer) ---
     uint32_t maxSkinnedVertices = 262144; ///< rest + output vertices of all skinned meshes (64 B each, twice)
     uint32_t maxSkinJoints = 8192;        ///< joint matrices per frame (64 B each, per frame in flight)
+    // --- Hardware ray tracing (RayTracingSystem; needs DeviceFeatures::rayTracing) ---
+    /// Keep the scene's acceleration structures up to date every frame so
+    /// shaders can trace rays against it (ray-traced shadows here; RT
+    /// reflections and GI in the effects module). Ignored on GPUs without
+    /// ray tracing (everything falls back to the rasterised techniques).
+    /// Env: VE_RAY_TRACING=0 doesn't even enable it on the device.
+    bool rayTracing = true;
+    /// Directional (sun / moon) shadows traced against the scene instead of
+    /// read from the cascades: exact at any distance, no acne or peter-panning,
+    /// soft with distance (sunAngularDiameter). The cascades then only hold
+    /// what isn't in the acceleration structure (grass, ShadowCasters).
+    bool rayTracedShadows = true;
+    /// Apparent size of the sun in degrees (0.53 = the real one): ray-traced
+    /// shadows get penumbrae that grow with distance from the caster. Jittered
+    /// per frame, so wider values need temporal AA to look smooth; 0 = hard.
+    float sunAngularDiameter = 0.53f;
+    /// Instances (InstanceGroup) further than this from the camera (m) are left
+    /// out of the acceleration structure; MeshRenderers and terrain always go in.
+    float rayTracingDistance = 800.0f;
+    /// Instances use this many LODs coarser than the camera sees in the
+    /// acceleration structure (secondary rays don't need full detail).
+    uint32_t rayTracingLodBias = 1;
+    /// Triangles of new meshes built into BLASes per frame at most (spreads the
+    /// cost of streaming; loading screens build everything at once).
+    uint32_t rayTracingBuildBudget = 2000000;
+    // --- Water ---
+    WaterSimSettings waterSim; ///< The ripple and foam simulation (see WaterSimSettings).
 };
 
 } // namespace ve

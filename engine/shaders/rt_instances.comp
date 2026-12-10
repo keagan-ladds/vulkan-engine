@@ -1,0 +1,110 @@
+#version 460
+// =============================================================================
+// rt_instances.comp - instance groups -> TLAS instances (RayTracingSystem).
+//
+// One workgroup per chunk of 64 instances of one group. Each instance in the
+// GPU instance buffer becomes a VkAccelerationStructureInstanceKHR (the
+// traced groups' instances packed one group after another from
+// GpuRtGroup::outFirst; the region was zeroed first: zero = inactive), with the LOD the
+// camera would use plus the group's lodBias (coarser), moved to the nearest
+// LOD that has a BLAS (impostor LODs have none), or left inactive beyond the
+// group's maxDistance.
+// =============================================================================
+#define VE_CUSTOM_PUSH_CONSTANTS
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+#include "ve.glsl"
+
+layout(local_size_x = 64) in;
+
+struct Instance {
+    vec4 rows[3];
+    vec4 custom;
+};
+layout(set = 0, binding = 5, std430) readonly buffer Instances { Instance instances[]; };
+
+// GpuRtGroup (GpuTypes.hpp).
+struct RtGroup {
+    vec4 localSphere;
+    vec4 lodDistances;
+    uvec4 blasLo;
+    uvec4 blasHi;
+    uvec4 geometry;
+    uint firstInstance;
+    uint count;
+    uint lodCount;
+    uint flags;       // bit 1: screen-size metric; bits 8-15: instance mask; bit 16: force opaque per LOD (bits 16-19)
+    float maxDistance;
+    uint lodBias;
+    uint outFirst;    // first TLAS instance of the group
+    uint pad0;
+};
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Groups { RtGroup g[]; };
+layout(buffer_reference, std430, buffer_reference_align = 8) readonly buffer Chunks { uvec2 c[]; };
+// VkAccelerationStructureInstanceKHR: 3x4 row-major transform, then
+// customIndex:24 | mask:8, sbtOffset:24 | flags:8, BLAS address.
+struct TlasInstance {
+    vec4 rows[3];
+    uint customIndexMask;
+    uint sbtFlags;
+    uvec2 blas;
+};
+layout(buffer_reference, std430, buffer_reference_align = 16) writeonly buffer Out { TlasInstance i[]; };
+
+layout(push_constant) uniform Push {
+    uvec2 groups;   // address of GpuRtGroup[]
+    uvec2 chunks;   // address of uvec2[] {group, first instance of the chunk within the group}
+    uvec2 out_;     // address of the TLAS instance array
+    float lodScale; // 1 / tan(fovY / 2)
+    float lodBias;  // RendererSettings::lodBias
+    vec4 camera;    // xyz camera position
+} pc;
+
+// VK_GEOMETRY_INSTANCE_FORCE_OPAQUE_BIT_KHR. (No facing flip: ray tracing's
+// front faces already match the rasteriser's, RayTracingSystem.)
+const uint kForceOpaque = 0x4u;
+
+void main()
+{
+    uvec2 chunk = Chunks(pc.chunks).c[gl_WorkGroupID.x];
+    RtGroup g = Groups(pc.groups).g[chunk.x];
+    uint local = chunk.y + gl_LocalInvocationID.x;
+    if (local >= g.count) return;
+    uint index = g.firstInstance + local;
+    Instance inst = instances[index];
+
+    // World bounding sphere (as instance_cull.comp).
+    vec3 c = g.localSphere.xyz;
+    vec3 centre = vec3(dot(inst.rows[0], vec4(c, 1.0)), dot(inst.rows[1], vec4(c, 1.0)), dot(inst.rows[2], vec4(c, 1.0)));
+    float scale = max(length(vec3(inst.rows[0].x, inst.rows[1].x, inst.rows[2].x)),
+                      max(length(vec3(inst.rows[0].y, inst.rows[1].y, inst.rows[2].y)),
+                          length(vec3(inst.rows[0].z, inst.rows[1].z, inst.rows[2].z))));
+    float radius = g.localSphere.w * scale;
+    float dist = max(length(centre - pc.camera.xyz) - radius, 0.0);
+    if (dist > g.maxDistance) return; // stays zero: inactive
+
+    // The camera's LOD (same metric as instance_cull.comp), then coarser.
+    bool screenSize = (g.flags & 2u) != 0u;
+    float d = max(length(centre - pc.camera.xyz), 1e-3);
+    float metric = (screenSize ? radius * pc.lodScale / d : 1.0 / d) * pc.lodBias;
+    uint lod = 0u;
+    while (lod + 1u < g.lodCount && metric < g.lodDistances[lod]) ++lod;
+    lod = min(lod + g.lodBias, g.lodCount - 1u);
+    // Nearest LOD with a BLAS: finer first (the last LOD is often an impostor).
+    int pick = -1;
+    for (int l = int(lod); l >= 0 && pick < 0; --l)
+        if ((g.blasLo[l] | g.blasHi[l]) != 0u) pick = l;
+    for (uint l = lod + 1u; l < g.lodCount && pick < 0; ++l)
+        if ((g.blasLo[l] | g.blasHi[l]) != 0u) pick = int(l);
+    if (pick < 0) return;
+
+    uint flags = ((g.flags >> (16 + pick)) & 1u) != 0u ? kForceOpaque : 0u;
+    TlasInstance o;
+    o.rows[0] = inst.rows[0];
+    o.rows[1] = inst.rows[1];
+    o.rows[2] = inst.rows[2];
+    o.customIndexMask = (g.geometry[pick] & 0xFFFFFFu) | (((g.flags >> 8) & 0xFFu) << 24);
+    o.sbtFlags = flags << 24;
+    o.blas = uvec2(g.blasLo[pick], g.blasHi[pick]);
+    Out(pc.out_).i[g.outFirst + local] = o;
+}

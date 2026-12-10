@@ -7,6 +7,7 @@
 // (deferred destroy, one-shot audio, weather transitions...) without input.
 
 #include <ve/core/Event.hpp>
+#include <ve/render/RendererSettings.hpp>
 #include <ve/scene/GameObject.hpp>
 #include <ve/scene/ObjectRef.hpp>
 #include <ve/world/Foliage.hpp>
@@ -96,6 +97,7 @@ private:
     ve::ObjectRef<const ve::Terrain> m_terrainRef;
     const ve::Terrain& terrain() const;
     ve::FoliageInstanceId m_tree, m_bush; // interactive foliage checks
+    ve::RendererSettings m_savedRenderer; // restored after the upscaling check
     std::vector<glm::vec3> m_crateStart;
     bool m_throwPending = false;
     uint64_t m_briefDecal = 0; // a spawned decal with a 0.3 s lifetime
@@ -106,6 +108,9 @@ private:
     float m_followStart = 0.0f;
     ve::ObjectRef<Villager> m_follower;
     float m_t = 0.0f;
+    uint32_t m_roomBeforeRebuild = 0;              // instance buffer room before a forced foliage rebuild
+    const ve::FoliageSystem* m_systemBeforeRebuild = nullptr; // ...and the system it replaces
+    std::shared_ptr<ve::InstanceGroup> m_emptyGroup; // a group of capacity 0, drawn for a step
     int m_step;
 };
 

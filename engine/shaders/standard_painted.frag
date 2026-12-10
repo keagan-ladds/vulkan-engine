@@ -1,4 +1,5 @@
 #version 460
+// @ve-ray-tracing (also built with ray-traced directional shadows: cmake/Shaders.cmake)
 // =============================================================================
 // standard_painted.frag - standard.frag + vertex-painted dirt, wear and
 // wetness. A starting point / placeholder: copy and tweak it for your game.

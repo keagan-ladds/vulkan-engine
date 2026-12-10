@@ -9,6 +9,11 @@
 //   3. apply: a full-screen shader upsamples the result and blends it over
 //      SceneColor.
 // Subclasses provide the shader names, blend mode and push constants.
+//
+// Hardware ray tracing: on GPUs that have it (ve::RayTracingSystem::active()),
+// step 1 uses the subclass's ray-traced shader instead (same inputs and
+// output, rays against the whole scene instead of the depth buffer), unless
+// `rayTracing` is switched off. Steps 2 and 3 stay the same.
 // =============================================================================
 
 #include "vfx/TemporalAccumulator.hpp"
@@ -32,6 +37,11 @@ public:
     void onResize(ve::RenderGraph&) override { temporal.invalidate(); }
 
     TemporalAccumulator temporal; ///< accumulates over frames (much less noise); temporal.enabled = false to disable
+    /// Trace with hardware ray tracing where the GPU supports it (false: always
+    /// the screen-space version, e.g. for A/B comparisons).
+    bool rayTracing = true;
+    /// Whether this frame traces with hardware rays (set during execute()).
+    bool rayTraced() const { return m_rayTraced; }
 
 protected:
     /// The shaders and blending of a derived pass.
@@ -40,6 +50,7 @@ protected:
         std::string trace;       ///< fragment shaders
         std::string apply;  ///< Fragment shader that applies the result to SceneColor.
         ve::BlendMode applyBlend;  ///< How the apply pass blends.
+        std::string rayTrace;    ///< Ray-traced trace shader (same push constants, inputs and output); empty = none.
     };
     /// @param resolutionScale trace resolution relative to the screen (0.5 = half).
     ScreenSpaceTracePass(std::string name, int order, float resolutionScale, Shaders shaders);
@@ -62,6 +73,8 @@ private:
     ve::TextureId m_buffer = ve::kNoTexture;
     ve::PipelineHandle m_trace;
     ve::PipelineHandle m_apply;
+    ve::PipelineHandle m_rayTrace; ///< only on GPUs with ray tracing
+    bool m_rayTraced = false;
 };
 
 } // namespace vfx

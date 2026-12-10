@@ -285,6 +285,46 @@ TAA uses that motion where present and camera motion from depth elsewhere,
 so moving objects keep their history instead of ghosting. Vertex animation
 (wind, and later skinning) isn't included yet.
 
+**Upscaling** (`RendererSettings::upscaler`: `None`, `Temporal`, `Dlss`;
+env `VE_UPSCALER`, `VE_RENDER_SCALE`, `VE_DLSS_QUALITY`; F1 > Upscaling;
+Savanna's Settings > Upscaling). The scene can render smaller than the output
+and be upscaled before post-processing, so bloom, DOF, grading, the composite
+and the UI stay at full resolution. The graph has two sizes:
+`RenderGraph::renderExtent()` (the scene) and `screenExtent()` (the output);
+screen-relative textures follow the render size unless
+`GraphTextureDesc::outputSized` (post-processing buffers, TAA history,
+picking). `Renderer::updateUpscaling` picks the mode and size each frame and
+resizes the graph when it changes; photos never upscale.
+- *Temporal*: renders at `renderScale` (0.33..1) and TAA upscales: the
+  history is output-sized, each output pixel weighs the 3×3 render pixels
+  around it by distance in output pixels, and where no sample lands near it
+  the history counts for more. More jitter positions while upscaling
+  (8 × scale², up to 128).
+- *Dlss*: NVIDIA DLSS Super Resolution through NGX (`ve/render/Dlss.hpp`), at
+  the quality mode's size (`dlssQuality`: DLAA, Quality, Balanced,
+  Performance, Ultra Performance; NGX's optimal size), with an optional
+  preset (`dlssPreset`, J..M). `UpscalePass` fills a motion vector for every
+  pixel (`dlss_motion.frag`: VelocityPass's where something moved, else the
+  camera's from depth) and DLSS reads the jittered HDR scene, reversed-Z
+  depth and the motion (flags IsHDR, MVLowRes, DepthInverted, AutoExposure),
+  writing PostColor. TAA is off meanwhile. DLSS needs the SDK at build time
+  (`-DVE_DLSS_SDK_DIR=<github.com/NVIDIA/DLSS checkout>`: links NGX, copies
+  the runtime library next to the game) and an RTX GPU at run time; NGX
+  starts on first use, and anywhere it can't (no SDK, other GPU, old driver,
+  missing library) the renderer logs why (`Dlss::status()`) and upscales
+  with TAA at the same scale.
+
+While upscaling, post-processing reads `Renderer::postColor()` (PostColor,
+output-sized; SceneColor otherwise): a `FullscreenPass` input or output named
+`"PostColor"` resolves to it every frame, and custom post effects should use
+it rather than SceneColor. `Renderer::outputDepth()` is SceneDepth resampled
+to the output size (debug lines test against it). `frame.screenSize` is the
+render size and `frame.outputSize` the output size; `frame.jitter.z` is a
+negative texture LOD bias (log2 of the scale) that `veSample` adds in
+fragment shaders, so materials keep the output resolution's sharpness. If
+neither TAA nor DLSS fills PostColor (TAA pass disabled, DLSS failed), it's
+a bilinear blit.
+
 Set 0 has one copy per frame in flight. Set 1 is a single update-after-bind
 bindless set. Because every shader shares the layout, descriptor sets are bound
 once per pass and any shader can read any texture by index. A material is just
@@ -321,7 +361,7 @@ material slot) and a local AABB.
 
 - `ShaderDesc` names a vertex and fragment SPIR-V file and pipeline state:
   blend mode (opaque / alpha / additive / premultiplied), cull mode, depth
-  test/write, render queue (Opaque 2000, AlphaTest 2450, Transparent 3000), shadow
+  test/write, render queue (Opaque 2000, AlphaTest 2450, Ground 2500, Transparent 3000), shadow
   casting, and optional custom shadow vertex/fragment shaders (e.g. for wind sway).
 - `Shader` builds and caches pipelines for each *pass kind* (Forward,
   ShadowDirectional, ShadowPoint). With `RendererSettings::asyncPipelines`
@@ -344,7 +384,7 @@ material slot) and a local AABB.
 - **Forward pipelines have two colour targets:** SceneColor, plus SceneNormal
   (the thin G-buffer). Opaque/AlphaTest shaders write
   `layout(location = 1) out vec4 outGBuffer = veGBuffer(N, roughness)`.
-  Transparent pipelines get write mask 0 on the second target, so they don't
+  Blended pipelines (Transparent, Ground) get write mask 0 on the second target, so they don't
   need the output. This uses `independentBlend`, which is a required device
   feature.
 - `StandardMaterial` wraps the built-in PBR shader (`standard.vert/frag`):
@@ -387,6 +427,7 @@ Default pass list:
 | Stage (order) | Pass | Module |
 |---|---|---|
 | Shadow (-100) | `InstanceCullPass` (upload changed instances, GPU culling → indirect commands) | engine |
+| Shadow (-50) | `RayTracingPass` (ray tracing GPUs: BLAS builds / refits, instance-group TLAS instances, TLAS build; §5.6b) | engine |
 | Shadow | `ShadowPass` (cascades + point cubes; instanced draws in cascades) | engine |
 | Opaque | `OpaquePass` (clears, draws Opaque/AlphaTest queues) | engine |
 | Opaque (10) | `GrassPass` *(per grass layer, added by the game)*: GPU-placed clumps per visible tile | engine (world) |
@@ -471,6 +512,85 @@ uploads), and only dirty material slots are copied (D25).
 - Everything is configurable via `RendererSettings` (counts, cascade count,
   resolutions, split lambda, biases, max shadow distance).
 
+### 5.6b Hardware ray tracing (`render/RayTracing`)
+
+On GPUs with `VK_KHR_acceleration_structure` + `VK_KHR_ray_query`
+(`DeviceFeatures::rayTracing`; `VE_RAY_TRACING=0` turns it off at device
+creation) the frame is still rasterised, and shaders trace rays with ray
+queries where that beats a screen-space or shadow-map approximation. Every
+effect keeps its rasterised path for other GPUs and for
+`RendererSettings::rayTracing = false`.
+
+- **The scene**, rebuilt every frame by `RayTracingSystem` (prepared on the CPU
+  after the instances, recorded by `RayTracingPass` after skinning and
+  instance culling):
+  - one BLAS per `Mesh` (each submesh a geometry), built the first time it's
+    drawn under a per-frame triangle budget (`rayTracingBuildBudget`; no
+    budget on loading screens), then compacted. Freed with the mesh, or after
+    ~10 s unused (terrain nodes come and go). Skinned meshes
+    (`DrawItem::deforming`) get one per frame in flight, refitted every frame;
+  - a TLAS per frame in flight. Instance groups are expanded on the GPU
+    (`rt_instances.comp`): every instance gets the LOD the camera would use
+    plus `rayTracingLodBias`, moved to the nearest LOD that has a BLAS
+    (impostors have none), and is dropped beyond `rayTracingDistance`. Traced
+    groups are packed one after another (only they take TLAS slots). Other
+    `MeshRenderer`s (terrain nodes, skinned meshes, props) are written by the CPU;
+  - `GpuRtGeometry` records (set 0 binding 16; the TLAS is binding 15, both
+    only in the layout on ray tracing GPUs): vertex / index addresses and
+    material per submesh, for alpha tests and hit shading. Instance masks:
+    bit 0 casts shadows, bit 1 seen by reflection / GI rays.
+- **Materials** say how rays see them with `ShaderDesc::rayTracing`
+  (`RayTracedSurface`): `Standard` (the StandardMaterial layout: albedo,
+  alpha cutoff, emissive), `Constant` (`rayTracingAlbedo`; terrain) or `None`
+  (left out: grass, impostors; transparent queues are always left out).
+- **Shader variants:** a shader source containing the marker
+  `@ve-ray-tracing` is also compiled with `-DVE_RAY_TRACING` to
+  `name.rt.spv` (`cmake/Shaders.cmake`), and `Renderer::findShader` prefers
+  that variant on ray tracing GPUs. In it, `veDirectionalShadow`
+  (`ve_lighting.glsl`) multiplies the cascades by a shadow ray
+  (`ve_raytracing.glsl`, `veRtSoftShadow`: soft across the sun's disc,
+  `sunAngularDiameter`). It is adaptive: one ray where it gets through or
+  where the caster is close enough for a sharper-than-a-pixel shadow, a
+  second (cheap, no alpha test, when solid geometry stopped the first)
+  through the opposite side of the disc, and four rays averaged where the
+  two disagree, i.e. in penumbrae. The pattern turns per pixel and frame for
+  temporal AA, so penumbrae flicker no more than the cascades' PCF.
+- **Ray-traced sun shadows** (`rayTracedShadows`): the cascades then hold only
+  what rays can't see (`RayTracedSurface::None` materials, grass, groups or
+  meshes whose BLAS is still being built), so they're cheaper, and everything
+  else gets exact contact-hardening shadows at any distance up to
+  `rayTracingDistance`. Effects that read the sun's shadow themselves
+  (`vfxSunShadow`: water glints, grass back-light; the volumetric fog's
+  shafts) add a shadow ray in their `.rt` variants. The fog traces every
+  other step (a checkerboard flipped each frame), skips negligible steps and
+  treats cutouts as solid, which costs about 0.25 ms over the cascades.
+- **Ray-traced point-light shadows** (same switch): every shadowed
+  `PointLight` / `SpotLight` traces rays towards its source disc the same
+  adaptive way (`PointLight::sourceRadius`: sharp at the caster, softer
+  further away). There's no cube-map limit (`maxShadowedPointLights`) and
+  no cube faces are rendered. Instance groups now cast too (the cube maps
+  only had batched statics). `GpuPointLight::shadow.z` = 1 marks these lights.
+- **Ray-traced GI and reflections:** `vfx::ScreenSpaceGIPass` /
+  `ScreenSpaceReflectionsPass` trace `rt_gi.frag` / `rt_reflections.frag`
+  (§10) instead of marching the depth buffer. `vfx::Water` reflects the scene
+  with one ray per pixel (`water.frag`'s `.rt` variant).
+- **Ambient ground bounce** (`veGroundBounceVisibility`): one of the four
+  taps per pixel (turning every frame), the cascades (grass) times a hard
+  ray that ignores alpha and looks 150 m out.
+- **Hit shading** (`veRtShadeHit`): albedo / emissive from the material,
+  the sun with a shadow ray, point lights in range (a shadow ray for shadowed
+  ones), the hemispherical ambient. A back-face hit within 0.3 m of the ray
+  start counts as "inside something" (black). Further away it is shaded
+  two-sided, so meshes with inside-out parts don't turn black.
+- Instances use no facing flip: with the engine's projection, Vulkan ray
+  tracing's front faces are the rasteriser's.
+- Cost (RTX 5070 Ti Laptop, Savanna camp, 117k instances, ~28k traced):
+  `RayTracingPass` 0.25 ms; shadows 0.9 → 0.4-0.55 ms (fewer cascade
+  casters, no cube faces); GI and reflections cost the same as their
+  screen-space versions; soft shadows add 0.45-0.9 ms to the opaque pass.
+  Total GPU time is close to the rasterised path (afternoon at the camp 3.7
+  vs 3.5 ms, dusk at the campfire 6.4 vs 6.0 ms).
+
 ### 5.7 GPU-driven instancing
 
 For things there are thousands of (trees, rocks, bushes, later foliage) use
@@ -519,6 +639,16 @@ For things there are thousands of (trees, rocks, bushes, later foliage) use
   per-pass batch lists (forward / shadow casters) sorted by shader and mesh. In
   the vertex shader `veModelMatrix()` resolves
   `veInstances[veVisibleInstances[gl_InstanceIndex]]`.
+- Instance buffer room: `createInstanceGroup` throws when a group's capacity
+  doesn't fit `RendererSettings::maxInstances`. Systems that size their own
+  groups check `Renderer::instanceRoom()` first. Foliage does: when short, it
+  calls `reclaimInstanceRoom()` (waits for the GPU and gives back the room
+  of groups destroyed in the last frames, since an edited layer's old groups
+  are still held). If it is still short, the layer takes half of what's
+  left (possibly 0: a group of capacity 0 takes no room and shows nothing)
+  and logs a warning, instead of the fatal error. A rebuilt `Foliage`
+  object releases the old system's groups (`FoliageSystem::releaseInstances`)
+  before building the new one, so a rebuild never needs room for both.
 - Limits: `RendererSettings::maxInstances`, `maxVisibleInstancesPerView`
   (cap on the sum of batch capacities), 1024 groups, 2048 batches, cull views
   for every possible cascade (`kMaxDirectionalLights × kMaxCascades`). The
@@ -558,6 +688,13 @@ For things there are thousands of (trees, rocks, bushes, later foliage) use
   main thread in a second, loading pass over each cascade. On lavapipe, whose
   rasteriser uses the same cores, the stress test's main thread went from
   9.8 to ~7 ms (gather -33%, shadow recording ~-10%).
+- Ground materials (`StandardMaterial::Mode::Ground`, `"mode": "Ground"`)
+  blend like transparent ones but draw in `OpaquePass` after everything
+  opaque (queue 2500), with no depth or G-buffer writes, no shadows, and not
+  seen by rays. They're for surfaces lying on the ground (road and track
+  meshes). Effects that copy the opaque scene, such as water refraction,
+  see them, so a river covers a road instead of the road drawing on top of
+  it.
 - Cutout materials (`StandardMaterial::Mode::Cutout`) use `shadow_cutout.frag` /
   `shadow_point_cutout.frag` (`ShaderDesc::shadowFragment`), so shadows keep the
   alpha holes.
@@ -1264,6 +1401,20 @@ Optional add-ons built only on public engine APIs:
     weighted by Fresnel, edge/distance/roughness fades and back-face rejection.
     Transparent geometry and particles are not in SceneColor yet, so they are
     not reflected.
+  - **With hardware ray tracing** (§5.6b; `rayTracing`, on by default) both
+    trace rays against the whole scene instead of the depth buffer
+    (`rt_gi.frag`, `rt_reflections.frag`; the accumulation and apply passes
+    are shared). Off-screen and hidden geometry occludes, bounces and
+    reflects. Hits on screen whose depth agrees reuse the lit SceneColor; others are shaded
+    from their material (`rt_effects.glsl`: sun with a shadow ray, ambient,
+    emissive). GI: `rtRays` cosine rays per pixel, bounce gathered up to
+    `rayLength` and scaled by `rtBounceScale` (rays find more lit surfaces
+    than the depth march, so full strength washed out contact shading);
+    each ray also takes a short march of the depth buffer up to `aoRadius`
+    or the hit, so what's only on screen (grass, which isn't in the scene's
+    acceleration structure) still darkens the ground around it; reflections: one GGX-sampled ray per pixel up to
+    `rtMaxDistance`, glossy lobes averaged over frames. Switching between
+    rays and marching drops the history.
   - `DepthOfFieldPass`: thin-lens CoC = `aperture · |1/focus − 1/depth|`
     (outside a sharp `focusRange`), with auto focus from centre-screen depth.
     Half-res prep packs colour + linear depth; a golden-angle gather where

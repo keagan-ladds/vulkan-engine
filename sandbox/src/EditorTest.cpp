@@ -16,6 +16,8 @@
 #include <ve/world/Grass.hpp>
 #include <ve/world/Terrain.hpp>
 #include <ve/world/Vegetation.hpp>
+#include <ve/world/WaterBody.hpp>
+#include <ve/world/WaterSurface.hpp>
 #include <ve/world/WorldStreamer.hpp>
 
 #include <chrono>
@@ -60,6 +62,19 @@ void EditorTest::update(float)
         if (m_frame >= 60) bigWorld();
         return;
     }
+    // SAVANNA_EDITORTEST=river: the swamp river selected with its profile
+    // window open (with SAVANNA_EDITORTEST_SHOT, a screenshot), then quit.
+    if (ve::env::get("SAVANNA_EDITORTEST") == "river") {
+        if (m_frame == 20)
+            if (auto* r = s.find("Swamp river")) {
+                ed->select(r);
+                ed->showRiverProfile(true);
+            }
+        if (m_frame == 120)
+            if (const auto shot = ve::env::get("SAVANNA_EDITORTEST_SHOT")) renderer().requestCapture(std::string(*shot));
+        if (m_frame == 130) engine().quit();
+        return;
+    }
     if (m_frame == 30) {
         const VkExtent2D e = renderer().graph().get(renderer().sceneColor()).extent;
         ed->requestPick(glm::ivec2(e.width / 2, e.height * 3 / 4)); // ground in front of the camera
@@ -99,6 +114,12 @@ void EditorTest::update(float)
         if (auto* o = s.find("Test cube")) ed->select(o);
         log(std::string("selected for inspector: ") + (ed->selected() ? ed->selected()->name() : "(none)"));
     }
+    // Rivers in the editor (docs/11-rivers.md, phase 5): drag the kopje
+    // stream's mouth away from the river (no join), back onto it (snapped onto
+    // its centre line, joinsInto set), undo / redo; then two locks, the lower
+    // one upstream, so the profile view reports the second as clamped. All
+    // put back before the stamp checks.
+    if (m_frame == 121 && waterChecks()) m_frame = 120; // (again next frame until done)
     // Terrain: move the kopje stamp 40 m east; the terrain must rebuild there.
     auto boulders = [&](glm::vec2 p) -> size_t {
         auto* f = dynamic_cast<ve::Foliage*>(s.find("Foliage"));
@@ -126,6 +147,12 @@ void EditorTest::update(float)
             }
         }
     }
+    // (The terrain looks for edits every quarter second: wait for its rebuild.)
+    if (m_frame == 145)
+        if (auto* t = ve::Terrain::find(s); t && t->version() <= m_terrainVersion && ++m_stampWait < 600) {
+            m_frame = 144;
+            return;
+        }
     if (m_frame == 145) {
         // The reopened scene loads in the background: vegetation may only exist now.
         if (!m_foliageSystem)
@@ -136,6 +163,13 @@ void EditorTest::update(float)
             log("terrain rebuilt: " + std::string(t->version() > m_terrainVersion ? "yes" : "NO") + ", old " +
                 std::to_string(t->height(120, -80)) + ", new spot " + std::to_string(t->height(160, -80)));
     }
+    // The scene reopened in Edit mode must finish loading: every load task
+    // (e.g. "Streaming the world") has to settle without the game running.
+    if (m_frame == 175 && engine().loading() && ++m_reopenWait < 3000) {
+        m_frame = 174; // (again next frame)
+        return;
+    }
+    if (m_frame == 175) log(std::string("reopened scene finished loading in Edit mode: ") + (engine().loading() ? "NO" : "yes"));
     // Vegetation follows (its own throttle): moving a stamp is a local change,
     // so foliage and grass refresh the area around it in place (no new system).
     if (m_frame == 175) {
@@ -814,6 +848,117 @@ void EditorTest::update(float)
     if (m_frame == 10 && ve::env::get("SAVANNA_EDITORTEST") == "prefabs") m_frame = 686;
     // SAVANNA_EDITORTEST=cook: the terrain brush, save and reopen, then the cooking checks.
     if (m_frame == 10 && ve::env::get("SAVANNA_EDITORTEST") == "cook") m_frame = 600;
+}
+
+bool EditorTest::waterChecks()
+{
+    ve::Editor* ed = engine().editor();
+    ve::Scene& s = scene();
+    auto* river = dynamic_cast<ve::River*>(s.find("Swamp river"));
+    auto* stream = dynamic_cast<ve::River*>(s.find("Kopje stream"));
+    auto* terrain = ve::Terrain::find(s);
+    ve::Spline* sp = stream ? stream->spline() : nullptr;
+    if (!river || !stream || !terrain || !sp || sp->points().size() < 4) {
+        log("water: the swamp river or the kopje stream missing NO");
+        return false;
+    }
+    const size_t last = sp->points().size() - 1;
+    if (m_waterStage == 0) {
+        m_waterPoints = sp->points();
+        const glm::vec3 mouth = sp->toWorld(sp->points()[last].position);
+        const glm::vec3 before = sp->toWorld(sp->points()[last - 1].position);
+        const glm::vec3 into = glm::normalize(glm::vec3(mouth.x - before.x, 0.0f, mouth.z - before.z));
+        // Away from the water: back along the stream, past the river's banks.
+        const glm::vec3 away = mouth - into * (0.5f * river->width + river->bankFalloff + 15.0f);
+        ed->moveSplinePoint(*sp, last, away);
+        const bool clearedAway = stream->joinsInto.id() == 0;
+        // Back: a couple of metres off the river's centre line.
+        const auto c = river->spline()->path()->closest(mouth, 1e4f, true);
+        const glm::vec3 target = c.position + glm::vec3(1.5f, 0.0f, -1.0f);
+        ed->moveSplinePoint(*sp, last, target);
+        const glm::vec3 snapped = sp->toWorld(sp->points()[last].position);
+        const auto on = river->spline()->path()->closest(snapped, 1e4f, true);
+        const bool joined = stream->joinsInto.id() == river->id();
+        ed->undo();
+        const bool undone = stream->joinsInto.id() == 0;
+        ed->redo();
+        const bool redone = stream->joinsInto.id() == river->id();
+        log("water: dragging the stream's mouth away from the river unjoins it: " + std::string(clearedAway ? "yes" : "NO") +
+            "; dropped " + std::to_string(glm::length(glm::vec2(target.x - c.position.x, target.z - c.position.z))) +
+            " m off the river's centre line it snaps onto it (" + std::to_string(on.separation) + " m off) and joins it: " +
+            (joined && on.separation < 0.05f ? "yes" : "NO") + "; undo unjoins " + (undone ? "yes" : "NO") + ", redo joins " +
+            (redone ? "yes" : "NO"));
+        // Locks on points 1 and 2: point 1 lower than the water there, point 2 higher than point 1.
+        const auto td = terrain->data();
+        const int si = td->riverIndex(stream->id());
+        const auto path = sp->path();
+        const float y1 = si >= 0 ? td->riverSurface(size_t(si), path->pointDistance(1)) - 0.5f : 0.0f;
+        const int lock = sp->channelIndex("lock");
+        auto setY = [&](size_t i, float y) {
+            ve::SplinePoint p = sp->points()[i];
+            glm::vec3 w = sp->toWorld(p.position);
+            w.y = y;
+            p.position = sp->toLocal(w);
+            sp->setPoint(i, p);
+            sp->setPointChannel(i, lock, 1.0f);
+        };
+        setY(1, y1);
+        setY(2, y1 + 2.0f);
+        m_waterData = td.get();
+        m_waterVersion = terrain->version();
+        m_waterFrame = 0;
+        m_waterStage = 1;
+        return true;
+    }
+    if (m_waterStage == 1) {
+        // Wait for the terrain to take the edits (a new snapshot with both locks).
+        const auto td = terrain->data();
+        const ve::RiverProfileView v = td.get() != m_waterData ? ve::riverProfileView(*td, stream->id()) : ve::RiverProfileView{};
+        if (v.locks.size() < 2 && ++m_waterFrame < 1500) return true;
+        const int si = td->riverIndex(stream->id()), ri = td->riverIndex(river->id());
+        const bool linked = si >= 0 && td->riverLinks(size_t(si)).mouthRiver == ri && ri >= 0;
+        const bool sizes = v.ground.size() == v.surface.size() && v.bed.size() == v.surface.size() && v.surface.size() > 10;
+        const bool clamped = v.locks.size() == 2 && !v.locks[0].clamped() && v.locks[1].clamped() &&
+                             std::abs(v.locks[1].held - v.locks[0].wanted) < 0.05f;
+        log("water: the terrain links the stream into the river by its joinsInto: " + std::string(linked ? "yes" : "NO") +
+            "; profile view " + std::to_string(v.surface.size()) + " entries every " + std::to_string(v.step) + " m (" + (sizes ? "yes" : "NO") +
+            "); locks " + std::to_string(v.locks.size()) + ", the first held at " + (v.locks.empty() ? "-" : std::to_string(v.locks[0].held)) +
+            " m, the second (asks for " + (v.locks.size() < 2 ? "-" : std::to_string(v.locks[1].wanted)) + " m) clamped to it: " +
+            (clamped ? "yes" : "NO") + "; deep cuts " + std::to_string(v.cuts.size()));
+        if (const auto* ws = s.findFirst<ve::WaterSurface>()) {
+            const ve::WaterSurface::Stats st = ws->stats();
+            uint32_t drawn = 0;
+            for (const auto& c : ws->chunks()) drawn += c.level >= 0;
+            const uint32_t counted = st.chunks[0] + st.chunks[1] + st.chunks[2];
+            log("water: F1 stats - " + std::to_string(counted) + " chunks (" + std::to_string(st.chunks[0]) + " near, " +
+                std::to_string(st.triangles[0]) + " triangles), " + std::to_string(st.bodies) + " bodies in " + std::to_string(st.sectors) +
+                " sectors, solve " + std::to_string(st.solveMs) + " ms, build " + std::to_string(st.buildMs) + " ms: " +
+                (counted == drawn && counted > 0 && st.bodies >= 3 && st.triangles[0] > 0 ? "yes" : "NO"));
+        }
+        // Editing the stream re-shapes only the land around it (and the roads
+        // across it): not the river it joins, the pool or the swamp.
+        glm::vec4 area(0.0f);
+        const bool local = terrain->changedOnlyIn(m_waterVersion, area);
+        auto in = [&](glm::vec2 p) { return p.x >= area.x && p.x <= area.z && p.y >= area.y && p.y <= area.w; };
+        const bool small = local && !in({-330.0f, 40.0f}) && !in({-130.0f, 110.0f}) && !in({-470.0f, -420.0f});
+        log("water: editing the stream rebuilt " + std::to_string(int(area.z - area.x)) + " x " + std::to_string(int(area.w - area.y)) +
+            " m of land (x " + std::to_string(int(area.x)) + ".." + std::to_string(int(area.z)) + ", z " + std::to_string(int(area.y)) + ".." +
+            std::to_string(int(area.w)) + "), not the pool, the swamp or the river's source: " + (small ? "yes" : "NO"));
+        // Put the stream back as it was.
+        sp->setPoints(m_waterPoints);
+        stream->joinsInto = ve::ObjectRef<>();
+        m_waterVersion = terrain->version();
+        m_waterFrame = 0;
+        m_waterStage = 2;
+        return true;
+    }
+    if (m_waterStage == 2) {
+        // Wait for the terrain to take that back (so the stamp checks that
+        // follow see only their own rebuild).
+        if (terrain->version() <= m_waterVersion && ++m_waterFrame < 1500) return true;
+        m_waterStage = 3;
+    }
+    return false;
 }
 
 // Big worlds in the editor (docs/08-world-streaming.md, phase 8): switch the

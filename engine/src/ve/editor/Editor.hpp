@@ -17,6 +17,7 @@
 #include "ve/editor/Gizmo.hpp"
 #include "ve/world/Terrain.hpp"
 #include "ve/world/Vegetation.hpp"
+#include "ve/world/WaterBody.hpp"
 #include "ve/scene/ObjectRef.hpp"
 #include "ve/scene/Reflection.hpp"
 
@@ -80,6 +81,19 @@ public:
     void undo();
     /// Redoes the last undone edit.
     void redo();
+
+    /// Moves spline point `index` to `world` (one undo step), as dragging it
+    /// does: a River's first or last point that lands within `slack` metres
+    /// of other water snaps onto it and sets the river's branchesFrom /
+    /// joinsInto; one that lands away from water clears it.
+    void moveSplinePoint(Spline& spline, size_t index, const glm::vec3& world, float slack = 3.0f);
+    /// Opens (or closes) the River profile window, shown while a River is
+    /// selected, and starts (stops) point editing on the selection's spline.
+    void showRiverProfile(bool open)
+    {
+        m_riverProfile = open;
+        m_splineEdit = open;
+    }
 
     /// Saves the scene's persistent objects to `path` (SceneSerializer::save).
     bool saveScene(const std::filesystem::path& path);
@@ -169,6 +183,12 @@ private:
     bool splineViewport(Spline& spline, const ViewProjector& view, DebugDraw& dd, glm::vec2 mouse);
     void drawSplineTools(Spline& spline); ///< inspector: edit mode, selected point, tools
     void removeSelectedSplinePoint(Spline& spline);
+    /// Sets a point's position (no undo step: inside an edit); river ends snap to water (moveSplinePoint).
+    void placeSplinePoint(Spline& spline, size_t index, glm::vec3 world, float slack);
+    /// The selected points: the primary one and the extra ones (Alt+click), valid indices only.
+    std::vector<int> selectedSplinePoints(const Spline& spline) const;
+    /// The selected river's profile window (River profile; Spline tools > "Profile").
+    void drawRiverProfile(River& river);
 
     Engine* m_engine = nullptr;
     Mode m_mode = Mode::Off;
@@ -193,6 +213,15 @@ private:
     int m_splinePoint = -1;     ///< selected point, -1 = none
     glm::vec2 m_splineDragMouse{0.0f};
     float m_splineDragY = 0.0f;
+    std::vector<int> m_splineMore; ///< extra selected points (Alt+click): channel / width edits apply to all
+
+    bool m_riverProfile = false;                     ///< the River profile window is open
+    std::shared_ptr<const TerrainData> m_profileData; ///< the snapshot m_profile was made from
+    uint64_t m_profileRiver = 0;                     ///< the river m_profile is of
+    RiverProfileView m_profile;                      ///< cached (sampling the ground is not free)
+    int m_profileDrag = -1;                          ///< lock point being dragged in the profile, -1 = none
+    float m_profileDragY = 0.0f, m_profileDragMouse = 0.0f; ///< its height and the mouse y when grabbed
+    glm::vec2 m_profileRange{0.0f};                  ///< the plot's height range, frozen while dragging
 
     int m_foliageTool = -1;        ///< 0 = place, 1 = erase, -1 = off
     std::string m_foliageLayer;    ///< layer (FoliageType object name) placed / erased

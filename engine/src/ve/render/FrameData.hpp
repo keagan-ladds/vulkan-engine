@@ -78,6 +78,7 @@ struct RenderStats {
     uint32_t staticObjects = 0;       ///< batched static submeshes (StaticBatcher)
     uint32_t directionalLights = 0;  ///< Directional lights in use.
     uint32_t pointLights = 0;  ///< Point lights in use.
+    uint32_t rayTracedPointLights = 0; ///< Point lights with ray-traced shadows (instead of cube maps).
     uint32_t shadowViews = 0;  ///< Shadow views rendered (cascades + cube faces).
     uint32_t decals = 0;              ///< decals in view (DecalBuffer)
 };

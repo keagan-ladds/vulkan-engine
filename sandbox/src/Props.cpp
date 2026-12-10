@@ -134,6 +134,7 @@ void Campfire::start()
     light.range = 16.0f;
     light.castShadows = true;
     light.shadowBias = 0.004f;
+    light.sourceRadius = 0.3f; // the flames (ray-traced shadows: soft away from the caster)
 
     // Flames (procedural, vfx::Fire) over a bed of glowing coals; smoke and sparks are particles.
     auto& flames = s.spawn("Flames");
@@ -249,6 +250,7 @@ void Torch::start()
     light.range = 10.0f;
     light.castShadows = true;
     light.shadowBias = 0.006f;
+    light.sourceRadius = 0.07f; // a torch head
 }
 
 void Torch::update(float)

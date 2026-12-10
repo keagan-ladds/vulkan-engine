@@ -17,6 +17,7 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include <algorithm>
+#include <bit>
 #include <cfloat>
 
 namespace ve {
@@ -77,7 +78,8 @@ void SceneGatherer::buildItems(const Inputs& in, const CameraData& cam, size_t b
 void SceneGatherer::setupCamera(Scene& scene, const Inputs& in, CameraData& cam) const
 {
     const VkExtent2D ext = in.extent;
-    cam.aspect = static_cast<float>(ext.width) / static_cast<float>(std::max(1u, ext.height));
+    const VkExtent2D shape = in.outputExtent.width > 0 && in.outputExtent.height > 0 ? in.outputExtent : ext;
+    cam.aspect = static_cast<float>(shape.width) / static_cast<float>(std::max(1u, shape.height));
 
     glm::vec3 pos(0.0f, 2.0f, 5.0f);
     glm::quat rot(1.0f, 0.0f, 0.0f, 0.0f);
@@ -346,6 +348,14 @@ uint32_t SceneGatherer::gatherLights(Scene& scene, const Inputs& in, FrameData& 
             g.spotBasis = glm::vec4(glm::normalize(l.transform().right()), 1.0f / std::tan(outer));
         }
 
+        // Ray traced: every shadowed light, from its whole source (soft), no cube map.
+        if (in.rayTracedShadows) {
+            if (l.castShadows && points[i].distance - l.range < settings.maxShadowDistance) {
+                g.shadow = glm::ivec4(-1, 0, 1, std::bit_cast<int32_t>(std::max(l.sourceRadius, 0.0f)));
+                ++frame.stats.rayTracedPointLights;
+            }
+            continue;
+        }
         const bool wantsShadow = l.castShadows && cubeSlots < settings.maxShadowedPointLights &&
                                  points[i].distance - l.range < settings.maxShadowDistance;
         if (wantsShadow) {

@@ -30,6 +30,9 @@
 #include "ve/world/SplineInstancer.hpp"
 #include "ve/world/TerrainSpline.hpp"
 #include "ve/world/Vegetation.hpp"
+#include "ve/world/WaterBody.hpp"
+#include "ve/world/WaterInteraction.hpp"
+#include "ve/world/WaterSurface.hpp"
 #include "ve/world/WorldStreamer.hpp"
 
 #include <SDL.h>
@@ -75,6 +78,9 @@ void registerAllTypes()
     registerVegetationTypes(r);
     registerSplineInstancerTypes(r);
     registerTerrainSplineTypes(r);
+    registerWaterBodyTypes(r);
+    registerWaterSurfaceTypes(r);
+    registerWaterInteractionTypes(r);
     registerStreamingTypes(r);
     registerModelLodGenerator(); // the model cooker's LOD / impostor step (world/LodModel.hpp)
     ui::registerPrefabIconBaker(); // the icon cooker's renderer (ui/PrefabIcon.hpp)
@@ -214,6 +220,21 @@ Engine::Engine(const EngineConfig& config) : m_config(config)
         log::info("Engine: dedicated server mode ({:.0f} ticks per second)", m_config.serverTickRate);
     }
     if (const char* a = std::getenv("VE_ASYNC_PIPELINES"); a && *a) rs.asyncPipelines = a[0] != '0';
+    // Upscaling: VE_UPSCALER=none|temporal|dlss, VE_RENDER_SCALE=0.33..1 (Temporal),
+    // VE_DLSS_QUALITY=dlaa|quality|balanced|performance|ultra.
+    if (const char* u = std::getenv("VE_UPSCALER"); u && *u) {
+        const std::string v = u;
+        rs.upscaler = v == "temporal" ? Upscaler::Temporal : v == "dlss" ? Upscaler::Dlss : Upscaler::None;
+    }
+    if (const char* sc = std::getenv("VE_RENDER_SCALE"); sc && *sc) rs.renderScale = std::strtof(sc, nullptr);
+    if (const char* q = std::getenv("VE_DLSS_QUALITY"); q && *q) {
+        const std::string v = q;
+        rs.dlssQuality = v == "dlaa"          ? DlssQuality::Dlaa
+                         : v == "balanced"    ? DlssQuality::Balanced
+                         : v == "performance" ? DlssQuality::Performance
+                         : v == "ultra"       ? DlssQuality::UltraPerformance
+                                              : DlssQuality::Quality;
+    }
     // VE_FIXED_DT=0.016667: every frame advances time by this much, however long it
     // took (headless tests on slow software rendering see real-time motion per frame).
     if (const char* f = std::getenv("VE_FIXED_DT"); f && *f) m_fixedFrameDt = std::strtof(f, nullptr);
@@ -254,6 +275,11 @@ Engine::Engine(const EngineConfig& config) : m_config(config)
         ImGui::Text("Loads %u, unloads %u so far; %u focus points; load distance %.0f m", s.loads, s.unloads, s.focuses, w->loadDistance);
         if (s.proxies) ImGui::Text("Far proxies drawn: %u", s.proxies);
         if (s.sectorFiles) ImGui::Text("Sector files: %u read of %u", s.sectorsRead, s.sectorFiles);
+    });
+    m_ui->addOverlaySection("Water", [this] {
+        const WaterSurface* w = m_scene ? m_scene->findFirst<WaterSurface>() : nullptr;
+        if (w) w->drawStats();
+        else ImGui::TextUnformatted("No rivers or lakes in the scene");
     });
     m_scene = std::make_unique<Scene>();
     registerAllTypes(); // reflection: scene files + editor
