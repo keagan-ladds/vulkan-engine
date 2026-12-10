@@ -12,6 +12,7 @@
 #include "LoadingScreen.hpp"
 #include "World.hpp"
 #include "Building.hpp"
+#include "Backdrop.hpp"
 #include "Player.hpp"
 #include "AutoTest.hpp"
 #include "Harvest.hpp"
@@ -585,6 +586,8 @@ void setUpLevel(ve::Engine& engine, const std::vector<ve::GameObject*>& level)
     player.teleport({start.x, terrain.height(start.x, start.y), start.y}, startYaw);
 
     scene.spawn<Builder>(); // B: build mode (Building.hpp)
+    // Art test (off by default): a ring of distant mountains around the map (Backdrop.hpp).
+    if (ve::env::get("SAVANNA_BACKDROP")) scene.spawn<MountainBackdrop>();
     scene.spawn<Hud>(player);
     spawnLantern(scene, terrain, layout::kCamp + glm::vec2(2.6f, -2.4f)); // (joints)
     scene.spawn<InventoryScreen>(); // Tab / I (Inventory.hpp)
