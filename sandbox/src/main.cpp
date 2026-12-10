@@ -786,6 +786,8 @@ int main(int argc, char** argv)
         // ~150k foliage instances in the 4 km world, and the editor briefly
         // holds the old and the new set while it reopens a scene.
         config.renderer.maxInstances = 1u << 19;
+        // Generated foliage models: variants x LOD levels x materials (bark + leaves) -> more instance groups.
+        config.renderer.maxVisibleInstancesPerView = 1u << 22;
         config.validation = ve::env::flag("VE_VALIDATION", config.validation);
 
         ve::Engine engine(config);

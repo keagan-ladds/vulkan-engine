@@ -431,7 +431,7 @@ vec3 veTranslucentLighting(VeSurface s, vec3 transmittance)
 vec3 veStandardTranslucency(VeMaterial m, vec2 uv, inout VeSurface s)
 {
     vec4 tr = m.params[11];
-    if (tr.w <= 0.0) return vec3(0.0);
+    if (tr.w <= 0.0 || (frame.lightCounts.w & 2u) != 0u) return vec3(0.0); // bit 1: RendererSettings::translucency off
     float t = tr.w * (1.0 - s.metallic);
     if (m.textures[15] != VE_INVALID) t *= veSample(m.textures[15], uv).r;
     t = clamp(t, 0.0, 1.0);

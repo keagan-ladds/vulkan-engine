@@ -313,6 +313,19 @@ does), keeps its rocks and halves the grass, that the road is flat across
 and painted with no trees, and that moving a footpath point re-shapes only
 the land around it.
 
+## Realistic foliage models (F8)
+
+`tools/foliage/` generates the trees and plants the Savanna scene uses as
+glTF files (`models/foliage/*.gltf`, textures in `textures/foliage/`): LOD0-2
+nodes per variant, `_COL` trunk hulls, stumps for the `Stump` state; the
+engine adds an impostor (`impostor: true` on the FoliageType). Leaves carry
+`KHR_materials_diffuse_transmission`, which the model loader turns into
+`StandardMaterial::setTranslucency` (backlit leaves; `RendererSettings::translucency`
+switches it off globally). See `tools/foliage/README.md` for the generator,
+the Blender add-on and how to tune or add a species. Instance groups grow
+with variants x levels x materials: Savanna raises
+`RendererSettings::maxVisibleInstancesPerView` to 4M.
+
 ## Design notes
 
 **Terrain.**

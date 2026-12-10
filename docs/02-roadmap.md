@@ -539,6 +539,13 @@ Savanna (game rules on top):
 - [x] Phase 5: `ve::vfs` (every engine file read: disk first, then mounted `.vepak` archives overlaid on the exe folder), `.vepak` archives (per-entry zstd, index at the end), cooker registry (`ve::Cooker`: vecook and packaging treat every kind alike), `vecook --package <dir>` (cooked copies instead of sources, no settings files / .blend / `.vepackignore` matches; shaders, the game and its runtime libraries; `--loose`, `--level`). Packaged savanna: 13.8 MB -> 11.2 MB archive, autotest passes without any source asset
 - [ ] Later: alpha-coverage-preserving mips for cutouts, editor panel for .texture files, swapping a freshly cooked texture in while running
 
+### F8 — Realistic foliage
+- [x] Foliage generator (`tools/foliage`, see its README): procedural leaf-card atlases and tileable bark (albedo + normal + roughness); trees grown by space colonisation inside species crown envelopes, pipe-model radii, bark ring meshes (flare, buttresses), crown-normal leaf cards with vertex-colour AO, 3 LODs (+ engine impostor), convex trunk colliders, stump models; glTF writer (no Blender needed), Blender add-on and headless batch, Cycles preview script
+- [x] Backlit leaves: glTF `KHR_materials_diffuse_transmission` -> `StandardMaterial::setTranslucency`; `RendererSettings::translucency` global switch (F1 > Settings), Savanna's "Backlit leaves" setting
+- [x] Species: umbrella thorn acacia, fever tree, baobab, savanna bush, jungle tree, palm, fern; Savanna's scene uses them (acacia stumps for chopping), spacing retuned for the bigger crowns
+- [x] Perf test for the standard shader's optional features (docs/12-perf-tests.md, `tools/perf`): needs a real GPU, not run yet
+- [ ] Wind sway for tree foliage, seasonal variants (bare / flowering), grass and reeds as models, quiver trees and desert shrubs, more variants per species
+
 ### F5 — Tooling
 - [x] Shader hot-reload: edited GLSL (or any include) is recompiled with the build's own glslc command and its pipelines rebuilt; errors keep the old shader (`ShaderHotReload`, `PipelineHandle`); compiles run in the background, the frame never waits for glslc
 - [x] Scene serialization (JSON scene files, editor save / load)

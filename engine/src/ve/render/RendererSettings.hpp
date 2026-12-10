@@ -104,6 +104,9 @@ struct RendererSettings {
     bool clusteredLights = true;
     /// Decals (DecalProjector, Renderer::decals()): off = none are drawn.
     bool decals = true;
+    /// Translucency (StandardMaterial::setTranslucency, e.g. backlit leaves):
+    /// off = every material is lit as if it had none (a quality / speed option).
+    bool translucency = true;
     /// Instances (trees, rocks...) hidden behind what was drawn last frame are
     /// skipped (Hi-Z occlusion culling of the camera view; HiZPass). Something
     /// that comes into view from behind cover can appear a frame late.

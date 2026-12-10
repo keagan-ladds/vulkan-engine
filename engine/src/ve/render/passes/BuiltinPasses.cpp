@@ -92,6 +92,7 @@ void OpaquePass::onGui()
 {
     // Decals are applied by the material shaders while this pass draws.
     ImGui::Checkbox("Decals", &renderer().settings().decals);
+    ImGui::Checkbox("Translucency", &renderer().settings().translucency);
     ImGui::SameLine();
     ImGui::TextDisabled("%u in view, %u spawned", renderer().stats().decals, renderer().decals().count());
 }

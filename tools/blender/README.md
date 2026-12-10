@@ -104,3 +104,19 @@ Add an entry to `PRESETS` (only the keys that differ from `BASE`), or pass
 - Apron: `talus_height`, `talus_width`, `boulders`, `boulder_size`
 - Rock: `strata_spacing`, `strata_depth`, `flute_amp`, `detail_amp`
 - Colour: `palette` (`sandstone`, `granite`; add more in `PALETTES`), `vegetation`
+
+## `ve_procedural_props.py`: the sandbox's procedural props, editable in Blender
+
+A Blender add-on that rebuilds the low-poly props the sandbox generates in
+code (`sandbox/src/Vegetation.cpp`, `Inventory.cpp`, `Props.cpp`: trees,
+bushes, rocks, items, campfire, torch...) with the same primitives, random
+numbers and seeds, so variant N in Blender is variant N in the game. Restyle
+them by hand and export as glTF. Each part gets its own material slot
+(`VE_Bark`, `VE_Leaves`, ...), the engine's vertex tint is a `Col` colour
+attribute, and UVs are either real-world tiling or Smart UV Project.
+
+Install it like any add-on (or run it from the Text Editor); then Add > Mesh >
+VE Procedural Prop, or "Add all props" for every kind and seed. Run it with
+plain Python (`python3 tools/blender/ve_procedural_props.py`) for a
+triangle-count self-test. Details, including the C++ argument-order caveat
+(GCC / MSVC vs Clang shapes), are in the module docstring.

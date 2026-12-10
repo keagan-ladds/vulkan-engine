@@ -396,6 +396,7 @@ void MainMenu::buildSettings(ui::Element& content)
         };
     };
     toggle("Temporal anti-aliasing", &m_settings.taa);
+    toggle("Backlit leaves", &m_settings.backlit);
     {
         // Upscaling: the scene rendered smaller, then upscaled (DLSS falls back
         // to temporal AA without an RTX GPU).
@@ -581,6 +582,10 @@ void MainMenu::applySettings()
         rs.renderScale = 0.75f;
         rs.dlssQuality = u == 4 ? ve::DlssQuality::Performance : u == 3 ? ve::DlssQuality::Balanced : ve::DlssQuality::Quality;
     }
+    if (const auto backlit = ve::env::get("SAVANNA_BACKLIT")) // tests: 0 / 1
+        renderer().settings().translucency = (*backlit)[0] != '0';
+    else
+        renderer().settings().translucency = m_settings.backlit;
     if (Player* player = localPlayer(scene())) {
         player->mouseSensitivity = glm::mix(0.0008f, 0.0043f, m_settings.mouse);
         if (ve::Camera* cam = player->camera()) cam->fovDegrees = glm::mix(55.0f, 95.0f, m_settings.fov);
@@ -593,6 +598,7 @@ void MainMenu::saveSettings() const
     const ve::Json j{{"master", m_settings.master}, {"music", m_settings.music}, {"effects", m_settings.effects}, {"ambience", m_settings.ambience},
                      {"mouse", m_settings.mouse},   {"fov", m_settings.fov},     {"taa", m_settings.taa},         {"help", m_settings.help},
                      {"upscaling", m_settings.upscaling},
+                     {"backlit", m_settings.backlit},
                      {"playerName", m_settings.playerName}, {"address", m_settings.address}, {"port", m_settings.port}};
     ve::save::writeConfig("settings", j);
 }
@@ -612,6 +618,7 @@ void MainMenu::loadSettings()
         m_settings.taa = j.value("taa", m_settings.taa);
         m_settings.help = j.value("help", m_settings.help);
         m_settings.upscaling = j.value("upscaling", m_settings.upscaling);
+        m_settings.backlit = j.value("backlit", m_settings.backlit);
         m_settings.playerName = j.value("playerName", m_settings.playerName);
         m_settings.address = j.value("address", m_settings.address);
         m_settings.port = j.value("port", m_settings.port);

@@ -176,6 +176,8 @@ void ModelData::write(BinaryWriter& w) const
         w.put(m.emissive);
         w.put(m.emissiveStrength);
         for (const ModelTextureRef* t : {&m.albedo, &m.metallicRoughness, &m.normal, &m.occlusion, &m.emissiveTexture}) writeTexture(w, *t);
+        w.put(m.translucency);
+        w.put(m.translucencyColor);
     });
     writeList(w, images, [&](const ModelImageData& i) {
         w.putString(i.name);
@@ -255,6 +257,8 @@ bool ModelData::read(BinaryReader& r)
         m.emissive = r.get<glm::vec3>();
         m.emissiveStrength = r.get<float>();
         for (ModelTextureRef* t : {&m.albedo, &m.metallicRoughness, &m.normal, &m.occlusion, &m.emissiveTexture}) *t = readTexture(r);
+        m.translucency = r.get<float>();
+        m.translucencyColor = r.get<glm::vec3>();
         return m;
     });
     images = readList<ModelImageData>(r, [&] {
@@ -450,6 +454,16 @@ ModelData parseGltf(const std::filesystem::path& file)
         md.emissive = {m.emissive_factor[0], m.emissive_factor[1], m.emissive_factor[2]};
         md.emissiveStrength = m.has_emissive_strength ? m.emissive_strength.emissive_strength : 1.0f;
         md.emissiveTexture = textureRef(m.emissive_texture);
+        // KHR_materials_diffuse_transmission (cgltf keeps unknown extensions as JSON text).
+        for (size_t e = 0; e < m.extensions_count; ++e) {
+            const cgltf_extension& ext = m.extensions[e];
+            if (!ext.name || !ext.data || std::strcmp(ext.name, "KHR_materials_diffuse_transmission") != 0) continue;
+            const nlohmann::json j = nlohmann::json::parse(ext.data, nullptr, false);
+            if (!j.is_object()) continue;
+            if (const auto f = j.find("diffuseTransmissionFactor"); f != j.end() && f->is_number()) md.translucency = f->get<float>();
+            if (const auto c = j.find("diffuseTransmissionColorFactor"); c != j.end() && c->is_array() && c->size() == 3)
+                md.translucencyColor = {(*c)[0].get<float>(), (*c)[1].get<float>(), (*c)[2].get<float>()};
+        }
         out.materials.push_back(std::move(md));
     }
 
@@ -705,6 +719,7 @@ std::shared_ptr<Material> buildMaterial(BuildContext& ctx, const ModelMaterialDa
     if (auto t = loadTexture(ctx, m.occlusion, TextureType::Data)) mat->setOcclusionTexture(t);
     mat->setEmissive(m.emissive, m.emissiveStrength);
     if (auto t = loadTexture(ctx, m.emissiveTexture, TextureType::Color)) mat->setEmissiveTexture(t);
+    if (m.translucency > 0.0f) mat->setTranslucency(m.translucency, m.translucencyColor);
     return mat;
 }
 

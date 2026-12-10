@@ -130,6 +130,26 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **Realistic foliage models** (`tools/foliage`, docs/06-world.md "Realistic
+  foliage models"). A generator for acacias, fever trees, baobabs, bushes,
+  jungle trees, palms and ferns as glTF (3 LODs, trunk colliders, stumps,
+  leaf / bark textures with normal and roughness maps), with a Blender
+  add-on. Savanna's scene uses them instead of the code-built meshes.
+- **Translucency from glTF**: `KHR_materials_diffuse_transmission` on a glTF
+  material sets `StandardMaterial::setTranslucency` (backlit leaves). Cooked
+  models recook (model cooker version 2).
+- `RendererSettings::translucency` (F1 > Settings): off lights every material
+  as if it had no translucency. Savanna: Settings > "Backlit leaves"
+  (`SAVANNA_BACKLIT=0/1` for tests).
+- `VE_RESOLUTION=WxH` sets the window size; the CMake cache option
+  `VE_SHADER_DEFINES` adds defines to every shader. Both serve the GPU perf
+  tests in docs/12-perf-tests.md (`tools/perf`).
+- Blender tools: `tools/blender/savanna_mountains.py` (backdrop mountains
+  with LOD chains) and `tools/blender/ve_procedural_props.py` (the sandbox's
+  procedural props, editable and re-exportable); see tools/blender/README.md.
+- Savanna: building models (walls, door, window, foundation, corrugated
+  roofs, cabin, hut) with a wall prefab, and an opt-in mountain backdrop art
+  test (`SAVANNA_BACKDROP=1`).
 - **VE Painted: optional Paint Mask input** (Blender node group,
   `tools/blender/ve_painted_node_group.py`). Connect a vector (x dirt, y wear,
   z wetness) to paint from textures or procedural masks instead of the vertex
@@ -622,6 +642,8 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   `TerrainBiome`, `TerrainMaterial`.
 
 ### Fixed
+- MinGW GCC's `-Wextra` warning in `RayTracing.cpp` (enumerated and
+  non-enumerated type in a conditional), which failed that CI job.
 - A level loaded in the editor's Edit mode (`SAVANNA_EDITOR=1`, or reopening
   a scene) never finished loading when it had a `WorldStreamer` without sector
   files: "Streaming the world" stayed at half (the progress stuck at ~94%), so

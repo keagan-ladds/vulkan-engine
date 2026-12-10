@@ -809,11 +809,10 @@
               "fields": {
                 "tint": 0.13,
                 "sink": 0.15,
-                "library": "baobab",
-                "spacing": 30,
+                "spacing": 40,
                 "probability": 0.3,
-                "minScale": 0.9,
-                "maxScale": 1.3,
+                "minScale": 0.85,
+                "maxScale": 1.2,
                 "viewDistance": 800,
                 "maxInstances": 1500,
                 "seed": 1001,
@@ -824,7 +823,10 @@
                 "shadowDistance": 300,
                 "colliderSurface": "Wood",
                 "farDistance": 3000,
-                "farMaxInstances": 4000
+                "farMaxInstances": 4000,
+                "mesh": "models/foliage/baobab.gltf",
+                "impostor": true,
+                "lodThresholds": [0.28, 0.1, 0.035]
               }
             }
           ]
@@ -857,11 +859,10 @@
               "fields": {
                 "tint": 0.13,
                 "sink": 0.15,
-                "library": "acacia",
-                "spacing": 8.5,
+                "spacing": 15,
                 "probability": 0.82,
-                "minScale": 0.8,
-                "maxScale": 1.3,
+                "minScale": 0.75,
+                "maxScale": 1.15,
                 "clusterFrequency": 0.012,
                 "clusterCoverage": 0.5,
                 "avoid": "Baobabs:12",
@@ -873,13 +874,16 @@
                 "minHeight": 0.6,
                 "maxSlope": 0.34,
                 "shadowDistance": 300,
-                "states": "Stump = acacia stump",
+                "states": "Stump = models/foliage/acacia_stump.gltf",
                 "promoteDistance": 8,
                 "promoteType": "ChoppableTree",
                 "colliderSurface": "Wood",
                 "environment": "moisture:0..0.75",
                 "farDistance": 2000,
-                "farMaxInstances": 48000
+                "farMaxInstances": 48000,
+                "mesh": "models/foliage/acacia.gltf",
+                "impostor": true,
+                "lodThresholds": [0.28, 0.1, 0.035]
               }
             }
           ]
@@ -912,8 +916,7 @@
               "fields": {
                 "tint": 0.13,
                 "sink": 0.15,
-                "library": "fever tree",
-                "spacing": 5.5,
+                "spacing": 7,
                 "probability": 0.6,
                 "minScale": 0.8,
                 "maxScale": 1.2,
@@ -927,7 +930,10 @@
                 "colliderSurface": "Wood",
                 "environment": "moisture:0.75..1",
                 "farDistance": 3000,
-                "farMaxInstances": 30000
+                "farMaxInstances": 30000,
+                "mesh": "models/foliage/fever_tree.gltf",
+                "impostor": true,
+                "lodThresholds": [0.28, 0.1, 0.035]
               }
             }
           ]
@@ -1054,7 +1060,6 @@
               "fields": {
                 "tint": 0.13,
                 "sink": 0.15,
-                "library": "bush",
                 "spacing": 4.5,
                 "probability": 0.5,
                 "minScale": 0.7,
@@ -1065,7 +1070,9 @@
                 "shadowDistance": 60,
                 "colliderDistance": 40,
                 "seed": 1006,
-                "biomes": "*:1, Desert:-0.85, Jungle:-1"
+                "biomes": "*:1, Desert:-0.85, Jungle:-1",
+                "mesh": "models/foliage/bush.gltf",
+                "impostor": true
               }
             }
           ]
@@ -1149,8 +1156,7 @@
               "fields": {
                 "tint": 0.13,
                 "sink": 0.15,
-                "library": "jungle tree",
-                "spacing": 8,
+                "spacing": 11,
                 "probability": 0.8,
                 "minScale": 0.85,
                 "maxScale": 1.3,
@@ -1166,7 +1172,10 @@
                 "shadowDistance": 300,
                 "colliderSurface": "Wood",
                 "farDistance": 2500,
-                "farMaxInstances": 30000
+                "farMaxInstances": 30000,
+                "mesh": "models/foliage/jungle_tree.gltf",
+                "impostor": true,
+                "lodThresholds": [0.28, 0.1, 0.035]
               }
             }
           ]
@@ -1200,7 +1209,6 @@
               "fields": {
                 "tint": 0.13,
                 "sink": 0.15,
-                "library": "palm",
                 "spacing": 11,
                 "probability": 0.45,
                 "minScale": 0.8,
@@ -1216,7 +1224,9 @@
                 "shadowDistance": 300,
                 "colliderSurface": "Wood",
                 "farDistance": 2500,
-                "farMaxInstances": 12000
+                "farMaxInstances": 12000,
+                "mesh": "models/foliage/palm.gltf",
+                "impostor": true
               }
             }
           ]
@@ -1250,7 +1260,6 @@
               "fields": {
                 "tint": 0.13,
                 "sink": 0.15,
-                "library": "undergrowth",
                 "spacing": 3.5,
                 "probability": 0.65,
                 "minScale": 0.7,
@@ -1262,7 +1271,9 @@
                 "viewDistance": 300,
                 "shadowDistance": 60,
                 "colliderDistance": 40,
-                "seed": 1103
+                "seed": 1103,
+                "mesh": "models/foliage/fern.gltf",
+                "impostor": true
               }
             }
           ]

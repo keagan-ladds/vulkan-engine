@@ -93,6 +93,10 @@ struct ModelMaterialData {
     ModelTextureRef normal;           ///< Normal map.
     ModelTextureRef occlusion;        ///< Ambient occlusion (R).
     ModelTextureRef emissiveTexture;  ///< Emission colour.
+    /// KHR_materials_diffuse_transmission factor: light passing through thin
+    /// surfaces such as leaves (StandardMaterial::setTranslucency), 0..1; 0 = off.
+    float translucency = 0.0f;
+    glm::vec3 translucencyColor{1.0f}; ///< Its diffuseTransmissionColorFactor (linear RGB tint).
 };
 
 /// An image stored in the model file (.glb, data: URIs).

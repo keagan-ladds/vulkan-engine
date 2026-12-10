@@ -24,7 +24,9 @@ void main()
     vec4 base = m.params[0] * veSampleOr(m.textures[0], uv, vec4(1.0));
     base *= mix(vec4(1.0), inColor, m.params[3].z); // vertex colour
     float cutoff = m.params[1].w;
+#ifndef VE_PERF_NO_DISCARD // perf experiment (docs/12-perf-tests.md): no discard in the shader at all
     if (cutoff > 0.0 && base.a < cutoff) discard;
+#endif
 
     vec3 N = normalize(inNormal);
     if (!gl_FrontFacing) N = -N; // double-sided materials light their back side correctly
@@ -57,7 +59,11 @@ void main()
     veApplyDecals(s, Ng, dPdx, dPdy, ~floatBitsToUint(m.params[3].w));
 
     // Translucency (params[11], textures[15]): after the decals, which change the albedo.
+#ifndef VE_PERF_NO_TRANSLUCENCY // perf experiment (docs/12-perf-tests.md): code compiled out
     vec3 transmittance = veStandardTranslucency(m, uv, s);
+#else
+    vec3 transmittance = vec3(0.0);
+#endif
     vec3 color = veEvaluateLighting(s);
     if (transmittance != vec3(0.0)) color += veTranslucentLighting(s, transmittance);
 

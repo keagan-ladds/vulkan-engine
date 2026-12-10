@@ -95,6 +95,11 @@ renders Vulkan 1.4 on the CPU: correct images and validation, but frames take
 benchmark's *main thread* time and GPU changes by per-pass time. Compare two
 builds by alternating runs (A, B, A, B): absolute numbers drift with load.
 
+Mesa 25.2's lavapipe reports ray queries, so the engine turns its ray-traced
+path on there, and the savanna crashes inside lavapipe's worker threads (a
+segfault in JIT code right after loading; seen 2026-12-10, also on main).
+Until that is understood, run lavapipe checks with `VE_RAY_TRACING=0`.
+
 Screenshots without a display server tool: capture the window with
 `xwd -name "Savanna - vulkan-engine test scene" -silent -display :0 > shot.xwd`
 and convert it with a few lines of Pillow (XWD header: 100 bytes big-endian
