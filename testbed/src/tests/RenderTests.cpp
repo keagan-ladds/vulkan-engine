@@ -3,7 +3,9 @@
 //     moves on screen, so TAA and DLSS don't smear its limbs);
 //   - wind sway (a material with setWind bends in the wind, its base still),
 //     and its motion vectors (so TAA / DLSS don't smear swaying trees);
-//   - translucent leaves letting light through their shadows.
+//   - translucent leaves letting light through their shadows;
+//   - alpha-tested textures keeping their coverage in the mips (far leaves
+//     don't thin out).
 
 #include "Probe.hpp"
 #include "TestUtil.hpp"
@@ -11,6 +13,7 @@
 #include <ve/anim/Animation.hpp>
 #include <ve/core/Time.hpp>
 #include <ve/assets/AssetManager.hpp>
+#include <ve/assets/TextureCook.hpp>
 #include <ve/assets/Model.hpp>
 #include <ve/render/passes/BuiltinPasses.hpp>
 #include <ve/scene/Scene.hpp>
@@ -429,5 +432,133 @@ class LeafShadowTransmission : public Test {
 };
 TB_TEST(LeafShadowTransmission, "render.leaf_shadow_transmission",
         "Translucent leaves let part of the sun through their shadows (luminance(albedo) x amount; less for two layers)");
+
+/// Coverage-preserving mips: an alpha-tested image (random 2x2-texel specks,
+/// 30 % opaque, like twigs and needles) keeps 30 % of its texels above the
+/// 0.5 cutoff in every mip (CPU check), and drawn far away, a card with it
+/// stays about 30 % covered, where the plainly averaged one thins out.
+class AlphaCoverageMips : public Test {
+    static constexpr uint32_t kSize = 512;
+    static constexpr float kDistance = 70.0f, kCard = 6.0f;
+    TextureProbe* m_probe = nullptr;
+    float m_fov = 65.0f;
+    bool m_armed = false;
+
+    /// 512x512 red specks: 2x2-texel blocks, 30 % opaque at random.
+    static std::vector<uint8_t> specks()
+    {
+        std::vector<uint8_t> px(size_t(kSize) * kSize * 4);
+        for (uint32_t y = 0; y < kSize; ++y)
+            for (uint32_t x = 0; x < kSize; ++x) {
+                uint32_t h = (x / 2) * 73856093u ^ (y / 2) * 19349663u;
+                h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15;
+                uint8_t* p = &px[(size_t(y) * kSize + x) * 4];
+                p[0] = 255; p[1] = 40; p[2] = 40;
+                p[3] = (h % 1000u) < 300u ? 255 : 0;
+            }
+        return px;
+    }
+    /// Share of the card's screen square (centred at x = `centreX` metres) that is drawn (red).
+    float covered(float centreX) const
+    {
+        const float w = float(m_probe->width()), h = float(m_probe->height());
+        const float halfHeight = kDistance * std::tan(glm::radians(m_fov) * 0.5f);
+        const float pxPerMetre = 0.5f * h / halfHeight;
+        const int cx = int(w * 0.5f + centreX * pxPerMetre), cy = int(h * 0.5f);
+        const int r = int(kCard * 0.5f * pxPerMetre) - 2; // inside the edges
+        int n = 0, red = 0;
+        for (int y = cy - r; y <= cy + r; ++y)
+            for (int x = cx - r; x <= cx + r; ++x) {
+                const glm::vec4 c = rgba16f(*m_probe, uint32_t(x), uint32_t(y));
+                red += c.r > 1.0f && c.r > 2.0f * c.g;
+                ++n;
+            }
+        return n ? float(red) / float(n) : 0.0f;
+    }
+    void setup(Context& ctx) override
+    {
+        const std::vector<uint8_t> px = specks();
+        // CPU: the chain the cooker and the loader build.
+        const float cutoff = ve::detectAlphaCutoff(px.data(), kSize, kSize);
+        ctx.check("cut-out alpha is detected (cutoff 0.5)", cutoff == 0.5f, fmt(cutoff));
+        ctx.check("an opaque image isn't", [] {
+            std::vector<uint8_t> opaque(64 * 64 * 4, 255);
+            return ve::detectAlphaCutoff(opaque.data(), 64, 64) == 0.0f;
+        }());
+        const float base = ve::alphaCoverage(px.data(), kSize, kSize, 0.5f);
+        std::vector<uint8_t> kept, plain;
+        std::vector<VkDeviceSize> keptOffsets, plainOffsets;
+        ve::buildRgbaMipChain(px.data(), kSize, kSize, ve::TextureType::Color, 0.5f, kept, keptOffsets);
+        ve::buildRgbaMipChain(px.data(), kSize, kSize, ve::TextureType::Color, 0.0f, plain, plainOffsets);
+        std::string keptList, plainList;
+        float worstKept = 0.0f, plainAt5 = 1.0f;
+        for (uint32_t level = 1; level <= 6; ++level) {
+            const uint32_t size = kSize >> level;
+            const float k = ve::alphaCoverage(kept.data() + keptOffsets[level], size, size, 0.5f);
+            const float p = ve::alphaCoverage(plain.data() + plainOffsets[level], size, size, 0.5f);
+            worstKept = std::max(worstKept, std::abs(k - base));
+            if (level == 5) plainAt5 = p;
+            keptList += fmt(k * 100.0f, 0) + " ";
+            plainList += fmt(p * 100.0f, 0) + " ";
+        }
+        // (Coverage moves in steps here: a 2x2 average of specks is 0, 1/4, 1/2...,
+        // so the scale lands on the nearest step, a few % off.)
+        ctx.check("every mip keeps mip 0's coverage", worstKept < 0.06f,
+                  "mip 0 " + fmt(base * 100.0f) + " %, mips 1-6: " + keptList + "%");
+        ctx.check("(plain averaging loses it)", plainAt5 < base * 0.5f, "mips 1-6: " + plainList + "%");
+
+        // GPU: two cards far away, the same image with and without.
+        ve::Renderer& r = ve::GameObject::renderer();
+        const std::filesystem::path file = std::filesystem::temp_directory_path() / "ve_testbed_specks.png";
+        ve::savePng(file, ve::ImagePixels{int(kSize), int(kSize), px});
+        // The cooker (BC7) keeps it too.
+        {
+            const std::filesystem::path cooked = std::filesystem::temp_directory_path() / "ve_testbed_specks.ktx2";
+            const ve::TextureCookResult cook = ve::cookTexture(file, ve::TextureSettings{}, cooked);
+            ve::Ktx2Texture ktx;
+            std::vector<uint8_t> level4;
+            uint32_t w4 = 0, h4 = 0;
+            const bool read = cook.ok && ve::readKtx2(cooked, ktx) && ve::decodeCookedTexture(ktx, 4, w4, h4, level4);
+            const float c4 = read ? ve::alphaCoverage(level4.data(), w4, h4, 0.5f) : 0.0f;
+            ctx.check("the cooked texture's mip 4 keeps it too", read && std::abs(c4 - base) < 0.06f,
+                      read ? fmt(c4 * 100.0f) + " %" : "cook failed: " + cook.error);
+            std::filesystem::remove(cooked);
+        }
+        auto card = ve::Mesh::create(r, ve::primitives::plane(kCard, kCard));
+        auto place = [&](const char* name, float x, float alphaCutoff) {
+            auto mat = r.createStandardMaterial(ve::StandardMaterial::Mode::Cutout);
+            mat->setBaseColor({1.0f, 1.0f, 1.0f, 1.0f}).setAlphaCutoff(0.5f).setEmissive(glm::vec3(1.0f), 4.0f);
+            mat->setAlbedoTexture(ve::loadTextureFile(r, file, true, true, ve::SamplerType::LinearRepeat, alphaCutoff));
+            mat->setEmissiveTexture(mat->texture(0));
+            ve::GameObject& o = ctx.spawn(name);
+            o.addComponent<ve::MeshRenderer>(card, mat);
+            o.transform().setPosition({x, 30.0f, -kDistance});
+            o.transform().setRotation(glm::angleAxis(glm::radians(90.0f), glm::vec3(1, 0, 0))); // facing +Z (the camera)
+        };
+        place("Specks kept", -kCard, -1.0f); // auto: detected
+        place("Specks plain", kCard, 0.0f);
+        m_probe = &colorProbe();
+        ctx.root().scene().forEach<ve::Camera>([&](ve::Camera& c) { m_fov = c.fovDegrees; });
+        ctx.lookAt({0.0f, 30.0f, 0.0f}, {0.0f, 30.0f, -kDistance});
+    }
+    void update(Context& ctx, float) override
+    {
+        if (!m_armed) {
+            if (ctx.frame() < 10) return;
+            m_probe->arm();
+            ctx.screenshot("far_cards");
+            m_armed = true;
+            return;
+        }
+        if (!m_probe->ready()) return;
+        const float kept = covered(-kCard), plain = covered(kCard);
+        // (Bilinear filtering between the texels of a far mip rounds a few
+        // specks away: most of the 30 % stays.)
+        ctx.check("far away, the card keeps most of its 30 % coverage", kept > 0.17f && kept < 0.42f, fmt(kept * 100.0f) + " %");
+        ctx.check("(the plainly averaged one thins out)", plain < kept * 0.5f, fmt(plain * 100.0f) + " %");
+        ctx.pass();
+    }
+};
+TB_TEST(AlphaCoverageMips, "render.alpha_coverage_mips", "Alpha-tested textures keep their coverage in every mip, so far leaves don't thin out");
 
 } // namespace

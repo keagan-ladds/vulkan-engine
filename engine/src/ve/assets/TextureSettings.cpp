@@ -105,6 +105,7 @@ nlohmann::json TextureSettings::toJson() const
             {"mipmaps", mipmaps},
             {"compress", compress},
             {"maxSize", maxSize},
+            {"alphaCutoff", alphaCutoff},
             {"filter", filter == TextureFilter::Nearest ? "Nearest" : "Linear"},
             {"wrap", wrap == TextureWrap::Clamp ? "Clamp" : "Repeat"}};
 }
@@ -119,6 +120,7 @@ void TextureSettings::applyJson(const nlohmann::json& j)
     if (auto it = j.find("mipmaps"); it != j.end() && it->is_boolean()) mipmaps = it->get<bool>();
     if (auto it = j.find("compress"); it != j.end() && it->is_boolean()) compress = it->get<bool>();
     if (auto it = j.find("maxSize"); it != j.end() && it->is_number()) maxSize = uint32_t(std::max(0, it->get<int>()));
+    if (auto it = j.find("alphaCutoff"); it != j.end() && it->is_number()) alphaCutoff = std::min(it->get<float>(), 1.0f);
     if (auto it = j.find("filter"); it != j.end())
         enumFromString<TextureFilter>(*it, {{"Linear", TextureFilter::Linear}, {"Nearest", TextureFilter::Nearest}}, filter);
     if (auto it = j.find("wrap"); it != j.end())
@@ -139,6 +141,7 @@ uint64_t TextureSettings::cookHash() const
     mix(mipmaps);
     mix(compress);
     mix(maxSize);
+    mix(uint64_t(int64_t(std::lround(alphaCutoff * 1000.0f))));
     return h;
 }
 

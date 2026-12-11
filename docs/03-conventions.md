@@ -520,7 +520,7 @@ never by the code loading it. Its file name's last word picks the type:
 ```
 
 (also `mipmaps`, `compress`, `filter`: Linear / Nearest, `wrap`: Repeat /
-Clamp). A glTF that uses an image as a normal / data map while its settings
+Clamp, `alphaCutoff`). A glTF that uses an image as a normal / data map while its settings
 say otherwise gets a warning naming the fix.
 
 **Cooking.** Textures you load are cooked into GPU-ready files (BC7 colour,
@@ -533,6 +533,17 @@ changed image, settings file or cooker version cooks again by itself.
 on the source images, `VE_COOK=sync` cooks before loading.
 Normal-map shaders must rebuild Z: use `veUnpackNormal(texel)` (cooked
 normal maps only store X and Y).
+
+**Alpha-tested images keep their coverage in the mips.** Averaging a leaf
+card's alpha makes thin parts (twigs, needles, leaf tips) fall below the
+cutout's 0.5 a few mips down, so trees thin out and go see-through at a
+distance. Colour images whose alpha is cut out (mostly 0 or 1) are detected
+and each mip's alpha is scaled so the same share of texels stays at or above
+0.5, both when cooked and when loaded from the source image (those mips are
+then built on the CPU). `"alphaCutoff"` in the `.texture` file overrides it:
+the material's cutoff if it isn't 0.5, `0` for plain averaging (soft
+transparency the detection mistook for a cutout). Testbed:
+`render.alpha_coverage_mips`.
 
 **Sounds cook too:** WAV and FLAC files become Ogg Vorbis in the same cache
 (the sandbox's 92 MB of WAV: 7 MB), sample-exact in length so loops stay

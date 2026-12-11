@@ -16,6 +16,11 @@
 //   mipmaps   true          (false: UI images, LUTs, pixel-exact data)
 //   compress  true          (false: keep 8-bit RGBA when cooking)
 //   maxSize   0             (> 0: halve the image until neither side exceeds it)
+//   alphaCutoff -1          mips keep the share of texels whose alpha is at
+//                           least this, so alpha-tested leaves and fences
+//                           don't thin out at a distance. -1 = auto (colour
+//                           images whose alpha is cut out, mostly 0 or 1:
+//                           0.5, glTF's default), 0 = off (plain averaging)
 //   filter    "Linear" or "Nearest" (pixel art)
 //   wrap      "Repeat" or "Clamp"
 //
@@ -58,6 +63,10 @@ struct TextureSettings {
     bool mipmaps = true;                          ///< Build the mip chain (off: UI images, pixel art).
     bool compress = true;                         ///< Block-compress when cooked (off: RGBA8).
     uint32_t maxSize = 0;                         ///< Downscale so neither side exceeds this (pixels); 0 = keep.
+    /// Mips keep the share of texels with alpha >= this (alpha-tested leaves
+    /// stay as full far away as near). -1 = auto: 0.5 for colour images whose
+    /// alpha is cut out (detectAlphaCutoff), else off; 0 = off; 0..1 = this cutoff.
+    float alphaCutoff = -1.0f;
     TextureFilter filter = TextureFilter::Linear; ///< Sampler filtering.
     TextureWrap wrap = TextureWrap::Repeat;       ///< Sampler addressing.
 
@@ -78,7 +87,7 @@ struct TextureSettings {
     void applyJson(const nlohmann::json& j); ///< Sets the fields `j` has (others keep their values).
 
     /// Changes when the cooked result would differ (type, mipmaps, compress,
-    /// maxSize; not filter / wrap, which only pick the sampler).
+    /// maxSize, alphaCutoff; not filter / wrap, which only pick the sampler).
     uint64_t cookHash() const;
 };
 

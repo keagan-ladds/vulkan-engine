@@ -133,6 +133,12 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **Far leaves don't thin out**: alpha-tested colour textures (detected from
+  their alpha, or `"alphaCutoff"` in the `.texture` file) get mips that keep
+  the share of texels above the cutoff, cooked or loaded from the source
+  image (`buildRgbaMipChain`, `detectAlphaCutoff`). The cooker version is
+  now 2, so cooked textures are redone once. `loadTextureFile` /
+  `loadTextureMemory` take an optional `alphaCutoff`.
 - **Light through leaves' shadows**: translucent cutout materials
   (`setTranslucency`, glTF diffuse transmission: all the foliage) let the
   share of the sun their lit back shows through their shadow maps, so canopy

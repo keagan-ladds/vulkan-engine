@@ -82,6 +82,31 @@ Level downsample(const Level& src, TextureType type)
     return dst;
 }
 
+// Share of texels whose alpha * scale reaches the cutoff (8-bit units).
+float coverageOf(const Level& l, float cutoff255, float scale)
+{
+    size_t n = 0;
+    for (size_t i = 3; i < l.px.size(); i += 4) n += float(l.px[i]) * scale >= cutoff255;
+    return l.px.empty() ? 0.0f : float(n) / float(l.px.size() / 4);
+}
+
+// Scales the alpha of `l` so `target` of its texels reach `cutoff` (Castano,
+// "Computing alpha mipmaps"): the alpha test keeps as much of the leaf in
+// this mip as in mip 0, instead of averaging thin parts away.
+Level withCoverage(const Level& l, float cutoff, float target)
+{
+    const float cutoff255 = cutoff * 255.0f;
+    float lo = 0.0f, hi = 4.0f;
+    while (coverageOf(l, cutoff255, hi) < target && hi < 256.0f) hi *= 2.0f;
+    for (int i = 0; i < 16; ++i) {
+        const float mid = 0.5f * (lo + hi);
+        (coverageOf(l, cutoff255, mid) < target ? lo : hi) = mid;
+    }
+    Level out = l;
+    for (size_t i = 3; i < out.px.size(); i += 4) out.px[i] = uint8_t(std::min(255.0f, std::round(float(out.px[i]) * hi)));
+    return out;
+}
+
 void initEncoders()
 {
     static std::once_flag once;
@@ -188,10 +213,14 @@ TextureCookResult cookTexture(const std::filesystem::path& source, const Texture
     out.width = level.w;
     out.height = level.h;
     const uint32_t levels = settings.mipmaps ? uint32_t(std::bit_width(std::max(level.w, level.h))) : 1u;
+    // Alpha-tested images: every mip keeps mip 0's coverage (scaled from the
+    // plain box-filtered chain, so the scaling doesn't compound).
+    const float cutoff = settings.mipmaps ? resolveAlphaCutoff(settings, level.px.data(), level.w, level.h) : 0.0f;
+    const float coverage = cutoff > 0.0f ? alphaCoverage(level.px.data(), level.w, level.h, cutoff) : 0.0f;
     for (uint32_t i = 0; i < levels; ++i) {
         if (i > 0) level = downsample(level, settings.type);
         const size_t before = out.data.size();
-        if (!encodeLevel(level, format, bc7, out.data, cancelled)) {
+        if (!encodeLevel(i > 0 && cutoff > 0.0f ? withCoverage(level, cutoff, coverage) : level, format, bc7, out.data, cancelled)) {
             r.error = "cancelled";
             return r;
         }
@@ -210,6 +239,55 @@ TextureCookResult cookTexture(const std::filesystem::path& source, const Texture
     r.bytes = out.data.size();
     r.milliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     return r;
+}
+
+float alphaCoverage(const uint8_t* rgba, uint32_t width, uint32_t height, float cutoff)
+{
+    const size_t count = size_t(width) * height;
+    size_t n = 0;
+    for (size_t i = 0; i < count; ++i) n += float(rgba[i * 4 + 3]) >= cutoff * 255.0f;
+    return count ? float(n) / float(count) : 0.0f;
+}
+
+float detectAlphaCutoff(const uint8_t* rgba, uint32_t width, uint32_t height)
+{
+    const size_t count = size_t(width) * height;
+    if (count == 0) return 0.0f;
+    size_t clear = 0, solid = 0;
+    for (size_t i = 0; i < count; ++i) {
+        const uint8_t a = rgba[i * 4 + 3];
+        clear += a < 26;
+        solid += a > 229;
+    }
+    const float c = float(clear) / float(count), s = float(solid) / float(count);
+    return c >= 0.02f && s >= 0.02f && 1.0f - c - s <= 0.2f ? 0.5f : 0.0f;
+}
+
+float resolveAlphaCutoff(const TextureSettings& settings, const uint8_t* rgba, uint32_t width, uint32_t height)
+{
+    if (settings.alphaCutoff >= 0.0f) return settings.alphaCutoff;
+    return settings.type == TextureType::Color ? detectAlphaCutoff(rgba, width, height) : 0.0f;
+}
+
+void buildRgbaMipChain(const uint8_t* rgba, uint32_t width, uint32_t height, TextureType type, float alphaCutoff,
+                       std::vector<uint8_t>& out, std::vector<VkDeviceSize>& levelOffsets)
+{
+    Level level;
+    level.w = width;
+    level.h = height;
+    level.px.assign(rgba, rgba + size_t(width) * height * 4);
+    const float coverage = alphaCutoff > 0.0f ? alphaCoverage(rgba, width, height, alphaCutoff) : 0.0f;
+    const uint32_t levels = uint32_t(std::bit_width(std::max(width, height)));
+    for (uint32_t i = 0; i < levels; ++i) {
+        if (i > 0) level = downsample(level, type);
+        levelOffsets.push_back(out.size());
+        if (i > 0 && alphaCutoff > 0.0f) {
+            const Level scaled = withCoverage(level, alphaCutoff, coverage);
+            out.insert(out.end(), scaled.px.begin(), scaled.px.end());
+        } else {
+            out.insert(out.end(), level.px.begin(), level.px.end());
+        }
+    }
 }
 
 bool encodeRgbaLevel(const uint8_t* rgba, uint32_t width, uint32_t height, VkFormat format, std::vector<uint8_t>& out,

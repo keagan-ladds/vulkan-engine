@@ -189,7 +189,7 @@ std::shared_ptr<Texture> AssetManager::loadTexture(const std::filesystem::path& 
     }
     if (!tex) {
         if (source.empty()) throw std::runtime_error("Asset not found: " + path.string() + " (no source image or cooked copy)");
-        tex = loadTextureFile(*m_renderer, source, settings.srgb(), settings.mipmaps, settings.sampler());
+        tex = loadTextureFile(*m_renderer, source, settings.srgb(), settings.mipmaps, settings.sampler(), settings.alphaCutoff);
         ++m_cookStats.texturesSource;
     }
     m_textures[key] = tex;
@@ -507,8 +507,29 @@ void AssetManager::updateMaterials()
 // Texture loading (stb_image)
 // -----------------------------------------------------------------------------
 
+namespace {
+
+// An RGBA8 texture from decoded pixels. Alpha-tested images (see
+// loadTextureFile) get coverage-preserving mips built on the CPU; the rest
+// GPU-blitted mips.
+std::shared_ptr<Texture> createRgba8(Renderer& renderer, const uint8_t* px, uint32_t w, uint32_t h, bool srgb, bool mipmaps,
+                                     SamplerType sampler, float alphaCutoff, const std::string& name)
+{
+    const VkFormat format = srgb ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM;
+    const float cutoff = !mipmaps ? 0.0f : alphaCutoff >= 0.0f ? alphaCutoff : srgb ? detectAlphaCutoff(px, w, h) : 0.0f;
+    if (cutoff > 0.0f) {
+        std::vector<uint8_t> levels;
+        std::vector<VkDeviceSize> offsets;
+        buildRgbaMipChain(px, w, h, srgb ? TextureType::Color : TextureType::Data, cutoff, levels, offsets);
+        return Texture::createWithLevels(renderer, w, h, format, levels.data(), levels.size(), offsets, sampler, {}, name);
+    }
+    return Texture::create2D(renderer, w, h, format, px, size_t(w) * h * 4, mipmaps, sampler, name);
+}
+
+} // namespace
+
 std::shared_ptr<Texture> loadTextureFile(Renderer& renderer, const std::filesystem::path& file, bool srgb,
-                                         bool mipmaps, SamplerType sampler)
+                                         bool mipmaps, SamplerType sampler, float alphaCutoff)
 {
     const std::string path = file.string();
     const auto bytes = vfs::read(file);
@@ -528,9 +549,7 @@ std::shared_ptr<Texture> loadTextureFile(Renderer& renderer, const std::filesyst
     }
     stbi_uc* px = stbi_load_from_memory(data, size, &w, &h, &channels, 4); // always expand to RGBA
     if (!px) throw std::runtime_error("Failed to load " + path + ": " + stbi_failure_reason());
-    auto tex = Texture::create2D(renderer, uint32_t(w), uint32_t(h),
-                                 srgb ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM, px, size_t(w) * h * 4,
-                                 mipmaps, sampler, file.filename().string());
+    auto tex = createRgba8(renderer, px, uint32_t(w), uint32_t(h), srgb, mipmaps, sampler, alphaCutoff, file.filename().string());
     stbi_image_free(px);
     return tex;
 }
@@ -549,15 +568,13 @@ ImagePixels loadImagePixels(const std::filesystem::path& file)
 }
 
 std::shared_ptr<Texture> loadTextureMemory(Renderer& renderer, const void* data, size_t size, bool srgb,
-                                           bool mipmaps, SamplerType sampler, const std::string& name)
+                                           bool mipmaps, SamplerType sampler, const std::string& name, float alphaCutoff)
 {
     int w = 0, h = 0, channels = 0;
     stbi_uc* px = stbi_load_from_memory(static_cast<const stbi_uc*>(data), static_cast<int>(size), &w, &h,
                                         &channels, 4);
     if (!px) throw std::runtime_error("Failed to decode image " + name + ": " + stbi_failure_reason());
-    auto tex = Texture::create2D(renderer, uint32_t(w), uint32_t(h),
-                                 srgb ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM, px, size_t(w) * h * 4,
-                                 mipmaps, sampler, name);
+    auto tex = createRgba8(renderer, px, uint32_t(w), uint32_t(h), srgb, mipmaps, sampler, alphaCutoff, name);
     stbi_image_free(px);
     return tex;
 }

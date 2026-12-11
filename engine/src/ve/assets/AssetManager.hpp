@@ -195,11 +195,19 @@ private:
 
 ImagePixels loadImagePixels(const std::filesystem::path& file);
 
-/// Lower-level loaders (used by AssetManager; usable directly).
+/// Lower-level loaders (used by AssetManager; usable directly). An image file
+/// as an RGBA8 texture (HDR: float, no mips).
+/// @param srgb colour image (sRGB); false = linear data
+/// @param mipmaps build the mip chain
+/// @param alphaCutoff mips keep the share of texels with alpha >= this
+///        (TextureSettings::alphaCutoff): -1 = auto (colour images with cut-out
+///        alpha: 0.5), 0 = off. Such mips are built on the CPU.
 std::shared_ptr<Texture> loadTextureFile(Renderer& renderer, const std::filesystem::path& file, bool srgb,
-                                         bool mipmaps, SamplerType sampler);
+                                         bool mipmaps, SamplerType sampler, float alphaCutoff = -1.0f);
+/// An encoded image (PNG, JPEG...) in memory as a texture; parameters as loadTextureFile.
+/// @param name shown in logs and debuggers
 std::shared_ptr<Texture> loadTextureMemory(Renderer& renderer, const void* data, size_t size, bool srgb,
-                                           bool mipmaps, SamplerType sampler, const std::string& name);
+                                           bool mipmaps, SamplerType sampler, const std::string& name, float alphaCutoff = -1.0f);
 /// With `assets`: image files go through its texture cache (shared between
 /// models) and material files replace glTF materials (see materialFolder).
 std::shared_ptr<Model> loadGltf(Renderer& renderer, const std::filesystem::path& file, AssetManager* assets = nullptr);
