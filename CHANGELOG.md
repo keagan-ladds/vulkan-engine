@@ -130,6 +130,12 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **Root motion** (`Animator::rootMotionNode`): a clip's horizontal travel
+  of that joint becomes the object's movement. The joint stays in place
+  (its vertical bob is kept), `rootMotionDelta()` / `rootMotionVelocity()`
+  report the travel in world space (feed a `CharacterController`), and
+  `applyRootMotion` moves the Transform directly. Testbed:
+  `anim.root_motion`, `anim.root_motion_character`.
 - **Character improvements** (`CharacterController`): characters bump into
   each other (`collideWithCharacters`, on by default), crouch / stand with
   `setHeight()` (false when the taller capsule doesn't fit), and report

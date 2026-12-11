@@ -837,6 +837,10 @@ ve::debug::sphere(hit.point, 0.2f, ve::debug::kRed, {.duration = 3.0f}); // stay
 - `FootIK` on anything that walks on uneven ground; `TwoBoneIK` for hands
   that must reach something (a door handle, a ladder rung). Models need end
   joints (Foot / Hand) for the IK to aim with.
+- Walk / run cycles authored moving forwards: set `rootMotionNode` (the
+  hips or the skeleton's root) and drive the character with
+  `rootMotionVelocity()` instead of a hand-tuned speed, so feet don't slide.
+  Clips authored in place need nothing.
 
 ### Multiplayer-ready gameplay
 

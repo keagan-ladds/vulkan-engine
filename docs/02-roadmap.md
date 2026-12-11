@@ -430,7 +430,7 @@ Ordered roughly by how much they'll bite while building a game.
 - [x] Animation clips (T/R/S channels, step / linear / cubic spline), crossfade blending, `Animator` component; joints are GameObjects
 - [x] GPU skinning: `skin.comp` pre-pass into a shared output buffer drawn by the regular pipelines (`Mesh::createShared`)
 - [x] Savanna: two `Villager`s (generated rigged model, Idle + Walk) wander around the camp; autotest checks clips, joints and skinned bounds
-- Later: motion vectors from skinning, root motion (layers, events, two-bone / foot / aim IK: F7)
+- Later: motion vectors from skinning (layers, events, two-bone / foot / aim IK: F7; root motion: `Animator::rootMotionNode`)
 
 ### F3 — World & performance
 - [x] Clustered point lights: 16×9×24 clusters binned on the CPU each frame
@@ -523,7 +523,7 @@ Savanna (game rules on top):
 - [x] UI text input (`ui::TextInput`: OS text, caret, editing keys with repeat, filters, submit) and scrolling lists (`ui::ScrollView`: clip, wheel, bar, drag, focus follow). Savanna: Save as (name + list), Load and Controls lists scroll, Multiplayer panel (name, address, port, Host / Join / Leave)
 - [x] Joints: `FixedJoint`, `HingeJoint`, `SliderJoint`, `DistanceJoint` (limits, soft limits, velocity / position motors, friction, break force / torque + `onBreak`, broken state saved, safe body lifetime, debug drawing). Savanna: doors are dynamic leaves on motor-driven hinges (pushable), a rope lantern by the fire; the autotest's joint yard checks a limited pendulum, a 180 deg/s motor, a slider to 1.5 m, a 4-link rope and a weld breaking under a dropped block
 - [x] Look-at and aim IK (`AimIK`, `LookAtIK`): weighted chains, angle limits, blending. Savanna: villagers look at a nearby player and point at the nearest sunstone after greeting; the autotest checks both aims converge
-- [ ] Later: root motion, motion vectors from skinning; text selection / clipboard, multi-line text, on-screen keyboard for pads; ragdolls, buoyancy (Phase 11 list)
+- [ ] Later: motion vectors from skinning (root motion done: `Animator::rootMotionNode`, testbed `anim.root_motion*`); text selection / clipboard, multi-line text, on-screen keyboard for pads; ragdolls, buoyancy (Phase 11 list)
 
 ### Decals ✅ (2026-11)
 - [x] Clustered forward decals: oriented boxes projecting albedo (mix / multiply), normal (+ flatten), roughness and metallic, each with its own opacity x alpha; angle / depth / distance / lifetime fades; sort order; receive layers. `DecalProjector` component (editor: Create > Decal, box gizmo, inspector; scene files) and `Renderer::decals()` for transient decals. Applied in `standard.frag` and `terrain.frag` before lighting (SSR sees wet puddles). Savanna: puddles in the camp, a cracked hut wall, V / pad left shoulder shoots bullet holes; the autotest checks projectors, lifetime expiry and a shot

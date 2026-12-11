@@ -78,6 +78,24 @@ public:
     /// (event, clip): an event a playing clip passed (addEvent).
     std::function<void(const std::string& event, const std::string& clip)> onEvent;
 
+    // --- Root motion -----------------------------------------------------------------------
+    /// The joint whose horizontal travel in the base layer's clips is the
+    /// character's movement ("" = none; usually the hips or the skeleton's
+    /// root). That joint is kept in place horizontally (its vertical bob
+    /// stays) and its travel is reported by rootMotionDelta() /
+    /// rootMotionVelocity(), so walk cycles authored moving forwards can drive
+    /// a CharacterController without foot sliding:
+    ///   anim->rootMotionNode = "Hips";
+    ///   void fixedUpdate(float dt) { cc->move(anim->rootMotionVelocity(), dt); }
+    std::string rootMotionNode;
+    /// Also move this object's Transform by the root motion every frame
+    /// (objects without a CharacterController or Rigidbody).
+    bool applyRootMotion = false;
+    /// Last frame's root motion: world-space displacement (m, horizontal: y = 0).
+    glm::vec3 rootMotionDelta() const { return m_rootDelta; }
+    /// Last frame's root motion as a velocity (m/s, world space, y = 0).
+    glm::vec3 rootMotionVelocity() const { return m_rootVelocity; }
+
     void start() override;
     void update(float dt) override;
 
@@ -176,6 +194,11 @@ private:
     std::vector<Layer> m_layers{Layer{"Base"}};
     std::vector<Event> m_events;
     std::vector<Pose> m_base, m_scratch; ///< per node, reused every frame
+    int m_rootNode = -1;                  ///< model node index of rootMotionNode (-1 = none)
+    std::string m_rootNodeName;           ///< the name m_rootNode was looked up for
+    glm::vec3 m_rootDelta{0.0f}, m_rootVelocity{0.0f};
+    /// The base layer's root travel this frame (the root node's parent space).
+    glm::vec3 rootTravel(const std::vector<std::pair<float, float>>& spans, const std::vector<char>& wrapped) const;
     mutable std::vector<Rest> m_sampled;  ///< samplePose's per-clip pose, per node
 };
 
