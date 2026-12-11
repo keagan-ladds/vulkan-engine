@@ -178,6 +178,12 @@ public:
     glm::vec3 lodThresholds{0.10f, 0.035f, 0.012f};
     int autoLods = 0;       ///< glTF with one level: add this many simplified levels (0..2)
     bool impostor = false;  ///< glTF: an octahedral impostor as the last level
+    /// Wind sway (StandardMaterial::setWind on the model's materials; the
+    /// impostor stays still): metres the top of the model moves per m/s of
+    /// wind. 0 = still; ~0.02-0.04 for trees, more for palms. Models shared
+    /// by several types share the last type's setting.
+    float windSway = 0.0f;
+    float windFlutter = 0.0f; ///< Quick small shaking of the top (m per m/s; leaves ~0.002-0.006).
     Collision collision = Collision::Auto; ///< Auto = library / *_COL nodes / none
     glm::vec3 colliderSize{0.3f, 3.0f, 0.3f}; ///< capsule/cylinder: radius, height; sphere: radius; box: size
     int colliderUserValue = 0;   ///< RaycastHit::userValue of its colliders (tells props apart in hits).
@@ -210,7 +216,9 @@ private:
     std::shared_ptr<const FoliageMeshes> buildMeshes(Renderer& renderer, const std::string& meshPath, const std::string& libraryName,
                                                      const std::string& owner);
     std::string meshKey() const;
+    void applyWind(); ///< windSway / windFlutter onto the meshes' materials (when changed)
     std::string m_meshKey;
+    glm::vec2 m_windApplied{-1.0f}; ///< (sway, flutter) last applied to m_meshes
     std::shared_ptr<const FoliageMeshes> m_meshes;
     std::vector<std::pair<std::string, std::shared_ptr<const FoliageMeshes>>> m_stateMeshes;
 };

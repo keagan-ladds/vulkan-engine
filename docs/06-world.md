@@ -326,6 +326,15 @@ the Blender add-on and how to tune or add a species. Instance groups grow
 with variants x levels x materials: Savanna raises
 `RendererSettings::maxVisibleInstancesPerView` to 4M.
 
+Trees sway in the wind: `FoliageType::windSway` (metres of top bend per
+m/s of wind) and `windFlutter` (leaf jitter, metres per m/s) are applied to
+every LOD's `StandardMaterial`s with `setWind`, using the LOD0 mesh height as
+the reference height. The bend grows with (height / reference)², so trunks
+stay planted; each instance gets its own phase, and gusts follow the wind
+slot's gustiness (`frame.globalParams[0]`). Shadows bend the same way. Wind
+motion is not in the motion vectors (TAA treats it as static, which is fine
+at these amplitudes).
+
 ## Design notes
 
 **Terrain.**

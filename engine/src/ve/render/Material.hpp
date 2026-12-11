@@ -206,11 +206,13 @@ private:
 ///   params[2] = emissive rgb, emissive intensity
 ///   params[3] = uv scale xy, vertex colour weight (0..1),
 ///               w = decal layers it does NOT receive (uint bits; 0 = receives every decal)
+///   params[10] = wind sway: sway, flutter, height, wind slot (setWind; 0 = still)
 ///   params[11] = translucency: rgb = colour of the light passing through
 ///               (times the albedo), w = amount 0..1 (0 = off)
 ///   textures  = 0 albedo, 1 normal, 2 metallic-roughness (glTF: G=rough, B=metal),
 ///               3 emissive, 4 occlusion (R), 15 translucency map (R)
-/// Custom shaders may use params 4-10 and textures 5-14 for their own inputs.
+/// Custom shaders may use params 4-9 and textures 5-14 for their own inputs
+/// (params[10] too if their vertex shader isn't standard.vert / shadow.vert).
 class StandardMaterial : public Material {
 public:
     /// Opaque; Cutout (alpha-tested, double sided); Transparent (blended,
@@ -251,6 +253,23 @@ public:
     StandardMaterial& setEmissiveTexture(std::shared_ptr<Texture> t) { setTexture(3, std::move(t)); return *this; }
     /// Ambient-occlusion texture (R), slot 4.
     StandardMaterial& setOcclusionTexture(std::shared_ptr<Texture> t) { setTexture(4, std::move(t)); return *this; }
+
+    static constexpr uint32_t kWindParam = 10; ///< params slot of the wind sway (see setWind)
+
+    /// Sways the mesh in the wind (frame.globalParams[windSlot]: xy direction,
+    /// z strength in m/s, w gustiness; the effects module's Weather sets slot
+    /// 0). The base (object y <= 0) stays put and the bend grows with the
+    /// square of the height, so put the origin at the foot of the tree.
+    /// Shadows sway too (shadow.vert); ray-traced shadows and motion vectors
+    /// use the still mesh.
+    /// @param sway metres the mesh moves at `height` per m/s of wind (0 = off;
+    ///        ~0.02-0.05 for trees: a 10 m tree moves 0.2-0.5 m in 10 m/s)
+    /// @param flutter metres of quick small shaking per m/s at `height` (leaves; ~0.002-0.01)
+    /// @param height metres above the origin where the sway is `sway` (<= 0: 10)
+    /// @param windSlot frame.globalParams index holding the wind (0..7)
+    StandardMaterial& setWind(float sway, float flutter = 0.0f, float height = 10.0f, uint32_t windSlot = 0);
+    /// The wind sway amount (params[10].x; 0 = still).
+    float windSway() const { return vector(kWindParam).x; }
 
     static constexpr uint32_t kTranslucencyParam = 11;   ///< params slot of the translucency (see setTranslucency)
     static constexpr uint32_t kTranslucencyTexture = 15; ///< texture slot of the translucency map

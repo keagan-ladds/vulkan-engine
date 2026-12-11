@@ -548,7 +548,8 @@ Savanna (game rules on top):
 - [x] Backlit leaves: glTF `KHR_materials_diffuse_transmission` -> `StandardMaterial::setTranslucency`; `RendererSettings::translucency` global switch (F1 > Settings), Savanna's "Backlit leaves" setting
 - [x] Species: umbrella thorn acacia, fever tree, baobab, savanna bush, jungle tree, palm, fern; Savanna's scene uses them (acacia stumps for chopping), spacing retuned for the bigger crowns
 - [x] Perf test for the standard shader's optional features (docs/12-perf-tests.md, `tools/perf`): needs a real GPU, not run yet
-- [ ] Wind sway for tree foliage, seasonal variants (bare / flowering), grass and reeds as models, quiver trees and desert shrubs, more variants per species
+- [x] Wind sway: `StandardMaterial::setWind` (sway, flutter, reference height) bends meshes with the frame's wind in `standard.vert` and `shadow.vert` (`ve_wind.glsl`); `FoliageType::windSway` / `windFlutter`; Savanna's species tuned; testbed `render.wind_sway`
+- [ ] Seasonal variants (bare / flowering), grass and reeds as models, quiver trees and desert shrubs, more variants per species
 
 ### F5 — Tooling
 - [x] Shader hot-reload: edited GLSL (or any include) is recompiled with the build's own glslc command and its pipelines rebuilt; errors keep the old shader (`ShaderHotReload`, `PipelineHandle`); compiles run in the background, the frame never waits for glslc

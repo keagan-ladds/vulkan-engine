@@ -9,6 +9,7 @@
 //   - use veModelMatrix() so instanced draws work
 // Copy this file and add your own vertex animation (e.g. wind) in between.
 #include "ve.glsl"
+#include "ve_wind.glsl"
 
 layout(location = 0) in vec3 inPosition;
 layout(location = 2) in vec2 inUV;
@@ -18,7 +19,9 @@ layout(location = 1) out vec2 outUV;
 
 void main()
 {
-    vec4 world = veModelMatrix() * vec4(inPosition, 1.0);
+    mat4 model = veModelMatrix();
+    vec4 world = model * vec4(inPosition, 1.0);
+    world.xyz += veWindOffset(inPosition, model, veMaterial()); // sways like standard.vert
     outWorldPos = world.xyz;
     outUV = inUV;
     gl_Position = lights.shadowViews[draw.viewIndex] * world;

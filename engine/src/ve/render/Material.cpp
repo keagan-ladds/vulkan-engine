@@ -237,6 +237,12 @@ StandardMaterial& StandardMaterial::setVertexColorWeight(float w)
     return *this;
 }
 
+StandardMaterial& StandardMaterial::setWind(float sway, float flutter, float height, uint32_t windSlot)
+{
+    setVector(kWindParam, glm::vec4(std::max(0.0f, sway), std::max(0.0f, flutter), height, float(std::min(windSlot, 7u))));
+    return *this;
+}
+
 StandardMaterial& StandardMaterial::setTranslucency(float amount, const glm::vec3& color)
 {
     setVector(kTranslucencyParam, glm::vec4(color, std::clamp(amount, 0.0f, 1.0f)));

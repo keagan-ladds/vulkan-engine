@@ -825,6 +825,8 @@
                 "farDistance": 3000,
                 "farMaxInstances": 4000,
                 "mesh": "models/foliage/baobab.gltf",
+                "windSway": 0.01,
+                "windFlutter": 0.002,
                 "impostor": true,
                 "lodThresholds": [0.28, 0.1, 0.035]
               }
@@ -882,6 +884,8 @@
                 "farDistance": 2000,
                 "farMaxInstances": 48000,
                 "mesh": "models/foliage/acacia.gltf",
+                "windSway": 0.025,
+                "windFlutter": 0.004,
                 "impostor": true,
                 "lodThresholds": [0.28, 0.1, 0.035]
               }
@@ -932,6 +936,8 @@
                 "farDistance": 3000,
                 "farMaxInstances": 30000,
                 "mesh": "models/foliage/fever_tree.gltf",
+                "windSway": 0.03,
+                "windFlutter": 0.004,
                 "impostor": true,
                 "lodThresholds": [0.28, 0.1, 0.035]
               }
@@ -1072,6 +1078,8 @@
                 "seed": 1006,
                 "biomes": "*:1, Desert:-0.85, Jungle:-1",
                 "mesh": "models/foliage/bush.gltf",
+                "windSway": 0.015,
+                "windFlutter": 0.004,
                 "impostor": true
               }
             }
@@ -1174,6 +1182,8 @@
                 "farDistance": 2500,
                 "farMaxInstances": 30000,
                 "mesh": "models/foliage/jungle_tree.gltf",
+                "windSway": 0.025,
+                "windFlutter": 0.004,
                 "impostor": true,
                 "lodThresholds": [0.28, 0.1, 0.035]
               }
@@ -1226,6 +1236,8 @@
                 "farDistance": 2500,
                 "farMaxInstances": 12000,
                 "mesh": "models/foliage/palm.gltf",
+                "windSway": 0.05,
+                "windFlutter": 0.006,
                 "impostor": true
               }
             }
@@ -1273,6 +1285,8 @@
                 "colliderDistance": 40,
                 "seed": 1103,
                 "mesh": "models/foliage/fern.gltf",
+                "windSway": 0.02,
+                "windFlutter": 0.006,
                 "impostor": true
               }
             }

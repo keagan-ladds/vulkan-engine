@@ -268,8 +268,12 @@ std::string FoliageType::meshKey() const
 std::shared_ptr<const FoliageMeshes> FoliageType::meshes(Renderer& r)
 {
     std::string key = meshKey();
-    if (key == m_meshKey) return m_meshes;
+    if (key == m_meshKey) {
+        applyWind();
+        return m_meshes;
+    }
     m_meshKey = std::move(key);
+    m_windApplied = glm::vec2(-1.0f); // new materials
     const std::string owner = "FoliageType '" + gameObject().name() + "'";
     m_meshes = buildMeshes(r, mesh, library, owner);
     // Extra states: "Name = library name or glTF path(s)"; a spec with a '.' is a file.
@@ -286,7 +290,23 @@ std::shared_ptr<const FoliageMeshes> FoliageType::meshes(Renderer& r)
         }
         m_stateMeshes.push_back({name, sm ? sm : std::make_shared<FoliageMeshes>()});
     }
+    applyWind();
     return m_meshes;
+}
+
+void FoliageType::applyWind()
+{
+    const glm::vec2 wind(std::max(0.0f, windSway), std::max(0.0f, windFlutter));
+    if (!m_meshes || wind == m_windApplied) return;
+    m_windApplied = wind;
+    for (const std::vector<InstanceLod>& chain : m_meshes->variants) {
+        if (chain.empty() || !chain.front().mesh) continue;
+        // The sway is given at the model's top (setWind's height).
+        const float top = std::max(chain.front().mesh->bounds().max.y, 0.1f);
+        for (const InstanceLod& lod : chain)
+            for (const std::shared_ptr<Material>& m : lod.materials)
+                if (auto* sm = dynamic_cast<StandardMaterial*>(m.get())) sm->setWind(wind.x, wind.y, top);
+    }
 }
 
 std::shared_ptr<const FoliageMeshes> FoliageType::buildMeshes(Renderer& r, const std::string& meshPath, const std::string& libraryName,
@@ -1510,6 +1530,8 @@ void registerVegetationTypes(TypeRegistry& r)
         t.field("lodThresholds", &FoliageType::lodThresholds).tooltip("LOD0->1, 1->2, 2->3: screen fraction or metres");
         t.field("autoLods", &FoliageType::autoLods).range(0.0f, 2.0f).tooltip("one-level meshes: add simplified levels");
         t.field("impostor", &FoliageType::impostor);
+        t.field("windSway", &FoliageType::windSway).range(0.0f, 0.5f).speed(0.002f).tooltip("m the top moves per m/s of wind (0 = still)");
+        t.field("windFlutter", &FoliageType::windFlutter).range(0.0f, 0.05f).speed(0.0005f).tooltip("quick shaking of the top, m per m/s");
         t.enumField("collision", &FoliageType::collision,
                     {"Auto", "None", "Capsule", "Cylinder", "Sphere", "Box", "Convex hull"});
         t.field("colliderSize", &FoliageType::colliderSize).tooltip("capsule/cylinder: radius, height; sphere: radius; box: size");

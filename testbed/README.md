@@ -61,3 +61,7 @@ TB_TEST(FallingBox, "physics.falling_box", "A crate dropped from 3 m comes to re
 Tests live in `src/tests/*.cpp` and register themselves; `fixedUpdate` runs
 on the physics step, `timeout()` (default 20 s) fails a test that never
 finishes. Name them `<area>.<what>` so globs pick groups.
+
+To check what the GPU drew, `src/tests/Probe.hpp` has `tb::probe(...)`: a
+render pass that copies a render-graph texture (scene colour, velocity) to a
+CPU buffer when armed. See `RenderTests.cpp` for its use.
