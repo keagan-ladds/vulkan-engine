@@ -13,8 +13,9 @@
 #define VE_WIND_GLSL
 
 // The world-space offset of a vertex at object-space `local` of an object
-// with matrix `model`, for material `m`.
-vec3 veWindOffset(vec3 local, mat4 model, VeMaterial m)
+// with matrix `model`, for material `m`, at time `t` (seconds; frame.time.x
+// now, frame.time.x - frame.time.y last frame: motion vectors).
+vec3 veWindOffsetAt(vec3 local, mat4 model, VeMaterial m, float t)
 {
     vec4 p = m.params[10];
     if (p.x <= 0.0 && p.y <= 0.0) return vec3(0.0);
@@ -27,7 +28,6 @@ vec3 veWindOffset(vec3 local, mat4 model, VeMaterial m)
     float h = max(local.y, 0.0) * length(model[1].xyz); // world-scaled height above the origin
     float f = h / refHeight;
     float bend = f * f;
-    float t = frame.time.x;
     float phase = dot(model[3].xz, vec2(0.37, 0.71));
     // Slow sway around a lean (never back past upright), stronger in gusts.
     float gust = 1.0 + wind.w * 0.5 * sin(t * 0.43 + phase * 0.5);
@@ -42,6 +42,12 @@ vec3 veWindOffset(vec3 local, mat4 model, VeMaterial m)
         offset += vec3(fl * dir.y, fl * 0.5, -fl * dir.x);
     }
     return offset;
+}
+
+// The offset now (standard.vert, shadow.vert).
+vec3 veWindOffset(vec3 local, mat4 model, VeMaterial m)
+{
+    return veWindOffsetAt(local, model, m, frame.time.x);
 }
 
 #endif

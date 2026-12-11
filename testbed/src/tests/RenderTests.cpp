@@ -1,12 +1,14 @@
 // Rendering checks that need GPU results read back (TextureProbe):
 //   - motion vectors of skinned meshes (a character animating in place still
 //     moves on screen, so TAA and DLSS don't smear its limbs);
-//   - wind sway (a material with setWind bends in the wind, its base still).
+//   - wind sway (a material with setWind bends in the wind, its base still),
+//     and its motion vectors (so TAA / DLSS don't smear swaying trees).
 
 #include "Probe.hpp"
 #include "TestUtil.hpp"
 
 #include <ve/anim/Animation.hpp>
+#include <ve/core/Time.hpp>
 #include <ve/assets/AssetManager.hpp>
 #include <ve/assets/Model.hpp>
 #include <ve/render/passes/BuiltinPasses.hpp>
@@ -201,5 +203,107 @@ class WindSway : public Test {
     }
 };
 TB_TEST(WindSway, "render.wind_sway", "A pole with a wind material bends downwind at the top, less lower down");
+
+template <bool Static>
+class WindMotionVectors : public Test {
+    TextureProbe* m_probe = nullptr;
+    glm::vec4 m_windBefore{0.0f};
+    bool m_taaBefore = false;
+    float m_time = 0.0f, m_dt = 0.0f; ///< game time and step of the probed frame
+    float m_fov = 65.0f;
+    bool m_armed = false;
+    static constexpr float kSway = 0.05f, kWind = 50.0f, kDistance = 14.0f;
+
+    /// The top's x offset at time t: ve_wind.glsl for this pole (origin at
+    /// (0,0,0): phase 0; no gusts or flutter; at its reference height: bend 1).
+    static float topOffset(float t) { return kSway * kWind * (0.75f + 0.25f * std::sin(t * 1.3f)); }
+
+    void setup(Context& ctx) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        m_windBefore = r.globalParam(0);
+        m_taaBefore = r.settings().temporalAA;
+        r.settings().temporalAA = true; // motion vectors only exist with TAA / DLSS
+        r.setGlobalParam(0, glm::vec4(1.0f, 0.0f, kWind, 0.0f)); // a gale towards +X: big, visible sway
+        m_probe = &velocityProbe();
+        ve::MeshData data;
+        for (int i = 0; i < 10; ++i) {
+            ve::MeshData seg = ve::primitives::cube({0.5f, 1.0f, 0.5f});
+            for (ve::Vertex& v : seg.vertices) v.position.y += 0.5f + float(i);
+            data.append(seg);
+        }
+        auto mat = r.createStandardMaterial();
+        mat->setBaseColor({0.9f, 0.9f, 0.9f, 1.0f});
+        mat->setWind(kSway, 0.0f, 10.0f);
+        ve::GameObject& pole = ctx.spawn("Pole");
+        pole.addComponent<ve::MeshRenderer>(ve::Mesh::create(r, data), mat);
+        if (Static) pole.setStatic(true); // batched into GPU instances, like foliage
+        ctx.root().scene().forEach<ve::Camera>([&](ve::Camera& c) { m_fov = c.fovDegrees; });
+        ctx.lookAt({0.0f, 5.0f, kDistance}, {0.0f, 5.0f, 0.0f});
+    }
+    ~WindMotionVectors() override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        r.setGlobalParam(0, m_windBefore);
+        r.settings().temporalAA = m_taaBefore;
+    }
+    void update(Context& ctx, float) override
+    {
+        if (!m_armed) {
+            if (ctx.frame() < 10) return;
+            m_probe->arm();
+            m_time = ve::GameObject::time().time;
+            m_dt = ve::GameObject::time().deltaTime;
+            m_armed = true;
+            return;
+        }
+        if (!m_probe->ready()) return;
+        const uint32_t w = m_probe->width(), h = m_probe->height();
+        const auto* px = static_cast<const uint16_t*>(m_probe->data());
+        auto at = [&](uint32_t x, uint32_t y) {
+            return glm::vec2(glm::unpackHalf1x16(px[(size_t(y) * w + x) * 2]), glm::unpackHalf1x16(px[(size_t(y) * w + x) * 2 + 1]));
+        };
+        // Mean motion of the pole's pixels in a band of rows (drawn: not the > 10 "not moving" clear).
+        auto band = [&](uint32_t y0, uint32_t y1, int* count) {
+            glm::vec2 sum(0.0f);
+            int n = 0;
+            for (uint32_t y = y0; y < y1 && y < h; ++y)
+                for (uint32_t x = 0; x < w; ++x)
+                    if (const glm::vec2 v = at(x, y); std::abs(v.x) < 10.0f) {
+                        sum += v;
+                        ++n;
+                    }
+            if (count) *count = n;
+            return n ? sum / float(n) : sum;
+        };
+        uint32_t top = 0;
+        int n = 0;
+        for (; top < h; ++top) {
+            band(top, top + 1, &n);
+            if (n > 0) break;
+        }
+        int topCount = 0, baseCount = 0;
+        const glm::vec2 measured = band(top + 2, top + 5, &topCount);
+        // 0.5-1.5 m up the pole (bend ~(h/10)^2: about 1 % of the top's), rows from the projection.
+        const float halfHeight = kDistance * std::tan(glm::radians(m_fov) * 0.5f); // metres from centre to edge at the pole
+        const auto rowAt = [&](float y) { return uint32_t(float(h) * (0.5f + 0.5f * (5.0f - y) / halfHeight)); };
+        const glm::vec2 base = band(rowAt(1.5f), rowAt(0.5f), &baseCount);
+        ctx.check("the swaying pole is in the motion vectors", topCount > 3 && baseCount > 3,
+                  std::to_string(topCount) + " top pixels, " + std::to_string(baseCount) + " low ones");
+        // Expected: last frame's top minus this frame's, projected (UV, unjittered).
+        const float aspect = float(w) / float(h);
+        const float uvPerMetre = 0.5f / (halfHeight * aspect);
+        const float expected = (topOffset(m_time - m_dt) - topOffset(m_time)) * uvPerMetre;
+        ctx.check("the top's motion matches the sway between frames", std::abs(measured.x - expected) < 0.1f * std::abs(expected) + 2e-5f,
+                  "measured " + fmt(measured.x * float(w), 3) + " px, expected " + fmt(expected * float(w), 3) + " px (t " + fmt(m_time) + ")");
+        ctx.check("low down it barely moves", std::abs(base.x) < 0.05f * std::abs(expected) + 2e-5f,
+                  fmt(base.x * float(w), 4) + " px (top " + fmt(measured.x * float(w), 3) + " px)");
+        ctx.pass();
+    }
+};
+using WindMotionVectorsItem = WindMotionVectors<false>;
+using WindMotionVectorsInstanced = WindMotionVectors<true>;
+TB_TEST(WindMotionVectorsItem, "render.wind_motion_vectors", "A swaying pole's motion vectors match its sway between frames (top), near zero low down");
+TB_TEST(WindMotionVectorsInstanced, "render.wind_motion_vectors_instanced", "The same with the pole static: batched into GPU instances, the path foliage takes");
 
 } // namespace

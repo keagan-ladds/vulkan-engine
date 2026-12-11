@@ -180,6 +180,12 @@ public:
     void draw(RenderContext& ctx, uint32_t cullView, PassKind kind, uint32_t shadowViewIndex);
     /// The same, continuing `state` (a worker thread's: DrawState::worker).
     void draw(RenderContext& ctx, uint32_t cullView, PassKind kind, uint32_t shadowViewIndex, DrawState& state);
+    /// Draws the forward (camera) batches whose material passes `include`
+    /// with `pipeline` instead of the material's own (it must use the default
+    /// push constants and vertex layout): extra passes over some instances,
+    /// e.g. the motion vectors of wind sway.
+    /// @param cullView the view whose GPU culling results to draw (0 = camera)
+    void drawWith(RenderContext& ctx, uint32_t cullView, VkPipeline pipeline, bool (*include)(const Material&));
     /// One forward (camera) batch, for ordering it among other draws.
     struct ForwardBatch {
         uint32_t batch;        ///< for drawBatch()

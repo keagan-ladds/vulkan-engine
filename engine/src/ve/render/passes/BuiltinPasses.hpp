@@ -149,6 +149,7 @@ private:
     TextureId m_velocity = kNoTexture;
     VkPipeline m_pipeline = VK_NULL_HANDLE;
     VkPipeline m_skinnedPipeline = VK_NULL_HANDLE; ///< two vertex streams: now and last frame
+    VkPipeline m_windPipeline = VK_NULL_HANDLE;    ///< still meshes / instances that sway (velocity_wind.*)
     bool m_active = false;
 };
 

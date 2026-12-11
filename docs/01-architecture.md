@@ -288,7 +288,12 @@ so moving objects keep their history instead of ghosting. Skinned meshes
 count as moving every frame they are skinned: the skinning pass first copies
 their output (last frame's pose) into a "previous" buffer, and VelocityPass
 draws them with that as a second vertex stream (`velocity_skinned.vert`), so
-a character animating in place has motion too. Wind sway isn't included.
+a character animating in place has motion too. Still meshes and GPU
+instances (foliage, static batches) whose StandardMaterial sways in the wind
+are drawn with `velocity_wind.*`: the wind offset at this frame's and last
+frame's time (`veWindOffsetAt`), alpha-tested so leaf cards move only where
+there's a leaf (`InstanceSystem::drawWith` reuses the camera's culling).
+Moving items that also sway keep their object motion without the sway.
 
 **Upscaling** (`RendererSettings::upscaler`: `None`, `Temporal`, `Dlss`;
 env `VE_UPSCALER`, `VE_RENDER_SCALE`, `VE_DLSS_QUALITY`; F1 > Upscaling;

@@ -412,9 +412,9 @@ No feature or quality setting was removed; shader changes give the same image
 
 Ordered roughly by how much they'll bite while building a game.
 
-1. **Motion vectors cover moving objects, not vertex animation.** Wind-blown
-   foliage and grass rely on TAA's neighbourhood clipping and get slightly
-   softer. (Clouds and fog now accumulate their noise over frames, with
+1. **Motion vectors cover moving objects, skinning and wind sway, not other
+   vertex animation.** Grass blades (their own shader) and custom vertex
+   shaders rely on TAA's neighbourhood clipping and get slightly softer. (Clouds and fog now accumulate their noise over frames, with
    ghosting kept down by neighbourhood clipping; thin moving things in front
    of bright fog are the worst case.)
 2. **Material params are positional** (slot indices, no reflection). Each

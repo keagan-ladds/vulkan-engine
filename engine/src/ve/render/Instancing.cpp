@@ -528,6 +528,35 @@ void InstanceSystem::draw(RenderContext& ctx, uint32_t cullView, PassKind kind, 
         if (!skipTraced || !m_batches[b].rayTraced || !m_batches[b].group->m_inRayTracing) drawBatch(ctx, cullView, kind, shadowViewIndex, b, state);
 }
 
+void InstanceSystem::drawWith(RenderContext& ctx, uint32_t cullView, VkPipeline pipeline, bool (*include)(const Material&))
+{
+    if (m_batches.empty() || cullView >= m_activeViews || !pipeline) return;
+    bool bound = false;
+    const Mesh* mesh = nullptr;
+    const uint32_t batchCount = static_cast<uint32_t>(m_batches.size());
+    for (uint32_t b : m_forwardBatches) {
+        const Batch& bt = m_batches[b];
+        if (bt.group->drawnCount() == 0 || !include(*bt.material)) continue;
+        if (bt.group->m_hasBounds && !m_viewFrustums[cullView].intersects(bt.group->m_bounds)) continue;
+        if (!bound) {
+            vkCmdBindPipeline(ctx.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+            bound = true;
+        }
+        if (bt.mesh != mesh) {
+            bt.mesh->bind(ctx.cmd);
+            mesh = bt.mesh;
+        }
+        DrawPush push{};
+        push.model = glm::mat4(1.0f);
+        push.materialIndex = bt.material->gpuIndex();
+        push.flags = kDrawFlagInstanced;
+        vkCmdPushConstants(ctx.cmd, m_renderer->pipelineLayout(), VK_SHADER_STAGE_ALL, 0, sizeof(push), &push);
+        vkCmdDrawIndexedIndirect(ctx.cmd, m_commands.handle, VkDeviceSize(cullView * batchCount + b) * sizeof(DrawIndexedIndirect), 1,
+                                 sizeof(DrawIndexedIndirect));
+        ++m_drawsThisFrame;
+    }
+}
+
 void InstanceSystem::requestPipelines(PassKind kind)
 {
     for (uint32_t b : kind == PassKind::Forward ? m_forwardBatches : m_shadowBatches) m_batches[b].material->shader().pipeline(kind);

@@ -484,7 +484,18 @@ VelocityPass::~VelocityPass()
 {
     renderer().destroyPipeline(m_pipeline);
     renderer().destroyPipeline(m_skinnedPipeline);
+    renderer().destroyPipeline(m_windPipeline);
 }
+
+namespace {
+/// Sways in the wind: standard.vert's wind (StandardMaterial::setWind) is on.
+bool swaysInWind(const Material& m)
+{
+    if (m.shader().desc().vertex != "standard.vert") return false; // (params[10] is the wind only there)
+    const glm::vec4 w = m.vector(StandardMaterial::kWindParam);
+    return w.x > 0.0f || w.y > 0.0f;
+}
+} // namespace
 
 void VelocityPass::setup(RenderGraph& g)
 {
@@ -516,6 +527,18 @@ void VelocityPass::setup(RenderGraph& g)
     m_skinnedPipeline = sb.build(r.device().handle());
     vkDestroyShaderModule(r.device().handle(), skinnedVert, nullptr);
     vkDestroyShaderModule(r.device().handle(), frag, nullptr);
+
+    // Still things that sway: wind offset now and last frame, alpha-tested.
+    VkShaderModule windVert = r.loadShader("velocity_wind.vert"), windFrag = r.loadShader("velocity_wind.frag");
+    PipelineBuilder wb;
+    wb.shaders(windVert, windFrag)
+        .vertexInput({&binding, 1}, attributes)
+        .layout(r.pipelineLayout())
+        .cull(CullMode::None)
+        .colorAttachment(VK_FORMAT_R16G16_SFLOAT);
+    m_windPipeline = wb.build(r.device().handle());
+    vkDestroyShaderModule(r.device().handle(), windVert, nullptr);
+    vkDestroyShaderModule(r.device().handle(), windFrag, nullptr);
 }
 
 void VelocityPass::declare(PassBuilder& b)
@@ -556,6 +579,31 @@ void VelocityPass::execute(RenderContext& ctx)
             ctx.push(VelocityPush{item.world, item.prevWorld});
             vkCmdDrawIndexed(ctx.cmd, item.submesh->indexCount, 1, item.submesh->firstIndex, 0, 0);
         }
+    }
+    // Wind sway: still draw items and GPU instances (foliage, static batches) whose material sways.
+    // (Moving items above keep their object motion without the sway: the push constants
+    // have room for one matrix with the material.)
+    if (m_windPipeline) {
+        bool bound = false;
+        const Mesh* mesh = nullptr;
+        for (uint32_t idx : f.opaque) {
+            const DrawItem& item = f.items[idx];
+            if (item.deforming || item.world != item.prevWorld || !item.material || !swaysInWind(*item.material)) continue;
+            if (!bound) {
+                vkCmdBindPipeline(ctx.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_windPipeline);
+                bound = true;
+            }
+            if (item.mesh != mesh) {
+                item.mesh->bind(ctx.cmd);
+                mesh = item.mesh;
+            }
+            DrawPush push{};
+            push.model = item.world;
+            push.materialIndex = item.material->gpuIndex();
+            ctx.push(push);
+            vkCmdDrawIndexed(ctx.cmd, item.submesh->indexCount, 1, item.submesh->firstIndex, 0, 0);
+        }
+        renderer().instances().drawWith(ctx, 0, m_windPipeline, swaysInWind);
     }
     ctx.endRendering();
 }

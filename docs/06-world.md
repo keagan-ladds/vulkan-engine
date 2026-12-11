@@ -331,9 +331,8 @@ m/s of wind) and `windFlutter` (leaf jitter, metres per m/s) are applied to
 every LOD's `StandardMaterial`s with `setWind`, using the LOD0 mesh height as
 the reference height. The bend grows with (height / reference)², so trunks
 stay planted; each instance gets its own phase, and gusts follow the wind
-slot's gustiness (`frame.globalParams[0]`). Shadows bend the same way. Wind
-motion is not in the motion vectors (TAA treats it as static, which is fine
-at these amplitudes).
+slot's gustiness (`frame.globalParams[0]`). Shadows bend the same way, and
+the sway is in the motion vectors, so TAA and DLSS keep swaying leaves sharp.
 
 ## Design notes
 
