@@ -8,6 +8,7 @@
 #include "ve/core/Log.hpp"
 
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
+#include <Jolt/Physics/Collision/Shape/OffsetCenterOfMassShape.h>
 
 namespace ve {
 
@@ -52,6 +53,10 @@ void Rigidbody::start()
     const glm::mat4& m = transform().worldMatrix();
     const glm::vec3 scale(glm::length(glm::vec3(m[0])), glm::length(glm::vec3(m[1])), glm::length(glm::vec3(m[2])));
     JPH::RefConst<JPH::Shape> scaled = scaledShape(collider, scale);
+    if (centerOfMassOffset != glm::vec3(0.0f) && type == BodyType::Dynamic && !scaled->MustBeStatic()) {
+        JPH::ShapeSettings::ShapeResult r = JPH::OffsetCenterOfMassShapeSettings(toJ(centerOfMassOffset), scaled).Create();
+        if (r.IsValid()) scaled = r.Get();
+    }
 
     if (scaled->MustBeStatic() && type != BodyType::Static) {
         log::warn("Rigidbody on '{}': mesh/heightfield colliders must be static; making it static",
@@ -116,6 +121,8 @@ void Rigidbody::destroyBody()
         // Joints hold the body: they come off first (and attach again if it's rebuilt).
         auto joints = Engine::get().physics().impl().joints;
         for (Joint* j : joints) j->detachIfUsing(m_bodyId);
+        auto vehicles = Engine::get().physics().impl().vehicles;
+        for (Vehicle* v : vehicles) v->detachIfUsing(m_bodyId);
         JPH::BodyInterface& bi = bodies();
         bi.RemoveBody(JPH::BodyID(m_bodyId));
         bi.DestroyBody(JPH::BodyID(m_bodyId));

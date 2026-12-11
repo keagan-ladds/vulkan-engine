@@ -188,9 +188,11 @@ the start (see conventions, "Multiplayer-ready gameplay"). Also see
 - [x] **User-configurable collision layers/masks** (F7).
 - [x] **Joints / constraints** (F7): hinge, fixed, slider, distance
   components; limits, motors, springs, breaking.
-- [ ] **Vehicles**: the concept art has trucks. Wrap Jolt's
-  `VehicleConstraint` (wheeled vehicle, suspension, engine/transmission) as a component.
-- [ ] **Water/buoyancy**: Jolt `ApplyBuoyancyImpulse` for floating debris,
+- [x] **Vehicles**: `Vehicle` component on Jolt's `VehicleConstraint`
+  (suspension, tyres, engine, automatic gearbox, differentials, anti-roll
+  bars, posed wheel visuals); testbed `physics.vehicle_*`. Still to come: a
+  drivable truck in the sandbox (enter / exit, camera, engine sound).
+- [x] **Water/buoyancy** (`Buoyancy`, `WaterDisturber`, docs/11-rivers.md): floating debris,
   plus swim/wade volumes for the character.
 - [ ] **Ragdolls** (needs F2 animation skeletons): Jolt `Ragdoll` from a skeleton.
 - [x] **Collider streaming for large worlds**: terrain physics tiles and

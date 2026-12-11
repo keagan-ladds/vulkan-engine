@@ -116,6 +116,7 @@ private:
     float m_time = 0.0f;
     int m_frame = 0, m_steps = 0;
     bool m_done = false, m_failed = false;
+    int m_shotFrame = -1; ///< frame of the last screenshot() (the runner waits for it)
 };
 
 /// Runs tests one after another (or one picked in the panel) and reports.

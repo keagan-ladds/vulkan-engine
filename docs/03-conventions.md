@@ -813,6 +813,18 @@ ve::debug::sphere(hit.point, 0.2f, ve::debug::kRed, {.duration = 3.0f}); // stay
 - Give jointed debris a layer the character ignores if it shouldn't trip
   the player.
 
+### Vehicles
+
+- A dynamic `Rigidbody` chassis (a box or hull, `mass` ~1000-2000 kg) with
+  `centerOfMassOffset` pulled down ~0.3-0.5 m, plus a `Vehicle`. The
+  default layout is a 4WD car facing -Z; put the wheel meshes on children
+  named `WheelFL` / `WheelFR` / `WheelRL` / `WheelRR` (axle = their local X).
+- Feed `throttle` / `steering` / `brake` / `handBrake` from input every
+  frame; the gearbox is automatic (`gear()`, `engineRpm()` for HUD / sound).
+- Rear-drive only (`frontDrive = false`) with a strong engine spins its
+  tyres: lower `maxEngineTorque` or keep 4WD.
+- The wheels collide with whatever the chassis' layer collides with.
+
 ### Animation on top of clips
 
 - Upper-body actions (wave, swing, carry) on a masked layer

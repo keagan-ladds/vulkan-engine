@@ -49,6 +49,25 @@ void registerPhysicsTypes(TypeRegistry& r)
     r.add<HingeJoint>("HingeJoint", [](TypeBuilder<HingeJoint>& t) { jointFields(t, true, true, true, false); });
     r.add<SliderJoint>("SliderJoint", [](TypeBuilder<SliderJoint>& t) { jointFields(t, true, true, true, false); });
     r.add<DistanceJoint>("DistanceJoint", [](TypeBuilder<DistanceJoint>& t) { jointFields(t, false, false, false, true); });
+    r.add<Vehicle>("Vehicle", [](TypeBuilder<Vehicle>& t) {
+        t.category("Physics");
+        t.field("frontAxle", &Vehicle::frontAxle).tooltip("front wheels' z (m; negative = ahead)");
+        t.field("rearAxle", &Vehicle::rearAxle).tooltip("rear wheels' z (m)");
+        t.field("halfTrack", &Vehicle::halfTrack).range(0.05f, 10.0f).tooltip("wheels' |x| (m)");
+        t.field("wheelHeight", &Vehicle::wheelHeight).tooltip("suspension tops' y (m)");
+        t.field("wheelRadius", &Vehicle::wheelRadius).range(0.05f, 5.0f);
+        t.field("wheelWidth", &Vehicle::wheelWidth).range(0.02f, 2.0f);
+        t.field("suspensionTravel", &Vehicle::suspensionTravel).range(0.01f, 2.0f).tooltip("m");
+        t.field("suspensionFrequency", &Vehicle::suspensionFrequency).range(0.1f, 10.0f).tooltip("Hz: stiffness");
+        t.field("maxSteerAngle", &Vehicle::maxSteerAngle).range(0.0f, 80.0f).tooltip("front wheels, degrees");
+        t.field("frontDrive", &Vehicle::frontDrive);
+        t.field("rearDrive", &Vehicle::rearDrive);
+        t.field("antiRollStiffness", &Vehicle::antiRollStiffness).range(0.0f, 100000.0f).tooltip("N/m per axle");
+        t.field("maxEngineTorque", &Vehicle::maxEngineTorque).range(0.0f, 100000.0f).tooltip("N m");
+        t.field("maxRpm", &Vehicle::maxRpm).range(1500.0f, 20000.0f);
+        t.field("maxPitchRoll", &Vehicle::maxPitchRoll).range(1.0f, 180.0f).tooltip("degrees from upright (180 = no limit)");
+        t.onChanged([](Vehicle& v) { v.rebuild(); });
+    });
     r.add<Rigidbody>("Rigidbody", [](TypeBuilder<Rigidbody>& t) {
         t.category("Physics");
         t.enumField("type", &Rigidbody::type, {"Static", "Kinematic", "Dynamic"});
@@ -60,6 +79,7 @@ void registerPhysicsTypes(TypeRegistry& r)
         t.field("restitution", &Rigidbody::restitution).range(0.0f, 1.0f).speed(0.01f);
         t.field("linearDamping", &Rigidbody::linearDamping).range(0.0f, 10.0f).speed(0.01f);
         t.field("angularDamping", &Rigidbody::angularDamping).range(0.0f, 10.0f).speed(0.01f);
+        t.field("centerOfMassOffset", &Rigidbody::centerOfMassOffset).tooltip("m, local; lower it for vehicles (dynamic bodies)");
         t.field("continuousCollision", &Rigidbody::continuousCollision);
         t.field("isTrigger", &Rigidbody::isTrigger).tooltip("Trigger volume: no collision, sends onTriggerEnter/Exit");
         t.field("layer", &Rigidbody::layer).tooltip("collision layer name (PhysicsWorld::addLayer); Default if empty");

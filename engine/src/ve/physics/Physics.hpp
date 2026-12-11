@@ -280,6 +280,9 @@ public:
     /// detect everything, including characters and sleeping bodies.
     bool isTrigger = false;
     bool interpolate = true;          ///< smooth the Transform between fixed steps
+    /// Moves the centre of mass from the shape's centre (m, local space): lower
+    /// it for vehicles and other things that shouldn't tip over.
+    glm::vec3 centerOfMassOffset{0.0f};
 
     // --- Runtime (dynamic bodies) ------------------------------------------------------
     void addForce(const glm::vec3& force);     ///< N, applied for the next step
@@ -488,6 +491,97 @@ public:
 class DistanceJoint : public Joint {
 public:
     DistanceJoint() : Joint(Type::Distance) {}
+};
+
+/// A wheeled vehicle (car, truck, buggy) driven by Jolt's vehicle constraint:
+/// suspension, tyres with friction, engine, automatic gearbox, differentials
+/// and anti-roll bars. Add it next to a dynamic Rigidbody (the chassis); it is
+/// created once the body exists. Space: the object's -Z is forward, +Y up,
+/// +X right (the same as the camera's yaw 0).
+///
+///   auto& car = scene.spawn<ve::GameObject>("Car");
+///   auto& rb = car.addComponent<ve::Rigidbody>(ve::Collider::box({0.7f, 0.3f, 2.1f}));
+///   rb.mass = 1200; rb.centerOfMassOffset = {0, -0.4f, 0};   // low: stable
+///   auto& v = car.addComponent<ve::Vehicle>();  // 4 wheels from the layout fields
+///   v.throttle = 1; v.steering = 0.3f;          // each frame, from input
+///
+/// With `wheels` empty, four wheels are built from the layout fields
+/// (frontAxle / rearAxle / halfTrack / wheelHeight / wheelRadius...), with
+/// visuals "WheelFL", "WheelFR", "WheelRL", "WheelRR": a child object with
+/// that name is posed as the wheel every frame (spin, steering, suspension;
+/// its local X is the axle).
+class Vehicle : public Component {
+public:
+    /// One wheel. Positions are in the chassis object's space.
+    struct Wheel {
+        glm::vec3 position{0.0f};     ///< Suspension top (m): the wheel hangs below it.
+        float radius = 0.35f;         ///< m
+        float width = 0.25f;          ///< m
+        float suspensionMin = 0.05f;  ///< Shortest suspension (fully compressed), m below `position`.
+        float suspensionMax = 0.35f;  ///< Longest suspension (fully extended), m below `position`.
+        float suspensionFrequency = 1.5f; ///< Spring stiffness as a frequency (Hz): ~1-2 for cars, higher = stiffer.
+        float suspensionDamping = 0.5f;   ///< Spring damping ratio (0 = bouncy, 1 = critically damped).
+        float maxSteerAngle = 0.0f;   ///< Degrees at steering = +-1 (0 = doesn't steer).
+        bool driven = false;          ///< Gets engine torque (through a differential with the wheel after it in `wheels`).
+        float maxBrakeTorque = 1500.0f;  ///< N m at brake = 1.
+        float maxHandBrakeTorque = 0.0f; ///< N m at handBrake = 1 (usually rear wheels only).
+        std::string visual;           ///< Child object posed as this wheel (empty = none); its local X is the axle.
+    };
+
+    // --- Layout (read when created; used only when `wheels` is empty) ------------------
+    float frontAxle = -1.3f;   ///< Front wheels' z (m; negative = ahead of the origin).
+    float rearAxle = 1.3f;     ///< Rear wheels' z (m).
+    float halfTrack = 0.85f;   ///< Wheels' |x| (m): half the distance between left and right.
+    float wheelHeight = 0.0f;  ///< Suspension tops' y (m).
+    float wheelRadius = 0.35f; ///< m
+    float wheelWidth = 0.25f;  ///< m
+    float suspensionTravel = 0.3f;    ///< m between fully compressed and fully extended.
+    float suspensionFrequency = 1.5f; ///< Hz (see Wheel).
+    float maxSteerAngle = 30.0f;      ///< Front wheels at steering = +-1, degrees.
+    bool frontDrive = true;    ///< Front wheels driven (both on: 4WD, the most grip).
+    bool rearDrive = true;     ///< Rear wheels driven (rear only: spins its tyres more easily).
+    float antiRollStiffness = 1000.0f; ///< N/m per axle: resists body roll in corners (0 = none).
+    /// Explicit wheels (code). Driven wheels pair up in order (0+1, 2+3...)
+    /// into differentials; empty = the four-wheel layout above.
+    std::vector<Wheel> wheels;
+
+    // --- Engine (read when created) --------------------------------------------------------
+    float maxEngineTorque = 500.0f; ///< N m
+    float maxRpm = 6000.0f;         ///< Engine's top speed (revolutions per minute).
+    float maxPitchRoll = 60.0f;     ///< Degrees: the body can't tilt further than this from upright (180 = no limit).
+
+    // --- Input (set each frame) ----------------------------------------------------------
+    float throttle = 0.0f;  ///< -1..1: forwards (> 0) or reverse (< 0); the gearbox shifts by itself.
+    float steering = 0.0f;  ///< -1..1: left (< 0) to right (> 0).
+    float brake = 0.0f;     ///< 0..1
+    float handBrake = 0.0f; ///< 0..1
+
+    // --- Runtime --------------------------------------------------------------------------
+    bool created() const;              ///< The constraint exists (after the body did).
+    float forwardSpeed() const;        ///< m/s along the chassis' forward (negative reversing).
+    float engineRpm() const;           ///< Revolutions per minute (0 before creation).
+    int gear() const;                  ///< -1 reverse, 0 neutral, 1.. forward gears.
+    int wheelCount() const;            ///< Wheels in the constraint (0 before creation).
+    bool wheelGrounded(int i) const;   ///< Wheel `i` touches something.
+    /// Wheel `i`'s pose in the chassis object's space (axle along its X).
+    glm::mat4 wheelLocalMatrix(int i) const;
+    /// Re-creates the constraint from the current settings (editor edits).
+    void rebuild();
+
+    void fixedUpdate(float dt) override;
+    void update(float dt) override;
+    void onDestroy() override;
+    Vehicle();
+    ~Vehicle() override;
+
+    /// Engine internal.
+    struct Impl;
+    void detach();                       ///< Removes the constraint (the body or the world goes).
+    void detachIfUsing(uint32_t bodyId); ///< A body is going away.
+
+private:
+    bool attach();
+    std::unique_ptr<Impl> m_impl;
 };
 
 class TypeRegistry;

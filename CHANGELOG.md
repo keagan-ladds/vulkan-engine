@@ -130,6 +130,14 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **Vehicles**: `ve::Vehicle` (docs/03-conventions.md "Vehicles") wraps
+  Jolt's wheeled `VehicleConstraint`: suspension, tyre friction, engine,
+  automatic gearbox, differentials and anti-roll bars from a few layout
+  fields (or explicit `wheels`), driven by `throttle` / `steering` / `brake`
+  / `handBrake`, with wheel visuals posed on named children. In scene files
+  and the editor. Testbed: `physics.vehicle_drive`, `physics.vehicle_steer`.
+- `Rigidbody::centerOfMassOffset`: moves a dynamic body's centre of mass
+  (vehicles, things that shouldn't tip over).
 - **Testbed** (`testbed/`, `testbed/README.md`): a lightweight app for
   checking engine features in a few seconds, also on a software GPU. Tests
   register with `TB_TEST`, run in sequence over a shared ground / sun /

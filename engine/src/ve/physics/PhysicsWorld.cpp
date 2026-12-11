@@ -127,6 +127,9 @@ void PhysicsWorld::init()
 void PhysicsWorld::shutdown()
 {
     if (!m_impl->system) return;
+    // Vehicles are step listeners holding constraints: off before the system goes.
+    auto vehicles = m_impl->vehicles;
+    for (Vehicle* v : vehicles) v->detach();
     m_impl->debugTriangles.clear(); // (the shapes they hold go before Jolt's factory)
     m_meshColliders.reset();         // (likewise)
     m_impl->system.reset();

@@ -200,6 +200,7 @@ struct PhysicsWorld::Impl {
     physics_detail::LayerTable layers;
     std::vector<Joint*> joints; ///< attached ones
     std::vector<Joint*> jointScratch; ///< step()'s copy of `joints`
+    std::vector<Vehicle*> vehicles; ///< attached ones (they are Jolt step listeners)
     /// Surfaces: names interned; bodies without a component to hold one (createStaticBody) by id.
     std::vector<std::string> surfaceNames{""};
     std::unordered_map<uint32_t, uint16_t> staticSurfaces;

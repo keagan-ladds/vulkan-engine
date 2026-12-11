@@ -68,6 +68,7 @@ void Context::screenshot(const std::string& name)
     for (char& c : file)
         if (c == '.' && &c != &file[file.size() - 4]) c = '_';
     ve::GameObject::renderer().requestCapture(m_shotDir + "/" + file);
+    m_shotFrame = m_frame;
 }
 
 // --- Runner ------------------------------------------------------------------------------
@@ -121,10 +122,17 @@ void Runner::update(float dt)
         return;
     }
     if (m_test) {
+        // A finished test stays up until a screenshot it asked for has been
+        // rendered (the capture happens at the end of the frame it was asked in).
+        if (m_ctx.done()) {
+            if (m_ctx.m_shotFrame == m_ctx.m_frame) m_ctx.m_shotFrame = -1; // rendered this frame: end next one
+            else end();
+            return;
+        }
         m_ctx.m_time += dt;
         ++m_ctx.m_frame;
         m_test->update(m_ctx, dt);
-        if (m_ctx.done() || m_ctx.time() > m_test->timeout()) end();
+        if (m_ctx.time() > m_test->timeout()) end();
         return;
     }
     if (m_interactive) return; // the panel starts tests
