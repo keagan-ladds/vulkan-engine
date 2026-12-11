@@ -197,10 +197,11 @@ the start (see conventions, "Multiplayer-ready gameplay"). Also see
 - [ ] **Ragdolls** (needs F2 animation skeletons): Jolt `Ragdoll` from a skeleton.
 - [x] **Collider streaming for large worlds**: terrain physics tiles and
   foliage colliders exist only near the player (Phase 12d / 13).
-- [ ] **Character improvements**: character-vs-character collision
-  (`CharacterVsCharacterCollisionSimple`), climbing onto dynamic crates,
-  crouch (shape swap), being pushed by moving kinematic platforms, and fall
-  damage hooks (landing velocity).
+- [x] **Character improvements**: character-vs-character collision
+  (`collideWithCharacters`), crouch (`setHeight`, fails under a low
+  ceiling), landing hook for fall damage (`onLand`, `lastLandingSpeed`);
+  riding / being pushed by kinematic platforms and stepping onto dynamic
+  crates already worked and now have testbed checks (`physics.character_*`).
 - [ ] **Interpolation of kinematic bodies** (they currently follow their
   Transform, which is already smooth; only matters if driven by physics velocity).
 - [x] **Physics materials**: per-body friction / restitution + surface names

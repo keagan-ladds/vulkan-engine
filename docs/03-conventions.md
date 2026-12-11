@@ -1259,6 +1259,8 @@ platform.addComponent<ve::Rigidbody>(ve::Collider::box({2, 0.2f, 2}), ve::BodyTy
 // Character: add in the constructor, drive it from fixedUpdate().
 m_cc = &addComponent<ve::CharacterController>();
 void fixedUpdate(float dt) override { if (jumpPressed) m_cc->jump(5.5f); m_cc->move(wishVelocity, dt); }
+if (crouchPressed) m_cc->setHeight(1.0f); else if (!m_cc->setHeight(1.8f)) { /* still under something: stay crouched */ }
+m_cc->onLand = [this](float speed) { if (speed > 8.0f) takeDamage((speed - 8.0f) * 10.0f); };  // fall damage
 
 // Queries:
 if (auto hit = physics().raycast(eye, forward, 30.0f)) { /* hit->gameObject, hit->point, hit->normal */ }

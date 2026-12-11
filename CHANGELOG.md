@@ -130,6 +130,12 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **Character improvements** (`CharacterController`): characters bump into
+  each other (`collideWithCharacters`, on by default), crouch / stand with
+  `setHeight()` (false when the taller capsule doesn't fit), and report
+  landings with their impact speed (`onLand`, `lastLandingSpeed()`) for fall
+  damage and landing sounds. Testbed: `physics.character_vs_character`,
+  `_crouch`, `_landing`, `_platform`, `_pushed`, `_step_crate`.
 - **Vehicles**: `ve::Vehicle` (docs/03-conventions.md "Vehicles") wraps
   Jolt's wheeled `VehicleConstraint`: suspension, tyre friction, engine,
   automatic gearbox, differentials and anti-roll bars from a few layout

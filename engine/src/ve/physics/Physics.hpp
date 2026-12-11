@@ -344,6 +344,11 @@ public:
     bool interpolate = true;  ///< Smooth the Transform between fixed steps.
     std::string layer = "Default"; ///< collision layer of the capsule (what it bumps into, what hits it)
     std::string surface;           ///< what others hit (e.g. "Flesh")
+    /// Bump into other characters (true) or walk through them (false).
+    bool collideWithCharacters = true;
+    /// Called when it lands after being in the air, with the speed it hit the
+    /// ground at (m/s, >= 0; ~6.3 after a 2 m fall): fall damage, landing sounds.
+    std::function<void(float speed)> onLand;
 
     /// Moves the character for one fixed step. `horizontalVelocity` is the
     /// desired walking velocity (m/s, world XZ); gravity is applied for you.
@@ -364,6 +369,13 @@ public:
     /// The GameObject of the body it stands on (null for terrain and createStaticBody bodies).
     GameObject* groundObject() const;
     uint32_t groundUserValue() const; ///< createStaticBody()'s userValue of the ground (foliage, rocks)
+    /// Changes the capsule's height (crouch / stand up), keeping the feet in
+    /// place. Fails (returns false, nothing changes) when the taller shape
+    /// doesn't fit, e.g. standing up under a low ceiling. Before start() it
+    /// just sets `height`. @param newHeight total height in metres (>= 2 * radius)
+    bool setHeight(float newHeight);
+    /// The speed of the last landing (m/s; 0 before the first). See onLand.
+    float lastLandingSpeed() const { return m_landingSpeed; }
     /// Moves the character instantly (also use this every frame to drag it
     /// along while the player is flying/noclipping).
     void teleport(const glm::vec3& feet);
@@ -381,6 +393,7 @@ private:
     void destroy();
     std::unique_ptr<Impl> m_impl;
     float m_jumpSpeed = 0.0f;
+    float m_landingSpeed = 0.0f;
 };
 
 
