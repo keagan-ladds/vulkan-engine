@@ -461,7 +461,7 @@ void Device::createLogicalDevice(const OptionalExtensions& optional)
 
     // Hardware ray tracing (ray queries from any shader stage): optional.
     std::vector<const char*> extensions = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
-    bool rtExtensions = rayTracingWanted();
+    bool rtExtensions = optional.rayTracing && rayTracingWanted();
     for (const char* e : kRayTracingExtensions) rtExtensions = rtExtensions && hasDeviceExtension(m_physicalDevice, e);
     if (rtExtensions) {
         FeatureChain rt;
@@ -561,7 +561,8 @@ void Device::createLogicalDevice(const OptionalExtensions& optional)
         if (!m_features.rayTracing) m_rt = {};
     }
     log::info("Ray tracing: {}", m_features.rayTracing ? "available (ray queries)"
-                                 : rayTracingWanted() ? "not supported by this GPU / driver" : "off (VE_RAY_TRACING=0)");
+                                 : optional.rayTracing && rayTracingWanted() ? "not supported by this GPU / driver"
+                                                                                     : "off (RendererSettings::rayTracing / VE_RAY_TRACING=0)");
 }
 
 void Device::createAllocator()

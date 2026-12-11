@@ -5,6 +5,9 @@
 #     [ASSETS  <dir>]          folder copied to <build>/bin/assets on every build
 #     [SHADERS <files...>]     GLSL files compiled to <build>/bin/shaders/<name>.spv
 #     [NO_EFFECTS]             don't link ve_effects (sky, fog, particles...)
+#     [OUTPUT_DIR <dir>]       the game's own folder for the executable, assets/
+#                              and a copy of shaders/ (default <build>/bin, shared
+#                              by every game in the build)
 # )
 #
 # Links the engine, puts the executable in <build>/bin next to the engine's
@@ -33,7 +36,13 @@ function(ve_set_warnings target)
 endfunction()
 
 function(ve_setup_game TARGET)
-    cmake_parse_arguments(ARG "NO_EFFECTS" "ASSETS" "SHADERS" ${ARGN})
+    cmake_parse_arguments(ARG "NO_EFFECTS" "ASSETS;OUTPUT_DIR" "SHADERS" ${ARGN})
+    # Where the executable, its assets/ and shaders/ go: VE_OUTPUT_DIR (shared
+    # by every game in the build) unless OUTPUT_DIR gives the game its own folder.
+    set(_ve_out "${VE_OUTPUT_DIR}")
+    if(ARG_OUTPUT_DIR)
+        set(_ve_out "${ARG_OUTPUT_DIR}")
+    endif()
 
     # Prebuilt engine (find_package(VulkanEngine)): imported ve:: targets, and
     # the engine's compiled shaders copied next to the game's.
@@ -64,7 +73,13 @@ function(ve_setup_game TARGET)
     endif()
     ve_set_warnings(${TARGET})
     # $<1:...> stops multi-config generators (Visual Studio) adding Debug/ Release/.
-    set_target_properties(${TARGET} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<1:${VE_OUTPUT_DIR}>")
+    set_target_properties(${TARGET} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<1:${_ve_out}>")
+    if(ARG_OUTPUT_DIR)
+        # Its own folder: every compiled shader (engine, effects, games) next to it too.
+        add_custom_command(TARGET ${TARGET} POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different ${VE_SHADER_OUTPUT_DIR} ${_ve_out}/shaders
+            COMMENT "Copying shaders for ${TARGET}")
+    endif()
 
     if(WIN32)
         # UTF-8 as the process code page (see cmake/windows/ve.manifest).
@@ -95,10 +110,10 @@ function(ve_setup_game TARGET)
         get_filename_component(ASSET_DIR "${ARG_ASSETS}" ABSOLUTE)
         # Lets the engine (editor) read and save assets in the source folder,
         # not the copy in bin/ that the next build would overwrite.
-        file(GENERATE OUTPUT ${VE_OUTPUT_DIR}/ve-source-assets.txt CONTENT "${ASSET_DIR}")
+        file(GENERATE OUTPUT ${_ve_out}/ve-source-assets.txt CONTENT "${ASSET_DIR}")
         add_custom_target(${TARGET}_assets
-            COMMAND ${CMAKE_COMMAND} -E make_directory ${VE_OUTPUT_DIR}/assets
-            COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different ${ASSET_DIR} ${VE_OUTPUT_DIR}/assets
+            COMMAND ${CMAKE_COMMAND} -E make_directory ${_ve_out}/assets
+            COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different ${ASSET_DIR} ${_ve_out}/assets
             COMMENT "Copying ${TARGET} assets")
         add_dependencies(${TARGET} ${TARGET}_assets)
     endif()

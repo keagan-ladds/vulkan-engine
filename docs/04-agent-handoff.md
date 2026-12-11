@@ -65,6 +65,7 @@ All of these run with Vulkan validation on in Debug builds. Any
 | Check | Command |
 |---|---|
 | Header documentation | `python3 tools/check_docs.py --changed` (headers this branch touched; exit 1 if anything is undocumented), `python3 tools/check_docs.py` (whole codebase), `cmake --build build --target docs` (HTML reference in `build/docs/html`). Needs `doxygen` |
+| Engine features (fast, any machine) | `cmake --build build --target testbed && cd build/testbed && xvfb-run -a ./testbed --test` → `[testbed]` lines, `done: N passed, 0 failed`, exit 0. A small world (ground, sun, camera) with one test per engine feature (physics, rendering, animation); ray tracing off unless `--rt`. `--list`, globs (`--test 'physics.*'`), `VE_HEADLESS=1 ... --shots <dir>` for screenshots. See `testbed/README.md`; add a test there with each engine feature |
 | Smoke test (pickup, weather, exits by itself) | `cd build/bin && SAVANNA_AUTOTEST=1 ./savanna` → `[autotest]` lines, exit code 0 |
 | Multiplayer (host + client processes) | `tools/nettest.sh build-release/bin /tmp/net` → `[nettest host]` / `[nettest client]` lines (building, avatars, player ids, per-player saves, replies, `From`, bodies that follow, NetworkAnimator, foliage save state, interest, lag compensation, request budget, bandwidth, kick), exit 0; screenshots `net-host.png`, `net-client.png`. Also with `NETTEST_SIM="latency=80,jitter=20,loss=0.05"` (bad network) and `NETTEST_SERVER=1` (host as dedicated server) |
 | Title screen | `VE_HEADLESS=1 SAVANNA_MENU=1 VE_CAPTURE=title.png VE_CAPTURE_FRAME=60 VE_BENCH=4,62 ./savanna` |
@@ -98,7 +99,9 @@ builds by alternating runs (A, B, A, B): absolute numbers drift with load.
 Mesa 25.2's lavapipe reports ray queries, so the engine turns its ray-traced
 path on there, and the savanna crashes inside lavapipe's worker threads (a
 segfault in JIT code right after loading; seen 2026-12-10, also on main).
-Until that is understood, run lavapipe checks with `VE_RAY_TRACING=0`.
+Until that is understood, run lavapipe checks with `VE_RAY_TRACING=0`. The testbed has ray tracing off by default
+(`RendererSettings::rayTracing = false` at startup leaves the extensions off
+the device), so it runs on lavapipe as is.
 
 Screenshots without a display server tool: capture the window with
 `xwd -name "Savanna - vulkan-engine test scene" -silent -display :0 > shot.xwd`

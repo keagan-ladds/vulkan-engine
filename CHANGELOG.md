@@ -130,6 +130,19 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **Testbed** (`testbed/`, `testbed/README.md`): a lightweight app for
+  checking engine features in a few seconds, also on a software GPU. Tests
+  register with `TB_TEST`, run in sequence over a shared ground / sun /
+  camera world (`./testbed --test [globs]`, exit 1 on any failure) or are
+  picked in an ImGui window. Ray tracing off unless `--rt`. First tests:
+  rendering smoke + screenshot, falling box, raycasts, character walk, hinge
+  motor, skinned walk.
+- `RendererSettings::rayTracing = false` at startup now keeps the ray
+  tracing extensions off the device (`DeviceOptionalExtensions::rayTracing`);
+  `VE_RAY_TRACING=1` / `0` sets it from the environment.
+- `ve_setup_game(... OUTPUT_DIR <dir>)`: build a game into its own folder
+  (executable, assets and a copy of the engine shaders) instead of the shared
+  `bin/`.
 - **Realistic foliage models** (`tools/foliage`, docs/06-world.md "Realistic
   foliage models"). A generator for acacias, fever trees, baobabs, bushes,
   jungle trees, palms and ferns as glTF (3 LODs, trunk colliders, stumps,

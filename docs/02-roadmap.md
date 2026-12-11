@@ -158,6 +158,7 @@ the start (see conventions, "Multiplayer-ready gameplay"). Also see
 - [x] Collectibles + HUD + pickup sound
 - [x] Weather cycling (R)
 - [x] Test hooks + `AutoTest`
+- [x] `testbed/`: lightweight engine-feature tests (`./testbed --test`), ray tracing off by default
 
 **Accept:** interactive frame rates on an Iris Xe-class integrated GPU at 1280×720, validation clean. ✅ (60 FPS vsync at 1600×900)
 

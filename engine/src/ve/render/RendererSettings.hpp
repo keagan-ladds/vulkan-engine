@@ -151,7 +151,9 @@ struct RendererSettings {
     /// shaders can trace rays against it (ray-traced shadows here; RT
     /// reflections and GI in the effects module). Ignored on GPUs without
     /// ray tracing (everything falls back to the rasterised techniques).
-    /// Env: VE_RAY_TRACING=0 doesn't even enable it on the device.
+    /// False when the Renderer starts (or env VE_RAY_TRACING=0): ray tracing
+    /// isn't even enabled on the device, so it can't be switched on later.
+    /// VE_RAY_TRACING=1 turns it on regardless of this.
     bool rayTracing = true;
     /// Directional (sun / moon) shadows traced against the scene instead of
     /// read from the cascades: exact at any distance, no acne or peter-panning,

@@ -60,7 +60,9 @@ void Renderer::init(Window& window, const RendererSettings& settings, bool valid
     m_settings = settings;
     m_shaderDirs = std::move(shaderDirectories);
 
-    m_device.init(window, validation, Dlss::requiredExtensions()); // (nothing without the DLSS SDK)
+    Device::OptionalExtensions optional = Dlss::requiredExtensions(); // (nothing without the DLSS SDK)
+    optional.rayTracing = m_settings.rayTracing; // off at startup: not even enabled on the device
+    m_device.init(window, validation, optional);
     m_dlss = std::make_unique<Dlss>();
     m_samplers.init(m_device);
     m_bindless.init(m_device);

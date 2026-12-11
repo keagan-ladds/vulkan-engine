@@ -63,6 +63,10 @@ add_subdirectory(effects)
 if(VE_BUILD_SANDBOX)
     add_subdirectory(sandbox)
 endif()
+option(VE_BUILD_TESTBED "Build the testbed (engine feature checks, testbed/README.md)" ${PROJECT_IS_TOP_LEVEL})
+if(VE_BUILD_TESTBED)
+    add_subdirectory(testbed)
+endif()
 
 # Lets games find_package(VulkanEngine) against this build folder and link the
 # compiled engine instead of building it themselves (cmake/Package.cmake).
