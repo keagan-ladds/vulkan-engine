@@ -10,6 +10,7 @@
 //     veApplyDecals(s, geometricNormal, dPdx, dPdy, receiveLayers);
 //     outColor = vec4(veEvaluateLighting(s), 1.0);
 //     outGBuffer = veGBuffer(s.normal, s.roughness);   // SSR sees wet puddles too
+//     outAlbedo = veGBufferAlbedo(s.albedo, s.metallic);
 //
 // so a decal can change any channel, each with its own opacity, and lights,
 // shadows and reflections all see the changed surface. The decals of a frame

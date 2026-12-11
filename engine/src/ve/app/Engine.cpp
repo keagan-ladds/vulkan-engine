@@ -247,6 +247,8 @@ Engine::Engine(const EngineConfig& config) : m_config(config)
                             : v == "ultra"               ? UpscaleQuality::UltraPerformance
                                                          : UpscaleQuality::Quality;
     }
+    // VE_DLSS_RR=1: DLSS Ray Reconstruction (with VE_UPSCALER=dlss and ray tracing).
+    if (const char* rr = std::getenv("VE_DLSS_RR"); rr && *rr) rs.dlssRayReconstruction = rr[0] == '1';
     // VE_FIXED_DT=0.016667: every frame advances time by this much, however long it
     // took (headless tests on slow software rendering see real-time motion per frame).
     if (const char* f = std::getenv("VE_FIXED_DT"); f && *f) m_fixedFrameDt = std::strtof(f, nullptr);

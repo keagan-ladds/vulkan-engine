@@ -89,6 +89,7 @@ void Renderer::init(Window& window, const RendererSettings& settings, bool valid
     m_sceneColor = m_graph->createTexture("SceneColor", {.format = kSceneColorFormat});
     m_sceneDepth = m_graph->createTexture("SceneDepth", {.format = kDepthFormat, .sampler = SamplerType::NearestClamp});
     m_sceneNormal = m_graph->createTexture("SceneNormal", {.format = kSceneNormalFormat, .sampler = SamplerType::NearestClamp});
+    m_sceneAlbedo = m_graph->createTexture("SceneAlbedo", {.format = kSceneAlbedoFormat, .sampler = SamplerType::NearestClamp});
     m_backbuffer = m_graph->importTexture("Backbuffer");
     if (m_settings.headless) {
         m_headlessTarget = m_device.createImage({.format = m_swapchain.format(),
@@ -646,6 +647,7 @@ VkPipeline Renderer::buildMeshPipeline(const ShaderDesc& desc, PassKind kind)
             .colorAttachment(kSceneColorFormat, desc.blend)
             // Opaque shaders also write the thin G-buffer; blended ones leave it alone.
             .colorAttachment(kSceneNormalFormat, BlendMode::Opaque, desc.queue < RenderQueue::Transparent && desc.blend == BlendMode::Opaque)
+            .colorAttachment(kSceneAlbedoFormat, BlendMode::Opaque, desc.queue < RenderQueue::Transparent && desc.blend == BlendMode::Opaque)
             .depthAttachment(kDepthFormat)
             .depthTest(desc.depthTest, desc.depthWrite, VK_COMPARE_OP_GREATER_OR_EQUAL);
     } else {
@@ -1136,6 +1138,8 @@ void Renderer::updateUpscaling(bool photo)
     }
     m_activeUpscaler = mode;
     m_upscaling = upscaling;
+    m_rayReconstruction = mode == ActiveUpscaler::Dlss && m_settings.dlssRayReconstruction &&
+                          m_dlss->supportsRayReconstruction() && m_rayTracing && m_rayTracing->active();
     // Textures as sharp as at the output size (rendering smaller would pick blurrier mips).
     m_textureLodBias = render.width < out.width ? std::log2(float(render.width) / float(out.width)) : 0.0f;
 }

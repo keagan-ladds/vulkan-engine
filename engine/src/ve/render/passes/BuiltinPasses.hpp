@@ -188,10 +188,22 @@ private:
 /// for a vendor upscaler (DLSS, FSR, XeSS), fills motion vectors for every pixel
 /// (VelocityPass's, else camera motion from depth) and has it write PostColor.
 /// If nothing else wrote PostColor (TAA disabled, the upscaler failed), it is a
-/// bilinear blit of SceneColor. Its F1 section holds the upscaler settings.
+/// bilinear blit of SceneColor. With DLSS Ray Reconstruction
+/// (Renderer::rayReconstructionActive()) it first builds the diffuse and
+/// specular albedo guides from the G-buffer (rr_guides.frag). Its F1 section
+/// holds the upscaler settings.
 class UpscalePass : public RenderPass {
 public:
     UpscalePass() : RenderPass("Upscaling", RenderStage::PostProcess, -90) {}
+    /// Build the Ray Reconstruction guides every frame even while it isn't
+    /// running (to look at them, or test them). F1 > Upscaling.
+    bool buildRayReconstructionGuides = false;
+    /// Ray Reconstruction's diffuse albedo guide (RGBA16F, render size; base
+    /// colour × (1 − metallic), 1 for the sky); kNoTexture until first built.
+    TextureId diffuseAlbedoGuide() const { return m_diffuseGuide; }
+    /// Ray Reconstruction's specular albedo guide (RGBA16F, render size; the
+    /// environment BRDF's F0 × A + B, 0 for the sky); kNoTexture until first built.
+    TextureId specularAlbedoGuide() const { return m_specularGuide; }
     /// Multiplies the jitter handed to the vendor upscaler per axis (1 or -1):
     /// a debugging aid for a runtime whose sign convention differs (thin lines
     /// doubling or the image swimming while still). F1 > Upscaling.
@@ -207,6 +219,9 @@ private:
     enum class Mode { Off, DepthOnly, Vendor, Blit };
     void blit(RenderContext& ctx); ///< SceneColor -> PostColor (bilinear)
     Mode m_mode = Mode::Off;
+    bool m_guides = false;              ///< build the Ray Reconstruction guides this frame
+    TextureId m_diffuseGuide = kNoTexture, m_specularGuide = kNoTexture;
+    PipelineHandle m_guidePipeline;     ///< rr_guides.frag
     TextureId m_motion = kNoTexture;  ///< vendor upscaler motion vectors (render size; created on first use)
     PipelineHandle m_motionPipeline;  ///< dlss_motion.frag
     VkPipeline m_depthPipeline = VK_NULL_HANDLE; ///< depth_resample.frag (writes depth only)

@@ -48,6 +48,16 @@ struct UpscaleInputs {
     float cameraNear = 0.1f; ///< Camera near plane in metres (FSR).
     float cameraFar = 1000.0f; ///< Camera far plane in metres (FSR).
     float fovY = 1.0f;       ///< Vertical field of view in radians (FSR).
+
+    // --- DLSS Ray Reconstruction (supportsRayReconstruction(); Renderer::rayReconstructionActive()) ---
+    /// Denoise as well as upscale: `color` holds the ray-traced effects' raw,
+    /// unaccumulated signal, and the guides below are set.
+    bool rayReconstruction = false;
+    UpscaleImage diffuseAlbedo;  ///< Diffuse albedo guide (render size, linear rgb), SHADER_READ_ONLY_OPTIMAL.
+    UpscaleImage specularAlbedo; ///< Specular albedo guide (render size; F0 * A + B of the environment BRDF), SHADER_READ_ONLY_OPTIMAL.
+    UpscaleImage normals;        ///< World normal xyz + roughness w (Renderer::sceneNormal()), SHADER_READ_ONLY_OPTIMAL.
+    glm::mat4 worldToView{1.0f}; ///< This frame's view matrix.
+    glm::mat4 viewToClip{1.0f};  ///< This frame's projection (reversed Z, unjittered).
 };
 
 /// A vendor upscaler (see the top of this file).
@@ -73,6 +83,10 @@ public:
     /// Records the upscale into `cmd`, (re)creating vendor state when sizes or
     /// the mode changed. False if it failed (logged once).
     virtual bool evaluate(VkCommandBuffer cmd, const UpscaleInputs& in) = 0;
+    /// Whether it can also denoise ray-traced effects (DLSS Ray Reconstruction
+    /// on a GPU and driver that have it); evaluate() then honours
+    /// UpscaleInputs::rayReconstruction.
+    virtual bool supportsRayReconstruction() const { return false; }
 
     /// The usual render size per axis for `quality`: Native 1, Quality 0.667,
     /// Balanced 0.58, Performance 0.5, Ultra Performance 0.333.

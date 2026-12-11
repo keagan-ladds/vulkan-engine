@@ -28,7 +28,7 @@ if(MSVC)
 endif()
 ve_set_warnings(ve_engine)
 
-# NVIDIA DLSS Super Resolution (optional; ve/render/Dlss.hpp). Point
+# NVIDIA DLSS Super Resolution and Ray Reconstruction (optional; ve/render/Dlss.hpp). Point
 # VE_DLSS_SDK_DIR at a checkout of github.com/NVIDIA/DLSS (include/, lib/):
 # the engine links NGX and copies the DLSS runtime library next to the game
 # when the SDK has it. Without it DLSS is a stub and the renderer falls back to
@@ -39,10 +39,10 @@ if(VE_DLSS_SDK_DIR)
     set(_dlss_runtime "")
     if(WIN32 AND MSVC)
         set(_dlss_lib "${VE_DLSS_SDK_DIR}/lib/Windows_x86_64/x64/nvsdk_ngx_d$<$<CONFIG:Debug>:_dbg>.lib")
-        file(GLOB _dlss_runtime "${VE_DLSS_SDK_DIR}/lib/Windows_x86_64/rel/nvngx_dlss.dll")
+        file(GLOB _dlss_runtime "${VE_DLSS_SDK_DIR}/lib/Windows_x86_64/rel/nvngx_dlss.dll" "${VE_DLSS_SDK_DIR}/lib/Windows_x86_64/rel/nvngx_dlssd.dll")
     elseif(UNIX AND NOT APPLE)
         set(_dlss_lib "${VE_DLSS_SDK_DIR}/lib/Linux_x86_64/libnvsdk_ngx.a")
-        file(GLOB _dlss_runtime "${VE_DLSS_SDK_DIR}/lib/Linux_x86_64/rel/libnvidia-ngx-dlss.so.*")
+        file(GLOB _dlss_runtime "${VE_DLSS_SDK_DIR}/lib/Linux_x86_64/rel/libnvidia-ngx-dlss.so.*" "${VE_DLSS_SDK_DIR}/lib/Linux_x86_64/rel/libnvidia-ngx-dlssd.so.*")
     endif()
     if(_dlss_lib AND EXISTS "${VE_DLSS_SDK_DIR}/include/nvsdk_ngx_vk.h" AND (MSVC OR EXISTS "${_dlss_lib}"))
         target_include_directories(ve_engine SYSTEM PRIVATE "${VE_DLSS_SDK_DIR}/include")

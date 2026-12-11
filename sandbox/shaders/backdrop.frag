@@ -15,6 +15,7 @@ layout(location = 5) flat in float inLodFade;
 
 layout(location = 0) out vec4 outColor;
 layout(location = 1) out vec4 outGBuffer;
+layout(location = 2) out vec4 outAlbedo;  // SceneAlbedo (see ve.glsl)
 
 void main()
 {
@@ -40,4 +41,5 @@ void main()
     float haze = min(1.0 - exp(-optical), m.params[0].z);
     outColor = vec4(mix(lit, sky, haze), 1.0);
     outGBuffer = veGBuffer(s.normal, s.roughness);
+    outAlbedo = veGBufferAlbedo(s.albedo, s.metallic);
 }

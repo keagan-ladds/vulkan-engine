@@ -12,6 +12,7 @@ layout(location = 5) flat in float inLodFade;
 
 layout(location = 0) out vec4 outColor;
 layout(location = 1) out vec4 outGBuffer; // thin G-buffer (see ve.glsl)
+layout(location = 2) out vec4 outAlbedo;  // SceneAlbedo (see ve.glsl)
 
 void main()
 {
@@ -69,4 +70,5 @@ void main()
 
     outColor = vec4(color, base.a);
     outGBuffer = veGBuffer(s.normal, s.roughness);
+    outAlbedo = veGBufferAlbedo(s.albedo, s.metallic);
 }

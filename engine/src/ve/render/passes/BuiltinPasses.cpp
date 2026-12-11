@@ -367,6 +367,7 @@ void OpaquePass::declare(PassBuilder& b)
     b.use(r.pointShadowMap(), Access::Sampled);
     b.use(r.sceneColor(), Access::ColorAttachment);
     b.use(r.sceneNormal(), Access::ColorAttachment);
+    b.use(r.sceneAlbedo(), Access::ColorAttachment);
     b.use(r.sceneDepth(), Access::DepthAttachment);
 }
 
@@ -374,8 +375,9 @@ void OpaquePass::execute(RenderContext& ctx)
 {
     Renderer& r = renderer();
     // Reversed-Z: clear depth to 0 (= infinitely far).
-    // Mesh pipelines render to SceneColor + SceneNormal (cleared to 0 = "no surface").
-    ctx.beginRendering({{r.sceneColor(), true, clearColor}, {r.sceneNormal(), true, glm::vec4(0.0f)}},
+    // Mesh pipelines render to SceneColor + SceneNormal + SceneAlbedo (the
+    // G-buffer cleared to 0 = "no surface").
+    ctx.beginRendering({{r.sceneColor(), true, clearColor}, {r.sceneNormal(), true, glm::vec4(0.0f)}, {r.sceneAlbedo(), true, glm::vec4(0.0f)}},
                        {r.sceneDepth(), true, 0.0f});
     r.drawOpaque(ctx); // items and instance batches, nearest first
     ctx.endRendering();
@@ -391,7 +393,8 @@ void TransparentPass::declare(PassBuilder& b)
     b.use(r.dirShadowMap(), Access::Sampled);
     b.use(r.pointShadowMap(), Access::Sampled);
     b.use(r.sceneColor(), Access::ColorAttachment);
-    b.use(r.sceneNormal(), Access::ColorAttachment); // bound (mesh pipelines have 2 targets) but not written
+    b.use(r.sceneNormal(), Access::ColorAttachment); // bound (mesh pipelines have 3 targets) but not written
+    b.use(r.sceneAlbedo(), Access::ColorAttachment);
     // Depth is tested but not written, and can be sampled (frame.builtinTextures.x)
     // at the same time, e.g. for soft water edges.
     b.use(r.sceneDepth(), Access::DepthRead);
@@ -403,7 +406,7 @@ void TransparentPass::execute(RenderContext& ctx)
     if (ctx.frame->transparent.empty()) return;
     Renderer& r = renderer();
     DepthTarget depth{r.sceneDepth(), false, 0.0f, -1, true};
-    ctx.beginRendering({{r.sceneColor()}, {r.sceneNormal()}}, depth);
+    ctx.beginRendering({{r.sceneColor()}, {r.sceneNormal()}, {r.sceneAlbedo()}}, depth);
     r.drawItems(ctx, ctx.frame->transparent, PassKind::Forward);
     ctx.endRendering();
 }
@@ -703,6 +706,11 @@ struct MotionPush { // dlss_motion.frag
     uint32_t depth;
     uint32_t velocity; // VelocityPass output (~0u = none)
 };
+struct GuidePush { // rr_guides.frag
+    uint32_t depth;
+    uint32_t normal;
+    uint32_t albedo;
+};
 
 // READ_ONLY_OPTIMAL (the graph's sampled layout) <-> SHADER_READ_ONLY_OPTIMAL
 // (what NGX expects of its inputs) around the DLSS evaluation.
@@ -731,6 +739,7 @@ UpscaleImage imageRef(const GraphTexture& t)
 UpscalePass::~UpscalePass()
 {
     renderer().destroyPipeline(m_motionPipeline);
+    renderer().destroyPipeline(m_guidePipeline);
     renderer().destroyPipeline(m_depthPipeline);
 }
 
@@ -738,6 +747,8 @@ void UpscalePass::setup(RenderGraph&)
 {
     Renderer& r = renderer();
     m_motionPipeline = r.createFullscreenPipeline({.fragment = "dlss_motion.frag", .colorFormats = {VK_FORMAT_R16G16_SFLOAT}});
+    m_guidePipeline = r.createFullscreenPipeline(
+        {.fragment = "rr_guides.frag", .colorFormats = {VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT}});
     VkShaderModule vert = r.loadShader("fullscreen.vert"), frag = r.loadShader("depth_resample.frag");
     PipelineBuilder b;
     b.shaders(vert, frag)
@@ -759,12 +770,24 @@ void UpscalePass::prepare(FrameData&)
     else m_mode = Mode::Blit;
     if (m_mode == Mode::Vendor && m_motion == kNoTexture)
         m_motion = graph().createTexture("UpscaleMotion", {.format = VK_FORMAT_R16G16_SFLOAT, .sampler = SamplerType::NearestClamp});
+    m_guides = r.rayReconstructionActive() || buildRayReconstructionGuides;
+    if (m_guides && m_diffuseGuide == kNoTexture) {
+        m_diffuseGuide = graph().createTexture("RRDiffuseAlbedo", {.format = VK_FORMAT_R16G16B16A16_SFLOAT, .sampler = SamplerType::NearestClamp});
+        m_specularGuide = graph().createTexture("RRSpecularAlbedo", {.format = VK_FORMAT_R16G16B16A16_SFLOAT, .sampler = SamplerType::NearestClamp});
+    }
 }
 
 void UpscalePass::declare(PassBuilder& b)
 {
-    if (m_mode == Mode::Off) return;
     Renderer& r = renderer();
+    if (m_guides) {
+        b.use(r.sceneDepth(), Access::Sampled);
+        b.use(r.sceneNormal(), Access::Sampled);
+        b.use(r.sceneAlbedo(), Access::Sampled);
+        b.use(m_diffuseGuide, Access::ColorAttachment);
+        b.use(m_specularGuide, Access::ColorAttachment);
+    }
+    if (m_mode == Mode::Off) return;
     b.use(r.sceneDepth(), Access::Sampled);
     b.use(r.outputDepth(), Access::DepthAttachment);
     if (m_mode == Mode::Blit) {
@@ -796,9 +819,15 @@ void UpscalePass::blit(RenderContext& ctx)
 
 void UpscalePass::execute(RenderContext& ctx)
 {
-    if (m_mode == Mode::Off) return;
     Renderer& r = renderer();
     RenderGraph& g = graph();
+    if (m_guides) { // Ray Reconstruction's albedo guides from the G-buffer
+        ctx.fullscreen({{m_diffuseGuide}, {m_specularGuide}}, m_guidePipeline,
+                       GuidePush{g.sampled(r.sceneDepth()), g.sampled(r.sceneNormal()), g.sampled(r.sceneAlbedo())});
+        g.transition(ctx.cmd, m_diffuseGuide, Access::Sampled);
+        g.transition(ctx.cmd, m_specularGuide, Access::Sampled);
+    }
+    if (m_mode == Mode::Off) return;
 
     // Output-sized depth for what's drawn over the output (debug lines).
     DepthTarget depth;
@@ -828,13 +857,28 @@ void UpscalePass::execute(RenderContext& ctx)
     const GraphTexture& sceneDepth = g.get(r.sceneDepth());
     const GraphTexture& motion = g.get(m_motion);
     const GraphTexture& out = g.get(r.postColor());
-    for (const GraphTexture* t : {&color, &sceneDepth, &motion}) ngxInputBarrier(ctx.cmd, *t, true);
+    std::vector<const GraphTexture*> inputs{&color, &sceneDepth, &motion};
+    const bool rr = r.rayReconstructionActive() && vendor->supportsRayReconstruction();
+    if (rr) {
+        inputs.push_back(&g.get(m_diffuseGuide));
+        inputs.push_back(&g.get(m_specularGuide));
+        inputs.push_back(&g.get(r.sceneNormal()));
+    }
+    for (const GraphTexture* t : inputs) ngxInputBarrier(ctx.cmd, *t, true);
     const FrameData& f = *ctx.frame;
     UpscaleInputs in;
     in.color = imageRef(color);
     in.depth = imageRef(sceneDepth);
     in.motion = imageRef(motion);
     in.output = imageRef(out);
+    if (rr) {
+        in.rayReconstruction = true;
+        in.diffuseAlbedo = imageRef(g.get(m_diffuseGuide));
+        in.specularAlbedo = imageRef(g.get(m_specularGuide));
+        in.normals = imageRef(g.get(r.sceneNormal()));
+        in.worldToView = f.camera.view;
+        in.viewToClip = f.camera.proj;
+    }
     // DLSS wants FrameGlobals::jitter (how far the image moved, in UV) in
     // render pixels, as is. Measured on an RTX GPU: negating either axis puts
     // each frame's samples in the wrong place (thin lines break up and double,
@@ -851,7 +895,7 @@ void UpscalePass::execute(RenderContext& ctx)
     in.cameraFar = f.camera.farPlane;
     in.fovY = f.camera.fovY;
     const bool ok = vendor->evaluate(ctx.cmd, in);
-    for (const GraphTexture* t : {&color, &sceneDepth, &motion}) ngxInputBarrier(ctx.cmd, *t, false);
+    for (const GraphTexture* t : inputs) ngxInputBarrier(ctx.cmd, *t, false);
     m_lastVendorFrame = f.frameNumber;
     m_lastVendor = vendor;
     if (!ok) blit(ctx); // something to look at rather than garbage
@@ -875,6 +919,14 @@ void UpscalePass::onGui()
         }
         if (s.upscaler == Upscaler::Fsr) ImGui::SliderFloat("Sharpness", &s.upscaleSharpness, 0.0f, 1.0f, "%.2f");
         ImGui::TextDisabled("%s", vendor->status().c_str());
+        if (s.upscaler == Upscaler::Dlss) {
+            ImGui::Checkbox("Ray Reconstruction", &s.dlssRayReconstruction);
+            ImGui::SameLine();
+            ImGui::TextDisabled("%s", r.rayReconstructionActive()      ? "(running)"
+                                      : !r.rayTracing().active()       ? "(needs ray tracing)"
+                                                                       : r.dlss().rayReconstructionStatus().c_str());
+            ImGui::Checkbox("Build RR guides", &buildRayReconstructionGuides);
+        }
         bool flipX = jitterSign.x < 0.0f, flipY = jitterSign.y < 0.0f;
         if (ImGui::Checkbox("Flip jitter X", &flipX)) jitterSign.x = flipX ? -1.0f : 1.0f;
         ImGui::SameLine();

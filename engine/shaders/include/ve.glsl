@@ -192,15 +192,25 @@ float veInstanceLodFade()
 
 #ifdef VE_FRAGMENT_STAGE
 // ---- Thin G-buffer --------------------------------------------------------------
-// Opaque mesh shaders render to two targets: location 0 = lit colour,
-// location 1 = SceneNormal. Declare
+// Opaque mesh shaders render to three targets: location 0 = lit colour,
+// location 1 = SceneNormal, location 2 = SceneAlbedo. Declare
 //     layout(location = 1) out vec4 outGBuffer;
+//     layout(location = 2) out vec4 outAlbedo;
 // and write  outGBuffer = veGBuffer(worldNormal, roughness);
-// Screen-space effects (SSR, SSGI) read it. Shaders that don't write it leave
-// undefined values there (those pixels then look wrong in SSR/SSGI).
+//            outAlbedo = veGBufferAlbedo(albedo, metallic);
+// Screen-space effects (SSR, SSGI) read the normals; DLSS Ray Reconstruction
+// builds its albedo guides from SceneAlbedo. Shaders that don't write them
+// leave undefined values there (those pixels then look wrong in SSR/SSGI, and
+// Ray Reconstruction smears them).
 vec4 veGBuffer(vec3 worldNormal, float roughness)
 {
     return vec4(normalize(worldNormal), clamp(roughness, 0.02, 1.0));
+}
+// The surface's base colour (linear, as lit; after decals) and metallic.
+// Unlit and emissive-only surfaces write albedo 1 (their colour isn't lit).
+vec4 veGBufferAlbedo(vec3 albedo, float metallic)
+{
+    return vec4(clamp(albedo, 0.0, 1.0), clamp(metallic, 0.0, 1.0));
 }
 
 // LOD crossfade: the outgoing and incoming LOD copies discard complementary

@@ -148,9 +148,9 @@ north (-Z), 90 looks west (-X).
   deletions *before* destroying the bindless set. Keep that order.
 - **Fixed vertex format:** shaders that ignore attributes are fine. The
   validation layer's `Shader-OutputNotConsumed` perf warning is filtered on purpose.
-- **Mesh pipelines have 2 colour attachments** (SceneColor + SceneNormal). Any
-  pass that draws scene materials must bind both (`TransparentPass` does, and
-  leaves the normal target unwritten). Otherwise pipeline/rendering attachment
+- **Mesh pipelines have 3 colour attachments** (SceneColor + SceneNormal +
+  SceneAlbedo). Any pass that draws scene materials must bind all three
+  (`TransparentPass` does, and leaves the G-buffer targets unwritten). Otherwise pipeline/rendering attachment
   counts mismatch. Full-screen passes are unaffected.
 - **FoliageSystem and windowed-grass callbacks run as jobs on the engine pool,
   several at once.** `FoliageWorld::height`, `normal`, every

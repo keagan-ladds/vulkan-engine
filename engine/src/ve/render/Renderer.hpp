@@ -195,6 +195,11 @@ public:
     /// Thin G-buffer written by opaque geometry: xyz = world normal, w = roughness
     /// (all zero where nothing was drawn). Used by screen-space effects (SSR, SSGI).
     static constexpr VkFormat kSceneNormalFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
+    /// Third G-buffer target written by opaque geometry: rgb = base colour
+    /// (sRGB-encoded in memory, linear when sampled), a = metallic (all zero
+    /// where nothing was drawn). DLSS Ray Reconstruction builds its diffuse /
+    /// specular albedo guides from it.
+    static constexpr VkFormat kSceneAlbedoFormat = VK_FORMAT_R8G8B8A8_SRGB;
     /// Format of the scene depth (reversed Z: 1 = near).
     static constexpr VkFormat kDepthFormat = VK_FORMAT_D32_SFLOAT;
     /// Format of the shadow maps.
@@ -401,6 +406,11 @@ public:
     /// Whether temporal AA resolves this frame (RendererSettings::temporalAA, or
     /// the Temporal upscaler); the camera jitters while it or a vendor upscaler runs.
     bool temporalAAActive() const;
+    /// Whether DLSS Ray Reconstruction runs this frame (DLSS active,
+    /// RendererSettings::dlssRayReconstruction, supported here, and ray tracing
+    /// on). Ray-traced effects then hand it their raw signal instead of
+    /// accumulating it themselves.
+    bool rayReconstructionActive() const { return m_rayReconstruction; }
     /// The HDR scene at the output size for post-processing passes (DOF,
     /// bloom, grading, composite): PostColor while upscaling(), else SceneColor.
     TextureId postColor() const { return m_upscaling ? m_postColor : m_sceneColor; }
@@ -422,6 +432,8 @@ public:
     TextureId sceneDepth() const { return m_sceneDepth; }
     /// The thin G-buffer (world normal + roughness).
     TextureId sceneNormal() const { return m_sceneNormal; }
+    /// The albedo G-buffer target (base colour + metallic; kSceneAlbedoFormat).
+    TextureId sceneAlbedo() const { return m_sceneAlbedo; }
     /// The directional shadow map array (one layer per cascade).
     TextureId dirShadowMap() const { return m_dirShadowMap; }
     /// The point-light shadow cube array.
@@ -514,6 +526,8 @@ private:
     TextureId m_sceneColor = kNoTexture;
     TextureId m_sceneDepth = kNoTexture;
     TextureId m_sceneNormal = kNoTexture;
+    TextureId m_sceneAlbedo = kNoTexture;
+    bool m_rayReconstruction = false; ///< (updateUpscaling)
     Image m_headlessTarget; ///< headless: stands in for the swapchain image
     glm::vec2 m_jitter{0.0f}; ///< sub-pixel camera offset this frame (pixels)
     bool m_loadingFrames = false;

@@ -11,6 +11,12 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
 ## [Unreleased]
 
 ### Breaking
+- **Mesh pipelines have a third colour target, SceneAlbedo** (RGBA8 sRGB:
+  base colour, metallic). Custom opaque shaders should write
+  `layout(location = 2) out vec4 outAlbedo = veGBufferAlbedo(albedo, metallic)`
+  (DLSS Ray Reconstruction reads it; without it those pixels are smeared
+  there), and custom passes that draw scene materials must bind
+  `Renderer::sceneAlbedo()` as a third colour attachment.
 - **`RendererSettings::dlssQuality` is now `upscaleQuality`** (it applies to
   DLSS, FSR and XeSS), and `DlssQuality` is an alias of the new
   `UpscaleQuality`, whose `Dlaa` is now `Native`. `Dlss::defaultScale` moved
@@ -139,6 +145,12 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **DLSS Ray Reconstruction** (`RendererSettings::dlssRayReconstruction`,
+  `VE_DLSS_RR=1`; F1 > Upscaling): with DLSS and hardware ray tracing on an
+  RTX GPU that has it, DLSS denoises the ray-traced reflections / GI as it
+  upscales (they skip their own accumulation). New `Renderer::sceneAlbedo()`,
+  `rayReconstructionActive()`, `Dlss::supportsRayReconstruction()`, and the
+  guides in `UpscalePass` (`buildRayReconstructionGuides` to view them).
 - **AMD FSR and Intel XeSS upscalers** (`Upscaler::Fsr`, `Upscaler::Xess`;
   `VE_UPSCALER=fsr|xess`; F1 > Upscaling; Savanna's Settings > Upscaling):
   built with `-DVE_FSR_SDK_DIR` / `-DVE_XESS_SDK_DIR`, runtimes loaded from

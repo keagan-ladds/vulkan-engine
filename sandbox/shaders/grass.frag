@@ -9,6 +9,7 @@ layout(location = 2) in float inTip;
 
 layout(location = 0) out vec4 outColor;
 layout(location = 1) out vec4 outGBuffer; // thin G-buffer (see ve.glsl)
+layout(location = 2) out vec4 outAlbedo;  // SceneAlbedo (see ve.glsl)
 
 void main()
 {
@@ -25,4 +26,5 @@ void main()
     color += VFX_SUN_COLOR.rgb * back * inColor.rgb * inTip * 0.12 * vfxSunShadow(inWorldPos);
     outColor = vec4(color, 1.0);
     outGBuffer = veGBuffer(vec3(0.0, 1.0, 0.0), 0.9);
+    outAlbedo = veGBufferAlbedo(s.albedo, s.metallic);
 }

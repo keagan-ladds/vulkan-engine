@@ -147,6 +147,12 @@ struct RendererSettings {
     /// Upscaler::Dlss: the DLSS model preset (NGX render preset hint), 0 =
     /// NVIDIA's default for the quality mode; 10..13 = presets J, K, L, M.
     uint32_t dlssPreset = 0;
+    /// Upscaler::Dlss with hardware ray tracing: DLSS Ray Reconstruction
+    /// denoises the ray-traced effects (reflections, GI, soft shadows) as it
+    /// upscales, instead of their own temporal accumulation. Needs an RTX GPU
+    /// and driver with it (Dlss::supportsRayReconstruction()); otherwise
+    /// DLSS Super Resolution runs as usual. Env VE_DLSS_RR=1.
+    bool dlssRayReconstruction = false;
     /// NGX project id the application registers DLSS under (a GUID-like
     /// string; NVIDIA hands out one per shipping title). Empty = the engine's.
     std::string dlssProjectId;

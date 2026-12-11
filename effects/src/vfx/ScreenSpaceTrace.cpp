@@ -58,8 +58,12 @@ void ScreenSpaceTracePass::execute(ve::RenderContext& ctx)
     ctx.endRendering();
     g.transition(ctx.cmd, m_buffer, ve::Access::Sampled);
 
-    // 2. Accumulate over frames (the traces jitter every frame).
-    const ve::TextureId result = temporal.resolve(ctx, m_buffer);
+    // 2. Accumulate over frames (the traces jitter every frame) - unless DLSS
+    // Ray Reconstruction denoises the ray-traced signal itself: it wants this
+    // frame's raw samples (the history restarts when it stops).
+    const bool raw = rt && r.rayReconstructionActive();
+    if (raw) temporal.invalidate();
+    const ve::TextureId result = raw ? m_buffer : temporal.resolve(ctx, m_buffer);
 
     // 3. Upsample and blend over the scene.
     g.transition(ctx.cmd, r.sceneColor(), ve::Access::ColorAttachment);

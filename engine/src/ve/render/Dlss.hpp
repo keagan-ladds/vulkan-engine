@@ -3,7 +3,9 @@
 // =============================================================================
 // Dlss - NVIDIA DLSS Super Resolution through the NGX SDK
 // (RendererSettings::upscaler = Upscaler::Dlss; docs/01-architecture.md,
-// "Upscaling").
+// "Upscaling"), and DLSS Ray Reconstruction (RendererSettings::
+// dlssRayReconstruction: one network that denoises the ray-traced effects and
+// upscales, in place of their own temporal accumulation).
 //
 // The SDK isn't redistributed with the engine: configure with
 // -DVE_DLSS_SDK_DIR=<path to NVIDIA's DLSS repository> to compile it in
@@ -51,7 +53,14 @@ public:
     VkExtent2D renderExtent(VkExtent2D output, UpscaleQuality quality) const override;
     /// Records the upscale into `cmd`, (re)creating the DLSS feature when the
     /// sizes, mode or preset changed. False if it failed (logged once).
+    /// With UpscaleInputs::rayReconstruction (and supportsRayReconstruction())
+    /// it runs Ray Reconstruction instead (its own feature, recreated likewise).
     bool evaluate(VkCommandBuffer cmd, const UpscaleInputs& in) override;
+    /// Whether NGX reports Ray Reconstruction on this GPU and driver (its runtime
+    /// library, nvngx_dlssd, next to the executable).
+    bool supportsRayReconstruction() const override;
+    /// Why Ray Reconstruction is or isn't available.
+    const std::string& rayReconstructionStatus() const;
 
 private:
     struct State;

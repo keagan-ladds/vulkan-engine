@@ -348,6 +348,21 @@ resizes the graph when it changes; photos never upscale.
   (`motionVectorScale` / velocity scale = render size); if an SDK reads
   jitter the other way round than DLSS, F1 > Upscaling > "Flip jitter X/Y"
   (`UpscalePass::jitterSign`) shows it.
+- *DLSS Ray Reconstruction* (`dlssRayReconstruction`, `VE_DLSS_RR=1`; F1 >
+  Upscaling > Ray Reconstruction): with DLSS and hardware ray tracing, one
+  NGX feature (DLSS-D) denoises the ray-traced effects as it upscales.
+  `Renderer::rayReconstructionActive()` is true only where NGX reports it
+  (`Dlss::supportsRayReconstruction()`, runtime `nvngx_dlssd`) and ray
+  tracing is on; then the ray-traced SSR / SSGI skip their own temporal
+  accumulation and hand over this frame's raw samples, and `UpscalePass`
+  builds the guides from the G-buffer (`rr_guides.frag`): diffuse albedo =
+  base × (1 − metallic), specular albedo = the split-sum environment BRDF
+  (F0 × A + B, Karis's fit), sky diffuse 1 / specular 0, plus SceneNormal
+  with roughness packed in w, hardware depth, the motion, and the view and
+  projection matrices. Anywhere else DLSS Super Resolution runs as before.
+  Compiled against the DLSS SDK's Linux NGX library here; not yet run on an
+  RTX GPU (the matrix layout and the sky's albedo are the guesses to check
+  first: `UpscalePass::buildRayReconstructionGuides` shows the guides).
 
 While upscaling, post-processing reads `Renderer::postColor()` (PostColor,
 output-sized; SceneColor otherwise): a `FullscreenPass` input or output named
@@ -416,11 +431,12 @@ material slot) and a local AABB.
 - `Material` = `shared_ptr<Shader>` + a `MaterialData` block (`setVector(slot)`,
   `setTexture(slot)`). The renderer assigns each material a slot in the
   MaterialBuffer and uploads all live materials each frame.
-- **Forward pipelines have two colour targets:** SceneColor, plus SceneNormal
-  (the thin G-buffer). Opaque/AlphaTest shaders write
-  `layout(location = 1) out vec4 outGBuffer = veGBuffer(N, roughness)`.
-  Blended pipelines (Transparent, Ground) get write mask 0 on the second target, so they don't
-  need the output. This uses `independentBlend`, which is a required device
+- **Forward pipelines have three colour targets:** SceneColor, plus SceneNormal
+  and SceneAlbedo (the thin G-buffer). Opaque/AlphaTest shaders write
+  `layout(location = 1) out vec4 outGBuffer = veGBuffer(N, roughness)` and
+  `layout(location = 2) out vec4 outAlbedo = veGBufferAlbedo(albedo, metallic)`.
+  Blended pipelines (Transparent, Ground) get write mask 0 on the G-buffer targets, so they don't
+  need the outputs. This uses `independentBlend`, which is a required device
   feature.
 - `StandardMaterial` wraps the built-in PBR shader (`standard.vert/frag`):
   base colour, roughness, metallic, emissive, albedo/normal/MR/emissive textures,
@@ -439,7 +455,8 @@ no aliasing and no async compute.
   (`sampledIndex`) so shaders can read it.
 - Built-in resources: `SceneColor` (RGBA16F HDR), `SceneDepth` (D32F, reversed-Z),
   `SceneNormal` (RGBA16F thin G-buffer: xyz world normal, w roughness, 0 = nothing
-  drawn; `frame.builtinTextures.z`), `DirShadowMap` (D32F 2D array), `PointShadowMap` (D32F cube array),
+  drawn; `frame.builtinTextures.z`), `SceneAlbedo` (RGBA8 sRGB: rgb base colour,
+  a metallic; DLSS Ray Reconstruction's guides), `DirShadowMap` (D32F 2D array), `PointShadowMap` (D32F cube array),
   `Backbuffer` (the swapchain image, imported each frame).
 - A pass has a **stage** (`Shadow 100, Opaque 200, Sky 300, AfterOpaque 400,
   Transparent 500, PostProcess 600, Composite 700, Overlay 800`) plus an

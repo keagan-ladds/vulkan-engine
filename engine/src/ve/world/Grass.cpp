@@ -411,6 +411,7 @@ void GrassPass::declare(PassBuilder& b)
     Renderer& r = renderer();
     b.use(r.sceneColor(), Access::ColorAttachment);
     b.use(r.sceneNormal(), Access::ColorAttachment);
+    b.use(r.sceneAlbedo(), Access::ColorAttachment);
     b.use(r.sceneDepth(), Access::DepthAttachment);
 }
 
@@ -473,7 +474,7 @@ glm::uvec2 GrassPass::drawTiles(RenderContext& ctx, const Lod& lod, const Frustu
 void GrassPass::execute(RenderContext& ctx)
 {
     Renderer& r = renderer();
-    ctx.beginRendering({{r.sceneColor()}, {r.sceneNormal()}}, {r.sceneDepth()});
+    ctx.beginRendering({{r.sceneColor()}, {r.sceneNormal()}, {r.sceneAlbedo()}}, {r.sceneDepth()});
     m_lastTiles = m_lastClumps = 0;
     for (Lod& lod : m_lods) {
         const VkPipeline p = lod.shader->pipeline(PassKind::Forward);

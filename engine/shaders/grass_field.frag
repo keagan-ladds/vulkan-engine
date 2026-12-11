@@ -11,6 +11,7 @@ layout(location = 2) in float inTip;
 
 layout(location = 0) out vec4 outColor;
 layout(location = 1) out vec4 outGBuffer;
+layout(location = 2) out vec4 outAlbedo;  // SceneAlbedo (see ve.glsl)
 
 void main()
 {
@@ -35,4 +36,5 @@ void main()
     }
     outColor = vec4(color, 1.0);
     outGBuffer = veGBuffer(N, 0.9);
+    outAlbedo = veGBufferAlbedo(s.albedo, s.metallic);
 }

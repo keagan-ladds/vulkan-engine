@@ -7,7 +7,10 @@
 //   - alpha-tested textures keeping their coverage in the mips (far leaves
 //     don't thin out);
 //   - the vendor upscalers (DLSS, FSR, XeSS) falling back to temporal AA
-//     where they can't run (their runtimes don't exist for this container).
+//     where they can't run (their runtimes don't exist for this container);
+//   - DLSS Ray Reconstruction's inputs: the albedo G-buffer and the diffuse /
+//     specular albedo guides built from it (Ray Reconstruction itself needs
+//     an RTX GPU), and DLSS staying plain where it can't run.
 
 #include "Probe.hpp"
 #include "TestUtil.hpp"
@@ -17,6 +20,8 @@
 #include <ve/assets/AssetManager.hpp>
 #include <ve/assets/TextureCook.hpp>
 #include <ve/assets/Model.hpp>
+#include <ve/render/Dlss.hpp>
+#include <ve/render/RayTracing.hpp>
 #include <ve/render/passes/BuiltinPasses.hpp>
 #include <ve/scene/Scene.hpp>
 
@@ -638,5 +643,146 @@ class VendorUpscalerFallback : public Test {
 };
 TB_TEST(VendorUpscalerFallback, "render.vendor_upscaler_fallback",
         "DLSS, FSR and XeSS run, or say why not and temporal AA upscales at their render size instead");
+
+/// Ray Reconstruction's guides from the G-buffer, for three materials (red
+/// plastic, gold, half-metal grey) and the sky: SceneAlbedo holds each base
+/// colour and metallic; the diffuse guide is base × (1 − metallic) at every
+/// pixel; the specular guide is the environment BRDF (coloured for the metal,
+/// a few percent grey for the plastic); the sky passes through (1 / 0). Then
+/// DLSS with Ray Reconstruction asked for, where it can't run: it stays off
+/// and the ray-traced effects keep their own accumulation.
+class RayReconstructionGuides : public Test {
+    ve::RendererSettings m_before;
+    TextureProbe *m_albedo = nullptr, *m_diffuse = nullptr, *m_specular = nullptr;
+    ve::UpscalePass* m_upscale = nullptr;
+    int m_frame = 0, m_fallbackFrame = 0;
+    bool m_armed = false;
+    struct Mat {
+        const char* name;
+        glm::vec3 base;
+        float metallic;
+        float roughness;
+    };
+    static constexpr Mat kMats[] = {{"plastic", {0.8f, 0.1f, 0.1f}, 0.0f, 0.5f},
+                                    {"gold", {1.0f, 0.78f, 0.34f}, 1.0f, 0.3f},
+                                    {"half-metal", {0.5f, 0.5f, 0.5f}, 0.5f, 0.6f}};
+    static float srgbToLinear(uint8_t v)
+    {
+        const float c = float(v) / 255.0f;
+        return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
+    }
+
+public:
+    void setup(Context& ctx) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        m_before = r.settings();
+        m_upscale = r.graph().findPass<ve::UpscalePass>();
+        m_upscale->buildRayReconstructionGuides = true;
+        m_albedo = &probe("Testbed albedo probe", ve::RenderStage::PostProcess, 1000,
+                          [](ve::Renderer& rr, ve::RenderGraph&) { return rr.sceneAlbedo(); }, 4);
+        m_diffuse = &probe("Testbed RR diffuse probe", ve::RenderStage::PostProcess, 1001,
+                           [this](ve::Renderer&, ve::RenderGraph&) { return m_upscale->diffuseAlbedoGuide(); }, 8);
+        m_specular = &probe("Testbed RR specular probe", ve::RenderStage::PostProcess, 1002,
+                            [this](ve::Renderer&, ve::RenderGraph&) { return m_upscale->specularAlbedoGuide(); }, 8);
+        for (int i = 0; i < 3; ++i) {
+            auto mat = r.createStandardMaterial();
+            mat->setBaseColor(glm::vec4(kMats[i].base, 1.0f)).setMetallic(kMats[i].metallic).setRoughness(kMats[i].roughness);
+            ve::GameObject& box = ctx.spawn(std::string("Box ") + kMats[i].name);
+            box.addComponent<ve::MeshRenderer>(ve::Mesh::create(r, ve::primitives::cube({1.6f, 1.6f, 1.6f})), mat);
+            box.transform().setPosition({float(i - 1) * 2.2f, 1.5f, 0.0f});
+        }
+        // Looking up a little: the boxes against the sky.
+        ctx.lookAt({0.0f, 0.8f, 6.0f}, {0.0f, 2.2f, 0.0f});
+    }
+    ~RayReconstructionGuides() override
+    {
+        ve::GameObject::renderer().settings() = m_before;
+        if (m_upscale) m_upscale->buildRayReconstructionGuides = false;
+    }
+    void update(Context& ctx, float) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        if (++m_frame < 5) return;
+        if (!m_armed) {
+            m_albedo->arm();
+            m_diffuse->arm();
+            m_specular->arm();
+            m_armed = true;
+            return;
+        }
+        if (m_fallbackFrame > 0) {
+            if (m_frame < m_fallbackFrame + 4) return;
+            // DLSS + Ray Reconstruction where neither runs: it stays off, honestly.
+            ve::Dlss& dlss = r.dlss();
+            const bool ok = r.rayReconstructionActive() ? dlss.supportsRayReconstruction() && r.rayTracing().active()
+                                                        : !dlss.supportsRayReconstruction() || !r.rayTracing().active();
+            ctx.check("Ray Reconstruction runs exactly where DLSS has it and ray tracing is on", ok,
+                      std::string(r.rayReconstructionActive() ? "running" : "off") + " - " + dlss.status() + "; " +
+                          dlss.rayReconstructionStatus() + "; ray tracing " + (r.rayTracing().active() ? "on" : "off"));
+            ctx.pass();
+            return;
+        }
+        if (!m_albedo->ready() || !m_diffuse->ready() || !m_specular->ready()) return;
+        const uint32_t w = m_albedo->width(), h = m_albedo->height();
+        ctx.check("the guides are render-sized like the G-buffer", m_diffuse->width() == w && m_specular->height() == h,
+                  std::to_string(w) + "x" + std::to_string(h) + " vs " + std::to_string(m_diffuse->width()) + "x" +
+                      std::to_string(m_diffuse->height()));
+        const auto* alb = static_cast<const uint8_t*>(m_albedo->data());
+        int counts[3] = {}, sky = 0, skyBad = 0;
+        glm::dvec4 sums[3]{};
+        glm::dvec3 specSums[3]{};
+        float diffuseErr = 0.0f;
+        for (uint32_t y = 0; y < h; ++y)
+            for (uint32_t x = 0; x < w; ++x) {
+                const uint8_t* a = alb + (size_t(y) * w + x) * 4;
+                const glm::vec4 base{srgbToLinear(a[0]), srgbToLinear(a[1]), srgbToLinear(a[2]), float(a[3]) / 255.0f};
+                const glm::vec4 diff = rgba16f(*m_diffuse, x, y), spec = rgba16f(*m_specular, x, y);
+                if (a[0] == 0 && a[1] == 0 && a[2] == 0 && a[3] == 0) { // nothing drawn: sky
+                    ++sky;
+                    skyBad += glm::any(glm::greaterThan(glm::abs(glm::vec3(diff) - 1.0f), glm::vec3(0.01f))) ||
+                              glm::any(glm::greaterThan(glm::vec3(spec), glm::vec3(0.01f)));
+                    continue;
+                }
+                diffuseErr = std::max(diffuseErr, glm::length(glm::vec3(diff) - glm::vec3(base) * (1.0f - base.a)));
+                int best = -1;
+                for (int i = 0; i < 3; ++i)
+                    if (glm::length(glm::vec4(base) - glm::vec4(kMats[i].base, kMats[i].metallic)) < 0.03f) best = i;
+                if (best < 0) continue; // the ground
+                ++counts[best];
+                sums[best] += glm::dvec4(base);
+                specSums[best] += glm::dvec3(spec);
+            }
+        ctx.check("the sky passes through (diffuse 1, specular 0)", sky > 100 && skyBad == 0,
+                  std::to_string(sky) + " sky pixels, " + std::to_string(skyBad) + " wrong");
+        ctx.check("diffuse guide = base colour x (1 - metallic) everywhere", diffuseErr < 0.01f, "max error " + fmt(diffuseErr, 4));
+        for (int i = 0; i < 3; ++i) {
+            const Mat& m = kMats[i];
+            if (counts[i] < 50) {
+                ctx.check(std::string(m.name) + ": found in SceneAlbedo", false, std::to_string(counts[i]) + " pixels");
+                continue;
+            }
+            const glm::vec4 mean = glm::vec4(sums[i] / double(counts[i]));
+            const glm::vec3 spec = glm::vec3(specSums[i] / double(counts[i]));
+            ctx.check(std::string(m.name) + ": SceneAlbedo holds its base colour and metallic",
+                      glm::length(mean - glm::vec4(m.base, m.metallic)) < 0.01f,
+                      std::to_string(counts[i]) + " px, mean (" + fmt(mean.r, 3) + ", " + fmt(mean.g, 3) + ", " +
+                          fmt(mean.b, 3) + ", m " + fmt(mean.a, 3) + ")");
+            // F0 * A + B with A + B <= 1 and B small: between 0.5 F0 and F0 + 0.1.
+            const glm::vec3 f0 = glm::mix(glm::vec3(0.04f), m.base, m.metallic);
+            const bool inRange = glm::all(glm::greaterThan(spec, 0.5f * f0)) && glm::all(glm::lessThan(spec, f0 + 0.1f));
+            const bool tinted = m.metallic == 1.0f ? spec.r > spec.b * 1.5f : std::abs(spec.r - spec.b) < 0.02f;
+            ctx.check(std::string(m.name) + ": specular guide is its environment BRDF", inRange && tinted,
+                      "(" + fmt(spec.r, 3) + ", " + fmt(spec.g, 3) + ", " + fmt(spec.b, 3) + "), F0 (" + fmt(f0.r, 3) + ", " +
+                          fmt(f0.g, 3) + ", " + fmt(f0.b, 3) + ")");
+        }
+
+        r.settings().upscaler = ve::Upscaler::Dlss;
+        r.settings().dlssRayReconstruction = true;
+        m_fallbackFrame = m_frame;
+    }
+};
+TB_TEST(RayReconstructionGuides, "render.ray_reconstruction_guides",
+        "DLSS Ray Reconstruction's albedo G-buffer and diffuse / specular guides; it stays off where it can't run");
 
 } // namespace

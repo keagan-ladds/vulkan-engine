@@ -179,8 +179,12 @@ blocks a lamp post without one.
    and textures with `veSample(veMaterial().textures[i], uv)` (normal maps:
    `veUnpackNormal(veSample(...))`, which rebuilds Z for cooked BC5 maps).
    **Opaque shaders also write the thin G-buffer** (used by SSGI/SSR):
-   `layout(location = 1) out vec4 outGBuffer;` … `outGBuffer = veGBuffer(N, roughness);`.
-   If you leave it out, the shader still works, but SSGI/SSR see garbage for those pixels.
+   `layout(location = 1) out vec4 outGBuffer;` … `outGBuffer = veGBuffer(N, roughness);`,
+   and the albedo target (DLSS Ray Reconstruction's guides):
+   `layout(location = 2) out vec4 outAlbedo;` … `outAlbedo = veGBufferAlbedo(albedo, metallic);`
+   (after decals; `vec3(1.0)` for unlit colour).
+   If you leave them out, the shader still works, but SSGI/SSR (normals) or
+   Ray Reconstruction (albedo) see garbage for those pixels.
    **Decals** (bullet holes, puddles...) land on your shader if it calls
    `veApplyDecals(s, geometricNormal, dFdx(P), dFdy(P), VE_DECAL_LAYERS_ALL)`
    on its `VeSurface` before `veEvaluateLighting(s)` (take the derivatives

@@ -464,7 +464,8 @@ Ordered roughly by how much they'll bite while building a game.
 - [x] Heat haze above fires (`Fire::haze`: copy of the screen around the fires, noise offsets, depth-aware)
 - [x] Hardware ray tracing (ray queries, GPUs that have it): per-mesh BLASes (compacted, evicted when unused; skinned meshes refitted), TLAS per frame with instance groups expanded on the GPU, ray-traced sun shadows (fog shafts, water glints included), soft point / spot light shadows (`sourceRadius`, no cube-map limit), ray-traced GI + AO and reflections in the SSGI / SSR passes, water reflecting the scene; GPU time within ~0.4 ms of the rasterised path on an RTX 5070 Ti Laptop
 - [x] Light through leaves in shadow maps: translucent cutout casters drop a random share of their shadow texels (luminance(albedo x colour) x amount), PCF averages it; stacked leaves multiply (`render.leaf_shadow_transmission`)
-- Later (ray tracing): DLSS Ray Reconstruction as the denoiser, translucent ray-traced shadows (leaves; shadow maps done), coloured light through leaves, grass in the ray tracing scene / contact shadows, per-instance ray tracing opt-out
+- [x] DLSS Ray Reconstruction as the denoiser for the ray-traced effects (`dlssRayReconstruction`): albedo G-buffer target (`SceneAlbedo`, `veGBufferAlbedo`), diffuse / specular albedo guides (`rr_guides.frag`, tested), SSR / SSGI hand over raw samples while it runs. Compiled and linked against the DLSS SDK; not yet run on an RTX GPU
+- Later (ray tracing): translucent ray-traced shadows (leaves; shadow maps done), coloured light through leaves, grass in the ray tracing scene / contact shadows, per-instance ray tracing opt-out
 
 ### F4 — Building & gameplay systems
 Engine provides mechanisms, the game (Savanna here) the rules and content.
