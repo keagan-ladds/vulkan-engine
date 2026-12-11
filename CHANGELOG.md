@@ -11,6 +11,9 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
 ## [Unreleased]
 
 ### Breaking
+- **Custom shadow vertex shaders used with cutout materials** must also write
+  `layout(location = 2) flat out uint` = `veShadowLayerSeed(model)` (see
+  `shadow.vert`): the cutout shadow fragments read it for translucent leaves.
 - **`Renderer::renderExtent()` is now the scene's render size**, which is
   smaller than the window while upscaling. Code that wants the window / photo
   size (UI layout, photo resolutions) calls the new `Renderer::outputExtent()`.
@@ -130,6 +133,11 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **Light through leaves' shadows**: translucent cutout materials
+  (`setTranslucency`, glTF diffuse transmission: all the foliage) let the
+  share of the sun their lit back shows through their shadow maps, so canopy
+  shade isn't solid; two leaves on top of each other pass about the product.
+  Off with `RendererSettings::translucency`. Ray-traced shadows stay solid.
 - Wind sway in the motion vectors: still meshes and GPU instances whose StandardMaterial sways (`setWind`) get motion from the wind offset at this and last frame's time (`velocity_wind.vert/.frag`, alpha-tested; `veWindOffsetAt`; `InstanceSystem::drawWith`). Testbed `render.wind_motion_vectors` (+ `_instanced`) compare it with the sway computed on the CPU.
 - Powered ragdolls and getting up: `Ragdoll::motorTorque` / `motorFrequency` / `motorDamping` drive each joint towards the pose the Animator writes (`poseError()`); `Ragdoll::deactivate(true)` moves the object under the ragdoll's hips with every joint in place; `Animator::blendFromCurrentPose(seconds)` eases from whatever pose the joints have into the animation. Testbed `physics.ragdoll_motors`, `anim.ragdoll_getup`.
 - Save games keep physics motion: moving level bodies and spawned prefab roots save their velocity, spin and sleep state (`motion` in the save; older saves still load). `Rigidbody::setAwake(bool)` (before start(): the body starts asleep), `simulatedPosition()` / `simulatedRotation()`; `setAngularVelocity` before start() now applies at creation. Testbed `physics.save_motion`.

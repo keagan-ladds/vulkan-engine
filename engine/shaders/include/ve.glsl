@@ -301,6 +301,44 @@ void veStandardCutout(VeMaterial m, vec2 uv)
     float alpha = m.params[0].a * veSampleOr(m.textures[0], uv * m.params[3].xy, vec4(1.0)).a;
     if (m.params[1].w > 0.0 && alpha < m.params[1].w) discard;
 }
+
+// StandardMaterial translucency in shadow maps: a translucent surface (leaf)
+// lets through its shadow the share of light its lit back shows
+// (veStandardTranslucency): luminance(albedo x translucency colour) x amount
+// x translucency map. Shadow maps hold depth only, so it is coverage: that
+// share of the surface's shadow texels is discarded at random, which the
+// shadow filter (PCF) averages into partial light. `seed` (veShadowLayerSeed,
+// per triangle and object) makes each layer's pattern independent, so two
+// stacked leaves pass about t x t. The light isn't tinted. Off with
+// RendererSettings::translucency.
+void veStandardShadowTransmission(VeMaterial m, vec2 uv, uint seed)
+{
+    vec4 tr = m.params[11];
+    if (tr.w <= 0.0 || (frame.lightCounts.w & 2u) != 0u) return; // bit 1: RendererSettings::translucency off
+    vec3 albedo = m.params[0].rgb * veSampleOr(m.textures[0], uv * m.params[3].xy, vec4(1.0)).rgb;
+    float t = tr.w * (1.0 - m.params[1].y) * dot(albedo * tr.rgb, vec3(0.2126, 0.7152, 0.0722));
+    if (m.textures[15] != VE_INVALID) t *= veSample(m.textures[15], uv).r;
+    if (t <= 0.0) return;
+    uvec3 v = uvec3(uvec2(gl_FragCoord.xy), seed) * uvec3(1664525u, 1013904223u, 2654435769u);
+    uint h = (v.x ^ v.y ^ v.z) * 0x2c1b3c6du;
+    h ^= h >> 15u; h *= 0x297a2d39u; h ^= h >> 12u;
+    if (float(h >> 8u) * (1.0 / 16777216.0) < clamp(t, 0.0, 1.0)) discard;
+}
+#endif
+
+#ifdef VE_VERTEX_STAGE
+// Per-triangle seed for veStandardShadowTransmission (shadow vertex shaders
+// write it flat to location 2; the triangle's provoking vertex decides).
+// Mixes the vertex, the instance and the object's position (`model`), so
+// separate objects sharing a mesh get their own patterns.
+uint veShadowLayerSeed(mat4 model)
+{
+    uvec3 p = floatBitsToUint(model[3].xyz);
+    uint h = uint(gl_VertexIndex) * 747796405u + uint(gl_InstanceIndex) * 2891336453u;
+    h ^= p.x * 1664525u ^ p.y * 22695477u ^ p.z * 134775813u;
+    h ^= h >> 15u; h *= 0x2c1b3c6du; h ^= h >> 12u; h *= 0x297a2d39u; h ^= h >> 15u;
+    return h;
+}
 #endif
 
 // World position from a screen UV (0..1, top-left origin) and a depth buffer value.

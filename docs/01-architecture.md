@@ -227,7 +227,13 @@ layout (params[11]: colour, amount; textures[15]: map). `veStandardTranslucency`
 moves the transmitted share out of the surface's albedo and
 `veTranslucentLighting` adds the lights behind the surface (the ones
 `veEvaluateLighting` skips, so each light is still shadow-tested once) and
-the hemisphere ambient behind it, through that colour.
+the hemisphere ambient behind it, through that colour. In shadow maps
+(`shadow_cutout.frag`, `shadow_point_cutout.frag`)
+`veStandardShadowTransmission` discards that share of a translucent caster's
+texels (luminance of albedo x colour x amount) at random, so PCF averages it
+into partial light; the pattern is seeded per triangle and object
+(`veShadowLayerSeed`, written flat to location 2 by `shadow.vert`), so stacked
+leaves let through about the product of their shares.
 
 **Spot lights** are point lights with a cone (`SpotLight : PointLight`):
 `GpuPointLight::spot` holds the direction and cos(outer angle) (w = -2 for a

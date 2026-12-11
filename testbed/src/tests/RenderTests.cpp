@@ -2,7 +2,8 @@
 //   - motion vectors of skinned meshes (a character animating in place still
 //     moves on screen, so TAA and DLSS don't smear its limbs);
 //   - wind sway (a material with setWind bends in the wind, its base still),
-//     and its motion vectors (so TAA / DLSS don't smear swaying trees).
+//     and its motion vectors (so TAA / DLSS don't smear swaying trees);
+//   - translucent leaves letting light through their shadows.
 
 #include "Probe.hpp"
 #include "TestUtil.hpp"
@@ -14,6 +15,7 @@
 #include <ve/render/passes/BuiltinPasses.hpp>
 #include <ve/scene/Scene.hpp>
 
+#include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/packing.hpp>
 
 #include <cmath>
@@ -305,5 +307,127 @@ using WindMotionVectorsItem = WindMotionVectors<false>;
 using WindMotionVectorsInstanced = WindMotionVectors<true>;
 TB_TEST(WindMotionVectorsItem, "render.wind_motion_vectors", "A swaying pole's motion vectors match its sway between frames (top), near zero low down");
 TB_TEST(WindMotionVectorsInstanced, "render.wind_motion_vectors_instanced", "The same with the pole static: batched into GPU instances, the path foliage takes");
+
+/// Light through translucent leaves' shadows: three pale leaf cards high
+/// above the ground (opaque cutout; translucency 0.5; two translucency-0.5
+/// cards stacked). The ground in each shadow is compared with the open ground
+/// beside it: the share of the sun that gets through.
+class LeafShadowTransmission : public Test {
+    TextureProbe* m_probe = nullptr;
+    bool m_translucencyBefore = true;
+    float m_fov = 65.0f;
+    int m_phase = 0;
+    float m_on[2] = {0.0f, 0.0f}; ///< single, stacked: share of the sun with translucency on
+    static constexpr float kHeight = 4.0f;
+    static constexpr glm::vec3 kEye{0.0f, 20.0f, 6.0f};
+    static constexpr float kCardX[3] = {-5.0f, 0.0f, 5.0f}; ///< opaque, translucent, two translucent
+    static constexpr float kCardZ = 4.0f;
+    static constexpr glm::vec3 kAlbedo{0.8f, 0.95f, 0.6f}; ///< pale: a lot gets through
+    static constexpr float kAmount = 0.5f;
+    /// Expected share per leaf: luminance(albedo x white) x amount (ve.glsl).
+    static float expected() { return kAmount * glm::dot(kAlbedo, glm::vec3(0.2126f, 0.7152f, 0.0722f)); }
+
+    /// Where the sun ((-0.4, -0.8, -0.45), main.cpp) puts the shadow of a point `h` up at (x, z).
+    static glm::vec3 shadowOf(float x, float z, float h) { return {x - h * 0.5f, 0.0f, z - h * 0.5625f}; }
+
+    /// Mean luminance of SceneColor in a 7x7 window around world point `p`.
+    float lumaAt(const glm::vec3& p) const
+    {
+        const float w = float(m_probe->width()), h = float(m_probe->height());
+        const glm::mat4 view = glm::lookAt(kEye, glm::vec3(0.0f), glm::vec3(0, 1, 0));
+        const glm::vec4 clip = glm::perspective(glm::radians(m_fov), w / h, 0.1f, 100.0f) * view * glm::vec4(p, 1.0f);
+        const int cx = int((clip.x / clip.w * 0.5f + 0.5f) * w), cy = int((0.5f - 0.5f * clip.y / clip.w) * h);
+        double sum = 0.0;
+        int n = 0;
+        for (int y = cy - 3; y <= cy + 3; ++y)
+            for (int x = cx - 3; x <= cx + 3; ++x)
+                if (x >= 0 && y >= 0 && x < int(w) && y < int(h)) {
+                    const glm::vec4 c = rgba16f(*m_probe, uint32_t(x), uint32_t(y));
+                    sum += 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+                    ++n;
+                }
+        return n ? float(sum / n) : 0.0f;
+    }
+    /// {single, stacked} share of the sun reaching the ground under the
+    /// translucent cards, from the opaque card's shadow (0) and open ground (1).
+    std::pair<float, float> measure(Context& ctx, const std::string& label) const
+    {
+        const float open = lumaAt(shadowOf(1.0f, kCardZ, kHeight)); // between the shadows
+        float shade[3];
+        for (int i = 0; i < 3; ++i) shade[i] = lumaAt(shadowOf(kCardX[i], kCardZ, kHeight));
+        const float span = std::max(open - shade[0], 1e-4f);
+        const float single = (shade[1] - shade[0]) / span, stacked = (shade[2] - shade[0]) / span;
+        ctx.check(label + ": the opaque card's shadow is dark", shade[0] < open * 0.6f,
+                  "open " + fmt(open, 3) + ", opaque card's shadow " + fmt(shade[0], 3));
+        return {single, stacked};
+    }
+    void setup(Context& ctx) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        m_translucencyBefore = r.settings().translucency;
+        r.settings().translucency = true;
+        m_probe = &colorProbe();
+        auto leaf = [&](float amount) {
+            auto mat = r.createStandardMaterial(ve::StandardMaterial::Mode::Cutout);
+            mat->setBaseColor(glm::vec4(kAlbedo, 1.0f)).setAlphaCutoff(0.5f);
+            if (amount > 0.0f) mat->setTranslucency(amount);
+            return mat;
+        };
+        auto card = ve::Mesh::create(r, ve::primitives::plane(1.6f, 1.6f));
+        auto place = [&](const char* name, float x, float h, std::shared_ptr<ve::Material> mat) {
+            ve::GameObject& o = ctx.spawn(name);
+            o.addComponent<ve::MeshRenderer>(card, std::move(mat));
+            o.transform().setPosition({x, h, kCardZ});
+        };
+        place("Opaque leaf", kCardX[0], kHeight, leaf(0.0f));
+        auto translucent = leaf(kAmount);
+        place("Translucent leaf", kCardX[1], kHeight, translucent);
+        place("Stacked leaf low", kCardX[2], kHeight, translucent);
+        place("Stacked leaf high", kCardX[2], kHeight + 0.3f, translucent);
+        ctx.root().scene().forEach<ve::Camera>([&](ve::Camera& c) { m_fov = c.fovDegrees; });
+        ctx.lookAt(kEye, glm::vec3(0.0f));
+    }
+    ~LeafShadowTransmission() override { ve::GameObject::renderer().settings().translucency = m_translucencyBefore; }
+    void update(Context& ctx, float) override
+    {
+        switch (m_phase) {
+        case 0:
+            if (ctx.frame() < 10) return;
+            m_probe->arm();
+            ctx.screenshot("translucent");
+            m_phase = 1;
+            return;
+        case 1: {
+            if (!m_probe->ready()) return;
+            const auto [single, stacked] = measure(ctx, "translucency on");
+            m_on[0] = single;
+            m_on[1] = stacked;
+            const float e = expected();
+            ctx.check("a translucent leaf lets its share of the sun through its shadow", std::abs(single - e) < 0.1f,
+                      fmt(single * 100.0f) + " %, expected " + fmt(e * 100.0f) + " %");
+            ctx.check("two stacked let less through, about its square", stacked > e * e * 0.5f && stacked < single * 0.8f,
+                      fmt(stacked * 100.0f) + " %, expected about " + fmt(e * e * 100.0f) + " %");
+            ve::GameObject::renderer().settings().translucency = false; // the quality option: solid shadows again
+            m_phase = 2;
+            return;
+        }
+        case 2:
+            if (ctx.frame() < 20) return;
+            m_probe->arm();
+            ctx.screenshot("translucency_off");
+            m_phase = 3;
+            return;
+        default: {
+            if (!m_probe->ready()) return;
+            const auto [single, stacked] = measure(ctx, "translucency off");
+            ctx.check("with RendererSettings::translucency off the shadows are solid", single < 0.05f && stacked < 0.05f,
+                      "single " + fmt(single * 100.0f) + " %, stacked " + fmt(stacked * 100.0f) + " %");
+            ctx.pass();
+        }
+        }
+    }
+};
+TB_TEST(LeafShadowTransmission, "render.leaf_shadow_transmission",
+        "Translucent leaves let part of the sun through their shadows (luminance(albedo) x amount; less for two layers)");
 
 } // namespace

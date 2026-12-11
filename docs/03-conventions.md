@@ -283,7 +283,10 @@ It lives in the standard layout (params[11], textures[15]), so
 `standard_painted.frag` has it too; a custom shader copies standard.frag's
 three lines (`veStandardTranslucency`, `veTranslucentLighting`). It costs
 nothing on materials without it; on those with it, the lights behind the
-surface (which the front skips) are shadow-tested once each. Savanna:
+surface (which the front skips) are shadow-tested once each. Cutout leaves
+also let that share of the sun through their shadows (luminance only: shadow
+maps aren't coloured; two leaves on top of each other pass about the product;
+ray-traced shadows stay solid). Savanna:
 `SAVANNA_LEAFTEST=1` (a plain and a translucent card with a lamp behind them).
 
 **Vertex-painted dirt, wear and wetness:** `"fragmentShader":

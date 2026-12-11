@@ -77,7 +77,8 @@ struct ShaderDesc {
     std::string fragment = "standard.frag";  ///< Fragment program (SPIR-V name without .spv).
     /// Shadow pass programs. The defaults handle any opaque mesh; override the
     /// vertex shader if your vertex shader moves vertices (e.g. wind sway), so
-    /// shadows move too. Contract: see engine/shaders/shadow.vert.
+    /// shadows move too. Contract: see engine/shaders/shadow.vert (with the
+    /// cutout shadow fragments it also writes veShadowLayerSeed to location 2).
     std::string shadowVertex = "shadow.vert";
     std::string shadowFragment;                             ///< directional shadows: empty = depth only (fastest)
     std::string shadowPointFragment = "shadow_point.frag";  ///< Point-light shadow fragment program (writes distance).
@@ -278,7 +279,9 @@ public:
     /// reaching the back passes through, spread evenly (like Blender's
     /// Translucent BSDF). That share is no longer reflected at the front:
     /// the front's diffuse colour becomes albedo * (1 - amount), and the back
-    /// lets albedo * color * amount through. Metals don't transmit.
+    /// lets albedo * color * amount through. Metals don't transmit. In Cutout
+    /// mode its shadow lets the same share of the light through (rasterised
+    /// shadow maps: luminance only, not tinted; ray-traced shadows stay solid).
     /// @param amount 0..1 (0 = off: no cost), times the translucency map's R.
     /// @param color Linear tint of the transmitted light (white = the albedo's colour).
     StandardMaterial& setTranslucency(float amount, const glm::vec3& color = glm::vec3(1.0f));

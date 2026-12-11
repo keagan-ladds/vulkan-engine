@@ -459,7 +459,8 @@ Ordered roughly by how much they'll bite while building a game.
 - [x] Procedural fire (effects: `vfx::Fire` + `FirePass`; noise flames, coal bed, flicker for lights). Savanna: campfire and torches use it
 - [x] Heat haze above fires (`Fire::haze`: copy of the screen around the fires, noise offsets, depth-aware)
 - [x] Hardware ray tracing (ray queries, GPUs that have it): per-mesh BLASes (compacted, evicted when unused; skinned meshes refitted), TLAS per frame with instance groups expanded on the GPU, ray-traced sun shadows (fog shafts, water glints included), soft point / spot light shadows (`sourceRadius`, no cube-map limit), ray-traced GI + AO and reflections in the SSGI / SSR passes, water reflecting the scene; GPU time within ~0.4 ms of the rasterised path on an RTX 5070 Ti Laptop
-- Later (ray tracing): DLSS Ray Reconstruction as the denoiser, translucent shadows (leaves), grass in the ray tracing scene / contact shadows, per-instance ray tracing opt-out
+- [x] Light through leaves in shadow maps: translucent cutout casters drop a random share of their shadow texels (luminance(albedo x colour) x amount), PCF averages it; stacked leaves multiply (`render.leaf_shadow_transmission`)
+- Later (ray tracing): DLSS Ray Reconstruction as the denoiser, translucent ray-traced shadows (leaves; shadow maps done), coloured light through leaves, grass in the ray tracing scene / contact shadows, per-instance ray tracing opt-out
 
 ### F4 — Building & gameplay systems
 Engine provides mechanisms, the game (Savanna here) the rules and content.
