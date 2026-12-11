@@ -130,6 +130,7 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- Save games keep physics motion: moving level bodies and spawned prefab roots save their velocity, spin and sleep state (`motion` in the save; older saves still load). `Rigidbody::setAwake(bool)` (before start(): the body starts asleep), `simulatedPosition()` / `simulatedRotation()`; `setAngularVelocity` before start() now applies at creation. Testbed `physics.save_motion`.
 - `Ragdoll` component (Jolt `Ragdoll`): capsule limbs for a skeleton's listed bones, built from the current pose on `activate(velocity)`, swing / twist limits per bone, no parent-child collisions, interpolated onto the joint objects each frame; `addImpulse`, `addVelocity`, `atRest`, bone queries; rays and contacts on a limb report its joint object. Testbed `physics.ragdoll_collapse`, `physics.ragdoll_push`.
 - Wind sway for meshes: `StandardMaterial::setWind(sway, flutter, height, windSlot)` (material param 10) bends vertices with the frame's wind (`ve_wind.glsl`, in `standard.vert` and `shadow.vert`); `FoliageType::windSway` / `windFlutter` apply it to all LODs. Savanna's trees, bushes, palms and ferns sway. Testbed `render.wind_sway` and a `tb::TextureProbe` helper (`testbed/src/tests/Probe.hpp`) that reads a render-graph texture back to the CPU.
 - **Motion vectors for skinned meshes**: the skinning pass keeps last
@@ -683,6 +684,7 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   `TerrainBiome`, `TerrainMaterial`.
 
 ### Fixed
+- Save games stored a moving body's interpolated position (up to a physics step behind the body), so loading put it back along its path; they now store the simulated pose.
 - MinGW GCC's `-Wextra` warning in `RayTracing.cpp` (enumerated and
   non-enumerated type in a conditional), which failed that CI job.
 - A level loaded in the editor's Edit mode (`SAVANNA_EDITOR=1`, or reopening

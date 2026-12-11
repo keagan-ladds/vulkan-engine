@@ -302,6 +302,16 @@ public:
     /// Static bodies: call after moving the Transform from code.
     void syncFromTransform();
     bool isAwake() const; ///< dynamic body currently simulating (not asleep)
+    /// Wakes the body up or puts it to sleep (a sleeping body stays still,
+    /// costs nothing, and wakes when something touches it). Before start() it
+    /// says whether the body starts awake (save games restore it this way).
+    void setAwake(bool awake);
+    /// Where the body is after the last physics step. The Transform shows a
+    /// pose interpolated between the last two steps (up to a step behind):
+    /// read this to save or replicate the exact simulated state.
+    glm::vec3 simulatedPosition() const { return created() ? m_currPos : transform().position(); }
+    /// The body's rotation after the last physics step (see simulatedPosition).
+    glm::quat simulatedRotation() const { return created() ? m_currRot : transform().rotation(); }
     /// Whether the physics body exists (after start(), until destroyed).
     bool created() const { return m_bodyId != kInvalidBody; }
 
@@ -323,6 +333,9 @@ private:
     bool m_startedOnce = false;
     glm::vec3 m_pendingVelocity{0.0f};
     bool m_hasPendingVelocity = false;
+    glm::vec3 m_pendingAngular{0.0f};
+    bool m_hasPendingAngular = false;
+    int m_pendingAwake = -1; ///< setAwake before creation: -1 none, 0 asleep, 1 awake
 };
 
 /// A "virtual" character: not simulated as a rigid body, but moved by code

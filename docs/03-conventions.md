@@ -622,8 +622,10 @@ engine.addLoadStep("Loading", [&] { buildLevel(engine); });
 engine.addLoadStep("Restoring", [&, save] { ve::save::apply(engine.scene(), save); /* + game data */ });
 ```
 
-A save records moved physics objects of the level, level objects that are
-gone, and every Saveable's state, keyed by persistent id (level objects) or
+A save records moved physics objects of the level (their simulated pose,
+velocity, spin and whether they were asleep, so a thrown crate keeps flying
+and a settled pile stays settled; spawned prefab roots likewise), level
+objects that are gone, and every Saveable's state, keyed by persistent id (level objects) or
 name (code-spawned ones, so give those unique names). The engine's Foliage
 (chopped / picked instances), Terrain (edits) and DayNightCycle (time) are
 Saveable. Slots: `ve::save::folder()` (per-user data folder, or

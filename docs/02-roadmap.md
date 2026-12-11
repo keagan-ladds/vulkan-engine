@@ -210,7 +210,7 @@ the start (see conventions, "Multiplayer-ready gameplay"). Also see
   Transform, which is already smooth; only matters if driven by physics velocity).
 - [x] **Physics materials**: per-body friction / restitution + surface names
   (F7); per-triangle materials (one mesh, several surfaces) later.
-- [ ] **Determinism / save-state** (later): body state serialisation for save games.
+- [x] **Save-state**: save games keep moving bodies' simulated pose, velocity, spin and sleep state (level bodies and spawned prefab roots); `Rigidbody::setAwake`, `simulatedPosition()`; testbed `physics.save_motion`. Still to come: bodies below a spawned prefab's root, joints' internal state (warm starts), cross-platform determinism.
 - [~] Known issue: Jolt quantises heightfield heights to 8 bits per block (a
   few cm on steep slopes). The triangulation now matches the render mesh.
 
