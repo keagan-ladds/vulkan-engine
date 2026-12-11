@@ -24,6 +24,7 @@
 //   Rigidbody.cpp            the Rigidbody component
 //   CharacterController.cpp  the CharacterController component
 //   Joints.cpp               Joint components (Jolt constraints)
+//   Ragdoll.cpp              the Ragdoll component (Jolt Ragdoll)
 //   PhysicsQueries.cpp       raycasts, shape casts, overlaps
 //   PhysicsDebug.cpp         debug drawing (the only file that uses ve/debug)
 //   PhysicsReflection.cpp    registerPhysicsTypes (no Jolt)
@@ -202,6 +203,8 @@ struct PhysicsWorld::Impl {
     std::vector<Joint*> joints; ///< attached ones
     std::vector<Joint*> jointScratch; ///< step()'s copy of `joints`
     std::vector<Vehicle*> vehicles; ///< attached ones (they are Jolt step listeners)
+    std::vector<Ragdoll*> ragdolls; ///< active ones
+    uint32_t nextRagdollGroup = 1;  ///< Jolt collision group per ragdoll (its limbs filter each other)
     /// Characters that bump into each other (CharacterController::collideWithCharacters).
     JPH::CharacterVsCharacterCollisionSimple characters;
     /// Surfaces: names interned; bodies without a component to hold one (createStaticBody) by id.
@@ -264,6 +267,7 @@ inline bool physicsAlive()
 /// Body user data, tagged in the low 2 bits (pointers are 8-byte aligned):
 ///   0: Rigidbody*   1: (value << 2) for GameObject-less static bodies
 ///   2: CharacterController* (its inner body)
+///   3: RagdollLimb* (a Ragdoll's bone body)
 inline JPH::uint64 staticUserData(uint32_t value)
 {
     return (JPH::uint64(value) << 2) | 1u;
@@ -272,6 +276,17 @@ inline JPH::uint64 staticUserData(uint32_t value)
 inline JPH::uint64 characterUserData(const CharacterController* c)
 {
     return reinterpret_cast<JPH::uint64>(c) | 2u;
+}
+
+/// What a ragdoll body's user data points at (tag 3): its Ragdoll and bone.
+struct RagdollLimb {
+    Ragdoll* ragdoll = nullptr;
+    ObjectRef<> node; ///< the bone's joint object
+};
+
+inline JPH::uint64 limbUserData(const RagdollLimb* l)
+{
+    return reinterpret_cast<JPH::uint64>(l) | 3u;
 }
 
 struct BodyOwner {

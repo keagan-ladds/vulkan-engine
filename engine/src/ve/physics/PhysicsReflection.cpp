@@ -68,6 +68,15 @@ void registerPhysicsTypes(TypeRegistry& r)
         t.field("maxPitchRoll", &Vehicle::maxPitchRoll).range(1.0f, 180.0f).tooltip("degrees from upright (180 = no limit)");
         t.onChanged([](Vehicle& v) { v.rebuild(); });
     });
+    r.add<Ragdoll>("Ragdoll", [](TypeBuilder<Ragdoll>& t) {
+        t.category("Physics");
+        t.field("mass", &Ragdoll::mass).range(0.1f, 1000.0f).tooltip("kg, all limbs together");
+        t.field("friction", &Ragdoll::friction).range(0.0f, 2.0f);
+        t.field("linearDamping", &Ragdoll::linearDamping).range(0.0f, 10.0f);
+        t.field("angularDamping", &Ragdoll::angularDamping).range(0.0f, 10.0f).tooltip("higher: limbs settle sooner");
+        t.field("layer", &Ragdoll::layer).tooltip("collision layer of the limbs");
+        t.field("surface", &Ragdoll::surface);
+    });
     r.add<Rigidbody>("Rigidbody", [](TypeBuilder<Rigidbody>& t) {
         t.category("Physics");
         t.enumField("type", &Rigidbody::type, {"Static", "Kinematic", "Dynamic"});

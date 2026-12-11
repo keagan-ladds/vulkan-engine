@@ -825,6 +825,26 @@ ve::debug::sphere(hit.point, 0.2f, ve::debug::kRed, {.duration = 3.0f}); // stay
   tyres: lower `maxEngineTorque` or keep 4WD.
 - The wheels collide with whatever the chassis' layer collides with.
 
+### Ragdolls
+
+- Add a `Ragdoll` to the model's root and list its `bones`: the hips (the
+  root bone, it needs no limits), spine, chest, head and the upper / lower
+  arm and leg joints, each with its `end` joint (the next one down the limb)
+  or a `length` for the head. Hands and feet just follow their parents.
+  `testbed/src/tests/RagdollTests.cpp` has a humanoid set to copy.
+- Limits are per bone: `swing` (cone, degrees) and `twist` (either way).
+  Knees and elbows want a big swing and almost no twist; the spine small
+  ones. They are cones, so a knee can bend sideways a little.
+- To go limp: turn off the Animator / IK (`enabled = false`) and the
+  character's CharacterController, then `activate(velocity)` with its
+  current velocity. Hits: `addImpulse(boneIndex(name), impulse)`;
+  explosions: `addVelocity`.
+- Rays and contacts report the limb's joint object, so a hit's
+  `gameObject->name()` says where it landed.
+- Getting up: `deactivate()` when `atRest()`, move the object to
+  `rootPosition()` (feet on the ground), re-enable the Animator and fade into
+  a get-up clip.
+
 ### Animation on top of clips
 
 - Upper-body actions (wave, swing, carry) on a masked layer

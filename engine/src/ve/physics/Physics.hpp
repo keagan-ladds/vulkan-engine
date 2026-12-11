@@ -597,6 +597,86 @@ private:
     std::unique_ptr<Impl> m_impl;
 };
 
+/// A ragdoll: physics bodies for a skeleton's bones, joined by swing-twist
+/// limits, that pose the skeleton's joint objects while active.
+///
+/// Put it on the object whose children include the joints (a loaded model's
+/// root) and list the bones in `bones`. Until `activate()` it does nothing;
+/// then it builds one capsule body per bone from the joints' current world
+/// pose (so it starts from whatever the animation showed), and every frame
+/// (lateUpdate) moves those joint objects to their bodies. Joints that aren't
+/// bones (hands, feet) follow their parents, and the skinned mesh follows the
+/// joints. `deactivate()` removes the bodies; the joints keep their last pose.
+///
+/// While it's active, turn off what else poses or moves the character: the
+/// Animator and IK components (`enabled = false`), and its CharacterController
+/// or Rigidbody, which would collide with the limbs. The object itself stays
+/// where it was; `rootPosition()` says where the ragdoll ended up (move the
+/// object there before animating it again).
+///
+/// Contacts, raycasts and overlaps that hit a limb report that bone's joint
+/// object (and no Rigidbody).
+class Ragdoll : public Component {
+public:
+    /// One bone: a capsule from its joint object towards `end`.
+    struct Bone {
+        std::string node;     ///< The joint object's name (somewhere below this object).
+        /// The joint the capsule reaches to (usually its child: "LowerLeg.L" for
+        /// "UpperLeg.L"); empty = `length` metres along the joint's local +Y.
+        std::string end;
+        float length = 0.2f;  ///< m, used when `end` is empty (heads, hands).
+        float radius = 0.08f; ///< Capsule radius (m).
+        float swing = 45.0f;  ///< Degrees the bone can swing away from its rest direction relative to its parent bone (cone half-angle).
+        float twist = 20.0f;  ///< Degrees it can twist either way about its own length.
+    };
+
+    /// The bones, any order; each hangs from the nearest bone above it in the
+    /// hierarchy (the topmost one, usually the hips, is the ragdoll's root).
+    /// Read by activate().
+    std::vector<Bone> bones;
+    float mass = 70.0f;              ///< kg in total, split between the bones by capsule volume.
+    float friction = 0.6f;           ///< Surface friction (0 = ice, 1 = rubber).
+    float linearDamping = 0.05f;     ///< Slows the limbs' movement (per second).
+    float angularDamping = 0.3f;     ///< Slows their spin; higher = floppier limbs settle sooner.
+    std::string layer = "Default";   ///< Collision layer of the limbs (PhysicsWorld::addLayer).
+    std::string surface;             ///< Surface name contacts report for the limbs ("" = none).
+
+    /// Builds the bodies from the current pose and lets physics take over.
+    /// @param velocity starting velocity of every limb (m/s, world), e.g. the
+    ///        character's velocity so it keeps its momentum.
+    /// @return false if a bone's joint wasn't found (it logs which) or there is
+    ///         no physics world.
+    bool activate(const glm::vec3& velocity = glm::vec3(0.0f));
+    /// Removes the bodies; the joints keep their current pose.
+    void deactivate();
+    bool active() const;                 ///< Has bodies (between activate and deactivate).
+    bool atRest() const;                 ///< Active and every limb has gone to sleep (stopped moving).
+    int boneCount() const;               ///< Bodies while active (= bones), else 0.
+    int boneIndex(const std::string& node) const; ///< Bone index of a joint object's name (-1 = not a bone / not active).
+    const std::string& boneName(int i) const;     ///< Joint object name of bone `i` (active only).
+    glm::vec3 bonePosition(int i) const;  ///< World position of bone `i`'s joint (active only).
+    glm::quat boneRotation(int i) const;  ///< World rotation of bone `i`'s joint (active only).
+    glm::vec3 boneVelocity(int i) const;  ///< m/s of bone `i`'s body (active only).
+    glm::vec3 rootPosition() const;       ///< World position of the root bone's joint (active only).
+    /// Pushes one bone (N s, world), e.g. where a shot hit.
+    /// @param bone a bone index (see boneIndex)
+    void addImpulse(int bone, const glm::vec3& impulse);
+    /// Pushes every bone by the same velocity change (m/s, world): an explosion's shove.
+    void addVelocity(const glm::vec3& velocity);
+
+    void fixedUpdate(float dt) override;
+    void lateUpdate(float dt) override;
+    void onDestroy() override;
+    Ragdoll();
+    ~Ragdoll() override;
+
+    /// Engine internal.
+    struct Impl;
+
+private:
+    std::unique_ptr<Impl> m_impl;
+};
+
 class TypeRegistry;
 /// Reflection (scene files, editor): this module's components. The Engine calls it at startup.
 void registerPhysicsTypes(TypeRegistry& r);

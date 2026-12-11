@@ -54,6 +54,7 @@ BodyOwner ownerOf(JPH::uint64 ud)
     switch (ud & 3u) {
     case 1: o.userValue = static_cast<uint32_t>(ud >> 2); break;
     case 2: o.gameObject = &reinterpret_cast<CharacterController*>(ud & ~JPH::uint64(3))->gameObject(); break;
+    case 3: o.gameObject = reinterpret_cast<RagdollLimb*>(ud & ~JPH::uint64(3))->node.get(); break;
     default:
         o.body = reinterpret_cast<Rigidbody*>(ud);
         if (o.body) o.gameObject = &o.body->gameObject();
@@ -72,6 +73,7 @@ std::string surfaceOf(const JPH::Body& body)
         return it != impl.staticSurfaces.end() ? impl.surfaceNames[it->second] : std::string();
     }
     case 2: return reinterpret_cast<CharacterController*>(ud & ~JPH::uint64(3))->surface;
+    case 3: return reinterpret_cast<RagdollLimb*>(ud & ~JPH::uint64(3))->ragdoll->surface;
     default: return ud ? reinterpret_cast<Rigidbody*>(ud)->surface : std::string();
     }
 }
@@ -130,6 +132,8 @@ void PhysicsWorld::shutdown()
     // Vehicles are step listeners holding constraints: off before the system goes.
     auto vehicles = m_impl->vehicles;
     for (Vehicle* v : vehicles) v->detach();
+    auto ragdolls = m_impl->ragdolls;
+    for (Ragdoll* r : ragdolls) r->deactivate();
     m_impl->debugTriangles.clear(); // (the shapes they hold go before Jolt's factory)
     m_meshColliders.reset();         // (likewise)
     m_impl->system.reset();
