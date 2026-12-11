@@ -133,8 +133,9 @@ private:
 /// changed): each is drawn again into Velocity (RG16F, where it was on screen
 /// last frame minus where it is now, in UV), where it is the visible surface.
 /// Everything else keeps the cleared value (> 10 = "not moving"), for which
-/// TAA derives the motion from depth and the camera. Vertex animation (wind,
-/// skinning) isn't included. Only runs with TAA or DLSS.
+/// TAA derives the motion from depth and the camera. Skinned meshes are
+/// drawn too, with last frame's skinned vertices, so their deformation moves;
+/// other vertex animation (wind) isn't included. Only runs with TAA or DLSS.
 class VelocityPass : public RenderPass {
 public:
     VelocityPass() : RenderPass("Motion vectors", RenderStage::AfterOpaque, -1000) {}
@@ -147,6 +148,7 @@ public:
 private:
     TextureId m_velocity = kNoTexture;
     VkPipeline m_pipeline = VK_NULL_HANDLE;
+    VkPipeline m_skinnedPipeline = VK_NULL_HANDLE; ///< two vertex streams: now and last frame
     bool m_active = false;
 };
 

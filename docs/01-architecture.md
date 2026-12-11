@@ -284,8 +284,11 @@ matrix; opaque items whose matrix changed go to `FrameData::moving`.
 (RG16F: last frame's unjittered UV minus this frame's) where they are the
 visible surface (compared with SceneDepth), over a "not moving" clear value.
 TAA uses that motion where present and camera motion from depth elsewhere,
-so moving objects keep their history instead of ghosting. Vertex animation
-(wind, and later skinning) isn't included yet.
+so moving objects keep their history instead of ghosting. Skinned meshes
+count as moving every frame they are skinned: the skinning pass first copies
+their output (last frame's pose) into a "previous" buffer, and VelocityPass
+draws them with that as a second vertex stream (`velocity_skinned.vert`), so
+a character animating in place has motion too. Wind sway isn't included.
 
 **Upscaling** (`RendererSettings::upscaler`: `None`, `Temporal`, `Dlss`;
 env `VE_UPSCALER`, `VE_RENDER_SCALE`, `VE_DLSS_QUALITY`; F1 > Upscaling;
@@ -759,8 +762,10 @@ helpers (the instancing helpers are vertex-only).
   that start off the joints (eyes, a muzzle), and it blends in / out over
   `blendTime` when a target is set / cleared. `LookAtIK` is the preset for
   heads (Spine 0.15, Chest 0.25, Head 0.6, the face's +Z from the eyes).
-- Not yet: motion vectors from skinning (moving bones of a standing
-  character), root motion, full-body IK.
+- Root motion: `Animator::rootMotionNode` (the joint's horizontal travel
+  becomes `rootMotionDelta()` / `rootMotionVelocity()`; the joint stays in
+  place). Skinned meshes have motion vectors (see "Motion vectors").
+- Not yet: full-body IK.
 
 ### 5.8 GPU layer (gfx)
 

@@ -483,6 +483,7 @@ struct VelocityPush { // velocity.vert
 VelocityPass::~VelocityPass()
 {
     renderer().destroyPipeline(m_pipeline);
+    renderer().destroyPipeline(m_skinnedPipeline);
 }
 
 void VelocityPass::setup(RenderGraph& g)
@@ -500,6 +501,20 @@ void VelocityPass::setup(RenderGraph& g)
         .colorAttachment(VK_FORMAT_R16G16_SFLOAT);
     m_pipeline = b.build(r.device().handle());
     vkDestroyShaderModule(r.device().handle(), vert, nullptr);
+
+    // Skinned meshes: positions now (binding 0) and last frame (binding 1, same layout).
+    VkShaderModule skinnedVert = r.loadShader("velocity_skinned.vert");
+    const VkVertexInputBindingDescription bindings[] = {Vertex::binding(), {1, sizeof(Vertex), VK_VERTEX_INPUT_RATE_VERTEX}};
+    const VkVertexInputAttributeDescription positions[] = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, position)},
+                                                           {1, 1, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, position)}};
+    PipelineBuilder sb;
+    sb.shaders(skinnedVert, frag)
+        .vertexInput(bindings, positions)
+        .layout(r.pipelineLayout())
+        .cull(CullMode::None)
+        .colorAttachment(VK_FORMAT_R16G16_SFLOAT);
+    m_skinnedPipeline = sb.build(r.device().handle());
+    vkDestroyShaderModule(r.device().handle(), skinnedVert, nullptr);
     vkDestroyShaderModule(r.device().handle(), frag, nullptr);
 }
 
@@ -518,12 +533,24 @@ void VelocityPass::execute(RenderContext& ctx)
     ctx.beginRendering({{m_velocity, true, glm::vec4(100.0f)}});
     const FrameData& f = *ctx.frame;
     if (!f.moving.empty()) {
-        vkCmdBindPipeline(ctx.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipeline);
+        VkPipeline current = VK_NULL_HANDLE;
         const Mesh* bound = nullptr;
         for (uint32_t idx : f.moving) {
             const DrawItem& item = f.items[idx];
+            // Deforming meshes with last frame's vertices use the two-stream pipeline.
+            const VkBuffer previous = item.deforming ? item.mesh->previousVertexBuffer() : VK_NULL_HANDLE;
+            const VkPipeline want = previous ? m_skinnedPipeline : m_pipeline;
+            if (want != current) {
+                vkCmdBindPipeline(ctx.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, want);
+                current = want;
+                bound = nullptr;
+            }
             if (item.mesh != bound) {
                 item.mesh->bind(ctx.cmd);
+                if (previous) {
+                    const VkDeviceSize offset = item.mesh->previousVertexOffset();
+                    vkCmdBindVertexBuffers(ctx.cmd, 1, 1, &previous, &offset);
+                }
                 bound = item.mesh;
             }
             ctx.push(VelocityPush{item.world, item.prevWorld});

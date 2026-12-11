@@ -68,7 +68,9 @@ void SceneGatherer::buildItems(const Inputs& in, const CameraData& cam, size_t b
             if (cam.frustum.intersects(item.bounds)) {
                 const bool transparent = mat->shader().transparent();
                 (transparent ? out.transparent : out.opaque).push_back(i);
-                if (!transparent && item.prevWorld != item.world) out.moving.push_back(i);
+                // Moved, or deformed with last frame's vertices known (skinning).
+                const bool deformed = item.deforming && item.mesh->previousVertexBuffer();
+                if (!transparent && (item.prevWorld != item.world || deformed)) out.moving.push_back(i);
             }
             out.items.push_back(item);
         }

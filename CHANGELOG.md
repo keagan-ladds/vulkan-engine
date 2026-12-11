@@ -130,6 +130,12 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **Motion vectors for skinned meshes**: the skinning pass keeps last
+  frame's skinned vertices (`SkinningSystem::previousBuffer()`,
+  `Mesh::setPreviousVertices`), and `VelocityPass` draws deforming meshes
+  with them, so TAA / DLSS no longer smear limbs of characters that animate
+  in place. Testbed: `render.skinned_motion_vectors` (reads the Velocity
+  texture back).
 - **Root motion** (`Animator::rootMotionNode`): a clip's horizontal travel
   of that joint becomes the object's movement. The joint stays in place
   (its vertical bob is kept), `rootMotionDelta()` / `rootMotionVelocity()`
