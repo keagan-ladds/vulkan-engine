@@ -76,6 +76,9 @@ void registerPhysicsTypes(TypeRegistry& r)
         t.field("angularDamping", &Ragdoll::angularDamping).range(0.0f, 10.0f).tooltip("higher: limbs settle sooner");
         t.field("layer", &Ragdoll::layer).tooltip("collision layer of the limbs");
         t.field("surface", &Ragdoll::surface);
+        t.field("motorTorque", &Ragdoll::motorTorque).range(0.0f, 2000.0f).tooltip("N m per joint towards the animated pose (0 = limp)");
+        t.field("motorFrequency", &Ragdoll::motorFrequency).range(0.1f, 30.0f).tooltip("Hz: stiffness");
+        t.field("motorDamping", &Ragdoll::motorDamping).range(0.0f, 2.0f);
     });
     r.add<Rigidbody>("Rigidbody", [](TypeBuilder<Rigidbody>& t) {
         t.category("Physics");

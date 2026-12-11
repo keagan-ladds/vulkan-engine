@@ -251,8 +251,32 @@ bool Animator::animates(const GameObject& node) const
     return false;
 }
 
+void Animator::blendFromCurrentPose(float seconds)
+{
+    m_from.assign(m_nodes.size(), Rest{glm::vec3(0.0f), glm::quat(1, 0, 0, 0), glm::vec3(1.0f)});
+    Scene& scene = gameObject().scene();
+    for (int n : m_animated)
+        if (GameObject* o = m_nodes[size_t(n)].get(scene)) {
+            const Transform& t = o->transform();
+            m_from[size_t(n)] = Rest{t.localPosition(), t.localRotation(), t.localScale()};
+        }
+    m_fromTime = 0.0f;
+    m_fromDuration = std::max(seconds, 1e-4f);
+}
+
+float Animator::blendFromPoseProgress() const
+{
+    if (m_fromDuration <= 0.0f) return 1.0f;
+    return std::clamp(m_fromTime / m_fromDuration, 0.0f, 1.0f);
+}
+
 void Animator::update(float dt)
 {
+    if (blendingFromPose()) m_fromTime += dt * speed;
+    else if (m_fromDuration > 0.0f) {
+        m_fromDuration = 0.0f;
+        m_from.clear();
+    }
     std::vector<std::pair<std::string, std::string>> fired; // (event, clip): sent after the update
     // Root motion: look the node up when the name changes.
     if (rootMotionNode != m_rootNodeName) {
@@ -435,6 +459,10 @@ void Animator::apply()
     }
     if (!any) return;
     Scene& scene = gameObject().scene();
+    // blendFromCurrentPose: from the snapshot into the animation, eased (smoothstep).
+    const bool fromPose = m_fromDuration > 0.0f && m_from.size() == m_nodes.size();
+    const float progress = blendFromPoseProgress();
+    const float fw = progress * progress * (3.0f - 2.0f * progress);
     for (int n : m_animated) {
         const Pose& p = m_base[size_t(n)];
         GameObject* o = m_nodes[size_t(n)].get(scene);
@@ -445,6 +473,12 @@ void Animator::apply()
         if (n == m_rootNode) { // root motion: horizontally in place
             t.x = m_rest[size_t(n)].t.x;
             t.z = m_rest[size_t(n)].t.z;
+        }
+        if (fromPose && fw < 1.0f) {
+            const Rest& f = m_from[size_t(n)];
+            t = glm::mix(f.t, t, fw);
+            r = glm::slerp(f.r, r, fw);
+            s = glm::mix(f.s, s, fw);
         }
         o->transform().setLocalPosition(t);
         o->transform().setLocalRotation(r);

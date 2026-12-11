@@ -843,9 +843,13 @@ ve::debug::sphere(hit.point, 0.2f, ve::debug::kRed, {.duration = 3.0f}); // stay
   explosions: `addVelocity`.
 - Rays and contacts report the limb's joint object, so a hit's
   `gameObject->name()` says where it landed.
-- Getting up: `deactivate()` when `atRest()`, move the object to
-  `rootPosition()` (feet on the ground), re-enable the Animator and fade into
-  a get-up clip.
+- Powered (staggering, hit reactions that keep their posture): set
+  `motorTorque` (~50-200 N m) and leave the Animator on; its pose is the
+  motors' target each frame and `poseError()` says how far off the body is.
+  The hips aren't driven, so a powered ragdoll still falls; it doesn't balance.
+- Getting up: when `atRest()`, `deactivate(true)` (the object moves under
+  the hips, joints stay put), enable the Animator, `blendFromCurrentPose(0.5)`
+  and play the get-up clip: it eases from the lying pose instead of snapping.
 
 ### Animation on top of clips
 

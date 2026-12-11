@@ -147,6 +147,17 @@ public:
     /// Removes every event added with addEvent.
     void clearEvents() { m_events.clear(); }
 
+    // --- Blending from a pose ------------------------------------------------------
+    /// Eases from the pose the joints have right now (whatever put them there:
+    /// a ragdoll, IK, code) into the animation over `seconds`, instead of
+    /// snapping. Call it as the Animator takes over again, e.g. after
+    /// Ragdoll::deactivate, then play the get-up clip.
+    void blendFromCurrentPose(float seconds);
+    /// A blendFromCurrentPose is still easing in (0..1 done = blendFromPoseProgress()).
+    bool blendingFromPose() const { return m_fromDuration > 0.0f && m_fromTime < m_fromDuration; }
+    /// How far the current blendFromCurrentPose has got: 0 = all the old pose, 1 = all animation.
+    float blendFromPoseProgress() const;
+
     /// Does any clip animate this node object? (IK resets the ones none does.)
     bool animates(const GameObject& node) const;
 
@@ -200,6 +211,8 @@ private:
     /// The base layer's root travel this frame (the root node's parent space).
     glm::vec3 rootTravel(const std::vector<std::pair<float, float>>& spans, const std::vector<char>& wrapped) const;
     mutable std::vector<Rest> m_sampled;  ///< samplePose's per-clip pose, per node
+    std::vector<Rest> m_from;             ///< blendFromCurrentPose's starting pose, per model node
+    float m_fromTime = 0.0f, m_fromDuration = 0.0f;
 };
 
 /// Two-bone inverse kinematics (legs, arms) after the animation: bends the

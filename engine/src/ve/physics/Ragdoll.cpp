@@ -39,6 +39,11 @@ struct Ragdoll::Impl {
     std::vector<RagdollLimb> limbs;      ///< per bone; sized once (bodies point at them)
     std::vector<glm::vec3> prevPos, currPos;
     std::vector<glm::quat> prevRot, currRot;
+    std::vector<int> parent;             ///< per bone: its parent bone (-1 = the root bone)
+    std::vector<glm::quat> target;       ///< per bone: motor target, rotation relative to the parent bone
+    std::vector<glm::quat> nodeScratch;  ///< lateUpdate: the joints' world rotations before it poses them
+    bool motorsOn = false;
+    float motorTorqueSet = -1.0f, motorFrequencySet = -1.0f, motorDampingSet = -1.0f; ///< what the constraints have
 };
 
 namespace {
@@ -229,6 +234,11 @@ bool Ragdoll::activate(const glm::vec3& velocity)
         m.limbs[i] = RagdollLimb{this, ObjectRef<>(found[i].node)};
         bi.SetUserData(ragdoll->GetBodyID(i), limbUserData(&m.limbs[i]));
     }
+    m.parent = parent;
+    m.target.assign(n, glm::quat(1, 0, 0, 0));
+    for (int i = 1; i < n; ++i) m.target[i] = glm::normalize(glm::inverse(rot[parent[i]]) * rot[i]);
+    m.motorsOn = false;
+    m.motorTorqueSet = m.motorFrequencySet = m.motorDampingSet = -1.0f;
     m.prevPos = m.currPos = pos;
     m.prevRot = m.currRot = rot;
     ragdoll->AddToPhysicsSystem(JPH::EActivation::Activate);
@@ -237,9 +247,10 @@ bool Ragdoll::activate(const glm::vec3& velocity)
     return true;
 }
 
-void Ragdoll::deactivate()
+void Ragdoll::deactivate(bool moveObjectToRoot)
 {
     if (!m_impl || !m_impl->ragdoll) return;
+    GameObject* rootBone = m_impl->limbs.empty() ? nullptr : m_impl->limbs[0].node.get();
     if (physicsAlive()) {
         m_impl->ragdoll->RemoveFromPhysicsSystem();
         std::erase(Engine::get().physics().impl().ragdolls, this);
@@ -248,6 +259,68 @@ void Ragdoll::deactivate()
     m_impl->settings = nullptr;
     m_impl->names.clear();
     m_impl->limbs.clear();
+    if (!moveObjectToRoot || !rootBone) return;
+
+    // Stand the object on the ground below the root bone, every joint staying
+    // where it is: the root bone's world pose is put back after the move (its
+    // local pose takes the difference, which the Animator blends away).
+    const glm::vec3 hips = rootBone->transform().position();
+    const glm::quat hipsRot = rootBone->transform().rotation();
+    glm::vec3 to(hips.x, transform().position().y, hips.z);
+    QueryFilter filter;
+    filter.dynamics = false; // (the ground, not crates lying around)
+    if (auto hit = Engine::get().physics().raycast(hips + glm::vec3(0, 0.5f, 0), glm::vec3(0, -1, 0), 50.0f, filter)) to.y = hit->point.y;
+    transform().setPosition(to);
+    rootBone->transform().setPosition(hips);
+    rootBone->transform().setRotation(hipsRot);
+}
+
+void Ragdoll::applyMotors()
+{
+    Impl& m = *m_impl;
+    const bool on = motorTorque > 0.0f;
+    if (!on && !m.motorsOn) return;
+    const bool settingsChanged = motorTorque != m.motorTorqueSet || motorFrequency != m.motorFrequencySet || motorDamping != m.motorDampingSet;
+    for (int i = 0; i < boneCount(); ++i) {
+        const int ci = m.settings->GetConstraintIndexForBodyIndex(i);
+        if (ci < 0) continue;
+        auto* c = static_cast<JPH::SwingTwistConstraint*>(m.ragdoll->GetConstraint(ci));
+        if (!on) {
+            c->SetSwingMotorState(JPH::EMotorState::Off);
+            c->SetTwistMotorState(JPH::EMotorState::Off);
+            continue;
+        }
+        if (settingsChanged || !m.motorsOn) {
+            for (JPH::MotorSettings* ms : {&c->GetSwingMotorSettings(), &c->GetTwistMotorSettings()}) {
+                ms->mSpringSettings = JPH::SpringSettings(JPH::ESpringMode::FrequencyAndDamping, std::max(motorFrequency, 0.1f),
+                                                          std::max(motorDamping, 0.0f));
+                ms->SetTorqueLimit(motorTorque);
+            }
+            c->SetSwingMotorState(JPH::EMotorState::Position);
+            c->SetTwistMotorState(JPH::EMotorState::Position);
+        }
+        c->SetTargetOrientationBS(toJ(m.target[i]));
+    }
+    if (on && !m.motorsOn) m.ragdoll->Activate(); // (sleeping limbs don't feel motors)
+    m.motorsOn = on;
+    m.motorTorqueSet = motorTorque;
+    m.motorFrequencySet = motorFrequency;
+    m.motorDampingSet = motorDamping;
+}
+
+float Ragdoll::poseError() const
+{
+    const int n = boneCount();
+    float sum = 0.0f;
+    int count = 0;
+    for (int i = 0; i < n; ++i) {
+        const int p = m_impl->parent[i];
+        if (p < 0) continue;
+        const glm::quat rel = glm::inverse(boneRotation(p)) * boneRotation(i);
+        sum += glm::degrees(2.0f * std::acos(std::min(1.0f, std::abs(glm::dot(rel, m_impl->target[i])))));
+        ++count;
+    }
+    return count ? sum / float(count) : 0.0f;
 }
 
 bool Ragdoll::atRest() const
@@ -314,6 +387,7 @@ void Ragdoll::fixedUpdate(float)
     // Runs before each physics step: the pose the coming step starts from.
     if (!active()) return;
     Impl& m = *m_impl;
+    applyMotors();
     for (int i = 0; i < boneCount(); ++i) {
         JPH::RVec3 p;
         JPH::Quat q;
@@ -328,6 +402,17 @@ void Ragdoll::lateUpdate(float)
     if (!active()) return;
     Impl& m = *m_impl;
     const float alpha = std::clamp(Engine::get().time().fixedAlpha, 0.0f, 1.0f);
+    if (motorTorque > 0.0f) {
+        // The motors' target: the pose the joints have now, before the bodies
+        // pose them (what an enabled Animator wrote this frame).
+        m.nodeScratch.resize(size_t(boneCount()));
+        for (int i = 0; i < boneCount(); ++i) {
+            GameObject* node = m.limbs[i].node.get();
+            m.nodeScratch[i] = node ? node->transform().rotation() : m.currRot[i];
+        }
+        for (int i = 1; i < boneCount(); ++i)
+            m.target[i] = glm::normalize(glm::inverse(m.nodeScratch[m.parent[i]]) * m.nodeScratch[i]);
+    }
     // Parents first (skeleton order), so each child is placed under its parent's new pose.
     for (int i = 0; i < boneCount(); ++i) {
         JPH::RVec3 p;

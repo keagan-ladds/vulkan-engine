@@ -183,3 +183,125 @@ class RagdollPush : public Test {
 TB_TEST(RagdollPush, "physics.ragdoll_push", "Rays hit the ragdoll's limbs, a push to the chest knocks it over, deactivating removes the limbs");
 
 } // namespace
+
+namespace {
+
+using namespace tb;
+
+class RagdollMotors : public Test {
+    ve::Ragdoll* m_limp = nullptr;
+    ve::Ragdoll* m_powered = nullptr;
+    ve::Animator* m_limpAnim = nullptr;
+    ve::Animator* m_poweredAnim = nullptr;
+    float m_t0 = -1.0f;
+    void setup(Context& ctx) override
+    {
+        ve::GameObject& a = villager(ctx, m_limp, m_limpAnim);
+        ve::GameObject& b = villager(ctx, m_powered, m_poweredAnim);
+        a.transform().setPosition({-0.8f, 0.0f, 0.0f});
+        b.transform().setPosition({0.8f, 0.0f, 0.0f});
+        if (m_limpAnim) m_limpAnim->play("Idle", 0.0f);
+        if (m_poweredAnim) m_poweredAnim->play("Idle", 0.0f);
+        ctx.lookAt({0.0f, 1.4f, 4.0f}, {0.0f, 0.6f, 0.0f});
+    }
+    void update(Context& ctx, float) override
+    {
+        if (!m_limpAnim || !m_poweredAnim) return ctx.fail("villager has no Animator");
+        if (m_t0 < 0.0f) {
+            if (ctx.time() < 0.3f) return;
+            m_limpAnim->enabled = false; // limp: nothing to follow
+            m_powered->motorTorque = 150.0f; // powered: the Animator stays on and is the target
+            ctx.check("both activate", m_limp->activate() && m_powered->activate());
+            // The same shove to both chests: both go over.
+            m_limp->addImpulse(m_limp->boneIndex("Chest"), {0.0f, 0.0f, 45.0f});
+            m_powered->addImpulse(m_powered->boneIndex("Chest"), {0.0f, 0.0f, 45.0f});
+            m_t0 = ctx.time();
+            return;
+        }
+        if (ctx.time() - m_t0 < 2.5f) return;
+        const float limp = m_limp->poseError(), powered = m_powered->poseError();
+        ctx.check("the powered ragdoll keeps the animated pose", powered < 12.0f && powered < 0.4f * limp,
+                  "pose error: powered " + fmt(powered, 1) + " deg, limp " + fmt(limp, 1) + " deg");
+        const float headLimp = m_limp->bonePosition(m_limp->boneIndex("Head")).y;
+        const float headPowered = m_powered->bonePosition(m_powered->boneIndex("Head")).y;
+        ctx.check("both were knocked over (the motors don't balance it)", headLimp < 0.6f && headPowered < 0.8f,
+                  "head y limp " + fmt(headLimp) + ", powered " + fmt(headPowered));
+        ctx.screenshot("ragdoll_motors");
+        ctx.pass();
+    }
+};
+TB_TEST(RagdollMotors, "physics.ragdoll_motors", "Both villagers are shoved over; the powered one keeps its animated (Idle) pose, the limp one flops");
+
+class RagdollGetUp : public Test {
+    ve::GameObject* m_v = nullptr;
+    ve::Ragdoll* m_rd = nullptr;
+    ve::Animator* m_anim = nullptr;
+    int m_stage = 0;
+    float m_t0 = 0.0f;
+    std::vector<glm::vec3> m_lying; ///< every bone joint's position when it went to get up
+    std::vector<ve::GameObject*> m_joints;
+    bool m_midShot = false;
+    float maxMove() const
+    {
+        float d = 0.0f;
+        for (size_t i = 0; i < m_joints.size(); ++i) d = std::max(d, glm::distance(m_joints[i]->transform().position(), m_lying[i]));
+        return d;
+    }
+    void setup(Context& ctx) override
+    {
+        m_v = &villager(ctx, m_rd, m_anim);
+        for (const auto& b : m_rd->bones) m_joints.push_back(findBelow(*m_v, b.node));
+        ctx.lookAt({2.5f, 1.6f, 2.5f}, {0.0f, 0.6f, 0.5f});
+    }
+    void update(Context& ctx, float) override
+    {
+        if (!m_anim) return ctx.fail("villager has no Animator");
+        switch (m_stage) {
+        case 0:
+            if (ctx.time() < 0.4f) return;
+            m_anim->enabled = false;
+            m_rd->activate({0.0f, 0.0f, 1.5f}); // tripping forwards
+            m_t0 = ctx.time();
+            m_stage = 1;
+            return;
+        case 1: {
+            if (!m_rd->atRest() && ctx.time() - m_t0 < 6.0f) return;
+            m_lying.clear();
+            for (auto* j : m_joints) m_lying.push_back(j->transform().position());
+            const glm::vec3 before = m_v->transform().position();
+            m_rd->deactivate(true);
+            const glm::vec3 obj = m_v->transform().position(), hips = findBelow(*m_v, "Hips")->transform().position();
+            ctx.check("the object moved to below the hips", glm::length(glm::vec2(obj.x - hips.x, obj.z - hips.z)) < 0.01f && std::abs(obj.y) < 0.01f &&
+                          glm::distance(obj, before) > 0.3f,
+                      "object " + fmt(obj) + " (was " + fmt(before) + "), hips " + fmt(hips));
+            ctx.check("no joint moved with it", maxMove() < 1e-3f, fmt(maxMove(), 5) + " m");
+            m_anim->enabled = true;
+            m_anim->blendFromCurrentPose(0.6f);
+            m_anim->play("Idle", 0.0f);
+            m_t0 = ctx.time();
+            m_stage = 2;
+            return;
+        }
+        case 2: // the next frame: still (almost) where it lay
+            ctx.check("no snap when the Animator takes over", maxMove() < 0.1f, fmt(maxMove()) + " m in the first frame");
+            m_stage = 3;
+            return;
+        default: {
+            if (ctx.time() - m_t0 < 0.3f) return;
+            if (!m_midShot) {
+                ctx.screenshot("ragdoll_getup_mid");
+                m_midShot = true;
+            }
+            if (ctx.time() - m_t0 < 0.8f) return;
+            const float hipsY = findBelow(*m_v, "Hips")->transform().position().y, headY = findBelow(*m_v, "Head")->transform().position().y;
+            ctx.check("standing in Idle after the blend", !m_anim->blendingFromPose() && hipsY > 0.85f && headY > 1.35f,
+                      "hips y " + fmt(hipsY) + ", head y " + fmt(headY));
+            ctx.screenshot("ragdoll_getup_done");
+            ctx.pass();
+        }
+        }
+    }
+};
+TB_TEST(RagdollGetUp, "anim.ragdoll_getup", "A fallen ragdoll hands back to the Animator where it lies and blends into Idle without a snap");
+
+} // namespace

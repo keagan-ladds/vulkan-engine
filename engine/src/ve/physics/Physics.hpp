@@ -654,6 +654,16 @@ public:
     std::string layer = "Default";   ///< Collision layer of the limbs (PhysicsWorld::addLayer).
     std::string surface;             ///< Surface name contacts report for the limbs ("" = none).
 
+    // --- Motors (a "powered" ragdoll; change any time) ---------------------------------
+    /// Most torque (N m) each joint's motor applies to pull its bone towards
+    /// the target pose: 0 = limp; ~50-200 = staggering but holding a pose
+    /// against gravity. The target is what the joints show when lateUpdate
+    /// runs: keep the Animator enabled and its animation is the target (with
+    /// it off, the ragdoll stiffens in its current pose).
+    float motorTorque = 0.0f;
+    float motorFrequency = 10.0f; ///< Hz: how fast the motors pull to the target (higher = stiffer; below ~8 a body sags under gravity).
+    float motorDamping = 1.0f;   ///< Damping ratio of the motors' pull (1 = no overshoot).
+
     /// Builds the bodies from the current pose and lets physics take over.
     /// @param velocity starting velocity of every limb (m/s, world), e.g. the
     ///        character's velocity so it keeps its momentum.
@@ -661,7 +671,12 @@ public:
     ///         no physics world.
     bool activate(const glm::vec3& velocity = glm::vec3(0.0f));
     /// Removes the bodies; the joints keep their current pose.
-    void deactivate();
+    /// @param moveObjectToRoot also move this object to the ground below the
+    ///        root bone (keeping its rotation), every joint staying where it
+    ///        is: so the character can get up where it lies. Then enable the
+    ///        Animator, call Animator::blendFromCurrentPose and play the
+    ///        get-up clip.
+    void deactivate(bool moveObjectToRoot = false);
     bool active() const;                 ///< Has bodies (between activate and deactivate).
     bool atRest() const;                 ///< Active and every limb has gone to sleep (stopped moving).
     int boneCount() const;               ///< Bodies while active (= bones), else 0.
@@ -676,6 +691,9 @@ public:
     void addImpulse(int bone, const glm::vec3& impulse);
     /// Pushes every bone by the same velocity change (m/s, world): an explosion's shove.
     void addVelocity(const glm::vec3& velocity);
+    /// Mean angle (degrees) between the bones and the motors' target pose,
+    /// each relative to its parent bone (0 when matching; active only).
+    float poseError() const;
 
     void fixedUpdate(float dt) override;
     void lateUpdate(float dt) override;
@@ -687,6 +705,7 @@ public:
     struct Impl;
 
 private:
+    void applyMotors();
     std::unique_ptr<Impl> m_impl;
 };
 

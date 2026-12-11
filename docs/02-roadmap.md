@@ -197,8 +197,11 @@ the start (see conventions, "Multiplayer-ready gameplay"). Also see
 - [x] **Ragdolls**: `Ragdoll` component on Jolt's `Ragdoll`: capsule limbs
   per listed bone from the current pose, swing-twist limits, parent / child
   collisions off, limbs report their joint objects to rays and contacts;
-  testbed `physics.ragdoll_*`. Still to come: powered ragdolls (motors
-  towards the animated pose), blending back to animation, hinge knees.
+  testbed `physics.ragdoll_*`. Powered ragdolls (`motorTorque`: joints
+  driven towards the Animator's pose), getting up (`deactivate(true)` +
+  `Animator::blendFromCurrentPose`); testbed `physics.ragdoll_motors`,
+  `anim.ragdoll_getup`. Still to come: balance (driving the hips), hinge
+  knees, choosing face-up / face-down get-up clips.
 - [x] **Collider streaming for large worlds**: terrain physics tiles and
   foliage colliders exist only near the player (Phase 12d / 13).
 - [x] **Character improvements**: character-vs-character collision
