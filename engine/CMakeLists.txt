@@ -59,6 +59,59 @@ if(VE_DLSS_SDK_DIR)
     endif()
 endif()
 
+# AMD FSR upscaling (optional; ve/render/Fsr.hpp). Point VE_FSR_SDK_DIR at a
+# checkout of github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK (AMD FSR SDK
+# 2.x: Kits/FidelityFX/..., or FidelityFX SDK 1.1: ffx-api/...): the engine
+# compiles against its API headers and, on Windows, copies AMD's signed
+# runtime DLLs next to the game, where they're loaded at runtime. Nothing is
+# linked: without the runtime FSR reports unavailable and the renderer falls
+# back to temporal upscaling.
+set(VE_FSR_SDK_DIR "" CACHE PATH "AMD FSR / FidelityFX SDK to build FSR support against; empty = off")
+if(VE_FSR_SDK_DIR)
+    set(_fsr_includes "")
+    set(_fsr_runtime "")
+    if(EXISTS "${VE_FSR_SDK_DIR}/Kits/FidelityFX/api/include/ffx_api.h")           # AMD FSR SDK 2.x
+        set(_fsr_includes "${VE_FSR_SDK_DIR}/Kits/FidelityFX/api/include" "${VE_FSR_SDK_DIR}/Kits/FidelityFX/upscalers/include")
+        file(GLOB _fsr_runtime "${VE_FSR_SDK_DIR}/Kits/FidelityFX/signedbin/amd_fidelityfx_loader_vk.dll"
+                               "${VE_FSR_SDK_DIR}/Kits/FidelityFX/signedbin/amd_fidelityfx_upscaler_vk.dll")
+    elseif(EXISTS "${VE_FSR_SDK_DIR}/ffx-api/include/ffx_api/ffx_api.h")           # FidelityFX SDK 1.1
+        set(_fsr_includes "${VE_FSR_SDK_DIR}/ffx-api/include/ffx_api")
+        file(GLOB _fsr_runtime "${VE_FSR_SDK_DIR}/PrebuiltSignedDLL/amd_fidelityfx_vk.dll")
+    endif()
+    if(_fsr_includes)
+        target_include_directories(ve_engine SYSTEM PRIVATE ${_fsr_includes})
+        target_compile_definitions(ve_engine PRIVATE VE_HAS_FSR)
+        target_link_libraries(ve_engine PRIVATE ${CMAKE_DL_LIBS})
+        message(STATUS "FSR: building with the SDK in ${VE_FSR_SDK_DIR}")
+        if(WIN32 AND _fsr_runtime)
+            file(COPY ${_fsr_runtime} DESTINATION "${VE_OUTPUT_DIR}")
+        elseif(WIN32)
+            message(STATUS "FSR: no signed runtime DLLs in the SDK; put them next to the executable")
+        endif()
+    else()
+        message(WARNING "FSR: VE_FSR_SDK_DIR=${VE_FSR_SDK_DIR} has no FSR API headers; FSR stays off")
+    endif()
+endif()
+
+# Intel XeSS Super Resolution (optional; ve/render/Xess.hpp). Point
+# VE_XESS_SDK_DIR at a checkout of github.com/intel/xess (inc/, bin/): the
+# engine compiles against its headers and, on Windows, copies libxess.dll next
+# to the game, where it's loaded at runtime (nothing is linked).
+set(VE_XESS_SDK_DIR "" CACHE PATH "Intel XeSS SDK (github.com/intel/xess) to build XeSS support against; empty = off")
+if(VE_XESS_SDK_DIR)
+    if(EXISTS "${VE_XESS_SDK_DIR}/inc/xess/xess_vk.h")
+        target_include_directories(ve_engine SYSTEM PRIVATE "${VE_XESS_SDK_DIR}/inc")
+        target_compile_definitions(ve_engine PRIVATE VE_HAS_XESS)
+        target_link_libraries(ve_engine PRIVATE ${CMAKE_DL_LIBS})
+        message(STATUS "XeSS: building with the SDK in ${VE_XESS_SDK_DIR}")
+        if(WIN32 AND EXISTS "${VE_XESS_SDK_DIR}/bin/libxess.dll")
+            file(COPY "${VE_XESS_SDK_DIR}/bin/libxess.dll" DESTINATION "${VE_OUTPUT_DIR}")
+        endif()
+    else()
+        message(WARNING "XeSS: VE_XESS_SDK_DIR=${VE_XESS_SDK_DIR} has no inc/xess/xess_vk.h; XeSS stays off")
+    endif()
+endif()
+
 # Engine shaders; the include folder is exported for effects and games.
 set(VE_ENGINE_SHADER_INCLUDE ${CMAKE_CURRENT_SOURCE_DIR}/shaders/include CACHE INTERNAL "")
 ve_compile_shaders(ve_engine SOURCES ${VE_ENGINE_SHADERS} INCLUDE_DIRS ${VE_ENGINE_SHADER_INCLUDE})

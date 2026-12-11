@@ -11,6 +11,12 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
 ## [Unreleased]
 
 ### Breaking
+- **`RendererSettings::dlssQuality` is now `upscaleQuality`** (it applies to
+  DLSS, FSR and XeSS), and `DlssQuality` is an alias of the new
+  `UpscaleQuality`, whose `Dlaa` is now `Native`. `Dlss::defaultScale` moved
+  to `VendorUpscaler::defaultScale`, and `Dlss::Inputs` / `ImageRef` are
+  aliases of `UpscaleInputs` / `UpscaleImage`. `VE_DLSS_QUALITY` still works;
+  `VE_UPSCALE_QUALITY` is the new name.
 - **Custom shadow vertex shaders used with cutout materials** must also write
   `layout(location = 2) flat out uint` = `veShadowLayerSeed(model)` (see
   `shadow.vert`): the cutout shadow fragments read it for translucent leaves.
@@ -133,6 +139,13 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **AMD FSR and Intel XeSS upscalers** (`Upscaler::Fsr`, `Upscaler::Xess`;
+  `VE_UPSCALER=fsr|xess`; F1 > Upscaling; Savanna's Settings > Upscaling):
+  built with `-DVE_FSR_SDK_DIR` / `-DVE_XESS_SDK_DIR`, runtimes loaded from
+  next to the game; otherwise TAA upscales at the mode's size and the reason
+  is logged. They share `VendorUpscaler` with DLSS; `upscaleSharpness` sets
+  FSR's sharpening. New `ve::DynamicLibrary` (dlopen / LoadLibrary) and
+  `DeviceOptionalExtensions::beforeDeviceCreate`.
 - **Far leaves don't thin out**: alpha-tested colour textures (detected from
   their alpha, or `"alphaCutoff"` in the `.texture` file) get mips that keep
   the share of texels above the cutoff, cooked or loaded from the source

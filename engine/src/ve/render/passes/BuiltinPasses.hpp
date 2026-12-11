@@ -22,6 +22,8 @@
 
 namespace ve {
 
+class VendorUpscaler;
+
 /// GPU skinning of every active SkinnedMeshRenderer (first thing in the frame).
 class SkinningPass : public RenderPass {
 public:
@@ -183,13 +185,17 @@ private:
 
 /// While Renderer::upscaling(): resamples SceneDepth into the output-sized
 /// PostDepth (Renderer::outputDepth(), for debug lines over the output) and,
-/// for Renderer::ActiveUpscaler::Dlss, fills motion vectors for every pixel
-/// (VelocityPass's, else camera motion from depth) and has DLSS write PostColor.
-/// If nothing else wrote PostColor (TAA disabled, DLSS failed), it is a
+/// for a vendor upscaler (DLSS, FSR, XeSS), fills motion vectors for every pixel
+/// (VelocityPass's, else camera motion from depth) and has it write PostColor.
+/// If nothing else wrote PostColor (TAA disabled, the upscaler failed), it is a
 /// bilinear blit of SceneColor. Its F1 section holds the upscaler settings.
 class UpscalePass : public RenderPass {
 public:
     UpscalePass() : RenderPass("Upscaling", RenderStage::PostProcess, -90) {}
+    /// Multiplies the jitter handed to the vendor upscaler per axis (1 or -1):
+    /// a debugging aid for a runtime whose sign convention differs (thin lines
+    /// doubling or the image swimming while still). F1 > Upscaling.
+    glm::vec2 jitterSign{1.0f, 1.0f};
     ~UpscalePass() override;
     void setup(RenderGraph& graph) override;
     void prepare(FrameData& frame) override;
@@ -198,13 +204,14 @@ public:
     void onGui() override;
 
 private:
-    enum class Mode { Off, DepthOnly, Dlss, Blit };
+    enum class Mode { Off, DepthOnly, Vendor, Blit };
     void blit(RenderContext& ctx); ///< SceneColor -> PostColor (bilinear)
     Mode m_mode = Mode::Off;
-    TextureId m_motion = kNoTexture;  ///< DLSS motion vectors (render size; created on first use)
+    TextureId m_motion = kNoTexture;  ///< vendor upscaler motion vectors (render size; created on first use)
     PipelineHandle m_motionPipeline;  ///< dlss_motion.frag
     VkPipeline m_depthPipeline = VK_NULL_HANDLE; ///< depth_resample.frag (writes depth only)
-    uint64_t m_lastDlssFrame = ~0ull;
+    uint64_t m_lastVendorFrame = ~0ull;
+    VendorUpscaler* m_lastVendor = nullptr; ///< (a switch resets the history)
 };
 
 /// HDR -> display. Settings are public so games can drive them (e.g. dim at night).

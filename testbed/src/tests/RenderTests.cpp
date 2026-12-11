@@ -5,7 +5,9 @@
 //     and its motion vectors (so TAA / DLSS don't smear swaying trees);
 //   - translucent leaves letting light through their shadows;
 //   - alpha-tested textures keeping their coverage in the mips (far leaves
-//     don't thin out).
+//     don't thin out);
+//   - the vendor upscalers (DLSS, FSR, XeSS) falling back to temporal AA
+//     where they can't run (their runtimes don't exist for this container).
 
 #include "Probe.hpp"
 #include "TestUtil.hpp"
@@ -560,5 +562,81 @@ class AlphaCoverageMips : public Test {
     }
 };
 TB_TEST(AlphaCoverageMips, "render.alpha_coverage_mips", "Alpha-tested textures keep their coverage in every mip, so far leaves don't thin out");
+
+/// DLSS, FSR and XeSS in turn at Performance (half size per axis): where one
+/// can't run (no SDK compiled in, no runtime library, unsupported GPU) it says
+/// why and temporal AA upscales at the same render size; where it runs, it
+/// writes the output. Either way the scene reaches the output image.
+class VendorUpscalerFallback : public Test {
+    ve::RendererSettings m_before;
+    TextureProbe* m_probe = nullptr;
+    int m_index = 0, m_startFrame = 0;
+    bool m_armed = false;
+    static constexpr ve::Upscaler kUpscalers[] = {ve::Upscaler::Dlss, ve::Upscaler::Fsr, ve::Upscaler::Xess};
+
+    void start(Context& ctx)
+    {
+        ve::RendererSettings& s = ve::GameObject::renderer().settings();
+        s.upscaler = kUpscalers[m_index];
+        s.upscaleQuality = ve::UpscaleQuality::Performance;
+        m_startFrame = ctx.frame();
+        m_armed = false;
+    }
+    void setup(Context& ctx) override
+    {
+        m_before = ve::GameObject::renderer().settings();
+        m_probe = &probe("Testbed post colour probe", ve::RenderStage::PostProcess, 1000,
+                         [](ve::Renderer& r, ve::RenderGraph&) { return r.postColor(); }, 8);
+        ve::Renderer& r = ve::GameObject::renderer();
+        auto mat = r.createStandardMaterial();
+        mat->setBaseColor({0.8f, 0.2f, 0.1f, 1.0f});
+        ve::GameObject& box = ctx.spawn("Box");
+        box.addComponent<ve::MeshRenderer>(ve::Mesh::create(r, ve::primitives::cube({2.0f, 2.0f, 2.0f})), mat);
+        box.transform().setPosition({0.0f, 1.0f, 0.0f});
+        ctx.lookAt({0.0f, 3.0f, 7.0f}, {0.0f, 1.0f, 0.0f});
+        start(ctx);
+    }
+    ~VendorUpscalerFallback() override { ve::GameObject::renderer().settings() = m_before; }
+    void update(Context& ctx, float) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        if (!m_armed) {
+            if (ctx.frame() < m_startFrame + 6) return;
+            m_probe->arm();
+            m_armed = true;
+            return;
+        }
+        if (!m_probe->ready()) return;
+        ve::VendorUpscaler* vendor = r.vendorUpscaler(kUpscalers[m_index]);
+        const std::string name = vendor ? vendor->name() : "?";
+        const VkExtent2D in = r.renderExtent(), out = r.outputExtent();
+        const bool runs = r.activeVendorUpscaler() == vendor && vendor && vendor->available();
+        const bool fellBack = r.activeUpscaler() == ve::Renderer::ActiveUpscaler::Temporal && vendor && !vendor->available();
+        ctx.check(name + ": runs, or says why not and temporal AA upscales instead", runs || fellBack,
+                  std::string(runs ? "running" : fellBack ? "fell back" : "NEITHER") + " - " + (vendor ? vendor->status() : "no wrapper"));
+        if (fellBack) {
+            const bool half = std::abs(int(in.width) - int(out.width / 2)) <= 1 && std::abs(int(in.height) - int(out.height / 2)) <= 1;
+            ctx.check(name + ": the fallback renders at the mode's size (Performance: half)", half,
+                      std::to_string(in.width) + "x" + std::to_string(in.height) + " -> " + std::to_string(out.width) + "x" +
+                          std::to_string(out.height));
+        }
+        // The box (red) reaches the output-sized image.
+        int red = 0;
+        for (uint32_t y = 0; y < m_probe->height(); y += 2)
+            for (uint32_t x = 0; x < m_probe->width(); x += 2) {
+                const glm::vec4 c = rgba16f(*m_probe, x, y);
+                red += c.r > 0.05f && c.r > 2.0f * c.g;
+            }
+        ctx.check(name + ": the upscaled image shows the scene", m_probe->width() == out.width && red > 50,
+                  std::to_string(red) + " red samples in " + std::to_string(m_probe->width()) + "x" + std::to_string(m_probe->height()));
+        if (++m_index == int(std::size(kUpscalers))) {
+            ctx.pass();
+            return;
+        }
+        start(ctx);
+    }
+};
+TB_TEST(VendorUpscalerFallback, "render.vendor_upscaler_fallback",
+        "DLSS, FSR and XeSS run, or say why not and temporal AA upscales at their render size instead");
 
 } // namespace

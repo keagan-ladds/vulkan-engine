@@ -29,6 +29,8 @@
 #include "ve/gfx/Swapchain.hpp"
 #include "ve/render/Decals.hpp"
 #include "ve/render/Dlss.hpp"
+#include "ve/render/Fsr.hpp"
+#include "ve/render/Xess.hpp"
 #include "ve/render/FrameCapture.hpp"
 #include "ve/render/FrameData.hpp"
 #include "ve/render/Instancing.hpp"
@@ -382,17 +384,22 @@ public:
     /// What resolves / upscales the scene this frame.
     enum class ActiveUpscaler {
         None,     ///< Nothing (temporalAA may still resolve at native size).
-        Temporal, ///< TemporalAAPass, at renderScale (or the DLSS fallback scale).
+        Temporal, ///< TemporalAAPass, at renderScale (or a vendor upscaler's fallback scale).
         Dlss,     ///< DLSS Super Resolution (UpscalePass).
+        Fsr,      ///< AMD FSR (UpscalePass).
+        Xess,     ///< Intel XeSS (UpscalePass).
     };
     /// What upscales this frame (RendererSettings::upscaler, after fallbacks:
-    /// photos and an unavailable DLSS change it).
+    /// photos and an unavailable vendor upscaler change it).
     ActiveUpscaler activeUpscaler() const { return m_activeUpscaler; }
+    /// The vendor upscaler (DLSS, FSR, XeSS) running this frame, or nullptr
+    /// (none selected, or it fell back to temporal AA).
+    VendorUpscaler* activeVendorUpscaler();
     /// Whether post-processing reads a separate output-sized image this frame
-    /// (the scene is rendered smaller, or DLSS writes the result): see postColor().
+    /// (the scene is rendered smaller, or a vendor upscaler writes the result): see postColor().
     bool upscaling() const { return m_upscaling; }
     /// Whether temporal AA resolves this frame (RendererSettings::temporalAA, or
-    /// the Temporal upscaler); the camera jitters while it or DLSS runs.
+    /// the Temporal upscaler); the camera jitters while it or a vendor upscaler runs.
     bool temporalAAActive() const;
     /// The HDR scene at the output size for post-processing passes (DOF,
     /// bloom, grading, composite): PostColor while upscaling(), else SceneColor.
@@ -402,6 +409,12 @@ public:
     TextureId outputDepth() const { return m_upscaling ? m_postDepth : m_sceneDepth; }
     /// The DLSS wrapper (Dlss::status() says whether it's usable and why not).
     Dlss& dlss() { return *m_dlss; }
+    /// The AMD FSR wrapper (Fsr::status() says whether it's usable and why not).
+    Fsr& fsr() { return *m_fsr; }
+    /// The Intel XeSS wrapper (Xess::status() says whether it's usable and why not).
+    Xess& xess() { return *m_xess; }
+    /// The wrapper for `upscaler` (Dlss, Fsr or Xess), or nullptr for None / Temporal.
+    VendorUpscaler* vendorUpscaler(Upscaler upscaler);
 
     /// Built-in graph textures.
     TextureId sceneColor() const { return m_sceneColor; }
@@ -527,7 +540,9 @@ private:
     FrameCapture m_capture;
     TemporalAAPass* m_taaPass = nullptr;  ///< the camera only jitters while it runs
     std::unique_ptr<Dlss> m_dlss;
-    bool m_dlssTried = false;             ///< NGX init attempted (once, on first use)
+    std::unique_ptr<Fsr> m_fsr;
+    std::unique_ptr<Xess> m_xess;
+    uint32_t m_vendorTried = 0;           ///< bit per Upscaler value: its init was attempted (once, on first use)
     ActiveUpscaler m_activeUpscaler = ActiveUpscaler::None;
     bool m_upscaling = false;
     float m_textureLodBias = 0.0f;        ///< FrameGlobals::jitter.z

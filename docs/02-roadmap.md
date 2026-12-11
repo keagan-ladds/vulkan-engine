@@ -452,8 +452,12 @@ Ordered roughly by how much they'll bite while building a game.
   to TAA), texture LOD bias. Checked on an RTX 5070 Ti (DLSS SDK 310.9.16,
   Windows / MSVC): NGX starts, the inputs are accepted, and the jitter sign
   was fixed by comparing against native (the image moved, as is; CI has no
-  NVIDIA GPU, so this isn't tested there). Later: FSR / XeSS behind the same setting, wind in the
-  motion vectors (skinning: done), reactive mask for particles
+  NVIDIA GPU, so this isn't tested there). AMD FSR (FidelityFX API) and Intel
+  XeSS behind the same setting and `VendorUpscaler` interface
+  (`VE_FSR_SDK_DIR`, `VE_XESS_SDK_DIR`; compiled against FSR SDK 2.4.0 and
+  XeSS headers, runtimes Windows-only, evaluation not yet checked on a GPU;
+  the fallback is tested). Wind in the motion vectors: done. Later: reactive
+  mask for particles
 - [x] Temporal reprojection for fog / clouds: fewer steps per frame (clouds 40 -> 14, fog 24 -> 12) accumulated by `TemporalAccumulator` (sky by view direction, history dropped on camera jumps); `temporalClouds` / `temporal` switch it off
 - [x] Multithreaded scene gathering / command recording: draw items built and culled in chunks on the job pool; shadow views recorded in parallel into secondary command buffers (`RendererSettings::parallelRecording`). Other passes still record on the main thread (they're cheap); measure on a real GPU before going further
 - [x] Procedural fire (effects: `vfx::Fire` + `FirePass`; noise flames, coal bed, flicker for lights). Savanna: campfire and torches use it

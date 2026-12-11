@@ -60,10 +60,17 @@ void Renderer::init(Window& window, const RendererSettings& settings, bool valid
     m_settings = settings;
     m_shaderDirs = std::move(shaderDirectories);
 
-    Device::OptionalExtensions optional = Dlss::requiredExtensions(); // (nothing without the DLSS SDK)
+    // What the vendor upscalers need on the device (nothing without their SDKs / runtimes).
+    Device::OptionalExtensions optional = Dlss::requiredExtensions();
+    Device::OptionalExtensions xess = Xess::requiredExtensions(executableDirectory());
+    optional.instance.insert(optional.instance.end(), xess.instance.begin(), xess.instance.end());
+    optional.device.insert(optional.device.end(), xess.device.begin(), xess.device.end());
+    optional.beforeDeviceCreate = xess.beforeDeviceCreate;
     optional.rayTracing = m_settings.rayTracing; // off at startup: not even enabled on the device
     m_device.init(window, validation, optional);
     m_dlss = std::make_unique<Dlss>();
+    m_fsr = std::make_unique<Fsr>();
+    m_xess = std::make_unique<Xess>();
     m_samplers.init(m_device);
     m_bindless.init(m_device);
     m_swapchain.create(m_device, window.drawableSize(), m_settings.vsync);
@@ -128,6 +135,8 @@ void Renderer::shutdown()
     finishPipelineJobs(true); // (jobs use the device)
     m_device.waitIdle();
     if (m_dlss) m_dlss->shutdown();
+    if (m_fsr) m_fsr->shutdown();
+    if (m_xess) m_xess->shutdown();
 
     // Release everything that defers its destruction through the device first.
     // Freed bindless slots normally get re-pointed at the white texture; it is
@@ -951,8 +960,27 @@ VkExtent2D Renderer::renderExtent() const
 bool Renderer::temporalAAActive() const
 {
     if (!m_taaPass || !m_taaPass->enabled) return false;
-    return m_activeUpscaler == ActiveUpscaler::Temporal ||
-           (m_settings.temporalAA && m_activeUpscaler != ActiveUpscaler::Dlss);
+    return m_activeUpscaler == ActiveUpscaler::Temporal || (m_settings.temporalAA && m_activeUpscaler == ActiveUpscaler::None);
+}
+
+VendorUpscaler* Renderer::vendorUpscaler(Upscaler upscaler)
+{
+    switch (upscaler) {
+    case Upscaler::Dlss: return m_dlss.get();
+    case Upscaler::Fsr: return m_fsr.get();
+    case Upscaler::Xess: return m_xess.get();
+    default: return nullptr;
+    }
+}
+
+VendorUpscaler* Renderer::activeVendorUpscaler()
+{
+    switch (m_activeUpscaler) {
+    case ActiveUpscaler::Dlss: return m_dlss.get();
+    case ActiveUpscaler::Fsr: return m_fsr.get();
+    case ActiveUpscaler::Xess: return m_xess.get();
+    default: return nullptr;
+    }
 }
 
 bool Renderer::render(Scene& scene, const Time& time)
@@ -1076,21 +1104,25 @@ void Renderer::updateUpscaling(bool photo)
     if (!photo && m_settings.upscaler == Upscaler::Temporal) {
         mode = ActiveUpscaler::Temporal;
         render = scaled(m_settings.renderScale);
-    } else if (!photo && m_settings.upscaler == Upscaler::Dlss) {
-        if (!m_dlssTried) { // NGX starts on first use
-            m_dlssTried = true;
-            if (!m_dlss->init(m_device, m_settings.dlssProjectId, executableDirectory()))
-                log::warn("Renderer: {}; upscaling with temporal AA instead", m_dlss->status());
+    } else if (VendorUpscaler* vendor = photo ? nullptr : vendorUpscaler(m_settings.upscaler)) {
+        const uint32_t bit = 1u << uint32_t(m_settings.upscaler);
+        if (!(m_vendorTried & bit)) { // vendor runtimes start on first use
+            m_vendorTried |= bit;
+            if (!vendor->init(m_device, m_settings, executableDirectory()))
+                log::warn("Renderer: {}; upscaling with temporal AA instead", vendor->status());
         }
-        if (m_dlss->available()) {
-            mode = ActiveUpscaler::Dlss;
-            render = m_dlss->renderExtent(out, m_settings.dlssQuality);
+        if (vendor->available()) {
+            mode = m_settings.upscaler == Upscaler::Dlss  ? ActiveUpscaler::Dlss
+                   : m_settings.upscaler == Upscaler::Fsr ? ActiveUpscaler::Fsr
+                                                          : ActiveUpscaler::Xess;
+            render = vendor->renderExtent(out, m_settings.upscaleQuality);
         } else {
             mode = ActiveUpscaler::Temporal;
-            render = scaled(Dlss::defaultScale(m_settings.dlssQuality));
+            render = scaled(VendorUpscaler::defaultScale(m_settings.upscaleQuality));
         }
     }
-    const bool upscaling = mode == ActiveUpscaler::Dlss || render.width != out.width || render.height != out.height;
+    const bool vendorMode = mode == ActiveUpscaler::Dlss || mode == ActiveUpscaler::Fsr || mode == ActiveUpscaler::Xess;
+    const bool upscaling = vendorMode || render.width != out.width || render.height != out.height;
     if (upscaling && m_postColor == kNoTexture) {
         m_postColor = m_graph->createTexture("PostColor", {.format = kSceneColorFormat, .outputSized = true, .storage = true});
         m_postDepth = m_graph->createTexture("PostDepth", {.format = kDepthFormat, .outputSized = true,
@@ -1124,7 +1156,7 @@ void Renderer::updateJitter(bool photo)
     m_jitter = glm::vec2(0.0f);
     if (const uint32_t sample = photo ? m_capture.photoSample() : 0; sample > 0) { // 0 = photo warm-up
         m_jitter = glm::vec2(halton(sample, 2), halton(sample, 3)) - 0.5f;
-    } else if (temporalAAActive() || m_activeUpscaler == ActiveUpscaler::Dlss) { // no jitter without the resolve
+    } else if (temporalAAActive() || m_activeUpscaler >= ActiveUpscaler::Dlss) { // no jitter without the resolve (TAA or a vendor upscaler)
         const VkExtent2D out = outputExtent(), render = renderExtent();
         const float ratio = float(out.width) / float(std::max(1u, render.width));
         const uint32_t phases = std::clamp(uint32_t(std::lround(8.0f * ratio * ratio)), 8u, 128u);

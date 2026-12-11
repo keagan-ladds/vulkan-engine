@@ -73,6 +73,13 @@ struct DeviceOptionalExtensions {
     /// Enable hardware ray tracing when the GPU has it (false: never, as with
     /// VE_RAY_TRACING=0). RendererSettings::rayTracing at startup sets it.
     bool rayTracing = true;
+    /// Called once the GPU is picked, just before the device is created (Intel
+    /// XeSS asks its SDK here): may add device extension names (enabled when
+    /// available) and patch the feature chain `*features` (a
+    /// VkPhysicalDeviceFeatures2 with the engine's 1.1-1.3 feature structs
+    /// chained) or chain more feature structs onto it. Empty = nothing.
+    std::function<void(VkInstance instance, VkPhysicalDevice gpu, std::vector<std::string>& deviceExtensions, void** features)>
+        beforeDeviceCreate;
 };
 
 /// The Vulkan instance, physical / logical device, queue and memory

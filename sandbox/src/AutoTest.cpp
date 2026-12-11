@@ -1281,7 +1281,7 @@ void AutoTest::update(float dt)
         // axis); without an RTX GPU / the SDK, temporal AA upscales instead.
         m_savedRenderer = renderer().settings();
         renderer().settings().upscaler = ve::Upscaler::Dlss;
-        renderer().settings().dlssQuality = ve::DlssQuality::Performance;
+        renderer().settings().upscaleQuality = ve::UpscaleQuality::Performance;
         m_t = 0.0f;
         ++m_step;
     } else if (m_step == 10 && m_t > 2.0f) {
@@ -1304,7 +1304,7 @@ void AutoTest::update(float dt)
             ", scene / post textures sized " + (sizes ? "ok" : "NO") + ", post-processing reads PostColor " +
             (r.upscaling() && r.postColor() == g.texture("PostColor") ? "yes" : "NO"));
         r.settings().upscaler = m_savedRenderer.upscaler;
-        r.settings().dlssQuality = m_savedRenderer.dlssQuality;
+        r.settings().upscaleQuality = m_savedRenderer.upscaleQuality;
         m_t = 0.0f;
         ++m_step;
     } else if (m_step == 11 && m_t > 0.3f) {

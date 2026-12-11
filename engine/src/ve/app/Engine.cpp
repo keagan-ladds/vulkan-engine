@@ -226,20 +226,26 @@ Engine::Engine(const EngineConfig& config) : m_config(config)
     }
     if (const char* a = std::getenv("VE_ASYNC_PIPELINES"); a && *a) rs.asyncPipelines = a[0] != '0';
     if (const char* t = std::getenv("VE_RAY_TRACING"); t && *t) rs.rayTracing = t[0] != '0';
-    // Upscaling: VE_UPSCALER=none|temporal|dlss, VE_RENDER_SCALE=0.33..1 (Temporal),
-    // VE_DLSS_QUALITY=dlaa|quality|balanced|performance|ultra.
+    // Upscaling: VE_UPSCALER=none|temporal|dlss|fsr|xess, VE_RENDER_SCALE=0.33..1 (Temporal),
+    // VE_UPSCALE_QUALITY (or VE_DLSS_QUALITY)=native|dlaa|quality|balanced|performance|ultra.
     if (const char* u = std::getenv("VE_UPSCALER"); u && *u) {
         const std::string v = u;
-        rs.upscaler = v == "temporal" ? Upscaler::Temporal : v == "dlss" ? Upscaler::Dlss : Upscaler::None;
+        rs.upscaler = v == "temporal" ? Upscaler::Temporal
+                      : v == "dlss"   ? Upscaler::Dlss
+                      : v == "fsr"    ? Upscaler::Fsr
+                      : v == "xess"   ? Upscaler::Xess
+                                      : Upscaler::None;
     }
     if (const char* sc = std::getenv("VE_RENDER_SCALE"); sc && *sc) rs.renderScale = std::strtof(sc, nullptr);
-    if (const char* q = std::getenv("VE_DLSS_QUALITY"); q && *q) {
+    const char* q = std::getenv("VE_UPSCALE_QUALITY");
+    if (!q || !*q) q = std::getenv("VE_DLSS_QUALITY");
+    if (q && *q) {
         const std::string v = q;
-        rs.dlssQuality = v == "dlaa"          ? DlssQuality::Dlaa
-                         : v == "balanced"    ? DlssQuality::Balanced
-                         : v == "performance" ? DlssQuality::Performance
-                         : v == "ultra"       ? DlssQuality::UltraPerformance
-                                              : DlssQuality::Quality;
+        rs.upscaleQuality = v == "dlaa" || v == "native" ? UpscaleQuality::Native
+                            : v == "balanced"            ? UpscaleQuality::Balanced
+                            : v == "performance"         ? UpscaleQuality::Performance
+                            : v == "ultra"               ? UpscaleQuality::UltraPerformance
+                                                         : UpscaleQuality::Quality;
     }
     // VE_FIXED_DT=0.016667: every frame advances time by this much, however long it
     // took (headless tests on slow software rendering see real-time motion per frame).

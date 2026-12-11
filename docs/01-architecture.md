@@ -301,8 +301,9 @@ frame's time (`veWindOffsetAt`), alpha-tested so leaf cards move only where
 there's a leaf (`InstanceSystem::drawWith` reuses the camera's culling).
 Moving items that also sway keep their object motion without the sway.
 
-**Upscaling** (`RendererSettings::upscaler`: `None`, `Temporal`, `Dlss`;
-env `VE_UPSCALER`, `VE_RENDER_SCALE`, `VE_DLSS_QUALITY`; F1 > Upscaling;
+**Upscaling** (`RendererSettings::upscaler`: `None`, `Temporal`, `Dlss`,
+`Fsr`, `Xess`; env `VE_UPSCALER`, `VE_RENDER_SCALE`, `VE_UPSCALE_QUALITY`;
+F1 > Upscaling;
 Savanna's Settings > Upscaling). The scene can render smaller than the output
 and be upscaled before post-processing, so bloom, DOF, grading, the composite
 and the UI stay at full resolution. The graph has two sizes:
@@ -317,8 +318,8 @@ resizes the graph when it changes; photos never upscale.
   the history counts for more. More jitter positions while upscaling
   (8 × scale², up to 128).
 - *Dlss*: NVIDIA DLSS Super Resolution through NGX (`ve/render/Dlss.hpp`), at
-  the quality mode's size (`dlssQuality`: DLAA, Quality, Balanced,
-  Performance, Ultra Performance; NGX's optimal size), with an optional
+  the quality mode's size (`upscaleQuality`: Native (DLAA), Quality,
+  Balanced, Performance, Ultra Performance; NGX's optimal size), with an optional
   preset (`dlssPreset`, J..M). `UpscalePass` fills a motion vector for every
   pixel (`dlss_motion.frag`: VelocityPass's where something moved, else the
   camera's from depth) and DLSS reads the jittered HDR scene, reversed-Z
@@ -329,6 +330,24 @@ resizes the graph when it changes; photos never upscale.
   starts on first use, and anywhere it can't (no SDK, other GPU, old driver,
   missing library) the renderer logs why (`Dlss::status()`) and upscales
   with TAA at the same scale.
+- *Fsr* / *Xess*: AMD FSR (FidelityFX API, `ve/render/Fsr.hpp`) and Intel
+  XeSS (`ve/render/Xess.hpp`) take the same inputs as DLSS and the same
+  `upscaleQuality` (Native is FSR's / XeSS's native AA mode);
+  `upscaleSharpness` (0..1) is FSR's sharpening. All three derive from
+  `VendorUpscaler` (`ve/render/VendorUpscaler.hpp`: `init`, `renderExtent`,
+  `evaluate`, `status`), so `UpscalePass` drives whichever is active
+  (`Renderer::activeVendorUpscaler()`). Each compiles in only with its SDK
+  (`-DVE_FSR_SDK_DIR=<AMD FSR SDK 2.x or FidelityFX SDK 1.1>`,
+  `-DVE_XESS_SDK_DIR=<Intel XeSS SDK>`) and loads its runtime library at run
+  time from next to the game (`amd_fidelityfx_loader_vk.dll` /
+  `amd_fidelityfx_vk.dll`, `libxess.dll`; both are Windows-only today);
+  XeSS also asks for its Vulkan instance and device extensions and features
+  before the device is created (`Xess::requiredExtensions`,
+  `DeviceOptionalExtensions::beforeDeviceCreate`). Without them, the same
+  TAA fallback at the mode's scale applies. The motion is scaled to pixels
+  (`motionVectorScale` / velocity scale = render size); if an SDK reads
+  jitter the other way round than DLSS, F1 > Upscaling > "Flip jitter X/Y"
+  (`UpscalePass::jitterSign`) shows it.
 
 While upscaling, post-processing reads `Renderer::postColor()` (PostColor,
 output-sized; SceneColor otherwise): a `FullscreenPass` input or output named

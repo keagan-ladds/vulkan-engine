@@ -543,7 +543,7 @@ void VelocityPass::setup(RenderGraph& g)
 
 void VelocityPass::declare(PassBuilder& b)
 {
-    m_active = renderer().temporalAAActive() || renderer().activeUpscaler() == Renderer::ActiveUpscaler::Dlss;
+    m_active = renderer().temporalAAActive() || renderer().activeVendorUpscaler() != nullptr;
     if (!m_active) return;
     b.use(m_velocity, Access::ColorAttachment);
     b.use(renderer().sceneDepth(), Access::Sampled); // velocity.frag keeps only the visible surface
@@ -721,7 +721,7 @@ void ngxInputBarrier(VkCommandBuffer cmd, const GraphTexture& t, bool toNgx)
                          VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 }
 
-Dlss::ImageRef imageRef(const GraphTexture& t)
+UpscaleImage imageRef(const GraphTexture& t)
 {
     return {t.image.handle, t.image.view, t.desc.format, t.extent,
             VkImageAspectFlags(vk::isDepthFormat(t.desc.format) ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT)};
@@ -754,11 +754,11 @@ void UpscalePass::prepare(FrameData&)
 {
     Renderer& r = renderer();
     if (!r.upscaling()) m_mode = Mode::Off;
-    else if (r.activeUpscaler() == Renderer::ActiveUpscaler::Dlss) m_mode = Mode::Dlss;
+    else if (r.activeVendorUpscaler()) m_mode = Mode::Vendor;
     else if (r.temporalAAActive()) m_mode = Mode::DepthOnly; // TAA wrote PostColor
     else m_mode = Mode::Blit;
-    if (m_mode == Mode::Dlss && m_motion == kNoTexture)
-        m_motion = graph().createTexture("DlssMotion", {.format = VK_FORMAT_R16G16_SFLOAT, .sampler = SamplerType::NearestClamp});
+    if (m_mode == Mode::Vendor && m_motion == kNoTexture)
+        m_motion = graph().createTexture("UpscaleMotion", {.format = VK_FORMAT_R16G16_SFLOAT, .sampler = SamplerType::NearestClamp});
 }
 
 void UpscalePass::declare(PassBuilder& b)
@@ -770,7 +770,7 @@ void UpscalePass::declare(PassBuilder& b)
     if (m_mode == Mode::Blit) {
         b.use(r.sceneColor(), Access::TransferSrc);
         b.use(r.postColor(), Access::TransferDst);
-    } else if (m_mode == Mode::Dlss) {
+    } else if (m_mode == Mode::Vendor) {
         b.use(r.sceneColor(), Access::Sampled);
         if (auto* v = graph().findPass<VelocityPass>(); v && v->enabled) b.use(v->velocity(), Access::Sampled);
         b.use(m_motion, Access::ColorAttachment);
@@ -814,7 +814,8 @@ void UpscalePass::execute(RenderContext& ctx)
         blit(ctx);
         return;
     }
-    if (m_mode != Mode::Dlss) return;
+    if (m_mode != Mode::Vendor) return;
+    VendorUpscaler* vendor = r.activeVendorUpscaler();
 
     // 1. Motion for every pixel: VelocityPass's where something moved, else the camera's.
     const auto* vel = g.findPass<VelocityPass>();
@@ -822,14 +823,14 @@ void UpscalePass::execute(RenderContext& ctx)
                    MotionPush{depthIndex, vel && vel->enabled ? g.sampled(vel->velocity()) : ~0u});
     g.transition(ctx.cmd, m_motion, Access::Sampled);
 
-    // 2. DLSS: inputs in SHADER_READ_ONLY_OPTIMAL, output in GENERAL.
+    // 2. The vendor upscaler: inputs in SHADER_READ_ONLY_OPTIMAL, output in GENERAL.
     const GraphTexture& color = g.get(r.sceneColor());
     const GraphTexture& sceneDepth = g.get(r.sceneDepth());
     const GraphTexture& motion = g.get(m_motion);
     const GraphTexture& out = g.get(r.postColor());
     for (const GraphTexture* t : {&color, &sceneDepth, &motion}) ngxInputBarrier(ctx.cmd, *t, true);
     const FrameData& f = *ctx.frame;
-    Dlss::Inputs in;
+    UpscaleInputs in;
     in.color = imageRef(color);
     in.depth = imageRef(sceneDepth);
     in.motion = imageRef(motion);
@@ -837,14 +838,22 @@ void UpscalePass::execute(RenderContext& ctx)
     // DLSS wants FrameGlobals::jitter (how far the image moved, in UV) in
     // render pixels, as is. Measured on an RTX GPU: negating either axis puts
     // each frame's samples in the wrong place (thin lines break up and double,
-    // and the image drifts 2-3x further from native).
-    in.jitter = glm::vec2(f.globals.jitter) * glm::vec2(f.globals.screenSize);
-    in.reset = f.frameNumber != m_lastDlssFrame + 1;
-    in.quality = r.settings().dlssQuality;
+    // and the image drifts 2-3x further from native). FSR and XeSS document
+    // the same convention (the image's shift in pixels, x right, y down);
+    // jitterSign flips an axis should a runtime disagree.
+    in.jitter = glm::vec2(f.globals.jitter) * glm::vec2(f.globals.screenSize) * jitterSign;
+    in.reset = f.frameNumber != m_lastVendorFrame + 1 || vendor != m_lastVendor;
+    in.quality = r.settings().upscaleQuality;
     in.preset = r.settings().dlssPreset;
-    const bool ok = r.dlss().evaluate(ctx.cmd, in);
+    in.sharpness = r.settings().upscaleSharpness;
+    in.frameTimeMs = std::max(0.1f, f.deltaTime * 1000.0f);
+    in.cameraNear = f.camera.nearPlane;
+    in.cameraFar = f.camera.farPlane;
+    in.fovY = f.camera.fovY;
+    const bool ok = vendor->evaluate(ctx.cmd, in);
     for (const GraphTexture* t : {&color, &sceneDepth, &motion}) ngxInputBarrier(ctx.cmd, *t, false);
-    m_lastDlssFrame = f.frameNumber;
+    m_lastVendorFrame = f.frameNumber;
+    m_lastVendor = vendor;
     if (!ok) blit(ctx); // something to look at rather than garbage
 }
 
@@ -853,19 +862,26 @@ void UpscalePass::onGui()
     Renderer& r = renderer();
     RendererSettings& s = r.settings();
     int upscaler = int(s.upscaler);
-    if (ImGui::Combo("Upscaler", &upscaler, "None (native)\0Temporal (TAA)\0DLSS\0")) s.upscaler = Upscaler(upscaler);
+    if (ImGui::Combo("Upscaler", &upscaler, "None (native)\0Temporal (TAA)\0DLSS\0FSR\0XeSS\0")) s.upscaler = Upscaler(upscaler);
     if (s.upscaler == Upscaler::Temporal) ImGui::SliderFloat("Render scale", &s.renderScale, 0.33f, 1.0f, "%.2f");
-    if (s.upscaler == Upscaler::Dlss) {
-        int q = int(s.dlssQuality);
-        if (ImGui::Combo("DLSS mode", &q, "DLAA\0Quality\0Balanced\0Performance\0Ultra Performance\0"))
-            s.dlssQuality = DlssQuality(q);
-        static const char* kPresets[] = {"Default", "J", "K", "L", "M"};
-        int preset = s.dlssPreset >= 10 && s.dlssPreset <= 13 ? int(s.dlssPreset) - 9 : 0;
-        if (ImGui::Combo("DLSS preset", &preset, kPresets, IM_ARRAYSIZE(kPresets))) s.dlssPreset = preset == 0 ? 0u : uint32_t(preset + 9);
-        ImGui::TextDisabled("%s", r.dlss().status().c_str());
+    if (VendorUpscaler* vendor = r.vendorUpscaler(s.upscaler)) {
+        int q = int(s.upscaleQuality);
+        if (ImGui::Combo("Mode", &q, "Native AA\0Quality\0Balanced\0Performance\0Ultra Performance\0"))
+            s.upscaleQuality = UpscaleQuality(q);
+        if (s.upscaler == Upscaler::Dlss) {
+            static const char* kPresets[] = {"Default", "J", "K", "L", "M"};
+            int preset = s.dlssPreset >= 10 && s.dlssPreset <= 13 ? int(s.dlssPreset) - 9 : 0;
+            if (ImGui::Combo("DLSS preset", &preset, kPresets, IM_ARRAYSIZE(kPresets))) s.dlssPreset = preset == 0 ? 0u : uint32_t(preset + 9);
+        }
+        if (s.upscaler == Upscaler::Fsr) ImGui::SliderFloat("Sharpness", &s.upscaleSharpness, 0.0f, 1.0f, "%.2f");
+        ImGui::TextDisabled("%s", vendor->status().c_str());
+        bool flipX = jitterSign.x < 0.0f, flipY = jitterSign.y < 0.0f;
+        if (ImGui::Checkbox("Flip jitter X", &flipX)) jitterSign.x = flipX ? -1.0f : 1.0f;
+        ImGui::SameLine();
+        if (ImGui::Checkbox("Flip jitter Y", &flipY)) jitterSign.y = flipY ? -1.0f : 1.0f;
     }
     const VkExtent2D in = r.renderExtent(), out = r.outputExtent();
-    static const char* kActive[] = {"none", "temporal AA", "DLSS"};
+    static const char* kActive[] = {"none", "temporal AA", "DLSS", "FSR", "XeSS"};
     ImGui::Text("Scene %ux%u -> output %ux%u (%s)", in.width, in.height, out.width, out.height,
                 kActive[int(r.activeUpscaler())]);
 }

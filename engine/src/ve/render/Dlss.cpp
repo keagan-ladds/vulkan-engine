@@ -28,7 +28,7 @@ struct Dlss::State {
     NVSDK_NGX_Handle* feature = nullptr;
     // What the current feature was created for.
     VkExtent2D render{}, output{};
-    DlssQuality quality = DlssQuality::Quality;
+    UpscaleQuality quality = UpscaleQuality::Quality;
     uint32_t preset = ~0u;
     bool failedOnce = false;
 #endif
@@ -50,16 +50,9 @@ bool Dlss::compiledIn()
 #endif
 }
 
-float Dlss::defaultScale(DlssQuality quality)
+bool Dlss::init(Device& device, const RendererSettings& settings, const std::filesystem::path& libraryDir)
 {
-    switch (quality) {
-    case DlssQuality::Dlaa: return 1.0f;
-    case DlssQuality::Quality: return 0.667f;
-    case DlssQuality::Balanced: return 0.58f;
-    case DlssQuality::Performance: return 0.5f;
-    case DlssQuality::UltraPerformance: return 0.333f;
-    }
-    return 1.0f;
+    return init(device, settings.dlssProjectId, libraryDir);
 }
 
 bool Dlss::available() const
@@ -87,14 +80,12 @@ bool Dlss::init(Device&, const std::string&, const std::filesystem::path&)
 
 void Dlss::shutdown() {}
 
-VkExtent2D Dlss::renderExtent(VkExtent2D output, DlssQuality quality) const
+VkExtent2D Dlss::renderExtent(VkExtent2D output, UpscaleQuality quality) const
 {
-    const float s = defaultScale(quality);
-    return {std::max(1u, uint32_t(std::lround(float(output.width) * s))),
-            std::max(1u, uint32_t(std::lround(float(output.height) * s)))};
+    return scaledExtent(output, quality);
 }
 
-bool Dlss::evaluate(VkCommandBuffer, const Inputs&)
+bool Dlss::evaluate(VkCommandBuffer, const UpscaleInputs&)
 {
     return false;
 }
@@ -107,14 +98,14 @@ namespace {
 // RendererSettings::dlssProjectId).
 constexpr const char* kEngineProjectId = "6f3a2c1e-8b54-4d0e-9a7c-2b1e5f9d4c30";
 
-NVSDK_NGX_PerfQuality_Value perfQuality(DlssQuality q)
+NVSDK_NGX_PerfQuality_Value perfQuality(UpscaleQuality q)
 {
     switch (q) {
-    case DlssQuality::Dlaa: return NVSDK_NGX_PerfQuality_Value_DLAA;
-    case DlssQuality::Quality: return NVSDK_NGX_PerfQuality_Value_MaxQuality;
-    case DlssQuality::Balanced: return NVSDK_NGX_PerfQuality_Value_Balanced;
-    case DlssQuality::Performance: return NVSDK_NGX_PerfQuality_Value_MaxPerf;
-    case DlssQuality::UltraPerformance: return NVSDK_NGX_PerfQuality_Value_UltraPerformance;
+    case UpscaleQuality::Native: return NVSDK_NGX_PerfQuality_Value_DLAA;
+    case UpscaleQuality::Quality: return NVSDK_NGX_PerfQuality_Value_MaxQuality;
+    case UpscaleQuality::Balanced: return NVSDK_NGX_PerfQuality_Value_Balanced;
+    case UpscaleQuality::Performance: return NVSDK_NGX_PerfQuality_Value_MaxPerf;
+    case UpscaleQuality::UltraPerformance: return NVSDK_NGX_PerfQuality_Value_UltraPerformance;
     }
     return NVSDK_NGX_PerfQuality_Value_MaxQuality;
 }
@@ -126,7 +117,7 @@ void NVSDK_CONV ngxLog(const char* message, NVSDK_NGX_Logging_Level, NVSDK_NGX_F
     if (!line.empty()) log::info("NGX: {}", line);
 }
 
-NVSDK_NGX_Resource_VK resource(const Dlss::ImageRef& img, bool readWrite)
+NVSDK_NGX_Resource_VK resource(const UpscaleImage& img, bool readWrite)
 {
     const VkImageSubresourceRange range{img.aspect, 0, 1, 0, 1};
     return NVSDK_NGX_Create_ImageView_Resource_VK(img.view, img.image, range, img.format, img.extent.width,
@@ -218,7 +209,7 @@ void Dlss::shutdown()
     m->available = false;
 }
 
-VkExtent2D Dlss::renderExtent(VkExtent2D output, DlssQuality quality) const
+VkExtent2D Dlss::renderExtent(VkExtent2D output, UpscaleQuality quality) const
 {
     if (m->available) {
         unsigned int w = 0, h = 0, maxW = 0, maxH = 0, minW = 0, minH = 0;
@@ -228,12 +219,10 @@ VkExtent2D Dlss::renderExtent(VkExtent2D output, DlssQuality quality) const
             w > 0 && h > 0)
             return {w, h};
     }
-    const float s = defaultScale(quality);
-    return {std::max(1u, uint32_t(std::lround(float(output.width) * s))),
-            std::max(1u, uint32_t(std::lround(float(output.height) * s)))};
+    return scaledExtent(output, quality);
 }
 
-bool Dlss::evaluate(VkCommandBuffer cmd, const Inputs& in)
+bool Dlss::evaluate(VkCommandBuffer cmd, const UpscaleInputs& in)
 {
     if (!m->available) return false;
     const VkExtent2D render = in.color.extent, output = in.output.extent;

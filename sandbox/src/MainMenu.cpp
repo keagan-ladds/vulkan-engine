@@ -398,9 +398,10 @@ void MainMenu::buildSettings(ui::Element& content)
     toggle("Temporal anti-aliasing", &m_settings.taa);
     toggle("Backlit leaves", &m_settings.backlit);
     {
-        // Upscaling: the scene rendered smaller, then upscaled (DLSS falls back
-        // to temporal AA without an RTX GPU).
-        static const char* kModes[] = {"Off", "Temporal 75%", "DLSS Quality", "DLSS Balanced", "DLSS Performance"};
+        // Upscaling: the scene rendered smaller, then upscaled (DLSS / FSR / XeSS
+        // fall back to temporal AA where their runtime or GPU support is missing).
+        static const char* kModes[] = {"Off", "Temporal 75%", "DLSS Quality", "DLSS Balanced", "DLSS Performance",
+                                       "FSR Quality", "XeSS Quality"};
         constexpr int kCount = int(std::size(kModes));
         m_settings.upscaling = std::clamp(m_settings.upscaling, 0, kCount - 1);
         auto& row = list.add<ui::Element>("Upscaling");
@@ -578,9 +579,13 @@ void MainMenu::applySettings()
     if (!ve::env::get("VE_UPSCALER")) {
         ve::RendererSettings& rs = renderer().settings();
         const int u = m_settings.upscaling;
-        rs.upscaler = u == 0 ? ve::Upscaler::None : u == 1 ? ve::Upscaler::Temporal : ve::Upscaler::Dlss;
+        rs.upscaler = u == 0   ? ve::Upscaler::None
+                      : u == 1 ? ve::Upscaler::Temporal
+                      : u == 5 ? ve::Upscaler::Fsr
+                      : u == 6 ? ve::Upscaler::Xess
+                               : ve::Upscaler::Dlss;
         rs.renderScale = 0.75f;
-        rs.dlssQuality = u == 4 ? ve::DlssQuality::Performance : u == 3 ? ve::DlssQuality::Balanced : ve::DlssQuality::Quality;
+        rs.upscaleQuality = u == 4 ? ve::UpscaleQuality::Performance : u == 3 ? ve::UpscaleQuality::Balanced : ve::UpscaleQuality::Quality;
     }
     if (const auto backlit = ve::env::get("SAVANNA_BACKLIT")) // tests: 0 / 1
         renderer().settings().translucency = (*backlit)[0] != '0';
