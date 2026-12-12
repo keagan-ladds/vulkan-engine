@@ -39,6 +39,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace ve {
@@ -99,11 +100,22 @@ public:
     std::shared_ptr<Texture> loadTexture(const std::filesystem::path& path);
     /// The settings loadTexture uses for an image (defaults if it can't be found).
     TextureSettings textureSettings(const std::filesystem::path& path);
+    /// Loads an already-loaded image again with its current settings (after
+    /// its .texture file changed) and swaps the result into the existing
+    /// Texture (Texture::swapContents), so materials using it show the change
+    /// at once. False if it isn't loaded or can't be read (logged).
+    bool reloadTexture(const std::filesystem::path& path);
+    /// Whether loadTexture has loaded this image (and still caches it).
+    bool textureLoaded(const std::filesystem::path& path);
     /// glTF 2.0 (.gltf with external/embedded buffers, or .glb): its cooked
     /// copy (.vemodel, ModelCook.hpp) when current, else the file itself,
     /// cooking it on the way (generated LODs / impostors from its `.model`
     /// settings included). One Model per file.
     std::shared_ptr<Model> loadModel(const std::filesystem::path& path);
+    /// Drops a model from the cache: the next loadModel reads (and if needed
+    /// cooks) it again, e.g. after its .model settings changed. Objects using
+    /// the old Model keep it until they load again.
+    void forgetModel(const std::filesystem::path& path);
     /// WAV/MP3/FLAC/OGG. stream = decode while playing (long music) instead of up front.
     std::shared_ptr<AudioClip> loadAudio(const std::filesystem::path& path, bool stream = false);
     /// A *.material file (MaterialAsset.hpp): one shared StandardMaterial per
@@ -158,6 +170,7 @@ public:
 
 private:
     const std::filesystem::path& resolveCached(const std::filesystem::path& path); ///< resolve(), remembered
+    std::string cacheKey(const std::filesystem::path& path); ///< the texture / model cache key loadTexture / loadModel use ("" = not found)
     Renderer* m_renderer = nullptr;
     std::unordered_map<std::string, std::filesystem::path> m_resolved; ///< requested -> resolved
     std::vector<std::filesystem::path> m_searchPaths;
@@ -190,6 +203,7 @@ private:
         std::shared_ptr<CookJobResult> result;
     };
     std::unordered_map<std::string, CookJob> m_cookJobs; ///< by asset name
+    std::unordered_set<std::string> m_reloadAfterCook;   ///< textures reloadTexture()d from their source while cooking (asset names)
     bool m_warnedNoBC = false;
 };
 
@@ -202,8 +216,10 @@ ImagePixels loadImagePixels(const std::filesystem::path& file);
 /// @param alphaCutoff mips keep the share of texels with alpha >= this
 ///        (TextureSettings::alphaCutoff): -1 = auto (colour images with cut-out
 ///        alpha: 0.5), 0 = off. Such mips are built on the CPU.
+/// @param maxSize halve the image (8-bit images) until neither side exceeds
+///        this many pixels, like a cook with TextureSettings::maxSize; 0 = keep
 std::shared_ptr<Texture> loadTextureFile(Renderer& renderer, const std::filesystem::path& file, bool srgb,
-                                         bool mipmaps, SamplerType sampler, float alphaCutoff = -1.0f);
+                                         bool mipmaps, SamplerType sampler, float alphaCutoff = -1.0f, uint32_t maxSize = 0);
 /// An encoded image (PNG, JPEG...) in memory as a texture; parameters as loadTextureFile.
 /// @param name shown in logs and debuggers
 std::shared_ptr<Texture> loadTextureMemory(Renderer& renderer, const void* data, size_t size, bool srgb,

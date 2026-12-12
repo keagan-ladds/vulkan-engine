@@ -56,12 +56,14 @@ void Editor::init(Engine& engine)
 {
     m_engine = &engine;
     m_picking = &engine.renderer().graph().addPass<PickingPass>();
+    m_thumbnails = std::make_unique<AssetThumbnails>(engine);
 }
 
 void Editor::shutdown()
 {
     m_camera.reset();
     m_picking = nullptr;
+    m_thumbnails.reset();
 }
 
 void Editor::setMode(Mode mode)
@@ -223,54 +225,38 @@ void Editor::onGui()
     // Terrain brushing stays live (each stroke is local and cheap).
     m_engine->setInteractiveEdit(m_gizmo.active() || m_splineDragging || ImGui::IsAnyItemActive());
     drawAssetEditor();
-    drawNewAssetPopup();
 
     if (m_openSaveAs) {
-        ImGui::OpenPopup("Save scene as");
         m_openSaveAs = false;
+        pickSavePath("Save scene as", ".json", m_saveAsBuffer, [this](const std::string& path) {
+            std::snprintf(m_saveAsBuffer, sizeof(m_saveAsBuffer), "%s", path.c_str());
+            saveScene(path);
+        });
     }
     if (m_openSavePrefab) {
-        ImGui::OpenPopup("Save as prefab");
         m_openSavePrefab = false;
-    }
-    if (ImGui::BeginPopupModal("Save as prefab", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-        ImGui::TextUnformatted("Prefab path (relative to the assets folder):");
-        ImGui::SetNextItemWidth(360.0f);
-        const bool enter = ImGui::InputText("##prefab", m_prefabBuffer, sizeof(m_prefabBuffer), ImGuiInputTextFlags_EnterReturnsTrue);
-        if (ImGui::Button("Save") || enter) {
-            if (GameObject* sel = selected()) {
-                const bool ok = prefab::save(*sel, m_prefabBuffer);
-                // The object becomes an instance of it (its parts matched to the file's).
-                if (ok && sel->persistent && !sel->getComponent<PrefabInstance>()) {
-                    ObjectState before = snapshot(sel->id());
-                    auto& link = sel->addComponent<PrefabInstance>();
-                    link.persistent = true;
-                    link.prefab = m_prefabBuffer;
-                    prefab::adoptParts(*sel);
-                    pushUndo({"Save as prefab", {before}, {snapshot(sel->id())}});
-                }
-                m_status = ok ? std::string("Saved prefab ") + m_prefabBuffer : "Prefab: can't write the file";
-                m_statusTime = 3.0f;
-                m_assetCacheAge = 1e9f; // list it in Create > Prefab
+        pickSavePath("Save as prefab", ".prefab", m_prefabBuffer, [this](const std::string& path) {
+            GameObject* sel = selected();
+            if (!sel) return;
+            const bool ok = prefab::save(*sel, path);
+            // The object becomes an instance of it (its parts matched to the file's).
+            if (ok && sel->persistent && !sel->getComponent<PrefabInstance>()) {
+                ObjectState before = snapshot(sel->id());
+                auto& link = sel->addComponent<PrefabInstance>();
+                link.persistent = true;
+                link.prefab = path;
+                prefab::adoptParts(*sel);
+                pushUndo({"Save as prefab", {before}, {snapshot(sel->id())}});
             }
-            ImGui::CloseCurrentPopup();
-        }
-        ImGui::SameLine();
-        if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
-        ImGui::EndPopup();
+            m_status = ok ? "Saved prefab " + path : "Prefab: can't write the file";
+            m_statusTime = 3.0f;
+            m_assetCacheAge = 1e9f; // list it in Create > Prefab
+        });
     }
-    if (ImGui::BeginPopupModal("Save scene as", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-        ImGui::TextUnformatted("Path (relative to the assets folder):");
-        ImGui::SetNextItemWidth(360.0f);
-        const bool enter = ImGui::InputText("##path", m_saveAsBuffer, sizeof(m_saveAsBuffer), ImGuiInputTextFlags_EnterReturnsTrue);
-        if (ImGui::Button("Save") || enter) {
-            saveScene(m_saveAsBuffer);
-            ImGui::CloseCurrentPopup();
-        }
-        ImGui::SameLine();
-        if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
-        ImGui::EndPopup();
-    }
+    drawAssetBrowser();
+    handleAssetDrop();
+    drawAssetPicker();
+    drawSavePicker();
 }
 
 // -----------------------------------------------------------------------------
@@ -394,6 +380,11 @@ void Editor::drawMenuBar()
                 if (ImGui::MenuItem(f.c_str())) openScene(f);
             }
             if (!any) ImGui::TextDisabled("No scenes in assets/scenes/");
+            ImGui::Separator();
+            if (ImGui::MenuItem("Browse..."))
+                pickAsset("Open scene", ".json", m_scenePath, [this](const std::string& path) {
+                    if (!path.empty()) openScene(path);
+                });
             ImGui::EndMenu();
         }
         if (ImGui::MenuItem("Save", "Ctrl+S")) {
@@ -431,6 +422,7 @@ void Editor::drawMenuBar()
     if (ImGui::BeginMenu("View")) {
         ImGui::MenuItem("Show code objects", nullptr, &m_showCodeObjects);
         ImGui::MenuItem("Show icons", nullptr, &m_showIcons);
+        ImGui::MenuItem("Asset browser", nullptr, &m_browserOpen);
         ImGui::MenuItem("Engine overlay (F1)", nullptr, &m_engine->ui().debugOverlay);
         ImGui::EndMenu();
     }

@@ -77,6 +77,7 @@ Runner::Runner(std::vector<const TestInfo*> names, ve::GameObject& camera, std::
     : GameObject("Test runner"), m_queue(std::move(names)), m_camera(&camera), m_shotDir(std::move(shotDir)),
       m_interactive(m_queue.empty())
 {
+    runInEditor = true; // tests that use the editor (editor.*) keep running in Edit mode
 }
 
 void Runner::begin(const TestInfo& t)

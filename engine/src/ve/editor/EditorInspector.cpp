@@ -97,6 +97,14 @@ bool Editor::drawField(const FieldInfo& f, void* obj, GameObject* owner)
         break;
     }
     case FieldKind::String: {
+        if (!f.assetFilter.empty()) { // a path to an asset file (or a list of them): the picker
+            std::string v = f.get(obj).get<std::string>();
+            if (f.assetList ? assetListField(label, v, f.assetFilter) : assetField(label, v, f.assetFilter)) {
+                f.set(obj, v);
+                changed = true;
+            }
+            break;
+        }
         char buf[256];
         std::snprintf(buf, sizeof(buf), "%s", f.get(obj).get<std::string>().c_str());
         if (ImGui::InputText(label, buf, sizeof(buf))) { f.set(obj, std::string(buf)); changed = true; }
@@ -114,13 +122,10 @@ bool Editor::drawField(const FieldInfo& f, void* obj, GameObject* owner)
         break;
     }
     case FieldKind::Asset: {
-        const std::string cur = f.get(obj).get<std::string>();
-        if (ImGui::BeginCombo(label, cur.empty() ? "(none)" : cur.c_str())) {
-            if (ImGui::Selectable("(none)", cur.empty())) { f.set(obj, std::string()); changed = true; }
-            for (const auto& a : listAssets(f.assetFilter)) {
-                if (ImGui::Selectable(a.c_str(), a == cur)) { f.set(obj, a); changed = true; }
-            }
-            ImGui::EndCombo();
+        std::string v = f.get(obj).get<std::string>();
+        if (assetField(label, v, f.assetFilter)) {
+            f.set(obj, v);
+            changed = true;
         }
         break;
     }

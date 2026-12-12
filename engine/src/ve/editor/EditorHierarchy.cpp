@@ -179,6 +179,13 @@ void Editor::drawCreateMenu()
         }
         if (ImGui::BeginMenu("Model")) {
             const auto models = listAssets(".gltf .glb");
+            if (ImGui::MenuItem("Browse...")) {
+                const glm::vec3 p = placementPoint(*m_engine, view);
+                pickAsset("Add a model", ".gltf .glb", "", [this, p](const std::string& path) {
+                    if (!path.empty()) placeAsset(path, p);
+                });
+            }
+            ImGui::Separator();
             if (models.empty()) ImGui::TextDisabled("No .gltf/.glb files in assets/");
             for (const auto& m : models) {
                 if (ImGui::MenuItem(m.c_str())) {
@@ -191,6 +198,13 @@ void Editor::drawCreateMenu()
         }
         if (ImGui::BeginMenu("Prefab")) {
             const auto prefabs = listAssets(".prefab");
+            if (ImGui::MenuItem("Browse...")) {
+                const glm::vec3 p = placementPoint(*m_engine, view);
+                pickAsset("Add a prefab", ".prefab", "", [this, p](const std::string& path) {
+                    if (!path.empty()) placeAsset(path, p);
+                });
+            }
+            ImGui::Separator();
             if (prefabs.empty()) ImGui::TextDisabled("No .prefab files in assets/ (Edit > Save as prefab)");
             for (const auto& path : prefabs) {
                 if (!ImGui::MenuItem(path.c_str())) continue;

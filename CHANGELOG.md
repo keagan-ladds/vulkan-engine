@@ -145,6 +145,20 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **Editor asset browser and asset picker** (View > Asset browser; see
+  docs/05-editor.md). Browse folders with thumbnails, add assets to the scene
+  by double-click or drag & drop, and edit `.texture` / `.model` / `.audio`
+  cook settings. Inspector fields that name asset files now open a picker
+  (and take dropped assets) instead of a text box, and new files are named in
+  a save picker. API: `Editor::placeAsset`, `showAssetBrowser`, `browseTo`,
+  `saveTextureSettings`, `saveModelSettings`, `saveAudioSettings`,
+  `resetAssetSettings`, `pickAsset`, `pickSavePath`, `thumbnails()`
+  (`AssetThumbnails`), `ve::AssetType`; `FieldRef::assetList` for "a; b" path
+  lists (`AmbientLayer::oneShots`, `MusicMood::tracks` use it).
+- `AssetManager::reloadTexture` (reloads a texture in place: every user sees
+  the new image), `textureLoaded`, `forgetModel`; `Texture::swapContents`,
+  `Texture::sampler()`. Textures loaded from their source image now honour
+  `TextureSettings::maxSize` (as cooked ones did); `loadTextureFile` takes it.
 - **NAT punch-through and relay.** `ve_rendezvous` (a new engine tool) and
   `ve::net::Rendezvous`; `Network::Config::rendezvous` / `sessionCode`
   (`VE_RENDEZVOUS`, `VE_SESSION_CODE`), `Network::joinCode()`,

@@ -10,7 +10,7 @@ in C++ (the Unity split). Press **F2** in any game built on the engine.
 | E1 | Reflection (types describe their fields), scene files (JSON), persistent object IDs | ✅ |
 | E2 | Editor MVP: hierarchy, inspector, GPU picking, move/rotate/scale gizmo, debug shapes, Play/Stop with restore, undo/redo, save/load, editor camera | ✅ |
 | E2b | Savanna's hand-placed content moved to `sandbox/assets/scenes/savanna.json` (camp, huts + audio zones, torches, crates, reed screens, sunstones, ambience, PlayerStart) | ✅ |
-| E3 | Prefabs ✅ (Edit > Save as prefab, Create > Prefab, `PrefabInstance` link), prefab overrides + propagation ✅ (inspector: override count, Apply / Revert / Unpack; instances in blue), snap points ✅ (dragging an object with `SnapPoint`s snaps it onto others', drawn on the selection; toolbar "Snap points"); asset browser with drag & drop, multi-select planned | partly |
+| E3 | Prefabs ✅ (Edit > Save as prefab, Create > Prefab, `PrefabInstance` link), prefab overrides + propagation ✅ (inspector: override count, Apply / Revert / Unpack; instances in blue), snap points ✅ (dragging an object with `SnapPoint`s snaps it onto others', drawn on the selection; toolbar "Snap points"), asset browser ✅ (thumbnails, drag & drop into the scene and onto fields, cook settings), asset picker ✅ (every asset path field; save picker for new files); multi-select planned | partly |
 | E4 | World tools: terrain sculpt/paint ✅; foliage paint/exclusions planned | partly |
 
 ## Design
@@ -114,6 +114,57 @@ Load with `ve::SceneSerializer::load(scene, "scenes/x.json")`.
 - **Undo/redo:** per-object JSON before/after snapshots. Property edits apply
   in place; structural changes (create, delete, reparent, add/remove
   component) re-create the object.
+
+### Asset browser (View > Asset browser)
+A window docked under the scene: folders on the left, the open folder's
+assets as tiles in the middle, the selected asset's details on the right.
+- **Finding assets:** the search box searches every folder (by path); the
+  type combo shows one kind (Model, Texture, Prefab, Material, Sound, Scene…);
+  the slider sets the tile size. The list is re-scanned every 5 s, or on Refresh.
+- **Thumbnails** (`AssetThumbnails`): images are shrunk on a worker, models are
+  drawn on their own (one per frame; "Model previews" off = a badge), prefabs
+  use their menu icon. Image and model thumbnails are cached as PNGs in
+  `<cook cache>/editor-thumbnails/` and made again when the asset or its
+  settings file is newer.
+- **Adding to the scene:** double-click, "Add to scene" or the right-click
+  menu put the asset in front of the camera; dragging a tile onto the scene
+  drops it where the mouse points (on the ground). Models become a
+  `ModelInstance`, prefabs an instance, sounds an `AudioSource`, images a
+  decal (`DecalProjector`). Scenes open, and .material / .biome / .foliage /
+  .grass files open in their editor. `Editor::placeAsset(path, position)` does
+  the same from code.
+- **Cook settings:** the details panel edits the settings file next to the
+  asset:
+  - images: `<image>.texture` (type, mipmaps, compression, max size, alpha
+    mips, filter, wrap). Apply writes it and reloads the texture in place
+    (`AssetManager::reloadTexture`): everything using it updates at once,
+    from the source image (max size applied) or, once cooked, the cooked copy.
+  - models: `<model>.model` (auto LODs, impostor, a .material per glTF
+    material slot). Save writes it; "Save + cook now" also cooks it. Objects
+    placed or loaded from then on use it (`AssetManager::forgetModel`).
+  - sounds: `<sound>.audio` (compression, quality, mono, sample rate), used by
+    the next cook.
+  "Defaults" deletes the settings file. The panel also says whether the
+  cooked copy is current. Code: `Editor::saveTextureSettings` /
+  `saveModelSettings` / `saveAudioSettings` / `resetAssetSettings`.
+
+### Asset fields and the picker
+Inspector fields that hold asset paths (`FieldRef::assets(".png .jpg")`, or
+`assetList(...)` for a "a; b" list) show the path as a button with a small
+thumbnail instead of a text box:
+- click: the **asset picker**, a searchable list of the matching assets with
+  thumbnails and a preview (double-click or Enter picks; "(none)" clears);
+- drop an asset dragged from the browser (or the picker) on it to set it;
+- × clears it; right-click: show in the browser, copy / paste the path.
+List fields show one such row per path and "+ Add". The same picker adds
+biome files to a terrain, chooses plant files in biome lists and material
+files for model slots, and is behind File > Open > Browse… and Create >
+Model / Prefab > Browse…. Code: `Editor::pickAsset(title, filter, current, onPick)`.
+
+New files (Save scene as, Save as prefab, "New … file") use the **save
+picker**: the asset folders, the files of that kind in the chosen one (click
+one to replace it) and a file name; the extension is added when missing.
+`Editor::pickSavePath(title, extension, defaultPath, onPick)`.
 
 ### Splines
 **Create > Spline** makes a short spline in front of the camera and starts

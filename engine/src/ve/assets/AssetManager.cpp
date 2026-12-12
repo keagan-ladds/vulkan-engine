@@ -189,7 +189,8 @@ std::shared_ptr<Texture> AssetManager::loadTexture(const std::filesystem::path& 
     }
     if (!tex) {
         if (source.empty()) throw std::runtime_error("Asset not found: " + path.string() + " (no source image or cooked copy)");
-        tex = loadTextureFile(*m_renderer, source, settings.srgb(), settings.mipmaps, settings.sampler(), settings.alphaCutoff);
+        tex = loadTextureFile(*m_renderer, source, settings.srgb(), settings.mipmaps, settings.sampler(), settings.alphaCutoff,
+                              settings.maxSize);
         ++m_cookStats.texturesSource;
     }
     m_textures[key] = tex;
@@ -233,6 +234,7 @@ void AssetManager::queueCook(const std::string& name, CookWork work)
 
 void AssetManager::updateCooking()
 {
+    std::vector<std::string> reload;
     for (auto it = m_cookJobs.begin(); it != m_cookJobs.end();) {
         if (!it->second.handle.done()) {
             ++it;
@@ -242,6 +244,7 @@ void AssetManager::updateCooking()
         if (r.ok) {
             ++m_cookStats.cookedNow;
             log::info("Cooked {}: {} (used from the next load)", it->first, r.summary);
+            if (m_reloadAfterCook.erase(it->first)) reload.push_back(it->first);
         } else if (!it->second.handle.cancelled()) {
             ++m_cookStats.failed;
             log::warn("Cooking {} failed: {}", it->first, r.error);
@@ -249,12 +252,60 @@ void AssetManager::updateCooking()
         it = m_cookJobs.erase(it);
     }
     m_cookStats.cooking = uint32_t(m_cookJobs.size());
+    for (const std::string& asset : reload) reloadTexture(asset); // now from the cooked copy (or cooked again)
 }
 
 AssetManager::~AssetManager()
 {
     // Queued cooks never start; running ones finish on their own (they own their data).
     for (auto& [name, job] : m_cookJobs) job.handle.cancel();
+}
+
+std::string AssetManager::cacheKey(const std::filesystem::path& path)
+{
+    try {
+        return resolveCached(path).string();
+    } catch (const std::exception&) {
+        const std::string name = path.is_absolute() ? assetName(path) : path.generic_string();
+        return "cooked:" + name;
+    }
+}
+
+bool AssetManager::textureLoaded(const std::filesystem::path& path)
+{
+    return m_textures.count(cacheKey(path)) != 0;
+}
+
+bool AssetManager::reloadTexture(const std::filesystem::path& path)
+{
+    const std::string key = cacheKey(path);
+    auto it = m_textures.find(key);
+    if (it == m_textures.end()) return false;
+    std::shared_ptr<Texture> old = it->second;
+    m_textures.erase(it);
+    std::shared_ptr<Texture> fresh;
+    try {
+        fresh = loadTexture(path);
+    } catch (const std::exception& e) {
+        log::warn("Reloading {}: {}", path.generic_string(), e.what());
+    }
+    m_textures[key] = old; // the same object stays the cached one
+    // Loaded from the source while its cooked copy is made: load it again then.
+    try {
+        const std::string name = assetName(resolveCached(path));
+        if (m_cookJobs.count(name)) m_reloadAfterCook.insert(name);
+    } catch (const std::exception&) {
+        // (no source: nothing is cooking)
+    }
+    if (!fresh) return false;
+    old->swapContents(*fresh); // (fresh frees the old image)
+    log::info("Reloaded texture {} ({}x{})", path.generic_string(), old->width(), old->height());
+    return true;
+}
+
+void AssetManager::forgetModel(const std::filesystem::path& path)
+{
+    m_models.erase(cacheKey(path));
 }
 
 std::shared_ptr<Model> AssetManager::loadModel(const std::filesystem::path& path)
@@ -529,7 +580,7 @@ std::shared_ptr<Texture> createRgba8(Renderer& renderer, const uint8_t* px, uint
 } // namespace
 
 std::shared_ptr<Texture> loadTextureFile(Renderer& renderer, const std::filesystem::path& file, bool srgb,
-                                         bool mipmaps, SamplerType sampler, float alphaCutoff)
+                                         bool mipmaps, SamplerType sampler, float alphaCutoff, uint32_t maxSize)
 {
     const std::string path = file.string();
     const auto bytes = vfs::read(file);
@@ -549,6 +600,28 @@ std::shared_ptr<Texture> loadTextureFile(Renderer& renderer, const std::filesyst
     }
     stbi_uc* px = stbi_load_from_memory(data, size, &w, &h, &channels, 4); // always expand to RGBA
     if (!px) throw std::runtime_error("Failed to load " + path + ": " + stbi_failure_reason());
+    if (maxSize > 0 && uint32_t(std::max(w, h)) > maxSize) {
+        // Halve (2 x 2 averages) until it fits, as the texture cook does.
+        std::vector<uint8_t> img(px, px + size_t(w) * size_t(h) * 4);
+        stbi_image_free(px);
+        while (uint32_t(std::max(w, h)) > maxSize && std::max(w, h) > 1) {
+            const int nw = std::max(1, w / 2), nh = std::max(1, h / 2);
+            std::vector<uint8_t> half(size_t(nw) * size_t(nh) * 4);
+            for (int y = 0; y < nh; ++y)
+                for (int x = 0; x < nw; ++x)
+                    for (int c = 0; c < 4; ++c) {
+                        const int x0 = std::min(x * 2, w - 1), x1 = std::min(x * 2 + 1, w - 1);
+                        const int y0 = std::min(y * 2, h - 1), y1 = std::min(y * 2 + 1, h - 1);
+                        const int sum = img[(size_t(y0) * w + x0) * 4 + c] + img[(size_t(y0) * w + x1) * 4 + c] +
+                                        img[(size_t(y1) * w + x0) * 4 + c] + img[(size_t(y1) * w + x1) * 4 + c];
+                        half[(size_t(y) * nw + x) * 4 + c] = uint8_t((sum + 2) / 4);
+                    }
+            img.swap(half);
+            w = nw;
+            h = nh;
+        }
+        return createRgba8(renderer, img.data(), uint32_t(w), uint32_t(h), srgb, mipmaps, sampler, alphaCutoff, file.filename().string());
+    }
     auto tex = createRgba8(renderer, px, uint32_t(w), uint32_t(h), srgb, mipmaps, sampler, alphaCutoff, file.filename().string());
     stbi_image_free(px);
     return tex;

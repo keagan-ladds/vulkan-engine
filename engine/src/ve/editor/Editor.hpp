@@ -13,7 +13,11 @@
 // your scene file at startup (ve::SceneSerializer::load).
 // =============================================================================
 
+#include "ve/assets/AudioCook.hpp"
 #include "ve/assets/MaterialAsset.hpp"
+#include "ve/assets/ModelData.hpp"
+#include "ve/assets/TextureSettings.hpp"
+#include "ve/editor/AssetThumbnails.hpp"
 #include "ve/editor/Gizmo.hpp"
 #include "ve/world/Terrain.hpp"
 #include "ve/world/Vegetation.hpp"
@@ -37,6 +41,9 @@ class Component;
 class PickingPass;
 class Spline;
 struct FieldInfo;
+
+/// What an asset file is, by its extension (the editor's asset browser and picker).
+enum class AssetType { Model, Texture, Prefab, Material, Biome, Foliage, Grass, Audio, Scene, Data, Other };
 
 /// The in-engine scene editor (F2): hierarchy, inspector, gizmos, asset
 /// browser, undo / redo, scene files (docs/05-editor.md). Engine::editor().
@@ -102,6 +109,52 @@ public:
     /// Clears the scene's persistent objects (a new, empty scene).
     void newScene();
 
+    // --- Assets (EditorAssetBrowser.cpp, EditorAssetPicker.cpp) -------------------
+    /// Adds an asset to the scene at `position` as the browser's "Add to
+    /// scene" and drag-and-drop do (one undo step), and selects it: a model
+    /// (a ModelInstance), a prefab (a linked instance), a sound (an
+    /// AudioSource), an image (a decal projecting it down). Null for files
+    /// that can't be placed (materials, data files, scenes).
+    GameObject* placeAsset(const std::string& path, const glm::vec3& position);
+    /// Shows or hides the asset browser (View > Asset browser).
+    void showAssetBrowser(bool show) { m_browserOpen = show; }
+    /// Whether the asset browser is shown (in Edit mode).
+    bool assetBrowserVisible() const { return m_browserOpen; }
+    /// Selects an asset in the browser: opens its folder and shows its details
+    /// and cook settings. "" clears the selection.
+    void browseTo(const std::string& path);
+    /// The asset selected in the browser ("" = none).
+    const std::string& browsedAsset() const { return m_browserSelected; }
+    /// Writes an image's `<image>.texture` settings and reloads the texture
+    /// in place if it's loaded (AssetManager::reloadTexture): materials show
+    /// the change at once, and the cooked copy is made again in the background.
+    /// False if the file can't be written.
+    bool saveTextureSettings(const std::string& imagePath, const TextureSettings& settings);
+    /// Writes a model's `<model>.model` settings; the next load of the model
+    /// uses them (it's dropped from the cache). `cookNow`: cook it right away
+    /// (LODs, impostors; waits). False if the file can't be written or the cook fails.
+    bool saveModelSettings(const std::string& modelPath, const ModelSettings& settings, bool cookNow = false);
+    /// Writes a sound's `<sound>.audio` cook settings (used by its next cook). False if the file can't be written.
+    bool saveAudioSettings(const std::string& soundPath, const AudioSettings& settings);
+    /// Deletes an asset's settings file (`.texture`, `.model`, `.audio`): back
+    /// to the defaults; reloads a loaded texture. False if there was none.
+    bool resetAssetSettings(const std::string& path);
+    /// The browser's and picker's thumbnails (null before init()).
+    AssetThumbnails* thumbnails() { return m_thumbnails.get(); }
+    /// Opens the asset picker window: assets whose extension is in `filter`
+    /// (".png .jpg"; empty = any), searchable, with thumbnails. `onPick` runs
+    /// with the chosen path ("" for "None") when one is chosen.
+    /// @param current the value now (highlighted)
+    void pickAsset(const std::string& title, const std::string& filter, const std::string& current,
+                   std::function<void(const std::string&)> onPick);
+    /// Opens the "save as" picker: a folder of the assets and a file name
+    /// ending in `extension`. `onPick` runs with the chosen asset path.
+    /// @param defaultPath the path it starts at (its folder and name)
+    void pickSavePath(const std::string& title, const std::string& extension, const std::string& defaultPath,
+                      std::function<void(const std::string&)> onPick);
+    /// Whether the asset picker or save picker is open.
+    bool pickerOpen() const { return m_picker.open || m_picker.request || m_savePicker.open || m_savePicker.request; }
+
 private:
     /// A snapshot of one object subtree (null = absent) for undo.
     struct ObjectState {
@@ -159,7 +212,6 @@ private:
     void drawTerrainBiomes(Terrain& terrain);
     void drawAssetsMenu();
     void drawAssetEditor();
-    void drawNewAssetPopup();
     void openAsset(const std::string& path, bool keepHistory = false);
     void loadAssetCopy();
     /// A biome's foliage / grass list. owner: the terrain (in-scene biome: undo), null for a .biome file.
@@ -170,6 +222,37 @@ private:
     void newAssetDialog(const std::string& path, Json content, std::function<void(const std::string&)> onCreated);
     /// Terrain brush in the viewport (true = the tool owns the mouse this frame).
     bool terrainBrush(Terrain& terrain, const ViewProjector& view, DebugDraw& dd, glm::vec2 mouse);
+
+    /// EditorAssetBrowser.cpp: the asset browser window and placing assets.
+    void drawAssetBrowser();
+    void scanBrowser();
+    void drawBrowserFolders();
+    void drawBrowserGrid();
+    void drawBrowserDetails();
+    void loadBrowserSettings(); ///< reads the selected asset's settings into the editable copies
+    void drawTextureSettings();
+    void drawModelSettings();
+    void drawAudioSettings();
+    /// The right-click menu of an asset (tile, picker row).
+    void assetContextMenu(const std::string& path);
+    /// The default action of an asset (double-click): place it, open it or edit it.
+    void openOrPlaceAsset(const std::string& path);
+    /// Makes the last item a drag source carrying `path` (dropped on the viewport: placed; on an asset field: set).
+    void assetDragSource(const std::string& path);
+    /// Drops a dragged asset on the viewport (every frame).
+    void handleAssetDrop();
+    /// An asset's thumbnail (or its type badge) in a `size` x `size` square at the cursor.
+    void drawAssetThumb(const std::string& path, float size);
+
+    /// EditorAssetPicker.cpp: asset fields and the pickers.
+    /// A path field with an asset picker: a button showing the value (click:
+    /// the picker), a clear button, and a drop target for dragged assets.
+    /// True on the frame the value changes.
+    bool assetField(const char* label, std::string& value, const std::string& filter);
+    /// A "; "-separated list of asset paths: each entry with a remove button, plus Add.
+    bool assetListField(const char* label, std::string& value, const std::string& filter);
+    void drawAssetPicker();
+    void drawSavePicker();
 
     /// EditorFoliage.cpp: hand edits on a Foliage (FoliageEdits): place / erase.
     void drawFoliageTools(Foliage& foliage);
@@ -291,11 +374,56 @@ private:
     std::unique_ptr<FoliageType> m_assetFoliage;
     std::unique_ptr<GrassLayer> m_assetGrass;
     MaterialAsset m_assetMaterial;
-    bool m_openNewAsset = false;
-    char m_newAssetBuffer[256] = {};
-    std::string m_newAssetExt; ///< the extension the new file must keep
-    Json m_newAssetContent;
-    std::function<void(const std::string&)> m_newAssetDone;
+
+    /// Asset browser (EditorAssetBrowser.cpp).
+    struct BrowserEntry {
+        std::string path;   ///< asset path ("models/hut.gltf")
+        std::string folder; ///< its folder ("models"; "" = the top)
+        std::string name;   ///< file name
+        AssetType type = AssetType::Other;
+        uint64_t bytes = 0;
+    };
+    std::unique_ptr<AssetThumbnails> m_thumbnails;
+    bool m_browserOpen = true;
+    std::vector<BrowserEntry> m_browserEntries; ///< every asset file (scanBrowser)
+    std::vector<std::string> m_browserFolders;  ///< every folder, sorted ("" first)
+    float m_browserScanAge = 1e9f;              ///< seconds since scanned (1e9 = now)
+    std::string m_browserFolder;                ///< the folder shown ("" = the top)
+    std::string m_browserSelected;              ///< the selected asset
+    char m_browserSearch[96] = {};
+    int m_browserType = -1;                     ///< AssetType shown, -1 = all
+    float m_browserThumb = 64.0f;               ///< tile size (pixels)
+    std::string m_browserSettingsOf;            ///< the asset the copies below were read from
+    TextureSettings m_browserTexture;
+    ModelSettings m_browserModel;
+    AudioSettings m_browserAudio;
+    bool m_browserHasSettings = false;          ///< the selected asset has its own settings file
+    bool m_browserDirty = false;                ///< the copies were edited since read / saved
+    std::vector<std::string> m_browserSlots;    ///< the selected model's material slots (glTF material names)
+    std::string m_browserCookState;             ///< the selected asset's cooked copy: current / stale / none (checked on select and save)
+    std::string m_dragAsset;                    ///< being dragged from the browser or picker
+
+    /// The asset picker (EditorAssetPicker.cpp). The field that opened it
+    /// takes the result the next time it's drawn (fields are re-drawn every frame).
+    struct Picker {
+        bool request = false, open = false;
+        uint32_t field = 0;      ///< ImGui id of the field that opened it (0 = a callback)
+        std::string title, filter, current;
+        std::function<void(const std::string&)> onPick;
+        char search[96] = {};
+        bool focusSearch = false;
+        bool ready = false;      ///< `result` waits for `resultFor`
+        uint32_t resultFor = 0;
+        std::string result;
+        std::string hovered;
+    } m_picker;
+    struct SavePicker {
+        bool request = false, open = false;
+        std::string title, extension, folder;
+        char name[128] = {};
+        bool mustBeNew = false; ///< refuse existing files (new assets)
+        std::function<void(const std::string&)> onPick;
+    } m_savePicker;
 };
 
 } // namespace ve

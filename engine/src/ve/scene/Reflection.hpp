@@ -60,7 +60,10 @@ struct FieldInfo {
     float max = 0.0f;                            ///< Inspector range maximum (min == max: unbounded).
     float speed = 0.05f;                         ///< drag speed in the inspector
     std::vector<std::string> enumNames;  ///< Enum: the display name of each value (index = the enum's integer value).
-    std::string assetFilter;                     ///< Asset: extensions, e.g. ".wav .ogg"
+    /// Asset fields and string fields marked .assets(): the extensions the
+    /// editor's asset picker offers, e.g. ".wav .ogg" (empty on other strings).
+    std::string assetFilter;
+    bool assetList = false; ///< A string of several asset paths separated by "; " (.assetList()).
     std::string tooltip;  ///< Shown when hovering the field in the inspector.
     bool readOnly = false;  ///< Shown in the inspector but not editable.
     bool hidden = false; ///< saved and loaded, not shown in the inspector (e.g. bulk data)
@@ -113,6 +116,14 @@ public:
     FieldRef& tooltip(std::string t) { f().tooltip = std::move(t); return *this; }
     /// Marks a string field as an asset path; `extensions` filters the picker, e.g. ".png .jpg".
     FieldRef& assets(std::string extensions) { f().assetFilter = std::move(extensions); return *this; }
+    /// Marks a string field as a list of asset paths separated by "; ", e.g.
+    /// "audio/a.wav; audio/b.wav"; `extensions` filters the picker.
+    FieldRef& assetList(std::string extensions)
+    {
+        f().assetFilter = std::move(extensions);
+        f().assetList = true;
+        return *this;
+    }
     /// Shown but not editable in the inspector.
     FieldRef& readOnly() { f().readOnly = true; return *this; }
     /// Saved and loaded, not shown in the inspector.
