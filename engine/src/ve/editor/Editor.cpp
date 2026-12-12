@@ -123,17 +123,6 @@ void Editor::setMode(Mode mode)
     m_editBeforeValid = false;
 }
 
-GameObject* Editor::selected() const
-{
-    return m_selected.get(m_engine->scene()); // (null once destroyed)
-}
-
-void Editor::select(GameObject* object)
-{
-    m_selected = object;
-    m_editBeforeValid = false;
-}
-
 // -----------------------------------------------------------------------------
 // Frame
 // -----------------------------------------------------------------------------
@@ -156,7 +145,11 @@ void Editor::beginFrame(float dt)
     if (m_picking) {
         if (auto id = m_picking->result()) {
             GameObject* o = *id ? m_engine->scene().findById(*id) : nullptr;
-            select(o ? persistentAncestorOrRoot(o) : nullptr);
+            o = o ? persistentAncestorOrRoot(o) : nullptr;
+            // Ctrl: toggle, Shift: add (an empty click then changes nothing).
+            if (m_pickMode == 1) toggleSelection(o);
+            else if (m_pickMode == 2) addToSelection(o);
+            else select(o);
         }
     }
 }
@@ -173,7 +166,11 @@ void Editor::handleShortcuts()
         if (m_scenePath.empty()) m_openSaveAs = true;
         else saveScene(m_scenePath);
     } else if (ctrl && ImGui::IsKeyPressed(ImGuiKey_D) && sel) {
-        select(duplicate(*sel));
+        duplicateSelection();
+    } else if (ctrl && ImGui::IsKeyPressed(ImGuiKey_G) && sel) {
+        groupSelection();
+    } else if (ctrl && ImGui::IsKeyPressed(ImGuiKey_A)) {
+        selectAllVisible();
     } else if (!ctrl) {
         if (ImGui::IsKeyPressed(ImGuiKey_W)) m_gizmoOptions.mode = GizmoMode::Translate;
         if (ImGui::IsKeyPressed(ImGuiKey_E)) m_gizmoOptions.mode = GizmoMode::Rotate;
@@ -189,17 +186,20 @@ void Editor::handleShortcuts()
             if (ImGui::IsKeyPressed(ImGuiKey_Delete)) removeSelectedSplinePoint(*spline);
         } else {
             if (ImGui::IsKeyPressed(ImGuiKey_Escape)) select(nullptr);
-            if (ImGui::IsKeyPressed(ImGuiKey_Delete) && sel) deleteObject(*sel);
+            if (ImGui::IsKeyPressed(ImGuiKey_Delete) && sel) deleteSelection();
         }
         GameObject* cam = camera();
         if (ImGui::IsKeyPressed(ImGuiKey_F) && sel && cam) {
-            AABB b;
-            glm::vec3 c = sel->transform().position();
-            float r = 2.0f;
-            if (subtreeBounds(*sel, b)) {
-                c = b.center();
-                r = std::max(glm::length(b.extents()), 0.5f);
+            // Frame the whole selection: its meshes' bounds, or its positions.
+            AABB b, pts;
+            bool meshes = false;
+            for (GameObject* o : selection()) {
+                meshes |= subtreeBounds(*o, b);
+                pts.expand(o->transform().position());
             }
+            if (!meshes) b = pts;
+            const glm::vec3 c = b.center();
+            const float r = std::max(glm::length(b.extents()), meshes ? 0.5f : 2.0f);
             cam->transform().setPosition(c - cam->transform().forward() * (r * 2.5f + 1.0f));
         }
     }
@@ -406,14 +406,22 @@ void Editor::drawMenuBar()
         if (ImGui::MenuItem(u.c_str(), "Ctrl+Z", false, !m_undo.empty())) undo();
         if (ImGui::MenuItem(r.c_str(), "Ctrl+Y", false, !m_redo.empty())) redo();
         GameObject* sel = selected();
-        if (ImGui::MenuItem("Duplicate", "Ctrl+D", false, sel)) select(duplicate(*sel));
-        if (ImGui::MenuItem("Delete", "Del", false, sel)) deleteObject(*sel);
+        const size_t count = selection().size();
+        if (ImGui::MenuItem("Duplicate", "Ctrl+D", false, sel)) duplicateSelection();
+        if (ImGui::MenuItem("Delete", "Del", false, sel)) deleteSelection();
+        if (ImGui::MenuItem("Group", "Ctrl+G", false, sel && sel->persistent)) groupSelection();
+        if (ImGui::MenuItem("Select all", "Ctrl+A")) selectAllVisible();
+        if (ImGui::MenuItem("Select none", "Esc", false, sel)) select(nullptr);
         ImGui::Separator();
-        if (ImGui::MenuItem("Save as prefab...", nullptr, false, sel && sel->persistent)) {
-            std::string name = sel->name();
-            for (char& c : name) c = std::isalnum(static_cast<unsigned char>(c)) ? char(std::tolower(static_cast<unsigned char>(c))) : '_';
-            std::snprintf(m_prefabBuffer, sizeof(m_prefabBuffer), "prefabs/%s.prefab", name.c_str());
-            m_openSavePrefab = true;
+        if (ImGui::MenuItem(count > 1 ? "Save selection as prefab..." : "Save as prefab...", nullptr, false, sel && sel->persistent)) {
+            // Several objects: grouped first (one undo step), the group becomes the prefab.
+            if (count > 1) sel = groupSelection();
+            if (sel) {
+                std::string name = sel->name();
+                for (char& c : name) c = std::isalnum(static_cast<unsigned char>(c)) ? char(std::tolower(static_cast<unsigned char>(c))) : '_';
+                std::snprintf(m_prefabBuffer, sizeof(m_prefabBuffer), "prefabs/%s.prefab", name.c_str());
+                m_openSavePrefab = true;
+            }
         }
         ImGui::EndMenu();
     }
@@ -443,6 +451,10 @@ void Editor::drawMenuBar()
     modeButton("Rotate (E)", GizmoMode::Rotate);
     modeButton("Scale (R)", GizmoMode::Scale);
     if (ImGui::Button(m_gizmoOptions.local ? "Local" : "World")) m_gizmoOptions.local = !m_gizmoOptions.local;
+    if (ImGui::Button(m_pivotMode == Pivot::Center ? "Pivot: centre" : "Pivot: active"))
+        m_pivotMode = m_pivotMode == Pivot::Center ? Pivot::Active : Pivot::Center;
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Where the gizmo sits when several objects are selected:\nthe middle of them, or the active (last selected) one");
     ImGui::Checkbox("Snap points", &m_snapToPoints);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Moving an object with SnapPoints snaps it onto other objects' points");
     ImGui::Checkbox("Snap", &m_gizmoOptions.snap);
@@ -454,6 +466,10 @@ void Editor::drawMenuBar()
     }
     ImGui::Separator();
     ImGui::TextDisabled("%s", m_scenePath.empty() ? "(unsaved scene)" : m_scenePath.c_str());
+    if (const size_t count = selection().size(); count > 1) {
+        ImGui::SameLine();
+        ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.35f, 1.0f), " %zu selected", count);
+    }
     if (m_statusTime > 0.0f) {
         ImGui::SameLine();
         ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.4f, 1.0f), "  %s", m_status.c_str());

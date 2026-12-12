@@ -13,7 +13,9 @@
 
 #include <glm/gtc/quaternion.hpp>
 #include <imgui.h>
+#include <imgui_internal.h> // ImGuiItemFlags_MixedValue (a checkbox showing "mixed")
 
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <typeinfo>
@@ -169,6 +171,11 @@ void Editor::drawInspector()
     ImGui::SetNextWindowSize(ImVec2(kInspectorWidth, io.DisplaySize.y - kMenuHeight), ImGuiCond_Always);
     ImGui::Begin("Inspector", nullptr, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse);
     GameObject* sel = selected();
+    if (sel && selection().size() > 1) {
+        drawMultiInspector();
+        ImGui::End();
+        return;
+    }
     if (!sel) {
         ImGui::TextDisabled("Nothing selected.");
         ImGui::TextDisabled("Click an object in the view or the hierarchy.");
@@ -334,6 +341,231 @@ void Editor::drawInspector()
     }
     ImGui::PopItemWidth();
     ImGui::End();
+}
+
+// -----------------------------------------------------------------------------
+// Several objects
+// -----------------------------------------------------------------------------
+
+namespace {
+
+const ImVec4 kMixed(1.0f, 0.72f, 0.25f, 1.0f); // values that differ between the selected objects
+
+bool elementwise(FieldKind k)
+{
+    return k == FieldKind::Vec2 || k == FieldKind::Vec3 || k == FieldKind::Vec4 || k == FieldKind::Color3 || k == FieldKind::Color4;
+}
+
+} // namespace
+
+void Editor::multiEditTrack(bool changed, const std::vector<GameObject*>& objects, const std::string& label)
+{
+    // As drawField: drags span frames, clicks change and finish in one. The
+    // cached before-states are from before this frame's change.
+    if (ImGui::IsItemActivated() || (changed && !m_multiEditing)) beginMultiEdit(objects, true);
+    if (ImGui::IsItemDeactivatedAfterEdit() || (changed && !ImGui::IsItemActive())) endMultiEdit(label);
+    else if (ImGui::IsItemDeactivated() && m_multiEditing && !changed) m_multiEditing = false;
+}
+
+bool Editor::drawMultiField(const FieldInfo& f, void* main, const std::vector<void*>& others, const std::vector<GameObject*>& objects)
+{
+    if (f.hidden) return false;
+    const Json old = f.get(main);
+    const bool mixed = std::any_of(others.begin(), others.end(), [&](void* o) { return f.get(o) != old; });
+    if (mixed) ImGui::PushStyleColor(ImGuiCol_Text, kMixed);
+    const bool changed = drawField(f, main, nullptr);
+    if (mixed) ImGui::PopStyleColor();
+    if (mixed && ImGui::IsItemHovered() && f.tooltip.empty())
+        ImGui::SetTooltip("Mixed: the selected objects differ (this is the active one's).\nEditing sets it on all of them.");
+    if (changed) {
+        const Json now = f.get(main);
+        for (void* o : others) {
+            Json j = f.get(o);
+            if (elementwise(f.kind) && j.is_array() && j.size() == now.size() && old.size() == now.size()) {
+                for (size_t i = 0; i < now.size(); ++i)
+                    if (now[i] != old[i]) j[i] = now[i];
+                f.set(o, j);
+            } else {
+                f.set(o, now);
+            }
+        }
+    }
+    multiEditTrack(changed, objects, "Edit " + f.name + " (" + std::to_string(objects.size()) + " objects)");
+    return changed;
+}
+
+void Editor::drawMultiInspector()
+{
+    const std::vector<GameObject*> objects = selection();
+    GameObject* active = selected();
+    refreshMultiBefore(objects, ImGui::GetIO().DeltaTime);
+    std::vector<GameObject*> others;
+    for (GameObject* o : objects)
+        if (o != active) others.push_back(o);
+    const std::string count = std::to_string(objects.size()) + " objects";
+
+    ImGui::Text("%zu objects selected", objects.size());
+    ImGui::TextDisabled("Active: %s", active->name().c_str());
+    ImGui::TextColored(kMixed, "Amber");
+    ImGui::SameLine(0.0f, 4.0f);
+    ImGui::TextDisabled("= values that differ (the active one's shown)");
+    ImGui::PushItemWidth(-130.0f);
+
+    // --- Active ---
+    bool on = active->activeSelf();
+    const bool mixedActive = std::any_of(others.begin(), others.end(), [&](GameObject* o) { return o->activeSelf() != on; });
+    if (mixedActive) ImGui::PushItemFlag(ImGuiItemFlags_MixedValue, true);
+    const bool toggled = ImGui::Checkbox("Active", &on);
+    if (mixedActive) ImGui::PopItemFlag();
+    if (toggled) {
+        beginMultiEdit(objects, true);
+        for (GameObject* o : objects) o->setActive(on);
+        endMultiEdit((on ? "Activate " : "Deactivate ") + count);
+    }
+
+    // --- Transform (local), per element ---
+    if (ImGui::CollapsingHeader("Transform", ImGuiTreeNodeFlags_DefaultOpen)) {
+        auto vec3Row = [&](const char* label, glm::vec3 (*get)(const Transform&), void (*set)(Transform&, const glm::vec3&), float speed,
+                           float lo, float hi, const char* undo) {
+            glm::vec3 v = get(active->transform());
+            const glm::vec3 old = v;
+            const bool mixed = std::any_of(others.begin(), others.end(), [&](GameObject* o) {
+                return glm::any(glm::greaterThan(glm::abs(get(o->transform()) - old), glm::vec3(1e-4f)));
+            });
+            if (mixed) ImGui::PushStyleColor(ImGuiCol_Text, kMixed);
+            const bool changed = ImGui::DragFloat3(label, &v.x, speed, lo, hi);
+            if (mixed) ImGui::PopStyleColor();
+            if (changed) {
+                // Only the edited elements change: dragging X lines up X, the rest stay.
+                for (GameObject* o : objects) {
+                    glm::vec3 w = get(o->transform());
+                    for (int i = 0; i < 3; ++i)
+                        if (v[i] != old[i]) w[i] = v[i];
+                    set(o->transform(), w);
+                }
+            }
+            const bool done = ImGui::IsItemDeactivatedAfterEdit() || (changed && !ImGui::IsItemActive());
+            multiEditTrack(changed, objects, std::string(undo) + " " + count);
+            if (done)
+                for (GameObject* o : objects) afterTransformEdit(*o);
+        };
+        vec3Row("Position", [](const Transform& t) { return t.localPosition(); },
+                [](Transform& t, const glm::vec3& v) { t.setLocalPosition(v); }, 0.05f, 0.0f, 0.0f, "Move");
+        vec3Row("Rotation", [](const Transform& t) { return glm::degrees(glm::eulerAngles(t.localRotation())); },
+                [](Transform& t, const glm::vec3& v) { t.setLocalRotation(glm::quat(glm::radians(v))); }, 0.5f, 0.0f, 0.0f, "Rotate");
+        vec3Row("Scale", [](const Transform& t) { return t.localScale(); },
+                [](Transform& t, const glm::vec3& v) { t.setLocalScale(v); }, 0.01f, 0.001f, 1000.0f, "Scale");
+    }
+
+    // --- Class fields: only when they are all the same class ---
+    const TypeInfo* type = TypeRegistry::get().of(*active);
+    const bool sameType = type && std::all_of(others.begin(), others.end(), [&](GameObject* o) { return TypeRegistry::get().of(*o) == type; });
+    if (sameType && !type->fields.empty() && ImGui::CollapsingHeader(type->name.c_str(), ImGuiTreeNodeFlags_DefaultOpen)) {
+        ImGui::PushID("class");
+        std::vector<void*> rest(others.begin(), others.end());
+        for (const FieldInfo& f : type->fields) {
+            if (drawMultiField(f, active, rest, objects) && type->onChanged)
+                for (GameObject* o : objects) type->onChanged(o);
+        }
+        ImGui::PopID();
+    } else if (!sameType) {
+        ImGui::TextDisabled("Different classes: their own fields are hidden.");
+    }
+
+    // --- Components that every selected object has ---
+    // The n-th component of a class on the active object goes with the n-th of
+    // that class on each of the others.
+    auto nthOf = [](GameObject& o, const TypeInfo* t, int n) -> Component* {
+        for (const auto& c : o.components())
+            if (!c->isRemoved() && TypeRegistry::get().of(*c) == t && n-- == 0) return c.get();
+        return nullptr;
+    };
+    m_inspectScratch.clear();
+    for (const auto& cp : active->components()) m_inspectScratch.push_back(cp.get());
+    std::vector<Component*> removeMe;
+    int hidden = 0, index = 0;
+    std::vector<std::pair<const TypeInfo*, int>> seen;
+    for (Component* cp : m_inspectScratch) {
+        if (cp->isRemoved()) continue;
+        const TypeInfo* ct = TypeRegistry::get().of(*cp);
+        if (!ct) continue;
+        int n = 0;
+        for (auto& [t, k] : seen)
+            if (t == ct) n = ++k;
+        if (n == 0) seen.push_back({ct, 0});
+        std::vector<Component*> group{cp};
+        for (GameObject* o : others)
+            if (Component* c = nthOf(*o, ct, n)) group.push_back(c);
+        if (group.size() != objects.size()) {
+            ++hidden;
+            continue;
+        }
+        ImGui::PushID(index++);
+        const bool open = ImGui::CollapsingHeader((ct->name + "###comp").c_str(), ImGuiTreeNodeFlags_DefaultOpen);
+        const bool removable = std::all_of(group.begin(), group.end(), [](Component* c) { return c->persistent; });
+        if (removable && ImGui::BeginPopupContextItem()) {
+            if (ImGui::MenuItem("Remove component from all")) removeMe = group;
+            ImGui::EndPopup();
+        }
+        bool rebuilt = false;
+        if (open) {
+            bool en = cp->enabled;
+            const bool mixedEn = std::any_of(group.begin(), group.end(), [&](Component* c) { return c->enabled != en; });
+            if (mixedEn) ImGui::PushItemFlag(ImGuiItemFlags_MixedValue, true);
+            const bool flipped = ImGui::Checkbox("Enabled", &en);
+            if (mixedEn) ImGui::PopItemFlag();
+            if (flipped) {
+                beginMultiEdit(objects, true);
+                for (Component* c : group) {
+                    c->enabled = en;
+                    if (auto* mr = dynamic_cast<MeshRenderer*>(c)) mr->refresh();
+                }
+                endMultiEdit("Toggle " + ct->name + " (" + count + ")");
+            }
+            if (removable) {
+                ImGui::SameLine();
+                if (ImGui::SmallButton("Remove from all")) removeMe = group;
+            }
+            std::vector<void*> rest(group.begin() + 1, group.end());
+            for (const FieldInfo& f : ct->fields) {
+                if (!drawMultiField(f, cp, rest, objects)) continue;
+                if (ct->onChanged)
+                    for (Component* c : group) ct->onChanged(c);
+                rebuilt = true; // (onChanged may rebuild objects: other components can go)
+                break;
+            }
+        }
+        ImGui::PopID();
+        if (rebuilt) break;
+    }
+    if (hidden) ImGui::TextDisabled("%d component(s) not on every selected object are hidden.", hidden);
+    if (!removeMe.empty()) {
+        beginMultiEdit(objects);
+        for (Component* c : removeMe) c->gameObject().removeComponent(c);
+        endMultiEdit("Remove component (" + count + ")");
+    }
+
+    // --- Add component (to every persistent one) ---
+    ImGui::Separator();
+    if (ImGui::Button("Add component to all", ImVec2(-1.0f, 0.0f))) ImGui::OpenPopup("addcomp");
+    if (ImGui::BeginPopup("addcomp")) {
+        std::string category;
+        for (const TypeInfo* t : TypeRegistry::get().all(true)) {
+            if (!t->creatable || !t->addTo) continue;
+            if (t->category != category) {
+                category = t->category;
+                ImGui::SeparatorText(category.c_str());
+            }
+            if (ImGui::MenuItem(t->name.c_str())) {
+                beginMultiEdit(objects);
+                for (GameObject* o : objects)
+                    if (o->persistent) t->addTo(*o)->persistent = true;
+                endMultiEdit("Add " + t->name + " (" + count + ")");
+            }
+        }
+        ImGui::EndPopup();
+    }
+    ImGui::PopItemWidth();
 }
 
 void Editor::drawPrefabSection(GameObject& root, const GameObject& selection)

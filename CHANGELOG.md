@@ -145,6 +145,20 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **Editor multi-select** (docs/05-editor.md, "Selecting several objects").
+  Ctrl / Shift click in the viewport and hierarchy, box select by dragging
+  in the viewport, Ctrl+A. With several selected, one gizmo moves, turns and
+  scales them around a pivot (toolbar: centre or the active object); the
+  inspector edits the fields they share, showing values that differ in
+  amber; Duplicate, Delete, Group (Ctrl+G) and Save as prefab work on the
+  whole selection. Each is one undo step. The hierarchy filter also matches
+  classes and components (`t:PointLight`) and can select its matches. API:
+  `Editor::selection`, `isSelected`, `addToSelection`, `toggleSelection`,
+  `selectMany`, `boxSelect`, `transformSelection`, `duplicateSelection`,
+  `deleteSelection`, `groupSelection`, `selectAllVisible`, `pivot` /
+  `setPivot`, `hierarchyFilter` / `setHierarchyFilter` /
+  `matchesHierarchyFilter`. `Editor::selected()` is now the active (last
+  selected) object.
 - **Editor asset browser and asset picker** (View > Asset browser; see
   docs/05-editor.md). Browse folders with thumbnails, add assets to the scene
   by double-click or drag & drop, and edit `.texture` / `.model` / `.audio`

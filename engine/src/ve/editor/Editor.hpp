@@ -71,10 +71,48 @@ public:
     /// Switches mode (Edit pauses the world; leaving Edit for Play starts it).
     void setMode(Mode mode);
 
-    /// The selected object, or null.
+    /// The active selected object (the last one selected: the inspector's
+    /// tools, the pivot "Active"), or null.
     GameObject* selected() const;
-    /// Selects an object (null = nothing).
+    /// Selects only `object` (null = nothing).
     void select(GameObject* object);
+    /// Every selected object in the order they were selected, the active one
+    /// (selected()) last; destroyed ones are left out.
+    std::vector<GameObject*> selection() const;
+    /// Whether `object` is selected (active or not).
+    bool isSelected(const GameObject& object) const;
+    /// Adds `object` to the selection and makes it the active one (Shift+click; null: no change).
+    void addToSelection(GameObject* object);
+    /// Ctrl+click: adds `object`, or takes it out if it was selected (the
+    /// most recently selected of the rest becomes the active one).
+    void toggleSelection(GameObject* object);
+    /// Selects exactly `objects` (the last one is the active one; empty = nothing).
+    void selectMany(const std::vector<GameObject*>& objects);
+    /// Selects the objects whose screen box lies inside the rectangle
+    /// `a`..`b` (window pixels, any two corners), as a box drag in the
+    /// viewport does: whole persistent objects (as a click picks them),
+    /// fully inside, in front of the camera. `additive`: added to the selection.
+    /// Returns how many it found.
+    size_t boxSelect(glm::vec2 a, glm::vec2 b, bool additive);
+
+    /// Where the gizmo sits when several objects are selected.
+    enum class Pivot {
+        Center, ///< the middle of their positions
+        Active, ///< the active object's position (and rotation, with local axes)
+    };
+    /// The multi-selection pivot (toolbar).
+    Pivot pivot() const { return m_pivotMode; }
+    /// Sets the multi-selection pivot.
+    void setPivot(Pivot pivot) { m_pivotMode = pivot; }
+    /// Moves, turns and scales the selected objects around the pivot, as the
+    /// gizmo does (one undo step). Children of selected objects follow their
+    /// parent instead of being moved twice; `scale` multiplies each object's
+    /// own scale and its distance from the pivot.
+    /// @param move world offset (m)
+    /// @param rotate world rotation about the pivot
+    /// @param scale per-axis factor in the pivot's axes
+    void transformSelection(const glm::vec3& move, const glm::quat& rotate = glm::quat(1.0f, 0.0f, 0.0f, 0.0f),
+                            const glm::vec3& scale = glm::vec3(1.0f));
     /// Picks the object under a framebuffer pixel (result arrives a few frames later).
     void requestPick(glm::ivec2 pixel);
 
@@ -84,6 +122,28 @@ public:
     void deleteObject(GameObject& object);
     /// Duplicates an object and its children with new ids (undoable); returns the copy.
     GameObject* duplicate(GameObject& object);
+    /// Deletes every selected object (one undo step). Objects made by game code
+    /// are left alone (a status message says so). Returns how many were deleted.
+    size_t deleteSelection();
+    /// Duplicates every selected object (one undo step: Ctrl+D) and selects
+    /// the copies. Returns them.
+    std::vector<GameObject*> duplicateSelection();
+    /// Puts the selected objects under a new empty object at their centre
+    /// (one undo step; under their common parent if they share one, otherwise
+    /// at the top), keeping where they are in the world, and selects it.
+    /// Null when nothing persistent is selected.
+    GameObject* groupSelection(const std::string& name = "Group");
+    /// Selects everything the hierarchy lists: the objects matching its filter,
+    /// or with no filter every whole persistent object (Ctrl+A). Returns how many.
+    size_t selectAllVisible();
+    /// The hierarchy filter: words that must all appear in an object's name,
+    /// and `t:Name` words matching its class or one of its components'
+    /// (case-insensitive, part of the name is enough; "t:light" finds every light).
+    std::string hierarchyFilter() const { return m_filter; }
+    /// Sets the hierarchy filter (see hierarchyFilter; at most 63 characters).
+    void setHierarchyFilter(const std::string& filter);
+    /// Whether `object` matches the hierarchy filter (always, with none).
+    bool matchesHierarchyFilter(const GameObject& object) const;
     /// Undoes the last edit.
     void undo();
     /// Redoes the last undone edit.
@@ -187,6 +247,34 @@ private:
     /// Re-takes the cached m_editBefore of the selection when stale (see m_editBefore).
     void refreshEditBefore(const GameObject& selection, float dt);
     void afterTransformEdit(GameObject& object);
+    /// Starts one undo step over several objects: snapshots them now, or with
+    /// `cached` uses the states refreshMultiBefore keeps (an inspector widget
+    /// has already changed them by the time the edit is seen).
+    void beginMultiEdit(const std::vector<GameObject*>& objects, bool cached = false);
+    /// Ends it: one undo entry with every object that changed.
+    void endMultiEdit(const std::string& label);
+    /// Re-takes the cached before-states of `objects` when stale (as refreshEditBefore).
+    void refreshMultiBefore(const std::vector<GameObject*>& objects, float dt);
+
+    /// EditorSelection.cpp: the selection set and what works on all of it.
+    /// The selected objects without those whose ancestor is selected too
+    /// (moved, duplicated and deleted with it); persistent ones only if `persistentOnly`.
+    std::vector<GameObject*> selectionRoots(bool persistentOnly = false) const;
+    /// A click in the hierarchy or viewport with the modifiers held: plain = select, Ctrl = toggle, Shift = add.
+    void clickSelect(GameObject* object);
+    /// Shift+click in the hierarchy: everything between the anchor and `object` in the drawn order.
+    void rangeSelect(GameObject& object);
+    /// A click on a hierarchy row: Shift = range, Ctrl = toggle, plain = select.
+    void hierarchyClick(GameObject& object);
+    /// A hierarchy drop of the dragged object (or the selection, if it's in it) onto `target` (null = top level).
+    void hierarchyDrop(GameObject* target, uint64_t draggedId);
+    /// The multi-selection gizmo (a hidden pivot object it drives); true while it owns the mouse.
+    bool multiGizmo(const ViewProjector& view, DebugDraw& dd);
+    /// The pivot's world position for `objects` (Pivot mode).
+    glm::vec3 pivotPoint(const std::vector<GameObject*>& objects) const;
+    /// Moves `objects` from their remembered start state (m_multiStart) by a pivot change.
+    void applyPivotDelta(const glm::vec3& pivot0, const glm::quat& rot0, const glm::vec3& pivot1, const glm::quat& rot1,
+                         const glm::vec3& scale);
 
     /// EditorHierarchy.cpp: the hierarchy panel and the Create menu.
     void drawHierarchy();
@@ -199,6 +287,15 @@ private:
     void drawPrefabSection(GameObject& root, const GameObject& selection);
     /// owner: the object being edited (undo); null for asset files (no undo: Revert).
     bool drawField(const FieldInfo& field, void* object, GameObject* owner);
+    /// The inspector with several objects selected: what they share.
+    void drawMultiInspector();
+    /// One field edited on several objects: drawn with `main`'s value (amber
+    /// when `others` differ), a change copied to them all (vectors: only the
+    /// changed elements). `objects`: the undo step's objects.
+    bool drawMultiField(const FieldInfo& field, void* main, const std::vector<void*>& others,
+                        const std::vector<GameObject*>& objects);
+    /// Undo bookkeeping for the last multi-object inspector widget (as drawField does for one).
+    void multiEditTrack(bool changed, const std::vector<GameObject*>& objects, const std::string& label);
 
     /// EditorViewport.cpp: editor camera, icons, picking, gizmo, terrain tools.
     GameObject* camera() const; ///< the editor camera, null if gone (e.g. the scene was cleared)
@@ -285,7 +382,30 @@ private:
     glm::vec3 m_camPosition{0.0f}; ///< where a re-spawned camera starts
     float m_camYaw = 0.0f, m_camPitch = -0.3f, m_camSpeed = 12.0f;
     bool m_looking = false;
-    ObjectRef<> m_selected;
+    ObjectRef<> m_selected;                     ///< the active selected object
+    std::vector<ObjectRef<>> m_moreSelected;    ///< the other selected objects, oldest first
+    uint64_t m_selectAnchor = 0;                ///< Shift+click ranges start here (hierarchy)
+    std::vector<uint64_t> m_hierarchyOrder;     ///< objects in the order the hierarchy drew them (last frame)
+    std::vector<uint64_t> m_hierarchyDrawing;   ///< ... being filled this frame
+    Pivot m_pivotMode = Pivot::Center;
+    ObjectRef<> m_pivot;                        ///< hidden object the multi-selection gizmo moves
+    /// The multi-selection gizmo's drag: where each moved object started.
+    struct MultiStart {
+        uint64_t id;
+        glm::vec3 position;  ///< world
+        glm::quat rotation;  ///< world
+        glm::vec3 scale;     ///< local
+    };
+    std::vector<MultiStart> m_multiStart;
+    glm::vec3 m_pivotStartPos{0.0f};
+    glm::quat m_pivotStartRot{1.0f, 0.0f, 0.0f, 0.0f};
+    /// Undo for edits of several objects (gizmo, inspector): their before-states, cached like m_editBefore.
+    std::vector<ObjectState> m_multiBefore;
+    bool m_multiBeforeValid = false;
+    float m_multiBeforeAge = 0.0f;
+    bool m_multiEditing = false;
+    int m_pickMode = 0;                         ///< the pending GPU pick: 0 = select, 1 = toggle (Ctrl), 2 = add (Shift)
+    bool m_boxSelecting = false;                ///< a box drag in the viewport is under way
     PickingPass* m_picking = nullptr;
     glm::vec2 m_pressPos{0.0f};
     bool m_pressInViewport = false;

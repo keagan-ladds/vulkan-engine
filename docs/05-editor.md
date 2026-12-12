@@ -10,15 +10,16 @@ in C++ (the Unity split). Press **F2** in any game built on the engine.
 | E1 | Reflection (types describe their fields), scene files (JSON), persistent object IDs | ✅ |
 | E2 | Editor MVP: hierarchy, inspector, GPU picking, move/rotate/scale gizmo, debug shapes, Play/Stop with restore, undo/redo, save/load, editor camera | ✅ |
 | E2b | Savanna's hand-placed content moved to `sandbox/assets/scenes/savanna.json` (camp, huts + audio zones, torches, crates, reed screens, sunstones, ambience, PlayerStart) | ✅ |
-| E3 | Prefabs ✅ (Edit > Save as prefab, Create > Prefab, `PrefabInstance` link), prefab overrides + propagation ✅ (inspector: override count, Apply / Revert / Unpack; instances in blue), snap points ✅ (dragging an object with `SnapPoint`s snaps it onto others', drawn on the selection; toolbar "Snap points"), asset browser ✅ (thumbnails, drag & drop into the scene and onto fields, cook settings), asset picker ✅ (every asset path field; save picker for new files); multi-select planned | partly |
-| E4 | World tools: terrain sculpt/paint ✅; foliage paint/exclusions planned | partly |
+| E3 | Prefabs ✅ (Edit > Save as prefab, Create > Prefab, `PrefabInstance` link), prefab overrides + propagation ✅ (inspector: override count, Apply / Revert / Unpack; instances in blue), snap points ✅ (dragging an object with `SnapPoint`s snaps it onto others', drawn on the selection; toolbar "Snap points"), asset browser ✅ (thumbnails, drag & drop into the scene and onto fields, cook settings), asset picker ✅ (every asset path field; save picker for new files), multi-select ✅ (Ctrl / Shift click, box select, a shared gizmo around a pivot, shared fields in the inspector, duplicate / delete / group / Save as prefab on the selection; hierarchy filter by name and `t:Type`) | ✅ |
+| E4 | World tools: terrain sculpt/paint ✅, foliage Place / Erase and exclusions ✅ (`FoliageEdits`, `FoliageArea`, `FoliageExclusion`), splines, rivers and lakes ✅ | ✅ |
 
 ## Design
 
 The editor is one class (`ve::Editor`) whose member functions are spread over
 one file per part: `Editor.cpp` (modes, menus, scene files),
 `EditorHierarchy.cpp`, `EditorInspector.cpp`, `EditorUndo.cpp` (snapshots,
-undo / redo) and `EditorViewport.cpp` (camera, picking, gizmo, terrain
+undo / redo), `EditorSelection.cpp` (the selection set and what works on all
+of it) and `EditorViewport.cpp` (camera, picking, gizmo, terrain
 tools); shared private helpers live in `EditorInternal.hpp`. The panels share
 most of their state (selection, undo, the edit snapshot), so separate panel
 classes would add plumbing without hiding anything.
@@ -113,7 +114,49 @@ Load with `ve::SceneSerializer::load(scene, "scenes/x.json")`.
   audio source distances.
 - **Undo/redo:** per-object JSON before/after snapshots. Property edits apply
   in place; structural changes (create, delete, reparent, add/remove
-  component) re-create the object.
+  component) re-create the object. An edit to several objects is one entry
+  holding each object that changed.
+
+### Selecting several objects
+| Where | What |
+|---|---|
+| Viewport / hierarchy click | select only that object |
+| Ctrl + click | add it, or take it out if it was selected |
+| Shift + click | viewport: add it; hierarchy: everything between the last plain / Ctrl click and it, as listed (Ctrl + Shift adds the range) |
+| Left drag on empty space | box select: whole objects (as a click picks them) whose bounds lie fully inside; Shift or Ctrl adds |
+| Ctrl + A / Esc | select everything the hierarchy lists (with a filter: its matches) / nothing |
+| Hierarchy filter | words in the name, and `t:Name` for the object's class or one of its components (`t:light`, `lamp t:pointlight`); **Select all** selects the matches |
+
+The last object selected is the **active** one: the inspector's tools
+(prefab, terrain, foliage, spline) and the single-object gizmo work on it
+alone, and the menu bar shows how many are selected.
+
+- **Gizmo:** with several selected, one gizmo moves, turns and scales them
+  all around a pivot: the toolbar's **Pivot: centre** (the middle of their
+  positions) or **Pivot: active** (the active object; with Local, its axes).
+  Each object turns with the gizmo and keeps its offset from the pivot,
+  scaled; its own scale is multiplied. A selected object's children follow
+  it rather than being moved twice. One undo step per drag.
+- **Inspector:** "N objects selected". Transform edits change only the
+  element you touched on every object (dragging Position X lines their X up,
+  Y and Z stay theirs). A class's fields are shown when all are the same
+  class; components when every object has one of that kind (the n-th of a
+  kind goes with the n-th). Values that differ are drawn in amber (a mixed
+  checkbox shows a dash) with the active object's value; editing sets it on
+  all (for vectors and colours, only the changed elements). Add component /
+  Remove from all work on every object. Each edit is one undo step.
+- **Edit menu, hierarchy context menu, shortcuts:** Duplicate (Ctrl+D),
+  Delete (Del), Group (Ctrl+G: a new empty object at their centre, under
+  their common parent if they share one, keeping where they are) and **Save
+  selection as prefab** (groups them first, then saves the group) work on
+  the whole selection, each as one undo step. Objects made by game code
+  aren't deleted (a status message says so). F frames the whole selection.
+  Dragging a selected object in the hierarchy moves every selected one.
+- **Code:** `Editor::selection()`, `isSelected`, `addToSelection`,
+  `toggleSelection`, `selectMany`, `boxSelect`, `transformSelection`,
+  `duplicateSelection`, `deleteSelection`, `groupSelection`,
+  `selectAllVisible`, `setPivot`, `setHierarchyFilter` /
+  `matchesHierarchyFilter`. The testbed's `editor.multiselect` checks them.
 
 ### Asset browser (View > Asset browser)
 A window docked under the scene: folders on the left, the open folder's

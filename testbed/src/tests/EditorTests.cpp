@@ -4,6 +4,11 @@
 // shrinks it; resetting brings it back), model settings land in a .model
 // file, thumbnails get made, and Edit mode shows the browser with the picker
 // open (screenshots "browser" and "picker" with --shots).
+//
+// editor.multiselect: the selection set (add, toggle, many), moving / scaling /
+// turning several objects around the pivot, duplicate, group and delete as one
+// undo step each, box select, and the hierarchy filter by name and class
+// (screenshot "multiselect" with --shots: three selected, the shared gizmo).
 
 #include "TestUtil.hpp"
 
@@ -14,6 +19,10 @@
 #include <ve/render/Texture.hpp>
 #include <ve/scene/Decal.hpp>
 #include <ve/scene/MeshComponents.hpp>
+#include <ve/scene/Scene.hpp>
+
+#include <glm/gtc/quaternion.hpp>
+#include <imgui.h>
 
 #include <filesystem>
 
@@ -156,3 +165,188 @@ class EditorAssets : public Test {
 } // namespace
 
 TB_TEST(EditorAssets, "editor.assets", "The asset browser places assets, saves cook settings and makes thumbnails");
+
+namespace {
+
+using namespace tb;
+
+class EditorMultiSelect : public Test {
+    ve::Editor* m_editor = nullptr;
+    std::vector<uint64_t> m_made; ///< top-level objects the test made (destroyed at the end)
+    uint64_t m_a = 0, m_b = 0, m_c = 0;
+    int m_stage = 0;
+    int m_waited = 0; ///< frames in Edit mode
+
+    void setup(Context& ctx) override
+    {
+        box(ctx, "Ground", {0.0f, -0.5f, 0.0f}, {20.0f, 0.5f, 20.0f}, {0.5f, 0.55f, 0.5f, 1.0f}, ve::BodyType::Static);
+        m_editor = ve::GameObject::engine().editor();
+        ctx.lookAt({2.0f, 6.0f, 14.0f}, {2.0f, 0.5f, 0.0f});
+    }
+
+    ve::GameObject* find(uint64_t id) const
+    {
+        ve::GameObject* o = ve::GameObject::engine().scene().findById(id);
+        return o && !o->isDestroyed() ? o : nullptr;
+    }
+    static bool near(const glm::vec3& a, const glm::vec3& b) { return glm::length(a - b) < 1e-3f; }
+    static std::string str(const glm::vec3& v)
+    {
+        return std::to_string(v.x) + ", " + std::to_string(v.y) + ", " + std::to_string(v.z);
+    }
+
+    void run(Context& ctx)
+    {
+        ve::Editor& ed = *m_editor;
+        auto make = [&](const char* name, float x, bool light) {
+            ve::Json j{{"type", "GameObject"}, {"name", name}, {"position", {x, 0.0f, 0.0f}},
+                       {"components", ve::Json::array({{{"type", "PrimitiveRenderer"}, {"fields", {{"shape", 0}}}}})}};
+            if (light) j["components"].push_back({{"type", "PointLight"}});
+            ve::GameObject* o = ed.createObject(j, nullptr, std::string("Create ") + name);
+            m_made.push_back(o->id());
+            return o;
+        };
+        ve::GameObject* a = make("MultiA", 0.0f, true);
+        ve::GameObject* b = make("MultiB", 2.0f, false);
+        ve::GameObject* c = make("MultiC", 4.0f, false);
+        m_a = a->id(), m_b = b->id(), m_c = c->id();
+
+        // --- The set ---
+        ed.select(a);
+        ed.addToSelection(b);
+        ctx.check("Shift: two selected, the last active", ed.selection().size() == 2 && ed.selected() == b && ed.isSelected(*a));
+        ed.toggleSelection(b);
+        ctx.check("Ctrl on the active one: it goes, the other is active", ed.selection().size() == 1 && ed.selected() == a && !ed.isSelected(*b));
+        ed.toggleSelection(b);
+        ctx.check("Ctrl again: back in", ed.selection().size() == 2 && ed.selected() == b);
+        ed.selectMany({a, b, c});
+        ctx.check("selectMany", ed.selection().size() == 3 && ed.selected() == c);
+
+        // --- Moving, scaling and turning around the pivot (one undo step each) ---
+        ed.setPivot(ve::Editor::Pivot::Center);
+        ed.transformSelection({0.0f, 1.0f, 0.0f});
+        ctx.check("move: all up 1 m", near(a->transform().position(), {0, 1, 0}) && near(c->transform().position(), {4, 1, 0}));
+        ed.transformSelection(glm::vec3(0.0f), glm::quat(1, 0, 0, 0), glm::vec3(2.0f));
+        ctx.check("scale x2 about the centre: spread out", near(a->transform().position(), {-2, 1, 0}) && near(c->transform().position(), {6, 1, 0}),
+                  str(a->transform().position()));
+        ctx.check("and each twice the size", near(b->transform().localScale(), glm::vec3(2.0f)));
+        ed.undo();
+        ctx.check("undo the scale: one step for all", near(a->transform().position(), {0, 1, 0}) && near(c->transform().localScale(), glm::vec3(1.0f)));
+        const glm::quat turn = glm::angleAxis(glm::radians(90.0f), glm::vec3(0, 1, 0));
+        ed.transformSelection(glm::vec3(0.0f), turn);
+        // A was 2 m along -x from the centre (2, 1, 0); a quarter turn about +y puts it 2 m along +z.
+        ctx.check("turn about the centre", near(a->transform().position(), {2, 1, 2}) && near(b->transform().position(), {2, 1, 0}),
+                  str(a->transform().position()));
+        ctx.check("and each turned", std::abs(glm::dot(c->transform().rotation(), turn)) > 0.9999f);
+        ed.setPivot(ve::Editor::Pivot::Active);
+        ed.undo();
+        ed.transformSelection(glm::vec3(0.0f), turn);
+        ctx.check("pivot Active: the active one stays put", near(c->transform().position(), {4, 1, 0}) && near(a->transform().position(), {4, 1, 4}),
+                  str(a->transform().position()));
+        ed.undo();
+        ed.setPivot(ve::Editor::Pivot::Center);
+        ed.undo();
+        ctx.check("undo twice more: where they started", near(a->transform().position(), {0, 0, 0}) && near(c->transform().position(), {4, 0, 0}));
+        ed.redo();
+        ctx.check("redo", near(b->transform().position(), {2, 1, 0}));
+
+        // --- Duplicate ---
+        const auto copies = ed.duplicateSelection();
+        ctx.check("duplicate: three copies, selected", copies.size() == 3 && ed.selection().size() == 3 && ed.isSelected(*copies[0]));
+        const uint64_t copy0 = copies.empty() ? 0 : copies[0]->id();
+        ctx.check("copies are where the originals are", !copies.empty() && near(copies[0]->transform().position(), a->transform().position()));
+        ed.undo();
+        ctx.check("undo: the copies go (one step)", !find(copy0) && find(m_a) && find(m_c));
+
+        // --- Group ---
+        ed.selectMany({a, b, c});
+        ve::GameObject* group = ed.groupSelection("MultiGroup");
+        const uint64_t groupId = group ? group->id() : 0;
+        if (group) m_made.push_back(groupId);
+        ctx.check("group: a new parent, selected", group && ed.selected() == group && ed.selection().size() == 1);
+        ctx.check("members under it, still where they were", group && a->transform().parent() == &group->transform() &&
+                                                                  near(a->transform().position(), {0, 1, 0}) && near(c->transform().position(), {4, 1, 0}));
+        ctx.check("the group at their centre", group && near(group->transform().position(), {2, 1, 0}));
+        ed.undo();
+        ctx.check("undo the group: back at the top, group gone", !find(groupId) && find(m_a) && !find(m_a)->transform().parent() &&
+                                                                       near(find(m_a)->transform().position(), {0, 1, 0}));
+        ed.redo();
+        group = find(groupId);
+        a = find(m_a);
+        ctx.check("redo: grouped again", group && a && a->transform().parent() == &group->transform() && near(a->transform().position(), {0, 1, 0}));
+
+        // --- Hierarchy filter ---
+        ed.setHierarchyFilter("t:pointlight");
+        ctx.check("filter by component class", a && ed.matchesHierarchyFilter(*a) && find(m_b) && !ed.matchesHierarchyFilter(*find(m_b)));
+        ed.setHierarchyFilter("multi t:primitive");
+        ctx.check("filter by name and class", find(m_c) && ed.matchesHierarchyFilter(*find(m_c)) && group && !ed.matchesHierarchyFilter(*group));
+        ed.setHierarchyFilter("");
+
+        // --- Delete ---
+        ed.select(group);
+        ctx.check("delete the group (and what's in it)", ed.deleteSelection() == 1 && !find(groupId) && !find(m_a));
+        ed.undo();
+        group = find(groupId);
+        ctx.check("undo the delete: all back", group && find(m_a) && find(m_a)->transform().parent() == &group->transform());
+        ed.selectMany({find(m_a), find(m_b), find(m_c)});
+    }
+
+    void update(Context& ctx, float) override
+    {
+        if (!m_editor) {
+            ctx.fail("no editor (EngineConfig::enableEditor)");
+            return;
+        }
+        switch (m_stage) {
+        case 0:
+            run(ctx);
+            m_editor->setMode(ve::Editor::Mode::Edit);
+            m_stage = 1;
+            break;
+        case 1:
+            // Some frames of Edit mode with three selected (the shared gizmo).
+            if (m_editor->mode() != ve::Editor::Mode::Edit) return;
+            if (++m_waited == 2) {
+                // Select all of the filter's matches (objects made a frame ago: the
+                // hierarchy lists those that have joined the scene).
+                m_editor->setHierarchyFilter("multi T:PointLight");
+                const size_t matches = m_editor->selectAllVisible();
+                ctx.check("select all matches", matches == 1 && m_editor->selected() == find(m_a), std::to_string(matches));
+                m_editor->setHierarchyFilter("");
+                // Box select: the whole screen takes in the group (whole objects at the top).
+                const ImGuiIO& io = ImGui::GetIO();
+                const size_t n = m_editor->boxSelect({0.0f, 0.0f}, {io.DisplaySize.x, io.DisplaySize.y}, false);
+                ve::GameObject* group = m_a ? find(m_a) : nullptr;
+                group = group && group->transform().parent() ? &group->transform().parent()->gameObject() : nullptr;
+                ctx.check("box select over the screen finds the group", n >= 1 && group && m_editor->isSelected(*group) &&
+                                                                              !m_editor->isSelected(*find(m_a)),
+                          std::to_string(n));
+                const size_t none = m_editor->boxSelect({0.0f, 0.0f}, {2.0f, 2.0f}, false);
+                ctx.check("a tiny box in the corner finds nothing", none == 0 && !m_editor->selected());
+                m_editor->selectMany({find(m_a), find(m_b), find(m_c)});
+            }
+            if (m_waited == 8) m_stage = 2;
+            break;
+        case 2:
+            ctx.screenshot("multiselect"); // (taken at the end of the frame: Off waits for the next)
+            m_stage = 3;
+            break;
+        case 3:
+            m_editor->setMode(ve::Editor::Mode::Off);
+            m_stage = 4;
+            break;
+        default:
+            if (m_editor->mode() != ve::Editor::Mode::Off) return;
+            m_editor->select(nullptr);
+            for (uint64_t id : m_made)
+                if (ve::GameObject* o = find(id)) o->destroy();
+            ctx.pass();
+            break;
+        }
+    }
+    float timeout() const override { return 30.0f; }
+};
+
+} // namespace
+
+TB_TEST(EditorMultiSelect, "editor.multiselect", "Selecting several objects: transform around a pivot, duplicate, group, delete, box select, filter");

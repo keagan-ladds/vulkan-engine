@@ -15,8 +15,10 @@
 #include <algorithm>
 #include <cmath>
 #include <cctype>
+#include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <sstream>
 
 namespace ve {
 
@@ -34,30 +36,118 @@ glm::vec3 placementPoint(const Engine& engine, const ViewProjector& view)
 
 } // namespace
 
+void Editor::setHierarchyFilter(const std::string& filter)
+{
+    std::snprintf(m_filter, sizeof(m_filter), "%s", filter.c_str());
+}
+
+bool Editor::matchesHierarchyFilter(const GameObject& object) const
+{
+    auto lower = [](std::string s) {
+        std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+        return s;
+    };
+    const std::string name = lower(object.name());
+    std::istringstream in(lower(m_filter));
+    for (std::string w; in >> w;) {
+        if (w.size() > 2 && w.compare(0, 2, "t:") == 0) {
+            // A class: the object's own, or one of its components'.
+            const std::string type = w.substr(2);
+            bool found = false;
+            if (const TypeInfo* t = TypeRegistry::get().of(object)) found = lower(t->name).find(type) != std::string::npos;
+            for (const auto& c : object.components()) {
+                if (found) break;
+                if (c->isRemoved()) continue;
+                if (const TypeInfo* t = TypeRegistry::get().of(*c)) found = lower(t->name).find(type) != std::string::npos;
+            }
+            if (!found) return false;
+        } else if (name.find(w) == std::string::npos) {
+            return false;
+        }
+    }
+    return true;
+}
+
+size_t Editor::selectAllVisible()
+{
+    std::vector<GameObject*> all;
+    const bool filtered = std::any_of(m_filter, m_filter + std::strlen(m_filter), [](char c) { return !std::isspace((unsigned char)c); });
+    for (const auto& up : m_engine->scene().objects()) {
+        GameObject& o = *up;
+        if (o.isDestroyed() || o.hideInHierarchy || o.id() == m_camera.id() || o.id() == m_pivot.id()) continue;
+        if (!m_showCodeObjects && !o.persistent) continue;
+        if (filtered) {
+            if (matchesHierarchyFilter(o)) all.push_back(&o);
+            continue;
+        }
+        // Whole objects: not inside another listed one.
+        bool inside = false;
+        for (const Transform* t = o.transform().parent(); t && !inside; t = t->parent())
+            inside = !t->gameObject().hideInHierarchy && (m_showCodeObjects || t->gameObject().persistent);
+        if (!inside) all.push_back(&o);
+    }
+    selectMany(all);
+    return all.size();
+}
+
+void Editor::hierarchyClick(GameObject& o)
+{
+    const ImGuiIO& io = ImGui::GetIO();
+    if (io.KeyShift) rangeSelect(o);
+    else if (io.KeyCtrl) toggleSelection(&o);
+    else select(&o);
+}
+
+void Editor::hierarchyDrop(GameObject* target, uint64_t draggedId)
+{
+    // Dragging a selected object moves every selected one (one undo step).
+    GameObject* dragged = m_engine->scene().findById(draggedId);
+    if (!dragged) return;
+    std::vector<GameObject*> moving;
+    if (isSelected(*dragged)) moving = selectionRoots(true);
+    else if (dragged->persistent) moving.push_back(dragged); // code objects keep their hierarchy
+    // No cycles: the target must not be inside a moved object.
+    std::erase_if(moving, [&](GameObject* m) {
+        for (Transform* t = target ? &target->transform() : nullptr; t; t = t->parent())
+            if (&t->gameObject() == m) return true;
+        return false;
+    });
+    if (moving.empty()) return;
+    beginMultiEdit(moving);
+    for (GameObject* m : moving) m->setParent(target, true);
+    const std::string what = moving.size() == 1 ? moving[0]->name() : std::to_string(moving.size()) + " objects";
+    endMultiEdit((target ? "Parent " : "Unparent ") + what);
+}
+
 void Editor::drawHierarchy()
 {
     const ImGuiIO& io = ImGui::GetIO();
     ImGui::SetNextWindowPos(ImVec2(0.0f, kMenuHeight), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(kHierarchyWidth, io.DisplaySize.y - kMenuHeight), ImGuiCond_Always);
     ImGui::Begin("Hierarchy", nullptr, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse);
-    ImGui::SetNextItemWidth(-1.0f);
-    ImGui::InputTextWithHint("##filter", "Filter...", m_filter, sizeof(m_filter));
+    const bool filtered = std::any_of(m_filter, m_filter + std::strlen(m_filter), [](char c) { return !std::isspace((unsigned char)c); });
+    ImGui::SetNextItemWidth(filtered ? -70.0f : -1.0f);
+    ImGui::InputTextWithHint("##filter", "Filter (name, t:Type)...", m_filter, sizeof(m_filter));
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Words in the name; t:Name matches the object's class or a component\n(\"t:light\" finds every light, \"lamp t:pointlight\" the lamps with one)");
+    if (filtered) {
+        ImGui::SameLine();
+        if (ImGui::Button("Select all")) selectAllVisible();
+    }
     ImGui::Checkbox("Code objects", &m_showCodeObjects);
     ImGui::Separator();
 
     Scene& scene = m_engine->scene();
+    m_hierarchyDrawing.clear();
     // Drop on empty space: unparent.
     ImGui::BeginChild("##tree");
-    const std::string filter = m_filter;
     for (const auto& o : scene.objects()) {
         if (o->isDestroyed() || o->hideInHierarchy) continue;
-        if (!filter.empty()) {
-            std::string a = o->name(), b = filter;
-            std::transform(a.begin(), a.end(), a.begin(), ::tolower);
-            std::transform(b.begin(), b.end(), b.begin(), ::tolower);
-            if (a.find(b) == std::string::npos) continue;
+        if (filtered) {
             if (!m_showCodeObjects && !o->persistent) continue;
-            if (ImGui::Selectable((o->name() + "##" + std::to_string(o->id())).c_str(), o->id() == m_selected.id())) select(o.get());
+            if (!matchesHierarchyFilter(*o)) continue;
+            m_hierarchyDrawing.push_back(o->id());
+            if (ImGui::Selectable((o->name() + "##" + std::to_string(o->id())).c_str(), isSelected(*o))) hierarchyClick(*o);
             continue;
         }
         if (o->transform().parent()) continue;
@@ -68,15 +158,12 @@ void Editor::drawHierarchy()
         if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload("VE_OBJECT")) {
             uint64_t id;
             std::memcpy(&id, p->Data, sizeof(id));
-            if (GameObject* child = scene.findById(id); child && child->persistent) {
-                beginEdit(*child);
-                child->setParent(nullptr, true);
-                endEdit("Unparent " + child->name());
-            }
+            hierarchyDrop(nullptr, id);
         }
         ImGui::EndDragDropTarget();
     }
     ImGui::EndChild();
+    m_hierarchyOrder.swap(m_hierarchyDrawing);
     ImGui::End();
 }
 
@@ -88,13 +175,14 @@ void Editor::drawHierarchyNode(GameObject& o)
         for (Transform* c : o.transform().children()) drawHierarchyNode(c->gameObject());
         return;
     }
+    m_hierarchyDrawing.push_back(o.id());
     bool hasChildren = false;
     for (Transform* c : o.transform().children()) {
         if (!c->gameObject().isDestroyed() && !c->gameObject().hideInHierarchy) hasChildren = true;
     }
     ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth;
     if (!hasChildren) flags |= ImGuiTreeNodeFlags_Leaf;
-    if (o.id() == m_selected.id()) flags |= ImGuiTreeNodeFlags_Selected;
+    if (isSelected(o)) flags |= ImGuiTreeNodeFlags_Selected;
 
     if (!o.persistent) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.55f, 0.55f, 0.55f, 1.0f));
     else if (!o.activeSelf()) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.7f, 0.5f, 0.5f, 1.0f));
@@ -105,35 +193,32 @@ void Editor::drawHierarchyNode(GameObject& o)
     const bool open = ImGui::TreeNodeEx("##node", flags, "%s", o.name().c_str());
     if (instance) ImGui::PopStyleColor();
     if (!o.persistent || !o.activeSelf()) ImGui::PopStyleColor();
-    if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) select(&o);
+    if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) hierarchyClick(o);
 
     if (ImGui::BeginDragDropSource()) {
         const uint64_t id = o.id();
         ImGui::SetDragDropPayload("VE_OBJECT", &id, sizeof(id));
-        ImGui::Text("%s", o.name().c_str());
+        const size_t n = isSelected(o) ? selectionRoots(true).size() : 1;
+        if (n > 1) ImGui::Text("%zu objects", n);
+        else ImGui::Text("%s", o.name().c_str());
         ImGui::EndDragDropSource();
     }
     if (ImGui::BeginDragDropTarget()) {
         if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload("VE_OBJECT")) {
             uint64_t id;
             std::memcpy(&id, p->Data, sizeof(id));
-            GameObject* child = m_engine->scene().findById(id);
-            if (child && !child->persistent) child = nullptr; // code objects keep their hierarchy
-            // No cycles: the target must not be inside the dragged object.
-            bool cycle = false;
-            for (Transform* t = &o.transform(); t; t = t->parent()) cycle |= child && &t->gameObject() == child;
-            if (child && !cycle) {
-                beginEdit(*child);
-                child->setParent(&o, true);
-                endEdit("Parent " + child->name());
-            }
+            hierarchyDrop(&o, id);
         }
         ImGui::EndDragDropTarget();
     }
     if (ImGui::BeginPopupContextItem()) {
-        select(&o);
-        if (ImGui::MenuItem("Duplicate")) select(duplicate(o));
-        if (ImGui::MenuItem("Delete", nullptr, false, o.persistent)) deleteObject(o);
+        // On a selected object the menu works on the whole selection.
+        if (!isSelected(o)) select(&o);
+        const size_t n = selection().size();
+        const std::string suffix = n > 1 ? " (" + std::to_string(n) + ")" : "";
+        if (ImGui::MenuItem(("Duplicate" + suffix).c_str())) duplicateSelection();
+        if (ImGui::MenuItem(("Delete" + suffix).c_str(), nullptr, false, o.persistent)) deleteSelection();
+        if (ImGui::MenuItem(("Group" + suffix).c_str(), nullptr, false, o.persistent)) groupSelection();
         if (!o.persistent && TypeRegistry::get().of(o) && ImGui::MenuItem("Make persistent (save in scene)")) {
             beginEdit(o);
             o.persistent = true;
