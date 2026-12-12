@@ -58,6 +58,10 @@ function(ve_setup_game TARGET)
         if(VE_PREBUILT_VECOOK AND EXISTS "${VE_PREBUILT_VECOOK}")
             set(_ve_tools COMMAND ${CMAKE_COMMAND} -E copy_if_different ${VE_PREBUILT_VECOOK} ${VE_OUTPUT_DIR})
         endif()
+        # ... and the null GPU for dedicated servers (driver + loader manifest).
+        if(VE_PREBUILT_NULL_GPU)
+            list(APPEND _ve_tools COMMAND ${CMAKE_COMMAND} -E copy_if_different ${VE_PREBUILT_NULL_GPU} ${VE_OUTPUT_DIR})
+        endif()
         add_custom_target(${TARGET}_engine_shaders
             COMMAND ${CMAKE_COMMAND} -E make_directory ${VE_SHADER_OUTPUT_DIR}
             COMMAND ${CMAKE_COMMAND} -E copy_if_different ${_ve_spv} ${VE_SHADER_OUTPUT_DIR}
@@ -79,6 +83,11 @@ function(ve_setup_game TARGET)
         add_custom_command(TARGET ${TARGET} POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different ${VE_SHADER_OUTPUT_DIR} ${_ve_out}/shaders
             COMMENT "Copying shaders for ${TARGET}")
+        # ... and the null GPU (dedicated servers), when it's built here.
+        if(TARGET ve_null_vulkan)
+            add_custom_command(TARGET ${TARGET} POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:ve_null_vulkan> ${VE_NULL_GPU_MANIFEST} ${_ve_out})
+        endif()
     endif()
 
     if(WIN32)

@@ -112,6 +112,32 @@ if(VE_XESS_SDK_DIR)
     endif()
 endif()
 
+# The null GPU (engine/nullgpu/NullVulkanDriver.cpp): a Vulkan driver with
+# nothing behind it, which dedicated servers load instead of the system's
+# (EngineConfig::server, VE_NULL_GPU=1). It goes next to every game with its
+# loader manifest, ve_null_vulkan.json. Vulkan headers only: it is what the
+# loader calls, so it doesn't link the loader.
+add_library(ve_null_vulkan SHARED ${CMAKE_CURRENT_SOURCE_DIR}/nullgpu/NullVulkanDriver.cpp)
+target_include_directories(ve_null_vulkan SYSTEM PRIVATE ${Vulkan_INCLUDE_DIRS})
+target_compile_features(ve_null_vulkan PRIVATE cxx_std_20)
+set_target_properties(ve_null_vulkan PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "$<1:${VE_OUTPUT_DIR}>"
+    RUNTIME_OUTPUT_DIRECTORY "$<1:${VE_OUTPUT_DIR}>"
+    CXX_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN ON)
+ve_set_warnings(ve_null_vulkan)
+set(VE_NULL_GPU_MANIFEST "${VE_OUTPUT_DIR}/ve_null_vulkan.json" CACHE INTERNAL "The null GPU's Vulkan loader manifest")
+file(GENERATE OUTPUT "${VE_NULL_GPU_MANIFEST}" CONTENT
+"{
+    \"file_format_version\": \"1.0.0\",
+    \"ICD\": {
+        \"library_path\": \"./$<TARGET_FILE_NAME:ve_null_vulkan>\",
+        \"api_version\": \"1.3.0\"
+    }
+}
+")
+add_dependencies(ve_engine ve_null_vulkan) # (every game gets it)
+
 # Engine shaders; the include folder is exported for effects and games.
 set(VE_ENGINE_SHADER_INCLUDE ${CMAKE_CURRENT_SOURCE_DIR}/shaders/include CACHE INTERNAL "")
 ve_compile_shaders(ve_engine SOURCES ${VE_ENGINE_SHADERS} INCLUDE_DIRS ${VE_ENGINE_SHADER_INCLUDE})

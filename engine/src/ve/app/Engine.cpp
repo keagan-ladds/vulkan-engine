@@ -9,6 +9,7 @@
 #include "ve/anim/Animation.hpp"
 #include "ve/assets/AssetManager.hpp"
 #include "ve/audio/Audio.hpp"
+#include "ve/core/Env.hpp"
 #include "ve/core/Log.hpp"
 #include "ve/core/Profiler.hpp"
 #include "ve/ui/Gui.hpp"
@@ -51,6 +52,19 @@
 #endif
 
 namespace ve {
+
+namespace {
+// Sets an environment variable for this process (read later by libraries,
+// e.g. the Vulkan loader when the instance is created).
+void setEnvironment(const char* name, const std::string& value)
+{
+#ifdef _WIN32
+    _putenv_s(name, value.c_str());
+#else
+    setenv(name, value.c_str(), 1);
+#endif
+}
+} // namespace
 
 namespace {
 Engine* g_engine = nullptr;
@@ -224,6 +238,29 @@ Engine::Engine(const EngineConfig& config) : m_config(config)
         m_config.height = std::min(m_config.height, 180);
         log::info("Engine: dedicated server mode ({:.0f} ticks per second)", m_config.serverTickRate);
     }
+    // The null GPU (EngineConfig::server, VE_NULL_GPU=1): the Vulkan loader
+    // sees only the engine's driver with nothing behind it, so no GPU, GPU
+    // driver or display is needed (see NullVulkanDriver.cpp).
+    bool validation = config.validation;
+    if (env::flag("VE_NULL_GPU") || (m_server && !m_config.serverGpu && !env::flag("VE_SERVER_GPU"))) {
+        const std::filesystem::path manifest = exeDir / "ve_null_vulkan.json";
+        if (std::filesystem::exists(manifest)) {
+            const std::string path = manifest.string();
+            // (Read by the loader when the instance is created; both names for old and new loaders.)
+            setEnvironment("VK_DRIVER_FILES", path);
+            setEnvironment("VK_ICD_FILENAMES", path);
+            setEnvironment("VK_LOADER_LAYERS_DISABLE", "~implicit~"); // overlays and device pickers stay out
+            setEnvironment("NODEVICE_SELECT", "1");
+            m_nullGpu = true;
+            validation = false;
+            rs.rayTracing = false;
+            rs.headless = true;
+            m_config.enableEditor = false;
+            log::info("Engine: null GPU (nothing is drawn; {})", manifest.filename().string());
+        } else {
+            log::warn("Engine: {} not found: using the system's Vulkan driver", manifest.string());
+        }
+    }
     if (const char* a = std::getenv("VE_ASYNC_PIPELINES"); a && *a) rs.asyncPipelines = a[0] != '0';
     if (const char* t = std::getenv("VE_RAY_TRACING"); t && *t) rs.rayTracing = t[0] != '0';
     // Upscaling: VE_UPSCALER=none|temporal|dlss|fsr|xess, VE_RENDER_SCALE=0.33..1 (Temporal),
@@ -253,9 +290,9 @@ Engine::Engine(const EngineConfig& config) : m_config(config)
     // took (headless tests on slow software rendering see real-time motion per frame).
     if (const char* f = std::getenv("VE_FIXED_DT"); f && *f) m_fixedFrameDt = std::strtof(f, nullptr);
     // Hidden until the first frame is drawn (run()).
-    m_window = std::make_unique<Window>(config.title, m_config.width, m_config.height, true);
+    m_window = std::make_unique<Window>(config.title, m_config.width, m_config.height, true, m_nullGpu);
     m_renderer = std::make_unique<Renderer>();
-    m_renderer->init(*m_window, rs, config.validation, shaderDirs);
+    m_renderer->init(*m_window, rs, validation, shaderDirs);
     registerSkinnedMeshes(m_renderer->skinning()); // the renderer's skinning pass finds anim's SkinnedMeshRenderers
     m_audio = std::make_unique<AudioSystem>();
     if (m_config.enableAudio) m_audio->init();

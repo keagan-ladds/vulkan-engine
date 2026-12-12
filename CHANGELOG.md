@@ -145,6 +145,12 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **Dedicated servers run without a GPU.** `ve_null_vulkan` (built and
+  installed beside the engine, copied next to games) is a Vulkan driver that
+  draws nothing; `VE_SERVER=1` uses it automatically (opt out with
+  `EngineConfig::serverGpu` / `VE_SERVER_GPU=1`, force it anywhere with
+  `VE_NULL_GPU=1`). `Engine::nullGpu()` reports it. `Window` takes
+  `windowless` (no SDL video, a headless Vulkan surface; `Window::windowless()`).
 - **DLSS Ray Reconstruction** (`RendererSettings::dlssRayReconstruction`,
   `VE_DLSS_RR=1`; F1 > Upscaling): with DLSS and hardware ray tracing on an
   RTX GPU that has it, DLSS denoises the ray-traced reflections / GI as it

@@ -1156,8 +1156,18 @@ GameObject / Component) is the session: offline by default, `host(port)` or
   jitter and drops unreliable ones (reliable ones keep their order).
 - **Dedicated server:** `EngineConfig::server` / VE_SERVER=1: headless, no
   audio or editor, `serverTickRate` frames per second, and a keep-alive
-  render about once a second. It still creates a Vulkan device (lavapipe
-  works without a GPU); a renderer-less engine is a bigger change.
+  render about once a second. It runs on the built-in **null GPU** unless
+  `EngineConfig::serverGpu` / VE_SERVER_GPU=1: `ve_null_vulkan` (beside the
+  binary, `engine/nullgpu/NullVulkanDriver.cpp`) is a Vulkan driver that
+  hands out handles, host memory for mapped buffers and an always-ready
+  headless swapchain, and draws nothing. The engine points the Vulkan loader
+  at its manifest (`VK_DRIVER_FILES`, implicit layers off) before creating
+  the instance, opens a windowless `Window` (no SDL video, a headless
+  surface) and turns off validation and ray tracing, so the renderer, UI and
+  every pass run unchanged with no GPU or display. `Engine::nullGpu()` says
+  it is in use; VE_NULL_GPU=1 forces it for any run (pixels are undefined).
+  The machine still needs the Vulkan loader (libvulkan), and textures are
+  still decoded on the CPU at load.
 - **Messages:** one byte type + payload (`ve/net/Stream.hpp`); spawns, state,
   requests reliable and ordered; transforms unreliable. The transport
   (`ve/net/Transport.hpp`, ENet) is internal to the engine. The module

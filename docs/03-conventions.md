@@ -954,8 +954,11 @@ net().on("chest.open", [this](ve::net::PeerId from, ve::net::Reader& r) {
 - **Testing:** `tools/nettest.sh build-release/bin <out>` runs a host and a
   client on one machine; `NETTEST_SIM="latency=80,jitter=20,loss=0.05"` over
   a bad network (`VE_NET_SIM` in any run), `NETTEST_SERVER=1` with the host
-  as a dedicated server (`VE_SERVER=1` / `EngineConfig::server`). F1 >
-  Network shows peers, round trips and bytes per second.
+  as a dedicated server (`VE_SERVER=1` / `EngineConfig::server`, on the
+  null GPU). F1 > Network shows peers, round trips and bytes per second.
+- **Servers:** a dedicated server needs no GPU or display (the null GPU);
+  server code must not read pixels back (they're undefined there) and
+  should check `Engine::isServer()` rather than skip rendering itself.
 
 ### Game UI: HUD, menus, inventories
 

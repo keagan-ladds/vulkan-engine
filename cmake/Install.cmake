@@ -12,6 +12,7 @@
 #   <dir>/lib/*.a | *.lib                the engine, effects and every library they link
 #   <dir>/lib/cmake/VulkanEngine/        find_package(VulkanEngine) files, ve_setup_game()
 #   <dir>/bin/vecook                     the cook / package tool
+#   <dir>/bin/*ve_null_vulkan*           the null GPU for dedicated servers (+ its .json)
 #   <dir>/share/vulkan-engine/shaders/   compiled engine / effects shaders, and the
 #                                        GLSL includes (ve.glsl, vfx.glsl) for game shaders
 #
@@ -103,6 +104,11 @@ install(EXPORT VulkanEngineTargets
 if(TARGET vecook)
     install(TARGETS vecook RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT ${_ve_component})
 endif()
+# The null GPU and its manifest side by side (the manifest names the library next to it).
+install(TARGETS ve_null_vulkan
+    LIBRARY DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT ${_ve_component}
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT ${_ve_component})
+install(FILES ${VE_NULL_GPU_MANIFEST} DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT ${_ve_component})
 
 # --- Headers ---------------------------------------------------------------------------
 install(DIRECTORY ${PROJECT_SOURCE_DIR}/engine/src/ ${PROJECT_SOURCE_DIR}/effects/src/
@@ -190,6 +196,7 @@ set(VE_EFFECTS_SHADER_INCLUDE "${VE_ENGINE_SHADER_INCLUDE}")
 file(GLOB VE_PREBUILT_ENGINE_SHADERS "${_ve_prefix}/@CMAKE_INSTALL_DATADIR@/vulkan-engine/shaders/engine/*.spv")
 file(GLOB VE_PREBUILT_EFFECTS_SHADERS "${_ve_prefix}/@CMAKE_INSTALL_DATADIR@/vulkan-engine/shaders/effects/*.spv")
 set(VE_PREBUILT_VECOOK "${_ve_prefix}/@CMAKE_INSTALL_BINDIR@/vecook${CMAKE_EXECUTABLE_SUFFIX}")
+file(GLOB VE_PREBUILT_NULL_GPU "${_ve_prefix}/@CMAKE_INSTALL_BINDIR@/*ve_null_vulkan*")
 include("${CMAKE_CURRENT_LIST_DIR}/Shaders.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/Game.cmake")
 set(VulkanEngine_FOUND TRUE)

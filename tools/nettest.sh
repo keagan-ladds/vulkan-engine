@@ -5,7 +5,10 @@
 # Headless (VE_HEADLESS=1) and under xvfb-run if it is installed.
 # Exit 0 when both processes finish their scripts with no "NO" / TIMEOUT.
 # NETTEST_SIM="latency=80,jitter=20,loss=0.05": both run over a bad network (VE_NET_SIM).
-# NETTEST_SERVER=1: the host runs in dedicated server mode (VE_SERVER).
+# NETTEST_SERVER=1: the host runs in dedicated server mode (VE_SERVER), on the
+# built-in null GPU (checked: the host log must say "Engine: null GPU").
+# VE_NULL_GPU=1 (passed through): both processes on the null GPU, much faster
+#   with software rendering (the screenshots are then blank).
 set -u
 BIN=${1:?bin dir}; OUT=${2:?output dir}
 mkdir -p "$OUT" && OUT=$(cd "$OUT" && pwd) # (absolute: we cd into the bin dir)
@@ -22,4 +25,8 @@ CLIENT=$?
 wait $HOST; HOSTEXIT=$?
 grep -h "\[nettest" "$OUT/host.log" "$OUT/client.log"
 echo "host exit=$HOSTEXIT client exit=$CLIENT vulkan=$(cat "$OUT"/*.log | grep -c '\[vulkan\]')"
-if [ $HOSTEXIT -ne 0 ] || [ $CLIENT -ne 0 ] || grep -hE "\[nettest.*(NO\b|TIMEOUT|FAILED)" "$OUT/host.log" "$OUT/client.log" >/dev/null; then exit 1; fi
+FAIL=0
+if [ "${NETTEST_SERVER:-0}" = 1 ]; then
+    if grep -q "Engine: null GPU" "$OUT/host.log"; then echo "[nettest host] server on the null GPU: yes"; else echo "[nettest host] server on the null GPU: NO"; FAIL=1; fi
+fi
+if [ $FAIL -ne 0 ] || [ $HOSTEXIT -ne 0 ] || [ $CLIENT -ne 0 ] || grep -hE "\[nettest.*(NO\b|TIMEOUT|FAILED)" "$OUT/host.log" "$OUT/client.log" >/dev/null; then exit 1; fi

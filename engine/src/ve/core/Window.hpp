@@ -25,7 +25,11 @@ public:
     /// Opens the window (and initialises SDL).
     /// @param width, height initial size in screen pixels.
     /// @param hidden create it hidden (headless runs; the Engine shows it with the first frame).
-    Window(const std::string& title, int width, int height, bool hidden = false);
+    /// @param windowless no OS window at all, and no display needed (dedicated
+    ///        servers on the null GPU): SDL runs without its video subsystem, the
+    ///        size stays `width` x `height`, and the Vulkan surface is a headless
+    ///        one (VK_EXT_headless_surface). handle() is null.
+    Window(const std::string& title, int width, int height, bool hidden = false, bool windowless = false);
     ~Window();
 
     Window(const Window&) = delete;
@@ -55,11 +59,15 @@ public:
     /// Creates the Vulkan surface for this window (the caller owns it).
     VkSurfaceKHR createSurface(VkInstance instance) const;
 
-    /// The underlying SDL window.
+    /// The underlying SDL window (null when windowless()).
     SDL_Window* handle() const { return m_window; }
+    /// Whether there is no OS window (see the constructor).
+    bool windowless() const { return m_windowless; }
 
 private:
     SDL_Window* m_window = nullptr;
+    bool m_windowless = false;
+    VkExtent2D m_size{}; ///< (windowless)
     bool m_shouldClose = false;
     bool m_resized = false;
     bool m_minimized = false;

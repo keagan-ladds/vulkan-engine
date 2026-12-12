@@ -525,7 +525,7 @@ Savanna (game rules on top):
 - [x] Interest management: `relevanceRadius` per object (or `Config::relevanceRadius`) around each client's camera / player object; catch-up on re-entry. Not yet: priorities, hiding objects' existence
 - [x] Snapshots per client delta-encoded against the last acknowledged pose (mm, 32-bit rotations, unchanged poses not sent); bandwidth in F1 > Network
 - [x] Lag compensation primitives: pose history, `viewTime(peer)`, `rewind(peer, fn)`. Not yet: client-side prediction of movement other than requests
-- [x] Dedicated server mode (`EngineConfig::server`, VE_SERVER=1: headless, no audio / editor, fixed tick rate). Not yet: running without a Vulkan device, NAT punch-through / relay, Steam / platform sessions
+- [x] Dedicated server mode (`EngineConfig::server`, VE_SERVER=1: headless, no audio / editor, fixed tick rate). Runs on a built-in null Vulkan driver (no GPU or display needed). Not yet: NAT punch-through / relay, Steam / platform sessions
 - [x] Network conditions simulator (`VE_NET_SIM`, `NETTEST_SIM` for tools/nettest.sh)
 
 ### F7 — Engine follow-ups (debugging, physics, animation, UI)
