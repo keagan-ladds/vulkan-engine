@@ -956,6 +956,10 @@ net().on("chest.open", [this](ve::net::PeerId from, ve::net::Reader& r) {
   a bad network (`VE_NET_SIM` in any run), `NETTEST_SERVER=1` with the host
   as a dedicated server (`VE_SERVER=1` / `EngineConfig::server`, on the
   null GPU). F1 > Network shows peers, round trips and bytes per second.
+- **Behind NAT:** set `config.rendezvous` (or VE_RENDEZVOUS) to a running
+  `ve_rendezvous`; host() then advertises `sessionCode()` (show it to the
+  player) and friends `joinCode()` it. Sandbox: `SAVANNA_NET=code:<code>`.
+  The in-process check is the testbed's `net.nat_traversal`.
 - **Servers:** a dedicated server needs no GPU or display (the null GPU);
   server code must not read pixels back (they're undefined there) and
   should check `Engine::isServer()` rather than skip rendering itself.

@@ -123,7 +123,8 @@ bool Multiplayer::startFromEnvironment(ve::Engine& engine)
         const size_t colon = rest.find(':');
         return n.join(rest.substr(0, colon), portAfter(rest, colon));
     }
-    ve::log::warn("SAVANNA_NET: use host[:port] or join:<address>[:port]");
+    if (s.rfind("code:", 0) == 0) return n.joinCode(s.substr(5)); // through VE_RENDEZVOUS
+    ve::log::warn("SAVANNA_NET: use host[:port], join:<address>[:port] or code:<session code>");
     return false;
 }
 

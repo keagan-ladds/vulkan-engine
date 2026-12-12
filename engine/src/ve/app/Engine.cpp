@@ -164,6 +164,8 @@ void drawNetworkOverlay(net::Network& n)
     static const char* kRoles[] = {"offline", "host", "client"};
     ImGui::Text("Role: %s   peer %u   player id %s", kRoles[int(n.role())], n.localPeer(), n.localPlayerId().c_str());
     if (!n.online()) return;
+    if (!n.sessionCode().empty())
+        ImGui::Text("Session code: %s   (%s %s)", n.sessionCode().c_str(), n.advertised() ? "advertised on" : "waiting for", n.config.rendezvous.c_str());
     const net::Network::Bandwidth& b = n.bandwidth();
     ImGui::Text("Traffic: %.1f KB/s out, %.1f KB/s in   (%.1f / %.1f MB in all)", b.sentPerSecond / 1024.0f, b.receivedPerSecond / 1024.0f,
                 double(b.sent) / (1024.0 * 1024.0), double(b.received) / (1024.0 * 1024.0));
@@ -182,7 +184,7 @@ void drawNetworkOverlay(net::Network& n)
             ImGui::TableNextColumn();
             ImGui::Text("%u%s", p.id, p.id == n.localPeer() ? " (us)" : "");
             ImGui::TableNextColumn();
-            ImGui::TextUnformatted(p.name.c_str());
+            ImGui::Text("%s%s", p.name.c_str(), p.relayed ? " (relayed)" : "");
             ImGui::TableNextColumn();
             ImGui::Text("%u", p.roundTripMs);
             ImGui::TableNextColumn();

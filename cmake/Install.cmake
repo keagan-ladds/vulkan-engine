@@ -12,6 +12,7 @@
 #   <dir>/lib/*.a | *.lib                the engine, effects and every library they link
 #   <dir>/lib/cmake/VulkanEngine/        find_package(VulkanEngine) files, ve_setup_game()
 #   <dir>/bin/vecook                     the cook / package tool
+#   <dir>/bin/ve_rendezvous              the NAT punch-through / relay server
 #   <dir>/bin/*ve_null_vulkan*           the null GPU for dedicated servers (+ its .json)
 #   <dir>/share/vulkan-engine/shaders/   compiled engine / effects shaders, and the
 #                                        GLSL includes (ve.glsl, vfx.glsl) for game shaders
@@ -103,6 +104,9 @@ install(EXPORT VulkanEngineTargets
     COMPONENT ${_ve_component})
 if(TARGET vecook)
     install(TARGETS vecook RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT ${_ve_component})
+endif()
+if(TARGET ve_rendezvous)
+    install(TARGETS ve_rendezvous RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT ${_ve_component})
 endif()
 # The null GPU and its manifest side by side (the manifest names the library next to it).
 install(TARGETS ve_null_vulkan

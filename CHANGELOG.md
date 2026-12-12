@@ -145,6 +145,13 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **NAT punch-through and relay.** `ve_rendezvous` (a new engine tool) and
+  `ve::net::Rendezvous`; `Network::Config::rendezvous` / `sessionCode`
+  (`VE_RENDEZVOUS`, `VE_SESSION_CODE`), `Network::joinCode()`,
+  `sessionCode()`, `advertised()`, `PeerInfo::relayed`. Transport gains
+  `advertise()`, `connectVia()`, `directTimeout`, `lastFailure()`,
+  `Stats::relayed` and a simulated NAT (`Simulation::nat`,
+  `VE_NET_SIM=nat=restricted|blocked`).
 - **Dedicated servers run without a GPU.** `ve_null_vulkan` (built and
   installed beside the engine, copied next to games) is a Vulkan driver that
   draws nothing; `VE_SERVER=1` uses it automatically (opt out with

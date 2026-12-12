@@ -150,4 +150,10 @@ if(VE_BUILD_TOOLS)
     target_link_libraries(vecook PRIVATE ve_engine)
     set_target_properties(vecook PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<1:${VE_OUTPUT_DIR}>")
     ve_set_warnings(vecook)
+
+    # ve_rendezvous: the NAT punch-through / relay server (ve/net/Rendezvous.hpp).
+    add_executable(ve_rendezvous ${CMAKE_CURRENT_SOURCE_DIR}/tools/ve_rendezvous.cpp)
+    target_link_libraries(ve_rendezvous PRIVATE ve_engine)
+    set_target_properties(ve_rendezvous PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<1:${VE_OUTPUT_DIR}>")
+    ve_set_warnings(ve_rendezvous)
 endif()

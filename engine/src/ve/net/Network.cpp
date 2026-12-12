@@ -194,6 +194,8 @@ bool NetworkTransform::poseAt(double time, glm::vec3& position, glm::quat& rotat
 Network::Network(Engine& engine) : m_engine(engine)
 {
     if (const auto sim = env::get("VE_NET_SIM")) m_transport.simulate(Transport::parseSimulation(std::string(*sim)));
+    if (const auto r = env::get("VE_RENDEZVOUS")) config.rendezvous = std::string(*r);
+    if (const auto c = env::get("VE_SESSION_CODE")) config.sessionCode = std::string(*c);
 }
 
 Network::~Network()
@@ -278,7 +280,43 @@ bool Network::host(uint16_t port)
     m_lastBandwidth = now();
     refreshPeerList();
     log::info("Network: hosting on port {}", port);
+    m_sessionCode.clear();
+    if (!config.rendezvous.empty()) {
+        std::string code = config.sessionCode;
+        if (code.empty()) {
+            static const char kChars[] = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // (no 0 / O, 1 / I)
+            std::random_device rd;
+            for (int i = 0; i < 6; ++i) code += kChars[rd() % (sizeof(kChars) - 1)];
+        }
+        if (m_transport.advertise(config.rendezvous, code)) m_sessionCode = code;
+    }
     return true;
+}
+
+bool Network::joinCode(const std::string& code)
+{
+    reset();
+    if (config.rendezvous.empty()) {
+        m_status = Status::Failed;
+        m_error = "No rendezvous server set (Network::Config::rendezvous / VE_RENDEZVOUS)";
+        return false;
+    }
+    if (!m_transport.connectVia(config.rendezvous, code)) {
+        m_status = Status::Failed;
+        m_error = m_transport.lastFailure().empty() ? "Can't reach " + config.rendezvous : m_transport.lastFailure();
+        return false;
+    }
+    m_role = Role::Client;
+    m_status = Status::Connecting;
+    m_error.clear();
+    m_lastBandwidth = now();
+    log::info("Network: joining session '{}' through {}", code, config.rendezvous);
+    return true;
+}
+
+bool Network::advertised() const
+{
+    return m_role == Role::Host && m_transport.advertised();
 }
 
 bool Network::join(const std::string& address, uint16_t port)
@@ -744,9 +782,10 @@ void Network::onTransportEvent(const Transport::Event& e)
         break;
     case Transport::Event::Type::Disconnected:
         if (m_role == Role::Client) {
-            const std::string reason = !m_error.empty()                ? m_error
-                                       : m_status == Status::Connected ? "Lost the connection to the host"
-                                                                       : "Couldn't connect to the host";
+            const std::string reason = !m_error.empty()                       ? m_error
+                                       : m_status == Status::Connected        ? "Lost the connection to the host"
+                                       : !m_transport.lastFailure().empty() ? m_transport.lastFailure()
+                                                                              : "Couldn't connect to the host";
             log::warn("Network: {}", reason);
             m_error = reason;
             reset();
@@ -1377,7 +1416,10 @@ void Network::updateBandwidth(double t)
         const auto s = m_transport.stats(m_hostConnection);
         sent = s.bytesSent;
         received = s.bytesReceived;
-        if (!m_peerList.empty()) m_peerList[0].roundTripMs = s.roundTripMs;
+        if (!m_peerList.empty()) {
+            m_peerList[0].roundTripMs = s.roundTripMs;
+            m_peerList[0].relayed = s.relayed;
+        }
     } else {
         for (Peer& p : m_peers) {
             const auto s = m_transport.stats(p.connection);
@@ -1386,6 +1428,7 @@ void Network::updateBandwidth(double t)
             for (PeerInfo& info : m_peerList) {
                 if (info.id != p.id) continue;
                 info.roundTripMs = s.roundTripMs;
+                info.relayed = s.relayed;
                 info.sentPerSecond = float(double(s.bytesSent - std::min(s.bytesSent, p.lastBytesSent)) / dt);
                 info.receivedPerSecond = float(double(s.bytesReceived - std::min(s.bytesReceived, p.lastBytesReceived)) / dt);
             }

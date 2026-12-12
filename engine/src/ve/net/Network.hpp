@@ -194,6 +194,14 @@ public:
         float viewSendRate = 5.0f;
         /// Seconds of pose history the host keeps per NetworkTransform (lag compensation).
         float historySeconds = 1.0f;
+        /// Rendezvous server ("host[:port]", port 7778 by default) for
+        /// players behind home routers: host() advertises a session code on
+        /// it and joinCode() joins one, punching through NAT or falling back
+        /// to the server's relay. Empty = direct addresses only. VE_RENDEZVOUS.
+        std::string rendezvous;
+        /// Host: the code to advertise (at most 64 characters). Empty = six
+        /// random letters and digits, made by host(). VE_SESSION_CODE.
+        std::string sessionCode;
     };
     /// One machine in the session.
     struct PeerInfo {
@@ -203,6 +211,7 @@ public:
         uint32_t roundTripMs = 0;  ///< Latency to it in milliseconds (host: to each client; client: to the host).
         float sentPerSecond = 0.0f;     ///< Host: bytes per second we send it (averaged over a second).
         float receivedPerSecond = 0.0f; ///< Host: bytes per second it sends us.
+        bool relayed = false; ///< Its connection goes through the rendezvous relay (host: to that client; client: to the host).
     };
     /// Whole-session traffic of this machine (bandwidth()).
     struct Bandwidth {
@@ -233,6 +242,14 @@ public:
     bool host(uint16_t port = kDefaultPort);
     /// Starts joining the session at `address` (host name or IP); watch status() / onJoined. False if it can't start.
     bool join(const std::string& address, uint16_t port = kDefaultPort);
+    /// Starts joining the session advertised as `code` on config.rendezvous
+    /// (punch-through, else the relay); watch status() / onJoined. False if
+    /// no rendezvous server is set or it can't start.
+    bool joinCode(const std::string& code);
+    /// Host: the code clients joinCode() (empty when config.rendezvous is empty).
+    const std::string& sessionCode() const { return m_sessionCode; }
+    /// Host: whether the rendezvous server has confirmed sessionCode().
+    bool advertised() const;
     void leave(); ///< back to offline (the host: everyone is disconnected)
 
     /// Offline, Host or Client.
@@ -434,6 +451,7 @@ private:
     std::deque<Pending> m_pending; ///< received while loading
     std::unordered_map<std::string, HandlerEntry> m_handlers;
     std::string m_error;
+    std::string m_sessionCode;
     std::string m_generatedPlayerId;
     double m_lastFlush = 0.0;
     // Requests with replies.

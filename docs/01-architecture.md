@@ -1168,6 +1168,23 @@ GameObject / Component) is the session: offline by default, `host(port)` or
   it is in use; VE_NULL_GPU=1 forces it for any run (pixels are undefined).
   The machine still needs the Vulkan loader (libvulkan), and textures are
   still decoded on the CPU at load.
+- **NAT punch-through and relay:** players behind home routers can't
+  accept a plain join. `Network::Config::rendezvous` (VE_RENDEZVOUS) names
+  a `ve_rendezvous` server (`ve/net/Rendezvous.hpp`, `engine/tools/`): the
+  host registers a session code from its game socket (`sessionCode()`,
+  random unless `config.sessionCode` / VE_SESSION_CODE) and keeps it alive
+  every 2 s; `joinCode(code)` asks the server, which tells each side the
+  other's public address and opens a relay for the pair. Both punch (small
+  datagrams from the game socket, which ENet's intercept hook filters out
+  again) and the client connects directly; after
+  `Transport::directTimeout` (4 s) it connects to its relay port instead.
+  The relay is two UDP sockets per client that forward datagrams after
+  learning each end's address from its first packet (so NATs that change
+  the port per destination work); ENet runs through it unchanged.
+  `PeerInfo::relayed` and F1 > Network show the route. Tests simulate
+  routers with `VE_NET_SIM=nat=restricted` (only replies get in) or
+  `nat=blocked` (only the server gets in). IPv4 only; no TURN / STUN
+  standard, no encryption or authentication of the server's messages.
 - **Messages:** one byte type + payload (`ve/net/Stream.hpp`); spawns, state,
   requests reliable and ordered; transforms unreliable. The transport
   (`ve/net/Transport.hpp`, ENet) is internal to the engine. The module
