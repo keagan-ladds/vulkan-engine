@@ -208,7 +208,7 @@ struct GpuRtGeometry {
     uint32_t firstIndex;  ///< First index of the submesh in the index buffer.
     uint32_t material;    ///< Index into the material buffer.
     uint32_t flags;       ///< kRtGeometry* bits.
-    uint32_t pad;         ///< (Padding.)
+    uint32_t indexCount;  ///< The submesh's index count (3 per triangle); shaders clamp primitives to it.
     glm::vec4 albedo;     ///< kRtGeometryConstant: rgb = linear albedo; otherwise unused
 };
 static_assert(sizeof(GpuRtGeometry) == 48);
@@ -226,8 +226,8 @@ struct GpuRtGroup {
     uint32_t flags;           ///< bit 1: screen-size LOD metric; bits 8-15: TLAS instance mask; bit 16 + i: LOD i needs no alpha test (forced opaque)
     float maxDistance;        ///< instances further from the camera are left out
     uint32_t lodBias;         ///< LODs coarser than the camera would use
-    uint32_t outFirst;        ///< first TLAS instance of the group (traced groups are packed one after another)
-    uint32_t pad;             ///< (Padding.)
+    uint32_t pad0;            ///< (Padding.)
+    uint32_t pad1;            ///< (Padding.)
 };
 static_assert(sizeof(GpuRtGroup) == 112);
 

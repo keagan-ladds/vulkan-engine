@@ -97,9 +97,19 @@ benchmark's *main thread* time and GPU changes by per-pass time. Compare two
 builds by alternating runs (A, B, A, B): absolute numbers drift with load.
 
 Mesa 25.2's lavapipe reports ray queries, so the engine turns its ray-traced
-path on there, and the savanna crashes inside lavapipe's worker threads (a
-segfault in JIT code right after loading; seen 2026-12-10, also on main).
-Until that is understood, run lavapipe checks with `VE_RAY_TRACING=0`. The testbed has ray tracing off by default
+path on there (slower: `VE_RAY_TRACING=0` for quick lavapipe checks). It used
+to crash the savanna right after loading: lavapipe encodes only the first
+"active count" TLAS leaves, so a TLAS must list every active instance before
+any inactive one, and it runs a ray query's follow-up loads for lanes without
+a hit, so indices read from hit data must be clamped before they address
+memory (docs/01-architecture.md §5.6b). On lavapipe a device address is a
+host pointer, so a debug build can walk a TLAS on the CPU after the frame's
+fence (`src/gallium/frontends/lavapipe/lvp_acceleration_structure.h` has the
+node layout). Mesa's source matching the
+installed driver is in the Ubuntu archive
+(`http://security.ubuntu.com/ubuntu/pool/main/m/mesa/mesa_<version>.orig.tar.xz`;
+lavapipe is `src/gallium/frontends/lavapipe`, the shared BVH builder
+`src/vulkan/runtime/bvh`). The testbed has ray tracing off by default
 (`RendererSettings::rayTracing = false` at startup leaves the extensions off
 the device), so it runs on lavapipe as is.
 

@@ -584,12 +584,18 @@ effect keeps its rasterised path for other GPUs and for
   - a TLAS per frame in flight. Instance groups are expanded on the GPU
     (`rt_instances.comp`): every instance gets the LOD the camera would use
     plus `rayTracingLodBias`, moved to the nearest LOD that has a BLAS
-    (impostors have none), and is dropped beyond `rayTracingDistance`. Traced
-    groups are packed one after another (only they take TLAS slots). Other
-    `MeshRenderer`s (terrain nodes, skinned meshes, props) are written by the CPU;
+    (impostors have none), and is dropped beyond `rayTracingDistance`. Other
+    `MeshRenderer`s (terrain nodes, skinned meshes, props) are written by the CPU,
+    at the start of the instance array; traced group instances are appended
+    after them (an atomic counter), and the rest of the group region stays
+    zero (inactive). Keep every active instance before every inactive one:
+    Mesa's lavapipe encodes only the first "active count" TLAS leaves, and
+    leaves after a gap are garbage;
   - `GpuRtGeometry` records (set 0 binding 16; the TLAS is binding 15, both
     only in the layout on ray tracing GPUs): vertex / index addresses and
-    material per submesh, for alpha tests and hit shading. Instance masks:
+    material and index count per submesh, for alpha tests and hit shading
+    (`ve_raytracing.glsl` clamps record ids and primitives before fetching
+    vertices: lavapipe runs those loads for lanes without a hit too). Instance masks:
     bit 0 casts shadows, bit 1 seen by reflection / GI rays.
 - **Materials** say how rays see them with `ShaderDesc::rayTracing`
   (`RayTracedSurface`): `Standard` (the StandardMaterial layout: albedo,

@@ -752,6 +752,16 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   `TerrainBiome`, `TerrainMaterial`.
 
 ### Fixed
+- Ray tracing crashed the savanna on Mesa's lavapipe right after loading (a
+  segfault in its worker threads), for two reasons. Lavapipe encodes only the
+  first "active count" leaves of a TLAS, so with inactive (zero) instances
+  among the active ones, such as foliage beyond `rayTracingDistance`, a third
+  of the instance leaves were garbage; the TLAS now lists every active
+  instance before any inactive one (mesh instances first, then group
+  instances appended by `rt_instances.comp`). And lavapipe evaluates the hit
+  shading's vertex fetches for lanes whose ray missed, with garbage hit data:
+  shaders now clamp the record id and the primitive
+  (`GpuRtGeometry::indexCount`) before reading vertices.
 - Save games stored a moving body's interpolated position (up to a physics step behind the body), so loading put it back along its path; they now store the simulated pose.
 - MinGW GCC's `-Wextra` warning in `RayTracing.cpp` (enumerated and
   non-enumerated type in a conditional), which failed that CI job.

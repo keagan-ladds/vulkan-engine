@@ -28,8 +28,11 @@ struct InstancePush {
     float lodScale;
     float lodBias;
     glm::vec4 camera;
+    glm::uvec2 counter; ///< address of the uint the shader counts written instances with
+    uint32_t outBase;   ///< first TLAS instance for groups (after the mesh instances)
+    uint32_t pad = 0;
 };
-static_assert(sizeof(InstancePush) == 48);
+static_assert(sizeof(InstancePush) == 64);
 
 glm::uvec2 split(VkDeviceAddress a) { return {uint32_t(a & 0xFFFFFFFFu), uint32_t(a >> 32)}; }
 
@@ -223,6 +226,11 @@ void RayTracingSystem::ensureSlotCapacity(Slot& s, uint32_t instances, uint32_t 
     }
 }
 
+VkDeviceSize RayTracingSystem::counterOffset(const Slot& s)
+{
+    return VkDeviceSize(s.groupCount) * sizeof(GpuRtGroup) + VkDeviceSize(s.chunkCount) * sizeof(glm::uvec2);
+}
+
 // A TLAS must be built before it's bound; an empty one stands in until the
 // first real build (shaders don't trace before that: frame.rayTracing.w = 0).
 void RayTracingSystem::buildEmptyTlas(Slot& s)
@@ -323,7 +331,9 @@ GpuRtGeometry RayTracingSystem::makeRecord(const Blas& blas, uint32_t submesh, c
     GpuRtGeometry r{};
     const glm::uvec2 v = split(blas.vertices), i = split(blas.indices);
     r.addresses = glm::uvec4(v.x, v.y, i.x, i.y);
-    r.firstIndex = mesh.submeshes()[submesh].firstIndex;
+    const auto& subs = mesh.submeshes();
+    r.firstIndex = subs[submesh].firstIndex;
+    r.indexCount = subs[submesh].indexCount;
     if (!material) material = m_renderer->fallbackMaterial();
     r.material = material->gpuIndex();
     const ShaderDesc& sd = material->shader().desc();
@@ -469,7 +479,6 @@ void RayTracingSystem::prepare(FrameData& frame, uint32_t slot, bool willRecord)
         g->m_inRayTracing = true;
         const uint32_t gi = static_cast<uint32_t>(m_groups.size());
         for (uint32_t c = 0; c < gpu.count; c += 64) m_chunks.emplace_back(gi, c);
-        gpu.outFirst = groupSlots; // packed: only traced groups take TLAS slots
         groupSlots += gpu.count;
         m_groups.push_back(gpu);
     }
@@ -573,6 +582,7 @@ void RayTracingSystem::prepare(FrameData& frame, uint32_t slot, bool willRecord)
     s.cpuCount = static_cast<uint32_t>(m_cpuInstances.size());
     s.groupCount = static_cast<uint32_t>(m_groups.size());
     s.chunkCount = static_cast<uint32_t>(m_chunks.size());
+    // (+16: the instance shader's counter, after the chunks.)
     const VkDeviceSize groupBytes = m_groups.size() * sizeof(GpuRtGroup) + m_chunks.size() * sizeof(glm::uvec2) + 16;
     ensureSlotCapacity(s, std::max(groupSlots + s.cpuCount, 1u), std::max(s.cpuCount, 1u),
                        std::max(static_cast<uint32_t>(m_records.size()), 1u), groupBytes);
@@ -583,6 +593,8 @@ void RayTracingSystem::prepare(FrameData& frame, uint32_t slot, bool willRecord)
         std::memcpy(s.groups.mapped, m_groups.data(), m_groups.size() * sizeof(GpuRtGroup));
         std::memcpy(static_cast<char*>(s.groups.mapped) + m_groups.size() * sizeof(GpuRtGroup), m_chunks.data(),
                     m_chunks.size() * sizeof(glm::uvec2));
+        const uint32_t zero = 0;
+        std::memcpy(static_cast<char*>(s.groups.mapped) + counterOffset(s), &zero, sizeof(zero));
     }
     m_stats.blasCount = static_cast<uint32_t>(m_blas.size());
     for (const auto& [mesh, b] : m_blas) m_stats.blasBytes += b.as.size;
@@ -726,25 +738,35 @@ void RayTracingSystem::record(VkCommandBuffer cmd, uint32_t slot)
     }
     m_compactions.clear();
 
-    // --- 3. TLAS instances: zero the group region, copy the CPU ones after it ------
+    // --- 3. TLAS instances: the CPU ones first, then a zeroed region for groups ----
+    // Every active instance comes before every inactive (zero) one: Mesa's
+    // lavapipe (25.2) encodes only the first "active count" leaves of a TLAS,
+    // so with gaps a third of the instance leaves were garbage (BLAS pointers
+    // into nowhere: crashes in its traversal). Skinned meshes whose BLAS
+    // doesn't exist yet are dropped here; the instance shader appends group
+    // instances after these.
     const VkDeviceSize instSize = sizeof(VkAccelerationStructureInstanceKHR);
     // BLAS addresses may have changed (compaction) since prepare(): patch the CPU instances.
     auto* cpu = static_cast<VkAccelerationStructureInstanceKHR*>(s.cpuInstances.mapped);
+    uint32_t cpuActive = 0;
     for (uint32_t k = 0; k < s.cpuCount; ++k) {
-        uint64_t& ref = cpu[k].accelerationStructureReference;
+        VkAccelerationStructureInstanceKHR inst = cpu[k];
+        uint64_t& ref = inst.accelerationStructureReference;
         if (ref & (1ull << 63)) { // skinned: this slot's BLAS
             const Mesh* mesh = reinterpret_cast<const Mesh*>(ref & ~(1ull << 63));
             auto it = m_dynamic.find(mesh);
             ref = it != m_dynamic.end() && it->second.built[slot] ? it->second.as[slot].address : 0;
         }
+        if (ref != 0) cpu[cpuActive++] = inst;
     }
     // (Instances prepared before a compaction still point at the original
     // BLAS; it stays alive until this frame is done: deferred destruction.)
-    if (s.groupSlots > 0) vkCmdFillBuffer(cmd, s.instances.handle, 0, VkDeviceSize(s.groupSlots) * instSize, 0);
-    if (s.cpuCount > 0) {
-        const VkBufferCopy region{0, VkDeviceSize(s.groupSlots) * instSize, VkDeviceSize(s.cpuCount) * instSize};
+    if (cpuActive > 0) {
+        const VkBufferCopy region{0, 0, VkDeviceSize(cpuActive) * instSize};
         vkCmdCopyBuffer(cmd, s.cpuInstances.handle, s.instances.handle, 1, &region);
     }
+    if (s.groupSlots > 0)
+        vkCmdFillBuffer(cmd, s.instances.handle, VkDeviceSize(cpuActive) * instSize, VkDeviceSize(s.groupSlots) * instSize, 0);
     vk::memoryBarrier(cmd, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
                       VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
                       VK_ACCESS_2_SHADER_WRITE_BIT | VK_ACCESS_2_SHADER_READ_BIT);
@@ -761,6 +783,8 @@ void RayTracingSystem::record(VkCommandBuffer cmd, uint32_t slot)
             push.lodScale = 1.0f / std::tan(f.camera.fovY * 0.5f);
             push.lodBias = m_renderer->settings().lodBias;
             push.camera = glm::vec4(f.camera.position, 0.0f);
+            push.counter = split(groups + counterOffset(s));
+            push.outBase = cpuActive;
             m_renderer->bindGlobalSets(cmd);
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, p);
             vkCmdPushConstants(cmd, m_renderer->pipelineLayout(), VK_SHADER_STAGE_ALL, 0, sizeof(push), &push);
@@ -785,7 +809,7 @@ void RayTracingSystem::record(VkCommandBuffer cmd, uint32_t slot)
     info.geometryCount = 1;
     info.pGeometries = &geo;
     info.scratchData.deviceAddress = alignedAddress(s.scratch);
-    VkAccelerationStructureBuildRangeInfoKHR range{s.groupSlots + s.cpuCount, 0, 0, 0};
+    VkAccelerationStructureBuildRangeInfoKHR range{cpuActive + s.groupSlots, 0, 0, 0};
     const VkAccelerationStructureBuildRangeInfoKHR* rangePtr = &range;
     rt.cmdBuild(cmd, 1, &info, &rangePtr);
     s.tlasBuilt = true;
