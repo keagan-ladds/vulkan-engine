@@ -145,6 +145,15 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **Wireframe overlay** (`RendererSettings::wireframe`; F1 overlay > Opaque,
+  editor View > Wireframe, env `VE_WIREFRAME=1`): every opaque mesh's
+  triangle edges drawn over the textured scene, coloured by what drew them:
+  instance LOD 0 green, 1 yellow, 2 orange, 3 red, impostor cards magenta,
+  other meshes white. It uses each material's own vertex shader, so swaying
+  trees, skinned characters and camera-facing impostor cards line up with
+  their fill. Needs the `fillModeNonSolid` GPU feature; grass isn't included.
+  New `PassKind::Wireframe` (shaders get a pipeline for it on first use) and
+  `isShadowPass()`.
 - **Impostors keep normal maps, roughness and translucency.** Baking now
   includes the material's normal map, its roughness (metallic-roughness map
   included) and its translucency, so distant trees shade like their meshes,

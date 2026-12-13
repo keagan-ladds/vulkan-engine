@@ -8,6 +8,7 @@
 //     don't thin out);
 //   - the vendor upscalers (DLSS, FSR, XeSS) falling back to temporal AA
 //     where they can't run (their runtimes don't exist for this container);
+//   - the wireframe overlay (lines over the textured scene, coloured by LOD);
 //   - DLSS Ray Reconstruction's inputs: the albedo G-buffer and the diffuse /
 //     specular albedo guides built from it (Ray Reconstruction itself needs
 //     an RTX GPU), and DLSS staying plain where it can't run.
@@ -787,6 +788,130 @@ class ImpostorMaterial : public Test {
 };
 TB_TEST(ImpostorMaterial, "render.impostor_material",
         "Impostors keep normal maps, roughness and translucency: a backlit leaf card glows like its mesh");
+
+/// The wireframe overlay (RendererSettings::wireframe): the textured scene
+/// stays, with each mesh's triangle edges drawn over it in the colour of what
+/// drew it. A cube drawn on its own (white lines), a static cube (batched
+/// into a GPU instance group: LOD 0, green) and a cube's impostor card
+/// (magenta), seen with the overlay off and then on.
+class Wireframe : public Test {
+    TextureProbe* m_probe = nullptr;
+    bool m_before = false;
+    float m_fov = 65.0f;
+    int m_phase = 0;
+    std::vector<glm::vec4> m_off; ///< SceneColor with the overlay off
+    std::shared_ptr<ve::Impostor> m_impostor;
+    static constexpr glm::vec3 kEye{0.0f, 1.5f, -6.0f};
+    static constexpr float kX[3] = {-2.2f, 0.0f, 2.2f}; ///< plain mesh, static mesh, impostor
+
+    /// Pixel of world point `p` in the probe.
+    glm::ivec2 pixelOf(const glm::vec3& p) const
+    {
+        const float w = float(m_probe->width()), h = float(m_probe->height());
+        const glm::mat4 view = glm::lookAt(kEye, glm::vec3(0.0f, 1.5f, 0.0f), glm::vec3(0, 1, 0));
+        const glm::vec4 clip = glm::perspective(glm::radians(m_fov), w / h, 0.1f, 100.0f) * view * glm::vec4(p, 1.0f);
+        return {int((clip.x / clip.w * 0.5f + 0.5f) * w), int((0.5f - 0.5f * clip.y / clip.w) * h)};
+    }
+    std::vector<glm::vec4> grab() const
+    {
+        std::vector<glm::vec4> px(size_t(m_probe->width()) * m_probe->height());
+        for (uint32_t y = 0; y < m_probe->height(); ++y)
+            for (uint32_t x = 0; x < m_probe->width(); ++x) px[size_t(y) * m_probe->width() + x] = rgba16f(*m_probe, x, y);
+        return px;
+    }
+
+    void setup(Context& ctx) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        m_before = r.settings().wireframe;
+        r.settings().wireframe = false;
+        m_probe = &colorProbe();
+        auto grey = [&] {
+            auto m = r.createStandardMaterial();
+            m->setBaseColor({0.5f, 0.5f, 0.5f, 1.0f}).setRoughness(0.8f);
+            return m;
+        };
+        auto cube = ve::Mesh::create(r, ve::primitives::cube({1.2f, 1.2f, 1.2f}));
+        for (int i = 0; i < 2; ++i) {
+            ve::GameObject& o = ctx.spawn(i == 0 ? "Plain cube" : "Static cube");
+            auto& mr = o.addComponent<ve::MeshRenderer>(cube, std::shared_ptr<ve::Material>(grey()));
+            mr.isStatic = i == 1;
+            o.transform().setPosition({kX[i], 1.5f, 0.0f});
+            o.transform().setRotation(glm::angleAxis(glm::radians(30.0f), glm::vec3(0, 1, 0)));
+        }
+        ve::ImpostorSettings is;
+        is.frames = 8;
+        is.frameResolution = 64;
+        m_impostor = ve::Impostor::bake(r, *cube, {std::shared_ptr<ve::Material>(grey())}, is);
+        ve::GameObject& o = ctx.spawn("Cube impostor");
+        o.addComponent<ve::MeshRenderer>(m_impostor->mesh(), m_impostor->material());
+        o.transform().setPosition({kX[2], 1.5f, 0.0f});
+        ctx.root().scene().forEach<ve::Camera>([&](ve::Camera& c) { m_fov = c.fovDegrees; });
+        ctx.lookAt(kEye, glm::vec3(0.0f, 1.5f, 0.0f));
+        ctx.check("the GPU can draw triangles as lines (fillModeNonSolid)", r.device().features().fillModeNonSolid);
+    }
+    ~Wireframe() override { ve::GameObject::renderer().settings().wireframe = m_before; }
+    void update(Context& ctx, float) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        switch (m_phase) {
+        case 0:
+            if (ctx.frame() < 10) return;
+            m_probe->arm();
+            m_phase = 1;
+            return;
+        case 1:
+            if (!m_probe->ready()) return;
+            m_off = grab();
+            r.settings().wireframe = true;
+            m_phase = 2;
+            return;
+        case 2:
+            if (ctx.frame() < 25) return; // (the line pipelines compile on first use)
+            m_probe->arm();
+            ctx.screenshot("wireframe");
+            m_phase = 3;
+            return;
+        default: {
+            if (!m_probe->ready()) return;
+            const std::vector<glm::vec4> on = grab();
+            const char* names[3] = {"plain mesh: white lines", "static (instanced) mesh: LOD 0 green lines", "impostor: magenta lines"};
+            const uint32_t w = m_probe->width(), h = m_probe->height();
+            for (int i = 0; i < 3; ++i) {
+                // A window over the object: the pixels the lines changed, and their colour.
+                const glm::ivec2 c = pixelOf({kX[i], 1.5f, 0.0f});
+                const int half = int(0.06f * float(h));
+                int total = 0, changed = 0;
+                glm::vec3 delta(0.0f);
+                for (int y = c.y - half; y <= c.y + half; ++y)
+                    for (int x = c.x - half; x <= c.x + half; ++x) {
+                        if (x < 0 || y < 0 || x >= int(w) || y >= int(h)) continue;
+                        const size_t k = size_t(y) * w + size_t(x);
+                        const glm::vec3 d = glm::vec3(on[k]) - glm::vec3(m_off[k]);
+                        ++total;
+                        if (glm::length(d) > 0.05f) {
+                            ++changed;
+                            delta += d;
+                        }
+                    }
+                const float share = total ? float(changed) / float(total) : 0.0f;
+                if (changed) delta /= float(changed);
+                const glm::vec3 col = glm::max(glm::vec3(m_off[size_t(c.y) * w + size_t(c.x)]) + delta, glm::vec3(0.0f));
+                bool hue = false;
+                if (i == 0) hue = std::max({col.r, col.g, col.b}) - std::min({col.r, col.g, col.b}) < 0.25f * col.g;
+                if (i == 1) hue = col.g > 1.5f * col.r && col.g > 1.5f * col.b;
+                if (i == 2) hue = col.r > 1.5f * col.g && col.b > 1.5f * col.g;
+                ctx.check(std::string(names[i]) + " over the fill", share > 0.01f && share < 0.5f && hue,
+                          fmt(share * 100.0f) + " % of pixels changed, line colour " + fmt(col.r, 2) + " " + fmt(col.g, 2) + " " +
+                              fmt(col.b, 2));
+            }
+            ctx.pass();
+        }
+        }
+    }
+};
+TB_TEST(Wireframe, "render.wireframe",
+        "The wireframe overlay draws triangle edges over the textured scene, coloured by LOD (impostors magenta)");
 
 /// DLSS, FSR and XeSS in turn at Performance (half size per axis): where one
 /// can't run (no SDK compiled in, no runtime library, unsupported GPU) it says

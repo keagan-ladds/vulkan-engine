@@ -488,6 +488,7 @@ const char* passKindName(PassKind k)
     case PassKind::Forward: return "Forward";
     case PassKind::ShadowDirectional: return "Shadow";
     case PassKind::ShadowPoint: return "Point shadow";
+    case PassKind::Wireframe: return "Wireframe";
     default: return "?";
     }
 }
@@ -650,6 +651,23 @@ VkPipeline Renderer::buildMeshPipeline(const ShaderDesc& desc, PassKind kind)
             .colorAttachment(kSceneAlbedoFormat, BlendMode::Opaque, desc.queue < RenderQueue::Transparent && desc.blend == BlendMode::Opaque)
             .depthAttachment(kDepthFormat)
             .depthTest(desc.depthTest, desc.depthWrite, VK_COMPARE_OP_GREATER_OR_EQUAL);
+    } else if (kind == PassKind::Wireframe) {
+        // The shader's own vertex program (instancing, wind, impostor cards)
+        // with a flat line colour, blended over SceneColor. Depth is tested,
+        // never written; the depth bias set in drawWireframe pulls the lines
+        // in front of the surface they were filled with (reversed-Z: + = nearer).
+        vert = loadShader(desc.vertex);
+        frag = loadShader("wireframe.frag");
+        b.shaders(vert, frag)
+            .vertexInput({&binding, 1}, attributes)
+            .cull(CullMode::None)
+            .polygonMode(VK_POLYGON_MODE_LINE)
+            .colorAttachment(kSceneColorFormat, BlendMode::AlphaBlend)
+            .colorAttachment(kSceneNormalFormat, BlendMode::Opaque, false)
+            .colorAttachment(kSceneAlbedoFormat, BlendMode::Opaque, false)
+            .depthAttachment(kDepthFormat)
+            .depthTest(true, false, VK_COMPARE_OP_GREATER_OR_EQUAL)
+            .dynamicDepthBias(true);
     } else {
         // Shadow maps use standard depth (LESS). No culling: thin geometry
         // (leaves, open meshes) must still cast shadows from both sides.
@@ -741,7 +759,7 @@ void Renderer::reloadShaders(const std::vector<std::string>& changed)
         const auto shader = w.lock();
         if (!shader) continue;
         const ShaderDesc& d = shader->desc();
-        if (has(d.vertex) || has(d.fragment) || has(d.shadowVertex) || has(d.shadowFragment) || has(d.shadowPointFragment)) {
+        if (has(d.vertex) || has(d.fragment) || has("wireframe.frag") || has(d.shadowVertex) || has(d.shadowFragment) || has(d.shadowPointFragment)) {
             shader->invalidate(); // rebuilt on next use
             ++rebuilt;
         }
@@ -875,7 +893,7 @@ void Renderer::drawItem(RenderContext& ctx, const DrawItem& item, PassKind kind,
                         uint32_t flags, DrawState& state)
 {
     VkCommandBuffer cmd = ctx.cmd;
-    const bool shadow = kind != PassKind::Forward;
+    const bool shadow = isShadowPass(kind);
     Shader& shader = item.material->shader();
     if (shadow && (!shader.desc().castShadows || !item.castShadows)) return;
 
@@ -898,6 +916,7 @@ void Renderer::drawItem(RenderContext& ctx, const DrawItem& item, PassKind kind,
     vkCmdPushConstants(cmd, m_pipelineLayout, VK_SHADER_STAGE_ALL, 0, sizeof(DrawPush), &push);
     vkCmdDrawIndexed(cmd, item.submesh->indexCount, 1, item.submesh->firstIndex, 0, 0);
 
+    if (kind == PassKind::Wireframe) return; // (a debug overlay: not in the stats)
     RenderStats& stats = state.stats ? *state.stats : m_frame.stats;
     if (shadow) ++stats.shadowDrawCalls;
     else ++stats.drawCalls;
@@ -938,6 +957,32 @@ void Renderer::drawOpaque(RenderContext& ctx)
     for (const OpaqueDraw& d : order) {
         if (d.batch) m_instances->drawBatch(ctx, /*camera view*/ 0, PassKind::Forward, 0, d.index, state);
         else drawItem(ctx, m_frame.items[d.index], PassKind::Forward, 0, 0, 0, state);
+    }
+}
+
+bool Renderer::wireframeActive() const
+{
+    return m_settings.wireframe && m_device.features().fillModeNonSolid;
+}
+
+void Renderer::drawWireframe(RenderContext& ctx)
+{
+    if (!wireframeActive()) return;
+    // The same draws as drawOpaque (m_opaqueOrder, sorted there this frame),
+    // as lines. Pipelines compile on first use, so lines appear a few frames
+    // after the overlay is switched on.
+    const Shader* impostor = m_builtinShaders[size_t(BuiltinShader::Impostor)].get();
+    // Dynamic state: every wireframe pipeline takes it from here.
+    vkCmdSetDepthBias(ctx.cmd, kWireframeDepthBias, 0.0f, kWireframeSlopeBias);
+    DrawState state;
+    for (const OpaqueDraw& d : m_opaqueOrder) {
+        if (d.batch) {
+            m_instances->drawBatch(ctx, 0, PassKind::Wireframe, 0, d.index, state);
+        } else {
+            const DrawItem& item = m_frame.items[d.index];
+            const uint32_t colour = &item.material->shader() == impostor ? kWireframeImpostor : kWireframeMesh;
+            drawItem(ctx, item, PassKind::Wireframe, 0, colour, 0, state);
+        }
     }
 }
 

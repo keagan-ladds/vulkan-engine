@@ -685,6 +685,16 @@ For things there are thousands of (trees, rocks, bushes, later foliage) use
   (8 bits) and an incoming/outgoing flag, and the fragment shader discards
   complementary 4×4 ordered-dither pixels (`veLodDither`) for a pop-free
   crossfade. LOD meshes come from `MeshData::simplified()` (meshoptimizer).
+- **Wireframe overlay** (`RendererSettings::wireframe`, F1 > Opaque, editor
+  View menu, `VE_WIREFRAME=1`): after `drawOpaque`, `Renderer::drawWireframe`
+  draws the same items and instance batches again in the same rendering with
+  each shader's `PassKind::Wireframe` pipeline: its own vertex program (wind,
+  skinning, impostor cards line up), `wireframe.frag`, `VK_POLYGON_MODE_LINE`,
+  no culling, blended into SceneColor only, depth tested but not written, with
+  a depth bias towards the camera (`kWireframeDepthBias` / `SlopeBias`).
+  `DrawPush::lightIndex` picks the colour: instance LOD 0–3 green, yellow,
+  orange, red; impostors magenta; other meshes white. Needs `fillModeNonSolid`.
+  Not drawn: grass (its own pass) and transparent items.
 - **Impostors** (`render/Impostor.hpp`): `Impostor::bake(renderer, mesh, materials)`
   renders N×N hemi-octahedral views into two atlases, and `impostor->lod()`
   is an `InstanceLod` (quad mesh + impostor material) used as the last level.

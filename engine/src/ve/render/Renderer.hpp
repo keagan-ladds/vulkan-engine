@@ -325,6 +325,13 @@ public:
     /// buildings (static batches) and near terrain occlude what's behind them
     /// whichever path draws them.
     void drawOpaque(RenderContext& ctx);
+    /// The wireframe overlay is on (RendererSettings::wireframe) and the GPU
+    /// can draw lines from triangles (fillModeNonSolid).
+    bool wireframeActive() const;
+    /// Draws drawOpaque's draws again as lines over them (PassKind::Wireframe,
+    /// wireframe.frag), within the same rendering. Call right after
+    /// drawOpaque; nothing when !wireframeActive().
+    void drawWireframe(RenderContext& ctx);
 
     // --- Engine internal ------------------------------------------------------------
     /// Builds a material shader's pipeline for one pass kind (thread-safe; requestPipeline schedules it).

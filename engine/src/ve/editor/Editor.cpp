@@ -432,6 +432,9 @@ void Editor::drawMenuBar()
         ImGui::MenuItem("Show icons", nullptr, &m_showIcons);
         ImGui::MenuItem("Asset browser", nullptr, &m_browserOpen);
         ImGui::MenuItem("Engine overlay (F1)", nullptr, &m_engine->ui().debugOverlay);
+        ImGui::MenuItem("Wireframe", nullptr, &m_engine->renderer().settings().wireframe);
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("Triangle edges over the textured scene.\nInstance LOD 0 green, 1 yellow, 2 orange, 3 red;\nimpostors magenta; other meshes white.");
         ImGui::EndMenu();
     }
 

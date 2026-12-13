@@ -53,7 +53,18 @@ enum class RenderQueue : int {
 };
 
 /// The kinds of pass a mesh shader has a pipeline for.
-enum class PassKind : uint32_t { Forward, ShadowDirectional, ShadowPoint, Count };
+enum class PassKind : uint32_t {
+    Forward,           ///< The lit camera view (SceneColor + G-buffer).
+    ShadowDirectional, ///< Directional shadow cascades (depth only, or a cutout fragment).
+    ShadowPoint,       ///< Point / spot light cube faces (distance as depth).
+    /// The wireframe overlay (RendererSettings::wireframe): the shader's own
+    /// vertex program with wireframe.frag, drawn as lines over the lit scene.
+    Wireframe,
+    Count,
+};
+
+/// True for the shadow map passes (ShadowDirectional, ShadowPoint).
+constexpr bool isShadowPass(PassKind kind) { return kind == PassKind::ShadowDirectional || kind == PassKind::ShadowPoint; }
 
 /// How geometry drawn with a shader appears to hardware ray tracing (shadow,
 /// reflection and GI rays; see render/RayTracing.hpp).

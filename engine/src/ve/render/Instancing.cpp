@@ -523,7 +523,7 @@ void InstanceSystem::draw(RenderContext& ctx, uint32_t cullView, PassKind kind, 
 {
     if (m_batches.empty() || cullView >= m_activeViews) return;
     const bool skipTraced = kind == PassKind::ShadowDirectional && m_rayTracedShadows;
-    for (uint32_t b : kind == PassKind::Forward ? m_forwardBatches : m_shadowBatches)
+    for (uint32_t b : isShadowPass(kind) ? m_shadowBatches : m_forwardBatches)
         // (Groups whose BLASes are still being built stay in the cascades.)
         if (!skipTraced || !m_batches[b].rayTraced || !m_batches[b].group->m_inRayTracing) drawBatch(ctx, cullView, kind, shadowViewIndex, b, state);
 }
@@ -559,7 +559,7 @@ void InstanceSystem::drawWith(RenderContext& ctx, uint32_t cullView, VkPipeline 
 
 void InstanceSystem::requestPipelines(PassKind kind)
 {
-    for (uint32_t b : kind == PassKind::Forward ? m_forwardBatches : m_shadowBatches) m_batches[b].material->shader().pipeline(kind);
+    for (uint32_t b : isShadowPass(kind) ? m_shadowBatches : m_forwardBatches) m_batches[b].material->shader().pipeline(kind);
 }
 
 void InstanceSystem::forwardBatches(const CameraData& camera, std::vector<ForwardBatch>& out) const
@@ -599,6 +599,10 @@ void InstanceSystem::drawBatch(RenderContext& ctx, uint32_t cullView, PassKind k
     push.materialIndex = bt.material->gpuIndex();
     push.viewIndex = shadowViewIndex;
     push.flags = kDrawFlagInstanced;
+    if (kind == PassKind::Wireframe) // line colour: the LOD, or impostor
+        push.lightIndex = &bt.material->shader() == m_renderer->builtinShader(BuiltinShader::Impostor).get()
+                              ? kWireframeImpostor
+                              : kWireframeLod0 + std::min(bt.lod, 3u);
     vkCmdPushConstants(ctx.cmd, m_renderer->pipelineLayout(), VK_SHADER_STAGE_ALL, 0, sizeof(push), &push);
     const uint32_t batchCount = static_cast<uint32_t>(m_batches.size());
     vkCmdDrawIndexedIndirect(ctx.cmd, m_commands.handle, VkDeviceSize(cullView * batchCount + b) * sizeof(DrawIndexedIndirect), 1,

@@ -225,6 +225,7 @@ Engine::Engine(const EngineConfig& config) : m_config(config)
 
     RendererSettings rs = config.renderer;
     if (const char* h = std::getenv("VE_HEADLESS"); h && h[0] == '1') rs.headless = true;
+    if (const char* w = std::getenv("VE_WIREFRAME"); w && *w) rs.wireframe = w[0] != '0';
     m_server = config.server || (std::getenv("VE_SERVER") && std::getenv("VE_SERVER")[0] == '1');
     // VE_RESOLUTION=2560x1440: window / render size (benchmarks on a real GPU).
     if (const char* r = std::getenv("VE_RESOLUTION"); r && *r) {

@@ -94,6 +94,14 @@ void OpaquePass::onGui()
     ImGui::Checkbox("Decals", &renderer().settings().decals);
     ImGui::Checkbox("Translucency", &renderer().settings().translucency);
     ImGui::SameLine();
+    ImGui::Checkbox("Wireframe", &renderer().settings().wireframe);
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Triangle edges over the textured scene.\nInstance LOD 0 green, 1 yellow, 2 orange, 3 red;\nimpostors magenta; other meshes white.");
+    if (!renderer().device().features().fillModeNonSolid) {
+        ImGui::SameLine();
+        ImGui::TextDisabled("(not supported on this GPU)");
+    }
+    ImGui::SameLine();
     ImGui::TextDisabled("%u in view, %u spawned", renderer().stats().decals, renderer().decals().count());
 }
 
@@ -380,6 +388,7 @@ void OpaquePass::execute(RenderContext& ctx)
     ctx.beginRendering({{r.sceneColor(), true, clearColor}, {r.sceneNormal(), true, glm::vec4(0.0f)}, {r.sceneAlbedo(), true, glm::vec4(0.0f)}},
                        {r.sceneDepth(), true, 0.0f});
     r.drawOpaque(ctx); // items and instance batches, nearest first
+    r.drawWireframe(ctx); // debug overlay (RendererSettings::wireframe)
     ctx.endRendering();
 }
 

@@ -97,6 +97,11 @@ struct RendererSettings {
     float shadowDepthBiasSlope = 2.0f;    ///< Slope-scaled depth bias when rendering shadow maps.
     float shadowPcfRadius = 1.0f;    ///< in texels
     bool debugCascades = false;      ///< Tints the scene by shadow cascade (debugging).
+    /// Debug: draw every opaque mesh's triangle edges over the textured scene
+    /// (needs the fillModeNonSolid GPU feature). Lines are coloured by what
+    /// drew them: instance LOD 0 green, 1 yellow, 2 orange, 3 red, impostors
+    /// magenta, other meshes white. Grass is not included. Env: VE_WIREFRAME=1.
+    bool wireframe = false;
     // --- GPU instancing (InstanceGroup) ---
     float shadowMinCasterTexels = 2.0f;           ///< instances smaller than this (in cascade texels) cast no shadow there
     // --- Instance LOD ---

@@ -152,6 +152,16 @@ static_assert(sizeof(DrawPush) <= kPushConstantBytes);
 constexpr uint32_t kDrawFlagPointShadow = 1u << 0;
 constexpr uint32_t kDrawFlagInstanced = 1u << 1; ///< model matrix comes from the instance buffer
 
+// Wireframe overlay (PassKind::Wireframe): DrawPush::lightIndex picks the line
+// colour in wireframe.frag.
+constexpr uint32_t kWireframeMesh = 0;     ///< A mesh without LODs (white).
+constexpr uint32_t kWireframeLod0 = 1;     ///< Instance LOD n is kWireframeLod0 + n (green, yellow, orange, red).
+constexpr uint32_t kWireframeImpostor = 5; ///< An impostor card (magenta).
+/// Depth bias pulling the lines in front of their own fill (reversed-Z, so
+/// positive = nearer): constant (in depth units) and slope factor.
+constexpr float kWireframeDepthBias = 2.0f;
+constexpr float kWireframeSlopeBias = 1.5f; ///< Slope-scaled part of the wireframe depth bias.
+
 // ---- GPU-driven instancing (see render/Instancing.hpp, instance_cull.comp) ----
 
 /// One instance (set 0, binding 5). 64 bytes.
