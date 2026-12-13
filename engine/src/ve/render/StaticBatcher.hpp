@@ -55,6 +55,8 @@ public:
         /// resolved like MeshRenderer::material(); null = the fallback material.
         std::vector<std::shared_ptr<Material>> materials;
         bool castShadows = true;                 ///< Casts shadows (part of the batch key).
+        /// Coarser levels of `mesh` (MeshRenderer::lods; part of the batch key), or null.
+        std::shared_ptr<const MeshLodChain> lods;
         glm::mat4 world{1.0f};                   ///< Object to world.
         const GameObject* owner = nullptr; ///< for DrawItem::owner (editor picking)
         const void* source = nullptr;      ///< who added it (checked by remove / matches)
@@ -68,7 +70,7 @@ public:
     /// Can `h` keep its entry with these fields at `world` (same batch, same
     /// region)? Otherwise the caller removes and adds it again.
     bool matches(Handle h, const void* source, const Mesh* mesh, const std::vector<std::shared_ptr<Material>>& materials,
-                 bool castShadows, const glm::mat4& world) const;
+                 bool castShadows, const MeshLodChain* lods, const glm::mat4& world) const;
     /// Side of the square regions static batches are split by (metres).
     static constexpr float kRegionSize = 64.0f;
     void clear(); ///< drops every entry and group
@@ -101,13 +103,14 @@ public:
     }
 
 private:
-    /// Batch key: mesh, resolved materials per slot, castShadows, region (x, z).
-    using Key = std::tuple<const Mesh*, std::vector<const Material*>, bool, int, int>;
+    /// Batch key: mesh, resolved materials per slot, castShadows, region (x, z), LOD chain.
+    using Key = std::tuple<const Mesh*, std::vector<const Material*>, bool, int, int, const MeshLodChain*>;
     struct Group {
         Key key;
         std::shared_ptr<Mesh> mesh;
         std::vector<std::shared_ptr<Material>> materials;
         bool castShadows = true;
+        std::shared_ptr<const MeshLodChain> lods;
         std::shared_ptr<InstanceGroup> instances;
         std::vector<Handle> entryOfInstance; ///< InstanceGroup handle -> entry (kNone = free)
         uint32_t count = 0;
@@ -125,7 +128,7 @@ private:
     };
 
     static Key makeKey(const Mesh* mesh, const std::vector<std::shared_ptr<Material>>& materials, bool castShadows,
-                       const glm::ivec2& region);
+                       const glm::ivec2& region, const MeshLodChain* lods);
     /// The region an entry with this mesh at `world` belongs to.
     static glm::ivec2 regionOf(const Mesh& mesh, const glm::mat4& world);
     void refreshBounds(Group& g); ///< recomputes g.bounds from its entries

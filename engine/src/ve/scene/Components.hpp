@@ -16,6 +16,7 @@ namespace ve {
 class Mesh;
 class Material;
 class Texture;
+struct MeshLodChain;
 
 /// The renderer draws from the active Camera with the highest priority.
 class Camera : public Component {
@@ -38,6 +39,10 @@ public:
 /// enabled of a static renderer from code needs refresh() afterwards (the
 /// editor and scene files do that). A static renderer is drawn the normal
 /// way while it is skinned or uses a transparent material.
+///
+/// Levels of detail (`lods`): a static renderer switches to coarser meshes as
+/// it gets small on screen, crossfaded by dithering, on the GPU. Renderers
+/// that aren't batched always draw `mesh`.
 class MeshRenderer : public Component {
 public:
     MeshRenderer() = default;
@@ -65,6 +70,11 @@ public:
     bool castShadows = true;  ///< Draw into shadow maps.
     bool visible = true;  ///< Draw at all (unlike `enabled`, keeps the component's hooks running).
     bool isStatic = false; ///< never moves: batched on the GPU (see above)
+    /// Coarser versions of `mesh` to draw when it is small on screen (null =
+    /// none). Only static renderers use them; renderers batch together when
+    /// they share the same chain object, so make one per mesh, not per
+    /// renderer (Scene::instantiate uses the model's: Model::nodeRoles).
+    std::shared_ptr<const MeshLodChain> lods;
 
     /// A static renderer's fields (or isStatic / enabled) changed: the renderer
     /// re-checks it next frame. Cheap; does nothing for non-static renderers.

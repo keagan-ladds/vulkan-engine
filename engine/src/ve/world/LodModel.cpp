@@ -38,31 +38,9 @@ std::string stripDuplicate(const std::string& name)
     return name.substr(0, dot);
 }
 
-std::string trimSeparator(std::string base)
-{
-    while (!base.empty() && (base.back() == '_' || base.back() == '-' || base.back() == '.' || base.back() == ' '))
-        base.pop_back();
-    return base;
-}
-
 bool isCollider(const std::string& nodeName, std::string* base)
 {
-    const std::string name = stripDuplicate(nodeName);
-    const std::string l = lower(name);
-    if (l.rfind("ucx_", 0) == 0) {
-        if (base) *base = name.substr(4);
-        return true;
-    }
-    for (const char* suffix : {"collider", "collision", "col"}) {
-        const size_t n = std::char_traits<char>::length(suffix);
-        if (l.size() >= n && l.compare(l.size() - n, n, suffix) == 0) {
-            const std::string b = name.substr(0, name.size() - n);
-            if (!b.empty() && std::isalnum(static_cast<unsigned char>(b.back()))) continue; // "Atoll" isn't a collider
-            if (base) *base = trimSeparator(b);
-            return true;
-        }
-    }
-    return false;
+    return modelNodeIsCollider(nodeName, base);
 }
 
 struct Piece {
@@ -96,15 +74,7 @@ void appendPiece(const Model& model, const Piece& piece, LodGeometry& out)
 
 int parseLodSuffix(const std::string& nodeName, std::string* base)
 {
-    const std::string name = stripDuplicate(nodeName);
-    size_t i = name.size();
-    while (i > 0 && std::isdigit(static_cast<unsigned char>(name[i - 1]))) --i;
-    if (i == name.size() || i < 3) return -1;
-    if (lower(name.substr(i - 3, 3)) != "lod") return -1;
-    const std::string b = name.substr(0, i - 3);
-    if (!b.empty() && std::isalnum(static_cast<unsigned char>(b.back()))) return -1; // "FloodLOD1"? keep it strict
-    if (base) *base = trimSeparator(b);
-    return std::stoi(name.substr(i));
+    return modelNodeLodLevel(nodeName, base);
 }
 
 uint32_t LodModel::levelCount() const

@@ -261,7 +261,7 @@ void SceneGatherer::updateStatic(Scene& scene, MeshRenderer& mr, const Inputs& i
     }
     const glm::mat4& world = mr.transform().worldMatrix(); // (cleans it: the next move reports again)
     if (entry != MeshRenderer::kNoStaticEntry) {
-        if (batcher.matches(entry, &mr, mr.mesh.get(), materials, mr.castShadows, world)) {
+        if (batcher.matches(entry, &mr, mr.mesh.get(), materials, mr.castShadows, mr.lods.get(), world)) {
             batcher.setTransform(entry, world);
             return;
         }
@@ -272,6 +272,7 @@ void SceneGatherer::updateStatic(Scene& scene, MeshRenderer& mr, const Inputs& i
     desc.mesh = mr.mesh;
     desc.materials = std::move(materials);
     desc.castShadows = mr.castShadows;
+    desc.lods = mr.lods;
     desc.world = world;
     desc.owner = &mr.gameObject();
     desc.source = &mr;

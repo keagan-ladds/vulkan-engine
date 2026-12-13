@@ -15,12 +15,12 @@ constexpr uint32_t kInitialCapacity = 16;
 } // namespace
 
 StaticBatcher::Key StaticBatcher::makeKey(const Mesh* mesh, const std::vector<std::shared_ptr<Material>>& materials,
-                                          bool castShadows, const glm::ivec2& region)
+                                          bool castShadows, const glm::ivec2& region, const MeshLodChain* lods)
 {
     std::vector<const Material*> mats;
     mats.reserve(materials.size());
     for (const auto& m : materials) mats.push_back(m.get());
-    return {mesh, std::move(mats), castShadows, region.x, region.y};
+    return {mesh, std::move(mats), castShadows, region.x, region.y, lods};
 }
 
 glm::ivec2 StaticBatcher::regionOf(const Mesh& mesh, const glm::mat4& world)
@@ -46,13 +46,21 @@ InstanceGroupDesc StaticBatcher::groupDesc(const Group& g) const
     InstanceGroupDesc desc;
     desc.name = "static " + g.mesh->name();
     desc.lods = {{g.mesh, g.materials}};
+    if (g.lods && !g.lods->coarser.empty()) {
+        // Screen-size selection (InstanceLod): each level's value is where the next one takes over.
+        desc.lods[0].screenSize = std::max(g.lods->screenSize, 1e-6f);
+        for (const InstanceLod& lod : g.lods->coarser) {
+            if (desc.lods.size() >= 4 || !lod.mesh) break;
+            desc.lods.push_back({lod.mesh, lod.materials, lod.screenSize});
+        }
+    }
     desc.castShadows = g.castShadows;
     return desc;
 }
 
 StaticBatcher::Group& StaticBatcher::groupFor(const Desc& desc)
 {
-    Key key = makeKey(desc.mesh.get(), desc.materials, desc.castShadows, regionOf(*desc.mesh, desc.world));
+    Key key = makeKey(desc.mesh.get(), desc.materials, desc.castShadows, regionOf(*desc.mesh, desc.world), desc.lods.get());
     auto it = m_groupByKey.find(key);
     if (it != m_groupByKey.end()) return *it->second;
     auto g = std::make_unique<Group>();
@@ -60,6 +68,7 @@ StaticBatcher::Group& StaticBatcher::groupFor(const Desc& desc)
     g->mesh = desc.mesh;
     g->materials = desc.materials;
     g->castShadows = desc.castShadows;
+    g->lods = desc.lods;
     g->instances = m_renderer->createInstanceGroup(groupDesc(*g), kInitialCapacity);
     g->instances->setHidden(m_hidden);
     g->bounds = AABB{glm::vec3(FLT_MAX), glm::vec3(-FLT_MAX)};
@@ -159,11 +168,12 @@ void StaticBatcher::setTransform(Handle h, const glm::mat4& world)
 }
 
 bool StaticBatcher::matches(Handle h, const void* source, const Mesh* mesh,
-                            const std::vector<std::shared_ptr<Material>>& materials, bool castShadows, const glm::mat4& world) const
+                            const std::vector<std::shared_ptr<Material>>& materials, bool castShadows, const MeshLodChain* lods,
+                            const glm::mat4& world) const
 {
     if (h >= m_entries.size() || !m_entries[h].group || m_entries[h].source != source) return false;
     const Group& g = *m_entries[h].group;
-    if (g.mesh.get() != mesh || g.castShadows != castShadows || g.materials.size() != materials.size()) return false;
+    if (g.mesh.get() != mesh || g.castShadows != castShadows || g.lods.get() != lods || g.materials.size() != materials.size()) return false;
     if (const glm::ivec2 r = regionOf(*mesh, world); r.x != std::get<3>(g.key) || r.y != std::get<4>(g.key)) return false; // moved to another region
     for (size_t i = 0; i < materials.size(); ++i) {
         if (g.materials[i] != materials[i]) return false;

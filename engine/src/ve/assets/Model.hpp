@@ -21,6 +21,7 @@ class Texture;
 class AnimationClip;
 struct SkinnedMeshSource;
 struct ModelVariantLods;
+struct MeshLodChain;
 
 /// One node of a model's hierarchy (a glTF node).
 struct ModelNode {
@@ -31,6 +32,28 @@ struct ModelNode {
     std::vector<int> children; ///< Indices of its child nodes in Model::nodes.
     std::string extras; ///< the node's glTF "extras" as JSON text (Blender: custom properties), or empty
 };
+
+/// What Scene::instantiate makes of a node besides a plain object, from the
+/// names of its sibling nodes (Blender's ".001" suffixes ignored):
+///   `<name>_LOD0` with siblings `<name>_LOD1`, `_LOD2`... (or bare `LOD0`,
+///   `LOD1`...): one object drawing `_LOD0`, with the others as its coarser
+///   levels (MeshRenderer::lods). They are drawn with `_LOD0`'s transform.
+///   `<name>_COL` / `UCX_<name>` next to `<name>` or `<name>_LOD0` (bare `COL`
+///   next to `LOD0`): that node's collision mesh when the model is placed
+///   with static colliders, instead of its own triangles.
+/// Nodes used up this way aren't spawned and their children are ignored.
+struct ModelNodeRole {
+    std::shared_ptr<const MeshLodChain> lods; ///< A `_LOD0` node's coarser levels; null for every other node.
+    int collider = -1;    ///< Index into Model::meshes of the node's collision mesh, or -1: its own mesh.
+    bool consumed = false; ///< A coarser level or collision shape of a sibling: not spawned.
+};
+
+/// "Hut_LOD2" -> 2 with `base` "Hut"; "LOD0" -> 0 with an empty base; -1 when
+/// the name has no LOD suffix. Blender's ".001" suffix is ignored.
+int modelNodeLodLevel(const std::string& nodeName, std::string* base = nullptr);
+/// Whether a node is a collision shape by its name ("Hut_COL", "COL",
+/// "UCX_Hut", "Hut_collision"...); `base` gets the name it belongs to ("Hut", or empty).
+bool modelNodeIsCollider(const std::string& nodeName, std::string* base = nullptr);
 
 /// A skeleton: the nodes that deform a skinned mesh.
 struct ModelSkin {
@@ -53,6 +76,9 @@ public:
     std::vector<MeshData> meshData;
     std::vector<ModelNode> nodes;  ///< Every node; children refer to each other by index.
     std::vector<int> roots;        ///< Indices of the top-level nodes.
+    /// Per node (same indices as `nodes`): its LOD levels and collision shape.
+    /// Empty for models without `_LOD` / `_COL` nodes that pair up.
+    std::vector<ModelNodeRole> nodeRoles;
     std::vector<ModelSkin> skins;  ///< Skeletons (ModelNode::skin indexes them).
     /// Per mesh: its skinned version (rest pose + joint weights), null if it has no joints.
     std::vector<std::shared_ptr<const SkinnedMeshSource>> skinnedMeshes;

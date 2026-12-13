@@ -58,6 +58,21 @@ struct InstanceLod {
     float maxDistance = FLT_MAX;
 };
 
+/// The coarser levels of one mesh, for static MeshRenderers
+/// (MeshRenderer::lods): models placed in a scene get one per node that has
+/// `<name>_LOD1`, `_LOD2`... siblings in its glTF file (Model::nodeRoles).
+/// Selection is by screen size: how much of half the screen height the
+/// mesh's bounding radius covers (0.1 ~ 10%).
+struct MeshLodChain {
+    /// The levels after the renderer's own mesh, nearest first (at most 3).
+    /// Each one's `screenSize` is the size below which the *next* level takes
+    /// over (the last one's is ignored); `maxDistance` isn't read.
+    std::vector<InstanceLod> coarser;
+    /// The renderer's own mesh is drawn while it is at least this big on
+    /// screen (> 0); below it, `coarser[0]` is.
+    float screenSize = 0.2f;
+};
+
 /// How an instance group looks and is culled (Renderer::createInstanceGroup).
 struct InstanceGroupDesc {
     std::string name = "instances";  ///< Shown in stats and debug UI.
