@@ -2152,7 +2152,7 @@ void AutoTest::physicsSteps(const std::function<void(const std::string&)>& log)
         };
         if (!rt.supported()) {
             log("ray tracing: not supported by this GPU (skipped)");
-            next(47);
+            next(83);
             break;
         }
         if (m_step == 80) {
@@ -2181,8 +2181,62 @@ void AutoTest::physicsSteps(const std::function<void(const std::string&)>& log)
             if (frames < 4) break;
             log("ray tracing: switched on again: active " + yes(rt.active()) + ", shadows traced " + yes(r.rayTracedShadowsActive()) +
                 ", " + std::to_string(rt.stats().blasCount) + " BLASes kept");
-            next(47); // the UI steps
+            next(83); // placed models with LODs, then the UI steps
         }
+        break;
+    }
+    case 83:
+    case 84: { // a placed model with authored levels of detail and a collision mesh (the outpost kit)
+        auto yes = [](bool b) { return std::string(b ? "yes" : "NO"); };
+        if (m_step == 83) {
+            // The file: <name>_LOD0 gets _LOD1 / _LOD2 as its coarser levels and _COL as its collision mesh.
+            const auto model = assets().loadModel("models/outpost/oil_drums.gltf");
+            int lod0 = -1, consumed = 0;
+            for (size_t i = 0; i < model->nodeRoles.size(); ++i) {
+                if (model->nodeRoles[i].lods) lod0 = int(i);
+                consumed += model->nodeRoles[i].consumed ? 1 : 0;
+            }
+            const ve::MeshLodChain* chain = lod0 >= 0 ? model->nodeRoles[size_t(lod0)].lods.get() : nullptr;
+            const bool sizes = chain && chain->coarser.size() == 2 && std::abs(chain->screenSize - 0.11f) < 1e-4f &&
+                               std::abs(chain->coarser[0].screenSize - 0.035f) < 1e-4f;
+            const bool fewer = chain && chain->coarser.size() == 2 &&
+                               chain->coarser[0].mesh->indexCount() < model->meshes[size_t(model->nodes[size_t(lod0)].mesh)]->indexCount() &&
+                               chain->coarser[1].mesh->indexCount() < chain->coarser[0].mesh->indexCount();
+            log("model LODs: oil_drums.gltf: 2 coarser levels " + yes(chain && chain->coarser.size() == 2) + ", each with fewer triangles " + yes(fewer) +
+                ", switch sizes from the nodes' lodScreenSize " + yes(sizes) + ", collision mesh " +
+                yes(lod0 >= 0 && model->nodeRoles[size_t(lod0)].collider >= 0) + ", " + std::to_string(consumed) + " of " +
+                std::to_string(model->nodes.size()) + " nodes used up (3 expected)");
+            ve::GameObject& o = scene().spawn("LOD test drums");
+            o.transform().setPosition(groundAt(spot + glm::vec2(8.0f, 0.0f)));
+            auto& mi = o.addComponent<ve::ModelInstance>();
+            mi.path = "models/outpost/oil_drums.gltf";
+            mi.staticColliders = true;
+            m_lodModel = &o;
+            m_stepFrame = m_frames;
+            m_step = 84;
+            break;
+        }
+        if (m_frames - m_stepFrame < 4) break;
+        ve::GameObject* o = m_lodModel.get(scene());
+        int renderers = 0, bodies = 0, batched = 0, withLods = 0;
+        if (o) {
+            std::function<void(ve::Transform&)> walk = [&](ve::Transform& t) {
+                if (auto* mr = t.gameObject().getComponent<ve::MeshRenderer>()) {
+                    ++renderers;
+                    withLods += mr->lods ? 1 : 0;
+                    batched += mr->staticEntry() != ve::MeshRenderer::kNoStaticEntry ? 1 : 0;
+                }
+                bodies += t.gameObject().getComponent<ve::Rigidbody>() ? 1 : 0;
+                for (ve::Transform* c : t.children()) walk(*c);
+            };
+            walk(o->transform());
+        }
+        log("model LODs: placed: one renderer for the three levels " + yes(renderers == 1 && withLods == 1) + ", batched with its LOD chain " +
+            yes(batched == 1) + ", one static body (the _COL mesh) " + yes(bodies == 1));
+        if (o) o->destroy();
+        m_stepFrame = m_frames;
+        m_t = 0.0f;
+        m_step = 47; // the UI steps
         break;
     }
     default: break;

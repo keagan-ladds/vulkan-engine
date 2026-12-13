@@ -695,6 +695,39 @@ loop). Models face +Z (glTF). See the sandbox's `Villager` (wanders around
 the camp, walks and idles) and `tools/generate_assets.py` (`villager()`
 writes a rigged model with keyframed clips).
 
+### Levels of detail and collision meshes of placed models
+
+A model placed in the world (a `ModelInstance`, `Scene::instantiate`) can
+bring its own coarser versions and collision shape, as sibling nodes named
+after it (Blender: objects next to each other; `.001` suffixes are ignored):
+
+| Node name | Becomes |
+|-----------|---------|
+| `Hut_LOD0` (or `LOD0`) | the object that is drawn |
+| `Hut_LOD1`, `Hut_LOD2`, `Hut_LOD3` | its coarser levels (`MeshRenderer::lods`), not objects of their own |
+| `Hut_COL` / `UCX_Hut` (or `COL` next to `LOD0`) | its collision mesh when placed with `staticColliders`, instead of the drawn triangles. Also works next to a plain `Hut` |
+
+- Levels switch by size on screen, crossfaded by dithering, on the GPU: only
+  **static** renderers use them (a `ModelInstance` with `staticColliders`,
+  or `isStatic`), since they are the ones batched into instance groups.
+  Anything else draws `_LOD0`.
+- A level hands over to the next when the mesh's bounding radius covers less
+  than 0.2, 0.06, 0.02 of half the screen height (about 3x further away each
+  time). Override per level with a custom property `lodScreenSize` on its
+  node (small props: 0.11 on `_LOD0`, 0.035 on `_LOD1`).
+  `RendererSettings::lodBias` scales all of it.
+- Coarser levels are drawn with `_LOD0`'s transform: model them in place, and
+  give them the same material names so they share the batch's materials.
+- The collision mesh is a triangle mesh like any static collider: a few
+  boxes, with door openings left open, are enough.
+- Scattered things (`FoliageType`, `GrassLayer`, `SplineInstancer`) read the
+  same names their own way (docs/06-world.md, "Authoring LOD chains in
+  Blender"), and can also have levels generated (`<model>.model`).
+- From code: `Model::nodeRoles` says which nodes pair up; give your own
+  static `MeshRenderer` a shared `ve::MeshLodChain` (`lods`), then `refresh()`.
+
+The sandbox's outpost kit (docs/12-outpost-kit.md) is modelled this way.
+
 ### Prefabs
 
 ```cpp
@@ -968,6 +1001,8 @@ A `ModelInstance` turns them into components when it builds the model
   A prefab is then just the object with its `ModelInstance` (Create > Model,
   Edit > Save as prefab), and it snaps in the editor and in the game's
   build tool.
+- Nodes named `<name>_LOD1`... and `<name>_COL` aren't markers but belong to
+  their sibling `<name>_LOD0` (next section).
 - More kinds: `ve::registerModelMarker("KIND", handler)` (at startup) hands
   nodes named `KIND` / `KIND_<args>` to `handler` with the node's object,
   args, bounds and extras. The engine's own SNAP / BOX (gameplay) and EXCL

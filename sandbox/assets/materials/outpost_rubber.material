@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "fragmentShader": "standard_painted.frag",
+  "vertexColorWeight": 0,
+  "albedo": "textures/outpost/rubber_albedo.png",
+  "baseColor": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+  ],
+  "metallicRoughness": "textures/outpost/rubber_orm.png",
+  "occlusion": "textures/outpost/rubber_orm.png",
+  "normal": "textures/outpost/rubber_normal.png",
+  "roughness": 1.0,
+  "metallic": 0.0,
+  "normalStrength": 1.0,
+  "uvScale": [
+    1.0,
+    1.0
+  ],
+  "translucency": 0.0,
+  "translucencyColor": [
+    1.0,
+    1.0,
+    1.0
+  ],
+  "translucencyTexture": "",
+  "textures": [
+    {
+      "slot": 5,
+      "path": "textures/outpost/dirt_albedo.jpg"
+    },
+    {
+      "slot": 6,
+      "path": "textures/grime/grime_patches_mask.png"
+    }
+  ],
+  "params": [
+    {
+      "slot": 4,
+      "value": [
+        1.0,
+        0.7,
+        1.0,
+        0.85
+      ]
+    },
+    {
+      "slot": 5,
+      "value": [
+        0.8,
+        0.72,
+        0.66,
+        0.95
+      ]
+    },
+    {
+      "slot": 6,
+      "value": [
+        0.2,
+        0.19,
+        0.17,
+        0.95
+      ]
+    },
+    {
+      "slot": 7,
+      "value": [
+        0.45,
+        5.0,
+        0.65,
+        0.2
+      ]
+    },
+    {
+      "slot": 8,
+      "value": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "slot": 9,
+      "value": [
+        1.0,
+        1.0,
+        1.0,
+        0.0
+      ]
+    }
+  ],
+  "receiveDecals": true
+}

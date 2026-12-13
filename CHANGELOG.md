@@ -130,6 +130,22 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **Levels of detail and collision meshes for placed models.** A glTF node
+  `<name>_LOD0` with siblings `<name>_LOD1`, `_LOD2`... is spawned as one
+  object whose static `MeshRenderer` switches between them by size on screen
+  (crossfaded, on the GPU, through static batching); `<name>_COL` becomes
+  its collision mesh when the model is placed with static colliders. New:
+  `ve::MeshLodChain`, `MeshRenderer::lods`, `Model::nodeRoles`
+  (`ModelNodeRole`), `modelNodeLodLevel`, `modelNodeIsCollider`; a
+  `lodScreenSize` custom property on a level's node sets where it hands
+  over. Existing models whose nodes happen to be named that way now draw one
+  level instead of all of them on top of each other. docs/03-conventions.md,
+  "Levels of detail and collision meshes of placed models"; D44.
+- **Sandbox: the outpost kit** (docs/12-outpost-kit.md): 24 buildings, fences
+  and props of a roadside settlement, modelled in Blender by
+  `tools/blender/outpost_kit/` with three levels of detail and a collision
+  mesh each, 11 shared tiling materials, a prefab per piece
+  (`prefabs/outpost/`) and a test scene (`SAVANNA_SCENE=scenes/outpost.json`).
 - **Things in the water** (docs/11-rivers.md, phase 6). New in
   `ve/world/WaterInteraction.hpp`:
   - `ve::WaterDisturber` (a foot, a wheel, a hull: `radius`, `strength`,

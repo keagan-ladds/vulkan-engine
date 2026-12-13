@@ -1,0 +1,266 @@
+{
+  "shack_small": {
+    "title": "Tin shack (small)",
+    "kind": "building",
+    "triangles": [
+      460,
+      154,
+      14
+    ],
+    "collisionTriangles": 96,
+    "materials": 6
+  },
+  "shack_long": {
+    "title": "Tin house (gable)",
+    "kind": "building",
+    "triangles": [
+      906,
+      302,
+      26
+    ],
+    "collisionTriangles": 108,
+    "materials": 6
+  },
+  "shack_plank": {
+    "title": "Plank workshop",
+    "kind": "building",
+    "triangles": [
+      454,
+      82,
+      14
+    ],
+    "collisionTriangles": 96,
+    "materials": 5
+  },
+  "stall": {
+    "title": "Roadside stall",
+    "kind": "building",
+    "triangles": [
+      418,
+      174,
+      20
+    ],
+    "collisionTriangles": 96,
+    "materials": 7
+  },
+  "hall": {
+    "title": "Plastered hall",
+    "kind": "building",
+    "triangles": [
+      1086,
+      280,
+      32
+    ],
+    "collisionTriangles": 120,
+    "materials": 6
+  },
+  "shelter": {
+    "title": "Open shelter",
+    "kind": "building",
+    "triangles": [
+      212,
+      52,
+      30
+    ],
+    "collisionTriangles": 72,
+    "materials": 4
+  },
+  "watchtower": {
+    "title": "Watchtower",
+    "kind": "building",
+    "triangles": [
+      524,
+      184,
+      44
+    ],
+    "collisionTriangles": 116,
+    "materials": 6
+  },
+  "fence_reed": {
+    "title": "Reed fence",
+    "kind": "fence",
+    "triangles": [
+      112,
+      32,
+      4
+    ],
+    "collisionTriangles": 12,
+    "materials": 2
+  },
+  "fence_tin": {
+    "title": "Tin fence",
+    "kind": "fence",
+    "triangles": [
+      52,
+      36,
+      4
+    ],
+    "collisionTriangles": 12,
+    "materials": 3
+  },
+  "sandbag_wall": {
+    "title": "Sandbag wall",
+    "kind": "prop",
+    "triangles": [
+      672,
+      336,
+      10
+    ],
+    "collisionTriangles": 12,
+    "materials": 1
+  },
+  "sandbag_low": {
+    "title": "Sandbag wall (low)",
+    "kind": "prop",
+    "triangles": [
+      240,
+      120,
+      10
+    ],
+    "collisionTriangles": 12,
+    "materials": 1
+  },
+  "sandbag_corner": {
+    "title": "Sandbag corner",
+    "kind": "prop",
+    "triangles": [
+      864,
+      432,
+      20
+    ],
+    "collisionTriangles": 24,
+    "materials": 1
+  },
+  "barrier": {
+    "title": "Concrete barrier",
+    "kind": "prop",
+    "triangles": [
+      34,
+      26,
+      18
+    ],
+    "collisionTriangles": 24,
+    "materials": 1
+  },
+  "oil_drum": {
+    "title": "Oil drum",
+    "kind": "prop",
+    "triangles": [
+      236,
+      28,
+      16
+    ],
+    "collisionTriangles": 20,
+    "materials": 1
+  },
+  "oil_drums": {
+    "title": "Oil drums",
+    "kind": "prop",
+    "triangles": [
+      944,
+      120,
+      68
+    ],
+    "collisionTriangles": 80,
+    "materials": 3
+  },
+  "tyre": {
+    "title": "Tyre",
+    "kind": "prop",
+    "triangles": [
+      224,
+      90,
+      24
+    ],
+    "collisionTriangles": 20,
+    "materials": 1
+  },
+  "tyre_stack": {
+    "title": "Tyre stack",
+    "kind": "prop",
+    "triangles": [
+      1120,
+      450,
+      120
+    ],
+    "collisionTriangles": 80,
+    "materials": 1
+  },
+  "crate": {
+    "title": "Crate",
+    "kind": "prop",
+    "triangles": [
+      172,
+      10,
+      10
+    ],
+    "collisionTriangles": 12,
+    "materials": 1
+  },
+  "crate_stack": {
+    "title": "Crate stack",
+    "kind": "prop",
+    "triangles": [
+      688,
+      40,
+      40
+    ],
+    "collisionTriangles": 48,
+    "materials": 1
+  },
+  "signpost": {
+    "title": "Signpost",
+    "kind": "prop",
+    "triangles": [
+      54,
+      26,
+      22
+    ],
+    "collisionTriangles": 12,
+    "materials": 2
+  },
+  "utility_pole": {
+    "title": "Utility pole",
+    "kind": "prop",
+    "triangles": [
+      122,
+      24,
+      16
+    ],
+    "collisionTriangles": 12,
+    "materials": 2
+  },
+  "water_tank": {
+    "title": "Water tank",
+    "kind": "prop",
+    "triangles": [
+      224,
+      98,
+      58
+    ],
+    "collisionTriangles": 80,
+    "materials": 5
+  },
+  "market_table": {
+    "title": "Market table",
+    "kind": "prop",
+    "triangles": [
+      92,
+      70,
+      20
+    ],
+    "collisionTriangles": 60,
+    "materials": 3
+  },
+  "bench": {
+    "title": "Bench",
+    "kind": "prop",
+    "triangles": [
+      28,
+      26,
+      10
+    ],
+    "collisionTriangles": 12,
+    "materials": 2
+  }
+}

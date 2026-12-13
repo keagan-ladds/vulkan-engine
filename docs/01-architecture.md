@@ -659,7 +659,13 @@ For things there are thousands of (trees, rocks, bushes, later foliage) use
 - **Static renderers** (`MeshRenderer::isStatic`, `GameObject::setStatic`, D28).
   The Renderer's `StaticBatcher` keeps every eligible static renderer (active,
   visible, opaque or cutout, not skinned) as an instance in a group per
-  (mesh, materials, castShadows, 64 m region); groups double when full and
+  (mesh, materials, castShadows, LOD chain, 64 m region). A renderer's
+  `lods` (`MeshLodChain`: up to 3 coarser meshes, switched by screen size)
+  become the group's LODs, so placed models crossfade between authored
+  levels like foliage does; models get the chain from `<name>_LOD1..`
+  sibling nodes and a collision mesh from `<name>_COL` (`Model::nodeRoles`,
+  resolved once per model so every instance shares one chain and batches
+  together). Point-light cube faces and editor picking use level 0. Groups double when full and
   keep their bounds (`InstanceGroup::setBounds`), so a view that can't see a
   group's region skips its draws on the CPU, and the opaque pass
   (`Renderer::drawOpaque`) draws instance batches and per-item draws in one

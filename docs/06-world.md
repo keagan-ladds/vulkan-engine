@@ -54,6 +54,10 @@ Export glTF (`.glb` / `.gltf`, +Y up) with one object per level:
 | `Tree_COL` / `COL` / `UCX_Tree` | collision (its convex hull) for that variant / all variants; not drawn |
 | `Rock_A`, `Rock_B` (no LOD names) | one variant each, a single level |
 
+- These are the rules for scattered meshes (grass, foliage, spline
+  instancers). A model placed as an object reads the same names, but draws
+  its coarser levels where `_LOD0` is: docs/03-conventions.md, "Levels of
+  detail and collision meshes of placed models".
 - A level's position is ignored (its rotation and scale are kept), so you can
   lay the levels out side by side in Blender. Blender's `.001` suffixes are
   ignored.

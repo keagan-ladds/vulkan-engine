@@ -590,6 +590,24 @@ other GPU. Ray Reconstruction would need DLSS (not on main); the denoiser is
 the existing temporal accumulation and the apply passes' 4x4 filter.
 
 
+### D44. Authored LODs of placed models ride on static batching (2026-12)
+**Decision:** a placed model's levels of detail are a `MeshLodChain` on its
+static `MeshRenderer` (`lods`), which the `StaticBatcher` hands to the
+instance group it already makes for that mesh. Models fill it from sibling
+nodes named `<name>_LOD1..` (and take `<name>_COL` as the collision mesh),
+resolved once when the model is built (`Model::nodeRoles`); those nodes
+aren't spawned. Renderers that aren't batched draw level 0.
+**Alternatives:** a new LOD component choosing a mesh per object per frame
+on the CPU (work per object per frame, popping without a crossfade path);
+placing buildings as one-instance foliage layers (they stop being objects:
+no prefabs, colliders per node, editor picking or save state); generated
+levels only (`autoLods` simplifies well, but can't decide that a far shack
+is a closed box with dark panels for windows).
+**Why:** instance groups already select, crossfade and ray trace LODs on
+the GPU, and static renderers already live in them, so authored levels cost
+a pointer per renderer and one more field in the batch key. The node names
+are the ones foliage models use, so one Blender convention covers both.
+
 ### D43. Rivers and lakes: part of the terrain snapshot, drawn by effects (2026-12)
 **Decision:** rivers (`River`, an open Spline) and lakes (`Lake`, a closed
 Spline at its object's height) are terrain overlays like roads: copied into

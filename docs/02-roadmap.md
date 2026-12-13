@@ -7,7 +7,11 @@ verification workflow.
 
 Legend: `[x]` done · `[ ]` todo · `[~]` partially done (see note)
 
-## Status snapshot (2026-11-28)
+## Status snapshot (2026-12-13)
+
+Since 11-28: authored levels of detail and collision meshes for placed models
+(`_LOD1..` / `_COL` nodes, through static batching; D44) and the sandbox's
+outpost kit, modelled in Blender (docs/12-outpost-kit.md).
 
 Phases 0–13 are done, as are F2 (animation), most of F3, F5 tooling and the
 engine side of F4 (interaction, save games, loading screens, gamepad,
