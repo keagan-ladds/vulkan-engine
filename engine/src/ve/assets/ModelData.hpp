@@ -139,6 +139,10 @@ struct ModelImpostorData {
     uint32_t frames = 0;              ///< Views per atlas side.
     float alphaCutoff = 0.45f;        ///< Alpha test threshold.
     glm::vec3 translucencyColor{1.0f}; ///< Colour translucent parts let through (Impostor::Framing).
+    /// Where each frame can be opaque (Impostor::outlineFromPixels, from the
+    /// atlas before compression): the card is drawn as a strip fitted to it.
+    /// Empty = the full card.
+    std::vector<uint8_t> outline;
     /// Whether there is an impostor.
     bool valid() const { return size > 0; }
 };

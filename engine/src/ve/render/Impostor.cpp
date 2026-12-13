@@ -51,6 +51,7 @@ void imageBarrier(VkCommandBuffer cmd, VkImage image, VkImageAspectFlags aspect,
 
 namespace {
 std::atomic<uint32_t> g_bakes{0};
+Impostor::Pixels readAtlases(Renderer& renderer, const Image& albedo, const Image* normal);
 }
 
 uint32_t Impostor::bakeCount()
@@ -211,27 +212,29 @@ std::shared_ptr<Impostor> Impostor::bake(Renderer& renderer, const Mesh& mesh,
         amount += tr.w;
     }
     imp->m_framing = {centre, radius, N, settings.alphaCutoff, amount > 0.0f ? tint / amount : glm::vec3(1.0f)};
+    imp->m_outline = outlineFromPixels(readAtlases(renderer, imp->m_albedo->image(), nullptr), N, settings.alphaCutoff);
     imp->finish(renderer);
     return imp;
 }
 
 std::shared_ptr<Impostor> Impostor::fromAtlases(Renderer& renderer, std::shared_ptr<Texture> albedo, std::shared_ptr<Texture> normal,
-                                                const Framing& framing)
+                                                const Framing& framing, std::vector<uint8_t> outline)
 {
     auto imp = std::shared_ptr<Impostor>(new Impostor());
     imp->m_albedo = std::move(albedo);
     imp->m_normal = std::move(normal);
     imp->m_framing = framing;
+    imp->m_outline = std::move(outline);
     imp->finish(renderer);
     return imp;
 }
 
-Impostor::Pixels Impostor::readPixels(Renderer& renderer) const
+namespace {
+// Copies an atlas (and the normal atlas, if any) back from the GPU, every mip.
+Impostor::Pixels readAtlases(Renderer& renderer, const Image& a, const Image* normal)
 {
     Device& device = renderer.device();
-    const Image& a = m_albedo->image();
-    const Image& n = m_normal->image();
-    Pixels px;
+    Impostor::Pixels px;
     px.size = a.extent.width;
     px.mips = a.mipLevels;
     size_t total = 0;
@@ -241,10 +244,11 @@ Impostor::Pixels Impostor::readPixels(Renderer& renderer) const
         total += side * side * 4;
     }
     // One readback buffer: albedo levels, then normal levels.
-    Buffer staging = device.createBuffer(total * 2, VK_BUFFER_USAGE_TRANSFER_DST_BIT, MemoryUsage::GpuToCpu, "impostor readback");
+    const int images = normal ? 2 : 1;
+    Buffer staging = device.createBuffer(total * images, VK_BUFFER_USAGE_TRANSFER_DST_BIT, MemoryUsage::GpuToCpu, "impostor readback");
     device.immediateSubmit([&](VkCommandBuffer cmd) {
-        for (int img = 0; img < 2; ++img) {
-            const Image& image = img == 0 ? a : n;
+        for (int img = 0; img < images; ++img) {
+            const Image& image = img == 0 ? a : *normal;
             imageBarrier(cmd, image.handle, VK_IMAGE_ASPECT_COLOR_BIT, 0, px.mips, VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL,
                          VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
                          VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
@@ -264,34 +268,126 @@ Impostor::Pixels Impostor::readPixels(Renderer& renderer) const
     vmaInvalidateAllocation(device.allocator(), staging.allocation, 0, VK_WHOLE_SIZE);
     const auto* bytes = static_cast<const uint8_t*>(staging.mapped);
     px.albedo.assign(bytes, bytes + total);
-    px.normal.assign(bytes + total, bytes + 2 * total);
+    if (normal) px.normal.assign(bytes + total, bytes + 2 * total);
     device.destroyBuffer(staging);
     return px;
+}
+} // namespace
+
+Impostor::Pixels Impostor::readPixels(Renderer& renderer) const
+{
+    return readAtlases(renderer, m_albedo->image(), &m_normal->image());
+}
+
+std::vector<uint8_t> Impostor::outlineFromPixels(const Pixels& px, uint32_t N, float alphaCutoff)
+{
+    // A texel can only make a sample pass the alpha test if its own alpha
+    // does: a bilinear / trilinear sample, and the blend of three frames,
+    // are weighted averages (weights summing to 1). A little below the cutoff
+    // allows for block compression of cooked atlases.
+    const uint8_t threshold = uint8_t(std::clamp(alphaCutoff - 0.04f, 1.0f / 255.0f, 1.0f) * 255.0f);
+    const uint32_t B = kImpostorOutlineBands, T = kImpostorOutlineTexels;
+    const uint32_t width = N * N, height = px.mips * T;
+    std::vector<uint8_t> out(size_t(width) * height * 4, 0);
+    auto down = [](float v) { return uint8_t(std::clamp(std::floor(v * 255.0f), 0.0f, 255.0f)); };
+    auto upq = [](float v) { return uint8_t(std::clamp(std::ceil(v * 255.0f), 0.0f, 255.0f)); };
+    struct Row { float x0, x1, y0, y1; }; // frame uv rectangle where a sample may pass
+    std::vector<Row> rows;
+    for (uint32_t j = 0; j < N; ++j) {
+        for (uint32_t i = 0; i < N; ++i) {
+            rows.clear();
+            uint8_t* column = &out[size_t(j * N + i) * 4];
+            for (uint32_t m = 0; m < px.mips; ++m) {
+                const uint32_t level = std::max(1u, px.size >> m), s = level / N;
+                const uint8_t* base = px.albedo.data() + px.levelOffsets[m];
+                // Each row's marked texels, grown by half a texel (a bilinear
+                // sample reads texels whose centres are within a texel of it) -
+                // mips 0..m add up.
+                for (uint32_t y = 0; y < s; ++y) {
+                    int x0 = INT32_MAX, x1 = -1;
+                    const uint8_t* line = base + (size_t(j * s + y) * level + i * s) * 4;
+                    for (uint32_t x = 0; x < s; ++x)
+                        if (line[x * 4 + 3] >= threshold) {
+                            x0 = std::min(x0, int(x));
+                            x1 = int(x);
+                        }
+                    if (x1 < 0) continue;
+                    const float k = 1.0f / float(s);
+                    rows.push_back({std::max(0.0f, (float(x0) - 0.5f) * k), std::min(1.0f, (float(x1) + 1.5f) * k),
+                                    std::max(0.0f, (float(y) - 0.5f) * k), std::min(1.0f, (float(y) + 1.5f) * k)});
+                }
+                uint8_t* box = column + size_t(m * T) * width * 4;
+                if (rows.empty()) {
+                    const uint8_t empty[4] = {255, 0, 255, 0};
+                    std::copy(empty, empty + 4, box);
+                    for (uint32_t t = 1; t < T; ++t) std::copy(empty, empty + 4, box + size_t(t) * width * 4);
+                    continue;
+                }
+                Row all{1.0f, 0.0f, 1.0f, 0.0f};
+                for (const Row& r : rows)
+                    all = {std::min(all.x0, r.x0), std::max(all.x1, r.x1), std::min(all.y0, r.y0), std::max(all.y1, r.y1)};
+                box[0] = down(all.y0);
+                box[1] = upq(all.y1);
+                box[2] = down(all.x0);
+                box[3] = upq(all.x1);
+                // The rows as the shader splits them (from the stored, rounded box).
+                const float ymin = float(box[0]) / 255.0f, ymax = float(box[1]) / 255.0f;
+                for (uint32_t b = 0; b < B; ++b) {
+                    const float b0 = ymin + (ymax - ymin) * float(b) / float(B), b1 = ymin + (ymax - ymin) * float(b + 1) / float(B);
+                    float x0 = 1.0f, x1 = 0.0f;
+                    for (const Row& r : rows)
+                        if (r.y0 <= b1 && r.y1 >= b0) {
+                            x0 = std::min(x0, r.x0);
+                            x1 = std::max(x1, r.x1);
+                        }
+                    uint8_t* t = box + size_t(1 + b / 2) * width * 4 + (b % 2) * 2;
+                    t[0] = x0 > x1 ? 255 : down(x0);
+                    t[1] = x0 > x1 ? 0 : upq(x1);
+                }
+            }
+        }
+    }
+    return out;
 }
 
 void Impostor::finish(Renderer& renderer)
 {
     const glm::vec3 centre = m_framing.centre;
     const float radius = m_framing.radius;
+    const uint32_t N = m_framing.frames;
+    // The outline must describe this atlas (frames² columns, whole mip blocks).
+    const uint32_t outlineMips = uint32_t(m_outline.size() / (size_t(N) * N * 4 * kImpostorOutlineTexels));
+    if (outlineMips == 0 || m_outline.size() != size_t(N) * N * 4 * kImpostorOutlineTexels * outlineMips) m_outline.clear();
     m_material = renderer.createMaterial(renderer.builtinShader(BuiltinShader::Impostor));
     m_material->setVector(0, glm::vec4(centre, radius));
-    m_material->setVector(1, glm::vec4(float(m_framing.frames), m_framing.alphaCutoff, 0.0f, 0.0f));
+    m_material->setVector(1, glm::vec4(float(N), m_framing.alphaCutoff, float(m_albedo->image().extent.width / N),
+                                       m_outline.empty() ? 0.0f : float(outlineMips)));
     m_material->setVector(2, glm::vec4(m_framing.translucencyColor, 0.0f));
     m_material->setTexture(0, m_albedo);
     m_material->setTexture(1, m_normal);
-
-    // The quad's vertices only carry UVs (the shader builds the billboard), but
-    // its positions span the bounding sphere so its bounds are meaningful.
-    MeshData quad;
-    const glm::vec2 uvs[4] = {{0, 1}, {1, 1}, {1, 0}, {0, 0}};
-    for (const glm::vec2& uv : uvs) {
-        Vertex v;
-        v.position = centre + glm::vec3((uv.x * 2.0f - 1.0f) * radius, (1.0f - uv.y * 2.0f) * radius, 0.0f);
-        v.uv = uv;
-        quad.vertices.push_back(v);
+    if (!m_outline.empty()) {
+        m_outlineTexture = Texture::create2D(renderer, N * N, kImpostorOutlineTexels * outlineMips, VK_FORMAT_R8G8B8A8_UNORM,
+                                             m_outline.data(), m_outline.size(), false, SamplerType::NearestClamp, "impostor outline");
+        m_material->setTexture(2, m_outlineTexture);
     }
-    quad.indices = {0, 1, 2, 0, 2, 3};
-    m_quad = Mesh::create(renderer, quad, {}, "impostor quad");
+
+    // The strip's vertices only say which corner of which row they are (the
+    // shaders place them); their positions lay out the full card around the
+    // bounding sphere, so bounds (and passes drawing the mesh as it is) see it.
+    MeshData card;
+    const uint32_t B = kImpostorStripBands;
+    for (uint32_t b = 0; b < B; ++b) {
+        const uint32_t first = uint32_t(card.vertices.size());
+        for (uint32_t corner : {0u, 1u, 3u, 2u}) { // bottom left, bottom right, top right, top left
+            const uint32_t side = corner & 1u, top = corner >> 1;
+            Vertex v;
+            v.position = centre + glm::vec3((float(side) * 2.0f - 1.0f) * radius, (-1.0f + 2.0f * float(b + top) / float(B)) * radius, 0.0f);
+            v.uv = glm::vec2(float(corner), float(b));
+            card.vertices.push_back(v);
+        }
+        for (uint32_t k : {0u, 1u, 2u, 0u, 2u, 3u}) card.indices.push_back(first + k);
+    }
+    m_card = Mesh::create(renderer, card, {}, "impostor card");
 }
 
 } // namespace ve

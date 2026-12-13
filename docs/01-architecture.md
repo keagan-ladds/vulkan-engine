@@ -697,7 +697,7 @@ For things there are thousands of (trees, rocks, bushes, later foliage) use
   Not drawn: grass (its own pass) and transparent items.
 - **Impostors** (`render/Impostor.hpp`): `Impostor::bake(renderer, mesh, materials)`
   renders N×N hemi-octahedral views into two atlases, and `impostor->lod()`
-  is an `InstanceLod` (quad mesh + impostor material) used as the last level.
+  is an `InstanceLod` (card mesh + impostor material) used as the last level.
   - Albedo atlas: unlit albedo, alpha = coverage.
   - Normal atlas: rg = the shaded normal (normal maps included) in that frame
     camera's axes (z, towards the camera, is rebuilt); b = roughness
@@ -708,6 +708,28 @@ For things there are thousands of (trees, rocks, bushes, later foliage) use
     material params[2]): the translucent materials' amount-weighted average.
     Lit as `veStandardTranslucency` does; impostor shadows let the same share
     of light through as `veStandardShadowTransmission` (random discard).
+  - Tight cards: the card isn't the whole square around the bounding sphere
+    (4–9 % of it is tree from the ground) but a strip of
+    `kImpostorStripBands` (8) rows, each as wide as what the blended frames
+    can show there. Baking reads the albedo atlas back and records each
+    frame's outline (`Impostor::outlineFromPixels`, material textures[2],
+    RGBA8, frames² × (5 × mips) texels): per mip level, cumulative over
+    mips 0..m, the frame-uv box and the x range of 8 rows. A texel counts if
+    its alpha reaches the cutoff (minus 0.04 for BC7), grown by half a texel:
+    a bilinear / trilinear sample and the 3-frame blend are weighted averages,
+    so no pixel outside can pass the alpha test. `impostor.vert` picks the
+    mip the fragments will sample (texels per pixel at the centre's depth,
+    +0.35 levels, rounded up), projects the 3 frames' boxes and rows from the
+    camera onto the card plane (exact: a projected rectangle's corners bound
+    it), splits the projected height into 8 rows and takes each row's width
+    from the frame rows reaching into it (`veImpostorStripVertex`). The
+    shadow strip does the same orthographically for the nearest frame at
+    mip 0 (what `impostor_shadow.frag` reads). The same pixels as the full
+    card (testbed `render.impostor_strip`, shadows included) for 19–44 % of
+    its fragments on the savanna trees (acacia 25 %, palm 19 %, baobab 31 %
+    from the ground). No outline (`fromAtlases` without one) or a camera
+    within 2 radii: the full card. Cooked models store the outline
+    (`ModelImpostorData::outline`).
   The
   impostor shaders (`impostor.vert/frag`, `impostor_shadow.vert/frag`) share their math
   with the baker through `ve_impostor.glsl`. The bake projection has no Y flip, so

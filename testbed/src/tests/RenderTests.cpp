@@ -8,6 +8,7 @@
 //     don't thin out);
 //   - the vendor upscalers (DLSS, FSR, XeSS) falling back to temporal AA
 //     where they can't run (their runtimes don't exist for this container);
+//   - impostor cards drawn as strips fitted to the tree (same picture, fewer pixels);
 //   - the wireframe overlay (lines over the textured scene, coloured by LOD);
 //   - DLSS Ray Reconstruction's inputs: the albedo G-buffer and the diffuse /
 //     specular albedo guides built from it (Ray Reconstruction itself needs
@@ -711,9 +712,11 @@ class ImpostorMaterial : public Test {
             d.frames = f.frames;
             d.alphaCutoff = f.alphaCutoff;
             d.translucencyColor = f.translucencyColor;
+            d.outline = m_leafImpostor->outline();
             const bool compressed = ve::compressModelImpostors(data) && d.normalFormat == VK_FORMAT_BC7_UNORM_BLOCK;
             m_cooked = ve::impostorFromCooked(r, d);
-            ctx.check("cooked: compressed and loaded", compressed && m_cooked && m_cooked->framing().translucencyColor == kTint);
+            ctx.check("cooked: compressed and loaded, with its outline (drawn as a strip)",
+                      compressed && m_cooked && m_cooked->framing().translucencyColor == kTint && !m_cooked->outline().empty());
         }
         ctx.check("no translucency: white", m_opaqueImpostor->framing().translucencyColor == glm::vec3(1.0f));
         // Upright, facing the camera (-z); the sun ((-0.4, -0.8, -0.45)) shines on their backs.
@@ -788,6 +791,163 @@ class ImpostorMaterial : public Test {
 };
 TB_TEST(ImpostorMaterial, "render.impostor_material",
         "Impostors keep normal maps, roughness and translucency: a backlit leaf card glows like its mesh");
+
+/// Impostor cards drawn as strips fitted to the frames' outlines: a "tree"
+/// (thin trunk, wide flat crown) baked into an impostor, drawn as its strip and
+/// as the full square card (the same atlases without an outline), from ground
+/// level and from above. Both look the same (the strip keeps every pixel the
+/// card shows), and cast the same shadow (its shadow strip faces the sun); with
+/// the alpha test off (every rasterised pixel shows) the strip covers a
+/// fraction of the card's pixels.
+class ImpostorStrip : public Test {
+    TextureProbe* m_probe = nullptr;
+    std::shared_ptr<ve::Impostor> m_strip, m_card;
+    ve::MeshRenderer* m_renderers[2] = {}; ///< strip, card
+    /// background, strip, card, strip / card without the alpha test, strip / card casting shadows
+    std::vector<glm::vec4> m_shots[7];
+    int m_view = 0, m_shot = 0, m_wait = 0;
+    bool m_armed = false;
+    static constexpr glm::vec3 kAt{0.0f, 0.0f, 4.0f};
+    static constexpr int kViews = 2;
+
+    void show(int shot)
+    {
+        m_renderers[0]->visible = shot == 1 || shot == 3 || shot == 5;
+        m_renderers[1]->visible = shot == 2 || shot == 4 || shot == 6;
+        for (ve::MeshRenderer* mr : m_renderers) mr->castShadows = shot >= 5;
+        const float cutoff = shot == 3 || shot == 4 ? 0.0f : m_strip->framing().alphaCutoff;
+        for (const auto& imp : {m_strip, m_card}) {
+            glm::vec4 p = imp->material()->vector(1);
+            p.y = cutoff;
+            imp->material()->setVector(1, p);
+        }
+    }
+    void view(Context& ctx, int v)
+    {
+        // Ground level and 40 degrees up, about 9 radii away (where trees turn into impostors).
+        const float r = m_strip->framing().radius, d = 9.0f * r;
+        const glm::vec3 centre = kAt + m_strip->framing().centre;
+        const float e = glm::radians(v == 0 ? 2.0f : 40.0f), a = glm::radians(v == 0 ? 20.0f : -35.0f);
+        ctx.lookAt(centre + d * glm::vec3(std::cos(e) * std::sin(a), std::sin(e), -std::cos(e) * std::cos(a)), centre);
+    }
+    std::vector<glm::vec4> grab() const
+    {
+        std::vector<glm::vec4> px(size_t(m_probe->width()) * m_probe->height());
+        for (uint32_t y = 0; y < m_probe->height(); ++y)
+            for (uint32_t x = 0; x < m_probe->width(); ++x) px[size_t(y) * m_probe->width() + x] = rgba16f(*m_probe, x, y);
+        return px;
+    }
+    static bool differs(const glm::vec4& a, const glm::vec4& b)
+    {
+        const glm::vec3 d = glm::abs(glm::vec3(a) - glm::vec3(b));
+        return std::max({d.x, d.y, d.z}) > 0.02f;
+    }
+
+    void setup(Context& ctx) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        m_probe = &colorProbe();
+        // A thin trunk under a wide, flattened round crown (as acacias have):
+        // most of the square around it is empty.
+        ve::MeshData tree;
+        auto add = [&](ve::MeshData part, const glm::vec3& scale, const glm::vec3& at) {
+            const auto base = uint32_t(tree.vertices.size());
+            for (ve::Vertex v : part.vertices) {
+                v.position = v.position * scale + at;
+                v.normal = glm::normalize(v.normal / scale);
+                tree.vertices.push_back(v);
+            }
+            for (uint32_t i : part.indices) tree.indices.push_back(base + i);
+        };
+        add(ve::primitives::cube({0.3f, 2.8f, 0.3f}), glm::vec3(1.0f), {0.0f, 1.4f, 0.0f});
+        add(ve::primitives::sphere(1.0f), {1.8f, 0.6f, 1.5f}, {0.0f, 3.0f, 0.0f});
+        auto mesh = ve::Mesh::create(r, tree);
+        auto mat = r.createStandardMaterial();
+        mat->setBaseColor({0.35f, 0.6f, 0.25f, 1.0f}).setRoughness(0.8f);
+        ve::ImpostorSettings is;
+        is.frames = 12;
+        is.frameResolution = 64;
+        m_strip = ve::Impostor::bake(r, *mesh, {std::shared_ptr<ve::Material>(mat)}, is);
+        m_card = ve::Impostor::fromAtlases(r, m_strip->albedoAtlas(), m_strip->normalAtlas(), m_strip->framing());
+        const size_t expected = size_t(12 * 12) * 4 * ve::kImpostorOutlineTexels;
+        ctx.check("the bake records each frame's outline, per mip",
+                  !m_strip->outline().empty() && m_strip->outline().size() % expected == 0 && m_card->outline().empty(),
+                  std::to_string(m_strip->outline().size() / std::max<size_t>(expected, 1)) + " mip level(s)");
+        for (int i = 0; i < 2; ++i) {
+            const auto& imp = i == 0 ? m_strip : m_card;
+            ve::GameObject& o = ctx.spawn(i == 0 ? "Strip impostor" : "Card impostor");
+            auto& mr = o.addComponent<ve::MeshRenderer>(imp->mesh(), imp->material());
+            mr.castShadows = false; // (shadows would differ from the background shot)
+            m_renderers[i] = &mr;
+            o.transform().setPosition(kAt);
+        }
+        show(0);
+        view(ctx, 0);
+    }
+    ~ImpostorStrip() override
+    {
+        // Back to the baked cutoff (the materials die with the test anyway).
+        for (const auto& imp : {m_strip, m_card})
+            if (imp) {
+                glm::vec4 p = imp->material()->vector(1);
+                p.y = imp->framing().alphaCutoff;
+                imp->material()->setVector(1, p);
+            }
+    }
+    void update(Context& ctx, float) override
+    {
+        if (ctx.frame() < 10) return;
+        if (!m_armed) {
+            if (++m_wait < 3) return; // (the change reaches the frame in flight)
+            m_probe->arm();
+            if (m_shot == 2 || m_shot == 1) ctx.screenshot(std::string(m_shot == 1 ? "strip" : "card") + std::to_string(m_view));
+            m_armed = true;
+            return;
+        }
+        if (!m_probe->ready()) return;
+        m_shots[m_shot] = grab();
+        m_armed = false;
+        m_wait = 0;
+        if (++m_shot < 7) {
+            show(m_shot);
+            return;
+        }
+        // One view done: compare.
+        const std::vector<glm::vec4>& bg = m_shots[0];
+        size_t covered = 0, mismatched = 0, stripArea = 0, cardArea = 0, missed = 0, shadowed = 0, shadowMismatched = 0;
+        for (size_t i = 0; i < bg.size(); ++i) {
+            shadowed += differs(m_shots[6][i], m_shots[2][i]);
+            shadowMismatched += differs(m_shots[5][i], m_shots[6][i]);
+            const bool tree = differs(m_shots[2][i], bg[i]);
+            covered += tree;
+            mismatched += differs(m_shots[1][i], m_shots[2][i]);
+            const bool strip = differs(m_shots[3][i], bg[i]);
+            stripArea += strip;
+            cardArea += differs(m_shots[4][i], bg[i]);
+            missed += tree && !strip;
+        }
+        const std::string name = m_view == 0 ? "from the ground" : "from above";
+        const float share = cardArea ? float(stripArea) / float(cardArea) : 1.0f;
+        ctx.check(name + ": the impostor is on screen", covered > 300, std::to_string(covered) + " pixels");
+        ctx.check(name + ": the strip looks like the full card", mismatched <= covered / 200,
+                  std::to_string(mismatched) + " of " + std::to_string(covered) + " pixels differ");
+        ctx.check(name + ": the strip covers every pixel the card shows", missed == 0, std::to_string(missed) + " missed");
+        ctx.check(name + ": and casts the same shadow", shadowed > 100 && shadowMismatched <= shadowed / 100,
+                  std::to_string(shadowMismatched) + " of " + std::to_string(shadowed) + " shadowed pixels differ");
+        ctx.check(name + ": and draws a fraction of the card's pixels", share < 0.45f,
+                  std::to_string(stripArea) + " vs " + std::to_string(cardArea) + " pixels (" + fmt(share * 100.0f) +
+                      " %; the tree itself: " + fmt(100.0f * float(covered) / float(std::max<size_t>(cardArea, 1))) + " %)");
+        if (++m_view == kViews) {
+            ctx.pass();
+            return;
+        }
+        m_shot = 0;
+        show(0);
+        view(ctx, m_view);
+    }
+};
+TB_TEST(ImpostorStrip, "render.impostor_strip",
+        "Impostor cards are strips fitted to the tree's outline: the same picture as the full card, a fraction of its pixels");
 
 /// The wireframe overlay (RendererSettings::wireframe): the textured scene
 /// stays, with each mesh's triangle edges drawn over it in the colour of what

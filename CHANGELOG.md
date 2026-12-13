@@ -145,6 +145,16 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **Impostors are drawn as tight strips** instead of the whole square around
+  the bounding sphere, which was mostly empty (4–9 % of it is tree from the
+  ground). Baking records where each frame can be opaque (per mip); the
+  vertex shaders draw 8 rows, each as wide as what the blended frames can
+  show there, projected from the camera. Same picture and shadows, 56–81 %
+  fewer impostor fragments on the savanna trees. New
+  `Impostor::outlineFromPixels()` / `outline()`, an optional outline
+  argument to `Impostor::fromAtlases()` (without one: the full card, as
+  before), and `ModelImpostorData::outline`. Models are recooked
+  (cooker version 4).
 - **Wireframe overlay** (`RendererSettings::wireframe`; F1 overlay > Opaque,
   editor View > Wireframe, env `VE_WIREFRAME=1`): every opaque mesh's
   triangle edges drawn over the textured scene, coloured by what drew them:
