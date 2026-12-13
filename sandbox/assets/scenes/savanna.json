@@ -1081,7 +1081,8 @@
                 "mesh": "models/foliage/bush.gltf",
                 "windSway": 0.015,
                 "windFlutter": 0.004,
-                "impostor": true
+                "impostor": true,
+                "meshLevels": 1
               }
             }
           ]

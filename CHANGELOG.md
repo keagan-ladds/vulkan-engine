@@ -164,7 +164,8 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   mesh levels come before it; 1 = LOD0, then the impostor from
   `lodThresholds.x`. The savanna's glTF acacias (12k / 3.8k / 1.1k
   triangles) use 1: about 26 % less GPU time over the savanna from the camp
-  (software renderer), looking the same.
+  (software renderer), looking the same; so do its bushes (2.4–4.4k
+  triangles at LOD0: about 11 % less again; 2 was slower than 3).
 - **Impostors are drawn as tight strips** instead of the whole square around
   the bounding sphere, which was mostly empty (4–9 % of it is tree from the
   ground). Baking records where each frame can be opaque (per mip); the
