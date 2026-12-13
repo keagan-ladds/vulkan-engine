@@ -178,6 +178,10 @@ public:
     glm::vec3 lodThresholds{0.10f, 0.035f, 0.012f};
     int autoLods = 0;       ///< glTF with one level: add this many simplified levels (0..2)
     bool impostor = false;  ///< glTF: an octahedral impostor as the last level
+    /// With an impostor: mesh levels drawn before it (1..3). 1 = LOD0, then
+    /// the impostor from lodThresholds.x (for heavy trees: the impostor's
+    /// 256 px views hold up from about 0.25 screen size); 3 = up to LOD2.
+    int meshLevels = 3;
     /// Wind sway (StandardMaterial::setWind on the model's materials; the
     /// impostor stays still): metres the top of the model moves per m/s of
     /// wind. 0 = still; ~0.02-0.04 for trees, more for palms. Models shared

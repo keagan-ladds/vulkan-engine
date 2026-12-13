@@ -260,7 +260,7 @@ std::string FoliageType::meshKey() const
 {
     std::ostringstream key;
     key << mesh << '|' << library << '|' << int(lodMode) << '|' << lodThresholds.x << ',' << lodThresholds.y << ','
-        << lodThresholds.z << '|' << autoLods << '|' << impostor << '|' << int(collision) << '|' << colliderSize.x << ','
+        << lodThresholds.z << '|' << autoLods << '|' << impostor << '|' << meshLevels << '|' << int(collision) << '|' << colliderSize.x << ','
         << colliderSize.y << ',' << colliderSize.z << '|' << colliderUserValue << '|' << states;
     return key.str();
 }
@@ -363,9 +363,14 @@ std::shared_ptr<const FoliageMeshes> FoliageType::buildMeshes(Renderer& r, const
                               ".model to cook it");
             if (levelCount == 0) levelCount = v.levels.size() + c.simplify.size();
             c.levels = std::move(v.levels);
-            c.maxLevels = impostor || c.cookedImpostor ? 3 : 4;
+            const bool withImpostor = impostor || c.cookedImpostor;
+            c.maxLevels = withImpostor ? size_t(std::clamp(meshLevels, 1, 3)) : 4;
             c.impostor = impostor;
+            const size_t meshCount = std::min(c.levels.size() + c.simplify.size(), c.maxLevels);
             for (size_t i = 0; i < 4; ++i) c.switches.push_back(threshold(i));
+            // Mesh levels cut short (meshLevels): the impostor takes over the
+            // last level's range, to the end (as after LOD2).
+            if (withImpostor && meshCount == c.maxLevels) c.switches[meshCount] = threshold(3);
             std::vector<InstanceLod> chain = buildLodChain(r, std::move(c));
             out->variants.push_back(std::move(chain));
             if (!v.collider.vertices.empty()) authoredColliders.push_back(v.collider);
@@ -697,7 +702,7 @@ void Foliage::rebuild()
         // name (the default seed) and how many variants there are.
         Json fields = Json::parse(fieldsOf("FoliageType", t), nullptr, false);
         if (fields.is_object())
-            for (const char* k : {"mesh", "library", "lodThresholds", "autoLods", "impostor", "lodMode", "lodDistances", "collision",
+            for (const char* k : {"mesh", "library", "lodThresholds", "autoLods", "impostor", "meshLevels", "lodMode", "lodDistances", "collision",
                                   "colliderSize", "colliderUserValue", "colliderSurface", "viewDistance", "shadowDistance", "castShadows",
                                   "colliderDistance", "maxInstances", "farDistance", "farMaxInstances", "states", "promoteDistance", "promoteType"})
                 fields.erase(k);
@@ -1530,6 +1535,7 @@ void registerVegetationTypes(TypeRegistry& r)
         t.field("lodThresholds", &FoliageType::lodThresholds).tooltip("LOD0->1, 1->2, 2->3: screen fraction or metres");
         t.field("autoLods", &FoliageType::autoLods).range(0.0f, 2.0f).tooltip("one-level meshes: add simplified levels");
         t.field("impostor", &FoliageType::impostor);
+        t.field("meshLevels", &FoliageType::meshLevels).range(1.0f, 3.0f).tooltip("with an impostor: mesh levels before it (1 = LOD0, then the impostor)");
         t.field("windSway", &FoliageType::windSway).range(0.0f, 0.5f).speed(0.002f).tooltip("m the top moves per m/s of wind (0 = still)");
         t.field("windFlutter", &FoliageType::windFlutter).range(0.0f, 0.05f).speed(0.0005f).tooltip("quick shaking of the top, m per m/s");
         t.enumField("collision", &FoliageType::collision,
