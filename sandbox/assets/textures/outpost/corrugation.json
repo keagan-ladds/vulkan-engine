@@ -1,0 +1,17 @@
+{
+  "tin": {
+    "count": 16,
+    "phase": 0.8367,
+    "amplitude": 0.012
+  },
+  "tin_rust": {
+    "count": 61,
+    "phase": 0.1931,
+    "amplitude": 0.008
+  },
+  "tin_blue": {
+    "count": 61,
+    "phase": 0.9932,
+    "amplitude": 0.008
+  }
+}

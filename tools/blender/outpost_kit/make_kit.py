@@ -16,8 +16,9 @@ Run make_textures.py first. Writes, under sandbox/assets/:
 
 Every piece is four objects in a collection of its name:
 
-    <Piece>_LOD0   full detail: separate sheets, frames, doors, shutters
-    <Piece>_LOD1   about a third of the triangles: flat walls, no small parts
+    <Piece>_LOD0   full detail, inside and out: folded corrugated sheets, the timber
+                   frame and rafters, doors, shutters, furniture
+    <Piece>_LOD1   a few hundred triangles: flat walls with their openings, no small parts
     <Piece>_LOD2   a silhouette: closed walls and roof planes, outside faces only
     <Piece>_COL    collision: a few boxes (walls keep their door openings)
 
@@ -25,10 +26,14 @@ which is how the engine reads level-of-detail chains and collision shapes of
 placed models (Model::nodeRoles in ve/assets/Model.hpp). Buildings also carry
 an `EXCL` empty: no grass or bushes inside (ModelInstance markers).
 
-All pieces share 11 tiling materials (make_textures.py) mapped at a fixed size
-in metres, and are tinted per sheet / drum / plank with vertex colours, so a
-whole settlement is a handful of textures and one material each. Layouts are
-seeded: the same models every run.
+All pieces share 15 tiling materials (make_textures.py: photographed sets)
+mapped at a fixed size in metres. They are VE Painted materials
+(standard_painted.frag, ../ve_painted_node_group.py): the vertex colours are
+paint masks, R = dirt (red dust, thick near the ground), G = wear (rust under
+paint and zinc, brick under plaster, stains), and A = ambient occlusion baked
+per vertex (insides are dark without ray tracing). Variety comes from the
+masks and from sheets / drums of another material of the same family.
+Layouts are seeded: the same models every run.
 """
 import json
 import math
@@ -38,6 +43,7 @@ import sys
 
 import bpy
 from mathutils import Matrix, Vector
+from mathutils.bvhtree import BVHTree
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -53,6 +59,9 @@ PREFIX = "outpost_"  # material names: "outpost_tin" -> materials/outpost_tin.ma
 # The pieces' materials: the texture sets, plus a flat dark one for the
 # openings of far levels.
 TILE_METRES = dict(TILE_METRES, shadow=(8, 1.0, 1.0))
+# Corrugated iron: where the texture's ridges are (make_textures.py measures them), so the sheets fold there.
+with open(os.path.join(TEXTURES, "corrugation.json")) as _f:
+    WAVES = json.load(_f)
 
 
 def P(dirt=0.0, wear=0.0, mat=None):
@@ -67,13 +76,13 @@ CLEAN = P()
 WOOD = P(0.1, 0.2)
 # What a wall / roof / drum picks from for each of its sheets.
 TIN_TINTS = [
-    P(0.0, 0.1), P(0.0, 0.25), P(0.05, 0.38), P(0.0, 0.5), P(0.1, 0.62),
-    P(0.0, 0.3, "tin_rust"), P(0.1, 0.55, "tin_rust"), P(0.0, 0.3, "tin_blue"), P(0.05, 0.5, "tin_blue"),
+    P(0.0, 0.0), P(0.0, 0.12), P(0.05, 0.2), P(0.0, 0.3), P(0.1, 0.42),
+    P(0.0, 0.2, "tin_rust"), P(0.1, 0.4, "tin_rust"), P(0.0, 0.15, "tin_blue"), P(0.05, 0.36, "tin_blue"),
 ]
-ROOF_TINTS = [P(0.15, 0.2), P(0.2, 0.45), P(0.15, 0.65), P(0.25, 0.3), P(0.2, 0.5), P(0.15, 0.5, "tin"), P(0.2, 0.7, "tin")]
-DRUM_TINTS = [P(0.0, 0.42, "painted_metal_red"), P(0.0, 0.36, "painted_metal_blue"), P(0.1, 0.66, "painted_metal_red"), P(0.0, 0.36),
-              P(0.1, 0.8)]
-WOOD_TINTS = [P(0.0, 0.15), P(0.1, 0.3), P(0.15, 0.45), P(0.05, 0.25)]
+ROOF_TINTS = [P(0.1, 0.1), P(0.15, 0.3), P(0.1, 0.45), P(0.2, 0.2), P(0.15, 0.35), P(0.1, 0.3, "tin"), P(0.15, 0.5, "tin")]
+DRUM_TINTS = [P(0.0, 0.18, "painted_metal_red"), P(0.0, 0.12, "painted_metal_blue"), P(0.1, 0.35, "painted_metal_red"), P(0.0, 0.15),
+              P(0.1, 0.5)]
+WOOD_TINTS = [P(0.0, 0.1), P(0.05, 0.25), P(0.1, 0.38), P(0.0, 0.2)]
 
 
 def lerp(a, b, t):
@@ -86,8 +95,9 @@ def smooth01(x):
 
 
 def grimy(c, k):
-    """The paint `c` with more dirt on it: k < 1 is how clean it stays (inside faces, undersides)."""
-    return (min(1.0, c[0] + max(0.0, 1.0 - k) * 1.5), c[1], c[2], c[3])
+    """The paint `c` with a little more dirt on it: k < 1 is how clean it stays
+    (inside faces, undersides; what makes them dark is the baked occlusion)."""
+    return (min(1.0, c[0] + max(0.0, 1.0 - k) * 0.5), c[1], c[2], c[3])
 
 
 # =============================================================================
@@ -102,11 +112,21 @@ class Builder:
     near the ground (dust thrown up by rain), `wear_low` more wear down there
     on what is worn at all (rust creeps up from the wet end of a sheet)."""
 
-    def __init__(self, dirt=0.35, wear_low=0.3):
+    # Faces that rise from the ground get an edge at SPLIT_Z, so the ground's
+    # dirt (painted per vertex) ends there instead of fading over their whole
+    # height. Off for the far level, which gets fainter dirt instead.
+    split_low = True
+    SPLIT_Z = 0.35
+    TIERS = (1.25, 2.25, 3.25, 4.25)
+    # The near level: corrugated sheets are folded (not flat), timber has chamfered edges.
+    detail = True
+
+    def __init__(self, dirt=0.35, wear_low=0.22):
         self.verts = []
-        self.faces = []  # (vertex indices, uvs, colours, material name, smooth)
+        self.faces = []  # (vertex indices, uvs, colours, material name, smooth, shading normal or None)
         self.stack = [Matrix.Identity(4)]
-        self.dirt = dirt * 2.4
+        self.dirt = dirt * (2.4 if Builder.split_low else 1.0)
+        self.cut = {}  # (vertex, vertex, z) -> the vertex where the plane z cuts that edge
         self.wear_low = wear_low
 
     # --- transforms -------------------------------------------------------------
@@ -129,7 +149,7 @@ class Builder:
 
     # --- faces ------------------------------------------------------------------
     def _color(self, col, world):
-        dirt = col[0] + (1.0 - smooth01(world.z / 0.55)) * self.dirt
+        dirt = col[0] + (1.0 - smooth01(world.z / 0.5)) * self.dirt
         wear = col[1] + ((1.0 - smooth01(world.z / 1.2)) * self.wear_low if col[1] > 0.0 else 0.0)
         return (min(1.0, dirt), min(1.0, wear), col[2])
 
@@ -138,16 +158,59 @@ class Builder:
         self.verts.append(w)
         return len(self.verts) - 1, w
 
-    def face(self, indices, uvs, col, mat, smooth=False):
-        """`col`: one paint for the face, or one per vertex."""
+    def _split(self, indices, uvs, cols, z0):
+        """The face cut by the plane z = z0: (indices, uvs, paints) of the part below and the part above."""
+        below, above = ([], [], []), ([], [], [])
+        n = len(indices)
+        for k in range(n):
+            i, j = indices[k], indices[(k + 1) % n]
+            a, c = self.verts[i], self.verts[j]
+            side = below if a.z < z0 else above
+            side[0].append(i), side[1].append(uvs[k]), side[2].append(cols[k])
+            if (a.z < z0) != (c.z < z0):
+                t = (z0 - a.z) / (c.z - a.z)
+                key = (min(i, j), max(i, j), z0)
+                if key not in self.cut:  # shared with the face across the edge: smooth shading stays smooth
+                    self.verts.append(a.lerp(c, t))
+                    self.cut[key] = len(self.verts) - 1
+                uv = (lerp(uvs[k][0], uvs[(k + 1) % n][0], t), lerp(uvs[k][1], uvs[(k + 1) % n][1], t))
+                ca, cc = cols[k], cols[(k + 1) % n]
+                col = (lerp(ca[0], cc[0], t), lerp(ca[1], cc[1], t), lerp(ca[2], cc[2], t), ca[3])
+                for part in (below, above):
+                    part[0].append(self.cut[key]), part[1].append(uv), part[2].append(col)
+        return [part for part in (below, above) if len(part[0]) >= 3]
+
+    def face(self, indices, uvs, col, mat, smooth=False, cut=False, normal=None):
+        """`col`: one paint for the face, or one per vertex. `normal` (world
+        space): shade the face as if it faced that way (folded sheets: the
+        normal map already has the ridges)."""
         per_vertex = col if isinstance(col, list) else [col] * len(indices)
         mat = per_vertex[0][3] or mat  # (materials of one family share their tile size: the UVs hold)
+        if not cut and Builder.split_low:
+            zs = [self.verts[i].z for i in indices]
+            lo, hi = min(zs), max(zs)
+            planes = [Builder.SPLIT_Z] if lo < 0.15 and hi > 0.6 else []
+            if Builder.detail:  # the near level: an edge every metre up, for the baked occlusion to follow
+                planes += [z for z in Builder.TIERS if lo < z - 0.3 and hi > z + 0.3]
+            if planes:
+                parts = [(list(indices), list(uvs), per_vertex)]
+                for z in planes:
+                    parts = [q for part in parts for q in (self._split(*part, z) if min(self.verts[i].z for i in part[0]) < z - 1e-4 < z + 1e-4 < max(self.verts[i].z for i in part[0]) else [part])]
+                for part in parts:
+                    self.face(*part, mat, smooth, cut=True, normal=normal)
+                return
         cols = [self._color(c, self.verts[i]) for c, i in zip(per_vertex, indices)]
-        self.faces.append((list(indices), list(uvs), cols, mat, smooth))
+        self.faces.append((list(indices), list(uvs), cols, mat, smooth, normal))
+
+    @staticmethod
+    def _mat(mat, col):
+        """The material a face painted `col` gets (see P())."""
+        return (col[0] if isinstance(col, list) else col)[3] or mat
 
     def poly(self, pts, mat, col=CLEAN, v_axis=None, uv_off=(0.0, 0.0), flip_u=False):
         """A flat polygon. UVs: V along `v_axis` (default: up, or the first edge
         for horizontal faces), U across, both in metres / the material's tile."""
+        mat = self._mat(mat, col)
         pts = [Vector(p) for p in pts]
         n = (pts[1] - pts[0]).cross(pts[2] - pts[0])
         if n.length < 1e-9 and len(pts) > 3:
@@ -172,7 +235,11 @@ class Builder:
 
     def sheet(self, pts, mat, col=CLEAN, back_col=None, thickness=0.02, v_axis=None, uv_off=(0.0, 0.0)):
         """A thin two-sided panel: `pts` is the outside face; the inside face
-        sits `thickness` behind it (0: none)."""
+        sits `thickness` behind it (0: none). Corrugated iron is folded along
+        its ridges at the near level (and then as thin as a sheet is)."""
+        mat = self._mat(mat, col)
+        if Builder.detail and mat in WAVES and len(pts) == 4 and self._corrugated(pts, mat, col, back_col, thickness > 0.0, v_axis, uv_off):
+            return
         self.poly(pts, mat, col, v_axis, uv_off)
         if thickness > 0.0:
             pts = [Vector(p) for p in pts]
@@ -183,6 +250,54 @@ class Builder:
             if isinstance(back_col, list):
                 back_col = list(reversed(back_col))
             self.poly(back, mat, back_col, v_axis, uv_off, flip_u=True)
+
+    def _corrugated(self, pts, mat, col, back_col, two_sided, v_axis, uv_off):
+        """sheet() for corrugated iron: columns between the ridges and valleys
+        of the texture (which run along V). False if the quad's sides don't
+        follow V (then it stays flat)."""
+        wave = WAVES[mat]
+        pts = [Vector(p) for p in pts]
+        n = (pts[1] - pts[0]).cross(pts[2] - pts[0]).normalized()
+        v = Vector(v_axis) if v_axis is not None else Vector((0, 0, 1))
+        v = v - n * v.dot(n)
+        if v.length < 1e-4:
+            return False
+        v.normalize()
+        u = v.cross(n)
+        _, tu, tv = TILE_METRES[mat]
+        us = [p.dot(u) / tu + uv_off[0] for p in pts]
+        if abs(us[3] - us[0]) > 1e-3 or abs(us[2] - us[1]) > 1e-3 or abs(us[1] - us[0]) < 1e-6:
+            return False
+        # Ridge k/2 of the texture is at u = (k/2 - phase) / count: a vertex column on each ridge and valley.
+        g0, g1 = (us[0] * wave["count"] + wave["phase"]) * 2, (us[1] * wave["count"] + wave["phase"]) * 2
+        lo, hi = min(g0, g1), max(g0, g1)
+        ts = [0.0] + [(k - g0) / (g1 - g0) for k in range(math.ceil(lo + 1e-4), math.floor(hi - 1e-4) + 1)] + [1.0]
+        ts.sort()
+        cols = col if isinstance(col, list) else [col] * 4
+        if back_col is None:
+            back_col = [grimy(c, 0.8) for c in cols]
+        backs = back_col if isinstance(back_col, list) else [back_col] * 4
+        world_n = (self.stack[-1].to_3x3() @ n).normalized()
+
+        def mix(a, c, t):
+            return (lerp(a[0], c[0], t), lerp(a[1], c[1], t), lerp(a[2], c[2], t), a[3])
+
+        columns = []
+        for t in ts:
+            g = lerp(g0, g1, t)
+            h = wave["amplitude"] * math.cos(math.pi * g)
+            bottom, top = pts[0].lerp(pts[1], t), pts[3].lerp(pts[2], t)
+            uvs = [(q.dot(u) / tu + uv_off[0], q.dot(v) / tv + uv_off[1]) for q in (bottom, top)]
+            front = [self.vert(q + n * h)[0] for q in (bottom, top)]
+            back = [self.vert(q + n * (h - 0.004))[0] for q in (bottom, top)] if two_sided else None
+            columns.append((front, back, uvs, (mix(cols[0], cols[1], t), mix(cols[3], cols[2], t)), (mix(backs[0], backs[1], t), mix(backs[3], backs[2], t))))
+        for a, c in zip(columns, columns[1:]):
+            self.face([a[0][0], c[0][0], c[0][1], a[0][1]], [a[2][0], c[2][0], c[2][1], a[2][1]], [a[3][0], c[3][0], c[3][1], a[3][1]], mat,
+                      normal=world_n)
+            if two_sided:
+                self.face([c[1][0], a[1][0], a[1][1], c[1][1]], [c[2][0], a[2][0], a[2][1], c[2][1]], [c[4][0], a[4][0], a[4][1], c[4][1]], mat,
+                          normal=-world_n)
+        return True
 
     def box(self, mn, mx, mat, col=CLEAN, grain=2, skip="", uv_off=(0.0, 0.0)):
         """An axis-aligned box in the current space. `grain`: the axis (0, 1, 2)
@@ -209,11 +324,25 @@ class Builder:
         d = p1 - p0
         m = Matrix.Translation(p0) @ d.to_track_quat("Z", "Y").to_matrix().to_4x4() @ Matrix.Rotation(roll, 4, "Z")
         with self.at(m):
-            self.box((-w / 2, -h / 2, 0), (w / 2, h / 2, d.length), mat, col, 2, skip)
+            c = min(w, h) * 0.12 if Builder.detail else 0.0
+            if c < 0.003:
+                self.box((-w / 2, -h / 2, 0), (w / 2, h / 2, d.length), mat, col, 2, skip)
+                return
+            # Sawn timber is never knife-edged: an eight-sided section, the chamfers catching the light.
+            x, y, L = w / 2, h / 2, d.length
+            ring = [(x, -y + c), (x, y - c), (x - c, y), (-x + c, y), (-x, y - c), (-x, -y + c), (-x + c, -y), (x - c, -y)]
+            for i in range(8):
+                (ax, ay), (bx, by) = ring[i], ring[(i + 1) % 8]
+                self.poly([(ax, ay, 0), (bx, by, 0), (bx, by, L), (ax, ay, L)], mat, col, (0, 0, 1))
+            if "-z" not in skip:
+                self.poly([(px, py, 0) for (px, py) in reversed(ring)], mat, col)
+            if "+z" not in skip:
+                self.poly([(px, py, L) for (px, py) in ring], mat, col)
 
     def cyl(self, p0, p1, r0, segs, mat, col=CLEAN, r1=None, caps="+-", smooth=True, uv_off=(0.0, 0.0), around=None):
         """A cylinder / cone from p0 to p1 (radius r0 at p0, r1 at p1). UVs: U
         around (`around` repeats, default by circumference), V along."""
+        mat = self._mat(mat, col)
         p0, p1 = Vector(p0), Vector(p1)
         r1 = r0 if r1 is None else r1
         d = p1 - p0
@@ -245,6 +374,7 @@ class Builder:
         """Spins `profile` ((radius, z) points, bottom to top) around Z. UVs: U
         around (`around` repeats), V along the profile (metres / tile, or 0..1
         over the whole profile times `v_scale`). `close`: join the last point to the first."""
+        mat = self._mat(mat, col)
         _, tu, tv = TILE_METRES[mat]
         pts = list(profile) + ([profile[0]] if close else [])
         dist = [0.0]
@@ -265,6 +395,7 @@ class Builder:
                 self.face([rings[k][i], rings[k][j], rings[k + 1][j], rings[k + 1][i]], [(u0, v0), (u1, v0), (u1, v1), (u0, v1)], col, mat, smooth)
 
     def disc(self, r, z, segs, mat, col=CLEAN, up=True):
+        mat = self._mat(mat, col)
         _, tu, tv = TILE_METRES[mat]
         pts = [(math.cos(2 * math.pi * i / segs) * r, math.sin(2 * math.pi * i / segs) * r, z) for i in range(segs)]
         if not up:
@@ -276,6 +407,35 @@ class Builder:
     def triangles(self):
         return sum(len(f[0]) - 2 for f in self.faces)
 
+    def occlusion(self, mesh):
+        """How open each face corner is to the sky and the surroundings (1 =
+        open, towards 0 = shut in): rays over the hemisphere of its face
+        against the piece itself. Baked into the vertex colours' alpha, so
+        insides and corners are dark without ray tracing. The ground isn't
+        counted: the engine takes anything well below 1 for indoors and leaves
+        the sunlit ground's bounce out there (ve_lighting.glsl)."""
+        bvh = BVHTree.FromPolygons([tuple(v) for v in self.verts], [f[0] for f in self.faces])
+        reach = 3.5
+        result, cache = [], {}
+        for pi, f in enumerate(self.faces):
+            n = Vector(f[5]) if f[5] is not None else mesh.polygons[pi].normal.copy()
+            t1 = n.orthogonal().normalized()
+            t2 = n.cross(t1)
+            for vi in f[0]:
+                key = (vi, round(n.x, 2), round(n.y, 2), round(n.z, 2))
+                if key not in cache:
+                    origin = self.verts[vi] + n * 0.03
+                    shut = 0.0
+                    for (dx, dy, dz) in AO_RAYS:
+                        d = t1 * dx + t2 * dy + n * dz
+                        hit = bvh.ray_cast(origin, d, reach)[3]
+                        if hit is not None and hit < reach:
+                            shut += 1.0 - hit / reach
+                    # (Not to black: bounced light the engine doesn't compute still reaches indoors.)
+                    cache[key] = 1.0 - 0.66 * shut / len(AO_RAYS)
+                result.append(cache[key])
+        return result
+
     def to_object(self, name, collection, materials):
         used = []
         for f in self.faces:
@@ -283,16 +443,20 @@ class Builder:
                 used.append(f[3])
         mesh = bpy.data.meshes.new(name)
         mesh.from_pydata([tuple(v) for v in self.verts], [], [f[0] for f in self.faces])
+        mesh.update()
         uv = mesh.uv_layers.new(name="UVMap")
         colors = mesh.color_attributes.new(name="Color", type="FLOAT_COLOR", domain="CORNER")
+        open_ = self.occlusion(mesh) if materials is not None else None
+        normals = []
         li = 0
         for pi, f in enumerate(self.faces):
             poly = mesh.polygons[pi]
             poly.material_index = used.index(f[3])
-            poly.use_smooth = f[4]
+            poly.use_smooth = f[4] or f[5] is not None
             for k in range(len(f[0])):
                 uv.data[li].uv = f[1][k]
-                colors.data[li].color = (*f[2][k][:3], 1.0)
+                colors.data[li].color = (*f[2][k][:3], open_[li] if open_ else 1.0)
+                normals.append(tuple(f[5]) if f[5] is not None else (0.0, 0.0, 0.0))
                 li += 1
         if materials is not None:
             for m in used:
@@ -301,9 +465,23 @@ class Builder:
         mesh.color_attributes.render_color_index = 0
         mesh.update()
         mesh.validate()
+        if any(f[5] is not None for f in self.faces):
+            mesh.normals_split_custom_set(normals)  # (zero = leave that corner's normal alone)
         obj = bpy.data.objects.new(name, mesh)
         collection.objects.link(obj)
         return obj
+
+
+def _ao_rays(count):
+    """Cosine-weighted directions over the +z hemisphere (a fixed set: the bake is the same every run)."""
+    rays = []
+    for i in range(count):
+        r, a = math.sqrt((i + 0.5) / count), i * 2.399963
+        rays.append((r * math.cos(a), r * math.sin(a), math.sqrt(max(0.0, 1.0 - r * r))))
+    return rays
+
+
+AO_RAYS = _ao_rays(24)
 
 
 # =============================================================================
@@ -352,8 +530,10 @@ def wall(b, lod, rng, p, d, length, top, mat, openings=(), thickness=0.02, sheet
         # The middle level keeps a seam only where the material changes.
         if lod == 0 or (lod == 1 and nxt is not None and (s[1][3] or mat) != (nxt[1][3] or mat)):
             cuts.add(s[0])
+    if lod == 0 and sheet_w <= 0.0:  # a plain wall: columns about a metre wide, for the baked occlusion
+        for i in range(1, round(length / 1.1)):
+            cuts.add(length * i / round(length / 1.1))
     cuts = sorted(cuts)
-    split = p.z < 0.3 and lod < 2  # an edge low on the wall: the dirt of the ground stops there
 
     def sheet_at(s):
         for sh in sheets:
@@ -385,8 +565,6 @@ def wall(b, lod, rng, p, d, length, top, mat, openings=(), thickness=0.02, sheet
             if min(ta, tc) <= lo + 1e-4:
                 continue
             parts = [(lo, lo, ta, tc)]
-            if split and lo <= base + 0.01 and min(ta, tc) > lo + 0.9:
-                parts = [(lo, lo, lo + 0.5, lo + 0.5), (lo + 0.5, lo + 0.5, ta, tc)]
             for (la, lc, ha, hc) in parts:
                 outer = [pos(a, la, off), pos(c, lc, off), pos(c, hc, off), pos(a, ha, off)]
                 if lod < 2 and inside:
@@ -464,7 +642,7 @@ def roof(b, lod, rng, eave, along, width, slope, length, mat, tints=ROOF_TINTS, 
         return eave + along * a + slope * l + n * lift
 
     def low(c):  # rust starts at the eave, where the water runs off
-        return (c[0], min(1.0, c[1] + 0.25), c[2], c[3])
+        return (c[0], min(1.0, c[1] + 0.2), c[2], c[3])
 
     if lod == 0:
         for (s0, s1, tint, lift, over, short, u, v, split) in sheets:
@@ -545,6 +723,46 @@ def stone(b, lod, rng, x, y, z, size, col=P(0.3)):
         b.poly(pts_t, "concrete", grimy(col, 1.05))
 
 
+def studs(b, p, d, length, top, openings, thickness):
+    """What a sheet wall is nailed to, seen from inside: a stud every 0.9 m or
+    so and beside every opening, a rail at hip height between them."""
+    d = Vector((d[0], d[1], 0.0))
+    n = Vector((d.y, -d.x, 0.0))
+    p = Vector(p) - n * (thickness + 0.04)
+    roll = math.atan2(d.y, d.x)
+
+    def clear(s, z=None):
+        return not any(s0 - 0.03 < s < s1 + 0.03 and (z is None or z0 - 0.03 < z < z1 + 0.03) for (s0, s1, z0, z1) in openings)
+
+    count = max(1, round(length / 0.9))
+    at = [length * (i + 0.5) / count for i in range(count)]
+    at = [s for s in at if clear(s)]
+    for (s0, s1, z0, z1) in openings:
+        at += [s0 - 0.05, s1 + 0.05]
+    at = sorted(s for s in at if 0.12 < s < length - 0.12)
+    for s in at:
+        b.beam(p + d * s + Vector((0, 0, 0.05)), p + d * s + Vector((0, 0, top(s) - 0.1)), 0.05, 0.075, "timber", grimy(CLEAN, 0.85), skip="+z-z", roll=roll)
+    posts = [0.1] + at + [length - 0.1]
+    for z in (1.0, 2.05):
+        for s0, s1 in zip(posts, posts[1:]):
+            if s1 - s0 > 0.2 and clear((s0 + s1) / 2, z) and min(top(s0), top(s1)) > z + 0.25:
+                b.beam(p + d * (s0 + 0.025) + Vector((0, 0, z)), p + d * (s1 - 0.025) + Vector((0, 0, z)), 0.07, 0.045, "timber", grimy(CLEAN, 0.85),
+                       skip="+z-z", roll=roll)
+
+
+def rafters(b, eave, along, width, slope, length, spacing=0.85):
+    """Rafters under a roof plane (see roof()), below its purlins."""
+    eave, along, slope = Vector(eave), Vector(along).normalized(), Vector(slope).normalized()
+    n = along.cross(slope)
+    if n.z < 0:
+        n = -n
+    count = max(2, round(width / spacing) + 1)
+    for i in range(count):
+        a = lerp(0.12, width - 0.12, i / (count - 1))
+        o = eave + along * a - n * 0.125
+        b.beam(o + slope * 0.06, o + slope * (length - 0.04), 0.05, 0.1, "timber", grimy(CLEAN, 0.85), roll=math.atan2(along.y, along.x))
+
+
 class Top:
     """A wall's top height along it: linear through (s, z) points."""
 
@@ -600,6 +818,8 @@ def building(lod, seed, W, D, eave, ridge, kind, wall_mat="tin", roof_mat="tin_r
         wall(b, lod, wrng, (*corners[w], 0), dirs[w], lengths[w], tops[w], wall_mat, opens, thickness, sheet_w if thickness < 0.05 else 0.0,
              tints, base)
         d = dirs[w]
+        if lod == 0 and thickness < 0.05:
+            studs(b, (*corners[w], 0), d, lengths[w], tops[w], opens, thickness)
         if lod == 0:
             for (s0, s1, z0, z1) in opens:
                 frame(b, (*corners[w], 0), d, s0, s1, z0, z1, depth=max(0.08, thickness + 0.04), sill=z0 > 0.1, inset=thickness / 2,
@@ -643,6 +863,16 @@ def building(lod, seed, W, D, eave, ridge, kind, wall_mat="tin", roof_mat="tin_r
             roof_collision(b, e, a, w, s, l)
         else:
             roof(b, lod, rrng, e, a, w, s, l, roof_mat)
+            if lod == 0:
+                rafters(b, e, a, w, s, l)
+    if not col and lod == 0 and kind == "gable":  # ties across at the eaves, a post up to the ridge
+        count = max(1, round(W / 2.4) - 1)
+        for i in range(count):
+            x = -hw + W * (i + 1) / (count + 1)
+            b.beam((x, -hd + 0.02, eave - 0.06), (x, hd - 0.02, eave - 0.06), 0.06, 0.12, "timber", grimy(CLEAN, 0.85), roll=math.pi / 2)
+            b.beam((x, 0, eave), (x, 0, ridge - 0.12), 0.06, 0.06, "timber", grimy(CLEAN, 0.85), skip="+z-z")
+            for side in (-1, 1):
+                b.beam((x, side * 0.06, eave + 0.02), (x, side * hd * 0.55, lerp(eave, ridge, 0.45) - 0.14), 0.05, 0.05, "timber", grimy(CLEAN, 0.85), skip="+z-z")
     if not col and kind == "gable" and lod < 2:  # ridge cap: a folded strip
         for side in (-1, 1):
             s = Vector((0, side * hd, -(ridge - eave))).normalized()
@@ -681,6 +911,14 @@ def building(lod, seed, W, D, eave, ridge, kind, wall_mat="tin", roof_mat="tin_r
     if floor:
         if col:
             b.box((-hw, -hd, -0.4), (hw, hd, 0.05), "concrete")
+        elif lod == 0:  # the top in tiles about a metre across (baked occlusion: dark along the walls)
+            b.box((-hw - 0.04, -hd - 0.04, -0.4), (hw + 0.04, hd + 0.04, 0.05), "concrete", P(0.4), skip="-z+z")
+            nx, ny = max(2, round(W / 1.1)), max(2, round(D / 1.1))
+            xs = [lerp(-hw - 0.04, hw + 0.04, i / nx) for i in range(nx + 1)]
+            ys = [lerp(-hd - 0.04, hd + 0.04, i / ny) for i in range(ny + 1)]
+            for i in range(nx):
+                for j in range(ny):
+                    b.poly([(xs[i], ys[j], 0.05), (xs[i + 1], ys[j], 0.05), (xs[i + 1], ys[j + 1], 0.05), (xs[i], ys[j + 1], 0.05)], "concrete", P(0.4), (0, 1, 0))
         elif lod < 2:
             b.box((-hw - 0.04, -hd - 0.04, -0.4), (hw + 0.04, hd + 0.04, 0.05), "concrete", P(0.4), skip="-z")
     if extras:
@@ -688,19 +926,134 @@ def building(lod, seed, W, D, eave, ridge, kind, wall_mat="tin", roof_mat="tin_r
     return b
 
 
+# Furniture: what stands inside. Full at LOD0, slabs at LOD1, nothing further
+# out (it is only seen through a door); a box each for collision.
+
+def table(b, lod, x, y, yaw=0.0, L=1.6, Wd=0.75, H=0.76):
+    if lod == 2:
+        return
+    with b.move(x, y, 0.05, yaw):
+        if lod == "col":
+            b.box((-L / 2, -Wd / 2, 0), (L / 2, Wd / 2, H), "concrete")
+            return
+        b.box((-L / 2, -Wd / 2, H - 0.035), (L / 2, Wd / 2, H), "planks", WOOD, grain=0, skip="" if lod == 0 else "-z")
+        if lod == 0:
+            for sx in (-1, 1):
+                for sy in (-1, 1):
+                    b.beam((sx * (L / 2 - 0.08), sy * (Wd / 2 - 0.07), 0), (sx * (L / 2 - 0.08), sy * (Wd / 2 - 0.07), H - 0.035), 0.06, 0.06, "timber", skip="+z-z")
+                b.beam((sx * (L / 2 - 0.08), -Wd / 2 + 0.07, H - 0.1), (sx * (L / 2 - 0.08), Wd / 2 - 0.07, H - 0.1), 0.09, 0.03, "timber", skip="+z-z")
+            for sy in (-1, 1):
+                b.beam((-L / 2 + 0.08, sy * (Wd / 2 - 0.07), H - 0.1), (L / 2 - 0.08, sy * (Wd / 2 - 0.07), H - 0.1), 0.03, 0.09, "timber", skip="+z-z")
+
+
+def seat(b, lod, x, y, yaw=0.0, L=1.4):
+    """A plank bench."""
+    if lod == 2:
+        return
+    with b.move(x, y, 0.05, yaw):
+        if lod == "col":
+            b.box((-L / 2, -0.14, 0), (L / 2, 0.14, 0.44), "concrete")
+            return
+        b.box((-L / 2, -0.14, 0.4), (L / 2, 0.14, 0.44), "planks", WOOD, grain=0, skip="" if lod == 0 else "-z")
+        if lod == 0:
+            for sx in (-1, 1):
+                b.box((sx * (L / 2 - 0.15) - 0.02, -0.12, 0), (sx * (L / 2 - 0.15) + 0.02, 0.12, 0.4), "planks", WOOD, skip="+z-z")
+            b.beam((-L / 2 + 0.15, 0, 0.2), (L / 2 - 0.15, 0, 0.2), 0.03, 0.07, "timber", skip="+z-z")
+
+
+def cot(b, lod, rng, x, y, yaw=0.0):
+    """A bed: a timber frame, a sack mattress, a folded blanket."""
+    if lod == 2:
+        return
+    L, Wd, H = 1.9, 0.78, 0.36
+    with b.move(x, y, 0.05, yaw):
+        if lod == "col":
+            b.box((-L / 2, -Wd / 2, 0), (L / 2, Wd / 2, H + 0.12), "concrete")
+            return
+        if lod == 0:
+            for sx in (-1, 1):
+                for sy in (-1, 1):
+                    b.beam((sx * (L / 2 - 0.03), sy * (Wd / 2 - 0.03), 0), (sx * (L / 2 - 0.03), sy * (Wd / 2 - 0.03), H + (0.22 if sx < 0 else 0.04)), 0.055, 0.055, "timber", skip="-z")
+                b.beam((sx * (L / 2 - 0.03), -Wd / 2 + 0.03, H - 0.05), (sx * (L / 2 - 0.03), Wd / 2 - 0.03, H - 0.05), 0.1, 0.03, "timber", skip="+z-z")
+            for sy in (-1, 1):
+                b.beam((-L / 2 + 0.03, sy * (Wd / 2 - 0.03), H - 0.05), (L / 2 - 0.03, sy * (Wd / 2 - 0.03), H - 0.05), 0.03, 0.1, "timber", skip="+z-z")
+            b.box((-L / 2 + 0.05, -Wd / 2 + 0.04, H - 0.03), (L / 2 - 0.05, Wd / 2 - 0.04, H), "planks", WOOD, grain=0, skip="+z")
+        # The mattress: a slab with its top edge pulled in.
+        x0, x1, y0, y1, z0, z1, k = -L / 2 + 0.06, L / 2 - 0.06, -Wd / 2 + 0.05, Wd / 2 - 0.05, H, H + 0.11, 0.04
+        cloth = P(0.1, rng.uniform(0.2, 0.45))
+        lower = [(x0, y0, z0), (x1, y0, z0), (x1, y1, z0), (x0, y1, z0)]
+        upper = [(x0 + k, y0 + k, z1), (x1 - k, y0 + k, z1), (x1 - k, y1 - k, z1), (x0 + k, y1 - k, z1)]
+        for i in range(4):
+            j = (i + 1) % 4
+            b.poly([lower[i], lower[j], upper[j], upper[i]], "burlap", cloth)
+        b.poly(upper, "burlap", cloth, (1, 0, 0))
+        if lod == 0:
+            b.box((x1 - 0.5, y0 + 0.06, z1), (x1 - 0.1, y1 - 0.06, z1 + 0.05), "canvas", P(0.1, 0.3), skip="-z")
+
+
+def shelves(b, lod, rng, x, y, yaw=0.0, L=1.4, H=1.7, levels=3, depth=0.32):
+    """Boards on two uprights, against a wall (the wall is on +y of the unit), a few boxes on them."""
+    if lod == 2:
+        return
+    with b.move(x, y, 0.05, yaw):
+        if lod == "col":
+            b.box((-L / 2, -depth, 0), (L / 2, 0, H), "concrete")
+            return
+        for sx in (-1, 1):
+            b.box((sx * L / 2 - 0.015, -depth, 0), (sx * L / 2 + 0.015, 0, H), "planks", WOOD, skip="-z")
+        for i in range(levels):
+            z = H * (i + 1) / levels - 0.04
+            b.box((-L / 2 + 0.015, -depth, z - 0.025), (L / 2 - 0.015, 0, z), "planks", WOOD, grain=0, skip="+x-x")
+            if lod == 0 and i < levels - 1 or (lod == 0 and levels == 1):
+                at = -L / 2 + 0.12
+                while at < L / 2 - 0.3:
+                    w, h = rng.uniform(0.16, 0.34), rng.uniform(0.12, 0.26)
+                    if rng.random() < 0.7:
+                        mat = rng.choice(["planks", "planks", "painted_metal", "painted_metal_red", "burlap"])
+                        b.box((at, -depth + 0.04, z), (at + w, -0.05, z + h), mat, P(0.1, rng.uniform(0.1, 0.5)), skip="-z")
+                    at += w + rng.uniform(0.04, 0.3)
+
+
 def shack_small(lod):
-    return building(lod, 11, 3.2, 3.6, 2.45, 2.05, "mono", doors=[(0, 1.0, 0.85, 1.95, -1.9)], windows=[(1, 1.9, 1.0, 0.8, 0.7)])
+    """A one-room tin shack: a bed, a shelf, a box to sit on."""
+    def extras(b, lod, rng):
+        cot(b, lod, rng, 0.45, 1.28)
+        shelves(b, lod, rng, -1.5, 0.3, math.pi / 2, L=1.1, H=1.5)
+        if lod != 2:
+            crate(b, lod, rng, 0.9, -1.1, 0.05, 0.45, 0.3)
+
+    return building(lod, 11, 3.2, 3.6, 2.45, 2.05, "mono", doors=[(0, 1.0, 0.85, 1.95, -1.9)], windows=[(1, 1.9, 1.0, 0.8, 0.7)], extras=extras)
 
 
 def shack_long(lod):
-    return building(lod, 23, 7.0, 4.0, 2.2, 3.05, "gable",
+    """A family's house: a table and benches, two beds at the far end, shelves."""
+    def extras(b, lod, rng):
+        table(b, lod, 0.9, 0.2, 0.06)
+        seat(b, lod, 0.9, -0.45, 0.03)
+        seat(b, lod, 0.95, 0.85, 0.1)
+        cot(b, lod, rng, -2.35, 1.5)
+        cot(b, lod, rng, -3.0, -0.6, math.pi / 2)
+        shelves(b, lod, rng, 3.38, 0.9, -math.pi / 2, L=1.5)
+        if lod != 2:
+            drum(b, lod, rng, 3.0, -1.5, 0.05, tint=DRUM_TINTS[1])
+
+    return building(lod, 23, 7.0, 4.0, 2.2, 3.05, "gable", extras=extras,
                     doors=[(0, 2.2, 0.9, 2.0, -1.1)], windows=[(0, 5.0, 1.0, 1.0, 0.75), (2, 1.8, 1.0, 0.9, 0.7), (2, 5.2, 1.0, 0.9, 0.7), (1, 2.0, 1.05, 0.8, 0.7)],
                     tints=TIN_TINTS + [P(0.0, 0.35, "tin_blue")] * 3)
 
 
 def shack_plank(lod):
     """A workshop of boards: a wide doorway without a door, a lean-to roof."""
-    return building(lod, 37, 5.0, 4.4, 2.9, 2.3, "mono", wall_mat="planks", doors=[(0, 2.1, 2.4, 2.3, None)],
+    def extras(b, lod, rng):
+        table(b, lod, 0.6, 1.72, 0.0, L=2.4, Wd=0.7, H=0.9)   # the workbench, along the back wall
+        shelves(b, lod, rng, 2.38, 0.2, -math.pi / 2, L=1.8, H=1.9, levels=4)
+        if lod != 2:
+            drum(b, lod, rng, -2.0, 1.6, 0.05, tint=DRUM_TINTS[4])
+            drum(b, lod, rng, -2.05, 0.95, 0.05, tint=DRUM_TINTS[3])
+            tyre(b, lod, rng, -1.9, -1.2, 0.05, yaw=0.4)
+            crate(b, lod, rng, 1.7, -1.4, 0.05, 0.6, 0.2)
+
+    return building(lod, 37, 5.0, 4.4, 2.9, 2.3, "mono", wall_mat="planks", doors=[(0, 2.1, 2.4, 2.3, None)], extras=extras,
                     windows=[(3, 2.2, 1.1, 1.0, 0.8)], tints=WOOD_TINTS, sheet_w=1.0, thickness=0.03)
 
 
@@ -711,6 +1064,8 @@ def stall(lod):
     def extras(b, lod, rng):
         col = lod == "col"
         hw, hd = W / 2, D / 2
+        shelves(b, lod, rng, -0.9, hd - 0.08, 0.0, L=2.2, H=1.9, levels=4)
+        shelves(b, lod, rng, 1.35, hd - 0.08, 0.0, L=1.4, H=1.9, levels=4)
         if col:
             b.box((-hw, -hd - 0.05, 0), (hw - 1.0, -hd + 0.4, 0.95), "concrete")
             for x in (-hw + 0.1, hw - 0.1):
@@ -725,7 +1080,7 @@ def stall(lod):
             b.box((-hw, -hd - 0.02, -0.4), (hw - 1.0, -hd + 0.02, 0.95), "planks", tint, skip="+y-z")
         # Awning: faded cloth from the eave out to two poles.
         e = Vector((-hw - 0.1, -hd - 1.6, 1.95))
-        cloth = P(0.25, 0.3, "canvas_tan")
+        cloth = P(0.08, 0.3, "canvas_tan")
         pts = [e, e + Vector((W + 0.2, 0, 0)), Vector((hw + 0.1, -hd - 0.05, 2.45)), Vector((-hw - 0.1, -hd - 0.05, 2.45))]
         if lod == 0:  # sagging between the poles: three strips
             for i in range(3):
@@ -748,6 +1103,13 @@ def hall(lod):
     W, D = 10.0, 6.0
 
     def extras(b, lod, rng):
+        for x in (-1.4, 2.4):
+            table(b, lod, x, -1.2, 0.02, L=2.6, Wd=0.85)
+            seat(b, lod, x, -1.95, 0.0, L=2.4)
+            seat(b, lod, x, -0.45, 0.03, L=2.4)
+        table(b, lod, 3.9, 1.9, math.pi / 2, L=1.5)
+        shelves(b, lod, rng, 1.0, D / 2 - 0.26, 0.0, L=2.0, H=2.0, levels=4)
+        cot(b, lod, rng, -3.2, 2.2)
         if lod == "col":
             b.box((-W / 2 - 1.3, -0.9, -0.4), (-W / 2, 0.9, 0.05), "concrete")
             return
@@ -1057,12 +1419,15 @@ def drum(b, lod, rng, x, y, z=0.0, tint=None, lying=False, yaw=0.0):
         if lod == "col":
             b.cyl((0, 0, 0), (0, 0, h), r, 8, "concrete")
             return
-        segs = [16, 10, 6][lod]
+        segs = [20, 10, 6][lod]
         spin = rng.randrange(segs)
         with b.at(Matrix.Rotation(2 * math.pi * spin / segs, 4, "Z")):
             if lod == 0:
                 # Rolled rims top and bottom, the lid sunk between them.
-                b.lathe([(r - 0.012, 0.0), (r + 0.006, 0.012), (r, 0.03), (r, h - 0.03), (r + 0.006, h - 0.012), (r - 0.012, h), (r - 0.02, h - 0.018)], segs,
+                hoops = []
+                for z in (h * 0.34, h * 0.66):  # the two rolling hoops pressed into the side
+                    hoops += [(r, z - 0.022), (r + 0.009, z - 0.008), (r + 0.009, z + 0.008), (r, z + 0.022)]
+                b.lathe([(r - 0.012, 0.0), (r + 0.006, 0.012), (r, 0.03), *hoops, (r, h - 0.03), (r + 0.006, h - 0.012), (r - 0.012, h), (r - 0.02, h - 0.018)], segs,
                         "painted_metal", tint, around=1, v_scale=1.0)
                 b.disc(r - 0.02, h - 0.018, segs, "painted_metal", grimy(tint, 0.9))
                 b.disc(r - 0.012, 0.0, segs, "painted_metal", grimy(tint, 0.6), up=False)
@@ -1275,7 +1640,7 @@ def market_table(lod):
     else:
         b.box((-L / 2 + 0.1, -Wd / 2 + 0.1, 0), (L / 2 - 0.1, Wd / 2 - 0.1, H - 0.04), "planks", P(0.5), skip="+z-z")
     # Shade: cloth on four thin poles, lower at the back.
-    cloth = P(0.25, 0.25)
+    cloth = P(0.08, 0.25)
     corners = [(-1.15, -0.75, 2.05), (1.15, -0.75, 2.05), (1.15, 0.75, 1.8), (-1.15, 0.75, 1.8)]
     if lod == 0:
         mid = Vector((0, 0, 1.85))
@@ -1344,11 +1709,11 @@ PROP_LOD_SCREEN_SIZE = (0.11, 0.035)
 # texture or a plain colour, and its roughness) and the strengths of the
 # vertex-painted dirt and wear. Dirt is the same red dust on everything.
 #   name: (wear texture or None, wear colour (linear), wear roughness, dirt strength, wear strength, metallic factor)
-RUST = ("rust", (1.0, 1.0, 1.0), 0.9)
+RUST = ("rust", (0.5, 0.4, 0.36), 0.9)
 STAIN = (None, (0.05, 0.04, 0.03), 0.95)
 PAINTED = {
     "tin": (*RUST, 1.0, 1.0, 0.35),
-    "tin_rust": ("rust", (0.45, 0.36, 0.32), 0.95, 1.0, 0.9, 0.15),
+    "tin_rust": ("rust", (0.3, 0.24, 0.22), 0.95, 1.0, 0.9, 0.15),
     "tin_blue": (*RUST, 1.0, 1.0, 0.2),
     "planks": (*STAIN, 1.0, 0.8, 0.0),
     "timber": (*STAIN, 1.0, 0.8, 0.0),
@@ -1363,9 +1728,9 @@ PAINTED = {
     "canvas_tan": (None, (0.2, 0.16, 0.11), 0.95, 1.0, 0.8, 0.0),
     "rubber": (None, (0.2, 0.19, 0.17), 0.95, 1.0, 0.7, 0.0),
 }
-DIRT_COLOR = (0.8, 0.72, 0.66)   # tints the dirt overlay (linear)
+DIRT_COLOR = (0.62, 0.58, 0.55)   # tints the dirt overlay (linear)
 GRUNGE = os.path.join(ASSETS, "textures", "grime", "grime_patches_mask.png")
-OVERLAY_SCALE = 0.45             # repeats per metre of the dirt / wear / grunge overlays (world space)
+OVERLAY_SCALE = 0.55             # repeats per metre of the dirt / wear / grunge overlays (world space)
 
 
 def texture_file(name, kind):
@@ -1392,6 +1757,7 @@ def make_materials():
         mat = template.copy()
         mat.name = PREFIX + name
         mat.use_fake_user = False
+        mat.use_backface_culling = True  # (glTF: not doubleSided; thin parts have their own inside faces)
         tree = mat.node_tree
         images = {"Base Color": texture_file(name, "albedo"), "ORM": texture_file(name, "orm"), "Normal Map": texture_file(name, "normal"),
                   "Dirt Texture": texture_file("dirt", "albedo"), "Grunge": GRUNGE}
@@ -1409,7 +1775,7 @@ def make_materials():
         vp.connect_example_images(mat)
         g = vp.ve_node(mat)
         values = {"Roughness": 1.0, "Metallic": metallic, "Normal Strength": 1.0, "Dirt Strength": dirt, "Wear Strength": wear, "Wet Strength": 1.0,
-                  "Grunge Breakup": 0.85, "Edge Sharpness": 5.0, "Dirt Color": (*DIRT_COLOR, 1.0), "Dirt Roughness": 0.95,
+                  "Grunge Breakup": 0.75, "Edge Sharpness": 2.0, "Dirt Color": (*DIRT_COLOR, 1.0), "Dirt Roughness": 0.95,
                   "Wear Color": (*wear_col, 1.0), "Wear Roughness": wear_rough}
         for key, value in values.items():
             vp.socket(g.inputs, key).default_value = value
@@ -1475,12 +1841,15 @@ def main():
         objects = []
         counts = []
         for lod in (0, 1, 2):
+            Builder.split_low = lod < 2
+            Builder.detail = lod == 0
             b = fn(lod)
             obj = b.to_object(f"{name}_LOD{lod}", coll, materials)
             if kind == "prop" and lod < 2:
                 obj["lodScreenSize"] = PROP_LOD_SCREEN_SIZE[lod]
             objects.append(obj)
             counts.append(b.triangles())
+        Builder.split_low = Builder.detail = False
         col_obj = fn("col").to_object(f"{name}_COL", coll, None)
         col_obj.display_type = "WIRE"
         objects.append(col_obj)

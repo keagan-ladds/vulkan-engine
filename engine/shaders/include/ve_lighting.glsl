@@ -271,9 +271,14 @@ float veGroundBounceVisibility(VeSurface s)
 }
 
 // Ground ambient colour with the sunlit-bounce part scaled by visibility.
+// A shut-in surface (s.ao well below 1: the inside of a building with baked
+// occlusion, a deep crevice of an occlusion map) gets none of the bounce: the
+// visibility probe above looks 1.5 m over the point, which indoors can be
+// above the roof, in full sun, and printed a bright band under every ceiling.
 vec3 veAmbientGround(VeSurface s)
 {
-    return frame.ambientGround.rgb * (1.0 - frame.ambientGround.w * (1.0 - veGroundBounceVisibility(s)));
+    float visible = veGroundBounceVisibility(s) * smoothstep(0.7, 0.95, s.ao);
+    return frame.ambientGround.rgb * (1.0 - frame.ambientGround.w * (1.0 - visible));
 }
 
 vec3 veAmbient(VeSurface s, vec3 V)

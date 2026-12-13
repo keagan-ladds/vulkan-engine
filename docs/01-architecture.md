@@ -1367,6 +1367,9 @@ Optional add-ons built only on public engine APIs:
   along the normal's horizontal part. Objects therefore stop glowing orange
   once the sun is behind terrain, huts or trees, while props shorter than
   ~1.5 m don't print their outline onto nearby walls (`SAVANNA_BOUNCETEST=1`).
+  A shut-in surface (`VeSurface::ao` below ~0.7-0.95: baked occlusion indoors,
+  a deep crevice of an occlusion map) gets none of that share: indoors the
+  point 1.5 m up can be above the roof, in the sun.
 - `VolumetricFogPass`: a half-resolution raymarch from the camera to scene depth
   into `FogBuffer`. It uses exponential height fog, 3D noise, a Henyey-Greenstein
   phase function, shadow-cascade sampling for god rays, and only the point lights

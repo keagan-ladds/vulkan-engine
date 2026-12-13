@@ -25,7 +25,7 @@ import sys
 import urllib.request
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageEnhance
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "sandbox", "assets", "textures", "outpost")
 
@@ -33,10 +33,15 @@ OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..",
 #   "turn": the photo's grain runs across; turned a quarter so it runs along V.
 #   "hue":  (from, to) hue in degrees: repaints what is near the `from` hue (other paint colours of the same metal).
 #   "maps": which maps to keep (default all three).
+#   "size": pixels (default 1024).
+#   "wave": corrugated iron: half the depth of its ridges in metres. The ridges' count and position across
+#           the tile are measured from the normal map and written to corrugation.json, for make_kit.py to
+#           fold its sheets where the texture's ridges are.
+#   "saturation": scales the albedo's colourfulness (dust is paler than the wet soil photographed).
 SETS = {
-    "tin": ("worn_corrugated_iron", 2.0, 2.0, {}),          # galvanised corrugated iron, weathered; ridges along V
-    "tin_rust": ("rusty_corrugated_iron", 2.0, 2.0, {}),    # the same, rusted through
-    "tin_blue": ("corrugated_iron_03", 2.0, 2.0, {}),       # painted pale blue
+    "tin": ("worn_corrugated_iron", 1.8, 1.8, {"wave": 0.012}),  # galvanised corrugated iron, weathered; ridges along V
+    "tin_rust": ("rusty_corrugated_iron", 4.0, 4.0, {"size": 2048, "wave": 0.008}),  # the same, rusted through
+    "tin_blue": ("corrugated_iron_03", 4.0, 4.0, {"size": 2048, "wave": 0.008}),  # painted pale blue
     "planks": ("old_planks_02", 2.0, 2.0, {}),              # grey weathered boards, running along V
     "timber": ("weathered_brown_planks", 0.9, 0.9, {"turn": True}),  # posts and beams, grain along V
     "plaster": ("painted_plaster_wall", 2.0, 2.0, {}),      # lime-washed plaster
@@ -49,7 +54,7 @@ SETS = {
     "canvas": ("rough_linen", 0.6, 0.6, {}),                # tarpaulins, awnings: faded blue
     "canvas_tan": ("rough_linen", 0.6, 0.6, {"hue": (215, 32), "maps": ("albedo",)}),
     # VE Painted overlays (world-space triplanar, albedo only).
-    "dirt": ("red_dirt_mud_01", 1.5, 1.5, {"maps": ("albedo",), "size": 512}),
+    "dirt": ("red_dirt_mud_01", 1.5, 1.5, {"maps": ("albedo",), "size": 512, "saturation": 0.6}),
     "rust": ("rust_coarse_01", 2.2, 2.2, {"maps": ("albedo",), "size": 512}),
     "brick": ("damaged_plaster", 1.85, 1.85, {"maps": ("albedo",)}),
 }
@@ -57,6 +62,7 @@ SETS = {
 # name -> (pixels, metres one repeat covers along U and V)
 TILE_METRES = {name: (s[3].get("size", 1024), s[1], s[2]) for name, s in SETS.items()}
 TILE_METRES["rubber"] = (256, 0.5, 0.25)  # tyres: U around the tread
+WAVES = {}  # corrugated sets -> {"count", "phase", "amplitude"} (see "wave" above), filled by main()
 # Sets that share another's normal and ORM maps.
 SHARED_MAPS = {"painted_metal_blue": "painted_metal", "painted_metal_red": "painted_metal", "canvas_tan": "canvas"}
 
@@ -196,14 +202,14 @@ def fetch(url, path):
     os.replace(path + ".part", path)
 
 
-def source(asset, kind, cache):
-    """The 1K JPEG of one map ("Diffuse", "nor_gl", "arm") of a Poly Haven texture, downloaded once."""
+def source(asset, kind, cache, res="1k"):
+    """The JPEG of one map ("Diffuse", "nor_gl", "arm") of a Poly Haven texture, downloaded once."""
     index = os.path.join(cache, f"{asset}.json")
     fetch(f"https://api.polyhaven.com/files/{asset}", index)
     with open(index) as f:
         files = json.load(f)
-    path = os.path.join(cache, f"{asset}_{kind}_1k.jpg")
-    fetch(files[kind]["1k"]["jpg"]["url"], path)
+    path = os.path.join(cache, f"{asset}_{kind}_{res}.jpg")
+    fetch(files[kind][res]["jpg"]["url"], path)
     return Image.open(path).convert("RGB")
 
 
@@ -223,7 +229,7 @@ def photographed(name, cache):
     for kind, src, quality in (("albedo", "Diffuse", 88), ("normal", "nor_gl", 90), ("orm", "arm", 85)):
         if kind not in opt.get("maps", ("albedo", "normal", "orm")):
             continue
-        img = source(asset, src, cache)
+        img = source(asset, src, cache, "2k" if size > 1024 else "1k")
         if opt.get("turn"):
             img = img.transpose(Image.ROTATE_90)
             if kind == "normal":  # the vectors turn with the picture: (x, y) -> (-y, x)
@@ -231,9 +237,19 @@ def photographed(name, cache):
                 img = Image.merge("RGB", (g.point(lambda v: 255 - v), r, b))
         if kind == "albedo" and "hue" in opt:
             img = repaint(img, *opt["hue"])
+        if kind == "albedo" and "saturation" in opt:
+            img = ImageEnhance.Color(img).enhance(opt["saturation"])
         if img.size[0] != size:
             img = img.resize((size, size), Image.LANCZOS)
         img.save(os.path.join(OUT, f"{name}_{kind}.jpg"), quality=quality, optimize=True, subsampling=0 if kind == "normal" else 2)
+        if kind == "normal" and "wave" in opt:
+            # Ridges along V: the normal's x swings once per ridge across U. Height = cos(2 pi (count u + phase)).
+            swing = (np.asarray(img, dtype=float)[..., 0] / 255.0 - 0.5).mean(axis=0)
+            spectrum = np.fft.rfft(swing)
+            spectrum[0] = 0.0
+            count = int(np.abs(spectrum).argmax())
+            phase = (np.angle(spectrum[count]) + np.pi / 2) / (2 * np.pi)
+            WAVES[name] = {"count": count, "phase": round(float(phase % 1.0), 4), "amplitude": opt["wave"]}
     print(f"  {name}: {asset} (Poly Haven, CC0), {size}x{size}")
 
 
@@ -247,6 +263,9 @@ def main():
     for name in SETS:
         photographed(name, cache)
     rubber()
+    with open(os.path.join(OUT, "corrugation.json"), "w") as f:
+        json.dump(WAVES, f, indent=2)
+        f.write("\n")
 
 
 if __name__ == "__main__":

@@ -3,63 +3,63 @@
     "title": "Tin shack (small)",
     "kind": "building",
     "triangles": [
-      460,
-      154,
+      6702,
+      242,
       14
     ],
-    "collisionTriangles": 96,
-    "materials": 6
+    "collisionTriangles": 132,
+    "materials": 8
   },
   "shack_long": {
     "title": "Tin house (gable)",
     "kind": "building",
     "triangles": [
-      906,
-      302,
+      15292,
+      468,
       26
     ],
-    "collisionTriangles": 108,
-    "materials": 6
+    "collisionTriangles": 200,
+    "materials": 11
   },
   "shack_plank": {
     "title": "Plank workshop",
     "kind": "building",
     "triangles": [
-      454,
-      82,
+      6014,
+      364,
       14
     ],
-    "collisionTriangles": 96,
-    "materials": 5
+    "collisionTriangles": 192,
+    "materials": 8
   },
   "stall": {
     "title": "Roadside stall",
     "kind": "building",
     "triangles": [
-      418,
-      174,
+      6080,
+      334,
       20
     ],
-    "collisionTriangles": 96,
-    "materials": 7
+    "collisionTriangles": 120,
+    "materials": 10
   },
   "hall": {
     "title": "Plastered hall",
     "kind": "building",
     "triangles": [
-      1086,
-      280,
+      10290,
+      464,
       32
     ],
-    "collisionTriangles": 120,
-    "materials": 6
+    "collisionTriangles": 228,
+    "materials": 10
   },
   "shelter": {
     "title": "Open shelter",
     "kind": "building",
     "triangles": [
-      212,
-      52,
+      1464,
+      100,
       30
     ],
     "collisionTriangles": 72,
@@ -69,8 +69,8 @@
     "title": "Watchtower",
     "kind": "building",
     "triangles": [
-      524,
-      184,
+      3264,
+      240,
       44
     ],
     "collisionTriangles": 116,
@@ -80,8 +80,8 @@
     "title": "Reed fence",
     "kind": "fence",
     "triangles": [
-      112,
-      32,
+      296,
+      64,
       4
     ],
     "collisionTriangles": 12,
@@ -91,8 +91,8 @@
     "title": "Tin fence",
     "kind": "fence",
     "triangles": [
-      52,
-      36,
+      1140,
+      68,
       4
     ],
     "collisionTriangles": 12,
@@ -135,8 +135,8 @@
     "title": "Concrete barrier",
     "kind": "prop",
     "triangles": [
-      34,
-      26,
+      38,
+      30,
       18
     ],
     "collisionTriangles": 24,
@@ -146,8 +146,8 @@
     "title": "Oil drum",
     "kind": "prop",
     "triangles": [
-      236,
-      28,
+      612,
+      48,
       16
     ],
     "collisionTriangles": 20,
@@ -157,8 +157,8 @@
     "title": "Oil drums",
     "kind": "prop",
     "triangles": [
-      944,
-      120,
+      2448,
+      180,
       68
     ],
     "collisionTriangles": 80,
@@ -190,8 +190,8 @@
     "title": "Crate",
     "kind": "prop",
     "triangles": [
-      172,
-      10,
+      244,
+      18,
       10
     ],
     "collisionTriangles": 12,
@@ -201,8 +201,8 @@
     "title": "Crate stack",
     "kind": "prop",
     "triangles": [
-      688,
-      40,
+      832,
+      56,
       40
     ],
     "collisionTriangles": 48,
@@ -212,8 +212,8 @@
     "title": "Signpost",
     "kind": "prop",
     "triangles": [
-      54,
-      26,
+      102,
+      36,
       22
     ],
     "collisionTriangles": 12,
@@ -223,8 +223,8 @@
     "title": "Utility pole",
     "kind": "prop",
     "triangles": [
-      122,
-      24,
+      250,
+      36,
       16
     ],
     "collisionTriangles": 12,
@@ -234,8 +234,8 @@
     "title": "Water tank",
     "kind": "prop",
     "triangles": [
-      224,
-      98,
+      556,
+      138,
       58
     ],
     "collisionTriangles": 80,
@@ -245,8 +245,8 @@
     "title": "Market table",
     "kind": "prop",
     "triangles": [
-      92,
-      70,
+      268,
+      126,
       20
     ],
     "collisionTriangles": 60,

@@ -288,7 +288,9 @@ surface (which the front skips) are shadow-tested once each. Savanna:
 
 **Vertex-painted dirt, wear and wetness:** `"fragmentShader":
 "standard_painted.frag"` (engine shader) reads the vertex colour as paint
-masks (R dirt, G wear, B wet; fill the colour attribute with black first)
+masks (R dirt, G wear, B wet; fill the colour attribute with black first;
+A = baked ambient occlusion, 1 = open, so rooms and corners are dark without
+ray tracing: the outpost kit bakes it, docs/12-outpost-kit.md)
 with optional dirt / grunge / wear textures in slots 5-7 and settings in
 params 4-8 (documented at the top of the shader). It's a starting point:
 copy it into your game as `mygame_painted.frag` to change it. A **baked

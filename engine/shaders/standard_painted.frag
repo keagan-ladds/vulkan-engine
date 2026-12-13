@@ -30,7 +30,9 @@
 //   R = dirt    (dirt colour / texture over the surface, rougher, a little AO)
 //   G = wear    (the "under" material showing through: chipped plaster, bare wood)
 //   B = wetness (darker, smoother, bumps flattened: SSR reflects it)
-//   A = unused
+//   A = baked ambient occlusion (1 = open, 0 = shut in): multiplies the occlusion
+//       map, so corners and insides stay dark without ray tracing. Not paint:
+//       Blender's default alpha of 1 (and a mesh without colours) changes nothing.
 // 0 = clean, 1 = full. FILL THE COLOUR ATTRIBUTE WITH BLACK BEFORE PAINTING:
 // a mesh without vertex colours reads as white (fully painted). Or flip a
 // channel with params[8].xyz = 1 (paints with "white = clean").
@@ -144,6 +146,7 @@ void main()
     s.roughness = roughness;
     s.metallic = metallic;
     s.ao = m.textures[4] != VE_INVALID ? veSample(m.textures[4], uv).r : 1.0;
+    s.ao *= clamp(inColor.a, 0.0, 1.0); // baked per vertex (see above)
     s.emissive = m.params[2].rgb * m.params[2].w * veSampleOr(m.textures[3], uv, vec4(1.0)).rgb;
 
     // ---- Vertex paint ------------------------------------------------------------

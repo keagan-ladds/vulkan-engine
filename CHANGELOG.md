@@ -144,8 +144,14 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
 - **Sandbox: the outpost kit** (docs/12-outpost-kit.md): 24 buildings, fences
   and props of a roadside settlement, modelled in Blender by
   `tools/blender/outpost_kit/` with three levels of detail and a collision
-  mesh each, 11 shared tiling materials, a prefab per piece
-  (`prefabs/outpost/`) and a test scene (`SAVANNA_SCENE=scenes/outpost.json`).
+  mesh each, a prefab per piece (`prefabs/outpost/`) and a test scene
+  (`SAVANNA_SCENE=scenes/outpost.json`). Buildings can be entered: folded
+  corrugated sheets on a timber frame, rafters, furniture. 15 shared
+  materials from photographed (Poly Haven, CC0) texture sets, all VE Painted:
+  dirt and wear masks and baked ambient occlusion in the vertex colours.
+- **`standard_painted.frag`: vertex colour alpha = baked ambient occlusion**
+  (1 = open; it multiplies the occlusion map). Alpha was unused: meshes
+  painted with Blender's default alpha of 1 don't change.
 - **Things in the water** (docs/11-rivers.md, phase 6). New in
   `ve/world/WaterInteraction.hpp`:
   - `ve::WaterDisturber` (a foot, a wheel, a hull: `radius`, `strength`,
@@ -631,6 +637,10 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   `TerrainBiome`, `TerrainMaterial`.
 
 ### Fixed
+- Ambient light indoors: a bright band ran under every ceiling, where the
+  ground-bounce probe (1.5 m above the surface point) came out above the
+  roof into the sun. Surfaces with low occlusion (`VeSurface::ao`, e.g. baked
+  into a painted mesh's vertex alpha) now get no sunlit-ground bounce.
 - A level loaded in the editor's Edit mode (`SAVANNA_EDITOR=1`, or reopening
   a scene) never finished loading when it had a `WorldStreamer` without sector
   files: "Streaming the world" stayed at half (the progress stuck at ~94%), so
