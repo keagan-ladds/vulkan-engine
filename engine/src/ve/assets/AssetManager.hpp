@@ -165,8 +165,31 @@ public:
     };
     /// Where loaded textures and sounds came from, and cooking progress.
     const CookStats& cookStats() const { return m_cookStats; }
-    /// Collects finished cook jobs (logs them). Every frame.
+    /// Collects finished cook jobs (logs them), and starts deferred ones
+    /// (queueCookLater) while the job pool has room. Every frame.
     void updateCooking();
+
+    /// What a cook job reports back (to the main thread, updateCooking()).
+    struct CookJobResult {
+        bool ok = false;      ///< It cooked (logged with `summary`); false: `error` is logged as a warning.
+        std::string error;    ///< Why it failed.
+        std::string summary;  ///< logged when it succeeded
+        /// Runs on the main thread (updateCooking()) after it succeeded, e.g. to
+        /// swap the cooked copy in; may be empty.
+        std::function<void()> then;
+    };
+    /// A cook running on a worker thread: owns its inputs, never touches engine
+    /// state, and returns early (ok = false) once `cancelled` is set.
+    using CookWork = std::function<CookJobResult(const std::atomic<bool>& cancelled)>;
+    /// Runs `work` on the job pool (Background lane) unless cooking on demand
+    /// is off, or a cook named `name` is already running. Finishes on its own;
+    /// updateCooking() logs it.
+    void queueCook(const std::string& name, CookWork work);
+    /// Like queueCook, for cooks that hold a lot of memory or need the main
+    /// thread first (e.g. reading data back from the GPU): `prepare` runs on
+    /// the main thread in updateCooking() once fewer than two cooks are
+    /// running, and returns the work (empty: nothing to do any more).
+    void queueCookLater(const std::string& name, std::function<CookWork()> prepare);
 
 private:
     const std::filesystem::path& resolveCached(const std::filesystem::path& path); ///< resolve(), remembered
@@ -186,16 +209,6 @@ private:
     std::unordered_map<std::string, std::shared_ptr<Shader>> m_materialShaders;
     uint64_t m_materialGeneration = 0;
 
-    /// What a cook job reports back (to the main thread, updateCooking()).
-    struct CookJobResult {
-        bool ok = false;
-        std::string error;
-        std::string summary; ///< logged when it succeeded
-    };
-    using CookWork = std::function<CookJobResult(const std::atomic<bool>& cancelled)>;
-    /// Runs `work` on the job pool (Background lane) unless cooking on demand
-    /// is off, or a cook of `name` is already running.
-    void queueCook(const std::string& name, CookWork work);
     CookOptions m_cook;
     CookStats m_cookStats;
     struct CookJob {
@@ -204,6 +217,7 @@ private:
     };
     std::unordered_map<std::string, CookJob> m_cookJobs; ///< by asset name
     std::unordered_set<std::string> m_reloadAfterCook;   ///< textures reloadTexture()d from their source while cooking (asset names)
+    std::vector<std::pair<std::string, std::function<CookWork()>>> m_deferredCooks; ///< queueCookLater, oldest first
     bool m_warnedNoBC = false;
 };
 

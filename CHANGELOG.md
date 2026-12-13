@@ -145,6 +145,21 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **Impostor cache and sharper impostors.** Impostors default to 256 px per
+  view (`ImpostorSettings::frameResolution`, `ModelSettings::impostorResolution`;
+  was 128), sharp enough to stand in for the first simplified LOD. To keep
+  that affordable, `buildLodChain` now loads impostors of code-built meshes
+  from `cooked/generated/impostors/` (BC7, a quarter of the memory) and, on
+  a miss, bakes, then compresses and writes the file in the background,
+  swapping the compressed atlases in when done (the first run uses more
+  memory and CPU until then). `vecook --world <scene>` fills the cache ahead
+  of time; packages ship it. New `bakeImpostorCached()`,
+  `impostorCachePath()`, `impostorCacheHits()`, `LodChainDesc::cacheImpostor`
+  (on by default), `Impostor::replaceAtlases()`,
+  `AssetManager::queueCookLater()` (with `queueCook()`, `CookWork` and
+  `CookJobResult` now public, and `CookJobResult::then`), and
+  `writeImpostorData()` / `readImpostorData()`. The savanna trees go from
+  the full mesh straight to the impostor.
 - **Impostors are drawn as tight strips** instead of the whole square around
   the bounding sphere, which was mostly empty (4–9 % of it is tree from the
   ground). Baking records where each frame can be opaque (per mip); the

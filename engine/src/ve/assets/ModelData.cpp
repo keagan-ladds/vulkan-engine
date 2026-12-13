@@ -214,21 +214,42 @@ void ModelData::write(BinaryWriter& w) const
             l.data.write(w);
             writeSubmeshes(w, l.submeshes);
         });
-        const ModelImpostorData& i = v.impostor;
-        w.put(i.albedoFormat);
-        w.put(i.normalFormat);
-        w.put(i.size);
-        w.putVector(i.levelOffsets);
-        w.putVector(i.albedo);
-        w.putVector(i.normal);
-        w.put(i.centre);
-        w.put(i.radius);
-        w.put(i.frames);
-        w.put(i.alphaCutoff);
-        w.put(i.translucencyColor);
-        w.putVector(i.outline);
+        writeImpostorData(w, v.impostor);
     });
     writeList(w, dependencies, [&](const std::string& d) { w.putString(d); });
+}
+
+void writeImpostorData(BinaryWriter& w, const ModelImpostorData& i)
+{
+    w.put(i.albedoFormat);
+    w.put(i.normalFormat);
+    w.put(i.size);
+    w.putVector(i.levelOffsets);
+    w.putVector(i.albedo);
+    w.putVector(i.normal);
+    w.put(i.centre);
+    w.put(i.radius);
+    w.put(i.frames);
+    w.put(i.alphaCutoff);
+    w.put(i.translucencyColor);
+    w.putVector(i.outline);
+}
+
+bool readImpostorData(BinaryReader& r, ModelImpostorData& i)
+{
+    i.albedoFormat = r.get<uint32_t>();
+    i.normalFormat = r.get<uint32_t>();
+    i.size = r.get<uint32_t>();
+    i.levelOffsets = r.getVector<uint64_t>();
+    i.albedo = r.getVector<uint8_t>();
+    i.normal = r.getVector<uint8_t>();
+    i.centre = r.get<glm::vec3>();
+    i.radius = r.get<float>();
+    i.frames = r.get<uint32_t>();
+    i.alphaCutoff = r.get<float>();
+    i.translucencyColor = r.get<glm::vec3>();
+    i.outline = r.getVector<uint8_t>();
+    return r.ok();
 }
 
 bool ModelData::read(BinaryReader& r)
@@ -311,19 +332,7 @@ bool ModelData::read(BinaryReader& r)
             l.submeshes = readSubmeshes(r);
             return l;
         });
-        ModelImpostorData& i = v.impostor;
-        i.albedoFormat = r.get<uint32_t>();
-        i.normalFormat = r.get<uint32_t>();
-        i.size = r.get<uint32_t>();
-        i.levelOffsets = r.getVector<uint64_t>();
-        i.albedo = r.getVector<uint8_t>();
-        i.normal = r.getVector<uint8_t>();
-        i.centre = r.get<glm::vec3>();
-        i.radius = r.get<float>();
-        i.frames = r.get<uint32_t>();
-        i.alphaCutoff = r.get<float>();
-        i.translucencyColor = r.get<glm::vec3>();
-        i.outline = r.getVector<uint8_t>();
+        readImpostorData(r, v.impostor);
         return v;
     });
     dependencies = readList<std::string>(r, [&] { return r.getString(); });

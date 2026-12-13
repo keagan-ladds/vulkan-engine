@@ -52,7 +52,7 @@ constexpr uint32_t kImpostorOutlineTexels = 1 + kImpostorOutlineBands / 2;
 /// How an impostor is baked.
 struct ImpostorSettings {
     uint32_t frames = 12;          ///< frames per atlas side (N x N views)
-    uint32_t frameResolution = 128; ///< pixels per frame
+    uint32_t frameResolution = 256; ///< pixels per frame (atlas side = frames x this)
     float alphaCutoff = 0.45f;     ///< Alpha below this is cut out when drawing.
     /// Albedo of the atlas's empty texels (alpha 0). Mips and bilinear filtering
     /// blend it into the silhouette's edge, so set it near the object's average
@@ -132,6 +132,10 @@ public:
     ///                full card (no strip)
     static std::shared_ptr<Impostor> fromAtlases(Renderer& renderer, std::shared_ptr<Texture> albedo, std::shared_ptr<Texture> normal,
                                                  const Framing& framing, std::vector<uint8_t> outline = {});
+
+    /// Swaps in other atlases of the same bake (e.g. its block-compressed copy
+    /// from the impostor cache): same size, mip count and framing.
+    void replaceAtlases(std::shared_ptr<Texture> albedo, std::shared_ptr<Texture> normal);
 
 private:
     void finish(Renderer& renderer);

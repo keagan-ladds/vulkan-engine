@@ -134,7 +134,7 @@ objects are started (`start()`) within a ~50 ms budget per frame
 their first update, and loading waits for them). Big start-up work splits
 itself up: `Foliage` builds one layer's meshes (LOD chains, impostor bakes)
 per frame behind a load task, and generated data that never changes is
-cached in the cook cache (the clouds' 3D noise: `cooked/generated/`, shipped
+cached in the cook cache (the clouds' 3D noise, impostor bakes: `cooked/generated/`, shipped
 by `vecook --package`). A single step or start that is slow still holds one
 frame: split it into several steps or a load task.
 
@@ -730,6 +730,25 @@ For things there are thousands of (trees, rocks, bushes, later foliage) use
     from the ground). No outline (`fromAtlases` without one) or a camera
     within 2 radii: the full card. Cooked models store the outline
     (`ModelImpostorData::outline`).
+  - Atlas size: 12×12 frames × 256 px (`ImpostorSettings::frameResolution`,
+    `ModelSettings::impostorResolution`), sharp enough to replace the first
+    simplified LOD (the savanna trees go mesh → impostor at screen size 0.10).
+    That is 100 MB per impostor uncompressed and 25 MB as BC7.
+  - **Impostor cache** (`world/LodModel`: `bakeImpostorCached`, used by
+    `buildLodChain` unless `LodChainDesc::cacheImpostor` is off): bakes of
+    code-built meshes are kept as BC7 in
+    `<cook cache>/generated/impostors/<key>.veimpostor` (shipped with the
+    rest of `generated/`). The key (`impostorCachePath`) hashes the vertices,
+    indices, submeshes, each material's shader, parameters and textures
+    (name, size, source file size and time) and the settings; bump
+    `kImpostorCacheVersion` when the bake itself changes. A miss bakes at once
+    and, when cooking on demand, queues the compression
+    (`AssetManager::queueCookLater`: the readback runs on the main thread
+    when fewer than two cooks are running, BC7 on a job) and swaps the
+    compressed atlases into the live impostor when it's done
+    (`Impostor::replaceAtlases`, via `CookJobResult::then`). With synchronous
+    cooking (`VE_COOK=sync`, `vecook --world`) it compresses and writes before
+    returning. Stale files stay until the cache is cleared.
   The
   impostor shaders (`impostor.vert/frag`, `impostor_shadow.vert/frag`) share their math
   with the baker through `ve_impostor.glsl`. The bake projection has no Y flip, so

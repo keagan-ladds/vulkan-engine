@@ -586,7 +586,10 @@ so a material change recooks the model. LODs and impostors are rendered by the
 engine, so `vecook` starts a headless renderer for those models (on a Linux
 server without a display: `xvfb-run -a build/bin/vecook`); a game run cooks
 them on the first load of a stale model instead. Code-built meshes
-(`Mesh::fromData`) aren't cooked: their impostors still bake at load.
+(`Mesh::fromData`) aren't cooked, but `buildLodChain` keeps their impostors
+in the impostor cache (`cooked/generated/impostors/`, BC7): the first run
+bakes them and compresses them in the background; later runs load them. Fill
+it ahead of time with `vecook --world <scene>` (`<game> --cook --world ...`).
 
 **Packaging a release:** `build/bin/vecook --package <dir>` (cooks what's
 stale first) writes the game executable, its runtime libraries and one

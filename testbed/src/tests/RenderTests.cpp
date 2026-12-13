@@ -20,6 +20,7 @@
 #include <ve/anim/Animation.hpp>
 #include <ve/core/Time.hpp>
 #include <ve/assets/AssetManager.hpp>
+#include <ve/core/Engine.hpp>
 #include <ve/assets/TextureCook.hpp>
 #include <ve/assets/Model.hpp>
 #include <ve/render/Dlss.hpp>
@@ -35,6 +36,7 @@
 #include <glm/gtc/packing.hpp>
 
 #include <cmath>
+#include <filesystem>
 #include <optional>
 
 namespace {
@@ -1072,6 +1074,126 @@ class Wireframe : public Test {
 };
 TB_TEST(Wireframe, "render.wireframe",
         "The wireframe overlay draws triangle edges over the textured scene, coloured by LOD (impostors magenta)");
+
+/// The impostor cache: a first bake is compressed in the background, written
+/// to <cook cache>/generated/impostors/ and swapped into the live impostor;
+/// the next request loads the file (no bake). Synchronous cooking writes it at
+/// once; another colour or resolution is another file.
+class ImpostorCache : public Test {
+    ve::AssetManager::CookOptions m_before;
+    std::filesystem::path m_dir, m_file;
+    std::shared_ptr<ve::Mesh> m_mesh;
+    ve::MeshData m_data;
+    std::shared_ptr<ve::Material> m_material;
+    ve::ImpostorSettings m_settings;
+    std::shared_ptr<ve::Impostor> m_first, m_second;
+    uint32_t m_bakes = 0;
+    int m_phase = 0;
+    int m_waitFrom = 0;
+    static bool bc7(const ve::Impostor& imp)
+    {
+        return imp.albedoAtlas()->image().format == VK_FORMAT_BC7_SRGB_BLOCK && imp.normalAtlas()->image().format == VK_FORMAT_BC7_UNORM_BLOCK;
+    }
+    std::shared_ptr<ve::Material> material(const glm::vec3& colour) const
+    {
+        auto m = ve::GameObject::renderer().createStandardMaterial();
+        m->setBaseColor(glm::vec4(colour, 1.0f)).setRoughness(0.7f);
+        return m;
+    }
+    void show(const char* name, const ve::Impostor& imp, float x)
+    {
+        ve::GameObject& o = m_ctx->spawn(name);
+        o.addComponent<ve::MeshRenderer>(imp.mesh(), imp.material());
+        o.transform().setPosition({x, 1.5f, 0.0f});
+    }
+    Context* m_ctx = nullptr;
+
+public:
+    float timeout() const override { return 60.0f; }
+    void setup(Context& ctx) override
+    {
+        m_ctx = &ctx;
+        ve::Renderer& r = ve::GameObject::renderer();
+        ve::AssetManager& assets = ve::GameObject::engine().assets();
+        m_before = assets.cooking();
+        m_dir = std::filesystem::temp_directory_path() / "ve-testbed-impostor-cache";
+        std::error_code ec;
+        std::filesystem::remove_all(m_dir, ec);
+        assets.setCooking({.cacheDir = m_dir, .useCooked = true, .cookOnDemand = true, .synchronous = false});
+        // A small tree: trunk and crown.
+        m_data = ve::primitives::cube({0.3f, 1.6f, 0.3f});
+        ve::MeshData crown = ve::primitives::sphere(0.9f, 12, 8);
+        const uint32_t base = uint32_t(m_data.vertices.size());
+        for (ve::Vertex v : crown.vertices) {
+            v.position += glm::vec3(0.0f, 1.3f, 0.0f);
+            m_data.vertices.push_back(v);
+        }
+        for (uint32_t i : crown.indices) m_data.indices.push_back(base + i);
+        m_mesh = ve::Mesh::create(r, m_data);
+        m_material = material({0.3f, 0.5f, 0.2f});
+        m_settings.frames = 8;
+        m_settings.frameResolution = 64;
+        m_file = ve::impostorCachePath(m_data, {}, {m_material}, m_settings);
+        ctx.check("the cache file is under generated/impostors/",
+                  m_file.parent_path() == m_dir / "generated" / "impostors" && m_file.extension() == ".veimpostor", m_file.string());
+        ve::ImpostorSettings sharper = m_settings;
+        sharper.frameResolution = 32;
+        ctx.check("another colour or resolution: another file",
+                  ve::impostorCachePath(m_data, {}, {material({0.6f, 0.5f, 0.2f})}, m_settings) != m_file &&
+                      ve::impostorCachePath(m_data, {}, {m_material}, sharper) != m_file &&
+                      ve::impostorCachePath(m_data, {}, {material({0.3f, 0.5f, 0.2f})}, m_settings) == m_file);
+        m_bakes = ve::Impostor::bakeCount();
+        m_first = ve::bakeImpostorCached(r, *m_mesh, m_data, {}, {m_material}, m_settings);
+        ctx.check("not in the cache yet: baked, uncompressed for now", m_first && ve::Impostor::bakeCount() == m_bakes + 1 && !bc7(*m_first));
+        show("Impostor (baked)", *m_first, -1.6f);
+        ctx.lookAt({0.0f, 1.5f, -6.0f}, glm::vec3(0.0f, 1.5f, 0.0f));
+    }
+    ~ImpostorCache() override
+    {
+        ve::GameObject::engine().assets().setCooking(m_before);
+        std::error_code ec;
+        std::filesystem::remove_all(m_dir, ec);
+    }
+    void update(Context& ctx, float) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        switch (m_phase) {
+        case 0: {
+            // Compressed in the background (BC7 at 512 x 512 takes a moment on the CPU).
+            std::error_code ec;
+            if (!std::filesystem::exists(m_file, ec) || !bc7(*m_first)) return;
+            ctx.check("written to the cache and swapped into the live impostor", true);
+            const uint32_t hits = ve::impostorCacheHits();
+            m_bakes = ve::Impostor::bakeCount();
+            m_second = ve::bakeImpostorCached(r, *m_mesh, m_data, {}, {m_material}, m_settings);
+            ctx.check("the second request loads the cache file: no bake",
+                      m_second && ve::Impostor::bakeCount() == m_bakes && ve::impostorCacheHits() == hits + 1 && bc7(*m_second));
+            ctx.check("same framing and outline as the bake",
+                      m_second && m_second->outline() == m_first->outline() && m_second->framing().radius == m_first->framing().radius &&
+                          m_second->framing().frames == m_settings.frames &&
+                          m_second->albedoAtlas()->width() == m_settings.frames * m_settings.frameResolution);
+            if (m_second) show("Impostor (from the cache)", *m_second, 1.6f);
+            // Synchronous cooking (VE_COOK=sync, vecook --world): written before the call returns.
+            ve::AssetManager& assets = ve::GameObject::engine().assets();
+            assets.setCooking({.cacheDir = m_dir, .useCooked = true, .cookOnDemand = true, .synchronous = true});
+            auto other = material({0.6f, 0.45f, 0.2f});
+            auto sync = ve::bakeImpostorCached(r, *m_mesh, m_data, {}, {other}, m_settings);
+            ctx.check("synchronous cooking: written and compressed at once",
+                      sync && bc7(*sync) && std::filesystem::exists(ve::impostorCachePath(m_data, {}, {other}, m_settings), ec));
+            m_waitFrom = ctx.frame();
+            m_phase = 1;
+            return;
+        }
+        case 1:
+            if (ctx.frame() < m_waitFrom + 5) return;
+            ctx.screenshot("cached");
+            ctx.pass();
+            return;
+        }
+    }
+};
+TB_TEST(ImpostorCache, "render.impostor_cache",
+        "Impostor bakes are compressed into the impostor cache in the background and loaded from it next time (no bake)");
 
 /// DLSS, FSR and XeSS in turn at Performance (half size per axis): where one
 /// can't run (no SDK compiled in, no runtime library, unsupported GPU) it says

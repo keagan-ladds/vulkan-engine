@@ -274,6 +274,15 @@ Impostor::Pixels readAtlases(Renderer& renderer, const Image& a, const Image* no
 }
 } // namespace
 
+void Impostor::replaceAtlases(std::shared_ptr<Texture> albedo, std::shared_ptr<Texture> normal)
+{
+    if (!albedo || !normal) return;
+    m_albedo = std::move(albedo);
+    m_normal = std::move(normal);
+    m_material->setTexture(0, m_albedo);
+    m_material->setTexture(1, m_normal);
+}
+
 Impostor::Pixels Impostor::readPixels(Renderer& renderer) const
 {
     return readAtlases(renderer, m_albedo->image(), &m_normal->image());

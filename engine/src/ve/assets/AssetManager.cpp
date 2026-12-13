@@ -229,7 +229,16 @@ void AssetManager::queueCook(const std::string& name, CookWork work)
     jobs::Handle h = jobs::submit([work = std::move(work), result](const std::atomic<bool>& cancelled) { *result = work(cancelled); },
                                   jobs::Lane::Background);
     m_cookJobs[name] = {h, result};
-    m_cookStats.cooking = uint32_t(m_cookJobs.size());
+    m_cookStats.cooking = uint32_t(m_cookJobs.size() + m_deferredCooks.size());
+}
+
+void AssetManager::queueCookLater(const std::string& name, std::function<CookWork()> prepare)
+{
+    if (!m_cook.cookOnDemand || m_cook.synchronous || m_cookJobs.count(name)) return;
+    for (const auto& d : m_deferredCooks)
+        if (d.first == name) return;
+    m_deferredCooks.emplace_back(name, std::move(prepare));
+    m_cookStats.cooking = uint32_t(m_cookJobs.size() + m_deferredCooks.size());
 }
 
 void AssetManager::updateCooking()
@@ -243,7 +252,8 @@ void AssetManager::updateCooking()
         const CookJobResult& r = *it->second.result;
         if (r.ok) {
             ++m_cookStats.cookedNow;
-            log::info("Cooked {}: {} (used from the next load)", it->first, r.summary);
+            log::info("Cooked {}: {}{}", it->first, r.summary, r.then ? "" : " (used from the next load)");
+            if (r.then) r.then();
             if (m_reloadAfterCook.erase(it->first)) reload.push_back(it->first);
         } else if (!it->second.handle.cancelled()) {
             ++m_cookStats.failed;
@@ -251,7 +261,13 @@ void AssetManager::updateCooking()
         }
         it = m_cookJobs.erase(it);
     }
-    m_cookStats.cooking = uint32_t(m_cookJobs.size());
+    // Deferred cooks: prepared here (main thread) one at a time while the pool has room.
+    while (!m_deferredCooks.empty() && m_cookJobs.size() < 2) {
+        auto [name, prepare] = std::move(m_deferredCooks.front());
+        m_deferredCooks.erase(m_deferredCooks.begin());
+        if (CookWork work = prepare()) queueCook(name, std::move(work));
+    }
+    m_cookStats.cooking = uint32_t(m_cookJobs.size() + m_deferredCooks.size());
     for (const std::string& asset : reload) reloadTexture(asset); // now from the cooked copy (or cooked again)
 }
 

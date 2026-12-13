@@ -259,16 +259,17 @@ million grass blades), scaling up on discrete GPUs.
   `veLodDither()` to crossfade; otherwise they pop. Depth-only shadows never crossfade.
 
 ### 12c — Impostors ✅
-- [x] Octahedral impostor baking (`Impostor::bake`): N×N hemi-octahedral views (default 12×12 × 128 px) rendered on the GPU into an albedo atlas (sRGB) + object-space normal atlas, mip chain (stops at 8 px frames), at load time (a few ms per mesh; StandardMaterial layout)
+- [x] Octahedral impostor baking (`Impostor::bake`): N×N hemi-octahedral views (default 12×12 × 256 px, was 128) rendered on the GPU into an albedo atlas (sRGB) + object-space normal atlas, mip chain (stops at 8 px frames), at load time (a few ms per mesh; StandardMaterial layout)
 - [x] Impostor rendering as the last LOD: camera-facing quad, 3-frame barycentric blend with per-frame ray/plane intersection (parallax-correct), alpha-weighted blending, normal-mapped engine lighting (receives shadows, day/night), per-instance tint, LOD crossfade
 - [x] Impostor shadows: quad faces the light (from the shadow view-projection rows), nearest frame alpha test
 - [x] Savanna: acacia/baobab/fever trees use mesh → simplified mesh → impostor; `SAVANNA_LODBIAS` test hook
+- [x] Impostor cache: bakes of code-built meshes compressed to BC7 in the background and kept in `cooked/generated/impostors/` (keyed by geometry, materials and settings; `vecook --world` fills it); 256 px frames, and the savanna trees switch from the full mesh straight to the impostor (no simplified mesh); testbed `render.impostor_cache`
 - [x] Material detail in the atlases: normal maps, roughness (metallic-roughness maps) and translucency are baked (normal atlas: rg normal in frame axes, b roughness, a translucency; coverage-scaled); backlit impostors glow and their shadows let light through like the meshes; testbed `render.impostor_material` (baked and cooked copies)
 - [x] Wireframe overlay (F1 > Opaque, editor View menu, `VE_WIREFRAME=1`): triangle edges over the textured scene, coloured by LOD, impostor cards magenta (shows each card's wasted area); testbed `render.wireframe`
 - [x] Tighter impostor cards: a strip of 8 rows fitted to the blended frames' baked outlines (per mip, projected from the camera; shadows too), the same pixels as the full card for 19–44 % of its fragments on the savanna trees; testbed `render.impostor_strip`
 - [ ] Frames fitted to the tree (not the bounding sphere) for sharper atlases
 - **Result:** impostors are visually equivalent to the meshes at distance (colour, faceting, shadows); aerial view with every prop visible at 60 FPS (GPU about 14 ms, Iris Xe)
-- Not done: disk cache for baked atlases (baking is fast enough for now), depth/pixel-depth-offset for impostor intersections, full-sphere (looking from below) variant
+- Not done: depth/pixel-depth-offset for impostor intersections, full-sphere (looking from below) variant
 
 ### 12e — Screen-space effects ✅ (requested alongside 12c)
 - [x] Thin G-buffer: `SceneNormal` (world normal + roughness) as a second Forward target; `veGBuffer()`; engine, sandbox and template shaders write it; `independentBlend` required
