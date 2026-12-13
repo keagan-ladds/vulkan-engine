@@ -142,6 +142,8 @@ public:
     float fogBaseHeight = 0.0f;
     float sunShafts = 0.4f;
     bool clouds = true;         ///< vfx::AtmospherePass::clouds (off: a clear sky, graded by the haze alone)
+    float cloudScale = 0.0f;    ///< vfx::AtmospherePass::baseScale: metres per cloud noise tile (smaller = more, smaller clouds); 0 = the pass's own
+    float cloudDetail = -1.0f;  ///< vfx::AtmospherePass::detailStrength: how ragged the cloud edges are (0..1); < 0 = the pass's own
     float haze = 1.5f;          ///< vfx::AtmospherePass::haze (dust in the air: whiter horizon, bigger sun glow)
     float bloom = 0.05f;        ///< vfx::BloomPass::intensity
     bool grading = false;       ///< vfx::ColorGradingPass on, with the settings below

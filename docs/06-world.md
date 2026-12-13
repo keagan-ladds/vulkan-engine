@@ -68,6 +68,10 @@ Export glTF (`.glb` / `.gltf`, +Y up) with one object per level:
   level just works. Base colour factors and vertex colours tint the mesh, and
   the vertex height (0..1) is the wind sway weight. Switch distances are
   `lodDistances` (m), dithered over `lodBlend`.
+  With no `mesh` the layer generates blades: clumps of `bladesPerClump`
+  strips, each `bladeSegments` pieces long (3 by default), tapering to the tip
+  and arcing over by `bladeCurve` (0 = straight). `2 * bladeSegments - 1`
+  triangles a blade: give short undergrowth 1 or 2 segments.
 - **Foliage** (`FoliageType::mesh`): real size. `lodMode` is screen size or
   distance, with `lodThresholds`. `impostor` adds a baked octahedral impostor as
   the last level, and `autoLods` simplifies one-level meshes. Both are better

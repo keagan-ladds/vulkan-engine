@@ -109,7 +109,9 @@ void main()
     float cutoff = m.params[1].w;
     if (cutoff > 0.0 && base.a < cutoff) discard;
 
-    vec3 N = normalize(inNormal);
+    // (A scan thinned to a few triangles can carry a zero normal or a tangent
+    // along its normal: normalizing those gives NaN, which TAA then spreads.)
+    vec3 N = dot(inNormal, inNormal) > 1e-12 ? normalize(inNormal) : vec3(0.0, 1.0, 0.0);
     if (!gl_FrontFacing) N = -N;
     vec3 Ng = N;
     if (m.textures[1] != VE_INVALID || m.textures[8] != VE_INVALID) {
@@ -127,7 +129,8 @@ void main()
             bn.xy *= b.x > 0.0 ? b.x : 1.0;
             tn = vec3(tn.xy + bn.xy, tn.z * bn.z); // whiteout blend
         }
-        vec3 T = normalize(inTangent.xyz - N * dot(N, inTangent.xyz));
+        vec3 T = inTangent.xyz - N * dot(N, inTangent.xyz);
+        T = dot(T, T) > 1e-10 ? normalize(T) : normalize(cross(N, abs(N.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
         vec3 B = cross(N, T) * inTangent.w;
         N = normalize(mat3(T, B, N) * tn);
     }

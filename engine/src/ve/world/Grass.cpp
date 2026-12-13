@@ -230,8 +230,13 @@ void GrassPass::setup(RenderGraph&)
 
 MeshData GrassPass::bladeClump() const
 {
-    // One clump: crossed blades around the origin, unit height. uv.x = per-blade
-    // random, uv.y = 0 root .. 1 tip; colour.r = blade height factor.
+    // One clump: blades around the origin, unit height. Each blade is a strip
+    // of `bladeSegments` pieces that narrows to a point and arcs over
+    // (bladeCurve). Its vertices lie on the blade's centre line; the offset to
+    // its edge is in tangent.y / .w (x / z; the shader scales it by the blade
+    // width), the blade's root in tangent.x / .z. uv.x = per-blade random,
+    // uv.y = 0 root .. 1 tip; colour.r = blade height factor, colour.g =
+    // per-blade shade (0..1).
     const GrassDesc& d = m_desc;
     MeshData md;
     uint32_t seed = 12345u;
@@ -239,28 +244,45 @@ MeshData GrassPass::bladeClump() const
         seed = seed * 1664525u + 1013904223u;
         return float(seed >> 8) / 16777216.0f;
     };
+    const uint32_t segments = std::clamp(d.bladeSegments, 1u, 6u);
     for (uint32_t i = 0; i < std::max(d.bladesPerClump, 1u); ++i) {
         const float a = (float(i) + rnd() * 0.6f) / float(d.bladesPerClump) * std::numbers::pi_v<float>;
         const float r = std::sqrt(rnd()) * d.clumpRadius;
         const float pa = rnd() * 2.0f * std::numbers::pi_v<float>;
         const glm::vec3 base(std::cos(pa) * r, 0.0f, std::sin(pa) * r);
         const glm::vec3 side(std::cos(a), 0.0f, std::sin(a));
-        const glm::vec3 lean = glm::vec3(-side.z, 0.0f, side.x) * (rnd() - 0.5f) * 0.5f;
+        // Leaning away from the clump's middle as much as to either side, and arcing that way.
+        const glm::vec3 across(-side.z, 0.0f, side.x);
+        const glm::vec3 lean = across * (rnd() - 0.5f) * 0.5f + base * (r > 1e-4f ? 0.6f * rnd() / std::max(d.clumpRadius, 1e-4f) : 0.0f) * 0.4f;
+        const float curve = d.bladeCurve * (0.4f + 1.2f * rnd());
+        const glm::vec3 arc = glm::length(lean) > 1e-4f ? glm::normalize(lean) : across;
         const float hf = 0.7f + 0.3f * rnd();
         const float br = rnd();
+        const float shade = rnd();
         const auto first = static_cast<uint32_t>(md.vertices.size());
-        Vertex v[3];
-        v[0].position = base - side * 0.5f;
-        v[1].position = base + side * 0.5f;
-        v[2].position = base + glm::vec3(0.0f, 1.0f, 0.0f) + lean; // x/z of the side are scaled by bladeWidth in the shader
-        for (int k = 0; k < 3; ++k) {
-            v[k].normal = glm::vec3(0, 1, 0);
-            v[k].uv = {br, k == 2 ? 1.0f : 0.0f};
-            v[k].color = glm::vec4(hf, 0, 0, 1);
-            v[k].tangent = glm::vec4(base, 0.0f); // blade root (for width scaling)
+        auto vertex = [&](float t, float edge) {
+            Vertex v;
+            // Straight lean, plus an arc that grows with the square of the height (and costs a little of it).
+            v.position = base + glm::vec3(0.0f, t - curve * 0.35f * t * t, 0.0f) + lean * t + arc * (curve * t * t);
+            const glm::vec3 offset = side * (edge * 0.5f * (1.0f - 0.85f * t * t));
+            v.normal = glm::vec3(0, 1, 0);
+            v.uv = {br, t};
+            v.color = glm::vec4(hf, shade, 0, 1);
+            v.tangent = glm::vec4(base.x, offset.x, base.z, offset.z);
+            md.vertices.push_back(v);
+        };
+        for (uint32_t s = 0; s < segments; ++s) {
+            const float t = float(s) / float(segments);
+            vertex(t, -1.0f);
+            vertex(t, 1.0f);
         }
-        md.vertices.insert(md.vertices.end(), {v[0], v[1], v[2]});
-        md.indices.insert(md.indices.end(), {first, first + 1, first + 2});
+        vertex(1.0f, 0.0f);
+        for (uint32_t s = 0; s + 1 < segments; ++s) {
+            const uint32_t q = first + s * 2;
+            md.indices.insert(md.indices.end(), {q, q + 1, q + 3, q, q + 3, q + 2});
+        }
+        const uint32_t q = first + (segments - 1) * 2;
+        md.indices.insert(md.indices.end(), {q, q + 1, q + 2});
     }
     return md;
 }

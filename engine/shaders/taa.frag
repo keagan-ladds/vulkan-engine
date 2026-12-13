@@ -35,7 +35,12 @@ vec3 fromYCoCg(vec3 c) { return vec3(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z
 vec3 tonemap(vec3 c) { return c / (1.0 + max(c.r, max(c.g, c.b))); }
 vec3 untonemap(vec3 c) { return c / max(1.0 - max(c.r, max(c.g, c.b)), 1e-4); }
 
-vec3 historyAt(vec2 uv) { return textureLod(veTextures[nonuniformEXT(pc.history)], uv, 0.0).rgb; }
+// A colour the resolve can blend: one NaN or infinite pixel (a degenerate
+// normal, a glint into the sun) would otherwise spread through the 3x3 filter
+// and then live on in the history as a growing black square.
+vec3 sane(vec3 c) { return mix(clamp(c, vec3(0.0), vec3(60000.0)), vec3(0.0), isnan(c)); }
+
+vec3 historyAt(vec2 uv) { return sane(textureLod(veTextures[nonuniformEXT(pc.history)], uv, 0.0).rgb); }
 
 // Catmull-Rom with 5 bilinear taps (the corner taps are negligible).
 vec3 historyCatmullRom(vec2 uv)
@@ -85,7 +90,7 @@ void main()
     for (int y = -1; y <= 1; ++y) {
         for (int x = -1; x <= 1; ++x) {
             ivec2 q = clamp(p + ivec2(x, y), ivec2(0), maxP);
-            vec3 c = toYCoCg(tonemap(max(texelFetch(veTextures[nonuniformEXT(pc.current)], q, 0).rgb, vec3(0.0))));
+            vec3 c = toYCoCg(tonemap(sane(texelFetch(veTextures[nonuniformEXT(pc.current)], q, 0).rgb)));
             m1 += c;
             m2 += c * c;
             // Texel q shows what is at its centre minus the jitter without

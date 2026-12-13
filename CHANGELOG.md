@@ -172,6 +172,18 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   `SAVANNA_HUD=0` hides the HUD anywhere. The sandbox's grass shader now
   lights blades side-on as well, so a low sun turns a field golden instead
   of leaving it the colour of the sky.
+- **Grass blades bend.** A generated blade is now a strip of
+  `GrassLayer::bladeSegments` pieces (default 3; `GrassDesc::bladeSegments`)
+  that tapers to its tip and arcs over by `bladeCurve` (0 = straight, the old
+  look, with `bladeSegments` 1), each blade a slightly different shade and
+  darker at the root. Fields read as grass rather than as rows of triangles;
+  a clump costs `2 * bladeSegments - 1` triangles a blade instead of 1, so
+  short undergrowth layers should set `bladeSegments` 1 or 2.
+- **Sandbox: two hero buildings in the outpost kit**, modelled part by part
+  (`trading_store`, `garage` in `tools/blender/outpost_kit/make_kit.py`): masonry
+  painted in bands, flaking joinery, a veranda on posts, a roller door, fitted
+  interiors; six more texture sets for them. The showcase scene is built
+  around them, at golden hour. `SceneLook` gains `cloudScale` / `cloudDetail`.
 - **Sandbox: the outpost kit** (docs/12-outpost-kit.md): 24 buildings, fences
   and props of a roadside settlement, modelled in Blender by
   `tools/blender/outpost_kit/` with three levels of detail and a collision
@@ -691,6 +703,9 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   `TerrainBiome`, `TerrainMaterial`.
 
 ### Fixed
+- TAA: one NaN or infinite pixel in the scene colour (a degenerate normal, a
+  glint straight into the sun) grew into a black square that stayed in the
+  history. The resolve now ignores such pixels.
 - Ambient light indoors: a bright band ran under every ceiling, where the
   ground-bounce probe (1.5 m above the surface point) came out above the
   roof into the sun. Surfaces with low occlusion (`VeSurface::ao`, e.g. baked

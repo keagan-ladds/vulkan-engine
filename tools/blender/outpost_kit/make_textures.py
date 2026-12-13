@@ -4,7 +4,9 @@ sandbox/assets/textures/outpost/ as <name>_albedo.jpg (sRGB), <name>_normal.jpg
 (OpenGL convention, +Y up) and <name>_orm.jpg (R = ambient occlusion,
 G = roughness, B = metallic).
 
-    python3 tools/blender/outpost_kit/make_textures.py [--cache <folder>]
+    python3 tools/blender/outpost_kit/make_textures.py [--cache <folder>] [--only <name>,<name>...]
+
+--only writes just those sets (the others, and corrugation.json, stay as they are).
 
 The surfaces are photographed, tiling PBR sets from Poly Haven
 (https://polyhaven.com, CC0): the script downloads their 1K maps
@@ -56,6 +58,13 @@ SETS = {
     "reeds": ("bamboo_wall", 2.0, 2.0, {}),                 # cane screens, stalks along V
     "canvas": ("rough_linen", 0.6, 0.6, {}),                # tarpaulins, awnings: faded blue
     "canvas_tan": ("rough_linen", 0.6, 0.6, {"hue": (215, 32), "maps": ("albedo",)}),
+    # The hero buildings (trading store, garage): painted masonry and joinery.
+    "plaster_red": ("peeling_painted_wall", 2.4, 2.4, {}),  # oxide-red paint, cracked and peeling: the dado of a wall
+    "brick_ochre": ("painted_worn_brick", 1.4, 1.4, {}),    # brickwork under worn ochre paint
+    "planks_green": ("green_rough_planks", 1.6, 1.6, {"turn": True}),  # doors, shutters, fascias: flaking green paint
+    "planks_blue": ("blue_painted_planks", 1.6, 1.6, {"turn": True}),  # the same in weathered blue
+    "shutter": ("rusted_shutter", 1.6, 1.6, {}),            # a roller door's slats (running along U), blue paint rusting through
+    "floor": ("concrete_floor_worn_001", 3.0, 3.0, {}),     # a worn screed floor
     # VE Painted overlays (world-space triplanar, albedo only).
     "dirt": ("red_dirt_mud_01", 1.5, 1.5, {"maps": ("albedo",), "size": 512, "saturation": 0.6}),
     "rust": ("rust_coarse_01", 2.2, 2.2, {"maps": ("albedo",), "size": 512}),
@@ -276,6 +285,10 @@ def main():
     os.makedirs(cache, exist_ok=True)
     os.makedirs(OUT, exist_ok=True)
     print("Outpost kit textures ->", os.path.normpath(OUT))
+    if "--only" in sys.argv:
+        for name in sys.argv[sys.argv.index("--only") + 1].split(","):
+            photographed(name, cache)
+        return 0
     for name in SETS:
         photographed(name, cache)
     rubber()

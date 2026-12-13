@@ -105,6 +105,8 @@ struct GrassDesc {
     float maxHeight = 1.0f;    ///< Tallest clump (m).
     float bladeWidth = 0.05f;  ///< Procedural blades: width at the base (m).
     uint32_t bladesPerClump = 4; ///< Procedural blades per clump.
+    uint32_t bladeSegments = 3;  ///< Procedural blades: pieces along each blade (1 = a straight triangle; 2-4 lets it arc). 1..6.
+    float bladeCurve = 0.35f;    ///< Procedural blades: how far a blade arcs over, as a fraction of its height (0 = straight; varies per blade).
     float clumpRadius = 0.25f; ///< Procedural blades: spread of a clump's roots (m).
     /// Per-clump random rotation: always a full random yaw (around up), plus a
     /// tilt of up to maxTilt radians around a random horizontal axis, so clumps

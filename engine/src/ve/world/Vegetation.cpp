@@ -866,7 +866,7 @@ std::string GrassLayer::state() const
     // What needs new textures / meshes / shaders (the rest is applied live).
     std::ostringstream s;
     s << mesh << '|' << lodDistances.x << ',' << lodDistances.y << ',' << lodDistances.z << '|' << texture << '|' << cards
-      << '|' << bladesPerClump << '|' << clumpRadius << '|' << fragmentShader << '|' << biomes << '|' << biomeThreshold
+      << '|' << bladesPerClump << '|' << bladeSegments << '|' << bladeCurve << '|' << clumpRadius << '|' << fragmentShader << '|' << biomes << '|' << biomeThreshold
       << '|' << minGroundHeight << '|' << maxGroundHeight << '|' << maxSlope << '|' << inWater << ',' << minWaterDepth << ','
       << maxWaterDepth << '|' << patchFrequency << '|'
       << patchContrast << '|' << patchOffset << '|' << colorFrequency << '|' << heightFrequency << '|' << heightVariation
@@ -1214,6 +1214,8 @@ void GrassLayer::rebuild()
     d.mask = makeMask(td, m_exclusions);
     d.detail = makeDetail(m_exclusions);
     d.bladesPerClump = uint32_t(std::max(bladesPerClump, 1));
+    d.bladeSegments = uint32_t(std::clamp(bladeSegments, 1, 6));
+    d.bladeCurve = bladeCurve;
     d.clumpRadius = clumpRadius;
     d.castShadows = castShadows;
     d.fragmentShader = fragmentShader;
@@ -1628,6 +1630,8 @@ void registerVegetationTypes(TypeRegistry& r)
         t.field("maxHeight", &GrassLayer::maxHeight).range(0.01f, 20.0f).speed(0.01f);
         t.field("bladeWidth", &GrassLayer::bladeWidth).range(0.001f, 1.0f).speed(0.001f);
         t.field("bladesPerClump", &GrassLayer::bladesPerClump).range(1.0f, 32.0f);
+        t.field("bladeSegments", &GrassLayer::bladeSegments).range(1.0f, 6.0f).tooltip("pieces along each blade: 1 = a straight triangle, 3 arcs smoothly");
+        t.field("bladeCurve", &GrassLayer::bladeCurve).range(0.0f, 1.0f).speed(0.01f).tooltip("how far blades arc over, as a fraction of their height");
         t.field("clumpRadius", &GrassLayer::clumpRadius).range(0.0f, 5.0f).speed(0.01f);
         t.field("maxTilt", &GrassLayer::maxTilt).range(0.0f, 1.5f).speed(0.01f);
         t.field("sway", &GrassLayer::sway).range(0.0f, 5.0f).speed(0.01f);

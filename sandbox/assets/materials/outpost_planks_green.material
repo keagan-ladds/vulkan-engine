@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "fragmentShader": "standard_painted.frag",
+  "vertexColorWeight": 0,
+  "albedo": "textures/outpost/planks_green_albedo.jpg",
+  "baseColor": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+  ],
+  "metallicRoughness": "textures/outpost/planks_green_orm.jpg",
+  "occlusion": "textures/outpost/planks_green_orm.jpg",
+  "normal": "textures/outpost/planks_green_normal.jpg",
+  "roughness": 1.0,
+  "metallic": 0.0,
+  "normalStrength": 1.0,
+  "uvScale": [
+    1.0,
+    1.0
+  ],
+  "translucency": 0.0,
+  "translucencyColor": [
+    1.0,
+    1.0,
+    1.0
+  ],
+  "translucencyTexture": "",
+  "textures": [
+    {
+      "slot": 5,
+      "path": "textures/outpost/dirt_albedo.jpg"
+    },
+    {
+      "slot": 6,
+      "path": "textures/grime/grime_patches_mask.png"
+    }
+  ],
+  "params": [
+    {
+      "slot": 4,
+      "value": [
+        1.0,
+        0.7,
+        1.0,
+        0.75
+      ]
+    },
+    {
+      "slot": 5,
+      "value": [
+        0.62,
+        0.58,
+        0.55,
+        0.95
+      ]
+    },
+    {
+      "slot": 6,
+      "value": [
+        0.05,
+        0.04,
+        0.03,
+        0.95
+      ]
+    },
+    {
+      "slot": 7,
+      "value": [
+        0.55,
+        2.0,
+        0.65,
+        0.2
+      ]
+    },
+    {
+      "slot": 8,
+      "value": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "slot": 9,
+      "value": [
+        1.0,
+        1.0,
+        1.0,
+        0.0
+      ]
+    }
+  ],
+  "receiveDecals": true
+}

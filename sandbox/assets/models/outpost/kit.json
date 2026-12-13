@@ -1,4 +1,26 @@
 {
+  "trading_store": {
+    "title": "Trading store",
+    "kind": "building",
+    "triangles": [
+      16090,
+      1042,
+      116
+    ],
+    "collisionTriangles": 514,
+    "materials": 13
+  },
+  "garage": {
+    "title": "Garage",
+    "kind": "building",
+    "triangles": [
+      13204,
+      1494,
+      90
+    ],
+    "collisionTriangles": 530,
+    "materials": 14
+  },
   "shack_small": {
     "title": "Tin shack (small)",
     "kind": "building",

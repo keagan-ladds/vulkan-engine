@@ -109,6 +109,8 @@ VE_REGISTER_TYPE(SceneLook, "SceneLook")
     t.field("fogBaseHeight", &SceneLook::fogBaseHeight);
     t.field("sunShafts", &SceneLook::sunShafts).range(0.0f, 4.0f).speed(0.01f);
     t.field("clouds", &SceneLook::clouds);
+    t.field("cloudScale", &SceneLook::cloudScale).range(0.0f, 30000.0f);
+    t.field("cloudDetail", &SceneLook::cloudDetail).range(-1.0f, 1.0f).speed(0.01f);
     t.field("haze", &SceneLook::haze).range(0.0f, 10.0f).speed(0.02f);
     t.field("bloom", &SceneLook::bloom).range(0.0f, 1.0f).speed(0.002f);
     t.field("grading", &SceneLook::grading);
@@ -135,6 +137,8 @@ void SceneLook::apply(ve::Renderer& renderer) const
     if (auto* sky = g.findPass<vfx::AtmospherePass>()) {
         sky->haze = haze;
         sky->clouds = clouds;
+        if (cloudScale > 0.0f) sky->baseScale = cloudScale;
+        if (cloudDetail >= 0.0f) sky->detailStrength = cloudDetail;
     }
     if (auto* b = g.findPass<vfx::BloomPass>()) b->intensity = bloom;
     if (auto* grade = g.findPass<vfx::ColorGradingPass>()) {

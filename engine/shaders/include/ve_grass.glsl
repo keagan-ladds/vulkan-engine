@@ -126,15 +126,16 @@ vec3 veGrassCardPosition(VeGrassClump c, vec3 position)
     return c.root + veGrassRotate(c, position * c.height);
 }
 
-// Blade mode: world position of a clump-mesh vertex (before wind).
-vec3 veGrassVertexPosition(VeGrassClump c, vec3 position, vec3 bladeRoot, vec2 uv, float heightFactor)
+// Blade mode: world position of a clump-mesh vertex (before wind). `position`
+// lies on the blade's centre line (unit height); `blade` = the blade's root in
+// x / z and the offset to the blade's edge in y / w (x / z, in blade widths).
+vec3 veGrassVertexPosition(VeGrassClump c, vec3 position, vec4 blade, vec2 uv, float heightFactor)
 {
-    vec3 local = position - bladeRoot;
+    vec3 root = vec3(blade.x, 0.0, blade.z);
     float h = c.height * heightFactor;
-    vec3 off = vec3(local.x, local.y * h, local.z);
-    off.xz *= uv.y > 0.5 ? h : c.width * 2.0; // root: blade width; tip: lean scales with height
-    off += bladeRoot * vec3(1.0, 0.0, 1.0);
-    return c.root + veGrassRotate(c, off);
+    vec3 off = (position - root) * h; // lean and arc scale with the height
+    off.xz += blade.yw * (c.width * 2.0);
+    return c.root + veGrassRotate(c, off + root);
 }
 
 // Full placement of a clump-mesh vertex: blades or cards (params[5].x), then
@@ -143,7 +144,7 @@ vec3 veGrassVertexPosition(VeGrassClump c, vec3 position, vec3 bladeRoot, vec2 u
 vec3 veGrassPlace(VeMaterial m, VeGrassClump c, vec3 position, vec4 tangent, vec2 uv, vec4 color, out float tip)
 {
     bool cards = m.params[5].x > 0.5;
-    vec3 world = cards ? veGrassCardPosition(c, position) : veGrassVertexPosition(c, position, tangent.xyz, uv, color.r);
+    vec3 world = cards ? veGrassCardPosition(c, position) : veGrassVertexPosition(c, position, tangent, uv, color.r);
     // Mesh clumps can be wider than a terrain cell: shift each vertex by the
     // ground under it (relative to the root) so the whole clump follows the
     // slope instead of floating on the downhill side and sinking uphill.

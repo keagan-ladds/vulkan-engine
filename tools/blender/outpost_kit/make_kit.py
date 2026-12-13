@@ -690,7 +690,7 @@ def door_leaf(b, lod, hinge, d, width, height, angle, col=CLEAN, mat="planks"):
             b.beam((0.06, 0.033, 0.32), (width - 0.06, 0.033, height - 0.32), 0.09, 0.025, mat, grimy(col, 0.85))
 
 
-def frame(b, p, d, s0, s1, z0, z1, depth=0.07, size=0.06, col=CLEAN, sill=True, inset=0.0):
+def frame(b, p, d, s0, s1, z0, z1, depth=0.07, size=0.06, col=CLEAN, sill=True, inset=0.0, mat="timber"):
     """Timber around an opening of a wall (see wall()): posts, a lintel and optionally a sill."""
     d = Vector((d[0], d[1], 0.0))
     n = Vector((d.y, -d.x, 0.0))
@@ -699,11 +699,11 @@ def frame(b, p, d, s0, s1, z0, z1, depth=0.07, size=0.06, col=CLEAN, sill=True, 
     def at(s, z):
         return p + d * s + Vector((0, 0, z)) - n * (depth / 2 - 0.02)
 
-    b.beam(at(s0 - size / 2, z0), at(s0 - size / 2, z1 + size), size, depth, "timber", col, skip="-z", roll=math.atan2(d.y, d.x))
-    b.beam(at(s1 + size / 2, z0), at(s1 + size / 2, z1 + size), size, depth, "timber", col, skip="-z", roll=math.atan2(d.y, d.x))
-    b.beam(at(s0, z1 + size / 2), at(s1, z1 + size / 2), depth, size, "timber", col, skip="+z-z")
+    b.beam(at(s0 - size / 2, z0), at(s0 - size / 2, z1 + size), size, depth, mat, col, skip="-z", roll=math.atan2(d.y, d.x))
+    b.beam(at(s1 + size / 2, z0), at(s1 + size / 2, z1 + size), size, depth, mat, col, skip="-z", roll=math.atan2(d.y, d.x))
+    b.beam(at(s0, z1 + size / 2), at(s1, z1 + size / 2), depth, size, mat, col, skip="+z-z")
     if sill:
-        b.beam(at(s0, z0 - size / 2), at(s1, z0 - size / 2), depth + 0.04, size, "timber", col, skip="+z-z")
+        b.beam(at(s0, z0 - size / 2), at(s1, z0 - size / 2), depth + 0.04, size, mat, col, skip="+z-z")
 
 
 def stone(b, lod, rng, x, y, z, size, col=P(0.3)):
@@ -1672,16 +1672,477 @@ def bench(lod):
 # Enterable buildings: the room, for the PROBE marker (the engine's
 # AmbientProbe: interior ambient light instead of the open sky's).
 #   name: (W, D, eave (front), ridge, roof kind as building() takes them, relative brightness)
+# =============================================================================
+# Hero buildings: modelled part by part rather than through building(). Masonry
+# walls painted in bands, joinery in flaking paint, a veranda, a roller door.
+# =============================================================================
+
+GREEN, BLUE = "planks_green", "planks_blue"
+STEEL = P(0.0, 0.45)
+
+
+def masonry(b, lod, seed, p, d, length, top, openings, thickness, bands):
+    """A thick wall (see wall()) painted in horizontal bands, bottom to top:
+    (height the band ends at or None for the wall's top, material, paint)."""
+    if lod == "col":
+        wall_collision(b, p, d, length, top, openings, max(0.14, thickness))
+        return
+    base = 0.0
+    for i, (z, mat, paint) in enumerate(bands):
+        hi = 1e9 if z is None else z
+        opens = [(s0, s1, max(z0, base), min(z1, hi)) for (s0, s1, z0, z1) in openings if min(z1, hi) > max(z0, base) + 1e-4]
+        band_top = top if z is None else (lambda s, z=z: z)
+        wall(b, lod, random.Random(seed * 13 + i), p, d, length, band_top, mat, opens, thickness, 0.0, [paint], base)
+        base = hi
+
+
+def slab(b, lod, x0, y0, x1, y1, z0, z1, top_mat="floor", side_mat="concrete", paint=P(0.3)):
+    """A floor slab: sides, and a top in tiles about a metre across at the near
+    level (for the baked occlusion: dark along the walls standing on it)."""
+    if lod == "col":
+        b.box((x0, y0, z0), (x1, y1, z1), "concrete")
+        return
+    b.box((x0, y0, z0), (x1, y1, z1), side_mat, paint, skip="-z+z")
+    nx, ny = (max(2, round((x1 - x0) / 1.1)), max(2, round((y1 - y0) / 1.1))) if lod == 0 else (1, 1)
+    xs = [lerp(x0, x1, i / nx) for i in range(nx + 1)]
+    ys = [lerp(y0, y1, i / ny) for i in range(ny + 1)]
+    for i in range(nx):
+        for j in range(ny):
+            b.poly([(xs[i], ys[j], z1), (xs[i + 1], ys[j], z1), (xs[i + 1], ys[j + 1], z1), (xs[i], ys[j + 1], z1)], top_mat, paint, (0, 1, 0))
+
+
+def ramp(b, lod, x0, x1, y_top, y_foot, z_top, z_foot, mat="concrete", paint=P(0.35)):
+    """A wedge from the edge (y_top, z_top) down to (y_foot, z_foot): an apron, or the collision of a flight of steps."""
+    sgn = 1 if y_top > y_foot else -1
+    top = [(x0, y_foot, z_foot), (x1, y_foot, z_foot), (x1, y_top, z_top), (x0, y_top, z_top)]
+    b.poly(top if sgn > 0 else list(reversed(top)), mat, paint, (0, 1, 0))
+    for x, flip in ((x0, sgn < 0), (x1, sgn > 0)):
+        side = [(x, y_foot, z_foot), (x, y_top, z_top), (x, y_top, z_foot - 0.3), (x, y_foot, z_foot - 0.3)]
+        b.poly(side if flip else list(reversed(side)), mat, paint)
+
+
+def bars(b, p, d, s0, s1, z0, z1, inset, spacing=0.13):
+    """Round steel bars in a window opening of a wall (see wall()), `inset` behind its face, a flat across their middle."""
+    d = Vector((d[0], d[1], 0.0))
+    o = Vector(p) - Vector((d.y, -d.x, 0.0)) * inset
+    count = max(1, round((s1 - s0) / spacing) - 1)
+    for i in range(count):
+        s = lerp(s0, s1, (i + 1) / (count + 1))
+        b.cyl(o + d * s + Vector((0, 0, z0)), o + d * s + Vector((0, 0, z1)), 0.008, 4, "painted_metal", STEEL, caps="", smooth=False)
+    z = (z0 + z1) / 2
+    b.beam(o + d * s0 + Vector((0, 0, z)), o + d * s1 + Vector((0, 0, z)), 0.03, 0.006, "painted_metal", STEEL, skip="+z-z")
+
+
+def shutter_pair(b, lod, p, d, s0, s1, z0, z1, mat, rng, paint=P(0.0, 0.3)):
+    """Two plank shutters folded back against the wall either side of a window (see wall())."""
+    d = Vector((d[0], d[1], 0.0))
+    n = Vector((d.y, -d.x, 0.0))
+    w = (s1 - s0) / 2 - 0.01
+    door_leaf(b, lod, Vector(p) + d * (s0 - 0.03) + n * 0.035 + Vector((0, 0, z0 - 0.03)), d, w, z1 - z0, -(math.pi - rng.uniform(0.06, 0.3)), paint, mat)
+    door_leaf(b, lod, Vector(p) + d * (s1 + 0.03) + n * 0.035 + Vector((0, 0, z0 - 0.03)), -d, w, z1 - z0, math.pi - rng.uniform(0.06, 0.3), paint, mat)
+
+
+def gable_roof(b, lod, seed, W, D, eave, ridge, ov, roof_mat="tin_rust", fascia=GREEN):
+    """A gable roof over a W x D block (ridge along x), with its timbers at the
+    near level and barge boards along the gable ends."""
+    hw, hd = W / 2, D / 2
+    run = math.hypot(hd, ridge - eave)
+    rrng = random.Random(seed)
+    for side in (-1, 1):
+        s = Vector((0, -side * hd, ridge - eave)).normalized()
+        e = Vector((-hw - ov, side * hd, eave + 0.03)) - s * ov
+        if lod == "col":
+            roof_collision(b, e, (1, 0, 0), W + 2 * ov, s, run + ov)
+            continue
+        roof(b, lod, rrng, e, (1, 0, 0), W + 2 * ov, s, run + ov, roof_mat)
+        if lod == 0:
+            rafters(b, e, (1, 0, 0), W + 2 * ov, s, run + ov)
+        if lod < 2:  # barge boards, and the ridge cap: a folded strip
+            for x in (-hw - ov - 0.02, hw + ov + 0.02):
+                b.beam(e + Vector((x - e.x, 0, -0.07)), e + Vector((x - e.x, 0, -0.07)) + s * (run + ov), 0.025, 0.17, fascia, P(0.05, 0.35), roll=0.0)
+            sd = Vector((0, side * hd, -(ridge - eave))).normalized()
+            p0, p1 = Vector((-hw - ov - 0.03, 0, ridge + 0.075)), Vector((hw + ov + 0.03, 0, ridge + 0.075))
+            pts = [p0, p1, p1 + sd * 0.24, p0 + sd * 0.24] if side < 0 else [p1, p0, p0 + sd * 0.24, p1 + sd * 0.24]
+            b.poly(pts, roof_mat, P(0.15, 0.55), sd)
+    if lod == 0:  # ties across at the eaves, a post up to the ridge, struts
+        fc = grimy(CLEAN, 0.85)
+        count = max(1, round(W / 2.4) - 1)
+        for i in range(count):
+            x = -hw + W * (i + 1) / (count + 1)
+            b.beam((x, -hd + 0.02, eave - 0.06), (x, hd - 0.02, eave - 0.06), 0.06, 0.12, "timber", fc, roll=math.pi / 2)
+            b.beam((x, 0, eave), (x, 0, ridge - 0.12), 0.06, 0.06, "timber", fc, skip="+z-z")
+            for side in (-1, 1):
+                b.beam((x, side * 0.06, eave + 0.02), (x, side * hd * 0.55, lerp(eave, ridge, 0.45) - 0.14), 0.05, 0.05, "timber", fc, skip="+z-z")
+
+
+def railing(b, lod, p0, p1, height=0.95):
+    """A timber balustrade between two points on a floor: two rails, slats between them at the near level."""
+    p0, p1 = Vector(p0), Vector(p1)
+    d = p1 - p0
+    yaw = math.atan2(d.y, d.x)
+    if lod == "col":
+        with b.at(Matrix.Translation(p0) @ Matrix.Rotation(yaw, 4, "Z")):
+            b.box((0, -0.04, 0), (d.length, 0.04, height), "concrete")
+        return
+    if lod == 2:
+        return
+    up = Vector((0, 0, 1))
+    b.beam(p0 + up * height, p1 + up * height, 0.05, 0.08, "timber", WOOD, skip="+z-z", roll=yaw + math.pi / 2)
+    b.beam(p0 + up * 0.14, p1 + up * 0.14, 0.05, 0.05, "timber", WOOD, skip="+z-z", roll=yaw)
+    if lod == 0:
+        count = max(1, round(d.length / 0.17) - 1)
+        for i in range(count):
+            q = p0.lerp(p1, (i + 1) / (count + 1))
+            b.beam(q + up * 0.16, q + up * (height - 0.025), 0.07, 0.02, GREEN, P(0.05, 0.3), skip="+z-z", roll=yaw)
+
+
+STORE_LIFT = 0.45  # the trading store's floor stands this far above the ground, on a plinth
+
+
+def trading_store(lod):
+    """The trading store: plastered masonry, lime-white over an oxide-red dado,
+    green joinery. A shop with a counter and a store room behind a partition,
+    under a rusted gable roof; a deep veranda on posts across the front, up
+    three steps, with a serving hatch, a bench and a rain drum under the gutter."""
+    col = lod == "col"
+    b = Builder()
+    b.stack = [Matrix.Translation((0, 0, STORE_LIFT))]
+    rng = random.Random(71)
+    W, D, T = 9.0, 5.6, 0.24
+    hw, hd = W / 2, D / 2
+    eave, ridge = 2.95, 4.15
+    VD = 2.5                      # veranda depth
+    vy = -hd - VD                 # its front edge
+    ground = -STORE_LIFT
+    bands = [(1.05, "plaster_red", P(0.05, 0.3)), (None, "plaster", P(0.0, 0.22))]
+    flat = Top((0, eave), (W, eave))
+    gable = Top((0, eave), (hd, ridge), (D, eave))
+    door = (2.65, 3.95, 0.0, 2.15)                 # the double door
+    hatch = (4.9, 6.5, 1.05, 2.1)                  # the serving hatch
+    vent = (hd - 0.3, hd + 0.3, 3.3, 3.68)         # in each gable
+    opens = [
+        [(0.8, 1.7, 1.05, 2.15), door, hatch],
+        [(1.2, 2.1, 1.05, 2.0), vent],
+        [(0.6, 1.5, 0.0, 2.05), (7.0, 7.9, 1.3, 2.05)],
+        [(2.3, 3.3, 1.05, 2.15), vent],
+    ]
+    corners = [(-hw, -hd), (hw, -hd), (hw, hd), (-hw, hd)]
+    dirs = [(1, 0), (0, 1), (-1, 0), (0, -1)]
+    lengths = [W, D, W, D]
+    tops = [flat, gable, flat, gable]
+    joinery = P(0.05, 0.3)
+    for w in range(4):
+        p, d = (*corners[w], 0), dirs[w]
+        dv, nv = Vector((d[0], d[1], 0)), Vector((d[1], -d[0], 0))
+        masonry(b, lod, 71 + w, p, d, lengths[w], tops[w], opens[w], T, bands)
+        if col or lod == 2:
+            continue
+        wrng = random.Random(710 + w)
+        for o in opens[w]:
+            (s0, s1, z0, z1) = o
+            if o is vent:
+                if lod == 0:  # louvres
+                    for k in range(4):
+                        z = lerp(z0, z1, (k + 0.5) / 4)
+                        q = Vector(p) - nv * (T / 2)
+                        b.beam(q + dv * s0 + Vector((0, 0, z)), q + dv * s1 + Vector((0, 0, z)), 0.012, 0.11, GREEN, joinery, skip="+z-z",
+                               roll=math.atan2(d[1], d[0]) + 0.7)
+                continue
+            if lod == 0:
+                frame(b, p, d, s0, s1, z0, z1, depth=T + 0.04, sill=z0 > 0.1, inset=T / 2, col=joinery, mat=GREEN)
+            if z0 > 0.1 and o is not hatch:
+                if lod == 0:
+                    bars(b, p, d, s0, s1, z0, z1, T * 0.6)
+                shutter_pair(b, lod, p, d, s0, s1, z0, z1, GREEN, wrng, joinery)
+        if w == 0:  # the double door, both leaves opened onto the veranda
+            hinge = Vector(p) - nv * (T * 0.5)
+            half = (door[1] - door[0]) / 2
+            door_leaf(b, lod, hinge + dv * door[0], d, half, door[3] - 0.02, -1.75, joinery, GREEN)
+            door_leaf(b, lod, hinge + dv * door[1], (-d[0], -d[1]), half, door[3] - 0.02, 1.2, joinery, GREEN)
+        if w == 2:
+            door_leaf(b, lod, Vector(p) - nv * (T * 0.5) + dv * 0.6, d, 0.9, 2.03, -0.35, joinery, GREEN)
+
+    gable_roof(b, lod, 77, W, D, eave, ridge, 0.38)
+
+    # --- floors: the plinth course, the shop floor, the veranda ----------------
+    if col:
+        b.box((-hw - 0.25, vy, ground - 0.3), (hw + 0.25, hd, 0.05), "concrete")
+    else:
+        b.box((-hw - 0.06, -hd - 0.06, ground - 0.3), (hw + 0.06, hd + 0.06, 0.0), "concrete", P(0.3), skip="-z" if lod < 2 else "-z-y")
+        if lod < 2:
+            slab(b, lod, -hw + T, -hd + T, hw - T, hd - T, -0.1, 0.05)
+        slab(b, lod, -hw - 0.25, vy, hw + 0.25, -hd - 0.06, ground - 0.3, 0.05)
+    # Steps up to the door.
+    sx0, sx1 = -2.25, -0.15
+    if col:
+        ramp(b, lod, sx0, sx1, vy, vy - 1.0, 0.05, ground + 0.02)
+    else:
+        for i in range(2 if lod < 2 else 1):
+            top = 0.05 - 0.15 * (i + 1) if lod < 2 else -0.15
+            depth = 0.32 * (i + 1) if lod < 2 else 0.6
+            b.box((sx0, vy - depth, ground - 0.3), (sx1, vy - depth + (0.32 if lod < 2 else 0.6), top), "concrete", P(0.4), skip="-z+y")
+
+    # --- the veranda: posts, plate, lean-to roof, balustrade -------------------
+    posts = [-hw - 0.12, sx0 - 0.1, sx1 + 0.1, 2.2, hw + 0.12]
+    py = vy + 0.1
+    low, high = 2.3, 2.82
+    s = Vector((0, VD + 0.25, high - low)).normalized()
+    e = Vector((-hw - 0.4, vy - 0.25, low + 0.03))
+    run = math.hypot(VD + 0.25, high - low)
+    if col:
+        roof_collision(b, e, (1, 0, 0), W + 0.8, s, run)
+        for x in posts:
+            b.box((x - 0.07, py - 0.07, 0), (x + 0.07, py + 0.07, low), "concrete")
+    else:
+        roof(b, lod, random.Random(79), e, (1, 0, 0), W + 0.8, s, run, "tin_rust", purlins=lod == 0)
+        if lod == 0:
+            rafters(b, e, (1, 0, 0), W + 0.8, s, run, spacing=0.9)
+            b.beam((-hw - 0.3, -hd - 0.04, high - 0.2), (hw + 0.3, -hd - 0.04, high - 0.2), 0.06, 0.12, "timber", WOOD, roll=math.pi / 2)
+        plate = low - 0.09
+        if lod < 2:
+            b.beam((-hw - 0.35, py, plate), (hw + 0.35, py, plate), 0.09, 0.14, "timber", WOOD, roll=math.pi / 2)
+            # The gutter and its downpipe into a drum.
+            b.beam((-hw - 0.4, vy - 0.33, low - 0.06), (hw + 0.4, vy - 0.33, low - 0.06), 0.1, 0.07, "painted_metal", STEEL)
+            b.cyl((hw + 0.3, vy - 0.33, low - 0.08), (hw + 0.3, vy - 0.33, ground + 1.0), 0.035, 6 if lod == 0 else 4, "painted_metal", STEEL, caps="")
+        for x in posts:
+            if lod == 2:
+                b.box((x - 0.05, py - 0.05, 0.05), (x + 0.05, py + 0.05, plate), "timber", WOOD, skip="+z-z")
+                continue
+            b.beam((x, py, 0.05), (x, py, plate - 0.07), 0.11, 0.11, "timber", WOOD, skip="+z-z")
+            b.box((x - 0.09, py - 0.09, 0.05), (x + 0.09, py + 0.09, 0.2), "concrete", P(0.3), skip="-z")   # a cast footing
+            if lod == 0:
+                for side in (-1, 1):  # knee braces up to the plate
+                    if -hw - 0.4 < x + side * 0.4 < hw + 0.4:
+                        b.beam((x + side * 0.05, py, plate - 0.5), (x + side * 0.42, py, plate - 0.08), 0.05, 0.05, "timber", WOOD)
+        # The sign over the eave: a painted sheet in a timber frame, strutted back to the roof.
+        if lod < 2:
+            sx, sw, sz = -1.2, 3.4, low + 0.12
+            b.sheet([(sx - sw / 2, vy - 0.2, sz), (sx + sw / 2, vy - 0.2, sz), (sx + sw / 2, vy - 0.2, sz + 0.75), (sx - sw / 2, vy - 0.2, sz + 0.75)],
+                    "painted_metal_red", P(0.0, 0.35), None, 0.012)
+            if lod == 0:
+                for z in (sz, sz + 0.75):
+                    b.beam((sx - sw / 2 - 0.03, vy - 0.19, z), (sx + sw / 2 + 0.03, vy - 0.19, z), 0.05, 0.05, "timber", WOOD)
+                for x in (sx - sw / 2, sx + sw / 2):
+                    b.beam((x, vy - 0.19, sz), (x, vy - 0.19, sz + 0.75), 0.05, 0.05, "timber", WOOD, skip="+z-z")
+                    b.beam((x, vy - 0.16, sz + 0.7), (x, vy + 0.75, low + 0.24), 0.04, 0.04, "timber", WOOD)
+        else:
+            b.poly([(-2.9, vy - 0.2, low + 0.12), (0.5, vy - 0.2, low + 0.12), (0.5, vy - 0.2, low + 0.87), (-2.9, vy - 0.2, low + 0.87)], "painted_metal_red", P(0.0, 0.35))
+    for x0, x1 in zip(posts, posts[1:]):
+        if abs(x0 - (sx0 - 0.1)) > 0.01:  # not across the steps
+            railing(b, lod, (x0, py, 0.05), (x1, py, 0.05))
+    for x in (posts[0], posts[-1]):
+        railing(b, lod, (x, py, 0.05), (x, -hd - 0.02, 0.05))
+
+    # --- on the veranda ---------------------------------------------------------
+    seat(b, lod, -3.25, -hd - 0.24, 0.0, L=1.5)
+    if lod != 2:
+        crate(b, lod, rng, 3.75, -hd - 0.5, 0.05, 0.62, 0.15)
+        crate(b, lod, rng, 3.7, -hd - 0.48, 0.67, 0.45, 0.6)
+        crate(b, lod, rng, 3.0, -hd - 0.42, 0.05, 0.5, -0.1)
+        drum(b, lod, rng, hw + 0.3, vy - 0.33, ground, tint=DRUM_TINTS[1])
+    # The hatch: a shelf on brackets outside, a flap propped open above it.
+    hx0, hx1 = -hw + hatch[0], -hw + hatch[1]
+    if col:
+        b.box((hx0, -hd - 0.3, hatch[2] - 0.05), (hx1, -hd, hatch[2]), "concrete")
+    elif lod < 2:
+        b.box((hx0 - 0.05, -hd - 0.3, hatch[2] - 0.04), (hx1 + 0.05, -hd + T, hatch[2]), "planks", WOOD, grain=0)
+        hinge = Vector((0, -hd - 0.03, hatch[3]))
+        out = Vector((0, -math.sin(1.15), -math.cos(1.15))) * (hatch[3] - hatch[2])
+        b.sheet([Vector((hx0, 0, 0)) + hinge + out, Vector((hx1, 0, 0)) + hinge + out, Vector((hx1, 0, 0)) + hinge, Vector((hx0, 0, 0)) + hinge],
+                GREEN, joinery, grimy(joinery, 0.8), 0.03)
+        if lod == 0:
+            for x in (hx0 + 0.1, hx1 - 0.1):
+                b.beam((x, -hd - 0.26, hatch[2]), Vector((x, 0, 0)) + hinge + out * 0.9, 0.03, 0.03, "timber", WOOD)
+                b.beam((x, -hd - 0.02, hatch[2] - 0.34), (x, -hd - 0.27, hatch[2] - 0.05), 0.04, 0.04, "timber", WOOD)
+
+    # --- inside: the partition, the counter and shelves, the store room --------
+    px = 2.4
+    part = [(3.1, 4.0, 0.0, 2.05)]
+    if col:
+        wall_collision(b, (px, -hd + T, 0), (0, 1), D - 2 * T, lambda s: eave, part, 0.14)
+        b.box((-2.3, 1.2, 0.05), (px - 0.14, 1.66, 1.03), "concrete")
+    elif lod < 2:
+        wall(b, lod, random.Random(73), (px, -hd + T, 0), (0, 1), D - 2 * T, lambda s: eave, "plaster", part, 0.14, 0.0, [P(0.0, 0.25)])
+        if lod == 0:
+            frame(b, (px, -hd + T, 0), (0, 1), 3.1, 4.0, 0.0, 2.05, depth=0.18, sill=False, inset=0.07, col=joinery, mat=GREEN)
+        # The counter: a boarded front, a thick top.
+        b.box((-2.3, 1.2, 0.05), (px - 0.14, 1.235, 1.0), GREEN, joinery, skip="-z+z")
+        b.box((-2.3, 1.235, 0.05), (-2.265, 1.62, 1.0), GREEN, joinery, skip="-z+z-y")
+        b.box((-2.36, 1.12, 1.0), (px - 0.14, 1.68, 1.045), "planks", WOOD, grain=0)
+        if lod == 0:
+            b.box((-2.26, 1.24, 0.5), (px - 0.15, 1.6, 0.53), "planks", WOOD, grain=0, skip="-x+x")  # a shelf under it
+    shelves(b, lod, rng, -1.05, hd - T - 0.02, 0.0, L=2.2, H=2.0, levels=4)
+    shelves(b, lod, rng, 1.2, hd - T - 0.02, 0.0, L=2.1, H=2.0, levels=4)
+    table(b, lod, -3.45, -0.7, math.pi / 2, L=1.3, Wd=0.7)
+    seat(b, lod, -2.85, -0.7, math.pi / 2, L=1.2)
+    shelves(b, lod, rng, hw - T - 0.02, 1.2, -math.pi / 2, L=1.8, H=1.9, levels=4)
+    if lod != 2:
+        crate(b, lod, rng, 3.0, -1.9, 0.05, 0.7, 0.2)
+        crate(b, lod, rng, 3.75, -2.0, 0.05, 0.55, -0.3)
+        crate(b, lod, rng, 3.05, -1.85, 0.75, 0.5, 0.5)
+        drum(b, lod, rng, 2.95, 0.2, 0.05, tint=DRUM_TINTS[3])
+    return b
+
+
+def garage(lod):
+    """The garage: ochre-painted brick under a mono-pitch roof that carries
+    forward as a canopy. A vehicle bay behind a half-raised roller door, a
+    side door, steel windows; a hoist beam, a bench and shelves inside; a tin
+    lean-to on poles along the right-hand side."""
+    col = lod == "col"
+    b = Builder()
+    rng = random.Random(83)
+    W, D, T = 8.4, 6.4, 0.22
+    hw, hd = W / 2, D / 2
+    front, back = 4.0, 3.25
+    bands = [(0.9, "brick_ochre", P(0.2, 0.55)), (None, "brick_ochre", P(0.0, 0.2))]
+    bay = (0.7, 4.3, 0.0, 3.1)
+    side_door = (5.6, 6.5, 0.0, 2.1)
+    lean_door = (3.6, 4.6, 0.0, 2.15)
+    opens = [
+        [bay, side_door, (5.5, 6.6, 2.5, 3.05)],
+        [lean_door],
+        [(3.2, 5.0, 1.9, 2.6)],
+        [(1.2, 2.6, 1.5, 2.6), (3.8, 5.2, 1.5, 2.6)],
+    ]
+    corners = [(-hw, -hd), (hw, -hd), (hw, hd), (-hw, hd)]
+    dirs = [(1, 0), (0, 1), (-1, 0), (0, -1)]
+    lengths = [W, D, W, D]
+    tops = [Top((0, front), (W, front)), Top((0, front), (D, back)), Top((0, back), (W, back)), Top((0, back), (D, front))]
+    joinery = P(0.05, 0.35)
+    for w in range(4):
+        p, d = (*corners[w], 0), dirs[w]
+        dv, nv = Vector((d[0], d[1], 0)), Vector((d[1], -d[0], 0))
+        masonry(b, lod, 83 + w, p, d, lengths[w], tops[w], opens[w], T, bands)
+        if col or lod == 2:
+            continue
+        for o in opens[w]:
+            (s0, s1, z0, z1) = o
+            if o is bay or o is lean_door:
+                continue
+            if lod == 0:
+                frame(b, p, d, s0, s1, z0, z1, depth=T + 0.04, sill=z0 > 0.1, inset=T / 2, col=joinery, mat=BLUE)
+                if z0 > 0.1:
+                    bars(b, p, d, s0, s1, z0, z1, T * 0.5, spacing=0.16)
+        if w == 0:
+            door_leaf(b, lod, Vector(p) - nv * (T * 0.5) + dv * side_door[0], d, 0.9, side_door[3] - 0.02, -1.3, joinery, BLUE)
+
+    # The bay: a steel lintel, the roller door half up in its guides, the roll in a housing inside.
+    x0, x1 = -hw + bay[0], -hw + bay[1]
+    if not col:
+        b.box((x0 - 0.25, -hd - 0.025, bay[3] - 0.04), (x1 + 0.25, -hd + T + 0.025, bay[3] + 0.2), "painted_metal", STEEL, grain=0, skip="" if lod < 2 else "-z+y")
+        if lod < 2:
+            ys = -hd + 0.05
+            b.sheet([(x0, ys, 2.15), (x1, ys, 2.15), (x1, ys, bay[3] - 0.03), (x0, ys, bay[3] - 0.03)], "shutter", P(0.05, 0.3), None, 0.02)
+            b.box((x0, ys - 0.03, 2.09), (x1, ys + 0.01, 2.15), "painted_metal", STEEL, grain=0)
+            for x in (x0, x1 - 0.05):
+                b.box((x, ys - 0.045, 0.05), (x + 0.05, ys + 0.025, bay[3] - 0.04), "painted_metal", STEEL, skip="-z+z")
+            b.box((x0 - 0.1, -hd + T, bay[3] - 0.1), (x1 + 0.1, -hd + T + 0.36, bay[3] + 0.3), "painted_metal", STEEL, grain=0, skip="-y")
+            # A sign panel over the bay.
+            b.box((x0 + 0.4, -hd - 0.03, bay[3] + 0.3), (x1 - 0.4, -hd, bay[3] + 0.78), "painted_metal_blue", P(0.0, 0.3), grain=0, skip="+y")
+
+    # --- the roof: low at the back, carried 0.7 m past the front wall -----------
+    s = Vector((0, -D, front - back)).normalized()
+    run = math.hypot(D, front - back)
+    e = Vector((-hw - 0.3, hd, back + 0.03)) - s * 0.3
+    if col:
+        roof_collision(b, e, (1, 0, 0), W + 0.6, s, run + 1.0)
+    else:
+        roof(b, lod, random.Random(89), e, (1, 0, 0), W + 0.6, s, run + 1.0, "tin_rust")
+        if lod == 0:
+            rafters(b, e, (1, 0, 0), W + 0.6, s, run + 1.0, spacing=0.8)
+        if lod < 2:
+            tip = e + s * (run + 1.0) + Vector((0, 0, -0.08))
+            b.beam(tip, tip + Vector((W + 0.6, 0, 0)), 0.025, 0.18, BLUE, joinery, roll=0.0)
+            if lod == 0:  # brackets under the canopy
+                for x in (-hw + 0.3, -hw + bay[1] + 0.6, hw - 0.3):
+                    b.beam((x, -hd - 0.02, front - 0.75), (x, -hd - 0.62, front + 0.02), 0.06, 0.06, "timber", WOOD)
+
+    # --- floor, apron ------------------------------------------------------------
+    if col:
+        b.box((-hw, -hd, -0.4), (hw, hd, 0.05), "concrete")
+    else:
+        b.box((-hw - 0.05, -hd - 0.05, -0.4), (hw + 0.05, hd + 0.05, 0.0), "concrete", P(0.4), skip="-z")
+        if lod < 2:
+            slab(b, lod, -hw + T, -hd, hw - T, hd - T, -0.1, 0.05, paint=P(0.35, 0.0))
+    ramp(b, lod, x0 - 0.15, x1 + 0.15, -hd - 0.05, -hd - 1.7, 0.05, -0.08, "concrete" if col else "floor", P(0.5))
+
+    # --- inside ------------------------------------------------------------------
+    table(b, lod, -1.6, hd - T - 0.4, 0.0, L=2.6, Wd=0.7, H=0.9)   # the bench, along the back wall
+    shelves(b, lod, rng, 2.7, hd - T - 0.02, 0.0, L=2.0, H=2.0, levels=4)
+    if lod != 2:
+        drum(b, lod, rng, hw - T - 0.4, hd - T - 0.4, 0.05, tint=DRUM_TINTS[0])
+        drum(b, lod, rng, hw - T - 1.05, hd - T - 0.38, 0.05, tint=DRUM_TINTS[4])
+        drum(b, lod, rng, hw - T - 0.42, hd - T - 1.05, 0.05, tint=DRUM_TINTS[1])
+        for i in range(3):
+            tyre(b, lod, rng, 3.3 + rng.uniform(-0.03, 0.03), -2.4, 0.05 + i * 0.21, yaw=rng.uniform(0, 6.28))
+    if not col and lod < 2:
+        # The hoist: a steel beam from wall to wall over the bay, a chain block hanging from it.
+        hz = 3.05
+        b.box((-hw + T - 0.02, 0.3, hz), (hw - T + 0.02, 0.42, hz + 0.2), "painted_metal", STEEL, grain=0, skip="-x+x")
+        if lod == 0:
+            hx = (x0 + x1) / 2
+            b.box((hx - 0.09, 0.28, hz - 0.2), (hx + 0.09, 0.44, hz), "painted_metal_red", P(0.0, 0.3))
+            b.cyl((hx, 0.36, hz - 0.2), (hx, 0.36, 1.95), 0.012, 4, "painted_metal", STEEL, caps="", smooth=False)
+            b.cyl((hx + 0.05, 0.36, hz - 0.2), (hx + 0.05, 0.36, 2.35), 0.012, 4, "painted_metal", STEEL, caps="", smooth=False)
+            b.box((hx - 0.03, 0.33, 1.85), (hx + 0.03, 0.39, 1.95), "painted_metal", STEEL)
+
+    # --- the lean-to along the right-hand wall -------------------------------------
+    lx0, lx1, ly0, ly1 = hw, hw + 3.2, -1.7, hd
+    high, low = 3.0, 2.42
+    ls = Vector((-(lx1 - lx0) - 0.25, 0, high - low)).normalized()
+    le = Vector((lx1 + 0.25, ly0 - 0.2, low + 0.03))
+    lrun = math.hypot(lx1 - lx0 + 0.25, high - low)
+    back_top = Top((0, low), (lx1 - lx0, high))
+    poles = [ly0 + 0.1, (ly0 + ly1) / 2, ly1 - 0.1]
+    if col:
+        roof_collision(b, le, (0, 1, 0), ly1 - ly0 + 0.4, ls, lrun)
+        wall_collision(b, (lx1, ly1, 0), (-1, 0), lx1 - lx0, back_top, (), 0.14)
+        for y in poles:
+            b.box((lx1 - 0.17, y - 0.07, -0.3), (lx1 - 0.03, y + 0.07, low), "concrete")
+        b.box((lx0, ly0, -0.3), (lx1, ly1, 0.03), "concrete")
+    else:
+        roof(b, lod, random.Random(97), le, (0, 1, 0), ly1 - ly0 + 0.4, ls, lrun, "tin_rust", purlins=lod == 0)
+        wall(b, lod, random.Random(101), (lx1, ly1, 0), (-1, 0), lx1 - lx0, back_top, "tin", (), 0.02, 0.8, TIN_TINTS, -0.3 if lod == 2 else 0.0)
+        if lod == 0:
+            rafters(b, le, (0, 1, 0), ly1 - ly0 + 0.4, ls, lrun, spacing=0.95)
+            studs(b, (lx1, ly1, 0), (-1, 0), lx1 - lx0, back_top, (), 0.02)
+            b.beam((lx0 + 0.04, ly0, high - 0.18), (lx0 + 0.04, ly1, high - 0.18), 0.06, 0.12, "timber", WOOD)
+        for y in poles:
+            if lod == 2:
+                b.box((lx1 - 0.15, y - 0.05, -0.3), (lx1 - 0.05, y + 0.05, low), "timber", WOOD, skip="+z-z")
+            else:
+                lean = rng.uniform(-0.04, 0.04)
+                b.cyl((lx1 - 0.1 + lean, y, -0.4), (lx1 - 0.1, y, low - 0.06), 0.065, 8 if lod == 0 else 5, "timber", r1=0.055, caps="")
+        if lod < 2:
+            b.beam((lx1 - 0.1, ly0 - 0.1, low - 0.02), (lx1 - 0.1, ly1 + 0.1, low - 0.02), 0.09, 0.09, "timber", WOOD)
+            b.box((lx0, ly0, -0.3), (lx1 + 0.1, ly1, 0.03), "concrete", P(0.5), skip="-z-x")
+    with b.move(0, 0, -0.02):
+        table(b, lod, lx0 + 1.5, ly1 - 0.5, 0.0, L=2.2, Wd=0.7, H=0.88)
+        if lod != 2:
+            drum(b, lod, rng, lx1 - 0.55, 1.6, 0.05, tint=DRUM_TINTS[2])
+            drum(b, lod, rng, lx1 - 0.6, 0.9, 0.05, tint=DRUM_TINTS[3])
+            drum(b, lod, rng, lx1 - 0.9, -0.2, 0.34, tint=DRUM_TINTS[4], lying=True, yaw=0.3)
+            for i in range(4):
+                tyre(b, lod, rng, lx0 + 0.55 + rng.uniform(-0.03, 0.03), -1.0 + rng.uniform(-0.03, 0.03), 0.05 + i * 0.21, yaw=rng.uniform(0, 6.28))
+            crate(b, lod, rng, lx0 + 0.6, 0.3, 0.05, 0.7, 0.1)
+    return b
+
+
 ROOMS = {
     "shack_small": (3.2, 3.6, 2.45, 2.05, "mono", 0.4),
     "shack_long": (7.0, 4.0, 2.2, 3.05, "gable", 0.4),
     "shack_plank": (5.0, 4.4, 2.9, 2.3, "mono", 0.55),   # a wide open doorway
     "stall": (4.4, 2.8, 2.5, 2.1, "mono", 0.7),          # open front
     "hall": (10.0, 6.0, 3.3, 4.9, "gable", 0.4),
+    "trading_store": (9.0, 5.6, 2.95, 4.15, "gable", 0.45, STORE_LIFT),   # (its floor is raised)
+    "garage": (8.4, 6.4, 4.0, 3.25, "mono", 0.6),                         # the bay stands half open
 }
 
-# name -> (builder, title, kind, footprint for the EXCL marker (x, y) or None, small prop: finer LOD switches)
+# name -> (builder, title, kind, footprint for the EXCL marker (x, y[, centre x, centre y]) or None)
 PIECES = [
+    ("trading_store", trading_store, "Trading store", "building", (10.2, 9.6, 0.0, -1.5)),
+    ("garage", garage, "Garage", "building", (12.4, 8.6, 1.7, -0.7)),
     ("shack_small", shack_small, "Tin shack (small)", "building", (3.6, 4.0)),
     ("shack_long", shack_long, "Tin house (gable)", "building", (7.4, 4.4)),
     ("shack_plank", shack_plank, "Plank workshop", "building", (5.4, 4.8)),
@@ -1739,6 +2200,12 @@ PAINTED = {
     "canvas": (None, (0.2, 0.16, 0.11), 0.95, 1.0, 0.8, 0.0),
     "canvas_tan": (None, (0.2, 0.16, 0.11), 0.95, 1.0, 0.8, 0.0),
     "rubber": (None, (0.2, 0.19, 0.17), 0.95, 1.0, 0.7, 0.0),
+    "plaster_red": ("brick", (1.0, 1.0, 1.0), 0.9, 1.0, 1.0, 0.0),
+    "brick_ochre": ("brick", (0.8, 0.74, 0.7), 0.9, 1.0, 0.8, 0.0),
+    "planks_green": (*STAIN, 1.0, 0.7, 0.0),
+    "planks_blue": (*STAIN, 1.0, 0.7, 0.0),
+    "shutter": (*RUST, 1.0, 1.0, 0.35),
+    "floor": (None, (0.06, 0.05, 0.045), 0.6, 1.0, 0.8, 0.0),
 }
 DIRT_COLOR = (0.62, 0.58, 0.55)   # tints the dirt overlay (linear)
 GRUNGE = os.path.join(ASSETS, "textures", "grime", "grime_patches_mask.png")
@@ -1869,14 +2336,17 @@ def main():
             excl = bpy.data.objects.new("EXCL", None)
             excl.empty_display_type = "CUBE"
             excl.scale = (footprint[0] / 2, footprint[1] / 2, 1.0)
+            if len(footprint) > 2:
+                excl.location = (footprint[2], footprint[3], 0.0)
             excl["falloff"] = 0.6
             coll.objects.link(excl)
             objects.append(excl)
         if name in ROOMS:
             # The room under the roof. Blender's +y is the engine's -z: the
             # front wall (-y, `eave` high) is the box's +Z face.
-            W, D, eave, ridge, roof, brightness = ROOMS[name]
-            top, floor = max(eave, ridge), -0.3
+            W, D, eave, ridge, roof, brightness = ROOMS[name][:6]
+            lift = ROOMS[name][6] if len(ROOMS[name]) > 6 else 0.0
+            top, floor = max(eave, ridge) + lift, -0.3 + lift
             probe = bpy.data.objects.new("PROBE", None)
             probe.empty_display_type = "CUBE"
             probe.scale = (W / 2, D / 2, (top - floor) / 2)

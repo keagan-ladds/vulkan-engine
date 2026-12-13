@@ -313,6 +313,8 @@ public:
     float maxHeight = 1.0f;       ///< Tallest clump height (m).
     float bladeWidth = 0.05f;     ///< Procedural blades: width at the base (m).
     int bladesPerClump = 4;       ///< Procedural blades per clump.
+    int bladeSegments = 3;        ///< Procedural blades: pieces along each blade (1 = a straight triangle; 3 arcs smoothly). 1..6.
+    float bladeCurve = 0.35f;     ///< Procedural blades: how far a blade arcs over, as a fraction of its height (0 = straight).
     float clumpRadius = 0.25f;    ///< Procedural blades: how far apart a clump's blades start (m).
     float maxTilt = 0.2f;         ///< Random clump tilt, up to this many radians.
     float sway = 1.0f;            ///< Wind sway strength (0 = still).

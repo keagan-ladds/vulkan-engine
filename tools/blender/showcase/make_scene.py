@@ -10,7 +10,7 @@ kit's buildings (tools/blender/outpost_kit).
 Everything the scene needs is in the file: its own terrain (one sandy plain
 with stonier patches, a hard-packed yard, a gravel road), scattered stones
 and scrub (Foliage layers of scanned models), sun and sky (DayNightCycle held
-at 16:36), lamps, and a SceneLook (sandbox/src/Props.hpp) that sets fog, haze,
+at 16:54), lamps, and a SceneLook (sandbox/src/Props.hpp) that sets fog, haze,
 bloom and grading and leaves out the game's HUD and pickups.
 
 Positions are metres, x east and z south; yaw is degrees about the vertical,
@@ -101,13 +101,14 @@ def ground(name, size, relief=0.05, **more):
 # The settlement
 # =============================================================================
 # The road runs west-east at z = 9; the buildings stand north of it around a yard.
-build("shack_plank", 4.0, -4.0, 2)        # the workshop: wide doorway to the yard
-build("shack_long", -9.5, -5.5, -6)       # the house
+build("garage", 5.0, -7.5, 2)             # the garage: bay and canopy to the yard, a lean-to on its east side
+build("trading_store", -10.5, -8.5, -5)   # the trading store: veranda and steps to the yard
+build("shack_long", 17.8, -5.4, -8)       # the house
 build("shack_small", -19.5, -1.5, 24)     # store
 build("stall", 15.5, 1.5, -24)            # roadside counter
 build("shelter", -3.0, 3.6, 4)            # shade over the table
 build("watchtower", 23.0, -12.0, -30)
-build("water_tank", -15.5, -10.0, 10)
+build("water_tank", -17.8, -8.6, 10)
 for x in (-34.0, -2.0, 30.0):
     build("utility_pole", x, 5.4, 90)
 build("signpost", 21.5, 5.6, -70)
@@ -129,9 +130,9 @@ put("Barrel_01", 8.9, 0.3, 75)
 put("metal_jerrycan", 6.5, 0.55, 30)
 put("metal_jerrycan", 6.15, 0.75, 55)
 put("plastic_jerrycan", 6.75, 1.0, 200)
-put("portable_generator", 0.9, -1.1, 185)
-put("propane_tank", 0.05, -1.35, 40)
-put("small_lpg_tank", -0.45, -1.2, 130)
+put("portable_generator", 8.4, -3.5, 185)
+put("propane_tank", 5.5, -3.8, 40)
+put("small_lpg_tank", 5.95, -3.75, 130)
 put("old_military_compressor", 10.4, -1.5, 100)
 put("hand_truck", 9.9, 1.6, 215)
 put("old_tyre", 2.3, 1.9, 0, y=0.08, pitch=90)
@@ -143,15 +144,15 @@ put("wooden_crate_01", 5.55, 2.35, 30, y=0.46)
 put("oil_tin", 5.9, 2.5, 80, y=0.46)
 put("cardboard_box_01", 6.6, 3.0, 25)
 # Inside the workshop.
-put("steel_frame_shelves_01", 5.6, -5.75, 0)
-put("metal_tool_chest", 2.6, -5.55, 0)
-put("metal_toolbox", 3.6, -5.5, 20)
-put("wooden_stool_01", 3.4, -4.3, 50)
-put("plastic_crate_03", 5.9, -3.2, 80)
-put("plastic_crate_03", 5.85, -3.25, 100, y=0.27)
-put("wooden_ladder", 2.2, -3.0, 90)
-put("caged_hanging_light", 4.0, -4.0, 0, y=1.55)
-put("security_light", 4.0, -1.72, 0, y=2.35)
+put("steel_frame_shelves_01", 5.75, -10.2, 0)
+put("metal_tool_chest", 1.6, -10.15, 0)
+put("metal_toolbox", 3.9, -10.2, 20, y=0.95)
+put("wooden_stool_01", 3.4, -9.3, 50)
+put("plastic_crate_03", 8.3, -5.2, 80)
+put("plastic_crate_03", 8.25, -5.25, 100, y=0.27)
+put("wooden_ladder", 1.75, -6.2, 90)
+put("caged_hanging_light", 5.2, -7.6, 0, y=3.45)
+put("security_light", 5.75, -4.27, 0, y=2.9)
 
 # --- Under the shelter: a table in the shade ------------------------------------------
 put("WoodenTable_03", -3.0, 3.6, 4)
@@ -164,14 +165,14 @@ put("barrel_stove", -0.4, 5.6, 200)
 put("wooden_bucket_01", -1.2, 5.1, 0)
 
 # --- By the house and the store --------------------------------------------------------
-put("old_military_crate", -12.3, -2.6, 8)
-put("wooden_military_crate", -11.4, -1.6, 100)
+put("old_military_crate", -14.4, -2.3, 8)
+put("wooden_military_crate", -15.3, -1.5, 100)
 put("wooden_crate_01", -6.3, -2.9, 100)
-put("industrial_pastic_container", -14.6, -8.0, 30)
-put("wooden_bucket_01", -16.6, -8.3, 0)
-put("plastic_jerrycan", -14.2, -8.6, 60)
+put("industrial_pastic_container", -17.1, -6.3, 30)
+put("wooden_bucket_01", -16.4, -10.5, 0)
+put("plastic_jerrycan", -16.5, -7.2, 60)
 put("utility_box_01", -2.0, 5.15, 0)
-put("covered_car", 12.6, -6.4, 8)
+put("covered_car", 3.3, -7.4, 3)   # in the garage bay
 put("cardboard_box_01", 15.2, 1.6, 60, y=0.0)
 put("Barrel_02", 17.3, 2.2, 0)
 # The road's checkpoints.
@@ -218,10 +219,12 @@ for (name, x, z, s) in (("leipoldtia_schultzei", -13.6, -3.4, 1.0), ("leipoldtia
 lights = [
     obj("Stove fire", -0.4, GROUND + 0.75, 5.6, components=[comp("PointLight", color=[1.0, 0.52, 0.2], intensity=9.0, range=7.0, castShadows=True,
                                                                    sourceRadius=0.15)]),
-    obj("Workshop lamp", 4.0, GROUND + 2.0, -4.0, components=[comp("PointLight", color=[1.0, 0.78, 0.5], intensity=7.0, range=6.5, castShadows=True,
+    obj("Workshop lamp", 5.2, GROUND + 2.65, -7.6, components=[comp("PointLight", color=[1.0, 0.78, 0.5], intensity=10.0, range=8.5, castShadows=True,
                                                                      sourceRadius=0.06)]),
-    obj("Yard lamp", 4.0, GROUND + 2.3, -1.55, rotation=quat(0, -62), components=[comp("SpotLight", color=[1.0, 0.86, 0.66], intensity=30.0, range=12.0,
+    obj("Yard lamp", 5.75, GROUND + 2.85, -4.1, rotation=quat(0, -62), components=[comp("SpotLight", color=[1.0, 0.86, 0.66], intensity=30.0, range=12.0,
                                                                                          innerAngle=24.0, outerAngle=44.0, castShadows=True)]),
+    obj("Store lamp", -11.6, GROUND + 2.85, -8.4, components=[comp("PointLight", color=[1.0, 0.8, 0.55], intensity=7.0, range=7.5, castShadows=False,
+                                                                 sourceRadius=0.06)]),
 ]
 
 # =============================================================================
@@ -236,10 +239,10 @@ terrain = {
         "borderStart": 380.0, "borderEnd": 510.0, "borderHeight": 45.0, "borderNoise": 30.0, "borderRockStart": 380.0, "borderRockEnd": 480.0,
         "steepStart": 0.22, "steepEnd": 0.42, "brightnessVariation": 0.12, "detailTexture": "textures/ground_detail.png",
         "biomes": [
-            {"name": "Plain", "color": SAND, "color2": SAND, "material": ground("dry_grass", 2.51, 0.03)},
+            {"name": "Plain", "color": SAND, "color2": SAND, "material": ground("dry_grass", 2.51, 0.03, tint=[1.45, 1.25, 0.85])},
             {"name": "Stony", "color": STONY, "color2": STONY, "coverage": 0.3, "coverageFrequency": 0.017, "coverageSeed": 5,
              "material": ground("laterite", 2.0, 0.05, tint=[0.9, 0.93, 0.95])},
-            {"name": "Yard", "color": YARD, "color2": YARD, "coverage": 0.0, "material": ground("red_earth", 1.8, 0.05, tint=[0.86, 0.9, 0.92])},
+            {"name": "Yard", "color": YARD, "color2": YARD, "coverage": 0.0, "material": ground("red_earth", 1.8, 0.05, tint=[0.8, 0.9, 0.95])},
             {"name": "Road", "color": ROAD, "color2": ROAD, "coverage": 0.0, "material": ground("dirt_road", 1.8, 0.04, tint=[0.88, 0.92, 0.94])},
         ],
         "rockMaterial": ground("rock_face", 4.0, 0.0),
@@ -308,7 +311,7 @@ foliage = {
 def grass(name, seed, **fields):
     base = {"biomes": "Plain:1, Stony:0.35, Yard:-3, Road:-1.5", "biomeThreshold": 0.0, "maxSlope": 0.4, "patchFrequency": 0.03,
             "patchContrast": 1.6, "patchOffset": -0.25, "colorFrequency": 0.02, "heightFrequency": 0.06, "heightVariation": 0.45,
-            "colorA": [0.42, 0.3, 0.095], "colorB": [0.33, 0.26, 0.09], "bladeWidth": 0.015, "maxTilt": 0.35, "seed": seed,
+            "colorA": [0.43, 0.33, 0.15], "colorB": [0.33, 0.28, 0.14], "bladeWidth": 0.014, "bladeCurve": 0.4, "maxTilt": 0.35, "seed": seed,
             "fragmentShader": "grass.frag", "castShadows": True, "shadowDistance": 30}
     base.update(fields)
     return {"id": new_id(), "type": "GrassLayer", "name": name, "active": True, "position": [0, 0, 0], "rotation": [0, 0, 0, 1],
@@ -316,19 +319,22 @@ def grass(name, seed, **fields):
 
 
 scene = {"version": 1, "objects": [
-    grass("Savanna grass", 3, spacing=0.36, bladesPerClump=10, clumpRadius=0.3, minHeight=0.45, maxHeight=1.05, radius=130.0, fadeStart=40.0,
+    grass("Savanna grass", 3, spacing=0.36, bladesPerClump=10, clumpRadius=0.3, minHeight=0.45, maxHeight=1.05, radius=160.0, fadeStart=45.0,
           farDensity=0.5),
+    # Undergrowth: short, dense, a little greener; it fills the ground between the tall clumps.
+    grass("Short grass", 6, spacing=0.3, bladesPerClump=8, clumpRadius=0.26, minHeight=0.12, maxHeight=0.32, radius=60.0, fadeStart=25.0,
+          farDensity=0.3, colorA=[0.36, 0.29, 0.1], colorB=[0.27, 0.27, 0.11], bladeSegments=2, castShadows=False),
     grass("Tall grass", 4, spacing=1.1, bladesPerClump=14, clumpRadius=0.25, minHeight=0.9, maxHeight=1.5, patchFrequency=0.03,
           patchContrast=3.0, patchOffset=1.1, colorA=[0.46, 0.34, 0.11], colorB=[0.38, 0.3, 0.1], radius=130.0, fadeStart=40.0, farDensity=0.5),
     terrain,
     {"id": new_id(), "type": "Weather", "name": "Weather", "active": True, "position": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1],
      "fields": {"startWeather": 0, "windSound": "audio/wind_loop.wav"}},
     {"id": new_id(), "type": "DayNightCycle", "name": "DayNight", "active": True, "position": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1],
-     "fields": {"timeOfDay": 16.6, "dayLengthMinutes": 600.0, "timeKeys": True}},
+     "fields": {"timeOfDay": 16.9, "dayLengthMinutes": 600.0, "timeKeys": True}},
     {"id": new_id(), "type": "SceneLook", "name": "SceneLook", "active": True, "position": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1],
-     "fields": {"gameProps": False, "hud": False, "fogDensity": 0.0035, "fogHeightFalloff": 0.05, "fogBaseHeight": GROUND, "sunShafts": 0.9,
-                "haze": 2.4, "bloom": 0.06, "grading": True, "tonemapper": 2, "exposureEV": 0.35, "contrast": 1.1, "saturation": 1.06,
-                "vibrance": 0.1, "temperature": 8.0, "clouds": True, "depthOfField": False, "aperture": 1.2, "giIntensity": 1.2}},
+     "fields": {"gameProps": False, "hud": False, "fogDensity": 0.0026, "fogHeightFalloff": 0.05, "fogBaseHeight": GROUND, "sunShafts": 1.2,
+                "haze": 2.0, "bloom": 0.1, "grading": True, "tonemapper": 2, "exposureEV": 0.55, "contrast": 1.2, "saturation": 1.04,
+                "vibrance": 0.12, "temperature": 10.0, "clouds": True, "cloudScale": 5200.0, "cloudDetail": 0.62, "depthOfField": False, "aperture": 1.2, "giIntensity": 1.2}},
     foliage,
     road,
     obj("Waystation", 0, 0, 0, children=kit),

@@ -22,7 +22,7 @@
 			"extras":{
 				"falloff":0.6
 			},
-			"name":"EXCL.002",
+			"name":"EXCL.004",
 			"scale":[
 				2.700000047683716,
 				1,
@@ -38,7 +38,7 @@
 				],
 				"roofRidge":1.0
 			},
-			"name":"PROBE.002",
+			"name":"PROBE.004",
 			"scale":[
 				2.5,
 				1.600000023841858,
