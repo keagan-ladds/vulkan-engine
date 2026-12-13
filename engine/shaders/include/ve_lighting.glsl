@@ -281,11 +281,65 @@ vec3 veAmbientGround(VeSurface s)
     return frame.ambientGround.rgb * (1.0 - frame.ambientGround.w * (1.0 - visible));
 }
 
+// Light from the sky in direction `dir`, blurred for `roughness` (1 = the
+// diffuse light on a surface facing `dir`): the sky environment map
+// (Environment::skyEnvironmentTexture) or, without one, the flat
+// frame.ambientSky. Directions below the horizon return the horizon's light;
+// what lies below is the ground's (veAmbientGround), mixed in by the caller.
+vec3 veSkyEnvironment(vec3 dir, float roughness)
+{
+    uint tex = frame.builtinTextures.w;
+    if (tex == VE_INVALID) return frame.ambientSky.rgb;
+    // Texel centres span the range (sky_env.frag): 64 across, 32 per band.
+    float v = (0.5 + (1.0 - asin(clamp(dir.y, 0.0, 1.0)) / (VE_PI * 0.5)) * 31.0) / 32.0;
+    float u = 0.5 / 64.0;
+    float len2 = dot(dir.xz, dir.xz);
+    if (len2 > 1e-8) {
+        vec2 sun = vec2(cos(frame.ambientSky.w), sin(frame.ambientSky.w));
+        u = (0.5 + acos(clamp(dot(dir.xz * inversesqrt(len2), sun), -1.0, 1.0)) / VE_PI * 63.0) / 64.0;
+    }
+    float level = clamp(roughness, 0.0, 1.0) * float(VE_SKY_ENV_LEVELS - 1);
+    float l0 = min(floor(level), float(VE_SKY_ENV_LEVELS - 2));
+    vec3 a = textureLod(veTextures[nonuniformEXT(tex)], vec2(u, (l0 + v) / float(VE_SKY_ENV_LEVELS)), 0.0).rgb;
+    vec3 b = textureLod(veTextures[nonuniformEXT(tex)], vec2(u, (l0 + 1.0 + v) / float(VE_SKY_ENV_LEVELS)), 0.0).rgb;
+    return mix(a, b, level - l0);
+}
+
+// Interior ambient boxes (ve::AmbientProbe) at a surface point: returns how
+// far inside one it is (0 = outdoors, 1 = fully inside) and, in `light`, the
+// ambient radiance there (the same from every direction). A point counts by
+// where the spot half a fade distance along its normal lies, so the two faces
+// of a thin wall fall on different sides of a box fitted to the room.
+float veAmbientProbe(vec3 P, vec3 N, out vec3 light)
+{
+    light = vec3(0.0);
+    float total = 0.0;
+    for (uint i = 0u; i < frame.ambientProbeInfo.x; ++i) {
+        float fade = frame.ambientProbes[i].halfExtents.w;
+        vec4 q = vec4(P + N * (fade * 0.5), 1.0);
+        vec4 local = vec4(dot(frame.ambientProbes[i].rows[0], q), dot(frame.ambientProbes[i].rows[1], q),
+                          dot(frame.ambientProbes[i].rows[2], q), 1.0);
+        vec3 d = abs(local.xyz) - frame.ambientProbes[i].halfExtents.xyz;
+        float roof = max(dot(frame.ambientProbes[i].planes[0], local), dot(frame.ambientProbes[i].planes[1], local));
+        float k = 1.0 - smoothstep(-0.5 * fade, 0.5 * fade, max(max(d.x, roof), max(d.y, d.z)));
+        light += frame.ambientProbes[i].color.rgb * k;
+        total += k;
+    }
+    if (total <= 0.0) return 0.0;
+    // Relative to outdoors: half of what the sky and the (sunlit) ground give.
+    light *= 0.5 * (frame.ambientSky.rgb + frame.ambientGround.rgb) / max(total, 1.0);
+    return min(total, 1.0);
+}
+
 vec3 veAmbient(VeSurface s, vec3 V)
 {
     vec3 N = s.normal;
     vec3 ground = veAmbientGround(s);
-    vec3 hemi = mix(ground, frame.ambientSky.rgb, N.y * 0.5 + 0.5);
+    vec3 hemi = mix(ground, veSkyEnvironment(N, 1.0), N.y * 0.5 + 0.5);
+    vec3 probe;
+    float inside = veAmbientProbe(s.position, N, probe);
+    // A little more from above than from below, so shapes still read.
+    hemi = mix(hemi, probe * (0.85 + 0.15 * N.y), inside);
     vec3 F0 = mix(vec3(0.04), s.albedo, s.metallic);
     float NdotV = max(dot(N, V), 1e-4);
     // Karis' analytic approximation of the split-sum environment BRDF.
@@ -295,7 +349,11 @@ vec3 veAmbient(VeSurface s, vec3 V)
     float a004 = min(r.x * r.x, exp2(-9.28 * NdotV)) * r.x + r.y;
     vec2 AB = vec2(-1.04, 1.04) * a004 + r.zw;
     vec3 R = reflect(-V, N);
-    vec3 envSpec = mix(ground, frame.ambientSky.rgb, clamp(R.y * 0.5 + 0.5, 0.0, 1.0));
+    // The reflection sees the sky above the horizon and the ground below it;
+    // a rough surface's wide lobe sees some of both near the horizon.
+    float blur = mix(0.03, 1.0, s.roughness);
+    vec3 envSpec = mix(ground, veSkyEnvironment(R, s.roughness), smoothstep(-blur, blur, R.y));
+    envSpec = mix(envSpec, probe, inside);
     vec3 diffuse = hemi * s.albedo * (1.0 - s.metallic);
     vec3 specular = envSpec * (F0 * AB.x + AB.y);
     return (diffuse + specular) * s.ao;

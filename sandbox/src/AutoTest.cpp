@@ -2235,6 +2235,45 @@ void AutoTest::physicsSteps(const std::function<void(const std::string&)>& log)
             yes(batched == 1) + ", one static body (the _COL mesh) " + yes(bodies == 1));
         if (o) o->destroy();
         m_stepFrame = m_frames;
+        m_step = 85;
+        break;
+    }
+    case 85:
+    case 86: { // ambient light: the sky environment map, and a building's interior probe (its PROBE marker)
+        auto yes = [](bool b) { return std::string(b ? "yes" : "NO"); };
+        ve::Renderer& r = renderer();
+        if (m_step == 85) {
+            ve::GameObject& o = scene().spawn("Ambient probe test shack");
+            o.transform().setPosition(groundAt(spot + glm::vec2(8.0f, 0.0f)));
+            o.addComponent<ve::ModelInstance>().path = "models/outpost/shack_small.gltf";
+            m_lodModel = &o;
+            m_stepFrame = m_frames;
+            m_step = 86;
+            break;
+        }
+        if (m_frames - m_stepFrame < 4) break;
+        ve::GameObject* o = m_lodModel.get(scene());
+        const ve::AmbientProbe* probe = nullptr;
+        glm::vec3 size(0.0f);
+        if (o) {
+            std::function<void(ve::Transform&)> walk = [&](ve::Transform& t) {
+                if (auto* p = t.gameObject().getComponent<ve::AmbientProbe>()) {
+                    probe = p;
+                    size = p->size * t.localScale();
+                }
+                for (ve::Transform* c : t.children()) walk(*c);
+            };
+            walk(o->transform());
+        }
+        // The shack's room: 3.2 x 3.6 m, a lean-to roof 0.4 m lower at the back (-Z) than at the front.
+        const bool fits = probe && glm::length(size - glm::vec3(3.2f, 2.75f, 3.6f)) < 0.01f &&
+                          std::abs(probe->roofDrop.x * size.y * 0.5f - 0.4f) < 0.01f && probe->roofDrop.y == 0.0f && probe->roofRidge == 1.0f;
+        const ve::Environment& env = r.environment();
+        log("ambient: sky environment map published " + yes(env.skyEnvironmentTexture != ve::kInvalidIndex) +
+            ", shack_small.gltf's PROBE marker became an AmbientProbe " + yes(probe != nullptr) + ", fitted to its room and roof " + yes(fits) +
+            ", sent to the shaders " + yes(r.stats().ambientProbes >= 1) + " (" + std::to_string(r.stats().ambientProbes) + ")");
+        if (o) o->destroy();
+        m_stepFrame = m_frames;
         m_t = 0.0f;
         m_step = 47; // the UI steps
         break;

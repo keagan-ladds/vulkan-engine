@@ -371,6 +371,56 @@ uint32_t SceneGatherer::gatherLights(Scene& scene, const Inputs& in, FrameData& 
     frame.stats.pointLights = static_cast<uint32_t>(points.size());
     frame.stats.shadowViews = static_cast<uint32_t>(frame.shadowViews.size());
     frame.globals.lightCounts = glm::uvec4(dirs.size(), points.size(), settings.cascadeCount, 0);
+
+    // --- Ambient probes: the boxes nearest the camera ---------------------------
+    struct ProbeCandidate {
+        const AmbientProbe* probe;
+        glm::vec3 center, half;
+        float distance;
+    };
+    std::vector<ProbeCandidate> probes;
+    scene.forEach<AmbientProbe>([&](AmbientProbe& p) {
+        if (!p.isActive() || p.intensity < 0.0f) return;
+        const glm::mat4& m = p.transform().worldMatrix();
+        const glm::vec3 scale(glm::length(glm::vec3(m[0])), glm::length(glm::vec3(m[1])), glm::length(glm::vec3(m[2])));
+        const glm::vec3 half = glm::abs(p.size) * 0.5f * scale;
+        if (half.x <= 0.0f || half.y <= 0.0f || half.z <= 0.0f) return;
+        const glm::vec3 center = glm::vec3(m * glm::vec4(p.offset, 1.0f));
+        probes.push_back({&p, center, half, std::max(0.0f, glm::length(center - cam.position) - glm::length(half))});
+    });
+    std::sort(probes.begin(), probes.end(), [](const auto& a, const auto& b) { return a.distance < b.distance; });
+    if (probes.size() > kMaxAmbientProbes) probes.resize(kMaxAmbientProbes);
+    for (size_t i = 0; i < probes.size(); ++i) {
+        const ProbeCandidate& c = probes[i];
+        const glm::mat4& m = c.probe->transform().worldMatrix();
+        GpuAmbientProbe& g = frame.globals.ambientProbes[i];
+        for (int a = 0; a < 3; ++a) {
+            const glm::vec3 axis = glm::normalize(glm::vec3(m[a]));
+            g.rows[a] = glm::vec4(axis, -glm::dot(axis, c.center));
+        }
+        const float fade = std::clamp(c.probe->fade, 0.01f, std::min({c.half.x, c.half.y, c.half.z}));
+        g.halfExtents = glm::vec4(c.half, fade);
+        // The pitched top: a plane from the ridge down to each of the two faces.
+        const int across = c.probe->roofAcrossX ? 0 : 2;
+        const float halfAcross = c.half[across];
+        const float ridge = std::clamp(c.probe->roofRidge, -1.0f, 1.0f) * halfAcross;
+        const float scaleY = glm::length(glm::vec3(m[1]));
+        for (int side = 0; side < 2; ++side) {
+            const float run = side == 0 ? halfAcross + ridge : halfAcross - ridge; // ridge to that face
+            const float drop = std::max(c.probe->roofDrop[side], 0.0f) * scaleY;
+            g.planes[side] = glm::vec4(0.0f, 0.0f, 0.0f, -1.0f); // none: everywhere inside
+            if (drop <= 0.0f || run <= 1e-4f) continue;
+            glm::vec3 n(0.0f, run, 0.0f);
+            n[across] = side == 0 ? -drop : drop;
+            n = glm::normalize(n);
+            glm::vec3 onRidge(0.0f, c.half.y, 0.0f);
+            onRidge[across] = ridge;
+            g.planes[side] = glm::vec4(n, -glm::dot(n, onRidge));
+        }
+        g.color = glm::vec4(glm::max(c.probe->tint, glm::vec3(0.0f)) * c.probe->intensity, 0.0f);
+    }
+    frame.globals.ambientProbeInfo = glm::uvec4(uint32_t(probes.size()), 0, 0, 0);
+    frame.stats.ambientProbes = uint32_t(probes.size());
     return static_cast<uint32_t>(points.size());
 }
 

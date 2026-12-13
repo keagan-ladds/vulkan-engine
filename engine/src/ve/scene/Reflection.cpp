@@ -92,6 +92,31 @@ void registerBuiltinTypes()
         t.field("shadowBias", &SpotLight::shadowBias).range(0.0f, 0.2f).speed(0.001f);
         t.onChanged([](SpotLight& s) { s.reload(); });
     });
+    r.add<AmbientProbe>("AmbientProbe", [](TypeBuilder<AmbientProbe>& t) {
+        t.category("Rendering");
+        t.field("size", &AmbientProbe::size).tooltip("full extents of the box (m, local axes): fit it to the inside of the room");
+        t.field("offset", &AmbientProbe::offset).tooltip("the box's centre in local space (m)");
+        t.field("tint", &AmbientProbe::tint).color().tooltip("colour of the room's light relative to outdoors");
+        t.field("intensity", &AmbientProbe::intensity).range(0.0f, 2.0f).speed(0.01f).tooltip("brightness relative to the outdoor ambient light");
+        t.field("fade", &AmbientProbe::fade).range(0.01f, 5.0f).speed(0.01f).tooltip("metres over which it blends to the outdoor ambient at the box's faces");
+        t.field("roofDrop", &AmbientProbe::roofDrop).tooltip("pitched top: metres the top is lower at the -Z (x) and +Z (y) faces than at the ridge");
+        t.field("roofRidge", &AmbientProbe::roofRidge).range(-1.0f, 1.0f).speed(0.01f).tooltip("where the ridge runs: -1 = the -Z face, 0 = the middle (gable), 1 = the +Z face");
+        t.field("roofAcrossX", &AmbientProbe::roofAcrossX).tooltip("the roof slopes across local X instead of Z");
+    });
+    // Model marker nodes (MeshComponents.hpp): PROBE = an AmbientProbe filling the marker's box.
+    registerModelMarker("PROBE", [](ModelMarker& m) {
+        auto& p = m.object.addComponent<AmbientProbe>(); // follows the object's scale itself
+        p.size = m.bounds.extents() * 2.0f;
+        p.offset = m.bounds.center();
+        p.intensity = m.extra("intensity", p.intensity);
+        p.fade = m.extra("fade", p.fade);
+        if (const auto tint = m.extra("tint", std::vector<float>{}); tint.size() == 3) p.tint = glm::vec3(tint[0], tint[1], tint[2]);
+        // In metres as modelled: the component's are before the object's scale, which holds the box's size here.
+        const float scaleY = std::max(std::abs(m.object.transform().localScale().y), 1e-6f);
+        if (const auto drop = m.extra("roofDrop", std::vector<float>{}); drop.size() == 2) p.roofDrop = glm::vec2(drop[0], drop[1]) / scaleY;
+        p.roofRidge = m.extra("roofRidge", p.roofRidge);
+        p.roofAcrossX = m.extra("roofAcrossX", p.roofAcrossX);
+    });
     r.add<PointLight>("PointLight", [](TypeBuilder<PointLight>& t) {
         t.category("Rendering");
         t.field("color", &PointLight::color).color();

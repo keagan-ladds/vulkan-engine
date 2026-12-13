@@ -25,7 +25,7 @@ import sys
 import urllib.request
 
 import numpy as np
-from PIL import Image, ImageEnhance
+from PIL import Image, ImageEnhance, ImageFilter
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "sandbox", "assets", "textures", "outpost")
 
@@ -37,10 +37,13 @@ OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..",
 #   "wave": corrugated iron: half the depth of its ridges in metres. The ridges' count and position across
 #           the tile are measured from the normal map and written to corrugation.json, for make_kit.py to
 #           fold its sheets where the texture's ridges are.
+#   "metal": (amount, roughness scale): bare metal in the photograph (grey, unsaturated pixels; rust and
+#           paint are coloured) is written to the ORM's metal channel at `amount` and its roughness scaled.
+#           The scanned sets leave the channel empty, which makes galvanised sheet shade like grey plastic.
 #   "saturation": scales the albedo's colourfulness (dust is paler than the wet soil photographed).
 SETS = {
-    "tin": ("worn_corrugated_iron", 1.8, 1.8, {"wave": 0.012}),  # galvanised corrugated iron, weathered; ridges along V
-    "tin_rust": ("rusty_corrugated_iron", 4.0, 4.0, {"size": 2048, "wave": 0.008}),  # the same, rusted through
+    "tin": ("worn_corrugated_iron", 1.8, 1.8, {"wave": 0.012, "metal": (1.0, 0.72)}),  # galvanised corrugated iron, weathered; ridges along V
+    "tin_rust": ("rusty_corrugated_iron", 4.0, 4.0, {"size": 2048, "wave": 0.008, "metal": (1.0, 0.8)}),  # the same, rusted through
     "tin_blue": ("corrugated_iron_03", 4.0, 4.0, {"size": 2048, "wave": 0.008}),  # painted pale blue
     "planks": ("old_planks_02", 2.0, 2.0, {}),              # grey weathered boards, running along V
     "timber": ("weathered_brown_planks", 0.9, 0.9, {"turn": True}),  # posts and beams, grain along V
@@ -241,6 +244,19 @@ def photographed(name, cache):
             img = ImageEnhance.Color(img).enhance(opt["saturation"])
         if img.size[0] != size:
             img = img.resize((size, size), Image.LANCZOS)
+        if kind == "albedo":
+            albedo = img
+        if kind == "orm" and "metal" in opt:
+            amount, rough_scale = opt["metal"]
+            hsv = np.asarray(albedo.convert("HSV"), dtype=float) / 255.0
+            # Bare zinc is grey; rust, soil and paint have colour. Dark crevices aren't clean metal either.
+            bare = (1.0 - np.clip((hsv[..., 1] - 0.16) / 0.2, 0.0, 1.0)) * np.clip((hsv[..., 2] - 0.2) / 0.15, 0.0, 1.0)
+            bare = np.asarray(Image.fromarray((bare * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.5)), dtype=float) / 255.0
+            orm = np.asarray(img, dtype=float) / 255.0
+            orm[..., 1] *= 1.0 - (1.0 - rough_scale) * bare
+            orm[..., 2] = np.maximum(orm[..., 2], bare * amount)
+            img = Image.fromarray((np.clip(orm, 0.0, 1.0) * 255 + 0.5).astype(np.uint8))
+            print(f"    bare metal over {bare.mean() * 100:.0f} % of the sheet")
         img.save(os.path.join(OUT, f"{name}_{kind}.jpg"), quality=quality, optimize=True, subsampling=0 if kind == "normal" else 2)
         if kind == "normal" and "wave" in opt:
             # Ridges along V: the normal's x swings once per ridge across U. Height = cos(2 pi (count u + phase)).

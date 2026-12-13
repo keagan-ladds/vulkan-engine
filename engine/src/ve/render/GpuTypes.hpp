@@ -36,6 +36,16 @@ constexpr uint32_t kInvalidIndex = 0xFFFFFFFFu;
 constexpr uint32_t kMaxDecals = 1024;
 constexpr uint32_t kDecalIndexCapacity = 32768;
 
+constexpr uint32_t kMaxAmbientProbes = 16; ///< AmbientProbe boxes shaders see at once (the nearest to the camera).
+
+/// An AmbientProbe as shaders see it (FrameGlobals::ambientProbes).
+struct GpuAmbientProbe {
+    glm::vec4 rows[3];      ///< World position (x, y, z, 1) to the box's own axes, in metres from its centre (rows of a 3x4 matrix).
+    glm::vec4 halfExtents;  ///< xyz = half the box's size along those axes (m), w = fade distance (m).
+    glm::vec4 planes[2];    ///< The pitched top: two planes in the box's axes (xyz = outward normal, w = offset; a point is inside where dot(plane, (p, 1)) < 0).
+    glm::vec4 color;        ///< rgb = multiplier on the outdoor ambient (tint x intensity), w unused.
+};
+
 /// set 0, binding 0 (uniform buffer)
 struct FrameGlobals {
     glm::mat4 view;  ///< World to view.
@@ -49,11 +59,11 @@ struct FrameGlobals {
     glm::vec4 cameraForward;  ///< xyz, w = far plane
     glm::vec4 screenSize;     ///< the scene's render size: width, height, 1/width, 1/height (smaller than outputSize while upscaling)
     glm::vec4 time;           ///< x = time, y = delta time, z = frame index, w = real time
-    glm::vec4 ambientSky;     ///< rgb (pre-multiplied by intensity), w unused
+    glm::vec4 ambientSky;     ///< rgb (pre-multiplied by intensity), w = Environment::skyEnvironmentAzimuth
     glm::vec4 ambientGround;  ///< rgb, w = sunlit-bounce fraction (Environment::groundSunFraction)
     glm::uvec4 lightCounts;   ///< x = directional, y = point, z = cascade count, w = debug flags
     glm::vec4 shadowParams;   ///< x = normal bias (texels), y = PCF radius (texels), z = dir shadow map size, w = point shadow map size
-    glm::uvec4 builtinTextures; ///< x = SceneDepth, y = SceneColor, z = SceneNormal (bindless indices), w = reserved
+    glm::uvec4 builtinTextures; ///< x = SceneDepth, y = SceneColor, z = SceneNormal (bindless indices), w = Environment::skyEnvironmentTexture (kInvalidIndex = none)
     glm::vec4 globalParams[kGlobalParamCount]; ///< free-form game/effect globals (see vfx.glsl for the effects convention)
     /// xy = how far this frame's sub-pixel camera jitter moved the image, in
     /// UV units (TAA, photo mode); z = texture LOD bias for material sampling
@@ -66,6 +76,8 @@ struct FrameGlobals {
     /// directional shadows are ray traced this frame, w = 1 if the scene's
     /// acceleration structure (set 0, binding 15) is valid for effects to trace.
     glm::vec4 rayTracing;
+    glm::uvec4 ambientProbeInfo; ///< x = number of ambientProbes in use; yzw unused
+    GpuAmbientProbe ambientProbes[kMaxAmbientProbes]; ///< Interior ambient boxes (ve::AmbientProbe), nearest the camera first.
 };
 
 /// A directional light as shaders see it (LightBuffer).

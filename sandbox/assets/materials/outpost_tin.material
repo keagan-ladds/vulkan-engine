@@ -13,7 +13,7 @@
   "occlusion": "textures/outpost/tin_orm.jpg",
   "normal": "textures/outpost/tin_normal.jpg",
   "roughness": 1.0,
-  "metallic": 0.35,
+  "metallic": 0.55,
   "normalStrength": 1.0,
   "uvScale": [
     1.0,

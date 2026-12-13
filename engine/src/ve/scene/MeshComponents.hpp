@@ -14,10 +14,12 @@
 //                            default: the type; no type = grid; facing = node +Z)
 //                        BOX[_name]                     PlacementBox
 //                        EXCL[_circle]                  FoliageExclusion (box, or circle)
+//                        PROBE                          AmbientProbe filling the box (interior ambient light)
 //                      Size: a cube empty's (-1..1 times its scale), or the node's
 //                      mesh bounds. Blender's ".001" suffixes are ignored; glTF
 //                      extras (custom properties) override fields: type, accepts,
-//                      align; falloff, grass, foliage, radius.
+//                      align; falloff, grass, foliage, radius; intensity, fade, tint ([r, g, b]),
+//                      roofDrop ([a, b]), roofRidge, roofAcrossX.
 //   PrimitiveRenderer  a cube / sphere / cylinder / plane with a simple PBR
 //                      material - handy for blocking out levels.
 //
@@ -74,7 +76,7 @@ using ModelMarkerHandler = std::function<void(ModelMarker&)>;
 
 /// Lets a module turn marker nodes named `kind` (upper case by convention,
 /// e.g. "SNAP") into its components. Called once at startup by the module's
-/// registration (gameplay: SNAP, BOX; world: EXCL), so scene code needn't know
+/// registration (scene: PROBE; gameplay: SNAP, BOX; world: EXCL), so scene code needn't know
 /// those modules. A later call for the same kind replaces the handler.
 void registerModelMarker(const std::string& kind, ModelMarkerHandler handler);
 

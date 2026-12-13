@@ -82,6 +82,14 @@ struct CloudPush {
     uint32_t depthTex;
     uint32_t skyLut;
 };
+struct EnvironmentPush {
+    glm::vec4 scale;
+    glm::vec4 add;
+    glm::vec4 size;
+    uint32_t skyLut;
+};
+constexpr uint32_t kEnvironmentWidth = 64;  // ve_lighting.glsl (veSkyEnvironment) assumes these
+constexpr uint32_t kEnvironmentRows = 32;   // per roughness band
 struct SkyPush {
     glm::vec4 sunDisk;
     glm::vec4 moonDir;
@@ -148,6 +156,9 @@ AtmospherePass::~AtmospherePass()
     renderer().destroyPipeline(m_lutPipeline);
     renderer().destroyPipeline(m_cloudPipeline);
     renderer().destroyPipeline(m_skyPipeline);
+    renderer().destroyPipeline(m_environmentPipeline);
+    // The map goes with the pass: back to the flat ambient colours.
+    renderer().environment().skyEnvironmentTexture = ve::kInvalidIndex;
 }
 
 void AtmospherePass::setup(ve::RenderGraph& g)
@@ -155,12 +166,16 @@ void AtmospherePass::setup(ve::RenderGraph& g)
     ve::Renderer& r = renderer();
     m_lut = g.createTexture("SkyViewLUT", {.format = VK_FORMAT_R16G16B16A16_SFLOAT, .width = 192, .height = 108});
     m_clouds = g.createTexture("CloudBuffer", {.format = VK_FORMAT_R16G16B16A16_SFLOAT, .scale = 0.5f});
+    m_environment = g.createTexture("SkyEnvironment", {.format = VK_FORMAT_R16G16B16A16_SFLOAT,
+                                                       .width = kEnvironmentWidth,
+                                                       .height = kEnvironmentRows * ve::kSkyEnvironmentLevels});
     m_cloudHistory.setup(r, g, "Cloud", 0.5f);
     m_cloudHistory.reprojection = TemporalAccumulator::Reprojection::Distant;
     m_cloudHistory.blend = 0.12f;
     m_cloudHistory.clipGamma = 1.25f;
 
     m_lutPipeline = r.createFullscreenPipeline({.fragment = "sky_lut.frag", .colorFormats = {VK_FORMAT_R16G16B16A16_SFLOAT}});
+    m_environmentPipeline = r.createFullscreenPipeline({.fragment = "sky_env.frag", .colorFormats = {VK_FORMAT_R16G16B16A16_SFLOAT}});
     m_cloudPipeline = r.createFullscreenPipeline({.fragment = "clouds.frag", .colorFormats = {VK_FORMAT_R16G16B16A16_SFLOAT}});
     m_skyPipeline = r.createFullscreenPipeline({.fragment = "sky.frag",
                                                 .colorFormats = {ve::Renderer::kSceneColorFormat},
@@ -245,6 +260,14 @@ void AtmospherePass::prepare(ve::FrameData& frame)
     weather.z = coverage;
     frame.globals.globalParams[SlotWeather] = weather;
 
+    // The sky environment map: rendered at the end of a frame, so the lit
+    // passes read last frame's (the sky moves slowly), and only once it holds one.
+    ve::Environment& environment = r.environment();
+    environment.skyEnvironmentTexture = driveAmbient && m_environmentRendered ? graph().sampled(m_environment) : ve::kInvalidIndex;
+    environment.skyEnvironmentAzimuth = std::atan2(m_sunDir.z, m_sunDir.x);
+    frame.globals.builtinTextures.w = environment.skyEnvironmentTexture;
+    frame.globals.ambientSky.w = environment.skyEnvironmentAzimuth;
+
     if (driveAmbient) {
         ve::Environment& env = r.environment();
         const glm::vec3 ambSky = m_ambientSky * ambientScale + nightAmbient * night;
@@ -256,7 +279,7 @@ void AtmospherePass::prepare(ve::FrameData& frame)
         env.ambientSky = ambSky;
         env.ambientGround = ambGround;
         env.groundSunFraction = std::clamp(lum(groundSun) / std::max(lum(ambGround), 1e-6f), 0.0f, 1.0f);
-        frame.globals.ambientSky = glm::vec4(ambSky * env.ambientIntensity, 0.0f);
+        frame.globals.ambientSky = glm::vec4(ambSky * env.ambientIntensity, env.skyEnvironmentAzimuth);
         frame.globals.ambientGround = glm::vec4(ambGround * env.ambientIntensity, env.groundSunFraction);
     }
 }
@@ -265,6 +288,7 @@ void AtmospherePass::declare(ve::PassBuilder& b)
 {
     ve::Renderer& r = renderer();
     b.use(m_lut, ve::Access::ColorAttachment);
+    b.use(m_environment, ve::Access::ColorAttachment);
     b.use(m_clouds, ve::Access::ColorAttachment);
     m_cloudHistory.enabled = temporalClouds && clouds;
     m_cloudHistory.declare(b);
@@ -284,6 +308,22 @@ void AtmospherePass::execute(ve::RenderContext& ctx)
     ctx.fullscreen({{m_lut}}, m_lutPipeline, LutPush{glm::vec4(m_sunDir, sunIlluminance * (1.0f - 0.5f * overcast)),
                      glm::vec4(m_cameraHeight, haze, mieAnisotropy, multipleScattering), glm::vec4(groundAlbedo, overcast)});
     g.transition(ctx.cmd, m_lut, ve::Access::Sampled);
+
+    // 1b. The sky environment map from it, in the units of the ambient colours
+    // prepare() derives (the LUT already holds the sun's illuminance and half
+    // of the overcast dimming).
+    {
+        const float dim = (1.0f - 0.45f * overcast) / (1.0f - 0.5f * overcast);
+        const float intensity = r.environment().ambientIntensity;
+        EnvironmentPush p{};
+        p.scale = glm::vec4(glm::vec3(dim * ambientScale * intensity), 0.0f);
+        p.add = glm::vec4(nightAmbient * night * intensity, 0.0f);
+        p.size = glm::vec4(float(kEnvironmentWidth), float(kEnvironmentRows), 0.0f, 0.0f);
+        p.skyLut = lutIndex;
+        ctx.fullscreen({{m_environment}}, m_environmentPipeline, p);
+        g.transition(ctx.cmd, m_environment, ve::Access::Sampled);
+        m_environmentRendered = true;
+    }
 
     // 2. Clouds at reduced resolution.
     ctx.beginRendering({{m_clouds, true, glm::vec4(0, 0, 0, 1)}});

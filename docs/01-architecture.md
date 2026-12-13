@@ -208,7 +208,7 @@ Every pipeline uses **one global pipeline layout**:
 
 | Set/binding | Contents | Notes |
 |---|---|---|
-| set 0, b0 | `FrameGlobals` UBO | view/proj (+inverses, unjittered prev), camera pos, screen size, time, ambient, light counts, 8 user `globalParams` vec4s, builtin texture indices, camera jitter |
+| set 0, b0 | `FrameGlobals` UBO | view/proj (+inverses, unjittered prev), camera pos, screen size, time, ambient, light counts, 8 user `globalParams` vec4s, builtin texture indices (incl. the sky environment map), camera jitter, up to 16 `AmbientProbe` boxes |
 | set 0, b1 | `LightBuffer` SSBO | directional lights (with cascade matrices/splits), point lights, shadow view matrices, light clusters |
 | set 0, b2 | `MaterialBuffer` SSBO | `MaterialData[]`: 12 × vec4 params + 16 uint texture indices = 256 B each |
 | set 0, b3 | `sampler2DArrayShadow` | directional shadow cascades (all lights × cascades as layers) |
@@ -1370,6 +1370,39 @@ Optional add-ons built only on public engine APIs:
   A shut-in surface (`VeSurface::ao` below ~0.7-0.95: baked occlusion indoors,
   a deep crevice of an occlusion map) gets none of that share: indoors the
   point 1.5 m up can be above the roof, in the sun.
+  At the end of its pass it blurs the sky-view LUT into the **sky environment
+  map** ("SkyEnvironment", 64x192 RGBA16F; `sky_env.frag`): six bands stacked
+  in one 2D texture, band *i* the sky convolved with the GGX lobe of roughness
+  *i*/5 and the last one the cosine-weighted (diffuse) light, each mapped by
+  azimuth away from the sun and elevation above the horizon. Its bindless index
+  and the sun's azimuth go to `Environment::skyEnvironmentTexture` /
+  `skyEnvironmentAzimuth` (frame globals `builtinTextures.w`, `ambientSky.w`),
+  and `veAmbient` reads the light from above from it (`veSkyEnvironment(dir,
+  roughness)`): diffuse along the normal, reflections along the mirror
+  direction with the band picked by roughness, blended to the ground colour
+  below the horizon. A metal roof therefore mirrors a bright horizon and a
+  darker zenith instead of one flat colour. It holds the sky only (no sun disc:
+  the sun is a light; no clouds, nothing below the horizon), in the units of
+  the flat ambient colours, which stay as the fallback (no atmosphere pass,
+  `driveAmbient` off) and for shaders that read `frame.ambientSky` themselves
+  (water foam, fog, ray-traced hit shading, the translucent path). Lit passes
+  read last frame's map (the sky moves slowly); cost: one 64x192 draw with 48
+  LUT taps per texel.
+- **Interiors: `AmbientProbe`** (`ve/scene/Components.hpp`). The outdoor
+  ambient assumes an open sky, so rooms came out sky blue. An `AmbientProbe`
+  is a box (with an optional pitched top: `roofDrop`, `roofRidge`) inside
+  which the ambient light and what surfaces reflect are replaced by one
+  colour: `tint` x `intensity` x the average of the sky and ground ambient, so
+  it follows the time of day and weather with nothing baked or captured. It is
+  a stand-in for the light a room's openings let in, not a reflection capture.
+  A surface is inside by the point half a `fade` along its normal, which puts
+  the two faces of a thin wall on different sides of a box fitted to the room.
+  `SceneGatherer::gatherLights` sends the 16 boxes nearest the camera in
+  `FrameGlobals::ambientProbes` (`veAmbientProbe` in `ve_lighting.glsl` loops
+  over them per pixel); a model's `PROBE` marker node becomes one
+  (`ModelInstance` markers), which is how the outpost kit's buildings get
+  theirs. Baked or screen-space occlusion, sunlight through the openings,
+  lights and SSGI / ray-traced GI still apply on top.
 - `VolumetricFogPass`: a half-resolution raymarch from the camera to scene depth
   into `FogBuffer`. It uses exponential height fog, 3D noise, a Henyey-Greenstein
   phase function, shadow-cascade sampling for god rays, and only the point lights

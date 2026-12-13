@@ -68,7 +68,7 @@ public:
     uint64_t m_roadTerrainVersion = 0; // terrain version before the footpath point moved
     bool m_roadMoved = false;
     ve::ObjectRef<> m_exclusionObject;
-    ve::ObjectRef<> m_lodModel; ///< step 83: a kit model placed to check its LOD chain
+    ve::ObjectRef<> m_lodModel; ///< steps 83-86: a kit model placed to check its LOD chain, then one for its ambient probe
     uint32_t m_frames = 0, m_stepFrame = 0; // frames: steps that need the preview to settle
     glm::vec3 m_site{0.0f};
     std::vector<ve::ObjectRef<>> m_built;

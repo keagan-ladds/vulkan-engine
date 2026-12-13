@@ -32,6 +32,16 @@
 #define VE_DRAW_FLAG_POINT_SHADOW 1u
 #define VE_DRAW_FLAG_INSTANCED 2u
 #define VE_PI 3.14159265359
+#define VE_MAX_AMBIENT_PROBES 16
+#define VE_SKY_ENV_LEVELS 6 // roughness bands in the sky environment map (kSkyEnvironmentLevels)
+
+// An interior ambient box (ve::AmbientProbe; veAmbientProbe in ve_lighting.glsl).
+struct VeAmbientProbe {
+    vec4 rows[3];      // world (x, y, z, 1) -> the box's axes, metres from its centre
+    vec4 halfExtents;  // xyz = half size (m), w = fade distance (m)
+    vec4 planes[2];    // pitched top: planes in the box's axes (inside where dot(plane, (p, 1)) < 0)
+    vec4 color;        // rgb = multiplier on the outdoor ambient
+};
 
 layout(set = 0, binding = 0, std140) uniform VeFrameGlobals {
     mat4 view;
@@ -45,16 +55,18 @@ layout(set = 0, binding = 0, std140) uniform VeFrameGlobals {
     vec4 cameraForward;    // xyz, w = far
     vec4 screenSize;       // render size: w, h, 1/w, 1/h (the scene, before upscaling)
     vec4 time;             // time, dt, frame, realTime
-    vec4 ambientSky;
+    vec4 ambientSky;       // rgb, w = azimuth of the sky environment map's u = 0 (radians, atan2(z, x))
     vec4 ambientGround;    // rgb, w = sunlit-bounce fraction (scaled by sun visibility: veAmbientGround)
     uvec4 lightCounts;     // dir, point, cascades, debug flags
     vec4 shadowParams;     // normal bias (texels), pcf radius (texels), dir res, point res
-    uvec4 builtinTextures; // SceneDepth, SceneColor, SceneNormal
+    uvec4 builtinTextures; // SceneDepth, SceneColor, SceneNormal, sky environment map (VE_INVALID = none; veSkyEnvironment)
     vec4 globalParams[8];
     vec4 jitter;           // xy = how far the sub-pixel camera jitter moved the image, in UV units (TAA, photo mode), z = material texture LOD bias
     vec4 outputSize;       // output size (post-processing, backbuffer): w, h, 1/w, 1/h
     vec4 grassBenders[VE_MAX_GRASS_BENDERS]; // xyz = position (feet), w = radius (0 = unused)
     vec4 rayTracing;       // x = tan(sun angular radius), y = ray origin offset (m), z = 1: ray-traced dir shadows, w = 1: TLAS valid
+    uvec4 ambientProbeInfo; // x = ambient probes in use
+    VeAmbientProbe ambientProbes[VE_MAX_AMBIENT_PROBES]; // nearest the camera first
 } frame;
 
 struct VeDirectionalLight {

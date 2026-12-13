@@ -126,6 +126,46 @@ public:
     float sourceRadius = 0.1f;
 };
 
+/// The ambient light inside a box: a room, a hut, a cave mouth. Outdoor
+/// ambient light assumes an open sky overhead, which indoors is wrong (blue
+/// sky light and sky reflections on surfaces under a roof). Surfaces inside the
+/// box (centred on the object, turning and scaling with it) get this instead,
+/// the same from every direction: `tint` x `intensity` x the average of the
+/// environment's sky and ground ambient (Environment), so it follows the time
+/// of day and the weather by itself. It also replaces what they reflect.
+/// Baked or screen-space occlusion still darkens corners, and sunlight, point
+/// lights and global illumination add on top as everywhere else.
+///
+/// It is a stand-in for the light a room's openings let in, not a capture of
+/// the room: nothing is rendered or baked for it. Fit the box to the inside
+/// faces of the walls, floor and roof: a surface is inside by where it is and
+/// which way it faces (the point half of `fade` along its normal is tested), so
+/// a thin wall's inner face is in and its outer face is out. The kMaxAmbientProbes
+/// boxes nearest the camera apply; where boxes overlap their light is averaged.
+/// A model's marker node named PROBE becomes one (MeshComponents.hpp).
+class AmbientProbe : public Component {
+public:
+    glm::vec3 size{4.0f, 3.0f, 4.0f};  ///< Full extents of the box in the object's local axes (m, before its scale).
+    glm::vec3 offset{0.0f};  ///< The box's centre in the object's local space (m).
+    glm::vec3 tint{1.0f, 0.93f, 0.84f};  ///< Colour of the light relative to outdoors (linear RGB): the room's surfaces tint what bounces around in it.
+    float intensity = 0.45f;  ///< Brightness relative to the outdoor ambient light (0 = pitch dark, 1 = as bright as outside).
+    /// Metres over which the light blends to the outdoor ambient across the
+    /// box's faces (so floors and props at an open door don't show a hard
+    /// line). Half of it is how far along its normal a surface is tested (see
+    /// above): keep it small next to a pitched roof, or timbers close under the
+    /// roof pick up some of the sky.
+    float fade = 0.2f;
+    /// A pitched top, to fit under a roof: metres the box's top is lower at
+    /// its -Z face (x) and at its +Z face (y) than at the ridge, which stays at
+    /// the box's full height. 0, 0 = a flat top.
+    glm::vec2 roofDrop{0.0f};
+    /// Where the ridge runs between the -Z face (-1) and the +Z face (1): 0 = in
+    /// the middle (a gable roof), 1 or -1 = along one wall (a lean-to roof,
+    /// falling to the other wall by that side's roofDrop).
+    float roofRidge = 0.0f;
+    bool roofAcrossX = false;  ///< The roof slopes across local X instead (ridge along Z; read "X" for "Z" above).
+};
+
 /// A light that shines in a cone: torches, headlights, stage and street lamps.
 /// It shines along transform().forward() (-Z), from the object's position, up
 /// to `range` metres, fully bright within innerAngle of the axis and fading

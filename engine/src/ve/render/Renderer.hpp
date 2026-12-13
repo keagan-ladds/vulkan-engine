@@ -109,7 +109,28 @@ struct Environment {
     /// scale that part by sun visibility (veAmbientGround), so objects don't get
     /// a warm "sunlit ground" glow once the sun is behind terrain.
     float groundSunFraction = 0.0f;
+    /// Bindless index of the sky environment map, or kInvalidIndex (the
+    /// default) for none: ambient light is then the two flat colours above.
+    /// With one, shaders (veAmbient) take the light from above from it instead
+    /// of ambientSky, by direction: diffuse light follows the surface normal,
+    /// reflections follow the mirror direction and blur with roughness, so
+    /// metal and smooth surfaces mirror a bright horizon and a dark zenith.
+    /// The texture is a 2D atlas of kSkyEnvironmentLevels equal bands stacked
+    /// top to bottom, sharpest first (band i is prefiltered for roughness
+    /// i / (kSkyEnvironmentLevels - 1); the last one is the diffuse light). In
+    /// a band, u = azimuth away from skyEnvironmentAzimuth (0 at u = 0, 180
+    /// degrees at u = 1; the sky is taken to be the same on both sides of it)
+    /// and v = elevation (zenith at the top of the band, horizon at the
+    /// bottom). Texels are linear RGB radiance, already multiplied by
+    /// ambientIntensity. vfx::AtmospherePass renders and sets it every frame.
+    uint32_t skyEnvironmentTexture = 0xFFFFFFFFu;
+    /// Compass direction the sky environment map's u = 0 faces (the sun's):
+    /// radians, atan2(z, x) of the horizontal direction.
+    float skyEnvironmentAzimuth = 0.0f;
 };
+
+/// Number of roughness bands in Environment::skyEnvironmentTexture (VE_SKY_ENV_LEVELS in ve.glsl).
+constexpr uint32_t kSkyEnvironmentLevels = 6;
 
 /// The renderer's own shaders (Renderer::builtinShader).
 enum class BuiltinShader { Standard, StandardCutout, StandardTransparent, Unlit, Impostor, StandardGround, Count };

@@ -119,6 +119,7 @@ void Editor::drawViewport()
         auto add = [&](Component& c, int rank, const char* letter, uint32_t color) { cands.push_back({&c.gameObject(), rank, letter, color}); };
         scene.forEach<PointLight>([&](PointLight& c) { add(c, 0, "L", IM_COL32(255, 210, 80, 230)); });
         scene.forEach<DirectionalLight>([&](DirectionalLight& c) { add(c, 1, "S", IM_COL32(255, 240, 150, 230)); });
+        scene.forEach<AmbientProbe>([&](AmbientProbe& c) { add(c, 1, "P", IM_COL32(255, 190, 140, 230)); });
         scene.forEach<AudioZone>([&](AudioZone& c) { add(c, 2, "Z", IM_COL32(80, 200, 255, 230)); });
         scene.forEach<AudioSource>([&](AudioSource& c) { add(c, 3, "A", IM_COL32(230, 120, 255, 230)); });
         scene.forEach<Camera>([&](Camera& c) { add(c, 4, "C", IM_COL32(220, 220, 220, 230)); });
@@ -203,6 +204,10 @@ void Editor::drawViewport()
             dd.line(apex, apex + axis * spot->range, IM_COL32(255, 210, 80, 120));
         } else if (auto* l = sel->getComponent<PointLight>()) {
             dd.sphere(glm::vec3(m[3]), l->range, IM_COL32(255, 210, 80, 120));
+        }
+        if (auto* probe = sel->getComponent<AmbientProbe>()) {
+            // The box its light fills.
+            dd.box(m * glm::translate(glm::mat4(1.0f), probe->offset), glm::abs(probe->size) * 0.5f, IM_COL32(255, 190, 140, 220));
         }
         if (sel->getComponent<DecalProjector>()) {
             // The projection box (unit cube scaled by the transform) and its direction (-Z).

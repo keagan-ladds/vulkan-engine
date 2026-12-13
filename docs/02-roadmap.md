@@ -11,7 +11,10 @@ Legend: `[x]` done · `[ ]` todo · `[~]` partially done (see note)
 
 Since 11-28: authored levels of detail and collision meshes for placed models
 (`_LOD1..` / `_COL` nodes, through static batching; D44) and the sandbox's
-outpost kit, modelled in Blender (docs/12-outpost-kit.md).
+outpost kit, modelled in Blender (docs/12-outpost-kit.md). Ambient light got
+directions: a prefiltered sky environment map (sky light by the normal, sky
+reflections by roughness, no ray tracing) and `AmbientProbe` boxes for
+interiors.
 
 Phases 0–13 are done, as are F2 (animation), most of F3, F5 tooling and the
 engine side of F4 (interaction, save games, loading screens, gamepad,
@@ -142,6 +145,9 @@ the start (see conventions, "Multiplayer-ready gameplay"). Also see
 ## Phase 9 — Effects module
 
 - [x] `AtmospherePass`: sky-view LUT (Rayleigh/Mie/ozone), sun disc, stars, moon, half-res volumetric clouds (CPU-generated 3D Perlin-Worley noise), ambient from the sky, overcast
+- [x] Sky environment map: the sky LUT prefiltered per roughness into a 2D atlas each frame; `veAmbient` reads sky light and sky reflections from it (`Environment::skyEnvironmentTexture`)
+- [x] `AmbientProbe`: interior ambient boxes (pitched top, 16 nearest, `PROBE` model marker) replacing sky light and reflections indoors
+- [ ] Captured local reflection probes (a cube per room, re-rendered when the light changes): `AmbientProbe` is one colour per box
 - [x] `VolumetricFogPass`: half-res height fog, 3D noise, sun shafts via cascades, point-light glow, Bayer dither + matching upsample
 - [x] `BloomPass` (13-tap downsample with Karis average, tent upsample)
 - [x] `ParticleEmitter` + `ParticlePass` (alpha + additive, velocity stretch, soft particles, wind, built-in sprites)

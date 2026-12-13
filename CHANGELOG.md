@@ -149,6 +149,29 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   corrugated sheets on a timber frame, rafters, furniture. 15 shared
   materials from photographed (Poly Haven, CC0) texture sets, all VE Painted:
   dirt and wear masks and baked ambient occlusion in the vertex colours.
+- **Sky environment map: directional sky light and sky reflections without
+  ray tracing.** `vfx::AtmospherePass` now blurs its sky into a small
+  prefiltered map every frame (`Environment::skyEnvironmentTexture`,
+  `skyEnvironmentAzimuth`), and `veAmbient` (every lit shader) takes the light
+  from above from it: diffuse light by the surface normal, reflections by the
+  mirror direction and roughness (`veSkyEnvironment(dir, roughness)` for custom
+  shaders). Metal and smooth surfaces mirror the bright horizon and the darker
+  zenith instead of one flat colour. Nothing to set up; without an atmosphere
+  pass (or with `driveAmbient` off) the two flat ambient colours apply as
+  before. `FrameGlobals::ambientSky.w` and `builtinTextures.w` carry it.
+- **`AmbientProbe`: interior ambient light** (Create > Light > Ambient probe).
+  A box, optionally with a pitched top to fit under a roof, inside which
+  surfaces get `tint` x `intensity` x the outdoor ambient instead of the open
+  sky's light and reflections, so rooms stop being sky blue and follow the
+  time of day by themselves. A stand-in for the light through a room's
+  openings, not a captured reflection probe. The 16 nearest the camera apply
+  (`RenderStats::ambientProbes`); a model's `PROBE` marker node becomes one
+  (custom properties `intensity`, `fade`, `tint`, `roofDrop`, `roofRidge`,
+  `roofAcrossX`). The outpost kit's five enterable buildings carry one each.
+- **Outpost kit: galvanised iron is metal.** The scanned sets leave the ORM
+  metal channel empty; `make_textures.py` now writes bare (grey) metal into it
+  and lowers its roughness (option `"metal"`), rust and paint stay rough and
+  non-metallic.
 - **`standard_painted.frag`: vertex colour alpha = baked ambient occlusion**
   (1 = open; it multiplies the occlusion map). Alpha was unused: meshes
   painted with Blender's default alpha of 1 don't change.

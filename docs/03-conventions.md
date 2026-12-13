@@ -990,6 +990,7 @@ A `ModelInstance` turns them into components when it builds the model
 | `SNAP` / `SNAP_<type>` / `SNAP_<type>_<accepts>` (+ `_align`) | `SnapPoint` at the node. `accepts` is `+`-separated (`fence+grid`), `any` = `*`, `none` = nothing; it defaults to the type, no type = `grid`. `_align` sets `alignRotation`; facing is the node's +Z (Blender: -Y). Types use `-`, not `_` (`door-opening`) |
 | `BOX` / `BOX_<anything>` | `PlacementBox` |
 | `EXCL` / `EXCL_circle` | `FoliageExclusion` (box, or circle) |
+| `PROBE` | `AmbientProbe` filling the box: the room's ambient light ("Rooms: interior ambient light") |
 
 - Size: a cube empty's (-1..1, scaled by the empty), or, on a mesh node, the
   mesh's bounds; the mesh isn't drawn or solid.
@@ -997,7 +998,9 @@ A `ModelInstance` turns them into components when it builds the model
   upper case, so a mesh called `Box` stays a mesh.
 - glTF extras (Blender custom properties, exported with "Include > Custom
   Properties") override fields: `type`, `accepts`, `align` on snap points;
-  `radius`, `falloff`, `grass`, `foliage` on exclusions.
+  `radius`, `falloff`, `grass`, `foliage` on exclusions; `intensity`, `fade`,
+  `tint` (`[r, g, b]`), `roofDrop` (`[a, b]`, metres), `roofRidge`,
+  `roofAcrossX` on probes.
 - The components are on the model's (non-persistent) node objects, so they
   aren't saved in the prefab: re-exporting the model updates every piece.
   A prefab is then just the object with its `ModelInstance` (Create > Model,
@@ -1007,8 +1010,8 @@ A `ModelInstance` turns them into components when it builds the model
   their sibling `<name>_LOD0` (next section).
 - More kinds: `ve::registerModelMarker("KIND", handler)` (at startup) hands
   nodes named `KIND` / `KIND_<args>` to `handler` with the node's object,
-  args, bounds and extras. The engine's own SNAP / BOX (gameplay) and EXCL
-  (world) are registered that way, so scene code doesn't depend on them.
+  args, bounds and extras. The engine's own PROBE (scene), SNAP / BOX
+  (gameplay) and EXCL (world) are registered that way, so scene code doesn't depend on them.
 
 ### Walking AI: navmesh + agents
 
@@ -1361,6 +1364,41 @@ config.renderer.maxShadowDistance = 180.0f;
 // at runtime: renderer.settings().cascadeCount = 3; renderer.applySettings();
 ```
 Set `castShadows = true` on the `DirectionalLight` / `PointLight` / `SpotLight` components.
+
+### Rooms: interior ambient light
+
+Ambient light comes from the sky: `AtmospherePass` keeps a blurred sky
+environment map that every lit shader reads through `veAmbient` (diffuse by
+the normal, reflections by the mirror direction and roughness; in a custom
+shader: `veSkyEnvironment(dir, roughness)`), with the ground's colour below
+the horizon. That is right outdoors and wrong under a roof, where it paints
+walls sky blue and puts the sky in every reflection. Give each room an
+**`AmbientProbe`** (Create > Light > Ambient probe):
+
+```cpp
+auto& probe = room.addComponent<ve::AmbientProbe>();
+probe.size = {3.2f, 2.75f, 3.6f};   // the inside of the walls, floor to the roof's highest point
+probe.offset = {0.0f, 1.375f, 0.0f};
+probe.intensity = 0.4f;             // of the outdoor ambient: fewer / smaller openings = lower
+probe.roofDrop = {0.4f, 0.0f};      // lean-to roof: 0.4 m lower at the -Z wall...
+probe.roofRidge = 1.0f;             // ...than at the +Z wall (0 = a gable's ridge in the middle)
+```
+
+- Inside the box, the ambient light and reflections are `tint` x `intensity`
+  x the average of the outdoor sky and ground ambient: it dims at dusk and
+  greys under cloud with no baking. It does not know the room's actual
+  openings or colours: it is one colour per box, not a captured probe.
+  Occlusion (baked in vertex alpha for `standard_painted.frag`, an occlusion
+  map, SSAO / ray-traced AO), sunlight through doors, lamps and SSGI /
+  ray-traced GI give the room its shape on top.
+- Fit the box to the **inside faces**: a surface counts by the point half a
+  `fade` (default 0.2 m) along its normal, so a thin wall's inner face is in
+  and its outer face out. Don't let the box reach above the roof (`roofDrop`),
+  or the roof's top goes dark.
+- In a model: a cube empty named `PROBE` scaled to the room (custom
+  properties as in the marker table); the outpost kit's buildings do this.
+- 16 boxes apply at once (the nearest the camera; `Renderer::stats().ambientProbes`).
+  Every lit pixel tests them all, so use them for rooms, not for every crate.
 
 ### Spot lights (torches, headlights, street lamps)
 

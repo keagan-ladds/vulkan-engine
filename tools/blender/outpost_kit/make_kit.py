@@ -24,7 +24,8 @@ Every piece is four objects in a collection of its name:
 
 which is how the engine reads level-of-detail chains and collision shapes of
 placed models (Model::nodeRoles in ve/assets/Model.hpp). Buildings also carry
-an `EXCL` empty: no grass or bushes inside (ModelInstance markers).
+an `EXCL` empty: no grass or bushes inside (ModelInstance markers), and a
+`PROBE` empty: the room, lit as an interior (the engine's AmbientProbe).
 
 All pieces share 15 tiling materials (make_textures.py: photographed sets)
 mapped at a fixed size in metres. They are VE Painted materials
@@ -1668,6 +1669,17 @@ def bench(lod):
     return b
 
 
+# Enterable buildings: the room, for the PROBE marker (the engine's
+# AmbientProbe: interior ambient light instead of the open sky's).
+#   name: (W, D, eave (front), ridge, roof kind as building() takes them, relative brightness)
+ROOMS = {
+    "shack_small": (3.2, 3.6, 2.45, 2.05, "mono", 0.4),
+    "shack_long": (7.0, 4.0, 2.2, 3.05, "gable", 0.4),
+    "shack_plank": (5.0, 4.4, 2.9, 2.3, "mono", 0.55),   # a wide open doorway
+    "stall": (4.4, 2.8, 2.5, 2.1, "mono", 0.7),          # open front
+    "hall": (10.0, 6.0, 3.3, 4.9, "gable", 0.4),
+}
+
 # name -> (builder, title, kind, footprint for the EXCL marker (x, y) or None, small prop: finer LOD switches)
 PIECES = [
     ("shack_small", shack_small, "Tin shack (small)", "building", (3.6, 4.0)),
@@ -1712,8 +1724,8 @@ PROP_LOD_SCREEN_SIZE = (0.11, 0.035)
 RUST = ("rust", (0.5, 0.4, 0.36), 0.9)
 STAIN = (None, (0.05, 0.04, 0.03), 0.95)
 PAINTED = {
-    "tin": (*RUST, 1.0, 1.0, 0.35),
-    "tin_rust": ("rust", (0.3, 0.24, 0.22), 0.95, 1.0, 0.9, 0.15),
+    "tin": (*RUST, 1.0, 1.0, 0.55),
+    "tin_rust": ("rust", (0.3, 0.24, 0.22), 0.95, 1.0, 0.9, 0.55),
     "tin_blue": (*RUST, 1.0, 1.0, 0.2),
     "planks": (*STAIN, 1.0, 0.8, 0.0),
     "timber": (*STAIN, 1.0, 0.8, 0.0),
@@ -1860,6 +1872,23 @@ def main():
             excl["falloff"] = 0.6
             coll.objects.link(excl)
             objects.append(excl)
+        if name in ROOMS:
+            # The room under the roof. Blender's +y is the engine's -z: the
+            # front wall (-y, `eave` high) is the box's +Z face.
+            W, D, eave, ridge, roof, brightness = ROOMS[name]
+            top, floor = max(eave, ridge), -0.3
+            probe = bpy.data.objects.new("PROBE", None)
+            probe.empty_display_type = "CUBE"
+            probe.scale = (W / 2, D / 2, (top - floor) / 2)
+            probe.location = (0.0, 0.0, (top + floor) / 2)
+            probe["intensity"] = brightness
+            if roof == "gable":
+                probe["roofDrop"] = [ridge - eave, ridge - eave]
+            else:
+                probe["roofDrop"] = [max(eave - ridge, 0.0), max(ridge - eave, 0.0)]
+                probe["roofRidge"] = 1.0 if eave > ridge else -1.0
+            coll.objects.link(probe)
+            objects.append(probe)
         report[name] = {"title": title, "kind": kind, "triangles": counts, "collisionTriangles": len(col_obj.data.polygons) * 2,
                         "materials": len(objects[0].data.materials)}
 
@@ -1878,8 +1907,8 @@ def main():
         size_y = max(o.dimensions.y for o in objects[:3])
         cursor_x += size_x / 2
         for i, o in enumerate(objects):
-            row = i if i < 3 else (0 if o.name == "EXCL" else 3)
-            o.location = (cursor_x, row * (size_y + 1.5), 0.0)
+            row = i if i < 3 else (0 if o.type == "EMPTY" else 3)
+            o.location = (cursor_x, row * (size_y + 1.5), o.location.z)
         cursor_x += size_x / 2 + 1.5
         write_prefab(name, title, kind)
         print(f"{name:16s} LOD0 {counts[0]:5d}  LOD1 {counts[1]:5d}  LOD2 {counts[2]:4d}  COL {report[name]['collisionTriangles']:4d} tris")

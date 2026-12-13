@@ -11,7 +11,10 @@
 //      steps than a single frame needs, and accumulates them over frames
 //      (temporalClouds: each frame starts its rays at a different offset;
 //      the history follows the camera's turning),
-//   3. composites sky + sun + stars + clouds into SceneColor.
+//   3. composites sky + sun + stars + clouds into SceneColor,
+//   4. blurs the LUT into the sky environment map ("SkyEnvironment"), which
+//      lit surfaces read for their ambient light and reflections
+//      (ve::Environment::skyEnvironmentTexture; with driveAmbient).
 // In prepare() it also publishes the sun direction/colour as global shader
 // params and (optionally) sets the renderer's ambient light from the sky.
 //
@@ -69,7 +72,11 @@ public:
     glm::vec3 groundAlbedo{0.3f, 0.25f, 0.18f}; ///< Ground colour bouncing light back into the sky / ambient.
 
     // --- Ambient ---------------------------------------------------------------
-    bool driveAmbient = true;     ///< set renderer ambient from the sky each frame
+    /// Set the renderer's ambient light from the sky each frame: the two flat
+    /// colours of ve::Environment and its sky environment map (directional sky
+    /// light and sky reflections on every lit surface). Off: neither is touched
+    /// and the environment map is withdrawn, so the game's own colours apply.
+    bool driveAmbient = true;
     float ambientScale = 1.0f;    ///< Multiplier on the ambient derived from the sky.
     glm::vec3 nightAmbient{0.010f, 0.014f, 0.028f}; ///< Minimum ambient at night (linear RGB, moonlit sky).
 
@@ -112,6 +119,9 @@ private:
     ve::PipelineHandle m_lutPipeline;
     ve::PipelineHandle m_cloudPipeline;
     ve::PipelineHandle m_skyPipeline;
+    ve::TextureId m_environment = ve::kNoTexture; ///< "SkyEnvironment" (ve::Environment::skyEnvironmentTexture)
+    ve::PipelineHandle m_environmentPipeline;
+    bool m_environmentRendered = false; ///< it has content (published from the frame after the first execute)
     std::shared_ptr<ve::Texture> m_noise;
     TemporalAccumulator m_cloudHistory; ///< temporalClouds
 
