@@ -66,7 +66,11 @@ Export glTF (`.glb` / `.gltf`, +Y up) with one object per level:
   `lodDistances` (m), dithered over `lodBlend`.
 - **Foliage** (`FoliageType::mesh`): real size. `lodMode` is screen size or
   distance, with `lodThresholds`. `impostor` adds a baked octahedral impostor as
-  the last level, and `autoLods` simplifies one-level meshes. Both are better
+  the last level (`meshLevels` mesh levels before it: 1 = LOD0, then the
+  impostor from `lodThresholds.x`, worth it for heavy trees such as the
+  savanna's 12k-triangle acacias), and `autoLods` simplifies one-level
+  meshes. Without a cooked impostor, the bake is kept in the impostor cache
+  (`cooked/generated/impostors/`). Both are better
   cooked: put `{"autoLods": 2, "impostor": true}` in `<mesh>.model` and the
   levels and impostor are made by `vecook` (or the first run) and read from
   the cooked model, with no impostor baking at load (docs/03-conventions.md,

@@ -160,6 +160,11 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   `CookJobResult` now public, and `CookJobResult::then`), and
   `writeImpostorData()` / `readImpostorData()`. The savanna trees go from
   the full mesh straight to the impostor.
+- **`FoliageType::meshLevels`** (1..3, default 3): with an impostor, how many
+  mesh levels come before it; 1 = LOD0, then the impostor from
+  `lodThresholds.x`. The savanna's glTF acacias (12k / 3.8k / 1.1k
+  triangles) use 1: about 26 % less GPU time over the savanna from the camp
+  (software renderer), looking the same.
 - **Impostors are drawn as tight strips** instead of the whole square around
   the bounding sphere, which was mostly empty (4–9 % of it is tree from the
   ground). Baking records where each frame can be opaque (per mip); the
