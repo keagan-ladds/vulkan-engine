@@ -312,7 +312,7 @@ std::shared_ptr<Impostor> impostorFromCooked(Renderer& renderer, const ModelImpo
                                             SamplerType::LinearClamp, {}, "impostor albedo (cooked)");
     auto normal = Texture::createWithLevels(renderer, data.size, data.size, normalFormat, data.normal.data(), data.normal.size(), offsets,
                                             SamplerType::LinearClamp, {}, "impostor normal (cooked)");
-    return Impostor::fromAtlases(renderer, std::move(albedo), std::move(normal), {data.centre, data.radius, data.frames, data.alphaCutoff});
+    return Impostor::fromAtlases(renderer, std::move(albedo), std::move(normal), {data.centre, data.radius, data.frames, data.alphaCutoff, data.translucencyColor});
 }
 
 bool generateModelLods(ModelData& data, const Model& model, const ModelSettings& settings, std::string& error)
@@ -367,6 +367,7 @@ bool generateModelLods(ModelData& data, const Model& model, const ModelSettings&
             d.radius = imp->framing().radius;
             d.frames = imp->framing().frames;
             d.alphaCutoff = imp->framing().alphaCutoff;
+            d.translucencyColor = imp->framing().translucencyColor;
         }
         if (!out.generated.empty() || out.impostor.valid()) data.lods.push_back(std::move(out));
     }

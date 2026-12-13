@@ -225,6 +225,7 @@ void ModelData::write(BinaryWriter& w) const
         w.put(i.radius);
         w.put(i.frames);
         w.put(i.alphaCutoff);
+        w.put(i.translucencyColor);
     });
     writeList(w, dependencies, [&](const std::string& d) { w.putString(d); });
 }
@@ -320,6 +321,7 @@ bool ModelData::read(BinaryReader& r)
         i.radius = r.get<float>();
         i.frames = r.get<uint32_t>();
         i.alphaCutoff = r.get<float>();
+        i.translucencyColor = r.get<glm::vec3>();
         return v;
     });
     dependencies = readList<std::string>(r, [&] { return r.getString(); });

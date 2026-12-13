@@ -22,5 +22,16 @@ void main()
     ivec2 f = w.x >= w.y && w.x >= w.z ? f0 : (w.y >= w.z ? f1 : f2); // nearest frame is enough for shadows
     bool inside;
     vec2 uv = veImpostorFrameUV(f, N, inObjPos - inObjDir * radius * 4.0, inObjDir, centre, radius, inside);
-    if (!inside || veSampleLod(m.textures[0], uv, 0.0).a < m.params[1].y) discard;
+    vec4 a = veSampleLod(m.textures[0], uv, 0.0);
+    if (!inside || a.a < m.params[1].y) discard;
+    // Translucent leaves let light through, as veStandardShadowTransmission:
+    // that share of the shadow's texels is discarded at random (PCF averages it).
+    if ((frame.lightCounts.w & 2u) != 0u) return; // RendererSettings::translucency off
+    float t = veSampleLod(m.textures[1], uv, 0.0).a / max(a.a, 1e-4);
+    t *= dot(a.rgb * m.params[2].rgb, vec3(0.2126, 0.7152, 0.0722));
+    if (t <= 0.0) return;
+    uvec2 p = uvec2(gl_FragCoord.xy) * uvec2(1664525u, 1013904223u);
+    uint h = (p.x ^ p.y ^ 0x5bd1e995u) * 0x2c1b3c6du;
+    h ^= h >> 15u; h *= 0x297a2d39u; h ^= h >> 12u;
+    if (float(h >> 8u) * (1.0 / 16777216.0) < clamp(t, 0.0, 1.0)) discard;
 }

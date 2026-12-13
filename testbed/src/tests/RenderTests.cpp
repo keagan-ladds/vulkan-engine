@@ -21,6 +21,10 @@
 #include <ve/assets/TextureCook.hpp>
 #include <ve/assets/Model.hpp>
 #include <ve/render/Dlss.hpp>
+#include <ve/assets/ModelCook.hpp>
+#include <ve/render/Impostor.hpp>
+#include <ve/world/LodModel.hpp>
+#include <ve/render/Texture.hpp>
 #include <ve/render/RayTracing.hpp>
 #include <ve/render/passes/BuiltinPasses.hpp>
 #include <ve/scene/Scene.hpp>
@@ -567,6 +571,222 @@ class AlphaCoverageMips : public Test {
     }
 };
 TB_TEST(AlphaCoverageMips, "render.alpha_coverage_mips", "Alpha-tested textures keep their coverage in every mip, so far leaves don't thin out");
+
+/// What an impostor keeps of its material. The atlas: a leaf card with a
+/// tilted normal map, roughness 0.3 and translucency 0.6 bakes its tilt,
+/// roughness and translucency into the normal atlas (seen from straight above:
+/// the middle frame of 3 x 3), with nothing in the empty texels. On screen: a
+/// card lit from behind by the sun, drawn as a mesh and as its impostor, is
+/// about as bright both ways (the light coming through it), brighter than an
+/// impostor of the same card without translucency; with
+/// RendererSettings::translucency off both impostors look the same. Shadows:
+/// the same cards lying flat overhead, as impostors: the translucent one's
+/// shadow lets its share of the sun through (as a leaf mesh's does), the
+/// opaque one's doesn't. A cooked copy (BC7 atlases, loaded as a game does)
+/// looks like the one baked at load.
+class ImpostorMaterial : public Test {
+    TextureProbe* m_probe = nullptr;
+    bool m_translucencyBefore = true;
+    float m_fov = 65.0f;
+    int m_phase = 0;
+    float m_on[3] = {}; ///< mesh, impostor, opaque impostor (translucency on)
+    std::shared_ptr<ve::Impostor> m_leafImpostor, m_opaqueImpostor;
+    std::shared_ptr<ve::Impostor> m_flat[2]; ///< the flat cards overhead: translucent, opaque
+    std::shared_ptr<ve::Impostor> m_cooked;  ///< the translucent impostor through cooking
+    static constexpr glm::vec3 kEye{0.0f, 1.5f, -6.0f};
+    static constexpr float kX[3] = {-2.2f, 0.0f, 2.2f}; ///< mesh, impostor, opaque impostor
+    static constexpr glm::vec3 kCookedAt{0.0f, 3.4f, 0.0f}; ///< the cooked impostor: above the baked one
+    static constexpr glm::vec3 kAlbedo{0.45f, 0.7f, 0.25f};
+    static constexpr glm::vec3 kTint{1.0f, 1.0f, 0.7f};
+    static constexpr float kFlatX[2] = {5.0f, -5.0f}; ///< flat cards overhead: translucent, opaque impostor
+    static constexpr float kFlatY = 3.0f, kFlatZ = 6.0f;
+    /// Where the sun ((-0.4, -0.8, -0.45), main.cpp) puts the shadow of a point `h` up at (x, z).
+    static glm::vec3 shadowOf(float x, float z, float h) { return {x - h * 0.5f, 0.0f, z - h * 0.5625f}; }
+    /// The share of the sun reaching the ground under the translucent flat
+    /// impostor, from the opaque one's shadow and open ground beside each.
+    float shadowShare() const
+    {
+        const glm::vec3 t = shadowOf(kFlatX[0], kFlatZ, kFlatY), o = shadowOf(kFlatX[1], kFlatZ, kFlatY);
+        const float open = 0.5f * (lumaAt(t + glm::vec3(2.2f, 0, 0)) + lumaAt(o + glm::vec3(-2.2f, 0, 0)));
+        const float shadeO = lumaAt(o);
+        return (lumaAt(t) - shadeO) / std::max(open - shadeO, 1e-4f);
+    }
+    /// The expected share: luminance(albedo x colour) x amount (veStandardShadowTransmission).
+    static float expectedShare() { return 0.6f * glm::dot(kAlbedo * kTint, glm::vec3(0.2126f, 0.7152f, 0.0722f)); }
+
+    /// Mean luminance of SceneColor in a 9x9 window around world point `p`.
+    float lumaAt(const glm::vec3& p) const
+    {
+        const float w = float(m_probe->width()), h = float(m_probe->height());
+        const glm::mat4 view = glm::lookAt(kEye, glm::vec3(0.0f, 1.5f, 0.0f), glm::vec3(0, 1, 0));
+        const glm::vec4 clip = glm::perspective(glm::radians(m_fov), w / h, 0.1f, 100.0f) * view * glm::vec4(p, 1.0f);
+        const int cx = int((clip.x / clip.w * 0.5f + 0.5f) * w), cy = int((0.5f - 0.5f * clip.y / clip.w) * h);
+        double sum = 0.0;
+        int n = 0;
+        for (int y = cy - 4; y <= cy + 4; ++y)
+            for (int x = cx - 4; x <= cx + 4; ++x)
+                if (x >= 0 && y >= 0 && x < int(w) && y < int(h)) {
+                    const glm::vec4 c = rgba16f(*m_probe, uint32_t(x), uint32_t(y));
+                    sum += 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+                    ++n;
+                }
+        return n ? float(sum / n) : 0.0f;
+    }
+
+    void checkAtlas(Context& ctx, ve::Renderer& r, const ve::Impostor& imp, bool normalMap, const std::string& what)
+    {
+        const ve::Impostor::Pixels px = imp.readPixels(r);
+        const uint32_t res = px.size / 3, mid = res + res / 2; // the middle frame's centre: seen from straight above
+        auto texel = [&](const std::vector<uint8_t>& atlas, uint32_t x, uint32_t y) {
+            const uint8_t* t = &atlas[(size_t(y) * px.size + x) * 4];
+            return glm::vec4(t[0], t[1], t[2], t[3]) / 255.0f;
+        };
+        const glm::vec4 n = texel(px.normal, mid, mid), a = texel(px.albedo, mid, mid);
+        const glm::vec2 xy = glm::vec2(n) * 2.0f - 1.0f;
+        if (normalMap) {
+            // The map tilts the normal 30 degrees towards the tangent (+x): sin 30 = 0.5 along the frame's x.
+            ctx.check(what + ": the normal map's tilt is baked", std::abs(std::abs(xy.x) - 0.5f) < 0.08f && std::abs(xy.y) < 0.08f,
+                      "x " + fmt(xy.x, 2) + ", y " + fmt(xy.y, 2));
+        } else {
+            ctx.check(what + ": a flat card bakes straight up", glm::length(xy) < 0.06f, "x " + fmt(xy.x, 2) + ", y " + fmt(xy.y, 2));
+        }
+        ctx.check(what + ": covered", a.a > 0.99f, fmt(a.a, 2));
+        ctx.check(what + ": roughness 0.3 baked", std::abs(n.b - 0.3f) < 0.02f, fmt(n.b, 3));
+        const float t = imp.framing().translucencyColor == kTint ? 0.6f : 0.0f;
+        ctx.check(what + ": translucency baked", std::abs(n.a - t) < 0.02f, fmt(n.a, 3) + ", expected " + fmt(t, 1));
+        const glm::vec4 empty = texel(px.normal, res + 1, res + 1);
+        ctx.check(what + ": empty texels hold nothing (0.5, 0.5, 0, 0)",
+                  std::abs(empty.r - 0.5f) < 0.01f && std::abs(empty.g - 0.5f) < 0.01f && empty.b == 0.0f && empty.a == 0.0f,
+                  fmt(empty.r, 2) + " " + fmt(empty.g, 2) + " " + fmt(empty.b, 2) + " " + fmt(empty.a, 2));
+    }
+
+    void setup(Context& ctx) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        m_translucencyBefore = r.settings().translucency;
+        r.settings().translucency = true;
+        m_probe = &colorProbe();
+        // A normal map tilting every normal 30 degrees towards +u (the tangent).
+        const uint8_t texel[4] = {191, 128, 238, 255};
+        std::vector<uint8_t> pixels;
+        for (int i = 0; i < 16; ++i) pixels.insert(pixels.end(), texel, texel + 4);
+        auto tilt = ve::Texture::create2D(r, 4, 4, VK_FORMAT_R8G8B8A8_UNORM, pixels.data(), pixels.size(), true,
+                                          ve::SamplerType::LinearRepeat, "tilted normal");
+        auto leaf = [&](float amount, std::shared_ptr<ve::Texture> normal) {
+            auto mat = r.createStandardMaterial(ve::StandardMaterial::Mode::Cutout);
+            mat->setBaseColor(glm::vec4(kAlbedo, 1.0f)).setRoughness(0.3f).setAlphaCutoff(0.5f);
+            if (amount > 0.0f) mat->setTranslucency(amount, kTint);
+            if (normal) mat->setNormalTexture(std::move(normal));
+            return mat;
+        };
+        auto card = ve::Mesh::create(r, ve::primitives::plane(1.6f, 1.6f));
+        ve::ImpostorSettings is;
+        is.frames = 3;
+        is.frameResolution = 32;
+        // The atlas, with the normal map.
+        auto tilted = ve::Impostor::bake(r, *card, {std::shared_ptr<ve::Material>(leaf(0.6f, tilt))}, is);
+        checkAtlas(ctx, r, *tilted, true, "normal-mapped leaf");
+        ctx.check("the translucency colour is the material's", tilted->framing().translucencyColor == kTint);
+        // On screen: flat cards (so the mesh and its impostor shade alike).
+        auto translucent = leaf(0.6f, nullptr);
+        m_leafImpostor = ve::Impostor::bake(r, *card, {std::shared_ptr<ve::Material>(translucent)}, is);
+        m_opaqueImpostor = ve::Impostor::bake(r, *card, {std::shared_ptr<ve::Material>(leaf(0.0f, nullptr))}, is);
+        checkAtlas(ctx, r, *m_opaqueImpostor, false, "opaque leaf");
+        // Through cooking: block-compressed and rebuilt as a game loads it.
+        {
+            ve::ModelData data;
+            data.lods.emplace_back();
+            ve::ModelImpostorData& d = data.lods.back().impostor;
+            ve::Impostor::Pixels px = m_leafImpostor->readPixels(r);
+            d.albedoFormat = VK_FORMAT_R8G8B8A8_SRGB;
+            d.normalFormat = VK_FORMAT_R8G8B8A8_UNORM;
+            d.size = px.size;
+            d.levelOffsets.assign(px.levelOffsets.begin(), px.levelOffsets.end());
+            d.albedo = std::move(px.albedo);
+            d.normal = std::move(px.normal);
+            const auto& f = m_leafImpostor->framing();
+            d.centre = f.centre;
+            d.radius = f.radius;
+            d.frames = f.frames;
+            d.alphaCutoff = f.alphaCutoff;
+            d.translucencyColor = f.translucencyColor;
+            const bool compressed = ve::compressModelImpostors(data) && d.normalFormat == VK_FORMAT_BC7_UNORM_BLOCK;
+            m_cooked = ve::impostorFromCooked(r, d);
+            ctx.check("cooked: compressed and loaded", compressed && m_cooked && m_cooked->framing().translucencyColor == kTint);
+        }
+        ctx.check("no translucency: white", m_opaqueImpostor->framing().translucencyColor == glm::vec3(1.0f));
+        // Upright, facing the camera (-z); the sun ((-0.4, -0.8, -0.45)) shines on their backs.
+        const glm::quat upright = glm::angleAxis(glm::radians(-90.0f), glm::vec3(1, 0, 0));
+        auto place = [&](const char* name, float x, std::shared_ptr<ve::Mesh> mesh, std::shared_ptr<ve::Material> mat, float y = 1.5f) {
+            ve::GameObject& o = ctx.spawn(name);
+            o.addComponent<ve::MeshRenderer>(std::move(mesh), std::move(mat));
+            o.transform().setPosition({x, y, 0.0f});
+            o.transform().setRotation(upright);
+        };
+        place("Leaf mesh", kX[0], card, translucent);
+        place("Leaf impostor", kX[1], m_leafImpostor->mesh(), m_leafImpostor->material());
+        place("Opaque leaf impostor", kX[2], m_opaqueImpostor->mesh(), m_opaqueImpostor->material());
+        if (m_cooked) place("Cooked leaf impostor", kCookedAt.x, m_cooked->mesh(), m_cooked->material(), kCookedAt.y);
+        // (12 x 12 views: with 3 x 3 all but the middle one look from the horizon, edge-on to a flat card.)
+        is.frames = 12;
+        m_flat[0] = ve::Impostor::bake(r, *card, {std::shared_ptr<ve::Material>(translucent)}, is);
+        m_flat[1] = ve::Impostor::bake(r, *card, {std::shared_ptr<ve::Material>(leaf(0.0f, nullptr))}, is);
+        for (int i = 0; i < 2; ++i) {
+            const auto& imp = m_flat[i];
+            ve::GameObject& o = ctx.spawn(i == 0 ? "Flat leaf impostor" : "Flat opaque impostor");
+            o.addComponent<ve::MeshRenderer>(imp->mesh(), imp->material());
+            o.transform().setPosition({kFlatX[i], kFlatY, kFlatZ});
+        }
+        ctx.root().scene().forEach<ve::Camera>([&](ve::Camera& c) { m_fov = c.fovDegrees; });
+        ctx.lookAt(kEye, glm::vec3(0.0f, 1.5f, 0.0f));
+    }
+    ~ImpostorMaterial() override { ve::GameObject::renderer().settings().translucency = m_translucencyBefore; }
+    void update(Context& ctx, float) override
+    {
+        switch (m_phase) {
+        case 0:
+            if (ctx.frame() < 10) return;
+            m_probe->arm();
+            ctx.screenshot("backlit");
+            m_phase = 1;
+            return;
+        case 1: {
+            if (!m_probe->ready()) return;
+            for (int i = 0; i < 3; ++i) m_on[i] = lumaAt({kX[i], 1.5f, 0.0f});
+            const float cooked = lumaAt(kCookedAt);
+            ctx.check("the cooked copy looks the same", std::abs(cooked - m_on[1]) < 0.05f * m_on[1],
+                      "cooked " + fmt(cooked, 3) + ", baked " + fmt(m_on[1], 3));
+            ctx.check("the backlit impostor is about as bright as its mesh", std::abs(m_on[1] - m_on[0]) < 0.2f * m_on[0],
+                      "mesh " + fmt(m_on[0], 3) + ", impostor " + fmt(m_on[1], 3));
+            ctx.check("light comes through it: brighter than without translucency", m_on[1] > m_on[2] * 1.3f,
+                      "translucent " + fmt(m_on[1], 3) + ", opaque " + fmt(m_on[2], 3));
+            const float share = shadowShare(), e = expectedShare();
+            ctx.check("its shadow lets its share of the sun through", std::abs(share - e) < 0.12f,
+                      fmt(share * 100.0f) + " %, expected " + fmt(e * 100.0f) + " %");
+            ve::GameObject::renderer().settings().translucency = false;
+            m_phase = 2;
+            return;
+        }
+        case 2:
+            if (ctx.frame() < 20) return;
+            m_probe->arm();
+            ctx.screenshot("translucency_off");
+            m_phase = 3;
+            return;
+        default: {
+            if (!m_probe->ready()) return;
+            const float on = lumaAt({kX[1], 1.5f, 0.0f}), off = lumaAt({kX[2], 1.5f, 0.0f});
+            ctx.check("translucency off: both impostors look the same", std::abs(on - off) < 0.05f * off + 1e-3f,
+                      "translucent " + fmt(on, 3) + ", opaque " + fmt(off, 3));
+            const float share = shadowShare();
+            ctx.check("and its shadow is solid", share < 0.05f, fmt(share * 100.0f) + " %");
+            ctx.pass();
+        }
+        }
+    }
+};
+TB_TEST(ImpostorMaterial, "render.impostor_material",
+        "Impostors keep normal maps, roughness and translucency: a backlit leaf card glows like its mesh");
 
 /// DLSS, FSR and XeSS in turn at Performance (half size per axis): where one
 /// can't run (no SDK compiled in, no runtime library, unsupported GPU) it says

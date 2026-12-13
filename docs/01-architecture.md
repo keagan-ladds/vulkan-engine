@@ -686,8 +686,19 @@ For things there are thousands of (trees, rocks, bushes, later foliage) use
   complementary 4×4 ordered-dither pixels (`veLodDither`) for a pop-free
   crossfade. LOD meshes come from `MeshData::simplified()` (meshoptimizer).
 - **Impostors** (`render/Impostor.hpp`): `Impostor::bake(renderer, mesh, materials)`
-  renders N×N hemi-octahedral views into albedo + normal atlases, and `impostor->lod()`
-  is an `InstanceLod` (quad mesh + impostor material) used as the last level. The
+  renders N×N hemi-octahedral views into two atlases, and `impostor->lod()`
+  is an `InstanceLod` (quad mesh + impostor material) used as the last level.
+  - Albedo atlas: unlit albedo, alpha = coverage.
+  - Normal atlas: rg = the shaded normal (normal maps included) in that frame
+    camera's axes (z, towards the camera, is rebuilt); b = roughness
+    (metallic-roughness map included); a = translucency (amount × map).
+    Empty texels hold (0.5, 0.5, 0, 0), so mips and bilinear filtering scale
+    the values by coverage, which `impostor.frag` divides back out.
+  - The translucency colour is one per impostor (`Framing::translucencyColor`,
+    material params[2]): the translucent materials' amount-weighted average.
+    Lit as `veStandardTranslucency` does; impostor shadows let the same share
+    of light through as `veStandardShadowTransmission` (random discard).
+  The
   impostor shaders (`impostor.vert/frag`, `impostor_shadow.vert/frag`) share their math
   with the baker through `ve_impostor.glsl`. The bake projection has no Y flip, so
   its pipeline uses clockwise front faces (otherwise normals bake inverted).

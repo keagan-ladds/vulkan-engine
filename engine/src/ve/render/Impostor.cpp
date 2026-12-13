@@ -2,6 +2,7 @@
 
 #include "ve/gfx/Device.hpp"
 #include "ve/gfx/Pipeline.hpp"
+#include "ve/render/Material.hpp"
 #include "ve/render/Mesh.hpp"
 #include "ve/render/Renderer.hpp"
 #include "ve/render/Texture.hpp"
@@ -34,6 +35,8 @@ void impostorBasis(const glm::vec3& d, glm::vec3& right, glm::vec3& up)
 struct BakePush {
     glm::mat4 viewProj;
     glm::vec4 centreRadius;
+    glm::vec4 right; ///< the frame camera's axes (impostor_bake.frag stores normals in them)
+    glm::vec4 up;
     uint32_t materialIndex;
 };
 
@@ -130,7 +133,9 @@ std::shared_ptr<Impostor> Impostor::bake(Renderer& renderer, const Mesh& mesh,
         const VkImageView views[2] = {albedoView, normalView};
         // Transparent texels keep a plausible colour so mip blending doesn't darken edges.
         const glm::vec3 bg = settings.backgroundAlbedo;
-        const VkClearColorValue clears[2] = {{{bg.r, bg.g, bg.b, 0.0f}}, {{0.5f, 1.0f, 0.5f, 0.0f}}};
+        // Normal atlas: (0.5, 0.5, 0, 0) = "nothing" (impostor_bake.frag), so
+        // blending it in scales the stored values by the coverage.
+        const VkClearColorValue clears[2] = {{{bg.r, bg.g, bg.b, 0.0f}}, {{0.5f, 0.5f, 0.0f, 0.0f}}};
         for (int i = 0; i < 2; ++i) {
             colors[i].sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
             colors[i].imageView = views[i];
@@ -173,7 +178,7 @@ std::shared_ptr<Impostor> Impostor::bake(Renderer& renderer, const Mesh& mesh,
                     const Material* mat = materials.empty()
                                               ? renderer.fallbackMaterial()
                                               : materials[std::min<size_t>(sm.materialSlot, materials.size() - 1)].get();
-                    const BakePush push{proj * view, glm::vec4(centre, radius), mat->gpuIndex()};
+                    const BakePush push{proj * view, glm::vec4(centre, radius), glm::vec4(right, 0.0f), glm::vec4(up, 0.0f), mat->gpuIndex()};
                     vkCmdPushConstants(cmd, renderer.pipelineLayout(), VK_SHADER_STAGE_ALL, 0, sizeof(push), &push);
                     vkCmdDrawIndexed(cmd, sm.indexCount, 1, sm.firstIndex, 0, 0);
                 }
@@ -194,7 +199,18 @@ std::shared_ptr<Impostor> Impostor::bake(Renderer& renderer, const Mesh& mesh,
     auto imp = std::shared_ptr<Impostor>(new Impostor());
     imp->m_albedo = Texture::adopt(renderer, albedo, SamplerType::LinearClamp, "impostor albedo");
     imp->m_normal = Texture::adopt(renderer, normal, SamplerType::LinearClamp, "impostor normal");
-    imp->m_framing = {centre, radius, N, settings.alphaCutoff};
+    // The translucent materials' colour (their amount-weighted average): one
+    // per impostor, the amount is per texel.
+    glm::vec3 tint(0.0f);
+    float amount = 0.0f;
+    for (const auto& m : materials) {
+        if (!m) continue;
+        const glm::vec4 tr = m->vector(StandardMaterial::kTranslucencyParam);
+        if (tr.w <= 0.0f) continue;
+        tint += glm::vec3(tr) * tr.w;
+        amount += tr.w;
+    }
+    imp->m_framing = {centre, radius, N, settings.alphaCutoff, amount > 0.0f ? tint / amount : glm::vec3(1.0f)};
     imp->finish(renderer);
     return imp;
 }
@@ -260,6 +276,7 @@ void Impostor::finish(Renderer& renderer)
     m_material = renderer.createMaterial(renderer.builtinShader(BuiltinShader::Impostor));
     m_material->setVector(0, glm::vec4(centre, radius));
     m_material->setVector(1, glm::vec4(float(m_framing.frames), m_framing.alphaCutoff, 0.0f, 0.0f));
+    m_material->setVector(2, glm::vec4(m_framing.translucencyColor, 0.0f));
     m_material->setTexture(0, m_albedo);
     m_material->setTexture(1, m_normal);
 

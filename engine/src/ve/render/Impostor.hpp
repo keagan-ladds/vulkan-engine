@@ -5,17 +5,21 @@
 // as one camera-facing quad.
 //
 // Baking renders the mesh from N x N directions over the upper hemisphere
-// (hemi-octahedral layout) into an albedo atlas and an object-space normal
-// atlas. At runtime the impostor shader blends the 3 frames nearest the view
-// direction and lights the result with the normal engine lighting, so it
-// matches day/night and receives shadows. A matching shadow shader makes
-// impostors cast shadows facing the light.
+// (hemi-octahedral layout) into two atlases: albedo + coverage, and the
+// shaded normal (normal maps included) + roughness + translucency. At
+// runtime the impostor shader blends the 3 frames nearest the view
+// direction and lights the result with the normal engine lighting (leaves
+// let light through as StandardMaterial translucency does), so it matches
+// day/night and receives shadows. A matching shadow shader makes impostors
+// cast shadows facing the light, letting translucent leaves' light through.
 //
 //   auto imp = ve::Impostor::bake(renderer, *treeMesh, {treeMaterial});
 //   desc.lods.push_back(imp->lod(/*screenSize*/ 0.0f));   // last LOD of an InstanceGroup
 //
-// Baking reads the StandardMaterial parameter layout (base colour, albedo
-// texture, vertex colour weight, alpha cutoff). It takes a few milliseconds
+// Baking reads the StandardMaterial parameter layout (base colour, albedo,
+// normal and metallic-roughness textures, normal strength, vertex colour
+// weight, alpha cutoff, translucency amount / map; the translucency colour is
+// one per impostor: the translucent materials' average). It takes a few milliseconds
 // per mesh, at load time.
 // =============================================================================
 
@@ -65,7 +69,9 @@ public:
     const std::shared_ptr<Mesh>& mesh() const { return m_quad; }               ///< The quad it's drawn with.
     const std::shared_ptr<Material>& material() const { return m_material; }   ///< Its material (atlases + view count).
     const std::shared_ptr<Texture>& albedoAtlas() const { return m_albedo; }   ///< Colour atlas (alpha = coverage).
-    const std::shared_ptr<Texture>& normalAtlas() const { return m_normal; }   ///< Normal atlas.
+    /// Normal atlas: rg = the normal in each frame camera's axes, b = roughness,
+    /// a = translucency, all scaled by coverage (see impostor_bake.frag).
+    const std::shared_ptr<Texture>& normalAtlas() const { return m_normal; }
 
     /// What frames the impostor: needed to rebuild it from cached atlases.
     struct Framing {
@@ -73,6 +79,9 @@ public:
         float radius = 1.0f;      ///< Bounding-sphere radius (m).
         uint32_t frames = 12;     ///< Views per atlas side.
         float alphaCutoff = 0.45f;///< Alpha test threshold.
+        /// Colour of the light translucent parts let through (linear; the
+        /// translucent materials' average; white when none are).
+        glm::vec3 translucencyColor{1.0f};
     };
     /// How this impostor is framed.
     const Framing& framing() const { return m_framing; }
@@ -83,7 +92,7 @@ public:
         uint32_t size = 0;                    ///< Mip 0 width = height in pixels.
         uint32_t mips = 0;                    ///< Mip levels.
         std::vector<uint8_t> albedo;          ///< sRGB colour + coverage alpha, all mips.
-        std::vector<uint8_t> normal;          ///< Normal (xyz * 0.5 + 0.5) + coverage, all mips.
+        std::vector<uint8_t> normal;          ///< Normal xy (frame axes) + roughness + translucency, all mips (see normalAtlas()).
         std::vector<size_t> levelOffsets;     ///< Byte offset of each mip in both buffers.
     };
     /// Copies the atlases back from the GPU (waits for it; load time only).

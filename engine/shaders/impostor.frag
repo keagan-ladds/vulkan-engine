@@ -30,9 +30,12 @@ void main()
     veImpostorFrames(v, N, f[0], f[1], f[2], w);
 
     // Blend the three frames, each sampled where our view ray crosses its plane.
+    // The normal atlas holds values scaled by coverage (impostor_bake.frag):
+    // summed with the same weights, dividing by the summed coverage undoes it.
     vec3 dir = normalize(inObjPos - inObjCamera);
     vec4 albedo = vec4(0.0);
     vec3 normal = vec3(0.0);
+    vec2 roughTrans = vec2(0.0);
     for (int k = 0; k < 3; ++k) {
         bool inside;
         vec2 frameUV;
@@ -47,18 +50,31 @@ void main()
         // Weight by alpha (premultiplied) so empty texels don't bleed their
         // background colour into the blend.
         albedo += vec4(a.rgb * a.a, a.a) * w[k];
-        normal += (veSampleGrad(m.textures[1], uv, dx, dy).xyz * 2.0 - 1.0) * w[k] * a.a;
+        vec4 nt = veSampleGrad(m.textures[1], uv, dx, dy);
+        vec3 fd, fr, fu;
+        veImpostorFrameBasis(f[k], N, fd, fr, fu);
+        normal += veImpostorNormal(nt, a.a, fd, fr, fu) * (w[k] * a.a);
+        roughTrans += nt.ba * w[k];
     }
     // Dither (LOD crossfade) after the texture lookups, so no lane has left
     // the quad before the gradients were taken.
     veLodDither(inLodFade);
     if (albedo.a < m.params[1].y) discard;
     vec3 rgb = albedo.rgb / max(albedo.a, 1e-4);
+    roughTrans = clamp(roughTrans / max(albedo.a, 1e-4), 0.0, 1.0);
     if (inTint.w > 0.0) rgb *= inTint.rgb; // same per-instance tint as standard.vert
 
     VeSurface s = veDefaultSurface(inWorldPos, normalize(inRotation * normalize(normal + vec3(0, 1e-4, 0))), rgb);
-    s.roughness = 0.85;
-    outColor = vec4(veEvaluateLighting(s), 1.0);
+    s.roughness = roughTrans.x;
+    // Translucency (leaves): as veStandardTranslucency, with the impostor's colour (params[2].rgb).
+    vec3 transmittance = vec3(0.0);
+    if (roughTrans.y > 0.0 && (frame.lightCounts.w & 2u) == 0u) {
+        transmittance = s.albedo * m.params[2].rgb * roughTrans.y;
+        s.albedo *= 1.0 - roughTrans.y;
+    }
+    vec3 color = veEvaluateLighting(s);
+    if (transmittance != vec3(0.0)) color += veTranslucentLighting(s, transmittance);
+    outColor = vec4(color, 1.0);
     outGBuffer = veGBuffer(s.normal, s.roughness);
     outAlbedo = veGBufferAlbedo(s.albedo, s.metallic);
 }

@@ -1104,7 +1104,9 @@ desc.lods = {{mesh0, {mat}, /*screenSize*/ 0.10f},   // full detail while radius
              {mesh2, {mat}}};                         // last LOD: threshold ignored
 ```
 
-Far LOD as an impostor (StandardMaterial meshes):
+Far LOD as an impostor (StandardMaterial meshes: base colour and albedo,
+normal and metallic-roughness maps, translucency are baked, so distant trees
+shade, glow when backlit and let light through their shadows as the meshes do):
 
 ```cpp
 auto imp = ve::Impostor::bake(renderer, *mesh0, {material});   // load time, a few ms

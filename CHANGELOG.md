@@ -145,6 +145,15 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **Impostors keep normal maps, roughness and translucency.** Baking now
+  includes the material's normal map, its roughness (metallic-roughness map
+  included) and its translucency, so distant trees shade like their meshes,
+  glow when backlit and let light through their shadows instead of turning
+  flat and dark at the impostor switch. The normal atlas's channels changed
+  (rg: normal in the frame's axes, b: roughness, a: translucency); the
+  cooked model format went to version 3, so models with impostors are
+  recooked once. `Impostor::Framing::translucencyColor`,
+  `ModelImpostorData::translucencyColor`.
 - **Editor multi-select** (docs/05-editor.md, "Selecting several objects").
   Ctrl / Shift click in the viewport and hierarchy, box select by dragging
   in the viewport, Ctrl+A. With several selected, one gizmo moves, turns and

@@ -138,6 +138,7 @@ struct ModelImpostorData {
     float radius = 1.0f;              ///< Framing: bounding-sphere radius.
     uint32_t frames = 0;              ///< Views per atlas side.
     float alphaCutoff = 0.45f;        ///< Alpha test threshold.
+    glm::vec3 translucencyColor{1.0f}; ///< Colour translucent parts let through (Impostor::Framing).
     /// Whether there is an impostor.
     bool valid() const { return size > 0; }
 };

@@ -32,6 +32,25 @@ void veImpostorBasis(vec3 d, out vec3 right, out vec3 up)
     up = cross(d, right);
 }
 
+// Frame `frame`'s view direction (towards the camera) and camera axes, object space.
+void veImpostorFrameBasis(ivec2 frame, float N, out vec3 d, out vec3 right, out vec3 up)
+{
+    d = veHemiOctDecode(vec2(frame) / (N - 1.0));
+    veImpostorBasis(d, right, up);
+}
+
+// The normal-atlas texel `texel` of frame (d, right, up) back in object space
+// (see impostor_bake.frag): rg hold x / y in the frame's axes scaled by the
+// coverage `coverage` (blended with empty texels), z faces the frame camera.
+vec3 veImpostorNormal(vec4 texel, float coverage, vec3 d, vec3 right, vec3 up)
+{
+    vec2 xy = (texel.xy * 2.0 - 1.0) / max(coverage, 1e-4);
+    float len2 = dot(xy, xy);
+    if (len2 > 1.0) xy *= inversesqrt(len2);
+    float z = sqrt(max(1.0 - dot(xy, xy), 0.0));
+    return right * xy.x + up * xy.y + d * z;
+}
+
 // Atlas UV where the ray (o + t * dir) hits frame `frame` (integer grid coords),
 // in object space; `inside` is false if it misses the frame. `frameUV` is the
 // unclamped position within the frame (0..1 inside): it varies smoothly across
