@@ -42,6 +42,8 @@
 #include <ve/scene/SaveGame.hpp>
 #include <ve/scene/SceneSerializer.hpp>
 #include <ve/core/Env.hpp>
+#include <ve/render/Instancing.hpp>
+#include <ve/render/RenderGraph.hpp>
 #include <ve/core/MathUtil.hpp>
 #include <ve/ve.hpp>
 #include <vfx/Atmosphere.hpp>
@@ -440,6 +442,21 @@ private:
                     " computed, global " + (maps->globalCooked() ? "cooked" : "computed");
         }
         line += "; frame " + std::to_string(time().unscaledDeltaTime * 1000.0f).substr(0, 5) + " ms";
+        // What the instanced props cost: camera draws per LOD level, and the
+        // GPU time of the opaque and shadow passes (smoothed timestamps).
+        const ve::InstanceStats& is = renderer().instances().stats();
+        line += "; instances drawn per LOD " + std::to_string(is.visibleLod[0]) + " / " + std::to_string(is.visibleLod[1]) + " / " +
+                std::to_string(is.visibleLod[2]) + " / " + std::to_string(is.visibleLod[3]) + ", in shadows " + std::to_string(is.visibleShadow);
+        float gpuTotal = 0.0f;
+        std::string gpuPasses;
+        for (const auto& pass : renderer().graph().passes()) {
+            if (!pass->enabled) continue;
+            gpuTotal += pass->gpuTimeMs;
+            const std::string& n = pass->name();
+            if (n.find("Opaque") != std::string::npos || n.find("Shadow") != std::string::npos || n.find("Depth") != std::string::npos)
+                gpuPasses += ", " + n + " " + std::to_string(pass->gpuTimeMs).substr(0, 5);
+        }
+        line += "; GPU ms: all " + std::to_string(gpuTotal).substr(0, 6) + gpuPasses;
         ve::log::info("{}", line);
     }
     vfx::PhotoMode& m_pm;

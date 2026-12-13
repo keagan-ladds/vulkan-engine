@@ -3,6 +3,7 @@
 #include <ve/world/Noise.hpp>
 #include "Props.hpp"
 
+#include <ve/core/Env.hpp>
 #include <ve/core/Log.hpp>
 #include <ve/physics/Physics.hpp>
 #include <ve/render/Instancing.hpp>
@@ -350,6 +351,14 @@ void addVariant(ve::Renderer& r, ve::FoliageMeshes& set, const MeshData& md, con
 // Trees go straight from the full mesh to the impostor (256 px per view: as
 // sharp as the mesh from here on) once the crown is under ~110 px at 1080p.
 constexpr float kTreeImpostorBelow = 0.10f;
+// SAVANNA_TREE_MID=1 test hook: the earlier chain instead (full mesh, a
+// simplified mesh from 0.10, the impostor from 0.035) for A/B comparisons.
+const SO kTreeMid{.ratio = 0.35f, .maxError = 0.08f, .faceted = true};
+std::vector<std::pair<SO, float>> treeLevels()
+{
+    if (ve::env::flag("SAVANNA_TREE_MID")) return {{kTreeMid, 0.035f}};
+    return {};
+}
 const SO kSmallFar{.ratio = 0.25f, .maxError = 0.3f, .sloppy = true, .faceted = true};
 
 // Names for raycast hits on instanced props (RaycastHit::userValue).
@@ -370,7 +379,7 @@ void registerPropMeshes()
     registered = true;
     ve::MeshLibrary::add("acacia", [](ve::Renderer& r) {
         ve::FoliageMeshes set;
-        for (uint32_t i = 0; i < 5; ++i) addVariant(r, set, acacia(100 + i), "acacia", {}, kTreeImpostorBelow, true);
+        for (uint32_t i = 0; i < 5; ++i) addVariant(r, set, acacia(100 + i), "acacia", treeLevels(), kTreeImpostorBelow, true);
         // Trees: only the trunk is solid (shapes stand on y = 0, like the meshes).
         set.colliders.push_back(ve::Collider::capsule(1.5f, 0.3f).offset({0.0f, 1.5f, 0.0f}));
         set.colliderUserValue = 2;
@@ -378,14 +387,14 @@ void registerPropMeshes()
     });
     ve::MeshLibrary::add("baobab", [](ve::Renderer& r) {
         ve::FoliageMeshes set;
-        for (uint32_t i = 0; i < 2; ++i) addVariant(r, set, baobab(200 + i), "baobab", {}, kTreeImpostorBelow, true);
+        for (uint32_t i = 0; i < 2; ++i) addVariant(r, set, baobab(200 + i), "baobab", treeLevels(), kTreeImpostorBelow, true);
         set.colliders.push_back(ve::Collider::cylinder(3.3f, 1.45f).offset({0.0f, 3.3f, 0.0f}));
         set.colliderUserValue = 1;
         return set;
     });
     ve::MeshLibrary::add("fever tree", [](ve::Renderer& r) {
         ve::FoliageMeshes set;
-        for (uint32_t i = 0; i < 3; ++i) addVariant(r, set, feverTree(300 + i), "fever tree", {}, kTreeImpostorBelow, true);
+        for (uint32_t i = 0; i < 3; ++i) addVariant(r, set, feverTree(300 + i), "fever tree", treeLevels(), kTreeImpostorBelow, true);
         set.colliders.push_back(ve::Collider::capsule(3.0f, 0.2f).offset({0.0f, 3.0f, 0.0f}));
         set.colliderUserValue = 3;
         return set;
@@ -446,14 +455,14 @@ void registerPropMeshes()
     });
     ve::MeshLibrary::add("palm", [](ve::Renderer& r) {
         ve::FoliageMeshes set;
-        for (uint32_t i = 0; i < 3; ++i) addVariant(r, set, palm(700 + i), "palm", {}, kTreeImpostorBelow, true);
+        for (uint32_t i = 0; i < 3; ++i) addVariant(r, set, palm(700 + i), "palm", treeLevels(), kTreeImpostorBelow, true);
         set.colliders.push_back(ve::Collider::capsule(4.0f, 0.25f).offset({0.0f, 4.0f, 0.0f}));
         set.colliderUserValue = 7;
         return set;
     });
     ve::MeshLibrary::add("jungle tree", [](ve::Renderer& r) {
         ve::FoliageMeshes set;
-        for (uint32_t i = 0; i < 3; ++i) addVariant(r, set, jungleTree(800 + i), "jungle tree", {}, kTreeImpostorBelow, true);
+        for (uint32_t i = 0; i < 3; ++i) addVariant(r, set, jungleTree(800 + i), "jungle tree", treeLevels(), kTreeImpostorBelow, true);
         set.colliders.push_back(ve::Collider::cylinder(5.0f, 0.6f).offset({0.0f, 5.0f, 0.0f}));
         set.colliderUserValue = 8;
         return set;
@@ -466,7 +475,7 @@ void registerPropMeshes()
     });
     ve::MeshLibrary::add("quiver tree", [](ve::Renderer& r) {
         ve::FoliageMeshes set;
-        for (uint32_t i = 0; i < 3; ++i) addVariant(r, set, quiverTree(1000 + i), "quiver tree", {}, kTreeImpostorBelow, true);
+        for (uint32_t i = 0; i < 3; ++i) addVariant(r, set, quiverTree(1000 + i), "quiver tree", treeLevels(), kTreeImpostorBelow, true);
         set.colliders.push_back(ve::Collider::cylinder(1.5f, 0.4f).offset({0.0f, 1.5f, 0.0f}));
         set.colliderUserValue = 10;
         return set;
