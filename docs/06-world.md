@@ -531,15 +531,23 @@ the land around it.
                "normal": "textures/ground/sand_normal.png",
                "roughness": "textures/ground/sand_roughness.png",
                "ao": "textures/ground/sand_ao.png",
+               "height": "textures/ground/sand_height.png", "heightScale": 0.05,
                "size": 4.0, "tint": [1, 1, 1], "normalStrength": 1.0, "roughnessValue": 0.9}
   ```
 
   `size` is metres per repeat. Normal maps use the OpenGL convention (green =
   up). Without an albedo the layer keeps the biome colour but still adds the
-  normal / roughness / AO detail. The albedo's alpha, if present, is a height:
-  where layers meet, the higher texels win (stones poke through sand) instead
-  of a soft cross-fade. Normal, roughness and AO are packed into one texture
-  on load, so a layer costs two texture fetches.
+  normal / roughness / AO detail. A height (the `height` map, white = high,
+  or else the albedo's alpha, if present) does two things: where layers meet,
+  the higher texels win (stones poke through sand) instead of a soft
+  cross-fade; and with `heightScale` (metres from the map's black to its
+  white; 0.03-0.08 for stony ground, 0 = off) the ground has real relief
+  within 18 m of the camera (parallax occlusion). Normal, roughness and AO are
+  packed into one texture on load and the height into the albedo's alpha, so a
+  layer costs two texture fetches (plus the parallax steps near the camera).
+  Far away each layer is drawn 5x, 25x... larger (the scale ladder in
+  [01-architecture.md](01-architecture.md)), so nothing needs setting up for
+  distant ground to keep its texture.
 - `biomeColor` (0..1) recolours a layer with the biome's own colour (with its
   noise and patches), keeping only the texture's light/dark detail: the
   palette stays art-directable, the texture adds pebbles, straw, cracks.

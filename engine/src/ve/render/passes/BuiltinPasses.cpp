@@ -255,7 +255,7 @@ void ShadowPass::execute(RenderContext& ctx)
         vkCmdExecuteCommands(ctx.cmd, 1, &job.cmd);
         r.addDrawStats(job.stats);
         // Other casters (grass) record on this thread: a second, loading pass over the cascade.
-        if (job.view->point || casters.empty()) continue;
+        if (job.view->point || job.view->sky || casters.empty()) continue;
         const ShadowView& sv = *job.view;
         DepthTarget depth;
         depth.texture = r.dirShadowMap();
@@ -279,7 +279,8 @@ void ShadowPass::recordView(RenderContext& ctx, ViewJob& job, bool worker)
         // Ray-traced directional shadows: rays see every mesh except
         // RayTracedSurface::None ones (and meshes whose BLAS is still being
         // built); only those still go into the cascades.
-        const bool traced = r.rayTracedShadowsActive();
+        // (The sky visibility map is no shadow: it holds everything.)
+        const bool traced = r.rayTracedShadowsActive() && !sv.sky;
         for (uint32_t i : m_casters)
             if (!items[i].instanced && sv.frustum.intersects(items[i].bounds) &&
                 (!traced || !items[i].material || items[i].material->shader().desc().rayTracing == RayTracedSurface::None ||
@@ -308,7 +309,7 @@ void ShadowPass::recordView(RenderContext& ctx, ViewJob& job, bool worker)
         batches.worker = worker;
         r.instances().draw(ctx, sv.cullView, PassKind::ShadowDirectional, sv.viewIndex, batches);
     }
-    if (!sv.point && !worker) {
+    if (!sv.point && !sv.sky && !worker) { // (grass is no cover: not in the sky visibility map)
         for (ShadowCaster* caster : r.shadowCasters()) caster->drawShadow(ctx, sv);
     }
     ctx.endRendering();

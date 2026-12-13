@@ -130,6 +130,28 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **Sky visibility: ambient light blocked by what is overhead**, without ray
+  tracing. The shadow pass draws one more depth map, looking straight down
+  around the camera, and the sky's ambient light and reflection are dimmed
+  where something covers a point: under a roof without walls, a vehicle, an
+  overhang, a tree. `RendererSettings::skyVisibility` (on), `skyVisibilityRange`,
+  `skyVisibilityStrength`, `skyVisibilityRadius`; custom shaders that call
+  `veAmbient` / `veEvaluateLighting` get it, and `veSkyVisibility(P, N)` is
+  there for others. `FrameGlobals` gained `skyVisibility` and the directional
+  shadow maps one layer.
+- **Terrain: texture at every distance, and relief up close.** Ground layers
+  are drawn on a scale ladder (real size nearby, 5x / 25x / ... larger copies
+  further away), so far hills keep texture instead of fading to a flat colour.
+  `TerrainMaterial::height` (a height / displacement map) with `heightScale`
+  (metres of relief) adds parallax occlusion within 18 m of the camera:
+  stones stand out of the sand. Both keys work in a biome's `material` and in
+  `rockMaterial`; existing scenes just get the ladder.
+- **Clouds rebuilt.** The cloud layer is a shell around the planet (it sinks
+  to the horizon), shapes have billows, varied height and two scales of edge
+  detail, and sunlight includes an approximation of multiple scattering, so
+  clouds are bright and soft inside instead of flat grey with dark bases.
+  Same `AtmospherePass` fields; a little more work per sample (one more
+  noise fetch on detailed samples).
 - **Levels of detail and collision meshes for placed models.** A glTF node
   `<name>_LOD0` with siblings `<name>_LOD1`, `_LOD2`... is spawned as one
   object whose static `MeshRenderer` switches between them by size on screen
@@ -141,6 +163,15 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   over. Existing models whose nodes happen to be named that way now draw one
   level instead of all of them on top of each other. docs/03-conventions.md,
   "Levels of detail and collision meshes of placed models"; D44.
+- **Sandbox: the showcase scene** (docs/13-showcase.md), `scenes/showcase.json`:
+  a savanna waystation dressed with CC0 Poly Haven photoscans (props, rocks,
+  bushes, ground materials; three LODs and a collider each, processed by
+  `tools/blender/showcase/`), modelled acacias, tall grass and the outpost
+  kit's buildings. A `SceneLook` object in a scene sets its fog, haze, clouds,
+  bloom, grading and GI and can turn the sandbox's game props and HUD off;
+  `SAVANNA_HUD=0` hides the HUD anywhere. The sandbox's grass shader now
+  lights blades side-on as well, so a low sun turns a field golden instead
+  of leaving it the colour of the sky.
 - **Sandbox: the outpost kit** (docs/12-outpost-kit.md): 24 buildings, fences
   and props of a roadside settlement, modelled in Blender by
   `tools/blender/outpost_kit/` with three levels of detail and a collision

@@ -128,6 +128,46 @@ void ShadowSetup::buildCascades(FrameData& frame, float sceneTop, const glm::vec
     gpu.shadow = glm::ivec4(static_cast<int>(baseView), static_cast<int>(n), static_cast<int>(baseLayer), 0);
 }
 
+void ShadowSetup::buildSkyView(FrameData& frame, float sceneTop) const
+{
+    const RendererSettings& settings = *m_settings;
+    frame.globals.skyVisibility = glm::vec4(0.0f);
+    if (!settings.skyVisibility || settings.skyVisibilityStrength <= 0.0f || settings.skyVisibilityRange <= 0.0f) return;
+    const CameraData& cam = frame.camera;
+    const float res = static_cast<float>(settings.directionalShadowResolution);
+    const float range = settings.skyVisibilityRange;
+    // From above everything drawn (what is higher still lands in the map:
+    // depth clamp) down to well below the camera.
+    const float top = std::max(sceneTop > -FLT_MAX ? sceneTop + settings.shadowInstanceHeight : cam.position.y + 100.0f, cam.position.y + 20.0f);
+    const float depth = top - (cam.position.y - range);
+    const glm::vec3 eye(cam.position.x, top, cam.position.z);
+    const glm::mat4 view = glm::lookAt(eye, eye - glm::vec3(0, 1, 0), glm::vec3(0, 0, -1));
+    glm::mat4 proj = glm::ortho(-range, range, -range, range, 0.0f, depth);
+    // Texel snapping (as the cascades): the map doesn't swim as the camera moves.
+    glm::vec4 origin = proj * view * glm::vec4(0, 0, 0, 1);
+    origin *= res * 0.5f;
+    const glm::vec2 offset = (glm::round(glm::vec2(origin)) - glm::vec2(origin)) * (2.0f / res);
+    proj[3][0] += offset.x;
+    proj[3][1] += offset.y;
+
+    const glm::mat4 vp = proj * view;
+    frame.lights->shadowViews[kSkyVisibilityView] = vp;
+    ShadowView sv;
+    sv.viewProj = vp;
+    sv.frustum = Frustum::fromMatrix(vp);
+    if (m_depthClamp) {
+        // Nothing overhead is too high to count: no near plane.
+        sv.frustum.planes[4] = glm::vec4(0.0f, 0.0f, 0.0f, 1e30f);
+    }
+    sv.viewIndex = kSkyVisibilityView;
+    sv.layer = settings.maxShadowedDirectionalLights * settings.cascadeCount; // the layer after the cascades' (Renderer::createShadowMaps)
+    sv.sky = true;
+    sv.texelSize = 2.0f * range / res;
+    frame.shadowViews.push_back(sv);
+    frame.globals.skyVisibility = glm::vec4(std::min(settings.skyVisibilityStrength, 1.0f), range, static_cast<float>(sv.layer),
+                                            std::max(settings.skyVisibilityRadius, 0.1f));
+}
+
 void ShadowSetup::buildPointFaces(FrameData& frame, uint32_t lightIndex, uint32_t cube, GpuPointLight& gpu) const
 {
     const glm::vec3 pos = glm::vec3(gpu.positionRange);

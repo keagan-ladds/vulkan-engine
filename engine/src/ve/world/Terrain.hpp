@@ -57,14 +57,21 @@ class Texture;
 /// A tiling ground material (splat layer). Every texture is optional: without
 /// an albedo the layer keeps the biome's vertex colour but can still add normal,
 /// roughness and AO detail. Normal maps use the OpenGL convention (green = up).
-/// The albedo's alpha, if any, is a height used to sharpen the borders between
-/// layers (sand fills the gaps between stones...). Normal, roughness and AO are
-/// packed into one texture when the terrain loads them.
+/// A height (the `height` map, or else the albedo's alpha, if any) sharpens the
+/// borders between layers (sand fills the gaps between stones...) and, with
+/// `heightScale`, gives the ground relief close to the camera (parallax
+/// occlusion: stones stand out and hide what lies behind them). Normal,
+/// roughness and AO are packed into one texture when the terrain loads them,
+/// the height map into the albedo's alpha.
 struct TerrainMaterial {
     std::string albedo;           ///< Colour texture (alpha, if any: a height for sharper layer borders).
     std::string normal;           ///< Normal map (OpenGL convention: green = up).
     std::string roughness;        ///< Roughness map (greyscale).
     std::string ao;               ///< Ambient-occlusion map (greyscale).
+    std::string height;           ///< Height / displacement map (greyscale, white = high); empty = the albedo's alpha. Needs an albedo.
+    /// Relief of the height map for the parallax close to the camera (m from
+    /// its black to its white; a stony ground: 0.03-0.08). 0 = flat (no parallax).
+    float heightScale = 0.0f;
     float size = 4.0f;            ///< metres per texture repeat
     glm::vec3 tint{1.0f};         ///< albedo multiplier
     float normalStrength = 1.0f;  ///< Normal-map strength (0 = flat).

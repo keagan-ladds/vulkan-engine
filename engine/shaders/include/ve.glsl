@@ -22,6 +22,7 @@
 #define VE_MAX_POINT_LIGHTS 256
 #define VE_MAX_GRASS_BENDERS 8
 #define VE_MAX_SHADOW_VIEWS 128
+#define VE_SKY_VISIBILITY_VIEW (VE_MAX_SHADOW_VIEWS - 1) // lights.shadowViews index of the sky visibility map (veSkyVisibility)
 #define VE_CLUSTER_X 16
 #define VE_CLUSTER_Y 9
 #define VE_CLUSTER_Z 24
@@ -66,6 +67,7 @@ layout(set = 0, binding = 0, std140) uniform VeFrameGlobals {
     vec4 grassBenders[VE_MAX_GRASS_BENDERS]; // xyz = position (feet), w = radius (0 = unused)
     vec4 rayTracing;       // x = tan(sun angular radius), y = ray origin offset (m), z = 1: ray-traced dir shadows, w = 1: TLAS valid
     uvec4 ambientProbeInfo; // x = ambient probes in use
+    vec4 skyVisibility;    // top-down depth map (veSkyVisibility): x = strength (0 = none), y = half side (m), z = veDirShadowMap layer, w = search radius (m)
     VeAmbientProbe ambientProbes[VE_MAX_AMBIENT_PROBES]; // nearest the camera first
 } frame;
 

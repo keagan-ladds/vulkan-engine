@@ -331,13 +331,50 @@ float veAmbientProbe(vec3 P, vec3 N, out vec3 light)
     return min(total, 1.0);
 }
 
+// How much of the sky a point sees (0 = covered, 1 = open), from the top-down
+// depth map around the camera (RendererSettings::skyVisibility): whether
+// something is overhead, straight up and along a cone of directions about 35
+// degrees off the horizon... so light falls off towards the back of a shelter
+// and under a wide roof, and an eave darkens only the wall just below it.
+// 1 where there is no map (off, or beyond its range).
+float veSkyVisibility(vec3 P, vec3 N)
+{
+    if (frame.skyVisibility.x <= 0.0) return 1.0;
+    float radius = frame.skyVisibility.w;
+    vec3 base = P + N * 0.12;
+    vec2 centre = abs(base.xz - frame.cameraPosition.xz);
+    float edge = frame.skyVisibility.y - radius - max(centre.x, centre.y);
+    if (edge <= 0.0) return 1.0;
+    mat4 view = lights.shadowViews[VE_SKY_VISIBILITY_VIEW];
+    float layer = frame.skyVisibility.z;
+    // Straight up...
+    vec4 sp = view * vec4(base + vec3(0.0, 0.1, 0.0), 1.0);
+    float open = texture(veDirShadowMap, vec4(sp.xy * 0.5 + 0.5, layer, sp.z)) * 2.0;
+    // ...and 8 directions outwards (a spiral, turned per pixel and frame so
+    // TAA blends the pattern away), each as high as the cone is there. Taps
+    // that would land behind the surface are mirrored to its open side.
+    float turn = veInterleavedGradientNoise(gl_FragCoord.xy + float(int(frame.time.z) % 8) * 5.588238) * 6.2831853;
+    vec2 side = N.xz;
+    for (int i = 0; i < 8; ++i) {
+        float r = radius * sqrt((float(i) + 0.5) / 8.0);
+        float a = turn + float(i) * 2.3999632;
+        vec2 o = vec2(cos(a), sin(a)) * r;
+        o -= side * (2.0 * min(dot(o, side), 0.0));
+        sp = view * vec4(base + vec3(o.x, 0.1 + r * 0.7, o.y), 1.0);
+        open += texture(veDirShadowMap, vec4(sp.xy * 0.5 + 0.5, layer, sp.z));
+    }
+    return mix(1.0, open / 10.0, smoothstep(0.0, 4.0, edge));
+}
+
 vec3 veAmbient(VeSurface s, vec3 V)
 {
     vec3 N = s.normal;
     vec3 ground = veAmbientGround(s);
-    vec3 hemi = mix(ground, veSkyEnvironment(N, 1.0), N.y * 0.5 + 0.5);
     vec3 probe;
     float inside = veAmbientProbe(s.position, N, probe);
+    // Outdoors, what is overhead takes the sky's light away (the ground's bounce stays).
+    float sky = inside < 1.0 ? mix(1.0, veSkyVisibility(s.position, N), frame.skyVisibility.x) : 1.0;
+    vec3 hemi = mix(ground, veSkyEnvironment(N, 1.0) * sky, N.y * 0.5 + 0.5);
     // A little more from above than from below, so shapes still read.
     hemi = mix(hemi, probe * (0.85 + 0.15 * N.y), inside);
     vec3 F0 = mix(vec3(0.04), s.albedo, s.metallic);
@@ -352,7 +389,7 @@ vec3 veAmbient(VeSurface s, vec3 V)
     // The reflection sees the sky above the horizon and the ground below it;
     // a rough surface's wide lobe sees some of both near the horizon.
     float blur = mix(0.03, 1.0, s.roughness);
-    vec3 envSpec = mix(ground, veSkyEnvironment(R, s.roughness), smoothstep(-blur, blur, R.y));
+    vec3 envSpec = mix(ground, veSkyEnvironment(R, s.roughness) * sky, smoothstep(-blur, blur, R.y));
     envSpec = mix(envSpec, probe, inside);
     vec3 diffuse = hemi * s.albedo * (1.0 - s.metallic);
     vec3 specular = envSpec * (F0 * AB.x + AB.y);

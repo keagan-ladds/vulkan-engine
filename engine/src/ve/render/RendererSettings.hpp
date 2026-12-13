@@ -66,6 +66,16 @@ struct RendererSettings {
     uint32_t directionalShadowResolution = 2048; ///< Pixels per cascade side.
     float cascadeSplitLambda = 0.8f; ///< 0 = uniform splits, 1 = logarithmic
     float maxShadowDistance = 200.0f; ///< Shadows end this far from the camera (m): the cascades cover it.
+    // --- Sky visibility: ambient light blocked by what is overhead ---
+    /// Render a depth map looking straight down around the camera (one more
+    /// layer of the directional shadow maps, same resolution) and dim the sky's
+    /// ambient light and reflection where something is overhead: under a
+    /// roof without walls, a vehicle, an overhang, a tree. No ray tracing
+    /// involved; rooms still want an AmbientProbe (their own light level).
+    bool skyVisibility = true;
+    float skyVisibilityRange = 64.0f;    ///< Half the side of the square it covers around the camera (m); beyond it nothing is dimmed.
+    float skyVisibilityStrength = 0.8f;  ///< 0..1: how much of the sky's light a fully covered spot loses (0 = off).
+    float skyVisibilityRadius = 3.0f;    ///< How far to the sides a point looks for cover (m): larger = softer, wider falloff at edges.
     /// Tallest instanced geometry (trees) above the highest regular mesh: bounds
     /// how far towards the sun directional shadow casters are gathered.
     float shadowInstanceHeight = 40.0f;

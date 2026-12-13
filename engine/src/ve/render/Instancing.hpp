@@ -173,7 +173,7 @@ class InstanceSystem {
 public:
     /// Cull views: the camera + every possible directional shadow cascade, so
     /// shadowed lights added at runtime (applySettings) still get instances.
-    static constexpr uint32_t kMaxViews = 1 + kMaxDirectionalLights * kMaxCascades;
+    static constexpr uint32_t kMaxViews = 2 + kMaxDirectionalLights * kMaxCascades; // camera, cascades, sky visibility
 
     /// Allocates the instance buffers (sizes fixed for the run).
     void init(Renderer& renderer, uint32_t maxInstances, uint32_t maxVisiblePerView);

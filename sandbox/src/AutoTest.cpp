@@ -2269,9 +2269,15 @@ void AutoTest::physicsSteps(const std::function<void(const std::string&)>& log)
         const bool fits = probe && glm::length(size - glm::vec3(3.2f, 2.75f, 3.6f)) < 0.01f &&
                           std::abs(probe->roofDrop.x * size.y * 0.5f - 0.4f) < 0.01f && probe->roofDrop.y == 0.0f && probe->roofRidge == 1.0f;
         const ve::Environment& env = r.environment();
+        // The top-down view is one of the frame's shadow views and its strength is in the frame globals.
+        bool skyMap = r.frameData().globals.skyVisibility.x > 0.0f;
+        bool skyView = false;
+        for (const ve::ShadowView& sv : r.frameData().shadowViews) skyView |= sv.sky;
+        skyMap = skyMap && skyView;
         log("ambient: sky environment map published " + yes(env.skyEnvironmentTexture != ve::kInvalidIndex) +
             ", shack_small.gltf's PROBE marker became an AmbientProbe " + yes(probe != nullptr) + ", fitted to its room and roof " + yes(fits) +
-            ", sent to the shaders " + yes(r.stats().ambientProbes >= 1) + " (" + std::to_string(r.stats().ambientProbes) + ")");
+            ", sent to the shaders " + yes(r.stats().ambientProbes >= 1) + " (" + std::to_string(r.stats().ambientProbes) + ")" +
+            ", sky visibility map drawn " + yes(skyMap));
         if (o) o->destroy();
         m_stepFrame = m_frames;
         m_t = 0.0f;

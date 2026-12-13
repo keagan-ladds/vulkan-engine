@@ -584,9 +584,19 @@ void setUpLevel(ve::Engine& engine, const std::vector<ve::GameObject*>& level)
     }
     player.teleport({start.x, terrain.height(start.x, start.y), start.y}, startYaw);
 
+    // A scene's own look (SceneLook, Props.hpp): effect settings, and whether the game's furniture appears.
+    const SceneLook* look = nullptr;
+    for (ve::GameObject* o : level) {
+        if (!look) look = dynamic_cast<SceneLook*>(o);
+    }
+    if (look) look->apply(r);
+    const bool gameProps = !look || look->gameProps;
+
     scene.spawn<Builder>(); // B: build mode (Building.hpp)
-    scene.spawn<Hud>(player);
-    spawnLantern(scene, terrain, layout::kCamp + glm::vec2(2.6f, -2.4f)); // (joints)
+    auto& hud = scene.spawn<Hud>(player);
+    // SAVANNA_HUD=0: no HUD (clean captures with VE_CAPTURE).
+    hud.suppressed = (look && !look->hud) || !ve::env::flag("SAVANNA_HUD", true);
+    if (gameProps) spawnLantern(scene, terrain, layout::kCamp + glm::vec2(2.6f, -2.4f)); // (joints)
     scene.spawn<InventoryScreen>(); // Tab / I (Inventory.hpp)
     scene.spawn<Multiplayer>();     // avatars, the host's world for joiners (Multiplayer.hpp)
     if (const auto nt = ve::env::get("SAVANNA_NETTEST")) scene.spawn<NetTest>(*nt == "host");
@@ -596,7 +606,7 @@ void setUpLevel(ve::Engine& engine, const std::vector<ve::GameObject*>& level)
         glm::vec2 c(0.0f);
         if (std::sscanf(std::string(*wader).c_str(), "%f,%f", &c.x, &c.y) == 2) scene.spawn<WakeTest>(c);
     }
-    spawnPickups(scene, terrain, player); // stones and sticks lying around (Pickups.hpp)
+    if (gameProps) spawnPickups(scene, terrain, player); // stones and sticks lying around (Pickups.hpp)
     auto& photoMode = scene.spawn<vfx::PhotoMode>(); // F12: free camera, DOF, max-quality screenshots
 
     // Environment objects from the scene file (Weather, DayNightCycle, Water).

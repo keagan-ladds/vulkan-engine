@@ -27,7 +27,8 @@ constexpr uint32_t kClusterX = 16, kClusterY = 9, kClusterZ = 24;
 constexpr uint32_t kClusterCount = kClusterX * kClusterY * kClusterZ;
 constexpr uint32_t kClusterIndexCapacity = 65536; ///< light indices (8 bits each, 4 per uint)
 constexpr uint32_t kMaxCascades = 4;
-constexpr uint32_t kMaxShadowViews = 128; ///< directional cascades + 6 per shadowed point light
+constexpr uint32_t kMaxShadowViews = 128; ///< directional cascades + 6 per shadowed point light + the sky visibility view
+constexpr uint32_t kSkyVisibilityView = kMaxShadowViews - 1; ///< LightBuffer::shadowViews index of the top-down sky visibility map
 constexpr uint32_t kMaxMaterials = 4096;
 constexpr uint32_t kGlobalParamCount = 8;
 constexpr uint32_t kInvalidIndex = 0xFFFFFFFFu;
@@ -77,6 +78,11 @@ struct FrameGlobals {
     /// acceleration structure (set 0, binding 15) is valid for effects to trace.
     glm::vec4 rayTracing;
     glm::uvec4 ambientProbeInfo; ///< x = number of ambientProbes in use; yzw unused
+    /// The top-down sky visibility map (RendererSettings::skyVisibility): x =
+    /// strength (0 = none this frame), y = half the side it covers (m), z =
+    /// its layer in the directional shadow maps, w = search radius (m). Its
+    /// matrix is LightBuffer::shadowViews[kSkyVisibilityView].
+    glm::vec4 skyVisibility;
     GpuAmbientProbe ambientProbes[kMaxAmbientProbes]; ///< Interior ambient boxes (ve::AmbientProbe), nearest the camera first.
 };
 

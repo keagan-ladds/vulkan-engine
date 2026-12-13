@@ -545,7 +545,7 @@ void RayTracingSystem::prepare(FrameData& frame, uint32_t slot, bool willRecord)
         inst.instanceShaderBindingTableRecordOffset = 0;
         // (No TRIANGLE_FLIP_FACING: with the engine's projection, ray tracing's
         // front faces are the rasteriser's; the flip made every hit a back face.)
-        inst.flags = opaque ? VK_GEOMETRY_INSTANCE_FORCE_OPAQUE_BIT_KHR : 0u;
+        inst.flags = opaque ? VkGeometryInstanceFlagsKHR(VK_GEOMETRY_INSTANCE_FORCE_OPAQUE_BIT_KHR) : 0u;
         inst.accelerationStructureReference = blasAddress;
         m_cpuInstances.push_back(inst);
         // Dynamic: remember which mesh it is (record() fills in the address).

@@ -815,9 +815,23 @@ helpers (the instancing helpers are vertex-only).
   splat layers that weigh most in it: their indices go in `color.a`, their
   weights in `uv` and `tangent.w` (the parent normal is stored as x/z). A
   small float texture holds each layer's texture indices and scale;
-  `terrain.frag` blends the layers by weight and texture height, samples rock
-  triplanar, and blends a rotated, larger second copy with distance against
-  tiling. Leftover weight shows the biome vertex colour.
+  `terrain.frag` blends the layers by weight and texture height and samples
+  rock triplanar. Leftover weight shows the biome vertex colour.
+  - *Scale ladder.* A layer is drawn at the size that puts 8-40 repeats
+    between a pixel and the camera: its real size nearby, then a 5x larger,
+    rotated copy fades in, then 25x, up to 3125x. Two samples at most. Distant
+    hills therefore keep texture (a gravel photo at 60 m per repeat reads as
+    mottled stony ground) where thousands of repeats used to average out to a
+    flat colour, and no repeat pattern shows at any distance. Three scales of
+    the detail noise vary brightness and, at the kilometre scale, warmth.
+  - *Parallax.* A layer with a height (`TerrainMaterial::height`, packed into
+    the albedo's alpha when the terrain loads it, or the albedo's own alpha)
+    and a `heightScale` gets parallax occlusion within 18 m of the camera: the
+    view ray is marched 6-16 steps into the weighted heights of the pixel's
+    layers and the flat-projected layers are sampled where it lands, so stones
+    stand out of the sand and hide what is behind them. Cost: up to three
+    height fetches per step, near the camera only; layers without a height
+    scale skip it.
 - **Edits.** `TerrainEdits` (editor brushes) add per-sample height offsets
   and painted biomes, sparse in 64-cell tiles, inside `generateHeight` /
   `generateBiomes`, so every consumer sees them. A rebuild after brush edits
@@ -1354,8 +1368,17 @@ SDL game controller is used. Bindings can be rebound at runtime
 Optional add-ons built only on public engine APIs:
 
 - `AtmospherePass`: analytic single-scattering sky (Rayleigh + Mie, tuned for
-  warm sunsets), a sun disk, and volumetric clouds raymarched through a slab
-  using a CPU-generated 3D Perlin-Worley noise texture. With `temporalClouds`
+  warm sunsets), a sun disk, and volumetric clouds raymarched through a shell
+  around the planet (the layer sinks to the horizon) using a CPU-generated 3D
+  Perlin-Worley noise texture. `clouds.frag`: a low-frequency weather sample
+  gives each part of the sky its coverage and how tall its clouds grow, the
+  Worley octaves carve billows into the base shape, and two scales of detail
+  erode the edges (wispy at the base, billowy above). Sunlight is marched
+  towards the sun in steps that grow by half each time, and multiple
+  scattering is approximated by four octaves of the single-scattering term
+  (less energy, a thinner cloud and a more even phase each), which is what
+  makes the insides bright and soft instead of grey; the undersides get the
+  sky's light and sunlight bounced off the ground. With `temporalClouds`
   (default) the clouds take 14 steps per frame at a different ray offset each
   frame and a `TemporalAccumulator` averages them; it reprojects by view
   direction only (the clouds are kilometres away), so moving and turning keep
@@ -1403,6 +1426,23 @@ Optional add-ons built only on public engine APIs:
   (`ModelInstance` markers), which is how the outpost kit's buildings get
   theirs. Baked or screen-space occlusion, sunlight through the openings,
   lights and SSGI / ray-traced GI still apply on top.
+- **Sky visibility** (`RendererSettings::skyVisibility`, on by default).
+  Screen-space AO reaches 2.5 m and only sees what is on screen, so the ground
+  under an open shelter, a vehicle or an overhang got the full sky. The shadow
+  pass now also draws a depth map looking straight down around the camera
+  (`ShadowSetup::buildSkyView`: a square of `skyVisibilityRange` metres each
+  way, texel-snapped, in the layer after the cascades of `DirShadowMap`; its
+  matrix is `LightBuffer::shadowViews[kSkyVisibilityView]`). It holds every
+  shadow caster except grass, also with ray-traced sun shadows. `veSkyVisibility`
+  (`ve_lighting.glsl`) asks it whether something is overhead: straight up and
+  at 8 points of a spiral up to `skyVisibilityRadius` away, each raised to a
+  cone about 35 degrees above the horizon, turned per pixel and frame for TAA
+  to blend. `veAmbient` scales the sky's diffuse light and reflection by the
+  result (`skyVisibilityStrength`); the ground's bounce is left alone, and
+  inside an `AmbientProbe` the probe decides. Cost: one more directional
+  shadow view per frame and 9 comparison taps per lit pixel. It is cover from
+  above, not a full occlusion solution: a wall beside a point with open sky
+  above it does not darken it (SSGI and baked AO do that).
 - `VolumetricFogPass`: a half-resolution raymarch from the camera to scene depth
   into `FogBuffer`. It uses exponential height fog, 3D noise, a Henyey-Greenstein
   phase function, shadow-cascade sampling for god rays, and only the point lights

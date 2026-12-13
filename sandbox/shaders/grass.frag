@@ -19,10 +19,16 @@ void main()
     s.ao = mix(0.75, 1.0, inTip);
     vec3 color = veEvaluateLighting(s);
 
+    // Blades stand upright: a low sun that barely lights the ground (the "up"
+    // normal above) catches them side on. Averaged over the ways blades face,
+    // that is about a third of the sun's light, by how level it shines.
+    float shadow = vfxSunShadow(inWorldPos);
+    color += VFX_SUN_COLOR.rgb * inColor.rgb * (0.3 * length(VFX_SUN.xz) * shadow) * mix(0.55, 1.0, inTip);
+
     // Back-lit translucency: blades glow when the low sun is behind them.
     vec3 V = normalize(frame.cameraPosition.xyz - inWorldPos);
     float back = pow(clamp(dot(-V, VFX_SUN.xyz), 0.0, 1.0), 6.0);
-    color += VFX_SUN_COLOR.rgb * back * inColor.rgb * inTip * 0.12 * vfxSunShadow(inWorldPos);
+    color += VFX_SUN_COLOR.rgb * back * inColor.rgb * inTip * 0.12 * shadow;
     outColor = vec4(color, 1.0);
     outGBuffer = veGBuffer(vec3(0.0, 1.0, 0.0), 0.9);
 }

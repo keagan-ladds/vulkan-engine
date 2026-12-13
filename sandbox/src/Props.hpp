@@ -21,6 +21,7 @@
 
 namespace ve {
 class Terrain;
+class Renderer;
 class Material;
 class Mesh;
 class PointLight;
@@ -121,6 +122,40 @@ public:
 class PlayerStart : public ve::GameObject {
 public:
     PlayerStart() : GameObject("PlayerStart") {}
+};
+
+// A scene's own look: put one in a scene file and Savanna applies it when the
+// level is set up (main.cpp, setUpLevel): fog, bloom, grading and depth of
+// field of the effect passes, which are otherwise set in code, and whether
+// the game's own furniture (the camp's lantern, loose stones and sticks, the
+// HUD) appears. For scenes that are something to look at rather than to play
+// (scenes/showcase.json). The passes keep the values until another scene sets
+// them: restart to get the defaults back.
+class SceneLook : public ve::GameObject {
+public:
+    SceneLook() : GameObject("SceneLook") {}
+
+    bool gameProps = true;      ///< the camp lantern and the stones / sticks to pick up
+    bool hud = true;            ///< hotbar, clock, health, the name under the crosshair
+    float fogDensity = 0.005f;  ///< vfx::VolumetricFogPass::density (per metre at fogBaseHeight)
+    float fogHeightFalloff = 0.06f;
+    float fogBaseHeight = 0.0f;
+    float sunShafts = 0.4f;
+    bool clouds = true;         ///< vfx::AtmospherePass::clouds (off: a clear sky, graded by the haze alone)
+    float haze = 1.5f;          ///< vfx::AtmospherePass::haze (dust in the air: whiter horizon, bigger sun glow)
+    float bloom = 0.05f;        ///< vfx::BloomPass::intensity
+    bool grading = false;       ///< vfx::ColorGradingPass on, with the settings below
+    int tonemapper = 2;         ///< ColorGradingSettings::Tonemapper (0 ACES fitted, 1 ACES Hill, 2 AgX, 3 filmic, 4 Reinhard, 5 Khronos neutral)
+    float exposureEV = 0.0f;
+    float contrast = 1.0f;
+    float saturation = 1.0f;
+    float vibrance = 0.0f;
+    float temperature = 0.0f;   ///< -100 (cool) .. 100 (warm)
+    bool depthOfField = false;  ///< vfx::DepthOfFieldPass on (auto focus)
+    float aperture = 2.0f;
+    float giIntensity = 1.0f;   ///< vfx::ScreenSpaceGIPass::intensity
+
+    void apply(ve::Renderer& renderer) const; ///< Sets the passes (those that exist).
 };
 
 

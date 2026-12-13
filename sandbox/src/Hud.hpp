@@ -39,6 +39,7 @@ public:
     void update(float dt) override;
     void onGui() override;
     void setVisible(bool visible); // (the main menu hides it)
+    bool suppressed = false;       // never shown, whatever setVisible says (a scene's SceneLook, SAVANNA_HUD=0)
     void setShowHelp(bool show) { m_showHelp = show; }
 
 private:

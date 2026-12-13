@@ -1868,6 +1868,21 @@ std::shared_ptr<Texture> packSurfaceMap(Renderer& r, const AssetManager& assets,
                              SamplerType::LinearRepeat, "TerrainSurface:" + m.normal);
 }
 
+// The albedo with the height map in its alpha (sRGB colour, linear alpha), the
+// height resampled to the albedo's size.
+std::shared_ptr<Texture> packAlbedoHeight(Renderer& r, const AssetManager& assets, const TerrainMaterial& m)
+{
+    const ImagePixels colour = assets.loadPixels(m.albedo);
+    const ImagePixels height = assets.loadPixels(m.height);
+    const int w = colour.width, h = colour.height;
+    std::vector<uint8_t> px(colour.rgba.begin(), colour.rgba.begin() + ptrdiff_t(size_t(w) * h * 4));
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x)
+            px[(size_t(y) * w + x) * 4 + 3] = height.rgba[(size_t(y * height.height / h) * height.width + size_t(x * height.width / w)) * 4];
+    return Texture::create2D(r, uint32_t(w), uint32_t(h), VK_FORMAT_R8G8B8A8_SRGB, px.data(), px.size(), true,
+                             SamplerType::LinearRepeat, "TerrainAlbedoHeight:" + m.albedo);
+}
+
 } // namespace
 
 void Terrain::updateMaterials()
@@ -1928,7 +1943,9 @@ void Terrain::updateMaterials()
         float albedo = -1.0f, surface = -1.0f;
         if (lm->textured()) {
             anyTextured = true;
-            if (!lm->albedo.empty())
+            if (!lm->albedo.empty() && !lm->height.empty())
+                albedo = layerTexture("albedo:" + lm->albedo + "|" + lm->height, [&] { return packAlbedoHeight(r, assets(), *lm); });
+            else if (!lm->albedo.empty())
                 albedo = layerTexture("albedo:" + lm->albedo, [&] { return assets().loadTexture(lm->albedo); });
             if (!lm->normal.empty() || !lm->roughness.empty() || !lm->ao.empty())
                 surface = layerTexture("surface:" + lm->normal + "|" + lm->roughness + "|" + lm->ao + "|" + std::to_string(lm->roughnessValue),
@@ -1936,7 +1953,7 @@ void Terrain::updateMaterials()
         }
         table.insert(table.end(), {albedo, surface, 1.0f / std::max(lm->size, 0.01f), lm->normalStrength,
                                    lm->tint.x, lm->tint.y, lm->tint.z, lm->roughnessValue,
-                                   std::clamp(lm->biomeColor, 0.0f, 1.0f), 0.0f, 0.0f, 0.0f});
+                                   std::clamp(lm->biomeColor, 0.0f, 1.0f), lm->albedo.empty() ? 0.0f : std::max(lm->heightScale, 0.0f), 0.0f, 0.0f});
     }
     m_layerTextures = std::move(keep);
     if (!anyTextured) {
@@ -2314,13 +2331,14 @@ Json Terrain::materialJson(const TerrainMaterial& m)
 {
     Json j = Json::object();
     if (!m.textured()) return j;
-    for (auto [key, path] : {std::pair{"albedo", &m.albedo}, {"normal", &m.normal}, {"roughness", &m.roughness}, {"ao", &m.ao}})
+    for (auto [key, path] : {std::pair{"albedo", &m.albedo}, {"normal", &m.normal}, {"roughness", &m.roughness}, {"ao", &m.ao}, {"height", &m.height}})
         if (!path->empty()) j[key] = *path;
     j["size"] = m.size;
     j["tint"] = Json{m.tint.x, m.tint.y, m.tint.z};
     j["normalStrength"] = m.normalStrength;
     j["roughnessValue"] = m.roughnessValue;
     j["biomeColor"] = m.biomeColor;
+    if (m.heightScale > 0.0f) j["heightScale"] = m.heightScale;
     return j;
 }
 
@@ -2336,6 +2354,8 @@ TerrainMaterial Terrain::materialFromJson(const Json& j)
     m.tint = vec3From(j.value("tint", Json()), m.tint);
     m.normalStrength = j.value("normalStrength", m.normalStrength);
     m.roughnessValue = j.value("roughnessValue", m.roughnessValue);
+    m.height = j.value("height", m.height);
+    m.heightScale = j.value("heightScale", m.heightScale);
     m.biomeColor = j.value("biomeColor", m.biomeColor);
     return m;
 }
@@ -2376,6 +2396,10 @@ void registerTerrainTypes(TypeRegistry& r)
         t.field("normal", &TerrainMaterial::normal).assets(".png .jpg .jpeg .tga");
         t.field("roughness", &TerrainMaterial::roughness).assets(".png .jpg .jpeg .tga");
         t.field("ao", &TerrainMaterial::ao).assets(".png .jpg .jpeg .tga");
+        t.field("height", &TerrainMaterial::height).assets(".png .jpg .jpeg .tga")
+            .tooltip("height / displacement map (white = high); empty = the albedo's alpha");
+        t.field("heightScale", &TerrainMaterial::heightScale).range(0.0f, 0.5f).speed(0.002f)
+            .tooltip("relief of the height map close to the camera (m, parallax); 0 = flat");
         t.field("size", &TerrainMaterial::size).range(0.05f, 1000.0f).speed(0.05f).tooltip("metres per texture repeat");
         t.field("tint", &TerrainMaterial::tint).color();
         t.field("normalStrength", &TerrainMaterial::normalStrength).range(0.0f, 4.0f).speed(0.01f);
@@ -2422,8 +2446,8 @@ void registerTerrainTypes(TypeRegistry& r)
             .hidden();
         t.property("rockMaterial", FieldKind::Json, [](const Terrain& x) { return Terrain::materialJson(x.rockMaterial); },
                    [](Terrain& x, const Json& j) { x.rockMaterial = Terrain::materialFromJson(j); })
-            .tooltip("optional rock texture (projected from three sides): {albedo, normal, roughness, ao, size, tint, "
-                     "normalStrength, roughnessValue, biomeColor}");
+            .tooltip("optional rock texture (projected from three sides): {albedo, normal, roughness, ao, height, size, tint, "
+                     "normalStrength, roughnessValue, biomeColor, heightScale}");
         t.field("detailTexture", &Terrain::detailTexture).assets(".png .jpg .jpeg .tga");
         t.field("detailScales", &Terrain::detailScales);
         t.field("wetnessSlot", &Terrain::wetnessSlot).range(-1.0f, 7.0f);

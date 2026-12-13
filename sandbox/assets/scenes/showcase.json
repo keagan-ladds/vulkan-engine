@@ -1,0 +1,3736 @@
+{
+ "version": 1,
+ "objects": [
+  {
+   "id": "5c0ca5e00000008a",
+   "type": "GrassLayer",
+   "name": "Savanna grass",
+   "active": true,
+   "position": [
+    0,
+    0,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "scale": [
+    1,
+    1,
+    1
+   ],
+   "fields": {
+    "biomes": "Plain:1, Stony:0.35, Yard:-3, Road:-1.5",
+    "biomeThreshold": 0.0,
+    "maxSlope": 0.4,
+    "patchFrequency": 0.03,
+    "patchContrast": 1.6,
+    "patchOffset": -0.25,
+    "colorFrequency": 0.02,
+    "heightFrequency": 0.06,
+    "heightVariation": 0.45,
+    "colorA": [
+     0.42,
+     0.3,
+     0.095
+    ],
+    "colorB": [
+     0.33,
+     0.26,
+     0.09
+    ],
+    "bladeWidth": 0.015,
+    "maxTilt": 0.35,
+    "seed": 3,
+    "fragmentShader": "grass.frag",
+    "castShadows": true,
+    "shadowDistance": 30,
+    "spacing": 0.36,
+    "bladesPerClump": 10,
+    "clumpRadius": 0.3,
+    "minHeight": 0.45,
+    "maxHeight": 1.05,
+    "radius": 130.0,
+    "fadeStart": 40.0,
+    "farDensity": 0.5
+   }
+  },
+  {
+   "id": "5c0ca5e00000008b",
+   "type": "GrassLayer",
+   "name": "Tall grass",
+   "active": true,
+   "position": [
+    0,
+    0,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "scale": [
+    1,
+    1,
+    1
+   ],
+   "fields": {
+    "biomes": "Plain:1, Stony:0.35, Yard:-3, Road:-1.5",
+    "biomeThreshold": 0.0,
+    "maxSlope": 0.4,
+    "patchFrequency": 0.03,
+    "patchContrast": 3.0,
+    "patchOffset": 1.1,
+    "colorFrequency": 0.02,
+    "heightFrequency": 0.06,
+    "heightVariation": 0.45,
+    "colorA": [
+     0.46,
+     0.34,
+     0.11
+    ],
+    "colorB": [
+     0.38,
+     0.3,
+     0.1
+    ],
+    "bladeWidth": 0.015,
+    "maxTilt": 0.35,
+    "seed": 4,
+    "fragmentShader": "grass.frag",
+    "castShadows": true,
+    "shadowDistance": 30,
+    "spacing": 1.1,
+    "bladesPerClump": 14,
+    "clumpRadius": 0.25,
+    "minHeight": 0.9,
+    "maxHeight": 1.5,
+    "radius": 130.0,
+    "fadeStart": 40.0,
+    "farDensity": 0.5
+   }
+  },
+  {
+   "id": "5c0ca5e000000079",
+   "type": "Terrain",
+   "name": "Terrain",
+   "active": true,
+   "position": [
+    0,
+    0,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "scale": [
+    1,
+    1,
+    1
+   ],
+   "fields": {
+    "seed": 9,
+    "size": 1024.0,
+    "cellSize": 1.0,
+    "baseHeight": 9.0,
+    "noiseFrequency": 0.004,
+    "noiseAmplitude": 4.5,
+    "noiseOctaves": 4,
+    "waves": [
+     1.5,
+     0.011,
+     0.017
+    ],
+    "waterLevel": -50.0,
+    "borderStart": 380.0,
+    "borderEnd": 510.0,
+    "borderHeight": 45.0,
+    "borderNoise": 30.0,
+    "borderRockStart": 380.0,
+    "borderRockEnd": 480.0,
+    "steepStart": 0.22,
+    "steepEnd": 0.42,
+    "brightnessVariation": 0.12,
+    "detailTexture": "textures/ground_detail.png",
+    "biomes": [
+     {
+      "name": "Plain",
+      "color": [
+       0.42,
+       0.36,
+       0.2
+      ],
+      "color2": [
+       0.42,
+       0.36,
+       0.2
+      ],
+      "material": {
+       "albedo": "textures/showcase/dry_grass_albedo.jpg",
+       "normal": "textures/showcase/dry_grass_normal.jpg",
+       "roughness": "textures/showcase/dry_grass_roughness.jpg",
+       "ao": "textures/showcase/dry_grass_ao.jpg",
+       "height": "textures/showcase/dry_grass_height.jpg",
+       "heightScale": 0.03,
+       "size": 2.51,
+       "tint": [
+        1,
+        1,
+        1
+       ],
+       "normalStrength": 1.0,
+       "biomeColor": 0.0
+      }
+     },
+     {
+      "name": "Stony",
+      "color": [
+       0.4,
+       0.24,
+       0.16
+      ],
+      "color2": [
+       0.4,
+       0.24,
+       0.16
+      ],
+      "coverage": 0.3,
+      "coverageFrequency": 0.017,
+      "coverageSeed": 5,
+      "material": {
+       "albedo": "textures/showcase/laterite_albedo.jpg",
+       "normal": "textures/showcase/laterite_normal.jpg",
+       "roughness": "textures/showcase/laterite_roughness.jpg",
+       "ao": "textures/showcase/laterite_ao.jpg",
+       "height": "textures/showcase/laterite_height.jpg",
+       "heightScale": 0.05,
+       "size": 2.0,
+       "tint": [
+        0.9,
+        0.93,
+        0.95
+       ],
+       "normalStrength": 1.0,
+       "biomeColor": 0.0
+      }
+     },
+     {
+      "name": "Yard",
+      "color": [
+       0.42,
+       0.25,
+       0.15
+      ],
+      "color2": [
+       0.42,
+       0.25,
+       0.15
+      ],
+      "coverage": 0.0,
+      "material": {
+       "albedo": "textures/showcase/red_earth_albedo.jpg",
+       "normal": "textures/showcase/red_earth_normal.jpg",
+       "roughness": "textures/showcase/red_earth_roughness.jpg",
+       "ao": "textures/showcase/red_earth_ao.jpg",
+       "height": "textures/showcase/red_earth_height.jpg",
+       "heightScale": 0.05,
+       "size": 1.8,
+       "tint": [
+        0.86,
+        0.9,
+        0.92
+       ],
+       "normalStrength": 1.0,
+       "biomeColor": 0.0
+      }
+     },
+     {
+      "name": "Road",
+      "color": [
+       0.48,
+       0.3,
+       0.18
+      ],
+      "color2": [
+       0.48,
+       0.3,
+       0.18
+      ],
+      "coverage": 0.0,
+      "material": {
+       "albedo": "textures/showcase/dirt_road_albedo.jpg",
+       "normal": "textures/showcase/dirt_road_normal.jpg",
+       "roughness": "textures/showcase/dirt_road_roughness.jpg",
+       "ao": "textures/showcase/dirt_road_ao.jpg",
+       "height": "textures/showcase/dirt_road_height.jpg",
+       "heightScale": 0.04,
+       "size": 1.8,
+       "tint": [
+        0.88,
+        0.92,
+        0.94
+       ],
+       "normalStrength": 1.0,
+       "biomeColor": 0.0
+      }
+     }
+    ],
+    "rockMaterial": {
+     "albedo": "textures/showcase/rock_face_albedo.jpg",
+     "normal": "textures/showcase/rock_face_normal.jpg",
+     "roughness": "textures/showcase/rock_face_roughness.jpg",
+     "ao": "textures/showcase/rock_face_ao.jpg",
+     "height": "textures/showcase/rock_face_height.jpg",
+     "heightScale": 0.0,
+     "size": 4.0,
+     "tint": [
+      1,
+      1,
+      1
+     ],
+     "normalStrength": 1.0,
+     "biomeColor": 0.0
+    }
+   },
+   "children": [
+    {
+     "id": "5c0ca5e00000007a",
+     "type": "GameObject",
+     "name": "Yard",
+     "active": true,
+     "position": [
+      0,
+      8.0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "components": [
+      {
+       "type": "TerrainStamp",
+       "enabled": true,
+       "fields": {
+        "mode": 0,
+        "radius": 58,
+        "falloff": 75,
+        "noiseAmplitude": 0.0,
+        "biome": "Yard",
+        "biomeRadius": 19,
+        "biomeFalloff": 13,
+        "biomeStrength": 0.9
+       }
+      },
+      {
+       "type": "FoliageExclusion",
+       "enabled": true,
+       "fields": {
+        "radius": 20,
+        "falloff": 5,
+        "foliage": true,
+        "grass": true
+       }
+      }
+     ]
+    },
+    {
+     "id": "5c0ca5e00000007b",
+     "type": "GameObject",
+     "name": "Ridge north",
+     "active": true,
+     "position": [
+      -40,
+      0,
+      -150
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "components": [
+      {
+       "type": "TerrainStamp",
+       "enabled": true,
+       "fields": {
+        "mode": 1,
+        "radius": 40,
+        "falloff": 120,
+        "height": 20.0,
+        "exponent": 1.6,
+        "ridgeAmount": 0.5
+       }
+      }
+     ]
+    },
+    {
+     "id": "5c0ca5e00000007c",
+     "type": "GameObject",
+     "name": "Ridge east",
+     "active": true,
+     "position": [
+      170,
+      0,
+      -60
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "components": [
+      {
+       "type": "TerrainStamp",
+       "enabled": true,
+       "fields": {
+        "mode": 1,
+        "radius": 30,
+        "falloff": 110,
+        "height": 15.0,
+        "exponent": 1.8,
+        "ridgeAmount": 0.6
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "5c0ca5e00000008c",
+   "type": "Weather",
+   "name": "Weather",
+   "active": true,
+   "position": [
+    0,
+    0,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "scale": [
+    1,
+    1,
+    1
+   ],
+   "fields": {
+    "startWeather": 0,
+    "windSound": "audio/wind_loop.wav"
+   }
+  },
+  {
+   "id": "5c0ca5e00000008d",
+   "type": "DayNightCycle",
+   "name": "DayNight",
+   "active": true,
+   "position": [
+    0,
+    0,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "scale": [
+    1,
+    1,
+    1
+   ],
+   "fields": {
+    "timeOfDay": 16.6,
+    "dayLengthMinutes": 600.0,
+    "timeKeys": true
+   }
+  },
+  {
+   "id": "5c0ca5e00000008e",
+   "type": "SceneLook",
+   "name": "SceneLook",
+   "active": true,
+   "position": [
+    0,
+    0,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "scale": [
+    1,
+    1,
+    1
+   ],
+   "fields": {
+    "gameProps": false,
+    "hud": false,
+    "fogDensity": 0.0035,
+    "fogHeightFalloff": 0.05,
+    "fogBaseHeight": 8.0,
+    "sunShafts": 0.9,
+    "haze": 2.4,
+    "bloom": 0.06,
+    "grading": true,
+    "tonemapper": 2,
+    "exposureEV": 0.35,
+    "contrast": 1.1,
+    "saturation": 1.06,
+    "vibrance": 0.1,
+    "temperature": 8.0,
+    "clouds": true,
+    "depthOfField": false,
+    "aperture": 1.2,
+    "giIntensity": 1.2
+   }
+  },
+  {
+   "id": "5c0ca5e00000007e",
+   "type": "Foliage",
+   "name": "Foliage",
+   "active": true,
+   "position": [
+    0,
+    0,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "scale": [
+    1,
+    1,
+    1
+   ],
+   "fields": {
+    "edgeMargin": 20,
+    "colliderFocus": "Player",
+    "preload": true
+   },
+   "children": [
+    {
+     "id": "5c0ca5e00000007f",
+     "type": "GameObject",
+     "name": "Stones",
+     "active": true,
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "components": [
+      {
+       "type": "FoliageType",
+       "enabled": true,
+       "fields": {
+        "mesh": "models/showcase/namaqualand_stones_01_a.gltf; models/showcase/namaqualand_stones_01_b.gltf; models/showcase/namaqualand_stones_01_c.gltf; models/showcase/namaqualand_stones_01_d.gltf; models/showcase/namaqualand_stones_01_e.gltf",
+        "spacing": 3.2,
+        "probability": 0.5,
+        "minScale": 0.7,
+        "maxScale": 1.8,
+        "jitter": 1.0,
+        "tint": 0.06,
+        "sink": 0.02,
+        "alignToNormal": 1.0,
+        "seed": 11,
+        "biomes": "*:0.3, Stony:1, Yard:0.6",
+        "maxSlope": 0.3,
+        "viewDistance": 60,
+        "shadowDistance": 20,
+        "maxInstances": 5000,
+        "colliderDistance": 0
+       }
+      }
+     ]
+    },
+    {
+     "id": "5c0ca5e000000080",
+     "type": "GameObject",
+     "name": "Rocks",
+     "active": true,
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "components": [
+      {
+       "type": "FoliageType",
+       "enabled": true,
+       "fields": {
+        "mesh": "models/showcase/namaqualand_rocks_01_a.gltf; models/showcase/namaqualand_rocks_01_b.gltf; models/showcase/namaqualand_rocks_01_c.gltf; models/showcase/namaqualand_rocks_01_d.gltf",
+        "spacing": 4.5,
+        "probability": 0.5,
+        "minScale": 0.7,
+        "maxScale": 2.0,
+        "jitter": 1.0,
+        "tint": 0.06,
+        "sink": 0.02,
+        "alignToNormal": 1.0,
+        "seed": 12,
+        "biomes": "*:0.3, Stony:1",
+        "maxSlope": 0.3,
+        "viewDistance": 90,
+        "shadowDistance": 30,
+        "maxInstances": 5000,
+        "colliderDistance": 0
+       }
+      }
+     ]
+    },
+    {
+     "id": "5c0ca5e000000081",
+     "type": "GameObject",
+     "name": "Small boulders",
+     "active": true,
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "components": [
+      {
+       "type": "FoliageType",
+       "enabled": true,
+       "fields": {
+        "mesh": "models/showcase/namaqualand_boulders_01_a.gltf; models/showcase/namaqualand_boulders_01_b.gltf",
+        "spacing": 9.0,
+        "probability": 0.5,
+        "minScale": 0.8,
+        "maxScale": 2.4,
+        "jitter": 1.0,
+        "tint": 0.06,
+        "sink": 0.02,
+        "alignToNormal": 0.6,
+        "seed": 13,
+        "biomes": "*:0.3, Stony:1",
+        "maxSlope": 0.3,
+        "viewDistance": 140,
+        "shadowDistance": 60,
+        "maxInstances": 5000,
+        "colliderDistance": 0
+       }
+      }
+     ]
+    },
+    {
+     "id": "5c0ca5e000000082",
+     "type": "GameObject",
+     "name": "Boulders a",
+     "active": true,
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "components": [
+      {
+       "type": "FoliageType",
+       "enabled": true,
+       "fields": {
+        "mesh": "models/showcase/namaqualand_boulder_05.gltf",
+        "spacing": 30.0,
+        "probability": 0.45,
+        "minScale": 0.8,
+        "maxScale": 2.0,
+        "jitter": 1.0,
+        "tint": 0.06,
+        "sink": 0.06,
+        "alignToNormal": 0.6,
+        "seed": 14,
+        "biomes": "*:1",
+        "maxSlope": 0.3,
+        "viewDistance": 260,
+        "shadowDistance": 120,
+        "maxInstances": 5000,
+        "colliderDistance": 0
+       }
+      }
+     ]
+    },
+    {
+     "id": "5c0ca5e000000083",
+     "type": "GameObject",
+     "name": "Boulders b",
+     "active": true,
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "components": [
+      {
+       "type": "FoliageType",
+       "enabled": true,
+       "fields": {
+        "mesh": "models/showcase/namaqualand_boulder_06.gltf",
+        "spacing": 36.0,
+        "probability": 0.45,
+        "minScale": 1.0,
+        "maxScale": 2.6,
+        "jitter": 1.0,
+        "tint": 0.06,
+        "sink": 0.06,
+        "alignToNormal": 0.6,
+        "seed": 15,
+        "biomes": "*:1",
+        "maxSlope": 0.3,
+        "viewDistance": 260,
+        "shadowDistance": 120,
+        "maxInstances": 5000,
+        "colliderDistance": 0
+       }
+      }
+     ]
+    },
+    {
+     "id": "5c0ca5e000000084",
+     "type": "GameObject",
+     "name": "Big boulders",
+     "active": true,
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "components": [
+      {
+       "type": "FoliageType",
+       "enabled": true,
+       "fields": {
+        "mesh": "models/showcase/namaqualand_boulder_04.gltf",
+        "spacing": 60.0,
+        "probability": 0.5,
+        "minScale": 0.9,
+        "maxScale": 2.0,
+        "jitter": 1.0,
+        "tint": 0.06,
+        "sink": 0.15,
+        "alignToNormal": 0.6,
+        "seed": 16,
+        "biomes": "*:1",
+        "maxSlope": 0.5,
+        "viewDistance": 420,
+        "shadowDistance": 160,
+        "maxInstances": 5000,
+        "colliderDistance": 0,
+        "clusterFrequency": 0.01,
+        "clusterCoverage": 0.5
+       }
+      }
+     ]
+    },
+    {
+     "id": "5c0ca5e000000085",
+     "type": "GameObject",
+     "name": "Kopjes",
+     "active": true,
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "components": [
+      {
+       "type": "FoliageType",
+       "enabled": true,
+       "fields": {
+        "mesh": "models/showcase/namaqualand_boulder_03.gltf",
+        "spacing": 16.0,
+        "probability": 0.6,
+        "minScale": 3.0,
+        "maxScale": 6.5,
+        "jitter": 1.0,
+        "tint": 0.06,
+        "sink": 0.35,
+        "alignToNormal": 0.1,
+        "seed": 18,
+        "biomes": "*:1",
+        "maxSlope": 0.6,
+        "viewDistance": 900,
+        "shadowDistance": 220,
+        "maxInstances": 5000,
+        "colliderDistance": 80,
+        "clusterFrequency": 0.007,
+        "clusterCoverage": 0.16
+       }
+      }
+     ]
+    },
+    {
+     "id": "5c0ca5e000000086",
+     "type": "GameObject",
+     "name": "Kopje boulders",
+     "active": true,
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "components": [
+      {
+       "type": "FoliageType",
+       "enabled": true,
+       "fields": {
+        "mesh": "models/showcase/namaqualand_boulder_04.gltf",
+        "spacing": 9.0,
+        "probability": 0.5,
+        "minScale": 1.5,
+        "maxScale": 3.5,
+        "jitter": 1.0,
+        "tint": 0.06,
+        "sink": 0.3,
+        "alignToNormal": 0.3,
+        "seed": 19,
+        "biomes": "*:1",
+        "maxSlope": 0.6,
+        "viewDistance": 700,
+        "shadowDistance": 200,
+        "maxInstances": 5000,
+        "colliderDistance": 80,
+        "clusterFrequency": 0.007,
+        "clusterCoverage": 0.2
+       }
+      }
+     ]
+    },
+    {
+     "id": "5c0ca5e000000087",
+     "type": "GameObject",
+     "name": "Bushes",
+     "active": true,
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "components": [
+      {
+       "type": "FoliageType",
+       "enabled": true,
+       "fields": {
+        "mesh": "models/showcase/searsia_lucida_a.gltf; models/showcase/searsia_lucida_d.gltf; models/showcase/searsia_lucida_f.gltf",
+        "spacing": 13.0,
+        "probability": 0.5,
+        "minScale": 0.9,
+        "maxScale": 1.9,
+        "jitter": 1.0,
+        "tint": 0.06,
+        "sink": 0.02,
+        "alignToNormal": 0.0,
+        "seed": 25,
+        "biomes": "*:1",
+        "maxSlope": 0.3,
+        "viewDistance": 420,
+        "shadowDistance": 120,
+        "maxInstances": 5000,
+        "colliderDistance": 0,
+        "clusterFrequency": 0.012,
+        "clusterCoverage": 0.45
+       }
+      }
+     ]
+    },
+    {
+     "id": "5c0ca5e000000088",
+     "type": "GameObject",
+     "name": "Shrubs",
+     "active": true,
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "components": [
+      {
+       "type": "FoliageType",
+       "enabled": true,
+       "fields": {
+        "mesh": "models/showcase/didelta_spinosa_large.gltf; models/showcase/didelta_spinosa_medium.gltf; models/showcase/didelta_spinosa_small.gltf",
+        "spacing": 21.0,
+        "probability": 0.5,
+        "minScale": 0.7,
+        "maxScale": 1.3,
+        "jitter": 1.0,
+        "tint": 0.06,
+        "sink": 0.02,
+        "alignToNormal": 0.6,
+        "seed": 24,
+        "biomes": "*:1",
+        "maxSlope": 0.3,
+        "viewDistance": 260,
+        "shadowDistance": 80,
+        "maxInstances": 5000,
+        "colliderDistance": 0,
+        "clusterFrequency": 0.02,
+        "clusterCoverage": 0.5
+       }
+      }
+     ]
+    },
+    {
+     "id": "5c0ca5e000000089",
+     "type": "GameObject",
+     "name": "Acacias",
+     "active": true,
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "components": [
+      {
+       "type": "FoliageType",
+       "enabled": true,
+       "fields": {
+        "mesh": "models/showcase/acacia_a.gltf; models/showcase/acacia_b.gltf; models/showcase/acacia_c.gltf",
+        "spacing": 44.0,
+        "probability": 0.55,
+        "minScale": 0.85,
+        "maxScale": 1.35,
+        "jitter": 1.0,
+        "tint": 0.1,
+        "sink": 0.05,
+        "alignToNormal": 0.0,
+        "seed": 27,
+        "biomes": "*:1",
+        "maxSlope": 0.25,
+        "viewDistance": 1100,
+        "shadowDistance": 260,
+        "maxInstances": 5000,
+        "colliderDistance": 60,
+        "clusterFrequency": 0.006,
+        "clusterCoverage": 0.7
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "5c0ca5e00000007d",
+   "type": "TerrainSpline",
+   "name": "Road",
+   "active": true,
+   "position": [
+    0,
+    0,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "scale": [
+    1,
+    1,
+    1
+   ],
+   "fields": {
+    "width": 4.2,
+    "falloff": 7.0,
+    "smoothing": 30.0,
+    "biome": "Road",
+    "biomeStrength": 0.7,
+    "biomeFalloff": 2.5,
+    "material": "materials/showcase_road.material",
+    "uvLength": 2.0,
+    "tracks": 2,
+    "trackSpacing": 1.75,
+    "trackWidth": 0.55,
+    "trackDepth": 0.06,
+    "trackEdgeNoise": 0.16
+   },
+   "components": [
+    {
+     "type": "Spline",
+     "enabled": true,
+     "fields": {
+      "closed": false,
+      "points": [
+       [
+        -260,
+        0,
+        34,
+        0
+       ],
+       [
+        -170,
+        0,
+        20,
+        0
+       ],
+       [
+        -95,
+        0,
+        10,
+        0
+       ],
+       [
+        -40,
+        0,
+        9,
+        0
+       ],
+       [
+        0,
+        0,
+        9,
+        0
+       ],
+       [
+        40,
+        0,
+        9,
+        0
+       ],
+       [
+        95,
+        0,
+        6,
+        0
+       ],
+       [
+        170,
+        0,
+        -8,
+        0
+       ],
+       [
+        260,
+        0,
+        -30,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "type": "FoliageExclusion",
+     "enabled": true,
+     "fields": {
+      "spline": true,
+      "tracks": true,
+      "width": 4.6,
+      "falloff": 0.6,
+      "foliage": true,
+      "grass": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "5c0ca5e00000008f",
+   "type": "GameObject",
+   "name": "Waystation",
+   "active": true,
+   "position": [
+    0,
+    0,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "children": [
+    {
+     "id": "5c0ca5e000000001",
+     "prefab": "prefabs/outpost/shack_plank.prefab",
+     "position": [
+      4.0,
+      8.0,
+      -4.0
+     ],
+     "rotation": [
+      0.0,
+      0.017452,
+      0.0,
+      0.999848
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "5c0ca5e000000002",
+     "prefab": "prefabs/outpost/shack_long.prefab",
+     "position": [
+      -9.5,
+      8.0,
+      -5.5
+     ],
+     "rotation": [
+      0.0,
+      -0.052336,
+      0.0,
+      0.99863
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "5c0ca5e000000003",
+     "prefab": "prefabs/outpost/shack_small.prefab",
+     "position": [
+      -19.5,
+      8.0,
+      -1.5
+     ],
+     "rotation": [
+      0.0,
+      0.207912,
+      0.0,
+      0.978148
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "5c0ca5e000000004",
+     "prefab": "prefabs/outpost/stall.prefab",
+     "position": [
+      15.5,
+      8.0,
+      1.5
+     ],
+     "rotation": [
+      0.0,
+      -0.207912,
+      0.0,
+      0.978148
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "5c0ca5e000000005",
+     "prefab": "prefabs/outpost/shelter.prefab",
+     "position": [
+      -3.0,
+      8.0,
+      3.6
+     ],
+     "rotation": [
+      0.0,
+      0.034899,
+      0.0,
+      0.999391
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "5c0ca5e000000006",
+     "prefab": "prefabs/outpost/watchtower.prefab",
+     "position": [
+      23.0,
+      8.0,
+      -12.0
+     ],
+     "rotation": [
+      0.0,
+      -0.258819,
+      0.0,
+      0.965926
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "5c0ca5e000000007",
+     "prefab": "prefabs/outpost/water_tank.prefab",
+     "position": [
+      -15.5,
+      8.0,
+      -10.0
+     ],
+     "rotation": [
+      0.0,
+      0.087156,
+      0.0,
+      0.996195
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "5c0ca5e000000008",
+     "prefab": "prefabs/outpost/utility_pole.prefab",
+     "position": [
+      -34.0,
+      8.0,
+      5.4
+     ],
+     "rotation": [
+      0.0,
+      0.707107,
+      0.0,
+      0.707107
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "5c0ca5e000000009",
+     "prefab": "prefabs/outpost/utility_pole.prefab",
+     "position": [
+      -2.0,
+      8.0,
+      5.4
+     ],
+     "rotation": [
+      0.0,
+      0.707107,
+      0.0,
+      0.707107
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "5c0ca5e00000000a",
+     "prefab": "prefabs/outpost/utility_pole.prefab",
+     "position": [
+      30.0,
+      8.0,
+      5.4
+     ],
+     "rotation": [
+      0.0,
+      0.707107,
+      0.0,
+      0.707107
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "5c0ca5e00000000b",
+     "prefab": "prefabs/outpost/signpost.prefab",
+     "position": [
+      21.5,
+      8.0,
+      5.6
+     ],
+     "rotation": [
+      0.0,
+      -0.573576,
+      0.0,
+      0.819152
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "5c0ca5e00000000c",
+     "prefab": "prefabs/outpost/fence_tin.prefab",
+     "position": [
+      -25.5,
+      8.0,
+      -13.4
+     ],
+     "rotation": [
+      0.0,
+      0.999843,
+      0.0,
+      0.017694
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "5c0ca5e00000000d",
+     "prefab": "prefabs/outpost/fence_tin.prefab",
+     "position": [
+      -22.5,
+      8.0,
+      -13.152
+     ],
+     "rotation": [
+      0.0,
+      0.99999,
+      0.0,
+      0.004411
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "5c0ca5e00000000e",
+     "prefab": "prefabs/outpost/fence_tin.prefab",
+     "position": [
+      -19.5,
+      8.0,
+      -13.464
+     ],
+     "rotation": [
+      0.0,
+      0.999933,
+      0.0,
+      0.011593
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "5c0ca5e00000000f",
+     "prefab": "prefabs/outpost/fence_tin.prefab",
+     "position": [
+      -16.5,
+      8.0,
+      -13.631
+     ],
+     "rotation": [
+      0.0,
+      0.999928,
+      0.0,
+      -0.011998
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "5c0ca5e000000010",
+     "prefab": "prefabs/outpost/fence_tin.prefab",
+     "position": [
+      -10.5,
+      8.0,
+      -13.276
+     ],
+     "rotation": [
+      0.0,
+      0.99998,
+      0.0,
+      0.006286
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "5c0ca5e000000011",
+     "prefab": "prefabs/outpost/fence_tin.prefab",
+     "position": [
+      -7.5,
+      8.0,
+      -13.2
+     ],
+     "rotation": [
+      0.0,
+      0.999891,
+      0.0,
+      0.014793
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "5c0ca5e000000012",
+     "prefab": "prefabs/outpost/fence_tin.prefab",
+     "position": [
+      -4.5,
+      8.0,
+      -13.575
+     ],
+     "rotation": [
+      0.0,
+      0.999685,
+      0.0,
+      -0.025108
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "5c0ca5e000000013",
+     "prefab": "prefabs/outpost/fence_tin.prefab",
+     "position": [
+      -1.5,
+      8.0,
+      -13.555
+     ],
+     "rotation": [
+      0.0,
+      0.999999,
+      0.0,
+      0.001627
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "5c0ca5e000000014",
+     "prefab": "prefabs/outpost/fence_tin.prefab",
+     "position": [
+      1.5,
+      8.0,
+      -13.185
+     ],
+     "rotation": [
+      0.0,
+      0.999984,
+      0.0,
+      -0.005691
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "5c0ca5e000000015",
+     "prefab": "prefabs/outpost/fence_tin.prefab",
+     "position": [
+      4.5,
+      8.0,
+      -13.301
+     ],
+     "rotation": [
+      0.0,
+      0.999803,
+      0.0,
+      -0.019855
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "5c0ca5e000000016",
+     "prefab": "prefabs/outpost/fence_tin.prefab",
+     "position": [
+      7.5,
+      8.0,
+      -13.64
+     ],
+     "rotation": [
+      0.0,
+      0.999916,
+      0.0,
+      0.012983
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "5c0ca5e000000017",
+     "prefab": "prefabs/outpost/fence_tin.prefab",
+     "position": [
+      10.5,
+      8.0,
+      -13.437
+     ],
+     "rotation": [
+      0.0,
+      0.999993,
+      0.0,
+      0.00381
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "5c0ca5e000000018",
+     "prefab": "prefabs/outpost/fence_reed.prefab",
+     "position": [
+      13.6,
+      8.0,
+      -13.2
+     ],
+     "rotation": [
+      0.0,
+      1.0,
+      0.0,
+      0.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "5c0ca5e000000019",
+     "prefab": "prefabs/outpost/fence_reed.prefab",
+     "position": [
+      16.6,
+      8.0,
+      -13.2
+     ],
+     "rotation": [
+      0.0,
+      1.0,
+      0.0,
+      0.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "5c0ca5e00000001a",
+     "prefab": "prefabs/outpost/sandbag_wall.prefab",
+     "position": [
+      26.0,
+      8.0,
+      5.2
+     ],
+     "rotation": [
+      0.0,
+      0.642788,
+      0.0,
+      0.766044
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "5c0ca5e00000001b",
+     "prefab": "prefabs/outpost/sandbag_low.prefab",
+     "position": [
+      27.2,
+      8.0,
+      12.6
+     ],
+     "rotation": [
+      0.0,
+      0.737277,
+      0.0,
+      0.67559
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "5c0ca5e00000001c",
+     "prefab": "prefabs/outpost/sandbag_corner.prefab",
+     "position": [
+      -27.0,
+      8.0,
+      5.0
+     ],
+     "rotation": [
+      0.0,
+      0.984808,
+      0.0,
+      -0.173648
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "5c0ca5e00000001d",
+     "prefab": "prefabs/outpost/tyre_stack.prefab",
+     "position": [
+      9.6,
+      8.0,
+      4.6
+     ],
+     "rotation": [
+      0.0,
+      0.258819,
+      0.0,
+      0.965926
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "5c0ca5e00000001e",
+     "prefab": "prefabs/outpost/crate_stack.prefab",
+     "position": [
+      -21.6,
+      8.0,
+      2.6
+     ],
+     "rotation": [
+      0.0,
+      0.130526,
+      0.0,
+      0.991445
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    }
+   ]
+  },
+  {
+   "id": "5c0ca5e000000090",
+   "type": "GameObject",
+   "name": "Dressing",
+   "active": true,
+   "position": [
+    0,
+    0,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "children": [
+    {
+     "id": "5c0ca5e00000001f",
+     "prefab": "prefabs/showcase/Barrel_01.prefab",
+     "position": [
+      7.3,
+      8.0,
+      -0.6
+     ],
+     "rotation": [
+      0.0,
+      0.173648,
+      0.0,
+      0.984808
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e000000020",
+     "prefab": "prefabs/showcase/Barrel_02.prefab",
+     "position": [
+      8.05,
+      8.0,
+      -0.75
+     ],
+     "rotation": [
+      0.0,
+      0.939693,
+      0.0,
+      0.34202
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e000000021",
+     "prefab": "prefabs/showcase/barrel_03.prefab",
+     "position": [
+      7.65,
+      8.0,
+      0.05
+     ],
+     "rotation": [
+      0.0,
+      0.819152,
+      0.0,
+      -0.573576
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e000000022",
+     "prefab": "prefabs/showcase/Barrel_01.prefab",
+     "position": [
+      8.9,
+      8.0,
+      0.3
+     ],
+     "rotation": [
+      0.0,
+      0.608761,
+      0.0,
+      0.793353
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e000000023",
+     "prefab": "prefabs/showcase/metal_jerrycan.prefab",
+     "position": [
+      6.5,
+      8.0,
+      0.55
+     ],
+     "rotation": [
+      0.0,
+      0.258819,
+      0.0,
+      0.965926
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e000000024",
+     "prefab": "prefabs/showcase/metal_jerrycan.prefab",
+     "position": [
+      6.15,
+      8.0,
+      0.75
+     ],
+     "rotation": [
+      0.0,
+      0.461749,
+      0.0,
+      0.887011
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e000000025",
+     "prefab": "prefabs/showcase/plastic_jerrycan.prefab",
+     "position": [
+      6.75,
+      8.0,
+      1.0
+     ],
+     "rotation": [
+      0.0,
+      0.984808,
+      0.0,
+      -0.173648
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e000000026",
+     "prefab": "prefabs/showcase/portable_generator.prefab",
+     "position": [
+      0.9,
+      8.0,
+      -1.1
+     ],
+     "rotation": [
+      0.0,
+      0.999048,
+      0.0,
+      -0.043619
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e000000027",
+     "prefab": "prefabs/showcase/propane_tank.prefab",
+     "position": [
+      0.05,
+      8.0,
+      -1.35
+     ],
+     "rotation": [
+      0.0,
+      0.34202,
+      0.0,
+      0.939693
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e000000028",
+     "prefab": "prefabs/showcase/small_lpg_tank.prefab",
+     "position": [
+      -0.45,
+      8.0,
+      -1.2
+     ],
+     "rotation": [
+      0.0,
+      0.906308,
+      0.0,
+      0.422618
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e000000029",
+     "prefab": "prefabs/showcase/old_military_compressor.prefab",
+     "position": [
+      10.4,
+      8.0,
+      -1.5
+     ],
+     "rotation": [
+      0.0,
+      0.766044,
+      0.0,
+      0.642788
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e00000002a",
+     "prefab": "prefabs/showcase/hand_truck.prefab",
+     "position": [
+      9.9,
+      8.0,
+      1.6
+     ],
+     "rotation": [
+      0.0,
+      0.953717,
+      0.0,
+      -0.300706
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e00000002b",
+     "prefab": "prefabs/showcase/old_tyre.prefab",
+     "position": [
+      2.3,
+      8.08,
+      1.9
+     ],
+     "rotation": [
+      0.707107,
+      0.0,
+      0.0,
+      0.707107
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e00000002c",
+     "prefab": "prefabs/showcase/old_tyre.prefab",
+     "position": [
+      2.45,
+      8.24,
+      1.95
+     ],
+     "rotation": [
+      0.664463,
+      0.241845,
+      -0.241845,
+      0.664463
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e00000002d",
+     "prefab": "prefabs/showcase/old_tyre.prefab",
+     "position": [
+      1.55,
+      8.08,
+      2.7
+     ],
+     "rotation": [
+      0.579228,
+      0.40558,
+      -0.40558,
+      0.579228
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e00000002e",
+     "prefab": "prefabs/showcase/rusted_wheel_rim_01.prefab",
+     "position": [
+      3.2,
+      8.075,
+      2.6
+     ],
+     "rotation": [
+      0.701057,
+      0.092296,
+      -0.092296,
+      0.701057
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e00000002f",
+     "prefab": "prefabs/showcase/wooden_crate_02.prefab",
+     "position": [
+      5.6,
+      8.0,
+      2.4
+     ],
+     "rotation": [
+      0.0,
+      0.104528,
+      0.0,
+      0.994522
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e000000030",
+     "prefab": "prefabs/showcase/wooden_crate_01.prefab",
+     "position": [
+      5.55,
+      8.46,
+      2.35
+     ],
+     "rotation": [
+      0.0,
+      0.258819,
+      0.0,
+      0.965926
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e000000031",
+     "prefab": "prefabs/showcase/oil_tin.prefab",
+     "position": [
+      5.9,
+      8.46,
+      2.5
+     ],
+     "rotation": [
+      0.0,
+      0.642788,
+      0.0,
+      0.766044
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e000000032",
+     "prefab": "prefabs/showcase/cardboard_box_01.prefab",
+     "position": [
+      6.6,
+      8.0,
+      3.0
+     ],
+     "rotation": [
+      0.0,
+      0.21644,
+      0.0,
+      0.976296
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e000000033",
+     "prefab": "prefabs/showcase/steel_frame_shelves_01.prefab",
+     "position": [
+      5.6,
+      8.0,
+      -5.75
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e000000034",
+     "prefab": "prefabs/showcase/metal_tool_chest.prefab",
+     "position": [
+      2.6,
+      8.0,
+      -5.55
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e000000035",
+     "prefab": "prefabs/showcase/metal_toolbox.prefab",
+     "position": [
+      3.6,
+      8.0,
+      -5.5
+     ],
+     "rotation": [
+      0.0,
+      0.173648,
+      0.0,
+      0.984808
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e000000036",
+     "prefab": "prefabs/showcase/wooden_stool_01.prefab",
+     "position": [
+      3.4,
+      8.0,
+      -4.3
+     ],
+     "rotation": [
+      0.0,
+      0.422618,
+      0.0,
+      0.906308
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e000000037",
+     "prefab": "prefabs/showcase/plastic_crate_03.prefab",
+     "position": [
+      5.9,
+      8.0,
+      -3.2
+     ],
+     "rotation": [
+      0.0,
+      0.642788,
+      0.0,
+      0.766044
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e000000038",
+     "prefab": "prefabs/showcase/plastic_crate_03.prefab",
+     "position": [
+      5.85,
+      8.27,
+      -3.25
+     ],
+     "rotation": [
+      0.0,
+      0.766044,
+      0.0,
+      0.642788
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e000000039",
+     "prefab": "prefabs/showcase/wooden_ladder.prefab",
+     "position": [
+      2.2,
+      8.0,
+      -3.0
+     ],
+     "rotation": [
+      0.0,
+      0.707107,
+      0.0,
+      0.707107
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e00000003a",
+     "prefab": "prefabs/showcase/caged_hanging_light.prefab",
+     "position": [
+      4.0,
+      9.55,
+      -4.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e00000003b",
+     "prefab": "prefabs/showcase/security_light.prefab",
+     "position": [
+      4.0,
+      10.35,
+      -1.72
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e00000003c",
+     "prefab": "prefabs/showcase/WoodenTable_03.prefab",
+     "position": [
+      -3.0,
+      8.0,
+      3.6
+     ],
+     "rotation": [
+      0.0,
+      0.034899,
+      0.0,
+      0.999391
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e00000003d",
+     "prefab": "prefabs/showcase/plastic_monobloc_chair_01.prefab",
+     "position": [
+      -3.2,
+      8.0,
+      2.75
+     ],
+     "rotation": [
+      0.0,
+      0.996195,
+      0.0,
+      -0.087156
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e00000003e",
+     "prefab": "prefabs/showcase/plastic_monobloc_chair_01.prefab",
+     "position": [
+      -2.5,
+      8.0,
+      4.5
+     ],
+     "rotation": [
+      0.0,
+      0.173648,
+      0.0,
+      0.984808
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e00000003f",
+     "prefab": "prefabs/showcase/plastic_monobloc_chair_01.prefab",
+     "position": [
+      -4.3,
+      8.0,
+      3.8
+     ],
+     "rotation": [
+      0.0,
+      0.766044,
+      0.0,
+      0.642788
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e000000040",
+     "prefab": "prefabs/showcase/ammo_box.prefab",
+     "position": [
+      -3.3,
+      8.83,
+      3.55
+     ],
+     "rotation": [
+      0.0,
+      0.34202,
+      0.0,
+      0.939693
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e000000041",
+     "prefab": "prefabs/showcase/oil_tin.prefab",
+     "position": [
+      -2.65,
+      8.83,
+      3.7
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e000000042",
+     "prefab": "prefabs/showcase/barrel_stove.prefab",
+     "position": [
+      -0.4,
+      8.0,
+      5.6
+     ],
+     "rotation": [
+      0.0,
+      0.984808,
+      0.0,
+      -0.173648
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e000000043",
+     "prefab": "prefabs/showcase/wooden_bucket_01.prefab",
+     "position": [
+      -1.2,
+      8.0,
+      5.1
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e000000044",
+     "prefab": "prefabs/showcase/old_military_crate_a.prefab",
+     "position": [
+      -12.3,
+      8.0,
+      -2.6
+     ],
+     "rotation": [
+      0.0,
+      0.069756,
+      0.0,
+      0.997564
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e000000045",
+     "prefab": "prefabs/showcase/wooden_military_crate.prefab",
+     "position": [
+      -11.4,
+      8.0,
+      -1.6
+     ],
+     "rotation": [
+      0.0,
+      0.766044,
+      0.0,
+      0.642788
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e000000046",
+     "prefab": "prefabs/showcase/wooden_crate_01.prefab",
+     "position": [
+      -6.3,
+      8.0,
+      -2.9
+     ],
+     "rotation": [
+      0.0,
+      0.766044,
+      0.0,
+      0.642788
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e000000047",
+     "prefab": "prefabs/showcase/industrial_pastic_container.prefab",
+     "position": [
+      -14.6,
+      8.0,
+      -8.0
+     ],
+     "rotation": [
+      0.0,
+      0.258819,
+      0.0,
+      0.965926
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e000000048",
+     "prefab": "prefabs/showcase/wooden_bucket_01.prefab",
+     "position": [
+      -16.6,
+      8.0,
+      -8.3
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e000000049",
+     "prefab": "prefabs/showcase/plastic_jerrycan.prefab",
+     "position": [
+      -14.2,
+      8.0,
+      -8.6
+     ],
+     "rotation": [
+      0.0,
+      0.5,
+      0.0,
+      0.866025
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e00000004a",
+     "prefab": "prefabs/showcase/utility_box_01.prefab",
+     "position": [
+      -2.0,
+      8.0,
+      5.15
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e00000004b",
+     "prefab": "prefabs/showcase/covered_car.prefab",
+     "position": [
+      12.6,
+      8.0,
+      -6.4
+     ],
+     "rotation": [
+      0.0,
+      0.069756,
+      0.0,
+      0.997564
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e00000004c",
+     "prefab": "prefabs/showcase/cardboard_box_01.prefab",
+     "position": [
+      15.2,
+      8.0,
+      1.6
+     ],
+     "rotation": [
+      0.0,
+      0.5,
+      0.0,
+      0.866025
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e00000004d",
+     "prefab": "prefabs/showcase/Barrel_02.prefab",
+     "position": [
+      17.3,
+      8.0,
+      2.2
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e00000004e",
+     "prefab": "prefabs/showcase/concrete_road_barrier.prefab",
+     "position": [
+      25.4,
+      8.0,
+      6.4
+     ],
+     "rotation": [
+      0.0,
+      0.669131,
+      0.0,
+      0.743145
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e00000004f",
+     "prefab": "prefabs/showcase/concrete_road_barrier.prefab",
+     "position": [
+      26.6,
+      8.0,
+      11.6
+     ],
+     "rotation": [
+      0.0,
+      0.748956,
+      0.0,
+      0.66262
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e000000050",
+     "prefab": "prefabs/showcase/concrete_road_barrier.prefab",
+     "position": [
+      -27.6,
+      8.0,
+      11.9
+     ],
+     "rotation": [
+      0.0,
+      0.694658,
+      0.0,
+      0.71934
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e000000051",
+     "prefab": "prefabs/showcase/concrete_road_barrier.prefab",
+     "position": [
+      -28.6,
+      8.0,
+      6.2
+     ],
+     "rotation": [
+      0.0,
+      0.760406,
+      0.0,
+      0.649448
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e000000052",
+     "prefab": "prefabs/showcase/acacia_b.prefab",
+     "position": [
+      -7.4,
+      8.0,
+      7.4
+     ],
+     "rotation": [
+      0.0,
+      0.34202,
+      0.0,
+      0.939693
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e000000053",
+     "prefab": "prefabs/showcase/acacia_c.prefab",
+     "position": [
+      21.5,
+      8.0,
+      -9.5
+     ],
+     "rotation": [
+      0.0,
+      0.984808,
+      0.0,
+      -0.173648
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e000000054",
+     "prefab": "prefabs/showcase/acacia_a.prefab",
+     "position": [
+      -27.0,
+      8.0,
+      -8.0
+     ],
+     "rotation": [
+      0.0,
+      0.996195,
+      0.0,
+      0.087156
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e000000055",
+     "prefab": "prefabs/showcase/acacia_a.prefab",
+     "position": [
+      9.0,
+      8.0,
+      19.5
+     ],
+     "rotation": [
+      0.0,
+      0.642788,
+      0.0,
+      0.766044
+     ],
+     "scale": [
+      0.9,
+      0.9,
+      0.9
+     ]
+    },
+    {
+     "id": "5c0ca5e000000056",
+     "prefab": "prefabs/showcase/namaqualand_boulder_04.prefab",
+     "position": [
+      12.8,
+      7.88,
+      6.0
+     ],
+     "rotation": [
+      0.0,
+      0.573576,
+      0.0,
+      0.819152
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e000000057",
+     "prefab": "prefabs/showcase/namaqualand_boulder_05.prefab",
+     "position": [
+      11.2,
+      7.97,
+      6.9
+     ],
+     "rotation": [
+      0.0,
+      0.984808,
+      0.0,
+      -0.173648
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e000000058",
+     "prefab": "prefabs/showcase/namaqualand_boulder_06.prefab",
+     "position": [
+      13.9,
+      7.96,
+      7.3
+     ],
+     "rotation": [
+      0.0,
+      0.087156,
+      0.0,
+      0.996195
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e000000059",
+     "prefab": "prefabs/showcase/namaqualand_boulder_03.prefab",
+     "position": [
+      -27.5,
+      7.8,
+      -9.5
+     ],
+     "rotation": [
+      0.0,
+      0.866025,
+      0.0,
+      0.5
+     ],
+     "scale": [
+      1.4,
+      1.4,
+      1.4
+     ]
+    },
+    {
+     "id": "5c0ca5e00000005a",
+     "prefab": "prefabs/showcase/namaqualand_boulder_02.prefab",
+     "position": [
+      20.5,
+      7.9,
+      15.0
+     ],
+     "rotation": [
+      0.0,
+      0.258819,
+      0.0,
+      0.965926
+     ],
+     "scale": [
+      1.3,
+      1.3,
+      1.3
+     ]
+    },
+    {
+     "id": "5c0ca5e00000005b",
+     "prefab": "prefabs/showcase/namaqualand_boulder_04.prefab",
+     "position": [
+      -12.5,
+      7.8,
+      16.5
+     ],
+     "rotation": [
+      0.0,
+      0.819152,
+      0.0,
+      -0.573576
+     ],
+     "scale": [
+      1.5,
+      1.5,
+      1.5
+     ]
+    },
+    {
+     "id": "5c0ca5e00000005c",
+     "prefab": "prefabs/showcase/namaqualand_boulder_05.prefab",
+     "position": [
+      -11.0,
+      7.95,
+      14.8
+     ],
+     "rotation": [
+      0.0,
+      0.707107,
+      0.0,
+      0.707107
+     ],
+     "scale": [
+      1.3,
+      1.3,
+      1.3
+     ]
+    },
+    {
+     "id": "5c0ca5e00000005d",
+     "prefab": "prefabs/showcase/namaqualand_boulders_01_b.prefab",
+     "position": [
+      3.0,
+      8.0,
+      6.6
+     ],
+     "rotation": [
+      0.0,
+      0.937136,
+      0.0,
+      -0.348965
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e00000005e",
+     "prefab": "prefabs/showcase/namaqualand_boulders_01_b.prefab",
+     "position": [
+      -8.4,
+      8.0,
+      -2.4
+     ],
+     "rotation": [
+      0.0,
+      0.92556,
+      0.0,
+      -0.378602
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e00000005f",
+     "prefab": "prefabs/showcase/namaqualand_rocks_01_c.prefab",
+     "position": [
+      8.2,
+      8.0,
+      6.5
+     ],
+     "rotation": [
+      0.0,
+      0.826599,
+      0.0,
+      -0.562791
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e000000060",
+     "prefab": "prefabs/showcase/namaqualand_rocks_01_a.prefab",
+     "position": [
+      -17.4,
+      8.0,
+      4.2
+     ],
+     "rotation": [
+      0.0,
+      0.348819,
+      0.0,
+      -0.93719
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e000000061",
+     "prefab": "prefabs/showcase/namaqualand_stones_01_c.prefab",
+     "position": [
+      0.9,
+      8.0,
+      3.9
+     ],
+     "rotation": [
+      0.0,
+      0.684225,
+      0.0,
+      -0.729271
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e000000062",
+     "prefab": "prefabs/showcase/namaqualand_stones_01_c.prefab",
+     "position": [
+      10.6,
+      8.0,
+      2.9
+     ],
+     "rotation": [
+      0.0,
+      0.999015,
+      0.0,
+      0.044379
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e000000063",
+     "prefab": "prefabs/showcase/namaqualand_stones_01_a.prefab",
+     "position": [
+      -9.9,
+      8.0,
+      1.2
+     ],
+     "rotation": [
+      0.0,
+      0.349907,
+      0.0,
+      -0.936785
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e000000064",
+     "prefab": "prefabs/showcase/namaqualand_cliff_02.prefab",
+     "position": [
+      -6.0,
+      7.4,
+      -33.0
+     ],
+     "rotation": [
+      0.0,
+      0.069756,
+      0.0,
+      0.997564
+     ],
+     "scale": [
+      1.7,
+      1.7,
+      1.7
+     ]
+    },
+    {
+     "id": "5c0ca5e000000065",
+     "prefab": "prefabs/showcase/namaqualand_cliff_02.prefab",
+     "position": [
+      27.0,
+      7.2,
+      -30.0
+     ],
+     "rotation": [
+      0.0,
+      0.976296,
+      0.0,
+      -0.21644
+     ],
+     "scale": [
+      1.5,
+      1.5,
+      1.5
+     ]
+    },
+    {
+     "id": "5c0ca5e000000066",
+     "prefab": "prefabs/showcase/namaqualand_cliff_01.prefab",
+     "position": [
+      -36.0,
+      7.4,
+      -22.0
+     ],
+     "rotation": [
+      0.0,
+      0.5,
+      0.0,
+      0.866025
+     ],
+     "scale": [
+      1.9,
+      1.9,
+      1.9
+     ]
+    },
+    {
+     "id": "5c0ca5e000000067",
+     "prefab": "prefabs/showcase/namaqualand_cliff_01.prefab",
+     "position": [
+      41.0,
+      7.5,
+      -13.0
+     ],
+     "rotation": [
+      0.0,
+      0.819152,
+      0.0,
+      -0.573576
+     ],
+     "scale": [
+      1.6,
+      1.6,
+      1.6
+     ]
+    },
+    {
+     "id": "5c0ca5e000000068",
+     "prefab": "prefabs/showcase/leipoldtia_schultzei_small.prefab",
+     "position": [
+      -13.6,
+      8.0,
+      -3.4
+     ],
+     "rotation": [
+      0.0,
+      0.493108,
+      0.0,
+      0.869968
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e000000069",
+     "prefab": "prefabs/showcase/leipoldtia_schultzei_large.prefab",
+     "position": [
+      7.6,
+      8.0,
+      -7.0
+     ],
+     "rotation": [
+      0.0,
+      0.84095,
+      0.0,
+      0.541113
+     ],
+     "scale": [
+      1.2,
+      1.2,
+      1.2
+     ]
+    },
+    {
+     "id": "5c0ca5e00000006a",
+     "prefab": "prefabs/showcase/cheiridopsis_succulent_a.prefab",
+     "position": [
+      -22.4,
+      8.0,
+      0.9
+     ],
+     "rotation": [
+      0.0,
+      0.63181,
+      0.0,
+      0.775124
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e00000006b",
+     "prefab": "prefabs/showcase/wild_rooibos_bush_a.prefab",
+     "position": [
+      1.2,
+      8.0,
+      -7.0
+     ],
+     "rotation": [
+      0.0,
+      0.887652,
+      0.0,
+      -0.460515
+     ],
+     "scale": [
+      1.1,
+      1.1,
+      1.1
+     ]
+    },
+    {
+     "id": "5c0ca5e00000006c",
+     "prefab": "prefabs/showcase/wild_rooibos_bush_c.prefab",
+     "position": [
+      -5.4,
+      8.0,
+      -8.6
+     ],
+     "rotation": [
+      0.0,
+      0.986924,
+      0.0,
+      -0.161184
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e00000006d",
+     "prefab": "prefabs/showcase/cheiridopsis_succulent_a.prefab",
+     "position": [
+      17.6,
+      8.0,
+      4.6
+     ],
+     "rotation": [
+      0.0,
+      0.966494,
+      0.0,
+      -0.256689
+     ],
+     "scale": [
+      0.9,
+      0.9,
+      0.9
+     ]
+    },
+    {
+     "id": "5c0ca5e00000006e",
+     "prefab": "prefabs/showcase/didelta_spinosa_small.prefab",
+     "position": [
+      -31.0,
+      8.0,
+      -3.0
+     ],
+     "rotation": [
+      0.0,
+      0.999745,
+      0.0,
+      -0.022578
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e00000006f",
+     "prefab": "prefabs/showcase/didelta_spinosa_medium.prefab",
+     "position": [
+      31.0,
+      8.0,
+      -5.0
+     ],
+     "rotation": [
+      0.0,
+      0.96961,
+      0.0,
+      0.244654
+     ],
+     "scale": [
+      0.9,
+      0.9,
+      0.9
+     ]
+    },
+    {
+     "id": "5c0ca5e000000070",
+     "prefab": "prefabs/showcase/searsia_lucida_d.prefab",
+     "position": [
+      -20.0,
+      8.0,
+      -19.0
+     ],
+     "rotation": [
+      0.0,
+      0.96519,
+      0.0,
+      -0.261549
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e000000071",
+     "prefab": "prefabs/showcase/searsia_lucida_d.prefab",
+     "position": [
+      33.0,
+      8.0,
+      17.0
+     ],
+     "rotation": [
+      0.0,
+      0.709128,
+      0.0,
+      -0.70508
+     ],
+     "scale": [
+      1.1,
+      1.1,
+      1.1
+     ]
+    },
+    {
+     "id": "5c0ca5e000000072",
+     "prefab": "prefabs/showcase/wild_rooibos_bush_a.prefab",
+     "position": [
+      14.0,
+      8.0,
+      -11.6
+     ],
+     "rotation": [
+      0.0,
+      0.412025,
+      0.0,
+      0.911173
+     ],
+     "scale": [
+      1.2,
+      1.2,
+      1.2
+     ]
+    },
+    {
+     "id": "5c0ca5e000000073",
+     "prefab": "prefabs/showcase/flower_gazania_g.prefab",
+     "position": [
+      -7.6,
+      8.0,
+      7.4
+     ],
+     "rotation": [
+      0.0,
+      0.997554,
+      0.0,
+      -0.069896
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e000000074",
+     "prefab": "prefabs/showcase/flower_gazania_a.prefab",
+     "position": [
+      4.6,
+      8.0,
+      6.9
+     ],
+     "rotation": [
+      0.0,
+      0.987782,
+      0.0,
+      0.15584
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "5c0ca5e000000075",
+     "prefab": "prefabs/showcase/leipoldtia_schultzei_large.prefab",
+     "position": [
+      -24.2,
+      8.0,
+      4.6
+     ],
+     "rotation": [
+      0.0,
+      0.495236,
+      0.0,
+      0.868759
+     ],
+     "scale": [
+      1.1,
+      1.1,
+      1.1
+     ]
+    }
+   ]
+  },
+  {
+   "id": "5c0ca5e000000091",
+   "type": "GameObject",
+   "name": "Lamps",
+   "active": true,
+   "position": [
+    0,
+    0,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "children": [
+    {
+     "id": "5c0ca5e000000076",
+     "type": "GameObject",
+     "name": "Stove fire",
+     "active": true,
+     "position": [
+      -0.4,
+      8.75,
+      5.6
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "components": [
+      {
+       "type": "PointLight",
+       "enabled": true,
+       "fields": {
+        "color": [
+         1.0,
+         0.52,
+         0.2
+        ],
+        "intensity": 9.0,
+        "range": 7.0,
+        "castShadows": true,
+        "sourceRadius": 0.15
+       }
+      }
+     ]
+    },
+    {
+     "id": "5c0ca5e000000077",
+     "type": "GameObject",
+     "name": "Workshop lamp",
+     "active": true,
+     "position": [
+      4.0,
+      10.0,
+      -4.0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "components": [
+      {
+       "type": "PointLight",
+       "enabled": true,
+       "fields": {
+        "color": [
+         1.0,
+         0.78,
+         0.5
+        ],
+        "intensity": 7.0,
+        "range": 6.5,
+        "castShadows": true,
+        "sourceRadius": 0.06
+       }
+      }
+     ]
+    },
+    {
+     "id": "5c0ca5e000000078",
+     "type": "GameObject",
+     "name": "Yard lamp",
+     "active": true,
+     "position": [
+      4.0,
+      10.3,
+      -1.55
+     ],
+     "rotation": [
+      -0.515038,
+      0.0,
+      0.0,
+      0.857167
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "components": [
+      {
+       "type": "SpotLight",
+       "enabled": true,
+       "fields": {
+        "color": [
+         1.0,
+         0.86,
+         0.66
+        ],
+        "intensity": 30.0,
+        "range": 12.0,
+        "innerAngle": 24.0,
+        "outerAngle": 44.0,
+        "castShadows": true
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "5c0ca5e000000092",
+   "type": "PlayerStart",
+   "name": "PlayerStart",
+   "active": true,
+   "position": [
+    -11.0,
+    8.0,
+    13.0
+   ],
+   "rotation": [
+    0.0,
+    -0.406737,
+    0.0,
+    0.913545
+   ],
+   "scale": [
+    1,
+    1,
+    1
+   ]
+  }
+ ]
+}

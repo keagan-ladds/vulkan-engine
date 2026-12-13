@@ -315,6 +315,8 @@ uint32_t SceneGatherer::gatherLights(Scene& scene, const Inputs& in, FrameData& 
         }
     }
 
+    shadows.buildSkyView(frame, m_sceneTop);
+
     // --- Point lights ---------------------------------------------------------
     std::vector<PointCandidate>& points = m_pointScratch;
     points.clear();

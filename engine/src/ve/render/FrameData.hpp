@@ -62,6 +62,7 @@ struct ShadowView {
     uint32_t layer = 0;      ///< layer in DirShadowMap or PointShadowMap
     uint32_t lightIndex = 0; ///< index into LightBuffer::directional / point
     bool point = false;  ///< A point-light cube face (else a directional cascade).
+    bool sky = false;    ///< The top-down sky visibility map (drawn like a cascade: every mesh, no grass).
     glm::vec3 lightPosition{0.0f}; ///< point lights: for range culling
     float range = 0.0f;  ///< Point lights: their range (m).
     uint32_t cullView = 0xFFFFFFFFu; ///< GPU instance cull view (directional only), set by InstanceSystem

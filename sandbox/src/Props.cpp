@@ -13,8 +13,14 @@
 #include <ve/scene/Components.hpp>
 #include <ve/scene/Reflection.hpp>
 #include <ve/scene/Scene.hpp>
+#include <vfx/Atmosphere.hpp>
+#include <vfx/Bloom.hpp>
+#include <vfx/ColorGrading.hpp>
+#include <vfx/DepthOfField.hpp>
 #include <vfx/Fire.hpp>
 #include <vfx/Particles.hpp>
+#include <vfx/ScreenSpaceGI.hpp>
+#include <vfx/VolumetricFog.hpp>
 
 #include <glm/gtc/constants.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -93,6 +99,59 @@ VE_REGISTER_TYPE(Torch, "Torch")
 VE_REGISTER_TYPE(Sunstone, "Sunstone") { t.category("Savanna"); }
 VE_REGISTER_TYPE(ReedScreen, "ReedScreen") { t.category("Savanna"); }
 VE_REGISTER_TYPE(PlayerStart, "PlayerStart") { t.category("Savanna"); }
+VE_REGISTER_TYPE(SceneLook, "SceneLook")
+{
+    t.category("Savanna");
+    t.field("gameProps", &SceneLook::gameProps).tooltip("the camp lantern and loose stones / sticks");
+    t.field("hud", &SceneLook::hud);
+    t.field("fogDensity", &SceneLook::fogDensity).range(0.0f, 0.1f).speed(0.0002f);
+    t.field("fogHeightFalloff", &SceneLook::fogHeightFalloff).range(0.0f, 1.0f).speed(0.002f);
+    t.field("fogBaseHeight", &SceneLook::fogBaseHeight);
+    t.field("sunShafts", &SceneLook::sunShafts).range(0.0f, 4.0f).speed(0.01f);
+    t.field("clouds", &SceneLook::clouds);
+    t.field("haze", &SceneLook::haze).range(0.0f, 10.0f).speed(0.02f);
+    t.field("bloom", &SceneLook::bloom).range(0.0f, 1.0f).speed(0.002f);
+    t.field("grading", &SceneLook::grading);
+    t.field("tonemapper", &SceneLook::tonemapper).range(0, 5).tooltip("0 ACES fitted, 1 ACES Hill, 2 AgX, 3 filmic, 4 Reinhard, 5 Khronos neutral");
+    t.field("exposureEV", &SceneLook::exposureEV).range(-5.0f, 5.0f).speed(0.02f);
+    t.field("contrast", &SceneLook::contrast).range(0.5f, 2.0f).speed(0.005f);
+    t.field("saturation", &SceneLook::saturation).range(0.0f, 2.0f).speed(0.005f);
+    t.field("vibrance", &SceneLook::vibrance).range(-1.0f, 1.0f).speed(0.005f);
+    t.field("temperature", &SceneLook::temperature).range(-100.0f, 100.0f);
+    t.field("depthOfField", &SceneLook::depthOfField);
+    t.field("aperture", &SceneLook::aperture).range(0.0f, 16.0f).speed(0.02f);
+    t.field("giIntensity", &SceneLook::giIntensity).range(0.0f, 4.0f).speed(0.01f);
+}
+
+void SceneLook::apply(ve::Renderer& renderer) const
+{
+    ve::RenderGraph& g = renderer.graph();
+    if (auto* fog = g.findPass<vfx::VolumetricFogPass>()) {
+        fog->density = fogDensity;
+        fog->heightFalloff = fogHeightFalloff;
+        fog->baseHeight = fogBaseHeight;
+        fog->sunShafts = sunShafts;
+    }
+    if (auto* sky = g.findPass<vfx::AtmospherePass>()) {
+        sky->haze = haze;
+        sky->clouds = clouds;
+    }
+    if (auto* b = g.findPass<vfx::BloomPass>()) b->intensity = bloom;
+    if (auto* grade = g.findPass<vfx::ColorGradingPass>()) {
+        grade->enabled = grading;
+        grade->settings.tonemapper = static_cast<vfx::ColorGradingSettings::Tonemapper>(std::clamp(tonemapper, 0, 5));
+        grade->settings.exposureEV = exposureEV;
+        grade->settings.contrast = contrast;
+        grade->settings.saturation = saturation;
+        grade->settings.vibrance = vibrance;
+        grade->settings.temperature = temperature;
+    }
+    if (auto* dof = g.findPass<vfx::DepthOfFieldPass>()) {
+        dof->enabled = depthOfField;
+        dof->aperture = aperture;
+    }
+    if (auto* gi = g.findPass<vfx::ScreenSpaceGIPass>()) gi->intensity = giIntensity;
+}
 
 const std::vector<ve::ObjectRef<Campfire>>& Campfire::all() { return campfireIds(); }
 

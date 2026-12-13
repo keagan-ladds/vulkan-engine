@@ -120,7 +120,7 @@ void Hud::drawControls()
 
 void Hud::update(float dt)
 {
-    if (m_canvas) m_canvas->visible = m_wanted && !vfx::PhotoMode::anyActive(); // a clean view for photos
+    if (m_canvas) m_canvas->visible = m_wanted && !suppressed && !vfx::PhotoMode::anyActive(); // a clean view for photos
     // SAVANNA_CONTROLS=1: open the controls window (screenshots).
     static const bool s_controlsShot = ve::env::flag("SAVANNA_CONTROLS");
     if (s_controlsShot && !m_showControls && !m_controlsShotDone) {

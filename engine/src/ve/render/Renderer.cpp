@@ -276,12 +276,13 @@ void Renderer::createShadowMaps()
     m_settings.maxShadowedDirectionalLights = std::min(m_settings.maxShadowedDirectionalLights, kMaxDirectionalLights);
     m_settings.cascadeCount = std::clamp(m_settings.cascadeCount, 1u, kMaxCascades);
     const uint32_t dirViews = kMaxDirectionalLights * kMaxCascades;
-    m_settings.maxShadowedPointLights = std::min(m_settings.maxShadowedPointLights, (kMaxShadowViews - dirViews) / 6);
+    m_settings.maxShadowedPointLights = std::min(m_settings.maxShadowedPointLights, (kMaxShadowViews - dirViews - 1) / 6); // (- 1: kSkyVisibilityView)
 
     GraphTextureDesc dir;
     dir.format = kShadowFormat;
     dir.width = dir.height = m_settings.directionalShadowResolution;
-    dir.layers = std::max(1u, m_settings.maxShadowedDirectionalLights * m_settings.cascadeCount);
+    // (+ 1: the sky visibility map, ShadowSetup::buildSkyView)
+    dir.layers = m_settings.maxShadowedDirectionalLights * m_settings.cascadeCount + 1;
     dir.viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY;
     dir.perLayerViews = true;
 

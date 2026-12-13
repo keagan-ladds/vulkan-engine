@@ -1,0 +1,50 @@
+{
+  "dry_grass": {
+    "source": "https://polyhaven.com/a/grass_ground",
+    "license": "CC0",
+    "metres": [
+      2.51,
+      2.51
+    ]
+  },
+  "laterite": {
+    "source": "https://polyhaven.com/a/red_laterite_soil_stones",
+    "license": "CC0",
+    "metres": [
+      2.0,
+      2.0
+    ]
+  },
+  "red_earth": {
+    "source": "https://polyhaven.com/a/red_mud_stones",
+    "license": "CC0",
+    "metres": [
+      1.5,
+      1.5
+    ]
+  },
+  "dirt_road": {
+    "source": "https://polyhaven.com/a/red_dirt_mud_01",
+    "license": "CC0",
+    "metres": [
+      1.5,
+      1.5
+    ]
+  },
+  "dry_ground": {
+    "source": "https://polyhaven.com/a/dry_ground_rocks",
+    "license": "CC0",
+    "metres": [
+      4.0,
+      4.0
+    ]
+  },
+  "rock_face": {
+    "source": "https://polyhaven.com/a/rock_face",
+    "license": "CC0",
+    "metres": [
+      2.38,
+      2.38
+    ]
+  }
+}
