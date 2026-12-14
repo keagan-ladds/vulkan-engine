@@ -99,29 +99,32 @@ STAIR_BOX = (L.STAIR_X0, L.STAIR_FOOT_Y, L.STAIR_X1, L.DECK_EDGE_FRONT_Y)
 # ART_DIRECTION 5.2 (#b77c4c) at the project exposure; the others keep the bible's ratios to it
 # (dust paler and less saturated, paths paler, veld straw-brown).
 BASE_TINT = (1.05, 1.00, 0.95)        # red_dirt_mud_01 (126, 84, 53) -> compacted #a0683f
-DUST_TINT = (0.95, 0.86, 0.77)        # sandy_gravel_02 (154, 115, 82) -> loose dust #b88357
+DUST_TINT = (0.95, 0.84, 0.70)        # sandy_gravel_02 (154, 115, 82) -> loose dust #b88357
 PATH_TINT = (1.22, 1.19, 1.16)        # red_dirt_mud_01 -> paler compacted path
 TRENCH_TINT = (1.25, 1.28, 1.09)         # red_laterite_soil_stones -> washed, pebbly drip line
-VELD_TINT = (0.52, 0.42, 0.29)        # withered_grass (172, 147, 121) -> straw-brown veld litter
+VELD_TINT = (0.55, 0.40, 0.24)        # withered_grass (172, 147, 121) -> straw-brown veld litter
 ROCKY_TINT = (0.81, 0.65, 0.61)       # dry_ground_rocks -> reddish tan gravelly soil
 CRACK_TINT = (0.35, 0.24, 0.20)       # mud_cracked_dry_03 -> red mud plates at the tap rim
 WET_MULTIPLY = (0.42, 0.38, 0.36)     # compacted soil -> damp #6b4129
 ASH_RGB = (0.30, 0.29, 0.28)
 BARK_TINT = (1.25, 1.10, 1.30)        # bark_brown_02 (95, 86, 64) -> fissured thorn bark #6b5a48
-NEST_TINT = (2.6, 2.3, 1.3)           # riet_01 -> fresh straw of a weaver nest
-ROCK_TINT = (1.20, 1.18, 1.45)        # rock_face_03 -> pink-brown granite of the hills
+NEST_TINT = (1.9, 1.7, 1.0)           # riet_01 -> fresh straw of a weaver nest
+ROCK_TINT = (0.62, 0.48, 0.50)        # rock_face_03 -> pink-brown granite of the hills
+HILL_GRASS_TINT = (0.40, 0.31, 0.21)  # withered_grass -> dry grass slopes of the hills
 
 # Foliage (ART_DIRECTION 3.17: #55622f, roughness 0.5, translucency).
-LEAF_RGB_A = (0.070, 0.098, 0.024)    # dark olive
-LEAF_RGB_B = (0.118, 0.135, 0.040)    # yellow-olive, sun-bleached
+LEAF_RGB_A = (0.048, 0.066, 0.017)    # dark olive
+LEAF_RGB_B = (0.092, 0.106, 0.032)    # yellow-olive, sun-bleached
 LEAF_TRANSLUCENCY = 0.35
-FOLIAGE_DENSITY = 75.0                # leaf sprays per m2 of pad shell (top)
+FOLIAGE_DENSITY = 130.0                # leaf sprays per m2 of pad shell (top)
+SPRAY_SCALE_SMALL = 1.8               # the layout's small acacias (30..200 m): larger, fewer sprays
+SPRAY_SCALE_FAR = 2.8                 # acacias of the plain (45..650 m)
 PAWPAW_LEAF_RGB = (0.060, 0.120, 0.022)
 
 # Aerial perspective (ART_DIRECTION 5.1): nothing nearer than 60 m, 10 % at 200 m, ~50 % at 1 km.
 HAZE_START_M = 60.0
 HAZE_SCALE_M = 1330.0
-HAZE_AWAY_RGB = (0.40, 0.31, 0.26)    # linear radiance, warm grey dust haze away from the sun
+HAZE_AWAY_RGB = (0.37, 0.31, 0.285)    # linear radiance, warm grey dust haze away from the sun
 HAZE_SUN_RGB = (0.56, 0.42, 0.31)     # warmer and brighter towards the sun (right of the hero frame)
 SUN_XY = Vector((L.SUN_VECTOR[0], L.SUN_VECTOR[1], 0.0)).normalized()
 
@@ -151,13 +154,15 @@ LUMA = (0.2126, 0.7152, 0.0722)
 # Scatter densities: instances per m2 where the density attribute is 1.
 GRASS_STRIP_DENSITY = 26.0
 GRASS_FIELD_DENSITY = 22.0
-GRASS_FAR_DENSITY = 6.0
+GRASS_FAR_DENSITY = 2.5
 GRASS_FIELD_RADIUS = 70.0
 GRASS_FAR_RADIUS = 170.0
 PEBBLE_DENSITY = 10.0                 # ART_DIRECTION 3.16: 10 / m2, 50 / m2 along the drip lines
 STONE_DENSITY = 0.25                  # 80..250 mm stones, one per 4 m2
 
 N_FAR_ACACIAS = 70
+TEXTURE_MAX_PX = 1024                 # this part's textures beyond the yard (veld, trench, bark, hills)
+HERO_TEXTURES = ("red_dirt_mud_01", "sandy_gravel_02")
 FAR_ACACIA_RING = (45.0, 650.0)
 
 
@@ -597,18 +602,18 @@ def _ground_material(map_a, map_b):
     rel = g.vmath("SUBTRACT", g.vmath("ABSOLUTE", g.vmath("SUBTRACT", pos, (cbx, cby, 0.0))), (4.14, 3.14, 1e4))
     bd = g.vmath("LENGTH", g.vmath("MAXIMUM", rel, (0.0, 0.0, 0.0)))
     patch = hs.mask_noise(g, scale_m=6.0, threshold=0.5, softness=0.35, seed=3.0)
-    veld = g.math("MULTIPLY", g.map_range(bd, 7.0, 20.0, 0.0, 1.0, interpolation="SMOOTHSTEP"),
+    veld = g.math("MULTIPLY", g.map_range(bd, 10.0, 26.0, 0.0, 1.0, interpolation="SMOOTHSTEP"),
                   g.math("MULTIPLY_ADD", patch, 0.5, 0.55), clamp=True)
     veld = g.math("MAXIMUM", veld, g.map_range(bd, 25.0, 60.0, 0.0, 0.9))
     rocky_m = g.math("MULTIPLY", hs.mask_noise(g, scale_m=3.5, threshold=0.58, softness=0.12, seed=8.0),
                      g.map_range(bd, 3.0, 9.0, 0.2, 0.8))
 
-    base = hs.detiled_layer(g, "ground.dirt_red", displaced=True, roughness_offset=0.15, tint=BASE_TINT,
+    base = hs.detiled_layer(g, "ground.dirt_red", displaced=True, res="2k", roughness_offset=0.15, tint=BASE_TINT,
                             macro_value=0.10, second_rotation_deg=73.0)
     rocky = hs.pbr_layer(g, "ground.dirt_gravelly", displaced=True, res="2k", tint=ROCKY_TINT, rotation_deg=31.0)
     veld_l = hs.detiled_layer(g, "ground.grass_dry", displaced=True, res="2k", tint=VELD_TINT,
                               second_rotation_deg=73.0, macro_value=0.18, macro_scale_m=9.0)
-    path_l = hs.pbr_layer(g, "ground.dirt_red", displaced=True, tint=PATH_TINT, roughness_offset=0.05,
+    path_l = hs.pbr_layer(g, "ground.dirt_red", displaced=True, res="2k", tint=PATH_TINT, roughness_offset=0.05,
                           displacement_scale=0.3, rotation_deg=37.0, tile_scale=0.8)
     dust_l = hs.pbr_layer(g, "sandy_gravel_02", displaced=True, res="2k", tint=DUST_TINT, roughness_offset=0.12,
                           displacement_scale=0.5, rotation_deg=11.0)
@@ -623,7 +628,7 @@ def _ground_material(map_a, map_b):
     s = hs.mix_layers(g, s, trench_l, trench_m, height_blend=0.3)
     rim = g.math("MULTIPLY", g.math("MULTIPLY", wet_m, g.math("SUBTRACT", 1.0, wet_m)), 3.2, clamp=True)
     s = hs.mix_layers(g, s, crack_l, g.math("MULTIPLY", rim, g.math("SUBTRACT", 1.0, green_m)), height_blend=0.4)
-    wet_l = hs.Layer(color=g.mix(1.0, s.color, WET_MULTIPLY, "RGBA", blend="MULTIPLY"), roughness=0.5,
+    wet_l = hs.Layer(color=g.mix(1.0, s.color, WET_MULTIPLY, "RGBA", blend="MULTIPLY"), roughness=0.62,
                      metallic=0.0, height=s.height, ao=s.ao, normal=s.normal, normal_original=s.normal_original)
     s = hs.mix_layers(g, s, wet_l, g.math("POWER", wet_m, 0.8), blend_height=False)
     ash_l = hs.Layer(color=ASH_RGB + (1.0,), roughness=0.95, metallic=0.0, height=s.height)
@@ -744,13 +749,35 @@ def _density_attributes(obj, plan, X, Y):
 
 
 # ------------------------------------------------------------------------------------------ imported sources
-def _import_sources(key, model_id, variant=None, translucency=0.0, filter_fn=None):
+def _downscale_textures(objs, max_px):
+    """Shrink the image textures of imported models to ``max_px`` on their long side (in memory only).
+    Grass, scrub and pebbles are never seen closer than a few metres; their 2k maps would cost
+    Blender and Cycles a copy each."""
+    seen = set()
+    for o in objs:
+        for slot in getattr(o, "material_slots", ()):
+            mat = slot.material
+            if mat is None or mat.node_tree is None:
+                continue
+            for n in mat.node_tree.nodes:
+                img = getattr(n, "image", None)
+                if img is None or img.name in seen:
+                    continue
+                seen.add(img.name)
+                w, h = img.size
+                if max(w, h) > max_px:
+                    k = max_px / max(w, h)
+                    img.scale(max(1, int(w * k)), max(1, int(h * k)))
+
+
+def _import_sources(key, model_id, variant=None, translucency=0.0, filter_fn=None, max_px=1024):
     """Import a Poly Haven set once into a hidden source collection; returns the collection."""
     coll = bpy.data.collections.get(PREFIX + "src_" + key)
     if coll is not None and len(coll.objects):
         return coll
     coll = _src(key)
     objs = hs.import_model(model_id, collection=coll, variant=variant, translucency=translucency)
+    _downscale_textures(objs, max_px)
     for o in list(objs):
         keep = o.type == "MESH" and (filter_fn is None or filter_fn(o))
         if not keep:
@@ -780,23 +807,23 @@ def build_ground_cover(terrain):
     weeds_green = _import_sources("weeds_green", "weed_plant_02", translucency=0.4, filter_fn=_lod0)
     shrub_small = _import_sources("shrub_small", "wild_rooibos_bush", translucency=0.3)
     shrub_twig = _import_sources("shrub_twig", "shrub_02", translucency=0.3)
-    shrub_big = _import_sources("shrub_big", "searsia_lucida", translucency=0.3, filter_fn=_lod0)
+    shrub_big = _import_sources("shrub_big", "searsia_lucida", translucency=0.3,
+                                filter_fn=lambda o: _lod0(o) and o.name[len("searsia_lucida_")] in "defg")
     pebbles = _import_sources("pebbles", "namaqualand_stones_01")
     rocks = _import_sources("rocks", "namaqualand_rocks_01")
     twigs = _import_sources("twigs", "dry_branches_medium_01")
-    bark = _import_sources("bark", "bark_debris_01")
     tufts = hs.get_collection(PREFIX + "src_tufts", parent=_coll())     # tall and low tufts mixed
     if not len(tufts.objects):
         for o in list(grass_tall.objects) + list(grass_low.objects)[:3]:
             tufts.objects.link(o)
     litter = hs.get_collection(PREFIX + "src_litter", parent=_coll())
     if not len(litter.objects):
-        for o in list(twigs.objects) + list(bark.objects)[:2]:
+        for o in list(twigs.objects):
             litter.objects.link(o)
     out = [
         _scatter("grass_strip", terrain, tufts, "grass_strip", GRASS_STRIP_DENSITY, (1.4, 2.5), sink=0.015, tilt=8, seed=1),
         _scatter("grass_field", terrain, tufts, "grass_field", GRASS_FIELD_DENSITY, (1.6, 2.9), sink=0.015, tilt=7, seed=2),
-        _scatter("grass_far", terrain, grass_tall, "grass_far", GRASS_FAR_DENSITY, (2.2, 3.2), sink=0.02, tilt=6, seed=3),
+        _scatter("grass_far", terrain, grass_tall, "grass_far", GRASS_FAR_DENSITY, (2.6, 3.6), sink=0.02, tilt=6, seed=3),
         _scatter("grass_green", terrain, grass_green, "green", 40.0, (0.9, 1.6), sink=0.01, tilt=8, seed=4),
         _scatter("weeds", terrain, weeds, "weeds", 6.0, (1.6, 3.0), sink=0.01, tilt=10, seed=5),
         _scatter("weeds_green", terrain, weeds_green, "green", 6.0, (0.7, 1.2), sink=0.01, tilt=10, seed=6),
@@ -1094,7 +1121,7 @@ def _leaf_sources():
 
 
 def build_thorn_tree(name, x, y, height, crown_dia, crown_depth, trunk_dia, fork_h, seed, n_limbs=4,
-                     density=FOLIAGE_DENSITY, collection=None, z0=None):
+                     density=FOLIAGE_DENSITY, collection=None, z0=None, spray_scale=1.0):
     """An umbrella thorn (Vachellia tortilis) standing on the ground at (x, y).
 
     Args:
@@ -1104,6 +1131,8 @@ def build_thorn_tree(name, x, y, height, crown_dia, crown_depth, trunk_dia, fork
         fork_h: height of the first fork, m.
         n_limbs: main limbs from the fork (3..5).
         density: leaf sprays per m2 of pad shell.
+        spray_scale: > 1 for distant trees: sprays that much larger and that much squared fewer, so the
+            leaf cover stays the same with a fraction of the instances.
 
     Returns ``(objects, pads)``: bark mesh, the invisible pad shells and the foliage scatter host.
     """
@@ -1133,8 +1162,8 @@ def build_thorn_tree(name, x, y, height, crown_dia, crown_depth, trunk_dia, fork
     hs.link_object(shell, coll)
     _set_visible(shell, False)
     hs.set_vertex_weights(shell, "leaf", lambda p, n: 0.22 + 0.78 * max(0.0, 0.5 + 0.5 * n.z) ** 2)
-    leaves = hs.scatter_on_surface(shell, _leaf_sources(), density=density, density_attribute="leaf", seed=seed % 997,
-                                   scale=(0.8, 1.35), yaw_deg=360.0, tilt_deg=30.0, align_to_normal=0.15, sink_m=0.03,
+    leaves = hs.scatter_on_surface(shell, _leaf_sources(), density=density / spray_scale ** 2, density_attribute="leaf",
+                                   seed=seed % 997, scale=(0.8 * spray_scale, 1.35 * spray_scale), yaw_deg=360.0, tilt_deg=30.0, align_to_normal=0.15, sink_m=0.03,
                                    name=name + "_foliage", collection=coll)
     return [wood, shell, leaves], pads
 
@@ -1196,7 +1225,7 @@ def build_trees():
         rng = random.Random(SEED + 500 + k)
         parts, _ = build_thorn_tree(PREFIX + "acacia_%02d" % (k + 1), x, y, h, h * rng.uniform(1.15, 1.5), h * 0.33,
                                     0.055 * h, h * rng.uniform(0.25, 0.4), SEED + 500 + k, n_limbs=rng.choice((2, 3, 3)),
-                                    density=FOLIAGE_DENSITY * 0.8)
+                                    density=FOLIAGE_DENSITY * 0.9, spray_scale=SPRAY_SCALE_SMALL)
         objs += parts
     objs += _far_acacias()
     return objs
@@ -1212,7 +1241,7 @@ def _far_acacias():
             h = rng.uniform(4.0, 6.5)
             build_thorn_tree(PREFIX + "acacia_template_%d" % k, 0.0, 0.0, h, h * rng.uniform(1.2, 1.6), h * 0.33,
                              0.055 * h, h * rng.uniform(0.25, 0.4), SEED + 900 + k, n_limbs=rng.choice((2, 3, 4)),
-                             density=FOLIAGE_DENSITY * 0.6, collection=coll, z0=0.0)
+                             density=FOLIAGE_DENSITY * 0.9, collection=coll, z0=0.0, spray_scale=SPRAY_SCALE_FAR)
         templates.append(coll)
     rng = random.Random(SEED + 950)
     keep_clear = [(t.x, t.y) for t in L.TREES] + [(x, y) for x, y, _ in L.SMALL_ACACIAS]
@@ -1434,7 +1463,7 @@ def build_outcrop():
     rng = random.Random(SEED + 600)
     cliff1 = _import_sources("cliff1", "namaqualand_cliff_01")
     cliff2 = _import_sources("cliff2", "namaqualand_cliff_02")
-    blds = [_import_sources("boulder_%s" % i, "namaqualand_boulder_%s" % i) for i in ("02", "03", "04", "06")]
+    blds = [_import_sources("boulder_%s" % i, "namaqualand_boulder_%s" % i) for i in ("03", "04")]
     out = []
     h_lo, h_hi = L.OUTCROP["height"]
     for k, (coll, dx, dy, s) in enumerate(((cliff1, 0.0, 0.0, h_hi / 5.0 * 1.05), (cliff2, -5.5, 3.0, 0.9))):
@@ -1470,9 +1499,10 @@ def _crest(az):
     return dist, h * (1.0 + rough)
 
 
-HILL_AZ_STEP = 0.15
+HILL_AZ_STEP = 0.2
 HILL_R = (280.0, 2600.0)
 HILL_EYE_Z = 2.0               # skyline matched as seen from this height above the origin
+HILL_SPUR_M = 320.0            # feature size of the spurs and gullies
 
 
 def build_hills():
@@ -1488,7 +1518,7 @@ def build_hills():
     azs = np.arange(az0, az1 + 1e-6, HILL_AZ_STEP)
     rs = [HILL_R[0]]
     while rs[-1] < HILL_R[1]:
-        rs.append(rs[-1] + (3.0 if rs[-1] < 1300 else 3.0 + (rs[-1] - 1300) * 0.02))
+        rs.append(rs[-1] + (4.0 if rs[-1] < 1300 else 4.0 + (rs[-1] - 1300) * 0.02))
     rs = np.array(rs)
     co = np.zeros((len(rs), len(azs), 3), np.float32)
     for i, az in enumerate(azs):
@@ -1498,15 +1528,16 @@ def build_hills():
         for j, r in enumerate(rs):
             x, y = r * c, r * s
             u = (r - d) / max(h, 1.0)
-            f = 1.0 / (1.0 + (u / 1.25) ** 2) ** 1.2 if u < 0 else 1.0 / (1.0 + (u / 0.9) ** 2)
-            p = Vector((x / 230.0, y / 230.0, 0.3))
-            ridged = mnoise.ridged_multi_fractal(p, 1.0, 2.0, 5, 1.0, 2.0) / 2.6
-            carve = 0.58 + 0.6 * min(max(ridged, 0.0), 1.0)
-            w = min(1.0, max(0.0, -u / 0.6))                      # no carving at the crest itself
-            z = h * f * (1.0 + w * (carve - 1.0))
-            crag = mnoise.fractal(Vector((x / 55.0, y / 55.0, 1.7)), 0.8, 2.1, 4) * 7.0 * min(1.0, f * 2.5)
-            foot = h * 0.22 * max(0.0, mnoise.noise(Vector((x / 160.0, y / 160.0, 5.0))) + 0.35) \
-                * math.exp(-((u + 2.7) / 0.9) ** 2)
+            f = 1.0 / (1.0 + (u / 1.4) ** 2) ** 1.1 if u < 0 else 1.0 / (1.0 + (u / 1.0) ** 2)
+            p = Vector((x / HILL_SPUR_M, y / HILL_SPUR_M, 0.3))
+            warp = Vector((mnoise.fractal(p * 0.5, 0.8, 2.0, 3), mnoise.fractal(p * 0.5 + Vector((5.2, 1.3, 0)), 0.8, 2.0, 3), 0))
+            spurs = min(max((mnoise.ridged_multi_fractal(p + warp * 0.8, 0.9, 2.1, 6, 1.0, 2.0) - 0.3) / 1.5, 0.0), 1.1)
+            ribs = min(max((mnoise.ridged_multi_fractal(Vector((x / 85.0, y / 85.0, 2.1)) + warp, 0.9, 2.2, 4, 1.0, 2.0)
+                            - 0.3) / 1.5, 0.0), 1.1)
+            z = h * f * (0.38 + 0.72 * spurs) + 0.10 * h * ribs * math.sqrt(f)
+            crag = mnoise.fractal(Vector((x / 40.0, y / 40.0, 1.7)), 0.7, 2.1, 4) * 5.0 * min(1.0, f * 2.5)
+            foot = h * 0.25 * max(0.0, mnoise.noise(Vector((x / 150.0, y / 150.0, 5.0))) + 0.3) \
+                * math.exp(-((u + 2.8) / 0.9) ** 2)
             col[j] = max(z, foot) + crag
         # keep the skyline: scale the column so its top elevation angle equals the crest's
         ang = np.max((col - HILL_EYE_Z) / rs)
@@ -1514,11 +1545,11 @@ def build_hills():
         if want <= 0.0:
             col = np.minimum(col, 0.0) - 1.0
         elif ang > 1e-4:
-            col = HILL_EYE_Z + (col - HILL_EYE_Z) * (want / ang)
+            col = HILL_EYE_Z + (col - HILL_EYE_Z) * min(1.6, max(0.6, want / ang))
         col = np.maximum(col, -1.0)
         co[:, i, 0] = rs * c
         co[:, i, 1] = rs * s
-        co[:, i, 2] = col - 1.0 * np.exp(-((rs - HILL_R[0]) / 40.0))   # tuck the near edge under the plain
+        co[:, i, 2] = col - 2.5 * np.exp(-np.maximum(col, 0.0) / 6.0)   # low skirts go under the plain
     obj = _grid_object(PREFIX + "hills", co.reshape(-1, 3), len(rs), len(azs))
     obj.data.materials.append(_material("hills", _hill_material))
     return obj
@@ -1531,7 +1562,7 @@ def _hill_material():
     nz = g.separate_xyz(geo.outputs["Normal"])[2]
     pos = geo.outputs["Position"]
     rock = hs.pbr_layer(g, "rock_face_03", res="2k", tile_m=22.0, tint=ROCK_TINT, blend=0.2)
-    grass = hs.pbr_layer(g, "ground.grass_dry", res="2k", tile_m=35.0, tint=(0.70, 0.56, 0.38), rotation_deg=21)
+    grass = hs.pbr_layer(g, "ground.grass_dry", res="2k", tile_m=35.0, tint=HILL_GRASS_TINT, rotation_deg=21)
     steep = g.math("MULTIPLY_ADD", hs.mask_noise(g, scale_m=40.0, threshold=0.5, softness=0.3, seed=4.0), 0.25,
                    g.map_range(nz, 0.88, 0.68, 0.0, 1.0, interpolation="SMOOTHSTEP"))
     strata = hs.mask_noise(g, scale_m=12.0, threshold=0.62, softness=0.08, seed=6.0)
@@ -1560,6 +1591,27 @@ def _hill_material():
 
 
 # ------------------------------------------------------------------------------------------ build
+def _limit_texture_sizes():
+    """Shrink every image of this part's own materials to TEXTURE_MAX_PX except the hero ground sets
+    (seen within a few metres from S3 / S4b) and the painted ground maps. Halves this part's
+    texture memory, which Blender and Cycles each hold once."""
+    seen = set()
+    for mat in bpy.data.materials:
+        if not mat.name.startswith(PREFIX) or mat.node_tree is None:
+            continue
+        for n in mat.node_tree.nodes:
+            img = getattr(n, "image", None)
+            if img is None or img.name in seen or img.name.startswith(PREFIX):
+                continue
+            seen.add(img.name)
+            if any(img.name.startswith(k) for k in HERO_TEXTURES):
+                continue
+            w, h = img.size
+            if max(w, h) > TEXTURE_MAX_PX:
+                k = TEXTURE_MAX_PX / max(w, h)
+                img.scale(max(1, int(w * k)), max(1, int(h * k)))
+
+
 def _clear(scene=None):
     coll = bpy.data.collections.get(COLLECTION)
     if coll is None:
@@ -1612,6 +1664,7 @@ def build(scene=None, parts=None) -> list:
     for c in list(_coll(scene).children):
         if c.name.startswith(PREFIX + "src_"):
             hs.hide_collection(c, scene)
+    _limit_texture_sizes()
     return [o for o in objs if o is not None]
 
 
