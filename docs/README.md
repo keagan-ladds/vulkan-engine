@@ -18,6 +18,7 @@ project cold and keep going.
 | [09-api-stability.md](09-api-stability.md) | What game code can rely on: stable vs evolving APIs, versions, deprecations ([CHANGELOG](../CHANGELOG.md)) |
 | [10-getting-started.md](10-getting-started.md) | **Start a game on the prebuilt engine**: get a package, new project, first code, editor, shipping |
 | [11-rivers.md](11-rivers.md) | **Proposal:** spline rivers, lakes and swamps: carving, painting, flowing surface, streaming / far looks, water interaction (phases 1-6 built: carving, the water query, painting, the surface near and far, editor tools, interaction: disturbers, ripples and foam, buoyancy) |
+| [14-construction-kit.md](14-construction-kit.md) | The construction kit: modular building pieces on a 2 m grid, the masonry shader, the homestead built from them |
 | [13-showcase.md](13-showcase.md) | The showcase scene: a savanna waystation dressed with CC0 photoscans, how its assets are processed and regenerated |
 | [12-outpost-kit.md](12-outpost-kit.md) | The sandbox's outpost kit: Blender-made buildings and props with three levels of detail, how they're generated, the test scene |
 | [decisions.md](decisions.md) | Architecture decision log: what was chosen, alternatives, and why |

@@ -65,6 +65,9 @@ SETS = {
     "planks_blue": ("blue_painted_planks", 1.6, 1.6, {"turn": True}),  # the same in weathered blue
     "shutter": ("rusted_shutter", 1.6, 1.6, {}),            # a roller door's slats (running along U), blue paint rusting through
     "floor": ("concrete_floor_worn_001", 3.0, 3.0, {}),     # a worn screed floor
+    # The construction kit's masonry (sandbox/shaders/masonry.frag draws the blocks; these are their surfaces).
+    "mud": ("clay_block_wall", 2.0, 2.0, {"maps": ("albedo", "normal")}),   # sun-dried mud, cracked
+    "mud_render": ("clay_plaster", 2.0, 2.0, {"maps": ("albedo",)}),        # a smooth coat of the same mud
     # VE Painted overlays (world-space triplanar, albedo only).
     "dirt": ("red_dirt_mud_01", 1.5, 1.5, {"maps": ("albedo",), "size": 512, "saturation": 0.6}),
     "rust": ("rust_coarse_01", 2.2, 2.2, {"maps": ("albedo",), "size": 512}),

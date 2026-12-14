@@ -1,0 +1,10476 @@
+{
+ "version": 1,
+ "objects": [
+  {
+   "id": "5c0ca5e00000008c",
+   "type": "GrassLayer",
+   "name": "Savanna grass",
+   "active": true,
+   "position": [
+    0,
+    0,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "scale": [
+    1,
+    1,
+    1
+   ],
+   "fields": {
+    "biomes": "Plain:1, Stony:0.35, Yard:-3, Road:-1.5",
+    "biomeThreshold": 0.0,
+    "maxSlope": 0.4,
+    "patchFrequency": 0.03,
+    "patchContrast": 1.6,
+    "patchOffset": -0.25,
+    "colorFrequency": 0.02,
+    "heightFrequency": 0.06,
+    "heightVariation": 0.45,
+    "colorA": [
+     0.43,
+     0.33,
+     0.15
+    ],
+    "colorB": [
+     0.33,
+     0.28,
+     0.14
+    ],
+    "bladeWidth": 0.014,
+    "bladeCurve": 0.4,
+    "maxTilt": 0.35,
+    "seed": 3,
+    "fragmentShader": "grass.frag",
+    "castShadows": true,
+    "shadowDistance": 30,
+    "spacing": 0.36,
+    "bladesPerClump": 10,
+    "clumpRadius": 0.3,
+    "minHeight": 0.45,
+    "maxHeight": 1.05,
+    "radius": 160.0,
+    "fadeStart": 45.0,
+    "farDensity": 0.5
+   }
+  },
+  {
+   "id": "5c0ca5e00000008d",
+   "type": "GrassLayer",
+   "name": "Short grass",
+   "active": true,
+   "position": [
+    0,
+    0,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "scale": [
+    1,
+    1,
+    1
+   ],
+   "fields": {
+    "biomes": "Plain:1, Stony:0.35, Yard:-3, Road:-1.5",
+    "biomeThreshold": 0.0,
+    "maxSlope": 0.4,
+    "patchFrequency": 0.03,
+    "patchContrast": 1.6,
+    "patchOffset": -0.25,
+    "colorFrequency": 0.02,
+    "heightFrequency": 0.06,
+    "heightVariation": 0.45,
+    "colorA": [
+     0.36,
+     0.29,
+     0.1
+    ],
+    "colorB": [
+     0.27,
+     0.27,
+     0.11
+    ],
+    "bladeWidth": 0.014,
+    "bladeCurve": 0.4,
+    "maxTilt": 0.35,
+    "seed": 6,
+    "fragmentShader": "grass.frag",
+    "castShadows": false,
+    "shadowDistance": 30,
+    "spacing": 0.3,
+    "bladesPerClump": 8,
+    "clumpRadius": 0.26,
+    "minHeight": 0.12,
+    "maxHeight": 0.32,
+    "radius": 60.0,
+    "fadeStart": 25.0,
+    "farDensity": 0.3,
+    "bladeSegments": 2
+   }
+  },
+  {
+   "id": "5c0ca5e00000008e",
+   "type": "GrassLayer",
+   "name": "Tall grass",
+   "active": true,
+   "position": [
+    0,
+    0,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "scale": [
+    1,
+    1,
+    1
+   ],
+   "fields": {
+    "biomes": "Plain:1, Stony:0.35, Yard:-3, Road:-1.5",
+    "biomeThreshold": 0.0,
+    "maxSlope": 0.4,
+    "patchFrequency": 0.03,
+    "patchContrast": 3.0,
+    "patchOffset": 1.1,
+    "colorFrequency": 0.02,
+    "heightFrequency": 0.06,
+    "heightVariation": 0.45,
+    "colorA": [
+     0.46,
+     0.34,
+     0.11
+    ],
+    "colorB": [
+     0.38,
+     0.3,
+     0.1
+    ],
+    "bladeWidth": 0.014,
+    "bladeCurve": 0.4,
+    "maxTilt": 0.35,
+    "seed": 4,
+    "fragmentShader": "grass.frag",
+    "castShadows": true,
+    "shadowDistance": 30,
+    "spacing": 1.1,
+    "bladesPerClump": 14,
+    "clumpRadius": 0.25,
+    "minHeight": 0.9,
+    "maxHeight": 1.5,
+    "radius": 130.0,
+    "fadeStart": 40.0,
+    "farDensity": 0.5
+   }
+  },
+  {
+   "id": "5c0ca5e00000007b",
+   "type": "Terrain",
+   "name": "Terrain",
+   "active": true,
+   "position": [
+    0,
+    0,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "scale": [
+    1,
+    1,
+    1
+   ],
+   "fields": {
+    "seed": 9,
+    "size": 1024.0,
+    "cellSize": 1.0,
+    "baseHeight": 9.0,
+    "noiseFrequency": 0.004,
+    "noiseAmplitude": 4.5,
+    "noiseOctaves": 4,
+    "waves": [
+     1.5,
+     0.011,
+     0.017
+    ],
+    "waterLevel": -50.0,
+    "borderStart": 380.0,
+    "borderEnd": 510.0,
+    "borderHeight": 45.0,
+    "borderNoise": 30.0,
+    "borderRockStart": 380.0,
+    "borderRockEnd": 480.0,
+    "steepStart": 0.22,
+    "steepEnd": 0.42,
+    "brightnessVariation": 0.12,
+    "detailTexture": "textures/ground_detail.png",
+    "biomes": [
+     {
+      "name": "Plain",
+      "color": [
+       0.42,
+       0.36,
+       0.2
+      ],
+      "color2": [
+       0.42,
+       0.36,
+       0.2
+      ],
+      "material": {
+       "albedo": "textures/showcase/dry_grass_albedo.jpg",
+       "normal": "textures/showcase/dry_grass_normal.jpg",
+       "roughness": "textures/showcase/dry_grass_roughness.jpg",
+       "ao": "textures/showcase/dry_grass_ao.jpg",
+       "height": "textures/showcase/dry_grass_height.jpg",
+       "heightScale": 0.03,
+       "size": 2.51,
+       "tint": [
+        1.45,
+        1.25,
+        0.85
+       ],
+       "normalStrength": 1.0,
+       "biomeColor": 0.0
+      }
+     },
+     {
+      "name": "Stony",
+      "color": [
+       0.4,
+       0.24,
+       0.16
+      ],
+      "color2": [
+       0.4,
+       0.24,
+       0.16
+      ],
+      "coverage": 0.3,
+      "coverageFrequency": 0.017,
+      "coverageSeed": 5,
+      "material": {
+       "albedo": "textures/showcase/laterite_albedo.jpg",
+       "normal": "textures/showcase/laterite_normal.jpg",
+       "roughness": "textures/showcase/laterite_roughness.jpg",
+       "ao": "textures/showcase/laterite_ao.jpg",
+       "height": "textures/showcase/laterite_height.jpg",
+       "heightScale": 0.05,
+       "size": 2.0,
+       "tint": [
+        0.9,
+        0.93,
+        0.95
+       ],
+       "normalStrength": 1.0,
+       "biomeColor": 0.0
+      }
+     },
+     {
+      "name": "Yard",
+      "color": [
+       0.42,
+       0.25,
+       0.15
+      ],
+      "color2": [
+       0.42,
+       0.25,
+       0.15
+      ],
+      "coverage": 0.0,
+      "material": {
+       "albedo": "textures/showcase/red_earth_albedo.jpg",
+       "normal": "textures/showcase/red_earth_normal.jpg",
+       "roughness": "textures/showcase/red_earth_roughness.jpg",
+       "ao": "textures/showcase/red_earth_ao.jpg",
+       "height": "textures/showcase/red_earth_height.jpg",
+       "heightScale": 0.05,
+       "size": 1.8,
+       "tint": [
+        0.8,
+        0.9,
+        0.95
+       ],
+       "normalStrength": 1.0,
+       "biomeColor": 0.0
+      }
+     },
+     {
+      "name": "Road",
+      "color": [
+       0.48,
+       0.3,
+       0.18
+      ],
+      "color2": [
+       0.48,
+       0.3,
+       0.18
+      ],
+      "coverage": 0.0,
+      "material": {
+       "albedo": "textures/showcase/dirt_road_albedo.jpg",
+       "normal": "textures/showcase/dirt_road_normal.jpg",
+       "roughness": "textures/showcase/dirt_road_roughness.jpg",
+       "ao": "textures/showcase/dirt_road_ao.jpg",
+       "height": "textures/showcase/dirt_road_height.jpg",
+       "heightScale": 0.04,
+       "size": 1.8,
+       "tint": [
+        0.88,
+        0.92,
+        0.94
+       ],
+       "normalStrength": 1.0,
+       "biomeColor": 0.0
+      }
+     }
+    ],
+    "rockMaterial": {
+     "albedo": "textures/showcase/rock_face_albedo.jpg",
+     "normal": "textures/showcase/rock_face_normal.jpg",
+     "roughness": "textures/showcase/rock_face_roughness.jpg",
+     "ao": "textures/showcase/rock_face_ao.jpg",
+     "height": "textures/showcase/rock_face_height.jpg",
+     "heightScale": 0.0,
+     "size": 4.0,
+     "tint": [
+      1,
+      1,
+      1
+     ],
+     "normalStrength": 1.0,
+     "biomeColor": 0.0
+    }
+   },
+   "children": [
+    {
+     "id": "5c0ca5e00000007c",
+     "type": "GameObject",
+     "name": "Yard",
+     "active": true,
+     "position": [
+      0,
+      8.0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "components": [
+      {
+       "type": "TerrainStamp",
+       "enabled": true,
+       "fields": {
+        "mode": 0,
+        "radius": 58,
+        "falloff": 75,
+        "noiseAmplitude": 0.0,
+        "biome": "Yard",
+        "biomeRadius": 19,
+        "biomeFalloff": 13,
+        "biomeStrength": 0.9
+       }
+      },
+      {
+       "type": "FoliageExclusion",
+       "enabled": true,
+       "fields": {
+        "radius": 20,
+        "falloff": 5,
+        "foliage": true,
+        "grass": true
+       }
+      }
+     ]
+    },
+    {
+     "id": "5c0ca5e00000007d",
+     "type": "GameObject",
+     "name": "Ridge north",
+     "active": true,
+     "position": [
+      -40,
+      0,
+      -150
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "components": [
+      {
+       "type": "TerrainStamp",
+       "enabled": true,
+       "fields": {
+        "mode": 1,
+        "radius": 40,
+        "falloff": 120,
+        "height": 20.0,
+        "exponent": 1.6,
+        "ridgeAmount": 0.5
+       }
+      }
+     ]
+    },
+    {
+     "id": "5c0ca5e00000007e",
+     "type": "GameObject",
+     "name": "Ridge east",
+     "active": true,
+     "position": [
+      170,
+      0,
+      -60
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "components": [
+      {
+       "type": "TerrainStamp",
+       "enabled": true,
+       "fields": {
+        "mode": 1,
+        "radius": 30,
+        "falloff": 110,
+        "height": 15.0,
+        "exponent": 1.8,
+        "ridgeAmount": 0.6
+       }
+      }
+     ]
+    },
+    {
+     "id": "c0457000000001c1",
+     "type": "GameObject",
+     "name": "Display ground",
+     "active": true,
+     "position": [
+      38.0,
+      8.0,
+      -7.200000000000001
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "components": [
+      {
+       "type": "TerrainStamp",
+       "enabled": true,
+       "fields": {
+        "mode": 0,
+        "radius": 16.74,
+        "falloff": 10.043999999999999,
+        "noiseAmplitude": 0.0,
+        "biome": "Yard",
+        "biomeRadius": 16.74,
+        "biomeFalloff": 8.37,
+        "biomeStrength": 0.9
+       }
+      },
+      {
+       "type": "FoliageExclusion",
+       "enabled": true,
+       "fields": {
+        "radius": 17.74,
+        "falloff": 4,
+        "foliage": true,
+        "grass": true
+       }
+      }
+     ]
+    },
+    {
+     "id": "c0457000000001c2",
+     "type": "GameObject",
+     "name": "Back yard",
+     "active": true,
+     "position": [
+      1.0,
+      8.0,
+      -20.0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "components": [
+      {
+       "type": "TerrainStamp",
+       "enabled": true,
+       "fields": {
+        "mode": 0,
+        "radius": 9.0,
+        "falloff": 5.3999999999999995,
+        "noiseAmplitude": 0.0,
+        "biome": "Yard",
+        "biomeRadius": 9.0,
+        "biomeFalloff": 4.5,
+        "biomeStrength": 0.9
+       }
+      },
+      {
+       "type": "FoliageExclusion",
+       "enabled": true,
+       "fields": {
+        "radius": 10.0,
+        "falloff": 4,
+        "foliage": true,
+        "grass": true
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "5c0ca5e00000008f",
+   "type": "Weather",
+   "name": "Weather",
+   "active": true,
+   "position": [
+    0,
+    0,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "scale": [
+    1,
+    1,
+    1
+   ],
+   "fields": {
+    "startWeather": 0,
+    "windSound": "audio/wind_loop.wav"
+   }
+  },
+  {
+   "id": "5c0ca5e000000090",
+   "type": "DayNightCycle",
+   "name": "DayNight",
+   "active": true,
+   "position": [
+    0,
+    0,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "scale": [
+    1,
+    1,
+    1
+   ],
+   "fields": {
+    "timeOfDay": 15.4,
+    "dayLengthMinutes": 600.0,
+    "timeKeys": true
+   }
+  },
+  {
+   "id": "5c0ca5e000000091",
+   "type": "SceneLook",
+   "name": "SceneLook",
+   "active": true,
+   "position": [
+    0,
+    0,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "scale": [
+    1,
+    1,
+    1
+   ],
+   "fields": {
+    "gameProps": false,
+    "hud": false,
+    "fogDensity": 0.0026,
+    "fogHeightFalloff": 0.05,
+    "fogBaseHeight": 8.0,
+    "sunShafts": 1.2,
+    "haze": 1.1,
+    "bloom": 0.1,
+    "grading": true,
+    "tonemapper": 2,
+    "exposureEV": 0.1,
+    "contrast": 1.2,
+    "saturation": 1.04,
+    "vibrance": 0.12,
+    "temperature": 10.0,
+    "clouds": true,
+    "cloudScale": 5200.0,
+    "cloudDetail": 0.62,
+    "depthOfField": false,
+    "aperture": 1.2,
+    "giIntensity": 1.2
+   }
+  },
+  {
+   "id": "5c0ca5e000000080",
+   "type": "Foliage",
+   "name": "Foliage",
+   "active": true,
+   "position": [
+    0,
+    0,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "scale": [
+    1,
+    1,
+    1
+   ],
+   "fields": {
+    "edgeMargin": 20,
+    "colliderFocus": "Player",
+    "preload": true
+   },
+   "children": [
+    {
+     "id": "5c0ca5e000000081",
+     "type": "GameObject",
+     "name": "Stones",
+     "active": true,
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "components": [
+      {
+       "type": "FoliageType",
+       "enabled": true,
+       "fields": {
+        "mesh": "models/showcase/namaqualand_stones_01_a.gltf; models/showcase/namaqualand_stones_01_b.gltf; models/showcase/namaqualand_stones_01_c.gltf; models/showcase/namaqualand_stones_01_d.gltf; models/showcase/namaqualand_stones_01_e.gltf",
+        "spacing": 3.2,
+        "probability": 0.5,
+        "minScale": 0.7,
+        "maxScale": 1.8,
+        "jitter": 1.0,
+        "tint": 0.06,
+        "sink": 0.02,
+        "alignToNormal": 1.0,
+        "seed": 11,
+        "biomes": "*:0.3, Stony:1, Yard:0.6",
+        "maxSlope": 0.3,
+        "viewDistance": 60,
+        "shadowDistance": 20,
+        "maxInstances": 5000,
+        "colliderDistance": 0
+       }
+      }
+     ]
+    },
+    {
+     "id": "5c0ca5e000000082",
+     "type": "GameObject",
+     "name": "Rocks",
+     "active": true,
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "components": [
+      {
+       "type": "FoliageType",
+       "enabled": true,
+       "fields": {
+        "mesh": "models/showcase/namaqualand_rocks_01_a.gltf; models/showcase/namaqualand_rocks_01_b.gltf; models/showcase/namaqualand_rocks_01_c.gltf; models/showcase/namaqualand_rocks_01_d.gltf",
+        "spacing": 4.5,
+        "probability": 0.5,
+        "minScale": 0.7,
+        "maxScale": 2.0,
+        "jitter": 1.0,
+        "tint": 0.06,
+        "sink": 0.02,
+        "alignToNormal": 1.0,
+        "seed": 12,
+        "biomes": "*:0.3, Stony:1",
+        "maxSlope": 0.3,
+        "viewDistance": 90,
+        "shadowDistance": 30,
+        "maxInstances": 5000,
+        "colliderDistance": 0
+       }
+      }
+     ]
+    },
+    {
+     "id": "5c0ca5e000000083",
+     "type": "GameObject",
+     "name": "Small boulders",
+     "active": true,
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "components": [
+      {
+       "type": "FoliageType",
+       "enabled": true,
+       "fields": {
+        "mesh": "models/showcase/namaqualand_boulders_01_a.gltf; models/showcase/namaqualand_boulders_01_b.gltf",
+        "spacing": 9.0,
+        "probability": 0.5,
+        "minScale": 0.8,
+        "maxScale": 2.4,
+        "jitter": 1.0,
+        "tint": 0.06,
+        "sink": 0.02,
+        "alignToNormal": 0.6,
+        "seed": 13,
+        "biomes": "*:0.3, Stony:1",
+        "maxSlope": 0.3,
+        "viewDistance": 140,
+        "shadowDistance": 60,
+        "maxInstances": 5000,
+        "colliderDistance": 0
+       }
+      }
+     ]
+    },
+    {
+     "id": "5c0ca5e000000084",
+     "type": "GameObject",
+     "name": "Boulders a",
+     "active": true,
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "components": [
+      {
+       "type": "FoliageType",
+       "enabled": true,
+       "fields": {
+        "mesh": "models/showcase/namaqualand_boulder_05.gltf",
+        "spacing": 30.0,
+        "probability": 0.45,
+        "minScale": 0.8,
+        "maxScale": 2.0,
+        "jitter": 1.0,
+        "tint": 0.06,
+        "sink": 0.06,
+        "alignToNormal": 0.6,
+        "seed": 14,
+        "biomes": "*:1",
+        "maxSlope": 0.3,
+        "viewDistance": 260,
+        "shadowDistance": 120,
+        "maxInstances": 5000,
+        "colliderDistance": 0
+       }
+      }
+     ]
+    },
+    {
+     "id": "5c0ca5e000000085",
+     "type": "GameObject",
+     "name": "Boulders b",
+     "active": true,
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "components": [
+      {
+       "type": "FoliageType",
+       "enabled": true,
+       "fields": {
+        "mesh": "models/showcase/namaqualand_boulder_06.gltf",
+        "spacing": 36.0,
+        "probability": 0.45,
+        "minScale": 1.0,
+        "maxScale": 2.6,
+        "jitter": 1.0,
+        "tint": 0.06,
+        "sink": 0.06,
+        "alignToNormal": 0.6,
+        "seed": 15,
+        "biomes": "*:1",
+        "maxSlope": 0.3,
+        "viewDistance": 260,
+        "shadowDistance": 120,
+        "maxInstances": 5000,
+        "colliderDistance": 0
+       }
+      }
+     ]
+    },
+    {
+     "id": "5c0ca5e000000086",
+     "type": "GameObject",
+     "name": "Big boulders",
+     "active": true,
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "components": [
+      {
+       "type": "FoliageType",
+       "enabled": true,
+       "fields": {
+        "mesh": "models/showcase/namaqualand_boulder_04.gltf",
+        "spacing": 60.0,
+        "probability": 0.5,
+        "minScale": 0.9,
+        "maxScale": 2.0,
+        "jitter": 1.0,
+        "tint": 0.06,
+        "sink": 0.15,
+        "alignToNormal": 0.6,
+        "seed": 16,
+        "biomes": "*:1",
+        "maxSlope": 0.5,
+        "viewDistance": 420,
+        "shadowDistance": 160,
+        "maxInstances": 5000,
+        "colliderDistance": 0,
+        "clusterFrequency": 0.01,
+        "clusterCoverage": 0.5
+       }
+      }
+     ]
+    },
+    {
+     "id": "5c0ca5e000000087",
+     "type": "GameObject",
+     "name": "Kopjes",
+     "active": true,
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "components": [
+      {
+       "type": "FoliageType",
+       "enabled": true,
+       "fields": {
+        "mesh": "models/showcase/namaqualand_boulder_03.gltf",
+        "spacing": 16.0,
+        "probability": 0.6,
+        "minScale": 3.0,
+        "maxScale": 6.5,
+        "jitter": 1.0,
+        "tint": 0.06,
+        "sink": 0.35,
+        "alignToNormal": 0.1,
+        "seed": 18,
+        "biomes": "*:1",
+        "maxSlope": 0.6,
+        "viewDistance": 900,
+        "shadowDistance": 220,
+        "maxInstances": 5000,
+        "colliderDistance": 80,
+        "clusterFrequency": 0.007,
+        "clusterCoverage": 0.16
+       }
+      }
+     ]
+    },
+    {
+     "id": "5c0ca5e000000088",
+     "type": "GameObject",
+     "name": "Kopje boulders",
+     "active": true,
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "components": [
+      {
+       "type": "FoliageType",
+       "enabled": true,
+       "fields": {
+        "mesh": "models/showcase/namaqualand_boulder_04.gltf",
+        "spacing": 9.0,
+        "probability": 0.5,
+        "minScale": 1.5,
+        "maxScale": 3.5,
+        "jitter": 1.0,
+        "tint": 0.06,
+        "sink": 0.3,
+        "alignToNormal": 0.3,
+        "seed": 19,
+        "biomes": "*:1",
+        "maxSlope": 0.6,
+        "viewDistance": 700,
+        "shadowDistance": 200,
+        "maxInstances": 5000,
+        "colliderDistance": 80,
+        "clusterFrequency": 0.007,
+        "clusterCoverage": 0.2
+       }
+      }
+     ]
+    },
+    {
+     "id": "5c0ca5e000000089",
+     "type": "GameObject",
+     "name": "Bushes",
+     "active": true,
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "components": [
+      {
+       "type": "FoliageType",
+       "enabled": true,
+       "fields": {
+        "mesh": "models/showcase/searsia_lucida_a.gltf; models/showcase/searsia_lucida_d.gltf; models/showcase/searsia_lucida_f.gltf",
+        "spacing": 13.0,
+        "probability": 0.5,
+        "minScale": 0.9,
+        "maxScale": 1.9,
+        "jitter": 1.0,
+        "tint": 0.06,
+        "sink": 0.02,
+        "alignToNormal": 0.0,
+        "seed": 25,
+        "biomes": "*:1",
+        "maxSlope": 0.3,
+        "viewDistance": 420,
+        "shadowDistance": 120,
+        "maxInstances": 5000,
+        "colliderDistance": 0,
+        "clusterFrequency": 0.012,
+        "clusterCoverage": 0.45
+       }
+      }
+     ]
+    },
+    {
+     "id": "5c0ca5e00000008a",
+     "type": "GameObject",
+     "name": "Shrubs",
+     "active": true,
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "components": [
+      {
+       "type": "FoliageType",
+       "enabled": true,
+       "fields": {
+        "mesh": "models/showcase/didelta_spinosa_large.gltf; models/showcase/didelta_spinosa_medium.gltf; models/showcase/didelta_spinosa_small.gltf",
+        "spacing": 21.0,
+        "probability": 0.5,
+        "minScale": 0.7,
+        "maxScale": 1.3,
+        "jitter": 1.0,
+        "tint": 0.06,
+        "sink": 0.02,
+        "alignToNormal": 0.6,
+        "seed": 24,
+        "biomes": "*:1",
+        "maxSlope": 0.3,
+        "viewDistance": 260,
+        "shadowDistance": 80,
+        "maxInstances": 5000,
+        "colliderDistance": 0,
+        "clusterFrequency": 0.02,
+        "clusterCoverage": 0.5
+       }
+      }
+     ]
+    },
+    {
+     "id": "5c0ca5e00000008b",
+     "type": "GameObject",
+     "name": "Acacias",
+     "active": true,
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "components": [
+      {
+       "type": "FoliageType",
+       "enabled": true,
+       "fields": {
+        "mesh": "models/showcase/acacia_a.gltf; models/showcase/acacia_b.gltf; models/showcase/acacia_c.gltf",
+        "spacing": 44.0,
+        "probability": 0.55,
+        "minScale": 0.85,
+        "maxScale": 1.35,
+        "jitter": 1.0,
+        "tint": 0.1,
+        "sink": 0.05,
+        "alignToNormal": 0.0,
+        "seed": 27,
+        "biomes": "*:1",
+        "maxSlope": 0.25,
+        "viewDistance": 1100,
+        "shadowDistance": 260,
+        "maxInstances": 5000,
+        "colliderDistance": 60,
+        "clusterFrequency": 0.006,
+        "clusterCoverage": 0.7
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "5c0ca5e00000007f",
+   "type": "TerrainSpline",
+   "name": "Road",
+   "active": true,
+   "position": [
+    0,
+    0,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "scale": [
+    1,
+    1,
+    1
+   ],
+   "fields": {
+    "width": 4.2,
+    "falloff": 7.0,
+    "smoothing": 30.0,
+    "biome": "Road",
+    "biomeStrength": 0.7,
+    "biomeFalloff": 2.5,
+    "material": "materials/showcase_road.material",
+    "uvLength": 2.0,
+    "tracks": 2,
+    "trackSpacing": 1.75,
+    "trackWidth": 0.55,
+    "trackDepth": 0.06,
+    "trackEdgeNoise": 0.16
+   },
+   "components": [
+    {
+     "type": "Spline",
+     "enabled": true,
+     "fields": {
+      "closed": false,
+      "points": [
+       [
+        -260,
+        0,
+        34,
+        0
+       ],
+       [
+        -170,
+        0,
+        20,
+        0
+       ],
+       [
+        -95,
+        0,
+        10,
+        0
+       ],
+       [
+        -40,
+        0,
+        9,
+        0
+       ],
+       [
+        0,
+        0,
+        9,
+        0
+       ],
+       [
+        40,
+        0,
+        9,
+        0
+       ],
+       [
+        95,
+        0,
+        6,
+        0
+       ],
+       [
+        170,
+        0,
+        -8,
+        0
+       ],
+       [
+        260,
+        0,
+        -30,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "type": "FoliageExclusion",
+     "enabled": true,
+     "fields": {
+      "spline": true,
+      "tracks": true,
+      "width": 4.6,
+      "falloff": 0.6,
+      "foliage": true,
+      "grass": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "c04570000000006b",
+   "type": "GameObject",
+   "name": "Homestead",
+   "active": true,
+   "position": [
+    0,
+    0,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "children": [
+    {
+     "id": "c045700000000001",
+     "prefab": "prefabs/kit/foundation.prefab",
+     "position": [
+      -2.0,
+      8.5,
+      -2.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000002",
+     "prefab": "prefabs/kit/floor_wood.prefab",
+     "position": [
+      -2.0,
+      8.5,
+      -2.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000003",
+     "prefab": "prefabs/kit/foundation.prefab",
+     "position": [
+      -2.0,
+      8.5,
+      -4.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000004",
+     "prefab": "prefabs/kit/floor_wood.prefab",
+     "position": [
+      -2.0,
+      8.5,
+      -4.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000005",
+     "prefab": "prefabs/kit/foundation.prefab",
+     "position": [
+      -2.0,
+      8.5,
+      -6.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000006",
+     "prefab": "prefabs/kit/floor_wood.prefab",
+     "position": [
+      -2.0,
+      8.5,
+      -6.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000007",
+     "prefab": "prefabs/kit/foundation.prefab",
+     "position": [
+      0.0,
+      8.5,
+      -2.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000008",
+     "prefab": "prefabs/kit/floor_wood.prefab",
+     "position": [
+      0.0,
+      8.5,
+      -2.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000009",
+     "prefab": "prefabs/kit/foundation.prefab",
+     "position": [
+      0.0,
+      8.5,
+      -4.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000000a",
+     "prefab": "prefabs/kit/floor_wood.prefab",
+     "position": [
+      0.0,
+      8.5,
+      -4.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000000b",
+     "prefab": "prefabs/kit/foundation.prefab",
+     "position": [
+      0.0,
+      8.5,
+      -6.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000000c",
+     "prefab": "prefabs/kit/floor_wood.prefab",
+     "position": [
+      0.0,
+      8.5,
+      -6.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000000d",
+     "prefab": "prefabs/kit/foundation.prefab",
+     "position": [
+      2.0,
+      8.5,
+      -2.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000000e",
+     "prefab": "prefabs/kit/floor_wood.prefab",
+     "position": [
+      2.0,
+      8.5,
+      -2.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000000f",
+     "prefab": "prefabs/kit/foundation.prefab",
+     "position": [
+      2.0,
+      8.5,
+      -4.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000010",
+     "prefab": "prefabs/kit/floor_wood.prefab",
+     "position": [
+      2.0,
+      8.5,
+      -4.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000011",
+     "prefab": "prefabs/kit/foundation.prefab",
+     "position": [
+      2.0,
+      8.5,
+      -6.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000012",
+     "prefab": "prefabs/kit/floor_wood.prefab",
+     "position": [
+      2.0,
+      8.5,
+      -6.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000013",
+     "prefab": "prefabs/kit/corner_mud.prefab",
+     "position": [
+      -3.0,
+      8.5,
+      -1.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000014",
+     "prefab": "prefabs/kit/corner_mud.prefab",
+     "position": [
+      -3.0,
+      8.5,
+      -3.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000015",
+     "prefab": "prefabs/kit/corner_mud.prefab",
+     "position": [
+      -3.0,
+      8.5,
+      -5.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000016",
+     "prefab": "prefabs/kit/corner_mud.prefab",
+     "position": [
+      -3.0,
+      8.5,
+      -7.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000017",
+     "prefab": "prefabs/kit/corner_mud.prefab",
+     "position": [
+      -1.0,
+      8.5,
+      -1.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000018",
+     "prefab": "prefabs/kit/corner_mud.prefab",
+     "position": [
+      -1.0,
+      8.5,
+      -7.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000019",
+     "prefab": "prefabs/kit/corner_mud.prefab",
+     "position": [
+      1.0,
+      8.5,
+      -1.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000001a",
+     "prefab": "prefabs/kit/corner_mud.prefab",
+     "position": [
+      1.0,
+      8.5,
+      -7.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000001b",
+     "prefab": "prefabs/kit/corner_mud.prefab",
+     "position": [
+      3.0,
+      8.5,
+      -1.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000001c",
+     "prefab": "prefabs/kit/corner_mud.prefab",
+     "position": [
+      3.0,
+      8.5,
+      -3.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000001d",
+     "prefab": "prefabs/kit/corner_mud.prefab",
+     "position": [
+      3.0,
+      8.5,
+      -5.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000001e",
+     "prefab": "prefabs/kit/corner_mud.prefab",
+     "position": [
+      3.0,
+      8.5,
+      -7.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000001f",
+     "prefab": "prefabs/kit/wall_window_mud.prefab",
+     "position": [
+      -2.0,
+      8.5,
+      -1.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000020",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      -2.0,
+      11.16,
+      -1.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000021",
+     "prefab": "prefabs/kit/window.prefab",
+     "position": [
+      -2.0,
+      8.5,
+      -1.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000022",
+     "prefab": "prefabs/kit/shutter.prefab",
+     "position": [
+      -2.0,
+      8.5,
+      -1.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000023",
+     "prefab": "prefabs/kit/wall_full_mud.prefab",
+     "position": [
+      -2.0,
+      8.5,
+      -7.0
+     ],
+     "rotation": [
+      0.0,
+      1.0,
+      0.0,
+      0.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000024",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      -2.0,
+      11.16,
+      -7.0
+     ],
+     "rotation": [
+      0.0,
+      1.0,
+      0.0,
+      0.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000025",
+     "prefab": "prefabs/kit/wall_door_mud.prefab",
+     "position": [
+      0.0,
+      8.5,
+      -1.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000026",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      0.0,
+      11.16,
+      -1.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000027",
+     "prefab": "prefabs/kit/door_wood.prefab",
+     "position": [
+      0.0,
+      8.5,
+      -1.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000028",
+     "prefab": "prefabs/kit/wall_full_mud.prefab",
+     "position": [
+      0.0,
+      8.5,
+      -7.0
+     ],
+     "rotation": [
+      0.0,
+      1.0,
+      0.0,
+      0.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000029",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      0.0,
+      11.16,
+      -7.0
+     ],
+     "rotation": [
+      0.0,
+      1.0,
+      0.0,
+      0.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000002a",
+     "prefab": "prefabs/kit/wall_window_mud.prefab",
+     "position": [
+      2.0,
+      8.5,
+      -1.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000002b",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      2.0,
+      11.16,
+      -1.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000002c",
+     "prefab": "prefabs/kit/window.prefab",
+     "position": [
+      2.0,
+      8.5,
+      -1.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000002d",
+     "prefab": "prefabs/kit/shutter.prefab",
+     "position": [
+      2.0,
+      8.5,
+      -1.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000002e",
+     "prefab": "prefabs/kit/wall_window_mud.prefab",
+     "position": [
+      2.0,
+      8.5,
+      -7.0
+     ],
+     "rotation": [
+      0.0,
+      1.0,
+      0.0,
+      0.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000002f",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      2.0,
+      11.16,
+      -7.0
+     ],
+     "rotation": [
+      0.0,
+      1.0,
+      0.0,
+      0.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000030",
+     "prefab": "prefabs/kit/window.prefab",
+     "position": [
+      2.0,
+      8.5,
+      -7.0
+     ],
+     "rotation": [
+      0.0,
+      1.0,
+      0.0,
+      0.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000031",
+     "prefab": "prefabs/kit/shutter.prefab",
+     "position": [
+      2.0,
+      8.5,
+      -7.0
+     ],
+     "rotation": [
+      0.0,
+      1.0,
+      0.0,
+      0.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000032",
+     "prefab": "prefabs/kit/wall_full_mud.prefab",
+     "position": [
+      3.0,
+      8.5,
+      -2.0
+     ],
+     "rotation": [
+      0.0,
+      0.707107,
+      0.0,
+      0.707107
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000033",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      3.0,
+      11.16,
+      -2.0
+     ],
+     "rotation": [
+      0.0,
+      0.707107,
+      0.0,
+      0.707107
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000034",
+     "prefab": "prefabs/kit/wall_full_mud.prefab",
+     "position": [
+      -3.0,
+      8.5,
+      -2.0
+     ],
+     "rotation": [
+      0.0,
+      -0.707107,
+      0.0,
+      0.707107
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000035",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      -3.0,
+      11.16,
+      -2.0
+     ],
+     "rotation": [
+      0.0,
+      -0.707107,
+      0.0,
+      0.707107
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000036",
+     "prefab": "prefabs/kit/wall_window_mud.prefab",
+     "position": [
+      3.0,
+      8.5,
+      -4.0
+     ],
+     "rotation": [
+      0.0,
+      0.707107,
+      0.0,
+      0.707107
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000037",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      3.0,
+      11.16,
+      -4.0
+     ],
+     "rotation": [
+      0.0,
+      0.707107,
+      0.0,
+      0.707107
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000038",
+     "prefab": "prefabs/kit/window.prefab",
+     "position": [
+      3.0,
+      8.5,
+      -4.0
+     ],
+     "rotation": [
+      0.0,
+      0.707107,
+      0.0,
+      0.707107
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000039",
+     "prefab": "prefabs/kit/shutter.prefab",
+     "position": [
+      3.0,
+      8.5,
+      -4.0
+     ],
+     "rotation": [
+      0.0,
+      0.707107,
+      0.0,
+      0.707107
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000003a",
+     "prefab": "prefabs/kit/wall_window_mud.prefab",
+     "position": [
+      -3.0,
+      8.5,
+      -4.0
+     ],
+     "rotation": [
+      0.0,
+      -0.707107,
+      0.0,
+      0.707107
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000003b",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      -3.0,
+      11.16,
+      -4.0
+     ],
+     "rotation": [
+      0.0,
+      -0.707107,
+      0.0,
+      0.707107
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000003c",
+     "prefab": "prefabs/kit/window.prefab",
+     "position": [
+      -3.0,
+      8.5,
+      -4.0
+     ],
+     "rotation": [
+      0.0,
+      -0.707107,
+      0.0,
+      0.707107
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000003d",
+     "prefab": "prefabs/kit/shutter.prefab",
+     "position": [
+      -3.0,
+      8.5,
+      -4.0
+     ],
+     "rotation": [
+      0.0,
+      -0.707107,
+      0.0,
+      0.707107
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000003e",
+     "prefab": "prefabs/kit/wall_full_mud.prefab",
+     "position": [
+      3.0,
+      8.5,
+      -6.0
+     ],
+     "rotation": [
+      0.0,
+      0.707107,
+      0.0,
+      0.707107
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000003f",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      3.0,
+      11.16,
+      -6.0
+     ],
+     "rotation": [
+      0.0,
+      0.707107,
+      0.0,
+      0.707107
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000040",
+     "prefab": "prefabs/kit/wall_full_mud.prefab",
+     "position": [
+      -3.0,
+      8.5,
+      -6.0
+     ],
+     "rotation": [
+      0.0,
+      -0.707107,
+      0.0,
+      0.707107
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000041",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      -3.0,
+      11.16,
+      -6.0
+     ],
+     "rotation": [
+      0.0,
+      -0.707107,
+      0.0,
+      0.707107
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000042",
+     "prefab": "prefabs/kit/roof_slope.prefab",
+     "position": [
+      -2.0,
+      11.16,
+      -2.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000043",
+     "prefab": "prefabs/kit/roof_gable.prefab",
+     "position": [
+      -2.0,
+      12.16,
+      -4.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000044",
+     "prefab": "prefabs/kit/roof_slope_eave.prefab",
+     "position": [
+      -2.0,
+      11.16,
+      -6.0
+     ],
+     "rotation": [
+      0.0,
+      1.0,
+      0.0,
+      0.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000045",
+     "prefab": "prefabs/kit/roof_slope.prefab",
+     "position": [
+      0.0,
+      11.16,
+      -2.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000046",
+     "prefab": "prefabs/kit/roof_gable.prefab",
+     "position": [
+      0.0,
+      12.16,
+      -4.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000047",
+     "prefab": "prefabs/kit/roof_slope_eave.prefab",
+     "position": [
+      0.0,
+      11.16,
+      -6.0
+     ],
+     "rotation": [
+      0.0,
+      1.0,
+      0.0,
+      0.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000048",
+     "prefab": "prefabs/kit/roof_slope.prefab",
+     "position": [
+      2.0,
+      11.16,
+      -2.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000049",
+     "prefab": "prefabs/kit/roof_gable.prefab",
+     "position": [
+      2.0,
+      12.16,
+      -4.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000004a",
+     "prefab": "prefabs/kit/roof_slope_eave.prefab",
+     "position": [
+      2.0,
+      11.16,
+      -6.0
+     ],
+     "rotation": [
+      0.0,
+      1.0,
+      0.0,
+      0.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000004b",
+     "prefab": "prefabs/kit/gable_side_l_mud.prefab",
+     "position": [
+      3.0,
+      11.16,
+      -2.0
+     ],
+     "rotation": [
+      0.0,
+      0.707107,
+      0.0,
+      0.707107
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000004c",
+     "prefab": "prefabs/kit/gable_peak_tall_mud.prefab",
+     "position": [
+      3.0,
+      11.16,
+      -4.0
+     ],
+     "rotation": [
+      0.0,
+      0.707107,
+      0.0,
+      0.707107
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000004d",
+     "prefab": "prefabs/kit/gable_side_r_mud.prefab",
+     "position": [
+      3.0,
+      11.16,
+      -6.0
+     ],
+     "rotation": [
+      0.0,
+      0.707107,
+      0.0,
+      0.707107
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000004e",
+     "prefab": "prefabs/kit/gable_side_r_mud.prefab",
+     "position": [
+      -3.0,
+      11.16,
+      -2.0
+     ],
+     "rotation": [
+      0.0,
+      -0.707107,
+      0.0,
+      0.707107
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000004f",
+     "prefab": "prefabs/kit/gable_peak_tall_mud.prefab",
+     "position": [
+      -3.0,
+      11.16,
+      -4.0
+     ],
+     "rotation": [
+      0.0,
+      -0.707107,
+      0.0,
+      0.707107
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000050",
+     "prefab": "prefabs/kit/gable_side_l_mud.prefab",
+     "position": [
+      -3.0,
+      11.16,
+      -6.0
+     ],
+     "rotation": [
+      0.0,
+      -0.707107,
+      0.0,
+      0.707107
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000051",
+     "prefab": "prefabs/kit/veranda_floor.prefab",
+     "position": [
+      -2.0,
+      8.5,
+      0.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000052",
+     "prefab": "prefabs/kit/roof_lean.prefab",
+     "position": [
+      -2.0,
+      10.5,
+      0.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000053",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      -2.0,
+      10.48,
+      1.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000054",
+     "prefab": "prefabs/kit/railing.prefab",
+     "position": [
+      -2.0,
+      8.5,
+      1.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000055",
+     "prefab": "prefabs/kit/veranda_floor.prefab",
+     "position": [
+      0.0,
+      8.5,
+      0.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000056",
+     "prefab": "prefabs/kit/roof_lean.prefab",
+     "position": [
+      0.0,
+      10.5,
+      0.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000057",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      0.0,
+      10.48,
+      1.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000058",
+     "prefab": "prefabs/kit/stairs.prefab",
+     "position": [
+      0.0,
+      8.5,
+      1.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000059",
+     "prefab": "prefabs/kit/veranda_floor.prefab",
+     "position": [
+      2.0,
+      8.5,
+      0.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000005a",
+     "prefab": "prefabs/kit/roof_lean.prefab",
+     "position": [
+      2.0,
+      10.5,
+      0.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000005b",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      2.0,
+      10.48,
+      1.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000005c",
+     "prefab": "prefabs/kit/railing.prefab",
+     "position": [
+      2.0,
+      8.5,
+      1.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000005d",
+     "prefab": "prefabs/kit/post_short.prefab",
+     "position": [
+      -3.0,
+      8.5,
+      1.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000005e",
+     "prefab": "prefabs/kit/brace.prefab",
+     "position": [
+      -3.0,
+      10.5,
+      1.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000005f",
+     "prefab": "prefabs/kit/post_short.prefab",
+     "position": [
+      -1.0,
+      8.5,
+      1.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000060",
+     "prefab": "prefabs/kit/brace.prefab",
+     "position": [
+      -1.0,
+      10.5,
+      1.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000061",
+     "prefab": "prefabs/kit/brace.prefab",
+     "position": [
+      -1.0,
+      10.5,
+      1.0
+     ],
+     "rotation": [
+      0.0,
+      1.0,
+      0.0,
+      0.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000062",
+     "prefab": "prefabs/kit/post_short.prefab",
+     "position": [
+      1.0,
+      8.5,
+      1.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000063",
+     "prefab": "prefabs/kit/brace.prefab",
+     "position": [
+      1.0,
+      10.5,
+      1.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000064",
+     "prefab": "prefabs/kit/brace.prefab",
+     "position": [
+      1.0,
+      10.5,
+      1.0
+     ],
+     "rotation": [
+      0.0,
+      1.0,
+      0.0,
+      0.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000065",
+     "prefab": "prefabs/kit/post_short.prefab",
+     "position": [
+      3.0,
+      8.5,
+      1.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000066",
+     "prefab": "prefabs/kit/brace.prefab",
+     "position": [
+      3.0,
+      10.5,
+      1.0
+     ],
+     "rotation": [
+      0.0,
+      1.0,
+      0.0,
+      0.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000067",
+     "prefab": "prefabs/kit/railing.prefab",
+     "position": [
+      3.0,
+      8.5,
+      0.0
+     ],
+     "rotation": [
+      0.0,
+      0.707107,
+      0.0,
+      0.707107
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000068",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      3.0,
+      10.48,
+      0.0
+     ],
+     "rotation": [
+      0.0,
+      0.707107,
+      0.0,
+      0.707107
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000069",
+     "prefab": "prefabs/kit/railing.prefab",
+     "position": [
+      -3.0,
+      8.5,
+      0.0
+     ],
+     "rotation": [
+      0.0,
+      0.707107,
+      0.0,
+      0.707107
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000006a",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      -3.0,
+      10.48,
+      0.0
+     ],
+     "rotation": [
+      0.0,
+      0.707107,
+      0.0,
+      0.707107
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    }
+   ]
+  },
+  {
+   "id": "c04570000000006c",
+   "type": "GameObject",
+   "name": "Homestead: room",
+   "active": true,
+   "position": [
+    0.0,
+    8.5,
+    -4.0
+   ],
+   "rotation": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "components": [
+    {
+     "type": "AmbientProbe",
+     "enabled": true,
+     "fields": {
+      "size": [
+       5.7,
+       4.1,
+       5.7
+      ],
+      "offset": [
+       0.0,
+       2.05,
+       0.0
+      ],
+      "intensity": 0.42,
+      "fade": 0.25,
+      "roofDrop": [
+       1.5,
+       1.5
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "c045700000000077",
+   "type": "GameObject",
+   "name": "Homestead: dressing",
+   "active": true,
+   "position": [
+    0,
+    0,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "children": [
+    {
+     "id": "c04570000000006d",
+     "prefab": "prefabs/outpost/water_tank.prefab",
+     "position": [
+      5.6,
+      8.0,
+      -5.5
+     ],
+     "rotation": [
+      0.0,
+      0.087156,
+      0.0,
+      0.996195
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000006e",
+     "prefab": "prefabs/outpost/oil_drums.prefab",
+     "position": [
+      5.4,
+      8.0,
+      -2.4
+     ],
+     "rotation": [
+      0.0,
+      0.258819,
+      0.0,
+      0.965926
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000006f",
+     "prefab": "prefabs/kit/lamp.prefab",
+     "position": [
+      -4.6,
+      8.0,
+      2.4
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000070",
+     "prefab": "prefabs/kit/sign.prefab",
+     "position": [
+      4.2,
+      8.0,
+      3.2
+     ],
+     "rotation": [
+      0.0,
+      -0.104528,
+      0.0,
+      0.994522
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000071",
+     "prefab": "prefabs/showcase/Barrel_01.prefab",
+     "position": [
+      -3.7,
+      8.0,
+      -1.6
+     ],
+     "rotation": [
+      0.0,
+      0.34202,
+      0.0,
+      0.939693
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000072",
+     "prefab": "prefabs/showcase/wooden_bucket_01.prefab",
+     "position": [
+      -4.2,
+      8.0,
+      -2.3
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000073",
+     "prefab": "prefabs/showcase/wooden_crate_02.prefab",
+     "position": [
+      1.5,
+      8.0,
+      1.6
+     ],
+     "rotation": [
+      0.0,
+      0.130526,
+      0.0,
+      0.991445
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000074",
+     "prefab": "prefabs/showcase/WoodenTable_03.prefab",
+     "position": [
+      -1.6,
+      8.55,
+      -0.1
+     ],
+     "rotation": [
+      0.0,
+      0.707107,
+      0.0,
+      0.707107
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000075",
+     "prefab": "prefabs/showcase/plastic_monobloc_chair_01.prefab",
+     "position": [
+      -2.4,
+      8.55,
+      0.3
+     ],
+     "rotation": [
+      0.0,
+      0.819152,
+      0.0,
+      -0.573576
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000076",
+     "prefab": "prefabs/kit/satellite_dish.prefab",
+     "position": [
+      2.1,
+      12.41,
+      -4.7
+     ],
+     "rotation": [
+      0.0,
+      -0.173648,
+      0.0,
+      0.984808
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    }
+   ]
+  },
+  {
+   "id": "c045700000000078",
+   "type": "GameObject",
+   "name": "Homestead: lamp",
+   "active": true,
+   "position": [
+    -4.15,
+    10.15,
+    2.4
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "components": [
+    {
+     "type": "PointLight",
+     "enabled": true,
+     "fields": {
+      "color": [
+       1.0,
+       0.7,
+       0.38
+      ],
+      "intensity": 2.0,
+      "range": 7.0,
+      "castShadows": true,
+      "sourceRadius": 0.05
+     }
+    }
+   ]
+  },
+  {
+   "id": "c0457000000000cb",
+   "type": "GameObject",
+   "name": "Plaster house",
+   "active": true,
+   "position": [
+    0,
+    0,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "children": [
+    {
+     "id": "c045700000000079",
+     "prefab": "prefabs/kit/foundation.prefab",
+     "position": [
+      -15.178,
+      8.5,
+      -4.771
+     ],
+     "rotation": [
+      0.0,
+      0.190809,
+      0.0,
+      0.981627
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000007a",
+     "prefab": "prefabs/kit/floor_wood.prefab",
+     "position": [
+      -15.178,
+      8.5,
+      -4.771
+     ],
+     "rotation": [
+      0.0,
+      0.190809,
+      0.0,
+      0.981627
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000007b",
+     "prefab": "prefabs/kit/foundation.prefab",
+     "position": [
+      -15.927,
+      8.5,
+      -6.625
+     ],
+     "rotation": [
+      0.0,
+      0.190809,
+      0.0,
+      0.981627
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000007c",
+     "prefab": "prefabs/kit/floor_wood.prefab",
+     "position": [
+      -15.927,
+      8.5,
+      -6.625
+     ],
+     "rotation": [
+      0.0,
+      0.190809,
+      0.0,
+      0.981627
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000007d",
+     "prefab": "prefabs/kit/foundation.prefab",
+     "position": [
+      -16.676,
+      8.5,
+      -8.48
+     ],
+     "rotation": [
+      0.0,
+      0.190809,
+      0.0,
+      0.981627
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000007e",
+     "prefab": "prefabs/kit/floor_wood.prefab",
+     "position": [
+      -16.676,
+      8.5,
+      -8.48
+     ],
+     "rotation": [
+      0.0,
+      0.190809,
+      0.0,
+      0.981627
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000007f",
+     "prefab": "prefabs/kit/foundation.prefab",
+     "position": [
+      -13.324,
+      8.5,
+      -5.52
+     ],
+     "rotation": [
+      0.0,
+      0.190809,
+      0.0,
+      0.981627
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000080",
+     "prefab": "prefabs/kit/floor_wood.prefab",
+     "position": [
+      -13.324,
+      8.5,
+      -5.52
+     ],
+     "rotation": [
+      0.0,
+      0.190809,
+      0.0,
+      0.981627
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000081",
+     "prefab": "prefabs/kit/foundation.prefab",
+     "position": [
+      -14.073,
+      8.5,
+      -7.375
+     ],
+     "rotation": [
+      0.0,
+      0.190809,
+      0.0,
+      0.981627
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000082",
+     "prefab": "prefabs/kit/floor_wood.prefab",
+     "position": [
+      -14.073,
+      8.5,
+      -7.375
+     ],
+     "rotation": [
+      0.0,
+      0.190809,
+      0.0,
+      0.981627
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000083",
+     "prefab": "prefabs/kit/foundation.prefab",
+     "position": [
+      -14.822,
+      8.5,
+      -9.229
+     ],
+     "rotation": [
+      0.0,
+      0.190809,
+      0.0,
+      0.981627
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000084",
+     "prefab": "prefabs/kit/floor_wood.prefab",
+     "position": [
+      -14.822,
+      8.5,
+      -9.229
+     ],
+     "rotation": [
+      0.0,
+      0.190809,
+      0.0,
+      0.981627
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000085",
+     "prefab": "prefabs/kit/corner_plaster.prefab",
+     "position": [
+      -15.731,
+      8.5,
+      -3.469
+     ],
+     "rotation": [
+      0.0,
+      0.190809,
+      0.0,
+      0.981627
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000086",
+     "prefab": "prefabs/kit/corner_plaster.prefab",
+     "position": [
+      -16.48,
+      8.5,
+      -5.324
+     ],
+     "rotation": [
+      0.0,
+      0.190809,
+      0.0,
+      0.981627
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000087",
+     "prefab": "prefabs/kit/corner_plaster.prefab",
+     "position": [
+      -17.229,
+      8.5,
+      -7.178
+     ],
+     "rotation": [
+      0.0,
+      0.190809,
+      0.0,
+      0.981627
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000088",
+     "prefab": "prefabs/kit/corner_plaster.prefab",
+     "position": [
+      -17.978,
+      8.5,
+      -9.032
+     ],
+     "rotation": [
+      0.0,
+      0.190809,
+      0.0,
+      0.981627
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000089",
+     "prefab": "prefabs/kit/corner_plaster.prefab",
+     "position": [
+      -13.876,
+      8.5,
+      -4.218
+     ],
+     "rotation": [
+      0.0,
+      0.190809,
+      0.0,
+      0.981627
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000008a",
+     "prefab": "prefabs/kit/corner_plaster.prefab",
+     "position": [
+      -16.124,
+      8.5,
+      -9.782
+     ],
+     "rotation": [
+      0.0,
+      0.190809,
+      0.0,
+      0.981627
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000008b",
+     "prefab": "prefabs/kit/corner_plaster.prefab",
+     "position": [
+      -12.022,
+      8.5,
+      -4.968
+     ],
+     "rotation": [
+      0.0,
+      0.190809,
+      0.0,
+      0.981627
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000008c",
+     "prefab": "prefabs/kit/corner_plaster.prefab",
+     "position": [
+      -12.771,
+      8.5,
+      -6.822
+     ],
+     "rotation": [
+      0.0,
+      0.190809,
+      0.0,
+      0.981627
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000008d",
+     "prefab": "prefabs/kit/corner_plaster.prefab",
+     "position": [
+      -13.52,
+      8.5,
+      -8.676
+     ],
+     "rotation": [
+      0.0,
+      0.190809,
+      0.0,
+      0.981627
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000008e",
+     "prefab": "prefabs/kit/corner_plaster.prefab",
+     "position": [
+      -14.269,
+      8.5,
+      -10.531
+     ],
+     "rotation": [
+      0.0,
+      0.190809,
+      0.0,
+      0.981627
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000008f",
+     "prefab": "prefabs/kit/wall_window_plaster.prefab",
+     "position": [
+      -14.803,
+      8.5,
+      -3.844
+     ],
+     "rotation": [
+      0.0,
+      0.190809,
+      0.0,
+      0.981627
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000090",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      -14.803,
+      11.16,
+      -3.844
+     ],
+     "rotation": [
+      0.0,
+      0.190809,
+      0.0,
+      0.981627
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000091",
+     "prefab": "prefabs/kit/window.prefab",
+     "position": [
+      -14.803,
+      8.5,
+      -3.844
+     ],
+     "rotation": [
+      0.0,
+      0.190809,
+      0.0,
+      0.981627
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000092",
+     "prefab": "prefabs/kit/shutter.prefab",
+     "position": [
+      -14.803,
+      8.5,
+      -3.844
+     ],
+     "rotation": [
+      0.0,
+      0.190809,
+      0.0,
+      0.981627
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000093",
+     "prefab": "prefabs/kit/wall_full_plaster.prefab",
+     "position": [
+      -17.051,
+      8.5,
+      -9.407
+     ],
+     "rotation": [
+      0.0,
+      0.981627,
+      0.0,
+      -0.190809
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000094",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      -17.051,
+      11.16,
+      -9.407
+     ],
+     "rotation": [
+      0.0,
+      0.981627,
+      0.0,
+      -0.190809
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000095",
+     "prefab": "prefabs/kit/wall_door_plaster.prefab",
+     "position": [
+      -12.949,
+      8.5,
+      -4.593
+     ],
+     "rotation": [
+      0.0,
+      0.190809,
+      0.0,
+      0.981627
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000096",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      -12.949,
+      11.16,
+      -4.593
+     ],
+     "rotation": [
+      0.0,
+      0.190809,
+      0.0,
+      0.981627
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000097",
+     "prefab": "prefabs/kit/door_wood.prefab",
+     "position": [
+      -12.949,
+      8.5,
+      -4.593
+     ],
+     "rotation": [
+      0.0,
+      0.190809,
+      0.0,
+      0.981627
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000098",
+     "prefab": "prefabs/kit/wall_window_plaster.prefab",
+     "position": [
+      -15.197,
+      8.5,
+      -10.156
+     ],
+     "rotation": [
+      0.0,
+      0.981627,
+      0.0,
+      -0.190809
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000099",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      -15.197,
+      11.16,
+      -10.156
+     ],
+     "rotation": [
+      0.0,
+      0.981627,
+      0.0,
+      -0.190809
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000009a",
+     "prefab": "prefabs/kit/window.prefab",
+     "position": [
+      -15.197,
+      8.5,
+      -10.156
+     ],
+     "rotation": [
+      0.0,
+      0.981627,
+      0.0,
+      -0.190809
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000009b",
+     "prefab": "prefabs/kit/shutter.prefab",
+     "position": [
+      -15.197,
+      8.5,
+      -10.156
+     ],
+     "rotation": [
+      0.0,
+      0.981627,
+      0.0,
+      -0.190809
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000009c",
+     "prefab": "prefabs/kit/wall_full_plaster.prefab",
+     "position": [
+      -12.396,
+      8.5,
+      -5.895
+     ],
+     "rotation": [
+      0.0,
+      0.829038,
+      0.0,
+      0.559193
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000009d",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      -12.396,
+      11.16,
+      -5.895
+     ],
+     "rotation": [
+      0.0,
+      0.829038,
+      0.0,
+      0.559193
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000009e",
+     "prefab": "prefabs/kit/wall_full_plaster.prefab",
+     "position": [
+      -16.105,
+      8.5,
+      -4.396
+     ],
+     "rotation": [
+      0.0,
+      -0.559193,
+      0.0,
+      0.829038
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000009f",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      -16.105,
+      11.16,
+      -4.396
+     ],
+     "rotation": [
+      0.0,
+      -0.559193,
+      0.0,
+      0.829038
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000a0",
+     "prefab": "prefabs/kit/wall_window_plaster.prefab",
+     "position": [
+      -13.146,
+      8.5,
+      -7.749
+     ],
+     "rotation": [
+      0.0,
+      0.829038,
+      0.0,
+      0.559193
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000a1",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      -13.146,
+      11.16,
+      -7.749
+     ],
+     "rotation": [
+      0.0,
+      0.829038,
+      0.0,
+      0.559193
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000a2",
+     "prefab": "prefabs/kit/window.prefab",
+     "position": [
+      -13.146,
+      8.5,
+      -7.749
+     ],
+     "rotation": [
+      0.0,
+      0.829038,
+      0.0,
+      0.559193
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000a3",
+     "prefab": "prefabs/kit/shutter.prefab",
+     "position": [
+      -13.146,
+      8.5,
+      -7.749
+     ],
+     "rotation": [
+      0.0,
+      0.829038,
+      0.0,
+      0.559193
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000a4",
+     "prefab": "prefabs/kit/wall_window_plaster.prefab",
+     "position": [
+      -16.854,
+      8.5,
+      -6.251
+     ],
+     "rotation": [
+      0.0,
+      -0.559193,
+      0.0,
+      0.829038
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000a5",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      -16.854,
+      11.16,
+      -6.251
+     ],
+     "rotation": [
+      0.0,
+      -0.559193,
+      0.0,
+      0.829038
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000a6",
+     "prefab": "prefabs/kit/window.prefab",
+     "position": [
+      -16.854,
+      8.5,
+      -6.251
+     ],
+     "rotation": [
+      0.0,
+      -0.559193,
+      0.0,
+      0.829038
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000a7",
+     "prefab": "prefabs/kit/shutter.prefab",
+     "position": [
+      -16.854,
+      8.5,
+      -6.251
+     ],
+     "rotation": [
+      0.0,
+      -0.559193,
+      0.0,
+      0.829038
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000a8",
+     "prefab": "prefabs/kit/wall_full_plaster.prefab",
+     "position": [
+      -13.895,
+      8.5,
+      -9.604
+     ],
+     "rotation": [
+      0.0,
+      0.829038,
+      0.0,
+      0.559193
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000a9",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      -13.895,
+      11.16,
+      -9.604
+     ],
+     "rotation": [
+      0.0,
+      0.829038,
+      0.0,
+      0.559193
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000aa",
+     "prefab": "prefabs/kit/wall_full_plaster.prefab",
+     "position": [
+      -17.604,
+      8.5,
+      -8.105
+     ],
+     "rotation": [
+      0.0,
+      -0.559193,
+      0.0,
+      0.829038
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000ab",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      -17.604,
+      11.16,
+      -8.105
+     ],
+     "rotation": [
+      0.0,
+      -0.559193,
+      0.0,
+      0.829038
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000ac",
+     "prefab": "prefabs/kit/roof_slope.prefab",
+     "position": [
+      -15.178,
+      11.16,
+      -4.771
+     ],
+     "rotation": [
+      0.0,
+      0.190809,
+      0.0,
+      0.981627
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000ad",
+     "prefab": "prefabs/kit/roof_gable.prefab",
+     "position": [
+      -15.927,
+      12.16,
+      -6.625
+     ],
+     "rotation": [
+      0.0,
+      0.190809,
+      0.0,
+      0.981627
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000ae",
+     "prefab": "prefabs/kit/roof_slope_eave.prefab",
+     "position": [
+      -16.676,
+      11.16,
+      -8.48
+     ],
+     "rotation": [
+      0.0,
+      0.981627,
+      0.0,
+      -0.190809
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000af",
+     "prefab": "prefabs/kit/roof_slope.prefab",
+     "position": [
+      -13.324,
+      11.16,
+      -5.52
+     ],
+     "rotation": [
+      0.0,
+      0.190809,
+      0.0,
+      0.981627
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000b0",
+     "prefab": "prefabs/kit/roof_gable.prefab",
+     "position": [
+      -14.073,
+      12.16,
+      -7.375
+     ],
+     "rotation": [
+      0.0,
+      0.190809,
+      0.0,
+      0.981627
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000b1",
+     "prefab": "prefabs/kit/roof_slope_eave.prefab",
+     "position": [
+      -14.822,
+      11.16,
+      -9.229
+     ],
+     "rotation": [
+      0.0,
+      0.981627,
+      0.0,
+      -0.190809
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000b2",
+     "prefab": "prefabs/kit/gable_side_l_plaster.prefab",
+     "position": [
+      -12.396,
+      11.16,
+      -5.895
+     ],
+     "rotation": [
+      0.0,
+      0.829038,
+      0.0,
+      0.559193
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000b3",
+     "prefab": "prefabs/kit/gable_peak_tall_plaster.prefab",
+     "position": [
+      -13.146,
+      11.16,
+      -7.749
+     ],
+     "rotation": [
+      0.0,
+      0.829038,
+      0.0,
+      0.559193
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000b4",
+     "prefab": "prefabs/kit/gable_side_r_plaster.prefab",
+     "position": [
+      -13.895,
+      11.16,
+      -9.604
+     ],
+     "rotation": [
+      0.0,
+      0.829038,
+      0.0,
+      0.559193
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000b5",
+     "prefab": "prefabs/kit/gable_side_r_plaster.prefab",
+     "position": [
+      -16.105,
+      11.16,
+      -4.396
+     ],
+     "rotation": [
+      0.0,
+      -0.559193,
+      0.0,
+      0.829038
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000b6",
+     "prefab": "prefabs/kit/gable_peak_tall_plaster.prefab",
+     "position": [
+      -16.854,
+      11.16,
+      -6.251
+     ],
+     "rotation": [
+      0.0,
+      -0.559193,
+      0.0,
+      0.829038
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000b7",
+     "prefab": "prefabs/kit/gable_side_l_plaster.prefab",
+     "position": [
+      -17.604,
+      11.16,
+      -8.105
+     ],
+     "rotation": [
+      0.0,
+      -0.559193,
+      0.0,
+      0.829038
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000b8",
+     "prefab": "prefabs/kit/veranda_floor.prefab",
+     "position": [
+      -14.429,
+      8.5,
+      -2.917
+     ],
+     "rotation": [
+      0.0,
+      0.190809,
+      0.0,
+      0.981627
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000b9",
+     "prefab": "prefabs/kit/roof_lean.prefab",
+     "position": [
+      -14.429,
+      10.5,
+      -2.917
+     ],
+     "rotation": [
+      0.0,
+      0.190809,
+      0.0,
+      0.981627
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000ba",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      -14.054,
+      10.48,
+      -1.989
+     ],
+     "rotation": [
+      0.0,
+      0.190809,
+      0.0,
+      0.981627
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000bb",
+     "prefab": "prefabs/kit/railing.prefab",
+     "position": [
+      -14.054,
+      8.5,
+      -1.989
+     ],
+     "rotation": [
+      0.0,
+      0.190809,
+      0.0,
+      0.981627
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000bc",
+     "prefab": "prefabs/kit/veranda_floor.prefab",
+     "position": [
+      -12.574,
+      8.5,
+      -3.666
+     ],
+     "rotation": [
+      0.0,
+      0.190809,
+      0.0,
+      0.981627
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000bd",
+     "prefab": "prefabs/kit/roof_lean.prefab",
+     "position": [
+      -12.574,
+      10.5,
+      -3.666
+     ],
+     "rotation": [
+      0.0,
+      0.190809,
+      0.0,
+      0.981627
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000be",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      -12.2,
+      10.48,
+      -2.739
+     ],
+     "rotation": [
+      0.0,
+      0.190809,
+      0.0,
+      0.981627
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000bf",
+     "prefab": "prefabs/kit/stairs.prefab",
+     "position": [
+      -12.2,
+      8.5,
+      -2.739
+     ],
+     "rotation": [
+      0.0,
+      0.190809,
+      0.0,
+      0.981627
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000c0",
+     "prefab": "prefabs/kit/post_short.prefab",
+     "position": [
+      -14.981,
+      8.5,
+      -1.615
+     ],
+     "rotation": [
+      0.0,
+      0.190809,
+      0.0,
+      0.981627
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000c1",
+     "prefab": "prefabs/kit/brace.prefab",
+     "position": [
+      -14.981,
+      10.5,
+      -1.615
+     ],
+     "rotation": [
+      0.0,
+      0.190809,
+      0.0,
+      0.981627
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000c2",
+     "prefab": "prefabs/kit/post_short.prefab",
+     "position": [
+      -13.127,
+      8.5,
+      -2.364
+     ],
+     "rotation": [
+      0.0,
+      0.190809,
+      0.0,
+      0.981627
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000c3",
+     "prefab": "prefabs/kit/brace.prefab",
+     "position": [
+      -13.127,
+      10.5,
+      -2.364
+     ],
+     "rotation": [
+      0.0,
+      0.190809,
+      0.0,
+      0.981627
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000c4",
+     "prefab": "prefabs/kit/brace.prefab",
+     "position": [
+      -13.127,
+      10.5,
+      -2.364
+     ],
+     "rotation": [
+      0.0,
+      0.981627,
+      0.0,
+      -0.190809
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000c5",
+     "prefab": "prefabs/kit/post_short.prefab",
+     "position": [
+      -11.273,
+      8.5,
+      -3.113
+     ],
+     "rotation": [
+      0.0,
+      0.190809,
+      0.0,
+      0.981627
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000c6",
+     "prefab": "prefabs/kit/brace.prefab",
+     "position": [
+      -11.273,
+      10.5,
+      -3.113
+     ],
+     "rotation": [
+      0.0,
+      0.981627,
+      0.0,
+      -0.190809
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000c7",
+     "prefab": "prefabs/kit/railing.prefab",
+     "position": [
+      -11.647,
+      8.5,
+      -4.04
+     ],
+     "rotation": [
+      0.0,
+      0.829038,
+      0.0,
+      0.559193
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000c8",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      -11.647,
+      10.48,
+      -4.04
+     ],
+     "rotation": [
+      0.0,
+      0.829038,
+      0.0,
+      0.559193
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000c9",
+     "prefab": "prefabs/kit/railing.prefab",
+     "position": [
+      -15.356,
+      8.5,
+      -2.542
+     ],
+     "rotation": [
+      0.0,
+      0.829038,
+      0.0,
+      0.559193
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000ca",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      -15.356,
+      10.48,
+      -2.542
+     ],
+     "rotation": [
+      0.0,
+      0.829038,
+      0.0,
+      0.559193
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    }
+   ]
+  },
+  {
+   "id": "c0457000000000cc",
+   "type": "GameObject",
+   "name": "Plaster house: room",
+   "active": true,
+   "position": [
+    -15.0,
+    8.5,
+    -7.0
+   ],
+   "rotation": [
+    0.0,
+    0.190809,
+    0.0,
+    0.981627
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "components": [
+    {
+     "type": "AmbientProbe",
+     "enabled": true,
+     "fields": {
+      "size": [
+       3.7,
+       4.1,
+       5.7
+      ],
+      "offset": [
+       0.0,
+       2.05,
+       0.0
+      ],
+      "intensity": 0.42,
+      "fade": 0.25,
+      "roofDrop": [
+       1.5,
+       1.5
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "c04570000000011b",
+   "type": "GameObject",
+   "name": "Timber house",
+   "active": true,
+   "position": [
+    0,
+    0,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "children": [
+    {
+     "id": "c0457000000000cd",
+     "prefab": "prefabs/kit/foundation.prefab",
+     "position": [
+      12.431,
+      8.5,
+      -6.407
+     ],
+     "rotation": [
+      0.0,
+      -0.156434,
+      0.0,
+      0.987688
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000ce",
+     "prefab": "prefabs/kit/floor_wood.prefab",
+     "position": [
+      12.431,
+      8.5,
+      -6.407
+     ],
+     "rotation": [
+      0.0,
+      -0.156434,
+      0.0,
+      0.987688
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000cf",
+     "prefab": "prefabs/kit/foundation.prefab",
+     "position": [
+      13.049,
+      8.5,
+      -8.309
+     ],
+     "rotation": [
+      0.0,
+      -0.156434,
+      0.0,
+      0.987688
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000d0",
+     "prefab": "prefabs/kit/floor_wood.prefab",
+     "position": [
+      13.049,
+      8.5,
+      -8.309
+     ],
+     "rotation": [
+      0.0,
+      -0.156434,
+      0.0,
+      0.987688
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000d1",
+     "prefab": "prefabs/kit/foundation.prefab",
+     "position": [
+      13.667,
+      8.5,
+      -10.211
+     ],
+     "rotation": [
+      0.0,
+      -0.156434,
+      0.0,
+      0.987688
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000d2",
+     "prefab": "prefabs/kit/floor_wood.prefab",
+     "position": [
+      13.667,
+      8.5,
+      -10.211
+     ],
+     "rotation": [
+      0.0,
+      -0.156434,
+      0.0,
+      0.987688
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000d3",
+     "prefab": "prefabs/kit/foundation.prefab",
+     "position": [
+      14.333,
+      8.5,
+      -5.789
+     ],
+     "rotation": [
+      0.0,
+      -0.156434,
+      0.0,
+      0.987688
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000d4",
+     "prefab": "prefabs/kit/floor_wood.prefab",
+     "position": [
+      14.333,
+      8.5,
+      -5.789
+     ],
+     "rotation": [
+      0.0,
+      -0.156434,
+      0.0,
+      0.987688
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000d5",
+     "prefab": "prefabs/kit/foundation.prefab",
+     "position": [
+      14.951,
+      8.5,
+      -7.691
+     ],
+     "rotation": [
+      0.0,
+      -0.156434,
+      0.0,
+      0.987688
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000d6",
+     "prefab": "prefabs/kit/floor_wood.prefab",
+     "position": [
+      14.951,
+      8.5,
+      -7.691
+     ],
+     "rotation": [
+      0.0,
+      -0.156434,
+      0.0,
+      0.987688
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000d7",
+     "prefab": "prefabs/kit/foundation.prefab",
+     "position": [
+      15.569,
+      8.5,
+      -9.593
+     ],
+     "rotation": [
+      0.0,
+      -0.156434,
+      0.0,
+      0.987688
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000d8",
+     "prefab": "prefabs/kit/floor_wood.prefab",
+     "position": [
+      15.569,
+      8.5,
+      -9.593
+     ],
+     "rotation": [
+      0.0,
+      -0.156434,
+      0.0,
+      0.987688
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000d9",
+     "prefab": "prefabs/kit/post.prefab",
+     "position": [
+      11.171,
+      8.5,
+      -5.765
+     ],
+     "rotation": [
+      0.0,
+      -0.156434,
+      0.0,
+      0.987688
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000da",
+     "prefab": "prefabs/kit/post.prefab",
+     "position": [
+      11.789,
+      8.5,
+      -7.667
+     ],
+     "rotation": [
+      0.0,
+      -0.156434,
+      0.0,
+      0.987688
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000db",
+     "prefab": "prefabs/kit/post.prefab",
+     "position": [
+      12.407,
+      8.5,
+      -9.569
+     ],
+     "rotation": [
+      0.0,
+      -0.156434,
+      0.0,
+      0.987688
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000dc",
+     "prefab": "prefabs/kit/post.prefab",
+     "position": [
+      13.025,
+      8.5,
+      -11.471
+     ],
+     "rotation": [
+      0.0,
+      -0.156434,
+      0.0,
+      0.987688
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000dd",
+     "prefab": "prefabs/kit/post.prefab",
+     "position": [
+      13.073,
+      8.5,
+      -5.147
+     ],
+     "rotation": [
+      0.0,
+      -0.156434,
+      0.0,
+      0.987688
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000de",
+     "prefab": "prefabs/kit/post.prefab",
+     "position": [
+      14.927,
+      8.5,
+      -10.853
+     ],
+     "rotation": [
+      0.0,
+      -0.156434,
+      0.0,
+      0.987688
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000df",
+     "prefab": "prefabs/kit/post.prefab",
+     "position": [
+      14.975,
+      8.5,
+      -4.529
+     ],
+     "rotation": [
+      0.0,
+      -0.156434,
+      0.0,
+      0.987688
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000e0",
+     "prefab": "prefabs/kit/post.prefab",
+     "position": [
+      15.593,
+      8.5,
+      -6.431
+     ],
+     "rotation": [
+      0.0,
+      -0.156434,
+      0.0,
+      0.987688
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000e1",
+     "prefab": "prefabs/kit/post.prefab",
+     "position": [
+      16.211,
+      8.5,
+      -8.333
+     ],
+     "rotation": [
+      0.0,
+      -0.156434,
+      0.0,
+      0.987688
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000e2",
+     "prefab": "prefabs/kit/post.prefab",
+     "position": [
+      16.829,
+      8.5,
+      -10.235
+     ],
+     "rotation": [
+      0.0,
+      -0.156434,
+      0.0,
+      0.987688
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000e3",
+     "prefab": "prefabs/kit/wall_window_timber.prefab",
+     "position": [
+      12.122,
+      8.5,
+      -5.456
+     ],
+     "rotation": [
+      0.0,
+      -0.156434,
+      0.0,
+      0.987688
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000e4",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      12.122,
+      11.16,
+      -5.456
+     ],
+     "rotation": [
+      0.0,
+      -0.156434,
+      0.0,
+      0.987688
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000e5",
+     "prefab": "prefabs/kit/window.prefab",
+     "position": [
+      12.122,
+      8.5,
+      -5.456
+     ],
+     "rotation": [
+      0.0,
+      -0.156434,
+      0.0,
+      0.987688
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000e6",
+     "prefab": "prefabs/kit/wall_full_timber.prefab",
+     "position": [
+      13.976,
+      8.5,
+      -11.162
+     ],
+     "rotation": [
+      0.0,
+      0.987688,
+      0.0,
+      0.156434
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000e7",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      13.976,
+      11.16,
+      -11.162
+     ],
+     "rotation": [
+      0.0,
+      0.987688,
+      0.0,
+      0.156434
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000e8",
+     "prefab": "prefabs/kit/wall_door_timber.prefab",
+     "position": [
+      14.024,
+      8.5,
+      -4.838
+     ],
+     "rotation": [
+      0.0,
+      -0.156434,
+      0.0,
+      0.987688
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000e9",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      14.024,
+      11.16,
+      -4.838
+     ],
+     "rotation": [
+      0.0,
+      -0.156434,
+      0.0,
+      0.987688
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000ea",
+     "prefab": "prefabs/kit/door_wood.prefab",
+     "position": [
+      14.024,
+      8.5,
+      -4.838
+     ],
+     "rotation": [
+      0.0,
+      -0.156434,
+      0.0,
+      0.987688
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000eb",
+     "prefab": "prefabs/kit/wall_window_timber.prefab",
+     "position": [
+      15.878,
+      8.5,
+      -10.544
+     ],
+     "rotation": [
+      0.0,
+      0.987688,
+      0.0,
+      0.156434
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000ec",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      15.878,
+      11.16,
+      -10.544
+     ],
+     "rotation": [
+      0.0,
+      0.987688,
+      0.0,
+      0.156434
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000ed",
+     "prefab": "prefabs/kit/window.prefab",
+     "position": [
+      15.878,
+      8.5,
+      -10.544
+     ],
+     "rotation": [
+      0.0,
+      0.987688,
+      0.0,
+      0.156434
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000ee",
+     "prefab": "prefabs/kit/wall_full_timber.prefab",
+     "position": [
+      15.284,
+      8.5,
+      -5.48
+     ],
+     "rotation": [
+      0.0,
+      0.587785,
+      0.0,
+      0.809017
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000ef",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      15.284,
+      11.16,
+      -5.48
+     ],
+     "rotation": [
+      0.0,
+      0.587785,
+      0.0,
+      0.809017
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000f0",
+     "prefab": "prefabs/kit/wall_full_timber.prefab",
+     "position": [
+      11.48,
+      8.5,
+      -6.716
+     ],
+     "rotation": [
+      0.0,
+      -0.809017,
+      0.0,
+      0.587785
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000f1",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      11.48,
+      11.16,
+      -6.716
+     ],
+     "rotation": [
+      0.0,
+      -0.809017,
+      0.0,
+      0.587785
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000f2",
+     "prefab": "prefabs/kit/wall_window_timber.prefab",
+     "position": [
+      15.902,
+      8.5,
+      -7.382
+     ],
+     "rotation": [
+      0.0,
+      0.587785,
+      0.0,
+      0.809017
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000f3",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      15.902,
+      11.16,
+      -7.382
+     ],
+     "rotation": [
+      0.0,
+      0.587785,
+      0.0,
+      0.809017
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000f4",
+     "prefab": "prefabs/kit/window.prefab",
+     "position": [
+      15.902,
+      8.5,
+      -7.382
+     ],
+     "rotation": [
+      0.0,
+      0.587785,
+      0.0,
+      0.809017
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000f5",
+     "prefab": "prefabs/kit/wall_window_timber.prefab",
+     "position": [
+      12.098,
+      8.5,
+      -8.618
+     ],
+     "rotation": [
+      0.0,
+      -0.809017,
+      0.0,
+      0.587785
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000f6",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      12.098,
+      11.16,
+      -8.618
+     ],
+     "rotation": [
+      0.0,
+      -0.809017,
+      0.0,
+      0.587785
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000f7",
+     "prefab": "prefabs/kit/window.prefab",
+     "position": [
+      12.098,
+      8.5,
+      -8.618
+     ],
+     "rotation": [
+      0.0,
+      -0.809017,
+      0.0,
+      0.587785
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000f8",
+     "prefab": "prefabs/kit/wall_full_timber.prefab",
+     "position": [
+      16.52,
+      8.5,
+      -9.284
+     ],
+     "rotation": [
+      0.0,
+      0.587785,
+      0.0,
+      0.809017
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000f9",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      16.52,
+      11.16,
+      -9.284
+     ],
+     "rotation": [
+      0.0,
+      0.587785,
+      0.0,
+      0.809017
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000fa",
+     "prefab": "prefabs/kit/wall_full_timber.prefab",
+     "position": [
+      12.716,
+      8.5,
+      -10.52
+     ],
+     "rotation": [
+      0.0,
+      -0.809017,
+      0.0,
+      0.587785
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000fb",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      12.716,
+      11.16,
+      -10.52
+     ],
+     "rotation": [
+      0.0,
+      -0.809017,
+      0.0,
+      0.587785
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000fc",
+     "prefab": "prefabs/kit/roof_slope.prefab",
+     "position": [
+      12.431,
+      11.16,
+      -6.407
+     ],
+     "rotation": [
+      0.0,
+      -0.156434,
+      0.0,
+      0.987688
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000fd",
+     "prefab": "prefabs/kit/roof_gable.prefab",
+     "position": [
+      13.049,
+      12.16,
+      -8.309
+     ],
+     "rotation": [
+      0.0,
+      -0.156434,
+      0.0,
+      0.987688
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000fe",
+     "prefab": "prefabs/kit/roof_slope_eave.prefab",
+     "position": [
+      13.667,
+      11.16,
+      -10.211
+     ],
+     "rotation": [
+      0.0,
+      0.987688,
+      0.0,
+      0.156434
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000000ff",
+     "prefab": "prefabs/kit/roof_slope.prefab",
+     "position": [
+      14.333,
+      11.16,
+      -5.789
+     ],
+     "rotation": [
+      0.0,
+      -0.156434,
+      0.0,
+      0.987688
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000100",
+     "prefab": "prefabs/kit/roof_gable.prefab",
+     "position": [
+      14.951,
+      12.16,
+      -7.691
+     ],
+     "rotation": [
+      0.0,
+      -0.156434,
+      0.0,
+      0.987688
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000101",
+     "prefab": "prefabs/kit/roof_slope_eave.prefab",
+     "position": [
+      15.569,
+      11.16,
+      -9.593
+     ],
+     "rotation": [
+      0.0,
+      0.987688,
+      0.0,
+      0.156434
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000102",
+     "prefab": "prefabs/kit/gable_side_l_timber.prefab",
+     "position": [
+      15.284,
+      11.16,
+      -5.48
+     ],
+     "rotation": [
+      0.0,
+      0.587785,
+      0.0,
+      0.809017
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000103",
+     "prefab": "prefabs/kit/gable_peak_tall_timber.prefab",
+     "position": [
+      15.902,
+      11.16,
+      -7.382
+     ],
+     "rotation": [
+      0.0,
+      0.587785,
+      0.0,
+      0.809017
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000104",
+     "prefab": "prefabs/kit/gable_side_r_timber.prefab",
+     "position": [
+      16.52,
+      11.16,
+      -9.284
+     ],
+     "rotation": [
+      0.0,
+      0.587785,
+      0.0,
+      0.809017
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000105",
+     "prefab": "prefabs/kit/gable_side_r_timber.prefab",
+     "position": [
+      11.48,
+      11.16,
+      -6.716
+     ],
+     "rotation": [
+      0.0,
+      -0.809017,
+      0.0,
+      0.587785
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000106",
+     "prefab": "prefabs/kit/gable_peak_tall_timber.prefab",
+     "position": [
+      12.098,
+      11.16,
+      -8.618
+     ],
+     "rotation": [
+      0.0,
+      -0.809017,
+      0.0,
+      0.587785
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000107",
+     "prefab": "prefabs/kit/gable_side_l_timber.prefab",
+     "position": [
+      12.716,
+      11.16,
+      -10.52
+     ],
+     "rotation": [
+      0.0,
+      -0.809017,
+      0.0,
+      0.587785
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000108",
+     "prefab": "prefabs/kit/veranda_floor.prefab",
+     "position": [
+      11.813,
+      8.5,
+      -4.505
+     ],
+     "rotation": [
+      0.0,
+      -0.156434,
+      0.0,
+      0.987688
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000109",
+     "prefab": "prefabs/kit/roof_lean.prefab",
+     "position": [
+      11.813,
+      10.5,
+      -4.505
+     ],
+     "rotation": [
+      0.0,
+      -0.156434,
+      0.0,
+      0.987688
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000010a",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      11.504,
+      10.48,
+      -3.554
+     ],
+     "rotation": [
+      0.0,
+      -0.156434,
+      0.0,
+      0.987688
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000010b",
+     "prefab": "prefabs/kit/railing.prefab",
+     "position": [
+      11.504,
+      8.5,
+      -3.554
+     ],
+     "rotation": [
+      0.0,
+      -0.156434,
+      0.0,
+      0.987688
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000010c",
+     "prefab": "prefabs/kit/veranda_floor.prefab",
+     "position": [
+      13.715,
+      8.5,
+      -3.887
+     ],
+     "rotation": [
+      0.0,
+      -0.156434,
+      0.0,
+      0.987688
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000010d",
+     "prefab": "prefabs/kit/roof_lean.prefab",
+     "position": [
+      13.715,
+      10.5,
+      -3.887
+     ],
+     "rotation": [
+      0.0,
+      -0.156434,
+      0.0,
+      0.987688
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000010e",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      13.406,
+      10.48,
+      -2.936
+     ],
+     "rotation": [
+      0.0,
+      -0.156434,
+      0.0,
+      0.987688
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000010f",
+     "prefab": "prefabs/kit/stairs.prefab",
+     "position": [
+      13.406,
+      8.5,
+      -2.936
+     ],
+     "rotation": [
+      0.0,
+      -0.156434,
+      0.0,
+      0.987688
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000110",
+     "prefab": "prefabs/kit/post_short.prefab",
+     "position": [
+      10.553,
+      8.5,
+      -3.863
+     ],
+     "rotation": [
+      0.0,
+      -0.156434,
+      0.0,
+      0.987688
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000111",
+     "prefab": "prefabs/kit/brace.prefab",
+     "position": [
+      10.553,
+      10.5,
+      -3.863
+     ],
+     "rotation": [
+      0.0,
+      -0.156434,
+      0.0,
+      0.987688
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000112",
+     "prefab": "prefabs/kit/post_short.prefab",
+     "position": [
+      12.455,
+      8.5,
+      -3.245
+     ],
+     "rotation": [
+      0.0,
+      -0.156434,
+      0.0,
+      0.987688
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000113",
+     "prefab": "prefabs/kit/brace.prefab",
+     "position": [
+      12.455,
+      10.5,
+      -3.245
+     ],
+     "rotation": [
+      0.0,
+      -0.156434,
+      0.0,
+      0.987688
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000114",
+     "prefab": "prefabs/kit/brace.prefab",
+     "position": [
+      12.455,
+      10.5,
+      -3.245
+     ],
+     "rotation": [
+      0.0,
+      0.987688,
+      0.0,
+      0.156434
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000115",
+     "prefab": "prefabs/kit/post_short.prefab",
+     "position": [
+      14.357,
+      8.5,
+      -2.627
+     ],
+     "rotation": [
+      0.0,
+      -0.156434,
+      0.0,
+      0.987688
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000116",
+     "prefab": "prefabs/kit/brace.prefab",
+     "position": [
+      14.357,
+      10.5,
+      -2.627
+     ],
+     "rotation": [
+      0.0,
+      0.987688,
+      0.0,
+      0.156434
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000117",
+     "prefab": "prefabs/kit/railing.prefab",
+     "position": [
+      14.666,
+      8.5,
+      -3.578
+     ],
+     "rotation": [
+      0.0,
+      0.587785,
+      0.0,
+      0.809017
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000118",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      14.666,
+      10.48,
+      -3.578
+     ],
+     "rotation": [
+      0.0,
+      0.587785,
+      0.0,
+      0.809017
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000119",
+     "prefab": "prefabs/kit/railing.prefab",
+     "position": [
+      10.862,
+      8.5,
+      -4.814
+     ],
+     "rotation": [
+      0.0,
+      0.587785,
+      0.0,
+      0.809017
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000011a",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      10.862,
+      10.48,
+      -4.814
+     ],
+     "rotation": [
+      0.0,
+      0.587785,
+      0.0,
+      0.809017
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    }
+   ]
+  },
+  {
+   "id": "c04570000000011c",
+   "type": "GameObject",
+   "name": "Timber house: room",
+   "active": true,
+   "position": [
+    14.0,
+    8.5,
+    -8.0
+   ],
+   "rotation": [
+    0.0,
+    -0.156434,
+    0.0,
+    0.987688
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "components": [
+    {
+     "type": "AmbientProbe",
+     "enabled": true,
+     "fields": {
+      "size": [
+       3.7,
+       4.1,
+       5.7
+      ],
+      "offset": [
+       0.0,
+       2.05,
+       0.0
+      ],
+      "intensity": 0.42,
+      "fade": 0.25,
+      "roofDrop": [
+       1.5,
+       1.5
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "c04570000000016b",
+   "type": "GameObject",
+   "name": "Iron house",
+   "active": true,
+   "position": [
+    0,
+    0,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "children": [
+    {
+     "id": "c04570000000011d",
+     "prefab": "prefabs/kit/foundation.prefab",
+     "position": [
+      0.142,
+      8.5,
+      -18.935
+     ],
+     "rotation": [
+      0.0,
+      0.034899,
+      0.0,
+      0.999391
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000011e",
+     "prefab": "prefabs/kit/floor_wood.prefab",
+     "position": [
+      0.142,
+      8.5,
+      -18.935
+     ],
+     "rotation": [
+      0.0,
+      0.034899,
+      0.0,
+      0.999391
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000011f",
+     "prefab": "prefabs/kit/foundation.prefab",
+     "position": [
+      0.002,
+      8.5,
+      -20.93
+     ],
+     "rotation": [
+      0.0,
+      0.034899,
+      0.0,
+      0.999391
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000120",
+     "prefab": "prefabs/kit/floor_wood.prefab",
+     "position": [
+      0.002,
+      8.5,
+      -20.93
+     ],
+     "rotation": [
+      0.0,
+      0.034899,
+      0.0,
+      0.999391
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000121",
+     "prefab": "prefabs/kit/foundation.prefab",
+     "position": [
+      -0.137,
+      8.5,
+      -22.925
+     ],
+     "rotation": [
+      0.0,
+      0.034899,
+      0.0,
+      0.999391
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000122",
+     "prefab": "prefabs/kit/floor_wood.prefab",
+     "position": [
+      -0.137,
+      8.5,
+      -22.925
+     ],
+     "rotation": [
+      0.0,
+      0.034899,
+      0.0,
+      0.999391
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000123",
+     "prefab": "prefabs/kit/foundation.prefab",
+     "position": [
+      2.137,
+      8.5,
+      -19.075
+     ],
+     "rotation": [
+      0.0,
+      0.034899,
+      0.0,
+      0.999391
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000124",
+     "prefab": "prefabs/kit/floor_wood.prefab",
+     "position": [
+      2.137,
+      8.5,
+      -19.075
+     ],
+     "rotation": [
+      0.0,
+      0.034899,
+      0.0,
+      0.999391
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000125",
+     "prefab": "prefabs/kit/foundation.prefab",
+     "position": [
+      1.998,
+      8.5,
+      -21.07
+     ],
+     "rotation": [
+      0.0,
+      0.034899,
+      0.0,
+      0.999391
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000126",
+     "prefab": "prefabs/kit/floor_wood.prefab",
+     "position": [
+      1.998,
+      8.5,
+      -21.07
+     ],
+     "rotation": [
+      0.0,
+      0.034899,
+      0.0,
+      0.999391
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000127",
+     "prefab": "prefabs/kit/foundation.prefab",
+     "position": [
+      1.858,
+      8.5,
+      -23.065
+     ],
+     "rotation": [
+      0.0,
+      0.034899,
+      0.0,
+      0.999391
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000128",
+     "prefab": "prefabs/kit/floor_wood.prefab",
+     "position": [
+      1.858,
+      8.5,
+      -23.065
+     ],
+     "rotation": [
+      0.0,
+      0.034899,
+      0.0,
+      0.999391
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000129",
+     "prefab": "prefabs/kit/post.prefab",
+     "position": [
+      -0.786,
+      8.5,
+      -17.868
+     ],
+     "rotation": [
+      0.0,
+      0.034899,
+      0.0,
+      0.999391
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000012a",
+     "prefab": "prefabs/kit/post.prefab",
+     "position": [
+      -0.925,
+      8.5,
+      -19.863
+     ],
+     "rotation": [
+      0.0,
+      0.034899,
+      0.0,
+      0.999391
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000012b",
+     "prefab": "prefabs/kit/post.prefab",
+     "position": [
+      -1.065,
+      8.5,
+      -21.858
+     ],
+     "rotation": [
+      0.0,
+      0.034899,
+      0.0,
+      0.999391
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000012c",
+     "prefab": "prefabs/kit/post.prefab",
+     "position": [
+      -1.204,
+      8.5,
+      -23.853
+     ],
+     "rotation": [
+      0.0,
+      0.034899,
+      0.0,
+      0.999391
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000012d",
+     "prefab": "prefabs/kit/post.prefab",
+     "position": [
+      1.209,
+      8.5,
+      -18.007
+     ],
+     "rotation": [
+      0.0,
+      0.034899,
+      0.0,
+      0.999391
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000012e",
+     "prefab": "prefabs/kit/post.prefab",
+     "position": [
+      0.791,
+      8.5,
+      -23.993
+     ],
+     "rotation": [
+      0.0,
+      0.034899,
+      0.0,
+      0.999391
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000012f",
+     "prefab": "prefabs/kit/post.prefab",
+     "position": [
+      3.204,
+      8.5,
+      -18.147
+     ],
+     "rotation": [
+      0.0,
+      0.034899,
+      0.0,
+      0.999391
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000130",
+     "prefab": "prefabs/kit/post.prefab",
+     "position": [
+      3.065,
+      8.5,
+      -20.142
+     ],
+     "rotation": [
+      0.0,
+      0.034899,
+      0.0,
+      0.999391
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000131",
+     "prefab": "prefabs/kit/post.prefab",
+     "position": [
+      2.925,
+      8.5,
+      -22.137
+     ],
+     "rotation": [
+      0.0,
+      0.034899,
+      0.0,
+      0.999391
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000132",
+     "prefab": "prefabs/kit/post.prefab",
+     "position": [
+      2.786,
+      8.5,
+      -24.132
+     ],
+     "rotation": [
+      0.0,
+      0.034899,
+      0.0,
+      0.999391
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000133",
+     "prefab": "prefabs/kit/wall_window_tin.prefab",
+     "position": [
+      0.212,
+      8.5,
+      -17.938
+     ],
+     "rotation": [
+      0.0,
+      0.034899,
+      0.0,
+      0.999391
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000134",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      0.212,
+      11.16,
+      -17.938
+     ],
+     "rotation": [
+      0.0,
+      0.034899,
+      0.0,
+      0.999391
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000135",
+     "prefab": "prefabs/kit/window.prefab",
+     "position": [
+      0.212,
+      8.5,
+      -17.938
+     ],
+     "rotation": [
+      0.0,
+      0.034899,
+      0.0,
+      0.999391
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000136",
+     "prefab": "prefabs/kit/wall_full_tin.prefab",
+     "position": [
+      -0.207,
+      8.5,
+      -23.923
+     ],
+     "rotation": [
+      0.0,
+      0.999391,
+      0.0,
+      -0.034899
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000137",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      -0.207,
+      11.16,
+      -23.923
+     ],
+     "rotation": [
+      0.0,
+      0.999391,
+      0.0,
+      -0.034899
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000138",
+     "prefab": "prefabs/kit/wall_door_tin.prefab",
+     "position": [
+      2.207,
+      8.5,
+      -18.077
+     ],
+     "rotation": [
+      0.0,
+      0.034899,
+      0.0,
+      0.999391
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000139",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      2.207,
+      11.16,
+      -18.077
+     ],
+     "rotation": [
+      0.0,
+      0.034899,
+      0.0,
+      0.999391
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000013a",
+     "prefab": "prefabs/kit/door_wood.prefab",
+     "position": [
+      2.207,
+      8.5,
+      -18.077
+     ],
+     "rotation": [
+      0.0,
+      0.034899,
+      0.0,
+      0.999391
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000013b",
+     "prefab": "prefabs/kit/wall_window_tin.prefab",
+     "position": [
+      1.788,
+      8.5,
+      -24.062
+     ],
+     "rotation": [
+      0.0,
+      0.999391,
+      0.0,
+      -0.034899
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000013c",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      1.788,
+      11.16,
+      -24.062
+     ],
+     "rotation": [
+      0.0,
+      0.999391,
+      0.0,
+      -0.034899
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000013d",
+     "prefab": "prefabs/kit/window.prefab",
+     "position": [
+      1.788,
+      8.5,
+      -24.062
+     ],
+     "rotation": [
+      0.0,
+      0.999391,
+      0.0,
+      -0.034899
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000013e",
+     "prefab": "prefabs/kit/wall_full_tin.prefab",
+     "position": [
+      3.135,
+      8.5,
+      -19.144
+     ],
+     "rotation": [
+      0.0,
+      0.731354,
+      0.0,
+      0.681998
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000013f",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      3.135,
+      11.16,
+      -19.144
+     ],
+     "rotation": [
+      0.0,
+      0.731354,
+      0.0,
+      0.681998
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000140",
+     "prefab": "prefabs/kit/wall_full_tin.prefab",
+     "position": [
+      -0.856,
+      8.5,
+      -18.865
+     ],
+     "rotation": [
+      0.0,
+      -0.681998,
+      0.0,
+      0.731354
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000141",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      -0.856,
+      11.16,
+      -18.865
+     ],
+     "rotation": [
+      0.0,
+      -0.681998,
+      0.0,
+      0.731354
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000142",
+     "prefab": "prefabs/kit/wall_window_tin.prefab",
+     "position": [
+      2.995,
+      8.5,
+      -21.14
+     ],
+     "rotation": [
+      0.0,
+      0.731354,
+      0.0,
+      0.681998
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000143",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      2.995,
+      11.16,
+      -21.14
+     ],
+     "rotation": [
+      0.0,
+      0.731354,
+      0.0,
+      0.681998
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000144",
+     "prefab": "prefabs/kit/window.prefab",
+     "position": [
+      2.995,
+      8.5,
+      -21.14
+     ],
+     "rotation": [
+      0.0,
+      0.731354,
+      0.0,
+      0.681998
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000145",
+     "prefab": "prefabs/kit/wall_window_tin.prefab",
+     "position": [
+      -0.995,
+      8.5,
+      -20.86
+     ],
+     "rotation": [
+      0.0,
+      -0.681998,
+      0.0,
+      0.731354
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000146",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      -0.995,
+      11.16,
+      -20.86
+     ],
+     "rotation": [
+      0.0,
+      -0.681998,
+      0.0,
+      0.731354
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000147",
+     "prefab": "prefabs/kit/window.prefab",
+     "position": [
+      -0.995,
+      8.5,
+      -20.86
+     ],
+     "rotation": [
+      0.0,
+      -0.681998,
+      0.0,
+      0.731354
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000148",
+     "prefab": "prefabs/kit/wall_full_tin.prefab",
+     "position": [
+      2.856,
+      8.5,
+      -23.135
+     ],
+     "rotation": [
+      0.0,
+      0.731354,
+      0.0,
+      0.681998
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000149",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      2.856,
+      11.16,
+      -23.135
+     ],
+     "rotation": [
+      0.0,
+      0.731354,
+      0.0,
+      0.681998
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000014a",
+     "prefab": "prefabs/kit/wall_full_tin.prefab",
+     "position": [
+      -1.135,
+      8.5,
+      -22.856
+     ],
+     "rotation": [
+      0.0,
+      -0.681998,
+      0.0,
+      0.731354
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000014b",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      -1.135,
+      11.16,
+      -22.856
+     ],
+     "rotation": [
+      0.0,
+      -0.681998,
+      0.0,
+      0.731354
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000014c",
+     "prefab": "prefabs/kit/roof_slope.prefab",
+     "position": [
+      0.142,
+      11.16,
+      -18.935
+     ],
+     "rotation": [
+      0.0,
+      0.034899,
+      0.0,
+      0.999391
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000014d",
+     "prefab": "prefabs/kit/roof_gable.prefab",
+     "position": [
+      0.002,
+      12.16,
+      -20.93
+     ],
+     "rotation": [
+      0.0,
+      0.034899,
+      0.0,
+      0.999391
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000014e",
+     "prefab": "prefabs/kit/roof_slope_eave.prefab",
+     "position": [
+      -0.137,
+      11.16,
+      -22.925
+     ],
+     "rotation": [
+      0.0,
+      0.999391,
+      0.0,
+      -0.034899
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000014f",
+     "prefab": "prefabs/kit/roof_slope.prefab",
+     "position": [
+      2.137,
+      11.16,
+      -19.075
+     ],
+     "rotation": [
+      0.0,
+      0.034899,
+      0.0,
+      0.999391
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000150",
+     "prefab": "prefabs/kit/roof_gable.prefab",
+     "position": [
+      1.998,
+      12.16,
+      -21.07
+     ],
+     "rotation": [
+      0.0,
+      0.034899,
+      0.0,
+      0.999391
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000151",
+     "prefab": "prefabs/kit/roof_slope_eave.prefab",
+     "position": [
+      1.858,
+      11.16,
+      -23.065
+     ],
+     "rotation": [
+      0.0,
+      0.999391,
+      0.0,
+      -0.034899
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000152",
+     "prefab": "prefabs/kit/gable_side_l_tin.prefab",
+     "position": [
+      3.135,
+      11.16,
+      -19.144
+     ],
+     "rotation": [
+      0.0,
+      0.731354,
+      0.0,
+      0.681998
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000153",
+     "prefab": "prefabs/kit/gable_peak_tall_tin.prefab",
+     "position": [
+      2.995,
+      11.16,
+      -21.14
+     ],
+     "rotation": [
+      0.0,
+      0.731354,
+      0.0,
+      0.681998
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000154",
+     "prefab": "prefabs/kit/gable_side_r_tin.prefab",
+     "position": [
+      2.856,
+      11.16,
+      -23.135
+     ],
+     "rotation": [
+      0.0,
+      0.731354,
+      0.0,
+      0.681998
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000155",
+     "prefab": "prefabs/kit/gable_side_r_tin.prefab",
+     "position": [
+      -0.856,
+      11.16,
+      -18.865
+     ],
+     "rotation": [
+      0.0,
+      -0.681998,
+      0.0,
+      0.731354
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000156",
+     "prefab": "prefabs/kit/gable_peak_tall_tin.prefab",
+     "position": [
+      -0.995,
+      11.16,
+      -20.86
+     ],
+     "rotation": [
+      0.0,
+      -0.681998,
+      0.0,
+      0.731354
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000157",
+     "prefab": "prefabs/kit/gable_side_l_tin.prefab",
+     "position": [
+      -1.135,
+      11.16,
+      -22.856
+     ],
+     "rotation": [
+      0.0,
+      -0.681998,
+      0.0,
+      0.731354
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000158",
+     "prefab": "prefabs/kit/veranda_floor.prefab",
+     "position": [
+      0.281,
+      8.5,
+      -16.94
+     ],
+     "rotation": [
+      0.0,
+      0.034899,
+      0.0,
+      0.999391
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000159",
+     "prefab": "prefabs/kit/roof_lean.prefab",
+     "position": [
+      0.281,
+      10.5,
+      -16.94
+     ],
+     "rotation": [
+      0.0,
+      0.034899,
+      0.0,
+      0.999391
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000015a",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      0.351,
+      10.48,
+      -15.942
+     ],
+     "rotation": [
+      0.0,
+      0.034899,
+      0.0,
+      0.999391
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000015b",
+     "prefab": "prefabs/kit/railing.prefab",
+     "position": [
+      0.351,
+      8.5,
+      -15.942
+     ],
+     "rotation": [
+      0.0,
+      0.034899,
+      0.0,
+      0.999391
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000015c",
+     "prefab": "prefabs/kit/veranda_floor.prefab",
+     "position": [
+      2.277,
+      8.5,
+      -17.08
+     ],
+     "rotation": [
+      0.0,
+      0.034899,
+      0.0,
+      0.999391
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000015d",
+     "prefab": "prefabs/kit/roof_lean.prefab",
+     "position": [
+      2.277,
+      10.5,
+      -17.08
+     ],
+     "rotation": [
+      0.0,
+      0.034899,
+      0.0,
+      0.999391
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000015e",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      2.346,
+      10.48,
+      -16.082
+     ],
+     "rotation": [
+      0.0,
+      0.034899,
+      0.0,
+      0.999391
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000015f",
+     "prefab": "prefabs/kit/stairs.prefab",
+     "position": [
+      2.346,
+      8.5,
+      -16.082
+     ],
+     "rotation": [
+      0.0,
+      0.034899,
+      0.0,
+      0.999391
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000160",
+     "prefab": "prefabs/kit/post_short.prefab",
+     "position": [
+      -0.646,
+      8.5,
+      -15.873
+     ],
+     "rotation": [
+      0.0,
+      0.034899,
+      0.0,
+      0.999391
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000161",
+     "prefab": "prefabs/kit/brace.prefab",
+     "position": [
+      -0.646,
+      10.5,
+      -15.873
+     ],
+     "rotation": [
+      0.0,
+      0.034899,
+      0.0,
+      0.999391
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000162",
+     "prefab": "prefabs/kit/post_short.prefab",
+     "position": [
+      1.349,
+      8.5,
+      -16.012
+     ],
+     "rotation": [
+      0.0,
+      0.034899,
+      0.0,
+      0.999391
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000163",
+     "prefab": "prefabs/kit/brace.prefab",
+     "position": [
+      1.349,
+      10.5,
+      -16.012
+     ],
+     "rotation": [
+      0.0,
+      0.034899,
+      0.0,
+      0.999391
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000164",
+     "prefab": "prefabs/kit/brace.prefab",
+     "position": [
+      1.349,
+      10.5,
+      -16.012
+     ],
+     "rotation": [
+      0.0,
+      0.999391,
+      0.0,
+      -0.034899
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000165",
+     "prefab": "prefabs/kit/post_short.prefab",
+     "position": [
+      3.344,
+      8.5,
+      -16.152
+     ],
+     "rotation": [
+      0.0,
+      0.034899,
+      0.0,
+      0.999391
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000166",
+     "prefab": "prefabs/kit/brace.prefab",
+     "position": [
+      3.344,
+      10.5,
+      -16.152
+     ],
+     "rotation": [
+      0.0,
+      0.999391,
+      0.0,
+      -0.034899
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000167",
+     "prefab": "prefabs/kit/railing.prefab",
+     "position": [
+      3.274,
+      8.5,
+      -17.149
+     ],
+     "rotation": [
+      0.0,
+      0.731354,
+      0.0,
+      0.681998
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000168",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      3.274,
+      10.48,
+      -17.149
+     ],
+     "rotation": [
+      0.0,
+      0.731354,
+      0.0,
+      0.681998
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000169",
+     "prefab": "prefabs/kit/railing.prefab",
+     "position": [
+      -0.716,
+      8.5,
+      -16.87
+     ],
+     "rotation": [
+      0.0,
+      0.731354,
+      0.0,
+      0.681998
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000016a",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      -0.716,
+      10.48,
+      -16.87
+     ],
+     "rotation": [
+      0.0,
+      0.731354,
+      0.0,
+      0.681998
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    }
+   ]
+  },
+  {
+   "id": "c04570000000016c",
+   "type": "GameObject",
+   "name": "Iron house: room",
+   "active": true,
+   "position": [
+    1.0,
+    8.5,
+    -21.0
+   ],
+   "rotation": [
+    0.0,
+    0.034899,
+    0.0,
+    0.999391
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "components": [
+    {
+     "type": "AmbientProbe",
+     "enabled": true,
+     "fields": {
+      "size": [
+       3.7,
+       4.1,
+       5.7
+      ],
+      "offset": [
+       0.0,
+       2.05,
+       0.0
+      ],
+      "intensity": 0.42,
+      "fade": 0.25,
+      "roofDrop": [
+       1.5,
+       1.5
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "c0457000000001ae",
+   "type": "GameObject",
+   "name": "The pieces",
+   "active": true,
+   "position": [
+    0,
+    0,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "children": [
+    {
+     "id": "c04570000000016d",
+     "prefab": "prefabs/kit/foundation.prefab",
+     "position": [
+      26.0,
+      8.5,
+      4.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000016e",
+     "prefab": "prefabs/kit/foundation_raised.prefab",
+     "position": [
+      29.0,
+      8.5,
+      4.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000016f",
+     "prefab": "prefabs/kit/floor_tile.prefab",
+     "position": [
+      32.0,
+      8.02,
+      4.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000170",
+     "prefab": "prefabs/kit/floor_wood.prefab",
+     "position": [
+      35.0,
+      8.02,
+      4.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000171",
+     "prefab": "prefabs/kit/veranda_floor.prefab",
+     "position": [
+      38.0,
+      8.5,
+      4.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000172",
+     "prefab": "prefabs/kit/stairs.prefab",
+     "position": [
+      41.0,
+      8.5,
+      4.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000173",
+     "prefab": "prefabs/kit/railing.prefab",
+     "position": [
+      44.0,
+      8.02,
+      4.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000174",
+     "prefab": "prefabs/kit/post.prefab",
+     "position": [
+      26.0,
+      8.02,
+      0.8
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000175",
+     "prefab": "prefabs/kit/post_short.prefab",
+     "position": [
+      29.0,
+      8.02,
+      0.8
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000176",
+     "prefab": "prefabs/kit/beam.prefab",
+     "position": [
+      32.0,
+      8.25,
+      0.8
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000177",
+     "prefab": "prefabs/kit/brace.prefab",
+     "position": [
+      35.0,
+      9.0,
+      0.8
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000178",
+     "prefab": "prefabs/kit/lintel.prefab",
+     "position": [
+      38.0,
+      8.02,
+      0.8
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000179",
+     "prefab": "prefabs/kit/corner_mud.prefab",
+     "position": [
+      41.0,
+      8.02,
+      0.8
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000017a",
+     "prefab": "prefabs/kit/corner_plaster.prefab",
+     "position": [
+      44.0,
+      8.02,
+      0.8
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000017b",
+     "prefab": "prefabs/kit/wall_full_mud.prefab",
+     "position": [
+      26.0,
+      8.02,
+      -2.4
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000017c",
+     "prefab": "prefabs/kit/wall_half_mud.prefab",
+     "position": [
+      29.0,
+      8.02,
+      -2.4
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000017d",
+     "prefab": "prefabs/kit/wall_low_mud.prefab",
+     "position": [
+      32.0,
+      8.02,
+      -2.4
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000017e",
+     "prefab": "prefabs/kit/wall_door_mud.prefab",
+     "position": [
+      35.0,
+      8.02,
+      -2.4
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000017f",
+     "prefab": "prefabs/kit/wall_window_mud.prefab",
+     "position": [
+      38.0,
+      8.02,
+      -2.4
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000180",
+     "prefab": "prefabs/kit/gable_side_l_mud.prefab",
+     "position": [
+      41.0,
+      8.25,
+      -2.4
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000181",
+     "prefab": "prefabs/kit/gable_side_r_mud.prefab",
+     "position": [
+      44.0,
+      8.25,
+      -2.4
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000182",
+     "prefab": "prefabs/kit/gable_peak_mud.prefab",
+     "position": [
+      47.0,
+      8.25,
+      -2.4
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000183",
+     "prefab": "prefabs/kit/gable_peak_tall_mud.prefab",
+     "position": [
+      50.0,
+      8.25,
+      -2.4
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000184",
+     "prefab": "prefabs/kit/wall_full_plaster.prefab",
+     "position": [
+      26.0,
+      8.02,
+      -5.6
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000185",
+     "prefab": "prefabs/kit/wall_half_plaster.prefab",
+     "position": [
+      29.0,
+      8.02,
+      -5.6
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000186",
+     "prefab": "prefabs/kit/wall_low_plaster.prefab",
+     "position": [
+      32.0,
+      8.02,
+      -5.6
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000187",
+     "prefab": "prefabs/kit/wall_door_plaster.prefab",
+     "position": [
+      35.0,
+      8.02,
+      -5.6
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000188",
+     "prefab": "prefabs/kit/wall_window_plaster.prefab",
+     "position": [
+      38.0,
+      8.02,
+      -5.6
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000189",
+     "prefab": "prefabs/kit/gable_side_l_plaster.prefab",
+     "position": [
+      41.0,
+      8.25,
+      -5.6
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000018a",
+     "prefab": "prefabs/kit/gable_side_r_plaster.prefab",
+     "position": [
+      44.0,
+      8.25,
+      -5.6
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000018b",
+     "prefab": "prefabs/kit/gable_peak_plaster.prefab",
+     "position": [
+      47.0,
+      8.25,
+      -5.6
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000018c",
+     "prefab": "prefabs/kit/gable_peak_tall_plaster.prefab",
+     "position": [
+      50.0,
+      8.25,
+      -5.6
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000018d",
+     "prefab": "prefabs/kit/wall_full_timber.prefab",
+     "position": [
+      26.0,
+      8.02,
+      -8.8
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000018e",
+     "prefab": "prefabs/kit/wall_half_timber.prefab",
+     "position": [
+      29.0,
+      8.02,
+      -8.8
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000018f",
+     "prefab": "prefabs/kit/wall_low_timber.prefab",
+     "position": [
+      32.0,
+      8.02,
+      -8.8
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000190",
+     "prefab": "prefabs/kit/wall_door_timber.prefab",
+     "position": [
+      35.0,
+      8.02,
+      -8.8
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000191",
+     "prefab": "prefabs/kit/wall_window_timber.prefab",
+     "position": [
+      38.0,
+      8.02,
+      -8.8
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000192",
+     "prefab": "prefabs/kit/gable_side_l_timber.prefab",
+     "position": [
+      41.0,
+      8.25,
+      -8.8
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000193",
+     "prefab": "prefabs/kit/gable_side_r_timber.prefab",
+     "position": [
+      44.0,
+      8.25,
+      -8.8
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000194",
+     "prefab": "prefabs/kit/gable_peak_timber.prefab",
+     "position": [
+      47.0,
+      8.25,
+      -8.8
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000195",
+     "prefab": "prefabs/kit/gable_peak_tall_timber.prefab",
+     "position": [
+      50.0,
+      8.25,
+      -8.8
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000196",
+     "prefab": "prefabs/kit/wall_full_tin.prefab",
+     "position": [
+      26.0,
+      8.02,
+      -12.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000197",
+     "prefab": "prefabs/kit/wall_half_tin.prefab",
+     "position": [
+      29.0,
+      8.02,
+      -12.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000198",
+     "prefab": "prefabs/kit/wall_low_tin.prefab",
+     "position": [
+      32.0,
+      8.02,
+      -12.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c045700000000199",
+     "prefab": "prefabs/kit/wall_door_tin.prefab",
+     "position": [
+      35.0,
+      8.02,
+      -12.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000019a",
+     "prefab": "prefabs/kit/wall_window_tin.prefab",
+     "position": [
+      38.0,
+      8.02,
+      -12.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000019b",
+     "prefab": "prefabs/kit/gable_side_l_tin.prefab",
+     "position": [
+      41.0,
+      8.25,
+      -12.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000019c",
+     "prefab": "prefabs/kit/gable_side_r_tin.prefab",
+     "position": [
+      44.0,
+      8.25,
+      -12.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000019d",
+     "prefab": "prefabs/kit/gable_peak_tin.prefab",
+     "position": [
+      47.0,
+      8.25,
+      -12.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000019e",
+     "prefab": "prefabs/kit/gable_peak_tall_tin.prefab",
+     "position": [
+      50.0,
+      8.25,
+      -12.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c04570000000019f",
+     "prefab": "prefabs/kit/roof_flat.prefab",
+     "position": [
+      26.0,
+      8.25,
+      -15.2
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000001a0",
+     "prefab": "prefabs/kit/roof_slope.prefab",
+     "position": [
+      29.0,
+      8.25,
+      -15.2
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000001a1",
+     "prefab": "prefabs/kit/roof_slope_eave.prefab",
+     "position": [
+      32.0,
+      8.25,
+      -15.2
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000001a2",
+     "prefab": "prefabs/kit/roof_lean.prefab",
+     "position": [
+      35.0,
+      8.25,
+      -15.2
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000001a3",
+     "prefab": "prefabs/kit/roof_gable.prefab",
+     "position": [
+      38.0,
+      8.25,
+      -15.2
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000001a4",
+     "prefab": "prefabs/kit/roof_hip.prefab",
+     "position": [
+      41.0,
+      8.25,
+      -15.2
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000001a5",
+     "prefab": "prefabs/kit/door_wood.prefab",
+     "position": [
+      26.0,
+      8.02,
+      -18.4
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000001a6",
+     "prefab": "prefabs/kit/door_metal.prefab",
+     "position": [
+      29.0,
+      8.02,
+      -18.4
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000001a7",
+     "prefab": "prefabs/kit/window.prefab",
+     "position": [
+      32.0,
+      8.02,
+      -18.4
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000001a8",
+     "prefab": "prefabs/kit/shutter.prefab",
+     "position": [
+      35.0,
+      8.02,
+      -18.4
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000001a9",
+     "prefab": "prefabs/kit/fence.prefab",
+     "position": [
+      38.0,
+      8.02,
+      -18.4
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000001aa",
+     "prefab": "prefabs/kit/gate.prefab",
+     "position": [
+      41.0,
+      8.02,
+      -18.4
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000001ab",
+     "prefab": "prefabs/kit/lamp.prefab",
+     "position": [
+      44.0,
+      8.02,
+      -18.4
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000001ac",
+     "prefab": "prefabs/kit/sign.prefab",
+     "position": [
+      47.0,
+      8.02,
+      -18.4
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000001ad",
+     "prefab": "prefabs/kit/satellite_dish.prefab",
+     "position": [
+      50.0,
+      8.02,
+      -18.4
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    }
+   ]
+  },
+  {
+   "id": "c0457000000001c0",
+   "type": "GameObject",
+   "name": "Yard",
+   "active": true,
+   "position": [
+    0,
+    0,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "children": [
+    {
+     "id": "c0457000000001af",
+     "prefab": "prefabs/kit/fence.prefab",
+     "position": [
+      -8.0,
+      8.0,
+      6.6
+     ],
+     "rotation": [
+      0.0,
+      1.0,
+      0.0,
+      0.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000001b0",
+     "prefab": "prefabs/kit/fence.prefab",
+     "position": [
+      -6.0,
+      8.0,
+      6.6
+     ],
+     "rotation": [
+      0.0,
+      1.0,
+      0.0,
+      0.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000001b1",
+     "prefab": "prefabs/kit/fence.prefab",
+     "position": [
+      -4.0,
+      8.0,
+      6.6
+     ],
+     "rotation": [
+      0.0,
+      1.0,
+      0.0,
+      0.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000001b2",
+     "prefab": "prefabs/kit/fence.prefab",
+     "position": [
+      -2.0,
+      8.0,
+      6.6
+     ],
+     "rotation": [
+      0.0,
+      1.0,
+      0.0,
+      0.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000001b3",
+     "prefab": "prefabs/kit/gate.prefab",
+     "position": [
+      0.0,
+      8.0,
+      6.6
+     ],
+     "rotation": [
+      0.0,
+      1.0,
+      0.0,
+      0.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000001b4",
+     "prefab": "prefabs/kit/fence.prefab",
+     "position": [
+      2.0,
+      8.0,
+      6.6
+     ],
+     "rotation": [
+      0.0,
+      1.0,
+      0.0,
+      0.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000001b5",
+     "prefab": "prefabs/kit/fence.prefab",
+     "position": [
+      4.0,
+      8.0,
+      6.6
+     ],
+     "rotation": [
+      0.0,
+      1.0,
+      0.0,
+      0.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000001b6",
+     "prefab": "prefabs/kit/fence.prefab",
+     "position": [
+      6.0,
+      8.0,
+      6.6
+     ],
+     "rotation": [
+      0.0,
+      1.0,
+      0.0,
+      0.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000001b7",
+     "prefab": "prefabs/kit/fence.prefab",
+     "position": [
+      8.0,
+      8.0,
+      6.6
+     ],
+     "rotation": [
+      0.0,
+      1.0,
+      0.0,
+      0.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000001b8",
+     "prefab": "prefabs/kit/fence.prefab",
+     "position": [
+      -9.0,
+      8.0,
+      5.6
+     ],
+     "rotation": [
+      0.0,
+      0.707107,
+      0.0,
+      -0.707107
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000001b9",
+     "prefab": "prefabs/kit/fence.prefab",
+     "position": [
+      -9.0,
+      8.0,
+      3.6
+     ],
+     "rotation": [
+      0.0,
+      0.707107,
+      0.0,
+      -0.707107
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000001ba",
+     "prefab": "prefabs/kit/fence.prefab",
+     "position": [
+      -9.0,
+      8.0,
+      1.6
+     ],
+     "rotation": [
+      0.0,
+      0.707107,
+      0.0,
+      -0.707107
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000001bb",
+     "prefab": "prefabs/kit/fence.prefab",
+     "position": [
+      9.0,
+      8.0,
+      5.6
+     ],
+     "rotation": [
+      0.0,
+      0.707107,
+      0.0,
+      -0.707107
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000001bc",
+     "prefab": "prefabs/kit/fence.prefab",
+     "position": [
+      9.0,
+      8.0,
+      3.6
+     ],
+     "rotation": [
+      0.0,
+      0.707107,
+      0.0,
+      -0.707107
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000001bd",
+     "prefab": "prefabs/kit/fence.prefab",
+     "position": [
+      9.0,
+      8.0,
+      1.6
+     ],
+     "rotation": [
+      0.0,
+      0.707107,
+      0.0,
+      -0.707107
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000001be",
+     "prefab": "prefabs/outpost/sandbag_wall.prefab",
+     "position": [
+      11.5,
+      8.0,
+      7.5
+     ],
+     "rotation": [
+      0.0,
+      0.642788,
+      0.0,
+      0.766044
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "id": "c0457000000001bf",
+     "prefab": "prefabs/outpost/watchtower.prefab",
+     "position": [
+      -22.0,
+      8.0,
+      4.0
+     ],
+     "rotation": [
+      0.0,
+      0.258819,
+      0.0,
+      0.965926
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    }
+   ]
+  },
+  {
+   "id": "c0457000000001c3",
+   "type": "PlayerStart",
+   "name": "PlayerStart",
+   "active": true,
+   "position": [
+    -9.0,
+    8.0,
+    8.5
+   ],
+   "rotation": [
+    0.0,
+    -0.333807,
+    0.0,
+    0.942641
+   ],
+   "scale": [
+    1,
+    1,
+    1
+   ]
+  }
+ ]
+}

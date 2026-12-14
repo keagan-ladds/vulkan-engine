@@ -2280,6 +2280,47 @@ void AutoTest::physicsSteps(const std::function<void(const std::string&)>& log)
             ", sky visibility map drawn " + yes(skyMap));
         if (o) o->destroy();
         m_stepFrame = m_frames;
+        m_step = 87;
+        break;
+    }
+    case 87:
+    case 88: { // the construction kit: a wall piece's snap point, levels and masonry material (sandbox/shaders/masonry.frag)
+        auto yes = [](bool b) { return std::string(b ? "yes" : "NO"); };
+        if (m_step == 87) {
+            ve::GameObject& o = scene().spawn("Construction kit test wall");
+            o.transform().setPosition(groundAt(spot + glm::vec2(8.0f, 0.0f)));
+            auto& mi = o.addComponent<ve::ModelInstance>();
+            mi.path = "models/kit/wall_window_mud.gltf";
+            mi.staticColliders = true;
+            m_lodModel = &o;
+            m_stepFrame = m_frames;
+            m_step = 88;
+            break;
+        }
+        if (m_frames - m_stepFrame < 4) break;
+        ve::GameObject* o = m_lodModel.get(scene());
+        int snaps = 0, masonry = 0, withLods = 0, bodies = 0;
+        bool snapOk = false;
+        if (o) {
+            std::function<void(ve::Transform&)> walk = [&](ve::Transform& t) {
+                if (auto* sp = t.gameObject().getComponent<ve::SnapPoint>()) {
+                    ++snaps;
+                    snapOk = sp->type == "edge" && sp->accepts == "cell" && sp->alignRotation;
+                }
+                if (auto* mr = t.gameObject().getComponent<ve::MeshRenderer>()) {
+                    withLods += mr->lods ? 1 : 0;
+                    for (const auto& mat : mr->materials)
+                        if (mat && mat->shader().desc().fragment == "masonry.frag") ++masonry;
+                }
+                bodies += t.gameObject().getComponent<ve::Rigidbody>() ? 1 : 0;
+                for (ve::Transform* c : t.children()) walk(*c);
+            };
+            walk(o->transform());
+        }
+        log("construction kit: wall_window_mud.gltf: snap point (edge -> cell, aligned) " + yes(snaps == 1 && snapOk) + ", three levels " +
+            yes(withLods >= 1) + ", drawn by masonry.frag " + yes(masonry >= 1) + ", collider " + yes(bodies == 1));
+        if (o) o->destroy();
+        m_stepFrame = m_frames;
         m_t = 0.0f;
         m_step = 47; // the UI steps
         break;

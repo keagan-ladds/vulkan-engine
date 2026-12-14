@@ -179,6 +179,14 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   darker at the root. Fields read as grass rather than as rows of triangles;
   a clump costs `2 * bladeSegments - 1` triangles a blade instead of 1, so
   short undergrowth layers should set `bladeSegments` 1 or 2.
+- **Sandbox: the construction kit** (docs/14-construction-kit.md): 65 modular
+  building pieces on a 2 m grid (foundations, floors, framing, walls in mud
+  brick / plaster / timber / corrugated iron, roofs, openings, veranda parts,
+  fence), each with three levels of detail, a collider and snap markers, and
+  `scenes/homestead.json`, a homestead built from them. Masonry is drawn by a
+  new shader, `sandbox/shaders/masonry.frag`: blocks computed per pixel in
+  world space under a coat of render that has partly fallen off, so modular
+  walls continue each other without repeating.
 - **Sandbox: two hero buildings in the outpost kit**, modelled part by part
   (`trading_store`, `garage` in `tools/blender/outpost_kit/make_kit.py`): masonry
   painted in bands, flaking joinery, a veranda on posts, a roller door, fitted

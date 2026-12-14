@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "fragmentShader": "masonry.frag",
+  "vertexColorWeight": 0,
+  "albedo": "textures/outpost/concrete_albedo.jpg",
+  "normal": "textures/outpost/mud_normal.jpg",
+  "baseColor": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+  ],
+  "roughness": 0.9,
+  "metallic": 0.0,
+  "normalStrength": 1.0,
+  "textures": [],
+  "params": [
+    {
+      "slot": 4,
+      "value": [
+        0.42,
+        0.22,
+        0.03,
+        0.022
+      ]
+    },
+    {
+      "slot": 5,
+      "value": [
+        0.8,
+        0.74,
+        0.68,
+        0.8
+      ]
+    },
+    {
+      "slot": 6,
+      "value": [
+        0.17,
+        0.11,
+        0.07,
+        0.97
+      ]
+    },
+    {
+      "slot": 7,
+      "value": [
+        1.0,
+        1.0,
+        1.0,
+        0.0
+      ]
+    },
+    {
+      "slot": 8,
+      "value": [
+        0.34,
+        0.17,
+        0.09,
+        1.0
+      ]
+    },
+    {
+      "slot": 9,
+      "value": [
+        0.6,
+        0.0,
+        1.0,
+        0.9
+      ]
+    }
+  ],
+  "receiveDecals": true
+}
