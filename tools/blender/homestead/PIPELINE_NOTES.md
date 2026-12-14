@@ -1,8 +1,11 @@
 # Homestead render pipeline notes
 
 How to use `common.py` (the shared Blender 5.3 / Cycles library), what was proven to work in this
-headless build, what does not, and what it costs. Read this instead of the 150 KB source; every recipe
-below was run as written (`t62_recipes.py`), every number was measured on the look-dev machine.
+headless build, what does not, and what it costs. Read this instead of the 160 KB source. The recipes of
+2.1 to 2.8 are the blocks of `t62_recipes.py`, line for line, and that script was run after the last
+change to them; every number was measured on the look-dev machine. Three of the recipes were wrong in
+their first version and were corrected after looking at the renders (grain direction of the post, the
+edge-wear mask, the AO mask): the notes say where.
 
 Tested with: `bpy` 5.3.1 (pip module), headless, Cycles CPU only, Intel Xeon 2.3 GHz, 4 cores, 15 GB RAM.
 
@@ -82,22 +85,23 @@ What you need to know:
   `aim_sun` can then grade the sun without touching the sky.
 - `sun_azimuth_deg` rotates the HDRI so its sun stands there. `sun_elevation_deg` moves only the lamp:
   the primary HDRI's sun was photographed at 18.4 degrees, the art bible wants 28. The sky keeps a
-  sunless bright patch at the photographed height, which shows only in mirrors.
+  clamped bright spot (radiance 50) where the sun was photographed; with the sun behind the hero camera
+  it matters only in reflections.
 - `light["exposure_ev"]` is the exposure (stops) at which a level 18 % grey card renders as 18 %
   scene-linear under this light, lamp included (-1.13 for the project light). That is a meter reading,
-  not the grade: through AgX "Medium High Contrast" it comes out about 1.5 stops darker than the art
+  not the grade: through AgX "Medium High Contrast" it comes out 1 to 1.5 stops darker than the art
   bible's patches (ART_DIRECTION.md 5.2). Measured on the recipe frame by regrading the same render:
 
   | Exposure | Sunlit earth render (target #d49a62) | Sunlit ground (#b77c4c) | Sky, top of frame (#6c8fb5) |
   |---|---|---|---|
-  | `exposure_ev - 0.5` | #7d4f20 | #67401f | #22415f |
-  | `exposure_ev` | #96632e | #80512a | #2e5376 |
-  | `exposure_ev + 0.5` | #ad7943 | #99653b | #3e678e |
-  | `exposure_ev + 1.0` | #bf8e5e | #af7c52 | #547da4 |
-  | `exposure_ev + 1.5` | #cfa279 | #c1916d | #6f93b7 |
+  | `exposure_ev - 0.5` | #875725 | #67401f | #22415f |
+  | `exposure_ev` | #a06c36 | #80512a | #2e5376 |
+  | `exposure_ev + 0.5` | #b5824e | #99653b | #3e678e |
+  | `exposure_ev + 1.0` | #c6976a | #af7b52 | #547da4 |
+  | `exposure_ev + 1.5` | #d4aa84 | #c1916c | #6f93b7 |
 
   Nothing clips at any of them (0.00 % of pixels at 1.0). **Use `exposure_ev + 1.0`**: the ground is
-  on target, the wall a third of a stop under, and the highlights keep their shoulder. That bias and
+  on target, the wall a quarter of a stop under, and the highlights keep their shoulder. That bias and
   the art bible's white balance are the constants `hs.EXPOSURE_BIAS_EV = 1.0` and
   `hs.WHITE_BALANCE_K = 5600.0`; `lookdev_stage` applies the same two, so a look-dev frame is as bright
   as the scene. The lighting artist owns them. The sky only reaches its target at +1.5: lift it with
@@ -158,14 +162,14 @@ No UVs are needed. Pick the projection by what the piece is:
   A V-scan therefore needs `rotation_deg=90` on anything built along X (`make_board`, and UV projection,
   whose U is the board's length) and `rotation_deg=0` on walls and on pieces built along Z. Build every
   long timber along X and rotate the object into place, as the recipe in 2.5 does with its post; a post
-  built along Z with the board material gets its grain across (that mistake is in the first version of
-  `recipes_preview.png`, the post looked like a stack of slices).
-- Plank-floor scans (`old_planks_02`: seven planks per 2 m; `brown_planks_09`: five per metre) contain
+  built along Z with the board material gets its grain across (the first version of the recipe frame
+  had that mistake: the post looked like a stack of slices).
+- Plank-floor scans (`old_planks_02`: seven planks per 2 m; `brown_planks_09`: four or five per metre) contain
   the joints between planks. They are for whole decks, doors and cladding as one surface. On a single
   board the joints land wherever the tile puts them: with the grain wrong they cut grooves across every
   board, and with true displacement the grooves are real. For individual boards use `rough_wood`.
 - `rough_wood` is a 0.5 m scan: along a 2.2 m board the same knot comes back four times. `tile_scale=2.0`
-  (above) or a `detiled_layer` hides it.
+  (above) halves that; `random_offset` already makes each board differ from its neighbours.
 - `random_tint=(hue, saturation, value)` amplitudes per object, `random_flip` turns half the pieces by
   180 degrees, `random_rotation_deg` swings them. All read Object Info > Random, so linked duplicates
   (`instance_object`) differ too. Joined meshes lose it: use `per_island=True`.
@@ -235,9 +239,10 @@ lost = hs.mask_combine(g, hs.mask_noise(g, scale_m=1.1, threshold=0.55, softness
                        edges, "MAXIMUM")                                          # blotches + worn edges
 surface = hs.mix_layers(g, base, coat, hs.mask_levels(g, lost, invert=True), height_blend=0.6, top_offset_m=0.012)
 dirt = hs.pbr_layer(g, "ground.dirt_red", displaced=True, use_ao=False)
-splash = hs.mask_combine(g, hs.mask_height(g, 0.0, 0.5, noise_scale_m=0.35, noise_amount=0.5),
-                         hs.mask_ao(g, distance_m=0.4, samples=6), "SCREEN")      # near the ground + in contacts
+splash = hs.mask_height(g, 0.0, 0.5, noise_scale_m=0.35, noise_amount=0.5)        # splash-back zone near the ground
 surface = hs.mix_layers(g, surface, dirt, hs.mask_levels(g, splash, 0.15, 1.2), height_blend=0.3)
+contact = hs.mask_levels(g, hs.mask_ao(g, distance_m=0.4, samples=6), 0.3, 0.8)  # where things touch the wall
+surface = hs.mix_layers(g, surface, dirt, contact, blend_height=False)            # stain only: AO must not move the height
 hs.finish_material(mat, g, surface, displacement="both")
 wall.data.materials.append(mat)
 hs.add_adaptive_subdivision(wall, edge_length_m=0.006)     # fixed 6 mm micro-polygons
@@ -245,7 +250,8 @@ hs.add_adaptive_subdivision(wall, edge_length_m=0.006)     # fixed 6 mm micro-po
 
 ```python
 new_material(name)                                   # -> (material, Graph)
-mix_layers(g, base, top, mask, height_blend=0.0, height_range_m=0.01, softness=0.15, top_offset_m=0.0)
+mix_layers(g, base, top, mask, height_blend=0.0, height_range_m=0.01, softness=0.15, top_offset_m=0.0,
+           blend_height=True)
 detiled_layer(g, source, patch_m=None, second_scale=1.31, second_rotation_deg=180.0, softness=0.1,
               height_blend=0.5, macro_value=0.0, macro_scale_m=None, seed=0.0, **layer_options)
 mask_noise(g, scale_m=1.0, threshold=0.5, softness=0.1, detail=5.0, roughness=0.6, distortion=0.0,
@@ -273,16 +279,25 @@ mask_levels(g, mask, low=0.0, high=1.0, invert=False)
 - **Edge wear: `bake_edge_mask`, not `mask_pointiness`, on anything with `add_adaptive_subdivision`.**
   Cycles' Pointiness is garbage on a mesh it dices itself, with or without displacement: on a flat wall
   the "edges" mask came out 1 on 97-100 % of the interior instead of only along the rim
-  (`pointiness_sheet.png`), in a pattern that changes with the mesh, and the render coat of this very
-  recipe vanished from the whole wall in two of three test scenes (`layerdisp_sheet.png`).
+  (`pointiness_sheet.png`: panels 1 and 6 without the modifier, 2 to 5 with it), in a pattern that
+  changes with the mesh. With it the render coat of this very recipe vanished from the whole wall in two
+  of three test scenes (`layerdisp_sheet.png`: last panel with Pointiness, the three before it with the
+  baked mask, the first the baked mask itself on the displaced wall).
   `bake_edge_mask(obj)` computes the same idea once on the base mesh and stores it as a float attribute,
   which survives dicing and displacement. Both are per vertex: they reach as far from an edge as the
   next vertex ring (`max_edge_m=0.1..0.25`) and need a bevel to find. `mask_pointiness` remains fine on
   objects without the adaptive modifier (bump-only props).
-- `mask_ao` traces rays (the "dirt where things touch" mask: it sees other objects) and is the
-  expensive one. Same 4 x 2.5 m wall, 640 x 360, 32 samples, 8 mm dicing: one displaced set 16.9 s, the
-  three-layer material without `mask_ao` 29.5 s, with it 48.0 s. Keep `samples` at 6 to 8 and
-  `distance_m` small, or use `mask_height` / a painted attribute where that is enough.
+- **`mask_ao` must only stain, never move the height of a displaced material**: mix its layer with
+  `blend_height=False`, as above. The AO node traces random rays (the "dirt where things touch" mask: it
+  sees other objects). Fed into the height, its noise goes through the displacement and through the
+  shading normal Cycles derives from it: the whole wall turned to grit and lost its cracks in the first
+  version of this recipe. `aomask_sheet.png` shows it: top row, no AO / AO in the height / the same
+  after `mask_levels` (still grit) / AO as a stain with `blend_height=False` (clean). On a displaced
+  surface the raw mask also fires in the relief's own crevices and along the step of a proud coat
+  (bottom row of the sheet: raw mask, mask after levels, raw mask on a bump-mapped wall), so cut it
+  with `mask_levels(g, ao, 0.3, 0.8)` to keep the real contacts.
+- What the layers cost. Same 4 x 2.5 m wall, 640 x 360, 32 samples, 8 mm dicing: one displaced set 16.5 s, the three-layer material without `mask_ao` 31.1 s, with the AO stain 35.7 s (and 50.1 s when the AO still fed the height).
+  Keep `mask_ao` at 6 to 8 samples and a small `distance_m`.
 - Shaders do not see vertex groups. Use `set_float_attribute` + `mask_attribute`, or
   `set_color_attribute` + `mask_vertex_color`.
 - `detiled_layer` samples the set twice (second lookup 1.31x larger and turned 180 degrees) and mixes the
@@ -389,8 +404,8 @@ scatter_python(surface, sources, count, weight_fn=None, seed=0, scale=(0.8, 1.2)
 - `scatter_python` is the fallback without Geometry Nodes: ordinary linked duplicates you can move by
   hand. Use it for a few dozen hero stones, not for grass.
 - Instances are cheap. The recipe frame with its 42 895 tufts (plus the layered displaced wall and the
-  displaced ground) renders in 110 s with a 2.07 GB peak at 960 x 540 preview; 4 427 tufts and 421
-  rocks on a displaced ground with depth of field in 35.9 s and 1.28 GB (section 6).
+  displaced ground) renders in 98 s with a 2.0 GB peak at 960 x 540 preview; 4 427 tufts and 421
+  rocks on a displaced ground with depth of field in 35.9 s and 1.25 GB (section 6).
 
 ### 2.7 Import a model
 
@@ -532,7 +547,10 @@ find_asset(role_or_id, kind=None, manifest=None)    # -> (kind, role, entry); ki
 iter_assets(manifest=None, alternates=True)         # yields (kind, role, entry); alternates as "<role>~alt"
 texture_set(role_or_id, res=None)                   # files of a PBR set, tolerant of Poly Haven names
 hdri_file(role_or_id, res=None)                     # path of the .exr / .hdr
-add_cache_root(path); cache_roots(); load_manifest(path=None, reload=False)
+add_cache_root(path)                                # search this directory first
+cache_roots()                                       # directories in search order
+load_manifest(path=None, reload=False)              # assets.json as a dict (cached)
+model_entry(role_or_id); model_file(role_or_id)     # see 2.7
 ```
 
 Cache layout `{textures,hdris,models}/<id>/`; texture files `<id>_<map>_<res>.<ext>` with map tokens
@@ -550,6 +568,29 @@ HDRIs at 4k only, so `res="2k"` silently uses the 4k file.
 outputs)` makes a node group with an interface; `hs.socket(sockets, key)` finds a socket by identifier,
 then by name. Use these when a helper does not cover what you need; the mask helpers are ten lines each
 and good templates.
+
+### 3.5 Small helpers
+
+```python
+direction_from_angles(azimuth_deg, elevation_deg)   # -> unit Vector towards that direction
+angles_from_direction(direction)                    # -> (azimuth_deg, elevation_deg)
+analyse_hdri(path, clamp=50.0)                      # sun direction, irradiance, exposure_ev of an HDRI (numpy, about 1 s)
+hdri_rotation_for_azimuth(sun_azimuth_unrotated_deg, wanted_azimuth_deg)
+set_resolution(scene=None, width=1920, height=1080, percentage=100)
+thread_count()                                      # $HOMESTEAD_THREADS or 2
+peak_memory_mb()                                    # peak resident memory of this process, MiB
+quiet_output(stderr=False)                          # context manager: silences C++ output at the file descriptors
+load_image(path, colorspace="sRGB")                 # reuses the datablock when the file is already loaded
+new_group(name, tree_type, inputs=(), outputs=())
+socket(sockets, key)
+make_projection(g, projection="box", space="world", tile_m=(2.0, 2.0), rotation_deg=0.0, random_offset=0.0,
+                random_rotation_deg=0.0, random_flip=False, per_island=False, seed=0.0, blend=0.0, uv_map="UVMap")
+sample_map(g, proj, path, colorspace="Non-Color", label=None)             # image through a projection -> colour socket
+sample_normal(g, proj, path, strength=1.0, displaced=False, label=None)   # normal map -> world-space normal socket
+```
+
+`make_projection` + `sample_map` are what `pbr_layer` is made of: use them to project a single image
+(a mask painted elsewhere, a decal) with the same box / UV logic and the same per-object randomness.
 
 ---
 
@@ -604,7 +645,7 @@ Does not work, or is not worth it:
   the mask is 1 nearly everywhere (2.4). This cost the first version of the layering recipe its render
   coat; the recipe now uses `bake_edge_mask`. On other meshes it works but is per vertex: nothing to
   find without bevels and loops.
-- **The metered exposure is not the grade**: it lands 1.5 stops under the art bible's patches (2.1).
+- **The metered exposure is not the grade**: it lands 1 to 1.5 stops under the art bible's patches (2.1).
 - **De-tiling is partial** (2.4). **Legacy sky models** have no sun (2.1).
 - **Plank-floor scans on single boards** put joints where they do not belong (2.2).
 - **`ground.dirt_red` is a damp-mud scan**: glossy at grazing angles until `roughness_offset=0.15`.
@@ -693,24 +734,101 @@ Things that do not raise but bite:
 ## 6. Timings, memory, recommended settings
 
 Benchmark scene (`t40_bench.py`): a 6 x 2.5 x 0.3 m bevelled wall with the 2k `rough_plaster_broken`
-set, true displacement (`"both"`, 2x relief, 5 mm micro-polygons, about 2.7 M triangles), an 80 x 80 m
+set, true displacement (`"both"`, 2x relief, 5 mm micro-polygons, about 2.8 M triangles), an 80 x 80 m
 ground with 2k `red_dirt_mud_01` displaced at 2 px, the 4k HDRI with its sun as a lamp, default post.
 One render per process; time is wall clock for the whole `render()` call (sync, dicing, BVH, sampling,
-denoise, compositing, PNG); memory is the process peak (RSS).
+denoise, compositing, PNG). Memory is the peak resident size of the process in binary gigabytes
+(MiB / 1024, the unit in which the machine has 15).
 
-@@bench_table@@
+All on 2 threads, 960 x 540 unless noted (`out/bench.jsonl`, one line per run):
 
-@@dicing_table@@
+| Run (tag) | What differs from the `preview` run | Time | Peak memory |
+|---|---|---|---|
+| `draft_t2` | preset `draft`: 24 samples at most, noise threshold 0.1 | 23.5 s | 1.65 GB |
+| `preview_t2_rerun` | preset `preview`: 64 samples at most, threshold 0.05, post on | 40.5 s | 1.65 GB |
+| `preview_t2` | the same while another agent was rendering | 45.5 s | 1.65 GB |
+| `mode_both_nopost` | no compositor post | 42.7 s | 1.64 GB |
+| `mode_bump` | wall and ground bump-mapped instead of displaced | 22.4 s | 0.89 GB |
+| `proj_soft` | blended box projection (`blend=0.2`), no post | 47.2 s | 1.64 GB |
+| `proj_uv` | UV projection (loads the normal maps as well), no post | 41.1 s | 2.15 GB |
+| `tex_4k` | 4k instead of 2k maps, no post | 50.7 s | 1.88 GB |
+| `final_t2` | preset `final` at 1920 x 1080: 256 samples at most, threshold 0.015 | 598.5 s (10 min) | 3.26 GB |
+| `preview_t4` | `HOMESTEAD_THREADS=4` | 40.9 s, **not valid** | 1.66 GB |
+
+- True displacement of the wall and the ground doubles the frame (22 s to about 41 s) and the memory
+  (0.9 to 1.6 GB).
+- Post costs nothing measurable: 40.5 s with it, 42.7 s without; repeated runs differ by about 2 s.
+- Blended box projection: +10 %. 4k maps for the two sets: +8 s and +0.25 GB.
+- `final` is 14.8 times `preview` (four times the pixels, up to four times the samples in each).
+- **4 threads were not measured.** The one run on record (`preview_t4`) had only 2.03 cores busy because
+  the machine was shared at that moment, and every later run was held to 2 threads by the brief. Do not
+  read a speed-up out of it.
+
+Micro-polygon size of the displaced wall (35 m2 of surface, 2x relief), 960 x 540, 16 fixed samples,
+ground bump-mapped, so the differences are dicing, displacement and BVH only:
+
+| `edge_length_m` | Micro-triangles (2 x area / edge^2) | Time | Peak memory |
+|---|---|---|---|
+| 20 mm | 0.2 M | 14.3 s | 0.91 GB |
+| 10 mm | 0.7 M | 14.1 s | 1.00 GB |
+| 5 mm | 2.8 M | 17.2 s | 1.37 GB |
+| 3 mm | 7.8 M | 19.3 s | 2.19 GB |
+| 2 mm | 18 M | 22.6 s | 3.45 GB |
+| 1.5 mm | 31 M | 35.1 s | 6.23 GB |
+| 1 mm | 70 M | stopped by hand after 35 s | 10.6 GB and growing by 250 MB/s |
+
+Memory is the limit, not time: the peak is about **0.9 GB + 0.17 GB per million micro-triangles**. The
+machine has 15 GB for two agents; stay under 6 GB per render, i.e. about 30 million micro-triangles in
+the whole scene: 375 m2 of surface at 5 mm, 135 m2 at 3 mm, 60 m2 at 2 mm.
+
+Screen-space dicing of the same wall (`pixel_size`), 1920 x 1080, 16 fixed samples:
+
+| `pixel_size` | Time | Peak memory |
+|---|---|---|
+| 2 px | 49.5 s | 1.27 GB |
+| 1 px | 54.5 s | 1.62 GB |
+| 0.5 px | 58.4 s | 2.82 GB |
+
+Pixel dicing is bounded by the frame instead of the object: however long the wall, a full-HD frame at
+1 px asks for a few million micro-triangles (about 4 M by the memory rule above). It depends on the
+camera, though: what is outside the view is diced more coarsely by design (Cycles' off-screen dicing
+scale, left at its default and not tested here).
 
 Other measured frames, all 2 threads:
 
 | Frame | Size, preset | Time | Peak memory |
 |---|---|---|---|
-@@other_table@@
+| Recipe scene of section 2 (`t62`): three-layer displaced wall at 6 mm with an AO stain, displaced ground at 2 px, 42 895 grass tufts with translucency, boards, post, drum | 960 x 540, `preview` | 98 s | 2.02 GB |
+| Three-layer displaced wall at 8 mm with an AO stain, crate (`t21 layers`) | 960 x 540, 48 samples | 94.3 s | 1.01 GB |
+| Three walls side by side: bump, displaced, displaced with UVs (`t21 modes`) | 960 x 540, 48 samples | 35.7 s | 1.00 GB |
+| 4 427 grass tufts and 421 rocks on a displaced ground, depth of field (`t31`) | 960 x 540, 48 samples | 35.9 s | 1.25 GB |
+| Two 7 m walls, plain tiling against `detiled_layer` (`t51`) | 1280 x 540, 48 samples | 56.1 s | 1.21 GB |
+| Three grass imports side by side (`t60`) | 1200 x 420, 64 samples | 25.8 s | 1.10 GB |
+| Boxes, boards, instances, two scatters (`t30`) | 960 x 540, 32 samples | 23.7 s | 0.78 GB |
+| One look-dev view of four displaced planks at 3 mm (`t62`) | 640 x 480, `preview` | 8 to 14 s | - |
+| Dark room through a door and a window (`t50`) | 640 x 360, 64 samples | 12.9 s (1024-sample reference: 260.8 s) | - |
+| Card and pole under HDRI + sun lamp (`t10`) | 480 x 270, `preview` | about 4 s | - |
 
 ### Recommended settings
 
-@@recommend@@
+| Purpose | Settings | Expect on 2 threads |
+|---|---|---|
+| Building, checking placement | `setup_cycles(scene, "draft", resolution=(960, 540))`, `HOMESTEAD_TEXTURE_RES=2k`; add `dicing_rate=2` when displacement is not what you are judging | 25 s for a displaced wall and ground |
+| Judging a material or a view | `"preview"`, 960 x 540 | 40 s (benchmark scene) to 2 min (recipe scene) |
+| Looking at one asset | `lookdev_stage(..., resolution=(640, 480))` | 8 to 14 s per view |
+| The frame | `"final"`, 1920 x 1080, `render(..., exr_path=..., bit_depth=16)` | 10 min for the benchmark scene, 3.3 GB. The recipe scene is 2.4 times the benchmark at `preview`; the same ratio puts its final near 24 min. The whole homestead was not rendered here: plan for half an hour or more per final frame |
+| The one hero frame | `"hero"` (512 samples, threshold 0.008) | not timed |
+
+- Dicing: `edge_length_m=0.005` for walls and anything within a few metres; 2 to 3 mm only for a hero
+  piece close to the camera and small in area; `pixel_size=2.0` for the ground and long walls (1.0 for
+  the final if the ground comes close). Never 1.5 mm or finer on a wall-sized surface.
+- 2k maps unless the surface fills the frame (the two 4k sets of the benchmark cost 8 s and 0.25 GB).
+- Leave adaptive sampling on, guiding off, `persistent_data` off (the look-dev stage turns it on for
+  its three cameras).
+- Keep `mask_ao` to the few materials that need contact dirt.
+- Save the EXR with every final: the grade (exposure, white balance, look) can then change without
+  rendering again. The exposure table of 2.1 was made the same way from one render (`save_render` of
+  the Render Result at five exposures).
 
 ---
 
@@ -736,4 +854,6 @@ outputs in `out/`, logs in `out/logs/`. Run any of them with `HOMESTEAD_THREADS=
 | `t63_claims.py` | displaced box with and without bevel (no cracks), cost of the layered material with and without `mask_ao`, compositor device GPU against CPU |
 | `t64_layerdebug.py`, `t65_layerdisp.py`, `t67_pointiness.py` | why the layered wall lost its coat: masks and mixes with bump and with true displacement, Pointiness with and without adaptive subdivision (`layerdisp_sheet.png`, `pointiness_sheet.png`) |
 | `t66_edgemask.py` | `bake_edge_mask`: values on a bevelled box, cavities mode, error on a wrong mode |
+| `t68_ao.py` | `mask_ao` on a displaced layered wall: in the height (grit) against `mix_layers(..., blend_height=False)` (clean), the mask itself raw and after levels (`aomask_sheet.png`) |
+| `t69_signatures.py` | every signature quoted in these notes equals the real one (80 of 80), every public function has a docstring, recipes 2.1 to 2.8 equal `t62_recipes.py` |
 | `t70_gotchas.py` | the error messages of section 5 |

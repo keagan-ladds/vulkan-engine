@@ -91,8 +91,8 @@ SUN_AZIMUTH_DEG = -60.0
 SUN_ELEVATION_DEG = 28.0
 # The project's grade on top of the metered exposure (the ``exposure_ev`` the world helpers return, at
 # which an 18 % card renders as 18 % scene-linear). Measured on a sunlit earth-render wall and red-dirt
-# ground through AgX "Medium High Contrast": +1.0 stop puts the ground on the art bible's patch (#af7c52
-# against #b77c4c) and the wall a third of a stop under (#c08e5e against #d49a62) with nothing clipped.
+# ground through AgX "Medium High Contrast": +1.0 stop puts the ground on the art bible's patch (#af7b52
+# against #b77c4c) and the wall a quarter of a stop under (#c6976a against #d49a62) with nothing clipped.
 # ART_DIRECTION.md section 5 sets the white balance. The lighting artist owns both numbers.
 EXPOSURE_BIAS_EV = 1.0
 WHITE_BALANCE_K = 5600.0
@@ -1632,7 +1632,8 @@ def pbr_layer(g, source, projection="box", space="world", tile_m=None, tile_scal
     return layer
 
 
-def mix_layers(g, base, top, mask, height_blend=0.0, height_range_m=0.01, softness=0.15, top_offset_m=0.0):
+def mix_layers(g, base, top, mask, height_blend=0.0, height_range_m=0.01, softness=0.15, top_offset_m=0.0,
+               blend_height=True):
     """Blend two layers channel by channel. ``mask`` = 0 shows ``base``, 1 shows ``top``.
 
     Args:
@@ -1644,6 +1645,9 @@ def mix_layers(g, base, top, mask, height_blend=0.0, height_range_m=0.01, softne
         softness: width of the transition once height blending is on (smaller = crisper edge).
         top_offset_m: raises (+) or sinks (-) the top layer's height, e.g. +0.008 for a render coat
             standing proud of the brick it covers.
+        blend_height: False keeps the base layer's height (the top layer only stains: colour, roughness,
+            AO). Required when ``mask`` contains :func:`mask_ao` and the material uses true displacement:
+            the AO node is stochastic, and through the height it turns the whole surface to grit.
 
     Returns a new :class:`Layer`.
     """
@@ -1667,7 +1671,9 @@ def mix_layers(g, base, top, mask, height_blend=0.0, height_range_m=0.01, softne
         out.metallic = g.mix(factor, base.metallic, top.metallic, "FLOAT")
     if base.ao is not None or top.ao is not None:
         out.ao = g.mix(factor, 1.0 if base.ao is None else base.ao, 1.0 if top.ao is None else top.ao, "FLOAT")
-    if base.height is not None or top_height is not None:
+    if not blend_height:
+        out.height = base.height
+    elif base.height is not None or top_height is not None:
         out.height = g.mix(factor, 0.0 if base.height is None else base.height,
                            0.0 if top_height is None else top_height, "FLOAT")
     if base.normal is not None or top.normal is not None:
