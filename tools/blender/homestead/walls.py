@@ -6,9 +6,11 @@ blockout.build_walls() and returns the objects it made (collection ``hs_walls``)
     hs_walls_plinth_core      mud-mortar body of the stone plinth and its rammed-earth fill (-0.2..+0.8)
     hs_walls_plinth_stones    ~250 individual fieldstones, roughly coursed, biggest at the corners
     hs_walls_floor            interior earth floor, top +0.80, polished dark by feet near the door
-    hs_walls_<run>            the four walls (front, back, east, west): one closed solid each with the
-                              openings, post recesses, lintel rebates and the 20 mm recess of W6 cut,
-                              hand-formed rounded returns into the openings, wavy faces
+    hs_walls_<run>            the four walls (front, back, east, west): the displaced outer render shell
+                              with the openings, post recesses, lintel rebates and the 20 mm recess of W6
+                              cut, hand-formed rounded returns into the openings, wavy faces
+    hs_walls_<run>_inside     the interior face and inner returns of the same solid (bump only; the two
+                              objects share their boundary vertices, so together they are closed)
     hs_walls_lintel_<id>_*    two 100 x 150 timbers and an inner plank over every opening
     hs_walls_daub_band        earth daub on the feet of the east gable boards (+3.70..+4.00)
 
@@ -85,7 +87,7 @@ SOOT = "#2e2a27"
 INNER = "#a8875f"
 LIMEWASH = "#7fa39a"
 SOOT_BROWN = "#4f3a2a"
-FLOOR = "#7d5b3d"
+FLOOR = "#8a6848"
 STONE = "#7f756c"
 STONE_IRON = "#9a7050"
 LICHEN = "#b4b79a"
@@ -1123,7 +1125,7 @@ def _build_floor(coll):
                                  g.math("MULTIPLY", g.math("SUBTRACT", py, fy0), g.math("SUBTRACT", py, fy0))))
     worn = g.math("MULTIPLY", g.map_range(dist, 1.8, 0.4, 0.0, 1.0, interpolation="SMOOTHSTEP"),
                   hs.mask_noise(g, scale_m=0.5, threshold=0.3, softness=0.4, seed=41))
-    col = g.mix(worn, f.color, _scale_col(g, f.color, 0.62), "RGBA")
+    col = g.mix(worn, f.color, _scale_col(g, f.color, 0.75), "RGBA")
     edge = g.math("MAXIMUM", g.map_range(g.math("ABSOLUTE", px), fx1 - 0.25, fx1, 0.0, 1.0),
                   g.map_range(g.math("ABSOLUTE", py), fy1 - 0.25, fy1, 0.0, 1.0))
     col = g.mix(g.math("MULTIPLY", edge, 0.45), col, _mul_col(g, col, _ratio(DUST, FLOOR)), "RGBA")
