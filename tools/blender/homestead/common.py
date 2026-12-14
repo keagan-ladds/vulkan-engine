@@ -24,8 +24,9 @@ Typical use::
     import common as hs
     scene = hs.reset_scene()
     hs.setup_cycles(scene, "preview")
-    light = hs.setup_world_hdri(scene, "late_afternoon_clear", sun_azimuth_deg=205, sun_lamp=True)
-    hs.setup_color(scene, exposure=light["exposure_ev"] - 0.5)
+    light = hs.setup_world_hdri(scene, "late_afternoon_clear", sun_azimuth_deg=hs.SUN_AZIMUTH_DEG, sun_lamp=True,
+                                sun_elevation_deg=hs.SUN_ELEVATION_DEG)
+    hs.setup_color(scene, exposure=light["exposure_ev"] + hs.EXPOSURE_BIAS_EV, white_balance_k=hs.WHITE_BALANCE_K)
     wall = hs.make_box("wall", (6.0, 0.3, 2.5), anchor=(0, 0, -1), bevel=0.01, max_edge_m=0.5, warp=0.005, seed=1)
     wall.data.materials.append(hs.pbr_material("plaster", "walls.plaster_cracked_flaking", displacement="both"))
     hs.add_adaptive_subdivision(wall, edge_length_m=0.005)
@@ -83,6 +84,18 @@ DEFAULT_DISPLACEMENT_SCALE_M = 0.01  # used when the manifest has no measured va
 DEFAULT_DISPLACEMENT_MID = 0.5
 
 SUN_ANGULAR_DIAMETER_DEG = 0.533  # the real sun
+# The project's sun, from ART_DIRECTION.md section 5.1: unit vector to the sun (0.441, -0.765, 0.469),
+# i.e. 30 degrees west of the front wall's normal and 28 degrees up. Used as the default of the sun,
+# sky and look-dev helpers so a preview is lit like the hero frame.
+SUN_AZIMUTH_DEG = -60.0
+SUN_ELEVATION_DEG = 28.0
+# The project's grade on top of the metered exposure (the ``exposure_ev`` the world helpers return, at
+# which an 18 % card renders as 18 % scene-linear). Measured on a sunlit earth-render wall and red-dirt
+# ground through AgX "Medium High Contrast": +1.0 stop puts the ground on the art bible's patch (#af7c52
+# against #b77c4c) and the wall a third of a stop under (#c08e5e against #d49a62) with nothing clipped.
+# ART_DIRECTION.md section 5 sets the white balance. The lighting artist owns both numbers.
+EXPOSURE_BIAS_EV = 1.0
+WHITE_BALANCE_K = 5600.0
 STAGE_COLLECTION = "hs_lookdev_stage"
 
 # Render presets. ``samples`` is the maximum; adaptive sampling stops pixels early at ``threshold``.
@@ -290,18 +303,29 @@ class TextureSet:
         maps: ``{"diffuse" | "normal_gl" | "roughness" | "displacement" | "ao" | "arm" | "metalness" |
             "mask": absolute path}`` (only the maps that exist).
         tile_size_m: ``(width, height)`` in metres covered by one repeat.
-        displacement_scale_m: height in metres between displacement values 0 and 1.
-        displacement_mid: displacement value that means "no offset" (the map's mean).
+        displacement_scale_m: height in metres between displacement values 0 and 1. From the manifest's
+            ``displacement_scale_m``, which verify_assets.py fitted so that the height map reproduces the
+            slopes of the set's normal map (Poly Haven does not publish a physical scale).
+        displacement_mid: displacement value that means "no offset": the manifest's
+            ``displacement.mean``, so a displaced surface stays where it was modelled on average.
+        displacement_reliable: False when the fit was poor (``displacement_fit.reliable``) or the manifest
+            has no scale at all; then tune ``displacement_scale`` of :func:`pbr_layer` by eye.
+        relief_m: typical peak-to-valley height in metres (1st to 99th percentile of the map times the
+            scale), or ``None`` when unknown. A guide for dicing: the micro-polygon edge should be well
+            below it.
         resolution: e.g. ``"2k"`` (of the diffuse map).
         entry: the manifest entry (``{"id": ...}`` if the set is not in the manifest).
     """
 
-    def __init__(self, asset_id, maps, tile_size_m, displacement_scale_m, displacement_mid, resolution, entry):
+    def __init__(self, asset_id, maps, tile_size_m, displacement_scale_m, displacement_mid, resolution, entry,
+                 displacement_reliable=True, relief_m=None):
         self.id = asset_id
         self.maps = maps
         self.tile_size_m = tuple(tile_size_m)
         self.displacement_scale_m = displacement_scale_m
         self.displacement_mid = displacement_mid
+        self.displacement_reliable = displacement_reliable
+        self.relief_m = relief_m
         self.resolution = resolution
         self.entry = entry
 
@@ -343,13 +367,38 @@ def texture_set(role_or_id, res=None):
     if not maps:
         raise FileNotFoundError("texture set %r: no files under textures/%s/ in %s (run fetch_assets.py)" % (
             role_or_id, asset_id, ", ".join(cache_roots())))
-    disp = entry.get("displacement") if isinstance(entry.get("displacement"), dict) else {}
-    return TextureSet(
-        asset_id, maps,
-        entry.get("tile_size_m") or DEFAULT_TILE_M,
-        float(entry.get("displacement_scale_m") or DEFAULT_DISPLACEMENT_SCALE_M),
-        float(disp.get("mean", DEFAULT_DISPLACEMENT_MID)),
-        resolution or "?", entry)
+    return TextureSet(asset_id, maps, _tile_size(entry.get("tile_size_m")), resolution=resolution or "?", entry=entry,
+                      **_displacement_calibration(entry))
+
+
+def _tile_size(value):
+    """Manifest ``tile_size_m`` (a ``[width, height]`` list, or one number) -> ``(width, height)`` in metres."""
+    if isinstance(value, (int, float)) and value > 0:
+        return (float(value), float(value))
+    if isinstance(value, (list, tuple)) and len(value) >= 2 and value[0] > 0 and value[1] > 0:
+        return (float(value[0]), float(value[1]))
+    return DEFAULT_TILE_M
+
+
+def _displacement_calibration(entry):
+    """The manifest's measured height calibration of a texture entry, as :class:`TextureSet` arguments.
+
+    ``displacement_scale_m`` and ``displacement.mean`` are written by ``verify_assets.py --write``. A
+    missing, zero or negative scale (the fit failed) falls back to 1 cm about the map's mean and is
+    reported as unreliable.
+    """
+    stats = entry.get("displacement") if isinstance(entry.get("displacement"), dict) else {}
+    fit = entry.get("displacement_fit") if isinstance(entry.get("displacement_fit"), dict) else {}
+    scale = entry.get("displacement_scale_m")
+    measured = isinstance(scale, (int, float)) and scale > 0.0
+    scale = float(scale) if measured else DEFAULT_DISPLACEMENT_SCALE_M
+    mid = stats.get("mean")
+    mid = float(mid) if isinstance(mid, (int, float)) and 0.0 <= mid <= 1.0 else DEFAULT_DISPLACEMENT_MID
+    relief = None
+    if isinstance(stats.get("p1"), (int, float)) and isinstance(stats.get("p99"), (int, float)):
+        relief = (stats["p99"] - stats["p1"]) * scale
+    return {"displacement_scale_m": scale, "displacement_mid": mid,
+            "displacement_reliable": bool(measured and fit.get("reliable", True)), "relief_m": relief}
 
 
 def hdri_file(role_or_id, res=None):
@@ -377,33 +426,88 @@ def hdri_file(role_or_id, res=None):
 
 
 def model_file(role_or_id):
-    """Absolute path of a model's ``.gltf`` (``models/<id>/<id>_<res>.gltf``)."""
+    """Absolute path of a model's pinned ``.gltf`` (``models/<id>/<id>_<res>.gltf``).
+
+    :func:`import_model` may load a higher-resolution ``.gltf`` lying beside it (4k when it was fetched).
+    """
+    entry, root = model_entry(role_or_id)
+    return os.path.join(root, entry["gltf"])
+
+
+_MODEL_EXTRA_MAP = re.compile(r"^(?P<stem>.*?)_?(?P<kind>alpha|opacity)_(\d+k)\.(png|jpg)$", re.IGNORECASE)
+
+
+def model_entry(role_or_id):
+    """Resolve a model to ``(entry, cache_root)`` in the shape ``verify_assets.import_model`` wants.
+
+    ``entry`` is the manifest entry when the model is listed in ``assets.json``. A model that only
+    exists as a directory ``models/<id>/`` in a cache root gets an entry built from the directory
+    listing: its ``.gltf`` and any ``textures/*_alpha_<res>.png`` / ``*_opacity_*`` cut-out maps (so leaf
+    cards still work), but no texture variants. ``cache_root`` is the root that holds the ``.gltf``.
+    """
     _kind, _role, entry = find_asset(role_or_id, kind="models")
     asset_id = entry["id"]
     for root in cache_roots():
-        if "gltf" in entry and os.path.isfile(os.path.join(root, entry["gltf"])):
-            return os.path.join(root, entry["gltf"])
+        if "gltf" in entry:
+            if os.path.isfile(os.path.join(root, entry["gltf"])):
+                return entry, root
+            continue
         directory = os.path.join(root, "models", asset_id)
-        if os.path.isdir(directory):
-            gltfs = sorted(f for f in os.listdir(directory) if f.lower().endswith(".gltf"))
-            if gltfs:
-                return os.path.join(directory, gltfs[0])
-    raise FileNotFoundError("model %r: no .gltf under models/%s/ in %s"
+        if not os.path.isdir(directory):
+            continue
+        gltfs = sorted(f for f in os.listdir(directory) if f.lower().endswith(".gltf"))
+        if not gltfs:
+            continue
+        built = dict(entry)
+        built["gltf"] = "models/%s/%s" % (asset_id, gltfs[0])
+        extra = {}
+        tex_dir = os.path.join(directory, "textures")
+        for fname in sorted(os.listdir(tex_dir)) if os.path.isdir(tex_dir) else ():
+            m = _MODEL_EXTRA_MAP.match(fname)
+            if m:
+                extra["%s_%s" % (m.group("stem"), m.group("kind").lower())] = "models/%s/textures/%s" % (asset_id, fname)
+        if extra:
+            built["extra_maps"] = extra
+        return built, root
+    raise FileNotFoundError("model %r: no .gltf under models/%s/ in %s (run fetch_assets.py)"
                             % (role_or_id, asset_id, ", ".join(cache_roots())))
 
 
-def import_model(role_or_id, collection=None, name=None):
-    """Import a cached glTF model; returns the list of new objects (meshes and empties).
+def import_model(role_or_id, collection=None, name=None, variant=None, translucency=0.0):
+    """Import a cached Poly Haven glTF model, repaired and ready to render. Returns the new objects.
 
-    The file is parsed as data by Blender's glTF importer (nothing in the cache is executed). Objects are
-    moved into ``collection`` (a Collection, or a name to get/create) when given. ``name`` prefixes the
-    object names. Poly Haven models are in metres and arrive Z-up.
+    This goes through ``verify_assets.import_model`` (Blender's glTF importer followed by
+    ``verify_assets.repair_imported_model``), never a bare import: the package's base-colour textures are
+    jpg without an alpha channel, so a bare import renders every leaf, twig and grass card as an opaque
+    rectangle. The repair wires the separately shipped alpha/opacity map into each cut-out material and
+    applies texture variants. Nothing in the cache is executed; the file is parsed as data.
+
+    Args:
+        role_or_id: manifest role (``"ground_cover.grass_clumps_tall"``) or Poly Haven id.
+        collection: a Collection, or a name to get/create; the new objects are moved into it.
+        name: prefix for the new objects' names (``"<name>.<original>"``).
+        variant: a key of the entry's ``"variants"`` (``"dry"`` for the grass sets, ``"oxide_grey"`` for
+            Barrel_01 ...); ``None`` keeps the textures the .gltf references. ``KeyError`` if unknown.
+        translucency: 0..1; above 0 the cut-out (leaf/grass) materials also let light through
+            (see :func:`add_leaf_translucency`), which is what makes backlit foliage glow instead of
+            going black. 0.3-0.5 suits grass and leaves.
+
+    Poly Haven models are in metres, Z up, origin at the base. Sets that hold several pieces (the grass
+    clumps, rock sets) lay them out in a row with every object's origin at its own base, so each can be
+    scattered or placed on its own. The returned list holds meshes and any empties, deselected.
     """
-    path = model_file(role_or_id)
-    before = set(bpy.data.objects)
+    import sys
+
+    if HERE not in sys.path:
+        sys.path.insert(0, HERE)
+    import verify_assets  # imports nothing but the standard library until it is used
+
+    entry, root = model_entry(role_or_id)
+    if variant is not None and variant not in entry.get("variants", {}):  # before anything is imported
+        raise KeyError("%s has no variant %r (has: %s)" % (
+            entry["id"], variant, ", ".join(entry.get("variants", {})) or "none"))
     with quiet_output(stderr=True):  # the importer logs every node at INFO and ignores its loglevel option
-        bpy.ops.import_scene.gltf(filepath=path)
-    new = [o for o in bpy.data.objects if o not in before]
+        new = verify_assets.import_model(entry, cache_root=root, variant=variant)
     if collection is not None:
         coll = get_collection(collection) if isinstance(collection, str) else collection
         for o in new:
@@ -415,7 +519,64 @@ def import_model(role_or_id, collection=None, name=None):
             o.name = "%s.%s" % (name, o.name)
     for o in new:
         o.select_set(False)
+    if translucency > 0.0:
+        add_leaf_translucency(new, translucency)
     return new
+
+
+def cutout_materials(objects):
+    """Materials on ``objects`` whose Principled BSDF has a linked Alpha input (leaf, grass, twig cards)."""
+    found = []
+    for o in objects:
+        for slot in getattr(o, "material_slots", ()):
+            mat = slot.material
+            if mat is None or mat in found or mat.node_tree is None:
+                continue
+            bsdf = next((n for n in mat.node_tree.nodes if n.bl_idname == "ShaderNodeBsdfPrincipled"), None)
+            if bsdf is not None and bsdf.inputs["Alpha"].is_linked:
+                found.append(mat)
+    return found
+
+
+def add_leaf_translucency(objects, amount=0.4, tint=(1.0, 1.0, 0.85)):
+    """Let light pass through the cut-out (leaf / grass card) materials of imported models.
+
+    A leaf is a thin sheet: lit from behind it glows with its own colour. A plain Principled BSDF on a
+    card is opaque, so backlit grass renders near black. This mixes ``amount`` of a Translucent BSDF
+    (coloured by the base colour times ``tint``) into each material found by :func:`cutout_materials`,
+    keeping the alpha cut-out. Materials already treated are skipped. Returns the materials changed.
+    """
+    changed = []
+    for mat in cutout_materials(objects):
+        tree = mat.node_tree
+        if any(n.label == "hs leaf translucency" for n in tree.nodes):
+            continue
+        bsdf = next(n for n in tree.nodes if n.bl_idname == "ShaderNodeBsdfPrincipled")
+        out = next((n for n in tree.nodes if n.bl_idname == "ShaderNodeOutputMaterial" and n.is_active_output), None)
+        if out is None or not out.inputs["Surface"].is_linked:
+            continue
+        g = Graph(tree)
+        base = bsdf.inputs["Base Color"]
+        color = base.links[0].from_socket if base.is_linked else tuple(base.default_value)
+        color = g.mix(1.0, color, tuple(tint)[:3] + (1.0,), "RGBA", blend="MULTIPLY")
+        trans = g.node("ShaderNodeBsdfTranslucent")
+        g.set(trans.inputs["Color"], color)
+        if bsdf.inputs["Normal"].is_linked:
+            g.link(bsdf.inputs["Normal"].links[0].from_socket, trans.inputs["Normal"])
+        mix = g.node("ShaderNodeMixShader", label="hs leaf translucency")
+        mix.inputs[0].default_value = float(amount)
+        g.link(out.inputs["Surface"].links[0].from_socket, mix.inputs[1])
+        g.link(trans.outputs["BSDF"], mix.inputs[2])
+        # the cut-out must also hide the translucent lobe: holes stay holes
+        alpha = bsdf.inputs["Alpha"].links[0].from_socket
+        holes = g.node("ShaderNodeBsdfTransparent")
+        cut = g.node("ShaderNodeMixShader", label="hs leaf cut-out")
+        g.link(alpha, cut.inputs[0])
+        g.link(holes.outputs["BSDF"], cut.inputs[1])
+        g.link(mix.outputs["Shader"], cut.inputs[2])
+        g.link(cut.outputs["Shader"], out.inputs["Surface"])
+        changed.append(mat)
+    return changed
 
 
 # ------------------------------------------------------------------------------------------ scene + cycles
@@ -824,12 +985,13 @@ def hdri_rotation_for_azimuth(sun_azimuth_unrotated_deg, wanted_azimuth_deg):
     return ((sun_azimuth_unrotated_deg - wanted_azimuth_deg + 180.0) % 360.0) - 180.0
 
 
-def add_sun(scene=None, azimuth_deg=160.0, elevation_deg=25.0, strength=10.0, color=(1.0, 0.95, 0.88),
+def add_sun(scene=None, azimuth_deg=SUN_AZIMUTH_DEG, elevation_deg=SUN_ELEVATION_DEG, strength=10.0, color=(1.0, 0.95, 0.88),
             angle_deg=SUN_ANGULAR_DIAMETER_DEG, name="Sun", collection=None):
     """Add a sun lamp shining from the given direction.
 
     Args:
-        azimuth_deg, elevation_deg: where the sun is in the sky (azimuth ``atan2(y, x)``).
+        azimuth_deg, elevation_deg: where the sun is in the sky (azimuth ``atan2(y, x)``); the defaults
+            are the project sun of ART_DIRECTION.md 5.1.
         strength: irradiance in W/m2 on a surface facing the sun (Blender's sun "Strength").
             A white diffuse card facing a sun of strength S has radiance S/pi.
         color: light colour (linear RGB).
@@ -857,15 +1019,16 @@ def aim_sun(sun_obj, azimuth_deg, elevation_deg):
 
 def setup_world_hdri(scene=None, hdri="late_afternoon_clear", rotation_deg=0.0, strength=1.0,
                      sun_azimuth_deg=None, sun_lamp=False, sun_strength=1.0, sun_angle_deg=SUN_ANGULAR_DIAMETER_DEG,
-                     sun_clamp=HDRI_SUN_CLAMP, background_strength=None, res=None):
+                     sun_clamp=HDRI_SUN_CLAMP, background_strength=None, res=None, sun_elevation_deg=None):
     """Light the scene with an HDRI environment, optionally moving its sun into a separate sun lamp.
 
     Args:
         hdri: asset role/id (``"late_afternoon_clear"``) or a path to an .exr/.hdr.
         rotation_deg: Z rotation of the mapping (turns the sky by ``-rotation_deg``); ignored when
             ``sun_azimuth_deg`` is given.
-        sun_azimuth_deg: put the HDRI's sun at this world azimuth (``atan2(y, x)``; 180 = light from -X,
-            i.e. from the left of the house front). The rotation is derived from the measured sun.
+        sun_azimuth_deg: put the HDRI's sun at this world azimuth (``atan2(y, x)``; -90 = light square
+            onto the house front, 180 = from -X, -60 = the project sun :data:`SUN_AZIMUTH_DEG`). The
+            rotation is derived from the measured sun.
         strength: multiplier on the whole environment (and on the extracted sun).
         sun_lamp: if True, the pixels brighter than ``sun_clamp`` are clamped out of the environment and
             a sun lamp carrying exactly that energy is added in the same direction. The lighting is the
@@ -875,11 +1038,15 @@ def setup_world_hdri(scene=None, hdri="late_afternoon_clear", rotation_deg=0.0, 
         sun_angle_deg: angular diameter of the lamp (0.53 = real sun; 1-3 softens shadows a little).
         background_strength: what the camera sees of the sky, as a multiplier; ``None`` = same as lighting.
         res: HDRI resolution on disk to use (``"2k"`` for previews), default best available.
+        sun_elevation_deg: only with ``sun_lamp``: stand the lamp at this elevation instead of where the
+            HDRI's sun was photographed (the primary HDRI's sun is at 18 degrees, the art bible wants 28).
+            The sky keeps its own, now sunless, bright patch at the photographed height; with a
+            difference of 10 degrees that is not noticeable in the lighting, only in a mirror.
 
     Returns a dict: ``world``, ``sun`` (lamp object or None), ``rotation_deg``, ``sun_azimuth_deg``,
     ``sun_elevation_deg``, ``sun_direction`` (Vector towards the sun), ``hdri_path``, ``exposure_ev``
-    (exposure in stops that renders level 18 % grey as 18 % under this light; pass it to
-    :func:`setup_color`), ``analysis`` (:func:`analyse_hdri`).
+    (exposure in stops that renders level 18 % grey as 18 % under this light, lamp included; pass it
+    to :func:`setup_color`), ``analysis`` (:func:`analyse_hdri`).
     """
     scene = _scene(scene)
     path = hdri_file(hdri, res=res)
@@ -925,17 +1092,26 @@ def setup_world_hdri(scene=None, hdri="late_afternoon_clear", rotation_deg=0.0, 
     world.cycles_visibility.camera = True
 
     sun = None
+    elevation = info["elevation_deg"]
+    horizontal = info["horizontal_irradiance"]  # luminance W/m2 on level ground, HDRI as photographed
     if sun_lamp and max(info["sun_irradiance_rgb"]) > 0.0:
+        if sun_elevation_deg is not None:
+            elevation = float(sun_elevation_deg)
         energy = max(info["sun_irradiance_rgb"]) * strength * sun_strength
-        sun = add_sun(scene, azimuth, info["elevation_deg"], strength=energy, color=info["sun_color"],
+        sun = add_sun(scene, azimuth, elevation, strength=energy, color=info["sun_color"],
                       angle_deg=sun_angle_deg, name="hs_sun")
+        # the lamp replaces the HDRI's sun: account for its strength and height in the neutral exposure
+        sun_luminance = sum(c * w for c, w in zip(info["sun_irradiance_rgb"], _LUMA))
+        horizontal += sun_luminance * (sun_strength * max(0.0, math.sin(math.radians(elevation)))
+                                       - max(0.0, math.sin(math.radians(info["elevation_deg"]))))
+    exposure_ev = math.log2(math.pi / (horizontal * strength)) if horizontal * strength > 0.0 else 0.0
     return {"world": world, "sun": sun, "rotation_deg": rotation_deg, "sun_azimuth_deg": azimuth,
-            "sun_elevation_deg": info["elevation_deg"],
-            "sun_direction": direction_from_angles(azimuth, info["elevation_deg"]), "hdri_path": path,
-            "exposure_ev": info["exposure_ev"] - math.log2(max(strength, 1e-6)), "analysis": info}
+            "sun_elevation_deg": elevation, "sun_direction": direction_from_angles(azimuth, elevation),
+            "hdri_path": path, "exposure_ev": exposure_ev, "analysis": info}
 
 
-def setup_world_sky(scene=None, sun_azimuth_deg=160.0, sun_elevation_deg=25.0, strength=SKY_STRENGTH_MATCHING_HDRI,
+def setup_world_sky(scene=None, sun_azimuth_deg=SUN_AZIMUTH_DEG, sun_elevation_deg=SUN_ELEVATION_DEG,
+                    strength=SKY_STRENGTH_MATCHING_HDRI,
                     sky_type="MULTIPLE_SCATTERING", sun_disc=True, sun_size_deg=SUN_ANGULAR_DIAMETER_DEG,
                     sun_intensity=1.0, altitude_m=1200.0, air=1.0, aerosol=1.0, ozone=1.0):
     """Physical-sky world (no HDRI needed): the fallback when no HDRI fits or for sun studies.
@@ -947,7 +1123,8 @@ def setup_world_sky(scene=None, sun_azimuth_deg=160.0, sun_elevation_deg=25.0, s
     line with a Poly Haven HDRI at strength 1.
 
     Args:
-        sun_azimuth_deg, sun_elevation_deg: sun position (azimuth ``atan2(y, x)``).
+        sun_azimuth_deg, sun_elevation_deg: sun position (azimuth ``atan2(y, x)``); the defaults are the
+            project sun of ART_DIRECTION.md 5.1.
         aerosol: haze/dust (1 = clear rural air; 2-4 gives the warm hazy horizon of a dry afternoon).
         altitude_m: height above sea level (the highveld is 1200-1700 m).
 
@@ -1001,9 +1178,11 @@ def setup_world_sky(scene=None, sun_azimuth_deg=160.0, sun_elevation_deg=25.0, s
 #   "world"   coordinates and normal are world space: texture continues across every piece that is
 #             coplanar, however the pieces are split, rotated or instanced. Walls, ground, roofs.
 #   "object"  coordinates are the object's own (times its scale, so metres stay metres): the texture is
-#             glued to the piece and turns with it. Boards, posts, props. Model a board ALONG LOCAL X
-#             (or a post along local Z): then texture U runs along the piece on all four long faces. If
-#             the scan's grain runs along V instead, pass rotation_deg=90.
+#             glued to the piece and turns with it. Boards, posts, props. Model every long piece ALONG
+#             LOCAL X (make_board does) and rotate the object into place: texture U then runs along the
+#             piece on all four long faces, and a scan whose grain runs along V (all the wood sets except
+#             brown_planks_09) needs rotation_deg=90. A piece built along local Z has V along its length
+#             instead (rotation_deg=0 for the same scan), so it cannot share that material.
 # Projection frames (u, v) seen from outside, Z up: +X face (y, z), -X (-y, z), +Y (-x, z), -Y (x, z),
 # +Z (x, y), -Z (-x, y). Nothing is mirrored, so text and normal maps read correctly on every face.
 
@@ -1698,6 +1877,11 @@ def mask_pointiness(g, mode="edges", start=0.02, end=0.12):
     ``mode="edges"`` is 1 on convex edges and corners (worn paint, chipped plaster, polished wood);
     ``mode="cavities"`` is 1 in concave creases (dirt, moss). ``start``/``end`` are the distances from the
     flat value 0.5 where the mask begins and saturates.
+
+    NOT for an object that has :func:`add_adaptive_subdivision` (so not for anything with true
+    displacement): in this build Pointiness is garbage on a mesh Cycles dices itself. Measured on a flat
+    wall, bump or displaced: the "edges" mask is 1 on 97-100 % of the interior instead of only along the
+    rim, in a pattern that changes with the mesh. Use :func:`bake_edge_mask` + :func:`mask_attribute`.
     """
     pointiness = g.node("ShaderNodeNewGeometry").outputs["Pointiness"]
     if mode == "edges":
@@ -2216,6 +2400,57 @@ def set_vertex_weights(obj, group_name, value=1.0):
     return group
 
 
+def bake_edge_mask(obj, name="edge", mode="edges", start=0.02, end=0.09):
+    """Bake a curvature mask of the mesh AS IT IS NOW into a float attribute. Returns the attribute name.
+
+    The replacement of :func:`mask_pointiness` for objects with adaptive subdivision / true displacement,
+    where Cycles' own Pointiness is unusable (see there). This one is computed once from the base mesh,
+    survives render-time dicing and displacement, and is read with ``mask_attribute(g, name)``. It is
+    interpolated across the faces, so like Pointiness it reaches as far from an edge as the next vertex
+    ring (``max_edge_m`` of :func:`make_box`); multiply it with a :func:`mask_noise` for a ragged border.
+    Call it after the mesh has its final shape (bevel, warp).
+
+    Args:
+        mode: ``"edges"`` = 1 on convex edges and corners (chipped plaster, worn paint);
+            ``"cavities"`` = 1 in concave creases.
+        start, end: curvature where the mask begins and saturates. The curvature of a vertex is the mean,
+            over its edges, of how far each neighbour drops below the vertex' tangent plane per unit
+            length (0 on a flat, about 0.1 on the bevel loops of a box, 0.2-0.3 at its corners).
+    """
+    if mode not in ("edges", "cavities"):
+        raise ValueError("mode must be 'edges' or 'cavities'")
+    mesh = obj.data
+    verts = mesh.vertices
+    total = [0.0] * len(verts)
+    count = [0] * len(verts)
+    for edge in mesh.edges:
+        a, b = edge.vertices
+        d = verts[b].co - verts[a].co
+        length = d.length
+        if length < 1e-9:
+            continue
+        d /= length
+        total[a] -= verts[a].normal.dot(d)
+        total[b] += verts[b].normal.dot(d)
+        count[a] += 1
+        count[b] += 1
+    sign = 1.0 if mode == "edges" else -1.0
+    span = max(end - start, 1e-9)
+    values = []
+    for t, c in zip(total, count):
+        x = min(1.0, max(0.0, (sign * t / max(c, 1) - start) / span))
+        values.append(x * x * (3.0 - 2.0 * x))
+    attr = mesh.attributes.get(name)
+    if attr is not None and (attr.domain != "POINT" or attr.data_type != "FLOAT"):
+        mesh.attributes.remove(attr)
+        attr = None
+    if attr is None:
+        attr = mesh.attributes.new(name=name, type="FLOAT", domain="POINT")
+    attr.data.foreach_set("value", values)
+    mesh.update()
+    return name
+
+
 def world_bounds(objects):
     """World-space ``(min: Vector, max: Vector)`` of some objects, following instanced collections."""
     lo = Vector((1e18, 1e18, 1e18))
@@ -2536,7 +2771,7 @@ def add_camera(scene=None, location=(6.0, -9.0, 1.7), target=(0.0, 0.0, 1.3), fo
 POST_GROUP = "HS Post"
 
 
-def setup_post(scene=None, bloom=0.04, bloom_threshold=1.5, bloom_size=0.35, vignette=0.22, grain=0.025,
+def setup_post(scene=None, bloom=0.04, bloom_threshold=1.5, bloom_size=0.35, vignette=0.1, grain=0.025,
                distortion=0.0, dispersion=0.0, sharpen=0.0, seed=0):
     """Camera-like finishing in the compositor: lens distortion, bloom, vignette, grain.
 
@@ -2549,7 +2784,8 @@ def setup_post(scene=None, bloom=0.04, bloom_threshold=1.5, bloom_size=0.35, vig
         bloom_threshold: scene-linear radiance above which pixels glow (sunlit white wall is about 1,
             a sun glint on iron 10+). Keep above 1 so diffuse surfaces do not haze over.
         bloom_size: 0..1 spread of the glow relative to the frame.
-        vignette: fraction of light lost in the corners (0.2 = a third of a stop).
+        vignette: fraction of light lost in the corners (0.1 = 0.15 stop, the most the art bible allows;
+            0.2 = a third of a stop).
         grain: luminance grain amplitude relative to the pixel value (0.02-0.04 is fine film).
         distortion: barrel (+) / pincushion (-) lens distortion, -0.03..0.03 is realistic; costs a resample.
         dispersion: lateral chromatic aberration, 0.005-0.02.
@@ -2763,26 +2999,33 @@ def contact_sheet(paths, out_path, columns=3, gap_px=6, background=(0.1, 0.1, 0.
 
 LOOKDEV_VIEWS = {
     # name: (direction from the subject towards the camera, focal length mm, fraction of the subject framed)
-    "three_quarter": ((0.72, -1.0, 0.42), 50.0, 1.0),
+    # The three-quarter view looks from the same side as the hero camera S1 (front-left), so with the
+    # project sun (azimuth -60) the light comes from camera-right and rakes across the subject.
+    "three_quarter": ((-0.72, -1.0, 0.42), 50.0, 1.0),
     "front": ((0.0, -1.0, 0.12), 50.0, 1.0),
-    "detail": ((-0.45, -1.0, 0.28), 85.0, 0.38),
+    "detail": ((-0.3, -1.0, 0.28), 85.0, 0.38),
 }
 
 
-def lookdev_stage(objects=None, out_dir=None, name="lookdev", hdri="late_afternoon_clear", sun_azimuth_deg=205.0,
-                  ground="neutral", quality="preview", resolution=(960, 720),
+def lookdev_stage(objects=None, out_dir=None, name="lookdev", hdri="late_afternoon_clear",
+                  sun_azimuth_deg=SUN_AZIMUTH_DEG, ground="neutral", quality="preview", resolution=(960, 720),
                   views=("three_quarter", "front", "detail"), turntable=0, post=True, scene=None,
-                  render_views=True, keep_stage=True, hdri_res="2k", exposure=None):
+                  render_views=True, keep_stage=True, hdri_res="2k", exposure=None,
+                  sun_elevation_deg=SUN_ELEVATION_DEG):
     """Preview one or more objects under standard light from three standard cameras.
 
     Any module can call this to look at what it built: a neutral matte ground under the subject, the
-    project HDRI with its sun pulled into a lamp at ``sun_azimuth_deg`` (205 = from the front-left of
-    the house front, like the reference), AgX colour, and one small render per view.
+    project HDRI with its sun pulled into a lamp standing where the art bible puts the sun (azimuth
+    -60, elevation 28: on the house front, from the right of the hero camera), AgX colour, and one
+    small render per view. Build the subject the way it stands in the scene (front towards -Y) and the
+    preview shows it in the hero frame's light.
 
     Args:
         objects: objects to frame; ``None`` frames every mesh in the scene.
         out_dir: where the PNGs go, named ``<name>_<view>.png`` (and ``<name>_sheet.png``).
         hdri: asset role/id of the environment; if it cannot be found a physical sky is used instead.
+        sun_azimuth_deg, sun_elevation_deg: where the sun lamp stands (``sun_elevation_deg=None`` keeps
+            the height the HDRI's sun was photographed at).
         ground: ``"neutral"`` (18 % grey matte plane just under the subject), a Material, or ``None``.
         quality, resolution: passed to :func:`setup_cycles` (keep previews small: 960x720 at "preview"
             takes on the order of a minute per view on 2 threads).
@@ -2792,7 +3035,9 @@ def lookdev_stage(objects=None, out_dir=None, name="lookdev", hdri="late_afterno
         render_views: False only builds the stage and cameras (returns no images).
         keep_stage: False removes the ground, cameras, lamp and world again after rendering.
         hdri_res: HDRI resolution for the stage (2k lights the same and loads faster).
-        exposure: stops; ``None`` uses the light's neutral ``exposure_ev`` (level 18 % grey renders as 18 %).
+        exposure: stops; ``None`` uses the scene grade, i.e. the light's metered ``exposure_ev`` plus
+            :data:`EXPOSURE_BIAS_EV`, so a preview is as bright as the same material in the scene. The
+            white balance is :data:`WHITE_BALANCE_K` either way.
 
     Returns a dict: ``images`` ({view: path}), ``sheet`` (contact sheet path or None), ``cameras``
     ({view: object}), ``stats`` ({view: render() result}), ``sun`` (world dict of setup_world_*).
@@ -2808,12 +3053,15 @@ def lookdev_stage(objects=None, out_dir=None, name="lookdev", hdri="late_afterno
 
     setup_cycles(scene, quality, resolution=resolution, persistent_data=True)
     try:
-        light = setup_world_hdri(scene, hdri, sun_azimuth_deg=sun_azimuth_deg, sun_lamp=True, res=hdri_res)
+        light = setup_world_hdri(scene, hdri, sun_azimuth_deg=sun_azimuth_deg, sun_lamp=True, res=hdri_res,
+                                 sun_elevation_deg=sun_elevation_deg)
         if light["sun"] is not None:
             link_object(light["sun"], stage, scene)
     except (KeyError, FileNotFoundError):
-        light = setup_world_sky(scene, sun_azimuth_deg=sun_azimuth_deg, sun_elevation_deg=25.0)
-    setup_color(scene, exposure=light["exposure_ev"] if exposure is None else exposure)
+        light = setup_world_sky(scene, sun_azimuth_deg=sun_azimuth_deg,
+                                sun_elevation_deg=SUN_ELEVATION_DEG if sun_elevation_deg is None else sun_elevation_deg)
+    setup_color(scene, exposure=light["exposure_ev"] + EXPOSURE_BIAS_EV if exposure is None else exposure,
+                white_balance_k=WHITE_BALANCE_K)
 
     if ground is not None:
         size = max(60.0, radius * 40.0)

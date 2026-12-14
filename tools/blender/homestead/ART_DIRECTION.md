@@ -13,6 +13,8 @@ composition and replace its rendering with photographic behaviour.
 
 Contents
 
+- Amendments (read these first: they override the body, and `layout.py` holds every number)
+
 1. Breakdown of the target
 2. Blueprint (metres, 2 m grid)
 3. Material and weathering bible
@@ -22,6 +24,87 @@ Contents
 
 Names used throughout: bays **A, B, C** (front wall, east to west), posts **P1..P8**, wall posts
 **WP**, openings **D1, W1..W6**, railing runs **R1..R8**, trees **T1, T2**, shots **S1..S5**.
+
+---
+
+## Amendments
+
+Made at the blueprint stage. **These override the body of this document.** Sections 3, 4 and 6 are
+unaffected; in sections 1.3, 2 and 5.3 every number listed here is superseded.
+
+**Where the numbers live.** `layout.py`, beside this file, is the single source of truth for every
+dimension and position (plain Python, no Blender needed). Build from it, not from the tables in
+section 2. `python3 layout.py` prints the key numbers and checks that the parts meet;
+`python3 layout.py --plot DIR` writes a plan, two elevations and a site drawing. `layout.DEVIATIONS`
+lists every place it departs from this document, with the reason. Its module docstring says which
+of the six modules (walls, timber, roof, openings, props, environment) builds which element.
+
+### A1. The storey is 2.75 m, the lean-tos pitch 13 degrees (replaces ruling 8 of section 1.3)
+
+Likeness to the concept outranks the 2.5 m kit storey. The plan and the 2 m grid do not change. The
+brickwork is 2.75 m in 24 courses of 114.6 mm, and everything above the lintels rises 0.25 m:
+
+| Level | Was | Is |
+|---|---|---|
+| Top of wall posts, underside of plate | +3.30 | +3.55 |
+| Top of plate and tie beams | +3.45 | +3.70 |
+| Main sheet plane above the wall centreline | +3.682 | +3.932 |
+| Main eave edge, front / back | +3.51 / +3.39 | +3.759 / +3.643 |
+| Main sheet plane at the apex / top of ridge cap | +4.84 / +4.90 | +5.087 / +5.147 |
+| Lean-to pitch | 10 degrees | 13 degrees |
+| Lean-to sheet plane at the wall face / over the posts / eave edge | +3.32 / +3.00 / +2.94 | +3.58 / +3.158 / +3.077 |
+| Top of lean-to ledger | +3.17 | +3.42 |
+| Veranda beam soffit / top (headroom over the deck) | +2.75 / +2.875 (2.00) | +2.90 / +3.025 (2.15) |
+| Attic sill rail, top of the daub band | +3.75 | +4.00 |
+| Flashing upstand on the east gable | +3.55 | +3.80 |
+| Dish centre | (2.9, -1.9, 4.55) | (2.9, -1.9, 4.81) |
+| Sun line on the front wall at the hero hour | +1.60 | +1.74 (0.94 above the floor) |
+| Overall height over the ridge cap | 4.90 | 5.15 (now level with the tank rim) |
+
+Unchanged: ground, stumps, deck +0.75, floor +0.80, rail +1.70, every sill, every head (+2.85),
+lintel top (+3.00), the 0.21 m step under the main front eave, stairs, tank tower, sun, and the
+hero camera.
+
+- main roof: `Z = 3.932 + (2.0 - |Y|) * tan(30 deg)`
+- front lean-to: `Z = 3.58 - (|Y| - 2.17) * tan(13 deg)`; east lean-to the same in `|X| - 3.17`
+- hip from (-3.17, -2.17, 3.58) to (-5.35, -4.35, 3.077)
+
+### A2. Corrections the blueprint needed to close
+
+- **Grid.** Grid lines are at odd X (-5, -3, -1, +1, +3) and even Y (-4, -2, 0, +2), not "even
+  integers" on both axes.
+- **Ground.** The pad is level (Z 0) for X -5.6..+3.6, Y -5.6..+2.8, then falls 1:40 for 6 m.
+  Everything that touches the ground takes its Z from `layout.ground_z(x, y)`.
+- **Veranda posts** run through the deck and stand on the bearers (+0.593), not on the boards.
+- **End rafter couples** sit in the gable frames at X = +-3.125, not at +-3.0.
+- **Deck supports**: 15, not 14. The one at (-3.5, -2.5) carried nothing; (-3.0, -2.5) and
+  (-3.5, -2.0) replace it.
+- **Main roof side laps** vary from 1 to 3 corrugations (mean 2) so ten sheets cover 7.0 m.
+  **Lean-to sheets** are 2.237 long, cut from 2.40 stock.
+- **Tank tower**: braces top out at +3.35 (the legs end at +3.412); the ladder is on the west face,
+  because on the south face it stood in front of S4a and S4b.
+- **Moved a little**: plank table to X -3.555 (0.06 off the poster wall); blue rain drum to
+  (-5.62, -0.5), under the eave drip; loose iron sheet, foot at (-5.52, 0.6); tyre planter to
+  (4.55, -1.7), out of the S4b foreground; bicycle to (3.32, -3.3), where it reaches the deck edge;
+  chicken basket at (-4.55, 1.65).
+- **Background**: granite outcrop at (73, 35) (at (60, 40) the house hides it from the hero
+  camera); the hill ridge follows `layout.HILL_RIDGE`.
+
+### A3. Cameras (replaces rows of the table in section 5.3)
+
+S1, S2, S3, S4a and S5 are unchanged. S1 still fits the concept's landmarks to 24 px RMS.
+
+| Shot | Position | Aim | Why |
+|---|---|---|---|
+| S4b ground contact | (5.6, -0.8, 0.50) | (3.2, 0.9, 0.35) | The old position was inside the tower's south bracing. Same direction and distance. |
+| S4c roof | (-9.5, -9.0, 4.45) | (-3.2, -2.4, 3.55) | Raised 0.25 with the roof. Same direction. |
+
+Hero frame positions that moved with the roof: P1 top v 0.42 (was 0.45), gable apex v 0.15 (was
+0.18), ridge west end v 0.23 (was 0.26), dish v 0.24 (was 0.27). The band "above v = 0.45" in
+section 5.3 becomes "above v = 0.42". The blue rain drum is at u 0.17 (it moved 0.13 m). The trees
+stand 0.15 m lower, on the fallen ground: T1 trunk / crown top v 0.79 / 0.09, T2 0.71 / 0.03.
+Everything else in that table holds to within 0.01. `layout.HERO_EXPECTED` has the current values
+and the self-check recomputes them.
 
 ---
 
