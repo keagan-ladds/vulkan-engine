@@ -1412,14 +1412,14 @@ def stairs() -> dict:
 TOWER_CENTRE = (6.0, -2.0)
 TOWER_HALF_BASE = 0.90        # legs 1.80 apart at Z 0
 TOWER_HALF_TOP = 0.75         # legs 1.50 apart under the bearers
-TOWER_PLATFORM_Z = 3.80
+TOWER_PLATFORM_Z = 3.95
 TOWER_LEG_DIA = 0.15
 TOWER_LEG_TOP_Z = TOWER_PLATFORM_Z - 0.038 - 0.150 - 0.200      # +3.412
 TOWER_LEG_EMBED = 0.80
 TOWER_GIRT_Z = 1.90
 TOWER_LEAN_DEG = 0.6          # whole tower leans this much to the west (+X), about its foot centre
-TANK_DIA = 1.50
-TANK_HEIGHT = 1.30
+TANK_DIA = 1.30
+TANK_HEIGHT = 1.15
 TANK_BASE_Z = TOWER_PLATFORM_Z + 0.05
 TANK_RIM_Z = TANK_BASE_Z + TANK_HEIGHT        # +5.15
 TANK_LID_RISE = 0.12
@@ -1436,7 +1436,7 @@ def tank_tower() -> dict:
     Four gum-pole legs (150 dia), set 0.8 m into the ground, tapering inward. Leg names by
     compass: NE (-X, -Y) is nearest the tap, SW (+X, +Y) carries the supply pipe and the
     washing line. Two bearers 75 x 200 along Y on the leg tops, five joists 50 x 150 along X,
-    38 mm boards along Y: platform 1.9 x 1.9, top +3.80. Girts 50 x 100 on the outer face of
+    38 mm boards along Y: platform 1.9 x 1.9, top +3.95. Girts 50 x 100 on the outer face of
     the legs on all four sides at +1.90. Two tiers of X-braces 38 x 100 on every face, bolted
     to the outer faces of the legs and to each other where they cross. Tank: rolled steel,
     1.50 dia x 1.30, three swaged ribs, conical lid, on two 50 mm timbers. A pole ladder
@@ -1491,9 +1491,9 @@ def tank_tower() -> dict:
 
 
 DISH_FOOT_XY = (2.90, -1.90)
-DISH_MAST = 0.80
-DISH_DIA = 1.10
-DISH_DEPTH = 0.16
+DISH_MAST = 0.55
+DISH_DIA = 1.50
+DISH_DEPTH = 0.22
 DISH_NORMAL = (-0.55, -0.75, 0.37)
 SOLAR_PANEL_XY = (1.60, -3.30)
 SOLAR_PANEL_SIZE = (0.67, 0.54, 0.035)
@@ -1968,7 +1968,9 @@ DEVIATIONS: Tuple[Tuple[str, str, str, str], ...] = (
     ("veranda beam soffit, headroom", "+2.75, 2.00 m", "+2.90, 2.15 m", "lead's ruling: as painted"),
     ("ledger top", "+3.17", "+3.420", "follows the lean-to"),
     ("attic sill rail / daub band / flashing upstand", "+3.75 / to +3.75 / +3.55", "+4.00 / to +4.00 / +3.80", "follows the storey"),
-    ("dish centre", "(2.9, -1.9, 4.55)", "(2.9, -1.9, 4.81)", "follows the roof"),
+    ("dish centre", "(2.9, -1.9, 4.55)", "(2.9, -1.9, 4.56)", "follows the roof; mast cut to 0.55"),
+    ("dish diameter / depth", "1.10 / 0.16", "1.50 / 0.22", "blockout review: measured against the reference at the hero camera"),
+    ("tank diameter x height, platform", "1.50 x 1.30, +3.80", "1.30 x 1.15, +3.95", "blockout review: the painted tank is smaller; rim stays level with the ridge"),
     ("sun line on the front wall", "+1.60", "+1.74 (0.94 above the floor)", "higher eave; the concept shows about a metre"),
     ("veranda post foot", "on the deck, +0.75", "+0.593 on the bearer, through the deck", "bible says both; one timber down to the bearer"),
     ("end rafter couples", "X = +-3.0", "X = +-3.125, in the gable frame", "one rafter instead of two 0.1 m apart"),
@@ -2302,7 +2304,7 @@ def self_check(verbose: bool = True) -> List[str]:
 
     # --- 10. tower, dish, panel ---------------------------------------------------------------
     tw = tank_tower()
-    check(near(tw["tank"]["rim_z"], 5.15) and near(tw["platform"]["top_z"], 3.80), "tank platform +3.80, rim +5.15")
+    check(near(tw["tank"]["rim_z"], 5.15) and near(tw["platform"]["top_z"], 3.95), "tank platform +3.95, rim +5.15")
     check(abs(tw["tank"]["rim_z"] - Z_RIDGE_CAP_TOP) <= 0.05, "tank rim is level with the ridge, as painted")
     for leg in tw["legs"]:
         check(near(leg.b[2], TOWER_LEG_TOP_Z) and leg.a[2] <= ground_z(leg.a[0], leg.a[1]) - 0.6, f"{leg.name} is set in the ground and reaches the bearers")
@@ -2516,8 +2518,8 @@ HERO_EXPECTED: Dict[str, Vec2] = {
     "gable apex": (0.298, 0.145), "ridge, west end": (0.660, 0.232), "P5 base": (0.855, 0.739),
     "P8 base": (0.116, 0.747), "stair head": (0.592, 0.779), "stair foot": (0.674, 0.919),
     "D1 centre": (0.605, 0.605), "W1 centre": (0.521, 0.537), "W2 centre": (0.705, 0.540),
-    "W3 centre": (0.369, 0.536), "W4 centre": (0.273, 0.539), "tank centre": (0.854, 0.304),
-    "tower foot": (0.856, 0.800), "dish": (0.729, 0.243), "blue rain drum": (0.166, 0.821),
+    "W3 centre": (0.369, 0.536), "W4 centre": (0.273, 0.539), "tank centre": (0.854, 0.296),
+    "tower foot": (0.856, 0.800), "dish": (0.729, 0.272), "blue rain drum": (0.166, 0.821),
     "grey drums": (0.853, 0.794), "T1 trunk": (0.089, 0.791), "T1 crown top": (0.092, 0.085),
     "T2 trunk": (0.405, 0.711), "T2 crown top": (0.406, 0.032),
 }

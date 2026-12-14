@@ -1018,12 +1018,22 @@ def _terrain(shape: Shape) -> None:
             shape._face([grid[j][i], grid[j][i + 1], grid[j + 1][i + 1], grid[j + 1][i]])
 
 
-def _crown(shape: Shape, centre, dia, depth, segments=28) -> None:
-    """Umbrella crown proxy: a dome over a shallow hollow underside, ``depth`` high in all."""
-    r, z0 = dia / 2, -depth / 2
-    profile = [(0.0, z0 + 0.30 * depth), (0.55 * r, z0 + 0.12 * depth), (0.93 * r, z0), (r, z0 + 0.22 * depth),
-               (0.94 * r, z0 + 0.52 * depth), (0.74 * r, z0 + 0.80 * depth), (0.40 * r, z0 + 0.95 * depth), (0.0, z0 + depth)]
-    shape.lathe(centre, profile, segments)
+def _crown(shape: Shape, centre, dia, depth, rng) -> None:
+    """Umbrella crown proxy: a flat-topped cluster of foliage masses, ``dia`` across and ``depth`` high.
+
+    One wide central mass with a ring of smaller ones around and slightly below it, so the proxy
+    reads as a layered thorn-tree canopy from the hero camera and not as a disc.
+    """
+    r = dia / 2
+    shape.ellipsoid(centre + _Z * (0.10 * depth), (0.60 * r, 0.60 * r, 0.42 * depth), 20, 8)
+    lobes = 7
+    start = rng.uniform(0.0, 2 * math.pi)
+    for i in range(lobes):
+        a = start + 2 * math.pi * i / lobes + rng.uniform(-0.2, 0.2)
+        size = rng.uniform(0.34, 0.46) * r
+        reach = r - size
+        c = centre + Vector((reach * math.cos(a), reach * math.sin(a), rng.uniform(-0.16, 0.02) * depth))
+        shape.ellipsoid(c, (size, size, rng.uniform(0.28, 0.38) * depth), 16, 8)
 
 
 def _tree(shape: Shape, t, rng) -> None:
@@ -1042,7 +1052,7 @@ def _tree(shape: Shape, t, rng) -> None:
         reach = t.crown_dia * rng.uniform(0.22, 0.32)
         tip = Vector((t.x + reach * math.cos(a), t.y + reach * math.sin(a), crown_c.z - t.crown_depth * 0.25))
         shape.pole(fork - _Z * 0.15, tip, t.trunk_dia * 0.6, dia_b=t.trunk_dia * 0.25, segments=10)
-    _crown(shape, crown_c, t.crown_dia, t.crown_depth)
+    _crown(shape, crown_c, t.crown_dia, t.crown_depth, rng)
 
 
 HILL_STEP_DEG = 0.25                         # azimuth step of the hill-ridge strip
