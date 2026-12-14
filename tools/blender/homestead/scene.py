@@ -39,15 +39,16 @@ import blockout as bo        # noqa: E402
 DETAIL_MODULES = {"walls": "walls", "structure": "timber", "roof": "roof", "openings": "openings",
                   "props": "props", "environment": "environment"}
 
-# Progress frames after the blockout (01a, 01b): number, file slug, parts detailed in that frame.
+# Progress frames after the blockout (01a, 01b), in building order (frame, roof, walls, ...):
+# number, file slug, parts detailed in that frame.
 STAGES = (
-    (2, "walls", ("walls",)),
-    (3, "timber", ("walls", "structure")),
-    (4, "roof", ("walls", "structure", "roof")),
-    (5, "openings", ("walls", "structure", "roof", "openings")),
-    (6, "props", ("walls", "structure", "roof", "openings", "props")),
-    (7, "environment", ("walls", "structure", "roof", "openings", "props", "environment")),
-    (8, "final", ("walls", "structure", "roof", "openings", "props", "environment")),
+    (2, "timber", ("structure",)),
+    (3, "roof", ("structure", "roof")),
+    (4, "walls", ("structure", "roof", "walls")),
+    (5, "openings", ("structure", "roof", "walls", "openings")),
+    (6, "props", ("structure", "roof", "walls", "openings", "props")),
+    (7, "environment", ("structure", "roof", "walls", "openings", "props", "environment")),
+    (8, "final", ("structure", "roof", "walls", "openings", "props", "environment")),
 )
 FINAL_STAGE = 8                                   # the only stage that gets the grade (setup_post)
 PROGRESS_DIR = os.path.join(bo.DEFAULT_OUT, "progress")

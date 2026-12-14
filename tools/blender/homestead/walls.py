@@ -72,10 +72,10 @@ IMG_PAD_Z = 0.05
 # The art bible's albedo table (3.1) gives the render as #b5814f, but its final-frame target for the
 # sunlit render (#d49a62, 3.2) is reached at the project grade with a darker, more saturated albedo
 # (PIPELINE_NOTES 2.1 exposure table); these values are tuned to that target, not to the table.
-FINISH = "#946b45"
+FINISH = "#9b7549"
 SCRATCH = "#77604a"
 SLIP = "#cdb38c"
-REPAIR = "#985a35"
+REPAIR = "#8c6142"
 DAMP = "#7c5536"
 BRICK = "#7e553a"
 BRICK_NEW = "#86593c"

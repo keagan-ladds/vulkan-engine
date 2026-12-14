@@ -220,11 +220,11 @@ def _glass_material():
     gen = g.separate_xyz(g.node("ShaderNodeTexCoord").outputs["Generated"])
     gx, gz = gen[0], gen[2]
     film = hs.mask_noise(g, scale_m=0.12, threshold=0.42, softness=0.3, space="object", seed=1, per_object=True)
-    bottom = g.map_range(gz, 0.45, 0.0, 0.0, 0.55)
+    bottom = g.map_range(gz, 0.4, 0.0, 0.0, 0.35)
     edge = g.math("MINIMUM", g.math("MINIMUM", gx, g.math("SUBTRACT", 1.0, gx)),
                   g.math("MINIMUM", gz, g.math("SUBTRACT", 1.0, gz)))
-    corner = g.map_range(edge, 0.12, 0.0, 0.0, 0.5)
-    dust = g.math("ADD", g.math("ADD", g.math("MULTIPLY", film, 0.55), bottom), corner, clamp=True)
+    corner = g.map_range(edge, 0.1, 0.0, 0.0, 0.4)
+    dust = g.math("ADD", g.math("ADD", g.math("MULTIPLY", film, 0.3), bottom), corner, clamp=True)
     dx, dz = g.math("SUBTRACT", gx, 0.35), g.math("ADD", gz, 0.15)
     ring = g.math("SQRT", g.math("ADD", g.math("MULTIPLY", dx, dx), g.math("MULTIPLY", dz, dz)))
     arc = g.math("MULTIPLY", g.map_range(ring, 0.5, 0.56), g.map_range(ring, 0.86, 0.92, 1.0, 0.0))
@@ -248,8 +248,8 @@ def _glass_material():
     bsdf = g.node("ShaderNodeBsdfPrincipled")
     g.set(bsdf.inputs["Base Color"], g.mix(fly, g.mix(dust, (0.92, 0.94, 0.93, 1.0), _lin(DUST), "RGBA"),
                                            (0.04, 0.03, 0.02, 1.0), "RGBA"))
-    g.set(bsdf.inputs["Transmission Weight"], g.math("SUBTRACT", 1.0, g.math("MAXIMUM", g.math("MULTIPLY", dust, 0.6), fly), clamp=True))
-    g.set(bsdf.inputs["Roughness"], g.mix(crack, g.mix(dust, 0.03, 0.5, "FLOAT"), 0.25, "FLOAT"))
+    g.set(bsdf.inputs["Transmission Weight"], g.math("SUBTRACT", 1.0, g.math("MAXIMUM", g.math("MULTIPLY", dust, 0.45), fly), clamp=True))
+    g.set(bsdf.inputs["Roughness"], g.mix(crack, g.mix(dust, 0.03, 0.45, "FLOAT"), 0.25, "FLOAT"))
     bsdf.inputs["IOR"].default_value = 1.52
     bump = g.node("ShaderNodeBump")
     bump.inputs["Strength"].default_value = 0.06
@@ -342,7 +342,6 @@ def _frame(o, fr, coll, mat, rng):
         sill = _member("%s%s_sill" % (PREFIX, o.id), coll, fr, (o.u0 - horn, o.sill_z + t / 2 - 0.004),
                        (o.u1 + horn, o.sill_z + t / 2 - 0.004 + rng.normal(0, 0.004)), t, proj + w0, (w0 - proj) / 2, mat,
                        bevel=0.006, seed=_seed(o.id, "sill") % 997)
-        sill.rotation_mode = "XYZ"
         objs.append(sill)
     return objs
 
@@ -555,7 +554,6 @@ def _door(o, fr, coll, mats, rng):
     bmesh.ops.rotate(bm, verts=shackle["verts"], cent=(0, 0, 0), matrix=Matrix.Rotation(math.radians(90), 3, "X"))
     bmesh.ops.translate(bm, verts=shackle["verts"], vec=(0.008, 0, 0.032))
     lock = hs.object_from_bmesh(PREFIX + "D1_padlock", bm, collection=coll)
-    sk = lock.modifiers.new("wire", "SKIN") if False else None
     lock.matrix_world = _basis(fr.d(1, 0, 0), fr.d(0, 0, 1), fr.p(jamb_u - s * 0.025, hz - 0.06, L.FRAME_SETBACK - 0.03))
     lock.rotation_euler.z += math.radians(25)
     lock.data.materials.append(mats["rust"])
@@ -600,7 +598,6 @@ def _door_cloth(o, fr, coll, mats, rng, dd):
         for i in range(nu):
             f = bm.faces.new((grid[j][i], grid[j][i + 1], grid[j + 1][i + 1], grid[j + 1][i]))
             f.smooth = True
-    uvl = bm.loops.layers.uv.new("UVMap")
     ob = hs.object_from_bmesh(PREFIX + "D1_cloth", bm, collection=coll)
     sol = ob.modifiers.new("thickness", "SOLIDIFY")
     sol.thickness = 0.0015
@@ -707,8 +704,7 @@ def build(scene=None) -> list:
                         free = o.u1 - ff if hinge < mid else o.u0 + ff
                     else:
                         free = mid
-                    objs += _window_leaf(o, fr, coll, mats, orng, k, hinge - (ff - 0.05 if hinge < mid else -(ff - 0.05)),
-                                         free, deg, states, putty_bm)
+                    objs += _window_leaf(o, fr, coll, mats, orng, k, hinge, free, deg, states, putty_bm)
             if o.bars or o.shutter:
                 objs += _w5(o, fr, coll, mats, orng)
             if o.curtain:
