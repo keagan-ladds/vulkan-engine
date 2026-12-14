@@ -220,11 +220,11 @@ def _glass_material():
     gen = g.separate_xyz(g.node("ShaderNodeTexCoord").outputs["Generated"])
     gx, gz = gen[0], gen[2]
     film = hs.mask_noise(g, scale_m=0.12, threshold=0.42, softness=0.3, space="object", seed=1, per_object=True)
-    bottom = g.map_range(gz, 0.4, 0.0, 0.0, 0.35)
+    bottom = g.map_range(gz, 0.35, 0.0, 0.0, 0.3)
     edge = g.math("MINIMUM", g.math("MINIMUM", gx, g.math("SUBTRACT", 1.0, gx)),
                   g.math("MINIMUM", gz, g.math("SUBTRACT", 1.0, gz)))
     corner = g.map_range(edge, 0.1, 0.0, 0.0, 0.4)
-    dust = g.math("ADD", g.math("ADD", g.math("MULTIPLY", film, 0.3), bottom), corner, clamp=True)
+    dust = g.math("ADD", g.math("ADD", g.math("MULTIPLY", film, 0.22), bottom), corner, clamp=True)
     dx, dz = g.math("SUBTRACT", gx, 0.35), g.math("ADD", gz, 0.15)
     ring = g.math("SQRT", g.math("ADD", g.math("MULTIPLY", dx, dx), g.math("MULTIPLY", dz, dz)))
     arc = g.math("MULTIPLY", g.map_range(ring, 0.5, 0.56), g.map_range(ring, 0.86, 0.92, 1.0, 0.0))
@@ -235,7 +235,7 @@ def _glass_material():
     g.link(g.node("ShaderNodeTexCoord").outputs["Object"], mp.inputs["Vector"])
     mp.inputs["Scale"].default_value = (60.0, 60.0, 3.0)
     g.link(mp.outputs["Vector"], runs.inputs["Vector"])
-    streak = g.math("MULTIPLY", g.map_range(runs.outputs["Fac"], 0.55, 0.7), hs.mask_attribute(g, "north"))
+    streak = g.math("MULTIPLY", g.map_range(runs.outputs["Fac"], 0.6, 0.68, 0.0, 0.6), hs.mask_attribute(g, "north"))
     dust = g.math("MULTIPLY", dust, g.math("MULTIPLY_ADD", streak, -0.7, 1.0))
     wob = g.math("MULTIPLY", g.math("SUBTRACT", hs.mask_noise(g, scale_m=0.3, threshold=0.5, softness=0.5, space="object", seed=5), 0.5), 0.04)
     crack = g.map_range(g.math("ABSOLUTE", g.math("ADD", g.math("SUBTRACT", gx, gz), wob)), 0.004, 0.0015, 0.0, 1.0)
@@ -248,7 +248,7 @@ def _glass_material():
     bsdf = g.node("ShaderNodeBsdfPrincipled")
     g.set(bsdf.inputs["Base Color"], g.mix(fly, g.mix(dust, (0.92, 0.94, 0.93, 1.0), _lin(DUST), "RGBA"),
                                            (0.04, 0.03, 0.02, 1.0), "RGBA"))
-    g.set(bsdf.inputs["Transmission Weight"], g.math("SUBTRACT", 1.0, g.math("MAXIMUM", g.math("MULTIPLY", dust, 0.45), fly), clamp=True))
+    g.set(bsdf.inputs["Transmission Weight"], g.math("SUBTRACT", 1.0, g.math("MAXIMUM", g.math("MULTIPLY", dust, 0.35), fly), clamp=True))
     g.set(bsdf.inputs["Roughness"], g.mix(crack, g.mix(dust, 0.03, 0.45, "FLOAT"), 0.25, "FLOAT"))
     bsdf.inputs["IOR"].default_value = 1.52
     bump = g.node("ShaderNodeBump")
@@ -631,6 +631,9 @@ def _w5(o, fr, coll, mats, rng):
     return objs + planks
 
 
+CURTAIN_FROM_U1 = ("W2",)          # curtains drawn across from the u1 side (W2 hides its missing pane)
+
+
 def _curtain(o, fr, coll, mat, rng, lace=False):
     """Gathered curtain on a string 0.10 behind the glass; drawn toward one side."""
     ff = L.FRAME_FACE
@@ -649,6 +652,8 @@ def _curtain(o, fr, coll, mat, rng, lace=False):
         for i in range(nu + 1):
             t = i / nu
             u = ua + (ub - ua) * cover * t
+            if o.id in CURTAIN_FROM_U1:
+                u = ub - (ub - ua) * cover * t
             amp = (0.03 if not lace else 0.015) * (1.0 - 0.4 * v)
             fold = amp * math.sin(t * 6.283 * (7 if not lace else 9) + ph + 0.4 * v)
             z = z_top - (z_top - z_bot) * v + (0.03 * math.sin(t * 9.0 + ph) * v if lace else 0.0)
@@ -669,7 +674,7 @@ def build(scene=None) -> list:
     coll = hs.get_collection(COLLECTION, scene=scene)
     rng = np.random.default_rng(_seed("openings"))
     mats = {
-        "frame": _joinery_material(PREFIX + "frame_wood", 0.35),
+        "frame": _joinery_material(PREFIX + "frame_wood", 0.28),
         "door": _joinery_material(PREFIX + "door_wood", 0.25,
                                   door_hinge=L.door_details()["hinge_axis_xy"]),
         "rust": _rust_material(),

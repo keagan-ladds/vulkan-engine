@@ -829,7 +829,7 @@ def sheet_material(state, name=None):
     col, rgh, met = base.color, base.roughness, base.metallic
     # two-scale value mottling: real swings on rust, gentle on zinc
     mv = g.math("ADD", g.math("MULTIPLY", mott, 0.6), g.math("MULTIPLY", mid, 0.4))
-    col = _scale(g, col, g.map_range(mv, 0.15, 0.85, 0.58, 1.38) if rusty else g.map_range(mv, 0.0, 1.0, 0.86, 1.1))
+    col = _scale(g, col, g.map_range(mv, 0.3, 0.7, 0.52, 1.42) if rusty else g.map_range(mv, 0.0, 1.0, 0.86, 1.1))
     # down-slope streaks (object X across the corrugation, Y down the slope)
     tc = g.node("ShaderNodeTexCoord").outputs["Object"]
     rnd = g.node("ShaderNodeObjectInfo").outputs["Random"]
@@ -868,7 +868,7 @@ def sheet_material(state, name=None):
         # dark and light runs down the slope
         dark_run = g.map_range(sfac, 0.56, 0.68, 0.0, 1.0)
         light_run = g.map_range(sfac, 0.42, 0.32, 0.0, 1.0)
-        col = g.mix(g.math("MULTIPLY", dark_run, 0.55), col, _scale(g, col, 0.5), "RGBA")
+        col = g.mix(g.math("MULTIPLY", dark_run, 0.7), col, _scale(g, col, 0.45), "RGBA")
         col = g.mix(g.math("MULTIPLY", light_run, 0.35), col, _scale(g, col, 1.3), "RGBA")
         # older, darker, browner rust in the valleys and at laps / ends / edges
         old = g.math("ADD", g.math("MULTIPLY", valley, 0.5), g.math("MULTIPLY", edge, 1.1), clamp=True)

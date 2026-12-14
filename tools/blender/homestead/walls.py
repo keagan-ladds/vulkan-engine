@@ -75,7 +75,7 @@ IMG_PAD_Z = 0.05
 FINISH = "#9b7549"
 SCRATCH = "#77604a"
 SLIP = "#cdb38c"
-REPAIR = "#8c6142"
+REPAIR = "#93664a"
 DAMP = "#7c5536"
 BRICK = "#7a5940"
 BRICK_NEW = "#86593c"
@@ -396,7 +396,7 @@ def _paint_story(run):
     if run.name == "front":
         n_rep = _fbm(h, w, 0.25, rng, octaves=5)
         w2 = next(o for o in openings if o.id == "W2")
-        rf = 1.0 - _rect_dist(cv, w2.u0 - 0.05, w2.u1 + 0.05, w2.sill_z - 0.25, w2.head_z) / 0.35
+        rf = 1.0 - _rect_dist(cv, w2.u0 - 0.02, w2.u1 + 0.02, w2.sill_z - 0.12, w2.head_z) / 0.2
         rf = np.maximum(rf, 1.0 - _rect_dist(cv, -2.95, -1.15, zb, zb + 0.22) / 0.25)
         repair = _ss(rf + 0.18 * n_rep, 0.45, 0.47)
         loss *= 1.0 - repair
@@ -448,7 +448,7 @@ def _paint_story(run):
     core *= (1.0 - loss) * (1.0 - repair)
     broken = _ss(_fbm(h, w, 0.08, rng, octaves=3), -0.2, 0.6)        # lifted edges come and go
     ring = (_dilate((delam > 0.5).astype(np.float32), 2) - (delam > 0.5)) * (1.0 - loss)
-    lift = np.maximum(0.5 * (_dilate(core, 1) - core), 0.3 * ring * (1.0 + st["crack_w"]) / 2.7) * broken
+    lift = 0.3 * ring * (1.0 + st["crack_w"]) / 2.7 * broken
     rills = cv.zeros()
     for _ in range(st["rills"]):         # rain rills on the weather wall, from below the plate
         u = rng.uniform(u_lo + 0.1, u_hi - 0.1)
@@ -865,7 +865,7 @@ def _outer_material(run, imgs):
     scratch = hs.pbr_layer(g, SCRATCH_SET, displaced=True, displacement_scale=0.07, tile_scale=0.6,
                            tint=_tint(SCRATCH_SET, SCRATCH), seed=seed, roughness_scale=_rough_scale(SCRATCH_SET, 0.95))
     scratch.height = g.math("ADD", scratch.height, -0.008)
-    finish = hs.detiled_layer(g, "walls.earth_render", displaced=True, displacement_scale=0.5,
+    finish = hs.detiled_layer(g, "walls.earth_render", displaced=True, displacement_scale=0.8,
                               tint=_tint("walls.earth_render", FINISH), macro_value=0.10, seed=seed,
                               roughness_scale=_rough_scale("walls.earth_render", 0.85))
     # a hand-applied coat: tonal mottling at two scales, redder and yellower batches, sand grain
@@ -887,10 +887,9 @@ def _outer_material(run, imgs):
         finish.color = g.mix(g.math("MULTIPLY", slip_m, 0.7), finish.color,
                              _mul_col(g, finish.color, _ratio(SLIP, FINISH)), "RGBA")
         finish.roughness = g.mix(slip_m, finish.roughness, 0.75, "FLOAT")
-    rep = hs.pbr_layer(g, "walls.earth_render", displaced=True, displacement_scale=0.25, rotation_deg=90.0,
-                       tile_scale=0.8, tint=_tint("walls.earth_render", REPAIR),
-                       roughness_scale=_rough_scale("walls.earth_render", 0.8))
-    rep.height = g.math("ADD", rep.height, 0.0015)
+    # repair coat: the same hand-applied earth in a redder batch, smoother (trowelled flatter), no map cracks
+    rep = hs.Layer(color=_mul_col(g, finish.color, _ratio(REPAIR, FINISH)), roughness=0.8, ao=finish.ao,
+                   height=g.math("MULTIPLY_ADD", finish.height, 0.6, 0.0015), name="repair")
 
     coat = g.math("SUBTRACT", 1.0, loss, clamp=True)
     s = hs.mix_layers(g, brick, scratch, coat)
@@ -913,7 +912,7 @@ def _outer_material(run, imgs):
     on_finish = g.math("MULTIPLY", coat, g.math("SUBTRACT", 1.0, g.math("MAXIMUM", delam, repair), clamp=True))
     mc = g.math("MULTIPLY", mc, g.math("MULTIPLY", mc_where, on_finish))
     # cracks, rills and lifted edges from the story image
-    crack_h = g.math("MULTIPLY", g.math("SUBTRACT", crackv, 0.5), 0.012)
+    crack_h = g.math("MULTIPLY", g.math("SUBTRACT", crackv, 0.5), 0.009)
     s.height = g.math("ADD", g.math("ADD", s.height, crack_h), g.math("MULTIPLY", mc, -0.001))
     dark = g.math("MAXIMUM", g.map_range(crackv, 0.42, 0.18, 0.0, 1.0), g.math("MULTIPLY", mc, 0.45))
     col = _scale_col(g, s.color, g.math("MULTIPLY_ADD", dark, -0.6, 1.0))
