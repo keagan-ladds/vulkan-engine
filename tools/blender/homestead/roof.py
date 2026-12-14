@@ -316,7 +316,8 @@ def _attributes(plane, frame, sh, sheets, U, S, H):
         if plane.name == "east_leanto":
             rust = np.maximum(rust, 0.6 * (1.0 - _smooth(0.08, 0.2, S)))             # under the flashing
     rust = np.clip(rust * STATE_RUST_FACTOR[sh.state], 0.0, 1.0)
-    dust = (1.0 - crest) ** 2 * (0.9 if plane.name.endswith("leanto") else 0.12)
+    dust = (1.0 - crest) ** 1.5 * (0.95 if plane.name.endswith("leanto") else 0.42)
+    dust = dust * (0.75 + 0.25 * _smooth(sh.s0, sh.s1, S))                          # gathers down-slope
     return {"crest": crest, "rust": rust, "streak": streak, "dust": dust,
             "srust": np.full_like(U, STATE_SRUST[sh.state])}
 
@@ -786,97 +787,156 @@ def _attr(g, name):
 
 
 STATE_LOOK = {
-    # base set, tint (linear multiplier), roughness, metallic
-    "G1": ("metal.corrugated_galvanised", (0.99, 0.93, 1.0), 0.40, 1.0),
-    "G2": ("metal.corrugated_galvanised", (0.64, 0.59, 0.615), 0.55, 1.0),
-    "R1": ("rust_coarse_01", (2.15, 1.9, 1.5), 0.85, 0.0),
-    "R2": ("rusty_metal_05", (0.86, 0.63, 0.65), 0.92, 0.0),
-    "PX": ("rusty_painted_metal", (1.55, 1.5, 1.6), 0.75, 0.0),
+    # base set, tint (linear multiplier), roughness, metallic. Rust tints are set so the sheets land
+    # on the art-bible values AS RENDERED at the hero exposure (about half the flat-view albedo).
+    "G1": ("metal.corrugated_galvanised", (0.80, 0.84, 0.96), 0.56, 1.0),
+    "G2": ("metal.corrugated_galvanised", (0.54, 0.555, 0.61), 0.64, 1.0),
+    "R1": ("rust_coarse_01", (1.16, 1.12, 0.86), 0.86, 0.0),
+    "R2": ("rusty_metal_05", (0.47, 0.36, 0.37), 0.92, 0.0),
+    "PX": ("rusty_painted_metal", (0.8, 0.78, 0.84), 0.78, 0.0),
 }
+
+
+def _scale(g, col, k):
+    return g.vmath("SCALE", col, scale=k)
 
 
 def sheet_material(state, name=None):
     """Top-face material of a sheet in ``state`` (ART_DIRECTION 3.9), layered by the sheet's
-    attributes: base state, crest wear, rust at ends / laps / nails (crisp metal-to-rust switch),
-    streaks down the valleys, red dust in the lean-to valleys, per-sheet tint and texture offset."""
+    attributes: base state with two-scale mottling (5-30 cm), darker old rust in the valleys and at
+    laps / edges, dusty crests, surviving zinc islands on R1, down-slope streaks, rust advancing from
+    ends / laps / nails through a ragged band with pitting freckles ahead of the front, a thin red
+    dust film in the valleys (strongest on the lean-tos), per-sheet tint and texture offset."""
     name = name or "hs_roof_sheet_" + state
     if name in _MATS:
         return _MATS[name]
     src, tint, rough, metal = STATE_LOOK[state]
     mat, g = hs.new_material(name)
     base = hs.pbr_layer(g, src, projection="box", space="object", random_offset=1.0, random_flip=True,
-                        random_tint=(0.01, 0.12, 0.12), normal_strength=0.0, use_height=False, tint=tint,
+                        random_tint=(0.01, 0.12, 0.16), normal_strength=0.0, use_height=False, tint=tint,
                         roughness_scale=0.0, roughness_offset=rough, metallic=metal if metal == 0.0 else None,
                         tile_scale=1.0)
     if metal == 1.0:
         base.metallic = 1.0
+    rusty = state in ("R1", "R2", "PX")
     crest = _attr(g, "crest")
-    mott = hs.mask_noise(g, scale_m=0.35, threshold=0.5, softness=0.35, space="object", per_object=True, seed=1)
+    valley = g.math("SUBTRACT", 1.0, crest)
+    edge = _attr(g, "rust")
+    mott = hs.mask_noise(g, scale_m=0.3, threshold=0.5, softness=0.4, space="object", per_object=True, seed=1)
+    mid = hs.mask_noise(g, scale_m=0.07, threshold=0.5, softness=0.4, space="object", per_object=True, seed=11)
     fine = hs.mask_noise(g, scale_m=0.02, threshold=0.5, softness=0.3, space="object", per_object=True, seed=2)
+    micro = hs.mask_noise(g, scale_m=0.005, threshold=0.5, softness=0.35, space="object", per_object=True, seed=12)
     col, rgh, met = base.color, base.roughness, base.metallic
-    col = g.vmath("SCALE", col, scale=g.map_range(mott, 0.0, 1.0, 0.86, 1.1))
+    # two-scale value mottling: real swings on rust, gentle on zinc
+    mv = g.math("ADD", g.math("MULTIPLY", mott, 0.6), g.math("MULTIPLY", mid, 0.4))
+    col = _scale(g, col, g.map_range(mv, 0.15, 0.85, 0.58, 1.38) if rusty else g.map_range(mv, 0.0, 1.0, 0.86, 1.1))
+    # down-slope streaks (object X across the corrugation, Y down the slope)
+    tc = g.node("ShaderNodeTexCoord").outputs["Object"]
+    rnd = g.node("ShaderNodeObjectInfo").outputs["Random"]
+    sn = g.node("ShaderNodeTexNoise", noise_dimensions="4D")
+    g.link(g.vmath("MULTIPLY", tc, (28.0, 0.9, 1.0)), sn.inputs["Vector"])
+    g.link(g.math("MULTIPLY", rnd, 30.0), sn.inputs["W"])
+    sn.inputs["Scale"].default_value = 1.0
+    sn.inputs["Detail"].default_value = 3.0
+    sfac = hs.socket(sn.outputs, "Fac")
     if state == "G1":
-        bloom = hs.mask_noise(g, scale_m=0.3, threshold=0.6, softness=0.18, space="object", per_object=True, seed=3)
-        bloom = g.math("MULTIPLY", bloom, g.map_range(fine, 0.0, 1.0, 0.3, 0.8))
-        col = g.mix(bloom, col, (0.52, 0.54, 0.53, 1.0), "RGBA")
-        rgh = g.mix(bloom, rgh, 0.65, "FLOAT")
-        met = g.mix(hs.mask_levels(g, bloom, 0.45, 0.55), met, 0.0, "FLOAT")
+        bloom = hs.mask_noise(g, scale_m=0.25, threshold=0.55, softness=0.2, space="object", per_object=True, seed=3)
+        bloom = g.math("MULTIPLY", bloom, g.math("ADD", g.map_range(fine, 0.0, 1.0, 0.25, 0.7), g.math("MULTIPLY", valley, 0.25)), clamp=True)
+        col = g.mix(bloom, col, (0.42, 0.44, 0.44, 1.0), "RGBA")
+        rgh = g.mix(bloom, rgh, 0.75, "FLOAT")
+        met = g.mix(hs.mask_levels(g, bloom, 0.35, 0.6), met, 0.0, "FLOAT")
     if state == "G2":
         wear = g.math("MULTIPLY", hs.mask_levels(g, crest, 0.6, 0.95), g.map_range(mott, 0.0, 1.0, 0.3, 1.0))
-        col = g.mix(wear, col, (0.16, 0.13, 0.1, 1.0), "RGBA")
-        rgh = g.mix(wear, rgh, 0.72, "FLOAT")
+        col = g.mix(wear, col, (0.13, 0.11, 0.09, 1.0), "RGBA")
+        rgh = g.mix(wear, rgh, 0.74, "FLOAT")
+        oxide = g.math("MULTIPLY", hs.mask_noise(g, scale_m=0.2, threshold=0.6, softness=0.2, space="object", per_object=True, seed=13),
+                       g.math("MULTIPLY", valley, 0.6))
+        col = g.mix(oxide, col, (0.34, 0.35, 0.35, 1.0), "RGBA")
+        met = g.mix(oxide, met, 0.2, "FLOAT")
         frk = hs.mask_noise(g, scale_m=0.006, threshold=0.66, softness=0.02, space="object", per_object=True, seed=4)
         frk = g.math("MULTIPLY", frk, hs.mask_noise(g, scale_m=0.3, threshold=0.45, softness=0.2, space="object", per_object=True, seed=5))
-        col = g.mix(frk, col, (0.2, 0.065, 0.02, 1.0), "RGBA")
+        col = g.mix(frk, col, (0.1, 0.035, 0.012, 1.0), "RGBA")
         rgh = g.mix(frk, rgh, 0.85, "FLOAT")
         met = g.mix(frk, met, 0.0, "FLOAT")
-    if state in ("R1", "R2", "PX"):
+    if rusty:
         runs = hs.pbr_layer(g, "rusty_corrugated_iron", projection="box", space="object", random_offset=1.0, seed=8,
                             normal_strength=0.0, use_height=False, use_ao=False)
         lum = g.node("ShaderNodeRGBToBW")
         g.link(runs.color, lum.inputs["Color"])
-        k = g.map_range(lum.outputs["Val"], 0.0, 0.09, 0.45, 1.6)
-        col = g.mix(0.7, col, g.vmath("SCALE", col, scale=k), "RGBA")
-        blotch = hs.mask_noise(g, scale_m=0.5, threshold=0.5, softness=0.3, space="object", per_object=True, seed=6)
-        col = g.mix(g.math("MULTIPLY", blotch, 0.6), col, g.mix(1.0, col, (0.55, 0.62, 0.7, 1.0), "RGBA", blend="MULTIPLY"), "RGBA")
-    if state in ("R1", "R2"):
-        valley = g.math("SUBTRACT", 1.0, crest)
-        col = g.mix(g.math("MULTIPLY", valley, 0.55), col, g.vmath("SCALE", col, scale=0.5), "RGBA")
-        cr = g.math("MULTIPLY", hs.mask_levels(g, crest, 0.75, 1.0), 0.35)
-        col = g.mix(cr, col, g.vmath("SCALE", col, scale=1.35), "RGBA")
+        k = g.map_range(lum.outputs["Val"], 0.0, 0.09, 0.6, 1.35)
+        col = g.mix(0.6, col, _scale(g, col, k), "RGBA")
+        # dark and light runs down the slope
+        dark_run = g.map_range(sfac, 0.56, 0.68, 0.0, 1.0)
+        light_run = g.map_range(sfac, 0.42, 0.32, 0.0, 1.0)
+        col = g.mix(g.math("MULTIPLY", dark_run, 0.55), col, _scale(g, col, 0.5), "RGBA")
+        col = g.mix(g.math("MULTIPLY", light_run, 0.35), col, _scale(g, col, 1.3), "RGBA")
+        # older, darker, browner rust in the valleys and at laps / ends / edges
+        old = g.math("ADD", g.math("MULTIPLY", valley, 0.5), g.math("MULTIPLY", edge, 1.1), clamp=True)
+        old = g.math("MULTIPLY", old, g.map_range(mid, 0.0, 1.0, 0.6, 1.0))
+        col = g.mix(old, col, g.mix(1.0, col, (0.5, 0.52, 0.6, 1.0), "RGBA", blend="MULTIPLY"), "RGBA")
+        rgh = g.mix(old, rgh, 0.95, "FLOAT")
+        # lighter, dusty orange on the crests
+        cr = g.math("MULTIPLY", hs.mask_levels(g, crest, 0.7, 1.0), g.map_range(fine, 0.0, 1.0, 0.25, 0.55))
+        col = g.mix(cr, col, (0.2, 0.1, 0.055, 1.0), "RGBA")
+    if state == "R1":
+        # ragged islands of surviving zinc, pitted at their edges
+        isl = g.math("ADD", g.math("MULTIPLY", mott, 0.55),
+                     g.math("ADD", g.math("MULTIPLY", mid, 0.3), g.math("MULTIPLY", micro, 0.15)))
+        isl = g.math("SUBTRACT", isl, g.math("MULTIPLY", edge, 0.6))
+        zi = hs.mask_levels(g, isl, 0.6, 0.63)
+        halo = g.math("SUBTRACT", hs.mask_levels(g, isl, 0.54, 0.6), zi, clamp=True)
+        zinc = hs.mask_noise(g, scale_m=0.1, threshold=0.5, softness=0.4, space="object", per_object=True, seed=14)
+        zinc_col = g.mix(zinc, (0.17, 0.175, 0.18, 1.0), (0.27, 0.28, 0.285, 1.0), "RGBA")
+        col = g.mix(g.math("MULTIPLY", halo, 0.7), col, _scale(g, col, 0.55), "RGBA")
+        pits = g.math("MULTIPLY", hs.mask_noise(g, scale_m=0.004, threshold=0.6, softness=0.04, space="object", per_object=True, seed=15), zi)
+        zi_c = g.math("SUBTRACT", zi, g.math("MULTIPLY", pits, 0.9), clamp=True)
+        col = g.mix(zi_c, col, zinc_col, "RGBA")
+        rgh = g.mix(zi_c, rgh, 0.62, "FLOAT")
+        met = g.mix(zi_c, met, 0.75, "FLOAT")
     if state == "PX":
-        chalk = g.math("MULTIPLY", mott, 0.35)
-        col = g.mix(chalk, col, (0.3, 0.17, 0.14, 1.0), "RGBA")
+        chalk = g.math("MULTIPLY", mott, 0.3)
+        col = g.mix(chalk, col, (0.16, 0.095, 0.08, 1.0), "RGBA")
         brk = g.math("MULTIPLY", hs.mask_levels(g, crest, 0.7, 1.0), fine)
-        col = g.mix(hs.mask_levels(g, brk, 0.35, 0.6), col, (0.2, 0.06, 0.02, 1.0), "RGBA")
-    # rust from ends, laps, nails, broken up and switched crisply
+        col = g.mix(hs.mask_levels(g, brk, 0.35, 0.6), col, (0.1, 0.032, 0.012, 1.0), "RGBA")
+    # rust advancing from ends, laps and nails: ragged front, transition stain and pitting ahead of it
     rust_layer = hs.pbr_layer(g, "rust_coarse_01", projection="box", space="object", random_offset=1.0, seed=7,
-                              normal_strength=0.6, use_height=False, tint=(2.0, 1.6, 1.3) if state != "R2" else (1.0, 0.75, 0.7))
-    ra = g.math("ADD", _attr(g, "rust"), g.math("MULTIPLY", g.math("SUBTRACT", g.math("MULTIPLY", mott, 0.5), g.math("MULTIPLY", fine, -0.5)), 0.7))
-    ra = g.math("SUBTRACT", ra, 0.35)
-    rm = hs.mask_levels(g, ra, 0.38, 0.5)
-    col = g.mix(rm, col, rust_layer.color, "RGBA")
+                              normal_strength=0.6, use_height=False, tint=(1.0, 0.95, 0.85) if state != "R2" else (0.5, 0.4, 0.4))
+    rn = g.math("ADD", g.math("MULTIPLY", mid, 0.5), g.math("ADD", g.math("MULTIPLY", fine, 0.3), g.math("MULTIPLY", micro, 0.2)))
+    ra = g.math("ADD", edge, g.math("MULTIPLY", g.math("SUBTRACT", rn, 0.5), 1.0))
+    rm = hs.mask_levels(g, ra, 0.44, 0.5)
+    band = g.math("SUBTRACT", hs.mask_levels(g, ra, 0.22, 0.44), rm, clamp=True)
+    rust_col = _scale(g, rust_layer.color, g.map_range(mv, 0.15, 0.85, 0.65, 1.3))
+    rust_col = g.mix(hs.mask_levels(g, edge, 0.5, 1.0), rust_col, _scale(g, rust_col, 0.55), "RGBA")
+    col = g.mix(g.math("MULTIPLY", band, 0.45), col, g.mix(1.0, col, (0.62, 0.5, 0.42, 1.0), "RGBA", blend="MULTIPLY"), "RGBA")
+    rgh = g.mix(band, rgh, 0.72, "FLOAT")
+    met = g.mix(g.math("MULTIPLY", band, 0.5), met, 0.0, "FLOAT")
+    frk = g.math("MULTIPLY", hs.mask_noise(g, scale_m=0.004, threshold=0.62, softness=0.04, space="object", per_object=True, seed=16),
+                 g.math("MULTIPLY", band, 1.6), clamp=True)
+    rm = g.math("MAXIMUM", rm, frk)
+    col = g.mix(rm, col, rust_col, "RGBA")
     rgh = g.mix(rm, rgh, 0.88, "FLOAT")
     met = g.mix(rm, met, 0.0, "FLOAT")
-    # runs down the valleys
-    tc = g.node("ShaderNodeTexCoord").outputs["Object"]
+    # nail / lap runs down the valleys
     nz = g.node("ShaderNodeTexNoise", noise_dimensions="3D")
     g.link(g.vmath("MULTIPLY", tc, (60.0, 2.0, 1.0)), nz.inputs["Vector"])
     nz.inputs["Scale"].default_value = 1.0
     sm = g.math("MULTIPLY", _attr(g, "streak"), g.map_range(hs.socket(nz.outputs, "Fac"), 0.35, 0.65, 0.25, 1.0), clamp=True)
-    streak_col = (0.30, 0.10, 0.025, 1.0) if state in ("G1", "G2") else (0.05, 0.02, 0.01, 1.0)
+    streak_col = (0.16, 0.055, 0.016, 1.0) if state in ("G1", "G2") else (0.04, 0.016, 0.008, 1.0)
     col = g.mix(g.math("MULTIPLY", sm, 0.85), col, streak_col, "RGBA")
     met = g.mix(hs.mask_levels(g, sm, 0.4, 0.6), met, 0.0, "FLOAT")
     rgh = g.mix(sm, rgh, 0.8, "FLOAT")
-    # red dust settled in the valleys
-    dm = g.math("MULTIPLY", _attr(g, "dust"), g.map_range(mott, 0.0, 1.0, 0.2, 1.1), clamp=True)
-    col = g.mix(dm, col, (0.40, 0.23, 0.12, 1.0), "RGBA")
+    # thin red dust film settled in the valleys (attribute strongest on the lean-tos) plus a faint
+    # all-over red cast that ties the roof to the ground
+    dust_col = (0.25, 0.115, 0.06, 1.0)
+    dm = g.math("MULTIPLY", _attr(g, "dust"), g.map_range(mv, 0.0, 1.0, 0.25, 1.1), clamp=True)
+    dm = g.math("MULTIPLY", dm, g.map_range(micro, 0.0, 1.0, 0.6, 1.0))
+    col = g.mix(g.math("ADD", g.math("MULTIPLY", dm, 0.8), 0.06), col, dust_col, "RGBA")
     rgh = g.mix(dm, rgh, 0.95, "FLOAT")
-    met = g.mix(hs.mask_levels(g, dm, 0.3, 0.5), met, 0.0, "FLOAT")
+    met = g.mix(hs.mask_levels(g, dm, 0.25, 0.5), met, 0.0, "FLOAT")
     bump = g.node("ShaderNodeBump")
     bump.inputs["Strength"].default_value = 0.15
     bump.inputs["Distance"].default_value = 0.0005
-    g.link(g.math("ADD", fine, g.math("MULTIPLY", rm, 0.5)), bump.inputs["Height"])
+    g.link(g.math("ADD", fine, g.math("ADD", g.math("MULTIPLY", rm, 0.5), g.math("MULTIPLY", micro, 0.3))), bump.inputs["Height"])
     if rust_layer.normal is not None:
         nrm = g.vmath("NORMALIZE", g.mix(rm, bump.outputs["Normal"], rust_layer.normal, "VECTOR"))
     else:

@@ -77,7 +77,7 @@ SCRATCH = "#77604a"
 SLIP = "#cdb38c"
 REPAIR = "#8c6142"
 DAMP = "#7c5536"
-BRICK = "#7e553a"
+BRICK = "#7a5940"
 BRICK_NEW = "#86593c"
 MORTAR = "#9a6e4a"
 DUST = "#a46e45"
@@ -86,7 +86,7 @@ INNER = "#a8875f"
 LIMEWASH = "#7fa39a"
 SOOT_BROWN = "#4f3a2a"
 FLOOR = "#7d5b3d"
-STONE = "#8d8177"
+STONE = "#7f756c"
 STONE_IRON = "#9a7050"
 LICHEN = "#b4b79a"
 ALGAE = "#3c3d2b"
@@ -830,7 +830,8 @@ def _position(g):
     return g.separate_xyz(g.node("ShaderNodeNewGeometry").outputs["Position"])
 
 
-SCRATCH_SET = "excavated_soil_wall"   # coarse earth for the scratch coat (an alternate of walls.earth_render)
+SCRATCH_SET = "excavated_soil_wall"
+BRICK_FACE_SET = "ground.mud_cracked_dry"   # coarse earth for the scratch coat (an alternate of walls.earth_render)
 
 
 def _outer_material(run, imgs):
@@ -845,8 +846,10 @@ def _outer_material(run, imgs):
     _, _, pz = _position(g)
 
     # brick: hand-painted courses carrying the crazed clay of the brick scan
-    bt = hs.pbr_layer(g, "walls.mud_brick", displaced=True, displacement_scale=0.18,
-                      tint=_tint("walls.mud_brick", BRICK), roughness_scale=_rough_scale("walls.mud_brick", 0.95))
+    # crazed clay on the brick faces (ART_DIRECTION 3.3: polygons of 40..80 mm); the manifest's
+    # walls.mud_brick scan is a wall of blocks whose own outlines fight the painted courses
+    bt = hs.pbr_layer(g, BRICK_FACE_SET, displaced=True, displacement_scale=0.1, tile_scale=0.4, seed=seed,
+                      tint=_tint(BRICK_FACE_SET, BRICK), roughness_scale=_rough_scale(BRICK_FACE_SET, 0.95))
     tone_f = g.map_range(tone, 0.0, 1.0, 0.66, 1.3)
     bcol = _scale_col(g, bt.color, tone_f)
     bcol = g.mix(g.map_range(tone, 0.6, 1.0, 0.0, 0.35), bcol, _mul_col(g, bt.color, _ratio("#8a5a3c", BRICK)), "RGBA")
@@ -975,8 +978,8 @@ def _stone_material():
     crev = hs.mask_levels(g, hs.mask_ao(g, distance_m=0.06, samples=6), 0.25, 0.8)
     col = g.mix(g.math("MULTIPLY", crev, 0.7), col, _lin(DUST), "RGBA")
     low = g.map_range(g.math("ADD", pz, g.math("MULTIPLY", hs.mask_noise(g, 0.15, 0.5, 0.5, seed=33), 0.12)),
-                      0.45, 0.1, 0.0, 0.75)
-    col = g.mix(low, col, _mul_col(g, col, _ratio("#9a5f3a", STONE)), "RGBA")
+                      0.45, 0.1, 0.0, 0.5)
+    col = g.mix(low, col, _mul_col(g, col, _ratio("#8a6448", STONE)), "RGBA")
     algae = g.math("MULTIPLY", g.map_range(py, 2.0, 2.15), g.map_range(pz, 0.35, 0.1, 0.0, 0.7))
     col = g.mix(algae, col, _lin(ALGAE), "RGBA")
     glint = hs.mask_noise(g, scale_m=0.012, threshold=0.8, softness=0.02, seed=34)
@@ -988,8 +991,8 @@ def _stone_material():
 
 def _mortar_material():
     mat, g = hs.new_material(PREFIX + "plinth_mortar")
-    m = hs.pbr_layer(g, "ground.mud_cracked_dry", tile_scale=0.35, tint=_tint("ground.mud_cracked_dry", MORTAR),
-                     roughness_scale=_rough_scale("ground.mud_cracked_dry", 0.95))
+    m = hs.pbr_layer(g, "ground.dirt_red", tile_scale=0.6, tint=_tint("ground.dirt_red", "#8c6648"),
+                     roughness_scale=_rough_scale("ground.dirt_red", 0.95))
     px, py, pz = _position(g)
     col = g.mix(g.map_range(pz, 0.45, 0.0, 0.0, 0.6), m.color, _mul_col(g, m.color, _ratio("#8e5634", MORTAR)), "RGBA")
     col = g.mix(g.math("MULTIPLY", g.map_range(py, 2.0, 2.15), g.map_range(pz, 0.35, 0.1, 0.0, 0.6)), col,
@@ -1002,35 +1005,47 @@ def _mortar_material():
 
 
 def _stone(bm, rnd_layer, rng, centre, size, out_axis, out_sign, value):
-    """One sub-rounded fieldstone: a noisy superellipsoid with its flattest face turned outward."""
+    """One fieldstone: a boxy superellipsoid, knocked about by noise and cut by a few flat fracture
+    planes (angular, sub-rounded), its flattest face turned outward."""
     sx, sy, sz = size
     ret = bmesh.ops.create_icosphere(bm, subdivisions=3, radius=1.0)
     off = Vector(rng.uniform(-50, 50, 3))
-    yaw = rng.normal(0, 0.06)
-    rot = Matrix.Rotation(yaw, 3, "Z") @ Matrix.Rotation(rng.normal(0, 0.05), 3, "X")
-    e = rng.uniform(0.35, 0.6)
+    rot = Matrix.Rotation(rng.normal(0, 0.05), 3, "Z") @ Matrix.Rotation(rng.normal(0, 0.04), 3, "X") @ \
+        Matrix.Rotation(rng.normal(0, 0.04), 3, "Y")
+    e = rng.uniform(0.18, 0.38)
+    half = Vector((sx / 2, sy / 2, sz / 2))
+    planes = []
+    for _ in range(int(rng.integers(3, 7))):
+        n = Vector(rng.normal(0, 1, 3)).normalized()
+        if abs(n[out_axis]) > 0.8:
+            continue
+        reach = sum(abs(n[i]) * half[i] for i in range(3))
+        planes.append((n, reach * rng.uniform(0.72, 0.92)))
     for v in ret["verts"]:
         n = v.co.copy()
         p = Vector([math.copysign(abs(c) ** e, c) for c in n])
-        p = Vector((p.x * sx / 2, p.y * sy / 2, p.z * sz / 2))
-        k = mnoise.fractal(p * 7.0 + off, 0.6, 2.0, 4) * 0.012 + mnoise.noise(p * 22.0 + off) * 0.003
-        p += n * k
-        # the face that shows is dressed fairly flat
+        p = Vector((p.x * half.x, p.y * half.y, p.z * half.z))
+        p += n * (mnoise.fractal(p * 6.0 + off, 0.6, 2.0, 4) * 0.014 + mnoise.noise(p * 25.0 + off) * 0.0035)
+        for pn, d in planes:
+            k = p.dot(pn) - d
+            if k > 0:
+                p -= pn * (k * 0.92)
         o = p[out_axis] * out_sign
-        lim = size[out_axis] / 2 * 0.86
+        lim = size[out_axis] / 2 * 0.9
         if o > lim:
-            p[out_axis] = out_sign * (lim + (o - lim) * 0.25)
+            p[out_axis] = out_sign * (lim + (o - lim) * 0.3)
         v.co = rot @ p + Vector(centre)
         v[rnd_layer] = value
 
 
 def _build_plinth(coll):
+    """Mud-mortar core (also the rammed-earth fill) and the coursed fieldstones of its outer face."""
     pl = L.plinth()
     x0, y0, x1, y1 = pl["outer"]
     zb, zt = pl["z_base"], pl["z_top"]
     rng = np.random.default_rng(_seed("plinth"))
     smin, smax = pl["stone_size"]
-    recess = 0.025
+    recess = 0.022
     core = hs.make_box(PREFIX + "plinth_core", (x1 - x0 - 2 * recess, y1 - y0 - 2 * recess, zt - zb - 0.003),
                        anchor=(0, 0, -1), bevel=0.02, max_edge_m=0.3, warp=0.006, seed=3, collection=coll)
     core.location = ((x0 + x1) / 2, (y0 + y1) / 2, zb)
@@ -1038,49 +1053,60 @@ def _build_plinth(coll):
 
     bm = bmesh.new()
     rl = bm.verts.layers.float.new("stone_rand")
-    # courses
     heights, z = [], zb
-    while zt - z > 0.33:
-        hgt = rng.uniform(0.2, 0.3)
+    while zt - z > 0.36:
+        hgt = rng.uniform(0.2, 0.32)
         heights.append((z, hgt))
         z += hgt
     heights.append((z, zt - z))
-    sides = (  # (axis along, fixed coordinate, outward axis, sign, along lo, along hi)
-        ("x", y0, 1, -1.0, x0, x1), ("x", y1, 1, 1.0, x0, x1),
-        ("y", x0, 0, -1.0, y0, y1), ("y", x1, 0, 1.0, y0, y1))
-    depth_ring = L.PLINTH_T
+    sides = (("x", y0, 1, -1.0, x0, x1), ("x", y1, 1, 1.0, x0, x1),
+             ("y", x0, 0, -1.0, y0, y1), ("y", x1, 0, 1.0, y0, y1))
+    ring = L.PLINTH_T
+    count = 0
+
+    def put(ax, fixed, out_axis, sgn, along0, along1, z0, z1, dep, proud):
+        nonlocal count
+        ln, hz = along1 - along0, z1 - z0
+        c_out = fixed + sgn * (proud - dep / 2)
+        centre = ((along0 + along1) / 2, c_out, (z0 + z1) / 2)
+        size = (ln * 1.04, dep, hz * 1.04)
+        if ax == "y":
+            centre, size = (c_out, centre[0], centre[2]), (dep, size[0], size[2])
+        _stone(bm, rl, rng, centre, size, out_axis, sgn, float(rng.random()))
+        count += 1
+
     for ci, (cz, ch) in enumerate(heights):
+        top_course = ci == len(heights) - 1
         for si, (ax, fixed, out_axis, sgn, lo, hi) in enumerate(sides):
-            owns = (si < 2) == (ci % 2 == 0)       # which pair of sides carries the corner stones
-            a = lo if owns else lo + depth_ring + 0.02
-            b = hi if owns else hi - depth_ring - 0.02
+            owns = (si < 2) == (ci % 2 == 0)          # which pair of sides carries the corner stones
+            a = lo if owns else lo + ring
+            b = hi if owns else hi - ring
             pos = a
             first = True
-            while pos < b - 0.05:
+            while pos < b - 0.04:
                 near = min(pos - lo, hi - pos)
-                ln = rng.uniform(0.32, smax) if near < 0.6 else rng.uniform(smin, smax * 0.9)
+                ln = rng.uniform(0.3, smax) if near < 0.6 else rng.uniform(smin, smax)
                 if first and owns:
-                    ln = rng.uniform(0.38, 0.46)
+                    ln = rng.uniform(0.4, 0.46)
                 ln = min(ln, b - pos)
-                if b - (pos + ln) < smin * 0.7:
+                if b - (pos + ln) < smin * 0.6:
                     ln = b - pos
-                joint = rng.uniform(0.012, 0.03)
-                hz = ch - rng.uniform(0.015, 0.035)
-                if ci == len(heights) - 1:
-                    hz = ch - 0.01
-                dep = depth_ring if (owns and (pos - lo < 0.05 or hi - (pos + ln) < 0.05)) else rng.uniform(0.18, 0.3)
-                proud = rng.uniform(-0.004, 0.014)
-                c_along = pos + ln / 2
-                c_out = fixed + sgn * (proud - dep / 2)
-                cz_c = cz + ch / 2 + rng.normal(0, 0.006)
-                if ci == len(heights) - 1:
-                    cz_c = zt - hz / 2 - 0.004
-                centre = (c_along, c_out, cz_c) if ax == "x" else (c_out, c_along, cz_c)
-                size = (ln - joint, dep, hz) if ax == "x" else (dep, ln - joint, hz)
-                _stone(bm, rl, rng, centre, size, out_axis, sgn, float(rng.random()))
+                joint = rng.uniform(0.008, 0.02)
+                at_corner = owns and (pos - lo < 0.05 or hi - (pos + ln) < 0.05)
+                dep = ring if at_corner else rng.uniform(0.2, 0.32)
+                proud = rng.uniform(0.0, 0.016)
+                frac = 1.0 if top_course else rng.uniform(0.7, 1.0)
+                z0 = cz + 0.006
+                z1 = cz + ch * frac - 0.008
+                if top_course:
+                    z1 = zt - 0.006
+                put(ax, fixed, out_axis, sgn, pos + joint / 2, pos + ln - joint / 2, z0, z1, dep, proud)
+                if not top_course and frac < 0.86:      # pinning stone in the gap above a short stone
+                    put(ax, fixed, out_axis, sgn, pos + joint / 2 + rng.uniform(0, 0.05), pos + ln - joint / 2 - rng.uniform(0, 0.05),
+                        z1 + 0.01, cz + ch - 0.008, rng.uniform(0.12, 0.2), proud * 0.5)
                 pos += ln
                 first = False
-    stones = hs.object_from_bmesh(PREFIX + "plinth_stones", bm, collection=coll, smooth_angle_deg=80.0)
+    stones = hs.object_from_bmesh(PREFIX + "plinth_stones", bm, collection=coll, smooth_angle_deg=55.0)
     stones.data.materials.append(_stone_material())
     return [core, stones]
 

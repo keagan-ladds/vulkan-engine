@@ -195,6 +195,16 @@ def soot_amount(p) -> float:
     return s
 
 
+def grime_amount(p, n) -> float:
+    """Hand grime on vertical faces at 0.85-1.65 m above the deck within reach of the stair head
+    and the door (where people steady themselves)."""
+    if abs(n.z) > 0.6:
+        return 0.0
+    d = min(math.hypot(p.x - LANE_PATH[0][0], p.y - LANE_PATH[0][1]), math.hypot(p.x - DOOR_XY[0], p.y - DOOR_XY[1]))
+    h = p.z - L.Z_DECK
+    return 0.85 * (1.0 - _smooth(0.7, 1.5, d)) * _smooth(0.8, 0.95, h) * (1.0 - _smooth(1.5, 1.7, h))
+
+
 def timber_attrs(p, n, wx_bias=0.0, polish_fn=None, lane=False, extra=None) -> dict:
     """Weathering attributes of one timber vertex (world position ``p``, world normal ``n``)."""
     expo = exposure(p)
@@ -202,9 +212,9 @@ def timber_attrs(p, n, wx_bias=0.0, polish_fn=None, lane=False, extra=None) -> d
     north = max(0.0, -n.y)
     west = max(0.0, n.x)
     wx = _clamp(expo * (0.62 + 0.22 * north + 0.25 * up + 0.12 * west) + wx_bias)
-    bleach = _clamp(expo * (0.95 * up ** 1.5 + 0.45 * north + 0.25 * west) + 0.5 * max(0.0, wx_bias) * up)
+    bleach = _clamp(expo * (0.95 * up ** 1.5 + 0.3 * north + 0.2 * west) + 0.5 * max(0.0, wx_bias) * up)
     dust = (1.0 - expo) * _smooth(0.55, 0.92, n.z)
-    out = {"wx": wx, "bleach": bleach, "dust": dust, "soot": soot_amount(p)}
+    out = {"wx": wx, "bleach": bleach, "dust": dust, "soot": soot_amount(p), "grime": grime_amount(p, n)}
     if polish_fn is not None:
         out["polish"] = polish_fn(p, n)
     if lane:
@@ -444,8 +454,8 @@ def _attr(g, name):
     return hs.mask_attribute(g, name)
 
 
-def timber_material(name="hs_timber", shelter=(1.41, 0.84, 0.47), weather=(2.35, 1.6, 0.92),
-                    bleach=(2.7, 2.0, 1.25), rough_base=0.78, seed=0.0, tint=None):
+def timber_material(name="hs_timber", shelter=(1.41, 0.84, 0.47), weather=(1.85, 1.56, 1.3),
+                    bleach=(2.05, 1.86, 1.62), rough_base=0.78, seed=0.0, tint=None):
     """The master timber shader. Base: rough_wood scan glued to each piece (object box projection,
     grain along local X, random offset / flip / tint per object). Its colour is graded into five
     states by the per-vertex attributes of :func:`timber_attrs`: sheltered warm brown (#7d5a3c),
@@ -459,8 +469,17 @@ def timber_material(name="hs_timber", shelter=(1.41, 0.84, 0.47), weather=(2.35,
     mat, g = hs.new_material(name)
     base = hs.pbr_layer(g, "timber.structural_posts_beams", projection="box", space="object", rotation_deg=90,
                         tile_scale=2.0, random_offset=1.0, random_flip=True, seed=seed,
-                        random_tint=(0.012, 0.10, 0.16), use_height=False, tint=tint)
-    c = base.color
+                        random_tint=(0.014, 0.12, 0.2), use_height=False, tint=tint)
+    # knots and grain at lower contrast than the scan (it reads as pallet pine otherwise)
+    c = g.mix(0.42, base.color, (0.15, 0.126, 0.099, 1.0), "RGBA")
+    obj_rand = g.node("ShaderNodeObjectInfo").outputs["Random"]
+    r2 = g.math("FRACT", g.math("MULTIPLY", obj_rand, 17.31))
+    # member age: a few visibly older / darker pieces, a few newer ones, the rest spread between
+    old = g.math("MAXIMUM", _attr(g, "age"), g.map_range(obj_rand, 0.8, 0.9, 0.0, 1.0))
+    new = g.map_range(obj_rand, 0.1, 0.03, 0.0, 1.0)
+    c = g.mix(old, c, g.mix(0.4, g.mix(1.0, c, (0.62, 0.58, 0.58, 1.0), "RGBA", blend="MULTIPLY"),
+                            (0.075, 0.068, 0.062, 1.0), "RGBA"), "RGBA")
+    c = g.mix(new, c, g.mix(1.0, c, (1.12, 1.05, 0.9, 1.0), "RGBA", blend="MULTIPLY"), "RGBA")
     lum = g.node("ShaderNodeRGBToBW")
     g.link(c, lum.inputs["Color"])
     lum_c = g.combine_xyz(lum.outputs["Val"], lum.outputs["Val"], lum.outputs["Val"])
@@ -468,20 +487,23 @@ def timber_material(name="hs_timber", shelter=(1.41, 0.84, 0.47), weather=(2.35,
     def mul(col, k):
         return g.mix(1.0, col, tuple(k) + (1.0,), "RGBA", blend="MULTIPLY")
     sheltered = mul(c, shelter)
-    weathered = g.mix(0.45, mul(lum_c, weather), mul(c, weather), "RGBA")
+    weathered = g.mix(0.32, mul(lum_c, weather), mul(c, weather), "RGBA")
     bleached = mul(lum_c, bleach)
     ground = mul(c, (0.5, 0.36, 0.27))
     polished = mul(c, (0.80, 0.43, 0.24))
-    obj_rand = g.node("ShaderNodeObjectInfo").outputs["Random"]
 
     # weathering, broken up so it follows the grain a little
     brk = hs.mask_noise(g, scale_m=0.25, threshold=0.5, softness=0.35, space="object", per_object=True, seed=seed + 1)
-    wx = g.math("ADD", _attr(g, "wx"), g.math("MULTIPLY", g.math("SUBTRACT", brk, 0.5), 0.35), clamp=True)
+    wx = g.math("ADD", _attr(g, "wx"), g.math("MULTIPLY", g.math("SUBTRACT", brk, 0.5), 0.35))
+    wx = g.math("ADD", wx, g.math("MULTIPLY", g.math("SUBTRACT", r2, 0.5), 0.45))       # per-piece exposure
+    wx = g.math("ADD", wx, g.math("SUBTRACT", g.math("MULTIPLY", old, 0.25), g.math("MULTIPLY", new, 0.3)), clamp=True)
     wx = hs.mask_levels(g, wx, 0.25, 0.75)
     col = g.mix(wx, sheltered, weathered, "RGBA")
     rough = g.mix(wx, rough_base - 0.03, rough_base + 0.07, "FLOAT")
     bl = g.math("MULTIPLY", _attr(g, "bleach"), g.math("ADD", 0.55, g.math("MULTIPLY", brk, 0.6)), clamp=True)
     col = g.mix(bl, col, bleached, "RGBA")
+    # per-piece value spread so neighbouring boards and balusters read as different sticks
+    col = g.vmath("SCALE", col, scale=g.map_range(g.math("FRACT", g.math("MULTIPLY", obj_rand, 5.77)), 0.0, 1.0, 0.76, 1.2))
     # long checks along the grain on weathered faces (object space, stretched along X)
     tex = g.node("ShaderNodeTexCoord")
     scale_v = g.vmath("MULTIPLY", tex.outputs["Object"], (1.3, 55.0, 55.0))
@@ -494,10 +516,25 @@ def timber_material(name="hs_timber", shelter=(1.41, 0.84, 0.47), weather=(2.35,
     gate = hs.mask_noise(g, scale_m=0.5, threshold=0.55, softness=0.1, space="object", per_object=True, seed=seed + 4)
     checks = g.math("MULTIPLY", g.math("MULTIPLY", line, gate), g.math("ADD", 0.25, wx), clamp=True)
     col = g.mix(g.math("MULTIPLY", checks, 0.75), col, mul(col, (0.22, 0.2, 0.18)), "RGBA")
-    # ground contact splash: bottom 0.45 m, ragged top edge
-    gmask = hs.mask_height(g, 0.02, 0.45, noise_scale_m=0.12, noise_amount=0.45, seed=seed + 2)
-    col = g.mix(g.math("MULTIPLY", gmask, 0.85), col, g.mix(0.35, ground, (0.32, 0.15, 0.07, 1.0), "RGBA"), "RGBA")
-    rough = g.mix(gmask, rough, 0.92, "FLOAT")
+    # water marks: dark streaks running down below joints (attribute "wet") on weathered faces
+    wv = g.vmath("MULTIPLY", tex.outputs["Object"], (2.5, 40.0, 40.0))
+    wn = g.node("ShaderNodeTexNoise", noise_dimensions="4D")
+    g.link(wv, wn.inputs["Vector"])
+    g.link(g.math("MULTIPLY", obj_rand, 23.0), wn.inputs["W"])
+    wn.inputs["Scale"].default_value = 1.0
+    wet = g.math("MULTIPLY", _attr(g, "wet"), g.map_range(hs.socket(wn.outputs, "Fac"), 0.4, 0.62, 0.15, 1.0), clamp=True)
+    col = g.mix(g.math("MULTIPLY", wet, 0.75), col, mul(col, (0.42, 0.38, 0.36)), "RGBA")
+    # ground contact: red soil splash and damp darkening over the bottom 0.4 m, speckles above it
+    gmask = hs.mask_height(g, 0.04, 0.42, noise_scale_m=0.1, noise_amount=0.5, seed=seed + 2)
+    col = g.mix(g.math("MULTIPLY", gmask, 0.9), col, g.mix(0.45, ground, (0.2, 0.085, 0.04, 1.0), "RGBA"), "RGBA")
+    rough = g.mix(gmask, rough, 0.93, "FLOAT")
+    spk = g.math("MULTIPLY", hs.mask_noise(g, scale_m=0.012, threshold=0.64, softness=0.05, space="object", per_object=True, seed=seed + 8),
+                 hs.mask_height(g, 0.1, 0.65, noise_scale_m=0.15, noise_amount=0.4, seed=seed + 9))
+    col = g.mix(g.math("MULTIPLY", spk, 0.8), col, (0.22, 0.095, 0.045, 1.0), "RGBA")
+    # grimy hand-height band (attribute "grime") on posts by the stairs and the door
+    grm = g.math("MULTIPLY", _attr(g, "grime"), g.map_range(brk, 0.0, 1.0, 0.55, 1.0), clamp=True)
+    col = g.mix(grm, col, mul(g.mix(0.4, col, lum_c, "RGBA"), (0.42, 0.37, 0.33)), "RGBA")
+    rough = g.mix(grm, rough, 0.55, "FLOAT")
     # soot
     sm = g.math("MULTIPLY", _attr(g, "soot"), g.math("ADD", 0.6, g.math("MULTIPLY", brk, 0.5)), clamp=True)
     col = g.mix(sm, col, (0.035, 0.028, 0.022, 1.0), "RGBA")
@@ -547,7 +584,7 @@ def endgrain_material():
     wave.inputs["Detail"].default_value = 3.0
     wave.inputs["Detail Scale"].default_value = 2.0
     rings = hs.socket(wave.outputs, "Fac")
-    col = g.mix(rings, (0.15, 0.085, 0.045, 1.0), (0.24, 0.15, 0.085, 1.0), "RGBA")
+    col = g.mix(rings, (0.085, 0.05, 0.027, 1.0), (0.145, 0.09, 0.05, 1.0), "RGBA")
     ang = g.math("ARCTAN2", pz, py)
     nz = g.node("ShaderNodeTexNoise", noise_dimensions="2D")
     g.link(g.combine_xyz(g.math("MULTIPLY", ang, 2.0), g.math("MULTIPLY", rnd, 30.0), 0.0), nz.inputs["Vector"])
@@ -556,8 +593,11 @@ def endgrain_material():
     dist = g.vmath("LENGTH", radial)
     crack = g.math("MULTIPLY", crack, g.map_range(dist, 0.005, 0.05, 0.0, 1.0), clamp=True)
     wx = hs.mask_levels(g, _attr(g, "wx"), 0.2, 0.9)
-    grey = g.mix(0.5, col, (0.30, 0.27, 0.22, 1.0), "RGBA")
+    grey = g.mix(0.5, col, (0.17, 0.152, 0.13, 1.0), "RGBA")
     col = g.mix(wx, col, grey, "RGBA")
+    stain = g.math("MULTIPLY", hs.mask_height(g, 0.1, 0.65, noise_scale_m=0.05, noise_amount=0.5, seed=4),
+                   hs.mask_noise(g, scale_m=0.04, threshold=0.4, softness=0.3, space="object", per_object=True, seed=6))
+    col = g.mix(g.math("MULTIPLY", stain, 0.8), col, (0.06, 0.035, 0.02, 1.0), "RGBA")
     col = g.mix(crack, col, (0.02, 0.015, 0.01, 1.0), "RGBA")
     soot = _attr(g, "soot")
     col = g.mix(soot, col, (0.035, 0.028, 0.022, 1.0), "RGBA")
@@ -579,7 +619,7 @@ def pole_material():
     mat, g = hs.new_material(name)
     wood = hs.pbr_layer(g, "timber.structural_posts_beams", projection="box", space="object", rotation_deg=90,
                         tile_scale=2.0, random_offset=1.0, random_flip=True, random_tint=(0.01, 0.1, 0.12),
-                        use_height=False, tint=(2.2, 1.95, 1.6), blend=0.25)
+                        use_height=False, tint=(1.45, 1.25, 1.02), blend=0.25)
     bark = hs.pbr_layer(g, "timber.bark", projection="box", space="object", rotation_deg=90, tile_scale=0.3,
                         random_offset=1.0, use_height=False, blend=0.25, tint=(0.9, 0.85, 0.8))
     tc = g.node("ShaderNodeTexCoord").outputs["Object"]
@@ -591,9 +631,9 @@ def pole_material():
     m = g.map_range(hs.socket(nz.outputs, "Fac"), 0.56, 0.6, 0.0, 1.0)
     layer = hs.mix_layers(g, wood, bark, m)
     wx = hs.mask_levels(g, _attr(g, "wx"), 0.3, 0.9)
-    layer.color = g.mix(g.math("MULTIPLY", wx, 0.5), layer.color, (0.33, 0.3, 0.26, 1.0), "RGBA")
-    gm = hs.mask_height(g, 0.02, 0.4, noise_scale_m=0.12, noise_amount=0.45)
-    layer.color = g.mix(g.math("MULTIPLY", gm, 0.8), layer.color, (0.07, 0.042, 0.025, 1.0), "RGBA")
+    layer.color = g.mix(g.math("MULTIPLY", wx, 0.5), layer.color, (0.2, 0.18, 0.155, 1.0), "RGBA")
+    gm = hs.mask_height(g, 0.04, 0.42, noise_scale_m=0.1, noise_amount=0.5)
+    layer.color = g.mix(g.math("MULTIPLY", gm, 0.9), layer.color, (0.11, 0.05, 0.026, 1.0), "RGBA")
     layer.color = g.mix(_attr(g, "soot"), layer.color, (0.035, 0.028, 0.022, 1.0), "RGBA")
     layer.roughness = g.math("ADD", layer.roughness, 0.15, clamp=True)
     hs.finish_material(mat, g, layer, displacement="bump", ao_strength=0.3)
@@ -688,10 +728,10 @@ class Builder:
         self.coll = collection(scene)
         self.objects = []
         self.timber = timber_material()
-        self.timber_east = timber_material("hs_timber_east", shelter=(1.6, 0.78, 0.42), weather=(2.2, 1.65, 1.2),
-                                           bleach=(2.8, 2.35, 1.85), seed=3.0)
-        self.timber_new = timber_material("hs_timber_new", shelter=(2.4, 1.85, 0.95), weather=(2.4, 1.85, 0.95),
-                                          bleach=(2.6, 2.1, 1.2), rough_base=0.7, seed=5.0)
+        self.timber_east = timber_material("hs_timber_east", shelter=(1.6, 0.78, 0.42), weather=(1.85, 1.55, 1.3),
+                                           bleach=(2.1, 1.9, 1.68), seed=3.0)
+        self.timber_new = timber_material("hs_timber_new", shelter=(2.1, 1.6, 0.85), weather=(2.1, 1.65, 0.95),
+                                          bleach=(2.3, 1.9, 1.2), rough_base=0.7, seed=5.0)
         self.endgrain = endgrain_material()
         self.pole_mat = pole_material()
         self.stone = stone_material()
@@ -1242,8 +1282,11 @@ def build_veranda(B: Builder):
                          attrs=lambda q, n: timber_attrs(q, n, wx_bias=-0.25))
         else:
             bias = 0.15 if p.name == "P5" else 0.0
+            zt = p.z_top
             obj = B.member("post_" + p.name, foot, top, p.sx, p.sy, (0, 1, 0), style="adzed",
-                           attrs=lambda q, n, pol=pol, bias=bias: timber_attrs(q, n, wx_bias=bias, polish_fn=pol))
+                           attrs=lambda q, n, pol=pol, bias=bias, zt=zt: timber_attrs(
+                               q, n, wx_bias=bias, polish_fn=pol,
+                               extra={"wet": 0.8 * math.exp(-max(0.0, zt - q.z) / 0.45) * (1.0 - _smooth(0.3, 0.8, n.z))}))
         by[p.name] = obj
     # beams: two pieces each, spliced over P3 / P7 with an open joint and a 5 mm step
     for m in L.veranda_beams():
@@ -1328,7 +1371,7 @@ def build_substructure(B: Builder):
         if st.kind == "log":
             B.pole("stump_" + st.name, (st.x + r.uniform(-0.01, 0.01), st.y + r.uniform(-0.01, 0.01), st.z_base),
                    (st.x, st.y, st.z_top), st.size, taper=0.05, segs=14, seg_len=0.12, lump=0.06, crook=0.01,
-                   material=B.timber, attrs=lambda p, n: timber_attrs(p, n, wx_bias=0.2))
+                   material=B.timber, attrs=lambda p, n: timber_attrs(p, n, wx_bias=0.05, extra={"age": 1.0, "wet": 0.75}))
         else:
             gz = L.ground_z(st.x, st.y)
             packer = r.uniform(0.035, 0.055)
