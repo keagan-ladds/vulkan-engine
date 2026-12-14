@@ -1696,7 +1696,7 @@ def masonry(b, lod, seed, p, d, length, top, openings, thickness, bands):
         base = hi
 
 
-def slab(b, lod, x0, y0, x1, y1, z0, z1, top_mat="floor", side_mat="concrete", paint=P(0.3)):
+def slab(b, lod, x0, y0, x1, y1, z0, z1, top_mat="floor", side_mat="concrete", paint=P(0.12)):
     """A floor slab: sides, and a top in tiles about a metre across at the near
     level (for the baked occlusion: dark along the walls standing on it)."""
     if lod == "col":
@@ -1868,7 +1868,7 @@ def trading_store(lod):
     if col:
         b.box((-hw - 0.25, vy, ground - 0.3), (hw + 0.25, hd, 0.05), "concrete")
     else:
-        b.box((-hw - 0.06, -hd - 0.06, ground - 0.3), (hw + 0.06, hd + 0.06, 0.0), "concrete", P(0.3), skip="-z" if lod < 2 else "-z-y")
+        b.box((-hw - 0.06, -hd - 0.06, ground - 0.3), (hw + 0.06, hd + 0.06, 0.0), "concrete", P(0.12), skip="-z" if lod < 2 else "-z-y")
         if lod < 2:
             slab(b, lod, -hw + T, -hd + T, hw - T, hd - T, -0.1, 0.05)
         slab(b, lod, -hw - 0.25, vy, hw + 0.25, -hd - 0.06, ground - 0.3, 0.05)
@@ -1880,7 +1880,7 @@ def trading_store(lod):
         for i in range(2 if lod < 2 else 1):
             top = 0.05 - 0.15 * (i + 1) if lod < 2 else -0.15
             depth = 0.32 * (i + 1) if lod < 2 else 0.6
-            b.box((sx0, vy - depth, ground - 0.3), (sx1, vy - depth + (0.32 if lod < 2 else 0.6), top), "concrete", P(0.4), skip="-z+y")
+            b.box((sx0, vy - depth, ground - 0.3), (sx1, vy - depth + (0.32 if lod < 2 else 0.6), top), "concrete", P(0.15), skip="-z+y")
 
     # --- the veranda: posts, plate, lean-to roof, balustrade -------------------
     posts = [-hw - 0.12, sx0 - 0.1, sx1 + 0.1, 2.2, hw + 0.12]

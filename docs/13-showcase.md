@@ -6,6 +6,9 @@ than the sandbox's low-poly props. Tall dry grass, umbrella thorn acacias,
 bush thickets, granite kopjes, red earth, at golden hour: the sun stands low
 in the west, so looking west the grass and the trees are lit from behind.
 
+![into the sun](screenshots/showcase_west.jpg)
+![the trading store](screenshots/outpost_store.jpg)
+
 ```bash
 SAVANNA_SCENE=scenes/showcase.json ./savanna        # walk around it (F2: the editor)
 ```

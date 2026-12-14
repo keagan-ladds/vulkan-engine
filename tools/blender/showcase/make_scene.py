@@ -10,7 +10,7 @@ kit's buildings (tools/blender/outpost_kit).
 Everything the scene needs is in the file: its own terrain (one sandy plain
 with stonier patches, a hard-packed yard, a gravel road), scattered stones
 and scrub (Foliage layers of scanned models), sun and sky (DayNightCycle held
-at 16:54), lamps, and a SceneLook (sandbox/src/Props.hpp) that sets fog, haze,
+at 17:06), lamps, and a SceneLook (sandbox/src/Props.hpp) that sets fog, haze,
 bloom and grading and leaves out the game's HUD and pickups.
 
 Positions are metres, x east and z south; yaw is degrees about the vertical,
@@ -104,7 +104,7 @@ def ground(name, size, relief=0.05, **more):
 build("garage", 5.0, -7.5, 2)             # the garage: bay and canopy to the yard, a lean-to on its east side
 build("trading_store", -10.5, -8.5, -5)   # the trading store: veranda and steps to the yard
 build("shack_long", 17.8, -5.4, -8)       # the house
-build("shack_small", -19.5, -1.5, 24)     # store
+build("shack_small", -22.0, 4.0, 100)     # store
 build("stall", 15.5, 1.5, -24)            # roadside counter
 build("shelter", -3.0, 3.6, 4)            # shade over the table
 build("watchtower", 23.0, -12.0, -30)
@@ -120,7 +120,7 @@ build("sandbag_wall", 26.0, 5.2, 80)
 build("sandbag_low", 27.2, 12.6, 95)
 build("sandbag_corner", -27.0, 5.0, 200)
 build("tyre_stack", 9.6, 4.6, 30)
-build("crate_stack", -21.6, 2.6, 15)
+build("crate_stack", -19.6, 1.9, 15)
 
 # --- The yard, in front of the workshop -------------------------------------------
 put("Barrel_01", 7.3, -0.6, 20)
@@ -184,7 +184,7 @@ put("concrete_road_barrier", -28.6, 6.2, 99)
 # --- Rocks and plants placed by hand around the yard -------------------------------------
 put("acacia_b", -7.4, 7.4, 40)
 put("acacia_c", 21.5, -9.5, 200)
-put("acacia_a", -27.0, -8.0, 170)
+put("acacia_a", -25.0, -18.0, 170)
 put("acacia_a", 9.0, 19.5, 80, scale=0.9)
 put("namaqualand_boulder_04", 12.8, 6.0, 70, y=-0.12)
 put("namaqualand_boulder_05", 11.2, 6.9, 200, y=-0.03)
@@ -196,7 +196,7 @@ put("namaqualand_boulder_05", -11.0, 14.8, 90, y=-0.05, scale=1.3)
 put("namaqualand_boulders_01", 3.0, 6.6)
 put("namaqualand_boulders_01", -8.4, -2.4)
 put("namaqualand_rocks_01", 8.2, 6.5)
-put("namaqualand_rocks_01", -17.4, 4.2)
+put("namaqualand_rocks_01", -17.4, 6.0)
 put("namaqualand_stones_01", 0.9, 3.9)
 put("namaqualand_stones_01", 10.6, 2.9)
 put("namaqualand_stones_01", -9.9, 1.2)
@@ -330,10 +330,10 @@ scene = {"version": 1, "objects": [
     {"id": new_id(), "type": "Weather", "name": "Weather", "active": True, "position": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1],
      "fields": {"startWeather": 0, "windSound": "audio/wind_loop.wav"}},
     {"id": new_id(), "type": "DayNightCycle", "name": "DayNight", "active": True, "position": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1],
-     "fields": {"timeOfDay": 16.9, "dayLengthMinutes": 600.0, "timeKeys": True}},
+     "fields": {"timeOfDay": 17.1, "dayLengthMinutes": 600.0, "timeKeys": True}},
     {"id": new_id(), "type": "SceneLook", "name": "SceneLook", "active": True, "position": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1],
      "fields": {"gameProps": False, "hud": False, "fogDensity": 0.0026, "fogHeightFalloff": 0.05, "fogBaseHeight": GROUND, "sunShafts": 1.2,
-                "haze": 2.0, "bloom": 0.1, "grading": True, "tonemapper": 2, "exposureEV": 0.55, "contrast": 1.2, "saturation": 1.04,
+                "haze": 1.6, "bloom": 0.1, "grading": True, "tonemapper": 2, "exposureEV": 0.42, "contrast": 1.2, "saturation": 1.04,
                 "vibrance": 0.12, "temperature": 10.0, "clouds": True, "cloudScale": 5200.0, "cloudDetail": 0.62, "depthOfField": False, "aperture": 1.2, "giIntensity": 1.2}},
     foliage,
     road,

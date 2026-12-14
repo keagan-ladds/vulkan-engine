@@ -532,7 +532,7 @@
     1
    ],
    "fields": {
-    "timeOfDay": 16.9,
+    "timeOfDay": 17.1,
     "dayLengthMinutes": 600.0,
     "timeKeys": true
    }
@@ -565,11 +565,11 @@
     "fogHeightFalloff": 0.05,
     "fogBaseHeight": 8.0,
     "sunShafts": 1.2,
-    "haze": 2.0,
+    "haze": 1.6,
     "bloom": 0.1,
     "grading": true,
     "tonemapper": 2,
-    "exposureEV": 0.55,
+    "exposureEV": 0.42,
     "contrast": 1.2,
     "saturation": 1.04,
     "vibrance": 0.12,
@@ -1329,15 +1329,15 @@
      "id": "5c0ca5e000000004",
      "prefab": "prefabs/outpost/shack_small.prefab",
      "position": [
-      -19.5,
+      -22.0,
       8.0,
-      -1.5
+      4.0
      ],
      "rotation": [
       0.0,
-      0.207912,
+      0.766044,
       0.0,
-      0.978148
+      0.642788
      ],
      "scale": [
       1,
@@ -1869,9 +1869,9 @@
      "id": "5c0ca5e00000001f",
      "prefab": "prefabs/outpost/crate_stack.prefab",
      "position": [
-      -21.6,
+      -19.6,
       8.0,
-      2.6
+      1.9
      ],
      "rotation": [
       0.0,
@@ -2973,9 +2973,9 @@
      "id": "5c0ca5e000000055",
      "prefab": "prefabs/showcase/acacia_a.prefab",
      "position": [
-      -27.0,
+      -25.0,
       8.0,
-      -8.0
+      -18.0
      ],
      "rotation": [
       0.0,
@@ -3215,7 +3215,7 @@
      "position": [
       -17.4,
       8.0,
-      4.2
+      6.0
      ],
      "rotation": [
       0.0,
