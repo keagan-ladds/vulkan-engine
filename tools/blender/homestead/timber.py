@@ -619,7 +619,7 @@ def pole_material():
     mat, g = hs.new_material(name)
     wood = hs.pbr_layer(g, "timber.structural_posts_beams", projection="box", space="object", rotation_deg=90,
                         tile_scale=2.0, random_offset=1.0, random_flip=True, random_tint=(0.01, 0.1, 0.12),
-                        use_height=False, tint=(1.45, 1.25, 1.02), blend=0.25)
+                        use_height=False, tint=(1.18, 0.95, 0.72), blend=0.25)
     bark = hs.pbr_layer(g, "timber.bark", projection="box", space="object", rotation_deg=90, tile_scale=0.3,
                         random_offset=1.0, use_height=False, blend=0.25, tint=(0.9, 0.85, 0.8))
     tc = g.node("ShaderNodeTexCoord").outputs["Object"]
@@ -631,7 +631,7 @@ def pole_material():
     m = g.map_range(hs.socket(nz.outputs, "Fac"), 0.56, 0.6, 0.0, 1.0)
     layer = hs.mix_layers(g, wood, bark, m)
     wx = hs.mask_levels(g, _attr(g, "wx"), 0.3, 0.9)
-    layer.color = g.mix(g.math("MULTIPLY", wx, 0.5), layer.color, (0.2, 0.18, 0.155, 1.0), "RGBA")
+    layer.color = g.mix(g.math("MULTIPLY", wx, 0.5), layer.color, (0.14, 0.115, 0.088, 1.0), "RGBA")
     gm = hs.mask_height(g, 0.04, 0.42, noise_scale_m=0.1, noise_amount=0.5)
     layer.color = g.mix(g.math("MULTIPLY", gm, 0.9), layer.color, (0.11, 0.05, 0.026, 1.0), "RGBA")
     layer.color = g.mix(_attr(g, "soot"), layer.color, (0.035, 0.028, 0.022, 1.0), "RGBA")

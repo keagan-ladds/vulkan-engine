@@ -1333,7 +1333,7 @@ def build_pawpaw():
     for k in range(n):
         a = k * math.radians(137.5) + rng.uniform(-0.1, 0.1)
         age = k / n
-        dead = k >= n - 2
+        dead = False        # hanging dead leaves read as paper cut-outs from the hero camera; left out
         elev = math.radians(65 - 75 * age) if not dead else math.radians(-70)
         plen = rng.uniform(0.45, 0.7) * (0.7 if age < 0.2 else 1.0)
         d = Vector((math.cos(a) * math.cos(elev), math.sin(a) * math.cos(elev), math.sin(elev)))
@@ -1356,7 +1356,7 @@ def build_pawpaw():
             q = v.co.copy()
             v.co = c + Vector((q.x * 0.055 * s, q.y * 0.055 * s, q.z * 0.085 * s * (1.0 - 0.15 * q.z)))
     objs = []
-    for bm, nm, mat in ((bm_stem, "stem", ("pawpaw_stem", lambda: _simple(PREFIX + "pawpaw_stem", (0.20, 0.20, 0.15), 0.7))),
+    for bm, nm, mat in ((bm_stem, "stem", ("pawpaw_stem", lambda: _simple(PREFIX + "pawpaw_stem", (0.125, 0.115, 0.082), 0.8))),
                         (bm_pet, "petioles", ("pawpaw_petiole", lambda: _simple(PREFIX + "pawpaw_petiole", (0.16, 0.22, 0.06), 0.5, 0.3))),
                         (bm_leaf, "leaves", ("pawpaw_leaf", lambda: _simple(PREFIX + "pawpaw_leaf", PAWPAW_LEAF_RGB, 0.45, 0.4))),
                         (bm_dead, "dead_leaves", ("pawpaw_dead", lambda: _simple(PREFIX + "pawpaw_dead", (0.085, 0.052, 0.024), 0.85, 0.2))),
