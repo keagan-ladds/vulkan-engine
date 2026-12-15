@@ -4,26 +4,34 @@ The look-dev materials are procedural (object coordinates, vertex masks, no UV m
 places displaced; the engine draws standard PBR with an albedo, a normal and an occlusion / roughness /
 metallic map. This script turns one part of the house at a time into that::
 
-    python3 game_export.py --part walls|structure|roof|openings|props [--scale 0.5] [--preview DIR] [--assets DIR]
+    python3 game_export.py --part walls|structure|roof|openings|props|plants [--scale 0.5] [--preview DIR] [--assets DIR]
+    python3 game_export.py --part hills [--assets DIR]
 
-For the part it
+For a part of the house (``plants``: the aloes and the pawpaw beside it) it
 
 1. builds the whole house (``scene.build_scene``) and applies the modifiers,
 2. gives every object a second UV map (Smart UV Project), sizes every island by its area and by how
-   much of the surface can be seen (rays against the house: buried and covered faces get few texels)
-   and packs the objects into the part's atlases,
+   much of the surface can be seen (rays against the house: buried and covered faces get few texels),
+   keeps an object's islands together in one rectangle and packs the rectangles into the part's atlases,
 3. bakes, object by object with Cycles, the base colour, roughness, metallic, opacity and the
    tangent-space normal the look-dev material has at every texel (true displacement is baked as
-   bump),
+   bump). Each object is baked alone in the scene into an image of its own rectangle, which is then
+   pasted onto the atlas: a bake costs time for every material in the scene and every texel of the
+   image it writes to, so a thousand objects baked straight into a 4096 px atlas take hours,
 4. joins copies of the objects into the game mesh, heavy ones thinned first, bakes its ambient
-   occlusion against the rest of the house, and thins the mesh twice more for the coarser levels,
-5. writes ``sandbox/assets/models/homestead/<part>.gltf`` (nodes ``<part>_LOD0/1/2``), the textures
-   in ``models/homestead/tex/`` and a material file per atlas in ``materials/homestead/``.
+   occlusion against the rest of the house (at half the atlas's size), and thins the mesh twice more
+   for the coarser levels,
+5. writes ``sandbox/assets/models/homestead/<part>.gltf`` (nodes ``<part>_LOD0/1/2`` and, the part's
+   blockout boxes, ``<part>_COL`` to collide with), the textures in ``models/homestead/tex/`` and a
+   material file per atlas in ``materials/homestead/``.
+
+``--part hills`` bakes the hill ridge 800 m out as one backdrop model (``hills.gltf``): the slopes the
+yard can see, mapped along and across the ridge.
 
 ``--scale 0.5`` halves every atlas (quick tests). ``--preview DIR`` also path-traces the baked game
 mesh from the hero camera, to compare with the look-dev frame. ``game_scene.py`` writes the scene that
-places the parts. Needs ``bpy`` 5.x, ``numpy`` and ``Pillow``; the bakes of one part take 10-40
-minutes on 4 cores, and several parts can be baked at once in separate processes.
+places the parts. Needs ``bpy`` 5.x, ``numpy`` and ``Pillow``; a part takes 2-10 minutes on 4 cores and
+about 5 GB of memory, and parts can be baked at once in separate processes if the memory is there.
 """
 import argparse
 import json
@@ -64,7 +72,8 @@ def set_assets(root):
 set_assets(ASSETS)
 
 HOUSE_PARTS = ("walls", "structure", "roof", "openings", "props")
-MODEL_NAME = {"walls": "walls", "structure": "timber", "roof": "roof", "openings": "openings", "props": "props"}
+ENVIRONMENT_PARTS = {"plants": ("plants",)}       # a part of ours -> what environment.build builds for it (aloes, pawpaw)
+MODEL_NAME = {"walls": "walls", "structure": "timber", "roof": "roof", "openings": "openings", "props": "props", "plants": "plants"}
 
 # ------------------------------------------------------------------------------------------- the atlases
 # An object goes into the first atlas of its part whose pattern its name matches; objects with a
@@ -77,9 +86,12 @@ ATLASES = {
     "roof": (("roof_main", 4096, r"_main_"), ("roof_lean", 4096, r"")),
     "openings": (("openings", 2048, r""),),
     "props": (("props", 4096, r""),),
+    "plants": (("plants", 1024, r""),),
 }
-ALPHA_ATLAS_SIZE = 1024
+ALPHA_ATLAS_SIZE = 1024       # at most: the atlas of a part's see-through things is as small as ALPHA_DENSITY allows
+ALPHA_DENSITY = 400.0         # texels per metre
 PACK_MARGIN_PX = 3            # between islands
+PACK_PAD_PX = 2               # round an object's rectangle
 
 # Share of texels, on top of the visibility weight: surfaces that are rarely looked at closely.
 MATERIAL_WEIGHT = {"hs_roof_underside": 0.6, "hs_tb_gap_dust": 0.3, "hs_walls_render_inside": 0.85, "hs_walls_floor": 0.85,
@@ -103,11 +115,21 @@ LOD_DROP_BELOW_M = (0.0, 0.07, 0.45)       # objects whose longest side is short
 
 SAMPLES_COLOR = 4
 SAMPLES_NORMAL = 8
-SAMPLES_AO = 96
+SAMPLES_AO = 48
 AO_DISTANCE_M = 0.9
+AO_SCALE = 0.5                # the occlusion is baked at this fraction of the atlas's size: it has no fine detail
+CONTEXT_REACH_M = 0.3         # further than any Ambient Occlusion node of the materials reaches (walls.py: 0.18 m)
 GLASS_OPACITY = 0.18          # clean glass; the look-dev's dirt on it adds to this
 
 JPEG_QUALITY = {"albedo": 90, "normal": 92, "orm": 88}
+
+# The hill ridge (environment.build_hills), a backdrop 800 m out.
+HILLS_TEXTURE = (4096, 2048)  # texels along the ridge and across it: about what the hero lens resolves
+HILLS_NEAR_M = 450.0          # the sheet starts here (the sandbox's terrain reaches 512 m)
+HILLS_BEHIND_CREST_M = 120.0  # and ends this far behind the crest: the yard never sees the back slopes
+HILLS_SINK_M = 1.5            # its flat foot lies this far under the yard
+HILLS_KEEP = 0.5              # of its triangles
+HILLS_AO_DISTANCE_M = 60.0    # gullies and the feet of crags
 
 _t0 = time.time()
 
@@ -196,30 +218,40 @@ def material_class(mat) -> str:
 
 
 # ------------------------------------------------------------------------------------------- preparation
-def build_house():
-    """The five house parts, detailed, modifiers applied. Returns {part: [mesh objects]}."""
+def prepared(built):
+    """The mesh objects among ``built`` that carry a material, modifiers applied (true displacement is baked as bump)."""
+    objs = []
+    for o in built:
+        if o is None or o.type != "MESH":
+            continue
+        for m in list(o.modifiers):
+            if m.type == "SUBSURF" and m.use_adaptive_subdivision:
+                o.modifiers.remove(m)
+        if o.modifiers:
+            hs.apply_modifiers(o, keep_adaptive_subdivision=False)
+        if len(o.data.polygons) == 0 or not any(s.material for s in o.material_slots):
+            continue
+        objs.append(o)
+    return objs
+
+
+def build_house(extra=None):
+    """The five house parts, detailed, modifiers applied; with ``extra`` also that ENVIRONMENT_PARTS part.
+
+    Returns {part: [mesh objects]}.
+    """
     with hs.quiet_output():
         built = S.build_scene(HOUSE_PARTS)
-    house = {}
-    for part in HOUSE_PARTS:
-        objs = []
-        for o in built.get(part, []):
-            if o is None or o.type != "MESH":
-                continue
-            for m in list(o.modifiers):                      # (true displacement is baked as bump)
-                if m.type == "SUBSURF" and m.use_adaptive_subdivision:
-                    o.modifiers.remove(m)
-            if o.modifiers:
-                hs.apply_modifiers(o, keep_adaptive_subdivision=False)
-            if len(o.data.polygons) == 0 or not any(s.material for s in o.material_slots):
-                continue
-            objs.append(o)
-        house[part] = objs
+    house = {part: prepared(built.get(part, [])) for part in HOUSE_PARTS}
     for part, objs in built.items():
         if part not in HOUSE_PARTS:                          # grey proxies of the environment
             for o in objs:
                 if o is not None:
                     bpy.data.objects.remove(o)
+    if extra:
+        import environment as E
+        with hs.quiet_output():
+            house[extra] = prepared(E.build(bpy.context.scene, parts=ENVIRONMENT_PARTS[extra]))
     bo._remove_rig(bpy.context.scene)
     return house
 
@@ -405,17 +437,126 @@ def bake_uv_area(obj) -> float:
     return float(0.5 * np.abs(e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0]).sum())
 
 
+def bake_uv(obj):
+    uv = np.empty(len(obj.data.loops) * 2, np.float64)
+    obj.data.uv_layers["bake"].data.foreach_get("uv", uv)
+    return uv.reshape(-1, 2)
+
+
+def set_bake_uv(obj, uv):
+    obj.data.uv_layers["bake"].data.foreach_set("uv", np.ascontiguousarray(uv, np.float32).ravel())
+
+
+def pack_alone(obj, density):
+    """Lay one object's islands out next to each other, the corner of their box at the origin.
+
+    Returns the box's (width, height) in island units (metres times the island's weight). ``density`` is
+    roughly how many texels a unit will get: the gap between the islands is PACK_MARGIN_PX of them.
+    """
+    area = bake_uv_area(obj)
+    if area <= 0.0:
+        set_bake_uv(obj, np.zeros((len(obj.data.loops), 2)))
+        return 0.0, 0.0
+    k = math.sqrt(0.6 / area)                       # the packer scales the islands to fill the unit square: by about this
+    for _ in range(2):
+        select_only([obj])
+        bpy.ops.object.mode_set(mode="EDIT")
+        bpy.ops.mesh.select_all(action="SELECT")
+        bpy.ops.uv.select_all(action="SELECT")
+        bpy.ops.uv.pack_islands(rotate=True, margin_method="FRACTION", margin=min(0.1, PACK_MARGIN_PX * k / density),
+                                shape_method="AABB", scale=True)
+        bpy.ops.object.mode_set(mode="OBJECT")
+        was, k = k, math.sqrt(bake_uv_area(obj) / area)
+        if abs(k / was - 1.0) < 0.3:
+            break
+    uv = bake_uv(obj)
+    lo, hi = uv.min(0), uv.max(0)
+    set_bake_uv(obj, (uv - lo) / k)
+    return float(hi[0] - lo[0]) / k, float(hi[1] - lo[1]) / k
+
+
+PACK_ORDERS = (lambda s: (-max(s), -min(s)), lambda s: (-s[0] * s[1], -max(s)), lambda s: (-min(s), -max(s)),
+               lambda s: (-(s[0] + s[1]), -max(s)))       # longest side, area, shortest side, perimeter first
+
+
+def pack_rectangles(sizes, side, first=PACK_ORDERS[0]):
+    """Skyline packing of (width, height) rectangles into a square of ``side``, each either way up.
+
+    ``first`` is the key the rectangles are sorted by before they are placed one by one. Returns
+    [(x, y, turned)] in the order given, or None when they do not fit.
+    """
+    order = sorted(range(len(sizes)), key=lambda i: first(sizes[i]))
+    skyline = [[0, 0, side]]                        # x, level, width: left to right
+    out = [None] * len(sizes)
+    for i in order:
+        best = None
+        for turned in (False, True):
+            w, h = (sizes[i][1], sizes[i][0]) if turned else sizes[i]
+            if w > side or h > side or (turned and w == h):
+                continue
+            for k in range(len(skyline)):
+                x = skyline[k][0]
+                if x + w > side:
+                    break
+                y, j, reach = 0, k, x
+                while reach < x + w:                # the highest level under the rectangle
+                    y = max(y, skyline[j][1])
+                    reach = skyline[j][0] + skyline[j][2]
+                    j += 1
+                if y + h <= side and (best is None or (y + h, x) < best[0]):
+                    best = ((y + h, x), x, y, w, h, turned)
+        if best is None:
+            return None
+        _, x, y, w, h, turned = best
+        out[i] = (x, y, turned)
+        left = [[sx, sy, min(sw, x - sx)] for sx, sy, sw in skyline if sx < x]
+        right = [[max(sx, x + w), sy, sx + sw - max(sx, x + w)] for sx, sy, sw in skyline if sx + sw > x + w]
+        skyline = [(left + [[x, y + h, w]] + right)[0]]
+        for seg in (left + [[x, y + h, w]] + right)[1:]:
+            if seg[1] == skyline[-1][1]:
+                skyline[-1][2] += seg[2]
+            else:
+                skyline.append(seg)
+    return out
+
+
 def pack(objects, size):
-    """Pack the ``bake`` islands of ``objects`` into the unit square. Returns texels per metre of a weight-1 face."""
-    before = sum(bake_uv_area(o) for o in objects)
-    select_only(objects)
-    bpy.ops.object.mode_set(mode="EDIT")
-    bpy.ops.mesh.select_all(action="SELECT")
-    bpy.ops.uv.select_all(action="SELECT")
-    bpy.ops.uv.pack_islands(rotate=True, margin_method="FRACTION", margin=PACK_MARGIN_PX / float(size), shape_method="AABB", scale=True)
-    bpy.ops.object.mode_set(mode="OBJECT")
-    after = sum(bake_uv_area(o) for o in objects)
-    return size * math.sqrt(after / before), after
+    """Give every object a rectangle of the atlas.
+
+    An object's islands stay together (``pack_alone``) so that it can be baked into an image of its own
+    rectangle: a bake costs time for every texel of the image it writes to, whichever the object covers.
+    Sets ``hs_game_rect`` (x, y, width, height in texels, y up) on the objects, leaves the ``bake`` UVs as
+    the ones over that rectangle and returns (texels per metre of a weight-1 face, share of the atlas the
+    islands cover, {object name: UVs over the atlas}).
+    """
+    total = sum(bake_uv_area(o) for o in objects)
+    guess = size * math.sqrt(0.5 / max(total, 1e-9))
+    boxes = [pack_alone(o, guess) for o in objects]
+    pad = PACK_PAD_PX
+
+    def texels(d):
+        return [(int(math.ceil(w * d)) + 2 * pad, int(math.ceil(h * d)) + 2 * pad) for w, h in boxes]
+    lo, hi, placed = 0.0, size / math.sqrt(max(sum(w * h for w, h in boxes), 1e-9)), None
+    for _ in range(16):
+        mid = 0.5 * (lo + hi)
+        fit = next((f for f in (pack_rectangles(texels(mid), size, key) for key in PACK_ORDERS) if f is not None), None)
+        if fit is None:
+            hi = mid
+        else:
+            lo, placed = mid, fit
+    if placed is None:
+        raise RuntimeError("%d objects do not fit a %d px atlas" % (len(objects), size))
+    final = {}
+    for o, (w, h), (rw, rh), (x, y, turned) in zip(objects, boxes, texels(lo), placed):
+        uv = bake_uv(o)
+        if turned:                                  # a quarter turn, not a mirror: the tangents keep their sense
+            uv = np.stack([h - uv[:, 1], uv[:, 0]], 1)
+            rw, rh = rh, rw
+        px = uv * lo + pad
+        o["hs_game_rect"] = (x, y, rw, rh)
+        set_bake_uv(o, px / (rw, rh))
+        final[o.name] = (px + (x, y)) / size
+    return lo, total * lo * lo / float(size * size), final
 
 
 # ------------------------------------------------------------------------------------------------ baking
@@ -487,37 +628,34 @@ class Emit:
         self.undo = []
 
 
-class Target:
-    """The image the bakes write to: a float buffer shown to every material through an active image node."""
+def aim(materials, image):
+    """Make ``image`` what a bake of these materials writes to (their active image node)."""
+    for m in materials:
+        nt = m.node_tree
+        node = nt.nodes.get("hs_game_bake") or nt.nodes.new("ShaderNodeTexImage")
+        node.name = "hs_game_bake"
+        node.image = image
+        for n in nt.nodes:
+            n.select = False
+        node.select = True
+        nt.nodes.active = node
 
-    def __init__(self, size):
-        self.size = size
-        self.image = bpy.data.images.new("hs_game_bake_%d" % size, size, size, alpha=True, float_buffer=True)
-        self.image.colorspace_settings.name = "Non-Color"
 
-    def attach(self, materials):
-        for m in materials:
-            nt = m.node_tree
-            node = nt.nodes.get("hs_game_bake") or nt.nodes.new("ShaderNodeTexImage")
-            node.name = "hs_game_bake"
-            node.image = self.image
-            for n in nt.nodes:
-                n.select = False
-            node.select = True
-            nt.nodes.active = node
+def bake_image(width, height, rgb=(0.0, 0.0, 0.0)):
+    """A float image to bake into, of one colour with alpha 0: a bake leaves alpha 1 in the texels it writes."""
+    image = bpy.data.images.new("hs_game_bake", width, height, alpha=True, float_buffer=True)
+    image.colorspace_settings.name = "Non-Color"
+    px = np.empty((width * height, 4), np.float32)
+    px[:] = (*rgb, 0.0)
+    image.pixels.foreach_set(px.ravel())
+    return image
 
-    def clear(self, rgb=(0.0, 0.0, 0.0)):
-        px = np.empty((self.size * self.size, 4), np.float32)
-        px[:] = (*rgb, 0.0)
-        self.image.pixels.foreach_set(px.ravel())
 
-    def read(self):
-        px = np.empty(self.size * self.size * 4, np.float32)
-        self.image.pixels.foreach_get(px)
-        return px.reshape(self.size, self.size, 4)[::-1].copy()      # top row first
-
-    def free(self):
-        bpy.data.images.remove(self.image)
+def image_rows(image):
+    """(height, width, 4) texels of an image, bottom row first."""
+    px = np.empty(image.size[0] * image.size[1] * 4, np.float32)
+    image.pixels.foreach_get(px)
+    return px.reshape(image.size[1], image.size[0], 4)
 
 
 def bake(objects, kind, samples, **options):
@@ -526,6 +664,101 @@ def bake(objects, kind, samples, **options):
     select_only(objects)
     with hs.quiet_output():
         bpy.ops.object.bake(type=kind, margin=0, use_clear=False, use_selected_to_active=False, target="IMAGE_TEXTURES", **options)
+
+
+class Aside:
+    """Objects taken out of the scene for a while.
+
+    Every bake prepares all the scene holds - each object, each of their materials, every image those
+    read - so one object's bake costs seconds in the whole house and a fraction of one on its own.
+    """
+
+    def __init__(self, objects):
+        self.homes = {o.name: list(o.users_collection) for o in objects}
+        self.objects = list(objects)
+        for o in objects:
+            for c in self.homes[o.name]:
+                c.objects.unlink(o)
+
+    def bring(self, obj):
+        """Link one of them back (``leave`` takes it out again)."""
+        for c in self.homes[obj.name]:
+            c.objects.link(obj)
+
+    def leave(self, obj):
+        for c in list(obj.users_collection):
+            c.objects.unlink(obj)
+
+    def restore(self):
+        for o in self.objects:
+            for c in self.homes[o.name]:
+                if o.name not in c.objects:
+                    c.objects.link(o)
+
+
+class Plain:
+    """Objects given one plain material for a while: what only shadows a bake needs no shading of its own."""
+
+    def __init__(self, objects):
+        self.material = bpy.data.materials.new("hs_game_plain")
+        self.undo = []
+        for o in objects:
+            for i, slot in enumerate(o.material_slots):
+                self.undo.append((o, i, slot.material))
+                slot.material = self.material
+
+    def restore(self):
+        for o, i, material in reversed(self.undo):       # (objects that share a mesh: the first one's entry has the real one)
+            o.material_slots[i].material = material
+        bpy.data.materials.remove(self.material)
+
+
+def world_box(obj):
+    """(min, max) corners of an object's vertices in the world."""
+    co = np.empty(len(obj.data.vertices) * 3, np.float64)
+    obj.data.vertices.foreach_get("co", co)
+    m = np.array(obj.matrix_world)
+    co = co.reshape(-1, 3) @ m[:3, :3].T + m[:3, 3]
+    return co.min(0), co.max(0)
+
+
+def neighbours(objects, others, reach):
+    """{name of each of ``objects``: the ``others`` whose boxes come within ``reach`` metres of its box}."""
+    boxes = {o.name: world_box(o) for o in others if len(o.data.vertices)}
+    near = {}
+    for o in objects:
+        lo, hi = world_box(o)
+        near[o.name] = [n for n in others if n != o and n.name in boxes
+                        and (boxes[n.name][0] <= hi + reach).all() and (boxes[n.name][1] >= lo - reach).all()]
+    return near
+
+
+def bake_pass(objects, size, kind, samples, clear=(0.0, 0.0, 0.0), aside=None, near=None, **options):
+    """One bake of every object of an atlas, each into an image of its own rectangle.
+
+    Each is baked alone in the scene (``aside`` holds everything), with ``near`` ({name: [objects]})
+    beside those of its neighbours. Returns the atlas (size, size, 3) and the mask of the texels the
+    objects cover, top row first.
+    """
+    canvas = np.empty((size, size, 3), np.float32)
+    canvas[:] = clear
+    mask = np.zeros((size, size), bool)
+    for o in objects:
+        x, y, w, h = (int(v) for v in o["hs_game_rect"])
+        image = bake_image(w, h, clear)
+        aim([s.material for s in o.material_slots if s.material], image)
+        beside = near.get(o.name, []) if near else []
+        for b in [o] + beside:
+            aside.bring(b)
+        bake([o], kind, samples, **options)
+        for b in [o] + beside:
+            aside.leave(b)
+        px = image_rows(image)
+        bpy.data.images.remove(image)
+        ok = px[..., 3] > 0.5
+        canvas[y:y + h, x:x + w][ok] = px[..., :3][ok]
+        mask[y:y + h, x:x + w] |= ok
+    return canvas[::-1], mask[::-1]
 
 
 def setup_bake_scene(threads):
@@ -543,16 +776,20 @@ def setup_bake_scene(threads):
 
 
 def fill_holes(image, valid):
-    """Give every texel outside the islands the colour of the nearest ones (pull-push over the mip chain)."""
+    """Give every texel outside the islands the colour of the nearest ones (pull-push over the mip chain).
+
+    The image's sides are powers of two.
+    """
     levels = [(image * valid[..., None], valid.astype(np.float32))]
-    while levels[-1][0].shape[0] > 1:
+    while max(levels[-1][0].shape[:2]) > 1:
         c, w = levels[-1]
-        h = c.shape[0] // 2
-        levels.append((c.reshape(h, 2, h, 2, -1).sum((1, 3)), w.reshape(h, 2, h, 2).sum((1, 3))))
+        fy, fx = min(2, c.shape[0]), min(2, c.shape[1])
+        h, wd = c.shape[0] // fy, c.shape[1] // fx
+        levels.append((c.reshape(h, fy, wd, fx, -1).sum((1, 3)), w.reshape(h, fy, wd, fx).sum((1, 3))))
     c, w = levels[-1]
     coarse = c / np.maximum(w, 1e-8)[..., None]
     for c, w in reversed(levels[:-1]):
-        up = np.repeat(np.repeat(coarse, 2, 0), 2, 1)
+        up = np.repeat(np.repeat(coarse, c.shape[0] // coarse.shape[0], 0), c.shape[1] // coarse.shape[1], 1)
         coarse = np.where((w > 0)[..., None], c / np.maximum(w, 1e-8)[..., None], up)
     return coarse
 
@@ -568,7 +805,7 @@ def to_bytes(x):
 
 def save_image(array, path, size, kind):
     img = Image.fromarray(array)
-    if img.size[0] != size:
+    if size is not None and img.size[0] != size:
         img = img.resize((size, size), Image.LANCZOS)
     if path.endswith(".png"):
         img.save(path, optimize=True)
@@ -701,6 +938,28 @@ def coarser(lod0, name, ratio, drop_below):
     return obj
 
 
+def collider(part, name):
+    """The part's blockout boxes joined as its collision mesh (node ``<name>_COL``); None for a part without any."""
+    if part not in bo.PARTS:
+        return None
+    with hs.quiet_output():
+        boxes = [o for o in bo.build_blockout([part], bpy.context.scene).get(part, []) if o is not None and o.type == "MESH"]
+    if not boxes:
+        return None
+    for o in boxes:
+        if o.modifiers:
+            hs.apply_modifiers(o, keep_adaptive_subdivision=False)
+    base = bpy.data.objects.new(name + "_COL", bpy.data.meshes.new(name + "_COL"))
+    hs.link_object(base)
+    select_only(boxes + [base], base)
+    bpy.ops.object.join()
+    me = base.data
+    me.materials.clear()
+    while me.uv_layers:
+        me.uv_layers.remove(me.uv_layers[0])
+    return base
+
+
 def export_gltf(objects, path):
     for o in objects:
         a = o.data.attributes.get("hs_game_size")
@@ -728,7 +987,7 @@ def write_material(name, mode, files):
 # ---------------------------------------------------------------------------------------------- the part
 def export_part(part, scale=1.0, threads=4, preview=None):
     rng = np.random.default_rng(7)
-    house = build_house()
+    house = build_house(part if part in ENVIRONMENT_PARTS else None)
     ground = add_ground()
     objects = house[part]
     log("built the house: %s" % ", ".join("%s %d" % (p, len(o)) for p, o in house.items()))
@@ -755,52 +1014,74 @@ def export_part(part, scale=1.0, threads=4, preview=None):
         atlases.setdefault(name, {"size": max(256, int(size * scale)), "alpha": alpha, "objects": []})["objects"].append(o)
         o["hs_game_atlas"] = name
 
+    for atlas in atlases.values():
+        if atlas["alpha"]:                                           # (a lone cobweb does not get 1024 px)
+            need = ALPHA_DENSITY * math.sqrt(sum(bake_uv_area(o) for o in atlas["objects"]) / 0.45)
+            atlas["size"] = min(atlas["size"], max(64, 1 << int(math.ceil(math.log2(max(need, 1.0))))))
+
     all_objects = [o for objs in house.values() for o in objs]
-    needs_context = any(n.type in {"AMBIENT_OCCLUSION", "BEVEL"} for o in objects for s in o.material_slots if s.material
+    needs_context = any(n.type == "AMBIENT_OCCLUSION" for o in objects for s in o.material_slots if s.material
                         for n in material_tree_nodes(s.material))
     for o in all_objects:
-        o.hide_render = not needs_context
-    ground.hide_render = False
+        o.hide_render = False
     for m in {s.material for o in objects for s in o.material_slots if s.material}:
         if m.displacement_method != "BUMP":
             m.displacement_method = "BUMP"
 
     os.makedirs(TEXTURE_DIR, exist_ok=True)
     report = {"atlases": {}, "triangles": []}
-    material_of, results = {}, {}
+    material_of, results, final_uv = {}, {}, {}
     for name, atlas in atlases.items():
         objs, size = atlas["objects"], atlas["size"]
-        density, cover = pack(objs, size)
+        density, cover, uvs = pack(objs, size)
+        final_uv.update(uvs)
         mats = sorted({s.material for o in objs for s in o.material_slots if s.material}, key=lambda m: m.name)
         log("%s: %d objects, %d materials, %d px, %.0f px/m, %.0f %% of the atlas used%s"
-            % (name, len(objs), len(mats), size, density, cover * 100.0, ", with the rest of the house" if needs_context else ""))
-        for o in objs:
-            o.hide_render = False
-        target = Target(size)
-        target.attach(mats)
-        target.clear()
-        emit = Emit(mats, ["Base Color"])
-        bake(objs, "EMIT", SAMPLES_COLOR)
-        emit.restore()
-        base = target.read()
-        target.clear()
+            % (name, len(objs), len(mats), size, density, cover * 100.0, ", with what stands beside each" if needs_context else ""))
+        report["atlases"][name] = {"size": size, "texelsPerMetre": round(density), "objects": len(objs)}
+
+    # Every object is baked alone in the scene. Colour and roughness that read the surroundings (dirt in the
+    # corners: an Ambient Occlusion node) are baked with what stands within CONTEXT_REACH_M, in a plain material.
+    plain = Plain([o for o in all_objects if o not in objects]) if needs_context else None
+    near = neighbours(objects, all_objects + [ground], CONTEXT_REACH_M) if needs_context else None
+    aside = Aside(all_objects + [ground])
+    for name, atlas in atlases.items():
+        objs, size = atlas["objects"], atlas["size"]
+        mats = sorted({s.material for o in objs for s in o.material_slots if s.material}, key=lambda m: m.name)
+        files = {"albedo": os.path.join(TEXTURE_DIR, name + ("_albedo.png" if atlas["alpha"] else "_albedo.jpg")),
+                 "normal": os.path.join(TEXTURE_DIR, name + "_normal.jpg"), "orm": os.path.join(TEXTURE_DIR, name + "_orm.jpg")}
         emit = Emit(mats, ["Roughness", "Metallic", "Alpha"])
-        bake(objs, "EMIT", SAMPLES_COLOR)
+        rma, valid = bake_pass(objs, size, "EMIT", SAMPLES_COLOR, aside=aside, near=near)
         emit.restore()
-        rma = target.read()
-        target.clear((0.5, 0.5, 1.0))
-        bake(objs, "NORMAL", SAMPLES_NORMAL, normal_space="TANGENT")
-        normal = target.read()
-        target.free()
+        rma = to_bytes(fill_holes(rma, valid))
+        emit = Emit(mats, ["Base Color"])
+        base, valid = bake_pass(objs, size, "EMIT", SAMPLES_COLOR, aside=aside, near=near)
+        emit.restore()
+        albedo = to_bytes(to_srgb(fill_holes(base, valid)))
+        del base
+        if atlas["alpha"]:
+            albedo = np.dstack([albedo, rma[..., 2]])
+        save_image(albedo, files["albedo"], size, "albedo")
+        del albedo
+        results[name] = {"rm": rma[..., :2].copy(), "files": files}
+        del rma
+        log("%s: colour, roughness, metallic and opacity baked" % name)
+    if plain is not None:
+        plain.restore()
+    for name, atlas in atlases.items():
+        objs, size = atlas["objects"], atlas["size"]
+        mats = sorted({s.material for o in objs for s in o.material_slots if s.material}, key=lambda m: m.name)
+        normal, valid = bake_pass(objs, size, "NORMAL", SAMPLES_NORMAL, clear=(0.5, 0.5, 1.0), aside=aside, normal_space="TANGENT")
+        n = fill_holes(normal, valid) * 2.0 - 1.0
+        del normal
+        n /= np.maximum(np.linalg.norm(n, axis=2, keepdims=True), 1e-6)
+        save_image(to_bytes(n * 0.5 + 0.5), results[name]["files"]["normal"], size, "normal")
+        del n
         for m in mats:
-            m.node_tree.nodes.remove(m.node_tree.nodes["hs_game_bake"])
-        if not needs_context:
-            for o in objs:
-                o.hide_render = True
-        valid = base[..., 3] > 0.5
-        results[name] = {"base": fill_holes(base[..., :3], valid), "rma": fill_holes(rma[..., :3], valid),
-                         "normal": fill_holes(normal[..., :3], valid), "valid": valid}
-        log("%s: colour, roughness / metallic / opacity and normals baked" % name)
+            node = m.node_tree.nodes.get("hs_game_bake")
+            if node is not None:
+                m.node_tree.nodes.remove(node)
+        log("%s: normals baked" % name)
         # the game materials of this atlas, by what the look-dev material is
         for m in mats:
             mode = {"opaque": "Opaque", "cloth": "Cutout", "glass": "Transparent"}[classes[m.name]]
@@ -808,7 +1089,9 @@ def export_part(part, scale=1.0, threads=4, preview=None):
             if game_name not in bpy.data.materials:
                 baked_material(game_name, mode)["hs_game_atlas"] = name
             material_of[(name, m.name)] = bpy.data.materials[game_name]
-        report["atlases"][name] = {"size": size, "texelsPerMetre": round(density), "objects": len(objs)}
+    aside.restore()
+    for o in objects:
+        set_bake_uv(o, final_uv[o.name])            # from the object's rectangle to the atlas
 
     # --- the game mesh and its ambient occlusion
     copies = [game_copy(o, part, material_of) for o in objects]
@@ -818,31 +1101,22 @@ def export_part(part, scale=1.0, threads=4, preview=None):
     for o in all_objects:
         o.hide_render = o in objects                                 # the rest of the house shadows the part
     ground.hide_render = False
-    targets = {name: Target(atlas["size"]) for name, atlas in atlases.items()}
+    targets = {name: bake_image(*[max(256, int(atlas["size"] * AO_SCALE))] * 2, rgb=(1.0, 1.0, 1.0)) for name, atlas in atlases.items()}
     for slot in lod0.material_slots:
-        t = targets[slot.material["hs_game_atlas"]]
-        t.attach([slot.material])
-    for t in targets.values():
-        t.clear((1.0, 1.0, 1.0))
+        aim([slot.material], targets[slot.material["hs_game_atlas"]])
     lod0.data.uv_layers.active = lod0.data.uv_layers["UVMap"]
     bake([lod0], "AO", SAMPLES_AO)
     log("ambient occlusion baked")
 
     for name, atlas in atlases.items():
         r, size = results[name], atlas["size"]
-        ao = targets[name].read()
+        files = r["files"]
+        ao = image_rows(targets[name])[::-1]
+        bpy.data.images.remove(targets[name])
         ao = fill_holes(ao[..., :1], ao[..., 3] > 0.5)[..., 0]
-        targets[name].free()
-        files = {"albedo": os.path.join(TEXTURE_DIR, name + ("_albedo.png" if atlas["alpha"] else "_albedo.jpg")),
-                 "normal": os.path.join(TEXTURE_DIR, name + "_normal.jpg"), "orm": os.path.join(TEXTURE_DIR, name + "_orm.jpg")}
-        albedo = to_bytes(to_srgb(r["base"]))
-        if atlas["alpha"]:
-            albedo = np.dstack([albedo, to_bytes(r["rma"][..., 2])])
-        save_image(albedo, files["albedo"], size, "albedo")
-        n = r["normal"] * 2.0 - 1.0
-        n /= np.maximum(np.linalg.norm(n, axis=2, keepdims=True), 1e-6)
-        save_image(to_bytes(n * 0.5 + 0.5), files["normal"], size, "normal")
-        save_image(to_bytes(np.dstack([ao, r["rma"][..., 0], r["rma"][..., 1]])), files["orm"], size, "orm")
+        if ao.shape[0] != size:
+            ao = np.asarray(Image.fromarray(ao.astype(np.float32), "F").resize((size, size), Image.BILINEAR))
+        save_image(np.dstack([to_bytes(ao), r["rm"]]), files["orm"], size, "orm")
         for mat in bpy.data.materials:
             if mat.get("hs_game_atlas") == name:
                 for node in [x for x in mat.node_tree.nodes if x.name == "hs_game_bake"]:
@@ -856,7 +1130,10 @@ def export_part(part, scale=1.0, threads=4, preview=None):
     report["triangles"] = [triangle_count(o.data) for o in lods]
     if preview:
         render_preview(lods[0], all_objects, part, preview)
-    export_gltf(lods, os.path.join(MODEL_DIR, model + ".gltf"))
+    solid = collider(part, model)                 # what the player walks on and into: the blockout's boxes
+    if solid is not None:
+        report["colliderTriangles"] = triangle_count(solid.data)
+    export_gltf(lods + ([solid] if solid is not None else []), os.path.join(MODEL_DIR, model + ".gltf"))
     with open(os.path.join(MODEL_DIR, model + ".json"), "w") as f:
         json.dump(report, f, indent=1)
         f.write("\n")
@@ -864,6 +1141,86 @@ def export_part(part, scale=1.0, threads=4, preview=None):
         % (model, *report["triangles"], ", ".join("%s %d px %d px/m %.1f MB" % (n, a["size"], a["texelsPerMetre"], a["megabytes"])
                                                   for n, a in report["atlases"].items())))
     return report
+
+
+def export_hills(threads=4):
+    """The look-dev's hill ridge as one backdrop model: ``hills.gltf`` and its textures."""
+    import environment as E
+    hs.reset_scene()
+    with hs.quiet_output():
+        hills = E.build(None, parts=("hills",))[0]
+    scene = setup_bake_scene(threads)
+    scene.world.light_settings.distance = HILLS_AO_DISTANCE_M
+    me = hills.data
+    log("built the hills: %d triangles" % triangle_count(me))
+
+    # --- the part the yard sees, and a map over it: along the ridge, across it
+    co = np.empty(len(me.vertices) * 3, np.float64)
+    me.vertices.foreach_get("co", co)
+    co = co.reshape(-1, 3)
+    r, az = np.hypot(co[:, 0], co[:, 1]), np.degrees(np.arctan2(co[:, 1], co[:, 0]))
+    columns, column = np.unique(np.round(az, 3), return_inverse=True)
+    crest = np.array([E._crest(a)[0] for a in columns])[column]
+    far = float((crest + HILLS_BEHIND_CREST_M).max())
+    uv = np.stack([1.0 - (az - az.min()) / (az.max() - az.min()), (r - HILLS_NEAR_M) / (far - HILLS_NEAR_M)], 1)
+    loops = np.empty(len(me.loops), np.int64)
+    me.loops.foreach_get("vertex_index", loops)
+    while me.uv_layers:
+        me.uv_layers.remove(me.uv_layers[0])
+    me.uv_layers.new(name="UVMap", do_init=False).data.foreach_set("uv", uv[loops].astype(np.float32).ravel())
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bm.verts.ensure_lookup_table()
+    drop = np.nonzero((r < HILLS_NEAR_M) | (r > crest + HILLS_BEHIND_CREST_M))[0]
+    bmesh.ops.delete(bm, geom=[bm.verts[i] for i in drop.tolist()], context="VERTS")
+    for v in bm.verts:
+        v.co.z -= HILLS_SINK_M
+    bm.to_mesh(me)
+    bm.free()
+    me.update()
+    log("kept %d triangles between %.0f m and %.0f m behind the crest" % (triangle_count(me), HILLS_NEAR_M, HILLS_BEHIND_CREST_M))
+
+    # --- colour, roughness and normal of the look-dev material; occlusion at half size
+    mats = [s.material for s in hills.material_slots if s.material]
+    width, height = HILLS_TEXTURE
+    os.makedirs(TEXTURE_DIR, exist_ok=True)
+    files = {k: os.path.join(TEXTURE_DIR, "hills_%s.jpg" % k) for k in ("albedo", "normal", "orm")}
+
+    def whole(kind, samples, clear=(0.0, 0.0, 0.0), size=(width, height), **options):
+        image = bake_image(*size, rgb=clear)
+        aim(mats, image)
+        bake([hills], kind, samples, **options)
+        px = image_rows(image)[::-1]
+        bpy.data.images.remove(image)
+        return fill_holes(px[..., :3], px[..., 3] > 0.5)
+    emit = Emit(mats, ["Base Color"])
+    save_image(to_bytes(to_srgb(whole("EMIT", SAMPLES_COLOR))), files["albedo"], None, "albedo")
+    emit.restore()
+    emit = Emit(mats, ["Roughness", "Metallic", "Alpha"])
+    rm = to_bytes(whole("EMIT", SAMPLES_COLOR))[..., :2]
+    emit.restore()
+    n = whole("NORMAL", SAMPLES_NORMAL, clear=(0.5, 0.5, 1.0), normal_space="TANGENT") * 2.0 - 1.0
+    n /= np.maximum(np.linalg.norm(n, axis=2, keepdims=True), 1e-6)
+    save_image(to_bytes(n * 0.5 + 0.5), files["normal"], None, "normal")
+    del n
+    ao = whole("AO", SAMPLES_AO, clear=(1.0, 1.0, 1.0), size=(width // 2, height // 2))[..., 0]
+    ao = np.asarray(Image.fromarray(ao.astype(np.float32), "F").resize((width, height), Image.BILINEAR))
+    save_image(np.dstack([to_bytes(ao), rm]), files["orm"], None, "orm")
+    log("textures baked")
+
+    # --- the game mesh
+    game = baked_material("homestead_hills", "Opaque")
+    write_material(game.name, "Opaque", files)
+    me.materials.clear()
+    me.materials.append(game)
+    for name in [a.name for a in me.attributes if not a.is_internal and not a.is_required and a.name not in {"position", "UVMap"}
+                 and a.data_type in {"FLOAT", "FLOAT_COLOR", "BYTE_COLOR", "FLOAT_VECTOR"}]:
+        me.attributes.remove(me.attributes[name])
+    thin(hills, HILLS_KEEP)
+    hills.name = hills.data.name = "hills"
+    export_gltf([hills], os.path.join(MODEL_DIR, "hills.gltf"))
+    log("hills.gltf: %d triangles, %d x %d px, %.1f MB" % (triangle_count(hills.data), width, height,
+                                                           sum(os.path.getsize(f) for f in files.values()) / 1e6))
 
 
 def render_preview(lod0, look_dev_objects, part, out_dir):
@@ -878,7 +1235,7 @@ def render_preview(lod0, look_dev_objects, part, out_dir):
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--part", required=True, choices=HOUSE_PARTS + ("timber",))
+    ap.add_argument("--part", required=True, choices=HOUSE_PARTS + ("timber",) + tuple(ENVIRONMENT_PARTS) + ("hills",))
     ap.add_argument("--scale", type=float, default=1.0, help="atlas size factor (0.5 = half size, for quick tests)")
     ap.add_argument("--threads", type=int, default=int(os.environ.get("HOMESTEAD_THREADS", "0")) or os.cpu_count() or 4)
     ap.add_argument("--preview", metavar="DIR", help="also render the baked LOD0 from the hero camera into DIR")
@@ -886,7 +1243,10 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     if args.assets:
         set_assets(args.assets)
-    export_part("structure" if args.part == "timber" else args.part, args.scale, args.threads, args.preview)
+    if args.part == "hills":
+        export_hills(args.threads)
+    else:
+        export_part("structure" if args.part == "timber" else args.part, args.scale, args.threads, args.preview)
     return 0
 
 
