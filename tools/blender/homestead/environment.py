@@ -120,6 +120,14 @@ FOLIAGE_DENSITY = 130.0                # leaf sprays per m2 of pad shell (top)
 SPRAY_SCALE_SMALL = 1.8               # the layout's small acacias (30..200 m): larger, fewer sprays
 SPRAY_SCALE_FAR = 2.8                 # acacias of the plain (45..650 m)
 PAWPAW_LEAF_RGB = (0.060, 0.120, 0.022)
+PAWPAW_STEM_FOOT_RGB = (0.095, 0.078, 0.056)   # old bark at the foot: dusty grey-brown
+PAWPAW_STEM_TOP_RGB = (0.105, 0.125, 0.060)    # young stem under the crown: olive
+PAWPAW_SCAR_RGB = (0.045, 0.036, 0.026)        # outlines of the leaf scars
+SCAN_GRADE = {                        # imported stone scans: (base-colour multiplier, dust on upward faces 0..1)
+    "pebbles": ((0.70, 0.62, 0.54), 0.45),     # the scans are clean pale quartzite; these lie in red dust
+    "rocks": ((0.82, 0.76, 0.70), 0.30),
+}
+SCAN_DUST_RGB = (0.27, 0.15, 0.08)    # the yard's dust settled on them
 
 # Aerial perspective (ART_DIRECTION 5.1): nothing nearer than 60 m, 10 % at 200 m, ~50 % at 1 km.
 HAZE_START_M = 60.0
@@ -770,6 +778,29 @@ def _downscale_textures(objs, max_px):
                     img.scale(max(1, int(w * k)), max(1, int(h * k)))
 
 
+def _grade_scans(objs, mult, dust):
+    """Seat imported stone scans in the yard: multiply their base colour by ``mult`` and settle
+    ``dust`` (0..1) of the red soil on their upward faces. Each material is graded once."""
+    for o in objs:
+        if o.type != "MESH":
+            continue
+        for mat in o.data.materials:
+            if mat is None or mat.get(PREFIX + "graded"):
+                continue
+            mat[PREFIX + "graded"] = True
+            bsdf = next((n for n in mat.node_tree.nodes if n.bl_idname == "ShaderNodeBsdfPrincipled"), None)
+            if bsdf is None:
+                continue
+            g = hs.Graph(mat.node_tree)
+            inp = bsdf.inputs["Base Color"]
+            src = inp.links[0].from_socket if inp.links else tuple(inp.default_value)
+            col = g.mix(1.0, src, tuple(mult) + (1.0,), "RGBA", blend="MULTIPLY")
+            if dust > 0.0:
+                nz = g.separate_xyz(g.node("ShaderNodeNewGeometry").outputs["Normal"])[2]
+                col = g.mix(g.map_range(nz, 0.5, 0.95, 0.0, dust), col, SCAN_DUST_RGB + (1.0,), "RGBA")
+            g.link(col, inp)
+
+
 def _import_sources(key, model_id, variant=None, translucency=0.0, filter_fn=None, max_px=1024):
     """Import a Poly Haven set once into a hidden source collection; returns the collection."""
     coll = bpy.data.collections.get(PREFIX + "src_" + key)
@@ -778,6 +809,8 @@ def _import_sources(key, model_id, variant=None, translucency=0.0, filter_fn=Non
     coll = _src(key)
     objs = hs.import_model(model_id, collection=coll, variant=variant, translucency=translucency)
     _downscale_textures(objs, max_px)
+    if key in SCAN_GRADE:
+        _grade_scans(objs, *SCAN_GRADE[key])
     for o in list(objs):
         keep = o.type == "MESH" and (filter_fn is None or filter_fn(o))
         if not keep:
@@ -1314,21 +1347,60 @@ def _palmate_blade(bm, origin, normal, heading, R, rng, droop=0.35):
             bm.faces.new((r0[i], r1[i], r1[i + 1], r0[i + 1]))
 
 
+def _pawpaw_stem_material(z0, height):
+    """The pawpaw's stem: dusty grey-brown at the foot turning olive under the crown, blotched,
+    ringed by shield-shaped leaf scars that are sharpest in the upper half.
+
+    Args:
+        z0: ground level at the stem (m); height: stem length above it (m).
+    """
+    mat, g = hs.new_material(PREFIX + "pawpaw_stem")
+    pos = g.node("ShaderNodeNewGeometry").outputs["Position"]
+    f = g.map_range(g.separate_xyz(pos)[2], z0, z0 + height)            # 0 at the ground, 1 at the crown
+    col = g.mix(g.map_range(f, 0.35, 1.0, interpolation="SMOOTHSTEP"), PAWPAW_STEM_FOOT_RGB + (1.0,),
+                PAWPAW_STEM_TOP_RGB + (1.0,), "RGBA")
+    blotch = g.node("ShaderNodeTexNoise", noise_dimensions="3D")
+    g.link(pos, blotch.inputs["Vector"])
+    blotch.inputs["Scale"].default_value = 9.0
+    blotch.inputs["Detail"].default_value = 4.0
+    col = g.mix(1.0, col, g.map_range(blotch.outputs["Fac"], 0.3, 0.7, 0.70, 1.25), "RGBA", blend="MULTIPLY")
+    # leaf scars: Voronoi cells squashed to shields about 50 mm wide and 25 mm tall
+    vor = g.node("ShaderNodeTexVoronoi", voronoi_dimensions="3D", feature="DISTANCE_TO_EDGE")
+    g.link(g.vmath("MULTIPLY", pos, (20.0, 20.0, 40.0)), vor.inputs["Vector"])
+    vor.inputs["Scale"].default_value = 1.0
+    outline = g.map_range(vor.outputs["Distance"], 0.0, 0.14, 1.0, 0.0, interpolation="SMOOTHSTEP")
+    outline = g.math("MULTIPLY", outline, g.map_range(f, 0.1, 0.7, 0.2, 1.0))
+    col = g.mix(g.math("MULTIPLY", outline, 0.6), col, PAWPAW_SCAR_RGB + (1.0,), "RGBA")
+    grain = g.node("ShaderNodeTexNoise", noise_dimensions="3D")
+    g.link(g.vmath("MULTIPLY", pos, (60.0, 60.0, 8.0)), grain.inputs["Vector"])     # fine vertical fibres
+    grain.inputs["Scale"].default_value = 1.0
+    grain.inputs["Detail"].default_value = 2.0
+    bump = g.node("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = 0.7
+    bump.inputs["Distance"].default_value = 0.004
+    g.link(g.math("SUBTRACT", g.math("MULTIPLY", grain.outputs["Fac"], 0.35), outline), bump.inputs["Height"])
+    bsdf = g.node("ShaderNodeBsdfPrincipled")
+    g.set(bsdf.inputs["Base Color"], col)
+    bsdf.inputs["Roughness"].default_value = 0.82
+    g.link(bump.outputs["Normal"], bsdf.inputs["Normal"])
+    g.link(bsdf.outputs[0], g.node("ShaderNodeOutputMaterial").inputs["Surface"])
+    return mat
+
+
 def build_pawpaw():
-    """The pawpaw by the tap: a scarred, slightly bent stem, a crown of long-stalked lobed leaves
-    (two dead ones hanging), and a ring of green fruit under them."""
+    """The pawpaw by the tap: a scarred stem that leans out of the ground and straightens, tapering
+    to the crown; long-stalked lobed leaves and a ring of green fruit under them."""
     t = next(t for t in L.TREES if t.kind == "pawpaw")
     rng = random.Random(SEED + 300)
     z0 = L.ground_z(t.x, t.y)
-    top = Vector((t.x + 0.12, t.y - 0.06, z0 + t.fork_height + 0.35))
-    stem = _curve(Vector((t.x, t.y, z0 - 0.15)), top, rng, rise=0.6, bend=0.5, kink=0.02, step=0.08)
+    top = Vector((t.x + 0.22, t.y - 0.10, z0 + t.fork_height + 0.35))
+    stem = _curve(Vector((t.x, t.y, z0 - 0.15)), top, rng, rise=0.6, bend=0.85, kink=0.012, step=0.05)
     radii = []
     for p in stem:
-        f = (p.z - z0) / (top.z - z0)
-        scar = 1.0 + (0.05 * abs(math.sin(p.z / 0.035 * math.pi)) if f > 0.45 else 0.0)
-        radii.append((t.trunk_dia * 0.75 - 0.025 * f) * scar)
+        f = min(max((p.z - z0) / (top.z - z0), 0.0), 1.0)
+        radii.append(t.trunk_dia * (0.88 - 0.38 * f))                   # 88 mm at the foot, 50 mm under the crown
     bm_stem, bm_leaf, bm_dead, bm_pet, bm_fruit = (bmesh.new() for _ in range(5))
-    _tube(bm_stem, stem, radii, 12, flare=(z0, 0.15, 0.4, 4))
+    _tube(bm_stem, stem, radii, 16, flare=(z0, 0.15, 0.4, 4))
     n = 17
     for k in range(n):
         a = k * math.radians(137.5) + rng.uniform(-0.1, 0.1)
@@ -1356,11 +1428,14 @@ def build_pawpaw():
             q = v.co.copy()
             v.co = c + Vector((q.x * 0.055 * s, q.y * 0.055 * s, q.z * 0.085 * s * (1.0 - 0.15 * q.z)))
     objs = []
-    for bm, nm, mat in ((bm_stem, "stem", ("pawpaw_stem", lambda: _simple(PREFIX + "pawpaw_stem", (0.125, 0.115, 0.082), 0.8))),
+    for bm, nm, mat in ((bm_stem, "stem", ("pawpaw_stem", lambda: _pawpaw_stem_material(z0, top.z - z0))),
                         (bm_pet, "petioles", ("pawpaw_petiole", lambda: _simple(PREFIX + "pawpaw_petiole", (0.16, 0.22, 0.06), 0.5, 0.3))),
                         (bm_leaf, "leaves", ("pawpaw_leaf", lambda: _simple(PREFIX + "pawpaw_leaf", PAWPAW_LEAF_RGB, 0.45, 0.4))),
                         (bm_dead, "dead_leaves", ("pawpaw_dead", lambda: _simple(PREFIX + "pawpaw_dead", (0.085, 0.052, 0.024), 0.85, 0.2))),
                         (bm_fruit, "fruit", ("pawpaw_fruit", lambda: _simple(PREFIX + "pawpaw_fruit", (0.12, 0.20, 0.035), 0.4)))):
+        if not bm.faces:                                                # no dead leaves at present
+            bm.free()
+            continue
         mesh = bpy.data.meshes.new(PREFIX + "pawpaw_" + nm)
         bm.to_mesh(mesh)
         bm.free()

@@ -40,6 +40,7 @@ differ only in what has been detailed. Parts not yet detailed stay grey.
 | `blockout.py` | Grey proxies of all six parts, built from `layout.py`, plus the fixed hero camera and light. |
 | `timber.py`, `roof.py`, `walls.py`, `openings.py`, `props.py`, `environment.py` | One detail module per part, each exposing `build(scene=None)`. `environment.py` also supplies the sky, the weak interior fill and the final grade. |
 | `scene.py` | Assembles the scene from detail modules and proxies and renders any camera or progress frame. |
+| `publish.py` | Copies the rendered frames into `docs/screenshots/homestead_lookdev/` as JPEGs and builds the sheet of all progress frames. Needs Pillow only. |
 
 ## Rebuilding it
 
@@ -55,6 +56,10 @@ python3 blockout.py --hero-only               # grey blockout from the hero came
 HOMESTEAD_THREADS=4 python3 scene.py --stage all        # every progress frame, 1920x1080
 HOMESTEAD_THREADS=4 python3 scene.py --detailed structure,roof,walls,openings,props,environment \
     --camera S3 --res 960x540 --samples 48 --post --out /tmp/walkup.png
+HOMESTEAD_THREADS=4 python3 scene.py --detailed structure,roof,walls,openings,props,environment \
+    --camera S2,S4a,S4b,S4c,S5 --res 1280x720 --samples 96 --quality final --post \
+    --out '.cache/out/views/{camera}.png'     # several cameras from one build
+python3 publish.py                            # JPEGs and the progress sheet into docs/screenshots/
 ```
 
 Output goes to `.cache/out/` unless `HOMESTEAD_OUT` names another folder.
