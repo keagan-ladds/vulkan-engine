@@ -17,6 +17,8 @@ the downloaded scans.
 Every frame is rendered from the same camera with the same sun, so the frames
 differ only in what has been detailed. Parts not yet detailed stay grey.
 
+![all nine frames on one sheet](screenshots/homestead_lookdev/progress_sheet.jpg)
+
 | Frame | What is detailed |
 |---|---|
 | ![](screenshots/homestead_lookdev/01a_blockout_first_pass.jpg) | **01a** First-pass grey blockout, straight from the blueprint |
