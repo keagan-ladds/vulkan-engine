@@ -358,7 +358,7 @@ std::shared_ptr<const FoliageMeshes> FoliageType::buildMeshes(Renderer& r, const
                 log::warnOnce(owner + ": some variants have *_COL shapes and some don't: colliders ignored");
         }
         log::info("{}: {} variant(s) from {}, {} level(s){}, {} authored collider(s)", owner, model.variants.size(), meshPath,
-                  levelCount, model.cooked ? " (cooked LODs)" : impostor ? " + impostor" : "", authoredColliders.size());
+                  levelCount, !model.cooked.empty() ? " (cooked LODs)" : impostor ? " + impostor" : "", authoredColliders.size());
     } else {
         return nullptr;
     }
@@ -1506,7 +1506,7 @@ void registerVegetationTypes(TypeRegistry& r)
     });
     r.add<FoliageType>("FoliageType", [](TypeBuilder<FoliageType>& t) {
         t.category("World");
-        t.field("mesh", &FoliageType::mesh).assets(".gltf .glb").tooltip("glTF with *_LOD0, *_LOD1... (and *_COL) nodes, or 'a.glb; b.glb'");
+        t.field("mesh", &FoliageType::mesh).assets(".gltf .glb").tooltip("glTF with *_LOD0, *_LOD1... (and *_COL) nodes, or 'lod0.glb; lod1.glb'; 'a.glb | b.glb' = variants from several models");
         t.field("library", &FoliageType::library).tooltip("MeshLibrary name (meshes built in code); used when mesh is empty");
         t.enumField("lodMode", &FoliageType::lodMode, {"Screen size", "Distance"});
         t.field("lodThresholds", &FoliageType::lodThresholds).tooltip("LOD0->1, 1->2, 2->3: screen fraction or metres");

@@ -731,7 +731,7 @@
        "type": "FoliageType",
        "enabled": true,
        "fields": {
-        "mesh": "models/showcase/namaqualand_stones_01_a.gltf; models/showcase/namaqualand_stones_01_b.gltf; models/showcase/namaqualand_stones_01_c.gltf; models/showcase/namaqualand_stones_01_d.gltf; models/showcase/namaqualand_stones_01_e.gltf",
+        "mesh": "models/showcase/namaqualand_stones_01_a.gltf | models/showcase/namaqualand_stones_01_b.gltf | models/showcase/namaqualand_stones_01_c.gltf | models/showcase/namaqualand_stones_01_d.gltf | models/showcase/namaqualand_stones_01_e.gltf",
         "spacing": 3.2,
         "probability": 0.5,
         "minScale": 0.7,
@@ -777,7 +777,7 @@
        "type": "FoliageType",
        "enabled": true,
        "fields": {
-        "mesh": "models/showcase/namaqualand_rocks_01_a.gltf; models/showcase/namaqualand_rocks_01_b.gltf; models/showcase/namaqualand_rocks_01_c.gltf; models/showcase/namaqualand_rocks_01_d.gltf",
+        "mesh": "models/showcase/namaqualand_rocks_01_a.gltf | models/showcase/namaqualand_rocks_01_b.gltf | models/showcase/namaqualand_rocks_01_c.gltf | models/showcase/namaqualand_rocks_01_d.gltf",
         "spacing": 4.5,
         "probability": 0.5,
         "minScale": 0.7,
@@ -823,7 +823,7 @@
        "type": "FoliageType",
        "enabled": true,
        "fields": {
-        "mesh": "models/showcase/namaqualand_boulders_01_a.gltf; models/showcase/namaqualand_boulders_01_b.gltf",
+        "mesh": "models/showcase/namaqualand_boulders_01_a.gltf | models/showcase/namaqualand_boulders_01_b.gltf",
         "spacing": 9.0,
         "probability": 0.5,
         "minScale": 0.8,
@@ -1105,7 +1105,7 @@
        "type": "FoliageType",
        "enabled": true,
        "fields": {
-        "mesh": "models/showcase/searsia_lucida_a.gltf; models/showcase/searsia_lucida_d.gltf; models/showcase/searsia_lucida_f.gltf",
+        "mesh": "models/showcase/searsia_lucida_a.gltf | models/showcase/searsia_lucida_d.gltf | models/showcase/searsia_lucida_f.gltf",
         "spacing": 13.0,
         "probability": 0.5,
         "minScale": 0.9,
@@ -1153,7 +1153,7 @@
        "type": "FoliageType",
        "enabled": true,
        "fields": {
-        "mesh": "models/showcase/didelta_spinosa_large.gltf; models/showcase/didelta_spinosa_medium.gltf; models/showcase/didelta_spinosa_small.gltf",
+        "mesh": "models/showcase/didelta_spinosa_large.gltf | models/showcase/didelta_spinosa_medium.gltf | models/showcase/didelta_spinosa_small.gltf",
         "spacing": 21.0,
         "probability": 0.5,
         "minScale": 0.7,
@@ -1201,7 +1201,7 @@
        "type": "FoliageType",
        "enabled": true,
        "fields": {
-        "mesh": "models/showcase/acacia_a.gltf; models/showcase/acacia_b.gltf; models/showcase/acacia_c.gltf",
+        "mesh": "models/showcase/acacia_a.gltf | models/showcase/acacia_b.gltf | models/showcase/acacia_c.gltf",
         "spacing": 44.0,
         "probability": 0.55,
         "minScale": 0.85,

@@ -19,6 +19,9 @@
 //     you can lay the levels out side by side.
 //   - Several files separated by ';' ("grass_lod0.glb; grass_lod1.glb") are
 //     the levels in order; variant i of each file goes to variant i.
+//   - Several models separated by '|' ("rock_a.gltf | rock_b.gltf") are
+//     variants one after another: each part (a file, or a ';' list of level
+//     files) adds the variants it holds.
 //
 // buildLodChain() turns levels (authored and/or simplified from level 0) into
 // the InstanceLod chain InstanceGroups / FoliageLayers draw:
@@ -72,12 +75,17 @@ struct LodVariant {
 
 /// A glTF LOD model: variants x levels (see the top of this file; loadLodModel).
 struct LodModel {
-    std::vector<LodVariant> variants;  ///< The variants found in the file.
-    std::shared_ptr<const std::vector<ModelVariantLods>> cooked; ///< Keeps LodVariant::cooked alive.
+    std::vector<LodVariant> variants;  ///< The variants found, in file order ('|' parts one after another).
+    /// Keeps LodVariant::cooked alive: the cooked LODs of every model read that
+    /// has some (empty = none was cooked with generated levels or an impostor).
+    std::vector<std::shared_ptr<const std::vector<ModelVariantLods>>> cooked;
     uint32_t levelCount() const;     ///< most levels of any variant
 };
 
-/// Throws if a file can't be loaded or holds no meshes.
+/// Reads the LOD model(s) `paths` names: one glTF, "lod0.glb; lod1.glb" (one
+/// file per level) or "a.gltf | b.gltf" (variants from several models, each
+/// part read like a path of its own). Throws if a file can't be loaded or
+/// holds no meshes.
 LodModel loadLodModel(AssetManager& assets, const std::string& paths);
 LodModel lodModelFrom(const Model& model);
 

@@ -3,8 +3,10 @@
 The scene is the showcase scene's world (terrain, grass, foliage, sky) without its waystation, road and
 ridges, with the models ``game_export.py`` wrote in its yard, turned so that the engine's afternoon sun
 falls on the house as the look-dev's sun does (``layout.SUN_VECTOR``). The yard is the layout's: bare
-earth round the house, grass from ``layout.yard()["grass_rule"]`` outwards, the layout's two thorn trees
-and small acacias planted by hand. The player starts at the look-dev's hero camera::
+earth round the house, the layout's two thorn trees and small acacias (``game_trees.py``'s models) where
+it has them, and the look-dev's own ground cover (``game_cover.py``): its tufts, weeds and stones stand
+where the look-dev scattered them near the house, placed by hand, and the same tufts grow by rule on the
+plain beyond. The player starts at the look-dev's hero camera::
 
     python3 game_scene.py [--assets DIR]
 
@@ -49,38 +51,67 @@ TERRAIN = {"borderHeight": 10.0, "borderNoise": 12.0}
 YARD_CENTRE = (-1.5, -3.5)      # layout x, y: the middle of the swept apron and the house
 YARD_BARE_M = 9.0               # bare earth this far from it, fading into the plain over YARD_FADE_M
 YARD_FADE_M = 8.0
-# Thorn trees: the showcase's acacia models by variant (0 a, 1 b, 2 c) and their heights at scale 1.
+# Thorn trees (game_trees.py): the layout's two as models of their own, the small ones of the plain as the
+# variants of the showcase's acacia layer.
 ACACIA_LAYER = "Acacias"
-ACACIA_HEIGHT_M = (6.6, 5.9, 7.7)
-# The layout's two trees stand in for with (variant, scale, layout x, y): the showcase's acacias are wider than
-# the look-dev's for their height, so they are sized by eye and T1 stands further back, clear of the roof.
-YARD_TREES = ((1, 1.15, -3.0, 9.5), (2, 1.3, 10.5, 16.0))
-# The yard's soil, as terrain biomes after the showcase's Plain and Stony (a later one paints over the earlier ones).
-# The scans and tints are the look-dev's (environment.py: BASE_TINT, DUST_TINT, PATH_TINT); game_ground.py fetches
-# the dust. (name, texture set, tint, metres per repeat, relief in metres, its mean colour)
+YARD_TREES = {"T1": "thorn_t1", "T2": "thorn_t2"}              # layout tree -> model
+SMALL_TREES = ("thorn_small_a", "thorn_small_b", "thorn_small_c")
+ACACIAS = {"minScale": 0.75, "maxScale": 1.3, "shadowDistance": 140}     # the look-dev's range of sizes on the plain
+# The plain's ground between the tufts and past the last of them: the showcase's dry grass litter, browner. Its
+# stony patches are left out: the look-dev's veld is one plain.
+PLAIN_TINT = (1.3, 0.85, 0.6)
+# The yard's soil, as terrain biomes after the plain (a later one paints over the earlier ones).
+# A terrain node blends its three heaviest layers and shows the rest as flat colour, so the yard has two soils and
+# no more: with the plain that makes three. The tints are the look-dev's over the engine's whiter light;
+# game_ground.py makes the maps (ground.json has a composed soil's relief).
+# (name, texture set, tint, metres per repeat, relief in metres, its mean colour)
 SOIL = (
-    ("Yard", "textures/showcase/dirt_road", (0.86, 0.68, 0.47), 1.5, 0.04, (0.50, 0.33, 0.20)),     # compacted red earth
-    ("Dust", "textures/homestead/yard_dust", (0.81, 0.59, 0.36), 2.53, 0.03, (0.59, 0.42, 0.28)),   # loose, swept dust
-    ("Path", "textures/showcase/dirt_road", (1.08, 0.86, 0.60), 1.2, 0.02, (0.57, 0.38, 0.23)),     # trodden paler
+    ("Yard", "textures/homestead/yard_soil", (1.12, 0.98, 0.73), 6.0, 0.028, (0.50, 0.33, 0.20)),   # red earth and stony ground
+    ("Dust", "textures/homestead/yard_dust", (1.04, 0.74, 0.43), 2.53, 0.03, (0.59, 0.42, 0.28)),   # loose, swept dust
 )
-# Where the dust lies: the layout's swept apron and back yard as discs (layout x, y, radius, fade, strength).
-DUST = ((-5.0, -7.2, 2.4, 1.8, 0.55), (-1.4, -7.4, 2.4, 1.8, 0.55), (2.3, -7.2, 2.4, 1.8, 0.55), (-6.7, -1.2, 1.2, 1.2, 0.5),
-        (1.0, 5.2, 2.2, 1.2, 0.6))
+PATH_SOIL = "Dust"              # what the paths are trodden into: paler than the earth round them
+# Where the dust lies: the layout's swept apron (6 m out from the front of the deck, from 3 m east of it to x = 5, and the
+# strip along its east side) and the swept back yard, as discs (layout x, y, radius, fade, strength; environment.py
+# lays it at 0.85 of full and lets the earth's stones stand through).
+DUST = ((-6.5, -7.1, 2.6, 2.0, 0.8), (-3.0, -7.1, 2.6, 2.0, 0.8), (0.5, -7.1, 2.6, 2.0, 0.8), (3.6, -7.1, 2.6, 2.0, 0.8),
+        (-6.6, -2.6, 1.4, 1.2, 0.7), (-6.6, 0.6, 1.4, 1.2, 0.7), (1.0, 5.2, 2.2, 1.2, 0.6))
 PATH_WIDTH_M = 1.2              # the layout's 0.5 m paths, as wide and as soft as the terrain's 1 m cells can show
 PATH_FADE_M = 1.4
 PATH_STRENGTH = 0.5
-# The showcase's grass in the look-dev's colours: more gold, less straw (a factor on each layer's two colours).
-GRASS_TINT = (0.98, 0.82, 0.57)
+# The plain's grass: the showcase's three layers of blades grow the look-dev's tufts instead, a scan each
+# (game_cover.py's field tufts; environment.py scatters them 13 to the square metre in clumps over six tenths of the
+# ground, at 1.4 to 3.3 times the scans' size). Grass layers sway, thin out with distance and have no instance limit.
+# layer -> (model, metres between tufts)
+VELD = {"Savanna grass": ("veld_tuft_tall", 0.5), "Tall grass": ("veld_tuft_mid", 0.5), "Short grass": ("veld_tuft_low", 0.5)}
+VELD_SCALE = (1.4, 3.0)         # a tuft's height, of its scan's
+# The levels' distances: scan, thinned scan, crossed cards (the last number is past any radius: cards to the end).
+VELD_FIELDS = {"lodDistances": [8.0, 30.0, 10000.0], "lodBlend": 4.0, "texture": "", "fragmentShader": "", "alphaCutoff": 0.5,
+               "colorA": [0.74, 0.56, 0.36], "colorB": [0.5, 0.39, 0.24], "colorFrequency": 0.08, "heightFrequency": 0.11,
+               "heightVariation": 0.5, "patchFrequency": 0.3, "patchContrast": 3.0, "patchOffset": 1.0, "maxTilt": 0.1, "sway": 0.6,
+               "radius": 160.0, "fadeStart": 45.0, "farDensity": 0.5, "castShadows": True, "shadowDistance": 25.0}
 # Nothing grows through the house: the deck and the tank tower (layout x0, y0, x1, y1).
 FOOTPRINTS = ((L.DECK_EDGE_EAST_X - 0.15, L.DECK_EDGE_FRONT_Y - 0.15, L.DECK_EDGE_WEST_X + 0.15, L.DECK_EDGE_SOUTH_Y + 0.15),
               (L.TOWER_CENTRE[0] - 1.1, L.TOWER_CENTRE[1] - 1.1, L.TOWER_CENTRE[0] + 1.1, L.TOWER_CENTRE[1] + 1.1))
 # Plants and stones by soil: what the showcase's layers get in the yard besides their own rule.
-YARD_GRASS = "Yard:-1.5, Dust:-3, Path:-3"
-YARD_FOLIAGE = "Yard:-3, Dust:-3, Path:-3"
-YARD_STONES = "Yard:1, Dust:0.6, Path:0.15"
-# Pebbles: the showcase's stone scans, small and close together (the look-dev scatters ten to the square metre).
-PEBBLES = {"spacing": 0.34, "probability": 0.85, "minScale": 0.14, "maxScale": 0.55, "seed": 41, "biomes": YARD_STONES,
-           "viewDistance": 45, "shadowDistance": 14, "maxInstances": 14000, "sink": 0.01}
+YARD_GRASS = "Yard:-1.5, Dust:-3"
+YARD_FOLIAGE = "Yard:-3, Dust:-3"
+YARD_STONES = "Yard:1, Dust:0.5"
+# Ground cover (game_cover.py's cover.json). A layer of hand-placed instances: its rule places nothing.
+PLACED = {"spacing": 0.5, "probability": 0.0, "minScale": 1.0, "maxScale": 1.0, "jitter": 1.0, "tint": 0.0, "alignToNormal": 0.0,
+          "biomes": "*:0", "maxSlope": 1.0, "colliderDistance": 0}
+# layer -> (how far its instances sink into the ground at scale 1, view distance, shadow distance: metres; the look-dev's sinks)
+COVER = {"Tufts": (0.015, 110, 70), "Green grass": (0.01, 70, 50), "Weeds": (0.01, 70, 50), "Green weeds": (0.01, 60, 40),
+         "Trench pebbles": (0.0255, 60, 45), "Yard rocks": (0.035, 110, 70), "Twigs": (0.004, 45, 25), "Yard stones": (0.03, 110, 70)}
+# A tuft's levels: the scan, the scan thinned, two crossed cards. Where each takes over, as the tuft's size on screen (its
+# radius over half the screen's height): the tufts by the house keep their scans long.
+TUFT_LODS = [0.10, 0.045, 0.0]
+# By rule: the look-dev's ten pebbles to the square metre of yard.
+PEBBLES = {"mesh": "models/homestead/yard_pebbles.gltf", "spacing": 0.32, "probability": 0.6, "minScale": 0.15, "maxScale": 0.55,
+           "jitter": 1.0, "tint": 0.05, "sink": 0.008, "alignToNormal": 1.0, "seed": 41, "biomes": YARD_STONES, "maxSlope": 0.3,
+           "viewDistance": 60, "shadowDistance": 45, "maxInstances": 16000, "colliderDistance": 0}
+HAND_PLACED_M = 22.0            # game_cover.py's reach: its tufts end here, the grass layers' begin (layout metres from COVER_CENTRE)
+COVER_CENTRE = (-1.5, -1.0)     # game_cover.HOUSE
+VELD_FADE_M = 3.0               # ...over this far
 
 _next_id = [0]
 
@@ -142,7 +173,11 @@ def game_object(name, position=(0, 0, 0), rotation=(0.0, 0.0, 0.0, 1.0), compone
     return o
 
 
-def soil_biome(name, textures, tint, metres, relief, colour):
+def soil_biome(name, textures, tint, metres, relief, colour, measured=None):
+    """A terrain biome of one soil. ``measured``: game_ground.py's ground.json, whose figures win over the table's."""
+    entry = (measured or {}).get(os.path.basename(textures), {})
+    metres = entry.get("metres", [metres])[0]
+    relief = entry.get("relief", relief)
     return {"name": name, "color": list(colour), "color2": list(colour), "coverage": 0.0,
             "material": dict({k: "%s_%s.jpg" % (textures, k) for k in ("albedo", "normal", "roughness", "ao", "height")},
                              heightScale=relief, size=metres, tint=list(tint), normalStrength=1.0, biomeColor=0.0)}
@@ -171,7 +206,7 @@ def paths():
         world = [to_world((x, y, 0.0)) for x, y in points]
         out.append({"id": new_id(), "type": "TerrainSpline", "name": "Path " + name, "active": True, "position": [0, 0, 0],
                     "rotation": [0, 0, 0, 1], "scale": [1, 1, 1],
-                    "fields": {"width": PATH_WIDTH_M, "falloff": 0.5, "flatten": False, "biome": "Path", "biomeStrength": PATH_STRENGTH,
+                    "fields": {"width": PATH_WIDTH_M, "falloff": 0.5, "flatten": False, "biome": PATH_SOIL, "biomeStrength": PATH_STRENGTH,
                                "biomeFalloff": PATH_FADE_M},
                     "components": [comp("Spline", closed=False, points=[[round(w[0], 2), 0, round(w[2], 2), 0] for w in world])]})
     return out
@@ -195,23 +230,67 @@ def with_rule(biomes, more):
     return ", ".join(kept + [more])
 
 
-def trees():
-    """The layout's trees as hand-placed instances of the showcase's acacias (FoliageEdits.added)."""
+def small_trees(report):
+    """The layout's small acacias as hand-placed instances of the acacia layer (FoliageEdits.added).
+
+    ``report``: game_trees.py's trees.json; each acacia takes the model nearest its height.
+    """
     out = []
-    for variant, scale, x, y in YARD_TREES:
-        w = to_world((x, y, 0.0))
-        out.append({"layer": ACACIA_LAYER, "x": round(w[0], 2), "z": round(w[2], 2), "yaw": round(0.9 * len(out) + 0.4, 2),
-                    "scale": scale, "variant": variant})
     for i, (x, y, height) in enumerate(L.SMALL_ACACIAS):
-        variant = i % 2
+        variant = min(range(len(SMALL_TREES)), key=lambda k: abs(report[SMALL_TREES[k]]["height"] - height))
         w = to_world((x, y, 0.0))
         out.append({"layer": ACACIA_LAYER, "x": round(w[0], 2), "z": round(w[2], 2), "yaw": round(1.7 * i, 2),
-                    "scale": round(height / ACACIA_HEIGHT_M[variant], 2), "variant": variant})
+                    "scale": round(height / report[SMALL_TREES[variant]]["height"], 2), "variant": variant})
     return out
 
 
-def world(showcase, tries=None):
-    """The showcase's world objects, reshaped for the homestead. ``tries``: fields to set besides (``--set``)."""
+def cover_layers(cover):
+    """game_cover.py's layers as FoliageType objects, and their instances as FoliageEdits.added entries."""
+    layers, added = [], []
+    for seed, (name, data) in enumerate(sorted(cover["layers"].items())):
+        sink, see, shade = COVER[name]
+        models = data.get("models") or [data["model"]]
+        fields = dict(PLACED, mesh=" | ".join("models/homestead/%s.gltf" % m for m in models), sink=sink, seed=60 + seed, viewDistance=see,
+                      shadowDistance=shade, maxInstances=max(64, len(data["items"])))
+        if "tufts" in models:
+            fields["lodThresholds"] = TUFT_LODS
+        layers.append(game_object(name, components=[comp("FoliageType", **fields)]))
+        for x, y, yaw, scale, variant in data["items"]:
+            w = to_world((x, y, 0.0))
+            added.append({"layer": name, "x": round(w[0], 3), "z": round(w[2], 3), "yaw": round(yaw + YAW, 3), "scale": scale,
+                          "variant": variant})
+    layers.append(game_object("Pebbles", components=[comp("FoliageType", **PEBBLES)]))
+    return layers, added
+
+
+def cover_bounds():
+    """Where the hand-placed cover ends and the plain's grass layers begin."""
+    w = to_world((COVER_CENTRE[0], COVER_CENTRE[1], 0.0))
+    return game_object("Yard cover", (w[0], GROUND, w[2]), components=[
+        comp("FoliageExclusion", box=False, radius=HAND_PLACED_M - 0.5 * VELD_FADE_M, falloff=VELD_FADE_M, foliage=False, grass=True)])
+
+
+def veld(layer, fields, cover):
+    """A showcase grass layer's fields as the look-dev's tufts (``cover``: game_cover.py's cover.json)."""
+    model, spacing = VELD[layer]
+    height = cover["models"]["tufts"]["field"][model]["height"]
+    fields.update(VELD_FIELDS, mesh="models/homestead/%s.gltf" % model, spacing=spacing,
+                  minHeight=round(height * VELD_SCALE[0], 3), maxHeight=round(height * VELD_SCALE[1], 3))
+
+
+def yard_trees():
+    """The layout's two thorn trees: a model each, standing where the layout has them (children of the Homestead object)."""
+    return [game_object("Thorn tree " + t.key, model_axes((t.x, t.y, 0.0)),
+                        components=[comp("ModelInstance", path="models/homestead/%s.gltf" % YARD_TREES[t.key], staticColliders=True)])
+            for t in L.TREES if t.key in YARD_TREES]
+
+
+def world(showcase, report, cover, tries=None, ground=None):
+    """The showcase's world objects, reshaped for the homestead.
+
+    ``report``: game_trees.py's trees.json. ``cover``: game_cover.py's cover.json, or None for a bare yard.
+    ``tries``: fields to set besides (``--set``). ``ground``: game_ground.py's ground.json, or None.
+    """
     objects = [o for o in showcase["objects"] if o.get("name") not in LEFT_OUT]
     tries = dict(tries or {})
     named = {k: v for k, v in tries.items() if "." in k}          # "Terrain.borderHeight": a field of the object of that name
@@ -226,23 +305,27 @@ def world(showcase, tries=None):
         if o["name"] == "Terrain":
             o["fields"].update(TERRAIN)
             o["fields"].update({k.split(".", 1)[1]: v for k, v in named.items() if k.split(".", 1)[0] == "Terrain"})
-            o["fields"]["biomes"] = [b for b in o["fields"]["biomes"] if b["name"] in ("Plain", "Stony")] + [soil_biome(*b) for b in SOIL]
+            plain = next(b for b in o["fields"]["biomes"] if b["name"] == "Plain")
+            plain["material"]["tint"] = list(PLAIN_TINT)
+            o["fields"]["biomes"] = [plain] + [soil_biome(*b, measured=ground) for b in SOIL]
             o["children"] = yard()
         elif o["type"] == "GrassLayer":
-            o["fields"]["biomes"] = "Plain:1, Stony:0.35, " + YARD_GRASS
-            for key in ("colorA", "colorB"):
-                o["fields"][key] = [round(c * t, 4) for c, t in zip(o["fields"][key], GRASS_TINT)]
+            o["fields"]["biomes"] = "Plain:1, " + YARD_GRASS
+            if cover is not None and o["name"] in VELD:
+                veld(o["name"], o["fields"], cover)
         elif o["name"] == "Foliage":
-            o.setdefault("components", []).append(comp("FoliageEdits", removed=[], added=trees()))
+            added = small_trees(report)
             for layer in o["children"]:
                 fields = layer["components"][0]["fields"]
-                fields["biomes"] = with_rule(fields.get("biomes", ""), YARD_STONES if layer["name"] == "Stones" else YARD_FOLIAGE)
-            stones = next(c for c in o["children"] if c["name"] == "Stones")
-            pebbles = json.loads(json.dumps(stones))
-            pebbles.update(id=new_id(), name="Pebbles")
-            pebbles["components"][0]["fields"].update(PEBBLES)
-            o["children"].append(pebbles)
-    return objects + paths()
+                fields["biomes"] = with_rule(fields.get("biomes", ""), YARD_FOLIAGE)
+                if layer["name"] == ACACIA_LAYER:
+                    fields.update(ACACIAS, mesh=" | ".join("models/homestead/%s.gltf" % m for m in SMALL_TREES))
+            if cover:
+                layers, placed = cover_layers(cover)
+                o["children"].extend(layers)
+                added.extend(placed)
+            o.setdefault("components", []).append(comp("FoliageEdits", removed=[], added=added))
+    return objects + paths() + ([cover_bounds()] if cover else [])
 
 
 def homestead(assets):
@@ -252,7 +335,7 @@ def homestead(assets):
     room = (2.0 * L.HOUSE_HALF_X - 0.3, 2.5, 2.0 * L.HOUSE_HALF_Y - 0.3)
     probe = game_object("Room light", components=[comp("AmbientProbe", size=list(room), offset=[0.0, L.Z_FLOOR + room[1] / 2.0, 0.0],
                                                        intensity=0.35, tint=[1.0, 0.9, 0.78])])
-    return game_object("Homestead", (SITE_X, GROUND, SITE_Z), quat_y(YAW), children=parts + [probe] + footprints()), len(parts)
+    return game_object("Homestead", (SITE_X, GROUND, SITE_Z), quat_y(YAW), children=parts + yard_trees() + [probe] + footprints()), len(parts)
 
 
 def main(argv=None) -> int:
@@ -263,7 +346,17 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     with open(os.path.join(SOURCE_ASSETS, "scenes", "showcase.json")) as f:
         showcase = json.load(f)
-    objects = world(showcase, {k: json.loads(v) for k, v in (item.split("=", 1) for item in args.set)})
+    with open(os.path.join(args.assets, "models", "homestead", "trees.json")) as f:
+        report = json.load(f)
+    cover = None
+    if os.path.isfile(os.path.join(args.assets, "models", "homestead", "cover.json")):
+        with open(os.path.join(args.assets, "models", "homestead", "cover.json")) as f:
+            cover = json.load(f)
+    ground = None
+    if os.path.isfile(os.path.join(args.assets, "textures", "homestead", "ground.json")):
+        with open(os.path.join(args.assets, "textures", "homestead", "ground.json")) as f:
+            ground = json.load(f)
+    objects = world(showcase, report, cover, {k: json.loads(v) for k, v in (item.split("=", 1) for item in args.set)}, ground)
     house, count = homestead(args.assets)
     objects.append(house)
     feet, yaw, pitch, fov = view(L.CAMERAS["S1"])

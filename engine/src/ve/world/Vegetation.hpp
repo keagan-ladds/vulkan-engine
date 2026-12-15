@@ -12,7 +12,8 @@
 //
 // Meshes come from:
 //   - a glTF file with an LOD chain (see LodModel.hpp: *_LOD0, *_LOD1...,
-//     *_COL colliders; or "lod0.glb; lod1.glb");
+//     *_COL colliders; or "lod0.glb; lod1.glb"), or several models as the
+//     variants of one layer: "rock_a.gltf | rock_b.gltf";
 //   - or a MeshLibrary entry: meshes a game builds in code, registered by name
 //     before the scene loads:
 //       ve::MeshLibrary::add("acacia", [](ve::Renderer& r) { ...; return set; });
@@ -170,7 +171,10 @@ public:
     enum class LodMode { ScreenSize, Distance };
 
     // ---- Meshes ----
-    std::string mesh;    ///< glTF path(s); or
+    /// glTF path: a model with `*_LOD0`, `*_LOD1`... (and `*_COL`) nodes, one
+    /// file per level ("lod0.glb; lod1.glb"), or several models whose variants
+    /// are picked at random ("rock_a.gltf | rock_b.gltf"); or
+    std::string mesh;
     std::string library; ///< a MeshLibrary name
     LodMode lodMode = LodMode::ScreenSize; ///< See LodMode.
     /// Switch points LOD0->1, 1->2, 2->3: screen size (fraction of half the

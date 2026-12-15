@@ -903,8 +903,12 @@ stores nothing per blade.
 - **Vertex shader.** `ve_grass.glsl` maps `gl_InstanceIndex` to an R2
   low-discrepancy point in the tile. A clump is kept if
   `index / count < mask.density × distanceFalloff`, so any prefix of the
-  sequence is evenly spread and thinning never flickers. Far blades widen to
-  keep coverage. Hidden clumps are moved outside the depth range.
+  sequence is evenly spread and thinning never flickers. The sequence alone is
+  a lattice, which shows as rows once clumps stand apart (mesh tufts a metre
+  from each other), so each clump is also moved off its point by a hash: up to
+  half the spacing of the clumps drawn together with it, `0.5 / sqrt(index + 1)`
+  of the tile, wrapped inside the tile. Far blades widen to keep coverage.
+  Hidden clumps are moved outside the depth range.
 - **Wind and output.** Wind comes from `frame.globalParams[windSlot]`. Blades
   write the thin G-buffer.
 - **Benders.** `GrassBender` components (the Savanna player has one) push
@@ -1205,7 +1209,9 @@ never see Jolt types. The module is split by concern: `PhysicsWorld.cpp`
 - Textures: stb_image (PNG/JPG/TGA/BMP/HDR), sRGB or linear, mip chains made with
   blits, and auto-registered in the bindless table. How a file loads is its
   `TextureSettings` (`<image>.texture`, else its name: Color / Data / Normal,
-  mips, compression, max size, sampler), one texture per file.
+  mips, compression, max size, sampler, `alphaCoverage` for cut-out foliage:
+  mip levels that keep the share of texels passing the alpha test), one
+  texture per file.
 - Cooking (`assets/TextureCook`, `Ktx2`): images become KTX2 files with their
   whole mip chain, block compressed on the CPU (bc7enc / rgbcx): Color -> BC7
   sRGB, Normal -> BC5 (Z rebuilt by `veUnpackNormal`), greyscale Data -> BC4

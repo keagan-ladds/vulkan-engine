@@ -11,6 +11,10 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
 ## [Unreleased]
 
 ### Breaking
+- **`LodModel::cooked` is a list** (one entry per model read that has cooked
+  levels or an impostor), since a path can now name several models. Code that
+  tested it as a pointer tests `!cooked.empty()`; `LodVariant::cooked` is
+  unchanged.
 - **`Renderer::renderExtent()` is now the scene's render size**, which is
   smaller than the window while upscaling. Code that wants the window / photo
   size (UI layout, photo resolutions) calls the new `Renderer::outputExtent()`.
@@ -130,6 +134,20 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **Cut-out textures keep their density in the distance:
+  `"alphaCoverage"` in a `<image>.texture` file.** Leaves and grass blades
+  thinner than a texel average away in the smaller mip levels, so foliage
+  seen from afar either turned into solid cards or vanished, depending on the
+  material's `alphaCutoff`. With `{"alphaCoverage": 0.5}` (the cutoff) every
+  mip level's alpha is scaled to keep the share of texels that pass the test.
+  Cooked textures and ones loaded from their source both do it; other
+  textures are untouched (and stay cooked). `SAVANNA_AUTOTEST` checks it on a
+  generated image. `ve::buildRgbaMipChain` builds the cooker's mip chain on
+  the CPU for code that needs one.
+- **Several models as the variants of one foliage layer:
+  `mesh = "rock_a.gltf | rock_b.gltf"`** (`ve::loadLodModel`: each part is
+  read like a path of its own and adds its variants). `;` still means one
+  file per level of detail. `SAVANNA_AUTOTEST` checks both readings.
 - **`AtmospherePass::groundBounce`: how much sunlight the ground bounces into
   the fill light.** The default (pi) is what the engine always did; 1 is what
   a matte ground reflects of a sun as bright as `sunIlluminance`. Together
@@ -205,11 +223,15 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
 - **Tools: the homestead as game assets, in progress**
   (docs/16-homestead-in-engine.md): `tools/blender/homestead/game_export.py`
   bakes the look-dev house part by part into models with three levels of
-  detail, texture atlases and collision meshes; `game_ground.py` fetches the
-  yard's dust scan; `game_scene.py` writes `scenes/homestead_hero.json` with
-  the look-dev's yard, sun and cameras. The baked assets are not committed
-  yet. The sandbox reads `SAVANNA_FOV` (vertical field of view in degrees) to
-  match a look-dev camera.
+  detail, texture atlases and collision meshes; `game_trees.py` turns its
+  thorn trees into models (bark tubes, a card per leaf spray);
+  `game_cover.py` its scanned grass tufts, weeds, twigs and stones, and
+  records where the look-dev scattered them; `game_ground.py` makes the
+  yard's ground (a dust scan, and a soil composed from two scans as the
+  look-dev mixes them); `game_scene.py` writes `scenes/homestead_hero.json`
+  with the look-dev's yard, ground cover, veld, sun and cameras. The baked
+  assets are not committed yet. The sandbox reads `SAVANNA_FOV` (vertical
+  field of view in degrees) to match a look-dev camera.
 - **Sandbox: two hero buildings in the outpost kit**, modelled part by part
   (`trading_store`, `garage` in `tools/blender/outpost_kit/make_kit.py`): masonry
   painted in bands, flaking joinery, a veranda on posts, a roller door, fitted
@@ -734,6 +756,19 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   `TerrainBiome`, `TerrainMaterial`.
 
 ### Fixed
+- **Grass clumps no longer stand in rows.** A grass layer places its clumps on
+  an R2 sequence, which is a lattice: dense blades hid it, but tufts standing
+  half a metre and more apart (a `GrassLayer` with a `mesh`, or any layer
+  thinned out by distance) lined up in diagonal rows across the whole field.
+  Each clump is now also moved off its place by a hash, by up to half the
+  spacing of the clumps drawn with it (`ve_grass.glsl`). Positions stay fixed
+  as the camera moves; existing fields keep their density and look, with
+  their clumps a little less evenly spaced.
+- The showcase scene's stones, rocks, small boulders, bushes, shrubs and
+  acacias listed their models with `;`, which reads as "one file per level of
+  detail": every layer drew only its first model, and the others stood in for
+  it in the distance. They are listed with `|` now, so each layer has all its
+  variants (`scenes/showcase.json`, `scenes/homestead.json`).
 - TAA: one NaN or infinite pixel in the scene colour (a degenerate normal, a
   glint straight into the sun) grew into a black square that stayed in the
   history. The resolve now ignores such pixels.

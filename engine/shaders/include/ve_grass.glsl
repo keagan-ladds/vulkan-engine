@@ -65,8 +65,14 @@ VeGrassClump veGrassClump(VeMaterial m)
     vec4 tile = draw.custom;
     float i = float(gl_InstanceIndex);
     // R2 low-discrepancy sequence, offset per tile: any prefix is evenly spread.
+    // On its own it is a lattice, and clumps that stand apart (tufts a metre
+    // from each other) line up in rows right across the field. So each clump
+    // is moved off its place by up to half the spacing of the clumps drawn
+    // when it is: the first of a tile, which stand alone where the field has
+    // thinned out, the furthest. Wrapped, so it stays inside its tile.
     vec2 offset = vec2(veHash12(tile.xy * 0.173 + 3.1), veHash12(tile.xy * 0.311 + 7.7));
-    vec2 xz = tile.xy + fract(offset + i * vec2(0.7548776662, 0.5698402910)) * tile.z;
+    vec2 jitter = vec2(veHash12(tile.xy * 0.37 + vec2(i * 1.618, 1.3)), veHash12(tile.xy * 0.59 + vec2(8.1, i * 2.414))) - 0.5;
+    vec2 xz = tile.xy + fract(offset + i * vec2(0.7548776662, 0.5698402910) + jitter * inversesqrt(i + 1.0)) * tile.z;
 
     vec2 uv = (xz - m.params[0].xy) * m.params[0].zw;
     c.mask = veSampleLod(m.textures[1], uv, 0.0);

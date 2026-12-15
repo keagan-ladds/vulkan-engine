@@ -61,7 +61,11 @@ Export glTF (`.glb` / `.gltf`, +Y up) with one object per level:
 - A level's position is ignored (its rotation and scale are kept), so you can
   lay the levels out side by side in Blender. Blender's `.001` suffixes are
   ignored.
-- Separate files work too: `mesh = "grass_lod0.glb; grass_lod1.glb"`.
+- Separate files work too: `mesh = "grass_lod0.glb; grass_lod1.glb"` is one
+  file per level, and `mesh = "rock_a.gltf | rock_b.gltf"` lists models whose
+  variants all belong to the layer (each part is read like a path of its own).
+  Mind the difference: with `;` the second file is the first one's next level,
+  not another variant.
 - **Grass** (`GrassLayer::mesh`): the root at the origin. Each level is scaled
   so LOD0 is 1 unit tall, then the layer's `minHeight..maxHeight` sets the real
   height. The base colour texture's alpha is cut out at `alphaCutoff`, so a card

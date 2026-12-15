@@ -519,6 +519,20 @@ never by the code loading it. Its file name's last word picks the type:
 Clamp). A glTF that uses an image as a normal / data map while its settings
 say otherwise gets a warning naming the fix.
 
+**Cut-out foliage needs `alphaCoverage`.** A leaf or grass texture whose
+blades are a few texels wide loses them in its smaller mip levels: the
+averaged alpha drifts to the image's mean, and from afar the plant turns into
+solid cards (mean above the material's `alphaCutoff`) or disappears (below).
+Give the albedo a settings file with the material's cutoff,
+`leaves_albedo.png.texture`:
+
+```json
+{ "alphaCoverage": 0.5 }
+```
+
+and every mip level keeps the share of texels that pass that alpha test, so a
+crown or a tuft stays as open as it is close up.
+
 **Cooking.** Textures you load are cooked into GPU-ready files (BC7 colour,
 BC5 normal maps, BC4 greyscale data, with mips: KTX2) in `build/bin/cooked/`:
 the first run loads the PNG and cooks it on a worker thread, later runs load

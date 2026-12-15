@@ -189,7 +189,18 @@ std::shared_ptr<Texture> AssetManager::loadTexture(const std::filesystem::path& 
     }
     if (!tex) {
         if (source.empty()) throw std::runtime_error("Asset not found: " + path.string() + " (no source image or cooked copy)");
-        tex = loadTextureFile(*m_renderer, source, settings.srgb(), settings.mipmaps, settings.sampler());
+        if (settings.alphaCoverage > 0.0f && settings.mipmaps && settings.type == TextureType::Color && cookable) {
+            // Mips made on the GPU can't keep the alpha coverage: the cooker's mip chain, uncompressed.
+            const ImagePixels image = loadImagePixels(source);
+            std::vector<uint8_t> data;
+            std::vector<VkDeviceSize> offsets;
+            uint32_t width = 0, height = 0;
+            buildRgbaMipChain(image.rgba.data(), uint32_t(image.width), uint32_t(image.height), settings, data, offsets, width, height);
+            tex = Texture::createWithLevels(*m_renderer, width, height, VK_FORMAT_R8G8B8A8_SRGB, data.data(), data.size(), offsets,
+                                            settings.sampler(), {}, name);
+        } else {
+            tex = loadTextureFile(*m_renderer, source, settings.srgb(), settings.mipmaps, settings.sampler());
+        }
         ++m_cookStats.texturesSource;
     }
     m_textures[key] = tex;

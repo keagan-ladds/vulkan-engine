@@ -178,7 +178,7 @@ LodModel lodModelFrom(const Model& model)
     std::erase_if(result.variants, [](const LodVariant& v) { return v.levels.empty(); });
     // What cooking generated, by variant name.
     if (model.cookedLods) {
-        result.cooked = model.cookedLods;
+        result.cooked.push_back(model.cookedLods);
         for (LodVariant& v : result.variants)
             for (const ModelVariantLods& c : *model.cookedLods)
                 if (c.variant == v.name) v.cooked = &c;
@@ -209,6 +209,17 @@ LodModel lodModelFrom(const Model& model)
 
 LodModel loadLodModel(AssetManager& assets, const std::string& paths)
 {
+    // "a.gltf | b.gltf": models one after another, each adding its variants.
+    if (paths.find('|') != std::string::npos) {
+        LodModel all;
+        for (const std::string& one : str::split(paths, '|')) {
+            LodModel part = loadLodModel(assets, one);
+            for (LodVariant& v : part.variants) all.variants.push_back(std::move(v));
+            for (auto& c : part.cooked) all.cooked.push_back(std::move(c));
+        }
+        if (all.variants.empty()) throw std::runtime_error("no model path");
+        return all;
+    }
     const std::vector<std::string> files = str::split(paths, ';');
     if (files.empty()) throw std::runtime_error("no model path");
 

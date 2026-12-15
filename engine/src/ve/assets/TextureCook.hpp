@@ -10,6 +10,8 @@
 //   Data   -> BC4        greyscale images (viewed as R,R,R,1)
 //             BC7 linear anything else (packed ORM, masks with colour)
 //   compress = false -> RGBA8 (still with mips)
+//   alphaCoverage > 0 -> each mip level's alpha is scaled to keep the image's
+//             share of texels that pass that alpha test (cut-out foliage)
 //
 // The cooked file remembers what it was made from (key "ve.cook": cooker
 // version, the settings' cookHash, the source's size, time and content hash,
@@ -56,6 +58,19 @@ struct TextureCookResult {
 /// `cancelled` (optional) is polled between block rows.
 TextureCookResult cookTexture(const std::filesystem::path& source, const TextureSettings& settings,
                               const std::filesystem::path& output, const std::atomic<bool>* cancelled = nullptr);
+
+/// The mip chain the cooker makes of an 8-bit RGBA image, uncompressed: for a
+/// texture loaded from its source file when GPU-made mips won't do (the
+/// settings ask for alphaCoverage) and no cooked copy exists yet. The image is
+/// reduced to settings.maxSize first; colour is averaged in linear light,
+/// normals are renormalized, alpha coverage is kept. Pure CPU.
+/// @param rgba width * height * 4 bytes, rows top to bottom.
+/// @param out Receives every level as RGBA8, level 0 first, one after another.
+/// @param levelOffsets Receives each level's byte offset in `out` (one entry without settings.mipmaps).
+/// @param outWidth Receives level 0's width in pixels (after maxSize).
+/// @param outHeight Receives level 0's height in pixels.
+void buildRgbaMipChain(const uint8_t* rgba, uint32_t width, uint32_t height, const TextureSettings& settings, std::vector<uint8_t>& out,
+                       std::vector<VkDeviceSize>& levelOffsets, uint32_t& outWidth, uint32_t& outHeight);
 
 //// Block-compresses one RGBA8 image level into `format` (BC4 / BC5 / BC7,
 /// sRGB or not; an uncompressed format is copied), appending to `out`. For

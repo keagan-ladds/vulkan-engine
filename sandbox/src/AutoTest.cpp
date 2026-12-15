@@ -46,6 +46,7 @@
 #include <ve/scene/Scene.hpp>
 #include <ve/assets/MaterialAsset.hpp>
 #include <ve/assets/ModelData.hpp>
+#include <ve/assets/TextureCook.hpp>
 #include <ve/render/Impostor.hpp>
 #include <ve/world/Foliage.hpp>
 #include <ve/world/LodModel.hpp>
@@ -943,6 +944,60 @@ void AutoTest::update(float dt)
                     std::to_string(lods ? lods->generated.size() : 0) + (lods && !lods->generated.empty() ? " (yes)" : " NO") +
                     ", impostor from the cooked atlases: " + (impostor ? "yes" : "NO") + ", without baking: " + (noBake ? "yes" : "NO") +
                     "; models loaded: " + std::to_string(ts.modelsCooked) + " cooked, " + std::to_string(ts.modelsSource) + " parsed");
+            }
+            // Model lists (LodModel.hpp): ';' is one file per level, '|' one
+            // model per variant (a layer's stones a, b, c).
+            try {
+                const std::string file = "models/test_tree.gltf";
+                const ve::LodModel one = ve::loadLodModel(assets(), file);
+                const ve::LodModel levels = ve::loadLodModel(assets(), file + "; " + file);
+                const ve::LodModel variants = ve::loadLodModel(assets(), file + " | " + file + "; " + file);
+                const size_t n = one.variants.empty() ? 0 : one.variants[0].levels.size();
+                const bool levelsOk = n > 0 && levels.variants.size() == 1 && levels.variants[0].levels.size() == n + 1;
+                const bool variantsOk = n > 0 && variants.variants.size() == 2 && variants.variants[0].levels.size() == n &&
+                                        variants.variants[1].levels.size() == n + 1 && variants.cooked.size() == 2 &&
+                                        variants.variants[0].cooked && variants.variants[1].cooked;
+                log(std::string("model lists: 'a; a' is one variant with a level more: ") + (levelsOk ? "yes" : "NO") +
+                    ", 'a | a; a' is two variants (" + std::to_string(variants.variants.size()) + "), each with its cooked LODs: " +
+                    (variantsOk ? "yes" : "NO"));
+            } catch (const std::exception& e) {
+                log(std::string("model lists: NO (") + e.what() + ")");
+            }
+            // Cut-out textures (TextureSettings::alphaCoverage): texel-sized
+            // leaves scattered over a 128 px image, about a quarter of it
+            // opaque. Averaged, its small mip levels fall below a 0.5 alpha test
+            // nearly everywhere (the foliage would vanish in the distance); with
+            // alphaCoverage they keep about that quarter.
+            {
+                const uint32_t size = 128;
+                std::vector<uint8_t> leaves(size_t(size) * size * 4, 255);
+                for (uint32_t y = 0; y < size; ++y) {
+                    for (uint32_t x = 0; x < size; ++x) {
+                        uint32_t h = x * 374761393u + y * 668265263u;
+                        h = (h ^ (h >> 13)) * 1274126177u;
+                        leaves[(size_t(y) * size + x) * 4 + 3] = ((h ^ (h >> 16)) & 3u) == 0 ? 255 : 0;
+                    }
+                }
+                auto shareAt = [&](float coverage, uint32_t level) {
+                    ve::TextureSettings settings;
+                    settings.alphaCoverage = coverage;
+                    std::vector<uint8_t> data;
+                    std::vector<VkDeviceSize> offsets;
+                    uint32_t w = 0, h = 0;
+                    ve::buildRgbaMipChain(leaves.data(), size, size, settings, data, offsets, w, h);
+                    if (level >= offsets.size()) return -1.0f;
+                    const size_t texels = size_t(std::max(1u, w >> level)) * std::max(1u, h >> level);
+                    size_t pass = 0;
+                    for (size_t i = 0; i < texels; ++i) pass += data[size_t(offsets[level]) + i * 4 + 3] >= 128;
+                    return float(pass) / float(texels);
+                };
+                const float plain = shareAt(0.0f, 2), kept = shareAt(0.5f, 2), full = shareAt(0.5f, 0);
+                char line[200];
+                std::snprintf(line, sizeof(line),
+                              "texture alpha coverage: %.2f of the image passes a 0.5 alpha test; two mip levels down: %.2f averaged, "
+                              "%.2f with alphaCoverage: %s",
+                              full, plain, kept, std::abs(full - 0.25f) < 0.03f && plain < 0.4f * full && std::abs(kept - full) < 0.08f ? "yes" : "NO");
+                log(line);
             }
             // A live edit (like the editor's, unsaved): checked and reverted in step 1.
             ve::Json edited = *ve::DataAssets::get("materials/thatch.material");
