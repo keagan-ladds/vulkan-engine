@@ -59,6 +59,7 @@
 #include <ve/world/Terrain.hpp>
 #include <ve/world/TerrainMaps.hpp>
 #include <ve/world/Vegetation.hpp>
+#include <vfx/Atmosphere.hpp>
 #include <vfx/DayNight.hpp>
 #include <vfx/Weather.hpp>
 #include <vfx/RiverWater.hpp>
@@ -2252,6 +2253,15 @@ void AutoTest::physicsSteps(const std::function<void(const std::string&)>& log)
             break;
         }
         if (m_frames - m_stepFrame < 4) break;
+        // ...and the ground's bounce: the light from below as it is, then two frames with AtmospherePass::groundBounce 1.
+        auto* sky = r.graph().findPass<vfx::AtmospherePass>();
+        if (sky && m_groundBounce < 0.0f) {
+            m_groundLight = {r.environment().ambientGround, r.environment().groundSunFraction};
+            m_groundBounce = sky->groundBounce;
+            sky->groundBounce = 1.0f;
+            m_stepFrame = m_frames - 2;
+            break;
+        }
         ve::GameObject* o = m_lodModel.get(scene());
         const ve::AmbientProbe* probe = nullptr;
         glm::vec3 size(0.0f);
@@ -2278,6 +2288,20 @@ void AutoTest::physicsSteps(const std::function<void(const std::string&)>& log)
             ", shack_small.gltf's PROBE marker became an AmbientProbe " + yes(probe != nullptr) + ", fitted to its room and roof " + yes(fits) +
             ", sent to the shaders " + yes(r.stats().ambientProbes >= 1) + " (" + std::to_string(r.stats().ambientProbes) + ")" +
             ", sky visibility map drawn " + yes(skyMap));
+        // The sunlit part of the light from below scales with groundBounce, the sky's part does not.
+        if (sky) {
+            const auto lum = [](const glm::vec3& c) { return glm::dot(c, glm::vec3(0.2126f, 0.7152f, 0.0722f)); };
+            const float before = lum(glm::vec3(m_groundLight)), sunlit = before * m_groundLight.w;
+            const float expected = before - sunlit + sunlit * sky->groundBounce / m_groundBounce;
+            const float now = lum(env.ambientGround);
+            char text[200];
+            std::snprintf(text, sizeof text, "ambient: ground bounce %.2f -> %.2f: light from below %.3f -> %.3f (expected %.3f, sunlit share was %.2f): %s",
+                          m_groundBounce, sky->groundBounce, before, now, expected, m_groundLight.w,
+                          std::abs(now - expected) <= 0.03f * std::max(expected, 1e-3f) ? "yes" : "NO");
+            log(text);
+            sky->groundBounce = m_groundBounce;
+            m_groundBounce = -1.0f;
+        }
         if (o) o->destroy();
         m_stepFrame = m_frames;
         m_step = 87;

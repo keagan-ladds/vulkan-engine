@@ -70,6 +70,8 @@ public:
     ve::ObjectRef<> m_exclusionObject;
     ve::ObjectRef<> m_lodModel; ///< steps 83-86: a kit model placed to check its LOD chain, then one for its ambient probe
     uint32_t m_frames = 0, m_stepFrame = 0; // frames: steps that need the preview to settle
+    glm::vec4 m_groundLight{0.0f};  ///< step 86: Environment::ambientGround (rgb) and groundSunFraction (w) before the bounce is changed
+    float m_groundBounce = -1.0f;   ///< step 86: the AtmospherePass::groundBounce to put back (below 0: not changed yet)
     glm::vec3 m_site{0.0f};
     std::vector<ve::ObjectRef<>> m_built;
     bool m_buildShot = false;

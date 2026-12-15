@@ -156,6 +156,8 @@ public:
     bool depthOfField = false;  ///< vfx::DepthOfFieldPass on (auto focus)
     float aperture = 2.0f;
     float giIntensity = 1.0f;   ///< vfx::ScreenSpaceGIPass::intensity
+    float ambient = 1.0f;       ///< vfx::AtmospherePass::ambientScale: multiplier on the fill light from the sky and the ground
+    float groundBounce = 3.14159265f; ///< vfx::AtmospherePass::groundBounce: sunlight the ground bounces into the fill light (1 = physical for a sun light as bright as the sky's sun, pi = the pass's default)
 
     void apply(ve::Renderer& renderer) const; ///< Sets the passes (those that exist).
 };

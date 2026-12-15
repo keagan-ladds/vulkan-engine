@@ -273,7 +273,8 @@ void AtmospherePass::prepare(ve::FrameData& frame)
         const glm::vec3 ambSky = m_ambientSky * ambientScale + nightAmbient * night;
         // Ground bounce = sunlit ground + skylit ground. The sunlit part is
         // reported separately so shaders can remove it where the sun is hidden.
-        const glm::vec3 groundSun = groundAlbedo * m_sunRadiance * std::max(m_sunDir.y, 0.0f) * ambientScale;
+        // (A matte ground's radiance is albedo * irradiance / pi; groundBounce scales it, see the header.)
+        const glm::vec3 groundSun = groundAlbedo * m_sunRadiance * std::max(m_sunDir.y, 0.0f) * (groundBounce / kPi) * ambientScale;
         const glm::vec3 ambGround = groundSun + groundAlbedo * m_ambientSky * 0.5f * ambientScale + nightAmbient * 0.4f * night;
         auto lum = [](const glm::vec3& c) { return c.r * 0.2126f + c.g * 0.7152f + c.b * 0.0722f; };
         env.ambientSky = ambSky;
@@ -383,6 +384,7 @@ void AtmospherePass::onGui()
     ImGui::SliderFloat("Overcast", &overcast, 0.0f, 1.0f);
     ImGui::Checkbox("Drive ambient", &driveAmbient);
     ImGui::SliderFloat("Ambient scale", &ambientScale, 0.0f, 3.0f);
+    ImGui::SliderFloat("Ground bounce", &groundBounce, 0.0f, 4.0f);
     ImGui::SeparatorText("Clouds");
     ImGui::Checkbox("Enabled", &clouds);
     ImGui::SliderFloat("Coverage", &coverage, 0.0f, 1.0f);

@@ -104,6 +104,11 @@ EXPOSURE_REACH_M = 0.4
 EXPOSURE_RAYS = 12
 EXPOSURE_FACES = 700          # faces sampled per object
 HIDDEN_WEIGHT = 0.12          # islands no ray escapes from
+# Which side is out (orient): faces sampled per open piece, rays a side, and how much more the back must see.
+ORIENT_FACES = 12
+ORIENT_RAYS = 8
+ORIENT_MARGIN = 0.25
+ORIENT_PIECES = 3000          # open pieces tested per object at most (a mat of loose fibres is left as it is)
 
 # Triangles: LOD0 keeps an object as modelled unless it has more than this per square metre of
 # (visibility-weighted) surface; LOD1 / LOD2 thin the joined mesh and drop the smallest objects.
@@ -328,6 +333,80 @@ def face_exposure(obj, tree, rng):
                 free += 1
         out[f] = free / EXPOSURE_RAYS
     return out
+
+
+def orient(obj, tree):
+    """Turn the faces of ``obj`` that have their backs to the open air; returns how many were turned.
+
+    Cycles shades both sides of a face alike, so the look-dev never minded which way a poster or the
+    skin of a lathed cob faced. The engine lights the side the normal is on, culls the other of an
+    opaque surface, and the occlusion is baked on the normal's side: a sheet with its back to the room
+    came out black. An open piece (a sheet) is turned when rays from its back get further than rays
+    from its front (``tree``: the house, EXPOSURE_REACH_M); a closed one when its volume is negative,
+    unless its front is plainly the open side (the lining of a room).
+    """
+    me = obj.data
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    mw = obj.matrix_world
+    rot = mw.to_3x3().inverted_safe().transposed()
+    mirrored = mw.determinant() < 0.0
+    hemi = _hemisphere(ORIENT_RAYS)
+
+    def open_sides(piece):
+        """The share of rays that get away from the front and from the back of some of the piece's faces."""
+        free = [0, 0]
+        some = piece[::max(1, len(piece) // ORIENT_FACES)][:ORIENT_FACES]
+        for f in some:
+            c = mw @ f.calc_center_median()
+            n = (rot @ f.normal).normalized()
+            t = n.cross((0.0, 0.0, 1.0) if abs(n.z) < 0.9 else (1.0, 0.0, 0.0)).normalized()
+            b = n.cross(t)
+            for side in (0, 1):
+                sign = 1.0 - 2.0 * side
+                origin = c + n * (0.003 * sign)
+                for h in hemi:
+                    if tree.ray_cast(origin, t * float(h[0]) + b * float(h[1]) + n * (float(h[2]) * sign), EXPOSURE_REACH_M)[0] is None:
+                        free[side] += 1
+        rays = float(ORIENT_RAYS * len(some))
+        return free[0] / rays, free[1] / rays
+
+    for f in bm.faces:
+        f.tag = False
+    turn, tested = [], 0
+    for seed in bm.faces:
+        if seed.tag:
+            continue
+        piece, i, is_open = [seed], 0, False
+        seed.tag = True
+        while i < len(piece):
+            for e in piece[i].edges:
+                faces = e.link_faces
+                if len(faces) != 2:
+                    is_open = True
+                for g in faces:
+                    if not g.tag:
+                        g.tag = True
+                        piece.append(g)
+            i += 1
+        if is_open:
+            if tested < ORIENT_PIECES:
+                tested += 1
+                front, back = open_sides(piece)
+                if back - front > ORIENT_MARGIN:
+                    turn += piece
+        else:
+            volume = sum(f.calc_center_median().dot(f.normal) * f.calc_area() for f in piece)       # (3 x, by the divergence theorem)
+            if (volume < 0.0) != mirrored:
+                front, back = open_sides(piece)
+                if front - back <= ORIENT_MARGIN:
+                    turn += piece
+    if turn:
+        bmesh.ops.reverse_faces(bm, faces=turn)
+        bm.to_mesh(me)
+        me.update()
+    bm.free()
+    return len(turn)
 
 
 def uv_islands(me, uv):
@@ -995,6 +1074,10 @@ def export_part(part, scale=1.0, threads=4, preview=None):
 
     tree = occluder_tree([o for objs in house.values() for o in objs] + [ground])
     log("occluders ready")
+    turned = {o.name: n for o in objects for n in [orient(o, tree)] if n}
+    if turned:
+        log("faced %d faces of %d objects outwards: %s" % (sum(turned.values()), len(turned), ", ".join(
+            "%s %d" % (k.replace("hs_", ""), v) for k, v in sorted(turned.items(), key=lambda kv: -kv[1])[:12])))
     for o in objects:
         unwrap(o, part, tree, rng)
     del tree
@@ -1175,10 +1258,15 @@ def export_hills(threads=4):
     bmesh.ops.delete(bm, geom=[bm.verts[i] for i in drop.tolist()], context="VERTS")
     for v in bm.verts:
         v.co.z -= HILLS_SINK_M
+    bm.normal_update()
+    down = [f for f in bm.faces if f.normal.z < 0.0]             # the engine lights the side a face looks to: all look up
+    if down:
+        bmesh.ops.reverse_faces(bm, faces=down)
     bm.to_mesh(me)
     bm.free()
     me.update()
-    log("kept %d triangles between %.0f m and %.0f m behind the crest" % (triangle_count(me), HILLS_NEAR_M, HILLS_BEHIND_CREST_M))
+    log("kept %d triangles between %.0f m and %.0f m behind the crest, %d of their faces turned to look up"
+        % (triangle_count(me), HILLS_NEAR_M, HILLS_BEHIND_CREST_M, len(down)))
 
     # --- colour, roughness and normal of the look-dev material; occlusion at half size
     mats = [s.material for s in hills.material_slots if s.material]

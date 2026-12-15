@@ -78,6 +78,11 @@ public:
     /// and the environment map is withdrawn, so the game's own colours apply.
     bool driveAmbient = true;
     float ambientScale = 1.0f;    ///< Multiplier on the ambient derived from the sky.
+    /// How much of the sunlight on the ground comes back as fill light (on walls, under roofs): a
+    /// multiplier on what a matte ground of `groundAlbedo` reflects of a sun of `sunIlluminance`.
+    /// 1 = that reflection, right for a sun light as bright as the sky's sun (a DirectionalLight of
+    /// intensity `sunIlluminance`); the default, pi, is the brighter fill the engine has always had.
+    float groundBounce = 3.14159265f;
     glm::vec3 nightAmbient{0.010f, 0.014f, 0.028f}; ///< Minimum ambient at night (linear RGB, moonlit sky).
 
     // --- Clouds ----------------------------------------------------------------

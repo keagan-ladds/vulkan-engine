@@ -130,6 +130,15 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **`AtmospherePass::groundBounce`: how much sunlight the ground bounces into
+  the fill light.** The default (pi) is what the engine always did; 1 is what
+  a matte ground reflects of a sun as bright as `sunIlluminance`. Together
+  with a sun light of that intensity (`DayNightCycle::sunIntensity` 9) it
+  gives the outdoor balance of sunlit sides against shade, about three times
+  the contrast of the defaults. The sandbox's `SceneLook` gains `groundBounce`
+  and `ambient` (`AtmospherePass::ambientScale`) to set it per scene; scenes
+  without the fields look as before. `SAVANNA_AUTOTEST` checks that the light
+  from below follows the setting.
 - **Sky visibility: ambient light blocked by what is overhead**, without ray
   tracing. The shadow pass draws one more depth map, looking straight down
   around the camera, and the sky's ambient light and reflection are dimmed
@@ -193,6 +202,14 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   module per part, a scene assembler). The docs show it frame by frame from
   grey blockout to final, and the finished scene from six more cameras. It is
   not loaded by the engine or the sandbox.
+- **Tools: the homestead as game assets, in progress**
+  (docs/16-homestead-in-engine.md): `tools/blender/homestead/game_export.py`
+  bakes the look-dev house part by part into models with three levels of
+  detail, texture atlases and collision meshes; `game_ground.py` fetches the
+  yard's dust scan; `game_scene.py` writes `scenes/homestead_hero.json` with
+  the look-dev's yard, sun and cameras. The baked assets are not committed
+  yet. The sandbox reads `SAVANNA_FOV` (vertical field of view in degrees) to
+  match a look-dev camera.
 - **Sandbox: two hero buildings in the outpost kit**, modelled part by part
   (`trading_store`, `garage` in `tools/blender/outpost_kit/make_kit.py`): masonry
   painted in bands, flaking joinery, a veranda on posts, a roller door, fitted

@@ -1390,6 +1390,14 @@ Optional add-ons built only on public engine APIs:
   along the normal's horizontal part. Objects therefore stop glowing orange
   once the sun is behind terrain, huts or trees, while props shorter than
   ~1.5 m don't print their outline onto nearby walls (`SAVANNA_BOUNCETEST=1`).
+  How bright that fill light is against the sun is a matter of three numbers:
+  the sky and the ground's bounce are scaled by `sunIlluminance` (9), the sun
+  light by its own intensity (`DayNightCycle::sunIntensity`, 3.2), and the
+  bounce by `groundBounce` (pi). With the defaults the shade is about three
+  times as bright against the sunlit side as it is outdoors (a soft, airy
+  look); a sun light of intensity `sunIlluminance` with `groundBounce` 1 is
+  the physical balance, with hard-lit sides and deep shade (the baked
+  homestead scene uses it: [16-homestead-in-engine.md](16-homestead-in-engine.md)).
   A shut-in surface (`VeSurface::ao` below ~0.7-0.95: baked occlusion indoors,
   a deep crevice of an occlusion map) gets none of that share: indoors the
   point 1.5 m up can be above the roof, in the sun.

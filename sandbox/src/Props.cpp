@@ -123,6 +123,9 @@ VE_REGISTER_TYPE(SceneLook, "SceneLook")
     t.field("depthOfField", &SceneLook::depthOfField);
     t.field("aperture", &SceneLook::aperture).range(0.0f, 16.0f).speed(0.02f);
     t.field("giIntensity", &SceneLook::giIntensity).range(0.0f, 4.0f).speed(0.01f);
+    t.field("ambient", &SceneLook::ambient).range(0.0f, 3.0f).speed(0.01f);
+    t.field("groundBounce", &SceneLook::groundBounce).range(0.0f, 4.0f).speed(0.01f)
+        .tooltip("sunlight the ground bounces into the fill light: 1 = physical with a sun light as bright as the sky's, 3.14 = the default");
 }
 
 void SceneLook::apply(ve::Renderer& renderer) const
@@ -139,6 +142,8 @@ void SceneLook::apply(ve::Renderer& renderer) const
         sky->clouds = clouds;
         if (cloudScale > 0.0f) sky->baseScale = cloudScale;
         if (cloudDetail >= 0.0f) sky->detailStrength = cloudDetail;
+        sky->ambientScale = ambient;
+        sky->groundBounce = groundBounce;
     }
     if (auto* b = g.findPass<vfx::BloomPass>()) b->intensity = bloom;
     if (auto* grade = g.findPass<vfx::ColorGradingPass>()) {
