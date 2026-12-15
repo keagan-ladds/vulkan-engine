@@ -68,7 +68,7 @@ All of these run with Vulkan validation on in Debug builds. Any
 | Smoke test (pickup, weather, exits by itself) | `cd build/bin && SAVANNA_AUTOTEST=1 ./savanna` → `[autotest]` lines, exit code 0 |
 | Multiplayer (host + client processes) | `tools/nettest.sh build-release/bin /tmp/net` → `[nettest host]` / `[nettest client]` lines (building, avatars, player ids, per-player saves, replies, `From`, bodies that follow, NetworkAnimator, foliage save state, interest, lag compensation, request budget, bandwidth, kick), exit 0; screenshots `net-host.png`, `net-client.png`. Also with `NETTEST_SIM="latency=80,jitter=20,loss=0.05"` (bad network) and `NETTEST_SERVER=1` (host as dedicated server) |
 | Title screen | `VE_HEADLESS=1 SAVANNA_MENU=1 VE_CAPTURE=title.png VE_CAPTURE_FRAME=60 VE_BENCH=4,62 ./savanna` |
-| Specific view | `SAVANNA_TIME=21.3 SAVANNA_WEATHER=3 SAVANNA_POSE=36,4,22,60,-8 SAVANNA_DEBUG=1 ./savanna` |
+| Specific view | `SAVANNA_TIME=21.3 SAVANNA_WEATHER=3 SAVANNA_POSE=36,4,22,60,-8 SAVANNA_DEBUG=1 ./savanna` (the pose is the player's feet, eyes 1.7 m above; `SAVANNA_FOV=23` sets the lens: vertical degrees, 23 = 50 mm on a 16:9 frame) |
 | Performance | `SAVANNA_DEBUG=1` → F1 overlay shows FPS, total GPU ms and **per-pass GPU ms** |
 | Release package | `build/bin/vecook --package <dir>` (`--loose` for folders); run the packaged game from `<dir>` to check nothing reads sources |
 | Cooked assets | `build/bin/vecook --check` (exit 1 if anything is stale), `build/bin/vecook` cooks (textures, sounds, models, prefab icons: `build/bin/savanna --cook` also cooks icons of game-type prefabs; on a Linux server with LODs / impostors / icons: `xvfb-run -a`); `VE_COOK=0` / `read` / `sync` pick source images, cooked only, or cook-before-load |

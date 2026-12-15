@@ -1352,7 +1352,8 @@ next to the executable.
 Games hide their HUD while `vfx::PhotoMode::anyActive()`; captures never
 include UI. Scripted shots: `enter()`, `setView(pos, yaw, pitch)`,
 `takePhoto()`, wait for `lastPhoto()`. In the sandbox,
-`SAVANNA_PHOTO=64,1,4` does this headless (samples, resolution, DOF aperture).
+`SAVANNA_PHOTO=64,1,4` does this headless (samples, resolution, DOF aperture):
+the camp, or with `SAVANNA_POSE` (and `SAVANNA_FOV`) that view.
 
 ### Shadows configuration
 

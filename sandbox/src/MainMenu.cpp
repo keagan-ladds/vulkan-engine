@@ -583,7 +583,8 @@ void MainMenu::applySettings()
     }
     if (Player* player = localPlayer(scene())) {
         player->mouseSensitivity = glm::mix(0.0008f, 0.0043f, m_settings.mouse);
-        if (ve::Camera* cam = player->camera()) cam->fovDegrees = glm::mix(55.0f, 95.0f, m_settings.fov);
+        // SAVANNA_FOV=<vertical degrees>: a lens for screenshots (23 = a 50 mm lens on a 16:9 frame) instead of the setting.
+        if (ve::Camera* cam = player->camera()) cam->fovDegrees = ve::env::number("SAVANNA_FOV", glm::mix(55.0f, 95.0f, m_settings.fov));
     }
     if (Hud* hud = findCached(scene(), m_hud)) hud->setShowHelp(m_settings.help);
 }

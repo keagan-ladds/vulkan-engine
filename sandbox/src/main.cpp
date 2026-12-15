@@ -186,7 +186,8 @@ private:
 
 // SAVANNA_PHOTO test hook: enters photo mode after the world settled, takes a
 // 1-sample normal-quality reference shot and then the real one (same frozen
-// view), then quits.
+// view), then quits. The view is the camp's, or with SAVANNA_POSE the
+// player's (and its SAVANNA_FOV lens).
 class PhotoShot : public ve::GameObject {
 public:
     PhotoShot(vfx::PhotoMode& pm, int samples, int resolution, float aperture)
@@ -199,10 +200,12 @@ public:
         m_t += time().unscaledDeltaTime;
         if (m_state == 0 && m_t > 4.0f) {
             m_pm.enter();
-            // A fixed view of the camp (the headless player's view isn't stable).
-            const glm::vec3 eye(layout::kCamp.x - 8.0f, 4.8f, layout::kCamp.y + 12.0f);
-            const glm::vec3 d = glm::vec3(layout::kCamp.x, 3.6f, layout::kCamp.y) - eye;
-            m_pm.setView(eye, glm::degrees(ve::math::yawOf(d)), glm::degrees(ve::math::pitchOf(d)));
+            if (!ve::env::get("SAVANNA_POSE")) {
+                // A fixed view of the camp (the headless player's view isn't stable).
+                const glm::vec3 eye(layout::kCamp.x - 8.0f, 4.8f, layout::kCamp.y + 12.0f);
+                const glm::vec3 d = glm::vec3(layout::kCamp.x, 3.6f, layout::kCamp.y) - eye;
+                m_pm.setView(eye, glm::degrees(ve::math::yawOf(d)), glm::degrees(ve::math::pitchOf(d)));
+            }
             if (m_aperture > 0.0f)
                 if (auto* dof = renderer().graph().findPass<vfx::DepthOfFieldPass>()) {
                     dof->enabled = true;
@@ -694,7 +697,7 @@ void setUpLevel(ve::Engine& engine, const std::vector<ve::GameObject*>& level)
         if (const int step = ve::env::integer("SAVANNA_AUTOTEST", 1); step > 1) AutoTest::startAt(step);
         scene.spawn<AutoTest>(terrain);
     }
-    // SAVANNA_PHOTO=<samples>[,<resolution 0..4>[,<dof aperture>]]: take a photo-mode shot of the start view and quit.
+    // SAVANNA_PHOTO=<samples>[,<resolution 0..4>[,<dof aperture>]]: take a photo-mode shot of the camp (with SAVANNA_POSE: of that view) and quit.
     if (const auto p = ve::env::get("SAVANNA_PHOTO")) {
         int samples = 32, res = 0;
         float aperture = 0.0f;
