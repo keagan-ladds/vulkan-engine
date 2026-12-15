@@ -270,6 +270,9 @@ million grass blades), scaling up on discrete GPUs.
 - [x] `vfx::ScreenSpaceGIPass`: half-res 1-bounce diffuse GI + AO, Bayer-rotated rays + 4×4 box upsample
 - [x] `vfx::ScreenSpaceReflectionsPass`: half-res view-space march + binary refine, Fresnel/roughness/edge fades
 - [x] `vfx::DepthOfFieldPass`: thin-lens CoC, auto focus, half-res golden-angle gather with background clamping
+- [x] `vfx::ContactShadowsPass`: the sun's small shadows from the depth buffer (pebbles, grass tufts, posts at the ground); full-res, 16 jittered steps, applied to the lit image by the sun's share of the lighting; also adds grass shadows under ray tracing. Savanna: on (`SAVANNA_CONTACT_SHADOWS=0` disables; `SceneLook.contactShadows`)
+- [x] Ground without ray tracing: `TerrainMaterial::microShadow` (a layer's AO map also shadows a low sun: `veMicroShadow`, no extra fetch), and the parallax range follows the lens (18 m at 60° or wider, 51 m at 23°)
+- [x] `RendererSettings::softwareAnisotropy`: on a CPU device `veSampleGrad` filters anisotropically itself (lavapipe doesn't for explicit gradients), so headless captures show ground and painted walls as sharp as a GPU does (`VE_SOFTWARE_ANISOTROPY=0` disables)
 - [x] Savanna: SSGI + SSR on (`SAVANNA_SSFX=0` disables), DOF off (`SAVANNA_DOF=1` enables; on/off switches read through `ve::env::flag`, so `0` / `false` / `off` mean off); all toggle in F1
 - **Result:** SSGI about 1.3 ms, SSR about 0.3 ms, DOF about 1.2 ms (1600×900, Iris Xe); validation clean
 - [x] Follow-up: temporal accumulation for SSGI + SSR (`vfx::TemporalAccumulator`), exact 4×4 depth-aware SSGI upsample (fixed dot patterns around small bright lights)
@@ -458,7 +461,7 @@ Ordered roughly by how much they'll bite while building a game.
 - [x] Procedural fire (effects: `vfx::Fire` + `FirePass`; noise flames, coal bed, flicker for lights). Savanna: campfire and torches use it
 - [x] Heat haze above fires (`Fire::haze`: copy of the screen around the fires, noise offsets, depth-aware)
 - [x] Hardware ray tracing (ray queries, GPUs that have it): per-mesh BLASes (compacted, evicted when unused; skinned meshes refitted), TLAS per frame with instance groups expanded on the GPU, ray-traced sun shadows (fog shafts, water glints included), soft point / spot light shadows (`sourceRadius`, no cube-map limit), ray-traced GI + AO and reflections in the SSGI / SSR passes, water reflecting the scene; GPU time within ~0.4 ms of the rasterised path on an RTX 5070 Ti Laptop
-- Later (ray tracing): DLSS Ray Reconstruction as the denoiser, translucent shadows (leaves), grass in the ray tracing scene / contact shadows, per-instance ray tracing opt-out
+- Later (ray tracing): DLSS Ray Reconstruction as the denoiser, translucent shadows (leaves), grass in the ray tracing scene, per-instance ray tracing opt-out
 
 ### F4 — Building & gameplay systems
 Engine provides mechanisms, the game (Savanna here) the rules and content.

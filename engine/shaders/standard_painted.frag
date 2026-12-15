@@ -150,6 +150,7 @@ void main()
     s.metallic = metallic;
     s.ao = m.textures[4] != VE_INVALID ? veSample(m.textures[4], uv).r : 1.0;
     s.ao *= clamp(inColor.a, 0.0, 1.0); // baked per vertex (see above)
+    s.microShadow = 0.0;
     s.emissive = m.params[2].rgb * m.params[2].w * veSampleOr(m.textures[3], uv, vec4(1.0)).rgb;
 
     // ---- Vertex paint ------------------------------------------------------------

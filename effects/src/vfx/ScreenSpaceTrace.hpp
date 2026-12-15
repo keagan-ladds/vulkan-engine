@@ -51,6 +51,7 @@ protected:
         std::string apply;  ///< Fragment shader that applies the result to SceneColor.
         ve::BlendMode applyBlend;  ///< How the apply pass blends.
         std::string rayTrace;    ///< Ray-traced trace shader (same push constants, inputs and output); empty = none.
+        bool lit = false;        ///< The trace shaders evaluate lighting (ve_lighting.glsl), so the pass reads the shadow maps.
     };
     /// @param resolutionScale trace resolution relative to the screen (0.5 = half).
     ScreenSpaceTracePass(std::string name, int order, float resolutionScale, Shaders shaders);

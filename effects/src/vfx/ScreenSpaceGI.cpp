@@ -23,7 +23,7 @@ struct ApplyPush {
 ScreenSpaceGIPass::ScreenSpaceGIPass(float resolutionScale)
     // Depth-aware 4x4 upsample; blend: dst = src.rgb + dst * src.a.
     : ScreenSpaceTracePass("Screen-space GI", 0, resolutionScale,
-                           {"SSGI", "ssgi.frag", "ssgi_apply.frag", ve::BlendMode::InscatterTransmittance, "rt_gi.frag"})
+                           {"SSGI", "ssgi.frag", "ssgi_apply.frag", ve::BlendMode::InscatterTransmittance, "rt_gi.frag", true})
 {
 }
 

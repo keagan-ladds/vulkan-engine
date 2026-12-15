@@ -45,6 +45,19 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   rebuilds Z and gives the same result for uncooked maps.
 
 ### Changed
+- **`VeSurface` (ve_lighting.glsl) has a new member, `microShadow`.** Shaders
+  that start from `veDefaultSurface()` need no change. A shader that declares
+  a `VeSurface` and fills it member by member should add
+  `s.microShadow = 0.0;` (0 = the lighting as before).
+- **The terrain's parallax relief reaches further through a long lens.** It
+  used to fade out between 10 and 18 m whatever the field of view, so ground
+  seen through a scope or a telephoto camera was flat however large it was on
+  screen. The distances now grow with the magnification past a 60 degree
+  field of view (51 m at 23 degrees); at 60 degrees or wider nothing changes.
+- **The sandbox draws the sun's contact shadows** (`vfx::ContactShadowsPass`,
+  see Added) in every scene: grass, stones and posts are darker where they
+  meet the ground. `SAVANNA_CONTACT_SHADOWS=0` or a scene's
+  `SceneLook.contactShadows` 0 gives the old picture.
 - **Roads that follow the ground read it after water carving**, so a road
   across a river dips into the riverbed (a ford). Scenes without rivers or
   lakes are unchanged.
@@ -134,6 +147,59 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **The sun's small shadows without ray tracing: `vfx::ContactShadowsPass`.**
+  The cascades skip casters smaller than two shadow texels and their bias
+  leaves a lit gap wherever something stands on the ground, so pebbles,
+  grass tufts and posts looked pasted on. The pass marches each sunlit
+  pixel a short way (`length`, 0.35 m) towards the sun through the depth
+  buffer and takes the sun's share out of the lit image where something is in
+  the way. Opt-in: `renderer.graph().addPass<vfx::ContactShadowsPass>()`
+  (`strength`, `length`, `thickness`, `fadeStart` / `fadeEnd`, `steps`).
+  It only sees what is on screen, and it leaves alone what the cascades or
+  ray-traced shadows already shade (with ray tracing it adds grass, which
+  rays can't see). Not yet measured on a GPU: one full-resolution pass, up
+  to 16 depth lookups per sunlit pixel within 70 m. `SAVANNA_AUTOTEST`
+  compares a frame with the pass against one without.
+- **`vfx::Weather::setWetness(wetness)`**: sets how wet surfaces are at once
+  (they dry over minutes on their own). For a level that starts after rain,
+  or a test that needs dry ground now.
+- **`SAVANNA_AUTOTEST_KEEP=<folder>`** keeps the frames the autotest's
+  picture checks compare (`check<n>_a.png`, `_b.png` with the setting
+  changed, `_c.png`). Those checks now set their own conditions (clear, dry
+  weather, a low sun, the view from the level's player start) and put the
+  earlier ones back: a full run reaches them in rain at noon.
+- **`veOpenAbove(p, known)`** in `ve_lighting.glsl`: whether nothing is
+  straight above a point (1) or a roof, a ledge or a canopy is (0), from the
+  top-down depth map the sky visibility draws around the camera. `known`
+  returns 0 where there is no map (off, or beyond
+  `RendererSettings::skyVisibilityRange`); the answer is then 1.
+- **A pixel's albedo for passes that have none to read:
+  `veLitReflectance(position, normal, roughness, lit)`** in
+  `ve_lighting.glsl`. The forward renderer keeps no albedo buffer; this gives
+  it back from the pixel's lit colour (that colour over a white surface's in
+  the same light, 0..1 per channel). For a pass that reads the shadow maps
+  (`FullscreenPass`: `samplesShadows`; a `vfx::ScreenSpaceTracePass`:
+  `Shaders::lit`).
+- **Ground that shades its own pits: `TerrainMaterial::microShadow`**
+  (`"microShadow"` in a layer's material, 0..1, default 0). The layer's AO
+  map then shadows the sun and the lamps as well as ambient light: under a
+  low sun the gaps between stones go dark, at noon nothing changes
+  (`veMicroShadow` in `ve_lighting.glsl`; no extra texture fetch). It needs
+  an AO map that is bright on open ground and dark only in the texture's own
+  pits. `Terrain::refreshMaterials()` shows changed layer settings at once,
+  without the rebuild `update()` would start. `SAVANNA_AUTOTEST` checks that
+  the setting is saved and loaded and that it darkens the sunlit ground.
+- **Headless captures show textures as sharp as a GPU does:
+  `RendererSettings::softwareAnisotropy`** (default on; env
+  `VE_SOFTWARE_ANISOTROPY=0`). Lavapipe ignores a sampler's anisotropy for
+  lookups with explicit gradients, which is how terrain layers, painted
+  materials, decals and impostors are sampled: seen at a low angle they came
+  out up to three mip levels blurred, and ground that is gravel on a
+  graphics card was smooth sand in a screenshot. On a CPU device
+  (`DeviceFeatures::softwareRasterizer`) `veSampleGrad` now takes up to 8
+  taps along the longer gradient itself. GPUs are not affected.
+  `SAVANNA_AUTOTEST` compares the two (on lavapipe: 1.15 times the fine
+  detail at the same brightness).
 - **Cut-out textures keep their density in the distance:
   `"alphaCoverage"` in a `<image>.texture` file.** Leaves and grass blades
   thinner than a texel average away in the smaller mip levels, so foliage
@@ -756,6 +822,36 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   `TerrainBiome`, `TerrainMaterial`.
 
 ### Fixed
+- **The sunlit ground's bounce reaches occluded surfaces out in the open.**
+  The ambient light gave a surface none of that bounce once its occlusion
+  (`VeSurface::ao`: an occlusion map, vertex alpha) fell below 0.7, and only
+  part of it below 0.95. That guard is for interiors (it stops a bright band
+  under every ceiling), but it also caught every ribbed drum, pitted rock or
+  prop standing next to another: their shaded sides had the sky's light alone
+  and came out dark and cold beside sunlit ground. It now applies only where
+  something is overhead, read off the top-down depth map of the sky
+  visibility (`veOpenAbove`, see Added); elsewhere occlusion dims the bounce
+  as it dims the rest of the ambient light. With
+  `RendererSettings::skyVisibility` off nothing changes. What changes in a
+  scene: outdoors, things with an occlusion map are brighter and warmer on
+  their shaded sides, more so with a strong `AtmospherePass::groundBounce`.
+  Cost: one more shadow-map lookup per lit pixel. `SAVANNA_AUTOTEST` lights
+  two half-occluded cubes by the bounce alone, one in the open and one under
+  a slab.
+- **Screen-space GI no longer makes dark things glow in the colour of the
+  ground.** `vfx::ScreenSpaceGIPass` had no albedo to go by (the thin G-buffer
+  holds none), so it lit every surface as one 60 % bright, in the pixel's own
+  hue. A rusty drum, a dark stone or wet wood beside sunlit ground took five
+  to nine times the bounce it should and turned the ground's colour (orange,
+  on red earth). The pass now reads the albedo off the pixel itself: its lit
+  colour over what a white surface there would show (`veLitReflectance`, see
+  Added). The same in the ray-traced version (`rt_gi.frag`; compiled, not
+  seen on a GPU yet). What changes in a scene: dark surfaces near bright
+  ones are darker and keep their own colour, white ones take a third more
+  bounce than before; `intensity` means what it did. Cost: one lighting
+  evaluation per traced pixel that got any bounce (the trace runs at half
+  size). `SAVANNA_AUTOTEST` puts a dark and a white cube on a glowing panel
+  and checks that the bounce adds the same share of light to both.
 - **Grass clumps no longer stand in rows.** A grass layer places its clumps on
   an R2 sequence, which is a lattice: dense blades hid it, but tufts standing
   half a metre and more apart (a `GrassLayer` with a `mesh`, or any layer

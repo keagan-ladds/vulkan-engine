@@ -454,6 +454,7 @@ void Device::createLogicalDevice(const OptionalExtensions& optional)
 
     // Optional features: use them if present.
     m_features.samplerAnisotropy = supported.core.features.samplerAnisotropy;
+    m_features.softwareRasterizer = m_properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU;
     m_features.maxAnisotropy = m_features.samplerAnisotropy ? m_properties.limits.maxSamplerAnisotropy : 1.0f;
     m_features.depthClamp = supported.core.features.depthClamp;
     m_features.fillModeNonSolid = supported.core.features.fillModeNonSolid;

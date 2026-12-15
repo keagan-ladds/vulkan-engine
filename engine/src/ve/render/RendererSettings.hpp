@@ -126,6 +126,16 @@ struct RendererSettings {
     /// Record heavy passes (shadow views) on worker threads into secondary
     /// command buffers when there's enough to draw (env VE_PARALLEL_RECORDING=0: off).
     bool parallelRecording = true;
+    // --- Texture filtering ---
+    /// On a software rasteriser (DeviceFeatures::softwareRasterizer), filter
+    /// lookups with explicit gradients (veSampleGrad: terrain layers, painted
+    /// materials, decals, impostors) anisotropically in the shader, up to 8
+    /// taps along the longer gradient. Lavapipe ignores the sampler's
+    /// anisotropy for those lookups, which blurs ground and walls seen at a
+    /// low angle by up to three mip levels; with this a headless capture shows
+    /// the sharpness a GPU's sampler gives. No effect (and no cost) on a GPU.
+    /// Env: VE_SOFTWARE_ANISOTROPY=0 turns it off.
+    bool softwareAnisotropy = true;
     // --- Anti-aliasing ---
     /// Temporal AA: the camera jitters by a sub-pixel offset every frame and
     /// TemporalAAPass blends each frame into a reprojected history. Smooths

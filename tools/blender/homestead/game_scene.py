@@ -66,15 +66,19 @@ PLAIN_TINT = (1.3, 0.85, 0.6)
 # game_ground.py makes the maps (ground.json has a composed soil's relief).
 # (name, texture set, tint, metres per repeat, relief in metres, its mean colour)
 SOIL = (
-    ("Yard", "textures/homestead/yard_soil", (1.12, 0.98, 0.73), 6.0, 0.028, (0.50, 0.33, 0.20)),   # red earth and stony ground
-    ("Dust", "textures/homestead/yard_dust", (1.04, 0.74, 0.43), 2.53, 0.03, (0.59, 0.42, 0.28)),   # loose, swept dust
+    ("Yard", "textures/homestead/yard_soil", (1.82, 1.27, 0.59), 6.0, 0.028, (0.81, 0.43, 0.16)),   # red earth and stony ground
+    ("Dust", "textures/homestead/yard_dust", (1.68, 0.96, 0.35), 2.53, 0.03, (0.95, 0.54, 0.23)),   # loose, swept dust
 )
 PATH_SOIL = "Dust"              # what the paths are trodden into: paler than the earth round them
+# How far a soil's occlusion map also shadows the sun (TerrainMaterial::microShadow): the look-dev's ground is
+# displaced, and under its low sun every pit between the stones is dark.
+SOIL_MICRO_SHADOW = 0.6
 # Where the dust lies: the layout's swept apron (6 m out from the front of the deck, from 3 m east of it to x = 5, and the
-# strip along its east side) and the swept back yard, as discs (layout x, y, radius, fade, strength; environment.py
-# lays it at 0.85 of full and lets the earth's stones stand through).
-DUST = ((-6.5, -7.1, 2.6, 2.0, 0.8), (-3.0, -7.1, 2.6, 2.0, 0.8), (0.5, -7.1, 2.6, 2.0, 0.8), (3.6, -7.1, 2.6, 2.0, 0.8),
-        (-6.6, -2.6, 1.4, 1.2, 0.7), (-6.6, 0.6, 1.4, 1.2, 0.7), (1.0, 5.2, 2.2, 1.2, 0.6))
+# strip along its east side) and the swept back yard, as discs (layout x, y, radius, fade, strength). environment.py
+# lays the apron's dust in patches, 0.3 of full on average and never over 0.7, and lets the earth's stones stand
+# through; a disc has no patches, so it carries the average.
+DUST = ((-6.5, -7.1, 2.6, 2.0, 0.35), (-3.0, -7.1, 2.6, 2.0, 0.35), (0.5, -7.1, 2.6, 2.0, 0.35), (3.6, -7.1, 2.6, 2.0, 0.35),
+        (-6.6, -2.6, 1.4, 1.2, 0.3), (-6.6, 0.6, 1.4, 1.2, 0.3), (1.0, 5.2, 2.2, 1.2, 0.6))
 PATH_WIDTH_M = 1.2              # the layout's 0.5 m paths, as wide and as soft as the terrain's 1 m cells can show
 PATH_FADE_M = 1.4
 PATH_STRENGTH = 0.5
@@ -180,7 +184,8 @@ def soil_biome(name, textures, tint, metres, relief, colour, measured=None):
     relief = entry.get("relief", relief)
     return {"name": name, "color": list(colour), "color2": list(colour), "coverage": 0.0,
             "material": dict({k: "%s_%s.jpg" % (textures, k) for k in ("albedo", "normal", "roughness", "ao", "height")},
-                             heightScale=relief, size=metres, tint=list(tint), normalStrength=1.0, biomeColor=0.0)}
+                             heightScale=relief, size=metres, tint=list(tint), normalStrength=1.0, biomeColor=0.0,
+                             microShadow=SOIL_MICRO_SHADOW)}
 
 
 def stamp(name, x, y, **fields):

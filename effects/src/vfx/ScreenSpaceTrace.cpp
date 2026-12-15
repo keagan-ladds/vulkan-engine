@@ -35,6 +35,10 @@ void ScreenSpaceTracePass::declare(ve::PassBuilder& b)
     b.use(r.sceneDepth(), ve::Access::Sampled);
     b.use(r.sceneNormal(), ve::Access::Sampled);
     b.use(r.sceneColor(), ve::Access::Sampled); // becomes a colour attachment for the apply
+    if (m_shaders.lit) {
+        b.use(r.dirShadowMap(), ve::Access::Sampled);
+        b.use(r.pointShadowMap(), ve::Access::Sampled);
+    }
     b.use(m_buffer, ve::Access::ColorAttachment);
     temporal.declare(b);
 }

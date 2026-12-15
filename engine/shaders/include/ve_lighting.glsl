@@ -1,7 +1,7 @@
 // =============================================================================
 // ve_lighting.glsl - PBR lighting + shadow sampling for material shaders.
 //
-//   VeSurface s;  s.position = ...; s.normal = ...; s.albedo = ...; ...
+//   VeSurface s = veDefaultSurface(position, normal, albedo);  s.roughness = ...; ...
 //   vec3 color = veEvaluateLighting(s);
 //
 // Lighting model: Cook-Torrance GGX specular + Lambert diffuse for every
@@ -23,6 +23,10 @@ struct VeSurface {
     float roughness;
     float metallic;
     float ao;
+    // How shut in the point is for direct light too (veMicroShadow): the pits
+    // of a ground texture under a low sun. 0 = not at all (the default);
+    // usually (1 - ao) times a material's strength setting.
+    float microShadow;
     vec3 emissive;  // linear, already multiplied by intensity
 };
 
@@ -35,8 +39,22 @@ VeSurface veDefaultSurface(vec3 position, vec3 normal, vec3 albedo)
     s.roughness = 0.8;
     s.metallic = 0.0;
     s.ao = 1.0;
+    s.microShadow = 0.0;
     s.emissive = vec3(0.0);
     return s;
+}
+
+// Small shadows out of an occlusion map ("micro-shadowing": Chan 2018, in the
+// form Filament uses). `shut` (VeSurface::microShadow: 1 - occlusion) is read
+// as the cone of sky a point down in a pit still sees; a light lower than the
+// cone's rim is hidden, one well inside it shines in unhindered. `ndl`: the
+// cosine between the surface normal and the light. Returns the share of the
+// light that arrives (1 for shut = 0).
+float veMicroShadow(float shut, float ndl)
+{
+    if (shut <= 0.001) return 1.0; // (also what rounding leaves of a blend of layers without any)
+    float lit = clamp(ndl * inversesqrt(shut), 0.0, 1.0);
+    return lit * lit;
 }
 
 // ---- Shadows -------------------------------------------------------------------
@@ -270,14 +288,39 @@ float veGroundBounceVisibility(VeSurface s)
     return sum * 0.25;
 }
 
+// Whether nothing is straight above `p` (1) or a roof, a ledge or a canopy
+// is (0), from the top-down depth map around the camera (the one
+// veSkyVisibility reads, RendererSettings::skyVisibility). `known` returns how
+// far inside that map `p` lies: 0 where there is no map (off, or beyond its
+// range), and the answer is then 1.
+float veOpenAbove(vec3 p, out float known)
+{
+    known = 0.0;
+    if (frame.skyVisibility.x <= 0.0) return 1.0;
+    vec2 centre = abs(p.xz - frame.cameraPosition.xz);
+    float edge = frame.skyVisibility.y - max(centre.x, centre.y);
+    if (edge <= 0.0) return 1.0;
+    known = smoothstep(0.0, 4.0, edge);
+    vec4 sp = lights.shadowViews[VE_SKY_VISIBILITY_VIEW] * vec4(p, 1.0);
+    return mix(1.0, texture(veDirShadowMap, vec4(sp.xy * 0.5 + 0.5, frame.skyVisibility.z, sp.z)), known);
+}
+
 // Ground ambient colour with the sunlit-bounce part scaled by visibility.
-// A shut-in surface (s.ao well below 1: the inside of a building with baked
-// occlusion, a deep crevice of an occlusion map) gets none of the bounce: the
-// visibility probe above looks 1.5 m over the point, which indoors can be
-// above the roof, in full sun, and printed a bright band under every ceiling.
+// Under a roof, a shut-in surface (s.ao well below 1: the inside of a
+// building with baked occlusion) gets none of the bounce: the visibility
+// probe above looks 1.5 m over the point, which indoors can be above the
+// roof, in full sun, and printed a bright band under every ceiling. Out in
+// the open, occlusion only dims the bounce as it dims the rest of the ambient
+// light (veAmbient): a drum's ribs, a rock's pits or the prop next to it do
+// not shut a surface in. "Under a roof" is read off the top-down depth map
+// (veOpenAbove); where there is none, every surface counts as under one.
+// (Grass is lit as if it faced up, so the ground's bounce is next to nothing
+// of its light either way.)
 vec3 veAmbientGround(VeSurface s)
 {
-    float visible = veGroundBounceVisibility(s) * smoothstep(0.7, 0.95, s.ao);
+    float known;
+    float open = veOpenAbove(s.position + s.normal * 0.12 + vec3(0.0, 0.1, 0.0), known) * known;
+    float visible = veGroundBounceVisibility(s) * mix(smoothstep(0.7, 0.95, s.ao), 1.0, open);
     return frame.ambientGround.rgb * (1.0 - frame.ambientGround.w * (1.0 - visible));
 }
 
@@ -444,10 +487,11 @@ vec3 veEvaluateLighting(VeSurface s, out float sun0Shadow)
     for (uint i = 0; i < frame.lightCounts.x; ++i) {
         VeDirectionalLight L = lights.directional[i];
         vec3 l = -L.direction.xyz;
-        if (dot(s.normal, l) <= 0.0) continue;
+        float ndl = dot(s.normal, l);
+        if (ndl <= 0.0) continue;
         float shadow = veDirectionalShadow(i, s.position, s.normal, viewDepth);
         if (i == 0u) sun0Shadow = shadow;
-        color += veBRDF(s, V, l, L.color.rgb * shadow);
+        color += veBRDF(s, V, l, L.color.rgb * (shadow * veMicroShadow(s.microShadow, ndl)));
     }
     // Point lights: only those listed in this point's cluster (all of them
     // if the clusters overflowed or the point is off screen).
@@ -459,10 +503,11 @@ vec3 veEvaluateLighting(VeSurface s, out float sun0Shadow)
         float dist = length(toLight);
         if (dist >= L.positionRange.w) continue;
         vec3 l = toLight / dist;
-        if (dot(s.normal, l) <= 0.0) continue;
+        float ndl = dot(s.normal, l);
+        if (ndl <= 0.0) continue;
         vec3 cone = veSpotColor(L, l);
         if (all(lessThanEqual(cone, vec3(0.0)))) continue;
-        float shadow = vePointShadow(i, s.position, s.normal);
+        float shadow = vePointShadow(i, s.position, s.normal) * veMicroShadow(s.microShadow, ndl);
         color += veBRDF(s, V, l, L.color.rgb * cone * (vePointAttenuation(dist, L.positionRange.w) * shadow));
     }
     color += veAmbient(s, V) + s.emissive;
@@ -480,6 +525,30 @@ vec3 veEvaluateLighting(VeSurface s)
 {
     float sun0Shadow;
     return veEvaluateLighting(s, sun0Shadow);
+}
+
+// How much of its light a pixel sends back, per channel (0..1), read off the
+// pixel itself: for passes that run after the forward pass and need a
+// surface's albedo, which the thin G-buffer (normal + roughness) doesn't
+// hold. `lit` is the pixel's colour as the forward pass lit it, before fog;
+// the result is that over what a white surface in its place would show.
+// For a matte surface that is its albedo (times its ambient occlusion where
+// only ambient light reaches it, and lower still, towards the sky's blue,
+// under a roof where that occlusion keeps the ground's bounce off:
+// veAmbientGround); a metal gives its reflection's strength, a lamp or a
+// flame 1.
+//
+//   vec4 g = SceneNormal at the pixel, P = veWorldFromDepth(uv, depth)
+//   vec3 albedo = veLitReflectance(P, normalize(g.xyz), g.w, SceneColor at the pixel);
+//
+// Costs one veEvaluateLighting: in a pass that reads the shadow maps
+// (FullscreenPass: samplesShadows), and marked `// @ve-ray-tracing` so the
+// white surface is shadowed as the pixel was.
+vec3 veLitReflectance(vec3 position, vec3 normal, float roughness, vec3 lit)
+{
+    VeSurface s = veDefaultSurface(position, normal, vec3(1.0));
+    s.roughness = roughness;
+    return clamp(lit / max(veEvaluateLighting(s), vec3(1e-5)), 0.0, 1.0);
 }
 
 // ---- Translucency (thin surfaces: leaves, paper, cloth, lampshades) -----------

@@ -14,6 +14,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <set>
 #include <string>
 #include <utility>
@@ -22,6 +23,7 @@
 namespace ve {
 class Terrain;
 class Shader;
+struct ImagePixels;
 }
 
 namespace savanna {
@@ -72,6 +74,51 @@ public:
     uint32_t m_frames = 0, m_stepFrame = 0; // frames: steps that need the preview to settle
     glm::vec4 m_groundLight{0.0f};  ///< step 86: Environment::ambientGround (rgb) and groundSunFraction (w) before the bounce is changed
     float m_groundBounce = -1.0f;   ///< step 86: the AtmospherePass::groundBounce to put back (below 0: not changed yet)
+    int m_frameCheck = 0;           ///< step 86: which picture check is running (0 contact shadows, 1 software anisotropy, 2 micro shadows, 3 bounce by albedo, 4 ground bounce under cover)
+    /// Step 86: what the picture checks found, to put back when they are done. They run in clear, dry weather
+    /// under a low sun and from the level's player start, whatever the steps before left behind (a full run
+    /// arrives in rain at noon, looking down at the ground).
+    struct PictureStage {
+        bool set = false;               ///< the checks' conditions are in force
+        uint32_t frame = 0;             ///< the frame they were set at (the checks start some frames later)
+        int weather = 0;                ///< the vfx::Weather::Type before
+        float wetness = 0.0f;           ///< vfx::Weather::wetness() before
+        float timeOfDay = 0.0f;         ///< vfx::DayNightCycle::timeOfDay before
+        glm::vec3 feet{0.0f};           ///< where the player stood
+        float yaw = 0.0f, pitch = 0.0f; ///< where the player looked (degrees)
+    } m_stage;
+    /// Sets (true) or puts back (false) the picture checks' conditions (m_stage). Leaves the player in fly mode,
+    /// as Player::setPose does.
+    void pictureStage(bool enter);
+    int m_pairStage = 0;            ///< framePair: where it is (0 = not started)
+    uint32_t m_pairFrame = 0;       ///< framePair: the frame its current stage began at
+    std::vector<float> m_pairSaved; ///< framePair: the values the running check changed, to put back
+    float m_pairTimeScale = 1.0f;   ///< framePair: the Time::timeScale to put back (time stands still while it takes its frames)
+    /// Two frames of the same view, for a check of what a setting does to the picture (headless runs: only there
+    /// does the renderer read frames back). Call it every frame until it returns true: it captures the frame as
+    /// it is, calls `change(true)`, captures again, calls `change(false)` and captures a third time, each time
+    /// after `settle` frames (temporal AA forgets the frame before). Time stands still meanwhile (Time::timeScale
+    /// 0: no wind, no drifting light). `second` is then the changed frame and `first` the mean of the two
+    /// unchanged ones; both are empty if the frames could not be written or read. SAVANNA_AUTOTEST_KEEP=<folder>
+    /// keeps the three frames there (check<n>_a.png, _b.png: changed, _c.png), to see what a check measured.
+    bool framePair(const std::function<void(bool changed)>& change, uint32_t settle, ve::ImagePixels& first, ve::ImagePixels& second);
+    /// Step 86: the frame with the sun's contact shadows (vfx::ContactShadowsPass) against the frame without. False while still at it.
+    bool contactShadowsCheck(const std::function<void(const std::string&)>& log);
+    /// Step 86, on a software rasteriser: the frame with RendererSettings::softwareAnisotropy against the frame without. False while still at it.
+    bool softwareAnisotropyCheck(const std::function<void(const std::string&)>& log);
+    /// Step 86: the frame with TerrainMaterial::microShadow 1 on every ground layer against the frame as it is. False while still at it.
+    bool microShadowCheck(const std::function<void(const std::string&)>& log);
+    /// Step 86: a dark and a white cube on a glowing panel in front of the camera, with vfx::ScreenSpaceGIPass's
+    /// bounce against without: the bounce must add the same share of light to both (it lights a surface by its
+    /// albedo). False while still at it.
+    bool bounceAlbedoCheck(const std::function<void(const std::string&)>& log);
+    /// Step 86: two cubes with a baked occlusion of 0.5 in front of the camera, one in the open and one under a
+    /// slab, with the sun light off, lit by the ground's bounce (AtmospherePass::groundBounce) against without it:
+    /// the bounce must reach the cube in the open and not the one under the slab (veAmbientGround). False while
+    /// still at it.
+    bool groundBounceCoverCheck(const std::function<void(const std::string&)>& log);
+    std::vector<ve::ObjectRef<>> m_bounceRig; ///< bounceAlbedoCheck, groundBounceCoverCheck: the objects of the one under way, removed when it is done
+    std::shared_ptr<void> m_bounceSaved;      ///< bounceAlbedoCheck, groundBounceCoverCheck: the settings the one under way changed, to put back
     glm::vec3 m_site{0.0f};
     std::vector<ve::ObjectRef<>> m_built;
     bool m_buildShot = false;

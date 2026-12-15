@@ -16,6 +16,7 @@
 #include <vfx/Atmosphere.hpp>
 #include <vfx/Bloom.hpp>
 #include <vfx/ColorGrading.hpp>
+#include <vfx/ContactShadows.hpp>
 #include <vfx/DepthOfField.hpp>
 #include <vfx/Fire.hpp>
 #include <vfx/Particles.hpp>
@@ -123,6 +124,8 @@ VE_REGISTER_TYPE(SceneLook, "SceneLook")
     t.field("depthOfField", &SceneLook::depthOfField);
     t.field("aperture", &SceneLook::aperture).range(0.0f, 16.0f).speed(0.02f);
     t.field("giIntensity", &SceneLook::giIntensity).range(0.0f, 4.0f).speed(0.01f);
+    t.field("contactShadows", &SceneLook::contactShadows).range(0.0f, 1.0f).speed(0.01f)
+        .tooltip("the sun's small shadows from the depth buffer (pebbles, grass, posts): 0 = none");
     t.field("ambient", &SceneLook::ambient).range(0.0f, 3.0f).speed(0.01f);
     t.field("groundBounce", &SceneLook::groundBounce).range(0.0f, 4.0f).speed(0.01f)
         .tooltip("sunlight the ground bounces into the fill light: 1 = physical with a sun light as bright as the sky's, 3.14 = the default");
@@ -160,6 +163,7 @@ void SceneLook::apply(ve::Renderer& renderer) const
         dof->aperture = aperture;
     }
     if (auto* gi = g.findPass<vfx::ScreenSpaceGIPass>()) gi->intensity = giIntensity;
+    if (auto* contact = g.findPass<vfx::ContactShadowsPass>()) contact->strength = contactShadows;
 }
 
 const std::vector<ve::ObjectRef<Campfire>>& Campfire::all() { return campfireIds(); }

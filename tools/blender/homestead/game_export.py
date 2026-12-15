@@ -5,6 +5,7 @@ places displaced; the engine draws standard PBR with an albedo, a normal and an 
 metallic map. This script turns one part of the house at a time into that::
 
     python3 game_export.py --part walls|structure|roof|openings|props|plants [--scale 0.5] [--preview DIR] [--assets DIR]
+    python3 game_export.py --part <one of those> --occlusion-only [--assets DIR]
     python3 game_export.py --part hills [--assets DIR]
 
 For a part of the house (``plants``: the aloes and the pawpaw beside it) it
@@ -19,11 +20,17 @@ For a part of the house (``plants``: the aloes and the pawpaw beside it) it
    pasted onto the atlas: a bake costs time for every material in the scene and every texel of the
    image it writes to, so a thousand objects baked straight into a 4096 px atlas take hours,
 4. joins copies of the objects into the game mesh, heavy ones thinned first, bakes its ambient
-   occlusion against the rest of the house (at half the atlas's size), and thins the mesh twice more
-   for the coarser levels,
+   occlusion against the rest of the house (at half the atlas's size; not against the ground, which
+   the engine counts as a source of light: its bounce), and thins the mesh twice more for the coarser
+   levels,
 5. writes ``sandbox/assets/models/homestead/<part>.gltf`` (nodes ``<part>_LOD0/1/2`` and, the part's
    blockout boxes, ``<part>_COL`` to collide with), the textures in ``models/homestead/tex/`` and a
    material file per atlas in ``materials/homestead/``.
+
+``--occlusion-only`` bakes step 4's occlusion again for a part that is already exported, on the mesh of
+its glTF file, and puts it into the part's occlusion / roughness / metallic maps. Everything else stays
+as it is, in a fifth of the time. (It cannot unwrap the part again instead: the atlases are not packed
+the same way twice.)
 
 ``--part hills`` bakes the hill ridge 800 m out as one backdrop model (``hills.gltf``): the slopes the
 yard can see, mapped along and across the ridge.
@@ -1064,13 +1071,70 @@ def write_material(name, mode, files):
 
 
 # ---------------------------------------------------------------------------------------------- the part
-def export_part(part, scale=1.0, threads=4, preview=None):
+def occlusion_again(part, house):
+    """``--occlusion-only``: the exported part's ambient occlusion, baked again on the exported mesh.
+
+    The atlases are not packed the same way twice, so a second unwrap does not fit the maps on disk: the
+    mesh comes from the part's glTF file, with the texture coordinates its maps were baked for.
+    """
+    model = MODEL_NAME[part]
+    known = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=os.path.join(MODEL_DIR, model + ".gltf"))
+    added = [o for o in bpy.data.objects if o not in known]
+    lod0 = next((o for o in added if o.type == "MESH" and o.name.split(".")[0] == model + "_LOD0"), None)
+    if lod0 is None:
+        raise SystemExit("--occlusion-only: %s.gltf has no %s_LOD0" % (model, model))
+    for o in added:
+        if o is not lod0:
+            bpy.data.objects.remove(o, do_unlink=True)
+    def box(objects):
+        """The lowest and highest corner of the world-space box round some objects."""
+        corners = np.concatenate([(np.array([tuple(c) + (1.0,) for c in o.bound_box]) @ np.array(o.matrix_world).T)[:, :3] for o in objects])
+        return np.concatenate([corners.min(0), corners.max(0)])
+
+    off = float(np.abs(box(house[part]) - box([lod0])).max())
+    if off > 0.25:                                                   # (thinning moves a corner by centimetres)
+        raise SystemExit("--occlusion-only: %s.gltf does not stand where the house's %s stands (off by %.2f m)" % (model, part, off))
+    for objs in house.values():
+        for o in objs:
+            o.hide_render = objs is house[part]                      # the rest of the house shadows the part
+    targets = {}
+    for slot in lod0.material_slots:
+        atlas = re.sub(r"_(cutout|glass)$", "", slot.material.name.split(".")[0][len("homestead_"):])
+        if atlas not in targets:
+            path = os.path.join(TEXTURE_DIR, atlas + "_orm.jpg")
+            size = Image.open(path).size[0]
+            targets[atlas] = (bake_image(*[max(256, int(size * AO_SCALE))] * 2, rgb=(1.0, 1.0, 1.0)), path, size)
+        aim([slot.material], targets[atlas][0])
+    lod0.data.uv_layers.active = lod0.data.uv_layers[0]
+    log("%s.gltf: %d triangles, %s" % (model, triangle_count(lod0.data), ", ".join(sorted(targets))))
+    bake([lod0], "AO", SAMPLES_AO)
+    log("ambient occlusion baked")
+    for atlas, (image, path, size) in targets.items():
+        ao = image_rows(image)[::-1]
+        covered = ao[..., 3] > 0.5
+        ao = fill_holes(ao[..., :1], covered)[..., 0]
+        old = np.asarray(Image.open(path).convert("RGB"))
+        before = np.asarray(Image.fromarray(old[..., 0]).resize(ao.shape[::-1], Image.BILINEAR), np.float32) / 255.0
+        log("%s: occlusion %.3f -> %.3f on average; %.1f %% of the texels more than 0.2 darker, %.1f %% more than 0.2 lighter"
+            % (atlas, before[covered].mean(), ao[covered].mean(), 100.0 * np.mean(ao[covered] < before[covered] - 0.2),
+               100.0 * np.mean(ao[covered] > before[covered] + 0.2)))
+        ao = np.asarray(Image.fromarray(ao.astype(np.float32), "F").resize((size, size), Image.BILINEAR))
+        save_image(np.dstack([to_bytes(ao), old[..., 1:3]]), path, size, "orm")           # beside their roughness and metallic
+    log("occlusion written into the part's maps")
+
+
+def export_part(part, scale=1.0, threads=4, preview=None, occlusion_only=False):
     rng = np.random.default_rng(7)
     house = build_house(part if part in ENVIRONMENT_PARTS else None)
     ground = add_ground()
     objects = house[part]
     log("built the house: %s" % ", ".join("%s %d" % (p, len(o)) for p, o in house.items()))
     scene = setup_bake_scene(threads)
+    if occlusion_only:
+        ground.hide_render = True                                    # (see the occlusion bake below)
+        occlusion_again(part, house)
+        return
 
     tree = occluder_tree([o for objs in house.values() for o in objs] + [ground])
     log("occluders ready")
@@ -1123,6 +1187,15 @@ def export_part(part, scale=1.0, threads=4, preview=None):
             % (name, len(objs), len(mats), size, density, cover * 100.0, ", with what stands beside each" if needs_context else ""))
         report["atlases"][name] = {"size": size, "texelsPerMetre": round(density), "objects": len(objs)}
 
+    def game_materials(name, mats):
+        """The game materials of an atlas, by what the look-dev material is."""
+        for m in mats:
+            mode = {"opaque": "Opaque", "cloth": "Cutout", "glass": "Transparent"}[classes[m.name]]
+            game_name = "homestead_" + name + {"Opaque": "", "Cutout": "_cutout", "Transparent": "_glass"}[mode]
+            if game_name not in bpy.data.materials:
+                baked_material(game_name, mode)["hs_game_atlas"] = name
+            material_of[(name, m.name)] = bpy.data.materials[game_name]
+
     # Every object is baked alone in the scene. Colour and roughness that read the surroundings (dirt in the
     # corners: an Ambient Occlusion node) are baked with what stands within CONTEXT_REACH_M, in a plain material.
     plain = Plain([o for o in all_objects if o not in objects]) if needs_context else None
@@ -1165,13 +1238,7 @@ def export_part(part, scale=1.0, threads=4, preview=None):
             if node is not None:
                 m.node_tree.nodes.remove(node)
         log("%s: normals baked" % name)
-        # the game materials of this atlas, by what the look-dev material is
-        for m in mats:
-            mode = {"opaque": "Opaque", "cloth": "Cutout", "glass": "Transparent"}[classes[m.name]]
-            game_name = "homestead_" + name + {"Opaque": "", "Cutout": "_cutout", "Transparent": "_glass"}[mode]
-            if game_name not in bpy.data.materials:
-                baked_material(game_name, mode)["hs_game_atlas"] = name
-            material_of[(name, m.name)] = bpy.data.materials[game_name]
+        game_materials(name, mats)
     aside.restore()
     for o in objects:
         set_bake_uv(o, final_uv[o.name])            # from the object's rectangle to the atlas
@@ -1183,7 +1250,11 @@ def export_part(part, scale=1.0, threads=4, preview=None):
     log("joined %d objects: %d triangles (the look-dev's: %d)" % (len(objects), triangle_count(lod0.data), sum(triangle_count(o.data) for o in objects)))
     for o in all_objects:
         o.hide_render = o in objects                                 # the rest of the house shadows the part
-    ground.hide_render = False
+    # The ground does not: the engine's ambient light takes what is below the horizon as the sunlit ground's
+    # bounce (and takes that bounce away where a material's occlusion is under 0.7), and what stands on the
+    # ground is darkened there by the screen-space occlusion. Baked in, the ground left every wall's foot and
+    # every drum with half its fill light and no bounce.
+    ground.hide_render = True
     targets = {name: bake_image(*[max(256, int(atlas["size"] * AO_SCALE))] * 2, rgb=(1.0, 1.0, 1.0)) for name, atlas in atlases.items()}
     for slot in lod0.material_slots:
         aim([slot.material], targets[slot.material["hs_game_atlas"]])
@@ -1196,7 +1267,8 @@ def export_part(part, scale=1.0, threads=4, preview=None):
         files = r["files"]
         ao = image_rows(targets[name])[::-1]
         bpy.data.images.remove(targets[name])
-        ao = fill_holes(ao[..., :1], ao[..., 3] > 0.5)[..., 0]
+        covered = ao[..., 3] > 0.5
+        ao = fill_holes(ao[..., :1], covered)[..., 0]
         if ao.shape[0] != size:
             ao = np.asarray(Image.fromarray(ao.astype(np.float32), "F").resize((size, size), Image.BILINEAR))
         save_image(np.dstack([to_bytes(ao), r["rm"]]), files["orm"], size, "orm")
@@ -1328,13 +1400,15 @@ def main(argv=None) -> int:
     ap.add_argument("--threads", type=int, default=int(os.environ.get("HOMESTEAD_THREADS", "0")) or os.cpu_count() or 4)
     ap.add_argument("--preview", metavar="DIR", help="also render the baked LOD0 from the hero camera into DIR")
     ap.add_argument("--assets", metavar="DIR", help="write into this assets folder instead of sandbox/assets")
+    ap.add_argument("--occlusion-only", action="store_true",
+                    help="bake only the ambient occlusion again, into the exported part's occlusion / roughness / metallic maps")
     args = ap.parse_args(argv)
     if args.assets:
         set_assets(args.assets)
     if args.part == "hills":
         export_hills(args.threads)
     else:
-        export_part("structure" if args.part == "timber" else args.part, args.scale, args.threads, args.preview)
+        export_part("structure" if args.part == "timber" else args.part, args.scale, args.threads, args.preview, args.occlusion_only)
     return 0
 
 

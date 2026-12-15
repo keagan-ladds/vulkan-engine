@@ -58,7 +58,7 @@ layout(set = 0, binding = 0, std140) uniform VeFrameGlobals {
     vec4 time;             // time, dt, frame, realTime
     vec4 ambientSky;       // rgb, w = azimuth of the sky environment map's u = 0 (radians, atan2(z, x))
     vec4 ambientGround;    // rgb, w = sunlit-bounce fraction (scaled by sun visibility: veAmbientGround)
-    uvec4 lightCounts;     // dir, point, cascades, debug flags
+    uvec4 lightCounts;     // dir, point, cascades, flags (1 = tint by shadow cascade, 2 = veSampleGrad filters anisotropically itself)
     vec4 shadowParams;     // normal bias (texels), pcf radius (texels), dir res, point res
     uvec4 builtinTextures; // SceneDepth, SceneColor, SceneNormal, sky environment map (VE_INVALID = none; veSkyEnvironment)
     vec4 globalParams[8];
@@ -239,7 +239,30 @@ vec4 veSample(uint index, vec2 uv) { return texture(veTextures[nonuniformEXT(ind
 vec4 veSample(uint index, vec2 uv) { return texture(veTextures[nonuniformEXT(index)], uv); }
 #endif
 vec4 veSampleLod(uint index, vec2 uv, float lod) { return textureLod(veTextures[nonuniformEXT(index)], uv, lod); }
-vec4 veSampleGrad(uint index, vec2 uv, vec2 dx, vec2 dy) { return textureGrad(veTextures[nonuniformEXT(index)], uv, dx, dy); }
+// A lookup with explicit gradients (for code that samples inside branches).
+// A GPU's sampler filters it anisotropically; a software rasteriser (lavapipe)
+// picks the mip level by the longer gradient instead, which blurs a surface
+// seen at a low angle by up to three mip levels. There (frame flag 2:
+// RendererSettings::softwareAnisotropy) the longer gradient is shared out over
+// up to 8 taps here, as the sampler's 8x anisotropy does.
+vec4 veSampleGrad(uint index, vec2 uv, vec2 dx, vec2 dy)
+{
+    if ((frame.lightCounts.w & 2u) != 0u) {
+        float lx = dot(dx, dx), ly = dot(dy, dy);
+        float longer = max(lx, ly), shorter = min(lx, ly);
+        if (longer > shorter * 2.25) { // stretched more than 1.5 : 1
+            vec2 major = lx >= ly ? dx : dy;
+            vec2 minor = lx >= ly ? dy : dx;
+            float taps = min(ceil(sqrt(longer / max(shorter, longer / 64.0))), 8.0);
+            vec2 share = major / taps;
+            vec4 sum = vec4(0.0);
+            for (float i = 0.5; i < taps; i += 1.0)
+                sum += textureGrad(veTextures[nonuniformEXT(index)], uv + major * (i / taps - 0.5), share, minor);
+            return sum / taps;
+        }
+    }
+    return textureGrad(veTextures[nonuniformEXT(index)], uv, dx, dy);
+}
 vec4 veSample3D(uint index, vec3 uvw) { return texture(veTextures3D[nonuniformEXT(index)], uvw); }
 vec4 veSample3DLod(uint index, vec3 uvw, float lod) { return textureLod(veTextures3D[nonuniformEXT(index)], uvw, lod); }
 

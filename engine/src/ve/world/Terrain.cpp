@@ -1885,6 +1885,11 @@ std::shared_ptr<Texture> packAlbedoHeight(Renderer& r, const AssetManager& asset
 
 } // namespace
 
+void Terrain::refreshMaterials()
+{
+    if (m_lod) updateMaterials();
+}
+
 void Terrain::updateMaterials()
 {
     Renderer& r = renderer();
@@ -1953,7 +1958,8 @@ void Terrain::updateMaterials()
         }
         table.insert(table.end(), {albedo, surface, 1.0f / std::max(lm->size, 0.01f), lm->normalStrength,
                                    lm->tint.x, lm->tint.y, lm->tint.z, lm->roughnessValue,
-                                   std::clamp(lm->biomeColor, 0.0f, 1.0f), lm->albedo.empty() ? 0.0f : std::max(lm->heightScale, 0.0f), 0.0f, 0.0f});
+                                   std::clamp(lm->biomeColor, 0.0f, 1.0f), lm->albedo.empty() ? 0.0f : std::max(lm->heightScale, 0.0f),
+                                   std::clamp(lm->microShadow, 0.0f, 1.0f), 0.0f});
     }
     m_layerTextures = std::move(keep);
     if (!anyTextured) {
@@ -2339,6 +2345,7 @@ Json Terrain::materialJson(const TerrainMaterial& m)
     j["roughnessValue"] = m.roughnessValue;
     j["biomeColor"] = m.biomeColor;
     if (m.heightScale > 0.0f) j["heightScale"] = m.heightScale;
+    if (m.microShadow > 0.0f) j["microShadow"] = m.microShadow;
     return j;
 }
 
@@ -2356,6 +2363,7 @@ TerrainMaterial Terrain::materialFromJson(const Json& j)
     m.roughnessValue = j.value("roughnessValue", m.roughnessValue);
     m.height = j.value("height", m.height);
     m.heightScale = j.value("heightScale", m.heightScale);
+    m.microShadow = j.value("microShadow", m.microShadow);
     m.biomeColor = j.value("biomeColor", m.biomeColor);
     return m;
 }
@@ -2403,6 +2411,8 @@ void registerTerrainTypes(TypeRegistry& r)
         t.field("size", &TerrainMaterial::size).range(0.05f, 1000.0f).speed(0.05f).tooltip("metres per texture repeat");
         t.field("tint", &TerrainMaterial::tint).color();
         t.field("normalStrength", &TerrainMaterial::normalStrength).range(0.0f, 4.0f).speed(0.01f);
+        t.field("microShadow", &TerrainMaterial::microShadow).range(0.0f, 1.0f).speed(0.01f)
+            .tooltip("how far the AO map also shadows the sun when it is low (pits go dark); 0 = ambient light only");
         t.field("roughnessValue", &TerrainMaterial::roughnessValue).range(0.0f, 1.0f).speed(0.01f).tooltip("without a roughness map");
         t.field("biomeColor", &TerrainMaterial::biomeColor).range(0.0f, 1.0f).speed(0.01f)
             .tooltip("0 = the texture's colours, 1 = the biome's colour carrying the texture's detail");
@@ -2447,7 +2457,7 @@ void registerTerrainTypes(TypeRegistry& r)
         t.property("rockMaterial", FieldKind::Json, [](const Terrain& x) { return Terrain::materialJson(x.rockMaterial); },
                    [](Terrain& x, const Json& j) { x.rockMaterial = Terrain::materialFromJson(j); })
             .tooltip("optional rock texture (projected from three sides): {albedo, normal, roughness, ao, height, size, tint, "
-                     "normalStrength, roughnessValue, biomeColor, heightScale}");
+                     "normalStrength, roughnessValue, biomeColor, heightScale, microShadow}");
         t.field("detailTexture", &Terrain::detailTexture).assets(".png .jpg .jpeg .tga");
         t.field("detailScales", &Terrain::detailScales);
         t.field("wetnessSlot", &Terrain::wetnessSlot).range(-1.0f, 7.0f);

@@ -12,7 +12,12 @@
 // radius: things the rays can't see (grass, anything RayTracedSurface::None)
 // still give contact occlusion where they meet the ground.
 #define VE_CUSTOM_PUSH_CONSTANTS
-#include "ve.glsl"
+// This shader only runs with ray tracing on: the lighting include then
+// shadows the sun as the forward pass did (veLitReflectance).
+#ifndef VE_RAY_TRACING
+#define VE_RAY_TRACING
+#endif
+#include "ve_lighting.glsl"
 #include "rt_effects.glsl"
 
 layout(push_constant) uniform Push {
@@ -104,9 +109,11 @@ void main()
     bounce /= float(rays);
     occlusion /= float(rays);
 
-    // As ssgi.frag: no albedo in the thin G-buffer, so the bounce is tinted
-    // by the receiving surface's own colour (its chroma).
+    outColor = vec4(0.0, 0.0, 0.0, 1.0 - occlusion * pc.params.z);
+    if (pc.params.y <= 0.0 || max(bounce.r, max(bounce.g, bounce.b)) <= 0.0) return;
+
+    // As ssgi.frag: the bounce lights the receiving surface by its albedo,
+    // read off the pixel's own lit colour (the thin G-buffer has none).
     vec3 own = veSampleLod(pc.colorTex, inUV, 0.0).rgb;
-    vec3 tint = own / max(max(own.r, max(own.g, own.b)), 1e-4) * 0.6;
-    outColor = vec4(bounce * tint * pc.params.y, 1.0 - occlusion * pc.params.z);
+    outColor.rgb = bounce * veLitReflectance(P, N, g.w, own) * pc.params.y;
 }

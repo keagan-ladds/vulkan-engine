@@ -11,7 +11,7 @@
 // RenderPass (or Component) you can add, remove, replace or copy.
 //
 // Opt-in passes (not added by addDefaultEffects; add with graph().addPass<T>()):
-// ScreenSpaceGIPass, ScreenSpaceReflectionsPass, DepthOfFieldPass.
+// ContactShadowsPass, ScreenSpaceGIPass, ScreenSpaceReflectionsPass, DepthOfFieldPass.
 // =============================================================================
 
 #include <cstdint>

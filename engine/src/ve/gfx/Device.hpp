@@ -29,6 +29,9 @@ class Window;
 /// Optional GPU features the device was created with (Device::features()).
 struct DeviceFeatures {
     bool samplerAnisotropy = false;  ///< Anisotropic filtering is available.
+    /// The device is a CPU implementation of Vulkan (lavapipe, SwiftShader:
+    /// headless captures, CI). See RendererSettings::softwareAnisotropy.
+    bool softwareRasterizer = false;
     float maxAnisotropy = 1.0f;  ///< Highest anisotropy level supported.
     bool depthClamp = false;  ///< Depth clamping (shadow casters behind the near plane).
     bool fillModeNonSolid = false;  ///< Wireframe rendering.

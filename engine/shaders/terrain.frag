@@ -31,6 +31,7 @@ struct Layer {
     vec3 bump;     // world-space normal offset
     float roughness;
     float ao;
+    float micro;   // occlusion that also shadows direct light (TerrainMaterial::microShadow)
 };
 
 // Gradients are taken once up front: layers are sampled in divergent branches.
@@ -56,8 +57,9 @@ Layer layer(uint table, uint row, bool triplanar, vec3 N, vec3 base, float dist)
 {
     vec4 t0 = texelFetch(veTextures[nonuniformEXT(table)], ivec2(0, row), 0);
     vec4 t1 = texelFetch(veTextures[nonuniformEXT(table)], ivec2(1, row), 0);
-    float biomeColor = texelFetch(veTextures[nonuniformEXT(table)], ivec2(2, row), 0).x;
-    Layer l = Layer(vec3(0.0), 0.0, vec3(0.0), 0.0, 0.0);
+    vec4 t2 = texelFetch(veTextures[nonuniformEXT(table)], ivec2(2, row), 0);
+    float biomeColor = t2.x;
+    Layer l = Layer(vec3(0.0), 0.0, vec3(0.0), 0.0, 0.0, 1.0);
     float k = t0.z; // repeats per metre
     // Scale ladder: the texture is always drawn at a size that shows 8-40
     // repeats between here and the camera. Further away a 5x larger, rotated
@@ -102,6 +104,7 @@ Layer layer(uint table, uint row, bool triplanar, vec3 N, vec3 base, float dist)
     }
     l.albedo *= t1.rgb;
     if (l.roughness < 0.0) l.roughness = t1.w;
+    l.micro = mix(1.0, l.ao, t2.z);
     return l;
 }
 
@@ -130,8 +133,11 @@ void main()
     // Parallax occlusion, close to the camera: the view ray is followed down
     // into the layers' heights (albedo alpha), and the flat-projected layers
     // are sampled where it lands: stones stand proud of the sand and hide what
-    // is behind them. Relief fades out by 18 m (there the normal maps carry it).
-    float parallax = 1.0 - smoothstep(10.0, 18.0, dist);
+    // is behind them. Relief fades out by 18 m (there the normal maps carry it);
+    // through a long lens that distance grows with the magnification (a 23
+    // degree lens shows ground 40 m away as large as a 60 degree one at 14 m).
+    float zoom = max(abs(frame.proj[1][1]) * 0.57735, 1.0); // against a 60 degree field of view
+    float parallax = 1.0 - smoothstep(10.0 * zoom, 18.0 * zoom, dist);
     if (parallax > 0.0 && inSplat.x + inSplat.y + inSplat.z > 0.01) {
         vec3 hTex = vec3(-1.0), hK = vec3(0.0), hDepth = vec3(0.0);
         for (int c = 0; c < 3; ++c) {
@@ -173,7 +179,7 @@ void main()
 
     // Splat layers (weights below ~1% are skipped), then the vertex colour.
     vec3 albedo = vec3(0.0), bump = vec3(0.0);
-    float roughness = 0.0, ao = 0.0;
+    float roughness = 0.0, ao = 0.0, micro = 0.0;
     float rest = 1.0 - (inSplat.x + inSplat.y + inSplat.z);
     float restW = rest;
     if (rest < 0.999) {
@@ -206,11 +212,13 @@ void main()
             bump += ls[c].bump * wc;
             roughness += ls[c].roughness * wc;
             ao += ls[c].ao * wc;
+            micro += ls[c].micro * wc;
         }
     }
     albedo += base * restW;
     roughness += 0.95 * restW;
     ao += mix(0.75, 1.0, d2) * restW;
+    micro += restW;
     N = normalize(N + bump);
 
     // Wetness: near the waterline, and everywhere when it rains.
@@ -221,6 +229,7 @@ void main()
     VeSurface s = veDefaultSurface(inWorldPos, N, albedo);
     s.roughness = mix(roughness, 0.35, wet);
     s.ao = ao;
+    s.microShadow = clamp(1.0 - micro, 0.0, 1.0);
     veApplyDecals(s, normalize(inNormal), gDx, gDy, VE_DECAL_LAYERS_ALL); // puddles, tracks, scorch marks
     outColor = vec4(veEvaluateLighting(s), 1.0);
     outGBuffer = veGBuffer(s.normal, s.roughness);

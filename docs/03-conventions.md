@@ -174,8 +174,9 @@ blocks a lamp post without one.
 
 1. Write `mything.vert` and `mything.frag` in your game's `shaders/` folder.
    Copy `engine/shaders/standard.vert` as a starting point. Fragment shaders
-   that want lighting `#include "ve_lighting.glsl"`, build a `VeSurface` and
-   call `veEvaluateLighting(s)`. Read parameters from `veMaterial().params[i]`
+   that want lighting `#include "ve_lighting.glsl"`, build a `VeSurface`
+   (start from `veDefaultSurface(position, normal, albedo)`: it sets every
+   member, also ones added later) and call `veEvaluateLighting(s)`. Read parameters from `veMaterial().params[i]`
    and textures with `veSample(veMaterial().textures[i], uv)` (normal maps:
    `veUnpackNormal(veSample(...))`, which rebuilds Z for cooked BC5 maps).
    **Opaque shaders also write the thin G-buffer** (used by SSGI/SSR):
@@ -258,6 +259,15 @@ after the Blender material, `assets/materials/Concrete.material`:
   "roughness": 1.0, "metallic": 1.0, "uvScale": [1, 1]
 }
 ```
+
+Bake an occlusion map **without a ground plane** under the model, and with a
+short reach (the homestead's parts: 0.9 m). The engine's ambient light takes
+what lies below the horizon as the sunlit ground's bounce, and darkens what
+stands on the ground with the screen-space occlusion. A map that counts the
+ground as a black wall leaves the foot of every wall and prop with half its
+fill light. Under a roof a map below about 0.7 also takes the ground's bounce
+away altogether (the engine reads it as "indoors" there), so keep the
+occlusion of a porch's or a veranda's walls for what really shuts them in.
 
 Every glTF material called `Concrete` (or `Concrete.001`...) now uses this one
 material instead of its own. Or name the file explicitly with a custom
@@ -417,21 +427,24 @@ declares a matching `layout(push_constant)` block and reads the input with
 pass. Either write a new texture and have later passes use it, or blend onto
 the target (`Desc::blend`) as `VolumetricFogPass` does.
 
-### Optional screen-space effects (SSGI, SSR, depth of field)
+### Optional screen-space effects (contact shadows, SSGI, SSR, depth of field)
 
 They're opt-in passes in `ve_effects`. Add the ones you want after `addDefaultEffects`:
 ```cpp
+#include <vfx/ContactShadows.hpp>           // the sun's small shadows: pebbles, grass, posts at the ground
 #include <vfx/ScreenSpaceGI.hpp>            // bounce light + AO
 #include <vfx/ScreenSpaceReflections.hpp>   // wet ground, polished surfaces
 #include <vfx/DepthOfField.hpp>
+renderer.graph().addPass<vfx::ContactShadowsPass>();
 renderer.graph().addPass<vfx::ScreenSpaceGIPass>().intensity = 1.0f;
 renderer.graph().addPass<vfx::ScreenSpaceReflectionsPass>();
 auto& dof = renderer.graph().addPass<vfx::DepthOfFieldPass>();
 dof.enabled = false;              // e.g. turn on while aiming / in menus
 dof.autoFocus = false; dof.focusDistance = 2.0f; dof.aperture = 4.0f;
 ```
-Each one is listed in the F1 overlay with a checkbox and its sliders. SSGI/SSR
-need opaque shaders to write the thin G-buffer (see the custom-material recipe).
+Each one is listed in the F1 overlay with a checkbox and its sliders. Contact
+shadows, SSGI and SSR need opaque shaders to write the thin G-buffer (see the
+custom-material recipe): a pixel without it gets none of them.
 SSR reflects only smooth surfaces (`maxRoughness`), so lower a material's
 roughness (e.g. wet terrain) to make it reflective.
 

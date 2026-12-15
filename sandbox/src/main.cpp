@@ -46,6 +46,7 @@
 #include <vfx/Atmosphere.hpp>
 #include <vfx/Bloom.hpp>
 #include <vfx/ColorGrading.hpp>
+#include <vfx/ContactShadows.hpp>
 #include <vfx/DepthOfField.hpp>
 #include <vfx/PhotoMode.hpp>
 #include <vfx/Particles.hpp>
@@ -465,10 +466,13 @@ void buildEffects(ve::Engine& engine)
     // SAVANNA_TEMPORAL=0: clouds and fog without accumulation over frames (all their steps every frame; comparisons).
     if (!ve::env::flag("SAVANNA_TEMPORAL", true)) fx.atmosphere->temporalClouds = fx.fog->temporal = false;
     // Optional screen-space passes (toggle each in the F1 render-pass list).
-    // SAVANNA_SSFX=0 starts with SSGI/SSR off (SAVANNA_SSGI=0 / SAVANNA_SSR=0 for one); SAVANNA_DOF=1 starts with depth of field on.
+    // SAVANNA_SSFX=0 starts with SSGI/SSR and the contact shadows off (SAVANNA_SSGI=0 / SAVANNA_SSR=0 /
+    // SAVANNA_CONTACT_SHADOWS=0 for one); SAVANNA_DOF=1 starts with depth of field on.
     const bool ssfx = ve::env::flag("SAVANNA_SSFX", true);
     // On ray tracing GPUs both trace hardware rays; SAVANNA_RT_FX=0 keeps them screen space.
     const bool rtFx = ve::env::flag("SAVANNA_RT_FX", true);
+    // The sun's small shadows from the depth buffer (also with ray tracing: grass isn't in its scene).
+    r.graph().addPass<vfx::ContactShadowsPass>().enabled = ssfx && ve::env::flag("SAVANNA_CONTACT_SHADOWS", true);
     auto& ssgi = r.graph().addPass<vfx::ScreenSpaceGIPass>();
     ssgi.enabled = ssfx && ve::env::flag("SAVANNA_SSGI", true);
     ssgi.rayTracing = rtFx;

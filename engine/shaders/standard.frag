@@ -55,6 +55,7 @@ void main()
     s.roughness = roughness;
     s.metallic = metallic;
     s.ao = m.textures[4] != VE_INVALID ? veSample(m.textures[4], uv).r : 1.0;
+    s.microShadow = 0.0;
     s.emissive = m.params[2].rgb * m.params[2].w * veSampleOr(m.textures[3], uv, vec4(1.0)).rgb;
     // Decals (bullet holes, puddles, cracks): params[3].w = the layers not received.
     veApplyDecals(s, Ng, dPdx, dPdy, ~floatBitsToUint(m.params[3].w));

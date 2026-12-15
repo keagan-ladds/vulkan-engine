@@ -13,8 +13,11 @@
 // exact, depth-aware 4x4 average that cancels the Bayer ray rotation) and
 // applied as: scene = scene * ao + bounce. Runs in RenderStage::AfterOpaque
 // before ScreenSpaceReflectionsPass (so reflections include the bounce).
-// The thin G-buffer has no albedo, so the bounce is tinted by the receiving
-// pixel's own colour (an approximation).
+// The bounce lights a surface by its albedo. The thin G-buffer has none, so
+// it is read off the receiving pixel itself: its lit colour over what a white
+// surface would show in the same light (veLitReflectance, one lighting
+// evaluation per traced pixel that got any bounce). Dark surfaces take little
+// of the light off sunlit ground, white ones most of it.
 //
 // With hardware ray tracing (ve::RayTracingSystem) the rays are traced against
 // the whole scene instead (rt_gi.frag): occlusion and bounce from things off

@@ -432,6 +432,7 @@ Default pass list:
 | Opaque | `OpaquePass` (clears, draws Opaque/AlphaTest queues) | engine |
 | Opaque (10) | `GrassPass` *(per grass layer, added by the game)*: GPU-placed clumps per visible tile | engine (world) |
 | Sky | `AtmospherePass` (sky LUT → half-res clouds, accumulated over frames → sky where depth == far) | effects |
+| AfterOpaque (-10) | `ContactShadowsPass` *(opt-in)*: full-res march towards the sun through SceneDepth → the sun's share of the light taken out of occluded pixels | effects |
 | AfterOpaque (0) | `ScreenSpaceGIPass` *(opt-in)*: half-res bounce + AO → `scene * ao + bounce` | effects |
 | AfterOpaque (10) | `ScreenSpaceReflectionsPass` *(opt-in)*: half-res trace → premultiplied blend | effects |
 | Transparent (0) | `TransparentPass` (sorted back-to-front; water) | engine |
@@ -831,7 +832,21 @@ helpers (the instancing helpers are vertex-only).
     layers and the flat-projected layers are sampled where it lands, so stones
     stand out of the sand and hide what is behind them. Cost: up to three
     height fetches per step, near the camera only; layers without a height
-    scale skip it.
+    scale skip it. The 18 m are for a 60 degree field of view or wider and
+    grow with the magnification of a longer lens (51 m at 23 degrees), so
+    ground looked at through a scope or a telephoto camera keeps its relief.
+  - *Micro shadows.* Parallax moves the texture; it does not shade it. With
+    `TerrainMaterial::microShadow` (0..1, default 0) a layer's occlusion map
+    shadows direct light as well as ambient light: the occlusion value is
+    read as the cone of sky a point down in a pit still sees, and a sun
+    lower than the cone's rim does not reach it (`veMicroShadow` in
+    `ve_lighting.glsl`, Chan 2018 in Filament's form; `VeSurface::microShadow`
+    = (1 - occlusion) x the layer's strength). Under a low sun the gaps
+    between stones go dark and the ground gets its grain; at noon nothing
+    changes. No extra texture fetch. The map has to show the texture's own
+    pits: a scan's AO with a dark base level, or with broad dark areas, stains
+    whole patches (the homestead's maps are baked as pits only:
+    [16-homestead-in-engine.md](16-homestead-in-engine.md)).
 - **Edits.** `TerrainEdits` (editor brushes) add per-sample height offsets
   and painted biomes, sparse in 64-cell tiles, inside `generateHeight` /
   `generateBiomes`, so every consumer sees them. A rebuild after brush edits
@@ -1404,9 +1419,23 @@ Optional add-ons built only on public engine APIs:
   look); a sun light of intensity `sunIlluminance` with `groundBounce` 1 is
   the physical balance, with hard-lit sides and deep shade (the baked
   homestead scene uses it: [16-homestead-in-engine.md](16-homestead-in-engine.md)).
-  A shut-in surface (`VeSurface::ao` below ~0.7-0.95: baked occlusion indoors,
-  a deep crevice of an occlusion map) gets none of that share: indoors the
-  point 1.5 m up can be above the roof, in the sun.
+  Under a roof, a shut-in surface (`VeSurface::ao` below ~0.7-0.95: baked
+  occlusion indoors) gets none of that share: indoors the point 1.5 m up can
+  be above the roof, in the sun. "Under a roof" is read off the top-down depth
+  map of the sky visibility (`veOpenAbove(p, known)` in `ve_lighting.glsl`:
+  1 where nothing is straight above a point); without that map every surface
+  counts as under one. Out in the open, occlusion only dims the bounce as it
+  dims the rest of the ambient light: a drum's ribs, a rock's pits or the
+  prop next to it do not shut a surface in.
+  Occlusion dims ambient light only, unless the shader also sets
+  `VeSurface::microShadow` (terrain layers: `TerrainMaterial::microShadow`),
+  which lets it hide a low sun or lamp too. Standard materials leave it at 0:
+  their occlusion maps are often baked per object (a room's corners), and
+  that kind of occlusion must not put out the sunlight on the floor.
+  For passes that run after the forward pass, `veLitReflectance(position,
+  normal, roughness, lit)` gives a pixel's albedo back from its lit colour:
+  that colour over what a white surface in its place would show (the
+  screen-space bounce uses it; there is no albedo buffer).
   At the end of its pass it blurs the sky-view LUT into the **sky environment
   map** ("SkyEnvironment", 64x192 RGBA16F; `sky_env.frag`): six bands stacked
   in one 2D texture, band *i* the sky convolved with the GGX lobe of roughness
@@ -1478,14 +1507,41 @@ Optional add-ons built only on public engine APIs:
   `ScreenSpaceTracePass` (trace at reduced resolution → `TemporalAccumulator`
   → upsample-and-blend over SceneColor); each only supplies its shaders and
   push constants:
+  - `ContactShadowsPass`: the sun's small shadows, which the cascades can't
+    hold: casters under `shadowMinCasterTexels` are skipped there and the
+    shadow bias leaves a lit gap at every contact, so pebbles, grass tufts
+    and posts looked pasted onto the ground. Every sunlit pixel within
+    `fadeEnd` (70 m) marches `steps` (16) depth lookups towards the sun over
+    `length` (0.35 m), crowded towards the surface but never closer than a
+    pixel apart, jittered per pixel and frame for temporal AA. A lookup
+    counts when the ray passes less than `thickness` (12 cm) behind what is
+    drawn there; further behind, it is taken for something in the
+    foreground. Two lookups that count make a full shadow, one makes half
+    (a single blade of grass). Depth is read with linear filtering: on a flat surface depth
+    is linear across the screen, so the interpolated value is exact and the
+    bias can be millimetres (a 1 cm pebble still counts) without flat ground
+    shadowing itself at grazing view angles. The pass runs after the forward
+    pass has lit the pixel and the thin G-buffer has no albedo, so
+    `contact_shadows.frag` evaluates the lighting of a white surface with
+    the pixel's normal and roughness (`veEvaluateLighting`) and multiplies
+    SceneColor by (all light - the sun's) / all light; for a diffuse
+    surface the albedo cancels out. Pixels the cascades (or, in the
+    shader's ray-tracing variant, a shadow ray) already shadow are left
+    alone, so with ray-traced shadows it only adds what rays can't see:
+    grass. Limits: only what is on screen casts, and emissive pixels are
+    darkened along with the rest.
   - `ScreenSpaceGIPass`: 3 cosine rays × 8 steps per half-res pixel, marched
     through SceneDepth. Hits gather the lit SceneColor (one diffuse bounce,
     luminance-clamped against fireflies) and count as occlusion. The ray
     rotation is a 4×4 Bayer pattern offset every frame, and a
     `TemporalAccumulator` blends about 10 frames. `ssgi_apply.frag` then takes
     an exact, normal/depth-aware 4×4 average (4 bilinear taps on texel corners),
-    which always holds all 16 rotations. The bounce is tinted by the receiver's
-    own colour chroma, because there is no albedo buffer.
+    which always holds all 16 rotations. The bounce lights the receiving
+    surface by its albedo. The thin G-buffer has none, so the trace reads it
+    off the pixel: its lit colour over what a white surface there would show
+    (`veLitReflectance` in `ve_lighting.glsl`, one lighting evaluation per
+    traced pixel that got any bounce). Rusty steel beside sunlit ground takes
+    a tenth of the bounce a white wall takes.
   - `TemporalAccumulator` (shared by SSGI and SSR): ping-ponged half-res
     history plus linear depth. It reprojects with `frame.prevViewProj`, rejects
     history on a depth mismatch or off-screen, clips it to the current 3×3
@@ -1597,3 +1653,18 @@ with a cube by each face: ambient ground bounce, see `sandbox/src/Stress.hpp`), 
 offscreen rendering) and `VE_CAPTURE=out.png` + `VE_CAPTURE_FRAME=N` (save
 a frame; headless only), e.g.
 `VE_HEADLESS=1 SAVANNA_AUTOTEST=1 ./build/bin/savanna`.
+
+**Software rasterisers and anisotropic filtering.** A GPU's sampler filters
+every lookup anisotropically (8x here), with implicit or explicit gradients.
+Lavapipe does so for `texture()` but not for `textureGrad()`: there the mip
+level follows the longer gradient, so whatever is sampled through
+`veSampleGrad` (terrain layers, painted materials, decals, impostors) and
+seen at a low angle comes out up to three mip levels blurred, and a headless
+capture shows smooth sand where a graphics card shows gravel. On a CPU device
+(`DeviceFeatures::softwareRasterizer`) with
+`RendererSettings::softwareAnisotropy` (default on; env
+`VE_SOFTWARE_ANISOTROPY=0`) the renderer sets a frame flag
+(`frame.lightCounts.w & 2`) and `veSampleGrad` shares the longer gradient out
+over up to 8 taps itself. It costs those taps (a bare-ground frame 35 s
+instead of 21 s on lavapipe) and nothing on a GPU, where the flag is never
+set.

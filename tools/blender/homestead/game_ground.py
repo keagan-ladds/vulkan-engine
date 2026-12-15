@@ -48,6 +48,11 @@ SOIL_HEIGHT_BLEND = 0.4           # as hs.mix_layers: how much the relief decide
 SOIL_HEIGHT_RANGE_M = 0.01
 SOIL_SOFTNESS = 0.15
 SOIL_RETILE_M = (1.1, 0.3)        # the noise that swaps between two copies of the earth scan (hides its 1.5 m repeat)
+# A scan's occlusion map is kept as its pits only: each texel against the most open ground within this distance
+# of it. The maps differ in their base level (the stony scan's reads 0.5 where nothing stands over it) and hold
+# broad darker areas, and in the engine the map also shadows the sun (TerrainMaterial::microShadow): a pit a
+# few centimetres wide does hide from a low sun, a hand-wide hollow does not, and would show as a stain.
+AO_OPEN_M = 0.04
 
 
 def fetch(url, path):
@@ -79,6 +84,24 @@ def scan(cache, asset):
             a -= a.reshape(-1, 2).mean(0)     # a scan photographed on a slight slope would light the whole yard from one side
         out[kind] = a
     return out
+
+
+def open_ground(ao, texel_m):
+    """A seamless occlusion map (floats, 0..1; ``texel_m`` metres a texel) with its open ground at 1 everywhere:
+    each texel divided by the most open one within AO_OPEN_M of it (that envelope smoothed over the same distance)."""
+    reach = max(1, int(round(AO_OPEN_M / texel_m)))
+    envelope = ao
+    for axis in (0, 1):
+        widest = envelope
+        for d in range(1, reach + 1):
+            widest = np.maximum(widest, np.maximum(np.roll(envelope, d, axis), np.roll(envelope, -d, axis)))
+        envelope = widest
+    for axis in (0, 1):
+        total = envelope.copy()
+        for d in range(1, reach + 1):
+            total += np.roll(envelope, d, axis) + np.roll(envelope, -d, axis)
+        envelope = total / (2 * reach + 1)
+    return np.clip(ao / np.maximum(envelope, 0.05), 0.0, 1.0)
 
 
 def laid(maps, metres, quarter_turns=0, shift=(0.0, 0.0)):
@@ -137,6 +160,7 @@ def compose_soil(cache, out, name):
         maps = laid(scan(cache, asset), metres, **how)
         maps["albedo"] = maps["albedo"] * np.asarray(tint, np.float32)
         maps["height"] = (maps["height"] - maps["height"].mean()) * relief
+        maps["ao"] = open_ground(maps["ao"], SOIL_M / SOIL_PX)
         return maps
     earth, _ = over(soil(SOIL_EARTH), soil(SOIL_EARTH, quarter_turns=1, shift=(0.37, 0.61)),
                     smoothstep(0.35, 0.65, patches(*SOIL_RETILE_M, seed=11)))
@@ -179,13 +203,16 @@ def main(argv=None) -> int:
             files = json.load(f)
         with open(os.path.join(folder, "info.json")) as f:
             info = json.load(f)
+        metres = [round(d / 1000.0, 2) for d in info.get("dimensions", [2000, 2000])[:2]]
         for kind, key, quality in MAPS:
             url = files[key]["2k"]["jpg"]["url"]
             src = os.path.join(folder, os.path.basename(url))
             fetch(url, src)
             img = Image.open(src).convert("RGB" if kind in ("albedo", "normal") else "L")
+            if kind == "ao":
+                pits = open_ground(np.asarray(img, np.float32) / 255.0, metres[0] / img.size[0])
+                img = Image.fromarray(np.uint8(pits * 255.0 + 0.5))
             img.save(os.path.join(out, "%s_%s.jpg" % (name, kind)), quality=quality, optimize=True, subsampling=0 if kind == "normal" else 2)
-        metres = [round(d / 1000.0, 2) for d in info.get("dimensions", [2000, 2000])[:2]]
         report[name] = {"source": "https://polyhaven.com/a/" + asset, "license": "CC0", "metres": metres}
         print("%s: %s, %.2f m per repeat" % (name, asset, metres[0]))
     report["yard_soil"] = compose_soil(args.cache, out, "yard_soil")

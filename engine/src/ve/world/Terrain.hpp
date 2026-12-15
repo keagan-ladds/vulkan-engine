@@ -75,6 +75,12 @@ struct TerrainMaterial {
     float size = 4.0f;            ///< metres per texture repeat
     glm::vec3 tint{1.0f};         ///< albedo multiplier
     float normalStrength = 1.0f;  ///< Normal-map strength (0 = flat).
+    /// How far the occlusion map also shadows the sun and the lamps, 0..1: the
+    /// pits between stones go dark when the light is low and stay lit when it
+    /// stands high, which gives gravel and broken earth their grain without a
+    /// single shadow ray. 0 = the map dims ambient light only. Needs an `ao`
+    /// map that shows the texture's own pits (a scan's AO does).
+    float microShadow = 0.0f;
     float roughnessValue = 0.9f;  ///< without a roughness map
     /// 0 = the albedo's own colours; 1 = the biome's colour (with its noise and
     /// patches) carrying the albedo's light/dark detail. Keeps a biome's palette
@@ -808,6 +814,13 @@ public:
 
     /// Rebuilds next frame (after changing fields from code).
     void markDirty() { m_dirty = true; }
+    /// Makes the ground show its layers' settings as they are now (every
+    /// TerrainMaterial field of the biomes and the rock, rockColor, the detail
+    /// texture), at once and without rebuilding the ground. A changed field
+    /// is otherwise picked up by update() within a quarter second, with a
+    /// full rebuild; that rebuild still follows unless the field is back at
+    /// its old value by then. Does nothing before the terrain has started.
+    void refreshMaterials();
 
     // ---- Sculpting & painting (the editor's terrain tools; saved with the scene) ----
     /// A sculpt / paint brush.

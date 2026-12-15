@@ -1,4 +1,5 @@
 #version 460
+// @ve-ray-tracing (the receiving surface's albedo is read off its lit colour: veLitReflectance, cmake/Shaders.cmake)
 // Screen-space global illumination (one diffuse bounce) + ambient occlusion,
 // traced at reduced resolution. A few cosine-distributed rays per pixel are
 // marched a short distance through the depth buffer; rays that hit pick up
@@ -8,7 +9,7 @@
 // The ray directions follow a 4x4 Bayer pattern; ssgi_apply.frag averages
 // exactly 4x4 texels, which always contains all 16 rotations.
 #define VE_CUSTOM_PUSH_CONSTANTS
-#include "ve.glsl"
+#include "ve_lighting.glsl"
 
 layout(push_constant) uniform Push {
     vec4 params; // x radius (m), y bounce intensity, z AO strength, w steps per ray
@@ -86,10 +87,13 @@ void main()
     }
     bounce /= float(rays);
     occlusion /= float(rays);
+    outColor = vec4(0.0, 0.0, 0.0, 1.0 - occlusion * pc.params.z);
+    if (pc.params.y <= 0.0 || max(bounce.r, max(bounce.g, bounce.b)) <= 0.0) return;
 
-    // No albedo in the thin G-buffer: tint the bounce by the receiving
-    // surface's own colour (its chroma) as an approximation.
+    // The bounce lights the receiving surface by its albedo. The thin
+    // G-buffer has none, so it is read off the pixel's own lit colour: a dark
+    // surface (rusty steel, wet wood) takes little of the light off sunlit
+    // ground, a white wall most of it.
     vec3 own = veSampleLod(pc.colorTex, inUV, 0.0).rgb;
-    vec3 tint = own / max(max(own.r, max(own.g, own.b)), 1e-4) * 0.6;
-    outColor = vec4(bounce * tint * pc.params.y, 1.0 - occlusion * pc.params.z);
+    outColor.rgb = bounce * veLitReflectance(P, N, g.w, own) * pc.params.y;
 }

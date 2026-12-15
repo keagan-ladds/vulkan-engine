@@ -73,6 +73,9 @@ public:
     float sunScale() const { return m_current.sunScale; }
     /// How wet surfaces are (0..1; rises with rain, dries slowly afterwards).
     float wetness() const { return m_wetness; }
+    /// Sets how wet surfaces are at once (0 dry .. 1 soaked); from there it follows the rain again. For a level
+    /// that starts after rain, or a test that needs dry ground now (drying takes minutes).
+    void setWetness(float wetness) { m_wetness = wetness < 0.0f ? 0.0f : wetness > 1.0f ? 1.0f : wetness; }
 
     std::array<State, static_cast<size_t>(Type::Count)> presets; ///< Values of each preset (editable).
     glm::vec2 windDirection{0.8f, 0.6f};                         ///< Horizontal wind direction (x, z).

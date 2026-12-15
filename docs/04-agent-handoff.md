@@ -65,7 +65,7 @@ All of these run with Vulkan validation on in Debug builds. Any
 | Check | Command |
 |---|---|
 | Header documentation | `python3 tools/check_docs.py --changed` (headers this branch touched; exit 1 if anything is undocumented), `python3 tools/check_docs.py` (whole codebase), `cmake --build build --target docs` (HTML reference in `build/docs/html`). Needs `doxygen` |
-| Smoke test (pickup, weather, exits by itself) | `cd build/bin && SAVANNA_AUTOTEST=1 ./savanna` → `[autotest]` lines, exit code 0 |
+| Smoke test (pickup, weather, exits by itself) | `cd build/bin && SAVANNA_AUTOTEST=1 ./savanna` → `[autotest]` lines, exit code 0. `SAVANNA_AUTOTEST=<step>` starts at that step. Headless, step 86 compares frames with a setting on and off (its picture checks; they set their own weather, time of day and view); `SAVANNA_AUTOTEST_KEEP=<folder>` keeps those frames, to see what a check measured |
 | Multiplayer (host + client processes) | `tools/nettest.sh build-release/bin /tmp/net` → `[nettest host]` / `[nettest client]` lines (building, avatars, player ids, per-player saves, replies, `From`, bodies that follow, NetworkAnimator, foliage save state, interest, lag compensation, request budget, bandwidth, kick), exit 0; screenshots `net-host.png`, `net-client.png`. Also with `NETTEST_SIM="latency=80,jitter=20,loss=0.05"` (bad network) and `NETTEST_SERVER=1` (host as dedicated server) |
 | Title screen | `VE_HEADLESS=1 SAVANNA_MENU=1 VE_CAPTURE=title.png VE_CAPTURE_FRAME=60 VE_BENCH=4,62 ./savanna` |
 | Specific view | `SAVANNA_TIME=21.3 SAVANNA_WEATHER=3 SAVANNA_POSE=36,4,22,60,-8 SAVANNA_DEBUG=1 ./savanna` (the pose is the player's feet, eyes 1.7 m above; `SAVANNA_FOV=23` sets the lens: vertical degrees, 23 = 50 mm on a 16:9 frame) |
@@ -77,7 +77,7 @@ All of these run with Vulkan validation on in Debug builds. Any
 | Windows builds (CI) | `.github/workflows/windows.yml` runs on every push to `main` / `claude/**` and on pull requests: MinGW-w64 GCC (+ the game template) and MSVC 2022 must build with zero first-party warnings. Read the run's job logs on GitHub (Actions tab) |
 | Clean shutdown | send SIGTERM (`timeout 10 ./savanna`): SDL turns it into a normal quit, so the whole shutdown path runs |
 | Benchmark | `VE_HEADLESS=1 VE_BENCH=120,30 SAVANNA_TIME=17.6 SAVANNA_WEATHER=0 ./savanna` (Release) → `[bench]` lines: main-thread CPU ms, frame ms, physics step, total and per-pass GPU ms, then exit |
-| Screenshot | `VE_HEADLESS=1 VE_CAPTURE=shot.png VE_CAPTURE_FRAME=60 ./savanna` (any test hook works alongside) |
+| Screenshot | `VE_HEADLESS=1 VE_CAPTURE=shot.png VE_CAPTURE_FRAME=60 ./savanna` (any test hook works alongside). On a software rasteriser `veSampleGrad` filters anisotropically itself so the ground looks as it does on a GPU (`VE_SOFTWARE_ANISOTROPY=0`: lavapipe's own, blurred result) |
 | Upscaling | add `VE_UPSCALER=temporal VE_RENDER_SCALE=0.5` (or `VE_UPSCALER=dlss VE_DLSS_QUALITY=performance`: TAA fallback without an RTX GPU) to any run; the autotest's stump step checks the sizes (`[autotest] upscaling:`). DLSS code compiles only with `-DVE_DLSS_SDK_DIR=<NVIDIA DLSS checkout>` |
 | Big worlds in the editor | `SAVANNA_EDITORTEST=bigworld VE_HEADLESS=1 ./savanna` → `[editortest] big world:` lines (savanna switched to sector files in /tmp: Edit mode streams and cooks around the camera, save splits the outposts out, an edit rewrites one file, reopen far away reads none, the edit is back), then exit |
 | Ray tracing A/B | ray tracing GPUs: `VE_HEADLESS=1 SAVANNA_TIME=16.5 SAVANNA_WEATHER=0 VE_CAPTURE=a.png VE_CAPTURE_FRAME=90 VE_BENCH=30,100 ./savanna`, then the same with `VE_RAY_TRACING=0` (no ray tracing at all), `SAVANNA_RT_SHADOWS=0` (cascaded sun shadows) or `SAVANNA_RT_FX=0` (screen-space GI / reflections). `SAVANNA_RT_LOD_BIAS=<n>`, `SAVANNA_SUN_SIZE=<degrees>` tune. Views worth comparing: fog shafts `SAVANNA_TIME=17.6 SAVANNA_WEATHER=1`; fire shadows `SAVANNA_TIME=21.3 SAVANNA_POSE=27,3.4,17,45,-10`; water reflections `SAVANNA_TIME=16.5 SAVANNA_POSE=-66,5,98,135,-10`. The autotest's `ray tracing:` lines check structures, skinned refits, effects and switching off / on (`not supported` elsewhere) |
@@ -113,6 +113,10 @@ north (-Z), 90 looks west (-X).
   tracing GPUs load the `.rt` one. Adding the marker needs a CMake re-run;
   testing only on a ray tracing GPU leaves the plain variant unexercised
   (`VE_RAY_TRACING=0`).
+- **Shader hot-reload watches the shader sources while the sandbox runs:**
+  editing a `.frag` / `.glsl` during a long headless run (a capture, the
+  autotest) recompiles it into that run. Finish the run first, or the frame
+  shows a half-made change.
 - **Static renderers need `refresh()` after code changes their fields**
   (mesh, materials, visible, castShadows, enabled): they're GPU instances
   and nothing re-reads them per frame. Transform, `setActive` and destroy are

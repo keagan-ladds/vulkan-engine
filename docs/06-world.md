@@ -540,7 +540,8 @@ the land around it.
                "roughness": "textures/ground/sand_roughness.png",
                "ao": "textures/ground/sand_ao.png",
                "height": "textures/ground/sand_height.png", "heightScale": 0.05,
-               "size": 4.0, "tint": [1, 1, 1], "normalStrength": 1.0, "roughnessValue": 0.9}
+               "size": 4.0, "tint": [1, 1, 1], "normalStrength": 1.0, "roughnessValue": 0.9,
+               "microShadow": 0.6}
   ```
 
   `size` is metres per repeat. Normal maps use the OpenGL convention (green =
@@ -550,7 +551,13 @@ the land around it.
   the higher texels win (stones poke through sand) instead of a soft
   cross-fade; and with `heightScale` (metres from the map's black to its
   white; 0.03-0.08 for stony ground, 0 = off) the ground has real relief
-  within 18 m of the camera (parallax occlusion). Normal, roughness and AO are
+  within 18 m of the camera (parallax occlusion; further through a long lens).
+  `microShadow` (0..1, 0 = off) lets the AO map shadow the sun as well: under
+  a low sun the pits between stones go dark, which is what gives gravel and
+  broken earth their grain; at noon nothing changes. Use it with an AO map
+  that shows the texture's own pits (bright on open ground, dark only in the
+  gaps): a map with a grey base level darkens the whole layer. Normal,
+  roughness and AO are
   packed into one texture on load and the height into the albedo's alpha, so a
   layer costs two texture fetches (plus the parallax steps near the camera).
   Far away each layer is drawn 5x, 25x... larger (the scale ladder in
