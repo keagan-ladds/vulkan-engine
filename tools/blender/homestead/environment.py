@@ -123,7 +123,7 @@ PAWPAW_LEAF_RGB = (0.060, 0.120, 0.022)
 
 # Aerial perspective (ART_DIRECTION 5.1): nothing nearer than 60 m, 10 % at 200 m, ~50 % at 1 km.
 HAZE_START_M = 60.0
-HAZE_SCALE_M = 950.0
+HAZE_SCALE_M = 1400.0
 HAZE_AWAY_RGB = (0.35, 0.325, 0.32)    # linear radiance, warm grey dust haze away from the sun
 HAZE_SUN_RGB = (0.56, 0.42, 0.31)     # warmer and brighter towards the sun (right of the hero frame)
 SUN_XY = Vector((L.SUN_VECTOR[0], L.SUN_VECTOR[1], 0.0)).normalized()

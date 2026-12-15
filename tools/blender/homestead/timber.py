@@ -454,8 +454,8 @@ def _attr(g, name):
     return hs.mask_attribute(g, name)
 
 
-def timber_material(name="hs_timber", shelter=(1.41, 0.84, 0.47), weather=(1.85, 1.56, 1.3),
-                    bleach=(2.05, 1.86, 1.62), rough_base=0.78, seed=0.0, tint=None):
+def timber_material(name="hs_timber", shelter=(1.41, 0.84, 0.47), weather=(1.60, 1.20, 0.86),
+                    bleach=(1.75, 1.45, 1.10), rough_base=0.78, seed=0.0, tint=None):
     """The master timber shader. Base: rough_wood scan glued to each piece (object box projection,
     grain along local X, random offset / flip / tint per object). Its colour is graded into five
     states by the per-vertex attributes of :func:`timber_attrs`: sheltered warm brown (#7d5a3c),
@@ -487,7 +487,7 @@ def timber_material(name="hs_timber", shelter=(1.41, 0.84, 0.47), weather=(1.85,
     def mul(col, k):
         return g.mix(1.0, col, tuple(k) + (1.0,), "RGBA", blend="MULTIPLY")
     sheltered = mul(c, shelter)
-    weathered = g.mix(0.32, mul(lum_c, weather), mul(c, weather), "RGBA")
+    weathered = g.mix(0.22, mul(lum_c, weather), mul(c, weather), "RGBA")
     bleached = mul(lum_c, bleach)
     ground = mul(c, (0.5, 0.36, 0.27))
     polished = mul(c, (0.80, 0.43, 0.24))
@@ -728,8 +728,8 @@ class Builder:
         self.coll = collection(scene)
         self.objects = []
         self.timber = timber_material()
-        self.timber_east = timber_material("hs_timber_east", shelter=(1.6, 0.78, 0.42), weather=(1.85, 1.55, 1.3),
-                                           bleach=(2.1, 1.9, 1.68), seed=3.0)
+        self.timber_east = timber_material("hs_timber_east", shelter=(1.6, 0.78, 0.42), weather=(1.60, 1.20, 0.86),
+                                           bleach=(1.8, 1.5, 1.15), seed=3.0)
         self.timber_new = timber_material("hs_timber_new", shelter=(2.1, 1.6, 0.85), weather=(2.1, 1.65, 0.95),
                                           bleach=(2.3, 1.9, 1.2), rough_base=0.7, seed=5.0)
         self.endgrain = endgrain_material()
