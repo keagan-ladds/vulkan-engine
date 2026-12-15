@@ -13,6 +13,8 @@ Optional hooks a detail module may also expose, used when its part is detailed:
 Usage (from this directory; set HOMESTEAD_THREADS=4 only when no other render is running)::
 
     python3 scene.py --detailed walls,openings --camera S1 --res 960x540 --samples 48 --out /path/x.png
+    python3 scene.py --detailed structure,roof,walls,openings,props,environment --camera S2,S3,S5 --post \
+        --out '/path/view_{camera}.png'   # several views from one build
     python3 scene.py --stage 2          # progress frame 02, hero camera, full size
     python3 scene.py --stage all        # every progress frame whose modules exist
 
@@ -133,12 +135,15 @@ def render_stage(number: int, samples=None, resolution=STAGE_RESOLUTION, out_dir
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--detailed", default="", help="comma-separated parts to build detailed (default none: all grey)")
-    ap.add_argument("--camera", default=L.HERO_CAMERA.name, help="layout camera: S1 (hero), S2, S3, S4a, S4b, S4c, S5")
+    ap.add_argument("--camera", default=L.HERO_CAMERA.name,
+                    help="layout camera: S1 (hero), S2, S3, S4a, S4b, S4c, S5; several separated by commas, or 'all', "
+                         "render from one build")
     ap.add_argument("--res", default="960x540", help="WIDTHxHEIGHT (default 960x540)")
     ap.add_argument("--samples", type=int, default=None, help="samples (default: the preset's)")
     ap.add_argument("--quality", default="preview", choices=sorted(hs.QUALITY_PRESETS), help="quality preset")
     ap.add_argument("--post", action="store_true", help="apply the final grade")
-    ap.add_argument("--out", default="", help="output PNG (default $HOMESTEAD_OUT/renders/scene_<camera>.png)")
+    ap.add_argument("--out", default="", help="output PNG (default $HOMESTEAD_OUT/renders/scene_<camera>.png); with "
+                                              "several cameras it must contain {camera}")
     ap.add_argument("--stage", default="", help="render progress frame N (2..8) or 'all' at full size instead")
     ap.add_argument("--save-blend", default="", help="also save the assembled scene to this .blend")
     args = ap.parse_args(argv)
@@ -150,13 +155,21 @@ def main(argv=None) -> int:
         return 0
     parts = [p for p in args.detailed.split(",") if p]
     width, height = (int(v) for v in args.res.lower().split("x"))
-    out = args.out or os.path.join(bo.out_dir(), "renders", "scene_%s.png" % args.camera)
-    os.makedirs(os.path.dirname(out), exist_ok=True)
+    cameras = sorted(L.CAMERAS) if args.camera == "all" else [c for c in args.camera.split(",") if c]
+    unknown = [c for c in cameras if c not in L.CAMERAS]
+    if unknown or not cameras:
+        ap.error("unknown camera %s (have %s)" % (", ".join(unknown) or "''", ", ".join(sorted(L.CAMERAS))))
+    pattern = args.out or os.path.join(bo.out_dir(), "renders", "scene_{camera}.png")
+    if len(cameras) > 1 and "{camera}" not in pattern:
+        ap.error("--out must contain {camera} when several cameras are rendered")
     t0 = time.time()
     built = build_scene(parts)
-    stats = render_view(out, parts, args.camera, args.samples, (width, height), args.quality, args.post)
-    print("built %d objects; %s %dx%d: %.0f s render, %.0f s total -> %s"
-          % (sum(len(v) for v in built.values()), args.camera, width, height, stats["seconds"], time.time() - t0, out))
+    print("built %d objects in %.0f s" % (sum(len(v) for v in built.values()), time.time() - t0), flush=True)
+    for camera in cameras:
+        out = pattern.replace("{camera}", camera)
+        os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+        stats = render_view(out, parts, camera, args.samples, (width, height), args.quality, args.post)
+        print("%s %dx%d: %.0f s render -> %s" % (camera, width, height, stats["seconds"], out), flush=True)
     if args.save_blend:
         print("saved", hs.save_blend(args.save_blend))
     return 0
