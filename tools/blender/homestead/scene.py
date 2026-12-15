@@ -51,7 +51,7 @@ STAGES = (
     (8, "final", ("structure", "roof", "walls", "openings", "props", "environment")),
 )
 FINAL_STAGE = 8                                   # the only stage that gets the grade (setup_post)
-PROGRESS_DIR = os.path.join(bo.DEFAULT_OUT, "progress")
+PROGRESS_DIR = os.path.join(bo.out_dir(), "progress")       # $HOMESTEAD_OUT/progress
 STAGE_QUALITY = "final"                           # common.QUALITY_PRESETS key of the progress frames
 STAGE_RESOLUTION = (1920, 1080)
 
@@ -138,7 +138,7 @@ def main(argv=None) -> int:
     ap.add_argument("--samples", type=int, default=None, help="samples (default: the preset's)")
     ap.add_argument("--quality", default="preview", choices=sorted(hs.QUALITY_PRESETS), help="quality preset")
     ap.add_argument("--post", action="store_true", help="apply the final grade")
-    ap.add_argument("--out", default="", help="output PNG (default renders/scene_<camera>.png in the scratch folder)")
+    ap.add_argument("--out", default="", help="output PNG (default $HOMESTEAD_OUT/renders/scene_<camera>.png)")
     ap.add_argument("--stage", default="", help="render progress frame N (2..8) or 'all' at full size instead")
     ap.add_argument("--save-blend", default="", help="also save the assembled scene to this .blend")
     args = ap.parse_args(argv)
@@ -150,7 +150,8 @@ def main(argv=None) -> int:
         return 0
     parts = [p for p in args.detailed.split(",") if p]
     width, height = (int(v) for v in args.res.lower().split("x"))
-    out = args.out or os.path.join(bo.DEFAULT_OUT, "renders", "scene_%s.png" % args.camera)
+    out = args.out or os.path.join(bo.out_dir(), "renders", "scene_%s.png" % args.camera)
+    os.makedirs(os.path.dirname(out), exist_ok=True)
     t0 = time.time()
     built = build_scene(parts)
     stats = render_view(out, parts, args.camera, args.samples, (width, height), args.quality, args.post)

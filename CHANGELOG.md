@@ -187,6 +187,11 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   new shader, `sandbox/shaders/masonry.frag`: blocks computed per pixel in
   world space under a coat of render that has partly fallen off, so modular
   walls continue each other without repeating.
+- **Tools: the homestead look-dev** (docs/15-homestead-lookdev.md): the art
+  target for the homestead, built and path-traced in Blender by the scripts in
+  `tools/blender/homestead/` (blueprint, Poly Haven asset manifest, one detail
+  module per part, a scene assembler). The docs show it frame by frame from
+  grey blockout to final. It is not loaded by the engine or the sandbox.
 - **Sandbox: two hero buildings in the outpost kit**, modelled part by part
   (`trading_store`, `garage` in `tools/blender/outpost_kit/make_kit.py`): masonry
   painted in bands, flaking joinery, a veranda on posts, a roller door, fitted

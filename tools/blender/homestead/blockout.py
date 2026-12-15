@@ -105,8 +105,8 @@ ORTHO_CLIP_END = 120.0                       # keeps the far hills out of the el
 ORTHO_HIDDEN = ("bo_env_trees", "bo_env_far")   # hidden in the orthographic views (they cover the building)
 
 OUT_ENV, REFERENCE_ENV = "HOMESTEAD_OUT", "HOMESTEAD_REFERENCE"
-DEFAULT_OUT = "/tmp/claude-0/s/284326555021/scratchpad/homestead"
-DEFAULT_REFERENCE = "/tmp/claude-0/s/284326555021/scratchpad/ref/ref_homestead.jpg"
+DEFAULT_OUT = os.path.join(HERE, ".cache", "out")           # git-ignored; override with $HOMESTEAD_OUT
+DEFAULT_REFERENCE = os.path.join(DEFAULT_OUT, "reference.jpg")    # optional concept image; $HOMESTEAD_REFERENCE
 
 # Where the top of each leaning prop rests (layout.props() gives only the foot; the rest point is
 # in the record's note). The bicycle's is derived from its 16 degree lean.
