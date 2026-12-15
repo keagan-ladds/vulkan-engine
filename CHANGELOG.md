@@ -340,7 +340,10 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   render does; `game_compare.py` undoes that table on a sandbox frame and
   on the look-dev's and prints how they compare as light, region by region
   (14 of 26 regions of the hero frame are within 0.15 stops now, 3 were
-  before the stage that added it). The baked assets are not committed yet.
+  before the stage that added it). The baked assets and the scene are in
+  `sandbox/assets` (`models/homestead/`, `materials/homestead/`,
+  `textures/homestead/`, `scenes/homestead_hero.json`; 188 MB), so
+  `SAVANNA_SCENE=scenes/homestead_hero.json` runs from a checkout.
   The sandbox reads `SAVANNA_FOV` (vertical field of view in degrees) to
   match a look-dev camera.
 - **Sandbox: two hero buildings in the outpost kit**, modelled part by part

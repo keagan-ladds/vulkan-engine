@@ -3,8 +3,21 @@
 **In progress.** The look-dev homestead ([15-homestead-lookdev.md](15-homestead-lookdev.md))
 is being turned into game assets and a sandbox scene, with the Blender frame as
 the target. This page records how far it is, how the assets are made and what
-is still missing. The baked models and textures are not committed yet: they are
-rebuilt by the scripts below until the port is settled.
+is still missing. The baked models, textures and scene are in `sandbox/assets`
+as of stage 5 (188 MB), so the scene runs from a checkout; the scripts below
+write them again. Later stages will change some of them (the texture sizes are
+not budgeted yet).
+
+```bash
+cd build/bin
+SAVANNA_SCENE=scenes/homestead_hero.json ./savanna                                   # starts at the hero camera
+SAVANNA_SCENE=scenes/homestead_hero.json VE_HEADLESS=1 VE_BENCH=120,30 ./savanna     # [bench] lines: CPU and GPU ms, per pass
+```
+
+The first start cooks the scene's textures (26 of them are 4096 px) and takes
+longer. Every frame on this page comes from a software rasteriser without ray
+tracing; on a graphics card ray tracing is on where the card has it, and
+`VE_RAY_TRACING=0` gives the picture shown here.
 
 Each pair below is the look-dev frame (path traced in Blender) above the
 sandbox's frame from the same camera. The sandbox frames are rendered by the
@@ -37,6 +50,17 @@ Everything is a script in `tools/blender/homestead/`; they need `bpy` 5.x,
 All take `--assets DIR` to write into another assets folder than
 `sandbox/assets`. `game_scene.py` comes last: it reads what the others report
 (`trees.json`, `cover.json`, `ground.json`).
+
+To write everything again: Python 3.13 with `bpy` 5.3, `numpy` and `Pillow`,
+and the look-dev's Poly Haven scans (`python3 fetch_assets.py --alternates`,
+3.6 GB into a git-ignored cache; `game_trees.py` and `game_ground.py` fetch a
+few more themselves). Then `game_export.py` once for each part, `game_trees.py`,
+`game_cover.py`, `game_ground.py`, `game_view.py` and `game_scene.py`. On four
+CPU cores the parts took 18 minutes (walls), 18 (structure), 31 (roof), 5
+(openings), 10 (props), 2 (plants) and 15 (hills); the other scripts were not
+timed. The whole chain has not been run from an empty folder in one go: the
+assets were built script by script. `game_scene.py` and `game_view.py` write
+the committed scene and view table again byte for byte.
 
 **Baking** (`game_export.py`). The look-dev materials are procedural and have
 no UV maps. A part's objects each get a UV map (Smart UV Project), with texels
@@ -482,6 +506,6 @@ python3 tools/blender/homestead/game_compare.py build/bin/hero.png --map differe
   room and the glass have not.
 - Foliage layers do not sway: the tufts by the house stand still while the
   veld moves.
-- The assets, a `SAVANNA_AUTOTEST` check and the scene are not in
-  `sandbox/assets` yet (188 MB as they are; the composed soil alone is 30 MB
-  of JPEG).
+- The texture sizes are not budgeted: 26 textures of 4096 px, 188 MB of
+  files (the composed soil alone is 30 MB of JPEG). And the scene has no
+  `SAVANNA_AUTOTEST` check of its own yet.

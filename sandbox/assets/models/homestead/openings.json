@@ -1,0 +1,22 @@
+{
+ "atlases": {
+  "openings": {
+   "size": 2048,
+   "texelsPerMetre": 409,
+   "objects": 62,
+   "megabytes": 3.7
+  },
+  "openings_alpha": {
+   "size": 1024,
+   "texelsPerMetre": 316,
+   "objects": 21,
+   "megabytes": 1.6
+  }
+ },
+ "triangles": [
+  26139,
+  7809,
+  1530
+ ],
+ "colliderTriangles": 540
+}

@@ -1,0 +1,21 @@
+{
+ "atlases": {
+  "roof_main": {
+   "size": 4096,
+   "texelsPerMetre": 349,
+   "objects": 39,
+   "megabytes": 7.9
+  },
+  "roof_lean": {
+   "size": 4096,
+   "texelsPerMetre": 365,
+   "objects": 35,
+   "megabytes": 7.8
+  }
+ },
+ "triangles": [
+  156780,
+  37576,
+  8641
+ ]
+}

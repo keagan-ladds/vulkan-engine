@@ -1,0 +1,22 @@
+{
+  "yard_dust": {
+    "source": "https://polyhaven.com/a/sandy_gravel_02",
+    "license": "CC0",
+    "metres": [
+      2.53,
+      2.53
+    ]
+  },
+  "yard_soil": {
+    "source": [
+      "https://polyhaven.com/a/red_dirt_mud_01",
+      "https://polyhaven.com/a/dry_ground_rocks"
+    ],
+    "license": "CC0",
+    "metres": [
+      6.0,
+      6.0
+    ],
+    "relief": 0.028
+  }
+}

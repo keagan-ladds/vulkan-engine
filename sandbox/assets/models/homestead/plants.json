@@ -1,0 +1,21 @@
+{
+ "atlases": {
+  "plants": {
+   "size": 1024,
+   "texelsPerMetre": 308,
+   "objects": 5,
+   "megabytes": 0.4
+  },
+  "plants_alpha": {
+   "size": 1024,
+   "texelsPerMetre": 261,
+   "objects": 2,
+   "megabytes": 0.2
+  }
+ },
+ "triangles": [
+  10082,
+  3024,
+  1075
+ ]
+}

@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "mode": "Cutout",
+  "albedo": "textures/homestead/tuft_cards_albedo.png",
+  "alphaCutoff": 0.5,
+  "roughness": 1.0,
+  "metallic": 0.0,
+  "normalStrength": 1.0,
+  "translucency": 0.45,
+  "translucencyColor": [
+    1.0,
+    1.0,
+    0.85
+  ]
+}

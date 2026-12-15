@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "mode": "Opaque",
+  "roughness": 1.0,
+  "metallic": 0.0,
+  "normalStrength": 1.0,
+  "albedo": "textures/homestead/twigs_albedo.jpg",
+  "normal": "textures/homestead/twigs_normal.jpg",
+  "metallicRoughness": "textures/homestead/twigs_orm.jpg",
+  "occlusion": "textures/homestead/twigs_orm.jpg"
+}
