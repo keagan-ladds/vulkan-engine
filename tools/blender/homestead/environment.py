@@ -145,10 +145,10 @@ FILL_POWER_W = 30.0
 FILL_RGB = (1.0, 0.72, 0.50)
 
 # Grade (ART_DIRECTION 5.2), applied in scene-linear before AgX.
-GRADE_SATURATION = 1.08
+GRADE_SATURATION = 1.10
 GRADE_SHADOW_LIFT = (0.0040, 0.0024, 0.0010)
 GRADE_SHADOW_KNEE = 0.06
-GRADE_GAIN = (1.0, 1.0, 1.0)
+GRADE_GAIN = (1.03, 1.0, 0.955)     # a little toward the golden light of the reference
 LUMA = (0.2126, 0.7152, 0.0722)
 
 # Scatter densities: instances per m2 where the density attribute is 1.
@@ -1359,7 +1359,7 @@ def build_pawpaw():
     for bm, nm, mat in ((bm_stem, "stem", ("pawpaw_stem", lambda: _simple(PREFIX + "pawpaw_stem", (0.20, 0.20, 0.15), 0.7))),
                         (bm_pet, "petioles", ("pawpaw_petiole", lambda: _simple(PREFIX + "pawpaw_petiole", (0.16, 0.22, 0.06), 0.5, 0.3))),
                         (bm_leaf, "leaves", ("pawpaw_leaf", lambda: _simple(PREFIX + "pawpaw_leaf", PAWPAW_LEAF_RGB, 0.45, 0.4))),
-                        (bm_dead, "dead_leaves", ("pawpaw_dead", lambda: _simple(PREFIX + "pawpaw_dead", (0.17, 0.11, 0.05), 0.8, 0.2))),
+                        (bm_dead, "dead_leaves", ("pawpaw_dead", lambda: _simple(PREFIX + "pawpaw_dead", (0.085, 0.052, 0.024), 0.85, 0.2))),
                         (bm_fruit, "fruit", ("pawpaw_fruit", lambda: _simple(PREFIX + "pawpaw_fruit", (0.12, 0.20, 0.035), 0.4)))):
         mesh = bpy.data.meshes.new(PREFIX + "pawpaw_" + nm)
         bm.to_mesh(mesh)
