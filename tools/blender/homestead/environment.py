@@ -76,11 +76,11 @@ TERRAIN_FAR = 4000.0                           # m, half size of the whole sheet
 TERRAIN_GROWTH = 1.35
 FAR_RELIEF_M = 0.5                             # layout.ground_z: +-0.5 m allowed beyond 30 m
 FAR_RELIEF_FROM, FAR_RELIEF_TO = 30.0, 80.0    # ramp-in of that relief
-TERRAIN_DICING_PX = 2.0                        # adaptive dicing of the displaced ground
+TERRAIN_DICING_PX = 4.0                        # adaptive dicing of the displaced ground
 
 # Ground maps (painted with numpy, sampled in the ground shader in world XY).
 MAP_X0, MAP_X1, MAP_Y0, MAP_Y1 = -18.0, 14.0, -21.0, 16.0
-MAP_RES = 32.0 / 3072.0                        # ~10.4 mm per pixel
+MAP_RES = 0.0125                               # 12.5 mm per pixel
 MAP_HEIGHT_RANGE = 0.12                        # 8-bit height: value 0.5 = 0, full range +-0.06 m
 TRENCH_DEPTH = 0.030                           # ART_DIRECTION 3.16 / layout.yard
 FILLET_HEIGHT = 0.03                           # soil and dust heaped against things (3.16: 30..60)
@@ -100,7 +100,7 @@ STAIR_BOX = (L.STAIR_X0, L.STAIR_FOOT_Y, L.STAIR_X1, L.DECK_EDGE_FRONT_Y)
 # (dust paler and less saturated, paths paler, veld straw-brown).
 BASE_TINT = (1.05, 1.00, 0.95)        # red_dirt_mud_01 (126, 84, 53) -> compacted #a0683f
 DUST_TINT = (0.95, 0.84, 0.70)        # sandy_gravel_02 (154, 115, 82) -> loose dust #b88357
-PATH_TINT = (1.22, 1.19, 1.16)        # red_dirt_mud_01 -> paler compacted path
+PATH_TINT = (1.36, 1.28, 1.20)        # red_dirt_mud_01 -> paler compacted path
 TRENCH_TINT = (1.25, 1.28, 1.09)         # red_laterite_soil_stones -> washed, pebbly drip line
 VELD_TINT = (0.55, 0.40, 0.24)        # withered_grass (172, 147, 121) -> straw-brown veld litter
 ROCKY_TINT = (0.81, 0.65, 0.61)       # dry_ground_rocks -> reddish tan gravelly soil
@@ -108,8 +108,8 @@ CRACK_TINT = (0.35, 0.24, 0.20)       # mud_cracked_dry_03 -> red mud plates at 
 WET_MULTIPLY = (0.42, 0.38, 0.36)     # compacted soil -> damp #6b4129
 ASH_RGB = (0.30, 0.29, 0.28)
 BARK_TINT = (1.25, 1.10, 1.30)        # bark_brown_02 (95, 86, 64) -> fissured thorn bark #6b5a48
-NEST_TINT = (1.9, 1.7, 1.0)           # riet_01 -> fresh straw of a weaver nest
-ROCK_TINT = (0.62, 0.48, 0.50)        # rock_face_03 -> pink-brown granite of the hills
+NEST_TINT = (1.25, 1.08, 0.72)          # riet_01 -> fresh straw of a weaver nest
+ROCK_TINT = (0.56, 0.47, 0.49)        # rock_face_03 -> pink-brown granite of the hills
 HILL_GRASS_TINT = (0.40, 0.31, 0.21)  # withered_grass -> dry grass slopes of the hills
 
 # Foliage (ART_DIRECTION 3.17: #55622f, roughness 0.5, translucency).
@@ -123,8 +123,8 @@ PAWPAW_LEAF_RGB = (0.060, 0.120, 0.022)
 
 # Aerial perspective (ART_DIRECTION 5.1): nothing nearer than 60 m, 10 % at 200 m, ~50 % at 1 km.
 HAZE_START_M = 60.0
-HAZE_SCALE_M = 1330.0
-HAZE_AWAY_RGB = (0.37, 0.31, 0.285)    # linear radiance, warm grey dust haze away from the sun
+HAZE_SCALE_M = 950.0
+HAZE_AWAY_RGB = (0.35, 0.325, 0.32)    # linear radiance, warm grey dust haze away from the sun
 HAZE_SUN_RGB = (0.56, 0.42, 0.31)     # warmer and brighter towards the sun (right of the hero frame)
 SUN_XY = Vector((L.SUN_VECTOR[0], L.SUN_VECTOR[1], 0.0)).normalized()
 
@@ -152,9 +152,9 @@ GRADE_GAIN = (1.0, 1.0, 1.0)
 LUMA = (0.2126, 0.7152, 0.0722)
 
 # Scatter densities: instances per m2 where the density attribute is 1.
-GRASS_STRIP_DENSITY = 26.0
-GRASS_FIELD_DENSITY = 22.0
-GRASS_FAR_DENSITY = 2.5
+GRASS_STRIP_DENSITY = 40.0
+GRASS_FIELD_DENSITY = 13.0
+GRASS_FAR_DENSITY = 1.8
 GRASS_FIELD_RADIUS = 70.0
 GRASS_FAR_RADIUS = 170.0
 PEBBLE_DENSITY = 10.0                 # ART_DIRECTION 3.16: 10 / m2, 50 / m2 along the drip lines
@@ -804,14 +804,14 @@ def build_ground_cover(terrain):
     grass_low = _import_sources("grass_low", "grass_medium_01", variant="dry", translucency=0.45, filter_fn=_lod0)
     grass_green = _import_sources("grass_green", "grass_medium_01", translucency=0.4, filter_fn=_lod0)
     weeds = _import_sources("weeds", "nettle_plant", variant="dry", translucency=0.35, filter_fn=_lod0)
-    weeds_green = _import_sources("weeds_green", "weed_plant_02", translucency=0.4, filter_fn=_lod0)
-    shrub_small = _import_sources("shrub_small", "wild_rooibos_bush", translucency=0.3)
-    shrub_twig = _import_sources("shrub_twig", "shrub_02", translucency=0.3)
+    weeds_green = _import_sources("weeds_green", "weed_plant_02", translucency=0.4, filter_fn=_lod0, max_px=512)
+    shrub_small = _import_sources("shrub_small", "wild_rooibos_bush", translucency=0.3, max_px=512)
+    shrub_twig = _import_sources("shrub_twig", "shrub_02", translucency=0.3, max_px=512)
     shrub_big = _import_sources("shrub_big", "searsia_lucida", translucency=0.3,
-                                filter_fn=lambda o: _lod0(o) and o.name[len("searsia_lucida_")] in "defg")
-    pebbles = _import_sources("pebbles", "namaqualand_stones_01")
-    rocks = _import_sources("rocks", "namaqualand_rocks_01")
-    twigs = _import_sources("twigs", "dry_branches_medium_01")
+                                filter_fn=lambda o: _lod0(o) and o.name[len("searsia_lucida_")] in "defg", max_px=512)
+    pebbles = _import_sources("pebbles", "namaqualand_stones_01", max_px=512)
+    rocks = _import_sources("rocks", "namaqualand_rocks_01", max_px=1024)
+    twigs = _import_sources("twigs", "dry_branches_medium_01", max_px=512)
     tufts = hs.get_collection(PREFIX + "src_tufts", parent=_coll())     # tall and low tufts mixed
     if not len(tufts.objects):
         for o in list(grass_tall.objects) + list(grass_low.objects)[:3]:
@@ -822,7 +822,7 @@ def build_ground_cover(terrain):
             litter.objects.link(o)
     out = [
         _scatter("grass_strip", terrain, tufts, "grass_strip", GRASS_STRIP_DENSITY, (1.4, 2.5), sink=0.015, tilt=8, seed=1),
-        _scatter("grass_field", terrain, tufts, "grass_field", GRASS_FIELD_DENSITY, (1.6, 2.9), sink=0.015, tilt=7, seed=2),
+        _scatter("grass_field", terrain, tufts, "grass_field", GRASS_FIELD_DENSITY, (1.9, 3.3), sink=0.015, tilt=7, seed=2),
         _scatter("grass_far", terrain, grass_tall, "grass_far", GRASS_FAR_DENSITY, (2.6, 3.6), sink=0.02, tilt=6, seed=3),
         _scatter("grass_green", terrain, grass_green, "green", 40.0, (0.9, 1.6), sink=0.01, tilt=8, seed=4),
         _scatter("weeds", terrain, weeds, "weeds", 6.0, (1.6, 3.0), sink=0.01, tilt=10, seed=5),
@@ -1461,9 +1461,9 @@ def build_outcrop():
     """The granite koppie at layout.OUTCROP: a scanned boulder stack with loose boulders round it."""
     ox, oy = L.OUTCROP["centre"]
     rng = random.Random(SEED + 600)
-    cliff1 = _import_sources("cliff1", "namaqualand_cliff_01")
-    cliff2 = _import_sources("cliff2", "namaqualand_cliff_02")
-    blds = [_import_sources("boulder_%s" % i, "namaqualand_boulder_%s" % i) for i in ("03", "04")]
+    cliff1 = _import_sources("cliff1", "namaqualand_cliff_01", max_px=1024)
+    cliff2 = _import_sources("cliff2", "namaqualand_cliff_02", max_px=512)
+    blds = [_import_sources("boulder_%s" % i, "namaqualand_boulder_%s" % i, max_px=512) for i in ("03", "04")]
     out = []
     h_lo, h_hi = L.OUTCROP["height"]
     for k, (coll, dx, dy, s) in enumerate(((cliff1, 0.0, 0.0, h_hi / 5.0 * 1.05), (cliff2, -5.5, 3.0, 0.9))):
@@ -1592,9 +1592,11 @@ def _hill_material():
 
 # ------------------------------------------------------------------------------------------ build
 def _limit_texture_sizes():
-    """Shrink every image of this part's own materials to TEXTURE_MAX_PX except the hero ground sets
-    (seen within a few metres from S3 / S4b) and the painted ground maps. Halves this part's
-    texture memory, which Blender and Cycles each hold once."""
+    """Shrink this part's own images to save memory, which Blender and Cycles each hold once: the hero
+    ground sets (seen within a few metres from S3 / S4b) keep 2048 px colour maps, every other colour map
+    is capped at TEXTURE_MAX_PX, and the float maps (displacement, normal) at half that, the hero ones at
+    TEXTURE_MAX_PX. Cut-out alpha maps keep TEXTURE_MAX_PX so the grass edges stay crisp. The painted
+    ground maps are left alone."""
     seen = set()
     for mat in bpy.data.materials:
         if not mat.name.startswith(PREFIX) or mat.node_tree is None:
@@ -1604,11 +1606,14 @@ def _limit_texture_sizes():
             if img is None or img.name in seen or img.name.startswith(PREFIX):
                 continue
             seen.add(img.name)
-            if any(img.name.startswith(k) for k in HERO_TEXTURES):
-                continue
+            hero = any(img.name.startswith(k) for k in HERO_TEXTURES)
+            if img.is_float and "alpha" not in img.name:
+                cap = TEXTURE_MAX_PX if hero else TEXTURE_MAX_PX // 2
+            else:
+                cap = 2 * TEXTURE_MAX_PX if hero else TEXTURE_MAX_PX
             w, h = img.size
-            if max(w, h) > TEXTURE_MAX_PX:
-                k = TEXTURE_MAX_PX / max(w, h)
+            if max(w, h) > cap:
+                k = cap / max(w, h)
                 img.scale(max(1, int(w * k)), max(1, int(h * k)))
 
 
