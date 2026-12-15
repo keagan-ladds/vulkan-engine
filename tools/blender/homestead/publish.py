@@ -93,7 +93,7 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     src = source_dir()
     os.makedirs(args.out, exist_ok=True)
-    missing, sheet, written = [], [], []
+    missing, sheet, written, sheet_stale = [], [], [], False
     jobs = [(os.path.join(src, "progress", stem + ".png"), stem + ".jpg", label) for stem, label in PROGRESS]
     jobs += [(os.path.join(src, "views", camera + ".png"), "view_%s_%s.jpg" % (camera.lower(), what), None)
              for camera, what in VIEWS.items()]
@@ -103,9 +103,10 @@ def main(argv=None) -> int:
             continue
         if to_jpeg(png, os.path.join(args.out, name), args.quality, args.force):
             written.append(name)
+            sheet_stale = sheet_stale or bool(label)
         if label:
             sheet.append((png, label))
-    if sheet and (written or args.force or not os.path.exists(os.path.join(args.out, "progress_sheet.jpg"))):
+    if sheet and (sheet_stale or not os.path.exists(os.path.join(args.out, "progress_sheet.jpg"))):
         contact_sheet(sheet, os.path.join(args.out, "progress_sheet.jpg"), args.quality)
         written.append("progress_sheet.jpg")
     print("wrote %d file(s) to %s%s" % (len(written), args.out, ": " + ", ".join(written) if written else ""))

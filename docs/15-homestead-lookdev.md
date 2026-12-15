@@ -29,6 +29,21 @@ differ only in what has been detailed. Parts not yet detailed stay grey.
 | ![](screenshots/homestead_lookdev/07_environment.jpg) | **07** Environment: ground, grass, trees, hill range, sky |
 | ![](screenshots/homestead_lookdev/08_final.jpg) | **08** Final grade |
 
+## Other views of the finished scene
+
+The blueprint fixes six more cameras. They are rendered from the finished,
+graded scene and show what the hero frame cannot: the surfaces up close and
+the sides that face away from it.
+
+| View | Camera |
+|---|---|
+| ![](screenshots/homestead_lookdev/view_s3_walkup.jpg) | **S3** Walk-up, eye height at the foot of the steps |
+| ![](screenshots/homestead_lookdev/view_s4a_wall.jpg) | **S4a** West wall close-up: earth render flaking off the scratch coat and the mud brick |
+| ![](screenshots/homestead_lookdev/view_s4c_roof.jpg) | **S4c** Roof: lapped sheets in their five states of rust, ridge and hip caps |
+| ![](screenshots/homestead_lookdev/view_s2_west.jpg) | **S2** West three-quarter: tank tower, pawpaw, gable end |
+| ![](screenshots/homestead_lookdev/view_s4b_ground.jpg) | **S4b** Ground contact: stone plinth, soil, grass |
+| ![](screenshots/homestead_lookdev/view_s5_back.jpg) | **S5** Back three-quarter, the shaded side |
+
 ## What is in `tools/blender/homestead/`
 
 | File | What it is |
