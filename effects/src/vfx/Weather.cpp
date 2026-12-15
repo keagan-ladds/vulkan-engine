@@ -153,17 +153,18 @@ void Weather::update(float dt)
     m_wetness += (m_current.rain - m_wetness) * std::min(1.0f, rate * dt);
 
     ve::Renderer& r = renderer();
+    const float coverage = std::clamp(m_current.coverage * coverageScale, 0.0f, 1.0f);
     if (auto* atmo = r.graph().findPass<AtmospherePass>()) {
-        atmo->coverage = m_current.coverage;
+        atmo->coverage = coverage;
         atmo->cloudDensity = m_current.cloudDensity;
         atmo->haze = m_current.haze;
-        atmo->overcast = std::clamp((m_current.coverage - 0.5f) * 2.0f, 0.0f, 1.0f);
+        atmo->overcast = std::clamp((coverage - 0.5f) * 2.0f, 0.0f, 1.0f);
     }
     m_gustPhase += dt;
     const float gust = 1.0f + 0.35f * std::sin(m_gustPhase * 0.7f) * std::sin(m_gustPhase * 1.9f + 1.0f);
     const glm::vec2 dir = glm::normalize(windDirection);
     r.setGlobalParam(SlotWind, glm::vec4(dir, m_current.wind * gust, gust));
-    r.setGlobalParam(SlotWeather, glm::vec4(m_wetness, m_current.rain, m_current.coverage, m_current.fog));
+    r.setGlobalParam(SlotWeather, glm::vec4(m_wetness, m_current.rain, coverage, m_current.fog));
 
     const ve::Scene& sc = scene();
     if (ParticleEmitter* emitter = m_rain.get(sc)) emitter->settings.rate = m_current.rain * 2500.0f;

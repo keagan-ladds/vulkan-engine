@@ -62,6 +62,10 @@ public:
 
     // --- Sky -------------------------------------------------------------------
     float sunIlluminance = 9.0f;  ///< overall sky brightness
+    /// Multiplies the sun's colour where it lights things: the scene's sun light (DayNightCycle), the ground's
+    /// bounce, the clouds and the fog. The sky itself keeps the model's colours. (1, 1, 1) = the sun as the
+    /// model's clean air leaves it; dust and smoke redden a low sun more, e.g. (1, 1, 0.8).
+    glm::vec3 sunTint{1.0f};
     float haze = 1.5f;            ///< aerosol (Mie) amount: >1 = hazy, dusty air
     float mieAnisotropy = 0.8f;   ///< size of the glow around the sun
     float multipleScattering = 1.0f; ///< Approximate multiple scattering: brightens the sky's base colour.

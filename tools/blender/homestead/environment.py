@@ -1822,6 +1822,20 @@ def setup_lighting(scene) -> dict:
     return light
 
 
+def grade_colours(colours, exposure_ev=0.0):
+    """The grade of setup_post as arithmetic: scene-linear ``colours`` (an N x 3 array) graded as the compositor
+    grades a pixel. Keep the two in step. ``exposure_ev``: the colours are given this many stops brighter than the
+    compositor sees them (the view's exposure already applied), and come back so (game_view.py's table)."""
+    k = 2.0 ** exposure_ev
+    c = np.asarray(colours, np.float64) / k
+    lum = c @ np.asarray(LUMA)
+    c = lum[:, None] + (c - lum[:, None]) * GRADE_SATURATION
+    t = np.minimum(lum / GRADE_SHADOW_KNEE, 1.0)
+    knee = 1.0 - t * t * (3.0 - 2.0 * t)
+    c = c + np.asarray(GRADE_SHADOW_LIFT) * knee[:, None]
+    return np.maximum(c * np.asarray(GRADE_GAIN), 0.0) * k
+
+
 def setup_post(scene):
     """Lens finish (common.setup_post: faint bloom, 0.15 stop vignette, fine grain) and the grade of
     ART_DIRECTION 5.2 in scene-linear: saturation +8 %, a slight warm lift in the shadows, gain."""

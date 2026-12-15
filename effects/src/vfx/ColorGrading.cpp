@@ -13,7 +13,9 @@ namespace vfx {
 namespace {
 struct GradingPush { // color_grading.frag
     glm::vec4 whiteBalance, filter, shadows, highlights, lift, gamma, gain;
-    uint32_t sceneColor, tonemapper, lut, lutSize;
+    uint32_t sceneColor;
+    uint32_t tonemapper; // bits 0..7 the curve, 8..19 the size of `lut`, 20..31 the size of `viewLut`
+    uint32_t lut, viewLut;
 };
 static_assert(sizeof(GradingPush) <= ve::kPushConstantBytes);
 
@@ -84,13 +86,27 @@ void ColorGradingPass::prepare(ve::FrameData&)
     p.gamma = glm::vec4(s.gamma, s.whitePoint);
     p.gain = glm::vec4(s.gain, s.lutContribution);
     p.sceneColor = inputIndex(0);
-    p.tonemapper = static_cast<uint32_t>(s.tonemapper);
+    // A strip is N slices of N x N side by side; N has 12 bits in the push constants.
+    const auto strip = [](const std::shared_ptr<ve::Texture>& t) {
+        return t && t->height() > 1 && t->height() < 4096 && t->width() == t->height() * t->height();
+    };
+    uint32_t tonemapper = static_cast<uint32_t>(s.tonemapper);
     p.lut = 0xFFFFFFFFu;
-    p.lutSize = 0;
-    if (s.lut && s.lut->height() > 1 && s.lut->width() == s.lut->height() * s.lut->height()) {
+    p.viewLut = 0xFFFFFFFFu;
+    uint32_t lutSize = 0, viewLutSize = 0;
+    if (strip(s.lut)) {
         p.lut = s.lut->index();
-        p.lutSize = s.lut->height();
+        lutSize = s.lut->height();
     }
+    if (s.tonemapper == ColorGradingSettings::Tonemapper::ViewLut) {
+        if (strip(s.viewLut)) {
+            p.viewLut = s.viewLut->index();
+            viewLutSize = s.viewLut->height();
+        } else {
+            tonemapper = static_cast<uint32_t>(ColorGradingSettings::Tonemapper::AgX); // no table: the nearest curve
+        }
+    }
+    p.tonemapper = tonemapper | (lutSize << 8) | (viewLutSize << 20);
     setPush(p);
 }
 
@@ -103,8 +119,9 @@ void ColorGradingPass::onGui()
     }
     ColorGradingSettings& s = settings;
     int tm = static_cast<int>(s.tonemapper);
-    if (ImGui::Combo("Tonemapper", &tm, "ACES (fitted)\0ACES (Hill)\0AgX\0Filmic (Hable)\0Reinhard\0Khronos Neutral\0None\0"))
+    if (ImGui::Combo("Tonemapper", &tm, "ACES (fitted)\0ACES (Hill)\0AgX\0Filmic (Hable)\0Reinhard\0Khronos Neutral\0None\0View LUT\0"))
         s.tonemapper = static_cast<ColorGradingSettings::Tonemapper>(tm);
+    if (s.tonemapper == ColorGradingSettings::Tonemapper::ViewLut && !s.viewLut) ImGui::TextDisabled("no view LUT set: AgX");
     if (s.tonemapper == ColorGradingSettings::Tonemapper::Filmic || s.tonemapper == ColorGradingSettings::Tonemapper::Reinhard)
         ImGui::SliderFloat("White point", &s.whitePoint, 1.0f, 20.0f);
     ImGui::SliderFloat("Exposure (EV)", &s.exposureEV, -3.0f, 3.0f);

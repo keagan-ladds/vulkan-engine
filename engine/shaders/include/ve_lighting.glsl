@@ -477,7 +477,10 @@ uint veLightAt(VeLightList list, uint k)
 // `sun0Shadow` returns the shadow of directional light 0 at the surface if it
 // was computed (the light faces the surface), or -1, so shaders that add their
 // own sun terms (grass translucency) don't sample the shadow map twice.
-vec3 veEvaluateLighting(VeSurface s, out float sun0Shadow)
+// `ambient` returns the part of the result that is fill light (veAmbient: the
+// sky, the ground's bounce, probes); the rest comes straight from the lights
+// or is the surface's own glow.
+vec3 veEvaluateLighting(VeSurface s, out float sun0Shadow, out vec3 ambient)
 {
     vec3 V = normalize(frame.cameraPosition.xyz - s.position);
     float viewDepth = dot(s.position - frame.cameraPosition.xyz, frame.cameraForward.xyz);
@@ -510,15 +513,25 @@ vec3 veEvaluateLighting(VeSurface s, out float sun0Shadow)
         float shadow = vePointShadow(i, s.position, s.normal) * veMicroShadow(s.microShadow, ndl);
         color += veBRDF(s, V, l, L.color.rgb * cone * (vePointAttenuation(dist, L.positionRange.w) * shadow));
     }
-    color += veAmbient(s, V) + s.emissive;
+    ambient = veAmbient(s, V);
+    color += ambient + s.emissive;
 
     // Debug: tint by cascade of the first shadowed directional light.
     if ((frame.lightCounts.w & 1u) != 0u && frame.lightCounts.x > 0u) {
         int c = veCascadeIndex(lights.directional[0], viewDepth);
         const vec3 tints[4] = vec3[4](vec3(1, 0.3, 0.3), vec3(0.3, 1, 0.3), vec3(0.3, 0.3, 1), vec3(1, 1, 0.3));
-        if (c >= 0) color *= tints[c];
+        if (c >= 0) {
+            color *= tints[c];
+            ambient *= tints[c];
+        }
     }
     return color;
+}
+
+vec3 veEvaluateLighting(VeSurface s, out float sun0Shadow)
+{
+    vec3 ambient;
+    return veEvaluateLighting(s, sun0Shadow, ambient);
 }
 
 vec3 veEvaluateLighting(VeSurface s)
@@ -541,14 +554,30 @@ vec3 veEvaluateLighting(VeSurface s)
 //   vec4 g = SceneNormal at the pixel, P = veWorldFromDepth(uv, depth)
 //   vec3 albedo = veLitReflectance(P, normalize(g.xyz), g.w, SceneColor at the pixel);
 //
+// `ambientShare` returns how much of the pixel's light is fill light (0..1):
+// 1 in the shade, next to 0 on a sunlit wall or a lamp's glass. It is what
+// occlusion found after the forward pass may take away (ssgi.frag): the sun
+// and the lamps have shadows of their own.
+//
 // Costs one veEvaluateLighting: in a pass that reads the shadow maps
 // (FullscreenPass: samplesShadows), and marked `// @ve-ray-tracing` so the
 // white surface is shadowed as the pixel was.
-vec3 veLitReflectance(vec3 position, vec3 normal, float roughness, vec3 lit)
+vec3 veLitReflectance(vec3 position, vec3 normal, float roughness, vec3 lit, out float ambientShare)
 {
     VeSurface s = veDefaultSurface(position, normal, vec3(1.0));
     s.roughness = roughness;
-    return clamp(lit / max(veEvaluateLighting(s), vec3(1e-5)), 0.0, 1.0);
+    float sun0Shadow;
+    vec3 ambient;
+    vec3 white = veEvaluateLighting(s, sun0Shadow, ambient);
+    vec3 reflectance = clamp(lit / max(white, vec3(1e-5)), 0.0, 1.0);
+    ambientShare = clamp(veLuminance(reflectance * ambient) / max(veLuminance(lit), 1e-5), 0.0, 1.0);
+    return reflectance;
+}
+
+vec3 veLitReflectance(vec3 position, vec3 normal, float roughness, vec3 lit)
+{
+    float ambientShare;
+    return veLitReflectance(position, normal, roughness, lit, ambientShare);
 }
 
 // ---- Translucency (thin surfaces: leaves, paper, cloth, lampshades) -----------

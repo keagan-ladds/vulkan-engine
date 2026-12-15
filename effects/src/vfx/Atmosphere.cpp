@@ -238,7 +238,7 @@ void AtmospherePass::prepare(ve::FrameData& frame)
 
     const glm::vec3 T = sunTransmittance(m_sunDir, haze);
     // Overcast skies block most direct sun and dim/grey the sky.
-    m_sunRadiance = T * sunIlluminance * (1.0f - 0.85f * overcast);
+    m_sunRadiance = T * sunTint * sunIlluminance * (1.0f - 0.85f * overcast);
     const float night = glm::smoothstep(0.05f, -0.15f, m_sunDir.y);
 
     // Sky ambient: average radiance of a few sky directions.
@@ -379,6 +379,7 @@ void AtmospherePass::onGui()
     ImGui::SliderFloat("Haze", &haze, 0.0f, 10.0f);
     ImGui::SliderFloat("Mie anisotropy", &mieAnisotropy, 0.0f, 0.95f);
     ImGui::SliderFloat("Multiple scattering", &multipleScattering, 0.0f, 4.0f);
+    ImGui::ColorEdit3("Sun tint", &sunTint.x);
     ImGui::SliderFloat("Sun disc size", &sunDiskSize, 0.5f, 6.0f);
     ImGui::SliderFloat("Stars", &starBrightness, 0.0f, 4.0f);
     ImGui::SliderFloat("Overcast", &overcast, 0.0f, 1.0f);

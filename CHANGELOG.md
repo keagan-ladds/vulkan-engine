@@ -147,6 +147,43 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **Blender's display transform in the engine: a view LUT.**
+  `vfx::ColorGradingSettings::viewLut` with `Tonemapper::ViewLut` reads the
+  display colour of a scene-linear colour from a table instead of computing a
+  tone curve, and `tools/blender/view_lut.py` writes that table from Blender
+  itself for any view transform and look (AgX "Medium High Contrast" by
+  default), with white balance if asked. An asset then shows in the engine
+  as it does in Blender, and an engine frame can be compared with a Blender
+  render light for light: 99 % of colours come out within a level of 255 at
+  the default 48 texels an axis. The engine's own AgX is a short fit: with
+  `contrast` 1.2 for the look it shows mid grey 10 levels brighter than
+  Blender and dark saturated colours paler. The table is a strip like the
+  grading LUT (2304 x 48), its axes the log2 of red, green and blue over
+  `kViewLutMinStop` .. `kViewLutMaxStop`; exposure stays a setting, the
+  look's contrast is in the table (`contrast` 1). Sandbox scenes:
+  `SceneLook.viewLut`. `SAVANNA_AUTOTEST` shows a frame through a table that
+  hands the channels on by one and has no curve. Ready made:
+  `sandbox/assets/textures/view_agx_mhc.png` (AgX, "Medium High Contrast";
+  38 KB). A script can fold a scene-linear grade of its own into a table
+  (`view_lut.write(path, grade=...)`).
+- **`vfx::AtmospherePass::sunTint`**: multiplies the sun's colour on
+  everything the sun lights (the scene's sun light through `DayNightCycle`,
+  the ground's bounce, the clouds, the fog), not the sky's. The sky model's
+  air is clean; dust and smoke redden a low sun more than it does.
+- **`vfx::Weather::coverageScale`**: multiplies every preset's cloud
+  coverage, for a scene with fewer or more clouds than the presets' in every
+  weather. (A `Weather` sets the atmosphere's coverage, cloud density and
+  haze every frame, so a value written to the pass does not last.)
+- **`SceneLook`** (sandbox) sets more of a scene's light:
+  `multipleScattering` (`AtmospherePass::multipleScattering`: 0 is a deep
+  blue sky above a pale horizon where 1 is milky), `groundAlbedo` (the colour
+  of the ground's bounce), `sunTint`, and `tonemapper` 6: no tone curve, to
+  read light off a frame.
+- **`veEvaluateLighting(s, sun0Shadow, ambient)`** and
+  **`veLitReflectance(position, normal, roughness, lit, ambientShare)`** in
+  `ve_lighting.glsl`: the lighting with its fill light returned on its own,
+  and how much of a lit pixel's light is fill light (1 in the shade, next to
+  0 in the sun), for passes that run after the forward pass.
 - **The sun's small shadows without ray tracing: `vfx::ContactShadowsPass`.**
   The cascades skip casters smaller than two shadow texels and their bias
   leaves a lit gap wherever something stands on the ground, so pebbles,
@@ -168,6 +205,8 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   changed, `_c.png`). Those checks now set their own conditions (clear, dry
   weather, a low sun, the view from the level's player start) and put the
   earlier ones back: a full run reaches them in rain at noon.
+  **`SAVANNA_AUTOTEST_PICTURE=<n>`** runs only the n-th of those checks
+  (0 = the first): with `SAVANNA_AUTOTEST=85` one check instead of seven.
 - **`veOpenAbove(p, known)`** in `ve_lighting.glsl`: whether nothing is
   straight above a point (1) or a roof, a ledge or a canopy is (0), from the
   top-down depth map the sky visibility draws around the camera. `known`
@@ -295,9 +334,15 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   records where the look-dev scattered them; `game_ground.py` makes the
   yard's ground (a dust scan, and a soil composed from two scans as the
   look-dev mixes them); `game_scene.py` writes `scenes/homestead_hero.json`
-  with the look-dev's yard, ground cover, veld, sun and cameras. The baked
-  assets are not committed yet. The sandbox reads `SAVANNA_FOV` (vertical
-  field of view in degrees) to match a look-dev camera.
+  with the look-dev's yard, ground cover, veld, sun and cameras;
+  `game_view.py` writes the look-dev's grade, white balance and display
+  transform as a view LUT, so the scene shows colours as the look-dev's
+  render does; `game_compare.py` undoes that table on a sandbox frame and
+  on the look-dev's and prints how they compare as light, region by region
+  (14 of 26 regions of the hero frame are within 0.15 stops now, 3 were
+  before the stage that added it). The baked assets are not committed yet.
+  The sandbox reads `SAVANNA_FOV` (vertical field of view in degrees) to
+  match a look-dev camera.
 - **Sandbox: two hero buildings in the outpost kit**, modelled part by part
   (`trading_store`, `garage` in `tools/blender/outpost_kit/make_kit.py`): masonry
   painted in bands, flaking joinery, a veranda on posts, a roller door, fitted
@@ -822,6 +867,22 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   `TerrainBiome`, `TerrainMaterial`.
 
 ### Fixed
+- **Screen-space occlusion no longer darkens sunlight.**
+  `vfx::ScreenSpaceGIPass` multiplied the whole lit pixel by its occlusion
+  (`aoStrength`, 0.7), the sun's light included, so every sunlit surface with
+  something near it was dimmed as if it stood in shade: a wall behind a
+  railing, posts, a deck under a roof, the ground round a tank stand. The
+  occlusion now counts against the pixel's fill light only (the sky, the
+  ground's bounce, probes); the sun and the lamps keep their own shadows.
+  The pass works out the fill light's share of the pixel from the lighting
+  itself (`veLitReflectance` with `ambientShare`, see Added), as it does the
+  albedo. The same in the ray-traced version (`rt_gi.frag`; compiled, not
+  seen on a GPU yet). What changes in a scene: sunlit and lamp-lit surfaces
+  in corners and behind clutter are brighter, shade is as before. Cost: the
+  pass's one lighting evaluation now runs for every traced pixel that found
+  occlusion, not only those that got bounce. `SAVANNA_AUTOTEST` measures
+  what the occlusion takes off a wall in a niche, in fill light alone and
+  under a lamp.
 - **The sunlit ground's bounce reaches occluded surfaces out in the open.**
   The ambient light gave a surface none of that bounce once its occlusion
   (`VeSurface::ao`: an occlusion map, vertex alpha) fell below 0.7, and only

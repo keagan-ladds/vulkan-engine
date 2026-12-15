@@ -79,6 +79,9 @@ public:
 
     std::array<State, static_cast<size_t>(Type::Count)> presets; ///< Values of each preset (editable).
     glm::vec2 windDirection{0.8f, 0.6f};                         ///< Horizontal wind direction (x, z).
+    /// Multiplier on every preset's cloud coverage: a scene's own amount of cloud (0.5 = half the presets'
+    /// coverage, a drier sky in every weather; 1 = the presets'). The result is clamped to 0..1.
+    float coverageScale = 1.0f;
     Type startWeather = Type::Clear;           ///< applied on start (unless setWeather was called first)
     std::shared_ptr<ve::AudioClip> rainSound;  ///< steady rain loop
     std::shared_ptr<ve::AudioClip> stormSound; ///< heavy rain + thunder loop (Thunderstorm)

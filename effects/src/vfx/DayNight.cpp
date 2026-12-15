@@ -111,7 +111,8 @@ void DayNightCycle::update(float dt)
 
     // Sunlight colour = what survives the atmosphere: white at noon, deep orange at sunset.
     const float haze = weatherNow ? weatherNow->current().haze : 1.5f;
-    const glm::vec3 T = vfx::AtmospherePass::sunTransmittance(m_towardsSun, haze);
+    glm::vec3 T = vfx::AtmospherePass::sunTransmittance(m_towardsSun, haze);
+    if (const auto* sky = renderer().graph().findPass<vfx::AtmospherePass>()) T *= sky->sunTint; // (the look's own colour of the sun)
     const float maxT = std::max({T.r, T.g, T.b, 1e-4f});
     const float weatherScale = weatherNow ? weatherNow->sunScale() : 1.0f;
     if (sunLight) {

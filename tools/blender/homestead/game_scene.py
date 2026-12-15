@@ -36,16 +36,31 @@ EYE_HEIGHT = 1.7                # the sandbox player's eyes above its feet (SAVA
 SUN_TILT_DEG = 25.0             # vfx::DayNightCycle::sunDirection: the sun's arc leans this far south
 
 # What the scene's SceneLook is set to (the rest stays as the showcase has it).
-LOOK = {"exposureEV": 0.6, "contrast": 1.2, "saturation": 1.06, "vibrance": 0.1, "temperature": 3.0, "bloom": 0.06,
-        "giIntensity": 1.0, "fogDensity": 0.0007, "fogHeightFalloff": 0.004,
-        # The sun as bright as the sky's own (DAY) and the ground's bounce to match: sunlit and shaded sides
-        # stand as far apart as they do outdoors (the showcase's fill light is about three times this).
-        "groundBounce": 1.0, "ambient": 0.55}
+LOOK = {
+    # Colour: the look-dev's own grade and display transform as a table (game_view.py writes it), so the scene's
+    # grade is neutral and a colour shows as it does in the look-dev's render. Exposure: the sun on a white card
+    # facing it reads what the look-dev's does (4.5 scene-linear in red).
+    "viewLut": "textures/homestead/view_lookdev.png", "exposureEV": 0.8, "contrast": 1.0, "saturation": 1.0, "vibrance": 0.0,
+    "temperature": 0.0, "bloom": 0.06,
+    # The sun: as bright as the sky's own (DAY), and as yellow as the look-dev's (its HDRI's sun has 0.54 of its
+    # red in blue, the sky model's clean air leaves 0.67).
+    "sunTint": [1.0, 1.0, 0.8],
+    # The sky: no second scattering, which is a deep blue above a pale horizon like the look-dev's graded sky
+    # (with it the low sky this view sees is twice as bright and milky). The fog lies low: it hazes the hills
+    # and the horizon and leaves the sky above them clear.
+    "multipleScattering": 0.0, "fogDensity": 0.0011, "fogHeightFalloff": 0.03,
+    # Fill light: the sky's as strong against the sun as the look-dev's, and the ground's bounce the colour of
+    # this red earth (the look-dev's sunlit yard reflects 0.18, 0.09, 0.045 of a white card's light).
+    "ambient": 0.75, "groundBounce": 1.7, "groundAlbedo": [0.18, 0.09, 0.045], "giIntensity": 2.0}
 # ... and its DayNightCycle, besides the time of day.
 DAY = {"sunIntensity": 9.0}
+# ... and its Weather: fewer clouds than the presets' (the look-dev's sky has a few cumulus in the blue).
+WEATHER = {"coverageScale": 0.7}
 DAY_FIELDS = ("timeOfDay", "dayLengthMinutes", "sunIntensity", "moonIntensity", "nightExposure")    # of ``--set``: the rest is the look's
 # The showcase's objects that are not part of this scene.
 LEFT_OUT = ("Waystation", "Dressing", "Lamps", "PlayerStart", "Road")
+# ... and its foliage layers that are not: the look-dev's veld has no boulders (its only rock is the hills').
+LEFT_OUT_LAYERS = ("Boulders a", "Boulders b", "Big boulders", "Kopjes", "Kopje boulders")
 # Terrain: the showcase's plain with a lower rim (the look-dev's hills stand on one side only).
 TERRAIN = {"borderHeight": 10.0, "borderNoise": 12.0}
 YARD_CENTRE = (-1.5, -3.5)      # layout x, y: the middle of the swept apron and the house
@@ -59,15 +74,18 @@ SMALL_TREES = ("thorn_small_a", "thorn_small_b", "thorn_small_c")
 ACACIAS = {"minScale": 0.75, "maxScale": 1.3, "shadowDistance": 140}     # the look-dev's range of sizes on the plain
 # The plain's ground between the tufts and past the last of them: the showcase's dry grass litter, browner. Its
 # stony patches are left out: the look-dev's veld is one plain.
-PLAIN_TINT = (1.3, 0.85, 0.6)
+PLAIN = "Plain"                 # the showcase terrain's biome this scene keeps
+PLAIN_TINT = (1.3, 0.87, 0.85)
 # The yard's soil, as terrain biomes after the plain (a later one paints over the earlier ones).
 # A terrain node blends its three heaviest layers and shows the rest as flat colour, so the yard has two soils and
-# no more: with the plain that makes three. The tints are the look-dev's over the engine's whiter light;
-# game_ground.py makes the maps (ground.json has a composed soil's relief).
+# no more: with the plain that makes three. The tints are set on the hero frame against the look-dev's, in linear
+# light (game_compare.py). They are well over 1 because the terrain shows a stony soil far darker than its map: the
+# pits' micro shadows, the occlusion and the relief take half of it. game_ground.py makes the maps (ground.json has
+# a composed soil's relief).
 # (name, texture set, tint, metres per repeat, relief in metres, its mean colour)
 SOIL = (
-    ("Yard", "textures/homestead/yard_soil", (1.82, 1.27, 0.59), 6.0, 0.028, (0.81, 0.43, 0.16)),   # red earth and stony ground
-    ("Dust", "textures/homestead/yard_dust", (1.68, 0.96, 0.35), 2.53, 0.03, (0.95, 0.54, 0.23)),   # loose, swept dust
+    ("Yard", "textures/homestead/yard_soil", (1.9, 1.75, 1.0), 6.0, 0.028, (0.81, 0.43, 0.16)),   # red earth and stony ground
+    ("Dust", "textures/homestead/yard_dust", (1.46, 1.02, 0.49), 2.53, 0.03, (0.95, 0.54, 0.23)),   # loose, swept dust
 )
 PATH_SOIL = "Dust"              # what the paths are trodden into: paler than the earth round them
 # How far a soil's occlusion map also shadows the sun (TerrainMaterial::microShadow): the look-dev's ground is
@@ -76,12 +94,14 @@ SOIL_MICRO_SHADOW = 0.6
 # Where the dust lies: the layout's swept apron (6 m out from the front of the deck, from 3 m east of it to x = 5, and the
 # strip along its east side) and the swept back yard, as discs (layout x, y, radius, fade, strength). environment.py
 # lays the apron's dust in patches, 0.3 of full on average and never over 0.7, and lets the earth's stones stand
-# through; a disc has no patches, so it carries the average.
-DUST = ((-6.5, -7.1, 2.6, 2.0, 0.35), (-3.0, -7.1, 2.6, 2.0, 0.35), (0.5, -7.1, 2.6, 2.0, 0.35), (3.6, -7.1, 2.6, 2.0, 0.35),
-        (-6.6, -2.6, 1.4, 1.2, 0.3), (-6.6, 0.6, 1.4, 1.2, 0.3), (1.0, 5.2, 2.2, 1.2, 0.6))
+# through. A disc has no patches and carries less than that average: the smooth dust has no pits to shade it, so
+# here it is brighter against the stony earth than in the look-dev, and at 0.3 the apron was brighter than the
+# yard beside it.
+DUST = ((-6.5, -7.1, 2.6, 2.0, 0.2), (-3.0, -7.1, 2.6, 2.0, 0.2), (0.5, -7.1, 2.6, 2.0, 0.2), (3.6, -7.1, 2.6, 2.0, 0.2),
+        (-6.6, -2.6, 1.4, 1.2, 0.2), (-6.6, 0.6, 1.4, 1.2, 0.2), (1.0, 5.2, 2.2, 1.2, 0.4))
 PATH_WIDTH_M = 1.2              # the layout's 0.5 m paths, as wide and as soft as the terrain's 1 m cells can show
 PATH_FADE_M = 1.4
-PATH_STRENGTH = 0.5
+PATH_STRENGTH = 0.3
 # The plain's grass: the showcase's three layers of blades grow the look-dev's tufts instead, a scan each
 # (game_cover.py's field tufts; environment.py scatters them 13 to the square metre in clumps over six tenths of the
 # ground, at 1.4 to 3.3 times the scans' size). Grass layers sway, thin out with distance and have no instance limit.
@@ -90,7 +110,7 @@ VELD = {"Savanna grass": ("veld_tuft_tall", 0.5), "Tall grass": ("veld_tuft_mid"
 VELD_SCALE = (1.4, 3.0)         # a tuft's height, of its scan's
 # The levels' distances: scan, thinned scan, crossed cards (the last number is past any radius: cards to the end).
 VELD_FIELDS = {"lodDistances": [8.0, 30.0, 10000.0], "lodBlend": 4.0, "texture": "", "fragmentShader": "", "alphaCutoff": 0.5,
-               "colorA": [0.74, 0.56, 0.36], "colorB": [0.5, 0.39, 0.24], "colorFrequency": 0.08, "heightFrequency": 0.11,
+               "colorA": [0.72, 0.56, 0.50], "colorB": [0.49, 0.39, 0.34], "colorFrequency": 0.08, "heightFrequency": 0.11,
                "heightVariation": 0.5, "patchFrequency": 0.3, "patchContrast": 3.0, "patchOffset": 1.0, "maxTilt": 0.1, "sway": 0.6,
                "radius": 160.0, "fadeStart": 45.0, "farDensity": 0.5, "castShadows": True, "shadowDistance": 25.0}
 # Nothing grows through the house: the deck and the tank tower (layout x0, y0, x1, y1).
@@ -229,9 +249,12 @@ def footprints():
 
 
 def with_rule(biomes, more):
-    """A layer's biome rule with the yard's soils set to ``more`` ("Yard:0, Dust:0")."""
-    soils = {b[0] for b in SOIL}
-    kept = [r.strip() for r in (biomes or "*:1").split(",") if r.strip() and r.split(":")[0].strip() not in soils]
+    """A layer's biome rule with the yard's soils set to ``more`` ("Yard:0, Dust:0").
+
+    Rules for the showcase's biomes this terrain does not have (its stony plain) are dropped: the engine warns
+    about a rule that names no biome of the terrain.
+    """
+    kept = [r.strip() for r in (biomes or "*:1").split(",") if r.strip() and r.split(":")[0].strip() in ("*", PLAIN)]
     return ", ".join(kept + [more])
 
 
@@ -306,19 +329,23 @@ def world(showcase, report, cover, tries=None, ground=None):
         elif o["type"] == "DayNightCycle":
             o["fields"].update(dict(DAY, timeOfDay=round(TIME_OF_DAY, 3)))
             o["fields"].update({k: v for k, v in tries.items() if k in DAY_FIELDS})
+        elif o["type"] == "Weather":
+            o["fields"].update(WEATHER)
+            o["fields"].update({k.split(".", 1)[1]: v for k, v in named.items() if k.split(".", 1)[0] == "Weather"})
     for o in objects:
         if o["name"] == "Terrain":
             o["fields"].update(TERRAIN)
             o["fields"].update({k.split(".", 1)[1]: v for k, v in named.items() if k.split(".", 1)[0] == "Terrain"})
-            plain = next(b for b in o["fields"]["biomes"] if b["name"] == "Plain")
+            plain = next(b for b in o["fields"]["biomes"] if b["name"] == PLAIN)
             plain["material"]["tint"] = list(PLAIN_TINT)
             o["fields"]["biomes"] = [plain] + [soil_biome(*b, measured=ground) for b in SOIL]
             o["children"] = yard()
         elif o["type"] == "GrassLayer":
-            o["fields"]["biomes"] = "Plain:1, " + YARD_GRASS
+            o["fields"]["biomes"] = PLAIN + ":1, " + YARD_GRASS
             if cover is not None and o["name"] in VELD:
                 veld(o["name"], o["fields"], cover)
         elif o["name"] == "Foliage":
+            o["children"] = [layer for layer in o["children"] if layer["name"] not in LEFT_OUT_LAYERS]
             added = small_trees(report)
             for layer in o["children"]:
                 fields = layer["components"][0]["fields"]
@@ -347,7 +374,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--assets", default=SOURCE_ASSETS, help="assets folder with models/homestead; the scene is written into it")
     ap.add_argument("--set", action="append", default=[], metavar="FIELD=VALUE",
-                    help="set a field of the scene's look or day cycle, or Terrain.FIELD, to a JSON value, to try it (may repeat)")
+                    help="set a field of the scene's look or day cycle, or Terrain.FIELD or Weather.FIELD, to a JSON value, to try it (may repeat)")
     args = ap.parse_args(argv)
     with open(os.path.join(SOURCE_ASSETS, "scenes", "showcase.json")) as f:
         showcase = json.load(f)

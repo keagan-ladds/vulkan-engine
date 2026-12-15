@@ -4,6 +4,7 @@
 #include <ve/audio/Audio.hpp>
 #include <ve/core/Engine.hpp>
 #include <ve/core/Env.hpp>
+#include <ve/core/Log.hpp>
 #include <ve/gameplay/Interaction.hpp>
 #include <ve/physics/Physics.hpp>
 #include <ve/render/Material.hpp>
@@ -113,9 +114,12 @@ VE_REGISTER_TYPE(SceneLook, "SceneLook")
     t.field("cloudScale", &SceneLook::cloudScale).range(0.0f, 30000.0f);
     t.field("cloudDetail", &SceneLook::cloudDetail).range(-1.0f, 1.0f).speed(0.01f);
     t.field("haze", &SceneLook::haze).range(0.0f, 10.0f).speed(0.02f);
+    t.field("multipleScattering", &SceneLook::multipleScattering).range(0.0f, 2.0f).speed(0.01f)
+        .tooltip("light the air scatters more than once: 1 = a bright, milky sky, 0 = a deeper blue and less fill light from the sky");
     t.field("bloom", &SceneLook::bloom).range(0.0f, 1.0f).speed(0.002f);
     t.field("grading", &SceneLook::grading);
-    t.field("tonemapper", &SceneLook::tonemapper).range(0, 5).tooltip("0 ACES fitted, 1 ACES Hill, 2 AgX, 3 filmic, 4 Reinhard, 5 Khronos neutral");
+    t.field("tonemapper", &SceneLook::tonemapper).range(0, 6).tooltip("0 ACES fitted, 1 ACES Hill, 2 AgX, 3 filmic, 4 Reinhard, 5 Khronos neutral, 6 none (to measure light: the frame is the scene-linear value, clipped at 1)");
+    t.field("viewLut", &SceneLook::viewLut).assets(".png").tooltip("a display transform as a table (tools/blender/view_lut.py), in place of the tonemapper");
     t.field("exposureEV", &SceneLook::exposureEV).range(-5.0f, 5.0f).speed(0.02f);
     t.field("contrast", &SceneLook::contrast).range(0.5f, 2.0f).speed(0.005f);
     t.field("saturation", &SceneLook::saturation).range(0.0f, 2.0f).speed(0.005f);
@@ -129,6 +133,8 @@ VE_REGISTER_TYPE(SceneLook, "SceneLook")
     t.field("ambient", &SceneLook::ambient).range(0.0f, 3.0f).speed(0.01f);
     t.field("groundBounce", &SceneLook::groundBounce).range(0.0f, 4.0f).speed(0.01f)
         .tooltip("sunlight the ground bounces into the fill light: 1 = physical with a sun light as bright as the sky's, 3.14 = the default");
+    t.field("groundAlbedo", &SceneLook::groundAlbedo).color().tooltip("the colour of the scene's ground, for the fill light from below");
+    t.field("sunTint", &SceneLook::sunTint).color().tooltip("multiplies the sun's colour on what it lights (not the sky's)");
 }
 
 void SceneLook::apply(ve::Renderer& renderer) const
@@ -142,16 +148,25 @@ void SceneLook::apply(ve::Renderer& renderer) const
     }
     if (auto* sky = g.findPass<vfx::AtmospherePass>()) {
         sky->haze = haze;
+        sky->multipleScattering = multipleScattering;
         sky->clouds = clouds;
         if (cloudScale > 0.0f) sky->baseScale = cloudScale;
         if (cloudDetail >= 0.0f) sky->detailStrength = cloudDetail;
         sky->ambientScale = ambient;
         sky->groundBounce = groundBounce;
+        sky->groundAlbedo = groundAlbedo;
+        sky->sunTint = sunTint;
     }
     if (auto* b = g.findPass<vfx::BloomPass>()) b->intensity = bloom;
     if (auto* grade = g.findPass<vfx::ColorGradingPass>()) {
         grade->enabled = grading;
-        grade->settings.tonemapper = static_cast<vfx::ColorGradingSettings::Tonemapper>(std::clamp(tonemapper, 0, 5));
+        grade->settings.tonemapper = static_cast<vfx::ColorGradingSettings::Tonemapper>(std::clamp(tonemapper, 0, 6));
+        grade->settings.viewLut = nullptr;
+        if (!viewLut.empty()) {
+            if (assets().exists(viewLut)) grade->settings.viewLut = assets().loadTexture(viewLut);
+            else ve::log::warn("SceneLook: no view LUT '{}': using tonemapper {}", viewLut, tonemapper);
+        }
+        if (grade->settings.viewLut) grade->settings.tonemapper = vfx::ColorGradingSettings::Tonemapper::ViewLut;
         grade->settings.exposureEV = exposureEV;
         grade->settings.contrast = contrast;
         grade->settings.saturation = saturation;

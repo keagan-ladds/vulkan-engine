@@ -4,7 +4,8 @@
 // traced at reduced resolution. A few cosine-distributed rays per pixel are
 // marched a short distance through the depth buffer; rays that hit pick up
 // that pixel's lit SceneColor as bounce light and count as occlusion.
-// Output: rgb = bounce light to add, a = ambient occlusion (multiplier), for the
+// Output: rgb = bounce light to add, a = what is left of the pixel once the
+// occlusion has taken its share of the fill light (multiplier), for the
 // InscatterTransmittance blend (dst = src.rgb + dst * src.a).
 // The ray directions follow a 4x4 Bayer pattern; ssgi_apply.frag averages
 // exactly 4x4 texels, which always contains all 16 rotations.
@@ -87,13 +88,19 @@ void main()
     }
     bounce /= float(rays);
     occlusion /= float(rays);
-    outColor = vec4(0.0, 0.0, 0.0, 1.0 - occlusion * pc.params.z);
-    if (pc.params.y <= 0.0 || max(bounce.r, max(bounce.g, bounce.b)) <= 0.0) return;
+    bool lit = pc.params.y > 0.0 && max(bounce.r, max(bounce.g, bounce.b)) > 0.0;
+    if (!lit && occlusion * pc.params.z <= 0.0) return;
 
-    // The bounce lights the receiving surface by its albedo. The thin
-    // G-buffer has none, so it is read off the pixel's own lit colour: a dark
-    // surface (rusty steel, wet wood) takes little of the light off sunlit
-    // ground, a white wall most of it.
+    // The bounce lights the receiving surface by its albedo, and the
+    // occlusion takes away fill light only: the sun and the lamps have
+    // shadows of their own, and a sunlit wall behind a railing is as bright
+    // as one in the open. The thin G-buffer holds neither the albedo nor what
+    // the pixel's light is made of, so both are read off its own lit colour:
+    // a dark surface (rusty steel, wet wood) takes little of the light off
+    // sunlit ground, a white wall most of it.
     vec3 own = veSampleLod(pc.colorTex, inUV, 0.0).rgb;
-    outColor.rgb = bounce * veLitReflectance(P, N, g.w, own) * pc.params.y;
+    float ambientShare;
+    vec3 reflectance = veLitReflectance(P, N, g.w, own, ambientShare);
+    outColor.a = 1.0 - occlusion * pc.params.z * ambientShare;
+    if (lit) outColor.rgb = bounce * reflectance * pc.params.y;
 }

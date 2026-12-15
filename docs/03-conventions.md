@@ -1293,6 +1293,34 @@ Tweak everything live in F1 > Render passes > Color grading. Night brightness
 in Savanna: `DayNightCycle::nightExposure`, `moonIntensity`, and the
 atmosphere's `nightAmbient` (all in F1 > Day / night).
 
+**The same colours as Blender.** An asset made in Blender is judged under
+Blender's display transform (AgX with a look), and the engine's AgX is a
+short fit of it: mid grey comes out ten levels brighter and dark saturated
+colours paler. A view LUT is Blender's own transform as a table, in place of
+the tone curve:
+
+```cpp
+grade.settings.viewLut = assets.loadTexture("textures/view_agx_mhc.png");   // AgX, "Medium High Contrast"
+grade.settings.tonemapper = vfx::ColorGradingSettings::Tonemapper::ViewLut;
+grade.settings.contrast = 1.0f;     // the look's contrast is in the table; exposure stays a setting
+```
+
+A scene-linear colour then shows as it does in Blender's viewport and
+renders (99 % of colours within one level of 255). In a sandbox scene:
+`SceneLook.viewLut`. Another view, look or white balance:
+
+```bash
+python3 tools/blender/view_lut.py --view AgX --look "AgX - Punchy" --white-balance 5600 --out textures/my_view.png
+```
+
+(needs the `bpy` module; it writes the `.texture` file too). A script can
+fold a scene-linear grade of its own into the table with
+`view_lut.write(path, grade=...)`: `tools/blender/homestead/game_view.py`
+does so with the look-dev's compositor grade, so that scene's grade in the
+engine is neutral. To compare a frame with a Blender render light for light,
+show both without a curve: `Tonemapper::None` (`SceneLook.tonemapper` 6)
+writes the scene-linear value, clipped at 1, so lower `exposureEV` first.
+
 ### Physics
 
 ```cpp

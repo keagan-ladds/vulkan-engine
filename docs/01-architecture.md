@@ -433,7 +433,7 @@ Default pass list:
 | Opaque (10) | `GrassPass` *(per grass layer, added by the game)*: GPU-placed clumps per visible tile | engine (world) |
 | Sky | `AtmospherePass` (sky LUT → half-res clouds, accumulated over frames → sky where depth == far) | effects |
 | AfterOpaque (-10) | `ContactShadowsPass` *(opt-in)*: full-res march towards the sun through SceneDepth → the sun's share of the light taken out of occluded pixels | effects |
-| AfterOpaque (0) | `ScreenSpaceGIPass` *(opt-in)*: half-res bounce + AO → `scene * ao + bounce` | effects |
+| AfterOpaque (0) | `ScreenSpaceGIPass` *(opt-in)*: half-res bounce + AO → `scene * (1 - occlusion of its fill light) + bounce` | effects |
 | AfterOpaque (10) | `ScreenSpaceReflectionsPass` *(opt-in)*: half-res trace → premultiplied blend | effects |
 | Transparent (0) | `TransparentPass` (sorted back-to-front; water) | engine |
 | Transparent (9) | `FirePass` | effects |
@@ -1419,6 +1419,15 @@ Optional add-ons built only on public engine APIs:
   look); a sun light of intensity `sunIlluminance` with `groundBounce` 1 is
   the physical balance, with hard-lit sides and deep shade (the baked
   homestead scene uses it: [16-homestead-in-engine.md](16-homestead-in-engine.md)).
+  The bounce has the colour `groundAlbedo` (a dry yellow grey by default: a
+  scene on red earth sets its own). `sunTint` multiplies the sun's colour on
+  everything the sun lights (the scene's sun light through `DayNightCycle`,
+  the bounce, the clouds, the fog) and leaves the sky as it is: the model's
+  air is clean, and dust or smoke reddens a low sun more than it does.
+  `multipleScattering` adds a share of the scattered light again in every
+  direction, a stand-in for light scattered twice: at 1 the low sky is about
+  twice as bright as single scattering makes it and milky, at 0 it is a deep
+  blue above a pale horizon, with about half the fill light from the sky.
   Under a roof, a shut-in surface (`VeSurface::ao` below ~0.7-0.95: baked
   occlusion indoors) gets none of that share: indoors the point 1.5 m up can
   be above the roof, in the sun. "Under a roof" is read off the top-down depth
@@ -1435,7 +1444,11 @@ Optional add-ons built only on public engine APIs:
   For passes that run after the forward pass, `veLitReflectance(position,
   normal, roughness, lit)` gives a pixel's albedo back from its lit colour:
   that colour over what a white surface in its place would show (the
-  screen-space bounce uses it; there is no albedo buffer).
+  screen-space bounce uses it; there is no albedo buffer). With a fifth
+  argument it also returns `ambientShare`, how much of the pixel's light is
+  fill light (1 in the shade, next to 0 in the sun): what occlusion found
+  after the forward pass may take away. `veEvaluateLighting(s, sun0Shadow,
+  ambient)` is the lighting with its fill light returned on its own.
   At the end of its pass it blurs the sky-view LUT into the **sky environment
   map** ("SkyEnvironment", 64x192 RGBA16F; `sky_env.frag`): six bands stacked
   in one 2D texture, band *i* the sky convolved with the GGX lobe of roughness
@@ -1540,8 +1553,14 @@ Optional add-ons built only on public engine APIs:
     surface by its albedo. The thin G-buffer has none, so the trace reads it
     off the pixel: its lit colour over what a white surface there would show
     (`veLitReflectance` in `ve_lighting.glsl`, one lighting evaluation per
-    traced pixel that got any bounce). Rusty steel beside sunlit ground takes
-    a tenth of the bounce a white wall takes.
+    traced pixel that got any bounce or occlusion). Rusty steel beside sunlit
+    ground takes a tenth of the bounce a white wall takes. The same
+    evaluation says how much of the pixel's light is fill light, and the
+    occlusion is taken off that share alone: the sun and the lamps have
+    shadows of their own (cascades, shadow rays, `ContactShadowsPass`), so a
+    sunlit wall behind a railing or a post in a corner stays as bright as one
+    in the open, and only its shade darkens. `rt_gi.frag` does the same with
+    its rays.
   - `TemporalAccumulator` (shared by SSGI and SSR): ping-ponged half-res
     history plus linear depth. It reprojects with `frame.prevViewProj`, rejects
     history on a depth mismatch or off-screen, clips it to the current 3×3
@@ -1600,8 +1619,23 @@ Optional add-ons built only on public engine APIs:
 - `ColorGradingPass` *(opt-in)*: HDR → exposure (the composite's, so
   adaptation and lightning apply), white balance (LMS), colour filter, log
   contrast, saturation/vibrance, then one of 7 tonemappers (ACES fitted/Hill,
-  AgX, Hable filmic, Reinhard, Khronos Neutral, none), then split toning,
-  lift/gamma/gain and an optional strip LUT.
+  AgX, Hable filmic, Reinhard, Khronos Neutral, none) or a view LUT, then
+  split toning, lift/gamma/gain and an optional strip LUT.
+  - **View LUT** (`Tonemapper::ViewLut`, `ColorGradingSettings::viewLut`): the
+    display transform of another program as a table instead of a curve. The
+    table is a strip like the grading LUT, but its axes are the log2 of the
+    scene-linear red, green and blue over 18 stops (`kViewLutMinStop` to
+    `kViewLutMaxStop`) and a texel is the display colour.
+    `tools/blender/view_lut.py` writes Blender's for any view transform and
+    look (and white balance): with it a scene-linear colour shows in the
+    engine as it does in Blender's viewport and renders, to within a level
+    of 255 for 99 % of colours at 48 texels an axis. The engine's own AgX is
+    a short fit of the base curve: with `contrast` 1.2 standing in for
+    Blender's "Medium High Contrast" look it shows mid grey 10 levels brighter
+    than Blender does and dark saturated colours paler (a red earth of 0.10,
+    0.04, 0.016 as 98, 53, 22 where Blender shows 77, 42, 12). Assets looked
+    at in Blender and frames compared with its renders want the table. The
+    look's contrast is in it, so `contrast` stays 1; exposure is not.
   - It writes `GradedColor` and calls `CompositePass::useGradedInput()` each
     frame, so the composite only adds vignette and dither. Disabling the pass
     restores the built-in tonemapping.
@@ -1610,6 +1644,11 @@ Optional add-ons built only on public engine APIs:
 - `Weather`: a GameObject that blends presets (clear/hazy/overcast/rain/thunderstorm)
   by driving the atmosphere, fog, light intensity and a rain emitter that follows
   the camera.
+  - It sets `AtmospherePass::coverage`, `cloudDensity`, `haze` and `overcast`
+    every frame from the blended preset: in a scene with a `Weather` those
+    four are the presets' to set, and a value written to the pass is
+    overwritten. `coverageScale` multiplies every preset's cloud coverage:
+    a scene's own amount of cloud, in every weather.
   - Sound layers (`rainSound`, `stormSound`, `windSound`) are loops on the
     "Weather" bus. Their volumes come from the blended state (rain × (1 −
     thunder), thunder, wind), so a weather change crossfades them over the

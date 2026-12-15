@@ -109,11 +109,15 @@ void main()
     bounce /= float(rays);
     occlusion /= float(rays);
 
-    outColor = vec4(0.0, 0.0, 0.0, 1.0 - occlusion * pc.params.z);
-    if (pc.params.y <= 0.0 || max(bounce.r, max(bounce.g, bounce.b)) <= 0.0) return;
+    bool lit = pc.params.y > 0.0 && max(bounce.r, max(bounce.g, bounce.b)) > 0.0;
+    if (!lit && occlusion * pc.params.z <= 0.0) return;
 
-    // As ssgi.frag: the bounce lights the receiving surface by its albedo,
-    // read off the pixel's own lit colour (the thin G-buffer has none).
+    // As ssgi.frag: the bounce lights the receiving surface by its albedo and
+    // the occlusion takes away fill light only, both read off the pixel's own
+    // lit colour (the thin G-buffer has neither).
     vec3 own = veSampleLod(pc.colorTex, inUV, 0.0).rgb;
-    outColor.rgb = bounce * veLitReflectance(P, N, g.w, own) * pc.params.y;
+    float ambientShare;
+    vec3 reflectance = veLitReflectance(P, N, g.w, own, ambientShare);
+    outColor.a = 1.0 - occlusion * pc.params.z * ambientShare;
+    if (lit) outColor.rgb = bounce * reflectance * pc.params.y;
 }

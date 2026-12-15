@@ -74,7 +74,7 @@ public:
     uint32_t m_frames = 0, m_stepFrame = 0; // frames: steps that need the preview to settle
     glm::vec4 m_groundLight{0.0f};  ///< step 86: Environment::ambientGround (rgb) and groundSunFraction (w) before the bounce is changed
     float m_groundBounce = -1.0f;   ///< step 86: the AtmospherePass::groundBounce to put back (below 0: not changed yet)
-    int m_frameCheck = 0;           ///< step 86: which picture check is running (0 contact shadows, 1 software anisotropy, 2 micro shadows, 3 bounce by albedo, 4 ground bounce under cover)
+    int m_frameCheck = 0;           ///< step 86: which picture check is running (0 contact shadows, 1 software anisotropy, 2 micro shadows, 3 bounce by albedo, 4 ground bounce under cover, 5 occlusion and direct light, 6 view LUT)
     /// Step 86: what the picture checks found, to put back when they are done. They run in clear, dry weather
     /// under a low sun and from the level's player start, whatever the steps before left behind (a full run
     /// arrives in rain at noon, looking down at the ground).
@@ -117,8 +117,16 @@ public:
     /// the bounce must reach the cube in the open and not the one under the slab (veAmbientGround). False while
     /// still at it.
     bool groundBounceCoverCheck(const std::function<void(const std::string&)>& log);
-    std::vector<ve::ObjectRef<>> m_bounceRig; ///< bounceAlbedoCheck, groundBounceCoverCheck: the objects of the one under way, removed when it is done
-    std::shared_ptr<void> m_bounceSaved;      ///< bounceAlbedoCheck, groundBounceCoverCheck: the settings the one under way changed, to put back
+    /// Step 86: what vfx::ScreenSpaceGIPass's occlusion takes off a wall hemmed in by a niche, once lit by the fill
+    /// light alone and once under a lamp as well (the sun light off): frames with the occlusion against frames
+    /// without. It counts against fill light only, so the lamp-lit wall loses far less. False while still at it.
+    bool occlusionFillOnlyCheck(const std::function<void(const std::string&)>& log);
+    /// Step 86: the frame through a view LUT (ColorGradingSettings::viewLut) that has no curve and hands the colour
+    /// channels on by one, against the frame without a tone curve: every pixel must show the plain frame's colour
+    /// with its channels handed on. False while still at it.
+    bool viewLutCheck(const std::function<void(const std::string&)>& log);
+    std::vector<ve::ObjectRef<>> m_bounceRig; ///< the rig checks of step 86 (bounce by albedo and after): the objects of the one under way, removed when it is done
+    std::shared_ptr<void> m_bounceSaved;      ///< the rig checks of step 86: the settings the one under way changed, to put back
     glm::vec3 m_site{0.0f};
     std::vector<ve::ObjectRef<>> m_built;
     bool m_buildShot = false;

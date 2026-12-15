@@ -144,10 +144,15 @@ public:
     bool clouds = true;         ///< vfx::AtmospherePass::clouds (off: a clear sky, graded by the haze alone)
     float cloudScale = 0.0f;    ///< vfx::AtmospherePass::baseScale: metres per cloud noise tile (smaller = more, smaller clouds); 0 = the pass's own
     float cloudDetail = -1.0f;  ///< vfx::AtmospherePass::detailStrength: how ragged the cloud edges are (0..1); < 0 = the pass's own
-    float haze = 1.5f;          ///< vfx::AtmospherePass::haze (dust in the air: whiter horizon, bigger sun glow)
+    float haze = 1.5f;          ///< vfx::AtmospherePass::haze (dust in the air: whiter horizon, bigger sun glow). A vfx::Weather in the scene sets the pass's haze from its own presets every frame: this then has no effect
+    float multipleScattering = 1.0f; ///< vfx::AtmospherePass::multipleScattering: light the air scatters more than once (1 = the pass's own: a bright, milky sky; 0 = none: a deeper blue above a pale horizon, and less fill light from the sky)
     float bloom = 0.05f;        ///< vfx::BloomPass::intensity
     bool grading = false;       ///< vfx::ColorGradingPass on, with the settings below
-    int tonemapper = 2;         ///< ColorGradingSettings::Tonemapper (0 ACES fitted, 1 ACES Hill, 2 AgX, 3 filmic, 4 Reinhard, 5 Khronos neutral)
+    int tonemapper = 2;         ///< ColorGradingSettings::Tonemapper (0 ACES fitted, 1 ACES Hill, 2 AgX, 3 filmic, 4 Reinhard, 5 Khronos neutral, 6 none: the frame is the scene-linear value clipped at 1, to measure light)
+    /// Asset path of a view LUT (ColorGradingSettings::viewLut, written by tools/blender/view_lut.py): the display
+    /// transform of Blender in place of `tonemapper`, so a colour shows as it does there. Its look carries the
+    /// contrast: leave `contrast` at 1. Empty = none; a file that isn't there falls back to `tonemapper`.
+    std::string viewLut;
     float exposureEV = 0.0f;
     float contrast = 1.0f;
     float saturation = 1.0f;
@@ -159,6 +164,8 @@ public:
     float contactShadows = 1.0f; ///< vfx::ContactShadowsPass::strength: the sun's small shadows from the depth buffer (0 = none, 1 = full)
     float ambient = 1.0f;       ///< vfx::AtmospherePass::ambientScale: multiplier on the fill light from the sky and the ground
     float groundBounce = 3.14159265f; ///< vfx::AtmospherePass::groundBounce: sunlight the ground bounces into the fill light (1 = physical for a sun light as bright as the sky's sun, pi = the pass's default)
+    glm::vec3 groundAlbedo{0.3f, 0.25f, 0.18f}; ///< vfx::AtmospherePass::groundAlbedo: the colour of the scene's ground as the fill light from below sees it (linear RGB; the default is the pass's own, a dry yellow grey)
+    glm::vec3 sunTint{1.0f};    ///< vfx::AtmospherePass::sunTint: multiplies the sun's colour on everything it lights, not the sky's (1, 1, 1 = as the clean air of the sky model leaves it)
 
     void apply(ve::Renderer& renderer) const; ///< Sets the passes (those that exist).
 };

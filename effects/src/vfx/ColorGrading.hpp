@@ -13,14 +13,24 @@
 // exposure (the CompositePass exposure, so day/night adaptation and lightning
 // still apply) -> white balance -> colour filter -> contrast -> saturation /
 // vibrance -> tonemap (ACES fitted / ACES Hill / AgX / Filmic (Hable) /
-// Reinhard / Khronos Neutral / none) -> split toning -> lift / gamma / gain ->
-// optional strip LUT. The built-in CompositePass then only adds vignette +
-// dither. Disable this pass and the composite's own tonemapping comes back.
+// Reinhard / Khronos Neutral / none / a view LUT) -> split toning -> lift /
+// gamma / gain -> optional strip LUT. The built-in CompositePass then only adds
+// vignette + dither. Disable this pass and the composite's own tonemapping
+// comes back.
 //
 // LUTs: a "strip" of N slices of N x N (e.g. 1024 x 32), loaded as UNORM (not
 // sRGB). Generate a neutral one with tools/generate_assets.py (lut_neutral_32.png),
 // grade a screenshot + that strip in any photo editor, apply the same
 // adjustments to the strip, and load it.
+//
+// View LUT: the whole display transform of another program as a table, in
+// place of a tonemapping curve, so the engine shows a scene-linear colour as
+// that program does. tools/blender/view_lut.py writes Blender's (any view
+// transform and look, AgX "Medium High Contrast" by default):
+//
+//   grade.settings.viewLut = assets.loadTexture("textures/view_agx_mhc.png");
+//   grade.settings.tonemapper = vfx::ColorGradingSettings::Tonemapper::ViewLut;
+//   grade.settings.contrast = 1.0f; // the look is in the table
 // =============================================================================
 
 #include <ve/render/passes/FullscreenPass.hpp>
@@ -37,8 +47,8 @@ namespace vfx {
 
 /// A colour grade: exposure, white balance, contrast, tonemapping, split toning, lift / gamma / gain, LUT.
 struct ColorGradingSettings {
-    /// HDR -> display curve.
-    enum class Tonemapper : int { AcesFitted, AcesHill, AgX, Filmic, Reinhard, KhronosNeutral, None };
+    /// HDR -> display curve. `ViewLut` reads the display colour from `viewLut` instead of computing a curve.
+    enum class Tonemapper : int { AcesFitted, AcesHill, AgX, Filmic, Reinhard, KhronosNeutral, None, ViewLut };
 
     float exposureEV = 0.0f;   ///< on top of CompositePass::exposure
     float temperature = 0.0f;  ///< -100 (cool) .. 100 (warm)
@@ -49,6 +59,15 @@ struct ColorGradingSettings {
     float vibrance = 0.0f;     ///< -1..1, affects muted colours most
     Tonemapper tonemapper = Tonemapper::AcesFitted; ///< The tonemapping curve.
     float whitePoint = 6.0f;   ///< Filmic / Reinhard: input level that maps to white
+    /// For Tonemapper::ViewLut: a display transform as a table (a strip image of N slices of N x N, loaded as
+    /// data like `lut`). Red runs along a slice, green down it and blue picks the slice, each axis the log2 of the
+    /// scene-linear value from kViewLutMinStop to kViewLutMaxStop; a texel is the display colour, sRGB encoded.
+    /// tools/blender/view_lut.py writes one for a Blender view transform and look: colours then come out as in
+    /// Blender, to within a level of 255 at 48 texels an axis. Null (or not a strip) with Tonemapper::ViewLut:
+    /// the AgX curve is used instead.
+    std::shared_ptr<ve::Texture> viewLut;
+    static constexpr float kViewLutMinStop = -12.5f; ///< log2 of the scene-linear value at a view LUT's first texel (1.0 is stop 0)
+    static constexpr float kViewLutMaxStop = 5.5f;   ///< ... and at its last: 45 times diffuse white
     /// Display-space (after tonemapping):
     glm::vec3 shadowsTint{1.0f};     ///< Multiplies the darker tones.
     glm::vec3 highlightsTint{1.0f};  ///< Multiplies the brighter tones.

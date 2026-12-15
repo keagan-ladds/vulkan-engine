@@ -41,6 +41,8 @@ void registerTypes()
         t.category("Environment");
         t.enumField("startWeather", &Weather::startWeather, {"Clear", "Hazy", "Overcast", "Rain", "Thunderstorm"});
         t.field("windDirection", &Weather::windDirection);
+        t.field("coverageScale", &Weather::coverageScale).range(0.0f, 2.0f).speed(0.01f)
+            .tooltip("multiplier on every preset's cloud coverage: this scene's own amount of cloud");
         t.field("rainSound", &Weather::rainSound);
         t.field("stormSound", &Weather::stormSound);
         t.field("windSound", &Weather::windSound);

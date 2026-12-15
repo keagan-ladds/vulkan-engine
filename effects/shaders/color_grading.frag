@@ -4,7 +4,8 @@
 // vignette and dither.
 //
 // Order: exposure -> white balance -> colour filter -> contrast (log, around
-// mid grey) -> saturation / vibrance -> tonemap -> (display space) split
+// mid grey) -> saturation / vibrance -> tonemap (a curve, or the display
+// transform read from a table: the view LUT) -> (display space) split
 // toning -> lift / gamma / gain -> optional LUT -> linear.
 #define VE_CUSTOM_PUSH_CONSTANTS
 #include "ve.glsl"
@@ -18,9 +19,11 @@ layout(push_constant) uniform Push {
     vec4 gamma;        // rgb, w = white point (filmic/Reinhard)
     vec4 gain;         // rgb, w = LUT contribution
     uint sceneColor;
-    uint tonemapper;   // 0 ACES fitted, 1 ACES (Hill), 2 AgX, 3 Filmic (Hable), 4 Reinhard, 5 Khronos neutral, 6 none
+    // Bits 0..7: 0 ACES fitted, 1 ACES (Hill), 2 AgX, 3 Filmic (Hable), 4 Reinhard, 5 Khronos neutral, 6 none,
+    // 7 view LUT. Bits 8..19: slices of `lut`. Bits 20..31: slices of `viewLut`.
+    uint tonemapper;
     uint lut;          // strip LUT (size^2 x size), VE_INVALID = none
-    uint lutSize;
+    uint viewLut;      // the display transform as a strip LUT (tonemapper 7)
 } pc;
 
 layout(location = 0) in vec2 inUV;
@@ -98,29 +101,41 @@ vec3 khronosNeutral(vec3 color)
     return mix(color, vec3(newPeak), g);
 }
 
+// Strip LUT: n slices of n x n side by side (blue picks the slice).
+vec3 sampleStrip(uint lut, float n, vec3 g)
+{
+    float b = g.b * (n - 1.0);
+    float s0 = floor(b), s1 = min(s0 + 1.0, n - 1.0);
+    vec2 uv = vec2((g.r * (n - 1.0) + 0.5) / (n * n), (g.g * (n - 1.0) + 0.5) / n);
+    vec3 c0 = veSampleLod(lut, uv + vec2(s0 / n, 0.0), 0.0).rgb;
+    vec3 c1 = veSampleLod(lut, uv + vec2(s1 / n, 0.0), 0.0).rgb;
+    return mix(c0, c1, b - s0);
+}
+
+// The display transform as a table (ColorGradingSettings::viewLut, written
+// by tools/blender/view_lut.py, which shares the range below): its axes are
+// the log2 of the scene-linear channels, a texel the display colour, sRGB
+// encoded. Returns linear, as the curves do.
+const float VIEW_LUT_MIN_STOP = -12.5, VIEW_LUT_MAX_STOP = 5.5;
+vec3 viewLut(vec3 c)
+{
+    vec3 e = clamp((log2(max(c, 1e-10)) - VIEW_LUT_MIN_STOP) / (VIEW_LUT_MAX_STOP - VIEW_LUT_MIN_STOP), 0.0, 1.0);
+    vec3 d = sampleStrip(pc.viewLut, float(pc.tonemapper >> 20), e);
+    return mix(d / 12.92, pow((d + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), d));
+}
+
 vec3 tonemap(vec3 c)
 {
-    switch (pc.tonemapper) {
+    switch (pc.tonemapper & 0xFFu) {
     case 0u: return acesFitted(c);
     case 1u: return acesHill(c);
     case 2u: return agx(c);
     case 3u: return filmic(c, pc.gamma.w);
     case 4u: return reinhardExtended(c, pc.gamma.w);
     case 5u: return clamp(khronosNeutral(c), 0.0, 1.0);
+    case 7u: return viewLut(c);
     default: return clamp(c, 0.0, 1.0);
     }
-}
-
-// Strip LUT: size slices of size x size side by side (blue picks the slice).
-vec3 applyLut(vec3 g)
-{
-    float n = float(pc.lutSize);
-    float b = g.b * (n - 1.0);
-    float s0 = floor(b), s1 = min(s0 + 1.0, n - 1.0);
-    vec2 uv = vec2((g.r * (n - 1.0) + 0.5) / (n * n), (g.g * (n - 1.0) + 0.5) / n);
-    vec3 c0 = veSampleLod(pc.lut, uv + vec2(s0 / n, 0.0), 0.0).rgb;
-    vec3 c1 = veSampleLod(pc.lut, uv + vec2(s1 / n, 0.0), 0.0).rgb;
-    return mix(c0, c1, b - s0);
 }
 
 void main()
@@ -152,7 +167,7 @@ void main()
     g = g * pc.gain.rgb + pc.lift.rgb * (1.0 - g);
     g = pow(max(g, 0.0), 1.0 / max(pc.gamma.rgb, vec3(0.01)));
     g = clamp(g, 0.0, 1.0);
-    if (pc.lut != VE_INVALID) g = mix(g, applyLut(g), pc.gain.w);
+    if (pc.lut != VE_INVALID) g = mix(g, sampleStrip(pc.lut, float((pc.tonemapper >> 8) & 0xFFFu), g), pc.gain.w);
 
     outColor = vec4(pow(g, vec3(2.2)), 1.0);
 }

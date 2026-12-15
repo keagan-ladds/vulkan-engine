@@ -16,6 +16,7 @@ software rasteriser (lavapipe) with ray tracing off.
 | **2** Light and ground: sun against shade as outdoors, the yard's soils | ![](screenshots/homestead_engine/02_light_and_ground.jpg) |
 | **3** Ground cover, veld and trees: the look-dev's own tufts, weeds, stones and thorn trees where it has them, its soil as one terrain layer, the parts baked again facing outwards | ![](screenshots/homestead_engine/03_cover_and_veld.jpg) |
 | **4** Small shadows without ray tracing: contact shadows from the sun, ground that shades its own pits, the dust thinned to the look-dev's cover, the ground filtered at a low angle as a graphics card filters it. The ground's bounce lights each thing by its own colour (the drums no longer glow orange) | ![](screenshots/homestead_engine/04_small_shadows.jpg) |
+| **5** The look-dev's colours and sky: its grade and display transform as one table the engine reads in place of its tone curve, occlusion that leaves sunlight alone, a blue sky with the haze low on the horizon, the sun's colour and the ground's bounce set from the look-dev's light | ![](screenshots/homestead_engine/05_colour_and_sky.jpg) |
 
 ## How the assets are made
 
@@ -29,7 +30,9 @@ Everything is a script in `tools/blender/homestead/`; they need `bpy` 5.x,
 | `game_trees.py` | The look-dev's thorn trees, `models/homestead/thorn_*.gltf`: the two of the yard and three small ones for the plain, each with three levels and a collider round the trunk; bark and nest photos and the leaf atlas in `textures/homestead/` |
 | `game_cover.py` | The look-dev's ground cover: its scanned grass tufts, weeds, twigs, rocks and pebbles as models with three levels (`models/homestead/<set>.gltf`, a scan per variant), a tuft each for the plain's grass layers (`veld_tuft_*.gltf`), their textures, and `models/homestead/cover.json`: where the look-dev scattered them near the house |
 | `game_ground.py` | The yard's ground as terrain maps in `textures/homestead/`: `yard_dust` (a CC0 Poly Haven scan) and `yard_soil` (composed from two scans, see [The ground](#the-ground)), both with an occlusion map that is dark only in the ground's own pits (see [Small shadows](#small-shadows)) |
+| `game_view.py` | `textures/homestead/view_lookdev.png`: the look-dev's grade, white balance and display transform as a view LUT (see [Colour and sky](#colour-and-sky)) |
 | `game_scene.py` | `scenes/homestead_hero.json`, and the `SAVANNA_POSE` / `SAVANNA_FOV` of every look-dev camera |
+| `game_compare.py FRAME.png` | Nothing: it prints how a sandbox frame of the hero view compares with the look-dev's frame as light, region by region (see [Colour and sky](#colour-and-sky)). Needs no Blender |
 
 All take `--assets DIR` to write into another assets folder than
 `sandbox/assets`. `game_scene.py` comes last: it reads what the others report
@@ -69,8 +72,9 @@ engine's afternoon sun falls on the house as the look-dev's sun does. The yard
 is laid out from the look-dev's blueprint (`layout.py`): two soil biomes, the
 yard's earth and the dust of the swept apron and the paths, terrain stamps and
 splines that paint them, boxes that keep grass out of the house's footprint.
-`--set FIELD=VALUE` tries a value of the scene's look, day cycle or terrain
-without editing the script.
+`--set FIELD=VALUE` tries a value of the scene's look or day cycle
+(`Terrain.FIELD`, `Weather.FIELD` for those objects) without editing the
+script.
 
 ## Trees, ground cover and veld
 
@@ -126,9 +130,9 @@ next section:
   in the yard, two fifths of the ground in front of the house were flat colour.
   So the yard now has two soils and the plain makes three: `game_ground.py`
   composes earth and stony ground into one seamless 6 m tile (`yard_soil`,
-  4096 px, the mix the look-dev's material makes), the paths are painted with
-  dust at half strength, and the showcase's stony plain is left out of this
-  scene.
+  4096 px, the mix the look-dev's material makes), the paths are painted
+  thinly with dust (`PATH_STRENGTH`, 0.3), and the showcase's stony plain is
+  left out of this scene.
 - **The software rasteriser blurred the ground.** The terrain shader samples
   its layers with explicit gradients (`textureGrad`), and lavapipe filters
   those without anisotropy: at the 8 degrees from which the hero camera sees
@@ -142,8 +146,11 @@ next section:
 - **Too much dust.** The look-dev's dust has holes in it: over the swept
   apron it covers three tenths of the ground on average and nowhere more than
   two thirds. The port painted it at 0.8, which buried the earth and its
-  stones under the paler, smoother scan. The apron's stamps are now 0.35 and
-  the two at the sides 0.3 (`DUST` in `game_scene.py`).
+  stones under the paler, smoother scan. The apron's stamps came down to 0.35
+  at stage 4 and to 0.2 at stage 5 (`DUST` in `game_scene.py`): the smooth
+  dust has no pits to shade it, so here it is brighter against the stony
+  earth than in the look-dev, and at the look-dev's cover the apron stood
+  out from the yard beside it.
 - **Relief is not shade.** The look-dev's grain is real displacement, and
   what the eye reads of it is the shadow every grain casts. The terrain has
   parallax occlusion, and since stage 4 its range follows the lens (18 m at a
@@ -178,14 +185,16 @@ for this port stand in without ray tracing:
 
 Measured on the hero frame in display values (0 to 255), on bare yard:
 
-| | Look-dev | Stage 3 | Stage 4 |
-|---|---|---|---|
-| Fine grain (spread of the difference from a 5 px blur), bottom right of the frame | 22.5 | 12.8 | 16.6 |
-| The same, bottom centre | 25.6 | 14.8 | 18.0 |
-| Brightness along the bottom strip, 5th to 95th percentile | 43 to 158 | 73 to 142 | 52 to 152 |
+| | Look-dev | Stage 3 | Stage 4 | Stage 5 |
+|---|---|---|---|---|
+| Fine grain (spread of the difference from a 5 px blur), bottom right of the frame | 22.5 | 12.8 | 16.6 | 18.0 |
+| The same, bottom centre | 25.6 | 14.8 | 18.0 | 19.3 |
+| Brightness along the bottom strip, 5th to 95th percentile | 43 to 158 | 73 to 142 | 52 to 152 | not measured |
 
-The yard went from 57 % of the look-dev's fine grain to 72 %. What still
-separates them is under [Not there yet](#not-there-yet).
+The yard went from 57 % of the look-dev's fine grain to 72 % at stage 4, and
+to 78 % at stage 5, which thinned the dust over the stones and shows the
+frame through the look-dev's display transform. What still separates them
+is under [Not there yet](#not-there-yet).
 
 ## Bounce and occlusion
 
@@ -233,6 +242,87 @@ values):
 The hue is the look-dev's now. The drums are darker than its drums, a fifth
 on the sunlit sides: see [Not there yet](#not-there-yet).
 
+Stage 5 gave the ground's bounce the colour of this yard's red earth
+(`SceneLook.groundAlbedo`, see [The light](#the-light)) and took the
+occlusion off the sunlight (see [Colour and sky](#colour-and-sky)). The same
+things measured again on three frames, with other boxes than above, so
+compare within this table:
+
+| | Look-dev | Stage 4 | Stage 5 |
+|---|---|---|---|
+| Left drum, sunlit side | 152, 137, 112 | 129, 112, 93 | 139, 118, 90 |
+| Left drum, shaded side | 49, 30, 16 | 44, 30, 24 | 54, 33, 17 |
+| Right drum, sunlit side | 144, 131, 107 | 113, 99, 82 | 120, 103, 78 |
+| Right drum, shaded side | 63, 53, 39 | 53, 44, 36 | 65, 53, 38 |
+| Bucket, its dark side | 37, 24, 17 | 56, 27, 14 | 68, 33, 5 |
+| Red over blue, sunlit sides | 1.35, 1.34 | 1.38, 1.38 | 1.55, 1.53 |
+
+The drums' shaded sides are the look-dev's to within a few levels. Their
+sunlit sides have come up (9 and 17 % under the look-dev's in red, from 15
+and 22 %) and turned yellower than its drums. The bucket went the wrong
+way: its dark side has nearly twice the look-dev's red and a third of its
+blue.
+
+## Colour and sky
+
+At stage 4 the frame was still a darker, greyer picture than the look-dev's:
+sunlit walls and posts a stop or more under it, the sky pale, the horizon
+white. Four things were behind that, one of them a fault in the engine.
+
+- **Occlusion darkened sunlight.** `vfx::ScreenSpaceGIPass` multiplied the
+  whole lit pixel by its occlusion, the sun's light included. Whatever stood
+  behind a railing, beside a post or under an eave was dimmed as if it were
+  in shade: the sunlit wall behind the veranda's railing showed 46 % of the
+  look-dev's light, the posts 38 %. Occlusion now counts against a pixel's
+  fill light only (the sky, the ground's bounce, probes); the pass works out
+  that share from the lighting itself (`veLitReflectance`). On its own this
+  brought the sunlit wall from 1.13 stops under the look-dev's to 0.52 under,
+  a post from 1.40 to 0.29, the deck's floor from 0.76 to 0.51. It is a
+  change to every scene: sunlit and lamp-lit surfaces in corners and behind
+  clutter are brighter, shade is as it was (see the CHANGELOG).
+- **Two display transforms.** The look-dev is shown through Blender's AgX
+  with the look "Medium High Contrast", a white balance of 5600 K and a
+  grade in the compositor (saturation 1.1, a warm lift in the shadows, a
+  warm gain). The engine has an AgX of its own, a short fit with a contrast
+  setting in place of the look: it shows mid grey 10 levels brighter than
+  Blender's and dark saturated colours paler, and no setting of its grade
+  closes that. The engine can now read a display transform from a table
+  (`Tonemapper::ViewLut`, "The same colours as Blender" in
+  [03-conventions.md](03-conventions.md)), and `game_view.py` writes the
+  look-dev's whole chain into one: grade, white balance, AgX and its look
+  (`view_lookdev.png`, 48 texels an axis). The scene's own grade is neutral.
+  A colour now shows here as it shows in the look-dev's render, and what
+  still differs between the two frames is light or material, not display.
+- **A milky sky.** The sky model adds a term for light scattered more than
+  once (`AtmospherePass::multipleScattering`), a rough and even one that
+  about doubles the low sky this view sees. The fog thinned out slowly with
+  height and veiled the sky above the hills. And the weather's clouds
+  covered more of the sky than the look-dev's few cumulus. The scene now has
+  `multipleScattering` 0, a thin fog that lies low and seven tenths of the
+  weather's cloud cover (`Weather::coverageScale`, new). A `Weather` writes
+  the atmosphere's cloud coverage, cloud density and haze every frame, so
+  setting those on the pass, or `SceneLook.haze`, does nothing in a scene
+  that has one.
+- **The light's colours.** The sky model's sun is the sun through clean air;
+  the look-dev's is yellower (0.54 of its red in blue, against 0.67). And
+  the ground's bounce had the atmosphere pass's default ground, a dry yellow
+  grey, in a yard of red earth. Both are settings now
+  (`AtmospherePass::sunTint`, new, and `groundAlbedo`). With the sun's own
+  colour right, the soils' tints lost the cast that had stood in for it:
+  the yard's went from (1.82, 1.27, 0.59) to (1.9, 1.75, 1.0).
+
+**Measuring a frame as light.** With both frames shown through one table,
+undoing the table gives the scene-linear colour at its input for every pixel
+of either frame: light times material, after exposure. `game_compare.py` does
+that and prints the ratio for 26 regions of the hero frame, with a map of
+the difference over the whole frame if asked. A ratio of display values is
+no such thing, because the curve is flat in the highlights and steep in the
+shadows: at stage 4 an albedo 16 % brighter came out 4 % brighter on screen,
+and tints were moved a long way to close small gaps. Undoing the table on
+the look-dev's own frame and showing it again returns the frame to within a
+quarter of a level on average (7 levels at the 99th percentile; the worst
+pixels are JPEG colours outside what the table can show).
+
 ## The light
 
 The first frame was flat: the shade under the veranda was three to six times
@@ -243,34 +333,60 @@ ground's bounce are scaled by `AtmospherePass::sunIlluminance` (9), and the
 bounce had a further factor of pi. That is a soft, airy look and every existing
 scene is tuned to it, so the defaults stay.
 
-This scene sets the balance a sunlit yard has, through three settings
-(`LOOK` and `DAY` in `game_scene.py`):
+This scene sets the light of a sunlit yard, and since stage 5 that of the
+look-dev's own sun and sky (`LOOK`, `DAY` and `WEATHER` in `game_scene.py`):
 
 | Setting | Value | Meaning |
 |---|---|---|
 | `DayNightCycle.sunIntensity` | 9 | The sun light as bright as the sky's own sun |
-| `SceneLook.groundBounce` | 1 | `AtmospherePass::groundBounce`: what a matte ground reflects of that sun (the default is pi) |
-| `SceneLook.ambient` | 0.55 | `AtmospherePass::ambientScale`: trims the fill light from sky and ground |
+| `SceneLook.sunTint` | 1, 1, 0.8 | `AtmospherePass::sunTint`: the sun as yellow as the look-dev's |
+| `SceneLook.exposureEV` | 0.8 | A white card facing the sun reads what the look-dev's does: 4.5 in red, scene-linear |
+| `SceneLook.viewLut` | `view_lookdev.png` | The look-dev's grade and display transform; contrast, saturation, vibrance and temperature are neutral beside it |
+| `SceneLook.multipleScattering` | 0 | A deep blue sky above a pale horizon |
+| `SceneLook.fogDensity`, `fogHeightFalloff` | 0.0011, 0.03 | A thin fog that lies low: it hazes the hills and the horizon and leaves the sky above them clear |
+| `Weather.coverageScale` | 0.7 | Fewer clouds than the weather presets have |
+| `SceneLook.ambient` | 0.75 | `AtmospherePass::ambientScale`: trims the fill light from sky and ground. It was 0.55 while the sky still had its multiple scattering |
+| `SceneLook.groundAlbedo` | 0.18, 0.09, 0.045 | `AtmospherePass::groundAlbedo`, the colour of the ground's bounce: what the look-dev's sunlit yard sends back of a white card's light. With the default (0.3, 0.25, 0.18) the shade got less red and nearly twice the blue from below |
+| `SceneLook.groundBounce` | 1.7 | `AtmospherePass::groundBounce`: 1 is what a matte ground of that colour reflects of the sun, the default is pi |
+| `SceneLook.giIntensity` | 2 | `ScreenSpaceGIPass::intensity`: the bounce of sunlit surfaces in view onto what stands by them (the showcase has 1.2) |
 
-With them, and with the soils' tints set against the look-dev at stage 4
-(`SOIL` in `game_scene.py`), the hero frame's median colours compare like
-this (display values, engine over look-dev, per channel):
+With them, and with the tints of the soils, the plain and the veld set again
+on this measure, the hero frame compares with the look-dev's like this. The
+figures are scene-linear light, frame over look-dev: per channel, and as
+stops of luminance (a stop is a factor of two). The stage 4 frame is measured
+in the same boxes, with its own tone curve undone.
 
-| Region | Look-dev | Engine | Red, green, blue |
+| Region | Stage 4, stops | Stage 5: red, green, blue | Stage 5, stops |
 |---|---|---|---|
-| Sunlit yard, bottom strip | 171, 116, 65 | 166, 112, 64 | 0.97, 0.97, 0.98 |
-| Sunlit yard by the tank | 168, 121, 76 | 146, 103, 59 | 0.87, 0.85, 0.78 |
-| Veld, left edge | 162, 123, 78 | 158, 121, 78 | 0.98, 0.98, 1.00 |
-| Roof | 151, 116, 84 | 150, 114, 89 | 0.99, 0.98, 1.06 |
-| Deck's front edge | 184, 160, 131 | 176, 151, 121 | 0.96, 0.94, 0.92 |
-| Sunlit foot of the wall | 190, 142, 93 | 166, 116, 64 | 0.87, 0.82, 0.69 |
-| Shaded wall | 67, 31, 1 | 69, 39, 15 | 1.03, 1.26, – |
-| Hills | 114, 104, 100 | 134, 125, 121 | 1.18, 1.20, 1.21 |
-| Sky | 111, 138, 175 | 161, 168, 176 | 1.45, 1.22, 1.01 |
+| Sunlit yard, bottom strip | -0.38 | 1.09, 1.06, 0.96 | +0.09 |
+| Sunlit yard, left | -0.42 | 0.91, 1.02, 1.06 | -0.03 |
+| Sunlit yard, right, by the tank | -0.79 | 0.74, 0.79, 0.81 | -0.37 |
+| Yard in the tree's shade | -0.20 | 1.10, 1.18, 1.16 | +0.20 |
+| Veld, near | -0.43 | 0.97, 0.93, 0.91 | -0.09 |
+| Veld, middle distance | -0.13 | 1.10, 1.03, 0.90 | +0.07 |
+| Sunlit wall | -1.13 | 0.84, 0.83, 0.81 | -0.27 |
+| Sunlit wall, right | -0.80 | 0.81, 0.81, 0.81 | -0.30 |
+| Wall in the veranda's shade, top | +0.21 | 1.12, 1.50, 3.49 | +0.41 |
+| Wall in the veranda's shade, low | -0.49 | 0.80, 0.81, 1.28 | -0.30 |
+| Wall in the veranda's shade, left | -0.21 | 0.89, 1.02, 1.76 | -0.05 |
+| Sunlit post | -1.40 | 0.95, 0.91, 0.87 | -0.12 |
+| Deck floor | -0.76 | 0.95, 0.93, 0.87 | -0.10 |
+| Deck's front edge | -0.49 | 1.03, 0.96, 0.89 | -0.03 |
+| Roof | -0.33 | 0.92, 0.87, 0.83 | -0.18 |
+| Gable in the eaves' shade | +0.44 | 1.36, 1.75, 1.70 | +0.69 |
+| Dish | -0.24 | 1.01, 1.00, 1.03 | +0.01 |
+| Tank | +0.33 | 1.69, 1.40, 1.41 | +0.54 |
+| Sky, upper right | +0.62 | 1.27, 1.14, 0.81 | +0.17 |
+| Sky, low left | +0.10 | 0.94, 1.06, 1.15 | +0.04 |
+| Sky on the horizon | +1.20 | 1.56, 1.62, 1.43 | +0.67 |
+| Hills | +0.08 | 0.99, 0.96, 0.83 | -0.05 |
+| Near tree's crown | -0.20 | 1.06, 0.91, 0.94 | -0.09 |
+| Far tree's crown | +0.82 | 1.62, 1.68, 2.57 | +0.76 |
+| Papaya | -0.28 | 1.04, 1.01, 1.28 | +0.04 |
+| Blue drum | -0.34 | 1.31, 0.92, 0.81 | -0.04 |
 
-The engine's tone curve is flat where these values lie: an albedo 16 %
-brighter came out 4 % brighter on screen, so a tint has to move a long way
-to close a small gap.
+Three of the 26 regions were within 0.15 stops of the look-dev at stage 4;
+fourteen are now. What is left over is under [Not there yet](#not-there-yet).
 
 ## Capturing a frame
 
@@ -284,51 +400,88 @@ VE_RAY_TRACING=0 VE_HEADLESS=1 VE_CAPTURE=hero.png VE_CAPTURE_FRAME=24 SAVANNA_H
 On the software rasteriser keep `VE_RAY_TRACING=0`: with ray tracing on the
 sandbox crashes now and then inside the rasteriser's compiled shader code (also
 in the showcase scene; the cause is not known). The frame above takes 11
-minutes on four cores (20 s a rendered frame, as at stage 3: the stage 4
-passes do not show in the total). Colours settle within six frames, so
+minutes on four cores (20 s a rendered frame) at every stage since the third:
+neither the stage 4 passes nor the stage 5 table show in the total. Colours
+settle within six frames, so
 `VE_UPSCALER=temporal VE_RENDER_SCALE=0.5` with a lower `VE_CAPTURE_FRAME` is
 enough to judge a colour change (15 s a rendered frame); grass blades are too
 thin for half size, so judge the cover at full size. Do not edit a shader
 while a capture runs: the sandbox reloads changed shader sources and the
 frame comes out half one version, half the other.
 
+To see how the frame compares with the look-dev's as light (the table under
+[The light](#the-light); `--assets DIR` if the assets were written
+elsewhere than `sandbox/assets`):
+
+```bash
+python3 tools/blender/homestead/game_compare.py build/bin/hero.png --map difference.jpg
+```
+
 ## Not there yet
 
-- The yard's finest grain. The look-dev's displaced ground is speckled with
-  gravel a few millimetres across, every grain with its shadow. Seen at 8
-  degrees a flat texture is foreshortened seven to one and cannot show that,
-  and neither the parallax steps nor the micro shadows are that fine: the
-  yard has two thirds of the look-dev's fine grain. More and smaller
-  scattered pebbles are the next thing to try.
-- Long shadows of small things. With the sun at 28 degrees the look-dev's
-  tufts lay shadows nearly twice their height across the yard. Here the
-  cascades give a tuft next to none (the stage 3 frame) and a contact shadow
-  reaches 0.35 m.
-- The tufts are thinner and paler than the look-dev's: blades under a pixel
-  wide average away where the path tracer adds them up.
-- The stones are paler, smoother and rounder than the look-dev's.
-- Tones: the walls are darker and more saturated than the look-dev's, the
-  yard by the tank darker, the sky paler, the hills and the tree crowns
-  lighter (the table under [The light](#the-light)).
-- The grey drums are a fifth darker than the look-dev's on their sunlit
-  sides, and the right one a third darker in its shade (the table under
-  [Bounce and occlusion](#bounce-and-occlusion)). Not looked into yet; half
-  of their surface is bare metal, which shows its surroundings more than
-  the light on it.
+- Sky light leaks under roofs. `veSkyVisibility` asks of eight points on a
+  cone above a surface whether they see the sky, and close under a roof
+  those points lie above the roof and say yes. The wall in the veranda's
+  shade gets blue sky light that the look-dev's does not: 3.5 times its
+  blue at the top of the wall, and the gable under the eaves is 0.7 stops
+  too bright. The look-dev's shade is lit by the sunlit yard and deck
+  instead and is a deep orange. This is the largest difference left in the
+  picture, and next.
 - Under a roof the occlusion guard still takes the ground's bounce away, so
   the walls under the veranda and the eaves get none of it where their
   occlusion map is below 0.7, and `veLitReflectance` reads such a surface
   darker than it is, so the screen-space bounce adds little there either.
   A test of whether a roof lies between a surface and its bounce probe
   would do without the guard.
+- Sunlit plaster shows 0.82 of the look-dev's light, evenly in all three
+  channels, where timber, the deck and the dish are within a tenth of
+  theirs. Not looked into: its baked colour, its occlusion map or the
+  bounce of the sunlit deck in front of it, which the guard above keeps
+  from the wall.
+- The yard is uneven against the look-dev's: 0.37 stops darker to the right,
+  by the tank, 0.09 brighter along the bottom of the frame and 0.2 brighter
+  in the tree's shade. The look-dev lays its dust in patches from a noise;
+  the port's discs do not follow them.
+- The yard's finest grain. The look-dev's displaced ground is speckled with
+  gravel a few millimetres across, every grain with its shadow. Seen at 8
+  degrees a flat texture is foreshortened seven to one and cannot show that,
+  and neither the parallax steps nor the micro shadows are that fine: the
+  yard has three quarters of the look-dev's fine grain. More and smaller
+  scattered pebbles are the next thing to try.
+- Long shadows of small things. With the sun at 28 degrees the look-dev's
+  tufts lay shadows nearly twice their height across the yard. Here the
+  cascades give a tuft next to none (the stage 3 frame) and a contact shadow
+  reaches 0.35 m.
+- The tufts are thinner and paler than the look-dev's: blades under a pixel
+  wide average away where the path tracer adds them up. Past the yard the
+  look-dev's field closes into one golden mass; here the ground shows
+  between the tufts as far as the horizon.
+- The stones are paler, smoother and rounder than the look-dev's.
+- The sky: the band on the horizon is 0.67 stops brighter than the
+  look-dev's, the upper sky has 0.81 of its blue and 1.27 of its red, and
+  the clouds are larger and softer than its cumulus.
+- The far tree's crown is 0.76 stops lighter than the look-dev's and bluer:
+  it is thinner here and more sky shows through it. The tank is 0.54 stops
+  lighter. Neither moved at stage 5.
+- The grey drums' sunlit sides are 9 and 17 % darker than the look-dev's and
+  yellower (1.55 of red over blue against 1.35); half of their surface is
+  bare metal, which shows the sky more than the light on it, and the sky
+  here is the less blue one. The bucket's dark side has nearly twice the
+  look-dev's red (the table under
+  [Bounce and occlusion](#bounce-and-occlusion)). Not looked into.
+- The table carries colour only: the look-dev's vignette and film grain are
+  not in the engine's frame.
 - The contact shadows are dithered: at the fringe of a tuft's shadow the
   dither shows as stipple until temporal anti-aliasing has settled.
-- The stage 4 features have run on the software rasteriser only: their cost
-  on a graphics card is not measured, and with ray tracing on (which this
-  rasteriser cannot run) their shaders have been compiled but not seen.
+- The engine changes of stages 4 and 5 have run on the software rasteriser
+  only. Their cost on a graphics card is not measured (the occlusion change
+  makes the screen-space pass evaluate the lighting for more pixels), and
+  with ray tracing on, which this rasteriser cannot run, their shaders have
+  been compiled but not seen.
 - Only the hero camera has been compared; the other four look-dev cameras, the
   room and the glass have not.
 - Foliage layers do not sway: the tufts by the house stand still while the
   veld moves.
 - The assets, a `SAVANNA_AUTOTEST` check and the scene are not in
-  `sandbox/assets` yet. The composed soil alone is 30 MB of JPEG.
+  `sandbox/assets` yet (188 MB as they are; the composed soil alone is 30 MB
+  of JPEG).
