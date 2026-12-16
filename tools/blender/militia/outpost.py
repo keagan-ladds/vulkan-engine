@@ -11,12 +11,14 @@ the homestead's). The homestead's builders do the heavy lifting:
     props            drums, paint / cloth / galvanised materials, imported Poly Haven models
     environment      the dry grass, pebbles and stones scattered on the ground
     bags             the sandbags of sandbags.py's plans as geometry
+    compound         the store, utility room and garage behind the checkpoint (compound.py)
 
 Run it (headless, Cycles CPU)::
 
     HOMESTEAD_THREADS=4 python3 outpost.py                    # four views + contact sheet + .blend
     HOMESTEAD_THREADS=4 python3 outpost.py --draft            # half size, 32 samples
     HOMESTEAD_THREADS=4 python3 outpost.py --views hero
+    HOMESTEAD_THREADS=4 python3 outpost.py --views compound,garage,store,utility    # the compound
 
 Output goes to ``$MILITIA_OUT`` (default ``.cache/out`` next to this file, git-ignored).
 """
@@ -80,7 +82,8 @@ def exposure(p) -> float:
         return 0.3 if (dx < w.parapet_half and dy < w.parapet_half) else 0.6
     if dx < w.deck_half and dy < w.deck_half and z < w.deck_z - 0.3:
         return 0.75
-    return 1.0
+    import compound
+    return compound.exposure(p)
 
 
 def _timber_attrs(p, n):
@@ -277,6 +280,9 @@ def base_ground(x, y) -> float:
     d = y - M.ROAD_Y
     for c in (-0.85, 0.85):
         z -= 0.03 * math.exp(-((d - c) / 0.17) ** 2)
+    td = float(_seg_dist(x, y, *TRACK))
+    if td < 1.4:
+        z -= 0.025 * math.exp(-((td - 0.85) / 0.16) ** 2)                  # the garage track's ruts
     z += 0.018 * noise.noise(Vector((x / 2.2, y / 2.2, 0.3))) + 0.005 * noise.noise(Vector((x / 0.4, y / 0.4, 1.1)))
     return z
 
@@ -310,7 +316,11 @@ def _np_support(fn):
 
 PATHS = (((-0.8, 2.5), (-1.9, 3.2), (-3.6, 4.6), (-5.4, 6.2)),               # entrance to the tower ladder
          ((-0.8, 2.5), (-2.2, 2.4), (-2.5, 0.0), (-2.1, -2.3)),               # round the baffle to the road
-         ((1.9, 0.9), (2.4, -0.8), (2.7, -1.5)))                                # to the gate
+         ((1.9, 0.9), (2.4, -0.8), (2.7, -1.5)),                                # to the gate
+         ((-0.8, 2.6), (0.6, 5.0), (2.9, 7.4)),                                 # to the store's doors
+         ((-5.4, 6.2), (-8.0, 6.6), (-10.3, 7.2)),                              # to the utility room
+         ((2.9, 7.4), (5.9, 7.0)))                                              # store to garage
+TRACK = ((M.GARAGE.track_from[0], M.GARAGE.track_from[1]), (9.2, 4.2))           # road to the garage, ruts
 
 
 def _seg_dist(px, py, a, b):
@@ -329,6 +339,11 @@ def _ground_attributes(obj, spills):
     rut = np.zeros_like(X)
     for c in (-0.85, 0.85):
         rut = np.maximum(rut, np.exp(-((Y - M.ROAD_Y - c) / 0.2) ** 2))
+    rut *= road
+    td = _seg_dist(X, Y, *TRACK)
+    track = 1.0 - np.clip((td - 1.2) / 0.6, 0.0, 1.0)
+    road = np.maximum(road, 0.8 * track)
+    rut = np.maximum(rut, np.exp(-((td - 0.85) / 0.2) ** 2) * track)
     path = np.zeros_like(X)
     for line in PATHS:
         for a, b in zip(line[:-1], line[1:]):
@@ -336,6 +351,8 @@ def _ground_attributes(obj, spills):
     near = np.full_like(X, 99.0)
     boxes = _wall_boxes() + [(w.centre[0] - 1.6, w.centre[0] + 1.6, w.centre[1] - 1.6, w.centre[1] + 1.6),
                              (2.3, 3.1, -2.4, -1.5), (3.6, 5.2, -1.8, -1.3)]
+    import compound
+    boxes += compound.footprints()
     for x0, x1, y0, y1 in boxes:
         near = np.minimum(near, np.hypot(np.maximum(np.maximum(x0 - X, X - x1), 0.0), np.maximum(np.maximum(y0 - Y, Y - y1), 0.0)))
     trodden = np.clip(1.0 - near / 1.2, 0.0, 1.0)
@@ -346,7 +363,7 @@ def _ground_attributes(obj, spills):
     spill = np.zeros_like(X)
     for sx, sy, _o in spills:
         spill = np.maximum(spill, np.exp(-((X - sx) ** 2 + (Y - sy) ** 2) / 0.04))
-    for k, v in (("road", road), ("rut", rut * road), ("path", np.maximum(path, 0.6 * trodden)), ("pit", pit),
+    for k, v in (("road", road), ("rut", rut), ("path", np.maximum(path, 0.6 * trodden)), ("pit", pit),
                  ("grass", grass), ("verge", np.clip(grass * 1.5, 0, 1)), ("spill", spill)):
         env._float_attribute(obj, k, v)
 
@@ -754,6 +771,9 @@ def build_all(scene):
     print("  gate %.1f s" % (time.time() - t0))
     build_tower(B, R, paint.emblem_image())
     print("  tower %.1f s" % (time.time() - t0))
+    import compound
+    compound.build(B, R)
+    print("  compound %.1f s" % (time.time() - t0))
     B.finish_fixings()
     rf.build_nails(R)
     return B, R

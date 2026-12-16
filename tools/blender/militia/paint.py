@@ -214,6 +214,26 @@ def emblem_array(seed=11):
     return _compose(layers, h, w, seed, coverage=0.72, chalk=0.45)
 
 
+def stencil_array(lines, w, h, rgb=OFF_WHITE, seed=21, coverage=0.93):
+    """Sprayed stencil lettering: ``lines`` = [(text, x, y, px)], soft overspray, straight letters,
+    a wider letter spacing; transparent elsewhere (w x h px, 1 px = 1 mm)."""
+    r = random.Random(seed)
+    m = np.zeros((h, w))
+    for text, x, y, px in lines:
+        m = np.maximum(m, _text_mask((h, w), text, x, y, px, r, spacing=0.16, wobble=0.4))
+    hard = _ragged(m, seed, blur=1.0, amount=0.12, cell=3)
+    spray = np.asarray(Image.fromarray((m * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(5)), dtype=float) / 255.0
+    mask = np.maximum(hard, 0.35 * spray)
+    runs = _drips(hard, r, 3, 25, (2, 3))
+    return _compose([(np.maximum(mask, runs), rgb)], h, w, seed, coverage=coverage, chalk=0.15)
+
+
+def stencil_image(key, lines, w, h, rgb=OFF_WHITE, seed=21):
+    if key not in _cache:
+        _cache[key] = _to_image("mo_" + key, stencil_array(lines, w, h, rgb, seed))
+    return _cache[key]
+
+
 def sign_image():
     if "sign" not in _cache:
         _cache["sign"] = _to_image("mo_sign", sign_array())

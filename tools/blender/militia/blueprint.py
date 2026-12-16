@@ -207,7 +207,7 @@ class Store:
     side_depth: float = 0.036
     roof_pitch: float = 0.228
     roof_depth: float = 0.02
-    door_open_deg: Tuple[float, float] = (0.0, 105.0)   # (north leaf, south leaf) swung out from closed
+    door_open_deg: Tuple[float, float] = (22.0, 265.0)   # (north leaf, south leaf) swung out from closed; 270 lies flat on the side
     bag_wall: Tuple[float, float] = (-2.0, 1.4)          # x extent (relative) of the bag wall
     bag_courses: int = 4
 
@@ -266,11 +266,11 @@ UTIL = Utility()
 class Garage:
     """Open-fronted pole shed where the vehicles stand overnight and get repaired: a concrete slab,
     three bays, its back and west side clad in sheet, the roof falling to the back (north)."""
-    x0: float = 4.0
-    x1: float = 11.2
+    x0: float = 5.6
+    x1: float = 12.8
     y0: float = 4.6                        # front row of posts (open side, facing the road)
     y1: float = 10.4                       # back row
-    post_x: Tuple[float, ...] = (4.1, 6.45, 8.8, 11.1)
+    post_x: Tuple[float, ...] = (5.7, 8.05, 10.4, 12.7)
     post_y: Tuple[float, ...] = (4.6, 7.5, 10.4)
     post_dia: float = 0.17
     post_bury: float = 0.8
@@ -280,7 +280,7 @@ class Garage:
     roof_front_z: float = 3.45
     roof_pitch_deg: float = 6.0
     purlin_y: Tuple[float, ...] = (4.22, 5.15, 6.1, 7.05, 8.0, 8.95, 9.9, 10.72)
-    slab: Tuple[float, float, float, float] = (4.2, 11.0, 4.3, 10.3)   # x0, x1, y0, y1
+    slab: Tuple[float, float, float, float] = (5.8, 12.6, 4.3, 10.3)   # x0, x1, y0, y1
     slab_t: float = 0.12
     clad_h: float = 2.45                   # back wall and west side cladding, from the ground
     track_from: Vec2 = (5.6, -2.0)         # the vehicle track leaves the road here
@@ -315,8 +315,10 @@ CAMERAS: Dict[str, Camera] = {
     "gate": Camera("gate", (7.6, -9.6, 1.6), (2.4, -3.0, 1.0), 32.0),
     # the compound behind the post: garage, store and utility room
     "compound": Camera("compound", (15.0, -1.2, 2.2), (1.0, 7.8, 1.5), 24.0),
-    "garage": Camera("garage", (6.4, -2.6, 1.7), (7.8, 8.0, 1.3), 26.0),
+    "garage": Camera("garage", (8.0, -2.6, 1.7), (9.4, 8.0, 1.3), 26.0),
     "yard": Camera("yard", (6.5, 20.0, 2.2), (-6.5, 8.2, 1.8), 26.0),
+    "store": Camera("store", (5.0, 4.0, 1.6), (1.6, 8.1, 1.2), 26.0),
+    "utility": Camera("utility", (-8.7, 2.4, 1.7), (-9.9, 8.8, 1.7), 26.0),
 }
 
 
