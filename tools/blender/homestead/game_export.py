@@ -51,6 +51,7 @@ import time
 import bpy
 import bmesh
 import numpy as np
+from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 from PIL import Image
 
@@ -67,13 +68,14 @@ ASSETS = os.path.normpath(os.path.join(HERE, "..", "..", "..", "sandbox", "asset
 MODEL_DIR = TEXTURE_DIR = MATERIAL_DIR = ""
 
 
-def set_assets(root):
-    """Where the models, textures and materials are written: a game's ``assets`` folder."""
+def set_assets(root, folder="homestead"):
+    """Where the models, textures and materials are written: a game's ``assets`` folder, under
+    ``models/<folder>`` and ``materials/<folder>``."""
     global ASSETS, MODEL_DIR, TEXTURE_DIR, MATERIAL_DIR
     ASSETS = os.path.abspath(root)
-    MODEL_DIR = os.path.join(ASSETS, "models", "homestead")
+    MODEL_DIR = os.path.join(ASSETS, "models", folder)
     TEXTURE_DIR = os.path.join(MODEL_DIR, "tex")
-    MATERIAL_DIR = os.path.join(ASSETS, "materials", "homestead")
+    MATERIAL_DIR = os.path.join(ASSETS, "materials", folder)
 
 
 set_assets(ASSETS)
@@ -1138,14 +1140,30 @@ def export_part(part, scale=1.0, threads=4, preview=None, occlusion_only=False):
         occlusion_again(part, house)
         return
 
-    tree = occluder_tree([o for objs in house.values() for o in objs] + [ground])
+    all_objects = [o for objs in house.values() for o in objs]
+    solid = (lambda model: collider(part, model))
+    preview_fn = (lambda lod0: render_preview(lod0, all_objects, part, preview)) if preview else None
+    return bake_model(objects, all_objects, ground, MODEL_NAME[part], ATLASES[part], part, rng, scale,
+                      preview_fn=preview_fn, collider_fn=solid)
+
+
+def bake_model(objects, all_objects, ground, model, atlas_specs, key, rng, scale=1.0, preview_fn=None, collider_fn=None,
+               variants=None, material_prefix="homestead_"):
+    """Bake ``objects`` (look-dev meshes, modifiers applied) into atlases and write ``<model>.gltf`` with LOD0..2,
+    its textures and materials. ``all_objects`` (a superset) and ``ground`` shadow and orient them; ``atlas_specs``
+    are (name, size, pattern) as ATLASES; ``key`` picks the unwrap angle and triangle budget. ``variants``
+    ({name: ([objects], offset)}) joins each group into its own ``<name>_LOD0..2`` (variants of one instanced
+    model), built ``offset`` metres aside so they do not shadow each other and moved back to the origin;
+    ``collider_fn(model)`` may return a ``_COL`` mesh. Used by the homestead's parts and by other look-devs
+    (tools/blender/militia/game_models.py, homestead/fence_wood.py)."""
+    tree = occluder_tree(all_objects + [ground])
     log("occluders ready")
     turned = {o.name: n for o in objects for n in [orient(o, tree)] if n}
     if turned:
         log("faced %d faces of %d objects outwards: %s" % (sum(turned.values()), len(turned), ", ".join(
             "%s %d" % (k.replace("hs_", ""), v) for k, v in sorted(turned.items(), key=lambda kv: -kv[1])[:12])))
     for o in objects:
-        unwrap(o, part, tree, rng)
+        unwrap(o, key, tree, rng)
     del tree
     log("unwrapped %d objects: %.0f m2 of surface, worth %.0f m2 of texels after the visibility weights"
         % (len(objects), sum(o["hs_game_area"] for o in objects), sum(o["hs_game_texel_area"] for o in objects)))
@@ -1156,9 +1174,9 @@ def export_part(part, scale=1.0, threads=4, preview=None, occlusion_only=False):
     for o in objects:
         kinds = {classes[s.material.name] for s in o.material_slots if s.material}
         if kinds - {"opaque"}:
-            name, size, alpha = MODEL_NAME[part] + "_alpha", ALPHA_ATLAS_SIZE, True
+            name, size, alpha = model + "_alpha", ALPHA_ATLAS_SIZE, True
         else:
-            name, size = next((n, s) for n, s, pattern in ATLASES[part] if re.search(pattern, o.name))
+            name, size = next((n, s) for n, s, pattern in atlas_specs if re.search(pattern, o.name))
             alpha = False
         atlases.setdefault(name, {"size": max(256, int(size * scale)), "alpha": alpha, "objects": []})["objects"].append(o)
         o["hs_game_atlas"] = name
@@ -1168,7 +1186,6 @@ def export_part(part, scale=1.0, threads=4, preview=None, occlusion_only=False):
             need = ALPHA_DENSITY * math.sqrt(sum(bake_uv_area(o) for o in atlas["objects"]) / 0.45)
             atlas["size"] = min(atlas["size"], max(64, 1 << int(math.ceil(math.log2(max(need, 1.0))))))
 
-    all_objects = [o for objs in house.values() for o in objs]
     needs_context = any(n.type == "AMBIENT_OCCLUSION" for o in objects for s in o.material_slots if s.material
                         for n in material_tree_nodes(s.material))
     for o in all_objects:
@@ -1193,7 +1210,7 @@ def export_part(part, scale=1.0, threads=4, preview=None, occlusion_only=False):
         """The game materials of an atlas, by what the look-dev material is."""
         for m in mats:
             mode = {"opaque": "Opaque", "cloth": "Cutout", "glass": "Transparent"}[classes[m.name]]
-            game_name = "homestead_" + name + {"Opaque": "", "Cutout": "_cutout", "Transparent": "_glass"}[mode]
+            game_name = material_prefix + name + {"Opaque": "", "Cutout": "_cutout", "Transparent": "_glass"}[mode]
             if game_name not in bpy.data.materials:
                 baked_material(game_name, mode)["hs_game_atlas"] = name
             material_of[(name, m.name)] = bpy.data.materials[game_name]
@@ -1246,10 +1263,12 @@ def export_part(part, scale=1.0, threads=4, preview=None, occlusion_only=False):
         set_bake_uv(o, final_uv[o.name])            # from the object's rectangle to the atlas
 
     # --- the game mesh and its ambient occlusion
-    copies = [game_copy(o, part, material_of) for o in objects]
-    model = MODEL_NAME[part]
-    lod0 = join(copies, model + "_LOD0")
-    log("joined %d objects: %d triangles (the look-dev's: %d)" % (len(objects), triangle_count(lod0.data), sum(triangle_count(o.data) for o in objects)))
+    copies = {o.name: game_copy(o, key, material_of) for o in objects}
+    groups = {model: (objects, (0.0, 0.0, 0.0))} if not variants else variants
+    heads = {n: join([copies[o.name] for o in objs], n + "_LOD0") for n, (objs, _off) in groups.items()}
+    lod0 = heads[model] if not variants else None
+    log("joined %d objects: %d triangles (the look-dev's: %d)" % (len(objects), sum(triangle_count(h.data) for h in heads.values()),
+                                                                sum(triangle_count(o.data) for o in objects)))
     for o in all_objects:
         o.hide_render = o in objects                                 # the rest of the house shadows the part
     # The ground does not: the engine's ambient light takes what is below the horizon as the sunlit ground's
@@ -1258,10 +1277,11 @@ def export_part(part, scale=1.0, threads=4, preview=None, occlusion_only=False):
     # every drum with half its fill light and no bounce.
     ground.hide_render = True
     targets = {name: bake_image(*[max(256, int(atlas["size"] * AO_SCALE))] * 2, rgb=(1.0, 1.0, 1.0)) for name, atlas in atlases.items()}
-    for slot in lod0.material_slots:
-        aim([slot.material], targets[slot.material["hs_game_atlas"]])
-    lod0.data.uv_layers.active = lod0.data.uv_layers["UVMap"]
-    bake([lod0], "AO", SAMPLES_AO)
+    for h in heads.values():
+        for slot in h.material_slots:
+            aim([slot.material], targets[slot.material["hs_game_atlas"]])
+        h.data.uv_layers.active = h.data.uv_layers["UVMap"]
+    bake(list(heads.values()), "AO", SAMPLES_AO)
     log("ambient occlusion baked")
 
     for name, atlas in atlases.items():
@@ -1283,11 +1303,18 @@ def export_part(part, scale=1.0, threads=4, preview=None, occlusion_only=False):
         report["atlases"][name]["megabytes"] = round(sum(os.path.getsize(f) for f in files.values()) / 1e6, 1)
     log("textures and materials written")
 
-    lods = [lod0] + [coarser(lod0, "%s_LOD%d" % (model, i), LOD_RATIO[i], LOD_DROP_BELOW_M[i]) for i in (1, 2)]
-    report["triangles"] = [triangle_count(o.data) for o in lods]
-    if preview:
-        render_preview(lods[0], all_objects, part, preview)
-    solid = collider(part, model)                 # what the player walks on and into: the blockout's boxes
+    lods = []
+    for n, h in heads.items():
+        off = groups[n][1]
+        if any(off):                                 # a variant is built aside; its levels stand at the origin
+            h.data.transform(Matrix.Translation(-Vector(off)))
+        lods += [h] + [coarser(h, "%s_LOD%d" % (n, i), LOD_RATIO[i], LOD_DROP_BELOW_M[i]) for i in (1, 2)]
+    report["triangles"] = [sum(triangle_count(o.data) for o in lods[i::3]) for i in range(3)]
+    if variants:
+        report["variants"] = sorted(heads)
+    if preview_fn:
+        preview_fn(lods[0])
+    solid = collider_fn(model) if collider_fn else None   # what the player walks on and into: the blockout's boxes
     if solid is not None:
         report["colliderTriangles"] = triangle_count(solid.data)
     export_gltf(lods + ([solid] if solid is not None else []), os.path.join(MODEL_DIR, model + ".gltf"))

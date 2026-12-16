@@ -52,6 +52,7 @@ Everything is a script in `tools/blender/homestead/`; they need `bpy` 5.x,
 | `game_trees.py` | The look-dev's thorn trees, `models/homestead/thorn_*.gltf`: the two of the yard and three small ones for the plain, each with three levels and a collider round the trunk; bark and nest photos and the leaf atlas in `textures/homestead/` |
 | `game_cover.py` | The look-dev's ground cover: its scanned grass tufts, weeds, twigs, rocks and pebbles as models with three levels (`models/homestead/<set>.gltf`, a scan per variant), a tuft each for the plain's grass layers (`veld_tuft_*.gltf`), their textures, and `models/homestead/cover.json`: where the look-dev scattered them near the house. `--only tufts` (or another set) writes that set alone, in a minute |
 | `game_ground.py` | The yard's ground as terrain maps in `textures/homestead/`: `yard_dust` (a CC0 Poly Haven scan) and `yard_soil` (composed from two scans, see [The ground](#the-ground)), both with an occlusion map that is dark only in the ground's own pits (see [Small shadows](#small-shadows)) |
+| `fence_wood.py --export` | `models/homestead/fence_wood.gltf`: a post-and-rail yard fence made to follow a spline (see [The yard fence](#the-yard-fence)), four variants of one bay with three levels each, its 1024 px atlas and materials. `--render` renders a curved run of bays in Blender. A minute |
 | `game_view.py` | `textures/homestead/view_lookdev.png`: the look-dev's grade, white balance and display transform as a view LUT (see [Colour and sky](#colour-and-sky)) |
 | `game_scene.py` | `scenes/homestead_hero.json`, and the `SAVANNA_POSE` / `SAVANNA_FOV` of every look-dev camera |
 | `game_compare.py FRAME.png` | Nothing: it prints how a sandbox frame of the hero view compares with the look-dev's frame as light, region by region (see [Colour and sky](#colour-and-sky)). Needs no Blender |
@@ -111,6 +112,44 @@ splines that paint them, boxes that keep grass out of the house's footprint.
 `--set FIELD=VALUE` tries a value of the scene's look or day cycle
 (`Terrain.FIELD`, `Weather.FIELD` for those objects) without editing the
 script.
+
+## The yard fence
+
+`models/homestead/fence_wood.gltf` is a farm fence for the engine's spline
+tool: a round gum post with three rough-sawn boards nailed to one face,
+reaching to where the next post stands. A `SplineInstancer` stands one bay
+every `spacing` metres along its spline, so a run of bays is a fence whose
+boards butt-join on every post. Its four variants (picked at random per bay)
+are a sound bay, one whose bottom board has split off its far nail and lies
+on the ground, one with a gum-pole rail wired on in place of the middle board,
+and one with a new, pale top board and a leaning post.
+
+```json
+"type": "SplineInstancer",
+"fields": {"mesh": "models/homestead/fence_wood.gltf", "spacing": 2.5, "fitEnds": false,
+           "collision": true, "randomYaw": 1.5}
+```
+
+- `spacing` must be 2.5 (`fence_wood.SPACING`): the boards are that long.
+  `fitEnds` stretches the spacing to land a post on the last point and opens
+  gaps at the joints as wide as the stretch; leave it off and the last bay's
+  boards reach past the end of an open spline instead (on a closed spline
+  neither shows).
+- The boards are on the left of the direction of travel (the item's -Z):
+  draw the spline clockwise seen from above to have them on the outside of a
+  paddock.
+- Posts stand upright and the boards run level from each post, so on a slope
+  a board's far end meets the next post a little high or low. `tiltWithGround`
+  tilts each bay with the slope instead (the posts lean with it).
+- On a curve each bay points along the path at its own post, so its boards
+  miss the next post by the chord's angle: about 7 cm on a 45 m radius.
+  Tighter bends want more points.
+- A bay is 3,600 triangles at LOD0 (900 and 220 below).
+
+The look-dev's curved run of twelve bays (top), and a run in front of the
+house in the sandbox (a scene made for the test, not committed):
+
+![Wooden fence, look-dev and engine](screenshots/homestead_engine/fence_wood.jpg)
 
 ## Trees, ground cover and veld
 

@@ -1,0 +1,27 @@
+{
+ "atlases": {
+  "fence_wood": {
+   "size": 1024,
+   "texelsPerMetre": 218,
+   "objects": 25,
+   "megabytes": 0.7
+  },
+  "fence_wood_alpha": {
+   "size": 128,
+   "texelsPerMetre": 428,
+   "objects": 4,
+   "megabytes": 0.0
+  }
+ },
+ "triangles": [
+  14552,
+  3784,
+  878
+ ],
+ "variants": [
+  "fence_wood_a",
+  "fence_wood_b",
+  "fence_wood_c",
+  "fence_wood_d"
+ ]
+}

@@ -215,6 +215,13 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **Assets: a wooden yard fence for the spline tool**
+  (`models/homestead/fence_wood.gltf`, docs/16-homestead-in-engine.md "The
+  yard fence"): one post-and-rail bay in four variants for a
+  `SplineInstancer` with `spacing` 2.5, made by
+  `tools/blender/homestead/fence_wood.py`. The homestead's baker
+  (`game_export.bake_model`) now bakes any set of look-dev objects, and
+  variants of one instanced model, not only the house's parts.
 - **Vertex occlusion: `StandardMaterial::setVertexOcclusion(amount)`,
   `"vertexOcclusion": 1` in a material file.** For plants with a dark
   inside: a grass tuft, a bush, a tree's crown. The vertex colour's alpha is
