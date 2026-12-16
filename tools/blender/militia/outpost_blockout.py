@@ -269,6 +269,85 @@ def build_tower() -> list:
     return [o for o in objs if o]
 
 
+# ------------------------------------------------------------------------------ store, utility, garage
+def build_store() -> list:
+    st = M.STORE
+    cx, cy = st.centre
+    s = hb.Shape()
+    for dx in (-st.length / 2 + 0.3, st.length / 2 - 0.3):
+        s.box_on((cx + dx, cy, 0.0), (0.2, st.width + 0.2, st.sleeper_h))           # sleepers
+    s.box_on((cx, cy, st.floor_z), (st.length, st.width, st.height))
+    hw = st.width / 2                                                                # doors at +X: one shut, one open
+    x1 = cx + st.length / 2
+    a = math.radians(st.door_open_deg[1])
+    s.box_on((x1 + 0.6 * math.sin(a), cy - hw + 0.6 * math.cos(a) - 0.02, st.floor_z), (0.04, hw, st.height - 0.05),
+             yaw_deg=90.0 - st.door_open_deg[1])
+    objs = [s.finish(PREFIX + "store", "store")]
+    s = hb.Shape()
+    bag_boxes(s, sb.wall((cx + st.bag_wall[0], cy - hw - 0.45), (cx + st.bag_wall[1], cy - hw - 0.45), M.BAG_WIDTH,
+                         st.bag_courses, outer=-1, seed=31, name="store_bags", double=False))
+    objs.append(s.finish(PREFIX + "store_bags", "store"))
+    return [o for o in objs if o]
+
+
+def build_utility() -> list:
+    u = M.UTIL
+    s = hb.Shape()
+    t = u.block[1]
+    hf, hb_ = u.front_courses * u.course_h, u.back_courses * u.course_h
+    s.box((u.x0, u.y0, 0.0), (u.door_x[0], u.y0 + t, hf))                           # south wall with the door
+    s.box((u.door_x[1], u.y0, 0.0), (u.x1, u.y0 + t, hf))
+    s.box((u.door_x[0], u.y0, u.door_courses * u.course_h), (u.door_x[1], u.y0 + t, hf))
+    s.box((u.x0, u.y1 - t, 0.0), (u.x1, u.y1, hb_))                                 # north
+    ym = (u.y0 + u.y1) / 2
+    for x0 in (u.x0, u.x1 - t):                                                      # east / west, stepped tops
+        s.box((x0, u.y0 + t, 0.0), (x0 + t, ym, hf))
+        s.box((x0, ym, 0.0), (x0 + t, u.y1 - t, hb_))
+    objs = [s.finish(PREFIX + "util_walls", "utility")]
+    s = hb.Shape()
+    o = u.roof_overhang
+    y0, y1 = u.y0 - o, u.y1 + o
+    s.slab([(u.x0 - o, y0, u.roof_z(y0)), (u.x1 + o, y0, u.roof_z(y0)), (u.x1 + o, y1, u.roof_z(y1)),
+            (u.x0 - o, y1, u.roof_z(y1))], (0, 0, 0.02))
+    gx0, gx1, gy0, gy1 = u.gen_shelter
+    za, zb = u.gen_shelter_z
+    s.slab([(gx0, gy0, za), (gx1, gy0, zb), (gx1, gy1, zb), (gx0, gy1, za)], (0, 0, 0.02))
+    for y in (gy0 + 0.1, gy1 - 0.1):
+        s.pole((gx1 - 0.1, y, -0.4), (gx1 - 0.1, y, zb - 0.02), 0.1)
+    s.box_on(((gx0 + gx1) / 2 + 0.05, (gy0 + gy1) / 2, 0.0), (0.7, 0.55, 0.55))      # generator
+    mx, my = u.mast_xy
+    s.pole((mx, my, 0.0), (mx, my, u.mast_h), u.mast_dia)
+    objs.append(s.finish(PREFIX + "util_roof", "utility"))
+    return [o for o in objs if o]
+
+
+def build_garage() -> list:
+    ga = M.GARAGE
+    s = hb.Shape()
+    sx0, sx1, sy0, sy1 = ga.slab
+    s.box((sx0, sy0, -0.05), (sx1, sy1, ga.slab_t - 0.05))
+    for x in ga.post_x:
+        for y in ga.post_y:
+            s.pole((x, y, -ga.post_bury), (x, y, ga.roof_z(y) - 0.3), ga.post_dia)
+    for x in ga.post_x:
+        y0, y1 = ga.roof_front_y + 0.05, ga.roof_back_y - 0.05
+        s.member((x, y0, ga.roof_z(y0) - 0.2), (x, y1, ga.roof_z(y1) - 0.2), 0.1, 0.2)
+    xa, xb = ga.post_x[0] - ga.roof_half_over, ga.post_x[-1] + ga.roof_half_over
+    y0, y1 = ga.roof_front_y, ga.roof_back_y
+    s.slab([(xa, y0, ga.roof_z(y0)), (xb, y0, ga.roof_z(y0)), (xb, y1, ga.roof_z(y1)), (xa, y1, ga.roof_z(y1))],
+           (0, 0, 0.02))
+    s.box((ga.x0 - 0.1, ga.y1 + 0.1, 0.0), (ga.x1 + 0.1, ga.y1 + 0.12, ga.clad_h))          # back cladding
+    s.box((ga.x0 - 0.12, ga.y0, 0.0), (ga.x0 - 0.1, ga.y1 + 0.1, ga.clad_h))                 # west cladding
+    objs = [s.finish(PREFIX + "garage", "garage")]
+    s = hb.Shape()                                                                         # a covered truck, bench, tyres
+    s.box_on((5.3, 7.3, ga.slab_t - 0.05), (1.9, 4.6, 1.75))
+    s.box_on((9.8, 9.9, ga.slab_t - 0.05), (2.0, 0.6, 0.9))
+    for k in range(4):
+        s.pole((7.5, 9.6, 0.07 + 0.2 * k), (7.5, 9.6, 0.27 + 0.2 * k), 0.62)
+    objs.append(s.finish(PREFIX + "garage_dressing", "garage"))
+    return [o for o in objs if o]
+
+
 # ----------------------------------------------------------------------------------------- views
 def add_camera(scene, name, make_active=True):
     c = M.CAMERAS[name]
@@ -278,7 +357,8 @@ def add_camera(scene, name, make_active=True):
 
 def build_all(scene=None) -> dict:
     """Every part of the blockout; returns {part: [objects]}."""
-    return {"ground": build_ground(), "guardpost": build_guard_post(), "gate": build_gate(), "tower": build_tower()}
+    return {"ground": build_ground(), "guardpost": build_guard_post(), "gate": build_gate(), "tower": build_tower(),
+            "store": build_store(), "utility": build_utility(), "garage": build_garage()}
 
 
 def main(argv=None) -> int:

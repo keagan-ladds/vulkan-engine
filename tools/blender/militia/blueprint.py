@@ -193,6 +193,109 @@ class Watchtower:
 WT = Watchtower()
 
 
+# ------------------------------------------------------------------------------- the store (container)
+@dataclass(frozen=True)
+class Store:
+    """A 20 ft steel container used as the store: on timber sleepers, doors at its east (+X) end,
+    a short sandbag wall along its south face."""
+    centre: Vec2 = (-0.4, 8.0)
+    length: float = 6.06                   # along X
+    width: float = 2.44
+    height: float = 2.59
+    sleeper_h: float = 0.16                # its floor frame stands this high on four sleepers
+    side_pitch: float = 0.278              # trapezoidal corrugation of the long sides
+    side_depth: float = 0.036
+    roof_pitch: float = 0.228
+    roof_depth: float = 0.02
+    door_open_deg: Tuple[float, float] = (0.0, 105.0)   # (north leaf, south leaf) swung out from closed
+    bag_wall: Tuple[float, float] = (-2.0, 1.4)          # x extent (relative) of the bag wall
+    bag_courses: int = 4
+
+    @property
+    def floor_z(self) -> float:
+        return self.sleeper_h
+
+    def x(self, rel: float) -> float:
+        return self.centre[0] + rel
+
+
+STORE = Store()
+
+
+# ------------------------------------------------------------------------------- the utility room
+@dataclass(frozen=True)
+class Utility:
+    """Hollow concrete-block room (radio, batteries, fuel cans) under a mono-pitch sheet roof falling
+    to the north; the generator in a lean-to on its east side; the radio mast on its west."""
+    x0: float = -11.6
+    x1: float = -8.4                       # outer faces of the walls (3.2 m = 8 blocks)
+    y0: float = 7.4
+    y1: float = 10.0                       # 2.6 m = 6.5 blocks
+    block: Tuple[float, float, float] = (0.39, 0.19, 0.19)   # length, thickness, height; 10 mm joints
+    front_courses: int = 12                # south wall, 2.40 m
+    back_courses: int = 11                 # north wall, 2.20 m
+    door_x: Tuple[float, float] = (-10.8, -9.9)
+    door_courses: int = 10                 # 2.0 m opening, a timber lintel over it
+    window_y: Tuple[float, float] = (8.3, 8.9)              # in the east wall
+    window_courses: Tuple[int, int] = (5, 8)
+    roof_overhang: float = 0.30
+    purlin_dia: float = 0.08
+    gen_shelter: Tuple[float, float, float, float] = (-8.4, -6.9, 7.7, 9.5)   # x0, x1, y0, y1
+    gen_shelter_z: Tuple[float, float] = (2.05, 1.85)       # its sheet plane at the wall and at the posts
+    mast_xy: Vec2 = (-12.4, 8.2)
+    mast_h: float = 8.5
+    mast_dia: float = 0.06
+    guy_radius: float = 4.0
+
+    @property
+    def course_h(self) -> float:
+        return self.block[2] + 0.01
+
+    def roof_z(self, y: float) -> float:
+        """Sheet plane: on purlins on the front wall (+2.40) and the back wall (+2.20)."""
+        zf = self.front_courses * self.course_h + self.purlin_dia
+        zb = self.back_courses * self.course_h + self.purlin_dia
+        return zf + (y - self.y0) * (zb - zf) / (self.y1 - self.y0)
+
+
+UTIL = Utility()
+
+
+# ------------------------------------------------------------------------------------- the garage
+@dataclass(frozen=True)
+class Garage:
+    """Open-fronted pole shed where the vehicles stand overnight and get repaired: a concrete slab,
+    three bays, its back and west side clad in sheet, the roof falling to the back (north)."""
+    x0: float = 4.0
+    x1: float = 11.2
+    y0: float = 4.6                        # front row of posts (open side, facing the road)
+    y1: float = 10.4                       # back row
+    post_x: Tuple[float, ...] = (4.1, 6.45, 8.8, 11.1)
+    post_y: Tuple[float, ...] = (4.6, 7.5, 10.4)
+    post_dia: float = 0.17
+    post_bury: float = 0.8
+    roof_front_y: float = 4.15
+    roof_back_y: float = 10.8
+    roof_half_over: float = 0.25           # the sheets run past the outer posts by this much
+    roof_front_z: float = 3.45
+    roof_pitch_deg: float = 6.0
+    purlin_y: Tuple[float, ...] = (4.22, 5.15, 6.1, 7.05, 8.0, 8.95, 9.9, 10.72)
+    slab: Tuple[float, float, float, float] = (4.2, 11.0, 4.3, 10.3)   # x0, x1, y0, y1
+    slab_t: float = 0.12
+    clad_h: float = 2.45                   # back wall and west side cladding, from the ground
+    track_from: Vec2 = (5.6, -2.0)         # the vehicle track leaves the road here
+
+    def roof_z(self, y: float) -> float:
+        return self.roof_front_z - (y - self.roof_front_y) * math.tan(math.radians(self.roof_pitch_deg))
+
+    @property
+    def roof_slope_length(self) -> float:
+        return (self.roof_back_y - self.roof_front_y) / math.cos(math.radians(self.roof_pitch_deg))
+
+
+GARAGE = Garage()
+
+
 # ---------------------------------------------------------------------------------------- cameras
 @dataclass(frozen=True)
 class Camera:
@@ -210,6 +313,10 @@ CAMERAS: Dict[str, Camera] = {
     "tower": Camera("tower", (-12.8, -4.0, 2.2), (-6.0, 4.5, 3.4), 30.0),
     "post": Camera("post", (-4.6, -7.4, 1.65), (0.2, -0.2, 0.9), 30.0),
     "gate": Camera("gate", (7.6, -9.6, 1.6), (2.4, -3.0, 1.0), 32.0),
+    # the compound behind the post: garage, store and utility room
+    "compound": Camera("compound", (15.0, -1.2, 2.2), (1.0, 7.8, 1.5), 24.0),
+    "garage": Camera("garage", (6.4, -2.6, 1.7), (7.8, 8.0, 1.3), 26.0),
+    "yard": Camera("yard", (6.5, 20.0, 2.2), (-6.5, 8.2, 1.8), 26.0),
 }
 
 
@@ -250,7 +357,28 @@ def self_check(verbose: bool = True) -> List[str]:
     foot_half = w.leg_half_ground - w.leg_dia
     check(w.ladder_foot_y < foot_half, "the ladder's foot is inside the legs")
     check(w.centre[1] - w.leg_half_ground > g.out_y + 1.0, "the tower stands behind the post")
+    st, u, ga = STORE, UTIL, GARAGE
+    sx0, sx1 = st.x(-st.length / 2), st.x(st.length / 2)
+    sy0, sy1 = st.centre[1] - st.width / 2, st.centre[1] + st.width / 2
+    check(sy0 - 0.6 > g.baffle_y + 0.6, "the store stands clear of the baffle")
+    check(sx1 + 1.3 < ga.x0, "the store's doors swing open clear of the garage")
+    check(u.y0 > w.centre[1] + w.roof_half_y + 0.8, "the utility room stands behind the tower, clear of its roof")
+    check(u.door_x[0] > u.x0 + 0.4 and u.door_x[1] < u.x1 - 0.4, "the door sits inside the south wall")
+    check(abs((u.x1 - u.x0) / (u.block[0] + 0.01) - round((u.x1 - u.x0) / (u.block[0] + 0.01))) < 1e-6,
+          "the utility walls are whole blocks long")
+    check(u.mast_xy[0] < u.x0 - 0.3, "the mast stands west of the room")
+    check(ga.slab[0] > ga.x0 and ga.slab[1] < ga.x1 + 0.1, "the slab lies inside the posts")
+    check(ga.roof_z(ga.y1) - 0.25 > ga.clad_h, "a vent gap between the back cladding and the roof")
+    check(ga.roof_z(ga.roof_back_y) > 2.5, "a 2.5 m clear height at the eave")
+    check(ga.post_x[0] - ga.roof_half_over < ga.x0 and ga.post_x[-1] + ga.roof_half_over > ga.x1, "the roof covers the slab")
+    check(ga.track_from[1] > ROAD_Y and ga.track_from[0] > GATE.pivot[0] + 1.5, "the garage track leaves the road inside the gate")
     if verbose:
+        print("store: %.2f x %.2f x %.2f on %.2f sleepers at %s" % (st.length, st.width, st.height, st.sleeper_h, st.centre))
+        print("utility: %.1f x %.1f m, roof %+.2f -> %+.2f; mast %.1f m" % (u.x1 - u.x0, u.y1 - u.y0, u.roof_z(u.y0),
+                                                                           u.roof_z(u.y1), u.mast_h))
+        print("garage: %.1f x %.1f m posts, roof %+.2f -> %+.2f (%.0f deg), slope %.2f" % (
+            ga.x1 - ga.x0, ga.y1 - ga.y0, ga.roof_z(ga.roof_front_y), ga.roof_z(ga.roof_back_y), ga.roof_pitch_deg,
+            ga.roof_slope_length))
         print("guard post: walls %.1f x %.1f m, %d courses = %.2f m, pit floor %+.2f, roof %+.2f -> %+.2f (%.0f deg)"
               % (2 * g.out_x, 2 * g.out_y, g.courses, g.wall_top, g.floor_z, g.roof_z(g.roof_front_y),
                  g.roof_z(g.roof_back_y), g.roof_pitch_deg))
