@@ -907,7 +907,7 @@ def baked_material(name, mode):
     mat = bpy.data.materials.new(name)
     if mat.node_tree is None:
         mat.use_nodes = True
-    mat["material"] = "materials/homestead/%s.material" % name
+    mat["material"] = "%s/%s.material" % (os.path.relpath(MATERIAL_DIR, ASSETS).replace(os.sep, "/"), name)
     mat["hs_game_mode"] = mode
     return mat
 
@@ -1266,7 +1266,6 @@ def bake_model(objects, all_objects, ground, model, atlas_specs, key, rng, scale
     copies = {o.name: game_copy(o, key, material_of) for o in objects}
     groups = {model: (objects, (0.0, 0.0, 0.0))} if not variants else variants
     heads = {n: join([copies[o.name] for o in objs], n + "_LOD0") for n, (objs, _off) in groups.items()}
-    lod0 = heads[model] if not variants else None
     log("joined %d objects: %d triangles (the look-dev's: %d)" % (len(objects), sum(triangle_count(h.data) for h in heads.values()),
                                                                 sum(triangle_count(o.data) for o in objects)))
     for o in all_objects:

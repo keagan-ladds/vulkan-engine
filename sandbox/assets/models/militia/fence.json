@@ -1,0 +1,21 @@
+{
+ "atlases": {
+  "fence": {
+   "size": 2048,
+   "texelsPerMetre": 21,
+   "objects": 73,
+   "megabytes": 0.6
+  },
+  "fence_alpha": {
+   "size": 256,
+   "texelsPerMetre": 271,
+   "objects": 2,
+   "megabytes": 0.0
+  }
+ },
+ "triangles": [
+  54946,
+  19584,
+  19584
+ ]
+}

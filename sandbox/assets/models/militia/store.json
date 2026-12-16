@@ -1,0 +1,22 @@
+{
+ "atlases": {
+  "store": {
+   "size": 2048,
+   "texelsPerMetre": 131,
+   "objects": 32,
+   "megabytes": 2.1
+  },
+  "store_alpha": {
+   "size": 1024,
+   "texelsPerMetre": 207,
+   "objects": 1,
+   "megabytes": 0.1
+  }
+ },
+ "triangles": [
+  65154,
+  18823,
+  3985
+ ],
+ "colliderTriangles": 408
+}

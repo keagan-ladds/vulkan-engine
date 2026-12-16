@@ -1,0 +1,143 @@
+# The militia outpost
+
+An original checkpoint and compound of an invented militia (the "Ridge
+Volunteers", unit RV-7, a buffalo-head emblem), built in Blender in the
+homestead look-dev's art direction and turned into a sandbox scene with the
+same pipeline and no engine changes. Far Cry 2 and recent open-world games
+were the fidelity target, not a source: every building, vehicle, sign and
+marking is made up. The art direction is
+`tools/blender/militia/ART_DIRECTION.md`, an addendum to the homestead's.
+
+```bash
+cd build/bin
+SAVANNA_SCENE=scenes/militia_outpost.json ./savanna          # starts at the look-dev's hero camera
+```
+
+## The look-dev
+
+Everything is built procedurally from `tools/blender/militia/blueprint.py`
+(every dimension, with fit checks: `python3 blueprint.py`) by the homestead's
+builders (gum poles, sawn timber, corrugated sheet, drums, paint, cloth, nails
+and wire), and path traced in Blender (Cycles):
+
+| Script | What it builds |
+|---|---|
+| `outpost_blockout.py` | The grey blockout of every part |
+| `outpost.py` | The detailed outpost and its views: `--views hero,tower,post,gate,compound,garage,store,utility,yard,fence,jeep,jeep_rear` |
+| `sandbags.py`, `bags.py` | Sandbag walls as plans (courses, bonds, sag) and as geometry with hessian and polypropylene bags |
+| `compound.py` | The store (a shipping container), the block-built utility room with its generator lean-to and radio mast, the open garage |
+| `fence.py` | The barbed-wire perimeter with its vehicle gate and the razor wire on the verge |
+| `jeep.py` | The patrol vehicle, an original open-top 4x4; `--blockout` renders a grey turnaround |
+| `paint.py` | The hand-painted sign, stencils and emblem (invented text only) |
+
+| Stage | Frame |
+|---|---|
+| Blockout | ![](screenshots/militia_lookdev/01_blockout.jpg) |
+| Guard post, watchtower, boom gate, chicane | ![](screenshots/militia_lookdev/02_detail.jpg) |
+| Compound blockout | ![](screenshots/militia_lookdev/03_compound_blockout.jpg) |
+| Store, utility room, garage | ![](screenshots/militia_lookdev/04_compound_detail.jpg) |
+| Perimeter fence | ![](screenshots/militia_lookdev/05_fence.jpg) |
+| Patrol vehicle, blockout | ![](screenshots/militia_lookdev/06_jeep_blockout.jpg) |
+| Patrol vehicle | ![](screenshots/militia_lookdev/07_jeep.jpg) |
+
+## In the engine
+
+The outpost is a sandbox scene made from the look-dev with the homestead's
+pipeline (see [16-homestead-in-engine.md](16-homestead-in-engine.md)) and
+nothing new in the engine: baked models, material files, and a scene built on
+the homestead's world.
+
+| Script (`tools/blender/militia/`) | What it writes |
+|---|---|
+| `game_models.py --part <part>\|all` | One model per part, `models/militia/<part>.gltf` with `_LOD0/1/2` and a `_COL` collision mesh from the part's blockout boxes (the jeep: a box round its body; the fence: none), atlases in `models/militia/tex/`, a material file per atlas in `materials/militia/`. It builds the whole look-dev, splits it by what built each object (nails, bolts and wire, joined across the outpost, go to the part nearest them) and hands each part to the homestead's baker (`homestead/game_export.bake_model`). `--scale 0.5` for quick tests; `all` runs one process a part |
+| `game_outpost.py` | `scenes/militia_outpost.json`, and the `SAVANNA_POSE` / `SAVANNA_FOV` of every look-dev camera |
+
+The eight parts took 30 minutes on four cores (the tower 7, the guard post
+6, the utility room and the garage 4.5 each, the rest 1 to 2):
+
+| Part | Atlas (px, texels per metre) | Triangles LOD0 / 1 / 2 |
+|---|---|---|
+| guard_post | 4096, 281 | 193,881 / 55,370 / 12,700 |
+| gate (boom, sign, chicane drums) | 2048, 324 | 29,231 / 8,650 / 1,964 |
+| tower | 4096, 264 | 160,994 / 41,938 / 9,568 |
+| store | 2048, 131 | 65,154 / 18,823 / 3,985 |
+| utility (with the generator and mast) | 4096, 266 | 86,680 / 24,083 / 5,422 |
+| garage (with the covered car, hoist and bench) | 4096, 145 | 358,956 / 97,914 / 22,389 |
+| fence (perimeter, gate, razor wire) | 2048, 21 | 54,946 / 19,584 / 19,584 |
+| jeep | 2048, 183 | 45,344 / 13,577 / 3,112 |
+
+108 MB of models and textures. Each part's see-through materials (stencils
+and decals, cloth, glass, lamp lenses) bake into a second `<part>_alpha`
+atlas, as the homestead's do.
+
+**The scene** (`game_outpost.py`) is the homestead's world as
+`homestead/game_scene.py` makes it: the showcase terrain and sky, the
+look-dev's colour table and sun, the veld of the look-dev's tufts, the
+thorn trees and the hill ridge. The outpost stands where the house stood,
+turned the same way, so the look-dev's sun falls on it as in its frames
+(the two look-devs share the light rig). The house's own yard goes (its
+stamps, paths, hand-placed tufts and the small acacias on the site); in its
+place:
+
+- a stamp levelling the site, and the road (4.6 m of dust), the garage track
+  and the trodden paths as `TerrainSpline`s painting the dust soil;
+- bare earth in a round patch at each building and the vehicle (the yard
+  soil, which the grass layers avoid), and `FoliageExclusion` boxes keeping
+  grass and stones out of the footprints;
+- `AmbientProbe`s dimming the fill light inside the guard post, the container
+  and the block room.
+
+```bash
+cd build/bin
+SAVANNA_SCENE=scenes/militia_outpost.json SAVANNA_POSE=-9.44,8.00,-13.03,-136.6,2.1 SAVANNA_FOV=39.8 \
+VE_RAY_TRACING=0 VE_HEADLESS=1 VE_CAPTURE=hero.png VE_CAPTURE_FRAME=10 VE_BENCH=4,14 SAVANNA_HUD=0 xvfb-run -a ./savanna
+```
+
+(`xvfb-run` only on a server without a display.) Each pair below is the
+look-dev frame above the sandbox's from the same camera, on a software
+rasteriser with ray tracing off; all but the hero view at half size with
+the temporal upscaler.
+
+**Hero**, full size:
+
+![hero](screenshots/militia_engine/hero.jpg)
+
+**The compound**:
+
+![compound](screenshots/militia_engine/compound.jpg)
+
+**The yard**:
+
+![yard](screenshots/militia_engine/yard.jpg)
+
+**The jeep**:
+
+![jeep](screenshots/militia_engine/jeep.jpg)
+
+**The gate**, engine only (the look-dev frame of it predates the fence):
+
+![gate](screenshots/militia_engine/gate.jpg)
+
+### Not there yet
+
+- **Grass.** The veld inside and around the compound is the homestead's:
+  short, sparse cards on orange soil, where the look-dev's yard has tall
+  straw tufts that hide the ground. The homestead's own frames show the same
+  gap; closing it is engine work (denser grass layers, taller cards).
+- **Wire.** Barbed strands and the razor coil are a few millimetres thick and
+  disappear at a distance and at half resolution. Thin geometry needs
+  coverage-to-alpha or a line pass in the engine; until then the fence reads
+  as posts only beyond a few metres.
+- **Small lettering.** The jeep's "RV-7 12" stencil blurs at half size:
+  its strokes are a few texels wide in the 183 px/m atlas, and the temporal
+  upscaler softens them further. The fence's atlas (21 px/m) is spread over
+  130 m of line, so its plate and gate are soft at any size. Decals of their
+  own, or a bigger atlas, would keep them sharp.
+- **Jeep windscreen.** The glass goes to the alpha atlas as a nearly clear
+  pane and barely shows; the look-dev's reflection is lost with ray tracing
+  off.
+- **Triangles.** The garage is 359k triangles at LOD0, most of it in
+  corrugated sheet and bolts; the LOD1/2 cuts take over from 25 m.
+- **The ridge.** The homestead's hill ridge stands in the backdrop of some
+  views, steeper and nearer than the look-dev's flat horizon. Leave
+  `hills.gltf` out of `outpost()` for an open plain.

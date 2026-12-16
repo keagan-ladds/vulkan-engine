@@ -1,0 +1,190 @@
+"""The militia outpost as a sandbox scene: ``scenes/militia_outpost.json``.
+
+The homestead's world as homestead/game_scene.py makes it (the showcase terrain and sky, the
+look-dev's colour table, sun, veld tufts, thorn trees and hill ridge), with the outpost standing
+where the house stood, turned the same way: the look-dev's sun falls on it as in its frames. The
+yard is laid out from the blueprint (blueprint.py): the road and the garage track as dust, the
+trodden paths, bare earth round each building, grass kept out of the footprints, and light
+probes in the dark insides (the guard post under its sandbag roof, the container, the block room).
+Run game_models.py first (the models), then this:
+
+    python3 game_outpost.py [--assets DIR] [--out FILE]
+
+It prints the SAVANNA_POSE / SAVANNA_FOV of every look-dev camera.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import sys
+from types import SimpleNamespace
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+HOMESTEAD = os.path.join(os.path.dirname(HERE), "homestead")
+for p in (HERE, HOMESTEAD):
+    if p not in sys.path:
+        sys.path.insert(0, p)
+
+import game_scene as HSC  # noqa: E402  (the homestead's)
+import blueprint as M  # noqa: E402
+
+SCENE = "militia_outpost.json"
+# game_models.py's models: (name, whether the player collides with it)
+MODELS = (("guard_post", True), ("gate", True), ("tower", True), ("store", True), ("utility", True), ("garage", True),
+          ("fence", False), ("jeep", True))
+SITE_CENTRE = (0.0, 5.5)            # layout x, y: the middle of the compound, where the ground is levelled
+ROAD_REACH_M = 90.0                 # the road runs this far either side
+ROAD = {"width": 4.6, "falloff": 1.2, "biomeStrength": 1.0, "biomeFalloff": 1.6}
+TRACK = {"width": 2.6, "falloff": 0.8, "biomeStrength": 0.8, "biomeFalloff": 1.2}
+PATH = {"width": 1.2, "falloff": 0.5, "biomeStrength": 0.5, "biomeFalloff": 1.0}
+TRODDEN_M = 0.6                     # bare earth this far round each building, fading over as far again
+# Light in the dark insides: (name, layout centre x, y, z, size x, y, z, intensity, tint, fade)
+PROBES = (("Guard post", 0.0, 0.0, 0.9, 2.3, 1.6, 2.3, 0.18, (1.0, 0.85, 0.7), 0.3),
+          ("Store", M.STORE.centre[0], M.STORE.centre[1], 1.45, 5.9, 2.3, 2.4, 0.2, (1.0, 0.85, 0.7), 0.3),
+          ("Utility room", 0.5 * (M.UTIL.x0 + M.UTIL.x1), 0.5 * (M.UTIL.y0 + M.UTIL.y1), 1.2,
+           M.UTIL.x1 - M.UTIL.x0 - 0.45, M.UTIL.y1 - M.UTIL.y0 - 0.45, 2.3, 0.25, (1.0, 0.88, 0.75), 0.3))
+
+
+def _spline(name, points, fields):
+    world = [HSC.to_world((x, y, 0.0)) for x, y in points]
+    return {"id": HSC.new_id(), "type": "TerrainSpline", "name": name, "active": True, "position": [0, 0, 0],
+            "rotation": [0, 0, 0, 1], "scale": [1, 1, 1], "fields": dict(fields, flatten=False, biome=HSC.PATH_SOIL),
+            "components": [HSC.comp("Spline", closed=False, points=[[round(w[0], 2), 0, round(w[2], 2), 0] for w in world])]}
+
+
+def footprints():
+    """Layout boxes (x0, x1, y0, y1) round the buildings and the vehicle: no grass, no stones."""
+    u, ga = M.UTIL, M.GARAGE
+    out = _boxes_static()
+    out += [(u.x0 - 0.1, u.x1 + 0.1, u.y0 - 0.1, u.y1 + 0.1), (u.gen_shelter[0], u.gen_shelter[1], u.gen_shelter[2], u.gen_shelter[3]),
+            (ga.slab[0], ga.slab[1], ga.slab[2], ga.slab[3])]
+    cs = M.JEEP.corners()
+    out.append((min(c[0] for c in cs) + 0.3, max(c[0] for c in cs) - 0.3, min(c[1] for c in cs) + 0.3, max(c[1] for c in cs) - 0.3))
+    return out
+
+
+def _boxes_static():
+    g, w, s = M.GP, M.WT, M.STORE
+    return [(-g.out_x - 0.3, g.out_x + 0.3, -g.out_y - 0.3, g.baffle_y + 0.4),
+            (w.centre[0] - 1.6, w.centre[0] + 1.6, w.centre[1] - 1.6, w.centre[1] + 1.6),
+            (s.centre[0] - 3.2, s.centre[0] + 3.2, s.centre[1] - 1.4, s.centre[1] + 1.4)]
+
+
+def yard():
+    """The level site and its soils: the road, the garage track, the paths, bare earth round the buildings."""
+    out = [HSC.stamp("Site", SITE_CENTRE[0], SITE_CENTRE[1], radius=40, falloff=60)]
+    for i, (x0, x1, y0, y1) in enumerate(footprints()):
+        r = 0.5 * min(x1 - x0, y1 - y0)                  # a round patch: the long sides keep their grass
+        out.append(HSC.stamp("Trodden %d" % (i + 1), 0.5 * (x0 + x1), 0.5 * (y0 + y1), biome="Yard", biomeRadius=r + TRODDEN_M,
+                             biomeFalloff=TRODDEN_M, biomeStrength=0.8))
+    return out
+
+
+def splines():
+    import outpost as op
+    out = [_spline("Road", [(-ROAD_REACH_M, M.ROAD_Y), (0.0, M.ROAD_Y), (ROAD_REACH_M, M.ROAD_Y)], ROAD),
+           _spline("Garage track", list(op.TRACK), TRACK)]
+    for i, line in enumerate(op.PATHS):
+        out.append(_spline("Path %d" % (i + 1), list(line), PATH))
+    return out
+
+
+def exclusions():
+    out = []
+    for i, (x0, x1, y0, y1) in enumerate(footprints()):
+        c = HSC.model_axes((0.5 * (x0 + x1), 0.5 * (y0 + y1), 0.0))
+        out.append(HSC.game_object("Footprint %d" % (i + 1), components=[HSC.comp(
+            "FoliageExclusion", box=True, size=[round(x1 - x0, 3), round(y1 - y0, 3)], offset=[round(c[0], 3), round(c[2], 3)],
+            falloff=0.3, foliage=True, grass=True)]))
+    return out
+
+
+def probes():
+    out = []
+    for name, x, y, z, sx, sy, sz, light, tint, fade in PROBES:
+        c = HSC.model_axes((x, y, z))
+        out.append(HSC.game_object(name + " light", components=[HSC.comp(
+            "AmbientProbe", size=[sx, sz, sy], offset=[round(v, 3) for v in c], intensity=light, tint=list(tint), fade=fade)]))
+    return out
+
+
+def outpost(assets):
+    models = [HSC.game_object(m.replace("_", " ").capitalize(), components=[HSC.comp(
+        "ModelInstance", path="models/militia/%s.gltf" % m, staticColliders=solid)])
+              for m, solid in MODELS if os.path.exists(os.path.join(assets, "models", "militia", m + ".gltf"))]
+    hills = [HSC.game_object("Hills", components=[HSC.comp("ModelInstance", path="models/homestead/hills.gltf", staticColliders=False)])]
+    return HSC.game_object("Outpost", (HSC.SITE_X, HSC.GROUND, HSC.SITE_Z), HSC.quat_y(HSC.YAW),
+                           children=models + hills + probes() + exclusions()), len(models)
+
+
+def world(showcase, report, cover, ground):
+    """The homestead's world without the house's own yard: its cover, stamps and paths go."""
+    objects = HSC.world(showcase, report, cover, {}, ground)
+    objects = [o for o in objects if o.get("type") != "TerrainSpline" and o.get("name") != "Yard cover"]
+    site = [(x0 - 3, x1 + 3, y0 - 3, y1 + 3) for x0, x1, y0, y1 in [(-17.5, 17.0, -6.5, 13.5)]]
+    for o in objects:
+        if o["name"] == "Terrain":
+            o["children"] = yard()
+        elif o["name"] == "Foliage":
+            for c in o.get("components", []):
+                if c["type"] == "FoliageEdits":            # the house's hand-placed cover goes; trees off the site
+                    keep = []
+                    for e in c["fields"]["added"]:
+                        if e["layer"] != HSC.ACACIA_LAYER:
+                            continue
+                        lx, ly = _to_layout(e["x"], e["z"])
+                        if not any(x0 < lx < x1 and y0 < ly < y1 for x0, x1, y0, y1 in site):
+                            keep.append(e)
+                    c["fields"]["added"] = keep
+    return objects + splines()
+
+
+def _to_layout(wx, wz):
+    """A world point (x, z) back in layout x, y (the inverse of homestead/game_scene.to_world on the ground)."""
+    dx, dz = wx - HSC.SITE_X, wz - HSC.SITE_Z
+    c, s = math.cos(HSC.YAW), math.sin(HSC.YAW)
+    mx, mz = dx * c - dz * s, dx * s + dz * c
+    return mx, -mz
+
+
+def view(cam):
+    return HSC.view(SimpleNamespace(pos=cam.pos, aim=cam.aim, focal_mm=cam.focal_mm, sensor_mm=36.0, resolution=(1280, 720)))
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--assets", default=HSC.SOURCE_ASSETS, help="assets folder with models/militia; the scene is written into it")
+    ap.add_argument("--out", metavar="FILE", help="write the scene here instead of the assets folder's scenes/")
+    args = ap.parse_args(argv)
+
+    def load(*parts):
+        path = os.path.join(args.assets, *parts)
+        if not os.path.isfile(path):
+            path = os.path.join(HSC.SOURCE_ASSETS, *parts)
+        with open(path) as f:
+            return json.load(f)
+    showcase = load("scenes", "showcase.json")
+    objects = world(showcase, load("models", "homestead", "trees.json"), load("models", "homestead", "cover.json"),
+                    load("textures", "homestead", "ground.json"))
+    site, count = outpost(args.assets)
+    objects.append(site)
+    feet, yaw, pitch, fov = view(M.CAMERAS["hero"])
+    objects.append({"id": HSC.new_id(), "type": "PlayerStart", "name": "PlayerStart", "active": True,
+                    "position": [round(v, 3) for v in feet], "rotation": HSC.quat_y(math.radians(yaw)), "scale": [1, 1, 1]})
+    path = args.out or os.path.join(args.assets, "scenes", SCENE)
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    with open(path, "w") as f:
+        json.dump({"version": showcase["version"], "objects": objects}, f, indent=1)
+        f.write("\n")
+    print("%s: %d outpost models, sun at %.2f h, turned %.1f degrees" % (os.path.normpath(path), count, HSC.TIME_OF_DAY, math.degrees(HSC.YAW)))
+    for name in M.CAMERAS:
+        feet, yaw, pitch, fov = view(M.CAMERAS[name])
+        print("%-10s SAVANNA_SCENE=scenes/%s SAVANNA_POSE=%.2f,%.2f,%.2f,%.1f,%.1f SAVANNA_FOV=%.1f"
+              % (name, os.path.basename(path), *feet, yaw, pitch, fov))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

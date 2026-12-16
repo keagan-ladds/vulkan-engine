@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "mode": "Transparent",
+  "albedo": "models/militia/tex/guard_post_alpha_albedo.png",
+  "normal": "models/militia/tex/guard_post_alpha_normal.jpg",
+  "metallicRoughness": "models/militia/tex/guard_post_alpha_orm.jpg",
+  "occlusion": "models/militia/tex/guard_post_alpha_orm.jpg",
+  "roughness": 1.0,
+  "metallic": 1.0,
+  "normalStrength": 1.0,
+  "glass": true
+}

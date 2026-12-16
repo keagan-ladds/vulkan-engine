@@ -1,0 +1,22 @@
+{
+ "atlases": {
+  "jeep": {
+   "size": 2048,
+   "texelsPerMetre": 183,
+   "objects": 8,
+   "megabytes": 1.8
+  },
+  "jeep_alpha": {
+   "size": 1024,
+   "texelsPerMetre": 127,
+   "objects": 7,
+   "megabytes": 0.1
+  }
+ },
+ "triangles": [
+  45344,
+  13577,
+  3112
+ ],
+ "colliderTriangles": 12
+}

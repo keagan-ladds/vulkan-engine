@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "mode": "Opaque",
+  "albedo": "models/militia/tex/fence_albedo.jpg",
+  "normal": "models/militia/tex/fence_normal.jpg",
+  "metallicRoughness": "models/militia/tex/fence_orm.jpg",
+  "occlusion": "models/militia/tex/fence_orm.jpg",
+  "roughness": 1.0,
+  "metallic": 1.0,
+  "normalStrength": 1.0
+}

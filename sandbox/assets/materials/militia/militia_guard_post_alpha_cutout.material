@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "mode": "Cutout",
+  "albedo": "models/militia/tex/guard_post_alpha_albedo.png",
+  "normal": "models/militia/tex/guard_post_alpha_normal.jpg",
+  "metallicRoughness": "models/militia/tex/guard_post_alpha_orm.jpg",
+  "occlusion": "models/militia/tex/guard_post_alpha_orm.jpg",
+  "roughness": 1.0,
+  "metallic": 1.0,
+  "normalStrength": 1.0,
+  "alphaCutoff": 0.4,
+  "translucency": 0.35,
+  "translucencyColor": [
+    1.0,
+    0.95,
+    0.85
+  ]
+}

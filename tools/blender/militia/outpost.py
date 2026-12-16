@@ -12,6 +12,11 @@ the homestead's). The homestead's builders do the heavy lifting:
     environment      the dry grass, pebbles and stones scattered on the ground
     bags             the sandbags of sandbags.py's plans as geometry
     compound         the store, utility room and garage behind the checkpoint (compound.py)
+    fence            the barbed-wire perimeter, its vehicle gate and the razor wire (fence.py)
+    jeep             the patrol vehicle, an original open-top 4x4 (jeep.py)
+
+For the game: game_models.py bakes the parts into models (with the homestead's baker) and
+game_outpost.py writes the sandbox scene (docs/17-militia-outpost.md).
 
 Run it (headless, Cycles CPU)::
 
@@ -19,6 +24,7 @@ Run it (headless, Cycles CPU)::
     HOMESTEAD_THREADS=4 python3 outpost.py --draft            # half size, 32 samples
     HOMESTEAD_THREADS=4 python3 outpost.py --views hero
     HOMESTEAD_THREADS=4 python3 outpost.py --views compound,garage,store,utility    # the compound
+    HOMESTEAD_THREADS=4 python3 outpost.py --views fence,jeep,jeep_rear              # perimeter, vehicle
 
 Output goes to ``$MILITIA_OUT`` (default ``.cache/out`` next to this file, git-ignored).
 """

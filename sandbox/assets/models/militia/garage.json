@@ -1,0 +1,22 @@
+{
+ "atlases": {
+  "garage": {
+   "size": 4096,
+   "texelsPerMetre": 145,
+   "objects": 137,
+   "megabytes": 11.5
+  },
+  "garage_alpha": {
+   "size": 1024,
+   "texelsPerMetre": 734,
+   "objects": 3,
+   "megabytes": 0.9
+  }
+ },
+ "triangles": [
+  358956,
+  97914,
+  22389
+ ],
+ "colliderTriangles": 1080
+}

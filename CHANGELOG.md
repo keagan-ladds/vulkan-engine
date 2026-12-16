@@ -215,6 +215,12 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **Scene: the militia outpost** (`scenes/militia_outpost.json`,
+  docs/17-militia-outpost.md): a checkpoint, compound, barbed-wire perimeter
+  and patrol vehicle, all original, built in Blender
+  (`tools/blender/militia/`) and baked into eight models with the
+  homestead's pipeline (`game_models.py`), standing in the homestead's world
+  (`game_outpost.py`). Assets and a scene only: no engine changes.
 - **Assets: a wooden yard fence for the spline tool**
   (`models/homestead/fence_wood.gltf`, docs/16-homestead-in-engine.md "The
   yard fence"): one post-and-rail bay in four variants for a
