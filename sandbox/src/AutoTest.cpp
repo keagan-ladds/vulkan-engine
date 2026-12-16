@@ -702,6 +702,120 @@ bool AutoTest::bounceAlbedoCheck(const std::function<void(const std::string&)>& 
     return true;
 }
 
+bool AutoTest::bounceFrontCheck(const std::function<void(const std::string&)>& log)
+{
+    // What the check changes besides the bounce, to put back: the picture is taken without a tone curve, grade or
+    // bloom, so a pixel's value is its light (times one exposure for the whole frame).
+    struct Saved {
+        bool grading = false, bloom = false;
+        vfx::ColorGradingSettings grade;
+        float bounce = 1.0f;
+    };
+    ve::Renderer& r = renderer();
+    auto* gi = r.graph().findPass<vfx::ScreenSpaceGIPass>();
+    auto* grading = r.graph().findPass<vfx::ColorGradingPass>();
+    auto* bloom = r.graph().findPass<vfx::BloomPass>();
+    ve::Camera* camera = scene().mainCamera();
+    // The rig in the camera's own axes (x right, y up, z ahead): a floor below eye level, and three metres ahead,
+    // a forearm above the floor, an upright board whose face to the camera glows and whose back is black: a sunlit
+    // fascia with the space under a deck behind it, which the camera sees through the gap under the board.
+    const float floorTop = -0.72f, panelFace = 2.98f, gapUnder = 0.35f;
+    if (m_pairStage == 0 && !m_bounceSaved) {
+        if (!gi || !gi->enabled || gi->intensity <= 0.0f || !grading || !camera || !r.settings().headless) {
+            log(std::string("bounce in front only: ") + (!gi ? "no ScreenSpaceGIPass in the graph: NO" : !gi->enabled || gi->intensity <= 0.0f ? "the pass is switched off (skipped)" :
+                                                     !grading ? "no ColorGradingPass in the graph: NO" : !camera ? "no camera: NO" :
+                                                     "not a headless run, so no frame to compare (skipped)"));
+            return true;
+        }
+        const ve::Transform& eye = camera->transform();
+        const glm::quat turn = eye.rotation();
+        const auto place = [&](const char* name, glm::vec3 size, glm::vec3 at, float albedo, float glow) {
+            auto material = r.createStandardMaterial();
+            material->setBaseColor(glm::vec4(albedo, albedo, albedo, 1.0f)).setRoughness(0.9f);
+            if (glow > 0.0f) material->setEmissive(glm::vec3(1.0f), glow);
+            ve::GameObject& go = scene().spawn(name);
+            go.transform().setPosition(eye.position() + turn * at);
+            go.transform().setRotation(turn);
+            go.addComponent<ve::MeshRenderer>(ve::Mesh::create(r, ve::primitives::cube(size), {}, name), std::move(material));
+            m_bounceRig.push_back(&go);
+        };
+        place("Bounce front test floor", {3.0f, 0.06f, 2.4f}, {0.0f, floorTop - 0.03f, -3.0f}, 0.5f, 0.0f);
+        place("Bounce front test panel", {1.0f, 0.5f, 0.04f}, {0.0f, floorTop + gapUnder + 0.25f, -(panelFace + 0.02f)}, 0.5f, 3.0f);
+        place("Bounce front test back", {1.0f, 0.5f, 0.04f}, {0.0f, floorTop + gapUnder + 0.25f, -(panelFace + 0.06f)}, 0.02f, 0.0f);
+        auto saved = std::make_shared<Saved>();
+        saved->grading = grading->enabled;
+        saved->grade = grading->settings;
+        saved->bloom = bloom && bloom->enabled;
+        saved->bounce = gi->intensity;
+        m_bounceSaved = saved;
+        grading->enabled = true;
+        grading->settings = vfx::ColorGradingSettings::neutral();
+        grading->settings.tonemapper = vfx::ColorGradingSettings::Tonemapper::None;
+        grading->settings.exposureEV = -3.0f; // the floor in full sun stays below the top of the range
+        if (bloom) bloom->enabled = false;
+    }
+    auto* saved = static_cast<Saved*>(m_bounceSaved.get());
+    ve::ImagePixels with, without;
+    if (!framePair([&](bool changed) { gi->intensity = changed ? 0.0f : saved->bounce; }, 16, with, without)) return false;
+    // Everything as it was.
+    const float fov = camera ? camera->fovDegrees : 65.0f;
+    gi->intensity = saved->bounce;
+    grading->enabled = saved->grading;
+    grading->settings = saved->grade;
+    if (bloom) bloom->enabled = saved->bloom;
+    m_bounceSaved.reset();
+    for (auto& ref : m_bounceRig)
+        if (ve::GameObject* go = ref.get(scene())) go->destroy();
+    m_bounceRig.clear();
+    if (with.rgba.empty()) {
+        log("bounce in front only: the two frames could not be written and read back: NO");
+        return true;
+    }
+    // The light on a patch of the floor (x0..x1 across, z0..z1 ahead of the camera), from the frame: points of the
+    // patch through the lens. `top` is the brightest value met (255 = clipped: no measure).
+    const float tanHalf = std::tan(glm::radians(fov) * 0.5f), aspect = float(with.width) / float(std::max(with.height, 1));
+    const auto light = [&](const ve::ImagePixels& im, float x0, float x1, float z0, float z1, int& top) {
+        double sum = 0.0;
+        size_t count = 0;
+        for (int j = 0; j < 12; ++j)
+            for (int i = 0; i < 32; ++i) {
+                const float x = glm::mix(x0, x1, (float(i) + 0.5f) / 32.0f), z = glm::mix(z0, z1, (float(j) + 0.5f) / 12.0f);
+                const int px = int((0.5f + 0.5f * x / (z * tanHalf * aspect)) * float(im.width)), py = int((0.5f - 0.5f * floorTop / (z * tanHalf)) * float(im.height));
+                if (px < 0 || py < 0 || px >= im.width || py >= im.height) continue;
+                const uint8_t* p = &im.rgba[(size_t(py) * size_t(im.width) + size_t(px)) * 4];
+                double linear[3];
+                for (int c = 0; c < 3; ++c) {
+                    const double v = p[c] / 255.0;
+                    linear[c] = v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); // sRGB to linear
+                    top = std::max(top, int(p[c]));
+                }
+                sum += 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+                ++count;
+            }
+        return count ? sum / double(count) : 0.0;
+    };
+    // The floor in front of the glowing face; and the floor behind the board, seen under it. A ray that rises from
+    // there passes behind the board on the screen, which the depth test takes for a hit on it.
+    int top = 0;
+    const double frontWith = light(with, -0.35f, 0.35f, panelFace - 0.38f, panelFace - 0.05f, top);
+    const double frontWithout = light(without, -0.35f, 0.35f, panelFace - 0.38f, panelFace - 0.05f, top);
+    const double behindWith = light(with, -0.35f, 0.35f, panelFace + 0.14f, panelFace + 0.47f, top);
+    const double behindWithout = light(without, -0.35f, 0.35f, panelFace + 0.14f, panelFace + 0.47f, top);
+    // What the bounce adds, as light: both patches are of one floor, so they compare as they are. (While the pass
+    // asked only whether the surface it met faces back along the ray, the floor behind got 60 % of what the floor
+    // in front did.)
+    const double front = frontWith - frontWithout, behind = behindWith - behindWithout;
+    const bool measured = top < 250 && frontWithout > 1e-4 && behindWithout > 1e-4;
+    const bool ok = measured && front > 0.03 * frontWithout && behind < 0.1 * front;
+    char text[320];
+    std::snprintf(text, sizeof text, "bounce in front only: a board's glowing face adds %.1f %% to the light on the floor in front of it, "
+                  "and on the floor behind the board, seen under it, %.1f %% of what it adds in front%s: %s",
+                  front / std::max(frontWithout, 1e-6) * 100.0, behind / std::max(front, 1e-6) * 100.0,
+                  top >= 250 ? ", the frame clipped" : "", ok ? "yes" : "NO");
+    log(text);
+    return true;
+}
+
 bool AutoTest::groundBounceCoverCheck(const std::function<void(const std::string&)>& log)
 {
     // What the check changes, to put back: the pictures are taken without a tone curve, grade or bloom (a pixel's
@@ -994,6 +1108,118 @@ bool AutoTest::occlusionFillOnlyCheck(const std::function<void(const std::string
                   fill * 100.0, lamp * 100.0, lampWithout / std::max(fillWithout, 1e-6),
                   !measured ? (top >= 250 ? ", the frame clipped" : ", the niches are not in the frame or the lamp does not light its wall") : "",
                   ok ? "yes" : "NO");
+    log(text);
+    return true;
+}
+
+bool AutoTest::rayThicknessCheck(const std::function<void(const std::string&)>& log)
+{
+    // What the check changes, to put back: as occlusionFillOnlyCheck, the picture is taken without a tone curve,
+    // grade or bloom and without the sun light, so the fill light alone lights the rig and all of it can be
+    // occluded.
+    struct Saved {
+        bool grading = false, bloom = false;
+        vfx::ColorGradingSettings grade;
+        float thickness = 0.5f, sun = 0.0f;
+    };
+    ve::Renderer& r = renderer();
+    auto* gi = r.graph().findPass<vfx::ScreenSpaceGIPass>();
+    auto* grading = r.graph().findPass<vfx::ColorGradingPass>();
+    auto* bloom = r.graph().findPass<vfx::BloomPass>();
+    auto* day = scene().findFirst<vfx::DayNightCycle>();
+    ve::Camera* camera = scene().mainCamera();
+    // The rig's axes: the camera's, turned upright.
+    glm::vec3 eye(0.0f), forward(0.0f, 0.0f, -1.0f), right(1.0f, 0.0f, 0.0f);
+    if (camera) {
+        eye = camera->transform().position();
+        const glm::vec3 f = camera->transform().rotation() * glm::vec3(0.0f, 0.0f, -1.0f);
+        const glm::vec2 flat(f.x, f.z);
+        if (glm::length(flat) > 0.2f) forward = glm::normalize(glm::vec3(flat.x, 0.0f, flat.y));
+        right = glm::normalize(glm::cross(forward, glm::vec3(0.0f, 1.0f, 0.0f)));
+    }
+    // A wall across the view, 4 m along it, and 1.4 m in front of the wall a row of upright bars 5 cm thick, one
+    // every 15 cm: a railing. `face` is the middle of the wall's face towards the camera.
+    const float gap = 1.4f, pitch = 0.15f;
+    const glm::vec3 face = eye + (camera ? camera->transform().rotation() * glm::vec3(0.0f, -0.3f, -4.0f) : glm::vec3(0.0f, -0.3f, -4.0f));
+    if (m_pairStage == 0 && !m_bounceSaved) {
+        const bool rayTraced = gi && gi->rayTraced();
+        if (!gi || !gi->enabled || gi->aoStrength <= 0.0f || rayTraced || !grading || !camera || !day || !r.settings().headless) {
+            log(std::string("ray thickness: ") + (!gi ? "no ScreenSpaceGIPass in the graph: NO" :
+                                                  !gi->enabled || gi->aoStrength <= 0.0f ? "the pass or its occlusion is switched off (skipped)" :
+                                                  rayTraced ? "the pass traces real rays, which need no thickness (skipped)" :
+                                                  !grading ? "no ColorGradingPass in the graph: NO" : !camera ? "no camera: NO" :
+                                                  !day ? "no DayNightCycle in the scene (skipped)" :
+                                                  "not a headless run, so no frame to compare (skipped)"));
+            return true;
+        }
+        const glm::quat turn = glm::quatLookAt(forward, glm::vec3(0.0f, 1.0f, 0.0f));
+        const auto place = [&](const char* name, glm::vec3 size, glm::vec3 at) {
+            auto material = r.createStandardMaterial();
+            material->setBaseColor(glm::vec4(0.7f, 0.7f, 0.7f, 1.0f)).setRoughness(0.9f);
+            ve::GameObject& go = scene().spawn(name);
+            go.transform().setPosition(at);
+            go.transform().setRotation(turn);
+            go.addComponent<ve::MeshRenderer>(ve::Mesh::create(r, ve::primitives::cube(size), {}, name), std::move(material));
+            m_bounceRig.push_back(&go);
+        };
+        place("Thickness test wall", {2.6f, 1.2f, 0.2f}, face + forward * 0.1f);
+        for (int i = -8; i <= 8; ++i) place("Thickness test bar", {0.05f, 1.2f, 0.05f}, face - forward * gap + right * (float(i) * pitch));
+        auto saved = std::make_shared<Saved>();
+        saved->grading = grading->enabled;
+        saved->grade = grading->settings;
+        saved->bloom = bloom && bloom->enabled;
+        saved->thickness = gi->thickness;
+        saved->sun = day->sunIntensity;
+        m_bounceSaved = saved;
+        grading->enabled = true;
+        grading->settings = vfx::ColorGradingSettings::neutral();
+        grading->settings.tonemapper = vfx::ColorGradingSettings::Tonemapper::None;
+        grading->settings.exposureEV = 1.0f; // fill light alone: lift it into the range
+        if (bloom) bloom->enabled = false;
+        day->sunIntensity = 0.0f;
+    }
+    auto* saved = static_cast<Saved*>(m_bounceSaved.get());
+    // The frame as it is against one in which whatever the depth buffer shows is as thick as the rays are long,
+    // so that every ray passing behind a bar stops there.
+    ve::ImagePixels thin, thick;
+    if (!framePair([&](bool changed) { gi->thickness = changed ? gi->radius : saved->thickness; }, 16, thin, thick)) return false;
+    // Everything as it was.
+    const float fov = camera ? camera->fovDegrees : 65.0f;
+    const glm::quat view = camera ? camera->transform().rotation() : glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+    const float thickness = saved->thickness, radius = gi->radius;
+    gi->thickness = saved->thickness;
+    grading->enabled = saved->grading;
+    grading->settings = saved->grade;
+    if (bloom) bloom->enabled = saved->bloom;
+    if (day) day->sunIntensity = saved->sun;
+    m_bounceSaved.reset();
+    for (auto& ref : m_bounceRig)
+        if (ve::GameObject* go = ref.get(scene())) go->destroy();
+    m_bounceRig.clear();
+    if (thin.rgba.empty()) {
+        log("ray thickness: the two frames could not be written and read back: NO");
+        return true;
+    }
+    // The light on the wall where the camera sees it between two bars: six gaps about the middle. A spot on the
+    // wall `x` to the right shows through the bars' plane at x * (distance to the bars) / (distance to the wall).
+    const float toWall = glm::dot(face - eye, forward);
+    int top = 0;
+    double wallThin = 0.0, wallThick = 0.0;
+    for (int i = -3; i < 3; ++i) {
+        const glm::vec3 at = face + right * ((float(i) + 0.5f) * pitch * toWall / std::max(toWall - gap, 0.1f));
+        wallThin += patchLight(thin, eye, view, fov, at, right, 0.02f, top) / 6.0;
+        wallThick += patchLight(thick, eye, view, fov, at, right, 0.02f, top) / 6.0;
+    }
+    // A wall 1.4 m behind bars that hide a third of it sees nearly all the sky and ground it would without them.
+    // Stopped behind the bars, its rays took a good part of its fill light off it.
+    const double gain = wallThin / std::max(wallThick, 1e-6) - 1.0;
+    const bool measured = top < 250 && wallThick > 1e-4;
+    const bool ok = measured && thickness < radius && gain > 0.05;
+    char text[360];
+    std::snprintf(text, sizeof text, "ray thickness: in the fill light alone, a wall 1.4 m behind a row of bars is %.1f %% brighter with what "
+                  "the rays pass behind taken to be %.2f m thick than with it %.1f m thick (the rays' length)%s: %s",
+                  gain * 100.0, double(thickness), double(radius),
+                  !measured ? (top >= 250 ? ", the frame clipped" : ", the wall is not in the frame") : "", ok ? "yes" : "NO");
     log(text);
     return true;
 }
@@ -3628,7 +3854,8 @@ void AutoTest::physicsSteps(const std::function<void(const std::string&)>& log)
         // the screen-space bounce on a dark and a white surface, the ground's bounce in the open and under cover,
         // the screen-space occlusion on a wall in fill light and under a lamp, a view LUT in place of the tone curve,
         // the sky's light on a wall under a low roof, the reflection in a clear pane of glass, occlusion baked into
-        // vertex colours, a grass field's own shade beyond its shadows.
+        // vertex colours, a grass field's own shade beyond its shadows, the screen-space bounce on what lies behind
+        // the surface it comes from, its occlusion of a wall behind a railing.
         // They set their own weather, time of day and view (pictureStage), and start once those have settled.
         if (!m_stage.set) {
             pictureStage(true);
@@ -3638,7 +3865,7 @@ void AutoTest::physicsSteps(const std::function<void(const std::string&)>& log)
         // SAVANNA_AUTOTEST_PICTURE=<n>: only the n-th of them (0 = the first), to work on one (each takes minutes
         // on a software renderer).
         const int only = static_cast<int>(ve::env::number("SAVANNA_AUTOTEST_PICTURE", -1.0f));
-        while (m_frameCheck < 11) {
+        while (m_frameCheck < 13) {
             if (only >= 0 && m_frameCheck != only) {
                 ++m_frameCheck;
                 continue;
@@ -3648,11 +3875,12 @@ void AutoTest::physicsSteps(const std::function<void(const std::string&)>& log)
                               m_frameCheck == 4 ? groundBounceCoverCheck(log) : m_frameCheck == 5 ? occlusionFillOnlyCheck(log) :
                               m_frameCheck == 6 ? viewLutCheck(log) : m_frameCheck == 7 ? skyUnderRoofCheck(log) :
                               m_frameCheck == 8 ? glassReflectionCheck(log) : m_frameCheck == 9 ? vertexOcclusionCheck(log) :
-                              grassSelfShadeCheck(log);
+                              m_frameCheck == 10 ? grassSelfShadeCheck(log) : m_frameCheck == 11 ? bounceFrontCheck(log) :
+                              rayThicknessCheck(log);
             if (!done) break;
             ++m_frameCheck;
         }
-        if (m_frameCheck < 11) break;
+        if (m_frameCheck < 13) break;
         pictureStage(false);
         m_frameCheck = 0;
         if (o) o->destroy();

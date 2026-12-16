@@ -11,6 +11,7 @@ struct TracePush {
     uint32_t normalTex;
     uint32_t colorTex;
     uint32_t rays;
+    float thickness; // ssgi.frag only
 };
 struct ApplyPush {
     glm::vec2 size;
@@ -35,7 +36,8 @@ void ScreenSpaceGIPass::pushTrace(ve::RenderContext& ctx, const Inputs& in)
                        in.depth,
                        in.normal,
                        in.color,
-                       static_cast<uint32_t>(rayTraced() ? rtRays : rays)});
+                       static_cast<uint32_t>(rayTraced() ? rtRays : rays),
+                       thickness});
 }
 
 void ScreenSpaceGIPass::pushApply(ve::RenderContext& ctx, const Inputs& in, uint32_t result, glm::vec2 size)
@@ -58,6 +60,7 @@ void ScreenSpaceGIPass::onGui()
         ImGui::SliderFloat("Ray-traced bounce scale", &rtBounceScale, 0.0f, 1.0f);
         ImGui::SliderInt("Rays", &rtRays, 1, 8);
     } else {
+        ImGui::SliderFloat("Thickness", &thickness, 0.05f, 5.0f);
         ImGui::SliderInt("Rays", &rays, 1, 16);
         ImGui::SliderInt("Steps", &steps, 2, 32);
     }

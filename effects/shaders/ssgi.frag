@@ -18,6 +18,7 @@ layout(push_constant) uniform Push {
     uint normalTex;
     uint colorTex;
     uint rays;
+    float thickness; // how thick what the depth buffer shows is taken to be, along its normal (m)
 } pc;
 
 layout(location = 0) in vec2 inUV;
@@ -61,9 +62,12 @@ void main()
         vec4 clip0 = frame.viewProj * vec4(origin, 1.0);
         vec4 clipDir = frame.viewProj * vec4(dir, 0.0);
 
+        float tPrev = 0.0;
         for (int s = 0; s < steps; ++s) {
             float f = (float(s) + stepJitter) / float(steps);
             float t = radius * f * f + 0.05;
+            float stepLength = t - tPrev;
+            tPrev = t;
             vec4 clip = clip0 + clipDir * t;
             if (clip.w <= frame.cameraPosition.w) break;
             vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
@@ -72,18 +76,42 @@ void main()
             if (sd <= 0.0) continue; // sky
             float sceneDepth = veLinearDepth(sd);
             float diff = clip.w - sceneDepth;
-            if (diff > 0.02 && diff < radius) {
-                float falloff = 1.0 - f * f;
-                occlusion += falloff;
-                // Only light leaving the hit surface towards us bounces.
-                vec3 hitN = veSampleLod(pc.normalTex, uv, 0.0).xyz;
-                float facing = dot(hitN, hitN) > 0.0 ? clamp(dot(normalize(hitN), -dir) * 2.0, 0.0, 1.0) : 1.0;
-                // Clamp very bright hits (small emissive objects) to tame fireflies.
-                vec3 c = veSampleLod(pc.colorTex, uv, 0.0).rgb;
-                c *= min(1.0, 4.0 / max(veLuminance(c), 1e-4));
-                bounce += c * facing * falloff;
-                break;
+            if (diff <= 0.02) continue; // in front of what is drawn there
+            // Behind it. The depth buffer says what is nearest the camera at
+            // this pixel, not how far back it reaches, so whether the ray met
+            // it or passed behind it is a guess: it met it if it is no more
+            // than the thing's taken thickness behind the surface, measured
+            // along the surface's normal (and never less than the ray gained
+            // on the surface over this step: it may have gone in anywhere
+            // along it). Measured along the view ray instead, ground seen at
+            // a low angle is metres "behind" itself a hand's breadth down.
+            // Deeper, the ray passed behind something thin (a railing, a
+            // post, a blade of grass) and goes on to what lies beyond.
+            vec3 hitP = veWorldFromDepth(uv, sd);
+            vec3 hitN = veSampleLod(pc.normalTex, uv, 0.0).xyz;
+            bool known = dot(hitN, hitN) > 0.0;
+            if (known) {
+                hitN = normalize(hitN);
+                float behind = dot(hitN, hitP - (origin + dir * t));
+                if (behind > max(pc.thickness, abs(dot(hitN, dir)) * stepLength * 1.5)) continue;
+            } else if (diff >= radius) {
+                continue;
             }
+            float falloff = 1.0 - f * f;
+            occlusion += falloff;
+            // Only light leaving the hit surface towards us bounces: the
+            // surface faces back along the ray, and the receiving point lies
+            // in front of it. The second is not implied by the first: a ray
+            // that rises just behind a sunlit board never met its lit face,
+            // and the ground under a deck glowed with the light of the deck's
+            // own front edge.
+            float facing = 1.0;
+            if (known) facing = clamp(dot(hitN, -dir) * 2.0, 0.0, 1.0) * clamp(dot(hitN, P - hitP) / 0.05, 0.0, 1.0);
+            // Clamp very bright hits (small emissive objects) to tame fireflies.
+            vec3 c = veSampleLod(pc.colorTex, uv, 0.0).rgb;
+            c *= min(1.0, 4.0 / max(veLuminance(c), 1e-4));
+            bounce += c * facing * falloff;
+            break;
         }
     }
     bounce /= float(rays);

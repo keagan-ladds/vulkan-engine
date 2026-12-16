@@ -41107,7 +41107,7 @@
    ]
   },
   {
-   "id": "405e57ead0000022",
+   "id": "405e57ead0000023",
    "type": "GameObject",
    "name": "Homestead",
    "active": true,
@@ -41353,7 +41353,7 @@
      ]
     },
     {
-     "id": "405e57ead000001e",
+     "id": "405e57ead000001f",
      "type": "GameObject",
      "name": "Thorn tree T1",
      "active": true,
@@ -41385,7 +41385,7 @@
      ]
     },
     {
-     "id": "405e57ead000001f",
+     "id": "405e57ead0000020",
      "type": "GameObject",
      "name": "Thorn tree T2",
      "active": true,
@@ -41463,7 +41463,54 @@
      ]
     },
     {
-     "id": "405e57ead0000020",
+     "id": "405e57ead000001e",
+     "type": "GameObject",
+     "name": "Under the deck",
+     "active": true,
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "components": [
+      {
+       "type": "AmbientProbe",
+       "enabled": true,
+       "fields": {
+        "size": [
+         8.2,
+         0.893,
+         6.2
+        ],
+        "offset": [
+         -1.0,
+         0.146,
+         1.0
+        ],
+        "intensity": 0.08,
+        "tint": [
+         1.0,
+         0.8,
+         0.6
+        ],
+        "fade": 0.3
+       }
+      }
+     ]
+    },
+    {
+     "id": "405e57ead0000021",
      "type": "GameObject",
      "name": "Footprint 1",
      "active": true,
@@ -41505,7 +41552,7 @@
      ]
     },
     {
-     "id": "405e57ead0000021",
+     "id": "405e57ead0000022",
      "type": "GameObject",
      "name": "Footprint 2",
      "active": true,
@@ -41549,7 +41596,7 @@
    ]
   },
   {
-   "id": "405e57ead0000023",
+   "id": "405e57ead0000024",
    "type": "PlayerStart",
    "name": "PlayerStart",
    "active": true,

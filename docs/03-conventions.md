@@ -473,6 +473,11 @@ shadows, SSGI and SSR need opaque shaders to write the thin G-buffer (see the
 custom-material recipe): a pixel without it gets none of them.
 SSR reflects only smooth surfaces (`maxRoughness`), so lower a material's
 roughness (e.g. wet terrain) to make it reflective.
+SSGI takes whatever its rays pass behind to be `thickness` (0.5 m) thick: a
+ray deeper behind a surface than that goes on, so railings, posts and grass
+do not shade a wall well behind them. Raise it (up to `radius`) if rays slip
+through solid things and light leaks onto what stands behind them; lower it
+for a scene of thin things.
 
 On GPUs with hardware ray tracing both trace rays against the whole scene
 (off-screen things reflect and occlude too); `pass.rayTracing = false` keeps

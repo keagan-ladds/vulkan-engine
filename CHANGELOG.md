@@ -63,6 +63,48 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   move it.
 
 ### Changed
+- **Screen-space bounce and occlusion tell "met it" from "passed behind
+  it".** `vfx::ScreenSpaceGIPass` marches its rays through the depth buffer,
+  which says what is nearest the camera at a pixel and not how far back it
+  reaches. A ray that was behind that surface by anything up to its own
+  length (2.5 m) counted as having met it, and took its lit colour as
+  bounce if the surface faced back along the ray. Two things follow from
+  that, and both are changed (screen-space only: with hardware ray tracing
+  the pass's hits are real ones):
+  - *A surface lights only what lies in front of it.* A ray that rises just
+    behind a sunlit board never met the board's lit face, but the board
+    faces back along it all the same, so the ground under a deck glowed
+    with the light of the deck's own front edge, and the shade a railing
+    casts on a floor was filled by the balusters' lit sides. The bounce now
+    also asks that the receiving point lie in front of the surface it comes
+    from.
+  - *Things are as thick as `ScreenSpaceGIPass::thickness` says* (new,
+    0.5 m), measured along their normal. Deeper behind a surface than that,
+    a ray passed behind something thin and goes on to what lies beyond: a
+    wall 1.4 m behind a railing lost a third of its fill light to the bars
+    and keeps it now. Measured along the normal, because along the view ray
+    ground seen at a low angle is metres "behind" itself a hand's breadth
+    down: such ground is still met (and was missed before, where the
+    distance came to more than the ray's length).
+
+  What changes in a scene: shade behind and under thin sunlit things is
+  darker and no longer takes their colour; walls, floors and ground seen
+  through railings, posts, fences, branches and grass keep more of their
+  fill light. Bounce between surfaces that face each other (a floor and a
+  wall, ground and a crate) is as before. To get the old occlusion back,
+  set `thickness` to `radius`; below the longest step of a ray (about
+  `radius / steps * 2`) rays start to slip through solid things. Cost: a
+  normal lookup and a position for every ray sample that is behind the
+  depth buffer, where a ray used to need them once, at its hit, and rays
+  that go on past thin things take more samples. Single frames of the
+  homestead scene on a software rasteriser took 90 ms before and 131 ms
+  after at full size and 18 to 31 ms before and 27 ms after at half size,
+  so the difference is within what such frames vary by; it is unmeasured on
+  a GPU. `SAVANNA_AUTOTEST` has a picture check for each: a board with a
+  glowing face a forearm above a floor (the floor behind it, seen under it,
+  gets 0.2 % of the bounce the floor in front gets; 60 % without the new
+  test), and a wall behind a row of bars (56 % brighter than with the
+  thickness at the rays' length).
 - **The thin G-buffer's roughness can be negative.** `SceneNormal.w` was the
   roughness, with 0 for a pixel nothing wrote. A surface drawn with
   `veGBuffer(N, roughness, true)` (the standard material with vertex
@@ -430,12 +472,13 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   records where the look-dev scattered them; `game_ground.py` makes the
   yard's ground (a dust scan, and a soil composed from two scans as the
   look-dev mixes them); `game_scene.py` writes `scenes/homestead_hero.json`
-  with the look-dev's yard, ground cover, veld, sun and cameras;
+  with the look-dev's yard, ground cover, veld, sun and cameras (and an
+  ambient probe for the room and one for the space under the deck);
   `game_view.py` writes the look-dev's grade, white balance and display
   transform as a view LUT, so the scene shows colours as the look-dev's
   render does; `game_compare.py` undoes that table on a sandbox frame and
   on the look-dev's and prints how they compare as light, region by region
-  (13 of 27 regions of the hero frame are within 0.15 stops now, 3 of 26
+  (12 of 27 regions of the hero frame are within 0.15 stops now, 3 of 26
   were before the stage that added it); `light_split.py` renders the look-dev's
   frame lit by its sun lamp alone and by its world alone, to see what a
   shaded region has from each; `game_scene.py --out FILE` writes the scene

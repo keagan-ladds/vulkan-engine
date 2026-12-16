@@ -74,7 +74,7 @@ public:
     uint32_t m_frames = 0, m_stepFrame = 0; // frames: steps that need the preview to settle
     glm::vec4 m_groundLight{0.0f};  ///< step 86: Environment::ambientGround (rgb) and groundSunFraction (w) before the bounce is changed
     float m_groundBounce = -1.0f;   ///< step 86: the AtmospherePass::groundBounce to put back (below 0: not changed yet)
-    int m_frameCheck = 0;           ///< step 86: which picture check is running (0 contact shadows, 1 software anisotropy, 2 micro shadows, 3 bounce by albedo, 4 ground bounce under cover, 5 occlusion and direct light, 6 view LUT, 7 sky light under a roof, 8 glass, 9 vertex occlusion, 10 grass self shade)
+    int m_frameCheck = 0;           ///< step 86: which picture check is running (0 contact shadows, 1 software anisotropy, 2 micro shadows, 3 bounce by albedo, 4 ground bounce under cover, 5 occlusion and direct light, 6 view LUT, 7 sky light under a roof, 8 glass, 9 vertex occlusion, 10 grass self shade, 11 bounce in front only, 12 ray thickness)
     /// Step 86: what the picture checks found, to put back when they are done. They run in clear, dry weather
     /// under a low sun and from the level's player start, whatever the steps before left behind (a full run
     /// arrives in rain at noon, looking down at the ground).
@@ -150,6 +150,17 @@ public:
     /// a thousand) must be darker and next to nothing brighter, and the ground at the camera's feet, inside the
     /// grass's real shadows, must stay as it is. False while still at it.
     bool grassSelfShadeCheck(const std::function<void(const std::string&)>& log);
+    /// Step 86: an upright board a forearm above a floor in front of the camera, its face to the camera glowing
+    /// and its back black, with vfx::ScreenSpaceGIPass's bounce against without. The floor in front of the glowing
+    /// face must gain light, and the floor behind the board, seen under it, next to none of it: a surface lights
+    /// only what lies in front of it, though on the screen the rays from behind pass behind it too. False while
+    /// still at it.
+    bool bounceFrontCheck(const std::function<void(const std::string&)>& log);
+    /// Step 86: a wall behind a row of upright bars (a railing 1.4 m in front of it), lit by the fill light alone
+    /// (the sun light off): the frame as it is against one with vfx::ScreenSpaceGIPass::thickness as long as the
+    /// rays, so that a ray stops behind whatever it passes behind. Seen between the bars, the wall must be
+    /// clearly brighter as it is: thin things in front of it do not take its fill light. False while still at it.
+    bool rayThicknessCheck(const std::function<void(const std::string&)>& log);
     std::vector<ve::ObjectRef<>> m_bounceRig; ///< the rig checks of step 86 (bounce by albedo and after): the objects of the one under way, removed when it is done
     std::shared_ptr<void> m_bounceSaved;      ///< the rig checks of step 86: the settings the one under way changed, to put back
     glm::vec3 m_site{0.0f};

@@ -119,6 +119,12 @@ VELD_FIELDS = {"lodDistances": [8.0, 25.0, 10000.0], "lodBlend": 4.0, "texture":
                "colorA": [0.88, 0.73, 0.73], "colorB": [0.72, 0.60, 0.61], "colorFrequency": 0.08, "heightFrequency": 0.11,
                "heightVariation": 0.2, "patchFrequency": 0.3, "patchContrast": 3.0, "patchOffset": 1.0, "maxTilt": 0.1, "sway": 0.6,
                "radius": 160.0, "fadeStart": 45.0, "farDensity": 0.5, "castShadows": True, "shadowDistance": 50.0, "selfShade": 1.25}
+# The space under the deck. The engine's fill light learns what is overhead from a map drawn straight down, and that
+# map shows the veranda's roof, not the deck under it: the ground and the stumps under the deck get the sky's light
+# and the yard's bounce of a veranda's floor, where the look-dev's crawl space is black. An ambient probe is the
+# engine's means for a shut-in space: its light of the open air's, its tint, and over how far it sets in across the
+# deck's edges (metres). The box ends under the joists, so nothing that stands on the deck is inside it.
+UNDER_DECK = (0.08, (1.0, 0.8, 0.6), 0.3)
 # Nothing grows through the house: the deck and the tank tower (layout x0, y0, x1, y1).
 FOOTPRINTS = ((L.DECK_EDGE_EAST_X - 0.15, L.DECK_EDGE_FRONT_Y - 0.15, L.DECK_EDGE_WEST_X + 0.15, L.DECK_EDGE_SOUTH_Y + 0.15),
               (L.TOWER_CENTRE[0] - 1.1, L.TOWER_CENTRE[1] - 1.1, L.TOWER_CENTRE[0] + 1.1, L.TOWER_CENTRE[1] + 1.1))
@@ -371,9 +377,17 @@ def homestead(assets):
              for m, solid in MODELS if os.path.exists(os.path.join(assets, "models", "homestead", m + ".gltf"))]
     # The room: the inside of the walls, floor to wall plate (layout axes -> the model's).
     room = (2.0 * L.HOUSE_HALF_X - 0.3, 2.5, 2.0 * L.HOUSE_HALF_Y - 0.3)
-    probe = game_object("Room light", components=[comp("AmbientProbe", size=list(room), offset=[0.0, L.Z_FLOOR + room[1] / 2.0, 0.0],
-                                                       intensity=0.35, tint=[1.0, 0.9, 0.78])])
-    return game_object("Homestead", (SITE_X, GROUND, SITE_Z), quat_y(YAW), children=parts + yard_trees() + [probe] + footprints()), len(parts)
+    probes = [game_object("Room light", components=[comp("AmbientProbe", size=list(room), offset=[0.0, L.Z_FLOOR + room[1] / 2.0, 0.0],
+                                                         intensity=0.35, tint=[1.0, 0.9, 0.78])])]
+    if UNDER_DECK:
+        light, tint, fade = UNDER_DECK
+        x0, y0, x1, y1 = L.DECK_EDGE_EAST_X, L.DECK_EDGE_FRONT_Y, L.DECK_EDGE_WEST_X, L.DECK_EDGE_SOUTH_Y
+        low, top = -0.3, L.Z_BEARER_TOP                    # from under the ground's own unevenness to the joists' soffit
+        centre = model_axes((0.5 * (x0 + x1), 0.5 * (y0 + y1), 0.5 * (low + top)))
+        probes.append(game_object("Under the deck", components=[comp(
+            "AmbientProbe", size=[round(x1 - x0, 3), round(top - low, 3), round(y1 - y0, 3)], offset=[round(v, 3) for v in centre],
+            intensity=light, tint=list(tint), fade=fade)]))
+    return game_object("Homestead", (SITE_X, GROUND, SITE_Z), quat_y(YAW), children=parts + yard_trees() + probes + footprints()), len(parts)
 
 
 def main(argv=None) -> int:

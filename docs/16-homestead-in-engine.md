@@ -5,8 +5,8 @@ is being turned into game assets and a sandbox scene, with the Blender frame as
 the target. This page records how far it is, how the assets are made and what
 is still missing. The baked models, textures and scene are in `sandbox/assets`
 as of stage 5 (188 MB; the glass of the two see-through atlases as of stage
-7, the tuft models, their materials and the scene as of stage 8), so the
-scene runs from a checkout; the scripts below write them again.
+7, the tuft models and their materials as of stage 8, the scene as of stage
+9), so the scene runs from a checkout; the scripts below write them again.
 Later stages will change some of them (the texture sizes are not budgeted
 yet).
 
@@ -38,6 +38,7 @@ software rasteriser (lavapipe) with ray tracing off.
 | **6** Light under roofs: the sky's light no longer leaks onto the wall under the veranda, and the sunlit ground's bounce reaches that wall by where the sun falls, not by its occlusion map. The shade there is the look-dev's deep orange, no longer grey-blue | ![](screenshots/homestead_engine/06_light_under_roofs.jpg) |
 | **7** Glass and shaded sides: a window pane mirrors the sky and the yard in front of it however clear it is, where it used to blend over the room like thin paint and lose its reflection with its opacity. The ground's bounce asks about the sun over the ground, so a wall above its own building's shadow no longer gets the bounce of sunlit ground | ![](screenshots/homestead_engine/07_glass_and_shaded_sides.jpg) |
 | **8** Grass with body: the tufts by the house keep every blade of their scans, carry the shade of their own inside and no longer take the red soil's bounce as white surfaces would. The veld's tufts stand as tall as the look-dev's in its straw colours, over ground the colour of its litter; they cast shadows to 50 m and the field shades itself beyond | ![](screenshots/homestead_engine/08_grass_with_body.jpg) |
+| **9** Deep shade under the deck: the space under the deck is dark, where the fill light took it for the veranda's floor and the screen-space bounce lit it with the glow of the deck's own sunlit edge. That bounce now reaches only what lies in front of a surface, and its rays pass behind railings and posts, so the wall under the veranda keeps the fill light the balusters took | ![](screenshots/homestead_engine/09_deep_shade.jpg) |
 
 ## How the assets are made
 
@@ -757,6 +758,108 @@ Blender: the tufts' triangle budget (`SETS["tufts"]`; 2 600 gives stage 7's
 models with the new shading) and the field tufts' (`FIELD_TUFT_BUDGET`),
 then `python3 game_cover.py --only tufts`.
 
+## Deep shade under the deck
+
+![](screenshots/homestead_engine/09_under_the_deck.jpg)
+
+The look-dev's house stands on stumps, and the space under its deck is black:
+that dark band under the bright boards is what sets the house off the ground.
+At stage 8 the engine showed what is in there: the ground four and a half
+times as bright as the look-dev's, the foundation by the steps twice, and an
+orange glow on the ground behind the deck's front edge. Frames with one light switched off at a time
+(`game_scene.py --set ambient=0`, `groundBounce=0`, `giIntensity=0`) split
+that light into three parts, each with a cause of its own.
+
+**The fill light took the crawl space for the veranda's floor.** The sky's
+light and the ground's bounce learn what is overhead from a map drawn
+straight down (see [Light under roofs](#light-under-roofs)), and that map
+holds the top-most surface: the veranda's roof. Ground under a deck that is
+itself under that roof is lit like the deck. An `AmbientProbe` is the
+engine's means for a shut-in space, so the scene has one under the deck
+(`UNDER_DECK` in `game_scene.py`): the deck's footprint, from below the
+ground to the top of the bearers, with 8 % of the open air's fill light and
+a fade of 0.3 m across the deck's edges. The box ends under the joists
+because a probe tests a surface half a fade along its normal: with the top at
+the boards, the foot of every wall and post on the deck would be half inside.
+Sunlight is not the probe's business, so the strip the low sun lights under
+the front edge stays lit.
+
+**The screen-space bounce lit the ground with the deck's own front edge.**
+`ScreenSpaceGIPass` marches rays through the depth buffer, and a ray that
+rises from the ground under the deck passes behind the fascia board on the
+screen. The pass took that for a hit, and took the board's colour as bounce
+because the board faces back along the ray. But the board's lit face looks
+away from the crawl space. The bounce now also asks that the receiving point
+lie in front of the surface: the ground by the steps went from 0.063 to
+0.023 in a half-size trial frame, against 0.022 with the bounce switched off.
+
+**The same rays stopped behind everything thin.** Whatever was nearer the
+camera stopped a ray that passed behind it within the ray's 2.5 m, as an
+occluder. From the yard, the wall under the veranda stands behind the
+railing and the posts, and their balusters took a part of its fill light
+that they do not take in the look-dev. Things are now taken to be 0.5 m
+thick along their normal (`ScreenSpaceGIPass::thickness`); deeper than that
+a ray goes on to what lies beyond.
+
+| Scene-linear luminance | Look-dev | Stage 8 | Stage 9 |
+|---|---|---|---|
+| Crawl space, left bay | 0.0028 | 0.0128 | 0.0079 |
+| Foundation by the steps, behind the grass | 0.0112 | 0.0204 | 0.0106 |
+| Darkest hundredth of the frame | 0.0018 | 0.0087 | 0.0069 |
+
+The crawl space is still nearly three times the look-dev's, and the last row
+says why it cannot be much less: all but a thousandth of the engine's frame
+is brighter than 0.0047, where the look-dev's blacks go down to 0.0002. With
+the fill light off altogether the same box read 0.004, a neutral grey
+(a half-size trial frame at stage 8). That floor is under every shaded thing
+in the frame. What it is made of is the next thing to find out; the fog is
+the first suspect, because it starts at the camera and the look-dev's haze
+60 m out.
+
+![](screenshots/homestead_engine/09_veranda.jpg)
+
+The two changes to the bounce reach the whole frame. In stops against the
+look-dev:
+
+| Region | Stage 8 | Stage 9 |
+|---|---|---|
+| Wall in the veranda's shade, low | -0.37 | -0.20 |
+| Wall in the veranda's shade, left | -0.35 | -0.09 |
+| Wall in the veranda's shade, top | +0.04 | +0.25 |
+| Sunlit wall, right | -0.27 | -0.24 |
+| Sunlit post | -0.07 | +0.01 |
+| Deck floor | -0.06 | -0.23 |
+| Deck's front edge | -0.01 | -0.09 |
+| Near tree's crown | -0.21 | -0.28 |
+
+The wall keeps the light the balusters took and comes within 0.2 stops in its
+lower part and its left bay; its top, which had been right, is now too
+bright, and bluer than the look-dev's (twice its blue), so what it has too
+much of is sky.
+
+The deck floor is the other way round. It matched at stage 8 for a wrong
+reason: the shade the railing lays on it was filled with the light of the
+balusters' own sunlit faces, which face away from it. That shade (the
+darkest tenth of the box) was 0.054 against the look-dev's 0.036 and is
+0.027 now, a little too dark where it was too light; and the sunlit boards
+between, 0.41 against 0.46, are about as far under as they were (0.43),
+which the false light had covered. The near tree's crown is darker by the
+first change (-0.34 with it alone) and lighter again by the second. Twelve
+of the 27 regions are within 0.15 stops, one fewer than at stage 8, and
+their mean distance is the same 0.23 stops.
+
+`SAVANNA_AUTOTEST` has a picture check for each change to the pass. A board
+with a glowing face hangs a forearm above a floor, as a fascia does above
+the ground: the floor behind it, seen under it, gets 0.2 % of the bounce the
+floor in front gets (60 % without the new test). And a wall stands 1.4 m
+behind a row of bars in the fill light alone: it is 56 % brighter than with
+the thickness set to the rays' length. Cost: the pass does more for every ray (a normal
+and a position for each sample behind the depth buffer, and rays that go on
+past thin things). Single frames on the software rasteriser took 90 ms
+before and 131 ms after at full size, and at half size 18 to 31 ms before
+and 27 ms after, so what it costs is within what such frames vary by; it is
+unmeasured on a GPU, where the pass took 1.3 ms.
+
 ## Capturing a frame
 
 ```bash
@@ -790,12 +893,19 @@ python3 tools/blender/homestead/game_compare.py build/bin/hero.png --map differe
 
 ## Not there yet
 
-- The wall in the veranda's shade is 0.37 stops darker than the look-dev's
-  in its lower part and its left bay. The look-dev has a second, warm light
-  there that the engine's sky has not: see
-  [Light under roofs](#light-under-roofs). A scene light that stood in for
-  it would need shadows of its own to stop at the eave.
-- The gable under the eaves is 0.82 stops too bright, and the tank 0.51.
+- The wall in the veranda's shade is flat where the look-dev's is brighter
+  towards the floor: 0.20 stops under in its lower part, 0.25 over at the
+  top (0.37 under and 0.04 over at stage 8, before the balusters stopped
+  taking its fill light). The look-dev has a second, warm light there that the
+  engine's sky has not, the sunlit deck floor's bounce from below: see
+  [Light under roofs](#light-under-roofs). The screen-space bounce sees too
+  little of that floor through the railing to deliver it.
+- Next to nothing in the frame is darker than 0.005 scene-linear, where the
+  look-dev goes down to 0.0002: the darkest hundredth of the frame is at
+  0.0069 against 0.0018. It lifts every deep shade (the space under the
+  deck is still 2.8 times the look-dev's). Not taken apart yet: see
+  [Deep shade under the deck](#deep-shade-under-the-deck).
+- The gable under the eaves is 0.85 stops too bright, and the tank 0.52.
   The sky's light on the gable is nearly twice the look-dev's world light
   there: its HDRI is darker away from the sun than the engine's sky. The
   bounce on it was one and a half times the look-dev's at stage 6 (0.015,
@@ -810,8 +920,8 @@ python3 tools/blender/homestead/game_compare.py build/bin/hero.png --map differe
 - The ground's bounce asks at four places 2.5 m from a surface whatever its
   height. For a wall that is the ground that lights it; for a tree's crown
   5 m up it is the ground right under the crown, in its own shadow, where a
-  crown is lit from a much wider circle. The near tree's crown is 0.21 stops
-  under the look-dev's (0.11 at stage 6). And a shadow less than 1.5 m deep
+  crown is lit from a much wider circle. The near tree's crown is 0.28 stops
+  under the look-dev's (0.11 at stage 6, 0.21 at stage 8). And a shadow less than 1.5 m deep
   at those places (a low wall, a high sun) is still not seen.
 - Sunlit plaster shows 0.84 of the look-dev's light, evenly in all three
   channels (0.82 before the bounce reached the foot of the wall), where
@@ -823,8 +933,21 @@ python3 tools/blender/homestead/game_compare.py build/bin/hero.png --map differe
   0.217). The look-dev lays its dust in patches from a noise; the port's
   discs do not follow them, but taking the discs away changed nothing in
   that box: its cause is not known.
-- The ground under the deck is twice as bright as the look-dev's (0.021
-  against 0.010 under the left bay). Not looked into.
+- The deck floor is 0.23 stops under the look-dev's. Its sunlit boards are
+  0.15 stops under, like the roof and the plaster; and the railing's shade
+  seems to cover more of it than in the look-dev (the box's lower quartile
+  and median are 0.08 and 0.18 against 0.10 and 0.21). Why is not looked
+  into: the shadow maps' texels against a 4 cm baluster are the first thing
+  to check. Until stage 9 the screen-space bounce hid both with light that
+  could not have got there.
+- Low things on the house's shaded side get too much of the ground's bounce.
+  The beam along the deck's east edge shows 0.035 against the look-dev's
+  0.018, with an orange cast, and the grass in the house's shade in front of
+  it 0.027 against 0.007. A likely cause, not tested: the ground beside that
+  edge lies in the house's shadow for the first metres, and a beam half a
+  metre up sees a quarter of the sunlit ground beyond that a wall three
+  metres up sees, while the bounce asks at one distance whatever the height
+  (next item).
 - The yard's finest grain. The look-dev's displaced ground is speckled with
   gravel a few millimetres across, every grain with its shadow. Seen at 8
   degrees a flat texture is foreshortened seven to one and cannot show that,

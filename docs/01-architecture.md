@@ -1637,7 +1637,17 @@ Optional add-ons built only on public engine APIs:
     darkened along with the rest.
   - `ScreenSpaceGIPass`: 3 cosine rays × 8 steps per half-res pixel, marched
     through SceneDepth. Hits gather the lit SceneColor (one diffuse bounce,
-    luminance-clamped against fireflies) and count as occlusion. The ray
+    luminance-clamped against fireflies) and count as occlusion. The depth
+    buffer says what is nearest the camera at a pixel, not how far back it
+    reaches, so a hit is a guess: a ray sample behind the surface drawn
+    there met it if it is no more than `thickness` (0.5 m) behind it along
+    the surface's normal (and never less than the ray gained on the surface
+    over that step). Deeper, it passed behind something thin (a railing, a
+    post, a blade of grass) and goes on. Along the normal and not along the
+    view ray, because ground seen at a low angle is metres behind itself in
+    depth a hand's breadth down. A hit gives bounce only if the surface faces
+    back along the ray *and* the receiving point lies in front of it: a ray
+    that rises just behind a sunlit board never met its lit face. The ray
     rotation is a 4×4 Bayer pattern offset every frame, and a
     `TemporalAccumulator` blends about 10 frames. `ssgi_apply.frag` then takes
     an exact, normal/depth-aware 4×4 average (4 bilinear taps on texel corners),
