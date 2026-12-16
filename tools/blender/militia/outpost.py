@@ -774,6 +774,9 @@ def build_all(scene):
     import compound
     compound.build(B, R)
     print("  compound %.1f s" % (time.time() - t0))
+    import fence
+    fence.build(B)
+    print("  fence %.1f s" % (time.time() - t0))
     B.finish_fixings()
     rf.build_nails(R)
     return B, R

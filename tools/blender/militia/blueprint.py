@@ -296,6 +296,32 @@ class Garage:
 GARAGE = Garage()
 
 
+# -------------------------------------------------------------------------------------- the fence
+@dataclass(frozen=True)
+class Fence:
+    """Barbed-wire perimeter: gum posts, five strands, concertina razor wire along the road outside it.
+    The line runs from the guard post's south-west corner round the compound to the gate posts of
+    the vehicle opening, and on from the other gate post to the boom gate's drum."""
+    line: Tuple[Vec2, ...] = ((-2.1, -1.75), (-17.2, -1.75), (-17.2, 13.0), (16.5, 13.0), (16.5, -1.75), (7.2, -1.75))
+    stub: Tuple[Vec2, ...] = ((4.9, -1.75), (3.25, -1.75))
+    post_spacing: float = 2.6
+    post_dia: float = 0.11
+    strainer_dia: float = 0.17             # corners and gate posts, with a diagonal stay
+    post_h: float = 1.55
+    post_bury: float = 0.6
+    strands: Tuple[float, ...] = (0.22, 0.5, 0.78, 1.06, 1.34)
+    barb_step: float = 0.125
+    gate_hinge: Vec2 = (7.2, -1.75)        # a pole-and-wire field gate, swung in (north)
+    gate_width: float = 1.95
+    gate_open_deg: float = 98.0
+    coils: Tuple[Tuple[Vec2, Vec2], ...] = (((-16.5, -2.4), (-2.7, -2.4)), ((9.0, -2.4), (16.0, -2.4)))
+    coil_radius: float = 0.42
+    coil_pitch: float = 0.17
+
+
+FENCE = Fence()
+
+
 # ---------------------------------------------------------------------------------------- cameras
 @dataclass(frozen=True)
 class Camera:
@@ -319,6 +345,8 @@ CAMERAS: Dict[str, Camera] = {
     "yard": Camera("yard", (6.5, 20.0, 2.2), (-6.5, 8.2, 1.8), 26.0),
     "store": Camera("store", (5.0, 4.0, 1.6), (1.6, 8.1, 1.2), 26.0),
     "utility": Camera("utility", (-8.7, 2.4, 1.7), (-9.9, 8.8, 1.7), 26.0),
+    # the perimeter: razor wire on the verge, the vehicle gate open over the garage track
+    "fence": Camera("fence", (15.2, -5.4, 1.45), (5.0, -1.4, 0.9), 30.0),
 }
 
 
@@ -374,6 +402,19 @@ def self_check(verbose: bool = True) -> List[str]:
     check(ga.roof_z(ga.roof_back_y) > 2.5, "a 2.5 m clear height at the eave")
     check(ga.post_x[0] - ga.roof_half_over < ga.x0 and ga.post_x[-1] + ga.roof_half_over > ga.x1, "the roof covers the slab")
     check(ga.track_from[1] > ROAD_Y and ga.track_from[0] > GATE.pivot[0] + 1.5, "the garage track leaves the road inside the gate")
+    f = FENCE
+    xs = [p[0] for p in f.line]
+    ys = [p[1] for p in f.line]
+    check(min(xs) < u.mast_xy[0] - u.guy_radius * 1.0 - 0.3, "the mast's guys anchor inside the fence")
+    check(max(ys) > max(u.y1, ga.roof_back_y) + 1.0 and max(xs) > ga.post_x[-1] + 1.5, "the fence clears the buildings")
+    gx = f.gate_hinge[0] - f.gate_width
+    check(f.stub[0][0] <= gx and gx > b.sign_xy[0] + b.sign_size[0] / 2, "the vehicle opening lies east of the sign")
+    tx = ga.track_from[0] + (f.line[0][1] - ga.track_from[1]) / (4.2 - ga.track_from[1]) * (9.2 - ga.track_from[0])
+    check(f.stub[0][0] + 0.7 < tx < f.gate_hinge[0] - 0.7, "the garage track passes through the opening (x %.2f)" % tx)
+    for (x, y, _yaw, _u) in CHICANE:
+        for (a0, a1) in f.coils:
+            check(not (a0[0] - 0.8 < x < a1[0] + 0.8 and abs(y - a0[1]) < f.coil_radius + DRUM_DIA / 2 + 0.05),
+                  "the razor wire clears the chicane drum at %s" % ((x, y),))
     if verbose:
         print("store: %.2f x %.2f x %.2f on %.2f sleepers at %s" % (st.length, st.width, st.height, st.sleeper_h, st.centre))
         print("utility: %.1f x %.1f m, roof %+.2f -> %+.2f; mast %.1f m" % (u.x1 - u.x0, u.y1 - u.y0, u.roof_z(u.y0),

@@ -37,6 +37,8 @@ X, the post's front faces the road at -Y, like the homestead's front).
 | **Store** | A 20 ft steel container, faded oxide red with rust at the rails and dents, on timber sleepers; doors at the east end (one swung flat against the side), RV-7 / STORE 2 sprayed by stencil, a sandbag wall along its south side | 6.06 x 2.44 x 2.59 m, floor +0.16 |
 | **Utility room** | Hollow concrete blocks with flaking limewash on the sunny faces, a green steel door ajar, a barred window boarded inside, a sheet roof on gum purlins weighed with a tyre and loose blocks; a generator, diesel drum and cans under a lean-to on the east; a guyed radio mast on the west | 3.2 x 2.6 m, walls +2.40 / +2.20, mast 8.5 m |
 | **Garage** | An open-fronted gum-pole shed on a concrete slab: three bays, knee-braced front, back and west side clad in mismatched sheet, the emblem on the west side; a vehicle under a tarp, an engine on an A-frame hoist, a bench with a vice, tyres and drums | 7.2 x 5.8 m on posts, roof +3.45 falling to +2.75 |
+| **Perimeter fence** | Gum posts every ~2.6 m, strainers with stays at corners and the gate, five barbed strands stapled on the outside; a pole-and-wire field gate open over the garage track; concertina razor wire on the road verge, pegged with steel rods; a hand-stencilled tin plate (RV-7 / KEEP OUT) | 1.55 m posts; 33.7 x 14.75 m plus the road side; coils 0.84 m across |
+| **Patrol vehicle** | An invented open-top 4x4 (no real make): slab tub with angular wheel cut-outs, flat wings proud of a narrow bonnet with a raised spine and louvres, square lamp boxes, a six-bar recessed grille, split fold-down screen, roll bar with a radio whip, bull bar, spare and jerrycans on the tail; ladder chassis, leaf springs | wheelbase 2.30 m, track 1.40 m, 3.9 x 1.65 m |
 
 ## 3. New materials (in the order of the five layers)
 
@@ -91,5 +93,6 @@ Lashings at every pole joint of the tower (twisted 3 mm wire, as the homestead's
 | Tower legs | lean 1..3 degrees inward by design (battered), plus +-0.5 degree each; bow 15..30 mm over 4 m |
 | Tower bracing | poles cut by eye: ends overrun the legs 50..150 mm, lashed and nailed; one brace replaced with a sawn plank |
 | Platform | out of level 15 mm across; parapet sheets overlap 1..3 corrugations, tops ragged within +-40 mm |
+| Fence | posts lean up to 3 deg and wander 50 mm off the line; one span sags 240 mm; one top strand has snapped and curled into the grass |
 | Sandbag courses | each course wanders +-20 mm over 2 m; the top course of the guard post sags 40 mm at mid-wall |
 | Boom | droops 30 mm at its tip; the rest fork is 40 mm off the boom's line |
