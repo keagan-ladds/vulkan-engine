@@ -64,8 +64,10 @@ class GuardPost:
     post_xy: Tuple[Vec2, ...] = ((-1.05, -0.75), (1.05, -0.75), (1.05, 0.75), (-1.05, 0.75))
     post_dia: float = 0.14
     post_bury: float = 0.55                # below the pit floor
-    beam_w: float = 0.10                   # sawn beams along X on the posts' tops (width, depth)
+    beam_w: float = 0.10                   # sawn beams along Y on each pair of posts (width, depth)
     beam_d: float = 0.20
+    beam_y: Tuple[float, float] = (-1.80, 1.70)   # the beams' ends: they carry the front cantilever
+    purlin_dia: float = 0.09               # gum-pole purlins along X on the beams; their tops are the sheet plane
     roof_front_y: float = -1.85            # top edge of the sheet plane (the roof rises to the road)
     roof_back_y: float = 1.80              # eave
     roof_half_x: float = 2.15
@@ -86,8 +88,8 @@ class GuardPost:
 
     @property
     def purlin_y(self) -> Tuple[float, ...]:
-        """Plan y of the lines the sheets rest on: the two beams and a middle purlin."""
-        return (self.post_xy[0][1], 0.0, self.post_xy[2][1])
+        """Plan y of the purlins the sheets rest on (front edge, over the posts, middle, eave)."""
+        return (-1.74, self.post_xy[0][1], 0.0, self.post_xy[2][1], 1.66)
 
 
 GP = GuardPost()
