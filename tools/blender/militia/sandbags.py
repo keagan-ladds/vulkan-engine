@@ -83,12 +83,15 @@ def course(a: Vec2, b: Vec2, thickness: float, z: float, kind: str, outer: int, 
     off_c = -outer * (k * M.BATTER) / 2.0 if outer else 0.0    # centre moves away from the outer side
 
     def add(s_mid, lateral, yaw, l, w):
-        wob = _wander(s_mid, seed + 31 * k, 0.012)
+        wob = _wander(s_mid, seed + 31 * k, 0.018)
         px = ax + ux * s_mid + nx * (lateral + off_c + wob)
         py = ay + uy * s_mid + ny * (lateral + off_c + wob)
         mid = 1.0 - (2.0 * s_mid / length - 1.0) ** 2
         rr = _rng("bag", wall_name, k, round(s_mid, 3), round(lateral, 3), seed)
-        bags.append(Bag(px, py, z - sag * mid + rr.uniform(-0.004, 0.004), yaw + rr.uniform(-4.0, 4.0),
+        jl, jt = rr.uniform(-0.018, 0.018), rr.uniform(-0.012, 0.012)            # laid by hand
+        px += ux * jl + nx * jt
+        py += uy * jl + ny * jt
+        bags.append(Bag(px, py, z - sag * mid + rr.uniform(-0.004, 0.004), yaw + rr.uniform(-5.0, 5.0),
                         l * rr.uniform(0.94, 1.06), w * rr.uniform(0.94, 1.04), M.BAG_HEIGHT * rr.uniform(0.9, 1.08),
                         k, wall_name, rr.randrange(1 << 30),
                         "poly" if rr.random() < poly_share else "hessian",
