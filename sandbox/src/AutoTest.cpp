@@ -2453,11 +2453,11 @@ void AutoTest::update(float dt)
             } catch (const std::exception& e) {
                 log(std::string("model lists: NO (") + e.what() + ")");
             }
-            // Cut-out textures (TextureSettings::alphaCoverage): texel-sized
+            // Cut-out textures (TextureSettings::alphaCutoff): texel-sized
             // leaves scattered over a 128 px image, about a quarter of it
             // opaque. Averaged, its small mip levels fall below a 0.5 alpha test
             // nearly everywhere (the foliage would vanish in the distance); with
-            // alphaCoverage they keep about that quarter.
+            // alphaCutoff 0.5 they keep about that quarter.
             {
                 const uint32_t size = 128;
                 std::vector<uint8_t> leaves(size_t(size) * size * 4, 255);
@@ -2469,12 +2469,10 @@ void AutoTest::update(float dt)
                     }
                 }
                 auto shareAt = [&](float coverage, uint32_t level) {
-                    ve::TextureSettings settings;
-                    settings.alphaCoverage = coverage;
                     std::vector<uint8_t> data;
                     std::vector<VkDeviceSize> offsets;
-                    uint32_t w = 0, h = 0;
-                    ve::buildRgbaMipChain(leaves.data(), size, size, settings, data, offsets, w, h);
+                    const uint32_t w = size, h = size;
+                    ve::buildRgbaMipChain(leaves.data(), size, size, ve::TextureType::Color, coverage, data, offsets);
                     if (level >= offsets.size()) return -1.0f;
                     const size_t texels = size_t(std::max(1u, w >> level)) * std::max(1u, h >> level);
                     size_t pass = 0;
@@ -2485,7 +2483,7 @@ void AutoTest::update(float dt)
                 char line[200];
                 std::snprintf(line, sizeof(line),
                               "texture alpha coverage: %.2f of the image passes a 0.5 alpha test; two mip levels down: %.2f averaged, "
-                              "%.2f with alphaCoverage: %s",
+                              "%.2f with alphaCutoff 0.5: %s",
                               full, plain, kept, std::abs(full - 0.25f) < 0.03f && plain < 0.4f * full && std::abs(kept - full) < 0.08f ? "yes" : "NO");
                 log(line);
             }
@@ -2827,7 +2825,7 @@ void AutoTest::update(float dt)
         // axis); without an RTX GPU / the SDK, temporal AA upscales instead.
         m_savedRenderer = renderer().settings();
         renderer().settings().upscaler = ve::Upscaler::Dlss;
-        renderer().settings().dlssQuality = ve::DlssQuality::Performance;
+        renderer().settings().upscaleQuality = ve::UpscaleQuality::Performance;
         m_t = 0.0f;
         ++m_step;
     } else if (m_step == 10 && m_t > 2.0f) {
@@ -2850,7 +2848,7 @@ void AutoTest::update(float dt)
             ", scene / post textures sized " + (sizes ? "ok" : "NO") + ", post-processing reads PostColor " +
             (r.upscaling() && r.postColor() == g.texture("PostColor") ? "yes" : "NO"));
         r.settings().upscaler = m_savedRenderer.upscaler;
-        r.settings().dlssQuality = m_savedRenderer.dlssQuality;
+        r.settings().upscaleQuality = m_savedRenderer.upscaleQuality;
         m_t = 0.0f;
         ++m_step;
     } else if (m_step == 11 && m_t > 0.3f) {

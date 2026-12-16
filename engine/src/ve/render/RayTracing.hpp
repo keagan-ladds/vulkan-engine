@@ -172,6 +172,9 @@ private:
     void readCompactedSizes(uint32_t slot);
     void evictUnused();
     void buildEmptyTlas(Slot& s);
+    /// Byte offset in the slot's groups buffer of the instance shader's
+    /// counter (written group instances), after the groups and chunks.
+    static VkDeviceSize counterOffset(const Slot& s);
 
     Renderer* m_renderer = nullptr;
     bool m_supported = false;

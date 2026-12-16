@@ -27,8 +27,23 @@ CharacterController::~CharacterController()
     destroy();
 }
 
+namespace {
+
+// A capsule standing on the origin, so the character's position is its feet.
+JPH::RefConst<JPH::Shape> capsuleShape(float height, float radius)
+{
+    const float halfHeight = std::max(0.01f, height * 0.5f - radius);
+    return JPH::RotatedTranslatedShapeSettings(JPH::Vec3(0.0f, halfHeight + radius, 0.0f), JPH::Quat::sIdentity(),
+                                               new JPH::CapsuleShape(halfHeight, radius))
+        .Create()
+        .Get();
+}
+
+} // namespace
+
 void CharacterController::destroy()
 {
+    if (m_impl && m_impl->character && physicsAlive()) Engine::get().physics().impl().characters.Remove(m_impl->character);
     // The character owns an inner body in the physics system; release it while the system exists.
     if (m_impl && !physicsAlive()) {
         // System already gone (shutdown): destroying the CharacterVirtual would
@@ -48,13 +63,7 @@ void CharacterController::onDestroy()
 void CharacterController::start()
 {
     auto& world = physics().impl();
-    const float halfHeight = std::max(0.01f, height * 0.5f - radius);
-    // Capsule standing on the origin, so the character's position is its feet.
-    JPH::RefConst<JPH::Shape> capsule =
-        JPH::RotatedTranslatedShapeSettings(JPH::Vec3(0.0f, halfHeight + radius, 0.0f), JPH::Quat::sIdentity(),
-                                            new JPH::CapsuleShape(halfHeight, radius))
-            .Create()
-            .Get();
+    JPH::RefConst<JPH::Shape> capsule = capsuleShape(height, radius);
 
     m_impl = std::make_unique<Impl>();
     m_impl->settings = new JPH::CharacterVirtualSettings();
@@ -74,6 +83,10 @@ void CharacterController::start()
     // The inner body carries the same user data, so contacts and queries find us.
     m_impl->character = new JPH::CharacterVirtual(&s, toJ(feet), JPH::Quat::sIdentity(), characterUserData(this),
                                                   world.system.get());
+    if (collideWithCharacters) {
+        world.characters.Add(m_impl->character);
+        m_impl->character->SetCharacterVsCharacterCollision(&world.characters);
+    }
     m_prevPos = m_currPos = feet;
 }
 
@@ -90,6 +103,7 @@ void CharacterController::move(const glm::vec3& horizontalVelocity, float dt)
     const JPH::Vec3 groundVelocity = c.GetGroundVelocity();
     const JPH::Vec3 current = c.GetLinearVelocity();
     const bool movingTowardsGround = (current.GetY() - groundVelocity.GetY()) < 0.1f;
+    const bool wasGrounded = c.GetGroundState() == JPH::CharacterVirtual::EGroundState::OnGround;
     JPH::Vec3 v;
     if (c.GetGroundState() == JPH::CharacterVirtual::EGroundState::OnGround && movingTowardsGround) {
         v = groundVelocity;
@@ -112,6 +126,34 @@ void CharacterController::move(const glm::vec3& horizontalVelocity, float dt)
 
     m_prevPos = m_currPos;
     m_currPos = toG(c.GetPosition());
+
+    // Landed this step: report how fast it came down (relative to the ground).
+    if (!wasGrounded && c.GetGroundState() == JPH::CharacterVirtual::EGroundState::OnGround) {
+        m_landingSpeed = std::max(0.0f, groundVelocity.GetY() - v.GetY());
+        if (onLand) onLand(m_landingSpeed);
+    }
+}
+
+bool CharacterController::setHeight(float newHeight)
+{
+    newHeight = std::max(newHeight, radius * 2.0f + 0.02f);
+    if (!m_impl) {
+        height = newHeight;
+        return true;
+    }
+    auto& world = physics().impl();
+    JPH::CharacterVirtual& c = *m_impl->character;
+    JPH::RefConst<JPH::Shape> shape = capsuleShape(newHeight, radius);
+    JPH::IgnoreSingleBodyFilter ignoreSelf(c.GetInnerBodyID());
+    const JPH::ObjectLayer as = makeLayer(Layers::Moving, m_impl->layer);
+    // Jolt checks the new shape against the world: more than a sliver of
+    // overlap (the padding) means it doesn't fit.
+    if (!c.SetShape(shape, 1.5f * m_impl->settings->mCharacterPadding, world.system->GetDefaultBroadPhaseLayerFilter(as),
+                    world.system->GetDefaultLayerFilter(as), ignoreSelf, {}, *world.temp))
+        return false;
+    c.SetInnerBodyShape(shape);
+    height = newHeight;
+    return true;
 }
 
 uint32_t CharacterController::innerBodyId() const

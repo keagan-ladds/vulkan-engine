@@ -280,6 +280,9 @@ public:
     /// detect everything, including characters and sleeping bodies.
     bool isTrigger = false;
     bool interpolate = true;          ///< smooth the Transform between fixed steps
+    /// Moves the centre of mass from the shape's centre (m, local space): lower
+    /// it for vehicles and other things that shouldn't tip over.
+    glm::vec3 centerOfMassOffset{0.0f};
 
     // --- Runtime (dynamic bodies) ------------------------------------------------------
     void addForce(const glm::vec3& force);     ///< N, applied for the next step
@@ -299,6 +302,16 @@ public:
     /// Static bodies: call after moving the Transform from code.
     void syncFromTransform();
     bool isAwake() const; ///< dynamic body currently simulating (not asleep)
+    /// Wakes the body up or puts it to sleep (a sleeping body stays still,
+    /// costs nothing, and wakes when something touches it). Before start() it
+    /// says whether the body starts awake (save games restore it this way).
+    void setAwake(bool awake);
+    /// Where the body is after the last physics step. The Transform shows a
+    /// pose interpolated between the last two steps (up to a step behind):
+    /// read this to save or replicate the exact simulated state.
+    glm::vec3 simulatedPosition() const { return created() ? m_currPos : transform().position(); }
+    /// The body's rotation after the last physics step (see simulatedPosition).
+    glm::quat simulatedRotation() const { return created() ? m_currRot : transform().rotation(); }
     /// Whether the physics body exists (after start(), until destroyed).
     bool created() const { return m_bodyId != kInvalidBody; }
 
@@ -320,6 +333,9 @@ private:
     bool m_startedOnce = false;
     glm::vec3 m_pendingVelocity{0.0f};
     bool m_hasPendingVelocity = false;
+    glm::vec3 m_pendingAngular{0.0f};
+    bool m_hasPendingAngular = false;
+    int m_pendingAwake = -1; ///< setAwake before creation: -1 none, 0 asleep, 1 awake
 };
 
 /// A "virtual" character: not simulated as a rigid body, but moved by code
@@ -341,6 +357,11 @@ public:
     bool interpolate = true;  ///< Smooth the Transform between fixed steps.
     std::string layer = "Default"; ///< collision layer of the capsule (what it bumps into, what hits it)
     std::string surface;           ///< what others hit (e.g. "Flesh")
+    /// Bump into other characters (true) or walk through them (false).
+    bool collideWithCharacters = true;
+    /// Called when it lands after being in the air, with the speed it hit the
+    /// ground at (m/s, >= 0; ~6.3 after a 2 m fall): fall damage, landing sounds.
+    std::function<void(float speed)> onLand;
 
     /// Moves the character for one fixed step. `horizontalVelocity` is the
     /// desired walking velocity (m/s, world XZ); gravity is applied for you.
@@ -361,6 +382,13 @@ public:
     /// The GameObject of the body it stands on (null for terrain and createStaticBody bodies).
     GameObject* groundObject() const;
     uint32_t groundUserValue() const; ///< createStaticBody()'s userValue of the ground (foliage, rocks)
+    /// Changes the capsule's height (crouch / stand up), keeping the feet in
+    /// place. Fails (returns false, nothing changes) when the taller shape
+    /// doesn't fit, e.g. standing up under a low ceiling. Before start() it
+    /// just sets `height`. @param newHeight total height in metres (>= 2 * radius)
+    bool setHeight(float newHeight);
+    /// The speed of the last landing (m/s; 0 before the first). See onLand.
+    float lastLandingSpeed() const { return m_landingSpeed; }
     /// Moves the character instantly (also use this every frame to drag it
     /// along while the player is flying/noclipping).
     void teleport(const glm::vec3& feet);
@@ -378,6 +406,7 @@ private:
     void destroy();
     std::unique_ptr<Impl> m_impl;
     float m_jumpSpeed = 0.0f;
+    float m_landingSpeed = 0.0f;
 };
 
 
@@ -488,6 +517,196 @@ public:
 class DistanceJoint : public Joint {
 public:
     DistanceJoint() : Joint(Type::Distance) {}
+};
+
+/// A wheeled vehicle (car, truck, buggy) driven by Jolt's vehicle constraint:
+/// suspension, tyres with friction, engine, automatic gearbox, differentials
+/// and anti-roll bars. Add it next to a dynamic Rigidbody (the chassis); it is
+/// created once the body exists. Space: the object's -Z is forward, +Y up,
+/// +X right (the same as the camera's yaw 0).
+///
+///   auto& car = scene.spawn<ve::GameObject>("Car");
+///   auto& rb = car.addComponent<ve::Rigidbody>(ve::Collider::box({0.7f, 0.3f, 2.1f}));
+///   rb.mass = 1200; rb.centerOfMassOffset = {0, -0.4f, 0};   // low: stable
+///   auto& v = car.addComponent<ve::Vehicle>();  // 4 wheels from the layout fields
+///   v.throttle = 1; v.steering = 0.3f;          // each frame, from input
+///
+/// With `wheels` empty, four wheels are built from the layout fields
+/// (frontAxle / rearAxle / halfTrack / wheelHeight / wheelRadius...), with
+/// visuals "WheelFL", "WheelFR", "WheelRL", "WheelRR": a child object with
+/// that name is posed as the wheel every frame (spin, steering, suspension;
+/// its local X is the axle).
+class Vehicle : public Component {
+public:
+    /// One wheel. Positions are in the chassis object's space.
+    struct Wheel {
+        glm::vec3 position{0.0f};     ///< Suspension top (m): the wheel hangs below it.
+        float radius = 0.35f;         ///< m
+        float width = 0.25f;          ///< m
+        float suspensionMin = 0.05f;  ///< Shortest suspension (fully compressed), m below `position`.
+        float suspensionMax = 0.35f;  ///< Longest suspension (fully extended), m below `position`.
+        float suspensionFrequency = 1.5f; ///< Spring stiffness as a frequency (Hz): ~1-2 for cars, higher = stiffer.
+        float suspensionDamping = 0.5f;   ///< Spring damping ratio (0 = bouncy, 1 = critically damped).
+        float maxSteerAngle = 0.0f;   ///< Degrees at steering = +-1 (0 = doesn't steer).
+        bool driven = false;          ///< Gets engine torque (through a differential with the wheel after it in `wheels`).
+        float maxBrakeTorque = 1500.0f;  ///< N m at brake = 1.
+        float maxHandBrakeTorque = 0.0f; ///< N m at handBrake = 1 (usually rear wheels only).
+        std::string visual;           ///< Child object posed as this wheel (empty = none); its local X is the axle.
+    };
+
+    // --- Layout (read when created; used only when `wheels` is empty) ------------------
+    float frontAxle = -1.3f;   ///< Front wheels' z (m; negative = ahead of the origin).
+    float rearAxle = 1.3f;     ///< Rear wheels' z (m).
+    float halfTrack = 0.85f;   ///< Wheels' |x| (m): half the distance between left and right.
+    float wheelHeight = 0.0f;  ///< Suspension tops' y (m).
+    float wheelRadius = 0.35f; ///< m
+    float wheelWidth = 0.25f;  ///< m
+    float suspensionTravel = 0.3f;    ///< m between fully compressed and fully extended.
+    float suspensionFrequency = 1.5f; ///< Hz (see Wheel).
+    float maxSteerAngle = 30.0f;      ///< Front wheels at steering = +-1, degrees.
+    bool frontDrive = true;    ///< Front wheels driven (both on: 4WD, the most grip).
+    bool rearDrive = true;     ///< Rear wheels driven (rear only: spins its tyres more easily).
+    float antiRollStiffness = 1000.0f; ///< N/m per axle: resists body roll in corners (0 = none).
+    /// Explicit wheels (code). Driven wheels pair up in order (0+1, 2+3...)
+    /// into differentials; empty = the four-wheel layout above.
+    std::vector<Wheel> wheels;
+
+    // --- Engine (read when created) --------------------------------------------------------
+    float maxEngineTorque = 500.0f; ///< N m
+    float maxRpm = 6000.0f;         ///< Engine's top speed (revolutions per minute).
+    float maxPitchRoll = 60.0f;     ///< Degrees: the body can't tilt further than this from upright (180 = no limit).
+
+    // --- Input (set each frame) ----------------------------------------------------------
+    float throttle = 0.0f;  ///< -1..1: forwards (> 0) or reverse (< 0); the gearbox shifts by itself.
+    float steering = 0.0f;  ///< -1..1: left (< 0) to right (> 0).
+    float brake = 0.0f;     ///< 0..1
+    float handBrake = 0.0f; ///< 0..1
+
+    // --- Runtime --------------------------------------------------------------------------
+    bool created() const;              ///< The constraint exists (after the body did).
+    float forwardSpeed() const;        ///< m/s along the chassis' forward (negative reversing).
+    float engineRpm() const;           ///< Revolutions per minute (0 before creation).
+    int gear() const;                  ///< -1 reverse, 0 neutral, 1.. forward gears.
+    int wheelCount() const;            ///< Wheels in the constraint (0 before creation).
+    bool wheelGrounded(int i) const;   ///< Wheel `i` touches something.
+    /// Wheel `i`'s pose in the chassis object's space (axle along its X).
+    glm::mat4 wheelLocalMatrix(int i) const;
+    /// Re-creates the constraint from the current settings (editor edits).
+    void rebuild();
+
+    void fixedUpdate(float dt) override;
+    void update(float dt) override;
+    void onDestroy() override;
+    Vehicle();
+    ~Vehicle() override;
+
+    /// Engine internal.
+    struct Impl;
+    void detach();                       ///< Removes the constraint (the body or the world goes).
+    void detachIfUsing(uint32_t bodyId); ///< A body is going away.
+
+private:
+    bool attach();
+    std::unique_ptr<Impl> m_impl;
+};
+
+/// A ragdoll: physics bodies for a skeleton's bones, joined by swing-twist
+/// limits, that pose the skeleton's joint objects while active.
+///
+/// Put it on the object whose children include the joints (a loaded model's
+/// root) and list the bones in `bones`. Until `activate()` it does nothing;
+/// then it builds one capsule body per bone from the joints' current world
+/// pose (so it starts from whatever the animation showed), and every frame
+/// (lateUpdate) moves those joint objects to their bodies. Joints that aren't
+/// bones (hands, feet) follow their parents, and the skinned mesh follows the
+/// joints. `deactivate()` removes the bodies; the joints keep their last pose.
+///
+/// While it's active, turn off what else poses or moves the character: the
+/// Animator and IK components (`enabled = false`), and its CharacterController
+/// or Rigidbody, which would collide with the limbs. The object itself stays
+/// where it was; `rootPosition()` says where the ragdoll ended up (move the
+/// object there before animating it again).
+///
+/// Contacts, raycasts and overlaps that hit a limb report that bone's joint
+/// object (and no Rigidbody).
+class Ragdoll : public Component {
+public:
+    /// One bone: a capsule from its joint object towards `end`.
+    struct Bone {
+        std::string node;     ///< The joint object's name (somewhere below this object).
+        /// The joint the capsule reaches to (usually its child: "LowerLeg.L" for
+        /// "UpperLeg.L"); empty = `length` metres along the joint's local +Y.
+        std::string end;
+        float length = 0.2f;  ///< m, used when `end` is empty (heads, hands).
+        float radius = 0.08f; ///< Capsule radius (m).
+        float swing = 45.0f;  ///< Degrees the bone can swing away from its rest direction relative to its parent bone (cone half-angle).
+        float twist = 20.0f;  ///< Degrees it can twist either way about its own length.
+    };
+
+    /// The bones, any order; each hangs from the nearest bone above it in the
+    /// hierarchy (the topmost one, usually the hips, is the ragdoll's root).
+    /// Read by activate().
+    std::vector<Bone> bones;
+    float mass = 70.0f;              ///< kg in total, split between the bones by capsule volume.
+    float friction = 0.6f;           ///< Surface friction (0 = ice, 1 = rubber).
+    float linearDamping = 0.05f;     ///< Slows the limbs' movement (per second).
+    float angularDamping = 0.3f;     ///< Slows their spin; higher = floppier limbs settle sooner.
+    std::string layer = "Default";   ///< Collision layer of the limbs (PhysicsWorld::addLayer).
+    std::string surface;             ///< Surface name contacts report for the limbs ("" = none).
+
+    // --- Motors (a "powered" ragdoll; change any time) ---------------------------------
+    /// Most torque (N m) each joint's motor applies to pull its bone towards
+    /// the target pose: 0 = limp; ~50-200 = staggering but holding a pose
+    /// against gravity. The target is what the joints show when lateUpdate
+    /// runs: keep the Animator enabled and its animation is the target (with
+    /// it off, the ragdoll stiffens in its current pose).
+    float motorTorque = 0.0f;
+    float motorFrequency = 10.0f; ///< Hz: how fast the motors pull to the target (higher = stiffer; below ~8 a body sags under gravity).
+    float motorDamping = 1.0f;   ///< Damping ratio of the motors' pull (1 = no overshoot).
+
+    /// Builds the bodies from the current pose and lets physics take over.
+    /// @param velocity starting velocity of every limb (m/s, world), e.g. the
+    ///        character's velocity so it keeps its momentum.
+    /// @return false if a bone's joint wasn't found (it logs which) or there is
+    ///         no physics world.
+    bool activate(const glm::vec3& velocity = glm::vec3(0.0f));
+    /// Removes the bodies; the joints keep their current pose.
+    /// @param moveObjectToRoot also move this object to the ground below the
+    ///        root bone (keeping its rotation), every joint staying where it
+    ///        is: so the character can get up where it lies. Then enable the
+    ///        Animator, call Animator::blendFromCurrentPose and play the
+    ///        get-up clip.
+    void deactivate(bool moveObjectToRoot = false);
+    bool active() const;                 ///< Has bodies (between activate and deactivate).
+    bool atRest() const;                 ///< Active and every limb has gone to sleep (stopped moving).
+    int boneCount() const;               ///< Bodies while active (= bones), else 0.
+    int boneIndex(const std::string& node) const; ///< Bone index of a joint object's name (-1 = not a bone / not active).
+    const std::string& boneName(int i) const;     ///< Joint object name of bone `i` (active only).
+    glm::vec3 bonePosition(int i) const;  ///< World position of bone `i`'s joint (active only).
+    glm::quat boneRotation(int i) const;  ///< World rotation of bone `i`'s joint (active only).
+    glm::vec3 boneVelocity(int i) const;  ///< m/s of bone `i`'s body (active only).
+    glm::vec3 rootPosition() const;       ///< World position of the root bone's joint (active only).
+    /// Pushes one bone (N s, world), e.g. where a shot hit.
+    /// @param bone a bone index (see boneIndex)
+    void addImpulse(int bone, const glm::vec3& impulse);
+    /// Pushes every bone by the same velocity change (m/s, world): an explosion's shove.
+    void addVelocity(const glm::vec3& velocity);
+    /// Mean angle (degrees) between the bones and the motors' target pose,
+    /// each relative to its parent bone (0 when matching; active only).
+    float poseError() const;
+
+    void fixedUpdate(float dt) override;
+    void lateUpdate(float dt) override;
+    void onDestroy() override;
+    Ragdoll();
+    ~Ragdoll() override;
+
+    /// Engine internal.
+    struct Impl;
+
+private:
+    void applyMotors();
+    std::unique_ptr<Impl> m_impl;
 };
 
 class TypeRegistry;

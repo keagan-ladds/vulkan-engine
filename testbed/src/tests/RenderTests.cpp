@@ -1,0 +1,1421 @@
+// Rendering checks that need GPU results read back (TextureProbe):
+//   - motion vectors of skinned meshes (a character animating in place still
+//     moves on screen, so TAA and DLSS don't smear its limbs);
+//   - wind sway (a material with setWind bends in the wind, its base still),
+//     and its motion vectors (so TAA / DLSS don't smear swaying trees);
+//   - translucent leaves letting light through their shadows;
+//   - alpha-tested textures keeping their coverage in the mips (far leaves
+//     don't thin out);
+//   - the vendor upscalers (DLSS, FSR, XeSS) falling back to temporal AA
+//     where they can't run (their runtimes don't exist for this container);
+//   - impostor cards drawn as strips fitted to the tree (same picture, fewer pixels);
+//   - the wireframe overlay (lines over the textured scene, coloured by LOD);
+//   - DLSS Ray Reconstruction's inputs: the albedo G-buffer and the diffuse /
+//     specular albedo guides built from it (Ray Reconstruction itself needs
+//     an RTX GPU), and DLSS staying plain where it can't run.
+
+#include "Probe.hpp"
+#include "TestUtil.hpp"
+
+#include <ve/anim/Animation.hpp>
+#include <ve/core/Time.hpp>
+#include <ve/assets/AssetManager.hpp>
+#include <ve/core/Engine.hpp>
+#include <ve/assets/TextureCook.hpp>
+#include <ve/assets/Model.hpp>
+#include <ve/render/Dlss.hpp>
+#include <ve/assets/ModelCook.hpp>
+#include <ve/render/Impostor.hpp>
+#include <ve/world/LodModel.hpp>
+#include <ve/render/Texture.hpp>
+#include <ve/render/RayTracing.hpp>
+#include <ve/render/passes/BuiltinPasses.hpp>
+#include <ve/scene/Scene.hpp>
+
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/packing.hpp>
+
+#include <cmath>
+#include <filesystem>
+#include <optional>
+
+namespace {
+
+using namespace tb;
+
+/// The Velocity texture (RG16F UV motion; > 10 = "not moving"), after VelocityPass.
+TextureProbe& velocityProbe()
+{
+    return probe("Testbed velocity probe", ve::RenderStage::AfterOpaque, -999,
+                 [](ve::Renderer& r, ve::RenderGraph& g) {
+                     const auto* v = g.findPass<ve::VelocityPass>();
+                     const bool active = v && v->enabled && (r.temporalAAActive() || r.activeUpscaler() == ve::Renderer::ActiveUpscaler::Dlss);
+                     return active ? v->velocity() : ve::kNoTexture;
+                 },
+                 4);
+}
+
+/// SceneColor (RGBA16F, lit, before post-processing), after the opaque scene.
+TextureProbe& colorProbe()
+{
+    return probe("Testbed colour probe", ve::RenderStage::AfterOpaque, 1000,
+                 [](ve::Renderer& r, ve::RenderGraph&) { return r.sceneColor(); }, 8);
+}
+
+glm::vec4 rgba16f(const TextureProbe& p, uint32_t x, uint32_t y)
+{
+    const auto* px = static_cast<const uint16_t*>(p.data()) + (size_t(y) * p.width() + x) * 4;
+    return {glm::unpackHalf1x16(px[0]), glm::unpackHalf1x16(px[1]), glm::unpackHalf1x16(px[2]), glm::unpackHalf1x16(px[3])};
+}
+
+class SkinnedMotionVectors : public Test {
+    ve::Animator* m_anim = nullptr;
+    TextureProbe* m_probe = nullptr;
+    bool m_taaBefore = false;
+    int m_phase = 0;
+    int m_frozenMoving = 0;
+
+    /// Pixels whose motion is a real value (not the "not moving" clear) above 1e-4 UV.
+    int movingPixels(float* maxMotion) const
+    {
+        const auto* px = static_cast<const uint16_t*>(m_probe->data());
+        int n = 0;
+        for (size_t i = 0, count = size_t(m_probe->width()) * m_probe->height(); i < count; ++i) {
+            const glm::vec2 v(glm::unpackHalf1x16(px[i * 2]), glm::unpackHalf1x16(px[i * 2 + 1]));
+            if (std::abs(v.x) > 10.0f) continue; // cleared: not drawn by the velocity pass
+            const float m = glm::length(v);
+            if (m > 1e-4f) ++n;
+            if (maxMotion) *maxMotion = std::max(*maxMotion, m);
+        }
+        return n;
+    }
+    void setup(Context& ctx) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        m_taaBefore = r.settings().temporalAA;
+        r.settings().temporalAA = true; // motion vectors only exist with TAA / DLSS
+        m_probe = &velocityProbe();
+        auto model = ve::GameObject::assets().loadModel("models/villager.gltf");
+        ve::GameObject& v = ctx.root().scene().instantiate(*model, &ctx.root());
+        m_anim = v.getComponent<ve::Animator>();
+        m_anim->play("Walk", 0.0f);
+        m_anim->speed = 0.0f; // frozen first
+        ctx.lookAt({0.0f, 0.7f, 2.4f}, {0.0f, 0.6f, 0.0f}); // legs fill the view
+    }
+    ~SkinnedMotionVectors() override { ve::GameObject::renderer().settings().temporalAA = m_taaBefore; }
+    void update(Context& ctx, float) override
+    {
+        switch (m_phase) {
+        case 0: // frozen pose: skinned, but nothing deforms
+            if (ctx.frame() < 5) return;
+            m_probe->arm();
+            m_phase = 1;
+            return;
+        case 1:
+            if (!m_probe->ready()) return;
+            m_frozenMoving = movingPixels(nullptr);
+            m_anim->speed = 1.0f; // now it walks (in place: its world matrix never changes)
+            m_phase = 2;
+            return;
+        case 2:
+            if (ctx.frame() < 15) return;
+            m_probe->arm();
+            m_phase = 3;
+            return;
+        default: {
+            if (!m_probe->ready()) return;
+            float maxMotion = 0.0f;
+            const int walking = movingPixels(&maxMotion);
+            ctx.check("frozen pose: no motion", m_frozenMoving < 20, std::to_string(m_frozenMoving) + " pixels move");
+            ctx.check("walking in place: the limbs have motion vectors", walking > 200,
+                      std::to_string(walking) + " pixels move, max " + fmt(maxMotion) + " UV/frame");
+            ctx.pass();
+        }
+        }
+    }
+};
+TB_TEST(SkinnedMotionVectors, "render.skinned_motion_vectors", "A villager walking in place gets motion vectors from its skinning");
+
+class WindSway : public Test {
+    TextureProbe* m_probe = nullptr;
+    glm::vec4 m_windBefore{0.0f};
+    int m_phase = 0;
+    std::optional<float> m_stillTop, m_stillMid;
+    uint32_t m_topRow = 0; ///< first image row the still pole reaches
+
+    /// Mean column of the pole's pixels (bright against the black sky) in rows [y0, y1).
+    std::optional<float> poleColumn(uint32_t y0, uint32_t y1) const
+    {
+        double sum = 0.0;
+        int n = 0;
+        for (uint32_t y = y0; y < y1 && y < m_probe->height(); ++y)
+            for (uint32_t x = 0; x < m_probe->width(); ++x) {
+                const glm::vec4 c = rgba16f(*m_probe, x, y);
+                if (c.r + c.g + c.b > 0.3f) {
+                    sum += x;
+                    ++n;
+                }
+            }
+        if (n < 3) return std::nullopt;
+        return float(sum / n);
+    }
+    void setup(Context& ctx) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        m_windBefore = r.globalParam(0);
+        r.setGlobalParam(0, glm::vec4(0.0f)); // calm first
+        m_probe = &colorProbe();
+        // A 10 m pole with its origin at its foot (the wind bends by height
+        // above it), in 1 m segments so the bend has vertices to follow.
+        ve::MeshData data;
+        for (int i = 0; i < 10; ++i) {
+            ve::MeshData seg = ve::primitives::cube({0.5f, 1.0f, 0.5f});
+            for (ve::Vertex& v : seg.vertices) v.position.y += 0.5f + float(i);
+            data.append(seg);
+        }
+        auto mat = r.createStandardMaterial();
+        mat->setBaseColor({0.9f, 0.9f, 0.9f, 1.0f}).setEmissive(glm::vec3(1.0f), 2.0f);
+        mat->setWind(0.05f, 0.0f, 10.0f); // 0.5 m at the top in 10 m/s
+        ve::GameObject& pole = ctx.spawn("Pole");
+        pole.addComponent<ve::MeshRenderer>(ve::Mesh::create(r, data), mat);
+        // Looking along -Z at the pole: above the horizon the sky is black (no effects).
+        ctx.lookAt({0.0f, 5.0f, 14.0f}, {0.0f, 5.0f, 0.0f});
+    }
+    ~WindSway() override { ve::GameObject::renderer().setGlobalParam(0, m_windBefore); }
+    void update(Context& ctx, float) override
+    {
+        const uint32_t h = m_probe->height();
+        switch (m_phase) {
+        case 0:
+            if (ctx.frame() < 8) return; // (pipelines and the mesh upload settle)
+            m_probe->arm();
+            m_phase = 1;
+            return;
+        case 1:
+            if (!m_probe->ready()) return;
+            for (m_topRow = 0; m_topRow < h / 2 && !poleColumn(m_topRow, m_topRow + 1); ++m_topRow) {}
+            m_stillTop = poleColumn(m_topRow + 3, m_topRow + 15); // near the top
+            m_stillMid = poleColumn(h / 2 - 4, h / 2 + 4); // half way up (the horizon row)
+            ve::GameObject::renderer().setGlobalParam(0, glm::vec4(1.0f, 0.0f, 10.0f, 0.0f)); // 10 m/s towards +X
+            m_phase = 2;
+            return;
+        case 2:
+            if (ctx.frame() < 20) return;
+            m_probe->arm();
+            ctx.screenshot("windy");
+            m_phase = 3;
+            return;
+        default: {
+            if (!m_probe->ready()) return;
+            const auto top = poleColumn(m_topRow + 3, m_topRow + 15), mid = poleColumn(h / 2 - 4, h / 2 + 4);
+            const bool seen = m_stillTop && m_stillMid && top && mid;
+            ctx.check("pole visible", seen, std::string("still top ") + (m_stillTop ? "y" : "n") + ", mid " + (m_stillMid ? "y" : "n") +
+                                               ", windy top " + (top ? "y" : "n") + ", mid " + (mid ? "y" : "n") + ", top row " +
+                                               std::to_string(m_topRow));
+            if (seen) {
+                const float topShift = *top - *m_stillTop, midShift = *mid - *m_stillMid;
+                ctx.check("the top leans downwind (+X: right)", topShift > 3.0f, "top moved " + fmt(topShift) + " px");
+                ctx.check("lower down it bends less", midShift < topShift * 0.5f, "half way up moved " + fmt(midShift) + " px");
+            }
+            ctx.pass();
+        }
+        }
+    }
+};
+TB_TEST(WindSway, "render.wind_sway", "A pole with a wind material bends downwind at the top, less lower down");
+
+template <bool Static>
+class WindMotionVectors : public Test {
+    TextureProbe* m_probe = nullptr;
+    glm::vec4 m_windBefore{0.0f};
+    bool m_taaBefore = false;
+    float m_time = 0.0f, m_dt = 0.0f; ///< game time and step of the probed frame
+    float m_fov = 65.0f;
+    bool m_armed = false;
+    static constexpr float kSway = 0.05f, kWind = 50.0f, kDistance = 14.0f;
+
+    /// The top's x offset at time t: ve_wind.glsl for this pole (origin at
+    /// (0,0,0): phase 0; no gusts or flutter; at its reference height: bend 1).
+    static float topOffset(float t) { return kSway * kWind * (0.75f + 0.25f * std::sin(t * 1.3f)); }
+
+    void setup(Context& ctx) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        m_windBefore = r.globalParam(0);
+        m_taaBefore = r.settings().temporalAA;
+        r.settings().temporalAA = true; // motion vectors only exist with TAA / DLSS
+        r.setGlobalParam(0, glm::vec4(1.0f, 0.0f, kWind, 0.0f)); // a gale towards +X: big, visible sway
+        m_probe = &velocityProbe();
+        ve::MeshData data;
+        for (int i = 0; i < 10; ++i) {
+            ve::MeshData seg = ve::primitives::cube({0.5f, 1.0f, 0.5f});
+            for (ve::Vertex& v : seg.vertices) v.position.y += 0.5f + float(i);
+            data.append(seg);
+        }
+        auto mat = r.createStandardMaterial();
+        mat->setBaseColor({0.9f, 0.9f, 0.9f, 1.0f});
+        mat->setWind(kSway, 0.0f, 10.0f);
+        ve::GameObject& pole = ctx.spawn("Pole");
+        pole.addComponent<ve::MeshRenderer>(ve::Mesh::create(r, data), mat);
+        if (Static) pole.setStatic(true); // batched into GPU instances, like foliage
+        ctx.root().scene().forEach<ve::Camera>([&](ve::Camera& c) { m_fov = c.fovDegrees; });
+        ctx.lookAt({0.0f, 5.0f, kDistance}, {0.0f, 5.0f, 0.0f});
+    }
+    ~WindMotionVectors() override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        r.setGlobalParam(0, m_windBefore);
+        r.settings().temporalAA = m_taaBefore;
+    }
+    void update(Context& ctx, float) override
+    {
+        if (!m_armed) {
+            if (ctx.frame() < 10) return;
+            m_probe->arm();
+            m_time = ve::GameObject::time().time;
+            m_dt = ve::GameObject::time().deltaTime;
+            m_armed = true;
+            return;
+        }
+        if (!m_probe->ready()) return;
+        const uint32_t w = m_probe->width(), h = m_probe->height();
+        const auto* px = static_cast<const uint16_t*>(m_probe->data());
+        auto at = [&](uint32_t x, uint32_t y) {
+            return glm::vec2(glm::unpackHalf1x16(px[(size_t(y) * w + x) * 2]), glm::unpackHalf1x16(px[(size_t(y) * w + x) * 2 + 1]));
+        };
+        // Mean motion of the pole's pixels in a band of rows (drawn: not the > 10 "not moving" clear).
+        auto band = [&](uint32_t y0, uint32_t y1, int* count) {
+            glm::vec2 sum(0.0f);
+            int n = 0;
+            for (uint32_t y = y0; y < y1 && y < h; ++y)
+                for (uint32_t x = 0; x < w; ++x)
+                    if (const glm::vec2 v = at(x, y); std::abs(v.x) < 10.0f) {
+                        sum += v;
+                        ++n;
+                    }
+            if (count) *count = n;
+            return n ? sum / float(n) : sum;
+        };
+        uint32_t top = 0;
+        int n = 0;
+        for (; top < h; ++top) {
+            band(top, top + 1, &n);
+            if (n > 0) break;
+        }
+        int topCount = 0, baseCount = 0;
+        const glm::vec2 measured = band(top + 2, top + 5, &topCount);
+        // 0.5-1.5 m up the pole (bend ~(h/10)^2: about 1 % of the top's), rows from the projection.
+        const float halfHeight = kDistance * std::tan(glm::radians(m_fov) * 0.5f); // metres from centre to edge at the pole
+        const auto rowAt = [&](float y) { return uint32_t(float(h) * (0.5f + 0.5f * (5.0f - y) / halfHeight)); };
+        const glm::vec2 base = band(rowAt(1.5f), rowAt(0.5f), &baseCount);
+        ctx.check("the swaying pole is in the motion vectors", topCount > 3 && baseCount > 3,
+                  std::to_string(topCount) + " top pixels, " + std::to_string(baseCount) + " low ones");
+        // Expected: last frame's top minus this frame's, projected (UV, unjittered).
+        const float aspect = float(w) / float(h);
+        const float uvPerMetre = 0.5f / (halfHeight * aspect);
+        const float expected = (topOffset(m_time - m_dt) - topOffset(m_time)) * uvPerMetre;
+        ctx.check("the top's motion matches the sway between frames", std::abs(measured.x - expected) < 0.1f * std::abs(expected) + 2e-5f,
+                  "measured " + fmt(measured.x * float(w), 3) + " px, expected " + fmt(expected * float(w), 3) + " px (t " + fmt(m_time) + ")");
+        ctx.check("low down it barely moves", std::abs(base.x) < 0.05f * std::abs(expected) + 2e-5f,
+                  fmt(base.x * float(w), 4) + " px (top " + fmt(measured.x * float(w), 3) + " px)");
+        ctx.pass();
+    }
+};
+using WindMotionVectorsItem = WindMotionVectors<false>;
+using WindMotionVectorsInstanced = WindMotionVectors<true>;
+TB_TEST(WindMotionVectorsItem, "render.wind_motion_vectors", "A swaying pole's motion vectors match its sway between frames (top), near zero low down");
+TB_TEST(WindMotionVectorsInstanced, "render.wind_motion_vectors_instanced", "The same with the pole static: batched into GPU instances, the path foliage takes");
+
+/// Light through translucent leaves' shadows: three pale leaf cards high
+/// above the ground (opaque cutout; translucency 0.5; two translucency-0.5
+/// cards stacked). The ground in each shadow is compared with the open ground
+/// beside it: the share of the sun that gets through.
+class LeafShadowTransmission : public Test {
+    TextureProbe* m_probe = nullptr;
+    bool m_translucencyBefore = true;
+    float m_fov = 65.0f;
+    int m_phase = 0;
+    float m_on[2] = {0.0f, 0.0f}; ///< single, stacked: share of the sun with translucency on
+    static constexpr float kHeight = 4.0f;
+    static constexpr glm::vec3 kEye{0.0f, 20.0f, 6.0f};
+    static constexpr float kCardX[3] = {-5.0f, 0.0f, 5.0f}; ///< opaque, translucent, two translucent
+    static constexpr float kCardZ = 4.0f;
+    static constexpr glm::vec3 kAlbedo{0.8f, 0.95f, 0.6f}; ///< pale: a lot gets through
+    static constexpr float kAmount = 0.5f;
+    /// Expected share per leaf: luminance(albedo x white) x amount (ve.glsl).
+    static float expected() { return kAmount * glm::dot(kAlbedo, glm::vec3(0.2126f, 0.7152f, 0.0722f)); }
+
+    /// Where the sun ((-0.4, -0.8, -0.45), main.cpp) puts the shadow of a point `h` up at (x, z).
+    static glm::vec3 shadowOf(float x, float z, float h) { return {x - h * 0.5f, 0.0f, z - h * 0.5625f}; }
+
+    /// Mean luminance of SceneColor in a 7x7 window around world point `p`.
+    float lumaAt(const glm::vec3& p) const
+    {
+        const float w = float(m_probe->width()), h = float(m_probe->height());
+        const glm::mat4 view = glm::lookAt(kEye, glm::vec3(0.0f), glm::vec3(0, 1, 0));
+        const glm::vec4 clip = glm::perspective(glm::radians(m_fov), w / h, 0.1f, 100.0f) * view * glm::vec4(p, 1.0f);
+        const int cx = int((clip.x / clip.w * 0.5f + 0.5f) * w), cy = int((0.5f - 0.5f * clip.y / clip.w) * h);
+        double sum = 0.0;
+        int n = 0;
+        for (int y = cy - 3; y <= cy + 3; ++y)
+            for (int x = cx - 3; x <= cx + 3; ++x)
+                if (x >= 0 && y >= 0 && x < int(w) && y < int(h)) {
+                    const glm::vec4 c = rgba16f(*m_probe, uint32_t(x), uint32_t(y));
+                    sum += 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+                    ++n;
+                }
+        return n ? float(sum / n) : 0.0f;
+    }
+    /// {single, stacked} share of the sun reaching the ground under the
+    /// translucent cards, from the opaque card's shadow (0) and open ground (1).
+    std::pair<float, float> measure(Context& ctx, const std::string& label) const
+    {
+        const float open = lumaAt(shadowOf(1.0f, kCardZ, kHeight)); // between the shadows
+        float shade[3];
+        for (int i = 0; i < 3; ++i) shade[i] = lumaAt(shadowOf(kCardX[i], kCardZ, kHeight));
+        const float span = std::max(open - shade[0], 1e-4f);
+        const float single = (shade[1] - shade[0]) / span, stacked = (shade[2] - shade[0]) / span;
+        ctx.check(label + ": the opaque card's shadow is dark", shade[0] < open * 0.6f,
+                  "open " + fmt(open, 3) + ", opaque card's shadow " + fmt(shade[0], 3));
+        return {single, stacked};
+    }
+    void setup(Context& ctx) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        m_translucencyBefore = r.settings().translucency;
+        r.settings().translucency = true;
+        m_probe = &colorProbe();
+        auto leaf = [&](float amount) {
+            auto mat = r.createStandardMaterial(ve::StandardMaterial::Mode::Cutout);
+            mat->setBaseColor(glm::vec4(kAlbedo, 1.0f)).setAlphaCutoff(0.5f);
+            if (amount > 0.0f) mat->setTranslucency(amount);
+            return mat;
+        };
+        auto card = ve::Mesh::create(r, ve::primitives::plane(1.6f, 1.6f));
+        auto place = [&](const char* name, float x, float h, std::shared_ptr<ve::Material> mat) {
+            ve::GameObject& o = ctx.spawn(name);
+            o.addComponent<ve::MeshRenderer>(card, std::move(mat));
+            o.transform().setPosition({x, h, kCardZ});
+        };
+        place("Opaque leaf", kCardX[0], kHeight, leaf(0.0f));
+        auto translucent = leaf(kAmount);
+        place("Translucent leaf", kCardX[1], kHeight, translucent);
+        place("Stacked leaf low", kCardX[2], kHeight, translucent);
+        place("Stacked leaf high", kCardX[2], kHeight + 0.3f, translucent);
+        ctx.root().scene().forEach<ve::Camera>([&](ve::Camera& c) { m_fov = c.fovDegrees; });
+        ctx.lookAt(kEye, glm::vec3(0.0f));
+    }
+    ~LeafShadowTransmission() override { ve::GameObject::renderer().settings().translucency = m_translucencyBefore; }
+    void update(Context& ctx, float) override
+    {
+        switch (m_phase) {
+        case 0:
+            if (ctx.frame() < 10) return;
+            m_probe->arm();
+            ctx.screenshot("translucent");
+            m_phase = 1;
+            return;
+        case 1: {
+            if (!m_probe->ready()) return;
+            const auto [single, stacked] = measure(ctx, "translucency on");
+            m_on[0] = single;
+            m_on[1] = stacked;
+            const float e = expected();
+            ctx.check("a translucent leaf lets its share of the sun through its shadow", std::abs(single - e) < 0.1f,
+                      fmt(single * 100.0f) + " %, expected " + fmt(e * 100.0f) + " %");
+            ctx.check("two stacked let less through, about its square", stacked > e * e * 0.5f && stacked < single * 0.8f,
+                      fmt(stacked * 100.0f) + " %, expected about " + fmt(e * e * 100.0f) + " %");
+            ve::GameObject::renderer().settings().translucency = false; // the quality option: solid shadows again
+            m_phase = 2;
+            return;
+        }
+        case 2:
+            if (ctx.frame() < 20) return;
+            m_probe->arm();
+            ctx.screenshot("translucency_off");
+            m_phase = 3;
+            return;
+        default: {
+            if (!m_probe->ready()) return;
+            const auto [single, stacked] = measure(ctx, "translucency off");
+            ctx.check("with RendererSettings::translucency off the shadows are solid", single < 0.05f && stacked < 0.05f,
+                      "single " + fmt(single * 100.0f) + " %, stacked " + fmt(stacked * 100.0f) + " %");
+            ctx.pass();
+        }
+        }
+    }
+};
+TB_TEST(LeafShadowTransmission, "render.leaf_shadow_transmission",
+        "Translucent leaves let part of the sun through their shadows (luminance(albedo) x amount; less for two layers)");
+
+/// Coverage-preserving mips: an alpha-tested image (random 2x2-texel specks,
+/// 30 % opaque, like twigs and needles) keeps 30 % of its texels above the
+/// 0.5 cutoff in every mip (CPU check), and drawn far away, a card with it
+/// stays about 30 % covered, where the plainly averaged one thins out.
+class AlphaCoverageMips : public Test {
+    static constexpr uint32_t kSize = 512;
+    static constexpr float kDistance = 70.0f, kCard = 6.0f;
+    TextureProbe* m_probe = nullptr;
+    float m_fov = 65.0f;
+    bool m_armed = false;
+
+    /// 512x512 red specks: 2x2-texel blocks, 30 % opaque at random.
+    static std::vector<uint8_t> specks()
+    {
+        std::vector<uint8_t> px(size_t(kSize) * kSize * 4);
+        for (uint32_t y = 0; y < kSize; ++y)
+            for (uint32_t x = 0; x < kSize; ++x) {
+                uint32_t h = (x / 2) * 73856093u ^ (y / 2) * 19349663u;
+                h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15;
+                uint8_t* p = &px[(size_t(y) * kSize + x) * 4];
+                p[0] = 255; p[1] = 40; p[2] = 40;
+                p[3] = (h % 1000u) < 300u ? 255 : 0;
+            }
+        return px;
+    }
+    /// Share of the card's screen square (centred at x = `centreX` metres) that is drawn (red).
+    float covered(float centreX) const
+    {
+        const float w = float(m_probe->width()), h = float(m_probe->height());
+        const float halfHeight = kDistance * std::tan(glm::radians(m_fov) * 0.5f);
+        const float pxPerMetre = 0.5f * h / halfHeight;
+        const int cx = int(w * 0.5f + centreX * pxPerMetre), cy = int(h * 0.5f);
+        const int r = int(kCard * 0.5f * pxPerMetre) - 2; // inside the edges
+        int n = 0, red = 0;
+        for (int y = cy - r; y <= cy + r; ++y)
+            for (int x = cx - r; x <= cx + r; ++x) {
+                const glm::vec4 c = rgba16f(*m_probe, uint32_t(x), uint32_t(y));
+                red += c.r > 1.0f && c.r > 2.0f * c.g;
+                ++n;
+            }
+        return n ? float(red) / float(n) : 0.0f;
+    }
+    void setup(Context& ctx) override
+    {
+        const std::vector<uint8_t> px = specks();
+        // CPU: the chain the cooker and the loader build.
+        const float cutoff = ve::detectAlphaCutoff(px.data(), kSize, kSize);
+        ctx.check("cut-out alpha is detected (cutoff 0.5)", cutoff == 0.5f, fmt(cutoff));
+        ctx.check("an opaque image isn't", [] {
+            std::vector<uint8_t> opaque(64 * 64 * 4, 255);
+            return ve::detectAlphaCutoff(opaque.data(), 64, 64) == 0.0f;
+        }());
+        const float base = ve::alphaCoverage(px.data(), kSize, kSize, 0.5f);
+        std::vector<uint8_t> kept, plain;
+        std::vector<VkDeviceSize> keptOffsets, plainOffsets;
+        ve::buildRgbaMipChain(px.data(), kSize, kSize, ve::TextureType::Color, 0.5f, kept, keptOffsets);
+        ve::buildRgbaMipChain(px.data(), kSize, kSize, ve::TextureType::Color, 0.0f, plain, plainOffsets);
+        std::string keptList, plainList;
+        float worstKept = 0.0f, plainAt5 = 1.0f;
+        for (uint32_t level = 1; level <= 6; ++level) {
+            const uint32_t size = kSize >> level;
+            const float k = ve::alphaCoverage(kept.data() + keptOffsets[level], size, size, 0.5f);
+            const float p = ve::alphaCoverage(plain.data() + plainOffsets[level], size, size, 0.5f);
+            worstKept = std::max(worstKept, std::abs(k - base));
+            if (level == 5) plainAt5 = p;
+            keptList += fmt(k * 100.0f, 0) + " ";
+            plainList += fmt(p * 100.0f, 0) + " ";
+        }
+        // (Coverage moves in steps here: a 2x2 average of specks is 0, 1/4, 1/2...,
+        // so the scale lands on the nearest step, a few % off.)
+        ctx.check("every mip keeps mip 0's coverage", worstKept < 0.06f,
+                  "mip 0 " + fmt(base * 100.0f) + " %, mips 1-6: " + keptList + "%");
+        ctx.check("(plain averaging loses it)", plainAt5 < base * 0.5f, "mips 1-6: " + plainList + "%");
+
+        // GPU: two cards far away, the same image with and without.
+        ve::Renderer& r = ve::GameObject::renderer();
+        const std::filesystem::path file = std::filesystem::temp_directory_path() / "ve_testbed_specks.png";
+        ve::savePng(file, ve::ImagePixels{int(kSize), int(kSize), px});
+        // The cooker (BC7) keeps it too.
+        {
+            const std::filesystem::path cooked = std::filesystem::temp_directory_path() / "ve_testbed_specks.ktx2";
+            const ve::TextureCookResult cook = ve::cookTexture(file, ve::TextureSettings{}, cooked);
+            ve::Ktx2Texture ktx;
+            std::vector<uint8_t> level4;
+            uint32_t w4 = 0, h4 = 0;
+            const bool read = cook.ok && ve::readKtx2(cooked, ktx) && ve::decodeCookedTexture(ktx, 4, w4, h4, level4);
+            const float c4 = read ? ve::alphaCoverage(level4.data(), w4, h4, 0.5f) : 0.0f;
+            ctx.check("the cooked texture's mip 4 keeps it too", read && std::abs(c4 - base) < 0.06f,
+                      read ? fmt(c4 * 100.0f) + " %" : "cook failed: " + cook.error);
+            std::filesystem::remove(cooked);
+        }
+        auto card = ve::Mesh::create(r, ve::primitives::plane(kCard, kCard));
+        auto place = [&](const char* name, float x, float alphaCutoff) {
+            auto mat = r.createStandardMaterial(ve::StandardMaterial::Mode::Cutout);
+            mat->setBaseColor({1.0f, 1.0f, 1.0f, 1.0f}).setAlphaCutoff(0.5f).setEmissive(glm::vec3(1.0f), 4.0f);
+            mat->setAlbedoTexture(ve::loadTextureFile(r, file, true, true, ve::SamplerType::LinearRepeat, alphaCutoff));
+            mat->setEmissiveTexture(mat->texture(0));
+            ve::GameObject& o = ctx.spawn(name);
+            o.addComponent<ve::MeshRenderer>(card, mat);
+            o.transform().setPosition({x, 30.0f, -kDistance});
+            o.transform().setRotation(glm::angleAxis(glm::radians(90.0f), glm::vec3(1, 0, 0))); // facing +Z (the camera)
+        };
+        place("Specks kept", -kCard, -1.0f); // auto: detected
+        place("Specks plain", kCard, 0.0f);
+        m_probe = &colorProbe();
+        ctx.root().scene().forEach<ve::Camera>([&](ve::Camera& c) { m_fov = c.fovDegrees; });
+        ctx.lookAt({0.0f, 30.0f, 0.0f}, {0.0f, 30.0f, -kDistance});
+    }
+    void update(Context& ctx, float) override
+    {
+        if (!m_armed) {
+            if (ctx.frame() < 10) return;
+            m_probe->arm();
+            ctx.screenshot("far_cards");
+            m_armed = true;
+            return;
+        }
+        if (!m_probe->ready()) return;
+        const float kept = covered(-kCard), plain = covered(kCard);
+        // (Bilinear filtering between the texels of a far mip rounds a few
+        // specks away: most of the 30 % stays.)
+        ctx.check("far away, the card keeps most of its 30 % coverage", kept > 0.17f && kept < 0.42f, fmt(kept * 100.0f) + " %");
+        ctx.check("(the plainly averaged one thins out)", plain < kept * 0.5f, fmt(plain * 100.0f) + " %");
+        ctx.pass();
+    }
+};
+TB_TEST(AlphaCoverageMips, "render.alpha_coverage_mips", "Alpha-tested textures keep their coverage in every mip, so far leaves don't thin out");
+
+/// What an impostor keeps of its material. The atlas: a leaf card with a
+/// tilted normal map, roughness 0.3 and translucency 0.6 bakes its tilt,
+/// roughness and translucency into the normal atlas (seen from straight above:
+/// the middle frame of 3 x 3), with nothing in the empty texels. On screen: a
+/// card lit from behind by the sun, drawn as a mesh and as its impostor, is
+/// about as bright both ways (the light coming through it), brighter than an
+/// impostor of the same card without translucency; with
+/// RendererSettings::translucency off both impostors look the same. Shadows:
+/// the same cards lying flat overhead, as impostors: the translucent one's
+/// shadow lets its share of the sun through (as a leaf mesh's does), the
+/// opaque one's doesn't. A cooked copy (BC7 atlases, loaded as a game does)
+/// looks like the one baked at load.
+class ImpostorMaterial : public Test {
+    TextureProbe* m_probe = nullptr;
+    bool m_translucencyBefore = true;
+    float m_fov = 65.0f;
+    int m_phase = 0;
+    float m_on[3] = {}; ///< mesh, impostor, opaque impostor (translucency on)
+    std::shared_ptr<ve::Impostor> m_leafImpostor, m_opaqueImpostor;
+    std::shared_ptr<ve::Impostor> m_flat[2]; ///< the flat cards overhead: translucent, opaque
+    std::shared_ptr<ve::Impostor> m_cooked;  ///< the translucent impostor through cooking
+    static constexpr glm::vec3 kEye{0.0f, 1.5f, -6.0f};
+    static constexpr float kX[3] = {-2.2f, 0.0f, 2.2f}; ///< mesh, impostor, opaque impostor
+    static constexpr glm::vec3 kCookedAt{0.0f, 3.4f, 0.0f}; ///< the cooked impostor: above the baked one
+    static constexpr glm::vec3 kAlbedo{0.45f, 0.7f, 0.25f};
+    static constexpr glm::vec3 kTint{1.0f, 1.0f, 0.7f};
+    static constexpr float kFlatX[2] = {5.0f, -5.0f}; ///< flat cards overhead: translucent, opaque impostor
+    static constexpr float kFlatY = 3.0f, kFlatZ = 6.0f;
+    /// Where the sun ((-0.4, -0.8, -0.45), main.cpp) puts the shadow of a point `h` up at (x, z).
+    static glm::vec3 shadowOf(float x, float z, float h) { return {x - h * 0.5f, 0.0f, z - h * 0.5625f}; }
+    /// The share of the sun reaching the ground under the translucent flat
+    /// impostor, from the opaque one's shadow and open ground beside each.
+    float shadowShare() const
+    {
+        const glm::vec3 t = shadowOf(kFlatX[0], kFlatZ, kFlatY), o = shadowOf(kFlatX[1], kFlatZ, kFlatY);
+        const float open = 0.5f * (lumaAt(t + glm::vec3(2.2f, 0, 0)) + lumaAt(o + glm::vec3(-2.2f, 0, 0)));
+        const float shadeO = lumaAt(o);
+        return (lumaAt(t) - shadeO) / std::max(open - shadeO, 1e-4f);
+    }
+    /// The expected share: luminance(albedo x colour) x amount (veStandardShadowTransmission).
+    static float expectedShare() { return 0.6f * glm::dot(kAlbedo * kTint, glm::vec3(0.2126f, 0.7152f, 0.0722f)); }
+
+    /// Mean luminance of SceneColor in a 9x9 window around world point `p`.
+    float lumaAt(const glm::vec3& p) const
+    {
+        const float w = float(m_probe->width()), h = float(m_probe->height());
+        const glm::mat4 view = glm::lookAt(kEye, glm::vec3(0.0f, 1.5f, 0.0f), glm::vec3(0, 1, 0));
+        const glm::vec4 clip = glm::perspective(glm::radians(m_fov), w / h, 0.1f, 100.0f) * view * glm::vec4(p, 1.0f);
+        const int cx = int((clip.x / clip.w * 0.5f + 0.5f) * w), cy = int((0.5f - 0.5f * clip.y / clip.w) * h);
+        double sum = 0.0;
+        int n = 0;
+        for (int y = cy - 4; y <= cy + 4; ++y)
+            for (int x = cx - 4; x <= cx + 4; ++x)
+                if (x >= 0 && y >= 0 && x < int(w) && y < int(h)) {
+                    const glm::vec4 c = rgba16f(*m_probe, uint32_t(x), uint32_t(y));
+                    sum += 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+                    ++n;
+                }
+        return n ? float(sum / n) : 0.0f;
+    }
+
+    void checkAtlas(Context& ctx, ve::Renderer& r, const ve::Impostor& imp, bool normalMap, const std::string& what)
+    {
+        const ve::Impostor::Pixels px = imp.readPixels(r);
+        const uint32_t res = px.size / 3, mid = res + res / 2; // the middle frame's centre: seen from straight above
+        auto texel = [&](const std::vector<uint8_t>& atlas, uint32_t x, uint32_t y) {
+            const uint8_t* t = &atlas[(size_t(y) * px.size + x) * 4];
+            return glm::vec4(t[0], t[1], t[2], t[3]) / 255.0f;
+        };
+        const glm::vec4 n = texel(px.normal, mid, mid), a = texel(px.albedo, mid, mid);
+        const glm::vec2 xy = glm::vec2(n) * 2.0f - 1.0f;
+        if (normalMap) {
+            // The map tilts the normal 30 degrees towards the tangent (+x): sin 30 = 0.5 along the frame's x.
+            ctx.check(what + ": the normal map's tilt is baked", std::abs(std::abs(xy.x) - 0.5f) < 0.08f && std::abs(xy.y) < 0.08f,
+                      "x " + fmt(xy.x, 2) + ", y " + fmt(xy.y, 2));
+        } else {
+            ctx.check(what + ": a flat card bakes straight up", glm::length(xy) < 0.06f, "x " + fmt(xy.x, 2) + ", y " + fmt(xy.y, 2));
+        }
+        ctx.check(what + ": covered", a.a > 0.99f, fmt(a.a, 2));
+        ctx.check(what + ": roughness 0.3 baked", std::abs(n.b - 0.3f) < 0.02f, fmt(n.b, 3));
+        const float t = imp.framing().translucencyColor == kTint ? 0.6f : 0.0f;
+        ctx.check(what + ": translucency baked", std::abs(n.a - t) < 0.02f, fmt(n.a, 3) + ", expected " + fmt(t, 1));
+        const glm::vec4 empty = texel(px.normal, res + 1, res + 1);
+        ctx.check(what + ": empty texels hold nothing (0.5, 0.5, 0, 0)",
+                  std::abs(empty.r - 0.5f) < 0.01f && std::abs(empty.g - 0.5f) < 0.01f && empty.b == 0.0f && empty.a == 0.0f,
+                  fmt(empty.r, 2) + " " + fmt(empty.g, 2) + " " + fmt(empty.b, 2) + " " + fmt(empty.a, 2));
+    }
+
+    void setup(Context& ctx) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        m_translucencyBefore = r.settings().translucency;
+        r.settings().translucency = true;
+        m_probe = &colorProbe();
+        // A normal map tilting every normal 30 degrees towards +u (the tangent).
+        const uint8_t texel[4] = {191, 128, 238, 255};
+        std::vector<uint8_t> pixels;
+        for (int i = 0; i < 16; ++i) pixels.insert(pixels.end(), texel, texel + 4);
+        auto tilt = ve::Texture::create2D(r, 4, 4, VK_FORMAT_R8G8B8A8_UNORM, pixels.data(), pixels.size(), true,
+                                          ve::SamplerType::LinearRepeat, "tilted normal");
+        auto leaf = [&](float amount, std::shared_ptr<ve::Texture> normal) {
+            auto mat = r.createStandardMaterial(ve::StandardMaterial::Mode::Cutout);
+            mat->setBaseColor(glm::vec4(kAlbedo, 1.0f)).setRoughness(0.3f).setAlphaCutoff(0.5f);
+            if (amount > 0.0f) mat->setTranslucency(amount, kTint);
+            if (normal) mat->setNormalTexture(std::move(normal));
+            return mat;
+        };
+        auto card = ve::Mesh::create(r, ve::primitives::plane(1.6f, 1.6f));
+        ve::ImpostorSettings is;
+        is.frames = 3;
+        is.frameResolution = 32;
+        // The atlas, with the normal map.
+        auto tilted = ve::Impostor::bake(r, *card, {std::shared_ptr<ve::Material>(leaf(0.6f, tilt))}, is);
+        checkAtlas(ctx, r, *tilted, true, "normal-mapped leaf");
+        ctx.check("the translucency colour is the material's", tilted->framing().translucencyColor == kTint);
+        // On screen: flat cards (so the mesh and its impostor shade alike).
+        auto translucent = leaf(0.6f, nullptr);
+        m_leafImpostor = ve::Impostor::bake(r, *card, {std::shared_ptr<ve::Material>(translucent)}, is);
+        m_opaqueImpostor = ve::Impostor::bake(r, *card, {std::shared_ptr<ve::Material>(leaf(0.0f, nullptr))}, is);
+        checkAtlas(ctx, r, *m_opaqueImpostor, false, "opaque leaf");
+        // Through cooking: block-compressed and rebuilt as a game loads it.
+        {
+            ve::ModelData data;
+            data.lods.emplace_back();
+            ve::ModelImpostorData& d = data.lods.back().impostor;
+            ve::Impostor::Pixels px = m_leafImpostor->readPixels(r);
+            d.albedoFormat = VK_FORMAT_R8G8B8A8_SRGB;
+            d.normalFormat = VK_FORMAT_R8G8B8A8_UNORM;
+            d.size = px.size;
+            d.levelOffsets.assign(px.levelOffsets.begin(), px.levelOffsets.end());
+            d.albedo = std::move(px.albedo);
+            d.normal = std::move(px.normal);
+            const auto& f = m_leafImpostor->framing();
+            d.centre = f.centre;
+            d.radius = f.radius;
+            d.frames = f.frames;
+            d.alphaCutoff = f.alphaCutoff;
+            d.translucencyColor = f.translucencyColor;
+            d.outline = m_leafImpostor->outline();
+            const bool compressed = ve::compressModelImpostors(data) && d.normalFormat == VK_FORMAT_BC7_UNORM_BLOCK;
+            m_cooked = ve::impostorFromCooked(r, d);
+            ctx.check("cooked: compressed and loaded, with its outline (drawn as a strip)",
+                      compressed && m_cooked && m_cooked->framing().translucencyColor == kTint && !m_cooked->outline().empty());
+        }
+        ctx.check("no translucency: white", m_opaqueImpostor->framing().translucencyColor == glm::vec3(1.0f));
+        // Upright, facing the camera (-z); the sun ((-0.4, -0.8, -0.45)) shines on their backs.
+        const glm::quat upright = glm::angleAxis(glm::radians(-90.0f), glm::vec3(1, 0, 0));
+        auto place = [&](const char* name, float x, std::shared_ptr<ve::Mesh> mesh, std::shared_ptr<ve::Material> mat, float y = 1.5f) {
+            ve::GameObject& o = ctx.spawn(name);
+            o.addComponent<ve::MeshRenderer>(std::move(mesh), std::move(mat));
+            o.transform().setPosition({x, y, 0.0f});
+            o.transform().setRotation(upright);
+        };
+        place("Leaf mesh", kX[0], card, translucent);
+        place("Leaf impostor", kX[1], m_leafImpostor->mesh(), m_leafImpostor->material());
+        place("Opaque leaf impostor", kX[2], m_opaqueImpostor->mesh(), m_opaqueImpostor->material());
+        if (m_cooked) place("Cooked leaf impostor", kCookedAt.x, m_cooked->mesh(), m_cooked->material(), kCookedAt.y);
+        // (12 x 12 views: with 3 x 3 all but the middle one look from the horizon, edge-on to a flat card.)
+        is.frames = 12;
+        m_flat[0] = ve::Impostor::bake(r, *card, {std::shared_ptr<ve::Material>(translucent)}, is);
+        m_flat[1] = ve::Impostor::bake(r, *card, {std::shared_ptr<ve::Material>(leaf(0.0f, nullptr))}, is);
+        for (int i = 0; i < 2; ++i) {
+            const auto& imp = m_flat[i];
+            ve::GameObject& o = ctx.spawn(i == 0 ? "Flat leaf impostor" : "Flat opaque impostor");
+            o.addComponent<ve::MeshRenderer>(imp->mesh(), imp->material());
+            o.transform().setPosition({kFlatX[i], kFlatY, kFlatZ});
+        }
+        ctx.root().scene().forEach<ve::Camera>([&](ve::Camera& c) { m_fov = c.fovDegrees; });
+        ctx.lookAt(kEye, glm::vec3(0.0f, 1.5f, 0.0f));
+    }
+    ~ImpostorMaterial() override { ve::GameObject::renderer().settings().translucency = m_translucencyBefore; }
+    void update(Context& ctx, float) override
+    {
+        switch (m_phase) {
+        case 0:
+            if (ctx.frame() < 10) return;
+            m_probe->arm();
+            ctx.screenshot("backlit");
+            m_phase = 1;
+            return;
+        case 1: {
+            if (!m_probe->ready()) return;
+            for (int i = 0; i < 3; ++i) m_on[i] = lumaAt({kX[i], 1.5f, 0.0f});
+            const float cooked = lumaAt(kCookedAt);
+            ctx.check("the cooked copy looks the same", std::abs(cooked - m_on[1]) < 0.05f * m_on[1],
+                      "cooked " + fmt(cooked, 3) + ", baked " + fmt(m_on[1], 3));
+            ctx.check("the backlit impostor is about as bright as its mesh", std::abs(m_on[1] - m_on[0]) < 0.2f * m_on[0],
+                      "mesh " + fmt(m_on[0], 3) + ", impostor " + fmt(m_on[1], 3));
+            ctx.check("light comes through it: brighter than without translucency", m_on[1] > m_on[2] * 1.3f,
+                      "translucent " + fmt(m_on[1], 3) + ", opaque " + fmt(m_on[2], 3));
+            const float share = shadowShare(), e = expectedShare();
+            ctx.check("its shadow lets its share of the sun through", std::abs(share - e) < 0.12f,
+                      fmt(share * 100.0f) + " %, expected " + fmt(e * 100.0f) + " %");
+            ve::GameObject::renderer().settings().translucency = false;
+            m_phase = 2;
+            return;
+        }
+        case 2:
+            if (ctx.frame() < 20) return;
+            m_probe->arm();
+            ctx.screenshot("translucency_off");
+            m_phase = 3;
+            return;
+        default: {
+            if (!m_probe->ready()) return;
+            const float on = lumaAt({kX[1], 1.5f, 0.0f}), off = lumaAt({kX[2], 1.5f, 0.0f});
+            ctx.check("translucency off: both impostors look the same", std::abs(on - off) < 0.05f * off + 1e-3f,
+                      "translucent " + fmt(on, 3) + ", opaque " + fmt(off, 3));
+            const float share = shadowShare();
+            ctx.check("and its shadow is solid", share < 0.05f, fmt(share * 100.0f) + " %");
+            ctx.pass();
+        }
+        }
+    }
+};
+TB_TEST(ImpostorMaterial, "render.impostor_material",
+        "Impostors keep normal maps, roughness and translucency: a backlit leaf card glows like its mesh");
+
+/// Impostor cards drawn as strips fitted to the frames' outlines: a "tree"
+/// (thin trunk, wide flat crown) baked into an impostor, drawn as its strip and
+/// as the full square card (the same atlases without an outline), from ground
+/// level and from above. Both look the same (the strip keeps every pixel the
+/// card shows), and cast the same shadow (its shadow strip faces the sun); with
+/// the alpha test off (every rasterised pixel shows) the strip covers a
+/// fraction of the card's pixels.
+class ImpostorStrip : public Test {
+    TextureProbe* m_probe = nullptr;
+    std::shared_ptr<ve::Impostor> m_strip, m_card;
+    ve::MeshRenderer* m_renderers[2] = {}; ///< strip, card
+    /// background, strip, card, strip / card without the alpha test, strip / card casting shadows
+    std::vector<glm::vec4> m_shots[7];
+    int m_view = 0, m_shot = 0, m_wait = 0;
+    bool m_armed = false, m_skyBefore = true;
+    static constexpr glm::vec3 kAt{0.0f, 0.0f, 4.0f};
+    static constexpr int kViews = 2;
+
+    void show(int shot)
+    {
+        m_renderers[0]->visible = shot == 1 || shot == 3 || shot == 5;
+        m_renderers[1]->visible = shot == 2 || shot == 4 || shot == 6;
+        for (ve::MeshRenderer* mr : m_renderers) mr->castShadows = shot >= 5;
+        const float cutoff = shot == 3 || shot == 4 ? 0.0f : m_strip->framing().alphaCutoff;
+        for (const auto& imp : {m_strip, m_card}) {
+            glm::vec4 p = imp->material()->vector(1);
+            p.y = cutoff;
+            imp->material()->setVector(1, p);
+        }
+    }
+    void view(Context& ctx, int v)
+    {
+        // Ground level and 40 degrees up, about 9 radii away (where trees turn into impostors).
+        const float r = m_strip->framing().radius, d = 9.0f * r;
+        const glm::vec3 centre = kAt + m_strip->framing().centre;
+        const float e = glm::radians(v == 0 ? 2.0f : 40.0f), a = glm::radians(v == 0 ? 20.0f : -35.0f);
+        ctx.lookAt(centre + d * glm::vec3(std::cos(e) * std::sin(a), std::sin(e), -std::cos(e) * std::cos(a)), centre);
+    }
+    std::vector<glm::vec4> grab() const
+    {
+        std::vector<glm::vec4> px(size_t(m_probe->width()) * m_probe->height());
+        for (uint32_t y = 0; y < m_probe->height(); ++y)
+            for (uint32_t x = 0; x < m_probe->width(); ++x) px[size_t(y) * m_probe->width() + x] = rgba16f(*m_probe, x, y);
+        return px;
+    }
+    static bool differs(const glm::vec4& a, const glm::vec4& b)
+    {
+        const glm::vec3 d = glm::abs(glm::vec3(a) - glm::vec3(b));
+        return std::max({d.x, d.y, d.z}) > 0.02f;
+    }
+
+    void setup(Context& ctx) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        // The sun's shadow is what's compared: keep the sky visibility map's
+        // ambient term (a top-down view of the same casters, blurred) out of
+        // the frames, so a sub-texel difference there doesn't count.
+        m_skyBefore = r.settings().skyVisibility;
+        r.settings().skyVisibility = false;
+        m_probe = &colorProbe();
+        // A thin trunk under a wide, flattened round crown (as acacias have):
+        // most of the square around it is empty.
+        ve::MeshData tree;
+        auto add = [&](ve::MeshData part, const glm::vec3& scale, const glm::vec3& at) {
+            const auto base = uint32_t(tree.vertices.size());
+            for (ve::Vertex v : part.vertices) {
+                v.position = v.position * scale + at;
+                v.normal = glm::normalize(v.normal / scale);
+                tree.vertices.push_back(v);
+            }
+            for (uint32_t i : part.indices) tree.indices.push_back(base + i);
+        };
+        add(ve::primitives::cube({0.3f, 2.8f, 0.3f}), glm::vec3(1.0f), {0.0f, 1.4f, 0.0f});
+        add(ve::primitives::sphere(1.0f), {1.8f, 0.6f, 1.5f}, {0.0f, 3.0f, 0.0f});
+        auto mesh = ve::Mesh::create(r, tree);
+        auto mat = r.createStandardMaterial();
+        mat->setBaseColor({0.35f, 0.6f, 0.25f, 1.0f}).setRoughness(0.8f);
+        ve::ImpostorSettings is;
+        is.frames = 12;
+        is.frameResolution = 64;
+        m_strip = ve::Impostor::bake(r, *mesh, {std::shared_ptr<ve::Material>(mat)}, is);
+        m_card = ve::Impostor::fromAtlases(r, m_strip->albedoAtlas(), m_strip->normalAtlas(), m_strip->framing());
+        const size_t expected = size_t(12 * 12) * 4 * ve::kImpostorOutlineTexels;
+        ctx.check("the bake records each frame's outline, per mip",
+                  !m_strip->outline().empty() && m_strip->outline().size() % expected == 0 && m_card->outline().empty(),
+                  std::to_string(m_strip->outline().size() / std::max<size_t>(expected, 1)) + " mip level(s)");
+        for (int i = 0; i < 2; ++i) {
+            const auto& imp = i == 0 ? m_strip : m_card;
+            ve::GameObject& o = ctx.spawn(i == 0 ? "Strip impostor" : "Card impostor");
+            auto& mr = o.addComponent<ve::MeshRenderer>(imp->mesh(), imp->material());
+            mr.castShadows = false; // (shadows would differ from the background shot)
+            m_renderers[i] = &mr;
+            o.transform().setPosition(kAt);
+        }
+        show(0);
+        view(ctx, 0);
+    }
+    ~ImpostorStrip() override
+    {
+        ve::GameObject::renderer().settings().skyVisibility = m_skyBefore;
+        // Back to the baked cutoff (the materials die with the test anyway).
+        for (const auto& imp : {m_strip, m_card})
+            if (imp) {
+                glm::vec4 p = imp->material()->vector(1);
+                p.y = imp->framing().alphaCutoff;
+                imp->material()->setVector(1, p);
+            }
+    }
+    void update(Context& ctx, float) override
+    {
+        if (ctx.frame() < 10) return;
+        if (!m_armed) {
+            if (++m_wait < 3) return; // (the change reaches the frame in flight)
+            m_probe->arm();
+            if (m_shot == 2 || m_shot == 1) ctx.screenshot(std::string(m_shot == 1 ? "strip" : "card") + std::to_string(m_view));
+            m_armed = true;
+            return;
+        }
+        if (!m_probe->ready()) return;
+        m_shots[m_shot] = grab();
+        m_armed = false;
+        m_wait = 0;
+        if (++m_shot < 7) {
+            show(m_shot);
+            return;
+        }
+        // One view done: compare.
+        const std::vector<glm::vec4>& bg = m_shots[0];
+        size_t covered = 0, mismatched = 0, stripArea = 0, cardArea = 0, missed = 0, shadowed = 0, shadowMismatched = 0;
+        for (size_t i = 0; i < bg.size(); ++i) {
+            shadowed += differs(m_shots[6][i], m_shots[2][i]);
+            shadowMismatched += differs(m_shots[5][i], m_shots[6][i]);
+            const bool tree = differs(m_shots[2][i], bg[i]);
+            covered += tree;
+            mismatched += differs(m_shots[1][i], m_shots[2][i]);
+            const bool strip = differs(m_shots[3][i], bg[i]);
+            stripArea += strip;
+            cardArea += differs(m_shots[4][i], bg[i]);
+            missed += tree && !strip;
+        }
+        const std::string name = m_view == 0 ? "from the ground" : "from above";
+        const float share = cardArea ? float(stripArea) / float(cardArea) : 1.0f;
+        ctx.check(name + ": the impostor is on screen", covered > 300, std::to_string(covered) + " pixels");
+        ctx.check(name + ": the strip looks like the full card", mismatched <= covered / 200,
+                  std::to_string(mismatched) + " of " + std::to_string(covered) + " pixels differ");
+        ctx.check(name + ": the strip covers every pixel the card shows", missed == 0, std::to_string(missed) + " missed");
+        ctx.check(name + ": and casts the same shadow", shadowed > 100 && shadowMismatched <= shadowed / 100,
+                  std::to_string(shadowMismatched) + " of " + std::to_string(shadowed) + " shadowed pixels differ");
+        ctx.check(name + ": and draws a fraction of the card's pixels", share < 0.45f,
+                  std::to_string(stripArea) + " vs " + std::to_string(cardArea) + " pixels (" + fmt(share * 100.0f) +
+                      " %; the tree itself: " + fmt(100.0f * float(covered) / float(std::max<size_t>(cardArea, 1))) + " %)");
+        if (++m_view == kViews) {
+            ctx.pass();
+            return;
+        }
+        m_shot = 0;
+        show(0);
+        view(ctx, m_view);
+    }
+};
+TB_TEST(ImpostorStrip, "render.impostor_strip",
+        "Impostor cards are strips fitted to the tree's outline: the same picture as the full card, a fraction of its pixels");
+
+/// The wireframe overlay (RendererSettings::wireframe): the textured scene
+/// stays, with each mesh's triangle edges drawn over it in the colour of what
+/// drew it. A cube drawn on its own (white lines), a static cube (batched
+/// into a GPU instance group: LOD 0, green) and a cube's impostor card
+/// (magenta), seen with the overlay off and then on.
+class Wireframe : public Test {
+    TextureProbe* m_probe = nullptr;
+    bool m_before = false;
+    float m_fov = 65.0f;
+    int m_phase = 0;
+    std::vector<glm::vec4> m_off; ///< SceneColor with the overlay off
+    std::shared_ptr<ve::Impostor> m_impostor;
+    static constexpr glm::vec3 kEye{0.0f, 1.5f, -6.0f};
+    static constexpr float kX[3] = {-2.2f, 0.0f, 2.2f}; ///< plain mesh, static mesh, impostor
+
+    /// Pixel of world point `p` in the probe.
+    glm::ivec2 pixelOf(const glm::vec3& p) const
+    {
+        const float w = float(m_probe->width()), h = float(m_probe->height());
+        const glm::mat4 view = glm::lookAt(kEye, glm::vec3(0.0f, 1.5f, 0.0f), glm::vec3(0, 1, 0));
+        const glm::vec4 clip = glm::perspective(glm::radians(m_fov), w / h, 0.1f, 100.0f) * view * glm::vec4(p, 1.0f);
+        return {int((clip.x / clip.w * 0.5f + 0.5f) * w), int((0.5f - 0.5f * clip.y / clip.w) * h)};
+    }
+    std::vector<glm::vec4> grab() const
+    {
+        std::vector<glm::vec4> px(size_t(m_probe->width()) * m_probe->height());
+        for (uint32_t y = 0; y < m_probe->height(); ++y)
+            for (uint32_t x = 0; x < m_probe->width(); ++x) px[size_t(y) * m_probe->width() + x] = rgba16f(*m_probe, x, y);
+        return px;
+    }
+
+    void setup(Context& ctx) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        m_before = r.settings().wireframe;
+        r.settings().wireframe = false;
+        m_probe = &colorProbe();
+        auto grey = [&] {
+            auto m = r.createStandardMaterial();
+            m->setBaseColor({0.5f, 0.5f, 0.5f, 1.0f}).setRoughness(0.8f);
+            return m;
+        };
+        auto cube = ve::Mesh::create(r, ve::primitives::cube({1.2f, 1.2f, 1.2f}));
+        for (int i = 0; i < 2; ++i) {
+            ve::GameObject& o = ctx.spawn(i == 0 ? "Plain cube" : "Static cube");
+            auto& mr = o.addComponent<ve::MeshRenderer>(cube, std::shared_ptr<ve::Material>(grey()));
+            mr.isStatic = i == 1;
+            o.transform().setPosition({kX[i], 1.5f, 0.0f});
+            o.transform().setRotation(glm::angleAxis(glm::radians(30.0f), glm::vec3(0, 1, 0)));
+        }
+        ve::ImpostorSettings is;
+        is.frames = 8;
+        is.frameResolution = 64;
+        m_impostor = ve::Impostor::bake(r, *cube, {std::shared_ptr<ve::Material>(grey())}, is);
+        ve::GameObject& o = ctx.spawn("Cube impostor");
+        o.addComponent<ve::MeshRenderer>(m_impostor->mesh(), m_impostor->material());
+        o.transform().setPosition({kX[2], 1.5f, 0.0f});
+        ctx.root().scene().forEach<ve::Camera>([&](ve::Camera& c) { m_fov = c.fovDegrees; });
+        ctx.lookAt(kEye, glm::vec3(0.0f, 1.5f, 0.0f));
+        ctx.check("the GPU can draw triangles as lines (fillModeNonSolid)", r.device().features().fillModeNonSolid);
+    }
+    ~Wireframe() override { ve::GameObject::renderer().settings().wireframe = m_before; }
+    void update(Context& ctx, float) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        switch (m_phase) {
+        case 0:
+            if (ctx.frame() < 10) return;
+            m_probe->arm();
+            m_phase = 1;
+            return;
+        case 1:
+            if (!m_probe->ready()) return;
+            m_off = grab();
+            r.settings().wireframe = true;
+            m_phase = 2;
+            return;
+        case 2:
+            if (ctx.frame() < 25) return; // (the line pipelines compile on first use)
+            m_probe->arm();
+            ctx.screenshot("wireframe");
+            m_phase = 3;
+            return;
+        default: {
+            if (!m_probe->ready()) return;
+            const std::vector<glm::vec4> on = grab();
+            const char* names[3] = {"plain mesh: white lines", "static (instanced) mesh: LOD 0 green lines", "impostor: magenta lines"};
+            const uint32_t w = m_probe->width(), h = m_probe->height();
+            for (int i = 0; i < 3; ++i) {
+                // A window over the object: the pixels the lines changed, and their colour.
+                const glm::ivec2 c = pixelOf({kX[i], 1.5f, 0.0f});
+                const int half = int(0.06f * float(h));
+                int total = 0, changed = 0;
+                glm::vec3 delta(0.0f);
+                for (int y = c.y - half; y <= c.y + half; ++y)
+                    for (int x = c.x - half; x <= c.x + half; ++x) {
+                        if (x < 0 || y < 0 || x >= int(w) || y >= int(h)) continue;
+                        const size_t k = size_t(y) * w + size_t(x);
+                        const glm::vec3 d = glm::vec3(on[k]) - glm::vec3(m_off[k]);
+                        ++total;
+                        if (glm::length(d) > 0.05f) {
+                            ++changed;
+                            delta += d;
+                        }
+                    }
+                const float share = total ? float(changed) / float(total) : 0.0f;
+                if (changed) delta /= float(changed);
+                const glm::vec3 col = glm::max(glm::vec3(m_off[size_t(c.y) * w + size_t(c.x)]) + delta, glm::vec3(0.0f));
+                bool hue = false;
+                if (i == 0) hue = std::max({col.r, col.g, col.b}) - std::min({col.r, col.g, col.b}) < 0.25f * col.g;
+                if (i == 1) hue = col.g > 1.5f * col.r && col.g > 1.5f * col.b;
+                if (i == 2) hue = col.r > 1.5f * col.g && col.b > 1.5f * col.g;
+                ctx.check(std::string(names[i]) + " over the fill", share > 0.01f && share < 0.5f && hue,
+                          fmt(share * 100.0f) + " % of pixels changed, line colour " + fmt(col.r, 2) + " " + fmt(col.g, 2) + " " +
+                              fmt(col.b, 2));
+            }
+            ctx.pass();
+        }
+        }
+    }
+};
+TB_TEST(Wireframe, "render.wireframe",
+        "The wireframe overlay draws triangle edges over the textured scene, coloured by LOD (impostors magenta)");
+
+/// The impostor cache: a first bake is compressed in the background, written
+/// to <cook cache>/generated/impostors/ and swapped into the live impostor;
+/// the next request loads the file (no bake). Synchronous cooking writes it at
+/// once; another colour or resolution is another file.
+class ImpostorCache : public Test {
+    ve::AssetManager::CookOptions m_before;
+    std::filesystem::path m_dir, m_file;
+    std::shared_ptr<ve::Mesh> m_mesh;
+    ve::MeshData m_data;
+    std::shared_ptr<ve::Material> m_material;
+    ve::ImpostorSettings m_settings;
+    std::shared_ptr<ve::Impostor> m_first, m_second;
+    uint32_t m_bakes = 0;
+    int m_phase = 0;
+    int m_waitFrom = 0;
+    static bool bc7(const ve::Impostor& imp)
+    {
+        return imp.albedoAtlas()->image().format == VK_FORMAT_BC7_SRGB_BLOCK && imp.normalAtlas()->image().format == VK_FORMAT_BC7_UNORM_BLOCK;
+    }
+    std::shared_ptr<ve::Material> material(const glm::vec3& colour) const
+    {
+        auto m = ve::GameObject::renderer().createStandardMaterial();
+        m->setBaseColor(glm::vec4(colour, 1.0f)).setRoughness(0.7f);
+        return m;
+    }
+    void show(const char* name, const ve::Impostor& imp, float x)
+    {
+        ve::GameObject& o = m_ctx->spawn(name);
+        o.addComponent<ve::MeshRenderer>(imp.mesh(), imp.material());
+        o.transform().setPosition({x, 1.5f, 0.0f});
+    }
+    Context* m_ctx = nullptr;
+
+public:
+    float timeout() const override { return 60.0f; }
+    void setup(Context& ctx) override
+    {
+        m_ctx = &ctx;
+        ve::Renderer& r = ve::GameObject::renderer();
+        ve::AssetManager& assets = ve::GameObject::engine().assets();
+        m_before = assets.cooking();
+        m_dir = std::filesystem::temp_directory_path() / "ve-testbed-impostor-cache";
+        std::error_code ec;
+        std::filesystem::remove_all(m_dir, ec);
+        assets.setCooking({.cacheDir = m_dir, .useCooked = true, .cookOnDemand = true, .synchronous = false});
+        // A small tree: trunk and crown.
+        m_data = ve::primitives::cube({0.3f, 1.6f, 0.3f});
+        ve::MeshData crown = ve::primitives::sphere(0.9f, 12, 8);
+        const uint32_t base = uint32_t(m_data.vertices.size());
+        for (ve::Vertex v : crown.vertices) {
+            v.position += glm::vec3(0.0f, 1.3f, 0.0f);
+            m_data.vertices.push_back(v);
+        }
+        for (uint32_t i : crown.indices) m_data.indices.push_back(base + i);
+        m_mesh = ve::Mesh::create(r, m_data);
+        m_material = material({0.3f, 0.5f, 0.2f});
+        m_settings.frames = 8;
+        m_settings.frameResolution = 64;
+        m_file = ve::impostorCachePath(m_data, {}, {m_material}, m_settings);
+        ctx.check("the cache file is under generated/impostors/",
+                  m_file.parent_path() == m_dir / "generated" / "impostors" && m_file.extension() == ".veimpostor", m_file.string());
+        ve::ImpostorSettings sharper = m_settings;
+        sharper.frameResolution = 32;
+        ctx.check("another colour or resolution: another file",
+                  ve::impostorCachePath(m_data, {}, {material({0.6f, 0.5f, 0.2f})}, m_settings) != m_file &&
+                      ve::impostorCachePath(m_data, {}, {m_material}, sharper) != m_file &&
+                      ve::impostorCachePath(m_data, {}, {material({0.3f, 0.5f, 0.2f})}, m_settings) == m_file);
+        m_bakes = ve::Impostor::bakeCount();
+        m_first = ve::bakeImpostorCached(r, *m_mesh, m_data, {}, {m_material}, m_settings);
+        ctx.check("not in the cache yet: baked, uncompressed for now", m_first && ve::Impostor::bakeCount() == m_bakes + 1 && !bc7(*m_first));
+        show("Impostor (baked)", *m_first, -1.6f);
+        ctx.lookAt({0.0f, 1.5f, -6.0f}, glm::vec3(0.0f, 1.5f, 0.0f));
+    }
+    ~ImpostorCache() override
+    {
+        ve::GameObject::engine().assets().setCooking(m_before);
+        std::error_code ec;
+        std::filesystem::remove_all(m_dir, ec);
+    }
+    void update(Context& ctx, float) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        switch (m_phase) {
+        case 0: {
+            // Compressed in the background (BC7 at 512 x 512 takes a moment on the CPU).
+            std::error_code ec;
+            if (!std::filesystem::exists(m_file, ec) || !bc7(*m_first)) return;
+            ctx.check("written to the cache and swapped into the live impostor", true);
+            const uint32_t hits = ve::impostorCacheHits();
+            m_bakes = ve::Impostor::bakeCount();
+            m_second = ve::bakeImpostorCached(r, *m_mesh, m_data, {}, {m_material}, m_settings);
+            ctx.check("the second request loads the cache file: no bake",
+                      m_second && ve::Impostor::bakeCount() == m_bakes && ve::impostorCacheHits() == hits + 1 && bc7(*m_second));
+            ctx.check("same framing and outline as the bake",
+                      m_second && m_second->outline() == m_first->outline() && m_second->framing().radius == m_first->framing().radius &&
+                          m_second->framing().frames == m_settings.frames &&
+                          m_second->albedoAtlas()->width() == m_settings.frames * m_settings.frameResolution);
+            if (m_second) show("Impostor (from the cache)", *m_second, 1.6f);
+            // Synchronous cooking (VE_COOK=sync, vecook --world): written before the call returns.
+            ve::AssetManager& assets = ve::GameObject::engine().assets();
+            assets.setCooking({.cacheDir = m_dir, .useCooked = true, .cookOnDemand = true, .synchronous = true});
+            auto other = material({0.6f, 0.45f, 0.2f});
+            auto sync = ve::bakeImpostorCached(r, *m_mesh, m_data, {}, {other}, m_settings);
+            ctx.check("synchronous cooking: written and compressed at once",
+                      sync && bc7(*sync) && std::filesystem::exists(ve::impostorCachePath(m_data, {}, {other}, m_settings), ec));
+            m_waitFrom = ctx.frame();
+            m_phase = 1;
+            return;
+        }
+        case 1:
+            if (ctx.frame() < m_waitFrom + 5) return;
+            ctx.screenshot("cached");
+            ctx.pass();
+            return;
+        }
+    }
+};
+TB_TEST(ImpostorCache, "render.impostor_cache",
+        "Impostor bakes are compressed into the impostor cache in the background and loaded from it next time (no bake)");
+
+/// DLSS, FSR and XeSS in turn at Performance (half size per axis): where one
+/// can't run (no SDK compiled in, no runtime library, unsupported GPU) it says
+/// why and temporal AA upscales at the same render size; where it runs, it
+/// writes the output. Either way the scene reaches the output image.
+class VendorUpscalerFallback : public Test {
+    ve::RendererSettings m_before;
+    TextureProbe* m_probe = nullptr;
+    int m_index = 0, m_startFrame = 0;
+    bool m_armed = false;
+    static constexpr ve::Upscaler kUpscalers[] = {ve::Upscaler::Dlss, ve::Upscaler::Fsr, ve::Upscaler::Xess};
+
+    void start(Context& ctx)
+    {
+        ve::RendererSettings& s = ve::GameObject::renderer().settings();
+        s.upscaler = kUpscalers[m_index];
+        s.upscaleQuality = ve::UpscaleQuality::Performance;
+        m_startFrame = ctx.frame();
+        m_armed = false;
+    }
+    void setup(Context& ctx) override
+    {
+        m_before = ve::GameObject::renderer().settings();
+        m_probe = &probe("Testbed post colour probe", ve::RenderStage::PostProcess, 1000,
+                         [](ve::Renderer& r, ve::RenderGraph&) { return r.postColor(); }, 8);
+        ve::Renderer& r = ve::GameObject::renderer();
+        auto mat = r.createStandardMaterial();
+        mat->setBaseColor({0.8f, 0.2f, 0.1f, 1.0f});
+        ve::GameObject& box = ctx.spawn("Box");
+        box.addComponent<ve::MeshRenderer>(ve::Mesh::create(r, ve::primitives::cube({2.0f, 2.0f, 2.0f})), mat);
+        box.transform().setPosition({0.0f, 1.0f, 0.0f});
+        ctx.lookAt({0.0f, 3.0f, 7.0f}, {0.0f, 1.0f, 0.0f});
+        start(ctx);
+    }
+    ~VendorUpscalerFallback() override { ve::GameObject::renderer().settings() = m_before; }
+    void update(Context& ctx, float) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        if (!m_armed) {
+            if (ctx.frame() < m_startFrame + 6) return;
+            m_probe->arm();
+            m_armed = true;
+            return;
+        }
+        if (!m_probe->ready()) return;
+        ve::VendorUpscaler* vendor = r.vendorUpscaler(kUpscalers[m_index]);
+        const std::string name = vendor ? vendor->name() : "?";
+        const VkExtent2D in = r.renderExtent(), out = r.outputExtent();
+        const bool runs = r.activeVendorUpscaler() == vendor && vendor && vendor->available();
+        const bool fellBack = r.activeUpscaler() == ve::Renderer::ActiveUpscaler::Temporal && vendor && !vendor->available();
+        ctx.check(name + ": runs, or says why not and temporal AA upscales instead", runs || fellBack,
+                  std::string(runs ? "running" : fellBack ? "fell back" : "NEITHER") + " - " + (vendor ? vendor->status() : "no wrapper"));
+        if (fellBack) {
+            const bool half = std::abs(int(in.width) - int(out.width / 2)) <= 1 && std::abs(int(in.height) - int(out.height / 2)) <= 1;
+            ctx.check(name + ": the fallback renders at the mode's size (Performance: half)", half,
+                      std::to_string(in.width) + "x" + std::to_string(in.height) + " -> " + std::to_string(out.width) + "x" +
+                          std::to_string(out.height));
+        }
+        // The box (red) reaches the output-sized image.
+        int red = 0;
+        for (uint32_t y = 0; y < m_probe->height(); y += 2)
+            for (uint32_t x = 0; x < m_probe->width(); x += 2) {
+                const glm::vec4 c = rgba16f(*m_probe, x, y);
+                red += c.r > 0.05f && c.r > 2.0f * c.g;
+            }
+        ctx.check(name + ": the upscaled image shows the scene", m_probe->width() == out.width && red > 50,
+                  std::to_string(red) + " red samples in " + std::to_string(m_probe->width()) + "x" + std::to_string(m_probe->height()));
+        if (++m_index == int(std::size(kUpscalers))) {
+            ctx.pass();
+            return;
+        }
+        start(ctx);
+    }
+};
+TB_TEST(VendorUpscalerFallback, "render.vendor_upscaler_fallback",
+        "DLSS, FSR and XeSS run, or say why not and temporal AA upscales at their render size instead");
+
+/// Ray Reconstruction's guides from the G-buffer, for three materials (red
+/// plastic, gold, half-metal grey) and the sky: SceneAlbedo holds each base
+/// colour and metallic; the diffuse guide is base × (1 − metallic) at every
+/// pixel; the specular guide is the environment BRDF (coloured for the metal,
+/// a few percent grey for the plastic); the sky passes through (1 / 0). Then
+/// DLSS with Ray Reconstruction asked for, where it can't run: it stays off
+/// and the ray-traced effects keep their own accumulation.
+class RayReconstructionGuides : public Test {
+    ve::RendererSettings m_before;
+    TextureProbe *m_albedo = nullptr, *m_diffuse = nullptr, *m_specular = nullptr;
+    ve::UpscalePass* m_upscale = nullptr;
+    int m_frame = 0, m_fallbackFrame = 0;
+    bool m_armed = false;
+    struct Mat {
+        const char* name;
+        glm::vec3 base;
+        float metallic;
+        float roughness;
+    };
+    static constexpr Mat kMats[] = {{"plastic", {0.8f, 0.1f, 0.1f}, 0.0f, 0.5f},
+                                    {"gold", {1.0f, 0.78f, 0.34f}, 1.0f, 0.3f},
+                                    {"half-metal", {0.5f, 0.5f, 0.5f}, 0.5f, 0.6f}};
+    static float srgbToLinear(uint8_t v)
+    {
+        const float c = float(v) / 255.0f;
+        return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
+    }
+
+public:
+    void setup(Context& ctx) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        m_before = r.settings();
+        m_upscale = r.graph().findPass<ve::UpscalePass>();
+        m_upscale->buildRayReconstructionGuides = true;
+        m_albedo = &probe("Testbed albedo probe", ve::RenderStage::PostProcess, 1000,
+                          [](ve::Renderer& rr, ve::RenderGraph&) { return rr.sceneAlbedo(); }, 4);
+        m_diffuse = &probe("Testbed RR diffuse probe", ve::RenderStage::PostProcess, 1001,
+                           [this](ve::Renderer&, ve::RenderGraph&) { return m_upscale->diffuseAlbedoGuide(); }, 8);
+        m_specular = &probe("Testbed RR specular probe", ve::RenderStage::PostProcess, 1002,
+                            [this](ve::Renderer&, ve::RenderGraph&) { return m_upscale->specularAlbedoGuide(); }, 8);
+        for (int i = 0; i < 3; ++i) {
+            auto mat = r.createStandardMaterial();
+            mat->setBaseColor(glm::vec4(kMats[i].base, 1.0f)).setMetallic(kMats[i].metallic).setRoughness(kMats[i].roughness);
+            ve::GameObject& box = ctx.spawn(std::string("Box ") + kMats[i].name);
+            box.addComponent<ve::MeshRenderer>(ve::Mesh::create(r, ve::primitives::cube({1.6f, 1.6f, 1.6f})), mat);
+            box.transform().setPosition({float(i - 1) * 2.2f, 1.5f, 0.0f});
+        }
+        // Looking up a little: the boxes against the sky.
+        ctx.lookAt({0.0f, 0.8f, 6.0f}, {0.0f, 2.2f, 0.0f});
+    }
+    ~RayReconstructionGuides() override
+    {
+        ve::GameObject::renderer().settings() = m_before;
+        if (m_upscale) m_upscale->buildRayReconstructionGuides = false;
+    }
+    void update(Context& ctx, float) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        if (++m_frame < 5) return;
+        if (!m_armed) {
+            m_albedo->arm();
+            m_diffuse->arm();
+            m_specular->arm();
+            m_armed = true;
+            return;
+        }
+        if (m_fallbackFrame > 0) {
+            if (m_frame < m_fallbackFrame + 4) return;
+            // DLSS + Ray Reconstruction where neither runs: it stays off, honestly.
+            ve::Dlss& dlss = r.dlss();
+            const bool ok = r.rayReconstructionActive() ? dlss.supportsRayReconstruction() && r.rayTracing().active()
+                                                        : !dlss.supportsRayReconstruction() || !r.rayTracing().active();
+            ctx.check("Ray Reconstruction runs exactly where DLSS has it and ray tracing is on", ok,
+                      std::string(r.rayReconstructionActive() ? "running" : "off") + " - " + dlss.status() + "; " +
+                          dlss.rayReconstructionStatus() + "; ray tracing " + (r.rayTracing().active() ? "on" : "off"));
+            ctx.pass();
+            return;
+        }
+        if (!m_albedo->ready() || !m_diffuse->ready() || !m_specular->ready()) return;
+        const uint32_t w = m_albedo->width(), h = m_albedo->height();
+        ctx.check("the guides are render-sized like the G-buffer", m_diffuse->width() == w && m_specular->height() == h,
+                  std::to_string(w) + "x" + std::to_string(h) + " vs " + std::to_string(m_diffuse->width()) + "x" +
+                      std::to_string(m_diffuse->height()));
+        const auto* alb = static_cast<const uint8_t*>(m_albedo->data());
+        int counts[3] = {}, sky = 0, skyBad = 0;
+        glm::dvec4 sums[3]{};
+        glm::dvec3 specSums[3]{};
+        float diffuseErr = 0.0f;
+        for (uint32_t y = 0; y < h; ++y)
+            for (uint32_t x = 0; x < w; ++x) {
+                const uint8_t* a = alb + (size_t(y) * w + x) * 4;
+                const glm::vec4 base{srgbToLinear(a[0]), srgbToLinear(a[1]), srgbToLinear(a[2]), float(a[3]) / 255.0f};
+                const glm::vec4 diff = rgba16f(*m_diffuse, x, y), spec = rgba16f(*m_specular, x, y);
+                if (a[0] == 0 && a[1] == 0 && a[2] == 0 && a[3] == 0) { // nothing drawn: sky
+                    ++sky;
+                    skyBad += glm::any(glm::greaterThan(glm::abs(glm::vec3(diff) - 1.0f), glm::vec3(0.01f))) ||
+                              glm::any(glm::greaterThan(glm::vec3(spec), glm::vec3(0.01f)));
+                    continue;
+                }
+                diffuseErr = std::max(diffuseErr, glm::length(glm::vec3(diff) - glm::vec3(base) * (1.0f - base.a)));
+                int best = -1;
+                for (int i = 0; i < 3; ++i)
+                    if (glm::length(glm::vec4(base) - glm::vec4(kMats[i].base, kMats[i].metallic)) < 0.03f) best = i;
+                if (best < 0) continue; // the ground
+                ++counts[best];
+                sums[best] += glm::dvec4(base);
+                specSums[best] += glm::dvec3(spec);
+            }
+        ctx.check("the sky passes through (diffuse 1, specular 0)", sky > 100 && skyBad == 0,
+                  std::to_string(sky) + " sky pixels, " + std::to_string(skyBad) + " wrong");
+        ctx.check("diffuse guide = base colour x (1 - metallic) everywhere", diffuseErr < 0.01f, "max error " + fmt(diffuseErr, 4));
+        for (int i = 0; i < 3; ++i) {
+            const Mat& m = kMats[i];
+            if (counts[i] < 50) {
+                ctx.check(std::string(m.name) + ": found in SceneAlbedo", false, std::to_string(counts[i]) + " pixels");
+                continue;
+            }
+            const glm::vec4 mean = glm::vec4(sums[i] / double(counts[i]));
+            const glm::vec3 spec = glm::vec3(specSums[i] / double(counts[i]));
+            ctx.check(std::string(m.name) + ": SceneAlbedo holds its base colour and metallic",
+                      glm::length(mean - glm::vec4(m.base, m.metallic)) < 0.01f,
+                      std::to_string(counts[i]) + " px, mean (" + fmt(mean.r, 3) + ", " + fmt(mean.g, 3) + ", " +
+                          fmt(mean.b, 3) + ", m " + fmt(mean.a, 3) + ")");
+            // F0 * A + B with A + B <= 1 and B small: between 0.5 F0 and F0 + 0.1.
+            const glm::vec3 f0 = glm::mix(glm::vec3(0.04f), m.base, m.metallic);
+            const bool inRange = glm::all(glm::greaterThan(spec, 0.5f * f0)) && glm::all(glm::lessThan(spec, f0 + 0.1f));
+            const bool tinted = m.metallic == 1.0f ? spec.r > spec.b * 1.5f : std::abs(spec.r - spec.b) < 0.02f;
+            ctx.check(std::string(m.name) + ": specular guide is its environment BRDF", inRange && tinted,
+                      "(" + fmt(spec.r, 3) + ", " + fmt(spec.g, 3) + ", " + fmt(spec.b, 3) + "), F0 (" + fmt(f0.r, 3) + ", " +
+                          fmt(f0.g, 3) + ", " + fmt(f0.b, 3) + ")");
+        }
+
+        r.settings().upscaler = ve::Upscaler::Dlss;
+        r.settings().dlssRayReconstruction = true;
+        m_fallbackFrame = m_frame;
+    }
+};
+TB_TEST(RayReconstructionGuides, "render.ray_reconstruction_guides",
+        "DLSS Ray Reconstruction's albedo G-buffer and diffuse / specular guides; it stays off where it can't run");
+
+} // namespace

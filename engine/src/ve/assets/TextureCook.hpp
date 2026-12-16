@@ -10,8 +10,6 @@
 //   Data   -> BC4        greyscale images (viewed as R,R,R,1)
 //             BC7 linear anything else (packed ORM, masks with colour)
 //   compress = false -> RGBA8 (still with mips)
-//   alphaCoverage > 0 -> each mip level's alpha is scaled to keep the image's
-//             share of texels that pass that alpha test (cut-out foliage)
 //
 // The cooked file remembers what it was made from (key "ve.cook": cooker
 // version, the settings' cookHash, the source's size, time and content hash,
@@ -36,7 +34,7 @@
 namespace ve {
 
 /// Bump when the cooker's output changes: every cooked texture is redone.
-constexpr uint32_t kTextureCookerVersion = 1;
+constexpr uint32_t kTextureCookerVersion = 2;
 
 /// Images the cooker handles (by extension).
 bool isCookableImage(const std::filesystem::path& file);
@@ -59,20 +57,25 @@ struct TextureCookResult {
 TextureCookResult cookTexture(const std::filesystem::path& source, const TextureSettings& settings,
                               const std::filesystem::path& output, const std::atomic<bool>* cancelled = nullptr);
 
-/// The mip chain the cooker makes of an 8-bit RGBA image, uncompressed: for a
-/// texture loaded from its source file when GPU-made mips won't do (the
-/// settings ask for alphaCoverage) and no cooked copy exists yet. The image is
-/// reduced to settings.maxSize first; colour is averaged in linear light,
-/// normals are renormalized, alpha coverage is kept. Pure CPU.
-/// @param rgba width * height * 4 bytes, rows top to bottom.
-/// @param out Receives every level as RGBA8, level 0 first, one after another.
-/// @param levelOffsets Receives each level's byte offset in `out` (one entry without settings.mipmaps).
-/// @param outWidth Receives level 0's width in pixels (after maxSize).
-/// @param outHeight Receives level 0's height in pixels.
-void buildRgbaMipChain(const uint8_t* rgba, uint32_t width, uint32_t height, const TextureSettings& settings, std::vector<uint8_t>& out,
-                       std::vector<VkDeviceSize>& levelOffsets, uint32_t& outWidth, uint32_t& outHeight);
+/// The share (0..1) of an RGBA8 image's texels whose alpha is >= `cutoff` (0..1).
+float alphaCoverage(const uint8_t* rgba, uint32_t width, uint32_t height, float cutoff);
+/// The alpha cutoff an image's mips should keep the coverage of: 0.5 when its
+/// alpha looks cut out (leaves, fences: at least 2 % of texels nearly clear
+/// and 2 % nearly opaque, at most 20 % in between), else 0 (none: opaque
+/// images, soft transparency).
+float detectAlphaCutoff(const uint8_t* rgba, uint32_t width, uint32_t height);
+/// The alpha cutoff to keep for an image under `settings`: alphaCutoff, or
+/// for -1 (auto) detectAlphaCutoff on colour images and 0 on others.
+float resolveAlphaCutoff(const TextureSettings& settings, const uint8_t* rgba, uint32_t width, uint32_t height);
+/// The full RGBA8 mip chain the cooker builds (2x2 box filter; colour
+/// averaged in linear light, normals renormalised). With `alphaCutoff` > 0,
+/// each level's alpha is scaled so the share of texels at or above the cutoff
+/// stays mip 0's (coverage-preserving mips). Levels are appended to `out`,
+/// their offsets to `levelOffsets`. Pure CPU.
+void buildRgbaMipChain(const uint8_t* rgba, uint32_t width, uint32_t height, TextureType type, float alphaCutoff,
+                       std::vector<uint8_t>& out, std::vector<VkDeviceSize>& levelOffsets);
 
-//// Block-compresses one RGBA8 image level into `format` (BC4 / BC5 / BC7,
+/// Block-compresses one RGBA8 image level into `format` (BC4 / BC5 / BC7,
 /// sRGB or not; an uncompressed format is copied), appending to `out`. For
 /// textures made at runtime that get cached (impostor atlases). Pure CPU.
 /// @return false if `cancelled` was set meanwhile.

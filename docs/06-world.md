@@ -78,7 +78,11 @@ Export glTF (`.glb` / `.gltf`, +Y up) with one object per level:
   triangles a blade: give short undergrowth 1 or 2 segments.
 - **Foliage** (`FoliageType::mesh`): real size. `lodMode` is screen size or
   distance, with `lodThresholds`. `impostor` adds a baked octahedral impostor as
-  the last level, and `autoLods` simplifies one-level meshes. Both are better
+  the last level (`meshLevels` mesh levels before it: 1 = LOD0, then the
+  impostor from `lodThresholds.x`, worth it for heavy trees such as the
+  savanna's 12k-triangle acacias), and `autoLods` simplifies one-level
+  meshes. Without a cooked impostor, the bake is kept in the impostor cache
+  (`cooked/generated/impostors/`). Both are better
   cooked: put `{"autoLods": 2, "impostor": true}` in `<mesh>.model` and the
   levels and impostor are made by `vecook` (or the first run) and read from
   the cooked model, with no impostor baking at load (docs/03-conventions.md,
@@ -324,6 +328,27 @@ rails and cables, that the corridor holds no trees (while the land beside it
 does), keeps its rocks and halves the grass, that the road is flat across
 and painted with no trees, and that moving a footpath point re-shapes only
 the land around it.
+
+## Realistic foliage models (F8)
+
+`tools/foliage/` generates the trees and plants the Savanna scene uses as
+glTF files (`models/foliage/*.gltf`, textures in `textures/foliage/`): LOD0-2
+nodes per variant, `_COL` trunk hulls, stumps for the `Stump` state; the
+engine adds an impostor (`impostor: true` on the FoliageType). Leaves carry
+`KHR_materials_diffuse_transmission`, which the model loader turns into
+`StandardMaterial::setTranslucency` (backlit leaves; `RendererSettings::translucency`
+switches it off globally). See `tools/foliage/README.md` for the generator,
+the Blender add-on and how to tune or add a species. Instance groups grow
+with variants x levels x materials: Savanna raises
+`RendererSettings::maxVisibleInstancesPerView` to 4M.
+
+Trees sway in the wind: `FoliageType::windSway` (metres of top bend per
+m/s of wind) and `windFlutter` (leaf jitter, metres per m/s) are applied to
+every LOD's `StandardMaterial`s with `setWind`, using the LOD0 mesh height as
+the reference height. The bend grows with (height / reference)², so trunks
+stay planted; each instance gets its own phase, and gusts follow the wind
+slot's gustiness (`frame.globalParams[0]`). Shadows bend the same way, and
+the sway is in the motion vectors, so TAA and DLSS keep swaying leaves sharp.
 
 ## Design notes
 

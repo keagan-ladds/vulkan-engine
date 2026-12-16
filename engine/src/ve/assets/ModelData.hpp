@@ -47,7 +47,7 @@ struct ModelSettings {
     bool lodFaceted = false;        ///< Low-poly flat-shaded meshes: keep them faceted when simplifying.
     bool impostor = false;          ///< Bake an octahedral impostor of LOD0 as the last level of every variant.
     uint32_t impostorFrames = 12;   ///< Views per atlas side (frames x frames views).
-    uint32_t impostorResolution = 128; ///< Pixels per view.
+    uint32_t impostorResolution = 256; ///< Pixels per view (atlas side = frames x this; 256: crisp enough to replace the first LOD).
     float impostorAlphaCutoff = 0.45f; ///< Alpha test threshold of the impostor.
     glm::vec3 impostorBackground{0.3f}; ///< Colour of the atlas's empty texels (near the model's average colour: no dark fringes).
     /// Material slot (the glTF / Blender material name) -> material file. Wins
@@ -93,6 +93,10 @@ struct ModelMaterialData {
     ModelTextureRef normal;           ///< Normal map.
     ModelTextureRef occlusion;        ///< Ambient occlusion (R).
     ModelTextureRef emissiveTexture;  ///< Emission colour.
+    /// KHR_materials_diffuse_transmission factor: light passing through thin
+    /// surfaces such as leaves (StandardMaterial::setTranslucency), 0..1; 0 = off.
+    float translucency = 0.0f;
+    glm::vec3 translucencyColor{1.0f}; ///< Its diffuseTransmissionColorFactor (linear RGB tint).
 };
 
 /// An image stored in the model file (.glb, data: URIs).
@@ -134,9 +138,19 @@ struct ModelImpostorData {
     float radius = 1.0f;              ///< Framing: bounding-sphere radius.
     uint32_t frames = 0;              ///< Views per atlas side.
     float alphaCutoff = 0.45f;        ///< Alpha test threshold.
+    glm::vec3 translucencyColor{1.0f}; ///< Colour translucent parts let through (Impostor::Framing).
+    /// Where each frame can be opaque (Impostor::outlineFromPixels, from the
+    /// atlas before compression): the card is drawn as a strip fitted to it.
+    /// Empty = the full card.
+    std::vector<uint8_t> outline;
     /// Whether there is an impostor.
     bool valid() const { return size > 0; }
 };
+
+/// Appends an impostor's data in the cooked model format (also the impostor cache's).
+void writeImpostorData(BinaryWriter& w, const ModelImpostorData& data);
+/// Reads what writeImpostorData wrote; false if the bytes ran out.
+bool readImpostorData(BinaryReader& r, ModelImpostorData& data);
 
 /// What cooking generated for one variant (matched by name with LodModel's variants).
 struct ModelVariantLods {

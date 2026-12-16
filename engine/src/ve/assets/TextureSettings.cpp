@@ -5,7 +5,6 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
-#include <cmath>
 #include <fstream>
 #include <string_view>
 
@@ -102,15 +101,13 @@ TextureSettings TextureSettings::forImage(const std::filesystem::path& imageFile
 
 nlohmann::json TextureSettings::toJson() const
 {
-    nlohmann::json j = {{"type", toString(type)},
-                        {"mipmaps", mipmaps},
-                        {"compress", compress},
-                        {"maxSize", maxSize},
-                        {"filter", filter == TextureFilter::Nearest ? "Nearest" : "Linear"},
-                        {"wrap", wrap == TextureWrap::Clamp ? "Clamp" : "Repeat"}};
-    // (Only when set: the cooked files of every other texture keep their stamps.)
-    if (alphaCoverage > 0.0f) j["alphaCoverage"] = alphaCoverage;
-    return j;
+    return {{"type", toString(type)},
+            {"mipmaps", mipmaps},
+            {"compress", compress},
+            {"maxSize", maxSize},
+            {"alphaCutoff", alphaCutoff},
+            {"filter", filter == TextureFilter::Nearest ? "Nearest" : "Linear"},
+            {"wrap", wrap == TextureWrap::Clamp ? "Clamp" : "Repeat"}};
 }
 
 void TextureSettings::applyJson(const nlohmann::json& j)
@@ -123,7 +120,7 @@ void TextureSettings::applyJson(const nlohmann::json& j)
     if (auto it = j.find("mipmaps"); it != j.end() && it->is_boolean()) mipmaps = it->get<bool>();
     if (auto it = j.find("compress"); it != j.end() && it->is_boolean()) compress = it->get<bool>();
     if (auto it = j.find("maxSize"); it != j.end() && it->is_number()) maxSize = uint32_t(std::max(0, it->get<int>()));
-    if (auto it = j.find("alphaCoverage"); it != j.end() && it->is_number()) alphaCoverage = std::clamp(it->get<float>(), 0.0f, 1.0f);
+    if (auto it = j.find("alphaCutoff"); it != j.end() && it->is_number()) alphaCutoff = std::min(it->get<float>(), 1.0f);
     if (auto it = j.find("filter"); it != j.end())
         enumFromString<TextureFilter>(*it, {{"Linear", TextureFilter::Linear}, {"Nearest", TextureFilter::Nearest}}, filter);
     if (auto it = j.find("wrap"); it != j.end())
@@ -144,8 +141,7 @@ uint64_t TextureSettings::cookHash() const
     mix(mipmaps);
     mix(compress);
     mix(maxSize);
-    // (Mixed in only when set, so every other cooked texture stays current.)
-    if (alphaCoverage > 0.0f) mix(0xA1FA0000ull + uint64_t(std::lround(alphaCoverage * 1000.0f)));
+    mix(uint64_t(int64_t(std::lround(alphaCutoff * 1000.0f))));
     return h;
 }
 

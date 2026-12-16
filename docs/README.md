@@ -24,6 +24,7 @@ project cold and keep going.
 | [17-militia-outpost.md](17-militia-outpost.md) | The militia outpost: an original checkpoint, compound, perimeter and patrol vehicle built in Blender, and the sandbox scene made from it with the homestead's pipeline (no engine changes) |
 | [13-showcase.md](13-showcase.md) | The showcase scene: a savanna waystation dressed with CC0 photoscans, how its assets are processed and regenerated |
 | [12-outpost-kit.md](12-outpost-kit.md) | The sandbox's outpost kit: Blender-made buildings and props with three levels of detail, how they're generated, the test scene |
+| [18-perf-tests.md](18-perf-tests.md) | Performance tests that need a real GPU (standard shader variants: translucency, discard / early-Z), with scripts in `tools/perf` |
 | [decisions.md](decisions.md) | Architecture decision log: what was chosen, alternatives, and why |
 
 ## Quick start

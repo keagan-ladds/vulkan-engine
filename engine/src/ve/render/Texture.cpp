@@ -20,6 +20,7 @@ std::shared_ptr<Texture> Texture::createImpl(Renderer& renderer, const ImageDesc
     d.debugName = tex->m_name.empty() ? nullptr : tex->m_name.c_str();
     tex->m_image = renderer.device().createImage(d);
     renderer.device().uploadImage(tex->m_image, pixels, byteSize, mipmaps);
+    tex->m_sampler = sampler;
     tex->m_index = renderer.bindless().addTexture(tex->m_image.view, renderer.samplers().get(sampler));
     return tex;
 }
@@ -55,6 +56,7 @@ std::shared_ptr<Texture> Texture::createWithLevels(Renderer& renderer, uint32_t 
     d.debugName = tex->m_name.empty() ? nullptr : tex->m_name.c_str();
     tex->m_image = renderer.device().createImage(d);
     renderer.device().uploadImageLevels(tex->m_image, data, byteSize, levelOffsets);
+    tex->m_sampler = sampler;
     tex->m_index = renderer.bindless().addTexture(tex->m_image.view, renderer.samplers().get(sampler));
     return tex;
 }
@@ -78,6 +80,7 @@ std::shared_ptr<Texture> Texture::adopt(Renderer& renderer, const Image& image, 
     tex->m_renderer = &renderer;
     tex->m_name = std::move(name);
     tex->m_image = image;
+    tex->m_sampler = sampler;
     tex->m_index = renderer.bindless().addTexture(image.view, renderer.samplers().get(sampler));
     return tex;
 }
@@ -92,7 +95,17 @@ std::shared_ptr<Texture> Texture::solid(Renderer& renderer, uint8_t r, uint8_t g
 
 void Texture::setSampler(SamplerType sampler)
 {
+    m_sampler = sampler;
     m_renderer->bindless().updateTexture(m_index, m_image.view, m_renderer->samplers().get(sampler));
+}
+
+void Texture::swapContents(Texture& other)
+{
+    std::swap(m_image, other.m_image);
+    std::swap(m_sampler, other.m_sampler);
+    // Each keeps its bindless slot: point both slots at their new images.
+    m_renderer->bindless().updateTexture(m_index, m_image.view, m_renderer->samplers().get(m_sampler));
+    other.m_renderer->bindless().updateTexture(other.m_index, other.m_image.view, other.m_renderer->samplers().get(other.m_sampler));
 }
 
 Texture::~Texture()

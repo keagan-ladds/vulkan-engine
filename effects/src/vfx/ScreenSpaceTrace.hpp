@@ -13,7 +13,9 @@
 // Hardware ray tracing: on GPUs that have it (ve::RayTracingSystem::active()),
 // step 1 uses the subclass's ray-traced shader instead (same inputs and
 // output, rays against the whole scene instead of the depth buffer), unless
-// `rayTracing` is switched off. Steps 2 and 3 stay the same.
+// `rayTracing` is switched off. Steps 2 and 3 stay the same, except that with
+// DLSS Ray Reconstruction (ve::Renderer::rayReconstructionActive()) the
+// ray-traced result skips step 2: Ray Reconstruction denoises it instead.
 // =============================================================================
 
 #include "vfx/TemporalAccumulator.hpp"

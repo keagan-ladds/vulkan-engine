@@ -18,17 +18,22 @@ namespace ve {
 enum class Upscaler : uint8_t {
     None,     ///< The scene renders at the output size (temporalAA decides about TAA).
     Temporal, ///< Renders at renderScale; temporal AA upscales (always on in this mode).
-    Dlss,     ///< NVIDIA DLSS Super Resolution at dlssQuality (falls back to Temporal where it's unavailable).
+    Dlss,     ///< NVIDIA DLSS Super Resolution at upscaleQuality (falls back to Temporal where it's unavailable).
+    Fsr,      ///< AMD FSR 3.1+ upscaling at upscaleQuality (any GPU; falls back to Temporal without its runtime).
+    Xess,     ///< Intel XeSS 2 Super Resolution at upscaleQuality (any GPU; falls back to Temporal without its runtime).
 };
 
-/// DLSS quality modes: how much smaller than the output the scene is rendered.
-enum class DlssQuality : uint8_t {
-    Dlaa,             ///< 1x: anti-aliasing only, no upscaling.
+/// Quality modes of the vendor upscalers (DLSS, FSR, XeSS): how much smaller
+/// than the output the scene is rendered. Each vendor may round its own way.
+enum class UpscaleQuality : uint8_t {
+    Native,           ///< 1x: anti-aliasing only, no upscaling (DLAA, FSR Native AA, XeSS AA).
     Quality,          ///< about 0.67x per axis.
     Balanced,         ///< about 0.58x per axis.
     Performance,      ///< 0.5x per axis.
     UltraPerformance, ///< about 0.33x per axis.
 };
+/// The old name of UpscaleQuality (DLSS was the only vendor upscaler).
+using DlssQuality = UpscaleQuality;
 
 /// The water ripple and foam simulation (docs/11-rivers.md section 9; the
 /// effects module's WaterSimPass runs it, rivers and lakes show it). Nested
@@ -102,6 +107,11 @@ struct RendererSettings {
     float shadowDepthBiasSlope = 2.0f;    ///< Slope-scaled depth bias when rendering shadow maps.
     float shadowPcfRadius = 1.0f;    ///< in texels
     bool debugCascades = false;      ///< Tints the scene by shadow cascade (debugging).
+    /// Debug: draw every opaque mesh's triangle edges over the textured scene
+    /// (needs the fillModeNonSolid GPU feature). Lines are coloured by what
+    /// drew them: instance LOD 0 green, 1 yellow, 2 orange, 3 red, impostors
+    /// magenta, other meshes white. Grass is not included. Env: VE_WIREFRAME=1.
+    bool wireframe = false;
     // --- GPU instancing (InstanceGroup) ---
     float shadowMinCasterTexels = 2.0f;           ///< instances smaller than this (in cascade texels) cast no shadow there
     // --- Instance LOD ---
@@ -114,6 +124,9 @@ struct RendererSettings {
     bool clusteredLights = true;
     /// Decals (DecalProjector, Renderer::decals()): off = none are drawn.
     bool decals = true;
+    /// Translucency (StandardMaterial::setTranslucency, e.g. backlit leaves):
+    /// off = every material is lit as if it had none (a quality / speed option).
+    bool translucency = true;
     /// Instances (trees, rocks...) hidden behind what was drawn last frame are
     /// skipped (Hi-Z occlusion culling of the camera view; HiZPass). Something
     /// that comes into view from behind cover can appear a frame late.
@@ -144,17 +157,27 @@ struct RendererSettings {
     // --- Upscaling (docs/01-architecture.md, "Upscaling") ---
     /// Render the scene smaller than the output and upscale it before post-
     /// processing (bloom, DOF, grading and the UI run at the output size).
-    /// Env: VE_UPSCALER=none|temporal|dlss.
+    /// Env: VE_UPSCALER=none|temporal|dlss|fsr|xess.
     Upscaler upscaler = Upscaler::None;
     /// Upscaler::Temporal: the scene's size per axis as a fraction of the
     /// output, 0.33..1 (1 = TAA at native resolution). Env: VE_RENDER_SCALE.
     float renderScale = 0.75f;
-    /// Upscaler::Dlss: the quality mode (sets the render size). Also the
-    /// render scale of the Temporal fallback when DLSS is unavailable.
-    DlssQuality dlssQuality = DlssQuality::Quality;
+    /// Upscaler::Dlss / Fsr / Xess: the quality mode (sets the render size).
+    /// Also the render scale of the Temporal fallback when the vendor
+    /// upscaler is unavailable. Env: VE_UPSCALE_QUALITY=native|quality|
+    /// balanced|performance|ultra (VE_DLSS_QUALITY: the old name, dlaa = native).
+    UpscaleQuality upscaleQuality = UpscaleQuality::Quality;
+    /// Upscaler::Fsr: strength of FSR's own sharpening (RCAS), 0 = off .. 1 = most.
+    float upscaleSharpness = 0.0f;
     /// Upscaler::Dlss: the DLSS model preset (NGX render preset hint), 0 =
     /// NVIDIA's default for the quality mode; 10..13 = presets J, K, L, M.
     uint32_t dlssPreset = 0;
+    /// Upscaler::Dlss with hardware ray tracing: DLSS Ray Reconstruction
+    /// denoises the ray-traced effects (reflections, GI, soft shadows) as it
+    /// upscales, instead of their own temporal accumulation. Needs an RTX GPU
+    /// and driver with it (Dlss::supportsRayReconstruction()); otherwise
+    /// DLSS Super Resolution runs as usual. Env VE_DLSS_RR=1.
+    bool dlssRayReconstruction = false;
     /// NGX project id the application registers DLSS under (a GUID-like
     /// string; NVIDIA hands out one per shipping title). Empty = the engine's.
     std::string dlssProjectId;
@@ -168,7 +191,9 @@ struct RendererSettings {
     /// shaders can trace rays against it (ray-traced shadows here; RT
     /// reflections and GI in the effects module). Ignored on GPUs without
     /// ray tracing (everything falls back to the rasterised techniques).
-    /// Env: VE_RAY_TRACING=0 doesn't even enable it on the device.
+    /// False when the Renderer starts (or env VE_RAY_TRACING=0): ray tracing
+    /// isn't even enabled on the device, so it can't be switched on later.
+    /// VE_RAY_TRACING=1 turns it on regardless of this.
     bool rayTracing = true;
     /// Directional (sun / moon) shadows traced against the scene instead of
     /// read from the cascades: exact at any distance, no acne or peter-panning,

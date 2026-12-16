@@ -189,18 +189,8 @@ std::shared_ptr<Texture> AssetManager::loadTexture(const std::filesystem::path& 
     }
     if (!tex) {
         if (source.empty()) throw std::runtime_error("Asset not found: " + path.string() + " (no source image or cooked copy)");
-        if (settings.alphaCoverage > 0.0f && settings.mipmaps && settings.type == TextureType::Color && cookable) {
-            // Mips made on the GPU can't keep the alpha coverage: the cooker's mip chain, uncompressed.
-            const ImagePixels image = loadImagePixels(source);
-            std::vector<uint8_t> data;
-            std::vector<VkDeviceSize> offsets;
-            uint32_t width = 0, height = 0;
-            buildRgbaMipChain(image.rgba.data(), uint32_t(image.width), uint32_t(image.height), settings, data, offsets, width, height);
-            tex = Texture::createWithLevels(*m_renderer, width, height, VK_FORMAT_R8G8B8A8_SRGB, data.data(), data.size(), offsets,
-                                            settings.sampler(), {}, name);
-        } else {
-            tex = loadTextureFile(*m_renderer, source, settings.srgb(), settings.mipmaps, settings.sampler());
-        }
+        tex = loadTextureFile(*m_renderer, source, settings.srgb(), settings.mipmaps, settings.sampler(), settings.alphaCutoff,
+                              settings.maxSize);
         ++m_cookStats.texturesSource;
     }
     m_textures[key] = tex;
@@ -239,11 +229,21 @@ void AssetManager::queueCook(const std::string& name, CookWork work)
     jobs::Handle h = jobs::submit([work = std::move(work), result](const std::atomic<bool>& cancelled) { *result = work(cancelled); },
                                   jobs::Lane::Background);
     m_cookJobs[name] = {h, result};
-    m_cookStats.cooking = uint32_t(m_cookJobs.size());
+    m_cookStats.cooking = uint32_t(m_cookJobs.size() + m_deferredCooks.size());
+}
+
+void AssetManager::queueCookLater(const std::string& name, std::function<CookWork()> prepare)
+{
+    if (!m_cook.cookOnDemand || m_cook.synchronous || m_cookJobs.count(name)) return;
+    for (const auto& d : m_deferredCooks)
+        if (d.first == name) return;
+    m_deferredCooks.emplace_back(name, std::move(prepare));
+    m_cookStats.cooking = uint32_t(m_cookJobs.size() + m_deferredCooks.size());
 }
 
 void AssetManager::updateCooking()
 {
+    std::vector<std::string> reload;
     for (auto it = m_cookJobs.begin(); it != m_cookJobs.end();) {
         if (!it->second.handle.done()) {
             ++it;
@@ -252,20 +252,76 @@ void AssetManager::updateCooking()
         const CookJobResult& r = *it->second.result;
         if (r.ok) {
             ++m_cookStats.cookedNow;
-            log::info("Cooked {}: {} (used from the next load)", it->first, r.summary);
+            log::info("Cooked {}: {}{}", it->first, r.summary, r.then ? "" : " (used from the next load)");
+            if (r.then) r.then();
+            if (m_reloadAfterCook.erase(it->first)) reload.push_back(it->first);
         } else if (!it->second.handle.cancelled()) {
             ++m_cookStats.failed;
             log::warn("Cooking {} failed: {}", it->first, r.error);
         }
         it = m_cookJobs.erase(it);
     }
-    m_cookStats.cooking = uint32_t(m_cookJobs.size());
+    // Deferred cooks: prepared here (main thread) one at a time while the pool has room.
+    while (!m_deferredCooks.empty() && m_cookJobs.size() < 2) {
+        auto [name, prepare] = std::move(m_deferredCooks.front());
+        m_deferredCooks.erase(m_deferredCooks.begin());
+        if (CookWork work = prepare()) queueCook(name, std::move(work));
+    }
+    m_cookStats.cooking = uint32_t(m_cookJobs.size() + m_deferredCooks.size());
+    for (const std::string& asset : reload) reloadTexture(asset); // now from the cooked copy (or cooked again)
 }
 
 AssetManager::~AssetManager()
 {
     // Queued cooks never start; running ones finish on their own (they own their data).
     for (auto& [name, job] : m_cookJobs) job.handle.cancel();
+}
+
+std::string AssetManager::cacheKey(const std::filesystem::path& path)
+{
+    try {
+        return resolveCached(path).string();
+    } catch (const std::exception&) {
+        const std::string name = path.is_absolute() ? assetName(path) : path.generic_string();
+        return "cooked:" + name;
+    }
+}
+
+bool AssetManager::textureLoaded(const std::filesystem::path& path)
+{
+    return m_textures.count(cacheKey(path)) != 0;
+}
+
+bool AssetManager::reloadTexture(const std::filesystem::path& path)
+{
+    const std::string key = cacheKey(path);
+    auto it = m_textures.find(key);
+    if (it == m_textures.end()) return false;
+    std::shared_ptr<Texture> old = it->second;
+    m_textures.erase(it);
+    std::shared_ptr<Texture> fresh;
+    try {
+        fresh = loadTexture(path);
+    } catch (const std::exception& e) {
+        log::warn("Reloading {}: {}", path.generic_string(), e.what());
+    }
+    m_textures[key] = old; // the same object stays the cached one
+    // Loaded from the source while its cooked copy is made: load it again then.
+    try {
+        const std::string name = assetName(resolveCached(path));
+        if (m_cookJobs.count(name)) m_reloadAfterCook.insert(name);
+    } catch (const std::exception&) {
+        // (no source: nothing is cooking)
+    }
+    if (!fresh) return false;
+    old->swapContents(*fresh); // (fresh frees the old image)
+    log::info("Reloaded texture {} ({}x{})", path.generic_string(), old->width(), old->height());
+    return true;
+}
+
+void AssetManager::forgetModel(const std::filesystem::path& path)
+{
+    m_models.erase(cacheKey(path));
 }
 
 std::shared_ptr<Model> AssetManager::loadModel(const std::filesystem::path& path)
@@ -518,8 +574,29 @@ void AssetManager::updateMaterials()
 // Texture loading (stb_image)
 // -----------------------------------------------------------------------------
 
+namespace {
+
+// An RGBA8 texture from decoded pixels. Alpha-tested images (see
+// loadTextureFile) get coverage-preserving mips built on the CPU; the rest
+// GPU-blitted mips.
+std::shared_ptr<Texture> createRgba8(Renderer& renderer, const uint8_t* px, uint32_t w, uint32_t h, bool srgb, bool mipmaps,
+                                     SamplerType sampler, float alphaCutoff, const std::string& name)
+{
+    const VkFormat format = srgb ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM;
+    const float cutoff = !mipmaps ? 0.0f : alphaCutoff >= 0.0f ? alphaCutoff : srgb ? detectAlphaCutoff(px, w, h) : 0.0f;
+    if (cutoff > 0.0f) {
+        std::vector<uint8_t> levels;
+        std::vector<VkDeviceSize> offsets;
+        buildRgbaMipChain(px, w, h, srgb ? TextureType::Color : TextureType::Data, cutoff, levels, offsets);
+        return Texture::createWithLevels(renderer, w, h, format, levels.data(), levels.size(), offsets, sampler, {}, name);
+    }
+    return Texture::create2D(renderer, w, h, format, px, size_t(w) * h * 4, mipmaps, sampler, name);
+}
+
+} // namespace
+
 std::shared_ptr<Texture> loadTextureFile(Renderer& renderer, const std::filesystem::path& file, bool srgb,
-                                         bool mipmaps, SamplerType sampler)
+                                         bool mipmaps, SamplerType sampler, float alphaCutoff, uint32_t maxSize)
 {
     const std::string path = file.string();
     const auto bytes = vfs::read(file);
@@ -539,9 +616,29 @@ std::shared_ptr<Texture> loadTextureFile(Renderer& renderer, const std::filesyst
     }
     stbi_uc* px = stbi_load_from_memory(data, size, &w, &h, &channels, 4); // always expand to RGBA
     if (!px) throw std::runtime_error("Failed to load " + path + ": " + stbi_failure_reason());
-    auto tex = Texture::create2D(renderer, uint32_t(w), uint32_t(h),
-                                 srgb ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM, px, size_t(w) * h * 4,
-                                 mipmaps, sampler, file.filename().string());
+    if (maxSize > 0 && uint32_t(std::max(w, h)) > maxSize) {
+        // Halve (2 x 2 averages) until it fits, as the texture cook does.
+        std::vector<uint8_t> img(px, px + size_t(w) * size_t(h) * 4);
+        stbi_image_free(px);
+        while (uint32_t(std::max(w, h)) > maxSize && std::max(w, h) > 1) {
+            const int nw = std::max(1, w / 2), nh = std::max(1, h / 2);
+            std::vector<uint8_t> half(size_t(nw) * size_t(nh) * 4);
+            for (int y = 0; y < nh; ++y)
+                for (int x = 0; x < nw; ++x)
+                    for (int c = 0; c < 4; ++c) {
+                        const int x0 = std::min(x * 2, w - 1), x1 = std::min(x * 2 + 1, w - 1);
+                        const int y0 = std::min(y * 2, h - 1), y1 = std::min(y * 2 + 1, h - 1);
+                        const int sum = img[(size_t(y0) * w + x0) * 4 + c] + img[(size_t(y0) * w + x1) * 4 + c] +
+                                        img[(size_t(y1) * w + x0) * 4 + c] + img[(size_t(y1) * w + x1) * 4 + c];
+                        half[(size_t(y) * nw + x) * 4 + c] = uint8_t((sum + 2) / 4);
+                    }
+            img.swap(half);
+            w = nw;
+            h = nh;
+        }
+        return createRgba8(renderer, img.data(), uint32_t(w), uint32_t(h), srgb, mipmaps, sampler, alphaCutoff, file.filename().string());
+    }
+    auto tex = createRgba8(renderer, px, uint32_t(w), uint32_t(h), srgb, mipmaps, sampler, alphaCutoff, file.filename().string());
     stbi_image_free(px);
     return tex;
 }
@@ -560,15 +657,13 @@ ImagePixels loadImagePixels(const std::filesystem::path& file)
 }
 
 std::shared_ptr<Texture> loadTextureMemory(Renderer& renderer, const void* data, size_t size, bool srgb,
-                                           bool mipmaps, SamplerType sampler, const std::string& name)
+                                           bool mipmaps, SamplerType sampler, const std::string& name, float alphaCutoff)
 {
     int w = 0, h = 0, channels = 0;
     stbi_uc* px = stbi_load_from_memory(static_cast<const stbi_uc*>(data), static_cast<int>(size), &w, &h,
                                         &channels, 4);
     if (!px) throw std::runtime_error("Failed to decode image " + name + ": " + stbi_failure_reason());
-    auto tex = Texture::create2D(renderer, uint32_t(w), uint32_t(h),
-                                 srgb ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM, px, size_t(w) * h * 4,
-                                 mipmaps, sampler, name);
+    auto tex = createRgba8(renderer, px, uint32_t(w), uint32_t(h), srgb, mipmaps, sampler, alphaCutoff, name);
     stbi_image_free(px);
     return tex;
 }

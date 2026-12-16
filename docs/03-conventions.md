@@ -180,9 +180,13 @@ blocks a lamp post without one.
    and textures with `veSample(veMaterial().textures[i], uv)` (normal maps:
    `veUnpackNormal(veSample(...))`, which rebuilds Z for cooked BC5 maps).
    **Opaque shaders also write the thin G-buffer** (used by SSGI/SSR):
-   `layout(location = 1) out vec4 outGBuffer;` … `outGBuffer = veGBuffer(N, roughness);`.
+   `layout(location = 1) out vec4 outGBuffer;` … `outGBuffer = veGBuffer(N, roughness);`,
+   and the albedo target (DLSS Ray Reconstruction's guides):
+   `layout(location = 2) out vec4 outAlbedo;` … `outAlbedo = veGBufferAlbedo(albedo, metallic);`
+   (after decals; `vec3(1.0)` for unlit colour).
    (A reader of that roughness takes `abs(w)`: it is negative for surfaces that keep SSGI off themselves.)
-   If you leave it out, the shader still works, but SSGI/SSR see garbage for those pixels.
+   If you leave them out, the shader still works, but SSGI/SSR (normals) or
+   Ray Reconstruction (albedo) see garbage for those pixels.
    **Decals** (bullet holes, puddles...) land on your shader if it calls
    `veApplyDecals(s, geometricNormal, dFdx(P), dFdy(P), VE_DECAL_LAYERS_ALL)`
    on its `VeSurface` before `veEvaluateLighting(s)` (take the derivatives
@@ -294,7 +298,10 @@ It lives in the standard layout (params[11], textures[15]), so
 `standard_painted.frag` has it too; a custom shader copies standard.frag's
 three lines (`veStandardTranslucency`, `veTranslucentLighting`). It costs
 nothing on materials without it; on those with it, the lights behind the
-surface (which the front skips) are shadow-tested once each. Savanna:
+surface (which the front skips) are shadow-tested once each. Cutout leaves
+also let that share of the sun through their shadows (luminance only: shadow
+maps aren't coloured; two leaves on top of each other pass about the product;
+ray-traced shadows stay solid). Savanna:
 `SAVANNA_LEAFTEST=1` (a plain and a translucent card with a lamp behind them).
 
 **Glass (window panes, bottles, a lamp's chimney):** `"mode": "Transparent"`
@@ -341,8 +348,11 @@ the material file's fields as inputs, translucency included; the preview
 uses the engine's maths) and a "VE Painted" node group with the same maths
 and inputs named like the material file's values, plus an example material
 showing the wiring, so vertex / texture painting looks like the engine while
-you paint. Mark it as an asset (the script does) to reuse it in every
-project. `tools/blender/test_ve_painted.py` / `test_ve_standard.py` check the
+you paint. VE Painted's optional **Paint Mask** input (a vector: x dirt,
+y wear, z wetness) replaces the vertex colours while connected, for painting
+details from textures or procedural masks that you then bake onto the mesh
+(the engine itself still reads vertex colours). Mark it as an asset (the
+script does) to reuse it in every project. `tools/blender/test_ve_painted.py` / `test_ve_standard.py` check the
 groups against the shaders and the export (`blender -b --factory-startup
 --python <test>`). **Imported models** (glTF, FBX, Poly Haven): Material tab >
 VE Engine > **Convert to VE Standard** (or "Convert selected objects") rewires
@@ -560,22 +570,23 @@ never by the code loading it. Its file name's last word picks the type:
 ```
 
 (also `mipmaps`, `compress`, `filter`: Linear / Nearest, `wrap`: Repeat /
-Clamp). A glTF that uses an image as a normal / data map while its settings
+Clamp, `alphaCutoff`). A glTF that uses an image as a normal / data map while its settings
 say otherwise gets a warning naming the fix.
 
-**Cut-out foliage needs `alphaCoverage`.** A leaf or grass texture whose
-blades are a few texels wide loses them in its smaller mip levels: the
-averaged alpha drifts to the image's mean, and from afar the plant turns into
-solid cards (mean above the material's `alphaCutoff`) or disappears (below).
-Give the albedo a settings file with the material's cutoff,
-`leaves_albedo.png.texture`:
+**Cut-out foliage keeps its coverage in the mips.** A leaf or grass texture
+whose blades are a few texels wide would lose them in its smaller mip levels:
+the averaged alpha drifts to the image's mean, and from afar the plant turns
+into solid cards or disappears. Colour images whose alpha looks cut out get
+coverage-preserving mips by themselves (cutoff 0.5); when the material tests
+at another cutoff, or the detection misses (soft edges), give the albedo a
+settings file, `leaves_albedo.png.texture`:
 
 ```json
-{ "alphaCoverage": 0.5 }
+{ "alphaCutoff": 0.5 }
 ```
 
 and every mip level keeps the share of texels that pass that alpha test, so a
-crown or a tuft stays as open as it is close up.
+crown or a tuft stays as open as it is close up (`0` turns it off).
 
 **Cooking.** Textures you load are cooked into GPU-ready files (BC7 colour,
 BC5 normal maps, BC4 greyscale data, with mips: KTX2) in `build/bin/cooked/`:
@@ -587,6 +598,17 @@ changed image, settings file or cooker version cooks again by itself.
 on the source images, `VE_COOK=sync` cooks before loading.
 Normal-map shaders must rebuild Z: use `veUnpackNormal(texel)` (cooked
 normal maps only store X and Y).
+
+**Alpha-tested images keep their coverage in the mips.** Averaging a leaf
+card's alpha makes thin parts (twigs, needles, leaf tips) fall below the
+cutout's 0.5 a few mips down, so trees thin out and go see-through at a
+distance. Colour images whose alpha is cut out (mostly 0 or 1) are detected
+and each mip's alpha is scaled so the same share of texels stays at or above
+0.5, both when cooked and when loaded from the source image (those mips are
+then built on the CPU). `"alphaCutoff"` in the `.texture` file overrides it:
+the material's cutoff if it isn't 0.5, `0` for plain averaging (soft
+transparency the detection mistook for a cutout). Testbed:
+`render.alpha_coverage_mips`.
 
 **Sounds cook too:** WAV and FLAC files become Ogg Vorbis in the same cache
 (the sandbox's 92 MB of WAV: 7 MB), sample-exact in length so loops stay
@@ -625,7 +647,10 @@ so a material change recooks the model. LODs and impostors are rendered by the
 engine, so `vecook` starts a headless renderer for those models (on a Linux
 server without a display: `xvfb-run -a build/bin/vecook`); a game run cooks
 them on the first load of a stale model instead. Code-built meshes
-(`Mesh::fromData`) aren't cooked: their impostors still bake at load.
+(`Mesh::fromData`) aren't cooked, but `buildLodChain` keeps their impostors
+in the impostor cache (`cooked/generated/impostors/`, BC7): the first run
+bakes them and compresses them in the background; later runs load them. Fill
+it ahead of time with `vecook --world <scene>` (`<game> --cook --world ...`).
 
 **Packaging a release:** `build/bin/vecook --package <dir>` (cooks what's
 stale first) writes the game executable, its runtime libraries and one
@@ -679,8 +704,10 @@ engine.addLoadStep("Loading", [&] { buildLevel(engine); });
 engine.addLoadStep("Restoring", [&, save] { ve::save::apply(engine.scene(), save); /* + game data */ });
 ```
 
-A save records moved physics objects of the level, level objects that are
-gone, and every Saveable's state, keyed by persistent id (level objects) or
+A save records moved physics objects of the level (their simulated pose,
+velocity, spin and whether they were asleep, so a thrown crate keeps flying
+and a settled pile stays settled; spawned prefab roots likewise), level
+objects that are gone, and every Saveable's state, keyed by persistent id (level objects) or
 name (code-spawned ones, so give those unique names). The engine's Foliage
 (chopped / picked instances), Terrain (edits) and DayNightCycle (time) are
 Saveable. Slots: `ve::save::folder()` (per-user data folder, or
@@ -903,6 +930,42 @@ ve::debug::sphere(hit.point, 0.2f, ve::debug::kRed, {.duration = 3.0f}); // stay
 - Give jointed debris a layer the character ignores if it shouldn't trip
   the player.
 
+### Vehicles
+
+- A dynamic `Rigidbody` chassis (a box or hull, `mass` ~1000-2000 kg) with
+  `centerOfMassOffset` pulled down ~0.3-0.5 m, plus a `Vehicle`. The
+  default layout is a 4WD car facing -Z; put the wheel meshes on children
+  named `WheelFL` / `WheelFR` / `WheelRL` / `WheelRR` (axle = their local X).
+- Feed `throttle` / `steering` / `brake` / `handBrake` from input every
+  frame; the gearbox is automatic (`gear()`, `engineRpm()` for HUD / sound).
+- Rear-drive only (`frontDrive = false`) with a strong engine spins its
+  tyres: lower `maxEngineTorque` or keep 4WD.
+- The wheels collide with whatever the chassis' layer collides with.
+
+### Ragdolls
+
+- Add a `Ragdoll` to the model's root and list its `bones`: the hips (the
+  root bone, it needs no limits), spine, chest, head and the upper / lower
+  arm and leg joints, each with its `end` joint (the next one down the limb)
+  or a `length` for the head. Hands and feet just follow their parents.
+  `testbed/src/tests/RagdollTests.cpp` has a humanoid set to copy.
+- Limits are per bone: `swing` (cone, degrees) and `twist` (either way).
+  Knees and elbows want a big swing and almost no twist; the spine small
+  ones. They are cones, so a knee can bend sideways a little.
+- To go limp: turn off the Animator / IK (`enabled = false`) and the
+  character's CharacterController, then `activate(velocity)` with its
+  current velocity. Hits: `addImpulse(boneIndex(name), impulse)`;
+  explosions: `addVelocity`.
+- Rays and contacts report the limb's joint object, so a hit's
+  `gameObject->name()` says where it landed.
+- Powered (staggering, hit reactions that keep their posture): set
+  `motorTorque` (~50-200 N m) and leave the Animator on; its pose is the
+  motors' target each frame and `poseError()` says how far off the body is.
+  The hips aren't driven, so a powered ragdoll still falls; it doesn't balance.
+- Getting up: when `atRest()`, `deactivate(true)` (the object moves under
+  the hips, joints stay put), enable the Animator, `blendFromCurrentPose(0.5)`
+  and play the get-up clip: it eases from the lying pose instead of snapping.
+
 ### Animation on top of clips
 
 - Upper-body actions (wave, swing, carry) on a masked layer
@@ -915,6 +978,10 @@ ve::debug::sphere(hit.point, 0.2f, ve::debug::kRed, {.duration = 3.0f}); // stay
 - `FootIK` on anything that walks on uneven ground; `TwoBoneIK` for hands
   that must reach something (a door handle, a ladder rung). Models need end
   joints (Foot / Hand) for the IK to aim with.
+- Walk / run cycles authored moving forwards: set `rootMotionNode` (the
+  hips or the skeleton's root) and drive the character with
+  `rootMotionVelocity()` instead of a hand-tuned speed, so feet don't slide.
+  Clips authored in place need nothing.
 
 ### Multiplayer-ready gameplay
 
@@ -984,8 +1051,15 @@ net().on("chest.open", [this](ve::net::PeerId from, ve::net::Reader& r) {
 - **Testing:** `tools/nettest.sh build-release/bin <out>` runs a host and a
   client on one machine; `NETTEST_SIM="latency=80,jitter=20,loss=0.05"` over
   a bad network (`VE_NET_SIM` in any run), `NETTEST_SERVER=1` with the host
-  as a dedicated server (`VE_SERVER=1` / `EngineConfig::server`). F1 >
-  Network shows peers, round trips and bytes per second.
+  as a dedicated server (`VE_SERVER=1` / `EngineConfig::server`, on the
+  null GPU). F1 > Network shows peers, round trips and bytes per second.
+- **Behind NAT:** set `config.rendezvous` (or VE_RENDEZVOUS) to a running
+  `ve_rendezvous`; host() then advertises `sessionCode()` (show it to the
+  player) and friends `joinCode()` it. Sandbox: `SAVANNA_NET=code:<code>`.
+  The in-process check is the testbed's `net.nat_traversal`.
+- **Servers:** a dedicated server needs no GPU or display (the null GPU);
+  server code must not read pixels back (they're undefined there) and
+  should check `Engine::isServer()` rather than skip rendering itself.
 
 ### Game UI: HUD, menus, inventories
 
@@ -1132,7 +1206,9 @@ desc.lods = {{mesh0, {mat}, /*screenSize*/ 0.10f},   // full detail while radius
              {mesh2, {mat}}};                         // last LOD: threshold ignored
 ```
 
-Far LOD as an impostor (StandardMaterial meshes):
+Far LOD as an impostor (StandardMaterial meshes: base colour and albedo,
+normal and metallic-roughness maps, translucency are baked, so distant trees
+shade, glow when backlit and let light through their shadows as the meshes do):
 
 ```cpp
 auto imp = ve::Impostor::bake(renderer, *mesh0, {material});   // load time, a few ms
@@ -1377,6 +1453,8 @@ platform.addComponent<ve::Rigidbody>(ve::Collider::box({2, 0.2f, 2}), ve::BodyTy
 // Character: add in the constructor, drive it from fixedUpdate().
 m_cc = &addComponent<ve::CharacterController>();
 void fixedUpdate(float dt) override { if (jumpPressed) m_cc->jump(5.5f); m_cc->move(wishVelocity, dt); }
+if (crouchPressed) m_cc->setHeight(1.0f); else if (!m_cc->setHeight(1.8f)) { /* still under something: stay crouched */ }
+m_cc->onLand = [this](float speed) { if (speed > 8.0f) takeDamage((speed - 8.0f) * 10.0f); };  // fall damage
 
 // Queries:
 if (auto hit = physics().raycast(eye, forward, 30.0f)) { /* hit->gameObject, hit->point, hit->normal */ }

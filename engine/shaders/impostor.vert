@@ -1,15 +1,21 @@
 #version 460
-// Octahedral impostor: a camera-facing quad covering the object's bounding
-// sphere. The fragment shader reconstructs the object from the atlas.
+// Octahedral impostor: a camera-facing card in the plane through the object's
+// centre, drawn as a strip of rows fitted to what the blended frames can show
+// (veImpostorStripVertex; the full square around the bounding sphere without
+// an outline). The fragment shader reconstructs the object from the atlas.
 // Material: params[0] = object-space centre (xyz) + radius (w),
-//           params[1].x = frames per side, params[1].y = alpha cutoff,
-//           textures[0] = albedo atlas, textures[1] = normal atlas.
+//           params[1] = frames per side, alpha cutoff, frame resolution (px),
+//                       outline mip levels (0 = no outline),
+//           textures[0] = albedo atlas, textures[1] = normal atlas,
+//           textures[2] = outline (see ve_impostor.glsl).
+#define VE_IMPOSTOR_STRIP
 #include "ve.glsl"
+#include "ve_impostor.glsl"
 
 layout(location = 2) in vec2 inUV;
 
 layout(location = 0) out vec3 outWorldPos;
-layout(location = 1) out vec3 outObjPos;          // this pixel's point on the quad, object space
+layout(location = 1) out vec3 outObjPos;          // this pixel's point on the card, object space
 layout(location = 2) flat out vec3 outObjCamera;  // camera position, object space
 layout(location = 3) flat out mat3 outRotation;   // object -> world rotation (normals)
 layout(location = 6) flat out vec4 outTint;
@@ -24,15 +30,44 @@ void main()
     vec3 pos = model[3].xyz;
     vec3 centre = (model * vec4(m.params[0].xyz, 1.0)).xyz;
     float radius = m.params[0].w * scale;
+    float N = m.params[1].x;
+    vec3 objCamera = transpose(rot) * (frame.cameraPosition.xyz - pos) / scale;
 
-    // Camera right/up from the view matrix.
+    // Camera right/up/forward from the view matrix.
     vec3 right = vec3(frame.view[0][0], frame.view[1][0], frame.view[2][0]);
     vec3 up = vec3(frame.view[0][1], frame.view[1][1], frame.view[2][1]);
-    vec3 world = centre + (right * (inUV.x * 2.0 - 1.0) + up * (1.0 - inUV.y * 2.0)) * radius;
+    vec3 forward = -vec3(frame.view[0][2], frame.view[1][2], frame.view[2][2]);
+
+    // The frames impostor.frag blends (the same for every pixel of this instance).
+    vec3 v = objCamera - m.params[0].xyz;
+    v.y = max(v.y, 0.0);
+    v = length(v) > 1e-5 ? normalize(v) : vec3(0.0, 1.0, 0.0);
+    ivec2 f[3];
+    vec3 w;
+    veImpostorFrames(v, N, f[0], f[1], f[2], w);
+
+    // The coarsest mip the fragments may sample: frame texels per screen pixel
+    // at the centre's depth, plus up to ~25 % for the frame planes' tilt and
+    // depth across the object (their mip is rounded up: trilinear reads it).
+    int outlineMips = int(m.params[1].w);
+    int mip = 0;
+    if (outlineMips > 0) {
+        float depth = max(dot(centre - frame.cameraPosition.xyz, forward), 1e-3);
+        float pixel = 2.0 * depth / (abs(frame.proj[1][1]) * frame.screenSize.y); // world size of a pixel there
+        float lod = log2(max(m.params[1].z * pixel / (2.0 * radius), 1e-6));
+        mip = clamp(int(ceil(lod + 0.35)), 0, outlineMips - 1);
+    }
+    int band, side, top;
+    veImpostorStripCorner(inUV, band, side, top);
+    mat3 toObject = transpose(rot);
+    vec2 c = veImpostorStripVertex(outlineMips > 0 ? m.textures[2] : 0xFFFFFFFFu, mip, N, f, w, band, side, top,
+                                   toObject * right, toObject * up, toObject * forward,
+                                   (objCamera - m.params[0].xyz) / m.params[0].w, false);
+    vec3 world = centre + (right * c.x + up * c.y) * radius;
 
     outWorldPos = world;
     outObjPos = transpose(rot) * (world - pos) / scale;
-    outObjCamera = transpose(rot) * (frame.cameraPosition.xyz - pos) / scale;
+    outObjCamera = objCamera;
     outRotation = rot;
     outTint = veInstanceCustom();
     outLodFade = veInstanceLodFade();

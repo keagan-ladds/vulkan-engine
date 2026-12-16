@@ -32,7 +32,7 @@ namespace ve {
 class Model;
 
 /// Bump when the cooked model format or what cooking computes changes: every model is recooked.
-constexpr uint32_t kModelCookerVersion = 1;
+constexpr uint32_t kModelCookerVersion = 4;
 
 /// Model files the cooker handles (.gltf, .glb).
 bool isCookableModel(const std::filesystem::path& file);

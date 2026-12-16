@@ -3,15 +3,23 @@
 #include <SDL.h>
 #include <SDL_vulkan.h>
 
+#include <algorithm>
 #include <stdexcept>
 
 namespace ve {
 
-Window::Window(const std::string& title, int width, int height, bool hidden)
+Window::Window(const std::string& title, int width, int height, bool hidden, bool windowless)
 {
     // The game has its own main() (SDL_MAIN_HANDLED, no SDL2main): tell SDL
     // the platform setup SDL_main would have done isn't needed.
     SDL_SetMainReady();
+    if (windowless) {
+        // Events only (quit signals, timers): no display, no window.
+        m_windowless = true;
+        m_size = {uint32_t(std::max(1, width)), uint32_t(std::max(1, height))};
+        if (SDL_Init(SDL_INIT_EVENTS) != 0) throw std::runtime_error(std::string("SDL_Init failed: ") + SDL_GetError());
+        return;
+    }
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_GAMECONTROLLER) != 0) {
         throw std::runtime_error(std::string("SDL_Init failed: ") + SDL_GetError());
     }
@@ -37,6 +45,7 @@ Window::~Window()
 
 void Window::show()
 {
+    if (!m_window) return;
     SDL_ShowWindow(m_window);
     SDL_RaiseWindow(m_window);
 }
@@ -73,11 +82,12 @@ void Window::waitForEvent() const
 
 void Window::setTitle(const std::string& title)
 {
-    SDL_SetWindowTitle(m_window, title.c_str());
+    if (m_window) SDL_SetWindowTitle(m_window, title.c_str());
 }
 
 VkExtent2D Window::drawableSize() const
 {
+    if (m_windowless) return m_size;
     int w = 0, h = 0;
     SDL_Vulkan_GetDrawableSize(m_window, &w, &h);
     return {static_cast<uint32_t>(w), static_cast<uint32_t>(h)};
@@ -85,6 +95,7 @@ VkExtent2D Window::drawableSize() const
 
 std::vector<const char*> Window::requiredVulkanExtensions() const
 {
+    if (m_windowless) return {VK_KHR_SURFACE_EXTENSION_NAME, VK_EXT_HEADLESS_SURFACE_EXTENSION_NAME};
     unsigned int count = 0;
     if (!SDL_Vulkan_GetInstanceExtensions(m_window, &count, nullptr)) {
         throw std::runtime_error(std::string("SDL_Vulkan_GetInstanceExtensions: ") + SDL_GetError());
@@ -97,6 +108,13 @@ std::vector<const char*> Window::requiredVulkanExtensions() const
 VkSurfaceKHR Window::createSurface(VkInstance instance) const
 {
     VkSurfaceKHR surface = VK_NULL_HANDLE;
+    if (m_windowless) {
+        auto create = reinterpret_cast<PFN_vkCreateHeadlessSurfaceEXT>(vkGetInstanceProcAddr(instance, "vkCreateHeadlessSurfaceEXT"));
+        VkHeadlessSurfaceCreateInfoEXT info{VK_STRUCTURE_TYPE_HEADLESS_SURFACE_CREATE_INFO_EXT};
+        if (!create || create(instance, &info, nullptr, &surface) != VK_SUCCESS)
+            throw std::runtime_error("vkCreateHeadlessSurfaceEXT failed");
+        return surface;
+    }
     if (!SDL_Vulkan_CreateSurface(m_window, instance, &surface)) {
         throw std::runtime_error(std::string("SDL_Vulkan_CreateSurface: ") + SDL_GetError());
     }

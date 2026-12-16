@@ -92,6 +92,15 @@ void OpaquePass::onGui()
 {
     // Decals are applied by the material shaders while this pass draws.
     ImGui::Checkbox("Decals", &renderer().settings().decals);
+    ImGui::Checkbox("Translucency", &renderer().settings().translucency);
+    ImGui::SameLine();
+    ImGui::Checkbox("Wireframe", &renderer().settings().wireframe);
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Triangle edges over the textured scene.\nInstance LOD 0 green, 1 yellow, 2 orange, 3 red;\nimpostors magenta; other meshes white.");
+    if (!renderer().device().features().fillModeNonSolid) {
+        ImGui::SameLine();
+        ImGui::TextDisabled("(not supported on this GPU)");
+    }
     ImGui::SameLine();
     ImGui::TextDisabled("%u in view, %u spawned", renderer().stats().decals, renderer().decals().count());
 }
@@ -367,6 +376,7 @@ void OpaquePass::declare(PassBuilder& b)
     b.use(r.pointShadowMap(), Access::Sampled);
     b.use(r.sceneColor(), Access::ColorAttachment);
     b.use(r.sceneNormal(), Access::ColorAttachment);
+    b.use(r.sceneAlbedo(), Access::ColorAttachment);
     b.use(r.sceneDepth(), Access::DepthAttachment);
 }
 
@@ -374,10 +384,12 @@ void OpaquePass::execute(RenderContext& ctx)
 {
     Renderer& r = renderer();
     // Reversed-Z: clear depth to 0 (= infinitely far).
-    // Mesh pipelines render to SceneColor + SceneNormal (cleared to 0 = "no surface").
-    ctx.beginRendering({{r.sceneColor(), true, clearColor}, {r.sceneNormal(), true, glm::vec4(0.0f)}},
+    // Mesh pipelines render to SceneColor + SceneNormal + SceneAlbedo (the
+    // G-buffer cleared to 0 = "no surface").
+    ctx.beginRendering({{r.sceneColor(), true, clearColor}, {r.sceneNormal(), true, glm::vec4(0.0f)}, {r.sceneAlbedo(), true, glm::vec4(0.0f)}},
                        {r.sceneDepth(), true, 0.0f});
     r.drawOpaque(ctx); // items and instance batches, nearest first
+    r.drawWireframe(ctx); // debug overlay (RendererSettings::wireframe)
     ctx.endRendering();
 }
 
@@ -391,7 +403,8 @@ void TransparentPass::declare(PassBuilder& b)
     b.use(r.dirShadowMap(), Access::Sampled);
     b.use(r.pointShadowMap(), Access::Sampled);
     b.use(r.sceneColor(), Access::ColorAttachment);
-    b.use(r.sceneNormal(), Access::ColorAttachment); // bound (mesh pipelines have 2 targets) but not written
+    b.use(r.sceneNormal(), Access::ColorAttachment); // bound (mesh pipelines have 3 targets) but not written
+    b.use(r.sceneAlbedo(), Access::ColorAttachment);
     // Depth is tested but not written, and can be sampled (frame.builtinTextures.x)
     // at the same time, e.g. for soft water edges.
     b.use(r.sceneDepth(), Access::DepthRead);
@@ -403,7 +416,7 @@ void TransparentPass::execute(RenderContext& ctx)
     if (ctx.frame->transparent.empty()) return;
     Renderer& r = renderer();
     DepthTarget depth{r.sceneDepth(), false, 0.0f, -1, true};
-    ctx.beginRendering({{r.sceneColor()}, {r.sceneNormal()}}, depth);
+    ctx.beginRendering({{r.sceneColor()}, {r.sceneNormal()}, {r.sceneAlbedo()}}, depth);
     r.drawItems(ctx, ctx.frame->transparent, PassKind::Forward);
     ctx.endRendering();
 }
@@ -483,7 +496,19 @@ struct VelocityPush { // velocity.vert
 VelocityPass::~VelocityPass()
 {
     renderer().destroyPipeline(m_pipeline);
+    renderer().destroyPipeline(m_skinnedPipeline);
+    renderer().destroyPipeline(m_windPipeline);
 }
+
+namespace {
+/// Sways in the wind: standard.vert's wind (StandardMaterial::setWind) is on.
+bool swaysInWind(const Material& m)
+{
+    if (m.shader().desc().vertex != "standard.vert") return false; // (params[10] is the wind only there)
+    const glm::vec4 w = m.vector(StandardMaterial::kWindParam);
+    return w.x > 0.0f || w.y > 0.0f;
+}
+} // namespace
 
 void VelocityPass::setup(RenderGraph& g)
 {
@@ -500,12 +525,38 @@ void VelocityPass::setup(RenderGraph& g)
         .colorAttachment(VK_FORMAT_R16G16_SFLOAT);
     m_pipeline = b.build(r.device().handle());
     vkDestroyShaderModule(r.device().handle(), vert, nullptr);
+
+    // Skinned meshes: positions now (binding 0) and last frame (binding 1, same layout).
+    VkShaderModule skinnedVert = r.loadShader("velocity_skinned.vert");
+    const VkVertexInputBindingDescription bindings[] = {Vertex::binding(), {1, sizeof(Vertex), VK_VERTEX_INPUT_RATE_VERTEX}};
+    const VkVertexInputAttributeDescription positions[] = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, position)},
+                                                           {1, 1, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, position)}};
+    PipelineBuilder sb;
+    sb.shaders(skinnedVert, frag)
+        .vertexInput(bindings, positions)
+        .layout(r.pipelineLayout())
+        .cull(CullMode::None)
+        .colorAttachment(VK_FORMAT_R16G16_SFLOAT);
+    m_skinnedPipeline = sb.build(r.device().handle());
+    vkDestroyShaderModule(r.device().handle(), skinnedVert, nullptr);
     vkDestroyShaderModule(r.device().handle(), frag, nullptr);
+
+    // Still things that sway: wind offset now and last frame, alpha-tested.
+    VkShaderModule windVert = r.loadShader("velocity_wind.vert"), windFrag = r.loadShader("velocity_wind.frag");
+    PipelineBuilder wb;
+    wb.shaders(windVert, windFrag)
+        .vertexInput({&binding, 1}, attributes)
+        .layout(r.pipelineLayout())
+        .cull(CullMode::None)
+        .colorAttachment(VK_FORMAT_R16G16_SFLOAT);
+    m_windPipeline = wb.build(r.device().handle());
+    vkDestroyShaderModule(r.device().handle(), windVert, nullptr);
+    vkDestroyShaderModule(r.device().handle(), windFrag, nullptr);
 }
 
 void VelocityPass::declare(PassBuilder& b)
 {
-    m_active = renderer().temporalAAActive() || renderer().activeUpscaler() == Renderer::ActiveUpscaler::Dlss;
+    m_active = renderer().temporalAAActive() || renderer().activeVendorUpscaler() != nullptr;
     if (!m_active) return;
     b.use(m_velocity, Access::ColorAttachment);
     b.use(renderer().sceneDepth(), Access::Sampled); // velocity.frag keeps only the visible surface
@@ -518,17 +569,54 @@ void VelocityPass::execute(RenderContext& ctx)
     ctx.beginRendering({{m_velocity, true, glm::vec4(100.0f)}});
     const FrameData& f = *ctx.frame;
     if (!f.moving.empty()) {
-        vkCmdBindPipeline(ctx.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipeline);
+        VkPipeline current = VK_NULL_HANDLE;
         const Mesh* bound = nullptr;
         for (uint32_t idx : f.moving) {
             const DrawItem& item = f.items[idx];
+            // Deforming meshes with last frame's vertices use the two-stream pipeline.
+            const VkBuffer previous = item.deforming ? item.mesh->previousVertexBuffer() : VK_NULL_HANDLE;
+            const VkPipeline want = previous ? m_skinnedPipeline : m_pipeline;
+            if (want != current) {
+                vkCmdBindPipeline(ctx.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, want);
+                current = want;
+                bound = nullptr;
+            }
             if (item.mesh != bound) {
                 item.mesh->bind(ctx.cmd);
+                if (previous) {
+                    const VkDeviceSize offset = item.mesh->previousVertexOffset();
+                    vkCmdBindVertexBuffers(ctx.cmd, 1, 1, &previous, &offset);
+                }
                 bound = item.mesh;
             }
             ctx.push(VelocityPush{item.world, item.prevWorld});
             vkCmdDrawIndexed(ctx.cmd, item.submesh->indexCount, 1, item.submesh->firstIndex, 0, 0);
         }
+    }
+    // Wind sway: still draw items and GPU instances (foliage, static batches) whose material sways.
+    // (Moving items above keep their object motion without the sway: the push constants
+    // have room for one matrix with the material.)
+    if (m_windPipeline) {
+        bool bound = false;
+        const Mesh* mesh = nullptr;
+        for (uint32_t idx : f.opaque) {
+            const DrawItem& item = f.items[idx];
+            if (item.deforming || item.world != item.prevWorld || !item.material || !swaysInWind(*item.material)) continue;
+            if (!bound) {
+                vkCmdBindPipeline(ctx.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_windPipeline);
+                bound = true;
+            }
+            if (item.mesh != mesh) {
+                item.mesh->bind(ctx.cmd);
+                mesh = item.mesh;
+            }
+            DrawPush push{};
+            push.model = item.world;
+            push.materialIndex = item.material->gpuIndex();
+            ctx.push(push);
+            vkCmdDrawIndexed(ctx.cmd, item.submesh->indexCount, 1, item.submesh->firstIndex, 0, 0);
+        }
+        renderer().instances().drawWith(ctx, 0, m_windPipeline, swaysInWind);
     }
     ctx.endRendering();
 }
@@ -628,6 +716,11 @@ struct MotionPush { // dlss_motion.frag
     uint32_t depth;
     uint32_t velocity; // VelocityPass output (~0u = none)
 };
+struct GuidePush { // rr_guides.frag
+    uint32_t depth;
+    uint32_t normal;
+    uint32_t albedo;
+};
 
 // READ_ONLY_OPTIMAL (the graph's sampled layout) <-> SHADER_READ_ONLY_OPTIMAL
 // (what NGX expects of its inputs) around the DLSS evaluation.
@@ -646,7 +739,7 @@ void ngxInputBarrier(VkCommandBuffer cmd, const GraphTexture& t, bool toNgx)
                          VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 }
 
-Dlss::ImageRef imageRef(const GraphTexture& t)
+UpscaleImage imageRef(const GraphTexture& t)
 {
     return {t.image.handle, t.image.view, t.desc.format, t.extent,
             VkImageAspectFlags(vk::isDepthFormat(t.desc.format) ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT)};
@@ -656,6 +749,7 @@ Dlss::ImageRef imageRef(const GraphTexture& t)
 UpscalePass::~UpscalePass()
 {
     renderer().destroyPipeline(m_motionPipeline);
+    renderer().destroyPipeline(m_guidePipeline);
     renderer().destroyPipeline(m_depthPipeline);
 }
 
@@ -663,6 +757,8 @@ void UpscalePass::setup(RenderGraph&)
 {
     Renderer& r = renderer();
     m_motionPipeline = r.createFullscreenPipeline({.fragment = "dlss_motion.frag", .colorFormats = {VK_FORMAT_R16G16_SFLOAT}});
+    m_guidePipeline = r.createFullscreenPipeline(
+        {.fragment = "rr_guides.frag", .colorFormats = {VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT}});
     VkShaderModule vert = r.loadShader("fullscreen.vert"), frag = r.loadShader("depth_resample.frag");
     PipelineBuilder b;
     b.shaders(vert, frag)
@@ -679,23 +775,35 @@ void UpscalePass::prepare(FrameData&)
 {
     Renderer& r = renderer();
     if (!r.upscaling()) m_mode = Mode::Off;
-    else if (r.activeUpscaler() == Renderer::ActiveUpscaler::Dlss) m_mode = Mode::Dlss;
+    else if (r.activeVendorUpscaler()) m_mode = Mode::Vendor;
     else if (r.temporalAAActive()) m_mode = Mode::DepthOnly; // TAA wrote PostColor
     else m_mode = Mode::Blit;
-    if (m_mode == Mode::Dlss && m_motion == kNoTexture)
-        m_motion = graph().createTexture("DlssMotion", {.format = VK_FORMAT_R16G16_SFLOAT, .sampler = SamplerType::NearestClamp});
+    if (m_mode == Mode::Vendor && m_motion == kNoTexture)
+        m_motion = graph().createTexture("UpscaleMotion", {.format = VK_FORMAT_R16G16_SFLOAT, .sampler = SamplerType::NearestClamp});
+    m_guides = r.rayReconstructionActive() || buildRayReconstructionGuides;
+    if (m_guides && m_diffuseGuide == kNoTexture) {
+        m_diffuseGuide = graph().createTexture("RRDiffuseAlbedo", {.format = VK_FORMAT_R16G16B16A16_SFLOAT, .sampler = SamplerType::NearestClamp});
+        m_specularGuide = graph().createTexture("RRSpecularAlbedo", {.format = VK_FORMAT_R16G16B16A16_SFLOAT, .sampler = SamplerType::NearestClamp});
+    }
 }
 
 void UpscalePass::declare(PassBuilder& b)
 {
-    if (m_mode == Mode::Off) return;
     Renderer& r = renderer();
+    if (m_guides) {
+        b.use(r.sceneDepth(), Access::Sampled);
+        b.use(r.sceneNormal(), Access::Sampled);
+        b.use(r.sceneAlbedo(), Access::Sampled);
+        b.use(m_diffuseGuide, Access::ColorAttachment);
+        b.use(m_specularGuide, Access::ColorAttachment);
+    }
+    if (m_mode == Mode::Off) return;
     b.use(r.sceneDepth(), Access::Sampled);
     b.use(r.outputDepth(), Access::DepthAttachment);
     if (m_mode == Mode::Blit) {
         b.use(r.sceneColor(), Access::TransferSrc);
         b.use(r.postColor(), Access::TransferDst);
-    } else if (m_mode == Mode::Dlss) {
+    } else if (m_mode == Mode::Vendor) {
         b.use(r.sceneColor(), Access::Sampled);
         if (auto* v = graph().findPass<VelocityPass>(); v && v->enabled) b.use(v->velocity(), Access::Sampled);
         b.use(m_motion, Access::ColorAttachment);
@@ -721,9 +829,15 @@ void UpscalePass::blit(RenderContext& ctx)
 
 void UpscalePass::execute(RenderContext& ctx)
 {
-    if (m_mode == Mode::Off) return;
     Renderer& r = renderer();
     RenderGraph& g = graph();
+    if (m_guides) { // Ray Reconstruction's albedo guides from the G-buffer
+        ctx.fullscreen({{m_diffuseGuide}, {m_specularGuide}}, m_guidePipeline,
+                       GuidePush{g.sampled(r.sceneDepth()), g.sampled(r.sceneNormal()), g.sampled(r.sceneAlbedo())});
+        g.transition(ctx.cmd, m_diffuseGuide, Access::Sampled);
+        g.transition(ctx.cmd, m_specularGuide, Access::Sampled);
+    }
+    if (m_mode == Mode::Off) return;
 
     // Output-sized depth for what's drawn over the output (debug lines).
     DepthTarget depth;
@@ -739,7 +853,8 @@ void UpscalePass::execute(RenderContext& ctx)
         blit(ctx);
         return;
     }
-    if (m_mode != Mode::Dlss) return;
+    if (m_mode != Mode::Vendor) return;
+    VendorUpscaler* vendor = r.activeVendorUpscaler();
 
     // 1. Motion for every pixel: VelocityPass's where something moved, else the camera's.
     const auto* vel = g.findPass<VelocityPass>();
@@ -747,29 +862,52 @@ void UpscalePass::execute(RenderContext& ctx)
                    MotionPush{depthIndex, vel && vel->enabled ? g.sampled(vel->velocity()) : ~0u});
     g.transition(ctx.cmd, m_motion, Access::Sampled);
 
-    // 2. DLSS: inputs in SHADER_READ_ONLY_OPTIMAL, output in GENERAL.
+    // 2. The vendor upscaler: inputs in SHADER_READ_ONLY_OPTIMAL, output in GENERAL.
     const GraphTexture& color = g.get(r.sceneColor());
     const GraphTexture& sceneDepth = g.get(r.sceneDepth());
     const GraphTexture& motion = g.get(m_motion);
     const GraphTexture& out = g.get(r.postColor());
-    for (const GraphTexture* t : {&color, &sceneDepth, &motion}) ngxInputBarrier(ctx.cmd, *t, true);
+    std::vector<const GraphTexture*> inputs{&color, &sceneDepth, &motion};
+    const bool rr = r.rayReconstructionActive() && vendor->supportsRayReconstruction();
+    if (rr) {
+        inputs.push_back(&g.get(m_diffuseGuide));
+        inputs.push_back(&g.get(m_specularGuide));
+        inputs.push_back(&g.get(r.sceneNormal()));
+    }
+    for (const GraphTexture* t : inputs) ngxInputBarrier(ctx.cmd, *t, true);
     const FrameData& f = *ctx.frame;
-    Dlss::Inputs in;
+    UpscaleInputs in;
     in.color = imageRef(color);
     in.depth = imageRef(sceneDepth);
     in.motion = imageRef(motion);
     in.output = imageRef(out);
+    if (rr) {
+        in.rayReconstruction = true;
+        in.diffuseAlbedo = imageRef(g.get(m_diffuseGuide));
+        in.specularAlbedo = imageRef(g.get(m_specularGuide));
+        in.normals = imageRef(g.get(r.sceneNormal()));
+        in.worldToView = f.camera.view;
+        in.viewToClip = f.camera.proj;
+    }
     // DLSS wants FrameGlobals::jitter (how far the image moved, in UV) in
     // render pixels, as is. Measured on an RTX GPU: negating either axis puts
     // each frame's samples in the wrong place (thin lines break up and double,
-    // and the image drifts 2-3x further from native).
-    in.jitter = glm::vec2(f.globals.jitter) * glm::vec2(f.globals.screenSize);
-    in.reset = f.frameNumber != m_lastDlssFrame + 1;
-    in.quality = r.settings().dlssQuality;
+    // and the image drifts 2-3x further from native). FSR and XeSS document
+    // the same convention (the image's shift in pixels, x right, y down);
+    // jitterSign flips an axis should a runtime disagree.
+    in.jitter = glm::vec2(f.globals.jitter) * glm::vec2(f.globals.screenSize) * jitterSign;
+    in.reset = f.frameNumber != m_lastVendorFrame + 1 || vendor != m_lastVendor;
+    in.quality = r.settings().upscaleQuality;
     in.preset = r.settings().dlssPreset;
-    const bool ok = r.dlss().evaluate(ctx.cmd, in);
-    for (const GraphTexture* t : {&color, &sceneDepth, &motion}) ngxInputBarrier(ctx.cmd, *t, false);
-    m_lastDlssFrame = f.frameNumber;
+    in.sharpness = r.settings().upscaleSharpness;
+    in.frameTimeMs = std::max(0.1f, f.deltaTime * 1000.0f);
+    in.cameraNear = f.camera.nearPlane;
+    in.cameraFar = f.camera.farPlane;
+    in.fovY = f.camera.fovY;
+    const bool ok = vendor->evaluate(ctx.cmd, in);
+    for (const GraphTexture* t : inputs) ngxInputBarrier(ctx.cmd, *t, false);
+    m_lastVendorFrame = f.frameNumber;
+    m_lastVendor = vendor;
     if (!ok) blit(ctx); // something to look at rather than garbage
 }
 
@@ -778,19 +916,34 @@ void UpscalePass::onGui()
     Renderer& r = renderer();
     RendererSettings& s = r.settings();
     int upscaler = int(s.upscaler);
-    if (ImGui::Combo("Upscaler", &upscaler, "None (native)\0Temporal (TAA)\0DLSS\0")) s.upscaler = Upscaler(upscaler);
+    if (ImGui::Combo("Upscaler", &upscaler, "None (native)\0Temporal (TAA)\0DLSS\0FSR\0XeSS\0")) s.upscaler = Upscaler(upscaler);
     if (s.upscaler == Upscaler::Temporal) ImGui::SliderFloat("Render scale", &s.renderScale, 0.33f, 1.0f, "%.2f");
-    if (s.upscaler == Upscaler::Dlss) {
-        int q = int(s.dlssQuality);
-        if (ImGui::Combo("DLSS mode", &q, "DLAA\0Quality\0Balanced\0Performance\0Ultra Performance\0"))
-            s.dlssQuality = DlssQuality(q);
-        static const char* kPresets[] = {"Default", "J", "K", "L", "M"};
-        int preset = s.dlssPreset >= 10 && s.dlssPreset <= 13 ? int(s.dlssPreset) - 9 : 0;
-        if (ImGui::Combo("DLSS preset", &preset, kPresets, IM_ARRAYSIZE(kPresets))) s.dlssPreset = preset == 0 ? 0u : uint32_t(preset + 9);
-        ImGui::TextDisabled("%s", r.dlss().status().c_str());
+    if (VendorUpscaler* vendor = r.vendorUpscaler(s.upscaler)) {
+        int q = int(s.upscaleQuality);
+        if (ImGui::Combo("Mode", &q, "Native AA\0Quality\0Balanced\0Performance\0Ultra Performance\0"))
+            s.upscaleQuality = UpscaleQuality(q);
+        if (s.upscaler == Upscaler::Dlss) {
+            static const char* kPresets[] = {"Default", "J", "K", "L", "M"};
+            int preset = s.dlssPreset >= 10 && s.dlssPreset <= 13 ? int(s.dlssPreset) - 9 : 0;
+            if (ImGui::Combo("DLSS preset", &preset, kPresets, IM_ARRAYSIZE(kPresets))) s.dlssPreset = preset == 0 ? 0u : uint32_t(preset + 9);
+        }
+        if (s.upscaler == Upscaler::Fsr) ImGui::SliderFloat("Sharpness", &s.upscaleSharpness, 0.0f, 1.0f, "%.2f");
+        ImGui::TextDisabled("%s", vendor->status().c_str());
+        if (s.upscaler == Upscaler::Dlss) {
+            ImGui::Checkbox("Ray Reconstruction", &s.dlssRayReconstruction);
+            ImGui::SameLine();
+            ImGui::TextDisabled("%s", r.rayReconstructionActive()      ? "(running)"
+                                      : !r.rayTracing().active()       ? "(needs ray tracing)"
+                                                                       : r.dlss().rayReconstructionStatus().c_str());
+            ImGui::Checkbox("Build RR guides", &buildRayReconstructionGuides);
+        }
+        bool flipX = jitterSign.x < 0.0f, flipY = jitterSign.y < 0.0f;
+        if (ImGui::Checkbox("Flip jitter X", &flipX)) jitterSign.x = flipX ? -1.0f : 1.0f;
+        ImGui::SameLine();
+        if (ImGui::Checkbox("Flip jitter Y", &flipY)) jitterSign.y = flipY ? -1.0f : 1.0f;
     }
     const VkExtent2D in = r.renderExtent(), out = r.outputExtent();
-    static const char* kActive[] = {"none", "temporal AA", "DLSS"};
+    static const char* kActive[] = {"none", "temporal AA", "DLSS", "FSR", "XeSS"};
     ImGui::Text("Scene %ux%u -> output %ux%u (%s)", in.width, in.height, out.width, out.height,
                 kActive[int(r.activeUpscaler())]);
 }

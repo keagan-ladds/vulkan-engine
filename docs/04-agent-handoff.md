@@ -65,6 +65,7 @@ All of these run with Vulkan validation on in Debug builds. Any
 | Check | Command |
 |---|---|
 | Header documentation | `python3 tools/check_docs.py --changed` (headers this branch touched; exit 1 if anything is undocumented), `python3 tools/check_docs.py` (whole codebase), `cmake --build build --target docs` (HTML reference in `build/docs/html`). Needs `doxygen` |
+| Engine features (fast, any machine) | `cmake --build build --target testbed && cd build/testbed && xvfb-run -a ./testbed --test` → `[testbed]` lines, `done: N passed, 0 failed`, exit 0. A small world (ground, sun, camera) with one test per engine feature (physics, rendering, animation); ray tracing off unless `--rt`. `--list`, globs (`--test 'physics.*'`), `VE_HEADLESS=1 ... --shots <dir>` for screenshots. See `testbed/README.md`; add a test there with each engine feature |
 | Smoke test (pickup, weather, exits by itself) | `cd build/bin && SAVANNA_AUTOTEST=1 ./savanna` → `[autotest]` lines, exit code 0. `SAVANNA_AUTOTEST=<step>` starts at that step. Headless, step 86 compares frames with a setting on and off (its picture checks; they set their own weather, time of day and view); `SAVANNA_AUTOTEST_KEEP=<folder>` keeps those frames, to see what a check measured, and `SAVANNA_AUTOTEST_PICTURE=<n>` runs only the n-th of them (0 = the first; with `SAVANNA_AUTOTEST=85` that is one check in minutes) |
 | Multiplayer (host + client processes) | `tools/nettest.sh build-release/bin /tmp/net` → `[nettest host]` / `[nettest client]` lines (building, avatars, player ids, per-player saves, replies, `From`, bodies that follow, NetworkAnimator, foliage save state, interest, lag compensation, request budget, bandwidth, kick), exit 0; screenshots `net-host.png`, `net-client.png`. Also with `NETTEST_SIM="latency=80,jitter=20,loss=0.05"` (bad network) and `NETTEST_SERVER=1` (host as dedicated server) |
 | Title screen | `VE_HEADLESS=1 SAVANNA_MENU=1 VE_CAPTURE=title.png VE_CAPTURE_FRAME=60 VE_BENCH=4,62 ./savanna` |
@@ -78,7 +79,7 @@ All of these run with Vulkan validation on in Debug builds. Any
 | Clean shutdown | send SIGTERM (`timeout 10 ./savanna`): SDL turns it into a normal quit, so the whole shutdown path runs |
 | Benchmark | `VE_HEADLESS=1 VE_BENCH=120,30 SAVANNA_TIME=17.6 SAVANNA_WEATHER=0 ./savanna` (Release) → `[bench]` lines: main-thread CPU ms, frame ms, physics step, total and per-pass GPU ms, then exit |
 | Screenshot | `VE_HEADLESS=1 VE_CAPTURE=shot.png VE_CAPTURE_FRAME=60 ./savanna` (any test hook works alongside). On a software rasteriser `veSampleGrad` filters anisotropically itself so the ground looks as it does on a GPU (`VE_SOFTWARE_ANISOTROPY=0`: lavapipe's own, blurred result) |
-| Upscaling | add `VE_UPSCALER=temporal VE_RENDER_SCALE=0.5` (or `VE_UPSCALER=dlss VE_DLSS_QUALITY=performance`: TAA fallback without an RTX GPU) to any run; the autotest's stump step checks the sizes (`[autotest] upscaling:`). DLSS code compiles only with `-DVE_DLSS_SDK_DIR=<NVIDIA DLSS checkout>` |
+| Upscaling | add `VE_UPSCALER=temporal VE_RENDER_SCALE=0.5` (or `VE_UPSCALER=dlss|fsr|xess VE_UPSCALE_QUALITY=performance`: TAA fallback without the SDK and runtime) to any run; the autotest's stump step checks the sizes (`[autotest] upscaling:`). DLSS / FSR / XeSS code compiles only with `-DVE_DLSS_SDK_DIR` / `-DVE_FSR_SDK_DIR` / `-DVE_XESS_SDK_DIR`; `render.vendor_upscaler_fallback` checks the fallback |
 | Big worlds in the editor | `SAVANNA_EDITORTEST=bigworld VE_HEADLESS=1 ./savanna` → `[editortest] big world:` lines (savanna switched to sector files in /tmp: Edit mode streams and cooks around the camera, save splits the outposts out, an edit rewrites one file, reopen far away reads none, the edit is back), then exit |
 | Ray tracing A/B | ray tracing GPUs: `VE_HEADLESS=1 SAVANNA_TIME=16.5 SAVANNA_WEATHER=0 VE_CAPTURE=a.png VE_CAPTURE_FRAME=90 VE_BENCH=30,100 ./savanna`, then the same with `VE_RAY_TRACING=0` (no ray tracing at all), `SAVANNA_RT_SHADOWS=0` (cascaded sun shadows) or `SAVANNA_RT_FX=0` (screen-space GI / reflections). `SAVANNA_RT_LOD_BIAS=<n>`, `SAVANNA_SUN_SIZE=<degrees>` tune. Views worth comparing: fog shafts `SAVANNA_TIME=17.6 SAVANNA_WEATHER=1`; fire shadows `SAVANNA_TIME=21.3 SAVANNA_POSE=27,3.4,17,45,-10`; water reflections `SAVANNA_TIME=16.5 SAVANNA_POSE=-66,5,98,135,-10`. The autotest's `ray tracing:` lines check structures, skinned refits, effects and switching off / on (`not supported` elsewhere) |
 | World streaming | `SAVANNA_STREAMTEST=1 VE_HEADLESS=1 ./savanna` → `[streamtest]` lines (outposts out at the start, loaded on approach, unloaded, saved + loaded while out, door state kept, destroyed stays gone), then exit |
@@ -98,6 +99,23 @@ renders Vulkan 1.4 on the CPU: correct images and validation, but frames take
 ~0.5–1 s, and its worker threads share the cores, so judge CPU changes by the
 benchmark's *main thread* time and GPU changes by per-pass time. Compare two
 builds by alternating runs (A, B, A, B): absolute numbers drift with load.
+
+Mesa 25.2's lavapipe reports ray queries, so the engine turns its ray-traced
+path on there (slower: `VE_RAY_TRACING=0` for quick lavapipe checks). It used
+to crash the savanna right after loading: lavapipe encodes only the first
+"active count" TLAS leaves, so a TLAS must list every active instance before
+any inactive one, and it runs a ray query's follow-up loads for lanes without
+a hit, so indices read from hit data must be clamped before they address
+memory (docs/01-architecture.md §5.6b). On lavapipe a device address is a
+host pointer, so a debug build can walk a TLAS on the CPU after the frame's
+fence (`src/gallium/frontends/lavapipe/lvp_acceleration_structure.h` has the
+node layout). Mesa's source matching the
+installed driver is in the Ubuntu archive
+(`http://security.ubuntu.com/ubuntu/pool/main/m/mesa/mesa_<version>.orig.tar.xz`;
+lavapipe is `src/gallium/frontends/lavapipe`, the shared BVH builder
+`src/vulkan/runtime/bvh`). The testbed has ray tracing off by default
+(`RendererSettings::rayTracing = false` at startup leaves the extensions off
+the device), so it runs on lavapipe as is.
 
 Screenshots without a display server tool: capture the window with
 `xwd -name "Savanna - vulkan-engine test scene" -silent -display :0 > shot.xwd`
@@ -148,9 +166,9 @@ north (-Z), 90 looks west (-X).
   deletions *before* destroying the bindless set. Keep that order.
 - **Fixed vertex format:** shaders that ignore attributes are fine. The
   validation layer's `Shader-OutputNotConsumed` perf warning is filtered on purpose.
-- **Mesh pipelines have 2 colour attachments** (SceneColor + SceneNormal). Any
-  pass that draws scene materials must bind both (`TransparentPass` does, and
-  leaves the normal target unwritten). Otherwise pipeline/rendering attachment
+- **Mesh pipelines have 3 colour attachments** (SceneColor + SceneNormal +
+  SceneAlbedo). Any pass that draws scene materials must bind all three
+  (`TransparentPass` does, and leaves the G-buffer targets unwritten). Otherwise pipeline/rendering attachment
   counts mismatch. Full-screen passes are unaffected.
 - **FoliageSystem and windowed-grass callbacks run as jobs on the engine pool,
   several at once.** `FoliageWorld::height`, `normal`, every

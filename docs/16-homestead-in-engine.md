@@ -194,7 +194,7 @@ What the path tracer gave these plants for free is carried by the assets:
 | Inside a tuft little of the sky's light and of the ground's bounce arrives | The alpha of the same vertex colours, from 64 rays a vertex against the tuft's own blades; the tuft materials read it as occlusion (`"vertexOcclusion"`, stage 8). The cards carry their tuft's values from foot to top. Grass layers do not read it: the veld has `GrassLayer::selfShade` |
 | Blades are lit by each other and by the sunlit ground under them: half again as bright as the scan under the sun alone | The plant materials' base colour (`PLANT_GAIN`, measured on the hero frame) |
 | A stone stands in its own shade where it meets the ground | Vertex colours of the stones (`STONE_BASE_SHADE`) |
-| Blades and leaflets thinner than a texel still add up to a tuft or a crown | The new `alphaCoverage` texture setting on the cut-out atlases |
+| Blades and leaflets thinner than a texel still add up to a tuft or a crown | The `alphaCutoff` texture setting on the cut-out atlases (coverage-preserving mips) |
 
 ## The ground
 

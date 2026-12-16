@@ -168,17 +168,14 @@ void Editor::drawTerrainBiomes(Terrain& terrain)
     }
 
     ImGui::Spacing();
-    ImGui::SetNextItemWidth(-130.0f);
-    if (ImGui::BeginCombo("##addbiome", "Add a biome file...")) {
-        const auto files = listAssets(".biome");
-        if (files.empty()) ImGui::TextDisabled("No .biome files in assets/");
-        for (const auto& path : files) {
-            if (!ImGui::Selectable(path.c_str())) continue;
-            beginEdit(terrain);
-            terrain.biomes.push_back(loadBiomeAsset(path));
+    if (ImGui::Button("Add a biome file...")) {
+        pickAsset("Add a biome file", ".biome", "", [this, terrainId](const std::string& path) {
+            auto* t = dynamic_cast<Terrain*>(m_engine->scene().findById(terrainId));
+            if (path.empty() || !t) return;
+            beginEdit(*t);
+            t->biomes.push_back(loadBiomeAsset(path));
             endEdit("Add biome " + stem(path));
-        }
-        ImGui::EndCombo();
+        });
     }
     ImGui::SameLine();
     if (ImGui::Button("New biome file")) {
@@ -219,15 +216,7 @@ bool Editor::drawPlantList(const char* label, std::vector<BiomePlant>& list, boo
         BiomePlant& p = list[i];
         ImGui::PushID(int(i));
         ImGui::SetNextItemWidth(-175.0f);
-        if (ImGui::BeginCombo("##type", p.type.empty() ? "(choose a file)" : p.type.c_str())) {
-            for (const auto& path : listAssets(plantExtension(grass))) {
-                if (ImGui::Selectable(path.c_str(), path == p.type)) {
-                    p.type = path;
-                    oneShot(std::string("Set ") + label);
-                }
-            }
-            ImGui::EndCombo();
-        }
+        if (assetField("##type", p.type, plantExtension(grass))) oneShot(std::string("Set ") + label);
         ImGui::SameLine();
         ImGui::SetNextItemWidth(55.0f);
         if (ImGui::DragFloat("##density", &p.density, 0.01f, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp)) changed = true;
@@ -466,50 +455,20 @@ void Editor::drawAssetEditor()
 
 void Editor::newAssetDialog(const std::string& path, Json content, std::function<void(const std::string&)> onCreated)
 {
-    std::snprintf(m_newAssetBuffer, sizeof(m_newAssetBuffer), "%s", path.c_str());
-    m_newAssetExt = std::filesystem::path(path).extension().string();
-    m_newAssetContent = std::move(content);
-    m_newAssetDone = std::move(onCreated);
-    m_openNewAsset = true;
-}
-
-void Editor::drawNewAssetPopup()
-{
-    if (m_openNewAsset) {
-        ImGui::OpenPopup("New asset file");
-        m_openNewAsset = false;
-    }
-    if (!ImGui::BeginPopupModal("New asset file", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
-    ImGui::TextUnformatted("Path (relative to the assets folder):");
-    ImGui::SetNextItemWidth(360.0f);
-    const bool enter = ImGui::InputText("##newasset", m_newAssetBuffer, sizeof(m_newAssetBuffer), ImGuiInputTextFlags_EnterReturnsTrue);
-    const std::string path = m_newAssetBuffer;
-    const bool badExt = std::filesystem::path(path).extension().string() != m_newAssetExt;
-    const bool exists = !badExt && DataAssets::exists(path);
-    if (badExt) ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.4f, 1.0f), "The file must end in %s", m_newAssetExt.c_str());
-    if (exists) ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.4f, 1.0f), "That file already exists");
-    ImGui::BeginDisabled(badExt || exists);
-    if (ImGui::Button("Create") || (enter && !badExt && !exists)) {
-        Json content = m_newAssetContent;
-        if (kindOf(path) == AssetKind::Biome && content.is_object()) content["name"] = stem(path);
-        if (DataAssets::create(path, content)) {
-            m_assetCacheAge = 1e9f; // list it
-            m_status = "Created " + path;
-            if (m_newAssetDone) m_newAssetDone(path);
-        } else {
-            m_status = "Can't write " + path;
-        }
-        m_statusTime = 3.0f;
-        m_newAssetDone = nullptr;
-        ImGui::CloseCurrentPopup();
-    }
-    ImGui::EndDisabled();
-    ImGui::SameLine();
-    if (ImGui::Button("Cancel")) {
-        m_newAssetDone = nullptr;
-        ImGui::CloseCurrentPopup();
-    }
-    ImGui::EndPopup();
+    pickSavePath("New " + std::filesystem::path(path).extension().string().substr(1) + " file", std::filesystem::path(path).extension().string(),
+                 path, [this, content = std::move(content), onCreated = std::move(onCreated)](const std::string& file) {
+                     Json c = content;
+                     if (kindOf(file) == AssetKind::Biome && c.is_object()) c["name"] = stem(file);
+                     if (DataAssets::create(file, c)) {
+                         m_assetCacheAge = 1e9f; // list it
+                         m_status = "Created " + file;
+                         if (onCreated) onCreated(file);
+                     } else {
+                         m_status = "Can't write " + file;
+                     }
+                     m_statusTime = 3.0f;
+                 });
+    m_savePicker.mustBeNew = true;
 }
 
 } // namespace ve

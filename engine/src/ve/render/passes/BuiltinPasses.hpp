@@ -22,6 +22,8 @@
 
 namespace ve {
 
+class VendorUpscaler;
+
 /// GPU skinning of every active SkinnedMeshRenderer (first thing in the frame).
 class SkinningPass : public RenderPass {
 public:
@@ -133,8 +135,9 @@ private:
 /// changed): each is drawn again into Velocity (RG16F, where it was on screen
 /// last frame minus where it is now, in UV), where it is the visible surface.
 /// Everything else keeps the cleared value (> 10 = "not moving"), for which
-/// TAA derives the motion from depth and the camera. Vertex animation (wind,
-/// skinning) isn't included. Only runs with TAA or DLSS.
+/// TAA derives the motion from depth and the camera. Skinned meshes are
+/// drawn too, with last frame's skinned vertices, so their deformation moves;
+/// other vertex animation (wind) isn't included. Only runs with TAA or DLSS.
 class VelocityPass : public RenderPass {
 public:
     VelocityPass() : RenderPass("Motion vectors", RenderStage::AfterOpaque, -1000) {}
@@ -147,6 +150,8 @@ public:
 private:
     TextureId m_velocity = kNoTexture;
     VkPipeline m_pipeline = VK_NULL_HANDLE;
+    VkPipeline m_skinnedPipeline = VK_NULL_HANDLE; ///< two vertex streams: now and last frame
+    VkPipeline m_windPipeline = VK_NULL_HANDLE;    ///< still meshes / instances that sway (velocity_wind.*)
     bool m_active = false;
 };
 
@@ -180,13 +185,29 @@ private:
 
 /// While Renderer::upscaling(): resamples SceneDepth into the output-sized
 /// PostDepth (Renderer::outputDepth(), for debug lines over the output) and,
-/// for Renderer::ActiveUpscaler::Dlss, fills motion vectors for every pixel
-/// (VelocityPass's, else camera motion from depth) and has DLSS write PostColor.
-/// If nothing else wrote PostColor (TAA disabled, DLSS failed), it is a
-/// bilinear blit of SceneColor. Its F1 section holds the upscaler settings.
+/// for a vendor upscaler (DLSS, FSR, XeSS), fills motion vectors for every pixel
+/// (VelocityPass's, else camera motion from depth) and has it write PostColor.
+/// If nothing else wrote PostColor (TAA disabled, the upscaler failed), it is a
+/// bilinear blit of SceneColor. With DLSS Ray Reconstruction
+/// (Renderer::rayReconstructionActive()) it first builds the diffuse and
+/// specular albedo guides from the G-buffer (rr_guides.frag). Its F1 section
+/// holds the upscaler settings.
 class UpscalePass : public RenderPass {
 public:
     UpscalePass() : RenderPass("Upscaling", RenderStage::PostProcess, -90) {}
+    /// Build the Ray Reconstruction guides every frame even while it isn't
+    /// running (to look at them, or test them). F1 > Upscaling.
+    bool buildRayReconstructionGuides = false;
+    /// Ray Reconstruction's diffuse albedo guide (RGBA16F, render size; base
+    /// colour × (1 − metallic), 1 for the sky); kNoTexture until first built.
+    TextureId diffuseAlbedoGuide() const { return m_diffuseGuide; }
+    /// Ray Reconstruction's specular albedo guide (RGBA16F, render size; the
+    /// environment BRDF's F0 × A + B, 0 for the sky); kNoTexture until first built.
+    TextureId specularAlbedoGuide() const { return m_specularGuide; }
+    /// Multiplies the jitter handed to the vendor upscaler per axis (1 or -1):
+    /// a debugging aid for a runtime whose sign convention differs (thin lines
+    /// doubling or the image swimming while still). F1 > Upscaling.
+    glm::vec2 jitterSign{1.0f, 1.0f};
     ~UpscalePass() override;
     void setup(RenderGraph& graph) override;
     void prepare(FrameData& frame) override;
@@ -195,13 +216,17 @@ public:
     void onGui() override;
 
 private:
-    enum class Mode { Off, DepthOnly, Dlss, Blit };
+    enum class Mode { Off, DepthOnly, Vendor, Blit };
     void blit(RenderContext& ctx); ///< SceneColor -> PostColor (bilinear)
     Mode m_mode = Mode::Off;
-    TextureId m_motion = kNoTexture;  ///< DLSS motion vectors (render size; created on first use)
+    bool m_guides = false;              ///< build the Ray Reconstruction guides this frame
+    TextureId m_diffuseGuide = kNoTexture, m_specularGuide = kNoTexture;
+    PipelineHandle m_guidePipeline;     ///< rr_guides.frag
+    TextureId m_motion = kNoTexture;  ///< vendor upscaler motion vectors (render size; created on first use)
     PipelineHandle m_motionPipeline;  ///< dlss_motion.frag
     VkPipeline m_depthPipeline = VK_NULL_HANDLE; ///< depth_resample.frag (writes depth only)
-    uint64_t m_lastDlssFrame = ~0ull;
+    uint64_t m_lastVendorFrame = ~0ull;
+    VendorUpscaler* m_lastVendor = nullptr; ///< (a switch resets the history)
 };
 
 /// HDR -> display. Settings are public so games can drive them (e.g. dim at night).

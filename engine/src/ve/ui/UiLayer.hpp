@@ -53,6 +53,7 @@ private:
     friend class UiPass;
     Engine* m_engine = nullptr;
     bool m_initialized = false;
+    bool m_windowless = false; ///< no OS window (null-GPU server): no SDL platform backend
     bool m_rendered = false;
     std::vector<std::pair<std::string, std::function<void()>>> m_sections; ///< addOverlaySection
     float m_frameTimes[120]{};

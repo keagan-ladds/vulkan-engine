@@ -16,7 +16,8 @@
 //   vecook --world <scene>      also cook that scene's world: terrain sectors, the
 //                               foliage on them, environment maps, grass masks
 //                               (repeatable; cooked/world/; --force: all; navmesh tiles
-//                               are kept as the game builds them)
+//                               are kept as the game builds them), and the impostors
+//                               its foliage bakes (cooked/generated/impostors/)
 //   vecook --out <dir> <assets folder>...
 //
 // The same from the game's own executable (`<game> --cook [options]`, calling
@@ -50,6 +51,7 @@
 
 #include "ve/app/CookTool.hpp"
 
+#include <ve/assets/AssetManager.hpp>
 #include <ve/assets/Cookers.hpp>
 #include <ve/core/Engine.hpp>
 #include <ve/scene/Scene.hpp>
@@ -381,6 +383,12 @@ int cookToolMain(int argc, char** argv)
             ++failed;
             break;
         }
+        // Impostors the world's foliage bakes go to the impostor cache now
+        // (compressed; bakeImpostorCached), so the game loads them.
+        ve::AssetManager::CookOptions cooking = engine->assets().cooking();
+        cooking.cookOnDemand = true;
+        cooking.synchronous = true;
+        engine->assets().setCooking(cooking);
         ve::Scene& scene = engine->scene();
         scene.clear();
         try {

@@ -210,12 +210,16 @@ float veInstanceLodFade()
 
 #ifdef VE_FRAGMENT_STAGE
 // ---- Thin G-buffer --------------------------------------------------------------
-// Opaque mesh shaders render to two targets: location 0 = lit colour,
-// location 1 = SceneNormal. Declare
+// Opaque mesh shaders render to three targets: location 0 = lit colour,
+// location 1 = SceneNormal, location 2 = SceneAlbedo. Declare
 //     layout(location = 1) out vec4 outGBuffer;
+//     layout(location = 2) out vec4 outAlbedo;
 // and write  outGBuffer = veGBuffer(worldNormal, roughness);
-// Screen-space effects (SSR, SSGI) read it. Shaders that don't write it leave
-// undefined values there (those pixels then look wrong in SSR/SSGI).
+//            outAlbedo = veGBufferAlbedo(albedo, metallic);
+// Screen-space effects (SSR, SSGI) read the normals; DLSS Ray Reconstruction
+// builds its albedo guides from SceneAlbedo. Shaders that don't write them
+// leave undefined values there (those pixels then look wrong in SSR/SSGI, and
+// Ray Reconstruction smears them).
 //
 // `ownFill`: the surface brings the occlusion of its fill light with it
 // (baked into its mesh: StandardMaterial::setVertexOcclusion). Its roughness
@@ -231,6 +235,12 @@ vec4 veGBuffer(vec3 worldNormal, float roughness, bool ownFill)
 vec4 veGBuffer(vec3 worldNormal, float roughness)
 {
     return veGBuffer(worldNormal, roughness, false);
+}
+// The surface's base colour (linear, as lit; after decals) and metallic.
+// Unlit and emissive-only surfaces write albedo 1 (their colour isn't lit).
+vec4 veGBufferAlbedo(vec3 albedo, float metallic)
+{
+    return vec4(clamp(albedo, 0.0, 1.0), clamp(metallic, 0.0, 1.0));
 }
 
 // LOD crossfade: the outgoing and incoming LOD copies discard complementary
@@ -353,6 +363,44 @@ void veStandardCutout(VeMaterial m, vec2 uv)
 {
     float alpha = m.params[0].a * veSampleOr(m.textures[0], uv * m.params[3].xy, vec4(1.0)).a;
     if (m.params[1].w > 0.0 && alpha < m.params[1].w) discard;
+}
+
+// StandardMaterial translucency in shadow maps: a translucent surface (leaf)
+// lets through its shadow the share of light its lit back shows
+// (veStandardTranslucency): luminance(albedo x translucency colour) x amount
+// x translucency map. Shadow maps hold depth only, so it is coverage: that
+// share of the surface's shadow texels is discarded at random, which the
+// shadow filter (PCF) averages into partial light. `seed` (veShadowLayerSeed,
+// per triangle and object) makes each layer's pattern independent, so two
+// stacked leaves pass about t x t. The light isn't tinted. Off with
+// RendererSettings::translucency.
+void veStandardShadowTransmission(VeMaterial m, vec2 uv, uint seed)
+{
+    vec4 tr = m.params[11];
+    if (tr.w <= 0.0 || (frame.lightCounts.w & 4u) != 0u) return; // flag 4: RendererSettings::translucency off
+    vec3 albedo = m.params[0].rgb * veSampleOr(m.textures[0], uv * m.params[3].xy, vec4(1.0)).rgb;
+    float t = tr.w * (1.0 - m.params[1].y) * dot(albedo * tr.rgb, vec3(0.2126, 0.7152, 0.0722));
+    if (m.textures[15] != VE_INVALID) t *= veSample(m.textures[15], uv).r;
+    if (t <= 0.0) return;
+    uvec3 v = uvec3(uvec2(gl_FragCoord.xy), seed) * uvec3(1664525u, 1013904223u, 2654435769u);
+    uint h = (v.x ^ v.y ^ v.z) * 0x2c1b3c6du;
+    h ^= h >> 15u; h *= 0x297a2d39u; h ^= h >> 12u;
+    if (float(h >> 8u) * (1.0 / 16777216.0) < clamp(t, 0.0, 1.0)) discard;
+}
+#endif
+
+#ifdef VE_VERTEX_STAGE
+// Per-triangle seed for veStandardShadowTransmission (shadow vertex shaders
+// write it flat to location 2; the triangle's provoking vertex decides).
+// Mixes the vertex, the instance and the object's position (`model`), so
+// separate objects sharing a mesh get their own patterns.
+uint veShadowLayerSeed(mat4 model)
+{
+    uvec3 p = floatBitsToUint(model[3].xyz);
+    uint h = uint(gl_VertexIndex) * 747796405u + uint(gl_InstanceIndex) * 2891336453u;
+    h ^= p.x * 1664525u ^ p.y * 22695477u ^ p.z * 134775813u;
+    h ^= h >> 15u; h *= 0x2c1b3c6du; h ^= h >> 12u; h *= 0x297a2d39u; h ^= h >> 15u;
+    return h;
 }
 #endif
 

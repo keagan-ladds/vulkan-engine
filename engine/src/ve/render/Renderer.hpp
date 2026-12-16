@@ -29,6 +29,8 @@
 #include "ve/gfx/Swapchain.hpp"
 #include "ve/render/Decals.hpp"
 #include "ve/render/Dlss.hpp"
+#include "ve/render/Fsr.hpp"
+#include "ve/render/Xess.hpp"
 #include "ve/render/FrameCapture.hpp"
 #include "ve/render/FrameData.hpp"
 #include "ve/render/Instancing.hpp"
@@ -214,6 +216,11 @@ public:
     /// Thin G-buffer written by opaque geometry: xyz = world normal, w = roughness
     /// (all zero where nothing was drawn). Used by screen-space effects (SSR, SSGI).
     static constexpr VkFormat kSceneNormalFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
+    /// Third G-buffer target written by opaque geometry: rgb = base colour
+    /// (sRGB-encoded in memory, linear when sampled), a = metallic (all zero
+    /// where nothing was drawn). DLSS Ray Reconstruction builds its diffuse /
+    /// specular albedo guides from it.
+    static constexpr VkFormat kSceneAlbedoFormat = VK_FORMAT_R8G8B8A8_SRGB;
     /// Format of the scene depth (reversed Z: 1 = near).
     static constexpr VkFormat kDepthFormat = VK_FORMAT_D32_SFLOAT;
     /// Format of the shadow maps.
@@ -339,6 +346,13 @@ public:
     /// buildings (static batches) and near terrain occlude what's behind them
     /// whichever path draws them.
     void drawOpaque(RenderContext& ctx);
+    /// The wireframe overlay is on (RendererSettings::wireframe) and the GPU
+    /// can draw lines from triangles (fillModeNonSolid).
+    bool wireframeActive() const;
+    /// Draws drawOpaque's draws again as lines over them (PassKind::Wireframe,
+    /// wireframe.frag), within the same rendering. Call right after
+    /// drawOpaque; nothing when !wireframeActive().
+    void drawWireframe(RenderContext& ctx);
 
     // --- Engine internal ------------------------------------------------------------
     /// Builds a material shader's pipeline for one pass kind (thread-safe; requestPipeline schedules it).
@@ -403,18 +417,28 @@ public:
     /// What resolves / upscales the scene this frame.
     enum class ActiveUpscaler {
         None,     ///< Nothing (temporalAA may still resolve at native size).
-        Temporal, ///< TemporalAAPass, at renderScale (or the DLSS fallback scale).
+        Temporal, ///< TemporalAAPass, at renderScale (or a vendor upscaler's fallback scale).
         Dlss,     ///< DLSS Super Resolution (UpscalePass).
+        Fsr,      ///< AMD FSR (UpscalePass).
+        Xess,     ///< Intel XeSS (UpscalePass).
     };
     /// What upscales this frame (RendererSettings::upscaler, after fallbacks:
-    /// photos and an unavailable DLSS change it).
+    /// photos and an unavailable vendor upscaler change it).
     ActiveUpscaler activeUpscaler() const { return m_activeUpscaler; }
+    /// The vendor upscaler (DLSS, FSR, XeSS) running this frame, or nullptr
+    /// (none selected, or it fell back to temporal AA).
+    VendorUpscaler* activeVendorUpscaler();
     /// Whether post-processing reads a separate output-sized image this frame
-    /// (the scene is rendered smaller, or DLSS writes the result): see postColor().
+    /// (the scene is rendered smaller, or a vendor upscaler writes the result): see postColor().
     bool upscaling() const { return m_upscaling; }
     /// Whether temporal AA resolves this frame (RendererSettings::temporalAA, or
-    /// the Temporal upscaler); the camera jitters while it or DLSS runs.
+    /// the Temporal upscaler); the camera jitters while it or a vendor upscaler runs.
     bool temporalAAActive() const;
+    /// Whether DLSS Ray Reconstruction runs this frame (DLSS active,
+    /// RendererSettings::dlssRayReconstruction, supported here, and ray tracing
+    /// on). Ray-traced effects then hand it their raw signal instead of
+    /// accumulating it themselves.
+    bool rayReconstructionActive() const { return m_rayReconstruction; }
     /// The HDR scene at the output size for post-processing passes (DOF,
     /// bloom, grading, composite): PostColor while upscaling(), else SceneColor.
     TextureId postColor() const { return m_upscaling ? m_postColor : m_sceneColor; }
@@ -423,6 +447,12 @@ public:
     TextureId outputDepth() const { return m_upscaling ? m_postDepth : m_sceneDepth; }
     /// The DLSS wrapper (Dlss::status() says whether it's usable and why not).
     Dlss& dlss() { return *m_dlss; }
+    /// The AMD FSR wrapper (Fsr::status() says whether it's usable and why not).
+    Fsr& fsr() { return *m_fsr; }
+    /// The Intel XeSS wrapper (Xess::status() says whether it's usable and why not).
+    Xess& xess() { return *m_xess; }
+    /// The wrapper for `upscaler` (Dlss, Fsr or Xess), or nullptr for None / Temporal.
+    VendorUpscaler* vendorUpscaler(Upscaler upscaler);
 
     /// Built-in graph textures.
     TextureId sceneColor() const { return m_sceneColor; }
@@ -430,6 +460,8 @@ public:
     TextureId sceneDepth() const { return m_sceneDepth; }
     /// The thin G-buffer (world normal + roughness).
     TextureId sceneNormal() const { return m_sceneNormal; }
+    /// The albedo G-buffer target (base colour + metallic; kSceneAlbedoFormat).
+    TextureId sceneAlbedo() const { return m_sceneAlbedo; }
     /// The directional shadow map array (one layer per cascade).
     TextureId dirShadowMap() const { return m_dirShadowMap; }
     /// The point-light shadow cube array.
@@ -522,6 +554,8 @@ private:
     TextureId m_sceneColor = kNoTexture;
     TextureId m_sceneDepth = kNoTexture;
     TextureId m_sceneNormal = kNoTexture;
+    TextureId m_sceneAlbedo = kNoTexture;
+    bool m_rayReconstruction = false; ///< (updateUpscaling)
     Image m_headlessTarget; ///< headless: stands in for the swapchain image
     glm::vec2 m_jitter{0.0f}; ///< sub-pixel camera offset this frame (pixels)
     bool m_loadingFrames = false;
@@ -548,7 +582,9 @@ private:
     FrameCapture m_capture;
     TemporalAAPass* m_taaPass = nullptr;  ///< the camera only jitters while it runs
     std::unique_ptr<Dlss> m_dlss;
-    bool m_dlssTried = false;             ///< NGX init attempted (once, on first use)
+    std::unique_ptr<Fsr> m_fsr;
+    std::unique_ptr<Xess> m_xess;
+    uint32_t m_vendorTried = 0;           ///< bit per Upscaler value: its init was attempted (once, on first use)
     ActiveUpscaler m_activeUpscaler = ActiveUpscaler::None;
     bool m_upscaling = false;
     float m_textureLodBias = 0.0f;        ///< FrameGlobals::jitter.z

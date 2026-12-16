@@ -2,6 +2,7 @@
 // Standard mesh vertex shader. Also a good template for custom material
 // vertex shaders: same inputs (ve::Vertex), same outputs.
 #include "ve.glsl"
+#include "ve_wind.glsl"
 
 layout(location = 0) in vec3 inPosition;
 layout(location = 1) in vec3 inNormal;
@@ -20,6 +21,7 @@ void main()
 {
     mat4 model = veModelMatrix(); // regular draw or GPU instance
     vec4 world = model * vec4(inPosition, 1.0);
+    world.xyz += veWindOffset(inPosition, model, veMaterial()); // material wind sway (params[10])
     // Inverse-transpose keeps normals perpendicular under non-uniform scale.
     // The cofactor matrix is the inverse-transpose times det(M), so it needs no
     // division or inverse(); the sign of det keeps mirrored instances' normals

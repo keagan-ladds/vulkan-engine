@@ -97,7 +97,10 @@ struct LodChainDesc {
     /// `levels` (only for a single-submesh level 0). They use its materials.
     std::vector<SimplifyOptions> simplify;
     size_t maxLevels = SIZE_MAX;          ///< mesh levels kept (the impostor doesn't count)
-    bool impostor = false;                ///< an octahedral impostor of level 0 as the last level (baked now)
+    bool impostor = false;                ///< an octahedral impostor of level 0 as the last level (baked now, or from the cache)
+    /// Bake `impostor` through the impostor cache (bakeImpostorCached); false:
+    /// always bake it, uncompressed.
+    bool cacheImpostor = true;
     /// A cooked impostor (ModelSettings::impostor) to use as the last level
     /// instead of baking one; wins over `impostor`. Must outlive the call.
     const ModelImpostorData* cookedImpostor = nullptr;
@@ -119,6 +122,28 @@ bool generateModelLods(ModelData& data, const Model& model, const ModelSettings&
 void registerModelLodGenerator();
 /// An impostor from cooked atlases (null if the GPU can't use their format).
 std::shared_ptr<Impostor> impostorFromCooked(Renderer& renderer, const ModelImpostorData& data);
+
+/// Where the impostor cache keeps the bake of this geometry with these
+/// materials and settings: `<cook cache>/generated/impostors/<key>.veimpostor`
+/// (empty without an engine or a cook cache). The key covers the vertices,
+/// indices and submeshes, each material's shader, parameters and textures
+/// (name, size, and the source file's size and time) and the settings, so a
+/// change to any of them bakes again (old files stay until the cache is cleared).
+/// @param submeshes the mesh's submeshes (empty = one, using materials[0])
+std::filesystem::path impostorCachePath(const MeshData& data, const std::vector<Submesh>& submeshes,
+                                        const std::vector<std::shared_ptr<Material>>& materials, const ImpostorSettings& settings);
+/// An impostor of `mesh` loaded from the impostor cache (BC7 atlases), or baked
+/// now when it isn't there (or the GPU can't sample BC7). A fresh bake is
+/// compressed and written to the cache: in the background when cooking on
+/// demand (the live impostor switches to the compressed atlases when it's
+/// done; until then it uses about 4x the memory), at once when cooking is
+/// synchronous (VE_COOK=sync, vecook --world), never when cooking is off.
+/// @param data the geometry `mesh` was made from (it keys the cache)
+/// @param submeshes `mesh`'s submeshes (empty = one)
+std::shared_ptr<Impostor> bakeImpostorCached(Renderer& renderer, const Mesh& mesh, const MeshData& data, const std::vector<Submesh>& submeshes,
+                                             const std::vector<std::shared_ptr<Material>>& materials, const ImpostorSettings& settings);
+/// Impostors loaded from the impostor cache so far in this run (tests).
+uint32_t impostorCacheHits();
 
 /// "LOD3" -> 3 (and base name), -1 if the name has no LOD suffix.
 int parseLodSuffix(const std::string& nodeName, std::string* base = nullptr);

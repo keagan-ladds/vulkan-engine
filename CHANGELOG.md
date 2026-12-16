@@ -15,6 +15,21 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   levels or an impostor), since a path can now name several models. Code that
   tested it as a pointer tests `!cooked.empty()`; `LodVariant::cooked` is
   unchanged.
+- **Mesh pipelines have a third colour target, SceneAlbedo** (RGBA8 sRGB:
+  base colour, metallic). Custom opaque shaders should write
+  `layout(location = 2) out vec4 outAlbedo = veGBufferAlbedo(albedo, metallic)`
+  (DLSS Ray Reconstruction reads it; without it those pixels are smeared
+  there), and custom passes that draw scene materials must bind
+  `Renderer::sceneAlbedo()` as a third colour attachment.
+- **`RendererSettings::dlssQuality` is now `upscaleQuality`** (it applies to
+  DLSS, FSR and XeSS), and `DlssQuality` is an alias of the new
+  `UpscaleQuality`, whose `Dlaa` is now `Native`. `Dlss::defaultScale` moved
+  to `VendorUpscaler::defaultScale`, and `Dlss::Inputs` / `ImageRef` are
+  aliases of `UpscaleInputs` / `UpscaleImage`. `VE_DLSS_QUALITY` still works;
+  `VE_UPSCALE_QUALITY` is the new name.
+- **Custom shadow vertex shaders used with cutout materials** must also write
+  `layout(location = 2) flat out uint` = `veShadowLayerSeed(model)` (see
+  `shadow.vert`): the cutout shadow fragments read it for translucent leaves.
 - **`Renderer::renderExtent()` is now the scene's render size**, which is
   smaller than the window while upscaling. Code that wants the window / photo
   size (UI layout, photo resolutions) calls the new `Renderer::outputExtent()`.
@@ -386,16 +401,6 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   taps along the longer gradient itself. GPUs are not affected.
   `SAVANNA_AUTOTEST` compares the two (on lavapipe: 1.15 times the fine
   detail at the same brightness).
-- **Cut-out textures keep their density in the distance:
-  `"alphaCoverage"` in a `<image>.texture` file.** Leaves and grass blades
-  thinner than a texel average away in the smaller mip levels, so foliage
-  seen from afar either turned into solid cards or vanished, depending on the
-  material's `alphaCutoff`. With `{"alphaCoverage": 0.5}` (the cutoff) every
-  mip level's alpha is scaled to keep the share of texels that pass the test.
-  Cooked textures and ones loaded from their source both do it; other
-  textures are untouched (and stay cooked). `SAVANNA_AUTOTEST` checks it on a
-  generated image. `ve::buildRgbaMipChain` builds the cooker's mip chain on
-  the CPU for code that needs one.
 - **Several models as the variants of one foliage layer:
   `mesh = "rock_a.gltf | rock_b.gltf"`** (`ve::loadLodModel`: each part is
   read like a path of its own and adds its variants). `;` still means one
@@ -541,6 +546,191 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
 - **`standard_painted.frag`: vertex colour alpha = baked ambient occlusion**
   (1 = open; it multiplies the occlusion map). Alpha was unused: meshes
   painted with Blender's default alpha of 1 don't change.
+- **Impostor cache and sharper impostors.** Impostors default to 256 px per
+  view (`ImpostorSettings::frameResolution`, `ModelSettings::impostorResolution`;
+  was 128), sharp enough to stand in for the first simplified LOD. To keep
+  that affordable, `buildLodChain` now loads impostors of code-built meshes
+  from `cooked/generated/impostors/` (BC7, a quarter of the memory) and, on
+  a miss, bakes, then compresses and writes the file in the background,
+  swapping the compressed atlases in when done (the first run uses more
+  memory and CPU until then). `vecook --world <scene>` fills the cache ahead
+  of time; packages ship it. New `bakeImpostorCached()`,
+  `impostorCachePath()`, `impostorCacheHits()`, `LodChainDesc::cacheImpostor`
+  (on by default), `Impostor::replaceAtlases()`,
+  `AssetManager::queueCookLater()` (with `queueCook()`, `CookWork` and
+  `CookJobResult` now public, and `CookJobResult::then`), and
+  `writeImpostorData()` / `readImpostorData()`. The savanna trees go from
+  the full mesh straight to the impostor.
+- **`FoliageType::meshLevels`** (1..3, default 3): with an impostor, how many
+  mesh levels come before it; 1 = LOD0, then the impostor from
+  `lodThresholds.x`. The savanna's glTF acacias (12k / 3.8k / 1.1k
+  triangles) use 1: about 26 % less GPU time over the savanna from the camp
+  (software renderer), looking the same; so do its bushes (2.4–4.4k
+  triangles at LOD0: about 11 % less again; 2 was slower than 3).
+- **Impostors are drawn as tight strips** instead of the whole square around
+  the bounding sphere, which was mostly empty (4–9 % of it is tree from the
+  ground). Baking records where each frame can be opaque (per mip); the
+  vertex shaders draw 8 rows, each as wide as what the blended frames can
+  show there, projected from the camera. Same picture and shadows, 56–81 %
+  fewer impostor fragments on the savanna trees. New
+  `Impostor::outlineFromPixels()` / `outline()`, an optional outline
+  argument to `Impostor::fromAtlases()` (without one: the full card, as
+  before), and `ModelImpostorData::outline`. Models are recooked
+  (cooker version 4).
+- **Wireframe overlay** (`RendererSettings::wireframe`; F1 overlay > Opaque,
+  editor View > Wireframe, env `VE_WIREFRAME=1`): every opaque mesh's
+  triangle edges drawn over the textured scene, coloured by what drew them:
+  instance LOD 0 green, 1 yellow, 2 orange, 3 red, impostor cards magenta,
+  other meshes white. It uses each material's own vertex shader, so swaying
+  trees, skinned characters and camera-facing impostor cards line up with
+  their fill. Needs the `fillModeNonSolid` GPU feature; grass isn't included.
+  New `PassKind::Wireframe` (shaders get a pipeline for it on first use) and
+  `isShadowPass()`.
+- **Impostors keep normal maps, roughness and translucency.** Baking now
+  includes the material's normal map, its roughness (metallic-roughness map
+  included) and its translucency, so distant trees shade like their meshes,
+  glow when backlit and let light through their shadows instead of turning
+  flat and dark at the impostor switch. The normal atlas's channels changed
+  (rg: normal in the frame's axes, b: roughness, a: translucency); the
+  cooked model format went to version 3, so models with impostors are
+  recooked once. `Impostor::Framing::translucencyColor`,
+  `ModelImpostorData::translucencyColor`.
+- **Editor multi-select** (docs/05-editor.md, "Selecting several objects").
+  Ctrl / Shift click in the viewport and hierarchy, box select by dragging
+  in the viewport, Ctrl+A. With several selected, one gizmo moves, turns and
+  scales them around a pivot (toolbar: centre or the active object); the
+  inspector edits the fields they share, showing values that differ in
+  amber; Duplicate, Delete, Group (Ctrl+G) and Save as prefab work on the
+  whole selection. Each is one undo step. The hierarchy filter also matches
+  classes and components (`t:PointLight`) and can select its matches. API:
+  `Editor::selection`, `isSelected`, `addToSelection`, `toggleSelection`,
+  `selectMany`, `boxSelect`, `transformSelection`, `duplicateSelection`,
+  `deleteSelection`, `groupSelection`, `selectAllVisible`, `pivot` /
+  `setPivot`, `hierarchyFilter` / `setHierarchyFilter` /
+  `matchesHierarchyFilter`. `Editor::selected()` is now the active (last
+  selected) object.
+- **Editor asset browser and asset picker** (View > Asset browser; see
+  docs/05-editor.md). Browse folders with thumbnails, add assets to the scene
+  by double-click or drag & drop, and edit `.texture` / `.model` / `.audio`
+  cook settings. Inspector fields that name asset files now open a picker
+  (and take dropped assets) instead of a text box, and new files are named in
+  a save picker. API: `Editor::placeAsset`, `showAssetBrowser`, `browseTo`,
+  `saveTextureSettings`, `saveModelSettings`, `saveAudioSettings`,
+  `resetAssetSettings`, `pickAsset`, `pickSavePath`, `thumbnails()`
+  (`AssetThumbnails`), `ve::AssetType`; `FieldRef::assetList` for "a; b" path
+  lists (`AmbientLayer::oneShots`, `MusicMood::tracks` use it).
+- `AssetManager::reloadTexture` (reloads a texture in place: every user sees
+  the new image), `textureLoaded`, `forgetModel`; `Texture::swapContents`,
+  `Texture::sampler()`. Textures loaded from their source image now honour
+  `TextureSettings::maxSize` (as cooked ones did); `loadTextureFile` takes it.
+- **NAT punch-through and relay.** `ve_rendezvous` (a new engine tool) and
+  `ve::net::Rendezvous`; `Network::Config::rendezvous` / `sessionCode`
+  (`VE_RENDEZVOUS`, `VE_SESSION_CODE`), `Network::joinCode()`,
+  `sessionCode()`, `advertised()`, `PeerInfo::relayed`. Transport gains
+  `advertise()`, `connectVia()`, `directTimeout`, `lastFailure()`,
+  `Stats::relayed` and a simulated NAT (`Simulation::nat`,
+  `VE_NET_SIM=nat=restricted|blocked`).
+- **Dedicated servers run without a GPU.** `ve_null_vulkan` (built and
+  installed beside the engine, copied next to games) is a Vulkan driver that
+  draws nothing; `VE_SERVER=1` uses it automatically (opt out with
+  `EngineConfig::serverGpu` / `VE_SERVER_GPU=1`, force it anywhere with
+  `VE_NULL_GPU=1`). `Engine::nullGpu()` reports it. `Window` takes
+  `windowless` (no SDL video, a headless Vulkan surface; `Window::windowless()`).
+- **DLSS Ray Reconstruction** (`RendererSettings::dlssRayReconstruction`,
+  `VE_DLSS_RR=1`; F1 > Upscaling): with DLSS and hardware ray tracing on an
+  RTX GPU that has it, DLSS denoises the ray-traced reflections / GI as it
+  upscales (they skip their own accumulation). New `Renderer::sceneAlbedo()`,
+  `rayReconstructionActive()`, `Dlss::supportsRayReconstruction()`, and the
+  guides in `UpscalePass` (`buildRayReconstructionGuides` to view them).
+- **AMD FSR and Intel XeSS upscalers** (`Upscaler::Fsr`, `Upscaler::Xess`;
+  `VE_UPSCALER=fsr|xess`; F1 > Upscaling; Savanna's Settings > Upscaling):
+  built with `-DVE_FSR_SDK_DIR` / `-DVE_XESS_SDK_DIR`, runtimes loaded from
+  next to the game; otherwise TAA upscales at the mode's size and the reason
+  is logged. They share `VendorUpscaler` with DLSS; `upscaleSharpness` sets
+  FSR's sharpening. New `ve::DynamicLibrary` (dlopen / LoadLibrary) and
+  `DeviceOptionalExtensions::beforeDeviceCreate`.
+- **Far leaves don't thin out**: alpha-tested colour textures (detected from
+  their alpha, or `"alphaCutoff"` in the `.texture` file) get mips that keep
+  the share of texels above the cutoff, cooked or loaded from the source
+  image (`buildRgbaMipChain`, `detectAlphaCutoff`). The cooker version is
+  now 2, so cooked textures are redone once. `loadTextureFile` /
+  `loadTextureMemory` take an optional `alphaCutoff`.
+- **Light through leaves' shadows**: translucent cutout materials
+  (`setTranslucency`, glTF diffuse transmission: all the foliage) let the
+  share of the sun their lit back shows through their shadow maps, so canopy
+  shade isn't solid; two leaves on top of each other pass about the product.
+  Off with `RendererSettings::translucency`. Ray-traced shadows stay solid.
+- Wind sway in the motion vectors: still meshes and GPU instances whose StandardMaterial sways (`setWind`) get motion from the wind offset at this and last frame's time (`velocity_wind.vert/.frag`, alpha-tested; `veWindOffsetAt`; `InstanceSystem::drawWith`). Testbed `render.wind_motion_vectors` (+ `_instanced`) compare it with the sway computed on the CPU.
+- Powered ragdolls and getting up: `Ragdoll::motorTorque` / `motorFrequency` / `motorDamping` drive each joint towards the pose the Animator writes (`poseError()`); `Ragdoll::deactivate(true)` moves the object under the ragdoll's hips with every joint in place; `Animator::blendFromCurrentPose(seconds)` eases from whatever pose the joints have into the animation. Testbed `physics.ragdoll_motors`, `anim.ragdoll_getup`.
+- Save games keep physics motion: moving level bodies and spawned prefab roots save their velocity, spin and sleep state (`motion` in the save; older saves still load). `Rigidbody::setAwake(bool)` (before start(): the body starts asleep), `simulatedPosition()` / `simulatedRotation()`; `setAngularVelocity` before start() now applies at creation. Testbed `physics.save_motion`.
+- `Ragdoll` component (Jolt `Ragdoll`): capsule limbs for a skeleton's listed bones, built from the current pose on `activate(velocity)`, swing / twist limits per bone, no parent-child collisions, interpolated onto the joint objects each frame; `addImpulse`, `addVelocity`, `atRest`, bone queries; rays and contacts on a limb report its joint object. Testbed `physics.ragdoll_collapse`, `physics.ragdoll_push`.
+- Wind sway for meshes: `StandardMaterial::setWind(sway, flutter, height, windSlot)` (material param 10) bends vertices with the frame's wind (`ve_wind.glsl`, in `standard.vert` and `shadow.vert`); `FoliageType::windSway` / `windFlutter` apply it to all LODs. Savanna's trees, bushes, palms and ferns sway. Testbed `render.wind_sway` and a `tb::TextureProbe` helper (`testbed/src/tests/Probe.hpp`) that reads a render-graph texture back to the CPU.
+- **Motion vectors for skinned meshes**: the skinning pass keeps last
+  frame's skinned vertices (`SkinningSystem::previousBuffer()`,
+  `Mesh::setPreviousVertices`), and `VelocityPass` draws deforming meshes
+  with them, so TAA / DLSS no longer smear limbs of characters that animate
+  in place. Testbed: `render.skinned_motion_vectors` (reads the Velocity
+  texture back).
+- **Root motion** (`Animator::rootMotionNode`): a clip's horizontal travel
+  of that joint becomes the object's movement. The joint stays in place
+  (its vertical bob is kept), `rootMotionDelta()` / `rootMotionVelocity()`
+  report the travel in world space (feed a `CharacterController`), and
+  `applyRootMotion` moves the Transform directly. Testbed:
+  `anim.root_motion`, `anim.root_motion_character`.
+- **Character improvements** (`CharacterController`): characters bump into
+  each other (`collideWithCharacters`, on by default), crouch / stand with
+  `setHeight()` (false when the taller capsule doesn't fit), and report
+  landings with their impact speed (`onLand`, `lastLandingSpeed()`) for fall
+  damage and landing sounds. Testbed: `physics.character_vs_character`,
+  `_crouch`, `_landing`, `_platform`, `_pushed`, `_step_crate`.
+- **Vehicles**: `ve::Vehicle` (docs/03-conventions.md "Vehicles") wraps
+  Jolt's wheeled `VehicleConstraint`: suspension, tyre friction, engine,
+  automatic gearbox, differentials and anti-roll bars from a few layout
+  fields (or explicit `wheels`), driven by `throttle` / `steering` / `brake`
+  / `handBrake`, with wheel visuals posed on named children. In scene files
+  and the editor. Testbed: `physics.vehicle_drive`, `physics.vehicle_steer`.
+- `Rigidbody::centerOfMassOffset`: moves a dynamic body's centre of mass
+  (vehicles, things that shouldn't tip over).
+- **Testbed** (`testbed/`, `testbed/README.md`): a lightweight app for
+  checking engine features in a few seconds, also on a software GPU. Tests
+  register with `TB_TEST`, run in sequence over a shared ground / sun /
+  camera world (`./testbed --test [globs]`, exit 1 on any failure) or are
+  picked in an ImGui window. Ray tracing off unless `--rt`. First tests:
+  rendering smoke + screenshot, falling box, raycasts, character walk, hinge
+  motor, skinned walk.
+- `RendererSettings::rayTracing = false` at startup now keeps the ray
+  tracing extensions off the device (`DeviceOptionalExtensions::rayTracing`);
+  `VE_RAY_TRACING=1` / `0` sets it from the environment.
+- `ve_setup_game(... OUTPUT_DIR <dir>)`: build a game into its own folder
+  (executable, assets and a copy of the engine shaders) instead of the shared
+  `bin/`.
+- **Realistic foliage models** (`tools/foliage`, docs/06-world.md "Realistic
+  foliage models"). A generator for acacias, fever trees, baobabs, bushes,
+  jungle trees, palms and ferns as glTF (3 LODs, trunk colliders, stumps,
+  leaf / bark textures with normal and roughness maps), with a Blender
+  add-on. Savanna's scene uses them instead of the code-built meshes.
+- **Translucency from glTF**: `KHR_materials_diffuse_transmission` on a glTF
+  material sets `StandardMaterial::setTranslucency` (backlit leaves). Cooked
+  models recook (model cooker version 2).
+- `RendererSettings::translucency` (F1 > Settings): off lights every material
+  as if it had no translucency. Savanna: Settings > "Backlit leaves"
+  (`SAVANNA_BACKLIT=0/1` for tests).
+- `VE_RESOLUTION=WxH` sets the window size; the CMake cache option
+  `VE_SHADER_DEFINES` adds defines to every shader. Both serve the GPU perf
+  tests in docs/18-perf-tests.md (`tools/perf`).
+- Blender tools: `tools/blender/savanna_mountains.py` (backdrop mountains
+  with LOD chains) and `tools/blender/ve_procedural_props.py` (the sandbox's
+  procedural props, editable and re-exportable); see tools/blender/README.md.
+- Savanna: building models (walls, door, window, foundation, corrugated
+  roofs, cabin, hut) with a wall prefab, and an opt-in mountain backdrop art
+  test (`SAVANNA_BACKDROP=1`).
+- **VE Painted: optional Paint Mask input** (Blender node group,
+  `tools/blender/ve_painted_node_group.py`). Connect a vector (x dirt, y wear,
+  z wetness) to paint from textures or procedural masks instead of the vertex
+  colours, e.g. for details you bake onto the mesh; unconnected, nothing
+  changes. Re-run the script (or "Create / update VE nodes") in existing
+  .blend files to get it. The engine still reads vertex colours, and the
+  export warns while the mask is connected.
 - **Things in the water** (docs/11-rivers.md, phase 6). New in
   `ve/world/WaterInteraction.hpp`:
   - `ve::WaterDisturber` (a foot, a wheel, a hull: `radius`, `strength`,
@@ -1157,6 +1347,19 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   ground-bounce probe (1.5 m above the surface point) came out above the
   roof into the sun. Surfaces with low occlusion (`VeSurface::ao`, e.g. baked
   into a painted mesh's vertex alpha) now get no sunlit-ground bounce.
+- Ray tracing crashed the savanna on Mesa's lavapipe right after loading (a
+  segfault in its worker threads), for two reasons. Lavapipe encodes only the
+  first "active count" leaves of a TLAS, so with inactive (zero) instances
+  among the active ones, such as foliage beyond `rayTracingDistance`, a third
+  of the instance leaves were garbage; the TLAS now lists every active
+  instance before any inactive one (mesh instances first, then group
+  instances appended by `rt_instances.comp`). And lavapipe evaluates the hit
+  shading's vertex fetches for lanes whose ray missed, with garbage hit data:
+  shaders now clamp the record id and the primitive
+  (`GpuRtGeometry::indexCount`) before reading vertices.
+- Save games stored a moving body's interpolated position (up to a physics step behind the body), so loading put it back along its path; they now store the simulated pose.
+- MinGW GCC's `-Wextra` warning in `RayTracing.cpp` (enumerated and
+  non-enumerated type in a conditional), which failed that CI job.
 - A level loaded in the editor's Edit mode (`SAVANNA_EDITOR=1`, or reopening
   a scene) never finished loading when it had a `WorldStreamer` without sector
   files: "Streaming the world" stayed at half (the progress stuck at ~94%), so

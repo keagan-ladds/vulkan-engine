@@ -462,7 +462,7 @@ void Device::createLogicalDevice(const OptionalExtensions& optional)
 
     // Hardware ray tracing (ray queries from any shader stage): optional.
     std::vector<const char*> extensions = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
-    bool rtExtensions = rayTracingWanted();
+    bool rtExtensions = optional.rayTracing && rayTracingWanted();
     for (const char* e : kRayTracingExtensions) rtExtensions = rtExtensions && hasDeviceExtension(m_physicalDevice, e);
     if (rtExtensions) {
         FeatureChain rt;
@@ -517,13 +517,16 @@ void Device::createLogicalDevice(const OptionalExtensions& optional)
     queueInfo.queueCount = 1;
     queueInfo.pQueuePriorities = &priority;
 
-    // Optional extensions asked for by plugins (DLSS) when the GPU has them.
-    if (!optional.device.empty()) {
+    // Optional extensions / features asked for by plugins (DLSS, XeSS) when the GPU has them.
+    std::vector<std::string> optionalDevice = optional.device;
+    void* featureChain = &enable.core;
+    if (optional.beforeDeviceCreate) optional.beforeDeviceCreate(m_instance, m_physicalDevice, optionalDevice, &featureChain);
+    if (!optionalDevice.empty()) {
         uint32_t n = 0;
         vkEnumerateDeviceExtensionProperties(m_physicalDevice, nullptr, &n, nullptr);
         std::vector<VkExtensionProperties> available(n);
         vkEnumerateDeviceExtensionProperties(m_physicalDevice, nullptr, &n, available.data());
-        for (const std::string& want : optional.device) {
+        for (const std::string& want : optionalDevice) {
             // Buffer device addresses are core (Vulkan 1.2): with the core feature on, the
             // old extension names must not be enabled as well (DLSS asks for the EXT one).
             if (enable.v12.bufferDeviceAddress &&
@@ -539,7 +542,7 @@ void Device::createLogicalDevice(const OptionalExtensions& optional)
     for (const char* e : extensions) m_extensions.emplace_back(e);
 
     VkDeviceCreateInfo info{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
-    info.pNext = &enable.core;
+    info.pNext = featureChain;
     info.queueCreateInfoCount = 1;
     info.pQueueCreateInfos = &queueInfo;
     info.enabledExtensionCount = static_cast<uint32_t>(extensions.size());
@@ -562,7 +565,8 @@ void Device::createLogicalDevice(const OptionalExtensions& optional)
         if (!m_features.rayTracing) m_rt = {};
     }
     log::info("Ray tracing: {}", m_features.rayTracing ? "available (ray queries)"
-                                 : rayTracingWanted() ? "not supported by this GPU / driver" : "off (VE_RAY_TRACING=0)");
+                                 : optional.rayTracing && rayTracingWanted() ? "not supported by this GPU / driver"
+                                                                                     : "off (RendererSettings::rayTracing / VE_RAY_TRACING=0)");
 }
 
 void Device::createAllocator()

@@ -396,10 +396,12 @@ void MainMenu::buildSettings(ui::Element& content)
         };
     };
     toggle("Temporal anti-aliasing", &m_settings.taa);
+    toggle("Backlit leaves", &m_settings.backlit);
     {
-        // Upscaling: the scene rendered smaller, then upscaled (DLSS falls back
-        // to temporal AA without an RTX GPU).
-        static const char* kModes[] = {"Off", "Temporal 75%", "DLSS Quality", "DLSS Balanced", "DLSS Performance"};
+        // Upscaling: the scene rendered smaller, then upscaled (DLSS / FSR / XeSS
+        // fall back to temporal AA where their runtime or GPU support is missing).
+        static const char* kModes[] = {"Off", "Temporal 75%", "DLSS Quality", "DLSS Balanced", "DLSS Performance",
+                                       "FSR Quality", "XeSS Quality"};
         constexpr int kCount = int(std::size(kModes));
         m_settings.upscaling = std::clamp(m_settings.upscaling, 0, kCount - 1);
         auto& row = list.add<ui::Element>("Upscaling");
@@ -577,10 +579,18 @@ void MainMenu::applySettings()
     if (!ve::env::get("VE_UPSCALER")) {
         ve::RendererSettings& rs = renderer().settings();
         const int u = m_settings.upscaling;
-        rs.upscaler = u == 0 ? ve::Upscaler::None : u == 1 ? ve::Upscaler::Temporal : ve::Upscaler::Dlss;
+        rs.upscaler = u == 0   ? ve::Upscaler::None
+                      : u == 1 ? ve::Upscaler::Temporal
+                      : u == 5 ? ve::Upscaler::Fsr
+                      : u == 6 ? ve::Upscaler::Xess
+                               : ve::Upscaler::Dlss;
         rs.renderScale = 0.75f;
-        rs.dlssQuality = u == 4 ? ve::DlssQuality::Performance : u == 3 ? ve::DlssQuality::Balanced : ve::DlssQuality::Quality;
+        rs.upscaleQuality = u == 4 ? ve::UpscaleQuality::Performance : u == 3 ? ve::UpscaleQuality::Balanced : ve::UpscaleQuality::Quality;
     }
+    if (const auto backlit = ve::env::get("SAVANNA_BACKLIT")) // tests: 0 / 1
+        renderer().settings().translucency = (*backlit)[0] != '0';
+    else
+        renderer().settings().translucency = m_settings.backlit;
     if (Player* player = localPlayer(scene())) {
         player->mouseSensitivity = glm::mix(0.0008f, 0.0043f, m_settings.mouse);
         // SAVANNA_FOV=<vertical degrees>: a lens for screenshots (23 = a 50 mm lens on a 16:9 frame) instead of the setting.
@@ -594,6 +604,7 @@ void MainMenu::saveSettings() const
     const ve::Json j{{"master", m_settings.master}, {"music", m_settings.music}, {"effects", m_settings.effects}, {"ambience", m_settings.ambience},
                      {"mouse", m_settings.mouse},   {"fov", m_settings.fov},     {"taa", m_settings.taa},         {"help", m_settings.help},
                      {"upscaling", m_settings.upscaling},
+                     {"backlit", m_settings.backlit},
                      {"playerName", m_settings.playerName}, {"address", m_settings.address}, {"port", m_settings.port}};
     ve::save::writeConfig("settings", j);
 }
@@ -613,6 +624,7 @@ void MainMenu::loadSettings()
         m_settings.taa = j.value("taa", m_settings.taa);
         m_settings.help = j.value("help", m_settings.help);
         m_settings.upscaling = j.value("upscaling", m_settings.upscaling);
+        m_settings.backlit = j.value("backlit", m_settings.backlit);
         m_settings.playerName = j.value("playerName", m_settings.playerName);
         m_settings.address = j.value("address", m_settings.address);
         m_settings.port = j.value("port", m_settings.port);

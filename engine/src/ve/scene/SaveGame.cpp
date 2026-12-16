@@ -63,9 +63,28 @@ std::filesystem::path folder()
     return base / "saves";
 }
 
+namespace {
+
+/// A dynamic body's motion: [vx, vy, vz, wx, wy, wz, awake] (m/s, rad/s, 0/1).
+Json motionOf(const Rigidbody& rb)
+{
+    const glm::vec3 v = rb.linearVelocity(), w = rb.angularVelocity();
+    return Json{v.x, v.y, v.z, w.x, w.y, w.z, rb.isAwake() ? 1 : 0};
+}
+
+void applyMotion(Rigidbody& rb, const Json& m)
+{
+    if (!m.is_array() || m.size() != 7) return;
+    rb.setLinearVelocity({m[0].get<float>(), m[1].get<float>(), m[2].get<float>()});
+    rb.setAngularVelocity({m[3].get<float>(), m[4].get<float>(), m[5].get<float>()});
+    rb.setAwake(m[6].get<int>() != 0);
+}
+
+} // namespace
+
 Json capture(Scene& scene)
 {
-    Json moved = Json::object(), state = Json::object(), removed = Json::array();
+    Json moved = Json::object(), motion = Json::object(), state = Json::object(), removed = Json::array();
     std::unordered_map<std::string, int> seen; // warn about ambiguous keys once
     for (const auto& up : scene.objects()) {
         GameObject& o = *up;
@@ -73,9 +92,11 @@ Json capture(Scene& scene)
         // Level objects physics moves.
         if (o.persistent) {
             if (auto* rb = o.getComponent<Rigidbody>(); rb && rb->type == BodyType::Dynamic) {
-                const glm::vec3 p = o.transform().position();
-                const glm::quat q = o.transform().rotation();
+                // (The simulated pose, not the interpolated Transform: it goes with the saved velocity.)
+                const glm::vec3 p = rb->simulatedPosition();
+                const glm::quat q = rb->simulatedRotation();
                 moved[idToHex(o.id())] = {p.x, p.y, p.z, q.x, q.y, q.z, q.w};
+                if (rb->created()) motion[idToHex(o.id())] = motionOf(*rb);
             }
         }
         if (const auto* s = dynamic_cast<const Saveable*>(&o)) {
@@ -103,12 +124,16 @@ Json capture(Scene& scene)
         const auto* pi = o.isDestroyed() ? nullptr : o.getComponent<PrefabInstance>();
         if (!pi || !pi->saveInGame || pi->prefab.empty() || level.count(o.id())) continue;
         if (o.transform().parent()) continue; // saved with its root
-        const glm::vec3 p = o.transform().position(), sc = o.transform().localScale();
-        const glm::quat q = o.transform().rotation();
-        spawned.push_back({{"prefab", pi->prefab}, {"id", idToHex(o.id())}, {"position", {p.x, p.y, p.z}},
-                           {"rotation", {q.x, q.y, q.z, q.w}}, {"scale", {sc.x, sc.y, sc.z}}});
+        const auto* body = o.getComponent<Rigidbody>();
+        const bool moving = body && body->type == BodyType::Dynamic && body->created();
+        const glm::vec3 p = moving ? body->simulatedPosition() : o.transform().position(), sc = o.transform().localScale();
+        const glm::quat q = moving ? body->simulatedRotation() : o.transform().rotation();
+        Json entry{{"prefab", pi->prefab}, {"id", idToHex(o.id())}, {"position", {p.x, p.y, p.z}},
+                   {"rotation", {q.x, q.y, q.z, q.w}}, {"scale", {sc.x, sc.y, sc.z}}};
+        if (moving) entry["motion"] = motionOf(*body);
+        spawned.push_back(std::move(entry));
     }
-    return Json{{"version", 1}, {"moved", moved}, {"removed", removed}, {"spawned", spawned}, {"state", state}};
+    return Json{{"version", 1}, {"moved", moved}, {"motion", motion}, {"removed", removed}, {"spawned", spawned}, {"state", state}};
 }
 
 Json captureObject(const GameObject& root)
@@ -167,6 +192,11 @@ void apply(Scene& scene, const Json& save)
             o->transform().setRotation(q);
         }
     }
+    // (Saves from before motion was recorded have none: those bodies start at rest, awake.)
+    const Json motion = save.value("motion", Json::object());
+    for (auto it = motion.begin(); it != motion.end(); ++it)
+        if (GameObject* o = scene.findById(idFromHex(it.key())))
+            if (auto* rb = o->getComponent<Rigidbody>(); rb && rb->type == BodyType::Dynamic) applyMotion(*rb, it.value());
     // Runtime-spawned prefab instances: the save's set replaces whatever is there.
     const std::unordered_set<uint64_t> level(scene.levelObjects().begin(), scene.levelObjects().end());
     for (const auto& up : scene.objects()) {
@@ -186,6 +216,8 @@ void apply(Scene& scene, const Json& save)
                                             nullptr, idFromHex(sp.value("id", std::string("0"))));
         if (!o) continue;
         if (sp.contains("scale")) o->transform().setLocalScale({sc[0], sc[1], sc[2]});
+        if (sp.contains("motion"))
+            if (auto* rb = o->getComponent<Rigidbody>(); rb && rb->type == BodyType::Dynamic) applyMotion(*rb, sp["motion"]);
         created.push_back(o);
     }
 

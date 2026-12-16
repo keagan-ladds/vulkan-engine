@@ -78,6 +78,24 @@ public:
     /// (event, clip): an event a playing clip passed (addEvent).
     std::function<void(const std::string& event, const std::string& clip)> onEvent;
 
+    // --- Root motion -----------------------------------------------------------------------
+    /// The joint whose horizontal travel in the base layer's clips is the
+    /// character's movement ("" = none; usually the hips or the skeleton's
+    /// root). That joint is kept in place horizontally (its vertical bob
+    /// stays) and its travel is reported by rootMotionDelta() /
+    /// rootMotionVelocity(), so walk cycles authored moving forwards can drive
+    /// a CharacterController without foot sliding:
+    ///   anim->rootMotionNode = "Hips";
+    ///   void fixedUpdate(float dt) { cc->move(anim->rootMotionVelocity(), dt); }
+    std::string rootMotionNode;
+    /// Also move this object's Transform by the root motion every frame
+    /// (objects without a CharacterController or Rigidbody).
+    bool applyRootMotion = false;
+    /// Last frame's root motion: world-space displacement (m, horizontal: y = 0).
+    glm::vec3 rootMotionDelta() const { return m_rootDelta; }
+    /// Last frame's root motion as a velocity (m/s, world space, y = 0).
+    glm::vec3 rootMotionVelocity() const { return m_rootVelocity; }
+
     void start() override;
     void update(float dt) override;
 
@@ -129,6 +147,17 @@ public:
     /// Removes every event added with addEvent.
     void clearEvents() { m_events.clear(); }
 
+    // --- Blending from a pose ------------------------------------------------------
+    /// Eases from the pose the joints have right now (whatever put them there:
+    /// a ragdoll, IK, code) into the animation over `seconds`, instead of
+    /// snapping. Call it as the Animator takes over again, e.g. after
+    /// Ragdoll::deactivate, then play the get-up clip.
+    void blendFromCurrentPose(float seconds);
+    /// A blendFromCurrentPose is still easing in (0..1 done = blendFromPoseProgress()).
+    bool blendingFromPose() const { return m_fromDuration > 0.0f && m_fromTime < m_fromDuration; }
+    /// How far the current blendFromCurrentPose has got: 0 = all the old pose, 1 = all animation.
+    float blendFromPoseProgress() const;
+
     /// Does any clip animate this node object? (IK resets the ones none does.)
     bool animates(const GameObject& node) const;
 
@@ -176,7 +205,14 @@ private:
     std::vector<Layer> m_layers{Layer{"Base"}};
     std::vector<Event> m_events;
     std::vector<Pose> m_base, m_scratch; ///< per node, reused every frame
+    int m_rootNode = -1;                  ///< model node index of rootMotionNode (-1 = none)
+    std::string m_rootNodeName;           ///< the name m_rootNode was looked up for
+    glm::vec3 m_rootDelta{0.0f}, m_rootVelocity{0.0f};
+    /// The base layer's root travel this frame (the root node's parent space).
+    glm::vec3 rootTravel(const std::vector<std::pair<float, float>>& spans, const std::vector<char>& wrapped) const;
     mutable std::vector<Rest> m_sampled;  ///< samplePose's per-clip pose, per node
+    std::vector<Rest> m_from;             ///< blendFromCurrentPose's starting pose, per model node
+    float m_fromTime = 0.0f, m_fromDuration = 0.0f;
 };
 
 /// Two-bone inverse kinematics (legs, arms) after the animation: bends the

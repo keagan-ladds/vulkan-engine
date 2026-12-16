@@ -62,7 +62,7 @@ struct FrameGlobals {
     glm::vec4 time;           ///< x = time, y = delta time, z = frame index, w = real time
     glm::vec4 ambientSky;     ///< rgb (pre-multiplied by intensity), w = Environment::skyEnvironmentAzimuth
     glm::vec4 ambientGround;  ///< rgb, w = sunlit-bounce fraction (Environment::groundSunFraction)
-    glm::uvec4 lightCounts;   ///< x = directional, y = point, z = cascade count, w = flags: 1 = tint by shadow cascade (debug), 2 = veSampleGrad filters anisotropically itself (RendererSettings::softwareAnisotropy)
+    glm::uvec4 lightCounts;   ///< x = directional, y = point, z = cascade count, w = flags: 1 = tint by shadow cascade (debug), 2 = veSampleGrad filters anisotropically itself (RendererSettings::softwareAnisotropy), 4 = translucency off (RendererSettings::translucency)
     glm::vec4 shadowParams;   ///< x = normal bias (texels), y = PCF radius (texels), z = dir shadow map size, w = point shadow map size
     glm::uvec4 builtinTextures; ///< x = SceneDepth, y = SceneColor, z = SceneNormal (bindless indices), w = Environment::skyEnvironmentTexture (kInvalidIndex = none)
     glm::vec4 globalParams[kGlobalParamCount]; ///< free-form game/effect globals (see vfx.glsl for the effects convention)
@@ -170,6 +170,16 @@ static_assert(sizeof(DrawPush) <= kPushConstantBytes);
 constexpr uint32_t kDrawFlagPointShadow = 1u << 0;
 constexpr uint32_t kDrawFlagInstanced = 1u << 1; ///< model matrix comes from the instance buffer
 
+// Wireframe overlay (PassKind::Wireframe): DrawPush::lightIndex picks the line
+// colour in wireframe.frag.
+constexpr uint32_t kWireframeMesh = 0;     ///< A mesh without LODs (white).
+constexpr uint32_t kWireframeLod0 = 1;     ///< Instance LOD n is kWireframeLod0 + n (green, yellow, orange, red).
+constexpr uint32_t kWireframeImpostor = 5; ///< An impostor card (magenta).
+/// Depth bias pulling the lines in front of their own fill (reversed-Z, so
+/// positive = nearer): constant (in depth units) and slope factor.
+constexpr float kWireframeDepthBias = 2.0f;
+constexpr float kWireframeSlopeBias = 1.5f; ///< Slope-scaled part of the wireframe depth bias.
+
 // ---- GPU-driven instancing (see render/Instancing.hpp, instance_cull.comp) ----
 
 /// One instance (set 0, binding 5). 64 bytes.
@@ -226,7 +236,7 @@ struct GpuRtGeometry {
     uint32_t firstIndex;  ///< First index of the submesh in the index buffer.
     uint32_t material;    ///< Index into the material buffer.
     uint32_t flags;       ///< kRtGeometry* bits.
-    uint32_t pad;         ///< (Padding.)
+    uint32_t indexCount;  ///< The submesh's index count (3 per triangle); shaders clamp primitives to it.
     glm::vec4 albedo;     ///< kRtGeometryConstant: rgb = linear albedo; otherwise unused
 };
 static_assert(sizeof(GpuRtGeometry) == 48);
@@ -244,8 +254,8 @@ struct GpuRtGroup {
     uint32_t flags;           ///< bit 1: screen-size LOD metric; bits 8-15: TLAS instance mask; bit 16 + i: LOD i needs no alpha test (forced opaque)
     float maxDistance;        ///< instances further from the camera are left out
     uint32_t lodBias;         ///< LODs coarser than the camera would use
-    uint32_t outFirst;        ///< first TLAS instance of the group (traced groups are packed one after another)
-    uint32_t pad;             ///< (Padding.)
+    uint32_t pad0;            ///< (Padding.)
+    uint32_t pad1;            ///< (Padding.)
 };
 static_assert(sizeof(GpuRtGroup) == 112);
 

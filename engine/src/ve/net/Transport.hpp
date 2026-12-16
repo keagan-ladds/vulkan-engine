@@ -7,6 +7,11 @@
 //   Transport t;  t.listen(7777, 16);            // or t.connect("1.2.3.4", 7777)
 //   t.poll([](const Transport::Event& e) { ... }); // every frame
 //   t.send(peer, Channel::Reliable, bytes);
+//
+// Behind NAT (home routers): the host also advertise()s a session code with a
+// Rendezvous server and clients connectVia() the code. Both sides punch
+// through their NATs and connect directly; if that doesn't work within
+// directTimeout the client connects through the server's relay instead.
 // =============================================================================
 
 #include <cstdint>
@@ -45,6 +50,13 @@ public:
         uint64_t packetsSent = 0;     ///< Packets sent since it opened.
         uint64_t packetsReceived = 0; ///< Packets received since it opened.
         float packetLoss = 0.0f; ///< 0..1
+        bool relayed = false;    ///< Through a Rendezvous relay rather than directly.
+    };
+    /// How a simulated NAT treats datagrams from machines this one hasn't sent to.
+    enum class Nat : uint8_t {
+        Open,       ///< No NAT: anything gets in.
+        Restricted, ///< Only from addresses this machine has sent to (a home router): direct joins need punch-through.
+        Blocked,    ///< Only from the rendezvous server and its relays: direct connections never work.
     };
     /// Bad network conditions, for testing (everything this machine sends is
     /// affected; set it on both ends for a round trip). All zero = off.
@@ -54,7 +66,8 @@ public:
         uint32_t latencyMs = 0; ///< Added to every packet sent, one way (milliseconds).
         uint32_t jitterMs = 0;  ///< Plus a random 0..jitterMs (milliseconds).
         float loss = 0.0f;      ///< Chance (0..1) that an unreliable packet is dropped.
-        /// Whether any of it is on.
+        Nat nat = Nat::Open;    ///< Incoming filtering, as if behind a NAT (independent of the delays).
+        /// Whether delays or loss are on (nat works without them).
         bool active() const { return latencyMs > 0 || jitterMs > 0 || loss > 0.0f; }
     };
 
@@ -65,6 +78,21 @@ public:
 
     bool listen(uint16_t port, uint32_t maxConnections);         ///< host / server
     bool connect(const std::string& address, uint16_t port);     ///< client: Connected arrives later (or Disconnected)
+    /// Host, after listen(): registers `code` with the Rendezvous server at
+    /// `server` ("host[:port]", port 7778 by default) and keeps it registered,
+    /// so clients can connectVia() it. False if the server's name doesn't resolve.
+    bool advertise(const std::string& server, const std::string& code);
+    /// Host: whether the server has confirmed the advertised code.
+    bool advertised() const;
+    /// Client: joins the session advertised as `code` on the Rendezvous
+    /// server `server` ("host[:port]"). Connected arrives once a direct or
+    /// relayed connection is up; Disconnected (with lastFailure()) if the
+    /// code is unknown or nothing gets through. False if it can't start.
+    bool connectVia(const std::string& server, const std::string& code);
+    /// Seconds a client tries a direct (punched) connection before using the relay.
+    float directTimeout = 4.0f;
+    /// Why the last connection attempt failed ("" when there's no reason beyond a timeout).
+    const std::string& lastFailure() const;
     void close();                                                ///< disconnects everyone, politely when possible
     /// Closes one connection (politely when possible).
     void disconnect(ConnectionId c);
@@ -83,7 +111,8 @@ public:
     void simulate(const Simulation& sim);
     /// The simulation in effect.
     const Simulation& simulation() const;
-    /// Parses "latency=100,jitter=20,loss=0.05" (milliseconds, 0..1; any subset): VE_NET_SIM.
+    /// Parses "latency=100,jitter=20,loss=0.05,nat=restricted" (milliseconds,
+    /// 0..1, open / restricted / blocked; any subset): VE_NET_SIM.
     static Simulation parseSimulation(const std::string& spec);
 
 private:

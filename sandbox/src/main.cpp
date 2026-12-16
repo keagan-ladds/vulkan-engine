@@ -12,6 +12,7 @@
 #include "LoadingScreen.hpp"
 #include "World.hpp"
 #include "Building.hpp"
+#include "Backdrop.hpp"
 #include "Player.hpp"
 #include "AutoTest.hpp"
 #include "Harvest.hpp"
@@ -41,6 +42,8 @@
 #include <ve/scene/SaveGame.hpp>
 #include <ve/scene/SceneSerializer.hpp>
 #include <ve/core/Env.hpp>
+#include <ve/render/Instancing.hpp>
+#include <ve/render/RenderGraph.hpp>
 #include <ve/core/MathUtil.hpp>
 #include <ve/ve.hpp>
 #include <vfx/Atmosphere.hpp>
@@ -443,6 +446,21 @@ private:
                     " computed, global " + (maps->globalCooked() ? "cooked" : "computed");
         }
         line += "; frame " + std::to_string(time().unscaledDeltaTime * 1000.0f).substr(0, 5) + " ms";
+        // What the instanced props cost: camera draws per LOD level, and the
+        // GPU time of the opaque and shadow passes (smoothed timestamps).
+        const ve::InstanceStats& is = renderer().instances().stats();
+        line += "; instances drawn per LOD " + std::to_string(is.visibleLod[0]) + " / " + std::to_string(is.visibleLod[1]) + " / " +
+                std::to_string(is.visibleLod[2]) + " / " + std::to_string(is.visibleLod[3]) + ", in shadows " + std::to_string(is.visibleShadow);
+        float gpuTotal = 0.0f;
+        std::string gpuPasses;
+        for (const auto& pass : renderer().graph().passes()) {
+            if (!pass->enabled) continue;
+            gpuTotal += pass->gpuTimeMs;
+            const std::string& n = pass->name();
+            if (n.find("Opaque") != std::string::npos || n.find("Shadow") != std::string::npos || n.find("Depth") != std::string::npos)
+                gpuPasses += ", " + n + " " + std::to_string(pass->gpuTimeMs).substr(0, 5);
+        }
+        line += "; GPU ms: all " + std::to_string(gpuTotal).substr(0, 6) + gpuPasses;
         ve::log::info("{}", line);
     }
     vfx::PhotoMode& m_pm;
@@ -600,6 +618,8 @@ void setUpLevel(ve::Engine& engine, const std::vector<ve::GameObject*>& level)
     const bool gameProps = !look || look->gameProps;
 
     scene.spawn<Builder>(); // B: build mode (Building.hpp)
+    // Art test (off by default): a ring of distant mountains around the map (Backdrop.hpp).
+    if (ve::env::get("SAVANNA_BACKDROP")) scene.spawn<MountainBackdrop>();
     auto& hud = scene.spawn<Hud>(player);
     // SAVANNA_HUD=0: no HUD (clean captures with VE_CAPTURE).
     hud.suppressed = (look && !look->hud) || !ve::env::flag("SAVANNA_HUD", true);
@@ -800,6 +820,8 @@ int main(int argc, char** argv)
         // ~150k foliage instances in the 4 km world, and the editor briefly
         // holds the old and the new set while it reopens a scene.
         config.renderer.maxInstances = 1u << 19;
+        // Generated foliage models: variants x LOD levels x materials (bark + leaves) -> more instance groups.
+        config.renderer.maxVisibleInstancesPerView = 1u << 22;
         config.validation = ve::env::flag("VE_VALIDATION", config.validation);
 
         ve::Engine engine(config);

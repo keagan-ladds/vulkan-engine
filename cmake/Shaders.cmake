@@ -22,13 +22,23 @@
 # <filename>.rt.spv. On GPUs with hardware ray tracing the renderer loads that
 # variant instead (Renderer::findShader); with VE_RAY_TRACING defined,
 # ve_lighting.glsl traces the directional shadows (ve_raytracing.glsl).
+#
+# VE_SHADER_DEFINES (cache, a list such as "A;B=1") adds defines to every
+# shader: perf experiments, see docs/12-perf-tests.md.
 # =============================================================================
+set(VE_SHADER_DEFINES "" CACHE STRING "Extra preprocessor defines for every shader (list; perf experiments, see docs/12-perf-tests.md)")
+
 function(ve_compile_shaders TARGET)
     cmake_parse_arguments(ARG "" "" "SOURCES;INCLUDE_DIRS" ${ARGN})
 
     set(INCLUDE_FLAGS "")
     foreach(DIR ${ARG_INCLUDE_DIRS})
         list(APPEND INCLUDE_FLAGS "-I${DIR}")
+    endforeach()
+
+    set(EXTRA_DEFINES "")
+    foreach(D IN LISTS VE_SHADER_DEFINES)
+        list(APPEND EXTRA_DEFINES "-D${D}")
     endforeach()
 
     set(OUTPUTS "")
@@ -64,14 +74,14 @@ function(ve_compile_shaders TARGET)
             get_filename_component(VNAME "${VOUT}" NAME)
             # The same command, one argument per line, for shader hot-reload
             # (engine/src/ve/render/ShaderHotReload.hpp).
-            set(CMD_ARGS "${Vulkan_GLSLC_EXECUTABLE}" --target-env=vulkan1.3 -O -g ${STAGE_DEFINE} ${VDEFINE} ${INCLUDE_FLAGS}
+            set(CMD_ARGS "${Vulkan_GLSLC_EXECUTABLE}" --target-env=vulkan1.3 -O -g ${STAGE_DEFINE} ${VDEFINE} ${EXTRA_DEFINES} ${INCLUDE_FLAGS}
                          -MD -MF "${VOUT}.d" "${SRC_ABS}" -o "${VOUT}")
             list(JOIN CMD_ARGS "\n" CMD_TEXT)
             file(CONFIGURE OUTPUT "${VOUT}.cmd" CONTENT "${CMD_TEXT}\n" @ONLY)
             add_custom_command(
                 OUTPUT  "${VOUT}"
                 COMMAND ${CMAKE_COMMAND} -E make_directory "${VE_SHADER_OUTPUT_DIR}"
-                COMMAND ${Vulkan_GLSLC_EXECUTABLE} --target-env=vulkan1.3 -O -g ${STAGE_DEFINE} ${VDEFINE} ${INCLUDE_FLAGS}
+                COMMAND ${Vulkan_GLSLC_EXECUTABLE} --target-env=vulkan1.3 -O -g ${STAGE_DEFINE} ${VDEFINE} ${EXTRA_DEFINES} ${INCLUDE_FLAGS}
                         -MD -MF "${VOUT}.d" "${SRC_ABS}" -o "${VOUT}"
                 DEPENDS "${SRC_ABS}"
                 DEPFILE "${VOUT}.d"

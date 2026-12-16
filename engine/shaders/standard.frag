@@ -12,6 +12,7 @@ layout(location = 5) flat in float inLodFade;
 
 layout(location = 0) out vec4 outColor;
 layout(location = 1) out vec4 outGBuffer; // thin G-buffer (see ve.glsl)
+layout(location = 2) out vec4 outAlbedo;  // SceneAlbedo (see ve.glsl)
 
 void main()
 {
@@ -29,7 +30,9 @@ void main()
     if (vertexOcclusion > 0.0) tint.a = 1.0;
     base *= tint;
     float cutoff = m.params[1].w;
+#ifndef VE_PERF_NO_DISCARD // perf experiment (docs/12-perf-tests.md): no discard in the shader at all
     if (cutoff > 0.0 && base.a < cutoff) discard;
+#endif
 
     // (A scan thinned to a few triangles can carry a zero normal or a tangent
     // along its normal: normalizing those gives NaN, which TAA then spreads.)
@@ -87,7 +90,11 @@ void main()
     }
 
     // Translucency (params[11], textures[15]): after the decals, which change the albedo.
+#ifndef VE_PERF_NO_TRANSLUCENCY // perf experiment (docs/12-perf-tests.md): code compiled out
     vec3 transmittance = veStandardTranslucency(m, uv, s);
+#else
+    vec3 transmittance = vec3(0.0);
+#endif
     vec3 color = veEvaluateLighting(s);
     if (transmittance != vec3(0.0)) color += veTranslucentLighting(s, transmittance) * veDiffuseWeight;
     // (The sun's glint in clear glass, divided by a small alpha, would leave the 16-bit float range.)
@@ -96,4 +103,5 @@ void main()
     outColor = vec4(color, alpha);
     // (Baked occlusion: the screen-space fill light passes keep off.)
     outGBuffer = veGBuffer(s.normal, s.roughness, vertexOcclusion > 0.0);
+    outAlbedo = veGBufferAlbedo(s.albedo, s.metallic);
 }

@@ -52,7 +52,8 @@ void UiLayer::init(Engine& engine)
     style.WindowBorderSize = 0.0f;
     style.Colors[ImGuiCol_WindowBg].w = 0.85f;
 
-    ImGui_ImplSDL2_InitForVulkan(engine.window().handle());
+    m_windowless = engine.window().windowless();
+    if (!m_windowless) ImGui_ImplSDL2_InitForVulkan(engine.window().handle());
 
     g_uiFormat = r.swapchain().format();
     ImGui_ImplVulkan_InitInfo info{};
@@ -84,14 +85,14 @@ void UiLayer::shutdown()
     m_engine->renderer().graph().removePass("UI");
     ui::System::get().releaseTextures();
     ImGui_ImplVulkan_Shutdown();
-    ImGui_ImplSDL2_Shutdown();
+    if (!m_windowless) ImGui_ImplSDL2_Shutdown();
     ImGui::DestroyContext();
     m_initialized = false;
 }
 
 void UiLayer::processEvent(const SDL_Event& event)
 {
-    if (m_initialized) ImGui_ImplSDL2_ProcessEvent(&event);
+    if (m_initialized && !m_windowless) ImGui_ImplSDL2_ProcessEvent(&event);
 }
 
 bool UiLayer::wantsKeyboard() const
@@ -108,7 +109,14 @@ void UiLayer::beginFrame()
 {
     ui::System::get().applyPendingFonts(); // game UI fonts: the atlas is rebuilt before the frame
     ImGui_ImplVulkan_NewFrame();
-    ImGui_ImplSDL2_NewFrame();
+    if (m_windowless) { // no platform backend: the size and clock by hand
+        ImGuiIO& io = ImGui::GetIO();
+        const VkExtent2D size = m_engine->window().drawableSize();
+        io.DisplaySize = ImVec2(float(size.width), float(size.height));
+        io.DeltaTime = std::max(1e-4f, m_engine->time().unscaledDeltaTime);
+    } else {
+        ImGui_ImplSDL2_NewFrame();
+    }
     ImGui::NewFrame();
     m_rendered = false;
     if (ImGui::IsKeyPressed(ImGuiKey_F1, false)) debugOverlay = !debugOverlay;

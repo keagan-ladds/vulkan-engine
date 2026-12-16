@@ -61,6 +61,13 @@ public:
 
     /// Change filtering/wrapping after creation.
     void setSampler(SamplerType sampler);
+    /// The sampler it is bound with.
+    SamplerType sampler() const { return m_sampler; }
+    /// Swaps images and samplers with `other`; each keeps its index(), so
+    /// everything that refers to this texture (materials, shaders) shows the
+    /// new image from the next frame (a reload in place). `other` then holds
+    /// the old image and frees it when destroyed (once the GPU is done with it).
+    void swapContents(Texture& other);
 
 private:
     Texture() = default;
@@ -70,6 +77,7 @@ private:
     Renderer* m_renderer = nullptr;
     Image m_image;
     uint32_t m_index = 0xFFFFFFFFu;
+    SamplerType m_sampler = SamplerType::LinearRepeat;
     std::string m_name;
 };
 

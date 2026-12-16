@@ -83,11 +83,16 @@ struct EngineConfig {
     /// Dedicated server (env VE_SERVER=1): no window shown, no audio, no
     /// editor, frames capped at serverTickRate, and the renderer only draws a
     /// small offscreen frame about once a second (that keeps its uploads and
-    /// cleanup going). Still needs a Vulkan driver: a software one (lavapipe)
-    /// works on machines without a GPU. Gameplay, physics and the network run
-    /// as usual; Engine::isServer() tells game code to skip what's only for
-    /// players (menus, HUD, a local character).
+    /// cleanup going). It runs on the null GPU (see nullGpu()) unless
+    /// serverGpu is set: no GPU, GPU driver or display is needed, only the
+    /// Vulkan loader. Gameplay, physics and the network run as usual;
+    /// Engine::isServer() tells game code to skip what's only for players
+    /// (menus, HUD, a local character).
     bool server = false;
+    /// Server mode keeps the system's Vulkan driver (a real or software GPU)
+    /// instead of the null GPU, for servers that render something (env
+    /// VE_SERVER_GPU=1).
+    bool serverGpu = false;
     float serverTickRate = 30.0f; ///< Frames per second in server mode.
     /// Extra asset / shader folders (relative to the executable or absolute).
     /// `<exe>`/assets and `<exe>`/shaders are always searched.
@@ -132,6 +137,11 @@ public:
     void run();
     /// Running as a dedicated server (EngineConfig::server or VE_SERVER=1).
     bool isServer() const { return m_server; }
+    /// Running on the null GPU: the engine's own Vulkan driver with nothing
+    /// behind it (ve_null_vulkan, next to the executable), with no OS window.
+    /// Everything runs and nothing is drawn. Dedicated servers use it by
+    /// default; env VE_NULL_GPU=1 uses it for any run (e.g. headless logic tests).
+    bool nullGpu() const { return m_nullGpu; }
     /// Asks the frame loop to stop; run() returns after the current frame.
     void quit();
     /// Runs at shutdown after the scene is gone, before the renderer: release
@@ -242,6 +252,7 @@ public:
 private:
     std::vector<std::function<void()>> m_atShutdown;
     bool m_server = false;          ///< isServer()
+    bool m_nullGpu = false;         ///< nullGpu()
     bool wantsRender();             ///< false on most server frames
     double m_lastServerRender = -1e9; ///< server mode: when the last keep-alive frame was drawn
     bool m_interactiveEdit = false;

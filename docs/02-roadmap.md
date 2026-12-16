@@ -168,6 +168,7 @@ the start (see conventions, "Multiplayer-ready gameplay"). Also see
 - [x] Collectibles + HUD + pickup sound
 - [x] Weather cycling (R)
 - [x] Test hooks + `AutoTest`
+- [x] `testbed/`: lightweight engine-feature tests (`./testbed --test`), ray tracing off by default
 
 **Accept:** interactive frame rates on an Iris Xe-class integrated GPU at 1280×720, validation clean. ✅ (60 FPS vsync at 1600×900)
 
@@ -197,22 +198,32 @@ the start (see conventions, "Multiplayer-ready gameplay"). Also see
 - [x] **User-configurable collision layers/masks** (F7).
 - [x] **Joints / constraints** (F7): hinge, fixed, slider, distance
   components; limits, motors, springs, breaking.
-- [ ] **Vehicles**: the concept art has trucks. Wrap Jolt's
-  `VehicleConstraint` (wheeled vehicle, suspension, engine/transmission) as a component.
-- [ ] **Water/buoyancy**: Jolt `ApplyBuoyancyImpulse` for floating debris,
+- [x] **Vehicles**: `Vehicle` component on Jolt's `VehicleConstraint`
+  (suspension, tyres, engine, automatic gearbox, differentials, anti-roll
+  bars, posed wheel visuals); testbed `physics.vehicle_*`. Still to come: a
+  drivable truck in the sandbox (enter / exit, camera, engine sound).
+- [x] **Water/buoyancy** (`Buoyancy`, `WaterDisturber`, docs/11-rivers.md): floating debris,
   plus swim/wade volumes for the character.
-- [ ] **Ragdolls** (needs F2 animation skeletons): Jolt `Ragdoll` from a skeleton.
+- [x] **Ragdolls**: `Ragdoll` component on Jolt's `Ragdoll`: capsule limbs
+  per listed bone from the current pose, swing-twist limits, parent / child
+  collisions off, limbs report their joint objects to rays and contacts;
+  testbed `physics.ragdoll_*`. Powered ragdolls (`motorTorque`: joints
+  driven towards the Animator's pose), getting up (`deactivate(true)` +
+  `Animator::blendFromCurrentPose`); testbed `physics.ragdoll_motors`,
+  `anim.ragdoll_getup`. Still to come: balance (driving the hips), hinge
+  knees, choosing face-up / face-down get-up clips.
 - [x] **Collider streaming for large worlds**: terrain physics tiles and
   foliage colliders exist only near the player (Phase 12d / 13).
-- [ ] **Character improvements**: character-vs-character collision
-  (`CharacterVsCharacterCollisionSimple`), climbing onto dynamic crates,
-  crouch (shape swap), being pushed by moving kinematic platforms, and fall
-  damage hooks (landing velocity).
+- [x] **Character improvements**: character-vs-character collision
+  (`collideWithCharacters`), crouch (`setHeight`, fails under a low
+  ceiling), landing hook for fall damage (`onLand`, `lastLandingSpeed`);
+  riding / being pushed by kinematic platforms and stepping onto dynamic
+  crates already worked and now have testbed checks (`physics.character_*`).
 - [ ] **Interpolation of kinematic bodies** (they currently follow their
   Transform, which is already smooth; only matters if driven by physics velocity).
 - [x] **Physics materials**: per-body friction / restitution + surface names
   (F7); per-triangle materials (one mesh, several surfaces) later.
-- [ ] **Determinism / save-state** (later): body state serialisation for save games.
+- [x] **Save-state**: save games keep moving bodies' simulated pose, velocity, spin and sleep state (level bodies and spawned prefab roots); `Rigidbody::setAwake`, `simulatedPosition()`; testbed `physics.save_motion`. Still to come: bodies below a spawned prefab's root, joints' internal state (warm starts), cross-platform determinism.
 - [~] Known issue: Jolt quantises heightfield heights to 8 bits per block (a
   few cm on steep slopes). The triangulation now matches the render mesh.
 
@@ -258,12 +269,17 @@ million grass blades), scaling up on discrete GPUs.
   `veLodDither()` to crossfade; otherwise they pop. Depth-only shadows never crossfade.
 
 ### 12c — Impostors ✅
-- [x] Octahedral impostor baking (`Impostor::bake`): N×N hemi-octahedral views (default 12×12 × 128 px) rendered on the GPU into an albedo atlas (sRGB) + object-space normal atlas, mip chain (stops at 8 px frames), at load time (a few ms per mesh; StandardMaterial layout)
+- [x] Octahedral impostor baking (`Impostor::bake`): N×N hemi-octahedral views (default 12×12 × 256 px, was 128) rendered on the GPU into an albedo atlas (sRGB) + object-space normal atlas, mip chain (stops at 8 px frames), at load time (a few ms per mesh; StandardMaterial layout)
 - [x] Impostor rendering as the last LOD: camera-facing quad, 3-frame barycentric blend with per-frame ray/plane intersection (parallax-correct), alpha-weighted blending, normal-mapped engine lighting (receives shadows, day/night), per-instance tint, LOD crossfade
 - [x] Impostor shadows: quad faces the light (from the shadow view-projection rows), nearest frame alpha test
 - [x] Savanna: acacia/baobab/fever trees use mesh → simplified mesh → impostor; `SAVANNA_LODBIAS` test hook
+- [x] Impostor cache: bakes of code-built meshes compressed to BC7 in the background and kept in `cooked/generated/impostors/` (keyed by geometry, materials and settings; `vecook --world` fills it); 256 px frames, and the savanna trees switch from the full mesh straight to the impostor (no simplified mesh); testbed `render.impostor_cache`. `FoliageType::meshLevels` = 1 (LOD0 then the impostor) for the savanna's heavy glTF acacias (about 26 % less GPU time over the savanna, two A/B runs) and bushes (about 11 % less again; 2 mesh levels was slower than 3); the light procedural trees of the big world's jungle showed no measurable difference (`SAVANNA_TREE_MID=1` brings back their simplified mesh)
+- [x] Material detail in the atlases: normal maps, roughness (metallic-roughness maps) and translucency are baked (normal atlas: rg normal in frame axes, b roughness, a translucency; coverage-scaled); backlit impostors glow and their shadows let light through like the meshes; testbed `render.impostor_material` (baked and cooked copies)
+- [x] Wireframe overlay (F1 > Opaque, editor View menu, `VE_WIREFRAME=1`): triangle edges over the textured scene, coloured by LOD, impostor cards magenta (shows each card's wasted area); testbed `render.wireframe`
+- [x] Tighter impostor cards: a strip of 8 rows fitted to the blended frames' baked outlines (per mip, projected from the camera; shadows too), the same pixels as the full card for 19–44 % of its fragments on the savanna trees; testbed `render.impostor_strip`
+- [ ] Frames fitted to the tree (not the bounding sphere) for sharper atlases
 - **Result:** impostors are visually equivalent to the meshes at distance (colour, faceting, shadows); aerial view with every prop visible at 60 FPS (GPU about 14 ms, Iris Xe)
-- Not done: disk cache for baked atlases (baking is fast enough for now), depth/pixel-depth-offset for impostor intersections, full-sphere (looking from below) variant
+- Not done: depth/pixel-depth-offset for impostor intersections, full-sphere (looking from below) variant
 
 ### 12e — Screen-space effects ✅ (requested alongside 12c)
 - [x] Thin G-buffer: `SceneNormal` (world normal + roughness) as a second Forward target; `veGBuffer()`; engine, sandbox and template shaders write it; `independentBlend` required
@@ -414,9 +430,9 @@ No feature or quality setting was removed; shader changes give the same image
 
 Ordered roughly by how much they'll bite while building a game.
 
-1. **Motion vectors cover moving objects, not vertex animation.** Wind-blown
-   foliage and grass rely on TAA's neighbourhood clipping and get slightly
-   softer. (Clouds and fog now accumulate their noise over frames, with
+1. **Motion vectors cover moving objects, skinning and wind sway, not other
+   vertex animation.** Grass blades (their own shader) and custom vertex
+   shaders rely on TAA's neighbourhood clipping and get slightly softer. (Clouds and fog now accumulate their noise over frames, with
    ghosting kept down by neighbourhood clipping; thin moving things in front
    of bright fog are the worst case.)
 2. **Material params are positional** (slot indices, no reflection). Each
@@ -439,7 +455,7 @@ Ordered roughly by how much they'll bite while building a game.
 - [x] Animation clips (T/R/S channels, step / linear / cubic spline), crossfade blending, `Animator` component; joints are GameObjects
 - [x] GPU skinning: `skin.comp` pre-pass into a shared output buffer drawn by the regular pipelines (`Mesh::createShared`)
 - [x] Savanna: two `Villager`s (generated rigged model, Idle + Walk) wander around the camp; autotest checks clips, joints and skinned bounds
-- Later: motion vectors from skinning, root motion (layers, events, two-bone / foot / aim IK: F7)
+- Done later: motion vectors from skinning (`VelocityPass` with last frame's skinned vertices), root motion (`Animator::rootMotionNode`); layers, events, two-bone / foot / aim IK: F7
 
 ### F3 — World & performance
 - [x] Clustered point lights: 16×9×24 clusters binned on the CPU each frame
@@ -454,14 +470,20 @@ Ordered roughly by how much they'll bite while building a game.
   to TAA), texture LOD bias. Checked on an RTX 5070 Ti (DLSS SDK 310.9.16,
   Windows / MSVC): NGX starts, the inputs are accepted, and the jitter sign
   was fixed by comparing against native (the image moved, as is; CI has no
-  NVIDIA GPU, so this isn't tested there). Later: FSR / XeSS behind the same setting, skinning / wind in the
-  motion vectors, reactive mask for particles
+  NVIDIA GPU, so this isn't tested there). AMD FSR (FidelityFX API) and Intel
+  XeSS behind the same setting and `VendorUpscaler` interface
+  (`VE_FSR_SDK_DIR`, `VE_XESS_SDK_DIR`; compiled against FSR SDK 2.4.0 and
+  XeSS headers, runtimes Windows-only, evaluation not yet checked on a GPU;
+  the fallback is tested). Wind in the motion vectors: done. Later: reactive
+  mask for particles
 - [x] Temporal reprojection for fog / clouds: fewer steps per frame (clouds 40 -> 14, fog 24 -> 12) accumulated by `TemporalAccumulator` (sky by view direction, history dropped on camera jumps); `temporalClouds` / `temporal` switch it off
 - [x] Multithreaded scene gathering / command recording: draw items built and culled in chunks on the job pool; shadow views recorded in parallel into secondary command buffers (`RendererSettings::parallelRecording`). Other passes still record on the main thread (they're cheap); measure on a real GPU before going further
 - [x] Procedural fire (effects: `vfx::Fire` + `FirePass`; noise flames, coal bed, flicker for lights). Savanna: campfire and torches use it
 - [x] Heat haze above fires (`Fire::haze`: copy of the screen around the fires, noise offsets, depth-aware)
 - [x] Hardware ray tracing (ray queries, GPUs that have it): per-mesh BLASes (compacted, evicted when unused; skinned meshes refitted), TLAS per frame with instance groups expanded on the GPU, ray-traced sun shadows (fog shafts, water glints included), soft point / spot light shadows (`sourceRadius`, no cube-map limit), ray-traced GI + AO and reflections in the SSGI / SSR passes, water reflecting the scene; GPU time within ~0.4 ms of the rasterised path on an RTX 5070 Ti Laptop
-- Later (ray tracing): DLSS Ray Reconstruction as the denoiser, translucent shadows (leaves), grass in the ray tracing scene, per-instance ray tracing opt-out
+- [x] Light through leaves in shadow maps: translucent cutout casters drop a random share of their shadow texels (luminance(albedo x colour) x amount), PCF averages it; stacked leaves multiply (`render.leaf_shadow_transmission`)
+- [x] DLSS Ray Reconstruction as the denoiser for the ray-traced effects (`dlssRayReconstruction`): albedo G-buffer target (`SceneAlbedo`, `veGBufferAlbedo`), diffuse / specular albedo guides (`rr_guides.frag`, tested), SSR / SSGI hand over raw samples while it runs. Compiled and linked against the DLSS SDK; not yet run on an RTX GPU
+- Later (ray tracing): translucent ray-traced shadows (leaves; shadow maps done), coloured light through leaves, grass in the ray tracing scene / contact shadows, per-instance ray tracing opt-out
 
 ### F4 — Building & gameplay systems
 Engine provides mechanisms, the game (Savanna here) the rules and content.
@@ -521,7 +543,7 @@ Savanna (game rules on top):
 - [x] Interest management: `relevanceRadius` per object (or `Config::relevanceRadius`) around each client's camera / player object; catch-up on re-entry. Not yet: priorities, hiding objects' existence
 - [x] Snapshots per client delta-encoded against the last acknowledged pose (mm, 32-bit rotations, unchanged poses not sent); bandwidth in F1 > Network
 - [x] Lag compensation primitives: pose history, `viewTime(peer)`, `rewind(peer, fn)`. Not yet: client-side prediction of movement other than requests
-- [x] Dedicated server mode (`EngineConfig::server`, VE_SERVER=1: headless, no audio / editor, fixed tick rate). Not yet: running without a Vulkan device, NAT punch-through / relay, Steam / platform sessions
+- [x] Dedicated server mode (`EngineConfig::server`, VE_SERVER=1: headless, no audio / editor, fixed tick rate). Runs on a built-in null Vulkan driver (no GPU or display needed). NAT punch-through with a relay fallback (`ve_rendezvous`, `Network::joinCode`). Not yet: Steam / platform sessions, IPv6, encrypted relay traffic
 - [x] Network conditions simulator (`VE_NET_SIM`, `NETTEST_SIM` for tools/nettest.sh)
 
 ### F7 — Engine follow-ups (debugging, physics, animation, UI)
@@ -532,7 +554,7 @@ Savanna (game rules on top):
 - [x] UI text input (`ui::TextInput`: OS text, caret, editing keys with repeat, filters, submit) and scrolling lists (`ui::ScrollView`: clip, wheel, bar, drag, focus follow). Savanna: Save as (name + list), Load and Controls lists scroll, Multiplayer panel (name, address, port, Host / Join / Leave)
 - [x] Joints: `FixedJoint`, `HingeJoint`, `SliderJoint`, `DistanceJoint` (limits, soft limits, velocity / position motors, friction, break force / torque + `onBreak`, broken state saved, safe body lifetime, debug drawing). Savanna: doors are dynamic leaves on motor-driven hinges (pushable), a rope lantern by the fire; the autotest's joint yard checks a limited pendulum, a 180 deg/s motor, a slider to 1.5 m, a 4-link rope and a weld breaking under a dropped block
 - [x] Look-at and aim IK (`AimIK`, `LookAtIK`): weighted chains, angle limits, blending. Savanna: villagers look at a nearby player and point at the nearest sunstone after greeting; the autotest checks both aims converge
-- [ ] Later: root motion, motion vectors from skinning; text selection / clipboard, multi-line text, on-screen keyboard for pads; ragdolls, buoyancy (Phase 11 list)
+- [ ] Later: (done: root motion `Animator::rootMotionNode`, skinned motion vectors; testbed `anim.root_motion*`, `render.skinned_motion_vectors`); text selection / clipboard, multi-line text, on-screen keyboard for pads; buoyancy (Phase 11 list; ragdolls done)
 
 ### Decals ✅ (2026-11)
 - [x] Clustered forward decals: oriented boxes projecting albedo (mix / multiply), normal (+ flatten), roughness and metallic, each with its own opacity x alpha; angle / depth / distance / lifetime fades; sort order; receive layers. `DecalProjector` component (editor: Create > Decal, box gizmo, inspector; scene files) and `Renderer::decals()` for transient decals. Applied in `standard.frag` and `terrain.frag` before lighting (SSR sees wet puddles). Savanna: puddles in the camp, a cracked hut wall, V / pad left shoulder shoots bullet holes; the autotest checks projectors, lifetime expiry and a shot
@@ -550,12 +572,22 @@ Savanna (game rules on top):
 - [x] Phase 3: audio -> Ogg Vorbis (libogg + libvorbis encoder, miniaudio/stb_vorbis playback; `<sound>.audio` settings; sandbox 92 MB of WAV -> 7 MB, lengths sample-exact)
 - [x] Phase 4: glTF -> `.vemodel` (meshes with normals / tangents, materials, nodes, skins, animations, embedded images; stamp covers `.bin` buffers and material files). `<model>.model` settings: generated LODs (`autoLods`), a baked octahedral impostor (BC7) and material remaps, cooked offline by `vecook` on a headless renderer (or on first load in the game); foliage uses the cooked levels and impostor instead of baking at load. Savanna: `models/test_tree.gltf`; the autotest checks the cooked LODs and that its impostor needs no bake
 - [x] Phase 5: `ve::vfs` (every engine file read: disk first, then mounted `.vepak` archives overlaid on the exe folder), `.vepak` archives (per-entry zstd, index at the end), cooker registry (`ve::Cooker`: vecook and packaging treat every kind alike), `vecook --package <dir>` (cooked copies instead of sources, no settings files / .blend / `.vepackignore` matches; shaders, the game and its runtime libraries; `--loose`, `--level`). Packaged savanna: 13.8 MB -> 11.2 MB archive, autotest passes without any source asset
-- [x] Alpha-coverage-preserving mips for cutouts (`"alphaCoverage"` in a `.texture` file; cooked and source-loaded textures alike)
-- [ ] Later: editor panel for .texture files, swapping a freshly cooked texture in while running
+- [x] Alpha-coverage-preserving mips for cutouts (cooked and source-loaded; cut-out alpha detected, `alphaCutoff` in `.texture` overrides): far leaves don't thin out
+- [x] Editor panel for `.texture` / `.model` / `.audio` settings (asset browser), swapping a re-loaded or freshly cooked texture in while running (`AssetManager::reloadTexture`)
+
+### F8 — Realistic foliage
+- [x] Foliage generator (`tools/foliage`, see its README): procedural leaf-card atlases and tileable bark (albedo + normal + roughness); trees grown by space colonisation inside species crown envelopes, pipe-model radii, bark ring meshes (flare, buttresses), crown-normal leaf cards with vertex-colour AO, 3 LODs (+ engine impostor), convex trunk colliders, stump models; glTF writer (no Blender needed), Blender add-on and headless batch, Cycles preview script
+- [x] Backlit leaves: glTF `KHR_materials_diffuse_transmission` -> `StandardMaterial::setTranslucency`; `RendererSettings::translucency` global switch (F1 > Settings), Savanna's "Backlit leaves" setting
+- [x] Species: umbrella thorn acacia, fever tree, baobab, savanna bush, jungle tree, palm, fern; Savanna's scene uses them (acacia stumps for chopping), spacing retuned for the bigger crowns
+- [x] Perf test for the standard shader's optional features (docs/18-perf-tests.md, `tools/perf`): needs a real GPU, not run yet
+- [x] Wind sway: `StandardMaterial::setWind` (sway, flutter, reference height) bends meshes with the frame's wind in `standard.vert` and `shadow.vert` (`ve_wind.glsl`); `FoliageType::windSway` / `windFlutter`; Savanna's species tuned; testbed `render.wind_sway`
+- [ ] Seasonal variants (bare / flowering), grass and reeds as models, quiver trees and desert shrubs, more variants per species
 
 ### F5 — Tooling
 - [x] Shader hot-reload: edited GLSL (or any include) is recompiled with the build's own glslc command and its pipelines rebuilt; errors keep the old shader (`ShaderHotReload`, `PipelineHandle`); compiles run in the background, the frame never waits for glslc
 - [x] Scene serialization (JSON scene files, editor save / load)
+- [x] Asset browser and picker (E3): folders, search, thumbnails, drag & drop into the scene and onto fields, cook settings; every asset path field picks from a list (docs/05-editor.md)
+- [x] Editor multi-select (E3): Ctrl / Shift click, box select, one gizmo around a pivot (centre / active), shared fields in the inspector with mixed values marked, duplicate / delete / group / Save as prefab on the selection (one undo step each), hierarchy filter by name and `t:Type`; testbed `editor.multiselect`
 - [x] Prefabs (E3): `.prefab` files, `prefab::instantiate`, `PrefabInstance` link, editor Save as prefab / Create > Prefab; overrides and propagation (scenes store instances as prefab + overrides, Apply / Revert / Unpack, part ids)
 - [x] Loading screens (engine): `Engine::beginLoading(loadingScene)` + load steps (main thread, one per frame) + load tasks (progress of work over frames); the game's loading scene (UI) is drawn while the world streams in editor-paused mode. Foliage fills its cells on a worker pool (cores − 1) instead of the blocking preload. Savanna: sunset title, progress bar, tips. Loading waits for the area around the viewer (foliage `readyDistance`; terrain LOD on a worker pool, unbudgeted uploads): 2.4 s -> 0.9 s in Release. In the editor: no loading scene, a progress panel over the world as it fills in (also `openScene`)
 - [x] Save/load: `ve::save` (slots, capture / apply: moved and removed level objects, `ve::Saveable` hooks; Foliage overrides, Terrain edits and time of day built in). Savanna: F5 / F9 (reload behind the loading screen, then apply), player + regrowth Saveable, counters as game data; the autotest saves, changes things, loads and checks

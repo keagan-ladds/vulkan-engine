@@ -103,7 +103,8 @@ assets/     copied to build/bin/assets on every build; load with assets().loadTe
   changes APIs, its `docs/` will say so.
 - **Screen-space passes** (GI, reflections, DOF) are optional: delete their
   `addPass` lines to drop them. GI/reflections need opaque shaders to write the
-  thin G-buffer (`outGBuffer = veGBuffer(N, roughness)`, see the toon shader).
+  thin G-buffer (`outGBuffer = veGBuffer(N, roughness)`, see the toon shader);
+  DLSS Ray Reconstruction also reads `outAlbedo = veGBufferAlbedo(albedo, metallic)`.
 - **Foliage callbacks run on a worker thread**: `FoliageWorld::height` and layer
   `density` functions must only read data that doesn't change.
 - Engine documentation and recipes live in the engine repo: `docs/03-conventions.md`
