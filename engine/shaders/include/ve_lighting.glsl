@@ -234,6 +234,32 @@ float vePointAttenuation(float dist, float range)
     return window * window / (dist * dist + 1.0);
 }
 
+// Whether nothing is above `p` (1) or something is (0) in the top-down depth
+// map (`view` and `layer` as veSkyVisibility has them). With an explicit
+// level of detail, so it may be called from a branch.
+float veSkyTap(mat4 view, float layer, vec3 p)
+{
+    vec4 sp = view * vec4(p, 1.0);
+    return textureGrad(veDirShadowMap, vec4(sp.xy * 0.5 + 0.5, layer, sp.z), vec2(0.0), vec2(0.0));
+}
+
+// The sun's visibility at `p`, a point in the air that
+// veGroundBounceVisibility asks about.
+float veBounceSun(vec3 p)
+{
+    float viewDepth = dot(p - frame.cameraPosition.xyz, frame.cameraForward.xyz);
+#if defined(VE_RAY_TRACING) && defined(VE_FRAGMENT_STAGE)
+    // Ray traced: the cascades (grass) times a cheap hard ray that only looks
+    // 150 m out. This term is soft anyway.
+    if (frame.rayTracing.z > 0.5 && lights.directional[0].shadow.x >= 0) {
+        float v = veCascadedShadow(0u, p, vec3(0.0, 1.0, 0.0), viewDepth);
+        if (v > 0.0) v *= veRtVisibleCoarse(p, -lights.directional[0].direction.xyz, 150.0);
+        return v;
+    }
+#endif
+    return veDirectionalShadow(0u, p, vec3(0.0, 1.0, 0.0), viewDepth);
+}
+
 // Sun visibility of the ground a surface receives bounce light from.
 // frame.ambientGround.w = fraction of the ground ambient that is sunlit-ground
 // bounce (set by whoever drives the ambient, e.g. vfx::AtmospherePass); that
@@ -253,39 +279,56 @@ float vePointAttenuation(float dist, float range)
 // - Only the horizontal part of the normal is used, so faces turned down (the
 //   bevel under a crate) don't sample underground, where the terrain always
 //   hides the sun (that gave a blue rim along every bottom edge).
-float veGroundBounceVisibility(VeSurface s)
+//
+// `covered` says how much the surface point is under a roof (1; 0 in the open
+// or where that is not known: veOpenAbove). There, 1.5 m up is the wrong place
+// to ask wherever the tap is under the roof as well: near a ceiling it is
+// above the roof, in full sun (a bright band under every ceiling of a closed
+// room), and under a veranda it is in the eave's shadow while the sun lies on
+// the floor below, which is what lights the wall. Such a tap asks at two
+// heights below the cover instead and takes the better one: 1.5 m up and level
+// with the surface where the cover is higher than both, level and 1.2 m lower
+// where it is not. (Two, because the lower one may be under the floor.) A
+// closed room so gets none of the bounce and a veranda all of it. What the
+// top-down map cannot show is a wall: taps past the far wall of a room under
+// 3.6 m across, or level with the low side of a sloping ceiling, count as in
+// the open, so such a room needs an ambient probe (ve::AmbientProbe).
+float veGroundBounceVisibility(VeSurface s, float covered)
 {
     if (frame.lightCounts.x == 0u || frame.ambientGround.w <= 0.0) return 1.0;
     vec2 h = s.normal.xz;
     float len = length(h);
     vec2 dir = len > 1e-3 ? h / len : vec2(1.0, 0.0);
     vec2 side = vec2(-dir.y, dir.x);
-    vec3 centre = s.position + vec3(0.0, 1.5, 0.0) + (len > 1e-3 ? vec3(dir.x, 0.0, dir.y) * 2.5 : vec3(0.0));
+    vec2 centre = len > 1e-3 ? dir * 2.5 : vec2(0.0);
     // Ring taps at 45 degrees to the normal: two nearer the surface, two further out.
     const vec2 ring[4] = vec2[](vec2(1.06, 1.06), vec2(1.06, -1.06), vec2(-1.06, 1.06), vec2(-1.06, -1.06));
+    int first = 0, count = 4;
 #if defined(VE_RAY_TRACING) && defined(VE_FRAGMENT_STAGE)
     // Ray traced: one of the four taps per pixel (which one changes across
-    // neighbouring pixels and every frame; temporal AA averages them): the
-    // cascades (grass) times a cheap hard ray that only looks 150 m out. This
-    // term is soft anyway.
+    // neighbouring pixels and every frame; temporal AA averages them).
     if (frame.rayTracing.z > 0.5 && lights.directional[0].shadow.x >= 0) {
-        int k = int(fract(veInterleavedGradientNoise(gl_FragCoord.xy) + frame.time.z * 0.25) * 4.0) & 3;
-        vec2 o = dir * ring[k].x + side * ring[k].y;
-        vec3 p = centre + vec3(o.x, 0.0, o.y);
-        float viewDepth = dot(p - frame.cameraPosition.xyz, frame.cameraForward.xyz);
-        float v = veCascadedShadow(0u, p, vec3(0.0, 1.0, 0.0), viewDepth);
-        if (v > 0.0) v *= veRtVisibleCoarse(p, -lights.directional[0].direction.xyz, 150.0);
-        return v;
+        first = int(fract(veInterleavedGradientNoise(gl_FragCoord.xy) + frame.time.z * 0.25) * 4.0) & 3;
+        count = 1;
     }
 #endif
+    mat4 view = lights.shadowViews[VE_SKY_VISIBILITY_VIEW];
+    float layer = frame.skyVisibility.z;
     float sum = 0.0;
-    for (int k = 0; k < 4; ++k) {
-        vec2 o = dir * ring[k].x + side * ring[k].y;
-        vec3 p = centre + vec3(o.x, 0.0, o.y);
-        float viewDepth = dot(p - frame.cameraPosition.xyz, frame.cameraForward.xyz);
-        sum += veDirectionalShadow(0u, p, vec3(0.0, 1.0, 0.0), viewDepth);
+    for (int k = first; k < first + count; ++k) {
+        vec2 o = centre + dir * ring[k].x + side * ring[k].y;
+        vec3 high = s.position + vec3(o.x, 1.5, o.y);
+        vec3 level = s.position + s.normal * 0.12 + vec3(o.x, 0.1, o.y);
+        float under = covered > 0.0 ? covered * (1.0 - veSkyTap(view, layer, level)) : 0.0;
+        bool tall = under > 0.0 && veSkyTap(view, layer, high) < 0.5;
+        float v = under < 1.0 || tall ? veBounceSun(high) : 0.0;
+        if (under > 0.0) {
+            float low = tall ? v : veBounceSun(level - vec3(0.0, 1.2, 0.0));
+            v = mix(v, max(low, veBounceSun(level)), under);
+        }
+        sum += v;
     }
-    return sum * 0.25;
+    return sum / float(count);
 }
 
 // Whether nothing is straight above `p` (1) or a roof, a ledge or a canopy
@@ -305,22 +348,24 @@ float veOpenAbove(vec3 p, out float known)
     return mix(1.0, texture(veDirShadowMap, vec4(sp.xy * 0.5 + 0.5, frame.skyVisibility.z, sp.z)), known);
 }
 
-// Ground ambient colour with the sunlit-bounce part scaled by visibility.
-// Under a roof, a shut-in surface (s.ao well below 1: the inside of a
-// building with baked occlusion) gets none of the bounce: the visibility
-// probe above looks 1.5 m over the point, which indoors can be above the
-// roof, in full sun, and printed a bright band under every ceiling. Out in
-// the open, occlusion only dims the bounce as it dims the rest of the ambient
-// light (veAmbient): a drum's ribs, a rock's pits or the prop next to it do
-// not shut a surface in. "Under a roof" is read off the top-down depth map
-// (veOpenAbove); where there is none, every surface counts as under one.
+// Ground ambient colour with the sunlit-bounce part scaled by visibility
+// (veGroundBounceVisibility, which is told whether the surface is under a
+// roof: veOpenAbove reads that off the top-down depth map).
+//
+// Where there is no such map (it is off, or the surface is beyond its range)
+// a roof cannot be told from open sky, and a shut-in surface (s.ao well below
+// 1: the inside of a building with baked occlusion) gets none of the bounce
+// instead: the probe 1.5 m over the point can be above the roof there. Inside
+// the map occlusion only dims the bounce as it dims the rest of the ambient
+// light (veAmbient): a drum's ribs, a rock's pits, the top of a wall under a
+// veranda or the prop next to it do not shut a surface in.
 // (Grass is lit as if it faced up, so the ground's bounce is next to nothing
 // of its light either way.)
 vec3 veAmbientGround(VeSurface s)
 {
     float known;
-    float open = veOpenAbove(s.position + s.normal * 0.12 + vec3(0.0, 0.1, 0.0), known) * known;
-    float visible = veGroundBounceVisibility(s) * mix(smoothstep(0.7, 0.95, s.ao), 1.0, open);
+    float open = veOpenAbove(s.position + s.normal * 0.12 + vec3(0.0, 0.1, 0.0), known);
+    float visible = veGroundBounceVisibility(s, 1.0 - open) * mix(smoothstep(0.7, 0.95, s.ao), 1.0, known);
     return frame.ambientGround.rgb * (1.0 - frame.ambientGround.w * (1.0 - visible));
 }
 
@@ -378,7 +423,26 @@ float veAmbientProbe(vec3 P, vec3 N, out vec3 light)
 // depth map around the camera (RendererSettings::skyVisibility): whether
 // something is overhead, straight up and along a cone of directions about 35
 // degrees off the horizon... so light falls off towards the back of a shelter
-// and under a wide roof, and an eave darkens only the wall just below it.
+// and under a wide roof.
+//
+// A wall with something straight above it is worked out another way, because
+// the cone's taps rise through a roof that is low over them and then count as
+// open: the top of a wall under a veranda roof, which sees none of the sky,
+// kept 80 % of it, more than the foot of the same wall. A wall sees the sky
+// under the roof's edge. With the edge D ahead of the point and c above its
+// level, c / sqrt(c*c + D*D) of the sky's light still falls on it (exact for
+// a long straight edge), so:
+// - D: steps along the normal at the point's level, each twice as far as the
+//   last (0.1 to 1.6 times the radius), to where the map is open, and one more
+//   tap that halves the bracket. No open tap: the edge is taken to be 1.5
+//   times as far as was looked.
+// - c: steps up just inside that edge (6 cm to 6 m), to where the roof is
+//   passed, and one more tap likewise.
+// - The steps are dithered per pixel and frame like the spiral, which stays
+//   level here; what it finds open to the sides counts where that is more
+//   (the end of a roof), less under a roof within half a metre of the point.
+// That is about 20 taps instead of 9 for such a wall; floors, open walls and
+// everything else keep the cone.
 // 1 where there is no map (off, or beyond its range).
 float veSkyVisibility(vec3 P, vec3 N)
 {
@@ -390,23 +454,68 @@ float veSkyVisibility(vec3 P, vec3 N)
     if (edge <= 0.0) return 1.0;
     mat4 view = lights.shadowViews[VE_SKY_VISIBILITY_VIEW];
     float layer = frame.skyVisibility.z;
+    vec3 origin = base + vec3(0.0, 0.1, 0.0);
     // Straight up...
-    vec4 sp = view * vec4(base + vec3(0.0, 0.1, 0.0), 1.0);
-    float open = texture(veDirShadowMap, vec4(sp.xy * 0.5 + 0.5, layer, sp.z)) * 2.0;
+    float up = veSkyTap(view, layer, origin);
+    float open = up * 2.0;
     // ...and 8 directions outwards (a spiral, turned per pixel and frame so
-    // TAA blends the pattern away), each as high as the cone is there. Taps
-    // that would land behind the surface are mirrored to its open side.
-    float turn = veInterleavedGradientNoise(gl_FragCoord.xy + float(int(frame.time.z) % 8) * 5.588238) * 6.2831853;
+    // TAA blends the pattern away), each as high as the cone is there (level
+    // for a wall with something above it). Taps that would land behind the
+    // surface are mirrored to its open side.
+    float level = length(N.xz);
+    float wall = smoothstep(0.3, 0.7, level);
+    float cone = 0.7 * mix(1.0, up, wall);
+    float phase = float(int(frame.time.z) % 8) * 5.588238;
+    float turn = veInterleavedGradientNoise(gl_FragCoord.xy + phase) * 6.2831853;
     vec2 side = N.xz;
     for (int i = 0; i < 8; ++i) {
         float r = radius * sqrt((float(i) + 0.5) / 8.0);
         float a = turn + float(i) * 2.3999632;
         vec2 o = vec2(cos(a), sin(a)) * r;
         o -= side * (2.0 * min(dot(o, side), 0.0));
-        sp = view * vec4(base + vec3(o.x, 0.1 + r * 0.7, o.y), 1.0);
-        open += texture(veDirShadowMap, vec4(sp.xy * 0.5 + 0.5, layer, sp.z));
+        open += veSkyTap(view, layer, origin + vec3(o.x, r * cone, o.y));
     }
-    return mix(1.0, open / 10.0, smoothstep(0.0, 4.0, edge));
+    float visible = open / 10.0;
+    float covered = (1.0 - up) * wall;
+    if (covered > 0.0) {
+        vec3 ahead = vec3(N.x, 0.0, N.z) / level;
+        // The roof's edge ahead.
+        float first = 0.1 * radius * exp2(veInterleavedGradientNoise(gl_FragCoord.yx + vec2(17.0, 59.0) + phase));
+        float inside = 0.0, dist = -1.0, d = first;
+        for (int k = 0; k < 4 && dist < 0.0; ++k) {
+            if (veSkyTap(view, layer, origin + ahead * d) > 0.5) {
+                float mid = sqrt(max(inside, 0.5 * first) * d);
+                if (veSkyTap(view, layer, origin + ahead * mid) > 0.5) {
+                    dist = sqrt(max(inside, 0.1) * mid);
+                } else {
+                    inside = mid;
+                    dist = sqrt(mid * d);
+                }
+            } else {
+                inside = d;
+                d *= 2.0;
+            }
+        }
+        // How far the roof is above the point's level just inside that edge
+        // (over the point itself where no edge was found).
+        vec3 under = origin + ahead * (dist > 0.0 ? inside : 0.0);
+        float lowest = 0.06 * pow(2.5, veInterleavedGradientNoise(gl_FragCoord.xy + vec2(83.0, 29.0) + phase));
+        float below = 0.0, height = -1.0, h = lowest;
+        for (int m = 0; m < 5 && height < 0.0; ++m) {
+            if (veSkyTap(view, layer, under + vec3(0.0, h, 0.0)) > 0.5) {
+                float mid = sqrt(max(below, 0.4 * lowest) * h);
+                height = veSkyTap(view, layer, under + vec3(0.0, mid, 0.0)) > 0.5 ? sqrt(max(below, 0.02) * mid) : sqrt(mid * h);
+            } else {
+                below = h;
+                h *= 2.5;
+            }
+        }
+        if (height < 0.0) height = below * 1.3;
+        if (dist < 0.0) dist = inside * 1.5;
+        float strip = height * inversesqrt(height * height + dist * dist);
+        visible = mix(visible, max(strip, visible * min(height * 2.0, 1.0)), covered);
+    }
+    return mix(1.0, visible, smoothstep(0.0, 4.0, edge));
 }
 
 vec3 veAmbient(VeSurface s, vec3 V)

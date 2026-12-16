@@ -8,7 +8,7 @@ it has them, and the look-dev's own ground cover (``game_cover.py``): its tufts,
 where the look-dev scattered them near the house, placed by hand, and the same tufts grow by rule on the
 plain beyond. The player starts at the look-dev's hero camera::
 
-    python3 game_scene.py [--assets DIR]
+    python3 game_scene.py [--assets DIR] [--set FIELD=VALUE ...] [--out FILE]
 
 It prints, for every layout camera, the ``SAVANNA_POSE`` and ``SAVANNA_FOV`` that give the same view in
 the sandbox. Needs no Blender.
@@ -375,6 +375,8 @@ def main(argv=None) -> int:
     ap.add_argument("--assets", default=SOURCE_ASSETS, help="assets folder with models/homestead; the scene is written into it")
     ap.add_argument("--set", action="append", default=[], metavar="FIELD=VALUE",
                     help="set a field of the scene's look or day cycle, or Terrain.FIELD or Weather.FIELD, to a JSON value, to try it (may repeat)")
+    ap.add_argument("--out", metavar="FILE", help="write the scene to this file and leave the one in the assets folder alone: with --set, "
+                    "to try a value without touching the committed scene. Put it in a scenes/ folder the game reads (build/bin/assets/scenes)")
     args = ap.parse_args(argv)
     with open(os.path.join(SOURCE_ASSETS, "scenes", "showcase.json")) as f:
         showcase = json.load(f)
@@ -394,15 +396,15 @@ def main(argv=None) -> int:
     feet, yaw, pitch, fov = view(L.CAMERAS["S1"])
     objects.append({"id": new_id(), "type": "PlayerStart", "name": "PlayerStart", "active": True, "position": [round(v, 3) for v in feet],
                     "rotation": quat_y(math.radians(yaw)), "scale": [1, 1, 1]})
-    path = os.path.join(args.assets, "scenes", SCENE)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
+    path = args.out or os.path.join(args.assets, "scenes", SCENE)
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     with open(path, "w") as f:
         json.dump({"version": showcase["version"], "objects": objects}, f, indent=1)
         f.write("\n")
     print("%s: %d homestead models, sun at %.2f h, house turned %.1f degrees" % (os.path.normpath(path), count, TIME_OF_DAY, math.degrees(YAW)))
     for name in sorted(L.CAMERAS):
         feet, yaw, pitch, fov = view(L.CAMERAS[name])
-        print("%-4s SAVANNA_SCENE=scenes/%s SAVANNA_POSE=%.2f,%.2f,%.2f,%.1f,%.1f SAVANNA_FOV=%.1f" % (name, SCENE, *feet, yaw, pitch, fov))
+        print("%-4s SAVANNA_SCENE=scenes/%s SAVANNA_POSE=%.2f,%.2f,%.2f,%.1f,%.1f SAVANNA_FOV=%.1f" % (name, os.path.basename(path), *feet, yaw, pitch, fov))
     return 0
 
 

@@ -577,7 +577,8 @@ effect keeps its rasterised path for other GPUs and for
   with one ray per pixel (`water.frag`'s `.rt` variant).
 - **Ambient ground bounce** (`veGroundBounceVisibility`): one of the four
   taps per pixel (turning every frame), the cascades (grass) times a hard
-  ray that ignores alpha and looks 150 m out.
+  ray that ignores alpha and looks 150 m out (two such rays where the tap
+  is under a roof: it asks at two heights, see the ambient light in §10).
 - **Hit shading** (`veRtShadeHit`): albedo / emissive from the material,
   the sun with a shadow ray, point lights in range (a shadow ray for shadowed
   ones), the hemispherical ambient. A back-face hit within 0.3 m of the ray
@@ -1428,14 +1429,24 @@ Optional add-ons built only on public engine APIs:
   direction, a stand-in for light scattered twice: at 1 the low sky is about
   twice as bright as single scattering makes it and milky, at 0 it is a deep
   blue above a pale horizon, with about half the fill light from the sky.
-  Under a roof, a shut-in surface (`VeSurface::ao` below ~0.7-0.95: baked
-  occlusion indoors) gets none of that share: indoors the point 1.5 m up can
-  be above the roof, in the sun. "Under a roof" is read off the top-down depth
-  map of the sky visibility (`veOpenAbove(p, known)` in `ve_lighting.glsl`:
-  1 where nothing is straight above a point); without that map every surface
-  counts as under one. Out in the open, occlusion only dims the bounce as it
-  dims the rest of the ambient light: a drum's ribs, a rock's pits or the
-  prop next to it do not shut a surface in.
+  Under a roof the point 1.5 m up is the wrong place to ask: close under a
+  ceiling it is above the roof, in the sun, and under a veranda it is in the
+  eave's shadow while the sun lies on the floor below. "Under a roof" is read
+  off the top-down depth map of the sky visibility (`veOpenAbove(p, known)`
+  in `ve_lighting.glsl`: 1 where nothing is straight above a point). For a
+  surface under one, each of the four points that is under a roof as well
+  asks at two heights below it and takes the better: 1.5 m up and level with
+  the surface where the roof is higher than both, level and 1.2 m lower
+  where it is not. A closed room so gets none of the bounce and the wall
+  under a veranda all of it, whatever their occlusion maps say. The map
+  holds no walls: in a room under 3.6 m across, or level with the low side of
+  a sloping ceiling, a point past the wall counts as in the open, so such a
+  room wants an `AmbientProbe`. Beyond the map's range, and with the sky
+  visibility off, a roof cannot be told from open sky; there a shut-in
+  surface (`VeSurface::ao` below ~0.7-0.95: baked occlusion indoors) gets
+  none of that share instead. Inside the range occlusion only dims the
+  bounce as it dims the rest of the ambient light: a drum's ribs, a rock's
+  pits or the top of a wall under an eave do not shut a surface in.
   Occlusion dims ambient light only, unless the shader also sets
   `VeSurface::microShadow` (terrain layers: `TerrainMaterial::microShadow`),
   which lets it hide a low sun or lamp too. Standard materials leave it at 0:
@@ -1493,12 +1504,21 @@ Optional add-ons built only on public engine APIs:
   (`ve_lighting.glsl`) asks it whether something is overhead: straight up and
   at 8 points of a spiral up to `skyVisibilityRadius` away, each raised to a
   cone about 35 degrees above the horizon, turned per pixel and frame for TAA
-  to blend. `veAmbient` scales the sky's diffuse light and reflection by the
-  result (`skyVisibilityStrength`); the ground's bounce is left alone, and
-  inside an `AmbientProbe` the probe decides. Cost: one more directional
-  shadow view per frame and 9 comparison taps per lit pixel. It is cover from
-  above, not a full occlusion solution: a wall beside a point with open sky
-  above it does not darken it (SSGI and baked AO do that).
+  to blend. A wall with a roof over it is the case the cone gets wrong: its
+  points lie above the roof the wall stands under and see the sky. Such a
+  surface (upright, with cover straight above it) keeps its points level
+  and gets a second estimate: a search outwards along the wall's normal for
+  the roof's edge, one upwards under that edge for its height, and from the
+  two the strip of sky between the edge and the horizon as a share of the
+  sky a free wall has (`height / sqrt(height^2 + distance^2)`). If no edge
+  is found within reach it is taken to lie half as far again as was looked.
+  `veAmbient` scales the sky's diffuse light and reflection by the result
+  (`skyVisibilityStrength`); the ground's bounce has its own test (above),
+  and inside an `AmbientProbe` the probe decides. Cost: one more directional
+  shadow view per frame and 9 comparison taps per lit pixel, about 20 on a
+  wall under a roof. It is cover from above, not a full occlusion solution:
+  a wall beside a point with open sky above it does not darken it (SSGI and
+  baked AO do that).
 - `VolumetricFogPass`: a half-resolution raymarch from the camera to scene depth
   into `FogBuffer`. It uses exponential height fog, 3D noise, a Henyey-Greenstein
   phase function, shadow-cascade sampling for god rays, and only the point lights

@@ -112,10 +112,11 @@ public:
     /// bounce against without: the bounce must add the same share of light to both (it lights a surface by its
     /// albedo). False while still at it.
     bool bounceAlbedoCheck(const std::function<void(const std::string&)>& log);
-    /// Step 86: two cubes with a baked occlusion of 0.5 in front of the camera, one in the open and one under a
-    /// slab, with the sun light off, lit by the ground's bounce (AtmospherePass::groundBounce) against without it:
-    /// the bounce must reach the cube in the open and not the one under the slab (veAmbientGround). False while
-    /// still at it.
+    /// Step 86: the light the sunlit ground's bounce (AtmospherePass::groundBounce) adds to cubes in front of the
+    /// camera, each from a frame with it against one without. Two cubes with a baked occlusion of 0.5, one in the
+    /// open and one under a slab with sunlit ground in front of it: the bounce must reach both alike. Then a cube
+    /// without an occlusion map in a closed shed: the bounce must not reach it (veGroundBounceVisibility). False
+    /// while still at it.
     bool groundBounceCoverCheck(const std::function<void(const std::string&)>& log);
     /// Step 86: what vfx::ScreenSpaceGIPass's occlusion takes off a wall hemmed in by a niche, once lit by the fill
     /// light alone and once under a lamp as well (the sun light off): frames with the occlusion against frames
@@ -125,6 +126,11 @@ public:
     /// channels on by one, against the frame without a tone curve: every pixel must show the plain frame's colour
     /// with its channels handed on. False while still at it.
     bool viewLutCheck(const std::function<void(const std::string&)>& log);
+    /// Step 86: a wall in front of the camera under a wide roof just above it against the same wall with the roof
+    /// away, lit by the sky alone (the sun light and the ground's bounce off): under the roof it must lose most of
+    /// the sky's light (veSkyVisibility: a point under cover does not look for sky above its roof). False while
+    /// still at it.
+    bool skyUnderRoofCheck(const std::function<void(const std::string&)>& log);
     std::vector<ve::ObjectRef<>> m_bounceRig; ///< the rig checks of step 86 (bounce by albedo and after): the objects of the one under way, removed when it is done
     std::shared_ptr<void> m_bounceSaved;      ///< the rig checks of step 86: the settings the one under way changed, to put back
     glm::vec3 m_site{0.0f};

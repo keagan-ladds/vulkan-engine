@@ -44,6 +44,12 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   `texel.xyz * 2 - 1`. Cooked normal maps are BC5 (X and Y only); the helper
   rebuilds Z and gives the same result for uncooked maps.
 
+- **`veGroundBounceVisibility(s, covered)` (ve_lighting.glsl) takes a second
+  argument**: how much the surface is under a roof (1 - `veOpenAbove` of a
+  point just off it; 0 = in the open or not known, which is how it behaved
+  before). A custom shader that calls it itself passes that;
+  `veAmbientGround(s)`, which most use, is unchanged.
+
 ### Changed
 - **`VeSurface` (ve_lighting.glsl) has a new member, `microShadow`.** Shaders
   that start from `veDefaultSurface()` need no change. A shader that declares
@@ -206,7 +212,7 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   weather, a low sun, the view from the level's player start) and put the
   earlier ones back: a full run reaches them in rain at noon.
   **`SAVANNA_AUTOTEST_PICTURE=<n>`** runs only the n-th of those checks
-  (0 = the first): with `SAVANNA_AUTOTEST=85` one check instead of seven.
+  (0 = the first): with `SAVANNA_AUTOTEST=85` one check instead of all eight.
 - **`veOpenAbove(p, known)`** in `ve_lighting.glsl`: whether nothing is
   straight above a point (1) or a roof, a ledge or a canopy is (0), from the
   top-down depth map the sky visibility draws around the camera. `known`
@@ -340,7 +346,11 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   render does; `game_compare.py` undoes that table on a sandbox frame and
   on the look-dev's and prints how they compare as light, region by region
   (14 of 26 regions of the hero frame are within 0.15 stops now, 3 were
-  before the stage that added it). The baked assets and the scene are in
+  before the stage that added it); `light_split.py` renders the look-dev's
+  frame lit by its sun lamp alone and by its world alone, to see what a
+  shaded region has from each; `game_scene.py --out FILE` writes the scene
+  elsewhere, with `--set` to try a value without touching the committed
+  one. The baked assets and the scene are in
   `sandbox/assets` (`models/homestead/`, `materials/homestead/`,
   `textures/homestead/`, `scenes/homestead_hero.json`; 188 MB), so
   `SAVANNA_SCENE=scenes/homestead_hero.json` runs from a checkout.
@@ -886,22 +896,48 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   occlusion, not only those that got bounce. `SAVANNA_AUTOTEST` measures
   what the occlusion takes off a wall in a niche, in fill light alone and
   under a lamp.
-- **The sunlit ground's bounce reaches occluded surfaces out in the open.**
+- **Sky light no longer leaks onto a wall under a roof.** `veSkyVisibility`
+  asked of eight points on a cone 35 degrees above the horizon whether they
+  see the sky, and close under a roof those points lie above the roof and
+  said yes: a wall under a veranda, an eave or a carport kept four fifths of
+  the sky's light however far the roof reached (the self-test's wall, under
+  a roof that reaches 3.3 m to every side: 83 %). An upright surface with
+  cover straight above it now keeps its points level and gets a second
+  estimate: where the roof ends along the wall's normal, how high the roof's
+  edge is there, and from the two how much sky shows between that edge and
+  the horizon (the same wall: 41 %; `skyVisibilityStrength` leaves 20 % at
+  the least). Floors, walls with open sky above them and everything else
+  are as before. What changes in a scene: walls under roofs and deep eaves
+  are darker and less blue, most at the top. Cost: about 20 depth-map
+  lookups instead of 9 on such a wall, and only there. `SAVANNA_AUTOTEST`
+  compares a wall under a wide roof with the same wall in the open.
+- **The sunlit ground's bounce no longer goes by the occlusion map.**
   The ambient light gave a surface none of that bounce once its occlusion
   (`VeSurface::ao`: an occlusion map, vertex alpha) fell below 0.7, and only
   part of it below 0.95. That guard is for interiors (it stops a bright band
-  under every ceiling), but it also caught every ribbed drum, pitted rock or
-  prop standing next to another: their shaded sides had the sky's light alone
-  and came out dark and cold beside sunlit ground. It now applies only where
-  something is overhead, read off the top-down depth map of the sky
-  visibility (`veOpenAbove`, see Added); elsewhere occlusion dims the bounce
-  as it dims the rest of the ambient light. With
-  `RendererSettings::skyVisibility` off nothing changes. What changes in a
-  scene: outdoors, things with an occlusion map are brighter and warmer on
-  their shaded sides, more so with a strong `AtmospherePass::groundBounce`.
-  Cost: one more shadow-map lookup per lit pixel. `SAVANNA_AUTOTEST` lights
-  two half-occluded cubes by the bounce alone, one in the open and one under
-  a slab.
+  under every ceiling: the bounce asks about the sun 1.5 m over a point,
+  which can be above the roof), but it also caught every ribbed drum, pitted
+  rock or prop standing next to another, and the top and the foot of every
+  wall under a veranda: they had the sky's light alone and came out dark and
+  cold beside sunlit ground. Where the top-down depth map of the sky
+  visibility reaches (`veOpenAbove`, see Added) occlusion now only dims the
+  bounce as it dims the rest of the ambient light, and the roof is asked
+  about instead (`veGroundBounceVisibility`): for a surface under cover, each
+  of the bounce's four points that is under cover as well asks at two
+  heights below the roof and takes the better one, 1.5 m up and level with
+  the surface, or level and 1.2 m lower where the roof is lower than that.
+  A closed room so gets none of the bounce, with or without an occlusion
+  map, and a wall under a veranda all of it. The guard stays for surfaces
+  beyond the map's range, and with `RendererSettings::skyVisibility` off
+  nothing changes. Not covered: the map holds no walls, so a point past the
+  wall of a room under 3.6 m across, or level with the low side of a sloping
+  ceiling, counts as in the open and lets bounce in; such a room wants an
+  `AmbientProbe`. What changes in a scene: things with an occlusion map are
+  brighter and warmer on their shaded sides, outdoors and under open roofs,
+  more so with a strong `AtmospherePass::groundBounce`. Cost: one more
+  depth-map lookup per lit pixel; under cover 4 to 8 more, and up to 4 more
+  shadow lookups. `SAVANNA_AUTOTEST` measures the bounce on a half-occluded
+  cube in the open and under a slab, and on a plain cube in a closed shed.
 - **Screen-space GI no longer makes dark things glow in the colour of the
   ground.** `vfx::ScreenSpaceGIPass` had no albedo to go by (the thin G-buffer
   holds none), so it lit every surface as one 60 % bright, in the pixel's own

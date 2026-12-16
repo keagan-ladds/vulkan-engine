@@ -14,10 +14,13 @@ SAVANNA_SCENE=scenes/homestead_hero.json ./savanna                              
 SAVANNA_SCENE=scenes/homestead_hero.json VE_HEADLESS=1 VE_BENCH=120,30 ./savanna     # [bench] lines: CPU and GPU ms, per pass
 ```
 
-The first start cooks the scene's textures (26 of them are 4096 px) and takes
-longer. Every frame on this page comes from a software rasteriser without ray
-tracing; on a graphics card ray tracing is on where the card has it, and
-`VE_RAY_TRACING=0` gives the picture shown here.
+On a first start the game uses the textures as they are, uncompressed (about
+2.3 GB of them with their mip levels), and cooks the 93 the scene uses in the
+background for the next start (0.58 GB cooked). Measure frame times and
+memory from the second start on. Every frame on this
+page comes from a software rasteriser without ray tracing; on a graphics card
+ray tracing is on where the card has it, and `VE_RAY_TRACING=0` gives the
+picture shown here.
 
 Each pair below is the look-dev frame (path traced in Blender) above the
 sandbox's frame from the same camera. The sandbox frames are rendered by the
@@ -30,6 +33,7 @@ software rasteriser (lavapipe) with ray tracing off.
 | **3** Ground cover, veld and trees: the look-dev's own tufts, weeds, stones and thorn trees where it has them, its soil as one terrain layer, the parts baked again facing outwards | ![](screenshots/homestead_engine/03_cover_and_veld.jpg) |
 | **4** Small shadows without ray tracing: contact shadows from the sun, ground that shades its own pits, the dust thinned to the look-dev's cover, the ground filtered at a low angle as a graphics card filters it. The ground's bounce lights each thing by its own colour (the drums no longer glow orange) | ![](screenshots/homestead_engine/04_small_shadows.jpg) |
 | **5** The look-dev's colours and sky: its grade and display transform as one table the engine reads in place of its tone curve, occlusion that leaves sunlight alone, a blue sky with the haze low on the horizon, the sun's colour and the ground's bounce set from the look-dev's light | ![](screenshots/homestead_engine/05_colour_and_sky.jpg) |
+| **6** Light under roofs: the sky's light no longer leaks onto the wall under the veranda, and the sunlit ground's bounce reaches that wall by where the sun falls, not by its occlusion map. The shade there is the look-dev's deep orange, no longer grey-blue | ![](screenshots/homestead_engine/06_light_under_roofs.jpg) |
 
 ## How the assets are made
 
@@ -412,6 +416,89 @@ in the same boxes, with its own tone curve undone.
 Three of the 26 regions were within 0.15 stops of the look-dev at stage 4;
 fourteen are now. What is left over is under [Not there yet](#not-there-yet).
 
+## Light under roofs
+
+Stage 5 left the shade under the veranda grey-blue where the look-dev's is a
+deep orange: 3.5 times its blue at the top of the wall. Two things in the
+engine's ambient light were behind it.
+
+- **Sky light leaked under the roof.** `veSkyVisibility` asks the top-down
+  depth map whether eight points on a cone above a surface see the sky. Close
+  under a roof those points lie above the roof and said yes, so a wall under
+  a veranda kept four fifths of the sky's light however far the roof reached.
+  A wall with cover straight above it now keeps its points level and gets a
+  second estimate: where the roof ends along the wall's normal, how high its
+  edge is there, and from the two how much sky shows between the edge and
+  the horizon. In the self-test a wall under a roof that reaches 3.3 m to
+  every side kept 83 % of its sky light before and keeps 41 % now (20 % is
+  the least the setting leaves).
+- **The ground's bounce went by the occlusion map.** Under a roof a surface
+  lost the sunlit ground's bounce where its occlusion map fell below 0.7 (the
+  guard that stage 4 kept for interiors). The front wall's map under the
+  veranda is 0.99 from 2.0 to 2.7 m up, but 0.86 above that, 0.65 from 3.0 m
+  and 0.11 under the roof, and 0.70 below 1.5 m and 0.38 at the foot: the
+  top and the foot of the wall, the beam and the rafters had little of the
+  bounce or none. `veGroundBounceVisibility` now asks where the sun falls
+  below the roof instead (two heights for each of its points that is under
+  cover, see [01-architecture.md](01-architecture.md) §10). A closed room
+  gets none of the bounce without any occlusion map, the wall under a
+  veranda all of it. The self-test: a half-occluded cube under a slab gets
+  99 % of the bounce of the same cube in the open (next to none before), a
+  plain cube in a closed shed none.
+
+What lights that shade in the look-dev was measured by rendering its hero
+frame twice, once with the sun lamp alone and once with the world alone
+(`python3 tools/blender/homestead/light_split.py <folder>`: 640 x 360, 64
+samples, 8 minutes). Scene-linear red, green, blue at the look-dev's
+exposure. The engine's two columns are its frame taken apart the same way,
+with half-size frames from `game_scene.py --set groundBounce=0` and
+`--set giIntensity=0`: the ground's bounce with the screen-space bounce, and
+what is left (the sky, mostly). Red and green only: blue cannot be read back
+off a frame for a colour this saturated.
+
+| Region | Look-dev: the sun's light, bounced | Look-dev: the world's light | Engine: the bounces | Engine: the rest |
+|---|---|---|---|---|
+| Wall in the shade, top | 0.053, 0.013, 0.001 | 0.016, 0.009, 0.003 | 0.053, 0.010 | 0.013, 0.012 |
+| Wall in the shade, low | 0.048, 0.011, 0.001 | 0.046, 0.025, 0.011 | 0.057, 0.010 | 0.017, 0.015 |
+| Wall in the shade, left | 0.056, 0.014, 0.002 | 0.030, 0.018, 0.008 | 0.051, 0.010 | 0.014, 0.013 |
+| Gable under the eaves | 0.010, 0.003, 0.001 | 0.007, 0.006, 0.007 | 0.015, 0.004 | 0.013, 0.012 |
+
+The bounce is the look-dev's on the wall. What the engine lacks low on the
+wall is world light, and by its colour (warm) and its soft edge up the wall
+that is the look-dev's HDRI more than its sky: the HDRI was photographed
+with the sun 18 degrees up, the look-dev clamps that sun and adds a lamp at
+28 degrees, and what is left of the photographed sun reaches under the eave
+higher up the wall than the lamp does. The engine's sky has one sun.
+
+The hero frame against the look-dev's, as in the table under
+[The light](#the-light) (frame over look-dev per channel, and stops of
+luminance); the other eighteen regions moved by 0.02 stops or less:
+
+| Region | Stage 5 | Stage 5, stops | Stage 6 | Stage 6, stops |
+|---|---|---|---|---|
+| Wall in the veranda's shade, top | 1.12, 1.50, 3.49 | +0.41 | 0.95, 1.07, 1.80 | +0.03 |
+| Wall in the veranda's shade, low | 0.80, 0.81, 1.28 | -0.30 | 0.78, 0.75, 1.08 | -0.38 |
+| Wall in the veranda's shade, left | 0.89, 1.02, 1.76 | -0.05 | 0.75, 0.79, 1.18 | -0.37 |
+| Sunlit wall | 0.84, 0.83, 0.81 | -0.27 | 0.88, 0.85, 0.84 | -0.21 |
+| Sunlit wall, right | 0.81, 0.81, 0.81 | -0.30 | 0.84, 0.82, 0.83 | -0.27 |
+| Sunlit post | 0.95, 0.91, 0.87 | -0.12 | 0.99, 0.93, 0.89 | -0.07 |
+| Deck floor | 0.95, 0.93, 0.87 | -0.10 | 1.00, 0.95, 0.88 | -0.06 |
+| Gable in the eaves' shade | 1.36, 1.75, 1.70 | +0.69 | 1.74, 1.90, 1.71 | +0.88 |
+
+The shade has the look-dev's hue now, and the top of the wall its
+brightness. As a count the frame is no closer than at stage 5: fourteen of
+the 26 regions are within 0.15 stops again (the top of the wall for the
+left bay), and two went the wrong way. The wall's lower part and its left
+bay were near the look-dev's brightness only through the blue light that
+did not belong there; without it they are 0.37 stops under, for want of the
+world light above. The gable is 0.19 stops further over: its occlusion map
+had kept the bounce off it, and the bounce is wrong there for another
+reason (see [Not there yet](#not-there-yet)).
+
+On the software rasteriser the two changes do not show in the frame time:
+the opaque pass takes 1.29 to 1.33 times as long as the shadow pass, against
+1.28 to 1.29 at stage 5, and two runs of the same build differ by more.
+
 ## Capturing a frame
 
 ```bash
@@ -443,25 +530,27 @@ python3 tools/blender/homestead/game_compare.py build/bin/hero.png --map differe
 
 ## Not there yet
 
-- Sky light leaks under roofs. `veSkyVisibility` asks of eight points on a
-  cone above a surface whether they see the sky, and close under a roof
-  those points lie above the roof and say yes. The wall in the veranda's
-  shade gets blue sky light that the look-dev's does not: 3.5 times its
-  blue at the top of the wall, and the gable under the eaves is 0.7 stops
-  too bright. The look-dev's shade is lit by the sunlit yard and deck
-  instead and is a deep orange. This is the largest difference left in the
-  picture, and next.
-- Under a roof the occlusion guard still takes the ground's bounce away, so
-  the walls under the veranda and the eaves get none of it where their
-  occlusion map is below 0.7, and `veLitReflectance` reads such a surface
-  darker than it is, so the screen-space bounce adds little there either.
-  A test of whether a roof lies between a surface and its bounce probe
-  would do without the guard.
-- Sunlit plaster shows 0.82 of the look-dev's light, evenly in all three
-  channels, where timber, the deck and the dish are within a tenth of
-  theirs. Not looked into: its baked colour, its occlusion map or the
-  bounce of the sunlit deck in front of it, which the guard above keeps
-  from the wall.
+- The wall in the veranda's shade is 0.37 stops darker than the look-dev's
+  in its lower part and its left bay. The look-dev has a second, warm light
+  there that the engine's sky has not: see
+  [Light under roofs](#light-under-roofs). A scene light that stood in for
+  it would need shadows of its own to stop at the eave.
+- The gable under the eaves is 0.88 stops too bright. Two causes. The
+  ground's bounce asks about the sun 1.5 m above the surface point, and for a
+  point 4 m up a wall that is above the house's own shadow: the gable gets
+  the full bounce of ground that lies in that shadow (the look-dev's gable
+  has two thirds of the engine's bounce). The same holds for the shaded side
+  of any building; asking 1.5 m above the ground would need the ground's
+  height, which the top-down depth map holds but its sampler only compares.
+  And the sky's light on the gable is nearly twice the look-dev's world
+  light there: its HDRI is darker away from the sun than the engine's sky.
+- The window panes are dark: the one measured has 0.3 to 0.5 of the
+  look-dev's light, where its glass shows the bright yard and sky. The
+  glass and the room behind it have not been looked at yet.
+- Sunlit plaster shows 0.84 of the look-dev's light, evenly in all three
+  channels (0.82 before the bounce reached the foot of the wall), where
+  timber, the deck and the dish are within a tenth of theirs. Not looked
+  into: its baked colour or its occlusion map.
 - The yard is uneven against the look-dev's: 0.37 stops darker to the right,
   by the tank, 0.09 brighter along the bottom of the frame and 0.2 brighter
   in the tree's shade. The look-dev lays its dust in patches from a noise;
@@ -497,9 +586,11 @@ python3 tools/blender/homestead/game_compare.py build/bin/hero.png --map differe
   not in the engine's frame.
 - The contact shadows are dithered: at the fringe of a tuft's shadow the
   dither shows as stipple until temporal anti-aliasing has settled.
-- The engine changes of stages 4 and 5 have run on the software rasteriser
+- The engine changes of stages 4 to 6 have run on the software rasteriser
   only. Their cost on a graphics card is not measured (the occlusion change
-  makes the screen-space pass evaluate the lighting for more pixels), and
+  makes the screen-space pass evaluate the lighting for more pixels; a wall
+  under a roof takes about 20 depth lookups for its sky light instead of 9,
+  and up to 8 more depth and 4 more shadow lookups for the bounce), and
   with ray tracing on, which this rasteriser cannot run, their shaders have
   been compiled but not seen.
 - Only the hero camera has been compared; the other four look-dev cameras, the
@@ -507,5 +598,5 @@ python3 tools/blender/homestead/game_compare.py build/bin/hero.png --map differe
 - Foliage layers do not sway: the tufts by the house stand still while the
   veld moves.
 - The texture sizes are not budgeted: 26 textures of 4096 px, 188 MB of
-  files (the composed soil alone is 30 MB of JPEG). And the scene has no
-  `SAVANNA_AUTOTEST` check of its own yet.
+  files (the composed soil alone is 30 MB of JPEG), 0.58 GB in memory once
+  cooked. And the scene has no `SAVANNA_AUTOTEST` check of its own yet.
