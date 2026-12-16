@@ -216,9 +216,21 @@ float veInstanceLodFade()
 // and write  outGBuffer = veGBuffer(worldNormal, roughness);
 // Screen-space effects (SSR, SSGI) read it. Shaders that don't write it leave
 // undefined values there (those pixels then look wrong in SSR/SSGI).
+//
+// `ownFill`: the surface brings the occlusion of its fill light with it
+// (baked into its mesh: StandardMaterial::setVertexOcclusion). Its roughness
+// is stored negative, and the passes that add bounce light and occlusion after
+// the forward pass (SSGI, ray-traced GI) leave the pixel as it is, as they
+// leave one whose w is 0. Readers of the roughness take abs(w).
+vec4 veGBuffer(vec3 worldNormal, float roughness, bool ownFill)
+{
+    float r = clamp(roughness, 0.02, 1.0);
+    return vec4(normalize(worldNormal), ownFill ? -r : r);
+}
+
 vec4 veGBuffer(vec3 worldNormal, float roughness)
 {
-    return vec4(normalize(worldNormal), clamp(roughness, 0.02, 1.0));
+    return veGBuffer(worldNormal, roughness, false);
 }
 
 // LOD crossfade: the outgoing and incoming LOD copies discard complementary

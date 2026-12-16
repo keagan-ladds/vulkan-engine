@@ -3,12 +3,13 @@
 // GrassPass fragment shader for alpha-clipped grass cards: texture (textures[2])
 // x clump colour, discard below the alpha cutoff (params[5].y). Lit like
 // grass_field.frag (normal up, back-lit translucency).
-#include "ve_lighting.glsl"
+#include "ve_grass_light.glsl"
 
 layout(location = 0) in vec3 inWorldPos;
 layout(location = 1) in vec4 inColor;
 layout(location = 2) in float inTip;
 layout(location = 3) in vec2 inUV;
+layout(location = 4) in float inShade; // (grass_field.vert: selfShade x density)
 
 layout(location = 0) out vec4 outColor;
 layout(location = 1) out vec4 outGBuffer;
@@ -26,6 +27,7 @@ void main()
     VeSurface s = veDefaultSurface(inWorldPos, N, tex.rgb * inColor.rgb);
     s.roughness = 0.9;
     s.ao = mix(0.7, 1.0, inTip);
+    s.microShadow = veGrassSelfShade(m, inShade, inTip, inWorldPos);
     float sunShadow;
     vec3 color = veEvaluateLighting(s, sunShadow);
     if (frame.lightCounts.x > 0u) {
@@ -38,7 +40,7 @@ void main()
                 float viewDepth = dot(inWorldPos - frame.cameraPosition.xyz, frame.cameraForward.xyz);
                 sunShadow = veDirectionalShadow(0u, inWorldPos, N, viewDepth);
             }
-            color += L.color.rgb * back * s.albedo * inTip * 0.12 * sunShadow;
+            color += L.color.rgb * back * s.albedo * inTip * (0.12 * sunShadow * veMicroShadow(s.microShadow, -L.direction.y));
         }
     }
     outColor = vec4(color, 1.0);

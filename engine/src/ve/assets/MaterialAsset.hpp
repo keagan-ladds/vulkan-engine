@@ -73,6 +73,10 @@ struct MaterialAsset {
     float emissiveIntensity = 1.0f;  ///< Multiplier on emissive (HDR: > 1 glows / blooms).
     glm::vec2 uvScale{1.0f};         ///< Texture repeats across the mesh's UVs.
     float vertexColorWeight = 1.0f; ///< multiply albedo by vertex colour (0 = ignore it, e.g. colours used as paint masks)
+    /// Occlusion baked into the vertex colours' alpha, 0..1 (foliage: the
+    /// inside of a tuft or a crown): how far alpha dims the fill light at a
+    /// vertex. 0 = off, alpha is opacity. StandardMaterial::setVertexOcclusion.
+    float vertexOcclusion = 0.0f;
     bool receiveDecals = true;      ///< Decals project onto it.
     /// Light passing through thin surfaces (leaves, paper, cloth), 0..1:
     /// StandardMaterial::setTranslucency. 0 = off.

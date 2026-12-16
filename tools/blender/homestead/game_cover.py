@@ -27,6 +27,8 @@ import sys
 import bpy
 import bmesh
 import numpy as np
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -43,7 +45,7 @@ ASSETS = os.path.normpath(os.path.join(HERE, "..", "..", "..", "sandbox", "asset
 # "tuft" or "solid"). A plant is thinned by whole blades and leaves; a tuft too, and its last level is two crossed
 # cards with its picture (blades a pixel wide don't survive as triangles); a solid is reduced by edge collapse.
 SETS = {
-    "tufts": ("tufts", 2600, "tuft"),                   # dry grass: five tall tufts, three low ones
+    "tufts": ("tufts", 6500, "tuft"),                   # dry grass: five tall tufts, three low ones (every blade of the scans)
     "grass_green": ("grass_green", 500, "plant"),
     "weeds": ("weeds", 500, "plant"),
     "weeds_green": ("weeds_green", 600, "plant"),
@@ -67,6 +69,7 @@ PLANT_CUTOFF = 0.5
 # The plain's tufts are grass layers (ve::GrassLayer: they sway, and a layer takes one model): a tuft each of its own file.
 # file name -> the scan
 FIELD_TUFTS = {"veld_tuft_tall": "grass_medium_02_e", "veld_tuft_mid": "grass_medium_02_c", "veld_tuft_low": "grass_medium_01_large_b_LOD0"}
+FIELD_TUFT_BUDGET = 2600                # a veld tuft's first level: a grass layer draws thousands of them, none as near as the yard's
 ALPHA_FLOOR = 0.25                      # alpha below this is cleared: it would count in the smaller mips' coverage
 PLANT_TRANSLUCENCY = {"tuft_tall": 0.45, "tuft_low": 0.45, "tuft_cards": 0.45, "grass_green": 0.4, "weed_dry": 0.35,
                       "weed_green": 0.4}                                # the look-dev's
@@ -83,6 +86,14 @@ STONE_BASE_REACH = 0.45                 # ...fading out by this share of its hei
 # is) nor its shadow maps show: the tufts carry it as vertex colours, their cards in the picture.
 TUFT_FOOT_SHADE = 0.38                  # a tuft's colour at its foot, of its own
 TUFT_FOOT_REACH = 0.6                   # ...fading out by this share of its height
+# The sky's light and the ground's bounce reach a blade past the tuft's other blades: deep in a tuft next to none of
+# either arrives, which is what gives the look-dev's tufts their dark insides. Rays from each vertex measure it, and
+# the vertex colours' alpha carries it: the game's tuft materials read alpha as occlusion ("vertexOcclusion"), which
+# dims the fill light there and leaves the sun to the shadow maps.
+TUFT_OCCLUSION_RAYS = 64
+TUFT_OCCLUSION_LOW = -0.35              # the lowest ray's sine (20 degrees below level): the ground around lights a blade too
+TUFT_BLADE_OPACITY = 0.8                # how much of the light a blade in the way keeps (its alpha map leaves about that much of it)
+TUFT_SHADED_GROUND = 0.25               # the light from the ground under the tuft itself, of open ground's
 # The look-dev's scatters: host -> (model, foliage layer, hand-placed within this many metres of HOUSE or None for all).
 SCATTERS = {
     "grass_strip": ("tufts", "Tufts", None),
@@ -332,8 +343,40 @@ def foot_shade(up):
     return TUFT_FOOT_SHADE + (1.0 - TUFT_FOOT_SHADE) * up * up * (3.0 - 2.0 * up)
 
 
-def shade_foot(obj):
-    """Vertex colours that darken a tuft towards its foot (the game's materials and its grass layers multiply by them)."""
+def openness(mesh, source):
+    """Per vertex of ``mesh`` (a level of the tuft ``source``): how much of the light from around, the sky's and the
+    bounce of the ground about the tuft, reaches it past the tuft's blades. 1 in the open .. about 0.2 deep inside."""
+    bm = bmesh.new()
+    bm.from_mesh(source.data)
+    tree = BVHTree.FromBMesh(bm)
+    lo = Vector((min(v.co.x for v in bm.verts), min(v.co.y for v in bm.verts), min(v.co.z for v in bm.verts)))
+    hi = Vector((max(v.co.x for v in bm.verts), max(v.co.y for v in bm.verts), max(v.co.z for v in bm.verts)))
+    bm.free()
+    centre, reach = 0.5 * (lo + hi), 0.4 * max(hi.x - lo.x, hi.y - lo.y)       # the ground the tuft shades: most of its footprint
+    rays = []
+    for i in range(TUFT_OCCLUSION_RAYS):                                        # evenly over the sky and a band below level
+        z = TUFT_OCCLUSION_LOW + (1.0 - TUFT_OCCLUSION_LOW) * (i + 0.5) / TUFT_OCCLUSION_RAYS
+        r = math.sqrt(max(0.0, 1.0 - z * z))
+        rays.append(Vector((r * math.cos(i * 2.399963229728653), r * math.sin(i * 2.399963229728653), z)))
+    out = np.empty(len(mesh.vertices))
+    for i, v in enumerate(mesh.vertices):
+        light = 0.0
+        for d in rays:
+            start = v.co + d * 0.003                                            # (clear of the blade the vertex is on)
+            if tree.ray_cast(start, d, 3.0)[0] is not None:
+                light += 1.0 - TUFT_BLADE_OPACITY
+            elif d.z < 0.0:
+                ground = start + d * ((lo.z - start.z) / d.z)
+                light += TUFT_SHADED_GROUND if math.hypot(ground.x - centre.x, ground.y - centre.y) < reach else 1.0
+            else:
+                light += 1.0
+        out[i] = light / len(rays)
+    return out
+
+
+def shade_tuft(obj, source):
+    """A tuft's vertex colours. Colour: darker towards its foot (the game's materials and its grass layers multiply by
+    it). Alpha: how much of the fill light reaches the vertex (``openness``; the materials' vertexOcclusion reads it)."""
     mesh = obj.data
     layer = mesh.color_attributes.new("Col", "BYTE_COLOR", "CORNER")
     z = np.empty(len(mesh.vertices) * 3)
@@ -342,8 +385,22 @@ def shade_foot(obj):
     corner = np.empty(len(mesh.loops), np.int64)
     mesh.loops.foreach_get("vertex_index", corner)
     k = foot_shade((z[corner] - z.min()) / (TUFT_FOOT_REACH * max(z.max() - z.min(), 1e-4)))
-    layer.data.foreach_set("color", np.column_stack([k, k, k, np.ones_like(k)]).ravel())      # linear, as the exporter writes them
+    layer.data.foreach_set("color", np.column_stack([k, k, k, openness(mesh, source)[corner]]).ravel())   # linear, as the exporter writes them
     mesh.color_attributes.active_color = layer
+
+
+def foot_and_top(obj):
+    """A tuft level's occlusion (its vertex colours' alpha) over its lowest third and over its highest."""
+    mesh = obj.data
+    colour = np.empty(len(mesh.loops) * 4)
+    mesh.color_attributes.active_color.data.foreach_get("color", colour)
+    corner = np.empty(len(mesh.loops), np.int64)
+    mesh.loops.foreach_get("vertex_index", corner)
+    z = np.empty(len(mesh.vertices) * 3)
+    mesh.vertices.foreach_get("co", z)
+    z = z[2::3][corner]
+    up = (z - z.min()) / max(z.max() - z.min(), 1e-4)
+    return float(colour[3::4][up < 1.0 / 3.0].mean()), float(colour[3::4][up > 2.0 / 3.0].mean())
 
 
 def level(source, name, target, kind, widen, seed, material, grade, mean_rgb, foot=False):
@@ -366,7 +423,7 @@ def level(source, name, target, kind, widen, seed, material, grade, mean_rgb, fo
     if grade is not None:
         dust(obj, grade, mean_rgb)
     elif foot:
-        shade_foot(obj)
+        shade_tuft(obj, source)
     return obj
 
 
@@ -474,6 +531,7 @@ def tuft_cards(sources, assets, folder):
             part = to_linear(rgb[y1 - CARD_TILE_PX:y1, x0:x0 + CARD_TILE_PX]) * shade[:, None, None]
             rgb[y1 - CARD_TILE_PX:y1, x0:x0 + CARD_TILE_PX] = np.where(part <= 0.0031308, part * 12.92, 1.055 * part ** (1.0 / 2.4) - 0.055)
     fields = plant_texture(assets, "tuft_cards", rgb, np.where(alpha < ALPHA_FLOOR, 0.0, alpha))
+    fields.update(vertexOcclusion=1.0)                                  # (card_level: the cards carry their tuft's)
     write_material(assets, "homestead_tuft_cards", fields)
     for obj in list(scene.collection.objects):
         bpy.data.objects.remove(obj, do_unlink=True)
@@ -481,11 +539,15 @@ def tuft_cards(sources, assets, folder):
     return frames, float(alpha.mean())
 
 
-def card_level(name, index, frame, material):
-    """Two crossed squares with a tuft's two pictures (tuft_cards' tiles), their normals leaning to the sky."""
+def card_level(name, index, frame, material, tall, occlusion):
+    """Two crossed squares with a tuft's two pictures (tuft_cards' tiles), their normals leaning to the sky. Their vertex
+    colours' alpha runs from the tuft's occlusion at its foot to that at its top, ``tall`` metres up (``occlusion``:
+    foot_and_top of its first level), so the fill light on a tuft is the same on its cards as on its blades."""
     side, cx, cy, foot = frame
+    low, high = occlusion
     bm = bmesh.new()
     uv = bm.loops.layers.uv.new("UVMap")
+    colour = bm.loops.layers.color.new("Col")
     for view in range(2):
         tile = 2 * index + view
         u0, v0 = (tile % CARD_GRID) / CARD_GRID, (tile // CARD_GRID) / CARD_GRID
@@ -495,9 +557,12 @@ def card_level(name, index, frame, material):
         face = bm.faces.new(verts)
         for loop, (a, b) in zip(face.loops, corners):
             loop[uv].uv = (u0 + (a + 0.5) / CARD_GRID, v0 + b / CARD_GRID)
+            loop[colour] = (1.0, 1.0, 1.0, min(1.0, low + (high - low) * b * side / max(tall, 1e-4)))
     mesh = bpy.data.meshes.new(name)
     bm.to_mesh(mesh)
     bm.free()
+    mesh.color_attributes.active_color = mesh.color_attributes["Col"]
+    mesh.color_attributes.render_color_index = 0                    # (a layer made in a bmesh is not the one exported until told)
     normals = []
     for poly in mesh.polygons:
         n = poly.normal
@@ -539,6 +604,8 @@ def export_set(name, assets, scratch):
             grade = E.SCAN_GRADE.get(key)
             if grade is not None or kind == "tuft":
                 fields.update(vertexColorWeight=1.0)
+            if kind == "tuft":
+                fields.update(vertexOcclusion=1.0)
             write_material(assets, "homestead_" + tex, fields)
             materials[tex] = (game_material("homestead_" + tex), grade, mean_rgb)
         material, grade, mean_rgb = materials[tex]
@@ -551,7 +618,8 @@ def export_set(name, assets, scratch):
             made.append(obj)
             counts.append(triangles(obj))
         if kind == "tuft":
-            made.append(card_level("%s_%02d_LOD%d" % (name, i, len(counts)), i, frames[i], cards))
+            made.append(card_level("%s_%02d_LOD%d" % (name, i, len(counts)), i, frames[i], cards, src.dimensions.z,
+                                   foot_and_top(made[-len(counts)])))
             counts.append(triangles(made[-1]))
         report.append((src.name, counts))
     folder = os.path.join(assets, "models", "homestead")
@@ -575,8 +643,23 @@ def export_set(name, assets, scratch):
     if kind == "tuft":
         for file, scan in FIELD_TUFTS.items():
             i = [src.name for src in sources].index(scan)
-            write([o for o in made if o.name.startswith("%s_%02d_LOD" % (name, i))], os.path.join(folder, file + ".gltf"))
-            field[file] = {"scan": scan, "height": round(sources[i].dimensions.z, 3), "triangles": report[i][1]}
+            levels = [o for o in made if o.name.startswith("%s_%02d_LOD" % (name, i))]
+            counts = report[i][1]
+            if counts[0] > FIELD_TUFT_BUDGET:       # the yard's tuft has every blade; the field's gets its own, lighter mesh levels
+                src, (material, grade, mean_rgb) = sources[i], materials[texture_set(sources[i])]
+                lighter = [level(src, "%s_%02d_LOD%d" % (file, i, lod), max(12, int(FIELD_TUFT_BUDGET * share)), "plant", widen,
+                                 100 * i + lod, material, grade, mean_rgb, foot=True)
+                           for lod, (share, widen) in enumerate(zip(TUFT_SHARE, TUFT_WIDEN))]
+                made.extend(lighter)
+                card, kept = levels[-1], levels[-1].name
+                card.name = "%s_%02d_LOD%d" % (file, i, len(lighter))       # one chain: the levels of a model share a name
+                levels = lighter + [card]
+                counts = [triangles(o) for o in levels]
+                write(levels, os.path.join(folder, file + ".gltf"))
+                card.name = kept
+            else:
+                write(levels, os.path.join(folder, file + ".gltf"))
+            field[file] = {"scan": scan, "height": round(sources[i].dimensions.z, 3), "triangles": counts}
     order = [int(v.rsplit("_", 1)[1]) for v in variant_order(path)]
     for o in made:
         bpy.data.objects.remove(o, do_unlink=True)

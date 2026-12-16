@@ -62,7 +62,7 @@ void main()
     outColor = vec4(0.0, 0.0, 0.0, 1.0);
     float depth = veSampleLod(pc.depthTex, inUV, 0.0).r;
     vec4 g = veSampleLod(pc.normalTex, inUV, 0.0);
-    if (depth <= 0.0 || g.w <= 0.0) return;
+    if (depth <= 0.0 || g.w <= 0.0) return; // sky, no G-buffer, or a surface with its own fill-light occlusion (veGBuffer)
 
     vec3 P = veWorldFromDepth(inUV, depth);
     vec3 N = normalize(g.xyz);

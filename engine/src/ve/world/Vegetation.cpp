@@ -929,6 +929,7 @@ void GrassLayer::update(float dt)
     d.fadeStart = fadeStart;
     d.farDensity = farDensity;
     d.shadowDistance = shadowDistance;
+    d.selfShade = selfShade;
     d.lodBlend = lodBlend;
 }
 
@@ -1659,6 +1660,7 @@ void registerVegetationTypes(TypeRegistry& r)
         t.field("maskResolution", &GrassLayer::maskResolution).range(0.05f, 8.0f).speed(0.01f).tooltip("mask texels per metre");
         t.field("castShadows", &GrassLayer::castShadows);
         t.field("shadowDistance", &GrassLayer::shadowDistance).range(0.0f, 500.0f);
+        t.field("selfShade", &GrassLayer::selfShade).range(0.0f, 2.0f).speed(0.01f).tooltip("beyond its shadows: how deep the clumps stand in each other's shade (0 = full sun to the foot)");
     });
 }
 

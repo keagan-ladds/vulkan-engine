@@ -74,7 +74,7 @@ public:
     uint32_t m_frames = 0, m_stepFrame = 0; // frames: steps that need the preview to settle
     glm::vec4 m_groundLight{0.0f};  ///< step 86: Environment::ambientGround (rgb) and groundSunFraction (w) before the bounce is changed
     float m_groundBounce = -1.0f;   ///< step 86: the AtmospherePass::groundBounce to put back (below 0: not changed yet)
-    int m_frameCheck = 0;           ///< step 86: which picture check is running (0 contact shadows, 1 software anisotropy, 2 micro shadows, 3 bounce by albedo, 4 ground bounce under cover, 5 occlusion and direct light, 6 view LUT)
+    int m_frameCheck = 0;           ///< step 86: which picture check is running (0 contact shadows, 1 software anisotropy, 2 micro shadows, 3 bounce by albedo, 4 ground bounce under cover, 5 occlusion and direct light, 6 view LUT, 7 sky light under a roof, 8 glass, 9 vertex occlusion, 10 grass self shade)
     /// Step 86: what the picture checks found, to put back when they are done. They run in clear, dry weather
     /// under a low sun and from the level's player start, whatever the steps before left behind (a full run
     /// arrives in rain at noon, looking down at the ground).
@@ -139,6 +139,17 @@ public:
     /// Then the glass under a wide roof against the roof away: the mirrored sky passes below the roof's edge, so
     /// the reflection must stay (veSkyVisibility's `mirrored`). False while still at it.
     bool glassReflectionCheck(const std::function<void(const std::string&)>& log);
+    /// Step 86: two panels whose vertex colours carry an alpha of 0.25, one in the fill light alone and one under a
+    /// lamp as well (the sun light off), and a wall in a niche with an alpha of 1: frames with the materials reading
+    /// that alpha as occlusion (StandardMaterial::setVertexOcclusion) against frames without. The fill light must
+    /// drop to a quarter and the lamp's stay, and the niche's wall must be brighter, because the screen-space
+    /// occlusion leaves such a surface alone. False while still at it.
+    bool vertexOcclusionCheck(const std::function<void(const std::string&)>& log);
+    /// Step 86: the frame with every grass layer's own shade (GrassLayer::selfShade) at 1.5 against the frame with
+    /// it at 0, under the picture checks' low sun. Grass beyond its shadows (a band past the camp: a few pixels in
+    /// a thousand) must be darker and next to nothing brighter, and the ground at the camera's feet, inside the
+    /// grass's real shadows, must stay as it is. False while still at it.
+    bool grassSelfShadeCheck(const std::function<void(const std::string&)>& log);
     std::vector<ve::ObjectRef<>> m_bounceRig; ///< the rig checks of step 86 (bounce by albedo and after): the objects of the one under way, removed when it is done
     std::shared_ptr<void> m_bounceSaved;      ///< the rig checks of step 86: the settings the one under way changed, to put back
     glm::vec3 m_site{0.0f};

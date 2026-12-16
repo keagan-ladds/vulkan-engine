@@ -5,7 +5,8 @@ is being turned into game assets and a sandbox scene, with the Blender frame as
 the target. This page records how far it is, how the assets are made and what
 is still missing. The baked models, textures and scene are in `sandbox/assets`
 as of stage 5 (188 MB; the glass of the two see-through atlases as of stage
-7), so the scene runs from a checkout; the scripts below write them again.
+7, the tuft models, their materials and the scene as of stage 8), so the
+scene runs from a checkout; the scripts below write them again.
 Later stages will change some of them (the texture sizes are not budgeted
 yet).
 
@@ -36,6 +37,7 @@ software rasteriser (lavapipe) with ray tracing off.
 | **5** The look-dev's colours and sky: its grade and display transform as one table the engine reads in place of its tone curve, occlusion that leaves sunlight alone, a blue sky with the haze low on the horizon, the sun's colour and the ground's bounce set from the look-dev's light | ![](screenshots/homestead_engine/05_colour_and_sky.jpg) |
 | **6** Light under roofs: the sky's light no longer leaks onto the wall under the veranda, and the sunlit ground's bounce reaches that wall by where the sun falls, not by its occlusion map. The shade there is the look-dev's deep orange, no longer grey-blue | ![](screenshots/homestead_engine/06_light_under_roofs.jpg) |
 | **7** Glass and shaded sides: a window pane mirrors the sky and the yard in front of it however clear it is, where it used to blend over the room like thin paint and lose its reflection with its opacity. The ground's bounce asks about the sun over the ground, so a wall above its own building's shadow no longer gets the bounce of sunlit ground | ![](screenshots/homestead_engine/07_glass_and_shaded_sides.jpg) |
+| **8** Grass with body: the tufts by the house keep every blade of their scans, carry the shade of their own inside and no longer take the red soil's bounce as white surfaces would. The veld's tufts stand as tall as the look-dev's in its straw colours, over ground the colour of its litter; they cast shadows to 50 m and the field shades itself beyond | ![](screenshots/homestead_engine/08_grass_with_body.jpg) |
 
 ## How the assets are made
 
@@ -47,7 +49,7 @@ Everything is a script in `tools/blender/homestead/`; they need `bpy` 5.x,
 | `game_export.py --part walls\|structure\|roof\|openings\|props\|plants` | One model of the house per part: `models/homestead/<part>.gltf` with `_LOD0/1/2` and a `_COL` collision mesh, its texture atlases in `models/homestead/tex/` and a material file per atlas in `materials/homestead/` |
 | `game_export.py --part hills` | The hill ridge 800 m out as one backdrop model |
 | `game_trees.py` | The look-dev's thorn trees, `models/homestead/thorn_*.gltf`: the two of the yard and three small ones for the plain, each with three levels and a collider round the trunk; bark and nest photos and the leaf atlas in `textures/homestead/` |
-| `game_cover.py` | The look-dev's ground cover: its scanned grass tufts, weeds, twigs, rocks and pebbles as models with three levels (`models/homestead/<set>.gltf`, a scan per variant), a tuft each for the plain's grass layers (`veld_tuft_*.gltf`), their textures, and `models/homestead/cover.json`: where the look-dev scattered them near the house |
+| `game_cover.py` | The look-dev's ground cover: its scanned grass tufts, weeds, twigs, rocks and pebbles as models with three levels (`models/homestead/<set>.gltf`, a scan per variant), a tuft each for the plain's grass layers (`veld_tuft_*.gltf`), their textures, and `models/homestead/cover.json`: where the look-dev scattered them near the house. `--only tufts` (or another set) writes that set alone, in a minute |
 | `game_ground.py` | The yard's ground as terrain maps in `textures/homestead/`: `yard_dust` (a CC0 Poly Haven scan) and `yard_soil` (composed from two scans, see [The ground](#the-ground)), both with an occlusion map that is dark only in the ground's own pits (see [Small shadows](#small-shadows)) |
 | `game_view.py` | `textures/homestead/view_lookdev.png`: the look-dev's grade, white balance and display transform as a view LUT (see [Colour and sky](#colour-and-sky)) |
 | `game_scene.py` | `scenes/homestead_hero.json`, and the `SAVANNA_POSE` / `SAVANNA_FOV` of every look-dev camera |
@@ -128,21 +130,28 @@ look-dev's scatter is rebuilt without rendering it and every instance within
 plants, 554 rocks and pebbles, 180 twigs. In the scene they are foliage layers
 whose rule places nothing, filled through `FoliageEdits.added`, so a tuft
 stands where it stands in the look-dev: along the deck's edge, round the drums
-and the piers, in the drip trenches. A tuft's three levels are the scan, the
-scan thinned to under half its blades and those widened, and two crossed cards
-with its picture, rendered here from two sides into a 4 x 4 atlas.
+and the piers, in the drip trenches. A tuft's three levels are the scan with
+every blade (714 to 6 422 triangles; up to stage 7 the three low mounds were
+thinned to 2 600), the scan thinned to under half its blades and those
+widened, and two crossed cards with its picture, rendered here from two sides
+into a 4 x 4 atlas.
 
 **The veld** beyond those 22 m is the showcase's three grass layers, each
 growing one scanned tuft (`GrassLayer::mesh`) half a metre apart, in patches
-as the look-dev's field has them, at 1.4 to 3 times the scan's size. Grass
-layers sway, thin out with distance and have no instance limit; as a foliage
-layer the field ran over the layer's instance capacity.
+as the look-dev's field has them, at 1.9 to 3.3 times the scan's size (the
+look-dev's range; 1.4 to 3 until stage 8). Grass layers sway, thin out with
+distance and have no instance limit; as a foliage layer the field ran over
+the layer's instance capacity. A field tuft's first level has at most 2 600
+triangles (`FIELD_TUFT_BUDGET`): the low mound that the yard draws with 4 626
+has 2 518 here. The layers cast shadows to 50 m and shade themselves beyond
+(see [Grass with body](#grass-with-body)).
 
 What the path tracer gave these plants for free is carried by the assets:
 
 | What | Where it is |
 |---|---|
 | A tuft's blades shade each other towards its foot | Vertex colours of the tuft models, and the cards' pictures (`TUFT_FOOT_SHADE`) |
+| Inside a tuft little of the sky's light and of the ground's bounce arrives | The alpha of the same vertex colours, from 64 rays a vertex against the tuft's own blades; the tuft materials read it as occlusion (`"vertexOcclusion"`, stage 8). The cards carry their tuft's values from foot to top. Grass layers do not read it: the veld has `GrassLayer::selfShade` |
 | Blades are lit by each other and by the sunlit ground under them: half again as bright as the scan under the sun alone | The plant materials' base colour (`PLANT_GAIN`, measured on the hero frame) |
 | A stone stands in its own shade where it meets the ground | Vertex colours of the stones (`STONE_BASE_SHADE`) |
 | Blades and leaflets thinner than a texel still add up to a tuft or a crown | The new `alphaCoverage` texture setting on the cut-out atlases |
@@ -608,6 +617,146 @@ the look-dev's and is now outside 0.15 stops: thirteen of the 26 regions of
 stage 6 are within it, one fewer. The window pane is a 27th region of
 `game_compare.py` from this stage on.
 
+## Grass with body
+
+![](screenshots/homestead_engine/08_tufts.jpg)
+
+At stage 7 the grass was the frame's weakest part, and for two unlike
+reasons: the tufts by the house were a pale haze with the soil showing
+through, and the veld past the yard read as bare orange ground.
+
+**The tufts by the house.** The look-dev's clump left of the steps hides
+most of the ground under it: 35 % of its pixels have the soil's colour (red
+over green above 1.8, in scene-linear light). At stage 7 that was 73 %.
+Three things were behind it:
+
+- **Blades left out.** A model's first level was cut to 2 600 triangles,
+  which kept 40 to 54 % of the blades of the three low mounds (4 626 to
+  6 422 triangles a scan). The first level is the whole scan now
+  (`SETS["tufts"]` in `game_cover.py`).
+- **The screen-space bounce took a blade for a white surface.** The pass
+  reads a pixel's albedo as its lit colour over what a white surface in its
+  place would show (`veLitReflectance`). A blade lit from behind is bright
+  where a white surface with its normal would be in shade, so it came out as
+  white and took the whole of the red light off the sunlit soil under it:
+  through a 5 degree lens the clump's mean red was 0.253 with the pass and
+  0.225 without, against the look-dev's 0.213.
+- **No shade inside a tuft.** Little of the sky's light and of the ground's
+  bounce gets past the outer blades of a tuft, which is what makes the
+  look-dev's tufts dark inside. Nothing in the engine knew: the ambient
+  light is the same for every blade, and screen-space occlusion among blades
+  a pixel wide is noise. `game_cover.py` now measures it for every vertex
+  with 64 rays against the tuft's own blades and stores it in the vertex
+  colours' alpha, and the tuft materials read alpha as occlusion
+  (`"vertexOcclusion": 1`, new: `StandardMaterial::setVertexOcclusion`).
+  It dims the fill light and leaves the sun to the shadow maps. A surface
+  with that option also keeps the screen-space bounce and occlusion off
+  itself (the thin G-buffer carries a flag for it), which settles the
+  second point ([01-architecture.md](01-architecture.md) §5.1).
+
+The hero frame, two boxes (scene-linear, as `game_compare.py` reads a frame):
+
+| | Look-dev | Stage 7 | Every blade, nothing else | Stage 8 |
+|---|---|---|---|---|
+| Clump left of the steps: pixels the soil's colour | 35 % | 73 % | 61 % | 35 % |
+| Its red over green | 1.70 | 1.97 | 1.89 | 1.76 |
+| Its luminance | 0.132 | 0.149 | 0.128 | 0.124 |
+| Strip right of the steps: pixels the soil's colour | 49 % | 87 % | 78 % | 56 % |
+| Its red over green | 1.76 | 1.96 | 1.90 | 1.77 |
+| Its luminance | 0.116 | 0.141 | 0.135 | 0.122 |
+
+And the clump through a 5 degree lens, where a blade is several pixels wide:
+
+| | Look-dev | Every blade, before the two shading fixes | Stage 8 |
+|---|---|---|---|
+| Mean colour | 0.213, 0.126, 0.043 | 0.253, 0.140, 0.041 | 0.214, 0.130, 0.043 |
+| Red over green | 1.70 | 1.80 | 1.64 |
+| Luminance at the 5th, 50th and 95th percentile | 0.024, 0.107, 0.361 | 0.043, 0.130, 0.368 | 0.029, 0.112, 0.360 |
+
+The shade inside the clump (the 5th percentile) and its colour are the
+look-dev's now. Two things that were suspected and ruled out on the way:
+the coarser level the shadow maps draw (`RendererSettings::shadowLodBias`),
+and the cut-out's alpha coverage.
+
+![](screenshots/homestead_engine/08_veld.jpg)
+
+**The veld.** The stage 5 tints had been set so that the veld's mean colour
+was the look-dev's, and it was (0.09 stops under near the yard, 0.07 over in
+the middle distance). What it was made of was not: through a long lens,
+short pale cards far apart on orange ground, none of them with a shadow.
+
+- **Size.** The field's tufts were scaled 1.4 to 3, and the layers' height
+  noise took up to half of that off again: 63 % of the look-dev's mean
+  height. 1.4 is the scale of the look-dev's strips by the house; its field
+  has 1.9 to 3.3, and so has this one now (`VELD_SCALE`, with
+  `heightVariation` 0.2).
+- **Colour.** Tufts and ground had both been tinted towards the orange of
+  the mean. The tufts now have nearly the scans' own colour and the ground
+  between them the colour of the look-dev's litter (`PLAIN_TINT`, from its
+  `VELD_TINT`).
+- **Shadows.** The layers cast shadows to 25 m, which the hero camera never
+  sees: the veld in its frame begins some 38 m away. They cast to 50 m now; from
+  25 m on it is the crossed cards that cast them.
+- **Shade beyond the shadows.** Past its shadows every tuft stood in full
+  sun from foot to tip. With shadows drawn to 90 m as a trial, the middle
+  distance of the frame (about 100 m away and beyond, on level ground) was
+  38 % brighter than the look-dev's, and the frame took half as long again.
+  So a grass
+  layer can now shade itself where the map has none of its shadows
+  (`GrassLayer::selfShade`, new; 1.25 here): a tuft is taken to stand
+  between its neighbours as a stone stands in a pit, its tip in the sun and
+  its foot losing the sun as the field gets denser and the sun lower, and
+  less of it when the sun is behind the viewer. It adds nothing to the
+  shadow pass ([01-architecture.md](01-architecture.md) §5.9).
+
+| | Look-dev | Stage 7 | Stage 8 |
+|---|---|---|---|
+| Near veld: light against the look-dev's, stops | | -0.09 | -0.11 |
+| Its red over green | 1.67 | 1.75 | 1.67 |
+| Pixels the soil's colour | 10 % | 36 % | 18 % |
+| Luminance at the 25th, 75th and 95th percentile | 0.110, 0.197, 0.275 | 0.122, 0.187, 0.225 | 0.106, 0.192, 0.254 |
+| Veld in the middle distance: light against the look-dev's, stops | | +0.07 | +0.01 |
+| Its red over green, red over blue | 1.73, 3.75 | 1.84, 4.57 | 1.76, 4.16 |
+| Pixels the soil's colour | 27 % | 60 % | 41 % |
+| Luminance at the 25th, 75th and 95th percentile | 0.189, 0.290, 0.312 | 0.227, 0.282, 0.316 | 0.195, 0.285, 0.348 |
+| Red over green of its brightest quarter | 1.76 | 1.97 | 1.89 |
+
+The veld reads as grass now, with tufts that have a lit and a shaded side.
+It is not the look-dev's field yet. There the blades close into one golden
+mass and the brightest thing in it is sunlit straw; here the brightest
+quarter of the middle distance is still the orange ground between the tufts
+(the last row), because the far tufts are cards with the picture of a
+sparse scan, and because the shade a field throws on itself does not reach
+the ground between its tufts. The other regions of the frame moved by 0.02
+stops or less, except the yard's bottom strip (0.09 over the look-dev's at
+stage 7, 0.01 under now: the tufts in it are darker). Thirteen of the 26
+regions are within 0.15 stops of the look-dev, as at stage 7.
+
+**What it costs** is known on the software rasteriser only, where the frame
+takes nearly twice as long as at stage 7. Seconds a frame from the hero
+camera (`VE_BENCH`):
+
+| | Stage 7 | Every blade, with the shading fixes | Stage 8 |
+|---|---|---|---|
+| Frame | 19.0 | 27.2 | 35.8 |
+| Shadow pass | 7.0 | 13.8 | 21.3 |
+| Opaque pass | 9.5 | 10.6 | 10.8 |
+| The three grass layers | 0.26 | 0.26 | 0.44 |
+
+The shadow pass is where to look first on a graphics card: it draws the
+yard's tufts one level below the camera's (the 3 865 tufts are 12.1 million
+triangles at their first level and 5.4 million at their second; 7.6 and 3.4
+million at stage 7), and the veld's tufts out to 50 m. The hero camera's
+23 degree lens is the worst case for the yard's tufts, whose levels go by
+size on screen. What to turn, without Blender: the three grass layers'
+`shadowDistance` (50 m), `selfShade` and `lodDistances` in
+`scenes/homestead_hero.json` (`VELD_FIELDS` in `game_scene.py`), the
+foliage layer "Tufts" and its `lodThresholds` and `shadowDistance`
+(`TUFT_LODS`, `COVER`), and `RendererSettings::shadowLodBias`. With
+Blender: the tufts' triangle budget (`SETS["tufts"]`; 2 600 gives stage 7's
+models with the new shading) and the field tufts' (`FIELD_TUFT_BUDGET`),
+then `python3 game_cover.py --only tufts`.
+
 ## Capturing a frame
 
 ```bash
@@ -619,10 +768,12 @@ VE_RAY_TRACING=0 VE_HEADLESS=1 VE_CAPTURE=hero.png VE_CAPTURE_FRAME=24 SAVANNA_H
 `game_scene.py` prints the pose and field of view of each look-dev camera.
 On the software rasteriser keep `VE_RAY_TRACING=0`: with ray tracing on the
 sandbox crashes now and then inside the rasteriser's compiled shader code (also
-in the showcase scene; the cause is not known). The frame above takes 11
-minutes on four cores (20 s a rendered frame) at every stage since the third:
-neither the stage 4 passes nor the stage 5 table show in the total. Colours
-settle within six frames, so
+in the showcase scene; the cause is not known). From stage 3 to stage 7 the
+frame above took 11 minutes on four cores (20 s a rendered frame): neither
+the stage 4 passes nor the stage 5 table showed in the total. At stage 8 a
+rendered frame takes 36 s (see [Grass with body](#grass-with-body)) and this
+capture a quarter of an hour, from a second start with the textures cooked.
+Colours settle within six frames, so
 `VE_UPSCALER=temporal VE_RENDER_SCALE=0.5` with a lower `VE_CAPTURE_FRAME` is
 enough to judge a colour change (15 s a rendered frame); grass blades are too
 thin for half size, so judge the cover at full size. Do not edit a shader
@@ -666,10 +817,14 @@ python3 tools/blender/homestead/game_compare.py build/bin/hero.png --map differe
   channels (0.82 before the bounce reached the foot of the wall), where
   timber, the deck and the dish are within a tenth of theirs. Not looked
   into: its baked colour or its occlusion map.
-- The yard is uneven against the look-dev's: 0.37 stops darker to the right,
-  by the tank, 0.09 brighter along the bottom of the frame and 0.2 brighter
-  in the tree's shade. The look-dev lays its dust in patches from a noise;
-  the port's discs do not follow them.
+- The yard is uneven against the look-dev's: 0.38 stops darker to the right,
+  by the tank, 0.19 brighter in the tree's shade, and a box of bare soil in
+  front of the steps is 0.40 stops brighter and more orange (0.286 against
+  0.217). The look-dev lays its dust in patches from a noise; the port's
+  discs do not follow them, but taking the discs away changed nothing in
+  that box: its cause is not known.
+- The ground under the deck is twice as bright as the look-dev's (0.021
+  against 0.010 under the left bay). Not looked into.
 - The yard's finest grain. The look-dev's displaced ground is speckled with
   gravel a few millimetres across, every grain with its shadow. Seen at 8
   degrees a flat texture is foreshortened seven to one and cannot show that,
@@ -678,12 +833,20 @@ python3 tools/blender/homestead/game_compare.py build/bin/hero.png --map differe
   scattered pebbles are the next thing to try.
 - Long shadows of small things. With the sun at 28 degrees the look-dev's
   tufts lay shadows nearly twice their height across the yard. Here the
-  cascades give a tuft next to none (the stage 3 frame) and a contact shadow
-  reaches 0.35 m.
-- The tufts are thinner and paler than the look-dev's: blades under a pixel
-  wide average away where the path tracer adds them up. Past the yard the
-  look-dev's field closes into one golden mass; here the ground shows
-  between the tufts as far as the horizon.
+  cascades gave a tuft next to none (the stage 3 frame) and a contact shadow
+  reaches 0.35 m. Not measured again since stage 8 gave the tufts their
+  blades back; the shadow maps still draw them a level coarser than the
+  camera does.
+- The veld is tufts with ground between them where the look-dev's field
+  closes into one golden mass of long blades (see
+  [Grass with body](#grass-with-body)). Beyond 25 m a tuft is two crossed
+  cards with the picture of a sparse scan; the shade a field throws on
+  itself (`selfShade`) does not fall on the ground between its tufts; and
+  past 160 m there is no grass at all (the layers' `radius`; the look-dev
+  scatters to 170 m and the frame sees further). Near the yard the
+  look-dev's tufts are longer in the blade than these.
+- Grass layers do not read the tufts' baked occlusion: their shaders take
+  the vertex colours' rgb, not the alpha.
 - The stones are paler, smoother and rounder than the look-dev's.
 - The sky: the band on the horizon is 0.67 stops brighter than the
   look-dev's, the upper sky has 0.81 of its blue and 1.27 of its red, and
@@ -701,8 +864,10 @@ python3 tools/blender/homestead/game_compare.py build/bin/hero.png --map differe
   not in the engine's frame.
 - The contact shadows are dithered: at the fringe of a tuft's shadow the
   dither shows as stipple until temporal anti-aliasing has settled.
-- The engine changes of stages 4 to 7 have run on the software rasteriser
-  only. Their cost on a graphics card is not measured (the occlusion change
+- The engine changes of stages 4 to 8 have run on the software rasteriser
+  only. Their cost on a graphics card is not measured (stage 8's tufts and
+  veld shadows, which nearly double the frame on the rasteriser: see
+  [Grass with body](#grass-with-body); the occlusion change
   makes the screen-space pass evaluate the lighting for more pixels; a wall
   under a roof takes about 20 depth lookups for its sky light instead of 9,
   and up to 8 more depth and 4 more shadow lookups for the bounce; since

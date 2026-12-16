@@ -14,6 +14,7 @@ layout(location = 0) out vec3 outWorldPos;
 layout(location = 1) out vec4 outColor; // rgb colour, a = mask.w (cleared by fine shapes)
 layout(location = 2) out float outTip;  // sway weight: 0 root .. 1 tip
 layout(location = 3) out vec2 outUV;    // card texture coordinates (cards only)
+layout(location = 4) out float outShade; // how deep the clump's foot stands in its neighbours' shade: GrassDesc::selfShade x the field's density here (ve_grass_light.glsl)
 
 void main()
 {
@@ -31,5 +32,6 @@ void main()
     outColor = vec4(cards ? c.color * inColor.rgb : c.color * mix(0.5, 1.15, tip) * mix(0.78, 1.2, inColor.g), c.mask.w);
     outTip = tip;
     outUV = inUV;
+    outShade = m.params[5].z * c.density;
     gl_Position = frame.viewProj * vec4(world, 1.0);
 }

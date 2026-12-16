@@ -22,7 +22,12 @@ void main()
     vec2 uv = inUV * m.params[3].xy;
 
     vec4 base = m.params[0] * veSampleOr(m.textures[0], uv, vec4(1.0));
-    base *= mix(vec4(1.0), inColor, m.params[3].z); // vertex colour
+    // Vertex colour: tints the base colour. Its alpha is opacity, or, with
+    // vertex occlusion (params[12].y), how much fill light reaches the vertex.
+    float vertexOcclusion = m.params[12].y;
+    vec4 tint = mix(vec4(1.0), inColor, m.params[3].z);
+    if (vertexOcclusion > 0.0) tint.a = 1.0;
+    base *= tint;
     float cutoff = m.params[1].w;
     if (cutoff > 0.0 && base.a < cutoff) discard;
 
@@ -55,6 +60,7 @@ void main()
     s.roughness = roughness;
     s.metallic = metallic;
     s.ao = m.textures[4] != VE_INVALID ? veSample(m.textures[4], uv).r : 1.0;
+    if (vertexOcclusion > 0.0) s.ao *= mix(1.0, inColor.a, vertexOcclusion);
     s.microShadow = 0.0;
     s.emissive = m.params[2].rgb * m.params[2].w * veSampleOr(m.textures[3], uv, vec4(1.0)).rgb;
     // Decals (bullet holes, puddles, cracks): params[3].w = the layers not received.
@@ -88,5 +94,6 @@ void main()
     if (alpha != base.a) color = min(color, vec3(60000.0));
 
     outColor = vec4(color, alpha);
-    outGBuffer = veGBuffer(s.normal, s.roughness);
+    // (Baked occlusion: the screen-space fill light passes keep off.)
+    outGBuffer = veGBuffer(s.normal, s.roughness, vertexOcclusion > 0.0);
 }

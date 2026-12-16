@@ -209,7 +209,9 @@ private:
 ///   params[11] = translucency: rgb = colour of the light passing through
 ///               (times the albedo), w = amount 0..1 (0 = off)
 ///   params[12] = x: glass (1 = alpha thins the body, not the reflection: setGlass);
-///               yzw and params 13-15: kept for the standard material, 0
+///               y: vertex occlusion (0..1: the vertex colours' alpha dims the fill
+///               light: setVertexOcclusion);
+///               zw and params 13-15: kept for the standard material, 0
 ///   textures  = 0 albedo, 1 normal, 2 metallic-roughness (glTF: G=rough, B=metal),
 ///               3 emissive, 4 occlusion (R), 15 translucency map (R)
 /// Custom shaders may use params 4-10 and textures 5-14 for their own inputs.
@@ -270,7 +272,28 @@ public:
     /// Whether setGlass is on (params[12].x).
     bool glass() const { return vector(kGlassParam).x > 0.5f; }
 
-    static constexpr uint32_t kGlassParam = 12;          ///< params slot of the glass switch (see setGlass)
+    /// Occlusion baked into the mesh's vertex colours (foliage: the inside of
+    /// a tuft, a bush or a crown, where the blades and leaves around a vertex
+    /// keep the sky's light and the ground's bounce away). `amount` 0..1: how
+    /// far the vertex colour's alpha (1 = in the open, 0 = shut in) dims the
+    /// fill light at a vertex: the sky, the ground's bounce, ambient probes
+    /// and the same light passing through a translucent leaf. It multiplies
+    /// the occlusion texture's; the sun and the lamps are not dimmed (they
+    /// have shadows). 0 (default): off, and alpha is opacity, as the vertex
+    /// colour weight has it. Above 0:
+    /// - alpha is no longer opacity, whatever the vertex colour weight (which
+    ///   still decides how far the colours' rgb tints the surface);
+    /// - the passes that add bounce light and occlusion after the forward
+    ///   pass (vfx::ScreenSpaceGIPass, screen space or ray traced) leave the
+    ///   surface alone: its occlusion would count twice, and among thin blades
+    ///   those passes take lit blades far in front for neighbours and a
+    ///   back-lit leaf for a white surface.
+    /// standard.frag only (not standard_painted.frag).
+    StandardMaterial& setVertexOcclusion(float amount);
+    /// What setVertexOcclusion set (params[12].y).
+    float vertexOcclusion() const { return vector(kGlassParam).y; }
+
+    static constexpr uint32_t kGlassParam = 12;          ///< params slot of the glass switch (x: setGlass) and the vertex occlusion (y: setVertexOcclusion)
     static constexpr uint32_t kTranslucencyParam = 11;   ///< params slot of the translucency (see setTranslucency)
     static constexpr uint32_t kTranslucencyTexture = 15; ///< texture slot of the translucency map
 

@@ -63,6 +63,14 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   move it.
 
 ### Changed
+- **The thin G-buffer's roughness can be negative.** `SceneNormal.w` was the
+  roughness, with 0 for a pixel nothing wrote. A surface drawn with
+  `veGBuffer(N, roughness, true)` (the standard material with vertex
+  occlusion, see Added) now stores it negative, which tells the passes that
+  add bounce light and occlusion to leave the pixel alone. A custom pass
+  that reads the roughness takes `abs(w)`; one that tests `w == 0.0` for
+  "nothing drawn" needs no change, and nothing is negative in a scene that
+  doesn't use the option.
 - **`VeSurface` (ve_lighting.glsl) has a new member, `microShadow`.** Shaders
   that start from `veDefaultSurface()` need no change. A shader that declares
   a `VeSurface` and fills it member by member should add
@@ -165,6 +173,39 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **Vertex occlusion: `StandardMaterial::setVertexOcclusion(amount)`,
+  `"vertexOcclusion": 1` in a material file.** For plants with a dark
+  inside: a grass tuft, a bush, a tree's crown. The vertex colour's alpha is
+  then how much of the fill light reaches the vertex (1 = all of it; baked
+  into the mesh, e.g. by rays over the sky against the plant itself) and no
+  longer opacity. It dims the sky's and the ground's light on the surface
+  and leaves the sun's and the lamps' alone, as an occlusion map does.
+  Such a surface is also left alone by the passes that add bounce light and
+  occlusion after the forward pass (`ScreenSpaceGIPass`, ray-traced GI): a
+  back-lit blade's own light says nothing about its colour, so the pass
+  took it for a white surface and gave it all the bounce of the red ground
+  under it, and inside a tuft nearly every one of its rays ends on a blade.
+  A custom shader opts out the same way with the new third argument of
+  `veGBuffer(N, roughness, true)`. `tools/blender/homestead/game_cover.py`
+  bakes the alpha for the homestead's tufts (64 rays a vertex against the
+  whole scan). Costs nothing where the amount is 0. `SAVANNA_AUTOTEST`
+  measures a panel with an alpha of 0.25 in fill light and under a lamp,
+  and a wall in a niche with an alpha of 1, with the option and without.
+- **Grass that shades itself beyond its shadows: `GrassDesc::selfShade`,
+  `GrassLayer::selfShade` (`"selfShade"` in a scene).** A grass layer is
+  drawn into the sun's shadow map near the camera only (`shadowDistance`, and
+  no cascade coarser than `shadowMaxTexel`). Further out every clump stood in
+  full sun from foot to tip, so a field turned into a flat, bright sheet
+  where its shadows ended. With `selfShade` above 0 the clumps out there are
+  shaded as if each stood in a pit between its neighbours: the tips stay in
+  the sun, the feet lose it, more in dense patches and under a low sun, none
+  at noon, and less when the sun is behind the viewer, who then sees the lit
+  sides. Nothing more is drawn into the shadow map for it. 0 (the default)
+  leaves a layer as it was; about 1 suits knee-high tufts. The ground between
+  the clumps is not shaded. Custom grass fragment shaders get it from
+  `veGrassSelfShade` (new `ve_grass_light.glsl`) and the new
+  `inShade` input (location 4) of `grass_field.vert`. `SAVANNA_AUTOTEST`
+  compares a frame with the level's grass layers at 1.5 against one at 0.
 - **Glass: `StandardMaterial::setGlass(true)`, `"glass": true` in a material
   file.** A transparent surface is blended by its alpha, reflections and
   all: a clear pane of alpha 0.1 kept a tenth of the sky it mirrors and
@@ -257,7 +298,7 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   weather, a low sun, the view from the level's player start) and put the
   earlier ones back: a full run reaches them in rain at noon.
   **`SAVANNA_AUTOTEST_PICTURE=<n>`** runs only the n-th of those checks
-  (0 = the first): with `SAVANNA_AUTOTEST=85` one check instead of all eight.
+  (0 = the first): with `SAVANNA_AUTOTEST=85` one check instead of all of them.
 - **`veOpenAbove(p, known)`** in `ve_lighting.glsl`: whether nothing is
   straight above a point (1) or a roof, a ledge or a canopy is (0), from the
   top-down depth map the sky visibility draws around the camera. `known`
@@ -383,7 +424,9 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   material whose alpha is the dirt on the pane, 0 where it is clean);
   `game_trees.py` turns its
   thorn trees into models (bark tubes, a card per leaf spray);
-  `game_cover.py` its scanned grass tufts, weeds, twigs and stones, and
+  `game_cover.py` its scanned grass tufts, weeds, twigs and stones (a tuft
+  with every blade of its scan at the first level, and how shut in each
+  vertex is by the tuft's own blades in the vertex colours' alpha), and
   records where the look-dev scattered them; `game_ground.py` makes the
   yard's ground (a dust scan, and a soil composed from two scans as the
   look-dev mixes them); `game_scene.py` writes `scenes/homestead_hero.json`

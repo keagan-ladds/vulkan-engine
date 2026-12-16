@@ -36,6 +36,7 @@ void MaterialAsset::apply(StandardMaterial& mat, AssetManager& assets) const
         .setEmissive(emissive, emissiveIntensity)
         .setUvScale(uvScale)
         .setVertexColorWeight(vertexColorWeight)
+        .setVertexOcclusion(vertexOcclusion)
         .setDecalLayers(receiveDecals ? kDecalLayerAll : 0u)
         .setTranslucency(translucency, translucencyColor)
         .setGlass(glass && mode == StandardMaterial::Mode::Transparent);
@@ -110,6 +111,8 @@ void registerAssetTypes(TypeRegistry& r)
         t.field("uvScale", &MaterialAsset::uvScale);
         t.field("vertexColorWeight", &MaterialAsset::vertexColorWeight).range(0.0f, 1.0f).speed(0.01f)
             .tooltip("multiply albedo by the vertex colour (0 = ignore it)");
+        t.field("vertexOcclusion", &MaterialAsset::vertexOcclusion).range(0.0f, 1.0f).speed(0.01f)
+            .tooltip("the vertex colours' alpha is baked occlusion (1 = open, 0 = shut in): it dims the fill light by this much, is no longer opacity, and screen-space GI leaves the surface alone");
         t.field("receiveDecals", &MaterialAsset::receiveDecals);
         t.field("translucency", &MaterialAsset::translucency).range(0.0f, 1.0f).speed(0.01f)
             .tooltip("light through thin surfaces (leaves): the front reflects albedo x (1 - t), the back lets albedo x colour x t through");

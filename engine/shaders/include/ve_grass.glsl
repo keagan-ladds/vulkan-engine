@@ -7,8 +7,9 @@
 //   params[2] = colorB.rgb, radius
 //   params[3] = minHeight, maxHeight, bladeWidth, fadeStart
 //   params[4] = farDensity, windSlot (-1 none), sway, maxTilt (radians)
-//   params[5] = mode (0 blades, 1 mesh/cards), alphaCutoff  textures[2] = card / mesh texture
-//   params[6] = this LOD's camera distance range (min, max), dither width
+//   params[5] = mode (0 blades, 1 mesh/cards), alphaCutoff, selfShade, shadow distance (0 = casts none)
+//                                                  textures[2] = card / mesh texture
+//   params[6] = this LOD's camera distance range (min, max), dither width, coarsest shadow texel drawn into (m)
 //   params[7] = detail texture corner xy, 1/size (z = 0: none)  textures[3] = detail (R: grass cleared, fine shapes)
 // draw.custom = tile origin x/z, tile size, clumps per full tile.
 //
@@ -25,8 +26,8 @@
 
 #include "ve.glsl"
 
-// Fields other than `visible`, `mask`, `fade` and `distance` are only filled in
-// for visible clumps.
+// Fields other than `visible`, `mask`, `fade`, `distance` and `density` are only
+// filled in for visible clumps.
 struct VeGrassClump {
     vec3 root;    // world position of the clump on the ground
     float height; // blade height (0 = hidden)
@@ -36,6 +37,7 @@ struct VeGrassClump {
     float tilt;    // radians
     float fade;   // 0..1: grows in/out at the density threshold
     float distance;
+    float density; // 0..1: the share of the full field that stands here (mask x thinning with distance)
     vec4 mask;
     vec3 color;
     bool visible;
@@ -93,7 +95,8 @@ VeGrassClump veGrassClump(VeMaterial m)
     float keep = mix(1.0, m.params[4].x, smoothstep(0.0, 1.0, t)) * (1.0 - smoothstep(radius * 0.85, radius, c.distance));
 
     // Keep this clump if its index fraction is under the wanted density.
-    float margin = c.mask.x * keep - (i + 0.5) / tile.w;
+    c.density = c.mask.x * keep;
+    float margin = c.density - (i + 0.5) / tile.w;
     c.fade = clamp(margin / 0.02, 0.0, 1.0);
     c.visible = margin > 0.0 && all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0)));
     float lodDistance = c.distance + (veHash12(xz * 4.37 + 2.9) - 0.5) * m.params[6].z;

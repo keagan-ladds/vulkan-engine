@@ -105,9 +105,10 @@
 						"POSITION":12,
 						"NORMAL":13,
 						"TEXCOORD_0":14,
-						"TANGENT":15
+						"TANGENT":15,
+						"COLOR_0":16
 					},
-					"indices":16,
+					"indices":17,
 					"material":1
 				}
 			]
@@ -245,6 +246,13 @@
 		{
 			"bufferView":16,
 			"componentType":5123,
+			"count":8,
+			"normalized":true,
+			"type":"VEC4"
+		},
+		{
+			"bufferView":17,
+			"componentType":5123,
 			"count":12,
 			"type":"SCALAR"
 		}
@@ -348,14 +356,20 @@
 		},
 		{
 			"buffer":0,
-			"byteLength":24,
+			"byteLength":64,
 			"byteOffset":97116,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":24,
+			"byteOffset":97180,
 			"target":34963
 		}
 	],
 	"buffers":[
 		{
-			"byteLength":97140,
+			"byteLength":97204,
 			"uri":"veld_tuft_mid.bin"
 		}
 	]

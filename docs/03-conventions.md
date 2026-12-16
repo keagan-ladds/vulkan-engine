@@ -181,6 +181,7 @@ blocks a lamp post without one.
    `veUnpackNormal(veSample(...))`, which rebuilds Z for cooked BC5 maps).
    **Opaque shaders also write the thin G-buffer** (used by SSGI/SSR):
    `layout(location = 1) out vec4 outGBuffer;` … `outGBuffer = veGBuffer(N, roughness);`.
+   (A reader of that roughness takes `abs(w)`: it is negative for surfaces that keep SSGI off themselves.)
    If you leave it out, the shader still works, but SSGI/SSR see garbage for those pixels.
    **Decals** (bullet holes, puddles...) land on your shader if it calls
    `veApplyDecals(s, geometricNormal, dFdx(P), dFdy(P), VE_DECAL_LAYERS_ALL)`
@@ -305,6 +306,21 @@ whole, reflection included: right for a ghost or a fading object, wrong for a
 window, which then reads as a hole. Model a pane as one face or a thin closed
 box (the reflection counts both of the sheet's faces). The autotest's glass
 picture check shows both behaviours side by side.
+
+**Grass tufts, bushes and crowns with a dark inside:** bake how open each
+vertex is into the vertex colours' alpha (1 = in the open, 0 = shut in by the
+plant's own blades or leaves; rays from every vertex against the plant's
+mesh do it, as `tools/blender/homestead/game_cover.py` does for the
+homestead's tufts) and set `"vertexOcclusion": 1` on the material
+(`StandardMaterial::setVertexOcclusion`). Alpha then dims the fill light at
+the vertex (sky, ground bounce, probes, and that light coming through a
+translucent leaf) and nothing else: the sun is left to the shadow maps, and
+alpha is no longer opacity (the vertex colours' rgb still tints, by
+`"vertexColorWeight"`). The screen-space and ray-traced bounce and occlusion
+(`ScreenSpaceGIPass`) leave such a surface alone, so give it the option only
+together with baked values: with alpha 1 everywhere it would only lose that
+pass. `standard.frag` only. A custom shader that wants the same passes
+`true` as the third argument of `veGBuffer`.
 
 **Vertex-painted dirt, wear and wetness:** `"fragmentShader":
 "standard_painted.frag"` (engine shader) reads the vertex colour as paint
@@ -1255,7 +1271,14 @@ e.g. a terrain snapshot, is freed); to change the ground, add a new pass. For a 
 to a shader with `grass_field.frag`'s inputs (the savanna's `grass.frag` adds
 wetness). Every clump gets a random yaw plus a tilt up to `g.maxTilt` radians. Grass
 casts sun shadows within `g.shadowDistance` (default 30 m; `g.castShadows = false`
-turns them off).
+turns them off). Beyond that distance a field stands in full sun from foot to
+tip and looks flat and bright next to the shadowed grass near the camera:
+`g.selfShade` (`GrassLayer::selfShade` in a scene; 0 = off, about 1 for
+knee-high tufts) shades it there without drawing it into the shadow map. A
+custom fragment shader gets the same by declaring
+`layout(location = 4) in float inShade;` and setting
+`s.microShadow = veGrassSelfShade(veMaterial(), inShade, inTip, inWorldPos);`
+(`ve_grass_light.glsl`) before it lights the surface.
 
 Alpha-clipped **grass cards** (Valheim-style) instead of procedural blades:
 ```cpp

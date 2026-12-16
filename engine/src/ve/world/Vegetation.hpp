@@ -354,6 +354,10 @@ public:
     float maskResolution = 1.0f;  ///< mask texels per metre
     bool castShadows = true;      ///< Clumps near the camera cast shadows.
     float shadowDistance = 30.0f; ///< ...within this distance (m).
+    /// How deep the clumps stand in each other's shade where the layer casts
+    /// no shadows (beyond shadowDistance): 0 = in full sun from foot to tip,
+    /// as before; 2 = the deepest. See GrassDesc::selfShade.
+    float selfShade = 0.0f;
 
     /// Rebuilds next frame (after changing fields from code).
     void markDirty() { m_dirty = true; }

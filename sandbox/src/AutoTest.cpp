@@ -998,6 +998,204 @@ bool AutoTest::occlusionFillOnlyCheck(const std::function<void(const std::string
     return true;
 }
 
+bool AutoTest::vertexOcclusionCheck(const std::function<void(const std::string&)>& log)
+{
+    // What the check changes, to put back: as occlusionFillOnlyCheck, the picture is taken without a tone curve,
+    // grade or bloom and without the sun light, so the lamp lights one panel and the fill light the rest.
+    struct Saved {
+        bool grading = false, bloom = false;
+        vfx::ColorGradingSettings grade;
+        float sun = 0.0f;
+        std::vector<std::shared_ptr<ve::StandardMaterial>> materials; ///< the rig's: their vertex occlusion is what changes
+    };
+    ve::Renderer& r = renderer();
+    auto* gi = r.graph().findPass<vfx::ScreenSpaceGIPass>();
+    auto* grading = r.graph().findPass<vfx::ColorGradingPass>();
+    auto* bloom = r.graph().findPass<vfx::BloomPass>();
+    auto* day = scene().findFirst<vfx::DayNightCycle>();
+    ve::Camera* camera = scene().mainCamera();
+    glm::vec3 eye(0.0f), forward(0.0f, 0.0f, -1.0f), right(1.0f, 0.0f, 0.0f);
+    if (camera) {
+        eye = camera->transform().position();
+        const glm::vec3 f = camera->transform().rotation() * glm::vec3(0.0f, 0.0f, -1.0f);
+        const glm::vec2 flat(f.x, f.z);
+        if (glm::length(flat) > 0.2f) forward = glm::normalize(glm::vec3(flat.x, 0.0f, flat.y));
+        right = glm::normalize(glm::cross(forward, glm::vec3(0.0f, 1.0f, 0.0f)));
+    }
+    // Three blocks 3 m along the view, their faces 0.25 m nearer (`side`: metres to the camera's right): a panel
+    // under the lamp, a panel in the fill light, and a wall in a niche.
+    const float lampSide = -1.1f, fillSide = 0.15f, nicheSide = 1.25f;
+    const auto blockAt = [&](float side) {
+        const glm::vec3 offset = camera ? camera->transform().rotation() * glm::vec3(0.0f, -0.3f, -3.0f) : glm::vec3(0.0f, -0.3f, -3.0f);
+        return eye + offset + right * side;
+    };
+    const bool screenSpace = gi && gi->enabled && gi->aoStrength > 0.0f;
+    if (m_pairStage == 0 && !m_bounceSaved) {
+        if (!grading || !camera || !day || !r.settings().headless) {
+            log(std::string("vertex occlusion: ") + (!grading ? "no ColorGradingPass in the graph: NO" : !camera ? "no camera: NO" :
+                                                     !day ? "no DayNightCycle in the scene (skipped)" :
+                                                     "not a headless run, so no frame to compare (skipped)"));
+            return true;
+        }
+        auto saved = std::make_shared<Saved>();
+        const glm::quat turn = glm::quatLookAt(forward, glm::vec3(0.0f, 1.0f, 0.0f));
+        // `open`: what the block's vertex colours carry as alpha (how much of the fill light reaches its vertices).
+        const auto place = [&](const char* name, glm::vec3 size, glm::vec3 at, float open) {
+            auto material = r.createStandardMaterial();
+            // (No tint by the vertex colours: their alpha is not the surface's opacity in the frame without, either.)
+            material->setBaseColor(glm::vec4(0.7f, 0.7f, 0.7f, 1.0f)).setRoughness(0.9f).setVertexColorWeight(0.0f).setVertexOcclusion(1.0f);
+            saved->materials.push_back(material);
+            ve::MeshData data = ve::primitives::cube(size);
+            for (ve::Vertex& v : data.vertices) v.color.a = open;
+            ve::GameObject& go = scene().spawn(name);
+            go.transform().setPosition(at);
+            go.transform().setRotation(turn);
+            go.addComponent<ve::MeshRenderer>(ve::Mesh::create(r, data, {}, name), std::move(material));
+            m_bounceRig.push_back(&go);
+        };
+        place("Vertex occlusion test panel, lamp", glm::vec3(0.5f), blockAt(lampSide), 0.25f);
+        place("Vertex occlusion test panel, fill", glm::vec3(0.5f), blockAt(fillSide), 0.25f);
+        // The niche's wall is open by its vertex colours, and hemmed in for the screen-space pass (occlusionFillOnlyCheck's niche).
+        const glm::vec3 wall = blockAt(nicheSide), mouth = wall - forward * 0.5f;
+        place("Vertex occlusion test wall", glm::vec3(0.5f), wall, 1.0f);
+        place("Vertex occlusion test fin", {0.06f, 0.5f, 0.5f}, mouth - right * 0.28f, 1.0f);
+        place("Vertex occlusion test fin", {0.06f, 0.5f, 0.5f}, mouth + right * 0.28f, 1.0f);
+        place("Vertex occlusion test lid", {0.62f, 0.06f, 0.5f}, mouth + glm::vec3(0.0f, 0.28f, 0.0f), 1.0f);
+        // The lamp: 0.6 m in front of the left panel's face, out of reach of the middle one (1.4 m away).
+        ve::GameObject& lamp = scene().spawn("Vertex occlusion test lamp");
+        lamp.transform().setPosition(blockAt(lampSide) - forward * 0.85f);
+        auto& light = lamp.addComponent<ve::PointLight>();
+        light.color = glm::vec3(1.0f);
+        light.intensity = 6.0f;
+        light.range = 1.2f;
+        m_bounceRig.push_back(&lamp);
+        saved->grading = grading->enabled;
+        saved->grade = grading->settings;
+        saved->bloom = bloom && bloom->enabled;
+        saved->sun = day->sunIntensity;
+        m_bounceSaved = saved;
+        grading->enabled = true;
+        grading->settings = vfx::ColorGradingSettings::neutral();
+        grading->settings.tonemapper = vfx::ColorGradingSettings::Tonemapper::None;
+        grading->settings.exposureEV = -1.0f; // the lamp-lit panel stays below the top of the range
+        if (bloom) bloom->enabled = false;
+        day->sunIntensity = 0.0f;
+    }
+    auto* saved = static_cast<Saved*>(m_bounceSaved.get());
+    // The rig as built: its materials read the vertex colours' alpha as occlusion. Changed: they do not.
+    ve::ImagePixels with, without;
+    if (!framePair([&](bool changed) { for (auto& m : saved->materials) m->setVertexOcclusion(changed ? 0.0f : 1.0f); }, 16, with, without))
+        return false;
+    // Everything as it was.
+    const float fov = camera ? camera->fovDegrees : 65.0f;
+    const glm::quat view = camera ? camera->transform().rotation() : glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+    grading->enabled = saved->grading;
+    grading->settings = saved->grade;
+    if (bloom) bloom->enabled = saved->bloom;
+    if (day) day->sunIntensity = saved->sun;
+    m_bounceSaved.reset();
+    for (auto& ref : m_bounceRig)
+        if (ve::GameObject* go = ref.get(scene())) go->destroy();
+    m_bounceRig.clear();
+    if (with.rgba.empty()) {
+        log("vertex occlusion: the two frames could not be written and read back: NO");
+        return true;
+    }
+    // The light on the middle of each block's face, with the vertex occlusion and without.
+    int top = 0;
+    const auto face = [&](const ve::ImagePixels& im, float side) {
+        return patchLight(im, eye, view, fov, blockAt(side) - forward * 0.25f, right, 0.025f, top);
+    };
+    const double lampWith = face(with, lampSide), lampWithout = face(without, lampSide);
+    const double fillWith = face(with, fillSide), fillWithout = face(without, fillSide);
+    const double nicheWith = face(with, nicheSide), nicheWithout = face(without, nicheSide);
+    // A quarter of the fill light is left on the panel that has nothing else; the lamp's light stays, so the panel
+    // under it keeps most of its light. The niche's wall is open by its vertex colours and loses nothing to them,
+    // and no longer what the screen-space occlusion took off it: that pass leaves such a surface alone.
+    const double fill = fillWith / std::max(fillWithout, 1e-6), lamp = lampWith / std::max(lampWithout, 1e-6);
+    const double niche = nicheWith / std::max(nicheWithout, 1e-6);
+    const bool measured = top < 250 && lampWithout > 1e-4 && fillWithout > 1e-4 && nicheWithout > 1e-4 && lampWithout > 2.0 * fillWithout;
+    const bool ok = measured && fill > 0.18 && fill < 0.35 && lamp > 0.6 && lamp < 1.02 && (screenSpace ? niche > 1.03 : niche > 0.97) && niche < 1.6;
+    char text[520];
+    std::snprintf(text, sizeof text, "vertex occlusion: with the sun light off, a panel whose vertex colours carry an alpha of 0.25 keeps %.0f %% of "
+                  "its light in the fill light alone and %.0f %% under a lamp, which is %.1f times as bright, once its material reads that "
+                  "alpha as occlusion; a wall in a niche with an alpha of 1 is then %.1f %% brighter%s%s: %s",
+                  fill * 100.0, lamp * 100.0, lampWithout / std::max(fillWithout, 1e-6), (niche - 1.0) * 100.0,
+                  screenSpace ? " (the screen-space occlusion leaves it alone)" : " (no screen-space occlusion to leave it alone)",
+                  !measured ? (top >= 250 ? ", the frame clipped" : ", the blocks are not in the frame or the lamp does not light its panel") : "",
+                  ok ? "yes" : "NO");
+    log(text);
+    return true;
+}
+
+bool AutoTest::grassSelfShadeCheck(const std::function<void(const std::string&)>& log)
+{
+    // What the check changes, to put back: every grass layer's own shade, at 1.5 while the first frame is taken.
+    struct Saved {
+        std::vector<std::pair<ve::ObjectRef<>, float>> layers;
+        bool nearShadows = false; ///< some layer draws its shadows near the camera
+    };
+    const float shade = 1.5f;
+    if (m_pairStage == 0 && !m_bounceSaved) {
+        auto saved = std::make_shared<Saved>();
+        scene().forEachActive<ve::GrassLayer>([&](ve::GrassLayer& g) {
+            if (!g.pass()) return;
+            saved->layers.emplace_back(ve::ObjectRef<>(&g), g.selfShade);
+            saved->nearShadows |= g.castShadows && g.shadowDistance >= 10.0f;
+            g.selfShade = shade;
+        });
+        if (saved->layers.empty() || !renderer().settings().headless) {
+            for (auto& [ref, was] : saved->layers)
+                if (auto* g = dynamic_cast<ve::GrassLayer*>(ref.get(scene()))) g->selfShade = was;
+            log(std::string("grass self shade: ") + (saved->layers.empty() ? "no grass layer with a pass in the scene (skipped)" :
+                                                     "not a headless run, so no frame to compare (skipped)"));
+            return true;
+        }
+        m_bounceSaved = saved;
+    }
+    auto* saved = static_cast<Saved*>(m_bounceSaved.get());
+    const auto set = [&](float value) {
+        for (auto& [ref, was] : saved->layers)
+            if (auto* g = dynamic_cast<ve::GrassLayer*>(ref.get(scene()))) g->selfShade = value;
+    };
+    ve::ImagePixels with, without;
+    if (!framePair([&](bool changed) { set(changed ? 0.0f : shade); }, 16, with, without)) return false;
+    for (auto& [ref, was] : saved->layers)
+        if (auto* g = dynamic_cast<ve::GrassLayer*>(ref.get(scene()))) g->selfShade = was;
+    const bool nearShadows = saved->nearShadows;
+    const size_t layers = saved->layers.size();
+    m_bounceSaved.reset();
+    if (with.rgba.empty()) {
+        log("grass self shade: the two frames could not be written and read back: NO");
+        return true;
+    }
+    // Under the low sun the grass beyond its shadows is darker with the shade and nothing is brighter. From the
+    // player start that grass is a band past the camp, a few pixels in a thousand of the frame. The ground at the
+    // camera's feet (the frame's bottom eighth, a few metres away in a level view) is inside the grass's real
+    // shadows, where the shade keeps out.
+    const FrameDifference all = compareFrames(with, without);
+    const auto bottom = [](const ve::ImagePixels& im) {
+        ve::ImagePixels part;
+        part.width = im.width;
+        part.height = im.height / 8;
+        const size_t first = size_t(im.height - part.height) * size_t(im.width) * 4;
+        part.rgba.assign(im.rgba.begin() + std::ptrdiff_t(first), im.rgba.end());
+        return part;
+    };
+    const FrameDifference feet = compareFrames(bottom(with), bottom(without));
+    const bool ok = all.darker > 0.0015 && all.darker < 0.5 && all.darker > 8.0 * all.brighter && all.brightness > 0.5 &&
+                    all.brightness < 1.005 && (!nearShadows || (feet.darker < 0.002 && std::abs(feet.brightness - 1.0) < 0.01));
+    char text[420];
+    std::snprintf(text, sizeof text, "grass self shade: with %zu grass layer(s) at a shade of %.1f under a low sun, %.2f %% of the frame is "
+                  "clearly darker and %.2f %% brighter, the frame %.1f %% as bright; at the camera's feet%s %.2f %% is darker and the "
+                  "ground %.1f %% as bright: %s",
+                  layers, double(shade), all.darker * 100.0, all.brighter * 100.0, all.brightness * 100.0,
+                  nearShadows ? ", inside the grass's own shadows," : " (no layer casts shadows there)", feet.darker * 100.0,
+                  feet.brightness * 100.0, ok ? "yes" : "NO");
+    log(text);
+    return true;
+}
+
 bool AutoTest::skyUnderRoofCheck(const std::function<void(const std::string&)>& log)
 {
     // What the check changes, to put back: the picture is taken without a tone curve, grade or bloom (a pixel's
@@ -3425,11 +3623,12 @@ void AutoTest::physicsSteps(const std::function<void(const std::string&)>& log)
                 m_groundBounce = -1.0f;
             }
         }
-        // ...and what nine settings do to the picture, each a frame with against a frame without (they take some
+        // ...and what eleven settings do to the picture, each a frame with against a frame without (they take some
         // frames): the sun's contact shadows, veSampleGrad's own anisotropic filtering, the ground's micro shadows,
         // the screen-space bounce on a dark and a white surface, the ground's bounce in the open and under cover,
         // the screen-space occlusion on a wall in fill light and under a lamp, a view LUT in place of the tone curve,
-        // the sky's light on a wall under a low roof, the reflection in a clear pane of glass.
+        // the sky's light on a wall under a low roof, the reflection in a clear pane of glass, occlusion baked into
+        // vertex colours, a grass field's own shade beyond its shadows.
         // They set their own weather, time of day and view (pictureStage), and start once those have settled.
         if (!m_stage.set) {
             pictureStage(true);
@@ -3439,7 +3638,7 @@ void AutoTest::physicsSteps(const std::function<void(const std::string&)>& log)
         // SAVANNA_AUTOTEST_PICTURE=<n>: only the n-th of them (0 = the first), to work on one (each takes minutes
         // on a software renderer).
         const int only = static_cast<int>(ve::env::number("SAVANNA_AUTOTEST_PICTURE", -1.0f));
-        while (m_frameCheck < 9) {
+        while (m_frameCheck < 11) {
             if (only >= 0 && m_frameCheck != only) {
                 ++m_frameCheck;
                 continue;
@@ -3447,11 +3646,13 @@ void AutoTest::physicsSteps(const std::function<void(const std::string&)>& log)
             const bool done = m_frameCheck == 0 ? contactShadowsCheck(log) : m_frameCheck == 1 ? softwareAnisotropyCheck(log) :
                               m_frameCheck == 2 ? microShadowCheck(log) : m_frameCheck == 3 ? bounceAlbedoCheck(log) :
                               m_frameCheck == 4 ? groundBounceCoverCheck(log) : m_frameCheck == 5 ? occlusionFillOnlyCheck(log) :
-                              m_frameCheck == 6 ? viewLutCheck(log) : m_frameCheck == 7 ? skyUnderRoofCheck(log) : glassReflectionCheck(log);
+                              m_frameCheck == 6 ? viewLutCheck(log) : m_frameCheck == 7 ? skyUnderRoofCheck(log) :
+                              m_frameCheck == 8 ? glassReflectionCheck(log) : m_frameCheck == 9 ? vertexOcclusionCheck(log) :
+                              grassSelfShadeCheck(log);
             if (!done) break;
             ++m_frameCheck;
         }
-        if (m_frameCheck < 9) break;
+        if (m_frameCheck < 11) break;
         pictureStage(false);
         m_frameCheck = 0;
         if (o) o->destroy();

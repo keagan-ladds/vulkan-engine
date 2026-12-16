@@ -420,8 +420,9 @@ void GrassPass::updateMaterial()
         m.setVector(2, {d.colorB, d.radius});
         m.setVector(3, {d.minHeight, d.maxHeight, d.bladeWidth, d.fadeStart});
         m.setVector(4, {d.farDensity, float(d.windSlot), d.sway, d.maxTilt});
-        m.setVector(5, {lod.cards ? 1.0f : 0.0f, d.alphaCutoff, 0.0f, 0.0f});
-        m.setVector(6, {lod.minDistance, std::min(lod.maxDistance, 1e30f), blend, 0.0f});
+        // (z, w and 6.w: where the field's shadows are in the cascades, for its own shade beyond them: ve_grass_light.glsl)
+        m.setVector(5, {lod.cards ? 1.0f : 0.0f, d.alphaCutoff, std::clamp(d.selfShade, 0.0f, 2.0f), d.castShadows ? std::max(d.shadowDistance, 0.0f) : 0.0f});
+        m.setVector(6, {lod.minDistance, std::min(lod.maxDistance, 1e30f), blend, d.shadowMaxTexel});
         // Detail (wheel tracks) around the camera: its corner, 1 / size (0: none), and the width of its fade (uv).
         const bool detail = m_detailTexture && m_detailSize.x > 0.0f;
         m.setVector(7, detail ? glm::vec4(m_detailLo, 1.0f / m_detailSize) : glm::vec4(0.0f));
@@ -533,6 +534,7 @@ void GrassPass::onGui()
     ImGui::Checkbox("Cast shadows", &m_desc.castShadows);
     ImGui::SliderFloat("Shadow distance", &m_desc.shadowDistance, 0.0f, 100.0f);
     ImGui::SliderFloat("Shadow max texel", &m_desc.shadowMaxTexel, 0.01f, 0.5f);
+    ImGui::SliderFloat("Self shade", &m_desc.selfShade, 0.0f, 2.0f);
     ImGui::SliderFloat("Radius", &m_desc.radius, 10.0f, 400.0f);
     ImGui::SliderFloat("Fade start", &m_desc.fadeStart, 0.0f, 200.0f);
     ImGui::SliderFloat("Far density", &m_desc.farDensity, 0.0f, 1.0f);

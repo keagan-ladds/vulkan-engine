@@ -25,6 +25,7 @@
 // within shadowDistance go into the sun's cascades. For a custom look, keep
 // grass_field.vert and write your own fragment shader with the same inputs
 // (see grass_field.frag), or start your vertex shader from ve_grass.glsl.
+// Beyond its shadows a field can shade itself (GrassDesc::selfShade).
 // Alpha-clipped grass cards: set GrassDesc::cardMesh + cardTexture.
 //
 // LOD chain (e.g. a detailed modelled clump near the camera, a simpler one
@@ -134,6 +135,18 @@ struct GrassDesc {
     bool castShadows = true;
     float shadowDistance = 30.0f; ///< See above (m).
     float shadowMaxTexel = 0.12f; ///< See above (m).
+    /// The field's own shade where it casts no shadows (beyond shadowDistance,
+    /// in a cascade coarser than shadowMaxTexel, or with castShadows off):
+    /// there every clump would stand in full sun from foot to tip and a field
+    /// reads as a flat, bright sheet. 0 = lit like that (as before). Above 0 a
+    /// clump's foot is taken to stand in a pit between its neighbours: at 1 in
+    /// a field of full density it keeps the sun's light times the square of
+    /// the sine of the sun's height (a fifth at 27 degrees, all of it at
+    /// noon), at 2 half of that. The shade thins out towards the tip, which
+    /// is always in the sun, and with the field's density. That is for a
+    /// viewer with the sun to one side or ahead; with the sun behind them
+    /// they see the clumps' lit sides, and the shade fades to none. 0..2.
+    float selfShade = 0.0f;
     float sway = 1.0f;            ///< Wind sway strength (0 = still).
 
     std::string vertexShader = "grass_field.vert"; ///< Vertex program (SPIR-V name).

@@ -31,7 +31,7 @@ void main()
     if (frame.lightCounts.x == 0u || pc.params.z <= 0.0) return;
     float depth = veSampleLod(pc.depthTex, inUV, 0.0).r;
     vec4 g = veSampleLod(pc.normalTex, inUV, 0.0);
-    if (depth <= 0.0 || g.w <= 0.0) return; // sky, or a shader that writes no G-buffer
+    if (depth <= 0.0 || g.w == 0.0) return; // sky, or a shader that writes no G-buffer
 
     VeDirectionalLight L = lights.directional[0];
     vec3 l = -L.direction.xyz;
@@ -85,7 +85,7 @@ void main()
 
     // The sun's share of the pixel's light.
     VeSurface s = veDefaultSurface(P, N, vec3(1.0));
-    s.roughness = g.w;
+    s.roughness = abs(g.w); // (negative: veGBuffer's ownFill)
     float sunShadow;
     vec3 total = veEvaluateLighting(s, sunShadow);
     if (sunShadow <= 0.0) return; // already in the cascades' (or a ray's) shadow

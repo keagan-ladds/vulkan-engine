@@ -246,6 +246,14 @@ StandardMaterial& StandardMaterial::setGlass(bool on)
     return *this;
 }
 
+StandardMaterial& StandardMaterial::setVertexOcclusion(float amount)
+{
+    glm::vec4 v = vector(kGlassParam);
+    v.y = glm::clamp(amount, 0.0f, 1.0f);
+    setVector(kGlassParam, v);
+    return *this;
+}
+
 StandardMaterial& StandardMaterial::setTranslucency(float amount, const glm::vec3& color)
 {
     setVector(kTranslucencyParam, glm::vec4(color, std::clamp(amount, 0.0f, 1.0f)));

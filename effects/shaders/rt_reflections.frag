@@ -46,7 +46,7 @@ void main()
     outColor = vec4(0.0);
     float depth = veSampleLod(pc.depthTex, inUV, 0.0).r;
     vec4 g = veSampleLod(pc.normalTex, inUV, 0.0);
-    float roughness = g.w;
+    float roughness = abs(g.w); // (negative: veGBuffer's ownFill)
     if (depth <= 0.0 || roughness <= 0.0 || roughness > pc.params.w) return;
 
     vec3 P = veWorldFromDepth(inUV, depth);

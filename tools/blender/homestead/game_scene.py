@@ -72,10 +72,11 @@ ACACIA_LAYER = "Acacias"
 YARD_TREES = {"T1": "thorn_t1", "T2": "thorn_t2"}              # layout tree -> model
 SMALL_TREES = ("thorn_small_a", "thorn_small_b", "thorn_small_c")
 ACACIAS = {"minScale": 0.75, "maxScale": 1.3, "shadowDistance": 140}     # the look-dev's range of sizes on the plain
-# The plain's ground between the tufts and past the last of them: the showcase's dry grass litter, browner. Its
-# stony patches are left out: the look-dev's veld is one plain.
+# The plain's ground between the tufts and past the last of them: the showcase's dry grass litter in the colour of
+# the look-dev's (environment.py's VELD_TINT on its withered grass: 0.227, 0.117, 0.046 in linear light; the
+# showcase's map is 0.159, 0.120, 0.050). Its stony patches are left out: the look-dev's veld is one plain.
 PLAIN = "Plain"                 # the showcase terrain's biome this scene keeps
-PLAIN_TINT = (1.3, 0.87, 0.85)
+PLAIN_TINT = (1.43, 0.975, 0.92)
 # The yard's soil, as terrain biomes after the plain (a later one paints over the earlier ones).
 # A terrain node blends its three heaviest layers and shows the rest as flat colour, so the yard has two soils and
 # no more: with the plain that makes three. The tints are set on the hero frame against the look-dev's, in linear
@@ -104,15 +105,20 @@ PATH_FADE_M = 1.4
 PATH_STRENGTH = 0.3
 # The plain's grass: the showcase's three layers of blades grow the look-dev's tufts instead, a scan each
 # (game_cover.py's field tufts; environment.py scatters them 13 to the square metre in clumps over six tenths of the
-# ground, at 1.4 to 3.3 times the scans' size). Grass layers sway, thin out with distance and have no instance limit.
+# ground). Grass layers sway, thin out with distance and have no instance limit.
 # layer -> (model, metres between tufts)
 VELD = {"Savanna grass": ("veld_tuft_tall", 0.5), "Tall grass": ("veld_tuft_mid", 0.5), "Short grass": ("veld_tuft_low", 0.5)}
-VELD_SCALE = (1.4, 3.0)         # a tuft's height, of its scan's
+# A tuft's height, of its scan's: the look-dev's field (1.9 to 3.3; its strips by the house start at 1.4, and at that
+# size the field's cards stood knee-high and far apart, with the ground showing between them to the horizon).
+VELD_SCALE = (1.9, 3.3)
 # The levels' distances: scan, thinned scan, crossed cards (the last number is past any radius: cards to the end).
-VELD_FIELDS = {"lodDistances": [8.0, 30.0, 10000.0], "lodBlend": 4.0, "texture": "", "fragmentShader": "", "alphaCutoff": 0.5,
-               "colorA": [0.72, 0.56, 0.50], "colorB": [0.49, 0.39, 0.34], "colorFrequency": 0.08, "heightFrequency": 0.11,
-               "heightVariation": 0.5, "patchFrequency": 0.3, "patchContrast": 3.0, "patchOffset": 1.0, "maxTilt": 0.1, "sway": 0.6,
-               "radius": 160.0, "fadeStart": 45.0, "farDensity": 0.5, "castShadows": True, "shadowDistance": 25.0}
+# The tints multiply the scans' own colours and are set on the hero frame against the look-dev's field, with the
+# layers' shadows (to 50 m: from 25 m on the crossed cards cast them) and, past those, the field's own shade
+# (GrassLayer::selfShade): without either the far field is a flat sheet a third brighter than the look-dev's.
+VELD_FIELDS = {"lodDistances": [8.0, 25.0, 10000.0], "lodBlend": 4.0, "texture": "", "fragmentShader": "", "alphaCutoff": 0.5,
+               "colorA": [0.88, 0.73, 0.73], "colorB": [0.72, 0.60, 0.61], "colorFrequency": 0.08, "heightFrequency": 0.11,
+               "heightVariation": 0.2, "patchFrequency": 0.3, "patchContrast": 3.0, "patchOffset": 1.0, "maxTilt": 0.1, "sway": 0.6,
+               "radius": 160.0, "fadeStart": 45.0, "farDensity": 0.5, "castShadows": True, "shadowDistance": 50.0, "selfShade": 1.25}
 # Nothing grows through the house: the deck and the tank tower (layout x0, y0, x1, y1).
 FOOTPRINTS = ((L.DECK_EDGE_EAST_X - 0.15, L.DECK_EDGE_FRONT_Y - 0.15, L.DECK_EDGE_WEST_X + 0.15, L.DECK_EDGE_SOUTH_Y + 0.15),
               (L.TOWER_CENTRE[0] - 1.1, L.TOWER_CENTRE[1] - 1.1, L.TOWER_CENTRE[0] + 1.1, L.TOWER_CENTRE[1] + 1.1))

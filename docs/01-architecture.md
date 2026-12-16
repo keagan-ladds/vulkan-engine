@@ -244,6 +244,26 @@ a = 1 - (1 - alpha)(1 - reflectance), for the pipeline's usual
 and tinted transmission are not modelled (what shows through is dimmed, not
 coloured).
 
+**Vertex occlusion** (`StandardMaterial::setVertexOcclusion`,
+`"vertexOcclusion"` in a material file; params[12].y) is for foliage whose
+mesh knows how shut in each vertex is: the inside of a grass tuft, a bush or
+a crown. `standard.frag` multiplies the surface's occlusion (`VeSurface::ao`,
+otherwise the occlusion texture's alone) by the vertex colour's alpha, so the
+sky's light, the ground's bounce and the same light passing through a
+translucent leaf fade towards the inside while the sun and the lamps keep to
+their shadows. Alpha then stops being opacity. Such a surface also keeps the
+fill-light passes off itself: it writes its roughness negative into the thin
+G-buffer (`veGBuffer(N, roughness, true)`), and `ScreenSpaceGIPass`, screen
+space or ray traced, skips the pixel. Its occlusion would count twice, and
+among thin blades that pass does harm: a ray meets a blade somewhere on
+screen nearly every time and takes one far in front for a neighbour, and
+`veLitReflectance` reads a back-lit translucent leaf (bright, while a white
+surface with its normal would be in shade) as a white surface, which then
+takes the whole of the red light off the sunlit soil below. On the
+homestead's tufts the pass added an eighth to the red (a clump's mean red
+0.253 with it and 0.225 without, the path tracer's 0.213:
+[16-homestead-in-engine.md](16-homestead-in-engine.md)).
+
 **Spot lights** are point lights with a cone (`SpotLight : PointLight`):
 `GpuPointLight::spot` holds the direction and cos(outer angle) (w = -2 for a
 plain point light), `params.y` the cone's falloff scale, `params.z` the
@@ -400,7 +420,9 @@ material slot) and a local AABB.
   MaterialBuffer and uploads all live materials each frame.
 - **Forward pipelines have two colour targets:** SceneColor, plus SceneNormal
   (the thin G-buffer). Opaque/AlphaTest shaders write
-  `layout(location = 1) out vec4 outGBuffer = veGBuffer(N, roughness)`.
+  `layout(location = 1) out vec4 outGBuffer = veGBuffer(N, roughness)`
+  (`veGBuffer(N, roughness, true)` for a surface that brings its own
+  fill-light occlusion: see Vertex occlusion above).
   Blended pipelines (Transparent, Ground) get write mask 0 on the second target, so they don't
   need the output. This uses `independentBlend`, which is a required device
   feature.
@@ -421,7 +443,8 @@ no aliasing and no async compute.
   (`sampledIndex`) so shaders can read it.
 - Built-in resources: `SceneColor` (RGBA16F HDR), `SceneDepth` (D32F, reversed-Z),
   `SceneNormal` (RGBA16F thin G-buffer: xyz world normal, w roughness, 0 = nothing
-  drawn; `frame.builtinTextures.z`), `DirShadowMap` (D32F 2D array), `PointShadowMap` (D32F cube array),
+  drawn, negative = a surface the fill-light passes leave alone, so readers of
+  the roughness take `abs(w)`; `frame.builtinTextures.z`), `DirShadowMap` (D32F 2D array), `PointShadowMap` (D32F cube array),
   `Backbuffer` (the swapchain image, imported each frame).
 - A pass has a **stage** (`Shadow 100, Opaque 200, Sky 300, AfterOpaque 400,
   Transparent 500, PostProcess 600, Composite 700, Overlay 800`) plus an
@@ -955,6 +978,23 @@ stores nothing per blade.
   `grass_shadow.vert`. That shader shares placement and wind with the colour
   pass (`veGrassPlace`), so shadows sway with the blades. Cards use the
   alpha-tested `grass_card_shadow.frag`. Cost: about 0.5 ms at 30 m on Iris Xe.
+- **Its own shade beyond its shadows** (`selfShade`, 0 = off). Past
+  `shadowDistance`, and in cascades too coarse for it, a field casts nothing:
+  every clump stands in full sun from foot to tip, and the field is a flat,
+  bright sheet behind the shadowed grass near the camera. With `selfShade`
+  the fragment shaders (`veGrassSelfShade` in `ve_grass_light.glsl`) take a
+  clump there to stand among its neighbours as a stone stands in a pit of the
+  ground: `VeSurface::microShadow`, the term the terrain's soils use, with
+  `selfShade` x the field's density at the clump x the depth below the tip in
+  place of an occlusion map. The tip sees the whole sky; lower down the sun
+  is hidden once it is lower than the pit's rim, so the shade deepens towards
+  the foot, in dense patches and as the sun sinks, and is gone at noon. It
+  is weighted by how far the view is turned from the sun's direction (with
+  the sun behind the viewer the lit sides are what shows), and it is 0 where
+  the clump's real shadows are in the map: the shader works that out per
+  pixel from the cascade the pixel falls in, as `veCascadedShadow` blends
+  them. It costs a few instructions in the fragment shader and nothing in
+  the shadow pass. The ground between the clumps is not shaded by it.
 - **Variation.** Each clump has a random yaw, a random tilt around a horizontal
   axis (`maxTilt`) and a random width.
 - **Card mode.** With `cardMesh` set, the mesh is scaled uniformly by the clump
