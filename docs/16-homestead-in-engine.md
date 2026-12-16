@@ -4,9 +4,10 @@
 is being turned into game assets and a sandbox scene, with the Blender frame as
 the target. This page records how far it is, how the assets are made and what
 is still missing. The baked models, textures and scene are in `sandbox/assets`
-as of stage 5 (188 MB), so the scene runs from a checkout; the scripts below
-write them again. Later stages will change some of them (the texture sizes are
-not budgeted yet).
+as of stage 5 (188 MB; the glass of the two see-through atlases as of stage
+7), so the scene runs from a checkout; the scripts below write them again.
+Later stages will change some of them (the texture sizes are not budgeted
+yet).
 
 ```bash
 cd build/bin
@@ -34,6 +35,7 @@ software rasteriser (lavapipe) with ray tracing off.
 | **4** Small shadows without ray tracing: contact shadows from the sun, ground that shades its own pits, the dust thinned to the look-dev's cover, the ground filtered at a low angle as a graphics card filters it. The ground's bounce lights each thing by its own colour (the drums no longer glow orange) | ![](screenshots/homestead_engine/04_small_shadows.jpg) |
 | **5** The look-dev's colours and sky: its grade and display transform as one table the engine reads in place of its tone curve, occlusion that leaves sunlight alone, a blue sky with the haze low on the horizon, the sun's colour and the ground's bounce set from the look-dev's light | ![](screenshots/homestead_engine/05_colour_and_sky.jpg) |
 | **6** Light under roofs: the sky's light no longer leaks onto the wall under the veranda, and the sunlit ground's bounce reaches that wall by where the sun falls, not by its occlusion map. The shade there is the look-dev's deep orange, no longer grey-blue | ![](screenshots/homestead_engine/06_light_under_roofs.jpg) |
+| **7** Glass and shaded sides: a window pane mirrors the sky and the yard in front of it however clear it is, where it used to blend over the room like thin paint and lose its reflection with its opacity. The ground's bounce asks about the sun over the ground, so a wall above its own building's shadow no longer gets the bounce of sunlit ground | ![](screenshots/homestead_engine/07_glass_and_shaded_sides.jpg) |
 
 ## How the assets are made
 
@@ -78,7 +80,10 @@ colour, roughness, metallic, opacity and the tangent-space normal are baked
 (true displacement as bump); ambient occlusion is baked afterwards on the
 joined game mesh against the rest of the house, with the ground hidden (see
 [Bounce and occlusion](#bounce-and-occlusion)). See-through materials (glass,
-cloth, paper) go into a separate `<part>_alpha` atlas saved as PNG.
+cloth, paper) go into a separate `<part>_alpha` atlas saved as PNG. Glass
+gets a material with `"glass": true` and an alpha that says how dirty the
+pane is, 0 where it is clean (`GLASS_OPACITY`): the engine adds the
+reflection itself (see [Glass and shaded sides](#glass-and-shaded-sides)).
 `--occlusion-only` bakes just the occlusion again, on the part's exported
 model, and writes it into the maps that are there: three minutes a part
 instead of the whole bake.
@@ -342,8 +347,9 @@ white. Four things were behind that, one of them a fault in the engine.
 **Measuring a frame as light.** With both frames shown through one table,
 undoing the table gives the scene-linear colour at its input for every pixel
 of either frame: light times material, after exposure. `game_compare.py` does
-that and prints the ratio for 26 regions of the hero frame, with a map of
-the difference over the whole frame if asked. A ratio of display values is
+that and prints the ratio for 27 regions of the hero frame (26 until stage 7
+added a window pane), with a map of the difference over the whole frame if
+asked. A ratio of display values is
 no such thing, because the curve is flat in the highlights and steep in the
 shadows: at stage 4 an albedo 16 % brighter came out 4 % brighter on screen,
 and tints were moved a long way to close small gaps. Undoing the table on
@@ -443,8 +449,10 @@ engine's ambient light were behind it.
   cover, see [01-architecture.md](01-architecture.md) §10). A closed room
   gets none of the bounce without any occlusion map, the wall under a
   veranda all of it. The self-test: a half-occluded cube under a slab gets
-  99 % of the bounce of the same cube in the open (next to none before), a
-  plain cube in a closed shed none.
+  99 % of the bounce of the same cube in the open (next to none before;
+  three quarters since stage 7, see
+  [Glass and shaded sides](#glass-and-shaded-sides)), a plain cube in a
+  closed shed none.
 
 What lights that shade in the look-dev was measured by rendering its hero
 frame twice, once with the sun lamp alone and once with the world alone
@@ -499,6 +507,107 @@ On the software rasteriser the two changes do not show in the frame time:
 the opaque pass takes 1.29 to 1.33 times as long as the shadow pass, against
 1.28 to 1.29 at stage 5, and two runs of the same build differ by more.
 
+## Glass and shaded sides
+
+![](screenshots/homestead_engine/07_windows.jpg)
+
+**Glass.** The panes were dark at stage 6: the one measured (left of the
+door, seen 42 degrees off its normal) had 0.49, 0.33, 0.32 of the look-dev's
+light. They are a Transparent material, and the engine blended everything a
+transparent surface shows by its alpha: `colour * alpha + behind * (1 -
+alpha)`. That is right for paint, smoke or a decal. It is wrong for glass,
+whose reflection does not fade as the glass gets clearer: a clean pane baked
+at alpha 0.18 kept 18 % of its reflection of the sky and the yard.
+
+A material can now say that it is glass (`"glass": true` in a `.material`
+file, `StandardMaterial::setGlass`; [01-architecture.md](01-architecture.md)
+§10, and the recipe in [03-conventions.md](03-conventions.md)). Its alpha is
+then how much the body of the glass stops (dirt, a tint) and weighs only the
+pane's own colour. The reflection is added whole: 4 % of what a clear pane
+faces when seen straight on, rising to all of it at a grazing angle, for
+both faces of the sheet, and what shows through is dimmed by that much. The
+exporter writes clean glass with alpha 0 and the look-dev's dirt on top (it
+wrote 0.18 for clean glass, to have something to show), and the two atlases
+in the repository were converted to that, not baked again.
+
+Two more things stood in the pane's way, in how any surface mirrors the sky:
+
+- **A mirror under a roof was dimmed with the wall it is in.** The
+  reflection took the surface's sky visibility, and the wall under the
+  veranda sees little sky since stage 6. But what a pane there mirrors
+  towards the camera lies out in the yard, below the roof's edge.
+  `veSkyVisibility` now follows the mirrored direction to that edge and says
+  whether it passes below it; a rough surface, which mirrors half the sky at
+  once, still goes by the wide estimate.
+- **The horizon in a mirror was a wide blur.** The mirrored sky gives way to
+  ground over a band around the horizon, and the band was 0.13 wide (as the
+  sine of the elevation: 7 degrees either way) for glass of roughness 0.1. A
+  pane that mirrors a direction 0.7 degrees over the horizon, as this one
+  does, showed half ground. The band is now twice the roughness squared:
+  0.02 for that glass, and what it was at roughness 0.5. (These panes are
+  dirty, 0.17 on average: 0.19 before, 0.06 now.)
+
+The pane has 0.67, 0.66, 0.72 of the look-dev's light now, from 1.44 stops
+under to 0.59 under, and its hue is the look-dev's. `SAVANNA_AUTOTEST`
+measures a clear pane (alpha 0.1) against itself made opaque: 6 % of its
+reflection while it fades like any transparent surface, 170 % as glass (two
+faces), and 93 % of that under a roof whose edge the mirrored sky passes
+below.
+
+What is still missing is the scene in the mirror. A frame taken along the
+mirrored direction shows what a true mirror would: sky two to three times as
+bright as the reflection's low over the horizon, the far veld, the sunlit
+yard. The engine's reflection is its sky model in that direction, scaled by
+the scene's ambient intensity (0.75), and one colour for all ground. Screen-
+space reflections do not run on transparent surfaces, and the engine has no
+reflection probes.
+
+**Shaded sides.** Stage 6 put the gable's excess down to the ground's bounce:
+it asked about the sun 1.5 m above a surface point, which for a point 4 m up
+a wall is above the building's own shadow, so the wall got the full bounce
+of ground that lies in shade. Asking over the ground needed the ground's
+height, which the top-down depth map of the sky visibility holds but could
+only be compared against. The map is now bound a second time as plain depths
+(`veDirShadowDepth`, set 0 binding 17; `veTopHeight` in `ve_lighting.glsl`
+gives the height of the highest surface in a column), and each of the
+bounce's four places in the open is 1.5 m over the ground wherever the
+ground lies below the surface point. A lowered place can sit in the shadow
+that something thin lays across mid-air (a roof's edge, a branch) while the
+ground under it is in the sun, so a place in shade is asked a second time,
+0.8 m over the ground.
+
+The self-test has a case for it: a cube in the open, and a wall's shadow on
+the ground in front of it that ends below the cube's top. By the old rule
+most of the cube's face asked above that shadow and kept the bounce (not
+measured: the test is newer than the rule); now it gets none. The slab case
+of stage 6 pays for it: its cube gets three quarters of the open cube's
+bounce (74 and 75 % in two runs), not 99 %. The sun is 9 degrees up in that
+test, and the shadows of the test's other cubes cross one of the four
+lowered places; the frame's veranda (sun at 28 degrees) did not move.
+
+In the frame the change is small, because the diagnosis was wrong for this
+view: the sun rakes past the house's corner, and most of the ground in front
+of the part of the gable that the camera sees is sunlit. The bounce belongs
+there. What is too much on the gable is the sky's fill light (0.013, 0.012
+against the look-dev's world light of 0.007, 0.006 in the table above).
+
+| Region | Stage 6 | Stage 6, stops | Stage 7 | Stage 7, stops |
+|---|---|---|---|---|
+| Window pane | 0.49, 0.33, 0.32 | -1.44 | 0.67, 0.66, 0.72 | -0.59 |
+| Gable in the eaves' shade | 1.74, 1.90, 1.71 | +0.88 | 1.63, 1.84, 1.68 | +0.82 |
+| Tank | 1.69, 1.40, 1.41 | +0.54 | 1.63, 1.37, 1.39 | +0.51 |
+| Near tree's crown | 1.05, 0.90, 0.92 | -0.11 | 0.90, 0.85, 0.90 | -0.21 |
+| Sky, low left (the lean-to's eave crosses it) | 0.95, 1.06, 1.15 | +0.05 | 0.91, 1.04, 1.15 | +0.02 |
+
+The other regions moved by 0.02 stops or less. The near tree's crown went
+the wrong way: the bounce's places beyond a crown's rim used to be asked
+above the crown and are asked over the ground now, where the crown's own
+shadow lies, so its underside gets about an eighth less of the red light
+from below. That is what a tree does, but the crown was already darker than
+the look-dev's and is now outside 0.15 stops: thirteen of the 26 regions of
+stage 6 are within it, one fewer. The window pane is a 27th region of
+`game_compare.py` from this stage on.
+
 ## Capturing a frame
 
 ```bash
@@ -535,18 +644,24 @@ python3 tools/blender/homestead/game_compare.py build/bin/hero.png --map differe
   there that the engine's sky has not: see
   [Light under roofs](#light-under-roofs). A scene light that stood in for
   it would need shadows of its own to stop at the eave.
-- The gable under the eaves is 0.88 stops too bright. Two causes. The
-  ground's bounce asks about the sun 1.5 m above the surface point, and for a
-  point 4 m up a wall that is above the house's own shadow: the gable gets
-  the full bounce of ground that lies in that shadow (the look-dev's gable
-  has two thirds of the engine's bounce). The same holds for the shaded side
-  of any building; asking 1.5 m above the ground would need the ground's
-  height, which the top-down depth map holds but its sampler only compares.
-  And the sky's light on the gable is nearly twice the look-dev's world
-  light there: its HDRI is darker away from the sun than the engine's sky.
-- The window panes are dark: the one measured has 0.3 to 0.5 of the
-  look-dev's light, where its glass shows the bright yard and sky. The
-  glass and the room behind it have not been looked at yet.
+- The gable under the eaves is 0.82 stops too bright, and the tank 0.51.
+  The sky's light on the gable is nearly twice the look-dev's world light
+  there: its HDRI is darker away from the sun than the engine's sky. The
+  bounce on it was one and a half times the look-dev's at stage 6 (0.015,
+  0.004 against 0.010, 0.003), and stage 7 took a tenth off it; why it is
+  still more is not known.
+- The window panes have two thirds of the look-dev's light. A pane mirrors
+  the engine's sky model, dimmed by the scene's ambient intensity, and one
+  colour for the ground; the look-dev's mirrors the scene, which in that
+  direction is two to three times as bright. That needs a reflection probe
+  or screen-space reflections on transparent surfaces. The room behind the
+  glass has not been looked at.
+- The ground's bounce asks at four places 2.5 m from a surface whatever its
+  height. For a wall that is the ground that lights it; for a tree's crown
+  5 m up it is the ground right under the crown, in its own shadow, where a
+  crown is lit from a much wider circle. The near tree's crown is 0.21 stops
+  under the look-dev's (0.11 at stage 6). And a shadow less than 1.5 m deep
+  at those places (a low wall, a high sun) is still not seen.
 - Sunlit plaster shows 0.84 of the look-dev's light, evenly in all three
   channels (0.82 before the bounce reached the foot of the wall), where
   timber, the deck and the dish are within a tenth of theirs. Not looked
@@ -586,15 +701,18 @@ python3 tools/blender/homestead/game_compare.py build/bin/hero.png --map differe
   not in the engine's frame.
 - The contact shadows are dithered: at the fringe of a tuft's shadow the
   dither shows as stipple until temporal anti-aliasing has settled.
-- The engine changes of stages 4 to 6 have run on the software rasteriser
+- The engine changes of stages 4 to 7 have run on the software rasteriser
   only. Their cost on a graphics card is not measured (the occlusion change
   makes the screen-space pass evaluate the lighting for more pixels; a wall
   under a roof takes about 20 depth lookups for its sky light instead of 9,
-  and up to 8 more depth and 4 more shadow lookups for the bounce), and
-  with ray tracing on, which this rasteriser cannot run, their shaders have
-  been compiled but not seen.
-- Only the hero camera has been compared; the other four look-dev cameras, the
-  room and the glass have not.
+  and up to 8 more depth and 4 more shadow lookups for the bounce; since
+  stage 7 a lit pixel in the open, within the sky visibility's range, takes
+  4 more depth lookups for the bounce, and up to 4 more shadow lookups
+  where the ground lies lower and in shade), and with ray tracing on, which
+  this rasteriser cannot run, their shaders have been compiled but not
+  seen.
+- Only the hero camera has been compared; the other four look-dev cameras
+  and the room have not.
 - Foliage layers do not sway: the tufts by the house stand still while the
   veld moves.
 - The texture sizes are not budgeted: 26 textures of 4096 px, 188 MB of

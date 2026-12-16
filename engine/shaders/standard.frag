@@ -60,11 +60,33 @@ void main()
     // Decals (bullet holes, puddles, cracks): params[3].w = the layers not received.
     veApplyDecals(s, Ng, dPdx, dPdy, ~floatBitsToUint(m.params[3].w));
 
+    // Glass (params[12].x, blended materials): alpha is how opaque the sheet's
+    // body is. It thins the diffuse light and what shows through; the
+    // reflection stays whole. Written for the blend src*a + dst*(1-a):
+    // a = everything the sheet keeps from the background, colour = light / a.
+    float alpha = base.a;
+    if (m.params[12].x > 0.5) {
+        vec3 V = normalize(frame.cameraPosition.xyz - inWorldPos);
+        float f0 = mix(0.04, max(s.albedo.r, max(s.albedo.g, s.albedo.b)), s.metallic);
+        float fresnel = f0 + (1.0 - f0) * pow(1.0 - clamp(dot(s.normal, V), 0.0, 1.0), 5.0);
+        // The sheet's far face reflects too, seen through the body twice.
+        float through = (1.0 - base.a) * (1.0 - base.a);
+        float faces = 1.0 + through * (1.0 - fresnel) / (1.0 + fresnel);
+        // (Never 0, which the divisions below could not take: a clear sheet of
+        // black metal seen straight on mirrors nothing.)
+        alpha = max(1.0 - (1.0 - base.a) * (1.0 - min(fresnel * faces, 1.0)), 1e-3);
+        veDiffuseWeight = base.a / alpha;
+        veSpecularWeight = faces / alpha;
+        s.emissive /= alpha;
+    }
+
     // Translucency (params[11], textures[15]): after the decals, which change the albedo.
     vec3 transmittance = veStandardTranslucency(m, uv, s);
     vec3 color = veEvaluateLighting(s);
-    if (transmittance != vec3(0.0)) color += veTranslucentLighting(s, transmittance);
+    if (transmittance != vec3(0.0)) color += veTranslucentLighting(s, transmittance) * veDiffuseWeight;
+    // (The sun's glint in clear glass, divided by a small alpha, would leave the 16-bit float range.)
+    if (alpha != base.a) color = min(color, vec3(60000.0));
 
-    outColor = vec4(color, base.a);
+    outColor = vec4(color, alpha);
     outGBuffer = veGBuffer(s.normal, s.roughness);
 }

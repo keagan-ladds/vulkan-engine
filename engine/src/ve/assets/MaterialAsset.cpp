@@ -37,7 +37,8 @@ void MaterialAsset::apply(StandardMaterial& mat, AssetManager& assets) const
         .setUvScale(uvScale)
         .setVertexColorWeight(vertexColorWeight)
         .setDecalLayers(receiveDecals ? kDecalLayerAll : 0u)
-        .setTranslucency(translucency, translucencyColor);
+        .setTranslucency(translucency, translucencyColor)
+        .setGlass(glass && mode == StandardMaterial::Mode::Transparent);
 
     // (Colour / data / normal is each image's own TextureSettings.)
     auto load = [&](const std::string& path) -> std::shared_ptr<Texture> {
@@ -113,6 +114,8 @@ void registerAssetTypes(TypeRegistry& r)
         t.field("translucency", &MaterialAsset::translucency).range(0.0f, 1.0f).speed(0.01f)
             .tooltip("light through thin surfaces (leaves): the front reflects albedo x (1 - t), the back lets albedo x colour x t through");
         t.field("translucencyColor", &MaterialAsset::translucencyColor).color().tooltip("tint of the light passing through (linear)");
+        t.field("glass", &MaterialAsset::glass)
+            .tooltip("Transparent mode: alpha is how opaque the sheet's body is (tint, dust); its reflection keeps full strength, so a clear pane shows by what mirrors in it");
         const char* images = ".png .jpg .jpeg .tga";
         t.field("albedo", &MaterialAsset::albedo).assets(images).tooltip("sRGB colour, A = opacity");
         t.field("normal", &MaterialAsset::normal).assets(images).tooltip("tangent-space normal map (linear)");

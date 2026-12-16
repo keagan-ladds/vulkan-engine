@@ -5,7 +5,7 @@
 //   frame.*            per-frame globals (camera, time, ambient, globalParams...)
 //   lights.*           directional + point lights, shadow view matrices
 //   materials[]        all material parameter blocks
-//   veDirShadowMap     directional cascades (sampler2DArrayShadow)
+//   veDirShadowMap     directional cascades (sampler2DArrayShadow); veDirShadowDepth: the same as plain depths
 //   vePointShadowMap   point light cubes (samplerCubeArrayShadow)
 //   veTextures[]       bindless textures (+ veTextures3D[] / veTexturesCube[] aliases)
 //   decals.*           this frame's decals + their clusters (functions: ve_decals.glsl)
@@ -98,7 +98,7 @@ layout(set = 0, binding = 1, std430) readonly buffer VeLightBuffer {
 } lights;
 
 struct VeMaterial {
-    vec4 params[12];
+    vec4 params[16];
     uint textures[16];
 };
 
@@ -128,6 +128,10 @@ layout(set = 0, binding = 14, std430) readonly buffer VeDecalBuffer {
 
 layout(set = 0, binding = 3) uniform sampler2DArrayShadow veDirShadowMap;
 layout(set = 0, binding = 4) uniform samplerCubeArrayShadow vePointShadowMap;
+// veDirShadowMap's layers as plain depths (nearest texel, no comparison): for
+// what needs the depth itself, like the height of the ground in the top-down
+// layer (veTopHeight in ve_lighting.glsl).
+layout(set = 0, binding = 17) uniform sampler2DArray veDirShadowDepth;
 
 // Bindless textures. The same descriptor array is visible through several
 // sampler types; use the one that matches the texture you stored.

@@ -131,7 +131,7 @@ SAMPLES_AO = 48
 AO_DISTANCE_M = 0.9
 AO_SCALE = 0.5                # the occlusion is baked at this fraction of the atlas's size: it has no fine detail
 CONTEXT_REACH_M = 0.3         # further than any Ambient Occlusion node of the materials reaches (walls.py: 0.18 m)
-GLASS_OPACITY = 0.18          # clean glass; the look-dev's dirt on it adds to this
+GLASS_OPACITY = 0.0           # clean glass: the engine's glass shows by what mirrors in it; the look-dev's dirt adds to this
 
 JPEG_QUALITY = {"albedo": 90, "normal": 92, "orm": 88}
 
@@ -1064,6 +1064,8 @@ def write_material(name, mode, files):
             "occlusion": rel["orm"], "roughness": 1.0, "metallic": 1.0, "normalStrength": 1.0}
     if mode == "Cutout":
         data.update(alphaCutoff=0.4, translucency=0.35, translucencyColor=[1.0, 0.95, 0.85])
+    if mode == "Transparent":
+        data.update(glass=True)                              # alpha thins the pane's body; it still mirrors the sky
     os.makedirs(MATERIAL_DIR, exist_ok=True)
     with open(os.path.join(MATERIAL_DIR, name + ".material"), "w") as f:
         json.dump(data, f, indent=2)

@@ -206,6 +206,13 @@ vec3 veFresnelSchlick(float cosTheta, vec3 F0)
     return F0 + (1.0 - F0) * pow(1.0 - cosTheta, 5.0);
 }
 
+// How much of a surface's diffuse light and of its specular light veBRDF and
+// veAmbient return (1 = all of it). A shader that composites the two halves
+// differently sets them before it calls veEvaluateLighting: glass, whose
+// transparency thins its body but not its reflection (standard.frag).
+float veDiffuseWeight = 1.0;
+float veSpecularWeight = 1.0;
+
 // Radiance reflected towards V from a light arriving from direction L.
 vec3 veBRDF(VeSurface s, vec3 V, vec3 L, vec3 radiance)
 {
@@ -223,7 +230,7 @@ vec3 veBRDF(VeSurface s, vec3 V, vec3 L, vec3 radiance)
     float G = veGeometrySmith(NdotV, NdotL, rough);
     vec3 specular = D * G * F / (4.0 * NdotV * NdotL + 1e-4);
     vec3 kd = (1.0 - F) * (1.0 - s.metallic);
-    return (kd * s.albedo / VE_PI + specular) * radiance * NdotL;
+    return (kd * s.albedo * (veDiffuseWeight / VE_PI) + specular * veSpecularWeight) * radiance * NdotL;
 }
 
 // Smooth inverse-square falloff that reaches exactly zero at `range`.
@@ -241,6 +248,20 @@ float veSkyTap(mat4 view, float layer, vec3 p)
 {
     vec4 sp = view * vec4(p, 1.0);
     return textureGrad(veDirShadowMap, vec4(sp.xy * 0.5 + 0.5, layer, sp.z), vec2(0.0), vec2(0.0));
+}
+
+// The height (world y) of the highest thing in `p`'s column, from the
+// top-down depth map (`view` and `layer` as veSkyVisibility has them): the
+// ground in the open, a roof or a crown where there is one. `otherwise` where
+// the map holds nothing or does not reach (within half a metre of its edge).
+float veTopHeight(mat4 view, float layer, vec3 p, float otherwise)
+{
+    vec2 centre = abs(p.xz - frame.cameraPosition.xz);
+    if (frame.skyVisibility.x <= 0.0 || max(centre.x, centre.y) > frame.skyVisibility.y - 0.5) return otherwise;
+    vec4 sp = view * vec4(p, 1.0);
+    float depth = textureLod(veDirShadowDepth, vec3(sp.xy * 0.5 + 0.5, layer), 0.0).r;
+    // The map looks straight down, so its depth falls evenly with height: by view[1][2] a metre.
+    return depth < 0.9999 ? p.y + (depth - sp.z) / view[1][2] : otherwise;
 }
 
 // The sun's visibility at `p`, a point in the air that
@@ -268,7 +289,10 @@ float veBounceSun(vec3 p)
 // Bounce comes from an area of ground, not one point, so this averages four
 // shadow lookups on a 1.5 m ring centred 2.5 m out along the normal's
 // horizontal part (so a face turned away from the sun isn't "shadowed" by its
-// own object), 1.5 m above the surface point:
+// own object), 1.5 m above the surface point, or above the ground there if
+// that lies lower (veTopHeight): the gable of a house is above the house's
+// own shadow, and 1.5 m over a point up there the sun always shines, while
+// the ground that would light it lies in that shadow.
 // - The height keeps small props out of it: with the sun above the horizon a
 //   crate or rock shorter than ~1.5 m can't shadow a point above its top, so
 //   it no longer prints a crisp, cube-shaped patch of missing bounce (sky
@@ -321,7 +345,14 @@ float veGroundBounceVisibility(VeSurface s, float covered)
         vec3 level = s.position + s.normal * 0.12 + vec3(o.x, 0.1, o.y);
         float under = covered > 0.0 ? covered * (1.0 - veSkyTap(view, layer, level)) : 0.0;
         bool tall = under > 0.0 && veSkyTap(view, layer, high) < 0.5;
-        float v = under < 1.0 || tall ? veBounceSun(high) : 0.0;
+        // In the open: 1.5 m over the ground, where that is below the surface point.
+        vec3 open = high;
+        if (!tall) open.y = min(high.y, veTopHeight(view, layer, high, s.position.y) + 1.5);
+        float v = under < 1.0 || tall ? veBounceSun(open) : 0.0;
+        // (Lowered, the place may be in the shadow of something thin overhead, a
+        // roof's edge or a branch, that leaves the ground under it in the sun: a
+        // second place 0.8 m over the ground, still above the grass, decides then.)
+        if (open.y < high.y - 0.25 && under < 1.0 && v < 1.0) v = max(v, veBounceSun(open - vec3(0.0, 0.7, 0.0)));
         if (under > 0.0) {
             float low = tall ? v : veBounceSun(level - vec3(0.0, 1.2, 0.0));
             v = mix(v, max(low, veBounceSun(level)), under);
@@ -444,8 +475,15 @@ float veAmbientProbe(vec3 P, vec3 N, out vec3 light)
 // That is about 20 taps instead of 9 for such a wall; floors, open walls and
 // everything else keep the cone.
 // 1 where there is no map (off, or beyond its range).
-float veSkyVisibility(vec3 P, vec3 N)
+//
+// `mirrored` returns the same for what a mirror at the point shows along R (a
+// unit vector away from the surface): on such a wall, whether R passes under
+// the roof's edge (1) or meets the roof (0), which is what a window pane under
+// a veranda needs to show the bright horizon and not a dimmed average of the
+// sky; everywhere else the value returned.
+float veSkyVisibility(vec3 P, vec3 N, vec3 R, out float mirrored)
 {
+    mirrored = 1.0;
     if (frame.skyVisibility.x <= 0.0) return 1.0;
     float radius = frame.skyVisibility.w;
     vec3 base = P + N * 0.12;
@@ -476,6 +514,7 @@ float veSkyVisibility(vec3 P, vec3 N)
         open += veSkyTap(view, layer, origin + vec3(o.x, r * cone, o.y));
     }
     float visible = open / 10.0;
+    mirrored = visible;
     float covered = (1.0 - up) * wall;
     if (covered > 0.0) {
         vec3 ahead = vec3(N.x, 0.0, N.z) / level;
@@ -513,9 +552,20 @@ float veSkyVisibility(vec3 P, vec3 N)
         if (height < 0.0) height = below * 1.3;
         if (dist < 0.0) dist = inside * 1.5;
         float strip = height * inversesqrt(height * height + dist * dist);
+        // R has risen this much by the time it is out at the edge.
+        float rise = R.y * dist / max(dot(R, ahead), 1e-3);
+        mirrored = mix(visible, 1.0 - smoothstep(0.75 * height, 1.25 * height, rise), covered);
         visible = mix(visible, max(strip, visible * min(height * 2.0, 1.0)), covered);
     }
-    return mix(1.0, visible, smoothstep(0.0, 4.0, edge));
+    float known = smoothstep(0.0, 4.0, edge);
+    mirrored = mix(1.0, mirrored, known);
+    return mix(1.0, visible, known);
+}
+
+float veSkyVisibility(vec3 P, vec3 N)
+{
+    float mirrored;
+    return veSkyVisibility(P, N, N, mirrored);
 }
 
 vec3 veAmbient(VeSurface s, vec3 V)
@@ -524,8 +574,16 @@ vec3 veAmbient(VeSurface s, vec3 V)
     vec3 ground = veAmbientGround(s);
     vec3 probe;
     float inside = veAmbientProbe(s.position, N, probe);
-    // Outdoors, what is overhead takes the sky's light away (the ground's bounce stays).
-    float sky = inside < 1.0 ? mix(1.0, veSkyVisibility(s.position, N), frame.skyVisibility.x) : 1.0;
+    // Outdoors, what is overhead takes the sky's light away (the ground's
+    // bounce stays): from the surface as a whole, and from what mirrors in
+    // it, which a smooth surface sees along R alone and a rough one as widely
+    // as it sees the sky.
+    vec3 R = reflect(-V, N);
+    float sky = 1.0, skyMirrored = 1.0;
+    if (inside < 1.0) {
+        sky = mix(1.0, veSkyVisibility(s.position, N, R, skyMirrored), frame.skyVisibility.x);
+        skyMirrored = mix(mix(1.0, skyMirrored, frame.skyVisibility.x), sky, s.roughness);
+    }
     vec3 hemi = mix(ground, veSkyEnvironment(N, 1.0) * sky, N.y * 0.5 + 0.5);
     // A little more from above than from below, so shapes still read.
     hemi = mix(hemi, probe * (0.85 + 0.15 * N.y), inside);
@@ -537,15 +595,15 @@ vec3 veAmbient(VeSurface s, vec3 V)
     vec4 r = s.roughness * c0 + c1;
     float a004 = min(r.x * r.x, exp2(-9.28 * NdotV)) * r.x + r.y;
     vec2 AB = vec2(-1.04, 1.04) * a004 + r.zw;
-    vec3 R = reflect(-V, N);
     // The reflection sees the sky above the horizon and the ground below it;
-    // a rough surface's wide lobe sees some of both near the horizon.
-    float blur = mix(0.03, 1.0, s.roughness);
-    vec3 envSpec = mix(ground, veSkyEnvironment(R, s.roughness) * sky, smoothstep(-blur, blur, R.y));
+    // a rough surface's wide lobe sees some of both near the horizon, a
+    // smooth one's narrow lobe (about roughness squared across) a sharp line.
+    float blur = clamp(2.0 * s.roughness * s.roughness, 0.02, 1.0);
+    vec3 envSpec = mix(ground, veSkyEnvironment(R, s.roughness) * skyMirrored, smoothstep(-blur, blur, R.y));
     envSpec = mix(envSpec, probe, inside);
     vec3 diffuse = hemi * s.albedo * (1.0 - s.metallic);
     vec3 specular = envSpec * (F0 * AB.x + AB.y);
-    return (diffuse + specular) * s.ao;
+    return (diffuse * veDiffuseWeight + specular * veSpecularWeight) * s.ao;
 }
 
 // The point lights that can reach a point (its light cluster), for shaders

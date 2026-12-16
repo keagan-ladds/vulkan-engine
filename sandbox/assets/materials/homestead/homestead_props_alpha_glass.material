@@ -7,5 +7,6 @@
   "occlusion": "models/homestead/tex/props_alpha_orm.jpg",
   "roughness": 1.0,
   "metallic": 1.0,
-  "normalStrength": 1.0
+  "normalStrength": 1.0,
+  "glass": true
 }

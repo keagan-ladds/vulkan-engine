@@ -10,7 +10,7 @@
 //            from when the shader is created (RendererSettings::asyncPipelines):
 //            pipeline() is null until then, and draws using it are skipped.
 //
-// Material = a Shader + its parameters (12 vec4s + 16 texture indices) that
+// Material = a Shader + its parameters (16 vec4s + 16 texture indices) that
 //            live in the global MaterialBuffer (set 0, binding 2). A shader
 //            reads its material with `veMaterial()` (see ve.glsl).
 //
@@ -132,7 +132,7 @@ private:
     std::array<bool, static_cast<size_t>(PassKind::Count)> m_failed{}; ///< (not retried until invalidate())
 };
 
-/// A Shader plus its parameters (12 vec4s + 16 texture indices) in the
+/// A Shader plus its parameters (16 vec4s + 16 texture indices) in the
 /// global material buffer; shaders read it with veMaterial(). Shared by
 /// every renderer that uses it.
 class Material {
@@ -208,6 +208,8 @@ private:
 ///               w = decal layers it does NOT receive (uint bits; 0 = receives every decal)
 ///   params[11] = translucency: rgb = colour of the light passing through
 ///               (times the albedo), w = amount 0..1 (0 = off)
+///   params[12] = x: glass (1 = alpha thins the body, not the reflection: setGlass);
+///               yzw and params 13-15: kept for the standard material, 0
 ///   textures  = 0 albedo, 1 normal, 2 metallic-roughness (glTF: G=rough, B=metal),
 ///               3 emissive, 4 occlusion (R), 15 translucency map (R)
 /// Custom shaders may use params 4-10 and textures 5-14 for their own inputs.
@@ -252,6 +254,23 @@ public:
     /// Ambient-occlusion texture (R), slot 4.
     StandardMaterial& setOcclusionTexture(std::shared_ptr<Texture> t) { setTexture(4, std::move(t)); return *this; }
 
+    /// Glass and other clear sheets (window panes, bottles, a lamp's chimney;
+    /// Mode::Transparent only). Off, alpha fades the whole surface: a pane with
+    /// alpha 0.1 also keeps a tenth of its reflections, which is how a ghost
+    /// or a fading object should look, and why such a pane looks like a hole.
+    /// On, alpha (the base colour's times the albedo texture's) is how opaque
+    /// the sheet's body is (its tint, the dust on it): it thins the diffuse
+    /// colour and what shows through, while the sky, the sun and the lamps
+    /// mirror in it at full strength, more so at a grazing angle. A perfectly
+    /// clear pane (alpha 0) is then seen by its reflection alone. The
+    /// reflection counts both faces of a thin sheet, so model a pane as one
+    /// face or as a thin closed box, not as two faces drawn double sided.
+    /// Emission is not thinned either. Costs nothing where it is off.
+    StandardMaterial& setGlass(bool on);
+    /// Whether setGlass is on (params[12].x).
+    bool glass() const { return vector(kGlassParam).x > 0.5f; }
+
+    static constexpr uint32_t kGlassParam = 12;          ///< params slot of the glass switch (see setGlass)
     static constexpr uint32_t kTranslucencyParam = 11;   ///< params slot of the translucency (see setTranslucency)
     static constexpr uint32_t kTranslucencyTexture = 15; ///< texture slot of the translucency map
 

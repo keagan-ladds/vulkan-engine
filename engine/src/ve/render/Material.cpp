@@ -165,6 +165,7 @@ StandardMaterial::StandardMaterial(Renderer& renderer, Mode mode)
     setVector(2, glm::vec4(0.0f));
     setVector(3, glm::vec4(1.0f, 1.0f, 1.0f, 0.0f));
     setVector(kTranslucencyParam, glm::vec4(1.0f, 1.0f, 1.0f, 0.0f));
+    for (uint32_t slot = kGlassParam; slot < kMaterialParamCount; ++slot) setVector(slot, glm::vec4(0.0f));
 }
 
 // Stored inverted (the layers *not* received), so the all-zero parameters of a
@@ -234,6 +235,14 @@ StandardMaterial& StandardMaterial::setVertexColorWeight(float w)
     glm::vec4 v = vector(3);
     v.z = w;
     setVector(3, v);
+    return *this;
+}
+
+StandardMaterial& StandardMaterial::setGlass(bool on)
+{
+    glm::vec4 v = vector(kGlassParam);
+    v.x = on ? 1.0f : 0.0f;
+    setVector(kGlassParam, v);
     return *this;
 }
 

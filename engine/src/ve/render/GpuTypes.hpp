@@ -140,17 +140,17 @@ struct DecalBuffer {
 };
 static_assert(offsetof(DecalBuffer, decals) % 16 == 0);
 
-/// set 0, binding 2 (storage buffer, array). 256 bytes per material.
+/// set 0, binding 2 (storage buffer, array). 320 bytes per material.
 /// The meaning of params/textures is defined by each shader; see
 /// StandardMaterial for the built-in layout.
-constexpr uint32_t kMaterialParamCount = 12;   ///< vec4 parameters per material
+constexpr uint32_t kMaterialParamCount = 16;   ///< vec4 parameters per material
 constexpr uint32_t kMaterialTextureCount = 16; ///< bindless texture slots per material
 /// One material's GPU data (veMaterial() in shaders).
 struct GpuMaterial {
     glm::vec4 params[kMaterialParamCount];  ///< Shader-defined vec4 parameters (Material::setVector).
     uint32_t textures[kMaterialTextureCount];  ///< Bindless texture indices (Material::setTexture).
 };
-static_assert(sizeof(GpuMaterial) == 256);
+static_assert(sizeof(GpuMaterial) == 320);
 
 /// Size of the push-constant range of the shared pipeline layout: the minimum
 /// every Vulkan device guarantees (maxPushConstantsSize >= 128).

@@ -296,6 +296,16 @@ nothing on materials without it; on those with it, the lights behind the
 surface (which the front skips) are shadow-tested once each. Savanna:
 `SAVANNA_LEAFTEST=1` (a plain and a translucent card with a lamp behind them).
 
+**Glass (window panes, bottles, a lamp's chimney):** `"mode": "Transparent"`
+with `"glass": true` (`StandardMaterial::setGlass`). Alpha is then how opaque
+the sheet's body is (0 = perfectly clear; dust and tint more), and the pane
+mirrors the sky, the sun and the lamps at full strength whatever its alpha,
+more so at a grazing angle. Without it a transparent material fades as a
+whole, reflection included: right for a ghost or a fading object, wrong for a
+window, which then reads as a hole. Model a pane as one face or a thin closed
+box (the reflection counts both of the sheet's faces). The autotest's glass
+picture check shows both behaviours side by side.
+
 **Vertex-painted dirt, wear and wetness:** `"fragmentShader":
 "standard_painted.frag"` (engine shader) reads the vertex colour as paint
 masks (R dirt, G wear, B wet; fill the colour attribute with black first;

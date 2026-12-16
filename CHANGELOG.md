@@ -49,6 +49,18 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   point just off it; 0 = in the open or not known, which is how it behaved
   before). A custom shader that calls it itself passes that;
   `veAmbientGround(s)`, which most use, is unchanged.
+- **A material has 16 `vec4` parameters, where it had 12: `GpuMaterial` is
+  320 bytes (was 256).** `kMaterialParamCount` is 16 and `VeMaterial::params`
+  in `ve.glsl` has 16 entries. The standard layout keeps params 12 to 15 for
+  itself (12.x is the glass switch, see Added); a custom shader's own inputs
+  stay in slots 4 to 10. Shaders that include `ve.glsl`, material files and
+  code that goes through `Material` need no change. What must follow is
+  anything that repeats the struct or its size by hand: a shader with its
+  own declaration of the material buffer, a tool that reads the buffer back.
+- **Set 0 has one more binding, 17: `veDirShadowDepth`** (see Added). The
+  renderer makes the layout and `ve.glsl` declares the binding, so only a
+  shader that declared something of its own at set 0, binding 17 has to
+  move it.
 
 ### Changed
 - **`VeSurface` (ve_lighting.glsl) has a new member, `microShadow`.** Shaders
@@ -153,6 +165,39 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **Glass: `StandardMaterial::setGlass(true)`, `"glass": true` in a material
+  file.** A transparent surface is blended by its alpha, reflections and
+  all: a clear pane of alpha 0.1 kept a tenth of the sky it mirrors and
+  looked like a hole in the wall, and a pane given enough alpha to show its
+  reflection hid the room. That stays the rule for Transparent materials,
+  because a fading object, a ghost or a decal should fade whole. With the
+  glass switch on (Transparent mode only) alpha is how opaque the body of
+  the sheet is, its tint and the dirt on it: it weighs the diffuse colour
+  alone. The reflection of the sky, the sun and the lamps is added whole,
+  by the angle (4 % seen straight on for clear glass, all of it at a
+  grazing angle) and for both faces of a thin sheet, and what shows through
+  is dimmed by what was mirrored. A perfectly clear pane (alpha 0) is seen
+  by its reflection alone. Model a pane as one face or a thin closed box,
+  not as two faces drawn double sided. `standard.frag` sets two new globals
+  of `ve_lighting.glsl` for it, `veDiffuseWeight` and `veSpecularWeight`
+  (both 1 otherwise), which a custom shader with its own blending can set
+  the same way before it calls `veEvaluateLighting`. Costs nothing where the
+  switch is off. Not included: the reflection is the sky model and the
+  ground's colour, as for every surface (no reflection probes, no
+  screen-space reflections on transparent surfaces), so a pane does not
+  show the scene in front of it. `SAVANNA_AUTOTEST` measures a clear pane's
+  reflection against the same pane made opaque, fading and as glass.
+- **`veSkyVisibility(P, N, R, mirrored)`** (`ve_lighting.glsl`): the sky
+  visibility with a second answer for the mirrored direction `R`, which
+  under a roof can differ a great deal from the wide one (see Fixed).
+  `veSkyVisibility(P, N)` is unchanged.
+- **`veDirShadowDepth` (set 0, binding 17) and `veTopHeight(view, layer, p,
+  otherwise)`.** The directional shadow map's layers bound a second time,
+  as plain depths with a nearest sampler (binding 3 can only compare), and a
+  helper that reads the world height of the highest surface in a column
+  from the top-down layer of the sky visibility: the ground in the open, a
+  roof or a crown where there is one. For custom shaders that need to know
+  where the ground is (the ground's bounce uses it, see Fixed).
 - **Blender's display transform in the engine: a view LUT.**
   `vfx::ColorGradingSettings::viewLut` with `Tonemapper::ViewLut` reads the
   display colour of a scene-linear colour from a table instead of computing a
@@ -334,7 +379,9 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
 - **Tools: the homestead as game assets, in progress**
   (docs/16-homestead-in-engine.md): `tools/blender/homestead/game_export.py`
   bakes the look-dev house part by part into models with three levels of
-  detail, texture atlases and collision meshes; `game_trees.py` turns its
+  detail, texture atlases and collision meshes (window glass as a glass
+  material whose alpha is the dirt on the pane, 0 where it is clean);
+  `game_trees.py` turns its
   thorn trees into models (bark tubes, a card per leaf spray);
   `game_cover.py` its scanned grass tufts, weeds, twigs and stones, and
   records where the look-dev scattered them; `game_ground.py` makes the
@@ -345,8 +392,8 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   transform as a view LUT, so the scene shows colours as the look-dev's
   render does; `game_compare.py` undoes that table on a sandbox frame and
   on the look-dev's and prints how they compare as light, region by region
-  (14 of 26 regions of the hero frame are within 0.15 stops now, 3 were
-  before the stage that added it); `light_split.py` renders the look-dev's
+  (13 of 27 regions of the hero frame are within 0.15 stops now, 3 of 26
+  were before the stage that added it); `light_split.py` renders the look-dev's
   frame lit by its sun lamp alone and by its world alone, to see what a
   shaded region has from each; `game_scene.py --out FILE` writes the scene
   elsewhere, with `--set` to try a value without touching the committed
@@ -880,6 +927,45 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   `TerrainBiome`, `TerrainMaterial`.
 
 ### Fixed
+- **A reflection under a roof is no longer dimmed when it leaves under the
+  roof's edge.** The sky's reflection took the surface's sky visibility,
+  which says how much of the whole sky a point sees: next to none for a
+  window under a veranda. But a mirror shows one direction, and seen from
+  the yard that direction leaves below the roof's edge. `veSkyVisibility`
+  now follows the mirrored direction to the edge (see Added) and
+  `veAmbient` uses that answer for smooth surfaces, the wide one for rough
+  ones, blended by roughness. What changes in a scene: glass, polished
+  metal and wet surfaces under open roofs mirror the sky beyond the eave;
+  rough walls there are as before. Cost: none in lookups. `SAVANNA_AUTOTEST`
+  puts its glass pane under a roof for it.
+- **The horizon in a smooth surface's reflection is a line, not a wide
+  blur.** Where a reflection turns from the sky to the ground's colour it
+  blended the two over a band of 0.03 + 0.97 x roughness in the sine of the
+  elevation: 7 degrees either way at roughness 0.1, so a window that mirrors
+  the low sky showed half ground. The band is twice the roughness squared
+  now (at least 0.02): narrower below roughness 0.5, the same there, wider
+  above.
+- **The ground's bounce no longer lights a wall above its own building's
+  shadow.** The bounce asked whether the sun shines at four places 1.5 m
+  above a surface point. For a point high on a wall those places are above
+  the shadow that the building lays on the ground in front of it, so the
+  shaded side of anything taller than a hut was lit as if by sunlit ground.
+  In the open each place is now 1.5 m over the ground wherever the ground
+  lies below the surface point (`veTopHeight`, see Added); a place found in
+  shade is asked once more 0.8 m over the ground, so the shadow that a
+  roof's edge or a branch lays across mid-air does not count while the
+  ground under it is lit. What changes in a scene: the upper walls of
+  buildings on their shaded sides, and the crowns of trees over their own
+  shadows, get less of the bounce; the ground and whatever lies level with
+  it are as before. Not covered: shade less than 1.5 m deep at those
+  places (a low wall, a high sun), and the places stay 2.5 m out however
+  high the surface is. Cost: up to 4 more depth-map lookups per lit pixel
+  within the sky visibility's range, and up to 4 more shadow lookups where
+  the ground lies lower and in shade. `SAVANNA_AUTOTEST` adds a cube whose
+  ground lies in a wall's shadow to its bounce check (none of the bounce);
+  the cube under a slab in the same check, with the sun 9 degrees up, now
+  gets three quarters of the open cube's bounce where it got 99 %, because
+  the shadows of the test's other cubes cross one of its four places.
 - **Screen-space occlusion no longer darkens sunlight.**
   `vfx::ScreenSpaceGIPass` multiplied the whole lit pixel by its occlusion
   (`aoStrength`, 0.7), the sun's light included, so every sunlit surface with

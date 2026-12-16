@@ -174,7 +174,7 @@ void Renderer::createGlobalLayout()
     VkDevice dev = m_device.handle();
 
     // set 0: per-frame data shared by every shader (see ve.glsl).
-    VkDescriptorSetLayoutBinding b[17]{};
+    VkDescriptorSetLayoutBinding b[18]{};
     b[0] = {0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_ALL, nullptr};
     b[1] = {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_ALL, nullptr};
     b[2] = {2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_ALL, nullptr};
@@ -192,8 +192,11 @@ void Renderer::createGlobalLayout()
     const bool rt = m_device.features().rayTracing;
     b[15] = {15, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1, VK_SHADER_STAGE_ALL, nullptr};
     b[16] = {16, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_ALL, nullptr};
+    // The directional shadow maps once more, read as plain depths (veDirShadowDepth:
+    // binding 3 only compares). Last in the list, after the two that not every GPU has.
+    b[rt ? 17 : 15] = {17, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_ALL, nullptr};
     VkDescriptorSetLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-    layoutInfo.bindingCount = rt ? 17 : 15;
+    layoutInfo.bindingCount = rt ? 18 : 16;
     layoutInfo.pBindings = b;
     VK_CHECK(vkCreateDescriptorSetLayout(dev, &layoutInfo, nullptr, &m_globalSetLayout));
 
@@ -201,7 +204,7 @@ void Renderer::createGlobalLayout()
     VkDescriptorPoolSize sizes[4] = {
         {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, n},
         {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 13 * n},
-        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2 * n},
+        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 3 * n},
         {VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, n},
     };
     VkDescriptorPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
@@ -308,10 +311,13 @@ void Renderer::createShadowMaps()
 void Renderer::writeShadowDescriptors()
 {
     VkSampler cmp = m_samplers.get(SamplerType::ShadowCompare);
+    VkSampler plain = m_samplers.get(SamplerType::NearestClamp); // (not every GPU filters depth formats)
     for (FrameSlot& s : m_slots) {
         writeDescriptors(m_device.handle(), s.set, 3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, {},
                          {{cmp, m_graph->get(m_dirShadowMap).image.view, VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL},
                           {cmp, m_graph->get(m_pointShadowMap).image.view, VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL}});
+        writeDescriptors(m_device.handle(), s.set, 17, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, {},
+                         {{plain, m_graph->get(m_dirShadowMap).image.view, VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL}});
     }
 }
 

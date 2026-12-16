@@ -115,8 +115,9 @@ public:
     /// Step 86: the light the sunlit ground's bounce (AtmospherePass::groundBounce) adds to cubes in front of the
     /// camera, each from a frame with it against one without. Two cubes with a baked occlusion of 0.5, one in the
     /// open and one under a slab with sunlit ground in front of it: the bounce must reach both alike. Then a cube
-    /// without an occlusion map in a closed shed: the bounce must not reach it (veGroundBounceVisibility). False
-    /// while still at it.
+    /// without an occlusion map in a closed shed, and one in the open whose ground lies in the shadow of a wall
+    /// that the cube itself stands clear of (tried with the sun under 20 degrees up): the bounce must reach
+    /// neither (veGroundBounceVisibility). False while still at it.
     bool groundBounceCoverCheck(const std::function<void(const std::string&)>& log);
     /// Step 86: what vfx::ScreenSpaceGIPass's occlusion takes off a wall hemmed in by a niche, once lit by the fill
     /// light alone and once under a lamp as well (the sun light off): frames with the occlusion against frames
@@ -131,6 +132,13 @@ public:
     /// the sky's light (veSkyVisibility: a point under cover does not look for sky above its roof). False while
     /// still at it.
     bool skyUnderRoofCheck(const std::function<void(const std::string&)>& log);
+    /// Step 86: two black panes in front of the camera that mirror the low sky behind it, lit by the sky alone.
+    /// One is opaque and one clear (alpha 0.1); they change places between the two frames, and the clear one is
+    /// a plain transparent surface in the first and glass (StandardMaterial::setGlass) in the second. Fading, a
+    /// clear pane shows a tenth of what the same pane mirrors when opaque; as glass all of it and its far face's.
+    /// Then the glass under a wide roof against the roof away: the mirrored sky passes below the roof's edge, so
+    /// the reflection must stay (veSkyVisibility's `mirrored`). False while still at it.
+    bool glassReflectionCheck(const std::function<void(const std::string&)>& log);
     std::vector<ve::ObjectRef<>> m_bounceRig; ///< the rig checks of step 86 (bounce by albedo and after): the objects of the one under way, removed when it is done
     std::shared_ptr<void> m_bounceSaved;      ///< the rig checks of step 86: the settings the one under way changed, to put back
     glm::vec3 m_site{0.0f};

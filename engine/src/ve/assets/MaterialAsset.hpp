@@ -34,7 +34,7 @@
 // that static renderers use to or from Transparent needs a level reload.
 //
 // Custom shaders: `fragment` (and optionally `vertex`) replace standard.frag /
-// standard.vert but keep StandardMaterial's layout (params 0-3 and 11,
+// standard.vert but keep StandardMaterial's layout (params 0-3 and 11-15,
 // textures 0-4 and 15), so a copy of standard.frag works as a starting point.
 // Extra inputs for it (each image's TextureSettings decide colour / data / normal):
 //   "textures": [{"slot": 5, "path": "textures/grunge.png"}],   // slots 5-14
@@ -78,6 +78,9 @@ struct MaterialAsset {
     /// StandardMaterial::setTranslucency. 0 = off.
     float translucency = 0.0f;
     glm::vec3 translucencyColor{1.0f}; ///< Linear tint of the light passing through (white = the albedo's colour).
+    /// Transparent mode: glass (StandardMaterial::setGlass). Alpha is then how
+    /// opaque the sheet's body is, and the reflection keeps its full strength.
+    bool glass = false;
 
     /// Asset paths (empty = none). Colour textures load as sRGB, the rest linear.
     std::string albedo;

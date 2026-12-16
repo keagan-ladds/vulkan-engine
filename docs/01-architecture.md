@@ -210,12 +210,14 @@ Every pipeline uses **one global pipeline layout**:
 |---|---|---|
 | set 0, b0 | `FrameGlobals` UBO | view/proj (+inverses, unjittered prev), camera pos, screen size, time, ambient, light counts, 8 user `globalParams` vec4s, builtin texture indices (incl. the sky environment map), camera jitter, up to 16 `AmbientProbe` boxes |
 | set 0, b1 | `LightBuffer` SSBO | directional lights (with cascade matrices/splits), point lights, shadow view matrices, light clusters |
-| set 0, b2 | `MaterialBuffer` SSBO | `MaterialData[]`: 12 × vec4 params + 16 uint texture indices = 256 B each |
+| set 0, b2 | `MaterialBuffer` SSBO | `MaterialData[]`: 16 × vec4 params + 16 uint texture indices = 320 B each |
 | set 0, b3 | `sampler2DArrayShadow` | directional shadow cascades (all lights × cascades as layers) |
 | set 0, b4 | `samplerCubeArrayShadow` | point light shadow cubes |
 | set 0, b5–b9 | instancing SSBOs | instances, visible-instance lists, indirect draw commands, instance groups, cull views (see §5.7) |
 | set 0, b10–b13 | skinning SSBOs | rest vertices, joint weights, this frame's joint matrices, skinned output (see §5.7b) |
 | set 0, b14 | `DecalBuffer` SSBO | this frame's decals (≤ 1024, sorted) and their clusters (see "Decals" below) |
+| set 0, b15–b16 | TLAS, geometry records | hardware ray tracing (only in the layout on GPUs that have it) |
+| set 0, b17 | `sampler2DArray veDirShadowDepth` | b3's image once more, read as plain depths (nearest texel): the ground's height in the top-down layer (`veTopHeight`) |
 | set 1, b0 | `image2D storageImages[]` | bindless storage images (compute) |
 | set 1, b1 | `sampler2D textures[]` (+ `sampler3D`/`samplerCube` aliases) | **bindless textures**, 4096 slots |
 | push constants | 128 bytes, all stages | default draw layout: `mat4 model; uint material; uint viewIndex; uint lightIndex; uint flags; vec4 custom;` Passes may use their own struct |
@@ -226,6 +228,21 @@ moves the transmitted share out of the surface's albedo and
 `veTranslucentLighting` adds the lights behind the surface (the ones
 `veEvaluateLighting` skips, so each light is still shadow-tested once) and
 the hemisphere ambient behind it, through that colour.
+
+**Glass** (`StandardMaterial::setGlass`, `"glass": true` in a material file;
+params[12].x) changes what a blended standard material's alpha means. Off, the
+surface fades as a whole: a pane with alpha 0.1 keeps a tenth of its
+reflection too and reads as a hole. On, alpha is how opaque the sheet's body
+is (tint, dust): `standard.frag` weights the diffuse light by it and leaves
+the specular light whole (`veDiffuseWeight` / `veSpecularWeight`, two globals
+of `ve_lighting.glsl` that `veBRDF` and `veAmbient` apply; 1 for every other
+shader), adds the far face's reflection seen through the body, and raises the
+blend alpha by the Fresnel reflectance so that what shows through loses what
+the pane mirrors: colour = (alpha x diffuse + faces x specular) / a, with
+a = 1 - (1 - alpha)(1 - reflectance), for the pipeline's usual
+`src x a + dst x (1 - a)`. No second pipeline and no extra pass; refraction
+and tinted transmission are not modelled (what shows through is dimmed, not
+coloured).
 
 **Spot lights** are point lights with a cone (`SpotLight : PointLight`):
 `GpuPointLight::spot` holds the direction and cos(outer angle) (w = -2 for a
@@ -1438,7 +1455,15 @@ Optional add-ons built only on public engine APIs:
   asks at two heights below it and takes the better: 1.5 m up and level with
   the surface where the roof is higher than both, level and 1.2 m lower
   where it is not. A closed room so gets none of the bounce and the wall
-  under a veranda all of it, whatever their occlusion maps say. The map
+  under a veranda all of it, whatever their occlusion maps say. In the open
+  the point is 1.5 m over the ground rather than over the surface where the
+  ground lies lower (`veTopHeight` reads its height off the same map through
+  `veDirShadowDepth`): the upper part of a wall is above the shadow its own
+  building lays on the ground in front of it, and 1.5 m over a point up
+  there the sun always shone. Where that lowered point is in shade, a second
+  one 0.8 m over the ground (still above the grass) may overrule it, so the
+  shadow that a roof's edge or a branch lays across mid-air does not count
+  while the ground below is lit. The map
   holds no walls: in a room under 3.6 m across, or level with the low side of
   a sloping ceiling, a point past the wall counts as in the open, so such a
   room wants an `AmbientProbe`. Beyond the map's range, and with the sky
@@ -1470,7 +1495,9 @@ Optional add-ons built only on public engine APIs:
   and `veAmbient` reads the light from above from it (`veSkyEnvironment(dir,
   roughness)`): diffuse along the normal, reflections along the mirror
   direction with the band picked by roughness, blended to the ground colour
-  below the horizon. A metal roof therefore mirrors a bright horizon and a
+  below the horizon (over a band as wide as the lobe: twice roughness squared
+  in the mirror direction's height, so smooth glass shows a line and a rough
+  wall a wash). A metal roof therefore mirrors a bright horizon and a
   darker zenith instead of one flat colour. It holds the sky only (no sun disc:
   the sun is a light; no clouds, nothing below the horizon), in the units of
   the flat ambient colours, which stay as the fallback (no atmosphere pass,
@@ -1512,8 +1539,13 @@ Optional add-ons built only on public engine APIs:
   two the strip of sky between the edge and the horizon as a share of the
   sky a free wall has (`height / sqrt(height^2 + distance^2)`). If no edge
   is found within reach it is taken to lie half as far again as was looked.
-  `veAmbient` scales the sky's diffuse light and reflection by the result
-  (`skyVisibilityStrength`); the ground's bounce has its own test (above),
+  `veAmbient` scales the sky's diffuse light by the result
+  (`skyVisibilityStrength`) and its reflection by a second value the same
+  function returns, `mirrored`: on a wall under a roof, whether the mirror
+  direction passes below the roof's edge (1) or meets the roof (0), blended
+  towards the diffuse value with roughness, so a window pane under a veranda
+  mirrors the horizon at full strength while the plaster next to it keeps its
+  dimmed sheen. The ground's bounce has its own test (above),
   and inside an `AmbientProbe` the probe decides. Cost: one more directional
   shadow view per frame and 9 comparison taps per lit pixel, about 20 on a
   wall under a roof. It is cover from above, not a full occlusion solution:
