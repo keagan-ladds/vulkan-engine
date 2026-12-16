@@ -147,10 +147,14 @@ class Sheet:
         return np.minimum(np.minimum(u - self.lo + grow, self.hi - u + grow), np.minimum(s - self.s0 + grow, self.s1 - s + grow))
 
 
-def plan_sheets(plane_name):
-    """All sheets of a plane with stacking, nails, curls and dents decided (deterministic)."""
-    plane = L.roof_planes()[plane_name]
-    cols = L.sheet_columns(plane_name)
+def plan_sheets(plane_name, plane=None, cols=None, purlins=None, special=None):
+    """All sheets of a plane with stacking, nails, curls and dents decided (deterministic).
+
+    The homestead's planes come from the layout by name. Another building passes its own
+    ``plane`` (a layout.RoofPlane), ``cols`` (layout.columns_for), ``purlins`` (distances of the purlin
+    lines down the slope, m) and ``special`` (as layout.SHEET_SPECIALS, may be empty)."""
+    plane = plane or L.roof_planes()[plane_name]
+    cols = cols or L.sheet_columns(plane_name)
     direction = plane.laid_from[1]
     lay = sorted(cols, key=lambda c: c.lo * direction)
     lay_index = {c.index: i for i, c in enumerate(lay)}
@@ -166,7 +170,7 @@ def plan_sheets(plane_name):
                     st = r.choice((-0.04, 0.04))
                 s1 = s1 + st
             sheets.append(Sheet(plane_name, c.index, row, c.lo, c.hi, s0, s1, state, (lay_index[c.index], k)))
-    special = L.SHEET_SPECIALS.get(plane_name, {})
+    special = L.SHEET_SPECIALS.get(plane_name, {}) if special is None else special
     for ci in special.get("patch_piece_columns", ()):
         c = next(c for c in cols if c.index == ci)
         a, b = special["patch_piece_rows"]
@@ -178,7 +182,7 @@ def plan_sheets(plane_name):
             if other.lo < sh.hi and sh.lo < other.hi and other.s0 < sh.s1 and sh.s0 < other.s1:
                 sh.below.append(other)
     # nails: every second or third crest on each purlin line, only where the sheet is on top
-    purlins = PURLIN_S[plane_name]
+    purlins = PURLIN_S[plane_name] if purlins is None else purlins
     for sh in sheets:
         step = sh.rng.choice((2, 2, 3))
         off = sh.rng.randint(0, step - 1)
@@ -275,8 +279,9 @@ def _sheet_mesh(frame, sh, purlins):
     return pts, faces
 
 
-def _attributes(plane, frame, sh, sheets, U, S, H):
-    """Per-vertex material masks of one sheet (numpy arrays)."""
+def _attributes(plane, frame, sh, sheets, U, S, H, top_cap=False):
+    """Per-vertex material masks of one sheet (numpy arrays). ``top_cap``: another building's plane has
+    a cap or flashing over its top edge (the homestead's planes are known by name)."""
     crest = np.clip(profile(U - sh.lo) / D, 0.0, 1.0)
     rust = 1.0 - _smooth(0.0, sh.rng.uniform(0.1, 0.16), sh.s1 - S)                 # eave / cut end
     rust = np.maximum(rust, 0.55 * (1.0 - _smooth(0.0, 0.05, S - sh.s0)))           # top end
@@ -307,16 +312,16 @@ def _attributes(plane, frame, sh, sheets, U, S, H):
                     length = sh.rng.uniform(0.2, 0.7)
                     along = np.clip(1.0 - (S - o.s1) / length, 0.0, 1.0) * (S > o.s1)
                     streak = np.maximum(streak, (1.0 - _smooth(0.004, 0.012, np.abs(U - vu))) * along * 0.8)
-    if plane.name.startswith("main"):
+    if plane.name.startswith("main") or (not plane.name.endswith("leanto") and top_cap):
         rust = np.maximum(rust, 0.6 * (1.0 - _smooth(0.08, 0.26, S)))                # under the ridge cap
-    else:
+    elif plane.name.endswith("leanto"):
         pts = frame.world(U, S, H)
         dh = np.abs(pts[:, 0] - pts[:, 1] + 1.0) / math.sqrt(2.0)
         rust = np.maximum(rust, 0.6 * (1.0 - _smooth(0.1, 0.24, dh)))                # under the hip cap
         if plane.name == "east_leanto":
             rust = np.maximum(rust, 0.6 * (1.0 - _smooth(0.08, 0.2, S)))             # under the flashing
     rust = np.clip(rust * STATE_RUST_FACTOR[sh.state], 0.0, 1.0)
-    dust = (1.0 - crest) ** 1.5 * (0.95 if plane.name.endswith("leanto") else 0.42)
+    dust = (1.0 - crest) ** 1.5 * (0.95 if plane.pitch_deg < 20.0 else 0.42)        # lies on low pitches
     dust = dust * (0.75 + 0.25 * _smooth(sh.s0, sh.s1, S))                          # gathers down-slope
     return {"crest": crest, "rust": rust, "streak": streak, "dust": dust,
             "srust": np.full_like(U, STATE_SRUST[sh.state])}
@@ -354,9 +359,19 @@ def _punch_holes(bm, sh, frame):
         bmesh.ops.delete(bm, geom=doomed, context="FACES")
 
 
-def build_sheet(B, plane, frame, sh, sheets):
-    """One sheet object: top surface grid, clipped, holed, deformed, solidified, with attributes."""
-    purlins = PURLIN_S[plane.name]
+def build_sheet(B, plane, frame, sh, sheets, purlins=None, deform=None, top_cap=False):
+    """One sheet object: top surface grid, clipped, holed, deformed, solidified, with attributes.
+
+    For another building's plane pass ``purlins`` (as plan_sheets), ``deform(x, y, z) -> dz`` (m, the
+    sag its purlins follow; default none) and ``top_cap`` (see _attributes). ``B`` needs ``coll``,
+    ``objects``, ``nails``, ``sheet_mats`` (by state) and ``underside``: a :class:`_Roof` will do."""
+    homestead = purlins is None
+    purlins = PURLIN_S[plane.name] if homestead else purlins
+    if homestead:
+        region = _region(plane.name)
+        deform = lambda x, y, z: tb.roof_deform_dz(x, y, z, region)  # noqa: E731
+    elif deform is None:
+        deform = lambda x, y, z: 0.0  # noqa: E731
     pts, faces = _sheet_mesh(frame, sh, purlins)
     bm = bmesh.new()
     vs = [bm.verts.new(tuple(p)) for p in pts]
@@ -368,7 +383,7 @@ def build_sheet(B, plane, frame, sh, sheets):
     bm.faces.ensure_lookup_table()
     if bm.faces[len(bm.faces) // 2].normal.dot(n_world) < 0:
         bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
-    if plane.name.endswith("leanto"):
+    if homestead and plane.name.endswith("leanto"):
         co = np.array([tuple(v.co) for v in bm.verts])
         side = co[:, 0] - co[:, 1] + 1.0
         if (plane.name == "front_leanto" and side.min() < 0) or (plane.name == "east_leanto" and side.max() > 0):
@@ -380,16 +395,15 @@ def build_sheet(B, plane, frame, sh, sheets):
         return None
     co = np.array([tuple(v.co) for v in bm.verts])
     U, S, H = frame.to_plane(co)
-    attrs = _attributes(plane, frame, sh, sheets, U, S, H)
-    region = _region(plane.name)
-    dz = np.array([tb.roof_deform_dz(p[0], p[1], p[2], region) for p in co])
+    attrs = _attributes(plane, frame, sh, sheets, U, S, H, top_cap=top_cap)
+    dz = np.array([deform(p[0], p[1], p[2]) for p in co])
     co[:, 2] += dz
     mtx = frame.matrix(sh.lo)
     inv = np.array(mtx.inverted())
     local = co @ inv[:3, :3].T + inv[:3, 3][None, :]
     for v, p in zip(bm.verts, local):
         v.co = Vector(p)
-    name = PREFIX + "sheet_" + sh.name
+    name = getattr(B, "prefix", PREFIX) + "sheet_" + sh.name
     mesh = bpy.data.meshes.new(name)
     bm.to_mesh(mesh)
     bm.free()
@@ -414,7 +428,7 @@ def build_sheet(B, plane, frame, sh, sheets):
     for (nu, ns) in sh.nails:
         h = float(sheet_height(sh, np.array([nu]), np.array([ns]))[0]) + T
         p = frame.world([nu], [ns], [h])[0]
-        p[2] += tb.roof_deform_dz(p[0], p[1], p[2], region)
+        p[2] += deform(p[0], p[1], p[2])
         B.nails.append((Vector(p), frame.n, sh.state))
     return obj
 
@@ -751,7 +765,7 @@ def build_nails(B):
             tilt = r.uniform(0, 6)
             _washer(bm, p, n, 0.0125, tilt)
             tb._disc(bm, p + n * 0.0012, n, 0.0048, 0.0012, 8, dome=0.0016)
-        obj = hs.object_from_bmesh(PREFIX + "nails_" + key, bm, B.coll, smooth_angle_deg=60)
+        obj = hs.object_from_bmesh(getattr(B, "prefix", PREFIX) + "nails_" + key, bm, B.coll, smooth_angle_deg=60)
         obj.data.materials.append(mats[key])
         B.objects.append(obj)
 
@@ -1032,8 +1046,10 @@ def tin_material():
 
 # ------------------------------------------------------------------------------------------- build
 class _Roof:
-    def __init__(self, scene):
-        self.coll = collection(scene)
+    """What build_sheet and the cap / nail builders need: collection, materials, collected nails."""
+
+    def __init__(self, scene, collection_name=None):
+        self.coll = hs.get_collection(collection_name, scene=scene) if collection_name else collection(scene)
         self.objects = []
         self.nails = []
         self.sheet_mats = {s: sheet_material(s) for s in STATE_LOOK}

@@ -453,7 +453,16 @@ class SheetColumn:
 
 def sheet_columns(plane_name: str) -> List[SheetColumn]:
     """Every sheet column of a roof plane, in column order (see roof_planes). Owner: roof."""
-    plane = roof_planes()[plane_name]
+    return columns_for(roof_planes()[plane_name], SHEET_STATES[plane_name], SHEET_SPECIALS[plane_name])
+
+
+def columns_for(plane: RoofPlane, states: Tuple[Tuple[str, ...], ...], special: dict) -> List[SheetColumn]:
+    """The sheet columns of any roof plane (this house's or another building's).
+
+    states   one tuple per row of ``plane.rows``, one state per column (ART_DIRECTION.md 3.9)
+    special  ``single_sheet_columns`` / ``two_piece_columns`` + ``two_piece_split``, as SHEET_SPECIALS
+    """
+    plane_name = plane.name
     n = len(plane.side_laps) + 1
     pos, direction = plane.laid_from
     extents = []
@@ -464,8 +473,6 @@ def sheet_columns(plane_name: str) -> List[SheetColumn]:
             pos += direction * (SHEET_WIDTH - plane.side_laps[i] * CORRUGATION_PITCH)
     if plane.columns_reversed:
         extents.reverse()
-    states = SHEET_STATES[plane_name]
-    special = SHEET_SPECIALS[plane_name]
     out = []
     for i, (lo, hi) in enumerate(extents):
         col = i + 1

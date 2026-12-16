@@ -205,16 +205,22 @@ def grime_amount(p, n) -> float:
     return 0.85 * (1.0 - _smooth(0.7, 1.5, d)) * _smooth(0.8, 0.95, h) * (1.0 - _smooth(1.5, 1.7, h))
 
 
-def timber_attrs(p, n, wx_bias=0.0, polish_fn=None, lane=False, extra=None) -> dict:
-    """Weathering attributes of one timber vertex (world position ``p``, world normal ``n``)."""
-    expo = exposure(p)
+def timber_attrs(p, n, wx_bias=0.0, polish_fn=None, lane=False, extra=None, exposure_fn=None, soot_fn=None,
+                 grime_fn=None) -> dict:
+    """Weathering attributes of one timber vertex (world position ``p``, world normal ``n``).
+
+    ``exposure_fn(p)`` (0 under cover .. 1 in sun and rain), ``soot_fn(p)`` and ``grime_fn(p, n)`` default
+    to the homestead's :func:`exposure`, :func:`soot_amount` and :func:`grime_amount`; another building
+    passes its own."""
+    expo = (exposure_fn or exposure)(p)
     up = max(0.0, n.z)
     north = max(0.0, -n.y)
     west = max(0.0, n.x)
     wx = _clamp(expo * (0.62 + 0.22 * north + 0.25 * up + 0.12 * west) + wx_bias)
     bleach = _clamp(expo * (0.95 * up ** 1.5 + 0.3 * north + 0.2 * west) + 0.5 * max(0.0, wx_bias) * up)
     dust = (1.0 - expo) * _smooth(0.55, 0.92, n.z)
-    out = {"wx": wx, "bleach": bleach, "dust": dust, "soot": soot_amount(p), "grime": grime_amount(p, n)}
+    out = {"wx": wx, "bleach": bleach, "dust": dust, "soot": (soot_fn or soot_amount)(p),
+           "grime": (grime_fn or grime_amount)(p, n)}
     if polish_fn is not None:
         out["polish"] = polish_fn(p, n)
     if lane:
@@ -724,8 +730,13 @@ def dust_fill_material():
 class Builder:
     """Collects the pieces of the structure, their fixings and decals."""
 
-    def __init__(self, scene=None):
-        self.coll = collection(scene)
+    def __init__(self, scene=None, collection_name=None, prefix=None, attrs_fn=None):
+        """``collection_name`` / ``prefix`` (default ``hs_structure`` / ``hs_tb_``) let another building
+        reuse the builder; ``attrs_fn(p, n) -> {name: value}`` gives the default weathering attributes of
+        every member and pole (default :func:`timber_attrs`, which reads the homestead's roof footprint)."""
+        self.coll = hs.get_collection(collection_name, scene=scene) if collection_name else collection(scene)
+        self.prefix = prefix or PREFIX
+        self.attrs_fn = attrs_fn or (lambda p, n: timber_attrs(p, n))
         self.objects = []
         self.timber = timber_material()
         self.timber_east = timber_material("hs_timber_east", shelter=(1.6, 0.78, 0.42), weather=(1.60, 1.20, 0.86),
@@ -765,9 +776,9 @@ class Builder:
             elif cut == "level":
                 cut = (p, Vector((0.0, 0.0, 1.0)))
             apply_cut(verts, rings, at_start, m, cut[0], cut[1])
-        obj = make_object(PREFIX + name, verts, faces, mats, m, [material or self.timber, self.endgrain], self.coll)
+        obj = make_object(self.prefix + name, verts, faces, mats, m, [material or self.timber, self.endgrain], self.coll)
         deform_object(obj, region)
-        write_attrs(obj, attrs or (lambda p, n: timber_attrs(p, n)))
+        write_attrs(obj, attrs or self.attrs_fn)
         self.objects.append(obj)
         return obj
 
@@ -807,10 +818,10 @@ class Builder:
         mats.append(1)
         faces.append(tuple(rings[-1]))
         mats.append(1)
-        obj = make_object(PREFIX + name, verts, faces, mats, m, [material or self.pole_mat, self.endgrain], self.coll,
+        obj = make_object(self.prefix + name, verts, faces, mats, m, [material or self.pole_mat, self.endgrain], self.coll,
                           smooth_deg=60.0, weighted=False)
         deform_object(obj, region)
-        write_attrs(obj, attrs or (lambda p, n: timber_attrs(p, n)))
+        write_attrs(obj, attrs or self.attrs_fn)
         self.objects.append(obj)
         return obj
 
@@ -827,7 +838,7 @@ class Builder:
         yaw = math.radians(yaw_deg)
         tilt = Matrix.Rotation(math.radians(rr.uniform(-4, 4)), 4, "X") @ Matrix.Rotation(math.radians(rr.uniform(-3, 3)), 4, "Y")
         m = Matrix.Translation(Vector(centre)) @ Matrix.Rotation(yaw, 4, "Z") @ tilt @ Matrix.Translation((-l / 2, 0, 0))
-        obj = make_object(PREFIX + name, verts, faces, mats, m, [material or self.stone], self.coll,
+        obj = make_object(self.prefix + name, verts, faces, mats, m, [material or self.stone], self.coll,
                           smooth_deg=70.0, weighted=False)
         self.objects.append(obj)
         return obj
@@ -869,7 +880,7 @@ class Builder:
                 dia = r.uniform(0.008, 0.010)
                 proud = r.uniform(0.0005, 0.0025) if r.random() < 0.25 else 0.0006
                 _disc(bm, loc, nor, dia / 2, proud + 0.0008, 7, dome=0.0008, tilt=r.uniform(0, 12) if r.random() < 0.2 else 0.0)
-            obj = hs.object_from_bmesh(PREFIX + "nails_" + key, bm, self.coll, smooth_angle_deg=60)
+            obj = hs.object_from_bmesh(self.prefix + "nails_" + key, bm, self.coll, smooth_angle_deg=60)
             obj.data.materials.append(mats[key])
             self.objects.append(obj)
         if self.bolts:
@@ -878,23 +889,23 @@ class Builder:
                 _square_washer(bm, loc, nor, size, 0.004, r.uniform(-15, 15))
                 _disc(bm, loc + nor * 0.004, nor, size * 0.28, 0.009, 6, dome=0.0)
                 _disc(bm, loc + nor * 0.013, nor, size * 0.12, 0.012, 6, dome=0.002)
-            obj = hs.object_from_bmesh(PREFIX + "bolts", bm, self.coll, smooth_angle_deg=35)
+            obj = hs.object_from_bmesh(self.prefix + "bolts", bm, self.coll, smooth_angle_deg=35)
             obj.data.materials.append(metal_material("hs_tb_bolt", (0.2, 0.19, 0.18), 0.65, rust=0.8))
             self.objects.append(obj)
         if self.weeps:
-            self.objects.append(_weep_decals(self.weeps, self.coll))
+            self.objects.append(_weep_decals(self.weeps, self.coll, self.prefix))
         if self.wires:
             bm = bmesh.new()
             for path in self.wires:
                 _tube(bm, path, 0.0015, 5)
-            obj = hs.object_from_bmesh(PREFIX + "wire", bm, self.coll, smooth_angle_deg=80)
+            obj = hs.object_from_bmesh(self.prefix + "wire", bm, self.coll, smooth_angle_deg=80)
             obj.data.materials.append(metal_material("hs_tb_wire", (0.34, 0.33, 0.31), 0.55, rust=0.45))
             self.objects.append(obj)
         if self.strings:
             bm = bmesh.new()
             for path in self.strings:
                 _tube(bm, path, 0.0025, 6)
-            obj = hs.object_from_bmesh(PREFIX + "sisal_string", bm, self.coll, smooth_angle_deg=80)
+            obj = hs.object_from_bmesh(self.prefix + "sisal_string", bm, self.coll, smooth_angle_deg=80)
             obj.data.materials.append(simple("hs_tb_sisal", (0.42, 0.34, 0.2), 0.9))
             self.objects.append(obj)
 
@@ -957,7 +968,7 @@ def _tube(bm, path, radius, segs):
             bm.faces.new((rings[i][k], rings[i][j], rings[i + 1][j], rings[i + 1][k]))
 
 
-def _weep_decals(weeps, coll):
+def _weep_decals(weeps, coll, prefix=PREFIX):
     """One object of rust-weep quads lying 0.4 mm off the timber below each nail."""
     r = rng("weeps")
     verts, faces, uvs, lens = [], [], [], []
@@ -977,7 +988,7 @@ def _weep_decals(weeps, coll):
             uvs.append((du, dv))
             lens.append(length)
         faces.append((base, base + 1, base + 2, base + 3))
-    mesh = bpy.data.meshes.new(PREFIX + "rust_weeps")
+    mesh = bpy.data.meshes.new(prefix + "rust_weeps")
     mesh.from_pydata([tuple(v) for v in verts], [], faces)
     uv = mesh.uv_layers.new(name="UVMap")
     for poly in mesh.polygons:
@@ -986,7 +997,7 @@ def _weep_decals(weeps, coll):
     attr = mesh.attributes.new("weep_len", "FLOAT", "POINT")
     attr.data.foreach_set("value", lens)
     mesh.materials.append(weep_material())
-    obj = bpy.data.objects.new(PREFIX + "rust_weeps", mesh)
+    obj = bpy.data.objects.new(prefix + "rust_weeps", mesh)
     coll.objects.link(obj)
     obj.visible_shadow = False
     return obj
