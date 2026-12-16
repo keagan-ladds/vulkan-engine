@@ -2091,7 +2091,7 @@
    ]
   },
   {
-   "id": "405e57ead0000039",
+   "id": "405e57ead0000038",
    "type": "GameObject",
    "name": "Outpost",
    "active": true,
@@ -2339,38 +2339,6 @@
     {
      "id": "405e57ead000002d",
      "type": "GameObject",
-     "name": "Jeep",
-     "active": true,
-     "position": [
-      0,
-      0,
-      0
-     ],
-     "rotation": [
-      0.0,
-      0.0,
-      0.0,
-      1.0
-     ],
-     "scale": [
-      1.0,
-      1.0,
-      1.0
-     ],
-     "components": [
-      {
-       "type": "ModelInstance",
-       "enabled": true,
-       "fields": {
-        "path": "models/militia/jeep.gltf",
-        "staticColliders": true
-       }
-      }
-     ]
-    },
-    {
-     "id": "405e57ead000002e",
-     "type": "GameObject",
      "name": "Hills",
      "active": true,
      "position": [
@@ -2401,7 +2369,7 @@
      ]
     },
     {
-     "id": "405e57ead000002f",
+     "id": "405e57ead000002e",
      "type": "GameObject",
      "name": "Guard post light",
      "active": true,
@@ -2448,7 +2416,7 @@
      ]
     },
     {
-     "id": "405e57ead0000030",
+     "id": "405e57ead000002f",
      "type": "GameObject",
      "name": "Store light",
      "active": true,
@@ -2495,7 +2463,7 @@
      ]
     },
     {
-     "id": "405e57ead0000031",
+     "id": "405e57ead0000030",
      "type": "GameObject",
      "name": "Utility room light",
      "active": true,
@@ -2542,7 +2510,7 @@
      ]
     },
     {
-     "id": "405e57ead0000032",
+     "id": "405e57ead0000031",
      "type": "GameObject",
      "name": "Footprint 1",
      "active": true,
@@ -2584,7 +2552,7 @@
      ]
     },
     {
-     "id": "405e57ead0000033",
+     "id": "405e57ead0000032",
      "type": "GameObject",
      "name": "Footprint 2",
      "active": true,
@@ -2626,7 +2594,7 @@
      ]
     },
     {
-     "id": "405e57ead0000034",
+     "id": "405e57ead0000033",
      "type": "GameObject",
      "name": "Footprint 3",
      "active": true,
@@ -2668,7 +2636,7 @@
      ]
     },
     {
-     "id": "405e57ead0000035",
+     "id": "405e57ead0000034",
      "type": "GameObject",
      "name": "Footprint 4",
      "active": true,
@@ -2710,7 +2678,7 @@
      ]
     },
     {
-     "id": "405e57ead0000036",
+     "id": "405e57ead0000035",
      "type": "GameObject",
      "name": "Footprint 5",
      "active": true,
@@ -2752,7 +2720,7 @@
      ]
     },
     {
-     "id": "405e57ead0000037",
+     "id": "405e57ead0000036",
      "type": "GameObject",
      "name": "Footprint 6",
      "active": true,
@@ -2794,7 +2762,7 @@
      ]
     },
     {
-     "id": "405e57ead0000038",
+     "id": "405e57ead0000037",
      "type": "GameObject",
      "name": "Footprint 7",
      "active": true,
@@ -2835,6 +2803,26 @@
       }
      ]
     }
+   ]
+  },
+  {
+   "id": "405e57ead0000039",
+   "prefab": "prefabs/militia/jeep.prefab",
+   "position": [
+    -1.426,
+    8.3,
+    11.024
+   ],
+   "rotation": [
+    0.0,
+    0.193855,
+    0.0,
+    0.98103
+   ],
+   "scale": [
+    1,
+    1,
+    1
    ]
   },
   {

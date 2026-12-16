@@ -230,6 +230,19 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **`CharacterController::setCollision(bool)`** / `collision()`: takes a
+  character's capsule out of the world (rays and bodies pass through it,
+  `move()` does nothing, `teleport()` still places it) and puts it back,
+  for a character riding something, e.g. a vehicle's driver. Tested by
+  `physics.character_collision_off`.
+- **The outpost's jeep drives** (docs/17-militia-outpost.md "Driving the
+  jeep"): `prefabs/militia/jeep.prefab` is a `ve::Vehicle` with the
+  model's own wheel layout and separate body and wheel models
+  (`game_models.py --part jeep_body|jeep_wheel`). In the sandbox a
+  `DriveSeat` component offers "Drive": W / S throttle and brake, A / D
+  steer, Space hand brake, a chase camera, E to get out
+  (`Player::enterVehicle` / `exitVehicle`). Autotest steps 56-57 settle,
+  drive, steer and brake it.
 - **Scene: the militia outpost** (`scenes/militia_outpost.json`,
   docs/17-militia-outpost.md): a checkpoint, compound, barbed-wire perimeter
   and patrol vehicle, all original, built in Blender

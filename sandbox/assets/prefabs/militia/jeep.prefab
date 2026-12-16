@@ -1,0 +1,349 @@
+{
+ "version": 2,
+ "object": {
+  "id": "405e57ead0000044",
+  "type": "GameObject",
+  "name": "Jeep",
+  "active": true,
+  "position": [
+   0,
+   0,
+   0
+  ],
+  "rotation": [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ],
+  "scale": [
+   1.0,
+   1.0,
+   1.0
+  ],
+  "components": [
+   {
+    "type": "Rigidbody",
+    "enabled": true,
+    "fields": {
+     "type": 2,
+     "shape": 1,
+     "shapeSize": [
+      1.7,
+      0.8,
+      3.9
+     ],
+     "shapeOffset": [
+      0.0,
+      0.78,
+      0.0
+     ],
+     "mass": 1200.0,
+     "centerOfMassOffset": [
+      0.0,
+      -0.3,
+      0.0
+     ],
+     "friction": 0.6,
+     "surface": "Metal"
+    }
+   },
+   {
+    "type": "Vehicle",
+    "enabled": true,
+    "fields": {
+     "frontAxle": -1.15,
+     "rearAxle": 1.15,
+     "halfTrack": 0.7,
+     "wheelHeight": 0.563,
+     "wheelRadius": 0.385,
+     "wheelWidth": 0.23,
+     "suspensionTravel": 0.25,
+     "suspensionFrequency": 1.5,
+     "maxSteerAngle": 32.0,
+     "frontDrive": true,
+     "rearDrive": true,
+     "maxEngineTorque": 420.0,
+     "maxRpm": 5200.0
+    }
+   },
+   {
+    "type": "DriveSeat",
+    "enabled": true,
+    "fields": {
+     "exitOffset": [
+      1.6,
+      0.0,
+      -0.2
+     ],
+     "cameraTarget": [
+      0.0,
+      1.3,
+      0.0
+     ],
+     "cameraDistance": 6.0,
+     "cameraHeight": 1.4,
+     "reach": 3.5
+    }
+   }
+  ],
+  "children": [
+   {
+    "id": "405e57ead0000043",
+    "type": "GameObject",
+    "name": "Jeep body",
+    "active": true,
+    "position": [
+     0,
+     0,
+     0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ],
+    "components": [
+     {
+      "type": "ModelInstance",
+      "enabled": true,
+      "fields": {
+       "path": "models/militia/jeep_body.gltf",
+       "staticColliders": false
+      }
+     }
+    ]
+   },
+   {
+    "id": "405e57ead000003c",
+    "type": "GameObject",
+    "name": "WheelFL",
+    "active": true,
+    "position": [
+     -0.7,
+     0.373,
+     -1.15
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ],
+    "children": [
+     {
+      "id": "405e57ead000003b",
+      "type": "GameObject",
+      "name": "Tyre",
+      "active": true,
+      "position": [
+       0,
+       0,
+       0
+      ],
+      "rotation": [
+       0.0,
+       1.0,
+       0.0,
+       0.0
+      ],
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ],
+      "components": [
+       {
+        "type": "ModelInstance",
+        "enabled": true,
+        "fields": {
+         "path": "models/militia/jeep_wheel.gltf",
+         "staticColliders": false
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "405e57ead000003e",
+    "type": "GameObject",
+    "name": "WheelFR",
+    "active": true,
+    "position": [
+     0.7,
+     0.373,
+     -1.15
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ],
+    "children": [
+     {
+      "id": "405e57ead000003d",
+      "type": "GameObject",
+      "name": "Tyre",
+      "active": true,
+      "position": [
+       0,
+       0,
+       0
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ],
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ],
+      "components": [
+       {
+        "type": "ModelInstance",
+        "enabled": true,
+        "fields": {
+         "path": "models/militia/jeep_wheel.gltf",
+         "staticColliders": false
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "405e57ead0000040",
+    "type": "GameObject",
+    "name": "WheelRL",
+    "active": true,
+    "position": [
+     -0.7,
+     0.373,
+     1.15
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ],
+    "children": [
+     {
+      "id": "405e57ead000003f",
+      "type": "GameObject",
+      "name": "Tyre",
+      "active": true,
+      "position": [
+       0,
+       0,
+       0
+      ],
+      "rotation": [
+       0.0,
+       1.0,
+       0.0,
+       0.0
+      ],
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ],
+      "components": [
+       {
+        "type": "ModelInstance",
+        "enabled": true,
+        "fields": {
+         "path": "models/militia/jeep_wheel.gltf",
+         "staticColliders": false
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "405e57ead0000042",
+    "type": "GameObject",
+    "name": "WheelRR",
+    "active": true,
+    "position": [
+     0.7,
+     0.373,
+     1.15
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ],
+    "children": [
+     {
+      "id": "405e57ead0000041",
+      "type": "GameObject",
+      "name": "Tyre",
+      "active": true,
+      "position": [
+       0,
+       0,
+       0
+      ],
+      "rotation": [
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ],
+      "scale": [
+       1.0,
+       1.0,
+       1.0
+      ],
+      "components": [
+       {
+        "type": "ModelInstance",
+        "enabled": true,
+        "fields": {
+         "path": "models/militia/jeep_wheel.gltf",
+         "staticColliders": false
+        }
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}

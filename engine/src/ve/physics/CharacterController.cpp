@@ -43,6 +43,8 @@ JPH::RefConst<JPH::Shape> capsuleShape(float height, float radius)
 
 void CharacterController::destroy()
 {
+    // (Jolt's CharacterVirtual removes its inner body when destroyed: it must be in the world then.)
+    if (!m_collision && physicsAlive()) setCollision(true);
     if (m_impl && m_impl->character && physicsAlive()) Engine::get().physics().impl().characters.Remove(m_impl->character);
     // The character owns an inner body in the physics system; release it while the system exists.
     if (m_impl && !physicsAlive()) {
@@ -83,16 +85,41 @@ void CharacterController::start()
     // The inner body carries the same user data, so contacts and queries find us.
     m_impl->character = new JPH::CharacterVirtual(&s, toJ(feet), JPH::Quat::sIdentity(), characterUserData(this),
                                                   world.system.get());
-    if (collideWithCharacters) {
-        world.characters.Add(m_impl->character);
-        m_impl->character->SetCharacterVsCharacterCollision(&world.characters);
-    }
+    if (collideWithCharacters) m_impl->character->SetCharacterVsCharacterCollision(&world.characters);
     m_prevPos = m_currPos = feet;
+    if (m_collision) {
+        if (collideWithCharacters) world.characters.Add(m_impl->character);
+    } else {
+        m_collision = true; // (in the world as created: take it out)
+        setCollision(false);
+    }
+}
+
+void CharacterController::setCollision(bool enabled)
+{
+    if (enabled == m_collision) return;
+    m_collision = enabled;
+    if (!m_impl || !m_impl->character) return;
+    auto& world = physics().impl();
+    JPH::BodyInterface& bodies = world.system->GetBodyInterface();
+    const JPH::BodyID inner = m_impl->character->GetInnerBodyID();
+    if (enabled) {
+        if (!inner.IsInvalid() && !bodies.IsAdded(inner)) {
+            bodies.SetPositionAndRotation(inner, m_impl->character->GetPosition(), JPH::Quat::sIdentity(),
+                                          JPH::EActivation::DontActivate);
+            bodies.AddBody(inner, JPH::EActivation::DontActivate);
+        }
+        if (collideWithCharacters) world.characters.Add(m_impl->character);
+        m_impl->character->SetLinearVelocity(JPH::Vec3::sZero());
+    } else {
+        if (!inner.IsInvalid() && bodies.IsAdded(inner)) bodies.RemoveBody(inner);
+        if (collideWithCharacters) world.characters.Remove(m_impl->character);
+    }
 }
 
 void CharacterController::move(const glm::vec3& horizontalVelocity, float dt)
 {
-    if (!m_impl || dt <= 0.0f) return;
+    if (!m_impl || dt <= 0.0f || !m_collision) return;
     auto& world = physics().impl();
     JPH::CharacterVirtual& c = *m_impl->character;
 

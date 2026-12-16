@@ -7,11 +7,16 @@ the part's blockout boxes. Writes into ``sandbox/assets``:
 
     models/militia/<part>.gltf (+ .bin, .json report), models/militia/tex/*, materials/militia/*.material
 
-    HOMESTEAD_THREADS=4 python3 game_models.py --part jeep [--scale 0.5] [--assets DIR]
+    HOMESTEAD_THREADS=4 python3 game_models.py --part tower [--scale 0.5] [--assets DIR]
     HOMESTEAD_THREADS=4 python3 game_models.py --part all
 
 The models stand in the look-dev's axes (x east, y north, z up; the glTF turns them to y up) about
-the layout origin; game_scene.py places them all under one object.
+the layout origin; game_outpost.py places them all under one object.
+
+The patrol vehicle is two models of its own, built alone at the origin in the engine's vehicle frame
+(front towards -z, the ground under the tyres at y 0, midway between the axles) for ve::Vehicle:
+``jeep_body`` (without its road wheels) and ``jeep_wheel`` (one wheel at the origin, its axle along
+x, outer face towards +x; its occlusion baked alone, so it can spin and steer).
 """
 from __future__ import annotations
 
@@ -48,8 +53,8 @@ PARTS = {
     "utility": (4096, True),
     "garage": (4096, True),
     "fence": (2048, False),
-    "jeep": (2048, True),
 }
+VEHICLE = {"jeep_body": 2048, "jeep_wheel": 512}   # part -> atlas size
 BLOCKOUT = {"guard_post": "build_guard_post", "gate": "build_gate", "tower": "build_tower", "store": "build_store",
             "utility": "build_utility", "garage": "build_garage"}
 
@@ -149,17 +154,9 @@ def split_fixings(fixings, parts):
 
 
 def collider(part):
-    """The part's blockout boxes (outpost_blockout.py) joined as ``<part>_COL``; the jeep a box round its body."""
+    """The part's blockout boxes (outpost_blockout.py) joined as ``<part>_COL``."""
     def make(model):
-        if part == "jeep":
-            bm = bmesh.new()
-            import jeep
-            from mathutils import Matrix
-            m = jeep.place(M.JEEP.centre[0], M.JEEP.centre[1], M.JEEP.yaw_deg, op.base_ground)
-            jeep.block(bm, (-1.9, -0.85, 0.35), (2.0, 0.85, 1.15))
-            bmesh.ops.transform(bm, matrix=m @ Matrix.Identity(4), verts=bm.verts)
-            boxes = [hs.object_from_bmesh(model + "_box", bm, bpy.context.scene.collection)]
-        elif part in BLOCKOUT:
+        if part in BLOCKOUT:
             import outpost_blockout as ob
             with hs.quiet_output():
                 boxes = [o for o in getattr(ob, BLOCKOUT[part])() if o is not None and o.type == "MESH"]
@@ -191,20 +188,41 @@ def export(part, scale, threads):
                         material_prefix="militia_")
 
 
+def export_vehicle(part, scale, threads):
+    """``jeep_body`` or ``jeep_wheel``: the vehicle built alone (jeep.build_vehicle), no collider (the
+    game gives the chassis a box and the wheels are ray cast by ve::Vehicle)."""
+    import jeep
+    scene = hs.reset_scene()
+    B = op.MB(scene)
+    with hs.quiet_output():
+        body, wheel, centre = jeep.build_vehicle(B)
+    bm = bmesh.new()                                    # (the baker wants a ground; it is hidden for the occlusion)
+    bmesh.ops.create_grid(bm, x_segments=1, y_segments=1, size=6.0)
+    ground = hs.object_from_bmesh(op.PREFIX + "vehicle_ground", bm, B.coll)
+    body, wheel = G.prepared(body), G.prepared(wheel)
+    G.setup_bake_scene(threads)
+    rng = np.random.default_rng(11)
+    if part == "jeep_body":                             # the wheels shade the arches
+        return G.bake_model(body, body + wheel, ground, part, ((part, VEHICLE[part] * scale, r""),), "militia_" + part, rng,
+                            material_prefix="militia_")
+    return G.bake_model(wheel, wheel, ground, part, ((part, VEHICLE[part] * scale, r""),), "militia_" + part, rng,
+                        variants={part: (wheel, centre)}, material_prefix="militia_")
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--part", required=True, choices=tuple(PARTS) + ("all",))
+    ap.add_argument("--part", required=True, choices=tuple(PARTS) + tuple(VEHICLE) + ("all",))
     ap.add_argument("--scale", type=float, default=1.0, help="atlas size factor (0.5 = half size, for quick tests)")
     ap.add_argument("--threads", type=int, default=int(os.environ.get("HOMESTEAD_THREADS", "0")) or os.cpu_count() or 4)
     ap.add_argument("--assets", metavar="DIR", help="write into this assets folder instead of sandbox/assets")
     args = ap.parse_args(argv)
     if args.part == "all":                    # one process a part: a bake leaves the scene changed
-        for part in PARTS:
+        for part in tuple(PARTS) + tuple(VEHICLE):
             cmd = [sys.executable, os.path.abspath(__file__), "--part", part, "--scale", str(args.scale), "--threads", str(args.threads)]
             subprocess.run(cmd + (["--assets", args.assets] if args.assets else []), check=True)
         return 0
     G.set_assets(args.assets or G.ASSETS, "militia")
-    export(args.part, args.scale, args.threads)
+    (export_vehicle if args.part in VEHICLE else export)(args.part, args.scale, args.threads)
     return 0
 
 

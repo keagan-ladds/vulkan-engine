@@ -200,4 +200,55 @@ class CharacterStepOntoCrate : public Test {
 };
 TB_TEST(CharacterStepOntoCrate, "physics.character_step_crate", "A character walking into a low (0.3 m) dynamic crate steps up onto it");
 
+class CharacterCollisionOff : public Test {
+    ve::CharacterController* m_cc = nullptr;
+    int m_phase = 0;
+    float m_phaseStart = 0.0f;
+    glm::vec3 m_velocity{0.0f};
+    bool seen(float x) const
+    {
+        const auto hit = ve::GameObject::physics().raycast({x, 1.0f, 6.0f}, {0.0f, 0.0f, -1.0f}, 12.0f, nullptr, true);
+        return hit && hit->gameObject == &m_cc->gameObject();
+    }
+    float x() const { return m_cc->gameObject().transform().position().x; }
+    void setup(Context& ctx) override
+    {
+        m_cc = &walker(ctx, "Rider", {0.0f, 0.0f, 0.0f}, {0.8f, 0.6f, 0.2f, 1.0f});
+        ctx.lookAt({0.0f, 3.0f, 8.0f}, {1.5f, 0.8f, 0.0f});
+    }
+    void fixedUpdate(Context&, float dt) override { m_cc->move(m_velocity, dt); }
+    void update(Context& ctx, float) override
+    {
+        const float t = ctx.time() - m_phaseStart;
+        switch (m_phase) {
+        case 0:
+            if (t < 0.5f) return;
+            ctx.check("in the world: a ray hits it", seen(0.0f) && m_cc->collision());
+            m_cc->setCollision(false);
+            ctx.check("out of the world: rays pass through", !seen(0.0f) && !m_cc->collision());
+            m_velocity = {2.0f, 0.0f, 0.0f};
+            m_phase = 1;
+            m_phaseStart = ctx.time();
+            return;
+        case 1:
+            if (t < 1.0f) return;
+            ctx.check("move() leaves it where it is", std::abs(x()) < 1e-3f, "x " + fmt(x()));
+            m_cc->teleport({3.0f, 0.0f, 0.0f});
+            ctx.check("teleport() still places it", std::abs(x() - 3.0f) < 1e-3f && !seen(3.0f), "x " + fmt(x()));
+            m_cc->setCollision(true);
+            ctx.check("back in the world where it was put: a ray hits it", seen(3.0f) && m_cc->collision());
+            m_phase = 2;
+            m_phaseStart = ctx.time();
+            return;
+        default:
+            if (t < 1.0f) return;
+            ctx.check("and it walks again", x() > 4.0f, "x " + fmt(x()));
+            m_velocity = glm::vec3(0.0f);
+            ctx.pass();
+        }
+    }
+};
+TB_TEST(CharacterCollisionOff, "physics.character_collision_off",
+        "setCollision(false) takes a character out of the world (rays pass, move() does nothing), true puts it back");
+
 } // namespace

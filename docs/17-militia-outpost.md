@@ -49,8 +49,8 @@ the homestead's world.
 
 | Script (`tools/blender/militia/`) | What it writes |
 |---|---|
-| `game_models.py --part <part>\|all` | One model per part, `models/militia/<part>.gltf` with `_LOD0/1/2` and a `_COL` collision mesh from the part's blockout boxes (the jeep: a box round its body; the fence: none), atlases in `models/militia/tex/`, a material file per atlas in `materials/militia/`. It builds the whole look-dev, splits it by what built each object (nails, bolts and wire, joined across the outpost, go to the part nearest them) and hands each part to the homestead's baker (`homestead/game_export.bake_model`). `--scale 0.5` for quick tests; `all` runs one process a part |
-| `game_outpost.py` | `scenes/militia_outpost.json`, and the `SAVANNA_POSE` / `SAVANNA_FOV` of every look-dev camera |
+| `game_models.py --part <part>\|all` | One model per part, `models/militia/<part>.gltf` with `_LOD0/1/2` and a `_COL` collision mesh from the part's blockout boxes (the fence: none), atlases in `models/militia/tex/`, a material file per atlas in `materials/militia/`. It builds the whole look-dev, splits it by what built each object (nails, bolts and wire, joined across the outpost, go to the part nearest them) and hands each part to the homestead's baker (`homestead/game_export.bake_model`). `--scale 0.5` for quick tests; `all` runs one process a part. The jeep is two parts of its own, built alone in `ve::Vehicle`'s frame (front towards -z, the ground under the tyres at y 0, midway between the axles): `jeep_body` without its road wheels and `jeep_wheel`, one wheel centred on its axle (x), its outer face towards +x, its occlusion baked alone so it can spin and steer |
+| `game_outpost.py` | `scenes/militia_outpost.json` and `prefabs/militia/jeep.prefab` (the drivable jeep, placed by the scene), and the `SAVANNA_POSE` / `SAVANNA_FOV` of every look-dev camera |
 
 The eight parts took 30 minutes on four cores (the tower 7, the guard post
 6, the utility room and the garage 4.5 each, the rest 1 to 2):
@@ -64,7 +64,8 @@ The eight parts took 30 minutes on four cores (the tower 7, the guard post
 | utility (with the generator and mast) | 4096, 266 | 86,680 / 24,083 / 5,422 |
 | garage (with the covered car, hoist and bench) | 4096, 145 | 358,956 / 97,914 / 22,389 |
 | fence (perimeter, gate, razor wire) | 2048, 21 | 54,946 / 19,584 / 19,584 |
-| jeep | 2048, 183 | 45,344 / 13,577 / 3,112 |
+| jeep_body (no road wheels) | 2048, 220 | 35,492 / 10,646 / 2,129 |
+| jeep_wheel | 512, 211 | 3,278 / 968 / 152 |
 
 108 MB of models and textures. Each part's see-through materials (stencils
 and decals, cloth, glass, lamp lenses) bake into a second `<part>_alpha`
@@ -117,6 +118,38 @@ the temporal upscaler.
 **The gate**, engine only (the look-dev frame of it predates the fence):
 
 ![gate](screenshots/militia_engine/gate.jpg)
+
+### Driving the jeep
+
+The jeep is a `ve::Vehicle` (Jolt's wheeled vehicle) in
+`prefabs/militia/jeep.prefab`, parked where the look-dev has it:
+
+![the drivable jeep, settled on its springs](screenshots/militia_engine/jeep_vehicle.jpg)
+
+
+- **Chassis**: a dynamic `Rigidbody`, a 1.7 x 0.8 x 3.9 m box round the
+  tub, 1200 kg, its centre of mass 0.3 m lower than the box's. The body
+  model is a child; nothing else collides.
+- **Wheels**: jeep.py's own layout (axles 1.15 m either side of the
+  middle, 0.70 m half track, 0.385 m tyres), 4WD, 0.25 m of travel at
+  1.5 Hz. The suspension tops are set so the springs, sagging
+  g / (2 pi f)^2 = 0.11 m under the body's weight, hold the tyres where the
+  model has them. `WheelFL` / `FR` / `RL` / `RR` children carry the
+  `jeep_wheel` model; the left ones turn it 180 degrees, so every wheel
+  shows its outer face.
+- **Driving** (sandbox, `Vehicles.hpp`): a `DriveSeat` on the jeep offers
+  **[E] Drive**. In the seat, W / S give throttle and reverse (braking
+  first while it still rolls the other way), A / D steer (easing to full
+  lock in a third of a second), Space is the hand brake, the mouse swings
+  the chase camera, and E gets out on the driver's side (the right; the
+  left when that is blocked). The player's capsule leaves the world while
+  driving (`CharacterController::setCollision(false)`), so it doesn't
+  collide with the seat it sits in. Left alone, the seat holds the hand
+  brake on.
+
+The autotest (steps 56 and 57) drops the prefab on the joint yard and
+checks it settles on four wheels at the model's ride height. It then
+drives it, steers it right, brakes it to a stop and gets out.
 
 ### Not there yet
 

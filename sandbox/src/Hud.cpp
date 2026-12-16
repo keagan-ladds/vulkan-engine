@@ -236,7 +236,8 @@ void Hud::start()
         const GameState& state = gameState();
         std::string text = state.messageTimer > 0.0f ? state.message : std::string();
         const Player* p = player();
-        if (const auto* who = p ? p->getComponent<ve::Interactor>() : nullptr; who && text.empty())
+        if (p && p->driving() && text.empty()) text = "[E]  Get out";
+        else if (const auto* who = p ? p->getComponent<ve::Interactor>() : nullptr; who && text.empty())
             if (const std::string prompt = who->prompt(); !prompt.empty()) text = "[E]  " + prompt;
         pill.visible = !text.empty();
         // Fit the pill to the text.

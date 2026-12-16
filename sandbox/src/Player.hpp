@@ -11,6 +11,8 @@
 //    so motion stays smooth even though physics runs at 50 Hz.
 // =============================================================================
 
+#include "Vehicles.hpp"
+
 #include <ve/render/Decals.hpp>
 #include <ve/physics/Physics.hpp>
 #include <ve/scene/GameObject.hpp>
@@ -21,6 +23,7 @@
 #include <cstdint>
 #include <deque>
 #include <memory>
+#include <optional>
 
 namespace ve {
 class Mesh;
@@ -86,6 +89,18 @@ public:
     float mouseSensitivity = 0.0022f;
     ve::Camera* camera() const;
 
+    // Vehicles (Vehicles.hpp): a DriveSeat's "Drive" puts the player in the
+    // driver's seat: the capsule leaves the world (CharacterController::setCollision),
+    // the camera chases the vehicle, W / S drive and brake, A / D steer, Space
+    // is the hand brake and E gets out beside it.
+    void enterVehicle(DriveSeat& seat);
+    void exitVehicle();
+    bool driving() const { return m_driving; }
+    DriveSeat* vehicleSeat() const; // the seat we're in (null on foot)
+    // What the driver asks for: throttle -1..1 (W / S), steering -1..1 (A / D),
+    // hand brake 0..1 (Space). When set, used instead of the keys (tests).
+    std::optional<glm::vec3> driveOverride;
+
     /// The torch the player carries (a SpotLight on a child of the head), null if deleted.
     ve::SpotLight* torch() const;
     /// Switches the torch on or off (T / pad d-pad down toggles it).
@@ -108,6 +123,13 @@ private:
     std::string m_stepSound;       // the last footstep's sound ("grass", "wood"...)
     std::string m_stepSurface;     // ... and the physics surface it came from
     void footstep();               // by what we stand on (CharacterController::groundSurface)
+    // Driving (enterVehicle): the seat, the smoothed steering, the chase camera's
+    // swing (mouse) and heading (follows the vehicle), and time since getting in.
+    ve::ComponentRef<DriveSeat> m_seat;
+    bool m_driving = false;
+    float m_steer = 0.0f, m_lookYaw = 0.0f, m_lookPitch = 0.0f, m_chaseYaw = 0.0f, m_driveTime = 0.0f;
+    void drive(float dt);          // update() while driving
+
 public:
     const std::string& lastFootstep() const { return m_stepSound; }
     const std::string& lastFootstepSurface() const { return m_stepSurface; }

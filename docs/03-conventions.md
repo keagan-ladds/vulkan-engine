@@ -941,6 +941,13 @@ ve::debug::sphere(hit.point, 0.2f, ve::debug::kRed, {.duration = 3.0f}); // stay
 - Rear-drive only (`frontDrive = false`) with a strong engine spins its
   tyres: lower `maxEngineTorque` or keep 4WD.
 - The wheels collide with whatever the chassis' layer collides with.
+- A driver: take its `CharacterController` out of the world
+  (`setCollision(false)`), `teleport` it along with the vehicle while it
+  drives (its camera is the chase camera), and `setCollision(true)` after
+  teleporting it out beside the vehicle. The sandbox's `DriveSeat` /
+  `Player::enterVehicle` do this.
+- Wheel models: one model centred on its axle (x), outer face +x, as a
+  child of each `Wheel..` object; turn it 180 degrees about y on the left.
 
 ### Ragdolls
 

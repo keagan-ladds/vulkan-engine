@@ -392,6 +392,15 @@ public:
     /// Moves the character instantly (also use this every frame to drag it
     /// along while the player is flying/noclipping).
     void teleport(const glm::vec3& feet);
+    /// Takes the capsule out of the world (false) or puts it back (true):
+    /// while out, nothing hits it, rays and queries pass through it and
+    /// move() does nothing, but teleport() still places it. For a character
+    /// riding something (a Vehicle's driver seat), so it doesn't collide
+    /// with what it sits in. Before start() it just sets whether start()
+    /// puts it in the world.
+    void setCollision(bool enabled);
+    /// Whether the capsule is in the world (setCollision; true by default).
+    bool collision() const { return m_collision; }
 
     void start() override;
     void onDestroy() override;
@@ -407,6 +416,7 @@ private:
     std::unique_ptr<Impl> m_impl;
     float m_jumpSpeed = 0.0f;
     float m_landingSpeed = 0.0f;
+    bool m_collision = true;
 };
 
 

@@ -17,6 +17,7 @@
 #include <ve/core/Engine.hpp>
 #include <ve/core/Env.hpp>
 #include <ve/core/Input.hpp>
+#include <ve/core/MathUtil.hpp>
 #include <ve/core/Time.hpp>
 #include <ve/physics/Physics.hpp>
 #include <ve/render/Renderer.hpp>
@@ -24,6 +25,7 @@
 #include <ve/scene/Scene.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <random>
 
@@ -267,6 +269,10 @@ void Player::update(float)
     if (in.actionPressed("Torch")) {
         if (ve::SpotLight* t = torch()) t->enabled = !t->enabled;
     }
+    if (m_driving) {
+        drive(time().deltaTime);
+        return;
+    }
 
     // Look (always in real time, unaffected by Time::timeScale).
     if (in.mouseCaptured()) {
@@ -328,7 +334,7 @@ void Player::update(float)
 
 void Player::fixedUpdate(float)
 {
-    if (m_fly) return;
+    if (m_fly || m_driving) return;
     ve::Input& in = input();
 
     // Desired horizontal velocity from WASD, relative to where we face.
@@ -381,6 +387,132 @@ void Player::fixedUpdate(float)
             footstep();
         }
     }
+}
+
+DriveSeat* Player::vehicleSeat() const
+{
+    return m_driving ? m_seat.get(scene()) : nullptr;
+}
+
+void Player::enterVehicle(DriveSeat& seat)
+{
+    if (m_driving || !seat.vehicle()) return;
+    m_seat = &seat;
+    m_driving = true;
+    seat.setOccupied(true);
+    m_fly = false;
+    m_walkVelocity = glm::vec3(0.0f);
+    m_steer = m_lookYaw = m_lookPitch = m_driveTime = 0.0f;
+    m_chaseYaw = ve::math::yawOf(seat.transform().forward());
+    m_controller->setCollision(false); // (the capsule would sit inside the chassis)
+    if (auto* look = getComponent<ve::Interactor>()) look->enabled = false;
+    drive(0.0f); // the camera behind it now, not next frame
+}
+
+void Player::exitVehicle()
+{
+    if (!m_driving) return;
+    DriveSeat* seat = m_seat.get(scene());
+    m_driving = false;
+    m_seat = nullptr;
+    glm::vec3 feet = transform().position();
+    float yaw = m_yaw;
+    if (seat) {
+        seat->setOccupied(false);
+        // Step out beside it: the seat's side first, then the other; on the
+        // ground there, where a standing capsule fits.
+        const ve::Transform& t = seat->transform();
+        const auto* chassis = seat->gameObject().getComponent<ve::Rigidbody>();
+        ve::QueryFilter filter;
+        filter.ignore = chassis;
+        bool found = false;
+        for (const float side : {1.0f, -1.0f}) {
+            const glm::vec3 local = seat->exitOffset * glm::vec3(side, 1.0f, 1.0f);
+            const glm::vec3 at = glm::vec3(t.worldMatrix() * glm::vec4(local, 1.0f));
+            const auto ground = physics().raycast(at + glm::vec3(0.0f, 2.5f, 0.0f), {0.0f, -1.0f, 0.0f}, 6.0f, filter);
+            if (!ground) continue;
+            const glm::vec3 stand = ground->point + glm::vec3(0.0f, 0.05f, 0.0f);
+            const float r = m_controller->radius, h = m_controller->height;
+            ve::QueryFilter solid;
+            if (!physics().overlapSphere(stand + glm::vec3(0.0f, r + 0.05f, 0.0f), r, solid).empty() ||
+                !physics().overlapSphere(stand + glm::vec3(0.0f, h - r, 0.0f), r, solid).empty())
+                continue;
+            feet = stand;
+            found = true;
+            break;
+        }
+        if (!found) feet = glm::vec3(t.worldMatrix() * glm::vec4(seat->exitOffset, 1.0f)) + glm::vec3(0.0f, 1.0f, 0.0f);
+        yaw = m_chaseYaw + m_lookYaw;
+    }
+    teleport(feet, yaw);
+    m_controller->setCollision(true);
+    m_pitch = 0.0f;
+    if (auto* look = getComponent<ve::Interactor>()) look->enabled = true;
+}
+
+void Player::drive(float dt)
+{
+    DriveSeat* seat = m_seat.get(scene());
+    ve::Vehicle* vehicle = seat ? seat->vehicle() : nullptr;
+    if (!vehicle) { // (deleted under us)
+        exitVehicle();
+        return;
+    }
+    ve::Input& in = input();
+    m_driveTime += dt;
+    if (m_driveTime > 0.3f && in.actionPressed("Use")) { // (not the press that got us in)
+        exitVehicle();
+        return;
+    }
+
+    // The pedals: forwards / backwards, braking first when it asks for the
+    // other way while still moving (the gearbox would fight it otherwise).
+    const glm::vec3 ask = driveOverride ? *driveOverride
+                                        : glm::vec3(in.axisValue("MoveY"), in.axisValue("MoveX"), in.actionDown("Jump") ? 1.0f : 0.0f);
+    const float speed = vehicle->forwardSpeed();
+    if (ask.x * speed < 0.0f && std::abs(speed) > 1.0f) {
+        vehicle->throttle = 0.0f;
+        vehicle->brake = std::abs(ask.x);
+    } else {
+        vehicle->throttle = ask.x;
+        vehicle->brake = 0.0f;
+    }
+    // Steering eases to full lock in a third of a second (keys are all or nothing).
+    m_steer += std::clamp(ask.y - m_steer, -3.0f * dt, 3.0f * dt);
+    vehicle->steering = m_steer;
+    vehicle->handBrake = std::clamp(ask.z, 0.0f, 1.0f);
+
+    // The chase camera: behind the vehicle (its heading, smoothed), swung by the mouse / right stick,
+    // drifting back behind it once it moves.
+    const glm::vec2 mouse = in.mouseCaptured() ? in.mouseDelta() * mouseSensitivity : glm::vec2(0.0f);
+    const float stick = 2.6f * time().unscaledDeltaTime;
+    const float swing = -mouse.x - in.axisValue("LookX") * stick;
+    m_lookYaw += swing;
+    m_lookPitch = std::clamp(m_lookPitch + mouse.y + in.axisValue("LookY") * stick, -0.25f, 1.1f);
+    if (std::abs(speed) > 3.0f && swing == 0.0f) m_lookYaw *= std::exp(-1.5f * dt);
+    const ve::Transform& t = seat->transform();
+    const float heading = ve::math::yawOf(t.forward());
+    const float turn = std::remainder(heading - m_chaseYaw, 6.2831853f);
+    m_chaseYaw += turn * (1.0f - std::exp(-5.0f * dt));
+    const float yaw = m_chaseYaw + m_lookYaw, pitch = 0.2f + m_lookPitch;
+    const glm::vec3 target = glm::vec3(t.worldMatrix() * glm::vec4(seat->cameraTarget, 1.0f));
+    const glm::vec3 back(std::sin(yaw) * std::cos(pitch), std::sin(pitch), std::cos(yaw) * std::cos(pitch));
+    const glm::vec3 lift(0.0f, seat->cameraHeight, 0.0f);
+    float reach = seat->cameraDistance;
+    ve::QueryFilter filter; // (walls and the ground pull the camera in; not the vehicle itself)
+    filter.ignore = seat->gameObject().getComponent<ve::Rigidbody>();
+    filter.dynamics = false;
+    const glm::vec3 pivot = target + lift * 0.5f, toEye = glm::normalize(back * reach + lift * 0.5f);
+    const float span = glm::length(back * reach + lift * 0.5f);
+    if (const auto hit = physics().sphereCast(pivot, 0.25f, toEye, span, filter)) reach *= std::max(hit->distance / span, 0.15f);
+    glm::vec3 eye = target + lift * (reach / seat->cameraDistance) + back * reach;
+    if (const ve::Terrain* ground = ve::Terrain::find(scene())) eye.y = std::max(eye.y, ground->height(eye.x, eye.z) + 0.4f);
+    const glm::vec3 look = target - eye;
+    m_yaw = ve::math::yawOf(look);
+    m_pitch = std::asin(std::clamp(look.y / std::max(glm::length(look), 1e-4f), -1.0f, 1.0f));
+    m_controller->teleport(eye - glm::vec3(0.0f, eyeHeight, 0.0f));
+    transform().setLocalRotation(glm::angleAxis(m_yaw, glm::vec3(0, 1, 0)));
+    if (ve::GameObject* head = m_head.get(scene())) head->transform().setLocalRotation(glm::angleAxis(m_pitch, glm::vec3(1, 0, 0)));
 }
 
 void Player::footstep()

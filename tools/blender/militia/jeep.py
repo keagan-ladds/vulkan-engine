@@ -367,13 +367,15 @@ def cargo(P, clay=False):
     pr.box(P["cargo"], m, (0.3, 0.17, 0.2), bevel=0.008)
 
 
-def build(coll, mat, matrix=Matrix(), name="jeep", clay=False, make=None, decals=None):
+def build(coll, mat, matrix=Matrix(), name="jeep", clay=False, make=None, decals=None, road_wheels=True):
     """The whole vehicle as one object per material key, placed by ``matrix``; ``make`` and
-    ``decals(P)`` are the detailed build's object factory and paintwork."""
+    ``decals(P)`` are the detailed build's object factory and paintwork. ``road_wheels=False``
+    leaves the four road wheels off (the drivable game model has them as models of their own)."""
     P = Parts()
     for xa in (XF, XR):
         for s in (-1, 1):
-            wheel(P, (xa, s * YW, Z_AXLE), s, tread_seed=0.17 * (xa + s))
+            if road_wheels:
+                wheel(P, (xa, s * YW, Z_AXLE), s, tread_seed=0.17 * (xa + s))
     chassis(P)
     body(P)
     seats(P)
@@ -492,6 +494,35 @@ def build_detailed(B, x, y, yaw_deg, ground):
         return o
     objs = build(B.coll, lambda k: mats[k], m, make=make)
     return objs + paintwork(B, m)
+
+
+# Blender's frame of the drivable game model: the vehicle turned so its front faces +y, which the
+# glTF's axes make the engine's forward (-z); its right (-y here) faces +x, the engine's right.
+VEHICLE_FRAME = Matrix.Rotation(math.pi / 2, 4, "Z")
+WHEEL_AT = (XF, -YW, Z_AXLE)   # the wheel built for the wheel model: front right, then moved to the origin
+
+
+def build_vehicle(B):
+    """The drivable game model's pieces at the origin in ``VEHICLE_FRAME`` (the ground under the tyres
+    at z 0, midway between the axles): (body objects, wheel objects, wheel centre). The body has no
+    road wheels; the wheel is the front right one, weathered where it stands, its outer face towards
+    the engine's +x; ``bake_model`` moves it back to the origin by the centre it returns."""
+    mats = materials()
+    m = VEHICLE_FRAME
+    inv = m.inverted()
+
+    def make(name, bm, key):
+        o = B.obj(name, bm, mats[key], smooth=35, attrs=weathering(key, inv))
+        o.name = "mo_" + name
+        if key == "body":
+            mod = o.modifiers.new("bevel", "BEVEL")
+            mod.width, mod.segments, mod.limit_method, mod.angle_limit = 0.007, 2, "ANGLE", math.radians(40)
+        return o
+    body = build(B.coll, lambda k: mats[k], m, make=make, road_wheels=False) + paintwork(B, m)
+    P = Parts()
+    wheel(P, WHEEL_AT, -1, tread_seed=0.17 * (XF - 1))
+    wheels = P.finish("jeep_wheel", B.coll, lambda k: mats[k], m, make=make)
+    return body, wheels, tuple(m @ Vector(WHEEL_AT))
 
 
 # --------------------------------------------------------------------------------------- turnaround

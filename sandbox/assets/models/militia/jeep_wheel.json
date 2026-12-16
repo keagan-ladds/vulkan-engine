@@ -1,0 +1,18 @@
+{
+ "atlases": {
+  "jeep_wheel": {
+   "size": 512,
+   "texelsPerMetre": 211,
+   "objects": 3,
+   "megabytes": 0.1
+  }
+ },
+ "triangles": [
+  3278,
+  968,
+  152
+ ],
+ "variants": [
+  "jeep_wheel"
+ ]
+}

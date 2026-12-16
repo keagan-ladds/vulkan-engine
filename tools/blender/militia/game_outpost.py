@@ -6,7 +6,8 @@ where the house stood, turned the same way: the look-dev's sun falls on it as in
 yard is laid out from the blueprint (blueprint.py): the road and the garage track as dust, the
 trodden paths, bare earth round each building, grass kept out of the footprints, and light
 probes in the dark insides (the guard post under its sandbag roof, the container, the block room).
-Run game_models.py first (the models), then this:
+The patrol vehicle stands apart from the outpost, drivable: a ve::Vehicle with the sandbox's
+DriveSeat ("Drive" beside it). Run game_models.py first (the models), then this:
 
     python3 game_outpost.py [--assets DIR] [--out FILE]
 
@@ -31,9 +32,18 @@ import game_scene as HSC  # noqa: E402  (the homestead's)
 import blueprint as M  # noqa: E402
 
 SCENE = "militia_outpost.json"
+PREFAB = "prefabs/militia/jeep.prefab"   # the drivable jeep (jeep_prefab), placed by the scene
 # game_models.py's models: (name, whether the player collides with it)
 MODELS = (("guard_post", True), ("gate", True), ("tower", True), ("store", True), ("utility", True), ("garage", True),
-          ("fence", False), ("jeep", True))
+          ("fence", False))
+# The drivable patrol vehicle (game_models.py's jeep_body and jeep_wheel, built in ve::Vehicle's
+# frame: front towards -z, the ground under the tyres at y 0, midway between the axles). The chassis
+# is a box round the tub; the wheels are jeep.py's (axles 1.15 m either side, 0.70 m half track,
+# 0.385 m tyres). Their suspension tops sit where the springs, at rest under the body's weight
+# (Jolt's spring: g / (2 pi f)^2 of sag), hold the tyres where the model has them.
+JEEP = {"mass": 1200.0, "box": (1.7, 0.8, 3.9), "box_at": (0.0, 0.78, 0.0), "centre_of_mass": (0.0, -0.3, 0.0),
+        "axle": 1.15, "half_track": 0.70, "radius": 0.385, "width": 0.23, "travel": 0.25, "frequency": 1.5,
+        "wheel_y": 0.373, "drop": 0.3}
 SITE_CENTRE = (0.0, 5.5)            # layout x, y: the middle of the compound, where the ground is levelled
 ROAD_REACH_M = 90.0                 # the road runs this far either side
 ROAD = {"width": 4.6, "falloff": 1.2, "biomeStrength": 1.0, "biomeFalloff": 1.6}
@@ -119,6 +129,44 @@ def outpost(assets):
                            children=models + hills + probes() + exclusions()), len(models)
 
 
+def jeep(assets):
+    """The patrol vehicle (an instance of the jeep prefab), parked where the look-dev has it: dropped
+    from a little above the yard, so its springs settle it."""
+    if not all(os.path.exists(os.path.join(assets, "models", "militia", m + ".gltf")) for m in ("jeep_body", "jeep_wheel")):
+        return None
+    j, v = M.JEEP, JEEP
+    a = math.radians(j.yaw_deg)
+    at = HSC.to_world((j.centre[0], j.centre[1], 0.0))
+    ahead = HSC.to_world((j.centre[0] + math.cos(a), j.centre[1] + math.sin(a), 0.0))
+    d = (ahead[0] - at[0], ahead[2] - at[2])
+    yaw = math.atan2(-d[0], -d[1])                         # its front (-z) along the layout's heading
+    return {"id": HSC.new_id(), "prefab": PREFAB, "position": [round(at[0], 3), round(at[1] + v["drop"], 3), round(at[2], 3)],
+            "rotation": HSC.quat_y(yaw), "scale": [1, 1, 1]}
+
+
+def jeep_prefab():
+    """The drivable jeep at the origin, as ``prefabs/militia/jeep.prefab`` holds it."""
+    v = JEEP
+    sag = 9.81 / (2.0 * math.pi * v["frequency"]) ** 2     # the springs' rest below full extension
+    top = v["wheel_y"] + 0.05 + v["travel"] - sag          # (ve::Vehicle: 0.05 m above the travel)
+    wheel = HSC.comp("ModelInstance", path="models/militia/jeep_wheel.gltf", staticColliders=False)
+    wheels = []
+    for name, x, z in (("WheelFL", -1, -1), ("WheelFR", 1, -1), ("WheelRL", -1, 1), ("WheelRR", 1, 1)):
+        tyre = HSC.game_object("Tyre", rotation=HSC.quat_y(math.pi) if x < 0 else (0.0, 0.0, 0.0, 1.0), components=[wheel])
+        wheels.append(HSC.game_object(name, (x * v["half_track"], v["wheel_y"], z * v["axle"]), children=[tyre]))
+    body = HSC.game_object("Jeep body", components=[HSC.comp("ModelInstance", path="models/militia/jeep_body.gltf",
+                                                             staticColliders=False)])
+    return HSC.game_object("Jeep", components=[
+        HSC.comp("Rigidbody", type=2, shape=1, shapeSize=list(v["box"]), shapeOffset=list(v["box_at"]), mass=v["mass"],
+                 centerOfMassOffset=list(v["centre_of_mass"]), friction=0.6, surface="Metal"),
+        HSC.comp("Vehicle", frontAxle=-v["axle"], rearAxle=v["axle"], halfTrack=v["half_track"], wheelHeight=round(top, 3),
+                 wheelRadius=v["radius"], wheelWidth=v["width"], suspensionTravel=v["travel"],
+                 suspensionFrequency=v["frequency"], maxSteerAngle=32.0, frontDrive=True, rearDrive=True,
+                 maxEngineTorque=420.0, maxRpm=5200.0),
+        HSC.comp("DriveSeat", exitOffset=[1.6, 0.0, -0.2], cameraTarget=[0.0, 1.3, 0.0], cameraDistance=6.0,
+                 cameraHeight=1.4, reach=3.5)], children=[body] + wheels)
+
+
 def world(showcase, report, cover, ground):
     """The homestead's world without the house's own yard: its cover, stamps and paths go."""
     objects = HSC.world(showcase, report, cover, {}, ground)
@@ -170,9 +218,16 @@ def main(argv=None) -> int:
                     load("textures", "homestead", "ground.json"))
     site, count = outpost(args.assets)
     objects.append(site)
+    if (vehicle := jeep(args.assets)) is not None:
+        objects.append(vehicle)
     feet, yaw, pitch, fov = view(M.CAMERAS["hero"])
     objects.append({"id": HSC.new_id(), "type": "PlayerStart", "name": "PlayerStart", "active": True,
                     "position": [round(v, 3) for v in feet], "rotation": HSC.quat_y(math.radians(yaw)), "scale": [1, 1, 1]})
+    prefab = os.path.join(args.assets, PREFAB)
+    os.makedirs(os.path.dirname(prefab), exist_ok=True)
+    with open(prefab, "w") as f:
+        json.dump({"version": 2, "object": jeep_prefab()}, f, indent=1)
+        f.write("\n")
     path = args.out or os.path.join(args.assets, "scenes", SCENE)
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     with open(path, "w") as f:

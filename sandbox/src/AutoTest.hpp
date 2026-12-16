@@ -180,6 +180,11 @@ public:
     glm::vec3 m_ropeTop{0.0f};
     float m_weldBroke = 0.0f;
     bool m_jointsLogged = false;
+    // The drivable jeep (steps 56-57): the prefab, where it started, its heading then, the drive's phase.
+    ve::ObjectRef<> m_jeep;
+    glm::vec3 m_jeepStart{0.0f};
+    float m_jeepHeading = 0.0f, m_brakeFrom = 0.0f;
+    int m_drivePhase = 0;
     glm::vec3 m_lookAt{0.0f}, m_pointAt{0.0f};
     int m_animSteps = 0;
 

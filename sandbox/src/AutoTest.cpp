@@ -9,6 +9,7 @@
 #include "Player.hpp"
 #include "Power.hpp"
 #include "Props.hpp"
+#include "Vehicles.hpp"
 #include "SavannaLayout.hpp"
 #include "Villager.hpp"
 
@@ -38,6 +39,7 @@
 #include <ve/assets/Model.hpp>
 #include <ve/render/Texture.hpp>
 #include <ve/scene/MeshComponents.hpp>
+#include <ve/scene/Prefab.hpp>
 #include <ve/scene/SaveGame.hpp>
 #include <vfx/Bloom.hpp>
 #include <vfx/ColorGrading.hpp>
@@ -2457,7 +2459,9 @@ void AutoTest::update(float dt)
             // leaves scattered over a 128 px image, about a quarter of it
             // opaque. Averaged, its small mip levels fall below a 0.5 alpha test
             // nearly everywhere (the foliage would vanish in the distance); with
-            // alphaCutoff 0.5 they keep about that quarter.
+            // alphaCutoff 0.5 they keep at least that quarter. (Two levels down
+            // a texel averages 16 leaves or gaps, so its alpha comes in steps of
+            // 1/16: the first share at or above a quarter is ~0.37.)
             {
                 const uint32_t size = 128;
                 std::vector<uint8_t> leaves(size_t(size) * size * 4, 255);
@@ -2484,7 +2488,7 @@ void AutoTest::update(float dt)
                 std::snprintf(line, sizeof(line),
                               "texture alpha coverage: %.2f of the image passes a 0.5 alpha test; two mip levels down: %.2f averaged, "
                               "%.2f with alphaCutoff 0.5: %s",
-                              full, plain, kept, std::abs(full - 0.25f) < 0.03f && plain < 0.4f * full && std::abs(kept - full) < 0.08f ? "yes" : "NO");
+                              full, plain, kept, std::abs(full - 0.25f) < 0.03f && plain < 0.4f * full && kept >= full - 0.01f && kept < full + 0.15f ? "yes" : "NO");
                 log(line);
             }
             // A live edit (like the editor's, unsaved): checked and reverted in step 1.
@@ -3634,7 +3638,100 @@ void AutoTest::physicsSteps(const std::function<void(const std::string&)>& log)
         ve::debug::setChannel("Physics joints", false);
         m_t = 0.0f;
         m_stepFrame = m_frames;
-        m_step = 78; // look-at / aim IK
+        m_step = 56; // the jeep
+        break;
+    }
+    case 56: { // the outpost's jeep (a ve::Vehicle prefab) dropped on the joint yard: it settles on its springs
+        const glm::vec2 yard = layout::kCamp + glm::vec2(-24.0f, 24.0f);
+        if (!m_jeep.get(scene())) {
+            const glm::vec3 at = groundAt(yard) + glm::vec3(0.0f, 0.3f, 0.0f);
+            ve::GameObject* jeep = ve::prefab::instantiate(scene(), "prefabs/militia/jeep.prefab", at, glm::quat(1, 0, 0, 0));
+            if (!jeep || !jeep->getComponent<DriveSeat>() || !jeep->getComponent<ve::Vehicle>()) {
+                log("vehicle: no jeep prefab (prefabs/militia/jeep.prefab with a Vehicle and a DriveSeat)");
+                if (jeep) jeep->destroy();
+                m_step = 78;
+                break;
+            }
+            m_jeep = jeep;
+            faceGround(at, 8.0f);
+            m_t = 0.0f;
+            break;
+        }
+        if (m_t < 3.0f) break;
+        ve::GameObject* jeep = m_jeep.get(scene());
+        const ve::Vehicle* v = jeep->getComponent<ve::Vehicle>();
+        int grounded = 0;
+        for (int i = 0; i < v->wheelCount(); ++i) grounded += v->wheelGrounded(i) ? 1 : 0;
+        const float ride = jeep->transform().position().y - (groundAt(yard).y - 0.1f); // (the tyres' bottom: the model's y 0)
+        log("vehicle: jeep " + std::string(v->created() ? "created" : "NOT created") + ", " + std::to_string(grounded) + " of " +
+            std::to_string(v->wheelCount()) + " wheels on the ground (4: " + (grounded == 4 ? "yes" : "NO") + ")");
+        log("vehicle: settled with its tyres " + std::to_string(ride) + " m off the ground (under 0.08: " +
+            (std::abs(ride) < 0.08f ? "yes" : "NO") + "), parked: speed " + std::to_string(v->forwardSpeed()) + " m/s");
+        shot("8c-jeep-parked");
+        // Get in (its "Drive"), as the player's Interactor would.
+        Player* player = localPlayer(scene());
+        DriveSeat* seat = jeep->getComponent<DriveSeat>();
+        player->enterVehicle(*seat);
+        player->driveOverride = glm::vec3(1.0f, 0.0f, 0.0f); // full throttle, straight on
+        const auto* cc = player->getComponent<ve::CharacterController>();
+        log(std::string("vehicle: in the driver's seat: ") + (player->driving() && seat->occupied() ? "yes" : "NO") +
+            ", the capsule out of the world: " + (cc && !cc->collision() ? "yes" : "NO"));
+        m_jeepStart = jeep->transform().position();
+        m_jeepHeading = ve::math::yawOf(jeep->transform().forward());
+        m_drivePhase = 0;
+        m_t = 0.0f;
+        m_step = 57;
+        break;
+    }
+    case 57: { // drive: throttle, steer, brake, get out
+        ve::GameObject* jeep = m_jeep.get(scene());
+        Player* player = localPlayer(scene());
+        ve::Vehicle* v = jeep ? jeep->getComponent<ve::Vehicle>() : nullptr;
+        if (!v) {
+            log("vehicle: the jeep went away");
+            m_step = 78;
+            break;
+        }
+        const float heading = ve::math::yawOf(jeep->transform().forward());
+        if (m_drivePhase == 0 && m_t >= 3.0f) {
+            const glm::vec3 moved = jeep->transform().position() - m_jeepStart;
+            const float ahead = glm::dot(moved, glm::vec3(-std::sin(m_jeepHeading), 0.0f, -std::cos(m_jeepHeading)));
+            const float cam = glm::distance(player->eyePosition(), jeep->transform().position());
+            log("vehicle: 3 s of throttle: " + std::to_string(ahead) + " m ahead (over 6: " + (ahead > 6.0f ? "yes" : "NO") + ") at " +
+                std::to_string(v->forwardSpeed()) + " m/s in gear " + std::to_string(v->gear()) + ", " +
+                std::to_string(v->engineRpm()) + " rpm");
+            log("vehicle: the chase camera " + std::to_string(cam) + " m from it (3-10: " + (cam > 3.0f && cam < 10.0f ? "yes" : "NO") + ")");
+            shot("8d-jeep-driving");
+            player->driveOverride = glm::vec3(0.6f, 1.0f, 0.0f); // turn right
+            m_jeepHeading = heading;
+            m_drivePhase = 1;
+            m_t = 0.0f;
+        } else if (m_drivePhase == 1 && m_t >= 2.0f) {
+            const float turned = glm::degrees(std::remainder(heading - m_jeepHeading, 6.2831853f));
+            log("vehicle: 2 s steering right: turned " + std::to_string(turned) + " degrees (right, over 15: " +
+                (turned < -15.0f ? "yes" : "NO") + ")");
+            player->driveOverride = glm::vec3(-1.0f, 0.0f, 0.0f); // backwards while moving forwards: the brakes
+            m_brakeFrom = v->forwardSpeed();
+            m_drivePhase = 2;
+            m_t = 0.0f;
+        } else if (m_drivePhase == 2 && (std::abs(v->forwardSpeed()) < 0.3f || m_t >= 4.0f)) {
+            log("vehicle: braking from " + std::to_string(m_brakeFrom) + " m/s: stopped in " + std::to_string(m_t) + " s (under 4: " +
+                (m_t < 4.0f ? "yes" : "NO") + ")");
+            player->driveOverride.reset();
+            player->exitVehicle();
+            const float away = glm::distance(player->transform().position(), jeep->transform().position());
+            const auto* cc = player->getComponent<ve::CharacterController>();
+            const DriveSeat* seat = jeep->getComponent<DriveSeat>();
+            log(std::string("vehicle: got out beside it: ") + (!player->driving() && cc && cc->collision() && away < 3.5f ? "yes" : "NO") +
+                " (" + std::to_string(away) + " m from it), hand brake on: " + (v->handBrake >= 1.0f && !seat->occupied() ? "yes" : "NO"));
+            m_drivePhase = 3;
+            m_t = 0.0f;
+        } else if (m_drivePhase == 3 && m_t >= 0.5f) {
+            jeep->destroy();
+            m_t = 0.0f;
+            m_stepFrame = m_frames;
+            m_step = 78; // look-at / aim IK
+        }
         break;
     }
     case 78:
