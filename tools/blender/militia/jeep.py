@@ -108,12 +108,18 @@ class Parts:
             self.bms[key] = bmesh.new()
         return self.bms[key]
 
-    def finish(self, name, coll, mat, matrix, bevel_keys=("body",)):
+    def finish(self, name, coll, mat, matrix, bevel_keys=("body",), make=None):
+        """One object per key. ``make(name, bm, key)`` builds it from a bmesh already moved to world
+        space (the detailed build: attributes need world positions); else it is placed by ``matrix``."""
         out = []
         for key, bm in self.bms.items():
-            o = hs.object_from_bmesh("%s_%s" % (name, key), bm, coll, smooth_angle_deg=35)
-            o.data.materials.append(mat(key))
-            o.matrix_world = matrix
+            if make:
+                bmesh.ops.transform(bm, matrix=matrix, verts=bm.verts)
+                o = make("%s_%s" % (name, key), bm, key)
+            else:
+                o = hs.object_from_bmesh("%s_%s" % (name, key), bm, coll, smooth_angle_deg=35)
+                o.data.materials.append(mat(key))
+                o.matrix_world = matrix
             if key in bevel_keys and not os.environ.get("JEEP_NOBEVEL"):
                 m = o.modifiers.new("bevel", "BEVEL")
                 m.width, m.segments, m.limit_method, m.angle_limit = 0.007, 2, "ANGLE", math.radians(40)
@@ -361,8 +367,9 @@ def cargo(P, clay=False):
     pr.box(P["cargo"], m, (0.3, 0.17, 0.2), bevel=0.008)
 
 
-def build(coll, mat, matrix=Matrix(), name="jeep", clay=False):
-    """The whole vehicle as one object per material key, placed by ``matrix``."""
+def build(coll, mat, matrix=Matrix(), name="jeep", clay=False, make=None, decals=None):
+    """The whole vehicle as one object per material key, placed by ``matrix``; ``make`` and
+    ``decals(P)`` are the detailed build's object factory and paintwork."""
     P = Parts()
     for xa in (XF, XR):
         for s in (-1, 1):
@@ -373,7 +380,118 @@ def build(coll, mat, matrix=Matrix(), name="jeep", clay=False):
     windscreen(P)
     tubes(P)
     cargo(P, clay)
-    return P.finish(name, coll, mat, matrix)
+    if decals:
+        decals(P)
+    return P.finish(name, coll, mat, matrix, make=make)
+
+
+# ----------------------------------------------------------------------------------- detailed build
+def _smooth(e0, e1, x):
+    t = max(0.0, min(1.0, (x - e0) / (e1 - e0)))
+    return t * t * (3 - 2 * t)
+
+
+def materials():
+    """Faded olive drab over steel, chipped where boots and hands go, red dust low down."""
+    olive = dict(color=(0.058, 0.062, 0.033), rough=0.6, metallic=0.25, chalk=(0.15, 0.14, 0.1), chalk_rough=0.86,
+                 patches=0.1, splash=0.9, mottle=0.16, dust=0.6, rust_tint=(0.6, 0.48, 0.4), bare=(0.2, 0.19, 0.18))
+    body = pr.paint_material("mo_jeep_paint", **olive)
+    return {
+        "body": body, "panel": body,
+        "rim": pr.paint_material("mo_jeep_rim", color=(0.05, 0.054, 0.03), rough=0.62, metallic=0.25,
+                                 chalk=(0.13, 0.12, 0.09), patches=0.2, splash=1.0, dust=0.7, mottle=0.2),
+        "chassis": pr.paint_material("mo_jeep_chassis", color=(0.03, 0.029, 0.027), rough=0.66, metallic=0.4,
+                                     chalk=(0.1, 0.09, 0.075), patches=0.35, splash=1.0, dust=0.8, mottle=0.2),
+        "tube": pr.paint_material("mo_jeep_tube", color=(0.036, 0.036, 0.033), rough=0.55, metallic=0.5,
+                                  chalk=(0.11, 0.1, 0.09), patches=0.15, splash=0.8, dust=0.5),
+        "tyre": pr.paint_material("mo_jeep_tyre", color=(0.022, 0.021, 0.02), rough=0.9, chalk=(0.05, 0.045, 0.04),
+                                  chalk_rough=0.95, splash=0.7, dust=0.35, mottle=0.1),
+        "glass": pr.plastic_material("mo_jeep_glass", (0.5, 0.53, 0.5), 0.04, dust=0.8, transmission=0.92),
+        "lamp": pr.plastic_material("mo_jeep_lamp", (0.42, 0.42, 0.4), 0.1, dust=0.6, transmission=0.5),
+        "tail": pr.plastic_material("mo_jeep_tail", (0.28, 0.02, 0.012), 0.2, dust=0.6, transmission=0.4),
+        "seat": pr.cloth_material("mo_jeep_seat", (0.075, 0.068, 0.045), translucent=0.0, fade=0.5),
+        "canvas": pr.cloth_material("mo_jeep_canvas", (0.12, 0.11, 0.065), translucent=0.05, fade=0.4),
+        "cargo": pr.paint_material("mo_jeep_cans", color=(0.045, 0.05, 0.028), rough=0.5, metallic=0.5,
+                                   chalk=(0.1, 0.1, 0.075), patches=0.15, mottle=0.15, dust=0.6),
+    }
+
+
+def weathering(key, inv):
+    """Per-vertex paint attributes from the vehicle-frame position: chips at the door cut-outs, step,
+    beltline, bonnet latches and bull bar; rust on the sills; sun chalking on what faces up."""
+    rot = inv.to_3x3()
+
+    def fn(p, n):
+        q, m = inv @ Vector(p), (rot @ Vector(n)).normalized()
+        sun = _smooth(0.0, 0.8, 0.75 * m.z + 0.25)
+        wear = 0.0
+        if key in ("body", "panel", "tube"):
+            if -0.5 < q.x < 0.46 and abs(q.y) > BODY_Y - 0.05 and q.z > 0.84:
+                wear = 0.85                                          # door cut-outs, climbed over
+            elif abs(q.y) > BODY_Y - 0.03 and abs(q.z - BELT_Z) < 0.03:
+                wear = 0.6                                           # beltline lip
+            elif q.z < 0.53 and -0.32 < q.x < 0.22:
+                wear = 0.95                                          # steps
+            elif q.x > 1.9:
+                wear = 0.55                                          # bull bar and bumper
+            elif 1.44 < q.x < 1.52 and q.z > 0.98:
+                wear = 0.7
+        rust = 0.45 * _smooth(0.78, 0.63, q.z) if key in ("body", "panel", "chassis") else 0.0
+        return {"sun": sun, "rust": rust, "wear": wear, "streak": 0.0,
+                "dustin": 0.8 if (key == "body" and q.z < FLOOR_Z + 0.05 and abs(q.y) < BODY_Y - 0.05) else 0.0}
+    return fn
+
+
+def paintwork(B, matrix):
+    """The emblem on the bonnet and RV-7 / 12 stencilled on both sides of the tub (invented marks)."""
+    import paint
+    out = []
+    side = paint.stencil_image("jeep_side", [("RV-7", 40, 40, 260), ("12", 960, 40, 260)], 1400, 360)
+    zb = lambda x: 1.1 - 0.06 * (x - SCUTTLE_X) / (1.72 - SCUTTLE_X) + 0.0025  # noqa: E731
+    for name, img, fn in (
+            ("emblem", paint.emblem_image(),
+             lambda u, v: Vector((1.0 + 0.34 * v, 0.27 - 0.34 * (u - 0.5) - 0.0, zb(1.0 + 0.34 * v)))),
+            ("side_l", side, lambda u, v: Vector((-0.6 - 1.05 * u, BODY_Y + 0.0025, 1.005 + 0.135 * v))),
+            ("side_r", side, lambda u, v: Vector((-1.65 + 1.05 * u, -BODY_Y - 0.0025, 1.005 + 0.135 * v)))):
+        bm = bmesh.new()
+        uv = bm.loops.layers.uv.new("UVMap")
+        pr.grid_sheet(bm, 12, 6, fn, uv)
+        bmesh.ops.transform(bm, matrix=matrix, verts=bm.verts)
+        o = hs.object_from_bmesh("mo_jeep_" + name, bm, B.coll, smooth_angle_deg=30)
+        o.data.materials.append(paint.decal_material("mo_jeep_%s_paint" % name.split("_")[0], img))
+        out.append(o)
+    return out
+
+
+def place(x, y, yaw_deg, ground):
+    """The vehicle's matrix standing at plan (x, y): settled on ``ground(x, y)`` under its four wheels,
+    pitched and rolled to them, 8 mm sunk into the dirt."""
+    yaw = math.radians(yaw_deg)
+    f, l = Vector((math.cos(yaw), math.sin(yaw), 0)), Vector((-math.sin(yaw), math.cos(yaw), 0))
+    c = Vector((x, y, 0))
+    h = {(a, s): ground(*(c + f * xa + l * s * YW).xy) for a, xa in (("f", XF), ("r", XR)) for s in (-1, 1)}
+    z = sum(h.values()) / 4 - 0.008
+    pitch = math.atan2((h["f", -1] + h["f", 1]) - (h["r", -1] + h["r", 1]), 2 * WB)
+    roll = math.atan2((h["f", 1] + h["r", 1]) - (h["f", -1] + h["r", -1]), 4 * YW)
+    return (Matrix.Translation((x, y, z)) @ Matrix.Rotation(yaw, 4, "Z") @ Matrix.Rotation(-pitch, 4, "Y")
+            @ Matrix.Rotation(roll, 4, "X"))
+
+
+def build_detailed(B, x, y, yaw_deg, ground):
+    """The textured vehicle into the outpost's builder ``B`` (objects named ``mo_jeep_*``)."""
+    mats = materials()
+    m = place(x, y, yaw_deg, ground)
+    inv = m.inverted()
+
+    def make(name, bm, key):
+        o = B.obj(name, bm, mats[key], smooth=35, attrs=weathering(key, inv))
+        o.name = "mo_" + name
+        if key == "body":
+            mod = o.modifiers.new("bevel", "BEVEL")
+            mod.width, mod.segments, mod.limit_method, mod.angle_limit = 0.007, 2, "ANGLE", math.radians(40)
+        return o
+    objs = build(B.coll, lambda k: mats[k], m, make=make)
+    return objs + paintwork(B, m)
 
 
 # --------------------------------------------------------------------------------------- turnaround

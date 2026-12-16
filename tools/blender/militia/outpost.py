@@ -353,6 +353,9 @@ def _ground_attributes(obj, spills):
                              (2.3, 3.1, -2.4, -1.5), (3.6, 5.2, -1.8, -1.3)]
     import compound
     boxes += compound.footprints()
+    cs = M.JEEP.corners()                                                        # parked on, worn bare
+    boxes.append((min(c[0] for c in cs) + 0.4, max(c[0] for c in cs) - 0.4, min(c[1] for c in cs) + 0.4,
+                  max(c[1] for c in cs) - 0.4))
     for x0, x1, y0, y1 in boxes:
         near = np.minimum(near, np.hypot(np.maximum(np.maximum(x0 - X, X - x1), 0.0), np.maximum(np.maximum(y0 - Y, Y - y1), 0.0)))
     trodden = np.clip(1.0 - near / 1.2, 0.0, 1.0)
@@ -777,6 +780,10 @@ def build_all(scene):
     import fence
     fence.build(B)
     print("  fence %.1f s" % (time.time() - t0))
+    import jeep
+    j = M.JEEP
+    jeep.build_detailed(B, j.centre[0], j.centre[1], j.yaw_deg, base_ground)
+    print("  vehicle %.1f s" % (time.time() - t0))
     B.finish_fixings()
     rf.build_nails(R)
     return B, R

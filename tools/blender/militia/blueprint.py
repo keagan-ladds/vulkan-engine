@@ -322,6 +322,26 @@ class Fence:
 FENCE = Fence()
 
 
+# ------------------------------------------------------------------------------- patrol vehicle
+@dataclass(frozen=True)
+class Vehicle:
+    """The patrol vehicle (jeep.py) parked in the yard before the garage, nose toward the gate."""
+    centre: Vec2 = (11.0, 1.6)
+    yaw_deg: float = 218.0
+    half_length: float = 2.1               # bull bar to spare wheel
+    half_width: float = 0.9
+
+    def corners(self):
+        a = math.radians(self.yaw_deg)
+        f, l = (math.cos(a), math.sin(a)), (-math.sin(a), math.cos(a))
+        return [(self.centre[0] + f[0] * sf * self.half_length + l[0] * sl * self.half_width,
+                 self.centre[1] + f[1] * sf * self.half_length + l[1] * sl * self.half_width)
+                for sf, sl in ((1, 1), (1, -1), (-1, -1), (-1, 1))]
+
+
+JEEP = Vehicle()
+
+
 # ---------------------------------------------------------------------------------------- cameras
 @dataclass(frozen=True)
 class Camera:
@@ -346,6 +366,9 @@ CAMERAS: Dict[str, Camera] = {
     "store": Camera("store", (5.0, 4.0, 1.6), (1.6, 8.1, 1.2), 26.0),
     "utility": Camera("utility", (-8.7, 2.4, 1.7), (-9.9, 8.8, 1.7), 26.0),
     # the perimeter: razor wire on the verge, the vehicle gate open over the garage track
+    # the patrol vehicle: front three-quarter from the track, rear three-quarter from the east
+    "jeep": Camera("jeep", (8.7, -3.1, 1.5), (11.0, 1.5, 0.85), 35.0),
+    "jeep_rear": Camera("jeep_rear", (15.6, -0.5, 1.9), (11.1, 1.9, 0.8), 35.0),
     "fence": Camera("fence", (15.2, -5.4, 1.45), (5.0, -1.4, 0.9), 30.0),
 }
 
@@ -415,6 +438,16 @@ def self_check(verbose: bool = True) -> List[str]:
         for (a0, a1) in f.coils:
             check(not (a0[0] - 0.8 < x < a1[0] + 0.8 and abs(y - a0[1]) < f.coil_radius + DRUM_DIA / 2 + 0.05),
                   "the razor wire clears the chicane drum at %s" % ((x, y),))
+    j = JEEP
+    cs = j.corners()
+    check(all(c[1] > f.line[0][1] + 0.5 for c in cs) and all(c[0] < f.line[3][0] - 0.5 for c in cs),
+          "the vehicle stands inside the fence")
+    check(all(c[1] < ga.slab[2] - 0.05 for c in cs), "the vehicle stands clear of the garage slab")
+    tx0, ty0 = ga.track_from
+    check(all((c[0] - tx0) * 6.2 - (c[1] - ty0) * 3.6 > 1.15 * 7.17 for c in cs), "the vehicle stands clear of the track's ruts")
+    gate_tip = (f.gate_hinge[0] + f.gate_width * math.cos(math.radians(180 - f.gate_open_deg)),
+                f.gate_hinge[1] + f.gate_width * math.sin(math.radians(180 - f.gate_open_deg)))
+    check(min(math.hypot(c[0] - gate_tip[0], c[1] - gate_tip[1]) for c in cs) > 0.8, "the open gate clears the vehicle")
     if verbose:
         print("store: %.2f x %.2f x %.2f on %.2f sleepers at %s" % (st.length, st.width, st.height, st.sleeper_h, st.centre))
         print("utility: %.1f x %.1f m, roof %+.2f -> %+.2f; mast %.1f m" % (u.x1 - u.x0, u.y1 - u.y0, u.roof_z(u.y0),
