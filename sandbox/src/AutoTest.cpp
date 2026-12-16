@@ -3638,10 +3638,10 @@ void AutoTest::physicsSteps(const std::function<void(const std::string&)>& log)
         ve::debug::setChannel("Physics joints", false);
         m_t = 0.0f;
         m_stepFrame = m_frames;
-        m_step = 56; // the jeep
+        m_step = 90; // the jeep
         break;
     }
-    case 56: { // the outpost's jeep (a ve::Vehicle prefab) dropped on the joint yard: it settles on its springs
+    case 90: { // the outpost's jeep (a ve::Vehicle prefab) dropped on the joint yard: it settles on its springs
         const glm::vec2 yard = layout::kCamp + glm::vec2(-24.0f, 24.0f);
         if (!m_jeep.get(scene())) {
             const glm::vec3 at = groundAt(yard) + glm::vec3(0.0f, 0.3f, 0.0f);
@@ -3654,10 +3654,10 @@ void AutoTest::physicsSteps(const std::function<void(const std::string&)>& log)
             }
             m_jeep = jeep;
             faceGround(at, 8.0f);
-            m_t = 0.0f;
+            m_simT = 0.0f;
             break;
         }
-        if (m_t < 3.0f) break;
+        if (m_simT < 2.0f) break;
         ve::GameObject* jeep = m_jeep.get(scene());
         const ve::Vehicle* v = jeep->getComponent<ve::Vehicle>();
         int grounded = 0;
@@ -3679,11 +3679,11 @@ void AutoTest::physicsSteps(const std::function<void(const std::string&)>& log)
         m_jeepStart = jeep->transform().position();
         m_jeepHeading = ve::math::yawOf(jeep->transform().forward());
         m_drivePhase = 0;
-        m_t = 0.0f;
-        m_step = 57;
+        m_simT = 0.0f;
+        m_step = 91;
         break;
     }
-    case 57: { // drive: throttle, steer, brake, get out
+    case 91: { // drive: throttle, steer, brake, get out
         ve::GameObject* jeep = m_jeep.get(scene());
         Player* player = localPlayer(scene());
         ve::Vehicle* v = jeep ? jeep->getComponent<ve::Vehicle>() : nullptr;
@@ -3693,7 +3693,7 @@ void AutoTest::physicsSteps(const std::function<void(const std::string&)>& log)
             break;
         }
         const float heading = ve::math::yawOf(jeep->transform().forward());
-        if (m_drivePhase == 0 && m_t >= 3.0f) {
+        if (m_drivePhase == 0 && m_simT >= 3.0f) {
             const glm::vec3 moved = jeep->transform().position() - m_jeepStart;
             const float ahead = glm::dot(moved, glm::vec3(-std::sin(m_jeepHeading), 0.0f, -std::cos(m_jeepHeading)));
             const float cam = glm::distance(player->eyePosition(), jeep->transform().position());
@@ -3705,28 +3705,31 @@ void AutoTest::physicsSteps(const std::function<void(const std::string&)>& log)
             player->driveOverride = glm::vec3(0.6f, 1.0f, 0.0f); // turn right
             m_jeepHeading = heading;
             m_drivePhase = 1;
-            m_t = 0.0f;
-        } else if (m_drivePhase == 1 && m_t >= 2.0f) {
+            m_simT = 0.0f;
+        } else if (m_drivePhase == 1 && m_simT >= 2.0f) {
             const float turned = glm::degrees(std::remainder(heading - m_jeepHeading, 6.2831853f));
+            const float lean = glm::degrees(std::acos(std::clamp(jeep->transform().up().y, -1.0f, 1.0f)));
             log("vehicle: 2 s steering right: turned " + std::to_string(turned) + " degrees (right, over 15: " +
-                (turned < -15.0f ? "yes" : "NO") + ")");
+                (turned < -15.0f ? "yes" : "NO") + "), leaning " + std::to_string(lean) + " degrees (under 20: " +
+                (lean < 20.0f ? "yes" : "NO") + ")");
             player->driveOverride = glm::vec3(-1.0f, 0.0f, 0.0f); // backwards while moving forwards: the brakes
             m_brakeFrom = v->forwardSpeed();
             m_drivePhase = 2;
-            m_t = 0.0f;
-        } else if (m_drivePhase == 2 && (std::abs(v->forwardSpeed()) < 0.3f || m_t >= 4.0f)) {
-            log("vehicle: braking from " + std::to_string(m_brakeFrom) + " m/s: stopped in " + std::to_string(m_t) + " s (under 4: " +
-                (m_t < 4.0f ? "yes" : "NO") + ")");
+            m_simT = 0.0f;
+        } else if (m_drivePhase == 2 && (std::abs(v->forwardSpeed()) < 0.3f || m_simT >= 4.0f)) {
+            log("vehicle: braking from " + std::to_string(m_brakeFrom) + " m/s: stopped in " + std::to_string(m_simT) + " s (under 4: " +
+                (m_simT < 4.0f ? "yes" : "NO") + ")");
             player->driveOverride.reset();
             player->exitVehicle();
             const float away = glm::distance(player->transform().position(), jeep->transform().position());
             const auto* cc = player->getComponent<ve::CharacterController>();
             const DriveSeat* seat = jeep->getComponent<DriveSeat>();
-            log(std::string("vehicle: got out beside it: ") + (!player->driving() && cc && cc->collision() && away < 3.5f ? "yes" : "NO") +
+            log(std::string("vehicle: got out beside it: ") +
+                (!player->driving() && cc && cc->collision() && away > 1.2f && away < 3.5f ? "yes" : "NO") +
                 " (" + std::to_string(away) + " m from it), hand brake on: " + (v->handBrake >= 1.0f && !seat->occupied() ? "yes" : "NO"));
             m_drivePhase = 3;
-            m_t = 0.0f;
-        } else if (m_drivePhase == 3 && m_t >= 0.5f) {
+            m_simT = 0.0f;
+        } else if (m_drivePhase == 3 && m_simT >= 0.5f) {
             jeep->destroy();
             m_t = 0.0f;
             m_stepFrame = m_frames;

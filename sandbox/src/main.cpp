@@ -14,6 +14,7 @@
 #include "Building.hpp"
 #include "Backdrop.hpp"
 #include "Player.hpp"
+#include "Vehicles.hpp"
 #include "AutoTest.hpp"
 #include "Harvest.hpp"
 #include "Hud.hpp"
@@ -738,12 +739,15 @@ void setUpLevel(ve::Engine& engine, const std::vector<ve::GameObject*>& level)
     // (set at all: these carry values, e.g. SAVANNA_AUTOTEST=23, SAVANNA_NET=host)
     const bool tools = ve::env::get("SAVANNA_AUTOTEST") || ve::env::flag("SAVANNA_EDITOR") || ve::env::get("SAVANNA_EDITORTEST") ||
                        ve::env::get("SAVANNA_PHOTO") || ve::env::get("SAVANNA_TOUR") || ve::env::get("SAVANNA_STREAMTEST") || ve::env::get("VE_BENCH") || ve::env::get("SAVANNA_POSE") ||
-                       ve::env::get("SAVANNA_NET");
+                       ve::env::get("SAVANNA_NET") || ve::env::get("SAVANNA_DRIVE");
     scene.spawn<MainMenu>(ve::env::flag("SAVANNA_MENU") || (!tools && !MainMenu::s_played));
     if (const auto f = ve::env::get("SAVANNA_POSE")) {
         float x, y, z, yaw, pitch;
         if (std::sscanf(std::string(*f).c_str(), "%f,%f,%f,%f,%f", &x, &y, &z, &yaw, &pitch) == 5) player.setPose({x, y, z}, yaw, pitch);
     }
+    // SAVANNA_DRIVE=<script> [SAVANNA_RECORD=<folder>]: drive the nearest vehicle along a script (Vehicles.hpp).
+    if (const auto drive = ve::env::get("SAVANNA_DRIVE"))
+        scene.spawn<DriveDemo>(std::string(*drive), std::string(ve::env::get("SAVANNA_RECORD").value_or("")));
     // SAVANNA_HIDE_RIVERS=1: the rivers' and lakes' surfaces aren't drawn (A/B timings).
     if (ve::env::flag("SAVANNA_HIDE_RIVERS")) scene.spawn<HideRivers>();
 }

@@ -41,7 +41,7 @@ MODELS = (("guard_post", True), ("gate", True), ("tower", True), ("store", True)
 # is a box round the tub; the wheels are jeep.py's (axles 1.15 m either side, 0.70 m half track,
 # 0.385 m tyres). Their suspension tops sit where the springs, at rest under the body's weight
 # (Jolt's spring: g / (2 pi f)^2 of sag), hold the tyres where the model has them.
-JEEP = {"mass": 1200.0, "box": (1.7, 0.8, 3.9), "box_at": (0.0, 0.78, 0.0), "centre_of_mass": (0.0, -0.3, 0.0),
+JEEP = {"mass": 1200.0, "box": (1.7, 0.8, 3.9), "box_at": (0.0, 0.78, 0.0), "centre_of_mass": (0.0, -0.4, 0.0), "anti_roll": 5000.0,
         "axle": 1.15, "half_track": 0.70, "radius": 0.385, "width": 0.23, "travel": 0.25, "frequency": 1.5,
         "wheel_y": 0.373, "drop": 0.3}
 SITE_CENTRE = (0.0, 5.5)            # layout x, y: the middle of the compound, where the ground is levelled
@@ -162,6 +162,7 @@ def jeep_prefab():
         HSC.comp("Vehicle", frontAxle=-v["axle"], rearAxle=v["axle"], halfTrack=v["half_track"], wheelHeight=round(top, 3),
                  wheelRadius=v["radius"], wheelWidth=v["width"], suspensionTravel=v["travel"],
                  suspensionFrequency=v["frequency"], maxSteerAngle=32.0, frontDrive=True, rearDrive=True,
+                 antiRollStiffness=v["anti_roll"],
                  maxEngineTorque=420.0, maxRpm=5200.0),
         HSC.comp("DriveSeat", exitOffset=[1.6, 0.0, -0.2], cameraTarget=[0.0, 1.3, 0.0], cameraDistance=6.0,
                  cameraHeight=1.4, reach=3.5)], children=[body] + wheels)

@@ -128,11 +128,12 @@ The jeep is a `ve::Vehicle` (Jolt's wheeled vehicle) in
 
 
 - **Chassis**: a dynamic `Rigidbody`, a 1.7 x 0.8 x 3.9 m box round the
-  tub, 1200 kg, its centre of mass 0.3 m lower than the box's. The body
+  tub, 1200 kg, its centre of mass 0.4 m lower than the box's (about axle
+  height: it leans in hard turns but stays on its wheels). The body
   model is a child; nothing else collides.
 - **Wheels**: jeep.py's own layout (axles 1.15 m either side of the
   middle, 0.70 m half track, 0.385 m tyres), 4WD, 0.25 m of travel at
-  1.5 Hz. The suspension tops are set so the springs, sagging
+  1.5 Hz, 5000 N/m anti-roll bars. The suspension tops are set so the springs, sagging
   g / (2 pi f)^2 = 0.11 m under the body's weight, hold the tyres where the
   model has them. `WheelFL` / `FR` / `RL` / `RR` children carry the
   `jeep_wheel` model; the left ones turn it 180 degrees, so every wheel
@@ -140,14 +141,14 @@ The jeep is a `ve::Vehicle` (Jolt's wheeled vehicle) in
 - **Driving** (sandbox, `Vehicles.hpp`): a `DriveSeat` on the jeep offers
   **[E] Drive**. In the seat, W / S give throttle and reverse (braking
   first while it still rolls the other way), A / D steer (easing to full
-  lock in a third of a second), Space is the hand brake, the mouse swings
+  lock in a third of a second, and locking less the faster it goes), Space is the hand brake, the mouse swings
   the chase camera, and E gets out on the driver's side (the right; the
   left when that is blocked). The player's capsule leaves the world while
   driving (`CharacterController::setCollision(false)`), so it doesn't
   collide with the seat it sits in. Left alone, the seat holds the hand
   brake on.
 
-The autotest (steps 56 and 57) drops the prefab on the joint yard and
+The autotest (steps 90 and 91; `SAVANNA_AUTOTEST=90` runs them alone) drops the prefab on the joint yard and
 checks it settles on four wheels at the model's ride height. It then
 drives it, steers it right, brakes it to a stop and gets out.
 

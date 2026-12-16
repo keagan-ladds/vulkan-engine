@@ -241,7 +241,9 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   (`game_models.py --part jeep_body|jeep_wheel`). In the sandbox a
   `DriveSeat` component offers "Drive": W / S throttle and brake, A / D
   steer, Space hand brake, a chase camera, E to get out
-  (`Player::enterVehicle` / `exitVehicle`). Autotest steps 56-57 settle,
+  (`Player::enterVehicle` / `exitVehicle`). `SAVANNA_DRIVE=<script>` (with
+  `SAVANNA_RECORD=<folder>`) drives a scripted route and records it
+  (docs/04-agent-handoff.md "Driving clip"). Autotest steps 90-91 settle,
   drive, steer and brake it.
 - **Scene: the militia outpost** (`scenes/militia_outpost.json`,
   docs/17-militia-outpost.md): a checkpoint, compound, barbed-wire perimeter

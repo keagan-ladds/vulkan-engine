@@ -41,7 +41,7 @@
      "mass": 1200.0,
      "centerOfMassOffset": [
       0.0,
-      -0.3,
+      -0.4,
       0.0
      ],
      "friction": 0.6,
@@ -63,6 +63,7 @@
      "maxSteerAngle": 32.0,
      "frontDrive": true,
      "rearDrive": true,
+     "antiRollStiffness": 5000.0,
      "maxEngineTorque": 420.0,
      "maxRpm": 5200.0
     }

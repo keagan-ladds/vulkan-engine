@@ -14,6 +14,9 @@
 
 #include <glm/glm.hpp>
 
+#include <string>
+#include <vector>
+
 namespace ve {
 class Vehicle;
 }
@@ -43,6 +46,29 @@ public:
 
 private:
     bool m_occupied = false;
+};
+
+/// Test hook (SAVANNA_DRIVE=<script>, SAVANNA_RECORD=<folder>): puts the
+/// player in the DriveSeat nearest it and drives a script of segments
+/// "seconds:throttle:steering[:handBrake]" separated by ';' (e.g.
+/// "1:0.5:0;3:0.4:0.8;1.5:-1:0"), logging the vehicle's path; with
+/// SAVANNA_RECORD every frame from getting in is written there as
+/// frame_NNNN.png (use VE_FIXED_DT for a steady frame rate). Quits when the
+/// script ends.
+class DriveDemo : public ve::GameObject {
+public:
+    DriveDemo(const std::string& script, std::string recordFolder);
+    void update(float dt) override;
+
+private:
+    struct Segment {
+        float seconds = 0.0f, throttle = 0.0f, steering = 0.0f, handBrake = 0.0f;
+    };
+    std::vector<Segment> m_script;
+    std::string m_record;
+    float m_t = 0.0f, m_driveT = 0.0f, m_logT = 0.0f;
+    int m_frame = 0;
+    bool m_driving = false;
 };
 
 } // namespace savanna

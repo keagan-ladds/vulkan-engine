@@ -45,6 +45,7 @@ class AutoTest : public ve::GameObject {
 public:
     static void startAt(int step) { if (s_resume == 0) s_resume = step; } // (a reload resumes where it was)
     explicit AutoTest(const ve::Terrain& terrain) : GameObject("AutoTest"), m_terrainRef(&terrain), m_step(s_resume) { s_resume = 0; }
+    void fixedUpdate(float dt) override { m_simT += dt; }
     void start() override;
     void update(float dt) override;
 
@@ -180,10 +181,11 @@ public:
     glm::vec3 m_ropeTop{0.0f};
     float m_weldBroke = 0.0f;
     bool m_jointsLogged = false;
-    // The drivable jeep (steps 56-57): the prefab, where it started, its heading then, the drive's phase.
+    // The drivable jeep (steps 90-91): the prefab, where it started, its heading then, the drive's phase.
     ve::ObjectRef<> m_jeep;
     glm::vec3 m_jeepStart{0.0f};
     float m_jeepHeading = 0.0f, m_brakeFrom = 0.0f;
+    float m_simT = 0.0f; // physics time (fixed steps) since the drive's phase began: slow frames step less than they last
     int m_drivePhase = 0;
     glm::vec3 m_lookAt{0.0f}, m_pointAt{0.0f};
     int m_animSteps = 0;
