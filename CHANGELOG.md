@@ -276,9 +276,12 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   or asleep; far beyond the world's streaming range a sleeping squad's members
   are unloaded to records and loaded again with the same ids on the way back
   (`Director::unloadRange`/`loadRange`, from the `WorldStreamer` by default); a
-  squad wakes only where there is navmesh under its token. The militia
-  outpost's navmesh streams 320 m round the camera instead of a 160 m square.
-  Autotest `ai` step 97.
+  squad wakes only where there is navmesh under its token. A woken squad's
+  leader carries on to the waypoint its token was going to (and a token starts
+  from the leader's), instead of the nearest one, which could be behind it.
+  The militia outpost's navmesh streams 320 m round the camera instead of a
+  160 m square; the log says how many navmesh tiles are ready when loading
+  ends. Autotest `ai` step 97.
 - **Squads far from the player run off-screen** (sandbox,
   docs/19-npc-architecture.md step 6, "Off-screen simulation"): an `AI
   director` puts a calm squad more than 300 m from every player to sleep (its

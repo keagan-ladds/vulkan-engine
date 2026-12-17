@@ -353,9 +353,11 @@ second:
 - **Taking a vehicle.** A sleeping squad on foot whose leader can drive, with
   a trip longer than the leader's `driveDistance` (or a route for vehicles),
   looks for its own vehicle within 100 m or a free one nobody has claimed
-  within 35 m. Its token walks there and the squad gets in, all of them or
-  none: the leader at the wheel, the vehicle hidden (`boardings` counts
-  these). Then it rides as above.
+  within 35 m (a vehicle is claimed by the object a squad's `vehicle` name
+  finds, so another one with the same name is still free). Its token walks
+  there and the squad gets in, all of them or none: the leader at the wheel,
+  the vehicle hidden (`boardings` counts these). Then it rides as above. An
+  unloaded squad doesn't take one.
 - **Unloading.** A sleeping squad further than `unloadRange` from every player
   is unloaded (`Squad::unload`): each member is written down (id, name,
   archetype, route, health, seat) and destroyed, and its seat freed; the
@@ -380,7 +382,11 @@ second:
   anywhere); otherwise it carries on as a token till there is. On foot
   the leader there and the others in the wedge behind; riding, its vehicle
   there, facing the way it was going, with them in their seats. They start with
-  a fresh brain and an empty memory, and stay awake at least `quietTime`.
+  a fresh brain and an empty memory, and stay awake at least `quietTime`. The
+  leader's patrol carries on to the waypoint the token was going to
+  (`PatrolGoal::resumeAt`), and a squad going to sleep starts its token from
+  the waypoint its leader was patrolling to, so neither turns back to the
+  nearest one.
 - NPCs of no squad sleep and wake where they stand.
 
 A scene can place its own `AI director` object to set the ranges (a small
@@ -555,7 +561,8 @@ it fits the camp's navmesh, and checks that:
   sqrt(3) left: the raider lies dead near the token and a militiaman is
   wounded;
 - when the player comes near, the patrol wakes round its token, on the
-  navmesh, with its brain running;
+  navmesh, with its brain running, its leader heading for the token's next
+  waypoint;
 - a driver at the wheel of a jeep, ordered 50 m away, sleeps riding (the jeep
   hidden too), drives there as a token at 8 m/s with the hidden jeep along,
   keeping within 4 m of the dirt road, and wakes at the wheel of the jeep

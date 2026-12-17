@@ -116,12 +116,15 @@ void NavMeshSurface::start()
     if (engine().loading()) {
         Scene* sc = &gameObject().scene();
         const uint64_t id = gameObject().id();
-        engine().addLoadTask("Finding paths", [sc, id]() -> float {
+        engine().addLoadTask("Finding paths", [sc, id, logged = false]() mutable -> float {
             GameObject* o = sc->findById(id);
             NavMeshSurface* s = o ? o->getComponent<NavMeshSurface>() : nullptr;
             if (!s) return 1.0f;
             s->pump();
-            return s->progress();
+            const float p = s->progress();
+            if (p >= 1.0f && !logged) log::info("Navmesh: {} tiles ready when loading ends", s->stats().tiles);
+            logged = logged || p >= 1.0f;
+            return p;
         });
     }
 }

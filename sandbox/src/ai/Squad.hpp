@@ -169,6 +169,8 @@ public:
     const std::vector<glm::vec3>& tokenPath() const { return m_path; }
     /// The road the token's path follows ("" off-road).
     const std::string& tokenRoad() const { return m_tokenRoad; }
+    /// The route waypoint (index) the token is walking to; a woken leader carries on to it.
+    int tokenNext() const { return m_tokenNext; }
     int boardings = 0; ///< vehicles it got into off-screen (tests)
 
 private:

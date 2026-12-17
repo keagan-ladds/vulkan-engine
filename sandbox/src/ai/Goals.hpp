@@ -35,11 +35,21 @@ public:
     void exit(Npc& npc) override;
     bool update(Npc& npc, float dt) override;
     int reached = 0; ///< waypoints reached so far (tests)
+    /// The waypoint it is walking to (an index into the route's points).
+    int next() const { return int(m_index); }
+    /// Which way it goes along a back-and-forth route: +1 (on) or -1 (back).
+    int dir() const { return m_dir; }
+    /// Next time it takes over, it heads for waypoint `index` going `dir` (+1/-1), not the nearest
+    /// one (a squad woken mid-route carries on where its token was going).
+    void resumeAt(int index, int dir) { m_resume = index, m_resumeDir = dir; }
+    /// The waypoint resumeAt() set, until it takes over and heads there; -1 when none (tests).
+    int pendingResume() const { return m_resume; }
 
 private:
     size_t m_index = 0;
     int m_dir = 1;
     float m_wait = 0.0f;
+    int m_resume = -1, m_resumeDir = 1;
 };
 
 /// A squad member (not the leader) keeps its place in the wedge behind the leader,

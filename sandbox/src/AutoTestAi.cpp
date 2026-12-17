@@ -1306,6 +1306,7 @@ void AutoTest::offscreenStep()
                       std::to_string(director->battles) + " battle(s)");
             // The player comes near: it wakes.
             player->setPose(patrol->position() + patrol->heading() * 12.0f, 0.0f, 0.0f);
+            m_aiMark = 0.0f;
             next(3);
         } else if (m_t > 30.0f) fail("hostile tokens that meet settle it by strength");
         break;
@@ -1314,7 +1315,15 @@ void AutoTest::offscreenStep()
         Squad* patrol = squad(1);
         Npc* lead = npc(2);
         Npc* other = npc(3);
+        if (patrol && !patrol->asleep() && lead && m_aiMark == 0.0f) { // the moment it wakes
+            const auto* p = dynamic_cast<const PatrolGoal*>(lead->brain().find("Patrol"));
+            const int want = patrol->tokenNext(), got = p ? (p->pendingResume() >= 0 ? p->pendingResume() : p->next()) : -1;
+            check("woken, its leader carries on to the waypoint its token was going to", want == got,
+                  "token to waypoint " + std::to_string(want) + ", the leader to " + std::to_string(got));
+            m_aiMark = 1.0f;
+        }
         if (patrol && !patrol->asleep() && lead && other && m_t > 2.0f) {
+            m_aiMark = 0.0f;
             const bool shown = lead->activeSelf() && other->activeSelf() && lead->agent() && other->agent() &&
                                lead->getComponent<ve::Rigidbody>() && other->getComponent<ve::Rigidbody>();
             const float gap = glm::distance(lead->transform().position(), other->transform().position());

@@ -45,8 +45,14 @@ void PatrolGoal::enter(Npc& npc)
     const bool drive = npc.routeView().vehicle;
     npc.traveller().preferVehicle = drive;
     npc.traveller().stayAboard = drive;
-    // Resume at the nearest waypoint.
+    // Resume where it was told to (resumeAt), else at the nearest waypoint.
     const RouteView& r = npc.routeView();
+    if (m_resume >= 0 && size_t(m_resume) < r.points.size()) {
+        m_index = size_t(m_resume), m_dir = m_resumeDir;
+        m_resume = -1;
+        return;
+    }
+    m_resume = -1;
     float best = 1e9f;
     for (size_t i = 0; i < r.points.size(); ++i)
         if (const float d = flatDistance(r.points[i], npc.transform().position()); d < best) best = d, m_index = i;

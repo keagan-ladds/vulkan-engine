@@ -6,6 +6,7 @@
 #include "ai/Site.hpp"
 #include "ai/Driving.hpp"
 #include "ai/Faction.hpp"
+#include "ai/Goals.hpp"
 #include "ai/Trace.hpp"
 
 #include <ve/core/Env.hpp>
@@ -376,13 +377,18 @@ void Squad::sleep()
     m_riding = v != nullptr;
     m_vehicleId = v ? v->id() : 0;
     m_vehicleLift = v ? m_tokenAt.y - groundY(scene(), m_tokenAt) : 0.0f;
-    // Head for the route's nearest waypoint first.
+    // Head for the waypoint the leader was patrolling to (else the route's nearest).
     const RouteView& r = routeView();
     m_tokenNext = 0;
-    float best = 1e9f;
-    for (size_t i = 0; i < r.points.size(); ++i)
-        if (const float d = glm::distance(r.points[i], m_tokenAt); d < best) best = d, m_tokenNext = int(i);
     m_tokenStep = 1;
+    const auto* patrol = dynamic_cast<const PatrolGoal*>(lead->brain().find("Patrol"));
+    if (patrol && lead->brain().current() == patrol && size_t(patrol->next()) < r.points.size()) {
+        m_tokenNext = patrol->next(), m_tokenStep = patrol->dir();
+    } else {
+        float best = 1e9f;
+        for (size_t i = 0; i < r.points.size(); ++i)
+            if (const float d = glm::distance(r.points[i], m_tokenAt); d < best) best = d, m_tokenNext = int(i);
+    }
     m_tokenPause = 0.0f;
     m_canDrive = lead->tuning().canDrive;
     m_driveDistance = lead->traveller().driveDistance;
@@ -423,6 +429,9 @@ void Squad::wake()
         const glm::vec3 local(side * spacing * row * 0.8f, 0.0f, spacing * row);
         m[i]->wake(at + rot * local, yaw);
     }
+    // The leader carries on to the waypoint the token was going to (not back to the nearest).
+    if (!m.empty() && !routeView().points.empty())
+        if (auto* patrol = dynamic_cast<PatrolGoal*>(m.front()->brain().find("Patrol"))) patrol->resumeAt(m_tokenNext, m_tokenStep);
     m_riding = false;
     m_vehicleId = 0;
 }
@@ -462,14 +471,16 @@ ve::GameObject* Squad::vehicleToTake()
     };
     if (!vehicle.empty())
         if (ve::GameObject* g = scene().find(vehicle); free(g) && flat(g->transform().position(), m_tokenAt) < 100.0f) return g;
-    std::vector<std::string> claimed;
+    // (Claims are by object, the one each name finds, so two vehicles called the same aren't both claimed.)
+    std::vector<const ve::GameObject*> claimed;
     scene().forEachActive<Squad>([&](Squad& other) {
-        if (&other != this && !other.vehicle.empty() && other.count() > 0) claimed.push_back(other.vehicle);
+        if (&other != this && !other.vehicle.empty() && other.count() > 0)
+            if (const ve::GameObject* g = scene().find(other.vehicle)) claimed.push_back(g);
     });
     ve::GameObject* best = nullptr;
     float bestDistance = 35.0f;
     scene().forEachWithin<DriveSeat>(m_tokenAt, 35.0f, [&](DriveSeat& seat, float d) {
-        if (std::find(claimed.begin(), claimed.end(), seat.gameObject().name()) != claimed.end()) return;
+        if (std::find(claimed.begin(), claimed.end(), &seat.gameObject()) != claimed.end()) return;
         if (d < bestDistance && free(&seat.gameObject())) best = &seat.gameObject(), bestDistance = d;
     });
     return best;
