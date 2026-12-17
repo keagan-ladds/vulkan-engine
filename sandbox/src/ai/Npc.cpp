@@ -206,11 +206,37 @@ void Npc::buildBody()
 
 void Npc::start()
 {
+    const float kept = m_restoreHealth >= 0.0f ? m_health->current : -1.0f; // (restoreAsleep, and wounds since)
     applyArchetype();
     m_rng.seed(uint32_t(seed) * 2654435761u + 7u);
     m_home = transform().position();
+    if (kept >= 0.0f) m_health->current = std::min(kept, m_health->max); // (loaded again: Squad::load)
     m_health->onDeath = [this](uint64_t) { die(); };
     buildBody();
+    m_started = true;
+    if (mounted()) sit(true); // (seated before it started)
+    if (m_killedBy != ~0ull) m_health->damage(m_health->current + 1.0f, m_killedBy, transform().position()); // (killOffScreen)
+}
+
+void Npc::killOffScreen(const glm::vec3& at, float yaw, uint64_t killer)
+{
+    if (m_dead) return;
+    wake(at, yaw);
+    if (m_started) m_health->damage(m_health->current + 1.0f, killer, at);
+    else m_killedBy = killer; // (dies as it starts, at the start of next frame)
+}
+
+void Npc::restoreAsleep(float health, float maxHealth)
+{
+    m_health->current = health;
+    m_health->max = maxHealth;
+    // Not started yet (it starts when it wakes): off the navmesh and out of physics until then.
+    if (m_agent) removeComponent(m_agent);
+    m_agent = nullptr;
+    if (auto* body = getComponent<ve::Rigidbody>()) removeComponent(body);
+    m_restoreHealth = 1.0f; // (keep the health: start() leaves it)
+    m_asleep = true;
+    setActive(false);
 }
 
 void Npc::setMover(Mover* mover)
@@ -229,27 +255,32 @@ Squad* Npc::squadObject() const
     return Squad::find(scene(), squad);
 }
 
+void readRoute(ve::Scene& scene, const std::string& name, RouteView& out, uint64_t& version)
+{
+    ve::GameObject* g = name.empty() ? nullptr : scene.find(name);
+    ve::Spline* s = g ? g->getComponent<ve::Spline>() : nullptr;
+    if (!s) {
+        out.points.clear();
+        version = ~0ull;
+        return;
+    }
+    if (s->version() == version && !out.points.empty()) return;
+    version = s->version();
+    const auto path = s->path();
+    out.points.clear();
+    for (size_t i = 0; i < path->pointCount(); ++i) out.points.push_back(path->at(path->pointDistance(i)).position);
+    const Route* r = g->getComponent<Route>();
+    out.loop = r ? r->loop : s->closed();
+    out.pause = r ? r->pause : 3.0f;
+    out.vehicle = r && r->mode == Route::Mode::Vehicle;
+}
+
 const RouteView& Npc::routeView()
 {
     std::string name = route;
     if (name.empty())
         if (const Squad* s = squadObject()) name = s->route;
-    ve::GameObject* g = name.empty() ? nullptr : scene().find(name);
-    ve::Spline* s = g ? g->getComponent<ve::Spline>() : nullptr;
-    if (!s) {
-        m_route.points.clear();
-        m_routeVersion = ~0ull;
-        return m_route;
-    }
-    if (s->version() == m_routeVersion && !m_route.points.empty()) return m_route;
-    m_routeVersion = s->version();
-    const auto path = s->path();
-    m_route.points.clear();
-    for (size_t i = 0; i < path->pointCount(); ++i) m_route.points.push_back(path->at(path->pointDistance(i)).position);
-    const Route* r = g->getComponent<Route>();
-    m_route.loop = r ? r->loop : s->closed();
-    m_route.pause = r ? r->pause : 3.0f;
-    m_route.vehicle = r && r->mode == Route::Mode::Vehicle;
+    readRoute(scene(), name, m_route, m_routeVersion);
     return m_route;
 }
 
@@ -325,8 +356,10 @@ bool Npc::exitVehicle()
     m_vehicle = nullptr;
     m_seat = -1;
     sit(false);
-    addBody();
-    addAgent();
+    if (!m_asleep) { // (asleep: wake() puts it on the navmesh)
+        addBody();
+        addAgent();
+    }
     log("gets out of " + from);
     return true;
 }

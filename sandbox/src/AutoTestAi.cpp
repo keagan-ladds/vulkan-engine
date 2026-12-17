@@ -1227,8 +1227,25 @@ void AutoTest::offscreenStep()
         return n && n->asleep() && !n->activeSelf() && !n->agent() && !n->getComponent<ve::Rigidbody>();
     };
     // The player out west; the patrol's route 60 m east of it, a jeep south of that.
-    const glm::vec2 playerAt(-70.0f, -60.0f), routeA(0.0f, -60.0f), routeB(60.0f, -60.0f), gangAt(30.0f, -60.0f), jeepAt(0.0f, -78.0f),
-        orderAt(50.0f, -78.0f);
+    const glm::vec2 playerAt(-70.0f, -60.0f), routeA(0.0f, -60.0f), routeB(60.0f, -60.0f), gangAt(30.0f, -60.0f), awayAt(40.0f, 40.0f);
+    // The savanna's dirt road (from the camp west, out of the navmesh past 75 m): where things go along it.
+    ve::GameObject* roadObject = scene().find("Dirt road");
+    ve::Spline* roadSpline = roadObject ? roadObject->getComponent<ve::Spline>() : nullptr;
+    const auto roadPath = roadSpline ? roadSpline->path() : nullptr;
+    const auto along = [&](float d) { return roadPath ? roadPath->at(d).position : glm::vec3(0.0f); };
+    const auto roadSide = [&](float d) { // the side towards the camp
+        glm::vec3 t = along(d + 1.0f) - along(d);
+        t = glm::normalize(glm::vec3(t.x, 0.0f, t.z) + glm::vec3(1e-6f, 0.0f, 0.0f));
+        glm::vec3 n(-t.z, 0.0f, t.x);
+        return n.z < 0.0f ? -n : n;
+    };
+    const auto offRoad = [&](const glm::vec3& p) { // flat metres from the centre line
+        float best = 1e9f;
+        for (float d = 0.0f; roadPath && d < roadPath->length(); d += 1.0f)
+            best = std::min(best, glm::length(glm::vec2(p.x - along(d).x, p.z - along(d).z)));
+        return best;
+    };
+    const auto flatTo = [](const glm::vec3& a, const glm::vec3& b) { return glm::length(glm::vec2(a.x - b.x, a.z - b.z)); };
     // m_aiObjects: 0 the route, 1 the patrol, 2-3 its members, 4 the gang, 5 its member; then 6 the jeep, 7 the drivers, 8 the driver.
 
     if (m_aiPhase > 0 && m_aiPhase < 98 && !director) {
@@ -1237,13 +1254,15 @@ void AutoTest::offscreenStep()
     }
     switch (m_aiPhase) {
     case 0: {
-        if (!director || !player || !nav || !nav->nearestPoint(groundAt(layout::kCamp + routeA), {3.0f, 6.0f, 3.0f})) {
-            if (m_t > 30.0f) fail("a Director, a player and a navmesh");
+        if (!director || !player || !nav || !nav->nearestPoint(groundAt(layout::kCamp + routeA), {3.0f, 6.0f, 3.0f}) || !roadPath ||
+            roadPath->length() < 160.0f) {
+            if (m_t > 30.0f) fail("a Director, a player, a navmesh and the dirt road");
             break;
         }
         float* was = m_aiDirectorWas;
         was[0] = director->sleepRange, was[1] = director->wakeRange, was[2] = director->meetRange;
         was[3] = director->walkSpeed, was[4] = director->driveSpeed, was[5] = director->quietTime;
+        was[6] = director->unloadRange, was[7] = director->loadRange;
         // Small ranges, so it all fits in the navmesh round the camp; a brisk token.
         director->sleepRange = 30.0f, director->wakeRange = 20.0f, director->meetRange = 12.0f;
         director->walkSpeed = 5.0f, director->quietTime = 2.0f;
@@ -1303,18 +1322,23 @@ void AutoTest::offscreenStep()
             check("a sleeping squad wakes round its token when the player comes near, and carries on",
                   shown && gap < 12.0f && lead->brain().current() != nullptr, // (often Investigate: the player is there)
                   std::string(shown ? "shown, on the navmesh" : "NOT all shown") + fmt(", %.1f m apart, ", double(gap)) + "the leader's goal " + goal);
-            // Next: a driver in a jeep (the player beside it, so the driver stays awake to get in).
-            player->setPose(groundAt(layout::kCamp + jeepAt + glm::vec2(-10.0f, 0.0f)), 0.0f, 0.0f);
-            const glm::vec3 floor = groundAt(layout::kCamp + jeepAt);
+            // Next: a driver in a jeep 7 m off the dirt road, facing along it (the player beside it,
+            // so the driver stays awake to get in); its order: 52 m down the road, 3 m off it.
+            m_aiRoadFrom = onNav(along(8.0f) + roadSide(8.0f) * 7.0f);
+            m_aiRoadTo = onNav(along(60.0f) + roadSide(60.0f) * 3.0f);
+            const glm::vec3 jeepAt3 = m_aiRoadFrom;
+            const glm::vec3 jeepDir = glm::normalize(glm::vec3(along(60.0f).x - along(8.0f).x, 0.0f, along(60.0f).z - along(8.0f).z));
+            player->setPose(jeepAt3 + roadSide(8.0f) * 10.0f, 0.0f, 0.0f);
+            const glm::vec3 floor = groundAt({jeepAt3.x, jeepAt3.z});
             ve::GameObject* j = ve::prefab::instantiate(scene(), "prefabs/militia/jeep.prefab", floor + glm::vec3(0.0f, 0.3f, 0.0f),
-                                                        glm::angleAxis(-1.5707963f, glm::vec3(0, 1, 0))); // facing +X
+                                                        glm::angleAxis(std::atan2(-jeepDir.x, -jeepDir.z), glm::vec3(0, 1, 0)));
             if (!j) {
                 fail("the jeep prefab");
                 break;
             }
             j->setName("AI far jeep");
             m_aiObjects.push_back(j->id());
-            spawnSquad("AI far drivers", "militia_rifleman", 1, jeepAt + glm::vec2(0.0f, 4.0f), "");
+            spawnSquad("AI far drivers", "militia_rifleman", 1, glm::vec2(jeepAt3.x, jeepAt3.z) - layout::kCamp + glm::vec2(roadSide(8.0f).x, roadSide(8.0f).z) * 4.0f, "");
             squad(7)->vehicle = "AI far jeep";
             next(4);
         } else if (m_t > 10.0f) fail("a sleeping squad wakes when the player comes near");
@@ -1328,9 +1352,11 @@ void AutoTest::offscreenStep()
             fail("the jeep and its driver");
             break;
         }
-        if (!d->mounted() && m_t > 0.5f && d->enterVehicle(*jeep, true)) { // ordered east; the player goes away
-            drivers->order(Squad::Order::Reinforce, ground(orderAt));
-            player->setPose(groundAt(layout::kCamp + playerAt), 0.0f, 0.0f);
+        if (!d->mounted() && m_t > 0.5f && d->enterVehicle(*jeep, true)) { // ordered down the road; the player goes away
+            drivers->order(Squad::Order::Reinforce, m_aiRoadTo);
+            player->setPose(groundAt(layout::kCamp + awayAt), 0.0f, 0.0f);
+            m_aiSeenRoad.clear();
+            m_aiOffRoad = 0.0f;
         }
         if (drivers->asleep()) {
             check("a squad at the wheel sleeps riding: the jeep hidden with it", drivers->riding() && !jeep->activeSelf() && d->mounted(),
@@ -1348,12 +1374,17 @@ void AutoTest::offscreenStep()
             fail("the jeep and its driver");
             break;
         }
+        if (drivers->asleep() && !drivers->tokenRoad().empty()) m_aiSeenRoad = drivers->tokenRoad();
+        if (drivers->asleep() && flatTo(drivers->position(), m_aiTokenFrom) > 12.0f && flatTo(drivers->position(), m_aiRoadTo) > 12.0f)
+            m_aiOffRoad = std::max(m_aiOffRoad, offRoad(drivers->position()));
         if (drivers->asleep() && drivers->currentOrder() == Squad::Order::None) {
             const float moved = glm::distance(drivers->position(), m_aiTokenFrom);
             const float jeepOff = glm::length(glm::vec2(jeep->transform().position().x - drivers->position().x,
                                                         jeep->transform().position().z - drivers->position().z));
             check("a riding token drives to its order's point, its hidden jeep along with it", moved > 30.0f && m_t < 12.0f && jeepOff < 1.0f,
                   fmt("%.0f m in ", double(moved)) + fmt("%.1f s; the jeep ", double(m_t)) + fmt("%.1f m from the token", double(jeepOff)));
+            check("a riding token keeps to the road between", m_aiSeenRoad == "Dirt road" && m_aiOffRoad < 4.0f,
+                  "by " + (m_aiSeenRoad.empty() ? std::string("no road") : m_aiSeenRoad) + fmt(", at most %.1f m off its centre line", double(m_aiOffRoad)));
             player->setPose(drivers->position() + glm::vec3(0.0f, 0.0f, 15.0f), 0.0f, 0.0f);
             next(6);
         } else if (m_t > 20.0f) fail("a riding token drives to its order's point");
@@ -1363,15 +1394,146 @@ void AutoTest::offscreenStep()
         ve::GameObject* jeep = object(6);
         Squad* drivers = squad(7);
         Npc* d = npc(8);
-        if (jeep && drivers && d && !drivers->asleep() && m_t > 1.0f) {
+        if (jeep && drivers && d && !drivers->asleep()) { // checked as it wakes: at its post, it may get out after
             const glm::vec3 up = jeep->transform().rotation() * glm::vec3(0, 1, 0);
             check("it wakes at the wheel of its jeep, where the token got to, upright",
                   jeep->activeSelf() && d->activeSelf() && d->driving() && d->vehicleObject() == jeep && up.y > 0.9f &&
-                      glm::distance(jeep->transform().position(), ground(orderAt)) < 6.0f,
-                  std::string(d->driving() ? "at the wheel" : "NOT at the wheel") + fmt(", the jeep %.1f m from the order's point", double(glm::distance(jeep->transform().position(), ground(orderAt)))) +
+                      flatTo(jeep->transform().position(), m_aiRoadTo) < 6.0f,
+                  std::string(d->driving() ? "at the wheel" : "NOT at the wheel") + fmt(", the jeep %.1f m from the order's point", double(flatTo(jeep->transform().position(), m_aiRoadTo))) +
                       fmt(", up %.2f", double(up.y)));
-            next(98);
+            // The driver goes (the jeep is free and nobody's), and a squad of two on foot stands by it.
+            d->exitVehicle();
+            drivers->destroy();
+            d->destroy();
+            const glm::vec3 side = glm::vec3(jeep->transform().worldMatrix()[0]);
+            const glm::vec3 by = onNav(jeep->transform().position() + side * 6.0f);
+            spawnSquad("AI far walkers", "militia_rifleman", 2, glm::vec2(by.x, by.z) - layout::kCamp, "");
+            player->setPose(by + side * 10.0f, 0.0f, 0.0f);
+            next(7);
         } else if (m_t > 10.0f) fail("it wakes at the wheel of its jeep");
+        break;
+    }
+    case 7: { // sent back up the road (52 m, long enough to drive) and left alone: it takes the jeep off-screen
+        ve::GameObject* jeep = object(6);
+        Squad* walkers = squad(9);
+        Npc* a = npc(10);
+        Npc* b = npc(11);
+        if (!jeep || !walkers || !a || !b) {
+            fail("the walkers and the jeep");
+            break;
+        }
+        if (walkers->currentOrder() == Squad::Order::None && walkers->boardings == 0 && m_t > 1.0f && m_t < 2.0f) {
+            walkers->order(Squad::Order::Reinforce, m_aiRoadFrom);
+            player->setPose(groundAt(layout::kCamp + awayAt), 0.0f, 0.0f);
+        }
+        if (walkers->asleep() && walkers->riding()) {
+            check("a sleeping squad on foot with a long trip walks to a free jeep near and takes it", walkers->boardings == 1 &&
+                  !jeep->activeSelf() && a->driving() && b->mounted() && a->vehicleObject() == jeep,
+                  std::string(a->driving() ? "the leader at the wheel" : "the leader NOT at the wheel") + (b->mounted() ? ", the other aboard" : ", the other NOT aboard"));
+            director->unloadRange = 60.0f, director->loadRange = 45.0f;
+            next(8);
+        } else if (m_t > 25.0f) fail("a sleeping squad on foot takes a jeep off-screen");
+        break;
+    }
+    case 8: { // further than unloadRange: its members are unloaded; then nearer: loaded again
+        ve::GameObject* jeep = object(6);
+        Squad* walkers = squad(9);
+        const auto gone = [&](size_t i) {
+            const ve::GameObject* g = object(i);
+            return !g || g->isDestroyed();
+        };
+        if (walkers && walkers->unloaded()) {
+            const DriveSeat* seat = jeep ? jeep->getComponent<DriveSeat>() : nullptr;
+            check("far beyond the streaming range a sleeping squad's members are unloaded, the squad kept as a token",
+                  gone(10) && gone(11) && walkers->count() == 2 && std::abs(walkers->strength() - 2.0f) < 0.01f && seat && !seat->occupied() &&
+                      !jeep->activeSelf() && walkers->riding(),
+                  std::to_string(walkers->count()) + fmt(" members in records, strength %.2f", double(walkers->strength())) +
+                      (seat && !seat->occupied() ? ", the jeep's seats free" : ", the jeep's seats NOT free"));
+            director->unloadRange = 500.0f, director->loadRange = 400.0f;
+            next(9);
+        } else if (m_t > 10.0f) fail("a far sleeping squad is unloaded");
+        break;
+    }
+    case 9: {
+        Squad* walkers = squad(9);
+        Npc* a = npc(10);
+        Npc* b = npc(11);
+        if (walkers && !walkers->unloaded() && m_t > 0.3f) {
+            check("back within the streaming range its members are loaded again: same ids, asleep, in their seats",
+                  a && b && a->asleep() && b->asleep() && !a->activeSelf() && a->driving() && b->mounted() && walkers->asleep(),
+                  std::string(a && b ? "both back" : "NOT both back") + (a && a->driving() ? ", the leader at the wheel" : ""));
+            player->setPose(walkers->position() + glm::vec3(0.0f, 0.0f, 12.0f), 0.0f, 0.0f);
+            next(10);
+        } else if (m_t > 10.0f) fail("an unloaded squad is loaded again");
+        break;
+    }
+    case 10: {
+        ve::GameObject* jeep = object(6);
+        Squad* walkers = squad(9);
+        Npc* a = npc(10);
+        if (walkers && !walkers->asleep() && a) {
+            check("and wakes at the wheel of the jeep", a->activeSelf() && a->driving() && jeep && jeep->activeSelf() && a->agent() == nullptr,
+                  std::string(a->driving() ? "at the wheel" : "NOT at the wheel") + (jeep && jeep->activeSelf() ? ", the jeep shown" : ", the jeep hidden"));
+            // A reserve that goes home: near the camp, the player with it.
+            const glm::vec3 home = ground(glm::vec2(10.0f, -20.0f));
+            spawnSquad("AI far reserve", "militia_rifleman", 1, glm::vec2(10.0f, -20.0f), "");
+            squad(12)->reserve = true;
+            squad(12)->holdTime = 3.0f;
+            player->setPose(home + glm::vec3(8.0f, 0.0f, 8.0f), 0.0f, 0.0f);
+            m_aiTokenFrom = home;
+            next(11);
+        } else if (m_t > 10.0f) fail("the loaded squad wakes");
+        break;
+    }
+    case 11: { // sent 20 m off, it holds there (3 s of quiet), then walks home
+        Squad* res = squad(12);
+        Npc* r = npc(13);
+        if (!res || !r) {
+            fail("the reserve");
+            break;
+        }
+        if (m_t > 1.0f && res->returns == 0 && res->currentOrder() == Squad::Order::None && flatTo(res->post(), res->home()) < 1.0f) res->order(Squad::Order::Reinforce, onNav(m_aiTokenFrom + glm::vec3(20.0f, 0.0f, 0.0f)));
+        if (res->returns == 1 && flatTo(r->transform().position(), res->home()) < 3.0f) {
+            check("a reserve holds where it was sent until it has been quiet a while, then goes home", flatTo(res->home(), m_aiTokenFrom) < 3.0f,
+                  fmt("home again after %.0f s", double(m_t)));
+            spawnSquad("AI far scouts", "militia_rifleman", 1, glm::vec2(0.0f, -10.0f), "");
+            next(12);
+        } else if (m_t > 60.0f) fail("a reserve goes home after its order");
+        break;
+    }
+    case 12: { // a scout sent off the navmesh (the road 150 m out) doesn't wake there, even with the player beside it
+        Squad* sc = squad(14);
+        if (!sc) {
+            fail("the scout");
+            break;
+        }
+        if (m_t > 1.0f && !sc->asleep() && sc->currentOrder() == Squad::Order::None) {
+            sc->order(Squad::Order::Reinforce, along(150.0f));
+            player->setPose(groundAt(layout::kCamp + awayAt), 0.0f, 0.0f);
+        }
+        if (sc->asleep() && sc->currentOrder() == Squad::Order::None && m_t > 2.0f) {
+            if (m_aiMark <= 0.0f) m_aiMark = m_t;
+            player->setPose(sc->position() + glm::vec3(8.0f, 0.0f, 0.0f), 0.0f, 0.0f);
+            if (m_t - m_aiMark > 3.0f) {
+                check("off the navmesh a sleeping squad doesn't wake, even with the player beside it", sc->asleep() && !sc->canWake(),
+                      fmt("its token %.0f m along the road", double(150.0f)));
+                sc->order(Squad::Order::Reinforce, onNav(along(40.0f)));
+                m_aiMark = 0.0f;
+                next(13);
+            }
+        } else if (m_t > 60.0f) fail("a scout goes off the navmesh");
+        break;
+    }
+    case 13: { // ordered back, the player with it: it wakes once its token is on the navmesh
+        Squad* sc = squad(14);
+        Npc* s1 = npc(15);
+        if (sc && sc->asleep()) player->setPose(sc->position() + glm::vec3(8.0f, 0.0f, 0.0f), 0.0f, 0.0f);
+        if (sc && s1 && !sc->asleep()) {
+            const auto on = nav->nearestPoint(s1->transform().position(), {0.5f, 2.0f, 0.5f});
+            check("and wakes once its token is back on the navmesh", on && s1->agent() != nullptr,
+                  on ? "standing on the navmesh" : "NOT on the navmesh");
+            next(98);
+        } else if (m_t > 60.0f) fail("the scout wakes back on the navmesh");
         break;
     }
     case 98:
@@ -1385,6 +1547,7 @@ void AutoTest::offscreenStep()
             const float* was = m_aiDirectorWas;
             director->sleepRange = was[0], director->wakeRange = was[1], director->meetRange = was[2];
             director->walkSpeed = was[3], director->driveSpeed = was[4], director->quietTime = was[5];
+            director->unloadRange = was[6], director->loadRange = was[7];
         }
         if (player) player->setPose(m_aiPlayerWas, 0.0f, 0.0f);
         FactionTable::get().resetAdjustments();

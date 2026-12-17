@@ -27,6 +27,8 @@
 
 #include <glm/glm.hpp>
 
+#include <optional>
+#include <string>
 #include <vector>
 
 namespace ve {
@@ -134,5 +136,17 @@ private:
 
 /// Where an NPC gets in to `seat` of a vehicle (0 = the driver's): beside it, on the ground.
 glm::vec3 doorOf(const ve::GameObject& vehicle, int seat);
+
+/// A trip planned along a road (planRoadPath).
+struct RoadPath {
+    std::vector<glm::vec3> points; ///< world positions from the start to the end
+    std::string road;              ///< the road's object name
+};
+/// A path from `from` to `to` along the road (a ve::TerrainSpline at least `roadWidth`
+/// m wide) passing closest to both, if both are within `roadReach` m of it and its part
+/// of the trip is 20 m or more: the navmesh onto it (merging at an angle), its centre
+/// line (round anything on it), the navmesh off it. Where there is no navmesh, straight
+/// on and off. nullopt if no road fits. (DriverMover's road plan; off-screen tokens too.)
+std::optional<RoadPath> planRoadPath(ve::Scene& scene, const glm::vec3& from, const glm::vec3& to, float roadWidth, float roadReach);
 
 } // namespace savanna

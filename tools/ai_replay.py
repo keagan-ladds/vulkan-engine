@@ -13,7 +13,7 @@ round the dot: in cover; a cross: dead),
 vehicles are boxes, sites are circles coloured by their alarm (green calm,
 amber alert, red combat), and shots are tracers (a red flash where they hurt
 someone). Squads asleep off-screen (sandbox/src/ai/Director.hpp) are hollow
-diamonds (a box: riding in their vehicle) labelled with their size; the
+diamonds (a box: riding in their vehicle; a dot inside: unloaded) labelled with their size; the
 player is a yellow diamond, with the Director's wake range (green) and sleep
 range (grey) round it. The panel on the right has the clock, the sites, every
 NPC's goal and health (or "off-screen"), the squads off-screen, and the latest
@@ -223,7 +223,10 @@ class Replay:
             else:
                 d.polygon([(x, y - r), (x + r, y), (x, y + r), (x - r, y)], outline=colour + (255,), width=3 * SS)
             d.line((x + fx * r, y + fz * r, x + fx * r * 2.0, y + fz * r * 2.0), fill=colour + (255,), width=2 * SS)
-            d.text((x, y + r + 3 * SS), "%s x%d" % (tk[0], tk[6]), fill=colour + (255,), font=self.f_label, anchor="mt", stroke_width=2 * SS, stroke_fill=(20, 20, 20, 255))
+            unloaded = len(tk) > 9 and tk[9]
+            if unloaded:  # its members unloaded with the world's tiles: a dot in the middle
+                d.ellipse((x - 3 * SS, y - 3 * SS, x + 3 * SS, y + 3 * SS), fill=colour + (255,))
+            d.text((x, y + r + 3 * SS), "%s x%d%s" % (tk[0], tk[6], " (unloaded)" if unloaded else ""), fill=colour + (255,), font=self.f_label, anchor="mt", stroke_width=2 * SS, stroke_fill=(20, 20, 20, 255))
         for v in vehicles:
             x, y = self.to_px(v[1], v[2])
             fx, fz = norm(v[3], v[4])
@@ -298,7 +301,8 @@ class Replay:
             y += 19
         for tk in tokens:
             colour = FACTIONS.get(tk[1], ((200, 200, 200), ""))[0]
-            d.text((x, y), "off-screen: %s x%d, strength %.2f%s" % (tk[0], tk[6], tk[7], ", riding" if tk[8] else ""), fill=colour, font=self.f_text)
+            d.text((x, y), "off-screen: %s x%d, strength %.2f%s%s" % (tk[0], tk[6], tk[7], ", riding" if tk[8] else "",
+                                                                  ", unloaded" if len(tk) > 9 and tk[9] else ""), fill=colour, font=self.f_text)
             y += 19
         y += 8
         d.line((x, y, W - 20, y), fill=(70, 72, 66), width=1)

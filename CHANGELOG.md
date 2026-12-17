@@ -266,6 +266,19 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   shot and log line, headless and with no GPU, and `tools/ai_replay.py` turns
   the recording into an MP4 (the navmesh as the map; goals, health and the
   log in a side panel). Autotest `ai` step 96 checks a recording.
+- **Off-screen squads go by road and navmesh, take vehicles, go home and
+  stream with the world** (sandbox, docs/19-npc-architecture.md, "Off-screen
+  simulation"): a riding token follows the road the way a driver would
+  (`planRoadPath`, shared with `DriverMover`), a token on foot a navmesh path;
+  a sleeping squad on foot with a long trip walks to its own or a free vehicle
+  and gets in; a squad that carried out an order without a route holds there
+  and, after `holdTime` (30 s) of quiet, goes home (`Squad::post`/`home`), awake
+  or asleep; far beyond the world's streaming range a sleeping squad's members
+  are unloaded to records and loaded again with the same ids on the way back
+  (`Director::unloadRange`/`loadRange`, from the `WorldStreamer` by default); a
+  squad wakes only where there is navmesh under its token. The militia
+  outpost's navmesh streams 320 m round the camera instead of a 160 m square.
+  Autotest `ai` step 97.
 - **Squads far from the player run off-screen** (sandbox,
   docs/19-npc-architecture.md step 6, "Off-screen simulation"): an `AI
   director` puts a calm squad more than 300 m from every player to sleep (its

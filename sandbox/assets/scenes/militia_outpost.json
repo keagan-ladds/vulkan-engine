@@ -3004,7 +3004,7 @@
       "includeTerrain": true,
       "includeStaticBodies": true,
       "includeFoliage": true,
-      "streamRadius": 0.0,
+      "streamRadius": 320.0,
       "showDebug": false
      }
     }

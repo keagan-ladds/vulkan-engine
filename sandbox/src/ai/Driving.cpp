@@ -14,6 +14,7 @@
 #include <ve/world/TerrainSpline.hpp>
 
 #include <algorithm>
+#include <optional>
 #include <cmath>
 #include <cstdio>
 
@@ -101,15 +102,13 @@ void DriverMover::stop()
     m_path.clear();
 }
 
-bool DriverMover::roadPath(const glm::vec3& from, const glm::vec3& to)
+std::optional<RoadPath> planRoadPath(ve::Scene& scene, const glm::vec3& from, const glm::vec3& to, float roadWidth, float roadReach)
 {
     // The road (a TerrainSpline at least roadWidth wide) passing closest to both ends,
     // if both are within roadReach and it covers 20 m or more of the trip: the navmesh
     // onto it, merging at an angle, its centre line (round anything on it), then the
-    // navmesh off it to the end.
-    ve::Scene& scene = gameObject().scene();
+    // navmesh off it to the end. Without a navmesh there: straight on and off.
     ve::NavMeshSurface* nav = ve::NavMeshSurface::find(scene);
-    if (!nav) return false;
     const ve::Terrain* terrain = ve::Terrain::find(scene);
     float bestCost = 1e9f;
     std::vector<glm::vec3> bestRoad;
@@ -145,9 +144,10 @@ bool DriverMover::roadPath(const glm::vec3& from, const glm::vec3& to)
             if ((leave - d) * dir <= 0.0f) d = leave;
             glm::vec3 q = path->at(d).position;
             q.y = terrain ? terrain->height(q.x, q.z) : q.y;
-            if (const auto on = nav->nearestPoint(q, {1.0f, 4.0f, 1.0f})) q.y = on->y;
+            const auto on = nav ? nav->nearestPoint(q, {1.0f, 4.0f, 1.0f}) : std::nullopt;
+            if (on) q.y = on->y;
             // Something on the road (a nav raycast stops short): round it on the navmesh.
-            if (!centre.empty() && nav->raycast(centre.back(), q)) {
+            if (on && !centre.empty() && nav->raycast(centre.back(), q)) {
                 const std::vector<glm::vec3> round = nav->findPath(centre.back(), q).corners;
                 if (round.size() > 2) centre.insert(centre.end(), round.begin() + 1, round.end() - 1);
             }
@@ -158,15 +158,25 @@ bool DriverMover::roadPath(const glm::vec3& from, const glm::vec3& to)
         bestRoad = std::move(centre);
         bestName = road.name();
     });
-    if (bestRoad.size() < 2) return false;
-    std::vector<glm::vec3> on = nav->findPath(from, bestRoad.front()).corners;
-    if (on.empty()) on = {from};
-    m_path = std::move(on);
-    m_path.insert(m_path.end(), bestRoad.begin() + 1, bestRoad.end());
-    const std::vector<glm::vec3> off = nav->findPath(bestRoad.back(), to).corners;
-    if (off.size() > 1) m_path.insert(m_path.end(), off.begin() + 1, off.end());
-    else m_path.push_back(to);
-    m_road = bestName;
+    if (bestRoad.size() < 2) return std::nullopt;
+    RoadPath r;
+    r.road = bestName;
+    std::vector<glm::vec3> on = nav ? nav->findPath(from, bestRoad.front()).corners : std::vector<glm::vec3>{};
+    r.points = on.empty() ? std::vector<glm::vec3>{from} : std::move(on);
+    r.points.insert(r.points.end(), bestRoad.begin() + 1, bestRoad.end());
+    const std::vector<glm::vec3> off = nav ? nav->findPath(bestRoad.back(), to).corners : std::vector<glm::vec3>{};
+    if (off.size() > 1) r.points.insert(r.points.end(), off.begin() + 1, off.end());
+    else r.points.push_back(to);
+    return r;
+}
+
+bool DriverMover::roadPath(const glm::vec3& from, const glm::vec3& to)
+{
+    if (!ve::NavMeshSurface::find(gameObject().scene())) return false;
+    auto r = planRoadPath(gameObject().scene(), from, to, roadWidth, roadReach);
+    if (!r) return false;
+    m_path = std::move(r->points);
+    m_road = std::move(r->road);
     return true;
 }
 

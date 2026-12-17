@@ -62,8 +62,10 @@ bool PatrolGoal::update(Npc& npc, float dt)
 {
     const RouteView& r = npc.routeView();
     Mover& m = npc.mover();
-    if (r.points.empty()) {
-        if (flatDistance(npc.home(), npc.transform().position()) > 1.5f) m.moveTo(npc.home(), Urgency::Walk);
+    if (r.points.empty()) { // its post: a squad's (Squad::post: home, or where an order sent it), else its own home
+        Squad* s = npc.squadObject();
+        const glm::vec3 post = s ? s->post() : npc.home();
+        if (flatDistance(post, npc.transform().position()) > 1.5f) m.moveTo(post, Urgency::Walk);
         else if (m.state() != MoveState::Idle) m.stop();
         return true;
     }

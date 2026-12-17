@@ -147,6 +147,7 @@ def road_sign(assets):
 
 # NPCs (docs/19-npc-architecture.md): the navmesh they walk on, round the site, and the garrison.
 NAV_SIZE = (160.0, 400.0, 160.0)    # m: x, y, z of the navmesh's box, centred on the compound
+NAV_STREAM = 320.0  # m: navmesh tiles exist this far round the camera (past the AI director's 300 m sleep range), so NPCs walk anywhere
 # A foot patrol inside the fence, round the compound (layout x, y), anticlockwise from the gate.
 PERIMETER_PATROL = ((9.5, 0.4), (14.6, 0.6), (14.6, 11.2), (-15.4, 11.2), (-15.4, 0.4), (1.5, 0.2))
 ROAD_PATROL = ((-55.0, M.ROAD_Y), (55.0, M.ROAD_Y))   # the road patrol drives between these (layout x, y), out through the gate
@@ -158,7 +159,7 @@ def navigation():
     return HSC.game_object("Navigation", (c[0], 0.0, c[2]), components=[HSC.comp(
         "NavMeshSurface", size=list(NAV_SIZE), agentRadius=0.35, agentHeight=1.8, agentMaxClimb=0.45, maxSlopeDegrees=40.0,
         cellSize=0.2, tileSize=32.0, maxWaterDepth=0.3, includeTerrain=True, includeStaticBodies=True, includeFoliage=True,
-        streamRadius=0.0, showDebug=False)])
+        streamRadius=NAV_STREAM, showDebug=False)])
 
 
 def route(name, points, loop=True, pause=3.0, mode=0):

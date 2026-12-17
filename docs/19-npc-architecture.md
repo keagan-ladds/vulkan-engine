@@ -307,6 +307,11 @@ rejoins the road).
   Investigate, below Engage): the squad runs there, makes a noise there so
   every member investigates, and the order is done. A fight on the way takes
   over, as usual.
+- **Going home.** A squad without a route that has carried out an order (a
+  reserve) holds the order's point as its post (`post()`): it stands there.
+  Once none of its members has perceived a threat for `holdTime` (30 s), its
+  post goes back to `home()` (where it was first seen) and it walks home
+  (`returns` counts these). This happens asleep too: the token walks home.
 - **Sizing up.** A patrolling squad (one with a route and no order) that
   perceives a member of a hostile site within the site's `noticeRange`
   (100 m) compares strengths once per site: its strength (live members)
@@ -315,10 +320,10 @@ rejoins the road).
   route) and reports the site to its own faction's nearest site, which goes
   Alert. (`assaults` and `bypasses` count both.)
 
-Not built yet: a patrol calling reinforcements to its own position, sites
-being taken over, and reserves returning home after an order.
+Not built yet: a patrol calling reinforcements to its own position, and sites
+being taken over.
 
-## 7. Off-screen simulation (built: step 6)
+## 7. Off-screen simulation (built: step 6 and after)
 
 - Squads near a player run in full: bodies, senses, brains.
 - Far squads are tokens moving along their routes, and their meetings are
@@ -337,11 +342,31 @@ second:
   their garrison.
 - **The token.** A sleeping squad moves as a point along its route (from the
   nearest waypoint on, pausing at each, looping or back and forth as the route
-  says) at `walkSpeed` (1.4 m/s), or at `driveSpeed` (8 m/s) if its leader was
+  says), to its order's point (then the order is done), or back to its post,
+  at `walkSpeed` (1.4 m/s), or at `driveSpeed` (8 m/s) if its leader was
   driving; then its vehicle is hidden and moved along with it, braked and
-  still. With an order it goes straight to the order's point and the order is
-  done. It still sizes up hostile sites, so a raid can decide to attack while
-  nobody is watching.
+  still. It goes the way an awake squad would: riding, the way a driver plans
+  (`planRoadPath`: onto the nearest road, along it, off it; `tokenRoad()`
+  names the road); on foot, a navmesh path; straight only where there is
+  neither. It still sizes up hostile sites, so a raid can decide to attack
+  while nobody is watching.
+- **Taking a vehicle.** A sleeping squad on foot whose leader can drive, with
+  a trip longer than the leader's `driveDistance` (or a route for vehicles),
+  looks for its own vehicle within 100 m or a free one nobody has claimed
+  within 35 m. Its token walks there and the squad gets in, all of them or
+  none: the leader at the wheel, the vehicle hidden (`boardings` counts
+  these). Then it rides as above.
+- **Unloading.** A sleeping squad further than `unloadRange` from every player
+  is unloaded (`Squad::unload`): each member is written down (id, name,
+  archetype, route, health, seat) and destroyed, and its seat freed; the
+  squad stays, a token with a count and a strength (`unloaded()`). Within
+  `loadRange` they are made again (`Squad::load`), with the same ids, asleep,
+  in their seats. Both ranges come from the world's streaming
+  (`WorldStreamer`: loaded within its `loadDistance` but at least `wakeRange`
+  + 20 m; unloaded beyond `loadDistance` times its `unloadFactor`, but at least
+  `sleepRange` + 20 m); with no streamer nobody is unloaded. A scene can set
+  them on its `AI director`. Unloaded squads that lose a meeting lose records;
+  persistent members are kept out of a save's removed list while unloaded.
 - **Meetings.** Hostile squads within `meetRange` (40 m) of each other, one of
   them asleep: if both are, it's settled by strength (`Director::settle`,
   Lanchester's square law: the stronger, A against B, wins with
@@ -350,20 +375,20 @@ second:
   loss coming off one member's health. If one is awake, the sleeper wakes and
   they fight in full; neither may sleep again for `quietTime`.
 - **Wake.** A sleeping squad within `wakeRange` (220 m, below `sleepRange` so it
-  doesn't flicker) of a player wakes round its token (`Squad::wake`): on foot
+  doesn't flicker) of a player wakes round its token (`Squad::wake`), if there
+  is navmesh under the token (`canWake()`; a scene with no navmesh at all wakes
+  anywhere); otherwise it carries on as a token till there is. On foot
   the leader there and the others in the wedge behind; riding, its vehicle
   there, facing the way it was going, with them in their seats. They start with
   a fresh brain and an empty memory, and stay awake at least `quietTime`.
 - NPCs of no squad sleep and wake where they stand.
 
 A scene can place its own `AI director` object to set the ranges (a small
-map, or one with a small navmesh: woken NPCs need one under them); otherwise
-the game spawns one with the defaults. The trace records the tokens and the
-replay draws them (below).
-
-Not built yet: tokens following roads and the navmesh (they go straight
-between waypoints), squads on foot taking a vehicle off-screen, reserves
-returning home, and the world streaming squads in and out with its tiles.
+map, say); otherwise the game spawns one with the defaults. The navmesh should
+reach past `sleepRange` round the player, so awake NPCs always have one: the
+militia outpost streams its navmesh tiles 320 m round the camera
+(`NavMeshSurface::streamRadius`). The trace records the tokens (an unloaded
+one too) and the replay draws them (below).
 
 ## Build order
 
@@ -533,4 +558,15 @@ it fits the camp's navmesh, and checks that:
   navmesh, with its brain running;
 - a driver at the wheel of a jeep, ordered 50 m away, sleeps riding (the jeep
   hidden too), drives there as a token at 8 m/s with the hidden jeep along,
-  and wakes at the wheel of the jeep there, upright.
+  keeping within 4 m of the dirt road, and wakes at the wheel of the jeep
+  there, upright;
+- a squad of two on foot beside the now free jeep, ordered back up the road,
+  sleeps, walks to the jeep and takes it: the leader at the wheel, the other
+  aboard;
+- with the unload range small, it is unloaded (members gone, the squad counts
+  two with strength 2, the jeep's seats free); with it large again, loaded
+  with the same ids, asleep, in their seats; near the player it wakes at the
+  wheel;
+- a reserve of one sent 20 m away holds there, then (3 s quiet) goes home;
+- a scout sent along the road out of the camp's navmesh doesn't wake there
+  with the player beside it, and wakes once ordered back onto the navmesh.

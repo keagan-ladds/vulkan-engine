@@ -21,6 +21,7 @@
 
 #include "ai/Brain.hpp"
 #include "ai/Mover.hpp"
+#include "ai/Route.hpp"
 
 #include <ve/scene/GameObject.hpp>
 #include <ve/scene/ObjectRef.hpp>
@@ -57,14 +58,6 @@ struct NpcTuning {
     float searchRadius = 12.0f; ///< m around the last known position it searches
     int searchPoints = 3;       ///< places it checks when searching
     bool canDrive = false;      ///< may take a vehicle (step 4)
-};
-
-/// A route's waypoints (world positions) and how it repeats.
-struct RouteView {
-    std::vector<glm::vec3> points; ///< in order
-    bool loop = true;              ///< after the last, back to the first (else back and forth)
-    float pause = 3.0f;            ///< s at each waypoint
-    bool vehicle = false;          ///< a vehicle route (Route::Mode::Vehicle): driven, not walked
 };
 
 /// An NPC (see the top of this file).
@@ -142,6 +135,8 @@ public:
     bool mounted() const { return m_seat >= 0; }
     /// At the wheel of a vehicle.
     bool driving() const { return m_seat == 0; }
+    /// Its seat in the vehicle it sits in: 0 at the wheel, 1.. a passenger seat, -1 on foot.
+    int seat() const { return m_seat; }
     /// The velocity of the vehicle it sits in (m/s; 0 on foot).
     glm::vec3 vehicleVelocity() const;
 
@@ -156,6 +151,14 @@ public:
     void wake(const glm::vec3& at, float yaw);
     /// Asleep (see sleep()).
     bool asleep() const { return m_asleep; }
+    /// For an NPC just spawned again from a record (Squad::load), before it has
+    /// started: makes it asleep (hidden, no navmesh agent or physics body) with
+    /// `health` of `maxHealth` hit points, kept when it starts (when it wakes).
+    void restoreAsleep(float health, float maxHealth);
+    /// Killed in a fight settled off-screen (Director::settle): woken at `at` facing `yaw`
+    /// (as wake()) and killed by `killer` (an object id), now or, if it hasn't started
+    /// yet, as it starts.
+    void killOffScreen(const glm::vec3& at, float yaw, uint64_t killer);
 
     // --- Body language -------------------------------------------------------------------
     /// Turns to face `point` this frame (at its turning speed) and stops the agent turning it.
@@ -199,6 +202,9 @@ private:
     uint64_t m_routeVersion = ~0ull;
     bool m_dead = false, m_aiming = false, m_walking = false, m_asleep = false;
     float m_lookPhase = 0.0f;
+    float m_restoreHealth = -1.0f; // >= 0: restoreAsleep() set the health; start() keeps it
+    bool m_started = false;
+    uint64_t m_killedBy = ~0ull;   // killOffScreen() before it started: its killer
     int m_loggedSwitches = 0;
     ve::ObjectRef<> m_body;
     ve::ObjectRef<> m_legs[4]; // thighs and shins, posed sitting

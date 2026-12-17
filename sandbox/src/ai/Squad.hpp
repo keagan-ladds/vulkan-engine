@@ -20,6 +20,7 @@
 // =============================================================================
 
 #include "ai/Perception.hpp"
+#include "ai/Route.hpp"
 
 #include <ve/scene/GameObject.hpp>
 
@@ -69,8 +70,18 @@ public:
     Order currentOrder() const { return m_order; }
     /// Where its order sends it.
     glm::vec3 orderTarget() const { return m_orderAt; }
-    /// The order is done (or called off).
+    /// The order is done (or called off). A squad without a route then holds there
+    /// (its post()) until it has been quiet for `holdTime`, and goes home.
     void clearOrder();
+    /// Where it stands when it has nothing else to do (no route, no order): its home,
+    /// or for a while after an order, where the order sent it (see clearOrder()).
+    glm::vec3 post();
+    /// Where it started: its leader's position when it first had members.
+    glm::vec3 home();
+    /// s a squad without a route stays where an order sent it, counted while no member
+    /// has perceived a threat for 5 s, before it goes home.
+    float holdTime = 30.0f;
+    int returns = 0; ///< times it went home after an order (tests)
     /// How strong it is: members alive, each counted by its share of health (0..1).
     float strength();
     int assaults = 0; ///< hostile sites it decided to attack (tests)
@@ -100,6 +111,18 @@ public:
 
     /// The squad called `name` in `scene`, or null.
     static Squad* find(const ve::Scene& scene, const std::string& name);
+    /// Its faction's id (ai/factions.json; from its members; "" before it has any).
+    const std::string& faction() const { return m_faction; }
+    /// Its faction's index in the FactionTable (-1 if unknown).
+    int factionIndex() const;
+    /// Members alive, loaded or not (unloaded(): its records).
+    int count();
+    /// The id of its leader, loaded or not (0 if none).
+    uint64_t leaderId();
+    /// Its route's waypoints (none without a route).
+    const RouteView& routeView();
+    /// Logs a line as Npc::log does, under the squad's name.
+    void log(const std::string& line) const;
 
     // --- Off-screen (Director.hpp) -------------------------------------------------------
     /// Asleep: its members are hidden and the squad moves as a token (advance()).
@@ -127,9 +150,26 @@ public:
     /// @param driveSpeed m/s riding
     void advance(float dt, float walkSpeed, float driveSpeed);
     /// Takes `loss` off strength() (a fight settled off-screen): the members who joined
-    /// last die first (shown dead round the token, killed by `killer`, an object id),
-    /// and what's left of the loss comes off the next one's health.
+    /// last die first (shown dead round the token, killed by `killer`, an object id;
+    /// unloaded, their records just go), and what's left of the loss comes off the
+    /// next one's health.
     void takeLosses(float loss, uint64_t killer);
+    /// Whether it can wake where its token is: there is a navmesh under it (or no navmesh at all).
+    bool canWake();
+    /// Unloaded: its members (asleep) were written to records and destroyed; the
+    /// squad object itself stays, a token like any sleeping squad.
+    bool unloaded() const { return m_unloaded; }
+    /// Unloads a sleeping squad's members (Director: far beyond the streaming range).
+    /// Their seats in its vehicle are freed (the hidden vehicle stays).
+    void unload();
+    /// Spawns the members again from their records, still asleep (same ids, names,
+    /// archetypes, health, seats), round the token.
+    void load();
+    /// The token's current path (world positions; tests and the debug view).
+    const std::vector<glm::vec3>& tokenPath() const { return m_path; }
+    /// The road the token's path follows ("" off-road).
+    const std::string& tokenRoad() const { return m_tokenRoad; }
+    int boardings = 0; ///< vehicles it got into off-screen (tests)
 
 private:
     struct Report {
@@ -137,9 +177,21 @@ private:
         uint64_t from = 0;    ///< the reporting member
         float deliverAt = 0;  ///< squad time
     };
+    /// A member while unloaded.
+    struct MemberRecord {
+        uint64_t id = 0;
+        std::string name, archetype, route;
+        int seed = 1;
+        bool persistent = false;
+        float health = 100.0f, maxHealth = 100.0f;
+        int seat = -1; ///< in its vehicle (-1 on foot)
+    };
     void refresh();
     void listen();
     void sizeUpSites();
+    void planToken(const glm::vec3& target);
+    ve::GameObject* vehicleToTake();
+    void board(ve::GameObject& vehicle);
 
     std::vector<Npc*> m_members;
     std::vector<uint64_t> m_joined;           ///< member ids in the order they joined
@@ -159,6 +211,20 @@ private:
     float m_tokenPause = 0.0f;            ///< s left waiting at a waypoint
     uint64_t m_vehicleId = 0;             ///< the vehicle it rides in while asleep
     float m_vehicleLift = 0.0f;           ///< m from the ground to the vehicle's origin
+    bool m_canDrive = false;              ///< its leader can drive (when it fell asleep)
+    float m_driveDistance = 40.0f;        ///< trips longer than this take a vehicle (its leader's Traveller)
+    std::vector<glm::vec3> m_path;        ///< the token's path to m_pathFor
+    size_t m_pathIndex = 0;               ///< the path point it heads for
+    glm::vec3 m_pathFor{1e9f};            ///< the target the path was planned to
+    std::string m_tokenRoad;
+    bool m_unloaded = false;
+    std::vector<MemberRecord> m_records;  ///< members while unloaded
+    std::string m_faction;
+    bool m_homeSet = false, m_holding = false;
+    glm::vec3 m_home{0.0f}, m_post{0.0f};
+    float m_holdLeft = 0.0f;
+    RouteView m_route;
+    uint64_t m_routeVersion = ~0ull;
     int m_relayed = 0;
 };
 

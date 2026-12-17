@@ -12,6 +12,7 @@
 #include <ve/core/Time.hpp>
 #include <ve/scene/Reflection.hpp>
 #include <ve/scene/Scene.hpp>
+#include <ve/world/WorldStreamer.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -28,6 +29,8 @@ VE_REGISTER_TYPE(Director, "AI director")
     t.field("meetRange", &Director::meetRange).range(0.0f, 500.0f).tooltip("m: hostile squads this close meet");
     t.field("walkSpeed", &Director::walkSpeed).range(0.0f, 10.0f).tooltip("m/s of a sleeping squad on foot");
     t.field("driveSpeed", &Director::driveSpeed).range(0.0f, 60.0f).tooltip("m/s of a sleeping squad in its vehicle");
+    t.field("unloadRange", &Director::unloadRange).range(0.0f, 20000.0f).tooltip("m: sleeping squads' members unload beyond this (0: the world streamer's)");
+    t.field("loadRange", &Director::loadRange).range(0.0f, 20000.0f).tooltip("m: unloaded squads load again within this");
     t.field("quietTime", &Director::quietTime).range(0.0f, 600.0f).tooltip("s without a threat before a squad may sleep");
 }
 
@@ -49,11 +52,6 @@ void Director::note(const std::string& line) const
 
 namespace {
 
-int factionOf(Squad& s)
-{
-    Npc* l = s.leader();
-    return l ? Faction::indexOf(*l) : -1;
-}
 
 std::string fmt2(float v)
 {
@@ -71,8 +69,7 @@ void Director::settle(Squad& a, Squad& b)
     Squad& loser = A >= B ? b : a;
     const float W = std::max(A, B), L = std::min(A, B);
     const float left = std::sqrt(std::max(0.0f, W * W - L * L));
-    const uint64_t byWinner = winner.leader() ? winner.leader()->id() : 0;
-    const uint64_t byLoser = loser.leader() ? loser.leader()->id() : 0;
+    const uint64_t byWinner = winner.leaderId(), byLoser = loser.leaderId();
     loser.takeLosses(L, byWinner);
     winner.takeLosses(W - left, byLoser);
 }
@@ -94,15 +91,29 @@ void Director::update(float dt)
         return best;
     };
 
-    // Squads: sleep far away, move as tokens, wake near a player.
+    // Unloading: with the WorldStreamer's ranges unless set.
+    float unloadAt = unloadRange, loadAt = loadRange;
+    if (const ve::WorldStreamer* ws = ve::WorldStreamer::find(scene()); ws && unloadAt <= 0.0f) {
+        loadAt = std::max(ws->loadDistance, wakeRange + 20.0f);
+        unloadAt = std::max({ws->loadDistance * std::max(ws->unloadFactor, 1.0f), sleepRange + 20.0f, loadAt * 1.2f});
+    }
+
+    // Squads: sleep far away, move as tokens, unload further still, wake near a player.
     std::vector<Squad*> squads;
     scene().forEachActive<Squad>([&](Squad& s) {
-        if (!s.members().empty()) squads.push_back(&s);
+        if (s.count() > 0) squads.push_back(&s);
     });
     for (Squad* s : squads) {
         if (s->asleep()) {
             s->advance(step, walkSpeed, driveSpeed);
-            if (const float d = away(s->position()); d < wakeRange) {
+            const float d = away(s->position());
+            if (unloadAt > 0.0f && !s->unloaded() && d > unloadAt) {
+                s->unload();
+                ++unloads;
+            } else if (s->unloaded() && (d < loadAt || unloadAt <= 0.0f)) {
+                s->load();
+                ++loads;
+            } else if (d < wakeRange && !s->unloaded() && s->canWake()) { // (no navmesh there yet: it waits)
                 s->wake();
                 m_heldUntil[s->id()] = m_clock + quietTime;
                 ++wakes;
@@ -122,8 +133,8 @@ void Director::update(float dt)
         for (size_t j = i + 1; j < squads.size(); ++j) {
             Squad& a = *squads[i];
             Squad& b = *squads[j];
-            if ((!a.asleep() && !b.asleep()) || a.members().empty() || b.members().empty()) continue;
-            const int fa = factionOf(a), fb = factionOf(b);
+            if ((!a.asleep() && !b.asleep()) || a.count() == 0 || b.count() == 0) continue;
+            const int fa = a.factionIndex(), fb = b.factionIndex();
             if (fa < 0 || fb < 0 || !(table.hostile(fa, fb) || table.hostile(fb, fa))) continue;
             if (glm::distance(a.position(), b.position()) > meetRange) continue;
             if (a.asleep() && b.asleep()) {
@@ -135,6 +146,7 @@ void Director::update(float dt)
             } else { // the sleeper wakes and it's fought in full
                 // (Both stay awake a while: neither may have seen the other yet.)
                 Squad& sleeper = a.asleep() ? a : b;
+                if (!sleeper.canWake()) continue; // (it waits for a navmesh)
                 sleeper.wake();
                 m_heldUntil[a.id()] = m_heldUntil[b.id()] = m_clock + quietTime;
                 ++wakes;

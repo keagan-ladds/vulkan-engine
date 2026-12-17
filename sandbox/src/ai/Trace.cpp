@@ -150,11 +150,9 @@ void AiTrace::update(float dt)
     });
     ve::Json tokens = ve::Json::array(); // squads asleep off-screen (Director.hpp)
     scene().forEachActive<Squad>([&](Squad& s) {
-        if (!s.asleep() || s.members().empty()) return;
+        if (!s.asleep() || s.count() == 0) return;
         const glm::vec3 p = s.position(), f = s.heading();
-        const Faction* fac = s.leader()->getComponent<Faction>();
-        tokens.push_back({s.name(), fac ? fac->id : std::string(), r2(p.x), r2(p.z), r2(f.x), r2(f.z), int(s.members().size()),
-                          r2(s.strength()), s.riding()});
+        tokens.push_back({s.name(), s.faction(), r2(p.x), r2(p.z), r2(f.x), r2(f.z), s.count(), r2(s.strength()), s.riding(), s.unloaded()});
     });
     ve::Json frame = {{"t", r2(m_time)}, {"npcs", std::move(npcs)}, {"vehicles", std::move(vehicles)}, {"sites", std::move(sites)},
                       {"shots", std::move(shots)}, {"tokens", std::move(tokens)}};

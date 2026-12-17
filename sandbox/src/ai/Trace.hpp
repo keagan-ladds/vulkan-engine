@@ -13,7 +13,7 @@
 //   - then a frame every `interval` s of game time: every NPC (name, faction,
 //     position, facing, goal, health, dead, in a vehicle, in cover), every vehicle
 //     with seats, every Site and its alarm, every squad asleep off-screen (its
-//     token: position, heading, members, strength, riding; Director.hpp), the
+//     token: position, heading, members, strength, riding, unloaded; Director.hpp), the
 //     players, the
 //     shots fired since the last frame, and the log lines (Npc::log, the same
 //     as SAVANNA_AI_LOG, and the Director's).

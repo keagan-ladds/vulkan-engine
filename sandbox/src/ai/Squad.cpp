@@ -1,11 +1,16 @@
 #include "ai/Squad.hpp"
 
+#include "Vehicles.hpp"
 #include "ai/Npc.hpp"
 #include "ai/Combat.hpp"
 #include "ai/Site.hpp"
 #include "ai/Driving.hpp"
 #include "ai/Faction.hpp"
+#include "ai/Trace.hpp"
 
+#include <ve/core/Env.hpp>
+#include <ve/core/Log.hpp>
+#include <ve/core/Time.hpp>
 #include <ve/nav/Navigation.hpp>
 #include <ve/physics/Physics.hpp>
 #include <ve/scene/Reflection.hpp>
@@ -53,6 +58,55 @@ void Squad::refresh()
         auto* n = dynamic_cast<Npc*>(scene().findById(id));
         if (n && !n->isDestroyed() && n->squad == name() && !n->dead()) m_members.push_back(n);
     }
+    if (!m_members.empty()) {
+        if (const Faction* f = m_members.front()->getComponent<Faction>(); f && !f->id.empty()) m_faction = f->id;
+        if (!m_homeSet) {
+            m_homeSet = true;
+            m_home = m_post = m_members.front()->transform().position();
+        }
+    }
+}
+
+glm::vec3 Squad::post()
+{
+    if (!m_homeSet) refresh();
+    return m_post;
+}
+
+glm::vec3 Squad::home()
+{
+    if (!m_homeSet) refresh();
+    return m_home;
+}
+
+int Squad::factionIndex() const
+{
+    return m_faction.empty() ? -1 : FactionTable::get().index(m_faction);
+}
+
+int Squad::count()
+{
+    return m_unloaded ? int(m_records.size()) : int(members().size());
+}
+
+uint64_t Squad::leaderId()
+{
+    if (m_unloaded) return m_records.empty() ? 0 : m_records.front().id;
+    Npc* l = leader();
+    return l ? l->id() : 0;
+}
+
+const RouteView& Squad::routeView()
+{
+    readRoute(scene(), route, m_route, m_routeVersion);
+    return m_route;
+}
+
+void Squad::log(const std::string& line) const
+{
+    AiTrace::note(name() + ": " + line);
+    static const bool on = ve::env::get("SAVANNA_AI_LOG").has_value();
+    if (on) ve::log::info("[ai] {:.1f} s {}: {}", double(time().time), name(), line);
 }
 
 const std::vector<Npc*>& Squad::members()
@@ -124,18 +178,27 @@ void Squad::order(Order what, const glm::vec3& where)
 {
     m_order = what;
     m_orderAt = where;
-    if (Npc* l = leader()) l->log(std::string(what == Order::Assault ? "assault" : what == Order::Reinforce ? "reinforce" : "no order") + " ordered");
+    m_holding = false;
+    log(std::string(what == Order::Assault ? "assault" : what == Order::Reinforce ? "reinforce" : "no order") + " ordered");
 }
 
 void Squad::clearOrder()
 {
+    if (m_order != Order::None && route.empty()) { // holds there a while, then goes home
+        m_post = m_orderAt;
+        m_holdLeft = holdTime;
+        m_holding = true;
+    }
     m_order = Order::None;
 }
 
 float Squad::strength()
 {
     float total = 0.0f;
-    for (Npc* m : members()) total += std::clamp(m->health().current / std::max(m->health().max, 1.0f), 0.0f, 1.0f);
+    if (m_unloaded)
+        for (const MemberRecord& r : m_records) total += std::clamp(r.health / std::max(r.maxHealth, 1.0f), 0.0f, 1.0f);
+    else
+        for (Npc* m : members()) total += std::clamp(m->health().current / std::max(m->health().max, 1.0f), 0.0f, 1.0f);
     return total;
 }
 
@@ -143,9 +206,8 @@ void Squad::sizeUpSites()
 {
     // A patrol near a hostile site: attack it if strong enough, else go round and report it.
     // (Patrols only: guards without a route and reserves stay at their post.)
-    Npc* lead = leader();
-    if (!lead || reserve || route.empty() || m_order != Order::None) return;
-    const int mine = Faction::indexOf(*lead);
+    if (count() == 0 || reserve || route.empty() || m_order != Order::None) return;
+    const int mine = factionIndex();
     if (mine < 0) return;
     const glm::vec3 at = position();
     const FactionTable& table = FactionTable::get();
@@ -162,12 +224,12 @@ void Squad::sizeUpSites()
         const float us = strength(), them = site->strength();
         if (us >= courage * them) {
             ++assaults;
-            lead->log("sizes up " + site->name() + ": attacks (" + std::to_string(us) + " against " + std::to_string(them) + ")");
+            log("sizes up " + site->name() + ": attacks (" + std::to_string(us) + " against " + std::to_string(them) + ")");
             order(Order::Assault, site->transform().position());
             return;
         }
         ++bypasses;
-        lead->log("sizes up " + site->name() + ": goes round it and reports (" + std::to_string(us) + " against " + std::to_string(them) + ")");
+        log("sizes up " + site->name() + ": goes round it and reports (" + std::to_string(us) + " against " + std::to_string(them) + ")");
         // Report it to our side's nearest site.
         Site* home = nullptr;
         float best = 1e9f;
@@ -199,6 +261,19 @@ void Squad::update(float dt)
     if ((m_untilRefresh -= dt) <= 0.0f) {
         m_untilRefresh = 1.0f;
         refresh();
+    }
+    if (m_holding) { // where an order sent it: home once it has been quiet long enough
+        bool quiet = true;
+        for (Npc* m : m_members) {
+            const Known* t = m->perception().bestThreat();
+            if (t && m->perception().clock() - t->lastPerceived < 5.0f) quiet = false;
+        }
+        if (quiet && (m_holdLeft -= dt) <= 0.0f) {
+            m_holding = false;
+            m_post = m_home;
+            ++returns;
+            log("all quiet: goes home");
+        }
     }
     if ((m_untilListen -= dt) <= 0.0f && !m_asleep) { // (asleep, nobody perceives anything)
         m_untilListen = 0.25f;
@@ -237,6 +312,11 @@ namespace {
 float yawFacing(const glm::vec3& dir) // radians about +Y that turn -Z (forward) to `dir`
 {
     return std::atan2(-dir.x, -dir.z);
+}
+
+float flat(const glm::vec3& a, const glm::vec3& b)
+{
+    return glm::length(glm::vec2(a.x - b.x, a.z - b.z));
 }
 
 float groundY(const ve::Scene& scene, const glm::vec3& p)
@@ -297,13 +377,17 @@ void Squad::sleep()
     m_vehicleId = v ? v->id() : 0;
     m_vehicleLift = v ? m_tokenAt.y - groundY(scene(), m_tokenAt) : 0.0f;
     // Head for the route's nearest waypoint first.
-    const RouteView& r = lead->routeView();
+    const RouteView& r = routeView();
     m_tokenNext = 0;
     float best = 1e9f;
     for (size_t i = 0; i < r.points.size(); ++i)
         if (const float d = glm::distance(r.points[i], m_tokenAt); d < best) best = d, m_tokenNext = int(i);
     m_tokenStep = 1;
     m_tokenPause = 0.0f;
+    m_canDrive = lead->tuning().canDrive;
+    m_driveDistance = lead->traveller().driveDistance;
+    m_path.clear();
+    m_pathFor = glm::vec3(1e9f);
     for (Npc* n : m) n->sleep();
     if (v) {
         if (auto* car = v->getComponent<ve::Vehicle>()) car->throttle = 0.0f, car->brake = 1.0f, car->steering = 0.0f;
@@ -318,6 +402,7 @@ void Squad::sleep()
 void Squad::wake()
 {
     if (!m_asleep) return;
+    if (m_unloaded) load();
     m_asleep = false;
     const std::vector<Npc*> m = members();
     const float yaw = yawFacing(m_tokenDir);
@@ -342,39 +427,134 @@ void Squad::wake()
     m_vehicleId = 0;
 }
 
+bool Squad::canWake()
+{
+    ve::NavMeshSurface* nav = ve::NavMeshSurface::find(scene());
+    return !nav || nav->nearestPoint(m_tokenAt, {4.0f, 8.0f, 4.0f}).has_value();
+}
+
+void Squad::planToken(const glm::vec3& target)
+{
+    // By road when riding; else over the navmesh where there is one; else straight.
+    m_path.clear();
+    m_tokenRoad.clear();
+    m_pathFor = target;
+    if (m_riding)
+        if (auto r = planRoadPath(scene(), m_tokenAt, target, 3.0f, 25.0f)) {
+            m_path = std::move(r->points);
+            m_tokenRoad = std::move(r->road);
+        }
+    if (m_path.empty())
+        if (ve::NavMeshSurface* nav = ve::NavMeshSurface::find(scene())) {
+            std::vector<glm::vec3> c = nav->findPath(m_tokenAt, target).corners;
+            if (c.size() >= 2 && flat(c.back(), target) < 4.0f) m_path = std::move(c);
+        }
+    if (m_path.empty()) m_path = {m_tokenAt, target};
+    m_pathIndex = 1;
+}
+
+ve::GameObject* Squad::vehicleToTake()
+{
+    // Its own (within 100 m), else a free one within 35 m that no other squad has claimed.
+    const auto free = [](ve::GameObject* g) {
+        const DriveSeat* seat = g && g->activeSelf() ? g->getComponent<DriveSeat>() : nullptr;
+        return seat && seat->vehicle() && !seat->occupied();
+    };
+    if (!vehicle.empty())
+        if (ve::GameObject* g = scene().find(vehicle); free(g) && flat(g->transform().position(), m_tokenAt) < 100.0f) return g;
+    std::vector<std::string> claimed;
+    scene().forEachActive<Squad>([&](Squad& other) {
+        if (&other != this && !other.vehicle.empty() && other.count() > 0) claimed.push_back(other.vehicle);
+    });
+    ve::GameObject* best = nullptr;
+    float bestDistance = 35.0f;
+    scene().forEachWithin<DriveSeat>(m_tokenAt, 35.0f, [&](DriveSeat& seat, float d) {
+        if (std::find(claimed.begin(), claimed.end(), seat.gameObject().name()) != claimed.end()) return;
+        if (d < bestDistance && free(&seat.gameObject())) best = &seat.gameObject(), bestDistance = d;
+    });
+    return best;
+}
+
+void Squad::board(ve::GameObject& v)
+{
+    // Everyone in (the leader at the wheel), or nobody.
+    const std::vector<Npc*> m = members();
+    DriveSeat* seat = v.getComponent<DriveSeat>();
+    if (m.empty() || !seat || m.size() > seat->passengerSeats.size() + 1) return;
+    for (size_t i = 0; i < m.size(); ++i)
+        if (!m[i]->enterVehicle(v, i == 0)) {
+            for (size_t j = 0; j < i; ++j) m[j]->exitVehicle();
+            return;
+        }
+    m_tokenAt = v.transform().position();
+    const glm::vec3 f = v.transform().forward();
+    if (glm::length(glm::vec2(f.x, f.z)) > 1e-3f) m_tokenDir = glm::normalize(glm::vec3(f.x, 0.0f, f.z));
+    m_riding = true;
+    m_vehicleId = v.id();
+    m_vehicleLift = m_tokenAt.y - groundY(scene(), m_tokenAt);
+    if (auto* car = v.getComponent<ve::Vehicle>()) car->throttle = 0.0f, car->brake = 1.0f, car->steering = 0.0f;
+    if (auto* rb = v.getComponent<ve::Rigidbody>()) rb->setAwake(false);
+    v.setActive(false);
+    m_pathFor = glm::vec3(1e9f); // (replan: by road now)
+    ++boardings;
+    log("takes " + v.name() + " (off-screen)");
+}
+
 void Squad::advance(float dt, float walkSpeed, float driveSpeed)
 {
-    Npc* lead = m_asleep ? leader() : nullptr;
-    if (!lead) return;
+    if (!m_asleep || count() == 0) return;
     if (m_tokenPause > 0.0f) {
         m_tokenPause -= dt;
         return;
     }
-    const RouteView* r = nullptr;
+    // Where to: its order's point, its next waypoint, or its post.
+    enum class To { Order, Waypoint, Post, Vehicle } kind;
+    const RouteView& r = routeView();
     glm::vec3 target;
     if (m_order != Order::None) {
-        target = m_orderAt;
+        target = m_orderAt, kind = To::Order;
+    } else if (!r.points.empty()) {
+        m_tokenNext = std::clamp(m_tokenNext, 0, int(r.points.size()) - 1);
+        target = r.points[size_t(m_tokenNext)], kind = To::Waypoint;
     } else {
-        r = &lead->routeView();
-        if (r->points.empty()) return; // stays put
-        m_tokenNext = std::clamp(m_tokenNext, 0, int(r->points.size()) - 1);
-        target = r->points[size_t(m_tokenNext)];
+        if (flat(m_post, m_tokenAt) < 3.0f) return; // there
+        target = m_post, kind = To::Post;
     }
-    glm::vec3 to = target - m_tokenAt;
-    to.y = 0.0f;
-    const float d = glm::length(to), step = (m_riding ? driveSpeed : walkSpeed) * dt;
-    if (d > step) {
-        m_tokenDir = to / d;
-        m_tokenAt += m_tokenDir * step;
-    } else {
-        m_tokenAt = target;
-        if (!r) {
-            lead->log("(off-screen) reaches its order's point");
+    // A long trip (or a vehicle route) on foot: to a vehicle first, if it can drive and one is free near.
+    if (!m_riding && !m_unloaded && m_canDrive && ((kind == To::Waypoint && r.vehicle) || flat(target, m_tokenAt) > m_driveDistance))
+        if (ve::GameObject* v = vehicleToTake()) {
+            if (flat(v->transform().position(), m_tokenAt) < 4.0f) {
+                board(*v);
+                return;
+            }
+            target = v->transform().position(), kind = To::Vehicle;
+        }
+    if (m_path.empty() || flat(m_pathFor, target) > 0.5f) planToken(target);
+    // Along the path.
+    float step = (m_riding ? driveSpeed : walkSpeed) * dt;
+    while (step > 0.0f && m_pathIndex < m_path.size()) {
+        glm::vec3 to = m_path[m_pathIndex] - m_tokenAt;
+        to.y = 0.0f;
+        const float d = glm::length(to);
+        if (d > 1e-3f) m_tokenDir = to / d;
+        if (d > step) {
+            m_tokenAt += m_tokenDir * step;
+            step = 0.0f;
+        } else {
+            m_tokenAt = glm::vec3(m_path[m_pathIndex].x, m_tokenAt.y, m_path[m_pathIndex].z);
+            step -= d;
+            ++m_pathIndex;
+        }
+    }
+    if (m_pathIndex >= m_path.size()) { // there
+        m_path.clear();
+        if (kind == To::Order) {
+            log("(off-screen) reaches its order's point");
             clearOrder();
-        } else { // the next waypoint: round again, or back and forth
-            m_tokenPause = r->pause;
-            const int n = int(r->points.size());
-            if (r->loop) {
+        } else if (kind == To::Waypoint) { // the next waypoint: round again, or back and forth
+            m_tokenPause = r.pause;
+            const int n = int(r.points.size());
+            if (r.loop) {
                 m_tokenNext = (m_tokenNext + 1) % n;
             } else {
                 if (m_tokenNext + m_tokenStep < 0 || m_tokenNext + m_tokenStep >= n) m_tokenStep = -m_tokenStep;
@@ -389,8 +569,87 @@ void Squad::advance(float dt, float walkSpeed, float driveSpeed)
     }
 }
 
+void Squad::unload()
+{
+    if (!m_asleep || m_unloaded) return;
+    const std::vector<Npc*> m = members();
+    if (m.empty()) return;
+    m_records.clear();
+    for (Npc* n : m) {
+        MemberRecord r;
+        r.id = n->id();
+        r.name = n->name();
+        r.archetype = n->archetype;
+        r.route = n->route;
+        r.seed = n->seed;
+        r.persistent = n->persistent;
+        r.health = n->health().current;
+        r.maxHealth = n->health().max;
+        r.seat = n->seat();
+        if (ve::GameObject* v = n->vehicleObject())
+            if (DriveSeat* seat = v->getComponent<DriveSeat>()) seat->leave(n->id());
+        m_records.push_back(std::move(r));
+        if (n->persistent) scene().setUnloaded(n->id(), true); // (a save doesn't count it as destroyed)
+        n->destroy();
+    }
+    m_members.clear();
+    m_unloaded = true;
+    log("unloaded (off-screen, far away)");
+}
+
+void Squad::load()
+{
+    if (!m_unloaded) return;
+    ve::GameObject* v = m_riding ? scene().findById(m_vehicleId) : nullptr;
+    const glm::quat rot = glm::angleAxis(yawFacing(m_tokenDir), glm::vec3(0, 1, 0));
+    for (size_t i = 0; i < m_records.size(); ++i) {
+        const MemberRecord& r = m_records[i];
+        Npc& n = scene().spawn<Npc>();
+        n.setId(r.id); // (the same id: the squad, seats and grudges know it)
+        n.setName(r.name);
+        n.archetype = r.archetype;
+        n.route = r.route;
+        n.squad = name();
+        n.seed = r.seed;
+        n.persistent = r.persistent;
+        if (r.persistent) scene().setUnloaded(r.id, false);
+        const float row = float((i + 1) / 2), side = (i % 2 == 1) ? -1.0f : 1.0f;
+        n.transform().setPosition(m_tokenAt + rot * glm::vec3(side * spacing * row * 0.8f, 0.0f, spacing * row));
+        n.restoreAsleep(r.health, r.maxHealth);
+        if (v && r.seat >= 0) n.enterVehicle(*v, r.seat == 0);
+    }
+    m_records.clear();
+    m_unloaded = false;
+    refresh();
+    log("loaded again (still off-screen)");
+}
+
 void Squad::takeLosses(float loss, uint64_t killer)
 {
+    if (m_unloaded) { // records: the last to join go first
+        while (loss > 1e-4f && !m_records.empty()) {
+            MemberRecord& r = m_records.back();
+            const float share = std::clamp(r.health / std::max(r.maxHealth, 1.0f), 0.0f, 1.0f);
+            if (share > loss + 1e-4f) {
+                r.health -= loss * r.maxHealth;
+                break;
+            }
+            loss -= share;
+            log(r.name + " dies (off-screen, unloaded)");
+            if (r.persistent) scene().setUnloaded(r.id, false); // gone for good
+            m_records.pop_back();
+        }
+        if (m_records.empty()) {
+            m_unloaded = false;
+            m_asleep = false;
+            if (ve::GameObject* v = m_riding ? scene().findById(m_vehicleId) : nullptr) { // left where they fell
+                v->setActive(true);
+                park(*v, m_tokenAt, m_vehicleLift, m_tokenDir);
+                m_riding = false;
+            }
+        }
+        return;
+    }
     std::vector<Npc*> m = members();
     const bool allDie = loss >= strength() - 1e-4f;
     ve::GameObject* v = m_riding ? scene().findById(m_vehicleId) : nullptr;
@@ -414,8 +673,7 @@ void Squad::takeLosses(float loss, uint64_t killer)
         // Dead where the fight was (round the token): shown, then killed.
         const float a = 2.3999632f * float(i);
         const glm::vec3 at = m_tokenAt + glm::vec3(std::cos(a), 0.0f, std::sin(a)) * (1.0f + 1.5f * float(i));
-        n->wake(at, yaw);
-        h.damage(h.current + 1.0f, killer, m_tokenAt);
+        n->killOffScreen(at, yaw, killer);
     }
     refresh();
     if (m_members.empty()) m_asleep = false;

@@ -256,7 +256,9 @@ public:
     // Off-screen squads (step 97, AutoTestAi.cpp).
     void offscreenStep();
     glm::vec3 m_aiTokenFrom{0.0f};   ///< ai: where the far patrol's token started (offscreenStep)
-    float m_aiDirectorWas[6] = {};   ///< ai: the Director's sleep, wake and meet ranges, walk and drive speeds, quiet time, to restore (offscreenStep)
+    float m_aiDirectorWas[8] = {};   ///< ai: the Director's sleep, wake and meet ranges, walk and drive speeds, quiet time, unload and load ranges, to restore (offscreenStep)
+    std::string m_aiSeenRoad;        ///< ai: the road a riding token's path followed (offscreenStep)
+    float m_aiOffRoad = 0.0f;        ///< ai: the furthest a riding token got from the road's centre line (offscreenStep)
     float m_aiFarFrom = 0.0f;
     bool m_aiSawAlert = false;
     int m_aiReports = 0;
