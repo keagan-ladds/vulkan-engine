@@ -145,6 +145,18 @@ public:
     /// The velocity of the vehicle it sits in (m/s; 0 on foot).
     glm::vec3 vehicleVelocity() const;
 
+    // --- Off-screen (Director.hpp) -------------------------------------------------------
+    /// Puts it to sleep: hidden and not simulated (no updates, senses, navmesh agent or
+    /// physics body; others can't see or hear it). In a vehicle it stays in its seat
+    /// (its squad hides the vehicle). Does nothing if dead or already asleep.
+    void sleep();
+    /// Wakes it: shown again with a fresh brain and an empty memory. On foot it stands
+    /// at `at` (snapped to the navmesh) facing `yaw` (radians about +Y, 0 = facing -Z);
+    /// in a vehicle it stays in its seat. Does nothing unless asleep.
+    void wake(const glm::vec3& at, float yaw);
+    /// Asleep (see sleep()).
+    bool asleep() const { return m_asleep; }
+
     // --- Body language -------------------------------------------------------------------
     /// Turns to face `point` this frame (at its turning speed) and stops the agent turning it.
     void face(const glm::vec3& point, float dt);
@@ -155,7 +167,7 @@ public:
     /// Looks around on the spot: sweeps its gaze left and right this frame.
     void lookAround(float dt);
     /// Logs "[ai] <seconds> s <name>: <line>" when SAVANNA_AI_LOG is set (goal changes, waypoints,
-    /// getting in and out, deaths); the seconds are its own clock (Perception::clock).
+    /// getting in and out, deaths); the seconds are game time (Time::time).
     void log(const std::string& line) const;
 
 private:
@@ -185,7 +197,7 @@ private:
     glm::vec3 m_home{0.0f};
     RouteView m_route;
     uint64_t m_routeVersion = ~0ull;
-    bool m_dead = false, m_aiming = false, m_walking = false;
+    bool m_dead = false, m_aiming = false, m_walking = false, m_asleep = false;
     float m_lookPhase = 0.0f;
     int m_loggedSwitches = 0;
     ve::ObjectRef<> m_body;

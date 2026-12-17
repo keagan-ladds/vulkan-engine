@@ -266,6 +266,17 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   shot and log line, headless and with no GPU, and `tools/ai_replay.py` turns
   the recording into an MP4 (the navmesh as the map; goals, health and the
   log in a side panel). Autotest `ai` step 96 checks a recording.
+- **Squads far from the player run off-screen** (sandbox,
+  docs/19-npc-architecture.md step 6, "Off-screen simulation"): an `AI
+  director` puts a calm squad more than 300 m from every player to sleep (its
+  members hidden: no updates, senses, navmesh agent or physics body) and moves
+  it as a token along its route or to its order, on foot or in its hidden
+  vehicle. Hostile tokens that meet settle it by strength (Lanchester's square
+  law; the losers are left dead where they met), and a squad wakes round its
+  token within 220 m of a player. A scene can place its own director to set
+  the ranges. The trace records the tokens and players, and the replay draws
+  them with the wake and sleep ranges. `[ai]` log lines are stamped with game
+  time. Autotest `ai` step 97.
 - **NPCs take cover in a fight** (sandbox, docs/19-npc-architecture.md,
   "Cover"): `EngageGoal` looks within `coverRadius` (12 m) for a spot where a
   low static body blocks the line from the target at chest height but not at

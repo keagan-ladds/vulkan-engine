@@ -1,10 +1,11 @@
 # NPCs: factions, perception, movement, brains and squads
 
-**Status:** steps 1-5 built (factions, perception and memory; health, a
+**Status:** steps 1-6 built (factions, perception and memory; health, a
 rifle, walking, the goal brain; squads; driving, getting in and out, walk or
 drive, saved reputations; sites with an alarm, reserves and reinforcements,
 patrols that size up hostile sites; at the outpost a section on foot, a jeep
-patrol on the road and a gate guard); step 6 is the plan. All of it is game code in the sandbox; nothing here
+patrol on the road and a gate guard; squads far from the player run
+off-screen as tokens). All of it is game code in the sandbox; nothing here
 is engine API.
 
 How the game's NPCs are put together so they can walk and drive around the
@@ -317,16 +318,52 @@ rejoins the road).
 Not built yet: a patrol calling reinforcements to its own position, sites
 being taken over, and reserves returning home after an order.
 
-## 7. Off-screen simulation (later, planned for now)
+## 7. Off-screen simulation (built: step 6)
 
-- Squads near the player run in full: bodies, senses, brains.
-- Far squads are tokens moving along the route and road graphs, and their
-  meetings are settled by comparing strength.
-- When the player comes near, a token becomes a full squad again (world
-  streaming already does this for terrain and foliage).
+- Squads near a player run in full: bodies, senses, brains.
+- Far squads are tokens moving along their routes, and their meetings are
+  settled by comparing strength.
+- When a player comes near, a token becomes a full squad again.
 
-Making the squad the unit of simulation from the start keeps this cheap to
-add later.
+The `Director` (`sandbox/src/ai/Director.hpp`, one per game) decides, twice a
+second:
+
+- **Sleep.** A squad further than `sleepRange` (300 m) from every player, with
+  no member that has perceived a threat in the last `quietTime` (20 s), and
+  either all on foot or all in the vehicle its leader drives, goes to sleep
+  (`Squad::sleep`). Its members are hidden (`setActive(false)`): no updates,
+  senses, navmesh agent or physics body, and nobody can see or hear them. The
+  squad keeps counting them (`members()`, `strength()`), so sites still know
+  their garrison.
+- **The token.** A sleeping squad moves as a point along its route (from the
+  nearest waypoint on, pausing at each, looping or back and forth as the route
+  says) at `walkSpeed` (1.4 m/s), or at `driveSpeed` (8 m/s) if its leader was
+  driving; then its vehicle is hidden and moved along with it, braked and
+  still. With an order it goes straight to the order's point and the order is
+  done. It still sizes up hostile sites, so a raid can decide to attack while
+  nobody is watching.
+- **Meetings.** Hostile squads within `meetRange` (40 m) of each other, one of
+  them asleep: if both are, it's settled by strength (`Director::settle`,
+  Lanchester's square law: the stronger, A against B, wins with
+  sqrt(A² - B²) left). The losers wake dead round the token, killed by the
+  winners' leader; the winners lose their last members first, the rest of the
+  loss coming off one member's health. If one is awake, the sleeper wakes and
+  they fight in full; neither may sleep again for `quietTime`.
+- **Wake.** A sleeping squad within `wakeRange` (220 m, below `sleepRange` so it
+  doesn't flicker) of a player wakes round its token (`Squad::wake`): on foot
+  the leader there and the others in the wedge behind; riding, its vehicle
+  there, facing the way it was going, with them in their seats. They start with
+  a fresh brain and an empty memory, and stay awake at least `quietTime`.
+- NPCs of no squad sleep and wake where they stand.
+
+A scene can place its own `AI director` object to set the ranges (a small
+map, or one with a small navmesh: woken NPCs need one under them); otherwise
+the game spawns one with the defaults. The trace records the tokens and the
+replay draws them (below).
+
+Not built yet: tokens following roads and the navmesh (they go straight
+between waypoints), squads on foot taking a vehicle off-screen, reserves
+returning home, and the world streaming squads in and out with its tiles.
 
 ## Build order
 
@@ -343,7 +380,8 @@ Each step is playable and tested (`SAVANNA_AUTOTEST=ai`):
    (below).
 5. **Sites with an alarm, reserves and reinforcements; patrols that size up
    hostile sites; the outpost's site and gate guard.** Built (below).
-6. Off-screen simulation.
+6. **Off-screen simulation: the Director, sleeping squads as tokens, fights
+   settled by strength, waking near a player.** Built (above).
 
 ## What is built
 
@@ -358,6 +396,7 @@ Each step is playable and tested (`SAVANNA_AUTOTEST=ai`):
 | `sandbox/src/ai/Squad.hpp/.cpp` | `Squad`: members, the leader, wedge slots, the radio, attack tokens, search sectors, orders, reserves, sizing up hostile sites |
 | `sandbox/src/ai/Driving.hpp/.cpp` | `DriverMover` (drives a vehicle to a point) and `Traveller` (the NPC's Mover: walk, or take a vehicle) |
 | `sandbox/src/ai/Site.hpp/.cpp` | `Site`: an outpost or camp, its garrison, the alarm, sending reserves, reports; the "AI sites" debug channel |
+| `sandbox/src/ai/Director.hpp/.cpp` | `Director`: which squads sleep off-screen, moving their tokens, settling their fights, waking them |
 | `sandbox/src/ai/Trace.hpp/.cpp` | `AiTrace`: records the NPCs for `tools/ai_replay.py` (`SAVANNA_AI_TRACE`) |
 | `sandbox/src/ai/Route.hpp` | `Route`: next to a Spline, makes it a patrol route (foot or vehicle, loop or back and forth, the pause at each waypoint) |
 | `sandbox/src/AutoTestAi.cpp` | the `ai` autotest steps |
@@ -399,8 +438,11 @@ python3 ../../tools/ai_replay.py /tmp/npcs.jsonl npcs.mp4 --title "Ridge outpost
 The map is the navmesh seen from above (a 160 m square round the first Site;
 `SAVANNA_AI_TRACE_AREA=x0,z0,x1,z1` for another), with the roads and the
 patrol routes. NPCs are dots in their faction's colour, vehicles boxes, sites
-circles in their alarm's colour, and shots tracers. A side panel shows every
-NPC's goal and health and the log lines as they come (`Npc::log`). It runs
+circles in their alarm's colour, and shots tracers. Squads asleep off-screen
+are hollow diamonds (a box when riding) with their size, and the player is a
+yellow diamond inside the Director's wake and sleep rings. A side panel shows
+every NPC's goal and health (or "off-screen"), the squads off-screen, and the
+log lines as they come (`Npc::log` and the Director's). It runs
 headless with no GPU (90 s of the outpost records in a few minutes, and the
 video renders in about a minute and a half), so it is also a quick way to see
 what a behaviour change does.
@@ -479,3 +521,16 @@ militia post (a reserve of one) on the navmesh, and checks that:
   patrol of four assaults it and closes in;
 - the trace (`AiTrace`) recorded the fight: the map, the raider until it died,
   the shots and the alarm.
+
+Step 97 sets the Director's ranges small (sleep 30 m, wake 20 m, meet 12 m) so
+it fits the camp's navmesh, and checks that:
+- a militia patrol of two 70 m from the player sleeps: hidden, with no navmesh
+  agent or physics body, and still counted (strength 2);
+- its token walks along its route, meets a sleeping gang of one, and wins with
+  sqrt(3) left: the raider lies dead near the token and a militiaman is
+  wounded;
+- when the player comes near, the patrol wakes round its token, on the
+  navmesh, with its brain running;
+- a driver at the wheel of a jeep, ordered 50 m away, sleeps riding (the jeep
+  hidden too), drives there as a token at 8 m/s with the hidden jeep along,
+  and wakes at the wheel of the jeep there, upright.

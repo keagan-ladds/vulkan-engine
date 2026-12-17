@@ -15,6 +15,7 @@
 #include <ve/assets/Model.hpp>
 #include <ve/core/Env.hpp>
 #include <ve/core/Log.hpp>
+#include <ve/core/Time.hpp>
 #include <ve/debug/Debug.hpp>
 #include <ve/nav/Navigation.hpp>
 #include <ve/physics/Physics.hpp>
@@ -405,6 +406,41 @@ void Npc::lookAround(float dt)
     transform().setRotation(glm::angleAxis(yaw, glm::vec3(0, 1, 0)));
 }
 
+void Npc::sleep()
+{
+    if (m_dead || m_asleep) return;
+    m_mover->stop();
+    relax();
+    m_brain.reset(*this);
+    if (!mounted()) { // off the navmesh and out of physics: nothing invisible to bump into
+        if (m_agent) removeComponent(m_agent);
+        m_agent = nullptr;
+        if (auto* body = getComponent<ve::Rigidbody>()) removeComponent(body);
+    }
+    log("sleeps (off-screen)");
+    m_asleep = true;
+    setActive(false);
+}
+
+void Npc::wake(const glm::vec3& at, float yaw)
+{
+    if (!m_asleep) return;
+    m_asleep = false;
+    setActive(true);
+    if (!mounted()) {
+        glm::vec3 p = at;
+        if (ve::NavMeshSurface* nav = ve::NavMeshSurface::find(scene()))
+            if (const auto q = nav->nearestPoint(at, {4.0f, 8.0f, 4.0f})) p = *q;
+        transform().setPosition(p);
+        transform().setRotation(glm::angleAxis(yaw, glm::vec3(0, 1, 0)));
+        addBody();
+        addAgent();
+    }
+    m_perception->clear(); // what it knew is long out of date
+    m_brain.reset(*this);
+    log("wakes");
+}
+
 void Npc::die()
 {
     if (m_dead) return;
@@ -433,7 +469,7 @@ void Npc::log(const std::string& line) const
 {
     AiTrace::note(name() + ": " + line);
     static const bool on = ve::env::get("SAVANNA_AI_LOG").has_value();
-    if (on) ve::log::info("[ai] {:.1f} s {}: {}", m_perception ? double(m_perception->clock()) : 0.0, name(), line);
+    if (on) ve::log::info("[ai] {:.1f} s {}: {}", double(time().time), name(), line); // (game time: its own clock stops while it sleeps)
 }
 
 void Npc::update(float dt)

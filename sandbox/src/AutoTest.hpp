@@ -253,6 +253,10 @@ public:
     glm::vec3 m_aiFacing{0.0f};   ///< ai: the way the militiaman faced when the wall went up (npcStep)
     glm::vec3 m_aiRoadFrom{0.0f}, m_aiRoadTo{0.0f}, m_aiAcross{0.0f}; ///< ai: the road trip's start, end, and a point away from the road (vehicleNpcStep)
     uint64_t m_aiHitchhiker = 0; ///< ai: the NPC of no squad beside the convoy's jeep (vehicleNpcStep)
+    // Off-screen squads (step 97, AutoTestAi.cpp).
+    void offscreenStep();
+    glm::vec3 m_aiTokenFrom{0.0f};   ///< ai: where the far patrol's token started (offscreenStep)
+    float m_aiDirectorWas[6] = {};   ///< ai: the Director's sleep, wake and meet ranges, walk and drive speeds, quiet time, to restore (offscreenStep)
     float m_aiFarFrom = 0.0f;
     bool m_aiSawAlert = false;
     int m_aiReports = 0;

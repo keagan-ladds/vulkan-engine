@@ -93,7 +93,7 @@ take seconds:
 | `pickups` | 63-69 | a ProxySet's pickups: promotion, demotion, save / load | no | 5 s |
 | `physics` | 70-79, 90-91 | physics layers / surfaces, animation layers / events / IK, joints, the jeep, look-at IK | no | 4 s |
 | `vehicle` | 90-91 | the outpost's jeep: settle, get in, drive, steer, brake, get out | no | 3 s |
-| `ai` | 92-96 | factions, NPC perception and memory; NPCs patrol, investigate, fight, search; squads; NPCs in vehicles; saved reputations; sites, alarms and reinforcements (docs/19-npc-architecture.md) | no | 10 s |
+| `ai` | 92-97 | factions, NPC perception and memory; NPCs patrol, investigate, fight, search; squads; NPCs in vehicles; saved reputations; sites, alarms and reinforcements; off-screen squads (docs/19-npc-architecture.md) | no | 12 s |
 | `render` | 80-88 | ray tracing, LOD chains, ambient probes, the picture checks (frame pairs), the construction kit | yes | the slow one: minutes per frame on a software GPU |
 | `ui` | 47-62 | menus, settings, the new game | no | 4 s |
 

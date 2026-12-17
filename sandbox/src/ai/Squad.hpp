@@ -101,6 +101,36 @@ public:
     /// The squad called `name` in `scene`, or null.
     static Squad* find(const ve::Scene& scene, const std::string& name);
 
+    // --- Off-screen (Director.hpp) -------------------------------------------------------
+    /// Asleep: its members are hidden and the squad moves as a token (advance()).
+    bool asleep() const { return m_asleep; }
+    /// Where the squad is: its token while asleep, else its leader (its own position without members).
+    glm::vec3 position();
+    /// The way it is heading while asleep (a unit vector in the ground plane).
+    glm::vec3 heading() const { return m_tokenDir; }
+    /// Moving as a token in a vehicle (its leader was driving when it fell asleep).
+    bool riding() const { return m_riding; }
+    /// Can it sleep now: members alive, none in a fight (a threat perceived in the last
+    /// `quiet` seconds) and either all on foot or all in the vehicle its leader drives.
+    bool canSleep(float quiet);
+    /// Puts every member to sleep (Npc::sleep) and becomes a token at its leader;
+    /// a riding squad hides its vehicle and takes it along.
+    void sleep();
+    /// Wakes the members round the token: on foot the leader there and the others in
+    /// their wedge slots behind; riding, the vehicle there, facing heading(), with them
+    /// in their seats.
+    void wake();
+    /// Moves the token on by `dt` seconds (the Director calls this while it sleeps):
+    /// along its route (pausing at each waypoint as the route says) or, with an order,
+    /// to the order's point (the order is then done).
+    /// @param walkSpeed m/s on foot
+    /// @param driveSpeed m/s riding
+    void advance(float dt, float walkSpeed, float driveSpeed);
+    /// Takes `loss` off strength() (a fight settled off-screen): the members who joined
+    /// last die first (shown dead round the token, killed by `killer`, an object id),
+    /// and what's left of the loss comes off the next one's health.
+    void takeLosses(float loss, uint64_t killer);
+
 private:
     struct Report {
         Known what;           ///< as the reporter knew it
@@ -122,6 +152,13 @@ private:
     Order m_order = Order::None;
     glm::vec3 m_orderAt{0.0f};
     std::vector<uint64_t> m_sizedUp; ///< sites it has already decided about
+    // Off-screen token (see sleep()).
+    bool m_asleep = false, m_riding = false;
+    glm::vec3 m_tokenAt{0.0f}, m_tokenDir{0.0f, 0.0f, -1.0f};
+    int m_tokenNext = 0, m_tokenStep = 1; ///< route waypoint it heads for, and the way along (+1 / -1)
+    float m_tokenPause = 0.0f;            ///< s left waiting at a waypoint
+    uint64_t m_vehicleId = 0;             ///< the vehicle it rides in while asleep
+    float m_vehicleLift = 0.0f;           ///< m from the ground to the vehicle's origin
     int m_relayed = 0;
 };
 

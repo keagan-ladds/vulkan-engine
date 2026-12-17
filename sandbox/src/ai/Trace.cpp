@@ -4,11 +4,13 @@
 #include "Vehicles.hpp"
 #include "ai/Brain.hpp"
 #include "ai/Combat.hpp"
+#include "ai/Director.hpp"
 #include "ai/Faction.hpp"
 #include "ai/Goals.hpp"
 #include "ai/Npc.hpp"
 #include "ai/Route.hpp"
 #include "ai/Site.hpp"
+#include "ai/Squad.hpp"
 
 #include <ve/core/Engine.hpp>
 #include <ve/assets/DataAsset.hpp>
@@ -98,6 +100,7 @@ bool AiTrace::writeMap()
         paths.push_back({sp.gameObject().name(), sp.gameObject().getComponent<Route>() != nullptr, std::move(points)});
     });
     ve::Json map = {{"x0", area.x}, {"z0", area.y}, {"cell", cell}, {"w", w}, {"h", h}, {"rows", std::move(rows)}, {"paths", std::move(paths)}};
+    if (const Director* d = Director::find(scene())) map["director"] = {r2(d->sleepRange), r2(d->wakeRange), r2(d->meetRange)};
     m_out << ve::Json{{"map", std::move(map)}}.dump() << '\n';
     return true;
 }
@@ -145,8 +148,19 @@ void AiTrace::update(float dt)
         const glm::vec3 p = s.transform().position();
         sites.push_back({s.name(), s.faction, r2(p.x), r2(p.z), r2(s.radius), alarmName(s.alarm())});
     });
+    ve::Json tokens = ve::Json::array(); // squads asleep off-screen (Director.hpp)
+    scene().forEachActive<Squad>([&](Squad& s) {
+        if (!s.asleep() || s.members().empty()) return;
+        const glm::vec3 p = s.position(), f = s.heading();
+        const Faction* fac = s.leader()->getComponent<Faction>();
+        tokens.push_back({s.name(), fac ? fac->id : std::string(), r2(p.x), r2(p.z), r2(f.x), r2(f.z), int(s.members().size()),
+                          r2(s.strength()), s.riding()});
+    });
     ve::Json frame = {{"t", r2(m_time)}, {"npcs", std::move(npcs)}, {"vehicles", std::move(vehicles)}, {"sites", std::move(sites)},
-                      {"shots", std::move(shots)}};
+                      {"shots", std::move(shots)}, {"tokens", std::move(tokens)}};
+    ve::Json players = ve::Json::array();
+    scene().forEachActive<Player>([&](Player& p) { players.push_back({r2(p.transform().position().x), r2(p.transform().position().z)}); });
+    frame["players"] = std::move(players);
     if (!m_notes.empty()) frame["notes"] = std::move(m_notes);
     m_notes.clear();
     m_out << frame.dump() << '\n' << std::flush; // (readable while it records)

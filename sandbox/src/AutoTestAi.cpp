@@ -20,6 +20,7 @@
 #include "Villager.hpp"
 #include "ai/Faction.hpp"
 #include "ai/Combat.hpp"
+#include "ai/Director.hpp"
 #include "ai/Driving.hpp"
 #include "ai/Goals.hpp"
 #include "ai/Npc.hpp"
@@ -1178,6 +1179,213 @@ void AutoTest::siteStep()
         for (uint64_t id : m_aiObjects)
             if (ve::GameObject* g = scene().findById(id)) g->destroy();
         m_aiObjects.clear();
+        if (player) player->setPose(m_aiPlayerWas, 0.0f, 0.0f);
+        FactionTable::get().resetAdjustments();
+        m_aiPhase = 0;
+        m_t = 0.0f;
+        m_stepFrame = m_frames;
+        m_step = 97; // off-screen squads
+        break;
+    }
+}
+
+void AutoTest::offscreenStep()
+{
+    const auto check = [](const std::string& name, bool ok, const std::string& detail = {}) { AutoTest::check("off-screen: " + name, ok, detail); };
+    Player* player = localPlayer(scene());
+    Director* director = Director::find(scene());
+    ve::NavMeshSurface* nav = ve::NavMeshSurface::find(scene());
+    const auto onNav = [&](glm::vec3 p) { return nav ? nav->nearestPoint(p, {4.0f, 8.0f, 4.0f}).value_or(p) : p; };
+    const auto ground = [&](glm::vec2 offset) { return onNav(groundAt(layout::kCamp + offset)); };
+    const auto object = [&](size_t i) { return i < m_aiObjects.size() ? scene().findById(m_aiObjects[i]) : nullptr; };
+    const auto npc = [&](size_t i) { return dynamic_cast<Npc*>(object(i)); };
+    const auto squad = [&](size_t i) { return dynamic_cast<Squad*>(object(i)); };
+    const auto fail = [&](const std::string& what) {
+        check(what, false, "timed out (" + std::to_string(int(m_t)) + " s)");
+        m_aiPhase = 98;
+    };
+    const auto next = [&](int phase) {
+        m_aiPhase = phase;
+        m_t = 0.0f;
+    };
+    const auto spawnSquad = [&](const std::string& name, const std::string& archetype, int count, glm::vec2 at, const std::string& route) {
+        Squad& sq = scene().spawn<Squad>();
+        sq.setName(name);
+        sq.route = route;
+        m_aiObjects.push_back(sq.id());
+        for (int i = 0; i < count; ++i) {
+            Npc& n = scene().spawn<Npc>();
+            n.setName(name + " " + std::to_string(i));
+            n.archetype = archetype;
+            n.squad = name;
+            n.seed = 80 + int(m_aiObjects.size());
+            n.transform().setPosition(ground(at + glm::vec2(2.0f * float(i), 1.5f * float(i % 2))));
+            m_aiObjects.push_back(n.id());
+        }
+    };
+    const auto hidden = [](const Npc* n) {
+        return n && n->asleep() && !n->activeSelf() && !n->agent() && !n->getComponent<ve::Rigidbody>();
+    };
+    // The player out west; the patrol's route 60 m east of it, a jeep south of that.
+    const glm::vec2 playerAt(-70.0f, -60.0f), routeA(0.0f, -60.0f), routeB(60.0f, -60.0f), gangAt(30.0f, -60.0f), jeepAt(0.0f, -78.0f),
+        orderAt(50.0f, -78.0f);
+    // m_aiObjects: 0 the route, 1 the patrol, 2-3 its members, 4 the gang, 5 its member; then 6 the jeep, 7 the drivers, 8 the driver.
+
+    if (m_aiPhase > 0 && m_aiPhase < 98 && !director) {
+        fail("a Director");
+        return;
+    }
+    switch (m_aiPhase) {
+    case 0: {
+        if (!director || !player || !nav || !nav->nearestPoint(groundAt(layout::kCamp + routeA), {3.0f, 6.0f, 3.0f})) {
+            if (m_t > 30.0f) fail("a Director, a player and a navmesh");
+            break;
+        }
+        float* was = m_aiDirectorWas;
+        was[0] = director->sleepRange, was[1] = director->wakeRange, was[2] = director->meetRange;
+        was[3] = director->walkSpeed, was[4] = director->driveSpeed, was[5] = director->quietTime;
+        // Small ranges, so it all fits in the navmesh round the camp; a brisk token.
+        director->sleepRange = 30.0f, director->wakeRange = 20.0f, director->meetRange = 12.0f;
+        director->walkSpeed = 5.0f, director->quietTime = 2.0f;
+        m_aiPlayerWas = player->transform().position();
+        player->setPose(groundAt(layout::kCamp + playerAt), 0.0f, 0.0f);
+        m_aiObjects.clear();
+        ve::GameObject& route = scene().spawn("AI far route");
+        route.addComponent<ve::Spline>().setPoints({{ground(routeA)}, {ground(routeB)}});
+        Route& r = route.addComponent<Route>();
+        r.loop = false;
+        r.pause = 1.0f;
+        m_aiObjects.push_back(route.id());
+        spawnSquad("AI far patrol", "militia_rifleman", 2, routeA, "AI far route");
+        next(1);
+        break;
+    }
+    case 1: { // the patrol, 70 m off, sleeps; a gang appears on its route
+        Squad* patrol = squad(1);
+        if (patrol && patrol->asleep() && hidden(npc(2)) && hidden(npc(3))) {
+            const float st = patrol->strength();
+            check("a calm squad far from the player sleeps: hidden, no navmesh agent or body, still counted",
+                  st > 1.99f && patrol->members().size() == 2, fmt("strength %.2f, ", double(st)) + std::to_string(director->sleeps) + " asleep so far");
+            m_aiTokenFrom = patrol->position();
+            spawnSquad("AI far gang", "gang_raider", 1, gangAt, "");
+            next(2);
+        } else if (m_t > 10.0f) fail("a calm squad far from the player sleeps");
+        break;
+    }
+    case 2: { // the token walks the route into the gang (asleep too): settled by strength
+        Squad* patrol = squad(1);
+        Npc* raider = npc(5);
+        if (patrol && raider && raider->dead()) {
+            const float st = patrol->strength(), moved = glm::distance(patrol->position(), m_aiTokenFrom);
+            const float apart = glm::distance(raider->transform().position(), patrol->position());
+            const Npc* hurt = npc(3);
+            check("a sleeping squad moves along its route as a token", moved > 10.0f && patrol->asleep(), fmt("%.0f m along", double(moved)));
+            check("hostile tokens that meet settle it by strength: two against one leaves sqrt(3); the loser lies dead where they met",
+                  director->battles == 1 && std::abs(st - 1.732f) < 0.02f && patrol->members().size() == 2 && raider->activeSelf() && apart < 20.0f &&
+                      hurt && hurt->health().current < hurt->health().max,
+                  fmt("strength left %.3f, ", double(st)) + fmt("the raider dead %.0f m from the token, ", double(apart)) +
+                      std::to_string(director->battles) + " battle(s)");
+            // The player comes near: it wakes.
+            player->setPose(patrol->position() + patrol->heading() * 12.0f, 0.0f, 0.0f);
+            next(3);
+        } else if (m_t > 30.0f) fail("hostile tokens that meet settle it by strength");
+        break;
+    }
+    case 3: {
+        Squad* patrol = squad(1);
+        Npc* lead = npc(2);
+        Npc* other = npc(3);
+        if (patrol && !patrol->asleep() && lead && other && m_t > 2.0f) {
+            const bool shown = lead->activeSelf() && other->activeSelf() && lead->agent() && other->agent() &&
+                               lead->getComponent<ve::Rigidbody>() && other->getComponent<ve::Rigidbody>();
+            const float gap = glm::distance(lead->transform().position(), other->transform().position());
+            const std::string goal = lead->brain().currentName();
+            check("a sleeping squad wakes round its token when the player comes near, and carries on",
+                  shown && gap < 12.0f && lead->brain().current() != nullptr, // (often Investigate: the player is there)
+                  std::string(shown ? "shown, on the navmesh" : "NOT all shown") + fmt(", %.1f m apart, ", double(gap)) + "the leader's goal " + goal);
+            // Next: a driver in a jeep (the player beside it, so the driver stays awake to get in).
+            player->setPose(groundAt(layout::kCamp + jeepAt + glm::vec2(-10.0f, 0.0f)), 0.0f, 0.0f);
+            const glm::vec3 floor = groundAt(layout::kCamp + jeepAt);
+            ve::GameObject* j = ve::prefab::instantiate(scene(), "prefabs/militia/jeep.prefab", floor + glm::vec3(0.0f, 0.3f, 0.0f),
+                                                        glm::angleAxis(-1.5707963f, glm::vec3(0, 1, 0))); // facing +X
+            if (!j) {
+                fail("the jeep prefab");
+                break;
+            }
+            j->setName("AI far jeep");
+            m_aiObjects.push_back(j->id());
+            spawnSquad("AI far drivers", "militia_rifleman", 1, jeepAt + glm::vec2(0.0f, 4.0f), "");
+            squad(7)->vehicle = "AI far jeep";
+            next(4);
+        } else if (m_t > 10.0f) fail("a sleeping squad wakes when the player comes near");
+        break;
+    }
+    case 4: { // the driver gets in, is ordered east and sleeps at the wheel
+        ve::GameObject* jeep = object(6);
+        Squad* drivers = squad(7);
+        Npc* d = npc(8);
+        if (!jeep || !drivers || !d) {
+            fail("the jeep and its driver");
+            break;
+        }
+        if (!d->mounted() && m_t > 0.5f && d->enterVehicle(*jeep, true)) { // ordered east; the player goes away
+            drivers->order(Squad::Order::Reinforce, ground(orderAt));
+            player->setPose(groundAt(layout::kCamp + playerAt), 0.0f, 0.0f);
+        }
+        if (drivers->asleep()) {
+            check("a squad at the wheel sleeps riding: the jeep hidden with it", drivers->riding() && !jeep->activeSelf() && d->mounted(),
+                  std::string(drivers->riding() ? "riding" : "NOT riding") + (jeep->activeSelf() ? ", the jeep shown" : ", the jeep hidden"));
+            m_aiTokenFrom = drivers->position();
+            next(5);
+        } else if (m_t > 10.0f) fail("a squad at the wheel sleeps");
+        break;
+    }
+    case 5: { // it drives off-screen to its order (8 m/s), then the player comes near
+        ve::GameObject* jeep = object(6);
+        Squad* drivers = squad(7);
+        Npc* d = npc(8);
+        if (!jeep || !drivers || !d) {
+            fail("the jeep and its driver");
+            break;
+        }
+        if (drivers->asleep() && drivers->currentOrder() == Squad::Order::None) {
+            const float moved = glm::distance(drivers->position(), m_aiTokenFrom);
+            const float jeepOff = glm::length(glm::vec2(jeep->transform().position().x - drivers->position().x,
+                                                        jeep->transform().position().z - drivers->position().z));
+            check("a riding token drives to its order's point, its hidden jeep along with it", moved > 30.0f && m_t < 12.0f && jeepOff < 1.0f,
+                  fmt("%.0f m in ", double(moved)) + fmt("%.1f s; the jeep ", double(m_t)) + fmt("%.1f m from the token", double(jeepOff)));
+            player->setPose(drivers->position() + glm::vec3(0.0f, 0.0f, 15.0f), 0.0f, 0.0f);
+            next(6);
+        } else if (m_t > 20.0f) fail("a riding token drives to its order's point");
+        break;
+    }
+    case 6: {
+        ve::GameObject* jeep = object(6);
+        Squad* drivers = squad(7);
+        Npc* d = npc(8);
+        if (jeep && drivers && d && !drivers->asleep() && m_t > 1.0f) {
+            const glm::vec3 up = jeep->transform().rotation() * glm::vec3(0, 1, 0);
+            check("it wakes at the wheel of its jeep, where the token got to, upright",
+                  jeep->activeSelf() && d->activeSelf() && d->driving() && d->vehicleObject() == jeep && up.y > 0.9f &&
+                      glm::distance(jeep->transform().position(), ground(orderAt)) < 6.0f,
+                  std::string(d->driving() ? "at the wheel" : "NOT at the wheel") + fmt(", the jeep %.1f m from the order's point", double(glm::distance(jeep->transform().position(), ground(orderAt)))) +
+                      fmt(", up %.2f", double(up.y)));
+            next(98);
+        } else if (m_t > 10.0f) fail("it wakes at the wheel of its jeep");
+        break;
+    }
+    case 98:
+        for (uint64_t id : m_aiObjects)
+            if (ve::GameObject* g = scene().findById(id)) {
+                if (auto* n = dynamic_cast<Npc*>(g); n && n->mounted()) n->exitVehicle();
+                g->destroy();
+            }
+        m_aiObjects.clear();
+        if (director) {
+            const float* was = m_aiDirectorWas;
+            director->sleepRange = was[0], director->wakeRange = was[1], director->meetRange = was[2];
+            director->walkSpeed = was[3], director->driveSpeed = was[4], director->quietTime = was[5];
+        }
         if (player) player->setPose(m_aiPlayerWas, 0.0f, 0.0f);
         FactionTable::get().resetAdjustments();
         m_aiPhase = 0;

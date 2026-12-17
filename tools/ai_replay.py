@@ -6,14 +6,18 @@ Record a trace with the game (SAVANNA_AI_TRACE, sandbox/src/ai/Trace.hpp), then:
     python3 tools/ai_replay.py trace.jsonl out.mp4 [--speed 2] [--fps 30] [--title "..."]
 
 The map is the navmesh seen from above: walkable ground light, buildings,
-fences and anything else in the way dark, roads a darker band and patrol
+fences and anything else in the way dark (beyond the navmesh: neutral), roads a darker band and patrol
 routes white dashes. NPCs are dots in their faction's
 colour with a tick for where they face (a ring: in a vehicle; a white ring
 round the dot: in cover; a cross: dead),
 vehicles are boxes, sites are circles coloured by their alarm (green calm,
 amber alert, red combat), and shots are tracers (a red flash where they hurt
-someone). The panel on the right has the clock, the sites, every NPC's goal
-and health, and the latest log lines (Npc::log).
+someone). Squads asleep off-screen (sandbox/src/ai/Director.hpp) are hollow
+diamonds (a box: riding in their vehicle) labelled with their size; the
+player is a yellow diamond, with the Director's wake range (green) and sleep
+range (grey) round it. The panel on the right has the clock, the sites, every
+NPC's goal and health (or "off-screen"), the squads off-screen, and the latest
+log lines (Npc::log and the Director's).
 
 Needs Pillow and ffmpeg. --frame <seconds> writes one PNG instead (for a look).
 """
@@ -82,6 +86,8 @@ def view_box(grid, frames):
         for s in fr["sites"]:
             xs += [s[2] - s[4], s[2] + s[4]]
             zs += [s[3] - s[4], s[3] + s[4]]
+        for k in fr.get("tokens", []):
+            xs.append(k[2]), zs.append(k[3])
     x0, x1, z0, z1 = min(xs) - 10, max(xs) + 10, min(zs) - 10, max(zs) + 10
     if grid:
         gx1, gz1 = grid["x0"] + grid["w"] * grid["cell"], grid["z0"] + grid["h"] * grid["cell"]
@@ -100,11 +106,19 @@ def base_map(grid, box):
         return img
     cell, gx0, gz0 = grid["cell"], grid["x0"], grid["z0"]
     small = Image.new("RGB", (grid["w"], grid["h"]))
-    small.putdata([WALK if c == "#" else BLOCKED for row in grid["rows"] for c in row])
+    # Beyond the navmesh's extent (the box round its walkable cells) is OUTSIDE, not BLOCKED.
+    rows = grid["rows"]
+    cols = [i for row in rows for i, c in enumerate(row) if c == "#"]
+    lines = [j for j, row in enumerate(rows) if "#" in row]
+    i0, i1 = (min(cols), max(cols)) if cols else (0, -1)
+    j0, j1 = (min(lines), max(lines)) if lines else (0, -1)
+    small.putdata([WALK if c == "#" else BLOCKED if i0 <= i <= i1 and j0 <= j <= j1 else OUTSIDE
+                   for j, row in enumerate(rows) for i, c in enumerate(row)])
     # Crop/scale the grid to the box: the grid's pixel (i, j) is world (gx0 + i*cell, gz0 + j*cell).
     left, top = (x0 - gx0) / cell, (z0 - gz0) / cell
     span = size / cell
-    img = small.transform((n, n), Image.Transform.EXTENT, (left, top, left + span, top + span), Image.Resampling.NEAREST)
+    img = small.transform((n, n), Image.Transform.EXTENT, (left, top, left + span, top + span), Image.Resampling.NEAREST,
+                          fillcolor=OUTSIDE)
     # Roads under everything, patrol routes as dashes.
     d = ImageDraw.Draw(img)
     s = n / size
@@ -128,6 +142,7 @@ class Replay:
         self.box = view_box(grid, frames)
         self.base = base_map(grid, self.box)
         self.title = title
+        self.ranges = (grid or {}).get("director")  # sleep, wake, meet (m)
         self.f_title, self.f_big, self.f_text, self.f_small, self.f_label = font(22, True), font(18, True), font(14), font(12), font(11 * SS, True)
         # Notes with their times, and every NPC in order of first appearance.
         self.notes, self.roster = [], []
@@ -167,10 +182,17 @@ class Replay:
             for s in self.frames[j]["shots"]:
                 shots.append((t - self.frames[j]["t"], s))
             j -= 1
-        return npcs, vehicles, a["sites"], shots
+        kb = {k[0]: k for k in b.get("tokens", [])}
+        tokens = []
+        for tk in a.get("tokens", []):
+            m = kb.get(tk[0], tk)
+            tokens.append([tk[0], tk[1], lerp(tk[2], m[2], k), lerp(tk[3], m[3], k)] + tk[4:])
+        pb = b.get("players", [])
+        players = [[lerp(p[0], (pb[j] if j < len(pb) else p)[0], k), lerp(p[1], (pb[j] if j < len(pb) else p)[1], k)] for j, p in enumerate(a.get("players", []))]
+        return npcs, vehicles, a["sites"], shots, tokens, players
 
     def draw(self, t) -> Image.Image:
-        npcs, vehicles, sites, shots = self.at(t)
+        npcs, vehicles, sites, shots, tokens, players = self.at(t)
         m = self.base.copy().convert("RGBA")
         over = Image.new("RGBA", m.size, (0, 0, 0, 0))
         d = ImageDraw.Draw(over)
@@ -181,6 +203,27 @@ class Replay:
             r = s[4] * px
             d.ellipse((x - r, y - r, x + r, y + r), fill=c + (28,), outline=c + (220,), width=3 * SS)
             d.text((x, y - r - 6 * SS), "%s: %s" % (s[0], s[5]), fill=c + (255,), font=self.f_label, anchor="mb", stroke_width=2 * SS, stroke_fill=(20, 20, 20, 255))
+        for p in players:  # the player, and the Director's ranges round them
+            x, y = self.to_px(p[0], p[1])
+            if self.ranges:
+                for rng, c, label in ((self.ranges[0], (60, 60, 60), "sleeps beyond %d m"), (self.ranges[1], (40, 150, 70), "wakes within %d m")):
+                    r = rng * px
+                    d.ellipse((x - r, y - r, x + r, y + r), outline=c + (150,), width=2 * SS)
+                    d.text((x, y + r + 2 * SS), label % rng, fill=c + (230,), font=self.f_label, anchor="mt")
+            r = 7 * SS
+            d.polygon([(x, y - r), (x + r, y), (x, y + r), (x - r, y)], fill=(250, 215, 60, 255), outline=(20, 20, 20, 255))
+            d.text((x, y - r - 2 * SS), "player", fill=(250, 215, 60, 255), font=self.f_label, anchor="mb", stroke_width=2 * SS, stroke_fill=(20, 20, 20, 255))
+        for tk in tokens:  # squads asleep off-screen
+            colour = FACTIONS.get(tk[1], ((200, 200, 200), tk[1]))[0]
+            x, y = self.to_px(tk[2], tk[3])
+            fx, fz = norm(tk[4], tk[5])
+            r = 9 * SS
+            if tk[8]:  # riding
+                d.rectangle((x - r, y - r, x + r, y + r), outline=colour + (255,), width=3 * SS)
+            else:
+                d.polygon([(x, y - r), (x + r, y), (x, y + r), (x - r, y)], outline=colour + (255,), width=3 * SS)
+            d.line((x + fx * r, y + fz * r, x + fx * r * 2.0, y + fz * r * 2.0), fill=colour + (255,), width=2 * SS)
+            d.text((x, y + r + 3 * SS), "%s x%d" % (tk[0], tk[6]), fill=colour + (255,), font=self.f_label, anchor="mt", stroke_width=2 * SS, stroke_fill=(20, 20, 20, 255))
         for v in vehicles:
             x, y = self.to_px(v[1], v[2])
             fx, fz = norm(v[3], v[4])
@@ -218,10 +261,10 @@ class Replay:
         m = Image.alpha_composite(m, over).convert("RGB").resize((MAP, MAP), Image.Resampling.LANCZOS)
         img = Image.new("RGB", (W, H), PANEL_BG)
         img.paste(m, (0, 0))
-        self.panel(ImageDraw.Draw(img), t, npcs, sites)
+        self.panel(ImageDraw.Draw(img), t, npcs, sites, tokens)
         return img
 
-    def panel(self, d, t, npcs, sites):
+    def panel(self, d, t, npcs, sites, tokens):
         x, y = MAP + 20, 16
         d.text((x, y), self.title, fill=(240, 236, 220), font=self.f_title)
         d.text((W - 20, y + 4), "%5.1f s" % t, fill=(200, 200, 190), font=self.f_big, anchor="ra")
@@ -236,7 +279,11 @@ class Replay:
         by = {n[0]: n for n in npcs}
         for name in self.roster:
             n = by.get(name)
-            if not n:
+            if not n:  # asleep (or gone)
+                d.ellipse((x, y + 3, x + 9, y + 12), outline=(110, 110, 105))
+                d.text((x + 16, y), name, fill=(130, 130, 122), font=self.f_text)
+                d.text((x + 215, y), "off-screen", fill=(130, 130, 122), font=self.f_text)
+                y += 19
                 continue
             colour = FACTIONS.get(n[1], ((200, 200, 200), ""))[0]
             dead = n[8]
@@ -248,6 +295,10 @@ class Replay:
             if not dead:
                 hp = max(0.0, min(1.0, n[7]))
                 d.rectangle((hx, y + 4, hx + int(100 * hp), y + 11), fill=(90, 200, 110) if hp > 0.5 else (240, 190, 60) if hp > 0.25 else (235, 60, 50))
+            y += 19
+        for tk in tokens:
+            colour = FACTIONS.get(tk[1], ((200, 200, 200), ""))[0]
+            d.text((x, y), "off-screen: %s x%d, strength %.2f%s" % (tk[0], tk[6], tk[7], ", riding" if tk[8] else ""), fill=colour, font=self.f_text)
             y += 19
         y += 8
         d.line((x, y, W - 20, y), fill=(70, 72, 66), width=1)

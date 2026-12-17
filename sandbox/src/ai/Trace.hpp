@@ -8,11 +8,15 @@
 //   - first a map: which cells of a 160 m square around the first Site (or the
 //     player) are walkable navmesh, so buildings and fences show as gaps
 //     (SAVANNA_AI_TRACE_AREA=x0,z0,x1,z1 picks the square, in world metres),
-//     and every spline (roads, patrol routes);
+//     every spline (roads, patrol routes), and the Director's sleep, wake and
+//     meet ranges;
 //   - then a frame every `interval` s of game time: every NPC (name, faction,
 //     position, facing, goal, health, dead, in a vehicle, in cover), every vehicle
-//     with seats, every Site and its alarm, the shots fired since the last
-//     frame, and the NPCs' log lines (Npc::log, the same as SAVANNA_AI_LOG).
+//     with seats, every Site and its alarm, every squad asleep off-screen (its
+//     token: position, heading, members, strength, riding; Director.hpp), the
+//     players, the
+//     shots fired since the last frame, and the log lines (Npc::log, the same
+//     as SAVANNA_AI_LOG, and the Director's).
 // SAVANNA_AI_TRACE_SECONDS=<s> quits the game after that much game time.
 // =============================================================================
 
