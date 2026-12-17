@@ -623,16 +623,19 @@ TB_TEST(Parallax, "render.parallax", "Parallax occlusion: a material's and a dec
 /// The militia outpost's road decals (sandbox/assets/textures/decals/{pothole,road_crack}_*, made by
 /// tools/blender/militia/game_decals.py) on a patch of the road's dust, tinted and tiled as the
 /// outpost's terrain layer has it: a look-dev loop for decal textures in seconds instead of a
-/// full outpost render. First the road alone, flat and then with parallax occlusion from the
-/// dust's own height map (10 cm): it must change the image, keep its
-/// brightness and shade some of it. Then, on that parallax road, each decal alone, screenshotted
+/// full outpost render. First a rocky road alone (Poly Haven's red_laterite_soil_stones, stones
+/// set in red soil), flat and then with parallax occlusion from its displacement map (10 cm): it
+/// must change the image, keep its brightness and shade some of it. Then, on the outpost's own
+/// dust road (with 10 cm of parallax from its height map; the decals are coloured to match it),
+/// each decal alone, screenshotted
 /// from three heights (`--shots`); checks that each reads as the road's own soil sunk in shade,
 /// not a grey patch: the pixels the decal changes are darker than the road and keep its hue.
 class RoadDecals : public Test {
     static constexpr float kPatch = 6.0f;                 // m of road
     static constexpr float kDustTile = 2.53f;             // m the dust texture repeats over (outpost terrain layer)
     static constexpr glm::vec3 kDustTint{1.46f, 1.02f, 0.49f};
-    static constexpr float kRoadDepth = 0.10f;            // m (more than the terrain layer's 3 cm heightScale, so it shows)
+    static constexpr float kRoadDepth = 0.10f;            // m of parallax on both roads
+    static constexpr float kRockyTile = 2.0f;             // m the laterite set covers
     struct View { const char* name; glm::vec3 eye; };
     static constexpr View kViews[] = // (looking at the decal from 1.7, 1.35 and 1.5 m)
         {{"oblique", {0.0f, 1.0f, 1.4f}}, {"low", {-0.3f, 0.35f, 1.3f}}, {"above", {0.0f, 1.5f, 0.25f}}};
@@ -645,7 +648,9 @@ class RoadDecals : public Test {
     static constexpr Kind kKinds[] = {{"pothole", {1.5f, 1.1f}, 0.14f, 20.0f, 1.0f / 50.0f},
                                       {"road_crack", {1.6f, 1.6f}, 0.04f, -15.0f, 1.0f / 400.0f}};
     TextureProbe* m_probe = nullptr;
-    std::shared_ptr<ve::StandardMaterial> m_road;
+    std::shared_ptr<ve::StandardMaterial> m_rocky;     ///< the rocky road (parallax switched on mid-test)
+    ve::GameObject* m_rockyPatch = nullptr;
+    ve::GameObject* m_dustPatch = nullptr;
     ve::Decal m_decal;
     ve::DecalSystem::Handle m_handle = ve::DecalSystem::kNone;
     std::vector<glm::vec3> m_with; ///< the oblique view with the decal, per pixel
@@ -688,17 +693,30 @@ public:
         if (std::find(paths.begin(), paths.end(), sandbox) == paths.end()) assets.addSearchPath(sandbox);
         m_probe = &colorProbe();
         ve::Renderer& r = ve::GameObject::renderer();
-        m_road = r.createStandardMaterial();
-        m_road->setAlbedoTexture(assets.loadTexture("textures/homestead/yard_dust_albedo.jpg"))
+        auto patch = [&](const char* name, std::shared_ptr<ve::StandardMaterial> material) {
+            ve::GameObject& go = ctx.spawn(name);
+            go.addComponent<ve::MeshRenderer>(ve::Mesh::create(r, ve::primitives::plane(kPatch, kPatch)), std::move(material));
+            go.transform().setPosition({0.0f, 0.02f, 0.0f});
+            return &go;
+        };
+        m_rocky = r.createStandardMaterial();
+        m_rocky->setAlbedoTexture(assets.loadTexture("textures/outpost/laterite_road_albedo.jpg"))
+            .setNormalTexture(assets.loadTexture("textures/outpost/laterite_road_normal.jpg"))
+            .setHeightTexture(assets.loadTexture("textures/outpost/laterite_road_height.jpg"))
+            .setUvScale(glm::vec2(kPatch / kRockyTile))
+            .setRoughness(0.9f);
+        m_rocky->setParallax(0.0f);
+        m_rockyPatch = patch("Rocky road", m_rocky);
+        auto dust = r.createStandardMaterial();
+        dust->setAlbedoTexture(assets.loadTexture("textures/homestead/yard_dust_albedo.jpg"))
             .setNormalTexture(assets.loadTexture("textures/homestead/yard_dust_normal.jpg"))
             .setHeightTexture(assets.loadTexture("textures/homestead/yard_dust_height.jpg"))
             .setBaseColor(glm::vec4(kDustTint, 1.0f))
             .setUvScale(glm::vec2(kPatch / kDustTile))
             .setRoughness(0.95f);
-        m_road->setParallax(0.0f);
-        ve::GameObject& patch = ctx.spawn("Road");
-        patch.addComponent<ve::MeshRenderer>(ve::Mesh::create(r, ve::primitives::plane(kPatch, kPatch)), m_road);
-        patch.transform().setPosition({0.0f, 0.02f, 0.0f});
+        dust->setParallax(kRoadDepth, 1.0f);
+        m_dustPatch = patch("Dust road", dust);
+        m_dustPatch->setActive(false);
         m_decal.parallaxShadow = 1.0f;
         m_decal.roughness = 0.95f;
         m_decal.roughnessOpacity = 1.0f;
@@ -773,7 +791,7 @@ public:
             m_phase = 0;
             return;
         }
-        case 10: // the road alone, flat
+        case 10: // the rocky road alone, flat
             if (settling(ctx, 40)) return;
             m_probe->arm();
             ctx.screenshot("road_flat");
@@ -786,7 +804,7 @@ public:
             ++m_phase;
             return;
         case 12: // and with parallax occlusion
-            m_road->setParallax(kRoadDepth, 1.0f);
+            m_rocky->setParallax(kRoadDepth, 1.0f);
             m_wait = 8;
             ++m_phase;
             return;
@@ -815,7 +833,19 @@ public:
             ++m_phase;
             return;
         }
-        case 15: // the decals, on the parallax road
+        case 15: // the rocky road from low down, where parallax shows most
+            ctx.lookAt(kViews[1].eye, glm::vec3(0.0f));
+            m_wait = 8;
+            ++m_phase;
+            return;
+        case 16:
+            ctx.screenshot("road_parallax_low");
+            m_wait = 3;
+            ++m_phase;
+            return;
+        case 17: // the decals, on the outpost's dust road (with parallax)
+            m_rockyPatch->setActive(false);
+            m_dustPatch->setActive(true);
             show(true);
             m_phase = 0;
             return;
@@ -829,7 +859,7 @@ public:
     }
 };
 TB_TEST(RoadDecals, "render.road_decals",
-        "The outpost's road with parallax occlusion, then its decals (pothole, road crack) on it from three heights: darker than the road, in its hue (look-dev loop for decal textures)");
+        "A rocky road flat and with parallax occlusion, then the outpost's decals (pothole, road crack) on its dust road from three heights: darker than the road, in its hue (look-dev loop for decal textures)");
 
 /// Coverage-preserving mips: an alpha-tested image (random 2x2-texel specks,
 /// 30 % opaque, like twigs and needles) keeps 30 % of its texels above the

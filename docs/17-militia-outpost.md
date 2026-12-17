@@ -172,19 +172,22 @@ and browner inside, with the hollow's occlusion painted into the albedo
 (fake depth can't keep sky light out of the hole). To change the textures,
 rerun `game_decals.py` and look at them in the testbed, in seconds:
 `VE_HEADLESS=1 ./testbed --test render.road_decals --shots shots` (in
-`build/testbed`) renders a patch of the same dust, flat and then with
-parallax occlusion from the dust's own height map (10 cm; the terrain
-layer's height scale is 3 cm), and puts each decal on it, saving three views
-of each. Even at 10 cm the dust reads as crisper, shaded grit rather than
-visible relief: its height map varies little (most of it within 0.07 of
-the middle) and at a finer scale than the albedo's patches.
+`build/testbed`) first renders a rocky road, Poly Haven's
+`red_laterite_soil_stones` (`textures/outpost/laterite_road_*`, listed in
+`ground.json`), flat and then with 10 cm of parallax occlusion, where its
+stones stand up from the soil and shade it. Then it puts each decal on a
+patch of the same dust as the outpost's road (with 10 cm of parallax from
+the dust's own height map) and saves three views of each. The dust itself
+reads as crisper, shaded grit rather than visible relief even at 10 cm: its
+height map varies little and at a finer scale than the albedo's patches,
+where the laterite's high points are the stones you see.
 
 `game_decals.py` also makes a crack (`textures/decals/road_crack_*`, for a 1.6 m
 square decal 4 cm deep): a fissure wandering across the road with branches
 and hairline twigs, narrowing and getting shallower to their tips, its
 edges crumbled and chipped. It isn't placed in the scene yet.
 
-![the pothole and crack decals in the testbed](screenshots/militia_engine/road_decals_testbed.jpg)
+![the rocky road with parallax, the pothole and the crack in the testbed](screenshots/militia_engine/road_decals_testbed.jpg)
 
 ### Not there yet
 
