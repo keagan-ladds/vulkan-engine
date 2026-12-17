@@ -473,8 +473,8 @@ p.roughnessOpacity = 1; p.normalOpacity = 1;
 - Iterate on decal textures in the testbed, not in a full scene: a test that
   puts the decal on a patch of the real surface and screenshots it renders in
   seconds where the outpost takes most of an hour on a software GPU.
-  `render.pothole_decal` is the pattern:
-  `VE_HEADLESS=1 ./testbed --test render.pothole_decal --shots shots` (in
+  `render.road_decals` is the pattern:
+  `VE_HEADLESS=1 ./testbed --test render.road_decals --shots shots` (in
   `build/testbed`).
 
 ### Add a full-screen post-process effect

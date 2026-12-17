@@ -171,11 +171,16 @@ The pothole's colours come from the road's dust texture and tint, darker
 and browner inside, with the hollow's occlusion painted into the albedo
 (fake depth can't keep sky light out of the hole). To change the textures,
 rerun `game_decals.py` and look at them in the testbed, in seconds:
-`VE_HEADLESS=1 ./testbed --test render.pothole_decal --shots shots` (in
-`build/testbed`) puts the decal on a patch of the same dust and saves three
-views.
+`VE_HEADLESS=1 ./testbed --test render.road_decals --shots shots` (in
+`build/testbed`) puts each decal on a patch of the same dust and saves three
+views of it.
 
-![the pothole decal in the testbed](screenshots/militia_engine/pothole_testbed.jpg)
+`game_decals.py` also makes a crack (`textures/decals/crack_*`, for a 1.6 m
+square decal 4 cm deep): a fissure wandering across the road with branches
+and hairline twigs, narrowing and getting shallower to their tips, its
+edges crumbled and chipped. It isn't placed in the scene yet.
+
+![the pothole and crack decals in the testbed](screenshots/militia_engine/road_decals_testbed.jpg)
 
 ### Not there yet
 

@@ -620,25 +620,33 @@ class Parallax : public Test {
 };
 TB_TEST(Parallax, "render.parallax", "Parallax occlusion: a material's and a decal's height maps sink a hole's floor, hide it behind the rim and shade it");
 
-/// The militia outpost's pothole decal (sandbox/assets/textures/decals/pothole_*, made by
+/// The militia outpost's road decals (sandbox/assets/textures/decals/{pothole,crack}_*, made by
 /// tools/blender/militia/game_decals.py) on a patch of the road's dust, tinted and tiled as the
 /// outpost's terrain layer has it: a look-dev loop for decal textures in seconds instead of a
-/// full outpost render. Screenshots from three heights (`--shots`); checks that the pothole
-/// reads as the road's own soil sunk in shade, not a grey patch: the pixels the decal changes
-/// are darker than the road and keep its hue.
-class PotholeDecal : public Test {
+/// full outpost render. Each decal alone, screenshotted from three heights (`--shots`); checks
+/// that each reads as the road's own soil sunk in shade, not a grey patch: the pixels the decal
+/// changes are darker than the road and keep its hue.
+class RoadDecals : public Test {
     static constexpr float kPatch = 6.0f;                 // m of road
     static constexpr float kDustTile = 2.53f;             // m the dust texture repeats over (outpost terrain layer)
     static constexpr glm::vec3 kDustTint{1.46f, 1.02f, 0.49f};
     struct View { const char* name; glm::vec3 eye; };
-    static constexpr View kViews[] = // (looking at the pothole from 1.7, 1.35 and 1.5 m)
-         {{"oblique", {0.0f, 1.0f, 1.4f}}, {"low", {-0.3f, 0.35f, 1.3f}}, {"above", {0.0f, 1.5f, 0.25f}}};
+    static constexpr View kViews[] = // (looking at the decal from 1.7, 1.35 and 1.5 m)
+        {{"oblique", {0.0f, 1.0f, 1.4f}}, {"low", {-0.3f, 0.35f, 1.3f}}, {"above", {0.0f, 1.5f, 0.25f}}};
+    struct Kind {
+        const char* name;     ///< texture prefix in textures/decals/
+        glm::vec2 size;       ///< m
+        float depth, turn;    ///< m, degrees about +y (as game_outpost.py places it)
+        float minShare;       ///< the least share of the frame the decal must change
+    };
+    static constexpr Kind kKinds[] = {{"pothole", {1.5f, 1.1f}, 0.14f, 20.0f, 1.0f / 50.0f},
+                                      {"crack", {1.6f, 1.6f}, 0.04f, -15.0f, 1.0f / 400.0f}};
     TextureProbe* m_probe = nullptr;
     ve::Decal m_decal;
     ve::DecalSystem::Handle m_handle = ve::DecalSystem::kNone;
     std::vector<glm::vec3> m_with; ///< the oblique view with the decal, per pixel
     int m_phase = 0, m_wait = 0;
-    size_t m_view = 0;
+    size_t m_kind = 0, m_view = 0;
 
     std::vector<glm::vec3> read() const
     {
@@ -647,16 +655,22 @@ class PotholeDecal : public Test {
             for (uint32_t x = 0; x < m_probe->width(); ++x) px[size_t(y) * m_probe->width() + x] = glm::vec3(rgba16f(*m_probe, x, y));
         return px;
     }
+    /// Shows kKinds[m_kind] (loading its textures) or nothing.
     void show(bool on)
     {
         ve::DecalSystem& decals = ve::GameObject::renderer().decals();
         if (m_handle != ve::DecalSystem::kNone) decals.remove(m_handle);
         m_handle = ve::DecalSystem::kNone;
-        // (as game_outpost.py's first pothole: 1.5 x 1.1 m, 14 cm deep, turned 20 degrees)
-        if (on) {
-            glm::mat4 box = ve::DecalSystem::onSurface({0.0f, 0.02f, 0.0f}, {0, 1, 0}, {1.5f, 1.1f}, 0.8f);
-            m_handle = decals.spawn(m_decal, glm::rotate(glm::mat4(1.0f), glm::radians(20.0f), glm::vec3(0, 1, 0)) * box);
-        }
+        if (!on) return;
+        const Kind& k = kKinds[m_kind];
+        ve::AssetManager& assets = ve::GameObject::assets();
+        const std::string base = std::string("textures/decals/") + k.name;
+        m_decal.albedoTexture = assets.loadTexture(base + "_albedo.png");
+        m_decal.maskTexture = assets.loadTexture(base + "_mask.png");
+        m_decal.heightTexture = assets.loadTexture(base + "_height.png");
+        m_decal.parallaxDepth = k.depth;
+        const glm::mat4 box = ve::DecalSystem::onSurface({0.0f, 0.02f, 0.0f}, {0, 1, 0}, k.size, 0.8f);
+        m_handle = decals.spawn(m_decal, glm::rotate(glm::mat4(1.0f), glm::radians(k.turn), glm::vec3(0, 1, 0)) * box);
     }
 
 public:
@@ -677,10 +691,6 @@ public:
         ve::GameObject& patch = ctx.spawn("Road");
         patch.addComponent<ve::MeshRenderer>(ve::Mesh::create(r, ve::primitives::plane(kPatch, kPatch)), road);
         patch.transform().setPosition({0.0f, 0.02f, 0.0f});
-        m_decal.albedoTexture = assets.loadTexture("textures/decals/pothole_albedo.png");
-        m_decal.maskTexture = assets.loadTexture("textures/decals/pothole_mask.png");
-        m_decal.heightTexture = assets.loadTexture("textures/decals/pothole_height.png");
-        m_decal.parallaxDepth = 0.14f;
         m_decal.parallaxShadow = 1.0f;
         m_decal.roughness = 0.95f;
         m_decal.roughnessOpacity = 1.0f;
@@ -688,7 +698,7 @@ public:
         show(true);
         ctx.lookAt(kViews[0].eye, glm::vec3(0.0f));
     }
-    ~PotholeDecal() override
+    ~RoadDecals() override
     {
         if (m_handle != ve::DecalSystem::kNone) ve::GameObject::renderer().decals().remove(m_handle);
     }
@@ -698,25 +708,29 @@ public:
             --m_wait;
             return;
         }
+        const Kind& kind = kKinds[m_kind];
         switch (m_phase) {
-        case 0: // each view, with the decal
+        case 0: // each view of this kind, with the decal
             if (settling(ctx, 40)) return;
             ctx.lookAt(kViews[m_view].eye, glm::vec3(0.0f));
             m_wait = 8; // (the temporal filters settle on the new view)
             ++m_phase;
             return;
         case 1:
-            ctx.screenshot(std::string("pothole_") + kViews[m_view].name);
+            ctx.screenshot(std::string(kind.name) + "_" + kViews[m_view].name);
             if (m_view == 0) {
                 m_probe->arm();
                 ++m_phase;
             } else if (++m_view < std::size(kViews)) {
                 m_phase = 0;
+            } else if (m_kind + 1 < std::size(kKinds)) {
+                m_wait = 3; // (the screenshot is taken a frame or two later: keep this decal until then)
+                m_phase = 5;
             } else {
                 ctx.pass();
             }
             return;
-        case 2: // the oblique view without it: what the decal changed is the pothole
+        case 2: // the oblique view without it: what the decal changed is the decal
             if (!m_probe->ready()) return;
             m_with = read();
             show(false);
@@ -740,22 +754,30 @@ public:
             const glm::vec3 h = holeN ? glm::vec3(hole / double(holeN)) : glm::vec3(0.0f);
             const glm::vec3 g = roadN ? glm::vec3(road / double(roadN)) : glm::vec3(0.0f);
             const float hue = (h.r / std::max(h.g, 1e-4f)) / std::max(g.r / std::max(g.g, 1e-4f), 1e-4f);
-            ctx.check("the pothole shows", holeN > without.size() / 50, std::to_string(holeN) + " of " + std::to_string(without.size()) + " pixels changed");
-            ctx.check("the pothole is darker than the road", luma(h) < 0.85f * luma(g) && luma(h) > 0.2f * luma(g),
+            const std::string name = kind.name;
+            ctx.check(name + " shows", float(holeN) > float(without.size()) * kind.minShare,
+                      std::to_string(holeN) + " of " + std::to_string(without.size()) + " pixels changed");
+            ctx.check(name + " is darker than the road", luma(h) < 0.85f * luma(g) && luma(h) > 0.2f * luma(g),
                       "mean luminance " + fmt(luma(h), 3) + " vs the road's " + fmt(luma(g), 3));
-            // (shaded, wet earth reads redder than the sunlit road, which the sky light desaturates)
-            ctx.check("the pothole keeps the road's hue (not grey)", hue > 0.8f && hue < 2.0f,
+            // (shaded earth reads redder than the sunlit road, which the sky light desaturates)
+            ctx.check(name + " keeps the road's hue (not grey)", hue > 0.8f && hue < 2.0f,
                       "red/green " + fmt(h.r / std::max(h.g, 1e-4f)) + " vs the road's " + fmt(g.r / std::max(g.g, 1e-4f)));
             show(true);
             m_view = 1;
             m_phase = 0;
             return;
         }
+        case 5: // the next kind
+            ++m_kind;
+            m_view = 0;
+            m_phase = 0;
+            show(true);
+            return;
         }
     }
 };
-TB_TEST(PotholeDecal, "render.pothole_decal",
-        "The outpost's pothole decal on the road's dust from three heights: darker than the road, in its hue (look-dev loop for decal textures)");
+TB_TEST(RoadDecals, "render.road_decals",
+        "The outpost's road decals (pothole, crack) on the road's dust from three heights: darker than the road, in its hue (look-dev loop for decal textures)");
 
 /// Coverage-preserving mips: an alpha-tested image (random 2x2-texel specks,
 /// 30 % opaque, like twigs and needles) keeps 30 % of its texels above the
