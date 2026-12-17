@@ -7,6 +7,8 @@
 //   Follow       0.2   a squad member: keep its place behind the leader
 //   Watch        0.35  a wary stranger in view nearby: stop and keep an eye on them
 //   Investigate  0.5   a noise with no source, or a half-seen figure: go and look
+//   Order        0.55  a squad leader with an order (assault, reinforce): go there (noises
+//                      don't distract it), look round
 //   Search       0.7   a threat seen earlier, gone from view: its last position, then around it
 //   Engage       0.9   a threat in view (or just lost): aim, close in, fire (in a squad:
 //                      only with an attack token; without one, flank)
@@ -48,6 +50,18 @@ public:
     float score(Npc& npc) override;
     void enter(Npc& npc) override;
     bool update(Npc& npc, float dt) override;
+};
+
+/// The squad leader carries out the squad's order (Squad::order): runs to the
+/// place (a vehicle if far) and, there, investigates (a disturbance at the spot);
+/// then the order is done. Beats Patrol, Follow, Watch and Investigate.
+class OrderGoal : public Goal {
+public:
+    float arriveRadius = 6.0f; ///< m from the order's place that counts as there
+    const char* name() const override { return "Order"; }
+    float score(Npc& npc) override;
+    bool update(Npc& npc, float dt) override;
+    int done = 0; ///< orders carried out (tests)
 };
 
 /// Keeps an eye on a wary (not hostile) stranger in view within `range`.

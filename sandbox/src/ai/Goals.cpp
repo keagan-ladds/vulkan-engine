@@ -20,6 +20,7 @@ std::vector<std::unique_ptr<Goal>> makeGoals()
     goals.push_back(std::make_unique<PatrolGoal>());
     goals.push_back(std::make_unique<FollowGoal>());
     goals.push_back(std::make_unique<WatchGoal>());
+    goals.push_back(std::make_unique<OrderGoal>());
     goals.push_back(std::make_unique<InvestigateGoal>());
     goals.push_back(std::make_unique<SearchGoal>());
     goals.push_back(std::make_unique<EngageGoal>());
@@ -104,6 +105,33 @@ float FollowGoal::score(Npc& npc)
 void FollowGoal::enter(Npc& npc)
 {
     npc.relax();
+}
+
+float OrderGoal::score(Npc& npc)
+{
+    Squad* s = npc.squadObject();
+    return s && s->currentOrder() != Squad::Order::None && s->leader() == &npc ? 0.55f : 0.0f;
+}
+
+bool OrderGoal::update(Npc& npc, float)
+{
+    Squad* s = npc.squadObject();
+    if (!s || s->currentOrder() == Squad::Order::None || s->leader() != &npc) return false;
+    const glm::vec3 target = s->orderTarget();
+    Mover& m = npc.mover();
+    m.moveTo(target, Urgency::Run);
+    if (flatDistance(target, npc.transform().position()) < arriveRadius || m.state() == MoveState::Arrived || m.state() == MoveState::Failed) {
+        // There: look round the place (a noise to investigate).
+        Stimulus here;
+        here.position = target;
+        here.range = 50.0f;
+        npc.perception().hear(here);
+        npc.log("order carried out");
+        s->clearOrder();
+        ++done;
+        return false;
+    }
+    return true;
 }
 
 bool FollowGoal::update(Npc& npc, float dt)

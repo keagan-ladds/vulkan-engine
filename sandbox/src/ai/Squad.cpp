@@ -1,6 +1,9 @@
 #include "ai/Squad.hpp"
 
 #include "ai/Npc.hpp"
+#include "ai/Combat.hpp"
+#include "ai/Site.hpp"
+#include "ai/Faction.hpp"
 
 #include <ve/nav/Navigation.hpp>
 #include <ve/scene/Reflection.hpp>
@@ -20,6 +23,8 @@ VE_REGISTER_TYPE(Squad, "Squad")
     t.field("vehicle", &Squad::vehicle).tooltip("the squad's vehicle (an object with a DriveSeat); empty = any free one near");
     t.field("tokenTime", &Squad::tokenTime).range(0.5f, 30.0f).tooltip("s a member keeps its token");
     t.field("spacing", &Squad::spacing).range(0.5f, 20.0f).tooltip("m between members in the wedge");
+    t.field("reserve", &Squad::reserve).tooltip("stays home until its Site sends it");
+    t.field("courage", &Squad::courage).range(0.0f, 10.0f).tooltip("attacks a hostile site at least 1/courage as strong as itself; else goes round and reports");
 }
 
 Squad* Squad::find(const ve::Scene& scene, const std::string& name)
@@ -112,6 +117,65 @@ glm::vec3 Squad::searchPoint(Npc& npc, const glm::vec3& center, int point, float
     return p;
 }
 
+void Squad::order(Order what, const glm::vec3& where)
+{
+    m_order = what;
+    m_orderAt = where;
+    if (Npc* l = leader()) l->log(std::string(what == Order::Assault ? "assault" : what == Order::Reinforce ? "reinforce" : "no order") + " ordered");
+}
+
+void Squad::clearOrder()
+{
+    m_order = Order::None;
+}
+
+float Squad::strength()
+{
+    float total = 0.0f;
+    for (Npc* m : members()) total += std::clamp(m->health().current / std::max(m->health().max, 1.0f), 0.0f, 1.0f);
+    return total;
+}
+
+void Squad::sizeUpSites()
+{
+    // A patrol near a hostile site: attack it if strong enough, else go round and report it.
+    // (Patrols only: guards without a route and reserves stay at their post.)
+    Npc* lead = leader();
+    if (!lead || reserve || route.empty() || m_order != Order::None) return;
+    const int mine = Faction::indexOf(*lead);
+    if (mine < 0) return;
+    const glm::vec3 at = lead->transform().position();
+    const FactionTable& table = FactionTable::get();
+    std::vector<Site*> hostile;
+    scene().forEachActive<Site>([&](Site& site) {
+        const int theirs = site.factionIndex();
+        if (theirs < 0 || !table.hostile(mine, theirs)) return;
+        if (glm::distance(site.transform().position(), at) > site.noticeRange) return;
+        if (std::find(m_sizedUp.begin(), m_sizedUp.end(), site.id()) != m_sizedUp.end()) return;
+        hostile.push_back(&site);
+    });
+    for (Site* site : hostile) {
+        m_sizedUp.push_back(site->id());
+        const float us = strength(), them = site->strength();
+        if (us >= courage * them) {
+            ++assaults;
+            lead->log("sizes up " + site->name() + ": attacks (" + std::to_string(us) + " against " + std::to_string(them) + ")");
+            order(Order::Assault, site->transform().position());
+            return;
+        }
+        ++bypasses;
+        lead->log("sizes up " + site->name() + ": goes round it and reports (" + std::to_string(us) + " against " + std::to_string(them) + ")");
+        // Report it to our side's nearest site.
+        Site* home = nullptr;
+        float best = 1e9f;
+        scene().forEachActive<Site>([&](Site& s) {
+            const float d = glm::distance(s.transform().position(), at);
+            if (s.factionIndex() == mine && d < best && d < s.helpRange) best = d, home = &s;
+        });
+        if (home) home->report(site->transform().position());
+    }
+}
+
 void Squad::listen()
 {
     // What members perceive right now goes on the radio (each entity at most once a second).
@@ -136,6 +200,10 @@ void Squad::update(float dt)
     if ((m_untilListen -= dt) <= 0.0f) {
         m_untilListen = 0.25f;
         listen();
+    }
+    if ((m_untilSites -= dt) <= 0.0f) {
+        m_untilSites = 1.0f;
+        sizeUpSites();
     }
     // Deliver what is due.
     for (auto it = m_queue.begin(); it != m_queue.end();) {

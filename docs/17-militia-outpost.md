@@ -217,10 +217,13 @@ A section of two militiamen (the `Perimeter section` squad: Rifleman Dube
 leads, Rifleman Khumalo follows) patrols inside the fence on the `Perimeter
 patrol` route. The road patrol (the `Road patrol section` squad: Corporal
 Mokoena drives, Rifleman Sithole rides) takes the jeep out of the gate and up
-and down the road on the `Road patrol` route. The site has a navmesh
-(`Navigation`) for them all. All of it comes from `game_outpost.py`
-(`garrison()`). How NPCs work, and what comes next
-(sites, the full garrison), is in docs/19-npc-architecture.md.
+and down the road on the `Road patrol` route. Two more (the `Gate guard`
+squad: Riflemen Ndlovu and Zulu) stand at the gate as a reserve. All three
+squads are the garrison of the `Ridge outpost` site: a fight anywhere in the
+outpost raises its alarm, tells every guard and sends the gate guard. The
+site has a navmesh (`Navigation`) for them all. All of it comes from
+`game_outpost.py` (`garrison()`, `site()`). How NPCs work, and what comes
+next (off-screen squads), is in docs/19-npc-architecture.md.
 
 ### Not there yet
 

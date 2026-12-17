@@ -5,6 +5,7 @@
 // Step 93: an NPC on the camp's navmesh patrols, investigates a noise, fights
 // a raider, searches for one that got away, watches the player and fights
 // back when shot.
+// Step 96: sites: the alarm, the garrison told at once, reserves sent; patrols size up sites (attack, or go round and report).
 // Step 95: vehicles: walk a short trip, drive a long one, a squad on a vehicle route, contact; saved reputations.
 // Step 94: a squad of three: a wedge behind the leader, the radio, attack
 // tokens, a search spread round the last known position.
@@ -24,6 +25,7 @@
 #include "ai/Npc.hpp"
 #include "ai/Perception.hpp"
 #include "ai/Route.hpp"
+#include "ai/Site.hpp"
 #include "ai/Squad.hpp"
 
 #include <ve/core/Log.hpp>
@@ -37,6 +39,7 @@
 #include <ve/world/Terrain.hpp>
 
 #include <cstdio>
+#include <functional>
 #include <string>
 
 namespace savanna {
@@ -713,6 +716,27 @@ void AutoTest::vehicleNpcStep()
         if (patrol && patrol->reached >= 2 && m_aiMounted) {
             check("on a vehicle route the leader drives the squad's jeep, the other gets in first and rides along; round the route",
                   together && !m_aiApart, std::to_string(patrol->reached) + " waypoints; the leader " + where(lead) + "; the other " + where(other));
+            // The passenger sits: hips at seat height, thighs forward, shins down, feet in the tub.
+            const std::function<ve::GameObject*(ve::GameObject&, const std::string&)> joint = [&](ve::GameObject& g, const std::string& n) -> ve::GameObject* {
+                if (g.name() == n) return &g;
+                for (ve::Transform* c : g.transform().children())
+                    if (ve::GameObject* f = joint(c->gameObject(), n)) return f;
+                return nullptr;
+            };
+            ve::GameObject* hips = joint(*other, "Hips");
+            ve::GameObject* knee = joint(*other, "LowerLeg.L");
+            ve::GameObject* foot = joint(*other, "Foot.L");
+            if (hips && knee && foot) {
+                const glm::vec3 base = jeep->transform().position(), fwd = jeep->transform().forward();
+                const glm::vec3 h = hips->transform().position(), k = knee->transform().position(), f = foot->transform().position();
+                const float hipHeight = h.y - base.y, forward = glm::dot(k - h, fwd), shin = k.y - f.y, feet = f.y - base.y;
+                check("a seated rider sits: hips at seat height, knees forward of the hips, shins down, feet in the tub",
+                      hipHeight > 0.5f && hipHeight < 1.3f && forward > 0.25f && shin > 0.25f && feet > 0.15f,
+                      fmt("hips %.2f m above the jeep's origin, knees %.2f m ahead of them", double(hipHeight), double(forward)) +
+                          fmt(", shins %.2f m tall, feet %.2f m above the origin", double(shin), double(feet)));
+            } else {
+                check("a seated rider sits", false, "no Hips / LowerLeg.L / Foot.L joints");
+            }
             // Contact: a raider ahead.
             Npc& r = scene().spawn<Npc>();
             r.setName("AI roadside raider");
@@ -757,6 +781,199 @@ void AutoTest::vehicleNpcStep()
               saved && slot && std::abs(back - upset) < 0.01f && std::abs(forgot - upset) > 1.0f,
               fmt("militia towards the player %.0f; after a reset %.0f", double(upset), double(forgot)) + fmt("; loaded %.0f", double(back)));
         next(98);
+        break;
+    }
+    case 98:
+        for (uint64_t id : m_aiObjects)
+            if (ve::GameObject* g = scene().findById(id)) g->destroy();
+        m_aiObjects.clear();
+        if (player) player->setPose(m_aiPlayerWas, 0.0f, 0.0f);
+        FactionTable::get().resetAdjustments();
+        m_aiPhase = 0;
+        m_t = 0.0f;
+        m_stepFrame = m_frames;
+        m_step = 96; // sites
+        break;
+    }
+}
+
+void AutoTest::siteStep()
+{
+    const auto check = [](const std::string& name, bool ok, const std::string& detail = {}) { AutoTest::check("sites: " + name, ok, detail); };
+    Player* player = localPlayer(scene());
+    ve::NavMeshSurface* nav = ve::NavMeshSurface::find(scene());
+    const auto onNav = [&](glm::vec3 p) { return nav ? nav->nearestPoint(p, {4.0f, 8.0f, 4.0f}).value_or(p) : p; };
+    const auto ground = [&](glm::vec2 offset) { return onNav(groundAt(layout::kCamp + offset)); };
+    const auto find = [&](const std::string& name) { return scene().find(name); };
+    const auto site = [&](const std::string& name) { return dynamic_cast<Site*>(find(name)); };
+    const auto squad = [&](const std::string& name) { return Squad::find(scene(), name); };
+    const auto fail = [&](const std::string& what) {
+        check(what, false, "timed out (" + std::to_string(int(m_t)) + " s)");
+        m_aiPhase = 98;
+    };
+    const auto next = [&](int phase) {
+        m_aiPhase = phase;
+        m_t = 0.0f;
+    };
+    const auto spawnSquad = [&](const std::string& name, const std::string& archetype, int count, glm::vec2 at, const std::string& route,
+                                bool reserve) {
+        Squad& sq = scene().spawn<Squad>();
+        sq.setName(name);
+        sq.route = route;
+        sq.reserve = reserve;
+        m_aiObjects.push_back(sq.id());
+        for (int i = 0; i < count; ++i) {
+            Npc& n = scene().spawn<Npc>();
+            n.setName(name + " " + std::to_string(i));
+            n.archetype = archetype;
+            n.squad = name;
+            n.seed = 60 + int(m_aiObjects.size());
+            n.transform().setPosition(ground(at + glm::vec2(2.0f * float(i), 1.5f * float(i % 2))));
+            m_aiObjects.push_back(n.id());
+        }
+    };
+    const auto spawnRoute = [&](const std::string& name, glm::vec2 a, glm::vec2 b) {
+        ve::GameObject& r = scene().spawn(name);
+        r.addComponent<ve::Spline>().setPoints({{ground(a)}, {ground(b)}});
+        r.addComponent<Route>().pause = 2.0f;
+        m_aiObjects.push_back(r.id());
+    };
+    const auto spawnSite = [&](const std::string& name, const std::string& faction, glm::vec2 at, const std::string& squads) {
+        Site& st = scene().spawn<Site>();
+        st.setName(name);
+        st.faction = faction;
+        st.squads = squads;
+        st.calmTime = 5.0f;
+        st.transform().setPosition(ground(at));
+        m_aiObjects.push_back(st.id());
+    };
+    // The post (militia) in the yard, a second militia post 60 m off with a reserve, a gang camp 84 m the other way.
+    const glm::vec2 postAt(-24.0f, 24.0f), farAt(18.0f, -18.0f), campAt(60.0f, 30.0f), gangAt(36.0f, -36.0f);
+
+    switch (m_aiPhase) {
+    case 0: {
+        if (!nav || !nav->nearestPoint(groundAt(layout::kCamp + postAt), {3.0f, 6.0f, 3.0f})) {
+            if (m_t > 30.0f) fail("a navmesh at the yard");
+            break;
+        }
+        m_aiObjects.clear();
+        spawnSite("AI post", "ridge_volunteers", postAt, "AI post guards, AI post reserve");
+        spawnSquad("AI post guards", "militia_rifleman", 2, postAt + glm::vec2(2.0f, 0.0f), "", false);
+        spawnSquad("AI post reserve", "militia_rifleman", 1, postAt + glm::vec2(-6.0f, 8.0f), "", true);
+        spawnSite("AI far post", "ridge_volunteers", farAt, "AI far reserve");
+        spawnSquad("AI far reserve", "militia_rifleman", 1, farAt, "", true);
+        if (player) {
+            m_aiPlayerWas = player->transform().position();
+            player->setPose(groundAt(layout::kCamp + glm::vec2(150.0f, -150.0f)), 0.0f, 0.0f);
+        }
+        FactionTable::get().resetAdjustments();
+        next(1);
+        break;
+    }
+    case 1: { // all quiet, then a raider at the post: the alarm
+        if (m_t < 3.0f) break;
+        Site* post = site("AI post");
+        if (!find("AI site raider")) {
+            check("with nobody about, the sites are calm",
+                  post && post->alarm() == Alarm::Calm && site("AI far post")->alarm() == Alarm::Calm,
+                  std::string("the post ") + alarmName(post->alarm()));
+            Npc& r = scene().spawn<Npc>();
+            r.setName("AI site raider");
+            r.archetype = "gang_raider";
+            r.transform().setPosition(ground(postAt + glm::vec2(16.0f, 12.0f)));
+            m_aiObjects.push_back(r.id());
+            m_aiFarFrom = glm::distance(find("AI far reserve 0")->transform().position(), post->transform().position());
+            break;
+        }
+        Npc* r = dynamic_cast<Npc*>(find("AI site raider"));
+        r->perception().enabled = false; // harmless: blind, its rifle off
+        if (r->weapon()) r->weapon()->enabled = false;
+        if (r->health().max < 5000.0f) r->health().max = r->health().current = 5000.0f;
+        if (int(m_t * 2.0f) != int((m_t - 1.0f / 30.0f) * 2.0f)) { // it shuffles about, making a noise now and then
+            Stimulus s;
+            s.position = r->transform().position();
+            s.range = 25.0f;
+            s.source = r->id();
+            Perception::emitSound(scene(), s);
+        }
+        if (post->alarm() == Alarm::Combat) {
+            bool everyone = true;
+            for (const char* n : {"AI post guards 0", "AI post guards 1", "AI post reserve 0"})
+                if (auto* m = dynamic_cast<Npc*>(find(n)); !m || !m->perception().find(r->id())) everyone = false;
+            Squad* mine = squad("AI post reserve");
+            Squad* far = squad("AI far reserve");
+            check("a raider at the post: combat; the whole garrison knows of it at once, the post's reserve and the far post's are sent",
+                  everyone && post->alarms == 1 && mine->currentOrder() == Squad::Order::Reinforce && far->currentOrder() == Squad::Order::Reinforce,
+                  std::string("garrison ") + (everyone ? "all know" : "NOT all know") + "; reserves: the post's " +
+                      (mine->currentOrder() == Squad::Order::Reinforce ? "sent" : "not sent") + ", the far post's " +
+                      (far->currentOrder() == Squad::Order::Reinforce ? "sent" : "not sent"));
+            next(2);
+        } else if (m_t > 20.0f) fail(std::string("the post goes to combat (") + alarmName(post->alarm()) + ")");
+        break;
+    }
+    case 2: { // the far reserve comes; the raider dies; the alarm winds down
+        Site* post = site("AI post");
+        Npc* r = dynamic_cast<Npc*>(find("AI site raider"));
+        const float far = glm::distance(find("AI far reserve 0")->transform().position(), post->transform().position());
+        if (r && !r->dead() && (m_t > 12.0f || far < m_aiFarFrom - 15.0f)) {
+            check("the far post's reserve heads for the post", far < m_aiFarFrom - 15.0f,
+                  fmt("from %.0f m to %.0f m away", double(m_aiFarFrom), double(far)));
+            r->health().damage(r->health().current + 1.0f, 0, r->transform().position());
+            m_aiSawAlert = false;
+        }
+        if (r && r->dead()) {
+            m_aiSawAlert |= post->alarm() == Alarm::Alert;
+            if (m_aiSawAlert && post->alarm() == Alarm::Calm) {
+                check("with the raider dead it drops back: combat, then alert, then calm", true, std::to_string(int(m_t)) + " s");
+                next(3);
+            } else if (m_t > 90.0f) fail(std::string("the alarm winds down (") + alarmName(post->alarm()) + ")");
+        }
+        break;
+    }
+    case 3: { // a militia scout near the gang camp, too weak to take it: goes round and reports it
+        if (!squad("AI scout")) {
+            // (The camp only now: gunfire at the post carries 120 m, and its gang would come.)
+            spawnSite("AI gang camp", "salt_road_gang", campAt, "AI camp gang");
+            spawnSquad("AI camp gang", "gang_raider", 3, campAt, "", false);
+            spawnRoute("AI scout route", postAt + glm::vec2(4.0f, -4.0f), postAt + glm::vec2(12.0f, -10.0f));
+            spawnSquad("AI scout", "militia_rifleman", 1, postAt + glm::vec2(4.0f, -4.0f), "AI scout route", false);
+            m_aiReports = site("AI post")->reports;
+            break;
+        }
+        Squad* scout = squad("AI scout");
+        if (scout->bypasses + scout->assaults > 0) {
+            Site* post = site("AI post");
+            check("a militia scout (1) near the gang camp (3) goes round it and reports it: the post is alerted",
+                  scout->bypasses == 1 && scout->assaults == 0 && scout->currentOrder() == Squad::Order::None && post->reports > m_aiReports &&
+                      post->alarm() != Alarm::Calm,
+                  std::string("the post ") + alarmName(post->alarm()) + ", " + std::to_string(post->reports - m_aiReports) + " report(s)");
+            next(4);
+        } else if (m_t > 10.0f) fail("the scout sizes up the camp");
+        break;
+    }
+    case 4: { // gang patrols near the post (3 strong): one alone goes round it, four attack it
+        if (!squad("AI weak gang")) {
+            spawnRoute("AI gang route", gangAt, gangAt + glm::vec2(8.0f, 0.0f));
+            spawnSquad("AI weak gang", "gang_raider", 1, gangAt, "AI gang route", false);
+            spawnSquad("AI strong gang", "gang_raider", 4, gangAt + glm::vec2(0.0f, 6.0f), "AI gang route", false);
+            m_aiFarFrom = 0.0f;
+            break;
+        }
+        Squad* weak = squad("AI weak gang");
+        Squad* strong = squad("AI strong gang");
+        Site* post = site("AI post");
+        Npc* lead = strong->leader();
+        if (lead && strong->assaults > 0 && m_aiFarFrom == 0.0f) m_aiFarFrom = glm::distance(lead->transform().position(), post->transform().position());
+        const float now = lead ? glm::distance(lead->transform().position(), post->transform().position()) : 0.0f;
+        if (weak->bypasses + weak->assaults > 0 && strong->assaults > 0 && m_aiFarFrom > 0.0f && (now < m_aiFarFrom - 10.0f || m_t > 15.0f)) {
+            // (The lone one may well attack the far post, held by one.)
+            check("a lone raider near the post (3) goes round it; four attack it and head for it",
+                  weak->bypasses == 1 && strong->assaults == 1 && now < m_aiFarFrom - 10.0f,
+                  "the lone one went round " + std::to_string(weak->bypasses) + " site(s) and attacks " + std::to_string(weak->assaults) +
+                      fmt("; the four's leader from %.0f m to %.0f m", double(m_aiFarFrom), double(now)) +
+                      std::string(strong->currentOrder() == Squad::Order::Assault ? " (assault)" : " (order done)"));
+            next(98);
+        } else if (m_t > 20.0f) fail("the gangs size up the post");
         break;
     }
     case 98:

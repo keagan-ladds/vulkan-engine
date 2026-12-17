@@ -3307,6 +3307,117 @@
     "squad": "Road patrol section",
     "seed": 12
    }
+  },
+  {
+   "id": "405e57ead0000051",
+   "type": "Squad",
+   "name": "Gate guard",
+   "active": true,
+   "position": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rotation": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "fields": {
+    "route": "",
+    "spacing": 3.0,
+    "vehicle": "",
+    "reserve": true
+   }
+  },
+  {
+   "id": "405e57ead0000052",
+   "type": "Npc",
+   "name": "Rifleman Ndlovu",
+   "active": true,
+   "position": [
+    -2.2072,
+    8.0,
+    3.4319
+   ],
+   "rotation": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "fields": {
+    "archetype": "militia_rifleman",
+    "route": "",
+    "squad": "Gate guard",
+    "seed": 13
+   }
+  },
+  {
+   "id": "405e57ead0000053",
+   "type": "Npc",
+   "name": "Rifleman Zulu",
+   "active": true,
+   "position": [
+    -2.3652,
+    8.0,
+    4.7377
+   ],
+   "rotation": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "fields": {
+    "archetype": "militia_rifleman",
+    "route": "",
+    "squad": "Gate guard",
+    "seed": 14
+   }
+  },
+  {
+   "id": "405e57ead0000054",
+   "type": "Site",
+   "name": "Ridge outpost",
+   "active": true,
+   "position": [
+    5.2962,
+    8.0,
+    1.4832
+   ],
+   "rotation": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "fields": {
+    "faction": "ridge_volunteers",
+    "squads": "Perimeter section, Road patrol section, Gate guard",
+    "radius": 25.0
+   }
   }
  ]
 }

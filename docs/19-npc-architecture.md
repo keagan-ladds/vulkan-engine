@@ -1,9 +1,10 @@
 # NPCs: factions, perception, movement, brains and squads
 
-**Status:** steps 1-4 built (factions, perception and memory; health, a
+**Status:** steps 1-5 built (factions, perception and memory; health, a
 rifle, walking, the goal brain; squads; driving, getting in and out, walk or
-drive, saved reputations; at the outpost a section on foot and a jeep patrol
-on the road); steps 5-6 are the plan. All of it is game code in the sandbox; nothing here
+drive, saved reputations; sites with an alarm, reserves and reinforcements,
+patrols that size up hostile sites; at the outpost a section on foot, a jeep
+patrol on the road and a gate guard); step 6 is the plan. All of it is game code in the sandbox; nothing here
 is engine API.
 
 How the game's NPCs are put together so they can walk and drive around the
@@ -244,7 +245,7 @@ aside.
 
 Not built yet: retreat and regroup, and roles such as suppress and cover.
 
-## 6. Routes and sites (next)
+## 6. Routes and sites (built: steps 3-5)
 
 **Routes** are data placed in the scene and authored in the editor or
 generated (as `game_outpost.py` places the road sign):
@@ -258,14 +259,37 @@ generated (as `game_outpost.py` places the road sign):
 Vehicle routes follow the road splines. An interrupted patrol resumes at
 the nearest waypoint.
 
-**Sites** (outposts, camps) have:
-- a faction;
-- an alarm state;
-- a garrison squad;
-- the routes of their patrols.
+Built: routes (`Route`, step 3; vehicle routes, step 4) with a mode, loop or
+back and forth, and a pause at each waypoint. Not built yet: waypoint
+actions, and vehicle routes snapping to the road splines (a route is its own
+spline; the outpost's road patrol is placed along the road).
 
-A patrol that perceives a hostile site compares its own strength with the
-site's and chooses: attack, report and go around, or call reinforcements.
+**Sites** (`Site`, step 5) are outposts and camps: a GameObject with a
+`Faction`, a `radius`, and its garrison, the squads named in `squads`.
+
+- **Alarm.** Calm, Alert or Combat, assessed every 0.5 s from what the
+  garrison perceives. A threat any member has perceived in the last 3 s puts
+  it in Combat: the threat is shared with every member of the garrison (as by
+  radio), the site's reserve squads are sent to it, and friendly sites within
+  `helpRange` (400 m) send theirs. Something odd (a disturbance under 10 s
+  old, or a hostile half-noticed) makes it Alert. Combat drops to Alert after
+  10 s quiet, Alert to Calm after `calmTime` (45 s).
+- **Reserves.** A squad with `reserve` set doesn't patrol; it stands at the
+  site until sent. An order (`Squad::order`: Assault or Reinforce, with a
+  point) is carried by the leader's `Order` goal (score 0.55, above Watch and
+  Investigate, below Engage): the squad runs there, makes a noise there so
+  every member investigates, and the order is done. A fight on the way takes
+  over, as usual.
+- **Sizing up.** A patrolling squad (one with a route and no order) that
+  perceives a member of a hostile site within the site's `noticeRange`
+  (100 m) compares strengths once per site: its strength (live members)
+  against `courage` (1.0) times the site's (live garrison). Stronger or equal,
+  it takes an Assault order on the site; weaker, it goes around (keeps its
+  route) and reports the site to its own faction's nearest site, which goes
+  Alert. (`assaults` and `bypasses` count both.)
+
+Not built yet: a patrol calling reinforcements to its own position, sites
+being taken over, and reserves returning home after an order.
 
 ## 7. Off-screen simulation (later, planned for now)
 
@@ -291,7 +315,8 @@ Each step is playable and tested (`SAVANNA_AUTOTEST=ai`):
 4. **Vehicle driving, getting in and out, the Traveller choosing between
    foot and vehicle; saving reputations; the outpost's jeep patrol.** Built
    (below).
-5. Sites and the outpost garrison.
+5. **Sites with an alarm, reserves and reinforcements; patrols that size up
+   hostile sites; the outpost's site and gate guard.** Built (below).
 6. Off-screen simulation.
 
 ## What is built
@@ -304,8 +329,9 @@ Each step is playable and tested (`SAVANNA_AUTOTEST=ai`):
 | `sandbox/src/ai/Mover.hpp/.cpp` | `Mover` (moveTo, stop, state) and `FootMover` (the NavAgent, walking or running; a move fails after 3 s without progress) |
 | `sandbox/src/ai/Brain.hpp/.cpp`, `Goals.hpp/.cpp` | the brain and its goals |
 | `sandbox/src/ai/Npc.hpp/.cpp` | `Npc`: the body (the villager model as a stand-in, recoloured, with a stand-in rifle in its right hand and the arm aimed by IK), its parts, the archetype, routes, dying (it lies down; others forget it), the "AI brains" debug channel |
-| `sandbox/src/ai/Squad.hpp/.cpp` | `Squad`: members, the leader, wedge slots, the radio, attack tokens, search sectors |
+| `sandbox/src/ai/Squad.hpp/.cpp` | `Squad`: members, the leader, wedge slots, the radio, attack tokens, search sectors, orders, reserves, sizing up hostile sites |
 | `sandbox/src/ai/Driving.hpp/.cpp` | `DriverMover` (drives a vehicle to a point) and `Traveller` (the NPC's Mover: walk, or take a vehicle) |
+| `sandbox/src/ai/Site.hpp/.cpp` | `Site`: an outpost or camp, its garrison, the alarm, sending reserves, reports; the "AI sites" debug channel |
 | `sandbox/src/ai/Route.hpp` | `Route`: next to a Spline, makes it a patrol route (foot or vehicle, loop or back and forth, the pause at each waypoint) |
 | `sandbox/src/AutoTestAi.cpp` | the `ai` autotest steps |
 | `sandbox/assets/ai/archetypes.json` | `militia_rifleman`, `gang_raider` |
@@ -322,17 +348,21 @@ and the `Perimeter section` squad walking it: `Rifleman Dube`
 (`militia_rifleman`) leads and `Rifleman Khumalo` follows. The `Road patrol
 section` (Corporal Mokoena at the wheel, Rifleman Sithole beside him) takes the
 parked `Jeep` out of the gate and drives the `Road patrol` route (a vehicle
-route) up and down the road, 110 m end to end, stopping 6 s at each end. Militia are wary of the
+route) up and down the road, 110 m end to end, stopping 6 s at each end. The
+`Gate guard` (Riflemen Ndlovu and Zulu) is a reserve squad standing at the
+gate. All three squads are the garrison of the `Ridge outpost` site, so a
+fight anywhere in the outpost puts it in Combat, tells everyone, and sends
+the gate guard. Militia are wary of the
 player: they watch you, and fight back if you shoot one of them.
 `SAVANNA_AI_LOG=1` logs every NPC's goal changes and waypoints (`[ai]`
-lines); F1 > Debug draw > "AI brains" and "AI perception" show them in
-the world.
+lines); F1 > Debug draw > "AI brains", "AI perception" and "AI sites" show
+them in the world.
 
 **Saved games.** The reputation changes (`FactionTable::adjust`) are saved
 with the game (F5) in the save's `game` section and restored on loading (F9)
 (`FactionTable::saveAdjustments` / `loadAdjustments`, Hud.cpp).
 
-**Tests.** `SAVANNA_AUTOTEST=ai` (steps 92-95, no GPU, 7 s).
+**Tests.** `SAVANNA_AUTOTEST=ai` (steps 92-96, no GPU, 9 s).
 
 Step 92 puts a
 militia observer 300 m above the camp, so nothing of the world is in the
@@ -382,3 +412,14 @@ Step 95 puts the jeep in the yard, facing open ground, and checks that:
   drives, the other gets in before it moves, and they go round the route;
 - when they meet a raider the jeep stops and both get out and fight;
 - a save keeps the factions' reputations, and loading it brings them back.
+
+Step 96 puts a militia post (a squad of two and a reserve of one) and a far
+militia post (a reserve of one) on the navmesh, and checks that:
+- both start calm; a raider near the post puts it in Combat, every guard
+  knows of it, and both reserves (its own and the far post's) are sent;
+- the far reserve comes over 15 m towards the fight;
+- when the raider dies the post goes back to Alert, then Calm;
+- a lone militia scout on a route that sees a gang camp of three goes around
+  it and reports it, and the post goes Alert;
+- a gang patrol of one meeting the post (three) goes around it, and a gang
+  patrol of four assaults it and closes in.

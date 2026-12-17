@@ -246,6 +246,11 @@ public:
     void vehicleNpcStep();
     bool m_aiMounted = false, m_aiApart = false;
     glm::vec3 m_aiJeepFrom{0.0f};
+    // Sites (step 96): how far the far reserve (or the gang leader) was, Alert seen, the post's reports before.
+    void siteStep();
+    float m_aiFarFrom = 0.0f;
+    bool m_aiSawAlert = false;
+    int m_aiReports = 0;
     int m_animSteps = 0;
 
 private:

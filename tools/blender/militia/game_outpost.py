@@ -187,9 +187,18 @@ def squad(name, route_name, spacing=3.0, vehicle=""):
     return o
 
 
+def site(name, faction, at, squads, radius=25.0):
+    """A Site (sandbox/src/ai/Site.hpp): the ground a faction holds round layout `at`, and its garrison."""
+    o = HSC.game_object(name, HSC.to_world((at[0], at[1], M.ground_z(*at))))
+    o["type"] = "Site"
+    o["fields"] = {"faction": faction, "squads": ", ".join(squads), "radius": radius}
+    return o
+
+
 def garrison():
-    """The perimeter section (two riflemen walking the fence line, Dube leading) and the road patrol
-    (two in the jeep, up and down the road)."""
+    """The outpost (a Site) and its garrison: the perimeter section (two riflemen walking the fence
+    line, Dube leading), the road patrol (two in the jeep, up and down the road) and the gate guard
+    (two at the boom gate, the reserve)."""
     first = PERIMETER_PATROL[0]
     return [navigation(), route("Perimeter patrol", PERIMETER_PATROL, loop=True, pause=4.0),
             squad("Perimeter section", "Perimeter patrol"),
@@ -199,7 +208,19 @@ def garrison():
             route("Road patrol", ROAD_PATROL, loop=False, pause=6.0, mode=1),
             squad("Road patrol section", "Road patrol", vehicle="Jeep"),
             npc("Corporal Mokoena", "militia_rifleman", (M.JEEP.centre[0] + 2.5, M.JEEP.centre[1] - 2.0), squad="Road patrol section", seed=11),
-            npc("Rifleman Sithole", "militia_rifleman", (M.JEEP.centre[0] + 4.0, M.JEEP.centre[1] - 1.0), squad="Road patrol section", seed=12)]
+            npc("Rifleman Sithole", "militia_rifleman", (M.JEEP.centre[0] + 4.0, M.JEEP.centre[1] - 1.0), squad="Road patrol section", seed=12),
+            # Two at the boom gate: the post's reserve, sent wherever it is attacked.
+            reserve("Gate guard"),
+            npc("Rifleman Ndlovu", "militia_rifleman", (M.GATE.pivot[0] + 1.2, M.GATE.pivot[1] + 0.75), squad="Gate guard", seed=13),
+            npc("Rifleman Zulu", "militia_rifleman", (M.GATE.pivot[0] + 2.5, M.GATE.pivot[1] + 0.95), squad="Gate guard", seed=14),
+            site("Ridge outpost", "ridge_volunteers", (0.0, 5.5), ("Perimeter section", "Road patrol section", "Gate guard"))]
+
+
+def reserve(name):
+    """A reserve Squad (no route): it stays put until its Site sends it."""
+    o = squad(name, "")
+    o["fields"]["reserve"] = True
+    return o
 
 
 def exclusions():

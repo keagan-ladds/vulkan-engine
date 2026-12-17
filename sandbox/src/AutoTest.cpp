@@ -310,7 +310,7 @@ bool AutoTestSuite::owns(int step) const
 
 const std::vector<AutoTestSuite>& AutoTest::suites()
 {
-    // The full run goes 0-46, 63-69, 70-77, 90-91, 78-79, 92-95, 80-88, 47-62 (then 54-55): each suite is a stretch of
+    // The full run goes 0-46, 63-69, 70-77, 90-91, 78-79, 92-96, 80-88, 47-62 (then 54-55): each suite is a stretch of
     // that chain that also runs from a fresh start of the level.
     static const std::vector<AutoTestSuite> all = {
         {"gameplay", 0, {{0, 46}, {-1, -1}, {-1, -1}, {-1, -1}}, false,
@@ -321,8 +321,8 @@ const std::vector<AutoTestSuite>& AutoTest::suites()
         {"vehicle", 90, {{90, 91}, {-1, -1}, {-1, -1}, {-1, -1}}, false, "the outpost's jeep: settle, get in, drive, steer, brake, get out"},
         {"render", 80, {{80, 88}, {-1, -1}, {-1, -1}, {-1, -1}}, true,
          "ray tracing, LOD chains, ambient probes, the picture checks (frame pairs), the construction kit"},
-        {"ai", 92, {{92, 95}, {-1, -1}, {-1, -1}, {-1, -1}}, false,
-         "factions, NPC perception and memory; NPCs patrol, investigate, fight, search; squads; NPCs in vehicles"},
+        {"ai", 92, {{92, 96}, {-1, -1}, {-1, -1}, {-1, -1}}, false,
+         "factions, NPC perception and memory; NPCs patrol, investigate, fight, search; squads; NPCs in vehicles; sites"},
         {"ui", 47, {{47, 62}, {-1, -1}, {-1, -1}, {-1, -1}}, false, "menus, settings, the new game"},
     };
     return all;
@@ -3946,8 +3946,11 @@ void AutoTest::physicsSteps(const std::function<void(const std::string&)>& log)
     case 94: // squads: the wedge, the radio, attack tokens, a spread search (AutoTestAi.cpp)
         squadStep();
         break;
-    case 95: // NPCs and vehicles; saved reputations (AutoTestAi.cpp); then 80
+    case 95: // NPCs and vehicles; saved reputations (AutoTestAi.cpp)
         vehicleNpcStep();
+        break;
+    case 96: // sites: alarms, reserves, patrols sizing them up (AutoTestAi.cpp); then 80
+        siteStep();
         break;
     case 80:
     case 81:

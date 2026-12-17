@@ -261,6 +261,17 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   normal is derived from the height map. Testbed test `render.parallax`
   (a material plane and a decal: the floor sinks, the rim hides it, the rim
   shades it).
+- **NPC sites** (sandbox, docs/19-npc-architecture.md step 5): a `Site` is an
+  outpost or camp with a faction and a garrison of squads. Its alarm (Calm,
+  Alert, Combat) follows what the garrison perceives; in Combat it tells every
+  guard of the threat and sends its reserve squads, and friendly sites within
+  400 m send theirs. Squads take orders (Assault, Reinforce) that the leader's
+  `Order` goal carries out. A patrol that sees a hostile site compares
+  strengths: it assaults if it is as strong (times its `courage`), otherwise
+  it goes around and reports the site to its own side.
+  - The outpost is the `Ridge outpost` site, with a gate guard (`Gate guard`,
+    a reserve of two) besides its foot and jeep patrols.
+  - Debug channel "AI sites"; autotest `ai` step 96.
 - **NPCs drive** (sandbox, docs/19-npc-architecture.md step 4). An NPC's
   Mover is now a `Traveller` that walks short trips. For long ones (over 40 m)
   or a vehicle route it takes the squad's vehicle or a free one nearby: walk to

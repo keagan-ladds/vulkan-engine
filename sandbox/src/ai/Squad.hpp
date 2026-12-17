@@ -11,7 +11,12 @@
 //     route), the others follow in a wedge behind (FollowGoal);
 //   - order in a fight: only `attackTokens` members fire at once
 //     (mayFire); the others flank, and tokens rotate every few seconds. A
-//     search sends each member to its own side of the last known position.
+//     search sends each member to its own side of the last known position;
+//   - orders: a Site sends its reserve squads where it's attacked, and a
+//     patrol (a squad with a route) that comes near a hostile Site sizes it
+//     up (courage): it attacks
+//     it or goes round it and reports it to its own side's nearest site. The
+//     leader carries an order out (OrderGoal); the others follow.
 // =============================================================================
 
 #include "ai/Perception.hpp"
@@ -43,6 +48,32 @@ public:
     std::string vehicle;
     float tokenTime = 4.0f;      ///< s a member keeps its token before passing it on
     float spacing = 3.0f;        ///< m between members in the wedge
+    /// A reserve: it stays home (no route) until its Site sends it (Site::sendReserves),
+    /// and doesn't size up sites on its own.
+    bool reserve = false;
+    /// It attacks a hostile site when its strength() is at least the site's times
+    /// this; else it goes round it and reports it. 0 = always attacks.
+    float courage = 1.0f;
+
+    /// What the squad has been told to do, beyond its route.
+    enum class Order {
+        None,      ///< its route (or stay put)
+        Assault,   ///< take a hostile site: go there and fight
+        Reinforce, ///< help a friendly site: go where it was attacked
+    };
+    /// Gives the squad an order: the leader goes to `where` (running; a vehicle if far) and
+    /// then looks round there; the others follow.
+    void order(Order what, const glm::vec3& where);
+    /// Its order now.
+    Order currentOrder() const { return m_order; }
+    /// Where its order sends it.
+    glm::vec3 orderTarget() const { return m_orderAt; }
+    /// The order is done (or called off).
+    void clearOrder();
+    /// How strong it is: members alive, each counted by its share of health (0..1).
+    float strength();
+    int assaults = 0; ///< hostile sites it decided to attack (tests)
+    int bypasses = 0; ///< hostile sites it went round and reported (tests)
 
     void update(float dt) override;
 
@@ -77,6 +108,7 @@ private:
     };
     void refresh();
     void listen();
+    void sizeUpSites();
 
     std::vector<Npc*> m_members;
     std::vector<uint64_t> m_joined;           ///< member ids in the order they joined
@@ -85,7 +117,10 @@ private:
     std::map<uint64_t, float> m_tokens;       ///< member -> squad time its token expires
     std::map<uint64_t, float> m_rest;         ///< member -> until when it lets waiting members go first
     std::map<uint64_t, float> m_waiting;      ///< member -> when it last asked for a token and got none
-    float m_time = 0.0f, m_untilRefresh = 0.0f, m_untilListen = 0.0f;
+    float m_time = 0.0f, m_untilRefresh = 0.0f, m_untilListen = 0.0f, m_untilSites = 0.0f;
+    Order m_order = Order::None;
+    glm::vec3 m_orderAt{0.0f};
+    std::vector<uint64_t> m_sizedUp; ///< sites it has already decided about
     int m_relayed = 0;
 };
 
