@@ -51,6 +51,7 @@ the homestead's world.
 |---|---|
 | `game_models.py --part <part>\|all` | One model per part, `models/militia/<part>.gltf` with `_LOD0/1/2` and a `_COL` collision mesh from the part's blockout boxes (the fence: none), atlases in `models/militia/tex/`, a material file per atlas in `materials/militia/`. It builds the whole look-dev, splits it by what built each object (nails, bolts and wire, joined across the outpost, go to the part nearest them) and hands each part to the homestead's baker (`homestead/game_export.bake_model`). `--scale 0.5` for quick tests; `all` runs one process a part. The jeep is two parts of its own, built alone in `ve::Vehicle`'s frame (front towards -z, the ground under the tyres at y 0, midway between the axles): `jeep_body` without its road wheels and `jeep_wheel`, one wheel centred on its axle (x), its outer face towards +x, its occlusion baked alone so it can spin and steer |
 | `game_decals.py` | The road's pothole decal: `textures/decals/pothole_{albedo,height,mask}.png` (512 px), a ragged hole of rubble and pebbles with a puddle in it, made from one height field so the three agree |
+| `game_sign.py` | The retro-reflective road sign (numpy and PIL, no Blender): `models/militia/road_sign.gltf` (face, steel plate and posts, a box collider), its face albedo and retro-reflection mask in `models/militia/tex/`, and `materials/militia/militia_road_sign_{face,steel}.material` |
 | `game_outpost.py` | `scenes/militia_outpost.json` and `prefabs/militia/jeep.prefab` (the drivable jeep, placed by the scene), and the `SAVANNA_POSE` / `SAVANNA_FOV` of every look-dev camera |
 
 The eight parts took 30 minutes on four cores (the tower 7, the guard post
@@ -188,6 +189,27 @@ and hairline twigs, narrowing and getting shallower to their tips, its
 edges crumbled and chipped. It isn't placed in the scene yet.
 
 ![the rocky road with parallax, the pothole and the crack in the testbed](screenshots/militia_engine/road_decals_testbed.jpg)
+
+### Road sign
+
+A checkpoint sign stands on the verge 22 m up the western approach, about
+25 m before the gate, turned to face traffic coming in (`ROAD_SIGN` in
+`game_outpost.py`). Its face is white prismatic sheeting with a red border
+and band: "CHECKPOINT", "STOP", "AT THE BARRIER" and the unit's "RV-7", all
+invented. The face material is retro-reflective (docs/03-conventions.md
+"Road signs": gain 300, a 1° lobe, half rainbow) with a mask from
+`game_sign.py`: 8 mm hexagonal cells, each with its own hue offset, and no
+sheeting where the lettering is ink, where dust has settled from below,
+around three bullet holes (bare steel, rust running down) and along the
+cell walls. By day the antisolar point is below the horizon and it reads as
+a painted sign; at night it lights up in the player's torch (T).
+
+To change it, rerun `game_sign.py` and look in the testbed:
+`VE_HEADLESS=1 ./testbed --test render.road_sign --shots shots` loads the
+model with a torch 1.5 m beside the eye and then at the eye (the face must
+be at least 5 times brighter).
+
+![the road sign in the testbed: a torch aside, a torch at the eye](screenshots/militia_engine/road_sign_testbed.jpg)
 
 ### Not there yet
 

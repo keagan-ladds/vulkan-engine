@@ -128,6 +128,23 @@ def potholes():
     return out
 
 
+# The checkpoint road sign (game_sign.py's model, retro-reflective): up the western approach on the far
+# side of the road from the compound, facing the traffic coming in (-x), turned 15 degrees towards
+# the road. (layout x, y, turn in degrees from facing -x, towards the road)
+ROAD_SIGN = (-22.0, M.ROAD_Y - M.ROAD_HALF_WIDTH - 1.3, 15.0)
+
+
+def road_sign(assets):
+    if not os.path.exists(os.path.join(assets, "models", "militia", "road_sign.gltf")):
+        return []
+    x, y, turn = ROAD_SIGN
+    t = math.radians(turn)
+    d = (-math.cos(t), math.sin(t))                            # where its face looks, in the layout
+    phi = math.atan2(d[0], -d[1])                              # the model's front (+z) turned onto it (model axes: z = -y)
+    return [HSC.game_object("Road sign", HSC.to_world((x, y, M.ground_z(x, y))), HSC.quat_y(HSC.YAW + phi), components=[
+        HSC.comp("ModelInstance", path="models/militia/road_sign.gltf", staticColliders=True)])]
+
+
 def exclusions():
     out = []
     for i, (x0, x1, y0, y1) in enumerate(footprints()):
@@ -257,6 +274,7 @@ def main(argv=None) -> int:
         json.dump({"version": 2, "object": jeep_prefab()}, f, indent=1)
         f.write("\n")
     objects += potholes()  # (after the prefab: new ids, the prefab's stay as they were)
+    objects += road_sign(args.assets)
     path = args.out or os.path.join(args.assets, "scenes", SCENE)
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     with open(path, "w") as f:

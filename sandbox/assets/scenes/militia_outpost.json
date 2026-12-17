@@ -2930,6 +2930,38 @@
      }
     }
    ]
+  },
+  {
+   "id": "405e57ead0000047",
+   "type": "GameObject",
+   "name": "Road sign",
+   "active": true,
+   "position": [
+    -1.2895,
+    8.0,
+    -23.2075
+   ],
+   "rotation": [
+    0.0,
+    -0.964455,
+    0.0,
+    -0.264246
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "components": [
+    {
+     "type": "ModelInstance",
+     "enabled": true,
+     "fields": {
+      "path": "models/militia/road_sign.gltf",
+      "staticColliders": true
+     }
+    }
+   ]
   }
  ]
 }

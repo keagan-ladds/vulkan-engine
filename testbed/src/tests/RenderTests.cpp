@@ -30,6 +30,7 @@
 #include <ve/render/Texture.hpp>
 #include <ve/render/RayTracing.hpp>
 #include <ve/render/passes/BuiltinPasses.hpp>
+#include <ve/scene/MeshComponents.hpp>
 #include <ve/scene/Scene.hpp>
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -37,6 +38,7 @@
 
 #include <cmath>
 #include <filesystem>
+#include <functional>
 #include <optional>
 
 namespace {
@@ -1086,6 +1088,106 @@ public:
 };
 TB_TEST(RetroReflection, "render.retro_reflection",
         "Retro-reflective signs: blaze with the sun behind the eye or a torch at it, ordinary off-axis; rainbow halo; hexagonal prism-cell mask");
+
+/// The militia outpost's checkpoint road sign (sandbox/assets/models/militia/road_sign.gltf, made by
+/// tools/blender/militia/game_sign.py): its face's material file must arrive with its
+/// retro-reflection, and the face must blaze in a torch held at the eye 5 m away but not in one held
+/// 1.5 m aside. The sign is turned away from the testbed's sun (its face in its own shade, as at dusk
+/// with the sun behind it), so the torch decides what the face does. Screenshots of both (`--shots`): the look-dev loop for the sign.
+class RoadSign : public Test {
+    static constexpr glm::vec3 kFace{0.0f, 1.575f, 0.0f}; // (the plate's middle: 1.2 m up, 0.75 m tall)
+    static constexpr glm::vec3 kEye{0.0f, 1.6f, -5.0f}; // (the face looks along -z: turned 180 degrees)
+    TextureProbe* m_probe = nullptr;
+    ve::GameObject* m_sign = nullptr;
+    ve::GameObject* m_torch = nullptr;
+    float m_luma[2] = {0.0f, 0.0f}; ///< the face's middle: [0] torch aside, [1] at the eye
+    int m_phase = 0, m_wait = 0;
+
+    float faceLuma() const
+    {
+        const uint32_t w = m_probe->width(), h = m_probe->height();
+        double sum = 0.0;
+        int n = 0;
+        for (uint32_t y = h / 2 - 10; y <= h / 2 + 10; ++y)
+            for (uint32_t x = w / 2 - 12; x <= w / 2 + 12; ++x, ++n) {
+                const glm::vec4 c = rgba16f(*m_probe, x, y);
+                sum += 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b;
+            }
+        return float(sum / n);
+    }
+    /// The largest retro-reflection gain among the sign's materials (0 if none came with it).
+    float retroGain() const
+    {
+        float best = 0.0f;
+        std::function<void(const ve::GameObject&)> walk = [&](const ve::GameObject& go) {
+            if (auto* r = go.getComponent<ve::MeshRenderer>())
+                for (const auto& m : r->materials)
+                    if (auto* sm = dynamic_cast<const ve::StandardMaterial*>(m.get())) best = std::max(best, sm->retroReflection());
+            for (const ve::Transform* c : go.transform().children()) walk(c->gameObject());
+        };
+        walk(*m_sign);
+        return best;
+    }
+
+public:
+    void setup(Context& ctx) override
+    {
+        ve::AssetManager& assets = ve::GameObject::assets();
+        const std::filesystem::path sandbox = TB_SANDBOX_ASSETS;
+        const auto& paths = assets.searchPaths();
+        if (std::find(paths.begin(), paths.end(), sandbox) == paths.end()) assets.addSearchPath(sandbox);
+        m_probe = &colorProbe();
+        m_sign = &ctx.spawn("Road sign");
+        m_sign->addComponent<ve::ModelInstance>().path = "models/militia/road_sign.gltf";
+        m_sign->transform().setRotation(glm::angleAxis(glm::pi<float>(), glm::vec3(0, 1, 0)));
+        m_torch = &ctx.spawn("Torch");
+        auto& light = m_torch->addComponent<ve::PointLight>();
+        light.color = glm::vec3(1.0f);
+        light.intensity = 1.0f;
+        light.range = 12.0f;
+        ctx.lookAt(kEye, kFace);
+    }
+    void update(Context& ctx, float) override
+    {
+        if (m_wait > 0) {
+            --m_wait;
+            return;
+        }
+        const glm::vec3 side = glm::vec3(1.5f, 0.0f, 0.0f), atEye = glm::vec3(0.0f, 0.02f, 0.0f);
+        switch (m_phase) {
+        case 0:
+            if (settling(ctx, 40)) return;
+            ctx.check("the sign's face material is retro-reflective", retroGain() > 0.0f, "gain " + fmt(retroGain(), 0));
+            m_torch->transform().setPosition(kEye + side);
+            m_wait = 10;
+            ++m_phase;
+            return;
+        case 1:
+        case 3:
+            m_probe->arm();
+            ctx.screenshot(m_phase == 1 ? "sign_torch_aside" : "sign_torch_at_eye");
+            ++m_phase;
+            return;
+        case 2:
+            if (!m_probe->ready()) return;
+            m_luma[0] = faceLuma();
+            m_torch->transform().setPosition(kEye + atEye);
+            m_wait = 10;
+            ++m_phase;
+            return;
+        default: {
+            if (!m_probe->ready()) return;
+            m_luma[1] = faceLuma();
+            const float gain = m_luma[1] / std::max(m_luma[0], 1e-6f);
+            ctx.check("a torch at the eye makes the face blaze (5 m)", gain > 5.0f,
+                      "face " + fmt(m_luma[0], 3) + " -> " + fmt(m_luma[1], 3) + " (x" + fmt(gain, 1) + ")");
+            ctx.pass();
+        }
+        }
+    }
+};
+TB_TEST(RoadSign, "render.road_sign",
+        "The outpost's checkpoint road sign: its face is retro-reflective and blazes in a torch at the eye, not in one held aside");
 
 /// Coverage-preserving mips: an alpha-tested image (random 2x2-texel specks,
 /// 30 % opaque, like twigs and needles) keeps 30 % of its texels above the
