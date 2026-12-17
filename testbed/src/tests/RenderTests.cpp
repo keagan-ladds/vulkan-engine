@@ -861,6 +861,194 @@ public:
 TB_TEST(RoadDecals, "render.road_decals",
         "A rocky road flat and with parallax occlusion, then the outpost's decals (pothole, road crack) on its dust road from three heights: darker than the road, in its hue (look-dev loop for decal textures)");
 
+/// Retro-reflection (StandardMaterial::setRetroReflection), on two signs (a white disc with a
+/// red ring). One faces the sun: from the sun's own direction (the sun behind the eye) it must be
+/// far brighter with retro-reflection than without, from 22 degrees off that axis about the same.
+/// The other faces away from the sun, lit by a point light (a torch): held at the eye it must
+/// blaze, held 1.5 m aside not. Then the colour splitting: the torch a lobe's width off the eye,
+/// the rainbow on, must colour the sign; and a hexagonal prism-cell mask must break it into cells.
+class RetroReflection : public Test {
+    static constexpr float kGain = 300.0f, kSpread = 1.0f, kDistance = 4.0f;
+    static constexpr float kMaskTiling = 3.0f; // (real cells are millimetres; these are big enough to see at 4 m)
+    static constexpr int kTex = 256;
+    struct Shot {
+        const char* name;
+        int sign;        ///< 0 faces the sun, 1 faces away (the torch)
+        float offAxis;   ///< sign 0: how far the eye is off the sun's axis (radians)
+        int torch;       ///< sign 1: 0 at the eye, 1 1.5 m aside, 2 a lobe's width off the eye
+        float rainbow;   ///< 0 = no retro-reflection at all, otherwise its rainbow + 1
+        bool mask;
+    };
+    // (Each shot with retro-reflection follows the same view without it.)
+    static constexpr Shot kShots[] = {
+        {"sun_off", 0, 0.0f, 0, 0.0f, false},          {"sun_behind_eye", 0, 0.0f, 0, 1.0f, false},
+        {"sun_aside_off", 0, 0.4f, 0, 0.0f, false},    {"sun_aside", 0, 0.4f, 0, 1.0f, false},
+        {"torch_off", 1, 0.0f, 0, 0.0f, false},        {"torch_at_eye", 1, 0.0f, 0, 1.0f, false},
+        {"torch_aside_off", 1, 0.0f, 1, 0.0f, false},  {"torch_aside", 1, 0.0f, 1, 1.0f, false},
+        {"torch_halo_white", 1, 0.0f, 2, 1.0f, false}, {"torch_halo_rainbow", 1, 0.0f, 2, 2.0f, false},
+        {"torch_halo_hex", 1, 0.0f, 2, 2.0f, true},
+    };
+    struct Result { float luma = 0, saturation = 0, variation = 0; };
+    TextureProbe* m_probe = nullptr;
+    std::shared_ptr<ve::StandardMaterial> m_material[2];
+    std::shared_ptr<ve::Texture> m_mask;
+    glm::vec3 m_center[2], m_normal[2];
+    ve::GameObject* m_torch = nullptr;
+    Result m_results[std::size(kShots)];
+    size_t m_shot = 0;
+    int m_phase = 0, m_wait = 0;
+
+    static glm::vec3 sunDirection() { return glm::normalize(glm::vec3(-0.4f, -0.8f, -0.45f)); } // (testbed main.cpp: the way the light travels)
+    glm::vec3 eye(const Shot& s) const
+    {
+        const glm::vec3 n = m_normal[s.sign], side = glm::normalize(glm::cross(n, glm::vec3(0, 1, 0)));
+        return m_center[s.sign] + kDistance * glm::normalize(n * std::cos(s.offAxis) + side * std::sin(s.offAxis));
+    }
+    /// Mean luminance, saturation and luminance variation (std / mean) in a box round the frame's middle.
+    Result measure(int half) const
+    {
+        const uint32_t w = m_probe->width(), h = m_probe->height();
+        double l = 0, l2 = 0, sat = 0;
+        int n = 0;
+        for (int y = int(h / 2) - half; y <= int(h / 2) + half; ++y)
+            for (int x = int(w / 2) - half; x <= int(w / 2) + half; ++x) {
+                const glm::vec3 c = glm::vec3(rgba16f(*m_probe, uint32_t(x), uint32_t(y)));
+                const float lum = 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b;
+                const float hi = std::max({c.r, c.g, c.b}), lo = std::min({c.r, c.g, c.b});
+                l += lum, l2 += double(lum) * lum, sat += (hi - lo) / std::max(hi, 1e-5f), ++n;
+            }
+        Result r;
+        r.luma = float(l / n);
+        r.saturation = float(sat / n);
+        r.variation = float(std::sqrt(std::max(0.0, l2 / n - (l / n) * (l / n))) / std::max(l / n, 1e-9));
+        return r;
+    }
+    /// Prism cells: pointy-top hexagons, 7 across and 8 rows down a square tile (1 % off true
+    /// hexagons). R 1 in a cell, 0 on the seams; G a random hue offset per cell.
+    static std::vector<uint8_t> hexMask()
+    {
+        const float s3 = std::sqrt(3.0f), px = 7.0f * s3, py = 12.0f; // the tile, in cell radii
+        std::vector<uint8_t> out;
+        out.reserve(size_t(kTex) * kTex * 4);
+        for (int y = 0; y < kTex; ++y)
+            for (int x = 0; x < kTex; ++x) {
+                const float X = (x + 0.5f) / kTex * px, Y = (y + 0.5f) / kTex * py;
+                float d1 = 1e9f, d2 = 1e9f;
+                int best = 0;
+                for (int j = int(Y / 1.5f) - 1; j <= int(Y / 1.5f) + 2; ++j)
+                    for (int i = int(X / s3) - 2; i <= int(X / s3) + 2; ++i) {
+                        const float cx = s3 * (float(i) + 0.5f * float(j & 1)), cy = 1.5f * float(j);
+                        float dx = std::fabs(X - cx), dy = std::fabs(Y - cy);
+                        dx = std::min(dx, px - dx), dy = std::min(dy, py - dy); // (the tile repeats)
+                        const float d = std::sqrt(dx * dx + dy * dy);
+                        const int id = ((i % 7) + 7) % 7 + 7 * (((j % 8) + 8) % 8);
+                        if (d < d1) d2 = d1, d1 = d, best = id;
+                        else if (d < d2) d2 = d;
+                    }
+                const float edge = std::clamp((d2 - d1 - 0.06f) / 0.1f, 0.0f, 1.0f); // (d2 - d1: twice the distance to the seam)
+                const uint32_t hash = uint32_t(best) * 2654435761u;
+                out.insert(out.end(), {uint8_t(edge * 255.0f), uint8_t(hash >> 24), 0, 255});
+            }
+        return out;
+    }
+
+public:
+    void setup(Context& ctx) override
+    {
+        m_probe = &colorProbe();
+        ve::Renderer& r = ve::GameObject::renderer();
+        // The sign's face: white inside a red ring, transparent-free (the plane is the disc's square).
+        std::vector<uint8_t> face;
+        for (int y = 0; y < kTex; ++y)
+            for (int x = 0; x < kTex; ++x) {
+                const float d = glm::length(glm::vec2(x + 0.5f, y + 0.5f) / float(kTex) - 0.5f) * 2.0f;
+                const bool ring = d > 0.78f && d < 0.98f;
+                face.insert(face.end(), ring ? std::initializer_list<uint8_t>{200, 20, 25, 255} : std::initializer_list<uint8_t>{235, 235, 235, 255});
+            }
+        auto faceTex = ve::Texture::create2D(r, kTex, kTex, VK_FORMAT_R8G8B8A8_SRGB, face.data(), face.size(), true, ve::SamplerType::LinearClamp, "sign face");
+        const std::vector<uint8_t> mask = hexMask();
+        m_mask = ve::Texture::create2D(r, kTex, kTex, VK_FORMAT_R8G8B8A8_UNORM, mask.data(), mask.size(), true, ve::SamplerType::LinearRepeat, "prism mask");
+        const glm::vec3 toSun = -sunDirection();
+        m_center[0] = {0.0f, 2.5f, 0.0f};
+        m_normal[0] = toSun;
+        m_center[1] = {-5.0f, 1.6f, -3.0f};
+        m_normal[1] = glm::normalize(glm::vec3(-0.4f, 0.0f, -0.45f)); // (away from the sun: its back is lit)
+        for (int i = 0; i < 2; ++i) {
+            m_material[i] = r.createStandardMaterial();
+            m_material[i]->setAlbedoTexture(faceTex).setRoughness(0.6f);
+            ve::GameObject& sign = ctx.spawn(i == 0 ? "Sign facing the sun" : "Sign facing away");
+            sign.addComponent<ve::MeshRenderer>(ve::Mesh::create(r, ve::primitives::plane(1.0f, 1.0f)), m_material[i]);
+            // (The plane's +y becomes the sign's normal, its x stays level: the sign stands upright.)
+            const glm::vec3 x = glm::normalize(glm::cross(glm::vec3(0, 1, 0), m_normal[i]));
+            sign.transform().setRotation(glm::quat_cast(glm::mat3(x, m_normal[i], glm::cross(x, m_normal[i]))));
+            sign.transform().setPosition(m_center[i]);
+        }
+        m_torch = &ctx.spawn("Torch");
+        auto& light = m_torch->addComponent<ve::PointLight>();
+        light.color = glm::vec3(1.0f);
+        light.intensity = 10.0f;
+        light.range = 12.0f;
+        m_torch->setActive(false);
+    }
+    void update(Context& ctx, float) override
+    {
+        if (m_wait > 0) {
+            --m_wait;
+            return;
+        }
+        if (m_phase == 0 && settling(ctx, 40)) return;
+        if (m_phase == 0) { // set the shot up
+            const Shot& s = kShots[m_shot];
+            const glm::vec3 e = eye(s);
+            ctx.lookAt(e, m_center[s.sign]);
+            ve::StandardMaterial& mat = *m_material[s.sign];
+            mat.setRetroReflection(s.rainbow > 0.0f ? kGain : 0.0f, kSpread, std::max(s.rainbow - 1.0f, 0.0f));
+            mat.setRetroReflectionMask(s.mask ? m_mask : nullptr, kMaskTiling);
+            m_torch->setActive(s.sign == 1);
+            const glm::vec3 side = glm::normalize(glm::cross(m_normal[1], glm::vec3(0, 1, 0)));
+            const glm::vec3 offsets[3] = {{0.0f, 0.02f, 0.0f}, side * 1.5f, glm::vec3(0, 1, 0) * (kDistance * std::tan(glm::radians(1.3f * kSpread)))};
+            m_torch->transform().setPosition(e + offsets[s.torch]);
+            // (Dimmer in the halo shots, so their screenshots show its colours instead of clipping to white.)
+            m_torch->getComponent<ve::PointLight>()->intensity = s.torch == 2 ? 0.15f : 10.0f;
+            m_wait = 10; // (the temporal filters settle)
+            m_phase = 1;
+            return;
+        }
+        if (m_phase == 1) {
+            m_probe->arm();
+            ctx.screenshot(std::string("retro_") + kShots[m_shot].name);
+            m_phase = 2;
+            return;
+        }
+        if (!m_probe->ready()) return;
+        // (Sun: only the antisolar spot, a lobe's width round the middle, retro-reflects. Torch: all of the white.)
+        m_results[m_shot] = measure(kShots[m_shot].sign == 0 ? 3 : 18);
+        m_wait = 3;
+        m_phase = 0;
+        if (++m_shot < std::size(kShots)) return;
+
+        auto at = [&](const char* name) {
+            for (size_t i = 0; i < std::size(kShots); ++i)
+                if (std::string(kShots[i].name) == name) return m_results[i];
+            return Result{};
+        };
+        auto gain = [&](const char* on, const char* off) { return at(on).luma / std::max(at(off).luma, 1e-6f); };
+        const float sunOn = gain("sun_behind_eye", "sun_off"), sunAside = gain("sun_aside", "sun_aside_off");
+        const float torchOn = gain("torch_at_eye", "torch_off"), torchAside = gain("torch_aside", "torch_aside_off");
+        ctx.check("the sun behind the eye: the sign blazes", sunOn > 5.0f, "x" + fmt(sunOn, 1) + " with retro-reflection");
+        ctx.check("22 degrees off the sun's axis: an ordinary sign", sunAside < 1.3f, "x" + fmt(sunAside, 2));
+        ctx.check("a torch at the eye: the sign blazes", torchOn > 5.0f, "x" + fmt(torchOn, 1));
+        ctx.check("the torch 1.5 m aside: an ordinary sign", torchAside < 1.3f, "x" + fmt(torchAside, 2));
+        ctx.check("the rainbow colours the halo", at("torch_halo_rainbow").saturation > at("torch_halo_white").saturation + 0.15f,
+                  "saturation " + fmt(at("torch_halo_white").saturation, 2) + " -> " + fmt(at("torch_halo_rainbow").saturation, 2));
+        ctx.check("the hex mask breaks it into cells", at("torch_halo_hex").variation > 2.0f * at("torch_halo_rainbow").variation + 0.05f,
+                  "luminance variation " + fmt(at("torch_halo_rainbow").variation, 2) + " -> " + fmt(at("torch_halo_hex").variation, 2));
+        ctx.pass();
+    }
+};
+TB_TEST(RetroReflection, "render.retro_reflection",
+        "Retro-reflective signs: blaze with the sun behind the eye or a torch at it, ordinary off-axis; rainbow halo; hexagonal prism-cell mask");
+
 /// Coverage-preserving mips: an alpha-tested image (random 2x2-texel specks,
 /// 30 % opaque, like twigs and needles) keeps 30 % of its texels above the
 /// 0.5 cutoff in every mip (CPU check), and drawn far away, a card with it

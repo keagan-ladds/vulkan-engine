@@ -11,9 +11,10 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
 ## [Unreleased]
 
 ### Breaking
-- **Texture slot 14 of the standard material layout is the parallax height
-  map**, so custom material shaders and `.material` files get slots 5-13 for
-  their own textures (was 5-14). **`GpuDecal` is 144 bytes** (adds
+- **Texture slots 13 and 14 of the standard material layout are the
+  retro-reflection mask and the parallax height map**, so custom material
+  shaders and `.material` files get slots 5-12 for their own textures (was
+  5-14). **`GpuDecal` is 144 bytes** (adds
   `parallax`); shaders that declare their own copy of the decal struct must
   add the `vec4 parallax` after the existing fields.
 - **`LodModel::cooked` is a list** (one entry per model read that has cooked
@@ -235,6 +236,17 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **Retro-reflective materials** (road signs, number plates, safety tape;
+  docs/03-conventions.md "Road signs"): `StandardMaterial::setRetroReflection(gain,
+  spreadDegrees, rainbow)` sends light straight back where it came from, so a
+  surface blazes with a torch or headlights at the eye or the sun behind the
+  viewer, and looks ordinary from anywhere else; every light counts, with its
+  shadow and fall-off. Optional colour splitting in the lobe's halo, as on
+  prismatic sheeting, and `setRetroReflectionMask` (R strength, G a hue offset
+  per cell) for the hexagonal prism-cell pattern. `.material` fields
+  `retroReflection`, `retroSpread`, `retroRainbow`, `retroMask`,
+  `retroMaskTiling`. A few instructions per light inside the existing light
+  loop, nothing for other materials. Testbed test `render.retro_reflection`.
 - **Parallax occlusion mapping for standard materials and decals**
   (docs/03-conventions.md "Fake depth"): a height map (R: 1 = the surface,
   0 = `depth` below) and a depth in metres make flat surfaces look carved in,

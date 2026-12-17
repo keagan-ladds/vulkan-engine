@@ -16,6 +16,8 @@
 //     "translucency": 0.4, "translucencyColor": [1, 1, 0.8],  // leaves: sunlight through the back
 //     "translucencyTexture": "textures/leaf_translucency.png"  // R = where it gets through (optional)
 //   }
+// A road sign: "retroReflection": 300, "retroSpread": 1, "retroRainbow": 0.6,
+//   "retroMask": "textures/prism_hex_mask.png", "retroMaskTiling": 80
 //
 // How models pick them up (AssetManager::loadModel): a glTF material uses a
 // material file instead of its own textures and values when
@@ -96,6 +98,11 @@ struct MaterialAsset {
     std::string height;            ///< Parallax height map (R: 1 = the surface, 0 = parallaxDepth below); linear: name it *_height.
     float parallaxDepth = 0.0f;    ///< Parallax occlusion depth in metres (0 = off; StandardMaterial::setParallax).
     float parallaxShadow = 1.0f;   ///< 0..1: how much the parallax relief shades itself from the sun.
+    float retroReflection = 0.0f;  ///< Retro-reflection gain, x a white matte surface (0 = off; StandardMaterial::setRetroReflection).
+    float retroSpread = 1.0f;      ///< Retro-reflection lobe width in degrees (light-to-eye angle where it is down to 1/e).
+    float retroRainbow = 0.0f;     ///< 0..1: colour splitting in the retro-reflection's halo.
+    std::string retroMask;         ///< Retro-reflection mask (R strength, G hue offset per cell); linear: name it *_mask.
+    float retroMaskTiling = 1.0f;  ///< How many times retroMask repeats across the UV 0..1.
 
     Json textures = Json::array(); ///< extra slots for custom shaders: [{"slot", "path", "srgb"}]
     Json params = Json::array();   ///< extra slots for custom shaders: [{"slot", "value": [x, y, z, w]}]

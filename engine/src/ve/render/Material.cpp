@@ -255,6 +255,25 @@ StandardMaterial& StandardMaterial::setParallax(float depth, float selfShadow)
     return *this;
 }
 
+StandardMaterial& StandardMaterial::setRetroReflection(float gain, float spreadDegrees, float rainbow)
+{
+    glm::vec4 v = vector(kRetroParam);
+    v.x = std::max(gain, 0.0f);
+    v.y = std::clamp(spreadDegrees, 0.05f, 45.0f);
+    v.z = glm::clamp(rainbow, 0.0f, 1.0f);
+    setVector(kRetroParam, v);
+    return *this;
+}
+
+StandardMaterial& StandardMaterial::setRetroReflectionMask(std::shared_ptr<Texture> t, float tiling)
+{
+    glm::vec4 v = vector(kRetroParam);
+    v.w = std::max(tiling, 1e-3f);
+    setVector(kRetroParam, v);
+    setTexture(kRetroMaskTexture, std::move(t));
+    return *this;
+}
+
 StandardMaterial& StandardMaterial::setVertexOcclusion(float amount)
 {
     glm::vec4 v = vector(kGlassParam);

@@ -283,7 +283,7 @@ editor (Assets > Materials) or in a text editor; Save writes the file.
 
 Custom shaders keep StandardMaterial's layout and add inputs:
 `"fragmentShader": "mygame_painted.frag"`,
-`"textures": [{"slot": 5, "path": "textures/grunge.png"}]` (slots 5-13; 14 is the parallax height map),
+`"textures": [{"slot": 5, "path": "textures/grunge.png"}]` (slots 5-12; 13 is the retro-reflection mask, 14 the parallax height map),
 `"params": [{"slot": 4, "value": [0.5, 1, 0, 0]}]` (slots 4-10; see `MaterialAsset.hpp`).
 Enum fields take their names or numbers: `"mode": "Cutout"` or `"mode": 1`.
 
@@ -476,6 +476,40 @@ p.roughnessOpacity = 1; p.normalOpacity = 1;
   `render.road_decals` is the pattern:
   `VE_HEADLESS=1 ./testbed --test render.road_decals --shots shots` (in
   `build/testbed`).
+
+### Road signs: retro-reflection
+
+Retro-reflective sheeting sends light straight back towards where it came
+from. A sign blazes in a torch's or headlights' beam seen from beside the
+lamp, and with the sun behind the viewer; from anywhere else it is an
+ordinary sign. Every light counts, its shadow and fall-off included, and the
+light comes back in the albedo's colour:
+
+```cpp
+mat->setRetroReflection(300.0f /* gain: x a white matte surface */,
+                        1.0f   /* lobe width, degrees */,
+                        0.6f   /* rainbow in the halo, 0..1 */);
+mat->setRetroReflectionMask(assets.loadTexture("textures/prism_hex_mask.png"), 80.0f /* repeats */);
+// .material: "retroReflection": 300, "retroSpread": 1, "retroRainbow": 0.6,
+//            "retroMask": "textures/prism_hex_mask.png", "retroMaskTiling": 80
+```
+
+- **Gain**: 50-150 for engineering-grade sheeting, 300-1000 for prismatic.
+  Lower it for a stylised look; it is HDR, so bloom picks it up.
+- **Lobe width**: the angle between the lamp and the eye, seen from the sign,
+  where the response is down to 1/e. At 1 degree, a torch held at the eye
+  lights a sign 4 m away fully, and headlights 1 m from the driver's eye light
+  it from about 60 m. With the sun behind you, a near sign shows a bright spot
+  where your head's shadow would fall; a far one glows whole.
+- **Rainbow**: prismatic sheeting splits colour at the lobe's edge; the core
+  stays white. The hue turns with the angles and with the mask's G.
+- **Mask**: R = strength (prism cells 1, the seams between them 0), G = a hue
+  offset per cell. It repeats `tiling` times across the UV 0..1. Real cells
+  are millimetres across, so the pattern shows only close up, as on a real
+  sign. Name it `*_mask` so it loads as data. The testbed test
+  `render.retro_reflection` builds a hexagonal one in code (`hexMask()`).
+- Cost: a few instructions per light, inside the light loop that already runs.
+  Other materials pay nothing.
 
 ### Add a full-screen post-process effect
 

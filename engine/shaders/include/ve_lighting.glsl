@@ -652,6 +652,44 @@ uint veLightAt(VeLightList list, uint k)
 // `ambient` returns the part of the result that is fill light (veAmbient: the
 // sky, the ground's bounce, probes); the rest comes straight from the lights
 // or is the surface's own glow.
+// ---- Retro-reflection (road signs, number plates, safety tape) --------------
+//
+// Retro-reflective sheeting sends light straight back towards where it came
+// from: bright when the light is next to the eye (a torch, headlights, the sun
+// behind you), ordinary from anywhere else. The lobe is a Gaussian in the
+// observation angle (between the light and the eye, seen from the surface)
+// whose width is veRetroSpread; its peak is veRetroGain times what a white
+// matte surface would send, times the albedo. Microprismatic sheeting splits
+// colour in the lobe's halo: veRetroRainbow mixes a hue that turns with the
+// observation and entrance angles (plus veRetroPhase, per pixel, so a mask
+// can give each prism cell its own) into it, the core staying white.
+//
+// Cheap: it rides in veEvaluateLighting's light loops (each light's shadow,
+// fall-off and cone reused) and costs nothing while veRetroGain is 0. Set the
+// globals before veEvaluateLighting (standard.frag:
+// StandardMaterial::setRetroReflection).
+float veRetroGain = 0.0;     // peak, x a white matte surface (0 = off)
+float veRetroSpread = 0.0;   // 1 - cos(the lobe's width): the angle where it is down to 1/e
+float veRetroRainbow = 0.0;  // 0..1: how much of the halo's colour is split
+float veRetroPhase = 0.0;    // hue offset (turns): the mask's per-cell variation
+
+// The light retro-reflected towards V from a light arriving from l (ndl =
+// dot(N, l) > 0) with `radiance` (shadowed and attenuated).
+vec3 veRetroReflection(VeSurface s, vec3 V, vec3 l, float ndl, vec3 radiance)
+{
+    float x = (1.0 - dot(V, l)) / max(veRetroSpread, 1e-6); // (observation angle / width)^2
+    if (x > 7.0) return vec3(0.0);                           // (exp(-7): under a thousandth)
+    vec3 tint = vec3(1.0);
+    if (veRetroRainbow > 0.0) {
+        float a = sqrt(x);
+        float hue = veRetroPhase + 0.3 * a + 0.4 * (1.0 - ndl);
+        vec3 spectrum = 1.0 + cos(6.2831853 * (hue + vec3(0.0, 0.6667, 0.3333))); // (its channels sum to 3)
+        tint = mix(vec3(1.0), spectrum, veRetroRainbow * smoothstep(0.2, 1.2, a));
+    }
+    // (Sheeting returns less at grazing entrance: ndl once more.)
+    return s.albedo * radiance * tint * (ndl * ndl * veRetroGain * exp(-x) / VE_PI);
+}
+
 vec3 veEvaluateLighting(VeSurface s, out float sun0Shadow, out vec3 ambient)
 {
     vec3 V = normalize(frame.cameraPosition.xyz - s.position);
@@ -667,7 +705,9 @@ vec3 veEvaluateLighting(VeSurface s, out float sun0Shadow, out vec3 ambient)
         float shadow = veDirectionalShadow(i, s.position, s.normal, viewDepth);
         if (i == 0u) shadow *= veSun0SelfShadow;
         if (i == 0u) sun0Shadow = shadow;
-        color += veBRDF(s, V, l, L.color.rgb * (shadow * veMicroShadow(s.microShadow, ndl)));
+        vec3 radiance = L.color.rgb * (shadow * veMicroShadow(s.microShadow, ndl));
+        color += veBRDF(s, V, l, radiance);
+        if (veRetroGain > 0.0) color += veRetroReflection(s, V, l, ndl, radiance);
     }
     // Point lights: only those listed in this point's cluster (all of them
     // if the clusters overflowed or the point is off screen).
@@ -684,7 +724,9 @@ vec3 veEvaluateLighting(VeSurface s, out float sun0Shadow, out vec3 ambient)
         vec3 cone = veSpotColor(L, l);
         if (all(lessThanEqual(cone, vec3(0.0)))) continue;
         float shadow = vePointShadow(i, s.position, s.normal) * veMicroShadow(s.microShadow, ndl);
-        color += veBRDF(s, V, l, L.color.rgb * cone * (vePointAttenuation(dist, L.positionRange.w) * shadow));
+        vec3 radiance = L.color.rgb * cone * (vePointAttenuation(dist, L.positionRange.w) * shadow);
+        color += veBRDF(s, V, l, radiance);
+        if (veRetroGain > 0.0) color += veRetroReflection(s, V, l, ndl, radiance);
     }
     ambient = veAmbient(s, V);
     color += ambient + s.emissive;

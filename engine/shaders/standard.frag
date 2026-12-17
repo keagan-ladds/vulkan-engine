@@ -132,6 +132,18 @@ void main()
 #else
     vec3 transmittance = vec3(0.0);
 #endif
+    // Retro-reflection (params[13]: x gain, y lobe width in degrees, z rainbow, w mask tiling;
+    // textures[13]: R strength, G hue offset per prism cell).
+    if (m.params[13].x > 0.0) {
+        veRetroGain = m.params[13].x;
+        veRetroSpread = 1.0 - cos(radians(max(m.params[13].y, 0.05)));
+        veRetroRainbow = m.params[13].z;
+        if (m.textures[13] != VE_INVALID) {
+            vec2 mask = veSample(m.textures[13], uv * (m.params[13].w > 0.0 ? m.params[13].w : 1.0)).rg;
+            veRetroGain *= mask.r;
+            veRetroPhase = mask.g;
+        }
+    }
     vec3 color = veEvaluateLighting(s);
     if (transmittance != vec3(0.0)) color += veTranslucentLighting(s, transmittance) * veDiffuseWeight;
     // (The sun's glint in clear glass, divided by a small alpha, would leave the 16-bit float range.)

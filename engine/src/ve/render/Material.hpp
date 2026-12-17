@@ -225,10 +225,13 @@ private:
 ///               y: vertex occlusion (0..1: the vertex colours' alpha dims the fill
 ///               light: setVertexOcclusion);
 ///               z: parallax depth in metres (0 = off), w: parallax self-shadow 0..1 (setParallax)
-///               params 13-15: kept for the standard material, 0
+///   params[13] = retro-reflection: x gain (0 = off), y lobe width in degrees, z rainbow 0..1,
+///               w mask tiling (setRetroReflection, setRetroReflectionMask)
+///               params 14-15: kept for the standard material, 0
 ///   textures  = 0 albedo, 1 normal, 2 metallic-roughness (glTF: G=rough, B=metal),
-///               3 emissive, 4 occlusion (R), 14 height (R: setParallax), 15 translucency map (R)
-/// Custom shaders may use params 4-9 and textures 5-13 for their own inputs
+///               3 emissive, 4 occlusion (R), 13 retro-reflection mask (R strength, G hue offset),
+///               14 height (R: setParallax), 15 translucency map (R)
+/// Custom shaders may use params 4-9 and textures 5-12 for their own inputs
 /// (params[10] too if their vertex shader isn't standard.vert / shadow.vert).
 class StandardMaterial : public Material {
 public:
@@ -334,6 +337,36 @@ public:
     /// The parallax height map (R, linear: 1 = the surface, 0 = setParallax's depth below), slot 14.
     /// Name it *_height / *_disp or add a .texture file, so it loads as data (not sRGB).
     StandardMaterial& setHeightTexture(std::shared_ptr<Texture> t) { setTexture(kHeightTexture, std::move(t)); return *this; }
+    static constexpr uint32_t kRetroParam = 13;          ///< params slot of the retro-reflection (setRetroReflection)
+    static constexpr uint32_t kRetroMaskTexture = 13;    ///< texture slot of the retro-reflection mask (setRetroReflectionMask)
+
+    /// Retro-reflection, as on road signs, number plates and safety tape: light
+    /// sent straight back towards where it came from, so the surface blazes when
+    /// a light is next to the eye (a torch, headlights, the sun behind the
+    /// viewer) and looks ordinary from anywhere else. Every light counts, its
+    /// shadow and fall-off included; the returned light takes the albedo's
+    /// colour. Cheap: a few instructions per light, none while the gain is 0.
+    /// standard.frag only (not standard_painted.frag).
+    /// @param gain the peak, as a multiple of what a white matte surface sends
+    ///        back (0 = off). Sheeting: 50-150 engineering grade, 300-1000
+    ///        prismatic; lower it for a stylised look.
+    /// @param spreadDegrees the lobe's width: the angle between the light and
+    ///        the eye (seen from the surface) at which it is down to 1/e.
+    ///        0.5-2 for sheeting (a torch held at the eye catches it a few
+    ///        metres away), wider for worn or cheap tape.
+    /// @param rainbow 0..1: colour splitting in the lobe's halo, as prismatic
+    ///        sheeting shows it (the core stays white); its hue turns with the
+    ///        angles and with the mask's G per cell.
+    StandardMaterial& setRetroReflection(float gain, float spreadDegrees = 1.0f, float rainbow = 0.0f);
+    /// The retro-reflection gain (params[13].x; 0 = off).
+    float retroReflection() const { return vector(kRetroParam).x; }
+    /// Masks the retro-reflection (slot 13; linear: name it *_mask or add a
+    /// .texture file): R = strength 0..1 (prism cells 1, the seams between them
+    /// 0: the hexagon pattern of prismatic sheeting), G = a hue offset per cell
+    /// for the rainbow (turns). Null = all of it, one hue.
+    /// @param tiling how many times it repeats across the material's UV 0..1
+    ///        (after setUvScale): cells are millimetres on a sign a metre wide.
+    StandardMaterial& setRetroReflectionMask(std::shared_ptr<Texture> t, float tiling = 1.0f);
     static constexpr uint32_t kWindParam = 10; ///< params slot of the wind sway (see setWind)
 
     /// Sways the mesh in the wind (frame.globalParams[windSlot]: xy direction,
