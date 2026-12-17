@@ -620,7 +620,7 @@ class Parallax : public Test {
 };
 TB_TEST(Parallax, "render.parallax", "Parallax occlusion: a material's and a decal's height maps sink a hole's floor, hide it behind the rim and shade it");
 
-/// The militia outpost's road decals (sandbox/assets/textures/decals/{pothole,crack}_*, made by
+/// The militia outpost's road decals (sandbox/assets/textures/decals/{pothole,road_crack}_*, made by
 /// tools/blender/militia/game_decals.py) on a patch of the road's dust, tinted and tiled as the
 /// outpost's terrain layer has it: a look-dev loop for decal textures in seconds instead of a
 /// full outpost render. Each decal alone, screenshotted from three heights (`--shots`); checks
@@ -640,7 +640,7 @@ class RoadDecals : public Test {
         float minShare;       ///< the least share of the frame the decal must change
     };
     static constexpr Kind kKinds[] = {{"pothole", {1.5f, 1.1f}, 0.14f, 20.0f, 1.0f / 50.0f},
-                                      {"crack", {1.6f, 1.6f}, 0.04f, -15.0f, 1.0f / 400.0f}};
+                                      {"road_crack", {1.6f, 1.6f}, 0.04f, -15.0f, 1.0f / 400.0f}};
     TextureProbe* m_probe = nullptr;
     ve::Decal m_decal;
     ve::DecalSystem::Handle m_handle = ve::DecalSystem::kNone;
@@ -777,7 +777,7 @@ public:
     }
 };
 TB_TEST(RoadDecals, "render.road_decals",
-        "The outpost's road decals (pothole, crack) on the road's dust from three heights: darker than the road, in its hue (look-dev loop for decal textures)");
+        "The outpost's road decals (pothole, road crack) on the road's dust from three heights: darker than the road, in its hue (look-dev loop for decal textures)");
 
 /// Coverage-preserving mips: an alpha-tested image (random 2x2-texel specks,
 /// 30 % opaque, like twigs and needles) keeps 30 % of its texels above the

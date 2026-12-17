@@ -175,7 +175,7 @@ rerun `game_decals.py` and look at them in the testbed, in seconds:
 `build/testbed`) puts each decal on a patch of the same dust and saves three
 views of it.
 
-`game_decals.py` also makes a crack (`textures/decals/crack_*`, for a 1.6 m
+`game_decals.py` also makes a crack (`textures/decals/road_crack_*`, for a 1.6 m
 square decal 4 cm deep): a fissure wandering across the road with branches
 and hairline twigs, narrowing and getting shallower to their tips, its
 edges crumbled and chipped. It isn't placed in the scene yet.

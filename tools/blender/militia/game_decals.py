@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Damage decals for the outpost's dirt road: a pothole with a puddle in it, and a crack.
 
-Writes sandbox/assets/textures/decals/{pothole,crack}_{albedo,height,mask}.png, texture sets for a
+Writes sandbox/assets/textures/decals/{pothole,road_crack}_{albedo,height,mask}.png, texture sets for a
 ve::DecalProjector with parallax occlusion (Decal::parallaxDepth): nothing about water is in the
 engine, the puddle is all in the maps:
 
@@ -225,7 +225,7 @@ def main(argv=None):
     args = ap.parse_args(argv)
     os.makedirs(args.out, exist_ok=True)
     to8 = lambda a: (np.clip(a, 0, 1) * 255 + 0.5).astype(np.uint8)
-    for name, build in (("pothole", build_pothole), ("crack", build_crack)):
+    for name, build in (("pothole", build_pothole), ("road_crack", build_crack)):
         height, albedo, alpha, roughness = build(args.size, args.seed)
         h = to8(height)
         Image.fromarray(np.dstack([h, h, h]), "RGB").save(os.path.join(args.out, name + "_height.png"))
