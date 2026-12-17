@@ -623,13 +623,16 @@ TB_TEST(Parallax, "render.parallax", "Parallax occlusion: a material's and a dec
 /// The militia outpost's road decals (sandbox/assets/textures/decals/{pothole,road_crack}_*, made by
 /// tools/blender/militia/game_decals.py) on a patch of the road's dust, tinted and tiled as the
 /// outpost's terrain layer has it: a look-dev loop for decal textures in seconds instead of a
-/// full outpost render. Each decal alone, screenshotted from three heights (`--shots`); checks
-/// that each reads as the road's own soil sunk in shade, not a grey patch: the pixels the decal
-/// changes are darker than the road and keep its hue.
+/// full outpost render. First the road alone, flat and then with parallax occlusion from the
+/// dust's own height map (the terrain layer's 3 cm): it must change the image, keep its
+/// brightness and shade some of it. Then, on that parallax road, each decal alone, screenshotted
+/// from three heights (`--shots`); checks that each reads as the road's own soil sunk in shade,
+/// not a grey patch: the pixels the decal changes are darker than the road and keep its hue.
 class RoadDecals : public Test {
     static constexpr float kPatch = 6.0f;                 // m of road
     static constexpr float kDustTile = 2.53f;             // m the dust texture repeats over (outpost terrain layer)
     static constexpr glm::vec3 kDustTint{1.46f, 1.02f, 0.49f};
+    static constexpr float kRoadDepth = 0.03f;            // m (the terrain layer's heightScale)
     struct View { const char* name; glm::vec3 eye; };
     static constexpr View kViews[] = // (looking at the decal from 1.7, 1.35 and 1.5 m)
         {{"oblique", {0.0f, 1.0f, 1.4f}}, {"low", {-0.3f, 0.35f, 1.3f}}, {"above", {0.0f, 1.5f, 0.25f}}};
@@ -642,11 +645,14 @@ class RoadDecals : public Test {
     static constexpr Kind kKinds[] = {{"pothole", {1.5f, 1.1f}, 0.14f, 20.0f, 1.0f / 50.0f},
                                       {"road_crack", {1.6f, 1.6f}, 0.04f, -15.0f, 1.0f / 400.0f}};
     TextureProbe* m_probe = nullptr;
+    std::shared_ptr<ve::StandardMaterial> m_road;
     ve::Decal m_decal;
     ve::DecalSystem::Handle m_handle = ve::DecalSystem::kNone;
     std::vector<glm::vec3> m_with; ///< the oblique view with the decal, per pixel
-    int m_phase = 0, m_wait = 0;
+    int m_phase = 10, m_wait = 0; // (10..: the road alone; 0..5: the decals)
     size_t m_kind = 0, m_view = 0;
+
+    static float luma(const glm::vec3& c) { return 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b; }
 
     std::vector<glm::vec3> read() const
     {
@@ -682,20 +688,21 @@ public:
         if (std::find(paths.begin(), paths.end(), sandbox) == paths.end()) assets.addSearchPath(sandbox);
         m_probe = &colorProbe();
         ve::Renderer& r = ve::GameObject::renderer();
-        auto road = r.createStandardMaterial();
-        road->setAlbedoTexture(assets.loadTexture("textures/homestead/yard_dust_albedo.jpg"))
+        m_road = r.createStandardMaterial();
+        m_road->setAlbedoTexture(assets.loadTexture("textures/homestead/yard_dust_albedo.jpg"))
             .setNormalTexture(assets.loadTexture("textures/homestead/yard_dust_normal.jpg"))
+            .setHeightTexture(assets.loadTexture("textures/homestead/yard_dust_height.jpg"))
             .setBaseColor(glm::vec4(kDustTint, 1.0f))
             .setUvScale(glm::vec2(kPatch / kDustTile))
             .setRoughness(0.95f);
+        m_road->setParallax(0.0f);
         ve::GameObject& patch = ctx.spawn("Road");
-        patch.addComponent<ve::MeshRenderer>(ve::Mesh::create(r, ve::primitives::plane(kPatch, kPatch)), road);
+        patch.addComponent<ve::MeshRenderer>(ve::Mesh::create(r, ve::primitives::plane(kPatch, kPatch)), m_road);
         patch.transform().setPosition({0.0f, 0.02f, 0.0f});
         m_decal.parallaxShadow = 1.0f;
         m_decal.roughness = 0.95f;
         m_decal.roughnessOpacity = 1.0f;
         m_decal.normalOpacity = 1.0f;
-        show(true);
         ctx.lookAt(kViews[0].eye, glm::vec3(0.0f));
     }
     ~RoadDecals() override
@@ -746,7 +753,6 @@ public:
             const std::vector<glm::vec3> without = read();
             glm::dvec3 hole(0.0), road(0.0);
             size_t holeN = 0, roadN = 0;
-            auto luma = [](const glm::vec3& c) { return 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b; };
             for (size_t i = 0; i < without.size() && i < m_with.size(); ++i) {
                 if (std::abs(luma(m_with[i]) - luma(without[i])) > 0.15f * luma(without[i]) + 1e-4f) hole += glm::dvec3(m_with[i]), ++holeN;
                 else road += glm::dvec3(without[i]), ++roadN;
@@ -767,6 +773,52 @@ public:
             m_phase = 0;
             return;
         }
+        case 10: // the road alone, flat
+            if (settling(ctx, 40)) return;
+            m_probe->arm();
+            ctx.screenshot("road_flat");
+            ++m_phase;
+            return;
+        case 11:
+            if (!m_probe->ready()) return;
+            m_with = read();
+            m_wait = 3; // (the screenshot is taken a frame or two later)
+            ++m_phase;
+            return;
+        case 12: // and with parallax occlusion
+            m_road->setParallax(kRoadDepth, 1.0f);
+            m_wait = 8;
+            ++m_phase;
+            return;
+        case 13:
+            m_probe->arm();
+            ctx.screenshot("road_parallax");
+            ++m_phase;
+            return;
+        case 14: {
+            if (!m_probe->ready()) return;
+            const std::vector<glm::vec3> deep = read();
+            size_t changed = 0, darker = 0;
+            double flatSum = 0.0, deepSum = 0.0;
+            for (size_t i = 0; i < deep.size() && i < m_with.size(); ++i) {
+                const float a = luma(m_with[i]), b = luma(deep[i]);
+                flatSum += a, deepSum += b;
+                changed += std::abs(b - a) > 0.05f * a + 1e-4f;
+                darker += b < 0.85f * a;
+            }
+            const size_t n = std::max<size_t>(deep.size(), 1);
+            const float ratio = float(deepSum / std::max(flatSum, 1e-6));
+            ctx.check("road parallax changes the road", changed > n / 10, std::to_string(changed) + " of " + std::to_string(n) + " pixels changed");
+            ctx.check("road parallax keeps its brightness", ratio > 0.8f && ratio < 1.1f, "mean luminance x" + fmt(ratio));
+            ctx.check("road parallax shades its hollows", darker > n / 100, std::to_string(darker) + " pixels 15 % darker");
+            m_wait = 3;
+            ++m_phase;
+            return;
+        }
+        case 15: // the decals, on the parallax road
+            show(true);
+            m_phase = 0;
+            return;
         case 5: // the next kind
             ++m_kind;
             m_view = 0;
@@ -777,7 +829,7 @@ public:
     }
 };
 TB_TEST(RoadDecals, "render.road_decals",
-        "The outpost's road decals (pothole, road crack) on the road's dust from three heights: darker than the road, in its hue (look-dev loop for decal textures)");
+        "The outpost's road with parallax occlusion, then its decals (pothole, road crack) on it from three heights: darker than the road, in its hue (look-dev loop for decal textures)");
 
 /// Coverage-preserving mips: an alpha-tested image (random 2x2-texel specks,
 /// 30 % opaque, like twigs and needles) keeps 30 % of its texels above the

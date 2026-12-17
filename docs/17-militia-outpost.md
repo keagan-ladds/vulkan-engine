@@ -172,8 +172,11 @@ and browner inside, with the hollow's occlusion painted into the albedo
 (fake depth can't keep sky light out of the hole). To change the textures,
 rerun `game_decals.py` and look at them in the testbed, in seconds:
 `VE_HEADLESS=1 ./testbed --test render.road_decals --shots shots` (in
-`build/testbed`) puts each decal on a patch of the same dust and saves three
-views of it.
+`build/testbed`) renders a patch of the same dust, flat and then with
+parallax occlusion from the dust's own height map (3 cm, the terrain layer's
+height scale), and puts each decal on it, saving three views of each. On
+this fine-grained dust, 3 cm of parallax reads as crisper, shaded grit
+rather than visible relief.
 
 `game_decals.py` also makes a crack (`textures/decals/road_crack_*`, for a 1.6 m
 square decal 4 cm deep): a fissure wandering across the road with branches

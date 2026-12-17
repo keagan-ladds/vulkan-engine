@@ -251,9 +251,12 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   `tools/blender/militia/game_decals.py` (height, albedo, mask, coloured
   from the road's own dust) and placed by `game_outpost.py`, and a crack
   decal from the same script (a branching fissure, 4 cm deep, shallower at
-  its hairline tips). Testbed test `render.road_decals` shows each decal on a
-  patch of that dust from three heights in seconds (`--shots`), and checks
-  it is darker than the road and in its hue: the look-dev loop for decal
+  its hairline tips). Testbed test `render.road_decals` first renders a
+  patch of that dust flat and with parallax occlusion from its own height
+  map (3 cm, as the terrain layer has it: it must change the image, keep its
+  brightness and shade some of it), then shows each decal on it from three
+  heights in seconds (`--shots`), and checks it is darker than the road and
+  in its hue: the look-dev loop for decal
   textures, which `tools/test.py` runs when the decal textures or their
   generator change.
 - **Test tiers: `tools/test.py`** (docs/04-agent-handoff.md "Testing"):
