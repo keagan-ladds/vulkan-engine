@@ -241,12 +241,14 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   spreadDegrees, rainbow)` sends light straight back where it came from, so a
   surface blazes with a torch or headlights at the eye or the sun behind the
   viewer, and looks ordinary from anywhere else; every light counts, with its
-  shadow and fall-off. Optional colour splitting in the lobe's halo, as on
+  shadow and fall-off, a spot's cone and its cookie. Optional colour splitting in the lobe's halo, as on
   prismatic sheeting, and `setRetroReflectionMask` (R strength, G a hue offset
   per cell) for the hexagonal prism-cell pattern. `.material` fields
   `retroReflection`, `retroSpread`, `retroRainbow`, `retroMask`,
   `retroMaskTiling`. A few instructions per light inside the existing light
-  loop, nothing for other materials. Testbed test `render.retro_reflection`.
+  loop, nothing for other materials. Testbed test `render.retro_reflection`
+  (sun, a torch at the eye and aside, a torch with a cookie, the rainbow and
+  a hexagonal mask).
 - **Parallax occlusion mapping for standard materials and decals**
   (docs/03-conventions.md "Fake depth"): a height map (R: 1 = the surface,
   0 = `depth` below) and a depth in metres make flat surfaces look carved in,

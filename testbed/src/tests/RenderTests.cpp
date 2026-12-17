@@ -865,8 +865,11 @@ TB_TEST(RoadDecals, "render.road_decals",
 /// red ring). One faces the sun: from the sun's own direction (the sun behind the eye) it must be
 /// far brighter with retro-reflection than without, from 22 degrees off that axis about the same.
 /// The other faces away from the sun, lit by a point light (a torch): held at the eye it must
-/// blaze, held 1.5 m aside not. Then the colour splitting: the torch a lobe's width off the eye,
-/// the rainbow on, must colour the sign; and a hexagonal prism-cell mask must break it into cells.
+/// blaze, held 1.5 m aside not. A spot-light torch with a cookie (a dark disc in the middle, as
+/// from a bulb) must leave the sign's middle dark and light the rest: the cookie masks the
+/// retro-reflection as it masks the light. Then the colour splitting: the torch a lobe's width off
+/// the eye, the rainbow on, must colour the sign; and a hexagonal prism-cell mask must break it
+/// into cells.
 class RetroReflection : public Test {
     static constexpr float kGain = 300.0f, kSpread = 1.0f, kDistance = 4.0f;
     static constexpr float kMaskTiling = 3.0f; // (real cells are millimetres; these are big enough to see at 4 m)
@@ -875,7 +878,7 @@ class RetroReflection : public Test {
         const char* name;
         int sign;        ///< 0 faces the sun, 1 faces away (the torch)
         float offAxis;   ///< sign 0: how far the eye is off the sun's axis (radians)
-        int torch;       ///< sign 1: 0 at the eye, 1 1.5 m aside, 2 a lobe's width off the eye
+        int torch;       ///< sign 1: 0 at the eye, 1 1.5 m aside, 2 a lobe's width off the eye, 3 a spot light with a cookie at the eye
         float rainbow;   ///< 0 = no retro-reflection at all, otherwise its rainbow + 1
         bool mask;
     };
@@ -885,15 +888,20 @@ class RetroReflection : public Test {
         {"sun_aside_off", 0, 0.4f, 0, 0.0f, false},    {"sun_aside", 0, 0.4f, 0, 1.0f, false},
         {"torch_off", 1, 0.0f, 0, 0.0f, false},        {"torch_at_eye", 1, 0.0f, 0, 1.0f, false},
         {"torch_aside_off", 1, 0.0f, 1, 0.0f, false},  {"torch_aside", 1, 0.0f, 1, 1.0f, false},
+        {"cookie_torch_off", 1, 0.0f, 3, 0.0f, false}, {"cookie_torch", 1, 0.0f, 3, 1.0f, false},
         {"torch_halo_white", 1, 0.0f, 2, 1.0f, false}, {"torch_halo_rainbow", 1, 0.0f, 2, 2.0f, false},
         {"torch_halo_hex", 1, 0.0f, 2, 2.0f, true},
     };
-    struct Result { float luma = 0, saturation = 0, variation = 0; };
+    struct Result {
+        float luma = 0, saturation = 0, variation = 0;
+        float side = 0; ///< mean luminance in two small boxes 0.3 m left and right of the middle (the cookie's lit ring)
+    };
     TextureProbe* m_probe = nullptr;
     std::shared_ptr<ve::StandardMaterial> m_material[2];
     std::shared_ptr<ve::Texture> m_mask;
     glm::vec3 m_center[2], m_normal[2];
     ve::GameObject* m_torch = nullptr;
+    ve::GameObject* m_spot = nullptr; ///< the torch as a spot light with a cookie
     Result m_results[std::size(kShots)];
     size_t m_shot = 0;
     int m_phase = 0, m_wait = 0;
@@ -905,13 +913,13 @@ class RetroReflection : public Test {
         return m_center[s.sign] + kDistance * glm::normalize(n * std::cos(s.offAxis) + side * std::sin(s.offAxis));
     }
     /// Mean luminance, saturation and luminance variation (std / mean) in a box round the frame's middle.
-    Result measure(int half) const
+    Result measure(int half, int dx = 0) const
     {
         const uint32_t w = m_probe->width(), h = m_probe->height();
         double l = 0, l2 = 0, sat = 0;
         int n = 0;
         for (int y = int(h / 2) - half; y <= int(h / 2) + half; ++y)
-            for (int x = int(w / 2) - half; x <= int(w / 2) + half; ++x) {
+            for (int x = int(w / 2) + dx - half; x <= int(w / 2) + dx + half; ++x) {
                 const glm::vec3 c = glm::vec3(rgba16f(*m_probe, uint32_t(x), uint32_t(y)));
                 const float lum = 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b;
                 const float hi = std::max({c.r, c.g, c.b}), lo = std::min({c.r, c.g, c.b});
@@ -989,6 +997,24 @@ public:
         light.intensity = 10.0f;
         light.range = 12.0f;
         m_torch->setActive(false);
+        // The cookie: dark in a disc 0.3 of the beam's radius across the middle, white round it.
+        constexpr int kCookie = 128;
+        std::vector<uint8_t> cookie;
+        for (int y = 0; y < kCookie; ++y)
+            for (int x = 0; x < kCookie; ++x) {
+                const float d = glm::length(glm::vec2(x + 0.5f, y + 0.5f) / float(kCookie) - 0.5f) * 2.0f;
+                const uint8_t v = uint8_t(255.0f * std::clamp((d - 0.27f) / 0.06f, 0.0f, 1.0f));
+                cookie.insert(cookie.end(), {v, v, v, 255});
+            }
+        m_spot = &ctx.spawn("Cookie torch");
+        auto& spot = m_spot->addComponent<ve::SpotLight>();
+        spot.color = glm::vec3(1.0f);
+        spot.range = 12.0f;
+        spot.innerAngle = 9.5f;
+        spot.outerAngle = 10.0f; // (the cookie's edge 0.7 m out at 4 m: the sign is inside it)
+        spot.cookieTexture = ve::Texture::create2D(r, kCookie, kCookie, VK_FORMAT_R8G8B8A8_UNORM, cookie.data(), cookie.size(), true,
+                                                   ve::SamplerType::LinearClamp, "cookie");
+        m_spot->setActive(false);
     }
     void update(Context& ctx, float) override
     {
@@ -1004,12 +1030,19 @@ public:
             ve::StandardMaterial& mat = *m_material[s.sign];
             mat.setRetroReflection(s.rainbow > 0.0f ? kGain : 0.0f, kSpread, std::max(s.rainbow - 1.0f, 0.0f));
             mat.setRetroReflectionMask(s.mask ? m_mask : nullptr, kMaskTiling);
-            m_torch->setActive(s.sign == 1);
+            m_torch->setActive(s.sign == 1 && s.torch != 3);
+            m_spot->setActive(s.torch == 3);
             const glm::vec3 side = glm::normalize(glm::cross(m_normal[1], glm::vec3(0, 1, 0)));
             const glm::vec3 offsets[3] = {{0.0f, 0.02f, 0.0f}, side * 1.5f, glm::vec3(0, 1, 0) * (kDistance * std::tan(glm::radians(1.3f * kSpread)))};
             m_torch->transform().setPosition(e + offsets[s.torch]);
             // (Dimmer in the halo shots, so their screenshots show its colours instead of clipping to white.)
             m_torch->getComponent<ve::PointLight>()->intensity = s.torch == 2 ? 0.15f : 10.0f;
+            if (s.torch == 3) {
+                const glm::vec3 at = e + glm::vec3(0.0f, 0.02f, 0.0f);
+                m_spot->transform().setPosition(at);
+                m_spot->transform().setRotation(glm::quatLookAt(glm::normalize(m_center[1] - at), glm::vec3(0, 1, 0)));
+                m_spot->getComponent<ve::SpotLight>()->intensity = 0.3f; // (dim, so the screenshot shows the cookie)
+            }
             m_wait = 10; // (the temporal filters settle)
             m_phase = 1;
             return;
@@ -1022,7 +1055,8 @@ public:
         }
         if (!m_probe->ready()) return;
         // (Sun: only the antisolar spot, a lobe's width round the middle, retro-reflects. Torch: all of the white.)
-        m_results[m_shot] = measure(kShots[m_shot].sign == 0 ? 3 : 18);
+        m_results[m_shot] = measure(kShots[m_shot].torch == 3 ? 4 : kShots[m_shot].sign == 0 ? 3 : 18);
+        m_results[m_shot].side = 0.5f * (measure(3, -21).luma + measure(3, 21).luma); // (0.3 m: the sign is about 70 px across)
         m_wait = 3;
         m_phase = 0;
         if (++m_shot < std::size(kShots)) return;
@@ -1039,6 +1073,10 @@ public:
         ctx.check("22 degrees off the sun's axis: an ordinary sign", sunAside < 1.3f, "x" + fmt(sunAside, 2));
         ctx.check("a torch at the eye: the sign blazes", torchOn > 5.0f, "x" + fmt(torchOn, 1));
         ctx.check("the torch 1.5 m aside: an ordinary sign", torchAside < 1.3f, "x" + fmt(torchAside, 2));
+        const Result cookie = at("cookie_torch"), cookieOff = at("cookie_torch_off");
+        ctx.check("a torch's cookie masks it: its dark middle stays dark, the rest blazes",
+                  cookie.side > 4.0f * cookie.luma && cookie.side > 5.0f * cookieOff.side,
+                  "middle " + fmt(cookie.luma, 3) + ", 0.3 m out " + fmt(cookie.side, 3) + " (without retro-reflection " + fmt(cookieOff.side, 3) + ")");
         ctx.check("the rainbow colours the halo", at("torch_halo_rainbow").saturation > at("torch_halo_white").saturation + 0.15f,
                   "saturation " + fmt(at("torch_halo_white").saturation, 2) + " -> " + fmt(at("torch_halo_rainbow").saturation, 2));
         ctx.check("the hex mask breaks it into cells", at("torch_halo_hex").variation > 2.0f * at("torch_halo_rainbow").variation + 0.05f,

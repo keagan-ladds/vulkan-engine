@@ -508,6 +508,10 @@ mat->setRetroReflectionMask(assets.loadTexture("textures/prism_hex_mask.png"), 8
   are millimetres across, so the pattern shows only close up, as on a real
   sign. Name it `*_mask` so it loads as data. The testbed test
   `render.retro_reflection` builds a hexagonal one in code (`hexMask()`).
+- Every light counts as it lights anything else: its shadow, fall-off, a spot
+  light's cone and its cookie (`SpotLight::cookie`), colour fringes included.
+  A torch's dark middle or smudges show in the sign's glare as they do on a
+  wall.
 - Cost: a few instructions per light, inside the light loop that already runs.
   Other materials pay nothing.
 
