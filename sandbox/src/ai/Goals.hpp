@@ -4,10 +4,12 @@
 // Goals - what an NPC can be doing (Brain.hpp picks between them).
 //
 //   Patrol       0.1   walk the route's waypoints, pausing at each (or stay home)
+//   Follow       0.2   a squad member: keep its place behind the leader
 //   Watch        0.35  a wary stranger in view nearby: stop and keep an eye on them
 //   Investigate  0.5   a noise with no source, or a half-seen figure: go and look
 //   Search       0.7   a threat seen earlier, gone from view: its last position, then around it
-//   Engage       0.9   a threat in view (or just lost): aim, close in, fire
+//   Engage       0.9   a threat in view (or just lost): aim, close in, fire (in a squad:
+//                      only with an attack token; without one, flank)
 //
 // Each holds only its own state; everything it knows comes from the Npc's
 // memory (Perception) and parts.
@@ -35,6 +37,16 @@ private:
     size_t m_index = 0;
     int m_dir = 1;
     float m_wait = 0.0f;
+};
+
+/// A squad member (not the leader) keeps its place in the wedge behind the leader,
+/// and looks around when the leader stops. Beats Patrol; anything urgent beats it.
+class FollowGoal : public Goal {
+public:
+    const char* name() const override { return "Follow"; }
+    float score(Npc& npc) override;
+    void enter(Npc& npc) override;
+    bool update(Npc& npc, float dt) override;
 };
 
 /// Keeps an eye on a wary (not hostile) stranger in view within `range`.
@@ -82,10 +94,14 @@ public:
     bool update(Npc& npc, float dt) override;
     void exit(Npc& npc) override;
     uint64_t target() const { return m_target; } ///< who it is fighting (tests)
+    int heldFire = 0; ///< times it held fire because a friend was in the line (tests)
 
 private:
     uint64_t m_target = 0;
     float m_react = 0.0f;
+    glm::vec3 m_flank{0.0f};
+    bool m_flanking = false;
+    float m_sidestep = 0.0f; // seconds left stepping out of a friend's way
 };
 
 /// Searches for a threat that got away: its last known position, then points around it.

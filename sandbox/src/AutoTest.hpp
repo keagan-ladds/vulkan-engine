@@ -237,6 +237,11 @@ public:
     float m_aiClosest = 0.0f;
     bool m_aiEngaged = false, m_aiSearching = false, m_aiPlayerShot = false;
     int m_aiShotsBefore = 0;
+    // Squads (step 94): when the leader spotted the raider, shots per member, the most tokens held, the search's spread.
+    void squadStep();
+    float m_aiSpotted = -1.0f, m_aiSpread = 0.0f;
+    int m_aiShots[3] = {0, 0, 0};
+    int m_aiMaxTokens = 0;
     int m_animSteps = 0;
 
 private:

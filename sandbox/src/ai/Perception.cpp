@@ -62,6 +62,7 @@ const char* senseName(Sense s)
     case Sense::Sight: return "sight";
     case Sense::Hearing: return "hearing";
     case Sense::Attack: return "attack";
+    case Sense::Radio: return "radio";
     }
     return "?";
 }
@@ -246,6 +247,22 @@ void Perception::onAttacked(uint64_t attacker, const glm::vec3& from)
     k.lastPerceived = m_clock;
     k.confidence = 1.0f;
     k.how = Sense::Attack;
+}
+
+void Perception::share(const Known& k)
+{
+    const ve::GameObject* object = gameObject().scene().findById(k.id);
+    if (!object || object == &gameObject()) return;
+    if (const Known* had = find(k.id); had && (had->visible || (had->how != Sense::Radio && m_clock - had->lastPerceived < 0.5f)))
+        return; // fresher news of its own
+    Known& mine = entry(k.id, object);
+    mine.position = k.position;
+    mine.velocity = k.velocity;
+    mine.awareness = std::max(mine.awareness, k.awareness);
+    mine.grudge = mine.grudge || k.grudge; // a mate's attacker is everyone's
+    mine.lastPerceived = m_clock;
+    mine.confidence = 1.0f;
+    mine.how = Sense::Radio;
 }
 
 void Perception::clear()

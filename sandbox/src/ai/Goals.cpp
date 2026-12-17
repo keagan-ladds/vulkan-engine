@@ -3,6 +3,7 @@
 #include "ai/Combat.hpp"
 #include "ai/Npc.hpp"
 #include "ai/Perception.hpp"
+#include "ai/Squad.hpp"
 
 #include <ve/nav/Navigation.hpp>
 #include <ve/scene/Scene.hpp>
@@ -15,6 +16,7 @@ std::vector<std::unique_ptr<Goal>> makeGoals()
 {
     std::vector<std::unique_ptr<Goal>> goals;
     goals.push_back(std::make_unique<PatrolGoal>());
+    goals.push_back(std::make_unique<FollowGoal>());
     goals.push_back(std::make_unique<WatchGoal>());
     goals.push_back(std::make_unique<InvestigateGoal>());
     goals.push_back(std::make_unique<SearchGoal>());
@@ -75,6 +77,36 @@ bool PatrolGoal::update(Npc& npc, float dt)
         }
         m.stop();
         m_wait = std::max(r.pause, 0.01f);
+    }
+    return true;
+}
+
+// --- Follow -----------------------------------------------------------------------------
+
+float FollowGoal::score(Npc& npc)
+{
+    Squad* s = npc.squadObject();
+    return s && s->indexOf(npc) > 0 ? 0.2f : 0.0f;
+}
+
+void FollowGoal::enter(Npc& npc)
+{
+    npc.relax();
+}
+
+bool FollowGoal::update(Npc& npc, float dt)
+{
+    Squad* s = npc.squadObject();
+    Npc* lead = s ? s->leader() : nullptr;
+    if (!lead || lead == &npc) return false;
+    const glm::vec3 slot = s->slot(npc);
+    const float off = flatDistance(slot, npc.transform().position());
+    const bool leaderMoving = glm::length(lead->mover().velocity()) > 0.3f;
+    Mover& m = npc.mover();
+    if (off > 1.2f || leaderMoving) m.moveTo(slot, off > 8.0f ? Urgency::Run : Urgency::Walk);
+    else {
+        if (m.state() != MoveState::Idle) m.stop();
+        npc.lookAround(dt);
     }
     return true;
 }
@@ -176,6 +208,8 @@ float EngageGoal::score(Npc& npc)
 void EngageGoal::enter(Npc& npc)
 {
     m_target = 0;
+    m_flanking = false;
+    m_sidestep = 0.0f;
     m_react = npc.tuning().reactionTime;
 }
 
@@ -191,13 +225,49 @@ bool EngageGoal::update(Npc& npc, float dt)
     const glm::vec3 me = npc.transform().position();
     const float d = glm::distance(me, t->position);
     Mover& m = npc.mover();
-    if (!t->visible || d > npc.tuning().engageRange) m.moveTo(t->position, Urgency::Run);
-    else if (m.state() == MoveState::Moving) m.stop();
-    npc.aim(t->position, dt);
-    if (!t->visible) return true;
-    if ((m_react -= dt) > 0.0f) return true;
+    Squad* squad = npc.squadObject();
+    const bool mayFire = !squad || squad->mayFire(npc);
+    if (!mayFire) {
+        // No token: work round the target's side (each member to its own), aiming, ready to take over.
+        if (!m_flanking) {
+            const glm::vec3 across = glm::normalize(glm::vec3(-(t->position - me).z, 0.0f, (t->position - me).x) + glm::vec3(1e-4f));
+            const float side = (squad->indexOf(npc) % 2 == 0) ? 1.0f : -1.0f;
+            m_flank = t->position + glm::normalize(me - t->position + glm::vec3(1e-4f)) * std::min(d, 0.6f * npc.tuning().engageRange) +
+                      across * side * 0.5f * std::min(d, npc.tuning().engageRange);
+            if (ve::NavMeshSurface* nav = ve::NavMeshSurface::find(npc.scene()))
+                if (const auto q = nav->nearestPoint(m_flank, {4.0f, 8.0f, 4.0f})) m_flank = *q;
+            m_flanking = true;
+        }
+        m.moveTo(m_flank, Urgency::Run);
+        npc.aim(t->position, dt);
+        return true;
+    }
+    m_flanking = false;
     // Harder far away and against a moving target.
     const float error = npc.tuning().accuracy + d / 40.0f + std::min(glm::length(t->velocity), 8.0f) * 1.5f;
+    npc.aim(t->position, dt);
+    if (m_sidestep > 0.0f) { // getting a friend out of the line of fire
+        m_sidestep -= dt;
+        return true;
+    }
+    if (!t->visible || d > npc.tuning().engageRange) m.moveTo(t->position, Urgency::Run);
+    else if (m.state() == MoveState::Moving) m.stop();
+    if (!t->visible) return true;
+    if ((m_react -= dt) > 0.0f) return true;
+    if (!w->ready()) return true;
+    if (ve::GameObject* friend_ = w->friendInLine(t->position, error)) {
+        // Hold fire; step sideways, away from the friend, for a moment.
+        ++heldFire;
+        const glm::vec3 to = glm::normalize(t->position - me + glm::vec3(1e-4f));
+        glm::vec3 across(-to.z, 0.0f, to.x);
+        if (glm::dot(across, friend_->transform().position() - me) > 0.0f) across = -across;
+        glm::vec3 step = me + glm::normalize(across + glm::vec3(1e-4f)) * 3.0f;
+        if (ve::NavMeshSurface* nav = ve::NavMeshSurface::find(npc.scene()))
+            if (const auto q = nav->nearestPoint(step, {3.0f, 6.0f, 3.0f})) step = *q;
+        m.moveTo(step, Urgency::Run);
+        m_sidestep = 1.0f;
+        return true;
+    }
     w->fire(t->position, error, npc.rng());
     return true;
 }
@@ -254,9 +324,10 @@ bool SearchGoal::update(Npc& npc, float dt)
             ++done;
             return false;
         }
-        // The next place to check, somewhere reachable around where it was.
+        // The next place to check, somewhere reachable around where it was (in a squad, each member its own side).
         glm::vec3 next = m_center;
-        if (ve::NavMeshSurface* nav = ve::NavMeshSurface::find(npc.scene()))
+        if (Squad* squad = npc.squadObject()) next = squad->searchPoint(npc, m_center, m_point, npc.tuning().searchRadius);
+        else if (ve::NavMeshSurface* nav = ve::NavMeshSurface::find(npc.scene()))
             if (const auto p = nav->randomPointNear(m_center, npc.tuning().searchRadius)) next = *p;
         m_look = -1.0f;
         m.moveTo(next, Urgency::Walk);

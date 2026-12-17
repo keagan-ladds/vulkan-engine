@@ -4,6 +4,7 @@
 #include "ai/Faction.hpp"
 #include "ai/Perception.hpp"
 #include "ai/Route.hpp"
+#include "ai/Squad.hpp"
 
 #include <ve/anim/Animation.hpp>
 #include <ve/assets/AssetManager.hpp>
@@ -203,15 +204,24 @@ bool Npc::dead() const
     return m_dead;
 }
 
+Squad* Npc::squadObject() const
+{
+    return Squad::find(scene(), squad);
+}
+
 const RouteView& Npc::routeView()
 {
-    ve::GameObject* g = route.empty() ? nullptr : scene().find(route);
+    std::string name = route;
+    if (name.empty())
+        if (const Squad* s = squadObject()) name = s->route;
+    ve::GameObject* g = name.empty() ? nullptr : scene().find(name);
     ve::Spline* s = g ? g->getComponent<ve::Spline>() : nullptr;
     if (!s) {
         m_route.points.clear();
+        m_routeVersion = ~0ull;
         return m_route;
     }
-    if (s->version() == m_routeVersion) return m_route;
+    if (s->version() == m_routeVersion && !m_route.points.empty()) return m_route;
     m_routeVersion = s->version();
     const auto path = s->path();
     m_route.points.clear();
@@ -261,7 +271,8 @@ void Npc::die()
 {
     if (m_dead) return;
     m_dead = true;
-    log("dies");
+    const ve::GameObject* killer = scene().findById(health().lastAttacker());
+    log("dies (killed by " + (killer ? killer->name() : std::string("nobody")) + ")");
     m_brain.reset(*this);
     m_mover->stop();
     relax();

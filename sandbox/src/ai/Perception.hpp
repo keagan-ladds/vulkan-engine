@@ -57,6 +57,7 @@ enum class Sense : uint8_t {
     Sight,   ///< seen
     Hearing, ///< heard (a sound with this source)
     Attack,  ///< it attacked this NPC
+    Radio,   ///< a squad mate reported it (Perception::share)
 };
 
 /// A sense's name for logs and the debug overlay ("sight", "hearing", "attack").
@@ -129,6 +130,9 @@ public:
     /// `attacker` (0: unknown) hurt this NPC from `from`: it becomes known, spotted
     /// and hostile (a grudge), or a disturbance if unknown.
     void onAttacked(uint64_t attacker, const glm::vec3& from);
+    /// A squad mate's report of `k` (Squad's radio): merged into memory unless this NPC
+    /// perceived it itself since; it counts as perceived now, a grudge carries over.
+    void share(const Known& k);
     /// Runs a sight check now, then waits a whole interval for the next one.
     void senseNow();
     /// Forgets everything (entries and the disturbance).

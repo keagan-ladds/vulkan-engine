@@ -177,9 +177,21 @@ def npc(name, archetype, at, route_name="", squad="", seed=1):
     return o
 
 
+def squad(name, route_name, spacing=3.0):
+    """A Squad (sandbox/src/ai/Squad.hpp): its members name it in their `squad` field."""
+    o = HSC.game_object(name, [0.0, 0.0, 0.0])
+    o["type"] = "Squad"
+    o["fields"] = {"route": route_name, "spacing": spacing}
+    return o
+
+
 def garrison():
+    """The perimeter section: two riflemen walking the fence line, Dube leading."""
+    first = PERIMETER_PATROL[0]
     return [navigation(), route("Perimeter patrol", PERIMETER_PATROL, loop=True, pause=4.0),
-            npc("Rifleman Dube", "militia_rifleman", PERIMETER_PATROL[0], route_name="Perimeter patrol", seed=7)]
+            squad("Perimeter section", "Perimeter patrol"),
+            npc("Rifleman Dube", "militia_rifleman", first, squad="Perimeter section", seed=7),
+            npc("Rifleman Khumalo", "militia_rifleman", (first[0] - 2.0, first[1] + 1.0), squad="Perimeter section", seed=8)]
 
 
 def exclusions():

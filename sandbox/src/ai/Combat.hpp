@@ -91,6 +91,12 @@ public:
     /// `errorDegrees` plus spread (random, from `rng`). Hits damage what they hit
     /// (applyDamage); the shot is heard (kGunshotRange); an empty magazine reloads.
     std::optional<Shot> fire(const glm::vec3& target, float errorDegrees, std::mt19937& rng);
+    /// Whether a shot at `target` could hit a friend: something Perceivable that
+    /// this weapon's owner is Friendly towards (its own side included) inside the
+    /// cone of fire (`errorDegrees` plus spread, plus the friend's radius and
+    /// 0.3 m) anywhere from its knees to its head, before or beyond the target (a
+    /// miss flies on to `range`). Returns that friend, or nullptr if clear.
+    ve::GameObject* friendInLine(const glm::vec3& target, float errorDegrees);
 
     int shotsFired = 0; ///< rounds fired since it started
     int hits = 0;       ///< of those, rounds that hurt something

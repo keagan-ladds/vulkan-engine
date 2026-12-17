@@ -109,6 +109,40 @@ glm::vec3 Weapon::muzzle() const
     return transform().transformPoint(muzzleOffset);
 }
 
+ve::GameObject* Weapon::friendInLine(const glm::vec3& target, float errorDegrees)
+{
+    const int me = Faction::indexOf(gameObject());
+    if (me < 0) return nullptr;
+    const glm::vec3 from = muzzle();
+    const glm::vec3 line = target - from;
+    const float len = glm::length(line);
+    if (len < 1e-3f) return nullptr;
+    const glm::vec3 dir = line / len;
+    const float reach = std::max(range, len); // a miss flies on past the target
+    const float cone = std::tan(glm::radians(std::min(errorDegrees + spread, 60.0f)));
+    const FactionTable& table = FactionTable::get();
+    ve::GameObject* found = nullptr;
+    gameObject().scene().forEachWithin<Perceivable>(from + dir * (reach * 0.5f), reach * 0.5f + 2.0f, [&](Perceivable& p, float) {
+        if (found || !p.enabled || &p.gameObject() == &gameObject()) return;
+        const int them = Faction::indexOf(p.gameObject());
+        if (them < 0 || table.stance(me, them) != Stance::Friendly) return;
+        // The body as points from the knees to the head: a shot can clip any of them.
+        const glm::vec3 base = p.transform().position();
+        const glm::vec3 centre = p.worldCenter();
+        for (const float y : {0.5f, centre.y - base.y, 1.75f}) {
+            const glm::vec3 c = glm::vec3(centre.x, base.y + y, centre.z) - from;
+            const float along = glm::dot(c, dir);
+            if (along <= -0.5f || along >= reach) continue; // behind the muzzle, or out of range
+            if (std::abs(along - len) < 0.5f && glm::distance(glm::vec3(centre.x, 0.0f, centre.z), glm::vec3(target.x, 0.0f, target.z)) < 0.3f) continue; // the target itself
+            if (glm::length(c - dir * std::max(along, 0.0f)) < p.radius + 0.3f + std::max(along, 0.0f) * cone) {
+                found = &p.gameObject();
+                return;
+            }
+        }
+    });
+    return found;
+}
+
 std::optional<Shot> Weapon::fire(const glm::vec3& target, float errorDegrees, std::mt19937& rng)
 {
     if (!ready()) return std::nullopt;

@@ -39,6 +39,7 @@ namespace savanna {
 
 class Health;
 class Perception;
+class Squad;
 class Weapon;
 
 /// An archetype's skill and pace (ai/archetypes.json "brain").
@@ -101,6 +102,8 @@ public:
     const NpcTuning& tuning() const { return m_tuning; }
     /// Its random numbers.
     std::mt19937& rng() { return m_rng; }
+    /// Its Squad (by the `squad` name), or null if it has none.
+    Squad* squadObject() const;
     /// Uses another Mover (the Npc keeps ownership of its FootMover; null = back on foot).
     void setMover(Mover* mover);
 
@@ -109,7 +112,7 @@ public:
     bool dead() const;
     /// Where it started (it returns here without a route).
     glm::vec3 home() const { return m_home; }
-    /// Its route's waypoints (empty without one).
+    /// Its route's waypoints: its own `route`, else its squad's (empty without one).
     const RouteView& routeView();
 
     // --- Body language -------------------------------------------------------------------

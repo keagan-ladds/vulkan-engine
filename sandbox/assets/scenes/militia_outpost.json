@@ -3090,6 +3090,32 @@
   },
   {
    "id": "405e57ead000004a",
+   "type": "Squad",
+   "name": "Perimeter section",
+   "active": true,
+   "position": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rotation": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "fields": {
+    "route": "Perimeter patrol",
+    "spacing": 3.0
+   }
+  },
+  {
+   "id": "405e57ead000004b",
    "type": "Npc",
    "name": "Rifleman Dube",
    "active": true,
@@ -3111,9 +3137,37 @@
    ],
    "fields": {
     "archetype": "militia_rifleman",
-    "route": "Perimeter patrol",
-    "squad": "",
+    "route": "",
+    "squad": "Perimeter section",
     "seed": 7
+   }
+  },
+  {
+   "id": "405e57ead000004c",
+   "type": "Npc",
+   "name": "Rifleman Khumalo",
+   "active": true,
+   "position": [
+    -0.6744,
+    8.0,
+    7.5997
+   ],
+   "rotation": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "fields": {
+    "archetype": "militia_rifleman",
+    "route": "",
+    "squad": "Perimeter section",
+    "seed": 8
    }
   }
  ]

@@ -5,6 +5,8 @@
 // Step 93: an NPC on the camp's navmesh patrols, investigates a noise, fights
 // a raider, searches for one that got away, watches the player and fights
 // back when shot.
+// Step 94: a squad of three: a wedge behind the leader, the radio, attack
+// tokens, a search spread round the last known position.
 
 #include "AutoTest.hpp"
 
@@ -17,6 +19,7 @@
 #include "ai/Npc.hpp"
 #include "ai/Perception.hpp"
 #include "ai/Route.hpp"
+#include "ai/Squad.hpp"
 
 #include <ve/debug/Debug.hpp>
 #include <ve/nav/Navigation.hpp>
@@ -372,6 +375,169 @@ void AutoTest::npcStep()
         m_aiObjects.clear();
         if (player) player->setPose(m_aiPlayerWas, 0.0f, 0.0f);
         ve::debug::setChannel(Npc::kDebugChannel, false);
+        FactionTable::get().resetAdjustments();
+        m_aiPhase = 0;
+        m_t = 0.0f;
+        m_stepFrame = m_frames;
+        m_step = 94; // squads
+        break;
+    }
+}
+
+void AutoTest::squadStep()
+{
+    const auto check = [](const std::string& name, bool ok, const std::string& detail = {}) { AutoTest::check("squad: " + name, ok, detail); };
+    // m_aiObjects: 0 the route, 1 the squad, 2-4 its members (2 leads), 5 the raider.
+    const auto object = [&](size_t i) { return i < m_aiObjects.size() ? scene().findById(m_aiObjects[i]) : nullptr; };
+    const auto member = [&](int i) { return dynamic_cast<Npc*>(object(size_t(2 + i))); };
+    Squad* squad = dynamic_cast<Squad*>(object(1));
+    Player* player = localPlayer(scene());
+    const auto fail = [&](const std::string& what) {
+        check(what, false, "timed out (" + std::to_string(int(m_t)) + " s)");
+        m_aiPhase = 99;
+    };
+    const auto next = [&](int phase) {
+        m_aiPhase = phase;
+        m_t = 0.0f;
+    };
+    const auto goalOf = [&](int i) { return member(i) ? std::string(member(i)->brain().currentName()) : std::string("gone"); };
+    ve::NavMeshSurface* nav = ve::NavMeshSurface::find(scene());
+    const auto onNav = [&](glm::vec3 p) { return nav ? nav->nearestPoint(p, {4.0f, 8.0f, 4.0f}).value_or(p) : p; };
+    if (m_aiPhase > 0 && m_aiPhase < 99 && (!squad || !member(0) || !member(1) || !member(2))) {
+        fail("the squad is whole");
+        return;
+    }
+
+    switch (m_aiPhase) {
+    case 0: {
+        const glm::vec3 yard = groundAt(layout::kCamp + glm::vec2(-24.0f, 24.0f));
+        const auto at = nav ? nav->nearestPoint(yard, {3.0f, 6.0f, 3.0f}) : std::nullopt;
+        if (!at) {
+            if (m_t > 30.0f) fail("a navmesh at the yard");
+            break;
+        }
+        ve::GameObject& route = scene().spawn("AI squad route");
+        route.addComponent<ve::Spline>().setPoints({{onNav(*at)}, {onNav(*at + glm::vec3(16.0f, 0.0f, 0.0f))},
+                                                    {onNav(*at + glm::vec3(16.0f, 0.0f, 14.0f))}});
+        route.addComponent<Route>().pause = 2.0f;
+        Squad& sq = scene().spawn<Squad>();
+        sq.setName("AI test squad");
+        sq.route = "AI squad route";
+        m_aiObjects = {route.id(), sq.id()};
+        for (int i = 0; i < 3; ++i) {
+            Npc& n = scene().spawn<Npc>();
+            n.setName("AI squad member " + std::to_string(i));
+            n.archetype = "militia_rifleman";
+            n.squad = "AI test squad";
+            n.seed = 20 + i;
+            n.transform().setPosition(onNav(*at + glm::vec3(-2.0f * float(i), 0.0f, 2.0f * float(i))));
+            m_aiObjects.push_back(n.id());
+        }
+        if (player) {
+            m_aiPlayerWas = player->transform().position();
+            player->setPose(groundAt(layout::kCamp + glm::vec2(150.0f, -150.0f)), 0.0f, 0.0f);
+        }
+        FactionTable::get().resetAdjustments();
+        m_aiMaxTokens = 0;
+        next(1);
+        break;
+    }
+    case 1: { // on the move: the leader walks the route, the others in a wedge behind
+        auto* patrol = dynamic_cast<PatrolGoal*>(member(0)->brain().find("Patrol"));
+        if (patrol && patrol->reached >= 2 && m_t > 12.0f) {
+            const glm::vec3 lead = member(0)->transform().position();
+            const float d1 = glm::distance(member(1)->transform().position(), lead), d2 = glm::distance(member(2)->transform().position(), lead);
+            check("the first member leads the route, the others follow in a wedge",
+                  squad->leader() == member(0) && goalOf(0) == "Patrol" && goalOf(1) == "Follow" && goalOf(2) == "Follow" && d1 < 9.0f && d2 < 9.0f,
+                  fmt("%.0f waypoints; the others %.1f", double(patrol->reached), double(d1)) + fmt(" and %.1f m from the leader", double(d2)));
+            // Only the leader can see: the others learn by radio.
+            member(1)->perception().sightRange = 0.0f;
+            member(2)->perception().sightRange = 0.0f;
+            const glm::vec3 p = member(0)->transform().position() + member(0)->transform().forward() * 24.0f;
+            Npc& r = scene().spawn<Npc>();
+            r.setName("AI squad raider");
+            r.archetype = "gang_raider";
+            r.transform().setPosition(onNav(p));
+            m_aiObjects.push_back(r.id());
+            m_aiSpotted = -1.0f;
+            next(2);
+        } else if (m_t > 60.0f) fail("leads and follows");
+        break;
+    }
+    case 2: { // the radio
+        Npc* r = dynamic_cast<Npc*>(object(5));
+        if (!r) {
+            fail("the raider exists");
+            break;
+        }
+        r->perception().enabled = false; // blind: it never fights back
+        if (r->health().max < 5000.0f) r->health().max = r->health().current = 5000.0f;
+        const Known* seen = member(0)->perception().find(r->id());
+        if (m_aiSpotted < 0.0f && seen && seen->spotted()) m_aiSpotted = m_t;
+        const Known* k1 = member(1)->perception().find(r->id());
+        const Known* k2 = member(2)->perception().find(r->id());
+        if (m_aiSpotted >= 0.0f && k1 && k2 && k1->spotted() && k2->spotted()) {
+            const float delay = m_t - m_aiSpotted;
+            check("the leader spots a raider; the others, who can't see, hear it on the radio after radioDelay",
+                  k1->how == Sense::Radio && k2->how == Sense::Radio && delay >= squad->radioDelay - 0.05f && delay < squad->radioDelay + 0.6f,
+                  fmt("%.2f s later (radioDelay %.1f)", double(delay), double(squad->radioDelay)));
+            member(1)->perception().sightRange = 70.0f;
+            member(2)->perception().sightRange = 70.0f;
+            for (int i = 0; i < 3; ++i) m_aiShots[i] = member(i)->weapon()->shotsFired;
+            next(3);
+        } else if (m_t > 20.0f) fail("the radio");
+        break;
+    }
+    case 3: { // attack tokens: at most attackTokens firing; they go round
+        m_aiMaxTokens = std::max(m_aiMaxTokens, squad->tokensHeld());
+        if (m_t > 16.0f) {
+            int fired = 0;
+            std::string shots;
+            for (int i = 0; i < 3; ++i) {
+                const int n = member(i)->weapon()->shotsFired - m_aiShots[i];
+                fired += n > 0 ? 1 : 0;
+                shots += (i ? ", " : "") + std::to_string(n);
+            }
+            check("in the fight at most attackTokens fire at once, and the tokens go round (all three fire)",
+                  m_aiMaxTokens <= squad->attackTokens && fired == 3,
+                  "most tokens held " + std::to_string(m_aiMaxTokens) + ", shots " + shots);
+            int held = 0;
+            bool friendlyFire = false;
+            for (int i = 0; i < 3; ++i) {
+                if (auto* e = dynamic_cast<EngageGoal*>(member(i)->brain().find("Engage"))) held += e->heldFire;
+                for (int j = 0; j < 3; ++j) friendlyFire |= member(i)->health().lastAttacker() == member(j)->id();
+            }
+            check("nobody shoots a squad mate: they hold fire and step aside when one is in the line",
+                  !friendlyFire && held > 0, "held fire " + std::to_string(held) + (friendlyFire ? " times; a member was hit by a friend" : " times; no one hit by a friend"));
+            // The raider vanishes: the squad searches.
+            Npc* r = dynamic_cast<Npc*>(object(5));
+            const glm::vec3 a = (member(0)->transform().position() + member(1)->transform().position() + member(2)->transform().position()) / 3.0f;
+            r->agent().warp(a + glm::normalize(r->transform().position() - a + glm::vec3(1e-3f, 0.0f, 0.0f)) * 160.0f);
+            m_aiSpread = 0.0f;
+            next(4);
+        }
+        break;
+    }
+    case 4: { // the search spreads out
+        for (int i = 0; i < 3; ++i)
+            for (int j = i + 1; j < 3; ++j)
+                if (goalOf(i) == "Search" && goalOf(j) == "Search")
+                    m_aiSpread = std::max(m_aiSpread, glm::distance(member(i)->transform().position(), member(j)->transform().position()));
+        int done = 0;
+        for (int i = 0; i < 3; ++i)
+            if (auto* sg = dynamic_cast<SearchGoal*>(member(i)->brain().find("Search")); sg && sg->done >= 1) ++done;
+        if (done == 3) {
+            check("each searches its own side of the last known position, then they fall in again",
+                  m_aiSpread > 6.0f, fmt("up to %.1f m apart while searching; now ", double(m_aiSpread)) + goalOf(0) + ", " + goalOf(1) + ", " + goalOf(2));
+            next(99);
+        } else if (m_t > 70.0f) fail("searches spread out");
+        break;
+    }
+    case 99:
+        for (uint64_t id : m_aiObjects)
+            if (ve::GameObject* g = scene().findById(id)) g->destroy();
+        m_aiObjects.clear();
+        if (player) player->setPose(m_aiPlayerWas, 0.0f, 0.0f);
         FactionTable::get().resetAdjustments();
         m_aiPhase = 0;
         m_t = 0.0f;

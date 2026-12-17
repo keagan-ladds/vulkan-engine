@@ -261,6 +261,15 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   normal is derived from the height map. Testbed test `render.parallax`
   (a material plane and a decal: the floor sinks, the rim hides it, the rim
   shades it).
+- **NPC squads** (sandbox, docs/19-npc-architecture.md step 3): a `Squad`
+  object that members join by name. The leader walks the squad's route and
+  the others follow in a wedge. Sightings go out on the radio after
+  `radioDelay`. Attack tokens let only `attackTokens` members fire at once,
+  and the tokens go round. A search spreads members over their own sectors.
+  NPCs no longer shoot friends: `Weapon::friendInLine` checks the cone of
+  fire, and the shooter holds fire and steps aside. The outpost's guard is
+  now a section of two (`Perimeter section`). NPC deaths log their killer.
+  Autotest `ai` step 94.
 - **NPCs that patrol, investigate, fight and search** (sandbox,
   `sandbox/src/ai/`, docs/19-npc-architecture.md step 2): `Npc` (archetypes
   in `ai/archetypes.json`), `Health` and a hitscan `Weapon` (every shot

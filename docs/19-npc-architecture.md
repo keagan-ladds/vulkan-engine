@@ -1,8 +1,8 @@
 # NPCs: factions, perception, movement, brains and squads
 
-**Status:** steps 1-2 built (factions, perception and memory; health, a
-rifle, walking, the goal brain and a militiaman patrolling the outpost);
-steps 3-6 are the plan. All of it is game code in the sandbox; nothing here
+**Status:** steps 1-3 built (factions, perception and memory; health, a
+rifle, walking, the goal brain; squads, and a section of two patrolling the
+outpost); steps 4-6 are the plan. All of it is game code in the sandbox; nothing here
 is engine API.
 
 How the game's NPCs are put together so they can walk and drive around the
@@ -141,7 +141,7 @@ goals.
 | Search | 0.7 | a threat seen earlier is out of view for 1.5 s: runs to where it was heading, then checks a few navmesh points around it, then gives up |
 | Engage | 0.9 | a threat is in view or was in the last 1.5 s: aims, closes in beyond `engageRange`, fires after a reaction time |
 | TakeCover, Flee | | not built yet (planned: under fire or reloading in the open; outmatched, or a civilian facing any threat) |
-| FollowOrder | | the squad's order (step 3) |
+| Follow | 0.2 | a squad member other than the leader: keeps its place in the wedge behind the leader (runs when more than 8 m off); stops and looks around when the leader stops |
 
 The brain thinks every 0.25 s; a goal takes over only when it beats the
 running one by 0.05, or when the running one says it's done. The goals are
@@ -193,24 +193,33 @@ struct Mover {
   coarse navmesh baked for a car-sized agent for short off-road stretches.
   The jeep's driving controller is its first user.
 
-## 5. Squads (next)
+## 5. Squads (built: step 3)
 
-A `Squad` is an object of its own, not a leader NPC. It owns:
+A `Squad` is an object of its own, not a leader NPC. Members name it in
+their `squad` field; the first one alive leads, and when it dies the next
+one does. It owns:
 
-- **Shared memory.** A member's sighting reaches the others after a short
-  radio delay. That gives a gameplay hook: take out the radio operator.
-- **The group's goal and orders:**
-  - patrol a route;
-  - engage, with roles such as suppress, flank and cover;
-  - search the points spread around the last known position
-    (`NavMeshSurface::randomPointNear`);
-  - retreat and regroup.
-- **Attack tokens.** Only N members fire at once, which keeps fights
-  readable and cheap.
+- **The route.** The squad's `route`: the leader walks it (Patrol) and the
+  others keep their places in a wedge behind it, `spacing` metres apart
+  (Follow).
+- **Shared memory (the radio).** What a member sees or hears reaches the
+  others `radioDelay` (1 s) later, at most once a second per entity, marked
+  `Sense::Radio` (`Perception::share`). A member that can't see the enemy
+  still knows where it was, and joins the fight or the search. A gameplay
+  hook for later: take out the radio operator.
+- **Attack tokens.** Only `attackTokens` (2) members fire at once, each for
+  `tokenTime` (4 s). One without a token works round to its own side of the
+  target, aiming, ready to take over. A member whose token ran out lets one
+  that has been waiting go first, so all of them get a turn.
+- **The search.** Each member searches its own sector round the last known
+  position (`Squad::searchPoint`), so the squad spreads out.
 
-A member's FollowSquadOrder goal usually wins, but survival goals such as
-TakeCover can override it. That gives teamwork without every NPC reasoning
-about every other NPC.
+Nobody shoots a friend: before each shot `Weapon::friendInLine` checks the
+cone of fire, before and beyond the target, for anyone the shooter is
+friendly with. If one is there the shooter holds fire and steps a few metres
+aside.
+
+Not built yet: retreat and regroup, and roles such as suppress and cover.
 
 ## 6. Routes and sites (next)
 
@@ -254,7 +263,8 @@ Each step is playable and tested (`SAVANNA_AUTOTEST=ai`):
 2. **Health, a rifle, FootMover, and a brain with Patrol, Watch,
    Investigate, Search and Engage; one militiaman patrolling the outpost.**
    Built (below).
-3. Squads with shared memory and orders; patrol routes on foot.
+3. **Squads with shared memory, attack tokens and a spread search; patrol
+   routes on foot; the outpost's perimeter section.** Built (below).
 4. Vehicle driving, getting in and out, and the route planner choosing
    between foot and vehicle; saving reputations.
 5. Sites and the outpost garrison.
@@ -270,6 +280,7 @@ Each step is playable and tested (`SAVANNA_AUTOTEST=ai`):
 | `sandbox/src/ai/Mover.hpp/.cpp` | `Mover` (moveTo, stop, state) and `FootMover` (the NavAgent, walking or running; a move fails after 3 s without progress) |
 | `sandbox/src/ai/Brain.hpp/.cpp`, `Goals.hpp/.cpp` | the brain and its goals |
 | `sandbox/src/ai/Npc.hpp/.cpp` | `Npc`: the body (the villager model as a stand-in, recoloured, with a stand-in rifle in its right hand and the arm aimed by IK), its parts, the archetype, routes, dying (it lies down; others forget it), the "AI brains" debug channel |
+| `sandbox/src/ai/Squad.hpp/.cpp` | `Squad`: members, the leader, wedge slots, the radio, attack tokens, search sectors |
 | `sandbox/src/ai/Route.hpp` | `Route`: next to a Spline, makes it a patrol route (foot or vehicle, loop or back and forth, the pause at each waypoint) |
 | `sandbox/src/AutoTestAi.cpp` | the `ai` autotest steps |
 | `sandbox/assets/ai/archetypes.json` | `militia_rifleman`, `gang_raider` |
@@ -282,13 +293,14 @@ does 25 damage.
 
 **In the outpost.** `game_outpost.py` adds a navmesh over the site
 (`Navigation`, 160 m square), a `Perimeter patrol` route inside the fence
-and `Rifleman Dube` (`militia_rifleman`) walking it. Militia are wary of the
-player: he watches you, and fights back if you shoot him.
+and the `Perimeter section` squad walking it: `Rifleman Dube`
+(`militia_rifleman`) leads and `Rifleman Khumalo` follows. Militia are wary of the
+player: they watch you, and fight back if you shoot one of them.
 `SAVANNA_AI_LOG=1` logs every NPC's goal changes and waypoints (`[ai]`
 lines); F1 > Debug draw > "AI brains" and "AI perception" show them in
 the world.
 
-**Tests.** `SAVANNA_AUTOTEST=ai` (steps 92-93, no GPU, 4 s).
+**Tests.** `SAVANNA_AUTOTEST=ai` (steps 92-94, no GPU, 5 s).
 
 Step 92 puts a
 militia observer 300 m above the camp, so nothing of the world is in the
@@ -319,3 +331,13 @@ the player out of the way. It checks that he:
 - hears the player sprint up, watches them and holds fire;
 - when the player shoots him, is hurt, holds a grudge and fights back (the
   militia's reputation with the player drops to -35).
+
+Step 94 puts a squad of three militiamen on the navmesh with a route. It
+checks that:
+- the first leads the route and the others follow in a wedge;
+- when the leader spots a raider, the other two, who can't see, learn of it
+  by radio after `radioDelay`;
+- in the fight at most `attackTokens` fire at once, and all three get a turn;
+- nobody is hit by a squad mate (they hold fire when a friend is in the line);
+- when the raider vanishes, each searches its own sector (they end up over
+  6 m apart), then they fall back in.
