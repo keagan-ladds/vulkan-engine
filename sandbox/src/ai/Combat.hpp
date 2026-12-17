@@ -100,9 +100,12 @@ public:
 
     int shotsFired = 0; ///< rounds fired since it started
     int hits = 0;       ///< of those, rounds that hurt something
+    /// The latest round fired (null before the first): what AiTrace records.
+    const Shot* lastShot() const { return m_lastShot ? &*m_lastShot : nullptr; }
 
 private:
     int m_ammo = 0;
+    std::optional<Shot> m_lastShot;
     float m_cooldown = 0.0f, m_reload = 0.0f, m_flash = 0.0f;
     ve::GameObject* m_flashLight = nullptr;
 };

@@ -28,6 +28,7 @@
 #include "Stress.hpp"
 #include "StreamTest.hpp"
 #include "Vegetation.hpp"
+#include "ai/Trace.hpp"
 
 #include <ve/app/CookTool.hpp>
 #include <ve/debug/Debug.hpp>
@@ -634,6 +635,7 @@ void setUpLevel(ve::Engine& engine, const std::vector<ve::GameObject*>& level)
         glm::vec2 c(0.0f);
         if (std::sscanf(std::string(*wader).c_str(), "%f,%f", &c.x, &c.y) == 2) scene.spawn<WakeTest>(c);
     }
+    if (const auto trace = ve::env::get("SAVANNA_AI_TRACE")) scene.spawn<AiTrace>(std::string(*trace)); // NPC trace (ai/Trace.hpp)
     if (gameProps) spawnPickups(scene, terrain, player); // stones and sticks lying around (Pickups.hpp)
     auto& photoMode = scene.spawn<vfx::PhotoMode>(); // F12: free camera, DOF, max-quality screenshots
 

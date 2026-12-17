@@ -11,9 +11,10 @@
 //
 // Traveller is the Mover the brain talks to. For each moveTo() it picks how to
 // get there: on foot (FootMover) for short trips, or, for long ones (or a
-// vehicle patrol route), the squad's vehicle or a free one nearby: walk to its
-// door, get in, wait for the squad to board, drive, get out near the target
-// and walk the rest. In contact (a threat in sight) nobody gets in, and a
+// vehicle patrol route), the squad's vehicle or a free one nearby (not one
+// another squad has claimed): walk to its door, get in, wait for the squad to
+// board, drive, get out near the target and walk the rest. A driver whose
+// vehicle has stopped gets out to walk a short trip. In contact (a threat in sight) nobody gets in, and a
 // driver stops and everyone gets out to fight on foot.
 // =============================================================================
 

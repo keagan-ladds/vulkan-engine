@@ -5,6 +5,7 @@
 #include "ai/Npc.hpp"
 #include "ai/Perception.hpp"
 #include "ai/Squad.hpp"
+#include "ai/Trace.hpp"
 
 #include <ve/core/Env.hpp>
 #include <ve/core/Log.hpp>
@@ -42,6 +43,7 @@ namespace {
 
 void siteLog(const Site& s, const std::string& line)
 {
+    AiTrace::note(s.name() + ": " + line);
     static const bool on = ve::env::get("SAVANNA_AI_LOG").has_value();
     if (on) ve::log::info("[ai] site {}: {}", s.name(), line);
 }

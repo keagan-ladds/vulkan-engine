@@ -171,6 +171,7 @@ std::optional<Shot> Weapon::fire(const glm::vec3& target, float errorDegrees, st
     --m_ammo;
     ++shotsFired;
     hits += shot.wounded ? 1 : 0;
+    m_lastShot = shot;
     m_cooldown = 1.0f / std::max(fireRate, 0.01f);
     if (m_ammo <= 0) reload();
     if (m_flashLight)

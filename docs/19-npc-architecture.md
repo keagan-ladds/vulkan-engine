@@ -332,6 +332,7 @@ Each step is playable and tested (`SAVANNA_AUTOTEST=ai`):
 | `sandbox/src/ai/Squad.hpp/.cpp` | `Squad`: members, the leader, wedge slots, the radio, attack tokens, search sectors, orders, reserves, sizing up hostile sites |
 | `sandbox/src/ai/Driving.hpp/.cpp` | `DriverMover` (drives a vehicle to a point) and `Traveller` (the NPC's Mover: walk, or take a vehicle) |
 | `sandbox/src/ai/Site.hpp/.cpp` | `Site`: an outpost or camp, its garrison, the alarm, sending reserves, reports; the "AI sites" debug channel |
+| `sandbox/src/ai/Trace.hpp/.cpp` | `AiTrace`: records the NPCs for `tools/ai_replay.py` (`SAVANNA_AI_TRACE`) |
 | `sandbox/src/ai/Route.hpp` | `Route`: next to a Spline, makes it a patrol route (foot or vehicle, loop or back and forth, the pause at each waypoint) |
 | `sandbox/src/AutoTestAi.cpp` | the `ai` autotest steps |
 | `sandbox/assets/ai/archetypes.json` | `militia_rifleman`, `gang_raider` |
@@ -358,11 +359,32 @@ player: they watch you, and fight back if you shoot one of them.
 lines); F1 > Debug draw > "AI brains", "AI perception" and "AI sites" show
 them in the world.
 
+**Watching it.** `SAVANNA_AI_TRACE=<file>` records what the NPCs do
+(`AiTrace`, `sandbox/src/ai/Trace.hpp`) and `tools/ai_replay.py` turns that into
+a top-down video:
+
+```
+cd build/bin
+SAVANNA_SCENE=scenes/militia_outpost.json SAVANNA_AI_TRACE=/tmp/npcs.jsonl \
+  SAVANNA_AI_TRACE_SECONDS=90 VE_NULL_GPU=1 VE_FIXED_DT=0.0333333 xvfb-run -a ./savanna
+python3 ../../tools/ai_replay.py /tmp/npcs.jsonl npcs.mp4 --title "Ridge outpost" --speed 2
+```
+
+The map is the navmesh seen from above (a 160 m square round the first Site;
+`SAVANNA_AI_TRACE_AREA=x0,z0,x1,z1` for another), with the roads and the
+patrol routes. NPCs are dots in their faction's colour, vehicles boxes, sites
+circles in their alarm's colour, and shots tracers. A side panel shows every
+NPC's goal and health and the log lines as they come (`Npc::log`). It runs
+headless with no GPU (90 s of the outpost records in a few minutes, and the
+video renders in about a minute and a half), so it is also a quick way to see
+what a behaviour change does.
+`--frame <s>` writes one PNG.
+
 **Saved games.** The reputation changes (`FactionTable::adjust`) are saved
 with the game (F5) in the save's `game` section and restored on loading (F9)
 (`FactionTable::saveAdjustments` / `loadAdjustments`, Hud.cpp).
 
-**Tests.** `SAVANNA_AUTOTEST=ai` (steps 92-96, no GPU, 9 s).
+**Tests.** `SAVANNA_AUTOTEST=ai` (steps 92-96, no GPU, 10 s).
 
 Step 92 puts a
 militia observer 300 m above the camp, so nothing of the world is in the
@@ -411,6 +433,8 @@ Step 95 puts the jeep in the yard, facing open ground, and checks that:
 - on a vehicle route a squad of two takes the squad's jeep: the leader
   drives, the other gets in before it moves, and they go round the route;
 - when they meet a raider the jeep stops and both get out and fight;
+- a driver at the wheel of a stopped jeep walks a short trip (gets out);
+- a militiaman of no squad leaves another squad's free jeep alone and walks;
 - a save keeps the factions' reputations, and loading it brings them back.
 
 Step 96 puts a militia post (a squad of two and a reserve of one) and a far
@@ -422,4 +446,6 @@ militia post (a reserve of one) on the navmesh, and checks that:
 - a lone militia scout on a route that sees a gang camp of three goes around
   it and reports it, and the post goes Alert;
 - a gang patrol of one meeting the post (three) goes around it, and a gang
-  patrol of four assaults it and closes in.
+  patrol of four assaults it and closes in;
+- the trace (`AiTrace`) recorded the fight: the map, the raider until it died,
+  the shots and the alarm.

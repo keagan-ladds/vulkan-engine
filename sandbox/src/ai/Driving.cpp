@@ -285,11 +285,18 @@ ve::GameObject* Traveller::chooseVehicle() const
         const DriveSeat* seat = g ? g->getComponent<DriveSeat>() : nullptr;
         return seat && seat->vehicle() && (!seat->occupied() || seat->driverId() == n.id());
     };
-    if (const Squad* squad = n.squadObject(); squad && !squad->vehicle.empty())
-        if (ve::GameObject* g = s.find(squad->vehicle); free(g)) return g;
+    const Squad* mine = n.squadObject();
+    if (mine && !mine->vehicle.empty())
+        if (ve::GameObject* g = s.find(mine->vehicle); free(g)) return g;
+    // Another squad's vehicle is theirs while any of them lives.
+    std::vector<std::string> claimed;
+    s.forEachActive<Squad>([&](Squad& other) {
+        if (&other != mine && !other.vehicle.empty() && !other.members().empty()) claimed.push_back(other.vehicle);
+    });
     ve::GameObject* best = nullptr;
     float bestDistance = vehicleSearch;
     s.forEachWithin<DriveSeat>(n.transform().position(), vehicleSearch, [&](DriveSeat& seat, float d) {
+        if (std::find(claimed.begin(), claimed.end(), seat.gameObject().name()) != claimed.end()) return;
         if (d < bestDistance && free(&seat.gameObject())) {
             best = &seat.gameObject();
             bestDistance = d;
@@ -307,6 +314,10 @@ void Traveller::plan()
 {
     Npc& n = npc();
     m_wait = 0.0f;
+    // At the wheel of a stopped vehicle, a short trip off a vehicle route is walked: get out.
+    if (n.mounted() && n.driving() && !preferVehicle && !stayAboard && glm::length(n.vehicleVelocity()) < 1.5f &&
+        flatDistance(n.transform().position(), m_target) <= driveDistance)
+        n.exitVehicle();
     if (n.mounted()) {
         if (n.driving()) {
             m_leg = Leg::Driving;

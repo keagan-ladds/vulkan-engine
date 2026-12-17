@@ -248,6 +248,7 @@ public:
     glm::vec3 m_aiJeepFrom{0.0f};
     // Sites (step 96): how far the far reserve (or the gang leader) was, Alert seen, the post's reports before.
     void siteStep();
+    uint64_t m_aiHitchhiker = 0; ///< ai: the NPC of no squad beside the convoy's jeep (vehicleNpcStep)
     float m_aiFarFrom = 0.0f;
     bool m_aiSawAlert = false;
     int m_aiReports = 0;

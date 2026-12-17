@@ -7,6 +7,7 @@
 #include "ai/Perception.hpp"
 #include "ai/Route.hpp"
 #include "ai/Squad.hpp"
+#include "ai/Trace.hpp"
 
 #include <ve/anim/Animation.hpp>
 #include <ve/assets/AssetManager.hpp>
@@ -430,6 +431,7 @@ void Npc::die()
 
 void Npc::log(const std::string& line) const
 {
+    AiTrace::note(name() + ": " + line);
     static const bool on = ve::env::get("SAVANNA_AI_LOG").has_value();
     if (on) ve::log::info("[ai] {:.1f} s {}: {}", m_perception ? double(m_perception->clock()) : 0.0, name(), line);
 }

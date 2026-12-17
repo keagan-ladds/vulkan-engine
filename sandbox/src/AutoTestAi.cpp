@@ -26,6 +26,7 @@
 #include "ai/Perception.hpp"
 #include "ai/Route.hpp"
 #include "ai/Site.hpp"
+#include "ai/Trace.hpp"
 #include "ai/Squad.hpp"
 
 #include <ve/core/Log.hpp>
@@ -38,7 +39,10 @@
 #include <ve/scene/Scene.hpp>
 #include <ve/world/Terrain.hpp>
 
+#include <algorithm>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <string>
 
@@ -666,6 +670,11 @@ void AutoTest::vehicleNpcStep()
                   m_aiMounted && n->traveller().drives == 1 && moved > 35.0f && !n->mounted() && n->agent() && off < 2.5f,
                   fmt("the jeep moved %.0f m; he ended ", double(moved)) + fmt("%.1f m from the waypoint, ", double(off)) + where(n) +
                       ", backed up " + std::to_string(n->driver().reverses) + " times");
+            // At the wheel of the stopped jeep, a short trip is walked: he gets out.
+            const bool seated = n->enterVehicle(*jeep, true);
+            n->mover().moveTo(onNav(jeep->transform().position() - jeep->transform().forward() * 7.0f), Urgency::Walk);
+            check("at the wheel of a stopped vehicle, a short trip (7 m) is walked: he gets out", seated && !n->mounted() &&
+                  n->traveller().leg() == Traveller::Leg::Foot, where(n));
             // On to the convoy: a squad of two with the jeep and a route round it.
             n->destroy();
             const glm::vec3 a = onNav(jeep->transform().position() - jeep->transform().forward() * 40.0f);
@@ -693,6 +702,13 @@ void AutoTest::vehicleNpcStep()
                 m.transform().setPosition(onNav(jeep->transform().position() + side * (5.0f + 2.0f * float(i))));
                 m_aiObjects.push_back(m.id());
             }
+            // And a militiaman of no squad by the jeep, to see that he leaves the convoy's jeep alone.
+            Npc& h = scene().spawn<Npc>();
+            h.setName("AI hitchhiker");
+            h.archetype = "militia_rifleman";
+            h.seed = 45;
+            h.transform().setPosition(onNav(jeep->transform().position() - side * 3.0f));
+            m_aiHitchhiker = h.id();
             m_aiMounted = m_aiApart = false;
             next(3);
         } else if (m_t > 90.0f) fail("drives the long trip (" + where(n) + ")");
@@ -704,6 +720,15 @@ void AutoTest::vehicleNpcStep()
         if (!lead || !other) {
             fail("the convoy is there");
             break;
+        }
+        if (auto* h = dynamic_cast<Npc*>(scene().findById(m_aiHitchhiker)); h && m_t > 0.3f) {
+            // The jeep is free and near, but the convoy's: a long trip is walked.
+            const bool free = !jeep->getComponent<DriveSeat>()->occupied() && !lead->squadObject()->members().empty();
+            h->mover().moveTo(onNav(h->transform().position() + jeep->transform().forward() * 55.0f), Urgency::Walk);
+            check("a long trip (55 m) beside another squad's free jeep is walked: it's theirs", free && h->traveller().leg() == Traveller::Leg::Foot,
+                  std::string(free ? "the jeep free; " : "the jeep taken already; ") + where(h));
+            h->destroy();
+            m_aiHitchhiker = 0;
         }
         const bool together = lead->driving() && other->mounted() && other->vehicleObject() == lead->vehicleObject();
         if (glm::length(lead->vehicleVelocity()) > 3.0f && !together && !m_aiApart) { // drove off without him
@@ -797,6 +822,47 @@ void AutoTest::vehicleNpcStep()
     }
 }
 
+namespace {
+
+std::string aiTracePath()
+{
+    return (std::filesystem::temp_directory_path() / "savanna_ai_trace_test.jsonl").string();
+}
+
+// The trace of the site fight so far: a map with walkable cells and the routes'
+// splines, then frames with the raider, shots and the post's alarm in the log lines.
+template <class Check>
+void checkTrace(const Check& check)
+{
+    std::ifstream in(aiTracePath());
+    std::string line;
+    int frames = 0, walkable = 0, shots = 0;
+    bool map = false, raider = false, dead = false, combat = false;
+    while (std::getline(in, line)) {
+        const ve::Json j = ve::Json::parse(line, nullptr, false);
+        if (j.is_discarded()) continue;
+        if (j.contains("map")) {
+            map = true;
+            for (const auto& row : j["map"]["rows"]) {
+                const std::string cells = row.get<std::string>();
+                walkable += int(std::count(cells.begin(), cells.end(), '#'));
+            }
+            continue;
+        }
+        ++frames;
+        for (const auto& n : j["npcs"])
+            if (n[0] == "AI site raider") raider = true, dead |= n[8].get<bool>();
+        shots += int(j["shots"].size());
+        for (const auto& note : j.value("notes", ve::Json::array())) combat |= note.get<std::string>().find("AI post: combat") != std::string::npos;
+    }
+    check("the trace (SAVANNA_AI_TRACE) records it: a navmesh map, the raider until it died, the shots, the alarm",
+          map && walkable > 1000 && frames > 50 && raider && dead && shots > 0 && combat,
+          std::to_string(frames) + " frames, " + std::to_string(walkable) + " walkable cells, " + std::to_string(shots) + " shots" +
+              (raider ? (dead ? ", the raider dead" : ", the raider alive") : ", no raider") + (combat ? ", combat logged" : ", no combat logged"));
+}
+
+} // namespace
+
 void AutoTest::siteStep()
 {
     const auto check = [](const std::string& name, bool ok, const std::string& detail = {}) { AutoTest::check("sites: " + name, ok, detail); };
@@ -862,6 +928,8 @@ void AutoTest::siteStep()
         spawnSquad("AI post reserve", "militia_rifleman", 1, postAt + glm::vec2(-6.0f, 8.0f), "", true);
         spawnSite("AI far post", "ridge_volunteers", farAt, "AI far reserve");
         spawnSquad("AI far reserve", "militia_rifleman", 1, farAt, "", true);
+        // Record it all (SAVANNA_AI_TRACE's recorder), to read back after the fight.
+        m_aiObjects.push_back(scene().spawn<AiTrace>(aiTracePath()).id());
         if (player) {
             m_aiPlayerWas = player->transform().position();
             player->setPose(groundAt(layout::kCamp + glm::vec2(150.0f, -150.0f)), 0.0f, 0.0f);
@@ -925,6 +993,7 @@ void AutoTest::siteStep()
             m_aiSawAlert |= post->alarm() == Alarm::Alert;
             if (m_aiSawAlert && post->alarm() == Alarm::Calm) {
                 check("with the raider dead it drops back: combat, then alert, then calm", true, std::to_string(int(m_t)) + " s");
+                checkTrace(check);
                 next(3);
             } else if (m_t > 90.0f) fail(std::string("the alarm winds down (") + alarmName(post->alarm()) + ")");
         }

@@ -261,6 +261,16 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   normal is derived from the height map. Testbed test `render.parallax`
   (a material plane and a decal: the floor sinks, the rim hides it, the rim
   shades it).
+- **Watch the NPCs as a top-down video** (sandbox, docs/19-npc-architecture.md,
+  "Watching it"): `SAVANNA_AI_TRACE=<file>` records every NPC, vehicle, site,
+  shot and log line, headless and with no GPU, and `tools/ai_replay.py` turns
+  the recording into an MP4 (the navmesh as the map; goals, health and the
+  log in a side panel). Autotest `ai` step 96 checks a recording.
+- **NPCs leave other squads' vehicles alone, and walk short trips**: a
+  vehicle named by another squad (`Squad::vehicle`) is theirs while any of
+  them lives, and a driver whose vehicle has stopped gets out for a short trip
+  instead of driving it (seen in the first replay: a rifleman hopping in and
+  out of the road patrol's jeep). Autotest `ai` step 95.
 - **NPC sites** (sandbox, docs/19-npc-architecture.md step 5): a `Site` is an
   outpost or camp with a faction and a garrison of squads. Its alarm (Calm,
   Alert, Combat) follows what the garrison perceives; in Combat it tells every
