@@ -1,0 +1,109 @@
+#pragma once
+
+// =============================================================================
+// Goals - what an NPC can be doing (Brain.hpp picks between them).
+//
+//   Patrol       0.1   walk the route's waypoints, pausing at each (or stay home)
+//   Watch        0.35  a wary stranger in view nearby: stop and keep an eye on them
+//   Investigate  0.5   a noise with no source, or a half-seen figure: go and look
+//   Search       0.7   a threat seen earlier, gone from view: its last position, then around it
+//   Engage       0.9   a threat in view (or just lost): aim, close in, fire
+//
+// Each holds only its own state; everything it knows comes from the Npc's
+// memory (Perception) and parts.
+// =============================================================================
+
+#include "ai/Brain.hpp"
+
+#include <glm/glm.hpp>
+
+#include <cstdint>
+#include <map>
+
+namespace savanna {
+
+/// Walks the route (Npc::routeView), pausing at each waypoint; without one, stays home.
+class PatrolGoal : public Goal {
+public:
+    const char* name() const override { return "Patrol"; }
+    float score(Npc&) override { return 0.1f; }
+    void enter(Npc& npc) override;
+    bool update(Npc& npc, float dt) override;
+    int reached = 0; ///< waypoints reached so far (tests)
+
+private:
+    size_t m_index = 0;
+    int m_dir = 1;
+    float m_wait = 0.0f;
+};
+
+/// Keeps an eye on a wary (not hostile) stranger in view within `range`.
+class WatchGoal : public Goal {
+public:
+    float range = 25.0f;     ///< m
+    float watchTime = 12.0f; ///< s it keeps an eye on someone who keeps their distance, then goes back to work
+    float closeRange = 6.0f; ///< m: closer than this, it watches them however long it takes
+    const char* name() const override { return "Watch"; }
+    float score(Npc& npc) override;
+    bool update(Npc& npc, float dt) override;
+    void exit(Npc& npc) override;
+
+private:
+    uint64_t m_target = 0;
+    std::map<uint64_t, float> m_watched; ///< entity -> seconds watched
+};
+
+/// Goes to a noise with no known source or a half-seen figure, and looks around there.
+class InvestigateGoal : public Goal {
+public:
+    const char* name() const override { return "Investigate"; }
+    float score(Npc& npc) override;
+    void enter(Npc& npc) override;
+    bool update(Npc& npc, float dt) override;
+    int done = 0; ///< investigations finished (tests)
+
+private:
+    bool pick(Npc& npc, glm::vec3& at, uint64_t& id, float& stamp) const;
+    glm::vec3 m_at{0.0f};
+    uint64_t m_id = 0;       ///< the entity looked for (0: a disturbance)
+    float m_stamp = 0.0f;    ///< its lastPerceived / the disturbance's time
+    float m_look = -1.0f;    ///< < 0: on the way; else seconds of looking left
+    float m_handledNoise = -1.0f;
+    std::map<uint64_t, float> m_handled; ///< entity -> lastPerceived when investigated
+};
+
+/// Fights the best threat (Perception::bestThreat) while it is in view or just lost.
+class EngageGoal : public Goal {
+public:
+    float lostAfter = 1.5f; ///< s out of view before Search takes over
+    const char* name() const override { return "Engage"; }
+    float score(Npc& npc) override;
+    void enter(Npc& npc) override;
+    bool update(Npc& npc, float dt) override;
+    void exit(Npc& npc) override;
+    uint64_t target() const { return m_target; } ///< who it is fighting (tests)
+
+private:
+    uint64_t m_target = 0;
+    float m_react = 0.0f;
+};
+
+/// Searches for a threat that got away: its last known position, then points around it.
+class SearchGoal : public Goal {
+public:
+    const char* name() const override { return "Search"; }
+    float score(Npc& npc) override;
+    void enter(Npc& npc) override;
+    bool update(Npc& npc, float dt) override;
+    int done = 0; ///< searches finished (tests)
+
+private:
+    const struct Known* pick(Npc& npc) const;
+    uint64_t m_target = 0;
+    glm::vec3 m_center{0.0f};
+    int m_point = 0;        ///< 0: going to the last known position; then search points
+    float m_look = -1.0f;   ///< < 0: moving; else seconds of looking left
+    std::map<uint64_t, float> m_searched; ///< entity -> lastPerceived when searched
+};
+
+} // namespace savanna

@@ -62,9 +62,13 @@ public:
     // What Q / right mouse throws.
     void setThrowable(std::shared_ptr<ve::Mesh> mesh, std::shared_ptr<ve::Material> material, ve::Collider collider);
     void throwRock();
-    // V / gamepad left shoulder: a "shot" along the view: leaves a bullet-hole decal
-    // (ve::DecalSystem) on whatever static surface it hits. Returns whether it hit.
+    // V / gamepad left shoulder: a "shot" along the view: NPCs within kGunshotRange hear
+    // it, an NPC it hits takes kShotDamage (and holds a grudge), and it leaves a bullet-hole
+    // decal (ve::DecalSystem) on whatever static surface it hits. Returns whether it hit.
     // Test hook: SAVANNA_SHOOT=n fires n shots spread around the view a second in.
+    static constexpr float kShotDamage = 25.0f; ///< what the player's shot does to an NPC
+    static constexpr float kStepRange = 6.0f;        ///< m: NPCs within it hear a walking footstep
+    static constexpr float kSprintStepRange = 15.0f; ///< m: ... and a sprinting one
     bool shoot() { return shoot(lookDirection()); }
     bool shoot(const glm::vec3& direction);
 

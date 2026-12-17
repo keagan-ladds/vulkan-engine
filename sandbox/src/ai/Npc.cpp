@@ -1,0 +1,322 @@
+#include "ai/Npc.hpp"
+
+#include "ai/Combat.hpp"
+#include "ai/Faction.hpp"
+#include "ai/Perception.hpp"
+#include "ai/Route.hpp"
+
+#include <ve/anim/Animation.hpp>
+#include <ve/assets/AssetManager.hpp>
+#include <ve/assets/DataAsset.hpp>
+#include <ve/assets/Model.hpp>
+#include <ve/core/Env.hpp>
+#include <ve/core/Log.hpp>
+#include <ve/debug/Debug.hpp>
+#include <ve/nav/Navigation.hpp>
+#include <ve/physics/Physics.hpp>
+#include <ve/render/Material.hpp>
+#include <ve/render/Renderer.hpp>
+#include <ve/scene/Components.hpp>
+#include <ve/scene/MeshComponents.hpp>
+#include <ve/scene/Reflection.hpp>
+#include <ve/scene/Scene.hpp>
+#include <ve/scene/Spline.hpp>
+#include <ve/scene/Transform.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <functional>
+
+namespace savanna {
+
+VE_REGISTER_TYPE(Npc, "Npc")
+{
+    t.category("AI");
+    t.field("archetype", &Npc::archetype).tooltip("an entry of ai/archetypes.json, e.g. militia_rifleman");
+    t.field("route", &Npc::route).tooltip("the name of an object with a Spline to patrol (\"\": stay near home)");
+    t.field("squad", &Npc::squad).tooltip("the name of its Squad object (\"\": on its own)");
+    t.field("seed", &Npc::seed);
+}
+
+VE_REGISTER_TYPE(Route, "Route")
+{
+    t.category("AI");
+    t.enumField("mode", &Route::mode, {"Foot", "Vehicle"}).tooltip("how the patrol travels it");
+    t.field("loop", &Route::loop).tooltip("after the last waypoint, back to the first (else back and forth)");
+    t.field("pause", &Route::pause).range(0.0f, 120.0f).tooltip("seconds at each waypoint");
+}
+
+namespace {
+float yawOf(const glm::vec3& forward)
+{
+    return std::atan2(-forward.x, -forward.z);
+}
+
+ve::GameObject* findDescendant(ve::GameObject& root, const std::string& name)
+{
+    if (root.name() == name) return &root;
+    for (ve::Transform* c : root.transform().children())
+        if (ve::GameObject* g = findDescendant(c->gameObject(), name)) return g;
+    return nullptr;
+}
+} // namespace
+
+Npc::Npc() : GameObject("Npc"), m_brain(makeGoals())
+{
+    m_agent = &addComponent<ve::NavAgent>();
+    m_agent->radius = 0.35f;
+    m_agent->height = 1.8f;
+    m_agent->angularSpeed = 300.0f;
+    m_agent->stoppingDistance = 0.5f;
+
+    auto& body = addComponent<ve::Rigidbody>(ve::Collider{}, ve::BodyType::Kinematic);
+    body.shape = ve::ColliderShape::Capsule;
+    body.shapeSize = {0.6f, 1.75f, 0.6f};
+    body.shapeOffset = {0.0f, 0.9f, 0.0f};
+
+    addComponent<Faction>();
+    addComponent<Perceivable>().center = {0.0f, 1.1f, 0.0f};
+    m_perception = &addComponent<Perception>();
+    m_health = &addComponent<Health>();
+    m_weapon = &addComponent<Weapon>();
+    m_feet = &addComponent<FootMover>();
+    m_mover = m_feet;
+}
+
+void Npc::applyArchetype()
+{
+    const auto all = ve::DataAssets::get(kArchetypes);
+    if (!all || !all->is_object() || !all->contains(archetype)) {
+        ve::log::warn("Npc '{}': no archetype '{}' in {}", name(), archetype, kArchetypes);
+        return;
+    }
+    const ve::Json& a = (*all)[archetype];
+    getComponent<Faction>()->id = a.value("faction", std::string());
+    m_model = a.value("model", m_model);
+    m_health->max = m_health->current = a.value("health", 100.0f);
+    if (const ve::Json* p = a.contains("perception") ? &a["perception"] : nullptr) {
+        m_perception->sightRange = p->value("sightRange", m_perception->sightRange);
+        m_perception->fov = p->value("fov", m_perception->fov);
+        m_perception->detectTime = p->value("detectTime", m_perception->detectTime);
+        m_perception->memorySeconds = p->value("memorySeconds", m_perception->memorySeconds);
+    }
+    if (a.contains("weapon")) {
+        const ve::Json& w = a["weapon"];
+        m_weapon->damage = w.value("damage", m_weapon->damage);
+        m_weapon->fireRate = w.value("fireRate", m_weapon->fireRate);
+        m_weapon->spread = w.value("spread", m_weapon->spread);
+        m_weapon->magazine = w.value("magazine", m_weapon->magazine);
+        m_weapon->reloadTime = w.value("reloadTime", m_weapon->reloadTime);
+    } else {
+        removeComponent(m_weapon); // unarmed
+        m_weapon = nullptr;
+    }
+    if (a.contains("brain")) {
+        const ve::Json& b = a["brain"];
+        m_tuning.accuracy = b.value("accuracy", m_tuning.accuracy);
+        m_tuning.reactionTime = b.value("reactionTime", m_tuning.reactionTime);
+        m_tuning.engageRange = b.value("engageRange", m_tuning.engageRange);
+        m_tuning.investigateTime = b.value("investigateTime", m_tuning.investigateTime);
+        m_tuning.searchRadius = b.value("searchRadius", m_tuning.searchRadius);
+        m_tuning.searchPoints = b.value("searchPoints", m_tuning.searchPoints);
+        m_tuning.canDrive = b.value("canDrive", m_tuning.canDrive);
+        m_feet->walkSpeed = b.value("walkSpeed", m_feet->walkSpeed);
+        m_feet->runSpeed = b.value("runSpeed", m_feet->runSpeed);
+    }
+}
+
+void Npc::buildBody()
+{
+    try {
+        auto m = assets().loadModel(m_model);
+        ve::GameObject& body = scene().instantiate(*m, this);
+        m_body = &body;
+        body.transform().setLocalRotation(glm::angleAxis(3.14159265f, glm::vec3(0, 1, 0))); // the model faces +Z
+        if (ve::Animator* animator = body.getComponent<ve::Animator>()) {
+            m_animator = animator;
+            animator->play("Idle", 0.0f);
+        }
+        auto& feet = body.addComponent<ve::FootIK>();
+        feet.layers = ~(1u << std::max(0, physics().layer("Debris")));
+        m_lookIk = &body.addComponent<ve::LookAtIK>();
+        // The rifle arm: chest and right arm turn the (hanging) arm onto the target.
+        auto& aim = body.addComponent<ve::AimIK>();
+        m_aimIk = &aim;
+        aim.chain = {{"Chest", 0.2f}, {"UpperArm.R", 0.8f}};
+        aim.effector = "UpperArm.R";
+        aim.axis = {0.0f, -1.0f, 0.0f};
+        aim.maxAngle = 170.0f;
+        aim.blendTime = 0.3f;
+        // A stand-in rifle in the right hand, along the arm.
+        if (m_weapon)
+            if (ve::GameObject* hand = findDescendant(body, "Hand.R")) {
+                ve::GameObject& rifle = scene().spawn("Rifle");
+                rifle.setParent(hand, false);
+                rifle.transform().setLocalPosition({0.0f, -0.3f, 0.03f});
+                auto& shape = rifle.addComponent<ve::PrimitiveRenderer>();
+                shape.size = {0.05f, 0.85f, 0.08f};
+                shape.color = {0.06f, 0.05f, 0.045f, 1.0f};
+                shape.roughness = 0.5f;
+                shape.metallic = 0.6f;
+            }
+        // The uniform: the archetype's colours on the model's materials, by name.
+        const auto all = ve::DataAssets::get(kArchetypes);
+        if (all && all->contains(archetype) && (*all)[archetype].contains("tint")) {
+            const ve::Json& tint = (*all)[archetype]["tint"];
+            std::function<void(ve::GameObject&)> paint = [&](ve::GameObject& g) {
+                if (auto* r = g.getComponent<ve::MeshRenderer>())
+                    for (auto& mat : r->materials) {
+                        if (!mat || !tint.contains(mat->name) || !tint[mat->name].is_array()) continue;
+                        const ve::Json& c = tint[mat->name];
+                        auto fresh = renderer().createStandardMaterial();
+                        fresh->name = mat->name;
+                        fresh->setBaseColor({c[0].get<float>(), c[1].get<float>(), c[2].get<float>(), 1.0f}).setRoughness(0.85f);
+                        mat = fresh;
+                    }
+                for (ve::Transform* t : g.transform().children()) paint(t->gameObject());
+            };
+            paint(body);
+        }
+    } catch (const std::exception& e) {
+        ve::log::warn("Npc '{}': {}", name(), e.what());
+    }
+}
+
+void Npc::start()
+{
+    applyArchetype();
+    m_rng.seed(uint32_t(seed) * 2654435761u + 7u);
+    m_home = transform().position();
+    m_health->onDeath = [this](uint64_t) { die(); };
+    buildBody();
+}
+
+void Npc::setMover(Mover* mover)
+{
+    if (m_mover && m_mover != mover) m_mover->stop();
+    m_mover = mover ? mover : m_feet;
+}
+
+bool Npc::dead() const
+{
+    return m_dead;
+}
+
+const RouteView& Npc::routeView()
+{
+    ve::GameObject* g = route.empty() ? nullptr : scene().find(route);
+    ve::Spline* s = g ? g->getComponent<ve::Spline>() : nullptr;
+    if (!s) {
+        m_route.points.clear();
+        return m_route;
+    }
+    if (s->version() == m_routeVersion) return m_route;
+    m_routeVersion = s->version();
+    const auto path = s->path();
+    m_route.points.clear();
+    for (size_t i = 0; i < path->pointCount(); ++i) m_route.points.push_back(path->at(path->pointDistance(i)).position);
+    const Route* r = g->getComponent<Route>();
+    m_route.loop = r ? r->loop : s->closed();
+    m_route.pause = r ? r->pause : 3.0f;
+    return m_route;
+}
+
+void Npc::face(const glm::vec3& point, float dt)
+{
+    m_agent->updateRotation = false;
+    const glm::vec3 to = point - transform().position();
+    if (glm::length(glm::vec2(to.x, to.z)) < 0.05f) return;
+    const float want = std::atan2(-to.x, -to.z), now = yawOf(transform().forward());
+    const float turn = std::clamp(std::remainder(want - now, 6.2831853f), -glm::radians(m_agent->angularSpeed) * dt,
+                                  glm::radians(m_agent->angularSpeed) * dt);
+    transform().setRotation(glm::angleAxis(now + turn, glm::vec3(0, 1, 0)));
+    if (ve::LookAtIK* look = m_lookIk.get(scene())) look->setTarget(point + glm::vec3(0.0f, 0.4f, 0.0f));
+}
+
+void Npc::aim(const glm::vec3& point, float dt)
+{
+    face(point, dt);
+    m_aiming = true;
+    if (ve::AimIK* a = m_aimIk.get(scene())) a->setTarget(point);
+}
+
+void Npc::relax()
+{
+    m_agent->updateRotation = true;
+    m_aiming = false;
+    if (ve::AimIK* a = m_aimIk.get(scene())) a->clearTarget();
+    if (ve::LookAtIK* look = m_lookIk.get(scene())) look->clearTarget();
+}
+
+void Npc::lookAround(float dt)
+{
+    m_agent->updateRotation = false;
+    m_lookPhase += dt;
+    const float yaw = yawOf(transform().forward()) + std::sin(m_lookPhase * 0.9f) * glm::radians(50.0f) * dt;
+    transform().setRotation(glm::angleAxis(yaw, glm::vec3(0, 1, 0)));
+}
+
+void Npc::die()
+{
+    if (m_dead) return;
+    m_dead = true;
+    log("dies");
+    m_brain.reset(*this);
+    m_mover->stop();
+    relax();
+    removeComponent(m_agent); // out of the crowd: others walk around the body
+    m_agent = nullptr;
+    if (auto* p = getComponent<Perceivable>()) p->enabled = false; // nobody is afraid of the dead
+    m_perception->enabled = false;
+    if (m_weapon) m_weapon->enabled = false;
+    if (ve::GameObject* body = m_body.get(scene())) { // on its back where it stood
+        body->transform().setLocalRotation(glm::angleAxis(3.14159265f, glm::vec3(0, 1, 0)) *
+                                           glm::angleAxis(-1.5707963f, glm::vec3(1, 0, 0)));
+        body->transform().setLocalPosition({0.0f, 0.15f, 0.0f});
+        if (ve::Animator* a = m_animator.get(scene())) a->speed = 0.0f;
+        if (auto* feet = body->getComponent<ve::FootIK>()) feet->enabled = false;
+    }
+}
+
+void Npc::log(const std::string& line) const
+{
+    static const bool on = ve::env::get("SAVANNA_AI_LOG").has_value();
+    if (on) ve::log::info("[ai] {}: {}", name(), line);
+}
+
+void Npc::update(float dt)
+{
+    if (m_dead) return;
+    m_brain.update(*this, dt);
+    if (m_brain.switches() != m_loggedSwitches) {
+        m_loggedSwitches = m_brain.switches();
+        const glm::vec3 p = transform().position();
+        char b[96];
+        std::snprintf(b, sizeof b, " at %.1f %.1f %.1f", double(p.x), double(p.y), double(p.z));
+        log(std::string("goal ") + m_brain.currentName() + b + " (" + m_brain.scores() + ")");
+    }
+
+    // Walk / Idle from the actual speed.
+    const glm::vec3 v = m_mover->velocity();
+    const float speed = glm::length(glm::vec2(v.x, v.z));
+    const bool walking = speed > 0.25f;
+    if (ve::Animator* a = m_animator.get(scene())) {
+        if (walking != m_walking) a->play(walking ? "Walk" : "Idle", 0.3f);
+        a->speed = walking ? std::clamp(speed / std::max(m_feet->walkSpeed, 0.1f), 0.6f, 2.6f) : 1.0f;
+    }
+    m_walking = walking;
+    if (ve::debug::enabled(kDebugChannel)) drawDebug();
+}
+
+void Npc::drawDebug() const
+{
+    char line[160];
+    std::snprintf(line, sizeof line, "%s [%s] %s  hp %.0f  ammo %d  %s %s", name().c_str(), archetype.c_str(), m_brain.currentName(),
+                  double(m_health->current), m_weapon ? m_weapon->ammo() : 0, m_mover->kind(), moveStateName(m_mover->state()));
+    const glm::vec3 head = transform().position() + glm::vec3(0.0f, 2.3f, 0.0f);
+    ve::debug::text(head, line, ve::debug::kYellow);
+    ve::debug::text(head + glm::vec3(0.0f, -0.25f, 0.0f), m_brain.scores(), ve::debug::kWhite);
+}
+
+} // namespace savanna

@@ -1,5 +1,6 @@
 #include "Player.hpp"
 
+#include "ai/Combat.hpp"
 #include "ai/Faction.hpp"
 #include "ai/Perception.hpp"
 
@@ -246,7 +247,10 @@ void Player::throwRock()
 bool Player::shoot(const glm::vec3& direction)
 {
     const auto hit = physics().raycast(eyePosition(), direction, 150.0f);
+    // NPCs hear it, and whoever it hits is hurt (docs/19-npc-architecture.md).
+    Perception::emitSound(scene(), {eyePosition(), kGunshotRange, id()});
     if (!hit) return false;
+    if (hit->gameObject && applyDamage(*hit->gameObject, kShotDamage, id(), eyePosition())) return true;
     // Only on things that don't move: a decal stays where it was put (a
     // crate rolling away would leave its hole floating in the air).
     if (hit->body && hit->body->type != ve::BodyType::Static) return false;
@@ -533,6 +537,8 @@ void Player::footstep()
     // The physics surface underfoot -> a sound (Footsteps.hpp).
     m_stepSurface = m_controller->groundSurface();
     const glm::vec3 feet = transform().position();
+    // NPCs nearby hear it: a sprint carries further (docs/19-npc-architecture.md).
+    Perception::emitSound(scene(), {feet, m_sprinting ? kSprintStepRange : kStepRange, id()});
     const std::string sound = footstepSound(scene(), m_stepSurface, feet);
     m_stepSound = sound;
     static std::mt19937 rng(5);

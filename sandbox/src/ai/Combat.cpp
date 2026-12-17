@@ -1,0 +1,149 @@
+#include "ai/Combat.hpp"
+
+#include "Player.hpp"
+#include "ai/Faction.hpp"
+#include "ai/Perception.hpp"
+
+#include <ve/debug/Debug.hpp>
+#include <ve/physics/Physics.hpp>
+#include <ve/scene/Components.hpp>
+#include <ve/scene/Reflection.hpp>
+#include <ve/scene/Scene.hpp>
+#include <ve/scene/Transform.hpp>
+
+#include <algorithm>
+#include <cmath>
+
+namespace savanna {
+
+VE_REGISTER_TYPE(Health, "Health")
+{
+    t.category("AI");
+    t.field("max", &Health::max).range(1.0f, 10000.0f);
+    t.field("current", &Health::current).range(0.0f, 10000.0f);
+}
+
+VE_REGISTER_TYPE(Weapon, "Weapon")
+{
+    t.category("AI");
+    t.field("damage", &Weapon::damage).range(0.0f, 1000.0f).tooltip("per hit");
+    t.field("fireRate", &Weapon::fireRate).range(0.1f, 30.0f).tooltip("shots per second");
+    t.field("range", &Weapon::range).range(1.0f, 2000.0f).tooltip("m");
+    t.field("spread", &Weapon::spread).range(0.0f, 30.0f).tooltip("degrees");
+    t.field("magazine", &Weapon::magazine);
+    t.field("reloadTime", &Weapon::reloadTime).range(0.0f, 20.0f).tooltip("s");
+    t.field("muzzleOffset", &Weapon::muzzleOffset).tooltip("the muzzle in the owner's space (m)");
+}
+
+float Health::damage(float amount, uint64_t attacker, const glm::vec3& from)
+{
+    if (dead() || amount <= 0.0f) return 0.0f;
+    const float taken = std::min(amount, current);
+    current -= taken;
+    if (attacker) m_lastAttacker = attacker;
+    if (Perception* p = gameObject().getComponent<Perception>()) p->onAttacked(attacker, from);
+    if (dead() && onDeath) onDeath(m_lastAttacker);
+    return taken;
+}
+
+bool applyDamage(ve::GameObject& target, float amount, uint64_t attacker, const glm::vec3& from)
+{
+    ve::GameObject* victim = nullptr;
+    Health* health = nullptr;
+    Player* player = nullptr;
+    for (ve::Transform* t = &target.transform(); t && !victim; t = t->parent()) {
+        ve::GameObject& g = t->gameObject();
+        if ((health = g.getComponent<Health>())) victim = &g;
+        else if ((player = dynamic_cast<Player*>(&g))) victim = &g;
+    }
+    if (!victim) return false;
+    if (health) {
+        if (health->dead()) return false;
+        health->damage(amount, attacker, from);
+    } else {
+        player->damage(amount, "shot");
+    }
+    // The victim's side takes it badly.
+    if (const ve::GameObject* by = attacker ? victim->scene().findById(attacker) : nullptr)
+        FactionTable::get().adjust(Faction::indexOf(*victim), Faction::indexOf(*by), kReputationPerHit);
+    return true;
+}
+
+void Weapon::start()
+{
+    m_ammo = magazine;
+    // A muzzle flash: a short point light at the muzzle.
+    ve::GameObject& flash = gameObject().scene().spawn("Muzzle flash");
+    flash.setParent(&gameObject(), false);
+    flash.transform().setLocalPosition(muzzleOffset);
+    auto& light = flash.addComponent<ve::PointLight>();
+    light.color = {1.0f, 0.75f, 0.4f};
+    light.intensity = 40.0f;
+    light.range = 6.0f;
+    light.enabled = false;
+    m_flashLight = &flash;
+}
+
+void Weapon::update(float dt)
+{
+    m_cooldown = std::max(0.0f, m_cooldown - dt);
+    if (m_reload > 0.0f) {
+        m_reload -= dt;
+        if (m_reload <= 0.0f) m_ammo = magazine;
+    }
+    if (m_flash > 0.0f) {
+        m_flash -= dt;
+        if (m_flash <= 0.0f && m_flashLight)
+            if (auto* l = m_flashLight->getComponent<ve::PointLight>()) l->enabled = false;
+    }
+}
+
+void Weapon::reload()
+{
+    if (m_reload > 0.0f || m_ammo >= magazine) return;
+    m_reload = std::max(reloadTime, 1e-3f);
+}
+
+glm::vec3 Weapon::muzzle() const
+{
+    return transform().transformPoint(muzzleOffset);
+}
+
+std::optional<Shot> Weapon::fire(const glm::vec3& target, float errorDegrees, std::mt19937& rng)
+{
+    if (!ready()) return std::nullopt;
+    Shot shot;
+    shot.from = muzzle();
+    glm::vec3 dir = target - shot.from;
+    const float len = glm::length(dir);
+    dir = len > 1e-4f ? dir / len : transform().forward();
+    // Off by a random angle within the cone (uniform over the disc of directions).
+    const float cone = glm::radians(std::max(0.0f, errorDegrees + spread));
+    std::uniform_real_distribution<float> u(0.0f, 1.0f);
+    const float r = cone * std::sqrt(u(rng)), a = 6.2831853f * u(rng);
+    const glm::vec3 side = glm::normalize(std::abs(dir.y) < 0.95f ? glm::cross(dir, glm::vec3(0, 1, 0)) : glm::cross(dir, glm::vec3(1, 0, 0)));
+    const glm::vec3 up = glm::cross(side, dir);
+    dir = glm::normalize(dir * std::cos(r) + (side * std::cos(a) + up * std::sin(a)) * std::sin(r));
+
+    ve::QueryFilter filter;
+    filter.characters = true;
+    filter.ignore = gameObject().getComponent<ve::Rigidbody>();
+    filter.ignoreCharacter = gameObject().getComponent<ve::CharacterController>();
+    const auto hit = physics().raycast(shot.from, dir, range, filter);
+    shot.to = hit ? hit->point : shot.from + dir * range;
+    shot.hit = hit ? hit->gameObject : nullptr;
+    if (shot.hit) shot.wounded = applyDamage(*shot.hit, damage, gameObject().id(), shot.from);
+
+    --m_ammo;
+    ++shotsFired;
+    hits += shot.wounded ? 1 : 0;
+    m_cooldown = 1.0f / std::max(fireRate, 0.01f);
+    if (m_ammo <= 0) reload();
+    if (m_flashLight)
+        if (auto* l = m_flashLight->getComponent<ve::PointLight>()) l->enabled = true, m_flash = 0.05f;
+    Perception::emitSound(gameObject().scene(), {shot.from, kGunshotRange, gameObject().id()});
+    if (ve::debug::enabled("AI brains")) ve::debug::line(shot.from, shot.to, {1.0f, 0.9f, 0.4f, 1.0f}, {.duration = 0.15f});
+    return shot;
+}
+
+} // namespace savanna

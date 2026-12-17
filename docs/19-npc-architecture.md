@@ -1,8 +1,9 @@
 # NPCs: factions, perception, movement, brains and squads
 
-**Status:** step 1 built (factions, perception and memory, the debug
-overlay, the `ai` autotest suite); steps 2-6 are the plan. All of it is
-game code in the sandbox; nothing here is engine API.
+**Status:** steps 1-2 built (factions, perception and memory; health, a
+rifle, walking, the goal brain and a militiaman patrolling the outpost);
+steps 3-6 are the plan. All of it is game code in the sandbox; nothing here
+is engine API.
 
 How the game's NPCs are put together so they can walk and drive around the
 world, notice things, fight as a team and take sides, without one system
@@ -125,30 +126,41 @@ debug draw section. It draws:
   spotted;
 - each entry's awareness as text.
 
-## 3. The brain: goals picked by score, small scripts inside (next)
+## 3. The brain: goals picked by score, small scripts inside (built: step 2)
 
 The brain scores a handful of goals every few hundred milliseconds from
 memory and context, and runs the best one. A goal only takes over when it
 beats the current one clearly (hysteresis), so NPCs don't flicker between
 goals.
 
-| Goal | Scores high when |
-|---|---|
-| Patrol / Idle / Schedule | nothing is known |
-| Investigate | there is a fresh disturbance, or a wary or half-seen entity |
-| Engage | a hostile is spotted, and the NPC has ammunition and health |
-| Search | a hostile is remembered but not visible |
-| TakeCover | under fire, or reloading in the open |
-| Flee | outmatched or badly hurt (civilians: any threat) |
-| FollowSquadOrder | the squad has given an order (usually wins) |
+| Goal | Score | When |
+|---|---|---|
+| Patrol | 0.1 | always: walks the route's waypoints, pausing and looking around at each; without a route, stays home |
+| Watch | 0.35 | a wary (not hostile) stranger is in view within 25 m: stops and keeps an eye on them, for 12 s unless they come within 6 m |
+| Investigate | 0.5 | a noise with no source, or a half-seen hostile or wary figure (awareness 0.25-1): walks there and looks around |
+| Search | 0.7 | a threat seen earlier is out of view for 1.5 s: runs to where it was heading, then checks a few navmesh points around it, then gives up |
+| Engage | 0.9 | a threat is in view or was in the last 1.5 s: aims, closes in beyond `engageRange`, fires after a reaction time |
+| TakeCover, Flee | | not built yet (planned: under fire or reloading in the open; outmatched, or a civilian facing any threat) |
+| FollowOrder | | the squad's order (step 3) |
+
+The brain thinks every 0.25 s; a goal takes over only when it beats the
+running one by 0.05, or when the running one says it's done. The goals are
+in `Goals.cpp`; `makeGoals()` lists them.
+
+**Aim.** A shot's error (cone half-angle) is the archetype's `accuracy` +
+1° per 40 m + 1.5° per m/s of the target's speed, plus the rifle's own
+`spread`. At 22 m that gives the militia about a 45 % hit rate and the
+raiders about 15 %.
 
 Each goal runs a short, linear script of actions such as moveTo, aim, fire,
 reload or play animation; a tiny state machine is enough inside a goal.
 Adding a behaviour means adding one goal class and its scoring.
 
-NPC types are archetypes (prefabs) that set goals and weights, senses,
-weapons and faction. A sniper, a conscript and a villager differ only in
-data.
+NPC types are archetypes, entries of `sandbox/assets/ai/archetypes.json`:
+faction, model, uniform colours (by material name), health, senses, rifle
+and skill (`accuracy`, `reactionTime`, `engageRange`, walking and running
+speeds, `canDrive`). A rifleman and a raider differ only in data. Two exist:
+`militia_rifleman` and `gang_raider`.
 
 Why not one big behaviour tree or GOAP:
 - Reactive interrupts (shot at mid-patrol) turn a single tree into
@@ -157,7 +169,7 @@ Why not one big behaviour tree or GOAP:
 - Scored goals keep each behaviour self-contained and the choice between
   them visible: the overlay prints the scores.
 
-## 4. Movement: one interface for foot and vehicle (next)
+## 4. Movement: one interface for foot and vehicle (foot built: step 2)
 
 The brain only ever says "get me there". It never knows whether it is
 walking or driving.
@@ -239,27 +251,46 @@ add later.
 Each step is playable and tested (`SAVANNA_AUTOTEST=ai`):
 
 1. **Factions, perception, memory, debug overlay.** Built (below).
-2. FootMover, and a brain with Patrol, Investigate, Engage and Search; one
-   militia NPC in the outpost.
+2. **Health, a rifle, FootMover, and a brain with Patrol, Watch,
+   Investigate, Search and Engage; one militiaman patrolling the outpost.**
+   Built (below).
 3. Squads with shared memory and orders; patrol routes on foot.
 4. Vehicle driving, getting in and out, and the route planner choosing
    between foot and vehicle; saving reputations.
 5. Sites and the outpost garrison.
 6. Off-screen simulation.
 
-## Step 1 as built
+## What is built
 
 | File | What |
 |---|---|
 | `sandbox/src/ai/Faction.hpp/.cpp` | `FactionTable` (loads `ai/factions.json`, reloads when it changes; stance, hostility, `adjust`) and the `Faction` component |
 | `sandbox/src/ai/Perception.hpp/.cpp` | `Perceivable`, `Perception` (sight, hearing, attacks, memory, `bestThreat`), `Stimulus`, the "AI perception" debug channel |
-| `sandbox/src/AutoTestAi.cpp` | the `ai` autotest step |
+| `sandbox/src/ai/Combat.hpp/.cpp` | `Health`, `Weapon` (a hitscan rifle: rate, magazine, reloading, a muzzle flash, every shot heard), `applyDamage` (NPC health or the player; a grudge, and the victim's faction likes the attacker's 15 less per hit) |
+| `sandbox/src/ai/Mover.hpp/.cpp` | `Mover` (moveTo, stop, state) and `FootMover` (the NavAgent, walking or running; a move fails after 3 s without progress) |
+| `sandbox/src/ai/Brain.hpp/.cpp`, `Goals.hpp/.cpp` | the brain and its goals |
+| `sandbox/src/ai/Npc.hpp/.cpp` | `Npc`: the body (the villager model as a stand-in, recoloured, with a stand-in rifle in its right hand and the arm aimed by IK), its parts, the archetype, routes, dying (it lies down; others forget it), the "AI brains" debug channel |
+| `sandbox/src/ai/Route.hpp` | `Route`: next to a Spline, makes it a patrol route (foot or vehicle, loop or back and forth, the pause at each waypoint) |
+| `sandbox/src/AutoTestAi.cpp` | the `ai` autotest steps |
+| `sandbox/assets/ai/archetypes.json` | `militia_rifleman`, `gang_raider` |
 | `sandbox/assets/ai/factions.json` | the factions: `player`, `ridge_volunteers` (the outpost's militia), `salt_road_gang` (raiders, hostile to everyone), `villagers` (non-combatants) |
 
 The player is a `player` combatant and the villagers are `villagers`
-non-combatants, both `Perceivable`.
+non-combatants, both `Perceivable`. The player's footsteps are heard 6 m away
+(15 m sprinting) and their shots (V) 120 m away; a shot that hits an NPC
+does 25 damage.
 
-**Test.** `SAVANNA_AUTOTEST=ai` (step 92, no GPU, 3 s) puts a
+**In the outpost.** `game_outpost.py` adds a navmesh over the site
+(`Navigation`, 160 m square), a `Perimeter patrol` route inside the fence
+and `Rifleman Dube` (`militia_rifleman`) walking it. Militia are wary of the
+player: he watches you, and fights back if you shoot him.
+`SAVANNA_AI_LOG=1` logs every NPC's goal changes and waypoints (`[ai]`
+lines); F1 > Debug draw > "AI brains" and "AI perception" show them in
+the world.
+
+**Tests.** `SAVANNA_AUTOTEST=ai` (steps 92-93, no GPU, 4 s).
+
+Step 92 puts a
 militia observer 300 m above the camp, so nothing of the world is in the
 way, with:
 - a raider in front;
@@ -276,3 +307,15 @@ It checks:
 - **Grudge:** being attacked by the villager makes it hostile.
 - **Memory:** a raider gone from view is remembered at its last position,
   then forgotten after `memorySeconds`.
+
+Step 93 puts a militiaman on the camp's navmesh, with a three-point route,
+the player out of the way. It checks that he:
+- patrols the route (3 waypoints);
+- investigates a noise behind him: goes there and looks around;
+- sees a raider and engages it, and kills it (factions fighting without the
+  player);
+- hears a second raider fire, comes and engages; when it vanishes, searches
+  its last position and around, then gives up;
+- hears the player sprint up, watches them and holds fire;
+- when the player shoots him, is hurt, holds a grudge and fights back (the
+  militia's reputation with the player drops to -35).

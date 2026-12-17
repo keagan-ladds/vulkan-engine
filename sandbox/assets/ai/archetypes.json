@@ -1,0 +1,79 @@
+{
+  "_doc": "NPC archetypes (docs/19-npc-architecture.md): Npc::archetype names one. tint: colours (linear RGB) for the model's materials, by material name. perception / weapon: the Perception and Weapon fields. brain: NpcTuning.",
+  "militia_rifleman": {
+    "faction": "ridge_volunteers",
+    "model": "models/villager.gltf",
+    "health": 100,
+    "tint": {
+      "shirt": [
+        0.2,
+        0.22,
+        0.12
+      ],
+      "trousers": [
+        0.16,
+        0.15,
+        0.1
+      ]
+    },
+    "perception": {
+      "sightRange": 70,
+      "fov": 120,
+      "detectTime": 1.2,
+      "memorySeconds": 45
+    },
+    "weapon": {
+      "damage": 18,
+      "fireRate": 2.5,
+      "spread": 0.5,
+      "magazine": 20,
+      "reloadTime": 2.5
+    },
+    "brain": {
+      "accuracy": 1.2,
+      "reactionTime": 0.6,
+      "engageRange": 60,
+      "walkSpeed": 1.5,
+      "runSpeed": 4.0,
+      "canDrive": true
+    }
+  },
+  "gang_raider": {
+    "faction": "salt_road_gang",
+    "model": "models/villager.gltf",
+    "health": 80,
+    "tint": {
+      "shirt": [
+        0.35,
+        0.08,
+        0.06
+      ],
+      "trousers": [
+        0.1,
+        0.1,
+        0.1
+      ]
+    },
+    "perception": {
+      "sightRange": 60,
+      "fov": 110,
+      "detectTime": 1.5,
+      "memorySeconds": 30
+    },
+    "weapon": {
+      "damage": 15,
+      "fireRate": 3.0,
+      "spread": 1.2,
+      "magazine": 25,
+      "reloadTime": 3.0
+    },
+    "brain": {
+      "accuracy": 2.0,
+      "reactionTime": 0.9,
+      "engageRange": 45,
+      "walkSpeed": 1.6,
+      "runSpeed": 4.3,
+      "canDrive": true
+    }
+  }
+}

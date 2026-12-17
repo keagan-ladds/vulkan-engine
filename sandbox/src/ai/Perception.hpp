@@ -108,7 +108,7 @@ public:
     float fov = 110.0f;            ///< the view cone's full angle (degrees): full-rate detection
     float peripheralFov = 200.0f;  ///< the wider cone it notices at a third of the rate (degrees)
     float detectTime = 1.0f;       ///< seconds to spot a fully visible target close by, dead ahead
-    float memorySeconds = 30.0f;   ///< how long an entry lasts after it was last perceived (s)
+    float memorySeconds = 30.0f;   ///< how long an entry lasts after it was last perceived (s); dead or removed things are forgotten at once
     float interval = 0.2f;         ///< seconds between sight checks (each NPC at its own phase)
 
     void start() override;

@@ -145,6 +145,43 @@ def road_sign(assets):
         HSC.comp("ModelInstance", path="models/militia/road_sign.gltf", staticColliders=True)])]
 
 
+# NPCs (docs/19-npc-architecture.md): the navmesh they walk on, round the site, and the garrison.
+NAV_SIZE = (160.0, 400.0, 160.0)    # m: x, y, z of the navmesh's box, centred on the compound
+# A foot patrol inside the fence, round the compound (layout x, y), anticlockwise from the gate.
+PERIMETER_PATROL = ((9.5, 0.4), (14.6, 0.6), (14.6, 11.2), (-15.4, 11.2), (-15.4, 0.4), (1.5, 0.2))
+
+
+def navigation():
+    """A NavMeshSurface over the site, set up like the savanna's (scenes/savanna.json)."""
+    c = HSC.to_world((SITE_CENTRE[0], SITE_CENTRE[1], 0.0))
+    return HSC.game_object("Navigation", (c[0], 0.0, c[2]), components=[HSC.comp(
+        "NavMeshSurface", size=list(NAV_SIZE), agentRadius=0.35, agentHeight=1.8, agentMaxClimb=0.45, maxSlopeDegrees=40.0,
+        cellSize=0.2, tileSize=32.0, maxWaterDepth=0.3, includeTerrain=True, includeStaticBodies=True, includeFoliage=True,
+        streamRadius=0.0, showDebug=False)])
+
+
+def route(name, points, loop=True, pause=3.0, mode=0):
+    """A patrol route: a Spline through the waypoints (layout x, y) and a Route."""
+    world = [HSC.to_world((x, y, M.ground_z(x, y))) for x, y in points]
+    return HSC.game_object(name, components=[
+        HSC.comp("Spline", closed=loop, points=[[round(w[0], 2), round(w[1], 2), round(w[2], 2), 1] for w in world]),
+        HSC.comp("Route", mode=mode, loop=loop, pause=pause)])
+
+
+def npc(name, archetype, at, route_name="", squad="", seed=1):
+    """An Npc (sandbox/src/ai/Npc.hpp) standing at layout `at` (x, y)."""
+    w = HSC.to_world((at[0], at[1], M.ground_z(*at)))
+    o = HSC.game_object(name, w)
+    o["type"] = "Npc"
+    o["fields"] = {"archetype": archetype, "route": route_name, "squad": squad, "seed": seed}
+    return o
+
+
+def garrison():
+    return [navigation(), route("Perimeter patrol", PERIMETER_PATROL, loop=True, pause=4.0),
+            npc("Rifleman Dube", "militia_rifleman", PERIMETER_PATROL[0], route_name="Perimeter patrol", seed=7)]
+
+
 def exclusions():
     out = []
     for i, (x0, x1, y0, y1) in enumerate(footprints()):
@@ -275,6 +312,7 @@ def main(argv=None) -> int:
         f.write("\n")
     objects += potholes()  # (after the prefab: new ids, the prefab's stay as they were)
     objects += road_sign(args.assets)
+    objects += garrison()
     path = args.out or os.path.join(args.assets, "scenes", SCENE)
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     with open(path, "w") as f:

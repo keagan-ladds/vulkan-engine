@@ -261,6 +261,16 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   normal is derived from the height map. Testbed test `render.parallax`
   (a material plane and a decal: the floor sinks, the rim hides it, the rim
   shades it).
+- **NPCs that patrol, investigate, fight and search** (sandbox,
+  `sandbox/src/ai/`, docs/19-npc-architecture.md step 2): `Npc` (archetypes
+  in `ai/archetypes.json`), `Health` and a hitscan `Weapon` (every shot
+  heard; hits make grudges and cost the attacker reputation), `FootMover`
+  behind a `Mover` interface, and a brain that scores Patrol, Watch,
+  Investigate, Search and Engage. A militiaman patrols inside the outpost's
+  fence (`game_outpost.py` adds its navmesh and route). The player's
+  footsteps and shots are heard and their shots hurt NPCs.
+  `SAVANNA_AI_LOG=1` logs NPC decisions; debug channel "AI brains".
+  Autotest step 93 in the `ai` suite.
 - **NPC factions and perception in the sandbox** (game code,
   `sandbox/src/ai/`; the design for NPCs as a whole, from movement to squads,
   is docs/19-npc-architecture.md). `FactionTable` reads the factions and

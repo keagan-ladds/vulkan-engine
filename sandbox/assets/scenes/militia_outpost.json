@@ -2962,6 +2962,159 @@
      }
     }
    ]
+  },
+  {
+   "id": "405e57ead0000048",
+   "type": "GameObject",
+   "name": "Navigation",
+   "active": true,
+   "position": [
+    5.2962,
+    0.0,
+    1.4832
+   ],
+   "rotation": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "components": [
+    {
+     "type": "NavMeshSurface",
+     "enabled": true,
+     "fields": {
+      "size": [
+       160.0,
+       400.0,
+       160.0
+      ],
+      "agentRadius": 0.35,
+      "agentHeight": 1.8,
+      "agentMaxClimb": 0.45,
+      "maxSlopeDegrees": 40.0,
+      "cellSize": 0.2,
+      "tileSize": 32.0,
+      "maxWaterDepth": 0.3,
+      "includeTerrain": true,
+      "includeStaticBodies": true,
+      "includeFoliage": true,
+      "streamRadius": 0.0,
+      "showDebug": false
+     }
+    }
+   ]
+  },
+  {
+   "id": "405e57ead0000049",
+   "type": "GameObject",
+   "name": "Perimeter patrol",
+   "active": true,
+   "position": [
+    0,
+    0,
+    0
+   ],
+   "rotation": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "components": [
+    {
+     "type": "Spline",
+     "enabled": true,
+     "fields": {
+      "closed": true,
+      "points": [
+       [
+        -2.18,
+        8.0,
+        9.26,
+        1
+       ],
+       [
+        -3.36,
+        8.0,
+        14.22,
+        1
+       ],
+       [
+        6.85,
+        8.0,
+        17.08,
+        1
+       ],
+       [
+        14.94,
+        8.0,
+        -11.81,
+        1
+       ],
+       [
+        4.54,
+        8.0,
+        -14.72,
+        1
+       ],
+       [
+        -0.21,
+        8.0,
+        1.5,
+        1
+       ]
+      ]
+     }
+    },
+    {
+     "type": "Route",
+     "enabled": true,
+     "fields": {
+      "mode": 0,
+      "loop": true,
+      "pause": 4.0
+     }
+    }
+   ]
+  },
+  {
+   "id": "405e57ead000004a",
+   "type": "Npc",
+   "name": "Rifleman Dube",
+   "active": true,
+   "position": [
+    -2.1766,
+    8.0,
+    9.2559
+   ],
+   "rotation": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "fields": {
+    "archetype": "militia_rifleman",
+    "route": "Perimeter patrol",
+    "squad": "",
+    "seed": 7
+   }
   }
  ]
 }

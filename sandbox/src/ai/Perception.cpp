@@ -201,7 +201,14 @@ void Perception::fade(float elapsed)
         k.confidence = std::max(0.0f, 1.0f - (m_clock - k.lastPerceived) / std::max(memorySeconds, 1e-3f));
         if (!k.spotted()) k.awareness = std::max(0.0f, k.awareness - decay); // half-noticed and gone: doubt
     }
-    std::erase_if(m_known, [](const Known& k) { return !k.visible && (k.confidence <= 0.0f || k.awareness <= 0.0f); });
+    // Gone (removed from the world) or dead (its Perceivable switched off): nothing to fear or look for.
+    const ve::Scene& scene = gameObject().scene();
+    const auto gone = [&](const Known& k) {
+        const ve::GameObject* g = scene.findById(k.id);
+        const Perceivable* p = g ? g->getComponent<Perceivable>() : nullptr;
+        return !g || g->isDestroyed() || (p && !p->enabled);
+    };
+    std::erase_if(m_known, [&](const Known& k) { return !k.visible && (k.confidence <= 0.0f || k.awareness <= 0.0f || gone(k)); });
     if (m_disturbance && m_clock - m_disturbance->time > memorySeconds) m_disturbance.reset();
 }
 
@@ -217,11 +224,11 @@ void Perception::hear(const Stimulus& s)
         return;
     }
     Known& k = entry(s.source, source);
-    if (k.visible) return; // seeing it says more
     k.awareness = std::min(1.0f, k.awareness + 0.3f + 0.7f * strength);
-    k.position = s.position;
     k.lastPerceived = m_clock;
     k.confidence = 1.0f;
+    if (k.visible) return; // seen as well: sight keeps its position
+    k.position = s.position;
     k.how = Sense::Hearing;
 }
 

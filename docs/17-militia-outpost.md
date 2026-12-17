@@ -211,6 +211,13 @@ be at least 5 times brighter).
 
 ![the road sign in the testbed: a torch aside, a torch at the eye](screenshots/militia_engine/road_sign_testbed.jpg)
 
+### NPCs
+
+A militiaman, Rifleman Dube, patrols inside the fence on the `Perimeter
+patrol` route, and the site has a navmesh (`Navigation`) for him; both come
+from `game_outpost.py` (`garrison()`). How NPCs work, and what comes next
+(squads, vehicles, the garrison), is in docs/19-npc-architecture.md.
+
 ### Not there yet
 
 - **Grass.** The veld inside and around the compound is the homestead's:

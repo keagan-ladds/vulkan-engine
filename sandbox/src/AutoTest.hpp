@@ -231,6 +231,12 @@ public:
     int m_aiPhase = 0;
     float m_aiMark = 0.0f;
     glm::vec3 m_aiLastSeen{0.0f};
+    // NPCs (step 93): where the player was, the noise and how close the NPC came, flags along the way.
+    void npcStep();
+    glm::vec3 m_aiPlayerWas{0.0f}, m_aiNoise{0.0f}, m_aiSearchFrom{0.0f};
+    float m_aiClosest = 0.0f;
+    bool m_aiEngaged = false, m_aiSearching = false, m_aiPlayerShot = false;
+    int m_aiShotsBefore = 0;
     int m_animSteps = 0;
 
 private:
