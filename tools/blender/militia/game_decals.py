@@ -88,11 +88,11 @@ def build(size, seed):
         cx, cy = rng.uniform(-0.55, 0.55, 2)
         r = rng.uniform(0.008, 0.022)
         pebbles = np.maximum(pebbles, np.clip(1.0 - np.hypot(u - cx, v - cy) / r, 0.0, 1.0) ** 0.5)
-    # The wall: where it starts wanders round the hole, and its face breaks into steps of
-    # crumbled soil, so the rim isn't one even band.
+    # The wall: where it starts wanders round the hole, and its face is crumbled (fine noise
+    # pushes it in and out), so the rim isn't one even band.
     rim = RIM - 0.14 * fbm(size, rng, base=10, octaves=3)
-    steps = np.floor(smoothstep(rim, 1.0, d) * 4 + 0.6 * rubble) / 4
-    wall = np.clip(0.55 * smoothstep(rim, 1.0, d) + 0.45 * steps, 0.0, 1.0)  # 0 floor, 1 road
+    crumble = fbm(size, rng, base=32, octaves=3) - 0.5
+    wall = smoothstep(rim, 1.0, d + 0.09 * crumble)              # 0 on the floor, 1 on the road
     floor = 0.06 + 0.32 * d / RIM + 0.2 * (rubble - 0.5) + 0.08 * pebbles
     height = np.clip(floor * (1 - wall) + wall, 0.0, 1.0)
     # The crumbled lip just outside the rim: a few millimetres of broken surface.

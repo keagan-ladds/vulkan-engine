@@ -167,6 +167,16 @@ only: the height map is clamped flat at the waterline (0.2), the mask's
 roughness drops to 0.06 there and the albedo darkens, so the shader draws
 a still, glossy surface sunk into the hole without knowing it is water.
 
+The pothole's colours come from the road's dust texture and tint, darker
+and browner inside, with the hollow's occlusion painted into the albedo
+(fake depth can't keep sky light out of the hole). To change the textures,
+rerun `game_decals.py` and look at them in the testbed, in seconds:
+`VE_HEADLESS=1 ./testbed --test render.pothole_decal --shots shots` (in
+`build/testbed`) puts the decal on a patch of the same dust and saves three
+views.
+
+![the pothole decal in the testbed](screenshots/militia_engine/pothole_testbed.jpg)
+
 ### Not there yet
 
 - **Grass.** The veld inside and around the compound is the homestead's:

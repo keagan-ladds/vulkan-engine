@@ -470,6 +470,12 @@ p.roughnessOpacity = 1; p.normalOpacity = 1;
   only). Use it on hero surfaces and decals, not on every material.
 - `tools/blender/militia/game_decals.py` generates the pothole set, as an
   example of building the height, albedo and mask together.
+- Iterate on decal textures in the testbed, not in a full scene: a test that
+  puts the decal on a patch of the real surface and screenshots it renders in
+  seconds where the outpost takes most of an hour on a software GPU.
+  `render.pothole_decal` is the pattern:
+  `VE_HEADLESS=1 ./testbed --test render.pothole_decal --shots shots` (in
+  `build/testbed`).
 
 ### Add a full-screen post-process effect
 

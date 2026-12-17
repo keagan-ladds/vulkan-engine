@@ -40,6 +40,7 @@ EVERYTHING = (["*"], QUICK_SUITES)  # testbed globs, suites
 RULES = [
     ("docs/*", [], []),
     ("*.md", [], []),
+    ("tools/blender/militia/game_decals.py", ["render.pothole*"], []),
     ("tools/blender/*", [], []),
     ("tools/*", [], []),
     ("templates/*", [], []),
@@ -75,6 +76,7 @@ RULES = [
     ("sandbox/shaders/*", [], ["render"]),
     ("sandbox/assets/prefabs/militia/jeep.prefab", ["physics.jeep*"], ["vehicle"]),
     ("sandbox/assets/models/militia/jeep*", ["physics.jeep*"], ["vehicle"]),
+    ("sandbox/assets/textures/decals/pothole*", ["render.pothole*"], []),
     ("sandbox/assets/scenes/militia_outpost.json", [], []),  # (not in the autotest: load it with SAVANNA_SCENE)
     ("sandbox/assets/*", [], ["gameplay"]),
     ("testbed/src/tests/*", [], []),  # the tests in a changed test file run (testbed_tests_in)
