@@ -477,10 +477,16 @@ void Player::drive(float dt)
         vehicle->throttle = ask.x;
         vehicle->brake = 0.0f;
     }
-    // Steering eases to full lock in a third of a second (keys are all or nothing),
-    // and locks less the faster it goes (full lock at 12 m/s would roll it).
+    // Steering eases to full lock in a third of a second (keys are all or nothing), and
+    // locks less the faster it goes: no more than corners at half a g (a turn of radius
+    // wheelbase / tan(angle) at speed v pulls v^2 tan(angle) / wheelbase), which a jeep's
+    // high body takes without rolling (full lock at 10 m/s pulls over a g and rolls it).
     m_steer += std::clamp(ask.y - m_steer, -3.0f * dt, 3.0f * dt);
-    vehicle->steering = m_steer / (1.0f + std::abs(speed) / 8.0f);
+    constexpr float kMaxLateral = 5.0f; // m/s^2
+    const float wheelbase = std::abs(vehicle->rearAxle - vehicle->frontAxle);
+    const float lock = glm::radians(std::max(vehicle->maxSteerAngle, 1.0f));
+    const float grip = std::atan(kMaxLateral * wheelbase / std::max(speed * speed, 1e-3f));
+    vehicle->steering = m_steer * std::min(1.0f, grip / lock);
     vehicle->handBrake = std::clamp(ask.z, 0.0f, 1.0f);
 
     // The chase camera: behind the vehicle (its heading, smoothed), swung by the mouse / right stick,

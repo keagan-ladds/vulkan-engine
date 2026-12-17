@@ -717,11 +717,8 @@ void setUpLevel(ve::Engine& engine, const std::vector<ve::GameObject*>& level)
     r.settings().rayTracingLodBias = static_cast<uint32_t>(ve::env::integer("SAVANNA_RT_LOD_BIAS", int(r.settings().rayTracingLodBias)));
     if (const auto v = ve::env::get("SAVANNA_SUN_SIZE")) r.settings().sunAngularDiameter = std::stof(std::string(*v));
     if (ve::env::get("SAVANNA_STREAMTEST")) scene.spawn<StreamTest>(); // world streaming (StreamTest.hpp)
-    if (ve::env::get("SAVANNA_AUTOTEST")) {
-        // SAVANNA_AUTOTEST=<step>: start at that step (e.g. 23 = navigation only).
-        if (const int step = ve::env::integer("SAVANNA_AUTOTEST", 1); step > 1) AutoTest::startAt(step);
-        scene.spawn<AutoTest>(terrain);
-    }
+    // SAVANNA_AUTOTEST=<suite> or <step> (AutoTest::configure, read in main before the engine starts).
+    if (AutoTest::active()) scene.spawn<AutoTest>(terrain);
     // SAVANNA_PHOTO=<samples>[,<resolution 0..4>[,<dof aperture>]]: take a photo-mode shot of the camp (with SAVANNA_POSE: of that view) and quit.
     if (const auto p = ve::env::get("SAVANNA_PHOTO")) {
         int samples = 32, res = 0;
@@ -812,6 +809,9 @@ int main(int argc, char** argv)
         argv[1] = argv[0];
         return ve::cookToolMain(argc - 1, argv + 1);
     }
+    // SAVANNA_AUTOTEST=<suite>: read before the engine starts (a suite that needs no GPU runs without one).
+    if (!savanna::AutoTest::configure()) return 2;
+    int exitCode = EXIT_SUCCESS;
     try {
         ve::EngineConfig config;
         config.title = "Savanna - vulkan-engine test scene";
@@ -845,9 +845,11 @@ int main(int argc, char** argv)
             if (ve::env::get("SAVANNA_EDITORTEST")) engine.scene().spawn<savanna::EditorTest>();
         });
         engine.run();
+        // The autotest's summary; its exit code is 1 if a check failed or the run stopped short.
+        if (savanna::AutoTest::active()) exitCode = savanna::AutoTest::finish();
     } catch (const std::exception& e) {
         std::cerr << "Fatal error: " << e.what() << '\n';
         return EXIT_FAILURE;
     }
-    return EXIT_SUCCESS;
+    return exitCode;
 }

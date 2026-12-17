@@ -41,8 +41,39 @@ struct AutoTestSaveExpect {
     size_t pickupEntries = 0;
 };
 
+/// A named part of the autotest (SAVANNA_AUTOTEST=<name>): the steps it runs, from a fresh start of the level,
+/// before the run stops with its summary. Suites that read no pixels run without rendering (VE_NULL_GPU) at a
+/// fixed frame time (VE_FIXED_DT), so they take seconds to minutes instead of hours.
+struct AutoTestSuite {
+    const char* name;         ///< what SAVANNA_AUTOTEST names it by, e.g. "physics"
+    int start;                ///< the step it starts at
+    int ranges[4][2];         ///< the steps it owns: inclusive [first, last] pairs, unused ones {-1, -1}; it ends when the run leaves them
+    bool gpu;                 ///< needs real rendering (pictures, GPU timings): false runs it without a GPU at a fixed frame time
+    const char* what;         ///< one line on what it covers, for tools/test.py --list
+    /// True if `step` is one of this suite's steps.
+    bool owns(int step) const;
+};
+
 class AutoTest : public ve::GameObject {
 public:
+    /// The named suites, in the order a full run (SAVANNA_AUTOTEST=1) goes through them.
+    static const std::vector<AutoTestSuite>& suites();
+    /// Reads SAVANNA_AUTOTEST before the engine starts: a suite name selects that suite (and, for one that needs no
+    /// GPU, sets VE_NULL_GPU=1 and VE_FIXED_DT=1/30 unless they are set already); a number starts the full run at
+    /// that step. Returns false if SAVANNA_AUTOTEST names no suite and is no number (it then lists the suites).
+    static bool configure();
+    /// Prints one autotest line ("[autotest] <line>") and counts its checks: each word "yes" passes and each "NO"
+    /// (or "NONE") fails, unless the line is a known failure (kept apart in the summary). Every autotest log line
+    /// goes through here.
+    static void report(const std::string& line);
+    /// Reports a single check as "<name>: yes" or "<name>: NO", with `detail` (measured values) after it.
+    static void check(const std::string& name, bool ok, const std::string& detail = {});
+    /// Prints the summary ("[autotest] summary: N checks, F failed, K known failures, <suite>") and returns the
+    /// process exit code: 0 if nothing failed and the run reached its end, 1 otherwise.
+    static int finish();
+    /// Whether the autotest is running (SAVANNA_AUTOTEST is set and was understood).
+    static bool active() { return s_active; }
+
     static void startAt(int step) { if (s_resume == 0) s_resume = step; } // (a reload resumes where it was)
     explicit AutoTest(const ve::Terrain& terrain) : GameObject("AutoTest"), m_terrainRef(&terrain), m_step(s_resume) { s_resume = 0; }
     void fixedUpdate(float dt) override { m_simT += dt; }
@@ -57,6 +88,11 @@ public:
 
     // Loading a save rebuilds the level (and this test object): the new one resumes here.
     static inline int s_resume = 0;
+    // The run's tally (static: a save's reload builds a new AutoTest that carries on counting).
+    static inline const AutoTestSuite* s_suite = nullptr; // SAVANNA_AUTOTEST=<name>: the suite being run
+    static inline bool s_active = false, s_reachedEnd = false;
+    static inline int s_checks = 0, s_failed = 0, s_known = 0;
+    static inline std::vector<std::string> s_failures; // the failed lines, repeated in the summary
     static inline AutoTestSaveExpect s_expect;
     // Building test helpers.
     void buildStep(int piece, const glm::vec3& aim, float yawDegrees);
