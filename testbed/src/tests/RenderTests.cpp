@@ -624,7 +624,7 @@ TB_TEST(Parallax, "render.parallax", "Parallax occlusion: a material's and a dec
 /// tools/blender/militia/game_decals.py) on a patch of the road's dust, tinted and tiled as the
 /// outpost's terrain layer has it: a look-dev loop for decal textures in seconds instead of a
 /// full outpost render. First the road alone, flat and then with parallax occlusion from the
-/// dust's own height map (the terrain layer's 3 cm): it must change the image, keep its
+/// dust's own height map (10 cm): it must change the image, keep its
 /// brightness and shade some of it. Then, on that parallax road, each decal alone, screenshotted
 /// from three heights (`--shots`); checks that each reads as the road's own soil sunk in shade,
 /// not a grey patch: the pixels the decal changes are darker than the road and keep its hue.
@@ -632,7 +632,7 @@ class RoadDecals : public Test {
     static constexpr float kPatch = 6.0f;                 // m of road
     static constexpr float kDustTile = 2.53f;             // m the dust texture repeats over (outpost terrain layer)
     static constexpr glm::vec3 kDustTint{1.46f, 1.02f, 0.49f};
-    static constexpr float kRoadDepth = 0.03f;            // m (the terrain layer's heightScale)
+    static constexpr float kRoadDepth = 0.10f;            // m (more than the terrain layer's 3 cm heightScale, so it shows)
     struct View { const char* name; glm::vec3 eye; };
     static constexpr View kViews[] = // (looking at the decal from 1.7, 1.35 and 1.5 m)
         {{"oblique", {0.0f, 1.0f, 1.4f}}, {"low", {-0.3f, 0.35f, 1.3f}}, {"above", {0.0f, 1.5f, 0.25f}}};
