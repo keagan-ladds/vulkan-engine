@@ -51,13 +51,61 @@ For each roadmap item:
    documentation"). `python3 tools/check_docs.py --changed` must report 0.
 3. **Build warning-free**: `cmake --build build 2>&1 | grep -E "warning|error"` must print nothing
    (GCC and Clang, Debug and Release), and `python3 tools/check_layering.py` must pass.
-4. **Verify** (§4). Validation output must stay empty.
+4. **Verify**: `python3 tools/test.py` (§4, "Testing": the tests your change
+   touches, in minutes), and the §4 tools for what it doesn't cover.
+   Validation output must stay empty.
 5. **Exercise it in the sandbox**: every engine feature should be used by the
    test scene, ideally reachable by a test hook or the `AutoTest`.
 6. **Update docs**: tick the roadmap box, update the architecture if anything
    structural changed, and add a decision entry for non-obvious choices.
 
 ## 4. Verification toolkit
+
+### Testing: tiers, so a change waits minutes, not hours
+
+`python3 tools/test.py` builds, runs the static checks, then the tests the changed
+paths touch (uncommitted work, else the last commit; `--base origin/main` for the
+whole branch) and exits 1 if anything failed. Logs go to `build/test-logs/`.
+
+| Tier | What runs | Time |
+|---|---|---|
+| 0 `--tier 0` | build (savanna, testbed), `check_layering.py`, `check_docs.py --changed` | about a minute |
+| 1 (default) | tier 0 + the testbed tests and the GPU-free autotest suites the change touches (`--all`: all of them; `--gpu`: the GPU suites it touches too) | 1-3 minutes |
+| 2 `--tier 2` | tier 0 + the whole testbed + every suite, `render` too | about an hour on a software GPU |
+
+`--suite <name>` / `--testbed '<glob>'` run just those; `--list` shows the suites,
+the tests and what the current change would run (and why); `--dry-run` prints the
+commands. The path-to-test rules are `RULES` at the top of `tools/test.py`: add one
+when you add a module or a suite.
+
+**Autotest suites.** `SAVANNA_AUTOTEST=<suite>` runs one stretch of the autotest's
+step chain from a fresh level and stops with
+`[autotest] summary: N checks, F failed, K known failures` (exit 1 if a check
+failed or the suite stopped short). Each `yes` / `NO` in an `[autotest]` line is a
+check (`AutoTest::report`, `AutoTest::check`); known failures (`kKnownFailures` in
+AutoTest.cpp, each with its reason) are counted apart. Suites that read no pixels
+run without a GPU (`VE_NULL_GPU=1`) at a fixed frame time (`VE_FIXED_DT`), so they
+take seconds:
+
+| Suite | Steps | Covers | GPU | Time |
+|---|---|---|---|---|
+| `gameplay` | 0-46 | scene queries, triggers, throwing, streaming, audio, chopping, villagers, water, navigation, save / load, building, power | no | 12 s |
+| `pickups` | 63-69 | a ProxySet's pickups: promotion, demotion, save / load | no | 5 s |
+| `physics` | 70-79, 90-91 | physics layers / surfaces, animation layers / events / IK, joints, the jeep, look-at IK | no | 4 s |
+| `vehicle` | 90-91 | the outpost's jeep: settle, get in, drive, steer, brake, get out | no | 3 s |
+| `render` | 80-88 | ray tracing, LOD chains, ambient probes, the picture checks (frame pairs), the construction kit | yes | the slow one: minutes per frame on a software GPU |
+| `ui` | 47-62 | menus, settings, the new game | no | 4 s |
+
+`SAVANNA_AUTOTEST=1` is still the full run (every suite in order, the tier 2 check
+before a merge), and `SAVANNA_AUTOTEST=<step>` starts it at a step.
+
+**Where a new check goes.** An engine feature: a testbed test (`testbed/src/tests/`,
+a flat world with nothing else in it, so a failure points at the feature). Game
+code or shipped content: a check in the matching suite (`AutoTest::check`), or a
+testbed test that loads the content (`physics.jeep_prefab` loads the sandbox's
+jeep prefab from `sandbox/assets`). A step that waits on streaming or other worker
+threads must wait for the result, not for a time: without a GPU the frames outrun
+the workers (steps 8 and 13 wait for the foliage promotion).
 
 All of these run with Vulkan validation on in Debug builds. Any
 `[vulkan] Validation Error/Warning` line is a bug.
@@ -66,7 +114,7 @@ All of these run with Vulkan validation on in Debug builds. Any
 |---|---|
 | Header documentation | `python3 tools/check_docs.py --changed` (headers this branch touched; exit 1 if anything is undocumented), `python3 tools/check_docs.py` (whole codebase), `cmake --build build --target docs` (HTML reference in `build/docs/html`). Needs `doxygen` |
 | Engine features (fast, any machine) | `cmake --build build --target testbed && cd build/testbed && xvfb-run -a ./testbed --test` → `[testbed]` lines, `done: N passed, 0 failed`, exit 0. A small world (ground, sun, camera) with one test per engine feature (physics, rendering, animation); ray tracing off unless `--rt`. `--list`, globs (`--test 'physics.*'`), `VE_HEADLESS=1 ... --shots <dir>` for screenshots. See `testbed/README.md`; add a test there with each engine feature |
-| Smoke test (pickup, weather, exits by itself) | `cd build/bin && SAVANNA_AUTOTEST=1 ./savanna` → `[autotest]` lines, exit code 0. `SAVANNA_AUTOTEST=<step>` starts at that step. Headless, step 86 compares frames with a setting on and off (its picture checks; they set their own weather, time of day and view); `SAVANNA_AUTOTEST_KEEP=<folder>` keeps those frames, to see what a check measured, and `SAVANNA_AUTOTEST_PICTURE=<n>` runs only the n-th of them (0 = the first; with `SAVANNA_AUTOTEST=85` that is one check in minutes) |
+| Smoke test (pickup, weather, exits by itself) | `cd build/bin && SAVANNA_AUTOTEST=1 ./savanna` → `[autotest]` lines, a summary, exit code 0. `SAVANNA_AUTOTEST=<suite>` runs one suite (above), `SAVANNA_AUTOTEST=<step>` starts at that step. Headless, step 86 compares frames with a setting on and off (its picture checks; they set their own weather, time of day and view); `SAVANNA_AUTOTEST_KEEP=<folder>` keeps those frames, to see what a check measured, and `SAVANNA_AUTOTEST_PICTURE=<n>` runs only the n-th of them (0 = the first; with `SAVANNA_AUTOTEST=85` that is one check in minutes) |
 | Multiplayer (host + client processes) | `tools/nettest.sh build-release/bin /tmp/net` → `[nettest host]` / `[nettest client]` lines (building, avatars, player ids, per-player saves, replies, `From`, bodies that follow, NetworkAnimator, foliage save state, interest, lag compensation, request budget, bandwidth, kick), exit 0; screenshots `net-host.png`, `net-client.png`. Also with `NETTEST_SIM="latency=80,jitter=20,loss=0.05"` (bad network) and `NETTEST_SERVER=1` (host as dedicated server) |
 | Title screen | `VE_HEADLESS=1 SAVANNA_MENU=1 VE_CAPTURE=title.png VE_CAPTURE_FRAME=60 VE_BENCH=4,62 ./savanna` |
 | Specific view | `SAVANNA_TIME=21.3 SAVANNA_WEATHER=3 SAVANNA_POSE=36,4,22,60,-8 SAVANNA_DEBUG=1 ./savanna` (the pose is the player's feet, eyes 1.7 m above; `SAVANNA_FOV=23` sets the lens: vertical degrees, 23 = 50 mm on a 16:9 frame) |

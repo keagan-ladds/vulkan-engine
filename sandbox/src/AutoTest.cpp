@@ -377,8 +377,8 @@ struct KnownFailure {
     const char* reason;
 };
 constexpr KnownFailure kKnownFailures[] = {
-    {"water: interaction - events enter", "impulses fed to the water fall short of 30 (failing since before Dec 14)"},
-    {"water: interaction - crate floats", "the crate sits 77 % under instead of 29 % (failing since before Dec 14)"},
+    {"water: interaction - events enter", "slow frames (a software GPU): impulses fed fall short of 30; passes at a fixed frame time (gameplay suite)"},
+    {"water: interaction - crate floats", "slow frames (a software GPU): the crate sits 77 % under, not 29 %; passes at a fixed frame time (gameplay suite)"},
 };
 } // namespace
 
@@ -2933,7 +2933,9 @@ void AutoTest::update(float dt)
             localPlayer(scene())->setPose(groundAt(glm::vec2(info->position.x + 1.3f, info->position.z)), 90.0f, -10.0f);
         m_t = 0.0f;
         ++m_step;
-    } else if (m_step == 8 && m_t > 0.3f) {
+    } else if (m_step == 8 && m_t > 0.3f &&
+               // (streaming runs on worker threads: without a GPU the frames outrun it, so wait for the promotion)
+               (scene().findFirst<ve::Foliage>()->system()->promoted(m_tree) || m_t > 10.0f)) {
         ve::FoliageSystem* foliage = scene().findFirst<ve::Foliage>()->system();
         auto* tree = dynamic_cast<ChoppableTree*>(foliage->promoted(m_tree));
         log(std::string("acacia promoted to a ChoppableTree: ") + (tree ? "yes" : "NO"));
@@ -3014,8 +3016,8 @@ void AutoTest::update(float dt)
         shot("3-berry-bush");
         m_t = 0.0f;
         ++m_step;
-    } else if (m_step == 13 && m_t > 0.3f) {
-        ve::FoliageSystem* foliage = scene().findFirst<ve::Foliage>()->system();
+    } else if (m_step == 13 && m_t > 0.3f && (scene().findFirst<ve::Foliage>()->system()->promoted(m_bush) || m_t > 10.0f)) {
+        ve::FoliageSystem* foliage = scene().findFirst<ve::Foliage>()->system(); // (waits for the streaming: see step 8)
         auto* bush = dynamic_cast<BerryBush*>(foliage->promoted(m_bush));
         const bool picked = bush && bush->pick();
         log(std::string("berry bush promoted: ") + (bush ? "yes" : "NO") + ", picked: " + (picked ? "yes" : "no") + ", state '" +

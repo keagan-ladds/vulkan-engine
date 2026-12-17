@@ -3,7 +3,12 @@
 
 #include "TestUtil.hpp"
 
+#include <ve/assets/AssetManager.hpp>
+#include <ve/scene/Prefab.hpp>
+
 #include <glm/gtc/quaternion.hpp>
+
+#include <algorithm>
 
 #include <cmath>
 
@@ -116,5 +121,91 @@ class VehicleSteer : public Test {
     }
 };
 TB_TEST(VehicleSteer, "physics.vehicle_steer", "A car steering full right turns right and stays upright");
+
+/// The outpost's jeep as the sandbox ships it (sandbox/assets/prefabs/militia/jeep.prefab: Rigidbody, Vehicle,
+/// the body and wheel models) on the flat test ground: it settles on its springs, accelerates, turns the way the
+/// sandbox's driver does at speed (about half a g) without rolling, and brakes. Its DriveSeat is a sandbox
+/// component the testbed doesn't know: loading skips it with a warning. (The sandbox's `SAVANNA_AUTOTEST=vehicle`
+/// suite covers getting in and out.)
+class JeepPrefab : public Test {
+    ve::GameObject* m_jeep = nullptr;
+    ve::Vehicle* m_vehicle = nullptr;
+    int m_phase = 0;   // 0 settle, 1 throttle, 2 turn, 3 brake
+    float m_from = 0.0f, m_heading = 0.0f, m_maxLean = 0.0f, m_speed = 0.0f;
+    float heading() const
+    {
+        const glm::vec3 f = m_jeep->transform().rotation() * glm::vec3(0, 0, -1);
+        return glm::degrees(std::atan2(f.x, -f.z)); // 0 = -Z, + = right
+    }
+    float lean() const
+    {
+        const glm::vec3 up = m_jeep->transform().rotation() * glm::vec3(0, 1, 0);
+        return glm::degrees(std::acos(std::clamp(up.y, -1.0f, 1.0f)));
+    }
+    void setup(Context& ctx) override
+    {
+        ve::AssetManager& assets = ve::GameObject::assets();
+        const std::filesystem::path sandbox = TB_SANDBOX_ASSETS;
+        const auto& paths = assets.searchPaths();
+        if (std::find(paths.begin(), paths.end(), sandbox) == paths.end()) assets.addSearchPath(sandbox);
+        m_jeep = ve::prefab::instantiate(ctx.root().scene(), "prefabs/militia/jeep.prefab", {0.0f, 0.3f, 0.0f});
+        if (m_jeep) m_jeep->setParent(&ctx.root(), true);
+        m_vehicle = m_jeep ? m_jeep->getComponent<ve::Vehicle>() : nullptr;
+        ctx.lookAt({7.0f, 3.0f, 6.0f}, {0.0f, 0.6f, 0.0f});
+    }
+    float timeout() const override { return 20.0f; }
+    void update(Context& ctx, float) override
+    {
+        if (!m_vehicle) {
+            ctx.fail("prefabs/militia/jeep.prefab did not load with a Vehicle");
+            return;
+        }
+        const float t = ctx.time();
+        const glm::vec3 p = m_jeep->transform().position();
+        if (m_phase > 0) ctx.lookAt(p + glm::vec3(-6.0f, 3.0f, 6.0f), p);
+        if (m_phase == 0 && t >= 2.0f) {
+            int grounded = 0;
+            for (int i = 0; i < m_vehicle->wheelCount(); ++i) grounded += m_vehicle->wheelGrounded(i) ? 1 : 0;
+            ctx.check("four wheels, all on the ground", m_vehicle->wheelCount() == 4 && grounded == 4,
+                      std::to_string(grounded) + " of " + std::to_string(m_vehicle->wheelCount()));
+            // The prefab's origin is the tyres' bottom (the model's y 0): it should rest on the ground at y 0.
+            ctx.check("rests on its tyres", std::abs(p.y) < 0.08f, "origin y " + fmt(p.y));
+            ctx.check("wheel models attached", findBelow(*m_jeep, "WheelFL") && findBelow(*m_jeep, "WheelRR"));
+            ctx.screenshot("parked");
+            m_vehicle->throttle = 1.0f;
+            m_from = t;
+            m_phase = 1;
+        } else if (m_phase == 1 && t - m_from >= 3.0f) {
+            m_speed = m_vehicle->forwardSpeed();
+            ctx.check("accelerates", m_speed > 8.0f && -p.z > 10.0f, fmt(m_speed) + " m/s, " + fmt(-p.z) + " m ahead");
+            ctx.check("drives straight", std::abs(p.x) < 0.5f, "x " + fmt(p.x));
+            // The sandbox's driver: no more lock than corners at 5 m/s^2 (Player::drive).
+            const float wheelbase = std::abs(m_vehicle->rearAxle - m_vehicle->frontAxle);
+            const float grip = std::atan(5.0f * wheelbase / (m_speed * m_speed));
+            m_vehicle->throttle = 0.4f;
+            m_vehicle->steering = std::min(1.0f, grip / glm::radians(m_vehicle->maxSteerAngle));
+            m_heading = heading();
+            m_from = t;
+            m_phase = 2;
+        } else if (m_phase == 2) {
+            m_maxLean = std::max(m_maxLean, lean());
+            if (t - m_from < 2.5f) return;
+            ctx.screenshot("turn");
+            ctx.check("turns right", heading() - m_heading > 20.0f,
+                      fmt(heading() - m_heading) + " deg at steering " + fmt(m_vehicle->steering));
+            ctx.check("stays upright in a half-g turn", m_maxLean < 10.0f, "most lean " + fmt(m_maxLean) + " deg");
+            m_vehicle->steering = 0.0f;
+            m_vehicle->throttle = 0.0f;
+            m_vehicle->brake = 1.0f;
+            m_speed = m_vehicle->forwardSpeed();
+            m_from = t;
+            m_phase = 3;
+        } else if (m_phase == 3 && (std::abs(m_vehicle->forwardSpeed()) < 0.3f || t - m_from > 4.0f)) {
+            ctx.check("brakes to a stop", t - m_from < 3.5f, "from " + fmt(m_speed) + " m/s in " + fmt(t - m_from) + " s");
+            ctx.pass();
+        }
+    }
+};
+TB_TEST(JeepPrefab, "physics.jeep_prefab", "The sandbox's jeep prefab settles, accelerates, takes a half-g turn upright and brakes");
 
 } // namespace

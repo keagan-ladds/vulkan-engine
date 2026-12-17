@@ -230,6 +230,20 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **Test tiers: `tools/test.py`** (docs/04-agent-handoff.md "Testing"):
+  builds, runs the static checks, then only the testbed tests and autotest
+  suites the changed paths touch, and exits 1 on any failure: minutes
+  instead of a two-hour full autotest. `--tier 0|1|2`, `--all`, `--gpu`,
+  `--suite`, `--testbed`, `--base`, `--list`, `--dry-run`.
+- **Autotest suites and an exit code**: `SAVANNA_AUTOTEST=<suite>`
+  (`gameplay`, `pickups`, `physics`, `vehicle`, `render`, `ui`) runs one
+  stretch of the autotest from a fresh level; the GPU-free ones run with
+  `VE_NULL_GPU=1` at a fixed frame time and take seconds. Every run ends
+  with `[autotest] summary: N checks, F failed, K known failures` and exits
+  1 if a check failed or the run stopped short (`AutoTest::report` /
+  `check`, known failures listed with their reason).
+- **`physics.jeep_prefab`** testbed test: the sandbox's jeep prefab settles,
+  accelerates, takes a half-g turn upright and brakes on flat ground.
 - **`CharacterController::setCollision(bool)`** / `collision()`: takes a
   character's capsule out of the world (rays and bodies pass through it,
   `move()` does nothing, `teleport()` still places it) and puts it back,
@@ -243,8 +257,10 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   steer, Space hand brake, a chase camera, E to get out
   (`Player::enterVehicle` / `exitVehicle`). `SAVANNA_DRIVE=<script>` (with
   `SAVANNA_RECORD=<folder>`) drives a scripted route and records it
-  (docs/04-agent-handoff.md "Driving clip"). Autotest steps 90-91 settle,
-  drive, steer and brake it.
+  (docs/04-agent-handoff.md "Driving clip"). The `vehicle` autotest suite
+  (steps 90-91) settles it, gets in, drives, steers, brakes and gets out.
+  The driver's steering locks no more than corners at half a g (full lock
+  at 10 m/s rolled it).
 - **Scene: the militia outpost** (`scenes/militia_outpost.json`,
   docs/17-militia-outpost.md): a checkpoint, compound, barbed-wire perimeter
   and patrol vehicle, all original, built in Blender

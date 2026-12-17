@@ -141,16 +141,20 @@ The jeep is a `ve::Vehicle` (Jolt's wheeled vehicle) in
 - **Driving** (sandbox, `Vehicles.hpp`): a `DriveSeat` on the jeep offers
   **[E] Drive**. In the seat, W / S give throttle and reverse (braking
   first while it still rolls the other way), A / D steer (easing to full
-  lock in a third of a second, and locking less the faster it goes), Space is the hand brake, the mouse swings
+  lock in a third of a second, and locking no more than corners at half a g, so a hard turn at speed doesn't roll it), Space is the hand brake, the mouse swings
   the chase camera, and E gets out on the driver's side (the right; the
   left when that is blocked). The player's capsule leaves the world while
   driving (`CharacterController::setCollision(false)`), so it doesn't
   collide with the seat it sits in. Left alone, the seat holds the hand
   brake on.
 
-The autotest (steps 90 and 91; `SAVANNA_AUTOTEST=90` runs them alone) drops the prefab on the joint yard and
-checks it settles on four wheels at the model's ride height. It then
-drives it, steers it right, brakes it to a stop and gets out.
+Two tests cover it. The testbed's `physics.jeep_prefab` loads the prefab on
+flat ground: it settles on four wheels at the model's ride height,
+accelerates, takes a half-g turn without leaning and brakes. The autotest's
+`vehicle` suite (`SAVANNA_AUTOTEST=vehicle`, steps 90 and 91, about 3 s without a
+GPU) drops it near the camp facing the most open ground (box casts: trees
+and rocks stream in around it), gets in as the player, drives, steers right,
+brakes it to a stop and gets out.
 
 ### Not there yet
 
