@@ -5,6 +5,8 @@
 #include <ve/audio/Audio.hpp>
 
 #include "Footsteps.hpp"
+#include "ai/Faction.hpp"
+#include "ai/Perception.hpp"
 #include "Player.hpp"
 #include "Props.hpp"
 
@@ -47,6 +49,10 @@ Villager::Villager() : GameObject("Villager")
     body.shape = ve::ColliderShape::Capsule;
     body.shapeSize = {0.6f, 1.75f, 0.6f};
     body.shapeOffset = {0.0f, 0.9f, 0.0f};
+
+    // Civilians in the faction system, and seen by NPCs (docs/19-npc-architecture.md).
+    addComponent<Faction>("villagers");
+    addComponent<Perceivable>().center = {0.0f, 1.1f, 0.0f};
 
     auto& talk = addComponent<ve::Interactable>();
     talk.reach = 3.5f;

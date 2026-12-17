@@ -1,8 +1,8 @@
 # NPCs: factions, perception, movement, brains and squads
 
-**Status:** a design; step 1 (factions, perception and memory, the debug
-overlay, a test) is in progress. Still open: whether factions and perception
-go in the engine (`engine/src/ve/ai/`) or stay game code.
+**Status:** step 1 built (factions, perception and memory, the debug
+overlay, the `ai` autotest suite); steps 2-6 are the plan. All of it is
+game code in the sandbox; nothing here is engine API.
 
 How the game's NPCs are put together so they can walk and drive around the
 world, notice things, fight as a team and take sides, without one system
@@ -238,7 +238,7 @@ add later.
 
 Each step is playable and tested (`SAVANNA_AUTOTEST=ai`):
 
-1. **Factions, perception, memory, debug overlay.** In progress (below).
+1. **Factions, perception, memory, debug overlay.** Built (below).
 2. FootMover, and a brain with Patrol, Investigate, Engage and Search; one
    militia NPC in the outpost.
 3. Squads with shared memory and orders; patrol routes on foot.
@@ -247,19 +247,21 @@ Each step is playable and tested (`SAVANNA_AUTOTEST=ai`):
 5. Sites and the outpost garrison.
 6. Off-screen simulation.
 
-## Step 1 as planned
+## Step 1 as built
 
 | File | What |
 |---|---|
 | `sandbox/src/ai/Faction.hpp/.cpp` | `FactionTable` (loads `ai/factions.json`, reloads when it changes; stance, hostility, `adjust`) and the `Faction` component |
 | `sandbox/src/ai/Perception.hpp/.cpp` | `Perceivable`, `Perception` (sight, hearing, attacks, memory, `bestThreat`), `Stimulus`, the "AI perception" debug channel |
+| `sandbox/src/AutoTestAi.cpp` | the `ai` autotest step |
 | `sandbox/assets/ai/factions.json` | the factions: `player`, `ridge_volunteers` (the outpost's militia), `salt_road_gang` (raiders, hostile to everyone), `villagers` (non-combatants) |
 
 The player is a `player` combatant and the villagers are `villagers`
 non-combatants, both `Perceivable`.
 
-**Test.** `SAVANNA_AUTOTEST=ai` (steps 92-93, no GPU, seconds) puts a
-militia observer on open ground with:
+**Test.** `SAVANNA_AUTOTEST=ai` (step 92, no GPU, 3 s) puts a
+militia observer 300 m above the camp, so nothing of the world is in the
+way, with:
 - a raider in front;
 - a militiaman and a villager in front;
 - a raider behind it;

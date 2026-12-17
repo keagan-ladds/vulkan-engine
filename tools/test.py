@@ -31,7 +31,7 @@ import time
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 # The autotest's suites (sandbox/src/AutoTest.cpp, AutoTest::suites()): name -> needs a real GPU.
-SUITES = {"gameplay": False, "pickups": False, "physics": False, "vehicle": False, "render": True, "ui": False}
+SUITES = {"gameplay": False, "pickups": False, "physics": False, "vehicle": False, "ai": False, "render": True, "ui": False}
 QUICK_SUITES = [s for s, gpu in SUITES.items() if not gpu]
 EVERYTHING = (["*"], QUICK_SUITES)  # testbed globs, suites
 
@@ -67,9 +67,12 @@ RULES = [
     ("engine/src/ve/scene/*", *EVERYTHING),
     ("engine/src/ve/assets/*", *EVERYTHING),
     # The sandbox game.
+    ("sandbox/src/ai/*", [], ["ai"]),
+    ("sandbox/src/AutoTestAi.cpp", [], ["ai"]),
+    ("sandbox/assets/ai/*", [], ["ai"]),
     ("sandbox/src/AutoTest.*", [], QUICK_SUITES),
     ("sandbox/src/Vehicles.*", ["physics.jeep*"], ["vehicle"]),
-    ("sandbox/src/Player.*", [], ["gameplay", "vehicle"]),
+    ("sandbox/src/Player.*", [], ["gameplay", "vehicle", "ai"]),
     ("sandbox/src/Pickups.*", [], ["pickups"]),
     ("sandbox/src/MainMenu.*", [], ["ui"]),
     ("sandbox/src/Hud.*", [], ["ui", "vehicle"]),

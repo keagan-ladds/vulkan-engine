@@ -1,5 +1,8 @@
 #include "Player.hpp"
 
+#include "ai/Faction.hpp"
+#include "ai/Perception.hpp"
+
 #include "Building.hpp"
 #include "Footsteps.hpp"
 #include "Props.hpp"
@@ -83,6 +86,9 @@ Player::Player() : GameObject("Player")
     m_wade->radius = 0.2f; // (the legs: narrow, so the ripples are small)
     m_wade->depthMarks = {0.45f, 1.1f}; // knee deep, waist deep
     addComponent<ve::Interactor>().action = "Use";   // looks for ve::Interactables (trees, bushes, sunstones)
+    // A side in the faction system, and something NPCs can see (docs/19-npc-architecture.md).
+    addComponent<Faction>("player");
+    addComponent<Perceivable>().center = {0.0f, 1.1f, 0.0f};
 }
 
 void Player::start()

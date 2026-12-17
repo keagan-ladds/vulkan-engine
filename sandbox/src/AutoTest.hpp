@@ -224,6 +224,13 @@ public:
     float m_simT = 0.0f; // physics time (fixed steps) since the drive's phase began: slow frames step less than they last
     int m_drivePhase = 0;
     glm::vec3 m_lookAt{0.0f}, m_pointAt{0.0f};
+    // Factions and perception (step 92, AutoTestAi.cpp): the objects it spawned (ids), its phase, when the
+    // watched raider left view and where it was then.
+    void aiStep();
+    std::vector<uint64_t> m_aiObjects;
+    int m_aiPhase = 0;
+    float m_aiMark = 0.0f;
+    glm::vec3 m_aiLastSeen{0.0f};
     int m_animSteps = 0;
 
 private:
