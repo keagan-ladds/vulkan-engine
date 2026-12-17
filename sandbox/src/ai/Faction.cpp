@@ -131,6 +131,23 @@ void FactionTable::resetAdjustments()
     ++m_version;
 }
 
+ve::Json FactionTable::saveAdjustments() const
+{
+    ve::Json out = ve::Json::array();
+    for (const auto& [key, delta] : m_adjust) out.push_back({key.first, key.second, delta});
+    return out;
+}
+
+void FactionTable::loadAdjustments(const ve::Json& saved)
+{
+    m_adjust.clear();
+    if (saved.is_array())
+        for (const ve::Json& e : saved)
+            if (e.is_array() && e.size() == 3 && e[0].is_string() && e[1].is_string() && e[2].is_number())
+                m_adjust[{e[0].get<std::string>(), e[1].get<std::string>()}] = e[2].get<float>();
+    ++m_version;
+}
+
 int Faction::index() const
 {
     const FactionTable& table = FactionTable::get();

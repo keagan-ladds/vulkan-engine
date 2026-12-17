@@ -25,6 +25,7 @@ VE_REGISTER_TYPE(DriveSeat, "DriveSeat")
     t.field("cameraDistance", &DriveSeat::cameraDistance).range(1.0f, 30.0f).tooltip("m behind the target");
     t.field("cameraHeight", &DriveSeat::cameraHeight).range(-2.0f, 15.0f).tooltip("m above the target");
     t.field("reach", &DriveSeat::reach).range(0.5f, 10.0f).tooltip("m from the eye to get in");
+    t.field("driverSeat", &DriveSeat::driverSeat).tooltip("where an NPC driver sits, in the vehicle's space (m)");
 }
 
 ve::Vehicle* DriveSeat::vehicle() const
@@ -39,6 +40,48 @@ void DriveSeat::setOccupied(bool occupied)
         v->throttle = v->steering = v->brake = 0.0f;
         v->handBrake = occupied ? 0.0f : 1.0f;
     }
+}
+
+int DriveSeat::board(uint64_t id, bool driver)
+{
+    if (driver) {
+        if (m_occupied) return m_driver == id ? 0 : -1;
+        setOccupied(true);
+        m_driver = id;
+        return 0;
+    }
+    m_passengers.resize(passengerSeats.size(), 0);
+    for (size_t i = 0; i < m_passengers.size(); ++i)
+        if (m_passengers[i] == id) return int(i) + 1;
+    for (size_t i = 0; i < m_passengers.size(); ++i)
+        if (m_passengers[i] == 0) {
+            m_passengers[i] = id;
+            return int(i) + 1;
+        }
+    return -1;
+}
+
+void DriveSeat::leave(uint64_t id)
+{
+    if (id != 0 && m_driver == id) {
+        m_driver = 0;
+        setOccupied(false);
+    }
+    for (uint64_t& p : m_passengers)
+        if (p == id) p = 0;
+}
+
+int DriveSeat::freePassengerSeats() const
+{
+    int used = 0;
+    for (const uint64_t p : m_passengers) used += p != 0 ? 1 : 0;
+    return int(passengerSeats.size()) - used;
+}
+
+glm::vec3 DriveSeat::seatPosition(int seat) const
+{
+    if (seat <= 0 || size_t(seat) > passengerSeats.size()) return driverSeat;
+    return passengerSeats[size_t(seat - 1)];
 }
 
 void DriveSeat::start()

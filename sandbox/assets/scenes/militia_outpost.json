@@ -3111,7 +3111,8 @@
    ],
    "fields": {
     "route": "Perimeter patrol",
-    "spacing": 3.0
+    "spacing": 3.0,
+    "vehicle": ""
    }
   },
   {
@@ -3168,6 +3169,143 @@
     "route": "",
     "squad": "Perimeter section",
     "seed": 8
+   }
+  },
+  {
+   "id": "405e57ead000004d",
+   "type": "GameObject",
+   "name": "Road patrol",
+   "active": true,
+   "position": [
+    0,
+    0,
+    0
+   ],
+   "rotation": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "components": [
+    {
+     "type": "Spline",
+     "enabled": true,
+     "fields": {
+      "closed": false,
+      "points": [
+       [
+        10.79,
+        7.96,
+        -54.1,
+        1
+       ],
+       [
+        -18.88,
+        7.96,
+        51.83,
+        1
+       ]
+      ]
+     }
+    },
+    {
+     "type": "Route",
+     "enabled": true,
+     "fields": {
+      "mode": 1,
+      "loop": false,
+      "pause": 6.0
+     }
+    }
+   ]
+  },
+  {
+   "id": "405e57ead000004e",
+   "type": "Squad",
+   "name": "Road patrol section",
+   "active": true,
+   "position": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rotation": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "fields": {
+    "route": "Road patrol",
+    "spacing": 3.0,
+    "vehicle": "Jeep"
+   }
+  },
+  {
+   "id": "405e57ead000004f",
+   "type": "Npc",
+   "name": "Corporal Mokoena",
+   "active": true,
+   "position": [
+    -4.0257,
+    8.0,
+    12.892
+   ],
+   "rotation": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "fields": {
+    "archetype": "militia_rifleman",
+    "route": "",
+    "squad": "Road patrol section",
+    "seed": 11
+   }
+  },
+  {
+   "id": "405e57ead0000050",
+   "type": "Npc",
+   "name": "Rifleman Sithole",
+   "active": true,
+   "position": [
+    -3.4672,
+    8.0,
+    14.6061
+   ],
+   "rotation": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "fields": {
+    "archetype": "militia_rifleman",
+    "route": "",
+    "squad": "Road patrol section",
+    "seed": 12
    }
   }
  ]

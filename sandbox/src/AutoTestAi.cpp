@@ -5,26 +5,34 @@
 // Step 93: an NPC on the camp's navmesh patrols, investigates a noise, fights
 // a raider, searches for one that got away, watches the player and fights
 // back when shot.
+// Step 95: vehicles: walk a short trip, drive a long one, a squad on a vehicle route, contact; saved reputations.
 // Step 94: a squad of three: a wedge behind the leader, the radio, attack
 // tokens, a search spread round the last known position.
 
 #include "AutoTest.hpp"
 
+#include "Hud.hpp"
+
 #include "Player.hpp"
 #include "SavannaLayout.hpp"
+#include "Vehicles.hpp"
 #include "Villager.hpp"
 #include "ai/Faction.hpp"
 #include "ai/Combat.hpp"
+#include "ai/Driving.hpp"
 #include "ai/Goals.hpp"
 #include "ai/Npc.hpp"
 #include "ai/Perception.hpp"
 #include "ai/Route.hpp"
 #include "ai/Squad.hpp"
 
+#include <ve/core/Log.hpp>
 #include <ve/debug/Debug.hpp>
 #include <ve/nav/Navigation.hpp>
 #include <ve/scene/Spline.hpp>
 #include <ve/physics/Physics.hpp>
+#include <ve/scene/Prefab.hpp>
+#include <ve/scene/SaveGame.hpp>
 #include <ve/scene/Scene.hpp>
 #include <ve/world/Terrain.hpp>
 
@@ -321,7 +329,7 @@ void AutoTest::npcStep()
             m_aiEngaged = true;
             m_aiSearchFrom = r->transform().position();
             const glm::vec3 away = m->transform().position() + glm::normalize(r->transform().position() - m->transform().position()) * 95.0f;
-            r->agent().warp(away); // gone, beyond its sight
+            r->agent()->warp(away); // gone, beyond its sight
             next(8);
         } else if (m_t > 30.0f) fail("hears the second raider fire, comes and engages");
         break;
@@ -512,7 +520,7 @@ void AutoTest::squadStep()
             // The raider vanishes: the squad searches.
             Npc* r = dynamic_cast<Npc*>(object(5));
             const glm::vec3 a = (member(0)->transform().position() + member(1)->transform().position() + member(2)->transform().position()) / 3.0f;
-            r->agent().warp(a + glm::normalize(r->transform().position() - a + glm::vec3(1e-3f, 0.0f, 0.0f)) * 160.0f);
+            r->agent()->warp(a + glm::normalize(r->transform().position() - a + glm::vec3(1e-3f, 0.0f, 0.0f)) * 160.0f);
             m_aiSpread = 0.0f;
             next(4);
         }
@@ -534,6 +542,224 @@ void AutoTest::squadStep()
         break;
     }
     case 99:
+        for (uint64_t id : m_aiObjects)
+            if (ve::GameObject* g = scene().findById(id)) g->destroy();
+        m_aiObjects.clear();
+        if (player) player->setPose(m_aiPlayerWas, 0.0f, 0.0f);
+        FactionTable::get().resetAdjustments();
+        m_aiPhase = 0;
+        m_t = 0.0f;
+        m_stepFrame = m_frames;
+        m_step = 95; // vehicles
+        break;
+    }
+}
+
+void AutoTest::vehicleNpcStep()
+{
+    const auto check = [](const std::string& name, bool ok, const std::string& detail = {}) { AutoTest::check("vehicles: " + name, ok, detail); };
+    // m_aiObjects: 0 the jeep, 1 the drive route, 2 the driver; then 3 the convoy route, 4 the squad, 5-6 its members, 7 the raider.
+    const auto object = [&](size_t i) { return i < m_aiObjects.size() ? scene().findById(m_aiObjects[i]) : nullptr; };
+    const auto npcAt = [&](size_t i) { return dynamic_cast<Npc*>(object(i)); };
+    ve::GameObject* jeep = object(0);
+    Player* player = localPlayer(scene());
+    ve::NavMeshSurface* nav = ve::NavMeshSurface::find(scene());
+    const auto onNav = [&](glm::vec3 p) { return nav ? nav->nearestPoint(p, {4.0f, 8.0f, 4.0f}).value_or(p) : p; };
+    const auto fail = [&](const std::string& what) {
+        check(what, false, "timed out (" + std::to_string(int(m_t)) + " s)");
+        m_aiPhase = 98;
+    };
+    const auto next = [&](int phase) {
+        m_aiPhase = phase;
+        m_t = 0.0f;
+    };
+    const auto where = [](const Npc* n) {
+        if (!n) return std::string("gone");
+        return std::string(n->driving() ? "at the wheel" : n->mounted() ? "a passenger" : "on foot") + ", " + n->traveller().kind() + ", " +
+               n->brain().currentName();
+    };
+    if (m_aiPhase > 0 && m_aiPhase < 98 && !jeep) {
+        fail("the jeep is there");
+        return;
+    }
+
+    switch (m_aiPhase) {
+    case 0: { // the jeep in the yard, facing open ground; a driver beside it with a near waypoint and a far one
+        const glm::vec2 yard = layout::kCamp + glm::vec2(-24.0f, 24.0f);
+        const glm::vec3 floor = groundAt(yard);
+        const auto hit = physics().raycast(floor + glm::vec3(0.0f, 5.0f, 0.0f), {0, -1, 0}, 10.0f);
+        const auto there = nav ? nav->nearestPoint(floor, {3.0f, 6.0f, 3.0f}) : std::nullopt;
+        if (!hit || std::abs(hit->point.y - floor.y) > 0.5f || !there) {
+            if (m_t > 30.0f) fail("ground and a navmesh at the yard");
+            break;
+        }
+        // The heading with the most open ground ahead (a jeep-sized box swept 60 m).
+        float heading = 0.0f, best = -1.0f;
+        for (int i = 0; i < 16; ++i) {
+            const float yaw = float(i) * 0.39269908f;
+            const glm::vec3 dir(-std::sin(yaw), 0.0f, -std::cos(yaw));
+            const auto blocked = physics().boxCast(floor + glm::vec3(0.0f, 1.1f, 0.0f) + dir * 2.5f, {0.9f, 0.5f, 0.5f},
+                                                   glm::angleAxis(yaw, glm::vec3(0, 1, 0)), dir, 60.0f);
+            const float clear = blocked ? blocked->distance : 60.0f;
+            if (clear > best) best = clear, heading = yaw;
+        }
+        ve::GameObject* j = ve::prefab::instantiate(scene(), "prefabs/militia/jeep.prefab", floor + glm::vec3(0.0f, 0.3f, 0.0f),
+                                                    glm::angleAxis(heading, glm::vec3(0, 1, 0)));
+        if (!j || !j->getComponent<DriveSeat>()) {
+            fail("the jeep prefab");
+            break;
+        }
+        j->setName("AI jeep");
+        const glm::vec3 dir(-std::sin(heading), 0.0f, -std::cos(heading));
+        const glm::vec3 side(std::cos(heading), 0.0f, -std::sin(heading)); // the jeep's right (its door side)
+        const glm::vec3 start = onNav(floor + side * 5.0f + dir * 1.0f);
+        ve::GameObject& route = scene().spawn("AI drive route");
+        route.addComponent<ve::Spline>().setPoints({{onNav(start + side * 4.0f)}, {onNav(floor + dir * 55.0f)}});
+        Route& r = route.addComponent<Route>();
+        r.loop = false;
+        r.pause = 1.0f;
+        Npc& n = scene().spawn<Npc>();
+        n.setName("AI driver");
+        n.archetype = "militia_rifleman";
+        n.route = "AI drive route";
+        n.seed = 31;
+        n.transform().setPosition(start);
+        m_aiObjects = {j->id(), route.id(), n.id()};
+        if (player) {
+            m_aiPlayerWas = player->transform().position();
+            player->setPose(groundAt(layout::kCamp + glm::vec2(150.0f, -150.0f)), 0.0f, 0.0f);
+        }
+        FactionTable::get().resetAdjustments();
+        m_aiMounted = false;
+        m_aiJeepFrom = j->transform().position();
+        ve::log::info("[autotest] vehicles: open ground {} m ahead of the jeep", int(best));
+        next(1);
+        break;
+    }
+    case 1: { // a short trip on foot
+        Npc* n = npcAt(2);
+        auto* patrol = n ? dynamic_cast<PatrolGoal*>(n->brain().find("Patrol")) : nullptr;
+        if (!patrol) {
+            fail("the driver patrols");
+            break;
+        }
+        m_aiMounted |= n->mounted();
+        if (patrol->reached >= 1) {
+            check("a short trip (4 m) is walked, not driven", !m_aiMounted, where(n));
+            m_aiMounted = false;
+            m_aiJeepFrom = jeep->transform().position();
+            next(2);
+        } else if (m_t > 20.0f) fail("walks the short trip");
+        break;
+    }
+    case 2: { // the long one: to the jeep, in, drive, out, walk the rest
+        Npc* n = npcAt(2);
+        auto* patrol = dynamic_cast<PatrolGoal*>(n->brain().find("Patrol"));
+        m_aiMounted |= n->driving();
+        if (patrol->reached >= 2) {
+            const float moved = glm::distance(jeep->transform().position(), m_aiJeepFrom);
+            const float off = glm::distance(n->transform().position(), n->routeView().points[1]);
+            check("a long trip (55 m): walks to the jeep, drives it most of the way, gets out and walks the rest",
+                  m_aiMounted && n->traveller().drives == 1 && moved > 35.0f && !n->mounted() && n->agent() && off < 2.5f,
+                  fmt("the jeep moved %.0f m; he ended ", double(moved)) + fmt("%.1f m from the waypoint, ", double(off)) + where(n) +
+                      ", backed up " + std::to_string(n->driver().reverses) + " times");
+            // On to the convoy: a squad of two with the jeep and a route round it.
+            n->destroy();
+            const glm::vec3 a = onNav(jeep->transform().position() - jeep->transform().forward() * 40.0f);
+            const glm::vec3 b = onNav(jeep->transform().position() + jeep->transform().forward() * 8.0f);
+            ve::GameObject& route = scene().spawn("AI convoy route");
+            route.addComponent<ve::Spline>().setPoints({{a}, {b}});
+            Route& r = route.addComponent<Route>();
+            r.mode = Route::Mode::Vehicle;
+            r.loop = true;
+            r.pause = 1.0f;
+            Squad& sq = scene().spawn<Squad>();
+            sq.setName("AI convoy");
+            sq.route = "AI convoy route";
+            sq.vehicle = "AI jeep";
+            m_aiObjects.resize(3);
+            m_aiObjects.push_back(route.id());
+            m_aiObjects.push_back(sq.id());
+            const glm::vec3 side = glm::vec3(jeep->transform().worldMatrix()[0]);
+            for (int i = 0; i < 2; ++i) {
+                Npc& m = scene().spawn<Npc>();
+                m.setName(i == 0 ? "AI convoy driver" : "AI convoy rifleman");
+                m.archetype = "militia_rifleman";
+                m.squad = "AI convoy";
+                m.seed = 40 + i;
+                m.transform().setPosition(onNav(jeep->transform().position() + side * (5.0f + 2.0f * float(i))));
+                m_aiObjects.push_back(m.id());
+            }
+            m_aiMounted = m_aiApart = false;
+            next(3);
+        } else if (m_t > 90.0f) fail("drives the long trip (" + where(n) + ")");
+        break;
+    }
+    case 3: { // a vehicle route: the leader drives, the other rides; both stay aboard round it
+        Npc* lead = npcAt(5);
+        Npc* other = npcAt(6);
+        if (!lead || !other) {
+            fail("the convoy is there");
+            break;
+        }
+        const bool together = lead->driving() && other->mounted() && other->vehicleObject() == lead->vehicleObject();
+        if (glm::length(lead->vehicleVelocity()) > 3.0f && !together && !m_aiApart) { // drove off without him
+            m_aiApart = true;
+            ve::log::info("[autotest] vehicles: the jeep moves at {:.1f} m/s with the leader {} and the other {}", glm::length(lead->vehicleVelocity()),
+                          where(lead), where(other));
+        }
+        m_aiMounted |= together && glm::length(lead->vehicleVelocity()) > 3.0f;
+        auto* patrol = dynamic_cast<PatrolGoal*>(lead->brain().find("Patrol"));
+        if (patrol && patrol->reached >= 2 && m_aiMounted) {
+            check("on a vehicle route the leader drives the squad's jeep, the other gets in first and rides along; round the route",
+                  together && !m_aiApart, std::to_string(patrol->reached) + " waypoints; the leader " + where(lead) + "; the other " + where(other));
+            // Contact: a raider ahead.
+            Npc& r = scene().spawn<Npc>();
+            r.setName("AI roadside raider");
+            r.archetype = "gang_raider";
+            r.transform().setPosition(onNav(jeep->transform().position() + jeep->transform().forward() * 30.0f));
+            m_aiObjects.push_back(r.id());
+            next(4);
+        } else if (m_t > 90.0f) fail("patrols the vehicle route (" + where(lead) + "; " + where(other) + ")");
+        break;
+    }
+    case 4: { // contact: they stop, get out and fight on foot
+        Npc* lead = npcAt(5);
+        Npc* other = npcAt(6);
+        if (Npc* r = npcAt(7)) {
+            r->perception().enabled = false; // blind; the convoy has the measure of it
+            if (r->weapon()) r->weapon()->enabled = false;
+            r->health().max = r->health().current = 5000.0f;
+        }
+        const bool out = !lead->mounted() && !other->mounted();
+        const bool fighting = lead->brain().currentName() == std::string("Engage") && other->brain().currentName() == std::string("Engage");
+        if (out && fighting) {
+            check("they meet a raider: the jeep stops, both get out and fight on foot", glm::length(jeep->getComponent<ve::Rigidbody>()->linearVelocity()) < 2.0f,
+                  "the leader " + where(lead) + "; the other " + where(other));
+            next(5);
+        } else if (m_t > 25.0f) fail("get out and fight (" + where(lead) + "; " + where(other) + ")");
+        break;
+    }
+    case 5: { // saved reputations: the player has upset the militia; a save keeps it
+        const FactionTable& ft = FactionTable::get();
+        FactionTable& table = FactionTable::get();
+        const int militia = ft.index("ridge_volunteers"), drifter = ft.index("player");
+        table.adjust(militia, drifter, -40.0f);
+        const float upset = ft.reputation(militia, drifter);
+        const bool saved = saveProgress(scene(), "aitest");
+        const auto slot = ve::save::read("aitest");
+        table.resetAdjustments();
+        const float forgot = ft.reputation(militia, drifter);
+        if (slot && slot->contains("game")) applyGameData((*slot)["game"]);
+        const float back = ft.reputation(militia, drifter);
+        ve::save::remove("aitest");
+        check("faction reputations are saved with the game and come back on loading",
+              saved && slot && std::abs(back - upset) < 0.01f && std::abs(forgot - upset) > 1.0f,
+              fmt("militia towards the player %.0f; after a reset %.0f", double(upset), double(forgot)) + fmt("; loaded %.0f", double(back)));
+        next(98);
+        break;
+    }
+    case 98:
         for (uint64_t id : m_aiObjects)
             if (ve::GameObject* g = scene().findById(id)) g->destroy();
         m_aiObjects.clear();

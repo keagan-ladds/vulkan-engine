@@ -17,6 +17,7 @@ VE_REGISTER_TYPE(Squad, "Squad")
     t.field("route", &Squad::route).tooltip("the name of an object with a Spline (and a Route) the leader walks");
     t.field("radioDelay", &Squad::radioDelay).range(0.0f, 30.0f).tooltip("s before a member's report reaches the others");
     t.field("attackTokens", &Squad::attackTokens).tooltip("members allowed to fire at once");
+    t.field("vehicle", &Squad::vehicle).tooltip("the squad's vehicle (an object with a DriveSeat); empty = any free one near");
     t.field("tokenTime", &Squad::tokenTime).range(0.5f, 30.0f).tooltip("s a member keeps its token");
     t.field("spacing", &Squad::spacing).range(0.5f, 20.0f).tooltip("m between members in the wedge");
 }

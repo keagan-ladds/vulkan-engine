@@ -30,6 +30,7 @@ public:
     const char* name() const override { return "Patrol"; }
     float score(Npc&) override { return 0.1f; }
     void enter(Npc& npc) override;
+    void exit(Npc& npc) override;
     bool update(Npc& npc, float dt) override;
     int reached = 0; ///< waypoints reached so far (tests)
 

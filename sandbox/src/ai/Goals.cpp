@@ -1,6 +1,8 @@
 #include "ai/Goals.hpp"
 
+#include "Vehicles.hpp"
 #include "ai/Combat.hpp"
+#include "ai/Driving.hpp"
 #include "ai/Npc.hpp"
 #include "ai/Perception.hpp"
 #include "ai/Squad.hpp"
@@ -37,11 +39,21 @@ void PatrolGoal::enter(Npc& npc)
 {
     npc.relax();
     m_wait = 0.0f;
+    // A vehicle route is driven: take the (squad's) vehicle even for short legs, and stay aboard.
+    const bool drive = npc.routeView().vehicle;
+    npc.traveller().preferVehicle = drive;
+    npc.traveller().stayAboard = drive;
     // Resume at the nearest waypoint.
     const RouteView& r = npc.routeView();
     float best = 1e9f;
     for (size_t i = 0; i < r.points.size(); ++i)
         if (const float d = flatDistance(r.points[i], npc.transform().position()); d < best) best = d, m_index = i;
+}
+
+void PatrolGoal::exit(Npc& npc)
+{
+    npc.traveller().preferVehicle = false;
+    npc.traveller().stayAboard = false;
 }
 
 bool PatrolGoal::update(Npc& npc, float dt)
@@ -99,6 +111,29 @@ bool FollowGoal::update(Npc& npc, float dt)
     Squad* s = npc.squadObject();
     Npc* lead = s ? s->leader() : nullptr;
     if (!lead || lead == &npc) return false;
+    // The leader at a wheel: ride along (get in while it stands; if it drove off, follow on foot).
+    if (ve::GameObject* car = lead->vehicleObject()) {
+        if (npc.vehicleObject() == car || npc.mounted()) {
+            npc.lookAround(dt);
+            return true;
+        }
+        const DriveSeat* seat = car->getComponent<DriveSeat>();
+        if (seat && seat->freePassengerSeats() > 0 && glm::length(lead->vehicleVelocity()) < 1.0f) {
+            int next = 1; // the first free passenger seat
+            for (const uint64_t p : seat->passengers()) {
+                if (p == 0) break;
+                ++next;
+            }
+            const glm::vec3 door = doorOf(*car, next);
+            const float d = flatDistance(door, npc.transform().position());
+            Mover& m = npc.mover();
+            if (d < 1.5f || ((m.state() == MoveState::Arrived || m.state() == MoveState::Failed) && d < 4.0f))
+                npc.enterVehicle(*car, false);
+            else
+                m.moveTo(door, Urgency::Run);
+            return true;
+        }
+    }
     const glm::vec3 slot = s->slot(npc);
     const float off = flatDistance(slot, npc.transform().position());
     const bool leaderMoving = glm::length(lead->mover().velocity()) > 0.3f;
@@ -218,6 +253,10 @@ bool EngageGoal::update(Npc& npc, float dt)
     const Known* t = npc.perception().bestThreat();
     Weapon* w = npc.weapon();
     if (!t || !w) return false;
+    if (npc.mounted()) { // nobody fires from a seat: they stop and get out first (Traveller, Npc::ride)
+        npc.face(t->position, dt);
+        return true;
+    }
     if (t->id != m_target) { // a new target: take a moment to aim
         m_target = t->id;
         m_react = npc.tuning().reactionTime;

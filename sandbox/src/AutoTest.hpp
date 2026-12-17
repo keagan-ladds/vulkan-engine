@@ -242,6 +242,10 @@ public:
     float m_aiSpotted = -1.0f, m_aiSpread = 0.0f;
     int m_aiShots[3] = {0, 0, 0};
     int m_aiMaxTokens = 0;
+    // NPCs and vehicles (step 95): someone got in, the convoy split up, where the jeep started.
+    void vehicleNpcStep();
+    bool m_aiMounted = false, m_aiApart = false;
+    glm::vec3 m_aiJeepFrom{0.0f};
     int m_animSteps = 0;
 
 private:

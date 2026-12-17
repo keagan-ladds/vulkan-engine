@@ -38,6 +38,9 @@ public:
     std::string route;
     float radioDelay = 1.0f;     ///< s before a member's report reaches the others
     int attackTokens = 2;        ///< members allowed to fire at once
+    /// The name of the squad's vehicle (an object with a DriveSeat): the leader
+    /// drives it on a vehicle route, or for a long trip; "" = any free one near.
+    std::string vehicle;
     float tokenTime = 4.0f;      ///< s a member keeps its token before passing it on
     float spacing = 3.0f;        ///< m between members in the wedge
 

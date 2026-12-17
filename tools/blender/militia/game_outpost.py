@@ -149,6 +149,7 @@ def road_sign(assets):
 NAV_SIZE = (160.0, 400.0, 160.0)    # m: x, y, z of the navmesh's box, centred on the compound
 # A foot patrol inside the fence, round the compound (layout x, y), anticlockwise from the gate.
 PERIMETER_PATROL = ((9.5, 0.4), (14.6, 0.6), (14.6, 11.2), (-15.4, 11.2), (-15.4, 0.4), (1.5, 0.2))
+ROAD_PATROL = ((-55.0, M.ROAD_Y), (55.0, M.ROAD_Y))   # the road patrol drives between these (layout x, y), out through the gate
 
 
 def navigation():
@@ -177,21 +178,28 @@ def npc(name, archetype, at, route_name="", squad="", seed=1):
     return o
 
 
-def squad(name, route_name, spacing=3.0):
-    """A Squad (sandbox/src/ai/Squad.hpp): its members name it in their `squad` field."""
+def squad(name, route_name, spacing=3.0, vehicle=""):
+    """A Squad (sandbox/src/ai/Squad.hpp): its members name it in their `squad` field. `vehicle` names
+    the object (with a DriveSeat) it drives on a vehicle route."""
     o = HSC.game_object(name, [0.0, 0.0, 0.0])
     o["type"] = "Squad"
-    o["fields"] = {"route": route_name, "spacing": spacing}
+    o["fields"] = {"route": route_name, "spacing": spacing, "vehicle": vehicle}
     return o
 
 
 def garrison():
-    """The perimeter section: two riflemen walking the fence line, Dube leading."""
+    """The perimeter section (two riflemen walking the fence line, Dube leading) and the road patrol
+    (two in the jeep, up and down the road)."""
     first = PERIMETER_PATROL[0]
     return [navigation(), route("Perimeter patrol", PERIMETER_PATROL, loop=True, pause=4.0),
             squad("Perimeter section", "Perimeter patrol"),
             npc("Rifleman Dube", "militia_rifleman", first, squad="Perimeter section", seed=7),
-            npc("Rifleman Khumalo", "militia_rifleman", (first[0] - 2.0, first[1] + 1.0), squad="Perimeter section", seed=8)]
+            npc("Rifleman Khumalo", "militia_rifleman", (first[0] - 2.0, first[1] + 1.0), squad="Perimeter section", seed=8),
+            # The road patrol: two take the jeep out of the gate and drive the road back and forth.
+            route("Road patrol", ROAD_PATROL, loop=False, pause=6.0, mode=1),
+            squad("Road patrol section", "Road patrol", vehicle="Jeep"),
+            npc("Corporal Mokoena", "militia_rifleman", (M.JEEP.centre[0] + 2.5, M.JEEP.centre[1] - 2.0), squad="Road patrol section", seed=11),
+            npc("Rifleman Sithole", "militia_rifleman", (M.JEEP.centre[0] + 4.0, M.JEEP.centre[1] - 1.0), squad="Road patrol section", seed=12)]
 
 
 def exclusions():

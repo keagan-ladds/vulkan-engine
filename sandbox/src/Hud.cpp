@@ -8,6 +8,7 @@
 #include "SceneLookup.hpp"
 #include "Vegetation.hpp"
 #include "World.hpp"
+#include "ai/Faction.hpp"
 
 #include <ve/audio/Audio.hpp>
 #include <ve/audio/Music.hpp>
@@ -53,7 +54,8 @@ vfx::DayNightCycle* Hud::dayNight()
 bool saveProgress(ve::Scene& scene, const std::string& slot)
 {
     const GameState& gs = gameState();
-    const bool ok = ve::save::saveGame(scene, slot, {{"collected", gs.collected}, {"inventory", gs.inventory.save()}});
+    const bool ok = ve::save::saveGame(scene, slot, {{"collected", gs.collected}, {"inventory", gs.inventory.save()},
+                                                     {"factions", FactionTable::get().saveAdjustments()}});
     notify(ok ? "Game saved" : "Saving failed", 2.0f);
     return ok;
 }
@@ -63,6 +65,7 @@ void applyGameData(const ve::Json& game)
     GameState& gs = gameState();
     gs.collected = game.value("collected", 0);
     gs.inventory.load(game.value("inventory", ve::Json::array()));
+    FactionTable::get().loadAdjustments(game.value("factions", ve::Json::array())); // who the player has upset
     notify("Game loaded", 2.0f);
 }
 

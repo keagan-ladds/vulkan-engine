@@ -1,0 +1,475 @@
+#include "ai/Driving.hpp"
+
+#include "Vehicles.hpp"
+#include "ai/Npc.hpp"
+#include "ai/Perception.hpp"
+#include "ai/Squad.hpp"
+
+#include <ve/nav/Navigation.hpp>
+#include <ve/physics/Physics.hpp>
+#include <ve/scene/Scene.hpp>
+#include <ve/scene/Transform.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+
+namespace savanna {
+
+namespace {
+
+glm::vec2 flat(const glm::vec3& v)
+{
+    return {v.x, v.z};
+}
+
+float flatDistance(const glm::vec3& a, const glm::vec3& b)
+{
+    return glm::length(flat(a) - flat(b));
+}
+
+} // namespace
+
+glm::vec3 doorOf(const ve::GameObject& vehicle, int seat)
+{
+    const DriveSeat* s = vehicle.getComponent<DriveSeat>();
+    glm::vec3 local = s ? s->exitOffset : glm::vec3(1.6f, 0.0f, -0.3f);
+    if (s && seat > 0) { // a passenger: out on its own side, level with its seat
+        const glm::vec3 p = s->seatPosition(seat);
+        local = glm::vec3((p.x < 0.0f ? -1.0f : 1.0f) * std::abs(s->exitOffset.x), 0.0f, p.z);
+    }
+    glm::vec3 at = glm::vec3(vehicle.transform().worldMatrix() * glm::vec4(local, 1.0f));
+    if (ve::NavMeshSurface* nav = ve::NavMeshSurface::find(const_cast<ve::GameObject&>(vehicle).scene()))
+        if (const auto q = nav->nearestPoint(at, {2.5f, 4.0f, 2.5f})) at = *q;
+    return at;
+}
+
+// --- DriverMover ----------------------------------------------------------------------------
+
+void DriverMover::setVehicle(ve::GameObject* vehicle)
+{
+    m_vehicle = vehicle;
+    if (!vehicle) m_state = MoveState::Idle;
+}
+
+ve::Vehicle* DriverMover::vehicle() const
+{
+    ve::GameObject* g = m_vehicle.get(const_cast<ve::GameObject&>(gameObject()).scene());
+    return g ? g->getComponent<ve::Vehicle>() : nullptr;
+}
+
+glm::vec3 DriverMover::velocity() const
+{
+    const ve::Vehicle* v = vehicle();
+    const ve::Rigidbody* rb = v ? v->gameObject().getComponent<ve::Rigidbody>() : nullptr;
+    return rb ? rb->linearVelocity() : glm::vec3(0.0f);
+}
+
+void DriverMover::release(float brake, float handBrake)
+{
+    if (ve::Vehicle* v = vehicle()) {
+        v->throttle = 0.0f;
+        v->steering = 0.0f;
+        v->brake = brake;
+        v->handBrake = handBrake;
+    }
+}
+
+void DriverMover::moveTo(const glm::vec3& target, Urgency urgency)
+{
+    m_urgency = urgency;
+    if ((m_state == MoveState::Moving || m_state == MoveState::Arrived) && flatDistance(target, m_target) < 0.5f) return;
+    m_target = target;
+    m_attempts = 0;
+    m_bestRemaining = 1e9f;
+    m_noProgress = 0.0f;
+    if (!vehicle()) {
+        m_state = MoveState::Failed;
+        return;
+    }
+    m_state = MoveState::Moving;
+    plan();
+}
+
+void DriverMover::stop()
+{
+    if (m_state == MoveState::Moving) release(1.0f, 0.0f); // brake; the hand brake once it's slow (update)
+    m_state = MoveState::Idle;
+    m_path.clear();
+}
+
+void DriverMover::plan()
+{
+    ve::Vehicle* v = vehicle();
+    if (!v) return;
+    const glm::vec3 p = v->transform().position();
+    m_path.clear();
+    if (ve::NavMeshSurface* nav = ve::NavMeshSurface::find(gameObject().scene())) m_path = nav->findPath(p, m_target).corners;
+    if (m_path.size() < 2) m_path = {p, m_target};
+    m_path.front() = p;
+    if (const Npc* n = dynamic_cast<const Npc*>(&gameObject())) {
+        float length = 0.0f;
+        for (size_t i = 1; i < m_path.size(); ++i) length += glm::distance(m_path[i - 1], m_path[i]);
+        char b[128];
+        std::snprintf(b, sizeof b, "drives to %.0f %.0f %.0f: %zu corners, %.0f m", double(m_target.x), double(m_target.y), double(m_target.z),
+                      m_path.size(), double(length));
+        n->log(b);
+    }
+    m_segment = 0;
+    m_sinceReplan = 0.0f;
+    m_crawl = 0.0f;
+}
+
+void DriverMover::update(float dt)
+{
+    ve::Vehicle* v = vehicle();
+    if (!v) {
+        if (m_state == MoveState::Moving) m_state = MoveState::Failed;
+        return;
+    }
+    const float speed = v->forwardSpeed();
+    if (m_state != MoveState::Moving) {
+        if (std::abs(speed) < 0.6f) v->handBrake = 1.0f; // parked
+        return;
+    }
+    if (m_path.size() < 2) plan();
+    m_sinceReplan += dt;
+
+    const glm::mat4 m = v->transform().worldMatrix();
+    const glm::vec2 p = flat(glm::vec3(m[3]));
+    const glm::vec2 right = glm::normalize(flat(glm::vec3(m[0])) + glm::vec2(1e-6f));
+    const glm::vec2 forward = -glm::normalize(flat(glm::vec3(m[2])) + glm::vec2(1e-6f));
+
+    // The closest point on the path, from the current segment on.
+    const auto segment = [&](size_t i) { return std::pair{flat(m_path[i]), flat(m_path[i + 1])}; };
+    float u = 0.0f;
+    for (;;) {
+        const auto [a, b] = segment(m_segment);
+        const glm::vec2 ab = b - a;
+        const float len2 = std::max(glm::dot(ab, ab), 1e-6f);
+        u = std::clamp(glm::dot(p - a, ab) / len2, 0.0f, 1.0f);
+        if (u < 1.0f || m_segment + 2 >= m_path.size()) break;
+        ++m_segment;
+    }
+    const auto [a0, b0] = segment(m_segment);
+    const glm::vec2 closest = a0 + (b0 - a0) * u;
+    float remaining = glm::length(b0 - closest);
+    for (size_t i = m_segment + 1; i + 1 < m_path.size(); ++i) remaining += glm::length(flat(m_path[i + 1]) - flat(m_path[i]));
+
+    // Way off the path (pushed, or it cut a corner wide): plan again from here.
+    if (glm::length(p - closest) > 6.0f && m_sinceReplan > 2.0f) {
+        plan();
+        return;
+    }
+
+    // There: stop, then the hand brake.
+    if (remaining < arriveRadius) {
+        release(1.0f, std::abs(speed) < 0.6f ? 1.0f : 0.0f);
+        if (std::abs(speed) < 0.6f) m_state = MoveState::Arrived;
+        return;
+    }
+    // Progress overall (a long way round is fine; going nowhere for 25 s is not).
+    if (remaining < m_bestRemaining - 1.0f) {
+        m_bestRemaining = remaining;
+        m_noProgress = 0.0f;
+    } else if ((m_noProgress += dt) > 25.0f) {
+        release(1.0f, 1.0f);
+        m_state = MoveState::Failed;
+        return;
+    }
+
+    // Backing up out of trouble.
+    if (m_reverse > 0.0f) {
+        v->throttle = -0.6f;
+        v->steering = m_reverseSteer;
+        v->brake = 0.0f;
+        v->handBrake = 0.0f;
+        if ((m_reverse -= dt) <= 0.0f) plan();
+        return;
+    }
+
+    // Pure pursuit: a point `ahead` metres along the path, and the arc that reaches it.
+    const float ahead = lookAhead + 0.5f * std::abs(speed);
+    glm::vec2 goal = flat(m_path.back());
+    {
+        float left = ahead;
+        glm::vec2 from = closest;
+        for (size_t i = m_segment; i + 1 < m_path.size(); ++i) {
+            const glm::vec2 to = flat(m_path[i + 1]);
+            const float len = glm::length(to - from);
+            if (len >= left) {
+                goal = from + (to - from) * (left / std::max(len, 1e-4f));
+                break;
+            }
+            left -= len;
+            from = to;
+        }
+    }
+    const glm::vec2 d = goal - p;
+    const float lx = glm::dot(d, right), lz = glm::dot(d, forward);
+    const float dist2 = std::max(lx * lx + lz * lz, 1e-3f);
+    const float curvature = 2.0f * lx / dist2;
+    const float wheelBase = std::max(v->rearAxle - v->frontAxle, 1.0f);
+    const float maxSteer = glm::radians(std::max(v->maxSteerAngle, 1.0f));
+    float steer = std::clamp(std::atan(wheelBase * curvature) / maxSteer, -1.0f, 1.0f);
+    if (lz < 0.0f) steer = lx < 0.0f ? -1.0f : 1.0f; // behind: full lock round
+
+    // How fast: the cruise, slower for this bend, the bends ahead and the end.
+    const float cruise = m_urgency == Urgency::Run ? fastSpeed : cruiseSpeed;
+    const float decel = 3.0f;
+    float target = std::min(cruise, std::sqrt(cornerGrip / std::max(std::abs(curvature), 1e-3f)));
+    target = std::min(target, std::sqrt(2.0f * decel * std::max(remaining - 0.5f * arriveRadius, 0.0f)) + 0.5f);
+    {
+        float distance = glm::length(b0 - closest);
+        for (size_t i = m_segment + 1; i + 1 < m_path.size() && distance < 30.0f; ++i) {
+            const glm::vec2 in = glm::normalize(flat(m_path[i]) - flat(m_path[i - 1]) + glm::vec2(1e-6f));
+            const glm::vec2 out = glm::normalize(flat(m_path[i + 1]) - flat(m_path[i]) + glm::vec2(1e-6f));
+            const float turn = std::acos(std::clamp(glm::dot(in, out), -1.0f, 1.0f));
+            if (turn > 0.35f) {
+                const float atCorner = std::max(3.0f, cruise * std::cos(turn * 0.5f) * std::cos(turn * 0.5f));
+                target = std::min(target, std::sqrt(atCorner * atCorner + 2.0f * decel * distance));
+            }
+            distance += glm::length(flat(m_path[i + 1]) - flat(m_path[i]));
+        }
+    }
+
+    const float error = target - speed;
+    float throttle = 0.0f, brake = 0.0f;
+    if (error > -1.0f) throttle = std::clamp(0.15f + 0.25f * error, 0.0f, 1.0f);
+    else brake = std::clamp(-0.25f * error, 0.2f, 1.0f);
+    v->throttle = throttle;
+    v->steering = steer;
+    v->brake = brake;
+    v->handBrake = 0.0f;
+
+    // Stuck (against a tree, a wall): back up the other way round, then try again.
+    if (throttle > 0.3f && std::abs(speed) < 0.5f) m_crawl += dt;
+    else m_crawl = 0.0f;
+    if (m_crawl > stuckTime) {
+        m_crawl = 0.0f;
+        if (++m_attempts > 5) {
+            release(1.0f, 1.0f);
+            m_state = MoveState::Failed;
+            return;
+        }
+        ++reverses;
+        m_reverse = 1.6f;
+        m_reverseSteer = steer > 0.0f ? -1.0f : 1.0f;
+    }
+}
+
+// --- Traveller ------------------------------------------------------------------------------
+
+Npc& Traveller::npc() const
+{
+    return static_cast<Npc&>(const_cast<ve::GameObject&>(gameObject()));
+}
+
+ve::GameObject* Traveller::vehicleObject() const
+{
+    return m_vehicle.get(const_cast<ve::GameObject&>(gameObject()).scene());
+}
+
+bool Traveller::inContact() const
+{
+    const Perception& p = npc().perception();
+    const Known* t = p.bestThreat();
+    return t && p.clock() - t->lastPerceived < 5.0f;
+}
+
+ve::GameObject* Traveller::chooseVehicle() const
+{
+    Npc& n = npc();
+    ve::Scene& s = n.scene();
+    const auto free = [&](ve::GameObject* g) {
+        const DriveSeat* seat = g ? g->getComponent<DriveSeat>() : nullptr;
+        return seat && seat->vehicle() && (!seat->occupied() || seat->driverId() == n.id());
+    };
+    if (const Squad* squad = n.squadObject(); squad && !squad->vehicle.empty())
+        if (ve::GameObject* g = s.find(squad->vehicle); free(g)) return g;
+    ve::GameObject* best = nullptr;
+    float bestDistance = vehicleSearch;
+    s.forEachWithin<DriveSeat>(n.transform().position(), vehicleSearch, [&](DriveSeat& seat, float d) {
+        if (d < bestDistance && free(&seat.gameObject())) {
+            best = &seat.gameObject();
+            bestDistance = d;
+        }
+    });
+    return best;
+}
+
+void Traveller::walk(const glm::vec3& to)
+{
+    npc().feet().moveTo(to, m_urgency);
+}
+
+void Traveller::plan()
+{
+    Npc& n = npc();
+    m_wait = 0.0f;
+    if (n.mounted()) {
+        if (n.driving()) {
+            m_leg = Leg::Driving;
+            n.driver().moveTo(m_target, m_urgency);
+        } else {
+            m_leg = Leg::Riding;
+        }
+        return;
+    }
+    const float distance = flatDistance(n.transform().position(), m_target);
+    if (n.tuning().canDrive && !inContact() && (preferVehicle || distance > driveDistance))
+        if (ve::GameObject* v = chooseVehicle()) {
+            const float toVehicle = flatDistance(n.transform().position(), v->transform().position());
+            if (preferVehicle || toVehicle < 0.5f * distance) { // (not a detour longer than the trip)
+                m_vehicle = v;
+                m_leg = Leg::ToVehicle;
+                walk(doorOf(*v, 0));
+                return;
+            }
+        }
+    m_leg = Leg::Foot;
+    walk(m_target);
+}
+
+void Traveller::moveTo(const glm::vec3& target, Urgency urgency)
+{
+    m_urgency = urgency;
+    if (m_leg != Leg::None && flatDistance(target, m_target) < 0.25f) {
+        if (m_leg == Leg::Foot || m_leg == Leg::LastLeg) walk(m_target); // (the same target: FootMover keeps going)
+        return;
+    }
+    m_target = target;
+    plan();
+}
+
+void Traveller::stop()
+{
+    Npc& n = npc();
+    if (n.mounted() && n.driving()) n.driver().stop();
+    n.feet().stop();
+    m_leg = Leg::None;
+}
+
+MoveState Traveller::state() const
+{
+    Npc& n = npc();
+    switch (m_leg) {
+    case Leg::None: return MoveState::Idle;
+    case Leg::Foot:
+    case Leg::LastLeg: return n.feet().state();
+    case Leg::Driving: return n.driver().state() == MoveState::Arrived ? MoveState::Arrived : MoveState::Moving;
+    case Leg::ToVehicle:
+    case Leg::Boarding:
+    case Leg::Riding: return MoveState::Moving;
+    }
+    return MoveState::Idle;
+}
+
+glm::vec3 Traveller::velocity() const
+{
+    return npc().mounted() ? npc().vehicleVelocity() : npc().feet().velocity();
+}
+
+const char* Traveller::kind() const
+{
+    switch (m_leg) {
+    case Leg::None: return "idle";
+    case Leg::Foot: return "foot";
+    case Leg::ToVehicle: return "to vehicle";
+    case Leg::Boarding: return "boarding";
+    case Leg::Driving: return "driving";
+    case Leg::LastLeg: return "last leg";
+    case Leg::Riding: return "riding";
+    }
+    return "?";
+}
+
+void Traveller::update(float dt)
+{
+    Npc& n = npc();
+    if (n.dead()) return;
+    // A fight: a driver stops and gets out, whatever the trip (passengers follow: Npc::ride).
+    if (n.mounted() && n.driving() && inContact()) {
+        n.driver().stop();
+        if (glm::length(n.vehicleVelocity()) < 1.5f && n.exitVehicle() && m_leg != Leg::None) {
+            m_leg = Leg::Foot;
+            walk(m_target);
+        }
+        return;
+    }
+    switch (m_leg) {
+    case Leg::ToVehicle: {
+        ve::GameObject* v = vehicleObject();
+        const DriveSeat* seat = v ? v->getComponent<DriveSeat>() : nullptr;
+        if (!seat || (seat->occupied() && seat->driverId() != n.id()) || inContact()) { // taken, gone, or a fight
+            m_leg = Leg::Foot;
+            walk(m_target);
+            break;
+        }
+        const glm::vec3 door = doorOf(*v, 0);
+        const float d = flatDistance(n.transform().position(), door);
+        const MoveState s = n.feet().state();
+        if (d < 1.5f || ((s == MoveState::Arrived || s == MoveState::Failed) && d < 4.0f)) {
+            if (n.enterVehicle(*v, true)) {
+                m_leg = Leg::Boarding;
+                m_wait = 0.0f;
+            } else {
+                m_leg = Leg::Foot;
+                walk(m_target);
+            }
+        } else if (s == MoveState::Failed) {
+            m_leg = Leg::Foot;
+            walk(m_target);
+        } else {
+            walk(door);
+        }
+        break;
+    }
+    case Leg::Boarding: {
+        // Wait for the squad (those near enough to come) to get in.
+        m_wait += dt;
+        bool all = true;
+        if (Squad* squad = n.squadObject())
+            for (Npc* m : squad->members())
+                if (m != &n && m->vehicleObject() != n.vehicleObject() && flatDistance(m->transform().position(), n.transform().position()) < 40.0f)
+                    all = false;
+        if (all || m_wait > boardWait) {
+            m_leg = Leg::Driving;
+            n.driver().moveTo(m_target, m_urgency);
+        }
+        break;
+    }
+    case Leg::Driving: {
+        DriverMover& d = n.driver();
+        if (!n.mounted()) { // (thrown out some other way)
+            m_leg = Leg::Foot;
+            walk(m_target);
+            break;
+        }
+        if (d.state() == MoveState::Idle) d.moveTo(m_target, m_urgency);
+        if (d.state() == MoveState::Arrived) {
+            if (m_wait >= 0.0f) {
+                ++drives;
+                m_wait = -1.0f; // (counted)
+            }
+            if (!stayAboard && n.exitVehicle()) {
+                m_leg = Leg::LastLeg;
+                walk(m_target);
+            }
+        } else if (d.state() == MoveState::Failed && n.exitVehicle()) {
+            m_leg = Leg::Foot;
+            walk(m_target);
+        }
+        break;
+    }
+    case Leg::Riding:
+        if (!n.mounted()) {
+            m_leg = Leg::Foot;
+            walk(m_target);
+        }
+        break;
+    default: break;
+    }
+}
+
+} // namespace savanna

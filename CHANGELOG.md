@@ -261,6 +261,19 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   normal is derived from the height map. Testbed test `render.parallax`
   (a material plane and a decal: the floor sinks, the rim hides it, the rim
   shades it).
+- **NPCs drive** (sandbox, docs/19-npc-architecture.md step 4). An NPC's
+  Mover is now a `Traveller` that walks short trips. For long ones (over 40 m)
+  or a vehicle route it takes the squad's vehicle or a free one nearby: walk to
+  the door, get in, wait for the squad, drive (`DriverMover`: a navmesh path,
+  pure-pursuit steering, slowing for bends, backing up when stuck), get out and
+  walk the rest. Squad members ride as passengers. In contact the jeep stops
+  and everyone gets out to fight.
+  - `DriveSeat` has NPC seats: `driverSeat`, `passengerSeats`, `board`, `leave`.
+  - NPC capsules are on an "NPCs" collision layer, so they don't shove vehicles.
+  - Faction reputation changes are saved with the game.
+  - The outpost has a jeep patrol on the road (`Road patrol section`).
+  - `[ai]` log lines carry the NPC's clock and every path it drives.
+  - Autotest `ai` step 95.
 - **NPC squads** (sandbox, docs/19-npc-architecture.md step 3): a `Squad`
   object that members join by name. The leader walks the squad's route and
   the others follow in a wedge. Sightings go out on the radio after

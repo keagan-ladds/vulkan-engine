@@ -31,8 +31,9 @@
 #include <vector>
 
 namespace ve {
+class Rigidbody;
 class Scene;
-}
+} // namespace ve
 
 namespace savanna {
 
@@ -99,6 +100,10 @@ struct Disturbance {
     float time = 0.0f;        ///< Perception::clock() when it was heard (s)
     float strength = 0.0f;    ///< 0-1: 1 at the source, 0 at the edge of its range
 };
+
+/// The physics body `object` is part of: its own Rigidbody or, sitting in a
+/// vehicle, the nearest parent's (its rays skip that body). Null if none.
+const ve::Rigidbody* carrierBody(const ve::GameObject& object);
 
 /// An NPC's senses and memory. Put it on the NPC with a Faction (on it or a
 /// parent); it looks along the object's forward (-Z) from eyeOffset.

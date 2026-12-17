@@ -1,8 +1,9 @@
 # NPCs: factions, perception, movement, brains and squads
 
-**Status:** steps 1-3 built (factions, perception and memory; health, a
-rifle, walking, the goal brain; squads, and a section of two patrolling the
-outpost); steps 4-6 are the plan. All of it is game code in the sandbox; nothing here
+**Status:** steps 1-4 built (factions, perception and memory; health, a
+rifle, walking, the goal brain; squads; driving, getting in and out, walk or
+drive, saved reputations; at the outpost a section on foot and a jeep patrol
+on the road); steps 5-6 are the plan. All of it is game code in the sandbox; nothing here
 is engine API.
 
 How the game's NPCs are put together so they can walk and drive around the
@@ -169,7 +170,7 @@ Why not one big behaviour tree or GOAP:
 - Scored goals keep each behaviour self-contained and the choice between
   them visible: the overlay prints the scores.
 
-## 4. Movement: one interface for foot and vehicle (foot built: step 2)
+## 4. Movement: one interface for foot and vehicle (built: steps 2 and 4)
 
 The brain only ever says "get me there". It never knows whether it is
 walking or driving.
@@ -177,21 +178,43 @@ walking or driving.
 ```cpp
 struct Mover {
     virtual void moveTo(glm::vec3 target, Urgency urgency) = 0;
-    virtual MoveState state() const = 0;   // moving, arrived, blocked
+    virtual MoveState state() const = 0;   // idle, moving, arrived, failed
 };
+// Traveller    -> the NPC's Mover: picks foot or vehicle for each trip
 // FootMover    -> ve::NavAgent
-// DriverMover  -> drives a ve::Vehicle along a route
-// Passenger    -> does nothing; the driver moves it
+// DriverMover  -> drives a ve::Vehicle along a navmesh path
 ```
 
-- **The route planner chooses foot or vehicle.** It compares walking with
-  walking to a vehicle, driving and walking the rest, and picks the cheaper.
-  Archetypes say whether an NPC may drive (`canDrive`).
-- **Getting in and out are actions that swap the Mover.** They reuse the
-  `DriveSeat` the player uses, so mounting is the same code for both.
-- **Vehicle paths** run on a road graph built from the road splines, with a
-  coarse navmesh baked for a car-sized agent for short off-road stretches.
-  The jeep's driving controller is its first user.
+- **The Traveller chooses foot or vehicle** (`Driving.hpp`). Trips shorter
+  than `driveDistance` (40 m) are walked. For a longer one, an NPC that may
+  drive (`canDrive`) takes the squad's vehicle or the nearest free one within
+  `vehicleSearch` (35 m), if getting there isn't half the trip. It walks to
+  the door, gets in, waits up to `boardWait` (15 s) for its squad, drives,
+  gets out near the target and walks the rest. A vehicle route
+  (`Route::Mode::Vehicle`) is always driven, and the driver stays aboard
+  between waypoints.
+- **Getting in and out** (`Npc::enterVehicle`, `exitVehicle`) use the same
+  `DriveSeat` the player uses. It now has an NPC driver's seat and three
+  passenger seats (`board`, `leave`). Seated NPCs leave the navmesh and
+  physics, sit (thighs and shins posed over the Idle clip), and only turn
+  their heads. Getting out puts them on the navmesh beside their door.
+- **Passengers.** A squad member whose leader is at a wheel walks to a free
+  passenger door and gets in while the vehicle stands. Passengers get out
+  when it has stopped and the driver has gone, or there's a fight.
+- **Contact.** Nobody gets in with a threat in sight. A driver who meets one
+  stops, and everyone gets out and fights on foot; nobody fires from a seat.
+- **Driving** (`DriverMover`): a navmesh path, followed by pure pursuit. It
+  steers onto the arc through a point `lookAhead` (5 m, plus 0.5 s of
+  travel) along the path. It slows for that arc, for bends up to 30 m ahead
+  and for the end; replans when 6 m off the path; and backs up the other way
+  round when stuck (`stuckTime`).
+- **NPC capsules** are kinematic, on a collision layer of their own ("NPCs")
+  that doesn't collide with the Default layer, so walking into a parked jeep
+  doesn't shove it. Rays (shots, sight) still hit them.
+
+Not built yet: a road graph from the road splines, and a navmesh baked for a
+car-sized agent. Paths are the walkers' navmesh, so in tight places the
+pursuit can cut a corner and back up.
 
 ## 5. Squads (built: step 3)
 
@@ -265,8 +288,9 @@ Each step is playable and tested (`SAVANNA_AUTOTEST=ai`):
    Built (below).
 3. **Squads with shared memory, attack tokens and a spread search; patrol
    routes on foot; the outpost's perimeter section.** Built (below).
-4. Vehicle driving, getting in and out, and the route planner choosing
-   between foot and vehicle; saving reputations.
+4. **Vehicle driving, getting in and out, the Traveller choosing between
+   foot and vehicle; saving reputations; the outpost's jeep patrol.** Built
+   (below).
 5. Sites and the outpost garrison.
 6. Off-screen simulation.
 
@@ -281,6 +305,7 @@ Each step is playable and tested (`SAVANNA_AUTOTEST=ai`):
 | `sandbox/src/ai/Brain.hpp/.cpp`, `Goals.hpp/.cpp` | the brain and its goals |
 | `sandbox/src/ai/Npc.hpp/.cpp` | `Npc`: the body (the villager model as a stand-in, recoloured, with a stand-in rifle in its right hand and the arm aimed by IK), its parts, the archetype, routes, dying (it lies down; others forget it), the "AI brains" debug channel |
 | `sandbox/src/ai/Squad.hpp/.cpp` | `Squad`: members, the leader, wedge slots, the radio, attack tokens, search sectors |
+| `sandbox/src/ai/Driving.hpp/.cpp` | `DriverMover` (drives a vehicle to a point) and `Traveller` (the NPC's Mover: walk, or take a vehicle) |
 | `sandbox/src/ai/Route.hpp` | `Route`: next to a Spline, makes it a patrol route (foot or vehicle, loop or back and forth, the pause at each waypoint) |
 | `sandbox/src/AutoTestAi.cpp` | the `ai` autotest steps |
 | `sandbox/assets/ai/archetypes.json` | `militia_rifleman`, `gang_raider` |
@@ -294,13 +319,20 @@ does 25 damage.
 **In the outpost.** `game_outpost.py` adds a navmesh over the site
 (`Navigation`, 160 m square), a `Perimeter patrol` route inside the fence
 and the `Perimeter section` squad walking it: `Rifleman Dube`
-(`militia_rifleman`) leads and `Rifleman Khumalo` follows. Militia are wary of the
+(`militia_rifleman`) leads and `Rifleman Khumalo` follows. The `Road patrol
+section` (Corporal Mokoena at the wheel, Rifleman Sithole beside him) takes the
+parked `Jeep` out of the gate and drives the `Road patrol` route (a vehicle
+route) up and down the road, 110 m end to end, stopping 6 s at each end. Militia are wary of the
 player: they watch you, and fight back if you shoot one of them.
 `SAVANNA_AI_LOG=1` logs every NPC's goal changes and waypoints (`[ai]`
 lines); F1 > Debug draw > "AI brains" and "AI perception" show them in
 the world.
 
-**Tests.** `SAVANNA_AUTOTEST=ai` (steps 92-94, no GPU, 5 s).
+**Saved games.** The reputation changes (`FactionTable::adjust`) are saved
+with the game (F5) in the save's `game` section and restored on loading (F9)
+(`FactionTable::saveAdjustments` / `loadAdjustments`, Hud.cpp).
+
+**Tests.** `SAVANNA_AUTOTEST=ai` (steps 92-95, no GPU, 7 s).
 
 Step 92 puts a
 militia observer 300 m above the camp, so nothing of the world is in the
@@ -341,3 +373,12 @@ checks that:
 - nobody is hit by a squad mate (they hold fire when a friend is in the line);
 - when the raider vanishes, each searches its own sector (they end up over
   6 m apart), then they fall back in.
+
+Step 95 puts the jeep in the yard, facing open ground, and checks that:
+- a militiaman with a near waypoint and a far one walks the 4 m trip;
+- for the 55 m trip he walks to the jeep, drives it most of the way, gets out
+  and walks to the waypoint;
+- on a vehicle route a squad of two takes the squad's jeep: the leader
+  drives, the other gets in before it moves, and they go round the route;
+- when they meet a raider the jeep stops and both get out and fight;
+- a save keeps the factions' reputations, and loading it brings them back.

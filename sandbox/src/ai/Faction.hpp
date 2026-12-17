@@ -87,6 +87,11 @@ public:
     void adjust(int from, int to, float delta);
     /// Forgets every adjust(): back to the file's reputations.
     void resetAdjustments();
+    /// Every adjust()ment as JSON for a save game: [[from id, to id, delta], ...].
+    ve::Json saveAdjustments() const;
+    /// Replaces the adjust()ments with ones saveAdjustments() wrote (an empty or
+    /// malformed value leaves none; factions not in the file are kept anyway).
+    void loadAdjustments(const ve::Json& saved);
 
 private:
     void refresh(); ///< reloads kPath when the data assets changed

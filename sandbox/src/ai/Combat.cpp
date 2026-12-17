@@ -161,7 +161,7 @@ std::optional<Shot> Weapon::fire(const glm::vec3& target, float errorDegrees, st
 
     ve::QueryFilter filter;
     filter.characters = true;
-    filter.ignore = gameObject().getComponent<ve::Rigidbody>();
+    filter.ignore = carrierBody(gameObject());
     filter.ignoreCharacter = gameObject().getComponent<ve::CharacterController>();
     const auto hit = physics().raycast(shot.from, dir, range, filter);
     shot.to = hit ? hit->point : shot.from + dir * range;

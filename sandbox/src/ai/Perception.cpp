@@ -42,6 +42,17 @@ bool within(const ve::GameObject* object, const ve::GameObject& root)
     return false;
 }
 
+} // namespace
+
+const ve::Rigidbody* carrierBody(const ve::GameObject& object)
+{
+    for (const ve::Transform* t = &object.transform(); t; t = t->parent())
+        if (const auto* body = t->gameObject().getComponent<ve::Rigidbody>()) return body;
+    return nullptr;
+}
+
+namespace {
+
 // A stance's colour on the overlay.
 glm::vec3 stanceColor(Stance s)
 {
@@ -163,7 +174,7 @@ void Perception::sight(float elapsed)
 
     ve::QueryFilter filter;
     filter.characters = true;
-    filter.ignore = self.getComponent<ve::Rigidbody>();
+    filter.ignore = carrierBody(self); // (its own capsule, or the vehicle it sits in)
     filter.ignoreCharacter = self.getComponent<ve::CharacterController>();
 
     self.scene().forEachWithin<Perceivable>(from, sightRange + 2.0f, [&](Perceivable& p, float) {
@@ -176,8 +187,10 @@ void Perception::sight(float elapsed)
         const glm::vec3 dir = to / d;
         const float cosAngle = glm::dot(dir, forward);
         if (cosAngle < cosPeripheral) return;
-        // Line of sight: the first thing the ray hits must be the target itself, or nothing before it.
-        if (const auto hit = physics().raycast(from, dir, d, filter); hit && !within(hit->gameObject, target) && hit->distance < d - p.radius)
+        // Line of sight: the first thing the ray hits must be the target itself (or the
+        // vehicle it sits in: you see who's in a jeep), or nothing before it.
+        if (const auto hit = physics().raycast(from, dir, d, filter);
+            hit && !within(hit->gameObject, target) && !within(&target, *hit->gameObject) && hit->distance < d - p.radius)
             return;
 
         const float angleRate = cosAngle >= cosFov ? 1.0f : 1.0f / 3.0f;

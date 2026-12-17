@@ -11,6 +11,10 @@
 // perceives. Placed in scenes like a Villager:
 //   {"type": "Npc", "fields": {"archetype": "militia_rifleman", "route": "Gate patrol"}}
 //
+// Vehicles: its Mover is a Traveller (Driving.hpp), which walks or, for long
+// trips and vehicle routes, takes a vehicle; enterVehicle / exitVehicle seat
+// it (it leaves the navmesh and sits) and put it back on its feet.
+//
 // Debug draw channel "AI brains": goal, scores, health and ammunition over
 // each NPC's head, and tracers.
 // =============================================================================
@@ -37,8 +41,10 @@ class NavAgent;
 
 namespace savanna {
 
+class DriverMover;
 class Health;
 class Perception;
+class Traveller;
 class Squad;
 class Weapon;
 
@@ -58,6 +64,7 @@ struct RouteView {
     std::vector<glm::vec3> points; ///< in order
     bool loop = true;              ///< after the last, back to the first (else back and forth)
     float pause = 3.0f;            ///< s at each waypoint
+    bool vehicle = false;          ///< a vehicle route (Route::Mode::Vehicle): driven, not walked
 };
 
 /// An NPC (see the top of this file).
@@ -66,6 +73,7 @@ public:
     Npc();
     void start() override;
     void update(float dt) override;
+    void lateUpdate(float dt) override;
 
     /// Its archetype: an entry of ai/archetypes.json.
     std::string archetype = "militia_rifleman";
@@ -88,12 +96,16 @@ public:
     Health& health() const { return *m_health; }
     /// Its rifle (null for an unarmed archetype).
     Weapon* weapon() const { return m_weapon; }
-    /// How it travels now: on foot, or at a vehicle's wheel once it drives.
+    /// How it travels: normally its Traveller (on foot, or by vehicle when that's better).
     Mover& mover() const { return *m_mover; }
+    /// Its trip planner (walk or drive), the usual mover().
+    Traveller& traveller() const { return *m_traveller; }
+    /// Its hands on a steering wheel (used while it drives).
+    DriverMover& driver() const { return *m_driver; }
     /// Its legs (the navmesh agent's Mover).
     FootMover& feet() const { return *m_feet; }
-    /// Its navmesh agent.
-    ve::NavAgent& agent() const { return *m_agent; }
+    /// Its navmesh agent (null while it sits in a vehicle, or dead).
+    ve::NavAgent* agent() const { return m_agent; }
     /// Its brain.
     Brain& brain() { return m_brain; }
     /// Its brain (read only).
@@ -104,7 +116,7 @@ public:
     std::mt19937& rng() { return m_rng; }
     /// Its Squad (by the `squad` name), or null if it has none.
     Squad* squadObject() const;
-    /// Uses another Mover (the Npc keeps ownership of its FootMover; null = back on foot).
+    /// Uses another Mover (the Npc keeps its own; null = back to its Traveller).
     void setMover(Mover* mover);
 
     // --- State -------------------------------------------------------------------------
@@ -115,6 +127,24 @@ public:
     /// Its route's waypoints: its own `route`, else its squad's (empty without one).
     const RouteView& routeView();
 
+    // --- Vehicles ------------------------------------------------------------------------
+    /// Gets in `vehicle` (an object with a DriveSeat and a ve::Vehicle): at the
+    /// wheel if `driver` (the seat must be free), else in a free passenger seat.
+    /// It leaves the navmesh and sits. Returns false if there's no place (or it's
+    /// already in one, or dead).
+    bool enterVehicle(ve::GameObject& vehicle, bool driver);
+    /// Gets out beside its seat onto the navmesh and is on foot again. Returns
+    /// false if it isn't in a vehicle.
+    bool exitVehicle();
+    /// The vehicle it sits in (null on foot).
+    ve::GameObject* vehicleObject() const;
+    /// Sitting in a vehicle.
+    bool mounted() const { return m_seat >= 0; }
+    /// At the wheel of a vehicle.
+    bool driving() const { return m_seat == 0; }
+    /// The velocity of the vehicle it sits in (m/s; 0 on foot).
+    glm::vec3 vehicleVelocity() const;
+
     // --- Body language -------------------------------------------------------------------
     /// Turns to face `point` this frame (at its turning speed) and stops the agent turning it.
     void face(const glm::vec3& point, float dt);
@@ -124,7 +154,8 @@ public:
     void relax();
     /// Looks around on the spot: sweeps its gaze left and right this frame.
     void lookAround(float dt);
-    /// Logs "[ai] <name>: <line>" when SAVANNA_AI_LOG is set (goal changes, waypoints, shots).
+    /// Logs "[ai] <seconds> s <name>: <line>" when SAVANNA_AI_LOG is set (goal changes, waypoints,
+    /// getting in and out, deaths); the seconds are its own clock (Perception::clock).
     void log(const std::string& line) const;
 
 private:
@@ -132,13 +163,21 @@ private:
     void buildBody();
     void die();
     void drawDebug() const;
+    void addAgent();
+    void addBody();
+    void sit(bool seated);
+    void ride();
 
     std::string m_model = "models/villager.gltf";
     Perception* m_perception = nullptr;
     Health* m_health = nullptr;
     Weapon* m_weapon = nullptr;
     FootMover* m_feet = nullptr;
+    DriverMover* m_driver = nullptr;
+    Traveller* m_traveller = nullptr;
     Mover* m_mover = nullptr;
+    ve::ObjectRef<> m_vehicle;
+    int m_seat = -1; // -1 on foot, 0 at the wheel, 1.. a passenger
     ve::NavAgent* m_agent = nullptr;
     Brain m_brain;
     NpcTuning m_tuning;
@@ -150,6 +189,7 @@ private:
     float m_lookPhase = 0.0f;
     int m_loggedSwitches = 0;
     ve::ObjectRef<> m_body;
+    ve::ObjectRef<> m_legs[4]; // thighs and shins, posed sitting
     ve::ComponentRef<ve::Animator> m_animator;
     ve::ComponentRef<ve::AimIK> m_aimIk;
     ve::ComponentRef<ve::LookAtIK> m_lookIk;

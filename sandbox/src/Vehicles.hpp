@@ -8,6 +8,10 @@
 // (Player::enterVehicle): W / S throttle and brake, A / D steer, Space the
 // hand brake, the mouse swings the chase camera, E gets out. Unattended, the
 // seat holds the hand brake on so a parked vehicle stays put.
+//
+// NPCs (ai/Driving.hpp) take its seats too: board() the driver's or a
+// passenger's, leave() when they get out; they sit at driverSeat and
+// passengerSeats.
 // =============================================================================
 
 #include <ve/scene/GameObject.hpp>
@@ -34,6 +38,10 @@ public:
     float cameraDistance = 6.0f; ///< How far behind the target the chase camera sits (m).
     float cameraHeight = 1.4f;   ///< How far above the target the chase camera sits (m).
     float reach = 3.5f;          ///< How close (m from the eye) the player must be to get in.
+    /// Where an NPC driver sits, in the vehicle's space (m): its body's origin (the feet when standing).
+    glm::vec3 driverSeat{0.4f, -0.05f, 0.1f};
+    /// Where NPC passengers sit, in the vehicle's space (m), filled in order.
+    std::vector<glm::vec3> passengerSeats{{-0.4f, -0.05f, 0.1f}, {0.4f, 0.0f, 1.05f}, {-0.4f, 0.0f, 1.05f}};
 
     /// The Vehicle beside it (null if it has none).
     ve::Vehicle* vehicle() const;
@@ -42,10 +50,27 @@ public:
     /// Player::enterVehicle / exitVehicle say so; unoccupied, the hand brake goes on.
     void setOccupied(bool occupied);
 
+    /// Seats NPC `id` (a GameObject id): at the wheel if `driver` (returns 0; the
+    /// seat must be free), else in the first free passenger seat (returns 1..).
+    /// Returns -1 if there is no place.
+    int board(uint64_t id, bool driver);
+    /// NPC `id` gets out (from the wheel: the seat is free, the hand brake on).
+    void leave(uint64_t id);
+    /// The NPC at the wheel (0: none, or the player).
+    uint64_t driverId() const { return m_driver; }
+    /// The NPCs in passenger seats (0 for an empty seat), in passengerSeats' order.
+    const std::vector<uint64_t>& passengers() const { return m_passengers; }
+    /// Passenger seats free.
+    int freePassengerSeats() const;
+    /// Seat `seat`'s place in the vehicle's space (0 = the driver's, 1.. passengers).
+    glm::vec3 seatPosition(int seat) const;
+
     void start() override;
 
 private:
     bool m_occupied = false;
+    uint64_t m_driver = 0;
+    std::vector<uint64_t> m_passengers;
 };
 
 /// Test hook (SAVANNA_DRIVE=<script>, SAVANNA_RECORD=<folder>): puts the

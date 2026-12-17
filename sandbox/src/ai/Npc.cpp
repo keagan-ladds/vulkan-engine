@@ -1,6 +1,8 @@
 #include "ai/Npc.hpp"
 
+#include "Vehicles.hpp"
 #include "ai/Combat.hpp"
+#include "ai/Driving.hpp"
 #include "ai/Faction.hpp"
 #include "ai/Perception.hpp"
 #include "ai/Route.hpp"
@@ -65,16 +67,8 @@ ve::GameObject* findDescendant(ve::GameObject& root, const std::string& name)
 
 Npc::Npc() : GameObject("Npc"), m_brain(makeGoals())
 {
-    m_agent = &addComponent<ve::NavAgent>();
-    m_agent->radius = 0.35f;
-    m_agent->height = 1.8f;
-    m_agent->angularSpeed = 300.0f;
-    m_agent->stoppingDistance = 0.5f;
-
-    auto& body = addComponent<ve::Rigidbody>(ve::Collider{}, ve::BodyType::Kinematic);
-    body.shape = ve::ColliderShape::Capsule;
-    body.shapeSize = {0.6f, 1.75f, 0.6f};
-    body.shapeOffset = {0.0f, 0.9f, 0.0f};
+    addAgent();
+    addBody();
 
     addComponent<Faction>();
     addComponent<Perceivable>().center = {0.0f, 1.1f, 0.0f};
@@ -82,7 +76,31 @@ Npc::Npc() : GameObject("Npc"), m_brain(makeGoals())
     m_health = &addComponent<Health>();
     m_weapon = &addComponent<Weapon>();
     m_feet = &addComponent<FootMover>();
-    m_mover = m_feet;
+    m_driver = &addComponent<DriverMover>();
+    m_traveller = &addComponent<Traveller>();
+    m_mover = m_traveller;
+}
+
+void Npc::addAgent()
+{
+    m_agent = &addComponent<ve::NavAgent>();
+    m_agent->radius = 0.35f;
+    m_agent->height = 1.8f;
+    m_agent->angularSpeed = 300.0f;
+    m_agent->stoppingDistance = 0.5f;
+}
+
+void Npc::addBody()
+{
+    // On a layer of its own that doesn't collide with the Default one: a kinematic capsule
+    // would shove whatever it walks into (a parked jeep included). Rays still hit it.
+    ve::PhysicsWorld& ph = physics();
+    ph.setCollision(ph.addLayer("NPCs"), std::max(0, ph.layer("Default")), false);
+    auto& body = addComponent<ve::Rigidbody>(ve::Collider{}, ve::BodyType::Kinematic);
+    body.layer = "NPCs";
+    body.shape = ve::ColliderShape::Capsule;
+    body.shapeSize = {0.6f, 1.75f, 0.6f};
+    body.shapeOffset = {0.0f, 0.9f, 0.0f};
 }
 
 void Npc::applyArchetype()
@@ -196,7 +214,7 @@ void Npc::start()
 void Npc::setMover(Mover* mover)
 {
     if (m_mover && m_mover != mover) m_mover->stop();
-    m_mover = mover ? mover : m_feet;
+    m_mover = mover ? mover : m_traveller;
 }
 
 bool Npc::dead() const
@@ -229,11 +247,125 @@ const RouteView& Npc::routeView()
     const Route* r = g->getComponent<Route>();
     m_route.loop = r ? r->loop : s->closed();
     m_route.pause = r ? r->pause : 3.0f;
+    m_route.vehicle = r && r->mode == Route::Mode::Vehicle;
     return m_route;
+}
+
+// --- Vehicles ------------------------------------------------------------------------------
+
+namespace {
+
+ve::GameObject* findJoint(ve::GameObject& root, const std::string& name)
+{
+    if (root.name() == name) return &root;
+    for (ve::Transform* c : root.transform().children())
+        if (ve::GameObject* g = findJoint(c->gameObject(), name)) return g;
+    return nullptr;
+}
+
+} // namespace
+
+ve::GameObject* Npc::vehicleObject() const
+{
+    return mounted() ? m_vehicle.get(const_cast<Npc*>(this)->scene()) : nullptr;
+}
+
+glm::vec3 Npc::vehicleVelocity() const
+{
+    const ve::GameObject* v = vehicleObject();
+    const ve::Rigidbody* rb = v ? v->getComponent<ve::Rigidbody>() : nullptr;
+    return rb ? rb->linearVelocity() : glm::vec3(0.0f);
+}
+
+bool Npc::enterVehicle(ve::GameObject& vehicle, bool driver)
+{
+    if (m_dead || mounted()) return false;
+    DriveSeat* seat = vehicle.getComponent<DriveSeat>();
+    if (!seat || !seat->vehicle()) return false;
+    const int at = seat->board(id(), driver);
+    if (at < 0) return false;
+    m_feet->stop();
+    relax();
+    // Off the navmesh and out of physics (a capsule inside the chassis would push it).
+    if (m_agent) removeComponent(m_agent);
+    m_agent = nullptr;
+    if (auto* body = getComponent<ve::Rigidbody>()) removeComponent(body);
+    setParent(&vehicle, true);
+    transform().setLocalPosition(seat->seatPosition(at));
+    transform().setLocalRotation(glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
+    m_vehicle = &vehicle;
+    m_seat = at;
+    if (at == 0) m_driver->setVehicle(&vehicle);
+    sit(true);
+    log("gets in " + vehicle.name() + (at == 0 ? " at the wheel" : " as a passenger"));
+    return true;
+}
+
+bool Npc::exitVehicle()
+{
+    if (!mounted()) return false;
+    ve::GameObject* v = vehicleObject();
+    glm::vec3 at = transform().position();
+    float yaw = yawOf(transform().forward());
+    if (v) {
+        if (DriveSeat* seat = v->getComponent<DriveSeat>()) seat->leave(id());
+        at = doorOf(*v, m_seat);
+        yaw = yawOf(v->transform().forward());
+    }
+    if (m_seat == 0) {
+        m_driver->stop();
+        m_driver->setVehicle(nullptr);
+    }
+    const std::string from = v ? v->name() : std::string("its vehicle");
+    setParent(nullptr, true);
+    transform().setPosition(at);
+    transform().setRotation(glm::angleAxis(yaw, glm::vec3(0, 1, 0)));
+    m_vehicle = nullptr;
+    m_seat = -1;
+    sit(false);
+    addBody();
+    addAgent();
+    log("gets out of " + from);
+    return true;
+}
+
+void Npc::sit(bool seated)
+{
+    ve::GameObject* body = m_body.get(scene());
+    if (!body) return;
+    if (auto* feet = body->getComponent<ve::FootIK>()) feet->enabled = !seated;
+    if (ve::Animator* a = m_animator.get(scene())) a->play("Idle", seated ? 0.0f : 0.2f);
+    m_walking = false;
+    static const char* const kLegs[4] = {"UpperLeg.L", "UpperLeg.R", "LowerLeg.L", "LowerLeg.R"};
+    for (int i = 0; i < 4; ++i) m_legs[i] = seated ? findJoint(*body, kLegs[i]) : nullptr;
+}
+
+void Npc::ride()
+{
+    // A passenger gets out once the vehicle has stopped if there's a fight or nobody at the wheel.
+    if (driving()) return; // (the Traveller decides for the driver)
+    const ve::GameObject* v = vehicleObject();
+    const DriveSeat* seat = v ? v->getComponent<DriveSeat>() : nullptr;
+    if (glm::length(vehicleVelocity()) > 1.0f) return;
+    const Known* t = m_perception->bestThreat();
+    const bool contact = t && m_perception->clock() - t->lastPerceived < 5.0f;
+    if (contact || !seat || seat->driverId() == 0) exitVehicle();
+}
+
+void Npc::lateUpdate(float)
+{
+    // Seated: thighs forward, shins down, over whatever the Animator posed this frame.
+    if (!mounted()) return;
+    for (int i = 0; i < 4; ++i)
+        if (ve::GameObject* j = m_legs[i].get(scene()))
+            j->transform().setLocalRotation(j->transform().localRotation() *
+                                            glm::angleAxis(glm::radians(i < 2 ? -90.0f : 90.0f), glm::vec3(1, 0, 0)));
 }
 
 void Npc::face(const glm::vec3& point, float dt)
 {
+    if (ve::LookAtIK* look = m_lookIk.get(scene())) look->setTarget(point + glm::vec3(0.0f, 0.4f, 0.0f));
+    if (!m_agent) return; // (seated: only the head turns)
     m_agent->updateRotation = false;
     const glm::vec3 to = point - transform().position();
     if (glm::length(glm::vec2(to.x, to.z)) < 0.05f) return;
@@ -241,7 +373,6 @@ void Npc::face(const glm::vec3& point, float dt)
     const float turn = std::clamp(std::remainder(want - now, 6.2831853f), -glm::radians(m_agent->angularSpeed) * dt,
                                   glm::radians(m_agent->angularSpeed) * dt);
     transform().setRotation(glm::angleAxis(now + turn, glm::vec3(0, 1, 0)));
-    if (ve::LookAtIK* look = m_lookIk.get(scene())) look->setTarget(point + glm::vec3(0.0f, 0.4f, 0.0f));
 }
 
 void Npc::aim(const glm::vec3& point, float dt)
@@ -253,7 +384,7 @@ void Npc::aim(const glm::vec3& point, float dt)
 
 void Npc::relax()
 {
-    m_agent->updateRotation = true;
+    if (m_agent) m_agent->updateRotation = true;
     m_aiming = false;
     if (ve::AimIK* a = m_aimIk.get(scene())) a->clearTarget();
     if (ve::LookAtIK* look = m_lookIk.get(scene())) look->clearTarget();
@@ -261,8 +392,14 @@ void Npc::relax()
 
 void Npc::lookAround(float dt)
 {
-    m_agent->updateRotation = false;
     m_lookPhase += dt;
+    if (!m_agent) { // seated: the head turns
+        if (ve::LookAtIK* look = m_lookIk.get(scene()))
+            look->setTarget(transform().position() + glm::vec3(0.0f, 1.2f, 0.0f) +
+                            glm::angleAxis(std::sin(m_lookPhase * 0.5f) * 1.2f, glm::vec3(0, 1, 0)) * transform().forward() * 10.0f);
+        return;
+    }
+    m_agent->updateRotation = false;
     const float yaw = yawOf(transform().forward()) + std::sin(m_lookPhase * 0.9f) * glm::radians(50.0f) * dt;
     transform().setRotation(glm::angleAxis(yaw, glm::vec3(0, 1, 0)));
 }
@@ -270,13 +407,14 @@ void Npc::lookAround(float dt)
 void Npc::die()
 {
     if (m_dead) return;
+    exitVehicle(); // (falls out)
     m_dead = true;
     const ve::GameObject* killer = scene().findById(health().lastAttacker());
     log("dies (killed by " + (killer ? killer->name() : std::string("nobody")) + ")");
     m_brain.reset(*this);
     m_mover->stop();
     relax();
-    removeComponent(m_agent); // out of the crowd: others walk around the body
+    if (m_agent) removeComponent(m_agent); // out of the crowd: others walk around the body
     m_agent = nullptr;
     if (auto* p = getComponent<Perceivable>()) p->enabled = false; // nobody is afraid of the dead
     m_perception->enabled = false;
@@ -293,7 +431,7 @@ void Npc::die()
 void Npc::log(const std::string& line) const
 {
     static const bool on = ve::env::get("SAVANNA_AI_LOG").has_value();
-    if (on) ve::log::info("[ai] {}: {}", name(), line);
+    if (on) ve::log::info("[ai] {:.1f} s {}: {}", m_perception ? double(m_perception->clock()) : 0.0, name(), line);
 }
 
 void Npc::update(float dt)
@@ -308,8 +446,13 @@ void Npc::update(float dt)
         log(std::string("goal ") + m_brain.currentName() + b + " (" + m_brain.scores() + ")");
     }
 
+    if (mounted()) {
+        ride();
+        if (ve::debug::enabled(kDebugChannel)) drawDebug();
+        return;
+    }
     // Walk / Idle from the actual speed.
-    const glm::vec3 v = m_mover->velocity();
+    const glm::vec3 v = m_feet->velocity();
     const float speed = glm::length(glm::vec2(v.x, v.z));
     const bool walking = speed > 0.25f;
     if (ve::Animator* a = m_animator.get(scene())) {
