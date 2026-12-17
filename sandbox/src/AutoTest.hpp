@@ -248,6 +248,10 @@ public:
     glm::vec3 m_aiJeepFrom{0.0f};
     // Sites (step 96): how far the far reserve (or the gang leader) was, Alert seen, the post's reports before.
     void siteStep();
+    glm::vec3 m_aiCoverAt{0.0f};  ///< ai: the centre of the low wall (npcStep)
+    bool m_aiNavAsked = false;    ///< ai: the navmesh was asked to take in the wall (npcStep)
+    glm::vec3 m_aiFacing{0.0f};   ///< ai: the way the militiaman faced when the wall went up (npcStep)
+    glm::vec3 m_aiRoadFrom{0.0f}, m_aiRoadTo{0.0f}, m_aiAcross{0.0f}; ///< ai: the road trip's start, end, and a point away from the road (vehicleNpcStep)
     uint64_t m_aiHitchhiker = 0; ///< ai: the NPC of no squad beside the convoy's jeep (vehicleNpcStep)
     float m_aiFarFrom = 0.0f;
     bool m_aiSawAlert = false;

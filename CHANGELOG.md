@@ -266,6 +266,20 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   shot and log line, headless and with no GPU, and `tools/ai_replay.py` turns
   the recording into an MP4 (the navmesh as the map; goals, health and the
   log in a side panel). Autotest `ai` step 96 checks a recording.
+- **NPCs take cover in a fight** (sandbox, docs/19-npc-architecture.md,
+  "Cover"): `EngageGoal` looks within `coverRadius` (12 m) for a spot where a
+  low static body blocks the line from the target at chest height but not at
+  eye height, runs to it, and fires over it; the replay draws a ring round an
+  NPC in cover. A squad's fire tokens now go only to members who can fire
+  (in view, not running or sidestepping). Autotest `ai` step 93 (a low wall
+  next to a militiaman under fire).
+- **Drivers keep to the road** (sandbox): `DriverMover` drives along the
+  centre line of a road (`TerrainSpline` at least `roadWidth` wide) when one
+  passes within `roadReach` (25 m) of both ends of the trip, joining and
+  leaving it on the navmesh; before, it took the shortest navmesh path, which
+  cut across the veld after every wide turn. An NPC on a long walk checks for
+  a vehicle every 2 s (one planned during a fight walked the whole way).
+  Autotest `ai` step 95.
 - **NPCs leave other squads' vehicles alone, and walk short trips**: a
   vehicle named by another squad (`Squad::vehicle`) is theirs while any of
   them lives, and a driver whose vehicle has stopped gets out for a short trip

@@ -141,7 +141,7 @@ goals.
 | Watch | 0.35 | a wary (not hostile) stranger is in view within 25 m: stops and keeps an eye on them, for 12 s unless they come within 6 m |
 | Investigate | 0.5 | a noise with no source, or a half-seen hostile or wary figure (awareness 0.25-1): walks there and looks around |
 | Search | 0.7 | a threat seen earlier is out of view for 1.5 s: runs to where it was heading, then checks a few navmesh points around it, then gives up |
-| Engage | 0.9 | a threat is in view or was in the last 1.5 s: aims, closes in beyond `engageRange`, fires after a reaction time |
+| Engage | 0.9 | a threat is in view or was in the last 1.5 s: aims, closes in beyond `engageRange`, takes cover, fires after a reaction time |
 | TakeCover, Flee | | not built yet (planned: under fire or reloading in the open; outmatched, or a civilian facing any threat) |
 | Follow | 0.2 | a squad member other than the leader: keeps its place in the wedge behind the leader (runs when more than 8 m off); stops and looks around when the leader stops |
 
@@ -204,7 +204,16 @@ struct Mover {
   when it has stopped and the driver has gone, or there's a fight.
 - **Contact.** Nobody gets in with a threat in sight. A driver who meets one
   stops, and everyone gets out and fights on foot; nobody fires from a seat.
-- **Driving** (`DriverMover`): a navmesh path, followed by pure pursuit. It
+- **Roads.** A driver keeps to a road (a `TerrainSpline` at least
+  `roadWidth`, 3 m, wide; narrower ones are footpaths) that passes within
+  `roadReach` (25 m) of both where it starts and where it is going, when the
+  road covers 20 m or more of the trip. It leaves the navmesh onto it,
+  merging at an angle, follows its centre line, and takes the navmesh off it
+  at the end, going round anything on the road on the navmesh. With no road
+  that fits, it drives the navmesh path across country.
+- **A long walk takes a vehicle when it can.** A trip set out on foot for
+  want of a vehicle, or during a fight, is looked at again every 2 s.
+- **Driving** (`DriverMover`): the path, followed by pure pursuit. It
   steers onto the arc through a point `lookAhead` (5 m, plus 0.5 s of
   travel) along the path. It slows for that arc, for bends up to 30 m ahead
   and for the end; replans when 6 m off the path; and backs up the other way
@@ -243,7 +252,23 @@ cone of fire, before and beyond the target, for anyone the shooter is
 friendly with. If one is there the shooter holds fire and steps a few metres
 aside.
 
-Not built yet: retreat and regroup, and roles such as suppress and cover.
+**Cover** (`EngageGoal`, built after step 5). In a fight, with the target in
+sight, an NPC looks for cover within `coverRadius` (12 m) every 2 s: a spot
+on the navmesh where a ray at chest height (0.9 m) towards the target's eyes
+meets something static within 2 m, while one at eye height (1.55 m) is clear
+all the way, so it can see and fire over it. Low walls, sandbags, a rock or
+the lie of the land count; a building it can't see past doesn't. It takes the
+nearest such spot that is no closer than 8 m to the target, within
+`engageRange`, not much further away than where it stands, and not held by a
+friend. It runs there without firing, then fires from it. A spot the target
+can now see round is given up for another; one it can't reach in 6 s is
+skipped for 15 s. Squad members only take an attack token when they can use
+it (the target in sight, not running to cover or stepping out of a friend's
+line), so the tokens keep going round. A wall put up in play needs
+`NavMeshSurface::rebuild(area)` before the navmesh goes round it.
+
+Not built yet: retreat and regroup, suppressing fire, and crouching (the
+villager stand-in has no crouch).
 
 ## 6. Routes and sites (built: steps 3-5)
 
@@ -256,13 +281,14 @@ generated (as `game_outpost.py` places the road sign):
 - loop or back-and-forth;
 - the squad that walks it.
 
-Vehicle routes follow the road splines. An interrupted patrol resumes at
-the nearest waypoint.
+Vehicle routes follow the roads (the driver keeps to a road between
+waypoints near it). An interrupted patrol resumes at the nearest waypoint.
 
 Built: routes (`Route`, step 3; vehicle routes, step 4) with a mode, loop or
-back and forth, and a pause at each waypoint. Not built yet: waypoint
-actions, and vehicle routes snapping to the road splines (a route is its own
-spline; the outpost's road patrol is placed along the road).
+back and forth, and a pause at each waypoint; drivers keep to roads between
+them. Not built yet: waypoint actions, and turning round in three points (a
+driver at the end of a road route turns in one wide arc, onto the verge, then
+rejoins the road).
 
 **Sites** (`Site`, step 5) are outposts and camps: a GameObject with a
 `Faction`, a `radius`, and its garrison, the squads named in `squads`.
@@ -413,6 +439,8 @@ the player out of the way. It checks that he:
 - hears a second raider fire, comes and engages; when it vanishes, searches
   its last position and around, then gives up;
 - hears the player sprint up, watches them and holds fire;
+- with a low wall put up beside him and a raider in the open ahead, gets
+  behind the wall (it between him and the raider) and fires over it;
 - when the player shoots him, is hurt, holds a grudge and fights back (the
   militia's reputation with the player drops to -35).
 
@@ -435,6 +463,8 @@ Step 95 puts the jeep in the yard, facing open ground, and checks that:
 - when they meet a raider the jeep stops and both get out and fight;
 - a driver at the wheel of a stopped jeep walks a short trip (gets out);
 - a militiaman of no squad leaves another squad's free jeep alone and walks;
+- a driver 10 m off the savanna's dirt road plans along the road for a trip
+  down it, and across country for a trip away from it;
 - a save keeps the factions' reputations, and loading it brings them back.
 
 Step 96 puts a militia post (a squad of two and a reserve of one) and a far

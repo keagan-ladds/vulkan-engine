@@ -8,7 +8,8 @@ Record a trace with the game (SAVANNA_AI_TRACE, sandbox/src/ai/Trace.hpp), then:
 The map is the navmesh seen from above: walkable ground light, buildings,
 fences and anything else in the way dark, roads a darker band and patrol
 routes white dashes. NPCs are dots in their faction's
-colour with a tick for where they face (a ring: in a vehicle; a cross: dead),
+colour with a tick for where they face (a ring: in a vehicle; a white ring
+round the dot: in cover; a cross: dead),
 vehicles are boxes, sites are circles coloured by their alarm (green calm,
 amber alert, red combat), and shots are tracers (a red flash where they hurt
 someone). The panel on the right has the clock, the sites, every NPC's goal
@@ -208,6 +209,9 @@ class Replay:
             if n[9]:  # in a vehicle
                 d.ellipse((x - r, y - r, x + r, y + r), outline=colour + (255,), width=3 * SS)
             else:
+                if len(n) > 10 and n[10]:  # in cover: a white ring
+                    rr = r + 3 * SS
+                    d.ellipse((x - rr, y - rr, x + rr, y + rr), outline=(255, 255, 255, 230), width=2 * SS)
                 d.ellipse((x - r, y - r, x + r, y + r), fill=colour + (255,), outline=(15, 15, 15, 255), width=SS)
                 d.line((x, y, x + fx * r * 2.0, y + fz * r * 2.0), fill=(15, 15, 15, 255), width=2 * SS)
             d.text((x, y + r + 3 * SS), short(n[0]), fill=(255, 255, 255, 255), font=self.f_label, anchor="mt", stroke_width=2 * SS, stroke_fill=(20, 20, 20, 255))
@@ -238,7 +242,7 @@ class Replay:
             dead = n[8]
             d.ellipse((x, y + 3, x + 9, y + 12), fill=(110, 110, 105) if dead else colour)
             d.text((x + 16, y), name, fill=(120, 120, 115) if dead else (230, 230, 220), font=self.f_text)
-            d.text((x + 215, y), "dead" if dead else (n[6] + (" (in vehicle)" if n[9] else "")), fill=(150, 150, 140) if dead else (190, 200, 180), font=self.f_text)
+            d.text((x + 215, y), "dead" if dead else (n[6] + (" (in vehicle)" if n[9] else " (in cover)" if len(n) > 10 and n[10] else "")), fill=(150, 150, 140) if dead else (190, 200, 180), font=self.f_text)
             hx = W - 120
             d.rectangle((hx, y + 4, hx + 100, y + 11), fill=(60, 60, 56))
             if not dead:

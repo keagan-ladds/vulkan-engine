@@ -110,6 +110,13 @@ public:
     void exit(Npc& npc) override;
     uint64_t target() const { return m_target; } ///< who it is fighting (tests)
     int heldFire = 0; ///< times it held fire because a friend was in the line (tests)
+    /// m: how far from where it stands it looks for cover from the target (0 = never). Cover
+    /// is a spot behind something static (a wall, sandbags, a rock, a building, the lie of the
+    /// land) that hides its body from the target while it can still see and fire over it.
+    float coverRadius = 12.0f;
+    int coverTaken = 0; ///< times it got to cover (tests)
+    /// At its cover spot now.
+    bool inCover() const { return m_inCover; }
 
 private:
     uint64_t m_target = 0;
@@ -117,6 +124,13 @@ private:
     glm::vec3 m_flank{0.0f};
     bool m_flanking = false;
     float m_sidestep = 0.0f; // seconds left stepping out of a friend's way
+    bool findCover(Npc& npc, const glm::vec3& threat);
+    glm::vec3 m_cover{0.0f};
+    bool m_hasCover = false, m_inCover = false;
+    float m_coverCheck = 0.0f; // s until it looks at its cover again
+    float m_toCover = 0.0f;    // s spent getting to the current spot
+    glm::vec3 m_badCover{0.0f};
+    float m_badCoverFor = 0.0f; // s it still skips m_badCover (a spot it couldn't reach)
 };
 
 /// Searches for a threat that got away: its last known position, then points around it.

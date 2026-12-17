@@ -350,8 +350,80 @@ void AutoTest::npcStep()
         if (search && search->done >= 1) {
             check("searches its last position and around, then gives up", m_aiSearching, fmt("%.0f s, then ", double(m_t)) + m->brain().currentName());
             if (ve::GameObject* r = object(3)) r->destroy();
-            next(9);
+            next(20);
         } else if (m_t > 60.0f) fail("searches for the raider");
+        break;
+    }
+    case 20: { // off his route, home and standing: then a low wall (1.2 m) to his right, across the way he faces
+        m->route = "";
+        const glm::vec3 home = m->home(), at = m->transform().position();
+        if (!goal("Patrol") || glm::length(glm::vec2(at.x - home.x, at.z - home.z)) > 1.6f || m_t < 1.0f) {
+            if (m_t > 40.0f) fail("goes home before the cover test");
+            break;
+        }
+        const glm::vec3 f = m->transform().forward(), right = glm::vec3(m->transform().worldMatrix()[0]);
+        m_aiCoverAt = m->transform().position() + glm::normalize(right) * 4.0f + f * 1.2f + glm::vec3(0.0f, 0.6f, 0.0f);
+        ve::GameObject& wall = scene().spawn("AI cover wall");
+        wall.transform().setPosition(m_aiCoverAt);
+        wall.transform().setRotation(m->transform().rotation());
+        auto& body = wall.addComponent<ve::Rigidbody>(ve::Collider{}, ve::BodyType::Static);
+        body.shape = ve::ColliderShape::Box;
+        body.shapeSize = {3.0f, 1.2f, 0.6f};
+        m_aiObjects.push_back(wall.id()); // (then the raider: the last two)
+        m_aiFacing = f;
+        m_aiNavAsked = false;
+        next(21);
+        break;
+    }
+    case 21: { // once the navmesh goes round the wall: a raider 25 m ahead that can't see or fire
+        ve::NavMeshSurface* nav = ve::NavMeshSurface::find(scene());
+        if (!m_aiNavAsked) { // (its body exists now) a wall put up in play: the navmesh is told
+            if (nav) nav->rebuild({m_aiCoverAt.x - 3.0f, m_aiCoverAt.z - 3.0f, m_aiCoverAt.x + 3.0f, m_aiCoverAt.z + 3.0f});
+            m_aiNavAsked = true;
+            break;
+        }
+        // (The nearest navmesh point to the wall's foot is off its footprint once it goes round.)
+        const auto q = nav ? nav->nearestPoint(m_aiCoverAt - glm::vec3(0.0f, 0.6f, 0.0f), {0.1f, 0.3f, 0.1f}) : std::nullopt;
+        const bool carved = nav && (!q || glm::length(glm::vec2(q->x - m_aiCoverAt.x, q->z - m_aiCoverAt.z)) > 0.5f);
+        if (!carved && m_t < 6.0f) break;
+        ve::log::info("[autotest] npc: the navmesh {} the wall after {:.1f} s", carved ? "goes round" : "still covers", m_t);
+        Npc& r = spawnNpc("AI raider in the open", "gang_raider", ahead(25.0f));
+        r.transform().setPosition(nav ? nav->nearestPoint(m->transform().position() + m_aiFacing * 25.0f, {4.0f, 6.0f, 4.0f})
+                                            .value_or(r.transform().position())
+                                      : r.transform().position());
+        m_aiShotsBefore = -1;
+        next(22);
+        break;
+    }
+    case 22: {
+        Npc* r = dynamic_cast<Npc*>(scene().findById(m_aiObjects.back()));
+        auto* engage = dynamic_cast<EngageGoal*>(m->brain().find("Engage"));
+        if (!r || !engage) {
+            fail("the raider in the open exists");
+            break;
+        }
+        r->perception().enabled = false;
+        if (r->weapon()) r->weapon()->enabled = false;
+        r->health().current = r->health().max; // (it stands: no hurry)
+        if (engage->inCover() && m_aiShotsBefore < 0) m_aiShotsBefore = m->weapon()->shotsFired;
+        if (m_aiShotsBefore >= 0 && m->weapon()->shotsFired > m_aiShotsBefore) {
+            const glm::vec3 p = m->transform().position();
+            const glm::vec3 chest = p + glm::vec3(0.0f, 0.9f, 0.0f);
+            const glm::vec3 to = r->transform().position() + glm::vec3(0.0f, 1.5f, 0.0f) - chest;
+            ve::QueryFilter statics;
+            statics.dynamics = false;
+            const auto hit = physics().raycast(chest, glm::normalize(to), 2.0f, statics);
+            const float fromWall = glm::length(glm::vec2(p.x - m_aiCoverAt.x, p.z - m_aiCoverAt.z));
+            check("in a fight, takes cover behind a low wall nearby (the wall between him and the raider) and fires over it",
+                  goal("Engage") && engage->coverTaken >= 1 && hit && fromWall < 2.5f && glm::dot(p - m_aiCoverAt, m_aiFacing) < 0.0f,
+                  fmt("%.1f m from the wall, ", double(fromWall)) + (hit ? "hidden from the raider" : "in the open") + ", " +
+                      std::to_string(m->weapon()->shotsFired - m_aiShotsBefore) + " shots from there");
+            r->destroy();
+            if (ve::GameObject* w = scene().findById(m_aiObjects[m_aiObjects.size() - 2])) w->destroy();
+            next(9);
+        } else if (m_t > 20.0f) {
+            fail(std::string("takes cover and fires (") + (engage->inCover() ? "in cover" : "not in cover") + ")");
+        }
         break;
     }
     case 9: // the player walks up: watched
@@ -805,6 +877,63 @@ void AutoTest::vehicleNpcStep()
         check("faction reputations are saved with the game and come back on loading",
               saved && slot && std::abs(back - upset) < 0.01f && std::abs(forgot - upset) > 1.0f,
               fmt("militia towards the player %.0f; after a reset %.0f", double(upset), double(forgot)) + fmt("; loaded %.0f", double(back)));
+        next(6);
+        break;
+    }
+    case 6: { // roads: the jeep 10 m off the savanna's dirt road, a driver beside it
+        ve::GameObject* road = scene().find("Dirt road");
+        ve::Spline* sp = road ? road->getComponent<ve::Spline>() : nullptr;
+        const auto path = sp ? sp->path() : nullptr;
+        if (!path || path->length() < 80.0f) {
+            check("drivers keep to the road", false, "no 'Dirt road' in the scene");
+            next(98);
+            break;
+        }
+        const auto along = [&](float d) { return path->at(d).position; };
+        glm::vec3 tangent = along(11.0f) - along(10.0f);
+        tangent = glm::normalize(glm::vec3(tangent.x, 0.0f, tangent.z));
+        glm::vec3 normal(-tangent.z, 0.0f, tangent.x);
+        if (normal.z < 0.0f) normal = -normal; // (towards the camp: the navmesh)
+        m_aiRoadFrom = onNav(along(10.0f) + normal * 10.0f);
+        m_aiRoadTo = onNav(along(60.0f) + normal * 6.0f);
+        m_aiAcross = onNav(along(30.0f) + normal * 50.0f);
+        if (auto* rb = jeep->getComponent<ve::Rigidbody>()) {
+            rb->teleport(m_aiRoadFrom + glm::vec3(0.0f, 0.4f, 0.0f), glm::quatLookAt(-tangent, glm::vec3(0, 1, 0)));
+            rb->setLinearVelocity(glm::vec3(0.0f));
+        }
+        Npc& d = scene().spawn<Npc>();
+        d.setName("AI road driver");
+        d.archetype = "militia_rifleman";
+        d.seed = 47;
+        d.transform().setPosition(onNav(m_aiRoadFrom + normal * 3.0f));
+        m_aiObjects.push_back(d.id());
+        next(7);
+        break;
+    }
+    case 7: {
+        auto* d = dynamic_cast<Npc*>(scene().findById(m_aiObjects.back()));
+        if (!d || m_t < 0.5f) break;
+        ve::GameObject* road = scene().find("Dirt road");
+        const auto path = road->getComponent<ve::Spline>()->path();
+        const auto offRoad = [&](const glm::vec3& p) { // flat metres from the centre line
+            float best = 1e9f;
+            for (float s = 0.0f; s < path->length(); s += 1.0f)
+                best = std::min(best, glm::length(glm::vec2(p.x - path->at(s).position.x, p.z - path->at(s).position.z)));
+            return best;
+        };
+        const bool seated = d->enterVehicle(*jeep, true);
+        d->driver().moveTo(m_aiRoadTo, Urgency::Walk);
+        int onRoad = 0;
+        for (const glm::vec3& p : d->driver().path()) onRoad += offRoad(p) < 1.0f ? 1 : 0;
+        const std::string along = d->driver().road();
+        d->driver().moveTo(m_aiAcross, Urgency::Walk);
+        const std::string across = d->driver().road();
+        check("a driver keeps to the road when one runs from near the start to near the end; across country, not",
+              seated && along == "Dirt road" && onRoad >= 10 && across.empty(),
+              "along: " + (along.empty() ? std::string("cross-country") : "by " + along) + ", " + std::to_string(onRoad) +
+                  " path points on the centre line; away from it: " + (across.empty() ? std::string("cross-country") : "by " + across));
+        d->driver().stop();
+        d->exitVehicle();
         next(98);
         break;
     }

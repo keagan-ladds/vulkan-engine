@@ -8,7 +8,10 @@
 #include <ve/nav/Navigation.hpp>
 #include <ve/physics/Physics.hpp>
 #include <ve/scene/Scene.hpp>
+#include <ve/scene/Spline.hpp>
 #include <ve/scene/Transform.hpp>
+#include <ve/world/Terrain.hpp>
+#include <ve/world/TerrainSpline.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -98,13 +101,84 @@ void DriverMover::stop()
     m_path.clear();
 }
 
+bool DriverMover::roadPath(const glm::vec3& from, const glm::vec3& to)
+{
+    // The road (a TerrainSpline at least roadWidth wide) passing closest to both ends,
+    // if both are within roadReach and it covers 20 m or more of the trip: the navmesh
+    // onto it, merging at an angle, its centre line (round anything on it), then the
+    // navmesh off it to the end.
+    ve::Scene& scene = gameObject().scene();
+    ve::NavMeshSurface* nav = ve::NavMeshSurface::find(scene);
+    if (!nav) return false;
+    const ve::Terrain* terrain = ve::Terrain::find(scene);
+    float bestCost = 1e9f;
+    std::vector<glm::vec3> bestRoad;
+    std::string bestName;
+    scene.forEachActive<ve::TerrainSpline>([&](ve::TerrainSpline& road) {
+        const ve::Spline* sp = road.width >= roadWidth ? road.getComponent<ve::Spline>() : nullptr;
+        const auto path = sp ? const_cast<ve::Spline*>(sp)->path() : nullptr;
+        if (!path || path->length() < 20.0f) return;
+        const float length = path->length();
+        // Where a point is along the road (m) and how far off it (m, flat).
+        const auto project = [&](const glm::vec3& q, float& along, float& off) {
+            off = 1e9f;
+            glm::vec3 a = path->at(0.0f).position;
+            for (float d = 2.0f;; d = std::min(d + 2.0f, length)) {
+                const glm::vec3 b = path->at(d).position;
+                const glm::vec2 ab(b.x - a.x, b.z - a.z), aq(q.x - a.x, q.z - a.z);
+                const float t = std::clamp(glm::dot(aq, ab) / std::max(glm::dot(ab, ab), 1e-6f), 0.0f, 1.0f);
+                const float o = glm::length(aq - ab * t);
+                if (o < off) off = o, along = d - 2.0f + t * glm::length(ab);
+                a = b;
+                if (d >= length) break;
+            }
+        };
+        float s0 = 0.0f, o0 = 0.0f, s1 = 0.0f, o1 = 0.0f;
+        project(from, s0, o0);
+        project(to, s1, o1);
+        const float span = std::abs(s1 - s0);
+        if (o0 > roadReach || o1 > roadReach || span < 20.0f || o0 + o1 >= bestCost) return;
+        const float dir = s1 > s0 ? 1.0f : -1.0f;
+        const float join = s0 + dir * std::min(o0 + 4.0f, 0.3f * span), leave = s1 - dir * std::min(o1, 0.3f * span);
+        std::vector<glm::vec3> centre;
+        for (float d = join;; d += dir * 3.0f) {
+            if ((leave - d) * dir <= 0.0f) d = leave;
+            glm::vec3 q = path->at(d).position;
+            q.y = terrain ? terrain->height(q.x, q.z) : q.y;
+            if (const auto on = nav->nearestPoint(q, {1.0f, 4.0f, 1.0f})) q.y = on->y;
+            // Something on the road (a nav raycast stops short): round it on the navmesh.
+            if (!centre.empty() && nav->raycast(centre.back(), q)) {
+                const std::vector<glm::vec3> round = nav->findPath(centre.back(), q).corners;
+                if (round.size() > 2) centre.insert(centre.end(), round.begin() + 1, round.end() - 1);
+            }
+            centre.push_back(q);
+            if (d == leave) break;
+        }
+        bestCost = o0 + o1;
+        bestRoad = std::move(centre);
+        bestName = road.name();
+    });
+    if (bestRoad.size() < 2) return false;
+    std::vector<glm::vec3> on = nav->findPath(from, bestRoad.front()).corners;
+    if (on.empty()) on = {from};
+    m_path = std::move(on);
+    m_path.insert(m_path.end(), bestRoad.begin() + 1, bestRoad.end());
+    const std::vector<glm::vec3> off = nav->findPath(bestRoad.back(), to).corners;
+    if (off.size() > 1) m_path.insert(m_path.end(), off.begin() + 1, off.end());
+    else m_path.push_back(to);
+    m_road = bestName;
+    return true;
+}
+
 void DriverMover::plan()
 {
     ve::Vehicle* v = vehicle();
     if (!v) return;
     const glm::vec3 p = v->transform().position();
     m_path.clear();
-    if (ve::NavMeshSurface* nav = ve::NavMeshSurface::find(gameObject().scene())) m_path = nav->findPath(p, m_target).corners;
+    m_road.clear();
+    if (!roadPath(p, m_target))
+        if (ve::NavMeshSurface* nav = ve::NavMeshSurface::find(gameObject().scene())) m_path = nav->findPath(p, m_target).corners;
     if (m_path.size() < 2) m_path = {p, m_target};
     m_path.front() = p;
     if (const Npc* n = dynamic_cast<const Npc*>(&gameObject())) {
@@ -113,7 +187,7 @@ void DriverMover::plan()
         char b[128];
         std::snprintf(b, sizeof b, "drives to %.0f %.0f %.0f: %zu corners, %.0f m", double(m_target.x), double(m_target.y), double(m_target.z),
                       m_path.size(), double(length));
-        n->log(b);
+        n->log(b + (m_road.empty() ? std::string() : ", by " + m_road));
     }
     m_segment = 0;
     m_sinceReplan = 0.0f;
@@ -477,6 +551,16 @@ void Traveller::update(float dt)
         if (!n.mounted()) {
             m_leg = Leg::Foot;
             walk(m_target);
+        }
+        break;
+    case Leg::Foot:
+        // Walking a trip it would rather drive (planned in a fight, or with no vehicle free):
+        // every 2 s, see whether it can take one now.
+        if ((m_wait += dt) >= 2.0f) {
+            m_wait = 0.0f;
+            if (n.tuning().canDrive && !inContact() && (preferVehicle || flatDistance(n.transform().position(), m_target) > driveDistance) &&
+                chooseVehicle())
+                plan();
         }
         break;
     default: break;

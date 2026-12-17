@@ -8,6 +8,7 @@
 #include "ai/Squad.hpp"
 
 #include <ve/nav/Navigation.hpp>
+#include <ve/physics/Physics.hpp>
 #include <ve/scene/Scene.hpp>
 
 #include <algorithm>
@@ -268,11 +269,65 @@ float EngageGoal::score(Npc& npc)
     return t->visible || npc.perception().clock() - t->lastPerceived < lostAfter ? 0.9f : 0.0f;
 }
 
+namespace {
+
+// Whether standing at `p` hides the body from someone at `threat`: a ray at chest
+// height (0.9 m) towards their eyes meets something static within 2 m, while one at
+// eye and rifle height (1.55 m) is clear all the way (it can see and fire over).
+bool coverAt(const glm::vec3& p, const glm::vec3& threat)
+{
+    ve::QueryFilter statics;
+    statics.dynamics = false;
+    const glm::vec3 eye = threat + glm::vec3(0.0f, 1.5f, 0.0f);
+    const auto blocked = [&](float height, float within) {
+        const glm::vec3 from = p + glm::vec3(0.0f, height, 0.0f);
+        const glm::vec3 dir = glm::normalize(eye - from + glm::vec3(1e-4f));
+        return ve::GameObject::physics().raycast(from, dir, std::min(within, glm::distance(eye, from) - 0.5f), statics).has_value();
+    };
+    return blocked(0.9f, 2.0f) && !blocked(1.55f, 1e9f);
+}
+
+} // namespace
+
+bool EngageGoal::findCover(Npc& npc, const glm::vec3& threat)
+{
+    // Rings round where it stands, out to coverRadius: the nearest cover spot within its
+    // engagement range (not under 8 m from the threat, and not much further than now) that no
+    // friend stands on.
+    const glm::vec3 me = npc.transform().position();
+    if (coverAt(me, threat)) {
+        m_cover = me;
+        return true;
+    }
+    ve::NavMeshSurface* nav = ve::NavMeshSurface::find(npc.scene());
+    if (!nav || coverRadius <= 0.0f) return false;
+    const float now = flatDistance(me, threat);
+    float best = 1e9f;
+    for (int ring = 1; ring <= 6; ++ring)
+        for (int k = 0; k < 16; ++k) {
+            const float r = coverRadius * float(ring) / 6.0f, a = 0.3926991f * (float(k) + 0.5f * float(ring % 2));
+            const auto on = nav->nearestPoint(me + glm::vec3(std::cos(a) * r, 0.0f, std::sin(a) * r), {1.0f, 4.0f, 1.0f});
+            if (!on) continue;
+            const float there = flatDistance(*on, threat);
+            const float cost = flatDistance(me, *on) + 0.5f * std::max(0.0f, there - now);
+            if (cost >= best || there < 8.0f || there > npc.tuning().engageRange || !coverAt(*on, threat)) continue;
+            if (m_badCoverFor > 0.0f && flatDistance(*on, m_badCover) < 2.0f) continue; // couldn't reach it just now
+            bool taken = false;
+            npc.scene().forEachWithin<Npc>(*on, 1.2f, [&](Npc& o, float) { taken |= &o != &npc && !o.dead(); });
+            if (taken) continue;
+            best = cost;
+            m_cover = *on;
+        }
+    return best < 1e9f;
+}
+
 void EngageGoal::enter(Npc& npc)
 {
     m_target = 0;
     m_flanking = false;
     m_sidestep = 0.0f;
+    m_hasCover = m_inCover = false;
+    m_coverCheck = 0.0f;
     m_react = npc.tuning().reactionTime;
 }
 
@@ -293,8 +348,51 @@ bool EngageGoal::update(Npc& npc, float dt)
     const float d = glm::distance(me, t->position);
     Mover& m = npc.mover();
     Squad* squad = npc.squadObject();
-    const bool mayFire = !squad || squad->mayFire(npc);
-    if (!mayFire) {
+    m_badCoverFor -= dt;
+    // Cover, while it can see the target and is in range (checked every 2 s; a spot that no
+    // longer hides it, as the target moves, is given up for another).
+    const bool approach = !t->visible || d > npc.tuning().engageRange;
+    if (approach || coverRadius <= 0.0f) {
+        m_hasCover = m_inCover = false;
+    } else if ((m_coverCheck -= dt) <= 0.0f) {
+        m_coverCheck = 2.0f;
+        if (!m_hasCover || !coverAt(m_cover, t->position)) {
+            m_hasCover = findCover(npc, t->position);
+            m_toCover = 0.0f;
+        }
+        if (!m_hasCover) m_inCover = false;
+    }
+    bool running = false; // to cover, too far to stop and fire
+    if (m_hasCover && m_sidestep <= 0.0f) {
+        const float to = flatDistance(me, m_cover);
+        if (to > 0.8f && ((m_toCover += dt) > 6.0f || m.state() == MoveState::Failed)) {
+            // Can't get there: forget that spot for a while and fight from here.
+            m_badCover = m_cover;
+            m_badCoverFor = 15.0f;
+            m_hasCover = m_inCover = false;
+            m_coverCheck = 2.0f;
+        } else if (to > 0.8f) {
+            m_inCover = false;
+            m.moveTo(m_cover, Urgency::Run);
+            running = to > 2.5f;
+        } else {
+            if (m.state() == MoveState::Moving) m.stop();
+            if (!m_inCover) {
+                m_inCover = true;
+                ++coverTaken;
+                npc.log("takes cover");
+            }
+        }
+    }
+    // A token only for a member that could fire now: the target in sight, and not on the run
+    // to cover or stepping out of a friend's line (else it would sit on it).
+    const bool canFire = !running && t->visible && m_sidestep <= 0.0f;
+    const bool mayFire = canFire && (!squad || squad->mayFire(npc));
+    if (running || (!mayFire && m_hasCover)) { // on the way to cover, or no token: wait there, aiming
+        npc.aim(t->position, dt);
+        return true;
+    }
+    if (!mayFire && canFire && squad) {
         // No token: work round the target's side (each member to its own), aiming, ready to take over.
         if (!m_flanking) {
             const glm::vec3 across = glm::normalize(glm::vec3(-(t->position - me).z, 0.0f, (t->position - me).x) + glm::vec3(1e-4f));
@@ -317,11 +415,11 @@ bool EngageGoal::update(Npc& npc, float dt)
         m_sidestep -= dt;
         return true;
     }
-    if (!t->visible || d > npc.tuning().engageRange) m.moveTo(t->position, Urgency::Run);
-    else if (m.state() == MoveState::Moving) m.stop();
+    if (approach) m.moveTo(t->position, Urgency::Run);
+    else if (!m_hasCover && m.state() == MoveState::Moving) m.stop();
     if (!t->visible) return true;
     if ((m_react -= dt) > 0.0f) return true;
-    if (!w->ready()) return true;
+    if (!w->ready() || !mayFire) return true;
     if (ve::GameObject* friend_ = w->friendInLine(t->position, error)) {
         // Hold fire; step sideways, away from the friend, for a moment.
         ++heldFire;

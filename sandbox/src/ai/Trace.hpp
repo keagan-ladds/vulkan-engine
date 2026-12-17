@@ -10,7 +10,7 @@
 //     (SAVANNA_AI_TRACE_AREA=x0,z0,x1,z1 picks the square, in world metres),
 //     and every spline (roads, patrol routes);
 //   - then a frame every `interval` s of game time: every NPC (name, faction,
-//     position, facing, goal, health, dead or in a vehicle), every vehicle
+//     position, facing, goal, health, dead, in a vehicle, in cover), every vehicle
 //     with seats, every Site and its alarm, the shots fired since the last
 //     frame, and the NPCs' log lines (Npc::log, the same as SAVANNA_AI_LOG).
 // SAVANNA_AI_TRACE_SECONDS=<s> quits the game after that much game time.

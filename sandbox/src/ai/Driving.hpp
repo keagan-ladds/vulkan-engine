@@ -5,7 +5,8 @@
 // (docs/19-npc-architecture.md, "Movement").
 //
 // DriverMover drives the ve::Vehicle the NPC sits in to a point: a path over
-// the navmesh, followed by pure pursuit (steer towards a point a little way
+// the navmesh (along a road when one runs from near the start to near the
+// end: onto it, down its centre line, off it), followed by pure pursuit (steer towards a point a little way
 // along the path, further the faster it goes), slowing for bends and the end,
 // backing up when stuck.
 //
@@ -14,7 +15,8 @@
 // vehicle patrol route), the squad's vehicle or a free one nearby (not one
 // another squad has claimed): walk to its door, get in, wait for the squad to
 // board, drive, get out near the target and walk the rest. A driver whose
-// vehicle has stopped gets out to walk a short trip. In contact (a threat in sight) nobody gets in, and a
+// vehicle has stopped gets out to walk a short trip. A trip it set out on foot
+// for want of a vehicle (or in a fight) takes one when it can. In contact (a threat in sight) nobody gets in, and a
 // driver stops and everyone gets out to fight on foot.
 // =============================================================================
 
@@ -44,6 +46,8 @@ public:
     float lookAhead = 5.0f;     ///< m: the pursuit point's distance at rest (+ 0.5 s of travel)
     float stuckTime = 2.5f;     ///< s crawling (< 0.5 m/s) with the throttle on before it backs up
     float cornerGrip = 4.0f;    ///< m/s² of sideways acceleration it allows in bends (sets bend speeds)
+    float roadWidth = 3.0f;     ///< m: TerrainSplines at least this wide are roads it keeps to (narrower are footpaths)
+    float roadReach = 25.0f;    ///< m: it takes a road passing this close to both ends of the trip (if the road part is 20 m or more)
 
     /// The vehicle to drive (null: none; moves then Fail).
     void setVehicle(ve::GameObject* vehicle);
@@ -61,13 +65,17 @@ public:
     /// The path it follows (world positions, from where it started; empty when idle).
     const std::vector<glm::vec3>& path() const { return m_path; }
     int reverses = 0; ///< times it backed up to get unstuck (tests)
+    /// The road the current path follows ("" when it drives across country).
+    const std::string& road() const { return m_road; }
 
 private:
     void plan();
     void release(float brake, float handBrake);
+    bool roadPath(const glm::vec3& from, const glm::vec3& to);
 
     ve::ObjectRef<> m_vehicle;
     std::vector<glm::vec3> m_path;
+    std::string m_road;
     size_t m_segment = 0;
     MoveState m_state = MoveState::Idle;
     Urgency m_urgency = Urgency::Walk;

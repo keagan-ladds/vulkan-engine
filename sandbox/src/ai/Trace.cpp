@@ -5,6 +5,7 @@
 #include "ai/Brain.hpp"
 #include "ai/Combat.hpp"
 #include "ai/Faction.hpp"
+#include "ai/Goals.hpp"
 #include "ai/Npc.hpp"
 #include "ai/Route.hpp"
 #include "ai/Site.hpp"
@@ -124,8 +125,9 @@ void AiTrace::update(float dt)
         const glm::vec3 p = n.transform().position(), f = n.transform().forward();
         const Faction* fac = n.getComponent<Faction>();
         const float hp = n.health().current / std::max(n.health().max, 1.0f);
+        const auto* engage = dynamic_cast<const EngageGoal*>(n.brain().current());
         npcs.push_back({n.name(), fac ? fac->id : std::string(), r2(p.x), r2(p.z), r2(f.x), r2(f.z), n.brain().currentName(),
-                        r2(hp), n.dead(), n.mounted()});
+                        r2(hp), n.dead(), n.mounted(), engage && engage->inCover()});
         if (const Weapon* w = n.weapon()) {
             int& seen = m_shots[n.id()];
             if (w->shotsFired != seen) {
