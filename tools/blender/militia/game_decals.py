@@ -7,7 +7,8 @@ engine, the puddle is all in the maps:
 
     height  R: 1 = the road surface, 0 = the decal's parallaxDepth below. A bowl with a broken rim and
             rubble on its floor, flat where the puddle stands (clamped at the water line).
-    albedo  sRGB: crumbled edge, dark earth walls, wet mud and gravel, the puddle darker still;
+    albedo  sRGB: the road's own dust, darker and browner inside, wet towards the water, the
+            puddle darker still, with the hollow's occlusion painted in (the shader can't know it);
             A fades out round the rim so the road shows.
     mask    linear: G = roughness multiplier (1 dry, lower damp, 0.06 on the water: it mirrors the
             sky), B = metallic 0, A = the albedo's alpha.
@@ -32,6 +33,13 @@ OUT = os.path.normpath(os.path.join(HERE, "..", "..", "..", "sandbox", "assets",
 
 WATER = 0.2           # the puddle's surface: this far up from the deepest point (height map units)
 RIM = 0.86            # the wall starts this far out (fraction of the hole's radius)
+# The road the potholes sit in: the outpost's dust layer (its texture, tile size and tint, as
+# game_outpost.py / the homestead's scene set them), so the decal's colours match it.
+DUST = os.path.normpath(os.path.join(HERE, "..", "..", "..", "sandbox", "assets", "textures", "homestead",
+                                     "yard_dust_albedo.jpg"))
+DUST_M = 2.53         # metres the dust texture tiles over
+DUST_TINT = np.array([1.46, 1.02, 0.49])
+DECAL_M = 1.3         # a typical pothole's width in metres (sets the grain's scale)
 
 
 def value_noise(size, cells, rng):
@@ -74,36 +82,47 @@ def build(size, seed):
     d = np.hypot(u, v) / radius + (edge_noise - 0.5) * 0.12      # 1 = the rim
 
     rubble = fbm(size, rng, base=6, octaves=5)
-    # Loose stones on the floor: round, a few centimetres, raised.
+    # Loose stones on the floor: small, raised, the soil's own colour.
     pebbles = np.zeros((size, size))
-    for _ in range(70):
-        cx, cy = rng.uniform(-0.6, 0.6, 2)
-        r = rng.uniform(0.012, 0.03)
+    for _ in range(45):
+        cx, cy = rng.uniform(-0.55, 0.55, 2)
+        r = rng.uniform(0.008, 0.022)
         pebbles = np.maximum(pebbles, np.clip(1.0 - np.hypot(u - cx, v - cy) / r, 0.0, 1.0) ** 0.5)
-    floor = 0.06 + 0.32 * d / RIM + 0.2 * (rubble - 0.5) + 0.1 * pebbles
-    wall = smoothstep(RIM, 1.0, d)                               # 0 on the floor, 1 on the road
+    # The wall: where it starts wanders round the hole, and its face breaks into steps of
+    # crumbled soil, so the rim isn't one even band.
+    rim = RIM - 0.14 * fbm(size, rng, base=10, octaves=3)
+    steps = np.floor(smoothstep(rim, 1.0, d) * 4 + 0.6 * rubble) / 4
+    wall = np.clip(0.55 * smoothstep(rim, 1.0, d) + 0.45 * steps, 0.0, 1.0)  # 0 floor, 1 road
+    floor = 0.06 + 0.32 * d / RIM + 0.2 * (rubble - 0.5) + 0.08 * pebbles
     height = np.clip(floor * (1 - wall) + wall, 0.0, 1.0)
     # The crumbled lip just outside the rim: a few millimetres of broken surface.
     lip = smoothstep(1.0, 1.04, d) * (1 - smoothstep(1.06, 1.22, d))
     height = np.clip(height - 0.05 * lip * edge_noise, 0.0, 1.0)
     water = height < WATER
-    damp = smoothstep(WATER + 0.12, WATER, height)               # 1 at the water line, 0 well above it
+    damp = smoothstep(WATER + 0.15, WATER, height)               # 1 at the water line, 0 well above it
     height = np.maximum(height, WATER)                           # the puddle: flat at its surface
 
-    # Colours (linear 0..1, written as sRGB).
-    road = np.array([0.24, 0.18, 0.12])                          # (only the crumbled lip shows it)
-    earth = np.array([0.20, 0.15, 0.10])
-    mud = np.array([0.13, 0.10, 0.07])
-    gravel = np.array([0.42, 0.40, 0.37])
-    grain = fbm(size, rng, base=24, octaves=3)[..., None]
-    albedo = road * (0.85 + 0.3 * grain)
+    # Colours (linear 0..1, written as sRGB), all from the road's own dust so the decal
+    # blends into it: the dust texture times the terrain layer's tint.
+    dust = Image.open(DUST).convert("RGB")
+    crop = int(dust.width * DECAL_M / DUST_M)
+    dust = np.asarray(dust.crop((0, 0, crop, crop)).resize((size, size), Image.LANCZOS)) / 255.0
+    road = np.where(dust <= 0.04045, dust / 12.92, ((dust + 0.055) / 1.055) ** 2.4) * DUST_TINT
+    lum = road.mean(axis=2, keepdims=True)
     inside = 1 - smoothstep(0.96, 1.02, d)[..., None]
-    pit = earth * (0.8 + 0.4 * grain)
+    # Inside: fresh, darker earth under the dust, browner and wetter towards the water.
+    pit = road * np.array([0.62, 0.55, 0.62])                   # earth: a darker, browner dust
+    mud = road * np.array([0.40, 0.33, 0.38])
     pit = pit * (1 - damp[..., None]) + mud * damp[..., None]
-    pit = pit * (1 - pebbles[..., None]) + gravel * (0.8 + 0.4 * grain) * pebbles[..., None]
-    albedo = albedo * (1 - inside) + pit * inside
-    albedo = albedo * (1 - 0.35 * lip[..., None])                        # the broken edge, darker
-    albedo = np.where(water[..., None], mud * 0.55 * (0.9 + 0.2 * grain), albedo)
+    stone = road * 0.75 + lum * 0.12
+    pit = pit * (1 - pebbles[..., None]) + stone * pebbles[..., None]
+    albedo = road * (1 - inside) + pit * inside
+    albedo = albedo * (1 - 0.3 * lip[..., None])                         # the broken edge, darker
+    albedo = np.where(water[..., None], road * np.array([0.26, 0.22, 0.26]), albedo)
+    # The hollow sees less of the sky than the road: the shader can't know that, so its
+    # occlusion is painted in, darker the deeper and the nearer the wall.
+    cavity = 0.45 + 0.55 * np.sqrt(np.clip(height, 0, 1))
+    albedo = albedo * (cavity[..., None] * inside + (1 - inside))
     alpha = 1 - smoothstep(1.0, 1.16, d + 0.1 * (edge_noise - 0.5))   # (the road round it is the road's own)
     alpha = np.clip(alpha, 0, 1)
 
