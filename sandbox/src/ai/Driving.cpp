@@ -3,6 +3,7 @@
 #include "Vehicles.hpp"
 #include "ai/Npc.hpp"
 #include "ai/Perception.hpp"
+#include "ai/Roads.hpp"
 #include "ai/Squad.hpp"
 
 #include <ve/nav/Navigation.hpp>
@@ -85,6 +86,8 @@ void DriverMover::moveTo(const glm::vec3& target, Urgency urgency)
     if ((m_state == MoveState::Moving || m_state == MoveState::Arrived) && flatDistance(target, m_target) < 0.5f) return;
     m_target = target;
     m_attempts = 0;
+    m_turn = 0;
+    m_noTurn = false;
     m_bestRemaining = 1e9f;
     m_noProgress = 0.0f;
     if (!vehicle()) {
@@ -100,71 +103,52 @@ void DriverMover::stop()
     if (m_state == MoveState::Moving) release(1.0f, 0.0f); // brake; the hand brake once it's slow (update)
     m_state = MoveState::Idle;
     m_path.clear();
+    m_turn = 0;
 }
 
 std::optional<RoadPath> planRoadPath(ve::Scene& scene, const glm::vec3& from, const glm::vec3& to, float roadWidth, float roadReach)
 {
-    // The road (a TerrainSpline at least roadWidth wide) passing closest to both ends,
-    // if both are within roadReach and it covers 20 m or more of the trip: the navmesh
-    // onto it, merging at an angle, its centre line (round anything on it), then the
-    // navmesh off it to the end. Without a navmesh there: straight on and off.
-    ve::NavMeshSurface* nav = ve::NavMeshSurface::find(scene);
-    const ve::Terrain* terrain = ve::Terrain::find(scene);
-    float bestCost = 1e9f;
-    std::vector<glm::vec3> bestRoad;
-    std::string bestName;
-    scene.forEachActive<ve::TerrainSpline>([&](ve::TerrainSpline& road) {
-        const ve::Spline* sp = road.width >= roadWidth ? road.getComponent<ve::Spline>() : nullptr;
-        const auto path = sp ? const_cast<ve::Spline*>(sp)->path() : nullptr;
-        if (!path || path->length() < 20.0f) return;
-        const float length = path->length();
-        // Where a point is along the road (m) and how far off it (m, flat).
-        const auto project = [&](const glm::vec3& q, float& along, float& off) {
-            off = 1e9f;
-            glm::vec3 a = path->at(0.0f).position;
-            for (float d = 2.0f;; d = std::min(d + 2.0f, length)) {
-                const glm::vec3 b = path->at(d).position;
-                const glm::vec2 ab(b.x - a.x, b.z - a.z), aq(q.x - a.x, q.z - a.z);
-                const float t = std::clamp(glm::dot(aq, ab) / std::max(glm::dot(ab, ab), 1e-6f), 0.0f, 1.0f);
-                const float o = glm::length(aq - ab * t);
-                if (o < off) off = o, along = d - 2.0f + t * glm::length(ab);
-                a = b;
-                if (d >= length) break;
-            }
-        };
-        float s0 = 0.0f, o0 = 0.0f, s1 = 0.0f, o1 = 0.0f;
-        project(from, s0, o0);
-        project(to, s1, o1);
-        const float span = std::abs(s1 - s0);
-        if (o0 > roadReach || o1 > roadReach || span < 20.0f || o0 + o1 >= bestCost) return;
-        const float dir = s1 > s0 ? 1.0f : -1.0f;
-        const float join = s0 + dir * std::min(o0 + 4.0f, 0.3f * span), leave = s1 - dir * std::min(o1, 0.3f * span);
-        std::vector<glm::vec3> centre;
-        for (float d = join;; d += dir * 3.0f) {
-            if ((leave - d) * dir <= 0.0f) d = leave;
-            glm::vec3 q = path->at(d).position;
-            q.y = terrain ? terrain->height(q.x, q.z) : q.y;
-            const auto on = nav ? nav->nearestPoint(q, {1.0f, 4.0f, 1.0f}) : std::nullopt;
-            if (on) q.y = on->y;
-            // Something on the road (a nav raycast stops short): round it on the navmesh.
-            if (on && !centre.empty() && nav->raycast(centre.back(), q)) {
-                const std::vector<glm::vec3> round = nav->findPath(centre.back(), q).corners;
-                if (round.size() > 2) centre.insert(centre.end(), round.begin() + 1, round.end() - 1);
-            }
-            centre.push_back(q);
-            if (d == leave) break;
+    // The shortest way over the road network (Roads.hpp) from the road point nearest
+    // the start to the one nearest the end, if both are within roadReach and it covers
+    // 20 m or more: the navmesh onto it, merging at an angle, the centre lines (round
+    // anything on them), then the navmesh off it to the end. Without a navmesh there:
+    // straight on and off.
+    const RoadNetwork net = RoadNetwork::gather(scene, roadWidth);
+    const auto trip = net.route(from, to, roadReach);
+    if (!trip || trip->length < 20.0f) return std::nullopt;
+    const auto s = net.nearest(from, roadReach), e = net.nearest(to, roadReach);
+    // Join a little way on (merging at an angle) and leave a little early.
+    const float joinAfter = std::min(s->off + 4.0f, 0.3f * trip->length), leaveBefore = std::min(e->off, 0.3f * trip->length);
+    std::vector<glm::vec3> line;
+    {
+        float travelled = 0.0f;
+        for (size_t i = 0; i < trip->points.size(); ++i) {
+            if (i > 0) travelled += flatDistance(trip->points[i - 1], trip->points[i]);
+            if (travelled >= joinAfter && travelled <= trip->length - leaveBefore) line.push_back(trip->points[i]);
         }
-        bestCost = o0 + o1;
-        bestRoad = std::move(centre);
-        bestName = road.name();
-    });
-    if (bestRoad.size() < 2) return std::nullopt;
+    }
+    if (line.size() < 2) line = {trip->points.front(), trip->points.back()};
+
+    ve::NavMeshSurface* nav = ve::NavMeshSurface::find(scene, kVehicleClearance);
+    const ve::Terrain* terrain = ve::Terrain::find(scene);
+    std::vector<glm::vec3> centre;
+    for (glm::vec3 q : line) {
+        q.y = terrain ? terrain->height(q.x, q.z) : q.y;
+        const auto on = nav ? nav->nearestPoint(q, {1.0f, 4.0f, 1.0f}) : std::nullopt;
+        if (on) q.y = on->y;
+        // Something on the road (a nav raycast stops short): round it on the navmesh.
+        if (on && !centre.empty() && nav->raycast(centre.back(), q)) {
+            const std::vector<glm::vec3> round = nav->findPath(centre.back(), q).corners;
+            if (round.size() > 2) centre.insert(centre.end(), round.begin() + 1, round.end() - 1);
+        }
+        centre.push_back(q);
+    }
     RoadPath r;
-    r.road = bestName;
-    std::vector<glm::vec3> on = nav ? nav->findPath(from, bestRoad.front()).corners : std::vector<glm::vec3>{};
-    r.points = on.empty() ? std::vector<glm::vec3>{from} : std::move(on);
-    r.points.insert(r.points.end(), bestRoad.begin() + 1, bestRoad.end());
-    const std::vector<glm::vec3> off = nav ? nav->findPath(bestRoad.back(), to).corners : std::vector<glm::vec3>{};
+    r.road = trip->names;
+    std::vector<glm::vec3> onto = nav ? nav->findPath(from, centre.front()).corners : std::vector<glm::vec3>{};
+    r.points = onto.empty() ? std::vector<glm::vec3>{from} : std::move(onto);
+    r.points.insert(r.points.end(), centre.begin() + 1, centre.end());
+    const std::vector<glm::vec3> off = nav ? nav->findPath(centre.back(), to).corners : std::vector<glm::vec3>{};
     if (off.size() > 1) r.points.insert(r.points.end(), off.begin() + 1, off.end());
     else r.points.push_back(to);
     return r;
@@ -188,7 +172,8 @@ void DriverMover::plan()
     m_path.clear();
     m_road.clear();
     if (!roadPath(p, m_target))
-        if (ve::NavMeshSurface* nav = ve::NavMeshSurface::find(gameObject().scene())) m_path = nav->findPath(p, m_target).corners;
+        for (ve::NavMeshSurface* nav : {ve::NavMeshSurface::find(gameObject().scene(), kVehicleClearance), ve::NavMeshSurface::find(gameObject().scene())})
+            if (nav && m_path.size() < 2) m_path = nav->findPath(p, m_target).corners; // (the walkers' if the vehicles' has nothing near)
     if (m_path.size() < 2) m_path = {p, m_target};
     m_path.front() = p;
     if (const Npc* n = dynamic_cast<const Npc*>(&gameObject())) {
@@ -241,7 +226,8 @@ void DriverMover::update(float dt)
     for (size_t i = m_segment + 1; i + 1 < m_path.size(); ++i) remaining += glm::length(flat(m_path[i + 1]) - flat(m_path[i]));
 
     // Way off the path (pushed, or it cut a corner wide): plan again from here.
-    if (glm::length(p - closest) > 6.0f && m_sinceReplan > 2.0f) {
+    // (Not while turning round: the arc swings it off the path and back.)
+    if (glm::length(p - closest) > 6.0f && m_sinceReplan > 2.0f && m_turn == 0 && !m_behind) {
         plan();
         return;
     }
@@ -298,6 +284,24 @@ void DriverMover::update(float dt)
     float steer = std::clamp(std::atan(wheelBase * curvature) / maxSteer, -1.0f, 1.0f);
     if (lz < 0.0f) steer = lx < 0.0f ? -1.0f : 1.0f; // behind: full lock round
 
+    // Turning round where a U-turn won't fit: in three points (checked once a trip).
+    const float bearing = std::atan2(lx, lz); // (0 ahead, + right)
+    m_behind = std::abs(bearing) > glm::radians(80.0f);
+    if (m_turn == 0 && !m_noTurn && std::abs(bearing) > glm::radians(100.0f) && remaining > arriveRadius + 4.0f) {
+        m_noTurn = true;
+        const int side = lx < 0.0f ? -1 : 1;
+        if (!roomToTurn(glm::vec3(m[3]), forward, right, side, wheelBase / std::tan(maxSteer))) {
+            m_turn = 2; // (stop first)
+            m_turnNext = 1;
+            m_turnSide = side;
+            m_turnLegs = 0;
+            m_turnTime = 0.0f;
+            ++threePointTurns;
+            if (const Npc* n = dynamic_cast<const Npc*>(&gameObject())) n->log(m_turnRoad >= 0 ? "turns round in three points on the road" : "turns round in three points");
+        }
+    }
+    if (m_turn != 0 && threePointTurn(dt, speed, bearing, glm::vec3(m[3]), forward)) return;
+
     // How fast: the cruise, slower for this bend, the bends ahead and the end.
     const float cruise = m_urgency == Urgency::Run ? fastSpeed : cruiseSpeed;
     const float decel = 3.0f;
@@ -340,6 +344,94 @@ void DriverMover::update(float dt)
         m_reverse = 1.6f;
         m_reverseSteer = steer > 0.0f ? -1.0f : 1.0f;
     }
+}
+
+bool DriverMover::roomToTurn(const glm::vec3& p, const glm::vec2& forward, const glm::vec2& right, int side, float radius)
+{
+    // On a road: the room is the road and turnMargin of verge. Off it: the vehicles' navmesh.
+    m_turnRoad = -1;
+    m_turnLine.clear();
+    const RoadNetwork net = RoadNetwork::gather(gameObject().scene(), roadWidth);
+    if (const auto at = net.nearest(p, 50.0f)) {
+        const RoadNetwork::Road& road = net.roads()[size_t(at->road)];
+        if (at->off <= 0.5f * road.width + 0.5f) {
+            m_turnRoad = at->road;
+            m_turnLine = road.line;
+            m_turnHalfWidth = 0.5f * road.width;
+        }
+    }
+    // The U-turn's half circle (the car's middle), on full lock towards `side`.
+    const glm::vec2 centre = flat(p) + right * (float(side) * radius);
+    for (int i = 1; i <= 8; ++i) {
+        const float a = 3.14159265f * float(i) / 8.0f;
+        const glm::vec2 q = centre + radius * (-right * (float(side) * std::cos(a)) + forward * std::sin(a));
+        if (outOfRoom(glm::vec3(q.x, p.y, q.y))) return false;
+    }
+    return true;
+}
+
+bool DriverMover::outOfRoom(const glm::vec3& q) const
+{
+    if (m_turnRoad >= 0) {
+        float off = 1e9f;
+        for (size_t i = 0; i + 1 < m_turnLine.size(); ++i) {
+            const glm::vec2 a = flat(m_turnLine[i]), ab = flat(m_turnLine[i + 1]) - a;
+            const float t = std::clamp(glm::dot(flat(q) - a, ab) / std::max(glm::dot(ab, ab), 1e-6f), 0.0f, 1.0f);
+            off = std::min(off, glm::length(flat(q) - (a + ab * t)));
+        }
+        return off > m_turnHalfWidth + turnMargin;
+    }
+    const ve::NavMeshSurface* nav = ve::NavMeshSurface::find(const_cast<ve::GameObject&>(gameObject()).scene(), kVehicleClearance);
+    return nav && !nav->nearestPoint(q, {0.5f, 4.0f, 0.5f});
+}
+
+bool DriverMover::threePointTurn(float dt, float speed, float bearing, const glm::vec3& p, const glm::vec2& forward)
+{
+    ve::Vehicle* v = vehicle();
+    const float side = float(m_turnSide);
+    const float reach = 0.5f * std::abs(v->rearAxle - v->frontAxle) + 0.8f; // m from the middle to a bumper
+    const glm::vec3 front = p + glm::vec3(forward.x, 0.0f, forward.y) * reach, rear = p - glm::vec3(forward.x, 0.0f, forward.y) * reach;
+    const auto stopThen = [&](int leg) {
+        m_turn = 2;
+        m_turnNext = leg;
+        m_turnTime = 0.0f;
+        if (++m_turnLegs > 7) m_turnNext = 0; // (give up: one wide arc)
+    };
+    m_turnTime += dt;
+    v->handBrake = 0.0f;
+    switch (m_turn) {
+    case 1: // forward on full lock, towards where it's going
+        v->steering = side;
+        v->brake = 0.0f;
+        v->throttle = std::abs(speed) < 2.0f ? 0.4f : 0.0f;
+        if (std::abs(bearing) < glm::radians(50.0f)) {
+            m_turn = 0;
+            return false;
+        }
+        if (outOfRoom(front) || m_turnTime > 5.0f) stopThen(3);
+        break;
+    case 3: // back on the other lock: the nose keeps swinging round
+        v->steering = -side;
+        v->brake = 0.0f;
+        v->throttle = std::abs(speed) < 2.0f ? -0.45f : 0.0f;
+        if (std::abs(bearing) < glm::radians(60.0f)) stopThen(0);
+        else if (outOfRoom(rear) || m_turnTime > 5.0f) stopThen(1);
+        break;
+    default: // stopping; the wheels turn for the next leg meanwhile
+        v->throttle = 0.0f;
+        v->brake = 1.0f;
+        v->steering = m_turnNext == 3 ? -side : m_turnNext == 1 ? side : 0.0f;
+        if (std::abs(speed) < 0.3f && m_turnTime > 0.3f) {
+            m_turn = m_turnNext;
+            m_turnTime = 0.0f;
+            if (m_turn == 0) {
+                m_sinceReplan = 0.0f;
+                return false;
+            }
+        }
+        break;
+    }
+    return true;
 }
 
 // --- Traveller ------------------------------------------------------------------------------

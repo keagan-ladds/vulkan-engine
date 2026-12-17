@@ -1226,7 +1226,11 @@ Backed by **Recast & Detour** (linked `PRIVATE`, only included by
   is up the surface registers a "Finding paths" load task that drives the
   build. `FoliageSystem` state listeners rebuild the tiles around a chopped
   tree; `rebuild(area)` is there for other changes. Queries: `findPath`
-  (corners), `nearestPoint`, `randomPointNear`, `raycast`.
+  (corners), `nearestPoint`, `randomPointNear`, `raycast`. A scene may have
+  more than one, for agents of different sizes (a vehicles' surface with a
+  1.2 m `agentRadius` beside the walkers'): `find(scene)` gives the one with
+  the smallest agent radius, `find(scene, r)` the narrowest at least `r`
+  wide (else the widest). Agents join `find(scene)`'s.
 - **`NavAgent`** (component): joins the surface's `dtCrowd` once there is
   navmesh under it, then walks to `setDestination` targets with path
   following, steering and avoidance of other agents; writes its Transform in

@@ -1838,6 +1838,53 @@
       ]
     },
     {
+      "id": "f3bb3a440e00ecad",
+      "type": "GameObject",
+      "name": "Vehicle navigation",
+      "active": true,
+      "position": [
+        20.0,
+        0.0,
+        10.0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "components": [
+        {
+          "type": "NavMeshSurface",
+          "enabled": true,
+          "fields": {
+            "size": [
+              192.0,
+              400.0,
+              192.0
+            ],
+            "agentRadius": 1.2,
+            "agentHeight": 2.0,
+            "agentMaxClimb": 0.3,
+            "maxSlopeDegrees": 25.0,
+            "cellSize": 0.4,
+            "tileSize": 32.0,
+            "maxWaterDepth": 0.3,
+            "includeTerrain": true,
+            "includeStaticBodies": true,
+            "includeFoliage": true,
+            "streamRadius": 0.0,
+            "showDebug": false
+          }
+        }
+      ]
+    },
+    {
       "active": true,
       "children": [
         {

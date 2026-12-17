@@ -5,6 +5,7 @@
 #include "ai/Driving.hpp"
 #include "ai/Npc.hpp"
 #include "ai/Perception.hpp"
+#include "ai/Site.hpp"
 #include "ai/Squad.hpp"
 
 #include <ve/nav/Navigation.hpp>
@@ -79,7 +80,12 @@ bool PatrolGoal::update(Npc& npc, float dt)
     }
     m_index = std::min(m_index, r.points.size() - 1);
     if (m_wait > 0.0f) {
-        npc.lookAround(dt);
+        const WaypointAction act = r.action(m_index);
+        if (act.kind == WaypointAction::Kind::Look) {
+            const float h = glm::radians(act.heading);
+            npc.face(npc.transform().position() + glm::vec3(std::sin(h), 0.0f, -std::cos(h)) * 10.0f, dt);
+        } else
+            npc.lookAround(dt);
         if ((m_wait -= dt) > 0.0f) return true;
         // On to the next waypoint: round the loop, or back and forth.
         if (r.points.size() > 1) {
@@ -100,7 +106,25 @@ bool PatrolGoal::update(Npc& npc, float dt)
             npc.log("can't reach waypoint " + std::to_string(m_index));
         }
         m.stop();
-        m_wait = std::max(r.pause, 0.01f);
+        m_wait = std::max(r.pauseAt(m_index), 0.01f);
+        // Its action there.
+        switch (r.action(m_index).kind) {
+        case WaypointAction::Kind::None: break;
+        case WaypointAction::Kind::Wait:
+            ++actions;
+            npc.log("waits " + std::to_string(int(m_wait)) + " s");
+            break;
+        case WaypointAction::Kind::Look:
+            ++actions;
+            npc.log("looks " + std::to_string(int(r.action(m_index).heading)) + " degrees");
+            break;
+        case WaypointAction::Kind::Dismount:
+            if (npc.mounted() && npc.exitVehicle()) {
+                ++actions;
+                npc.log("dismounts: everyone out");
+            }
+            break;
+        }
     }
     return true;
 }
@@ -124,7 +148,12 @@ float OrderGoal::score(Npc& npc)
     return s && s->currentOrder() != Squad::Order::None && s->leader() == &npc ? 0.55f : 0.0f;
 }
 
-bool OrderGoal::update(Npc& npc, float)
+void OrderGoal::enter(Npc&)
+{
+    m_holding = 0.0f;
+}
+
+bool OrderGoal::update(Npc& npc, float dt)
 {
     Squad* s = npc.squadObject();
     if (!s || s->currentOrder() == Squad::Order::None || s->leader() != &npc) return false;
@@ -132,6 +161,15 @@ bool OrderGoal::update(Npc& npc, float)
     Mover& m = npc.mover();
     m.moveTo(target, Urgency::Run);
     if (flatDistance(target, npc.transform().position()) < arriveRadius || m.state() == MoveState::Arrived || m.state() == MoveState::Failed) {
+        // An assault on a site nobody defends now: hold it until it's ours (Site::captureTime).
+        if (s->currentOrder() == Squad::Order::Assault && m_holding < holdForCapture)
+            if (Site* site = Site::at(npc.scene(), target); site && site->faction != s->faction() && !site->defended()) {
+                if (m_holding == 0.0f) npc.log("holds " + site->name() + ": nobody defends it");
+                m_holding += dt;
+                if (m.state() != MoveState::Idle) m.stop();
+                npc.lookAround(dt);
+                return true;
+            }
         // There: look round the place (a noise to investigate).
         Stimulus here;
         here.position = target;
@@ -150,6 +188,11 @@ bool FollowGoal::update(Npc& npc, float dt)
     Squad* s = npc.squadObject();
     Npc* lead = s ? s->leader() : nullptr;
     if (!lead || lead == &npc) return false;
+    // The leader got out (a dismount) and isn't heading back to the wheel: everyone out.
+    if (npc.mounted() && !lead->mounted() && lead->traveller().leg() != Traveller::Leg::ToVehicle) {
+        npc.exitVehicle();
+        return true;
+    }
     // The leader at a wheel: ride along (get in while it stands; if it drove off, follow on foot).
     if (ve::GameObject* car = lead->vehicleObject()) {
         if (npc.vehicleObject() == car || npc.mounted()) {

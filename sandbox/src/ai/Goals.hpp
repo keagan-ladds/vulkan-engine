@@ -38,6 +38,7 @@ public:
     void exit(Npc& npc) override;
     bool update(Npc& npc, float dt) override;
     int reached = 0; ///< waypoints reached so far (tests)
+    int actions = 0; ///< waypoint actions carried out (Route::actions; tests)
     /// The waypoint it is walking to (an index into the route's points).
     int next() const { return int(m_index); }
     /// Which way it goes along a back-and-forth route: +1 (on) or -1 (back).
@@ -67,14 +68,21 @@ public:
 
 /// The squad leader carries out the squad's order (Squad::order): runs to the
 /// place (a vehicle if far) and, there, investigates (a disturbance at the spot);
-/// then the order is done. Beats Patrol, Follow, Watch and Investigate.
+/// then the order is done. An assault on a site nobody defends any more holds it
+/// first, until it changes hands (or holdForCapture). Beats Patrol, Follow, Watch
+/// and Investigate.
 class OrderGoal : public Goal {
 public:
-    float arriveRadius = 6.0f; ///< m from the order's place that counts as there
+    float arriveRadius = 6.0f;    ///< m from the order's place that counts as there
+    float holdForCapture = 30.0f; ///< s an assault holds a site nobody defends, for it to change hands (Site::captureTime), before it gives up
     const char* name() const override { return "Order"; }
     float score(Npc& npc) override;
+    void enter(Npc& npc) override;
     bool update(Npc& npc, float dt) override;
     int done = 0; ///< orders carried out (tests)
+
+private:
+    float m_holding = 0.0f; // s it has held an undefended site it came to take
 };
 
 /// Keeps an eye on a wary (not hostile) stranger in view within `range`.

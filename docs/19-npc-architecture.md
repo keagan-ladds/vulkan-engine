@@ -207,13 +207,33 @@ struct Mover {
   when it has stopped and the driver has gone, or there's a fight.
 - **Contact.** Nobody gets in with a threat in sight. A driver who meets one
   stops, and everyone gets out and fights on foot; nobody fires from a seat.
-- **Roads.** A driver keeps to a road (a `TerrainSpline` at least
-  `roadWidth`, 3 m, wide; narrower ones are footpaths) that passes within
-  `roadReach` (25 m) of both where it starts and where it is going, when the
-  road covers 20 m or more of the trip. It leaves the navmesh onto it,
-  merging at an angle, follows its centre line, and takes the navmesh off it
-  at the end, going round anything on the road on the navmesh. With no road
-  that fits, it drives the navmesh path across country.
+- **Roads.** The roads are a network (`RoadNetwork`, ai/Roads.hpp): every
+  `TerrainSpline` at least `roadWidth` (2.5 m) wide, tracks included
+  (narrower ones are footpaths), joined where two meet (an end of one beside
+  another, a T, or two crossing, an X). A driver keeps to the network when a
+  road passes within `roadReach` (25 m) of where it starts and one within
+  25 m of where it is going, they are connected, and the road part is 20 m
+  or more: it leaves the navmesh onto the nearest road, merging at an angle,
+  takes the shortest way along the centre lines (Dijkstra over the ends and
+  junctions; several roads if need be), and takes the navmesh off it at the
+  end, going round anything on a road on the navmesh. Otherwise it drives the
+  navmesh path across country.
+- **The vehicles' navmesh.** A scene can have a second `NavMeshSurface`
+  with a 1.2 m agent radius ("Vehicle navigation" in the savanna and the
+  outpost: half a jeep's width and a little more, 0.4 m cells), so drivers'
+  paths keep clear of walls and don't squeeze through gaps people use.
+  Drivers and riding off-screen tokens use it
+  (`NavMeshSurface::find(scene, kVehicleClearance)`), the walkers' one where
+  it has nothing near the destination.
+- **Turning round.** When where it's going is behind it (more than 100
+  degrees off the nose), the driver checks once a trip for room for a U-turn:
+  the half circle its middle sweeps on full lock must stay on the road it is
+  on and `turnMargin` (1 m) of verge, or, off a road, on the vehicles'
+  navmesh. With room, it turns in one arc (and doesn't replan while it
+  swings off the path). Without, it turns in three points: stops, forward on
+  full lock until the front reaches the edge, back on the other lock until
+  the rear does, and forward again (more points if need be, up to 7 legs;
+  `threePointTurns` counts them).
 - **A long walk takes a vehicle when it can.** A trip set out on foot for
   want of a vehicle, or during a fight, is looked at again every 2 s.
 - **Driving** (`DriverMover`): the path, followed by pure pursuit. It
@@ -224,10 +244,6 @@ struct Mover {
 - **NPC capsules** are kinematic, on a collision layer of their own ("NPCs")
   that doesn't collide with the Default layer, so walking into a parked jeep
   doesn't shove it. Rays (shots, sight) still hit them.
-
-Not built yet: a road graph from the road splines, and a navmesh baked for a
-car-sized agent. Paths are the walkers' navmesh, so in tight places the
-pursuit can cut a corner and back up.
 
 ## 5. Squads (built: step 3)
 
@@ -324,9 +340,22 @@ waypoints near it). An interrupted patrol resumes at the nearest waypoint.
 
 Built: routes (`Route`, step 3; vehicle routes, step 4) with a mode, loop or
 back and forth, and a pause at each waypoint; drivers keep to roads between
-them. Not built yet: waypoint actions, and turning round in three points (a
-driver at the end of a road route turns in one wide arc, onto the verge, then
-rejoins the road).
+them; a driver at the end of a road route turns round in three points
+(section 4, "Turning round").
+
+**Waypoint actions** (`Route::actions`) say what the patrol does at a
+waypoint instead of looking round for the route's `pause`: entries
+`"<waypoint>: <action>"`, `;` between, waypoints counted from 0:
+
+| Action | What the patrol does |
+|---|---|
+| `wait <s>` | stays `<s>` seconds, looking round |
+| `look <deg> [<s>]` | faces a compass heading (0 north = -Z, 90 east = +X) |
+| `dismount [<s>]` | (vehicle routes) everyone gets out and looks round, then gets back in and drives on |
+
+For example `"1: look 90 10; 3: dismount 20; 4: wait 30"`. An off-screen
+token waits the action's time too. Malformed entries are skipped with a
+warning.
 
 **Sites** (`Site`, step 5) are outposts and camps: a GameObject with a
 `Faction`, a `radius`, and its garrison, the squads named in `squads`.
@@ -358,7 +387,20 @@ rejoins the road).
   Alert. (`assaults` and `bypasses` count both.)
 
 A patrol also calls reinforcements to its own position when outnumbered
-(section 5, "Calling for help"). Not built yet: sites being taken over.
+(section 5, "Calling for help").
+
+- **Changing hands.** With none of its garrison alive on its ground (within
+  1.5 × `radius`: dead, run off, or sent away as reserves), a site goes to an armed squad hostile to it (or any armed squad, if it has no
+  faction) that holds its ground within `radius` for `captureTime` (5 s),
+  awake or as a token: its `faction` becomes the squad's, its `squads` that
+  squad, and it goes Alert (`captures`, `takenBy()`). A squad sent to
+  assault it that finds nobody defending it stays to hold it until it
+  changes hands (`OrderGoal::holdForCapture`, 30 s at most) rather than
+  calling the order done; a fight on the way (one running off, say) still
+  comes first. The squad drops its
+  route and order and stands at the site from then on (`Squad::takePost`).
+  Unarmed squads (villagers) never take one. Its old side's patrols size it
+  up like any hostile site, so they may come back for it.
 
 ## 7. Off-screen simulation (built: step 6 and after)
 
@@ -466,7 +508,8 @@ Each step is playable and tested (`SAVANNA_AUTOTEST=ai`):
 | `sandbox/src/ai/Site.hpp/.cpp` | `Site`: an outpost or camp, its garrison, the alarm, sending reserves, reports; the "AI sites" debug channel |
 | `sandbox/src/ai/Director.hpp/.cpp` | `Director`: which squads sleep off-screen, moving their tokens, settling their fights, waking them |
 | `sandbox/src/ai/Trace.hpp/.cpp` | `AiTrace`: records the NPCs for `tools/ai_replay.py` (`SAVANNA_AI_TRACE`) |
-| `sandbox/src/ai/Route.hpp` | `Route`: next to a Spline, makes it a patrol route (foot or vehicle, loop or back and forth, the pause at each waypoint) |
+| `sandbox/src/ai/Route.hpp` | `Route`: next to a Spline, makes it a patrol route (foot or vehicle, loop or back and forth, the pause at each waypoint, waypoint actions) |
+| `sandbox/src/ai/Roads.hpp/.cpp` | `RoadNetwork`: the TerrainSpline roads, joined where they meet; the shortest trip over them |
 | `sandbox/src/AutoTestAi.cpp` | the `ai` autotest steps |
 | `sandbox/assets/ai/archetypes.json` | `militia_rifleman`, `gang_raider` |
 | `sandbox/assets/ai/factions.json` | the factions: `player`, `ridge_volunteers` (the outpost's militia), `salt_road_gang` (raiders, hostile to everyone), `villagers` (non-combatants) |
@@ -630,3 +673,19 @@ checks that:
   shot 25 m off runs from that;
 - a militiaman on his own at 20 % health runs from a raider rather than
   fight.
+
+Step 99 (roads, turning round, sites, waypoint actions) checks that:
+- roads that meet at a T and cross at an X are joined (and one on its own
+  isn't), and a trip takes the shortest way over them, on the centre lines,
+  through two or three roads; the savanna's dirt road and two-track are
+  roads, its footpath isn't;
+- a jeep patrol on the 5 m dirt road turns round at the end of its leg in
+  three points, its middle never more than 4.6 m off the centre line, and
+  in the open turns in one arc;
+- two raiders ordered to take a post kill its one guard and, holding the
+  ground, take it: it becomes the gang's, they are its garrison, and they
+  stay there;
+- a walker's route faces it east at one waypoint (`look 90`) and keeps it 5
+  s at the next (`wait 5`); a malformed entry is skipped;
+- a jeep patrol with a rifleman gets out at its checkpoint (`dismount 6`),
+  looks round, gets back in and drives on.

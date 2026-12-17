@@ -162,12 +162,25 @@ def navigation():
         streamRadius=NAV_STREAM, showDebug=False)])
 
 
-def route(name, points, loop=True, pause=3.0, mode=0):
-    """A patrol route: a Spline through the waypoints (layout x, y) and a Route."""
+def vehicle_navigation():
+    """A second NavMeshSurface for drivers: 1.2 m clearance, so a path fits the jeep (NavMeshSurface::find(scene, 1.2))."""
+    c = HSC.to_world((SITE_CENTRE[0], SITE_CENTRE[1], 0.0))
+    return HSC.game_object("Vehicle navigation", (c[0], 0.0, c[2]), components=[HSC.comp(
+        "NavMeshSurface", size=list(NAV_SIZE), agentRadius=1.2, agentHeight=2.0, agentMaxClimb=0.3, maxSlopeDegrees=25.0,
+        cellSize=0.4, tileSize=32.0, maxWaterDepth=0.3, includeTerrain=True, includeStaticBodies=True, includeFoliage=True,
+        streamRadius=NAV_STREAM, showDebug=False)])
+
+
+def route(name, points, loop=True, pause=3.0, mode=0, actions=""):
+    """A patrol route: a Spline through the waypoints (layout x, y) and a Route. `actions`: waypoint
+    actions (sandbox/src/ai/Route.hpp), e.g. "0: dismount 10"."""
     world = [HSC.to_world((x, y, M.ground_z(x, y))) for x, y in points]
+    fields = dict(mode=mode, loop=loop, pause=pause)
+    if actions:
+        fields["actions"] = actions
     return HSC.game_object(name, components=[
         HSC.comp("Spline", closed=loop, points=[[round(w[0], 2), round(w[1], 2), round(w[2], 2), 1] for w in world]),
-        HSC.comp("Route", mode=mode, loop=loop, pause=pause)])
+        HSC.comp("Route", **fields)])
 
 
 def npc(name, archetype, at, route_name="", squad="", seed=1):
@@ -201,12 +214,13 @@ def garrison():
     line, Dube leading), the road patrol (two in the jeep, up and down the road) and the gate guard
     (two at the boom gate, the reserve)."""
     first = PERIMETER_PATROL[0]
-    return [navigation(), route("Perimeter patrol", PERIMETER_PATROL, loop=True, pause=4.0),
+    return [navigation(), vehicle_navigation(), route("Perimeter patrol", PERIMETER_PATROL, loop=True, pause=4.0),
             squad("Perimeter section", "Perimeter patrol"),
             npc("Rifleman Dube", "militia_rifleman", first, squad="Perimeter section", seed=7),
             npc("Rifleman Khumalo", "militia_rifleman", (first[0] - 2.0, first[1] + 1.0), squad="Perimeter section", seed=8),
-            # The road patrol: two take the jeep out of the gate and drive the road back and forth.
-            route("Road patrol", ROAD_PATROL, loop=False, pause=6.0, mode=1),
+            # The road patrol: two take the jeep out of the gate and drive the road back and forth,
+            # getting out at the west end to look round (a checkpoint).
+            route("Road patrol", ROAD_PATROL, loop=False, pause=6.0, mode=1, actions="0: dismount 10"),
             squad("Road patrol section", "Road patrol", vehicle="Jeep"),
             npc("Corporal Mokoena", "militia_rifleman", (M.JEEP.centre[0] + 2.5, M.JEEP.centre[1] - 2.0), squad="Road patrol section", seed=11),
             npc("Rifleman Sithole", "militia_rifleman", (M.JEEP.centre[0] + 4.0, M.JEEP.centre[1] - 1.0), squad="Road patrol section", seed=12),

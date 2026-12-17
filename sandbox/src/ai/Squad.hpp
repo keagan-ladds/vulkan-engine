@@ -147,6 +147,11 @@ public:
     int factionIndex() const;
     /// Members alive, loaded or not (unloaded(): its records).
     int count();
+    /// Whether any member alive carries a weapon (by its archetype while unloaded).
+    bool armed();
+    /// Becomes the garrison of a site it took (Site): drops its route and any order, and
+    /// makes `at` its home and post, where it stands from now on.
+    void takePost(const glm::vec3& at);
     /// The id of its leader, loaded or not (0 if none).
     uint64_t leaderId();
     /// Its route's waypoints (none without a route).

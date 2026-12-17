@@ -25,6 +25,7 @@
 #include "ai/Goals.hpp"
 #include "ai/Npc.hpp"
 #include "ai/Perception.hpp"
+#include "ai/Roads.hpp"
 #include "ai/Route.hpp"
 #include "ai/Site.hpp"
 #include "ai/Trace.hpp"
@@ -1843,6 +1844,335 @@ void AutoTest::tacticsStep()
             check("a militiaman on his own and badly hurt runs from the enemy rather than fight", true, fmt("%.0f m further off", double(away)));
             next(98);
         } else if (m_t > 20.0f) fail("the wounded militiaman runs (" + goalOf(w) + fmt(", %.0f m further off)", double(away)));
+        break;
+    }
+    case 98:
+        for (uint64_t id : m_aiObjects)
+            if (ve::GameObject* g = scene().findById(id)) {
+                if (auto* n = dynamic_cast<Npc*>(g); n && n->mounted()) n->exitVehicle();
+                g->destroy();
+            }
+        m_aiObjects.clear();
+        if (player) player->setPose(m_aiPlayerWas, 0.0f, 0.0f);
+        FactionTable::get().resetAdjustments();
+        m_aiPhase = 0;
+        m_aiMark = 0.0f;
+        m_t = 0.0f;
+        m_stepFrame = m_frames;
+        m_step = 99;
+        break;
+    default:
+        break;
+    }
+}
+
+void AutoTest::roadsStep()
+{
+    const auto check = [](const std::string& name, bool ok, const std::string& detail = {}) { AutoTest::check("roads: " + name, ok, detail); };
+    Player* player = localPlayer(scene());
+    ve::NavMeshSurface* nav = ve::NavMeshSurface::find(scene());
+    const auto onNav = [&](glm::vec3 p) { return nav ? nav->nearestPoint(p, {4.0f, 8.0f, 4.0f}).value_or(p) : p; };
+    const auto object = [&](size_t i) { return i < m_aiObjects.size() ? scene().findById(m_aiObjects[i]) : nullptr; };
+    const auto npc = [&](size_t i) { return dynamic_cast<Npc*>(object(i)); };
+    const auto fail = [&](const std::string& what) {
+        check(what, false, "timed out (" + std::to_string(int(m_t)) + " s)");
+        m_aiPhase = 98;
+    };
+    const auto next = [&](int phase) {
+        m_aiPhase = phase;
+        m_t = 0.0f;
+    };
+    const auto flatTo = [](const glm::vec3& a, const glm::vec3& b) { return glm::length(glm::vec2(a.x - b.x, a.z - b.z)); };
+    ve::GameObject* road = scene().find("Dirt road");
+    const auto path = road && road->getComponent<ve::Spline>() ? road->getComponent<ve::Spline>()->path() : nullptr;
+    const auto along = [&](float d) { return path->at(d).position; };
+    const auto offRoad = [&](const glm::vec3& p) { // flat metres from the dirt road's centre line
+        float best = 1e9f;
+        for (float s = 0.0f; s < path->length(); s += 0.5f)
+            best = std::min(best, glm::length(glm::vec2(p.x - along(s).x, p.z - along(s).z)));
+        return best;
+    };
+    // A jeep at `at` facing `dir` and a squad of one with it and a vehicle route there and back:
+    // first `ahead` (a little way on), then `behind` (back the way it faces from). Returns false
+    // if the prefab won't load.
+    const auto jeepPatrol = [&](const std::string& name, const glm::vec3& at, const glm::vec3& dir, const glm::vec3& ahead, const glm::vec3& behind) {
+        ve::GameObject* j = ve::prefab::instantiate(scene(), "prefabs/militia/jeep.prefab", groundAt({at.x, at.z}) + glm::vec3(0.0f, 0.3f, 0.0f),
+                                                    glm::angleAxis(std::atan2(-dir.x, -dir.z), glm::vec3(0, 1, 0)));
+        if (!j) return false;
+        j->setName(name + " jeep");
+        m_aiObjects.push_back(j->id());
+        ve::GameObject& route = scene().spawn(name + " route");
+        route.addComponent<ve::Spline>().setPoints({{ahead}, {behind}});
+        Route& r = route.addComponent<Route>();
+        r.mode = Route::Mode::Vehicle;
+        r.loop = false;
+        r.pause = 1.0f;
+        m_aiObjects.push_back(route.id());
+        Squad& sq = scene().spawn<Squad>();
+        sq.setName(name);
+        sq.route = name + " route";
+        sq.vehicle = name + " jeep";
+        m_aiObjects.push_back(sq.id());
+        Npc& d = scene().spawn<Npc>();
+        d.setName(name + " driver");
+        d.archetype = "militia_rifleman";
+        d.squad = name;
+        d.seed = 61;
+        d.transform().setPosition(onNav(at + glm::vec3(dir.z, 0.0f, -dir.x) * 3.0f));
+        d.perception().enabled = false; // (nothing to look into: just the driving)
+        m_aiObjects.push_back(d.id());
+        m_aiRoadTo = behind;
+        m_aiMark = 0.0f;
+        return true;
+    };
+    // The patrol's driver has turned round and come back to the waypoint behind (or given up).
+    const auto backAgain = [&](Npc* d) {
+        ve::GameObject* j = object(0);
+        return d && j && d->driving() && glm::length(glm::vec2(j->transform().position().x - m_aiRoadTo.x, j->transform().position().z - m_aiRoadTo.z)) < 8.0f;
+    };
+    const auto ground = [&](glm::vec2 offset) { return onNav(groundAt(layout::kCamp + offset)); };
+    const auto squadAt = [&](size_t i) { return dynamic_cast<Squad*>(object(i)); };
+    const auto spawnSquad = [&](const std::string& name, const std::string& archetype, int count, glm::vec2 at) -> Squad& {
+        Squad& sq = scene().spawn<Squad>();
+        sq.setName(name);
+        m_aiObjects.push_back(sq.id());
+        for (int i = 0; i < count; ++i) {
+            Npc& n = scene().spawn<Npc>();
+            n.setName(name + " " + std::to_string(i));
+            n.archetype = archetype;
+            n.squad = name;
+            n.seed = 150 + int(m_aiObjects.size());
+            n.transform().setPosition(ground(at + glm::vec2(2.5f * float(i), 1.5f * float(i % 2))));
+            m_aiObjects.push_back(n.id());
+        }
+        return sq;
+    };
+    const auto clearObjects = [&] {
+        for (uint64_t id : m_aiObjects)
+            if (ve::GameObject* g = scene().findById(id)) {
+                if (auto* n = dynamic_cast<Npc*>(g); n && n->mounted()) n->exitVehicle();
+                g->destroy();
+            }
+        m_aiObjects.clear();
+    };
+    // m_aiObjects: 0 the jeep, 1 the route, 2 the squad, 3 the driver (phases 1, then 2); then
+    // 0 the site, 1 its garrison, 2 its guard, 3 the raiders, 4-5 them (phases 3-4); then 0 a foot
+    // route, 1 its squad, 2 the walker (phase 5-6); then the jeep patrol again and 4 a rifleman (7-8).
+
+    switch (m_aiPhase) {
+    case 0: { // the road network: roads that meet, the shortest way over them
+        RoadNetwork net;
+        net.add("A", {{0, 0, 0}, {100, 0, 0}}, 4.0f);          // west to east
+        net.add("B", {{50, 0, 2}, {50, 0, 80}}, 4.0f);         // north from A's middle (a T)
+        net.add("E", {{20, 0, -30}, {20, 0, 30}}, 4.0f);       // across A (an X)
+        net.add("Far", {{200, 0, 200}, {260, 0, 200}}, 4.0f);  // on its own
+        net.link();
+        const auto t = net.route({5, 0, 3}, {52, 0, 75}, 25.0f);
+        float worst = 0.0f; // how far its points stray from the centre lines
+        if (t)
+            for (const glm::vec3& p : t->points) worst = std::max(worst, net.nearest(p, 100.0f)->off);
+        check("roads meet at a T and at an X (and not where they don't)", net.junctions().size() == 2,
+              std::to_string(net.junctions().size()) + " junction(s)");
+        check("a trip goes along one road and turns up the next, on the centre lines",
+              t && t->names == "A > B" && std::abs(t->length - 118.0f) < 4.0f && worst < 0.2f,
+              t ? t->names + fmt(", %.0f m, points within %.2f m of a centre line", double(t->length), double(worst)) : std::string("none"));
+        const auto x = net.route({18, 0, 28}, {50, 0, 78}, 25.0f);
+        check("across the X: down one road, along the second, up the third", x && x->names == "E > A > B",
+              x ? x->names + fmt(", %.0f m", double(x->length)) : std::string("none"));
+        check("no trip to a road that joins none", !net.route({5, 0, 3}, {230, 0, 203}, 25.0f).has_value());
+        const RoadNetwork here = RoadNetwork::gather(scene(), kRoadWidth);
+        std::string names;
+        for (const auto& r : here.roads()) names += (names.empty() ? "" : ", ") + r.name;
+        check("the savanna's roads and tracks (2.5 m wide or more; not footpaths)", here.roads().size() >= 2 && names.find("Footpath") == std::string::npos,
+              names + "; " + std::to_string(here.junctions().size()) + " junction(s)");
+        if (!path || path->length() < 120.0f || !player || !nav) {
+            check("a dirt road, a player and a navmesh", false);
+            m_aiPhase = 98;
+            break;
+        }
+        m_aiObjects.clear();
+        m_aiPlayerWas = player->transform().position();
+        // On the dirt road, facing along it; its route: 8 m on, then 46 m back.
+        const glm::vec3 a = along(70.0f), b = along(72.0f);
+        const glm::vec3 dir = glm::normalize(glm::vec3(b.x - a.x, 0.0f, b.z - a.z));
+        if (!jeepPatrol("AI turning", a, dir, onNav(along(78.0f)), onNav(along(32.0f)))) {
+            check("the jeep prefab", false);
+            m_aiPhase = 98;
+            break;
+        }
+        next(1);
+        break;
+    }
+    case 1: { // at the end of its leg the patrol turns round in three points without leaving the road (5 m wide)
+        Npc* d = npc(3);
+        if (object(0)) m_aiMark = std::max(m_aiMark, offRoad(object(0)->transform().position()));
+        if (!backAgain(d) && m_t < 90.0f) break;
+        const int turns = d ? d->driver().threePointTurns : 0;
+        check("a road patrol turns round on a 5 m road in three points, its wheels on the verge at most",
+              backAgain(d) && turns >= 1 && m_aiMark < 4.6f,
+              std::to_string(turns) + " three-point turn(s), " + fmt("at most %.1f m off the centre line, ", double(m_aiMark)) +
+                  (backAgain(d) ? "back" : "NOT back") + fmt(" after %.0f s", double(m_t)));
+        if (d && d->mounted()) d->exitVehicle();
+        for (uint64_t id : m_aiObjects)
+            if (ve::GameObject* g = scene().findById(id)) g->destroy();
+        m_aiObjects.clear();
+        // Off the road, in the open: room for a U-turn. The spot 25-45 m off it with the most vehicle navmesh round it.
+        ve::NavMeshSurface* car = ve::NavMeshSurface::find(scene(), kVehicleClearance);
+        const glm::vec3 a = along(60.0f);
+        glm::vec3 open = a, dir(0.0f, 0.0f, -1.0f);
+        int best = -1;
+        for (int i = 0; i < 24; ++i) {
+            const float ang = float(i) * 0.2617994f, dist = 25.0f + float(i % 3) * 10.0f;
+            const glm::vec3 c = onNav(a + glm::vec3(std::cos(ang), 0.0f, std::sin(ang)) * dist);
+            if (offRoad(c) < 18.0f) continue;
+            int room = 0;
+            for (int k = 0; k < 16; ++k)
+                room += car->nearestPoint(c + glm::vec3(std::cos(float(k) * 0.3927f), 0.0f, std::sin(float(k) * 0.3927f)) * 9.0f, {0.5f, 4.0f, 0.5f}) ? 1 : 0;
+            if (room > best) best = room, open = c, dir = glm::normalize(glm::vec3(-std::sin(ang), 0.0f, std::cos(ang)));
+        }
+        if (!jeepPatrol("AI open", open, dir, onNav(open + dir * 8.0f), onNav(open - dir * 30.0f))) {
+            fail("the jeep prefab");
+            break;
+        }
+        next(2);
+        break;
+    }
+    case 2: { // in the open it turns round in one arc
+        Npc* d = npc(3);
+        if (!backAgain(d) && m_t < 60.0f) break;
+        const int turns = d ? d->driver().threePointTurns : -1;
+        check("in the open a patrol turns round in one arc (room for it on the vehicles' navmesh)", backAgain(d) && turns == 0,
+              std::to_string(turns) + " three-point turn(s), " + (backAgain(d) ? "back" : "NOT back") + fmt(" after %.0f s", double(m_t)));
+        clearObjects();
+        // A militia post held by one guard (it can't fire back), and two raiders ordered to take it.
+        player->setPose(groundAt(layout::kCamp + glm::vec2(-90.0f, 90.0f)), 0.0f, 0.0f); // (out of everyone's sight)
+        Site& st = scene().spawn<Site>();
+        st.setName("AI small post");
+        st.faction = "ridge_volunteers";
+        st.squads = "AI post guard";
+        st.radius = 15.0f;
+        st.captureTime = 3.0f;
+        st.helpRange = 0.0f;
+        st.transform().setPosition(ground(glm::vec2(-40.0f, -40.0f)));
+        m_aiObjects.push_back(st.id());
+        spawnSquad("AI post guard", "militia_rifleman", 1, glm::vec2(-40.0f, -42.0f));
+        spawnSquad("AI takers", "gang_raider", 2, glm::vec2(-40.0f, -10.0f)).order(Squad::Order::Assault, st.transform().position());
+        next(3);
+        break;
+    }
+    case 3: { // the raiders kill the guard and hold the ground: the post is theirs
+        auto* st = dynamic_cast<Site*>(object(0));
+        if (Npc* guard = npc(2)) {
+            if (guard->weapon()) guard->weapon()->enabled = false;
+            guard->health().max = std::min(guard->health().max, 30.0f);
+            guard->health().current = std::min(guard->health().current, guard->health().max);
+        }
+        if (st && st->captures > 0) {
+            Squad* takers = squadAt(3);
+            check("with its garrison dead, the squad that holds its ground takes the site: its faction, its garrison",
+                  st->faction == "salt_road_gang" && st->squads == "AI takers" && st->takenBy() == "AI takers" && takers && takers->route.empty() &&
+                      flatTo(takers->post(), st->transform().position()) < 0.5f,
+                  st->name() + " now " + st->faction + ", garrison '" + st->squads + fmt("', taken after %.0f s", double(m_t)));
+            next(4);
+        } else if (m_t > 60.0f)
+            fail("raiders take a site whose garrison is dead");
+        break;
+    }
+    case 4: { // and stay: it's their post now
+        if (m_t < 10.0f) break;
+        auto* st = dynamic_cast<Site*>(object(0));
+        float worst = 0.0f;
+        int alive = 0;
+        for (size_t i : {size_t(4), size_t(5)})
+            if (Npc* r = npc(i); r && st) worst = std::max(worst, flatTo(r->transform().position(), st->transform().position())), ++alive;
+        check("the new garrison stays at the post", st && alive > 0 && worst < st->radius && st->captures == 1,
+              std::to_string(alive) + fmt(" raider(s) alive, at most %.0f m from it", double(worst)));
+        clearObjects();
+        // A walker with a route: at waypoint 0 it looks east for 2 s, at waypoint 1 it waits 5 s.
+        const glm::vec3 w0 = ground(glm::vec2(-30.0f, -30.0f)), w1 = ground(glm::vec2(-30.0f, -42.0f)), w2 = ground(glm::vec2(-20.0f, -36.0f));
+        ve::GameObject& route = scene().spawn("AI action route");
+        route.addComponent<ve::Spline>().setPoints({{w0}, {w1}, {w2}});
+        Route& r = route.addComponent<Route>();
+        r.loop = true;
+        r.pause = 1.0f;
+        r.actions = "0: look 90 2; 1: wait 5; 7: bogus";
+        m_aiObjects.push_back(route.id());
+        spawnSquad("AI walker", "militia_rifleman", 1, glm::vec2(-31.0f, -29.0f)).route = "AI action route";
+        if (Npc* w = npc(2)) w->perception().enabled = false;
+        m_aiMark = -1.0f;
+        next(5);
+        break;
+    }
+    case 5: { // at waypoint 0 it faces east
+        Npc* w = npc(2);
+        auto* patrol = w ? dynamic_cast<PatrolGoal*>(w->brain().find("Patrol")) : nullptr;
+        if (!patrol || patrol->reached < 1 || m_t < 1.0f) {
+            if (m_t > 40.0f) fail("a walker reaches its first waypoint");
+            if (patrol && patrol->reached >= 1 && m_aiMark < 0.0f) m_aiMark = m_t; // (arrived)
+            break;
+        }
+        if (m_aiMark < 0.0f || m_t - m_aiMark < 1.2f) {
+            if (m_aiMark < 0.0f) m_aiMark = m_t;
+            break;
+        }
+        const glm::vec3 f = w->transform().forward();
+        check("a waypoint action: it faces the heading given (90: east)", f.x > 0.85f && patrol->actions >= 1,
+              fmt("facing %.2f %.2f, ", double(f.x), double(f.z)) + std::to_string(patrol->actions) + " action(s)");
+        m_aiMark = -1.0f;
+        next(6);
+        break;
+    }
+    case 6: { // at waypoint 1 it waits 5 s
+        Npc* w = npc(2);
+        auto* patrol = w ? dynamic_cast<PatrolGoal*>(w->brain().find("Patrol")) : nullptr;
+        if (!patrol) break;
+        if (patrol->reached >= 2 && m_aiMark < 0.0f) m_aiMark = m_t;
+        if (m_aiMark < 0.0f || patrol->next() == 1) {
+            if (m_t > 60.0f) fail("a walker waits at its second waypoint");
+            break;
+        }
+        // It has set off for waypoint 2: how long it stood there.
+        check("a waypoint action: it waits the time given (5 s, not the route's 1 s pause)", m_t - m_aiMark > 4.5f && patrol->actions >= 2,
+              fmt("set off after %.1f s, ", double(m_t - m_aiMark)) + std::to_string(patrol->actions) + " action(s)");
+        clearObjects();
+        // A jeep patrol on the dirt road with a rifleman: at the far waypoint everyone gets out for 6 s.
+        const glm::vec3 a = along(70.0f), b = along(72.0f);
+        const glm::vec3 dir = glm::normalize(glm::vec3(b.x - a.x, 0.0f, b.z - a.z));
+        if (!jeepPatrol("AI checkpoint", a, dir, onNav(along(76.0f)), onNav(along(110.0f)))) {
+            fail("the jeep prefab");
+            break;
+        }
+        if (auto* route = object(1)) route->getComponent<Route>()->actions = "1: dismount 6";
+        Npc& n = scene().spawn<Npc>();
+        n.setName("AI checkpoint rifleman");
+        n.archetype = "militia_rifleman";
+        n.squad = "AI checkpoint";
+        n.seed = 62;
+        n.transform().setPosition(onNav(a + glm::vec3(dir.z, 0.0f, -dir.x) * 5.0f));
+        n.perception().enabled = false;
+        m_aiObjects.push_back(n.id());
+        m_aiRoadTo = onNav(along(110.0f));
+        m_aiMark = -1.0f;
+        next(7);
+        break;
+    }
+    case 7: { // they drive there, get out and look round
+        Npc *d = npc(3), *r = npc(4);
+        if (!d || !r) {
+            fail("the checkpoint patrol");
+            break;
+        }
+        auto* patrol = dynamic_cast<PatrolGoal*>(d->brain().find("Patrol"));
+        if (m_aiMark < 0.0f && patrol && patrol->actions >= 1 && !d->mounted() && !r->mounted()) {
+            m_aiMark = m_t;
+            check("a waypoint action on a vehicle route: at the checkpoint everyone gets out",
+                  flatTo(d->transform().position(), m_aiRoadTo) < 12.0f, fmt("the driver %.0f m from it", double(flatTo(d->transform().position(), m_aiRoadTo))));
+        }
+        if (m_aiMark >= 0.0f && d->driving() && r->mounted() && d->traveller().leg() == Traveller::Leg::Driving) {
+            check("then they get back in and drive on", m_t - m_aiMark > 5.0f, fmt("after %.1f s out", double(m_t - m_aiMark)));
+            m_aiPhase = 98;
+        } else if (m_t > 120.0f)
+            fail(m_aiMark < 0.0f ? "a vehicle patrol dismounts at a waypoint" : "the patrol gets back in and drives on");
         break;
     }
     case 98:

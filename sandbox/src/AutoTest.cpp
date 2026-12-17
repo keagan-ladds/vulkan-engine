@@ -321,7 +321,7 @@ const std::vector<AutoTestSuite>& AutoTest::suites()
         {"vehicle", 90, {{90, 91}, {-1, -1}, {-1, -1}, {-1, -1}}, false, "the outpost's jeep: settle, get in, drive, steer, brake, get out"},
         {"render", 80, {{80, 88}, {-1, -1}, {-1, -1}, {-1, -1}}, true,
          "ray tracing, LOD chains, ambient probes, the picture checks (frame pairs), the construction kit"},
-        {"ai", 92, {{92, 98}, {-1, -1}, {-1, -1}, {-1, -1}}, false,
+        {"ai", 92, {{92, 99}, {-1, -1}, {-1, -1}, {-1, -1}}, false,
          "factions, NPC perception and memory; NPCs patrol, investigate, fight, search; squads; NPCs in vehicles; sites; off-screen squads"},
         {"ui", 47, {{47, 62}, {-1, -1}, {-1, -1}, {-1, -1}}, false, "menus, settings, the new game"},
     };
@@ -3955,8 +3955,11 @@ void AutoTest::physicsSteps(const std::function<void(const std::string&)>& log)
     case 97: // off-screen squads: sleep, tokens, fights settled by strength, waking (AutoTestAi.cpp)
         offscreenStep();
         break;
-    case 98: // squad tactics: suppression, falling back, calling for help, running away (AutoTestAi.cpp); then 80
+    case 98: // squad tactics: suppression, falling back, calling for help, running away (AutoTestAi.cpp); then 99
         tacticsStep();
+        break;
+    case 99: // roads, turning round, sites changing hands, waypoint actions (AutoTestAi.cpp); then 80
+        roadsStep();
         break;
     case 80:
     case 81:

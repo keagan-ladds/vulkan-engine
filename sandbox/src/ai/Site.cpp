@@ -27,6 +27,7 @@ VE_REGISTER_TYPE(Site, "Site")
     t.field("noticeRange", &Site::noticeRange).range(0.0f, 1000.0f).tooltip("m: patrols this close size it up");
     t.field("calmTime", &Site::calmTime).range(0.0f, 600.0f).tooltip("s without trouble before Alert drops to Calm");
     t.field("helpRange", &Site::helpRange).range(0.0f, 5000.0f).tooltip("m: friendly sites this close send their reserves when it fights");
+    t.field("captureTime", &Site::captureTime).range(0.0f, 600.0f).tooltip("s a hostile squad must hold it, its garrison all dead, to take it");
 }
 
 const char* alarmName(Alarm a)
@@ -127,6 +128,7 @@ void Site::update(float dt)
     if ((m_untilCheck -= dt) > 0.0f) return;
     m_untilCheck = 0.5f;
     m_quiet += 0.5f;
+    checkCapture(0.5f);
     assess();
     if (ve::debug::enabled(kDebugChannel)) {
         const glm::vec3 c = transform().position();
@@ -138,6 +140,68 @@ void Site::update(float dt)
         }
         ve::debug::text(c + glm::vec3(0.0f, 4.0f, 0.0f), name() + ": " + alarmName(m_alarm), glm::vec4(colour, 1.0f), {.duration = 0.5f});
     }
+}
+
+bool Site::defended()
+{
+    const glm::vec3 at = transform().position();
+    const auto near = [&](const glm::vec3& p) { return glm::length(glm::vec2(p.x - at.x, p.z - at.z)) <= radius * 1.5f; };
+    for (Squad* s : garrison()) {
+        if ((s->unloaded() || s->asleep()) && s->count() > 0 && near(s->position())) return true; // (off-screen: its token)
+        for (Npc* m : s->members())
+            if (near(m->transform().position())) return true;
+    }
+    return false;
+}
+
+Site* Site::at(ve::Scene& scene, const glm::vec3& p)
+{
+    Site* found = nullptr;
+    scene.forEachActive<Site>([&](Site& s) {
+        const glm::vec3 c = s.transform().position();
+        if (!found && glm::length(glm::vec2(p.x - c.x, p.z - c.z)) <= s.radius) found = &s;
+    });
+    return found;
+}
+
+void Site::checkCapture(float dt)
+{
+    // None of the garrison alive on its ground (dead, run off or sent away), and an armed squad
+    // hostile to it holding the ground: it changes hands.
+    const glm::vec3 at = transform().position();
+    if (defended()) {
+        m_capturer = 0;
+        return;
+    }
+    const int mine = factionIndex();
+    const FactionTable& table = FactionTable::get();
+    Squad* taker = nullptr;
+    scene().forEachActive<Squad>([&](Squad& s) {
+        const int theirs = s.factionIndex();
+        if (taker || theirs < 0 || theirs == mine || (mine >= 0 && !table.hostile(theirs, mine))) return;
+        const glm::vec3 p = s.position();
+        if (s.count() == 0 || glm::length(glm::vec2(p.x - at.x, p.z - at.z)) > radius || !s.armed()) return;
+        taker = &s;
+    });
+    if (!taker || taker->id() != m_capturer) {
+        m_capturer = taker ? taker->id() : 0;
+        m_holding = 0.0f;
+        return;
+    }
+    if ((m_holding += dt) < captureTime) return;
+    // Taken: its faction, its garrison, its alarm.
+    const std::string was = faction;
+    faction = taker->faction();
+    if (auto* f = getComponent<Faction>()) f->id = faction;
+    squads = taker->name();
+    m_takenBy = taker->name();
+    m_capturer = 0;
+    m_holding = 0.0f;
+    ++captures;
+    m_alarm = Alarm::Alert;
+    m_quiet = 0.0f;
+    siteLog(*this, "taken by " + taker->name() + " (" + was + " to " + faction + ")");
+    taker->takePost(at);
 }
 
 void Site::assess()

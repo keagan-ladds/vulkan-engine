@@ -257,6 +257,8 @@ public:
     void offscreenStep();
     // Squad tactics (step 98, AutoTestAi.cpp).
     void tacticsStep();
+    /// ai step 99: the road network, turning round in three points, sites changing hands, waypoint actions.
+    void roadsStep();
     glm::vec3 m_aiTokenFrom{0.0f};   ///< ai: where the far patrol's token started (offscreenStep)
     float m_aiDistances[3] = {};     ///< ai: members' distances to a target when it ducked out of sight (tacticsStep)
     float m_aiDirectorWas[8] = {};   ///< ai: the Director's sleep, wake and meet ranges, walk and drive speeds, quiet time, unload and load ranges, to restore (offscreenStep)

@@ -236,6 +236,27 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **A navmesh for vehicles next to the walkers' one**
+  (`NavMeshSurface::find(scene, agentRadius)`): a scene can have a second
+  surface with a wider `settings.agentRadius` (1.2 m for a jeep), and
+  `find(scene, 1.2f)` picks the narrowest surface at least that wide (else the
+  widest), so a car's paths keep clear of walls and gaps it can't fit through.
+  `find(scene)` gives the narrowest (the walkers'); with one surface nothing
+  changes. The savanna and the militia outpost have a "Vehicle navigation"
+  surface (1.2 m, 0.4 m cells), which the sandbox's drivers use. Testbed
+  `nav.vehicle_surface`.
+- **Roads, turning round, sites changing hands and waypoint actions**
+  (sandbox, docs/19-npc-architecture.md): drivers plan over a road network
+  (`RoadNetwork`: every TerrainSpline 2.5 m wide or more, joined where roads
+  meet at a T or cross; the shortest way over them, so a trip can use several
+  roads); where a U-turn won't fit (off a road's edge, or off the vehicles'
+  navmesh) a driver turns round in three points (`DriverMover::turnMargin`);
+  a site with none of its garrison alive on its ground goes over to an armed
+  hostile squad that holds it for `Site::captureTime`, and that squad becomes its
+  garrison (`Squad::takePost`); routes carry waypoint actions
+  (`Route::actions`: `wait`, `look` a compass heading, and `dismount`, where
+  a vehicle patrol gets out, looks round and gets back in). Autotest `ai`
+  step 99.
 - **Retro-reflective materials** (road signs, number plates, safety tape;
   docs/03-conventions.md "Road signs"): `StandardMaterial::setRetroReflection(gain,
   spreadDegrees, rainbow)` sends light straight back where it came from, so a

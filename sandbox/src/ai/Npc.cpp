@@ -50,6 +50,7 @@ VE_REGISTER_TYPE(Route, "Route")
     t.enumField("mode", &Route::mode, {"Foot", "Vehicle"}).tooltip("how the patrol travels it");
     t.field("loop", &Route::loop).tooltip("after the last waypoint, back to the first (else back and forth)");
     t.field("pause", &Route::pause).range(0.0f, 120.0f).tooltip("seconds at each waypoint");
+    t.field("actions", &Route::actions).tooltip("waypoint actions: '1: look 90 10; 3: dismount 20; 4: wait 30' (ai/Route.hpp)");
 }
 
 namespace {
@@ -273,6 +274,37 @@ void readRoute(ve::Scene& scene, const std::string& name, RouteView& out, uint64
     out.loop = r ? r->loop : s->closed();
     out.pause = r ? r->pause : 3.0f;
     out.vehicle = r && r->mode == Route::Mode::Vehicle;
+    out.actions = parseWaypointActions(r ? r->actions : std::string(), out.points.size());
+}
+
+std::vector<WaypointAction> parseWaypointActions(const std::string& text, size_t count)
+{
+    std::vector<WaypointAction> out(count);
+    size_t from = 0;
+    while (from < text.size()) {
+        size_t to = text.find(';', from);
+        if (to == std::string::npos) to = text.size();
+        const std::string entry = text.substr(from, to - from);
+        from = to + 1;
+        if (entry.find_first_not_of(" \t") == std::string::npos) continue;
+        int index = -1;
+        char kind[16] = {};
+        float a = -1.0f, b = -1.0f;
+        const int n = std::sscanf(entry.c_str(), " %d : %15s %f %f", &index, kind, &a, &b);
+        WaypointAction act;
+        const std::string k = kind;
+        bool ok = n >= 2 && index >= 0 && size_t(index) < count;
+        if (ok && k == "wait" && n >= 3) act.kind = WaypointAction::Kind::Wait, act.seconds = a;
+        else if (ok && k == "look" && n >= 3) act.kind = WaypointAction::Kind::Look, act.heading = a, act.seconds = n >= 4 ? b : -1.0f;
+        else if (ok && k == "dismount") act.kind = WaypointAction::Kind::Dismount, act.seconds = n >= 3 ? a : -1.0f;
+        else ok = false;
+        if (!ok) {
+            ve::log::warnOnce("Route actions: can't read '" + entry + "' (waypoint: wait <s> | look <deg> [<s>] | dismount [<s>])");
+            continue;
+        }
+        out[size_t(index)] = act;
+    }
+    return out;
 }
 
 const RouteView& Npc::routeView()

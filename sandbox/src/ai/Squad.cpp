@@ -9,6 +9,7 @@
 #include "ai/Goals.hpp"
 #include "ai/Trace.hpp"
 
+#include <ve/assets/DataAsset.hpp>
 #include <ve/core/Env.hpp>
 #include <ve/core/Log.hpp>
 #include <ve/core/Time.hpp>
@@ -66,6 +67,30 @@ void Squad::refresh()
             m_home = m_post = m_members.front()->transform().position();
         }
     }
+}
+
+bool Squad::armed()
+{
+    if (m_unloaded) {
+        const auto all = ve::DataAssets::get(Npc::kArchetypes);
+        for (const MemberRecord& r : m_records)
+            if (r.health > 0.0f && all && all->is_object() && all->contains(r.archetype) && (*all)[r.archetype].contains("weapon")) return true;
+        return false;
+    }
+    for (Npc* m : members())
+        if (m->weapon() && m->weapon()->enabled) return true;
+    return false;
+}
+
+void Squad::takePost(const glm::vec3& at)
+{
+    route.clear();
+    m_order = Order::None;
+    m_holding = false;
+    m_retreating = false;
+    m_homeSet = true;
+    m_home = m_post = at;
+    log("takes up post there");
 }
 
 glm::vec3 Squad::post()
@@ -458,12 +483,12 @@ void Squad::planToken(const glm::vec3& target)
     m_tokenRoad.clear();
     m_pathFor = target;
     if (m_riding)
-        if (auto r = planRoadPath(scene(), m_tokenAt, target, 3.0f, 25.0f)) {
+        if (auto r = planRoadPath(scene(), m_tokenAt, target, kRoadWidth, 25.0f)) {
             m_path = std::move(r->points);
             m_tokenRoad = std::move(r->road);
         }
     if (m_path.empty())
-        if (ve::NavMeshSurface* nav = ve::NavMeshSurface::find(scene())) {
+        if (ve::NavMeshSurface* nav = m_riding ? ve::NavMeshSurface::find(scene(), kVehicleClearance) : ve::NavMeshSurface::find(scene())) {
             std::vector<glm::vec3> c = nav->findPath(m_tokenAt, target).corners;
             if (c.size() >= 2 && flat(c.back(), target) < 4.0f) m_path = std::move(c);
         }
@@ -673,7 +698,7 @@ void Squad::advance(float dt, float walkSpeed, float driveSpeed)
             log("(off-screen) reaches its order's point");
             clearOrder();
         } else if (kind == To::Waypoint) { // the next waypoint: round again, or back and forth
-            m_tokenPause = r.pause;
+            m_tokenPause = r.pauseAt(size_t(m_tokenNext)); // (its action's time, off-screen)
             const int n = int(r.points.size());
             if (r.loop) {
                 m_tokenNext = (m_tokenNext + 1) % n;

@@ -56,7 +56,7 @@ RULES = [
     ("engine/src/ve/world/*", ["render.impostor*", "render.wind*", "render.leaf*"], ["gameplay", "render"]),
     ("engine/src/ve/editor/*", ["editor.*"], []),
     ("engine/src/ve/net/*", ["net.*"], []),
-    ("engine/src/ve/nav/*", [], ["gameplay"]),
+    ("engine/src/ve/nav/*", ["nav.*"], ["gameplay", "ai"]),
     ("engine/src/ve/audio/*", [], ["gameplay"]),
     ("engine/src/ve/gameplay/*", [], ["gameplay", "pickups"]),
     ("engine/src/ve/ui/*", [], ["ui"]),
