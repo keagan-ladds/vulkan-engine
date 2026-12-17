@@ -119,7 +119,7 @@ struct LightBuffer {
 };
 
 /// One decal: an oriented box that projects its textures onto whatever
-/// surface lies inside it, along its local -Z (see ve_decals.glsl). 128 bytes.
+/// surface lies inside it, along its local -Z (see ve_decals.glsl). 144 bytes.
 struct GpuDecal {
     glm::vec4 rows[3];   ///< world -> decal space (the box is -0.5..0.5 on each axis), row-major affine
     glm::vec4 color;     ///< rgb = linear colour, a = opacity (distance / lifetime fade included)
@@ -127,8 +127,9 @@ struct GpuDecal {
     glm::vec4 params;    ///< x = roughness, y = metallic, z = normal strength, w = flatten (smooths the surface's own bumps)
     glm::vec4 fade;      ///< x = cos(angle fade start), y = cos(angle fade end), z = depth fade (fraction of half the box), w = blend (0 normal, 1 multiply)
     glm::uvec4 textures; ///< x = albedo (rgba), y = normal, z = mask (G = roughness, B = metallic, A = opacity), w = layer mask
+    glm::vec4 parallax;  ///< x = parallax depth (m, 0 = off), y = self-shadow 0..1, z unused, w = height texture (bindless index, uint bits)
 };
-static_assert(sizeof(GpuDecal) == 128);
+static_assert(sizeof(GpuDecal) == 144);
 
 /// set 0, binding 14 (storage buffer). Only the used parts are uploaded.
 struct DecalBuffer {

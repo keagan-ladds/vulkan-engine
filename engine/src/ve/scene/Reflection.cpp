@@ -149,6 +149,12 @@ void registerBuiltinTypes()
         t.field("albedo", &DecalProjector::albedo).assets(".png .jpg .jpeg .tga").tooltip("rgb colour, a = opacity (sRGB)");
         t.field("normal", &DecalProjector::normal).assets(".png .jpg .jpeg .tga").tooltip("tangent-space normal map (linear)");
         t.field("mask", &DecalProjector::mask).assets(".png .jpg .jpeg .tga").tooltip("G = roughness, B = metallic, A = opacity (linear)");
+        t.field("height", &DecalProjector::height).assets(".png .jpg .jpeg .tga")
+            .tooltip("parallax height map: R = 1 the surface, 0 parallaxDepth below (linear: name it *_height)");
+        t.field("parallaxDepth", &DecalProjector::parallaxDepth).range(0.0f, 1.0f).speed(0.001f)
+            .tooltip("metres the height map's black lies below the surface (0 = flat); keep the box deeper");
+        t.field("parallaxShadow", &DecalProjector::parallaxShadow).range(0.0f, 1.0f).speed(0.01f)
+            .tooltip("how much the relief shades itself from the sun");
         t.field("color", &DecalProjector::color).color().tooltip("tint; alpha = overall opacity");
         t.enumField("blend", &DecalProjector::blend, {"Normal", "Multiply"});
         t.field("albedoOpacity", &DecalProjector::albedoOpacity).range(0.0f, 1.0f).speed(0.01f);

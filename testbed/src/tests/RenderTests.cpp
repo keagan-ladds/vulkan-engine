@@ -62,6 +62,13 @@ TextureProbe& colorProbe()
                  [](ve::Renderer& r, ve::RenderGraph&) { return r.sceneColor(); }, 8);
 }
 
+/// Still settling: before `frames` frames, or while pipelines compile in the background (a changed shader
+/// recompiles its pipelines when a test first draws with it: until they're ready its objects aren't drawn).
+bool settling(const Context& ctx, int frames)
+{
+    return ctx.frame() < frames || ve::GameObject::renderer().compileStatus().busy();
+}
+
 glm::vec4 rgba16f(const TextureProbe& p, uint32_t x, uint32_t y)
 {
     const auto* px = static_cast<const uint16_t*>(p.data()) + (size_t(y) * p.width() + x) * 4;
@@ -107,7 +114,7 @@ class SkinnedMotionVectors : public Test {
     {
         switch (m_phase) {
         case 0: // frozen pose: skinned, but nothing deforms
-            if (ctx.frame() < 5) return;
+            if (settling(ctx, 5)) return;
             m_probe->arm();
             m_phase = 1;
             return;
@@ -118,7 +125,7 @@ class SkinnedMotionVectors : public Test {
             m_phase = 2;
             return;
         case 2:
-            if (ctx.frame() < 15) return;
+            if (settling(ctx, 15)) return;
             m_probe->arm();
             m_phase = 3;
             return;
@@ -187,7 +194,7 @@ class WindSway : public Test {
         const uint32_t h = m_probe->height();
         switch (m_phase) {
         case 0:
-            if (ctx.frame() < 8) return; // (pipelines and the mesh upload settle)
+            if (settling(ctx, 8)) return; // (pipelines and the mesh upload settle)
             m_probe->arm();
             m_phase = 1;
             return;
@@ -200,7 +207,7 @@ class WindSway : public Test {
             m_phase = 2;
             return;
         case 2:
-            if (ctx.frame() < 20) return;
+            if (settling(ctx, 20)) return;
             m_probe->arm();
             ctx.screenshot("windy");
             m_phase = 3;
@@ -270,7 +277,7 @@ class WindMotionVectors : public Test {
     void update(Context& ctx, float) override
     {
         if (!m_armed) {
-            if (ctx.frame() < 10) return;
+            if (settling(ctx, 10)) return;
             m_probe->arm();
             m_time = ve::GameObject::time().time;
             m_dt = ve::GameObject::time().deltaTime;
@@ -410,7 +417,7 @@ class LeafShadowTransmission : public Test {
     {
         switch (m_phase) {
         case 0:
-            if (ctx.frame() < 10) return;
+            if (settling(ctx, 10)) return;
             m_probe->arm();
             ctx.screenshot("translucent");
             m_phase = 1;
@@ -430,7 +437,7 @@ class LeafShadowTransmission : public Test {
             return;
         }
         case 2:
-            if (ctx.frame() < 20) return;
+            if (settling(ctx, 20)) return;
             m_probe->arm();
             ctx.screenshot("translucency_off");
             m_phase = 3;
@@ -447,6 +454,171 @@ class LeafShadowTransmission : public Test {
 };
 TB_TEST(LeafShadowTransmission, "render.leaf_shadow_transmission",
         "Translucent leaves let part of the sun through their shadows (luminance(albedo) x amount; less for two layers)");
+
+/// Parallax occlusion mapping (ve_parallax.glsl): two square holes 0.3 m deep in flat ground, seen from
+/// above at an angle, one in a StandardMaterial (setParallax, a height map) on a plane at x > 0 and one a
+/// decal (Decal::parallaxDepth) on the testbed's ground at x < 0. Each hole's floor is red. With parallax
+/// the floor looks sunk: seen from above at an angle, it drops down the screen (the far wall fills the top
+/// of the opening) and the near rim hides part of it. With the self-shadow on, the rim towards the sun
+/// shades part of the floor.
+class Parallax : public Test {
+    static constexpr int kTex = 256;
+    static constexpr float kSize = 2.4f, kDepth = 0.3f;
+    static constexpr glm::vec3 kEye{0.0f, 4.0f, 5.0f};
+    TextureProbe* m_probe = nullptr;
+    std::shared_ptr<ve::StandardMaterial> m_material;
+    ve::Decal m_decal;
+    ve::DecalSystem::Handle m_decalHandle = ve::DecalSystem::kNone;
+    int m_phase = 0, m_wait = 0;
+    struct Red {
+        int count = 0;
+        float y = 0.0f, luma = 0.0f; ///< mean screen row and mean luminance of the red pixels
+        int darker = 0;              ///< red pixels at least 15 % darker than in `before`
+    };
+    std::vector<float> m_luma; ///< the last measured frame's luminance per pixel
+    Red m_flat[2], m_deep[2]; // [0] the material's hole (right half), [1] the decal's (left half)
+
+    /// The hole: height 1 (the surface) outside the middle 40 %, 0 inside.
+    static bool inHole(int x, int y) { return x >= kTex * 3 / 10 && x < kTex * 7 / 10 && y >= kTex * 3 / 10 && y < kTex * 7 / 10; }
+
+    /// The red (hole floor) pixels in the left or right half of the frame. `compare`: count those darker
+    /// than in the frame measured before (m_luma); the frame's luminance is kept for the next one.
+    Red measure(bool left, bool compare = false)
+    {
+        std::vector<float> before = m_luma;
+        m_luma.resize(size_t(m_probe->width()) * m_probe->height());
+        Red r;
+        const uint32_t w = m_probe->width(), h = m_probe->height();
+        double ys = 0.0, ls = 0.0;
+        for (uint32_t y = 0; y < h; ++y)
+            for (uint32_t x = left ? 0 : w / 2; x < (left ? w / 2 : w); ++x) {
+                const glm::vec4 c = rgba16f(*m_probe, x, y);
+                const float l = 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b;
+                const size_t at = size_t(y) * w + x;
+                m_luma[at] = l;
+                if (c.r > 0.02f && c.r > 2.0f * c.g && c.r > 2.0f * c.b) {
+                    ++r.count;
+                    ys += y;
+                    ls += l;
+                    r.darker += compare && at < before.size() && l < 0.85f * before[at];
+                }
+            }
+        if (r.count) r.y = float(ys / r.count), r.luma = float(ls / r.count);
+        return r;
+    }
+    void setParallax(float depth, float shadow)
+    {
+        m_material->setParallax(depth, shadow);
+        ve::DecalSystem& decals = ve::GameObject::renderer().decals();
+        if (m_decalHandle != ve::DecalSystem::kNone) decals.remove(m_decalHandle);
+        m_decal.parallaxDepth = depth;
+        m_decal.parallaxShadow = shadow;
+        m_decalHandle = decals.spawn(m_decal, ve::DecalSystem::onSurface({-1.5f, 0.0f, 0.0f}, {0, 1, 0}, {kSize, kSize}, 1.0f));
+    }
+    void setup(Context& ctx) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        m_probe = &colorProbe();
+        // Textures: height (R: 1 outside the hole), the material's albedo (red in the hole, pale grey around),
+        // the decal's albedo (red in the hole, transparent around: the ground shows).
+        std::vector<uint8_t> height, albedo, decal;
+        for (int y = 0; y < kTex; ++y)
+            for (int x = 0; x < kTex; ++x) {
+                const bool hole = inHole(x, y);
+                const uint8_t h = hole ? 0 : 255;
+                height.insert(height.end(), {h, h, h, 255});
+                albedo.insert(albedo.end(), hole ? std::initializer_list<uint8_t>{200, 20, 20, 255} : std::initializer_list<uint8_t>{170, 170, 170, 255});
+                // (the decal's grey rim reaches a little past the hole: its walls are drawn at the step's texels)
+                const bool rim = x >= kTex / 4 && x < kTex * 3 / 4 && y >= kTex / 4 && y < kTex * 3 / 4;
+                decal.insert(decal.end(), hole ? std::initializer_list<uint8_t>{200, 20, 20, 255}
+                                          : rim ? std::initializer_list<uint8_t>{120, 115, 110, 255} : std::initializer_list<uint8_t>{0, 0, 0, 0});
+            }
+        auto tex = [&](const std::vector<uint8_t>& px, VkFormat format, const char* name) {
+            return ve::Texture::create2D(r, kTex, kTex, format, px.data(), px.size(), true, ve::SamplerType::LinearClamp, name);
+        };
+        auto heightTex = tex(height, VK_FORMAT_R8G8B8A8_UNORM, "parallax height");
+        m_material = r.createStandardMaterial();
+        m_material->setAlbedoTexture(tex(albedo, VK_FORMAT_R8G8B8A8_SRGB, "parallax albedo")).setRoughness(0.9f);
+        m_material->setHeightTexture(heightTex);
+        ve::GameObject& plane = ctx.spawn("Parallax plane");
+        plane.addComponent<ve::MeshRenderer>(ve::Mesh::create(r, ve::primitives::plane(kSize, kSize)), m_material);
+        plane.transform().setPosition({1.5f, 0.02f, 0.0f}); // (just above the testbed's ground)
+        m_decal.albedoTexture = tex(decal, VK_FORMAT_R8G8B8A8_SRGB, "parallax decal");
+        m_decal.heightTexture = heightTex;
+        m_decal.roughness = 0.9f;
+        m_decal.roughnessOpacity = 1.0f;
+        setParallax(0.0f, 0.0f);
+        ctx.lookAt(kEye, glm::vec3(0.0f));
+    }
+    ~Parallax() override
+    {
+        if (m_decalHandle != ve::DecalSystem::kNone) ve::GameObject::renderer().decals().remove(m_decalHandle);
+    }
+    void update(Context& ctx, float) override
+    {
+        if (m_wait > 0) {
+            --m_wait;
+            return;
+        }
+        switch (m_phase) {
+        case 0: // flat
+            if (settling(ctx, 40)) return; // (the pipelines compile in the background)
+            m_probe->arm();
+            ctx.screenshot("flat");
+            ++m_phase;
+            return;
+        case 1:
+            if (!m_probe->ready()) return;
+            m_flat[0] = measure(false);
+            m_flat[1] = measure(true);
+            ctx.check("both holes' floors seen flat", m_flat[0].count > 500 && m_flat[1].count > 500,
+                      "red pixels: material " + std::to_string(m_flat[0].count) + ", decal " + std::to_string(m_flat[1].count));
+            setParallax(kDepth, 0.0f);
+            m_wait = 5;
+            ++m_phase;
+            return;
+        case 2: // parallax, no self-shadow
+            m_probe->arm();
+            ctx.screenshot("parallax");
+            ++m_phase;
+            return;
+        case 3: {
+            if (!m_probe->ready()) return;
+            const char* names[2] = {"material", "decal"};
+            for (int i = 0; i < 2; ++i) {
+                m_deep[i] = measure(i == 1);
+                ctx.check(std::string(names[i]) + ": the floor drops down the screen", m_deep[i].y > m_flat[i].y + 1.5f,
+                          "mean row " + fmt(m_flat[i].y) + " -> " + fmt(m_deep[i].y));
+                ctx.check(std::string(names[i]) + ": the near rim hides part of it",
+                          m_deep[i].count < m_flat[i].count * 0.95f && m_deep[i].count > m_flat[i].count * 0.4f,
+                          std::to_string(m_flat[i].count) + " -> " + std::to_string(m_deep[i].count) + " red pixels");
+            }
+            setParallax(kDepth, 1.0f);
+            m_wait = 5;
+            ++m_phase;
+            return;
+        }
+        case 4: // and the self-shadow
+            m_probe->arm();
+            ctx.screenshot("parallax_shadow");
+            ++m_phase;
+            return;
+        default: {
+            if (!m_probe->ready()) return;
+            const char* names[2] = {"material", "decal"};
+            for (int i = 0; i < 2; ++i) {
+                const Red shaded = measure(i == 1, true);
+                // The sun (from +x, +z, 53 degrees up) puts a strip about 0.15 m wide along the hole's +x wall in shade.
+                ctx.check(std::string(names[i]) + ": the rim shades the floor from the sun", shaded.darker > shaded.count / 25,
+                          std::to_string(shaded.darker) + " of " + std::to_string(shaded.count) + " floor pixels 15 % darker, mean luminance " +
+                              fmt(m_deep[i].luma, 3) + " -> " + fmt(shaded.luma, 3));
+            }
+            ctx.pass();
+        }
+        }
+    }
+};
+TB_TEST(Parallax, "render.parallax", "Parallax occlusion: a material's and a decal's height maps sink a hole's floor, hide it behind the rim and shade it");
 
 /// Coverage-preserving mips: an alpha-tested image (random 2x2-texel specks,
 /// 30 % opaque, like twigs and needles) keeps 30 % of its texels above the
@@ -559,7 +731,7 @@ class AlphaCoverageMips : public Test {
     void update(Context& ctx, float) override
     {
         if (!m_armed) {
-            if (ctx.frame() < 10) return;
+            if (settling(ctx, 10)) return;
             m_probe->arm();
             ctx.screenshot("far_cards");
             m_armed = true;
@@ -751,7 +923,7 @@ class ImpostorMaterial : public Test {
     {
         switch (m_phase) {
         case 0:
-            if (ctx.frame() < 10) return;
+            if (settling(ctx, 10)) return;
             m_probe->arm();
             ctx.screenshot("backlit");
             m_phase = 1;
@@ -774,7 +946,7 @@ class ImpostorMaterial : public Test {
             return;
         }
         case 2:
-            if (ctx.frame() < 20) return;
+            if (settling(ctx, 20)) return;
             m_probe->arm();
             ctx.screenshot("translucency_off");
             m_phase = 3;
@@ -904,7 +1076,7 @@ class ImpostorStrip : public Test {
     }
     void update(Context& ctx, float) override
     {
-        if (ctx.frame() < 10) return;
+        if (settling(ctx, 10)) return;
         if (!m_armed) {
             if (++m_wait < 3) return; // (the change reaches the frame in flight)
             m_probe->arm();
@@ -1024,7 +1196,7 @@ class Wireframe : public Test {
         ve::Renderer& r = ve::GameObject::renderer();
         switch (m_phase) {
         case 0:
-            if (ctx.frame() < 10) return;
+            if (settling(ctx, 10)) return;
             m_probe->arm();
             m_phase = 1;
             return;
@@ -1035,7 +1207,7 @@ class Wireframe : public Test {
             m_phase = 2;
             return;
         case 2:
-            if (ctx.frame() < 25) return; // (the line pipelines compile on first use)
+            if (settling(ctx, 25)) return; // (the line pipelines compile on first use)
             m_probe->arm();
             ctx.screenshot("wireframe");
             m_phase = 3;

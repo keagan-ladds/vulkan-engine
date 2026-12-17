@@ -116,6 +116,7 @@ struct VeDecal {
     vec4 params;    // roughness, metallic, normal strength, flatten
     vec4 fade;      // cos(angle fade start), cos(angle fade end), depth fade, blend (0 normal, 1 multiply)
     uvec4 textures; // albedo, normal, mask (G rough, B metal, A opacity), layer mask
+    vec4 parallax;  // x = parallax depth (m, 0 = off), y = self-shadow, w = height texture (uint bits)
 };
 
 layout(set = 0, binding = 14, std430) readonly buffer VeDecalBuffer {

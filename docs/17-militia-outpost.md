@@ -50,6 +50,7 @@ the homestead's world.
 | Script (`tools/blender/militia/`) | What it writes |
 |---|---|
 | `game_models.py --part <part>\|all` | One model per part, `models/militia/<part>.gltf` with `_LOD0/1/2` and a `_COL` collision mesh from the part's blockout boxes (the fence: none), atlases in `models/militia/tex/`, a material file per atlas in `materials/militia/`. It builds the whole look-dev, splits it by what built each object (nails, bolts and wire, joined across the outpost, go to the part nearest them) and hands each part to the homestead's baker (`homestead/game_export.bake_model`). `--scale 0.5` for quick tests; `all` runs one process a part. The jeep is two parts of its own, built alone in `ve::Vehicle`'s frame (front towards -z, the ground under the tyres at y 0, midway between the axles): `jeep_body` without its road wheels and `jeep_wheel`, one wheel centred on its axle (x), its outer face towards +x, its occlusion baked alone so it can spin and steer |
+| `game_decals.py` | The road's pothole decal: `textures/decals/pothole_{albedo,height,mask}.png` (512 px), a ragged hole of rubble and pebbles with a puddle in it, made from one height field so the three agree |
 | `game_outpost.py` | `scenes/militia_outpost.json` and `prefabs/militia/jeep.prefab` (the drivable jeep, placed by the scene), and the `SAVANNA_POSE` / `SAVANNA_FOV` of every look-dev camera |
 
 The eight parts took 30 minutes on four cores (the tower 7, the guard post
@@ -155,6 +156,16 @@ accelerates, takes a half-g turn without leaning and brakes. The autotest's
 GPU) drops it near the camp facing the most open ground (box casts: trees
 and rocks stream in around it), gets in as the player, drives, steers right,
 brakes it to a stop and gets out.
+
+### Potholes
+
+Two potholes on the road are decals with parallax occlusion
+(docs/03-conventions.md "Fake depth"): `DecalProjector`s from
+`game_outpost.py`'s `POTHOLES` table (position, size, turn and depth, 11 and
+14 cm), all three textures from `game_decals.py`. The puddle is in the data
+only: the height map is clamped flat at the waterline (0.2), the mask's
+roughness drops to 0.06 there and the albedo darkens, so the shader draws
+a still, glossy surface sunk into the hole without knowing it is water.
 
 ### Not there yet
 

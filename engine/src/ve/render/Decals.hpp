@@ -70,6 +70,12 @@ struct Decal {
     std::shared_ptr<Texture> albedoTexture; ///< rgb colour, a = opacity
     std::shared_ptr<Texture> normalTexture; ///< tangent space (glTF / OpenGL convention: +Y = up in the image)
     std::shared_ptr<Texture> maskTexture;   ///< G = roughness, B = metallic multipliers (glTF style), A = opacity
+    /// Parallax height map (R, linear: 1 = the surface, 0 = parallaxDepth below; name it *_height). With
+    /// parallaxDepth > 0 the decal looks dug into the surface: every decal texture is read where the
+    /// view ray meets the height field (ve_parallax.glsl). Without a normal texture the field's own
+    /// slopes light it. A pothole with a puddle: the height map flat at the water line, the mask's G
+    /// low (glossy) and the normal map flat there, the albedo darker.
+    std::shared_ptr<Texture> heightTexture;
 
     glm::vec4 color{1.0f};               ///< linear tint (multiplies the albedo texture), a = overall opacity
     DecalBlend blend = DecalBlend::Normal; ///< How the albedo combines with the surface.
@@ -90,6 +96,10 @@ struct Decal {
     float drawDistance = 120.0f;         ///< not drawn beyond this camera distance (fades out over the last 15%)
     int sortOrder = 0;                   ///< higher draws over lower (then newer over older)
     uint32_t layers = kDecalLayerWorld;  ///< receivers: see the header comment
+    /// Metres between the height map's 1 and 0 (0 = no parallax: no cost). Keep the box's depth
+    /// (its scale z) larger, so the surface stays inside it. A pothole: 0.1-0.2, cracks: 0.01-0.03.
+    float parallaxDepth = 0.0f;
+    float parallaxShadow = 1.0f;         ///< 0..1: how much the relief shades itself from the sun
 
     /// The GPU form for a box with this world matrix (scale = size).
     /// `opacity` multiplies color.a (distance / lifetime fades).

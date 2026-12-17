@@ -93,6 +93,9 @@ struct MaterialAsset {
     std::string occlusion;         ///< R = AO
     std::string emissiveTexture;   ///< Emission colour map (times emissive * emissiveIntensity).
     std::string translucencyTexture; ///< R = where light gets through (times translucency); linear: name it *_mask or add a .texture file.
+    std::string height;            ///< Parallax height map (R: 1 = the surface, 0 = parallaxDepth below); linear: name it *_height.
+    float parallaxDepth = 0.0f;    ///< Parallax occlusion depth in metres (0 = off; StandardMaterial::setParallax).
+    float parallaxShadow = 1.0f;   ///< 0..1: how much the parallax relief shades itself from the sun.
 
     Json textures = Json::array(); ///< extra slots for custom shaders: [{"slot", "path", "srgb"}]
     Json params = Json::array();   ///< extra slots for custom shaders: [{"slot", "value": [x, y, z, w]}]

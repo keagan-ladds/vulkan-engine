@@ -2846,6 +2846,90 @@
     1,
     1
    ]
+  },
+  {
+   "id": "405e57ead0000045",
+   "type": "GameObject",
+   "name": "Pothole 1",
+   "active": true,
+   "position": [
+    -1.9835,
+    8.0,
+    -6.267
+   ],
+   "rotation": [
+    -0.518639,
+    -0.480638,
+    -0.480638,
+    0.518639
+   ],
+   "scale": [
+    1.5,
+    1.1,
+    0.8
+   ],
+   "components": [
+    {
+     "type": "DecalProjector",
+     "enabled": true,
+     "fields": {
+      "albedo": "textures/decals/pothole_albedo.png",
+      "mask": "textures/decals/pothole_mask.png",
+      "height": "textures/decals/pothole_height.png",
+      "parallaxDepth": 0.14,
+      "parallaxShadow": 1.0,
+      "roughness": 0.95,
+      "roughnessOpacity": 1.0,
+      "normalOpacity": 1.0,
+      "angleFadeStart": 50.0,
+      "angleFadeEnd": 75.0,
+      "depthFade": 0.2,
+      "drawDistance": 80.0
+     }
+    }
+   ]
+  },
+  {
+   "id": "405e57ead0000046",
+   "type": "GameObject",
+   "name": "Pothole 2",
+   "active": true,
+   "position": [
+    -5.9358,
+    8.0,
+    2.2839
+   ],
+   "rotation": [
+    -0.149162,
+    -0.691195,
+    -0.691195,
+    0.149162
+   ],
+   "scale": [
+    1.1,
+    0.9,
+    0.8
+   ],
+   "components": [
+    {
+     "type": "DecalProjector",
+     "enabled": true,
+     "fields": {
+      "albedo": "textures/decals/pothole_albedo.png",
+      "mask": "textures/decals/pothole_mask.png",
+      "height": "textures/decals/pothole_height.png",
+      "parallaxDepth": 0.11,
+      "parallaxShadow": 1.0,
+      "roughness": 0.95,
+      "roughnessOpacity": 1.0,
+      "normalOpacity": 1.0,
+      "angleFadeStart": 50.0,
+      "angleFadeEnd": 75.0,
+      "depthFade": 0.2,
+      "drawDistance": 80.0
+     }
+    }
+   ]
   }
  ]
 }

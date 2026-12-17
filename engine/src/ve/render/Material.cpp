@@ -246,6 +246,15 @@ StandardMaterial& StandardMaterial::setGlass(bool on)
     return *this;
 }
 
+StandardMaterial& StandardMaterial::setParallax(float depth, float selfShadow)
+{
+    glm::vec4 v = vector(kGlassParam);
+    v.z = std::max(depth, 0.0f);
+    v.w = glm::clamp(selfShadow, 0.0f, 1.0f);
+    setVector(kGlassParam, v);
+    return *this;
+}
+
 StandardMaterial& StandardMaterial::setVertexOcclusion(float amount)
 {
     glm::vec4 v = vector(kGlassParam);

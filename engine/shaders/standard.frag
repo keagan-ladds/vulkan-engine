@@ -14,15 +14,46 @@ layout(location = 0) out vec4 outColor;
 layout(location = 1) out vec4 outGBuffer; // thin G-buffer (see ve.glsl)
 layout(location = 2) out vec4 outAlbedo;  // SceneAlbedo (see ve.glsl)
 
+// Parallax occlusion (params[12].z depth in metres, textures[14] height): the
+// texture coordinates move to where the view ray meets the height field, and
+// jump between neighbouring pixels at its steps, so the material's textures
+// are then sampled with the surface's own derivatives instead of the hardware's.
+bool gParallax = false;
+vec2 gUvDx, gUvDy;
+
+vec4 stdSample(uint index, vec2 uv)
+{
+    if (gParallax) {
+        float bias = exp2(frame.jitter.z); // (veSample's LOD bias: sharper while upscaling)
+        return veSampleGrad(index, uv, gUvDx * bias, gUvDy * bias);
+    }
+    return veSample(index, uv);
+}
+vec4 stdSampleOr(uint index, vec2 uv, vec4 fallback) { return index != VE_INVALID ? stdSample(index, uv) : fallback; }
+
 void main()
 {
-    // Position derivatives for decal texture LODs: here, before any discard.
+    // Position and texture coordinate derivatives (decal texture LODs,
+    // parallax): here, before any discard.
     vec3 dPdx = dFdx(inWorldPos), dPdy = dFdy(inWorldPos);
-    veLodDither(inLodFade);
     VeMaterial m = veMaterial();
     vec2 uv = inUV * m.params[3].xy;
+    gUvDx = dFdx(uv);
+    gUvDy = dFdy(uv);
+    veLodDither(inLodFade);
 
-    vec4 base = m.params[0] * veSampleOr(m.textures[0], uv, vec4(1.0));
+    vec3 Ng = dot(inNormal, inNormal) > 1e-12 ? normalize(inNormal) : vec3(0.0, 1.0, 0.0);
+    if (!gl_FrontFacing) Ng = -Ng;
+    float parallaxDepth = m.params[12].z;
+    vec3 gu, gv;
+    VeParallaxHit hit;
+    if (parallaxDepth > 0.0 && m.textures[14] != VE_INVALID && veParallaxGradients(dPdx, dPdy, gUvDx, gUvDy, Ng, gu, gv)) {
+        hit = veParallax(m.textures[14], uv, gu, gv, Ng, normalize(frame.cameraPosition.xyz - inWorldPos), parallaxDepth, gUvDx, gUvDy);
+        uv = hit.uv;
+        gParallax = true;
+    }
+
+    vec4 base = m.params[0] * stdSampleOr(m.textures[0], uv, vec4(1.0));
     // Vertex colour: tints the base colour. Its alpha is opacity, or, with
     // vertex occlusion (params[12].y), how much fill light reaches the vertex.
     float vertexOcclusion = m.params[12].y;
@@ -36,22 +67,28 @@ void main()
 
     // (A scan thinned to a few triangles can carry a zero normal or a tangent
     // along its normal: normalizing those gives NaN, which TAA then spreads.)
-    vec3 N = dot(inNormal, inNormal) > 1e-12 ? normalize(inNormal) : vec3(0.0, 1.0, 0.0);
-    if (!gl_FrontFacing) N = -N; // double-sided materials light their back side correctly
-    vec3 Ng = N;                 // geometric normal (decals are oriented on it)
+    // Ng: the geometric normal, flipped on back faces (double-sided materials
+    // light their back side correctly); decals are oriented on it.
+    vec3 N = Ng;
     if (m.textures[1] != VE_INVALID) {
-        vec3 tn = veUnpackNormal(veSample(m.textures[1], uv));
+        vec3 tn = veUnpackNormal(stdSample(m.textures[1], uv));
         tn.xy *= m.params[1].z;
         vec3 T = inTangent.xyz - N * dot(N, inTangent.xyz);
         T = dot(T, T) > 1e-10 ? normalize(T) : normalize(cross(N, abs(N.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
         vec3 B = cross(N, T) * inTangent.w;
         N = normalize(mat3(T, B, N) * tn);
+    } else if (gParallax) {
+        N = veParallaxNormal(m.textures[14], uv, gu, gv, Ng, parallaxDepth, gUvDx, gUvDy); // the relief's own slopes
     }
+    // The relief shades itself from the sun (params[12].w: how much).
+    if (gParallax && m.params[12].w > 0.0 && frame.lightCounts.x > 0u)
+        veSun0SelfShadow = mix(1.0, veParallaxShadow(m.textures[14], hit, gu, gv, Ng, -lights.directional[0].direction.xyz,
+                                                     parallaxDepth, gUvDx, gUvDy), m.params[12].w);
 
     float roughness = m.params[1].x;
     float metallic = m.params[1].y;
     if (m.textures[2] != VE_INVALID) {
-        vec4 mr = veSample(m.textures[2], uv);
+        vec4 mr = stdSample(m.textures[2], uv);
         roughness *= mr.g; // glTF: G = roughness, B = metallic
         metallic *= mr.b;
     }
@@ -62,10 +99,10 @@ void main()
     s.albedo = base.rgb;
     s.roughness = roughness;
     s.metallic = metallic;
-    s.ao = m.textures[4] != VE_INVALID ? veSample(m.textures[4], uv).r : 1.0;
+    s.ao = m.textures[4] != VE_INVALID ? stdSample(m.textures[4], uv).r : 1.0;
     if (vertexOcclusion > 0.0) s.ao *= mix(1.0, inColor.a, vertexOcclusion);
     s.microShadow = 0.0;
-    s.emissive = m.params[2].rgb * m.params[2].w * veSampleOr(m.textures[3], uv, vec4(1.0)).rgb;
+    s.emissive = m.params[2].rgb * m.params[2].w * stdSampleOr(m.textures[3], uv, vec4(1.0)).rgb;
     // Decals (bullet holes, puddles, cracks): params[3].w = the layers not received.
     veApplyDecals(s, Ng, dPdx, dPdy, ~floatBitsToUint(m.params[3].w));
 

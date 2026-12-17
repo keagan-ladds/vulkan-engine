@@ -101,6 +101,33 @@ def splines():
     return out
 
 
+# Potholes in the road (game_decals.py's texture set, a DecalProjector with parallax occlusion):
+# (layout x, y, width, length in metres, spin in degrees, parallax depth in metres)
+POTHOLES = ((-5.5, M.ROAD_Y + 0.6, 1.5, 1.1, 20.0, 0.14), (3.8, M.ROAD_Y - 0.9, 1.1, 0.9, -50.0, 0.11))
+
+
+def potholes():
+    """Decals projecting straight down onto the road: dips with a puddle, all in the textures."""
+    out = []
+    down = (-math.sqrt(0.5), 0.0, 0.0, math.sqrt(0.5))         # -90 degrees about x: the box's -Z points down
+    for i, (x, y, w, l, spin, depth) in enumerate(POTHOLES):
+        a = math.radians(spin) + HSC.YAW
+        turn = (0.0, math.sin(a / 2.0), 0.0, math.cos(a / 2.0))
+        # turn * down (x, y, z, w)
+        tx, ty, tz, tw = turn
+        dx, dy, dz, dw = down
+        q = (tw * dx + tx * dw + ty * dz - tz * dy, tw * dy - tx * dz + ty * dw + tz * dx,
+             tw * dz + tx * dy - ty * dx + tz * dw, tw * dw - tx * dx - ty * dy - tz * dz)
+        o = HSC.game_object("Pothole %d" % (i + 1), HSC.to_world((x, y, 0.0)), [round(v, 6) for v in q], components=[HSC.comp(
+            "DecalProjector", albedo="textures/decals/pothole_albedo.png", mask="textures/decals/pothole_mask.png",
+            height="textures/decals/pothole_height.png", parallaxDepth=depth, parallaxShadow=1.0,
+            roughness=0.95, roughnessOpacity=1.0, normalOpacity=1.0, angleFadeStart=50.0, angleFadeEnd=75.0,
+            depthFade=0.2, drawDistance=80.0)])
+        o["scale"] = [w, l, 0.8]                                # (the box: 0.4 m above and below the road)
+        out.append(o)
+    return out
+
+
 def exclusions():
     out = []
     for i, (x0, x1, y0, y1) in enumerate(footprints()):
@@ -229,6 +256,7 @@ def main(argv=None) -> int:
     with open(prefab, "w") as f:
         json.dump({"version": 2, "object": jeep_prefab()}, f, indent=1)
         f.write("\n")
+    objects += potholes()  # (after the prefab: new ids, the prefab's stay as they were)
     path = args.out or os.path.join(args.assets, "scenes", SCENE)
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     with open(path, "w") as f:

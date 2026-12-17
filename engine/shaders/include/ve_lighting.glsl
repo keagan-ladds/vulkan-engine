@@ -212,6 +212,11 @@ vec3 veFresnelSchlick(float cosTheta, vec3 F0)
 // transparency thins its body but not its reflection (standard.frag).
 float veDiffuseWeight = 1.0;
 float veSpecularWeight = 1.0;
+// How much of directional light 0 (the sun) the surface's own relief lets
+// through (1 = all): parallax occlusion's self-shadow (ve_parallax.glsl,
+// veParallaxShadow). Set before veEvaluateLighting; it multiplies that light's
+// shadow, as the shadow map's would.
+float veSun0SelfShadow = 1.0;
 
 // Radiance reflected towards V from a light arriving from direction L.
 vec3 veBRDF(VeSurface s, vec3 V, vec3 L, vec3 radiance)
@@ -660,6 +665,7 @@ vec3 veEvaluateLighting(VeSurface s, out float sun0Shadow, out vec3 ambient)
         float ndl = dot(s.normal, l);
         if (ndl <= 0.0) continue;
         float shadow = veDirectionalShadow(i, s.position, s.normal, viewDepth);
+        if (i == 0u) shadow *= veSun0SelfShadow;
         if (i == 0u) sun0Shadow = shadow;
         color += veBRDF(s, V, l, L.color.rgb * (shadow * veMicroShadow(s.microShadow, ndl)));
     }

@@ -27,6 +27,11 @@
 //   rough / metal: values, multiplied by the mask texture's G / B
 //   opacity : colour alpha * albedo texture alpha * mask alpha * fades,
 //             times each channel's own opacity
+//   parallax: a height map (R: 1 = the surface, 0 = `parallaxDepth` metres
+//             below) makes the decal look dug in: every decal texture is read
+//             where the view ray meets the height field (ve_parallax.glsl);
+//             without a normal texture the field's slopes light it, and the
+//             relief can shade itself from the sun (veSun0SelfShadow)
 //   fades   : surfaces turned away from the projection direction (angle fade,
 //             never on back faces: no bleeding through thin walls), the
 //             front/back of the box (depth fade), distance and lifetime (CPU)
@@ -36,6 +41,7 @@
 #define VE_DECALS_GLSL
 
 #include "ve_lighting.glsl" // (VeSurface; that file includes this one at its end)
+#include "ve_parallax.glsl"
 
 #define VE_DECAL_LAYERS_ALL 0xFFFFFFFFu
 
@@ -103,6 +109,16 @@ void veApplyDecals(inout VeSurface s, vec3 Ng, vec3 dPdx, vec3 dPdy, uint receiv
         vec2 uv = vec2(local.x + 0.5, 0.5 - local.y);
         vec2 dx = vec2(dot(r0.xyz, dPdx), -dot(r1.xyz, dPdx));
         vec2 dy = vec2(dot(r0.xyz, dPdy), -dot(r1.xyz, dPdy));
+        // Parallax: the box's rows are how u and v run per metre (its projection,
+        // carried on below the surface).
+        uint heightTex = floatBitsToUint(d.parallax.w);
+        bool parallax = d.parallax.x > 0.0 && heightTex != VE_INVALID;
+        VeParallaxHit hit = VeParallaxHit(uv, 0.0);
+        vec3 gu = r0.xyz, gv = -r1.xyz;
+        if (parallax) {
+            hit = veParallax(heightTex, uv, gu, gv, Ng, normalize(frame.cameraPosition.xyz - s.position), d.parallax.x, dx, dy);
+            uv = hit.uv;
+        }
         vec4 albedo = tex.x != VE_INVALID ? veSampleGrad(tex.x, uv, dx, dy) : vec4(1.0);
         vec4 mask = tex.z != VE_INVALID ? veSampleGrad(tex.z, uv, dx, dy) : vec4(1.0);
         a *= albedo.a * mask.a;
@@ -127,8 +143,14 @@ void veApplyDecals(inout VeSurface s, vec3 Ng, vec3 dPdx, vec3 dPdy, uint receiv
             vec3 B = cross(Ng, T);
             vec3 Nd = normalize(T * tn.x + B * tn.y + Ng * max(tn.z, 1e-3));
             N = normalize(mix(N, Nd, a * d.opacity.y));
+        } else if (parallax && d.opacity.y > 0.0) {
+            vec3 Nd = veParallaxNormal(heightTex, uv, gu, gv, Ng, d.parallax.x, dx, dy); // the relief's own slopes
+            N = normalize(mix(N, Nd, a * d.opacity.y));
         }
         s.normal = N;
+        if (parallax && d.parallax.y > 0.0 && frame.lightCounts.x > 0u)
+            veSun0SelfShadow *= mix(1.0, veParallaxShadow(heightTex, hit, gu, gv, Ng, -lights.directional[0].direction.xyz,
+                                                          d.parallax.x, dx, dy), a * d.parallax.y);
     }
 }
 

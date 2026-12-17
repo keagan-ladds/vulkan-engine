@@ -224,10 +224,11 @@ private:
 ///   params[12] = x: glass (1 = alpha thins the body, not the reflection: setGlass);
 ///               y: vertex occlusion (0..1: the vertex colours' alpha dims the fill
 ///               light: setVertexOcclusion);
-///               zw and params 13-15: kept for the standard material, 0
+///               z: parallax depth in metres (0 = off), w: parallax self-shadow 0..1 (setParallax)
+///               params 13-15: kept for the standard material, 0
 ///   textures  = 0 albedo, 1 normal, 2 metallic-roughness (glTF: G=rough, B=metal),
-///               3 emissive, 4 occlusion (R), 15 translucency map (R)
-/// Custom shaders may use params 4-9 and textures 5-14 for their own inputs
+///               3 emissive, 4 occlusion (R), 14 height (R: setParallax), 15 translucency map (R)
+/// Custom shaders may use params 4-9 and textures 5-13 for their own inputs
 /// (params[10] too if their vertex shader isn't standard.vert / shadow.vert).
 class StandardMaterial : public Material {
 public:
@@ -307,7 +308,32 @@ public:
     /// What setVertexOcclusion set (params[12].y).
     float vertexOcclusion() const { return vector(kGlassParam).y; }
 
-    static constexpr uint32_t kGlassParam = 12;          ///< params slot of the glass switch (x: setGlass) and the vertex occlusion (y: setVertexOcclusion)
+    static constexpr uint32_t kGlassParam = 12;          ///< params slot of the glass switch (x: setGlass), the vertex occlusion (y: setVertexOcclusion) and the parallax (zw: setParallax)
+    static constexpr uint32_t kHeightTexture = 14;       ///< texture slot of the parallax height map (setHeightTexture)
+
+    /// Parallax occlusion mapping: depth faked in a flat surface from a height
+    /// map (setHeightTexture), for bricks and their mortar, cobbles, cracks,
+    /// holes, rutted ground. Each pixel follows the view ray down into the
+    /// height field under the surface and shows the texture where the ray meets
+    /// it, so a hole's near rim hides part of its floor and the far wall shows.
+    /// Every texture of the material is read there, with the normal map; with
+    /// no normal map the relief's own slopes light it. The relief can shade
+    /// itself from the sun. Silhouettes, depth, shadow maps and collisions stay
+    /// those of the flat surface: keep it to dents a flat surface could hold.
+    /// Costs 8-32 height lookups per pixel (more at low angles), 8 more for the
+    /// self-shadow. standard.frag only (not standard_painted.frag); the mesh
+    /// needs texture coordinates that change across it.
+    /// @param depth metres between the height map's 1 (white: the surface) and 0
+    ///        (black: deepest); 0 = off (no cost). Measured along the surface, so
+    ///        the same whatever the UV scale. Typical: 0.01-0.03 bricks, 0.1-0.2 a pothole.
+    /// @param selfShadow 0..1: how much the relief shades itself from the sun
+    ///        (directional light 0); 0 = no shadow lookups.
+    StandardMaterial& setParallax(float depth, float selfShadow = 1.0f);
+    /// The parallax depth in metres (params[12].z; 0 = off).
+    float parallaxDepth() const { return vector(kGlassParam).z; }
+    /// The parallax height map (R, linear: 1 = the surface, 0 = setParallax's depth below), slot 14.
+    /// Name it *_height / *_disp or add a .texture file, so it loads as data (not sRGB).
+    StandardMaterial& setHeightTexture(std::shared_ptr<Texture> t) { setTexture(kHeightTexture, std::move(t)); return *this; }
     static constexpr uint32_t kWindParam = 10; ///< params slot of the wind sway (see setWind)
 
     /// Sways the mesh in the wind (frame.globalParams[windSlot]: xy direction,

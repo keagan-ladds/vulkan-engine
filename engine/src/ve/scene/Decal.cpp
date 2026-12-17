@@ -12,8 +12,8 @@ void DecalProjector::reload()
         const std::string& path;
         std::shared_ptr<Texture>& texture;
     };
-    Slot slots[3] = {{albedo, albedoTexture}, {normal, normalTexture}, {mask, maskTexture}};
-    for (int i = 0; i < 3; ++i) {
+    Slot slots[4] = {{albedo, albedoTexture}, {normal, normalTexture}, {mask, maskTexture}, {height, heightTexture}};
+    for (int i = 0; i < 4; ++i) {
         Slot& s = slots[i];
         if (s.path == m_loaded[i]) continue;
         m_loaded[i] = s.path;

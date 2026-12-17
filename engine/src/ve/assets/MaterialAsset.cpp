@@ -39,7 +39,8 @@ void MaterialAsset::apply(StandardMaterial& mat, AssetManager& assets) const
         .setVertexOcclusion(vertexOcclusion)
         .setDecalLayers(receiveDecals ? kDecalLayerAll : 0u)
         .setTranslucency(translucency, translucencyColor)
-        .setGlass(glass && mode == StandardMaterial::Mode::Transparent);
+        .setGlass(glass && mode == StandardMaterial::Mode::Transparent)
+        .setParallax(parallaxDepth, parallaxShadow);
 
     // (Colour / data / normal is each image's own TextureSettings.)
     auto load = [&](const std::string& path) -> std::shared_ptr<Texture> {
@@ -57,6 +58,7 @@ void MaterialAsset::apply(StandardMaterial& mat, AssetManager& assets) const
     mat.setOcclusionTexture(load(occlusion));
     mat.setEmissiveTexture(load(emissiveTexture));
     mat.setTranslucencyTexture(load(translucencyTexture));
+    mat.setHeightTexture(load(height));
 
     // Extra inputs for custom shaders. Slots this file doesn't name are cleared,
     // so removing an entry (live edit) takes its texture / value away again.
@@ -64,15 +66,15 @@ void MaterialAsset::apply(StandardMaterial& mat, AssetManager& assets) const
     if (textures.is_array()) {
         for (const Json& e : textures) {
             const int slot = e.is_object() ? e.value("slot", -1) : -1;
-            if (slot < 5 || slot >= int(StandardMaterial::kTranslucencyTexture)) {
-                log::warn("Material '{}': extra texture slots are 5..{} (got {})", mat.name, StandardMaterial::kTranslucencyTexture - 1, slot);
+            if (slot < 5 || slot >= int(StandardMaterial::kHeightTexture)) {
+                log::warn("Material '{}': extra texture slots are 5..{} (got {})", mat.name, StandardMaterial::kHeightTexture - 1, slot);
                 continue;
             }
             mat.setTexture(uint32_t(slot), load(e.value("path", std::string())));
             texSet[slot] = true;
         }
     }
-    for (uint32_t s = 5; s < StandardMaterial::kTranslucencyTexture; ++s)
+    for (uint32_t s = 5; s < StandardMaterial::kHeightTexture; ++s)
         if (!texSet[s]) mat.setTexture(s, nullptr);
     bool paramSet[kMaterialParamCount] = {};
     if (params.is_array()) {
@@ -126,9 +128,15 @@ void registerAssetTypes(TypeRegistry& r)
         t.field("occlusion", &MaterialAsset::occlusion).assets(images).tooltip("R = ambient occlusion (the ORM file again for a packed texture)");
         t.field("emissiveTexture", &MaterialAsset::emissiveTexture).assets(images);
         t.field("translucencyTexture", &MaterialAsset::translucencyTexture).assets(images).tooltip("R = where light gets through (linear)");
+        t.field("height", &MaterialAsset::height).assets(images)
+            .tooltip("parallax height map: R = 1 the surface, 0 parallaxDepth below (linear: name it *_height)");
+        t.field("parallaxDepth", &MaterialAsset::parallaxDepth).range(0.0f, 0.5f).speed(0.001f)
+            .tooltip("parallax occlusion: metres between the height map's white and black (0 = off); bricks 0.01-0.03, a pothole 0.1-0.2");
+        t.field("parallaxShadow", &MaterialAsset::parallaxShadow).range(0.0f, 1.0f).speed(0.01f)
+            .tooltip("how much the parallax relief shades itself from the sun");
         t.property("textures", FieldKind::Json, [](const MaterialAsset& m) { return m.textures; },
                    [](MaterialAsset& m, const Json& j) { m.textures = j.is_array() ? j : Json::array(); })
-            .tooltip(R"(custom shaders: [{"slot": 5, "path": "textures/x.png"}], slots 5-14)");
+            .tooltip(R"(custom shaders: [{"slot": 5, "path": "textures/x.png"}], slots 5-13)");
         t.property("params", FieldKind::Json, [](const MaterialAsset& m) { return m.params; },
                    [](MaterialAsset& m, const Json& j) { m.params = j.is_array() ? j : Json::array(); })
             .tooltip(R"(custom shaders: [{"slot": 4, "value": [1, 0, 0, 0]}], slots 4-10)");

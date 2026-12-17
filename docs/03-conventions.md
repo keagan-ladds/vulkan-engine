@@ -283,7 +283,7 @@ editor (Assets > Materials) or in a text editor; Save writes the file.
 
 Custom shaders keep StandardMaterial's layout and add inputs:
 `"fragmentShader": "mygame_painted.frag"`,
-`"textures": [{"slot": 5, "path": "textures/grunge.png"}]` (slots 5-14),
+`"textures": [{"slot": 5, "path": "textures/grunge.png"}]` (slots 5-13; 14 is the parallax height map),
 `"params": [{"slot": 4, "value": [0.5, 1, 0, 0]}]` (slots 4-10; see `MaterialAsset.hpp`).
 Enum fields take their names or numbers: `"mode": "Cutout"` or `"mode": 1`.
 
@@ -437,6 +437,39 @@ if (auto hit = physics().raycast(eye, dir, 100.0f))
   spawned ones can be moved with `decals().setTransform(handle, world)`.
 - Normal and mask textures must load as Normal / Data: name them `*_normal` /
   `*_mask` or give them a `.texture` file (see "Import assets").
+
+### Fake depth: parallax occlusion (materials and decals)
+
+A height map plus a depth in metres makes a flat surface look carved in:
+cobbles, cracks, potholes, bricks. The surface steps aside where its near
+rim hides what is behind, and the rim can shade the hollow from the sun.
+Height is the map's red channel: 1 is the surface, 0 is `depth` below it.
+The shader knows nothing else. Water, rubble and ruts all come from the
+textures:
+
+```cpp
+// Standard material (code). In a .material file: "height", "parallaxDepth", "parallaxShadow".
+mat->setHeightTexture(assets.loadTexture("textures/cobbles_height.png"));
+mat->setParallax(0.04f /* m */, 1.0f /* self-shadow strength, 0..1 */);
+
+// Decal: a pothole with a puddle in it.
+auto& p = go.addComponent<ve::DecalProjector>();
+p.albedo = "textures/decals/pothole_albedo.png";  // mud, gravel; the water darker
+p.mask   = "textures/decals/pothole_mask.png";    // A = shape, G = roughness (low on the water)
+p.height = "textures/decals/pothole_height.png";  // a flat plateau at the waterline = the puddle
+p.parallaxDepth = 0.14f; p.parallaxShadow = 1;
+p.roughnessOpacity = 1; p.normalOpacity = 1;
+```
+
+- Without a normal map, the normal comes from the height map, so a flat
+  stretch of the height map shades as flat water. If you give a normal map,
+  keep it consistent with the height map.
+- Keep `parallaxDepth` near the real depth. Steep views of deep maps smear,
+  and silhouettes stay flat: it's a shading trick, not geometry.
+- Cost: 8-32 texture reads per pixel, plus 8 for the self-shadow (sun 0
+  only). Use it on hero surfaces and decals, not on every material.
+- `tools/blender/militia/game_decals.py` generates the pothole set, as an
+  example of building the height, albedo and mask together.
 
 ### Add a full-screen post-process effect
 

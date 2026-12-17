@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 namespace ve {
 
@@ -24,6 +25,10 @@ void Decal::toGpu(const glm::mat4& world, float opacity, GpuDecal& out) const
     out.textures = glm::uvec4(albedoTexture ? albedoTexture->index() : kInvalidIndex,
                               normalTexture ? normalTexture->index() : kInvalidIndex,
                               maskTexture ? maskTexture->index() : kInvalidIndex, layers);
+    const uint32_t height = heightTexture && parallaxDepth > 0.0f ? heightTexture->index() : kInvalidIndex;
+    float heightBits;
+    std::memcpy(&heightBits, &height, sizeof heightBits); // (read back with floatBitsToUint)
+    out.parallax = glm::vec4(std::max(parallaxDepth, 0.0f), std::clamp(parallaxShadow, 0.0f, 1.0f), 0.0f, heightBits);
 }
 
 glm::mat4 DecalSystem::onSurface(const glm::vec3& point, const glm::vec3& normal, const glm::vec2& size, float depth,
