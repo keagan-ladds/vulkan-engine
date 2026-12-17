@@ -22,6 +22,7 @@ project cold and keep going.
 | [15-homestead-lookdev.md](15-homestead-lookdev.md) | The homestead look-dev: the art target built and path-traced in Blender, frame by frame from blockout to final (not engine output) |
 | [16-homestead-in-engine.md](16-homestead-in-engine.md) | **In progress:** the look-dev homestead as game assets and a sandbox scene: how the bakes are made, the light, stage-by-stage frames beside the Blender target |
 | [17-militia-outpost.md](17-militia-outpost.md) | The militia outpost: an original checkpoint, compound, perimeter and patrol vehicle built in Blender, and the sandbox scene made from it with the homestead's pipeline (no engine changes) |
+| [19-npc-architecture.md](19-npc-architecture.md) | **Design:** NPCs: factions, perception and memory, foot and vehicle movement behind one interface, goal-scoring brains, squads, routes, sites, off-screen simulation, and the build order |
 | [13-showcase.md](13-showcase.md) | The showcase scene: a savanna waystation dressed with CC0 photoscans, how its assets are processed and regenerated |
 | [12-outpost-kit.md](12-outpost-kit.md) | The sandbox's outpost kit: Blender-made buildings and props with three levels of detail, how they're generated, the test scene |
 | [18-perf-tests.md](18-perf-tests.md) | Performance tests that need a real GPU (standard shader variants: translucency, discard / early-Z), with scripts in `tools/perf` |
