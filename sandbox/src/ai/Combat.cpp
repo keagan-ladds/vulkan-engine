@@ -2,6 +2,7 @@
 
 #include "Player.hpp"
 #include "ai/Faction.hpp"
+#include "ai/Npc.hpp"
 #include "ai/Perception.hpp"
 
 #include <ve/debug/Debug.hpp>
@@ -143,6 +144,24 @@ ve::GameObject* Weapon::friendInLine(const glm::vec3& target, float errorDegrees
     return found;
 }
 
+void suppressAlong(ve::Scene& scene, const glm::vec3& from, const glm::vec3& to, uint64_t shooter, const ve::GameObject* hit)
+{
+    const glm::vec3 mid = 0.5f * (from + to);
+    const glm::vec3 seg = to - from;
+    const float len2 = std::max(glm::dot(seg, seg), 1e-6f);
+    scene.forEachWithin<Npc>(mid, 0.5f * std::sqrt(len2) + kNearMiss + 1.0f, [&](Npc& n, float) {
+        if (n.id() == shooter || n.dead() || !n.activeSelf()) return;
+        for (const ve::Transform* t = hit ? &hit->transform() : nullptr; t; t = t->parent())
+            if (&t->gameObject() == &n) {
+                n.nearMiss(shooter, from); // (hit: that keeps its head down too)
+                return;
+            }
+        const glm::vec3 body = n.transform().position() + glm::vec3(0.0f, 1.0f, 0.0f);
+        const float k = std::clamp(glm::dot(body - from, seg) / len2, 0.0f, 1.0f);
+        if (glm::distance(from + seg * k, body) < kNearMiss) n.nearMiss(shooter, from);
+    });
+}
+
 std::optional<Shot> Weapon::fire(const glm::vec3& target, float errorDegrees, std::mt19937& rng)
 {
     if (!ready()) return std::nullopt;
@@ -176,7 +195,8 @@ std::optional<Shot> Weapon::fire(const glm::vec3& target, float errorDegrees, st
     if (m_ammo <= 0) reload();
     if (m_flashLight)
         if (auto* l = m_flashLight->getComponent<ve::PointLight>()) l->enabled = true, m_flash = 0.05f;
-    Perception::emitSound(gameObject().scene(), {shot.from, kGunshotRange, gameObject().id()});
+    Perception::emitSound(gameObject().scene(), {shot.from, kGunshotRange, gameObject().id(), true});
+    suppressAlong(gameObject().scene(), shot.from, shot.to, gameObject().id(), shot.hit);
     if (ve::debug::enabled("AI brains")) ve::debug::line(shot.from, shot.to, {1.0f, 0.9f, 0.4f, 1.0f}, {.duration = 0.15f});
     return shot;
 }

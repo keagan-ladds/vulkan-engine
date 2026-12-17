@@ -25,6 +25,8 @@ std::vector<std::unique_ptr<Goal>> makeGoals()
     goals.push_back(std::make_unique<InvestigateGoal>());
     goals.push_back(std::make_unique<SearchGoal>());
     goals.push_back(std::make_unique<EngageGoal>());
+    goals.push_back(std::make_unique<RetreatGoal>());
+    goals.push_back(std::make_unique<FleeGoal>());
     return goals;
 }
 
@@ -274,7 +276,10 @@ float EngageGoal::score(Npc& npc)
 {
     const Known* t = npc.perception().bestThreat();
     if (!t || !npc.weapon()) return 0.0f;
-    return t->visible || npc.perception().clock() - t->lastPerceived < lostAfter ? 0.9f : 0.0f;
+    const float lost = npc.perception().clock() - t->lastPerceived;
+    Squad* squad = npc.squadObject();
+    const bool suppressing = squad && squad->count() >= 2 && lost < suppressTime; // (it may give suppressing fire)
+    return t->visible || lost < lostAfter || suppressing ? 0.9f : 0.0f;
 }
 
 namespace {
@@ -358,9 +363,10 @@ bool EngageGoal::update(Npc& npc, float dt)
     Squad* squad = npc.squadObject();
     m_badCoverFor -= dt;
     // Cover, while it can see the target and is in range (checked every 2 s; a spot that no
-    // longer hides it, as the target moves, is given up for another).
+    // longer hides it, as the target moves, is given up for another), or while pinned down.
     const bool approach = !t->visible || d > npc.tuning().engageRange;
-    if (approach || coverRadius <= 0.0f) {
+    const bool pinned = npc.suppressed();
+    if ((approach && !pinned) || coverRadius <= 0.0f) {
         m_hasCover = m_inCover = false;
     } else if ((m_coverCheck -= dt) <= 0.0f) {
         m_coverCheck = 2.0f;
@@ -392,10 +398,20 @@ bool EngageGoal::update(Npc& npc, float dt)
             }
         }
     }
+    // Pinned down in (or on the way to) cover: keep its head down, aiming, and don't fire.
+    if (pinned && m_hasCover) {
+        npc.aim(t->position, dt);
+        return true;
+    }
     // A token only for a member that could fire now: the target in sight, and not on the run
-    // to cover or stepping out of a friend's line (else it would sit on it).
+    // to cover or stepping out of a friend's line (else it would sit on it); or, in a squad,
+    // the target just out of sight within range: fire at where it went (suppressing fire).
     const bool canFire = !running && t->visible && m_sidestep <= 0.0f;
-    const bool mayFire = canFire && (!squad || squad->mayFire(npc));
+    const float lost = npc.perception().clock() - t->lastPerceived;
+    const bool suppress = !t->visible && !running && !pinned && m_sidestep <= 0.0f && squad && squad->count() >= 2 &&
+                          lost < suppressTime && d < npc.tuning().engageRange;
+    const bool mayFire = (canFire || suppress) && (!squad || squad->mayFire(npc));
+    if (squad && !canFire && !suppress) squad->returnToken(npc); // (can't use one now: someone else may)
     if (running || (!mayFire && m_hasCover)) { // on the way to cover, or no token: wait there, aiming
         npc.aim(t->position, dt);
         return true;
@@ -416,21 +432,24 @@ bool EngageGoal::update(Npc& npc, float dt)
         return true;
     }
     m_flanking = false;
-    // Harder far away and against a moving target.
-    const float error = npc.tuning().accuracy + d / 40.0f + std::min(glm::length(t->velocity), 8.0f) * 1.5f;
+    // Harder far away and against a moving target; wider at a target out of sight, or pinned down.
+    const float error = npc.tuning().accuracy + d / 40.0f + std::min(glm::length(t->velocity), 8.0f) * 1.5f +
+                        (suppress ? 3.0f : 0.0f) + (pinned ? 4.0f : 0.0f);
     npc.aim(t->position, dt);
     if (m_sidestep > 0.0f) { // getting a friend out of the line of fire
         m_sidestep -= dt;
         return true;
     }
-    if (approach) m.moveTo(t->position, Urgency::Run);
+    const bool suppressing = suppress && mayFire; // it stays where it is and fires at the spot
+    if (approach && !suppressing) m.moveTo(t->position, Urgency::Run);
     else if (!m_hasCover && m.state() == MoveState::Moving) m.stop();
-    if (!t->visible) return true;
+    if (!t->visible && !suppressing) return true;
     if ((m_react -= dt) > 0.0f) return true;
     if (!w->ready() || !mayFire) return true;
     if (ve::GameObject* friend_ = w->friendInLine(t->position, error)) {
-        // Hold fire; step sideways, away from the friend, for a moment.
+        // Hold fire (its token to someone with a clear line); step sideways, away from the friend, for a moment.
         ++heldFire;
+        if (squad) squad->returnToken(npc);
         const glm::vec3 to = glm::normalize(t->position - me + glm::vec3(1e-4f));
         glm::vec3 across(-to.z, 0.0f, to.x);
         if (glm::dot(across, friend_->transform().position() - me) > 0.0f) across = -across;
@@ -441,13 +460,125 @@ bool EngageGoal::update(Npc& npc, float dt)
         m_sidestep = 1.0f;
         return true;
     }
-    w->fire(t->position, error, npc.rng());
+    if (w->fire(t->position, error, npc.rng()) && suppressing) {
+        if (suppressShots++ == 0) npc.log("gives suppressing fire");
+    }
     return true;
 }
 
 void EngageGoal::exit(Npc& npc)
 {
     npc.relax();
+}
+
+// --- Retreat ----------------------------------------------------------------------------
+
+float RetreatGoal::score(Npc& npc)
+{
+    const Squad* squad = npc.squadObject();
+    return squad && squad->retreating() ? 0.95f : 0.0f;
+}
+
+void RetreatGoal::enter(Npc& npc)
+{
+    npc.relax();
+}
+
+void RetreatGoal::exit(Npc& npc)
+{
+    npc.relax();
+}
+
+bool RetreatGoal::update(Npc& npc, float dt)
+{
+    Squad* squad = npc.squadObject();
+    if (!squad || !squad->retreating()) return false;
+    // Its place in a wedge at the regroup point, facing back towards the threats.
+    const glm::vec3 at = squad->regroupPoint(), threats = squad->threatsAt();
+    glm::vec3 back = at - threats;
+    back.y = 0.0f;
+    back = glm::length(back) > 1e-3f ? glm::normalize(back) : glm::vec3(0, 0, 1);
+    const glm::vec3 across(-back.z, 0.0f, back.x);
+    const int i = std::max(0, squad->indexOf(npc));
+    const float row = float((i + 1) / 2), side = (i % 2 == 1) ? -1.0f : 1.0f;
+    glm::vec3 spot = at + across * (side * squad->spacing * row * 0.8f) + back * (squad->spacing * row * 0.5f);
+    if (ve::NavMeshSurface* nav = ve::NavMeshSurface::find(npc.scene()))
+        if (const auto q = nav->nearestPoint(spot, {3.0f, 6.0f, 3.0f})) spot = *q;
+    Mover& m = npc.mover();
+    if (flatDistance(npc.transform().position(), spot) > 1.5f) {
+        m.moveTo(spot, Urgency::Run);
+    } else {
+        if (m.state() == MoveState::Moving) m.stop();
+        npc.aim(threats, dt);
+    }
+    return true;
+}
+
+// --- Flee -------------------------------------------------------------------------------
+
+bool FleeGoal::danger(Npc& npc, glm::vec3& at) const
+{
+    const Perception& p = npc.perception();
+    const glm::vec3 me = npc.transform().position();
+    float best = 1e9f;
+    const auto consider = [&](const glm::vec3& where, float range) {
+        const float d = flatDistance(me, where);
+        if (d < range && d < best) best = d, at = where;
+    };
+    if (!npc.weapon()) { // a civilian: armed enemies, gunfire, rounds flying past
+        const float range = fleeRange * (m_running ? 1.6f : 1.0f);
+        for (const Known& k : p.known())
+            if (k.spotted() && k.combatant && k.hostile() && p.clock() - k.lastPerceived < calmAfter) consider(k.position, range);
+        if (const auto g = p.gunshot(); g && p.clock() - g->time < calmAfter) consider(g->position, range);
+        return best < 1e8f;
+    }
+    // An armed loner, badly hurt: away from its threat.
+    Squad* squad = npc.squadObject();
+    if ((squad && squad->count() > 1) || npc.health().current >= woundedBelow * npc.health().max) return false;
+    if (const Known* t = p.bestThreat(); t && p.clock() - t->lastPerceived < calmAfter) consider(t->position, 1e8f);
+    return best < 1e8f;
+}
+
+float FleeGoal::score(Npc& npc)
+{
+    glm::vec3 at;
+    return danger(npc, at) ? 0.97f : 0.0f;
+}
+
+void FleeGoal::enter(Npc& npc)
+{
+    npc.relax();
+    m_replan = 0.0f;
+    m_to = npc.transform().position();
+    m_running = true;
+    ++fled;
+    if (npc.perception().clock() - m_logged > 15.0f) npc.log("flees");
+    m_logged = npc.perception().clock();
+}
+
+void FleeGoal::exit(Npc& npc)
+{
+    m_running = false;
+    npc.relax();
+}
+
+bool FleeGoal::update(Npc& npc, float dt)
+{
+    glm::vec3 from;
+    if (!danger(npc, from)) return false;
+    const glm::vec3 me = npc.transform().position();
+    // Away from it, fleeDistance at a time (again once there, or every 3 s as it moves).
+    if ((m_replan -= dt) <= 0.0f || flatDistance(me, m_to) < 2.0f) {
+        m_replan = 3.0f;
+        glm::vec3 away = me - from;
+        away.y = 0.0f;
+        away = glm::length(away) > 1e-3f ? glm::normalize(away) : glm::vec3(0, 0, 1);
+        m_to = me + away * fleeDistance;
+        if (ve::NavMeshSurface* nav = ve::NavMeshSurface::find(npc.scene()))
+            if (const auto q = nav->nearestPoint(m_to, {8.0f, 10.0f, 8.0f})) m_to = *q;
+    }
+    npc.mover().moveTo(m_to, Urgency::Run);
+    return true;
 }
 
 // --- Search -----------------------------------------------------------------------------

@@ -92,6 +92,7 @@ struct Stimulus {
     glm::vec3 position{0.0f}; ///< where it was made
     float range = 30.0f;      ///< how far it carries (m): 120 a gunshot, 40 an engine, 8 running steps
     uint64_t source = 0;      ///< the GameObject that made it (0: unknown, e.g. a falling tree)
+    bool gunshot = false;     ///< a shot fired: civilians run from it (FleeGoal)
 };
 
 /// A noise with no known source, to investigate.
@@ -129,11 +130,15 @@ public:
     const Known* bestThreat() const;
     /// The latest noise with no known source still in memory, if any.
     std::optional<Disturbance> disturbance() const { return m_disturbance; }
+    /// The latest gunshot it heard (Stimulus::gunshot), someone else's, if any: where it was
+    /// fired from and when (Perception::clock()). Kept until clear().
+    std::optional<Disturbance> gunshot() const { return m_gunshot; }
 
     /// Hears `s` if it is within its range (emitSound calls this).
     void hear(const Stimulus& s);
     /// `attacker` (0: unknown) hurt this NPC from `from`: it becomes known, spotted
-    /// and hostile (a grudge), or a disturbance if unknown.
+    /// and hostile (a grudge; not for one of its own faction: that was an accident),
+    /// or a disturbance if unknown.
     void onAttacked(uint64_t attacker, const glm::vec3& from);
     /// A squad mate's report of `k` (Squad's radio): merged into memory unless this NPC
     /// perceived it itself since; it counts as perceived now, a grudge carries over.
@@ -164,6 +169,7 @@ private:
 
     std::vector<Known> m_known;
     std::optional<Disturbance> m_disturbance;
+    std::optional<Disturbance> m_gunshot;
     float m_clock = 0.0f;
     float m_untilSight = 0.0f;  ///< seconds to the next sight check
     float m_sinceSight = 0.0f;  ///< seconds since the last one

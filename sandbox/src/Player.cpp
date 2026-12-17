@@ -247,8 +247,11 @@ void Player::throwRock()
 bool Player::shoot(const glm::vec3& direction)
 {
     const auto hit = physics().raycast(eyePosition(), direction, 150.0f);
-    // NPCs hear it, and whoever it hits is hurt (docs/19-npc-architecture.md).
-    Perception::emitSound(scene(), {eyePosition(), kGunshotRange, id()});
+    // NPCs hear it, NPCs it nearly hits keep their heads down, and whoever it hits is hurt
+    // (docs/19-npc-architecture.md).
+    Perception::emitSound(scene(), {eyePosition(), kGunshotRange, id(), true});
+    suppressAlong(scene(), eyePosition(), hit ? hit->point : eyePosition() + glm::normalize(direction) * 150.0f, id(),
+                  hit ? hit->gameObject : nullptr);
     if (!hit) return false;
     if (hit->gameObject && applyDamage(*hit->gameObject, kShotDamage, id(), eyePosition())) return true;
     // Only on things that don't move: a decal stays where it was put (a

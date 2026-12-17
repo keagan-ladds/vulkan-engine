@@ -266,6 +266,21 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   shot and log line, headless and with no GPU, and `tools/ai_replay.py` turns
   the recording into an MP4 (the navmesh as the map; goals, health and the
   log in a side panel). Autotest `ai` step 96 checks a recording.
+- **Squad tactics: suppression, falling back, calling for help, running
+  away** (sandbox, docs/19-npc-architecture.md section 5 and the goals
+  table): rounds, the player's too, pin down the NPCs they hit or pass close
+  to (`suppressAlong`, `Npc::suppression`; two rifles do it, one can't), and
+  a pinned-down NPC keeps to cover and holds fire; a squad member with an
+  attack token keeps firing at where its target ducked out of sight while the
+  others close in (`EngageGoal::suppressTime`); a squad down to half and
+  outnumbered falls back and regroups (`RetreatGoal`, `Squad::retreatBelow`),
+  and an outnumbered squad calls its faction's nearest site, which sends its
+  reserves to the squad (`Squad::callForHelp`); civilians run from armed
+  enemies and gunfire, and a badly hurt loner runs too (`FleeGoal`; a new
+  unarmed `villager` archetype). Squad members hand back an attack token they
+  can't use (`Squad::returnToken`), and a hit from one's own side is an
+  accident, not a grudge. Sounds carry `Stimulus::gunshot`
+  (`Perception::gunshot()`). Autotest `ai` step 98 and two step-93 checks.
 - **Off-screen squads go by road and navmesh, take vehicles, go home and
   stream with the world** (sandbox, docs/19-npc-architecture.md, "Off-screen
   simulation"): a riding token follows the road the way a driver would

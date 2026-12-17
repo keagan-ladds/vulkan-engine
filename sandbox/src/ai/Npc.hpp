@@ -160,6 +160,18 @@ public:
     /// yet, as it starts.
     void killOffScreen(const glm::vec3& at, float yaw, uint64_t killer);
 
+    // --- Under fire ------------------------------------------------------------------------
+    /// A round fired by object `shooter` from `from` just missed (or hit) it (suppressAlong): its
+    /// suppression rises by kSuppressPerMiss (to at most 2), and it knows where the shot came from.
+    void nearMiss(uint64_t shooter, const glm::vec3& from);
+    /// How pinned down it is: 0 (calm) up; it falls by kSuppressDecay a second.
+    float suppression() const { return m_suppression; }
+    /// Pinned down (suppression() >= 1): it keeps to cover, or looks for some, and holds fire.
+    bool suppressed() const { return m_suppression >= 1.0f; }
+    static constexpr float kSuppressPerMiss = 0.2f; ///< suppression added by each near miss (one rifle, about 3 rounds a second, can't outrun kSuppressDecay: it takes two)
+    static constexpr float kSuppressDecay = 0.6f;    ///< suppression lost per second
+    int pinnedDown = 0; ///< times it became suppressed (tests)
+
     // --- Body language -------------------------------------------------------------------
     /// Turns to face `point` this frame (at its turning speed) and stops the agent turning it.
     void face(const glm::vec3& point, float dt);
@@ -203,6 +215,7 @@ private:
     bool m_dead = false, m_aiming = false, m_walking = false, m_asleep = false;
     float m_lookPhase = 0.0f;
     float m_restoreHealth = -1.0f; // >= 0: restoreAsleep() set the health; start() keeps it
+    float m_suppression = 0.0f;    // see suppression()
     bool m_started = false;
     uint64_t m_killedBy = ~0ull;   // killOffScreen() before it started: its killer
     int m_loggedSwitches = 0;

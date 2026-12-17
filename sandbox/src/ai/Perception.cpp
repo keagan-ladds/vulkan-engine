@@ -232,6 +232,7 @@ void Perception::hear(const Stimulus& s)
     if (d > s.range || s.range <= 0.0f) return;
     const float strength = 1.0f - d / s.range;
     const ve::GameObject* source = s.source ? gameObject().scene().findById(s.source) : nullptr;
+    if (s.gunshot && source != &gameObject()) m_gunshot = Disturbance{s.position, m_clock, strength};
     if (!source || source == &gameObject()) {
         if (source) return; // its own noise
         m_disturbance = Disturbance{s.position, m_clock, strength};
@@ -254,7 +255,8 @@ void Perception::onAttacked(uint64_t attacker, const glm::vec3& from)
         return;
     }
     Known& k = entry(attacker, source);
-    k.grudge = true;
+    // Its own side's stray round is an accident, not a grudge (else squad mates would fight it out).
+    if (k.faction < 0 || k.faction != faction()) k.grudge = true;
     k.awareness = 1.0f;
     if (!k.visible) k.position = from;
     k.lastPerceived = m_clock;
@@ -282,6 +284,7 @@ void Perception::clear()
 {
     m_known.clear();
     m_disturbance.reset();
+    m_gunshot.reset();
 }
 
 void Perception::emitSound(const ve::Scene& scene, const Stimulus& s)

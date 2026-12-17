@@ -142,8 +142,9 @@ goals.
 | Watch | 0.35 | a wary (not hostile) stranger is in view within 25 m: stops and keeps an eye on them, for 12 s unless they come within 6 m |
 | Investigate | 0.5 | a noise with no source, or a half-seen hostile or wary figure (awareness 0.25-1): walks there and looks around |
 | Search | 0.7 | a threat seen earlier is out of view for 1.5 s: runs to where it was heading, then checks a few navmesh points around it, then gives up |
-| Engage | 0.9 | a threat is in view or was in the last 1.5 s: aims, closes in beyond `engageRange`, takes cover, fires after a reaction time |
-| TakeCover, Flee | | not built yet (planned: under fire or reloading in the open; outmatched, or a civilian facing any threat) |
+| Engage | 0.9 | a threat is in view or was in the last 1.5 s (in a squad of two or more, 4 s: `suppressTime`): aims, closes in beyond `engageRange`, takes cover, fires after a reaction time; pinned down, keeps to cover and holds fire (below) |
+| Retreat | 0.95 | its squad is falling back (`Squad::retreating`): runs to its place round the regroup point, facing the threats, and doesn't fire |
+| Flee | 0.97 | a civilian (no rifle) knows of an armed enemy, or heard a shot, within `fleeRange` (50 m) in the last `calmAfter` (8 s); or an armed NPC with no squad mates left is below `woundedBelow` (30 %) of its health with a threat about: runs `fleeDistance` (40 m) away from it, and again while it is still near (once running, it keeps on till the threat is 1.6 × `fleeRange` away) |
 | Follow | 0.2 | a squad member other than the leader: keeps its place in the wedge behind the leader (runs when more than 8 m off); stops and looks around when the leader stops |
 
 The brain thinks every 0.25 s; a goal takes over only when it beats the
@@ -162,8 +163,9 @@ Adding a behaviour means adding one goal class and its scoring.
 NPC types are archetypes, entries of `sandbox/assets/ai/archetypes.json`:
 faction, model, uniform colours (by material name), health, senses, rifle
 and skill (`accuracy`, `reactionTime`, `engageRange`, walking and running
-speeds, `canDrive`). A rifleman and a raider differ only in data. Two exist:
-`militia_rifleman` and `gang_raider`.
+speeds, `canDrive`). A rifleman and a raider differ only in data. Three
+exist: `militia_rifleman`, `gang_raider` and `villager` (unarmed: an
+archetype without a `weapon` is a civilian, who runs from danger).
 
 Why not one big behaviour tree or GOAP:
 - Reactive interrupts (shot at mid-patrol) turn a single tree into
@@ -265,11 +267,46 @@ friend. It runs there without firing, then fires from it. A spot the target
 can now see round is given up for another; one it can't reach in 6 s is
 skipped for 15 s. Squad members only take an attack token when they can use
 it (the target in sight, not running to cover or stepping out of a friend's
-line), so the tokens keep going round. A wall put up in play needs
+line), so the tokens keep going round; one that can't use its token (a
+friend in its line, the target out of sight) gives it back at once
+(`Squad::returnToken`). A wall put up in play needs
 `NavMeshSurface::rebuild(area)` before the navmesh goes round it.
 
-Not built yet: retreat and regroup, suppressing fire, and crouching (the
-villager stand-in has no crouch).
+**Suppression** (built after step 6). Every round, the player's too, pins
+down the NPCs it hits or passes within 2.5 m of (`suppressAlong`,
+`Npc::nearMiss`): their `suppression()` rises by 0.2 a round and falls by
+0.6 a second, so one rifle (about 3 rounds a second) can't pin anyone down
+on its own but two can. At 1 or more an NPC is suppressed: in a fight it
+looks for cover even while closing in, and once it has a spot it keeps its
+head down there and holds fire; with no cover it fires back, wider (+4°).
+A near miss also tells it where the shot came from. Rounds from its own side
+that hit it are taken as accidents, not grudges.
+
+**Suppressing fire.** A squad member with an attack token whose target ducks
+out of sight keeps firing at where it was last seen, for up to
+`suppressTime` (4 s) and within `engageRange`, a little wider (+3°); the
+others close in on the spot. Then Search takes over, as before.
+
+**Falling back and regrouping** (`Squad::tactics`, twice a second awake).
+When the members alive are at most `retreatBelow` (half) of the most it has
+had, and the threats its members know of (alive, perceived in the last 10 s)
+are at least as many, the squad falls back: to its home if that lies away
+from the threats and not much further, else `retreatDistance` (40 m)
+straight back, on the navmesh. Its members run there (Retreat) without
+firing; once all are there, or after `regroupTime` (20 s), it regroups
+(`regroups`) and fights on, counting its most members afresh. It drops an
+order as it falls back; a squad without a route then holds the regroup
+point till it has been quiet, and goes home.
+
+**Calling for help.** A squad (not a reserve) that the threats outnumber, or
+that falls back, calls its faction's nearest site within that site's
+`helpRange` (`Squad::callForHelp`): the site goes on Alert and sends its
+reserves to the squad's position (`Site::sendReserves`), at most once per
+`callCooldown` (60 s). A squad standing inside one of its side's sites doesn't
+call: that site's own alarm already sends the reserves.
+
+Not built yet: crouching (the villager stand-in has no crouch animation, so
+an NPC in cover or pinned down stands).
 
 ## 6. Routes and sites (built: steps 3-5)
 
@@ -320,8 +357,8 @@ rejoins the road).
   route) and reports the site to its own faction's nearest site, which goes
   Alert. (`assaults` and `bypasses` count both.)
 
-Not built yet: a patrol calling reinforcements to its own position, and sites
-being taken over.
+A patrol also calls reinforcements to its own position when outnumbered
+(section 5, "Calling for help"). Not built yet: sites being taken over.
 
 ## 7. Off-screen simulation (built: step 6 and after)
 
@@ -420,7 +457,7 @@ Each step is playable and tested (`SAVANNA_AUTOTEST=ai`):
 |---|---|
 | `sandbox/src/ai/Faction.hpp/.cpp` | `FactionTable` (loads `ai/factions.json`, reloads when it changes; stance, hostility, `adjust`) and the `Faction` component |
 | `sandbox/src/ai/Perception.hpp/.cpp` | `Perceivable`, `Perception` (sight, hearing, attacks, memory, `bestThreat`), `Stimulus`, the "AI perception" debug channel |
-| `sandbox/src/ai/Combat.hpp/.cpp` | `Health`, `Weapon` (a hitscan rifle: rate, magazine, reloading, a muzzle flash, every shot heard), `applyDamage` (NPC health or the player; a grudge, and the victim's faction likes the attacker's 15 less per hit) |
+| `sandbox/src/ai/Combat.hpp/.cpp` | `Health`, `Weapon` (a hitscan rifle: rate, magazine, reloading, a muzzle flash, every shot heard), `applyDamage` (NPC health or the player; a grudge, and the victim's faction likes the attacker's 15 less per hit), `suppressAlong` (rounds pin down the NPCs they pass) |
 | `sandbox/src/ai/Mover.hpp/.cpp` | `Mover` (moveTo, stop, state) and `FootMover` (the NavAgent, walking or running; a move fails after 3 s without progress) |
 | `sandbox/src/ai/Brain.hpp/.cpp`, `Goals.hpp/.cpp` | the brain and its goals |
 | `sandbox/src/ai/Npc.hpp/.cpp` | `Npc`: the body (the villager model as a stand-in, recoloured, with a stand-in rifle in its right hand and the arm aimed by IK), its parts, the archetype, routes, dying (it lies down; others forget it), the "AI brains" debug channel |
@@ -514,6 +551,8 @@ the player out of the way. It checks that he:
 - hears the player sprint up, watches them and holds fire;
 - with a low wall put up beside him and a raider in the open ahead, gets
   behind the wall (it between him and the raider) and fires over it;
+- pinned down there by rounds flying past, holds fire until it wears off,
+  then fires again;
 - when the player shoots him, is hurt, holds a grudge and fights back (the
   militia's reputation with the player drops to -35).
 
@@ -577,3 +616,17 @@ it fits the camp's navmesh, and checks that:
 - a reserve of one sent 20 m away holds there, then (3 s quiet) goes home;
 - a scout sent along the road out of the camp's navmesh doesn't wake there
   with the player beside it, and wakes once ordered back onto the navmesh.
+
+Step 98 (squad tactics, on the camp's navmesh, the player out of sight)
+checks that:
+- three riflemen firing at a raider in the open (it can't see, fire or die)
+  pin it down;
+- when it can no longer be seen, a member with a token keeps firing at where
+  it was (suppressing fire) while another closes in;
+- a patrol of four that loses two to three raiders calls its post for help
+  (the post's reserve is sent to where the patrol is) and falls back: the
+  two run without firing and regroup at least 15 m further from the raiders;
+- a villager who sees an armed raider runs from it, and another who hears a
+  shot 25 m off runs from that;
+- a militiaman on his own at 20 % health runs from a raider rather than
+  fight.

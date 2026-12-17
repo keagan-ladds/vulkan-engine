@@ -87,6 +87,33 @@ public:
     int assaults = 0; ///< hostile sites it decided to attack (tests)
     int bypasses = 0; ///< hostile sites it went round and reported (tests)
 
+    // --- Tactics ---------------------------------------------------------------------------
+    /// It falls back when the members alive are at most this share of the most it has had
+    /// (counted again after each regroup) and the threats its members know of are at least
+    /// as many as them. 0 = never.
+    float retreatBelow = 0.5f;
+    float retreatDistance = 40.0f; ///< m it falls back from where it stands, away from the threats (or home, if that's away from them and nearer)
+    float regroupTime = 20.0f;     ///< s at most it falls back before it fights again (sooner once all are at the regroup point)
+    float callCooldown = 60.0f;    ///< s between its calls for help (callForHelp)
+    /// Falling back to regroupPoint() (members run there and don't fire: RetreatGoal).
+    bool retreating() const { return m_retreating; }
+    /// Where it regroups while retreating().
+    glm::vec3 regroupPoint() const { return m_regroupAt; }
+    /// Where the threats were when it fell back (the middle of them).
+    glm::vec3 threatsAt() const { return m_threatsAt; }
+    /// How many threats (distinct, alive) its members have perceived in the last 10 s, and
+    /// (into `centre`) the middle of where they were.
+    int threatsKnown(glm::vec3& centre);
+    /// Asks its faction's nearest site within that site's helpRange to send its reserves
+    /// to where the squad is (Site::sendReserves), and reports trouble there; not while
+    /// it stands inside one of its side's sites (whose alarm does that). Done by itself
+    /// when the threats outnumber it or it falls back, once per callCooldown. Returns
+    /// whether any were sent.
+    bool callForHelp();
+    int retreats = 0; ///< times it fell back (tests)
+    int regroups = 0; ///< times it regrouped after falling back (tests)
+    int calls = 0;    ///< calls for help that sent someone (tests)
+
     void update(float dt) override;
 
     /// The members alive, leader first (in the order they joined).
@@ -101,6 +128,9 @@ public:
     /// one is free. Tokens expire after tokenTime, and a member whose token ran out
     /// lets members already waiting go first for the next tokenTime, so they go round.
     bool mayFire(const Npc& npc);
+    /// `npc` gives its attack token back (if it holds one) because it can't fire now: the
+    /// next member to ask gets it, and `npc` isn't made to wait as after a token runs out.
+    void returnToken(const Npc& npc);
     /// How many tokens are held now (tests).
     int tokensHeld() const { return int(m_tokens.size()); }
     /// Where member `npc` should look on search point `point` around `center` (each
@@ -174,6 +204,14 @@ public:
     int boardings = 0; ///< vehicles it got into off-screen (tests)
 
 private:
+    void tactics();                    // every 0.5 s awake: retreat, regroup, call for help
+    void fallBack(const glm::vec3& threats);
+    bool m_retreating = false;
+    glm::vec3 m_regroupAt{0.0f}, m_threatsAt{0.0f};
+    float m_retreatLeft = 0.0f;
+    int m_peak = 0;                    // the most members it has had (since its last regroup)
+    float m_lastCall = -1e9f;          // m_time of its last call for help
+    float m_untilTactics = 0.0f;
     struct Report {
         Known what;           ///< as the reporter knew it
         uint64_t from = 0;    ///< the reporting member

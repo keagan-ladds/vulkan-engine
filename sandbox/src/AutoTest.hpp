@@ -255,7 +255,10 @@ public:
     uint64_t m_aiHitchhiker = 0; ///< ai: the NPC of no squad beside the convoy's jeep (vehicleNpcStep)
     // Off-screen squads (step 97, AutoTestAi.cpp).
     void offscreenStep();
+    // Squad tactics (step 98, AutoTestAi.cpp).
+    void tacticsStep();
     glm::vec3 m_aiTokenFrom{0.0f};   ///< ai: where the far patrol's token started (offscreenStep)
+    float m_aiDistances[3] = {};     ///< ai: members' distances to a target when it ducked out of sight (tacticsStep)
     float m_aiDirectorWas[8] = {};   ///< ai: the Director's sleep, wake and meet ranges, walk and drive speeds, quiet time, unload and load ranges, to restore (offscreenStep)
     std::string m_aiSeenRoad;        ///< ai: the road a riding token's path followed (offscreenStep)
     float m_aiOffRoad = 0.0f;        ///< ai: the furthest a riding token got from the road's centre line (offscreenStep)

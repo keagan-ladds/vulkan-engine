@@ -163,6 +163,11 @@ bool Squad::mayFire(const Npc& npc)
     return true;
 }
 
+void Squad::returnToken(const Npc& npc)
+{
+    m_tokens.erase(npc.id());
+}
+
 glm::vec3 Squad::searchPoint(Npc& npc, const glm::vec3& center, int point, float radius)
 {
     const int n = std::max(1, int(members().size())), i = std::max(0, indexOf(npc));
@@ -283,6 +288,10 @@ void Squad::update(float dt)
     if ((m_untilSites -= dt) <= 0.0f) {
         m_untilSites = 1.0f;
         sizeUpSites();
+    }
+    if ((m_untilTactics -= dt) <= 0.0f && !m_asleep) {
+        m_untilTactics = 0.5f;
+        tactics();
     }
     // Deliver what is due.
     if (m_asleep) m_queue.clear();
@@ -460,6 +469,107 @@ void Squad::planToken(const glm::vec3& target)
         }
     if (m_path.empty()) m_path = {m_tokenAt, target};
     m_pathIndex = 1;
+}
+
+int Squad::threatsKnown(glm::vec3& centre)
+{
+    std::vector<uint64_t> ids;
+    glm::vec3 sum(0.0f);
+    for (Npc* m : members())
+        for (const Known& k : m->perception().known()) {
+            if (!k.threat() || m->perception().clock() - k.lastPerceived > 10.0f) continue;
+            if (std::find(ids.begin(), ids.end(), k.id) != ids.end()) continue;
+            const ve::GameObject* g = scene().findById(k.id);
+            if (const auto* n = dynamic_cast<const Npc*>(g); !g || (n && n->dead())) continue;
+            ids.push_back(k.id);
+            sum += k.position;
+        }
+    centre = ids.empty() ? position() : sum / float(ids.size());
+    return int(ids.size());
+}
+
+bool Squad::callForHelp()
+{
+    m_lastCall = m_time;
+    const glm::vec3 at = position();
+    Site* best = nullptr;
+    float bestDistance = 1e9f;
+    bool atHome = false; // (standing in one of its side's sites: that site's own alarm sends the reserves)
+    scene().forEachActive<Site>([&](Site& s) {
+        const float d = glm::distance(s.transform().position(), at);
+        if (s.factionIndex() != factionIndex() || factionIndex() < 0) return;
+        atHome |= d <= s.radius;
+        if (d <= s.helpRange && d < bestDistance) best = &s, bestDistance = d;
+    });
+    if (atHome) return false;
+    if (!best) {
+        log("calls for help: no friendly site near");
+        return false;
+    }
+    best->report(at);
+    const int sent = best->sendReserves(at);
+    if (sent == 0) return false; // (its reserves are all out already: the report alone helps)
+    log("calls " + best->name() + " for help: " + std::to_string(sent) + " squad(s) sent");
+    ++calls;
+    return true;
+}
+
+void Squad::fallBack(const glm::vec3& threats)
+{
+    const glm::vec3 at = position();
+    glm::vec3 away = at - threats;
+    away.y = 0.0f;
+    away = glm::length(away) > 1e-3f ? glm::normalize(away) : -m_tokenDir;
+    // Home, if it is on the far side from the threats and not much further; else straight back.
+    glm::vec3 to = at + away * retreatDistance;
+    const glm::vec3 h = home() - at;
+    const float hd = glm::length(glm::vec2(h.x, h.z));
+    if (hd > 5.0f && hd < retreatDistance * 2.5f && glm::dot(glm::vec2(h.x, h.z) / hd, glm::vec2(away.x, away.z)) > 0.5f) to = home();
+    if (ve::NavMeshSurface* nav = ve::NavMeshSurface::find(scene()))
+        if (const auto q = nav->nearestPoint(to, {8.0f, 10.0f, 8.0f})) to = *q;
+    m_retreating = true;
+    m_regroupAt = to;
+    m_threatsAt = threats;
+    m_retreatLeft = regroupTime;
+    ++retreats;
+    // It gives up an order; without a route it then holds the regroup point till it's quiet.
+    if (m_order != Order::None) m_order = Order::None;
+    if (routeView().points.empty()) {
+        m_post = to;
+        m_holding = true;
+        m_holdLeft = holdTime;
+    }
+    char b[96];
+    std::snprintf(b, sizeof b, "falls back %.0f m to regroup (%d left)", double(glm::distance(at, to)), count());
+    log(b);
+}
+
+void Squad::tactics()
+{
+    const std::vector<Npc*>& m = members();
+    if (m.empty()) return;
+    m_peak = std::max(m_peak, int(m.size()));
+    if (m_retreating) {
+        m_retreatLeft -= 0.5f;
+        bool there = true;
+        for (Npc* n : m)
+            if (flat(n->transform().position(), m_regroupAt) > 4.0f + spacing * 1.5f) there = false;
+        if (there || m_retreatLeft <= 0.0f) {
+            m_retreating = false;
+            ++regroups;
+            m_peak = int(m.size());
+            log(there ? "regroups" : "regroups (not all made it back)");
+        }
+        return;
+    }
+    glm::vec3 centre;
+    const int threats = threatsKnown(centre);
+    if (threats == 0) return;
+    const bool outnumbered = threats > int(m.size());
+    const bool fallingBack = retreatBelow > 0.0f && m_peak >= 2 && float(m.size()) <= retreatBelow * float(m_peak) + 1e-3f &&
+                             threats >= int(m.size());
+    if ((outnumbered || fallingBack) && !reserve && m_time - m_lastCall >= callCooldown) callForHelp();
+    if (fallingBack) fallBack(centre);
 }
 
 ve::GameObject* Squad::vehicleToTake()

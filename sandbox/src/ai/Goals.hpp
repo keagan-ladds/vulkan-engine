@@ -11,7 +11,10 @@
 //                      don't distract it), look round
 //   Search       0.7   a threat seen earlier, gone from view: its last position, then around it
 //   Engage       0.9   a threat in view (or just lost): aim, close in, fire (in a squad:
-//                      only with an attack token; without one, flank)
+//                      only with an attack token; without one, flank; a target that ducks
+//                      out of sight gets suppressing fire while the others close in)
+//   Retreat      0.95  its squad is falling back: run to the regroup point, don't fire
+//   Flee         0.97  a civilian near a threat or gunfire, or a badly hurt loner: run away
 //
 // Each holds only its own state; everything it knows comes from the Npc's
 // memory (Perception) and parts.
@@ -113,6 +116,10 @@ private:
 class EngageGoal : public Goal {
 public:
     float lostAfter = 1.5f; ///< s out of view before Search takes over
+    /// s a squad member with an attack token keeps firing at where a target ducked out of
+    /// sight (suppressing fire), while the others close in; then Search.
+    float suppressTime = 4.0f;
+    int suppressShots = 0; ///< rounds fired at a target out of sight (tests)
     const char* name() const override { return "Engage"; }
     float score(Npc& npc) override;
     void enter(Npc& npc) override;
@@ -141,6 +148,44 @@ private:
     float m_toCover = 0.0f;    // s spent getting to the current spot
     glm::vec3 m_badCover{0.0f};
     float m_badCoverFor = 0.0f; // s it still skips m_badCover (a spot it couldn't reach)
+};
+
+/// The squad is falling back (Squad::retreating): runs to its place round the regroup point,
+/// facing the threat, and doesn't fire. Beats Engage.
+class RetreatGoal : public Goal {
+public:
+    const char* name() const override { return "Retreat"; }
+    float score(Npc& npc) override;
+    void enter(Npc& npc) override;
+    void exit(Npc& npc) override;
+    bool update(Npc& npc, float dt) override;
+};
+
+/// Runs away: a civilian (no weapon) from a threat it knows of, a gunshot it heard or
+/// rounds flying past, within fleeRange; an armed NPC with no squad mates left from its
+/// threat once its health is below woundedBelow. It runs fleeDistance away from it, and
+/// again while it is still near, until nothing has troubled it for calmAfter. Beats
+/// everything else.
+class FleeGoal : public Goal {
+public:
+    const char* name() const override { return "Flee"; }
+    float score(Npc& npc) override;
+    void enter(Npc& npc) override;
+    void exit(Npc& npc) override;
+    bool update(Npc& npc, float dt) override;
+    float fleeRange = 50.0f;    ///< m: a threat or a shot this close makes a civilian run (once running, it keeps on till 1.6 times this)
+    float fleeDistance = 40.0f; ///< m it runs each time, away from what scared it
+    float calmAfter = 8.0f;     ///< s since it last perceived the danger before it stops
+    float woundedBelow = 0.3f;  ///< share of max health below which an armed loner runs
+    int fled = 0;               ///< times it started running (tests)
+
+private:
+    /// What it runs from, if anything (into `at`).
+    bool danger(Npc& npc, glm::vec3& at) const;
+    glm::vec3 m_to{0.0f};
+    float m_replan = 0.0f;
+    bool m_running = false;     // (fleeRange stretches while it runs)
+    float m_logged = -1e9f;     // Perception::clock() of its last "flees" log line
 };
 
 /// Searches for a threat that got away: its last known position, then points around it.

@@ -505,9 +505,23 @@ void Npc::log(const std::string& line) const
     if (on) ve::log::info("[ai] {:.1f} s {}: {}", double(time().time), name(), line); // (game time: its own clock stops while it sleeps)
 }
 
+void Npc::nearMiss(uint64_t shooter, const glm::vec3& from)
+{
+    if (m_dead || m_asleep) return;
+    const bool was = suppressed();
+    m_suppression = std::min(2.0f, m_suppression + kSuppressPerMiss);
+    // It knows where that came from, as if it heard the shot right there.
+    if (m_perception) m_perception->hear({from, 1.0f + glm::distance(from, m_perception->eye()), shooter, false});
+    if (!was && suppressed()) {
+        ++pinnedDown;
+        log("is pinned down");
+    }
+}
+
 void Npc::update(float dt)
 {
     if (m_dead) return;
+    m_suppression = std::max(0.0f, m_suppression - kSuppressDecay * dt);
     m_brain.update(*this, dt);
     if (m_brain.switches() != m_loggedSwitches) {
         m_loggedSwitches = m_brain.switches();

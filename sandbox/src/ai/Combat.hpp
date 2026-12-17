@@ -53,6 +53,14 @@ private:
 /// the attacker's. Returns false if `target` can't be hurt.
 bool applyDamage(ve::GameObject& target, float amount, uint64_t attacker, const glm::vec3& from);
 
+/// m: a round passing this close to an NPC (and not hitting it) is a near miss (Npc::nearMiss).
+inline constexpr float kNearMiss = 2.5f;
+
+/// A round flew from `from` to `to`, fired by object `shooter`, hitting `hit` (null:
+/// nothing): every NPC but the shooter that it hit, or whose body it passed within
+/// kNearMiss of, feels it (Npc::nearMiss). Weapon::fire and the player's shots call this.
+void suppressAlong(ve::Scene& scene, const glm::vec3& from, const glm::vec3& to, uint64_t shooter, const ve::GameObject* hit);
+
 /// One shot (Weapon::fire).
 struct Shot {
     glm::vec3 from{0.0f};          ///< the muzzle

@@ -299,6 +299,7 @@ void AutoTest::npcStep()
         }
         if (m_t < 0.1f) break;
         if (r->health().current > 30.0f && !r->health().dead()) r->health().current = 30.0f;
+        if (auto* flee = dynamic_cast<FleeGoal*>(r->brain().find("Flee"))) flee->woundedBelow = 0.0f; // (it fights to the end)
         if (goal("Engage") && !m_aiEngaged) {
             m_aiEngaged = true;
             check("sees the raider and engages", dynamic_cast<EngageGoal*>(m->brain().find("Engage"))->target() == r->id(),
@@ -353,6 +354,30 @@ void AutoTest::npcStep()
             if (ve::GameObject* r = object(3)) r->destroy();
             next(20);
         } else if (m_t > 60.0f) fail("searches for the raider");
+        break;
+    }
+    case 23: { // pinned down behind the wall: no shots while suppressed; firing again after
+        Npc* r = dynamic_cast<Npc*>(scene().findById(m_aiObjects.back()));
+        if (!r) {
+            fail("the raider in the open exists");
+            break;
+        }
+        r->perception().enabled = false;
+        if (r->weapon()) r->weapon()->enabled = false;
+        r->health().current = r->health().max;
+        if (m->suppressed()) {
+            if (m->weapon()->shotsFired > m_aiShotsBefore) m_aiShotsBefore = 1 << 30; // (fired while pinned: fails below)
+            break;
+        }
+        if (m_aiShotsBefore >= (1 << 30) || m_t > 8.0f || m->weapon()->shotsFired > m_aiShotsBefore) {
+            const bool held = m_aiShotsBefore < (1 << 30);
+            check("pinned down by rounds flying past, he keeps his head down behind the wall and holds fire, then fights on",
+                  held && m->pinnedDown >= 1 && m->weapon()->shotsFired > m_aiShotsBefore,
+                  std::string(held ? "held fire" : "FIRED") + fmt(" for %.1f s pinned down", double(m_t)));
+            r->destroy();
+            if (ve::GameObject* w = scene().findById(m_aiObjects[m_aiObjects.size() - 2])) w->destroy();
+            next(9);
+        }
         break;
     }
     case 20: { // off his route, home and standing: then a low wall (1.2 m) to his right, across the way he faces
@@ -419,9 +444,10 @@ void AutoTest::npcStep()
                   goal("Engage") && engage->coverTaken >= 1 && hit && fromWall < 2.5f && glm::dot(p - m_aiCoverAt, m_aiFacing) < 0.0f,
                   fmt("%.1f m from the wall, ", double(fromWall)) + (hit ? "hidden from the raider" : "in the open") + ", " +
                       std::to_string(m->weapon()->shotsFired - m_aiShotsBefore) + " shots from there");
-            r->destroy();
-            if (ve::GameObject* w = scene().findById(m_aiObjects[m_aiObjects.size() - 2])) w->destroy();
-            next(9);
+            // Rounds fly past him: pinned down there, he holds fire until it wears off.
+            for (int i = 0; i < 8; ++i) m->nearMiss(r->id(), r->transform().position() + glm::vec3(0.0f, 1.4f, 0.0f));
+            m_aiShotsBefore = m->weapon()->shotsFired;
+            next(23);
         } else if (m_t > 20.0f) {
             fail(std::string("takes cover and fires (") + (engage->inCover() ? "in cover" : "not in cover") + ")");
         }
@@ -1563,7 +1589,278 @@ void AutoTest::offscreenStep()
         m_aiPhase = 0;
         m_t = 0.0f;
         m_stepFrame = m_frames;
+        m_step = 98;
+        break;
+    }
+}
+
+// --- Step 98: squad tactics ---------------------------------------------------------------
+// Suppression and suppressing fire, falling back and regrouping, calling for help to the
+// squad's own position, civilians and badly hurt loners running away (docs/19-npc-architecture.md).
+void AutoTest::tacticsStep()
+{
+    const auto check = [](const std::string& name, bool ok, const std::string& detail = {}) { AutoTest::check("tactics: " + name, ok, detail); };
+    Player* player = localPlayer(scene());
+    ve::NavMeshSurface* nav = ve::NavMeshSurface::find(scene());
+    const auto onNav = [&](glm::vec3 p) { return nav ? nav->nearestPoint(p, {4.0f, 8.0f, 4.0f}).value_or(p) : p; };
+    const auto ground = [&](glm::vec2 offset) { return onNav(groundAt(layout::kCamp + offset)); };
+    const auto object = [&](size_t i) { return i < m_aiObjects.size() ? scene().findById(m_aiObjects[i]) : nullptr; };
+    const auto npc = [&](size_t i) { return dynamic_cast<Npc*>(object(i)); };
+    const auto squad = [&](size_t i) { return dynamic_cast<Squad*>(object(i)); };
+    const auto flatTo = [](const glm::vec3& a, const glm::vec3& b) { return glm::length(glm::vec2(a.x - b.x, a.z - b.z)); };
+    const auto fail = [&](const std::string& what) {
+        check(what, false, "timed out (" + std::to_string(int(m_t)) + " s)");
+        m_aiPhase = 98;
+    };
+    const auto next = [&](int phase) {
+        m_aiPhase = phase;
+        m_t = 0.0f;
+    };
+    const auto spawnSquad = [&](const std::string& name, const std::string& archetype, int count, glm::vec2 at) -> Squad& {
+        Squad& sq = scene().spawn<Squad>();
+        sq.setName(name);
+        m_aiObjects.push_back(sq.id());
+        for (int i = 0; i < count; ++i) {
+            Npc& n = scene().spawn<Npc>();
+            n.setName(name + " " + std::to_string(i));
+            n.archetype = archetype;
+            n.squad = name;
+            n.seed = 120 + int(m_aiObjects.size());
+            n.transform().setPosition(ground(at + glm::vec2(2.5f * float(i), 1.5f * float(i % 2))));
+            m_aiObjects.push_back(n.id());
+        }
+        return sq;
+    };
+    const auto spawnLone = [&](const std::string& name, const std::string& archetype, glm::vec2 at) -> Npc& {
+        Npc& n = scene().spawn<Npc>();
+        n.setName(name);
+        n.archetype = archetype;
+        n.seed = 120 + int(m_aiObjects.size());
+        n.transform().setPosition(ground(at));
+        m_aiObjects.push_back(n.id());
+        return n;
+    };
+    const auto dummy = [](Npc* n) { // can't see, fire or die: something to shoot at
+        if (!n) return;
+        n->perception().enabled = false;
+        if (n->weapon()) n->weapon()->enabled = false;
+        if (n->health().max < 5000.0f) n->health().max = 5000.0f;
+        n->health().current = n->health().max;
+        if (auto* f = dynamic_cast<FleeGoal*>(n->brain().find("Flee"))) f->woundedBelow = 0.0f;
+    };
+    const auto engage = [](Npc* n) { return n ? dynamic_cast<EngageGoal*>(n->brain().find("Engage")) : nullptr; };
+    const auto goalOf = [](Npc* n) { return std::string(n ? n->brain().currentName() : "none"); };
+    // m_aiObjects: 0 the squad, 1-3 its members, 4 the target (phases 1-2); then 5 the post, 6 the
+    // reserve, 7 its member, 8 the squad, 9-12 its members, 13-15 the gang (phases 3-5); then 16 a
+    // villager, 17 a raider, 18 another villager, 19 a wounded militiaman, 20 a raider (phases 6-8).
+
+    switch (m_aiPhase) {
+    case 0: {
+        if (!player || !nav || !nav->nearestPoint(groundAt(layout::kCamp + glm::vec2(0.0f, -20.0f)), {3.0f, 6.0f, 3.0f})) {
+            if (m_t > 30.0f) fail("a player and a navmesh at the camp");
+            break;
+        }
+        m_aiObjects.clear();
+        m_aiPlayerWas = player->transform().position();
+        player->setPose(groundAt(layout::kCamp + glm::vec2(-90.0f, 90.0f)), 0.0f, 0.0f); // (out of everyone's sight)
+        spawnSquad("AI tac squad", "militia_rifleman", 3, glm::vec2(-3.0f, -20.0f));
+        dummy(&spawnLone("AI tac target", "gang_raider", glm::vec2(0.0f, -45.0f))); // (ahead: NPCs start facing -Z)
+        next(1);
+        break;
+    }
+    case 1: { // three riflemen fire at a raider in the open (it can't fire back): it is pinned down
+        Npc* target = npc(4);
+        dummy(target);
+        if (target && target->pinnedDown >= 1) {
+            check("rounds flying past a target pin it down (two rifles do it)", true, fmt("after %.1f s", double(m_t)));
+            // It ducks out of sight (nobody can see it now).
+            if (auto* p = target->getComponent<Perceivable>()) p->visibility = 0.0f;
+            for (int i = 0; i < 3; ++i) m_aiDistances[i] = npc(1 + size_t(i)) ? flatTo(npc(1 + size_t(i))->transform().position(), target->transform().position()) : 0.0f;
+            next(2);
+        } else if (m_t > 25.0f) fail("the squad's fire pins the target down");
+        break;
+    }
+    case 2: { // out of sight: a member with a token fires at where it went, another closes in
+        Npc* target = npc(4);
+        dummy(target);
+        if (!target) {
+            fail("the target");
+            break;
+        }
+        int suppressing = 0;
+        float closed = 0.0f;
+        for (int i = 0; i < 3; ++i)
+            if (Npc* n = npc(1 + size_t(i))) {
+                if (EngageGoal* e = engage(n); e && e->suppressShots > 0) ++suppressing;
+                closed = std::max(closed, m_aiDistances[i] - flatTo(n->transform().position(), target->transform().position()));
+            }
+        if ((suppressing > 0 && closed > 3.0f) || m_t > 6.0f) {
+            check("when it ducks out of sight, a member keeps firing at where it went (suppressing fire) while another closes in",
+                  suppressing > 0 && closed > 3.0f, std::to_string(suppressing) + fmt(" suppressing, one closed in %.1f m", double(closed)));
+            for (int i = 0; i < 5; ++i)
+                if (ve::GameObject* g = object(size_t(i))) g->destroy();
+            // Next: a militia post with a reserve, a squad of four 45 m off, and three raiders 30 m ahead of the squad.
+            Site& st = scene().spawn<Site>();
+            st.setName("AI tac post");
+            st.faction = "ridge_volunteers";
+            st.squads = "AI tac reserve";
+            st.transform().setPosition(ground(glm::vec2(-40.0f, -40.0f)));
+            m_aiObjects.push_back(st.id());
+            Squad& reserve = spawnSquad("AI tac reserve", "militia_rifleman", 1, glm::vec2(-40.0f, -40.0f));
+            reserve.reserve = true;
+            Squad& sq = spawnSquad("AI tac patrol", "militia_rifleman", 4, glm::vec2(-6.0f, 5.0f));
+            sq.retreatDistance = 30.0f;
+            for (int i = 0; i < 3; ++i) dummy(&spawnLone("AI tac gang " + std::to_string(i), "gang_raider", glm::vec2(-6.0f + 4.0f * float(i), -25.0f)));
+            next(3);
+        }
+        break;
+    }
+    case 3: { // the patrol fights; two of the four fall: outnumbered, it calls for help and falls back
+        Squad* sq = squad(8);
+        Squad* reserve = squad(6);
+        for (size_t i = 13; i <= 15; ++i) dummy(npc(i));
+        if (!sq || !reserve) {
+            fail("the patrol and the reserve");
+            break;
+        }
+        bool fighting = false;
+        for (size_t i = 9; i <= 12; ++i) fighting |= goalOf(npc(i)) == "Engage";
+        if (fighting && m_aiMark == 0.0f && m_t > 2.0f) {
+            for (size_t i = 11; i <= 12; ++i)
+                if (Npc* n = npc(i)) n->health().damage(n->health().current + 1.0f, m_aiObjects[13], n->transform().position());
+            m_aiMark = 1.0f;
+        }
+        if (sq->retreating()) {
+            const bool help = sq->calls == 1 && reserve->currentOrder() == Squad::Order::Reinforce &&
+                              flatTo(reserve->orderTarget(), sq->position()) < 12.0f;
+            check("two of four down and outnumbered, the patrol calls its post for help to where it is: the reserve is sent there", help,
+                  std::to_string(sq->calls) + " call(s); the reserve " +
+                      (reserve->currentOrder() == Squad::Order::Reinforce ? fmt("sent %.0f m from the patrol", double(flatTo(reserve->orderTarget(), sq->position())))
+                                                                         : std::string("NOT sent")));
+            glm::vec3 c;
+            sq->threatsKnown(c);
+            m_aiTokenFrom = c;
+            m_aiRoadFrom = sq->position();
+            for (int i = 0; i < 2; ++i) m_aiShots[i] = npc(9 + size_t(i)) ? npc(9 + size_t(i))->weapon()->shotsFired : 0;
+            m_aiMark = 0.0f;
+            next(4);
+        } else if (m_t > 30.0f) fail(std::string("the patrol falls back (") + (fighting ? "fighting" : "NOT fighting") + ")");
+        break;
+    }
+    case 4: { // falling back: the two run (Retreat), don't fire, and regroup away from the raiders
+        Squad* sq = squad(8);
+        for (size_t i = 13; i <= 15; ++i) dummy(npc(i));
+        Npc* a = npc(9);
+        Npc* b = npc(10);
+        if (!sq || !a || !b) {
+            fail("the patrol's two");
+            break;
+        }
+        if (sq->retreating()) {
+            if (goalOf(a) == "Retreat" || goalOf(b) == "Retreat") m_aiMark = 1.0f;
+            if (a->weapon()->shotsFired > m_aiShots[0] || b->weapon()->shotsFired > m_aiShots[1]) m_aiShots[2] = 1;
+        }
+        if (sq->regroups == 1) {
+            const glm::vec3 at = sq->regroupPoint();
+            const float further = flatTo(at, m_aiTokenFrom) - flatTo(m_aiRoadFrom, m_aiTokenFrom);
+            check("it falls back (running, holding fire) and regroups further from the raiders",
+                  m_aiMark == 1.0f && m_aiShots[2] == 0 && further > 15.0f && flatTo(a->transform().position(), at) < 9.0f &&
+                      flatTo(b->transform().position(), at) < 9.0f,
+                  std::string(m_aiMark == 1.0f ? "ran" : "did NOT run") + (m_aiShots[2] ? ", FIRED" : ", held fire") +
+                      fmt(", the regroup point %.0f m further from them", double(further)) + fmt(" after %.0f s", double(m_t)));
+            m_aiMark = 0.0f;
+            for (size_t i = 0; i < m_aiObjects.size(); ++i)
+                if (ve::GameObject* g = object(i)) g->destroy();
+            m_aiObjects.clear();
+            // Next (numbered afresh): a villager, a raider 20 m ahead of it (it can't see or fire).
+            Npc& v = spawnLone("AI tac villager", "villager", glm::vec2(10.0f, -30.0f));
+            spawnLone("AI tac raider", "gang_raider", glm::vec2(10.0f, -50.0f));
+            m_aiRoadFrom = v.transform().position();
+            next(5);
+        } else if (m_t > 40.0f) fail("the patrol regroups");
+        break;
+    }
+    case 5: { // the villager sees an armed enemy: it runs
+        Npc* v = npc(0);
+        Npc* r = npc(1);
+        dummy(r);
+        if (!v || !r) {
+            fail("the villager and the raider");
+            break;
+        }
+        if (m_t < 0.5f) v->face(r->transform().position(), 1.0f);
+        auto* flee = dynamic_cast<FleeGoal*>(v->brain().find("Flee"));
+        const float away = flatTo(v->transform().position(), r->transform().position()) - flatTo(m_aiRoadFrom, r->transform().position());
+        if (flee && flee->fled >= 1 && away > 15.0f) {
+            check("a villager who sees an armed enemy runs from it", goalOf(v) == "Flee", fmt("%.0f m further off", double(away)) + fmt(" after %.0f s", double(m_t)));
+            r->destroy();
+            // Another villager, a shot fired 25 m off.
+            Npc& v2 = spawnLone("AI tac villager 2", "villager", glm::vec2(-30.0f, 0.0f));
+            m_aiRoadFrom = v2.transform().position();
+            m_aiRoadTo = ground(glm::vec2(-30.0f, 25.0f));
+            next(6);
+        } else if (m_t > 20.0f) fail("the villager runs from the raider (" + goalOf(v) + fmt(", %.0f m further off)", double(away)));
+        break;
+    }
+    case 6: {
+        Npc* v2 = npc(2);
+        if (!v2) {
+            fail("the second villager");
+            break;
+        }
+        if (m_aiMark == 0.0f && m_t > 1.0f) {
+            Perception::emitSound(scene(), {m_aiRoadTo + glm::vec3(0.0f, 1.4f, 0.0f), kGunshotRange, 0, true});
+            m_aiMark = 1.0f;
+        }
+        auto* flee = dynamic_cast<FleeGoal*>(v2->brain().find("Flee"));
+        const float away = flatTo(v2->transform().position(), m_aiRoadTo) - flatTo(m_aiRoadFrom, m_aiRoadTo);
+        if (flee && flee->fled >= 1 && away > 15.0f) {
+            check("a villager who hears a shot nearby runs from it", true, fmt("%.0f m further off", double(away)) + fmt(" after %.0f s", double(m_t)));
+            m_aiMark = 0.0f;
+            // A militiaman on his own, badly hurt, with a raider in sight (it can't see or fire).
+            Npc& w = spawnLone("AI tac wounded", "militia_rifleman", glm::vec2(30.0f, -30.0f));
+            spawnLone("AI tac raider 2", "gang_raider", glm::vec2(30.0f, -55.0f));
+            m_aiRoadFrom = w.transform().position();
+            next(7);
+        } else if (m_t > 20.0f) fail("the villager runs from the shot (" + goalOf(v2) + fmt(", %.0f m further off)", double(away)));
+        break;
+    }
+    case 7: {
+        Npc* w = npc(3);
+        Npc* r = npc(4);
+        dummy(r);
+        if (!w || !r) {
+            fail("the wounded militiaman and the raider");
+            break;
+        }
+        if (m_t < 0.5f) {
+            w->face(r->transform().position(), 1.0f);
+            w->health().current = 0.2f * w->health().max;
+        }
+        auto* flee = dynamic_cast<FleeGoal*>(w->brain().find("Flee"));
+        const float away = flatTo(w->transform().position(), r->transform().position()) - flatTo(m_aiRoadFrom, r->transform().position());
+        if (flee && flee->fled >= 1 && away > 15.0f) {
+            check("a militiaman on his own and badly hurt runs from the enemy rather than fight", true, fmt("%.0f m further off", double(away)));
+            next(98);
+        } else if (m_t > 20.0f) fail("the wounded militiaman runs (" + goalOf(w) + fmt(", %.0f m further off)", double(away)));
+        break;
+    }
+    case 98:
+        for (uint64_t id : m_aiObjects)
+            if (ve::GameObject* g = scene().findById(id)) {
+                if (auto* n = dynamic_cast<Npc*>(g); n && n->mounted()) n->exitVehicle();
+                g->destroy();
+            }
+        m_aiObjects.clear();
+        if (player) player->setPose(m_aiPlayerWas, 0.0f, 0.0f);
+        FactionTable::get().resetAdjustments();
+        m_aiPhase = 0;
+        m_aiMark = 0.0f;
+        m_t = 0.0f;
+        m_stepFrame = m_frames;
         m_step = 80;
+        break;
+    default:
         break;
     }
 }
