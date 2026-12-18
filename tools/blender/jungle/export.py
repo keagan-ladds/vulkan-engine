@@ -164,6 +164,7 @@ def buffers(mesh, crown=False):
         buf.n = [(float(a[0]), float(a[2]), float(-a[1])) for a in n]
         buf.uv = [(mesh.uv[i][0], 1.0 - mesh.uv[i][1]) for i in used]
         buf.c = [mesh.col[i] for i in used]
+        buf.w = [(*mesh.wind[i], 1.0) for i in used]    # painted wind weights; the 1 marks them as authored
         buf.i = [int(x) for x in remap[idx].reshape(-1)]
         result[group] = buf
     return result

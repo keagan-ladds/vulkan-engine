@@ -15,6 +15,7 @@
 
 layout(location = 0) in vec3 inPosition;
 layout(location = 2) in vec2 inUV;
+layout(location = 5) in vec4 inWind; // painted wind weights (ve_wind.glsl)
 
 layout(location = 0) out vec3 outWorldPos;
 layout(location = 1) out vec2 outUV;
@@ -24,7 +25,7 @@ void main()
 {
     mat4 model = veModelMatrix();
     vec4 world = model * vec4(inPosition, 1.0);
-    world.xyz += veWindOffset(inPosition, model, veMaterial()); // sways like standard.vert
+    world.xyz += veWindOffset(inPosition, model, veMaterial(), inWind); // sways like standard.vert
     outWorldPos = world.xyz;
     outUV = inUV;
     outLayerSeed = veShadowLayerSeed(model);

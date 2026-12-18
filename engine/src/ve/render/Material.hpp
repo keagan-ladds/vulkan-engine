@@ -227,7 +227,8 @@ private:
 ///               z: parallax depth in metres (0 = off), w: parallax self-shadow 0..1 (setParallax)
 ///   params[13] = retro-reflection: x gain (0 = off), y lobe width in degrees, z rainbow 0..1,
 ///               w mask tiling (setRetroReflection, setRetroReflectionMask)
-///               params 14-15: kept for the standard material, 0
+///   params[14] = x: branch sway (setWindBranch; 0 = off); yzw kept, 0
+///               params 15: kept for the standard material, 0
 ///   textures  = 0 albedo, 1 normal, 2 metallic-roughness (glTF: G=rough, B=metal),
 ///               3 emissive, 4 occlusion (R), 13 retro-reflection mask (R strength, G hue offset),
 ///               14 height (R: setParallax), 15 translucency map (R)
@@ -373,8 +374,9 @@ public:
     /// z strength in m/s, w gustiness; the effects module's Weather sets slot
     /// 0). The base (object y <= 0) stays put and the bend grows with the
     /// square of the height, so put the origin at the foot of the tree.
-    /// Shadows sway too (shadow.vert); ray-traced shadows and motion vectors
-    /// use the still mesh.
+    /// Shadows and motion vectors sway too (shadow.vert, velocity_wind.vert);
+    /// ray-traced shadows use the still mesh. Painted weights (Vertex::wind)
+    /// say where the flutter goes; without them it grows with height.
     /// @param sway metres the mesh moves at `height` per m/s of wind (0 = off;
     ///        ~0.02-0.05 for trees: a 10 m tree moves 0.2-0.5 m in 10 m/s)
     /// @param flutter metres of quick small shaking per m/s at `height` (leaves; ~0.002-0.01)
@@ -383,6 +385,17 @@ public:
     StandardMaterial& setWind(float sway, float flutter = 0.0f, float height = 10.0f, uint32_t windSlot = 0);
     /// The wind sway amount (params[10].x; 0 = still).
     float windSway() const { return vector(kWindParam).x; }
+    static constexpr uint32_t kWindBranchParam = 14; ///< params slot of the branch sway (x: setWindBranch)
+    /// Lets branches, fronds and leaves swing on their own, on top of setWind's
+    /// whole-plant bend, where the mesh says so: a vertex moves by its painted
+    /// branch weight (Vertex::wind.x) times this, each branch out of step with
+    /// the next (Vertex::wind.z). Meshes without painted weights don't move.
+    /// Shadows and motion vectors follow.
+    /// @param sway metres a vertex of branch weight 1 moves per m/s of wind
+    ///        (0 = off; ~0.02-0.06 for tree branches and palm fronds)
+    StandardMaterial& setWindBranch(float sway);
+    /// The branch sway amount (params[14].x; 0 = off).
+    float windBranch() const { return vector(kWindBranchParam).x; }
 
     static constexpr uint32_t kTranslucencyParam = 11;   ///< params slot of the translucency (see setTranslucency)
     static constexpr uint32_t kTranslucencyTexture = 15; ///< texture slot of the translucency map

@@ -15,7 +15,7 @@
 
 namespace ve {
 
-/// The one vertex layout every mesh uses (64 bytes). Having a single format
+/// The one vertex layout every mesh uses (68 bytes). Having a single format
 /// means any material/shader can draw any mesh. Unused attributes cost a bit
 /// of memory but keep everything simple.
 struct Vertex {
@@ -24,6 +24,15 @@ struct Vertex {
     glm::vec2 uv{0.0f};                    ///< Texture coordinate.
     glm::vec4 tangent{1.0f, 0.0f, 0.0f, 1.0f}; ///< xyz = tangent, w = bitangent sign
     glm::vec4 color{1.0f};                     ///< vertex colour (great for low-poly art)
+    /// Painted wind weights, each 0..255 for 0..1 (ve_wind.glsl; a glTF's
+    /// `_WIND` attribute). x = branch: how far this vertex rides its branch's
+    /// own sway (0 at the trunk, 1 at the branch tip; amount:
+    /// StandardMaterial::setWindBranch). y = flutter: the quick leaf shake
+    /// (0 on wood and where a leaf joins its stalk, 1 at leaf tips). z = phase:
+    /// one value per branch or leaf, so they don't move in step. w = 255 when
+    /// the weights are authored; 0 (the default) keeps the unpainted behaviour:
+    /// no branch sway, and a flutter that grows with height.
+    glm::u8vec4 wind{0};
 
     /// The vertex buffer binding every mesh pipeline uses.
     static VkVertexInputBindingDescription binding()
@@ -31,8 +40,8 @@ struct Vertex {
         return {0, sizeof(Vertex), VK_VERTEX_INPUT_RATE_VERTEX};
     }
 
-    /// The attribute layout (locations 0..4: position, normal, uv, tangent, colour).
-    static std::array<VkVertexInputAttributeDescription, 5> attributes()
+    /// The attribute layout (locations 0..5: position, normal, uv, tangent, colour, wind weights).
+    static std::array<VkVertexInputAttributeDescription, 6> attributes()
     {
         return {{
             {0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, position)},
@@ -40,10 +49,11 @@ struct Vertex {
             {2, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(Vertex, uv)},
             {3, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(Vertex, tangent)},
             {4, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(Vertex, color)},
+            {5, 0, VK_FORMAT_R8G8B8A8_UNORM, offsetof(Vertex, wind)},
         }};
     }
 };
-static_assert(sizeof(Vertex) == 64);
+static_assert(sizeof(Vertex) == 68);
 
 /// Axis-aligned bounding box.
 struct AABB {

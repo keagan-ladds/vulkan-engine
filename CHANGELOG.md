@@ -11,6 +11,13 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
 ## [Unreleased]
 
 ### Breaking
+- **`ve::Vertex` is 68 bytes** (was 64): it ends with four painted wind
+  weights, `glm::u8vec4 wind`, at shader location 5, and
+  `Vertex::attributes()` returns six entries. Code that builds vertices by
+  member is unaffected. Shaders that read vertex buffers themselves step 17
+  words a vertex (was 16 floats; the engine's `skin.comp` and
+  `ve_raytracing.glsl` are updated), and anything that stored raw vertices on
+  disk must be rebuilt (cooked models recook by themselves).
 - **Texture slots 13 and 14 of the standard material layout are the
   retro-reflection mask and the parallax height map**, so custom material
   shaders and `.material` files get slots 5-12 for their own textures (was
@@ -236,6 +243,17 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **Painted wind weights for foliage** (`Vertex::wind`, a glTF's `_WIND`
+  attribute; [docs/06-world.md](docs/06-world.md)): a mesh can say per vertex
+  how far it rides its branch's own sway, how much it flutters, and which
+  branch it belongs to, so trunks hold still, leaves stay on their stalks
+  while their tips move, and branches and fronds swing out of step.
+  `StandardMaterial::setWindBranch` and `FoliageType::windBranch` set the
+  branch sway; shadows and motion vectors follow. Meshes without weights
+  move as before. The jungle plants are exported with them
+  (`tools/blender/jungle/plants.py` writes them as it builds each stalk, twig
+  and limb), and `treegen.Gltf` writes a `_WIND` accessor for any mesh buffer
+  that has a `w` list.
 - **`SAVANNA_SHADOW_RES`**: the sandbox's sun shadow cascades at another size
   (default 2048 px a side), for forest runs on a software renderer where the
   shadow pass is most of the frame. The jungle scene's understory layers no

@@ -191,7 +191,14 @@ public:
     /// wind. 0 = still; ~0.02-0.04 for trees, more for palms. Models shared
     /// by several types share the last type's setting.
     float windSway = 0.0f;
-    float windFlutter = 0.0f; ///< Quick small shaking of the top (m per m/s; leaves ~0.002-0.006).
+    /// Quick small shaking of the leaves (m per m/s; ~0.002-0.006): where the
+    /// model's painted wind weights put it (Vertex::wind.y), or growing with
+    /// height in a model without them.
+    float windFlutter = 0.0f;
+    /// Branches, fronds and leaves swinging on their own (StandardMaterial::
+    /// setWindBranch): metres a branch tip moves per m/s of wind. Needs a
+    /// model with painted wind weights (Vertex::wind, a glTF's _WIND); 0 = off.
+    float windBranch = 0.0f;
     Collision collision = Collision::Auto; ///< Auto = library / *_COL nodes / none
     glm::vec3 colliderSize{0.3f, 3.0f, 0.3f}; ///< capsule/cylinder: radius, height; sphere: radius; box: size
     int colliderUserValue = 0;   ///< RaycastHit::userValue of its colliders (tells props apart in hits).
@@ -226,7 +233,7 @@ private:
     std::string meshKey() const;
     void applyWind(); ///< windSway / windFlutter onto the meshes' materials (when changed)
     std::string m_meshKey;
-    glm::vec2 m_windApplied{-1.0f}; ///< (sway, flutter) last applied to m_meshes
+    glm::vec3 m_windApplied{-1.0f}; ///< (sway, flutter, branch) last applied to m_meshes
     std::shared_ptr<const FoliageMeshes> m_meshes;
     std::vector<std::pair<std::string, std::shared_ptr<const FoliageMeshes>>> m_stateMeshes;
 };

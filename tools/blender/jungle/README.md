@@ -32,7 +32,7 @@ the pictures.
 | `assets.json`, `assets.lock.json` | The Poly Haven scans used (leaves, bark, ground, skies), pinned by hash. |
 | `leaves.py` | Cuts leaves out of the scans, turns them stalk-down and packs the three atlases (albedo with alpha, normal, occlusion/roughness). |
 | `bake.py` | Models a leafy twig or a palm frond in full and bakes it top-down to one card of the atlas. |
-| `plants.py` | The plants: one function per species, a seed per variant. Leaves are bent strips, wood comes from `tools/foliage/treegen.py`. |
+| `plants.py` | The plants: one function per species, a seed per variant. Leaves are bent strips, wood comes from `tools/foliage/treegen.py`. Each vertex gets wind weights as it is built (`Mesh.shoot`, `Mesh.field`): what swings as one branch, and where leaves flutter. |
 | `lookdev.py` | Renders each plant alone next to a 2 m pole, labelled with its triangles and height. |
 | `scene.py` | Scatters every plant along a forest trail for a look at them together. |
 | `export.py` | Writes each plant as `models/jungle/<name>.gltf` (variants, three levels of detail, collider, stump), the textures and the material files. |
@@ -45,7 +45,9 @@ the pictures.
    cut-out.
 2. Write its builder in `plants.py` under `@species(name, latin, layer, about)`.
    It receives a `Mesh` and a seeded `random.Random`; build with `blade`,
-   `palmate`, `tube`, `wood` and `crown_cards`.
+   `palmate`, `tube`, `wood` and `crown_cards`. For the wind, wrap what
+   swings as one piece (a stalk and its blade, a twig and its leaves) in
+   `with m.shoot(origin, reach):`; a blade built outside one swings on its own.
 3. `python3 lookdev.py <name> --seeds 1,2,3 --quality draft` until it reads
    right, then add it to the table in the doc.
 4. For the game: set `m.trunk` in the builder if it has one (collider and

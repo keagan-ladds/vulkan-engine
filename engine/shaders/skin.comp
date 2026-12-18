@@ -7,8 +7,8 @@
 
 layout(local_size_x = 64) in;
 
-struct RawVertex { // ve::Vertex: position 3, normal 3, uv 2, tangent 4, colour 4 (tightly packed)
-    float f[16];
+struct RawVertex { // ve::Vertex: position 3, normal 3, uv 2, tangent 4, colour 4, wind weights (4 bytes) - tightly packed
+    float f[17];
 };
 struct SkinWeight {
     uvec4 joints;

@@ -506,7 +506,7 @@ bool swaysInWind(const Material& m)
 {
     if (m.shader().desc().vertex != "standard.vert") return false; // (params[10] is the wind only there)
     const glm::vec4 w = m.vector(StandardMaterial::kWindParam);
-    return w.x > 0.0f || w.y > 0.0f;
+    return w.x > 0.0f || w.y > 0.0f || m.vector(StandardMaterial::kWindBranchParam).x > 0.0f;
 }
 } // namespace
 

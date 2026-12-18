@@ -48,7 +48,8 @@ struct VeRtGeometry {
 };
 layout(set = 0, binding = 16, std430) readonly buffer VeRtGeometryBuffer { VeRtGeometry veRtGeometries[]; };
 
-// ve::Vertex is 16 floats: position 0-2, normal 3-5, uv 6-7, tangent 8-11, colour 12-15.
+// ve::Vertex is 17 words: floats position 0-2, normal 3-5, uv 6-7, tangent 8-11, colour 12-15,
+// then the four wind weight bytes (16).
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer VeRtVertices { float v[]; };
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer VeRtIndices { uint i[]; };
 
@@ -71,9 +72,9 @@ uvec3 veRtTriangle(VeRtGeometry g, uint primitive)
 
 vec2 veRtUV(VeRtVertices vb, uvec3 tri, vec3 w)
 {
-    vec2 a = vec2(vb.v[tri.x * 16u + 6u], vb.v[tri.x * 16u + 7u]);
-    vec2 b = vec2(vb.v[tri.y * 16u + 6u], vb.v[tri.y * 16u + 7u]);
-    vec2 c = vec2(vb.v[tri.z * 16u + 6u], vb.v[tri.z * 16u + 7u]);
+    vec2 a = vec2(vb.v[tri.x * 17u + 6u], vb.v[tri.x * 17u + 7u]);
+    vec2 b = vec2(vb.v[tri.y * 17u + 6u], vb.v[tri.y * 17u + 7u]);
+    vec2 c = vec2(vb.v[tri.z * 17u + 6u], vb.v[tri.z * 17u + 7u]);
     return a * w.x + b * w.y + c * w.z;
 }
 
@@ -147,7 +148,7 @@ bool veRtTrace(vec3 origin, vec3 dir, float tMax, uint mask, out VeRtHit hit)
     vec3 n = vec3(0.0);
     vec4 color = vec4(0.0);
     for (int k = 0; k < 3; ++k) {
-        uint o = tri[k] * 16u;
+        uint o = tri[k] * 17u;
         n += vec3(vb.v[o + 3u], vb.v[o + 4u], vb.v[o + 5u]) * w[k];
         color += vec4(vb.v[o + 12u], vb.v[o + 13u], vb.v[o + 14u], vb.v[o + 15u]) * w[k];
     }

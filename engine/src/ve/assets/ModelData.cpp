@@ -12,6 +12,7 @@
 #include <cgltf.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cctype>
 #include <cstdlib>
 #include <cstring>
@@ -355,6 +356,17 @@ const cgltf_accessor* findAttribute(const cgltf_primitive& p, cgltf_attribute_ty
     return nullptr;
 }
 
+/// A primitive's application-specific attribute by name (glTF: these start
+/// with an underscore, e.g. "_WIND"), or null.
+const cgltf_accessor* findCustomAttribute(const cgltf_primitive& p, const char* name)
+{
+    for (size_t i = 0; i < p.attributes_count; ++i) {
+        if (p.attributes[i].type == cgltf_attribute_type_custom && p.attributes[i].name && std::strcmp(p.attributes[i].name, name) == 0)
+            return p.attributes[i].data;
+    }
+    return nullptr;
+}
+
 // cgltf file callbacks through the virtual file system (external .bin
 // buffers of a .gltf, also inside a packaged game's archive).
 cgltf_result vfsReadFile(const cgltf_memory_options*, const cgltf_file_options*, const char* path, cgltf_size* size, void** data)
@@ -500,6 +512,8 @@ ModelData parseGltf(const std::filesystem::path& file)
             const cgltf_accessor* uv = findAttribute(prim, cgltf_attribute_type_texcoord);
             const cgltf_accessor* tan = findAttribute(prim, cgltf_attribute_type_tangent);
             const cgltf_accessor* col = findAttribute(prim, cgltf_attribute_type_color);
+            // Painted wind weights (Vertex::wind): branch, flutter, phase[, authored]; three components = authored.
+            const cgltf_accessor* wind = findCustomAttribute(prim, "_WIND");
             const cgltf_accessor* joints = findAttribute(prim, cgltf_attribute_type_joints);
             const cgltf_accessor* weights = findAttribute(prim, cgltf_attribute_type_weights);
 
@@ -531,6 +545,11 @@ ModelData parseGltf(const std::filesystem::path& file)
                     float c[4] = {1, 1, 1, 1};
                     cgltf_accessor_read_float(col, v, c, cgltf_num_components(col->type));
                     vert.color = {c[0], c[1], c[2], c[3]};
+                }
+                if (wind) {
+                    float w[4] = {0, 0, 0, 1};
+                    cgltf_accessor_read_float(wind, v, w, std::min<cgltf_size>(cgltf_num_components(wind->type), 4));
+                    for (int k = 0; k < 4; ++k) vert.wind[k] = uint8_t(std::lround(glm::clamp(w[k], 0.0f, 1.0f) * 255.0f));
                 }
                 md.vertices.push_back(vert);
             }

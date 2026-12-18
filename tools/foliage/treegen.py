@@ -865,6 +865,13 @@ class Gltf:
         self.accessors.append(a)
         return len(self.accessors) - 1
 
+    def _weights(self, values):
+        """Four 0..1 values a vertex as normalized bytes (the engine's painted wind weights, ``_WIND``)."""
+        flat = [min(255, max(0, round(x * 255.0))) for v in values for x in v]
+        view = self._view(struct.pack("<%dB" % len(flat), *flat), 34962)
+        self.accessors.append({"bufferView": view, "componentType": 5121, "normalized": True, "count": len(values), "type": "VEC4"})
+        return len(self.accessors) - 1
+
     def _indices(self, idx):
         big = max(idx) > 65535
         view = self._view(struct.pack("<%d%s" % (len(idx), "I" if big else "H"), *idx), 34963)
@@ -909,6 +916,8 @@ class Gltf:
             prim = {"attributes": {"POSITION": self._acc(buf.p, 3, True), "NORMAL": self._acc(buf.n, 3), "TEXCOORD_0": self._acc(buf.uv, 2),
                                    "COLOR_0": self._acc(buf.c, 4)},
                     "indices": self._indices(buf.i)}
+            if getattr(buf, "w", None):     # wind weights: branch, flutter, phase, 1 (ve::Vertex::wind)
+                prim["attributes"]["_WIND"] = self._weights(buf.w)
             if materials is not None:
                 prim["material"] = materials[key]
             prims.append(prim)

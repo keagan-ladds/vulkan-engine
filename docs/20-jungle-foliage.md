@@ -158,6 +158,18 @@ photos to `textures/jungle/` and a material file per atlas and bark to
 colour, and translucent (`translucency` 0.5 to 0.6), so they glow against the
 light as in the look-dev.
 
+**Wind.** Every vertex carries the engine's painted wind weights
+([06-world.md](06-world.md)), written by `plants.py` as it builds: wood has
+no flutter, a blade's flutter grows from 0 at its stalk to 1 at its tip and
+edges, and each of these swings as one branch with its own phase: a cane or
+stalk with its blade (arrowroot, arum, banana), a ginger cane or shrub twig
+with its leaves, a palm or fern frond, an umbrella tree branch or dragon tree
+fork with its rosettes. A big tree's limbs and sprays sway more the further
+they are from the bole, in a wave that runs round the crown, and nothing
+below the crown moves. The scene's layers set a small whole-plant bend
+(`windSway`), the branch sway (`windBranch`) and the leaf flutter
+(`windFlutter`).
+
 `game_scene.py` writes `scenes/jungle.json`: a terrain whose ground is leaf
 litter, a foot trail, damp air (`SceneLook`: fog and sun shafts) and one
 `FoliageType` layer per plant. Kapoks stand about 50 m apart, the canopy of

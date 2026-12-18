@@ -288,6 +288,14 @@ StandardMaterial& StandardMaterial::setWind(float sway, float flutter, float hei
     return *this;
 }
 
+StandardMaterial& StandardMaterial::setWindBranch(float sway)
+{
+    glm::vec4 v = vector(kWindBranchParam);
+    v.x = std::max(0.0f, sway);
+    setVector(kWindBranchParam, v);
+    return *this;
+}
+
 StandardMaterial& StandardMaterial::setTranslucency(float amount, const glm::vec3& color)
 {
     setVector(kTranslucencyParam, glm::vec4(color, std::clamp(amount, 0.0f, 1.0f)));

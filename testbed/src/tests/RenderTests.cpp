@@ -1,7 +1,8 @@
 // Rendering checks that need GPU results read back (TextureProbe):
 //   - motion vectors of skinned meshes (a character animating in place still
 //     moves on screen, so TAA and DLSS don't smear its limbs);
-//   - wind sway (a material with setWind bends in the wind, its base still),
+//   - wind sway (a material with setWind bends in the wind, its base still;
+//     painted wind weights say which part of a mesh sways),
 //     and its motion vectors (so TAA / DLSS don't smear swaying trees);
 //   - translucent leaves letting light through their shadows;
 //   - alpha-tested textures keeping their coverage in the mips (far leaves
@@ -232,6 +233,101 @@ class WindSway : public Test {
     }
 };
 TB_TEST(WindSway, "render.wind_sway", "A pole with a wind material bends downwind at the top, less lower down");
+
+/// Painted wind weights (Vertex::wind): the upper half of a pole is painted
+/// as a branch, the lower half as wood. With only the branch sway on, the
+/// upper half leans downwind and the lower half doesn't move at all.
+class WindWeights : public Test {
+    TextureProbe* m_probe = nullptr;
+    glm::vec4 m_windBefore{0.0f};
+    int m_phase = 0;
+    std::optional<float> m_stillUpper, m_stillLower;
+    uint32_t m_upperRow = 0, m_lowerRow = 0; ///< image rows of 7.5 m and 2.5 m up the pole
+
+    /// Mean column of the pole's pixels (bright against the black sky) in rows [y0, y1).
+    std::optional<float> poleColumn(uint32_t y0, uint32_t y1) const
+    {
+        double sum = 0.0;
+        int n = 0;
+        for (uint32_t y = y0; y < y1 && y < m_probe->height(); ++y)
+            for (uint32_t x = 0; x < m_probe->width(); ++x) {
+                const glm::vec4 c = rgba16f(*m_probe, x, y);
+                if (c.r + c.g + c.b > 0.3f) {
+                    sum += x;
+                    ++n;
+                }
+            }
+        if (n < 3) return std::nullopt;
+        return float(sum / n);
+    }
+    void setup(Context& ctx) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        m_windBefore = r.globalParam(0);
+        r.setGlobalParam(0, glm::vec4(0.0f)); // calm first
+        m_probe = &colorProbe();
+        ve::MeshData data;
+        for (int i = 0; i < 10; ++i) {
+            ve::MeshData seg = ve::primitives::cube({0.5f, 1.0f, 0.5f});
+            for (ve::Vertex& v : seg.vertices) {
+                v.position.y += 0.5f + float(i);
+                v.wind = i >= 5 ? glm::u8vec4(255, 0, 0, 255) : glm::u8vec4(0, 0, 0, 255); // branch above 5 m, wood below
+            }
+            data.append(seg);
+        }
+        auto mat = r.createStandardMaterial();
+        mat->setBaseColor({0.9f, 0.9f, 0.9f, 1.0f}).setEmissive(glm::vec3(1.0f), 2.0f);
+        mat->setWind(0.0f, 0.0f, 10.0f).setWindBranch(0.2f); // no whole-plant bend: 0.2-2 m of branch lean in 10 m/s
+        ve::GameObject& pole = ctx.spawn("Pole");
+        pole.addComponent<ve::MeshRenderer>(ve::Mesh::create(r, data), mat);
+        ctx.lookAt({0.0f, 5.0f, 14.0f}, {0.0f, 5.0f, 0.0f});
+    }
+    ~WindWeights() override { ve::GameObject::renderer().setGlobalParam(0, m_windBefore); }
+    void update(Context& ctx, float) override
+    {
+        const uint32_t h = m_probe->height();
+        switch (m_phase) {
+        case 0:
+            if (settling(ctx, 8)) return;
+            m_probe->arm();
+            m_phase = 1;
+            return;
+        case 1: {
+            if (!m_probe->ready()) return;
+            uint32_t top = 0; // first row the still pole reaches: 10 m up, the horizon row is 5 m up
+            for (; top < h / 2 && !poleColumn(top, top + 1); ++top) {}
+            const uint32_t quarter = (h / 2 - top) / 2;
+            m_upperRow = h / 2 - quarter;
+            m_lowerRow = h / 2 + quarter;
+            m_stillUpper = poleColumn(m_upperRow - 3, m_upperRow + 3);
+            m_stillLower = poleColumn(m_lowerRow - 3, m_lowerRow + 3);
+            ve::GameObject::renderer().setGlobalParam(0, glm::vec4(1.0f, 0.0f, 10.0f, 0.0f)); // 10 m/s towards +X
+            m_phase = 2;
+            return;
+        }
+        case 2:
+            if (settling(ctx, 20)) return;
+            m_probe->arm();
+            ctx.screenshot("windy");
+            m_phase = 3;
+            return;
+        default: {
+            if (!m_probe->ready()) return;
+            const auto upper = poleColumn(m_upperRow - 3, m_upperRow + 3), lower = poleColumn(m_lowerRow - 3, m_lowerRow + 3);
+            const bool seen = m_stillUpper && m_stillLower && upper && lower;
+            ctx.check("pole visible", seen, std::string("still upper ") + (m_stillUpper ? "y" : "n") + ", lower " + (m_stillLower ? "y" : "n") +
+                                               ", windy upper " + (upper ? "y" : "n") + ", lower " + (lower ? "y" : "n"));
+            if (seen) {
+                const float upperShift = *upper - *m_stillUpper, lowerShift = *lower - *m_stillLower;
+                ctx.check("the half painted as a branch leans downwind (+X: right)", upperShift > 3.0f, "moved " + fmt(upperShift) + " px");
+                ctx.check("the half painted as wood stays put", std::abs(lowerShift) < 0.5f, "moved " + fmt(lowerShift) + " px");
+            }
+            ctx.pass();
+        }
+        }
+    }
+};
+TB_TEST(WindWeights, "render.wind_weights", "Painted wind weights: the half of a pole painted as a branch sways, the half painted as wood doesn't");
 
 template <bool Static>
 class WindMotionVectors : public Test {
@@ -1212,7 +1308,7 @@ public:
                                             {"understory_shrub", false}, {"wild_banana", false}, {"oil_palm", true},      {"raffia_palm", true},
                                             {"umbrella_tree", true}, {"dragon_tree", true},  {"limbali", true},           {"kapok", true}};
         size_t variants = 0, heaviest = 0;
-        std::string badLevels, badLeaves, badColliders;
+        std::string badLevels, badLeaves, badColliders, badWind;
         for (const Plant& plant : kPlants) {
             const ve::LodModel model = ve::loadLodModel(ve::GameObject::assets(), std::string("models/jungle/") + plant.name + ".gltf");
             variants += model.variants.size();
@@ -1229,6 +1325,20 @@ public:
                     if (auto* sm = dynamic_cast<const ve::StandardMaterial*>(m.get())) translucent = translucent || sm->translucency() > 0.0f;
                 if (!translucent) badLeaves += " " + v.name;
                 if (v.collider.indices.empty() == plant.trunk) badColliders += " " + v.name;
+                // Painted wind weights at every level: all authored, some part that flutters (leaf tips)
+                // and some part that rides a branch.
+                for (const auto& level : v.levels) {
+                    bool authored = !level.data.vertices.empty(), flutters = false, branches = false;
+                    for (const ve::Vertex& vert : level.data.vertices) {
+                        authored = authored && vert.wind.w == 255;
+                        flutters = flutters || vert.wind.y > 128;
+                        branches = branches || vert.wind.x > 128;
+                    }
+                    if (!authored || !flutters || !branches) {
+                        badWind += " " + v.name;
+                        break;
+                    }
+                }
             }
         }
         ctx.check("every jungle plant has variants with three levels, each lighter than the last", badLevels.empty(),
@@ -1237,11 +1347,13 @@ public:
                   "heaviest " + std::to_string(heaviest));
         ctx.check("the leaves' material arrives translucent", badLeaves.empty(), badLeaves.empty() ? "all" : "not:" + badLeaves);
         ctx.check("plants with a trunk bring a collider, the others none", badColliders.empty(), badColliders.empty() ? "all" : "wrong:" + badColliders);
+        ctx.check("every level carries painted wind weights (leaf tips that flutter, parts that ride a branch)", badWind.empty(),
+                  badWind.empty() ? "all" : "not:" + badWind);
         ctx.pass();
     }
 };
 TB_TEST(JunglePlants, "render.jungle_plants",
-        "The jungle plant models: variants with three lighter levels each, translucent leaves, colliders for trunks only");
+        "The jungle plant models: variants with three lighter levels each, translucent leaves, colliders for trunks only, painted wind weights");
 
 /// Coverage-preserving mips: an alpha-tested image (random 2x2-texel specks,
 /// 30 % opaque, like twigs and needles) keeps 30 % of its texels above the

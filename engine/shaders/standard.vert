@@ -9,6 +9,7 @@ layout(location = 1) in vec3 inNormal;
 layout(location = 2) in vec2 inUV;
 layout(location = 3) in vec4 inTangent;
 layout(location = 4) in vec4 inColor;
+layout(location = 5) in vec4 inWind; // painted wind weights (ve_wind.glsl)
 
 layout(location = 0) out vec3 outWorldPos;
 layout(location = 1) out vec3 outNormal;
@@ -21,7 +22,7 @@ void main()
 {
     mat4 model = veModelMatrix(); // regular draw or GPU instance
     vec4 world = model * vec4(inPosition, 1.0);
-    world.xyz += veWindOffset(inPosition, model, veMaterial()); // material wind sway (params[10])
+    world.xyz += veWindOffset(inPosition, model, veMaterial(), inWind); // material wind sway (params[10])
     // Inverse-transpose keeps normals perpendicular under non-uniform scale.
     // The cofactor matrix is the inverse-transpose times det(M), so it needs no
     // division or inverse(); the sign of det keeps mirrored instances' normals

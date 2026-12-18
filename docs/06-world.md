@@ -350,6 +350,28 @@ stay planted; each instance gets its own phase, and gusts follow the wind
 slot's gustiness (`frame.globalParams[0]`). Shadows bend the same way, and
 the sway is in the motion vectors, so TAA and DLSS keep swaying leaves sharp.
 
+That bend moves a plant as one piece. A model says which of its parts move
+on their own with **painted wind weights**, four values a vertex
+(`Vertex::wind`, bytes for 0..1; in a glTF the `_WIND` attribute, a VEC3 or
+VEC4 of normalized bytes or floats):
+
+| Value | Meaning |
+|---|---|
+| branch | 0 at the trunk, 1 at the tip of a branch, frond or leaf: how far the vertex rides its branch's own slower sway. `FoliageType::windBranch` (`StandardMaterial::setWindBranch`) is the metres a weight of 1 moves per m/s of wind. |
+| flutter | 0 on wood and where a leaf joins its stalk, 1 at leaf tips and edges: how much of `windFlutter` the vertex gets. |
+| phase | One value for everything that must move together (a branch with its leaves, a stalk with its blade), different from its neighbours'. 0..1 is a full turn, so a phase that runs round a crown may wrap. |
+| authored | 1 when the weights are painted (a VEC3 `_WIND` counts as painted). 0, the default of every mesh without them, keeps the unpainted behaviour: no branch sway, and a flutter that grows with height. |
+
+Whatever shares a phase must also meet with the same branch weight, or a
+leaf parts from its twig. A plant made by a script can write the weights as
+it builds (the jungle plants do: `tools/blender/jungle/plants.py`); a
+hand-made one can be painted in Blender: a colour attribute named `_WIND`
+on the vertices (red = branch, green = flutter, blue = phase, alpha 1) is
+exported as that glTF attribute when "Attributes" is ticked in the exporter's
+mesh options (checked with Blender 5.3; whether painted values pass through a
+colour-space conversion on the way has not been checked). Impostors and
+ray-traced shadows use the still mesh.
+
 ## Design notes
 
 **Terrain.**

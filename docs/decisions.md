@@ -22,8 +22,9 @@ game code and descriptors are bound once per pass.
 **Cost:** needs descriptor indexing (Vulkan 1.2 core). Parameters are positional,
 not named.
 
-### D3. Fixed vertex format (64 bytes)
-**Chosen:** a single `ve::Vertex` (position, normal, uv, tangent, colour).
+### D3. Fixed vertex format (68 bytes)
+**Chosen:** a single `ve::Vertex` (position, normal, uv, tangent, colour, and
+four bytes of painted wind weights for foliage).
 **Why:** any mesh works with any material/shader, which keeps pipeline creation
 trivial. The vertex colour channel suits low-poly procedural art.
 **Cost:** memory for unused attributes. Skinning will need an extra vertex

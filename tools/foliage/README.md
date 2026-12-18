@@ -119,5 +119,11 @@ camp view's frame time on the software renderer (4.8 s -> 2.3 s; the old
 procedural trees: 1.1 s). Alpha-tested cards in the shadow maps are now the
 largest cost (fewer, bigger cards in the shadow LODs would be next).
 
-Not yet: wind sway (no foliage wind in the engine's standard shader), seasonal
-variants (bare trees), grass / reeds as models.
+Wind: the engine sways foliage (`FoliageType::windSway`, `windBranch`,
+`windFlutter`). These trees carry no painted wind weights, so they bend as a
+whole and their leaves flutter more with height; `Gltf.mesh` writes a `_WIND`
+attribute for any `MeshBuf` given a `w` list (branch, flutter, phase, 1 per
+vertex), which is how the jungle plants get theirs.
+
+Not yet: painted wind weights for these trees, seasonal variants (bare
+trees), grass / reeds as models.

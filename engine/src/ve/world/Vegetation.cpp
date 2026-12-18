@@ -273,7 +273,7 @@ std::shared_ptr<const FoliageMeshes> FoliageType::meshes(Renderer& r)
         return m_meshes;
     }
     m_meshKey = std::move(key);
-    m_windApplied = glm::vec2(-1.0f); // new materials
+    m_windApplied = glm::vec3(-1.0f); // new materials
     const std::string owner = "FoliageType '" + gameObject().name() + "'";
     m_meshes = buildMeshes(r, mesh, library, owner);
     // Extra states: "Name = library name or glTF path(s)"; a spec with a '.' is a file.
@@ -296,7 +296,7 @@ std::shared_ptr<const FoliageMeshes> FoliageType::meshes(Renderer& r)
 
 void FoliageType::applyWind()
 {
-    const glm::vec2 wind(std::max(0.0f, windSway), std::max(0.0f, windFlutter));
+    const glm::vec3 wind(std::max(0.0f, windSway), std::max(0.0f, windFlutter), std::max(0.0f, windBranch));
     if (!m_meshes || wind == m_windApplied) return;
     m_windApplied = wind;
     for (const std::vector<InstanceLod>& chain : m_meshes->variants) {
@@ -305,7 +305,7 @@ void FoliageType::applyWind()
         const float top = std::max(chain.front().mesh->bounds().max.y, 0.1f);
         for (const InstanceLod& lod : chain)
             for (const std::shared_ptr<Material>& m : lod.materials)
-                if (auto* sm = dynamic_cast<StandardMaterial*>(m.get())) sm->setWind(wind.x, wind.y, top);
+                if (auto* sm = dynamic_cast<StandardMaterial*>(m.get())) sm->setWind(wind.x, wind.y, top).setWindBranch(wind.z);
     }
 }
 
@@ -1540,7 +1540,8 @@ void registerVegetationTypes(TypeRegistry& r)
         t.field("impostor", &FoliageType::impostor);
         t.field("meshLevels", &FoliageType::meshLevels).range(1.0f, 3.0f).tooltip("with an impostor: mesh levels before it (1 = LOD0, then the impostor)");
         t.field("windSway", &FoliageType::windSway).range(0.0f, 0.5f).speed(0.002f).tooltip("m the top moves per m/s of wind (0 = still)");
-        t.field("windFlutter", &FoliageType::windFlutter).range(0.0f, 0.05f).speed(0.0005f).tooltip("quick shaking of the top, m per m/s");
+        t.field("windFlutter", &FoliageType::windFlutter).range(0.0f, 0.05f).speed(0.0005f).tooltip("quick shaking of the leaves, m per m/s");
+        t.field("windBranch", &FoliageType::windBranch).range(0.0f, 0.5f).speed(0.002f).tooltip("m a branch tip swings per m/s of wind (models with painted wind weights)");
         t.enumField("collision", &FoliageType::collision,
                     {"Auto", "None", "Capsule", "Cylinder", "Sphere", "Box", "Convex hull"});
         t.field("colliderSize", &FoliageType::colliderSize).tooltip("capsule/cylinder: radius, height; sphere: radius; box: size");

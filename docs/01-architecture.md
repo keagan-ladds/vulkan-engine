@@ -439,8 +439,9 @@ distances. Shadow maps use standard Z (clear to 1, `LESS_OR_EQUAL`).
 
 ### 5.2 Fixed vertex format
 
-`ve::Vertex { vec3 position; vec3 normal; vec2 uv; vec4 tangent; vec4 color; }`
-(64 bytes), with uint32 indices. A `Mesh` is one vertex buffer + one index
+`ve::Vertex { vec3 position; vec3 normal; vec2 uv; vec4 tangent; vec4 color; u8vec4 wind; }`
+(68 bytes; `wind` holds painted wind weights for foliage, 0 for everything
+else), with uint32 indices. A `Mesh` is one vertex buffer + one index
 buffer in device-local memory, plus `Submesh` ranges (each with its own
 material slot) and a local AABB.
 
