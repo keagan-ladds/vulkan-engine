@@ -32,10 +32,10 @@ ROCK = {"albedo": "textures/ground/rock_albedo.png", "normal": "textures/ground/
 SIZE = 1024.0
 #: what every tree layer shares, and every understory layer
 TREE = {"tint": 0.1, "sink": 0.25, "minHeight": 0.4, "maxSlope": 0.5, "biomes": "*:1", "biomeThreshold": 0.0, "viewDistance": 700,
-        "shadowDistance": 160, "colliderSurface": "Wood", "farDistance": 2500, "windSway": 0.02, "windFlutter": 0.004, "impostor": True,
+        "shadowDistance": 160, "colliderSurface": "Wood", "farDistance": 2500, "windSway": 0.04, "windFlutter": 0.006, "impostor": True,
         "meshLevels": 3, "lodThresholds": [0.3, 0.12, 0.04], "promoteDistance": 8, "promoteType": "ChoppableTree"}
 LOW = {"tint": 0.12, "sink": 0.05, "minHeight": 0.3, "maxSlope": 0.6, "biomes": "*:1", "biomeThreshold": 0.0, "shadowDistance": 50,
-       "collision": "None", "windSway": 0.03, "windFlutter": 0.008, "impostor": True, "meshLevels": 3}
+       "collision": "None", "windSway": 0.045, "windFlutter": 0.01, "impostor": True, "meshLevels": 3}
 
 #: layer name -> (model, base fields, its own fields). Order matters: a layer can only avoid the ones before it.
 LAYERS = [
@@ -44,16 +44,16 @@ LAYERS = [
     ("Limbali", "limbali", TREE, {"spacing": 12, "probability": 0.8, "minScale": 0.8, "maxScale": 1.25, "clusterFrequency": 0.006,
                                   "clusterCoverage": 0.8, "avoid": "Kapoks:7", "maxInstances": 30000, "farMaxInstances": 40000}),
     ("Umbrella trees", "umbrella_tree", TREE, {"spacing": 15, "probability": 0.55, "minScale": 0.8, "maxScale": 1.2, "avoid": "Kapoks:5, Limbali:4",
-                                              "maxInstances": 12000, "farMaxInstances": 16000, "windSway": 0.03}),
+                                              "maxInstances": 12000, "farMaxInstances": 16000, "windSway": 0.05}),
     ("Oil palms", "oil_palm", TREE, {"spacing": 26, "probability": 0.45, "minScale": 0.85, "maxScale": 1.15, "avoid": "Kapoks:5, Limbali:3",
-                                     "maxInstances": 6000, "farMaxInstances": 9000, "windSway": 0.05, "windFlutter": 0.006}),
+                                     "maxInstances": 6000, "farMaxInstances": 9000, "windSway": 0.08, "windFlutter": 0.008}),
     ("Raffia palms", "raffia_palm", TREE, {"spacing": 34, "probability": 0.4, "minScale": 0.85, "maxScale": 1.1, "avoid": "Kapoks:6, Limbali:3, Oil palms:6",
-                                           "maxInstances": 4000, "farMaxInstances": 6000, "windSway": 0.05, "windFlutter": 0.006}),
+                                           "maxInstances": 4000, "farMaxInstances": 6000, "windSway": 0.08, "windFlutter": 0.008}),
     ("Dragon trees", "dragon_tree", TREE, {"spacing": 30, "probability": 0.3, "minScale": 0.8, "maxScale": 1.2,
                                            "avoid": "Kapoks:4, Limbali:2.5, Umbrella trees:3", "maxInstances": 4000, "farMaxInstances": 4000,
                                            "viewDistance": 400, "farDistance": 900}),
     ("Wild bananas", "wild_banana", LOW, {"spacing": 9, "probability": 0.45, "minScale": 0.8, "maxScale": 1.2, "clusterFrequency": 0.02,
-                                          "clusterCoverage": 0.3, "avoid": "Kapoks:3, Limbali:1.5", "viewDistance": 300, "windSway": 0.05}),
+                                          "clusterCoverage": 0.3, "avoid": "Kapoks:3, Limbali:1.5", "viewDistance": 300, "windSway": 0.07}),
     ("Shrubs", "understory_shrub", LOW, {"spacing": 4.0, "probability": 0.6, "minScale": 0.7, "maxScale": 1.5, "avoid": "Kapoks:2.5, Limbali:1.2",
                                          "viewDistance": 260}),
     ("Wild ginger", "wild_ginger", LOW, {"spacing": 3.6, "probability": 0.6, "minScale": 0.7, "maxScale": 1.2, "clusterFrequency": 0.03,
