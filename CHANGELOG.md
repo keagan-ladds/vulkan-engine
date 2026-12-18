@@ -236,6 +236,13 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **Jungle foliage in Blender, first batch** (`tools/blender/jungle/`,
+  [docs/20-jungle-foliage.md](docs/20-jungle-foliage.md)): nine plants of the
+  African rainforest as game meshes (arrowroot, swamp arum, sword fern, wild
+  ginger, understory shrub, oil palm, umbrella tree, limbali, kapok; 560 to
+  11,400 triangles), built from Poly Haven leaf and bark scans on three shared
+  2048 px atlases, with look-dev renders. Not in the game yet: the import
+  (levels of detail, colliders, a jungle biome) is the next step.
 - **A navmesh for vehicles next to the walkers' one**
   (`NavMeshSurface::find(scene, agentRadius)`): a scene can have a second
   surface with a wider `settings.agentRadius` (1.2 m for a jeep), and

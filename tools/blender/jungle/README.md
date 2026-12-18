@@ -1,0 +1,57 @@
+# Jungle foliage (Blender)
+
+Plants of the African rainforest as game meshes, built and rendered in Blender
+(`bpy` as a Python module, Cycles on CPU). The species, the method and the
+budgets are in [docs/20-jungle-foliage.md](../../../docs/20-jungle-foliage.md).
+
+Nothing here is read by the engine yet: this stage ends at the look-dev
+pictures. The import comes next.
+
+## Run
+
+```sh
+cd tools/blender/jungle
+python3 ../homestead/fetch_assets.py --manifest assets.json   # Poly Haven scans, once (about 450 MB)
+python3 bake.py                  # sprays and fronds to cards, then the atlases (about 4 minutes)
+python3 leaves.py --sheet        # the atlases alone, with a contact sheet of each
+python3 lookdev.py --sheet       # one picture per plant and a sheet of them all
+python3 lookdev.py kapok --seeds 1,2,3 --quality draft
+python3 scene.py                 # the plants together: a trail through the forest
+```
+
+`HOMESTEAD_THREADS=4` uses four cores. Everything made lands in `.cache/`
+(git-ignored): `textures/` the atlases, `bakes/` the baked cards, `renders/`
+the pictures.
+
+## Files
+
+| File | What it does |
+|---|---|
+| `assets.json`, `assets.lock.json` | The Poly Haven scans used (leaves, bark, ground, skies), pinned by hash. |
+| `leaves.py` | Cuts leaves out of the scans, turns them stalk-down and packs the three atlases (albedo with alpha, normal, occlusion/roughness). |
+| `bake.py` | Models a leafy twig or a palm frond in full and bakes it top-down to one card of the atlas. |
+| `plants.py` | The plants: one function per species, a seed per variant. Leaves are bent strips, wood comes from `tools/foliage/treegen.py`. |
+| `lookdev.py` | Renders each plant alone next to a 2 m pole, labelled with its triangles and height. |
+| `scene.py` | Scatters every plant along a forest trail for a look at them together. |
+
+## Add a plant
+
+1. If it needs a new leaf, add a `sprite(...)` to `leaves.py` (a rectangle of a
+   scan, or a drawn or baked source) and run `leaves.py --sheet` to check the
+   cut-out.
+2. Write its builder in `plants.py` under `@species(name, latin, layer, about)`.
+   It receives a `Mesh` and a seeded `random.Random`; build with `blade`,
+   `palmate`, `tube`, `wood` and `crown_cards`.
+3. `python3 lookdev.py <name> --seeds 1,2,3 --quality draft` until it reads
+   right, then add it to the table in the doc.
+
+## The leaf material
+
+Alpha test at one half (as the engine does), per-leaf vertex colour, and
+light through the leaf: `TRANSLUCENCY` of the light goes through, tinted by
+the albedo lifted `TRANSMIT_GAIN` times and pulled toward yellow-green (both
+per atlas: thick understory leaves pass less than thin canopy leaves). That is
+what makes a back-lit leaf glow instead of going black. The engine's
+standard material has the same control (`StandardMaterial::setTranslucency`,
+read from a glTF's `KHR_materials_diffuse_transmission`), so the look carries
+over on import.
