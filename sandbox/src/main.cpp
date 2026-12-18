@@ -825,6 +825,10 @@ int main(int argc, char** argv)
         config.renderer.cascadeCount = 4;
         config.renderer.maxShadowedPointLights = 4;      // campfire + torches
         config.renderer.maxShadowDistance = 180.0f;
+        // SAVANNA_SHADOW_RES=1024: pixels per sun shadow cascade side (default 2048). Foliage fills the near
+        // cascades many layers deep, so a software renderer spends most of a forest frame here.
+        config.renderer.directionalShadowResolution = uint32_t(std::clamp(
+            ve::env::integer("SAVANNA_SHADOW_RES", int(config.renderer.directionalShadowResolution)), 256, 8192));
         // ~150k foliage instances in the 4 km world, and the editor briefly
         // holds the old and the new set while it reopens a scene.
         config.renderer.maxInstances = 1u << 19;

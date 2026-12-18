@@ -184,11 +184,18 @@ the player's eye where the scene starts and further along the trail
 **Cost.** The map is 1 km across because a forest is dense everywhere: the
 layers ask for a few hundred thousand plants on a square kilometre, most
 of them ferns and arrowroot. On the software
-renderer a settled frame from the ground takes about 10 s at 960 x 540
-(shadows 3.6 s, opaque 3.4 s, motion vectors 2.2 s), the first frames after
-loading several times that, and a view from above the canopy sees every tree
-to the view distance and is far heavier. None of that has been measured on a
-GPU yet.
+renderer (4 cores) a frame from the trail start takes about 79 s at 960 x 540:
+sun shadows 53 s, motion vectors 17 s, opaque 9 s. The shadows are not a matter
+of how many plants cast them: with the shadow distances cut from 160 m and 50 m
+to 60 m and 15 m a third as many are drawn and the pass still takes 35 s, which
+points at the crowns overhead filling the near cascades many leaf cards deep.
+`SAVANNA_SHADOW_RES=1024` halves the cascades' side (default 2048) for runs
+where that matters more than shadow detail, and `SAVANNA_VELOCITY=0` drops the
+motion vector pass. A view from above the canopy sees every tree to the view
+distance and is heavier still. None of that has been measured on a GPU yet.
+
+Memory, same run: 6.8 GB, of which 3.8 GB is video memory, nearly all of it
+the 34 impostor atlases of the tree and palm layers and their stumps.
 
 The testbed's `render.jungle_plants` checks every model: variants, three
 lighter levels, translucent leaves, colliders on trunks only.

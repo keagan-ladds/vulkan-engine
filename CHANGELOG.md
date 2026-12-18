@@ -236,6 +236,11 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **`SAVANNA_SHADOW_RES`**: the sandbox's sun shadow cascades at another size
+  (default 2048 px a side), for forest runs on a software renderer where the
+  shadow pass is most of the frame. The jungle scene's understory layers no
+  longer bake impostors (1.7 GB less video memory), and its cost note in
+  [docs/20-jungle-foliage.md](docs/20-jungle-foliage.md) is re-measured.
 - **Jungle foliage: twelve rainforest plants, in Blender and in the sandbox**
   (`tools/blender/jungle/`, [docs/20-jungle-foliage.md](docs/20-jungle-foliage.md)):
   arrowroot, swamp arum, sword fern, wild ginger, shade shrub, wild banana,
