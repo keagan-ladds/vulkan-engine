@@ -1,0 +1,1041 @@
+{
+  "version": 1,
+  "objects": [
+    {
+      "id": "1b091e0000000001",
+      "type": "Terrain",
+      "name": "Terrain",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "seed": 7,
+        "size": 1024.0,
+        "cellSize": 2.0,
+        "biomes": [
+          {
+            "name": "Jungle",
+            "color": [
+              0.2,
+              0.22,
+              0.1
+            ],
+            "color2": [
+              0.27,
+              0.24,
+              0.12
+            ],
+            "colorNoiseFrequency": 0.01,
+            "colorNoiseSeed": 33,
+            "patchColor": [
+              0.25,
+              0.18,
+              0.1
+            ],
+            "patchFrequency": 0.02,
+            "patchSeed": 43,
+            "patchCoverage": 0.3,
+            "patchStrength": 0.6,
+            "material": {
+              "albedo": "textures/ground/leaves_albedo.png",
+              "normal": "textures/ground/leaves_normal.png",
+              "roughness": "textures/ground/leaves_roughness.png",
+              "ao": "textures/ground/leaves_ao.png",
+              "size": 2.5,
+              "tint": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "normalStrength": 1.0
+            }
+          },
+          {
+            "name": "Trail",
+            "color": [
+              0.3,
+              0.22,
+              0.14
+            ],
+            "color2": [
+              0.3,
+              0.22,
+              0.14
+            ],
+            "material": {
+              "albedo": "textures/ground/soil_albedo.png",
+              "normal": "textures/ground/soil_normal.png",
+              "roughness": "textures/ground/soil_roughness.png",
+              "ao": "textures/ground/soil_ao.png",
+              "size": 3.0,
+              "tint": [
+                0.75,
+                0.7,
+                0.62
+              ],
+              "normalStrength": 1.0,
+              "biomeColor": 0.6
+            }
+          }
+        ],
+        "borderStart": 409.6,
+        "borderEnd": 506.88,
+        "borderHeight": 60.0,
+        "borderNoise": 40.0,
+        "borderRockStart": 430.08,
+        "borderRockEnd": 501.76,
+        "detailTexture": "textures/ground_detail.png",
+        "rockMaterial": {
+          "albedo": "textures/ground/rock_albedo.png",
+          "normal": "textures/ground/rock_normal.png",
+          "roughness": "textures/ground/rock_roughness.png",
+          "ao": "textures/ground/rock_ao.png",
+          "size": 8.0,
+          "tint": [
+            1.0,
+            1.05,
+            1.0
+          ],
+          "normalStrength": 1.0
+        }
+      }
+    },
+    {
+      "id": "1b091e0000000002",
+      "type": "Weather",
+      "name": "Weather",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "startWeather": 0,
+        "rainSound": "audio/rain_loop.wav",
+        "stormSound": "audio/rain_thunder_loop.wav",
+        "windSound": "audio/wind_loop.wav"
+      }
+    },
+    {
+      "id": "1b091e0000000003",
+      "type": "DayNightCycle",
+      "name": "DayNight",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "timeOfDay": 14.5,
+        "timeKeys": true
+      }
+    },
+    {
+      "id": "1b091e0000000004",
+      "type": "SceneLook",
+      "name": "SceneLook",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "gameProps": false,
+        "fogDensity": 0.006,
+        "fogHeightFalloff": 0.02,
+        "fogBaseHeight": 0.0,
+        "sunShafts": 1.0,
+        "haze": 2.2,
+        "groundAlbedo": [
+          0.07,
+          0.09,
+          0.035
+        ],
+        "groundBounce": 1.5
+      }
+    },
+    {
+      "id": "1b091e0000000005",
+      "type": "Foliage",
+      "name": "Foliage",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "edgeMargin": 45,
+        "colliderFocus": "Player",
+        "preload": true
+      },
+      "children": [
+        {
+          "id": "1b091e0000000064",
+          "type": "GameObject",
+          "name": "Kapoks",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.1,
+                "sink": 0.25,
+                "minHeight": 0.4,
+                "maxSlope": 0.5,
+                "biomes": "*:1",
+                "biomeThreshold": 0.0,
+                "viewDistance": 1000,
+                "shadowDistance": 160,
+                "colliderSurface": "Wood",
+                "farDistance": 2500,
+                "windSway": 0.02,
+                "windFlutter": 0.004,
+                "impostor": true,
+                "meshLevels": 3,
+                "lodThresholds": [
+                  0.45,
+                  0.18,
+                  0.05
+                ],
+                "promoteDistance": 8,
+                "promoteType": "ChoppableTree",
+                "spacing": 48,
+                "probability": 0.55,
+                "minScale": 0.85,
+                "maxScale": 1.15,
+                "maxInstances": 3000,
+                "farMaxInstances": 6000,
+                "mesh": "models/jungle/kapok.gltf",
+                "seed": 2100,
+                "states": "Stump = models/jungle/kapok_stump.gltf"
+              }
+            }
+          ]
+        },
+        {
+          "id": "1b091e0000000065",
+          "type": "GameObject",
+          "name": "Limbali",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.1,
+                "sink": 0.25,
+                "minHeight": 0.4,
+                "maxSlope": 0.5,
+                "biomes": "*:1",
+                "biomeThreshold": 0.0,
+                "viewDistance": 700,
+                "shadowDistance": 160,
+                "colliderSurface": "Wood",
+                "farDistance": 2500,
+                "windSway": 0.02,
+                "windFlutter": 0.004,
+                "impostor": true,
+                "meshLevels": 3,
+                "lodThresholds": [
+                  0.3,
+                  0.12,
+                  0.04
+                ],
+                "promoteDistance": 8,
+                "promoteType": "ChoppableTree",
+                "spacing": 12,
+                "probability": 0.8,
+                "minScale": 0.8,
+                "maxScale": 1.25,
+                "clusterFrequency": 0.006,
+                "clusterCoverage": 0.8,
+                "avoid": "Kapoks:7",
+                "maxInstances": 30000,
+                "farMaxInstances": 40000,
+                "mesh": "models/jungle/limbali.gltf",
+                "seed": 2101,
+                "states": "Stump = models/jungle/limbali_stump.gltf"
+              }
+            }
+          ]
+        },
+        {
+          "id": "1b091e0000000066",
+          "type": "GameObject",
+          "name": "Umbrella trees",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.1,
+                "sink": 0.25,
+                "minHeight": 0.4,
+                "maxSlope": 0.5,
+                "biomes": "*:1",
+                "biomeThreshold": 0.0,
+                "viewDistance": 700,
+                "shadowDistance": 160,
+                "colliderSurface": "Wood",
+                "farDistance": 2500,
+                "windSway": 0.03,
+                "windFlutter": 0.004,
+                "impostor": true,
+                "meshLevels": 3,
+                "lodThresholds": [
+                  0.3,
+                  0.12,
+                  0.04
+                ],
+                "promoteDistance": 8,
+                "promoteType": "ChoppableTree",
+                "spacing": 15,
+                "probability": 0.55,
+                "minScale": 0.8,
+                "maxScale": 1.2,
+                "avoid": "Kapoks:5, Limbali:4",
+                "maxInstances": 12000,
+                "farMaxInstances": 16000,
+                "mesh": "models/jungle/umbrella_tree.gltf",
+                "seed": 2102,
+                "states": "Stump = models/jungle/umbrella_tree_stump.gltf"
+              }
+            }
+          ]
+        },
+        {
+          "id": "1b091e0000000067",
+          "type": "GameObject",
+          "name": "Oil palms",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.1,
+                "sink": 0.25,
+                "minHeight": 0.4,
+                "maxSlope": 0.5,
+                "biomes": "*:1",
+                "biomeThreshold": 0.0,
+                "viewDistance": 700,
+                "shadowDistance": 160,
+                "colliderSurface": "Wood",
+                "farDistance": 2500,
+                "windSway": 0.05,
+                "windFlutter": 0.006,
+                "impostor": true,
+                "meshLevels": 3,
+                "lodThresholds": [
+                  0.3,
+                  0.12,
+                  0.04
+                ],
+                "promoteDistance": 8,
+                "promoteType": "ChoppableTree",
+                "spacing": 26,
+                "probability": 0.45,
+                "minScale": 0.85,
+                "maxScale": 1.15,
+                "avoid": "Kapoks:5, Limbali:3",
+                "maxInstances": 6000,
+                "farMaxInstances": 9000,
+                "mesh": "models/jungle/oil_palm.gltf",
+                "seed": 2103,
+                "states": "Stump = models/jungle/oil_palm_stump.gltf"
+              }
+            }
+          ]
+        },
+        {
+          "id": "1b091e0000000068",
+          "type": "GameObject",
+          "name": "Raffia palms",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.1,
+                "sink": 0.25,
+                "minHeight": 0.4,
+                "maxSlope": 0.5,
+                "biomes": "*:1",
+                "biomeThreshold": 0.0,
+                "viewDistance": 700,
+                "shadowDistance": 160,
+                "colliderSurface": "Wood",
+                "farDistance": 2500,
+                "windSway": 0.05,
+                "windFlutter": 0.006,
+                "impostor": true,
+                "meshLevels": 3,
+                "lodThresholds": [
+                  0.3,
+                  0.12,
+                  0.04
+                ],
+                "promoteDistance": 8,
+                "promoteType": "ChoppableTree",
+                "spacing": 34,
+                "probability": 0.4,
+                "minScale": 0.85,
+                "maxScale": 1.1,
+                "avoid": "Kapoks:6, Limbali:3, Oil palms:6",
+                "maxInstances": 4000,
+                "farMaxInstances": 6000,
+                "mesh": "models/jungle/raffia_palm.gltf",
+                "seed": 2104,
+                "states": "Stump = models/jungle/raffia_palm_stump.gltf"
+              }
+            }
+          ]
+        },
+        {
+          "id": "1b091e0000000069",
+          "type": "GameObject",
+          "name": "Dragon trees",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.1,
+                "sink": 0.25,
+                "minHeight": 0.4,
+                "maxSlope": 0.5,
+                "biomes": "*:1",
+                "biomeThreshold": 0.0,
+                "viewDistance": 400,
+                "shadowDistance": 160,
+                "colliderSurface": "Wood",
+                "farDistance": 900,
+                "windSway": 0.02,
+                "windFlutter": 0.004,
+                "impostor": true,
+                "meshLevels": 3,
+                "lodThresholds": [
+                  0.3,
+                  0.12,
+                  0.04
+                ],
+                "promoteDistance": 8,
+                "promoteType": "ChoppableTree",
+                "spacing": 30,
+                "probability": 0.3,
+                "minScale": 0.8,
+                "maxScale": 1.2,
+                "avoid": "Kapoks:4, Limbali:2.5, Umbrella trees:3",
+                "maxInstances": 4000,
+                "farMaxInstances": 4000,
+                "mesh": "models/jungle/dragon_tree.gltf",
+                "seed": 2105,
+                "states": "Stump = models/jungle/dragon_tree_stump.gltf"
+              }
+            }
+          ]
+        },
+        {
+          "id": "1b091e000000006a",
+          "type": "GameObject",
+          "name": "Wild bananas",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.12,
+                "sink": 0.05,
+                "minHeight": 0.3,
+                "maxSlope": 0.6,
+                "biomes": "*:1",
+                "biomeThreshold": 0.0,
+                "shadowDistance": 50,
+                "collision": "None",
+                "windSway": 0.05,
+                "windFlutter": 0.008,
+                "impostor": true,
+                "meshLevels": 3,
+                "spacing": 9,
+                "probability": 0.45,
+                "minScale": 0.8,
+                "maxScale": 1.2,
+                "clusterFrequency": 0.02,
+                "clusterCoverage": 0.3,
+                "avoid": "Kapoks:3, Limbali:1.5",
+                "viewDistance": 300,
+                "mesh": "models/jungle/wild_banana.gltf",
+                "seed": 2106
+              }
+            }
+          ]
+        },
+        {
+          "id": "1b091e000000006b",
+          "type": "GameObject",
+          "name": "Shrubs",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.12,
+                "sink": 0.05,
+                "minHeight": 0.3,
+                "maxSlope": 0.6,
+                "biomes": "*:1",
+                "biomeThreshold": 0.0,
+                "shadowDistance": 50,
+                "collision": "None",
+                "windSway": 0.03,
+                "windFlutter": 0.008,
+                "impostor": true,
+                "meshLevels": 3,
+                "spacing": 4.0,
+                "probability": 0.6,
+                "minScale": 0.7,
+                "maxScale": 1.5,
+                "avoid": "Kapoks:2.5, Limbali:1.2",
+                "viewDistance": 260,
+                "mesh": "models/jungle/understory_shrub.gltf",
+                "seed": 2107
+              }
+            }
+          ]
+        },
+        {
+          "id": "1b091e000000006c",
+          "type": "GameObject",
+          "name": "Wild ginger",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.12,
+                "sink": 0.05,
+                "minHeight": 0.3,
+                "maxSlope": 0.6,
+                "biomes": "*:1",
+                "biomeThreshold": 0.0,
+                "shadowDistance": 50,
+                "collision": "None",
+                "windSway": 0.03,
+                "windFlutter": 0.008,
+                "impostor": true,
+                "meshLevels": 3,
+                "spacing": 3.6,
+                "probability": 0.6,
+                "minScale": 0.7,
+                "maxScale": 1.2,
+                "clusterFrequency": 0.03,
+                "clusterCoverage": 0.4,
+                "avoid": "Kapoks:2.5, Limbali:1",
+                "viewDistance": 220,
+                "mesh": "models/jungle/wild_ginger.gltf",
+                "seed": 2108
+              }
+            }
+          ]
+        },
+        {
+          "id": "1b091e000000006d",
+          "type": "GameObject",
+          "name": "Arrowroot",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.12,
+                "sink": 0.05,
+                "minHeight": 0.3,
+                "maxSlope": 0.6,
+                "biomes": "*:1",
+                "biomeThreshold": 0.0,
+                "shadowDistance": 50,
+                "collision": "None",
+                "windSway": 0.03,
+                "windFlutter": 0.008,
+                "impostor": true,
+                "meshLevels": 3,
+                "spacing": 1.9,
+                "probability": 0.75,
+                "minScale": 0.75,
+                "maxScale": 1.25,
+                "clusterFrequency": 0.025,
+                "clusterCoverage": 0.55,
+                "avoid": "Kapoks:2.5, Limbali:0.9",
+                "viewDistance": 180,
+                "mesh": "models/jungle/arrowroot.gltf",
+                "seed": 2109
+              }
+            }
+          ]
+        },
+        {
+          "id": "1b091e000000006e",
+          "type": "GameObject",
+          "name": "Swamp arums",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.12,
+                "sink": 0.05,
+                "minHeight": 0.3,
+                "maxSlope": 0.6,
+                "biomes": "*:1",
+                "biomeThreshold": 0.0,
+                "shadowDistance": 50,
+                "collision": "None",
+                "windSway": 0.03,
+                "windFlutter": 0.008,
+                "impostor": true,
+                "meshLevels": 3,
+                "spacing": 4.5,
+                "probability": 0.4,
+                "minScale": 0.8,
+                "maxScale": 1.3,
+                "clusterFrequency": 0.04,
+                "clusterCoverage": 0.3,
+                "avoid": "Kapoks:2.5, Limbali:0.9",
+                "viewDistance": 150,
+                "mesh": "models/jungle/swamp_arum.gltf",
+                "seed": 2110
+              }
+            }
+          ]
+        },
+        {
+          "id": "1b091e000000006f",
+          "type": "GameObject",
+          "name": "Ferns",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.12,
+                "sink": 0.05,
+                "minHeight": 0.3,
+                "maxSlope": 0.6,
+                "biomes": "*:1",
+                "biomeThreshold": 0.0,
+                "shadowDistance": 30,
+                "collision": "None",
+                "windSway": 0.03,
+                "windFlutter": 0.008,
+                "impostor": true,
+                "meshLevels": 3,
+                "spacing": 1.7,
+                "probability": 0.55,
+                "minScale": 0.7,
+                "maxScale": 1.4,
+                "avoid": "Kapoks:2, Limbali:0.8",
+                "viewDistance": 120,
+                "mesh": "models/jungle/sword_fern.gltf",
+                "seed": 2111
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "1b091e0000000014",
+      "type": "TerrainSpline",
+      "name": "Trail",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "width": 1.6,
+        "falloff": 2.5,
+        "smoothing": 20.0,
+        "biome": "Trail",
+        "biomeStrength": 0.9,
+        "biomeFalloff": 1.5,
+        "flatten": false
+      },
+      "components": [
+        {
+          "type": "Spline",
+          "enabled": true,
+          "fields": {
+            "closed": false,
+            "points": [
+              [
+                -140,
+                0,
+                60,
+                1
+              ],
+              [
+                -95,
+                0,
+                28,
+                1
+              ],
+              [
+                -55,
+                0,
+                22,
+                1
+              ],
+              [
+                -20,
+                0,
+                4,
+                1
+              ],
+              [
+                14,
+                0,
+                -6,
+                1
+              ],
+              [
+                48,
+                0,
+                8,
+                1
+              ],
+              [
+                85,
+                0,
+                2,
+                1
+              ],
+              [
+                130,
+                0,
+                -30,
+                1
+              ],
+              [
+                170,
+                0,
+                -34,
+                1
+              ]
+            ]
+          }
+        },
+        {
+          "type": "FoliageExclusion",
+          "enabled": true,
+          "fields": {
+            "spline": true,
+            "width": 3.2,
+            "falloff": 1.0,
+            "foliage": true,
+            "grass": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "1b091e0000000006",
+      "type": "PlayerStart",
+      "name": "PlayerStart",
+      "active": true,
+      "position": [
+        -20.0,
+        6.0,
+        4.0
+      ],
+      "rotation": [
+        0.0,
+        -0.707107,
+        0.0,
+        0.707107
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ]
+    }
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "mode": "Cutout",
+  "albedo": "textures/jungle/jungle_canopy_albedo.png",
+  "normal": "textures/jungle/jungle_canopy_normal.jpg",
+  "metallicRoughness": "textures/jungle/jungle_canopy_orm.jpg",
+  "occlusion": "textures/jungle/jungle_canopy_orm.jpg",
+  "alphaCutoff": 0.5,
+  "baseColor": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+  ],
+  "roughness": 1.0,
+  "metallic": 0.0,
+  "normalStrength": 1.0,
+  "vertexColorWeight": 1.0,
+  "translucency": 0.6,
+  "translucencyColor": [
+    0.95,
+    1.0,
+    0.55
+  ]
+}

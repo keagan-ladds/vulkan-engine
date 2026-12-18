@@ -1189,6 +1189,60 @@ public:
 TB_TEST(RoadSign, "render.road_sign",
         "The outpost's checkpoint road sign: its face is retro-reflective and blazes in a torch at the eye, not in one held aside");
 
+/// The jungle plants (sandbox/assets/models/jungle, written by tools/blender/jungle/export.py) arrive as
+/// FoliageType layers need them: every file gives variants with three levels of detail, each level
+/// lighter than the one before; the leaves' material file comes with its translucency; and the plants
+/// with a trunk bring a collider, the others none.
+class JunglePlants : public Test {
+public:
+    void setup(Context&) override
+    {
+        ve::AssetManager& assets = ve::GameObject::assets();
+        const std::filesystem::path sandbox = TB_SANDBOX_ASSETS;
+        const auto& paths = assets.searchPaths();
+        if (std::find(paths.begin(), paths.end(), sandbox) == paths.end()) assets.addSearchPath(sandbox);
+    }
+    void update(Context& ctx, float) override
+    {
+        struct Plant {
+            const char* name;
+            bool trunk;
+        };
+        static constexpr Plant kPlants[] = {{"arrowroot", false},   {"swamp_arum", false},  {"sword_fern", false},       {"wild_ginger", false},
+                                            {"understory_shrub", false}, {"wild_banana", false}, {"oil_palm", true},      {"raffia_palm", true},
+                                            {"umbrella_tree", true}, {"dragon_tree", true},  {"limbali", true},           {"kapok", true}};
+        size_t variants = 0, heaviest = 0;
+        std::string badLevels, badLeaves, badColliders;
+        for (const Plant& plant : kPlants) {
+            const ve::LodModel model = ve::loadLodModel(ve::GameObject::assets(), std::string("models/jungle/") + plant.name + ".gltf");
+            variants += model.variants.size();
+            if (model.variants.size() < 2) badLevels += std::string(" ") + plant.name + "(variants)";
+            for (const ve::LodVariant& v : model.variants) {
+                bool lighter = v.levels.size() == 3;
+                for (size_t i = 1; lighter && i < v.levels.size(); ++i)
+                    lighter = v.levels[i].data.indices.size() < v.levels[i - 1].data.indices.size();
+                if (!lighter) badLevels += " " + v.name;
+                if (v.levels.empty()) continue;
+                heaviest = std::max(heaviest, v.levels[0].data.indices.size() / 3);
+                bool translucent = false;
+                for (const auto& m : v.levels[0].materials)
+                    if (auto* sm = dynamic_cast<const ve::StandardMaterial*>(m.get())) translucent = translucent || sm->translucency() > 0.0f;
+                if (!translucent) badLeaves += " " + v.name;
+                if (v.collider.indices.empty() == plant.trunk) badColliders += " " + v.name;
+            }
+        }
+        ctx.check("every jungle plant has variants with three levels, each lighter than the last", badLevels.empty(),
+                  std::to_string(variants) + " variants" + (badLevels.empty() ? "" : "; wrong:" + badLevels));
+        ctx.check("the full-detail level stays inside the tree budget (12,000 triangles)", heaviest <= 12000,
+                  "heaviest " + std::to_string(heaviest));
+        ctx.check("the leaves' material arrives translucent", badLeaves.empty(), badLeaves.empty() ? "all" : "not:" + badLeaves);
+        ctx.check("plants with a trunk bring a collider, the others none", badColliders.empty(), badColliders.empty() ? "all" : "wrong:" + badColliders);
+        ctx.pass();
+    }
+};
+TB_TEST(JunglePlants, "render.jungle_plants",
+        "The jungle plant models: variants with three lighter levels each, translucent leaves, colliders for trunks only");
+
 /// Coverage-preserving mips: an alpha-tested image (random 2x2-texel specks,
 /// 30 % opaque, like twigs and needles) keeps 30 % of its texels above the
 /// 0.5 cutoff in every mip (CPU check), and drawn far away, a card with it

@@ -42,6 +42,8 @@ RULES = [
     ("*.md", [], []),
     ("tools/blender/militia/game_decals.py", ["render.road_decals"], []),
     ("tools/blender/militia/game_sign.py", ["render.road_sign"], []),
+    ("tools/blender/jungle/export.py", ["render.jungle_plants"], []),
+    ("tools/blender/jungle/plants.py", ["render.jungle_plants"], []),
     ("tools/blender/*", [], []),
     ("tools/*", [], []),
     ("templates/*", [], []),
@@ -85,6 +87,10 @@ RULES = [
     ("sandbox/assets/models/militia/tex/road_sign*", ["render.road_sign"], []),
     ("sandbox/assets/materials/militia/militia_road_sign*", ["render.road_sign"], []),
     ("sandbox/assets/scenes/militia_outpost.json", [], []),  # (not in the autotest: load it with SAVANNA_SCENE)
+    ("sandbox/assets/scenes/jungle.json", [], []),  # (not in the autotest: load it with SAVANNA_SCENE)
+    ("sandbox/assets/models/jungle/*", ["render.jungle_plants"], []),
+    ("sandbox/assets/materials/jungle/*", ["render.jungle_plants"], []),
+    ("sandbox/assets/textures/jungle/*", ["render.jungle_plants"], []),
     ("sandbox/assets/*", [], ["gameplay"]),
     ("testbed/src/tests/*", [], []),  # the tests in a changed test file run (testbed_tests_in)
     ("testbed/*", ["*"], []),

@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "mode": "Opaque",
+  "albedo": "textures/jungle/jungle_japanese_camphor_bark_albedo.jpg",
+  "normal": "textures/jungle/jungle_japanese_camphor_bark_normal.jpg",
+  "metallicRoughness": "textures/jungle/jungle_japanese_camphor_bark_orm.jpg",
+  "occlusion": "textures/jungle/jungle_japanese_camphor_bark_orm.jpg",
+  "baseColor": [
+    0.85,
+    0.85,
+    0.85,
+    1.0
+  ],
+  "roughness": 1.0,
+  "metallic": 0.0,
+  "normalStrength": 1.0,
+  "vertexColorWeight": 1.0
+}

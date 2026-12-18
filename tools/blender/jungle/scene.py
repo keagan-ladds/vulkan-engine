@@ -19,6 +19,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "homestead"))
 sys.path.insert(0, HERE)
 
 import common as hs  # noqa: E402
+import lookdev  # noqa: E402
 import plants  # noqa: E402
 
 #: hand-placed trees: (species, seed, x, y, scale)
@@ -27,9 +28,10 @@ TREES = [
     ("limbali", 1, 9.0, 15.0, 1.0), ("limbali", 2, -5.0, 26.0, 1.05), ("limbali", 3, 17.0, -3.0, 0.95), ("limbali", 2, -16.0, -7.0, 1.0),
     ("umbrella_tree", 1, 5.5, 3.0, 0.9), ("umbrella_tree", 2, -5.5, -5.0, 0.8),
     ("oil_palm", 1, 2.5, 31.0, 1.0), ("oil_palm", 2, 13.0, 27.0, 1.0),
+    ("raffia_palm", 1, -14.0, 16.0, 1.0), ("dragon_tree", 1, 10.5, 6.5, 1.0), ("wild_banana", 1, 6.5, -4.5, 1.0), ("wild_banana", 2, -9.5, 0.5, 1.0),
 ]
 #: understory scattered round the trail: species -> how many
-UNDERSTORY = {"arrowroot": 130, "wild_ginger": 60, "sword_fern": 220, "swamp_arum": 40, "understory_shrub": 90}
+UNDERSTORY = {"arrowroot": 130, "wild_ginger": 60, "sword_fern": 220, "swamp_arum": 40, "understory_shrub": 90, "wild_banana": 10}
 #: the thicket that closes the view between the trunks of the forest wall: species -> how many
 THICKET = {"understory_shrub": 320, "arrowroot": 200, "wild_ginger": 140, "umbrella_tree": 70, "limbali": 170}
 #: the forest wall behind: species -> share
@@ -94,6 +96,7 @@ def main(argv=None):
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--sun", type=float, default=-150.0, help="sun azimuth, degrees")
     ap.add_argument("--sun-strength", type=float, default=0.35, help="1 = a clear-sky sun; the wet tropics' is hazed")
+    ap.add_argument("--haze", type=float, default=0.0035, help="density of the air, 1/m; 0 = clear")
     ap.add_argument("--exposure", type=float, default=3.0, help="stops over the open-sky meter reading (it is dim under trees)")
     args = ap.parse_args(argv)
     w, h = (int(v) for v in args.size.split("x"))
@@ -102,7 +105,22 @@ def main(argv=None):
                                 sun_angle_deg=3.0, sun_strength=args.sun_strength, res="4k")
     hs.setup_color(scene, exposure=light["exposure_ev"] + args.exposure)
     ground = hs.make_ground("ground", size=(300.0, 300.0), cell_m=10.0)
-    ground.data.materials.append(hs.pbr_material("forest_floor", "forest_leaves_02", tile_m=3.0, tint=(0.55, 0.5, 0.42)))
+    ground.data.materials.append(lookdev.forest_floor(3.0, (0.55, 0.5, 0.42)))
+    if args.haze > 0.0:     # damp air: it greys the far trunks and catches the light between them
+        box = hs.add_box("air", size=(280.0, 280.0, 70.0), location=(0.0, 0.0, 35.0)) if hasattr(hs, "add_box") else None
+        if box is None:
+            import bpy
+            bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.0, 0.0, 35.0))
+            box = bpy.context.active_object
+            box.scale = (280.0, 280.0, 70.0)
+        mat, g = hs.new_material("air")
+        vol = g.node("ShaderNodeVolumeScatter")
+        vol.inputs["Density"].default_value = args.haze
+        vol.inputs["Anisotropy"].default_value = 0.6
+        vol.inputs["Color"].default_value = (0.82, 0.9, 0.86, 1.0)
+        g.link(vol.outputs[0], g.node("ShaderNodeOutputMaterial").inputs["Volume"])
+        box.data.materials.clear()
+        box.data.materials.append(mat)
     tris = build(args.seed)
     hs.setup_cycles(scene, args.quality, resolution=(w, h))
     hs.add_camera(scene, location=(0.5, -15.5, 1.65), target=(-1.5, 4.0, 4.2), focal_mm=24.0)

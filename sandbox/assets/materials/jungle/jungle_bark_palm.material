@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "mode": "Opaque",
+  "albedo": "textures/jungle/jungle_palm_tree_bark_albedo.jpg",
+  "normal": "textures/jungle/jungle_palm_tree_bark_normal.jpg",
+  "metallicRoughness": "textures/jungle/jungle_palm_tree_bark_orm.jpg",
+  "occlusion": "textures/jungle/jungle_palm_tree_bark_orm.jpg",
+  "baseColor": [
+    0.36,
+    0.31,
+    0.26,
+    1.0
+  ],
+  "roughness": 1.0,
+  "metallic": 0.0,
+  "normalStrength": 1.0,
+  "vertexColorWeight": 1.0
+}

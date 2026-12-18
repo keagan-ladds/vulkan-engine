@@ -31,6 +31,15 @@ LIGHT = {
 }
 
 
+def forest_floor(tile_m, tint):
+    """The leaf-litter ground of the pictures, with the scan's repetition broken up. Returns the Material."""
+    mat, g = hs.new_material("forest_floor")
+    layer = hs.detiled_layer(g, "forest_leaves_02", second_scale=1.37, second_rotation_deg=73.0, macro_value=0.1, tile_m=tile_m,
+                             tint=tint, roughness_offset=0.05)
+    hs.finish_material(mat, g, layer)
+    return mat
+
+
 def pole(height=2.0):
     """A ranging pole: red and white bands of 0.5 m."""
     objs = []
@@ -51,8 +60,7 @@ def stage(tall):
                                 background_strength=back, res="4k")
     hs.setup_color(scene, exposure=light["exposure_ev"] + bias)
     ground = hs.make_ground("ground", size=(400.0, 400.0) if tall else (24.0, 24.0), cell_m=20.0 if tall else 2.0)
-    ground.data.materials.append(hs.pbr_material("forest_floor", "forest_leaves_02", tile_m=3.0 if not tall else 9.0,
-                                                 roughness_offset=0.05, tint=(0.75, 0.72, 0.66) if not tall else (0.5, 0.55, 0.4)))
+    ground.data.materials.append(forest_floor(3.0 if not tall else 9.0, (0.75, 0.72, 0.66) if not tall else (0.5, 0.55, 0.4)))
     return scene
 
 

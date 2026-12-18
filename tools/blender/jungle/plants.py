@@ -68,9 +68,24 @@ def side_of(direction, up=UP):
 class Mesh:
     """Triangles and quads collected by material group, with a UV and a colour per vertex."""
 
-    def __init__(self):
+    def __init__(self, lod=0, keep=1.0, grow=1.0):
         self.v, self.uv, self.col = [], [], []
         self.faces = {}  # group -> [vertex index tuples]
+        #: level of detail being built: 0 = full, 1 and 2 = for distance. The builders read it: fewer leaves
+        #: (``keep`` of them, each ``grow`` times larger to cover the same), fewer sides and rings, no thin stalks.
+        self.lod, self.keep, self.grow = lod, keep, grow
+        self.leaves = 0     # leaves asked for so far (decides which ones a lower level keeps)
+        #: the trunk to collide with and to leave as a stump: (radius m, bark group, bark tile m), or None
+        self.trunk = None
+
+    def leaf_coming(self):
+        """True if the leaf added next will be kept (for its stalk)."""
+        return self.lod == 0 or ((self.leaves + 1) * 0.6180339887) % 1.0 < self.keep
+
+    def keeps_leaf(self):
+        """Counts a leaf; False if this level of detail leaves it out. The same leaves go at every build."""
+        self.leaves += 1
+        return self.lod == 0 or (self.leaves * 0.6180339887) % 1.0 < self.keep
 
     def vert(self, p, uv, col=(1.0, 1.0, 1.0)):
         """Adds a vertex; returns its index."""
@@ -260,6 +275,11 @@ def blade(m, sprite, base, direction, up, length, group=None, segs=4, cols=2, dr
     """
     rec = sprites()[sprite]
     group = group or "leaf_" + rec["atlas"]
+    if not m.keeps_leaf():
+        return np.asarray(base, dtype=np.float64)
+    if m.lod:
+        length *= m.grow
+        segs, cols = max(m.lod == 1 and 2 or 1, round(segs * (0.6 if m.lod == 1 else 0.35))), 2
     u0, v0, u1, v1 = rec["uv"]
     pivot = rec["pivot"]
     half = 0.5 * length * rec["aspect"] * width_scale
@@ -312,6 +332,11 @@ def palmate(m, sprite, hub, normal, forward, size, group=None, droop=0.25, grid=
     """
     rec = sprites()[sprite]
     group = group or "leaf_" + rec["atlas"]
+    if not m.keeps_leaf():
+        return
+    if m.lod:
+        size *= m.grow
+        grid = 2 if m.lod == 1 else 1
     u0, v0, u1, v1 = rec["uv"]
     hx, hy = rec.get("hub", (0.5, 0.5))
     n = norm(np.asarray(normal, dtype=np.float64))
@@ -334,15 +359,23 @@ def palmate(m, sprite, hub, normal, forward, size, group=None, droop=0.25, grid=
             m.face(group, idx[j][i], idx[j][i + 1], idx[j + 1][i + 1], idx[j + 1][i])
 
 
-def tube(m, points, radii, group, sides=5, sprite=None, tile=1.0, col=(1.0, 1.0, 1.0), cap=False, v_start=0.0):
+def tube(m, points, radii, group, sides=5, sprite=None, tile=1.0, col=(1.0, 1.0, 1.0), cap=False, v_start=0.0, stalk_of_next_leaf=False):
     """A tube along ``points`` (rings square to the path, no twisting).
 
     radii: one per point. sprite: map it to a stalk sprite of a leaf atlas (the sprite's length along the
     tube); otherwise UVs are in units of ``tile`` metres of bark, repeating round and along. Returns the
-    distance along the tube in tile units (to carry on from, as ``v_start``).
+    distance along the tube in tile units (to carry on from, as ``v_start``). stalk_of_next_leaf: this is
+    the stalk of the leaf added next, so a level of detail that leaves that leaf out leaves this out too.
     """
     pts = [np.asarray(p, dtype=np.float64) for p in points]
     rec = sprites()[sprite] if sprite else None
+    if m.lod:
+        if max(radii) < (0.006, 0.02)[m.lod - 1] or (stalk_of_next_leaf and not m.leaf_coming()):
+            return v_start + sum(float(np.linalg.norm(pts[i + 1] - pts[i])) for i in range(len(pts) - 1)) / tile
+        sides = max(3, round(sides * (0.6, 0.4)[m.lod - 1]))
+        if m.lod == 2 and len(pts) > 3:
+            keep_i = sorted(set(range(0, len(pts), 2)) | {len(pts) - 1})
+            pts, radii = [pts[i] for i in keep_i], [radii[i] for i in keep_i]
     t0 = norm(pts[1] - pts[0])
     a = side_of(t0)
     b = np.cross(t0, a)
@@ -411,6 +444,12 @@ class Species:
     fn: object = None
     seeds: tuple = (1, 2, 3)
 
+    def lod(self, level):
+        """(share of the leaves kept, how much larger each is) at a level of detail."""
+        tree = self.layer in ("emergent", "canopy", "understory tree")
+        keep = ((1.0, 0.42, 0.15) if tree else (1.0, 0.7, 0.45))[level]
+        return keep, (keep ** -0.5 * 0.92 if tree else keep ** -0.3) if level else 1.0
+
 
 @dataclass
 class Plant:
@@ -436,9 +475,10 @@ def species(name, latin, layer, about, seeds=(1, 2, 3)):
     return deco
 
 
-def build_mesh(name, seed=1):
-    """The plant as a :class:`Mesh` (no Blender needed)."""
-    m = Mesh()
+def build_mesh(name, seed=1, lod=0):
+    """The plant as a :class:`Mesh` (no Blender needed). lod: 0 = full detail, 1 and 2 = for distance."""
+    keep, grow = SPECIES[name].lod(lod)
+    m = Mesh(lod, keep, grow)
     SPECIES[name].fn(m, random.Random(seed * 7919 + len(name)))
     return m
 
@@ -466,7 +506,7 @@ def arrowroot(m, rnd):
         pts, t = arc(base, heading(az, math.pi / 2 - lean), h, rnd.uniform(0.1, 0.35), 3)
         rad = rnd.uniform(0.007, 0.011)
         col = leaf_tint(rnd, min(1.0, 0.35 + h / 2.4))
-        tube(m, pts, [rad * 1.5, rad * 1.2, rad, rad * 0.8], "leaf_understory", sides=4, sprite="stem_green", col=col)
+        tube(m, pts, [rad * 1.5, rad * 1.2, rad, rad * 0.8], "leaf_understory", sides=4, sprite="stem_green", col=col, stalk_of_next_leaf=True)
         # the blade kinks outwards at the joint on top of the cane and hangs from there
         out = heading(az + rnd.uniform(-0.9, 0.9), rnd.uniform(-0.75, 0.45))
         roll = norm(UP + side_of(out) * rnd.uniform(-0.8, 0.8))
@@ -491,7 +531,7 @@ def swamp_arum(m, rnd):
         rad = rnd.uniform(0.012, 0.018)
         col = leaf_tint(rnd, min(1.0, 0.4 + h / 1.5))
         col = (col[0] * 0.82, col[1] * 0.8, col[2] * 0.7)  # the scan is a pale houseplant: forest aroids are darker
-        tube(m, pts, [rad * 1.7, rad * 1.3, rad, rad * 0.8], "leaf_understory", sides=5, sprite="stem_green", col=col)
+        tube(m, pts, [rad * 1.7, rad * 1.3, rad, rad * 0.8], "leaf_understory", sides=5, sprite="stem_green", col=col, stalk_of_next_leaf=True)
         out = heading(az + rnd.uniform(-0.5, 0.5), rnd.uniform(-0.9, -0.15))  # the blade hangs, tip down and out
         blade(m, rnd.choice(("arrow_a", "arrow_b", "arrow_c")), pts[-1], out, UP + heading(az) * 0.8,
               rnd.uniform(0.55, 0.9) * (1.0 - 0.3 * young), segs=3, cols=4, droop=rnd.uniform(0.1, 0.5),
@@ -609,7 +649,7 @@ def wood(m, sk, group, tile, min_radius=0.0, side_scale=1.0, flare=None):
     """
     tg = _tg()
     buf = tg.MeshBuf()
-    tg.build_bark(sk, buf, min_radius, side_scale, tile, flare=flare)
+    tg.build_bark(sk, buf, max(min_radius, (0.0, 0.03, 0.08)[m.lod]), side_scale * (1.0, 0.6, 0.4)[m.lod], tile, flare=flare)
     base = len(m.v)
     for p, uv, c in zip(buf.p, buf.uv, buf.c):
         m.vert(from_yup(p), (uv[0], -uv[1]), c[:3])
@@ -626,6 +666,7 @@ def buttress(m, group, azimuth, reach, height, trunk_radius, thick=0.22, tile=2.
     """
     d = heading(azimuth)
     sd = np.array([-d[1], d[0], 0.0])
+    steps = (steps, 4, 2)[m.lod]
     r0 = trunk_radius * 0.55
     cols = []
     for k in range(steps + 1):
@@ -679,6 +720,29 @@ def crown_cards(m, sk, rnd, sprites_, reach, size, per_node, centre, radii, grou
 # ------------------------------------------------------------------------------------------ trees: kinds
 
 
+def frond_stubs(m, rnd, pts, r, count, shed=0.65, length=(0.22, 0.4)):
+    """Cut frond bases left on a palm trunk: a spiral of stubs, thick under the crown and shed lower down.
+
+    pts: the trunk's centre line, bottom to top. r: its radius. count: stubs if none were shed.
+    shed: 0..1, how many have dropped off at the foot of the trunk. length: stub length range, metres.
+    """
+    for k in range(count):
+        t = 1.0 - (k / count) ** 1.3 * 0.9          # 1 = at the crown
+        if rnd.random() > (1.0 - shed) + shed * t ** 2:
+            continue
+        f = t * (len(pts) - 1)
+        i = min(int(f), len(pts) - 2)
+        at = pts[i] + (pts[i + 1] - pts[i]) * (f - i)
+        out = heading(k * 2.39996)
+        start = at + out * r * 0.8
+        tip = start + (out * 0.55 + UP * 0.85) * rnd.uniform(*length) * (0.7 + 0.5 * t)
+        shade = rnd.uniform(0.45, 0.8)
+        if m.lod == 2 or (m.lod == 1 and k % 2):
+            continue
+        tube(m, [start - UP * 0.1, start + out * 0.07, tip], [r * 0.3, r * 0.3, r * 0.12], "bark_palm", sides=3, tile=0.6,
+             col=(shade, shade * 0.95, shade * 0.9), cap=True)
+
+
 @species("oil_palm", "Elaeis guineensis", "palm",
          "African oil palm: native to these forests' edges and river banks and planted round every village. "
          "A rough ringed trunk under a round head of feather fronds, the old ones hanging.", seeds=(1, 2, 3))
@@ -690,8 +754,10 @@ def oil_palm(m, rnd):
     pts, top = arc((0, 0, -0.2), heading(az, math.pi / 2 - lean), h + 0.2, -lean * rnd.uniform(0.4, 1.2), 8)
     radii = [r * (1.35 if k == 0 else 1.08 if k == 1 else 1.0) for k in range(8)] + [r * 0.85]
     tube(m, pts, radii, "bark_palm", sides=10, tile=1.1)
+    m.trunk = (r * 1.2, "bark_palm", 1.1)
     crown = pts[-1]
     tube(m, [crown, crown + top * 0.5], [r * 0.95, r * 0.25], "bark_palm", sides=8, tile=1.1, cap=True)  # the leaf-base knob
+    frond_stubs(m, rnd, pts, r, int(h * 9), shed=0.65)
     n = rnd.randint(44, 52)
     for i in range(n):
         a = i * 2.39996 + rnd.uniform(-0.08, 0.08)
@@ -717,6 +783,7 @@ def umbrella_tree(m, rnd):
     az0 = rnd.uniform(0, 2 * math.pi)
     pts, top = arc((0, 0, 0.6), heading(az0, math.radians(rnd.uniform(84, 89))), h - 0.6, 0.05, 9)
     tube(m, pts, [r * (1.0 - 0.5 * k / 9) for k in range(10)], "bark_grey", sides=9, tile=1.2)
+    m.trunk = (r, "bark_grey", 1.2)
     for k in range(rnd.randint(5, 8)):  # stilt roots
         a = az0 + 2 * math.pi * (k + rnd.uniform(-0.3, 0.3)) / 6
         z0 = rnd.uniform(0.7, 1.9)
@@ -757,14 +824,15 @@ def umbrella_tree(m, rnd):
             stalk_len = rnd.uniform(0.6, 1.1)
             sp, sdir = arc(tip - td * 0.25 * frac, d, stalk_len, 0.25, 2)
             col = leaf_tint(rnd, 0.6 + 0.4 * (1 - frac), spread=0.09)
-            tube(m, sp, [0.013, 0.011, 0.009], "leaf_canopy", sides=3, sprite="elliptic_c", col=(col[0] * 0.8, col[1] * 0.8, col[2] * 0.6))
+            tube(m, sp, [0.013, 0.011, 0.009], "leaf_canopy", sides=3, sprite="elliptic_c", col=(col[0] * 0.8, col[1] * 0.8, col[2] * 0.6),
+                 stalk_of_next_leaf=True)
             palmate(m, rnd.choice(("palmate_a", "palmate_b", "palmate_c", "palmate_d")), sp[-1], norm(UP * 1.4 + sdir * 0.5 + d * 0.3),
                     d, rnd.uniform(0.95, 1.35), droop=rnd.uniform(0.25, 0.5), grid=2, col=col)
 
 
 def _crowned_tree(m, rnd, height, trunk_r, crown_r, crown_top, crown_bottom, limbs, attractors, bark, tile, sprays, card, per_node,
                   reach, buttresses=0, buttress_reach=0.0, buttress_height=0.0, limb_len=(4.0, 7.0), limb_rise=1.0, limb_from=(0.7, 0.92),
-                  flare_height=2.0, flare_amount=0.5, hang=0.5, step=0.7, min_radius=0.035, max_limb_r=0.45):
+                  flare_height=2.0, flare_amount=0.5, hang=0.5, step=0.7, min_radius=0.035, max_limb_r=0.45, lobes=0, skip=0.0):
     """A forest tree: straight bole, big limbs, a crown grown by space colonisation, spray cards, buttresses."""
     tg = _tg()
     sk = tg.Skeleton()
@@ -783,7 +851,18 @@ def _crowned_tree(m, rnd, height, trunk_r, crown_r, crown_top, crown_bottom, lim
         limb = sk.chain(sk.pos[start], (math.cos(az), limb_rise * rnd.uniform(0.7, 1.3), math.sin(az)), rnd.uniform(*limb_len), 0.9, start, rnd,
                         wobble=0.1, tag="limb")
         sources += limb[len(limb) // 3:]
-    att = tg.sample_lens(rnd, attractors, centre_y, crown_r, top=crown_top, bottom=crown_bottom, power=0.55)
+    if lobes:   # a crown of separate masses with sky between them, not one dome
+        att = []
+        phase0 = rnd.uniform(0, 2 * math.pi)
+        for k in range(lobes):
+            az = phase0 + 2 * math.pi * (k + rnd.uniform(-0.3, 0.3)) / lobes
+            off = crown_r * rnd.uniform(0.45, 0.68) * (0.0 if k == 0 and lobes > 3 else 1.0)
+            c = centre_y + np.array([math.cos(az) * off, rnd.uniform(-0.5, 0.6) * crown_top, math.sin(az) * off])
+            scale = rnd.uniform(0.38, 0.55)
+            att += list(tg.sample_lens(rnd, attractors // lobes, c, crown_r * scale, top=crown_top * rnd.uniform(0.5, 0.9),
+                                       bottom=crown_bottom * rnd.uniform(0.4, 0.8), power=0.55))
+    else:
+        att = tg.sample_lens(rnd, attractors, centre_y, crown_r, top=crown_top, bottom=crown_bottom, power=0.55)
     tg.space_colonize(sk, sources, att, step=step, influence=step * 6, kill=step * 1.5, tropism=(0, 0.1, 0), rnd=rnd, jitter=0.12)
     tg.pipe_radii(sk, 0.02, 2.4, root_radius=None)
     for i in range(len(sk.pos)):
@@ -791,6 +870,7 @@ def _crowned_tree(m, rnd, height, trunk_r, crown_r, crown_top, crown_bottom, lim
             sk.radius[i] = min(sk.radius[i], max_limb_r)
     tg.smooth(sk, 2, 0.5)
     wood(m, sk, bark, tile, min_radius=min_radius, flare=flare)
+    m.trunk = (trunk_r * (1.0 + 0.6 * flare_amount), bark, tile)
     phase = rnd.uniform(0, 2 * math.pi)
     for k in range(buttresses):
         az = phase + 2 * math.pi * (k + rnd.uniform(-0.25, 0.25)) / buttresses
@@ -798,7 +878,7 @@ def _crowned_tree(m, rnd, height, trunk_r, crown_r, crown_top, crown_bottom, lim
                  thick=trunk_r * 0.3, tile=tile, wander=rnd.uniform(0.0, 0.5), phase=rnd.uniform(0, 6))
     centre = from_yup(centre_y)
     radii = np.array([crown_r, crown_r, max(crown_top, crown_bottom) * 1.2])
-    return crown_cards(m, sk, rnd, sprays, reach, card, per_node, centre, radii, hang=hang)
+    return crown_cards(m, sk, rnd, sprays, reach, card, per_node, centre, radii, hang=hang, skip=skip)
 
 
 @species("kapok", "Ceiba pentandra", "emergent",
@@ -809,7 +889,7 @@ def kapok(m, rnd):
                   crown_bottom=3.0, limbs=rnd.randint(6, 8), attractors=1100, bark="bark_grey", tile=2.6,
                   sprays=("spray_kapok_a", "spray_kapok_b"), card=(2.3, 3.3), per_node=(2, 3), reach=2.4,
                   buttresses=rnd.randint(5, 7), buttress_reach=4.2, buttress_height=4.5, limb_len=(6.0, 10.0), limb_rise=0.35,
-                  limb_from=(0.78, 0.97), flare_height=3.0, flare_amount=0.25, hang=0.35, step=1.0, min_radius=0.06, max_limb_r=0.55)
+                  limb_from=(0.7, 0.97), flare_height=3.0, flare_amount=0.25, hang=0.35, step=1.0, min_radius=0.06, max_limb_r=0.55, lobes=6)
 
 
 @species("limbali", "Gilbertiodendron dewevrei", "canopy",
@@ -820,4 +900,101 @@ def limbali(m, rnd):
                   crown_bottom=5.5, limbs=rnd.randint(5, 7), attractors=1300, bark="bark_brown", tile=2.0,
                   sprays=("spray_broad_a", "spray_broad_b", "spray_broad_c"), card=(1.7, 2.5), per_node=(2, 3), reach=2.2,
                   buttresses=rnd.randint(3, 5), buttress_reach=1.3, buttress_height=1.2, limb_len=(3.5, 6.0), limb_rise=0.9,
-                  limb_from=(0.5, 0.95), flare_height=1.5, flare_amount=0.35, hang=0.9, step=0.8, min_radius=0.05)
+                  limb_from=(0.5, 0.95), flare_height=1.5, flare_amount=0.35, hang=0.9, step=0.8, min_radius=0.05, lobes=5)
+
+
+@species("raffia_palm", "Raphia hookeri / R. vinifera", "palm",
+         "Raffia palm of swamp forest and stream banks: a short trunk clothed in old leaf bases and the longest "
+         "leaves of any plant, held nearly upright and arching over at the tips.")
+def raffia_palm(m, rnd):
+    h = rnd.uniform(1.6, 4.5)
+    r = rnd.uniform(0.3, 0.4)
+    az = rnd.uniform(0, 2 * math.pi)
+    lean = rnd.uniform(0.0, 0.1)
+    pts, top = arc((0, 0, -0.2), heading(az, math.pi / 2 - lean), h + 0.2, 0.0, 5)
+    tube(m, pts, [r * 1.25, r * 1.05, r, r, r, r * 0.9], "bark_palm", sides=9, tile=1.1)
+    m.trunk = (r * 1.15, "bark_palm", 1.1)
+    crown = pts[-1]
+    tube(m, [crown, crown + top * 0.6], [r * 0.95, r * 0.3], "bark_palm", sides=8, tile=1.1, cap=True)
+    frond_stubs(m, rnd, pts, r, int(h * 14) + 8, shed=0.15, length=(0.35, 0.7))
+    n = rnd.randint(16, 22)
+    for i in range(n):
+        a = i * 2.39996 + rnd.uniform(-0.1, 0.1)
+        age = i / (n - 1)       # 0 = the newest, in the middle
+        dead = age > 0.88 and rnd.random() < 0.7
+        elev = math.radians(84 - 40 * age ** 1.4 + rnd.uniform(-5, 5) - (60 if dead else 0))
+        length = rnd.uniform(8.0, 11.0) * (0.7 if age < 0.1 else 1.0)
+        base = crown + top * (0.5 - 0.5 * age) + heading(a) * r * (0.3 + 0.5 * age)
+        col = (0.9, 0.6, 0.32) if dead else leaf_tint(rnd, 0.6 + 0.4 * (1 - abs(age - 0.4)), spread=0.07)
+        blade(m, "frond_raffia", base, heading(a, elev), UP, length, segs=7, cols=2,
+              droop=rnd.uniform(0.7, 1.15) + 0.5 * age + (0.6 if dead else 0.0), fold=rnd.uniform(0.25, 0.45),
+              twist=rnd.uniform(-0.5, 0.5) * age, col=col, droop_power=2.4)
+
+
+@species("wild_banana", "Ensete gilletii / Musa", "giant herb",
+         "Wild banana of clearings and stream sides, and the plantain of every village edge: a fat green stem of "
+         "wrapped leaf sheaths and a fountain of paddle leaves three metres long, torn into ribbons by the wind.")
+def wild_banana(m, rnd):
+    h = rnd.uniform(1.6, 3.2)
+    r = rnd.uniform(0.15, 0.22)
+    az0 = rnd.uniform(0, 2 * math.pi)
+    pts, top = arc((0, 0, -0.1), heading(az0, math.radians(rnd.uniform(84, 90))), h + 0.1, 0.03, 4)
+    stem_col = (0.8, 0.86, 0.62)
+    tube(m, pts, [r * 1.5, r * 1.2, r, r * 0.85, r * 0.7], "leaf_palm", sides=8, sprite="stalk", col=stem_col)
+    n = rnd.randint(9, 12)
+    for i in range(n):
+        a = az0 + i * 2.39996 + rnd.uniform(-0.2, 0.2)
+        age = i / (n - 1)       # 0 = the newest, rolled upright in the middle
+        elev = math.radians(80 - 62 * age ** 1.1 + rnd.uniform(-6, 6))
+        stalk_len = rnd.uniform(0.35, 0.7)
+        start = pts[-1] - top * 0.5 * age + heading(a) * r * 0.4
+        spts, sdir = arc(start, heading(a, elev), stalk_len, 0.15 * age, 2)
+        rad = r * 0.22
+        col = leaf_tint(rnd, 0.7 + 0.3 * (1 - age), spread=0.06)
+        if age > 0.85 and rnd.random() < 0.5:
+            col = (0.85, 0.7, 0.4)      # the oldest leaf yellows and hangs
+        tube(m, spts, [rad * 1.3, rad, rad * 0.8], "leaf_palm", sides=4, sprite="stalk", col=stem_col, stalk_of_next_leaf=True)
+        length = rnd.uniform(2.1, 3.1) * (0.75 if age < 0.12 else 1.0)
+        blade(m, rnd.choice(("banana_a", "banana_b")), spts[-1], sdir, UP, length, segs=6, cols=4,
+              droop=rnd.uniform(0.35, 0.8) + 0.9 * age ** 1.5, fold=rnd.uniform(0.1, 0.3) + (0.5 if age < 0.12 else 0.0),
+              twist=rnd.uniform(-0.5, 0.5), wave=0.08, cup=0.15, col=col, droop_power=1.8)
+
+
+@species("dragon_tree", "Dracaena arborea / D. mannii", "understory tree",
+         "Dragon tree: a bare grey trunk forking a few times, each branch ending in a mop of sword leaves. "
+         "Planted as living fence posts and boundary marks, and left standing in old village sites.")
+def dragon_tree(m, rnd):
+    h = rnd.uniform(4.0, 7.5)
+    r = rnd.uniform(0.12, 0.18)
+    tips = []
+
+    def branch(start, direction, length, radius, depth):
+        pts, end = arc(start, direction, length, rnd.uniform(-0.25, 0.25), 4, toward=UP)
+        tube(m, pts, [radius * (1.0 - 0.3 * k / 4) for k in range(5)], "bark_grey", sides=7 if depth == 0 else 5, tile=1.0)
+        if depth >= 3 or (depth >= 1 and rnd.random() < 0.3):
+            tips.append((pts[-1], end, radius * 0.7))
+            return
+        forks = rnd.randint(2, 3)
+        phase = rnd.uniform(0, 2 * math.pi)
+        for k in range(forks):
+            a = phase + 2 * math.pi * k / forks + rnd.uniform(-0.4, 0.4)
+            d = norm(end * 0.9 + heading(a) * rnd.uniform(0.5, 0.9))
+            branch(pts[-1], d, length * rnd.uniform(0.35, 0.55), radius * 0.68, depth + 1)
+
+    branch(np.array([0.0, 0.0, -0.1]), heading(rnd.uniform(0, 6.28), math.radians(rnd.uniform(84, 90))), h * 0.6, r, 0)
+    m.trunk = (r, "bark_grey", 1.0)
+    for at, axis, radius in tips:
+        tube(m, [at, at + axis * 0.25], [radius, radius * 0.4], "bark_grey", sides=5, tile=1.0, cap=True)
+        side = side_of(axis)
+        n = rnd.randint(22, 30)
+        for i in range(n):
+            f = i / (n - 1)     # 0 = the newest, upright; 1 = the oldest, hanging
+            a = i * 2.39996
+            around = rot(side, axis, a)
+            d = norm(axis * math.cos(f * 2.2) + around * math.sin(f * 2.2 + 0.15))
+            base = at + axis * (0.22 - 0.25 * f) + around * radius * 0.5
+            col = leaf_tint(rnd, 0.55 + 0.45 * (1 - f), spread=0.07)
+            if f > 0.9 and rnd.random() < 0.5:
+                col = (0.8, 0.62, 0.36)
+            blade(m, "leaflet", base, d, axis, rnd.uniform(0.6, 0.95), segs=2, cols=2, droop=rnd.uniform(0.3, 0.8) + 0.4 * f,
+                  fold=rnd.uniform(0.25, 0.45), twist=rnd.uniform(-0.3, 0.3), width_scale=1.5, col=col)

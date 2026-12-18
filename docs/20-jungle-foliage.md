@@ -1,12 +1,15 @@
-# Jungle foliage (Blender look-dev)
+# Jungle foliage
 
-The plants for a second biome, an African lowland rainforest, built in Blender
-as game meshes and rendered there first. Nothing here is in the game yet: this
-stage ends with pictures to judge. The savanna keeps its own plants
-(`tools/foliage/`); swamp and desert sets are meant to follow the same way.
+The plants for a second biome, an African lowland rainforest: built in Blender
+as game meshes, rendered there first, then exported to the sandbox, where
+`scenes/jungle.json` grows a forest of them ("In the game" below). The savanna
+keeps its own plants (`tools/foliage/`); swamp and desert sets are meant to
+follow the same way.
 
 - Tools: `tools/blender/jungle/` (`README.md` there has the commands).
 - Pictures: `docs/screenshots/jungle/`.
+- In the game: `models/jungle/`, `textures/jungle/`, `materials/jungle/`,
+  `scenes/jungle.json` (all under `sandbox/assets/`).
 
 ## Which forest
 
@@ -63,11 +66,11 @@ silhouette is different. "Built" = modelled and rendered in this stage.
 | Wild ginger | *Aframomum* spp. | Herb | Grows with the arrowroots; leaning feathered canes | yes |
 | Sword fern | *Nephrolepis biserrata* | Herb | The common big fern of gaps, logs and palm crowns | yes |
 | Swamp arum | *Cyrtosperma senegalense*, *Anchomanes* | Herb | Arrow-leaved aroids of wet ground | yes |
-| Raffia palm | *Raphia* spp. | Palm | Swamp forest; the longest leaves of any plant (also the swamp biome's) | next |
-| Wild banana | *Ensete gilletii* | Herb | Paddle leaves in clearings and on slopes | next |
+| Raffia palm | *Raphia* spp. | Palm | Swamp forest; the longest leaves of any plant (also the swamp biome's) | yes |
+| Wild banana | *Ensete gilletii* | Herb | Paddle leaves in clearings and on slopes | yes |
 | Lianas | *Landolphia* and others | Climber | Loops and hanging stems between trunk and crown | next |
 | Strangler fig | *Ficus* spp. | Canopy | Lattice of roots round a host trunk | next |
-| Dragon tree | *Dracaena arborea* | Understory | Tufts of strap leaves on bare forked stems | next |
+| Dragon tree | *Dracaena arborea* | Understory | Tufts of strap leaves on bare forked stems | yes |
 | Feather-leaved canopy tree | *Piptadeniastrum africanum* | Emergent | Flat crown of fine twice-feathered leaves; huge thin buttresses | next |
 | Stilt-rooted riverside tree | *Uapaca guineensis* | Canopy | Stands on a cone of stilt roots along rivers (also the swamp biome's) | next |
 | Rattan | *Laccosperma*, *Eremospatha* | Climber | Spiny climbing palms | later |
@@ -112,30 +115,90 @@ The aim is photographic leaves on meshes a game can draw by the thousand.
 
 ## Budgets
 
-Triangles of the first level of detail (the pictures show this level). Lower
-levels and the far impostor come with the import.
+Triangles of the three levels of detail (variant 1; the pictures show the
+first). A lower level keeps a share of the leaves, each a little larger, and
+simpler wood; beyond the last the engine draws an impostor it bakes itself.
 
-| Plant | Triangles | Height | Textures |
-|---|---|---|---|
-| Arrowroot | 888 | 2.3 m | understory atlas |
-| Swamp arum | 560 | 1.4 m | understory atlas |
-| Sword fern | 600 | 0.9 m | understory atlas |
-| Wild ginger | 2,304 | 2.8 m | understory atlas |
-| Understory shrub | 1,696 | 3.2 m | understory atlas, bark |
-| Oil palm | 1,384 | 14.1 m | palm atlas, bark |
-| Umbrella tree | 8,716 | 13.9 m | canopy atlas, bark |
-| Limbali | 10,408 | 25.0 m | canopy atlas, bark |
-| Kapok | 11,379 | 39.2 m | canopy atlas, bark |
+| Plant | Triangles (level 0 / 1 / 2) | Height | Variants | Atlas |
+|---|---|---|---|---|
+| Arrowroot | 888 / 400 / 56 | 2.3 m | 3 | understory |
+| Swamp arum | 560 / 170 / 72 | 1.4 m | 3 | understory |
+| Sword fern | 600 / 272 / 80 | 0.9 m | 3 | understory |
+| Wild ginger | 2,304 / 1,632 / 408 | 2.8 m | 3 | understory |
+| Shade shrub | 1,696 / 1,288 / 264 | 3.2 m | 3 | understory, bark |
+| Wild banana | 704 / 236 / 92 | 5.7 m | 3 | palm |
+| Oil palm | 2,203 / 1,058 / 201 | 13.8 m | 3 | palm, bark |
+| Raffia palm | 1,600 / 725 / 105 | 12.5 m | 3 | palm, bark |
+| Dragon tree | 2,942 / 1,386 / 442 | 7.3 m | 3 | palm, bark |
+| Umbrella tree | 8,716 / 4,032 / 642 | 13.9 m | 3 | canopy, bark |
+| Limbali | 7,900 / 3,990 / 1,137 | 25.7 m | 3 | canopy, bark |
+| Kapok | 9,903 / 5,127 / 1,697 | 40.3 m | 2 | canopy, bark |
+
+Three leaf atlases of 2048 px (understory, canopy, palm), each with a normal
+and an occlusion/roughness map, serve every plant; bark is three tiling scans
+at 1024 px in the game. The plants with a trunk also carry a collider (a prism
+round the trunk) and a stump model for the chopped state.
 
 ![Each plant next to a 2 m pole](screenshots/jungle/jungle_sheet.jpg)
 
 Three leaf atlases of 2048 px (understory, canopy, palm), each with a normal
 and an occlusion/roughness map, serve every plant; bark is six tiling scans.
 
+## In the game
+
+`export.py` writes every plant as `models/jungle/<name>.gltf` the way
+`tools/foliage/treegen.py` writes the savanna's trees (variants side by side,
+`<Name>_LOD0..2`, `<Name>_COL`, `<name>_stump.gltf`), the atlases and bark
+photos to `textures/jungle/` and a material file per atlas and bark to
+`materials/jungle/`. Leaves are alpha-tested, coloured per leaf by vertex
+colour, and translucent (`translucency` 0.5 to 0.6), so they glow against the
+light as in the look-dev.
+
+`game_scene.py` writes `scenes/jungle.json`: a terrain whose ground is leaf
+litter, a foot trail, damp air (`SceneLook`: fog and sun shafts) and one
+`FoliageType` layer per plant. Kapoks stand about 50 m apart, the canopy of
+limbali, umbrella trees and palms fills in between them (each layer `avoid`s
+the bigger ones), and the understory grows in thickets. The trees can be
+chopped (`ChoppableTree`, with their stumps); the herbs have no collision.
+
+```bash
+cd build/bin
+SAVANNA_SCENE=scenes/jungle.json ./savanna
+# one frame from a camera, without a window:
+SAVANNA_SCENE=scenes/jungle.json SAVANNA_POSE=-55,0,22,-60,8 VE_HEADLESS=1 VE_CAPTURE=jungle.png VE_CAPTURE_FRAME=20 \
+VE_BENCH=4,24 SAVANNA_HUD=0 xvfb-run -a ./savanna
+```
+
+![The trail in the sandbox](screenshots/jungle/jungle_game_trail.jpg)
+
+![Further along the trail](screenshots/jungle/jungle_game_bend.jpg)
+
+Both are frames of the sandbox on a software renderer (no ray tracing), from
+the player's eye where the scene starts and further along the trail
+(`game_scene.py --start 52,9,250` moves the start).
+
+**Cost.** The map is 1 km across because a forest is dense everywhere: the
+layers ask for a few hundred thousand plants on a square kilometre, most
+of them ferns and arrowroot. On the software
+renderer a settled frame from the ground takes about 10 s at 960 x 540
+(shadows 3.6 s, opaque 3.4 s, motion vectors 2.2 s), the first frames after
+loading several times that, and a view from above the canopy sees every tree
+to the view distance and is far heavier. None of that has been measured on a
+GPU yet.
+
+The testbed's `render.jungle_plants` checks every model: variants, three
+lighter levels, translucent leaves, colliders on trunks only.
+
 ## Not done yet
 
-- The import: glTF with levels of detail, collision hulls, stumps, materials,
-  `FoliageType` layers and a jungle biome.
-- Wind. The engine's standard shader has no foliage sway.
-- The plants marked "next" and "later" above.
+- A jungle biome inside the main world (`scenes/savanna.json` still grows the
+  old procedural jungle trees where its "Jungle" biome is): the layers of
+  `scenes/jungle.json` can be copied there with `"biomes": "Jungle:1"`.
+- Frame time on a real GPU, and tuning from it: view distances, the level
+  thresholds, fewer and larger leaf cards in the shadow maps.
+- Cooked impostors: they are baked when the scene loads (minutes on a
+  software renderer, the first time). A `<model>.gltf.model` with
+  `{"impostor": true}` cooks them; tried, but not compared for cost yet.
+- The plants marked "next" and "later" above (lianas, strangler fig and two
+  more canopy trees).
 - Leaf scans are 2k; hero close-ups would want the 4k files.

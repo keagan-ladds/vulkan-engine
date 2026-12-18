@@ -4,8 +4,8 @@ Plants of the African rainforest as game meshes, built and rendered in Blender
 (`bpy` as a Python module, Cycles on CPU). The species, the method and the
 budgets are in [docs/20-jungle-foliage.md](../../../docs/20-jungle-foliage.md).
 
-Nothing here is read by the engine yet: this stage ends at the look-dev
-pictures. The import comes next.
+`export.py` and `game_scene.py` put them in the sandbox: models, textures,
+materials and the scene `scenes/jungle.json`.
 
 ## Run
 
@@ -17,6 +17,8 @@ python3 leaves.py --sheet        # the atlases alone, with a contact sheet of ea
 python3 lookdev.py --sheet       # one picture per plant and a sheet of them all
 python3 lookdev.py kapok --seeds 1,2,3 --quality draft
 python3 scene.py                 # the plants together: a trail through the forest
+python3 export.py                # game models, textures and materials -> sandbox/assets (no Blender needed)
+python3 game_scene.py            # sandbox/assets/scenes/jungle.json
 ```
 
 `HOMESTEAD_THREADS=4` uses four cores. Everything made lands in `.cache/`
@@ -33,6 +35,8 @@ the pictures.
 | `plants.py` | The plants: one function per species, a seed per variant. Leaves are bent strips, wood comes from `tools/foliage/treegen.py`. |
 | `lookdev.py` | Renders each plant alone next to a 2 m pole, labelled with its triangles and height. |
 | `scene.py` | Scatters every plant along a forest trail for a look at them together. |
+| `export.py` | Writes each plant as `models/jungle/<name>.gltf` (variants, three levels of detail, collider, stump), the textures and the material files. |
+| `game_scene.py` | Writes `scenes/jungle.json`: terrain, trail, air and one foliage layer per plant (`LAYERS`). |
 
 ## Add a plant
 
@@ -44,6 +48,17 @@ the pictures.
    `palmate`, `tube`, `wood` and `crown_cards`.
 3. `python3 lookdev.py <name> --seeds 1,2,3 --quality draft` until it reads
    right, then add it to the table in the doc.
+4. For the game: set `m.trunk` in the builder if it has one (collider and
+   stump), run `export.py <name>`, add a layer to `LAYERS` in `game_scene.py`
+   and the name to the testbed's `render.jungle_plants`.
+
+## Levels of detail
+
+`plants.build_mesh(name, seed, lod)` builds level 0, 1 or 2 from the same
+random numbers, so the levels are the same plant. The builders thin
+themselves: `blade` and `palmate` leave out a share of the leaves
+(`Species.lod`) and enlarge the rest, `tube` drops thin stalks (and a leaf's
+stalk with its leaf) and sides, `wood` drops twigs.
 
 ## The leaf material
 

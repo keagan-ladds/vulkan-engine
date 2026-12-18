@@ -1,0 +1,376 @@
+{
+ "arrowroot": [
+  {
+   "seed": 1,
+   "triangles": [
+    888,
+    400,
+    56
+   ],
+   "height": 2.29,
+   "trunk_radius": 0.0
+  },
+  {
+   "seed": 2,
+   "triangles": [
+    1056,
+    486,
+    64
+   ],
+   "height": 2.45,
+   "trunk_radius": 0.0
+  },
+  {
+   "seed": 3,
+   "triangles": [
+    1052,
+    482,
+    60
+   ],
+   "height": 2.29,
+   "trunk_radius": 0.0
+  }
+ ],
+ "swamp_arum": [
+  {
+   "seed": 1,
+   "triangles": [
+    560,
+    170,
+    72
+   ],
+   "height": 1.43,
+   "trunk_radius": 0.0
+  },
+  {
+   "seed": 2,
+   "triangles": [
+    630,
+    204,
+    72
+   ],
+   "height": 1.13,
+   "trunk_radius": 0.0
+  },
+  {
+   "seed": 3,
+   "triangles": [
+    630,
+    204,
+    72
+   ],
+   "height": 1.5,
+   "trunk_radius": 0.0
+  }
+ ],
+ "sword_fern": [
+  {
+   "seed": 1,
+   "triangles": [
+    600,
+    272,
+    80
+   ],
+   "height": 0.88,
+   "trunk_radius": 0.0
+  },
+  {
+   "seed": 2,
+   "triangles": [
+    624,
+    288,
+    88
+   ],
+   "height": 0.75,
+   "trunk_radius": 0.0
+  },
+  {
+   "seed": 3,
+   "triangles": [
+    624,
+    288,
+    88
+   ],
+   "height": 0.7,
+   "trunk_radius": 0.0
+  }
+ ],
+ "wild_ginger": [
+  {
+   "seed": 1,
+   "triangles": [
+    2304,
+    1632,
+    408
+   ],
+   "height": 2.76,
+   "trunk_radius": 0.0
+  },
+  {
+   "seed": 2,
+   "triangles": [
+    2104,
+    1492,
+    372
+   ],
+   "height": 2.55,
+   "trunk_radius": 0.0
+  },
+  {
+   "seed": 3,
+   "triangles": [
+    2280,
+    1616,
+    404
+   ],
+   "height": 2.74,
+   "trunk_radius": 0.0
+  }
+ ],
+ "understory_shrub": [
+  {
+   "seed": 1,
+   "triangles": [
+    1696,
+    1288,
+    264
+   ],
+   "height": 3.22,
+   "trunk_radius": 0.0
+  },
+  {
+   "seed": 2,
+   "triangles": [
+    2340,
+    1784,
+    382
+   ],
+   "height": 3.28,
+   "trunk_radius": 0.0
+  },
+  {
+   "seed": 3,
+   "triangles": [
+    3396,
+    2596,
+    546
+   ],
+   "height": 2.8,
+   "trunk_radius": 0.0
+  }
+ ],
+ "oil_palm": [
+  {
+   "seed": 1,
+   "triangles": [
+    2203,
+    1058,
+    201
+   ],
+   "height": 13.84,
+   "trunk_radius": 0.386
+  },
+  {
+   "seed": 2,
+   "triangles": [
+    2155,
+    1091,
+    217
+   ],
+   "height": 14.69,
+   "trunk_radius": 0.385
+  },
+  {
+   "seed": 3,
+   "triangles": [
+    1855,
+    896,
+    217
+   ],
+   "height": 10.41,
+   "trunk_radius": 0.383
+  }
+ ],
+ "umbrella_tree": [
+  {
+   "seed": 1,
+   "triangles": [
+    8716,
+    4032,
+    642
+   ],
+   "height": 13.91,
+   "trunk_radius": 0.197
+  },
+  {
+   "seed": 2,
+   "triangles": [
+    10720,
+    4920,
+    764
+   ],
+   "height": 15.48,
+   "trunk_radius": 0.165
+  },
+  {
+   "seed": 3,
+   "triangles": [
+    10372,
+    4748,
+    730
+   ],
+   "height": 15.81,
+   "trunk_radius": 0.229
+  }
+ ],
+ "kapok": [
+  {
+   "seed": 1,
+   "triangles": [
+    9903,
+    5127,
+    1697
+   ],
+   "height": 40.3,
+   "trunk_radius": 1.021
+  },
+  {
+   "seed": 2,
+   "triangles": [
+    9940,
+    5325,
+    2113
+   ],
+   "height": 37.71,
+   "trunk_radius": 1.058
+  }
+ ],
+ "limbali": [
+  {
+   "seed": 1,
+   "triangles": [
+    7900,
+    3990,
+    1137
+   ],
+   "height": 25.7,
+   "trunk_radius": 0.713
+  },
+  {
+   "seed": 2,
+   "triangles": [
+    9669,
+    4680,
+    1166
+   ],
+   "height": 26.69,
+   "trunk_radius": 0.592
+  },
+  {
+   "seed": 3,
+   "triangles": [
+    8015,
+    4002,
+    1062
+   ],
+   "height": 28.19,
+   "trunk_radius": 0.646
+  }
+ ],
+ "raffia_palm": [
+  {
+   "seed": 1,
+   "triangles": [
+    1600,
+    725,
+    105
+   ],
+   "height": 12.5,
+   "trunk_radius": 0.383
+  },
+  {
+   "seed": 2,
+   "triangles": [
+    1544,
+    724,
+    105
+   ],
+   "height": 12.98,
+   "trunk_radius": 0.434
+  },
+  {
+   "seed": 3,
+   "triangles": [
+    1437,
+    664,
+    105
+   ],
+   "height": 12.28,
+   "trunk_radius": 0.393
+  }
+ ],
+ "wild_banana": [
+  {
+   "seed": 1,
+   "triangles": [
+    704,
+    236,
+    92
+   ],
+   "height": 5.71,
+   "trunk_radius": 0.0
+  },
+  {
+   "seed": 2,
+   "triangles": [
+    640,
+    208,
+    72
+   ],
+   "height": 5.62,
+   "trunk_radius": 0.0
+  },
+  {
+   "seed": 3,
+   "triangles": [
+    768,
+    236,
+    92
+   ],
+   "height": 5.46,
+   "trunk_radius": 0.0
+  }
+ ],
+ "dragon_tree": [
+  {
+   "seed": 1,
+   "triangles": [
+    2942,
+    1386,
+    442
+   ],
+   "height": 7.28,
+   "trunk_radius": 0.14
+  },
+  {
+   "seed": 2,
+   "triangles": [
+    3364,
+    1588,
+    516
+   ],
+   "height": 7.32,
+   "trunk_radius": 0.167
+  },
+  {
+   "seed": 3,
+   "triangles": [
+    1172,
+    548,
+    172
+   ],
+   "height": 6.06,
+   "trunk_radius": 0.145
+  }
+ ]
+}

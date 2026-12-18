@@ -236,13 +236,17 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
-- **Jungle foliage in Blender, first batch** (`tools/blender/jungle/`,
-  [docs/20-jungle-foliage.md](docs/20-jungle-foliage.md)): nine plants of the
-  African rainforest as game meshes (arrowroot, swamp arum, sword fern, wild
-  ginger, understory shrub, oil palm, umbrella tree, limbali, kapok; 560 to
-  11,400 triangles), built from Poly Haven leaf and bark scans on three shared
-  2048 px atlases, with look-dev renders. Not in the game yet: the import
-  (levels of detail, colliders, a jungle biome) is the next step.
+- **Jungle foliage: twelve rainforest plants, in Blender and in the sandbox**
+  (`tools/blender/jungle/`, [docs/20-jungle-foliage.md](docs/20-jungle-foliage.md)):
+  arrowroot, swamp arum, sword fern, wild ginger, shade shrub, wild banana,
+  oil palm, raffia palm, dragon tree, umbrella tree, limbali and kapok, built
+  from Poly Haven leaf and bark scans on three shared 2048 px atlases.
+  `models/jungle/<name>.gltf` carries variants with three levels of detail
+  (560 to 9,900 triangles at the first), a collider and a stump for the ones
+  with a trunk; leaves are alpha-tested and translucent. The new scene
+  `scenes/jungle.json` (`SAVANNA_SCENE=scenes/jungle.json`) grows a forest of
+  them, one `FoliageType` layer per plant, along a foot trail. The main
+  world's "Jungle" biome still uses the old procedural trees.
 - **A navmesh for vehicles next to the walkers' one**
   (`NavMeshSurface::find(scene, agentRadius)`): a scene can have a second
   surface with a wider `settings.agentRadius` (1.2 m for a jeep), and
