@@ -117,7 +117,11 @@ The aim is photographic leaves on meshes a game can draw by the thousand.
 
 Triangles of the three levels of detail (variant 1; the pictures show the
 first). A lower level keeps a share of the leaves, each a little larger, and
-simpler wood; beyond the last the engine draws an impostor it bakes itself.
+simpler wood. Beyond the last level a tree or palm is drawn as an impostor the
+engine bakes itself; the understory plants are not, since they are never drawn
+far enough away to need one. An impostor atlas is 3072 x 3072 with an albedo
+and a normal image, about 100 MB of video memory uncompressed, and each variant
+of each layer (and of its stump) has its own.
 
 | Plant | Triangles (level 0 / 1 / 2) | Height | Variants | Atlas |
 |---|---|---|---|---|
@@ -199,6 +203,8 @@ lighter levels, translucent leaves, colliders on trunks only.
 - Cooked impostors: they are baked when the scene loads (minutes on a
   software renderer, the first time). A `<model>.gltf.model` with
   `{"impostor": true}` cooks them; tried, but not compared for cost yet.
+- Impostor memory: stumps inherit their tree's impostor, and every atlas is
+  the same size whatever the plant. Neither can be set per layer yet.
 - The plants marked "next" and "later" above (lianas, strangler fig and two
   more canopy trees).
 - Leaf scans are 2k; hero close-ups would want the 4k files.

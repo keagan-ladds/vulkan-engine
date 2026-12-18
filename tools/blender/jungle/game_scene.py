@@ -35,7 +35,7 @@ TREE = {"tint": 0.1, "sink": 0.25, "minHeight": 0.4, "maxSlope": 0.5, "biomes": 
         "shadowDistance": 160, "colliderSurface": "Wood", "farDistance": 2500, "windSway": 0.04, "windFlutter": 0.006, "impostor": True,
         "meshLevels": 3, "lodThresholds": [0.3, 0.12, 0.04], "promoteDistance": 8, "promoteType": "ChoppableTree"}
 LOW = {"tint": 0.12, "sink": 0.05, "minHeight": 0.3, "maxSlope": 0.6, "biomes": "*:1", "biomeThreshold": 0.0, "shadowDistance": 50,
-       "collision": "None", "windSway": 0.045, "windFlutter": 0.01, "impostor": True, "meshLevels": 3}
+       "collision": "None", "windSway": 0.045, "windFlutter": 0.01, "impostor": False, "meshLevels": 3}
 
 #: layer name -> (model, base fields, its own fields). Order matters: a layer can only avoid the ones before it.
 LAYERS = [
