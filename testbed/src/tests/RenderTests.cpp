@@ -28,6 +28,7 @@
 #include <ve/assets/ModelCook.hpp>
 #include <ve/render/Impostor.hpp>
 #include <ve/world/LodModel.hpp>
+#include <ve/world/Terrain.hpp>
 #include <ve/render/Texture.hpp>
 #include <ve/render/RayTracing.hpp>
 #include <ve/render/passes/BuiltinPasses.hpp>
@@ -1494,6 +1495,103 @@ public:
 TB_TEST(SavannaPlants, "render.savanna_plants",
         "The savanna plant, grass and rock models: variants with three lighter levels, budgets, translucent leaves, colliders, "
         "wind, the rocks' tangent frames");
+
+/// The Namib desert's ground (sandbox/assets, written by tools/blender/desert/game_scene.py and ground.py): the
+/// dune heightmap decodes to the terrain's 1 m grid and holds the landscape it was made for. In the north-east a
+/// gravel plain within a metre of flat; in the south-west a sea of sand with dunes over 60 m and star dunes over
+/// 80 m, their slip faces standing at the angle of repose (a share of the sand steeper than 30 degrees, none
+/// steeper than sand lies, 34); the dry river's bed below the plain, falling to a clay pan lower still and flat
+/// to a few centimetres; a granite inselberg rising 50 m and more, steep-sided, from the plain. Every ground map
+/// the scene's terrain names exists.
+class DesertGround : public Test {
+public:
+    void setup(Context&) override
+    {
+        ve::AssetManager& assets = ve::GameObject::assets();
+        const std::filesystem::path sandbox = TB_SANDBOX_ASSETS;
+        const auto& paths = assets.searchPaths();
+        if (std::find(paths.begin(), paths.end(), sandbox) == paths.end()) assets.addSearchPath(sandbox);
+    }
+    void update(Context& ctx, float) override
+    {
+        // As tools/blender/desert/game_scene.py writes them.
+        constexpr float kSize = 1536.0f, kTop = 160.0f, kPlain = 8.0f, kDuneFrom = 9.0f;
+        std::shared_ptr<const ve::TerrainHeightmap> hm;
+        try {
+            hm = ve::TerrainHeightmap::load("terrain/desert_dunes.png");
+        } catch (const std::exception& e) {
+            ctx.fail(e.what());
+            return;
+        }
+        ctx.check("the heightmap matches the terrain's 1 m grid", hm->width == 1537 && hm->height == 1537,
+                  std::to_string(hm->width) + " x " + std::to_string(hm->height));
+        const float cell = kSize / float(hm->width - 1);
+        auto at = [&](float x, float z) { return hm->sample(x / kSize + 0.5f, z / kSize + 0.5f) * kTop; }; // first row = lowest z
+        struct Range {
+            float lo = 1e9f, hi = -1e9f;
+        };
+        auto range = [&](float x0, float x1, float z0, float z1) {
+            Range r;
+            for (float z = z0; z < z1; z += cell)
+                for (float x = x0; x < x1; x += cell) {
+                    r.lo = std::min(r.lo, at(x, z));
+                    r.hi = std::max(r.hi, at(x, z));
+                }
+            return r;
+        };
+        // The gravel plain in the north, clear of the granite.
+        const Range plain = range(-100.0f, 300.0f, -700.0f, -650.0f);
+        ctx.check("in the north, a gravel plain within a metre of flat", plain.hi - plain.lo < 1.0f && plain.hi < kDuneFrom,
+                  fmt(plain.lo) + " - " + fmt(plain.hi) + " m");
+        // The sand sea in the west and south-west.
+        float crest = 0.0f, steepest = 0.0f;
+        int steep = 0, sand = 0, samples = 0;
+        for (float z = -400.0f; z < 700.0f; z += cell)
+            for (float x = -700.0f; x < -300.0f; x += cell) {
+                const float h = at(x, z);
+                const float slope = glm::degrees(std::atan(std::max(std::abs(at(x + cell, z) - h), std::abs(at(x, z + cell) - h)) / cell));
+                crest = std::max(crest, h);
+                steepest = std::max(steepest, slope);
+                steep += slope > 30.0f;
+                sand += h > kDuneFrom;
+                ++samples;
+            }
+        ctx.check("in the south-west, a sea of sand", float(sand) > 0.95f * float(samples), fmt(100.0f * float(sand) / float(std::max(samples, 1))) + " % sand");
+        ctx.check("with dunes over 60 m", crest - kPlain > 60.0f, fmt(crest - kPlain) + " m above the plain");
+        const float share = float(steep) / float(std::max(samples, 1));
+        ctx.check("their slip faces at the angle of repose: a share steeper than 30 degrees, none steeper than sand lies (34)",
+                  share > 0.05f && steepest <= 34.0f, fmt(share * 100.0f) + " % over 30, steepest " + fmt(steepest) + " degrees");
+        const Range star = range(-480.0f, -440.0f, 340.0f, 380.0f);
+        ctx.check("a star dune over 80 m", star.hi - kPlain > 80.0f, fmt(star.hi - kPlain) + " m above the plain");
+        // The dry river and the pan it ends in.
+        const Range pan = range(-255.0f, -175.0f, 100.0f, 140.0f);
+        const float bedEast = at(620.0f, -235.0f), bedWest = at(90.0f, -40.0f);
+        ctx.check("the river's bed lies below the plain and falls to the west", bedEast < kPlain - 0.2f && bedWest < bedEast,
+                  fmt(bedEast) + " m in the east, " + fmt(bedWest) + " m in the west");
+        ctx.check("the pan, lower still, flat to a few centimetres", pan.hi < bedWest && pan.hi - pan.lo < 0.2f,
+                  fmt(pan.lo) + " - " + fmt(pan.hi) + " m");
+        // The granite inselberg on the plain.
+        float rock = 0.0f, cliff = 0.0f;
+        for (float z = -530.0f; z < -330.0f; z += cell)
+            for (float x = 230.0f; x < 430.0f; x += cell) {
+                const float h = at(x, z);
+                rock = std::max(rock, h);
+                cliff = std::max(cliff, glm::degrees(std::atan(std::max(std::abs(at(x + cell, z) - h), std::abs(at(x, z + cell) - h)) / cell)));
+            }
+        ctx.check("a granite inselberg over 50 m, steep-sided", rock - kPlain > 50.0f && cliff > 50.0f,
+                  fmt(rock - kPlain) + " m high, sides to " + fmt(cliff) + " degrees");
+        std::string missing;
+        for (const char* set : {"dune_slip", "dune_ripples", "gravel_plain", "river_sand", "stony_ground", "clay_pan", "granite"})
+            for (const char* map : {"albedo", "normal", "roughness", "ao", "height"}) {
+                const std::string path = std::string("textures/desert/") + set + "_" + map + ".jpg";
+                if (!std::filesystem::exists(ve::GameObject::assets().resolve(path))) missing += " " + path;
+            }
+        ctx.check("every ground map exists", missing.empty(), missing.empty() ? "35 maps" : "missing:" + missing);
+        ctx.pass();
+    }
+};
+TB_TEST(DesertGround, "render.desert_ground",
+        "The Namib desert's dune heightmap (plain, sand sea with star dunes at the angle of repose, river, pan, granite) and its ground maps");
 
 /// Coverage-preserving mips: an alpha-tested image (random 2x2-texel specks,
 /// 30 % opaque, like twigs and needles) keeps 30 % of its texels above the

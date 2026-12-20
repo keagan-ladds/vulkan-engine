@@ -1,0 +1,66 @@
+{
+  "dune_slip": {
+    "source": "https://polyhaven.com/a/red_sand",
+    "license": "CC0",
+    "metres": [
+      3.0,
+      3.0
+    ],
+    "why": "fine wind-blown sand as it lies on a slip face, smooth (the rippled flanks are composed from it)"
+  },
+  "gravel_plain": {
+    "source": "https://polyhaven.com/a/gravelly_sand",
+    "license": "CC0",
+    "metres": [
+      2.48,
+      2.48
+    ],
+    "why": "Namaqualand gravel and grit: the gravel plains"
+  },
+  "river_sand": {
+    "source": "https://polyhaven.com/a/sandy_gravel",
+    "license": "CC0",
+    "metres": [
+      2.1,
+      2.1
+    ],
+    "why": "pale sand and grit: the bed of the dry river"
+  },
+  "stony_ground": {
+    "source": "https://polyhaven.com/a/dry_ground_rocks",
+    "license": "CC0",
+    "metres": [
+      4.0,
+      4.0
+    ],
+    "why": "dry earth strewn with stones: the river banks and the foot of the granite hill"
+  },
+  "clay_pan": {
+    "source": "https://polyhaven.com/a/mud_cracked_dry_03",
+    "license": "CC0",
+    "metres": [
+      1.5,
+      1.5
+    ],
+    "why": "dried clay broken into plates: the white pan where the river ends among the dunes"
+  },
+  "granite": {
+    "source": "https://polyhaven.com/a/rock_boulder_dry",
+    "license": "CC0",
+    "metres": [
+      1.8,
+      1.8
+    ],
+    "why": "pale weathered granite with lichen: the hill's bare rock (the terrain's steep-slope material)"
+  },
+  "dune_ripples": {
+    "source": "https://polyhaven.com/a/red_sand",
+    "license": "CC0",
+    "metres": [
+      3.0,
+      3.0
+    ],
+    "why": "the slip-face sand with wind ripples composed onto it: the dunes' gentler slopes",
+    "ripples_m": 0.125
+  }
+}

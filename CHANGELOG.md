@@ -273,6 +273,16 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   puts them on a square kilometre with a dry river and a track; the testbed's
   `render.savanna_plants` checks every model's levels, budgets, leaves,
   colliders and wind.
+- **Namib desert, stage 1: ground, dunes and light** (`tools/blender/desert`,
+  [docs/22-desert-foliage.md](docs/22-desert-foliage.md)): a new sandbox scene,
+  `scenes/desert_foliage.json`, modelled on the Sossusvlei, on a generated
+  1537 x 1537 heightmap (1 m a sample). It has a sand sea of linear and star
+  dunes up to 110 m, with slip faces where the sand has slid to its angle of
+  repose. A dry river runs into a white clay pan with dead trees, and a granite
+  inselberg stands on a gravel plain. There are seven ground materials from
+  Poly Haven scans, among them rippled sand for the gentle slopes. The light is
+  a clear late afternoon. `render.desert_ground` checks the landscape and the
+  maps.
 - **Savanna grade** (`tools/blender/savanna/game_scene.py`,
   [docs/21-savanna-foliage.md](docs/21-savanna-foliage.md)):
   `scenes/savanna_foliage.json` is graded washed out and warm (AgX, lower
@@ -1511,6 +1521,10 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   `TerrainBiome`, `TerrainMaterial`.
 
 ### Fixed
+- **Savanna river-bank trees are placed** (`tools/blender/savanna/game_scene.py`):
+  the fever trees, figs, sausage trees and guarri on the banks asked for
+  `Riverbank:1, *:-1`, which sums to nothing anywhere, so none grew. They now
+  ask for `Riverbank:1`.
 - **Games with an output directory get their changed shaders on every
   build** (`cmake/Game.cmake`): the copy was a post-build step of the
   executable, so a shader-only change never reached the game's `shaders/`.

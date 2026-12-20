@@ -43,7 +43,8 @@ SMALL = dict(BIG, viewDistance=420, shadowDistance=90, impostor=False, lodThresh
 #: shrubs and low plants: no collider
 LOW = {"tint": 0.12, "sink": 0.05, "minHeight": 0.3, "maxSlope": 0.6, "biomes": "*:1, River:-2, Track:-2", "biomeThreshold": 0.0, "shadowDistance": 60,
        "collision": "None", "windSway": 0.012, "windBranch": 0.04, "windFlutter": 0.008, "impostor": False, "meshLevels": 3, "viewDistance": 260}
-RIVERBANK = "Riverbank:1, *:-1"
+#: the river banks only: the bank biome's own weight (a "*" term adds to every biome, so "Riverbank:1, *:-1" is nothing)
+RIVERBANK = "Riverbank:1"
 
 #: layer name -> (model, base fields, its own fields). Order matters: a layer can only avoid the ones before it.
 TREES = [

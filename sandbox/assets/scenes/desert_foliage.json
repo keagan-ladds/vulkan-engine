@@ -1,0 +1,1596 @@
+{
+  "version": 1,
+  "objects": [
+    {
+      "id": "0de5000000000001",
+      "type": "Terrain",
+      "name": "Terrain",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "seed": 23,
+        "size": 1536.0,
+        "cellSize": 1.0,
+        "heightmap": "terrain/desert_dunes.png",
+        "heightRange": [
+          0.0,
+          160.0
+        ],
+        "proceduralOnHeightmap": 0.0,
+        "biomes": [
+          {
+            "name": "Gravel plain",
+            "color": [
+              0.6038,
+              0.4678,
+              0.2961
+            ],
+            "color2": [
+              0.5029,
+              0.3813,
+              0.2462
+            ],
+            "colorNoiseFrequency": 0.008,
+            "colorNoiseSeed": 31,
+            "patchColor": [
+              0.402,
+              0.2623,
+              0.15
+            ],
+            "patchFrequency": 0.012,
+            "patchSeed": 41,
+            "patchCoverage": 0.3,
+            "patchStrength": 0.5,
+            "material": {
+              "albedo": "textures/desert/gravel_plain_albedo.jpg",
+              "normal": "textures/desert/gravel_plain_normal.jpg",
+              "roughness": "textures/desert/gravel_plain_roughness.jpg",
+              "ao": "textures/desert/gravel_plain_ao.jpg",
+              "height": "textures/desert/gravel_plain_height.jpg",
+              "size": 2.48,
+              "tint": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "normalStrength": 1.0,
+              "biomeColor": 0.75,
+              "heightScale": 0.03,
+              "microShadow": 0.5
+            }
+          },
+          {
+            "color": [
+              0.6038,
+              0.15,
+              0.0423
+            ],
+            "color2": [
+              0.6724,
+              0.2159,
+              0.0612
+            ],
+            "colorNoiseFrequency": 0.004,
+            "colorNoiseSeed": 17,
+            "patchColor": [
+              0.4452,
+              0.0931,
+              0.0319
+            ],
+            "patchFrequency": 0.008,
+            "patchSeed": 19,
+            "patchCoverage": 0.3,
+            "patchStrength": 0.5,
+            "minHeight": 9.0,
+            "coverage": 1.0,
+            "coverageFrequency": 0.0,
+            "name": "Slip face",
+            "material": {
+              "albedo": "textures/desert/dune_slip_albedo.jpg",
+              "normal": "textures/desert/dune_slip_normal.jpg",
+              "roughness": "textures/desert/dune_slip_roughness.jpg",
+              "ao": "textures/desert/dune_slip_ao.jpg",
+              "height": "textures/desert/dune_slip_height.jpg",
+              "size": 3.0,
+              "tint": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "normalStrength": 1.0,
+              "biomeColor": 0.85
+            }
+          },
+          {
+            "color": [
+              0.6038,
+              0.15,
+              0.0423
+            ],
+            "color2": [
+              0.6724,
+              0.2159,
+              0.0612
+            ],
+            "colorNoiseFrequency": 0.004,
+            "colorNoiseSeed": 17,
+            "patchColor": [
+              0.4452,
+              0.0931,
+              0.0319
+            ],
+            "patchFrequency": 0.008,
+            "patchSeed": 19,
+            "patchCoverage": 0.3,
+            "patchStrength": 0.5,
+            "minHeight": 9.0,
+            "coverage": 1.0,
+            "coverageFrequency": 0.0,
+            "name": "Dune",
+            "maxSlope": 0.11,
+            "material": {
+              "albedo": "textures/desert/dune_ripples_albedo.jpg",
+              "normal": "textures/desert/dune_ripples_normal.jpg",
+              "roughness": "textures/desert/dune_ripples_roughness.jpg",
+              "ao": "textures/desert/dune_ripples_ao.jpg",
+              "height": "textures/desert/dune_ripples_height.jpg",
+              "size": 3.0,
+              "tint": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "normalStrength": 1.0,
+              "biomeColor": 0.85
+            }
+          },
+          {
+            "name": "Stony ground",
+            "color": [
+              0.4342,
+              0.305,
+              0.1878
+            ],
+            "color2": [
+              0.3515,
+              0.2384,
+              0.1441
+            ],
+            "material": {
+              "albedo": "textures/desert/stony_ground_albedo.jpg",
+              "normal": "textures/desert/stony_ground_normal.jpg",
+              "roughness": "textures/desert/stony_ground_roughness.jpg",
+              "ao": "textures/desert/stony_ground_ao.jpg",
+              "height": "textures/desert/stony_ground_height.jpg",
+              "size": 4.0,
+              "tint": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "normalStrength": 1.0,
+              "biomeColor": 0.45,
+              "heightScale": 0.05,
+              "microShadow": 0.5
+            }
+          },
+          {
+            "name": "Granite",
+            "color": [
+              0.5647,
+              0.2874,
+              0.1746
+            ],
+            "color2": [
+              0.4564,
+              0.2159,
+              0.1274
+            ],
+            "colorNoiseFrequency": 0.02,
+            "material": {
+              "albedo": "textures/desert/granite_albedo.jpg",
+              "normal": "textures/desert/granite_normal.jpg",
+              "ao": "textures/desert/granite_ao.jpg",
+              "height": "textures/desert/granite_height.jpg",
+              "size": 6.0,
+              "tint": [
+                1.1,
+                0.6,
+                0.38
+              ],
+              "normalStrength": 1.0,
+              "roughnessValue": 0.9,
+              "biomeColor": 0.35,
+              "heightScale": 0.08,
+              "microShadow": 0.6
+            }
+          },
+          {
+            "name": "Riverbank",
+            "color": [
+              0.4564,
+              0.3515,
+              0.2307
+            ],
+            "color2": [
+              0.3813,
+              0.2961,
+              0.1946
+            ],
+            "material": {
+              "albedo": "textures/desert/stony_ground_albedo.jpg",
+              "normal": "textures/desert/stony_ground_normal.jpg",
+              "roughness": "textures/desert/stony_ground_roughness.jpg",
+              "ao": "textures/desert/stony_ground_ao.jpg",
+              "height": "textures/desert/stony_ground_height.jpg",
+              "size": 4.0,
+              "tint": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "normalStrength": 1.0,
+              "biomeColor": 0.6,
+              "heightScale": 0.04,
+              "microShadow": 0.4
+            }
+          },
+          {
+            "name": "River",
+            "color": [
+              0.6584,
+              0.5776,
+              0.4452
+            ],
+            "color2": [
+              0.5647,
+              0.491,
+              0.3813
+            ],
+            "colorNoiseFrequency": 0.03,
+            "material": {
+              "albedo": "textures/desert/river_sand_albedo.jpg",
+              "normal": "textures/desert/river_sand_normal.jpg",
+              "roughness": "textures/desert/river_sand_roughness.jpg",
+              "ao": "textures/desert/river_sand_ao.jpg",
+              "height": "textures/desert/river_sand_height.jpg",
+              "size": 2.1,
+              "tint": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "normalStrength": 1.0,
+              "biomeColor": 0.55,
+              "heightScale": 0.02
+            }
+          },
+          {
+            "name": "Clay pan",
+            "color": [
+              0.8388,
+              0.7758,
+              0.6584
+            ],
+            "color2": [
+              0.7454,
+              0.6724,
+              0.552
+            ],
+            "colorNoiseFrequency": 0.02,
+            "material": {
+              "albedo": "textures/desert/clay_pan_albedo.jpg",
+              "normal": "textures/desert/clay_pan_normal.jpg",
+              "roughness": "textures/desert/clay_pan_roughness.jpg",
+              "ao": "textures/desert/clay_pan_ao.jpg",
+              "height": "textures/desert/clay_pan_height.jpg",
+              "size": 1.5,
+              "tint": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "normalStrength": 1.0,
+              "biomeColor": 0.85,
+              "heightScale": 0.015,
+              "microShadow": 0.3
+            }
+          }
+        ],
+        "borderStart": 660.48,
+        "borderEnd": 768.0,
+        "borderHeight": 24.0,
+        "borderNoise": 25.0,
+        "borderNoiseFrequency": 0.005,
+        "borderRockStart": 675.84,
+        "borderRockEnd": 721.92,
+        "borderRock": 1.0,
+        "steepStart": 0.36,
+        "steepEnd": 0.5,
+        "detailTexture": "textures/ground_detail.png",
+        "rockMaterial": {
+          "albedo": "textures/desert/granite_albedo.jpg",
+          "normal": "textures/desert/granite_normal.jpg",
+          "ao": "textures/desert/granite_ao.jpg",
+          "height": "textures/desert/granite_height.jpg",
+          "size": 6.0,
+          "tint": [
+            1.1,
+            0.6,
+            0.38
+          ],
+          "normalStrength": 1.0,
+          "roughnessValue": 0.9
+        }
+      }
+    },
+    {
+      "id": "0de5000000000002",
+      "type": "Weather",
+      "name": "Weather",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "startWeather": 0,
+        "coverageScale": 0.08,
+        "windSound": "audio/wind_loop.wav"
+      }
+    },
+    {
+      "id": "0de5000000000003",
+      "type": "DayNightCycle",
+      "name": "DayNight",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "timeOfDay": 16.25,
+        "timeKeys": true
+      }
+    },
+    {
+      "id": "0de5000000000004",
+      "type": "SceneLook",
+      "name": "SceneLook",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "gameProps": false,
+        "groundAlbedo": [
+          0.5,
+          0.24,
+          0.12
+        ],
+        "groundBounce": 1.0,
+        "fogDensity": 0.0007,
+        "fogHeightFalloff": 0.02,
+        "fogBaseHeight": 0.0,
+        "sunShafts": 0.25,
+        "multipleScattering": 1.0,
+        "sunTint": [
+          1.0,
+          0.9,
+          0.76
+        ],
+        "bloom": 0.05,
+        "grading": true,
+        "tonemapper": 2,
+        "exposureEV": 0.35,
+        "contrast": 1.08,
+        "saturation": 1.06,
+        "vibrance": 0.0,
+        "temperature": 6.0
+      }
+    },
+    {
+      "id": "0de5000000000005",
+      "type": "Foliage",
+      "name": "Foliage",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "edgeMargin": 45,
+        "colliderFocus": "Player",
+        "preload": true
+      },
+      "children": [
+        {
+          "id": "0de5000000000064",
+          "type": "GameObject",
+          "name": "Granite blocks",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.08,
+                "alignToNormal": 0.2,
+                "maxSlope": 0.9,
+                "biomeThreshold": 0.0,
+                "colliderSurface": "Stone",
+                "windSway": 0.0,
+                "windBranch": 0.0,
+                "windFlutter": 0.0,
+                "impostor": false,
+                "meshLevels": 3,
+                "seed": 5203,
+                "clusterFrequency": 0.0,
+                "spacing": 10,
+                "probability": 0.65,
+                "minScale": 1.8,
+                "maxScale": 3.2,
+                "sink": 0.35,
+                "biomes": "Stony ground:1",
+                "lodThresholds": [
+                  0.2,
+                  0.07,
+                  0.003
+                ],
+                "viewDistance": 1400,
+                "shadowDistance": 300,
+                "maxInstances": 900,
+                "mesh": "models/savanna/rock_boulder_large.gltf"
+              }
+            }
+          ]
+        },
+        {
+          "id": "0de5000000000065",
+          "type": "GameObject",
+          "name": "Large boulders",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.08,
+                "alignToNormal": 0.5,
+                "maxSlope": 0.9,
+                "biomeThreshold": 0.0,
+                "colliderSurface": "Stone",
+                "windSway": 0.0,
+                "windBranch": 0.0,
+                "windFlutter": 0.0,
+                "impostor": false,
+                "meshLevels": 3,
+                "seed": 5203,
+                "clusterFrequency": 0.0,
+                "spacing": 14,
+                "probability": 0.5,
+                "minScale": 0.7,
+                "maxScale": 1.4,
+                "sink": 0.3,
+                "biomes": "Stony ground:1",
+                "avoid": "Granite blocks:7",
+                "lodThresholds": [
+                  0.15,
+                  0.05,
+                  0.003
+                ],
+                "viewDistance": 900,
+                "shadowDistance": 120,
+                "maxInstances": 1500,
+                "mesh": "models/savanna/rock_boulder_large.gltf"
+              }
+            }
+          ]
+        },
+        {
+          "id": "0de5000000000066",
+          "type": "GameObject",
+          "name": "Boulders",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.08,
+                "alignToNormal": 0.5,
+                "maxSlope": 0.9,
+                "biomeThreshold": 0.0,
+                "colliderSurface": "Stone",
+                "windSway": 0.0,
+                "windBranch": 0.0,
+                "windFlutter": 0.0,
+                "impostor": false,
+                "meshLevels": 3,
+                "seed": 5203,
+                "clusterFrequency": 0.0,
+                "spacing": 7,
+                "probability": 0.5,
+                "minScale": 0.7,
+                "maxScale": 1.5,
+                "sink": 0.15,
+                "biomes": "Stony ground:1",
+                "avoid": "Granite blocks:6, Large boulders:2.5",
+                "lodThresholds": [
+                  0.12,
+                  0.04,
+                  0.003
+                ],
+                "viewDistance": 600,
+                "shadowDistance": 70,
+                "maxInstances": 6000,
+                "mesh": "models/savanna/rock_boulder.gltf"
+              }
+            }
+          ]
+        },
+        {
+          "id": "0de5000000000067",
+          "type": "GameObject",
+          "name": "Rocks",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.08,
+                "alignToNormal": 0.5,
+                "maxSlope": 0.9,
+                "biomeThreshold": 0.0,
+                "colliderSurface": "Stone",
+                "windSway": 0.0,
+                "windBranch": 0.0,
+                "windFlutter": 0.0,
+                "impostor": false,
+                "meshLevels": 3,
+                "seed": 5203,
+                "clusterFrequency": 0.0,
+                "spacing": 7,
+                "probability": 0.35,
+                "minScale": 0.8,
+                "maxScale": 1.8,
+                "sink": 0.06,
+                "biomes": "Gravel plain:1, Stony ground:0.6",
+                "avoid": "Granite blocks:5, Large boulders:2, Boulders:1.2",
+                "lodThresholds": [
+                  0.08,
+                  0.03,
+                  0.003
+                ],
+                "viewDistance": 260,
+                "shadowDistance": 25,
+                "maxInstances": 8000,
+                "mesh": "models/savanna/rock_rock.gltf"
+              }
+            }
+          ]
+        },
+        {
+          "id": "0de5000000000068",
+          "type": "GameObject",
+          "name": "Small rocks",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.08,
+                "alignToNormal": 0.5,
+                "maxSlope": 0.9,
+                "biomeThreshold": 0.0,
+                "colliderSurface": "Stone",
+                "windSway": 0.0,
+                "windBranch": 0.0,
+                "windFlutter": 0.0,
+                "impostor": false,
+                "meshLevels": 3,
+                "seed": 5203,
+                "clusterFrequency": 0.0,
+                "spacing": 3.5,
+                "probability": 0.35,
+                "minScale": 0.8,
+                "maxScale": 2.0,
+                "sink": 0.03,
+                "collision": "None",
+                "biomes": "Gravel plain:1, Stony ground:0.6",
+                "avoid": "Granite blocks:4",
+                "lodThresholds": [
+                  0.06,
+                  0.02,
+                  0.002
+                ],
+                "viewDistance": 120,
+                "castShadows": false,
+                "mesh": "models/savanna/rock_rock_small.gltf"
+              }
+            }
+          ]
+        },
+        {
+          "id": "0de5000000000069",
+          "type": "GameObject",
+          "name": "Stones",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.08,
+                "alignToNormal": 0.5,
+                "maxSlope": 0.9,
+                "biomeThreshold": 0.0,
+                "colliderSurface": "Stone",
+                "windSway": 0.0,
+                "windBranch": 0.0,
+                "windFlutter": 0.0,
+                "impostor": false,
+                "meshLevels": 3,
+                "seed": 5203,
+                "clusterFrequency": 0.0,
+                "spacing": 2.0,
+                "probability": 0.45,
+                "minScale": 0.8,
+                "maxScale": 2.0,
+                "sink": 0.015,
+                "collision": "None",
+                "biomes": "Gravel plain:1, Stony ground:1, River:0.4",
+                "lodThresholds": [
+                  0.05,
+                  0.02,
+                  0.002
+                ],
+                "viewDistance": 60,
+                "castShadows": false,
+                "mesh": "models/savanna/rock_stones.gltf"
+              }
+            }
+          ]
+        },
+        {
+          "id": "0de500000000006a",
+          "type": "GameObject",
+          "name": "Dead trees on the pan",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.1,
+                "sink": 0.3,
+                "maxSlope": 0.5,
+                "biomeThreshold": 0.0,
+                "viewDistance": 1200,
+                "shadowDistance": 250,
+                "colliderSurface": "Wood",
+                "farDistance": 2500,
+                "impostor": true,
+                "meshLevels": 3,
+                "lodThresholds": [
+                  0.3,
+                  0.12,
+                  0.04
+                ],
+                "windSway": 0.0,
+                "windBranch": 0.0,
+                "windFlutter": 0.0,
+                "biomes": "Clay pan:1",
+                "spacing": 17,
+                "probability": 0.5,
+                "minScale": 1.0,
+                "maxScale": 1.5,
+                "maxInstances": 300,
+                "seed": 5101,
+                "mesh": "models/savanna/dead_tree.gltf"
+              }
+            }
+          ]
+        },
+        {
+          "id": "0de500000000006b",
+          "type": "GameObject",
+          "name": "Dead trees by the river",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.1,
+                "sink": 0.3,
+                "maxSlope": 0.5,
+                "biomeThreshold": 0.0,
+                "viewDistance": 1200,
+                "shadowDistance": 250,
+                "colliderSurface": "Wood",
+                "farDistance": 2500,
+                "impostor": true,
+                "meshLevels": 3,
+                "lodThresholds": [
+                  0.3,
+                  0.12,
+                  0.04
+                ],
+                "windSway": 0.0,
+                "windBranch": 0.0,
+                "windFlutter": 0.0,
+                "biomes": "Riverbank:1",
+                "spacing": 45,
+                "probability": 0.3,
+                "minScale": 0.9,
+                "maxScale": 1.3,
+                "maxInstances": 200,
+                "seed": 5102,
+                "mesh": "models/savanna/dead_tree.gltf"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "0de500000000000a",
+      "type": "GameObject",
+      "name": "Granite apron 1",
+      "active": true,
+      "position": [
+        330.0,
+        0.0,
+        -430.0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "components": [
+        {
+          "type": "TerrainStamp",
+          "enabled": true,
+          "fields": {
+            "mode": 1,
+            "radius": 0.0,
+            "falloff": 1.0,
+            "height": 0.0,
+            "biome": "Stony ground",
+            "biomeRadius": 166.75,
+            "biomeFalloff": 20.0,
+            "biomeStrength": 1.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "0de500000000000b",
+      "type": "GameObject",
+      "name": "Granite apron 2",
+      "active": true,
+      "position": [
+        560.0,
+        0.0,
+        -80.0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "components": [
+        {
+          "type": "TerrainStamp",
+          "enabled": true,
+          "fields": {
+            "mode": 1,
+            "radius": 0.0,
+            "falloff": 1.0,
+            "height": 0.0,
+            "biome": "Stony ground",
+            "biomeRadius": 55.1,
+            "biomeFalloff": 20.0,
+            "biomeStrength": 1.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "0de500000000000c",
+      "type": "GameObject",
+      "name": "Granite apron 3",
+      "active": true,
+      "position": [
+        120.0,
+        0.0,
+        -610.0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "components": [
+        {
+          "type": "TerrainStamp",
+          "enabled": true,
+          "fields": {
+            "mode": 1,
+            "radius": 0.0,
+            "falloff": 1.0,
+            "height": 0.0,
+            "biome": "Stony ground",
+            "biomeRadius": 43.5,
+            "biomeFalloff": 20.0,
+            "biomeStrength": 1.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "0de500000000001e",
+      "type": "GameObject",
+      "name": "Granite 1",
+      "active": true,
+      "position": [
+        330.0,
+        0.0,
+        -430.0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "components": [
+        {
+          "type": "TerrainStamp",
+          "enabled": true,
+          "fields": {
+            "mode": 1,
+            "radius": 0.0,
+            "falloff": 1.0,
+            "height": 0.0,
+            "biome": "Granite",
+            "biomeRadius": 109.25,
+            "biomeFalloff": 15.0,
+            "biomeStrength": 1.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "0de500000000001f",
+      "type": "GameObject",
+      "name": "Granite 2",
+      "active": true,
+      "position": [
+        560.0,
+        0.0,
+        -80.0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "components": [
+        {
+          "type": "TerrainStamp",
+          "enabled": true,
+          "fields": {
+            "mode": 1,
+            "radius": 0.0,
+            "falloff": 1.0,
+            "height": 0.0,
+            "biome": "Granite",
+            "biomeRadius": 36.1,
+            "biomeFalloff": 15.0,
+            "biomeStrength": 1.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "0de5000000000020",
+      "type": "GameObject",
+      "name": "Granite 3",
+      "active": true,
+      "position": [
+        120.0,
+        0.0,
+        -610.0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "components": [
+        {
+          "type": "TerrainStamp",
+          "enabled": true,
+          "fields": {
+            "mode": 1,
+            "radius": 0.0,
+            "falloff": 1.0,
+            "height": 0.0,
+            "biome": "Granite",
+            "biomeRadius": 28.5,
+            "biomeFalloff": 15.0,
+            "biomeStrength": 1.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "0de500000000000f",
+      "type": "GameObject",
+      "name": "Clay pan 1",
+      "active": true,
+      "position": [
+        -289.77039243052366,
+        0.0,
+        85.13399340639229
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "components": [
+        {
+          "type": "TerrainStamp",
+          "enabled": true,
+          "fields": {
+            "mode": 1,
+            "radius": 0.0,
+            "falloff": 1.0,
+            "height": 0.0,
+            "biome": "Clay pan",
+            "biomeRadius": 66.81317235396025,
+            "biomeFalloff": 6.0,
+            "biomeStrength": 1.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "0de5000000000028",
+      "type": "GameObject",
+      "name": "Pan sand 1",
+      "active": true,
+      "position": [
+        -289.77039243052366,
+        0.0,
+        85.13399340639229
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "components": [
+        {
+          "type": "TerrainStamp",
+          "enabled": true,
+          "fields": {
+            "mode": 1,
+            "radius": 0.0,
+            "falloff": 1.0,
+            "height": 0.0,
+            "biome": "Slip face",
+            "biomeRadius": 96.81317235396025,
+            "biomeFalloff": 12.0,
+            "biomeStrength": 1.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "0de5000000000010",
+      "type": "GameObject",
+      "name": "Clay pan 2",
+      "active": true,
+      "position": [
+        -215.0,
+        0.0,
+        120.0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "components": [
+        {
+          "type": "TerrainStamp",
+          "enabled": true,
+          "fields": {
+            "mode": 1,
+            "radius": 0.0,
+            "falloff": 1.0,
+            "height": 0.0,
+            "biome": "Clay pan",
+            "biomeRadius": 80.0,
+            "biomeFalloff": 6.0,
+            "biomeStrength": 1.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "0de5000000000029",
+      "type": "GameObject",
+      "name": "Pan sand 2",
+      "active": true,
+      "position": [
+        -215.0,
+        0.0,
+        120.0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "components": [
+        {
+          "type": "TerrainStamp",
+          "enabled": true,
+          "fields": {
+            "mode": 1,
+            "radius": 0.0,
+            "falloff": 1.0,
+            "height": 0.0,
+            "biome": "Slip face",
+            "biomeRadius": 110.0,
+            "biomeFalloff": 12.0,
+            "biomeStrength": 1.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "0de5000000000011",
+      "type": "GameObject",
+      "name": "Clay pan 3",
+      "active": true,
+      "position": [
+        -140.22960756947637,
+        0.0,
+        154.86600659360772
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "components": [
+        {
+          "type": "TerrainStamp",
+          "enabled": true,
+          "fields": {
+            "mode": 1,
+            "radius": 0.0,
+            "falloff": 1.0,
+            "height": 0.0,
+            "biome": "Clay pan",
+            "biomeRadius": 66.81317235396025,
+            "biomeFalloff": 6.0,
+            "biomeStrength": 1.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "0de500000000002a",
+      "type": "GameObject",
+      "name": "Pan sand 3",
+      "active": true,
+      "position": [
+        -140.22960756947637,
+        0.0,
+        154.86600659360772
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "components": [
+        {
+          "type": "TerrainStamp",
+          "enabled": true,
+          "fields": {
+            "mode": 1,
+            "radius": 0.0,
+            "falloff": 1.0,
+            "height": 0.0,
+            "biome": "Slip face",
+            "biomeRadius": 96.81317235396025,
+            "biomeFalloff": 12.0,
+            "biomeStrength": 1.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "0de5000000000014",
+      "type": "TerrainSpline",
+      "name": "Dry river",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "width": 28.0,
+        "falloff": 6.0,
+        "smoothing": 30.0,
+        "biome": "River",
+        "biomeStrength": 1.0,
+        "biomeFalloff": 5.0,
+        "flatten": false
+      },
+      "components": [
+        {
+          "type": "Spline",
+          "enabled": true,
+          "fields": {
+            "closed": false,
+            "points": [
+              [
+                800,
+                0,
+                -270,
+                1
+              ],
+              [
+                620,
+                0,
+                -235,
+                1
+              ],
+              [
+                470,
+                0,
+                -250,
+                1
+              ],
+              [
+                330,
+                0,
+                -170,
+                1
+              ],
+              [
+                200,
+                0,
+                -120,
+                1
+              ],
+              [
+                90,
+                0,
+                -40,
+                1
+              ],
+              [
+                -10,
+                0,
+                20,
+                1
+              ],
+              [
+                -90,
+                0,
+                60,
+                1
+              ],
+              [
+                -150,
+                0,
+                95,
+                1
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "0de5000000000015",
+      "type": "TerrainSpline",
+      "name": "River banks",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "width": 54.0,
+        "falloff": 8.0,
+        "smoothing": 30.0,
+        "biome": "Riverbank",
+        "biomeStrength": 1.0,
+        "biomeFalloff": 8.0,
+        "flatten": false
+      },
+      "components": [
+        {
+          "type": "Spline",
+          "enabled": true,
+          "fields": {
+            "closed": false,
+            "points": [
+              [
+                800,
+                0,
+                -270,
+                1
+              ],
+              [
+                620,
+                0,
+                -235,
+                1
+              ],
+              [
+                470,
+                0,
+                -250,
+                1
+              ],
+              [
+                330,
+                0,
+                -170,
+                1
+              ],
+              [
+                200,
+                0,
+                -120,
+                1
+              ],
+              [
+                90,
+                0,
+                -40,
+                1
+              ],
+              [
+                -10,
+                0,
+                20,
+                1
+              ],
+              [
+                -90,
+                0,
+                60,
+                1
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "0de5000000000006",
+      "type": "PlayerStart",
+      "name": "PlayerStart",
+      "active": true,
+      "position": [
+        -330.0,
+        12.0,
+        90.0
+      ],
+      "rotation": [
+        0.0,
+        0.737277,
+        0.0,
+        0.67559
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ]
+    }
+  ]
+}

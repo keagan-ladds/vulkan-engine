@@ -4,8 +4,10 @@ This page covers what an African desert is made of and which plants, ground and
 rocks a desert biome needs to be recognised as one. It also says how each would
 be built with the tools the jungle and savanna sets already use
 ([20-jungle-foliage.md](20-jungle-foliage.md),
-[21-savanna-foliage.md](21-savanna-foliage.md)). This is research and a
-proposal: nothing is built yet.
+[21-savanna-foliage.md](21-savanna-foliage.md)). It began as research and a
+proposal; stage 1 of the build order (the ground, the dunes and the grade) is
+built, and [What is built](#what-is-built) at the end says how. The plants are
+not built yet.
 
 How to read it: a figure with a link comes from that source's search summary
 (the pages were not read in full). A figure marked † is general knowledge that
@@ -208,3 +210,65 @@ The savanna's impostor memory limit applies: 2 variants per large tree kind.
 The sandbox scene `scenes/desert_foliage.json` would hold all four landscapes
 in a square kilometre: dunes on one side, a river across the middle, a gravel
 plain and a granite hill.
+
+## What is built
+
+Stage 1: the ground, the dunes and the light, in the sandbox scene
+`scenes/desert_foliage.json` (`SAVANNA_SCENE=scenes/desert_foliage.json ./savanna`).
+The tools are in [tools/blender/desert](../tools/blender/desert/README.md);
+neither needs Blender.
+
+The first attempt was a square kilometre of evenly spaced, rather small linear
+dunes, flat orange sand, grey gravel streets between the dunes and a smooth
+hill. It read as a car park more than a desert. The rebuild is modelled on one
+place, the Sossusvlei, because a recognisable landscape is easier to judge
+than an average one.
+
+- **The layout** (1536 m square, a 1 m height grid). A sea of red sand fills
+  the south-west and its edge runs diagonally across the map. A gravel plain
+  fills the north-east. A dry river crosses the plain from the east into the
+  sand and dies in a white clay pan walled in by dunes, where dead camel thorns
+  stand. A granite inselberg rises from the plain.
+- **The dunes** are generated in `game_scene.py`. Linear dunes run north to
+  south 270 m apart. Their crests snake, branch and rise and fall, and they
+  grow from 24 to 62 m the deeper they lie in the sea. Three star dunes (80 to
+  110 m) stand among them, each a peak with three or four curving arms. Small
+  dunes cross their flanks and a sheet of sand lies between them.
+- **The slip faces.** The sand then slides wherever it lies steeper than its
+  angle of repose (32°), from coarse to fine (8, 4, 2 and 1 m) so that it can
+  move tens of metres. That is what makes the slip faces.
+- **The sand's two surfaces.** The terrain paints slopes gentler than about
+  27° with rippled sand and the slip faces with smooth sand, so the ripples
+  stop where the slip face starts, as in the Namib. `ground.py` makes the
+  ripples: Poly Haven's red sand scan with wind ripples 12 cm apart laid over
+  it.
+- **The pan** is Poly Haven's cracked clay, lightened to near white. It lies
+  below the end of the river's bed, flat to a few centimetres, and the sand
+  comes down to its edge.
+- **The inselberg** is a few granite domes run together, split by clefts
+  along the joints. It is bare orange-brown rock to the top: a Granite biome
+  is painted on it, with the same scan the terrain uses on steep slopes. Grit
+  and the savanna's boulders lie round its foot. The map's border rises as low
+  hills of the same rock.
+- **The light** is a clear late afternoon (16:15): a sun 23° up in the west
+  that splits each dune into lit sand and shade, hardly a cloud, little haze,
+  AgX with contrast and saturation a little up.
+
+![Dead trees on the pan, the dunes beyond](screenshots/desert/desert_vlei.jpg)
+![The dune sea from a crest, the pan on the left](screenshots/desert/desert_sea.jpg)
+![A star dune from the north](screenshots/desert/desert_star.jpg)
+![The granite inselberg across the gravel plain](screenshots/desert/desert_plain.jpg)
+
+Reused, not new: the rocks and the dead tree are the savanna's.
+`render.desert_ground` in the testbed checks:
+
+- the heightmap's grid;
+- the flat plain;
+- the dune heights;
+- the slip faces: a fifth of the sand is steeper than 30°, none steeper than 34°;
+- the river falling to the pan;
+- the granite;
+- the 35 ground maps.
+
+Not yet built: stages 2 to 5, the plants.
+
