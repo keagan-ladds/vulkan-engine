@@ -155,8 +155,9 @@ def _pass_material(mat, mode):
     g.link(surface, out.inputs["Surface"])
 
 
-def bake(name, scale=1.0, out_dir=lv.BAKES):
+def bake(name, scale=1.0, out_dir=None):
     """Renders one subject's three maps. Returns the triangle count of the model it was baked from."""
+    out_dir = out_dir or lv.BAKES
     fn, seed, w, h, ppm = SUBJECTS[name]
     os.makedirs(out_dir, exist_ok=True)
     px = (int(round(w * ppm * scale)), int(round(h * ppm * scale)))

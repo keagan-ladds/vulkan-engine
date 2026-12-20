@@ -1,0 +1,86 @@
+{
+ "lawn": {
+  "triangles": [
+   40,
+   8,
+   4
+  ],
+  "height": [
+   0.07,
+   0.14
+  ],
+  "spacing": 0.3
+ },
+ "dry_tussock": {
+  "triangles": [
+   32,
+   6,
+   4
+  ],
+  "height": [
+   0.22,
+   0.42
+  ],
+  "spacing": 0.38
+ },
+ "red_oat": {
+  "triangles": [
+   32,
+   6,
+   4
+  ],
+  "height": [
+   0.6,
+   1.0
+  ],
+  "spacing": 0.5
+ },
+ "spear": {
+  "triangles": [
+   32,
+   6,
+   4
+  ],
+  "height": [
+   0.45,
+   0.75
+  ],
+  "spacing": 0.5
+ },
+ "wire": {
+  "triangles": [
+   32,
+   6,
+   4
+  ],
+  "height": [
+   0.35,
+   0.55
+  ],
+  "spacing": 0.55
+ },
+ "dropseed": {
+  "triangles": [
+   32,
+   6,
+   4
+  ],
+  "height": [
+   0.7,
+   1.05
+  ],
+  "spacing": 0.6
+ },
+ "thatch": {
+  "triangles": [
+   32,
+   6,
+   4
+  ],
+  "height": [
+   1.5,
+   2.4
+  ],
+  "spacing": 0.8
+ }
+}

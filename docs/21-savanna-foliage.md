@@ -1,9 +1,11 @@
 # Savanna foliage
 
-**Research, nothing built yet.** What an East African savanna is made of, which
-plants a savanna biome needs to be recognised as one, and how each would be
-built with the tools the jungle set already uses
-([20-jungle-foliage.md](20-jungle-foliage.md)). The savanna the game has today
+What an East African savanna is made of, which plants a savanna biome needs to
+be recognised as one, and how each is built with the tools the jungle set
+already uses ([20-jungle-foliage.md](20-jungle-foliage.md)). The research comes
+first; [What was built](#what-was-built) says what exists now: 22 plants and 7
+grasses in `tools/blender/savanna` and the sandbox scene
+`scenes/savanna_foliage.json`. The savanna the game has today
 is four generated plants (`tools/foliage/treegen.py`: umbrella thorn, fever
 tree, baobab, bush) with drawn textures, and procedural grass blades.
 
@@ -119,7 +121,7 @@ group.
 | Wire grass | *Pennisetum mezianum* | Knee-high †, stiff branching stems | Mid grass on clay |
 | Reeds and sedges | have them | | Water's edge |
 
-## How they would be made
+## How they are made
 
 The jungle's way (`tools/blender/jungle/`): game meshes generated in Blender,
 three levels of detail, painted wind weights, rendered there first, then
@@ -181,7 +183,7 @@ those are drawn, as the jungle's palm leaflets were. Its Karoo set
 (`quiver_tree`, `wild_rooibos_bush`, `crystalline_iceplant`) is South African
 semi-desert: wrong here, useful for the desert biome.
 
-## Budgets (proposed)
+## Budgets (proposed before building)
 
 Taken from what the jungle set cost, not measured for these plants.
 
@@ -216,6 +218,103 @@ Two limits from the jungle work apply:
    stink-bark acacia, sicklebush, croton, guarri, raisin bush.
 4. **The water set**: fever tree (rebuilt), sausage tree, river fig.
 5. **The kopje set**: candelabra euphorbia, rock fig, aloe and wild sisal.
+
+## What was built
+
+Everything in the tables above except the baobab (the game has one), the rock
+fig, and reeds and sedges (the game has them). The tools are in
+[tools/blender/savanna](../tools/blender/savanna/README.md).
+
+![The grasses, as the game scatters them](screenshots/savanna/savanna_grass.jpg)
+
+**Grass.** Seven grasses, each a `GrassLayer` tuft: five cards at level 0
+(three leaning out of one foot, two crossed upright), three at level 1, two at
+level 2; 32 to 40, 6 to 8 and 4 triangles. Each card is a whole tuft baked
+side-on in Blender (scanned dry blades, drawn culms and seed heads: rusty red oat
+clusters, spear grass awns, dropseed spikes, thatching grass plumes). The lawn
+adds a flat card of creeping grass seen from above. The grass shader reads only
+the base colour, so the export multiplies part of the baked occlusion into the
+grass atlas (`savanna_grass_tufts.png`).
+
+![The plants, each by a 2 m pole](screenshots/savanna/savanna_plants.jpg)
+
+**Plants.** Two variants of each tree, three of the shrubs and the commonest
+small trees, three levels of detail each, from three 2048 px atlases:
+
+- `thorn`: drawn feathery leaves, white thorns, whistling-thorn galls, pods and
+  flower puffs, and twelve sprays baked from them;
+- `broad`: scanned oval, small and narrow leaves, drawn aloe and sisal leaves
+  and euphorbia skin, and nine broad-leaf sprays;
+- `grass`: the blades, culms, seed heads and baked tufts above.
+
+Thorn trees lay their sprays level in layers: that is what makes the flat
+umbrella. Broad-leaved trees hang them out from the twigs. Twigs thinner than a
+few centimetres are left to the spray cards, which is most of the saving: wood
+was over half the triangles before. The candelabra's arms are jointed tubes of
+star section mapped to a drawn rib; the termite mound is a lumpy cone of the
+laterite scan with a turret or two, and has no stump. The look-dev renders are
+the game meshes.
+
+| Kind | Triangles, level 0 / 1 / 2 | Plants |
+|---|---|---|
+| Large tree | 3,400-7,900 / 1,300-3,500 / 450-1,100 | umbrella thorn, stink-bark, fever tree, desert date, sausage tree, fig, candelabra, dead tree (1,500) |
+| Small tree | 700-1,500 / 450-550 / 60-200 | small thorn (and bare), corkwood (and bare), whistling thorn |
+| Shrub | 700-1,500 / 450-1,000 / 70-330 | sicklebush, croton, guarri, raisin bush |
+| Low | 120-500 / 60-300 / 15-50 | thorn sapling, dwarf shrub, aloe, wild sisal, termite mound |
+
+The fig and sausage tree are over the proposed 6,000 at level 0 (7,800 and
+7,900): big round crowns need more cards than a flat one. Trees have two
+variants, not three, for the impostor memory reason above.
+
+**In the sandbox.** `scenes/savanna_foliage.json` (written by
+`game_scene.py`): a square kilometre of red-oat sward with patches of lawn,
+tussock, spear and wire grass; umbrella thorns, desert dates and stink-barks
+over it, groves of small thorn trees, whistling thorn, corkwoods, dead trees,
+candelabras and termite mounds with thickets; a dry river whose banks carry
+fever trees, figs, sausage trees, guarri, dropseed and thatching grass; and a
+track. Trees can be felled (stumps); shrubs have no collision.
+
+```bash
+cd build/bin
+SAVANNA_SCENE=scenes/savanna_foliage.json ./savanna
+# one frame without a window:
+SAVANNA_SCENE=scenes/savanna_foliage.json SAVANNA_POSE=-60,0,40,60,-3 VE_HEADLESS=1 VE_CAPTURE=savanna.png VE_CAPTURE_FRAME=20 \
+VE_BENCH=4,24 SAVANNA_HUD=0 xvfb-run -a ./savanna
+```
+
+![From the track, in the sandbox](screenshots/savanna/savanna_game_track.jpg)
+
+![Across the plain, in the sandbox](screenshots/savanna/savanna_game_plain.jpg)
+
+Both are frames of the sandbox on a software renderer (no ray tracing):
+from the player's eye where the scene starts, beside the track, and across the
+plain north of the river (`game_scene.py --start -40,-90,200` moves the start).
+
+**Cost.** On the software renderer (4 cores, `SAVANNA_SHADOW_RES=1024
+SAVANNA_VELOCITY=0`) a frame of the track view at 1600 x 900 took 3.7 s in one
+run and 6.6 s in another: opaque 1.7 s and sun shadows 0.6 s of the first. The
+jungle took 79 s at 960 x 540; with open sky overhead, the near shadow cascades
+no longer fill with leaf cards many layers deep. Peak memory was 4.4 GB, against
+the jungle's 6.8 GB; most of it is the impostor atlases of the 8 big-tree layers
+and their stumps (the small trees have none). Neither has been measured on a GPU.
+
+The testbed's `render.savanna_plants` checks every model: variants, three
+lighter levels, the budgets, translucent leaves, colliders on trees and
+mounds only, painted wind weights, and the grass tufts.
+
+### Not done yet
+
+- A savanna biome in the main world: `scenes/savanna.json` still grows the
+  generated `treegen` acacias and procedural grass. The layers of
+  `scenes/savanna_foliage.json` can be copied there with `"biomes"` set.
+- A green season: the atlases are dry-season colours. The scans' green maps
+  could make a second set with the same layout.
+- Frame time on a real GPU, cooked impostors, and the two impostor engine
+  changes (none for stumps, a size per layer), which would allow three tree
+  variants.
+- The rock fig and a kopje of rock to put it, the euphorbia, aloe and sisal on.
+- Reference photographs were not gathered (see below): shapes and colours are
+  from descriptions.
 
 ## Not checked
 

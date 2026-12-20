@@ -1,0 +1,2358 @@
+{
+  "version": 1,
+  "objects": [
+    {
+      "id": "5a7a000000000001",
+      "type": "Terrain",
+      "name": "Terrain",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "seed": 11,
+        "size": 1024.0,
+        "cellSize": 2.0,
+        "biomes": [
+          {
+            "name": "Savanna",
+            "color": [
+              0.72,
+              0.56,
+              0.29
+            ],
+            "color2": [
+              0.55,
+              0.5,
+              0.25
+            ],
+            "colorNoiseFrequency": 0.012,
+            "colorNoiseSeed": 31,
+            "patchColor": [
+              0.6,
+              0.33,
+              0.18
+            ],
+            "patchFrequency": 0.02,
+            "patchSeed": 41,
+            "patchCoverage": 0.35,
+            "patchStrength": 0.85,
+            "material": {
+              "albedo": "textures/ground/soil_albedo.png",
+              "normal": "textures/ground/soil_normal.png",
+              "roughness": "textures/ground/soil_roughness.png",
+              "ao": "textures/ground/soil_ao.png",
+              "size": 3.0,
+              "tint": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "normalStrength": 1.0,
+              "biomeColor": 0.9
+            }
+          },
+          {
+            "name": "Riverbank",
+            "color": [
+              0.5,
+              0.42,
+              0.24
+            ],
+            "color2": [
+              0.42,
+              0.4,
+              0.2
+            ],
+            "material": {
+              "albedo": "textures/ground/soil_albedo.png",
+              "normal": "textures/ground/soil_normal.png",
+              "roughness": "textures/ground/soil_roughness.png",
+              "ao": "textures/ground/soil_ao.png",
+              "size": 3.0,
+              "tint": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "normalStrength": 1.0,
+              "biomeColor": 0.9
+            }
+          },
+          {
+            "name": "River",
+            "color": [
+              0.78,
+              0.66,
+              0.5
+            ],
+            "color2": [
+              0.74,
+              0.62,
+              0.46
+            ],
+            "material": {
+              "albedo": "textures/ground/sand_albedo.png",
+              "normal": "textures/ground/sand_normal.png",
+              "roughness": "textures/ground/sand_roughness.png",
+              "ao": "textures/ground/sand_ao.png",
+              "size": 4.0,
+              "tint": [
+                0.95,
+                0.9,
+                0.84
+              ],
+              "normalStrength": 1.0
+            }
+          },
+          {
+            "name": "Track",
+            "color": [
+              0.6,
+              0.36,
+              0.2
+            ],
+            "color2": [
+              0.6,
+              0.36,
+              0.2
+            ],
+            "material": {
+              "albedo": "textures/ground/soil_albedo.png",
+              "normal": "textures/ground/soil_normal.png",
+              "roughness": "textures/ground/soil_roughness.png",
+              "ao": "textures/ground/soil_ao.png",
+              "size": 3.0,
+              "tint": [
+                0.85,
+                0.75,
+                0.65
+              ],
+              "normalStrength": 1.0,
+              "biomeColor": 0.6
+            }
+          }
+        ],
+        "borderStart": 409.6,
+        "borderEnd": 506.88,
+        "borderHeight": 50.0,
+        "borderNoise": 40.0,
+        "borderRockStart": 430.08,
+        "borderRockEnd": 501.76,
+        "detailTexture": "textures/ground_detail.png",
+        "rockMaterial": {
+          "albedo": "textures/ground/rock_albedo.png",
+          "normal": "textures/ground/rock_normal.png",
+          "roughness": "textures/ground/rock_roughness.png",
+          "ao": "textures/ground/rock_ao.png",
+          "size": 8.0,
+          "tint": [
+            1.1,
+            1.05,
+            1.0
+          ],
+          "normalStrength": 1.0
+        }
+      }
+    },
+    {
+      "id": "5a7a000000000002",
+      "type": "Weather",
+      "name": "Weather",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "startWeather": 0,
+        "rainSound": "audio/rain_loop.wav",
+        "stormSound": "audio/rain_thunder_loop.wav",
+        "windSound": "audio/wind_loop.wav"
+      }
+    },
+    {
+      "id": "5a7a000000000003",
+      "type": "DayNightCycle",
+      "name": "DayNight",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "timeOfDay": 15.5,
+        "timeKeys": true
+      }
+    },
+    {
+      "id": "5a7a000000000004",
+      "type": "SceneLook",
+      "name": "SceneLook",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "gameProps": false,
+        "fogDensity": 0.0015,
+        "fogHeightFalloff": 0.02,
+        "fogBaseHeight": 0.0,
+        "sunShafts": 0.5,
+        "haze": 1.2,
+        "groundAlbedo": [
+          0.3,
+          0.24,
+          0.14
+        ],
+        "groundBounce": 1.0
+      }
+    },
+    {
+      "id": "5a7a000000000005",
+      "type": "Foliage",
+      "name": "Foliage",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "edgeMargin": 45,
+        "colliderFocus": "Player",
+        "preload": true
+      },
+      "children": [
+        {
+          "id": "5a7a000000000064",
+          "type": "GameObject",
+          "name": "Umbrella thorns",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.1,
+                "sink": 0.2,
+                "minHeight": 0.4,
+                "maxSlope": 0.5,
+                "biomes": "*:1, Riverbank:-1, River:-2, Track:-2",
+                "biomeThreshold": 0.0,
+                "viewDistance": 1200,
+                "shadowDistance": 180,
+                "colliderSurface": "Wood",
+                "farDistance": 2500,
+                "windSway": 0.02,
+                "windBranch": 0.05,
+                "windFlutter": 0.006,
+                "impostor": true,
+                "meshLevels": 3,
+                "lodThresholds": [
+                  0.3,
+                  0.12,
+                  0.04
+                ],
+                "promoteDistance": 8,
+                "promoteType": "ChoppableTree",
+                "spacing": 42,
+                "probability": 0.5,
+                "minScale": 0.85,
+                "maxScale": 1.2,
+                "maxInstances": 2000,
+                "farMaxInstances": 4000,
+                "mesh": "models/savanna/umbrella_thorn.gltf",
+                "seed": 3100,
+                "states": "Stump = models/savanna/umbrella_thorn_stump.gltf"
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a7a000000000065",
+          "type": "GameObject",
+          "name": "Desert dates",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.1,
+                "sink": 0.2,
+                "minHeight": 0.4,
+                "maxSlope": 0.5,
+                "biomes": "*:1, Riverbank:-1, River:-2, Track:-2",
+                "biomeThreshold": 0.0,
+                "viewDistance": 900,
+                "shadowDistance": 180,
+                "colliderSurface": "Wood",
+                "farDistance": 2500,
+                "windSway": 0.02,
+                "windBranch": 0.05,
+                "windFlutter": 0.006,
+                "impostor": true,
+                "meshLevels": 3,
+                "lodThresholds": [
+                  0.3,
+                  0.12,
+                  0.04
+                ],
+                "promoteDistance": 8,
+                "promoteType": "ChoppableTree",
+                "spacing": 70,
+                "probability": 0.4,
+                "minScale": 0.85,
+                "maxScale": 1.15,
+                "avoid": "Umbrella thorns:8",
+                "maxInstances": 800,
+                "farMaxInstances": 1500,
+                "mesh": "models/savanna/desert_date.gltf",
+                "seed": 3101,
+                "states": "Stump = models/savanna/desert_date_stump.gltf"
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a7a000000000066",
+          "type": "GameObject",
+          "name": "Stink-bark acacias",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.1,
+                "sink": 0.2,
+                "minHeight": 0.4,
+                "maxSlope": 0.5,
+                "biomes": "*:1, Riverbank:-1, River:-2, Track:-2",
+                "biomeThreshold": 0.0,
+                "viewDistance": 900,
+                "shadowDistance": 180,
+                "colliderSurface": "Wood",
+                "farDistance": 2500,
+                "windSway": 0.02,
+                "windBranch": 0.05,
+                "windFlutter": 0.006,
+                "impostor": true,
+                "meshLevels": 3,
+                "lodThresholds": [
+                  0.3,
+                  0.12,
+                  0.04
+                ],
+                "promoteDistance": 8,
+                "promoteType": "ChoppableTree",
+                "spacing": 36,
+                "probability": 0.45,
+                "minScale": 0.85,
+                "maxScale": 1.15,
+                "clusterFrequency": 0.006,
+                "clusterCoverage": 0.35,
+                "avoid": "Umbrella thorns:9, Desert dates:7",
+                "maxInstances": 1500,
+                "farMaxInstances": 3000,
+                "mesh": "models/savanna/stink_bark.gltf",
+                "seed": 3102,
+                "states": "Stump = models/savanna/stink_bark_stump.gltf"
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a7a000000000067",
+          "type": "GameObject",
+          "name": "Fever trees",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.1,
+                "sink": 0.2,
+                "minHeight": 0.4,
+                "maxSlope": 0.5,
+                "biomes": "Riverbank:1, *:-1",
+                "biomeThreshold": 0.0,
+                "viewDistance": 900,
+                "shadowDistance": 180,
+                "colliderSurface": "Wood",
+                "farDistance": 2500,
+                "windSway": 0.025,
+                "windBranch": 0.05,
+                "windFlutter": 0.006,
+                "impostor": true,
+                "meshLevels": 3,
+                "lodThresholds": [
+                  0.3,
+                  0.12,
+                  0.04
+                ],
+                "promoteDistance": 8,
+                "promoteType": "ChoppableTree",
+                "spacing": 14,
+                "probability": 0.6,
+                "minScale": 0.85,
+                "maxScale": 1.15,
+                "maxInstances": 2000,
+                "farMaxInstances": 3000,
+                "mesh": "models/savanna/fever_tree.gltf",
+                "seed": 3103,
+                "states": "Stump = models/savanna/fever_tree_stump.gltf"
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a7a000000000068",
+          "type": "GameObject",
+          "name": "Sycamore figs",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.1,
+                "sink": 0.2,
+                "minHeight": 0.4,
+                "maxSlope": 0.5,
+                "biomes": "Riverbank:1, *:-1",
+                "biomeThreshold": 0.0,
+                "viewDistance": 900,
+                "shadowDistance": 180,
+                "colliderSurface": "Wood",
+                "farDistance": 2500,
+                "windSway": 0.02,
+                "windBranch": 0.05,
+                "windFlutter": 0.006,
+                "impostor": true,
+                "meshLevels": 3,
+                "lodThresholds": [
+                  0.3,
+                  0.12,
+                  0.04
+                ],
+                "promoteDistance": 8,
+                "promoteType": "ChoppableTree",
+                "spacing": 40,
+                "probability": 0.5,
+                "minScale": 0.85,
+                "maxScale": 1.1,
+                "avoid": "Fever trees:9",
+                "maxInstances": 400,
+                "farMaxInstances": 600,
+                "mesh": "models/savanna/fig.gltf",
+                "seed": 3104,
+                "states": "Stump = models/savanna/fig_stump.gltf"
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a7a000000000069",
+          "type": "GameObject",
+          "name": "Sausage trees",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.1,
+                "sink": 0.2,
+                "minHeight": 0.4,
+                "maxSlope": 0.5,
+                "biomes": "Riverbank:1, *:-1",
+                "biomeThreshold": 0.0,
+                "viewDistance": 900,
+                "shadowDistance": 180,
+                "colliderSurface": "Wood",
+                "farDistance": 2500,
+                "windSway": 0.02,
+                "windBranch": 0.05,
+                "windFlutter": 0.006,
+                "impostor": true,
+                "meshLevels": 3,
+                "lodThresholds": [
+                  0.3,
+                  0.12,
+                  0.04
+                ],
+                "promoteDistance": 8,
+                "promoteType": "ChoppableTree",
+                "spacing": 34,
+                "probability": 0.5,
+                "minScale": 0.85,
+                "maxScale": 1.1,
+                "avoid": "Fever trees:7, Sycamore figs:10",
+                "maxInstances": 500,
+                "farMaxInstances": 800,
+                "mesh": "models/savanna/sausage_tree.gltf",
+                "seed": 3105,
+                "states": "Stump = models/savanna/sausage_tree_stump.gltf"
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a7a00000000006a",
+          "type": "GameObject",
+          "name": "Candelabras",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.1,
+                "sink": 0.2,
+                "minHeight": 0.4,
+                "maxSlope": 0.5,
+                "biomes": "*:1, Riverbank:-1, River:-2, Track:-2",
+                "biomeThreshold": 0.0,
+                "viewDistance": 900,
+                "shadowDistance": 180,
+                "colliderSurface": "Default",
+                "farDistance": 2500,
+                "windSway": 0.004,
+                "windBranch": 0.0,
+                "windFlutter": 0.0,
+                "impostor": true,
+                "meshLevels": 3,
+                "lodThresholds": [
+                  0.3,
+                  0.12,
+                  0.04
+                ],
+                "spacing": 90,
+                "probability": 0.35,
+                "minScale": 0.85,
+                "maxScale": 1.2,
+                "avoid": "Umbrella thorns:6",
+                "maxInstances": 300,
+                "farMaxInstances": 500,
+                "mesh": "models/savanna/candelabra.gltf",
+                "seed": 3106
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a7a00000000006b",
+          "type": "GameObject",
+          "name": "Dead trees",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.1,
+                "sink": 0.2,
+                "minHeight": 0.4,
+                "maxSlope": 0.5,
+                "biomes": "*:1, Riverbank:-1, River:-2, Track:-2",
+                "biomeThreshold": 0.0,
+                "viewDistance": 900,
+                "shadowDistance": 180,
+                "colliderSurface": "Wood",
+                "farDistance": 2500,
+                "windSway": 0.005,
+                "windBranch": 0.01,
+                "windFlutter": 0.0,
+                "impostor": true,
+                "meshLevels": 3,
+                "lodThresholds": [
+                  0.3,
+                  0.12,
+                  0.04
+                ],
+                "promoteDistance": 8,
+                "promoteType": "ChoppableTree",
+                "spacing": 110,
+                "probability": 0.35,
+                "minScale": 0.85,
+                "maxScale": 1.2,
+                "avoid": "Umbrella thorns:6",
+                "maxInstances": 200,
+                "farMaxInstances": 400,
+                "mesh": "models/savanna/dead_tree.gltf",
+                "seed": 3107,
+                "states": "Stump = models/savanna/dead_tree_stump.gltf"
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a7a00000000006c",
+          "type": "GameObject",
+          "name": "Small thorns",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.1,
+                "sink": 0.2,
+                "minHeight": 0.4,
+                "maxSlope": 0.5,
+                "biomes": "*:1, Riverbank:-1, River:-2, Track:-2",
+                "biomeThreshold": 0.0,
+                "viewDistance": 420,
+                "shadowDistance": 90,
+                "colliderSurface": "Wood",
+                "farDistance": 2500,
+                "windSway": 0.025,
+                "windBranch": 0.06,
+                "windFlutter": 0.006,
+                "impostor": false,
+                "meshLevels": 3,
+                "lodThresholds": [
+                  0.25,
+                  0.1,
+                  0.03
+                ],
+                "promoteDistance": 8,
+                "promoteType": "ChoppableTree",
+                "spacing": 13,
+                "probability": 0.6,
+                "minScale": 0.8,
+                "maxScale": 1.25,
+                "clusterFrequency": 0.012,
+                "clusterCoverage": 0.35,
+                "avoid": "Umbrella thorns:6, Stink-bark acacias:5",
+                "maxInstances": 9000,
+                "mesh": "models/savanna/small_thorn.gltf",
+                "seed": 3108,
+                "states": "Stump = models/savanna/small_thorn_stump.gltf"
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a7a00000000006d",
+          "type": "GameObject",
+          "name": "Small thorns, bare",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.1,
+                "sink": 0.2,
+                "minHeight": 0.4,
+                "maxSlope": 0.5,
+                "biomes": "*:1, Riverbank:-1, River:-2, Track:-2",
+                "biomeThreshold": 0.0,
+                "viewDistance": 420,
+                "shadowDistance": 90,
+                "colliderSurface": "Wood",
+                "farDistance": 2500,
+                "windSway": 0.025,
+                "windBranch": 0.06,
+                "windFlutter": 0.006,
+                "impostor": false,
+                "meshLevels": 3,
+                "lodThresholds": [
+                  0.25,
+                  0.1,
+                  0.03
+                ],
+                "promoteDistance": 8,
+                "promoteType": "ChoppableTree",
+                "spacing": 24,
+                "probability": 0.4,
+                "minScale": 0.8,
+                "maxScale": 1.2,
+                "clusterFrequency": 0.012,
+                "clusterCoverage": 0.35,
+                "avoid": "Small thorns:3, Umbrella thorns:6",
+                "maxInstances": 4000,
+                "mesh": "models/savanna/small_thorn_bare.gltf",
+                "seed": 3109,
+                "states": "Stump = models/savanna/small_thorn_bare_stump.gltf"
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a7a00000000006e",
+          "type": "GameObject",
+          "name": "Whistling thorns",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.1,
+                "sink": 0.2,
+                "minHeight": 0.4,
+                "maxSlope": 0.5,
+                "biomes": "*:1, Riverbank:-1, River:-2, Track:-2",
+                "biomeThreshold": 0.0,
+                "viewDistance": 300,
+                "shadowDistance": 90,
+                "colliderSurface": "Wood",
+                "farDistance": 2500,
+                "windSway": 0.025,
+                "windBranch": 0.06,
+                "windFlutter": 0.006,
+                "impostor": false,
+                "meshLevels": 3,
+                "lodThresholds": [
+                  0.25,
+                  0.1,
+                  0.03
+                ],
+                "promoteDistance": 8,
+                "promoteType": "ChoppableTree",
+                "spacing": 7,
+                "probability": 0.6,
+                "minScale": 0.75,
+                "maxScale": 1.25,
+                "clusterFrequency": 0.008,
+                "clusterCoverage": 0.22,
+                "avoid": "Umbrella thorns:5, Small thorns:3",
+                "maxInstances": 12000,
+                "mesh": "models/savanna/whistling_thorn.gltf",
+                "seed": 3110,
+                "states": "Stump = models/savanna/whistling_thorn_stump.gltf"
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a7a00000000006f",
+          "type": "GameObject",
+          "name": "Corkwoods",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.1,
+                "sink": 0.2,
+                "minHeight": 0.4,
+                "maxSlope": 0.5,
+                "biomes": "*:1, Riverbank:-1, River:-2, Track:-2",
+                "biomeThreshold": 0.0,
+                "viewDistance": 420,
+                "shadowDistance": 90,
+                "colliderSurface": "Wood",
+                "farDistance": 2500,
+                "windSway": 0.025,
+                "windBranch": 0.06,
+                "windFlutter": 0.006,
+                "impostor": false,
+                "meshLevels": 3,
+                "lodThresholds": [
+                  0.25,
+                  0.1,
+                  0.03
+                ],
+                "promoteDistance": 8,
+                "promoteType": "ChoppableTree",
+                "spacing": 45,
+                "probability": 0.4,
+                "minScale": 0.85,
+                "maxScale": 1.2,
+                "avoid": "Umbrella thorns:6",
+                "maxInstances": 1500,
+                "mesh": "models/savanna/corkwood.gltf",
+                "seed": 3111,
+                "states": "Stump = models/savanna/corkwood_stump.gltf"
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a7a000000000070",
+          "type": "GameObject",
+          "name": "Corkwoods, bare",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.1,
+                "sink": 0.2,
+                "minHeight": 0.4,
+                "maxSlope": 0.5,
+                "biomes": "*:1, Riverbank:-1, River:-2, Track:-2",
+                "biomeThreshold": 0.0,
+                "viewDistance": 420,
+                "shadowDistance": 90,
+                "colliderSurface": "Wood",
+                "farDistance": 2500,
+                "windSway": 0.025,
+                "windBranch": 0.06,
+                "windFlutter": 0.006,
+                "impostor": false,
+                "meshLevels": 3,
+                "lodThresholds": [
+                  0.25,
+                  0.1,
+                  0.03
+                ],
+                "promoteDistance": 8,
+                "promoteType": "ChoppableTree",
+                "spacing": 45,
+                "probability": 0.4,
+                "minScale": 0.85,
+                "maxScale": 1.2,
+                "avoid": "Umbrella thorns:6, Corkwoods:5",
+                "maxInstances": 1500,
+                "mesh": "models/savanna/corkwood_bare.gltf",
+                "seed": 3112,
+                "states": "Stump = models/savanna/corkwood_bare_stump.gltf"
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a7a000000000071",
+          "type": "GameObject",
+          "name": "Termite mounds",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.1,
+                "sink": 0.2,
+                "minHeight": 0.4,
+                "maxSlope": 0.5,
+                "biomes": "*:1, Riverbank:-1, River:-2, Track:-2",
+                "biomeThreshold": 0.0,
+                "viewDistance": 500,
+                "shadowDistance": 90,
+                "colliderSurface": "Default",
+                "farDistance": 2500,
+                "windSway": 0.0,
+                "windBranch": 0.0,
+                "windFlutter": 0.0,
+                "impostor": false,
+                "meshLevels": 3,
+                "lodThresholds": [
+                  0.25,
+                  0.1,
+                  0.03
+                ],
+                "spacing": 55,
+                "probability": 0.45,
+                "minScale": 0.8,
+                "maxScale": 1.3,
+                "avoid": "Umbrella thorns:7, Small thorns:3",
+                "maxInstances": 1500,
+                "mesh": "models/savanna/termite_mound.gltf",
+                "seed": 3113
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a7a000000000072",
+          "type": "GameObject",
+          "name": "Guarri",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.12,
+                "sink": 0.05,
+                "minHeight": 0.3,
+                "maxSlope": 0.6,
+                "biomes": "Riverbank:1, *:-1",
+                "biomeThreshold": 0.0,
+                "shadowDistance": 60,
+                "collision": "None",
+                "windSway": 0.012,
+                "windBranch": 0.04,
+                "windFlutter": 0.008,
+                "impostor": false,
+                "meshLevels": 3,
+                "viewDistance": 260,
+                "spacing": 6,
+                "probability": 0.5,
+                "minScale": 0.8,
+                "maxScale": 1.3,
+                "avoid": "Fever trees:2.5, Sycamore figs:4, Sausage trees:3",
+                "mesh": "models/savanna/guarri.gltf",
+                "seed": 3114
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a7a000000000073",
+          "type": "GameObject",
+          "name": "Sicklebush",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.12,
+                "sink": 0.05,
+                "minHeight": 0.3,
+                "maxSlope": 0.6,
+                "biomes": "*:1, River:-2, Track:-2",
+                "biomeThreshold": 0.0,
+                "shadowDistance": 60,
+                "collision": "None",
+                "windSway": 0.012,
+                "windBranch": 0.04,
+                "windFlutter": 0.008,
+                "impostor": false,
+                "meshLevels": 3,
+                "viewDistance": 260,
+                "spacing": 9,
+                "probability": 0.45,
+                "minScale": 0.8,
+                "maxScale": 1.3,
+                "clusterFrequency": 0.015,
+                "clusterCoverage": 0.3,
+                "avoid": "Umbrella thorns:3, Small thorns:2, Termite mounds:3",
+                "mesh": "models/savanna/sicklebush.gltf",
+                "seed": 3115
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a7a000000000074",
+          "type": "GameObject",
+          "name": "Croton",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.12,
+                "sink": 0.05,
+                "minHeight": 0.3,
+                "maxSlope": 0.6,
+                "biomes": "*:1, River:-2, Track:-2",
+                "biomeThreshold": 0.0,
+                "shadowDistance": 60,
+                "collision": "None",
+                "windSway": 0.012,
+                "windBranch": 0.04,
+                "windFlutter": 0.008,
+                "impostor": false,
+                "meshLevels": 3,
+                "viewDistance": 260,
+                "spacing": 14,
+                "probability": 0.4,
+                "minScale": 0.8,
+                "maxScale": 1.2,
+                "clusterFrequency": 0.02,
+                "clusterCoverage": 0.25,
+                "avoid": "Umbrella thorns:3, Small thorns:2, Termite mounds:3",
+                "mesh": "models/savanna/croton.gltf",
+                "seed": 3116
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a7a000000000075",
+          "type": "GameObject",
+          "name": "Raisin bushes",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.12,
+                "sink": 0.05,
+                "minHeight": 0.3,
+                "maxSlope": 0.6,
+                "biomes": "*:1, River:-2, Track:-2",
+                "biomeThreshold": 0.0,
+                "shadowDistance": 60,
+                "collision": "None",
+                "windSway": 0.012,
+                "windBranch": 0.04,
+                "windFlutter": 0.008,
+                "impostor": false,
+                "meshLevels": 3,
+                "viewDistance": 260,
+                "spacing": 12,
+                "probability": 0.4,
+                "minScale": 0.8,
+                "maxScale": 1.3,
+                "avoid": "Umbrella thorns:3, Small thorns:2, Termite mounds:3",
+                "mesh": "models/savanna/raisin_bush.gltf",
+                "seed": 3117
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a7a000000000076",
+          "type": "GameObject",
+          "name": "Thorn saplings",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.12,
+                "sink": 0.05,
+                "minHeight": 0.3,
+                "maxSlope": 0.6,
+                "biomes": "*:1, River:-2, Track:-2",
+                "biomeThreshold": 0.0,
+                "shadowDistance": 60,
+                "collision": "None",
+                "windSway": 0.012,
+                "windBranch": 0.04,
+                "windFlutter": 0.008,
+                "impostor": false,
+                "meshLevels": 3,
+                "viewDistance": 180,
+                "spacing": 6,
+                "probability": 0.45,
+                "minScale": 0.7,
+                "maxScale": 1.3,
+                "clusterFrequency": 0.02,
+                "clusterCoverage": 0.35,
+                "avoid": "Umbrella thorns:2, Small thorns:1.5",
+                "mesh": "models/savanna/thorn_sapling.gltf",
+                "seed": 3118
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a7a000000000077",
+          "type": "GameObject",
+          "name": "Dwarf shrubs",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.12,
+                "sink": 0.05,
+                "minHeight": 0.3,
+                "maxSlope": 0.6,
+                "biomes": "*:1, River:-2, Track:-2",
+                "biomeThreshold": 0.0,
+                "shadowDistance": 30,
+                "collision": "None",
+                "windSway": 0.012,
+                "windBranch": 0.04,
+                "windFlutter": 0.008,
+                "impostor": false,
+                "meshLevels": 3,
+                "viewDistance": 120,
+                "spacing": 4,
+                "probability": 0.35,
+                "minScale": 0.7,
+                "maxScale": 1.4,
+                "avoid": "Umbrella thorns:2",
+                "mesh": "models/savanna/dwarf_shrub.gltf",
+                "seed": 3119
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a7a000000000078",
+          "type": "GameObject",
+          "name": "Aloes",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.12,
+                "sink": 0.05,
+                "minHeight": 0.3,
+                "maxSlope": 0.6,
+                "biomes": "*:1, River:-2, Track:-2",
+                "biomeThreshold": 0.0,
+                "shadowDistance": 30,
+                "collision": "None",
+                "windSway": 0.0,
+                "windBranch": 0.0,
+                "windFlutter": 0.002,
+                "impostor": false,
+                "meshLevels": 3,
+                "viewDistance": 120,
+                "spacing": 10,
+                "probability": 0.3,
+                "minScale": 0.7,
+                "maxScale": 1.3,
+                "clusterFrequency": 0.03,
+                "clusterCoverage": 0.2,
+                "avoid": "Termite mounds:2",
+                "mesh": "models/savanna/aloe.gltf",
+                "seed": 3120
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a7a000000000079",
+          "type": "GameObject",
+          "name": "Wild sisal",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.12,
+                "sink": 0.05,
+                "minHeight": 0.3,
+                "maxSlope": 0.6,
+                "biomes": "*:1, River:-2, Track:-2",
+                "biomeThreshold": 0.0,
+                "shadowDistance": 30,
+                "collision": "None",
+                "windSway": 0.0,
+                "windBranch": 0.005,
+                "windFlutter": 0.002,
+                "impostor": false,
+                "meshLevels": 3,
+                "viewDistance": 120,
+                "spacing": 14,
+                "probability": 0.3,
+                "minScale": 0.7,
+                "maxScale": 1.3,
+                "clusterFrequency": 0.03,
+                "clusterCoverage": 0.2,
+                "avoid": "Termite mounds:2",
+                "mesh": "models/savanna/wild_sisal.gltf",
+                "seed": 3121
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "5a7a000000000014",
+      "type": "TerrainSpline",
+      "name": "Dry river",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "width": 9.0,
+        "falloff": 5.0,
+        "smoothing": 30.0,
+        "biome": "River",
+        "biomeStrength": 1.0,
+        "biomeFalloff": 2.0,
+        "flatten": false
+      },
+      "components": [
+        {
+          "type": "Spline",
+          "enabled": true,
+          "fields": {
+            "closed": false,
+            "points": [
+              [
+                -480,
+                0,
+                -260,
+                1
+              ],
+              [
+                -330,
+                0,
+                -170,
+                1
+              ],
+              [
+                -210,
+                0,
+                -190,
+                1
+              ],
+              [
+                -90,
+                0,
+                -120,
+                1
+              ],
+              [
+                20,
+                0,
+                -140,
+                1
+              ],
+              [
+                140,
+                0,
+                -60,
+                1
+              ],
+              [
+                260,
+                0,
+                -80,
+                1
+              ],
+              [
+                380,
+                0,
+                20,
+                1
+              ],
+              [
+                490,
+                0,
+                60,
+                1
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "5a7a000000000015",
+      "type": "TerrainSpline",
+      "name": "River banks",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "width": 46.0,
+        "falloff": 20.0,
+        "smoothing": 30.0,
+        "biome": "Riverbank",
+        "biomeStrength": 1.0,
+        "biomeFalloff": 14.0,
+        "flatten": false
+      },
+      "components": [
+        {
+          "type": "Spline",
+          "enabled": true,
+          "fields": {
+            "closed": false,
+            "points": [
+              [
+                -480,
+                0,
+                -260,
+                1
+              ],
+              [
+                -330,
+                0,
+                -170,
+                1
+              ],
+              [
+                -210,
+                0,
+                -190,
+                1
+              ],
+              [
+                -90,
+                0,
+                -120,
+                1
+              ],
+              [
+                20,
+                0,
+                -140,
+                1
+              ],
+              [
+                140,
+                0,
+                -60,
+                1
+              ],
+              [
+                260,
+                0,
+                -80,
+                1
+              ],
+              [
+                380,
+                0,
+                20,
+                1
+              ],
+              [
+                490,
+                0,
+                60,
+                1
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "5a7a000000000016",
+      "type": "TerrainSpline",
+      "name": "Track",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "width": 3.2,
+        "falloff": 2.5,
+        "smoothing": 20.0,
+        "biome": "Track",
+        "biomeStrength": 0.95,
+        "biomeFalloff": 1.5,
+        "flatten": false
+      },
+      "components": [
+        {
+          "type": "Spline",
+          "enabled": true,
+          "fields": {
+            "closed": false,
+            "points": [
+              [
+                -470,
+                0,
+                210,
+                1
+              ],
+              [
+                -300,
+                0,
+                150,
+                1
+              ],
+              [
+                -160,
+                0,
+                90,
+                1
+              ],
+              [
+                -60,
+                0,
+                40,
+                1
+              ],
+              [
+                30,
+                0,
+                0,
+                1
+              ],
+              [
+                120,
+                0,
+                10,
+                1
+              ],
+              [
+                230,
+                0,
+                -20,
+                1
+              ],
+              [
+                320,
+                0,
+                -70,
+                1
+              ],
+              [
+                470,
+                0,
+                -110,
+                1
+              ]
+            ]
+          }
+        },
+        {
+          "type": "FoliageExclusion",
+          "enabled": true,
+          "fields": {
+            "spline": true,
+            "width": 7.0,
+            "falloff": 1.0,
+            "foliage": true,
+            "grass": false
+          }
+        },
+        {
+          "type": "FoliageExclusion",
+          "enabled": true,
+          "fields": {
+            "spline": true,
+            "width": 3.6,
+            "falloff": 1.0,
+            "foliage": false,
+            "grass": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "5a7a0000000000c8",
+      "type": "GrassLayer",
+      "name": "Red oat grass",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "biomeThreshold": 0.0,
+        "maxSlope": 0.45,
+        "colorFrequency": 0.05,
+        "heightFrequency": 0.09,
+        "heightVariation": 0.25,
+        "colorA": [
+          1.0,
+          0.9,
+          0.78
+        ],
+        "colorB": [
+          0.93,
+          0.8,
+          0.68
+        ],
+        "maxTilt": 0.12,
+        "seed": 200,
+        "fragmentShader": "",
+        "castShadows": true,
+        "shadowDistance": 40.0,
+        "spacing": 0.5,
+        "minHeight": 0.6,
+        "maxHeight": 1.0,
+        "lodDistances": [
+          10.0,
+          28.0,
+          10000.0
+        ],
+        "lodBlend": 4.0,
+        "texture": "textures/savanna/savanna_grass_tufts.png",
+        "alphaCutoff": 0.5,
+        "sway": 0.7,
+        "selfShade": 1.2,
+        "mesh": "models/savanna/grass_red_oat.gltf",
+        "biomes": "*:1, Riverbank:-0.6, River:-2, Track:-2",
+        "patchFrequency": 0.02,
+        "patchContrast": 2.0,
+        "patchOffset": 0.3,
+        "radius": 120.0,
+        "fadeStart": 60.0,
+        "farDensity": 0.4
+      }
+    },
+    {
+      "id": "5a7a0000000000c9",
+      "type": "GrassLayer",
+      "name": "Dry tussock",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "biomeThreshold": 0.0,
+        "maxSlope": 0.45,
+        "colorFrequency": 0.05,
+        "heightFrequency": 0.09,
+        "heightVariation": 0.25,
+        "colorA": [
+          1.0,
+          0.9,
+          0.78
+        ],
+        "colorB": [
+          0.93,
+          0.8,
+          0.68
+        ],
+        "maxTilt": 0.12,
+        "seed": 201,
+        "fragmentShader": "",
+        "castShadows": true,
+        "shadowDistance": 40.0,
+        "spacing": 0.38,
+        "minHeight": 0.22,
+        "maxHeight": 0.42,
+        "lodDistances": [
+          10.0,
+          28.0,
+          10000.0
+        ],
+        "lodBlend": 4.0,
+        "texture": "textures/savanna/savanna_grass_tufts.png",
+        "alphaCutoff": 0.5,
+        "sway": 0.7,
+        "selfShade": 1.2,
+        "mesh": "models/savanna/grass_dry_tussock.gltf",
+        "biomes": "*:1, River:-2, Track:-1",
+        "patchFrequency": 0.035,
+        "patchContrast": 2.5,
+        "patchOffset": -0.1,
+        "radius": 70.0,
+        "fadeStart": 40.0,
+        "farDensity": 0.4
+      }
+    },
+    {
+      "id": "5a7a0000000000ca",
+      "type": "GrassLayer",
+      "name": "Grazed lawn",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "biomeThreshold": 0.0,
+        "maxSlope": 0.45,
+        "colorFrequency": 0.05,
+        "heightFrequency": 0.09,
+        "heightVariation": 0.25,
+        "colorA": [
+          1.0,
+          0.9,
+          0.78
+        ],
+        "colorB": [
+          0.93,
+          0.8,
+          0.68
+        ],
+        "maxTilt": 0.12,
+        "seed": 202,
+        "fragmentShader": "",
+        "castShadows": false,
+        "shadowDistance": 40.0,
+        "spacing": 0.3,
+        "minHeight": 0.07,
+        "maxHeight": 0.14,
+        "lodDistances": [
+          10.0,
+          28.0,
+          10000.0
+        ],
+        "lodBlend": 4.0,
+        "texture": "textures/savanna/savanna_grass_tufts.png",
+        "alphaCutoff": 0.5,
+        "sway": 0.7,
+        "selfShade": 1.2,
+        "mesh": "models/savanna/grass_lawn.gltf",
+        "biomes": "*:1, Riverbank:-1, River:-2, Track:-1",
+        "patchFrequency": 0.012,
+        "patchContrast": 3.0,
+        "patchOffset": -0.35,
+        "radius": 45.0,
+        "fadeStart": 25.0,
+        "farDensity": 0.3
+      }
+    },
+    {
+      "id": "5a7a0000000000cb",
+      "type": "GrassLayer",
+      "name": "Spear grass",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "biomeThreshold": 0.0,
+        "maxSlope": 0.45,
+        "colorFrequency": 0.05,
+        "heightFrequency": 0.09,
+        "heightVariation": 0.25,
+        "colorA": [
+          1.0,
+          0.9,
+          0.78
+        ],
+        "colorB": [
+          0.93,
+          0.8,
+          0.68
+        ],
+        "maxTilt": 0.12,
+        "seed": 203,
+        "fragmentShader": "",
+        "castShadows": true,
+        "shadowDistance": 40.0,
+        "spacing": 0.5,
+        "minHeight": 0.45,
+        "maxHeight": 0.75,
+        "lodDistances": [
+          10.0,
+          28.0,
+          10000.0
+        ],
+        "lodBlend": 4.0,
+        "texture": "textures/savanna/savanna_grass_tufts.png",
+        "alphaCutoff": 0.5,
+        "sway": 0.7,
+        "selfShade": 1.2,
+        "mesh": "models/savanna/grass_spear.gltf",
+        "biomes": "*:1, Riverbank:-1, River:-2, Track:-2",
+        "patchFrequency": 0.05,
+        "patchContrast": 3.0,
+        "patchOffset": -0.45,
+        "radius": 90.0,
+        "fadeStart": 50.0,
+        "farDensity": 0.4
+      }
+    },
+    {
+      "id": "5a7a0000000000cc",
+      "type": "GrassLayer",
+      "name": "Wire grass",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "biomeThreshold": 0.0,
+        "maxSlope": 0.45,
+        "colorFrequency": 0.05,
+        "heightFrequency": 0.09,
+        "heightVariation": 0.25,
+        "colorA": [
+          1.0,
+          0.9,
+          0.78
+        ],
+        "colorB": [
+          0.93,
+          0.8,
+          0.68
+        ],
+        "maxTilt": 0.12,
+        "seed": 204,
+        "fragmentShader": "",
+        "castShadows": true,
+        "shadowDistance": 40.0,
+        "spacing": 0.55,
+        "minHeight": 0.35,
+        "maxHeight": 0.55,
+        "lodDistances": [
+          10.0,
+          28.0,
+          10000.0
+        ],
+        "lodBlend": 4.0,
+        "texture": "textures/savanna/savanna_grass_tufts.png",
+        "alphaCutoff": 0.5,
+        "sway": 0.7,
+        "selfShade": 1.2,
+        "mesh": "models/savanna/grass_wire.gltf",
+        "biomes": "*:1, Riverbank:-1, River:-2, Track:-2",
+        "patchFrequency": 0.03,
+        "patchContrast": 3.0,
+        "patchOffset": -0.5,
+        "radius": 80.0,
+        "fadeStart": 45.0,
+        "farDensity": 0.4
+      }
+    },
+    {
+      "id": "5a7a0000000000cd",
+      "type": "GrassLayer",
+      "name": "Dropseed",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "biomeThreshold": 0.0,
+        "maxSlope": 0.45,
+        "colorFrequency": 0.05,
+        "heightFrequency": 0.09,
+        "heightVariation": 0.25,
+        "colorA": [
+          1.0,
+          0.9,
+          0.78
+        ],
+        "colorB": [
+          0.93,
+          0.8,
+          0.68
+        ],
+        "maxTilt": 0.12,
+        "seed": 205,
+        "fragmentShader": "",
+        "castShadows": true,
+        "shadowDistance": 40.0,
+        "spacing": 0.6,
+        "minHeight": 0.7,
+        "maxHeight": 1.05,
+        "lodDistances": [
+          10.0,
+          28.0,
+          10000.0
+        ],
+        "lodBlend": 4.0,
+        "texture": "textures/savanna/savanna_grass_tufts.png",
+        "alphaCutoff": 0.5,
+        "sway": 0.7,
+        "selfShade": 1.2,
+        "mesh": "models/savanna/grass_dropseed.gltf",
+        "biomes": "Riverbank:0.6, *:0.3, River:-2, Track:-2",
+        "patchFrequency": 0.04,
+        "patchContrast": 3.0,
+        "patchOffset": -0.4,
+        "radius": 90.0,
+        "fadeStart": 50.0,
+        "farDensity": 0.4
+      }
+    },
+    {
+      "id": "5a7a0000000000ce",
+      "type": "GrassLayer",
+      "name": "Thatching grass",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "biomeThreshold": 0.3,
+        "maxSlope": 0.45,
+        "colorFrequency": 0.05,
+        "heightFrequency": 0.09,
+        "heightVariation": 0.25,
+        "colorA": [
+          1.0,
+          0.9,
+          0.78
+        ],
+        "colorB": [
+          0.93,
+          0.8,
+          0.68
+        ],
+        "maxTilt": 0.12,
+        "seed": 206,
+        "fragmentShader": "",
+        "castShadows": true,
+        "shadowDistance": 40.0,
+        "spacing": 0.8,
+        "minHeight": 1.5,
+        "maxHeight": 2.4,
+        "lodDistances": [
+          10.0,
+          28.0,
+          10000.0
+        ],
+        "lodBlend": 4.0,
+        "texture": "textures/savanna/savanna_grass_tufts.png",
+        "alphaCutoff": 0.5,
+        "sway": 0.7,
+        "selfShade": 1.2,
+        "mesh": "models/savanna/grass_thatch.gltf",
+        "biomes": "Riverbank:1, *:-0.5",
+        "patchFrequency": 0.03,
+        "patchContrast": 2.0,
+        "patchOffset": 0.2,
+        "radius": 120.0,
+        "fadeStart": 70.0,
+        "farDensity": 0.5
+      }
+    },
+    {
+      "id": "5a7a000000000006",
+      "type": "PlayerStart",
+      "name": "PlayerStart",
+      "active": true,
+      "position": [
+        -60.0,
+        6.0,
+        40.0
+      ],
+      "rotation": [
+        0.0,
+        -0.5,
+        0.0,
+        0.866025
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ]
+    }
+  ]
+}

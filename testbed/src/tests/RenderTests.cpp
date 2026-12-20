@@ -1355,6 +1355,102 @@ public:
 TB_TEST(JunglePlants, "render.jungle_plants",
         "The jungle plant models: variants with three lighter levels each, translucent leaves, colliders for trunks only, painted wind weights");
 
+/// The savanna plants and grasses (sandbox/assets/models/savanna, written by tools/blender/savanna/export.py):
+/// every plant gives variants with three levels of detail, each lighter than the one before and the first
+/// inside its layer's budget; leaves are translucent; trees and termite mounds bring a collider, shrubs
+/// none; the swaying plants carry painted wind weights. Every grass is one tuft of three lighter levels of
+/// a few dozen triangles at most, as a GrassLayer draws it by the hundred thousand.
+class SavannaPlants : public Test {
+public:
+    void setup(Context&) override
+    {
+        ve::AssetManager& assets = ve::GameObject::assets();
+        const std::filesystem::path sandbox = TB_SANDBOX_ASSETS;
+        const auto& paths = assets.searchPaths();
+        if (std::find(paths.begin(), paths.end(), sandbox) == paths.end()) assets.addSearchPath(sandbox);
+    }
+    void update(Context& ctx, float) override
+    {
+        struct Plant {
+            const char* name;
+            size_t budget; ///< most triangles at the full-detail level
+            bool trunk;    ///< has a collider
+            bool leaves;   ///< has translucent leaf cards
+            bool sways;    ///< carries leaf flutter and branch weights (not the stiff succulents)
+        };
+        static constexpr Plant kPlants[] = {
+            {"umbrella_thorn", 8000, true, true, true},  {"stink_bark", 8000, true, true, true},       {"fever_tree", 8000, true, true, true},
+            {"desert_date", 8000, true, true, true},     {"sausage_tree", 8000, true, true, true},     {"fig", 8000, true, true, true},
+            {"candelabra", 8000, true, true, false},     {"dead_tree", 8000, true, true, true},        {"small_thorn", 2500, true, true, true},
+            {"small_thorn_bare", 2500, true, true, true}, {"corkwood", 2500, true, true, true},         {"corkwood_bare", 2500, true, true, true},
+            {"whistling_thorn", 2500, true, true, true}, {"sicklebush", 1600, false, true, true},     {"croton", 1600, false, true, true},
+            {"guarri", 1600, false, true, true},         {"raisin_bush", 1600, false, true, true},    {"thorn_sapling", 600, false, true, true},
+            {"dwarf_shrub", 600, false, true, true},     {"aloe", 600, false, true, false},            {"wild_sisal", 600, false, true, true},
+            {"termite_mound", 600, true, false, false}};
+        size_t variants = 0;
+        std::string badLevels, badBudget, badLeaves, badColliders, badWind;
+        for (const Plant& plant : kPlants) {
+            const ve::LodModel model = ve::loadLodModel(ve::GameObject::assets(), std::string("models/savanna/") + plant.name + ".gltf");
+            variants += model.variants.size();
+            if (model.variants.size() < 2) badLevels += std::string(" ") + plant.name + "(variants)";
+            for (const ve::LodVariant& v : model.variants) {
+                bool lighter = v.levels.size() == 3;
+                for (size_t i = 1; lighter && i < v.levels.size(); ++i)
+                    lighter = v.levels[i].data.indices.size() < v.levels[i - 1].data.indices.size();
+                if (!lighter) badLevels += " " + v.name;
+                if (v.levels.empty()) continue;
+                const size_t triangles = v.levels[0].data.indices.size() / 3;
+                if (triangles > plant.budget) badBudget += " " + v.name + "(" + std::to_string(triangles) + ")";
+                bool translucent = false;
+                for (const auto& m : v.levels[0].materials)
+                    if (auto* sm = dynamic_cast<const ve::StandardMaterial*>(m.get())) translucent = translucent || sm->translucency() > 0.0f;
+                if (translucent != plant.leaves) badLeaves += " " + v.name;
+                if (v.collider.indices.empty() == plant.trunk) badColliders += " " + v.name;
+                if (!plant.sways) continue;
+                for (const auto& level : v.levels) {
+                    bool authored = !level.data.vertices.empty(), flutters = false, branches = false;
+                    for (const ve::Vertex& vert : level.data.vertices) {
+                        authored = authored && vert.wind.w == 255;
+                        flutters = flutters || vert.wind.y > 128;
+                        branches = branches || vert.wind.x > 128;
+                    }
+                    if (!authored || !flutters || !branches) {
+                        badWind += " " + v.name;
+                        break;
+                    }
+                }
+            }
+        }
+        ctx.check("every savanna plant has variants with three levels, each lighter than the last", badLevels.empty(),
+                  std::to_string(variants) + " variants" + (badLevels.empty() ? "" : "; wrong:" + badLevels));
+        ctx.check("the full-detail level stays inside its layer's budget", badBudget.empty(), badBudget.empty() ? "all" : "over:" + badBudget);
+        ctx.check("leaf cards arrive translucent, the termite mound has none", badLeaves.empty(), badLeaves.empty() ? "all" : "wrong:" + badLeaves);
+        ctx.check("trees and mounds bring a collider, shrubs none", badColliders.empty(), badColliders.empty() ? "all" : "wrong:" + badColliders);
+        ctx.check("every level of the swaying plants carries painted wind weights", badWind.empty(), badWind.empty() ? "all" : "not:" + badWind);
+
+        static constexpr const char* kGrasses[] = {"lawn", "dry_tussock", "red_oat", "spear", "wire", "dropseed", "thatch"};
+        std::string badGrass;
+        size_t most = 0;
+        for (const char* grass : kGrasses) {
+            const ve::LodModel model = ve::loadLodModel(ve::GameObject::assets(), std::string("models/savanna/grass_") + grass + ".gltf");
+            bool ok = model.variants.size() == 1 && model.variants[0].levels.size() == 3;
+            for (size_t i = 1; ok && i < 3; ++i)
+                ok = model.variants[0].levels[i].data.indices.size() < model.variants[0].levels[i - 1].data.indices.size();
+            if (ok) {
+                const size_t triangles = model.variants[0].levels[0].data.indices.size() / 3;
+                most = std::max(most, triangles);
+                ok = triangles <= 48;
+            }
+            if (!ok) badGrass += std::string(" ") + grass;
+        }
+        ctx.check("every grass is one tuft of three lighter levels, 48 triangles at most", badGrass.empty(),
+                  badGrass.empty() ? "heaviest " + std::to_string(most) : "wrong:" + badGrass);
+        ctx.pass();
+    }
+};
+TB_TEST(SavannaPlants, "render.savanna_plants",
+        "The savanna plant and grass models: variants with three lighter levels, budgets, translucent leaves, colliders for trees only, wind");
+
 /// Coverage-preserving mips: an alpha-tested image (random 2x2-texel specks,
 /// 30 % opaque, like twigs and needles) keeps 30 % of its texels above the
 /// 0.5 cutoff in every mip (CPU check), and drawn far away, a card with it

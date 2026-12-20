@@ -259,10 +259,27 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   shadow pass is most of the frame. The jungle scene's understory layers no
   longer bake impostors (1.7 GB less video memory), and its cost note in
   [docs/20-jungle-foliage.md](docs/20-jungle-foliage.md) is re-measured.
-- **Savanna foliage research** ([docs/21-savanna-foliage.md](docs/21-savanna-foliage.md)):
-  the plant list for a savanna biome (twelve trees, eight shrubs and low
-  plants, seven grasses), where each grows, how each would be built, and a
-  build order. No assets yet.
+- **Savanna foliage: 22 plants and 7 grasses, in Blender and in the sandbox**
+  (`tools/blender/savanna/`, [docs/21-savanna-foliage.md](docs/21-savanna-foliage.md)):
+  the research (which savanna, its structure, the plant list) and then the set
+  itself. Umbrella thorn, stink-bark acacia, fever tree, desert date, sausage
+  tree, sycamore fig, candelabra euphorbia, dead tree, small thorn tree (leafy
+  and bare), corkwood (leafy and bare), whistling thorn; sicklebush, croton,
+  guarri, raisin bush; thorn sapling, dwarf shrub, aloe, wild sisal, termite
+  mound: game meshes with three levels of detail and two or three variants,
+  from three shared 2048 px atlases of drawn, scanned and baked sprays. Lawn,
+  dry tussock, red oat, spear, wire, dropseed and thatching grass as
+  `GrassLayer` tufts of 32-40 / 6-8 / 4 triangles. `scenes/savanna_foliage.json`
+  puts them on a square kilometre with a dry river and a track; the testbed's
+  `render.savanna_plants` checks every model's levels, budgets, leaves,
+  colliders and wind.
+- **Jungle plant tools take a plant set** (`tools/blender/jungle/`): `leaves.SET`
+  names every texture, material and folder, so the savanna reuses the leaf
+  atlas, plant builder, bake and exporter. Exports are now reproducible (the
+  leaf ripple used Python's per-run string hash: arrowroot, swamp arum and
+  wild banana changed from run to run); exporting a few species keeps the
+  others in the report; `NO_STUMP` skips a stump; a flat leaf card stays one
+  column wide at the lower levels.
 - **Jungle foliage: twelve rainforest plants, in Blender and in the sandbox**
   (`tools/blender/jungle/`, [docs/20-jungle-foliage.md](docs/20-jungle-foliage.md)):
   arrowroot, swamp arum, sword fern, wild ginger, shade shrub, wild banana,

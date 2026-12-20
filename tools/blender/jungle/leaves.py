@@ -29,10 +29,14 @@ from PIL import Image, ImageDraw, ImageFilter
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CACHE = os.path.join(HERE, "..", "homestead", ".cache", "polyhaven", "models")
+#: the plant set being built: the prefix of its texture files and of its index. Another set (the savanna:
+#: ``../savanna/atlas.py``) changes this, the two folders below, ``SOURCES``, ``PROCEDURAL`` and ``ATLASES``.
+SET = "jungle"
 DEFAULT_OUT = os.path.join(HERE, ".cache", "textures")
 BAKES = os.path.join(HERE, ".cache", "bakes")
 
-#: key -> (Poly Haven model id, texture file stem, has an ARM map (else a roughness map only))
+#: key -> (Poly Haven model id, texture file stem, has an ARM map (else a roughness map only)[, the colour
+#: map's name, "diff" unless given: some scans have a second one, such as "dry_diff"])
 SOURCES = {
     "calathea": ("calathea_orbifolia_01", "calathea_orbifolia_01", True),
     "anthurium": ("anthurium_botany_01", "anthurium_botany_01", True),
@@ -239,7 +243,8 @@ def _load(src):
         normal = np.asarray(Image.open(base + "_normal.png").convert("RGB"), dtype=np.float32) / 255.0
         orm = np.asarray(Image.open(base + "_orm.png").convert("RGB"), dtype=np.float32) / 255.0
         return rgba[..., :3].copy(), rgba[..., 3].copy(), normal, orm
-    model, stem, has_arm = SOURCES[src]
+    model, stem, has_arm = SOURCES[src][:3]
+    diff = SOURCES[src][3] if len(SOURCES[src]) > 3 else "diff"
     d = os.path.join(CACHE, model, "textures")
 
     def img(suffix, mode):
@@ -249,7 +254,7 @@ def _load(src):
                 return np.asarray(Image.open(p).convert(mode), dtype=np.float32) / 255.0
         raise FileNotFoundError(f"{stem}_{suffix}_2k in {d}: run ../homestead/fetch_assets.py --manifest assets.json")
 
-    colour = img("diff", "RGB")
+    colour = img(diff, "RGB")
     alpha = img("alpha", "L")
     normal = img("nor_gl", "RGB")
     if has_arm:
@@ -425,11 +430,12 @@ def pack(cells, size):
     return at
 
 
-def build(out_dir=DEFAULT_OUT, sheet=False, only=None):
-    """Writes every atlas (or ``only``) and jungle_atlases.json. Returns the sprite records."""
+def build(out_dir=None, sheet=False, only=None):
+    """Writes every atlas (or ``only``) and <set>_atlases.json. Returns the sprite records."""
+    out_dir = out_dir or DEFAULT_OUT
     os.makedirs(out_dir, exist_ok=True)
     sources = {}
-    index_path = os.path.join(out_dir, "jungle_atlases.json")
+    index_path = os.path.join(out_dir, f"{SET}_atlases.json")
     index = json.load(open(index_path)) if os.path.exists(index_path) else {}
     for atlas, spec in ATLASES.items():
         if only and atlas not in only:
@@ -471,9 +477,9 @@ def build(out_dir=DEFAULT_OUT, sheet=False, only=None):
         colour[unused] = mean / len(spec["sprites"])
         del empty
         rgba = np.dstack([colour, alpha])
-        Image.fromarray((np.clip(rgba, 0, 1) * 255).astype(np.uint8), "RGBA").save(os.path.join(out_dir, f"jungle_{atlas}_albedo.png"))
-        Image.fromarray((np.clip(normal, 0, 1) * 255).astype(np.uint8), "RGB").save(os.path.join(out_dir, f"jungle_{atlas}_normal.png"))
-        Image.fromarray((np.clip(orm, 0, 1) * 255).astype(np.uint8), "RGB").save(os.path.join(out_dir, f"jungle_{atlas}_orm.png"))
+        Image.fromarray((np.clip(rgba, 0, 1) * 255).astype(np.uint8), "RGBA").save(os.path.join(out_dir, f"{SET}_{atlas}_albedo.png"))
+        Image.fromarray((np.clip(normal, 0, 1) * 255).astype(np.uint8), "RGB").save(os.path.join(out_dir, f"{SET}_{atlas}_normal.png"))
+        Image.fromarray((np.clip(orm, 0, 1) * 255).astype(np.uint8), "RGB").save(os.path.join(out_dir, f"{SET}_{atlas}_orm.png"))
         used = 1.0 - unused.mean()
         print(f"{atlas}: {len(spec['sprites'])} sprites, {size} px, {used * 100:.0f} % used")
         if sheet:
@@ -491,14 +497,15 @@ def build(out_dir=DEFAULT_OUT, sheet=False, only=None):
                 if "hub" in rec:
                     hx, hy = x + 6 + rec["hub"][0] * (w - 12), y + h - 6 - rec["hub"][1] * (h - 12)
                     dr.ellipse([hx - 6, hy - 6, hx + 6, hy + 6], outline=(255, 0, 0), width=2)
-            im.save(os.path.join(out_dir, f"jungle_{atlas}_sheet.jpg"), quality=88)
+            im.save(os.path.join(out_dir, f"{SET}_{atlas}_sheet.jpg"), quality=88)
     json.dump(index, open(index_path, "w"), indent=1, sort_keys=True)
     return index
 
 
-def load_index(out_dir=DEFAULT_OUT):
-    """The sprite records of jungle_atlases.json (building the atlases first when they are missing)."""
-    path = os.path.join(out_dir, "jungle_atlases.json")
+def load_index(out_dir=None):
+    """The sprite records of <set>_atlases.json (building the atlases first when they are missing)."""
+    out_dir = out_dir or DEFAULT_OUT
+    path = os.path.join(out_dir, f"{SET}_atlases.json")
     if not os.path.exists(path):
         return build(out_dir)
     return json.load(open(path))
@@ -506,7 +513,7 @@ def load_index(out_dir=DEFAULT_OUT):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--out", default=DEFAULT_OUT)
+    ap.add_argument("--out", default=None)
     ap.add_argument("--sheet", action="store_true", help="also write an outlined sheet per atlas")
     ap.add_argument("--only", default=None, help="comma list of atlases")
     args = ap.parse_args()

@@ -7,6 +7,11 @@ budgets are in [docs/20-jungle-foliage.md](../../../docs/20-jungle-foliage.md).
 `export.py` and `game_scene.py` put them in the sandbox: models, textures,
 materials and the scene `scenes/jungle.json`.
 
+Another plant set uses the same tools: `tools/blender/savanna` sets `leaves.SET`
+(which names every texture, material and folder), its own scans, drawings and
+atlases, and its own species, then calls these. A set's exports are
+reproducible: run twice, they give the same bytes.
+
 ## Run
 
 ```sh
@@ -35,7 +40,7 @@ the pictures.
 | `plants.py` | The plants: one function per species, a seed per variant. Leaves are bent strips, wood comes from `tools/foliage/treegen.py`. Each vertex gets wind weights as it is built (`Mesh.shoot`, `Mesh.field`): what swings as one branch, and where leaves flutter. |
 | `lookdev.py` | Renders each plant alone next to a 2 m pole, labelled with its triangles and height. |
 | `scene.py` | Scatters every plant along a forest trail for a look at them together. |
-| `export.py` | Writes each plant as `models/jungle/<name>.gltf` (variants, three levels of detail, collider, stump), the textures and the material files. |
+| `export.py` | Writes each plant as `models/jungle/<name>.gltf` (variants, three levels of detail, collider, stump unless the species is in `NO_STUMP`), the textures and the material files. Exporting a few species keeps the other rows of `jungle_plants.json`. |
 | `game_scene.py` | Writes `scenes/jungle.json`: terrain, trail, air and one foliage layer per plant (`LAYERS`). |
 
 ## Add a plant

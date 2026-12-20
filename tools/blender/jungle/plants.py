@@ -18,6 +18,7 @@ import math
 import os
 import random
 import sys
+import zlib
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 
@@ -30,7 +31,6 @@ sys.path.insert(0, HERE)
 
 import leaves as lv  # noqa: E402
 
-TEXTURES = lv.DEFAULT_OUT
 UP = np.array([0.0, 0.0, 1.0])
 
 
@@ -194,7 +194,7 @@ def sprites():
     """The sprite records of the leaf atlases (name -> atlas, uv rectangle, pivot, aspect, hub)."""
     global _sprites
     if _sprites is None:
-        _sprites = lv.load_index(TEXTURES)
+        _sprites = lv.load_index()
     return _sprites
 
 
@@ -234,16 +234,16 @@ def material_for(group):
 
 
 def leaf_material(atlas):
-    """Alpha-tested, two-sided, translucent leaf material reading ``jungle_<atlas>_*.png``."""
+    """Alpha-tested, two-sided, translucent leaf material reading ``<set>_<atlas>_*.png``."""
     import bpy
     import common as hs
-    mat, g = hs.new_material("jungle_leaf_" + atlas)
+    mat, g = hs.new_material(f"{lv.SET}_leaf_{atlas}")
     bsdf = g.node("ShaderNodeBsdfPrincipled")
     out = g.node("ShaderNodeOutputMaterial")
 
     def tex(suffix, colorspace):
         node = g.node("ShaderNodeTexImage")
-        node.image = hs.load_image(os.path.join(TEXTURES, f"jungle_{atlas}_{suffix}.png"), colorspace)
+        node.image = hs.load_image(os.path.join(lv.DEFAULT_OUT, f"{lv.SET}_{atlas}_{suffix}.png"), colorspace)
         return node
 
     albedo = tex("albedo", "sRGB")
@@ -297,7 +297,7 @@ def bark_material(group):
     """A Poly Haven bark set wrapped by the tube UVs (metres), bump only."""
     import common as hs
     source, tint = BARKS[group]
-    return hs.pbr_material("jungle_" + group, source, projection="uv", tile_m=1.0, tint=tint)
+    return hs.pbr_material(f"{lv.SET}_{group}", source, projection="uv", tile_m=1.0, tint=tint)
 
 
 # ----------------------------------------------------------------------------------------------- builders
@@ -330,7 +330,7 @@ def blade(m, sprite, base, direction, up, length, group=None, segs=4, cols=2, dr
         return np.asarray(base, dtype=np.float64)
     if m.lod:
         length *= m.grow
-        segs, cols = max(m.lod == 1 and 2 or 1, round(segs * (0.6 if m.lod == 1 else 0.35))), 2
+        segs, cols = max(m.lod == 1 and 2 or 1, round(segs * (0.6 if m.lod == 1 else 0.35))), min(cols, 2)   # (a flat card stays flat)
     u0, v0, u1, v1 = rec["uv"]
     pivot = rec["pivot"]
     half = 0.5 * length * rec["aspect"] * width_scale
@@ -358,7 +358,7 @@ def blade(m, sprite, base, direction, up, length, group=None, segs=4, cols=2, dr
         p = p + t * step
         rows.append((pivot + (1.0 - pivot) * (k + 1) / segs, p.copy(), t, s, n))
     grid = []
-    phase = (hash(sprite) % 7) * 0.9
+    phase = (zlib.crc32(sprite.encode()) % 7) * 0.9    # (not hash(): that differs from run to run)
     for (v, p, t, s, n) in rows:
         line = []
         for j in range(cols + 1):
@@ -503,7 +503,7 @@ class Species:
 
     def lod(self, level):
         """(share of the leaves kept, how much larger each is) at a level of detail."""
-        tree = self.layer in ("emergent", "canopy", "understory tree")
+        tree = self.layer in TREE_LAYERS
         keep = ((1.0, 0.42, 0.15) if tree else (1.0, 0.7, 0.45))[level]
         return keep, (keep ** -0.5 * 0.92 if tree else keep ** -0.3) if level else 1.0
 
@@ -522,6 +522,9 @@ class Plant:
 
 
 SPECIES = {}
+
+#: the layers whose plants are trees: crowns of spray cards, thinned hard with distance
+TREE_LAYERS = {"emergent", "canopy", "understory tree"}
 
 #: layer -> the leaf length (metres) that swings fully on its own in the wind (:attr:`Mesh.wind_ref`):
 #: a herb's leaf is the whole moving part, a tree's spray card is a small part of a limb

@@ -1,0 +1,58 @@
+# Savanna foliage (Blender)
+
+Trees, shrubs, low plants and grasses of the East African thorn savanna as game
+meshes, built and rendered in Blender (`bpy` as a Python module, Cycles on CPU).
+The species, the method and the budgets are in
+[docs/21-savanna-foliage.md](../../../docs/21-savanna-foliage.md).
+
+These are a second plant set of the jungle's tools
+([../jungle](../jungle/README.md)): `atlas.py` points them at the savanna
+(`leaves.SET = "savanna"`, its scans, drawings and atlases), `flora.py` adds
+its species, barks and layers. `export.py` and `game_scene.py` put them in the
+sandbox: `models/savanna`, `textures/savanna`, `materials/savanna` and the
+scene `scenes/savanna_foliage.json`.
+
+## Run
+
+```sh
+cd tools/blender/savanna
+python3 ../homestead/fetch_assets.py --manifest assets.json   # Poly Haven scans, once
+python3 atlas.py --sheet         # drawn and scanned sprites -> the three atlases, with a contact sheet of each
+python3 sprays.py                # twig sprays and grass tufts baked to cards, then the atlases again (about 5 minutes)
+python3 shots.py --sheet savanna_plants              # one picture per plant, and a sheet
+python3 shots.py lawn red_oat thatch --sheet grass   # a patch of each grass, as the game scatters it
+python3 export.py                # game models, textures and materials -> sandbox/assets (no Blender needed)
+python3 game_scene.py            # sandbox/assets/scenes/savanna_foliage.json
+```
+
+`HOMESTEAD_THREADS=4` uses four cores; `--quality draft` renders faster.
+Everything made lands in `.cache/` (git-ignored).
+
+## Files
+
+| File | What it does |
+|---|---|
+| `assets.json`, `assets.lock.json` | The Poly Haven scans used (grass, shrub leaves, bark, ground, skies), pinned by hash. |
+| `atlas.py` | Draws what no scan has (feathery thorn-tree leaves, thorns, galls, pods, aloe and sisal leaves, euphorbia skin, grass culms and seed heads), cuts the rest from the scans, and lays out the three 2048 px atlases: `thorn`, `broad`, `grass`. |
+| `sprays.py` | Models a leafy twig or a whole grass tuft and bakes it to one card of the atlases (30 of them). |
+| `flora.py` | The plants: one function per species, a seed per variant. Thorn trees lay their spray cards level in layers, broad-leaved trees hang them out; shrubs are stems with cards along them; the euphorbia is ribbed tubes, the termite mound a lumpy cone. |
+| `grasses.py` | The seven grasses as `GrassLayer` tufts: five cards at level 0 (three leaning out, two upright), three, then two. |
+| `shots.py` | Look-dev pictures: each plant alone by a 2 m pole, each grass as a scattered patch. |
+| `export.py` | The plants through the jungle's exporter; the grasses as `models/savanna/grass_<name>.gltf`; the grass atlas with its baked occlusion multiplied in (`savanna_grass_tufts.png`, the grass shader has no occlusion map). |
+| `game_scene.py` | Writes `scenes/savanna_foliage.json`: terrain, dry river with its banks, a track, 22 foliage layers and 7 grass layers. |
+
+## Budgets
+
+Triangles at the three levels of detail (`export.py` prints them):
+
+| Kind | Level 0 | Level 1 | Level 2 |
+|---|---|---|---|
+| Large trees | 3,400 to 7,900 | 1,300 to 3,500 | 450 to 1,100 |
+| Small trees | 700 to 1,500 | 450 to 550 | 60 to 200 |
+| Shrubs | 400 to 1,500 | 250 to 1,000 | 70 to 330 |
+| Low plants | 120 to 500 | 60 to 300 | 15 to 50 |
+| Grass tufts | 32 to 40 | 6 to 8 | 4 |
+
+The testbed's `render.savanna_plants` holds them to 8,000 / 2,500 / 1,600 /
+600 / 48 at level 0. Twigs thinner than a few centimetres are left to the
+spray cards (`_tree`'s `min_radius` grows with the trunk and the level).

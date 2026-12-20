@@ -1,0 +1,260 @@
+{
+  "_about": "Poly Haven (polyhaven.com, CC0) assets for the savanna foliage (tools/blender/savanna). Same layout and tools as ../homestead/assets.json: pin with '../homestead/fetch_assets.py --manifest assets.json --resolve'.",
+  "fetch_4k": [],
+  "textures": {
+    "bark": {
+      "fever_tree": {
+        "id": "fever_tree_bark",
+        "why": "The fever tree's own smooth yellow-green bark.",
+        "name": "Fever Tree Bark",
+        "tile_size_m": [1.36, 1.36],
+        "max_resolution": "8k",
+        "maps": {
+          "diffuse": "textures/fever_tree_bark/fever_tree_bark_diff_2k.jpg",
+          "normal_gl": "textures/fever_tree_bark/fever_tree_bark_nor_gl_2k.exr",
+          "roughness": "textures/fever_tree_bark/fever_tree_bark_rough_2k.jpg",
+          "displacement": "textures/fever_tree_bark/fever_tree_bark_disp_2k.exr",
+          "ao": "textures/fever_tree_bark/fever_tree_bark_ao_2k.jpg",
+          "arm": "textures/fever_tree_bark/fever_tree_bark_arm_2k.jpg"
+        }
+      },
+      "thorn_rough": {
+        "id": "bark_brown_01",
+        "why": "Rough dark furrowed bark: umbrella thorn and the other big thorn trees.",
+        "name": "Bark Brown 01",
+        "tile_size_m": [1.0, 1.0],
+        "max_resolution": "8k",
+        "maps": {
+          "diffuse": "textures/bark_brown_01/bark_brown_01_diff_2k.jpg",
+          "normal_gl": "textures/bark_brown_01/bark_brown_01_nor_gl_2k.exr",
+          "roughness": "textures/bark_brown_01/bark_brown_01_rough_2k.jpg",
+          "displacement": "textures/bark_brown_01/bark_brown_01_disp_2k.exr",
+          "ao": "textures/bark_brown_01/bark_brown_01_ao_2k.jpg",
+          "arm": "textures/bark_brown_01/bark_brown_01_arm_2k.jpg"
+        }
+      },
+      "thorn_brown": {
+        "id": "bark_brown_02",
+        "why": "Brown plated bark: desert date, sausage tree, small thorn trees.",
+        "name": "Bark Brown 02",
+        "tile_size_m": [1.0, 1.0],
+        "max_resolution": "8k",
+        "maps": {
+          "diffuse": "textures/bark_brown_02/bark_brown_02_diff_2k.jpg",
+          "normal_gl": "textures/bark_brown_02/bark_brown_02_nor_gl_2k.exr",
+          "roughness": "textures/bark_brown_02/bark_brown_02_rough_2k.jpg",
+          "displacement": "textures/bark_brown_02/bark_brown_02_disp_2k.exr",
+          "ao": "textures/bark_brown_02/bark_brown_02_ao_2k.jpg",
+          "arm": "textures/bark_brown_02/bark_brown_02_arm_2k.jpg"
+        }
+      },
+      "pale_smooth": {
+        "id": "bark_willow_02",
+        "why": "Pale grey bark: corkwood, fig, shrub stems.",
+        "name": "Bark Willow 02",
+        "tile_size_m": [2.15, 2.15],
+        "max_resolution": "8k",
+        "maps": {
+          "diffuse": "textures/bark_willow_02/bark_willow_02_diff_2k.jpg",
+          "normal_gl": "textures/bark_willow_02/bark_willow_02_nor_gl_2k.exr",
+          "roughness": "textures/bark_willow_02/bark_willow_02_rough_2k.jpg",
+          "displacement": "textures/bark_willow_02/bark_willow_02_disp_2k.exr",
+          "ao": "textures/bark_willow_02/bark_willow_02_ao_2k.jpg",
+          "arm": "textures/bark_willow_02/bark_willow_02_arm_2k.jpg"
+        }
+      }
+    },
+    "ground": {
+      "dry_grass": {
+        "id": "withered_grass",
+        "why": "Dead grass lying on soil: the ground between tufts.",
+        "name": "Withered Grass",
+        "tile_size_m": [2.0, 2.0],
+        "max_resolution": "8k",
+        "maps": {
+          "diffuse": "textures/withered_grass/withered_grass_diff_2k.jpg",
+          "normal_gl": "textures/withered_grass/withered_grass_nor_gl_2k.exr",
+          "roughness": "textures/withered_grass/withered_grass_rough_2k.jpg",
+          "displacement": "textures/withered_grass/withered_grass_disp_2k.exr",
+          "ao": "textures/withered_grass/withered_grass_ao_2k.jpg",
+          "arm": "textures/withered_grass/withered_grass_arm_2k.jpg"
+        }
+      },
+      "grass_soil": {
+        "id": "grass_ground",
+        "why": "Dry grass and dirt: the ground of the pictures.",
+        "name": "Grass Ground",
+        "tile_size_m": [2.51, 2.51],
+        "max_resolution": "16k",
+        "maps": {
+          "diffuse": "textures/grass_ground/grass_ground_diff_2k.jpg",
+          "normal_gl": "textures/grass_ground/grass_ground_nor_gl_2k.exr",
+          "roughness": "textures/grass_ground/grass_ground_rough_2k.jpg",
+          "displacement": "textures/grass_ground/grass_ground_disp_2k.exr",
+          "ao": "textures/grass_ground/grass_ground_ao_2k.jpg",
+          "arm": "textures/grass_ground/grass_ground_arm_2k.jpg"
+        }
+      },
+      "bare_soil": {
+        "id": "dry_ground_01",
+        "why": "Baked bare soil: pans and worn ground.",
+        "name": "Dry Ground 01",
+        "tile_size_m": [4.0, 4.0],
+        "max_resolution": "8k",
+        "maps": {
+          "diffuse": "textures/dry_ground_01/dry_ground_01_diff_2k.jpg",
+          "normal_gl": "textures/dry_ground_01/dry_ground_01_nor_gl_2k.exr",
+          "roughness": "textures/dry_ground_01/dry_ground_01_rough_2k.jpg",
+          "displacement": "textures/dry_ground_01/dry_ground_01_disp_2k.exr",
+          "ao": "textures/dry_ground_01/dry_ground_01_ao_2k.jpg",
+          "arm": "textures/dry_ground_01/dry_ground_01_arm_2k.jpg"
+        }
+      },
+      "mound_soil": {
+        "id": "red_laterite_soil_stones",
+        "why": "Red laterite soil: termite mounds.",
+        "name": "Red Laterite Soil Stones",
+        "tile_size_m": [2.0, 2.0],
+        "max_resolution": "8k",
+        "maps": {
+          "diffuse": "textures/red_laterite_soil_stones/red_laterite_soil_stones_diff_2k.jpg",
+          "normal_gl": "textures/red_laterite_soil_stones/red_laterite_soil_stones_nor_gl_2k.exr",
+          "roughness": "textures/red_laterite_soil_stones/red_laterite_soil_stones_rough_2k.jpg",
+          "displacement": "textures/red_laterite_soil_stones/red_laterite_soil_stones_disp_2k.exr",
+          "ao": "textures/red_laterite_soil_stones/red_laterite_soil_stones_ao_2k.jpg",
+          "arm": "textures/red_laterite_soil_stones/red_laterite_soil_stones_arm_2k.jpg"
+        }
+      }
+    }
+  },
+  "hdris": {
+    "plain": {
+      "id": "syferfontein_18d_clear_puresky",
+      "why": "Clear high-veld sky with a hard sun: single plants.",
+      "name": "Syferfontein 18d Clear (Pure Sky)",
+      "file": "hdris/syferfontein_18d_clear_puresky/syferfontein_18d_clear_puresky_4k.exr"
+    },
+    "veld": {
+      "id": "dry_field",
+      "why": "A dry grass field under an open sky: backdrop of the plain pictures.",
+      "name": "Dry Field",
+      "file": "hdris/dry_field/dry_field_4k.exr"
+    }
+  },
+  "models": {
+    "leaf_sources": {
+      "dry_blades": {
+        "id": "grass_medium_02",
+        "why": "Long grass blades scanned one by one, with a dry colour map: tuft blades.",
+        "name": "Grass Medium 02",
+        "gltf": "models/grass_medium_02/grass_medium_02_2k.gltf",
+        "extra_maps": {"Alpha": "models/grass_medium_02/textures/grass_medium_02_alpha_2k.png"},
+        "files": [
+          "models/grass_medium_02/grass_medium_02_2k.gltf",
+          "models/grass_medium_02/grass_medium_02.bin",
+          "models/grass_medium_02/textures/grass_medium_02_arm_2k.jpg",
+          "models/grass_medium_02/textures/grass_medium_02_diff_2k.jpg",
+          "models/grass_medium_02/textures/grass_medium_02_nor_gl_2k.jpg",
+          "models/grass_medium_02/textures/grass_medium_02_alpha_2k.png"
+        ],
+        "download_mb": 2.1
+      },
+      "dry_tufts": {
+        "id": "grass_medium_01",
+        "why": "Whole dry grass tufts and feathery seed heads.",
+        "name": "Grass Medium 01",
+        "gltf": "models/grass_medium_01/grass_medium_01_2k.gltf",
+        "extra_maps": {"Alpha": "models/grass_medium_01/textures/grass_medium_01_alpha_2k.png"},
+        "files": [
+          "models/grass_medium_01/grass_medium_01_2k.gltf",
+          "models/grass_medium_01/grass_medium_01.bin",
+          "models/grass_medium_01/textures/grass_medium_01_arm_2k.jpg",
+          "models/grass_medium_01/textures/grass_medium_01_diff_2k.jpg",
+          "models/grass_medium_01/textures/grass_medium_01_nor_gl_2k.jpg",
+          "models/grass_medium_01/textures/grass_medium_01_alpha_2k.png"
+        ],
+        "download_mb": 9.6
+      },
+      "lawn": {
+        "id": "grass_bermuda_01",
+        "why": "Bermuda grass (Cynodon dactylon), a Serengeti lawn grass: sprigs for lawn tufts.",
+        "name": "Grass Bermuda 01",
+        "gltf": "models/grass_bermuda_01/grass_bermuda_01_2k.gltf",
+        "extra_maps": {"Alpha": "models/grass_bermuda_01/textures/grass_bermuda_01_alpha_2k.png"},
+        "files": [
+          "models/grass_bermuda_01/grass_bermuda_01_2k.gltf",
+          "models/grass_bermuda_01/grass_bermuda_01.bin",
+          "models/grass_bermuda_01/textures/grass_bermuda_01_arm_2k.jpg",
+          "models/grass_bermuda_01/textures/grass_bermuda_01_diff_2k.jpg",
+          "models/grass_bermuda_01/textures/grass_bermuda_01_nor_gl_2k.jpg",
+          "models/grass_bermuda_01/textures/grass_bermuda_01_alpha_2k.png"
+        ],
+        "download_mb": 4.9
+      },
+      "oval_leaves": {
+        "id": "searsia_lucida",
+        "why": "A South African Searsia: glossy oval leaves and bare twigs, for guarri, fig and the bare trees.",
+        "name": "Searsia Lucida",
+        "gltf": "models/searsia_lucida/searsia_lucida_2k.gltf",
+        "extra_maps": {"Alpha": "models/searsia_lucida/textures/searsia_lucida_alpha_2k.png"},
+        "files": [
+          "models/searsia_lucida/searsia_lucida_2k.gltf",
+          "models/searsia_lucida/searsia_lucida.bin",
+          "models/searsia_lucida/textures/searsia_lucida_arm_2k.jpg",
+          "models/searsia_lucida/textures/searsia_lucida_diff_2k.jpg",
+          "models/searsia_lucida/textures/searsia_lucida_nor_gl_2k.jpg",
+          "models/searsia_lucida/textures/searsia_lucida_alpha_2k.png"
+        ],
+        "download_mb": 24.9
+      },
+      "twigs": {
+        "id": "searsia_burchellii",
+        "why": "Bare branching twigs.",
+        "name": "Searsia Burchellii",
+        "gltf": "models/searsia_burchellii/searsia_burchellii_2k.gltf",
+        "extra_maps": {"Alpha": "models/searsia_burchellii/textures/searsia_burchellii_alpha_2k.png"},
+        "files": [
+          "models/searsia_burchellii/searsia_burchellii_2k.gltf",
+          "models/searsia_burchellii/searsia_burchellii.bin",
+          "models/searsia_burchellii/textures/searsia_burchellii_arm_2k.jpg",
+          "models/searsia_burchellii/textures/searsia_burchellii_diff_2k.jpg",
+          "models/searsia_burchellii/textures/searsia_burchellii_nor_gl_2k.jpg",
+          "models/searsia_burchellii/textures/searsia_burchellii_alpha_2k.png"
+        ],
+        "download_mb": 38.5
+      },
+      "small_leaves": {
+        "id": "shrub_04",
+        "why": "Small oval leaves: desert date, corkwood and sausage tree leaflets, raisin bush.",
+        "name": "Shrub 04",
+        "gltf": "models/shrub_04/shrub_04_2k.gltf",
+        "extra_maps": {"Alpha": "models/shrub_04/textures/shrub_04_alpha_2k.png"},
+        "files": [
+          "models/shrub_04/shrub_04_2k.gltf",
+          "models/shrub_04/shrub_04.bin",
+          "models/shrub_04/textures/shrub_04_arm_2k.jpg",
+          "models/shrub_04/textures/shrub_04_diff_2k.jpg",
+          "models/shrub_04/textures/shrub_04_nor_gl_2k.jpg",
+          "models/shrub_04/textures/shrub_04_alpha_2k.png"
+        ],
+        "download_mb": 4.5
+      },
+      "narrow_leaves": {
+        "id": "shrub_02",
+        "why": "Narrow grey-green leaves: croton.",
+        "name": "Shrub 02",
+        "gltf": "models/shrub_02/shrub_02_2k.gltf",
+        "extra_maps": {"Alpha": "models/shrub_02/textures/shrub_02_alpha_2k.png"},
+        "files": [
+          "models/shrub_02/shrub_02_2k.gltf",
+          "models/shrub_02/shrub_02.bin",
+          "models/shrub_02/textures/shrub_02_arm_2k.jpg",
+          "models/shrub_02/textures/shrub_02_diff_2k.jpg",
+          "models/shrub_02/textures/shrub_02_nor_gl_2k.jpg",
+          "models/shrub_02/textures/shrub_02_alpha_2k.png"
+        ],
+        "download_mb": 5.0
+      }
+    }
+  }
+}

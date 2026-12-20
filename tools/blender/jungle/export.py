@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """The jungle plants as game models for the sandbox (no Blender needed: numpy and Pillow).
 
+(Another plant set uses this too: the folder and file names below follow ``leaves.SET``, "jungle" here.)
+
     python3 export.py [names ...] [--assets DIR] [--no-textures]
 
 For every species of ``plants.SPECIES`` this writes ``models/jungle/<name>.gltf`` the way
@@ -46,6 +48,8 @@ STUMP_HEIGHT = 0.6
 COLLIDER_HEIGHT = 3.0
 #: light through a leaf in the engine: (share, tint), per atlas. The look-dev's figures (plants.TRANSLUCENCY and
 #: TRANSMIT_GAIN) as the engine's one factor and a colour.
+#: species that get no stump file (the trunk is not wood: a termite mound); they keep their collider
+NO_STUMP = set()
 LEAF_THROUGH = {"understory": (0.5, (0.95, 1.0, 0.55)), "canopy": (0.6, (0.95, 1.0, 0.55)), "palm": (0.5, (0.95, 1.0, 0.55))}
 
 
@@ -68,20 +72,21 @@ def fetch(url, path):
 
 def write_textures(assets, groups):
     """The atlases and bark photos the material groups ``groups`` need, into textures/jungle."""
-    out = os.path.join(assets, "textures", "jungle")
+    S = plants.lv.SET
+    out = os.path.join(assets, "textures", S)
     os.makedirs(out, exist_ok=True)
     for group in sorted(groups):
         if group.startswith("leaf_"):
             atlas = group[5:]
-            src = os.path.join(plants.TEXTURES, f"jungle_{atlas}_")
-            Image.open(src + "albedo.png").save(os.path.join(out, f"jungle_{atlas}_albedo.png"), optimize=True)
-            with open(os.path.join(out, f"jungle_{atlas}_albedo.png.texture"), "w") as f:     # keeps the cut-out's coverage in the mips
+            src = os.path.join(plants.lv.DEFAULT_OUT, f"{S}_{atlas}_")
+            Image.open(src + "albedo.png").save(os.path.join(out, f"{S}_{atlas}_albedo.png"), optimize=True)
+            with open(os.path.join(out, f"{S}_{atlas}_albedo.png.texture"), "w") as f:     # keeps the cut-out's coverage in the mips
                 f.write('{"type": "Color", "alphaCutoff": 0.5}\n')
-            Image.open(src + "normal.png").convert("RGB").save(os.path.join(out, f"jungle_{atlas}_normal.jpg"), quality=90, subsampling=0)
-            Image.open(src + "orm.png").convert("RGB").save(os.path.join(out, f"jungle_{atlas}_orm.jpg"), quality=86)
+            Image.open(src + "normal.png").convert("RGB").save(os.path.join(out, f"{S}_{atlas}_normal.jpg"), quality=90, subsampling=0)
+            Image.open(src + "orm.png").convert("RGB").save(os.path.join(out, f"{S}_{atlas}_orm.jpg"), quality=86)
             continue
         asset = plants.BARKS[group][0]
-        name = "jungle_" + asset
+        name = f"{S}_{asset}"
         if os.path.exists(os.path.join(out, name + "_albedo.jpg")):
             continue
         folder = os.path.join(PHOTO_CACHE, asset)
@@ -102,23 +107,24 @@ def write_textures(assets, groups):
 
 def write_materials(assets, groups):
     """materials/jungle/jungle_<group>.material for each material group."""
-    folder = os.path.join(assets, "materials", "jungle")
+    S = plants.lv.SET
+    folder = os.path.join(assets, "materials", S)
     os.makedirs(folder, exist_ok=True)
     for group in sorted(groups):
         if group.startswith("leaf_"):
             atlas = group[5:]
-            t = f"textures/jungle/jungle_{atlas}"
+            t = f"textures/{S}/{S}_{atlas}"
             share, tint = LEAF_THROUGH[atlas]
             data = {"version": 1, "mode": "Cutout", "albedo": t + "_albedo.png", "normal": t + "_normal.jpg", "metallicRoughness": t + "_orm.jpg",
                     "occlusion": t + "_orm.jpg", "alphaCutoff": 0.5, "baseColor": [1.0, 1.0, 1.0, 1.0], "roughness": 1.0, "metallic": 0.0,
                     "normalStrength": 1.0, "vertexColorWeight": 1.0, "translucency": share, "translucencyColor": list(tint)}
         else:
             asset, tint = plants.BARKS[group]
-            t = "textures/jungle/jungle_" + asset
+            t = f"textures/{S}/{S}_{asset}"
             data = {"version": 1, "mode": "Opaque", "albedo": t + "_albedo.jpg", "normal": t + "_normal.jpg", "metallicRoughness": t + "_orm.jpg",
                     "occlusion": t + "_orm.jpg", "baseColor": list(tint) + [1.0], "roughness": 1.0, "metallic": 0.0, "normalStrength": 1.0,
                     "vertexColorWeight": 1.0}
-        with open(os.path.join(folder, f"jungle_{group}.material"), "w") as f:
+        with open(os.path.join(folder, f"{S}_{group}.material"), "w") as f:
             json.dump(data, f, indent=2)
             f.write("\n")
 
@@ -192,7 +198,8 @@ class Writer(treegen.Gltf):
     def group_material(self, group):
         if group not in self.mat_index:
             leaf = group.startswith("leaf_")
-            m = {"name": "jungle_" + group, "extras": {"material": f"materials/jungle/jungle_{group}.material"}, "doubleSided": leaf}
+            S = plants.lv.SET
+            m = {"name": f"{S}_{group}", "extras": {"material": f"materials/{S}/{S}_{group}.material"}, "doubleSided": leaf}
             if leaf:
                 m.update(alphaMode="MASK", alphaCutoff=0.5)
             self.materials.append(m)
@@ -203,7 +210,7 @@ class Writer(treegen.Gltf):
         super().write(path)
         with open(path) as f:
             doc = json.load(f)
-        doc["asset"]["generator"] = "vulkan-engine tools/blender/jungle/export.py"
+        doc["asset"]["generator"] = f"vulkan-engine tools/blender/{plants.lv.SET}/export.py"
         for key in ("textures", "images"):      # materials are files: no textures in the model
             if not doc.get(key):
                 doc.pop(key, None)
@@ -214,8 +221,8 @@ class Writer(treegen.Gltf):
 def export_species(name, assets):
     """Writes models/jungle/<name>.gltf (and its stump). Returns (rows for the report, material groups used)."""
     sp = plants.SPECIES[name]
-    crown = sp.layer in ("emergent", "canopy", "understory tree")
-    folder = os.path.join(assets, "models", "jungle")
+    crown = sp.layer in plants.TREE_LAYERS
+    folder = os.path.join(assets, "models", plants.lv.SET)
     os.makedirs(folder, exist_ok=True)
     g, stump = Writer(), Writer()
     rows, groups, has_stump = [], set(), False
@@ -234,6 +241,7 @@ def export_species(name, assets):
         if trunk:
             col = buffers(trunk_mesh(trunk, min(COLLIDER_HEIGHT, height), 8))
             g.node(f"{node}_COL", g.mesh(f"{node}_COL", col, None), at)
+        if trunk and name not in NO_STUMP:
             cut = buffers(trunk_mesh(trunk, STUMP_HEIGHT, 10, cut=True))
             stump.node(f"{node}Stump_LOD0", stump.mesh(f"{node}Stump_LOD0", cut, {gr: stump.group_material(gr) for gr in cut}), at)
             stump.node(f"{node}Stump_COL", stump.mesh(f"{node}Stump_COL", buffers(trunk_mesh(trunk, STUMP_HEIGHT, 8)), None), at)
@@ -252,7 +260,12 @@ def main(argv=None):
     ap.add_argument("--no-textures", action="store_true", help="models and materials only")
     args = ap.parse_args(argv)
     names = args.names or list(plants.SPECIES)
-    groups, report = set(), {}
+    report_path = os.path.join(args.assets, "models", plants.lv.SET, f"{plants.lv.SET}_plants.json")
+    report = {}
+    if args.names and os.path.exists(report_path):     # a few species: keep the others' rows
+        with open(report_path) as f:
+            report = json.load(f)
+    groups = set()
     for name in names:
         rows, used = export_species(name, args.assets)
         groups |= used
@@ -263,8 +276,8 @@ def main(argv=None):
     write_materials(args.assets, groups)
     if not args.no_textures:
         write_textures(args.assets, groups)
-    with open(os.path.join(args.assets, "models", "jungle", "jungle_plants.json"), "w") as f:
-        json.dump(report, f, indent=1)
+    with open(report_path, "w") as f:
+        json.dump({k: report[k] for k in plants.SPECIES if k in report}, f, indent=1)
         f.write("\n")
     return 0
 

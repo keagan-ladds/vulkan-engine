@@ -1,0 +1,576 @@
+{
+ "umbrella_thorn": [
+  {
+   "seed": 1,
+   "triangles": [
+    6120,
+    2790,
+    772
+   ],
+   "height": 6.8,
+   "trunk_radius": 0.322
+  },
+  {
+   "seed": 2,
+   "triangles": [
+    5241,
+    2244,
+    734
+   ],
+   "height": 7.73,
+   "trunk_radius": 0.282
+  }
+ ],
+ "stink_bark": [
+  {
+   "seed": 1,
+   "triangles": [
+    4997,
+    2372,
+    767
+   ],
+   "height": 9.71,
+   "trunk_radius": 0.433
+  },
+  {
+   "seed": 2,
+   "triangles": [
+    5074,
+    2037,
+    695
+   ],
+   "height": 9.83,
+   "trunk_radius": 0.345
+  }
+ ],
+ "fever_tree": [
+  {
+   "seed": 1,
+   "triangles": [
+    3363,
+    1281,
+    570
+   ],
+   "height": 10.6,
+   "trunk_radius": 0.262
+  },
+  {
+   "seed": 2,
+   "triangles": [
+    2974,
+    1305,
+    406
+   ],
+   "height": 10.82,
+   "trunk_radius": 0.204
+  }
+ ],
+ "desert_date": [
+  {
+   "seed": 1,
+   "triangles": [
+    3688,
+    1720,
+    538
+   ],
+   "height": 9.15,
+   "trunk_radius": 0.24
+  },
+  {
+   "seed": 2,
+   "triangles": [
+    3531,
+    1552,
+    540
+   ],
+   "height": 8.84,
+   "trunk_radius": 0.267
+  }
+ ],
+ "sausage_tree": [
+  {
+   "seed": 1,
+   "triangles": [
+    7888,
+    3509,
+    914
+   ],
+   "height": 11.95,
+   "trunk_radius": 0.59
+  },
+  {
+   "seed": 2,
+   "triangles": [
+    7622,
+    3449,
+    791
+   ],
+   "height": 12.48,
+   "trunk_radius": 0.463
+  }
+ ],
+ "fig": [
+  {
+   "seed": 1,
+   "triangles": [
+    7786,
+    3401,
+    1100
+   ],
+   "height": 11.64,
+   "trunk_radius": 1.029
+  },
+  {
+   "seed": 2,
+   "triangles": [
+    6441,
+    3352,
+    926
+   ],
+   "height": 11.17,
+   "trunk_radius": 0.973
+  }
+ ],
+ "small_thorn": [
+  {
+   "seed": 1,
+   "triangles": [
+    1479,
+    532,
+    153
+   ],
+   "height": 4.74,
+   "trunk_radius": 0.105
+  },
+  {
+   "seed": 2,
+   "triangles": [
+    1133,
+    565,
+    129
+   ],
+   "height": 4.79,
+   "trunk_radius": 0.119
+  },
+  {
+   "seed": 3,
+   "triangles": [
+    1676,
+    726,
+    161
+   ],
+   "height": 4.54,
+   "trunk_radius": 0.115
+  }
+ ],
+ "small_thorn_bare": [
+  {
+   "seed": 1,
+   "triangles": [
+    1059,
+    532,
+    117
+   ],
+   "height": 3.85,
+   "trunk_radius": 0.139
+  },
+  {
+   "seed": 2,
+   "triangles": [
+    1444,
+    538,
+    145
+   ],
+   "height": 4.72,
+   "trunk_radius": 0.122
+  }
+ ],
+ "corkwood": [
+  {
+   "seed": 1,
+   "triangles": [
+    960,
+    482,
+    124
+   ],
+   "height": 5.06,
+   "trunk_radius": 0.248
+  },
+  {
+   "seed": 2,
+   "triangles": [
+    1165,
+    584,
+    152
+   ],
+   "height": 5.12,
+   "trunk_radius": 0.227
+  }
+ ],
+ "corkwood_bare": [
+  {
+   "seed": 1,
+   "triangles": [
+    1188,
+    535,
+    193
+   ],
+   "height": 3.87,
+   "trunk_radius": 0.226
+  },
+  {
+   "seed": 2,
+   "triangles": [
+    1018,
+    475,
+    167
+   ],
+   "height": 4.49,
+   "trunk_radius": 0.257
+  }
+ ],
+ "dead_tree": [
+  {
+   "seed": 1,
+   "triangles": [
+    1475,
+    722,
+    390
+   ],
+   "height": 6.6,
+   "trunk_radius": 0.316
+  },
+  {
+   "seed": 2,
+   "triangles": [
+    1715,
+    899,
+    452
+   ],
+   "height": 6.83,
+   "trunk_radius": 0.236
+  }
+ ],
+ "whistling_thorn": [
+  {
+   "seed": 1,
+   "triangles": [
+    736,
+    456,
+    64
+   ],
+   "height": 3.98,
+   "trunk_radius": 0.055
+  },
+  {
+   "seed": 2,
+   "triangles": [
+    656,
+    412,
+    40
+   ],
+   "height": 3.01,
+   "trunk_radius": 0.05
+  },
+  {
+   "seed": 3,
+   "triangles": [
+    808,
+    508,
+    80
+   ],
+   "height": 3.69,
+   "trunk_radius": 0.061
+  }
+ ],
+ "candelabra": [
+  {
+   "seed": 1,
+   "triangles": [
+    4388,
+    1380,
+    454
+   ],
+   "height": 6.18,
+   "trunk_radius": 0.207
+  },
+  {
+   "seed": 2,
+   "triangles": [
+    2404,
+    852,
+    250
+   ],
+   "height": 5.07,
+   "trunk_radius": 0.253
+  }
+ ],
+ "sicklebush": [
+  {
+   "seed": 1,
+   "triangles": [
+    678,
+    458,
+    236
+   ],
+   "height": 2.32,
+   "trunk_radius": 0.0
+  },
+  {
+   "seed": 2,
+   "triangles": [
+    678,
+    458,
+    224
+   ],
+   "height": 2.19,
+   "trunk_radius": 0.0
+  },
+  {
+   "seed": 3,
+   "triangles": [
+    756,
+    504,
+    260
+   ],
+   "height": 2.33,
+   "trunk_radius": 0.0
+  }
+ ],
+ "croton": [
+  {
+   "seed": 1,
+   "triangles": [
+    1042,
+    708,
+    186
+   ],
+   "height": 3.05,
+   "trunk_radius": 0.0
+  },
+  {
+   "seed": 2,
+   "triangles": [
+    1002,
+    678,
+    182
+   ],
+   "height": 3.34,
+   "trunk_radius": 0.0
+  },
+  {
+   "seed": 3,
+   "triangles": [
+    922,
+    618,
+    174
+   ],
+   "height": 2.99,
+   "trunk_radius": 0.0
+  }
+ ],
+ "guarri": [
+  {
+   "seed": 1,
+   "triangles": [
+    1426,
+    966,
+    304
+   ],
+   "height": 3.13,
+   "trunk_radius": 0.0
+  },
+  {
+   "seed": 2,
+   "triangles": [
+    1338,
+    902,
+    294
+   ],
+   "height": 2.83,
+   "trunk_radius": 0.0
+  },
+  {
+   "seed": 3,
+   "triangles": [
+    1338,
+    902,
+    294
+   ],
+   "height": 2.38,
+   "trunk_radius": 0.0
+  }
+ ],
+ "raisin_bush": [
+  {
+   "seed": 1,
+   "triangles": [
+    848,
+    556,
+    78
+   ],
+   "height": 1.88,
+   "trunk_radius": 0.0
+  },
+  {
+   "seed": 2,
+   "triangles": [
+    888,
+    586,
+    82
+   ],
+   "height": 1.71,
+   "trunk_radius": 0.0
+  },
+  {
+   "seed": 3,
+   "triangles": [
+    888,
+    586,
+    82
+   ],
+   "height": 1.85,
+   "trunk_radius": 0.0
+  }
+ ],
+ "thorn_sapling": [
+  {
+   "seed": 1,
+   "triangles": [
+    326,
+    218,
+    18
+   ],
+   "height": 1.08,
+   "trunk_radius": 0.0
+  },
+  {
+   "seed": 2,
+   "triangles": [
+    228,
+    154,
+    12
+   ],
+   "height": 1.02,
+   "trunk_radius": 0.0
+  },
+  {
+   "seed": 3,
+   "triangles": [
+    358,
+    168,
+    18
+   ],
+   "height": 1.28,
+   "trunk_radius": 0.0
+  }
+ ],
+ "dwarf_shrub": [
+  {
+   "seed": 1,
+   "triangles": [
+    490,
+    280,
+    30
+   ],
+   "height": 0.57,
+   "trunk_radius": 0.0
+  },
+  {
+   "seed": 2,
+   "triangles": [
+    490,
+    220,
+    30
+   ],
+   "height": 0.39,
+   "trunk_radius": 0.0
+  },
+  {
+   "seed": 3,
+   "triangles": [
+    490,
+    220,
+    30
+   ],
+   "height": 0.46,
+   "trunk_radius": 0.0
+  }
+ ],
+ "aloe": [
+  {
+   "seed": 1,
+   "triangles": [
+    216,
+    104,
+    32
+   ],
+   "height": 0.48,
+   "trunk_radius": 0.0
+  },
+  {
+   "seed": 2,
+   "triangles": [
+    192,
+    88,
+    28
+   ],
+   "height": 0.45,
+   "trunk_radius": 0.0
+  }
+ ],
+ "wild_sisal": [
+  {
+   "seed": 1,
+   "triangles": [
+    120,
+    56,
+    16
+   ],
+   "height": 0.95,
+   "trunk_radius": 0.0
+  },
+  {
+   "seed": 2,
+   "triangles": [
+    144,
+    64,
+    20
+   ],
+   "height": 0.98,
+   "trunk_radius": 0.0
+  }
+ ],
+ "termite_mound": [
+  {
+   "seed": 1,
+   "triangles": [
+    356,
+    122,
+    42
+   ],
+   "height": 1.98,
+   "trunk_radius": 0.735
+  },
+  {
+   "seed": 2,
+   "triangles": [
+    356,
+    122,
+    42
+   ],
+   "height": 2.19,
+   "trunk_radius": 0.715
+  },
+  {
+   "seed": 3,
+   "triangles": [
+    268,
+    97,
+    42
+   ],
+   "height": 2.29,
+   "trunk_radius": 0.95
+  }
+ ]
+}
