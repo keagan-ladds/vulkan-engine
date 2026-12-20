@@ -275,9 +275,11 @@ and bakes a normal map from the full scan onto level 0, in the scan's own UV
 layout, so the scan's colour and occlusion/roughness maps are used as they are
 and the detail lost to the budget comes back as shading. The models carry their
 tangents, in the frame the normal map was baked in. A scan of several pieces
-gives a variant per piece. The scans are welded first: glTF splits a vertex
+gives a variant per piece. The scans are welded first (glTF splits a vertex
 wherever its UVs do, and collapsing a mesh split like that tears it open along
-the seams.
+the seams) and closed (one boulder's underside was never scanned: tilted on a
+slope, the hole showed black at its foot), and edges sharper than 60 degrees
+stay hard on the game meshes.
 
 | Kind | Variants | Triangles, level 0 / 1 / 2 | Collider | Size at scale 1 | Textures |
 |---|---|---|---|---|---|
@@ -338,6 +340,19 @@ VE_BENCH=4,24 SAVANNA_HUD=0 xvfb-run -a ./savanna
 Both are frames of the sandbox on a software renderer (no ray tracing):
 from the player's eye where the scene starts, beside the track, and across the
 plain north of the river (`game_scene.py --start -40,-90,200` moves the start).
+
+**The look.** The savanna is graded washed out: a dry-season afternoon under
+a bleached, dusty sky, warm and pale rather than blue and saturated. It is all
+scene settings (`LOOK` in `game_scene.py`, on the `SceneLook` object), not the
+assets: AgX tone mapping, saturation 0.78, contrast 0.92, exposure +0.45 EV,
+white balance 30 warmer, a sun tinted toward straw (1.0, 0.9, 0.72), a little
+more multiple scattering, sun shafts and bloom, and ground fog of 0.0015 that
+thins with height. The weather starts `Hazy` (more haze and cloud, a slightly
+weaker sun); the weather sets the atmosphere's haze every frame, so
+`SceneLook`'s own `haze` would do nothing here. Before, with grading off, the
+composite pass applied ACES with saturation 1.1 under a clear sky.
+
+![The grade: before, a cool grey first try, and the one kept](screenshots/savanna/savanna_grade.jpg)
 
 **Cost.** On the software renderer (4 cores, `SAVANNA_SHADOW_RES=1024
 SAVANNA_VELOCITY=0`) a frame of the track view at 1600 x 900 took 3.7 s in one

@@ -43,17 +43,17 @@
     "variant": "boulder_02",
     "scan": "namaqualand_boulder_02",
     "triangles": [
-     1499,
-     499,
+     1500,
+     500,
      160
     ],
     "collider": 90,
     "size": [
-     2.52,
+     2.48,
      1.22,
-     0.86
+     0.85
     ],
-    "scan_triangles": 97964
+    "scan_triangles": 98358
    },
    {
     "variant": "boulder_05",

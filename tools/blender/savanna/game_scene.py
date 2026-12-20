@@ -148,6 +148,13 @@ GRASS = [
     ("Thatching grass", "thatch", {"biomes": "Riverbank:1, *:-0.5", "biomeThreshold": 0.3, "patchFrequency": 0.03, "patchContrast": 2.0,
                                    "patchOffset": 0.2, "radius": 120.0, "fadeStart": 70.0, "farDensity": 0.5}),
 ]
+#: the look: hot, dusty and washed out. Dust in the air (the Weather starts Hazy: it sets the haze, and SceneLook's
+#: own haze then does nothing), a milky sky, a sun yellowed by the dust, and a grade that bleaches the frame: AgX's
+#: soft shoulder, low contrast that lifts the shadows, colour pulled well down and warmed, a soft bloom round the
+#: bright sky and the sunlit ground.
+LOOK = {"fogDensity": 0.0015, "fogHeightFalloff": 0.02, "fogBaseHeight": 0.0, "sunShafts": 0.7, "multipleScattering": 1.15,
+        "sunTint": [1.0, 0.9, 0.72], "bloom": 0.1, "grading": True, "tonemapper": 2, "exposureEV": 0.45, "contrast": 0.92, "saturation": 0.78,
+        "vibrance": 0.0, "temperature": 30.0}
 #: the dry river and the track, as (x, z) across the map
 RIVER = [(-480, -260), (-330, -170), (-210, -190), (-90, -120), (20, -140), (140, -60), (260, -80), (380, 20), (490, 60)]
 TRACK_PTS = [(-470, 210), (-300, 150), (-160, 90), (-60, 40), (30, 0), (120, 10), (230, -20), (320, -70), (470, -110)]
@@ -218,12 +225,11 @@ def scene(assets, start=(-60.0, 40.0, 60.0)):
     grass_objs = [grass_layer(200 + k, name, grass, own) for k, (name, grass, own) in enumerate(GRASS)]
     return {"version": 1, "objects": [
         terrain,
-        obj(2, "Weather", "Weather", {"startWeather": 0, "rainSound": "audio/rain_loop.wav", "stormSound": "audio/rain_thunder_loop.wav",
+        obj(2, "Weather", "Weather", {"startWeather": 1, "rainSound": "audio/rain_loop.wav", "stormSound": "audio/rain_thunder_loop.wav",
                                       "windSound": "audio/wind_loop.wav"}),
         obj(3, "DayNightCycle", "DayNight", {"timeOfDay": 15.5, "timeKeys": True}),
-        # dry, clear air with a little dust haze, and nothing of the sandbox camp
-        obj(4, "SceneLook", "SceneLook", {"gameProps": False, "fogDensity": 0.0015, "fogHeightFalloff": 0.02, "fogBaseHeight": 0.0, "sunShafts": 0.5,
-                                          "haze": 1.2, "groundAlbedo": [0.3, 0.24, 0.14], "groundBounce": 1.0}),
+        # dusty air and a washed-out grade (LOOK), and nothing of the sandbox camp
+        obj(4, "SceneLook", "SceneLook", {"gameProps": False, "groundAlbedo": [0.3, 0.24, 0.14], "groundBounce": 1.0, **LOOK}),
         obj(5, "Foliage", "Foliage", {"edgeMargin": 45, "colliderFocus": "Player", "preload": True}, children=layers),
         river_bed, banks, track,
         *grass_objs,

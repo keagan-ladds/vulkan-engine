@@ -273,6 +273,12 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   puts them on a square kilometre with a dry river and a track; the testbed's
   `render.savanna_plants` checks every model's levels, budgets, leaves,
   colliders and wind.
+- **Savanna grade** (`tools/blender/savanna/game_scene.py`,
+  [docs/21-savanna-foliage.md](docs/21-savanna-foliage.md)):
+  `scenes/savanna_foliage.json` is graded washed out and warm (AgX, lower
+  saturation and contrast, a straw-tinted sun, light ground fog) and starts in
+  `Hazy` weather. Rocks: open-bottomed scans are capped and the game meshes keep
+  hard edges past 60 degrees.
 - **Savanna rocks** (`tools/blender/savanna/rocks.py`,
   [docs/21-savanna-foliage.md](docs/21-savanna-foliage.md)): five kinds of
   granite from Poly Haven's Namaqualand scans, 16 variants: large boulders

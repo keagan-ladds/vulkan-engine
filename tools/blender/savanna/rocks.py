@@ -6,7 +6,7 @@
 Each kind of ``KINDS`` is a set of variants, each one scanned rock (a scan of several pieces gives a
 variant per piece). For every variant this builds:
 
-* three levels of detail by collapsing the scan (40,000 to 110,000 triangles a scan) to the kind's budget,
+* three levels of detail by collapsing the scan (40,000 to 110,000 triangles; welded and closed first) to the kind's budget,
 * a collider, a coarser copy still, for the kinds big enough to stand against,
 * a normal map baked from the full scan onto level 0 (Cycles, tangent space), in the scan's own UV
   layout, so the scan's colour and occlusion/roughness maps are used as they are and the shape lost to
@@ -31,6 +31,8 @@ sys.path.insert(0, HERE)
 
 SCANS = os.path.abspath(os.path.join(HERE, "..", "homestead", ".cache", "polyhaven", "models"))
 OUT = os.path.join(HERE, ".cache", "rocks")
+#: edges sharper than this (degrees between the faces) are hard on the game meshes
+SHARP_DEG = 60.0
 
 
 @dataclass
@@ -88,6 +90,12 @@ def _import(scan):
         bm = bmesh.new()
         bm.from_mesh(o.data)
         bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
+        # and close what the scanner never saw (a boulder's underside), or a tilted rock shows a hole at its foot
+        caps = bmesh.ops.holes_fill(bm, edges=bm.edges, sides=0)["faces"]
+        uv = bm.loops.layers.uv.active
+        for f in caps:              # one point of the atlas's padding: nothing baked onto it, rock colour read from it
+            for loop in f.loops:
+                loop[uv].uv = (0.002, 0.002)
         bm.to_mesh(o.data)
         bm.free()
     return obs
@@ -116,6 +124,9 @@ def _decimated(src, target, name):
     mesh.shade_smooth()
     if getattr(mesh, "has_custom_normals", False):
         mesh.normals_split_custom_set([(0.0, 0.0, 0.0)] * len(mesh.loops))    # zero: the automatic (smooth) normal
+    # hard edges where the rock has them: a smooth normal across a split face needs a baked normal tilted far over
+    # to undo it, which goes black where it overshoots
+    mesh.set_sharp_from_angle(angle=math.radians(SHARP_DEG))
     return ob
 
 

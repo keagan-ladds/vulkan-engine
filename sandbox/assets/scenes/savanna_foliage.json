@@ -190,7 +190,7 @@
         1
       ],
       "fields": {
-        "startWeather": 0,
+        "startWeather": 1,
         "rainSound": "audio/rain_loop.wav",
         "stormSound": "audio/rain_thunder_loop.wav",
         "windSound": "audio/wind_loop.wav"
@@ -245,17 +245,30 @@
       ],
       "fields": {
         "gameProps": false,
-        "fogDensity": 0.0015,
-        "fogHeightFalloff": 0.02,
-        "fogBaseHeight": 0.0,
-        "sunShafts": 0.5,
-        "haze": 1.2,
         "groundAlbedo": [
           0.3,
           0.24,
           0.14
         ],
-        "groundBounce": 1.0
+        "groundBounce": 1.0,
+        "fogDensity": 0.0015,
+        "fogHeightFalloff": 0.02,
+        "fogBaseHeight": 0.0,
+        "sunShafts": 0.7,
+        "multipleScattering": 1.15,
+        "sunTint": [
+          1.0,
+          0.9,
+          0.72
+        ],
+        "bloom": 0.1,
+        "grading": true,
+        "tonemapper": 2,
+        "exposureEV": 0.45,
+        "contrast": 0.92,
+        "saturation": 0.78,
+        "vibrance": 0.0,
+        "temperature": 30.0
       }
     },
     {
