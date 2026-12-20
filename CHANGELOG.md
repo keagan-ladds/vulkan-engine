@@ -259,6 +259,10 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   shadow pass is most of the frame. The jungle scene's understory layers no
   longer bake impostors (1.7 GB less video memory), and its cost note in
   [docs/20-jungle-foliage.md](docs/20-jungle-foliage.md) is re-measured.
+- **Savanna foliage research** ([docs/21-savanna-foliage.md](docs/21-savanna-foliage.md)):
+  the plant list for a savanna biome (twelve trees, eight shrubs and low
+  plants, seven grasses), where each grows, how each would be built, and a
+  build order. No assets yet.
 - **Jungle foliage: twelve rainforest plants, in Blender and in the sandbox**
   (`tools/blender/jungle/`, [docs/20-jungle-foliage.md](docs/20-jungle-foliage.md)):
   arrowroot, swamp arum, sword fern, wild ginger, shade shrub, wild banana,
