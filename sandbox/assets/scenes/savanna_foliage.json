@@ -1564,6 +1564,359 @@
               }
             }
           ]
+        },
+        {
+          "id": "5a7a00000000007a",
+          "type": "GameObject",
+          "name": "Kopjes",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.08,
+                "alignToNormal": 0.2,
+                "maxSlope": 0.9,
+                "biomes": "*:1, Riverbank:-0.5, River:-2, Track:-2",
+                "biomeThreshold": 0.0,
+                "colliderSurface": "Stone",
+                "windSway": 0.0,
+                "windBranch": 0.0,
+                "windFlutter": 0.0,
+                "impostor": false,
+                "meshLevels": 3,
+                "seed": 4202,
+                "clusterFrequency": 0.006,
+                "spacing": 10,
+                "probability": 0.7,
+                "clusterCoverage": 0.18,
+                "minScale": 2.0,
+                "maxScale": 3.2,
+                "sink": 0.35,
+                "avoid": "Umbrella thorns:5, Desert dates:5, Stink-bark acacias:4, Sycamore figs:6, Sausage trees:4, Termite mounds:4",
+                "lodThresholds": [
+                  0.2,
+                  0.07,
+                  0.003
+                ],
+                "viewDistance": 1200,
+                "shadowDistance": 300,
+                "maxInstances": 600,
+                "mesh": "models/savanna/rock_boulder_large.gltf"
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a7a00000000007b",
+          "type": "GameObject",
+          "name": "Large boulders",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.08,
+                "alignToNormal": 0.5,
+                "maxSlope": 0.9,
+                "biomes": "*:1, Riverbank:-0.5, River:-2, Track:-2",
+                "biomeThreshold": 0.0,
+                "colliderSurface": "Stone",
+                "windSway": 0.0,
+                "windBranch": 0.0,
+                "windFlutter": 0.0,
+                "impostor": false,
+                "meshLevels": 3,
+                "seed": 4202,
+                "clusterFrequency": 0.006,
+                "spacing": 18,
+                "probability": 0.55,
+                "clusterCoverage": 0.22,
+                "minScale": 0.7,
+                "maxScale": 1.4,
+                "sink": 0.3,
+                "avoid": "Umbrella thorns:5, Desert dates:5, Stink-bark acacias:4, Sycamore figs:6, Sausage trees:4, Termite mounds:4, Kopjes:7",
+                "lodThresholds": [
+                  0.15,
+                  0.05,
+                  0.003
+                ],
+                "viewDistance": 900,
+                "shadowDistance": 120,
+                "maxInstances": 1500,
+                "mesh": "models/savanna/rock_boulder_large.gltf"
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a7a00000000007c",
+          "type": "GameObject",
+          "name": "Boulders",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.08,
+                "alignToNormal": 0.5,
+                "maxSlope": 0.9,
+                "biomes": "*:1, Riverbank:-0.5, River:-2, Track:-2",
+                "biomeThreshold": 0.0,
+                "colliderSurface": "Stone",
+                "windSway": 0.0,
+                "windBranch": 0.0,
+                "windFlutter": 0.0,
+                "impostor": false,
+                "meshLevels": 3,
+                "seed": 4202,
+                "clusterFrequency": 0.006,
+                "spacing": 9,
+                "probability": 0.5,
+                "clusterCoverage": 0.26,
+                "minScale": 0.7,
+                "maxScale": 1.5,
+                "sink": 0.15,
+                "avoid": "Umbrella thorns:5, Desert dates:5, Stink-bark acacias:4, Sycamore figs:6, Sausage trees:4, Termite mounds:4, Kopjes:6, Large boulders:2.5",
+                "lodThresholds": [
+                  0.12,
+                  0.04,
+                  0.003
+                ],
+                "viewDistance": 600,
+                "shadowDistance": 70,
+                "maxInstances": 5000,
+                "mesh": "models/savanna/rock_boulder.gltf"
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a7a00000000007d",
+          "type": "GameObject",
+          "name": "Rocks",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.08,
+                "alignToNormal": 0.5,
+                "maxSlope": 0.9,
+                "biomes": "*:1, Riverbank:-0.5, River:-2, Track:-2",
+                "biomeThreshold": 0.0,
+                "colliderSurface": "Stone",
+                "windSway": 0.0,
+                "windBranch": 0.0,
+                "windFlutter": 0.0,
+                "impostor": false,
+                "meshLevels": 3,
+                "seed": 4202,
+                "clusterFrequency": 0.006,
+                "spacing": 5,
+                "probability": 0.5,
+                "clusterCoverage": 0.3,
+                "minScale": 0.8,
+                "maxScale": 1.9,
+                "sink": 0.06,
+                "avoid": "Kopjes:5, Large boulders:2, Boulders:1.2",
+                "lodThresholds": [
+                  0.08,
+                  0.03,
+                  0.003
+                ],
+                "viewDistance": 260,
+                "shadowDistance": 25,
+                "maxInstances": 5000,
+                "mesh": "models/savanna/rock_rock.gltf"
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a7a00000000007e",
+          "type": "GameObject",
+          "name": "Small rocks",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.08,
+                "alignToNormal": 0.5,
+                "maxSlope": 0.9,
+                "biomes": "*:1, Riverbank:-0.5, River:-2, Track:-2",
+                "biomeThreshold": 0.0,
+                "colliderSurface": "Stone",
+                "windSway": 0.0,
+                "windBranch": 0.0,
+                "windFlutter": 0.0,
+                "impostor": false,
+                "meshLevels": 3,
+                "seed": 4202,
+                "clusterFrequency": 0.006,
+                "spacing": 2.5,
+                "probability": 0.5,
+                "clusterCoverage": 0.33,
+                "minScale": 0.8,
+                "maxScale": 2.2,
+                "sink": 0.03,
+                "collision": "None",
+                "avoid": "Kopjes:4",
+                "lodThresholds": [
+                  0.06,
+                  0.02,
+                  0.002
+                ],
+                "viewDistance": 120,
+                "castShadows": false,
+                "mesh": "models/savanna/rock_rock_small.gltf"
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a7a00000000007f",
+          "type": "GameObject",
+          "name": "Stones",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.08,
+                "alignToNormal": 0.5,
+                "maxSlope": 0.9,
+                "biomes": "*:1, River:0.5, Track:-0.5",
+                "biomeThreshold": 0.0,
+                "colliderSurface": "Stone",
+                "windSway": 0.0,
+                "windBranch": 0.0,
+                "windFlutter": 0.0,
+                "impostor": false,
+                "meshLevels": 3,
+                "seed": 4202,
+                "clusterFrequency": 0.006,
+                "spacing": 1.6,
+                "probability": 0.5,
+                "clusterCoverage": 0.36,
+                "minScale": 0.8,
+                "maxScale": 2.0,
+                "sink": 0.015,
+                "collision": "None",
+                "lodThresholds": [
+                  0.05,
+                  0.02,
+                  0.002
+                ],
+                "viewDistance": 60,
+                "castShadows": false,
+                "mesh": "models/savanna/rock_stones.gltf"
+              }
+            }
+          ]
         }
       ]
     },

@@ -1,0 +1,283 @@
+{
+ "boulder_large": {
+  "texture": 2048,
+  "variants": [
+   {
+    "variant": "boulder_03",
+    "scan": "namaqualand_boulder_03",
+    "triangles": [
+     2500,
+     850,
+     260
+    ],
+    "collider": 160,
+    "size": [
+     2.41,
+     3.06,
+     1.47
+    ],
+    "scan_triangles": 64826
+   },
+   {
+    "variant": "boulder_04",
+    "scan": "namaqualand_boulder_04",
+    "triangles": [
+     2500,
+     850,
+     260
+    ],
+    "collider": 160,
+    "size": [
+     2.52,
+     2.5,
+     1.9
+    ],
+    "scan_triangles": 59066
+   }
+  ]
+ },
+ "boulder": {
+  "texture": 1024,
+  "variants": [
+   {
+    "variant": "boulder_02",
+    "scan": "namaqualand_boulder_02",
+    "triangles": [
+     1499,
+     499,
+     160
+    ],
+    "collider": 90,
+    "size": [
+     2.52,
+     1.22,
+     0.86
+    ],
+    "scan_triangles": 97964
+   },
+   {
+    "variant": "boulder_05",
+    "scan": "namaqualand_boulder_05",
+    "triangles": [
+     1500,
+     500,
+     160
+    ],
+    "collider": 90,
+    "size": [
+     1.36,
+     0.74,
+     0.53
+    ],
+    "scan_triangles": 89618
+   },
+   {
+    "variant": "boulder_06",
+    "scan": "namaqualand_boulder_06",
+    "triangles": [
+     1500,
+     500,
+     160
+    ],
+    "collider": 90,
+    "size": [
+     0.67,
+     1.2,
+     0.65
+    ],
+    "scan_triangles": 109114
+   }
+  ]
+ },
+ "rock": {
+  "texture": 1024,
+  "variants": [
+   {
+    "variant": "boulders_01_a",
+    "scan": "namaqualand_boulders_01",
+    "triangles": [
+     600,
+     200,
+     60
+    ],
+    "collider": 40,
+    "size": [
+     0.36,
+     0.55,
+     0.25
+    ],
+    "scan_triangles": 16058
+   },
+   {
+    "variant": "boulders_01_b",
+    "scan": "namaqualand_boulders_01",
+    "triangles": [
+     600,
+     200,
+     60
+    ],
+    "collider": 40,
+    "size": [
+     0.34,
+     0.58,
+     0.21
+    ],
+    "scan_triangles": 24792
+   }
+  ]
+ },
+ "rock_small": {
+  "texture": 1024,
+  "variants": [
+   {
+    "variant": "rocks_01_a",
+    "scan": "namaqualand_rocks_01",
+    "triangles": [
+     300,
+     100,
+     32
+    ],
+    "collider": 0,
+    "size": [
+     0.23,
+     0.21,
+     0.15
+    ],
+    "scan_triangles": 13580
+   },
+   {
+    "variant": "rocks_01_b",
+    "scan": "namaqualand_rocks_01",
+    "triangles": [
+     300,
+     100,
+     32
+    ],
+    "collider": 0,
+    "size": [
+     0.22,
+     0.16,
+     0.08
+    ],
+    "scan_triangles": 24792
+   },
+   {
+    "variant": "rocks_01_c",
+    "scan": "namaqualand_rocks_01",
+    "triangles": [
+     300,
+     100,
+     32
+    ],
+    "collider": 0,
+    "size": [
+     0.21,
+     0.17,
+     0.08
+    ],
+    "scan_triangles": 22432
+   },
+   {
+    "variant": "rocks_01_d",
+    "scan": "namaqualand_rocks_01",
+    "triangles": [
+     300,
+     100,
+     32
+    ],
+    "collider": 0,
+    "size": [
+     0.2,
+     0.15,
+     0.12
+    ],
+    "scan_triangles": 24910
+   }
+  ]
+ },
+ "stones": {
+  "texture": 1024,
+  "variants": [
+   {
+    "variant": "stones_01_a",
+    "scan": "namaqualand_stones_01",
+    "triangles": [
+     120,
+     40,
+     16
+    ],
+    "collider": 0,
+    "size": [
+     0.08,
+     0.06,
+     0.04
+    ],
+    "scan_triangles": 24220
+   },
+   {
+    "variant": "stones_01_b",
+    "scan": "namaqualand_stones_01",
+    "triangles": [
+     120,
+     40,
+     16
+    ],
+    "collider": 0,
+    "size": [
+     0.15,
+     0.08,
+     0.08
+    ],
+    "scan_triangles": 9086
+   },
+   {
+    "variant": "stones_01_c",
+    "scan": "namaqualand_stones_01",
+    "triangles": [
+     120,
+     40,
+     16
+    ],
+    "collider": 0,
+    "size": [
+     0.1,
+     0.09,
+     0.06
+    ],
+    "scan_triangles": 19794
+   },
+   {
+    "variant": "stones_01_d",
+    "scan": "namaqualand_stones_01",
+    "triangles": [
+     120,
+     40,
+     16
+    ],
+    "collider": 0,
+    "size": [
+     0.12,
+     0.08,
+     0.04
+    ],
+    "scan_triangles": 5864
+   },
+   {
+    "variant": "stones_01_e",
+    "scan": "namaqualand_stones_01",
+    "triangles": [
+     120,
+     40,
+     16
+    ],
+    "collider": 0,
+    "size": [
+     0.11,
+     0.11,
+     0.07
+    ],
+    "scan_triangles": 11160
+   }
+  ]
+ }
+}

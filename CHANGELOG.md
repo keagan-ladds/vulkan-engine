@@ -273,6 +273,16 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   puts them on a square kilometre with a dry river and a track; the testbed's
   `render.savanna_plants` checks every model's levels, budgets, leaves,
   colliders and wind.
+- **Savanna rocks** (`tools/blender/savanna/rocks.py`,
+  [docs/21-savanna-foliage.md](docs/21-savanna-foliage.md)): five kinds of
+  granite from Poly Haven's Namaqualand scans, 16 variants: large boulders
+  (2,500 triangles), boulders (1,500), rocks (600), small rocks (300) and
+  stones (120), three levels each, normal maps baked from the full scans onto
+  the game meshes, colliders down to the rocks. Six foliage layers in
+  `scenes/savanna_foliage.json` share one patch noise, so they gather into
+  kopjes; `render.savanna_plants` checks them, their tangents included.
+  `treegen.Gltf` writes a `TANGENT` accessor for any mesh buffer that has a
+  `t` list.
 - **Jungle plant tools take a plant set** (`tools/blender/jungle/`): `leaves.SET`
   names every texture, material and folder, so the savanna reuses the leaf
   atlas, plant builder, bake and exporter. Exports are now reproducible (the

@@ -1359,7 +1359,9 @@ TB_TEST(JunglePlants, "render.jungle_plants",
 /// every plant gives variants with three levels of detail, each lighter than the one before and the first
 /// inside its layer's budget; leaves are translucent; trees and termite mounds bring a collider, shrubs
 /// none; the swaying plants carry painted wind weights. Every grass is one tuft of three lighter levels of
-/// a few dozen triangles at most, as a GrassLayer draws it by the hundred thousand.
+/// a few dozen triangles at most, as a GrassLayer draws it by the hundred thousand. Every rock kind gives
+/// variants of three lighter levels inside its budget, still (no wind), a collider for the kinds big enough to
+/// stand against, and tangents in the frame the engine itself would build (the baked normal maps read right).
 class SavannaPlants : public Test {
 public:
     void setup(Context&) override
@@ -1445,11 +1447,53 @@ public:
         }
         ctx.check("every grass is one tuft of three lighter levels, 48 triangles at most", badGrass.empty(),
                   badGrass.empty() ? "heaviest " + std::to_string(most) : "wrong:" + badGrass);
+
+        struct Rock {
+            const char* kind;
+            size_t budget; ///< most triangles at the full-detail level
+            bool collides; ///< has a collider
+        };
+        static constexpr Rock kRocks[] = {{"boulder_large", 2500, true}, {"boulder", 1500, true}, {"rock", 600, true},
+                                          {"rock_small", 300, false},    {"stones", 120, false}};
+        std::string badRocks;
+        size_t rockVariants = 0, frames = 0, agreeing = 0;
+        for (const Rock& rock : kRocks) {
+            const ve::LodModel model = ve::loadLodModel(ve::GameObject::assets(), std::string("models/savanna/rock_") + rock.kind + ".gltf");
+            rockVariants += model.variants.size();
+            if (model.variants.empty()) badRocks += std::string(" ") + rock.kind + "(none)";
+            for (const ve::LodVariant& v : model.variants) {
+                bool ok = v.levels.size() == 3;
+                for (size_t i = 1; ok && i < 3; ++i) ok = v.levels[i].data.indices.size() < v.levels[i - 1].data.indices.size();
+                ok = ok && v.levels[0].data.indices.size() / 3 <= rock.budget && v.collider.indices.empty() != rock.collides;
+                for (size_t i = 0; ok && i < v.levels.size(); ++i)
+                    for (const ve::Vertex& vert : v.levels[i].data.vertices) ok = ok && vert.wind.x == 0 && vert.wind.y == 0;
+                if (!ok) {
+                    badRocks += " " + v.name;
+                    continue;
+                }
+                ve::MeshData rebuilt = v.levels[0].data; // the engine's own tangents from the same UVs
+                rebuilt.computeTangents();
+                for (size_t i = 0; i < rebuilt.vertices.size(); ++i) {
+                    const ve::Vertex& a = v.levels[0].data.vertices[i];
+                    const ve::Vertex& b = rebuilt.vertices[i];
+                    const glm::vec3 ba = glm::cross(a.normal, glm::vec3(a.tangent)) * a.tangent.w;
+                    const glm::vec3 bb = glm::cross(b.normal, glm::vec3(b.tangent)) * b.tangent.w;
+                    ++frames;
+                    agreeing += glm::dot(glm::vec3(a.tangent), glm::vec3(b.tangent)) > 0.5f && glm::dot(ba, bb) > 0.5f;
+                }
+            }
+        }
+        ctx.check("every rock kind has variants of three lighter levels in budget, still, colliding when big", badRocks.empty(),
+                  std::to_string(rockVariants) + " variants" + (badRocks.empty() ? "" : "; wrong:" + badRocks));
+        const float agree = frames ? float(agreeing) / float(frames) : 0.0f;
+        ctx.check("the rocks' tangents point the way the engine's own do (the baked normals read right)", agree > 0.9f,
+                  std::to_string(int(agree * 100.0f)) + " % of " + std::to_string(frames) + " vertices");
         ctx.pass();
     }
 };
 TB_TEST(SavannaPlants, "render.savanna_plants",
-        "The savanna plant and grass models: variants with three lighter levels, budgets, translucent leaves, colliders for trees only, wind");
+        "The savanna plant, grass and rock models: variants with three lighter levels, budgets, translucent leaves, colliders, "
+        "wind, the rocks' tangent frames");
 
 /// Coverage-preserving mips: an alpha-tested image (random 2x2-texel specks,
 /// 30 % opaque, like twigs and needles) keeps 30 % of its texels above the

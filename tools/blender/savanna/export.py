@@ -14,7 +14,14 @@ layer's heights). The grass shader reads only the base colour and its alpha, so 
 occlusion is multiplied into its albedo, ``textures/savanna/savanna_grass_tufts.png``, which a layer names
 as its ``texture``; the atlas's normal and occlusion maps are not shipped.
 
-Run ``atlas.py`` and ``sprays.py`` first: the atlases are read from ``.cache/textures``.
+The rocks of ``rocks.py`` (a kind name, or ``rocks`` for all) become ``models/savanna/rock_<kind>.gltf``:
+each scanned piece a variant, ``<Piece>_LOD0`` / ``_LOD1`` / ``_LOD2`` and ``_COL`` for the kinds that collide,
+standing on the origin, with tangents (the frame the normal map was baked in). Each scan gets one material,
+``materials/savanna/savanna_rock_<scan>.material``, with the scan's colour and occlusion/roughness maps and the
+normal map baked onto the game mesh, at the kind's texture size, in ``textures/savanna``.
+
+Run ``atlas.py`` and ``sprays.py`` first: the atlases are read from ``.cache/textures``; and ``rocks.py`` for
+the rocks.
 """
 import argparse
 import json
@@ -33,6 +40,8 @@ import importlib.util  # noqa: E402
 import flora  # noqa: E402,F401  (the savanna's species, barks and atlases)
 import grasses  # noqa: E402
 import plants  # noqa: E402
+import rocks  # noqa: E402
+import treegen  # noqa: E402
 
 # the jungle's exporter, now writing the savanna set (loaded by path: this file has the same name)
 _spec = importlib.util.spec_from_file_location("jungle_export", os.path.join(HERE, "..", "jungle", "export.py"))
@@ -91,13 +100,97 @@ def export_grass(name, assets):
     return counts
 
 
+def write_rock_maps(kind, scan, assets):
+    """textures/savanna/savanna_rock_<scan>_{albedo,normal,orm}.jpg at the kind's size, and its material."""
+    S = plants.lv.SET
+    short = scan.replace("namaqualand_", "")
+    out = os.path.join(assets, "textures", S)
+    os.makedirs(out, exist_ok=True)
+    size = (rocks.KINDS[kind].texture,) * 2
+    diff, arm = rocks.scan_maps(scan)
+    t = os.path.join(out, f"{S}_rock_{short}")
+    Image.open(diff).convert("RGB").resize(size, Image.LANCZOS).save(t + "_albedo.jpg", quality=88, optimize=True)
+    normal = os.path.join(rocks.OUT, kind, f"{scan}_normal.png")
+    Image.open(normal).convert("RGB").resize(size, Image.LANCZOS).save(t + "_normal.jpg", quality=90, subsampling=0, optimize=True)
+    a = Image.open(arm).convert("RGB").resize(size, Image.LANCZOS)
+    ao, rough, _ = a.split()
+    Image.merge("RGB", (ao, rough, Image.new("L", size, 0))).save(t + "_orm.jpg", quality=86, optimize=True)
+
+
+def write_rock_material(scan, assets):
+    S = plants.lv.SET
+    short = scan.replace("namaqualand_", "")
+    folder = os.path.join(assets, "materials", S)
+    os.makedirs(folder, exist_ok=True)
+    t = f"textures/{S}/{S}_rock_{short}"
+    data = {"version": 1, "mode": "Opaque", "albedo": t + "_albedo.jpg", "normal": t + "_normal.jpg", "metallicRoughness": t + "_orm.jpg",
+            "occlusion": t + "_orm.jpg", "baseColor": [1.0, 1.0, 1.0, 1.0], "roughness": 1.0, "metallic": 0.0, "normalStrength": 1.0,
+            "vertexColorWeight": 1.0}
+    with open(os.path.join(folder, f"{S}_rock_{short}.material"), "w") as f:
+        json.dump(data, f, indent=2)
+        f.write("\n")
+
+
+class RockWriter(jx.Writer):
+    """The jungle's writer with a material per scan."""
+
+    def group_material(self, group):
+        if group not in self.mat_index:
+            S = plants.lv.SET
+            self.materials.append({"name": f"{S}_rock_{group}", "extras": {"material": f"materials/{S}/{S}_rock_{group}.material"}})
+            self.mat_index[group] = len(self.materials) - 1
+        return self.mat_index[group]
+
+
+def _rock_buf(path, collider=False):
+    d = np.load(path)
+    b = treegen.MeshBuf()
+    b.p = [tuple(v) for v in d["p"].tolist()]
+    b.n = [tuple(v) for v in d["n"].tolist()]
+    b.uv = [tuple(v) for v in d["uv"].tolist()]
+    b.c = [(1.0, 1.0, 1.0, 1.0)] * len(b.p)
+    b.i = d["i"].tolist()
+    if not collider:
+        b.t = [tuple(v) for v in d["t"].tolist()]
+        b.w = [(0.0, 0.0, 0.0, 1.0)] * len(b.p)      # authored: no wind
+    return b
+
+
+def export_rocks(kind, assets, textures=True):
+    """Writes models/savanna/rock_<kind>.gltf and its scans' materials and maps. Returns its report rows."""
+    folder = os.path.join(rocks.OUT, kind)
+    with open(os.path.join(folder, "report.json")) as f:
+        rows = json.load(f)
+    g = RockWriter()
+    for r in rows:
+        node = jx.camel(r["variant"])
+        short = r["scan"].replace("namaqualand_", "")
+        for lod in range(3):
+            parts = {short: _rock_buf(os.path.join(folder, f"{r['variant']}_lod{lod}.npz"))}
+            g.node(f"{node}_LOD{lod}", g.mesh(f"{node}_LOD{lod}", parts, {short: g.group_material(short)}), (0.0, 0.0, 0.0))
+        if r["collider"]:
+            col = {"col": _rock_buf(os.path.join(folder, f"{r['variant']}_col.npz"), collider=True)}
+            g.node(f"{node}_COL", g.mesh(f"{node}_COL", col, None), (0.0, 0.0, 0.0))
+    out = os.path.join(assets, "models", plants.lv.SET)
+    os.makedirs(out, exist_ok=True)
+    g.write(os.path.join(out, f"rock_{kind}.gltf"))
+    for scan in rocks.KINDS[kind].scans:
+        write_rock_material(scan, assets)
+        if textures:
+            write_rock_maps(kind, scan, assets)
+    return rows
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("names", nargs="*", help="species and grasses to export (default: all)")
     ap.add_argument("--assets", default=jx.ASSETS, help="the game's assets folder")
     ap.add_argument("--no-textures", action="store_true", help="models and materials only")
     args = ap.parse_args(argv)
-    names = args.names or list(plants.SPECIES) + list(grasses.GRASSES)
+    names = args.names or list(plants.SPECIES) + list(grasses.GRASSES) + ["rocks"]
+    if "rocks" in names:
+        names = [n for n in names if n != "rocks"] + list(rocks.KINDS)
+    rock_names = [n for n in names if n in rocks.KINDS]
     plant_names = [n for n in names if n in plants.SPECIES]
     grass_names = [n for n in names if n in grasses.GRASSES]
     if plant_names:
@@ -118,6 +211,19 @@ def main(argv=None):
             write_grass_texture(args.assets)
         with open(report_path, "w") as f:
             json.dump(report, f, indent=1)
+            f.write("\n")
+    if rock_names:
+        report_path = os.path.join(args.assets, "models", plants.lv.SET, "savanna_rocks.json")
+        report = {}
+        if os.path.exists(report_path):
+            with open(report_path) as f:
+                report = json.load(f)
+        for kind in rock_names:
+            rows = export_rocks(kind, args.assets, not args.no_textures)
+            report[kind] = {"texture": rocks.KINDS[kind].texture, "variants": rows}
+            print(f"rocks {kind:13s} {len(rows)} variants, " + ", ".join(f"{r['variant']} {r['triangles'][0]}" for r in rows), flush=True)
+        with open(report_path, "w") as f:
+            json.dump({k: report[k] for k in rocks.KINDS if k in report}, f, indent=1)
             f.write("\n")
     return 0
 

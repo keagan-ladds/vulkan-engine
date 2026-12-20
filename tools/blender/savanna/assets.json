@@ -255,6 +255,120 @@
         ],
         "download_mb": 5.0
       }
+    },
+    "rocks": {
+      "boulder_a": {
+        "id": "namaqualand_boulder_03",
+        "why": "Rounded granite boulder, man-high: the common loose boulder of a kopje's foot.",
+        "name": "Namaqualand Boulder 03",
+        "gltf": "models/namaqualand_boulder_03/namaqualand_boulder_03_2k.gltf",
+        "files": [
+          "models/namaqualand_boulder_03/namaqualand_boulder_03_2k.gltf",
+          "models/namaqualand_boulder_03/namaqualand_boulder_03.bin",
+          "models/namaqualand_boulder_03/textures/namaqualand_boulder_03_arm_2k.jpg",
+          "models/namaqualand_boulder_03/textures/namaqualand_boulder_03_diff_2k.jpg",
+          "models/namaqualand_boulder_03/textures/namaqualand_boulder_03_nor_gl_2k.jpg"
+        ],
+        "download_mb": 10.2
+      },
+      "boulder_b": {
+        "id": "namaqualand_boulder_04",
+        "why": "Second boulder of that size, a different outline.",
+        "name": "Namaqualand Boulder 04",
+        "gltf": "models/namaqualand_boulder_04/namaqualand_boulder_04_2k.gltf",
+        "files": [
+          "models/namaqualand_boulder_04/namaqualand_boulder_04_2k.gltf",
+          "models/namaqualand_boulder_04/namaqualand_boulder_04.bin",
+          "models/namaqualand_boulder_04/textures/namaqualand_boulder_04_arm_2k.jpg",
+          "models/namaqualand_boulder_04/textures/namaqualand_boulder_04_diff_2k.jpg",
+          "models/namaqualand_boulder_04/textures/namaqualand_boulder_04_nor_gl_2k.jpg"
+        ],
+        "download_mb": 10.1
+      },
+      "boulder_c": {
+        "id": "namaqualand_boulder_05",
+        "why": "Third, split and blocky.",
+        "name": "Namaqualand Boulder 05",
+        "gltf": "models/namaqualand_boulder_05/namaqualand_boulder_05_2k.gltf",
+        "files": [
+          "models/namaqualand_boulder_05/namaqualand_boulder_05_2k.gltf",
+          "models/namaqualand_boulder_05/namaqualand_boulder_05.bin",
+          "models/namaqualand_boulder_05/textures/namaqualand_boulder_05_arm_2k.jpg",
+          "models/namaqualand_boulder_05/textures/namaqualand_boulder_05_diff_2k.jpg",
+          "models/namaqualand_boulder_05/textures/namaqualand_boulder_05_nor_gl_2k.jpg"
+        ],
+        "download_mb": 11.9
+      },
+      "boulder_large_a": {
+        "id": "namaqualand_boulder_02",
+        "why": "A big boulder group: the core of a small kopje.",
+        "name": "Namaqualand Boulder 02",
+        "gltf": "models/namaqualand_boulder_02/namaqualand_boulder_02_2k.gltf",
+        "files": [
+          "models/namaqualand_boulder_02/namaqualand_boulder_02_2k.gltf",
+          "models/namaqualand_boulder_02/namaqualand_boulder_02.bin",
+          "models/namaqualand_boulder_02/textures/namaqualand_boulder_02_arm_2k.jpg",
+          "models/namaqualand_boulder_02/textures/namaqualand_boulder_02_diff_2k.jpg",
+          "models/namaqualand_boulder_02/textures/namaqualand_boulder_02_nor_gl_2k.jpg"
+        ],
+        "download_mb": 13.0
+      },
+      "boulder_large_b": {
+        "id": "namaqualand_boulder_06",
+        "why": "Second big boulder.",
+        "name": "Namaqualand Boulder 06",
+        "gltf": "models/namaqualand_boulder_06/namaqualand_boulder_06_2k.gltf",
+        "files": [
+          "models/namaqualand_boulder_06/namaqualand_boulder_06_2k.gltf",
+          "models/namaqualand_boulder_06/namaqualand_boulder_06.bin",
+          "models/namaqualand_boulder_06/textures/namaqualand_boulder_06_arm_2k.jpg",
+          "models/namaqualand_boulder_06/textures/namaqualand_boulder_06_diff_2k.jpg",
+          "models/namaqualand_boulder_06/textures/namaqualand_boulder_06_nor_gl_2k.jpg"
+        ],
+        "download_mb": 13.2
+      },
+      "boulder_pile": {
+        "id": "namaqualand_boulders_01",
+        "why": "A heap of boulders as one piece.",
+        "name": "Namaqualand Boulders 01",
+        "gltf": "models/namaqualand_boulders_01/namaqualand_boulders_01_2k.gltf",
+        "files": [
+          "models/namaqualand_boulders_01/namaqualand_boulders_01_2k.gltf",
+          "models/namaqualand_boulders_01/namaqualand_boulders_01.bin",
+          "models/namaqualand_boulders_01/textures/namaqualand_boulders_01_arm_2k.jpg",
+          "models/namaqualand_boulders_01/textures/namaqualand_boulders_01_diff_2k.jpg",
+          "models/namaqualand_boulders_01/textures/namaqualand_boulders_01_nor_gl_2k.jpg"
+        ],
+        "download_mb": 10.5
+      },
+      "rocks_small": {
+        "id": "namaqualand_rocks_01",
+        "why": "Knee-high rocks and quartz pieces: scatter in the grass.",
+        "name": "Namaqualand Rocks 01",
+        "gltf": "models/namaqualand_rocks_01/namaqualand_rocks_01_2k.gltf",
+        "files": [
+          "models/namaqualand_rocks_01/namaqualand_rocks_01_2k.gltf",
+          "models/namaqualand_rocks_01/namaqualand_rocks_01.bin",
+          "models/namaqualand_rocks_01/textures/namaqualand_rocks_01_arm_2k.jpg",
+          "models/namaqualand_rocks_01/textures/namaqualand_rocks_01_diff_2k.jpg",
+          "models/namaqualand_rocks_01/textures/namaqualand_rocks_01_nor_gl_2k.jpg"
+        ],
+        "download_mb": 12.1
+      },
+      "stones": {
+        "id": "namaqualand_stones_01",
+        "why": "Ground stones and quartz: the smallest scatter.",
+        "name": "Namaqualand Stones 01",
+        "gltf": "models/namaqualand_stones_01/namaqualand_stones_01_2k.gltf",
+        "files": [
+          "models/namaqualand_stones_01/namaqualand_stones_01_2k.gltf",
+          "models/namaqualand_stones_01/namaqualand_stones_01.bin",
+          "models/namaqualand_stones_01/textures/namaqualand_stones_01_arm_2k.jpg",
+          "models/namaqualand_stones_01/textures/namaqualand_stones_01_diff_2k.jpg",
+          "models/namaqualand_stones_01/textures/namaqualand_stones_01_nor_gl_2k.jpg"
+        ],
+        "download_mb": 10.7
+      }
     }
   }
 }

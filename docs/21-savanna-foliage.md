@@ -266,13 +266,62 @@ The fig and sausage tree are over the proposed 6,000 at level 0 (7,800 and
 7,900): big round crowns need more cards than a flat one. Trees have two
 variants, not three, for the impostor memory reason above.
 
+![The rocks, each kind by a 2 m pole](screenshots/savanna/savanna_rocks.jpg)
+
+**Rocks.** Granite, from Poly Haven's scans of Namaqualand (South Africa): the
+rounded, exfoliating boulders of a kopje, the rock island that breaks the plain.
+`rocks.py` collapses each scan (40,000 to 110,000 triangles) to a game budget
+and bakes a normal map from the full scan onto level 0, in the scan's own UV
+layout, so the scan's colour and occlusion/roughness maps are used as they are
+and the detail lost to the budget comes back as shading. The models carry their
+tangents, in the frame the normal map was baked in. A scan of several pieces
+gives a variant per piece. The scans are welded first: glTF splits a vertex
+wherever its UVs do, and collapsing a mesh split like that tears it open along
+the seams.
+
+| Kind | Variants | Triangles, level 0 / 1 / 2 | Collider | Size at scale 1 | Textures |
+|---|---|---|---|---|---|
+| Large boulder | 2 | 2,500 / 850 / 260 | 160 | 2.5 x 3 m, 1.5 to 1.9 m high | 2048 |
+| Boulder | 3 | 1,500 / 500 / 160 | 90 | 0.7 to 2.5 m, 0.5 to 0.9 m high | 1024 |
+| Rock | 2 | 600 / 200 / 60 | 40 | 0.55 m | 1024 |
+| Small rock | 4 | 300 / 100 / 32 | none | 0.2 m | 1024 |
+| Stones | 5 | 120 / 40 / 16 | none | 0.1 m | 1024 |
+
+The last picture of the sheet is one large boulder at its three levels. There
+is no outcrop: Poly Haven's two Namaqualand cliffs are faces scanned from the
+front only, open behind, which a rock standing free on a plain cannot be. The
+heart of a kopje is the large boulders scaled up two to three times instead.
+
+They take 12 MB of textures (a material per scan: colour, baked normal,
+occlusion/roughness) and 1.2 MB of models. In the scene they are six foliage
+layers after the plants (so the plants keep their placement), still, colliding
+as `Stone` down to the half-metre rocks, tilted half-way to the slope and sunk a
+little. All six share one patch noise (the same `seed` and `clusterFrequency`)
+and each takes a wider share of it (`clusterCoverage` 0.18 to 0.36): large
+boulders at two to three times their size piled at the heart of a patch
+(`Kopjes`), large boulders and boulders round them, rocks and stones spilling
+out into the grass. That makes a kopje every few hundred metres rather than
+rocks sprinkled evenly. None has an impostor: level 2 of the large boulder is
+260 triangles, and the small kinds are gone by 60 to 260 m. The stones and
+small rocks cast no shadows (contact shadows ground them) and the rocks only
+within 25 m.
+
+The rocks cost little: from the track view below, in the same session on the
+software renderer, a frame took 26.5 s with them and 26.1 s without (opaque 3.2
+against 3.0 s, sun shadows 11.7 s either way: this session's renderer ran
+several times slower than the run the cost note below was measured in), with
+14,700 instances drawn against 3,700. Standing inside a kopje, 22.8 s.
+
+![Standing in a kopje, in the sandbox](screenshots/savanna/savanna_game_kopje.jpg)
+
 **In the sandbox.** `scenes/savanna_foliage.json` (written by
 `game_scene.py`): a square kilometre of red-oat sward with patches of lawn,
 tussock, spear and wire grass; umbrella thorns, desert dates and stink-barks
 over it, groves of small thorn trees, whistling thorn, corkwoods, dead trees,
 candelabras and termite mounds with thickets; a dry river whose banks carry
 fever trees, figs, sausage trees, guarri, dropseed and thatching grass; and a
-track. Trees can be felled (stumps); shrubs have no collision.
+track; kopjes of granite boulders, with rocks and stones about them. Trees can be felled
+(stumps); shrubs have no collision.
 
 ```bash
 cd build/bin
@@ -300,7 +349,9 @@ and their stumps (the small trees have none). Neither has been measured on a GPU
 
 The testbed's `render.savanna_plants` checks every model: variants, three
 lighter levels, the budgets, translucent leaves, colliders on trees and
-mounds only, painted wind weights, and the grass tufts.
+mounds only, painted wind weights, the grass tufts, and the rocks: their levels
+and budgets, colliders, no wind, and tangents that agree with the frame the
+engine would build from the same UVs.
 
 ### Not done yet
 
@@ -312,7 +363,9 @@ mounds only, painted wind weights, and the grass tufts.
 - Frame time on a real GPU, cooked impostors, and the two impostor engine
   changes (none for stumps, a size per layer), which would allow three tree
   variants.
-- The rock fig and a kopje of rock to put it, the euphorbia, aloe and sisal on.
+- The rock fig, and the kopjes' own plants: the euphorbia, aloe and sisal
+  layers do not know where the rock patches are. A bare granite dome or
+  outcrop (no scan of one is closed behind; it would have to be modelled).
 - Reference photographs were not gathered (see below): shapes and colours are
   from descriptions.
 

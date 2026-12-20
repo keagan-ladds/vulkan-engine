@@ -916,6 +916,8 @@ class Gltf:
             prim = {"attributes": {"POSITION": self._acc(buf.p, 3, True), "NORMAL": self._acc(buf.n, 3), "TEXCOORD_0": self._acc(buf.uv, 2),
                                    "COLOR_0": self._acc(buf.c, 4)},
                     "indices": self._indices(buf.i)}
+            if getattr(buf, "t", None):     # tangents with the bitangent sign in w (for a baked normal map's frame)
+                prim["attributes"]["TANGENT"] = self._acc(buf.t, 4)
             if getattr(buf, "w", None):     # wind weights: branch, flutter, phase, 1 (ve::Vertex::wind)
                 prim["attributes"]["_WIND"] = self._weights(buf.w)
             if materials is not None:

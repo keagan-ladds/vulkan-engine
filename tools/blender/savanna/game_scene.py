@@ -7,8 +7,9 @@ A square kilometre of East African thorn savanna made of what ``export.py`` writ
 patches of grazed lawn, tussock and spear grass; umbrella thorns, desert dates and stink-bark acacias
 scattered over it with groves of small thorn trees, whistling thorn on the clay, corkwoods, dead trees,
 candelabra euphorbias and termite mounds carrying their thickets; a dry river whose banks carry fever trees,
-figs, sausage trees, guarri and tall thatching grass; and a dirt track. The numbers of the layers are in
-``TREES``, ``LOW`` and ``GRASS``; edit them here (or in the editor, then copy them back) and run this again.
+figs, sausage trees, guarri and tall thatching grass; kopjes of granite blocks with boulders scattered about them and
+stones in the grass (``rocks.py``); and a dirt track. The numbers of the layers are in ``TREES``, ``LOWS``,
+``ROCKS`` and ``GRASS``; edit them here (or in the editor, then copy them back) and run this again.
 
 Load it with ``SAVANNA_SCENE=scenes/savanna_foliage.json`` (docs/21-savanna-foliage.md).
 """
@@ -99,6 +100,37 @@ LOWS = [
                                        "clusterCoverage": 0.2, "avoid": "Termite mounds:2", "viewDistance": 120, "shadowDistance": 30,
                                        "windSway": 0.0, "windBranch": 0.005, "windFlutter": 0.002}),
 ]
+#: the rocks of rocks.py: still, colliding as stone (the stones and small rocks do not), no impostors. They
+#: come last, so they keep off the plants and the plants' placement seeds stay as they were. All share one
+#: patch noise (the same seed and clusterFrequency), each kind a wider share of it: the large boulders scaled up
+#: two or three times and piled at the heart of a patch, boulders round them, rocks and stones spilling out into the
+#: grass. A kopje, every few hundred metres. Shadows are for what is big enough to show them: the stones and small
+#: rocks cast none (contact shadows ground them), the rocks only close by.
+STONE = {"tint": 0.08, "alignToNormal": 0.5, "maxSlope": 0.9, "biomes": "*:1, Riverbank:-0.5, River:-2, Track:-2", "biomeThreshold": 0.0,
+         "colliderSurface": "Stone", "windSway": 0.0, "windBranch": 0.0, "windFlutter": 0.0, "impostor": False, "meshLevels": 3,
+         "seed": 4202, "clusterFrequency": 0.006}
+TREES_AVOID = "Umbrella thorns:5, Desert dates:5, Stink-bark acacias:4, Sycamore figs:6, Sausage trees:4, Termite mounds:4"
+#: share of the ground each kind's patches cover, as clusterCoverage (of this noise: 0.18 ~ 3 %, 0.25 ~ 10 %, 0.34 ~ 28 %)
+ROCKS = [
+    ("Kopjes", "rock_boulder_large", STONE, {"spacing": 10, "probability": 0.7, "clusterCoverage": 0.18, "minScale": 2.0, "maxScale": 3.2,
+                                             "sink": 0.35, "alignToNormal": 0.2, "avoid": TREES_AVOID, "lodThresholds": [0.2, 0.07, 0.003],
+                                             "viewDistance": 1200, "shadowDistance": 300, "maxInstances": 600}),
+    ("Large boulders", "rock_boulder_large", STONE, {"spacing": 18, "probability": 0.55, "clusterCoverage": 0.22, "minScale": 0.7, "maxScale": 1.4,
+                                                     "sink": 0.3, "avoid": TREES_AVOID + ", Kopjes:7", "lodThresholds": [0.15, 0.05, 0.003],
+                                                     "viewDistance": 900, "shadowDistance": 120, "maxInstances": 1500}),
+    ("Boulders", "rock_boulder", STONE, {"spacing": 9, "probability": 0.5, "clusterCoverage": 0.26, "minScale": 0.7, "maxScale": 1.5, "sink": 0.15,
+                                         "avoid": TREES_AVOID + ", Kopjes:6, Large boulders:2.5", "lodThresholds": [0.12, 0.04, 0.003],
+                                         "viewDistance": 600, "shadowDistance": 70, "maxInstances": 5000}),
+    ("Rocks", "rock_rock", STONE, {"spacing": 5, "probability": 0.5, "clusterCoverage": 0.3, "minScale": 0.8, "maxScale": 1.9, "sink": 0.06,
+                                   "avoid": "Kopjes:5, Large boulders:2, Boulders:1.2", "lodThresholds": [0.08, 0.03, 0.003],
+                                   "viewDistance": 260, "shadowDistance": 25, "maxInstances": 5000}),
+    ("Small rocks", "rock_rock_small", STONE, {"spacing": 2.5, "probability": 0.5, "clusterCoverage": 0.33, "minScale": 0.8, "maxScale": 2.2,
+                                               "sink": 0.03, "collision": "None", "avoid": "Kopjes:4", "lodThresholds": [0.06, 0.02, 0.002],
+                                               "viewDistance": 120, "castShadows": False}),
+    ("Stones", "rock_stones", STONE, {"spacing": 1.6, "probability": 0.5, "clusterCoverage": 0.36, "minScale": 0.8, "maxScale": 2.0, "sink": 0.015,
+                                      "collision": "None", "biomes": "*:1, River:0.5, Track:-0.5", "lodThresholds": [0.05, 0.02, 0.002],
+                                      "viewDistance": 60, "castShadows": False}),
+]
 #: grass layer -> (grass of grasses.py, its own fields). Each is one GrassLayer; patches of noise share the ground out.
 GRASS = [
     ("Red oat grass", "red_oat", {"biomes": "*:1, Riverbank:-0.6, River:-2, Track:-2", "patchFrequency": 0.02, "patchContrast": 2.0, "patchOffset": 0.3,
@@ -161,12 +193,12 @@ def scene(assets, start=(-60.0, 40.0, 60.0)):
         "borderStart": SIZE * 0.4, "borderEnd": SIZE * 0.495, "borderHeight": 50.0, "borderNoise": 40.0, "borderRockStart": SIZE * 0.42,
         "borderRockEnd": SIZE * 0.49, "detailTexture": "textures/ground_detail.png", "rockMaterial": ROCK})
     layers = []
-    for k, (name, model, base, own) in enumerate(TREES + LOWS):
+    for k, (name, model, base, own) in enumerate(TREES + LOWS + ROCKS):
         fields = dict(base)
         fields.update(own)
-        fields.update(mesh=f"models/savanna/{model}.gltf", seed=3100 + k)
+        fields.update(mesh=f"models/savanna/{model}.gltf", seed=own.get("seed", base.get("seed", 3100 + k)))
         stump = os.path.join(assets, "models", "savanna", f"{model}_stump.gltf")
-        if fields.get("promoteDistance") and base is not LOW and any(v["trunk_radius"] for v in plants[model]) and os.path.exists(stump):
+        if fields.get("promoteDistance") and (base is BIG or base is SMALL) and any(v["trunk_radius"] for v in plants[model]) and os.path.exists(stump):
             fields["states"] = f"Stump = models/savanna/{model}_stump.gltf"
         else:
             fields.pop("promoteDistance", None)
@@ -209,7 +241,7 @@ def main(argv=None):
     with open(path, "w") as f:
         json.dump(scene(args.assets, tuple(float(v) for v in args.start.split(","))), f, indent=2)
         f.write("\n")
-    print(f"{len(TREES) + len(LOWS)} foliage layers, {len(GRASS)} grass layers -> {path}")
+    print(f"{len(TREES) + len(LOWS) + len(ROCKS)} foliage layers, {len(GRASS)} grass layers -> {path}")
     return 0
 
 

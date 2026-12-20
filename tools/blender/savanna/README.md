@@ -1,6 +1,6 @@
 # Savanna foliage (Blender)
 
-Trees, shrubs, low plants and grasses of the East African thorn savanna as game
+Trees, shrubs, low plants, grasses and rocks of the East African thorn savanna as game
 meshes, built and rendered in Blender (`bpy` as a Python module, Cycles on CPU).
 The species, the method and the budgets are in
 [docs/21-savanna-foliage.md](../../../docs/21-savanna-foliage.md).
@@ -21,6 +21,7 @@ python3 atlas.py --sheet         # drawn and scanned sprites -> the three atlase
 python3 sprays.py                # twig sprays and grass tufts baked to cards, then the atlases again (about 5 minutes)
 python3 shots.py --sheet savanna_plants              # one picture per plant, and a sheet
 python3 shots.py lawn red_oat thatch --sheet grass   # a patch of each grass, as the game scatters it
+python3 rocks.py --render --sheet rocks_sheet        # granite scans -> game rocks with baked normals (a minute; the renders two more)
 python3 export.py                # game models, textures and materials -> sandbox/assets (no Blender needed)
 python3 game_scene.py            # sandbox/assets/scenes/savanna_foliage.json
 ```
@@ -37,9 +38,10 @@ Everything made lands in `.cache/` (git-ignored).
 | `sprays.py` | Models a leafy twig or a whole grass tuft and bakes it to one card of the atlases (30 of them). |
 | `flora.py` | The plants: one function per species, a seed per variant. Thorn trees lay their spray cards level in layers, broad-leaved trees hang them out; shrubs are stems with cards along them; the euphorbia is ribbed tubes, the termite mound a lumpy cone. |
 | `grasses.py` | The seven grasses as `GrassLayer` tufts: five cards at level 0 (three leaning out, two upright), three, then two. |
+| `rocks.py` | The rocks: Poly Haven's Namaqualand granite scans (40,000 to 110,000 triangles a scan) collapsed to five kinds' budgets, a normal map baked from the full scan onto level 0 in the scan's own UVs, colliders for the kinds big enough to stand against. A scan of several pieces gives a variant per piece. |
 | `shots.py` | Look-dev pictures: each plant alone by a 2 m pole, each grass as a scattered patch. |
-| `export.py` | The plants through the jungle's exporter; the grasses as `models/savanna/grass_<name>.gltf`; the grass atlas with its baked occlusion multiplied in (`savanna_grass_tufts.png`, the grass shader has no occlusion map). |
-| `game_scene.py` | Writes `scenes/savanna_foliage.json`: terrain, dry river with its banks, a track, 22 foliage layers and 7 grass layers. |
+| `export.py` | The plants through the jungle's exporter; the grasses as `models/savanna/grass_<name>.gltf`; the grass atlas with its baked occlusion multiplied in (`savanna_grass_tufts.png`, the grass shader has no occlusion map); the rocks as `models/savanna/rock_<kind>.gltf` with tangents (the baked normal map's frame), and a material per scan: its colour, occlusion/roughness and baked normal maps. |
+| `game_scene.py` | Writes `scenes/savanna_foliage.json`: terrain, dry river with its banks, a track, 28 foliage layers (6 of them rocks) and 7 grass layers. |
 
 ## Budgets
 
@@ -52,7 +54,8 @@ Triangles at the three levels of detail (`export.py` prints them):
 | Shrubs | 400 to 1,500 | 250 to 1,000 | 70 to 330 |
 | Low plants | 120 to 500 | 60 to 300 | 15 to 50 |
 | Grass tufts | 32 to 40 | 6 to 8 | 4 |
+| Rocks | 120 to 2,500 | 40 to 850 | 16 to 260 |
 
 The testbed's `render.savanna_plants` holds them to 8,000 / 2,500 / 1,600 /
-600 / 48 at level 0. Twigs thinner than a few centimetres are left to the
+600 / 48 at level 0, and each rock kind to its own (`rocks.KINDS`). Twigs thinner than a few centimetres are left to the
 spray cards (`_tree`'s `min_radius` grows with the trunk and the level).
