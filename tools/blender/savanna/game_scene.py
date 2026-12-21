@@ -174,13 +174,19 @@ def obj(n, kind, name, fields=None, components=None, children=None, position=(0,
     return o
 
 
+#: where a tuft changes level (m): cards to 10 m, three plain cards to 26 m, then the far blades (no cut-out),
+#: the broadest past 60 m
+GRASS_LODS = [10.0, 26.0, 60.0]
+
+
 def grass_layer(n, name, grass, own):
-    """One GrassLayer of the tuft of ``grass``."""
+    """One GrassLayer of the tuft of ``grass``. No ``texture``: each level of the model brings its own material
+    (the cards their cut-out atlas, the far blades none)."""
     g = grasses.GRASSES[grass]
     fields = {"biomeThreshold": 0.0, "maxSlope": 0.45, "colorFrequency": 0.05, "heightFrequency": 0.09, "heightVariation": 0.25,
               "colorA": [1.0, 0.9, 0.78], "colorB": [0.93, 0.8, 0.68], "maxTilt": 0.12, "seed": n, "fragmentShader": "", "castShadows": True,
-              "shadowDistance": 40.0, "spacing": g.spacing, "minHeight": g.height[0], "maxHeight": g.height[1], "lodDistances": [10.0, 28.0, 10000.0],
-              "lodBlend": 4.0, "texture": "textures/savanna/savanna_grass_tufts.png", "alphaCutoff": 0.5, "sway": 0.7, "selfShade": 1.2,
+              "shadowDistance": 40.0, "spacing": g.spacing, "minHeight": g.height[0], "maxHeight": g.height[1], "lodDistances": GRASS_LODS,
+              "lodBlend": 5.0, "texture": "", "alphaCutoff": 0.5, "sway": 0.7, "selfShade": 1.2,
               "mesh": f"models/savanna/grass_{grass}.gltf"}
     fields.update(own)
     return obj(n, "GrassLayer", name, fields)

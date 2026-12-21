@@ -2290,11 +2290,11 @@
         "maxHeight": 1.0,
         "lodDistances": [
           10.0,
-          28.0,
-          10000.0
+          26.0,
+          60.0
         ],
-        "lodBlend": 4.0,
-        "texture": "textures/savanna/savanna_grass_tufts.png",
+        "lodBlend": 5.0,
+        "texture": "",
         "alphaCutoff": 0.5,
         "sway": 0.7,
         "selfShade": 1.2,
@@ -2355,11 +2355,11 @@
         "maxHeight": 0.42,
         "lodDistances": [
           10.0,
-          28.0,
-          10000.0
+          26.0,
+          60.0
         ],
-        "lodBlend": 4.0,
-        "texture": "textures/savanna/savanna_grass_tufts.png",
+        "lodBlend": 5.0,
+        "texture": "",
         "alphaCutoff": 0.5,
         "sway": 0.7,
         "selfShade": 1.2,
@@ -2420,11 +2420,11 @@
         "maxHeight": 0.14,
         "lodDistances": [
           10.0,
-          28.0,
-          10000.0
+          26.0,
+          60.0
         ],
-        "lodBlend": 4.0,
-        "texture": "textures/savanna/savanna_grass_tufts.png",
+        "lodBlend": 5.0,
+        "texture": "",
         "alphaCutoff": 0.5,
         "sway": 0.7,
         "selfShade": 1.2,
@@ -2485,11 +2485,11 @@
         "maxHeight": 0.75,
         "lodDistances": [
           10.0,
-          28.0,
-          10000.0
+          26.0,
+          60.0
         ],
-        "lodBlend": 4.0,
-        "texture": "textures/savanna/savanna_grass_tufts.png",
+        "lodBlend": 5.0,
+        "texture": "",
         "alphaCutoff": 0.5,
         "sway": 0.7,
         "selfShade": 1.2,
@@ -2550,11 +2550,11 @@
         "maxHeight": 0.55,
         "lodDistances": [
           10.0,
-          28.0,
-          10000.0
+          26.0,
+          60.0
         ],
-        "lodBlend": 4.0,
-        "texture": "textures/savanna/savanna_grass_tufts.png",
+        "lodBlend": 5.0,
+        "texture": "",
         "alphaCutoff": 0.5,
         "sway": 0.7,
         "selfShade": 1.2,
@@ -2615,11 +2615,11 @@
         "maxHeight": 1.05,
         "lodDistances": [
           10.0,
-          28.0,
-          10000.0
+          26.0,
+          60.0
         ],
-        "lodBlend": 4.0,
-        "texture": "textures/savanna/savanna_grass_tufts.png",
+        "lodBlend": 5.0,
+        "texture": "",
         "alphaCutoff": 0.5,
         "sway": 0.7,
         "selfShade": 1.2,
@@ -2680,11 +2680,11 @@
         "maxHeight": 2.4,
         "lodDistances": [
           10.0,
-          28.0,
-          10000.0
+          26.0,
+          60.0
         ],
-        "lodBlend": 4.0,
-        "texture": "textures/savanna/savanna_grass_tufts.png",
+        "lodBlend": 5.0,
+        "texture": "",
         "alphaCutoff": 0.5,
         "sway": 0.7,
         "selfShade": 1.2,

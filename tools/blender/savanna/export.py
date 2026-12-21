@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The savanna plants and grasses as game models for the sandbox (no Blender needed: numpy and Pillow).
 
-    python3 export.py [names ...] [--assets DIR] [--no-textures]
+    python3 export.py [names ...] [--assets DIR] [--no-textures] [--keep-cards]
 
 The plants of ``flora.py`` go out through the jungle's exporter (``../jungle/export.py``, which says what a
 model holds): ``models/savanna/<name>.gltf`` with its variants and three levels of detail each, a stump
@@ -53,8 +53,6 @@ jx.LEAF_THROUGH.update({"thorn": (0.45, (0.95, 1.0, 0.55)), "broad": (0.4, (0.95
 jx.NO_STUMP |= {"termite_mound"}
 
 GRASS_TEXTURE = "savanna_grass_tufts.png"
-#: brightens the grass atlas for the grass shader, which has no light through the blades to lift it
-GRASS_GAIN = 1.4
 
 
 def write_grass_texture(assets):
@@ -64,7 +62,7 @@ def write_grass_texture(assets):
     ao = np.asarray(Image.open(src + "orm.png").convert("RGB"), dtype=np.float32)[..., :1] / 255.0
     # the deep parts of a tuft darker, but the cards are lit by the sky as a whole: only a share of the occlusion;
     # and the scans' colour lifted to the straw of the homestead's tufts (sRGB mean about 150 / 125 / 85 where opaque)
-    albedo[..., :3] *= (0.7 + 0.3 * ao) * GRASS_GAIN
+    albedo[..., :3] *= grasses.shade_of(ao)
     out = os.path.join(assets, "textures", plants.lv.SET)
     os.makedirs(out, exist_ok=True)
     Image.fromarray(np.clip(albedo + 0.5, 0, 255).astype(np.uint8), "RGBA").save(os.path.join(out, GRASS_TEXTURE), optimize=True)
@@ -73,28 +71,91 @@ def write_grass_texture(assets):
 
 
 def write_grass_material(assets):
-    """materials/savanna/savanna_leaf_grass.material: the tufts' cut-out texture alone (all the grass shader reads)."""
+    """The grass materials: ``savanna_leaf_grass.material``, the cards' cut-out texture alone (all the grass shader
+    reads), and ``savanna_grass_far.material`` for the far blades, which have no texture: their colour is in their
+    vertices, and nothing of them is cut out."""
     S = plants.lv.SET
     folder = os.path.join(assets, "materials", S)
     os.makedirs(folder, exist_ok=True)
-    data = {"version": 1, "mode": "Cutout", "albedo": f"textures/{S}/{GRASS_TEXTURE}", "alphaCutoff": 0.5, "baseColor": [1.0, 1.0, 1.0, 1.0],
-            "roughness": 1.0, "metallic": 0.0, "vertexColorWeight": 1.0}
-    with open(os.path.join(folder, f"{S}_leaf_grass.material"), "w") as f:
-        json.dump(data, f, indent=2)
-        f.write("\n")
+    cards = {"version": 1, "mode": "Cutout", "albedo": f"textures/{S}/{GRASS_TEXTURE}", "alphaCutoff": 0.5, "baseColor": [1.0, 1.0, 1.0, 1.0],
+             "roughness": 1.0, "metallic": 0.0, "vertexColorWeight": 1.0}
+    far = {"version": 1, "mode": "Opaque", "baseColor": [1.0, 1.0, 1.0, 1.0], "roughness": 1.0, "metallic": 0.0, "vertexColorWeight": 1.0}
+    for name, data in ((f"{S}_leaf_grass", cards), (f"{S}_{grasses.FAR}", far)):
+        with open(os.path.join(folder, f"{name}.material"), "w") as f:
+            json.dump(data, f, indent=2)
+            f.write("\n")
 
 
-def export_grass(name, assets):
-    """Writes models/savanna/grass_<name>.gltf. Returns the triangles of its three levels."""
+def _kept_cards(path):
+    """Levels 0 and 1 of the grass model at ``path`` as it stands: [{group: MeshBuf}] and, from the game's grass
+    texture, the (foot, tip) colours of each card of level 1 (linear RGB) with half that card's width (m)."""
+    with open(path) as f:
+        doc = json.load(f)
+    with open(os.path.join(os.path.dirname(path), doc["buffers"][0]["uri"]), "rb") as f:
+        blob = f.read()
+
+    def read(index):
+        acc = doc["accessors"][index]
+        view = doc["bufferViews"][acc["bufferView"]]
+        kind = {5126: np.float32, 5123: np.uint16, 5125: np.uint32, 5121: np.uint8}[acc["componentType"]]
+        width = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}[acc["type"]]
+        data = np.frombuffer(blob, kind, acc["count"] * width, view.get("byteOffset", 0) + acc.get("byteOffset", 0))
+        return data.reshape(-1, width) if width > 1 else data
+
+    levels = []
+    for lod in range(2):
+        prim = doc["meshes"][doc["nodes"][lod]["mesh"]]["primitives"][0]
+        at = prim["attributes"]
+        buf = jx.treegen.MeshBuf()
+        buf.p = [tuple(float(x) for x in r) for r in read(at["POSITION"])]
+        buf.n = [tuple(float(x) for x in r) for r in read(at["NORMAL"])]
+        buf.uv = [tuple(float(x) for x in r) for r in read(at["TEXCOORD_0"])]
+        buf.c = [tuple(float(x) for x in r) for r in read(at["COLOR_0"])]
+        buf.w = [tuple(float(x) / 255.0 for x in r) for r in read(at["_WIND"])]
+        buf.i = [int(x) for x in read(prim["indices"])]
+        levels.append({"leaf_grass": buf})
+    # level 1 is whole cards of four corners each: a card's cell in the texture is its corners' UVs
+    tex = np.asarray(Image.open(os.path.join(os.path.dirname(path), "..", "..", "textures", plants.lv.SET, GRASS_TEXTURE)).convert("RGBA"),
+                     dtype=np.float64) / 255.0
+    size = tex.shape[0]
+    card = levels[1]["leaf_grass"]
+    uv, pos = np.array(card.uv), np.array(card.p)
+    colours, half = [], 0.0
+    seen = set()
+    for k in range(0, len(uv), 4):
+        u0, v0, u1, v1 = uv[k:k + 4, 0].min(), uv[k:k + 4, 1].min(), uv[k:k + 4, 0].max(), uv[k:k + 4, 1].max()
+        if v1 - v0 < 0.02 or (round(u0, 3), round(v0, 3)) in seen:      # (the lawn's flat card, or a card used twice)
+            continue
+        seen.add((round(u0, 3), round(v0, 3)))
+        colours.append(grasses.cell_colours(tex[int(v0 * size):int(v1 * size), int(u0 * size):int(u1 * size)]))
+        low = pos[k:k + 4][pos[k:k + 4, 1] < pos[k:k + 4, 1].mean()]
+        half = max(half, 0.5 * float(np.linalg.norm(low[0] - low[-1])))
+    return levels, colours, half
+
+
+def export_grass(name, assets, keep_cards=False):
+    """Writes models/savanna/grass_<name>.gltf. Returns the triangles of its levels.
+
+    keep_cards: levels 0 and 1 stay as the model on disk has them (their cards match the grass texture on disk);
+    only the far levels are made, coloured from that texture.
+    """
     g = jx.Writer()
     node = jx.camel(name)
     counts = []
-    for lod in range(3):
-        mesh = grasses.build_mesh(name, lod)
-        parts = jx.buffers(mesh)
-        g.node(f"{node}_LOD{lod}", g.mesh(f"{node}_LOD{lod}", parts, {gr: g.group_material(gr) for gr in parts}), (0.0, 0.0, 0.0))
-        counts.append(mesh.triangles)
     folder = os.path.join(assets, "models", plants.lv.SET)
+    kept = _kept_cards(os.path.join(folder, f"grass_{name}.gltf")) if keep_cards else None
+    for lod in range(grasses.LODS):
+        if kept and lod < 2:
+            parts = kept[0][lod]
+            triangles = len(parts["leaf_grass"].i) // 3
+        else:
+            mesh = grasses.build_far(name, lod, kept[1], kept[2]) if kept else grasses.build_mesh(name, lod)
+            parts = jx.buffers(mesh)
+            triangles = mesh.triangles
+        g.node(f"{node}_LOD{lod}", g.mesh(f"{node}_LOD{lod}", parts, {gr: g.group_material(gr) for gr in parts}), (0.0, 0.0, 0.0))
+        if grasses.FAR in parts:
+            g.materials[g.group_material(grasses.FAR)]["doubleSided"] = True      # a blade is seen from both sides
+        counts.append(triangles)
     os.makedirs(folder, exist_ok=True)
     g.write(os.path.join(folder, f"grass_{name}.gltf"))
     return counts
@@ -186,6 +247,8 @@ def main(argv=None):
     ap.add_argument("names", nargs="*", help="species and grasses to export (default: all)")
     ap.add_argument("--assets", default=jx.ASSETS, help="the game's assets folder")
     ap.add_argument("--no-textures", action="store_true", help="models and materials only")
+    ap.add_argument("--keep-cards", action="store_true",
+                    help="grasses: keep the cards of the models on disk (and their texture), remake only the far levels")
     args = ap.parse_args(argv)
     names = args.names or list(plants.SPECIES) + list(grasses.GRASSES) + ["rocks"]
     if "rocks" in names:
@@ -201,13 +264,13 @@ def main(argv=None):
         with open(report_path) as f:
             report = json.load(f)
     for name in grass_names:
-        counts = export_grass(name, args.assets)
+        counts = export_grass(name, args.assets, args.keep_cards)
         g = grasses.GRASSES[name]
         report[name] = {"triangles": counts, "height": list(g.height), "spacing": g.spacing}
-        print(f"grass {name:12s} {counts[0]} / {counts[1]} / {counts[2]} triangles, {g.height[0]}-{g.height[1]} m", flush=True)
+        print(f"grass {name:12s} {' / '.join(str(c) for c in counts)} triangles, {g.height[0]}-{g.height[1]} m", flush=True)
     if grass_names:
         write_grass_material(args.assets)
-        if not args.no_textures:
+        if not args.no_textures and not args.keep_cards:
             write_grass_texture(args.assets)
         with open(report_path, "w") as f:
             json.dump(report, f, indent=1)

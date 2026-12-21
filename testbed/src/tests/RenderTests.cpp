@@ -1359,8 +1359,9 @@ TB_TEST(JunglePlants, "render.jungle_plants",
 /// The savanna plants and grasses (sandbox/assets/models/savanna, written by tools/blender/savanna/export.py):
 /// every plant gives variants with three levels of detail, each lighter than the one before and the first
 /// inside its layer's budget; leaves are translucent; trees and termite mounds bring a collider, shrubs
-/// none; the swaying plants carry painted wind weights. Every grass is one tuft of three lighter levels of
-/// a few dozen triangles at most, as a GrassLayer draws it by the hundred thousand. Every rock kind gives
+/// none; the swaying plants carry painted wind weights. Every grass is one tuft of a few dozen triangles at
+/// most, as a GrassLayer draws it by the hundred thousand: two levels of cut-out cards for near by, then two of
+/// plain broad blades with no texture, so that far grass does not depend on alpha clipping. Every rock kind gives
 /// variants of three lighter levels inside its budget, still (no wind), a collider for the kinds big enough to
 /// stand against, and tangents in the frame the engine itself would build (the baked normal maps read right).
 class SavannaPlants : public Test {
@@ -1436,18 +1437,20 @@ public:
         size_t most = 0;
         for (const char* grass : kGrasses) {
             const ve::LodModel model = ve::loadLodModel(ve::GameObject::assets(), std::string("models/savanna/grass_") + grass + ".gltf");
-            bool ok = model.variants.size() == 1 && model.variants[0].levels.size() == 3;
-            for (size_t i = 1; ok && i < 3; ++i)
-                ok = model.variants[0].levels[i].data.indices.size() < model.variants[0].levels[i - 1].data.indices.size();
+            bool ok = model.variants.size() == 1 && model.variants[0].levels.size() == 4;
             if (ok) {
-                const size_t triangles = model.variants[0].levels[0].data.indices.size() / 3;
-                most = std::max(most, triangles);
-                ok = triangles <= 48;
+                const auto& levels = model.variants[0].levels;
+                auto triangles = [&](size_t i) { return levels[i].data.indices.size() / 3; };
+                auto textured = [&](size_t i) { return !levels[i].materials.empty() && levels[i].materials[0] && levels[i].materials[0]->texture(0); };
+                most = std::max({most, triangles(0), triangles(2)});
+                // cards near by (cut out of their texture), then plain blades with no texture: nothing to cut out
+                ok = triangles(0) <= 48 && triangles(1) < triangles(0) && triangles(2) <= 24 && triangles(3) < triangles(2) && textured(0) &&
+                     textured(1) && !textured(2) && !textured(3);
             }
             if (!ok) badGrass += std::string(" ") + grass;
         }
-        ctx.check("every grass is one tuft of three lighter levels, 48 triangles at most", badGrass.empty(),
-                  badGrass.empty() ? "heaviest " + std::to_string(most) : "wrong:" + badGrass);
+        ctx.check("every grass is one tuft: two levels of cards (48 triangles at most), two of far blades with no texture to cut out",
+                  badGrass.empty(), badGrass.empty() ? "heaviest " + std::to_string(most) : "wrong:" + badGrass);
 
         struct Rock {
             const char* kind;

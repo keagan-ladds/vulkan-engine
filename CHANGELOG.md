@@ -269,7 +269,9 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   mound: game meshes with three levels of detail and two or three variants,
   from three shared 2048 px atlases of drawn, scanned and baked sprays. Lawn,
   dry tussock, red oat, spear, wire, dropseed and thatching grass as
-  `GrassLayer` tufts of 32-40 / 6-8 / 4 triangles. `scenes/savanna_foliage.json`
+  `GrassLayer` tufts: cut-out cards near by (32-40 and 6-8 triangles), and past
+  26 m a few broad opaque blades with no texture (21, then 12 triangles), so
+  far grass does not break up in the alpha cut-out. `scenes/savanna_foliage.json`
   puts them on a square kilometre with a dry river and a track; the testbed's
   `render.savanna_plants` checks every model's levels, budgets, leaves,
   colliders and wind.

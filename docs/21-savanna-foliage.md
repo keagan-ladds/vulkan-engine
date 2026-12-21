@@ -228,8 +228,15 @@ fig, and reeds and sedges (the game has them). The tools are in
 ![The grasses, as the game scatters them](screenshots/savanna/savanna_grass.jpg)
 
 **Grass.** Seven grasses, each a `GrassLayer` tuft: five cards at level 0
-(three leaning out of one foot, two crossed upright), three at level 1, two at
-level 2; 32 to 40, 6 to 8 and 4 triangles. Each card is a whole tuft baked
+(three leaning out of one foot, two crossed upright) and three at level 1; 32
+to 40 and 6 to 8 triangles. Past 26 m the cards give way to **far blades**:
+seven, then (past 60 m) four plain blades several times a real blade's width,
+21 and 12 triangles, opaque and untextured, coloured by vertex from the foot
+and the tips of the cards they replace. A card's blades are thinner than a
+pixel out there, and the alpha cut-out turns them into speckle that crawls as
+the camera moves; a few broad shapes with nothing to cut out stay whole pixels
+and hold the field's colour. The layers set no `texture`, so every level draws
+with its own material (`savanna_leaf_grass`, `savanna_grass_far`). Each card is a whole tuft baked
 side-on in Blender (scanned dry blades, drawn culms and seed heads: rusty red oat
 clusters, spear grass awns, dropseed spikes, thatching grass plumes). The lawn
 adds a flat card of creeping grass seen from above. The grass shader reads only
