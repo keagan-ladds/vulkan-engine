@@ -53,11 +53,14 @@ jx.LEAF_THROUGH.update({"thorn": (0.45, (0.95, 1.0, 0.55)), "broad": (0.4, (0.95
 jx.NO_STUMP |= {"termite_mound"}
 
 GRASS_TEXTURE = "savanna_grass_tufts.png"
+#: leaf atlas -> the game texture its grass cards are drawn from (the tall grasses have a sheet of their own)
+GRASS_TEXTURES = {"grass": GRASS_TEXTURE, "tall": "savanna_grass_tall.png"}
 
 
-def write_grass_texture(assets):
-    """The grass atlas's albedo times its baked occlusion (the grass shader has no occlusion map)."""
-    src = os.path.join(plants.lv.DEFAULT_OUT, f"{plants.lv.SET}_grass_")
+def write_grass_texture(assets, atlas="grass"):
+    """Grass atlas ``atlas``'s albedo times its baked occlusion (the grass shader has no occlusion map)."""
+    src = os.path.join(plants.lv.DEFAULT_OUT, f"{plants.lv.SET}_{atlas}_")
+    name = GRASS_TEXTURES[atlas]
     albedo = np.asarray(Image.open(src + "albedo.png").convert("RGBA"), dtype=np.float32)
     ao = np.asarray(Image.open(src + "orm.png").convert("RGB"), dtype=np.float32)[..., :1] / 255.0
     # the deep parts of a tuft darker, but the cards are lit by the sky as a whole: only a share of the occlusion;
@@ -65,22 +68,23 @@ def write_grass_texture(assets):
     albedo[..., :3] *= grasses.shade_of(ao)
     out = os.path.join(assets, "textures", plants.lv.SET)
     os.makedirs(out, exist_ok=True)
-    Image.fromarray(np.clip(albedo + 0.5, 0, 255).astype(np.uint8), "RGBA").save(os.path.join(out, GRASS_TEXTURE), optimize=True)
-    with open(os.path.join(out, GRASS_TEXTURE + ".texture"), "w") as f:      # keeps the cut-out's coverage in the mips
+    Image.fromarray(np.clip(albedo + 0.5, 0, 255).astype(np.uint8), "RGBA").save(os.path.join(out, name), optimize=True)
+    with open(os.path.join(out, name + ".texture"), "w") as f:      # keeps the cut-out's coverage in the mips
         f.write('{"type": "Color", "alphaCutoff": 0.5}\n')
 
 
 def write_grass_material(assets):
-    """The grass materials: ``savanna_leaf_grass.material``, the cards' cut-out texture alone (all the grass shader
-    reads), and ``savanna_grass_far.material`` for the far blades, which have no texture: their colour is in their
+    """The grass materials: ``savanna_leaf_grass.material`` and ``savanna_leaf_tall.material``, the cards' cut-out
+    textures alone (all the grass shader reads), and ``savanna_grass_far.material`` for the far blades, which have no texture: their colour is in their
     vertices, and nothing of them is cut out."""
     S = plants.lv.SET
     folder = os.path.join(assets, "materials", S)
     os.makedirs(folder, exist_ok=True)
-    cards = {"version": 1, "mode": "Cutout", "albedo": f"textures/{S}/{GRASS_TEXTURE}", "alphaCutoff": 0.5, "baseColor": [1.0, 1.0, 1.0, 1.0],
-             "roughness": 1.0, "metallic": 0.0, "vertexColorWeight": 1.0}
+    mats = [(f"{S}_leaf_{atlas}", {"version": 1, "mode": "Cutout", "albedo": f"textures/{S}/{texture}", "alphaCutoff": 0.5,
+                                   "baseColor": [1.0, 1.0, 1.0, 1.0], "roughness": 1.0, "metallic": 0.0, "vertexColorWeight": 1.0})
+            for atlas, texture in GRASS_TEXTURES.items()]
     far = {"version": 1, "mode": "Opaque", "baseColor": [1.0, 1.0, 1.0, 1.0], "roughness": 1.0, "metallic": 0.0, "vertexColorWeight": 1.0}
-    for name, data in ((f"{S}_leaf_grass", cards), (f"{S}_{grasses.FAR}", far)):
+    for name, data in mats + [(f"{S}_{grasses.FAR}", far)]:
         with open(os.path.join(folder, f"{name}.material"), "w") as f:
             json.dump(data, f, indent=2)
             f.write("\n")
@@ -271,7 +275,9 @@ def main(argv=None):
     if grass_names:
         write_grass_material(args.assets)
         if not args.no_textures and not args.keep_cards:
-            write_grass_texture(args.assets)
+            recs = plants.sprites()
+            for atlas in sorted({recs[grasses.GRASSES[n].cards[0]]["atlas"] for n in grass_names}):
+                write_grass_texture(args.assets, atlas)
         with open(report_path, "w") as f:
             json.dump(report, f, indent=1)
             f.write("\n")

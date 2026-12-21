@@ -89,5 +89,57 @@
    2.4
   ],
   "spacing": 0.8
+ },
+ "bristle": {
+  "triangles": [
+   32,
+   6,
+   21,
+   12
+  ],
+  "height": [
+   1.1,
+   1.7
+  ],
+  "spacing": 0.6
+ },
+ "guinea": {
+  "triangles": [
+   32,
+   6,
+   21,
+   12
+  ],
+  "height": [
+   1.4,
+   2.0
+  ],
+  "spacing": 0.8
+ },
+ "yellow_thatch": {
+  "triangles": [
+   32,
+   6,
+   21,
+   12
+  ],
+  "height": [
+   2.0,
+   3.0
+  ],
+  "spacing": 0.9
+ },
+ "elephant": {
+  "triangles": [
+   32,
+   6,
+   21,
+   12
+  ],
+  "height": [
+   2.4,
+   3.4
+  ],
+  "spacing": 1.1
  }
 }

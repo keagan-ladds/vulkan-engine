@@ -330,14 +330,40 @@ SUBJECTS = {
     "tuft_thatch_b": (lambda m, r: tuft(m, r, blades=160, length=(0.6, 1.25), radius=0.16, culms=6, culm_h=(1.4, 2.1), heads=("thatch_a", "thatch_b"),
                                         head_len=(0.48, 0.6), culm="culm_red", spread=0.6, culm_lean=0.16, droop=(0.5, 1.5), width=0.55,
                                         tint=(1.0, 0.93, 0.84), culm_r=0.004), 152, 1.2, 2.3, 345),
+    # the tall grasses ("tall" atlas): head-high and over
+    "tuft_elephant_a": (lambda m, r: tuft(m, r, blades=170, length=(1.0, 1.9), radius=0.22, culms=7, culm_h=(2.4, 3.2), heads=("cat_tail",),
+                                          head_len=(0.2, 0.28), spread=0.55, culm_lean=0.14, droop=(0.6, 1.6), width=0.72,
+                                          tint=(0.6, 0.92, 0.42), culm_r=0.006), 161, 2.0, 3.3, 290),
+    "tuft_elephant_b": (lambda m, r: tuft(m, r, blades=180, length=(1.0, 2.0), radius=0.22, culms=5, culm_h=(2.3, 3.1), heads=("cat_tail",),
+                                          head_len=(0.2, 0.28), spread=0.55, culm_lean=0.14, droop=(0.6, 1.6), width=0.72,
+                                          tint=(0.66, 0.9, 0.44), culm_r=0.006), 162, 2.0, 3.3, 290),
+    "tuft_guinea_a": (lambda m, r: tuft(m, r, blades=150, length=(0.6, 1.1), radius=0.15, culms=8, culm_h=(1.3, 1.9),
+                                        heads=("thatch_a", "thatch_b"), head_len=(0.3, 0.4), spread=0.7, culm_lean=0.2,
+                                        droop=(0.5, 1.4), width=0.62, tint=(0.74, 0.95, 0.5), culm_r=0.0035), 171, 1.4, 2.0, 320),
+    "tuft_guinea_b": (lambda m, r: tuft(m, r, blades=160, length=(0.6, 1.15), radius=0.15, culms=6, culm_h=(1.25, 1.85),
+                                        heads=("thatch_a", "thatch_b"), head_len=(0.3, 0.4), spread=0.7, culm_lean=0.2,
+                                        droop=(0.5, 1.4), width=0.62, tint=(0.8, 0.94, 0.52), culm_r=0.0035), 172, 1.4, 2.0, 320),
+    "tuft_yellow_thatch_a": (lambda m, r: tuft(m, r, blades=130, length=(0.7, 1.3), radius=0.16, culms=12, culm_h=(2.0, 2.9),
+                                               heads=("thatch_a", "thatch_b"), head_len=(0.36, 0.5), spread=0.55, culm_lean=0.12,
+                                               droop=(0.4, 1.3), width=0.5, tint=(1.06, 0.96, 0.72), culm_r=0.004), 181, 1.3, 3.0, 300),
+    "tuft_yellow_thatch_b": (lambda m, r: tuft(m, r, blades=140, length=(0.7, 1.35), radius=0.16, culms=9, culm_h=(1.9, 2.8),
+                                               heads=("thatch_a", "thatch_b"), head_len=(0.36, 0.5), spread=0.55, culm_lean=0.12,
+                                               droop=(0.4, 1.3), width=0.5, tint=(1.06, 0.96, 0.72), culm_r=0.004), 182, 1.3, 3.0, 300),
+    "tuft_bristle_a": (lambda m, r: tuft(m, r, blades=120, length=(0.45, 0.8), radius=0.12, culms=10, culm_h=(1.1, 1.6), heads=("bristle",),
+                                         head_len=(0.2, 0.28), spread=0.65, culm_lean=0.2, droop=(0.4, 1.2), width=0.5,
+                                         tint=(1.02, 0.97, 0.72), culm_r=0.003), 191, 1.0, 1.7, 380),
+    "tuft_bristle_b": (lambda m, r: tuft(m, r, blades=130, length=(0.45, 0.85), radius=0.12, culms=7, culm_h=(1.05, 1.55), heads=("bristle",),
+                                         head_len=(0.2, 0.28), spread=0.65, culm_lean=0.2, droop=(0.4, 1.2), width=0.5,
+                                         tint=(1.02, 0.97, 0.72), culm_r=0.003), 192, 1.0, 1.7, 380),
 }
 
 
 
-def fitted(subjects, pixels=640, margin=0.015):
+def fitted(subjects, pixels=640, margin=0.015, tall=960):
     """``subjects`` with each card sized to what its builder makes: as wide as twice the furthest reach
     to either side (the stem stays in the middle of the bottom edge) and as tall as the top, at the
-    resolution that makes its longer side ``pixels`` (the written size is only a first guess)."""
+    resolution that makes its longer side ``pixels`` (``tall`` for the tall grasses, which fill more of the
+    screen; the written size is only a first guess)."""
     import random
     out = {}
     for name, (fn, seed, _w, _h, _ppm) in subjects.items():
@@ -346,7 +372,8 @@ def fitted(subjects, pixels=640, margin=0.015):
         lo, hi = m.bounds()
         w = 2.0 * max(abs(float(lo[0])), abs(float(hi[0]))) + 2 * margin
         h = float(hi[1]) + margin
-        out[name] = (fn, seed, w, h, pixels / max(w, h))
+        tall_grass = name.startswith(("tuft_elephant", "tuft_guinea", "tuft_yellow_thatch", "tuft_bristle"))
+        out[name] = (fn, seed, w, h, (tall if tall_grass else pixels) / max(w, h))
     return out
 
 

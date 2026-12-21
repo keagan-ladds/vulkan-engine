@@ -271,7 +271,11 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   dry tussock, red oat, spear, wire, dropseed and thatching grass as
   `GrassLayer` tufts: cut-out cards near by (32-40 and 6-8 triangles), and past
   26 m a few broad opaque blades with no texture (21, then 12 triangles), so
-  far grass does not break up in the alpha cut-out. `scenes/savanna_foliage.json`
+  far grass does not break up in the alpha cut-out. Four tall grasses on a
+  second atlas: golden bristle grass and yellow thatching grass (to 3 m) on the
+  plain, guinea grass and elephant grass (to 3.4 m) by the river, where a
+  `Floodplain` biome also turns the ground and the short grasses green
+  (green-tinted layers that cross-fade with the dry ones). `scenes/savanna_foliage.json`
   puts them on a square kilometre with a dry river and a track; the testbed's
   `render.savanna_plants` checks every model's levels, budgets, leaves,
   colliders and wind.

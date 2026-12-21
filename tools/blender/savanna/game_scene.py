@@ -133,10 +133,14 @@ ROCKS = [
                                       "viewDistance": 60, "castShadows": False}),
 ]
 #: grass layer -> (grass of grasses.py, its own fields). Each is one GrassLayer; patches of noise share the ground out.
+#: tints that turn the straw tufts green (they multiply the texture), for the grass along the river
+GREEN = {"colorA": [0.48, 0.95, 0.32], "colorB": [0.64, 1.0, 0.42]}
+#: a lighter green for the tall river grasses, whose cards are green already, and for the thatching grass of the banks
+LUSH = {"colorA": [0.78, 1.05, 0.58], "colorB": [0.95, 1.02, 0.7]}
 GRASS = [
-    ("Red oat grass", "red_oat", {"biomes": "*:1, Riverbank:-0.6, River:-2, Track:-2", "patchFrequency": 0.02, "patchContrast": 2.0, "patchOffset": 0.3,
+    ("Red oat grass", "red_oat", {"biomes": "*:1, Floodplain:-0.75, River:-2, Track:-2", "patchFrequency": 0.02, "patchContrast": 2.0, "patchOffset": 0.3,
                                   "radius": 120.0, "fadeStart": 60.0, "farDensity": 0.4}),
-    ("Dry tussock", "dry_tussock", {"biomes": "*:1, River:-2, Track:-1", "patchFrequency": 0.035, "patchContrast": 2.5, "patchOffset": -0.1,
+    ("Dry tussock", "dry_tussock", {"biomes": "*:1, Floodplain:-0.75, River:-2, Track:-1", "patchFrequency": 0.035, "patchContrast": 2.5, "patchOffset": -0.1,
                                     "radius": 70.0, "fadeStart": 40.0, "farDensity": 0.4}),
     ("Grazed lawn", "lawn", {"biomes": "*:1, Riverbank:-1, River:-2, Track:-1", "patchFrequency": 0.012, "patchContrast": 3.0, "patchOffset": -0.35,
                              "radius": 45.0, "fadeStart": 25.0, "farDensity": 0.3, "castShadows": False}),
@@ -147,7 +151,24 @@ GRASS = [
     ("Dropseed", "dropseed", {"biomes": "Riverbank:0.6, *:0.3, River:-2, Track:-2", "patchFrequency": 0.04, "patchContrast": 3.0, "patchOffset": -0.4,
                               "radius": 90.0, "fadeStart": 50.0, "farDensity": 0.4}),
     ("Thatching grass", "thatch", {"biomes": "Riverbank:1, *:-0.5", "biomeThreshold": 0.3, "patchFrequency": 0.03, "patchContrast": 2.0,
-                                   "patchOffset": 0.2, "radius": 120.0, "fadeStart": 70.0, "farDensity": 0.5}),
+                                   "patchOffset": 0.2, "radius": 120.0, "fadeStart": 70.0, "farDensity": 0.5, **LUSH}),
+    # the tall grasses of the plain: chest-high bristle grass in broad patches, and here and there a stand of yellow
+    # thatching grass over head height (a low patch frequency: stands tens of metres across, far apart)
+    ("Golden bristle grass", "bristle", {"biomes": "*:1, Floodplain:-0.5, River:-2, Track:-2", "patchFrequency": 0.018, "patchContrast": 3.0,
+                                         "patchOffset": -0.3, "radius": 160.0, "fadeStart": 70.0, "farDensity": 0.5}),
+    ("Yellow thatching grass", "yellow_thatch", {"biomes": "*:1, Riverbank:-0.5, River:-2, Track:-2", "patchFrequency": 0.008, "patchContrast": 4.0,
+                                                 "patchOffset": -0.38, "radius": 230.0, "fadeStart": 90.0, "farDensity": 0.6}),
+    # the river's green: the ground water keeps the grass growing along it. The engine has no colour that follows the
+    # terrain, so the green is layers of its own that grow by the Floodplain and Riverbank biomes' weights (which fall
+    # off smoothly from the river) while the dry layers thin out there by the same weights: the two cross-fade.
+    ("Green red oat grass", "red_oat", {"biomes": "Floodplain:1, River:-2, Track:-2", "patchFrequency": 0.02, "patchContrast": 2.0,
+                                        "patchOffset": 0.35, "radius": 120.0, "fadeStart": 60.0, "farDensity": 0.4, **GREEN}),
+    ("Green tussock", "dry_tussock", {"biomes": "Floodplain:1, River:-2, Track:-1", "patchFrequency": 0.035, "patchContrast": 2.5,
+                                      "patchOffset": 0.1, "radius": 70.0, "fadeStart": 40.0, "farDensity": 0.4, **GREEN}),
+    ("Guinea grass", "guinea", {"biomes": "Floodplain:0.8, Riverbank:0.4, River:-2, Track:-2", "patchFrequency": 0.03, "patchContrast": 2.5,
+                                "patchOffset": -0.05, "radius": 180.0, "fadeStart": 70.0, "farDensity": 0.5, **LUSH}),
+    ("Elephant grass", "elephant", {"biomes": "Riverbank:1, River:-0.6, Track:-2", "biomeThreshold": 0.35, "patchFrequency": 0.025,
+                                    "patchContrast": 3.0, "patchOffset": -0.1, "radius": 250.0, "fadeStart": 100.0, "farDensity": 0.6, **LUSH}),
 ]
 #: the look: hot, dusty and washed out. Dust in the air (the Weather starts Hazy: it sets the haze, and SceneLook's
 #: own haze then does nothing), a milky sky, a sun yellowed by the dust, and a grade that bleaches the frame: AgX's
@@ -201,6 +222,8 @@ def scene(assets, start=(-60.0, 40.0, 60.0)):
         "biomes": [{"name": "Savanna", "color": [0.72, 0.56, 0.29], "color2": [0.55, 0.5, 0.25], "colorNoiseFrequency": 0.012, "colorNoiseSeed": 31,
                     "patchColor": [0.6, 0.33, 0.18], "patchFrequency": 0.02, "patchSeed": 41, "patchCoverage": 0.35, "patchStrength": 0.85,
                     "material": GROUND},
+                   # the river's ground water: a broad band of greener ground along it (the grass there is green too)
+                   {"name": "Floodplain", "color": [0.4, 0.4, 0.2], "color2": [0.36, 0.38, 0.17], "material": GROUND},
                    {"name": "Riverbank", "color": [0.5, 0.42, 0.24], "color2": [0.42, 0.4, 0.2], "material": GROUND},
                    {"name": "River", "color": [0.78, 0.66, 0.5], "color2": [0.74, 0.62, 0.46], "material": SAND},
                    {"name": "Track", "color": [0.6, 0.36, 0.2], "color2": [0.6, 0.36, 0.2], "material": TRACK}],
@@ -221,6 +244,9 @@ def scene(assets, start=(-60.0, 40.0, 60.0)):
     river_bed = obj(20, "TerrainSpline", "Dry river", {"width": 9.0, "falloff": 5.0, "smoothing": 30.0, "biome": "River", "biomeStrength": 1.0,
                                                         "biomeFalloff": 2.0, "flatten": False},
                     components=[("Spline", {"closed": False, "points": [[x, 0, z, 1] for x, z in RIVER]})])
+    plain = obj(23, "TerrainSpline", "Floodplain", {"width": 130.0, "falloff": 20.0, "smoothing": 30.0, "biome": "Floodplain", "biomeStrength": 1.0,
+                                                    "biomeFalloff": 45.0, "flatten": False},
+                components=[("Spline", {"closed": False, "points": [[x, 0, z, 1] for x, z in RIVER]})])
     banks = obj(21, "TerrainSpline", "River banks", {"width": 46.0, "falloff": 20.0, "smoothing": 30.0, "biome": "Riverbank", "biomeStrength": 1.0,
                                                      "biomeFalloff": 14.0, "flatten": False},
                 components=[("Spline", {"closed": False, "points": [[x, 0, z, 1] for x, z in RIVER]})])
@@ -238,7 +264,7 @@ def scene(assets, start=(-60.0, 40.0, 60.0)):
         # dusty air and a washed-out grade (LOOK), and nothing of the sandbox camp
         obj(4, "SceneLook", "SceneLook", {"gameProps": False, "groundAlbedo": [0.3, 0.24, 0.14], "groundBounce": 1.0, **LOOK}),
         obj(5, "Foliage", "Foliage", {"edgeMargin": 45, "colliderFocus": "Player", "preload": True}, children=layers),
-        river_bed, banks, track,
+        plain, river_bed, banks, track,
         *grass_objs,
         obj(6, "PlayerStart", "PlayerStart", position=(start[0], 6.0, start[1]),
             rotation=(0.0, round(-math.sin(math.radians(start[2]) / 2), 6), 0.0, round(math.cos(math.radians(start[2]) / 2), 6))),

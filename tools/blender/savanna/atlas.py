@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The savanna plant set's leaf and grass atlases (numpy and Pillow; no Blender).
 
-    python3 atlas.py [--sheet] [--only thorn,broad,grass]
+    python3 atlas.py [--sheet] [--only thorn,broad,grass,tall]
 
 The savanna plants are built with the jungle's tools (``../jungle``: ``leaves.py`` packs atlases,
 ``plants.py`` builds meshes, ``bake.py`` bakes sprays to cards). Importing this module points those tools
@@ -576,6 +576,13 @@ lv.ATLASES = {
         baked("tuft_red_oat_a", (400, 440)), baked("tuft_red_oat_b", (400, 440)),
         baked("tuft_spear", (360, 380)), baked("tuft_wire", (380, 300)), baked("tuft_dropseed", (320, 460)),
         baked("tuft_thatch_a", (420, 800)), baked("tuft_thatch_b", (420, 800)),
+    ]),
+    # the tall grasses' tufts (sprays.py), on a sheet of their own: the grass sheet is full
+    "tall": dict(size=2048, sprites=[
+        baked("tuft_elephant_a", (520, 940)), baked("tuft_elephant_b", (520, 940)),
+        baked("tuft_yellow_thatch_a", (440, 880)), baked("tuft_yellow_thatch_b", (440, 880)),
+        baked("tuft_guinea_a", (480, 620)), baked("tuft_guinea_b", (480, 620)),
+        baked("tuft_bristle_a", (430, 560)), baked("tuft_bristle_b", (430, 560)),
     ]),
 }
 

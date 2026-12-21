@@ -66,6 +66,33 @@
             }
           },
           {
+            "name": "Floodplain",
+            "color": [
+              0.4,
+              0.4,
+              0.2
+            ],
+            "color2": [
+              0.36,
+              0.38,
+              0.17
+            ],
+            "material": {
+              "albedo": "textures/ground/soil_albedo.png",
+              "normal": "textures/ground/soil_normal.png",
+              "roughness": "textures/ground/soil_roughness.png",
+              "ao": "textures/ground/soil_ao.png",
+              "size": 3.0,
+              "tint": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "normalStrength": 1.0,
+              "biomeColor": 0.9
+            }
+          },
+          {
             "name": "Riverbank",
             "color": [
               0.5,
@@ -1934,6 +1961,102 @@
       ]
     },
     {
+      "id": "5a7a000000000017",
+      "type": "TerrainSpline",
+      "name": "Floodplain",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "width": 130.0,
+        "falloff": 20.0,
+        "smoothing": 30.0,
+        "biome": "Floodplain",
+        "biomeStrength": 1.0,
+        "biomeFalloff": 45.0,
+        "flatten": false
+      },
+      "components": [
+        {
+          "type": "Spline",
+          "enabled": true,
+          "fields": {
+            "closed": false,
+            "points": [
+              [
+                -480,
+                0,
+                -260,
+                1
+              ],
+              [
+                -330,
+                0,
+                -170,
+                1
+              ],
+              [
+                -210,
+                0,
+                -190,
+                1
+              ],
+              [
+                -90,
+                0,
+                -120,
+                1
+              ],
+              [
+                20,
+                0,
+                -140,
+                1
+              ],
+              [
+                140,
+                0,
+                -60,
+                1
+              ],
+              [
+                260,
+                0,
+                -80,
+                1
+              ],
+              [
+                380,
+                0,
+                20,
+                1
+              ],
+              [
+                490,
+                0,
+                60,
+                1
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
       "id": "5a7a000000000014",
       "type": "TerrainSpline",
       "name": "Dry river",
@@ -2299,7 +2422,7 @@
         "sway": 0.7,
         "selfShade": 1.2,
         "mesh": "models/savanna/grass_red_oat.gltf",
-        "biomes": "*:1, Riverbank:-0.6, River:-2, Track:-2",
+        "biomes": "*:1, Floodplain:-0.75, River:-2, Track:-2",
         "patchFrequency": 0.02,
         "patchContrast": 2.0,
         "patchOffset": 0.3,
@@ -2364,7 +2487,7 @@
         "sway": 0.7,
         "selfShade": 1.2,
         "mesh": "models/savanna/grass_dry_tussock.gltf",
-        "biomes": "*:1, River:-2, Track:-1",
+        "biomes": "*:1, Floodplain:-0.75, River:-2, Track:-1",
         "patchFrequency": 0.035,
         "patchContrast": 2.5,
         "patchOffset": -0.1,
@@ -2661,14 +2784,14 @@
         "heightFrequency": 0.09,
         "heightVariation": 0.25,
         "colorA": [
-          1.0,
-          0.9,
-          0.78
+          0.78,
+          1.05,
+          0.58
         ],
         "colorB": [
-          0.93,
-          0.8,
-          0.68
+          0.95,
+          1.02,
+          0.7
         ],
         "maxTilt": 0.12,
         "seed": 206,
@@ -2696,6 +2819,396 @@
         "radius": 120.0,
         "fadeStart": 70.0,
         "farDensity": 0.5
+      }
+    },
+    {
+      "id": "5a7a0000000000cf",
+      "type": "GrassLayer",
+      "name": "Golden bristle grass",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "biomeThreshold": 0.0,
+        "maxSlope": 0.45,
+        "colorFrequency": 0.05,
+        "heightFrequency": 0.09,
+        "heightVariation": 0.25,
+        "colorA": [
+          1.0,
+          0.9,
+          0.78
+        ],
+        "colorB": [
+          0.93,
+          0.8,
+          0.68
+        ],
+        "maxTilt": 0.12,
+        "seed": 207,
+        "fragmentShader": "",
+        "castShadows": true,
+        "shadowDistance": 40.0,
+        "spacing": 0.6,
+        "minHeight": 1.1,
+        "maxHeight": 1.7,
+        "lodDistances": [
+          10.0,
+          26.0,
+          60.0
+        ],
+        "lodBlend": 5.0,
+        "texture": "",
+        "alphaCutoff": 0.5,
+        "sway": 0.7,
+        "selfShade": 1.2,
+        "mesh": "models/savanna/grass_bristle.gltf",
+        "biomes": "*:1, Floodplain:-0.5, River:-2, Track:-2",
+        "patchFrequency": 0.018,
+        "patchContrast": 3.0,
+        "patchOffset": -0.3,
+        "radius": 160.0,
+        "fadeStart": 70.0,
+        "farDensity": 0.5
+      }
+    },
+    {
+      "id": "5a7a0000000000d0",
+      "type": "GrassLayer",
+      "name": "Yellow thatching grass",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "biomeThreshold": 0.0,
+        "maxSlope": 0.45,
+        "colorFrequency": 0.05,
+        "heightFrequency": 0.09,
+        "heightVariation": 0.25,
+        "colorA": [
+          1.0,
+          0.9,
+          0.78
+        ],
+        "colorB": [
+          0.93,
+          0.8,
+          0.68
+        ],
+        "maxTilt": 0.12,
+        "seed": 208,
+        "fragmentShader": "",
+        "castShadows": true,
+        "shadowDistance": 40.0,
+        "spacing": 0.9,
+        "minHeight": 2.0,
+        "maxHeight": 3.0,
+        "lodDistances": [
+          10.0,
+          26.0,
+          60.0
+        ],
+        "lodBlend": 5.0,
+        "texture": "",
+        "alphaCutoff": 0.5,
+        "sway": 0.7,
+        "selfShade": 1.2,
+        "mesh": "models/savanna/grass_yellow_thatch.gltf",
+        "biomes": "*:1, Riverbank:-0.5, River:-2, Track:-2",
+        "patchFrequency": 0.008,
+        "patchContrast": 4.0,
+        "patchOffset": -0.38,
+        "radius": 230.0,
+        "fadeStart": 90.0,
+        "farDensity": 0.6
+      }
+    },
+    {
+      "id": "5a7a0000000000d1",
+      "type": "GrassLayer",
+      "name": "Green red oat grass",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "biomeThreshold": 0.0,
+        "maxSlope": 0.45,
+        "colorFrequency": 0.05,
+        "heightFrequency": 0.09,
+        "heightVariation": 0.25,
+        "colorA": [
+          0.48,
+          0.95,
+          0.32
+        ],
+        "colorB": [
+          0.64,
+          1.0,
+          0.42
+        ],
+        "maxTilt": 0.12,
+        "seed": 209,
+        "fragmentShader": "",
+        "castShadows": true,
+        "shadowDistance": 40.0,
+        "spacing": 0.5,
+        "minHeight": 0.6,
+        "maxHeight": 1.0,
+        "lodDistances": [
+          10.0,
+          26.0,
+          60.0
+        ],
+        "lodBlend": 5.0,
+        "texture": "",
+        "alphaCutoff": 0.5,
+        "sway": 0.7,
+        "selfShade": 1.2,
+        "mesh": "models/savanna/grass_red_oat.gltf",
+        "biomes": "Floodplain:1, River:-2, Track:-2",
+        "patchFrequency": 0.02,
+        "patchContrast": 2.0,
+        "patchOffset": 0.35,
+        "radius": 120.0,
+        "fadeStart": 60.0,
+        "farDensity": 0.4
+      }
+    },
+    {
+      "id": "5a7a0000000000d2",
+      "type": "GrassLayer",
+      "name": "Green tussock",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "biomeThreshold": 0.0,
+        "maxSlope": 0.45,
+        "colorFrequency": 0.05,
+        "heightFrequency": 0.09,
+        "heightVariation": 0.25,
+        "colorA": [
+          0.48,
+          0.95,
+          0.32
+        ],
+        "colorB": [
+          0.64,
+          1.0,
+          0.42
+        ],
+        "maxTilt": 0.12,
+        "seed": 210,
+        "fragmentShader": "",
+        "castShadows": true,
+        "shadowDistance": 40.0,
+        "spacing": 0.38,
+        "minHeight": 0.22,
+        "maxHeight": 0.42,
+        "lodDistances": [
+          10.0,
+          26.0,
+          60.0
+        ],
+        "lodBlend": 5.0,
+        "texture": "",
+        "alphaCutoff": 0.5,
+        "sway": 0.7,
+        "selfShade": 1.2,
+        "mesh": "models/savanna/grass_dry_tussock.gltf",
+        "biomes": "Floodplain:1, River:-2, Track:-1",
+        "patchFrequency": 0.035,
+        "patchContrast": 2.5,
+        "patchOffset": 0.1,
+        "radius": 70.0,
+        "fadeStart": 40.0,
+        "farDensity": 0.4
+      }
+    },
+    {
+      "id": "5a7a0000000000d3",
+      "type": "GrassLayer",
+      "name": "Guinea grass",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "biomeThreshold": 0.0,
+        "maxSlope": 0.45,
+        "colorFrequency": 0.05,
+        "heightFrequency": 0.09,
+        "heightVariation": 0.25,
+        "colorA": [
+          0.78,
+          1.05,
+          0.58
+        ],
+        "colorB": [
+          0.95,
+          1.02,
+          0.7
+        ],
+        "maxTilt": 0.12,
+        "seed": 211,
+        "fragmentShader": "",
+        "castShadows": true,
+        "shadowDistance": 40.0,
+        "spacing": 0.8,
+        "minHeight": 1.4,
+        "maxHeight": 2.0,
+        "lodDistances": [
+          10.0,
+          26.0,
+          60.0
+        ],
+        "lodBlend": 5.0,
+        "texture": "",
+        "alphaCutoff": 0.5,
+        "sway": 0.7,
+        "selfShade": 1.2,
+        "mesh": "models/savanna/grass_guinea.gltf",
+        "biomes": "Floodplain:0.8, Riverbank:0.4, River:-2, Track:-2",
+        "patchFrequency": 0.03,
+        "patchContrast": 2.5,
+        "patchOffset": -0.05,
+        "radius": 180.0,
+        "fadeStart": 70.0,
+        "farDensity": 0.5
+      }
+    },
+    {
+      "id": "5a7a0000000000d4",
+      "type": "GrassLayer",
+      "name": "Elephant grass",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "biomeThreshold": 0.35,
+        "maxSlope": 0.45,
+        "colorFrequency": 0.05,
+        "heightFrequency": 0.09,
+        "heightVariation": 0.25,
+        "colorA": [
+          0.78,
+          1.05,
+          0.58
+        ],
+        "colorB": [
+          0.95,
+          1.02,
+          0.7
+        ],
+        "maxTilt": 0.12,
+        "seed": 212,
+        "fragmentShader": "",
+        "castShadows": true,
+        "shadowDistance": 40.0,
+        "spacing": 1.1,
+        "minHeight": 2.4,
+        "maxHeight": 3.4,
+        "lodDistances": [
+          10.0,
+          26.0,
+          60.0
+        ],
+        "lodBlend": 5.0,
+        "texture": "",
+        "alphaCutoff": 0.5,
+        "sway": 0.7,
+        "selfShade": 1.2,
+        "mesh": "models/savanna/grass_elephant.gltf",
+        "biomes": "Riverbank:1, River:-0.6, Track:-2",
+        "patchFrequency": 0.025,
+        "patchContrast": 3.0,
+        "patchOffset": -0.1,
+        "radius": 250.0,
+        "fadeStart": 100.0,
+        "farDensity": 0.6
       }
     },
     {

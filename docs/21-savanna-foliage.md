@@ -227,7 +227,7 @@ fig, and reeds and sedges (the game has them). The tools are in
 
 ![The grasses, as the game scatters them](screenshots/savanna/savanna_grass.jpg)
 
-**Grass.** Seven grasses, each a `GrassLayer` tuft: five cards at level 0
+**Grass.** Eleven grasses, each a `GrassLayer` tuft: five cards at level 0
 (three leaning out of one foot, two crossed upright) and three at level 1; 32
 to 40 and 6 to 8 triangles. Past 26 m the cards give way to **far blades**:
 seven, then (past 60 m) four plain blades several times a real blade's width,
@@ -239,7 +239,23 @@ and hold the field's colour. The layers set no `texture`, so every level draws
 with its own material (`savanna_leaf_grass`, `savanna_grass_far`). Each card is a whole tuft baked
 side-on in Blender (scanned dry blades, drawn culms and seed heads: rusty red oat
 clusters, spear grass awns, dropseed spikes, thatching grass plumes). The lawn
-adds a flat card of creeping grass seen from above. The grass shader reads only
+adds a flat card of creeping grass seen from above. Four of the grasses are
+tall, on an atlas of their own (`savanna_grass_tall.png`): golden bristle
+grass (*Setaria sphacelata*, 1.1 to 1.7 m) in broad patches of the plain;
+yellow thatching grass (*Hyperthelia dissoluta*, 2 to 3 m) in stands tens of
+metres across; and by the river guinea grass (*Megathyrsus maximus*, 1.4 to
+2 m) and elephant grass (*Cenchrus purpureus*, 2.4 to 3.4 m), both green.
+
+**Greener by the river.** A grass layer has two tints and a noise that mixes
+them; it has no colour that follows the terrain. The green along the river is
+therefore layers of its own: a `Floodplain` biome is painted 130 m wide along
+the river with a 45 m falloff, green-tinted copies of the red oat and tussock
+layers grow by its weight, and the dry layers thin out by the same weight, so
+the two cross-fade over the falloff. The biome's ground colour is greener
+too.
+
+![Golden bristle grass on the plain](screenshots/savanna/savanna_tall_grass.jpg)
+![Thatching and elephant grass on the river bank](screenshots/savanna/savanna_river_grass.jpg) The grass shader reads only
 the base colour, so the export multiplies part of the baked occlusion into the
 grass atlas (`savanna_grass_tufts.png`).
 

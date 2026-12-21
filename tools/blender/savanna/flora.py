@@ -31,8 +31,8 @@ pl.BARKS.update({
     "bark_twig": ("bark_brown_02", (0.7, 0.65, 0.6)),          # twigs inside the baked sprays
     "soil_mound": ("red_laterite_soil_stones", (0.74, 0.6, 0.48)),
 })
-pl.TRANSLUCENCY.update({"thorn": 0.4, "broad": 0.35, "grass": 0.5})
-pl.TRANSMIT_GAIN.update({"thorn": 2.0, "broad": 1.8, "grass": 1.6})
+pl.TRANSLUCENCY.update({"thorn": 0.4, "broad": 0.35, "grass": 0.5, "tall": 0.5})
+pl.TRANSMIT_GAIN.update({"thorn": 2.0, "broad": 1.8, "grass": 1.6, "tall": 1.6})
 pl.TREE_LAYERS |= {"large tree", "small tree"}
 pl.WIND_REF.update({"large tree": 3.0, "small tree": 2.0, "shrub": 1.0, "low": 1.0})
 pl.BARKS.update({

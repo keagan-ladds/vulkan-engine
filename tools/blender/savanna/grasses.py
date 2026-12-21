@@ -83,6 +83,19 @@ GRASSES = {g.name: g for g in (
     Grass("thatch", "Hyparrhenia filipendula, H. rufa",
           "Thatching grass: head-high and higher, a fountain of long arching blades under loose reddish plumes.",
           ("tuft_thatch_a", "tuft_thatch_b"), (1.5, 2.4), 0.8, lean=0.2, far_height=0.62, far_width=0.07),
+    # the tall grasses: head-high and over, their cards on the "tall" atlas
+    Grass("bristle", "Setaria sphacelata",
+          "Golden bristle grass: a chest-high tuft under stiff stalks ending in golden, bristly spikes.",
+          ("tuft_bristle_a", "tuft_bristle_b"), (1.1, 1.7), 0.6, lean=0.22, far_height=0.55, far_width=0.08),
+    Grass("guinea", "Megathyrsus maximus",
+          "Guinea grass, in the shade of trees and on the river banks: a head-high, leafy green tuft under open, airy plumes.",
+          ("tuft_guinea_a", "tuft_guinea_b"), (1.4, 2.0), 0.8, lean=0.22, far_height=0.6, far_width=0.08),
+    Grass("yellow_thatch", "Hyperthelia dissoluta",
+          "Yellow thatching grass: stands of straight straw-yellow stalks well over head height, with narrow plumes.",
+          ("tuft_yellow_thatch_a", "tuft_yellow_thatch_b"), (2.0, 3.0), 0.9, lean=0.16, far_height=0.5, far_width=0.06),
+    Grass("elephant", "Cenchrus purpureus",
+          "Elephant grass of the river banks: a green cane-like thicket twice a man's height, with long arching blades.",
+          ("tuft_elephant_a", "tuft_elephant_b"), (2.4, 3.4), 1.1, lean=0.18, far_height=0.62, far_width=0.07),
 )}
 
 

@@ -1434,7 +1434,8 @@ public:
         ctx.check("trees and mounds bring a collider, shrubs none", badColliders.empty(), badColliders.empty() ? "all" : "wrong:" + badColliders);
         ctx.check("every level of the swaying plants carries painted wind weights", badWind.empty(), badWind.empty() ? "all" : "not:" + badWind);
 
-        static constexpr const char* kGrasses[] = {"lawn", "dry_tussock", "red_oat", "spear", "wire", "dropseed", "thatch"};
+        static constexpr const char* kGrasses[] = {"lawn", "dry_tussock", "red_oat", "spear", "wire", "dropseed", "thatch",
+                                                   "bristle", "guinea", "yellow_thatch", "elephant"};
         std::string badGrass;
         size_t most = 0;
         for (const char* grass : kGrasses) {
