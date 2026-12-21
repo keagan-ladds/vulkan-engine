@@ -259,7 +259,27 @@ than an average one.
 ![A star dune from the north](screenshots/desert/desert_star.jpg)
 ![The granite inselberg across the gravel plain](screenshots/desert/desert_plain.jpg)
 
-Reused, not new: the rocks and the dead tree are the savanna's.
+- **The plants** (a first pass, with the savanna's models standing in for
+  their Namib kin). The desert is sparse, and where anything grows says where
+  the water is:
+  - *the river*: a ribbon of camel thorns (the umbrella thorn) on the banks,
+    young thorns and bushes under them, a fringe of tall grass;
+  - *the foot of the granite*: the run-off from the rock feeds corkwoods
+    (Commiphora), candelabra euphorbias (for *Euphorbia virosa*) and aloes
+    among the boulders, which lie in heaps rather than a ring;
+  - *the gravel plain*: pale grass tufts with bare ground between, thicker
+    along faint drainage lines, low grey bushes metres apart and a rare bare
+    thorn bush;
+  - *the dunes*: big clumps of dune grass metres apart on some of the gentle
+    lower flanks, none on the slip faces and most of the sand;
+  - *the pan*: only the dead trees.
+
+  The grasses are the savanna's tufts bleached paler, with the same far blades
+  (no alpha cut-out past 26 m: see [21-savanna-foliage.md](21-savanna-foliage.md)).
+
+![Camel thorns along the dry river](screenshots/desert/desert_river.jpg)
+![Dune grass on a lower flank](screenshots/desert/desert_dune_grass.jpg)
+
 `render.desert_ground` in the testbed checks:
 
 - the heightmap's grid;
@@ -268,7 +288,11 @@ Reused, not new: the rocks and the dead tree are the savanna's.
 - the slip faces: a fifth of the sand is steeper than 30°, none steeper than 34°;
 - the river falling to the pan;
 - the granite;
-- the 35 ground maps.
+- the 35 ground maps;
+- that every model the scene's plant, rock and grass layers name exists, and
+  that the river, the plain and the dunes have their layers.
 
-Not yet built: stages 2 to 5, the plants.
+Not yet built: the desert's own plant models (welwitschia, !nara, quiver
+tree, a true camel thorn and *Stipagrostis* tufts), which stages 2 to 5
+describe. The granite dome is still a plain heightfield shape.
 

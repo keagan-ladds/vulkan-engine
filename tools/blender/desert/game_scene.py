@@ -120,7 +120,7 @@ def biomes(ground):
 #: the look: a clear evening in the dunes. A low, warm sun from the west that splits every dune at its crest into
 #: lit sand and deep shade; a clean deep sky with hardly a cloud; a touch of dust on the horizon for the distance;
 #: colour kept (the red of the sand is the picture), contrast a little up.
-LOOK = {"fogDensity": 0.0007, "fogHeightFalloff": 0.02, "fogBaseHeight": 0.0, "sunShafts": 0.25, "multipleScattering": 1.0,
+LOOK = {"contactShadows": 0.35, "fogDensity": 0.0007, "fogHeightFalloff": 0.02, "fogBaseHeight": 0.0, "sunShafts": 0.25, "multipleScattering": 1.0,
         "sunTint": [1.0, 0.9, 0.76], "bloom": 0.05, "grading": True, "tonemapper": 2, "exposureEV": 0.35, "contrast": 1.08,
         "saturation": 1.06, "vibrance": 0.0, "temperature": 6.0}
 TIME = 16.25
@@ -134,12 +134,15 @@ PLAIN_ONLY = "Gravel plain:1, Stony ground:0.6"
 #: the savanna's granite (../savanna/rocks.py): blocks piled about the granite, a scatter of stones on the plain
 ROCKS = [
     ("Granite blocks", "rock_boulder_large", STONE, {"spacing": 10, "probability": 0.65, "minScale": 1.8, "maxScale": 3.2, "sink": 0.35,
-                                                     "alignToNormal": 0.2, "biomes": GRANITE_ONLY, "lodThresholds": [0.2, 0.07, 0.003],
+                                                     "alignToNormal": 0.2, "biomes": GRANITE_ONLY, "clusterFrequency": 0.012,
+                                                     "clusterCoverage": 0.45, "lodThresholds": [0.2, 0.07, 0.003],
                                                      "viewDistance": 1400, "shadowDistance": 300, "maxInstances": 900}),
     ("Large boulders", "rock_boulder_large", STONE, {"spacing": 14, "probability": 0.5, "minScale": 0.7, "maxScale": 1.4, "sink": 0.3,
-                                                     "biomes": GRANITE_ONLY, "avoid": "Granite blocks:7", "lodThresholds": [0.15, 0.05, 0.003],
+                                                     "biomes": GRANITE_ONLY, "clusterFrequency": 0.015, "clusterCoverage": 0.5, "seed": 5204,
+                                                     "avoid": "Granite blocks:7", "lodThresholds": [0.15, 0.05, 0.003],
                                                      "viewDistance": 900, "shadowDistance": 120, "maxInstances": 1500}),
-    ("Boulders", "rock_boulder", STONE, {"spacing": 7, "probability": 0.5, "minScale": 0.7, "maxScale": 1.5, "sink": 0.15, "biomes": GRANITE_ONLY,
+    ("Boulders", "rock_boulder", STONE, {"spacing": 7, "probability": 0.5, "minScale": 0.7, "maxScale": 1.5, "sink": 0.15,
+                                         "biomes": GRANITE_ONLY, "clusterFrequency": 0.02, "clusterCoverage": 0.55, "seed": 5205,
                                          "avoid": "Granite blocks:6, Large boulders:2.5", "lodThresholds": [0.12, 0.04, 0.003],
                                          "viewDistance": 600, "shadowDistance": 70, "maxInstances": 6000}),
     ("Rocks", "rock_rock", STONE, {"spacing": 7, "probability": 0.35, "minScale": 0.8, "maxScale": 1.8, "sink": 0.06, "biomes": PLAIN_ONLY,
@@ -163,6 +166,72 @@ TREES = [
     ("Dead trees by the river", "dead_tree", DEAD, {"biomes": "Riverbank:1", "spacing": 45, "probability": 0.3, "minScale": 0.9,
                                                     "maxScale": 1.3, "maxInstances": 200, "seed": 5102}),
 ]
+
+
+#: The living plants are the savanna's models (../savanna) standing in for their Namib kin until the desert has
+#: its own: the umbrella thorn for the camel thorn of the river, the corkwood for the Commiphoras of the rocks, the
+#: candelabra for Euphorbia virosa, the dwarf shrub for the pencil and dollar bushes of the plain.
+WOODY = {"tint": 0.1, "sink": 0.2, "maxSlope": 0.5, "biomeThreshold": 0.0, "viewDistance": 1200, "shadowDistance": 200, "colliderSurface": "Wood",
+         "farDistance": 2500, "windSway": 0.02, "windBranch": 0.05, "windFlutter": 0.006, "impostor": True, "meshLevels": 3,
+         "lodThresholds": [0.3, 0.12, 0.04]}
+BUSH = {"tint": 0.14, "sink": 0.05, "maxSlope": 0.6, "biomeThreshold": 0.0, "shadowDistance": 70, "collision": "None", "windSway": 0.012,
+        "windBranch": 0.04, "windFlutter": 0.008, "impostor": False, "meshLevels": 3, "viewDistance": 320}
+PLANTS = [
+    # the river: a ribbon of camel thorns on its banks, living on the water under the sand, with bushes below them
+    ("Camel thorns", "umbrella_thorn", WOODY, {"biomes": "Riverbank:1", "spacing": 20, "probability": 0.55, "minScale": 0.9, "maxScale": 1.4,
+                                               "avoid": "Dead trees by the river:6", "maxInstances": 600, "seed": 5110}),
+    ("Young thorns", "small_thorn", dict(WOODY, impostor=False, viewDistance=500), {
+        "biomes": "Riverbank:1, River:0.25", "spacing": 12, "probability": 0.4, "minScale": 0.7, "maxScale": 1.2, "avoid": "Camel thorns:4",
+        "maxInstances": 1500, "seed": 5111}),
+    ("River bushes", "guarri", BUSH, {"biomes": "Riverbank:1, River:0.2", "spacing": 7, "probability": 0.4, "minScale": 0.7, "maxScale": 1.3,
+                                      "avoid": "Camel thorns:2", "seed": 5112}),
+    # the rocks: water runs off the granite into its foot, so the plain's few trees stand there
+    ("Corkwoods", "corkwood_bare", dict(WOODY, impostor=False, viewDistance=500), {
+        "biomes": "Stony ground:1, Granite:0.25", "spacing": 22, "probability": 0.5, "minScale": 0.7, "maxScale": 1.15,
+        "avoid": "Granite blocks:3, Large boulders:2", "maxInstances": 600, "seed": 5113}),
+    ("Euphorbias", "candelabra", dict(WOODY, colliderSurface="Default", windSway=0.004, windBranch=0.0, windFlutter=0.0), {
+        "biomes": "Stony ground:1, Granite:0.3", "spacing": 38, "probability": 0.45, "minScale": 0.45, "maxScale": 0.8,
+        "avoid": "Granite blocks:3, Corkwoods:5", "maxInstances": 300, "seed": 5114}),
+    ("Aloes", "aloe", dict(BUSH, windSway=0.0, windBranch=0.0, windFlutter=0.002, viewDistance=160), {
+        "biomes": "Stony ground:1, Granite:0.4", "spacing": 9, "probability": 0.35, "minScale": 0.7, "maxScale": 1.3, "clusterFrequency": 0.03,
+        "clusterCoverage": 0.4, "avoid": "Granite blocks:2", "seed": 5115}),
+    # the plain: low grey bushes metres apart, thicker along the faint drainage lines (the patch noise)
+    ("Plain bushes", "dwarf_shrub", BUSH, {"biomes": "Gravel plain:1, Stony ground:0.8, Riverbank:0.6", "spacing": 6, "probability": 0.4,
+                                           "minScale": 0.8, "maxScale": 1.7, "clusterFrequency": 0.01, "clusterCoverage": 0.4, "seed": 5116,
+                                           "viewDistance": 220}),
+    ("Bare thorn bushes", "small_thorn_bare", dict(WOODY, impostor=False, viewDistance=500), {
+        "biomes": "Gravel plain:1", "spacing": 55, "probability": 0.35, "minScale": 0.6, "maxScale": 1.0, "clusterFrequency": 0.006,
+        "clusterCoverage": 0.4, "maxInstances": 600, "seed": 5117}),
+]
+
+#: Grass: the savanna's tufts, bleached. The Namib's grasses (Stipagrostis) stand as separate pale tufts with bare
+#: ground between: thin on the gravel plain and thicker in its drainage lines, a fringe along the river, and on the
+#: dunes big clumps metres apart on some of the lower flanks and none on most of the sand.
+GRASS_LODS = [10.0, 26.0, 60.0]     #: cards, fewer cards, then far blades with no cut-out (../savanna/grasses.py)
+PALE = {"colorA": [1.5, 1.4, 1.1], "colorB": [1.3, 1.15, 0.85]}
+GRASS = [
+    ("Plain tufts", "wire", dict(PALE, biomes="Gravel plain:1, Stony ground:0.7, Riverbank:0.5", spacing=1.1, minHeight=0.25, maxHeight=0.5,
+                                 patchFrequency=0.012, patchContrast=3.0, patchOffset=-0.15, radius=140.0, fadeStart=50.0, farDensity=0.5)),
+    ("Plain grass", "dry_tussock", dict(PALE, biomes="Gravel plain:1, Stony ground:0.6, Riverbank:0.8", spacing=0.9, minHeight=0.18,
+                                        maxHeight=0.36, patchFrequency=0.02, patchContrast=3.5, patchOffset=-0.35, radius=110.0,
+                                        fadeStart=45.0, farDensity=0.5, seed=13)),
+    ("River grass", "dropseed", dict(PALE, biomes="Riverbank:1, River:0.15", spacing=1.0, minHeight=0.6, maxHeight=1.0, patchFrequency=0.04,
+                                     patchContrast=2.5, patchOffset=-0.1, radius=150.0, fadeStart=60.0, farDensity=0.5)),
+    ("Dune grass", "thatch", dict(PALE, biomes="Dune:1", spacing=2.6, minHeight=0.7, maxHeight=1.3, maxSlope=0.2, patchFrequency=0.007,
+                                  patchContrast=4.0, patchOffset=-0.42, radius=260.0, fadeStart=90.0, farDensity=0.7, sway=1.0)),
+    ("Dune tufts", "spear", dict(PALE, biomes="Dune:1, Slip face:0.2", spacing=1.6, minHeight=0.35, maxHeight=0.6, maxSlope=0.25,
+                                 patchFrequency=0.009, patchContrast=4.0, patchOffset=-0.45, radius=160.0, fadeStart=60.0, farDensity=0.6,
+                                 seed=17)),
+]
+
+
+def grass_layer(n, name, grass, own):
+    """One GrassLayer of the savanna tuft ``grass``. No ``texture``: each level of the model brings its own material."""
+    fields = {"biomeThreshold": 0.0, "maxSlope": 0.45, "colorFrequency": 0.05, "heightFrequency": 0.09, "heightVariation": 0.3, "maxTilt": 0.12,
+              "seed": n, "fragmentShader": "", "castShadows": True, "shadowDistance": 40.0, "lodDistances": GRASS_LODS, "lodBlend": 5.0,
+              "texture": "", "alphaCutoff": 0.5, "sway": 0.7, "selfShade": 0.3, "mesh": f"models/savanna/grass_{grass}.gltf"}
+    fields.update(own)
+    return obj(n, "GrassLayer", name, fields)
 
 
 # --- the heightmap ------------------------------------------------------------------------------------------------
@@ -484,7 +553,7 @@ def scene(assets, start):
         "borderNoiseFrequency": 0.005, "borderRockStart": SIZE * 0.44, "borderRockEnd": SIZE * 0.47, "borderRock": 1.0,
         "steepStart": 0.36, "steepEnd": 0.5, "detailTexture": "textures/ground_detail.png", "rockMaterial": rock})
     # around each granite its grit and fallen blocks, and on it bare rock (the domes' tops too, not only the steep sides)
-    paint = [painter(10 + k, f"Granite apron {k + 1}", "Stony ground", centre, radius * 1.45, 20.0) for k, (centre, _, radius) in enumerate(GRANITE)]
+    paint = [painter(10 + k, f"Granite apron {k + 1}", "Stony ground", centre, radius * 1.9, 70.0) for k, (centre, _, radius) in enumerate(GRANITE)]
     paint += [painter(30 + k, f"Granite {k + 1}", "Granite", centre, radius * 0.95, 15.0) for k, (centre, _, radius) in enumerate(GRANITE)]
     # the pan's ellipse, as three circles along its long axis
     (cx, cz), a, b, heading = PAN
@@ -503,7 +572,7 @@ def scene(assets, start):
                                                      "biome": "Riverbank", "biomeStrength": 1.0, "biomeFalloff": 8.0, "flatten": False},
                 components=[("Spline", {"closed": False, "points": [[x, 0, z, 1] for x, z in RIVER[:-1]]})])
     layers = []
-    for k, (name, model, base, own) in enumerate(ROCKS + TREES):
+    for k, (name, model, base, own) in enumerate(ROCKS + TREES + PLANTS):
         fields = dict(base)
         fields.update(own)
         fields["mesh"] = f"models/savanna/{model}.gltf"
@@ -515,6 +584,7 @@ def scene(assets, start):
         obj(4, "SceneLook", "SceneLook", {"gameProps": False, "groundAlbedo": [0.5, 0.24, 0.12], "groundBounce": 1.0, **LOOK}),
         obj(5, "Foliage", "Foliage", {"edgeMargin": 45, "colliderFocus": "Player", "preload": True}, children=layers),
         *paint, river_bed, banks,
+        *[grass_layer(200 + k, name, grass, own) for k, (name, grass, own) in enumerate(GRASS)],
         obj(6, "PlayerStart", "PlayerStart", position=(start[0], 12.0, start[1]),
             rotation=(0.0, round(-math.sin(math.radians(start[2]) / 2), 6), 0.0, round(math.cos(math.radians(start[2]) / 2), 6))),
     ]}
@@ -534,7 +604,7 @@ def main(argv=None):
     with open(path, "w") as f:
         json.dump(scene(args.assets, tuple(float(v) for v in args.start.split(","))), f, indent=2)
         f.write("\n")
-    print(f"heights {h.min():.1f}-{h.max():.1f} m, {n}x{n} -> {HEIGHTMAP}; {len(ROCKS) + len(TREES)} foliage layers -> {path}")
+    print(f"heights {h.min():.1f}-{h.max():.1f} m, {n}x{n} -> {HEIGHTMAP}; {len(ROCKS) + len(TREES) + len(PLANTS)} foliage layers, {len(GRASS)} grass layers -> {path}")
     return 0
 
 

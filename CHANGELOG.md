@@ -283,8 +283,11 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   repose. A dry river runs into a white clay pan with dead trees, and a granite
   inselberg stands on a gravel plain. There are seven ground materials from
   Poly Haven scans, among them rippled sand for the gentle slopes. The light is
-  a clear late afternoon. `render.desert_ground` checks the landscape and the
-  maps.
+  a clear late afternoon. A first pass of plants uses the savanna's models:
+  camel thorns, bushes and tall grass along the river, corkwoods, euphorbias
+  and aloes among boulder heaps at the foot of the granite, pale tufts and low
+  bushes on the plain, clumps of dune grass on some lower dune flanks.
+  `render.desert_ground` checks the landscape, the maps and the layers.
 - **Savanna grade** (`tools/blender/savanna/game_scene.py`,
   [docs/21-savanna-foliage.md](docs/21-savanna-foliage.md)):
   `scenes/savanna_foliage.json` is graded washed out and warm (AgX, lower

@@ -1,6 +1,6 @@
 # Namib desert (Blender and scene tools)
 
-The Namib desert biome: its ground, dunes and, in later stages, its plants as game
+The Namib desert biome: its ground, dunes and a first pass of plants (the savanna's models), as game
 assets. The research, the plant list, the budgets and the build order are in
 [docs/22-desert-foliage.md](../../../docs/22-desert-foliage.md). The tools follow the
 savanna's ([../savanna](../savanna/README.md)) and reuse its rocks.

@@ -40,7 +40,9 @@
 
 #include <cmath>
 #include <filesystem>
+#include <fstream>
 #include <functional>
+#include <iterator>
 #include <optional>
 
 namespace {
@@ -1505,7 +1507,7 @@ TB_TEST(SavannaPlants, "render.savanna_plants",
 /// 80 m, their slip faces standing at the angle of repose (a share of the sand steeper than 30 degrees, none
 /// steeper than sand lies, 34); the dry river's bed below the plain, falling to a clay pan lower still and flat
 /// to a few centimetres; a granite inselberg rising 50 m and more, steep-sided, from the plain. Every ground map
-/// the scene's terrain names exists.
+/// the scene's terrain names exists, and so does every model its plant, rock and grass layers name.
 class DesertGround : public Test {
 public:
     void setup(Context&) override
@@ -1590,11 +1592,36 @@ public:
                 if (!std::filesystem::exists(ve::GameObject::assets().resolve(path))) missing += " " + path;
             }
         ctx.check("every ground map exists", missing.empty(), missing.empty() ? "35 maps" : "missing:" + missing);
+        // The scene's plants and grass: every model a layer names exists, and the desert is not bare (camel thorns
+        // on the river, tufts on the plain and the dunes).
+        std::ifstream sceneFile(ve::GameObject::assets().resolve("scenes/desert_foliage.json"));
+        const std::string scene((std::istreambuf_iterator<char>(sceneFile)), std::istreambuf_iterator<char>());
+        std::string noModel;
+        size_t models = 0;
+        const std::string key = "\"mesh\": \"";
+        for (size_t at2 = scene.find(key); at2 != std::string::npos; at2 = scene.find(key, at2 + 1)) {
+            const size_t begin = at2 + key.size();
+            const std::string path = scene.substr(begin, scene.find('"', begin) - begin);
+            ++models;
+            if (!std::filesystem::exists(ve::GameObject::assets().resolve(path))) noModel += " " + path;
+        }
+        auto count = [&](const std::string& what) {
+            size_t n = 0;
+            for (size_t p2 = scene.find(what); p2 != std::string::npos; p2 = scene.find(what, p2 + 1)) ++n;
+            return n;
+        };
+        const size_t grass = count("\"type\": \"GrassLayer\"");
+        ctx.check("every plant, rock and grass layer of the scene names a model that exists", models >= 20 && noModel.empty(),
+                  noModel.empty() ? std::to_string(models) + " layers" : "missing:" + noModel);
+        ctx.check("the scene has camel thorns on the river and grass on the plain and the dunes",
+                  grass >= 5 && count("\"Camel thorns\"") == 1 && count("\"Dune grass\"") == 1 && count("\"Plain tufts\"") == 1,
+                  std::to_string(grass) + " grass layers");
         ctx.pass();
     }
 };
 TB_TEST(DesertGround, "render.desert_ground",
-        "The Namib desert's dune heightmap (plain, sand sea with star dunes at the angle of repose, river, pan, granite) and its ground maps");
+        "The Namib desert's dune heightmap (plain, sand sea with star dunes at the angle of repose, river, pan, granite), its ground maps "
+        "and its plant and grass layers");
 
 /// Coverage-preserving mips: an alpha-tested image (random 2x2-texel specks,
 /// 30 % opaque, like twigs and needles) keeps 30 % of its texels above the
