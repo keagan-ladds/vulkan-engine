@@ -65,6 +65,21 @@ LAYERS = [
     ("Ferns", "sword_fern", LOW, {"spacing": 1.7, "probability": 0.55, "minScale": 0.7, "maxScale": 1.4, "avoid": "Kapoks:2, Limbali:0.8",
                                   "viewDistance": 120, "shadowDistance": 30}),
 ]
+#: grass layer -> (grass model, shortest and tallest tuft m, spacing m, its own fields). The forest's grasses are made
+#: by the savanna's grass tools (``../savanna/grasses.py``, the "forest" atlas), so their models are in models/savanna.
+#: Patches of noise share the floor out: basket grass in a mat over much of it, the taller ones in clumps and stands.
+GRASS = [
+    ("Basket grass", "basket", (0.14, 0.26), 0.34, {"patchFrequency": 0.03, "patchContrast": 2.5, "patchOffset": 0.05, "radius": 45.0,
+                                                    "fadeStart": 24.0, "farDensity": 0.35, "castShadows": False}),
+    ("Forest sedge", "forest_sedge", (0.4, 0.7), 0.6, {"patchFrequency": 0.045, "patchContrast": 3.0, "patchOffset": -0.3, "radius": 70.0,
+                                                       "fadeStart": 40.0, "farDensity": 0.4}),
+    ("Forest grass", "forest_grass", (0.6, 1.0), 0.7, {"patchFrequency": 0.035, "patchContrast": 3.0, "patchOffset": -0.25, "radius": 80.0,
+                                                       "fadeStart": 45.0, "farDensity": 0.4}),
+    ("Palm grass", "palm_grass", (1.3, 1.9), 1.0, {"patchFrequency": 0.018, "patchContrast": 3.5, "patchOffset": -0.35, "radius": 120.0,
+                                                   "fadeStart": 60.0, "farDensity": 0.5}),
+]
+#: where a tuft changes level (m): cards to 10 m, three plain cards to 26 m, then the far blades (no cut-out)
+GRASS_LODS = [10.0, 26.0, 60.0]
 #: the foot trail, as (x, z) across the middle of the map
 TRAIL = [(-140, 60), (-95, 28), (-55, 22), (-20, 4), (14, -6), (48, 8), (85, 2), (130, -30), (170, -34)]
 
@@ -80,6 +95,18 @@ def obj(n, kind, name, fields=None, components=None, children=None, position=(0,
     if children:
         o["children"] = children
     return o
+
+
+def grass_layer(n, name, grass, height, spacing, own):
+    """One GrassLayer of the tuft of ``grass``. No ``texture``: each level of the model brings its own material
+    (the cards their cut-out atlas, the far blades none)."""
+    fields = {"biomes": "*:1, Trail:-2", "biomeThreshold": 0.0, "maxSlope": 0.5, "colorFrequency": 0.06, "heightFrequency": 0.09,
+              "heightVariation": 0.3, "colorA": [0.6, 0.74, 0.46], "colorB": [0.48, 0.64, 0.38], "maxTilt": 0.14, "seed": n, "fragmentShader": "",
+              "castShadows": True, "shadowDistance": 30.0, "spacing": spacing, "minHeight": height[0], "maxHeight": height[1],
+              "lodDistances": GRASS_LODS, "lodBlend": 5.0, "texture": "", "alphaCutoff": 0.5, "sway": 0.5, "selfShade": 1.0,
+              "mesh": f"models/savanna/grass_{grass}.gltf"}
+    fields.update(own)
+    return obj(n, "GrassLayer", name, fields)
 
 
 def scene(assets, start=(-20.0, 4.0, 90.0)):
@@ -120,6 +147,7 @@ def scene(assets, start=(-20.0, 4.0, 90.0)):
                                           "haze": 2.2, "groundAlbedo": [0.07, 0.09, 0.035], "groundBounce": 1.5}),
         obj(5, "Foliage", "Foliage", {"edgeMargin": 45, "colliderFocus": "Player", "preload": True}, children=layers),
         trail,
+        *[grass_layer(200 + k, *row) for k, row in enumerate(GRASS)],
         obj(6, "PlayerStart", "PlayerStart", position=(start[0], 6.0, start[1]),
             rotation=(0.0, round(-math.sin(math.radians(start[2]) / 2), 6), 0.0, round(math.cos(math.radians(start[2]) / 2), 6))),
     ]}
@@ -134,7 +162,7 @@ def main(argv=None):
     with open(path, "w") as f:
         json.dump(scene(args.assets, tuple(float(v) for v in args.start.split(","))), f, indent=2)
         f.write("\n")
-    print(f"{len(LAYERS)} foliage layers -> {path}")
+    print(f"{len(LAYERS)} foliage layers, {len(GRASS)} grass layers -> {path}")
     return 0
 
 

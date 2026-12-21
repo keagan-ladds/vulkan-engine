@@ -96,6 +96,19 @@ GRASSES = {g.name: g for g in (
     Grass("elephant", "Cenchrus purpureus",
           "Elephant grass of the river banks: a green cane-like thicket twice a man's height, with long arching blades.",
           ("tuft_elephant_a", "tuft_elephant_b"), (2.4, 3.4), 1.1, lean=0.18, far_height=0.62, far_width=0.07),
+    # the forest's grasses (the jungle scene), green the year round and broad in the blade, on the "forest" atlas
+    Grass("basket", "Oplismenus hirtellus",
+          "Basket grass: an ankle-high creeping mat of short, broad, wavy leaves over the forest floor.",
+          ("tuft_basket_a", "tuft_basket_b"), (0.14, 0.26), 0.34, lean=0.45, foot=0.3, far_height=0.75, far_width=0.5, far_reach=0.45),
+    Grass("forest_sedge", "Scleria and Mapania species",
+          "Forest sedge: a knee-high fountain of long dark blades arching over to the ground, in damp hollows.",
+          ("tuft_sedge_a", "tuft_sedge_b"), (0.4, 0.7), 0.6, lean=0.3, foot=0.1, far_height=0.75, far_width=0.14, far_reach=0.4),
+    Grass("forest_grass", "Leptaspis zeylanica, Olyra latifolia",
+          "Broad-leaved forest grass: a thigh-high clump of wide, short leaves under thin stalks with narrow spikes.",
+          ("tuft_forest_a", "tuft_forest_b"), (0.6, 1.0), 0.7, lean=0.26, far_height=0.5, far_width=0.16, far_reach=0.4),
+    Grass("palm_grass", "Setaria megaphylla",
+          "Palm grass of gaps and trail sides: a head-high clump of long, broad, pleated leaves like a young palm's.",
+          ("tuft_palm_grass_a", "tuft_palm_grass_b"), (1.3, 1.9), 1.0, lean=0.2, far_height=0.62, far_width=0.13, far_reach=0.4),
 )}
 
 

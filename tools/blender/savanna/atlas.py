@@ -584,6 +584,13 @@ lv.ATLASES = {
         baked("tuft_guinea_a", (480, 620)), baked("tuft_guinea_b", (480, 620)),
         baked("tuft_bristle_a", (430, 560)), baked("tuft_bristle_b", (430, 560)),
     ]),
+    # the forest's grasses (the jungle scene): green, broad-bladed tufts
+    "forest": dict(size=2048, sprites=[
+        baked("tuft_palm_grass_a", (660, 700)), baked("tuft_palm_grass_b", (660, 700)),
+        baked("tuft_forest_a", (520, 560)), baked("tuft_forest_b", (520, 560)),
+        baked("tuft_sedge_a", (600, 400)), baked("tuft_sedge_b", (600, 400)),
+        baked("tuft_basket_a", (520, 240)), baked("tuft_basket_b", (520, 240)),
+    ]),
 }
 
 

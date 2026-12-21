@@ -227,7 +227,8 @@ fig, and reeds and sedges (the game has them). The tools are in
 
 ![The grasses, as the game scatters them](screenshots/savanna/savanna_grass.jpg)
 
-**Grass.** Eleven grasses, each a `GrassLayer` tuft: five cards at level 0
+**Grass.** Eleven grasses (and four green forest grasses for the jungle scene,
+[docs/20-jungle-foliage.md](20-jungle-foliage.md), made the same way on a `forest` atlas), each a `GrassLayer` tuft: five cards at level 0
 (three leaning out of one foot, two crossed upright) and three at level 1; 32
 to 40 and 6 to 8 triangles. Past 26 m the cards give way to **far blades**:
 seven, then (past 60 m) four plain blades several times a real blade's width,

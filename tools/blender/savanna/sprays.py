@@ -194,17 +194,20 @@ def spray_spurs(m, rnd, leaflets, length=0.5, leaf_len=(0.03, 0.045), tint=(1.0,
 
 # ------------------------------------------------------------------------------------------- grass tufts
 
+#: takes the straw stalk sprite to the green of a forest grass's stem
+GREEN_STEM = (0.55, 0.85, 0.5)
 BLADES = ("blade_a", "blade_b", "blade_c", "blade_d", "blade_e", "blade_f", "blade_g", "blade_h")
 
 
 def tuft(m, rnd, blades=60, sprites=BLADES, length=(0.3, 0.5), radius=0.1, spread=0.85, droop=(0.3, 1.1), width=0.42, culms=0,
-         culm_h=(0.7, 0.9), heads=(), head_len=(0.12, 0.16), culm="culm", culm_lean=0.25, tint=(1.0, 1.0, 1.0), heads_per_culm=1, culm_r=0.0022, branchy=False):
+         culm_h=(0.7, 0.9), heads=(), head_len=(0.12, 0.16), culm="culm", culm_lean=0.25, tint=(1.0, 1.0, 1.0), heads_per_culm=1, culm_r=0.0022, branchy=False,
+         culm_tint=(1.0, 1.0, 1.0)):
     """A grass tuft standing on the origin, for a side-on bake: blades fanning out of a tight base, and
     ``culms`` seed stalks above them, each ending in a seed head.
 
     spread: the furthest a blade leans out from upright, radians. droop: how far blades arch over.
     width: blade width against the scanned sprite's. heads: seed head sprites. branchy: stalks fork
-    half-way up, each fork with its own head (wire grass).
+    half-way up, each fork with its own head (wire grass). culm_tint: multiplies the stalks' straw colour.
     """
     def faces_camera(direction):
         """A blade's upper side: towards the camera, turned at random about the blade."""
@@ -230,13 +233,13 @@ def tuft(m, rnd, blades=60, sprites=BLADES, length=(0.3, 0.5), radius=0.1, sprea
         d = norm(Y * math.cos(lean) + out * math.sin(lean))
         h = rnd.uniform(*culm_h)
         pts, top = arc(out * radius * rnd.random(), d, h, rnd.uniform(0.05, 0.35), 7, toward=out - Y * 0.2)
-        tube(m, pts, [culm_r * (1.0 - 0.5 * i / 7) for i in range(8)], "leaf_grass", sides=4, sprite=culm)
+        tube(m, pts, [culm_r * (1.0 - 0.5 * i / 7) for i in range(8)], "leaf_grass", sides=4, sprite=culm, col=culm_tint)
         ends = [(pts[-1], top)]
         if branchy:
             for i in (3, 4, 5):
                 side = norm(rot(top, UP, rnd.choice((-1, 1)) * rnd.uniform(0.4, 0.9)))
                 bp, bt = arc(pts[i], side, h * rnd.uniform(0.2, 0.35), 0.2, 3, toward=Y)
-                tube(m, bp, [culm_r * 0.7] * 4, "leaf_grass", sides=3, sprite=culm)
+                tube(m, bp, [culm_r * 0.7] * 4, "leaf_grass", sides=3, sprite=culm, col=culm_tint)
                 ends.append((bp[-1], bt))
         for tip, t in ends:
             for j in range(heads_per_culm):
@@ -355,6 +358,30 @@ SUBJECTS = {
     "tuft_bristle_b": (lambda m, r: tuft(m, r, blades=130, length=(0.45, 0.85), radius=0.12, culms=7, culm_h=(1.05, 1.55), heads=("bristle",),
                                          head_len=(0.2, 0.28), spread=0.65, culm_lean=0.2, droop=(0.4, 1.2), width=0.5,
                                          tint=(1.02, 0.97, 0.72), culm_r=0.003), 192, 1.0, 1.7, 380),
+    # the forest's grasses ("forest" atlas): the jungle's floor, green the year round and broad in the blade
+    "tuft_basket_a": (lambda m, r: tuft(m, r, blades=90, length=(0.06, 0.13), radius=0.2, spread=1.25, droop=(0.2, 0.9), width=1.25,
+                                        culms=5, culm_h=(0.14, 0.22), heads=("bristle",), head_len=(0.05, 0.07), culm_lean=0.5,
+                                        tint=(0.5, 0.92, 0.36), culm_tint=GREEN_STEM, culm_r=0.0015), 201, 0.5, 0.24, 800),
+    "tuft_basket_b": (lambda m, r: tuft(m, r, blades=100, length=(0.06, 0.14), radius=0.2, spread=1.25, droop=(0.2, 0.9), width=1.25,
+                                        culms=2, culm_h=(0.14, 0.2), heads=("bristle",), head_len=(0.05, 0.07), culm_lean=0.5,
+                                        tint=(0.56, 0.92, 0.38), culm_tint=GREEN_STEM, culm_r=0.0015), 202, 0.5, 0.24, 800),
+    "tuft_sedge_a": (lambda m, r: tuft(m, r, blades=110, length=(0.3, 0.62), radius=0.07, spread=1.05, droop=(0.8, 1.9), width=0.62,
+                                       tint=(0.4, 0.8, 0.32)), 211, 0.9, 0.6, 560),
+    "tuft_sedge_b": (lambda m, r: tuft(m, r, blades=120, length=(0.3, 0.66), radius=0.07, spread=1.05, droop=(0.8, 1.9), width=0.62,
+                                       culms=4, culm_h=(0.5, 0.68), heads=("bristle",), head_len=(0.07, 0.1), culm_lean=0.3,
+                                       tint=(0.44, 0.82, 0.32), culm_tint=GREEN_STEM), 212, 0.9, 0.7, 560),
+    "tuft_forest_a": (lambda m, r: tuft(m, r, blades=110, length=(0.22, 0.42), radius=0.1, spread=1.0, droop=(0.3, 1.1), width=2.0,
+                                        culms=6, culm_h=(0.6, 0.92), heads=("cat_tail",), head_len=(0.12, 0.18), culm_lean=0.35,
+                                        tint=(0.5, 0.9, 0.36), culm_tint=GREEN_STEM, culm_r=0.003), 221, 0.8, 0.95, 520),
+    "tuft_forest_b": (lambda m, r: tuft(m, r, blades=120, length=(0.22, 0.45), radius=0.1, spread=1.0, droop=(0.3, 1.1), width=2.0,
+                                        culms=3, culm_h=(0.55, 0.85), heads=("cat_tail",), head_len=(0.12, 0.18), culm_lean=0.35,
+                                        tint=(0.55, 0.9, 0.38), culm_tint=GREEN_STEM, culm_r=0.003), 222, 0.8, 0.9, 520),
+    "tuft_palm_grass_a": (lambda m, r: tuft(m, r, blades=120, length=(0.7, 1.3), radius=0.14, spread=0.8, droop=(0.6, 1.5), width=1.9,
+                                            culms=5, culm_h=(1.3, 1.85), heads=("cat_tail",), head_len=(0.3, 0.42), culm_lean=0.2,
+                                            tint=(0.46, 0.88, 0.34), culm_tint=GREEN_STEM, culm_r=0.004), 231, 1.8, 1.9, 420),
+    "tuft_palm_grass_b": (lambda m, r: tuft(m, r, blades=130, length=(0.7, 1.35), radius=0.14, spread=0.8, droop=(0.6, 1.5), width=1.9,
+                                            culms=3, culm_h=(1.2, 1.75), heads=("cat_tail",), head_len=(0.3, 0.42), culm_lean=0.2,
+                                            tint=(0.52, 0.88, 0.36), culm_tint=GREEN_STEM, culm_r=0.004), 232, 1.8, 1.8, 420),
 }
 
 
@@ -372,7 +399,7 @@ def fitted(subjects, pixels=640, margin=0.015, tall=960):
         lo, hi = m.bounds()
         w = 2.0 * max(abs(float(lo[0])), abs(float(hi[0]))) + 2 * margin
         h = float(hi[1]) + margin
-        tall_grass = name.startswith(("tuft_elephant", "tuft_guinea", "tuft_yellow_thatch", "tuft_bristle"))
+        tall_grass = name.startswith(("tuft_elephant", "tuft_guinea", "tuft_yellow_thatch", "tuft_bristle", "tuft_palm_grass"))
         out[name] = (fn, seed, w, h, (tall if tall_grass else pixels) / max(w, h))
     return out
 

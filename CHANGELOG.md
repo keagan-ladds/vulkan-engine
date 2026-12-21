@@ -279,6 +279,11 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   puts them on a square kilometre with a dry river and a track; the testbed's
   `render.savanna_plants` checks every model's levels, budgets, leaves,
   colliders and wind.
+- **Jungle grass**: four forest grasses in `scenes/jungle.json` (basket grass,
+  forest sedge, broad-leaved forest grass, head-high palm grass), each a
+  `GrassLayer` of cut-out cards near by and plain untextured blades past 26 m.
+  Made by the savanna's grass tools (`tools/blender/savanna`, `forest` atlas);
+  [docs/20-jungle-foliage.md](docs/20-jungle-foliage.md), "Grass".
 - **Grass tint by biome** (`GrassLayer::tintBiomes`, `tintColor`;
   `GrassDesc::tinted`, `tintColor`): a grass layer can be tinted by the weight
   of one or more biomes, with rules like `biomes` ("Floodplain:1"), so grass

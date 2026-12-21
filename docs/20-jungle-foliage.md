@@ -212,6 +212,32 @@ the 34 impostor atlases of the tree and palm layers and their stumps.
 The testbed's `render.jungle_plants` checks every model: variants, three
 lighter levels, translucent leaves, colliders on trunks only.
 
+### Grass
+
+The forest floor has four grasses, each a `GrassLayer`
+([docs/06-world.md](06-world.md)) in patches of noise:
+
+| Layer | Species | Size | Where |
+|---|---|---|---|
+| Basket grass | *Oplismenus hirtellus* | 0.14-0.26 m, a creeping mat of short broad leaves | Over much of the floor |
+| Forest sedge | *Scleria*, *Mapania* | 0.4-0.7 m, long dark blades arching to the ground | Clumps |
+| Forest grass | *Leptaspis zeylanica*, *Olyra latifolia* | 0.6-1.0 m, wide short leaves under thin spikes | Clumps |
+| Palm grass | *Setaria megaphylla* | 1.3-1.9 m, long broad pleated leaves | Stands, tens of metres apart |
+
+They are made by the savanna's grass tools
+([docs/21-savanna-foliage.md](21-savanna-foliage.md), `tools/blender/savanna`:
+`sprays.py` bakes each tuft to a card, `grasses.py` builds the game tuft), with
+green, broad blades, on an atlas of their own (`forest`). So their files are
+with the savanna's: `models/savanna/grass_<name>.gltf` and
+`textures/savanna/savanna_grass_forest.png`. A tuft is five cut-out cards to
+10 m and three to 26 m; past that it is seven, then four plain broad blades
+with no texture and nothing cut out, so far grass does not break into
+speckle. The trail keeps grass off itself (`FoliageExclusion`). Grass does not
+keep off trunks: a tuft can stand against a tree's foot.
+
+`render.jungle_plants` also checks that the scene has the four layers and that
+each model is cards, then untextured far blades.
+
 ## Not done yet
 
 - A jungle biome inside the main world (`scenes/savanna.json` still grows the

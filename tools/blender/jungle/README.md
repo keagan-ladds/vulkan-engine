@@ -41,7 +41,7 @@ the pictures.
 | `lookdev.py` | Renders each plant alone next to a 2 m pole, labelled with its triangles and height. |
 | `scene.py` | Scatters every plant along a forest trail for a look at them together. |
 | `export.py` | Writes each plant as `models/jungle/<name>.gltf` (variants, three levels of detail, collider, stump unless the species is in `NO_STUMP`), the textures and the material files. Exporting a few species keeps the other rows of `jungle_plants.json`. |
-| `game_scene.py` | Writes `scenes/jungle.json`: terrain, trail, air and one foliage layer per plant (`LAYERS`). |
+| `game_scene.py` | Writes `scenes/jungle.json`: terrain, trail, air, one foliage layer per plant (`LAYERS`) and four grass layers (`GRASS`; the tufts are made by `../savanna/grasses.py`). |
 
 ## Add a plant
 

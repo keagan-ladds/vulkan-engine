@@ -53,8 +53,8 @@ jx.LEAF_THROUGH.update({"thorn": (0.45, (0.95, 1.0, 0.55)), "broad": (0.4, (0.95
 jx.NO_STUMP |= {"termite_mound"}
 
 GRASS_TEXTURE = "savanna_grass_tufts.png"
-#: leaf atlas -> the game texture its grass cards are drawn from (the tall grasses have a sheet of their own)
-GRASS_TEXTURES = {"grass": GRASS_TEXTURE, "tall": "savanna_grass_tall.png"}
+#: leaf atlas -> the game texture its grass cards are drawn from (the tall grasses and the forest's have sheets of their own)
+GRASS_TEXTURES = {"grass": GRASS_TEXTURE, "tall": "savanna_grass_tall.png", "forest": "savanna_grass_forest.png"}
 
 
 def write_grass_texture(assets, atlas="grass"):
@@ -74,7 +74,7 @@ def write_grass_texture(assets, atlas="grass"):
 
 
 def write_grass_material(assets):
-    """The grass materials: ``savanna_leaf_grass.material`` and ``savanna_leaf_tall.material``, the cards' cut-out
+    """The grass materials: ``savanna_leaf_grass.material``, ``savanna_leaf_tall.material`` and ``savanna_leaf_forest.material``, the cards' cut-out
     textures alone (all the grass shader reads), and ``savanna_grass_far.material`` for the far blades, which have no texture: their colour is in their
     vertices, and nothing of them is cut out."""
     S = plants.lv.SET

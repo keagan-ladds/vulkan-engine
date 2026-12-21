@@ -1354,11 +1354,30 @@ public:
         ctx.check("plants with a trunk bring a collider, the others none", badColliders.empty(), badColliders.empty() ? "all" : "wrong:" + badColliders);
         ctx.check("every level carries painted wind weights (leaf tips that flutter, parts that ride a branch)", badWind.empty(),
                   badWind.empty() ? "all" : "not:" + badWind);
+
+        // the forest floor's grasses (made by the savanna's grass tools, so in models/savanna): the jungle scene has a
+        // GrassLayer of each, and each is cards near by and plain blades with nothing to cut out far off
+        std::string scene;
+        if (std::ifstream in{ve::GameObject::assets().resolve("scenes/jungle.json")}) scene.assign(std::istreambuf_iterator<char>(in), {});
+        std::string badGrass;
+        for (const char* grass : {"basket", "forest_sedge", "forest_grass", "palm_grass"}) {
+            const std::string path = std::string("models/savanna/grass_") + grass + ".gltf";
+            const ve::LodModel model = ve::loadLodModel(ve::GameObject::assets(), path);
+            bool ok = scene.find(path) != std::string::npos && model.variants.size() == 1 && model.variants[0].levels.size() == 4;
+            for (size_t i = 0; ok && i < 4; ++i) {
+                const auto& level = model.variants[0].levels[i];
+                const bool textured = !level.materials.empty() && level.materials[0] && level.materials[0]->texture(0);
+                ok = textured == (i < 2);
+            }
+            if (!ok) badGrass += std::string(" ") + grass;
+        }
+        ctx.check("the jungle scene has four grass layers: cards near by, far blades with no texture to cut out", badGrass.empty(),
+                  badGrass.empty() ? "all" : "wrong:" + badGrass);
         ctx.pass();
     }
 };
 TB_TEST(JunglePlants, "render.jungle_plants",
-        "The jungle plant models: variants with three lighter levels each, translucent leaves, colliders for trunks only, painted wind weights");
+        "The jungle plant models: variants with three lighter levels each, translucent leaves, colliders for trunks only, painted wind weights; the forest grasses");
 
 /// The savanna plants and grasses (sandbox/assets/models/savanna, written by tools/blender/savanna/export.py):
 /// every plant gives variants with three levels of detail, each lighter than the one before and the first
@@ -1437,7 +1456,8 @@ public:
         ctx.check("every level of the swaying plants carries painted wind weights", badWind.empty(), badWind.empty() ? "all" : "not:" + badWind);
 
         static constexpr const char* kGrasses[] = {"lawn", "dry_tussock", "red_oat", "spear", "wire", "dropseed", "thatch",
-                                                   "bristle", "guinea", "yellow_thatch", "elephant"};
+                                                   "bristle", "guinea", "yellow_thatch", "elephant",
+                                                   "basket", "forest_sedge", "forest_grass", "palm_grass"};
         std::string badGrass;
         size_t most = 0;
         for (const char* grass : kGrasses) {

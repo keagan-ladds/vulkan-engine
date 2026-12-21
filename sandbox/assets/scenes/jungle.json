@@ -1028,6 +1028,266 @@
       ]
     },
     {
+      "id": "1b091e00000000c8",
+      "type": "GrassLayer",
+      "name": "Basket grass",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "biomes": "*:1, Trail:-2",
+        "biomeThreshold": 0.0,
+        "maxSlope": 0.5,
+        "colorFrequency": 0.06,
+        "heightFrequency": 0.09,
+        "heightVariation": 0.3,
+        "colorA": [
+          0.6,
+          0.74,
+          0.46
+        ],
+        "colorB": [
+          0.48,
+          0.64,
+          0.38
+        ],
+        "maxTilt": 0.14,
+        "seed": 200,
+        "fragmentShader": "",
+        "castShadows": false,
+        "shadowDistance": 30.0,
+        "spacing": 0.34,
+        "minHeight": 0.14,
+        "maxHeight": 0.26,
+        "lodDistances": [
+          10.0,
+          26.0,
+          60.0
+        ],
+        "lodBlend": 5.0,
+        "texture": "",
+        "alphaCutoff": 0.5,
+        "sway": 0.5,
+        "selfShade": 1.0,
+        "mesh": "models/savanna/grass_basket.gltf",
+        "patchFrequency": 0.03,
+        "patchContrast": 2.5,
+        "patchOffset": 0.05,
+        "radius": 45.0,
+        "fadeStart": 24.0,
+        "farDensity": 0.35
+      }
+    },
+    {
+      "id": "1b091e00000000c9",
+      "type": "GrassLayer",
+      "name": "Forest sedge",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "biomes": "*:1, Trail:-2",
+        "biomeThreshold": 0.0,
+        "maxSlope": 0.5,
+        "colorFrequency": 0.06,
+        "heightFrequency": 0.09,
+        "heightVariation": 0.3,
+        "colorA": [
+          0.6,
+          0.74,
+          0.46
+        ],
+        "colorB": [
+          0.48,
+          0.64,
+          0.38
+        ],
+        "maxTilt": 0.14,
+        "seed": 201,
+        "fragmentShader": "",
+        "castShadows": true,
+        "shadowDistance": 30.0,
+        "spacing": 0.6,
+        "minHeight": 0.4,
+        "maxHeight": 0.7,
+        "lodDistances": [
+          10.0,
+          26.0,
+          60.0
+        ],
+        "lodBlend": 5.0,
+        "texture": "",
+        "alphaCutoff": 0.5,
+        "sway": 0.5,
+        "selfShade": 1.0,
+        "mesh": "models/savanna/grass_forest_sedge.gltf",
+        "patchFrequency": 0.045,
+        "patchContrast": 3.0,
+        "patchOffset": -0.3,
+        "radius": 70.0,
+        "fadeStart": 40.0,
+        "farDensity": 0.4
+      }
+    },
+    {
+      "id": "1b091e00000000ca",
+      "type": "GrassLayer",
+      "name": "Forest grass",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "biomes": "*:1, Trail:-2",
+        "biomeThreshold": 0.0,
+        "maxSlope": 0.5,
+        "colorFrequency": 0.06,
+        "heightFrequency": 0.09,
+        "heightVariation": 0.3,
+        "colorA": [
+          0.6,
+          0.74,
+          0.46
+        ],
+        "colorB": [
+          0.48,
+          0.64,
+          0.38
+        ],
+        "maxTilt": 0.14,
+        "seed": 202,
+        "fragmentShader": "",
+        "castShadows": true,
+        "shadowDistance": 30.0,
+        "spacing": 0.7,
+        "minHeight": 0.6,
+        "maxHeight": 1.0,
+        "lodDistances": [
+          10.0,
+          26.0,
+          60.0
+        ],
+        "lodBlend": 5.0,
+        "texture": "",
+        "alphaCutoff": 0.5,
+        "sway": 0.5,
+        "selfShade": 1.0,
+        "mesh": "models/savanna/grass_forest_grass.gltf",
+        "patchFrequency": 0.035,
+        "patchContrast": 3.0,
+        "patchOffset": -0.25,
+        "radius": 80.0,
+        "fadeStart": 45.0,
+        "farDensity": 0.4
+      }
+    },
+    {
+      "id": "1b091e00000000cb",
+      "type": "GrassLayer",
+      "name": "Palm grass",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "biomes": "*:1, Trail:-2",
+        "biomeThreshold": 0.0,
+        "maxSlope": 0.5,
+        "colorFrequency": 0.06,
+        "heightFrequency": 0.09,
+        "heightVariation": 0.3,
+        "colorA": [
+          0.6,
+          0.74,
+          0.46
+        ],
+        "colorB": [
+          0.48,
+          0.64,
+          0.38
+        ],
+        "maxTilt": 0.14,
+        "seed": 203,
+        "fragmentShader": "",
+        "castShadows": true,
+        "shadowDistance": 30.0,
+        "spacing": 1.0,
+        "minHeight": 1.3,
+        "maxHeight": 1.9,
+        "lodDistances": [
+          10.0,
+          26.0,
+          60.0
+        ],
+        "lodBlend": 5.0,
+        "texture": "",
+        "alphaCutoff": 0.5,
+        "sway": 0.5,
+        "selfShade": 1.0,
+        "mesh": "models/savanna/grass_palm_grass.gltf",
+        "patchFrequency": 0.018,
+        "patchContrast": 3.5,
+        "patchOffset": -0.35,
+        "radius": 120.0,
+        "fadeStart": 60.0,
+        "farDensity": 0.5
+      }
+    },
+    {
       "id": "1b091e0000000006",
       "type": "PlayerStart",
       "name": "PlayerStart",
