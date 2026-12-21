@@ -1524,6 +1524,166 @@ TB_TEST(SavannaPlants, "render.savanna_plants",
         "The savanna plant, grass and rock models: variants with three lighter levels, budgets, translucent leaves, colliders, "
         "wind, the rocks' tangent frames");
 
+/// The swamp (sandbox/assets, written by tools/blender/swamp/swamp.py and game_scene.py; docs/23-swamp-foliage.md).
+/// Its plants give variants with three lighter levels inside their budgets, translucent leaves, colliders for the
+/// trunks, painted wind. Its grasses are tufts of cards near by and plain far blades. The water lily is a "tuft" whose
+/// pads lie 0.5 m above its root, because grass that grows in water roots on the bed: the heightmap gives every
+/// lagoon a flat shelf at exactly that depth, and the scene's lily layer grows only there. The heightmap holds the
+/// delta it was made for: a deep channel, shelves for the papyrus, a floodplain partly under shallow water, islands.
+class SwampPlants : public Test {
+public:
+    void setup(Context&) override
+    {
+        ve::AssetManager& assets = ve::GameObject::assets();
+        const std::filesystem::path sandbox = TB_SANDBOX_ASSETS;
+        const auto& paths = assets.searchPaths();
+        if (std::find(paths.begin(), paths.end(), sandbox) == paths.end()) assets.addSearchPath(sandbox);
+    }
+    void update(Context& ctx, float) override
+    {
+        struct Plant {
+            const char* name;
+            size_t budget; ///< most triangles at the full-detail level
+            bool trunk;    ///< has a collider
+            bool leaves;   ///< has leaves (translucent ones)
+            bool moves;    ///< sways in the wind
+        };
+        // The trees are scanned ones (tools/blender/swamp/scans.py): a photogrammetry trunk and a card for every
+        // branch unit of the scan, so their full-detail level is several times a built tree's.
+        static constexpr Plant kPlants[] = {
+            {"fan_palm", 9000, true, true, true},       {"fan_palm_young", 3000, false, true, true}, {"wild_date_palm", 9000, true, true, true},
+            {"jackalberry", 26000, true, true, true},   {"water_berry", 26000, true, true, true},    {"water_fig", 11000, true, true, true},
+            {"drowned_tree", 18000, true, false, true}, {"papyrus_clump", 1500, false, true, true},  {"reed_stand", 4500, false, true, true},
+            {"bulrush_clump", 1800, false, true, true}, {"lily_patch", 800, false, true, false}};
+        size_t variants = 0;
+        std::string badLevels, badBudget, badLeaves, badColliders, badWind;
+        for (const Plant& plant : kPlants) {
+            const ve::LodModel model = ve::loadLodModel(ve::GameObject::assets(), std::string("models/swamp/") + plant.name + ".gltf");
+            variants += model.variants.size();
+            if (model.variants.size() < 2) badLevels += std::string(" ") + plant.name + "(variants)";
+            for (const ve::LodVariant& v : model.variants) {
+                bool lighter = v.levels.size() == 3;
+                for (size_t i = 1; lighter && i < v.levels.size(); ++i)
+                    lighter = v.levels[i].data.indices.size() < v.levels[i - 1].data.indices.size();
+                if (!lighter) badLevels += " " + v.name;
+                if (v.levels.empty()) continue;
+                const size_t triangles = v.levels[0].data.indices.size() / 3;
+                if (triangles > plant.budget) badBudget += " " + v.name + "(" + std::to_string(triangles) + ")";
+                bool translucent = false;
+                for (const auto& m : v.levels[0].materials)
+                    if (auto* sm = dynamic_cast<const ve::StandardMaterial*>(m.get())) translucent = translucent || sm->translucency() > 0.0f;
+                if (translucent != plant.leaves) badLeaves += " " + v.name;
+                if (v.collider.indices.empty() == plant.trunk) badColliders += " " + v.name;
+                for (const auto& level : v.levels) {
+                    bool authored = !level.data.vertices.empty(), moves = false;
+                    for (const ve::Vertex& vert : level.data.vertices) {
+                        authored = authored && vert.wind.w == 255;
+                        moves = moves || vert.wind.x > 128 || vert.wind.y > 128;
+                    }
+                    if (!authored || moves != plant.moves) {
+                        badWind += " " + v.name;
+                        break;
+                    }
+                }
+            }
+        }
+        ctx.check("every swamp plant has variants with three levels, each lighter than the last", badLevels.empty(),
+                  std::to_string(variants) + " variants" + (badLevels.empty() ? "" : "; wrong:" + badLevels));
+        ctx.check("the full-detail level stays inside its layer's budget", badBudget.empty(), badBudget.empty() ? "all" : "over:" + badBudget);
+        ctx.check("leaf and frond cards arrive translucent, a dead tree's bare wood does not", badLeaves.empty(), badLeaves.empty() ? "all" : "not:" + badLeaves);
+        ctx.check("trees and palms bring a collider, the low plants none", badColliders.empty(), badColliders.empty() ? "all" : "wrong:" + badColliders);
+        ctx.check("every level carries painted wind weights; lily pads lie still", badWind.empty(), badWind.empty() ? "all" : "not:" + badWind);
+
+        // The grasses, the lily among them: cards near by (cut out of their texture), then far blades (the lily: plain
+        // pads) with no texture to cut out.
+        constexpr float kLilyDepth = 0.5f; // as swamp.py's and game_scene.py's LILY_DEPTH
+        std::string badGrass;
+        float padsFrom = 1e9f, padsTo = -1e9f;
+        for (const char* grass : {"papyrus", "reed", "bulrush", "miscanthus", "sedge", "hippo_grass", "lily"}) {
+            const ve::LodModel model = ve::loadLodModel(ve::GameObject::assets(), std::string("models/swamp/grass_") + grass + ".gltf");
+            bool ok = model.variants.size() == 1 && model.variants[0].levels.size() == 4;
+            if (ok) {
+                const auto& levels = model.variants[0].levels;
+                auto triangles = [&](size_t i) { return levels[i].data.indices.size() / 3; };
+                auto textured = [&](size_t i) { return !levels[i].materials.empty() && levels[i].materials[0] && levels[i].materials[0]->texture(0); };
+                ok = triangles(0) <= 48 && triangles(1) < triangles(0) && triangles(2) <= 24 && triangles(3) < triangles(2) && textured(0) &&
+                     textured(1) && !textured(2) && !textured(3);
+                if (std::string(grass) == "lily")
+                    for (const auto& level : levels)
+                        for (const ve::Vertex& vert : level.data.vertices) {
+                            padsFrom = std::min(padsFrom, vert.position.y);
+                            padsTo = std::max(padsTo, vert.position.y);
+                        }
+            }
+            if (!ok) badGrass += std::string(" ") + grass;
+        }
+        ctx.check("every swamp grass is one tuft: two levels of cards (48 triangles at most), two with no texture to cut out", badGrass.empty(),
+                  badGrass.empty() ? "7 grasses" : "wrong:" + badGrass);
+        ctx.check("the lily tuft's pads lie just over 0.5 m above its root (the water line of its shelf), a finger's width deep in all",
+                  padsFrom > kLilyDepth && padsFrom < kLilyDepth + 0.03f && padsTo < kLilyDepth + 0.05f, fmt(padsFrom) + " - " + fmt(padsTo) + " m");
+
+        // The heightmap, as tools/blender/swamp/game_scene.py writes it.
+        constexpr float kTop = 32.0f, kLevel = 10.0f;
+        std::shared_ptr<const ve::TerrainHeightmap> hm;
+        try {
+            hm = ve::TerrainHeightmap::load("terrain/swamp_delta.png");
+        } catch (const std::exception& e) {
+            ctx.fail(e.what());
+            return;
+        }
+        ctx.check("the heightmap matches the terrain's 1 m grid", hm->width == 1025 && hm->height == 1025,
+                  std::to_string(hm->width) + " x " + std::to_string(hm->height));
+        size_t open = 0, papyrus = 0, shelf = 0, shallows = 0, damp = 0, island = 0;
+        float deepest = 0.0f, highest = 0.0f;
+        for (const uint16_t sample : hm->samples) {
+            const float depth = kLevel - float(sample) / 65535.0f * kTop;
+            deepest = std::max(deepest, depth);
+            highest = std::max(highest, -depth);
+            if (depth > 1.32f) ++open;
+            else if (depth > 0.55f && depth < 0.97f) ++papyrus;
+            else if (std::abs(depth - kLilyDepth) < 0.002f) ++shelf;
+            else if (depth > 0.0f && depth < 0.45f) ++shallows;
+            else if (depth <= 0.0f && depth > -0.45f) ++damp;
+            else if (depth <= -0.45f) ++island;
+        }
+        const float all = float(hm->samples.size());
+        auto share = [&](size_t n) { return std::to_string(int(100.0f * float(n) / all + 0.5f)) + " %"; };
+        ctx.check("channels over 2 m deep, islands 1 to 3 m above the water", deepest > 2.0f && deepest < 3.5f && highest > 1.0f && highest < 3.0f,
+                  "deepest " + fmt(deepest) + " m, highest " + fmt(highest) + " m");
+        ctx.check("the lagoons have a flat shelf at the lilies' depth, to the millimetre", float(shelf) / all > 0.01f, share(shelf) + " of the map");
+        ctx.check("open water, papyrus shelves, flooded grassland, damp floodplain and islands each have their share",
+                  float(open) / all > 0.02f && float(papyrus) / all > 0.03f && float(shallows) / all > 0.2f && float(damp) / all > 0.25f &&
+                      float(island) / all > 0.05f,
+                  "open " + share(open) + ", papyrus " + share(papyrus) + ", shallows " + share(shallows) + ", damp " + share(damp) + ", island " +
+                      share(island));
+
+        // The scene: every model a layer names exists; the water fills the heightmap and does not carve; the lilies
+        // grow in water of their own depth only.
+        std::ifstream sceneFile(ve::GameObject::assets().resolve("scenes/swamp_foliage.json"));
+        const std::string scene((std::istreambuf_iterator<char>(sceneFile)), std::istreambuf_iterator<char>());
+        std::string noModel;
+        size_t models = 0;
+        const std::string key = "\"mesh\": \"";
+        for (size_t at = scene.find(key); at != std::string::npos; at = scene.find(key, at + 1)) {
+            const size_t begin = at + key.size();
+            const std::string path = scene.substr(begin, scene.find('"', begin) - begin);
+            ++models;
+            if (!std::filesystem::exists(ve::GameObject::assets().resolve(path))) noModel += " " + path;
+        }
+        ctx.check("every plant and grass layer of the scene names a model that exists", models >= 25 && noModel.empty(),
+                  noModel.empty() ? std::to_string(models) + " layers" : "missing:" + noModel);
+        auto has = [&](const std::string& what) { return scene.find(what) != std::string::npos; };
+        ctx.check("the scene has the delta's water (a lake that fills, not carves), papyrus, and lilies in water of their own depth",
+                  has("\"Delta water\"") && has("\"carve\": false") && has("\"Papyrus\"") && has("\"Water lilies\"") &&
+                      has("\"minWaterDepth\": 0.47") && has("\"maxWaterDepth\": 0.53"),
+                  "");
+        ctx.pass();
+    }
+};
+TB_TEST(SwampPlants, "render.swamp_plants",
+        "The swamp: plant models (levels, budgets, translucency, colliders, wind), grass tufts, the lily's pads at its shelf's water line, the "
+        "delta heightmap's zones, the scene's layers");
+
 /// The Namib desert's ground (sandbox/assets, written by tools/blender/desert/game_scene.py and ground.py): the
 /// dune heightmap decodes to the terrain's 1 m grid and holds the landscape it was made for. In the north-east a
 /// gravel plain within a metre of flat; in the south-west a sea of sand with dunes over 60 m and star dunes over

@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "mode": "Cutout",
+  "albedo": "textures/swamp/swamp_grass_albedo.png",
+  "normal": "textures/swamp/swamp_grass_normal.jpg",
+  "metallicRoughness": "textures/swamp/swamp_grass_orm.jpg",
+  "occlusion": "textures/swamp/swamp_grass_orm.jpg",
+  "alphaCutoff": 0.5,
+  "baseColor": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+  ],
+  "roughness": 1.0,
+  "metallic": 0.0,
+  "normalStrength": 1.0,
+  "vertexColorWeight": 1.0,
+  "translucency": 0.4,
+  "translucencyColor": [
+    0.8,
+    1.0,
+    0.55
+  ]
+}

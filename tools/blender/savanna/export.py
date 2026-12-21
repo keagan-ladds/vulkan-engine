@@ -262,7 +262,7 @@ def main(argv=None):
     grass_names = [n for n in names if n in grasses.GRASSES]
     if plant_names:
         jx.main(plant_names + (["--assets", args.assets]) + (["--no-textures"] if args.no_textures else []))
-    report_path = os.path.join(args.assets, "models", plants.lv.SET, "savanna_grasses.json")
+    report_path = os.path.join(args.assets, "models", plants.lv.SET, f"{plants.lv.SET}_grasses.json")
     report = {}
     if os.path.exists(report_path):
         with open(report_path) as f:
@@ -282,7 +282,7 @@ def main(argv=None):
             json.dump(report, f, indent=1)
             f.write("\n")
     if rock_names:
-        report_path = os.path.join(args.assets, "models", plants.lv.SET, "savanna_rocks.json")
+        report_path = os.path.join(args.assets, "models", plants.lv.SET, f"{plants.lv.SET}_rocks.json")
         report = {}
         if os.path.exists(report_path):
             with open(report_path) as f:

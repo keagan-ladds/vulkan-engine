@@ -44,6 +44,7 @@ RULES = [
     ("tools/blender/militia/game_sign.py", ["render.road_sign"], []),
     ("tools/blender/jungle/export.py", ["render.jungle_plants"], []),
     ("tools/blender/jungle/plants.py", ["render.jungle_plants"], []),
+    ("tools/blender/swamp/*", ["render.swamp_plants"], []),
     ("tools/blender/*", [], []),
     ("tools/*", [], []),
     ("templates/*", [], []),
@@ -89,6 +90,11 @@ RULES = [
     ("sandbox/assets/scenes/militia_outpost.json", [], []),  # (not in the autotest: load it with SAVANNA_SCENE)
     ("sandbox/assets/scenes/jungle.json", [], []),  # (not in the autotest: load it with SAVANNA_SCENE)
     ("sandbox/assets/models/jungle/*", ["render.jungle_plants"], []),
+    ("sandbox/assets/models/swamp/*", ["render.swamp_plants"], []),
+    ("sandbox/assets/materials/swamp/*", ["render.swamp_plants"], []),
+    ("sandbox/assets/textures/swamp/*", ["render.swamp_plants"], []),
+    ("sandbox/assets/scenes/swamp_foliage.json", ["render.swamp_plants"], []),
+    ("sandbox/assets/terrain/swamp_delta.png", ["render.swamp_plants"], []),
     ("sandbox/assets/materials/jungle/*", ["render.jungle_plants"], []),
     ("sandbox/assets/textures/jungle/*", ["render.jungle_plants"], []),
     ("sandbox/assets/*", [], ["gameplay"]),

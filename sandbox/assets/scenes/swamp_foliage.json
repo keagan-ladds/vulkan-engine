@@ -1,0 +1,3140 @@
+{
+  "version": 1,
+  "objects": [
+    {
+      "id": "5a3b000000000001",
+      "type": "Terrain",
+      "name": "Terrain",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "seed": 29,
+        "size": 1024.0,
+        "cellSize": 1.0,
+        "heightmap": "terrain/swamp_delta.png",
+        "heightRange": [
+          0.0,
+          32.0
+        ],
+        "proceduralOnHeightmap": 0.0,
+        "biomes": [
+          {
+            "name": "Floodplain",
+            "color": [
+              0.0976,
+              0.1221,
+              0.0319
+            ],
+            "color2": [
+              0.1329,
+              0.1384,
+              0.0395
+            ],
+            "colorNoiseFrequency": 0.015,
+            "colorNoiseSeed": 31,
+            "patchColor": [
+              0.0685,
+              0.0723,
+              0.0232
+            ],
+            "patchFrequency": 0.03,
+            "patchSeed": 41,
+            "patchCoverage": 0.35,
+            "patchStrength": 0.6,
+            "material": {
+              "albedo": "textures/ground/soil_albedo.png",
+              "normal": "textures/ground/soil_normal.png",
+              "roughness": "textures/ground/soil_roughness.png",
+              "ao": "textures/ground/soil_ao.png",
+              "size": 3.0,
+              "tint": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "normalStrength": 1.0,
+              "biomeColor": 0.9
+            }
+          },
+          {
+            "name": "Island",
+            "color": [
+              0.2874,
+              0.2307,
+              0.0802
+            ],
+            "color2": [
+              0.2159,
+              0.1946,
+              0.0648
+            ],
+            "colorNoiseFrequency": 0.012,
+            "colorNoiseSeed": 33,
+            "patchColor": [
+              0.162,
+              0.1221,
+              0.0482
+            ],
+            "patchFrequency": 0.03,
+            "patchSeed": 43,
+            "patchCoverage": 0.3,
+            "patchStrength": 0.6,
+            "minHeight": 10.95,
+            "coverage": 1.0,
+            "coverageFrequency": 0.0,
+            "material": {
+              "albedo": "textures/ground/soil_albedo.png",
+              "normal": "textures/ground/soil_normal.png",
+              "roughness": "textures/ground/soil_roughness.png",
+              "ao": "textures/ground/soil_ao.png",
+              "size": 3.0,
+              "tint": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "normalStrength": 1.0,
+              "biomeColor": 0.85
+            }
+          },
+          {
+            "name": "Salt pan",
+            "color": [
+              0.7605,
+              0.7157,
+              0.5776
+            ],
+            "color2": [
+              0.6308,
+              0.5776,
+              0.4452
+            ],
+            "colorNoiseFrequency": 0.03,
+            "material": {
+              "albedo": "textures/ground/sand_albedo.png",
+              "normal": "textures/ground/sand_normal.png",
+              "roughness": "textures/ground/sand_roughness.png",
+              "ao": "textures/ground/sand_ao.png",
+              "size": 4.0,
+              "tint": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "normalStrength": 1.0,
+              "biomeColor": 0.85
+            }
+          },
+          {
+            "name": "Lagoon",
+            "color": [
+              0.0513,
+              0.0423,
+              0.0232
+            ],
+            "color2": [
+              0.0685,
+              0.0545,
+              0.0296
+            ],
+            "material": {
+              "albedo": "textures/ground/soil_albedo.png",
+              "normal": "textures/ground/soil_normal.png",
+              "roughness": "textures/ground/soil_roughness.png",
+              "ao": "textures/ground/soil_ao.png",
+              "size": 3.0,
+              "tint": [
+                0.8,
+                0.8,
+                0.8
+              ],
+              "normalStrength": 1.0,
+              "biomeColor": 0.95
+            }
+          }
+        ],
+        "borderStart": 465.92,
+        "borderEnd": 512.0,
+        "borderHeight": 5.0,
+        "borderNoise": 3.0,
+        "borderNoiseFrequency": 0.01,
+        "borderRockStart": 614.4,
+        "borderRockEnd": 716.8,
+        "borderRock": 0.0,
+        "mudColor": [
+          0.0545,
+          0.0578,
+          0.0232
+        ],
+        "detailTexture": "textures/ground_detail.png",
+        "rockMaterial": {
+          "albedo": "textures/ground/rock_albedo.png",
+          "normal": "textures/ground/rock_normal.png",
+          "roughness": "textures/ground/rock_roughness.png",
+          "ao": "textures/ground/rock_ao.png",
+          "size": 8.0,
+          "tint": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "normalStrength": 1.0
+        }
+      }
+    },
+    {
+      "id": "5a3b000000000002",
+      "type": "Weather",
+      "name": "Weather",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "startWeather": 0,
+        "coverageScale": 0.45,
+        "rainSound": "audio/rain_loop.wav",
+        "stormSound": "audio/rain_thunder_loop.wav",
+        "windSound": "audio/wind_loop.wav"
+      }
+    },
+    {
+      "id": "5a3b000000000003",
+      "type": "DayNightCycle",
+      "name": "DayNight",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "timeOfDay": 15.75,
+        "timeKeys": true
+      }
+    },
+    {
+      "id": "5a3b000000000004",
+      "type": "SceneLook",
+      "name": "SceneLook",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "gameProps": false,
+        "groundAlbedo": [
+          0.1,
+          0.13,
+          0.05
+        ],
+        "groundBounce": 1.0,
+        "contactShadows": 0.35,
+        "fogDensity": 0.0016,
+        "fogHeightFalloff": 0.03,
+        "fogBaseHeight": 10.0,
+        "sunShafts": 0.5,
+        "multipleScattering": 1.1,
+        "haze": 1.4,
+        "sunTint": [
+          1.0,
+          0.94,
+          0.84
+        ],
+        "bloom": 0.06,
+        "grading": true,
+        "tonemapper": 2,
+        "exposureEV": 0.3,
+        "contrast": 1.02,
+        "saturation": 0.95,
+        "vibrance": 0.0,
+        "temperature": 6.0
+      }
+    },
+    {
+      "id": "5a3b000000000005",
+      "type": "Foliage",
+      "name": "Foliage",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "edgeMargin": 20,
+        "colliderFocus": "Player",
+        "preload": true
+      },
+      "children": [
+        {
+          "id": "5a3b000000000064",
+          "type": "GameObject",
+          "name": "Jackalberries",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.1,
+                "sink": 0.2,
+                "maxSlope": 0.5,
+                "biomes": "*:1, Salt pan:-2",
+                "biomeThreshold": 0.0,
+                "viewDistance": 1200,
+                "shadowDistance": 180,
+                "colliderSurface": "Wood",
+                "farDistance": 2500,
+                "windSway": 0.02,
+                "windBranch": 0.05,
+                "windFlutter": 0.006,
+                "impostor": true,
+                "meshLevels": 3,
+                "lodThresholds": [
+                  0.3,
+                  0.12,
+                  0.04
+                ],
+                "promoteDistance": 8,
+                "promoteType": "ChoppableTree",
+                "spacing": 16,
+                "probability": 0.55,
+                "minScale": 0.85,
+                "maxScale": 1.15,
+                "minHeight": 10.5,
+                "maxHeight": 11.5,
+                "maxInstances": 1500,
+                "farMaxInstances": 3000,
+                "mesh": "models/swamp/jackalberry.gltf",
+                "seed": 5100,
+                "states": "Stump = models/swamp/jackalberry_stump.gltf"
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a3b000000000065",
+          "type": "GameObject",
+          "name": "Water berries",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.1,
+                "sink": 0.2,
+                "maxSlope": 0.5,
+                "biomes": "*:1, Salt pan:-2",
+                "biomeThreshold": 0.0,
+                "viewDistance": 900,
+                "shadowDistance": 180,
+                "colliderSurface": "Wood",
+                "farDistance": 2500,
+                "windSway": 0.02,
+                "windBranch": 0.05,
+                "windFlutter": 0.006,
+                "impostor": true,
+                "meshLevels": 3,
+                "lodThresholds": [
+                  0.3,
+                  0.12,
+                  0.04
+                ],
+                "promoteDistance": 8,
+                "promoteType": "ChoppableTree",
+                "spacing": 10,
+                "probability": 0.55,
+                "minScale": 0.85,
+                "maxScale": 1.2,
+                "minHeight": 10.3,
+                "maxHeight": 11.0,
+                "avoid": "Jackalberries:7",
+                "maxInstances": 2500,
+                "farMaxInstances": 4000,
+                "mesh": "models/swamp/water_berry.gltf",
+                "seed": 5101,
+                "states": "Stump = models/swamp/water_berry_stump.gltf"
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a3b000000000066",
+          "type": "GameObject",
+          "name": "Sycamore figs",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.1,
+                "sink": 0.2,
+                "maxSlope": 0.5,
+                "biomes": "*:1, Salt pan:-2",
+                "biomeThreshold": 0.0,
+                "viewDistance": 900,
+                "shadowDistance": 180,
+                "colliderSurface": "Wood",
+                "farDistance": 2500,
+                "windSway": 0.02,
+                "windBranch": 0.05,
+                "windFlutter": 0.006,
+                "impostor": true,
+                "meshLevels": 3,
+                "lodThresholds": [
+                  0.3,
+                  0.12,
+                  0.04
+                ],
+                "promoteDistance": 8,
+                "promoteType": "ChoppableTree",
+                "spacing": 48,
+                "probability": 0.5,
+                "minScale": 0.85,
+                "maxScale": 1.1,
+                "minHeight": 10.5,
+                "maxHeight": 11.6,
+                "avoid": "Jackalberries:10, Water berries:8",
+                "maxInstances": 400,
+                "farMaxInstances": 600,
+                "mesh": "models/savanna/fig.gltf",
+                "seed": 5102,
+                "states": "Stump = models/savanna/fig_stump.gltf"
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a3b000000000067",
+          "type": "GameObject",
+          "name": "Sausage trees",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.1,
+                "sink": 0.2,
+                "maxSlope": 0.5,
+                "biomes": "*:1, Salt pan:-2",
+                "biomeThreshold": 0.0,
+                "viewDistance": 900,
+                "shadowDistance": 180,
+                "colliderSurface": "Wood",
+                "farDistance": 2500,
+                "windSway": 0.02,
+                "windBranch": 0.05,
+                "windFlutter": 0.006,
+                "impostor": true,
+                "meshLevels": 3,
+                "lodThresholds": [
+                  0.3,
+                  0.12,
+                  0.04
+                ],
+                "promoteDistance": 8,
+                "promoteType": "ChoppableTree",
+                "spacing": 44,
+                "probability": 0.45,
+                "minScale": 0.85,
+                "maxScale": 1.1,
+                "minHeight": 10.7,
+                "maxHeight": 12.0,
+                "avoid": "Jackalberries:8, Water berries:6, Sycamore figs:10",
+                "maxInstances": 400,
+                "farMaxInstances": 600,
+                "mesh": "models/savanna/sausage_tree.gltf",
+                "seed": 5103,
+                "states": "Stump = models/savanna/sausage_tree_stump.gltf"
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a3b000000000068",
+          "type": "GameObject",
+          "name": "Wild date palms",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.1,
+                "sink": 0.2,
+                "maxSlope": 0.5,
+                "biomes": "*:1, Salt pan:-2",
+                "biomeThreshold": 0.0,
+                "viewDistance": 700,
+                "shadowDistance": 180,
+                "colliderSurface": "Wood",
+                "farDistance": 2500,
+                "windSway": 0.03,
+                "windBranch": 0.08,
+                "windFlutter": 0.008,
+                "impostor": true,
+                "meshLevels": 3,
+                "lodThresholds": [
+                  0.3,
+                  0.12,
+                  0.04
+                ],
+                "spacing": 9,
+                "probability": 0.5,
+                "minScale": 0.8,
+                "maxScale": 1.2,
+                "minHeight": 10.2,
+                "maxHeight": 10.95,
+                "clusterFrequency": 0.02,
+                "clusterCoverage": 0.45,
+                "avoid": "Jackalberries:4, Water berries:3.5, Sycamore figs:5",
+                "maxInstances": 3000,
+                "farMaxInstances": 3000,
+                "mesh": "models/swamp/wild_date_palm.gltf",
+                "seed": 5104
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a3b000000000069",
+          "type": "GameObject",
+          "name": "Fan palms",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.1,
+                "sink": 0.2,
+                "maxSlope": 0.5,
+                "biomes": "*:1, Salt pan:-0.7",
+                "biomeThreshold": 0.0,
+                "viewDistance": 1400,
+                "shadowDistance": 180,
+                "colliderSurface": "Wood",
+                "farDistance": 2500,
+                "windSway": 0.03,
+                "windBranch": 0.08,
+                "windFlutter": 0.008,
+                "impostor": true,
+                "meshLevels": 3,
+                "lodThresholds": [
+                  0.3,
+                  0.12,
+                  0.04
+                ],
+                "promoteDistance": 8,
+                "promoteType": "ChoppableTree",
+                "spacing": 15,
+                "probability": 0.55,
+                "minScale": 0.75,
+                "maxScale": 1.15,
+                "minHeight": 10.9,
+                "clusterFrequency": 0.012,
+                "clusterCoverage": 0.5,
+                "avoid": "Jackalberries:6, Sycamore figs:8, Sausage trees:6",
+                "maxInstances": 2500,
+                "farMaxInstances": 4000,
+                "mesh": "models/swamp/fan_palm.gltf",
+                "seed": 5105,
+                "states": "Stump = models/swamp/fan_palm_stump.gltf"
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a3b00000000006a",
+          "type": "GameObject",
+          "name": "Knobthorns",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.1,
+                "sink": 0.2,
+                "maxSlope": 0.5,
+                "biomes": "*:1, Salt pan:-2",
+                "biomeThreshold": 0.0,
+                "viewDistance": 900,
+                "shadowDistance": 180,
+                "colliderSurface": "Wood",
+                "farDistance": 2500,
+                "windSway": 0.02,
+                "windBranch": 0.05,
+                "windFlutter": 0.006,
+                "impostor": true,
+                "meshLevels": 3,
+                "lodThresholds": [
+                  0.3,
+                  0.12,
+                  0.04
+                ],
+                "promoteDistance": 8,
+                "promoteType": "ChoppableTree",
+                "spacing": 34,
+                "probability": 0.45,
+                "minScale": 0.85,
+                "maxScale": 1.15,
+                "minHeight": 11.1,
+                "avoid": "Jackalberries:9, Fan palms:4, Sausage trees:8",
+                "maxInstances": 600,
+                "farMaxInstances": 900,
+                "mesh": "models/savanna/stink_bark.gltf",
+                "seed": 5106,
+                "states": "Stump = models/savanna/stink_bark_stump.gltf"
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a3b00000000006b",
+          "type": "GameObject",
+          "name": "Drowned trees",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.1,
+                "sink": 0.4,
+                "maxSlope": 0.5,
+                "biomes": "*:1, Lagoon:-0.5",
+                "biomeThreshold": 0.0,
+                "viewDistance": 900,
+                "shadowDistance": 180,
+                "colliderSurface": "Wood",
+                "farDistance": 2500,
+                "windSway": 0.004,
+                "windBranch": 0.01,
+                "windFlutter": 0.0,
+                "impostor": true,
+                "meshLevels": 3,
+                "lodThresholds": [
+                  0.3,
+                  0.12,
+                  0.04
+                ],
+                "spacing": 38,
+                "probability": 0.5,
+                "minScale": 0.8,
+                "maxScale": 1.2,
+                "minHeight": 9.25,
+                "maxHeight": 9.95,
+                "clusterFrequency": 0.008,
+                "clusterCoverage": 0.4,
+                "maxInstances": 600,
+                "farMaxInstances": 900,
+                "mesh": "models/swamp/drowned_tree.gltf",
+                "seed": 5107
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a3b00000000006c",
+          "type": "GameObject",
+          "name": "Termite mounds",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.1,
+                "sink": 0.2,
+                "maxSlope": 0.5,
+                "biomes": "*:1, Salt pan:-2",
+                "biomeThreshold": 0.0,
+                "viewDistance": 500,
+                "shadowDistance": 90,
+                "colliderSurface": "Default",
+                "farDistance": 2500,
+                "windSway": 0.0,
+                "windBranch": 0.0,
+                "windFlutter": 0.0,
+                "impostor": false,
+                "meshLevels": 3,
+                "lodThresholds": [
+                  0.3,
+                  0.12,
+                  0.04
+                ],
+                "spacing": 40,
+                "probability": 0.5,
+                "minScale": 0.8,
+                "maxScale": 1.3,
+                "minHeight": 10.7,
+                "avoid": "Jackalberries:5, Water berries:4, Fan palms:3",
+                "maxInstances": 800,
+                "mesh": "models/savanna/termite_mound.gltf",
+                "seed": 5108
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a3b00000000006d",
+          "type": "GameObject",
+          "name": "Water figs",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.12,
+                "sink": 0.1,
+                "maxSlope": 0.6,
+                "biomes": "*:1",
+                "biomeThreshold": 0.0,
+                "shadowDistance": 90,
+                "collision": "None",
+                "windSway": 0.012,
+                "windBranch": 0.04,
+                "windFlutter": 0.008,
+                "impostor": false,
+                "meshLevels": 3,
+                "viewDistance": 420,
+                "spacing": 7,
+                "probability": 0.55,
+                "minScale": 0.8,
+                "maxScale": 1.4,
+                "minHeight": 9.5,
+                "maxHeight": 10.05,
+                "clusterFrequency": 0.014,
+                "clusterCoverage": 0.3,
+                "avoid": "Drowned trees:2",
+                "mesh": "models/swamp/water_fig.gltf",
+                "seed": 5109
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a3b00000000006e",
+          "type": "GameObject",
+          "name": "Papyrus clumps",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.1,
+                "sink": 0.0,
+                "maxSlope": 0.6,
+                "biomes": "*:1, Lagoon:-2",
+                "biomeThreshold": 0.0,
+                "shadowDistance": 60,
+                "collision": "None",
+                "windSway": 0.02,
+                "windBranch": 0.07,
+                "windFlutter": 0.012,
+                "impostor": false,
+                "meshLevels": 3,
+                "viewDistance": 170,
+                "lodThresholds": [
+                  0.35,
+                  0.14,
+                  0.05
+                ],
+                "spacing": 2.3,
+                "probability": 0.6,
+                "minScale": 0.8,
+                "maxScale": 1.1,
+                "minHeight": 9.03,
+                "maxHeight": 9.45,
+                "maxInstances": 9000,
+                "mesh": "models/swamp/papyrus_clump.gltf",
+                "seed": 5110
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a3b00000000006f",
+          "type": "GameObject",
+          "name": "Reed stands",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.1,
+                "sink": 0.0,
+                "maxSlope": 0.6,
+                "biomes": "*:1, Lagoon:-2",
+                "biomeThreshold": 0.0,
+                "shadowDistance": 60,
+                "collision": "None",
+                "windSway": 0.02,
+                "windBranch": 0.07,
+                "windFlutter": 0.012,
+                "impostor": false,
+                "meshLevels": 3,
+                "viewDistance": 170,
+                "lodThresholds": [
+                  0.35,
+                  0.14,
+                  0.05
+                ],
+                "spacing": 2.6,
+                "probability": 0.5,
+                "minScale": 0.8,
+                "maxScale": 1.1,
+                "minHeight": 9.55,
+                "maxHeight": 9.9,
+                "clusterFrequency": 0.012,
+                "clusterCoverage": 0.55,
+                "maxInstances": 9000,
+                "mesh": "models/swamp/reed_stand.gltf",
+                "seed": 5111
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a3b000000000070",
+          "type": "GameObject",
+          "name": "Bulrush clumps",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.1,
+                "sink": 0.0,
+                "maxSlope": 0.6,
+                "biomes": "*:1, Lagoon:-2",
+                "biomeThreshold": 0.0,
+                "shadowDistance": 60,
+                "collision": "None",
+                "windSway": 0.02,
+                "windBranch": 0.07,
+                "windFlutter": 0.012,
+                "impostor": false,
+                "meshLevels": 3,
+                "viewDistance": 170,
+                "lodThresholds": [
+                  0.35,
+                  0.14,
+                  0.05
+                ],
+                "spacing": 2.8,
+                "probability": 0.45,
+                "minScale": 0.85,
+                "maxScale": 1.2,
+                "minHeight": 9.58,
+                "maxHeight": 9.95,
+                "clusterFrequency": 0.016,
+                "clusterCoverage": 0.35,
+                "seed": 5141,
+                "avoid": "Reed stands:1.2",
+                "maxInstances": 6000,
+                "mesh": "models/swamp/bulrush_clump.gltf"
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a3b000000000071",
+          "type": "GameObject",
+          "name": "Lily patches",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.06,
+                "sink": 0.0,
+                "maxSlope": 0.2,
+                "biomes": "Lagoon:1",
+                "biomeThreshold": 0.5,
+                "shadowDistance": 0,
+                "collision": "None",
+                "windSway": 0.0,
+                "windBranch": 0.0,
+                "windFlutter": 0.0,
+                "impostor": false,
+                "meshLevels": 3,
+                "viewDistance": 140,
+                "lodThresholds": [
+                  0.35,
+                  0.14,
+                  0.05
+                ],
+                "spacing": 2.6,
+                "probability": 0.65,
+                "minScale": 1.0,
+                "maxScale": 1.0,
+                "minHeight": 9.47,
+                "maxHeight": 9.53,
+                "maxInstances": 9000,
+                "mesh": "models/swamp/lily_patch.gltf",
+                "seed": 5113
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a3b000000000072",
+          "type": "GameObject",
+          "name": "Young fan palms",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.12,
+                "sink": 0.05,
+                "maxSlope": 0.6,
+                "biomes": "*:1, Salt pan:-0.5",
+                "biomeThreshold": 0.0,
+                "shadowDistance": 70,
+                "collision": "None",
+                "windSway": 0.012,
+                "windBranch": 0.04,
+                "windFlutter": 0.008,
+                "impostor": false,
+                "meshLevels": 3,
+                "viewDistance": 320,
+                "spacing": 7,
+                "probability": 0.5,
+                "minScale": 0.7,
+                "maxScale": 1.3,
+                "minHeight": 10.6,
+                "clusterFrequency": 0.012,
+                "clusterCoverage": 0.55,
+                "seed": 5105,
+                "avoid": "Jackalberries:3, Fan palms:1.5, Termite mounds:3",
+                "mesh": "models/swamp/fan_palm_young.gltf"
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a3b000000000073",
+          "type": "GameObject",
+          "name": "Fringe date palms",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.12,
+                "sink": 0.05,
+                "maxSlope": 0.6,
+                "biomes": "*:1, Salt pan:-2",
+                "biomeThreshold": 0.0,
+                "shadowDistance": 70,
+                "collision": "None",
+                "windSway": 0.012,
+                "windBranch": 0.04,
+                "windFlutter": 0.008,
+                "impostor": false,
+                "meshLevels": 3,
+                "viewDistance": 320,
+                "spacing": 16,
+                "probability": 0.35,
+                "minScale": 0.6,
+                "maxScale": 1.0,
+                "minHeight": 10.15,
+                "maxHeight": 10.6,
+                "clusterFrequency": 0.02,
+                "clusterCoverage": 0.3,
+                "mesh": "models/swamp/fan_palm_young.gltf",
+                "seed": 5115
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a3b000000000074",
+          "type": "GameObject",
+          "name": "Fever-berry",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.12,
+                "sink": 0.05,
+                "maxSlope": 0.6,
+                "biomes": "*:1, Salt pan:-2",
+                "biomeThreshold": 0.0,
+                "shadowDistance": 70,
+                "collision": "None",
+                "windSway": 0.012,
+                "windBranch": 0.04,
+                "windFlutter": 0.008,
+                "impostor": false,
+                "meshLevels": 3,
+                "viewDistance": 320,
+                "spacing": 9,
+                "probability": 0.45,
+                "minScale": 0.8,
+                "maxScale": 1.3,
+                "minHeight": 10.5,
+                "maxHeight": 11.6,
+                "avoid": "Jackalberries:2, Water berries:2, Termite mounds:3",
+                "mesh": "models/savanna/croton.gltf",
+                "seed": 5116
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a3b000000000075",
+          "type": "GameObject",
+          "name": "Guarri",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.12,
+                "sink": 0.05,
+                "maxSlope": 0.6,
+                "biomes": "*:1, Salt pan:-2",
+                "biomeThreshold": 0.0,
+                "shadowDistance": 70,
+                "collision": "None",
+                "windSway": 0.012,
+                "windBranch": 0.04,
+                "windFlutter": 0.008,
+                "impostor": false,
+                "meshLevels": 3,
+                "viewDistance": 320,
+                "spacing": 11,
+                "probability": 0.4,
+                "minScale": 0.8,
+                "maxScale": 1.3,
+                "minHeight": 10.8,
+                "avoid": "Jackalberries:2, Fan palms:1.5, Termite mounds:3",
+                "mesh": "models/savanna/guarri.gltf",
+                "seed": 5117
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a3b000000000076",
+          "type": "GameObject",
+          "name": "Edge woodland",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.1,
+                "sink": 0.2,
+                "maxSlope": 0.5,
+                "biomes": "*:1",
+                "biomeThreshold": 0.0,
+                "viewDistance": 1400,
+                "shadowDistance": 180,
+                "colliderSurface": "Wood",
+                "farDistance": 2500,
+                "windSway": 0.02,
+                "windBranch": 0.05,
+                "windFlutter": 0.006,
+                "impostor": true,
+                "meshLevels": 3,
+                "lodThresholds": [
+                  0.3,
+                  0.12,
+                  0.04
+                ],
+                "promoteDistance": 8,
+                "promoteType": "ChoppableTree",
+                "spacing": 15,
+                "probability": 0.7,
+                "minScale": 0.8,
+                "maxScale": 1.15,
+                "minHeight": 12.6,
+                "maxInstances": 3000,
+                "farMaxInstances": 5000,
+                "seed": 5131,
+                "mesh": "models/swamp/jackalberry.gltf",
+                "states": "Stump = models/swamp/jackalberry_stump.gltf"
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a3b000000000077",
+          "type": "GameObject",
+          "name": "Edge palms",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.1,
+                "sink": 0.2,
+                "maxSlope": 0.5,
+                "biomes": "*:1",
+                "biomeThreshold": 0.0,
+                "viewDistance": 1400,
+                "shadowDistance": 180,
+                "colliderSurface": "Wood",
+                "farDistance": 2500,
+                "windSway": 0.03,
+                "windBranch": 0.08,
+                "windFlutter": 0.008,
+                "impostor": true,
+                "meshLevels": 3,
+                "lodThresholds": [
+                  0.3,
+                  0.12,
+                  0.04
+                ],
+                "promoteDistance": 8,
+                "promoteType": "ChoppableTree",
+                "spacing": 22,
+                "probability": 0.5,
+                "minScale": 0.75,
+                "maxScale": 1.15,
+                "minHeight": 12.6,
+                "avoid": "Edge woodland:5",
+                "maxInstances": 1500,
+                "farMaxInstances": 3000,
+                "seed": 5132,
+                "mesh": "models/swamp/fan_palm.gltf",
+                "states": "Stump = models/swamp/fan_palm_stump.gltf"
+              }
+            }
+          ]
+        },
+        {
+          "id": "5a3b000000000078",
+          "type": "GameObject",
+          "name": "Ferns",
+          "active": true,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "components": [
+            {
+              "type": "FoliageType",
+              "enabled": true,
+              "fields": {
+                "tint": 0.12,
+                "sink": 0.05,
+                "maxSlope": 0.6,
+                "biomes": "*:1, Salt pan:-2",
+                "biomeThreshold": 0.0,
+                "shadowDistance": 30,
+                "collision": "None",
+                "windSway": 0.012,
+                "windBranch": 0.04,
+                "windFlutter": 0.008,
+                "impostor": false,
+                "meshLevels": 3,
+                "viewDistance": 110,
+                "spacing": 2.6,
+                "probability": 0.5,
+                "minScale": 0.7,
+                "maxScale": 1.2,
+                "minHeight": 10.2,
+                "maxHeight": 10.9,
+                "clusterFrequency": 0.03,
+                "clusterCoverage": 0.4,
+                "avoid": "Jackalberries:1, Water berries:0.8",
+                "mesh": "models/jungle/sword_fern.gltf",
+                "seed": 5120
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "5a3b00000000000a",
+      "type": "GameObject",
+      "name": "Lagoon 1.1",
+      "active": true,
+      "position": [
+        -202.9832109895854,
+        0.0,
+        -217.00490703073098
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "components": [
+        {
+          "type": "TerrainStamp",
+          "enabled": true,
+          "fields": {
+            "mode": 1,
+            "radius": 0.0,
+            "falloff": 1.0,
+            "height": 0.0,
+            "biome": "Lagoon",
+            "biomeRadius": 45.044360312918194,
+            "biomeFalloff": 5.0,
+            "biomeStrength": 1.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "5a3b00000000000b",
+      "type": "GameObject",
+      "name": "Lagoon 1.2",
+      "active": true,
+      "position": [
+        -170.0,
+        0.0,
+        -205.0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "components": [
+        {
+          "type": "TerrainStamp",
+          "enabled": true,
+          "fields": {
+            "mode": 1,
+            "radius": 0.0,
+            "falloff": 1.0,
+            "height": 0.0,
+            "biome": "Lagoon",
+            "biomeRadius": 50.44,
+            "biomeFalloff": 5.0,
+            "biomeStrength": 1.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "5a3b00000000000c",
+      "type": "GameObject",
+      "name": "Lagoon 1.3",
+      "active": true,
+      "position": [
+        -137.0167890104146,
+        0.0,
+        -192.99509296926902
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "components": [
+        {
+          "type": "TerrainStamp",
+          "enabled": true,
+          "fields": {
+            "mode": 1,
+            "radius": 0.0,
+            "falloff": 1.0,
+            "height": 0.0,
+            "biome": "Lagoon",
+            "biomeRadius": 45.044360312918194,
+            "biomeFalloff": 5.0,
+            "biomeStrength": 1.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "5a3b00000000000d",
+      "type": "GameObject",
+      "name": "Lagoon 2.1",
+      "active": true,
+      "position": [
+        22.61867052261306,
+        0.0,
+        272.0162970454676
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "components": [
+        {
+          "type": "TerrainStamp",
+          "enabled": true,
+          "fields": {
+            "mode": 1,
+            "radius": 0.0,
+            "falloff": 1.0,
+            "height": 0.0,
+            "biome": "Lagoon",
+            "biomeRadius": 46.77683570956889,
+            "biomeFalloff": 5.0,
+            "biomeStrength": 1.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "5a3b00000000000e",
+      "type": "GameObject",
+      "name": "Lagoon 2.2",
+      "active": true,
+      "position": [
+        60.0,
+        0.0,
+        262.0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "components": [
+        {
+          "type": "TerrainStamp",
+          "enabled": true,
+          "fields": {
+            "mode": 1,
+            "radius": 0.0,
+            "falloff": 1.0,
+            "height": 0.0,
+            "biome": "Lagoon",
+            "biomeRadius": 52.379999999999995,
+            "biomeFalloff": 5.0,
+            "biomeStrength": 1.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "5a3b00000000000f",
+      "type": "GameObject",
+      "name": "Lagoon 2.3",
+      "active": true,
+      "position": [
+        97.38132947738694,
+        0.0,
+        251.98370295453245
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "components": [
+        {
+          "type": "TerrainStamp",
+          "enabled": true,
+          "fields": {
+            "mode": 1,
+            "radius": 0.0,
+            "falloff": 1.0,
+            "height": 0.0,
+            "biome": "Lagoon",
+            "biomeRadius": 46.77683570956889,
+            "biomeFalloff": 5.0,
+            "biomeStrength": 1.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "5a3b000000000010",
+      "type": "GameObject",
+      "name": "Lagoon 3.1",
+      "active": true,
+      "position": [
+        228.62736003698052,
+        0.0,
+        -232.93377431025445
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "components": [
+        {
+          "type": "TerrainStamp",
+          "enabled": true,
+          "fields": {
+            "mode": 1,
+            "radius": 0.0,
+            "falloff": 1.0,
+            "height": 0.0,
+            "biome": "Lagoon",
+            "biomeRadius": 39.8469341229661,
+            "biomeFalloff": 5.0,
+            "biomeStrength": 1.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "5a3b000000000011",
+      "type": "GameObject",
+      "name": "Lagoon 3.2",
+      "active": true,
+      "position": [
+        250.0,
+        0.0,
+        -215.0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "components": [
+        {
+          "type": "TerrainStamp",
+          "enabled": true,
+          "fields": {
+            "mode": 1,
+            "radius": 0.0,
+            "falloff": 1.0,
+            "height": 0.0,
+            "biome": "Lagoon",
+            "biomeRadius": 44.62,
+            "biomeFalloff": 5.0,
+            "biomeStrength": 1.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "5a3b000000000012",
+      "type": "GameObject",
+      "name": "Lagoon 3.3",
+      "active": true,
+      "position": [
+        271.3726399630195,
+        0.0,
+        -197.06622568974555
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "components": [
+        {
+          "type": "TerrainStamp",
+          "enabled": true,
+          "fields": {
+            "mode": 1,
+            "radius": 0.0,
+            "falloff": 1.0,
+            "height": 0.0,
+            "biome": "Lagoon",
+            "biomeRadius": 39.8469341229661,
+            "biomeFalloff": 5.0,
+            "biomeStrength": 1.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "5a3b00000000001e",
+      "type": "GameObject",
+      "name": "Salt pan 1",
+      "active": true,
+      "position": [
+        -300.0,
+        0.0,
+        -90.0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "components": [
+        {
+          "type": "TerrainStamp",
+          "enabled": true,
+          "fields": {
+            "mode": 1,
+            "radius": 0.0,
+            "falloff": 1.0,
+            "height": 0.0,
+            "biome": "Salt pan",
+            "biomeRadius": 22.0,
+            "biomeFalloff": 9.0,
+            "biomeStrength": 1.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "5a3b000000000020",
+      "type": "GameObject",
+      "name": "Salt pan 3",
+      "active": true,
+      "position": [
+        330.0,
+        0.0,
+        220.0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "components": [
+        {
+          "type": "TerrainStamp",
+          "enabled": true,
+          "fields": {
+            "mode": 1,
+            "radius": 0.0,
+            "falloff": 1.0,
+            "height": 0.0,
+            "biome": "Salt pan",
+            "biomeRadius": 26.0,
+            "biomeFalloff": 9.0,
+            "biomeStrength": 1.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "5a3b000000000028",
+      "type": "Lake",
+      "name": "Delta water",
+      "active": true,
+      "position": [
+        0.0,
+        10.0,
+        0.0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "carve": false,
+        "bankFalloff": 0.0,
+        "edgeNoise": 0.0,
+        "freeboard": 0.0,
+        "clearFoliage": false,
+        "clearGrass": false,
+        "absorption": 0.9,
+        "shoreFoam": 0.0,
+        "rapidsFoam": 0.0,
+        "rippleStrength": 0.06,
+        "caustics": 0.5,
+        "deepColor": [
+          0.03,
+          0.055,
+          0.04,
+          1.0
+        ],
+        "shallowColor": [
+          0.17,
+          0.18,
+          0.1,
+          1.0
+        ]
+      },
+      "components": [
+        {
+          "type": "Spline",
+          "enabled": true,
+          "fields": {
+            "closed": true,
+            "points": {
+              "channels": [
+                "bank",
+                "noise"
+              ],
+              "points": [
+                [
+                  -508.0,
+                  0,
+                  -508.0,
+                  1.0,
+                  1.0,
+                  1.0
+                ],
+                [
+                  0,
+                  0,
+                  -508.0,
+                  1.0,
+                  1.0,
+                  1.0
+                ],
+                [
+                  508.0,
+                  0,
+                  -508.0,
+                  1.0,
+                  1.0,
+                  1.0
+                ],
+                [
+                  508.0,
+                  0,
+                  0,
+                  1.0,
+                  1.0,
+                  1.0
+                ],
+                [
+                  508.0,
+                  0,
+                  508.0,
+                  1.0,
+                  1.0,
+                  1.0
+                ],
+                [
+                  0,
+                  0,
+                  508.0,
+                  1.0,
+                  1.0,
+                  1.0
+                ],
+                [
+                  -508.0,
+                  0,
+                  508.0,
+                  1.0,
+                  1.0,
+                  1.0
+                ],
+                [
+                  -508.0,
+                  0,
+                  0,
+                  1.0,
+                  1.0,
+                  1.0
+                ]
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "5a3b0000000000c8",
+      "type": "GrassLayer",
+      "name": "Papyrus",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "biomeThreshold": 0.0,
+        "maxSlope": 0.9,
+        "colorFrequency": 0.05,
+        "heightFrequency": 0.09,
+        "heightVariation": 0.2,
+        "maxTilt": 0.06,
+        "seed": 200,
+        "fragmentShader": "",
+        "castShadows": true,
+        "shadowDistance": 90.0,
+        "spacing": 1.0,
+        "minHeight": 3.2,
+        "maxHeight": 4.6,
+        "lodDistances": [
+          16.0,
+          42.0,
+          110.0
+        ],
+        "lodBlend": 5.0,
+        "texture": "",
+        "alphaCutoff": 0.5,
+        "sway": 1.0,
+        "selfShade": 1.0,
+        "mesh": "models/swamp/grass_papyrus.gltf",
+        "minWaterDepth": 0.55,
+        "maxWaterDepth": 0.97,
+        "inWater": true,
+        "biomes": "*:1, Lagoon:-2",
+        "colorA": [
+          0.78,
+          0.86,
+          0.7
+        ],
+        "colorB": [
+          0.9,
+          0.94,
+          0.76
+        ],
+        "radius": 420.0,
+        "fadeStart": 150.0,
+        "farDensity": 0.8
+      }
+    },
+    {
+      "id": "5a3b0000000000c9",
+      "type": "GrassLayer",
+      "name": "Hippo grass",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "biomeThreshold": 0.0,
+        "maxSlope": 0.9,
+        "colorFrequency": 0.05,
+        "heightFrequency": 0.09,
+        "heightVariation": 0.0,
+        "maxTilt": 0.03,
+        "seed": 201,
+        "fragmentShader": "",
+        "castShadows": false,
+        "shadowDistance": 40.0,
+        "spacing": 1.1,
+        "minHeight": 2.15,
+        "maxHeight": 2.45,
+        "lodDistances": [
+          12.0,
+          30.0,
+          70.0
+        ],
+        "lodBlend": 5.0,
+        "texture": "",
+        "alphaCutoff": 0.5,
+        "sway": 0.4,
+        "selfShade": 1.0,
+        "mesh": "models/swamp/grass_hippo_grass.gltf",
+        "minWaterDepth": 1.0,
+        "maxWaterDepth": 1.32,
+        "inWater": true,
+        "biomes": "*:1, Lagoon:-2",
+        "colorA": [
+          0.62,
+          0.78,
+          0.6
+        ],
+        "colorB": [
+          0.74,
+          0.84,
+          0.62
+        ],
+        "patchFrequency": 0.03,
+        "patchContrast": 5.0,
+        "patchOffset": 1.85,
+        "radius": 200.0,
+        "fadeStart": 80.0,
+        "farDensity": 0.6
+      }
+    },
+    {
+      "id": "5a3b0000000000ca",
+      "type": "GrassLayer",
+      "name": "Reeds",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "biomeThreshold": 0.0,
+        "maxSlope": 0.9,
+        "colorFrequency": 0.05,
+        "heightFrequency": 0.09,
+        "heightVariation": 0.25,
+        "maxTilt": 0.1,
+        "seed": 202,
+        "fragmentShader": "",
+        "castShadows": true,
+        "shadowDistance": 70.0,
+        "spacing": 0.75,
+        "minHeight": 2.4,
+        "maxHeight": 3.6,
+        "lodDistances": [
+          14.0,
+          36.0,
+          90.0
+        ],
+        "lodBlend": 5.0,
+        "texture": "",
+        "alphaCutoff": 0.5,
+        "sway": 1.0,
+        "selfShade": 1.0,
+        "mesh": "models/swamp/grass_reed.gltf",
+        "minWaterDepth": 0.1,
+        "maxWaterDepth": 0.45,
+        "inWater": true,
+        "biomes": "",
+        "colorA": [
+          0.7,
+          0.82,
+          0.62
+        ],
+        "colorB": [
+          0.84,
+          0.88,
+          0.64
+        ],
+        "patchFrequency": 0.012,
+        "patchContrast": 5.0,
+        "patchOffset": 1.85,
+        "radius": 340.0,
+        "fadeStart": 120.0,
+        "farDensity": 0.7
+      }
+    },
+    {
+      "id": "5a3b0000000000cb",
+      "type": "GrassLayer",
+      "name": "Bulrushes",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "biomeThreshold": 0.0,
+        "maxSlope": 0.9,
+        "colorFrequency": 0.05,
+        "heightFrequency": 0.09,
+        "heightVariation": 0.25,
+        "maxTilt": 0.1,
+        "seed": 31,
+        "fragmentShader": "",
+        "castShadows": true,
+        "shadowDistance": 50.0,
+        "spacing": 0.7,
+        "minHeight": 1.6,
+        "maxHeight": 2.3,
+        "lodDistances": [
+          12.0,
+          30.0,
+          70.0
+        ],
+        "lodBlend": 5.0,
+        "texture": "",
+        "alphaCutoff": 0.5,
+        "sway": 0.7,
+        "selfShade": 1.0,
+        "mesh": "models/swamp/grass_bulrush.gltf",
+        "minWaterDepth": 0.05,
+        "maxWaterDepth": 0.42,
+        "inWater": true,
+        "biomes": "",
+        "colorA": [
+          0.62,
+          0.78,
+          0.6
+        ],
+        "colorB": [
+          0.74,
+          0.84,
+          0.62
+        ],
+        "patchFrequency": 0.016,
+        "patchContrast": 5.0,
+        "patchOffset": 2.62,
+        "radius": 240.0,
+        "fadeStart": 90.0,
+        "farDensity": 0.6
+      }
+    },
+    {
+      "id": "5a3b0000000000cc",
+      "type": "GrassLayer",
+      "name": "Swamp grass, flooded",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "biomeThreshold": 0.0,
+        "maxSlope": 0.9,
+        "colorFrequency": 0.05,
+        "heightFrequency": 0.09,
+        "heightVariation": 0.25,
+        "maxTilt": 0.1,
+        "seed": 37,
+        "fragmentShader": "",
+        "castShadows": true,
+        "shadowDistance": 40.0,
+        "spacing": 0.8,
+        "minHeight": 1.5,
+        "maxHeight": 2.2,
+        "lodDistances": [
+          12.0,
+          30.0,
+          70.0
+        ],
+        "lodBlend": 5.0,
+        "texture": "",
+        "alphaCutoff": 0.5,
+        "sway": 0.7,
+        "selfShade": 1.0,
+        "mesh": "models/swamp/grass_miscanthus.gltf",
+        "minWaterDepth": 0.0,
+        "maxWaterDepth": 0.32,
+        "inWater": true,
+        "biomes": "",
+        "colorA": [
+          0.62,
+          0.78,
+          0.6
+        ],
+        "colorB": [
+          0.74,
+          0.84,
+          0.62
+        ],
+        "patchFrequency": 0.02,
+        "patchContrast": 5.0,
+        "patchOffset": 2.35,
+        "radius": 220.0,
+        "fadeStart": 80.0,
+        "farDensity": 0.6
+      }
+    },
+    {
+      "id": "5a3b0000000000cd",
+      "type": "GrassLayer",
+      "name": "Sedges, flooded",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "biomeThreshold": 0.0,
+        "maxSlope": 0.9,
+        "colorFrequency": 0.05,
+        "heightFrequency": 0.09,
+        "heightVariation": 0.25,
+        "maxTilt": 0.1,
+        "seed": 205,
+        "fragmentShader": "",
+        "castShadows": true,
+        "shadowDistance": 40.0,
+        "spacing": 0.45,
+        "minHeight": 0.6,
+        "maxHeight": 1.05,
+        "lodDistances": [
+          12.0,
+          30.0,
+          70.0
+        ],
+        "lodBlend": 5.0,
+        "texture": "",
+        "alphaCutoff": 0.5,
+        "sway": 0.7,
+        "selfShade": 1.0,
+        "mesh": "models/swamp/grass_sedge.gltf",
+        "minWaterDepth": 0.0,
+        "maxWaterDepth": 0.4,
+        "inWater": true,
+        "biomes": "",
+        "colorA": [
+          0.62,
+          0.78,
+          0.6
+        ],
+        "colorB": [
+          0.74,
+          0.84,
+          0.62
+        ],
+        "patchFrequency": 0.03,
+        "patchContrast": 5.0,
+        "patchOffset": 1.26,
+        "radius": 150.0,
+        "fadeStart": 60.0,
+        "farDensity": 0.5
+      }
+    },
+    {
+      "id": "5a3b0000000000ce",
+      "type": "GrassLayer",
+      "name": "Water lilies",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "biomeThreshold": 0.5,
+        "maxSlope": 0.9,
+        "colorFrequency": 0.05,
+        "heightFrequency": 0.09,
+        "heightVariation": 0.0,
+        "maxTilt": 0.0,
+        "seed": 206,
+        "fragmentShader": "",
+        "castShadows": false,
+        "shadowDistance": 40.0,
+        "spacing": 1.1,
+        "minHeight": 0.5345,
+        "maxHeight": 0.5345,
+        "lodDistances": [
+          18.0,
+          60.0,
+          130.0
+        ],
+        "lodBlend": 5.0,
+        "texture": "",
+        "alphaCutoff": 0.5,
+        "sway": 0.0,
+        "selfShade": 0.0,
+        "mesh": "models/swamp/grass_lily.gltf",
+        "minWaterDepth": 0.47,
+        "maxWaterDepth": 0.53,
+        "inWater": true,
+        "biomes": "Lagoon:1",
+        "colorA": [
+          0.95,
+          0.95,
+          0.9
+        ],
+        "colorB": [
+          0.9,
+          0.94,
+          0.8
+        ],
+        "patchFrequency": 0.05,
+        "patchContrast": 5.0,
+        "patchOffset": 1.26,
+        "radius": 260.0,
+        "fadeStart": 110.0,
+        "farDensity": 0.7
+      }
+    },
+    {
+      "id": "5a3b0000000000cf",
+      "type": "GrassLayer",
+      "name": "Sedges",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "biomeThreshold": 0.0,
+        "maxSlope": 0.45,
+        "colorFrequency": 0.05,
+        "heightFrequency": 0.09,
+        "heightVariation": 0.25,
+        "maxTilt": 0.1,
+        "seed": 41,
+        "fragmentShader": "",
+        "castShadows": true,
+        "shadowDistance": 40.0,
+        "spacing": 0.45,
+        "minHeight": 0.5,
+        "maxHeight": 0.9,
+        "lodDistances": [
+          12.0,
+          30.0,
+          70.0
+        ],
+        "lodBlend": 5.0,
+        "texture": "",
+        "alphaCutoff": 0.5,
+        "sway": 0.7,
+        "selfShade": 1.0,
+        "mesh": "models/swamp/grass_sedge.gltf",
+        "minGroundHeight": 9.98,
+        "maxGroundHeight": 10.3,
+        "colorA": [
+          0.62,
+          0.78,
+          0.6
+        ],
+        "colorB": [
+          0.74,
+          0.84,
+          0.62
+        ],
+        "patchFrequency": 0.03,
+        "patchContrast": 5.0,
+        "patchOffset": 1.58,
+        "radius": 150.0,
+        "fadeStart": 60.0,
+        "farDensity": 0.5
+      }
+    },
+    {
+      "id": "5a3b0000000000d0",
+      "type": "GrassLayer",
+      "name": "Swamp grass",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "biomeThreshold": 0.0,
+        "maxSlope": 0.45,
+        "colorFrequency": 0.05,
+        "heightFrequency": 0.09,
+        "heightVariation": 0.25,
+        "maxTilt": 0.1,
+        "seed": 43,
+        "fragmentShader": "",
+        "castShadows": true,
+        "shadowDistance": 40.0,
+        "spacing": 0.8,
+        "minHeight": 1.5,
+        "maxHeight": 2.2,
+        "lodDistances": [
+          12.0,
+          30.0,
+          70.0
+        ],
+        "lodBlend": 5.0,
+        "texture": "",
+        "alphaCutoff": 0.5,
+        "sway": 0.7,
+        "selfShade": 1.0,
+        "mesh": "models/swamp/grass_miscanthus.gltf",
+        "minGroundHeight": 10.0,
+        "maxGroundHeight": 10.42,
+        "colorA": [
+          0.62,
+          0.78,
+          0.6
+        ],
+        "colorB": [
+          0.74,
+          0.84,
+          0.62
+        ],
+        "patchFrequency": 0.014,
+        "patchContrast": 5.0,
+        "patchOffset": 2.35,
+        "radius": 220.0,
+        "fadeStart": 80.0,
+        "farDensity": 0.6
+      }
+    },
+    {
+      "id": "5a3b0000000000d1",
+      "type": "GrassLayer",
+      "name": "Floodplain lawn",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "biomeThreshold": 0.0,
+        "maxSlope": 0.45,
+        "colorFrequency": 0.05,
+        "heightFrequency": 0.09,
+        "heightVariation": 0.25,
+        "maxTilt": 0.1,
+        "seed": 209,
+        "fragmentShader": "",
+        "castShadows": false,
+        "shadowDistance": 40.0,
+        "spacing": 0.3,
+        "minHeight": 0.07,
+        "maxHeight": 0.14,
+        "lodDistances": [
+          12.0,
+          30.0,
+          70.0
+        ],
+        "lodBlend": 5.0,
+        "texture": "",
+        "alphaCutoff": 0.5,
+        "sway": 0.7,
+        "selfShade": 1.0,
+        "mesh": "models/savanna/grass_lawn.gltf",
+        "minGroundHeight": 10.02,
+        "maxGroundHeight": 10.6,
+        "colorA": [
+          0.74,
+          0.9,
+          0.5
+        ],
+        "colorB": [
+          0.86,
+          0.92,
+          0.54
+        ],
+        "biomes": "*:1, Salt pan:-2",
+        "patchFrequency": 0.02,
+        "patchContrast": 5.0,
+        "patchOffset": 1.26,
+        "radius": 60.0,
+        "fadeStart": 30.0,
+        "farDensity": 0.3
+      }
+    },
+    {
+      "id": "5a3b0000000000d2",
+      "type": "GrassLayer",
+      "name": "Guinea grass",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "biomeThreshold": 0.0,
+        "maxSlope": 0.45,
+        "colorFrequency": 0.05,
+        "heightFrequency": 0.09,
+        "heightVariation": 0.25,
+        "maxTilt": 0.1,
+        "seed": 210,
+        "fragmentShader": "",
+        "castShadows": true,
+        "shadowDistance": 40.0,
+        "spacing": 0.8,
+        "minHeight": 1.4,
+        "maxHeight": 2.0,
+        "lodDistances": [
+          12.0,
+          30.0,
+          70.0
+        ],
+        "lodBlend": 5.0,
+        "texture": "",
+        "alphaCutoff": 0.5,
+        "sway": 0.7,
+        "selfShade": 1.0,
+        "mesh": "models/savanna/grass_guinea.gltf",
+        "minGroundHeight": 10.25,
+        "maxGroundHeight": 11.1,
+        "colorA": [
+          0.84,
+          0.92,
+          0.6
+        ],
+        "colorB": [
+          0.96,
+          0.94,
+          0.68
+        ],
+        "biomes": "*:1, Salt pan:-2",
+        "patchFrequency": 0.025,
+        "patchContrast": 5.0,
+        "patchOffset": 2.62,
+        "radius": 180.0,
+        "fadeStart": 70.0,
+        "farDensity": 0.5
+      }
+    },
+    {
+      "id": "5a3b0000000000d3",
+      "type": "GrassLayer",
+      "name": "Red oat grass",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "biomeThreshold": 0.0,
+        "maxSlope": 0.45,
+        "colorFrequency": 0.05,
+        "heightFrequency": 0.09,
+        "heightVariation": 0.25,
+        "maxTilt": 0.1,
+        "seed": 211,
+        "fragmentShader": "",
+        "castShadows": true,
+        "shadowDistance": 40.0,
+        "spacing": 0.5,
+        "minHeight": 0.6,
+        "maxHeight": 1.0,
+        "lodDistances": [
+          12.0,
+          30.0,
+          70.0
+        ],
+        "lodBlend": 5.0,
+        "texture": "",
+        "alphaCutoff": 0.5,
+        "sway": 0.7,
+        "selfShade": 1.0,
+        "mesh": "models/savanna/grass_red_oat.gltf",
+        "minGroundHeight": 10.7,
+        "maxGroundHeight": 19.0,
+        "colorA": [
+          1.0,
+          0.92,
+          0.74
+        ],
+        "colorB": [
+          0.92,
+          0.84,
+          0.66
+        ],
+        "biomes": "*:1, Salt pan:-2",
+        "patchFrequency": 0.02,
+        "patchContrast": 5.0,
+        "patchOffset": 1.26,
+        "radius": 120.0,
+        "fadeStart": 60.0,
+        "farDensity": 0.4
+      }
+    },
+    {
+      "id": "5a3b0000000000d4",
+      "type": "GrassLayer",
+      "name": "Thatching grass",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "biomeThreshold": 0.0,
+        "maxSlope": 0.45,
+        "colorFrequency": 0.05,
+        "heightFrequency": 0.09,
+        "heightVariation": 0.25,
+        "maxTilt": 0.1,
+        "seed": 212,
+        "fragmentShader": "",
+        "castShadows": true,
+        "shadowDistance": 40.0,
+        "spacing": 0.8,
+        "minHeight": 1.5,
+        "maxHeight": 2.4,
+        "lodDistances": [
+          12.0,
+          30.0,
+          70.0
+        ],
+        "lodBlend": 5.0,
+        "texture": "",
+        "alphaCutoff": 0.5,
+        "sway": 0.7,
+        "selfShade": 1.0,
+        "mesh": "models/savanna/grass_thatch.gltf",
+        "minGroundHeight": 10.9,
+        "maxGroundHeight": 19.0,
+        "colorA": [
+          1.0,
+          0.92,
+          0.74
+        ],
+        "colorB": [
+          0.92,
+          0.84,
+          0.66
+        ],
+        "biomes": "*:1, Salt pan:-2",
+        "patchFrequency": 0.03,
+        "patchContrast": 5.0,
+        "patchOffset": 2.62,
+        "radius": 150.0,
+        "fadeStart": 70.0,
+        "farDensity": 0.5
+      }
+    },
+    {
+      "id": "5a3b0000000000d5",
+      "type": "GrassLayer",
+      "name": "Dry tussock",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "biomeThreshold": 0.0,
+        "maxSlope": 0.45,
+        "colorFrequency": 0.05,
+        "heightFrequency": 0.09,
+        "heightVariation": 0.25,
+        "maxTilt": 0.1,
+        "seed": 213,
+        "fragmentShader": "",
+        "castShadows": true,
+        "shadowDistance": 40.0,
+        "spacing": 0.38,
+        "minHeight": 0.22,
+        "maxHeight": 0.42,
+        "lodDistances": [
+          12.0,
+          30.0,
+          70.0
+        ],
+        "lodBlend": 5.0,
+        "texture": "",
+        "alphaCutoff": 0.5,
+        "sway": 0.7,
+        "selfShade": 1.0,
+        "mesh": "models/savanna/grass_dry_tussock.gltf",
+        "minGroundHeight": 10.6,
+        "maxGroundHeight": 19.0,
+        "colorA": [
+          1.0,
+          0.92,
+          0.74
+        ],
+        "colorB": [
+          0.92,
+          0.84,
+          0.66
+        ],
+        "biomes": "*:1, Salt pan:-0.6",
+        "patchFrequency": 0.035,
+        "patchContrast": 2.5,
+        "patchOffset": -0.1,
+        "radius": 70.0,
+        "fadeStart": 40.0,
+        "farDensity": 0.4
+      }
+    },
+    {
+      "id": "5a3b0000000000d6",
+      "type": "GrassLayer",
+      "name": "Spike grass",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "biomeThreshold": 0.0,
+        "maxSlope": 0.45,
+        "colorFrequency": 0.05,
+        "heightFrequency": 0.09,
+        "heightVariation": 0.25,
+        "maxTilt": 0.1,
+        "seed": 214,
+        "fragmentShader": "",
+        "castShadows": true,
+        "shadowDistance": 40.0,
+        "spacing": 1.4,
+        "minHeight": 0.35,
+        "maxHeight": 0.55,
+        "lodDistances": [
+          12.0,
+          30.0,
+          70.0
+        ],
+        "lodBlend": 5.0,
+        "texture": "",
+        "alphaCutoff": 0.5,
+        "sway": 0.7,
+        "selfShade": 1.0,
+        "mesh": "models/savanna/grass_wire.gltf",
+        "colorA": [
+          1.3,
+          1.25,
+          1.0
+        ],
+        "colorB": [
+          1.15,
+          1.1,
+          0.85
+        ],
+        "biomes": "Salt pan:1",
+        "patchFrequency": 0.05,
+        "patchContrast": 5.0,
+        "patchOffset": 1.85,
+        "radius": 90.0,
+        "fadeStart": 45.0,
+        "farDensity": 0.4
+      }
+    },
+    {
+      "id": "5a3b000000000006",
+      "type": "PlayerStart",
+      "name": "PlayerStart",
+      "active": true,
+      "position": [
+        52.0,
+        14.0,
+        62.0
+      ],
+      "rotation": [
+        0.0,
+        -0.819152,
+        0.0,
+        -0.573576
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ]
+    }
+  ]
+}

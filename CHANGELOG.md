@@ -284,6 +284,23 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   `GrassLayer` of cut-out cards near by and plain untextured blades past 26 m.
   Made by the savanna's grass tools (`tools/blender/savanna`, `forest` atlas);
   [docs/20-jungle-foliage.md](docs/20-jungle-foliage.md), "Grass".
+- **Swamp biome** (sandbox): the plants of an Okavango-type swamp and a scene
+  of them, `scenes/swamp_foliage.json`. Seven grass tufts that grow in water by
+  depth (papyrus, reed, bulrush, swamp grass, sedge, floating hippo grass,
+  water lilies) and eleven plants in `models/swamp`: fan palm (pleated leaf
+  geometry) and its young thicket, wild date palm, and jackalberry, water
+  berry, water fig and drowned tree cut down from two scanned Poly Haven trees
+  (`tools/blender/swamp/scans.py`: the scanned trunk with its own bark
+  photograph, twigs as tubes, and a card per branch unit photographed from the
+  scan); papyrus, reeds, bulrush and lilies also as whole plants for near the
+  camera, the papyrus heads baked from modelled ones;
+  a generated delta heightmap (`terrain/swamp_delta.png`) of channels, lagoons,
+  floodplain and islands under one non-carving `Lake`. No engine change: grass
+  in water roots on the bed, so the lily's pads sit 0.5 m above its root and
+  the lagoons have a shelf at that depth. The testbed's `render.swamp_plants`
+  checks the models, the lily, the heightmap's zones and the scene.
+  [docs/23-swamp-foliage.md](docs/23-swamp-foliage.md),
+  `tools/blender/swamp`.
 - **Grass tint by biome** (`GrassLayer::tintBiomes`, `tintColor`;
   `GrassDesc::tinted`, `tintColor`): a grass layer can be tinted by the weight
   of one or more biomes, with rules like `biomes` ("Floodplain:1"), so grass

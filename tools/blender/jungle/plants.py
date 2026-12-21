@@ -92,6 +92,8 @@ class Mesh:
         self.leaves = 0     # leaves asked for so far (decides which ones a lower level keeps)
         #: the trunk to collide with and to leave as a stump: (radius m, bark group, bark tile m), or None
         self.trunk = None
+        #: vertex index -> normal, for vertices whose normal is known (a scanned surface); others are worked out
+        self.n = {}
 
     def leaf_coming(self):
         """True if the leaf added next will be kept (for its stalk)."""

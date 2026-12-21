@@ -150,6 +150,8 @@ def buffers(mesh, crown=False):
             np.add.at(normals, idx[:, c], fn)
     length = np.linalg.norm(normals, axis=1, keepdims=True)
     normals = np.where(length > 1e-12, normals / np.maximum(length, 1e-12), np.array([0.0, 0.0, 1.0]))
+    for i, known in mesh.n.items():
+        normals[i] = known
     result = {}
     for group, ts in tris.items():
         idx = np.array(ts, dtype=np.int64)
