@@ -21,19 +21,19 @@ Weather::State lerp(const Weather::State& a, const Weather::State& b, float t)
     auto m = [t](float x, float y) { return x + (y - x) * t; };
     return {m(a.coverage, b.coverage), m(a.cloudDensity, b.cloudDensity), m(a.fog, b.fog), m(a.haze, b.haze),
             m(a.wind, b.wind),         m(a.rain, b.rain),                 m(a.sunScale, b.sunScale),
-            m(a.thunder, b.thunder)};
+            m(a.thunder, b.thunder),   m(a.storms, b.storms)};
 }
 } // namespace
 
 Weather::Weather() : GameObject("Weather")
 {
     runInEditor = true; // sky, fog and sounds follow edits while the game is paused
-    //                                  coverage density fog  haze  wind  rain  sun   thunder
-    presets[size_t(Type::Clear)] =        {0.30f, 0.8f, 0.7f, 1.0f, 2.5f,  0.0f, 1.00f, 0.0f};
-    presets[size_t(Type::Hazy)] =         {0.45f, 1.0f, 1.3f, 2.2f, 4.0f,  0.0f, 0.85f, 0.0f};
-    presets[size_t(Type::Overcast)] =     {0.85f, 1.3f, 1.8f, 2.0f, 7.0f,  0.0f, 0.30f, 0.0f};
-    presets[size_t(Type::Rain)] =         {0.97f, 1.8f, 1.8f, 2.0f, 9.0f,  1.0f, 0.15f, 0.0f};
-    presets[size_t(Type::Thunderstorm)] = {1.00f, 2.3f, 2.2f, 2.0f, 14.0f, 1.0f, 0.07f, 1.0f};
+    //                                  coverage density fog  haze  wind  rain  sun   thunder storms
+    presets[size_t(Type::Clear)] =        {0.30f, 0.8f, 0.7f, 1.0f, 2.5f,  0.0f, 1.00f, 0.0f, 0.0f};
+    presets[size_t(Type::Hazy)] =         {0.45f, 1.0f, 1.3f, 2.2f, 4.0f,  0.0f, 0.85f, 0.0f, 0.0f};
+    presets[size_t(Type::Overcast)] =     {0.85f, 1.3f, 1.8f, 2.0f, 7.0f,  0.0f, 0.30f, 0.0f, 0.2f};
+    presets[size_t(Type::Rain)] =         {0.97f, 1.8f, 1.8f, 2.0f, 9.0f,  1.0f, 0.15f, 0.0f, 0.5f};
+    presets[size_t(Type::Thunderstorm)] = {1.00f, 2.3f, 2.2f, 2.0f, 14.0f, 1.0f, 0.07f, 1.0f, 1.0f};
     m_current = m_from = presets[size_t(Type::Clear)];
 }
 
@@ -157,6 +157,7 @@ void Weather::update(float dt)
     if (auto* atmo = r.graph().findPass<AtmospherePass>()) {
         atmo->coverage = coverage;
         atmo->cloudDensity = m_current.cloudDensity;
+        atmo->storms = std::clamp(m_current.storms + storms, 0.0f, 1.0f);
         atmo->haze = m_current.haze;
         atmo->overcast = std::clamp((coverage - 0.5f) * 2.0f, 0.0f, 1.0f);
     }

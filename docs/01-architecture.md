@@ -134,8 +134,14 @@ objects are started (`start()`) within a ~50 ms budget per frame
 their first update, and loading waits for them). Big start-up work splits
 itself up: `Foliage` builds one layer's meshes (LOD chains, impostor bakes)
 per frame behind a load task, and generated data that never changes is
-cached in the cook cache (the clouds' 3D noise, impostor bakes: `cooked/generated/`, shipped
-by `vecook --package`). A single step or start that is slow still holds one
+cached in the cook cache (the clouds' 3D noise and storm map, impostor bakes:
+`cooked/generated/`, shipped by `vecook --package`). A block of bytes that only
+its generator's code decides is registered with `ve::registerGeneratedData`
+(`assets/GeneratedData.hpp`: a name, a size, a function) and read with
+`ve::loadGeneratedData`: `vecook` / `<game> --cook` computes every registered
+block ahead of time (`--check` lists the missing ones), so a cooked or packaged
+game never computes one at start; a run without the file computes it once and
+writes it. A single step or start that is slow still holds one
 frame: split it into several steps or a load task.
 
 What a loading screen waits for is "ready to play here", not the whole
@@ -1605,8 +1611,13 @@ Optional add-ons built only on public engine APIs:
   around the planet (the layer sinks to the horizon) using a CPU-generated 3D
   Perlin-Worley noise texture. `clouds.frag`: a low-frequency weather sample
   gives each part of the sky its coverage and how tall its clouds grow, the
-  Worley octaves carve billows into the base shape, and two scales of detail
-  erode the edges (wispy at the base, billowy above). Sunlight is marched
+  Worley octaves carve the base shape deep between round lumps (about a
+  kilometre and half a kilometre across; the light march sees them, so they
+  shade each other), and two scales of detail put bumps on those (wisps at the
+  base). The density is full a little way inside that surface (a cloud is
+  water to its edge, not a fog that thickens inwards), and the ray takes
+  coarse steps through clear air and steps of about a pixel inside a cloud,
+  so the lumps keep their outline: separate cumulus, not soft blobs. Sunlight is marched
   towards the sun in steps that grow by half each time, and multiple
   scattering is approximated by four octaves of the single-scattering term
   (less energy, a thinner cloud and a more even phase each), which is what
@@ -1615,7 +1626,27 @@ Optional add-ons built only on public engine APIs:
   (default) the clouds take 14 steps per frame at a different ray offset each
   frame and a `TemporalAccumulator` averages them; it reprojects by view
   direction only (the clouds are kilometres away), so moving and turning keep
-  the history. It also sets the
+  the history.
+  **Storm cells** (`storms` 0..1, 0 = none and no cost): cumulonimbus in
+  addition to the layer, from `cloudBottom` to `stormTop` (11.5 km). Their
+  plan is a cooked map (`vfx::generateStormMap`, two 512² RGBA16 layers, one
+  tile = `stormScale` 96 km, 16 cells): distance to the towers' outline and to
+  the anvils', the height of the cloud top (every turret of a tower is a dome
+  of its own, the main one reaching the anvil), the cell's order, the level at
+  which the anvil's edge arrives, and the distance to the tower that carries
+  it. The shader sphere-traces through those distances (clear sky costs a few
+  samples) and takes fine steps at a surface, which Worley billows at two
+  scales swell into cauliflower; the anvil is a sheet of ice under the top of
+  the layer that comes down to meet its tower, thins to a fibrous rim and
+  shades what is under it (one look at the map along the sun's ray). A cell
+  grows as `storms` passes its order (narrow turrets, full height, then the
+  anvil spreads from its middle), the furthest cells from the world's origin
+  first, so 0.2-0.4 puts a few storms on the horizon and 1 a storm overhead;
+  `stormOffset` moves the map. The layer and the cells are marched apart and
+  composited by distance. The noise volume and the storm map are generated
+  data (`vfx::registerGeneratedData()`, called by `vfx::registerTypes()` and
+  by a game's `main` before `ve::cookToolMain`): cooked, not computed at
+  start. It also sets the
   hemispherical ambient light in frame globals from the sun elevation. The ground
   term reports its sunlit-bounce share (`Environment::groundSunFraction`, i.e.
   `ambientGround.w`), and `veAmbient` scales that share by the sun shadow
@@ -1905,6 +1936,9 @@ Optional add-ons built only on public engine APIs:
     four are the presets' to set, and a value written to the pass is
     overwritten. `coverageScale` multiplies every preset's cloud coverage:
     a scene's own amount of cloud, in every weather.
+  - It sets `AtmospherePass::storms` too: the presets' own (overcast 0.2,
+    rain 0.5, thunderstorm 1) plus the scene's `storms`, a baseline for every
+    weather (0.3: towers on the horizon of a clear day).
   - Sound layers (`rainSound`, `stormSound`, `windSound`) are loops on the
     "Weather" bus. Their volumes come from the blended state (rain × (1 −
     thunder), thunder, wind), so a weather change crossfades them over the

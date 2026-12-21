@@ -20,6 +20,10 @@
 //                               its foliage bakes (cooked/generated/impostors/)
 //   vecook --out <dir> <assets folder>...
 //
+// Every cook also writes the generated data the program registered
+// (ve/assets/GeneratedData.hpp: the clouds' noise volume and storm map, ...) to
+// cooked/generated/, so the game doesn't compute it when it starts.
+//
 // The same from the game's own executable (`<game> --cook [options]`, calling
 // ve::cookToolMain): it also knows the game's registered types, so prefab
 // icons of game-defined objects can be rendered. vecook skips those (they're
@@ -44,15 +48,16 @@
 //     *.tmp, *~), and anything matched by <assets>/.vepackignore: one glob per
 //     line, '#' comments; '*' and '?' within a path segment, '**' across
 //     segments; no '/' = matched against the file name; a trailing '/' = a folder.
-// plus the compiled shaders (build/bin/shaders/*.spv) and data the engine
-// generated into the cache (cooked/generated/: e.g. the cloud noise, written
-// by the first run of the game) and cooked terrain sectors (cooked/world/).
+// plus the compiled shaders (build/bin/shaders/*.spv), the generated data
+// (cooked/generated/: e.g. the cloud noise and storm map, cooked above, and
+// impostors the game baked) and cooked terrain sectors (cooked/world/).
 // =============================================================================
 
 #include "ve/app/CookTool.hpp"
 
 #include <ve/assets/AssetManager.hpp>
 #include <ve/assets/Cookers.hpp>
+#include <ve/assets/GeneratedData.hpp>
 #include <ve/core/Engine.hpp>
 #include <ve/scene/Scene.hpp>
 #include <ve/scene/SceneSerializer.hpp>
@@ -305,12 +310,20 @@ int cookToolMain(int argc, char** argv)
                 orphans.push_back(it->path());
         }
     }
+    // Generated data (ve/assets/GeneratedData.hpp): the registered blocks the cache doesn't hold yet.
+    std::vector<const ve::GeneratedData*> generatedTodo;
+    for (const ve::GeneratedData& g : ve::generatedData()) {
+        if (!force && ve::generatedDataCooked(out, g)) continue;
+        generatedTodo.push_back(&g);
+        if (check) std::printf("  stale: generated/%s.bin\n", g.name.c_str());
+    }
+    const size_t generatedCurrent = ve::generatedData().size() - generatedTodo.size();
     if (check) {
         for (const fs::path& o : orphans) std::printf("  orphan: %s\n", o.string().c_str());
         const size_t cookable = expected.size();
-        std::printf("vecook: %zu to cook, %zu current, %zu orphaned, %zu left to the game\n", todo.size(), cookable - todo.size() - unsupported,
-                    orphans.size(), unsupported);
-        return todo.empty() && orphans.empty() ? 0 : 1;
+        std::printf("vecook: %zu to cook, %zu current, %zu orphaned, %zu left to the game\n", todo.size() + generatedTodo.size(),
+                    cookable - todo.size() - unsupported + generatedCurrent, orphans.size(), unsupported);
+        return todo.empty() && generatedTodo.empty() && orphans.empty() ? 0 : 1;
     }
 
     // Cook, spread over the worker threads.
@@ -341,6 +354,19 @@ int cookToolMain(int argc, char** argv)
         if (!quiet) std::printf("  %-48s %s %8s %6.0f ms\n", a.name.c_str(), r.summary.c_str(), human(r.bytes).c_str(), ms);
     };
     ve::jobs::parallelFor(cpuTodo.size(), [&](size_t k) { cookOne(assets[cpuTodo[k]]); });
+    // Generated data, one block at a time (a generator spreads over the cores itself).
+    for (const ve::GeneratedData* g : generatedTodo) {
+        const auto c0 = std::chrono::steady_clock::now();
+        const std::vector<uint8_t> bytes = ve::cookGeneratedData(out, *g);
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - c0).count();
+        const std::string name = "generated/" + g->name + ".bin";
+        if (!ve::generatedDataCooked(out, *g)) {
+            ++failed;
+            std::fprintf(stderr, "  FAILED %s\n", name.c_str());
+            continue;
+        }
+        if (!quiet) std::printf("  %-48s generated %8s %6.0f ms\n", name.c_str(), human(bytes.size()).c_str(), ms);
+    }
     std::unique_ptr<ve::Engine> engine;
     auto startEngine = [&](const char* forWhat) {
         // A headless engine for the renderer, reading the same asset folders and
@@ -480,8 +506,9 @@ int cookToolMain(int argc, char** argv)
         }
     }
     const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-    std::printf("vecook: cooked %zu (%d failed), %zu already current, %zu left to the game%s in %.1f s\n", todo.size() - size_t(failed.load()),
-                failed.load(), expected.size() - todo.size() - unsupported, unsupported,
+    std::printf("vecook: cooked %zu (%d failed), %zu already current, %zu left to the game%s in %.1f s\n",
+                todo.size() + generatedTodo.size() - size_t(failed.load()), failed.load(),
+                expected.size() - todo.size() - unsupported + generatedCurrent, unsupported,
                 clean ? (", " + std::to_string(orphans.size()) + " orphans removed").c_str() : "", seconds);
     for (const auto& [name, s] : sizes) std::printf("  %s: %s -> %s\n", name.c_str(), human(s.first).c_str(), human(s.second).c_str());
     if (failed > 0) {

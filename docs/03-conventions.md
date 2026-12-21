@@ -733,7 +733,8 @@ it ahead of time with `vecook --world <scene>` (`<game> --cook --world ...`).
 stale first) writes the game executable, its runtime libraries and one
 `data.vepak` archive: assets (images, sounds and glTF models only as their
 cooked copies; a glTF's `.bin` buffers stay out), cooked files (with
-`cooked/generated/`, engine data the game made on its first run, and
+`cooked/generated/`, engine data that `--cook` computed or the game made on its first run
+(`ve::registerGeneratedData`: the clouds' noise and storm map), and
 `cooked/world/`, terrain sectors: cook them with `--world <scene>`) and shaders.
 `.texture` / `.audio` / `.model` files, hidden files and
 `*.blend` stay out; list more in `assets/.vepackignore` (globs: `*`, `?`,

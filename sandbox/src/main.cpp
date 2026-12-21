@@ -810,6 +810,7 @@ int main(int argc, char** argv)
     // game's types registered (prefab icons of game objects need them).
     if (argc > 1 && std::string(argv[1]) == "--cook") {
         savanna::registerPropMeshes(); // (--world: the level's foliage layers use these meshes)
+        vfx::registerGeneratedData();  // the clouds' noise volume and storm map are cooked too
         argv[1] = argv[0];
         return ve::cookToolMain(argc - 1, argv + 1);
     }

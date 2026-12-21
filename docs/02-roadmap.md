@@ -145,6 +145,7 @@ the start (see conventions, "Multiplayer-ready gameplay"). Also see
 ## Phase 9 — Effects module
 
 - [x] `AtmospherePass`: sky-view LUT (Rayleigh/Mie/ozone), sun disc, stars, moon, half-res volumetric clouds (CPU-generated 3D Perlin-Worley noise), ambient from the sky, overcast
+- [x] Storm cells (cumulonimbus) on top of the cloud layer: `AtmospherePass::storms`, a cooked storm map (towers with a dome per turret, anvils that spread as the level rises), sphere-traced; `Weather` presets and a scene baseline set it. The cloud layer itself draws separate, lumpy cumulus (crisp surface, fine steps inside a cloud). Generated data is cooked (`ve::registerGeneratedData`, `vecook` / `--cook`); testbed `render.storm_clouds`
 - [x] Sky environment map: the sky LUT prefiltered per roughness into a 2D atlas each frame; `veAmbient` reads sky light and sky reflections from it (`Environment::skyEnvironmentTexture`)
 - [x] `AmbientProbe`: interior ambient boxes (pitched top, 16 nearest, `PROBE` model marker) replacing sky light and reflections indoors
 - [ ] Captured local reflection probes (a cube per room, re-rendered when the light changes): `AmbientProbe` is one colour per box

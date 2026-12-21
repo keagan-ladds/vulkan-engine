@@ -220,7 +220,8 @@
       ],
       "fields": {
         "startWeather": 0,
-        "coverageScale": 0.45,
+        "coverageScale": 0.6,
+        "storms": 0.3,
         "rainSound": "audio/rain_loop.wav",
         "stormSound": "audio/rain_thunder_loop.wav",
         "windSound": "audio/wind_loop.wav"

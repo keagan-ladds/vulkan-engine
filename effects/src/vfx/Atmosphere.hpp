@@ -97,16 +97,32 @@ public:
     float cloudDensity = 1.0f;    ///< Cloud opacity multiplier.
     float baseScale = 9000.0f;    ///< meters per noise tile (cloud size)
     float detailScale = 1700.0f;  ///< Meters per detail noise tile (erodes the cloud edges).
-    float detailStrength = 0.35f; ///< How much the detail noise erodes (0..1).
+    float detailStrength = 0.35f; ///< How deep the clouds' surface is carved between its lumps (0..1; 0 = smooth blobs).
     float cloudForwardScattering = 0.6f; ///< Silver lining towards the sun (phase anisotropy 0..1).
     glm::vec2 windVelocity{12.0f, 5.0f}; ///< m/s
-    int cloudSteps = 40;          ///< Raymarch steps through the cloud layer per frame without temporalClouds (quality vs speed).
+    int cloudSteps = 40;          ///< Most lit samples per ray through the cloud layer per frame without temporalClouds (quality vs speed; clear air is stepped over in cheap coarse steps).
     /// Accumulate the clouds over frames (TemporalAccumulator), so far fewer
     /// steps per frame (temporalCloudSteps) give the same picture (the
     /// sandbox's sky pass: ~25% less GPU time). Off: cloudSteps every frame.
     bool temporalClouds = true;
-    int temporalCloudSteps = 14;  ///< Raymarch steps per frame with temporalClouds.
+    int temporalCloudSteps = 14;  ///< The same per frame with temporalClouds.
     int cloudLightSteps = 5;      ///< Steps towards the sun per sample (cloud self-shadowing).
+
+    // --- Storm cells (cumulonimbus) -------------------------------------------
+    /// How many thunderstorm cells stand in the sky, 0..1: 0 = none (and no cost), 0.2 = a few towers on the
+    /// horizon, 1 = every cell of the storm map (about one per 24 km at the default stormScale). The cells
+    /// rise from cloudBottom to stormTop, the full-grown ones with an anvil, in addition to the cloud layer
+    /// (which `coverage` still sets). A cell grows from a low tower to its full height as the value passes
+    /// it, so a slow change builds the storms up. Set by Weather.
+    float storms = 0.0f;
+    float stormTop = 11500.0f;    ///< Altitude of the anvils (m): the top of the tallest cells.
+    float stormScale = 96000.0f;  ///< Metres per tile of the storm map: the spacing and the size of the cells.
+    /// Moves the storm map over the world (m, along x and z): animate it to let the cells drift. At (0, 0)
+    /// the cells that come first as `storms` rises stand furthest from the world's origin (50 km and more
+    /// at the default stormScale) and the last ones over it, so a level built round the origin sees a few
+    /// storms on its horizon and a full storm overhead.
+    glm::vec2 stormOffset{0.0f};
+    int stormSteps = 48;          ///< Most lit samples per ray through the storm cells (clear sky is stepped over, in at most 4x as many cheap steps).
 
     // --- Results (valid after prepare) ----------------------------------------
     glm::vec3 towardsSun() const { return m_sunDir; }       ///< Unit direction towards the sun.
@@ -132,6 +148,7 @@ private:
     ve::PipelineHandle m_environmentPipeline;
     bool m_environmentRendered = false; ///< it has content (published from the frame after the first execute)
     std::shared_ptr<ve::Texture> m_noise;
+    std::shared_ptr<ve::Texture> m_storms; ///< the storm map (Noise.hpp: generateStormMap)
     TemporalAccumulator m_cloudHistory; ///< temporalClouds
 
     /// sunObject / moonObject resolved in prepare(); valid for the current frame only.
@@ -143,5 +160,10 @@ private:
     glm::vec2 m_windOffset{0.0f};
     float m_cameraHeight = 1.0f;
 };
+
+/// Registers what the effects compute once and keep (the clouds' noise volume and storm map) with
+/// ve::registerGeneratedData, so that a cook writes them ahead of the game's first run. Call it before
+/// ve::cookToolMain in a game that uses the effects (AtmospherePass and vfx::registerTypes call it too).
+void registerGeneratedData();
 
 } // namespace vfx

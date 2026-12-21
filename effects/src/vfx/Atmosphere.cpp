@@ -4,6 +4,7 @@
 #include "vfx/Vfx.hpp"
 
 #include <ve/assets/AssetManager.hpp>
+#include <ve/assets/GeneratedData.hpp>
 #include <ve/core/Engine.hpp>
 #include <ve/core/FileSystem.hpp>
 #include <ve/core/Log.hpp>
@@ -77,11 +78,18 @@ struct CloudPush {
     glm::vec4 shape;
     glm::vec4 sunColor;
     glm::vec4 ambient;
+    glm::vec4 storm;
     glm::vec2 wind;
+    glm::vec2 stormOffset;
     uint32_t noiseTex;
     uint32_t depthTex;
     uint32_t skyLut;
+    uint32_t stormTex;
 };
+constexpr uint32_t kNoiseSize = 64;  // the cloud noise volume's side
+constexpr uint32_t kStormSize = 512; // the storm map's side
+const std::string kNoiseName = "cloud_noise_v1_" + std::to_string(kNoiseSize);
+const std::string kStormName = "storm_map_v1_" + std::to_string(kStormSize);
 struct EnvironmentPush {
     glm::vec4 scale;
     glm::vec4 add;
@@ -182,32 +190,28 @@ void AtmospherePass::setup(ve::RenderGraph& g)
                                                 .depthFormat = ve::Renderer::kDepthFormat,
                                                 .depthCompare = VK_COMPARE_OP_GREATER_OR_EQUAL});
 
-    // The noise never changes: generated once (~0.5 s in Debug builds) and kept
-    // in the cook cache, so later runs and packaged games just read it.
+    // The noise volume and the storm map never change: cooked with the game's assets (`<game> --cook`), and
+    // computed here and written to the cook cache when they weren't.
+    registerGeneratedData();
     const auto t0 = std::chrono::steady_clock::now();
-    const uint32_t n = 64;
-    const size_t bytes = size_t(n) * n * n * 4;
-    std::filesystem::path cached;
-    if (ve::Engine::exists() && !ve::Engine::get().assets().cooking().cacheDir.empty())
-        cached = ve::Engine::get().assets().cooking().cacheDir / "generated" / ("cloud_noise_v1_" + std::to_string(n) + ".bin");
-    std::vector<uint8_t> noise;
-    if (!cached.empty()) {
-        if (auto data = ve::vfs::read(cached); data && data->size() == bytes) noise = std::move(*data);
-    }
-    const bool generated = noise.empty();
-    if (generated) {
-        noise = generateCloudNoise(n);
-        if (!cached.empty()) {
-            std::error_code ec;
-            std::filesystem::create_directories(cached.parent_path(), ec);
-            std::ofstream(cached, std::ios::binary).write(reinterpret_cast<const char*>(noise.data()), std::streamsize(noise.size()));
-        }
-    }
-    m_noise = ve::Texture::create3D(r, n, n, n, VK_FORMAT_R8G8B8A8_UNORM, noise.data(), noise.size(),
+    std::filesystem::path cache;
+    if (ve::Engine::exists()) cache = ve::Engine::get().assets().cooking().cacheDir;
+    bool computedNoise = false, computedStorms = false;
+    const std::vector<uint8_t> noise = ve::loadGeneratedData(cache, kNoiseName, &computedNoise);
+    const std::vector<uint8_t> storms = ve::loadGeneratedData(cache, kStormName, &computedStorms);
+    m_noise = ve::Texture::create3D(r, kNoiseSize, kNoiseSize, kNoiseSize, VK_FORMAT_R8G8B8A8_UNORM, noise.data(), noise.size(),
                                     ve::SamplerType::LinearRepeat, "cloud noise");
-    if (generated)
-        ve::log::info("Atmosphere: cloud noise generated in {:.0f} ms",
+    m_storms = ve::Texture::create3D(r, kStormSize, kStormSize, 2, VK_FORMAT_R16G16B16A16_UNORM, storms.data(), storms.size(),
+                                     ve::SamplerType::LinearRepeat, "storm map");
+    if (computedNoise || computedStorms)
+        ve::log::info("Atmosphere: cloud noise and storm map computed in {:.0f} ms (cook the game to skip this: <game> --cook)",
                       std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+}
+
+void registerGeneratedData()
+{
+    ve::registerGeneratedData({kNoiseName, size_t(kNoiseSize) * kNoiseSize * kNoiseSize * 4, [] { return generateCloudNoise(kNoiseSize); }});
+    ve::registerGeneratedData({kStormName, size_t(kStormSize) * kStormSize * 2 * 8, [] { return generateStormMap(kStormSize); }});
 }
 
 void AtmospherePass::setSun(const ve::DirectionalLight* light) { sunObject = light ? &light->gameObject() : nullptr; }
@@ -338,6 +342,9 @@ void AtmospherePass::execute(ve::RenderContext& ctx)
         p.shape = {baseScale, detailScale, detailStrength, static_cast<float>(temporalClouds ? temporalCloudSteps : cloudSteps)};
         p.sunColor = glm::vec4(cloudLight, static_cast<float>(cloudLightSteps));
         p.ambient = glm::vec4(m_ambientSky + nightAmbient * night * 2.0f, cloudForwardScattering);
+        p.storm = {storms, std::max(stormTop, cloudBottom + 1000.0f), stormScale, static_cast<float>(stormSteps)};
+        p.stormTex = m_storms->index();
+        p.stormOffset = stormOffset;
         p.wind = m_windOffset;
         p.noiseTex = m_noise->index();
         p.depthTex = g.sampled(r.sceneDepth());
@@ -399,6 +406,11 @@ void AtmospherePass::onGui()
     if (temporalClouds) ImGui::SliderInt("Steps per frame", &temporalCloudSteps, 4, 64);
     else ImGui::SliderInt("Steps", &cloudSteps, 8, 128);
     ImGui::SliderInt("Light steps", &cloudLightSteps, 1, 12);
+    ImGui::SeparatorText("Storm cells");
+    ImGui::SliderFloat("Storms", &storms, 0.0f, 1.0f);
+    ImGui::SliderFloat("Anvil altitude", &stormTop, 4000.0f, 16000.0f);
+    ImGui::SliderFloat("Cell spacing (map tile)", &stormScale, 30000.0f, 200000.0f);
+    ImGui::SliderInt("Storm steps", &stormSteps, 8, 96);
 }
 
 } // namespace vfx

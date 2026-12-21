@@ -21,6 +21,7 @@
 #include <ve/anim/Animation.hpp>
 #include <ve/core/Time.hpp>
 #include <ve/assets/AssetManager.hpp>
+#include <ve/assets/GeneratedData.hpp>
 #include <ve/core/Engine.hpp>
 #include <ve/assets/TextureCook.hpp>
 #include <ve/assets/Model.hpp>
@@ -36,6 +37,9 @@
 #include <ve/render/passes/BuiltinPasses.hpp>
 #include <ve/scene/MeshComponents.hpp>
 #include <ve/scene/Scene.hpp>
+
+#include <vfx/Atmosphere.hpp>
+#include <vfx/Noise.hpp>
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/packing.hpp>
@@ -1530,6 +1534,201 @@ TB_TEST(SavannaPlants, "render.savanna_plants",
 /// pads lie 0.5 m above its root, because grass that grows in water roots on the bed: the heightmap gives every
 /// lagoon a flat shelf at exactly that depth, and the scene's lily layer grows only there. The heightmap holds the
 /// delta it was made for: a deep channel, shelves for the papyrus, a floodplain partly under shallow water, islands.
+/// Storm cells (AtmospherePass::storms): the cooked storm map and what the sky shows of it.
+class StormClouds : public Test {
+    TextureProbe* m_probe = nullptr;
+    vfx::AtmospherePass* m_sky = nullptr;
+    bool m_added = false; ///< the test added the pass (the testbed runs without the effects unless --fx)
+    int m_phase = 0, m_wait = 0;
+    std::vector<glm::vec3> m_clear; ///< the sky without clouds, one colour per probed pixel
+    size_t m_few = 0;               ///< pixels a few cells changed
+    /// The pass's settings before the test (restored when the pass wasn't the test's own).
+    struct Saved {
+        bool clouds, temporalClouds, driveAmbient;
+        float coverage, storms;
+        glm::vec2 wind;
+    } m_saved{};
+
+    /// The sky above the horizon (the image's upper 45 %), every 2nd pixel.
+    std::vector<glm::vec3> sky() const
+    {
+        std::vector<glm::vec3> px;
+        for (uint32_t y = 0; y < m_probe->height() * 45 / 100; y += 2)
+            for (uint32_t x = 0; x < m_probe->width(); x += 2) px.emplace_back(rgba16f(*m_probe, x, y));
+        return px;
+    }
+    /// How many pixels of `now` differ from the clear sky by more than `by` (linear scene colour).
+    size_t changed(const std::vector<glm::vec3>& now, float by) const
+    {
+        size_t n = 0;
+        for (size_t i = 0; i < now.size() && i < m_clear.size(); ++i) {
+            const glm::vec3 d = glm::abs(now[i] - m_clear[i]);
+            if (std::max({d.r, d.g, d.b}) > by) ++n;
+        }
+        return n;
+    }
+    void setup(Context& ctx) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        m_sky = r.graph().findPass<vfx::AtmospherePass>();
+        if (!m_sky) {
+            m_sky = &r.graph().addPass<vfx::AtmospherePass>();
+            m_added = true;
+        }
+        m_saved = {m_sky->clouds, m_sky->temporalClouds, m_sky->driveAmbient, m_sky->coverage, m_sky->storms, m_sky->windVelocity};
+        m_sky->clouds = false;
+        m_sky->coverage = 0.0f; // no cloud layer: only the storm cells are measured
+        m_sky->storms = 0.0f;
+        m_sky->temporalClouds = false; // every frame is the whole picture
+        m_sky->windVelocity = {0.0f, 0.0f};
+        m_sky->driveAmbient = false;
+        m_probe = &colorProbe();
+        ctx.lookAt({0.0f, 2.0f, 0.0f}, {-100.0f, 22.0f, 30.0f});
+
+        // The storm map itself (CPU).
+        const uint32_t n = 256;
+        const std::vector<uint8_t> map = vfx::generateStormMap(n);
+        const auto* texels = reinterpret_cast<const uint16_t*>(map.data()); // the first of its two RGBA16 layers
+        size_t towers = 0, anvils = 0, firstCells = 0, lastCells = 0;
+        double seam = 0.0, inner = 0.0;
+        for (uint32_t y = 0; y < n; ++y) {
+            for (uint32_t x = 0; x < n; ++x) {
+                const uint16_t* px = texels + (size_t(y) * n + x) * 4;
+                towers += px[0] > 32767;
+                anvils += px[1] > 32767;
+                firstCells += px[3] < 6554;
+                lastCells += px[3] > 58981;
+            }
+            // Tiling: the step across the tile's edge is like a step inside it.
+            seam += std::abs(int(texels[(size_t(y) * n + n - 1) * 4]) - int(texels[size_t(y) * n * 4])) / 257.0;
+            inner += std::abs(int(texels[(size_t(y) * n + n / 2) * 4]) - int(texels[(size_t(y) * n + n / 2 + 1) * 4])) / 257.0;
+        }
+        const float towerShare = float(towers) / float(n * n), anvilShare = float(anvils) / float(n * n);
+        ctx.check("the storm map has towers, and wider anvils around them", towerShare > 0.03f && towerShare < 0.25f && anvilShare > towerShare * 1.5f,
+                  "towers " + fmt(towerShare * 100.0f, 1) + " % of the tile, anvils " + fmt(anvilShare * 100.0f, 1) + " %");
+        ctx.check("its cells are ordered from first to last (so any amount of storms has some)", firstCells > 0 && lastCells > 0,
+                  std::to_string(firstCells) + " texels of the first cells, " + std::to_string(lastCells) + " of the last");
+        // Its second layer and the heights: what gives the cells their growth and their shape.
+        const uint16_t* second = texels + size_t(n) * n * 4;
+        size_t early = 0, late = 0, tall = 0, low = 0;
+        for (size_t i = 0; i < size_t(n) * n; ++i) {
+            if (texels[i * 4 + 1] > 32767) {
+                const float arrival = float(second[i * 4]) / 65535.0f * vfx::kStormArrivalMax;
+                early += arrival <= 0.35f;
+                late += arrival <= 1.0f;
+            }
+            if (texels[i * 4] > 32767) {
+                const float top = float(texels[i * 4 + 2]) / 65535.0f * vfx::kStormTopMax;
+                tall += top > 0.9f;
+                low += top < 0.6f;
+            }
+        }
+        ctx.check("its anvils spread as the storms rise, to all of their outline", early > 0 && late > early * 2 && late * 10 >= anvils * 9,
+                  std::to_string(early) + " texels under an anvil at storms 0.35, " + std::to_string(late) + " at 1, of " + std::to_string(anvils));
+        ctx.check("every turret is a dome of its own: the towers stand at many heights", tall > towers / 20 && low > towers / 20,
+                  std::to_string(tall) + " texels above 0.9 of the layer, " + std::to_string(low) + " below 0.6, of " + std::to_string(towers));
+        ctx.check("it tiles", seam / n < inner / n + 3.0, "mean step across the edge " + fmt(float(seam / n), 2) + " / 255, inside " + fmt(float(inner / n), 2));
+        ctx.check("it is the same every time", map == vfx::generateStormMap(n));
+
+        // Cooking: the pass registered its data; a cook writes it and a load then reads it back.
+        const ve::GeneratedData* block = nullptr;
+        for (const ve::GeneratedData& g : ve::generatedData())
+            if (g.name.starts_with("storm_map")) block = &g;
+        size_t noise = 0;
+        for (const ve::GeneratedData& g : ve::generatedData()) noise += g.name.starts_with("cloud_noise");
+        if (ctx.check("the clouds' noise and the storm map are registered for cooking", block && noise == 1,
+                      std::to_string(ve::generatedData().size()) + " generated blocks")) {
+            const std::filesystem::path cache = std::filesystem::temp_directory_path() / "ve_testbed_generated";
+            std::error_code ec;
+            std::filesystem::remove_all(cache, ec);
+            const bool before = ve::generatedDataCooked(cache, *block);
+            const std::vector<uint8_t> cooked = ve::cookGeneratedData(cache, *block);
+            bool computed = true;
+            const std::vector<uint8_t> loaded = ve::loadGeneratedData(cache, block->name, &computed);
+            ctx.check("a cook writes the storm map to the cache", !before && ve::generatedDataCooked(cache, *block) && cooked.size() == block->bytes,
+                      ve::generatedDataPath(cache, block->name).string());
+            ctx.check("the game then loads it without computing it", !computed && loaded == cooked);
+            bool again = false;
+            const std::vector<uint8_t> fresh = ve::loadGeneratedData({}, block->name, &again);
+            ctx.check("without a cache it is computed, to the same bytes", again && fresh == cooked);
+            std::filesystem::remove_all(cache, ec);
+        }
+    }
+    ~StormClouds() override
+    {
+        if (!m_sky) return;
+        if (m_added) {
+            ve::GameObject::renderer().graph().removePass("Atmosphere");
+            return;
+        }
+        m_sky->clouds = m_saved.clouds;
+        m_sky->temporalClouds = m_saved.temporalClouds;
+        m_sky->driveAmbient = m_saved.driveAmbient;
+        m_sky->coverage = m_saved.coverage;
+        m_sky->storms = m_saved.storms;
+        m_sky->windVelocity = m_saved.wind;
+    }
+    void update(Context& ctx, float) override
+    {
+        switch (m_phase) {
+        case 0: // the sky without clouds
+        case 2: // no storms, no cloud layer
+        case 4: // a few cells
+        case 6: // all of them
+            if (settling(ctx, 10) || ++m_wait < 4) return;
+            m_wait = 0;
+            m_probe->arm();
+            if (m_phase == 6) {
+                ctx.screenshot("storms");
+            }
+            ++m_phase;
+            return;
+        case 1:
+            if (!m_probe->ready()) return;
+            m_clear = sky();
+            m_sky->clouds = true;
+            ++m_phase;
+            return;
+        case 3: {
+            if (!m_probe->ready()) return;
+            const size_t n = changed(sky(), 0.002f);
+            ctx.check("without storms and without a cloud layer the sky is untouched", n == 0, std::to_string(n) + " pixels changed");
+            m_sky->storms = 0.3f;
+            ++m_phase;
+            return;
+        }
+        case 5:
+            if (!m_probe->ready()) return;
+            m_few = changed(sky(), 0.02f);
+            m_sky->storms = 1.0f;
+            ++m_phase;
+            return;
+        default: {
+            if (!m_probe->ready()) return;
+            const std::vector<glm::vec3> now = sky();
+            const size_t all = changed(now, 0.02f);
+            const float share = float(all) / float(std::max<size_t>(now.size(), 1));
+            ctx.check("storm cells stand in the sky", m_few > 50, std::to_string(m_few) + " pixels at storms 0.3");
+            ctx.check("more storms, more cells", all > m_few * 5 / 4,
+                      std::to_string(all) + " pixels at storms 1 (" + fmt(share * 100.0f, 1) + " % of the sky), " + std::to_string(m_few) + " at 0.3");
+            ctx.check("with sky left between them", share < 0.9f, fmt(share * 100.0f, 1) + " % of the sky covered");
+            // A tower's sunlit side is brighter than the clear sky behind it, its shaded side and base darker.
+            size_t brighter = 0, darker = 0;
+            for (size_t i = 0; i < now.size() && i < m_clear.size(); ++i) {
+                const float d = (now[i].r + now[i].g + now[i].b) - (m_clear[i].r + m_clear[i].g + m_clear[i].b);
+                brighter += d > 0.06f;
+                darker += d < -0.06f;
+            }
+            ctx.check("they are lit by the sun and shade themselves", brighter > 50 && darker > 50,
+                      std::to_string(brighter) + " pixels brighter than the clear sky, " + std::to_string(darker) + " darker");
+            ctx.pass();
+        }
+        }
+    }
+};
+TB_TEST(StormClouds, "render.storm_clouds",
+        "Storm cells (cumulonimbus): the storm map's towers, anvils and tiling, cooking it, and the towers the sky draws from it");
+
 class SwampPlants : public Test {
 public:
     void setup(Context&) override
@@ -1553,7 +1752,7 @@ public:
         static constexpr Plant kPlants[] = {
             {"fan_palm", 9000, true, true, true},       {"fan_palm_young", 3000, false, true, true}, {"wild_date_palm", 9000, true, true, true},
             {"jackalberry", 26000, true, true, true},   {"water_berry", 26000, true, true, true},    {"water_fig", 11000, true, true, true},
-            {"drowned_tree", 18000, true, false, true}, {"papyrus_clump", 1500, false, true, true},  {"reed_stand", 4500, false, true, true},
+            {"drowned_tree", 18000, true, false, true}, {"papyrus_clump", 3800, false, true, true},  {"reed_stand", 4500, false, true, true},
             {"bulrush_clump", 1800, false, true, true}, {"lily_patch", 800, false, true, false}};
         size_t variants = 0;
         std::string badLevels, badBudget, badLeaves, badColliders, badWind;

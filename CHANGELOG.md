@@ -91,6 +91,15 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   move it.
 
 ### Changed
+- **The cloud layer draws separate, lumpy cumulus instead of soft round
+  blobs.** `clouds.frag` carves the layer's shape deep between round lumps
+  (which the light march sees, so they shade each other), makes the density
+  full a little way inside the surface, and steps finely inside a cloud
+  (coarse steps only through clear air). The same `coverage` now leaves more
+  blue between the clouds (0.4 was close to overcast towards the horizon), and
+  their bases are greyer; `detailStrength` scales how deep the lumps are
+  carved (0.35 as before is the default look). Nothing to change in game code;
+  a scene tuned to the old look may want a little more `coverage`.
 - **Screen-space bounce and occlusion tell "met it" from "passed behind
   it".** `vfx::ScreenSpaceGIPass` marches its rays through the depth buffer,
   which says what is nearest the camera at a pixel and not how far back it
@@ -243,6 +252,27 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **Storm cells: cumulonimbus on top of the cloud layer**
+  (`vfx::AtmospherePass::storms`, 0..1; [docs/01-architecture.md](docs/01-architecture.md),
+  "AtmospherePass"). Towers with cauliflower turrets rise from the cloud base
+  to `stormTop` (11.5 km) and the full-grown ones spread an anvil; `storms`
+  0.2-0.4 stands a few on the horizon, 1 brings a storm overhead, and a slow
+  change builds them up (turrets, full height, then the anvil). `stormScale`
+  sets their size and spacing, `stormOffset` moves them, `stormSteps` the
+  cost. `Weather` drives it: the presets carry their own (overcast 0.2, rain
+  0.5, thunderstorm 1) and `Weather::storms` is a scene's baseline for every
+  weather. Their plan is a cooked map (`vfx::generateStormMap`), so the shape
+  work is done offline. Testbed `render.storm_clouds`.
+- **Generated data is cooked** (`ve/assets/GeneratedData.hpp`):
+  `ve::registerGeneratedData({name, bytes, generate})` names a block of bytes
+  that only its generator decides, `ve::loadGeneratedData(cacheDir, name)`
+  reads it from `<cache>/generated/<name>.bin` (computing and writing it when
+  it is missing), and `vecook` / `<game> --cook` computes every registered
+  block ahead of time (`--check` reports the missing ones; `--package` ships
+  them). The effects module registers the clouds' noise volume and the storm
+  map with `vfx::registerGeneratedData()`: call it in `main` before
+  `ve::cookToolMain` (the game template and the sandbox do), so a cooked game
+  computes neither at start.
 - **Painted wind weights for foliage** (`Vertex::wind`, a glTF's `_WIND`
   attribute; [docs/06-world.md](docs/06-world.md)): a mesh can say per vertex
   how far it rides its branch's own sway, how much it flutters, and which

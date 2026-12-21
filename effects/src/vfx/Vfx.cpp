@@ -21,6 +21,7 @@ void registerTypes()
     static bool done = false;
     if (done) return;
     done = true;
+    registerGeneratedData(); // (a cook that registers the types also cooks the clouds' data)
     ve::TypeRegistry& r = ve::TypeRegistry::get();
     // Rivers and lakes are drawn with the effects' water shader.
     ve::WaterSurface::setMaterialFactory(&riverWaterMaterial);
@@ -43,6 +44,8 @@ void registerTypes()
         t.field("windDirection", &Weather::windDirection);
         t.field("coverageScale", &Weather::coverageScale).range(0.0f, 2.0f).speed(0.01f)
             .tooltip("multiplier on every preset's cloud coverage: this scene's own amount of cloud");
+        t.field("storms", &Weather::storms).range(0.0f, 1.0f).speed(0.01f)
+            .tooltip("thunderstorm cells (cumulonimbus) in the sky in every weather, added to the preset's: 0.2 = a few towers on the horizon");
         t.field("rainSound", &Weather::rainSound);
         t.field("stormSound", &Weather::stormSound);
         t.field("windSound", &Weather::windSound);
