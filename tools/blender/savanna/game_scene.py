@@ -133,14 +133,16 @@ ROCKS = [
                                       "viewDistance": 60, "castShadows": False}),
 ]
 #: grass layer -> (grass of grasses.py, its own fields). Each is one GrassLayer; patches of noise share the ground out.
-#: tints that turn the straw tufts green (they multiply the texture), for the grass along the river
-GREEN = {"colorA": [0.48, 0.95, 0.32], "colorB": [0.64, 1.0, 0.42]}
+#: The river's green. Every grass layer is tinted by the Floodplain biome's weight (GrassLayer::tintBiomes), which
+#: falls off smoothly from the river: straw on the plain, green by the water, a gradient between. The tint multiplies
+#: the straw texture.
+RIVER_TINT = {"tintBiomes": "Floodplain:1", "tintColor": [0.5, 0.95, 0.34]}
 #: a lighter green for the tall river grasses, whose cards are green already, and for the thatching grass of the banks
-LUSH = {"colorA": [0.78, 1.05, 0.58], "colorB": [0.95, 1.02, 0.7]}
+LUSH = {"colorA": [0.78, 1.05, 0.58], "colorB": [0.95, 1.02, 0.7], "tintBiomes": ""}
 GRASS = [
-    ("Red oat grass", "red_oat", {"biomes": "*:1, Floodplain:-0.75, River:-2, Track:-2", "patchFrequency": 0.02, "patchContrast": 2.0, "patchOffset": 0.3,
+    ("Red oat grass", "red_oat", {"biomes": "*:1, Riverbank:-0.6, River:-2, Track:-2", "patchFrequency": 0.02, "patchContrast": 2.0, "patchOffset": 0.3,
                                   "radius": 120.0, "fadeStart": 60.0, "farDensity": 0.4}),
-    ("Dry tussock", "dry_tussock", {"biomes": "*:1, Floodplain:-0.75, River:-2, Track:-1", "patchFrequency": 0.035, "patchContrast": 2.5, "patchOffset": -0.1,
+    ("Dry tussock", "dry_tussock", {"biomes": "*:1, River:-2, Track:-1", "patchFrequency": 0.035, "patchContrast": 2.5, "patchOffset": -0.1,
                                     "radius": 70.0, "fadeStart": 40.0, "farDensity": 0.4}),
     ("Grazed lawn", "lawn", {"biomes": "*:1, Riverbank:-1, River:-2, Track:-1", "patchFrequency": 0.012, "patchContrast": 3.0, "patchOffset": -0.35,
                              "radius": 45.0, "fadeStart": 25.0, "farDensity": 0.3, "castShadows": False}),
@@ -158,13 +160,7 @@ GRASS = [
                                          "patchOffset": -0.3, "radius": 160.0, "fadeStart": 70.0, "farDensity": 0.5}),
     ("Yellow thatching grass", "yellow_thatch", {"biomes": "*:1, Riverbank:-0.5, River:-2, Track:-2", "patchFrequency": 0.008, "patchContrast": 4.0,
                                                  "patchOffset": -0.38, "radius": 230.0, "fadeStart": 90.0, "farDensity": 0.6}),
-    # the river's green: the ground water keeps the grass growing along it. The engine has no colour that follows the
-    # terrain, so the green is layers of its own that grow by the Floodplain and Riverbank biomes' weights (which fall
-    # off smoothly from the river) while the dry layers thin out there by the same weights: the two cross-fade.
-    ("Green red oat grass", "red_oat", {"biomes": "Floodplain:1, River:-2, Track:-2", "patchFrequency": 0.02, "patchContrast": 2.0,
-                                        "patchOffset": 0.35, "radius": 120.0, "fadeStart": 60.0, "farDensity": 0.4, **GREEN}),
-    ("Green tussock", "dry_tussock", {"biomes": "Floodplain:1, River:-2, Track:-1", "patchFrequency": 0.035, "patchContrast": 2.5,
-                                      "patchOffset": 0.1, "radius": 70.0, "fadeStart": 40.0, "farDensity": 0.4, **GREEN}),
+    # the tall grasses of the river (the short ones turn green there by their layers' tint: grass_layer)
     ("Guinea grass", "guinea", {"biomes": "Floodplain:0.8, Riverbank:0.4, River:-2, Track:-2", "patchFrequency": 0.03, "patchContrast": 2.5,
                                 "patchOffset": -0.05, "radius": 180.0, "fadeStart": 70.0, "farDensity": 0.5, **LUSH}),
     ("Elephant grass", "elephant", {"biomes": "Riverbank:1, River:-0.6, Track:-2", "biomeThreshold": 0.35, "patchFrequency": 0.025,
@@ -208,7 +204,7 @@ def grass_layer(n, name, grass, own):
               "colorA": [1.0, 0.9, 0.78], "colorB": [0.93, 0.8, 0.68], "maxTilt": 0.12, "seed": n, "fragmentShader": "", "castShadows": True,
               "shadowDistance": 40.0, "spacing": g.spacing, "minHeight": g.height[0], "maxHeight": g.height[1], "lodDistances": GRASS_LODS,
               "lodBlend": 5.0, "texture": "", "alphaCutoff": 0.5, "sway": 0.7, "selfShade": 1.2,
-              "mesh": f"models/savanna/grass_{grass}.gltf"}
+              "mesh": f"models/savanna/grass_{grass}.gltf", **RIVER_TINT}
     fields.update(own)
     return obj(n, "GrassLayer", name, fields)
 

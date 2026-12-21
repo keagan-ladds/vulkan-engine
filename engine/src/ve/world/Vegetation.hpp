@@ -331,6 +331,14 @@ public:
     int cards = 0;                ///< >0 and no mesh: this many crossed quads textured with `texture`
     glm::vec3 colorA{0.55f, 0.6f, 0.25f}; ///< tints (multiply the texture)
     glm::vec3 colorB{0.75f, 0.65f, 0.35f}; ///< Second tint, mixed with colorA by noise.
+    /// A tint that follows the terrain: biome rules like `biomes`
+    /// ("Floodplain:1, Riverbank:0.5"; a "*" term counts everywhere), whose
+    /// summed weight (clamped to 0..1) is how far the grass there is tinted
+    /// towards tintColor. The weight falls off as the biome's painting does, so
+    /// grass turns greener towards a river gradually. Empty = no tint (the
+    /// default); the tint does not change where grass grows.
+    std::string tintBiomes;
+    glm::vec3 tintColor{0.45f, 0.6f, 0.25f}; ///< The tint at weight 1 (multiplies the texture, like colorA; linear RGB).
     float alphaCutoff = 0.5f;     ///< Texture alpha below this is cut out.
     float minHeight = 0.45f;      ///< Shortest clump height (m).
     float maxHeight = 1.0f;       ///< Tallest clump height (m).
@@ -382,6 +390,11 @@ public:
     void markDirty() { m_dirty = true; }
     /// The grass render pass it drives (null until built).
     GrassPass* pass() const { return m_pass; }
+    /// The mask this layer bakes into its grass, as a function of the ground
+    /// position (x, z): x density 0..1, y colour mix (GrassDesc::mask; with
+    /// tintBiomes, packed by grassColorMix()), z height scale, w the share
+    /// fine exclusions clear. For tools and tests; null without a terrain.
+    std::function<glm::vec4(glm::vec2)> maskFunction() const;
 
     // ---- Cooked masks (GrassCook.hpp) ----
     /// Cooks every sector's mask now (vecook --world, tests): the stale ones,

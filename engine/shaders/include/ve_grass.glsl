@@ -11,6 +11,7 @@
 //                                                  textures[2] = card / mesh texture
 //   params[6] = this LOD's camera distance range (min, max), dither width, coarsest shadow texel drawn into (m)
 //   params[7] = detail texture corner xy, 1/size (z = 0: none)  textures[3] = detail (R: grass cleared, fine shapes)
+//   params[8] = tintColor.rgb, tinted (1: mask y is 0..0.5 colorA -> colorB, 0.5..1 colorB -> tintColor; GrassDesc::tinted)
 // draw.custom = tile origin x/z, tile size, clumps per full tile.
 //
 // Blade mode, the clump mesh: per blade 3 vertices; tangent.xyz = blade root in
@@ -114,7 +115,11 @@ VeGrassClump veGrassClump(VeMaterial m)
     c.tilt = veHash12(xz * 2.71 + 4.2) * m.params[4].w;
     c.width *= mix(0.8, 1.25, veHash12(xz * 8.9 + 2.2));
     c.root = vec3(xz.x, veGrassGroundHeight(m, xz) - 0.03, xz.y);
-    c.color = mix(m.params[1].rgb, m.params[2].rgb, c.mask.y) * (0.85 + 0.3 * veHash12(xz * 3.1 + 5.0));
+    // (grassTint() in Grass.hpp is the same mix, for tools and tests)
+    vec3 tint = m.params[8].w > 0.5
+        ? (c.mask.y <= 0.5 ? mix(m.params[1].rgb, m.params[2].rgb, c.mask.y * 2.0) : mix(m.params[2].rgb, m.params[8].rgb, c.mask.y * 2.0 - 1.0))
+        : mix(m.params[1].rgb, m.params[2].rgb, c.mask.y);
+    c.color = tint * (0.85 + 0.3 * veHash12(xz * 3.1 + 5.0));
     return c;
 }
 

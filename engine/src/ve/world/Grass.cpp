@@ -426,6 +426,7 @@ void GrassPass::updateMaterial()
         // Detail (wheel tracks) around the camera: its corner, 1 / size (0: none), and the width of its fade (uv).
         const bool detail = m_detailTexture && m_detailSize.x > 0.0f;
         m.setVector(7, detail ? glm::vec4(m_detailLo, 1.0f / m_detailSize) : glm::vec4(0.0f));
+        m.setVector(8, {d.tintColor, d.tinted ? 1.0f : 0.0f}); // (grassTint() in Grass.hpp is the same mix)
     }
 }
 
@@ -547,6 +548,7 @@ void GrassPass::onGui()
     if (std::any_of(m_lods.begin(), m_lods.end(), [](const Lod& l) { return l.cards; })) ImGui::SliderFloat("Alpha cutoff", &m_desc.alphaCutoff, 0.05f, 0.95f);
     ImGui::ColorEdit3("Colour A", &m_desc.colorA.x);
     ImGui::ColorEdit3("Colour B", &m_desc.colorB.x);
+    if (m_desc.tinted) ImGui::ColorEdit3("Tint colour", &m_desc.tintColor.x);
 }
 
 } // namespace ve

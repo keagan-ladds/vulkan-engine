@@ -891,7 +891,7 @@ std::string GrassLayer::state() const
     // What needs new textures / meshes / shaders (the rest is applied live).
     std::ostringstream s;
     s << mesh << '|' << lodDistances.x << ',' << lodDistances.y << ',' << lodDistances.z << '|' << texture << '|' << cards
-      << '|' << bladesPerClump << '|' << bladeSegments << '|' << bladeCurve << '|' << clumpRadius << '|' << fragmentShader << '|' << biomes << '|' << biomeThreshold
+      << '|' << bladesPerClump << '|' << bladeSegments << '|' << bladeCurve << '|' << clumpRadius << '|' << fragmentShader << '|' << biomes << '|' << tintBiomes << '|' << biomeThreshold
       << '|' << minGroundHeight << '|' << maxGroundHeight << '|' << maxSlope << '|' << inWater << ',' << minWaterDepth << ','
       << maxWaterDepth << '|' << patchFrequency << '|'
       << patchContrast << '|' << patchOffset << '|' << colorFrequency << '|' << heightFrequency << '|' << heightVariation
@@ -943,6 +943,7 @@ void GrassLayer::update(float dt)
     GrassDesc& d = m_pass->desc();
     d.colorA = colorA;
     d.colorB = colorB;
+    d.tintColor = tintColor;
     d.alphaCutoff = alphaCutoff;
     d.minHeight = minHeight;
     d.maxHeight = std::max(maxHeight, minHeight);
@@ -1044,11 +1045,20 @@ std::vector<GrassLayer::Exclusion> GrassLayer::exclusions() const
     return out;
 }
 
+std::function<glm::vec4(glm::vec2)> GrassLayer::maskFunction() const
+{
+    Terrain* terrain = Terrain::find(scene());
+    return terrain ? makeMask(terrain->data(), exclusions()) : nullptr;
+}
+
 std::function<glm::vec4(glm::vec2)> GrassLayer::makeMask(const std::shared_ptr<const TerrainData>& td,
                                                          std::vector<Exclusion> exclusions) const
 {
     const std::string self = "GrassLayer '" + name() + "'";
     auto weights = parseBiomeWeights(biomes, *td, self);
+    // The tint's own rules (GrassDesc::tinted is set from the same test in rebuild()).
+    const bool tinted = !tintBiomes.empty();
+    const auto tintWeights = tinted ? parseBiomeWeights(tintBiomes, *td, self + " tintBiomes") : std::vector<std::pair<int, float>>{};
     std::string envError;
     const std::vector<TerrainMapRule> rules = TerrainMapRule::parse(environment, &envError);
     if (!envError.empty()) log::warnOnce(self + " environment: " + envError);
@@ -1113,7 +1123,8 @@ std::function<glm::vec4(glm::vec2)> GrassLayer::makeMask(const std::shared_ptr<c
                 density *= r.factor(maps->value(r.map, p));
             }
         if (density <= 0.0f) return glm::vec4(0.0f);
-        const float colorMix = c.colorFrequency > 0.0f ? noise::fbm(p * c.colorFrequency, 3, 31 + s) : 0.5f;
+        float colorMix = c.colorFrequency > 0.0f ? noise::fbm(p * c.colorFrequency, 3, 31 + s) : 0.5f;
+        if (tinted) colorMix = grassColorMix(colorMix, tintWeights.empty() ? 0.0f : biomeDensity(tintWeights, *td, p)); // (no rule parsed: no tint)
         const float heightScale =
             c.heightFrequency > 0.0f ? glm::mix(1.0f - c.heightVariation, 1.0f, noise::fbm(p * c.heightFrequency, 2, 13 + s)) : 1.0f;
         return glm::vec4(density, colorMix, heightScale * sub.y, fine.empty() ? 0.0f : fineCleared(p));
@@ -1133,7 +1144,7 @@ std::function<glm::vec4(glm::vec2)> GrassLayer::makeMask(const std::shared_ptr<c
         // The settings the mask reads (not the look or the drawing).
         Json fields = Json::parse(fieldsOf("GrassLayer", this), nullptr, false);
         Json kept = Json::object();
-        for (const char* k : {"biomes", "biomeThreshold", "environment", "minGroundHeight", "maxGroundHeight", "maxSlope", "inWater",
+        for (const char* k : {"biomes", "tintBiomes", "biomeThreshold", "environment", "minGroundHeight", "maxGroundHeight", "maxSlope", "inWater",
                               "minWaterDepth", "maxWaterDepth", "patchFrequency",
                               "patchContrast", "patchOffset", "colorFrequency", "heightFrequency", "heightVariation", "seed", "maskResolution"})
             if (fields.is_object() && fields.contains(k)) kept[k] = fields[k];
@@ -1238,6 +1249,8 @@ void GrassLayer::rebuild()
 
     m_exclusions = exclusions();
     d.mask = makeMask(td, m_exclusions);
+    d.tinted = !tintBiomes.empty();
+    d.tintColor = tintColor;
     d.detail = makeDetail(m_exclusions);
     d.bladesPerClump = uint32_t(std::max(bladesPerClump, 1));
     d.bladeSegments = uint32_t(std::clamp(bladeSegments, 1, 6));
@@ -1655,6 +1668,9 @@ void registerVegetationTypes(TypeRegistry& r)
         t.field("cards", &GrassLayer::cards).range(0.0f, 8.0f).tooltip("no mesh: crossed quads textured with `texture`");
         t.field("colorA", &GrassLayer::colorA).color();
         t.field("colorB", &GrassLayer::colorB).color();
+        t.field("tintBiomes", &GrassLayer::tintBiomes)
+            .tooltip("biome rules like `biomes`: the grass is tinted towards tintColor by their summed weight (greener by a river). Empty = no tint");
+        t.field("tintColor", &GrassLayer::tintColor).color();
         t.field("alphaCutoff", &GrassLayer::alphaCutoff).range(0.0f, 1.0f).speed(0.01f);
         t.field("minHeight", &GrassLayer::minHeight).range(0.01f, 20.0f).speed(0.01f);
         t.field("maxHeight", &GrassLayer::maxHeight).range(0.01f, 20.0f).speed(0.01f);

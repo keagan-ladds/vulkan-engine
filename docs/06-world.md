@@ -76,6 +76,14 @@ Export glTF (`.glb` / `.gltf`, +Y up) with one object per level:
   strips, each `bladeSegments` pieces long (3 by default), tapering to the tip
   and arcing over by `bladeCurve` (0 = straight). `2 * bladeSegments - 1`
   triangles a blade: give short undergrowth 1 or 2 segments.
+  **Colour**: `colorA` and `colorB` multiply the texture, mixed by a noise
+  (`colorFrequency`). `tintBiomes` adds a tint that follows the terrain: biome
+  rules like `biomes` (`"Floodplain:1, Riverbank:0.5"`), whose summed weight
+  (0..1) is how far the grass there goes towards `tintColor`. Paint a biome
+  along a river with a wide falloff and the grass turns green towards the
+  water gradually. A clump's colour runs from its own A / B mix through
+  `colorB` to `tintColor` as the weight grows (one mask channel carries both
+  mixes). The tint does not change where grass grows.
 - **Foliage** (`FoliageType::mesh`): real size. `lodMode` is screen size or
   distance, with `lodThresholds`. `impostor` adds a baked octahedral impostor as
   the last level (`meshLevels` mesh levels before it: 1 = LOD0, then the

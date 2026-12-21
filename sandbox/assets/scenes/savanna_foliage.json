@@ -2422,7 +2422,13 @@
         "sway": 0.7,
         "selfShade": 1.2,
         "mesh": "models/savanna/grass_red_oat.gltf",
-        "biomes": "*:1, Floodplain:-0.75, River:-2, Track:-2",
+        "tintBiomes": "Floodplain:1",
+        "tintColor": [
+          0.5,
+          0.95,
+          0.34
+        ],
+        "biomes": "*:1, Riverbank:-0.6, River:-2, Track:-2",
         "patchFrequency": 0.02,
         "patchContrast": 2.0,
         "patchOffset": 0.3,
@@ -2487,7 +2493,13 @@
         "sway": 0.7,
         "selfShade": 1.2,
         "mesh": "models/savanna/grass_dry_tussock.gltf",
-        "biomes": "*:1, Floodplain:-0.75, River:-2, Track:-1",
+        "tintBiomes": "Floodplain:1",
+        "tintColor": [
+          0.5,
+          0.95,
+          0.34
+        ],
+        "biomes": "*:1, River:-2, Track:-1",
         "patchFrequency": 0.035,
         "patchContrast": 2.5,
         "patchOffset": -0.1,
@@ -2552,6 +2564,12 @@
         "sway": 0.7,
         "selfShade": 1.2,
         "mesh": "models/savanna/grass_lawn.gltf",
+        "tintBiomes": "Floodplain:1",
+        "tintColor": [
+          0.5,
+          0.95,
+          0.34
+        ],
         "biomes": "*:1, Riverbank:-1, River:-2, Track:-1",
         "patchFrequency": 0.012,
         "patchContrast": 3.0,
@@ -2617,6 +2635,12 @@
         "sway": 0.7,
         "selfShade": 1.2,
         "mesh": "models/savanna/grass_spear.gltf",
+        "tintBiomes": "Floodplain:1",
+        "tintColor": [
+          0.5,
+          0.95,
+          0.34
+        ],
         "biomes": "*:1, Riverbank:-1, River:-2, Track:-2",
         "patchFrequency": 0.05,
         "patchContrast": 3.0,
@@ -2682,6 +2706,12 @@
         "sway": 0.7,
         "selfShade": 1.2,
         "mesh": "models/savanna/grass_wire.gltf",
+        "tintBiomes": "Floodplain:1",
+        "tintColor": [
+          0.5,
+          0.95,
+          0.34
+        ],
         "biomes": "*:1, Riverbank:-1, River:-2, Track:-2",
         "patchFrequency": 0.03,
         "patchContrast": 3.0,
@@ -2747,6 +2777,12 @@
         "sway": 0.7,
         "selfShade": 1.2,
         "mesh": "models/savanna/grass_dropseed.gltf",
+        "tintBiomes": "Floodplain:1",
+        "tintColor": [
+          0.5,
+          0.95,
+          0.34
+        ],
         "biomes": "Riverbank:0.6, *:0.3, River:-2, Track:-2",
         "patchFrequency": 0.04,
         "patchContrast": 3.0,
@@ -2812,6 +2848,12 @@
         "sway": 0.7,
         "selfShade": 1.2,
         "mesh": "models/savanna/grass_thatch.gltf",
+        "tintBiomes": "",
+        "tintColor": [
+          0.5,
+          0.95,
+          0.34
+        ],
         "biomes": "Riverbank:1, *:-0.5",
         "patchFrequency": 0.03,
         "patchContrast": 2.0,
@@ -2877,6 +2919,12 @@
         "sway": 0.7,
         "selfShade": 1.2,
         "mesh": "models/savanna/grass_bristle.gltf",
+        "tintBiomes": "Floodplain:1",
+        "tintColor": [
+          0.5,
+          0.95,
+          0.34
+        ],
         "biomes": "*:1, Floodplain:-0.5, River:-2, Track:-2",
         "patchFrequency": 0.018,
         "patchContrast": 3.0,
@@ -2942,6 +2990,12 @@
         "sway": 0.7,
         "selfShade": 1.2,
         "mesh": "models/savanna/grass_yellow_thatch.gltf",
+        "tintBiomes": "Floodplain:1",
+        "tintColor": [
+          0.5,
+          0.95,
+          0.34
+        ],
         "biomes": "*:1, Riverbank:-0.5, River:-2, Track:-2",
         "patchFrequency": 0.008,
         "patchContrast": 4.0,
@@ -2953,136 +3007,6 @@
     },
     {
       "id": "5a7a0000000000d1",
-      "type": "GrassLayer",
-      "name": "Green red oat grass",
-      "active": true,
-      "position": [
-        0,
-        0,
-        0
-      ],
-      "rotation": [
-        0,
-        0,
-        0,
-        1
-      ],
-      "scale": [
-        1,
-        1,
-        1
-      ],
-      "fields": {
-        "biomeThreshold": 0.0,
-        "maxSlope": 0.45,
-        "colorFrequency": 0.05,
-        "heightFrequency": 0.09,
-        "heightVariation": 0.25,
-        "colorA": [
-          0.48,
-          0.95,
-          0.32
-        ],
-        "colorB": [
-          0.64,
-          1.0,
-          0.42
-        ],
-        "maxTilt": 0.12,
-        "seed": 209,
-        "fragmentShader": "",
-        "castShadows": true,
-        "shadowDistance": 40.0,
-        "spacing": 0.5,
-        "minHeight": 0.6,
-        "maxHeight": 1.0,
-        "lodDistances": [
-          10.0,
-          26.0,
-          60.0
-        ],
-        "lodBlend": 5.0,
-        "texture": "",
-        "alphaCutoff": 0.5,
-        "sway": 0.7,
-        "selfShade": 1.2,
-        "mesh": "models/savanna/grass_red_oat.gltf",
-        "biomes": "Floodplain:1, River:-2, Track:-2",
-        "patchFrequency": 0.02,
-        "patchContrast": 2.0,
-        "patchOffset": 0.35,
-        "radius": 120.0,
-        "fadeStart": 60.0,
-        "farDensity": 0.4
-      }
-    },
-    {
-      "id": "5a7a0000000000d2",
-      "type": "GrassLayer",
-      "name": "Green tussock",
-      "active": true,
-      "position": [
-        0,
-        0,
-        0
-      ],
-      "rotation": [
-        0,
-        0,
-        0,
-        1
-      ],
-      "scale": [
-        1,
-        1,
-        1
-      ],
-      "fields": {
-        "biomeThreshold": 0.0,
-        "maxSlope": 0.45,
-        "colorFrequency": 0.05,
-        "heightFrequency": 0.09,
-        "heightVariation": 0.25,
-        "colorA": [
-          0.48,
-          0.95,
-          0.32
-        ],
-        "colorB": [
-          0.64,
-          1.0,
-          0.42
-        ],
-        "maxTilt": 0.12,
-        "seed": 210,
-        "fragmentShader": "",
-        "castShadows": true,
-        "shadowDistance": 40.0,
-        "spacing": 0.38,
-        "minHeight": 0.22,
-        "maxHeight": 0.42,
-        "lodDistances": [
-          10.0,
-          26.0,
-          60.0
-        ],
-        "lodBlend": 5.0,
-        "texture": "",
-        "alphaCutoff": 0.5,
-        "sway": 0.7,
-        "selfShade": 1.2,
-        "mesh": "models/savanna/grass_dry_tussock.gltf",
-        "biomes": "Floodplain:1, River:-2, Track:-1",
-        "patchFrequency": 0.035,
-        "patchContrast": 2.5,
-        "patchOffset": 0.1,
-        "radius": 70.0,
-        "fadeStart": 40.0,
-        "farDensity": 0.4
-      }
-    },
-    {
-      "id": "5a7a0000000000d3",
       "type": "GrassLayer",
       "name": "Guinea grass",
       "active": true,
@@ -3119,7 +3043,7 @@
           0.7
         ],
         "maxTilt": 0.12,
-        "seed": 211,
+        "seed": 209,
         "fragmentShader": "",
         "castShadows": true,
         "shadowDistance": 40.0,
@@ -3137,6 +3061,12 @@
         "sway": 0.7,
         "selfShade": 1.2,
         "mesh": "models/savanna/grass_guinea.gltf",
+        "tintBiomes": "",
+        "tintColor": [
+          0.5,
+          0.95,
+          0.34
+        ],
         "biomes": "Floodplain:0.8, Riverbank:0.4, River:-2, Track:-2",
         "patchFrequency": 0.03,
         "patchContrast": 2.5,
@@ -3147,7 +3077,7 @@
       }
     },
     {
-      "id": "5a7a0000000000d4",
+      "id": "5a7a0000000000d2",
       "type": "GrassLayer",
       "name": "Elephant grass",
       "active": true,
@@ -3184,7 +3114,7 @@
           0.7
         ],
         "maxTilt": 0.12,
-        "seed": 212,
+        "seed": 210,
         "fragmentShader": "",
         "castShadows": true,
         "shadowDistance": 40.0,
@@ -3202,6 +3132,12 @@
         "sway": 0.7,
         "selfShade": 1.2,
         "mesh": "models/savanna/grass_elephant.gltf",
+        "tintBiomes": "",
+        "tintColor": [
+          0.5,
+          0.95,
+          0.34
+        ],
         "biomes": "Riverbank:1, River:-0.6, Track:-2",
         "patchFrequency": 0.025,
         "patchContrast": 3.0,

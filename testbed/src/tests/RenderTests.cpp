@@ -29,6 +29,8 @@
 #include <ve/render/Impostor.hpp>
 #include <ve/world/LodModel.hpp>
 #include <ve/world/Terrain.hpp>
+#include <ve/world/Grass.hpp>
+#include <ve/world/Vegetation.hpp>
 #include <ve/render/Texture.hpp>
 #include <ve/render/RayTracing.hpp>
 #include <ve/render/passes/BuiltinPasses.hpp>
@@ -1623,6 +1625,95 @@ public:
 TB_TEST(DesertGround, "render.desert_ground",
         "The Namib desert's dune heightmap (plain, sand sea with star dunes at the angle of repose, river, pan, granite), its ground maps "
         "and its plant and grass layers");
+
+/// GrassLayer::tintBiomes: a grass layer's tint that follows the terrain. On a terrain whose second biome ("Wet")
+/// covers everything, a layer tinted by "Wet" bakes a mask whose colour mix is 1 (all the way to tintColor)
+/// whatever the noise, a layer tinted by the biome that is nowhere ("Dry") stays in the lower half (its own
+/// colorA / colorB noise mix), and a layer with no tintBiomes keeps the plain mix and is not marked tinted. The
+/// packing (ve::grassColorMix) and the colour the shader makes of it (ve::grassTint) hold their ends: no tint
+/// leaves the A / B mix as it was, full tint is tintColor, and the tint only ever moves a clump towards it.
+class GrassBiomeTint : public Test {
+    ve::GrassLayer* m_wet = nullptr;
+    ve::GrassLayer* m_dry = nullptr;
+    ve::GrassLayer* m_plain = nullptr;
+
+    void setup(Context& ctx) override
+    {
+        auto& terrain = ctx.spawn<ve::Terrain>();
+        terrain.setName("Terrain");
+        terrain.size = 128.0f;
+        terrain.cellSize = 2.0f;
+        terrain.borderHeight = 0.0f;
+        ve::TerrainBiome dry, wet;
+        dry.name = "Dry";
+        wet.name = "Wet";
+        wet.coverage = 1.0f;
+        wet.coverageFrequency = 0.0f; // everywhere
+        terrain.biomes = {dry, wet};
+        auto layer = [&](const char* name, const char* tint) {
+            auto& g = ctx.spawn<ve::GrassLayer>();
+            g.setName(name);
+            g.tintBiomes = tint;
+            g.tintColor = {0.1f, 0.9f, 0.1f};
+            g.colorA = {0.8f, 0.6f, 0.3f};
+            g.colorB = {0.6f, 0.5f, 0.2f};
+            g.radius = 30.0f;
+            return &g;
+        };
+        m_wet = layer("Tinted by Wet", "Wet:1");
+        m_dry = layer("Tinted by Dry", "Dry:1");
+        m_plain = layer("Plain", "");
+    }
+    void update(Context& ctx, float) override
+    {
+        if (!m_wet->pass() || !m_dry->pass() || !m_plain->pass()) return; // (built on the layers' first updates)
+        auto range = [](const ve::GrassLayer& g) {
+            const auto mask = g.maskFunction();
+            float lo = 1.0f, hi = 0.0f;
+            int grown = 0;
+            for (float z = -40.0f; z <= 40.0f; z += 8.0f)
+                for (float x = -40.0f; x <= 40.0f; x += 8.0f) {
+                    const glm::vec4 m = mask(glm::vec2(x, z));
+                    if (m.x <= 0.0f) continue;
+                    ++grown;
+                    lo = std::min(lo, m.y);
+                    hi = std::max(hi, m.y);
+                }
+            return glm::vec3(lo, hi, float(grown));
+        };
+        const glm::vec3 wet = range(*m_wet), dry = range(*m_dry), plain = range(*m_plain);
+        ctx.check("grass grows on the test terrain", wet.z > 50.0f && dry.z == wet.z && plain.z == wet.z, std::to_string(int(wet.z)) + " samples");
+        ctx.check("tinted by the biome that is everywhere: the mix is 1 at every sample", m_wet->pass()->desc().tinted && wet.x > 0.99f,
+                  fmt(wet.x, 3) + " - " + fmt(wet.y, 3));
+        ctx.check("tinted by the biome that is nowhere: the mix stays in the lower half (the A / B noise)",
+                  m_dry->pass()->desc().tinted && dry.y <= 0.5f && dry.y > dry.x, fmt(dry.x, 3) + " - " + fmt(dry.y, 3));
+        ctx.check("no tintBiomes: not tinted, and the plain mix is twice the packed one", !m_plain->pass()->desc().tinted &&
+                  std::abs(plain.x - 2.0f * dry.x) < 1e-4f && std::abs(plain.y - 2.0f * dry.y) < 1e-4f, fmt(plain.x, 3) + " - " + fmt(plain.y, 3));
+        const ve::GrassDesc& d = m_wet->pass()->desc();
+        const glm::vec3 tintedColour = ve::grassTint(d, wet.x);
+        ctx.check("the colour at full tint is tintColor", glm::distance(tintedColour, d.tintColor) < 0.02f,
+                  fmt(tintedColour.r, 2) + ", " + fmt(tintedColour.g, 2) + ", " + fmt(tintedColour.b, 2));
+        // The packing and the colour made of it.
+        ve::GrassDesc plainDesc = d;
+        plainDesc.tinted = false;
+        bool same = true, monotonic = true;
+        for (float n = 0.0f; n <= 1.0f; n += 0.125f) {
+            same = same && glm::distance(ve::grassTint(d, ve::grassColorMix(n, 0.0f)), ve::grassTint(plainDesc, n)) < 1e-5f;
+            float before = -1.0f;
+            for (float t = 0.0f; t <= 1.0f; t += 0.125f) {
+                const float y = ve::grassColorMix(n, t);
+                monotonic = monotonic && y >= before && y <= 1.0f;
+                before = y;
+            }
+            monotonic = monotonic && std::abs(before - 1.0f) < 1e-6f;
+        }
+        ctx.check("with no tint the packed mix gives the colour the plain A / B mix gives", same, same ? "all noise values" : "differs");
+        ctx.check("the mix only rises with the tint, and reaches 1 at full tint whatever the noise", monotonic, monotonic ? "all noise values" : "not");
+        ctx.pass();
+    }
+};
+TB_TEST(GrassBiomeTint, "render.grass_biome_tint",
+        "GrassLayer::tintBiomes: the grass mask's colour mix follows a biome's weight, to tintColor where the biome is");
 
 /// Coverage-preserving mips: an alpha-tested image (random 2x2-texel specks,
 /// 30 % opaque, like twigs and needles) keeps 30 % of its texels above the

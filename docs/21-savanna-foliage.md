@@ -246,13 +246,13 @@ yellow thatching grass (*Hyperthelia dissoluta*, 2 to 3 m) in stands tens of
 metres across; and by the river guinea grass (*Megathyrsus maximus*, 1.4 to
 2 m) and elephant grass (*Cenchrus purpureus*, 2.4 to 3.4 m), both green.
 
-**Greener by the river.** A grass layer has two tints and a noise that mixes
-them; it has no colour that follows the terrain. The green along the river is
-therefore layers of its own: a `Floodplain` biome is painted 130 m wide along
-the river with a 45 m falloff, green-tinted copies of the red oat and tussock
-layers grow by its weight, and the dry layers thin out by the same weight, so
-the two cross-fade over the falloff. The biome's ground colour is greener
-too.
+**Greener by the river.** A `Floodplain` biome is painted 130 m wide along
+the river with a 45 m falloff, its ground a greener colour. Every grass layer
+names it in `tintBiomes` with a green `tintColor`
+(`GrassLayer::tintBiomes`, [06-world.md](06-world.md)): the grass is tinted by
+the biome's weight, so it is straw on the plain, green by the water and a
+gradient across the falloff, with no extra layers. The tall river grasses,
+whose cards are green already, take a lighter tint of their own instead.
 
 ![Golden bristle grass on the plain](screenshots/savanna/savanna_tall_grass.jpg)
 ![Thatching and elephant grass on the river bank](screenshots/savanna/savanna_river_grass.jpg) The grass shader reads only

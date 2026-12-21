@@ -274,11 +274,20 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   far grass does not break up in the alpha cut-out. Four tall grasses on a
   second atlas: golden bristle grass and yellow thatching grass (to 3 m) on the
   plain, guinea grass and elephant grass (to 3.4 m) by the river, where a
-  `Floodplain` biome also turns the ground and the short grasses green
-  (green-tinted layers that cross-fade with the dry ones). `scenes/savanna_foliage.json`
+  `Floodplain` biome also turns the ground and the grasses green
+  (`GrassLayer::tintBiomes`). `scenes/savanna_foliage.json`
   puts them on a square kilometre with a dry river and a track; the testbed's
   `render.savanna_plants` checks every model's levels, budgets, leaves,
   colliders and wind.
+- **Grass tint by biome** (`GrassLayer::tintBiomes`, `tintColor`;
+  `GrassDesc::tinted`, `tintColor`): a grass layer can be tinted by the weight
+  of one or more biomes, with rules like `biomes` ("Floodplain:1"), so grass
+  turns greener towards a river, paler on sand, and so on, following the
+  biome's painted falloff. The tint shares the grass mask's colour channel
+  with the colorA / colorB noise mix (`ve::grassColorMix`), so it costs no
+  texture; a layer without `tintBiomes` draws as before.
+  `GrassLayer::maskFunction()` returns the mask a layer bakes, for tools and
+  tests. `render.grass_biome_tint` checks it.
 - **Namib desert, stage 1: ground, dunes and light** (`tools/blender/desert`,
   [docs/22-desert-foliage.md](docs/22-desert-foliage.md)): a new sandbox scene,
   `scenes/desert_foliage.json`, modelled on the Sossusvlei, on a generated

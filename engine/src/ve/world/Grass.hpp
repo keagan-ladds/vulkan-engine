@@ -83,7 +83,7 @@ struct GrassDesc {
     /// (by value / shared_ptr): a bake in flight when the pass is destroyed
     /// isn't waited for, it stops at its next row).
     std::function<float(glm::vec2)> height;   ///< required; must match the rendered ground
-    /// x density 0..1, y colour mix A->B, z height scale, w how much of the
+    /// x density 0..1, y colour mix A->B (with `tinted`: grassColorMix()), z height scale, w how much of the
     /// texel fine shapes clear (wheel tracks, averaged over it: what `detail`
     /// draws sharply near the camera); null = full
     std::function<glm::vec4(glm::vec2)> mask;
@@ -96,7 +96,13 @@ struct GrassDesc {
     float detailResolution = 8.0f; ///< detail texels per metre
     float detailWindow = 96.0f;    ///< detail covers this square around the camera (m); fades to the mask's w at its edge
     glm::vec3 colorA{0.55f, 0.6f, 0.25f};  ///< First tint (linear RGB), mask.y = 0.
-    glm::vec3 colorB{0.75f, 0.65f, 0.35f}; ///< Second tint, mask.y = 1.
+    glm::vec3 colorB{0.75f, 0.65f, 0.35f}; ///< Second tint, mask.y = 1 (0.5 with `tinted`).
+    /// A third tint that follows the ground instead of the noise (greener grass
+    /// along a river): with `tinted`, mask.y carries both mixes as
+    /// grassColorMix() packs them, 0..0.5 for colorA -> colorB and 0.5..1 for
+    /// colorB -> tintColor. Off (the default), mask.y is the plain A -> B mix.
+    bool tinted = false;
+    glm::vec3 tintColor{0.45f, 0.6f, 0.25f}; ///< The tint (linear RGB, multiplies the texture like colorA) where mask.y = 1.
 
     float spacing = 0.8f;      ///< clump spacing at full density (m)
     float radius = 110.0f;     ///< drawn within this distance of the camera
@@ -158,6 +164,29 @@ struct GrassDesc {
     std::vector<GrassLod> lods;
     float lodBlend = 4.0f; ///< m over which neighbouring LODs are dithered
 };
+
+/// mask.y of a GrassDesc with `tinted`: `noiseMix` (0..1, the colorA -> colorB
+/// mix) and `tint` (0..1, how far towards tintColor) in one value. With no tint
+/// it is half the noise mix (0..0.5); as the tint grows it runs up to 1 whatever
+/// the noise was, so a tufts' colour goes from its own A/B mix through colorB
+/// to tintColor. One filterable channel holds it, which is why the two mixes
+/// share a path instead of being independent.
+inline float grassColorMix(float noiseMix, float tint)
+{
+    const float n = noiseMix < 0.0f ? 0.0f : noiseMix > 1.0f ? 1.0f : noiseMix;
+    const float t = tint < 0.0f ? 0.0f : tint > 1.0f ? 1.0f : tint;
+    return 0.5f * n + (1.0f - 0.5f * n) * t;
+}
+
+/// The tint a clump gets for mask value `maskY`, as ve_grass.glsl computes it
+/// (before the per-clump brightness variation): colorA -> colorB over 0..1, or
+/// with `tinted` colorA -> colorB over 0..0.5 and colorB -> tintColor over 0.5..1.
+inline glm::vec3 grassTint(const GrassDesc& d, float maskY)
+{
+    if (!d.tinted) return d.colorA + (d.colorB - d.colorA) * maskY;
+    if (maskY <= 0.5f) return d.colorA + (d.colorB - d.colorA) * (maskY * 2.0f);
+    return d.colorB + (d.tintColor - d.colorB) * (maskY * 2.0f - 1.0f);
+}
 
 /// Pushes grass aside around its object (players, animals, rolling rocks).
 /// Each frame the kMaxGrassBenders benders nearest the camera go to every
