@@ -2014,7 +2014,8 @@
         "shoreFoam": 0.0,
         "rapidsFoam": 0.0,
         "rippleStrength": 0.06,
-        "caustics": 0.5,
+        "caustics": 0.14,
+        "causticScale": 0.4,
         "deepColor": [
           0.03,
           0.055,

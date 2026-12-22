@@ -3,41 +3,41 @@
   {
    "seed": 1,
    "triangles": [
-    1026,
-    674,
-    336
-   ],
-   "height": 4.78,
-   "trunk_radius": 0.0
-  },
-  {
-   "seed": 2,
-   "triangles": [
-    1152,
-    758,
-    364
+    5270,
+    1826,
+    478
    ],
    "height": 4.34,
    "trunk_radius": 0.0
   },
   {
+   "seed": 2,
+   "triangles": [
+    6014,
+    1782,
+    570
+   ],
+   "height": 4.52,
+   "trunk_radius": 0.0
+  },
+  {
    "seed": 3,
    "triangles": [
-    1194,
-    786,
-    392
+    6080,
+    1832,
+    584
    ],
-   "height": 4.48,
+   "height": 4.67,
    "trunk_radius": 0.0
   },
   {
    "seed": 4,
    "triangles": [
-    1194,
-    786,
-    392
+    5682,
+    1962,
+    630
    ],
-   "height": 4.46,
+   "height": 4.53,
    "trunk_radius": 0.0
   }
  ],

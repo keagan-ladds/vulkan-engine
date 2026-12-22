@@ -181,11 +181,20 @@ camera. What replaced it:
   berry, the water fig (small, sunk to its limbs) and the drowned tree (no
   leaves, the bark bleached) are these two scans at different sizes, turns
   and tints.
-- **Papyrus heads are modelled, then photographed.** A head is 150 to 230
-  ray tubes with their threads, spikelets and bracts, built at three ages
-  (tight and upright, a full globe, tawny and hanging) and baked from the side
-  and from above. The game's head is three crossed cards of it on a
-  three-sided culm.
+- **A papyrus head is geometry, and so is the papyrus wall.** Thin rays cut
+  out of a card do not survive distance: in the card's smaller mip levels
+  they fill in, and a head a few metres off becomes a torn leaf (the set had
+  heads of baked ray cards first, and then cards behind geometry; both read
+  as leaves in the game). So nothing in a head is cut out of a texture. Near
+  the camera each of the fifty-odd rays of a grown head is a ribbon of its
+  own, 6 mm wide, out of the top of a three-sided culm, a few of them forked
+  into threads at the tip, round two dozen shorter, wider, darker ribbons
+  that give the head its body. Further off the rays are pointed and fewer:
+  thirty of 13 mm at the hub, then fourteen of 30 mm, shapes that stay whole
+  pixels. The `GrassLayer` tuft that makes up the mass of a wall is built the
+  same way and not from baked clump cards: seven culms with heads of forty
+  ribbons near by, then flat straps for culms and twenty-two, eleven and six
+  untextured pointed rays a head (from 16 / 42 / 110 m).
 - **The fan palm's leaf is geometry**: thirty pleated segments joined for
   half their length and free and pointed beyond, folded along the midrib and
   drooping at the tips. Its far levels are a baked card of the same leaf.
@@ -204,12 +213,13 @@ camera. What replaced it:
 
 Each is one tuft for a `GrassLayer`: five cut-out cards of a baked clump, three
 cards from 12 m, then plain untextured blades from 30 m and broader ones from
-70 m. The papyrus and the reed change level further out (16 / 42 / 110 m and
+70 m (the papyrus is geometry at every level, see above). The papyrus and the
+reed change level further out (16 / 42 / 110 m and
 14 / 36 / 90 m), because their walls are what is seen across open water.
 
 | Grass | Tuft height | Triangles (4 levels) | Grows in the scene |
 |---|---|---|---|
-| Papyrus | 3.2 - 4.6 m | 32 / 6 / 21 / 12 | Water 0.55 - 0.97 m deep: the channels' shelves |
+| Papyrus | 3.2 - 4.6 m | 932 / 270 / 96 / 32 | Water 0.55 - 0.97 m deep: the channels' shelves |
 | Common reed | 2.4 - 3.6 m | 32 / 6 / 21 / 12 | Water 0.1 - 0.45 m, in patches |
 | Bulrush | 1.6 - 2.3 m | 32 / 6 / 21 / 12 | Water 0.05 - 0.42 m, in fewer patches |
 | Swamp grass (*Miscanthus*) | 1.5 - 2.2 m | 32 / 6 / 21 / 12 | Water to 0.32 m, and damp ground to 0.42 m above it |
@@ -232,7 +242,7 @@ pans' spike grass).
 | Young fan palm | 3 | 2 m | 2,856 / 332 / 12 | Thickets under the groves and on the floodplain's edge |
 | Water fig | 3 | 3 m | 10,015 / 2,362 / 1,480 | Thickets in water to 0.5 m deep |
 | Drowned tree | 3 | 7 - 9 m | 16,080 / 3,120 / 500 | In water 0.05 - 0.75 m deep, a few together |
-| Papyrus clump | 4 | 4 - 5 m | 1,240 / 786 / 392 | With the papyrus tufts, to 170 m |
+| Papyrus clump | 4 | 4 - 5 m | 5,270 / 1,826 / 478 | With the papyrus tufts, to 170 m |
 | Reed stand | 3 | 4 m | 3,448 / 1,520 / 624 | In the reeds' depth, in patches |
 | Bulrush clump | 3 | 2 m | 1,486 / 700 / 272 | In the bulrushes' depth, in fewer patches |
 | Lily patch | 4 (two white, two blue) | pads 0.5 m above the root | 508 / 150 / 26 | On the lagoons' shelf, at its own size only |
@@ -284,7 +294,10 @@ metre. Everything is decided by the ground's height against the water level
 | More than 0.45 m above | 8 % | Islands: nine large ones up to 2.3 m high, two with a salt pan, and 46 termite islets |
 
 The water is one `Lake` at the water level that does not carve: it fills
-whatever the heightmap has below it.
+whatever the heightmap has below it. Its caustics are faint (0.14, cells of
+0.4 m): on a still lagoon a strong net of light reads as cracked mud on the
+bed. The sky is the weather's cumulus with a few storm cells on the horizon
+(`storms` 0.3).
 
 Four things about the engine shaped the scene. None was changed:
 
@@ -312,11 +325,13 @@ warm sun, colour left in.
 
 ![Papyrus along the main channel, hippo grass at its foot](screenshots/swamp/papyrus.jpg)
 
-![An island: fan palms over dry grass](screenshots/swamp/island.jpg)
+![Inside the papyrus](screenshots/swamp/papyrus_inside.jpg)
+
+![An island: jackalberry and water berry over dry grass, a fan palm at the right](screenshots/swamp/island.jpg)
 
 ![The delta from above](screenshots/swamp/overview.jpg)
 
-*In the game (software renderer, 960 x 540).*
+*In the game (software renderer, 1280 x 720).*
 
 ### Checks
 
@@ -333,6 +348,9 @@ layers name models that exist.
   jungle's sword fern stand in, as proposed.
 - Floating papyrus rafts, and channels that close behind them.
 - White sand beds in the channels (see above).
+- A repacked papyrus atlas. It still holds the baked ray wedges and whole
+  clump cards that the heads and the wall were made of before they became
+  geometry; only its culm strip is used now.
 - Scans of the species themselves. The two scanned trees are coastal
   broad-leaved trees, not a jackalberry and a water berry: the trunks, the
   branching and the leaves are real, the species are not. Only Poly Haven's

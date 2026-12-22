@@ -125,7 +125,7 @@ TIME = 15.75
 #: neither grass nor foliage: a lake clears everything inside its shoreline, islands and all, and this one's shoreline is
 #: the map's edge. The plants keep to their zones by the ground's height instead.
 WATER = {"carve": False, "bankFalloff": 0.0, "edgeNoise": 0.0, "freeboard": 0.0, "clearFoliage": False, "clearGrass": False,
-         "absorption": 0.9, "shoreFoam": 0.0, "rapidsFoam": 0.0, "rippleStrength": 0.06, "caustics": 0.5, "deepColor": [0.03, 0.055, 0.04, 1.0],
+         "absorption": 0.9, "shoreFoam": 0.0, "rapidsFoam": 0.0, "rippleStrength": 0.06, "caustics": 0.14, "causticScale": 0.4, "deepColor": [0.03, 0.055, 0.04, 1.0],
          "shallowColor": [0.17, 0.18, 0.1, 1.0]}
 
 
@@ -533,7 +533,7 @@ def scene(assets, start):
         layers.append(obj(100 + k, "GameObject", name, components=[("FoliageType", fields)]))
     return {"version": 1, "objects": [
         terrain,
-        obj(2, "Weather", "Weather", {"startWeather": 0, "coverageScale": 0.45, "rainSound": "audio/rain_loop.wav",
+        obj(2, "Weather", "Weather", {"startWeather": 0, "coverageScale": 0.6, "storms": 0.3, "rainSound": "audio/rain_loop.wav",
                                       "stormSound": "audio/rain_thunder_loop.wav", "windSound": "audio/wind_loop.wav"}),
         obj(3, "DayNightCycle", "DayNight", {"timeOfDay": TIME, "timeKeys": True}),
         obj(4, "SceneLook", "SceneLook", {"gameProps": False, "groundAlbedo": [0.1, 0.13, 0.05], "groundBounce": 1.0, **LOOK}),

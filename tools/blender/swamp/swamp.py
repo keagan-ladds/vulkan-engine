@@ -272,7 +272,7 @@ lv.ATLASES = {
     # papyrus: its culm, its heads photographed from modelled ones, and whole clumps for far off
     "papyrus": dict(size=2048, sprites=[
         drawn("papyrus_culm", (20, 256)),
-        baked("umbel_a", 480000), baked("umbel_b", 480000), baked("umbel_young", 190000), baked("umbel_old", 480000),
+        baked("wedge_a", 330000), baked("wedge_b", 330000), baked("wedge_c", 330000), baked("wedge_young", 200000), baked("wedge_old", 330000),
         baked("tuft_papyrus_a", 520000), baked("tuft_papyrus_b", 520000),
     ]),
     # the other tall clumps of the perennial swamp
@@ -345,7 +345,7 @@ _plain_material_for = pl.material_for
 
 def material_for(group):
     """The look-dev material of a mesh group: the jungle's, and scanned wood with its own photographs."""
-    if not group.startswith("scan_"):
+    if not group.startswith("scan_") and group != grasses.FAR:
         return _plain_material_for(group)
     if group in pl._materials:
         try:
@@ -354,6 +354,16 @@ def material_for(group):
         except ReferenceError:
             pass
     import common as hs
+    if group == grasses.FAR:        # the far shapes: no texture, their vertex colour alone
+        mat, g = hs.new_material("swamp_far")
+        bsdf = g.node("ShaderNodeBsdfPrincipled")
+        vcol = g.node("ShaderNodeVertexColor")
+        vcol.layer_name = "Col"
+        g.link(vcol.outputs["Color"], bsdf.inputs["Base Color"])
+        bsdf.inputs["Roughness"].default_value = 1.0
+        g.link(bsdf.outputs["BSDF"], g.node("ShaderNodeOutputMaterial").inputs["Surface"])
+        pl._materials[group] = mat
+        return mat
     albedo, normal, arm = scan_maps(group)
     mat, g = hs.new_material(f"swamp_{group}")
     bsdf = g.node("ShaderNodeBsdfPrincipled")
@@ -411,6 +421,145 @@ def _tone(target, shade=1.0):
     return tuple(shade * t / c for t, c in zip(target, CULM))
 
 
+def _ray(m, rnd, hub, d, length, bend, down, age, colour, thick, group):
+    """One ray of a papyrus head: a thin stalk out of the hub along ``d``, bending ``bend`` towards ``down``, a few
+    threads off its end and (on a grown head) brown spikelets among them."""
+    pts, tip = arc(hub, d, length, bend, 6, toward=down)
+    c = _vary(rnd_np(rnd), colour, 0.1)
+    r = 0.0013 * thick
+    tube(m, pts, [r, r, r * 0.9, r * 0.8, r * 0.7, r * 0.6, r * 0.5], group, sides=3, sprite="papyrus_culm", col=_tone(c, rnd.uniform(0.85, 1.05)))
+    for j in range(rnd.randint(3, 5)):          # the threads
+        td = norm(tip + np.array([rnd.uniform(-0.7, 0.7), rnd.uniform(-0.7, 0.7), rnd.uniform(-0.7, 0.7)]))
+        tp, _ = arc(pts[-1], td, length * rnd.uniform(0.22, 0.4), 0.3 + age, 3, toward=down)
+        tc = _mix(RAY_TIP, colour, 0.3) if age < 0.75 else _mix(HEAD_OLD, STRAW, 0.4)
+        tube(m, tp, [r * 0.55, r * 0.5, r * 0.4, r * 0.3], group, sides=3, sprite="papyrus_culm", col=_tone(tc, rnd.uniform(0.85, 1.1)))
+    if age >= 0.25:                             # the spikelets
+        for j in range(rnd.randint(2, 4)):
+            sd = norm(tip + np.array([rnd.uniform(-0.9, 0.9), rnd.uniform(-0.9, 0.9), rnd.uniform(-0.9, 0.9)]))
+            at = pts[-1] + tip * rnd.uniform(-0.012, 0.01)
+            sl = rnd.uniform(0.01, 0.018) * min(1.5, max(1.0, thick * 0.5))
+            sr = 0.0013 * min(thick, 2.2)       # (a spikelet is not thickened as far as a ray: it would turn into a leaf)
+            tube(m, [at, at + sd * sl * 0.5, at + sd * sl], [sr * 0.6, sr * 1.7, sr * 0.3], group, sides=3, sprite="papyrus_culm",
+                 col=_tone(_mix(SPIKELET, colour, 0.3), rnd.uniform(0.8, 1.15)))
+
+
+def wedge(m, rnd, rays=34, spread=0.62, age=0.5, colour=RAY, thick=2.6, radius=0.27):
+    """A slice of a papyrus head, for a card: the rays that leave the hub near one plane, fanned ``spread`` radians
+    wide about the card's axis. (The papyrus atlas still holds these cards and the clump cards; no model uses them
+    since the heads became ray geometry: cut out of a card, rays this thin fill in to leaves a few metres off.)"""
+    hub = np.zeros(3)
+    x, z = np.array([1.0, 0.0, 0.0]), np.array([0.0, 0.0, 1.0])
+    for k in range(rays):
+        a = spread * ((k + rnd.uniform(0.2, 0.8)) / rays - 0.5)
+        d = norm(Y * math.cos(a) + x * math.sin(a) + z * rnd.uniform(-0.1, 0.1))
+        length = radius * rnd.uniform(0.66, 1.0) * (0.75 if age < 0.25 else 1.0)
+        # (the rays of a card splay a little from its axis; the card itself droops on the plant)
+        _ray(m, rnd, hub, d, length, (0.06 + 0.4 * age) * rnd.uniform(0.2, 1.2), x * rnd.uniform(-1.0, 1.0) - Y * 0.25, age, colour, thick, PAPYRUS)
+
+
+def _linear(c, shade=1.0):
+    """A drawn (sRGB) colour as the linear vertex colour of an untextured far shape (a little darker than the
+    drawn colour: far off a head is half its own shadow)."""
+    return tuple(0.62 * shade * x ** 2.2 for x in c)
+
+
+def _ribbon(m, group, base, d, n, length, width, droop=0.0, segs=1, col=(1.0, 1.0, 1.0), tip_col=None, point=False):
+    """A plain ribbon, nothing cut out of it: ``length`` along ``d`` from ``base``, ``width`` across, its upper face
+    towards ``n``, bending ``droop`` radians away from that face (more towards its end). point: it narrows to a
+    point (a far ray: one triangle a segment less). In a leaf atlas's group it takes the middle of the culm
+    sprite, away from the sprite's edges, so no mip level makes holes in it; in ``grasses.FAR`` it has no texture.
+    Returns (its end, the direction there)."""
+    base = np.asarray(base, dtype=np.float64)
+    t = norm(np.asarray(d, dtype=np.float64))
+    n = np.asarray(n, dtype=np.float64)
+    side = pl.side_of(t, n)
+    if np.dot(np.cross(side, t), n) < 0:
+        side = -side
+    if group == grasses.FAR:
+        uv = (0.5, 0.0, 0.5, 1.0)
+    else:
+        u0, v0, u1, v1 = pl.sprites()["papyrus_culm"]["uv"]
+        uv = (0.5 * (u0 + u1), v0 + 0.15 * (v1 - v0), 0.5 * (u0 + u1), v1 - 0.15 * (v1 - v0))
+    w0, phase = m.branch_at(base, m.next_phase())
+    own = min(1.0, length / m.wind_ref)
+    tip_col = col if tip_col is None else tip_col
+    p, rows = base.copy(), []
+    for q in range(segs + 1):
+        f = q / segs
+        if q:
+            t = rot(t, side, -droop * (f ** 1.5 - ((q - 1) / segs) ** 1.5))
+            p = p + t * (length / segs)
+        c = tuple(a + (b - a) * f for a, b in zip(col, tip_col))
+        wind = (w0 + (1.0 - w0) * own * f ** 1.3, 0.5 * f ** 0.8, phase)
+        at = (uv[0], uv[1] + (uv[3] - uv[1]) * f)
+        if point and q == segs:
+            rows.append((m.vert(p, at, c, wind),))
+        else:
+            half = 0.5 * width * ((1.0 - f) if point else 1.0)
+            rows.append((m.vert(p - side * half, at, c, wind), m.vert(p + side * half, at, c, wind)))
+    for a, b in zip(rows, rows[1:]):
+        if len(b) == 1:
+            m.face(group, a[0], a[1], b[0])
+        else:
+            m.face(group, a[0], a[1], b[1], b[0])
+    return p, t
+
+
+def _strap(m, group, pts, width, face, col, tip_col):
+    """A culm seen from far off: one flat ribbon along ``pts``, its width across ``face``, half as wide at the top."""
+    side = norm(np.cross(np.asarray(pts[-1]) - np.asarray(pts[0]), face))
+    rows = []
+    for q, p in enumerate(pts):
+        f = q / (len(pts) - 1)
+        c = tuple(a + (b - a) * f for a, b in zip(col, tip_col))
+        half = 0.5 * width * (1.0 - 0.5 * f)
+        at = (0.5, f) if group == grasses.FAR else _culm_uv(f)
+        rows.append((m.vert(np.asarray(p) - side * half, at, c), m.vert(np.asarray(p) + side * half, at, c)))
+    for a, b in zip(rows, rows[1:]):
+        m.face(group, a[0], a[1], b[1], b[0])
+
+
+def _culm_uv(f):
+    """The middle of the culm sprite, ``f`` of the way up it (see ``_ribbon``)."""
+    u0, v0, u1, v1 = pl.sprites()["papyrus_culm"]["uv"]
+    return (0.5 * (u0 + u1), v0 + (0.15 + 0.7 * f) * (v1 - v0))
+
+
+def spray(m, rnd, hub, top, radius, age, rays, width, shade=1.0, threads=0, group=PAPYRUS, point=False):
+    """A papyrus head of rays that are each a ribbon of their own, ``width`` metres wide, out of the hub in the
+    directions a head of that age grows in, with ``threads`` of them forked at the tip. Geometry, not a cut-out
+    card: rays this thin fill in to solid leaves in a card's smaller mip levels. Near the camera the ribbons are
+    many and thin; further off they are few, wide and pointed (``point``), and in ``grasses.FAR`` untextured,
+    shapes that stay whole pixels. age as ``umbel``'s."""
+    side = pl.side_of(top)
+    fwd = np.cross(top, side)
+    lo, hi = (50, 88) if age < 0.25 else (-18, 86) if age < 0.75 else (-55, 55)
+    s0, s1 = math.sin(math.radians(lo)), math.sin(math.radians(hi))
+    tone = _linear if group == grasses.FAR else _tone
+    colour = RAY if age < 0.75 else _mix(HEAD_OLD, RAY, 0.45)
+    tip_colour = _mix(RAY_TIP, colour, 0.3) if age < 0.75 else _mix(HEAD_OLD, STRAW, 0.3)
+    turn = rnd.uniform(0, TAU)
+    for k in range(rays):
+        az = turn + k * 2.39996 + rnd.uniform(-0.2, 0.2)
+        elev = math.asin(s0 + (s1 - s0) * (k + rnd.random()) / rays)
+        d = norm(top * math.sin(elev) + (side * math.cos(az) + fwd * math.sin(az)) * math.cos(elev))
+        length = radius * rnd.uniform(0.7, 1.0) * (0.75 if age < 0.25 else 1.0)
+        # (a ribbon is seen where it faces the eye: each is rolled its own way about its ray, and only a head
+        # past its best, whose rays hang, has them face up and bend to the ground)
+        n = UP if age >= 0.75 else rot(pl.side_of(d), d, rnd.uniform(0, math.pi))
+        droop = (0.1 + 1.1 * age ** 1.5) * rnd.uniform(0.5, 1.2) * (0.35 + 0.65 * math.cos(elev))
+        c = _vary(rnd_np(rnd), colour, 0.1)
+        sh = shade * rnd.uniform(0.85, 1.08)
+        # (darker at the hub, where the rays shade one another)
+        end, t = _ribbon(m, group, hub, d, n, length, width, droop, 2 if droop > 0.45 else 1, tone(c, sh * (0.7 if point else 0.85)), tone(c, sh),
+                         point=point)
+        if k < threads:                         # the threads at its end, a fork of two
+            at = end - t * length * 0.04
+            for j in range(2):
+                td = norm(t + np.array([rnd.uniform(-0.6, 0.6), rnd.uniform(-0.6, 0.6), rnd.uniform(-0.6, 0.6)]))
+                _ribbon(m, group, at, td, n, length * rnd.uniform(0.28, 0.42), width * 0.6, 0.3 + age, 1, tone(tip_colour, sh))
+
+
 def umbel(m, rnd, hub, top, down, radius=0.27, rays=140, age=0.5, colour=RAY, thick=1.0, group="leaf_papyrus"):
     """A papyrus head as it grows: thin rays out of the culm's tip, each ending in a few threads with brown
     spikelets among them, over a ring of short bracts. Real geometry, to be photographed (``bake``).
@@ -429,23 +578,7 @@ def umbel(m, rnd, hub, top, down, radius=0.27, rays=140, age=0.5, colour=RAY, th
         d = top * math.sin(elev) + (side * math.cos(az) + fwd * math.sin(az)) * math.cos(elev)
         length = radius * rnd.uniform(0.72, 1.0) * (0.75 if age < 0.25 else 1.0)
         bend = (0.2 + 1.5 * age ** 1.5) * rnd.uniform(0.6, 1.2) * (0.4 + 0.6 * math.cos(elev))
-        pts, tip = arc(hub, d, length, bend, 6, toward=down)
-        c = _vary(rnd_np(rnd), colour, 0.1)
-        r = 0.0013 * thick
-        tube(m, pts, [r, r, r * 0.9, r * 0.8, r * 0.7, r * 0.6, r * 0.5], group, sides=3, sprite="papyrus_culm", col=_tone(c, rnd.uniform(0.85, 1.05)))
-        for j in range(rnd.randint(3, 5)):          # the threads
-            td = norm(tip + np.array([rnd.uniform(-0.7, 0.7), rnd.uniform(-0.7, 0.7), rnd.uniform(-0.7, 0.7)]))
-            tp, _ = arc(pts[-1], td, length * rnd.uniform(0.22, 0.4), 0.3 + age, 3, toward=down)
-            tc = _mix(RAY_TIP, colour, 0.3) if age < 0.75 else _mix(HEAD_OLD, STRAW, 0.4)
-            tube(m, tp, [r * 0.55, r * 0.5, r * 0.4, r * 0.3], group, sides=3, sprite="papyrus_culm", col=_tone(tc, rnd.uniform(0.85, 1.1)))
-        if age >= 0.25:                             # the spikelets
-            for j in range(rnd.randint(2, 4)):
-                sd = norm(tip + np.array([rnd.uniform(-0.9, 0.9), rnd.uniform(-0.9, 0.9), rnd.uniform(-0.9, 0.9)]))
-                at = pts[-1] + tip * rnd.uniform(-0.012, 0.01)
-                sl = rnd.uniform(0.01, 0.018) * min(1.5, max(1.0, thick * 0.5))
-                sr = 0.0013 * min(thick, 2.2)       # (a spikelet is not thickened as far as a ray: it would turn into a leaf)
-                tube(m, [at, at + sd * sl * 0.5, at + sd * sl], [sr * 0.6, sr * 1.7, sr * 0.3], group, sides=3, sprite="papyrus_culm",
-                     col=_tone(_mix(SPIKELET, colour, 0.3), rnd.uniform(0.8, 1.15)))
+        _ray(m, rnd, hub, d, length, bend, down, age, colour, thick, group)
     for k in range(rnd.randint(5, 8)):              # the bracts under the rays
         az = TAU * k / 6 + rnd.uniform(-0.4, 0.4)
         d = norm(top * rnd.uniform(-0.2, 0.5) + side * math.cos(az) + fwd * math.sin(az))
@@ -495,13 +628,6 @@ def papyrus(m, rnd, culms=24, height=(2.6, 4.4), old=0.22, radius=0.34, thick=8.
               droop=rnd.uniform(0.2, 0.9), fold=0.0, width_scale=1.5, col=(0.66, 0.46, 0.3))
 
 
-def _umbel_side(age, colour=RAY, rays=150):
-    """A head from the side, its hub ``UMBEL_HUB`` up the card."""
-    return lambda m, r: umbel(m, r, np.array([0.0, UMBEL_HUB, 0.0]), Y, -Y, age=age, colour=colour, rays=rays, thick=3.2)
-
-
-#: how far above a side card's bottom edge a head's hub is (m): its hanging rays need the room
-UMBEL_HUB = 0.2
 
 
 REED_CANE = (0.86, 0.8, 0.5)        # a reed's cane
@@ -606,10 +732,11 @@ def _tuft(**kw):
 
 #: name -> (builder(mesh, rnd), seed, card width m, card height m, pixels per metre); ``fitted`` sizes the cards
 SUBJECTS = {
-    "umbel_a": (_umbel_side(0.5, rays=340), 291, 0.6, 0.5, 900),
-    "umbel_b": (_umbel_side(0.62, rays=300), 292, 0.6, 0.5, 900),
-    "umbel_young": (_umbel_side(0.1, rays=220), 293, 0.4, 0.5, 900),
-    "umbel_old": (_umbel_side(0.95, HEAD_OLD, 230), 294, 0.6, 0.5, 900),
+    "wedge_a": (lambda m, r: wedge(m, r), 291, 0.3, 0.4, 900),
+    "wedge_b": (lambda m, r: wedge(m, r, rays=28, spread=0.5, age=0.6), 292, 0.3, 0.4, 900),
+    "wedge_c": (lambda m, r: wedge(m, r, rays=40, spread=0.75, age=0.45), 295, 0.3, 0.4, 900),
+    "wedge_young": (lambda m, r: wedge(m, r, rays=26, spread=0.3, age=0.1), 293, 0.2, 0.4, 900),
+    "wedge_old": (lambda m, r: wedge(m, r, rays=24, spread=0.6, age=0.95, colour=HEAD_OLD), 294, 0.3, 0.4, 900),
     "tuft_papyrus_a": (lambda m, r: papyrus(m, r), 301, 2.4, 4.6, 220),
     "tuft_papyrus_b": (lambda m, r: papyrus(m, r, culms=28, old=0.35), 302, 2.4, 4.6, 220),
     "tuft_reed_a": (lambda m, r: reed(m, r), 311, 1.6, 3.8, 260),
@@ -718,7 +845,8 @@ LILY_FAR = (0.02, 0.036, 0.01)
 def lily_mesh(lod, seed=1):
     """The water lily's "tuft": pads lying ``LILY_DEPTH`` above the origin (the bed of the shelf it grows on, so at
     the water line) and flowers standing just over them. Level 0: nine pads, two flowers of two crossed cards and a
-    rosette. Level 1: one card of a raft of pads seen from above. Levels 2 and 3: five, then three plain six-sided
+    rosette. Level 1: one card of a raft of pads seen from above (the greener of the two
+    baked: across a lagoon the other's young maroon pads turn the whole field red). Levels 2 and 3: five, then three plain six-sided
     pads with no texture. The engine scales every level by level 0's height."""
     rnd = random.Random(seed * 977 + lod)
     m = pl.Mesh()
@@ -729,7 +857,7 @@ def lily_mesh(lod, seed=1):
         lily_raft(m, rnd, (0.0, 0.0, z), pads=9, radius=0.8, flowers=())
     elif lod == 1:
         d2 = heading(0.0)
-        blade(m, "lily_top_a", np.array([0.0, 0.0, z]) - d2 * 0.85, d2, UP, 1.7, segs=1, cols=1, droop=0.0, fold=0.0)
+        blade(m, "lily_top_b", np.array([0.0, 0.0, z]) - d2 * 0.85, d2, UP, 1.7, segs=1, cols=1, droop=0.0, fold=0.0)
     else:
         for k in range(5 if lod == 2 else 3):
             a, d = TAU * k / (5 if lod == 2 else 3) + 0.4, 0.5 if lod == 2 else 0.42
@@ -742,9 +870,48 @@ def lily_mesh(lod, seed=1):
     return m
 
 
+def papyrus_mesh(lod, seed=1):
+    """The papyrus tuft of the ``GrassLayer`` that walls the channels: seven culms and their heads as geometry, the
+    same seven at every level, and nothing cut out of a card at any (thin rays cut out of a card fill in to leaves
+    a few metres off). Level 0: three-sided culms, heads of thin ray ribbons round shorter, darker ones. Further
+    off culms are flat straps and heads fewer, wider, pointed rays with no texture (six culms of twenty-two rays, four
+    of eleven, three of six)."""
+    plan = random.Random(seed * 613 + 5)
+    m = pl.Mesh()
+    tall = grasses.GRASSES["papyrus"].height[1]
+    count = 7
+    keep = (7, 6, 4, 3)[lod]
+    for k in range(count):
+        rnd = random.Random(plan.getrandbits(30))
+        out = heading(k * 2.39996 + rnd.uniform(-0.4, 0.4))
+        young = k == 5
+        tired = k == 3
+        h = tall * (1.0 if k == 0 else 0.55 if young else rnd.uniform(0.66, 0.96))
+        foot = out * 0.42 * math.sqrt((k + 0.5) / count)
+        pts, top = culm_points(rnd, foot, out, UP, h - 0.3, 0.2 * ((k + 0.5) / count) ** 0.7 * rnd.uniform(0.5, 1.2),
+                               rnd.uniform(0.05, 0.25) + (0.2 if tired else 0.0), steps=(4, 3, 2, 1)[lod])
+        colour = CULM_OLD if tired else _mix(CULM, (0.3, 0.4, 0.18), rnd.random())
+        shade = rnd.uniform(0.8, 1.05)
+        size_r = rnd.uniform(0.3, 0.4) * (0.6 if young else 1.0)
+        age = 0.1 if young else 0.95 if tired else rnd.uniform(0.4, 0.65)
+        if k >= keep:
+            continue
+        if lod == 0:
+            r = rnd.uniform(0.014, 0.02)
+            tube(m, pts, [r * (1.0 - 0.5 * i / (len(pts) - 1)) for i in range(len(pts))], PAPYRUS, sides=3, sprite="papyrus_culm", col=_tone(colour, shade))
+            spray(m, rnd, pts[-1], top, size_r * 0.6, age, 8 if young else 12, 0.013, shade * 0.72)
+            spray(m, rnd, pts[-1], top, size_r, age, 16 if young else 28, 0.007, shade, threads=3)
+        else:
+            width = (0.03, 0.055, 0.1)[lod - 1]
+            _strap(m, grasses.FAR, pts, width, heading(rnd.uniform(0, TAU)), _linear(colour, shade * 0.7), _linear(colour, shade))
+            spray(m, rnd, pts[-1], top, size_r * (1.1, 1.2, 1.4)[lod - 1], age, (22, 11, 6)[lod - 1], (0.02, 0.045, 0.1)[lod - 1], shade,
+                  group=grasses.FAR, point=True)
+    return m
+
+
 def build_grass(name, lod=0, seed=1):
-    """A grass of this set as a game tuft (``grasses.build_mesh``, with the lily's own mesh)."""
-    return lily_mesh(lod, seed) if name == "lily" else _tuft_mesh(name, lod, seed)
+    """A grass of this set as a game tuft (``grasses.build_mesh``, with the lily's and the papyrus's own meshes)."""
+    return lily_mesh(lod, seed) if name == "lily" else papyrus_mesh(lod, seed) if name == "papyrus" else _tuft_mesh(name, lod, seed)
 
 
 grasses.build_mesh = build_grass
@@ -784,7 +951,7 @@ _card_heights = {}
          "thin rays; new heads tight and upright, old ones tawny and hanging, a dead culm broken over.", seeds=(1, 2, 3, 4))
 def papyrus_clump(m, rnd):
     lod = m.lod
-    culms = rnd.randint(20, 27)
+    culms = rnd.randint(19, 25)
     spread = rnd.uniform(0.35, 0.5)
     for k in range(culms):
         a = k * 2.39996 + rnd.uniform(-0.4, 0.4)
@@ -795,24 +962,27 @@ def papyrus_clump(m, rnd):
         h = rnd.uniform(2.9, 4.6) * (0.55 if young else 1.0)
         foot = out * spread * math.sqrt((k + 0.5) / culms) - UP * 0.15
         pts, top = culm_points(rnd, foot, out, UP, h, 0.24 * ((k + 0.5) / culms) ** 0.7 * rnd.uniform(0.6, 1.2), rnd.uniform(0.05, 0.25) + (0.2 if tired else 0.0),
-                               dead, steps=6 if lod == 0 else 4)
+                               dead, steps=5 if lod == 0 else 4)
         r = rnd.uniform(0.014, 0.021)
         colour = STRAW if dead else CULM_OLD if tired else _mix(CULM, (0.3, 0.4, 0.18), rnd.random())
         shade = rnd.uniform(0.8, 1.05)
-        size_r = rnd.uniform(0.23, 0.31) * (0.6 if young else 1.0)
-        card = "umbel_young" if young else "umbel_old" if tired else rnd.choice(("umbel_a", "umbel_b"))
-        spin = rnd.uniform(0, TAU)
+        size_r = rnd.uniform(0.28, 0.38) * (0.6 if young else 1.0)
+        age = 0.1 if young else 0.95 if tired else rnd.uniform(0.4, 0.65)
         if lod == 2 and k % 2:
             continue
         with m.shoot(foot, h, power=1.7):
             saved, m.lod = m.lod, 0         # (levels of detail are made here)
             tube(m, pts, [r * (1.0 - 0.5 * i / (len(pts) - 1)) for i in range(len(pts))], PAPYRUS, sides=3, sprite="papyrus_culm", col=_tone(colour, shade))
-            ch = _card_height(card)
-            length = ch * size_r / 0.27 * (1.35 if lod == 2 else 1.0)
-            side = pl.side_of(top)
-            for j in range(3 if lod == 0 else 2):
-                n = rot(side, top, spin + math.pi * j / (3 if lod == 0 else 2))
-                blade(m, card, pts[-1] - top * length * UMBEL_HUB / ch, top, n, length, segs=1, cols=1, droop=0.0, fold=0.0, col=(shade, shade, shade))
+            # the head: every ray a ribbon of its own, and shorter, wider, darker ones inside them for its mass.
+            # Nothing is cut out of a card (thin rays fill in to leaves in a card's smaller mip levels, a few
+            # metres off already); further off the rays are fewer, wider and pointed
+            if lod == 0:
+                spray(m, rnd, pts[-1], top, size_r * 0.6, age, 12 if young else 22, 0.012, shade * 0.72)
+                spray(m, rnd, pts[-1], top, size_r, age, 30 if young else 56, 0.0065, shade, threads=4 if young else 6)
+            elif lod == 1:
+                spray(m, rnd, pts[-1], top, size_r * 1.05, age, 16 if young else 30, 0.013, shade, point=True)
+            else:
+                spray(m, rnd, pts[-1], top, size_r * 1.12, age, 14, 0.03, shade, point=True)
             m.lod = saved
     if lod < 2:
         for k in range(10 if lod == 0 else 5):     # the brown sheaths round the foot

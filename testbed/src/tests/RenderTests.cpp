@@ -1752,7 +1752,7 @@ public:
         static constexpr Plant kPlants[] = {
             {"fan_palm", 9000, true, true, true},       {"fan_palm_young", 3000, false, true, true}, {"wild_date_palm", 9000, true, true, true},
             {"jackalberry", 26000, true, true, true},   {"water_berry", 26000, true, true, true},    {"water_fig", 11000, true, true, true},
-            {"drowned_tree", 18000, true, false, true}, {"papyrus_clump", 3800, false, true, true},  {"reed_stand", 4500, false, true, true},
+            {"drowned_tree", 18000, true, false, true}, {"papyrus_clump", 6400, false, true, true},  {"reed_stand", 4500, false, true, true},
             {"bulrush_clump", 1800, false, true, true}, {"lily_patch", 800, false, true, false}};
         size_t variants = 0;
         std::string badLevels, badBudget, badLeaves, badColliders, badWind;
@@ -1794,7 +1794,8 @@ public:
         ctx.check("every level carries painted wind weights; lily pads lie still", badWind.empty(), badWind.empty() ? "all" : "not:" + badWind);
 
         // The grasses, the lily among them: cards near by (cut out of their texture), then far blades (the lily: plain
-        // pads) with no texture to cut out.
+        // pads) with no texture to cut out. The papyrus is geometry: culms and ray heads at its nearest level, and
+        // nothing cut out of a texture from the second level on (thin rays cut out of a card fill in far off).
         constexpr float kLilyDepth = 0.5f; // as swamp.py's and game_scene.py's LILY_DEPTH
         std::string badGrass;
         float padsFrom = 1e9f, padsTo = -1e9f;
@@ -1805,8 +1806,12 @@ public:
                 const auto& levels = model.variants[0].levels;
                 auto triangles = [&](size_t i) { return levels[i].data.indices.size() / 3; };
                 auto textured = [&](size_t i) { return !levels[i].materials.empty() && levels[i].materials[0] && levels[i].materials[0]->texture(0); };
-                ok = triangles(0) <= 48 && triangles(1) < triangles(0) && triangles(2) <= 24 && triangles(3) < triangles(2) && textured(0) &&
-                     textured(1) && !textured(2) && !textured(3);
+                if (std::string(grass) == "papyrus")
+                    ok = triangles(0) <= 1000 && triangles(1) <= 300 && triangles(2) <= 100 && triangles(3) <= 36 && triangles(3) < triangles(2) &&
+                         textured(0) && !textured(1) && !textured(2) && !textured(3);
+                else
+                    ok = triangles(0) <= 48 && triangles(1) < triangles(0) && triangles(2) <= 24 && triangles(3) < triangles(2) && textured(0) &&
+                         textured(1) && !textured(2) && !textured(3);
                 if (std::string(grass) == "lily")
                     for (const auto& level : levels)
                         for (const ve::Vertex& vert : level.data.vertices) {
@@ -1816,7 +1821,9 @@ public:
             }
             if (!ok) badGrass += std::string(" ") + grass;
         }
-        ctx.check("every swamp grass is one tuft: two levels of cards (48 triangles at most), two with no texture to cut out", badGrass.empty(),
+        ctx.check("every swamp grass is one tuft: two levels of cards (48 triangles at most), two with no texture to cut out; the papyrus "
+                  "is ray geometry, untextured from its second level",
+                  badGrass.empty(),
                   badGrass.empty() ? "7 grasses" : "wrong:" + badGrass);
         ctx.check("the lily tuft's pads lie just over 0.5 m above its root (the water line of its shelf), a finger's width deep in all",
                   padsFrom > kLilyDepth && padsFrom < kLilyDepth + 0.03f && padsTo < kLilyDepth + 0.05f, fmt(padsFrom) + " - " + fmt(padsTo) + " m");

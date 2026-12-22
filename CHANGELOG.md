@@ -323,7 +323,9 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   (`tools/blender/swamp/scans.py`: the scanned trunk with its own bark
   photograph, twigs as tubes, and a card per branch unit photographed from the
   scan); papyrus, reeds, bulrush and lilies also as whole plants for near the
-  camera, the papyrus heads baked from modelled ones;
+  camera; papyrus heads and the papyrus wall's tufts are ray geometry at every
+  level (thin ribbons near by, fewer and wider untextured rays far off), since
+  rays cut out of cards fill in to leaves at a distance;
   a generated delta heightmap (`terrain/swamp_delta.png`) of channels, lagoons,
   floodplain and islands under one non-carving `Lake`. No engine change: grass
   in water roots on the bed, so the lily's pads sit 0.5 m above its root and
