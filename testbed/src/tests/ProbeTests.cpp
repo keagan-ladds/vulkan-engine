@@ -1,6 +1,8 @@
-// Reflection probe test (docs/24-reflection-probes.md): a red room, open at
-// the front, with a chrome ball, a mirror on the floor and a glowing green
-// panel on the back wall. Frames of SceneColor without the probe and with it.
+// Reflection probe tests (docs/24-reflection-probes.md), on frames of
+// SceneColor. A red room, open at the front, with a chrome ball, a mirror on
+// the floor and a glowing green panel on the back wall: without its
+// ReflectionProbe and with it. And a chrome ball beside a red wall in the
+// open: without the camera probe and with it.
 
 #include "Probe.hpp"
 #include "TestUtil.hpp"
@@ -22,7 +24,9 @@ namespace {
 
 using namespace tb;
 
-class ReflectionProbeRoom : public Test {
+/// Steps that pose the scene, wait, and look at a frame of SceneColor.
+class ProbeTest : public Test {
+protected:
     struct Picture {
         uint32_t width = 0, height = 0;
         std::vector<glm::vec3> px;
@@ -50,24 +54,103 @@ class ReflectionProbeRoom : public Test {
         int frames = 8;
     };
 
-    static constexpr glm::vec3 kBall{-1.0f, 0.9f, 0.5f};
-    static constexpr float kBallRadius = 0.6f;
-    static constexpr glm::vec3 kPanel{1.5f, 1.0f, -2.9f}; ///< the green panel's face
-    static constexpr float kMirrorTop = 0.115f;
-
     TextureProbe* m_probe = nullptr;
     ve::ReflectionProbePass* m_pass = nullptr;
-    ve::ReflectionProbe* m_reflection = nullptr;
-    ve::DirectionalLight* m_sun = nullptr;
     ve::ReflectionProbeSettings m_savedSettings;
     bool m_savedTaa = false;
-    float m_savedSun = 1.0f;
     std::vector<Step> m_steps;
     size_t m_step = 0;
     int m_wait = 0;
     bool m_armed = false, m_started = false;
     glm::mat4 m_viewProj{1.0f};
     glm::vec3 m_eye{0.0f};
+
+    static bool reddish(const glm::vec3& c) { return c.r > 1.6f * c.g && c.r > 1.6f * c.b && c.r > 0.01f; }
+    static bool greenish(const glm::vec3& c) { return c.g > 1.5f * c.r && c.g > 1.5f * c.b && c.g > 0.01f; }
+    static float luminance(const glm::vec3& c) { return glm::dot(c, glm::vec3(0.2126f, 0.7152f, 0.0722f)); }
+    /// The point of a ball that mirrors `target` towards `eye`.
+    static glm::vec3 mirrorOnBall(const glm::vec3& ball, float radius, const glm::vec3& eye, const glm::vec3& target)
+    {
+        return ball + glm::normalize(glm::normalize(eye - ball) + glm::normalize(target - ball)) * radius;
+    }
+
+    float timeout() const override { return 600.0f; }
+
+    void look(Context& ctx, const glm::vec3& eye, const glm::vec3& at = {0.0f, 1.0f, 0.0f})
+    {
+        m_eye = eye;
+        ctx.lookAt(eye, at);
+    }
+
+    /// Call first in setup(): the frame reader, and the settings a test changes (put back when it ends).
+    void begin(const std::string& probeName)
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        m_pass = r.graph().findPass<ve::ReflectionProbePass>();
+        m_savedSettings = r.settings().reflectionProbes;
+        m_savedTaa = r.settings().temporalAA;
+        r.settings().temporalAA = false;
+        r.settings().reflectionProbes = {};
+        r.settings().reflectionProbes.cameraProbe = false;
+        m_probe = &probe(probeName, ve::RenderStage::AfterOpaque, 1000, [](ve::Renderer& rr, ve::RenderGraph&) { return rr.sceneColor(); }, 8);
+    }
+
+    ~ProbeTest() override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        r.settings().reflectionProbes = m_savedSettings;
+        r.settings().temporalAA = m_savedTaa;
+    }
+
+    void update(Context& ctx, float) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        if (!m_pass) {
+            ctx.fail("the renderer has no ReflectionProbePass");
+            return;
+        }
+        if (!m_started) {
+            if (ctx.frame() < 8 || r.compileStatus().busy()) return;
+            m_started = true;
+            m_steps[0].pose(ctx);
+        }
+        Step& step = m_steps[m_step];
+        if (!m_armed) {
+            if (++m_wait < step.frames || r.compileStatus().busy() || !step.settled()) return;
+            m_probe->arm();
+            m_viewProj = r.frameData().camera.viewProjNoJitter; // (of the frame the probe copies: the pose is older than a frame)
+            ctx.screenshot(step.name);
+            m_armed = true;
+            return;
+        }
+        if (!m_probe->ready()) return;
+        Picture p;
+        p.width = m_probe->width();
+        p.height = m_probe->height();
+        p.px.reserve(size_t(p.width) * p.height);
+        const auto* data = static_cast<const uint16_t*>(m_probe->data());
+        for (size_t i = 0; i < size_t(p.width) * p.height; ++i)
+            p.px.emplace_back(glm::unpackHalf1x16(data[i * 4]), glm::unpackHalf1x16(data[i * 4 + 1]), glm::unpackHalf1x16(data[i * 4 + 2]));
+        step.done(ctx, p, m_viewProj);
+        m_armed = false;
+        m_wait = 0;
+        if (++m_step >= m_steps.size()) {
+            ctx.pass();
+            return;
+        }
+        m_steps[m_step].pose(ctx);
+    }
+};
+
+class ReflectionProbeRoom : public ProbeTest {
+    static constexpr glm::vec3 kBall{-1.0f, 0.9f, 0.5f};
+    static constexpr float kBallRadius = 0.6f;
+    static constexpr glm::vec3 kPanel{1.5f, 1.0f, -2.9f}; ///< the green panel's face
+    static constexpr float kMirrorTop = 0.115f;
+
+    ve::ReflectionProbe* m_reflection = nullptr;
+    ve::DirectionalLight* m_sun = nullptr;
+    float m_savedSun = 1.0f;
     glm::vec3 m_ballOff{0.0f}, m_ballOn{0.0f};
     uint32_t m_relightsBefore = 0;
 
@@ -79,33 +162,12 @@ class ReflectionProbeRoom : public Test {
         return eye + (image - eye) * t;
     }
     /// The point of the ball that mirrors, towards `eye`, the middle of the left wall's upper half.
-    static glm::vec3 ballSide(const glm::vec3& eye)
-    {
-        const glm::vec3 wall(-3.0f, 2.2f, 0.0f);
-        return kBall + glm::normalize(glm::normalize(eye - kBall) + glm::normalize(wall - kBall)) * kBallRadius;
-    }
-    static bool reddish(const glm::vec3& c) { return c.r > 1.6f * c.g && c.r > 1.6f * c.b && c.r > 0.01f; }
-    static bool greenish(const glm::vec3& c) { return c.g > 1.5f * c.r && c.g > 1.5f * c.b && c.g > 0.01f; }
-    static float luminance(const glm::vec3& c) { return glm::dot(c, glm::vec3(0.2126f, 0.7152f, 0.0722f)); }
-
-    float timeout() const override { return 600.0f; }
-
-    void look(Context& ctx, const glm::vec3& eye)
-    {
-        m_eye = eye;
-        ctx.lookAt(eye, {0.0f, 1.0f, 0.0f});
-    }
+    static glm::vec3 ballSide(const glm::vec3& eye) { return mirrorOnBall(kBall, kBallRadius, eye, {-3.0f, 2.2f, 0.0f}); }
 
     void setup(Context& ctx) override
     {
         ve::Renderer& r = ve::GameObject::renderer();
-        m_pass = r.graph().findPass<ve::ReflectionProbePass>();
-        m_savedSettings = r.settings().reflectionProbes;
-        m_savedTaa = r.settings().temporalAA;
-        r.settings().temporalAA = false;
-        r.settings().reflectionProbes = {};
-        m_probe = &probe("Testbed reflection probe", ve::RenderStage::AfterOpaque, 1000,
-                         [](ve::Renderer& rr, ve::RenderGraph&) { return rr.sceneColor(); }, 8);
+        begin("Testbed reflection probe");
         ctx.root().scene().forEach<ve::DirectionalLight>([this](ve::DirectionalLight& l) { m_sun = &l; });
         if (m_sun) m_savedSun = m_sun->intensity;
 
@@ -180,52 +242,70 @@ class ReflectionProbeRoom : public Test {
 
     ~ReflectionProbeRoom() override
     {
-        ve::Renderer& r = ve::GameObject::renderer();
-        r.settings().reflectionProbes = m_savedSettings;
-        r.settings().temporalAA = m_savedTaa;
         if (m_sun) m_sun->intensity = m_savedSun;
-    }
-
-    void update(Context& ctx, float) override
-    {
-        ve::Renderer& r = ve::GameObject::renderer();
-        if (!m_pass) {
-            ctx.fail("the renderer has no ReflectionProbePass");
-            return;
-        }
-        if (!m_started) {
-            if (ctx.frame() < 8 || r.compileStatus().busy()) return;
-            m_started = true;
-            m_steps[0].pose(ctx);
-        }
-        Step& step = m_steps[m_step];
-        if (!m_armed) {
-            if (++m_wait < step.frames || r.compileStatus().busy() || !step.settled()) return;
-            m_probe->arm();
-            m_viewProj = r.frameData().camera.viewProjNoJitter; // (of the frame the probe copies: the pose is older than a frame)
-            ctx.screenshot(step.name);
-            m_armed = true;
-            return;
-        }
-        if (!m_probe->ready()) return;
-        Picture p;
-        p.width = m_probe->width();
-        p.height = m_probe->height();
-        p.px.reserve(size_t(p.width) * p.height);
-        const auto* data = static_cast<const uint16_t*>(m_probe->data());
-        for (size_t i = 0; i < size_t(p.width) * p.height; ++i)
-            p.px.emplace_back(glm::unpackHalf1x16(data[i * 4]), glm::unpackHalf1x16(data[i * 4 + 1]), glm::unpackHalf1x16(data[i * 4 + 2]));
-        step.done(ctx, p, m_viewProj);
-        m_armed = false;
-        m_wait = 0;
-        if (++m_step >= m_steps.size()) {
-            ctx.pass();
-            return;
-        }
-        m_steps[m_step].pose(ctx);
     }
 };
 TB_TEST(ReflectionProbeRoom, "render.reflection_probe",
         "Reflection probes: a room's chrome ball and floor mirror reflect the room (box-projected), and the cube follows the sun");
+
+/// The camera probe: a chrome ball beside a tall red wall in the open, and no ReflectionProbe anywhere.
+class CameraProbeWall : public ProbeTest {
+    static constexpr glm::vec3 kBall{0.0f, 1.0f, 0.0f};
+    static constexpr float kBallRadius = 0.7f;
+    static constexpr glm::vec3 kWall{-8.0f, 3.0f, 0.0f}; ///< the wall's middle
+
+    glm::vec3 m_off{0.0f};
+    uint32_t m_capturesBefore = 0;
+
+    glm::vec3 side() const { return mirrorOnBall(kBall, kBallRadius, m_eye, kWall); }
+
+    void setup(Context& ctx) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        begin("Testbed camera probe");
+        box(ctx, "Wall", kWall, {0.3f, 3.0f, 8.0f}, {0.75f, 0.05f, 0.04f, 1.0f}, ve::BodyType::Static, false);
+        auto chrome = r.createStandardMaterial();
+        chrome->setBaseColor({0.95f, 0.95f, 0.95f, 1.0f}).setMetallic(1.0f).setRoughness(0.04f);
+        ve::GameObject& sphere = ctx.spawn("Ball");
+        sphere.transform().setPosition(kBall);
+        sphere.addComponent<ve::MeshRenderer>(ve::Mesh::create(r, ve::primitives::sphere(kBallRadius, 48, 32)), chrome);
+
+        auto shown = [this] { return m_pass->cameraProbeReady(); };
+        m_steps.push_back({"off", [this](Context& c) { look(c, {0.0f, 1.5f, 6.0f}, kBall); }, [] { return true; },
+                           [this](Context& c, const Picture& p, const glm::mat4& vp) {
+                               m_off = p.around(vp, side());
+                               c.check("without the camera probe the ball reflects sky and ground, not the wall beside it", !reddish(m_off), "ball " + fmt(m_off));
+                           }});
+        m_steps.push_back({"on", [](Context&) { ve::GameObject::renderer().settings().reflectionProbes.cameraProbe = true; }, shown,
+                           [this](Context& c, const Picture& p, const glm::mat4& vp) {
+                               const glm::vec3 ball = p.around(vp, side());
+                               c.check("with it the ball's side reflects the red wall", reddish(ball), "ball " + fmt(ball) + " (was " + fmt(m_off) + ")");
+                               const glm::vec3 top = p.around(vp, kBall + glm::normalize(glm::vec3(0.0f, 1.0f, 0.35f)) * kBallRadius);
+                               c.check("and its top still reflects the sky", !reddish(top) && top.b > 0.02f, "top " + fmt(top));
+                           },
+                           40});
+        m_steps.push_back({"short_range", [](Context&) { ve::GameObject::renderer().settings().reflectionProbes.cameraProbeRange = 3.0f; }, shown,
+                           [this](Context& c, const Picture& p, const glm::mat4& vp) {
+                               const glm::vec3 ball = p.around(vp, side());
+                               c.check("a ball beyond the probe's range reflects the sky again", !reddish(ball), "ball " + fmt(ball));
+                           }});
+        m_steps.push_back({"moved",
+                           [this](Context& c) {
+                               ve::GameObject::renderer().settings().reflectionProbes.cameraProbeRange = 40.0f;
+                               m_capturesBefore = m_pass->captures();
+                               look(c, {5.0f, 1.5f, 5.0f}, kBall);
+                           },
+                           [this] { return m_pass->captures() >= m_capturesBefore + 6 && m_pass->cameraProbeReady(); },
+                           [this](Context& c, const Picture& p, const glm::mat4& vp) {
+                               const glm::vec3 ball = p.around(vp, side());
+                               c.check("the probe followed the camera: captured again from the new place, and the wall is still in the ball",
+                                       m_pass->captures() >= m_capturesBefore + 6 && reddish(ball),
+                                       std::to_string(m_pass->captures() - m_capturesBefore) + " faces captured, ball " + fmt(ball));
+                           },
+                           40});
+    }
+};
+TB_TEST(CameraProbeWall, "render.camera_probe",
+        "The camera probe: outside any probe box, a chrome ball near the camera reflects the wall beside it; it has a range and follows the camera");
 
 } // namespace

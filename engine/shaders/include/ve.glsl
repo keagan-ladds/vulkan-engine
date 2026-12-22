@@ -84,6 +84,7 @@ layout(set = 0, binding = 0, std140) uniform VeFrameGlobals {
     uvec4 reflectionProbeBlur; // cube arrays of their blurred cubes (roughness 0.25, 0.5, 0.75, 1)
     vec4 probeCapture;         // xyz = the point a probe's face is captured from (veIsCapture draws)
     VeReflectionProbe reflectionProbes[VE_MAX_REFLECTION_PROBES]; // with a lit cube, nearest the camera first
+    vec4 cameraProbe;          // the probe that follows the camera (veCameraProbe): x = older cube, y = newer cube, z = share of the newer, w = range in metres (0 = none)
 } frame;
 
 struct VeDirectionalLight {

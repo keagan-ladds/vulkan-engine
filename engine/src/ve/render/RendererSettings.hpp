@@ -63,6 +63,18 @@ struct ReflectionProbeSettings {
     /// how fast their cubes follow the sun and the weather. 0 = each cube is
     /// lit once, when it is captured.
     int relightFaces = 1;
+    /// A probe that follows the camera: outside every ReflectionProbe box,
+    /// surfaces near the camera reflect what is around it (the tree line, a
+    /// wall, the hillside) instead of sky alone, and water its far shore. It
+    /// costs one small view of the scene per frame while the camera moves.
+    bool cameraProbe = true;
+    float cameraProbeRange = 40.0f;   ///< Metres from the camera over which surfaces reflect it (it fades out over the last half; water uses it at any distance).
+    float cameraProbeStep = 2.0f;     ///< It is captured again once the camera has moved this far (m).
+    /// Nothing nearer the camera than this is in it (m): the player's own
+    /// vehicle cabin or held things would otherwise fill the cube. Raise it
+    /// for a first-person view from inside something larger.
+    float cameraProbeNear = 1.0f;
+    float cameraProbeInterval = 1.0f; ///< ...and at least this often (s), so it follows the light and what changed around a camera that stands still.
 };
 
 /// Tessellation of the rivers' and lakes' surface near the camera

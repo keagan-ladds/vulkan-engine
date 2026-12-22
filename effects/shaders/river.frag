@@ -115,15 +115,19 @@ void main()
     vec3 R = reflect(-V, N);
     R.y = abs(R.y);
     vec3 sky = m.textures[0] != VE_INVALID ? vfxSampleSky(m.textures[0], R, VFX_SUN.xyz) : frame.ambientSky.rgb;
+    // The far shore and what stands around the camera, in front of that sky (the camera probe).
+    vec4 shore = veCameraProbe(R, 0.08);
+    vec3 env = sky * 0.55 * (1.0 - shore.a) + shore.rgb;
     float glint = pow(max(dot(R, VFX_SUN.xyz), 0.0), 900.0) * 60.0;
-    vec3 reflection = sky * 0.55 + (glint > 0.0 ? VFX_SUN_COLOR.rgb * glint * vfxSunShadow(inWorldPos) : vec3(0.0));
+    glint *= 1.0 - shore.a; // (the sun behind the shore doesn't glint)
+    vec3 reflection = env + (glint > 0.0 ? VFX_SUN_COLOR.rgb * glint * vfxSunShadow(inWorldPos) : vec3(0.0));
 #ifdef VE_RAY_TRACING
     if (frame.rayTracing.w > 0.5) {
         VeRtHit hit;
         if (veRtTrace(inWorldPos + vec3(0.0, 0.02, 0.0), R, 2000.0, VE_RT_MASK_VISIBLE, hit)) {
             vec3 c = veRtShadeHit(hit);
             c *= min(1.0, 16.0 / max(veLuminance(c), 1e-4)); // (no fireflies from emissive edges)
-            reflection = mix(c, sky * 0.55, 1.0 - exp(-hit.t / 900.0));
+            reflection = mix(c, env, 1.0 - exp(-hit.t / 900.0));
         }
     }
 #endif

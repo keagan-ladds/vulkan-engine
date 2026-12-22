@@ -172,10 +172,20 @@ void main()
         }
     }
 
-    // --- Shadow cascades: coarser LOD, no crossfade (depth-only shaders can't dither)
-    if ((g.flags & 1u) == 0u || dist - radius > g.shadowDistance) return;
+    // --- Shadow cascades: coarser LOD, no crossfade (depth-only shaders can't dither).
+    // A reflection probe's face (position.w < 0) takes the same coarser LOD of
+    // everything big enough from its point, shadow caster or not.
+    bool caster = (g.flags & 1u) != 0u && dist - radius <= g.shadowDistance;
     uint shadowLod = min(lod + pc.shadowLodBias, g.lodCount - 1u);
     for (uint view = 1u; view < pc.viewCount; ++view) {
-        if (visibleIn(view, centre, radius)) emit(view, g.lodBatchStart[shadowLod], g.lodBatchCount[shadowLod], index);
+        float w = views[view].position.w;
+        if (w < 0.0) {
+            if (radius < distance(centre, views[view].position.xyz) * -w) continue;
+            bool inside = true;
+            for (int p = 0; p < 6; ++p) inside = inside && dot(views[view].planes[p].xyz, centre) + views[view].planes[p].w >= -radius;
+            if (inside) emit(view, g.lodBatchStart[shadowLod], g.lodBatchCount[shadowLod], index);
+        } else if (caster && visibleIn(view, centre, radius)) {
+            emit(view, g.lodBatchStart[shadowLod], g.lodBatchCount[shadowLod], index);
+        }
     }
 }

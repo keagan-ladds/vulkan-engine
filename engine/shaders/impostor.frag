@@ -73,8 +73,8 @@ void main()
         s.albedo *= 1.0 - roughTrans.y;
     }
     vec3 color = veEvaluateLighting(s);
-    if (transmittance != vec3(0.0)) color += veTranslucentLighting(s, transmittance);
-    outColor = vec4(color, 1.0);
+    if (transmittance != vec3(0.0) && !veIsCapture()) color += veTranslucentLighting(s, transmittance);
+    outColor = veIsCapture() ? veCaptureColor(vec3(0.0), inWorldPos) : vec4(color, 1.0);
     outGBuffer = veGBuffer(s.normal, s.roughness);
     outAlbedo = veGBufferAlbedo(s.albedo, s.metallic);
 }

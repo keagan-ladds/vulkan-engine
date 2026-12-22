@@ -1,7 +1,8 @@
 # Reflection probes
 
-**Status:** phase 1 is built (section 10 says what there is and how to use
-it); phases 2 to 6 of section 8 are design. This says what the engine
+**Status:** phases 1 and 4 are built: probe boxes and the probe that follows
+the camera (section 10 says what there is and how to use it). Phases 2, 3, 5
+and 6 of section 8 are design. This says what the engine
 reflects today, what was missing for the game's interiors, forests and water,
 and what to build, in phases.
 
@@ -153,9 +154,12 @@ far LODs: small next to a shadow cascade). It is a quality setting.
 | `enabled` | true | off: sky and `AmbientProbe` as before | yes |
 | `maxActive` | 16 | probes kept captured, lit and sampled (nearest first; at most `kMaxReflectionProbes` = 16) | yes |
 | `relightFaces` | 1 | cube faces lit again per frame (0 = lit once, at capture) | yes |
-| `resolution` | 64 | cube face size of the lit probes (32 / 64 / 128) | fixed at 64 until phase 3 |
-| `cameraProbe` | true | the live probe of section 5 | phase 4 |
-| `cameraProbeResolution` | 64 | its face size | phase 4 |
+| `cameraProbe` | true | the probe that follows the camera (section 5) | yes |
+| `cameraProbeRange` | 40 | metres from the camera over which surfaces reflect it (fades over the last half; water uses it at any distance) | yes |
+| `cameraProbeStep` | 2 | it is captured again once the camera moved this far (m) | yes |
+| `cameraProbeInterval` | 1 | ...and at least this often (s) | yes |
+| `cameraProbeNear` | 1 | nothing nearer the camera than this is in it (m): the player's own cabin or held things would fill the cube | yes |
+| `resolution` | 64 | cube face size (32 / 64 / 128) | fixed at 64 until phase 3 |
 
 Editor: the box and capture point as a gizmo, a "show probes" debug view
 (a mirror ball at each capture point), a bake button, a warning for a probe
@@ -187,14 +191,16 @@ for the game world.
    texel is inside them, metals in the cube (they are lit as if rough today).
 3. **Cook and streaming**: bake in `vecook`, load with sectors, editor bake
    and gizmos.
-4. **Camera probe** for the open world; water and glass shaders switch to
-   `veReflectionEnvironment`.
+4. **Built: the camera probe** for the open world (section 10): two cubes
+   it alternates between and fades, trees and impostors in the capture,
+   `veCameraProbe` in `veAmbient` (so glass and every lit surface) and in
+   the water shaders. Testbed `render.camera_probe`.
 5. **Diffuse**: `AmbientProbe` takes its light from a probe; ray-traced hit
    shading uses probes for its ambient.
 6. **HDRI override** for look-dev.
 
-Phases 1 and 2 give interiors that reflect themselves at any hour; 4 is what
-changes the outdoor picture.
+Phase 1 gives interiors that reflect themselves at any hour; 4 is what
+changes the outdoor picture (and was built second for that reason).
 
 ## 9. Decisions (agreed 2026-12)
 
@@ -210,7 +216,7 @@ changes the outdoor picture.
    object, or a marker node in a building's model) and automatically (a grid
    in dense areas: part of phase 3, with the cook).
 
-## 10. What is built (phase 1)
+## 10. What is built (phases 1 and 4)
 
 **Use.** Add a `ReflectionProbe` to an object in the room (Add Component >
 Rendering), or put a node named `REFLECTION...` in the building's model: its
@@ -232,19 +238,57 @@ Shadow stage after the shadow maps):
 | Blur | after a probe's sixth face | `probe_blur.frag`: `ProbeBlur1..4` (16² faces) for roughness 0.25, 0.5, 0.75, 1, each from the one before |
 | Reflect | every lit pixel | `veReflectionProbes` in `ve_lighting.glsl`, called by `veAmbient`: box-projected lookup, blur by roughness, faded over `fade` metres at the box's faces, averaged where boxes overlap. It replaces the sky / `AmbientProbe` reflection; ray-traced and screen-space reflections still come first |
 
-All cubes are 64² cube arrays with 16 slots (about 12 MB), kept whether or
-not the scene has probes. The 16 probes nearest the camera have a slot; one
+All cubes are 64² cube arrays with 18 slots (16 boxes and the camera probe's
+two; about 13 MB), kept whether or not the scene has probes. The 16 probes nearest the camera have a slot; one
 that falls out of the nearest loses its cube and is captured again when it
 comes back (six frames). `FrameGlobals::reflectionProbes` holds the lit ones.
 
+**The cubes hold surfaces only.** A lit cube's colour is the surfaces' light
+times how much of that direction they cover (alpha; it thins out with
+distance, as haze). The reader adds the live sky for the rest, so the sky in
+a window or above a tree line is this frame's, clouds and all, and only the
+surfaces wait for their turn in the relight.
+
+**The camera probe** (`ReflectionProbeSettings::cameraProbe`, on by default;
+`VE_CAMERA_PROBE=0` / `1` for A/B frames). One more cube, captured at the
+camera: six frames into the spare of its two slots, lit (twice: the second
+time with its own bounce), then faded in over the one before in a quarter of
+a second. It is captured again when the camera has moved `cameraProbeStep`
+metres or `cameraProbeInterval` seconds have passed, so it also follows the
+light and what changed around a camera that stands still.
+`ReflectionProbePass::resetCameraProbe()` drops it after a teleport or a cut
+(the next one appears without the fade).
+
+- **Who reads it.** `veAmbient` (every lit surface, glass included): outside
+  the boxes and within `cameraProbeRange` of the camera, the reflection is
+  the cube's surfaces along the reflected ray in front of the sky reflection
+  there was before (`veCameraProbe`, `veCameraProbeWeight`). No box
+  projection: it is what the camera's surroundings look like, right for what
+  is far and roughly right for what is near the camera. Beyond the range a
+  surface reflects sky as before, because what stands around the camera says
+  nothing about what stands around it. The water shaders (`river.frag`,
+  `water.frag`, the far look) read it at any distance, since a water surface
+  reflects the far shore, and hide the sun's glint behind it.
+- **What it does to the picture.** A jeep under trees reflects the trees; a
+  lake keeps its tree line when the camera tilts down; the ground below the
+  horizon in a reflection is the lit ground, not one ambient colour.
+- **What it costs.** While the camera moves, one 64² view of the scene per
+  frame (instances are culled for it on the GPU with the other views, at
+  their shadow LOD; things under half a texel from there are left out), and
+  30 small full-screen passes every seventh frame. Two cube lookups per lit
+  pixel near the camera (four during the fade).
+
 **A shader is captured** if its `ShaderDesc::probeCapture` is set and it is
-opaque: the standard shaders and the terrain are. A custom shader opts in by
-taking its matrix from `veViewProj()` in the vertex program and writing
+opaque: the standard shaders (wind and all), `standard_painted.frag`, the
+terrain and impostors are. A custom shader opts in by taking its matrix from
+`veViewProj()` in the vertex program and writing
 `veCaptureColor(emissive, worldPosition)` to location 0 when `veIsCapture()`
 (`veEvaluateLighting` returns the emitted light alone there, decals are
-skipped). Not captured: foliage with its own vertex programs, grass, water,
-glass, particles, impostors, skinned and moving things (a probe is of the
-room, not of who is in it).
+skipped); one that turns its geometry to the viewer turns it to
+`frame.probeCapture.xyz` in a capture (`impostor.vert`). A material file
+with its own programs is not captured unless they are the engine's. Not
+captured: grass, water, glass, particles, skinned things (a probe is of the
+place, not of who is in it).
 
 **Limits of phase 1.**
 - The sun's shadow inside a cube comes from the cube's own 64² distances: its
@@ -257,5 +301,9 @@ room, not of who is in it).
 - Metal seen in a reflection is lit as a rough surface of its colour.
 - 64² faces: a perfect mirror shows texels. Polished surfaces that matter up
   close want screen-space or ray-traced reflections on top, as before.
-- Instances (static batches, foliage layers) are culled for a face with the
-  shadow rules: one that casts no shadow is not in the cube.
+- Leaves in a cube are lit as plain surfaces (no light through them), so a
+  backlit tree line is darker in a reflection than on screen.
+- The camera probe has no parallax. A wall two metres from a car is
+  reflected as if it were far away: placed boxes are for where that matters.
+- Grass is not in the cubes: the ground in a reflection is the terrain's
+  colour under it.

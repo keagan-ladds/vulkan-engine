@@ -31,12 +31,20 @@ void main()
     vec3 centre = (model * vec4(m.params[0].xyz, 1.0)).xyz;
     float radius = m.params[0].w * scale;
     float N = m.params[1].x;
-    vec3 objCamera = transpose(rot) * (frame.cameraPosition.xyz - pos) / scale;
+    // Seen from the camera, or from a reflection probe's point (veIsCapture).
+    bool capture = veIsCapture();
+    vec3 eye = capture ? frame.probeCapture.xyz : frame.cameraPosition.xyz;
+    vec3 objCamera = transpose(rot) * (eye - pos) / scale;
 
-    // Camera right/up/forward from the view matrix.
+    // Camera right/up/forward from the view matrix (a probe's face: the card faces its point).
     vec3 right = vec3(frame.view[0][0], frame.view[1][0], frame.view[2][0]);
     vec3 up = vec3(frame.view[0][1], frame.view[1][1], frame.view[2][1]);
     vec3 forward = -vec3(frame.view[0][2], frame.view[1][2], frame.view[2][2]);
+    if (capture) {
+        forward = normalize(centre - eye + vec3(1e-4, 0.0, 0.0));
+        right = normalize(cross(forward, vec3(0.0, 1.0, 0.0)) + vec3(1e-5, 0.0, 0.0));
+        up = cross(right, forward);
+    }
 
     // The frames impostor.frag blends (the same for every pixel of this instance).
     vec3 v = objCamera - m.params[0].xyz;
@@ -52,8 +60,9 @@ void main()
     int outlineMips = int(m.params[1].w);
     int mip = 0;
     if (outlineMips > 0) {
-        float depth = max(dot(centre - frame.cameraPosition.xyz, forward), 1e-3);
-        float pixel = 2.0 * depth / (abs(frame.proj[1][1]) * frame.screenSize.y); // world size of a pixel there
+        float depth = max(dot(centre - eye, forward), 1e-3);
+        // World size of a pixel there (a probe's face: 90 degrees over 64 texels).
+        float pixel = capture ? depth / 32.0 : 2.0 * depth / (abs(frame.proj[1][1]) * frame.screenSize.y);
         float lod = log2(max(m.params[1].z * pixel / (2.0 * radius), 1e-6));
         mip = clamp(int(ceil(lod + 0.35)), 0, outlineMips - 1);
     }
@@ -71,5 +80,5 @@ void main()
     outRotation = rot;
     outTint = veInstanceCustom();
     outLodFade = veInstanceLodFade();
-    gl_Position = frame.viewProj * vec4(world, 1.0);
+    gl_Position = veViewProj() * vec4(world, 1.0);
 }

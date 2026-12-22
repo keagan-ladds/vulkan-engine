@@ -408,7 +408,7 @@ void Renderer::createDefaults()
     impostor.name = "Impostor";
     impostor.vertex = "impostor.vert";
     impostor.fragment = "impostor.frag";
-    impostor.probeCapture = false; // (a card turned to the camera: not from a probe's view)
+    impostor.probeCapture = true; // (impostor.vert turns the card to the probe's point in a capture)
     impostor.shadowVertex = "impostor_shadow.vert";
     impostor.shadowFragment = "impostor_shadow.frag";
     impostor.cull = CullMode::None;

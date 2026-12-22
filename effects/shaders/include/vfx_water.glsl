@@ -16,10 +16,13 @@ vec3 vfxWaterFar(VeMaterial m, vec3 pos, vec3 V, out float alpha)
     float fresnel = min(0.02 + 0.98 * pow(1.0 - max(dot(N, V), 0.0), 5.0), 0.65);
     vec3 R = reflect(-V, N);
     vec3 sky = m.textures[0] != VE_INVALID ? vfxSampleSky(m.textures[0], R, VFX_SUN.xyz) : frame.ambientSky.rgb;
+    // The far shore, in front of that sky (the camera probe), blurred by the ripples.
+    vec4 shore = veCameraProbe(R, 0.2);
+    vec3 env = sky * 0.55 * (1.0 - shore.a) + shore.rgb;
     // A wide, dim glint: far away the ripples blur the sun's reflection.
     float glint = pow(max(dot(R, VFX_SUN.xyz), 0.0), 60.0) * 0.6;
     alpha = clamp(0.8 + fresnel, 0.0, 1.0);
-    return mix(lit, sky * 0.55 + VFX_SUN_COLOR.rgb * glint, fresnel);
+    return mix(lit, env + VFX_SUN_COLOR.rgb * glint * (1.0 - shore.a), fresnel);
 }
 
 // The surface seen from below (the camera is under it): straight up a window

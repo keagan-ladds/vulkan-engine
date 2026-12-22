@@ -281,6 +281,17 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   (docs/03-conventions.md). Lamps in the cube, ray-traced shadows for it,
   cooking, the open-world camera probe and diffuse light from probes are the
   later phases. `FrameGlobals` grew by the probe table.
+- **The camera probe** ([docs/24-reflection-probes.md](docs/24-reflection-probes.md)
+  section 10): a reflection probe that follows the camera, for everything
+  outside the probe boxes. Surfaces within
+  `ReflectionProbeSettings::cameraProbeRange` (40 m) of the camera reflect
+  what stands around it (trees, walls, the lit ground) in front of the sky,
+  and rivers and lakes reflect their far shore at any distance, where they
+  reflected sky alone once the screen-space reflection ran out. It is
+  captured again as the camera moves (six frames into a spare cube, then
+  faded in), with trees, impostors and the terrain in it. On by default
+  (`cameraProbe`; `VE_CAMERA_PROBE=0` switches it off for a comparison);
+  custom shaders with their own reflection use `veCameraProbe(R, roughness)`.
 - **Foam that looks like foam** ([docs/11-rivers.md](docs/11-rivers.md)
   section 16). The water's foam is drawn from a sheet of packed bubbles
   (`vfx::foamSheet`, cooked with the game's generated data) instead of a

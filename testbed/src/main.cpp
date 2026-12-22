@@ -135,6 +135,8 @@ int main(int argc, char** argv)
         ve::Renderer& renderer = engine.renderer();
         ve::Scene& scene = engine.scene();
         if (fx) vfx::addDefaultEffects(renderer);
+        // No camera probe unless a test turns it on: tests measure reflections of the sky.
+        renderer.settings().reflectionProbes.cameraProbe = false;
 
         // The shared world: a sun, a 200 m ground slab and a camera.
         auto& sun = scene.spawn("Sun");

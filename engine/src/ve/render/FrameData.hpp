@@ -88,6 +88,7 @@ struct ProbeCaptureView {
     glm::mat4 viewProj{1.0f};  ///< The face's projection * view (also LightBuffer::shadowViews[kProbeCaptureView]).
     Frustum frustum;           ///< Its frustum (culling what is drawn).
     glm::vec3 position{0.0f};  ///< The capture point (world).
+    float minSize = 0.006f;    ///< Things whose radius is under this share of their distance from the point are left out (under about half a texel).
     uint32_t cullView = 0xFFFFFFFFu; ///< GPU instance cull view, set by InstanceSystem.
 };
 

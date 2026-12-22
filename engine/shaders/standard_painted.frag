@@ -203,7 +203,7 @@ void main()
     vec3 color = veEvaluateLighting(s);
     if (transmittance != vec3(0.0)) color += veTranslucentLighting(s, transmittance);
 
-    outColor = vec4(color, base.a);
+    outColor = veIsCapture() ? veCaptureColor(s.emissive, inWorldPos) : vec4(color, base.a);
     outGBuffer = veGBuffer(s.normal, s.roughness);
     outAlbedo = veGBufferAlbedo(s.albedo, s.metallic);
 }

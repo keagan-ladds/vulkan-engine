@@ -592,7 +592,10 @@ stats); `Renderer::rayTracing().supported()` says whether the GPU can.
   `veIsCapture()`, writes `veCaptureColor(emissive, worldPosition)` to
   location 0 and its G-buffer outputs as always (the probe is lit later from
   those). `veEvaluateLighting` already returns only the emitted light in a
-  capture, so a shader that calls it needs just the two lines
+  capture, so a shader that calls it needs just the two lines. Geometry
+  that turns to the viewer (billboards) turns to `frame.probeCapture.xyz`
+  in a capture. A shader with its own reflection (water) adds the camera
+  probe as `env = sky * (1.0 - c.a) + c.rgb` with `c = veCameraProbe(R, roughness)`
   ([24-reflection-probes.md](24-reflection-probes.md) section 10).
 - **Custom shaders:** say how rays see the material, in its `ShaderDesc`:
   ```cpp

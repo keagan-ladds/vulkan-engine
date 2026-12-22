@@ -49,6 +49,9 @@ struct GpuAmbientProbe {
 };
 
 constexpr uint32_t kMaxReflectionProbes = 16;      ///< ReflectionProbe boxes shaders see at once (the nearest to the camera).
+/// Cubes in the probe cube arrays: one per ReflectionProbe box, and two the
+/// camera probe alternates between (ReflectionProbeSettings::cameraProbe).
+constexpr uint32_t kProbeCubeSlots = kMaxReflectionProbes + 2;
 constexpr uint32_t kReflectionProbeBlurLevels = 4; ///< Blurred copies of a probe's cube, for roughness 0.25, 0.5, 0.75 and 1.
 
 /// A ReflectionProbe as shaders see it (FrameGlobals::reflectionProbes).
@@ -102,6 +105,11 @@ struct FrameGlobals {
     glm::uvec4 reflectionProbeBlur; ///< The cube arrays of their blurred cubes (bindless indices; roughness 0.25, 0.5, 0.75, 1).
     glm::vec4 probeCapture;         ///< xyz = the point the probe face of this frame is captured from (PassKind::Capture draws).
     GpuReflectionProbe reflectionProbes[kMaxReflectionProbes]; ///< Reflection boxes (ve::ReflectionProbe) with a lit cube, nearest the camera first.
+    /// The probe that follows the camera (veCameraProbe): x = its older cube
+    /// and y = its newer one (slots in the probe cube arrays), z = share of
+    /// the newer (0..1, while it fades in), w = metres from the camera over
+    /// which surfaces reflect it (0 = there is none).
+    glm::vec4 cameraProbe{0.0f};
 };
 
 /// A directional light as shaders see it (LightBuffer).

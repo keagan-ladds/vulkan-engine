@@ -574,32 +574,35 @@ float veSkyVisibility(vec3 P, vec3 N)
 }
 
 // A reflection probe's cube `slot` towards `dir`, blurred for `roughness`
-// (the lit cube and its four blurred copies, mixed).
-vec3 veProbeCube(uint slot, vec3 dir, float roughness)
+// (the lit cube and its four blurred copies, mixed): rgb = the light of the
+// surfaces the probe saw that way times a = how much of that way they cover
+// (the rest is sky, which the caller adds).
+vec4 veProbeCube(uint slot, vec3 dir, float roughness)
 {
     float level = clamp(roughness, 0.0, 1.0) * float(VE_PROBE_BLUR_LEVELS);
     int l0 = min(int(level), VE_PROBE_BLUR_LEVELS - 1), l1 = l0 + 1;
     vec4 lookup = vec4(dir, float(slot));
     uint t0 = l0 == 0 ? frame.reflectionProbeInfo.y : frame.reflectionProbeBlur[l0 - 1];
     uint t1 = frame.reflectionProbeBlur[l1 - 1];
-    vec3 a = textureLod(veTexturesCubeArray[nonuniformEXT(t0)], lookup, 0.0).rgb;
-    vec3 b = textureLod(veTexturesCubeArray[nonuniformEXT(t1)], lookup, 0.0).rgb;
+    vec4 a = textureLod(veTexturesCubeArray[nonuniformEXT(t0)], lookup, 0.0);
+    vec4 b = textureLod(veTexturesCubeArray[nonuniformEXT(t1)], lookup, 0.0);
     // (below the first copy the blur grows with the square of the roughness: a polished surface stays a mirror)
     float f = level - float(l0);
     return mix(a, b, l0 == 0 ? f * f : f);
 }
 
 // What the reflection probes (ve::ReflectionProbe) show along the reflected
-// ray `R` from the point `P` with normal `N`: `light`, and how much it
-// replaces the sky reflection there (0 = in no probe's box, 1 = well inside
-// one). Box-projected: the ray is followed to where it leaves the probe's
-// box and the cube is looked up towards that point from where it was
-// captured, so the reflection of a wall sits on the wall. A point is inside
-// by where it is and which way it faces (as veAmbientProbe): fit the box to
-// the room's inner faces.
-float veReflectionProbes(vec3 P, vec3 N, vec3 R, float roughness, out vec3 light)
+// ray `R` from the point `P` with normal `N`: `light` (rgb = the room's light
+// times a = how much of that way the room covers; the sky fills the rest),
+// and how much it replaces the outdoor reflection there (0 = in no probe's
+// box, 1 = well inside one). Box-projected: the ray is followed to where it
+// leaves the probe's box and the cube is looked up towards that point from
+// where it was captured, so the reflection of a wall sits on the wall. A
+// point is inside by where it is and which way it faces (as veAmbientProbe):
+// fit the box to the room's inner faces.
+float veReflectionProbes(vec3 P, vec3 N, vec3 R, float roughness, out vec4 light)
 {
-    light = vec3(0.0);
+    light = vec4(0.0);
     float total = 0.0, held = 0.0;
     uint count = min(frame.reflectionProbeInfo.x, uint(VE_MAX_REFLECTION_PROBES));
     for (uint i = 0u; i < count; ++i) {
@@ -617,12 +620,37 @@ float veReflectionProbes(vec3 P, vec3 N, vec3 R, float roughness, out vec3 light
         vec3 walls = (p.halfExtents.xyz * sign(lr) - lp) / lr;
         float t = max(min(walls.x, min(walls.y, walls.z)), 0.0);
         vec3 dir = P + R * t - p.capture.xyz;
-        light += veProbeCube(uint(p.capture.w + 0.5), dir, roughness) * (p.params.x * k);
+        vec4 c = veProbeCube(uint(p.capture.w + 0.5), dir, roughness);
+        light += vec4(c.rgb * p.params.x, c.a) * k;
         total += k;
         held = max(held, k);
     }
     if (total > 0.0) light /= total;
     return held;
+}
+
+// The camera probe (ReflectionProbeSettings::cameraProbe) along `R`, blurred
+// for `roughness`: rgb = the light of what is around the camera that way
+// times a = how much of that way it covers (0 everywhere without one). No
+// box: it is what the camera's surroundings look like, right for things far
+// off and roughly right for things near the camera. Add the sky for the
+// rest:  env = sky * (1 - c.a) + c.rgb.
+vec4 veCameraProbe(vec3 R, float roughness)
+{
+    vec4 cam = frame.cameraProbe;
+    if (cam.w <= 0.0) return vec4(0.0);
+    vec4 c = veProbeCube(uint(cam.y + 0.5), R, roughness);
+    if (cam.z < 1.0) c = mix(veProbeCube(uint(cam.x + 0.5), R, roughness), c, cam.z); // (the newer cube fading in)
+    return c;
+}
+
+// How much a surface at `P` reflects the camera probe: all of it near the
+// camera, none beyond its range (ReflectionProbeSettings::cameraProbeRange).
+float veCameraProbeWeight(vec3 P)
+{
+    float range = frame.cameraProbe.w;
+    if (range <= 0.0) return 0.0;
+    return 1.0 - smoothstep(0.5 * range, range, distance(P, frame.cameraPosition.xyz));
 }
 
 vec3 veAmbient(VeSurface s, vec3 V)
@@ -658,11 +686,21 @@ vec3 veAmbient(VeSurface s, vec3 V)
     float blur = clamp(2.0 * s.roughness * s.roughness, 0.02, 1.0);
     vec3 envSpec = mix(ground, veSkyEnvironment(R, s.roughness) * skyMirrored, smoothstep(-blur, blur, R.y));
     envSpec = mix(envSpec, probe, inside);
-    // A reflection probe's cube of the room, where one's box holds the point.
+    // What stands around the camera, in front of that sky (the camera probe).
+    float nearCamera = veCameraProbeWeight(s.position);
+    if (nearCamera > 0.0) {
+        vec4 around = veCameraProbe(R, s.roughness) * nearCamera;
+        envSpec = envSpec * (1.0 - around.a) + around.rgb;
+    }
+    // A reflection probe's cube of the room, where one's box holds the point:
+    // the room, and the open sky through its windows.
     if (frame.reflectionProbeInfo.x > 0u) {
-        vec3 captured;
-        float held = veReflectionProbes(s.position, N, R, s.roughness, captured);
-        envSpec = mix(envSpec, captured, held);
+        vec4 room;
+        float held = veReflectionProbes(s.position, N, R, s.roughness, room);
+        if (held > 0.0) {
+            vec3 open = mix(ground, veSkyEnvironment(R, s.roughness), smoothstep(-blur, blur, R.y));
+            envSpec = mix(envSpec, open * (1.0 - room.a) + room.rgb, held);
+        }
     }
     vec3 diffuse = hemi * s.albedo * (1.0 - s.metallic);
     vec3 specular = envSpec * (F0 * AB.x + AB.y);

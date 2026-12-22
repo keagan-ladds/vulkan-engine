@@ -528,7 +528,7 @@ Default pass list:
 | Shadow (-100) | `InstanceCullPass` (upload changed instances, GPU culling → indirect commands) | engine |
 | Shadow (-50) | `RayTracingPass` (ray tracing GPUs: BLAS builds / refits, instance-group TLAS instances, TLAS build; §5.6b) | engine |
 | Shadow | `ShadowPass` (cascades + point cubes; instanced draws in cascades) | engine |
-| Shadow (20) | `ReflectionProbePass` (one cube face of a `ReflectionProbe` captured with `PassKind::Capture`, or faces lit again and blurred; nothing while no probe needs it; [24-reflection-probes.md](24-reflection-probes.md) section 10) | engine |
+| Shadow (20) | `ReflectionProbePass` (one cube face of a `ReflectionProbe` or of the camera probe captured with `PassKind::Capture`, or faces lit again and blurred; nothing while no probe needs it; [24-reflection-probes.md](24-reflection-probes.md) section 10) | engine |
 | Opaque | `OpaquePass` (clears, draws Opaque/AlphaTest queues) | engine |
 | Opaque (10) | `GrassPass` *(per grass layer, added by the game)*: GPU-placed clumps per visible tile | engine (world) |
 | Sky | `AtmospherePass` (sky LUT → half-res clouds, accumulated over frames → sky where depth == far) | effects |
@@ -1747,7 +1747,10 @@ Optional add-ons built only on public engine APIs:
   distance, lit again every few frames with the current sun and sky, looked
   up box-projected in `veAmbient` (`veReflectionProbes`). It replaces the
   sky / `AmbientProbe` reflection (specular only; the diffuse fill is still
-  the `AmbientProbe`'s).
+  the `AmbientProbe`'s). Outside the boxes, the **camera probe**
+  (`ReflectionProbeSettings::cameraProbe`) is one more cube that follows the
+  camera: surfaces near it and all water reflect what stands around
+  (`veCameraProbe`).
 - **Interiors: `AmbientProbe`** (`ve/scene/Components.hpp`). The outdoor
   ambient assumes an open sky, so rooms came out sky blue. An `AmbientProbe`
   is a box (with an optional pitched top: `roofDrop`, `roofRidge`) inside

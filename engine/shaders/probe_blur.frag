@@ -23,7 +23,7 @@ void main()
     vec3 D = veCubeFaceDirection(pc.face, inUV);
     vec3 T = normalize(cross(D, abs(D.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
     vec3 B = cross(D, T);
-    vec3 sum = vec3(0.0);
+    vec4 sum = vec4(0.0);
     float weight = 0.0;
     for (uint i = 0u; i < pc.taps; ++i) {
         // (a sunflower of taps: even over the cone's disc)
@@ -31,8 +31,8 @@ void main()
         float a = float(i) * 2.39996323;
         vec3 dir = D + (T * cos(a) + B * sin(a)) * (r * pc.radius);
         float w = exp(-2.5 * r * r);
-        sum += w * min(textureLod(veTexturesCubeArray[nonuniformEXT(pc.source)], vec4(dir, float(pc.slot)), 0.0).rgb, vec3(64.0));
+        sum += w * min(textureLod(veTexturesCubeArray[nonuniformEXT(pc.source)], vec4(dir, float(pc.slot)), 0.0), vec4(64.0));
         weight += w;
     }
-    outColor = vec4(sum / weight, 1.0);
+    outColor = sum / weight; // (rgb: light times cover, a: cover)
 }

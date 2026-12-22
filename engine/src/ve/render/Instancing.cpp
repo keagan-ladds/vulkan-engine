@@ -384,12 +384,13 @@ void InstanceSystem::prepare(uint32_t slotIndex, FrameData& frame)
         views[v].position = glm::vec4(frame.camera.position, sv.texelSize * m_renderer->settings().shadowMinCasterTexels);
         sv.cullView = v++;
     }
-    // The reflection probe face captured this frame (culled like a shadow view).
+    // The reflection probe face captured this frame: everything in the draw distance that is big enough from there.
     frame.probeCapture.cullView = kInvalidIndex;
     if (frame.probeCapture.active && v < kMaxViews) {
         for (int p = 0; p < 6; ++p) views[v].planes[p] = frame.probeCapture.frustum.planes[p];
         m_viewFrustums[v] = frame.probeCapture.frustum;
-        views[v].position = glm::vec4(frame.camera.position, 0.0f);
+        // (w < 0 marks a capture view for instance_cull.comp: -w = the smallest radius / distance it draws)
+        views[v].position = glm::vec4(frame.probeCapture.position, -std::max(frame.probeCapture.minSize, 1e-6f));
         frame.probeCapture.cullView = v++;
     }
     m_activeViews = v;

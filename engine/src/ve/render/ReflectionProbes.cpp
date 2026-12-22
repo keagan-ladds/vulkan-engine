@@ -63,7 +63,7 @@ void ReflectionProbePass::setup(RenderGraph& g)
 {
     GraphTextureDesc cube;
     cube.width = cube.height = kFaceSize;
-    cube.layers = 6 * kMaxReflectionProbes;
+    cube.layers = 6 * kProbeCubeSlots;
     cube.viewType = VK_IMAGE_VIEW_TYPE_CUBE_ARRAY;
     cube.perLayerViews = true;
     cube.sampler = SamplerType::LinearClamp;
@@ -88,6 +88,7 @@ void ReflectionProbePass::setup(RenderGraph& g)
 void ReflectionProbePass::invalidate()
 {
     for (Slot& s : m_slots) s = Slot{};
+    m_camera = CameraProbe{};
 }
 
 bool ReflectionProbePass::ready(const void* probe) const
@@ -103,6 +104,7 @@ void ReflectionProbePass::schedule(FrameData& frame)
     frame.globals.reflectionProbeInfo = glm::uvec4(0);
     frame.globals.reflectionProbeBlur = glm::uvec4(0);
     frame.globals.probeCapture = glm::vec4(0.0f);
+    frame.globals.cameraProbe = glm::vec4(0.0f);
     frame.stats.reflectionProbes = 0;
     m_job = Job{};
     const ReflectionProbeSettings& settings = renderer().settings().reflectionProbes;
@@ -168,36 +170,69 @@ void ReflectionProbePass::schedule(FrameData& frame)
     frame.stats.reflectionProbes = count;
     if (!m_cleared) return; // (the cubes are cleared first: execute)
 
+    // --- The camera probe: what shaders read, and its fade ---------------------------
+    CameraProbe& cam = m_camera;
+    if (!settings.cameraProbe) cam = CameraProbe{};
+    if (cam.shown >= 0) {
+        cam.age += frame.deltaTime;
+        cam.blend = cam.hasOlder ? std::min(1.0f, cam.blend + frame.deltaTime / 0.25f) : 1.0f;
+        const float newer = float(kMaxReflectionProbes + uint32_t(cam.shown)), older = float(kMaxReflectionProbes + uint32_t(1 - cam.shown));
+        frame.globals.cameraProbe = glm::vec4(cam.hasOlder ? older : newer, newer, cam.blend, std::max(settings.cameraProbeRange, 0.0f));
+    }
+
     // --- This frame's work: a face to capture, else faces to light ----------------
-    for (const Candidate& c : near) {
-        const Slot& s = m_slots[size_t(c.slot)];
-        if (s.captured >= 6) continue;
-        m_job = {Job::Kind::Capture, uint32_t(c.slot), s.captured, 1, false};
+    auto capture = [&](uint32_t slot, uint32_t face, const glm::vec3& at, bool camera) {
+        m_job = {Job::Kind::Capture, slot, face, 1, false, false, camera, false, at};
         ProbeCaptureView& view = frame.probeCapture;
         view.active = true;
-        const glm::vec3& at = c.box->capture;
         view.position = at;
-        view.viewProj = glm::perspective(glm::radians(90.0f), 1.0f, kNear, kFar) * glm::lookAt(at, at + kDirs[s.captured], kUps[s.captured]);
+        const float nearPlane = camera ? std::clamp(settings.cameraProbeNear, kNear, 50.0f) : kNear;
+        view.viewProj = glm::perspective(glm::radians(90.0f), 1.0f, nearPlane, kFar) * glm::lookAt(at, at + kDirs[face], kUps[face]);
         view.frustum = Frustum::fromMatrix(view.viewProj);
         if (frame.lights) frame.lights->shadowViews[kProbeCaptureView] = view.viewProj;
         frame.globals.probeCapture = glm::vec4(at, 0.0f);
-        return;
+    };
+    // The boxes first: they are captured once.
+    for (const Candidate& c : near) {
+        const Slot& s = m_slots[size_t(c.slot)];
+        if (s.captured < 6) return capture(uint32_t(c.slot), s.captured, c.box->capture, false);
     }
-    // A cube that was never lit: all of it now. Otherwise the next faces of the round.
+    // A cube that was never lit: all of it now, twice (the second time with the first's bounce).
     for (const Candidate& c : near)
         if (!m_slots[size_t(c.slot)].lit) {
-            m_job = {Job::Kind::Relight, uint32_t(c.slot), 0, 6, true};
+            m_job = {Job::Kind::Relight, uint32_t(c.slot), 0, 6, true, true, false, false, c.box->capture};
             return;
         }
-    if (settings.relightFaces <= 0 || near.empty()) return;
-    for (uint32_t step = 0; step < kMaxReflectionProbes; ++step) {
-        const uint32_t i = (m_cursor + step) % kMaxReflectionProbes;
-        if (!m_slots[i].seen || !m_slots[i].lit) continue;
-        const uint32_t faces = std::min(uint32_t(settings.relightFaces), 6u - m_slots[i].relightFace);
-        m_job = {Job::Kind::Relight, i, m_slots[i].relightFace, faces, m_slots[i].relightFace + faces >= 6};
-        m_cursor = i;
-        return;
+    // The next faces of the round over the boxes.
+    Job round;
+    if (settings.relightFaces > 0)
+        for (uint32_t step = 0; step < kMaxReflectionProbes; ++step) {
+            const uint32_t i = (m_cursor + step) % kMaxReflectionProbes;
+            if (!m_slots[i].seen || !m_slots[i].lit) continue;
+            const uint32_t faces = std::min(uint32_t(settings.relightFaces), 6u - m_slots[i].relightFace);
+            round = {Job::Kind::Relight, i, m_slots[i].relightFace, faces, m_slots[i].relightFace + faces >= 6, false, false, true, m_slots[i].position};
+            break;
+        }
+    // The camera probe: six faces into its spare cube, then light it and fade it in.
+    if (settings.cameraProbe) {
+        const uint32_t spare = kMaxReflectionProbes + uint32_t(cam.shown < 0 ? 0 : 1 - cam.shown);
+        if (cam.capturing) {
+            if (cam.captured < 6) return capture(spare, cam.captured, cam.pending, true);
+            m_job = {Job::Kind::Relight, spare, 0, 6, true, true, true, false, cam.pending};
+            return;
+        }
+        const bool due = cam.shown < 0 || glm::distance(frame.camera.position, cam.position) > settings.cameraProbeStep ||
+                         cam.age > settings.cameraProbeInterval;
+        const bool boxesFirst = cam.owesRound && round.kind != Job::Kind::None;
+        if (due && cam.blend >= 1.0f && !boxesFirst) {
+            cam.capturing = true;
+            cam.captured = 0;
+            cam.pending = frame.camera.position;
+            return capture(spare, 0, cam.pending, true);
+        }
     }
+    cam.owesRound = false;
+    m_job = round;
 }
 
 void ReflectionProbePass::declare(PassBuilder& b)
@@ -227,7 +262,7 @@ void ReflectionProbePass::execute(RenderContext& ctx)
     RenderGraph& g = *ctx.graph;
     if (!m_cleared) {
         // Black until lit (and a layout shaders can sample from then on).
-        for (int layer = 0; layer < int(6 * kMaxReflectionProbes); ++layer) {
+        for (int layer = 0; layer < int(6 * kProbeCubeSlots); ++layer) {
             ctx.beginRendering({{m_lit, true, glm::vec4(0.0f), layer}});
             ctx.endRendering();
             for (TextureId t : m_blur) {
@@ -241,7 +276,6 @@ void ReflectionProbePass::execute(RenderContext& ctx)
         return;
     }
     if (m_job.kind == Job::Kind::None) return;
-    Slot& slot = m_slots[m_job.slot];
 
     if (m_job.kind == Job::Kind::Capture) {
         const ProbeCaptureView& view = ctx.frame->probeCapture;
@@ -252,7 +286,10 @@ void ReflectionProbePass::execute(RenderContext& ctx)
         bool ready = r.instances().pipelinesReady(PassKind::Capture);
         for (uint32_t i = 0; i < ctx.frame->items.size(); ++i) {
             const DrawItem& item = ctx.frame->items[i];
-            if (item.instanced || !capturable(item.material->shader().desc()) || !view.frustum.intersects(item.bounds)) continue;
+            // (not what bends or walks: a probe is of the place, not of who is in it; nor what is under half a texel from there)
+            if (item.instanced || item.deforming || !capturable(item.material->shader().desc()) || !view.frustum.intersects(item.bounds)) continue;
+            const glm::vec3 centre = (item.bounds.min + item.bounds.max) * 0.5f;
+            if (glm::length(item.bounds.max - centre) < view.minSize * glm::length(centre - view.position)) continue;
             if (!item.material->shader().pipeline(PassKind::Capture)) ready = false;
             items.push_back(i);
         }
@@ -266,45 +303,62 @@ void ReflectionProbePass::execute(RenderContext& ctx)
         for (uint32_t i : items) r.drawItem(ctx, ctx.frame->items[i], PassKind::Capture, kProbeCaptureView, 0, kDrawFlagCapture, state);
         if (view.cullView != 0xFFFFFFFFu) r.instances().draw(ctx, view.cullView, PassKind::Capture, kProbeCaptureView, state);
         ctx.endRendering();
-        ++slot.captured;
+        ++(m_job.camera ? m_camera.captured : m_slots[m_job.slot].captured);
         ++m_captures;
         return;
     }
 
-    // --- Light the captured texels (probe_relight.frag) ------------------------------
-    RelightPush push{};
-    push.albedo = g.sampled(m_albedo);
-    push.normal = g.sampled(m_normal);
-    push.emissive = g.sampled(m_emissive);
-    push.bounce = g.sampled(m_blur[kReflectionProbeBlurLevels - 1]);
-    push.slot = m_job.slot;
-    push.flags = slot.lit ? 1u : 0u;
-    push.capture = glm::vec4(slot.position, 0.0f);
-    for (uint32_t f = m_job.face; f < m_job.face + m_job.faces && f < 6; ++f) {
-        push.face = f;
-        ctx.fullscreen({{m_lit, false, glm::vec4(0.0f), int(m_job.slot * 6 + f)}}, m_relightPipeline, push);
-        ++m_relights;
-    }
-    g.transition(ctx.cmd, m_lit, Access::Sampled);
-    slot.relightFace = (m_job.face + m_job.faces) % 6;
-    if (!m_job.blur) return;
-
-    // --- The blurred copies, each from the one before (probe_blur.frag) -------------
+    // --- Light the captured texels (probe_relight.frag), then the blurred copies,
+    // each from the one before (probe_blur.frag). A new cube goes round twice:
+    // the second time its own blurred light is its bounce.
     // (cone half angles for roughness 0.25, 0.5, 0.75, 1: what each adds to the level before)
     const float radius[kReflectionProbeBlurLevels] = {0.12f, 0.42f, 0.9f, 1.8f};
-    for (uint32_t l = 0; l < kReflectionProbeBlurLevels; ++l) {
-        BlurPush blur{};
-        blur.source = g.sampled(l == 0 ? m_lit : m_blur[l - 1]);
-        blur.slot = m_job.slot;
-        blur.taps = 32;
-        blur.radius = radius[l];
-        g.transition(ctx.cmd, m_blur[l], Access::ColorAttachment);
-        for (uint32_t f = 0; f < 6; ++f) {
-            blur.face = f;
-            ctx.fullscreen({{m_blur[l], false, glm::vec4(0.0f), int(m_job.slot * 6 + f)}}, m_blurPipeline, blur);
+    for (int pass = 0; pass < (m_job.twice ? 2 : 1); ++pass) {
+        RelightPush push{};
+        push.albedo = g.sampled(m_albedo);
+        push.normal = g.sampled(m_normal);
+        push.emissive = g.sampled(m_emissive);
+        push.bounce = g.sampled(m_blur[kReflectionProbeBlurLevels - 1]);
+        push.slot = m_job.slot;
+        push.flags = (m_job.hadLight || pass > 0) ? 1u : 0u;
+        push.capture = glm::vec4(m_job.position, 0.0f);
+        if (pass > 0) g.transition(ctx.cmd, m_lit, Access::ColorAttachment);
+        for (uint32_t f = m_job.face; f < m_job.face + m_job.faces && f < 6; ++f) {
+            push.face = f;
+            ctx.fullscreen({{m_lit, false, glm::vec4(0.0f), int(m_job.slot * 6 + f)}}, m_relightPipeline, push);
+            ++m_relights;
         }
-        g.transition(ctx.cmd, m_blur[l], Access::Sampled);
+        g.transition(ctx.cmd, m_lit, Access::Sampled);
+        if (!m_job.blur) continue;
+        for (uint32_t l = 0; l < kReflectionProbeBlurLevels; ++l) {
+            BlurPush blur{};
+            blur.source = g.sampled(l == 0 ? m_lit : m_blur[l - 1]);
+            blur.slot = m_job.slot;
+            blur.taps = 32;
+            blur.radius = radius[l];
+            g.transition(ctx.cmd, m_blur[l], Access::ColorAttachment);
+            for (uint32_t f = 0; f < 6; ++f) {
+                blur.face = f;
+                ctx.fullscreen({{m_blur[l], false, glm::vec4(0.0f), int(m_job.slot * 6 + f)}}, m_blurPipeline, blur);
+            }
+            g.transition(ctx.cmd, m_blur[l], Access::Sampled);
+        }
     }
+    if (m_job.camera) {
+        // The spare cube is ready: show it, fading in over the one before.
+        CameraProbe& cam = m_camera;
+        cam.hasOlder = cam.shown >= 0;
+        cam.shown = int(m_job.slot - kMaxReflectionProbes);
+        cam.blend = cam.hasOlder ? 0.0f : 1.0f;
+        cam.position = m_job.position;
+        cam.age = 0.0f;
+        cam.capturing = false;
+        cam.owesRound = true;
+        return;
+    }
+    Slot& slot = m_slots[m_job.slot];
+    slot.relightFace = (m_job.face + m_job.faces) % 6;
+    if (!m_job.blur) return;
     slot.lit = true;
     m_cursor = (m_job.slot + 1) % kMaxReflectionProbes;
 }
@@ -321,6 +375,11 @@ void ReflectionProbePass::onGui()
     ImGui::Checkbox("Enabled##probes", &settings.enabled);
     ImGui::SliderInt("Nearest probes kept", &settings.maxActive, 1, int(kMaxReflectionProbes));
     ImGui::SliderInt("Faces lit again per frame", &settings.relightFaces, 0, 6);
+    ImGui::Checkbox("Camera probe", &settings.cameraProbe);
+    ImGui::SliderFloat("Camera probe range (m)", &settings.cameraProbeRange, 0.0f, 200.0f);
+    ImGui::SliderFloat("Camera probe step (m)", &settings.cameraProbeStep, 0.25f, 20.0f);
+    ImGui::SliderFloat("Camera probe near (m)", &settings.cameraProbeNear, 0.05f, 10.0f);
+    ImGui::SliderFloat("Camera probe interval (s)", &settings.cameraProbeInterval, 0.1f, 10.0f);
     if (ImGui::Button("Capture all again")) invalidate();
 }
 

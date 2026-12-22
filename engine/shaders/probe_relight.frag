@@ -12,7 +12,10 @@
 //  - the room's own bounced light: the cube's most blurred copy from the
 //    round before, for what the sky doesn't reach;
 //  - what the surface emits.
-// A texel that saw nothing is the sky itself.
+// The result is the surface's light times how much of the texel it covers
+// (alpha: 1 on a surface, 0 where the probe saw nothing, less with distance,
+// as haze): whoever reads the cube adds the live sky for the rest
+// (veAmbient), so clouds and the hour need no relight to show.
 #define VE_CUSTOM_PUSH_CONSTANTS
 #include "ve.glsl"
 #include "ve_lighting.glsl"
@@ -55,21 +58,13 @@ float open(vec3 P, vec3 d)
     return 1.0;
 }
 
-// The sky towards `dir` as a probe sees it through an opening (the ground's
-// ambient colour below the horizon).
-vec3 skyTowards(vec3 dir)
-{
-    vec3 above = veSkyEnvironment(normalize(vec3(dir.x, max(dir.y, 0.0), dir.z) + vec3(0.0, 1e-4, 0.0)), 0.0);
-    return mix(frame.ambientGround.rgb, above, smoothstep(-0.15, 0.0, dir.y));
-}
-
 void main()
 {
     vec3 dir = veCubeFaceDirection(pc.face, inUV);
     vec4 lookup = vec4(dir, float(pc.slot));
     vec4 g = textureLod(veTexturesCubeArray[nonuniformEXT(pc.normal)], lookup, 0.0);
     if (dot(g.xyz, g.xyz) < 0.25) {
-        outColor = vec4(min(skyTowards(dir), vec3(64.0)), 1.0);
+        outColor = vec4(0.0);
         return;
     }
     vec3 N = normalize(g.xyz);
@@ -94,8 +89,10 @@ void main()
         sky += 0.165 * open(P, normalize(N * 0.6 + (T * cos(a) + B * sin(a)) * 0.8));
     }
     vec3 around = mix(frame.ambientGround.rgb, veSkyEnvironment(N, 1.0), N.y * 0.5 + 0.5) * sky;
-    if ((pc.flags & 1u) != 0u)
-        around += textureLod(veTexturesCubeArray[nonuniformEXT(pc.bounce)], vec4(N, float(pc.slot)), 0.0).rgb * (1.0 - sky);
+    // (the blurred cube is surfaces only, each by its cover: the sky's share is the line above)
+    if ((pc.flags & 1u) != 0u) around += textureLod(veTexturesCubeArray[nonuniformEXT(pc.bounce)], vec4(N, float(pc.slot)), 0.0).rgb;
 
-    outColor = vec4(min(e.rgb + albedo * (light + around), vec3(64.0)), 1.0);
+    // Far surfaces thin out into the sky behind them, as the air does to hills.
+    float cover = exp(-e.a / 900.0);
+    outColor = vec4(min(e.rgb + albedo * (light + around), vec3(64.0)) * cover, cover);
 }
