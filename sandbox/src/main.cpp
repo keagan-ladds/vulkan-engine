@@ -164,6 +164,56 @@ public:
     }
 };
 
+// SAVANNA_POSE_PATH: flies the player along keyed poses (recorded camera
+// moves, with VE_CAPTURE_COUNT and VE_FIXED_DT). Each key is
+// "seconds,x,y,z,yawDeg,pitchDeg" (the pose as SAVANNA_POSE takes it; seconds
+// since the world started), keys separated by ';'. The values run smoothly
+// through the keys and stay at the last one.
+class PosePath : public ve::GameObject {
+public:
+    PosePath(Player& player, const std::string& keys) : m_player(&player)
+    {
+        size_t at = 0;
+        while (at < keys.size()) {
+            const size_t end = std::min(keys.find(';', at), keys.size());
+            Key k;
+            if (std::sscanf(keys.substr(at, end - at).c_str(), "%f,%f,%f,%f,%f,%f", &k.t, &k.v[0], &k.v[1], &k.v[2], &k.v[3], &k.v[4]) == 6 &&
+                (m_keys.empty() || k.t > m_keys.back().t))
+                m_keys.push_back(k);
+            at = end + 1;
+        }
+    }
+    void update(float dt) override
+    {
+        if (m_keys.empty()) return;
+        m_t += dt;
+        size_t i = 0;
+        while (i + 2 < m_keys.size() && m_t > m_keys[i + 1].t) ++i;
+        const Key& a = m_keys[i];
+        const Key& b = m_keys[std::min(i + 1, m_keys.size() - 1)];
+        const float span = std::max(b.t - a.t, 1e-4f), u = std::clamp((m_t - a.t) / span, 0.0f, 1.0f);
+        // (a cubic through the keys: the slope at a key is the one between its neighbours, 0 at the ends)
+        auto slope = [&](size_t k, int c) {
+            if (k == 0 || k + 1 >= m_keys.size()) return 0.0f;
+            return (m_keys[k + 1].v[c] - m_keys[k - 1].v[c]) / (m_keys[k + 1].t - m_keys[k - 1].t);
+        };
+        float v[5];
+        for (int c = 0; c < 5; ++c) {
+            const float m0 = slope(i, c) * span, m1 = slope(i + 1, c) * span, u2 = u * u, u3 = u2 * u;
+            v[c] = (2 * u3 - 3 * u2 + 1) * a.v[c] + (u3 - 2 * u2 + u) * m0 + (-2 * u3 + 3 * u2) * b.v[c] + (u3 - u2) * m1;
+        }
+        m_player->setPose({v[0], v[1], v[2]}, v[3], v[4]);
+    }
+
+private:
+    struct Key {
+        float t = 0.0f, v[5] = {};
+    };
+    Player* m_player;
+    std::vector<Key> m_keys;
+    float m_t = 0.0f;
+};
+
 class Mover : public ve::GameObject {
 public:
     void update(float dt) override
@@ -650,7 +700,7 @@ void setUpLevel(ve::Engine& engine, const std::vector<ve::GameObject*>& level)
     }
 
     // Test hooks (handy for screenshots / automated checks):
-    //   SAVANNA_TIME=21.5  SAVANNA_WEATHER=0..4 (4 = thunderstorm)  SAVANNA_DEBUG=1  SAVANNA_CONTROLS=1  SAVANNA_POSE=x,y,z,yawDeg,pitchDeg
+    //   SAVANNA_TIME=21.5  SAVANNA_WEATHER=0..4 (4 = thunderstorm)  SAVANNA_DEBUG=1  SAVANNA_CONTROLS=1  SAVANNA_POSE=x,y,z,yawDeg,pitchDeg  SAVANNA_POSE_PATH="t,x,y,z,yaw,pitch;..." (a camera move through keyed poses)
     if (dayNight) dayNight->timeOfDay = ve::env::number("SAVANNA_TIME", dayNight->timeOfDay);
     if (weather && ve::env::get("SAVANNA_WEATHER")) {
         weather->setWeather(static_cast<vfx::Weather::Type>(ve::env::integer("SAVANNA_WEATHER", 0) % int(vfx::Weather::Type::Count)), 0.01f);
@@ -746,6 +796,8 @@ void setUpLevel(ve::Engine& engine, const std::vector<ve::GameObject*>& level)
         float x, y, z, yaw, pitch;
         if (std::sscanf(std::string(*f).c_str(), "%f,%f,%f,%f,%f", &x, &y, &z, &yaw, &pitch) == 5) player.setPose({x, y, z}, yaw, pitch);
     }
+    // SAVANNA_POSE_PATH="t,x,y,z,yaw,pitch;...": fly the player through these poses (PosePath above).
+    if (const auto path = ve::env::get("SAVANNA_POSE_PATH")) scene.spawn<PosePath>(player, std::string(*path));
     // SAVANNA_DRIVE=<script> [SAVANNA_RECORD=<folder>]: drive the nearest vehicle along a script (Vehicles.hpp).
     if (const auto drive = ve::env::get("SAVANNA_DRIVE"))
         scene.spawn<DriveDemo>(std::string(*drive), std::string(ve::env::get("SAVANNA_RECORD").value_or("")));
