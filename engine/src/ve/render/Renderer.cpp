@@ -291,7 +291,7 @@ void Renderer::createShadowMaps()
     m_settings.maxShadowedDirectionalLights = std::min(m_settings.maxShadowedDirectionalLights, kMaxDirectionalLights);
     m_settings.cascadeCount = std::clamp(m_settings.cascadeCount, 1u, kMaxCascades);
     const uint32_t dirViews = kMaxDirectionalLights * kMaxCascades;
-    m_settings.maxShadowedPointLights = std::min(m_settings.maxShadowedPointLights, (kMaxShadowViews - dirViews - 1) / 6); // (- 1: kSkyVisibilityView)
+    m_settings.maxShadowedPointLights = std::min(m_settings.maxShadowedPointLights, (kMaxShadowViews - dirViews - 2) / 6); // (- 2: kSkyVisibilityView, kProbeCaptureView)
 
     GraphTextureDesc dir;
     dir.format = kShadowFormat;
@@ -371,6 +371,7 @@ void Renderer::createDefaults()
 
     ShaderDesc standard;
     standard.name = "Standard";
+    standard.probeCapture = true; // (the opaque variants below: reflection probes see them)
     m_builtinShaders[size_t(BuiltinShader::Standard)] = createShader(standard);
 
     ShaderDesc cutout = standard;
@@ -399,6 +400,7 @@ void Renderer::createDefaults()
     ShaderDesc unlit = standard;
     unlit.name = "Unlit";
     unlit.fragment = "unlit.frag";
+    unlit.probeCapture = false;
     unlit.castShadows = false;
     m_builtinShaders[size_t(BuiltinShader::Unlit)] = createShader(unlit);
 
@@ -406,6 +408,7 @@ void Renderer::createDefaults()
     impostor.name = "Impostor";
     impostor.vertex = "impostor.vert";
     impostor.fragment = "impostor.frag";
+    impostor.probeCapture = false; // (a card turned to the camera: not from a probe's view)
     impostor.shadowVertex = "impostor_shadow.vert";
     impostor.shadowFragment = "impostor_shadow.frag";
     impostor.cull = CullMode::None;
@@ -424,6 +427,7 @@ void Renderer::createDefaultPasses()
     m_graph->addPass<InstanceCullPass>();
     m_graph->addPass<RayTracingPass>();
     m_graph->addPass<ShadowPass>();
+    m_probePass = &m_graph->addPass<ReflectionProbePass>();
     m_graph->addPass<OpaquePass>();
     m_graph->addPass<TransparentPass>();
     m_graph->addPass<HiZPass>();
@@ -496,6 +500,7 @@ const char* passKindName(PassKind k)
     case PassKind::ShadowDirectional: return "Shadow";
     case PassKind::ShadowPoint: return "Point shadow";
     case PassKind::Wireframe: return "Wireframe";
+    case PassKind::Capture: return "Probe capture";
     default: return "?";
     }
 }
@@ -666,6 +671,21 @@ VkPipeline Renderer::buildMeshPipeline(const ShaderDesc& desc, PassKind kind)
             .colorAttachment(kSceneAlbedoFormat, BlendMode::Opaque, desc.queue < RenderQueue::Transparent && desc.blend == BlendMode::Opaque)
             .depthAttachment(kDepthFormat)
             .depthTest(desc.depthTest, desc.depthWrite, VK_COMPARE_OP_GREATER_OR_EQUAL);
+    } else if (kind == PassKind::Capture) {
+        // A reflection probe's cube face: the forward programs, drawn from
+        // the probe's view (veViewProj) into its own small targets. The cube
+        // faces' matrices have no Y flip, so the winding is the other way
+        // round; standard depth, as the shadow maps.
+        vert = loadShader(desc.vertex);
+        frag = loadShader(desc.fragment);
+        b.shaders(vert, frag)
+            .vertexInput({&binding, 1}, attributes)
+            .cull(desc.cull, VK_FRONT_FACE_CLOCKWISE)
+            .colorAttachment(kSceneColorFormat, BlendMode::Opaque)
+            .colorAttachment(kSceneNormalFormat, BlendMode::Opaque)
+            .colorAttachment(kSceneAlbedoFormat, BlendMode::Opaque)
+            .depthAttachment(kShadowFormat)
+            .depthTest(true, true, VK_COMPARE_OP_LESS_OR_EQUAL);
     } else if (kind == PassKind::Wireframe) {
         // The shader's own vertex program (instancing, wind, impostor cards)
         // with a flat line colour, blended over SceneColor. Depth is tested,
@@ -914,6 +934,7 @@ void Renderer::drawItem(RenderContext& ctx, const DrawItem& item, PassKind kind,
     const bool shadow = isShadowPass(kind);
     Shader& shader = item.material->shader();
     if (shadow && (!shader.desc().castShadows || !item.castShadows)) return;
+    if (kind == PassKind::Capture && !capturable(shader.desc())) return;
 
     VkPipeline p = state.worker ? shader.readyPipeline(kind) : shader.pipeline(kind);
     if (!p) return; // (still compiling)
@@ -1252,6 +1273,7 @@ void Renderer::gatherScene(Scene& scene)
     in.rayTracedShadows = m_rayTracing && m_rayTracing->supported() && m_settings.rayTracing && m_settings.rayTracedShadows &&
                           rtPass && rtPass->enabled;
     const uint32_t pointLights = m_sceneGatherer.gather(scene, in, m_frame);
+    if (m_probePass) m_probePass->schedule(m_frame); // (may add a view to cull instances for)
     m_lightClusterer.build(m_frame.camera, *m_lights, pointLights, m_settings.clusteredLights);
     m_lightClusterer.buildDecals(m_frame.camera, *m_decalBuffer, m_frame.decalBoxes);
 }

@@ -103,6 +103,15 @@ void registerBuiltinTypes()
         t.field("roofRidge", &AmbientProbe::roofRidge).range(-1.0f, 1.0f).speed(0.01f).tooltip("where the ridge runs: -1 = the -Z face, 0 = the middle (gable), 1 = the +Z face");
         t.field("roofAcrossX", &AmbientProbe::roofAcrossX).tooltip("the roof slopes across local X instead of Z");
     });
+    r.add<ReflectionProbe>("ReflectionProbe", [](TypeBuilder<ReflectionProbe>& t) {
+        t.category("Rendering");
+        t.field("size", &ReflectionProbe::size).tooltip("full extents of the box (m, local axes): fit it to the room's walls, floor and ceiling");
+        t.field("offset", &ReflectionProbe::offset).tooltip("the box's centre in local space (m)");
+        t.field("captureOffset", &ReflectionProbe::captureOffset).tooltip("where the scene is captured from, relative to the box's centre (m): keep it in open air");
+        t.field("fade", &ReflectionProbe::fade).range(0.01f, 5.0f).speed(0.01f).tooltip("metres over which it blends to the sky reflection at the box's faces");
+        t.field("intensity", &ReflectionProbe::intensity).range(0.0f, 4.0f).speed(0.01f).tooltip("brightness of the reflection (1 = as captured)");
+        t.onChanged([](ReflectionProbe& p) { p.refresh(); });
+    });
     // Model marker nodes (MeshComponents.hpp): PROBE = an AmbientProbe filling the marker's box.
     registerModelMarker("PROBE", [](ModelMarker& m) {
         auto& p = m.object.addComponent<AmbientProbe>(); // follows the object's scale itself
@@ -116,6 +125,15 @@ void registerBuiltinTypes()
         if (const auto drop = m.extra("roofDrop", std::vector<float>{}); drop.size() == 2) p.roofDrop = glm::vec2(drop[0], drop[1]) / scaleY;
         p.roofRidge = m.extra("roofRidge", p.roofRidge);
         p.roofAcrossX = m.extra("roofAcrossX", p.roofAcrossX);
+    });
+    // REFLECTION = a ReflectionProbe filling the marker's box (extras: "fade", "intensity", "capture" = [x, y, z] from its centre).
+    registerModelMarker("REFLECTION", [](ModelMarker& m) {
+        auto& p = m.object.addComponent<ReflectionProbe>();
+        p.size = m.bounds.extents() * 2.0f;
+        p.offset = m.bounds.center();
+        p.fade = m.extra("fade", p.fade);
+        p.intensity = m.extra("intensity", p.intensity);
+        if (const auto at = m.extra("capture", std::vector<float>{}); at.size() == 3) p.captureOffset = glm::vec3(at[0], at[1], at[2]);
     });
     r.add<PointLight>("PointLight", [](TypeBuilder<PointLight>& t) {
         t.category("Rendering");

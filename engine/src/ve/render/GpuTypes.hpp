@@ -29,6 +29,7 @@ constexpr uint32_t kClusterIndexCapacity = 65536; ///< light indices (8 bits eac
 constexpr uint32_t kMaxCascades = 4;
 constexpr uint32_t kMaxShadowViews = 128; ///< directional cascades + 6 per shadowed point light + the sky visibility view
 constexpr uint32_t kSkyVisibilityView = kMaxShadowViews - 1; ///< LightBuffer::shadowViews index of the top-down sky visibility map
+constexpr uint32_t kProbeCaptureView = kMaxShadowViews - 2; ///< LightBuffer::shadowViews index of the reflection probe cube face captured this frame
 constexpr uint32_t kMaxMaterials = 4096;
 constexpr uint32_t kGlobalParamCount = 8;
 constexpr uint32_t kInvalidIndex = 0xFFFFFFFFu;
@@ -45,6 +46,17 @@ struct GpuAmbientProbe {
     glm::vec4 halfExtents;  ///< xyz = half the box's size along those axes (m), w = fade distance (m).
     glm::vec4 planes[2];    ///< The pitched top: two planes in the box's axes (xyz = outward normal, w = offset; a point is inside where dot(plane, (p, 1)) < 0).
     glm::vec4 color;        ///< rgb = multiplier on the outdoor ambient (tint x intensity), w unused.
+};
+
+constexpr uint32_t kMaxReflectionProbes = 16;      ///< ReflectionProbe boxes shaders see at once (the nearest to the camera).
+constexpr uint32_t kReflectionProbeBlurLevels = 4; ///< Blurred copies of a probe's cube, for roughness 0.25, 0.5, 0.75 and 1.
+
+/// A ReflectionProbe as shaders see it (FrameGlobals::reflectionProbes).
+struct GpuReflectionProbe {
+    glm::vec4 rows[3];     ///< World position (x, y, z, 1) to the box's own axes, in metres from its centre (rows of a 3x4 matrix).
+    glm::vec4 halfExtents; ///< xyz = half the box's size along those axes (m), w = fade distance (m).
+    glm::vec4 capture;     ///< xyz = where its cube was captured from (world), w = its cube in the probe cube arrays.
+    glm::vec4 params;      ///< x = brightness multiplier; yzw unused.
 };
 
 /// set 0, binding 0 (uniform buffer)
@@ -84,6 +96,12 @@ struct FrameGlobals {
     /// matrix is LightBuffer::shadowViews[kSkyVisibilityView].
     glm::vec4 skyVisibility;
     GpuAmbientProbe ambientProbes[kMaxAmbientProbes]; ///< Interior ambient boxes (ve::AmbientProbe), nearest the camera first.
+    /// Reflection probes: x = number of reflectionProbes in use, y = the cube
+    /// array of their lit cubes (bindless index; roughness 0).
+    glm::uvec4 reflectionProbeInfo;
+    glm::uvec4 reflectionProbeBlur; ///< The cube arrays of their blurred cubes (bindless indices; roughness 0.25, 0.5, 0.75, 1).
+    glm::vec4 probeCapture;         ///< xyz = the point the probe face of this frame is captured from (PassKind::Capture draws).
+    GpuReflectionProbe reflectionProbes[kMaxReflectionProbes]; ///< Reflection boxes (ve::ReflectionProbe) with a lit cube, nearest the camera first.
 };
 
 /// A directional light as shaders see it (LightBuffer).
@@ -170,6 +188,7 @@ static_assert(sizeof(DrawPush) <= kPushConstantBytes);
 
 constexpr uint32_t kDrawFlagPointShadow = 1u << 0;
 constexpr uint32_t kDrawFlagInstanced = 1u << 1; ///< model matrix comes from the instance buffer
+constexpr uint32_t kDrawFlagCapture = 1u << 2;   ///< a reflection probe's face: the view is LightBuffer::shadowViews[viewIndex]
 
 // Wireframe overlay (PassKind::Wireframe): DrawPush::lightIndex picks the line
 // colour in wireframe.frag.

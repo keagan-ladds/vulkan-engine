@@ -145,11 +145,11 @@ void main()
         }
     }
     vec3 color = veEvaluateLighting(s);
-    if (transmittance != vec3(0.0)) color += veTranslucentLighting(s, transmittance) * veDiffuseWeight;
+    if (transmittance != vec3(0.0) && !veIsCapture()) color += veTranslucentLighting(s, transmittance) * veDiffuseWeight;
     // (The sun's glint in clear glass, divided by a small alpha, would leave the 16-bit float range.)
     if (alpha != base.a) color = min(color, vec3(60000.0));
 
-    outColor = vec4(color, alpha);
+    outColor = veIsCapture() ? veCaptureColor(s.emissive, inWorldPos) : vec4(color, alpha);
     // (Baked occlusion: the screen-space fill light passes keep off.)
     outGBuffer = veGBuffer(s.normal, s.roughness, vertexOcclusion > 0.0);
     outAlbedo = veGBufferAlbedo(s.albedo, s.metallic);

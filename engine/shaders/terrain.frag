@@ -232,7 +232,7 @@ void main()
     s.ao = ao;
     s.microShadow = clamp(1.0 - micro, 0.0, 1.0);
     veApplyDecals(s, normalize(inNormal), gDx, gDy, VE_DECAL_LAYERS_ALL); // puddles, tracks, scorch marks
-    outColor = vec4(veEvaluateLighting(s), 1.0);
+    outColor = veIsCapture() ? veCaptureColor(vec3(0.0), inWorldPos) : vec4(veEvaluateLighting(s), 1.0);
     outGBuffer = veGBuffer(s.normal, s.roughness);
     outAlbedo = veGBufferAlbedo(s.albedo, s.metallic);
 }

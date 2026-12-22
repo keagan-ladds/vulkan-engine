@@ -585,6 +585,15 @@ SSGI / SSR trace rays. `RendererSettings::rayTracing` (all of it) and
 `rayTracedShadows` switch it at runtime (F1 > Ray tracing has both, plus
 stats); `Renderer::rayTracing().supported()` says whether the GPU can.
 
+- **Custom shaders in reflection probes:** a `ReflectionProbe` captures only
+  shaders that opt in (`desc.probeCapture = true`, opaque). The contract:
+  the vertex program uses `veViewProj()` for `gl_Position` (the camera's
+  matrix, or the probe face's), and the fragment program, when
+  `veIsCapture()`, writes `veCaptureColor(emissive, worldPosition)` to
+  location 0 and its G-buffer outputs as always (the probe is lit later from
+  those). `veEvaluateLighting` already returns only the emitted light in a
+  capture, so a shader that calls it needs just the two lines
+  ([24-reflection-probes.md](24-reflection-probes.md) section 10).
 - **Custom shaders:** say how rays see the material, in its `ShaderDesc`:
   ```cpp
   desc.rayTracing = ve::RayTracedSurface::Standard; // StandardMaterial params/texture layout (default)

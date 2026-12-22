@@ -1,9 +1,9 @@
 # Reflection probes
 
-**Status:** design; the decisions of section 9 are made, building has started
-with phase 1 (section 8). This says what the engine reflects today, what is
-missing for the game's interiors, forests and water, and what to build, in
-phases.
+**Status:** phase 1 is built (section 10 says what there is and how to use
+it); phases 2 to 6 of section 8 are design. This says what the engine
+reflects today, what was missing for the game's interiors, forests and water,
+and what to build, in phases.
 
 ## 1. What reflects today
 
@@ -148,14 +148,14 @@ far LODs: small next to a shadow cascade). It is a quality setting.
 
 `ReflectionProbeSettings` in `RendererSettings` (changeable at runtime):
 
-| Setting | Default | Meaning |
-|---|---|---|
-| `enabled` | true | off: sky and `AmbientProbe` as today |
-| `resolution` | 64 | cube face size of the lit probes (32 / 64 / 128) |
-| `maxActive` | 32 | probes lit and sampled at once (nearest first) |
-| `facesPerFrame` | 1 | relight budget |
-| `cameraProbe` | true | the live probe of section 5 |
-| `cameraProbeResolution` | 64 | its face size |
+| Setting | Default | Meaning | Built |
+|---|---|---|---|
+| `enabled` | true | off: sky and `AmbientProbe` as before | yes |
+| `maxActive` | 16 | probes kept captured, lit and sampled (nearest first; at most `kMaxReflectionProbes` = 16) | yes |
+| `relightFaces` | 1 | cube faces lit again per frame (0 = lit once, at capture) | yes |
+| `resolution` | 64 | cube face size of the lit probes (32 / 64 / 128) | fixed at 64 until phase 3 |
+| `cameraProbe` | true | the live probe of section 5 | phase 4 |
+| `cameraProbeResolution` | 64 | its face size | phase 4 |
 
 Editor: the box and capture point as a gizmo, a "show probes" debug view
 (a mirror ball at each capture point), a bake button, a warning for a probe
@@ -172,15 +172,19 @@ for the game world.
 
 ## 8. Phases
 
-1. **Shader side with a static capture** (the proof): `ReflectionProbe`
-   component, the capture view, a lit capture at load (approach A), cube array
-   and blur, `veReflectionEnvironment` with box projection and blending in
-   `veAmbient`. Testbed: a chrome ball in a red room reflects red, not sky;
-   moving the camera moves the reflected window correctly. *Largest step: the
-   capture view is new renderer work.*
-2. **Relight** (approach C): the baked base colour / normal / distance cubes,
-   the relight pass, sun shadow by ray, cascade or cube march; round-robin
-   budget. Testbed: the same room at noon and at dusk.
+1. **Built: capture, relight, box-projected reflection** (section 10).
+   `ReflectionProbe` component and `REFLECTION` marker, the capture view, the
+   base colour / normal / emitted light + distance cubes, the relight pass
+   (sun with a shadow marched through the probe's own distances, sky by how
+   much of it a texel sees, the room's bounce), the blurred copies, box
+   projection in `veAmbient`. Testbed `render.reflection_probe`: a chrome
+   ball in a red room reflects red, not sky; a floor mirror shows a panel
+   where a mirror would, from two places; the reflection darkens with the
+   sun. (The plan had a lit capture here and the relight as phase 2; since
+   the decision was to relight, the lit capture was skipped.)
+2. **The rest of the relight**: lamps (point and spot lights in range), the
+   sun's shadow by ray on GPUs with ray tracing and from the cascades where a
+   texel is inside them, metals in the cube (they are lit as if rough today).
 3. **Cook and streaming**: bake in `vecook`, load with sectors, editor bake
    and gizmos.
 4. **Camera probe** for the open world; water and glass shaders switch to
@@ -205,3 +209,53 @@ changes the outdoor picture.
 4. **Probes are placed both ways**: by hand (a `ReflectionProbe` on an
    object, or a marker node in a building's model) and automatically (a grid
    in dense areas: part of phase 3, with the cook).
+
+## 10. What is built (phase 1)
+
+**Use.** Add a `ReflectionProbe` to an object in the room (Add Component >
+Rendering), or put a node named `REFLECTION...` in the building's model: its
+box becomes the probe (extras `fade`, `intensity`, `capture` = `[x, y, z]`
+from the box's centre). Fit `size` to the room's inner faces: surfaces look
+the reflection up where the reflected ray leaves the box, so a box as large as
+the room puts the reflected window where the window is, and a box that is too
+large or too small slides it. Keep the capture point (`captureOffset`) in open
+air. `refresh()` captures again after the room changed; moving or resizing the
+probe does so by itself.
+
+**What happens** (`ve/render/ReflectionProbes.hpp`, `ReflectionProbePass`,
+Shadow stage after the shadow maps):
+
+| Step | When | What |
+|---|---|---|
+| Capture | once per probe, one cube face per frame (six frames) | the scene drawn from the capture point with its own shaders (`PassKind::Capture`), unlit: `ProbeAlbedo` (base colour, metallic), `ProbeNormal` (normal, roughness), `ProbeEmissive` (emitted light, distance in alpha). A face waits while a pipeline it needs is still compiling |
+| Light | all six faces after the capture, then `relightFaces` per frame going round the probes | `probe_relight.frag` into `ProbeLit`: sun x a shadow marched through the probe's distances + sky x the share of it the texel sees (five marches) + the cube's most blurred copy from the round before as bounce + emitted light. Texels that saw nothing are the sky environment |
+| Blur | after a probe's sixth face | `probe_blur.frag`: `ProbeBlur1..4` (16² faces) for roughness 0.25, 0.5, 0.75, 1, each from the one before |
+| Reflect | every lit pixel | `veReflectionProbes` in `ve_lighting.glsl`, called by `veAmbient`: box-projected lookup, blur by roughness, faded over `fade` metres at the box's faces, averaged where boxes overlap. It replaces the sky / `AmbientProbe` reflection; ray-traced and screen-space reflections still come first |
+
+All cubes are 64² cube arrays with 16 slots (about 12 MB), kept whether or
+not the scene has probes. The 16 probes nearest the camera have a slot; one
+that falls out of the nearest loses its cube and is captured again when it
+comes back (six frames). `FrameGlobals::reflectionProbes` holds the lit ones.
+
+**A shader is captured** if its `ShaderDesc::probeCapture` is set and it is
+opaque: the standard shaders and the terrain are. A custom shader opts in by
+taking its matrix from `veViewProj()` in the vertex program and writing
+`veCaptureColor(emissive, worldPosition)` to location 0 when `veIsCapture()`
+(`veEvaluateLighting` returns the emitted light alone there, decals are
+skipped). Not captured: foliage with its own vertex programs, grass, water,
+glass, particles, impostors, skinned and moving things (a probe is of the
+room, not of who is in it).
+
+**Limits of phase 1.**
+- The sun's shadow inside a cube comes from the cube's own 64² distances: its
+  edge is blocky in a mirror, and what the capture point cannot see casts no
+  shadow. Lamps do not light the cube yet (phase 2).
+- The cube's light includes the room's bounce; the room itself, without
+  ray-traced or screen-space GI, does not. A grey floor in a red room is
+  warmer in a reflection than on screen until phase 5 gives the room the same
+  light.
+- Metal seen in a reflection is lit as a rough surface of its colour.
+- 64² faces: a perfect mirror shows texels. Polished surfaces that matter up
+  close want screen-space or ray-traced reflections on top, as before.
+- Instances (static batches, foliage layers) are culled for a face with the
+  shadow rules: one that casts no shadow is not in the cube.

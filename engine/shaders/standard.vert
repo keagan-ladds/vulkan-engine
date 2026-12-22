@@ -40,5 +40,5 @@ void main()
     vec4 custom = veInstanceCustom();
     outColor = custom.w > 0.0 ? vec4(inColor.rgb * custom.rgb, inColor.a) : inColor;
     outLodFade = veInstanceLodFade(); // LOD crossfade (instanced draws)
-    gl_Position = frame.viewProj * world;
+    gl_Position = veViewProj() * world; // (the camera, or a reflection probe's face)
 }

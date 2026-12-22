@@ -32,9 +32,20 @@
 #define VE_INVALID 0xFFFFFFFFu
 #define VE_DRAW_FLAG_POINT_SHADOW 1u
 #define VE_DRAW_FLAG_INSTANCED 2u
+#define VE_DRAW_FLAG_CAPTURE 4u // a reflection probe's cube face is drawn (veIsCapture)
 #define VE_PI 3.14159265359
 #define VE_MAX_AMBIENT_PROBES 16
+#define VE_MAX_REFLECTION_PROBES 16
+#define VE_PROBE_BLUR_LEVELS 4 // blurred copies of a reflection probe's cube (roughness 0.25, 0.5, 0.75, 1)
 #define VE_SKY_ENV_LEVELS 6 // roughness bands in the sky environment map (kSkyEnvironmentLevels)
+
+// A reflection box (ve::ReflectionProbe; veReflectionProbes in ve_lighting.glsl).
+struct VeReflectionProbe {
+    vec4 rows[3];      // world (x, y, z, 1) -> the box's axes, metres from its centre
+    vec4 halfExtents;  // xyz = half size (m), w = fade distance (m)
+    vec4 capture;      // xyz = where its cube was captured from (world), w = its cube in the probe cube arrays
+    vec4 params;       // x = brightness
+};
 
 // An interior ambient box (ve::AmbientProbe; veAmbientProbe in ve_lighting.glsl).
 struct VeAmbientProbe {
@@ -69,6 +80,10 @@ layout(set = 0, binding = 0, std140) uniform VeFrameGlobals {
     uvec4 ambientProbeInfo; // x = ambient probes in use
     vec4 skyVisibility;    // top-down depth map (veSkyVisibility): x = strength (0 = none), y = half side (m), z = veDirShadowMap layer, w = search radius (m)
     VeAmbientProbe ambientProbes[VE_MAX_AMBIENT_PROBES]; // nearest the camera first
+    uvec4 reflectionProbeInfo; // x = reflection probes in use, y = cube array of their lit cubes (veTexturesCubeArray)
+    uvec4 reflectionProbeBlur; // cube arrays of their blurred cubes (roughness 0.25, 0.5, 0.75, 1)
+    vec4 probeCapture;         // xyz = the point a probe's face is captured from (veIsCapture draws)
+    VeReflectionProbe reflectionProbes[VE_MAX_REFLECTION_PROBES]; // with a lit cube, nearest the camera first
 } frame;
 
 struct VeDirectionalLight {
@@ -139,6 +154,7 @@ layout(set = 0, binding = 17) uniform sampler2DArray veDirShadowDepth;
 layout(set = 1, binding = 1) uniform sampler2D veTextures[];
 layout(set = 1, binding = 1) uniform sampler3D veTextures3D[];
 layout(set = 1, binding = 1) uniform samplerCube veTexturesCube[];
+layout(set = 1, binding = 1) uniform samplerCubeArray veTexturesCubeArray[];
 
 // 4x4 ordered (Bayer) dither threshold for pixel p, in (0, 1): every 4x4
 // block holds all 16 values (k + 0.5) / 16. Arithmetic, no lookup table:
@@ -161,6 +177,13 @@ layout(push_constant) uniform VeDrawPush {
 } draw;
 
 VeMaterial veMaterial() { return materials[draw.materialIndex]; }
+
+// A reflection probe's cube face is being drawn (PassKind::Capture), not the
+// camera's view: the vertex program takes its matrix from veViewProj(), and
+// the fragment program writes veCaptureColor() to location 0 instead of lit
+// colour (the probe is lit later, from the base colour and normal the other
+// two outputs give it).
+bool veIsCapture() { return (draw.flags & VE_DRAW_FLAG_CAPTURE) != 0u; }
 
 #ifdef VE_VERTEX_STAGE
 // ---- GPU instancing ------------------------------------------------------------
@@ -207,7 +230,25 @@ float veInstanceLodFade()
     float f = float(q) / 255.0;
     return (e >> 31) != 0u ? f : -f;
 }
+
+// The view-projection matrix of what is being drawn: the camera's, or a
+// reflection probe's cube face. Use it for gl_Position in a mesh vertex
+// shader whose ShaderDesc sets probeCapture.
+mat4 veViewProj()
+{
+    if (veIsCapture()) return lights.shadowViews[draw.viewIndex];
+    return frame.viewProj;
+}
 #endif // VE_VERTEX_STAGE
+
+#ifdef VE_FRAGMENT_STAGE
+// Location 0 of a probe capture (veIsCapture): rgb = the light the surface
+// emits by itself, a = its distance from the capture point (m).
+vec4 veCaptureColor(vec3 emissive, vec3 worldPosition)
+{
+    return vec4(emissive, distance(worldPosition, frame.probeCapture.xyz));
+}
+#endif
 
 #ifdef VE_FRAGMENT_STAGE
 // ---- Thin G-buffer --------------------------------------------------------------
@@ -254,6 +295,8 @@ void veLodDither(float fade)
     if (fade > 0.0 ? d >= fade : d < -fade) discard;
 }
 #endif
+#else
+bool veIsCapture() { return false; } // (full-screen and compute programs never draw a probe's face)
 #endif
 
 // ---- Helpers -----------------------------------------------------------------

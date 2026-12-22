@@ -1,0 +1,101 @@
+#version 460
+// One face of a reflection probe's lit cube (ReflectionProbePass;
+// docs/24-reflection-probes.md). The probe captured, once, what each texel
+// of its cube is: base colour, normal, emitted light and distance. Here those
+// texels are lit with this frame's light, so the cube follows the hour and
+// the weather without drawing the scene again:
+//  - the sun, shadowed by what the probe itself sees: the ray to the sun is
+//    followed through the cube's distances (a room's ceiling shadows its
+//    floor, the window lets a patch through);
+//  - the sky, by how much of it a texel's side of the room sees (the same
+//    walk towards a few directions around the normal);
+//  - the room's own bounced light: the cube's most blurred copy from the
+//    round before, for what the sky doesn't reach;
+//  - what the surface emits.
+// A texel that saw nothing is the sky itself.
+#define VE_CUSTOM_PUSH_CONSTANTS
+#include "ve.glsl"
+#include "ve_lighting.glsl"
+#include "ve_probes.glsl"
+
+layout(push_constant) uniform Push {
+    uint albedo;   // cube arrays (bindless): base colour + metallic,
+    uint normal;   // normal + roughness,
+    uint emissive; // emitted light + distance from the capture point,
+    uint bounce;   // the most blurred copy of the lit cube
+    uint slot;     // the probe's cube in them
+    uint face;
+    uint flags;    // 1 = `bounce` holds this cube's light so far
+    uint pad;
+    vec4 capture;  // xyz = the capture point
+} pc;
+
+layout(location = 0) in vec2 inUV;
+layout(location = 0) out vec4 outColor;
+
+float seenDistance(vec3 fromCapture)
+{
+    return textureLod(veTexturesCubeArray[nonuniformEXT(pc.emissive)], vec4(fromCapture, float(pc.slot)), 0.0).a;
+}
+
+// Whether the ray from `P` along `d` gets away (1) or runs behind something
+// the probe sees (0). A point is behind something when it is farther from the
+// capture point than what the cube saw that way, but not so much farther
+// that it could be past the far side of a wall: what is behind walls is unknown.
+float open(vec3 P, vec3 d)
+{
+    float t = 0.1;
+    for (int i = 0; i < 22; ++i) {
+        vec3 v = P + d * t - pc.capture.xyz;
+        float dist = length(v), seen = seenDistance(v);
+        float step = max(0.1, t * 0.3);
+        if (dist > seen + 0.05 + 0.03 * dist && dist < seen + max(0.8, step * 1.5)) return 0.0;
+        t += step;
+    }
+    return 1.0;
+}
+
+// The sky towards `dir` as a probe sees it through an opening (the ground's
+// ambient colour below the horizon).
+vec3 skyTowards(vec3 dir)
+{
+    vec3 above = veSkyEnvironment(normalize(vec3(dir.x, max(dir.y, 0.0), dir.z) + vec3(0.0, 1e-4, 0.0)), 0.0);
+    return mix(frame.ambientGround.rgb, above, smoothstep(-0.15, 0.0, dir.y));
+}
+
+void main()
+{
+    vec3 dir = veCubeFaceDirection(pc.face, inUV);
+    vec4 lookup = vec4(dir, float(pc.slot));
+    vec4 g = textureLod(veTexturesCubeArray[nonuniformEXT(pc.normal)], lookup, 0.0);
+    if (dot(g.xyz, g.xyz) < 0.25) {
+        outColor = vec4(min(skyTowards(dir), vec3(64.0)), 1.0);
+        return;
+    }
+    vec3 N = normalize(g.xyz);
+    vec3 albedo = textureLod(veTexturesCubeArray[nonuniformEXT(pc.albedo)], lookup, 0.0).rgb;
+    vec4 e = textureLod(veTexturesCubeArray[nonuniformEXT(pc.emissive)], lookup, 0.0);
+    vec3 P = pc.capture.xyz + dir * e.a + N * 0.03;
+
+    vec3 light = vec3(0.0);
+    uint suns = min(frame.lightCounts.x, 2u);
+    for (uint i = 0u; i < suns; ++i) {
+        vec3 L = -normalize(lights.directional[i].direction.xyz);
+        float facing = max(dot(N, L), 0.0);
+        if (facing > 0.0) light += lights.directional[i].color.rgb * (facing * open(P, L));
+    }
+
+    // How much sky this side of the room sees: straight out and four ways around.
+    vec3 T = normalize(cross(N, abs(N.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+    vec3 B = cross(N, T);
+    float sky = 0.34 * open(P, N);
+    for (int i = 0; i < 4; ++i) {
+        float a = 0.7854 + 1.5708 * float(i);
+        sky += 0.165 * open(P, normalize(N * 0.6 + (T * cos(a) + B * sin(a)) * 0.8));
+    }
+    vec3 around = mix(frame.ambientGround.rgb, veSkyEnvironment(N, 1.0), N.y * 0.5 + 0.5) * sky;
+    if ((pc.flags & 1u) != 0u)
+        around += textureLod(veTexturesCubeArray[nonuniformEXT(pc.bounce)], vec4(N, float(pc.slot)), 0.0).rgb * (1.0 - sky);
+
+    outColor = vec4(min(e.rgb + albedo * (light + around), vec3(64.0)), 1.0);
+}

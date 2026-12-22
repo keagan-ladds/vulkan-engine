@@ -53,6 +53,18 @@ struct WaterSimSettings {
     bool operator==(const WaterSimSettings&) const = default; ///< Field-wise equality.
 };
 
+/// Reflection probes (ve::ReflectionProbe, ReflectionProbes.hpp): cube maps
+/// of the scene around the nearest probes, lit again as the day goes on.
+/// Changeable at runtime.
+struct ReflectionProbeSettings {
+    bool enabled = true;  ///< Off: nothing is captured or reflected from probes (surfaces reflect the sky and AmbientProbes only).
+    int maxActive = 16;   ///< Probes kept captured and lit: the nearest to the camera (1..kMaxReflectionProbes).
+    /// Cube faces lit again each frame, going round the kept probes (0..6):
+    /// how fast their cubes follow the sun and the weather. 0 = each cube is
+    /// lit once, when it is captured.
+    int relightFaces = 1;
+};
+
 /// Tessellation of the rivers' and lakes' surface near the camera
 /// (ve::WaterSurface; docs/11-rivers.md section 14): triangles are split by
 /// distance until their edges are about `edgePixels` long on screen, and the
@@ -234,6 +246,7 @@ struct RendererSettings {
     // --- Water ---
     WaterSimSettings waterSim; ///< The ripple and foam simulation (see WaterSimSettings).
     WaterTessellationSettings waterTessellation; ///< Tessellation of rivers and lakes near the camera (see WaterTessellationSettings).
+    ReflectionProbeSettings reflectionProbes;    ///< Reflection probes (see ReflectionProbeSettings).
 };
 
 } // namespace ve

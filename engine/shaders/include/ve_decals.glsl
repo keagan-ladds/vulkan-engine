@@ -84,7 +84,7 @@ uint veDecalAt(VeDecalList list, uint k)
 //                 (VE_DECAL_LAYERS_ALL: every decal)
 void veApplyDecals(inout VeSurface s, vec3 Ng, vec3 dPdx, vec3 dPdy, uint receiveLayers)
 {
-    if (decals.info.x == 0u || receiveLayers == 0u) return;
+    if (decals.info.x == 0u || receiveLayers == 0u || veIsCapture()) return; // (decals are sorted for the camera's view only)
     float viewDepth = dot(s.position - frame.cameraPosition.xyz, frame.cameraForward.xyz);
     VeDecalList list = veDecalList(s.position, viewDepth);
     vec4 P = vec4(s.position, 1.0);

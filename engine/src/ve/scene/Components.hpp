@@ -166,6 +166,43 @@ public:
     bool roofAcrossX = false;  ///< The roof slopes across local X instead (ridge along Z; read "X" for "Z" above).
 };
 
+/// A box whose inside reflects its own surroundings: glass, metal, wet
+/// floors and polished wood in a room mirror the window, the lamp and the far
+/// wall, where without it they reflect the sky or an AmbientProbe's one
+/// colour (docs/24-reflection-probes.md).
+///
+/// The engine captures a small cube map of the scene from the capture point
+/// (once: what is captured is the surfaces, not their light) and keeps
+/// lighting it with the current sun and sky, so the reflection follows the
+/// time of day. Surfaces inside the box look their reflection up where the
+/// reflected ray leaves the box, so fit the box to the room's walls, floor and
+/// ceiling: the reflected window then sits where the window is. Only the
+/// kMaxReflectionProbes boxes nearest the camera are kept
+/// (RendererSettings::reflectionProbes); where boxes overlap they are
+/// averaged. Things that move are not in the cube, and only shaders that
+/// opted in are captured (the standard ones and the terrain;
+/// ShaderDesc::probeCapture). Ray-traced and screen-space reflections, where
+/// they have an answer, come first.
+class ReflectionProbe : public Component {
+public:
+    glm::vec3 size{4.0f, 3.0f, 4.0f}; ///< Full extents of the box (m, in the object's axes): the room it stands for.
+    glm::vec3 offset{0.0f};           ///< The box's centre (m, local).
+    /// Where the scene is captured from, relative to the box's centre (m,
+    /// local). Keep it in open air: a point inside furniture captures the
+    /// inside of the furniture.
+    glm::vec3 captureOffset{0.0f};
+    float fade = 0.3f;      ///< Metres over which it blends to the sky reflection at the box's faces (and to the next box).
+    float intensity = 1.0f; ///< Brightness of the reflection (1 = as captured; 0 = off).
+
+    /// Captures the surroundings again (after the room around it changed).
+    void refresh() { ++m_revision; }
+    /// Counts refresh() calls (the renderer captures again when it changes).
+    uint32_t revision() const { return m_revision; }
+
+private:
+    uint32_t m_revision = 0;
+};
+
 /// A light that shines in a cone: torches, headlights, stage and street lamps.
 /// It shines along transform().forward() (-Z), from the object's position, up
 /// to `range` metres, fully bright within innerAngle of the axis and fading

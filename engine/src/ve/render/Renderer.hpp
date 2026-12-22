@@ -36,6 +36,7 @@
 #include "ve/render/Instancing.hpp"
 #include "ve/render/LightClusterer.hpp"
 #include "ve/render/RayTracing.hpp"
+#include "ve/render/ReflectionProbes.hpp"
 #include "ve/render/SceneGatherer.hpp"
 #include "ve/render/ShadowSetup.hpp"
 #include "ve/render/StaticBatcher.hpp"
@@ -575,6 +576,7 @@ private:
     std::unique_ptr<DecalBuffer> m_decalBuffer; ///< ~210 KB, likewise
     DecalSystem m_decals;
     /// The per-frame parts (see the header comment).
+    ReflectionProbePass* m_probePass = nullptr; ///< the graph's reflection probe pass (schedule() while gathering)
     SceneGatherer m_sceneGatherer;
     StaticBatcher m_staticBatcher;
     ShadowSetup m_shadowSetup;

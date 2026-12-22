@@ -69,6 +69,28 @@ struct ShadowView {
     float texelSize = 0.0f;          ///< directional: world size of one shadow texel in this cascade
 };
 
+/// A ReflectionProbe as the scene gatherer hands it to ReflectionProbePass:
+/// its box and capture point in world space.
+struct ReflectionProbeBox {
+    const void* id = nullptr;   ///< The component's address: which probe this is, frame to frame.
+    glm::vec3 center{0.0f};     ///< Box centre (world).
+    glm::vec3 halfExtents{1.0f}; ///< Half size along the box's axes (m).
+    glm::vec3 axes[3]{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}; ///< The box's axes (world, unit length).
+    glm::vec3 capture{0.0f};    ///< Where the scene is captured from (world).
+    float fade = 0.3f;          ///< Metres over which it blends out at the box's faces.
+    float intensity = 1.0f;     ///< Brightness of the reflection.
+    uint32_t revision = 0;      ///< ReflectionProbe::revision(): a change captures again.
+};
+
+/// The reflection probe cube face drawn this frame (ReflectionProbePass::schedule decides; `active` false: none).
+struct ProbeCaptureView {
+    bool active = false;       ///< A face is captured this frame.
+    glm::mat4 viewProj{1.0f};  ///< The face's projection * view (also LightBuffer::shadowViews[kProbeCaptureView]).
+    Frustum frustum;           ///< Its frustum (culling what is drawn).
+    glm::vec3 position{0.0f};  ///< The capture point (world).
+    uint32_t cullView = 0xFFFFFFFFu; ///< GPU instance cull view, set by InstanceSystem.
+};
+
 /// Counters of the last frame (F1 overlay, benchmarks).
 struct RenderStats {
     uint32_t drawCalls = 0;  ///< Draw calls in the camera passes.
@@ -81,6 +103,7 @@ struct RenderStats {
     uint32_t pointLights = 0;  ///< Point lights in use.
     uint32_t rayTracedPointLights = 0; ///< Point lights with ray-traced shadows (instead of cube maps).
     uint32_t ambientProbes = 0; ///< AmbientProbe boxes sent to the shaders this frame (at most kMaxAmbientProbes).
+    uint32_t reflectionProbes = 0; ///< ReflectionProbe boxes with a lit cube sent to the shaders this frame (at most kMaxReflectionProbes).
     uint32_t shadowViews = 0;  ///< Shadow views rendered (cascades + cube faces).
     uint32_t decals = 0;              ///< decals in view (DecalBuffer)
 };
@@ -100,6 +123,8 @@ struct FrameData {
     std::vector<uint32_t> transparent;  ///< Indices into items, back to front.
     std::vector<uint32_t> moving;      ///< opaque items whose world matrix changed since last frame (motion vectors)
     std::vector<ShadowView> shadowViews;  ///< Shadow views to render this frame.
+    std::vector<ReflectionProbeBox> reflectionProbeBoxes; ///< Every active ReflectionProbe in the scene (ReflectionProbePass keeps the nearest).
+    ProbeCaptureView probeCapture;        ///< The reflection probe face to capture this frame, if any.
     RenderStats stats;  ///< Counters for this frame.
     float deltaTime = 0.0f;  ///< Frame time in seconds.
     float time = 0.0f;  ///< Time since start in seconds (scaled).

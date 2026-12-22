@@ -24,6 +24,26 @@ namespace ve {
 
 uint32_t SceneGatherer::gather(Scene& scene, const Inputs& in, FrameData& frame)
 {
+    // Reflection probes: their boxes, for ReflectionProbePass::schedule.
+    frame.reflectionProbeBoxes.clear();
+    scene.forEach<ReflectionProbe>([&](ReflectionProbe& p) {
+        if (!p.isActive() || p.intensity <= 0.0f) return;
+        const glm::mat4& m = p.transform().worldMatrix();
+        ReflectionProbeBox box;
+        box.id = &p;
+        for (int a = 0; a < 3; ++a) {
+            const float scale = glm::length(glm::vec3(m[a]));
+            if (scale <= 0.0f) return;
+            box.axes[a] = glm::vec3(m[a]) / scale;
+            box.halfExtents[a] = std::abs(p.size[a]) * 0.5f * scale;
+        }
+        box.center = glm::vec3(m * glm::vec4(p.offset, 1.0f));
+        box.capture = glm::vec3(m * glm::vec4(p.offset + p.captureOffset, 1.0f));
+        box.fade = p.fade;
+        box.intensity = p.intensity;
+        box.revision = p.revision();
+        frame.reflectionProbeBoxes.push_back(box);
+    });
     m_sceneTop = -FLT_MAX; // highest drawn geometry (shadow caster reach, ShadowSetup::buildCascades)
     frame.items.clear();
     frame.opaque.clear();

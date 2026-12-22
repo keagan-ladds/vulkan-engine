@@ -384,6 +384,14 @@ void InstanceSystem::prepare(uint32_t slotIndex, FrameData& frame)
         views[v].position = glm::vec4(frame.camera.position, sv.texelSize * m_renderer->settings().shadowMinCasterTexels);
         sv.cullView = v++;
     }
+    // The reflection probe face captured this frame (culled like a shadow view).
+    frame.probeCapture.cullView = kInvalidIndex;
+    if (frame.probeCapture.active && v < kMaxViews) {
+        for (int p = 0; p < 6; ++p) views[v].planes[p] = frame.probeCapture.frustum.planes[p];
+        m_viewFrustums[v] = frame.probeCapture.frustum;
+        views[v].position = glm::vec4(frame.camera.position, 0.0f);
+        frame.probeCapture.cullView = v++;
+    }
     m_activeViews = v;
     s.viewCount = v;
     ensureVisibleCapacity(v * m_visiblePerView);
@@ -562,6 +570,17 @@ void InstanceSystem::requestPipelines(PassKind kind)
     for (uint32_t b : isShadowPass(kind) ? m_shadowBatches : m_forwardBatches) m_batches[b].material->shader().pipeline(kind);
 }
 
+bool InstanceSystem::pipelinesReady(PassKind kind)
+{
+    bool ready = true;
+    for (uint32_t b : isShadowPass(kind) ? m_shadowBatches : m_forwardBatches) {
+        Shader& shader = m_batches[b].material->shader();
+        if (kind == PassKind::Capture && !capturable(shader.desc())) continue;
+        if (!shader.pipeline(kind)) ready = false;
+    }
+    return ready;
+}
+
 void InstanceSystem::forwardBatches(const CameraData& camera, std::vector<ForwardBatch>& out) const
 {
     for (uint32_t b : m_forwardBatches) {
@@ -584,6 +603,7 @@ void InstanceSystem::drawBatch(RenderContext& ctx, uint32_t cullView, PassKind k
     if (bt.group->drawnCount() == 0) return;
     // The whole group out of this view: no draw at all (the GPU would cull every instance).
     if (bt.group->m_hasBounds && !m_viewFrustums[cullView].intersects(bt.group->m_bounds)) return;
+    if (kind == PassKind::Capture && !capturable(bt.material->shader().desc())) return;
     VkPipeline p = state.worker ? bt.material->shader().readyPipeline(kind) : bt.material->shader().pipeline(kind);
     if (!p) return; // (still compiling)
     if (p != state.pipeline) {
@@ -598,7 +618,7 @@ void InstanceSystem::drawBatch(RenderContext& ctx, uint32_t cullView, PassKind k
     push.model = glm::mat4(1.0f);
     push.materialIndex = bt.material->gpuIndex();
     push.viewIndex = shadowViewIndex;
-    push.flags = kDrawFlagInstanced;
+    push.flags = kDrawFlagInstanced | (kind == PassKind::Capture ? kDrawFlagCapture : 0u);
     if (kind == PassKind::Wireframe) // line colour: the LOD, or impostor
         push.lightIndex = &bt.material->shader() == m_renderer->builtinShader(BuiltinShader::Impostor).get()
                               ? kWireframeImpostor

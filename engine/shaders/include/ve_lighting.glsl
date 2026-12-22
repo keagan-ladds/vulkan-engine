@@ -573,6 +573,58 @@ float veSkyVisibility(vec3 P, vec3 N)
     return veSkyVisibility(P, N, N, mirrored);
 }
 
+// A reflection probe's cube `slot` towards `dir`, blurred for `roughness`
+// (the lit cube and its four blurred copies, mixed).
+vec3 veProbeCube(uint slot, vec3 dir, float roughness)
+{
+    float level = clamp(roughness, 0.0, 1.0) * float(VE_PROBE_BLUR_LEVELS);
+    int l0 = min(int(level), VE_PROBE_BLUR_LEVELS - 1), l1 = l0 + 1;
+    vec4 lookup = vec4(dir, float(slot));
+    uint t0 = l0 == 0 ? frame.reflectionProbeInfo.y : frame.reflectionProbeBlur[l0 - 1];
+    uint t1 = frame.reflectionProbeBlur[l1 - 1];
+    vec3 a = textureLod(veTexturesCubeArray[nonuniformEXT(t0)], lookup, 0.0).rgb;
+    vec3 b = textureLod(veTexturesCubeArray[nonuniformEXT(t1)], lookup, 0.0).rgb;
+    // (below the first copy the blur grows with the square of the roughness: a polished surface stays a mirror)
+    float f = level - float(l0);
+    return mix(a, b, l0 == 0 ? f * f : f);
+}
+
+// What the reflection probes (ve::ReflectionProbe) show along the reflected
+// ray `R` from the point `P` with normal `N`: `light`, and how much it
+// replaces the sky reflection there (0 = in no probe's box, 1 = well inside
+// one). Box-projected: the ray is followed to where it leaves the probe's
+// box and the cube is looked up towards that point from where it was
+// captured, so the reflection of a wall sits on the wall. A point is inside
+// by where it is and which way it faces (as veAmbientProbe): fit the box to
+// the room's inner faces.
+float veReflectionProbes(vec3 P, vec3 N, vec3 R, float roughness, out vec3 light)
+{
+    light = vec3(0.0);
+    float total = 0.0, held = 0.0;
+    uint count = min(frame.reflectionProbeInfo.x, uint(VE_MAX_REFLECTION_PROBES));
+    for (uint i = 0u; i < count; ++i) {
+        VeReflectionProbe p = frame.reflectionProbes[i];
+        float fade = p.halfExtents.w;
+        vec4 q = vec4(P + N * (fade * 0.5), 1.0);
+        vec3 d = abs(vec3(dot(p.rows[0], q), dot(p.rows[1], q), dot(p.rows[2], q))) - p.halfExtents.xyz;
+        float k = 1.0 - smoothstep(-0.5 * fade, 0.5 * fade, max(d.x, max(d.y, d.z)));
+        if (k <= 0.0) continue;
+        // Where the ray leaves the box (in the box's axes).
+        vec4 at = vec4(P, 1.0);
+        vec3 lp = vec3(dot(p.rows[0], at), dot(p.rows[1], at), dot(p.rows[2], at));
+        vec3 lr = vec3(dot(p.rows[0].xyz, R), dot(p.rows[1].xyz, R), dot(p.rows[2].xyz, R));
+        lr = mix(lr, vec3(1e-5), lessThan(abs(lr), vec3(1e-5)));
+        vec3 walls = (p.halfExtents.xyz * sign(lr) - lp) / lr;
+        float t = max(min(walls.x, min(walls.y, walls.z)), 0.0);
+        vec3 dir = P + R * t - p.capture.xyz;
+        light += veProbeCube(uint(p.capture.w + 0.5), dir, roughness) * (p.params.x * k);
+        total += k;
+        held = max(held, k);
+    }
+    if (total > 0.0) light /= total;
+    return held;
+}
+
 vec3 veAmbient(VeSurface s, vec3 V)
 {
     vec3 N = s.normal;
@@ -606,6 +658,12 @@ vec3 veAmbient(VeSurface s, vec3 V)
     float blur = clamp(2.0 * s.roughness * s.roughness, 0.02, 1.0);
     vec3 envSpec = mix(ground, veSkyEnvironment(R, s.roughness) * skyMirrored, smoothstep(-blur, blur, R.y));
     envSpec = mix(envSpec, probe, inside);
+    // A reflection probe's cube of the room, where one's box holds the point.
+    if (frame.reflectionProbeInfo.x > 0u) {
+        vec3 captured;
+        float held = veReflectionProbes(s.position, N, R, s.roughness, captured);
+        envSpec = mix(envSpec, captured, held);
+    }
     vec3 diffuse = hemi * s.albedo * (1.0 - s.metallic);
     vec3 specular = envSpec * (F0 * AB.x + AB.y);
     return (diffuse * veDiffuseWeight + specular * veSpecularWeight) * s.ao;
@@ -692,6 +750,13 @@ vec3 veRetroReflection(VeSurface s, vec3 V, vec3 l, float ndl, vec3 radiance)
 
 vec3 veEvaluateLighting(VeSurface s, out float sun0Shadow, out vec3 ambient)
 {
+    // A reflection probe's face: not lit here (the probe lights its texels
+    // itself, later and again as the day goes on).
+    if (veIsCapture()) {
+        sun0Shadow = -1.0;
+        ambient = vec3(0.0);
+        return s.emissive;
+    }
     vec3 V = normalize(frame.cameraPosition.xyz - s.position);
     float viewDepth = dot(s.position - frame.cameraPosition.xyz, frame.cameraForward.xyz);
     vec3 color = vec3(0.0);

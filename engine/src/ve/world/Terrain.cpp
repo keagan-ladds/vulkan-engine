@@ -1899,6 +1899,7 @@ void Terrain::updateMaterials()
         desc.vertex = "terrain.vert";
         desc.fragment = "terrain.frag";
         desc.shadowVertex = "terrain_shadow.vert"; // same geomorph as the colour pass
+        desc.probeCapture = true; // (reflection probes see the ground)
         // Ray hits (reflections, GI bounce off screen) see a constant ground
         // colour: the splat layers live in terrain.frag only.
         desc.rayTracing = RayTracedSurface::Constant;

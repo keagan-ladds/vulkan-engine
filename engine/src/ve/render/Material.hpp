@@ -60,6 +60,11 @@ enum class PassKind : uint32_t {
     /// The wireframe overlay (RendererSettings::wireframe): the shader's own
     /// vertex program with wireframe.frag, drawn as lines over the lit scene.
     Wireframe,
+    /// A reflection probe's cube face (ReflectionProbes.hpp): the shader's own
+    /// programs drawn from the probe's view, writing what the probe is lit
+    /// from later (emitted light + distance, normal + roughness, base colour).
+    /// Only for shaders with ShaderDesc::probeCapture.
+    Capture,
     Count,
 };
 
@@ -109,6 +114,12 @@ struct ShaderDesc {
     bool depthTest = true;  ///< Test against the scene depth.
     bool depthWrite = true;  ///< Write the scene depth (off for most transparent shaders).
     bool castShadows = true;  ///< Draw into shadow maps.
+    /// Reflection probes capture what this shader draws (PassKind::Capture).
+    /// Set it only for an opaque shader whose programs follow the contract:
+    /// the vertex program uses veViewProj() for gl_Position, and the fragment
+    /// program writes the three forward outputs, with location 0 from
+    /// veCaptureColor() when veIsCapture() (see engine/shaders/standard.frag).
+    bool probeCapture = false;
     bool wireframe = false;  ///< Draw as lines (debug; needs fillModeNonSolid).
     RenderQueue queue = RenderQueue::Opaque;  ///< When it's drawn (see RenderQueue).
     /// How rays see this geometry (transparent shaders are always left out).
@@ -116,6 +127,12 @@ struct ShaderDesc {
     /// RayTracedSurface::Constant: the surface's linear albedo at ray hits.
     glm::vec3 rayTracingAlbedo{0.5f};
 };
+
+/// Whether reflection probes capture what a shader draws: it opted in (ShaderDesc::probeCapture) and is opaque.
+inline bool capturable(const ShaderDesc& desc)
+{
+    return desc.probeCapture && desc.blend == BlendMode::Opaque && desc.queue < RenderQueue::Transparent;
+}
 
 /// A shader: programs + pipeline state (ShaderDesc), shared by many materials.
 /// Create with Renderer::createShader; its pipelines are built per pass kind.

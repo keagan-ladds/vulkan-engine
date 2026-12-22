@@ -173,7 +173,7 @@ class InstanceSystem {
 public:
     /// Cull views: the camera + every possible directional shadow cascade, so
     /// shadowed lights added at runtime (applySettings) still get instances.
-    static constexpr uint32_t kMaxViews = 2 + kMaxDirectionalLights * kMaxCascades; // camera, cascades, sky visibility
+    static constexpr uint32_t kMaxViews = 3 + kMaxDirectionalLights * kMaxCascades; // camera, cascades, sky visibility, probe capture
 
     /// Allocates the instance buffers (sizes fixed for the run).
     void init(Renderer& renderer, uint32_t maxInstances, uint32_t maxVisiblePerView);
@@ -226,6 +226,8 @@ public:
     /// Requests the pipelines its batches need for `kind` (main thread, before
     /// recording batches on workers: they only look pipelines up).
     void requestPipelines(PassKind kind);
+    /// Whether every batch `draw` would draw for `kind` has its pipeline (requests the missing ones).
+    bool pipelinesReady(PassKind kind);
     /// Ray-traced directional shadows this frame: the cascades then skip
     /// batches of groups that rays see (RayTracingSystem traces them instead).
     void setRayTracedShadows(bool on) { m_rayTracedShadows = on; }

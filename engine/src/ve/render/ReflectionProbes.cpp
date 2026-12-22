@@ -1,0 +1,327 @@
+#include "ve/render/ReflectionProbes.hpp"
+
+#include "ve/render/FrameData.hpp"
+#include "ve/render/Renderer.hpp"
+
+#include <imgui.h>
+
+#include <glm/gtc/matrix_transform.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <vector>
+
+namespace ve {
+
+namespace {
+
+constexpr float kSkyDistance = 10000.0f; ///< the distance of a texel that saw no surface
+constexpr float kNear = 0.05f, kFar = 2000.0f;
+
+/// The cube faces' view directions and ups (as the point-light shadow cubes: +X, -X, +Y, -Y, +Z, -Z).
+const glm::vec3 kDirs[6] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+const glm::vec3 kUps[6] = {{0, -1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}, {0, -1, 0}, {0, -1, 0}};
+
+struct RelightPush {
+    uint32_t albedo, normal, emissive, bounce; ///< cube arrays (bindless)
+    uint32_t slot, face, flags, pad;           ///< flags: 1 = `bounce` holds this cube's light so far
+    glm::vec4 capture;                         ///< xyz = capture point
+};
+
+struct BlurPush {
+    uint32_t source, slot, face, taps;
+    float radius; ///< tangent of the blur cone's half angle
+    float pad[3];
+};
+
+uint64_t hashBytes(uint64_t h, const void* data, size_t size)
+{
+    const auto* p = static_cast<const uint8_t*>(data);
+    for (size_t i = 0; i < size; ++i) h = (h ^ p[i]) * 1099511628211ull;
+    return h;
+}
+
+struct Candidate {
+    const ReflectionProbeBox* box;
+    float distance;
+    uint64_t key;
+    int slot = -1;
+};
+
+} // namespace
+
+ReflectionProbePass::ReflectionProbePass() : RenderPass("Reflection probes", RenderStage::Shadow, 20) {}
+
+ReflectionProbePass::~ReflectionProbePass()
+{
+    renderer().destroyPipeline(m_relightPipeline);
+    renderer().destroyPipeline(m_blurPipeline);
+}
+
+void ReflectionProbePass::setup(RenderGraph& g)
+{
+    GraphTextureDesc cube;
+    cube.width = cube.height = kFaceSize;
+    cube.layers = 6 * kMaxReflectionProbes;
+    cube.viewType = VK_IMAGE_VIEW_TYPE_CUBE_ARRAY;
+    cube.perLayerViews = true;
+    cube.sampler = SamplerType::LinearClamp;
+    cube.format = Renderer::kSceneAlbedoFormat;
+    m_albedo = g.createTexture("ProbeAlbedo", cube);
+    cube.format = Renderer::kSceneNormalFormat;
+    m_normal = g.createTexture("ProbeNormal", cube);
+    cube.format = Renderer::kSceneColorFormat;
+    m_emissive = g.createTexture("ProbeEmissive", cube); // (a = distance from the capture point)
+    m_lit = g.createTexture("ProbeLit", cube);
+    cube.width = cube.height = kBlurSize;
+    for (uint32_t l = 0; l < kReflectionProbeBlurLevels; ++l) m_blur[l] = g.createTexture("ProbeBlur" + std::to_string(l + 1), cube);
+    GraphTextureDesc depth;
+    depth.format = Renderer::kShadowFormat;
+    depth.width = depth.height = kFaceSize;
+    m_depth = g.createTexture("ProbeCaptureDepth", depth);
+
+    m_relightPipeline = renderer().createFullscreenPipeline({.fragment = "probe_relight.frag", .colorFormats = {Renderer::kSceneColorFormat}});
+    m_blurPipeline = renderer().createFullscreenPipeline({.fragment = "probe_blur.frag", .colorFormats = {Renderer::kSceneColorFormat}});
+}
+
+void ReflectionProbePass::invalidate()
+{
+    for (Slot& s : m_slots) s = Slot{};
+}
+
+bool ReflectionProbePass::ready(const void* probe) const
+{
+    for (const Slot& s : m_slots)
+        if (s.probe == probe) return s.lit;
+    return false;
+}
+
+void ReflectionProbePass::schedule(FrameData& frame)
+{
+    frame.probeCapture = ProbeCaptureView{};
+    frame.globals.reflectionProbeInfo = glm::uvec4(0);
+    frame.globals.reflectionProbeBlur = glm::uvec4(0);
+    frame.globals.probeCapture = glm::vec4(0.0f);
+    frame.stats.reflectionProbes = 0;
+    m_job = Job{};
+    const ReflectionProbeSettings& settings = renderer().settings().reflectionProbes;
+    if (!enabled || !settings.enabled || m_lit == kNoTexture) return;
+
+    // --- The probes nearest the camera -----------------------------------------
+    std::vector<Candidate> near;
+    for (const ReflectionProbeBox& box : frame.reflectionProbeBoxes) {
+        Candidate c{};
+        c.box = &box;
+        c.distance = std::max(0.0f, glm::length(box.center - frame.camera.position) - glm::length(box.halfExtents));
+        uint64_t key = 1469598103934665603ull;
+        key = hashBytes(key, &box.center, sizeof(box.center));
+        key = hashBytes(key, &box.halfExtents, sizeof(box.halfExtents));
+        key = hashBytes(key, &box.capture, sizeof(box.capture));
+        key = hashBytes(key, box.axes, sizeof(box.axes));
+        c.key = hashBytes(key, &box.revision, sizeof(box.revision));
+        if (box.halfExtents.x > 0.0f && box.halfExtents.y > 0.0f && box.halfExtents.z > 0.0f) near.push_back(c);
+    }
+    std::sort(near.begin(), near.end(), [](const Candidate& a, const Candidate& b) { return a.distance < b.distance; });
+    const size_t most = size_t(std::clamp(settings.maxActive, 1, int(kMaxReflectionProbes)));
+    if (near.size() > most) near.resize(most);
+
+    // --- Their cubes: a probe keeps its slot while it is among the nearest -------
+    for (Slot& s : m_slots) s.seen = false;
+    for (Candidate& c : near)
+        for (size_t i = 0; i < m_slots.size(); ++i)
+            if (m_slots[i].probe == c.box->id) {
+                if (m_slots[i].key != c.key) m_slots[i] = Slot{c.box->id, c.key}; // moved or resized: capture again
+                c.slot = int(i);
+                m_slots[i].seen = true;
+                break;
+            }
+    for (Candidate& c : near) {
+        if (c.slot >= 0) continue;
+        for (size_t i = 0; i < m_slots.size(); ++i)
+            if (!m_slots[i].seen) {
+                m_slots[i] = Slot{c.box->id, c.key};
+                m_slots[i].seen = true;
+                c.slot = int(i);
+                break;
+            }
+    }
+    for (Slot& s : m_slots)
+        if (!s.seen) s = Slot{};
+    for (const Candidate& c : near) m_slots[size_t(c.slot)].position = c.box->capture;
+
+    // --- What shaders read: the probes with a lit cube ------------------------------
+    uint32_t count = 0;
+    for (const Candidate& c : near) {
+        if (!m_slots[size_t(c.slot)].lit) continue;
+        GpuReflectionProbe& g = frame.globals.reflectionProbes[count++];
+        const ReflectionProbeBox& box = *c.box;
+        for (int a = 0; a < 3; ++a) g.rows[a] = glm::vec4(box.axes[a], -glm::dot(box.axes[a], box.center));
+        const glm::vec3& half = box.halfExtents;
+        g.halfExtents = glm::vec4(half, std::clamp(box.fade, 0.01f, std::min({half.x, half.y, half.z})));
+        g.capture = glm::vec4(box.capture, float(c.slot));
+        g.params = glm::vec4(box.intensity, 0.0f, 0.0f, 0.0f);
+    }
+    RenderGraph& graph = renderer().graph();
+    frame.globals.reflectionProbeInfo = glm::uvec4(count, graph.sampled(m_lit), 0, 0);
+    for (uint32_t l = 0; l < kReflectionProbeBlurLevels; ++l) frame.globals.reflectionProbeBlur[int(l)] = graph.sampled(m_blur[l]);
+    frame.stats.reflectionProbes = count;
+    if (!m_cleared) return; // (the cubes are cleared first: execute)
+
+    // --- This frame's work: a face to capture, else faces to light ----------------
+    for (const Candidate& c : near) {
+        const Slot& s = m_slots[size_t(c.slot)];
+        if (s.captured >= 6) continue;
+        m_job = {Job::Kind::Capture, uint32_t(c.slot), s.captured, 1, false};
+        ProbeCaptureView& view = frame.probeCapture;
+        view.active = true;
+        const glm::vec3& at = c.box->capture;
+        view.position = at;
+        view.viewProj = glm::perspective(glm::radians(90.0f), 1.0f, kNear, kFar) * glm::lookAt(at, at + kDirs[s.captured], kUps[s.captured]);
+        view.frustum = Frustum::fromMatrix(view.viewProj);
+        if (frame.lights) frame.lights->shadowViews[kProbeCaptureView] = view.viewProj;
+        frame.globals.probeCapture = glm::vec4(at, 0.0f);
+        return;
+    }
+    // A cube that was never lit: all of it now. Otherwise the next faces of the round.
+    for (const Candidate& c : near)
+        if (!m_slots[size_t(c.slot)].lit) {
+            m_job = {Job::Kind::Relight, uint32_t(c.slot), 0, 6, true};
+            return;
+        }
+    if (settings.relightFaces <= 0 || near.empty()) return;
+    for (uint32_t step = 0; step < kMaxReflectionProbes; ++step) {
+        const uint32_t i = (m_cursor + step) % kMaxReflectionProbes;
+        if (!m_slots[i].seen || !m_slots[i].lit) continue;
+        const uint32_t faces = std::min(uint32_t(settings.relightFaces), 6u - m_slots[i].relightFace);
+        m_job = {Job::Kind::Relight, i, m_slots[i].relightFace, faces, m_slots[i].relightFace + faces >= 6};
+        m_cursor = i;
+        return;
+    }
+}
+
+void ReflectionProbePass::declare(PassBuilder& b)
+{
+    if (!m_cleared) {
+        b.use(m_lit, Access::ColorAttachment);
+        for (TextureId t : m_blur) b.use(t, Access::ColorAttachment);
+        return;
+    }
+    if (m_job.kind == Job::Kind::Capture) {
+        b.use(m_emissive, Access::ColorAttachment);
+        b.use(m_normal, Access::ColorAttachment);
+        b.use(m_albedo, Access::ColorAttachment);
+        b.use(m_depth, Access::DepthAttachment);
+    } else if (m_job.kind == Job::Kind::Relight) {
+        b.use(m_emissive, Access::Sampled);
+        b.use(m_normal, Access::Sampled);
+        b.use(m_albedo, Access::Sampled);
+        b.use(m_lit, Access::ColorAttachment);
+        for (TextureId t : m_blur) b.use(t, Access::Sampled);
+    }
+}
+
+void ReflectionProbePass::execute(RenderContext& ctx)
+{
+    Renderer& r = renderer();
+    RenderGraph& g = *ctx.graph;
+    if (!m_cleared) {
+        // Black until lit (and a layout shaders can sample from then on).
+        for (int layer = 0; layer < int(6 * kMaxReflectionProbes); ++layer) {
+            ctx.beginRendering({{m_lit, true, glm::vec4(0.0f), layer}});
+            ctx.endRendering();
+            for (TextureId t : m_blur) {
+                ctx.beginRendering({{t, true, glm::vec4(0.0f), layer}});
+                ctx.endRendering();
+            }
+        }
+        g.transition(ctx.cmd, m_lit, Access::Sampled);
+        for (TextureId t : m_blur) g.transition(ctx.cmd, t, Access::Sampled);
+        m_cleared = true;
+        return;
+    }
+    if (m_job.kind == Job::Kind::None) return;
+    Slot& slot = m_slots[m_job.slot];
+
+    if (m_job.kind == Job::Kind::Capture) {
+        const ProbeCaptureView& view = ctx.frame->probeCapture;
+        if (!view.active) return;
+        // Everything the face sees, or nothing: a pipeline still compiling
+        // would leave a hole in the cube for good, so the face waits for it.
+        std::vector<uint32_t> items;
+        bool ready = r.instances().pipelinesReady(PassKind::Capture);
+        for (uint32_t i = 0; i < ctx.frame->items.size(); ++i) {
+            const DrawItem& item = ctx.frame->items[i];
+            if (item.instanced || !capturable(item.material->shader().desc()) || !view.frustum.intersects(item.bounds)) continue;
+            if (!item.material->shader().pipeline(PassKind::Capture)) ready = false;
+            items.push_back(i);
+        }
+        if (!ready) return;
+        const int layer = int(m_job.slot * 6 + m_job.face);
+        ctx.beginRendering({{m_emissive, true, glm::vec4(0.0f, 0.0f, 0.0f, kSkyDistance), layer},
+                            {m_normal, true, glm::vec4(0.0f), layer},
+                            {m_albedo, true, glm::vec4(0.0f), layer}},
+                           {m_depth, true, 1.0f});
+        DrawState state;
+        for (uint32_t i : items) r.drawItem(ctx, ctx.frame->items[i], PassKind::Capture, kProbeCaptureView, 0, kDrawFlagCapture, state);
+        if (view.cullView != 0xFFFFFFFFu) r.instances().draw(ctx, view.cullView, PassKind::Capture, kProbeCaptureView, state);
+        ctx.endRendering();
+        ++slot.captured;
+        ++m_captures;
+        return;
+    }
+
+    // --- Light the captured texels (probe_relight.frag) ------------------------------
+    RelightPush push{};
+    push.albedo = g.sampled(m_albedo);
+    push.normal = g.sampled(m_normal);
+    push.emissive = g.sampled(m_emissive);
+    push.bounce = g.sampled(m_blur[kReflectionProbeBlurLevels - 1]);
+    push.slot = m_job.slot;
+    push.flags = slot.lit ? 1u : 0u;
+    push.capture = glm::vec4(slot.position, 0.0f);
+    for (uint32_t f = m_job.face; f < m_job.face + m_job.faces && f < 6; ++f) {
+        push.face = f;
+        ctx.fullscreen({{m_lit, false, glm::vec4(0.0f), int(m_job.slot * 6 + f)}}, m_relightPipeline, push);
+        ++m_relights;
+    }
+    g.transition(ctx.cmd, m_lit, Access::Sampled);
+    slot.relightFace = (m_job.face + m_job.faces) % 6;
+    if (!m_job.blur) return;
+
+    // --- The blurred copies, each from the one before (probe_blur.frag) -------------
+    // (cone half angles for roughness 0.25, 0.5, 0.75, 1: what each adds to the level before)
+    const float radius[kReflectionProbeBlurLevels] = {0.12f, 0.42f, 0.9f, 1.8f};
+    for (uint32_t l = 0; l < kReflectionProbeBlurLevels; ++l) {
+        BlurPush blur{};
+        blur.source = g.sampled(l == 0 ? m_lit : m_blur[l - 1]);
+        blur.slot = m_job.slot;
+        blur.taps = 32;
+        blur.radius = radius[l];
+        g.transition(ctx.cmd, m_blur[l], Access::ColorAttachment);
+        for (uint32_t f = 0; f < 6; ++f) {
+            blur.face = f;
+            ctx.fullscreen({{m_blur[l], false, glm::vec4(0.0f), int(m_job.slot * 6 + f)}}, m_blurPipeline, blur);
+        }
+        g.transition(ctx.cmd, m_blur[l], Access::Sampled);
+    }
+    slot.lit = true;
+    m_cursor = (m_job.slot + 1) % kMaxReflectionProbes;
+}
+
+void ReflectionProbePass::onGui()
+{
+    uint32_t used = 0, lit = 0;
+    for (const Slot& s : m_slots) {
+        used += s.probe ? 1 : 0;
+        lit += s.lit ? 1 : 0;
+    }
+    ImGui::Text("%u probes (%u lit), %u faces captured, %u lit", used, lit, m_captures, m_relights);
+    ReflectionProbeSettings& settings = renderer().settings().reflectionProbes;
+    ImGui::Checkbox("Enabled##probes", &settings.enabled);
+    ImGui::SliderInt("Nearest probes kept", &settings.maxActive, 1, int(kMaxReflectionProbes));
+    ImGui::SliderInt("Faces lit again per frame", &settings.relightFaces, 0, 6);
+    if (ImGui::Button("Capture all again")) invalidate();
+}
+
+} // namespace ve

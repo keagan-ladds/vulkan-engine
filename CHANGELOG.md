@@ -265,6 +265,22 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **Reflection probes, phase 1** ([docs/24-reflection-probes.md](docs/24-reflection-probes.md)
+  section 10). A `ve::ReflectionProbe` component (or a `REFLECTION` marker
+  node in a model) is a box whose inside reflects the room: chrome, glass,
+  wet floors and polished wood mirror the window and the far wall instead of
+  the sky or an `AmbientProbe`'s one colour. The engine captures the room
+  once from the probe's point (base colour, normal, emitted light, distance:
+  `PassKind::Capture`, one cube face a frame) and keeps lighting that cube
+  with the current sun and sky, so the reflection follows the time of day
+  without drawing the scene again; surfaces look it up box-projected
+  (`veReflectionProbes`, called by `veAmbient`), blurred by roughness. The 16
+  probes nearest the camera are kept (`RendererSettings::reflectionProbes`).
+  The standard shaders and the terrain are captured; a custom shader opts in
+  with `ShaderDesc::probeCapture`, `veViewProj()` and `veCaptureColor()`
+  (docs/03-conventions.md). Lamps in the cube, ray-traced shadows for it,
+  cooking, the open-world camera probe and diffuse light from probes are the
+  later phases. `FrameGlobals` grew by the probe table.
 - **Foam that looks like foam** ([docs/11-rivers.md](docs/11-rivers.md)
   section 16). The water's foam is drawn from a sheet of packed bubbles
   (`vfx::foamSheet`, cooked with the game's generated data) instead of a
