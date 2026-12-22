@@ -42,6 +42,21 @@ float vfxWaterUnderside(vec3 N, vec3 V, out float glint)
     return F;
 }
 
+// The same for red, green and blue light apart: water bends blue more than
+// red, so the window is a little wider in red and its rim is a thin rainbow
+// (the spread of the refractive index is several times the real one, to
+// show at a game's resolution).
+vec3 vfxWaterUndersideRGB(vec3 N, vec3 V, out float glint)
+{
+    vec3 F = vec3(vfxWaterUnderside(N, V, glint));
+    float c = max(dot(-N, V), 0.0);
+    vec2 n = vec2(1.30, 1.36); // red, blue
+    vec2 k = vec2(1.0) - n * n * (1.0 - c * c);
+    vec2 f = vec2(0.02) + 0.98 * pow(vec2(1.0) - sqrt(max(k, vec2(0.0))), vec2(5.0));
+    F.rb = mix(vec2(1.0), f, smoothstep(vec2(0.0), vec2(0.08), k));
+    return F;
+}
+
 // The ripple simulation (vfx::WaterSimPass) at world xz `p`: xy = the height's
 // slope (dh/dx, dh/dz), z = foam 0..1. The finest cascade holding the point,
 // blended into the next one over the outer 10 % of each window (and into

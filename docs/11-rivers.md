@@ -941,6 +941,13 @@ above, strongly from below), is dark in its core with the water's colour, and
 has a thin bright rim on the air side. `meniscusStrength` 0 leaves a plain
 cut.
 
+**Chromatic aberration** (`chromaticAberration`, 0 = none): water bends blue
+light more than red. The meniscus is a prism, so its bent image has coloured
+edges; and under water the colours come apart towards the edges of the view,
+as through a flat mask or camera port (nothing at the centre, most in the
+corners). From below, the rim of Snell's window is a thin rainbow for the same
+reason (the surface shader's, always on).
+
 **From below**, the surface shaders (`river.frag`, `water.frag`,
 `vfxWaterUnderside`) draw the underside: straight up, the world above through
 Snell's window; beyond 48.6° from the vertical the surface is a mirror of the

@@ -3,6 +3,9 @@
 // camera sees from inside a river, lake or water plane, styled by that
 // water's own look. Draws over SceneColor from a copy of it, only where the
 // lens (the near plane) is under the surface:
+//  - chromatic aberration: water bends blue light more than red, so the
+//    colours come apart in the meniscus (a prism) and towards the edges of
+//    the view under water;
 //  - the water line on the lens: each pixel's point on a dome around the
 //    camera against the surface there (vfx_water_height.glsl: the still
 //    level, the ripples and waves the tessellated surface is moved by, and
@@ -32,6 +35,7 @@ layout(push_constant) uniform Push {
     vec4 caustics;   // strength, cell size (m), dispersion, wave height (m)
     vec4 flow;       // xy = flow (m/s, world x, z), z = ripple scale, w = 1: the surface is displaced (tessellated)
     vec4 lens;       // x = meniscus half width (pixels), y = view wobble (0 = none), z = god ray steps, w = meniscus strength
+    vec4 optics;     // x = chromatic aberration (0 = none)
     uint scene;      // the copy of SceneColor
     uint depth;      // SceneDepth
 } pc;
@@ -54,19 +58,35 @@ float shaftPattern(vec2 e)
     return smoothstep(0.6, 0.98, ridge);
 }
 
-// The scene along `uv`'s view ray, seen through the water from the lens.
-vec3 throughWater(vec2 uv, vec3 lens)
+// The picture at `uv` with its colours pulled apart by `spread` (uv): red
+// from one side and blue from the other, as water does, which bends blue
+// light more than red.
+vec3 sceneColor(vec2 uv, vec2 spread)
+{
+    vec3 c = veSampleLod(pc.scene, uv, 0.0).rgb;
+    vec2 pixels = spread * frame.screenSize.xy;
+    if (dot(pixels, pixels) < 0.01) return c; // (less than a tenth of a pixel)
+    c.r = veSampleLod(pc.scene, clamp(uv + spread, vec2(0.0), vec2(1.0)), 0.0).r;
+    c.b = veSampleLod(pc.scene, clamp(uv - spread, vec2(0.0), vec2(1.0)), 0.0).b;
+    return c;
+}
+
+// What the water does to the scene along `uv`'s view ray from the lens:
+// caustics on what is under the surface, light taken away with distance, the
+// water's own light `lit` in its place. `dir` = the ray, `path` = metres of
+// water along it.
+vec3 waterColor(vec2 uv, vec3 lens, vec3 lit, out vec3 dir, out float path)
 {
     float raw = veSampleLod(pc.depth, uv, 0.0).r;
     vec3 cam = frame.cameraPosition.xyz;
     vec3 P = veWorldFromDepth(uv, max(raw, 1e-6));
-    vec3 dir = normalize(P - cam);
+    dir = normalize(P - cam);
     float dist = raw > 0.0 ? distance(P, lens) : 1e6;
     float surface = pc.scatter.a;
     // Where the view leaves the water (looking up).
     float exit = dir.y > 1e-4 ? max(surface - lens.y, 0.0) / dir.y : 1e9;
     bool inWater = dist <= exit;
-    float path = min(dist, exit);
+    path = min(dist, exit);
 
     vec3 scene = veSampleLod(pc.scene, uv, 0.0).rgb;
     vec3 Ld = refract(-VFX_SUN.xyz, vec3(0.0, 1.0, 0.0), 1.0 / 1.33); // the sun's light in the water
@@ -86,6 +106,19 @@ vec3 throughWater(vec2 uv, vec3 lens)
             scene *= (1.0 - 0.15 * sun) + sun * 2.5 * lines;
         }
     }
+    vec3 transmit = exp(-pc.extinction.rgb * path);
+    return scene * transmit + lit * (vec3(1.0) - transmit);
+}
+
+// The scene along `uv`'s view ray, seen through the water from the lens.
+// `spread` (uv) pulls the colours apart: red is taken from one side and blue
+// from the other, as water does, which bends blue light more than red.
+vec3 throughWater(vec2 uv, vec3 lens, vec2 spread)
+{
+    vec3 cam = frame.cameraPosition.xyz;
+    float surface = pc.scatter.a;
+    vec3 Ld = refract(-VFX_SUN.xyz, vec3(0.0, 1.0, 0.0), 1.0 / 1.33);
+    float sunUp = smoothstep(0.02, 0.25, VFX_SUN.y);
 
     // The light the water scatters: its deep colour lit at the surface above
     // the camera (what river.frag shows looking in; never at the camera
@@ -96,8 +129,16 @@ vec3 throughWater(vec2 uv, vec3 lens)
     float camDepth = max(surface - cam.y, 0.0);
     vec3 lit = veEvaluateLighting(s) * exp(-pc.extinction.rgb * camDepth * 0.35);
 
-    vec3 transmit = exp(-pc.extinction.rgb * path);
-    vec3 color = scene * transmit + lit * (vec3(1.0) - transmit);
+    vec3 dir;
+    float path;
+    vec3 color = waterColor(uv, lens, lit, dir, path);
+    vec2 pixels = spread * frame.screenSize.xy;
+    if (dot(pixels, pixels) > 0.01) { // (a tenth of a pixel and more)
+        vec3 d;
+        float p;
+        color.r = waterColor(clamp(uv + spread, vec2(0.0), vec2(1.0)), lens, lit, d, p).r;
+        color.b = waterColor(clamp(uv - spread, vec2(0.0), vec2(1.0)), lens, lit, d, p).b;
+    }
 
     // Shafts of sunlight: a march through the water; each sample is lit if
     // the sun reaches it (shadows of what stands in or over the water cut
@@ -148,8 +189,14 @@ void main()
         uv = clamp(uv, vec2(0.0), vec2(1.0));
     }
 
+    // Looking through water and a flat pane (a mask, a camera's port), the
+    // colours come apart towards the edges of the view: nothing at the
+    // centre, most in the corners.
+    vec2 centre = inUV - 0.5;
+    vec2 fringe = centre * dot(centre, centre) * 0.016 * pc.optics.x;
+
     if (px < -width - 1.0) {
-        outColor = vec4(throughWater(uv, lens), 1.0);
+        outColor = vec4(throughWater(uv, lens, fringe), 1.0);
         return;
     }
 
@@ -163,8 +210,10 @@ void main()
     vec2 buv = clamp(uv - n * bend * frame.screenSize.zw, vec2(0.0), vec2(1.0));
     vec3 blens;
     lensHeight(buv, blens);
-    vec3 above = veSampleLod(pc.scene, buv, 0.0).rgb;
-    vec3 below = throughWater(buv, blens);
+    // (the band is a prism: it bends blue further than red)
+    vec2 prism = n * bend * 0.5 * pc.optics.x * frame.screenSize.zw;
+    vec3 above = sceneColor(buv, prism);
+    vec3 below = throughWater(buv, blens, prism + fringe);
     vec3 color = mix(below, above, smoothstep(-0.25, 0.25, s));
     // Dark through its middle (the curved water throws the light
     // elsewhere): sharp against the air above, soft into the water below,
@@ -173,7 +222,9 @@ void main()
     float core = (1.0 - smoothstep(0.55, 0.9, s)) * smoothstep(-1.0, -0.35, s);
     vec3 water = pc.scatter.rgb * (frame.ambientSky.rgb + VFX_SUN_COLOR.rgb * 0.15);
     color = mix(color, color * 0.1 + water * 0.3, min(core * 0.9 * pc.lens.w, 1.0));
-    float rim = exp(-(s - 0.78) * (s - 0.78) * 70.0);
+    // (the rim's highlight comes apart too: red on its air side, blue on its water side)
+    vec3 at = vec3(s - 0.78) + vec3(-0.09, 0.0, 0.09) * pc.optics.x;
+    vec3 rim = exp(-at * at * 70.0);
     color += (frame.ambientSky.rgb * 0.9 + VFX_SUN_COLOR.rgb * 0.08 * smoothstep(0.0, 0.2, VFX_SUN.y)) * rim * 0.45 * pc.lens.w;
     // (the band's ends fade into the plain picture on each side)
     float fadeOut = 1.0 - smoothstep(width, width + 1.0, abs(px));

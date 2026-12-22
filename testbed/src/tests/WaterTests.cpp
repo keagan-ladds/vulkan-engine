@@ -179,6 +179,7 @@ protected:
             m_under->fog = m_savedUnder.fog;
             m_under->caustics = m_savedUnder.caustics;
             m_under->godRays = m_savedUnder.godRays;
+            m_under->chromaticAberration = m_savedUnder.chromaticAberration;
             m_under->meniscusStrength = m_savedUnder.meniscusStrength;
             m_under->meniscusWidth = m_savedUnder.meniscusWidth;
             m_under->distortion = m_savedUnder.distortion;
@@ -252,13 +253,14 @@ private:
     glm::vec2 m_savedSim{0.0f};
     struct {
         bool enabled;
-        float fog, caustics, godRays, meniscusStrength, meniscusWidth, distortion;
+        float fog, caustics, godRays, meniscusStrength, meniscusWidth, distortion, chromaticAberration;
         void operator=(const vfx::UnderwaterPass& p)
         {
             enabled = p.enabled;
             fog = p.fog;
             caustics = p.caustics;
             godRays = p.godRays;
+            chromaticAberration = p.chromaticAberration;
             meniscusStrength = p.meniscusStrength;
             meniscusWidth = p.meniscusWidth;
             distortion = p.distortion;
@@ -468,6 +470,28 @@ class Underwater : public WaterScene {
                                        after.r / std::max(before.r, 1e-4f) < 0.8f * after.g / std::max(before.g, 1e-4f),
                                        "the post keeps " + fmt(after.r / std::max(before.r, 1e-4f) * 100.0f, 0) + " % of its red, " +
                                            fmt(after.g / std::max(before.g, 1e-4f) * 100.0f, 0) + " % of its green");
+                           }});
+        m_steps.push_back({"under_no_fringe",
+                           [this](Context&) { m_under->chromaticAberration = 0.0f; },
+                           [this](Context& c, const Image& img) {
+                               // Against the same picture with the fringes (under_no_rays): the slab's bright
+                               // caustic lines in the bottom corners, and the middle of the picture.
+                               auto difference = [&](uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1) {
+                                   double sum = 0.0;
+                                   for (uint32_t y = y0; y < y1; ++y)
+                                       for (uint32_t x = x0; x < x1; ++x) {
+                                           const glm::vec3 d = glm::abs(img.at(x, y) - m_noRays.at(x, y));
+                                           sum += double(d.r + d.b) * 0.5;
+                                       }
+                                   return float(sum / double(std::max<uint32_t>((x1 - x0) * (y1 - y0), 1)));
+                               };
+                               const uint32_t w = img.width, h = img.height;
+                               const float corners = 0.5f * (difference(0, h * 3 / 4, w / 6, h) + difference(w * 5 / 6, h * 3 / 4, w, h));
+                               const float middle = difference(w * 2 / 5, h * 2 / 5, w * 3 / 5, h * 3 / 5);
+                               c.check("chromatic aberration pulls red and blue apart towards the corners of the view, not at its centre",
+                                       corners > 0.003f && corners > 4.0f * middle,
+                                       "mean difference of red and blue " + fmt(corners, 4) + " in the bottom corners, " + fmt(middle, 4) + " in the middle");
+                               m_under->chromaticAberration = 1.0f;
                            }});
         m_steps.push_back({"under_no_caustics",
                            [this](Context&) { m_under->caustics = 0.0f; },

@@ -261,7 +261,9 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   `godRays`, 0 = none). With the camera half under, the picture above the
   line is untouched and the two halves are separated by a meniscus: a band
   that bends the view, dark with a bright rim (`meniscusWidth`,
-  `meniscusStrength`). The line is where a small dome around the camera meets
+  `meniscusStrength`). Water pulls the colours apart (`chromaticAberration`):
+  fringes in the meniscus, towards the edges of the view under water, and
+  at the rim of the window to the sky seen from below. The line is where a small dome around the camera meets
   the water, so it bows, follows ripples and waves and wanders a little even
   on still water, and the water shaders end the surface at the same dome.
   From below, `river.frag` and `water.frag` draw the surface's underside:

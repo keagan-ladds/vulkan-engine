@@ -66,6 +66,10 @@ public:
     float meniscusStrength = 1.0f; ///< How strongly the band bends and darkens the view (0 = a plain line).
     /// How much the view wobbles under water (fraction of the picture; 0 = none).
     float distortion = 0.0015f;
+    /// How far the water pulls the colours apart (1 = as designed, 0 = none):
+    /// coloured fringes in the meniscus, and towards the edges of the view
+    /// under water (none at its centre).
+    float chromaticAberration = 1.0f;
 
     /// Where the camera is relative to the water (last prepared frame).
     struct State {
@@ -96,6 +100,7 @@ private:
         glm::vec4 caustics;
         glm::vec4 flow;
         glm::vec4 lens;
+        glm::vec4 optics;
         uint32_t scene = 0;
         uint32_t depth = 0;
     };

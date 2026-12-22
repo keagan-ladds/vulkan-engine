@@ -146,14 +146,15 @@ void main()
         // patch against the light. vfx::UnderwaterPass then puts the water
         // between the camera and here.
         float sparkle;
-        float mirror = vfxWaterUnderside(N, V, sparkle);
+        vec3 mirrors = vfxWaterUndersideRGB(N, V, sparkle); // (per colour: the window's rim is a thin rainbow)
+        float mirror = mirrors.g;
         vec3 window = frame.ambientSky.rgb;
         if (m.textures[3] != VE_INVALID) {
             vec2 ruv = clamp(screenUV + N.xz * vec2(0.08, -0.08) * m.params[4].z, vec2(0.001), vec2(0.999));
             window = veSampleLod(m.textures[3], ruv, 0.0).rgb;
         }
         if (sparkle > 0.0) window += VFX_SUN_COLOR.rgb * sparkle * vfxSunShadow(inWorldPos);
-        color = mix(window, lit * 0.85, mirror) * (1.0 - 0.45 * clamp(rapids + wake, 0.0, 1.0));
+        color = mix(window, lit * 0.85, mirrors) * (1.0 - 0.45 * clamp(rapids + wake, 0.0, 1.0));
         alpha = m.textures[3] != VE_INVALID ? 1.0 : clamp(mirror, 0.15, 1.0);
         if (flowing > 0.5) alpha *= smoothstep(1.5, 4.0, 1.0 / max(fwidth(inUV.x), 1e-4));
         outColor = vec4(color, alpha * inColor.a);

@@ -147,6 +147,7 @@ void UnderwaterPass::prepare(ve::FrameData& frame)
     m_push.flow = {water.flow.x, water.flow.y, look.rippleScale, tessellated ? 1.0f : 0.0f};
     m_push.lens = {std::max(meniscusWidth, 0.0f) * lines / 1080.0f, std::max(distortion, 0.0f),
                    float(std::clamp(godRaySteps, 0, 48)), std::max(meniscusStrength, 0.0f)};
+    m_push.optics = {std::max(chromaticAberration, 0.0f), 0.0f, 0.0f, 0.0f};
 }
 
 void UnderwaterPass::declare(ve::PassBuilder& b)
@@ -191,6 +192,7 @@ void UnderwaterPass::onGui()
     ImGui::SliderFloat("Meniscus width (px at 1080)", &meniscusWidth, 0.0f, 24.0f);
     ImGui::SliderFloat("Meniscus strength", &meniscusStrength, 0.0f, 2.0f);
     ImGui::SliderFloat("View wobble", &distortion, 0.0f, 0.01f, "%.4f");
+    ImGui::SliderFloat("Chromatic aberration", &chromaticAberration, 0.0f, 4.0f);
     if (m_state.inWater)
         ImGui::Text("In water: %.2f m %s the surface, %.0f %% of the picture under", std::abs(m_state.depth),
                     m_state.eyeUnder ? "below" : "above", m_state.covered * 100.0f);
