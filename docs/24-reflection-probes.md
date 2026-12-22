@@ -1,8 +1,9 @@
 # Reflection probes
 
-**Status:** design, nothing built. This says what the engine reflects today,
-what is missing for the game's interiors, forests and water, and what to
-build, in phases, with the decisions that are the game's to make.
+**Status:** design; the decisions of section 9 are made, building has started
+with phase 1 (section 8). This says what the engine reflects today, what is
+missing for the game's interiors, forests and water, and what to build, in
+phases.
 
 ## 1. What reflects today
 
@@ -191,18 +192,16 @@ for the game world.
 Phases 1 and 2 give interiors that reflect themselves at any hour; 4 is what
 changes the outdoor picture.
 
-## 9. Decisions for the game
+## 9. Decisions (agreed 2026-12)
 
-1. **Relight (C) or bake-and-scale (A)?** A is perhaps a third of the work
-   and fine if interiors are mostly lamp-lit with little daylight; C is right
-   for rooms with windows and for anything outdoors.
-2. **Does the game need the camera probe?** It is the part that helps
-   vehicles, weapons and water outdoors, and the only part with a per-frame
-   capture cost.
-3. **Minimum GPU**: if ray tracing is required to play, the capture and the
-   sun shadow can both be done with rays and the capture view is not needed
-   at all (much less work). If the game must run without ray tracing, the
-   raster path above is needed.
-4. **Who places probes**: by hand per room (a marker node in the building
-   kit's models gives every homestead and outpost building one for free), or
-   also an automatic grid in dense areas.
+1. **Probes are re-lit** (approach C), not baked lit and scaled.
+2. **The camera probe is optional**: a quality setting
+   (`ReflectionProbeSettings::cameraProbe`), and the game runs without it.
+3. **Ray tracing where the GPU has it, but not required.** The raster
+   capture view and the non-ray sun shadow (cascades, then a march through
+   the probe's distance cube) are built; with ray tracing the relight casts
+   a shadow ray per texel instead, and ray-traced reflections stay first in
+   the order of section 2.
+4. **Probes are placed both ways**: by hand (a `ReflectionProbe` on an
+   object, or a marker node in a building's model) and automatically (a grid
+   in dense areas: part of phase 3, with the cook).
