@@ -35,6 +35,9 @@ struct DeviceFeatures {
     float maxAnisotropy = 1.0f;  ///< Highest anisotropy level supported.
     bool depthClamp = false;  ///< Depth clamping (shadow casters behind the near plane).
     bool fillModeNonSolid = false;  ///< Wireframe rendering.
+    /// Tessellation shaders (ShaderDesc::tessControl / tessEvaluation; every
+    /// desktop GPU). Without it such shaders draw their plain triangles.
+    bool tessellation = false;
     /// BC1-7 block-compressed textures (every desktop GPU): cooked textures use
     /// BC4 / BC5 / BC7. Without it the asset manager loads the source images.
     bool textureCompressionBC = false;

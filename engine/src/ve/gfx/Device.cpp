@@ -458,6 +458,8 @@ void Device::createLogicalDevice(const OptionalExtensions& optional)
     m_features.maxAnisotropy = m_features.samplerAnisotropy ? m_properties.limits.maxSamplerAnisotropy : 1.0f;
     m_features.depthClamp = supported.core.features.depthClamp;
     m_features.fillModeNonSolid = supported.core.features.fillModeNonSolid;
+    m_features.tessellation = supported.core.features.tessellationShader;
+    if (const char* v = std::getenv("VE_TESSELLATION"); v && v[0] == '0') m_features.tessellation = false;
     m_features.textureCompressionBC = supported.core.features.textureCompressionBC;
 
     // Hardware ray tracing (ray queries from any shader stage): optional.
@@ -487,6 +489,7 @@ void Device::createLogicalDevice(const OptionalExtensions& optional)
     enable.core.features.samplerAnisotropy = m_features.samplerAnisotropy;
     enable.core.features.depthClamp = m_features.depthClamp;
     enable.core.features.fillModeNonSolid = m_features.fillModeNonSolid;
+    enable.core.features.tessellationShader = m_features.tessellation;
     enable.core.features.textureCompressionBC = m_features.textureCompressionBC;
     enable.core.features.imageCubeArray = VK_TRUE;
     enable.core.features.drawIndirectFirstInstance = VK_TRUE;

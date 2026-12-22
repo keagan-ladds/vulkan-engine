@@ -25,25 +25,21 @@
 // light the water scatters (deepColor, lit); caustics (vfxCaustics: sharp
 // bright lines, optionally colour-fringed) light the sunlit bed under where
 // the sun's refracted ray entered the surface; Schlick Fresnel to the
-// reflection.
+// reflection. From below (the camera under the surface): the window to the
+// sky and the mirror around it (vfxWaterUnderside).
 #include "ve_lighting.glsl"
 #include "vfx.glsl"
 #include "vfx_water.glsl"
+#include "vfx_water_height.glsl"
 
 layout(location = 0) in vec3 inWorldPos;
 layout(location = 1) in vec2 inUV;
 layout(location = 2) in vec3 inFlow;  // xy flow (m/s, world x, z), z phase offset
 layout(location = 3) in vec4 inColor; // r turbulence, g shore, b flowing, a fade
+layout(location = 4) in float inStill; // the still surface's height (m, world)
 layout(location = 0) out vec4 outColor;
 
 const float kCycle = 1.6; // seconds per flow cycle
-
-float waveHeight(vec2 p)
-{
-    float t = frame.time.x;
-    vec2 w = VFX_WIND.xy * t * 0.4;
-    return veValueNoise(vec3(p * 0.35 + w, t * 0.3)) * 0.6 + veValueNoise(vec3(p * 1.1 - w * 1.7, t * 0.5)) * 0.4;
-}
 
 // The ripple texture at world p (in tiles of `scale` m), slid along `flow`:
 // two phases cross-faded.
@@ -61,6 +57,9 @@ vec4 flowSample(uint tex, vec2 p, vec2 flow, float phase, float scale)
 void main()
 {
     VeMaterial m = veMaterial();
+    // Inside the lens (the camera is at the surface): not drawn, so the
+    // surface ends at the water line vfx::UnderwaterPass draws.
+    if (vfxInsideLens(inWorldPos, gl_FragCoord.x * frame.screenSize.z, inStill, m.params[5].w > 1.5, m.params[2].z, m.params[6].x)) discard;
     vec3 V = normalize(frame.cameraPosition.xyz - inWorldPos);
     float flowing = inColor.b;
     float turb = clamp(inColor.r * m.params[3].x, 0.0, 1.5);
@@ -84,8 +83,8 @@ void main()
 
     vec2 p = inWorldPos.xz * m.params[2].z;
     float e = 0.05;
-    float h0 = waveHeight(p);
-    vec2 grad = vec2(waveHeight(p + vec2(e, 0)) - h0, waveHeight(p + vec2(0, e)) - h0) / e;
+    float h0 = vfxWindWaves(p);
+    vec2 grad = vec2(vfxWindWaves(p + vec2(e, 0)) - h0, vfxWindWaves(p + vec2(0, e)) - h0) / e;
     float rain = VFX_WEATHER.y;
     if (rain > 0.01) {
         float rp = veValueNoise(vec3(inWorldPos.xz * 6.0, frame.time.x * 8.0));
@@ -141,6 +140,25 @@ void main()
 
     vec3 color;
     float alpha;
+    if (frame.cameraPosition.y < inWorldPos.y) {
+        // From below: the window to the world above (the scene behind,
+        // shaken by the ripples) and the mirror around it; foam is a dark
+        // patch against the light. vfx::UnderwaterPass then puts the water
+        // between the camera and here.
+        float sparkle;
+        float mirror = vfxWaterUnderside(N, V, sparkle);
+        vec3 window = frame.ambientSky.rgb;
+        if (m.textures[3] != VE_INVALID) {
+            vec2 ruv = clamp(screenUV + N.xz * vec2(0.08, -0.08) * m.params[4].z, vec2(0.001), vec2(0.999));
+            window = veSampleLod(m.textures[3], ruv, 0.0).rgb;
+        }
+        if (sparkle > 0.0) window += VFX_SUN_COLOR.rgb * sparkle * vfxSunShadow(inWorldPos);
+        color = mix(window, lit * 0.85, mirror) * (1.0 - 0.45 * clamp(rapids + wake, 0.0, 1.0));
+        alpha = m.textures[3] != VE_INVALID ? 1.0 : clamp(mirror, 0.15, 1.0);
+        if (flowing > 0.5) alpha *= smoothstep(1.5, 4.0, 1.0 / max(fwidth(inUV.x), 1e-4));
+        outColor = vec4(color, alpha * inColor.a);
+        return;
+    }
     if (m.textures[3] != VE_INVALID) {
         // The bed, bent by the ripples: a world offset along the normal's
         // tilt (more through deeper water), projected to the screen; never

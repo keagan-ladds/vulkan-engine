@@ -104,6 +104,12 @@ void riverWaterMaterial(ve::Renderer& r, const ve::WaterLook& look, const ve::Wa
             desc.name = kind.far ? "River water (far)" : "River water";
             desc.vertex = "river.vert";
             desc.fragment = kind.far ? "river_far.frag" : "river.frag";
+            if (!kind.far) {
+                // Split by distance near the camera and displaced by the
+                // ripples (where the device can; see river.tesc).
+                desc.tessControl = "river.tesc";
+                desc.tessEvaluation = "river.tese";
+            }
             desc.blend = ve::BlendMode::AlphaBlend;
             desc.queue = ve::RenderQueue::Transparent;
             desc.depthWrite = false;
@@ -138,6 +144,14 @@ void riverWaterMaterial(ve::Renderer& r, const ve::WaterLook& look, const ve::Wa
                                 kind.far ? 0.0f : std::max(kind.farDistance, 0.0f)});
     material->setVector(4, {std::max(look.caustics, 0.0f), std::max(look.causticScale, 0.25f), std::max(look.refraction, 0.0f),
                                 std::clamp(look.causticDispersion, 0.0f, 1.0f)});
+    if (!kind.far) {
+        // Tessellation (river.tesc / river.tese; most levels 1 = off).
+        const ve::WaterTessellationSettings& t = kind.tessellation;
+        const bool on = t.enabled && r.device().features().tessellation;
+        material->setVector(5, {std::clamp(t.edgePixels, 4.0f, 64.0f), std::clamp(t.minEdge, 0.02f, 1.0f), std::clamp(t.distance, 8.0f, 400.0f),
+                                on ? float(std::clamp(t.maxLevel, 1, 64)) : 1.0f});
+        material->setVector(6, {std::max(look.waveHeight, 0.0f), 0.0f, 0.0f, 0.0f});
+    }
 }
 
 // --- WaterRefractionPass -----------------------------------------------------

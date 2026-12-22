@@ -538,6 +538,7 @@ Default pass list:
 | Transparent (9) | `FirePass` | effects |
 | Transparent (10) | `ParticlePass` | effects |
 | Transparent (50) | `VolumetricFogPass` (half-res raymarch, accumulated over frames → upsample+blend), placed after transparents so water/particles are fogged | effects |
+| Transparent (60) | `UnderwaterPass`: only with the camera in water: fog, caustics and god rays of that body below the water line on the lens, the meniscus along it (docs/11-rivers.md section 15) | effects |
 | PostProcess (-10) | `DepthOfFieldPass` *(opt-in)*: half-res prep → gather → blend by CoC | effects |
 | PostProcess | `BloomPass` | effects |
 | Composite | `CompositePass` (exposure + ACES tonemap + grading → Backbuffer) | engine |
@@ -875,8 +876,16 @@ For things there are thousands of (trees, rocks, bushes, later foliage) use
   alpha holes.
 
 Shader stages: CMake defines `VE_VERTEX_STAGE` / `VE_FRAGMENT_STAGE` /
-`VE_COMPUTE_STAGE` per file, so shared includes can expose stage-specific
-helpers (the instancing helpers are vertex-only).
+`VE_COMPUTE_STAGE` / `VE_TESSELLATION_STAGE` (`.tesc` and `.tese`) per file,
+so shared includes can expose stage-specific helpers (the instancing helpers
+are vertex-only).
+
+Tessellation: a `ShaderDesc` may name `tessControl` / `tessEvaluation`
+shaders. Its forward and wireframe pipelines then draw triangle patches;
+shadow, depth and velocity passes keep the plain mesh. Without
+`DeviceFeatures::tessellation` the two are ignored, so the vertex shader
+writes `gl_Position` as well. The near water uses it (docs/11-rivers.md
+section 14).
 
 ### 5.7b Skeletal animation and GPU skinning (`ve/anim`, `render/Skinning`)
 

@@ -80,6 +80,21 @@ PipelineBuilder& PipelineBuilder::topology(VkPrimitiveTopology t)
     return *this;
 }
 
+PipelineBuilder& PipelineBuilder::tessellation(VkShaderModule control, VkShaderModule evaluation, uint32_t controlPoints)
+{
+    VkPipelineShaderStageCreateInfo stage{VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
+    stage.pName = "main";
+    stage.stage = VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT;
+    stage.module = control;
+    m_stages.push_back(stage);
+    stage.stage = VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT;
+    stage.module = evaluation;
+    m_stages.push_back(stage);
+    m_inputAssembly.topology = VK_PRIMITIVE_TOPOLOGY_PATCH_LIST;
+    m_patchControlPoints = controlPoints;
+    return *this;
+}
+
 PipelineBuilder& PipelineBuilder::polygonMode(VkPolygonMode mode)
 {
     m_raster.polygonMode = mode;
@@ -218,6 +233,9 @@ VkPipeline PipelineBuilder::build(VkDevice device) const
     info.pStages = m_stages.data();
     info.pVertexInputState = &vertexInput;
     info.pInputAssemblyState = &m_inputAssembly;
+    VkPipelineTessellationStateCreateInfo tess{VK_STRUCTURE_TYPE_PIPELINE_TESSELLATION_STATE_CREATE_INFO};
+    tess.patchControlPoints = m_patchControlPoints;
+    if (m_patchControlPoints > 0) info.pTessellationState = &tess;
     info.pViewportState = &viewport;
     info.pRasterizationState = &m_raster;
     info.pMultisampleState = &msaa;

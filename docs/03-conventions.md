@@ -214,6 +214,13 @@ blocks a lamp post without one.
    `d.shadowVertex`. Otherwise set `d.castShadows = false`.
 5. Transparent? Set `d.blend = AlphaBlend; d.queue = RenderQueue::Transparent; d.depthWrite = false;`.
    Transparent shaders may sample scene depth via `frame.builtinTextures.x` (see `water.frag`).
+6. Finer geometry near the camera? Set `d.tessControl` / `d.tessEvaluation`
+   (`.tesc` / `.tese`; `river.tesc` and `river.tese` are the example). The
+   vertex shader passes world-space values on and still writes `gl_Position`,
+   because devices without tessellation shaders draw the plain mesh. Give an
+   edge a level from its own two endpoints only, or neighbouring triangles
+   crack. Shadow and depth passes don't tessellate: keep displacements small
+   or fade them out.
 
 The CMake glob picks up new shader files automatically. Re-run CMake when you
 add a file (`cmake -B build`); the VS Code build task does this every time.

@@ -22,6 +22,26 @@ vec3 vfxWaterFar(VeMaterial m, vec3 pos, vec3 V, out float alpha)
     return mix(lit, sky * 0.55 + VFX_SUN_COLOR.rgb * glint, fresnel);
 }
 
+// The surface seen from below (the camera is under it): straight up a window
+// to what is above the water (Snell's window: everything over the surface
+// squeezed into a cone of about 49 degrees), around it a mirror of the water
+// itself, where the light can't leave (total internal reflection).
+// `N` = the surface's normal (up), `V` = to the camera; `mirror` = what the
+// underside reflects (the water's own lit colour). Returns how much of the
+// mirror shows (0 = the open window .. 1); `glint` = the sun's sparkle
+// through the window (times its colour and shadow: add it to what is seen
+// through).
+float vfxWaterUnderside(vec3 N, vec3 V, out float glint)
+{
+    float c = max(dot(-N, V), 0.0);
+    float k = 1.0 - 1.33 * 1.33 * (1.0 - c * c); // > 0: the light gets out
+    float F = 0.02 + 0.98 * pow(1.0 - sqrt(max(k, 0.0)), 5.0);
+    F = mix(1.0, F, smoothstep(0.0, 0.08, k));
+    vec3 T = refract(-V, -N, 1.33);
+    glint = k > 0.0 ? pow(max(dot(T, VFX_SUN.xyz), 0.0), 240.0) * 24.0 * (1.0 - F) : 0.0;
+    return F;
+}
+
 // The ripple simulation (vfx::WaterSimPass) at world xz `p`: xy = the height's
 // slope (dh/dx, dh/dz), z = foam 0..1. The finest cascade holding the point,
 // blended into the next one over the outer 10 % of each window (and into

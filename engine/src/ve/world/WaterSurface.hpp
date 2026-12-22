@@ -43,6 +43,7 @@
 
 #include "ve/core/Jobs.hpp"
 #include "ve/render/Mesh.hpp"
+#include "ve/render/RendererSettings.hpp"
 #include "ve/scene/GameObject.hpp"
 #include "ve/world/WaterInteraction.hpp"
 
@@ -86,6 +87,15 @@ struct WaterLook {
     /// How much the bed seen through the water bends with the ripples
     /// (0 = none, 1 = strong).
     float refraction = 0.5f;
+    /// Height of the wind's small waves where the surface is tessellated
+    /// (m, trough to crest; 0 = flat between the ripples things make).
+    float waveHeight = 0.03f;
+    /// Under water (the effects module's UnderwaterPass): how thick the water
+    /// looks from inside, as a factor on `absorption` (1 = the same water you
+    /// look into from above; 0.5 = you see twice as far; 0 = no fog).
+    float underwaterFog = 1.0f;
+    /// Under water: shafts of sunlight through the water (0 = none, 1 = strong).
+    float godRays = 0.6f;
     bool operator==(const WaterLook&) const = default; ///< Field-wise equality.
 };
 
@@ -93,6 +103,8 @@ struct WaterLook {
 struct WaterMaterialKind {
     bool far = false;            ///< The far level's (cheap, no depth read) instead of the full one.
     float farDistance = 1500.0f; ///< Where the far level starts (m): the full material fades into the far look before it.
+    /// How the full material is tessellated near the camera (off for the far one).
+    WaterTessellationSettings tessellation;
 };
 
 /// Makes or updates the material that draws one water body's surface.
@@ -175,6 +187,10 @@ public:
     Stats stats() const;
     /// Draws stats() (the engine's F1 overlay, "Water" section).
     void drawStats() const;
+    /// How river or lake `body` looks, as last applied (River's / Lake's
+    /// WaterLook fields); null if it has no surface. For effects that style
+    /// themselves by the water (the underwater pass).
+    const WaterLook* look(uint64_t body) const;
     /// How many times the chunks were rebuilt from a new snapshot (tests).
     uint32_t builds() const { return m_builds; }
     /// Whether a build is running (tests: wait for it).
@@ -239,6 +255,7 @@ private:
     std::unordered_map<uint64_t, std::shared_ptr<Material>> m_farMaterials; ///< per body: the far one
     std::unordered_map<uint64_t, WaterLook> m_looks;      ///< per body, as last applied
     float m_appliedFar = -1.0f;                           ///< farDistance the materials were made for
+    WaterTessellationSettings m_appliedTessellation;      ///< ...and the tessellation settings
     uint32_t m_builds = 0;
     float m_buildMs = 0.0f;                               ///< the applied build's time (Stats::buildMs)
     bool m_dirty = true;

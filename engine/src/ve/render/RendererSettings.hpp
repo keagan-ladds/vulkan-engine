@@ -53,6 +53,24 @@ struct WaterSimSettings {
     bool operator==(const WaterSimSettings&) const = default; ///< Field-wise equality.
 };
 
+/// Tessellation of the rivers' and lakes' surface near the camera
+/// (ve::WaterSurface; docs/11-rivers.md section 14): triangles are split by
+/// distance until their edges are about `edgePixels` long on screen, and the
+/// new vertices are raised and lowered by the ripple simulation and the
+/// wind's waves, so wakes and ripples are real shapes against whatever
+/// stands in the water. Needs DeviceFeatures::tessellation; changeable at
+/// runtime.
+struct WaterTessellationSettings {
+    bool enabled = true;        ///< Off: the plain mesh (ripples are shading only).
+    float edgePixels = 12.0f;   ///< Target length of a triangle edge on screen (pixels, 4..64): smaller = more triangles.
+    float minEdge = 0.08f;      ///< Never split finer than this (m, 0.02..1): about the ripple simulation's texel.
+    /// Tessellation and displacement fade out towards this distance from the
+    /// camera (m, 8..400; keep it below WaterSurface::nearDistance).
+    float distance = 80.0f;
+    int maxLevel = 48;          ///< Most pieces one edge of the mesh is split into (1..64).
+    bool operator==(const WaterTessellationSettings&) const = default; ///< Field-wise equality.
+};
+
 /// The renderer's options (EngineConfig::renderer; renderer().settings() at runtime).
 struct RendererSettings {
     bool vsync = true;       ///< Wait for the display's refresh (no tearing).
@@ -215,6 +233,7 @@ struct RendererSettings {
     uint32_t rayTracingBuildBudget = 2000000;
     // --- Water ---
     WaterSimSettings waterSim; ///< The ripple and foam simulation (see WaterSimSettings).
+    WaterTessellationSettings waterTessellation; ///< Tessellation of rivers and lakes near the camera (see WaterTessellationSettings).
 };
 
 } // namespace ve

@@ -252,6 +252,36 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **Under water: `vfx::UnderwaterPass`** (`vfx::Effects::underwater`;
+  [docs/11-rivers.md](docs/11-rivers.md) section 15). With the camera in a
+  river, a lake or a `vfx::Water` plane the picture below the water line is
+  drawn from in the water, styled by that body: fog in its `deepColor` that
+  takes red away first (`absorption` × the new `underwaterFog`), its
+  `caustics` on everything under the surface, and shafts of sunlight (the new
+  `godRays`, 0 = none). With the camera half under, the picture above the
+  line is untouched and the two halves are separated by a meniscus: a band
+  that bends the view, dark with a bright rim (`meniscusWidth`,
+  `meniscusStrength`). The line is where a small dome around the camera meets
+  the water, so it bows, follows ripples and waves and wanders a little even
+  on still water, and the water shaders end the surface at the same dome.
+  From below, `river.frag` and `water.frag` draw the surface's underside:
+  Snell's window to the sky, a mirror of the water around it, sun glints.
+  `UnderwaterPass::state()` tells the game what the camera is in and how
+  deep. `WaterSurface::look(body)` returns a body's look.
+- **The water surface is tessellated near the camera**
+  ([docs/11-rivers.md](docs/11-rivers.md) section 14): the full water shader
+  splits the mesh by distance (`RendererSettings::waterTessellation`: edge
+  length in pixels, finest edge, range, on/off) and moves the vertices by the
+  ripple simulation's height and the wind's waves (the new
+  `WaterLook::waveHeight`, metres, 0 = flat), so wakes, splash rings and
+  waves are geometry around legs, hulls and banks. Devices without
+  tessellation shaders, and `VE_TESSELLATION=0`, draw the plain mesh.
+- **Tessellation stages for mesh shaders**: `ShaderDesc::tessControl` /
+  `tessEvaluation` (`.tesc` / `.tese`, compiled with
+  `VE_TESSELLATION_STAGE`), `PipelineBuilder::tessellation`,
+  `DeviceFeatures::tessellation`. Forward and wireframe passes only; ignored
+  where the device has none, so the vertex shader still writes `gl_Position`
+  ([docs/03-conventions.md](docs/03-conventions.md), custom shader recipe).
 - **Storm cells: cumulonimbus on top of the cloud layer**
   (`vfx::AtmospherePass::storms`, 0..1; [docs/01-architecture.md](docs/01-architecture.md),
   "AtmospherePass"). Towers with cauliflower turrets rise from the cloud base

@@ -28,6 +28,7 @@ class BloomPass;
 class ParticlePass;
 class FirePass;
 class WaterSimPass;
+class UnderwaterPass;
 
 /// Slots in ve::FrameGlobals::globalParams used by the effects (see vfx.glsl).
 enum GlobalSlot : uint32_t {
@@ -49,6 +50,7 @@ struct Effects {
     FirePass* fire = nullptr;  ///< Fire.
     BloomPass* bloom = nullptr;  ///< Bloom.
     WaterSimPass* waterSim = nullptr; ///< Ripples and foam on rivers and lakes.
+    UnderwaterPass* underwater = nullptr; ///< The view from inside the water (fog, caustics, god rays, the water line).
 };
 
 /// Adds sky + clouds, volumetric fog, fire, particles, bloom and the water

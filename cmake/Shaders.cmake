@@ -4,7 +4,7 @@
 # directory that created them, and games call this from their own directory.
 #
 # ve_compile_shaders(<target>
-#     SOURCES      <glsl files...>        (.vert .frag .comp ...)
+#     SOURCES      <glsl files...>        (.vert .frag .comp .tesc .tese)
 #     INCLUDE_DIRS <dirs...>              (searched by #include "...")
 # )
 #
@@ -56,6 +56,8 @@ function(ve_compile_shaders TARGET)
             set(STAGE_DEFINE "-DVE_FRAGMENT_STAGE")
         elseif(EXT STREQUAL ".comp")
             set(STAGE_DEFINE "-DVE_COMPUTE_STAGE")
+        elseif(EXT STREQUAL ".tesc" OR EXT STREQUAL ".tese")
+            set(STAGE_DEFINE "-DVE_TESSELLATION_STAGE")
         endif()
         # Every shader once; marked ones (see the top) again with VE_RAY_TRACING.
         set(VARIANT_OUTS "${OUT}")

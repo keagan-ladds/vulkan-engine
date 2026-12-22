@@ -3,7 +3,9 @@ file(GLOB_RECURSE VE_ENGINE_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR
 file(GLOB VE_ENGINE_SHADERS CONFIGURE_DEPENDS
     ${CMAKE_CURRENT_SOURCE_DIR}/shaders/*.vert
     ${CMAKE_CURRENT_SOURCE_DIR}/shaders/*.frag
-    ${CMAKE_CURRENT_SOURCE_DIR}/shaders/*.comp)
+    ${CMAKE_CURRENT_SOURCE_DIR}/shaders/*.comp
+    ${CMAKE_CURRENT_SOURCE_DIR}/shaders/*.tesc
+    ${CMAKE_CURRENT_SOURCE_DIR}/shaders/*.tese)
 
 add_library(ve_engine STATIC ${VE_ENGINE_SOURCES})
 target_include_directories(ve_engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)

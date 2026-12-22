@@ -10,6 +10,7 @@
 #include "vfx/Bloom.hpp"
 #include "vfx/Particles.hpp"
 #include "vfx/VolumetricFog.hpp"
+#include "vfx/Underwater.hpp"
 #include "vfx/WaterSim.hpp"
 
 #include <ve/render/Renderer.hpp>
@@ -77,6 +78,9 @@ void registerTypes()
         t.field("shoreFoam", &Water::shoreFoam).range(0.0f, 2.0f).speed(0.01f);
         t.field("rippleScale", &Water::rippleScale).range(0.01f, 5.0f).speed(0.01f);
         t.field("rippleStrength", &Water::rippleStrength).range(0.0f, 1.0f).speed(0.005f);
+        t.field("underwaterFog", &Water::underwaterFog).range(0.0f, 4.0f).speed(0.01f).tooltip("under water: how thick the water looks from inside (x absorption)");
+        t.field("caustics", &Water::caustics).range(0.0f, 3.0f).speed(0.01f).tooltip("under water: bright lines of focused sunlight (0 = none)");
+        t.field("godRays", &Water::godRays).range(0.0f, 2.0f).speed(0.01f).tooltip("under water: shafts of sunlight (0 = none)");
         t.onChanged([](Water& w) { w.rebuild(); });
     });
 }
@@ -93,6 +97,7 @@ Effects addDefaultEffects(ve::Renderer& renderer)
     fx.bloom = &g.addPass<BloomPass>();
     fx.waterSim = &g.addPass<WaterSimPass>();
     g.addPass<WaterRefractionPass>();
+    fx.underwater = &g.addPass<UnderwaterPass>();
     renderer.setGlobalParam(SlotWind, glm::vec4(0.8f, 0.6f, 3.0f, 1.0f));
     renderer.setGlobalParam(SlotWeather, glm::vec4(0.0f, 0.0f, 0.4f, 1.0f));
     return fx;

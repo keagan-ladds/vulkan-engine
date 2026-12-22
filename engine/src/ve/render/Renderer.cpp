@@ -642,14 +642,22 @@ VkPipeline Renderer::buildMeshPipeline(const ShaderDesc& desc, PassKind kind)
     PipelineBuilder b;
     b.layout(m_pipelineLayout);
 
-    VkShaderModule vert = VK_NULL_HANDLE, frag = VK_NULL_HANDLE;
+    VkShaderModule vert = VK_NULL_HANDLE, frag = VK_NULL_HANDLE, tesc = VK_NULL_HANDLE, tese = VK_NULL_HANDLE;
+    // Tessellated shaders (colour and wireframe passes; where the device can).
+    auto addTessellation = [&] {
+        if (desc.tessControl.empty() || desc.tessEvaluation.empty() || !m_device.features().tessellation) return;
+        tesc = loadShader(desc.tessControl);
+        tese = loadShader(desc.tessEvaluation);
+        b.tessellation(tesc, tese);
+    };
     if (kind == PassKind::Forward) {
         vert = loadShader(desc.vertex);
         frag = loadShader(desc.fragment);
         const bool wire = desc.wireframe && m_device.features().fillModeNonSolid;
         // Reversed-Z: closer = larger depth, so the test is GREATER_OR_EQUAL.
-        b.shaders(vert, frag)
-            .vertexInput({&binding, 1}, attributes)
+        b.shaders(vert, frag);
+        addTessellation();
+        b.vertexInput({&binding, 1}, attributes)
             .cull(desc.cull)
             .polygonMode(wire ? VK_POLYGON_MODE_LINE : VK_POLYGON_MODE_FILL)
             .colorAttachment(kSceneColorFormat, desc.blend)
@@ -665,8 +673,9 @@ VkPipeline Renderer::buildMeshPipeline(const ShaderDesc& desc, PassKind kind)
         // in front of the surface they were filled with (reversed-Z: + = nearer).
         vert = loadShader(desc.vertex);
         frag = loadShader("wireframe.frag");
-        b.shaders(vert, frag)
-            .vertexInput({&binding, 1}, attributes)
+        b.shaders(vert, frag);
+        addTessellation();
+        b.vertexInput({&binding, 1}, attributes)
             .cull(CullMode::None)
             .polygonMode(VK_POLYGON_MODE_LINE)
             .colorAttachment(kSceneColorFormat, BlendMode::AlphaBlend)
@@ -692,6 +701,8 @@ VkPipeline Renderer::buildMeshPipeline(const ShaderDesc& desc, PassKind kind)
     VkPipeline pipeline = b.build(dev);
     vkDestroyShaderModule(dev, vert, nullptr);
     if (frag) vkDestroyShaderModule(dev, frag, nullptr);
+    if (tesc) vkDestroyShaderModule(dev, tesc, nullptr);
+    if (tese) vkDestroyShaderModule(dev, tese, nullptr);
     return pipeline;
 }
 
@@ -766,7 +777,7 @@ void Renderer::reloadShaders(const std::vector<std::string>& changed)
         const auto shader = w.lock();
         if (!shader) continue;
         const ShaderDesc& d = shader->desc();
-        if (has(d.vertex) || has(d.fragment) || has("wireframe.frag") || has(d.shadowVertex) || has(d.shadowFragment) || has(d.shadowPointFragment)) {
+        if (has(d.vertex) || has(d.fragment) || has(d.tessControl) || has(d.tessEvaluation) || has("wireframe.frag") || has(d.shadowVertex) || has(d.shadowFragment) || has(d.shadowPointFragment)) {
             shader->invalidate(); // rebuilt on next use
             ++rebuilt;
         }

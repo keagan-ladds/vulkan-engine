@@ -1539,6 +1539,7 @@ class StormClouds : public Test {
     TextureProbe* m_probe = nullptr;
     vfx::AtmospherePass* m_sky = nullptr;
     bool m_added = false; ///< the test added the pass (the testbed runs without the effects unless --fx)
+    bool m_wasEnabled = false; ///< the pass's `enabled` before the test (false for one the test added)
     int m_phase = 0, m_wait = 0;
     std::vector<glm::vec3> m_clear; ///< the sky without clouds, one colour per probed pixel
     size_t m_few = 0;               ///< pixels a few cells changed
@@ -1575,6 +1576,8 @@ class StormClouds : public Test {
             m_sky = &r.graph().addPass<vfx::AtmospherePass>();
             m_added = true;
         }
+        m_wasEnabled = !m_added && m_sky->enabled;
+        m_sky->enabled = true;
         m_saved = {m_sky->clouds, m_sky->temporalClouds, m_sky->driveAmbient, m_sky->coverage, m_sky->storms, m_sky->windVelocity};
         m_sky->clouds = false;
         m_sky->coverage = 0.0f; // no cloud layer: only the storm cells are measured
@@ -1657,10 +1660,8 @@ class StormClouds : public Test {
     ~StormClouds() override
     {
         if (!m_sky) return;
-        if (m_added) {
-            ve::GameObject::renderer().graph().removePass("Atmosphere");
-            return;
-        }
+        // (a pass the test added stays, switched off: its graph textures can't be created twice)
+        m_sky->enabled = m_wasEnabled;
         m_sky->clouds = m_saved.clouds;
         m_sky->temporalClouds = m_saved.temporalClouds;
         m_sky->driveAmbient = m_saved.driveAmbient;

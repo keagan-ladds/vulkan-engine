@@ -257,7 +257,8 @@ north (-Z), 90 looks west (-X).
   colour-sounding name needs a `.texture` file or a better name.
 - **Vertex shaders must use `veModelMatrix()`**, never `draw.model`, or
   instanced draws render every instance at the origin. The helper only
-  exists in `.vert` files (`VE_VERTEX_STAGE`, set by CMake).
+  exists in `.vert` files (`VE_VERTEX_STAGE`, set by CMake; `.tesc` / `.tese`
+  files get `VE_TESSELLATION_STAGE`).
 - **Instancing buffers are shared across frames in flight**; ordering
   comes from the memory barriers in `InstanceSystem::recordCulling` (previous
   frame's indirect/vertex reads → this frame's transfer/compute writes).

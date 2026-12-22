@@ -11,8 +11,11 @@
 //    hit's material: ve_raytracing.glsl)
 // Material: params[0] deep colour, params[1] shallow colour,
 //           params[2] = absorption, foam, ripple scale, ripple strength.
+// From below it is a mirror with a window straight up (vfxWaterUnderside).
 #include "ve_lighting.glsl"
 #include "vfx.glsl"
+#include "vfx_water.glsl"
+#include "vfx_water_height.glsl"
 
 layout(location = 0) in vec3 inWorldPos;
 layout(location = 0) out vec4 outColor;
@@ -27,6 +30,8 @@ float waveHeight(vec2 p)
 void main()
 {
     VeMaterial m = veMaterial();
+    // (inside the lens: the surface ends at the water line vfx::UnderwaterPass draws)
+    if (vfxInsideLens(inWorldPos, gl_FragCoord.x * frame.screenSize.z, inWorldPos.y, false, 0.0, 0.0)) discard;
     vec3 V = normalize(frame.cameraPosition.xyz - inWorldPos);
 
     // Normal from the slope of a procedural height field.
@@ -42,6 +47,19 @@ void main()
     }
     float strength = m.params[2].w * (1.0 + rain * 2.0);
     vec3 N = normalize(vec3(-grad.x * strength, 1.0, -grad.y * strength));
+
+    if (frame.cameraPosition.y < inWorldPos.y) {
+        // From below (the camera is under the plane): a mirror of the water
+        // itself, open straight up to what is above (the frame behind shows
+        // through). vfx::UnderwaterPass puts the water in between.
+        VeSurface us = veDefaultSurface(inWorldPos, vec3(0, 1, 0), m.params[0].rgb);
+        us.roughness = 1.0;
+        float sparkle;
+        float mirror = vfxWaterUnderside(N, V, sparkle);
+        vec3 c = veEvaluateLighting(us) * 0.85 + (sparkle > 0.0 ? VFX_SUN_COLOR.rgb * sparkle * vfxSunShadow(inWorldPos) : vec3(0.0));
+        outColor = vec4(c, clamp(mirror + min(sparkle, 1.0), 0.0, 1.0));
+        return;
+    }
 
     // Water depth along the view ray: scene behind the surface minus surface.
     vec2 screenUV = gl_FragCoord.xy * frame.screenSize.zw;

@@ -86,6 +86,17 @@ struct ShaderDesc {
     std::string name = "unnamed";  ///< Shown in logs and compile events ("water").
     std::string vertex = "standard.vert";   ///< SPIR-V file names without .spv, from the shader folder
     std::string fragment = "standard.frag";  ///< Fragment program (SPIR-V name without .spv).
+    /// Tessellation programs (SPIR-V names without .spv; both or neither).
+    /// Set: the mesh's triangles are drawn as 3-point patches, which the
+    /// control program subdivides (by distance, say) and the evaluation
+    /// program places (it writes gl_Position and the fragment program's
+    /// inputs; the vertex program's outputs arrive per control point). Used
+    /// for the colour and wireframe passes only: shadows are drawn from the
+    /// plain mesh. On a device without DeviceFeatures::tessellation the two
+    /// are ignored, so the vertex program must also write gl_Position and
+    /// the fragment inputs itself (see effects/shaders/river.vert).
+    std::string tessControl;
+    std::string tessEvaluation;              ///< See tessControl.
     /// Shadow pass programs. The defaults handle any opaque mesh; override the
     /// vertex shader if your vertex shader moves vertices (e.g. wind sway), so
     /// shadows move too. Contract: see engine/shaders/shadow.vert (with the

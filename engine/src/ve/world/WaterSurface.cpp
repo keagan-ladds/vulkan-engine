@@ -450,21 +450,31 @@ std::shared_ptr<Material> WaterSurface::material(uint64_t body, bool far)
     auto& mat = (far ? m_farMaterials : m_materials)[body];
     if (!mat) {
         auto it = m_looks.find(body);
-        factory()(renderer(), it != m_looks.end() ? it->second : WaterLook{}, WaterMaterialKind{far, farDistance}, mat);
+        factory()(renderer(), it != m_looks.end() ? it->second : WaterLook{},
+                  WaterMaterialKind{far, farDistance, renderer().settings().waterTessellation}, mat);
     }
     return mat;
 }
 
+const WaterLook* WaterSurface::look(uint64_t body) const
+{
+    const auto it = m_looks.find(body);
+    return it != m_looks.end() ? &it->second : nullptr;
+}
+
 void WaterSurface::updateMaterials()
 {
-    const bool farChanged = m_appliedFar != farDistance;
+    const WaterTessellationSettings& tessellation = renderer().settings().waterTessellation;
+    const bool farChanged = m_appliedFar != farDistance || !(m_appliedTessellation == tessellation);
     m_appliedFar = farDistance;
+    m_appliedTessellation = tessellation;
     auto apply = [&](uint64_t id, const WaterLook& look) {
         auto it = m_looks.find(id);
         if (!farChanged && it != m_looks.end() && it->second == look) return;
         m_looks[id] = look;
         for (bool far : {false, true})
-            if (auto& mat = (far ? m_farMaterials : m_materials)[id]; mat) factory()(renderer(), look, WaterMaterialKind{far, farDistance}, mat);
+            if (auto& mat = (far ? m_farMaterials : m_materials)[id]; mat)
+                factory()(renderer(), look, WaterMaterialKind{far, farDistance, tessellation}, mat);
     };
     scene().forEachActive<River>([&](River& r) { apply(r.id(), r); });
     scene().forEachActive<Lake>([&](Lake& l) { apply(l.id(), l); });
@@ -579,6 +589,15 @@ void WaterSurface::drawStats() const
     ImGui::SliderInt("Max disturbers", &sim.maxDisturbers, 0, 256);
     if (simulationPanel()) simulationPanel()();
     else ImGui::TextDisabled("No simulation (the effects module's WaterSimPass runs it)");
+
+    ImGui::SeparatorText("Tessellation near the camera");
+    WaterTessellationSettings& tess = renderer().settings().waterTessellation;
+    if (!renderer().device().features().tessellation) ImGui::TextDisabled("This device has no tessellation shaders: the plain mesh is drawn");
+    ImGui::Checkbox("Tessellate", &tess.enabled);
+    ImGui::SliderFloat("Edge (pixels)", &tess.edgePixels, 2.0f, 64.0f, "%.0f");
+    ImGui::SliderFloat("Finest edge (m)", &tess.minEdge, 0.02f, 1.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
+    ImGui::SliderFloat("Distance (m)", &tess.distance, 5.0f, 300.0f, "%.0f");
+    ImGui::SliderInt("Max level", &tess.maxLevel, 1, 64);
 }
 
 void WaterSurface::clearChunks()
