@@ -81,8 +81,9 @@ struct WaterLook {
     /// shade, with a low sun, and through murky water).
     float caustics = 0.7f;
     float causticScale = 0.6f;    ///< Size of a caustic cell (m across).
-    /// Rainbow fringes on the caustic lines (each colour bent a little
-    /// differently: 0 = white lines, 1 = strong fringes).
+    /// Coloured edges on the caustic lines (each colour bent a little
+    /// differently: 0 = white lines, 1 = the strongest; the lines stay white
+    /// through their middle, the colours never part into separate lines).
     float causticDispersion = 0.35f;
     /// How much the bed seen through the water bends with the ripples
     /// (0 = none, 1 = strong).

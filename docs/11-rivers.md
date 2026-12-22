@@ -833,8 +833,10 @@ with docs, CHANGELOG and an autotest.
        again with depth, in shade, with a low sun, and where a cell shrinks
        to a few pixels.
      - **Dispersion** (optional): the red and blue nets are offset from the
-       green along the sun's direction. This gives rainbow fringes, wider in
-       deeper water.
+       green along the sun's direction. This gives coloured edges, wider in
+       deeper water but never more than a fraction of a line's width: the
+       colours overlap, so a line stays white through its middle (three
+       separate coloured lines are not what dispersion looks like).
    - New `WaterLook` fields:
      - `caustics`: 0.7, 0 = off. The Pond and Swamp presets use less.
      - `causticScale`: the cell size, 0.6 m.

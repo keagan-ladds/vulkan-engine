@@ -91,6 +91,11 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   move it.
 
 ### Changed
+- **Caustic lines keep a white core.** The colour split of the caustics
+  (`WaterLook::causticDispersion`) is limited to a fraction of a line's
+  width, so deep water no longer shows three separate red, green and blue
+  lines: a line is white with a warm edge on one side and a blue one on the
+  other. Looks that relied on wide rainbow bands will read whiter.
 - **The cloud layer draws separate, lumpy cumulus instead of soft round
   blobs.** `clouds.frag` carves the layer's shape deep between round lumps
   (which the light march sees, so they shade each other), makes the density

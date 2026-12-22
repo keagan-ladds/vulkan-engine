@@ -130,6 +130,13 @@ float vfxCausticEdge(vec2 p, float t)
     return md;
 }
 
+// How wide a line's core is (cells from its centre to where it ends), `aa` =
+// cells per pixel.
+float vfxCausticWidth(float aa)
+{
+    return max(0.03, aa * 1.5);
+}
+
 // The lines at `uv` (in cells), `aa` = cells per pixel.
 float vfxCausticLines(vec2 uv, float t, float aa)
 {
@@ -138,7 +145,7 @@ float vfxCausticLines(vec2 uv, float t, float aa)
                                sin(uv.x * 1.7 - t * 0.6) + sin(uv.x * 0.8 + t * 0.5));
     float e = vfxCausticEdge(q, t);
     // Sharp core and a soft glow around it (light not quite in focus).
-    float width = max(0.03, aa * 1.5);
+    float width = vfxCausticWidth(aa);
     float core = 1.0 - smoothstep(0.0, width, e);
     float glow = exp(-e * 14.0);
     // Brighter and fatter in places, dimmer in others (the waves focus
@@ -150,11 +157,17 @@ float vfxCausticLines(vec2 uv, float t, float aa)
 
 // Caustic light at world xz `p` (cells `scale` m across), carried along by
 // `flow` (m/s; zero for still water: two phases half a cycle apart,
-// cross-faded), with each colour shifted along `split` (m: dispersion).
+// cross-faded), with each colour shifted along `split` (m: dispersion). The
+// shift is never more than a fraction of a line's width, whatever is asked
+// for: the colours of a real caustic overlap, so a line is white through its
+// middle with a warm edge on one side and a blue one on the other, never
+// three lines apart.
 vec3 vfxCaustics(vec2 p, vec2 flow, float scale, vec2 split)
 {
     float t = frame.time.x;
     float aa = length(fwidth(p)) / scale;
+    float most = 0.22 * vfxCausticWidth(aa) * scale, asked = length(split);
+    if (asked > most) split *= most / asked;
     vec3 c;
     if (dot(flow, flow) < 1e-4) {
         vec2 uv = p / scale;
