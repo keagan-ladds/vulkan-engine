@@ -689,7 +689,10 @@ vec3 veAmbient(VeSurface s, vec3 V)
     // What stands around the camera, in front of that sky (the camera probe).
     float nearCamera = veCameraProbeWeight(s.position);
     if (nearCamera > 0.0) {
-        vec4 around = veCameraProbe(R, s.roughness) * nearCamera;
+        // Towards the ground only as far as the point is in the open: the lit ground around the camera is not what
+        // a joist under a deck or a leaf in a crown has below it (they keep the ambient ground).
+        float seen = mix(skyMirrored, 1.0, smoothstep(-blur, blur, R.y));
+        vec4 around = veCameraProbe(R, s.roughness) * (nearCamera * seen);
         envSpec = envSpec * (1.0 - around.a) + around.rgb;
     }
     // A reflection probe's cube of the room, where one's box holds the point:

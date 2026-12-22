@@ -882,6 +882,12 @@ int main(int argc, char** argv)
         // cascades many layers deep, so a software renderer spends most of a forest frame here.
         config.renderer.directionalShadowResolution = uint32_t(std::clamp(
             ve::env::integer("SAVANNA_SHADOW_RES", int(config.renderer.directionalShadowResolution)), 256, 8192));
+        // SAVANNA_SHADOW_CASCADES=2 SAVANNA_SHADOW_DISTANCE=60: fewer sun cascades over less ground (default 4 over
+        // 180 m). Every cascade draws its foliage again, whatever its resolution: for quick software-rendered checks.
+        config.renderer.cascadeCount = uint32_t(std::clamp(
+            ve::env::integer("SAVANNA_SHADOW_CASCADES", int(config.renderer.cascadeCount)), 1, int(ve::kMaxCascades)));
+        config.renderer.maxShadowDistance = float(std::clamp(
+            ve::env::integer("SAVANNA_SHADOW_DISTANCE", int(config.renderer.maxShadowDistance)), 10, 1000));
         // ~150k foliage instances in the 4 km world, and the editor briefly
         // holds the old and the new set while it reopens a scene.
         config.renderer.maxInstances = 1u << 19;

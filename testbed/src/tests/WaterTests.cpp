@@ -9,6 +9,7 @@
 #include <ve/core/Engine.hpp>
 #include <ve/core/Time.hpp>
 #include <ve/render/Material.hpp>
+#include <ve/render/ReflectionProbes.hpp>
 #include <ve/scene/Scene.hpp>
 #include <ve/scene/Spline.hpp>
 #include <ve/world/Terrain.hpp>
@@ -597,5 +598,56 @@ class WaterFoam : public WaterScene {
     }
 };
 TB_TEST(WaterFoam, "render.water_foam", "Foam: a splash is froth, then thin foam of bubbles that is gone in seconds; shore foam is per body");
+
+/// The far shore in the water: the camera probe (docs/24-reflection-probes.md section 10).
+class WaterShore : public WaterScene {
+    ve::ReflectionProbePass* m_pass = nullptr;
+    ve::ReflectionProbeSettings m_savedProbes;
+    bool m_tookProbes = false;
+    float m_off = 0.0f;
+
+    /// How red the water below the far shore is: red less blue, averaged (the sky's reflection is blue).
+    static float redness(const Image& img)
+    {
+        const glm::vec3 c = img.mean(img.width * 2 / 5, img.height * 16 / 100, img.width * 3 / 5, img.height * 28 / 100);
+        return c.r - c.b;
+    }
+
+    void setup(Context& ctx) override
+    {
+        WaterScene::setup(ctx);
+        ve::Renderer& r = ve::GameObject::renderer();
+        m_pass = r.graph().findPass<ve::ReflectionProbePass>();
+        m_savedProbes = r.settings().reflectionProbes;
+        m_tookProbes = true;
+        r.settings().reflectionProbes = {};
+        r.settings().reflectionProbes.cameraProbe = false;
+        m_lake->rippleScale = 0.3f;
+        // A tall red wall along the far shore. The camera looks down at the water: only the wall's foot is in the picture.
+        box(ctx, "Wall", {0.0f, kGround + 8.0f, -42.0f}, {30.0f, 8.0f, 0.5f}, {0.8f, 0.05f, 0.04f, 1.0f}, ve::BodyType::Static, false);
+        const glm::vec3 eye(0.0f, kLevel + 1.7f, 0.0f);
+        m_steps.push_back({"shore_off", [=](Context& c) { c.lookAt(eye, eye + glm::vec3(0.0f, -0.55f, -1.0f)); },
+                           [this](Context&, const Image& img) { m_off = redness(img); }, 10});
+        m_steps.push_back({"shore_on", [](Context&) { ve::GameObject::renderer().settings().reflectionProbes.cameraProbe = true; },
+                           [this](Context& c, const Image& img) {
+                               const float on = redness(img);
+                               c.check("the lake reflects its far shore, though most of it is out of the picture", m_pass && m_pass->cameraProbeReady() && on > m_off + 0.1f,
+                                       "red less blue " + fmt(on) + " (sky alone: " + fmt(m_off) + ")");
+                           },
+                           40});
+        m_steps.push_back({"shore_behind", [=](Context& c) { c.lookAt(eye, eye + glm::vec3(0.0f, -0.55f, 1.0f)); },
+                           [this](Context& c, const Image& img) {
+                               const float behind = redness(img);
+                               c.check("towards the shore without a wall it still reflects the sky", behind < m_off + 0.05f, "red less blue " + fmt(behind));
+                           },
+                           20});
+    }
+
+    ~WaterShore() override
+    {
+        if (m_tookProbes) ve::GameObject::renderer().settings().reflectionProbes = m_savedProbes;
+    }
+};
+TB_TEST(WaterShore, "render.water_shore", "The camera probe in water: a lake reflects its far shore, also the part that is off screen");
 
 } // namespace

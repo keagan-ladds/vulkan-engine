@@ -9,7 +9,9 @@
 //   capture   one cube face per frame, drawn with the scene's own shaders
 //             (PassKind::Capture) from the probe's point: not lit, but what a
 //             cube is lit from - base colour, normal + roughness, emitted
-//             light and the distance to each texel;
+//             light and the distance to each texel, drawn four times larger
+//             and averaged down with how much of each texel is covered
+//             (probe_resolve.frag);
 //   light     the captured texels lit with this frame's sun, sky and the
 //             light the room bounces (probe_relight.frag), again and again,
 //             so the cube follows the time of day and the weather;
@@ -46,6 +48,10 @@ class ReflectionProbePass : public RenderPass {
 public:
     static constexpr uint32_t kFaceSize = 64; ///< Texels across a face of a probe's cube.
     static constexpr uint32_t kBlurSize = 16; ///< Texels across a face of its blurred copies.
+    /// A face is drawn this many times larger each way and averaged down, so
+    /// that thin things (reeds, a far bank, a fence) cover the share of a
+    /// texel they fill instead of hitting or missing it.
+    static constexpr uint32_t kCaptureScale = 4;
 
     ReflectionProbePass();
     ~ReflectionProbePass() override;
@@ -112,7 +118,8 @@ private:
     uint32_t m_captures = 0, m_relights = 0;
     TextureId m_albedo = kNoTexture, m_normal = kNoTexture, m_emissive = kNoTexture, m_depth = kNoTexture, m_lit = kNoTexture;
     std::array<TextureId, kReflectionProbeBlurLevels> m_blur{kNoTexture, kNoTexture, kNoTexture, kNoTexture};
-    PipelineHandle m_relightPipeline, m_blurPipeline;
+    TextureId m_drawEmissive = kNoTexture, m_drawNormal = kNoTexture, m_drawAlbedo = kNoTexture; ///< the face as drawn (kCaptureScale x)
+    PipelineHandle m_relightPipeline, m_blurPipeline, m_resolvePipeline;
 };
 
 } // namespace ve

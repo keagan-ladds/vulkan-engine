@@ -29,6 +29,11 @@ struct RelightPush {
     glm::vec4 capture;                         ///< xyz = capture point
 };
 
+struct ResolvePush {
+    uint32_t emissive, normal, albedo; ///< the face as drawn (bindless 2D)
+    uint32_t scale;                    ///< drawn texels per cube texel, each way
+};
+
 struct BlurPush {
     uint32_t source, slot, face, taps;
     float radius; ///< tangent of the blur cone's half angle
@@ -57,6 +62,7 @@ ReflectionProbePass::~ReflectionProbePass()
 {
     renderer().destroyPipeline(m_relightPipeline);
     renderer().destroyPipeline(m_blurPipeline);
+    renderer().destroyPipeline(m_resolvePipeline);
 }
 
 void ReflectionProbePass::setup(RenderGraph& g)
@@ -78,11 +84,23 @@ void ReflectionProbePass::setup(RenderGraph& g)
     for (uint32_t l = 0; l < kReflectionProbeBlurLevels; ++l) m_blur[l] = g.createTexture("ProbeBlur" + std::to_string(l + 1), cube);
     GraphTextureDesc depth;
     depth.format = Renderer::kShadowFormat;
-    depth.width = depth.height = kFaceSize;
+    depth.width = depth.height = kFaceSize * kCaptureScale;
     m_depth = g.createTexture("ProbeCaptureDepth", depth);
+    GraphTextureDesc draw;
+    draw.width = draw.height = kFaceSize * kCaptureScale;
+    draw.sampler = SamplerType::LinearClamp;
+    draw.format = Renderer::kSceneColorFormat;
+    m_drawEmissive = g.createTexture("ProbeDrawEmissive", draw);
+    draw.format = Renderer::kSceneNormalFormat;
+    m_drawNormal = g.createTexture("ProbeDrawNormal", draw);
+    draw.format = Renderer::kSceneAlbedoFormat;
+    m_drawAlbedo = g.createTexture("ProbeDrawAlbedo", draw);
 
     m_relightPipeline = renderer().createFullscreenPipeline({.fragment = "probe_relight.frag", .colorFormats = {Renderer::kSceneColorFormat}});
     m_blurPipeline = renderer().createFullscreenPipeline({.fragment = "probe_blur.frag", .colorFormats = {Renderer::kSceneColorFormat}});
+    m_resolvePipeline = renderer().createFullscreenPipeline(
+        {.fragment = "probe_resolve.frag",
+         .colorFormats = {Renderer::kSceneColorFormat, Renderer::kSceneNormalFormat, Renderer::kSceneAlbedoFormat}});
 }
 
 void ReflectionProbePass::invalidate()
@@ -243,6 +261,9 @@ void ReflectionProbePass::declare(PassBuilder& b)
         return;
     }
     if (m_job.kind == Job::Kind::Capture) {
+        b.use(m_drawEmissive, Access::ColorAttachment);
+        b.use(m_drawNormal, Access::ColorAttachment);
+        b.use(m_drawAlbedo, Access::ColorAttachment);
         b.use(m_emissive, Access::ColorAttachment);
         b.use(m_normal, Access::ColorAttachment);
         b.use(m_albedo, Access::ColorAttachment);
@@ -294,15 +315,21 @@ void ReflectionProbePass::execute(RenderContext& ctx)
             items.push_back(i);
         }
         if (!ready) return;
-        const int layer = int(m_job.slot * 6 + m_job.face);
-        ctx.beginRendering({{m_emissive, true, glm::vec4(0.0f, 0.0f, 0.0f, kSkyDistance), layer},
-                            {m_normal, true, glm::vec4(0.0f), layer},
-                            {m_albedo, true, glm::vec4(0.0f), layer}},
+        ctx.beginRendering({{m_drawEmissive, true, glm::vec4(0.0f, 0.0f, 0.0f, kSkyDistance)},
+                            {m_drawNormal, true, glm::vec4(0.0f)},
+                            {m_drawAlbedo, true, glm::vec4(0.0f)}},
                            {m_depth, true, 1.0f});
         DrawState state;
         for (uint32_t i : items) r.drawItem(ctx, ctx.frame->items[i], PassKind::Capture, kProbeCaptureView, 0, kDrawFlagCapture, state);
         if (view.cullView != 0xFFFFFFFFu) r.instances().draw(ctx, view.cullView, PassKind::Capture, kProbeCaptureView, state);
         ctx.endRendering();
+        // Averaged down into the cube's face, with each texel's cover (probe_resolve.frag).
+        g.transition(ctx.cmd, m_drawEmissive, Access::Sampled);
+        g.transition(ctx.cmd, m_drawNormal, Access::Sampled);
+        g.transition(ctx.cmd, m_drawAlbedo, Access::Sampled);
+        const int layer = int(m_job.slot * 6 + m_job.face);
+        ctx.fullscreen({{m_emissive, false, glm::vec4(0.0f), layer}, {m_normal, false, glm::vec4(0.0f), layer}, {m_albedo, false, glm::vec4(0.0f), layer}},
+                       m_resolvePipeline, ResolvePush{g.sampled(m_drawEmissive), g.sampled(m_drawNormal), g.sampled(m_drawAlbedo), kCaptureScale});
         ++(m_job.camera ? m_camera.captured : m_slots[m_job.slot].captured);
         ++m_captures;
         return;

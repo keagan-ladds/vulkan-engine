@@ -292,6 +292,10 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   faded in), with trees, impostors and the terrain in it. On by default
   (`cameraProbe`; `VE_CAMERA_PROBE=0` switches it off for a comparison);
   custom shaders with their own reflection use `veCameraProbe(R, roughness)`.
+- **Sandbox: `SAVANNA_SHADOW_CASCADES` and `SAVANNA_SHADOW_DISTANCE`** set the
+  sun's cascades (default 4) and how far they reach (default 180 m), for
+  quick frames of heavy scenes on a software renderer
+  (docs/04-agent-handoff.md).
 - **Foam that looks like foam** ([docs/11-rivers.md](docs/11-rivers.md)
   section 16). The water's foam is drawn from a sheet of packed bubbles
   (`vfx::foamSheet`, cooked with the game's generated data) instead of a

@@ -194,7 +194,9 @@ for the game world.
 4. **Built: the camera probe** for the open world (section 10): two cubes
    it alternates between and fades, trees and impostors in the capture,
    `veCameraProbe` in `veAmbient` (so glass and every lit surface) and in
-   the water shaders. Testbed `render.camera_probe`.
+   the water shaders. Testbed `render.camera_probe` (a ball beside a wall:
+   its colour, its brightness, thin poles, range, following the camera) and
+   `render.water_shore`.
 5. **Diffuse**: `AmbientProbe` takes its light from a probe; ray-traced hit
    shading uses probes for its ambient.
 6. **HDRI override** for look-dev.
@@ -233,7 +235,7 @@ Shadow stage after the shadow maps):
 
 | Step | When | What |
 |---|---|---|
-| Capture | once per probe, one cube face per frame (six frames) | the scene drawn from the capture point with its own shaders (`PassKind::Capture`), unlit: `ProbeAlbedo` (base colour, metallic), `ProbeNormal` (normal, roughness), `ProbeEmissive` (emitted light, distance in alpha). A face waits while a pipeline it needs is still compiling |
+| Capture | once per probe, one cube face per frame (six frames) | the scene drawn from the capture point with its own shaders (`PassKind::Capture`), unlit: `ProbeAlbedo` (base colour, cover), `ProbeNormal` (normal, roughness), `ProbeEmissive` (emitted light, distance in alpha). It is drawn four times larger each way and averaged down (`probe_resolve.frag`), keeping how much of each texel was hit (its cover, in `ProbeAlbedo`'s alpha): a reed or a fence pole covers its share of a texel instead of hitting or missing it. A face waits while a pipeline it needs is still compiling |
 | Light | all six faces after the capture, then `relightFaces` per frame going round the probes | `probe_relight.frag` into `ProbeLit`: sun x a shadow marched through the probe's distances + sky x the share of it the texel sees (five marches) + the cube's most blurred copy from the round before as bounce + emitted light. Texels that saw nothing are the sky environment |
 | Blur | after a probe's sixth face | `probe_blur.frag`: `ProbeBlur1..4` (16² faces) for roughness 0.25, 0.5, 0.75, 1, each from the one before |
 | Reflect | every lit pixel | `veReflectionProbes` in `ve_lighting.glsl`, called by `veAmbient`: box-projected lookup, blur by roughness, faded over `fade` metres at the box's faces, averaged where boxes overlap. It replaces the sky / `AmbientProbe` reflection; ray-traced and screen-space reflections still come first |
@@ -264,7 +266,10 @@ light and what changed around a camera that stands still.
   the cube's surfaces along the reflected ray in front of the sky reflection
   there was before (`veCameraProbe`, `veCameraProbeWeight`). No box
   projection: it is what the camera's surroundings look like, right for what
-  is far and roughly right for what is near the camera. Beyond the range a
+  is far and roughly right for what is near the camera. Below the horizon it
+  counts only as far as the point is in the open (`veSkyVisibility`): the lit
+  ground around the camera is not what a joist under a deck or a leaf inside
+  a crown has below it, so those keep the ambient ground. Beyond the range a
   surface reflects sky as before, because what stands around the camera says
   nothing about what stands around it. The water shaders (`river.frag`,
   `water.frag`, the far look) read it at any distance, since a water surface

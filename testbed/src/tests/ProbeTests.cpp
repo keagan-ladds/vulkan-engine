@@ -15,9 +15,11 @@
 
 #include <glm/gtc/packing.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -44,6 +46,20 @@ protected:
                         ++n;
                     }
             return n ? sum / float(n) : glm::vec3(0.0f);
+        }
+        /// The least and the most of `value` over the pixels of that square.
+        std::pair<float, float> range(const glm::mat4& viewProj, const glm::vec3& world, int half, const std::function<float(const glm::vec3&)>& value) const
+        {
+            const glm::vec4 clip = viewProj * glm::vec4(world, 1.0f);
+            const int cx = int((clip.x / clip.w * 0.5f + 0.5f) * float(width)), cy = int((clip.y / clip.w * 0.5f + 0.5f) * float(height));
+            float low = 1e9f, high = -1e9f;
+            for (int y = std::max(cy - half, 0); y <= std::min(cy + half, int(height) - 1); ++y)
+                for (int x = std::max(cx - half, 0); x <= std::min(cx + half, int(width) - 1); ++x) {
+                    const float v = value(px[size_t(y) * width + size_t(x)]);
+                    low = std::min(low, v);
+                    high = std::max(high, v);
+                }
+            return {low, high};
         }
     };
     struct Step {
@@ -254,8 +270,14 @@ class CameraProbeWall : public ProbeTest {
     static constexpr float kBallRadius = 0.7f;
     static constexpr glm::vec3 kWall{-8.0f, 3.0f, 0.0f}; ///< the wall's middle
 
-    glm::vec3 m_off{0.0f};
+    // (a texel of the cube is about 28 cm across there: each holds a pole, none is filled by one)
+    static constexpr int kPoles = 66;
+    static constexpr float kPoleSpacing = 0.24f, kPoleWidth = 0.08f; ///< a third of the fence is pole
+
+    glm::vec3 m_off{0.0f}, m_on{0.0f};
     uint32_t m_capturesBefore = 0;
+    ve::GameObject* m_wall = nullptr;
+    std::vector<ve::GameObject*> m_fence;
 
     glm::vec3 side() const { return mirrorOnBall(kBall, kBallRadius, m_eye, kWall); }
 
@@ -263,7 +285,13 @@ class CameraProbeWall : public ProbeTest {
     {
         ve::Renderer& r = ve::GameObject::renderer();
         begin("Testbed camera probe");
-        box(ctx, "Wall", kWall, {0.3f, 3.0f, 8.0f}, {0.75f, 0.05f, 0.04f, 1.0f}, ve::BodyType::Static, false);
+        m_wall = &box(ctx, "Wall", kWall, {0.3f, 3.0f, 8.0f}, {0.75f, 0.05f, 0.04f, 1.0f}, ve::BodyType::Static, false);
+        // The wall's place taken by thin poles, each narrower than a texel of the cube from there.
+        for (int i = 0; i < kPoles; ++i) {
+            const glm::vec3 at = kWall + glm::vec3(0.0f, 0.0f, (float(i) - 0.5f * float(kPoles - 1)) * kPoleSpacing);
+            m_fence.push_back(&box(ctx, "Pole", at, {0.5f * kPoleWidth, 3.0f, 0.5f * kPoleWidth}, {0.75f, 0.05f, 0.04f, 1.0f}, ve::BodyType::Static, false));
+            m_fence.back()->setActive(false);
+        }
         auto chrome = r.createStandardMaterial();
         chrome->setBaseColor({0.95f, 0.95f, 0.95f, 1.0f}).setMetallic(1.0f).setRoughness(0.04f);
         ve::GameObject& sphere = ctx.spawn("Ball");
@@ -278,8 +306,12 @@ class CameraProbeWall : public ProbeTest {
                            }});
         m_steps.push_back({"on", [](Context&) { ve::GameObject::renderer().settings().reflectionProbes.cameraProbe = true; }, shown,
                            [this](Context& c, const Picture& p, const glm::mat4& vp) {
-                               const glm::vec3 ball = p.around(vp, side());
+                               const glm::vec3 ball = m_on = p.around(vp, side());
                                c.check("with it the ball's side reflects the red wall", reddish(ball), "ball " + fmt(ball) + " (was " + fmt(m_off) + ")");
+                               const glm::vec3 wall = p.around(vp, kWall + glm::vec3(0.3f, -1.0f, -4.0f));
+                               const float ratio = luminance(ball) / std::max(luminance(wall), 1e-4f);
+                               c.check("as bright as the wall is itself: the cube is lit as the scene is", ratio > 0.7f && ratio < 1.3f,
+                                       fmt(ratio) + " of the wall's " + fmt(wall));
                                const glm::vec3 top = p.around(vp, kBall + glm::normalize(glm::vec3(0.0f, 1.0f, 0.35f)) * kBallRadius);
                                c.check("and its top still reflects the sky", !reddish(top) && top.b > 0.02f, "top " + fmt(top));
                            },
@@ -301,6 +333,22 @@ class CameraProbeWall : public ProbeTest {
                                c.check("the probe followed the camera: captured again from the new place, and the wall is still in the ball",
                                        m_pass->captures() >= m_capturesBefore + 6 && reddish(ball),
                                        std::to_string(m_pass->captures() - m_capturesBefore) + " faces captured, ball " + fmt(ball));
+                           },
+                           40});
+        m_steps.push_back({"fence",
+                           [this](Context& c) {
+                               m_wall->setActive(false);
+                               for (ve::GameObject* pole : m_fence) pole->setActive(true);
+                               m_capturesBefore = m_pass->captures();
+                               look(c, {0.0f, 1.5f, 6.0f}, kBall); // (as in the first two steps: the same sky is mirrored)
+                           },
+                           // (12: one whole cube captured after the change, whatever was under way)
+                           [this] { return m_pass->captures() >= m_capturesBefore + 12 && m_pass->cameraProbeReady(); },
+                           [this](Context& c, const Picture& p, const glm::mat4& vp) {
+                               // How far each pixel is from the sky (0) to the wall (1), by its blue.
+                               const auto [low, high] = p.range(vp, side(), std::max(1, int(p.width) / 320), [this](const glm::vec3& px) { return (m_off.b - px.b) / (m_off.b - m_on.b); });
+                               c.check("a fence of thin poles covers its share of the reflection: no texel all pole, none all sky", low > 0.03f && high < 0.75f,
+                                       "cover " + fmt(low) + " to " + fmt(high) + " (poles are " + fmt(kPoleWidth / kPoleSpacing) + " of the fence)");
                            },
                            40});
     }
