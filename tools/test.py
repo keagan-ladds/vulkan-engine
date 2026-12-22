@@ -57,7 +57,7 @@ RULES = [
     ("engine/shaders/*", ["render.*"], ["render"]),
     ("effects/*", ["render.*"], ["gameplay", "render"]),
     ("engine/src/ve/world/*", ["render.impostor*", "render.wind*", "render.leaf*"], ["gameplay", "render"]),
-    ("engine/src/ve/world/Water*", ["render.water_tessellation", "render.underwater"], []),
+    ("engine/src/ve/world/Water*", ["render.water_tessellation", "render.underwater", "render.water_foam"], []),
     ("engine/src/ve/editor/*", ["editor.*"], []),
     ("engine/src/ve/net/*", ["net.*"], []),
     ("engine/src/ve/nav/*", ["nav.*"], ["gameplay", "ai"]),

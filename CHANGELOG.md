@@ -91,6 +91,14 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   move it.
 
 ### Changed
+- **No shore foam unless a water body asks for it.** `WaterLook::shoreFoam`
+  defaults to 0 (was 0.5): still and slow fresh water has no foam at its
+  edge. Bodies saved in a scene keep their value; one that relied on the
+  default sets `shoreFoam` (1 = a plain line). What it draws changed too:
+  thin foam from the sheet, mostly where the water is fast.
+- **Splashes and wakes foam differently.** `WaterSurface::splash` reaches
+  full froth at strength 0.25 (was 0.5), a moving `WaterDisturber` leaves half
+  the foam it did, and `WaterSimPass::foamDecay` is 0.45 /s (was 0.35).
 - **Caustic lines keep a white core.** The colour split of the caustics
   (`WaterLook::causticDispersion`) is limited to a fraction of a line's
   width, so deep water no longer shows three separate red, green and blue
@@ -257,6 +265,17 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   vegetation already placed, rather than rebuilt after loading.
 
 ### Added
+- **Foam that looks like foam** ([docs/11-rivers.md](docs/11-rivers.md)
+  section 16). The water's foam is drawn from a sheet of packed bubbles
+  (`vfx::foamSheet`, cooked with the game's generated data) instead of a
+  thresholded noise: thin foam is lone bubbles, clusters and strands with open
+  water between them, and it fills in bubble by bubble. It is lit with the
+  bubbles' own normals (matte, no sky mirror where it lies, sun glints on the
+  big domes). A splash is *froth* first (white all through, the water around
+  it pale with air) and leaves foam that is gone in seconds:
+  `WaterSimPass::frothDecay` and `breakSpeed` (the surface speed from which
+  moving water foams) are new, next to `foamDecay`. Testbed:
+  `render.water_foam`.
 - **Under water: `vfx::UnderwaterPass`** (`vfx::Effects::underwater`;
   [docs/11-rivers.md](docs/11-rivers.md) section 15). With the camera in a
   river, a lake or a `vfx::Water` plane the picture below the water line is

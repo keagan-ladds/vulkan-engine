@@ -70,7 +70,10 @@ struct WaterLook {
     glm::vec4 deepColor{0.05f, 0.09f, 0.06f, 1.0f};    ///< Colour of deep water (linear RGBA).
     glm::vec4 shallowColor{0.22f, 0.25f, 0.15f, 1.0f}; ///< Colour of shallow water near the shore (linear RGBA).
     float absorption = 1.2f;      ///< How quickly the colour goes from shallow to deep (per metre of water).
-    float shoreFoam = 0.5f;       ///< Foam where the water meets the ground (0 = none).
+    /// Foam where the water meets the ground (0 = none, the default: still and slow fresh water has no foam
+    /// at its edge; 1 = a plain line of it). Most of it only shows where the water is fast (over about 1 m/s);
+    /// still water gets half. Foam from splashes and from things moving in the water is not this (WaterSimSettings::foam).
+    float shoreFoam = 0.0f;
     float rapidsFoam = 1.0f;      ///< Foam and rough water where the river is turbulent (rapids, joins; 0 = none).
     float flowScale = 4.0f;       ///< Size of the flowing ripple pattern (m per repeat).
     float flowStrength = 0.5f;    ///< Normal strength of the flowing pattern (0 = flat).

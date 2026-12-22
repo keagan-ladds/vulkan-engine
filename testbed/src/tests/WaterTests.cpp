@@ -533,4 +533,69 @@ class Underwater : public WaterScene {
 TB_TEST(Underwater, "render.underwater",
         "Under water: the pass finds the water at the camera; the water line and its meniscus; fog by colour, caustics, god rays; the surface from below");
 
+/// Foam: a splash is froth first, then thin foam of bubbles that goes; shore foam is the body's to set.
+class WaterFoam : public WaterScene {
+    Image m_clean, m_impact, m_shore;
+    /// How much of the box around the picture's centre (`half` of its height each way) is foam: far whiter than the clean water there.
+    float foamShare(const Image& img, const Image& clean, float half) const
+    {
+        const uint32_t cx = img.width / 2, cy = img.height / 2, r = uint32_t(float(img.height) * half);
+        size_t n = 0, foam = 0;
+        for (uint32_t y = cy - r; y < cy + r; ++y)
+            for (uint32_t x = cx - r; x < cx + r; ++x, ++n) {
+                const glm::vec3 a = img.at(x, y), b = clean.at(x, y);
+                foam += std::min({a.r, a.g, a.b}) > 2.0f * std::min({b.r, b.g, b.b}) + 0.08f;
+            }
+        return float(foam) / float(std::max<size_t>(n, 1));
+    }
+
+    void setup(Context& ctx) override
+    {
+        WaterScene::setup(ctx);
+        m_lake->caustics = 0.0f;
+        m_lake->shoreFoam = 0.0f;
+        const glm::vec3 eye(0.0f, kLevel + 2.4f, 0.0f), at(0.0f, kLevel, -3.0f);
+        m_steps.push_back({"clean", [=](Context& c) { c.lookAt(eye, at); }, [this](Context&, const Image& img) { m_clean = img; }, 10});
+        m_steps.push_back({"impact",
+                           [=](Context& c) { c.root().scene().findFirst<ve::WaterSurface>()->splash(at, 0.5f, 0.25f); },
+                           [this](Context& c, const Image& img) {
+                               m_impact = img;
+                               const float share = foamShare(img, m_clean, 0.12f);
+                               c.check("a splash starts as froth: a white patch where it hit", share > 0.12f,
+                                       fmt(share * 100.0f, 0) + " % of the middle of the picture is foam");
+                           },
+                           5});
+        m_steps.push_back({"lace",
+                           [](Context&) {},
+                           [this](Context& c, const Image& img) {
+                               const float core = foamShare(img, m_clean, 0.1f), around = foamShare(img, m_clean, 0.3f),
+                                           before = foamShare(m_impact, m_clean, 0.3f);
+                               c.check("a second and a half later it is thin foam: bubbles with open water between them, spread wider than the froth was",
+                                       core > 0.05f && core < 0.85f && around > 0.02f && around < 0.5f,
+                                       fmt(core * 100.0f, 0) + " % foam in the middle, " + fmt(around * 100.0f, 0) + " % around it (" +
+                                           fmt(before * 100.0f, 0) + " % at the impact)");
+                           },
+                           40});
+        m_steps.push_back({"gone",
+                           [](Context&) {},
+                           [this](Context& c, const Image& img) {
+                               const float left = foamShare(img, m_clean, 0.22f);
+                               c.check("fresh water's foam doesn't last: ten seconds on the water is clean", left < 0.01f, fmt(left * 100.0f, 1) + " % foam left");
+                           },
+                           300});
+        // The shore: this body's shoreFoam decides.
+        const glm::vec3 bank(0.0f, kLevel, -36.0f);
+        m_steps.push_back({"shore_clean", [=](Context& c) { c.lookAt(bank + glm::vec3(0.0f, 1.3f, 3.5f), bank); },
+                           [this](Context&, const Image& img) { m_shore = img; }, 12});
+        m_steps.push_back({"shore_foam", [this](Context&) { m_lake->shoreFoam = 1.5f; },
+                           [this](Context& c, const Image& img) {
+                               const float foam = foamShare(img, m_shore, 0.2f);
+                               c.check("shore foam is the water body's to set: none at 0, a line of it at the bank when turned up", foam > 0.002f && foam < 0.5f,
+                                       fmt(foam * 100.0f, 1) + " % of the view of the bank is foam with it, none without");
+                           },
+                           12});
+    }
+};
+TB_TEST(WaterFoam, "render.water_foam", "Foam: a splash is froth, then thin foam of bubbles that is gone in seconds; shore foam is per body");
+
 } // namespace

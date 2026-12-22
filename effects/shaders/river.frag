@@ -17,6 +17,7 @@
 //           the look fades into river_far.frag's over the last 40 % before it);
 //           params[4] = caustics strength, caustic cell size (m), refraction, caustic dispersion,
 //           textures[0] sky view LUT, textures[1] ripples (rg normal, b foam, a height),
+//           textures[2] the foam sheet (vfx::foamSheet),
 //           textures[3] the scene behind (vfx::WaterRefractionPass;
 //           VE_INVALID: blend over the scene instead, no refraction or caustics).
 // Looking in: the bed (the copy, bent by the ripples and never by what is in
@@ -78,7 +79,7 @@ void main()
     vec2 slope = ((fine.rg * 2.0 - 1.0) + (broad.rg * 2.0 - 1.0) * 0.6) * flowStrength;
     // Ripples from things moving in the water (vfx::WaterSimPass): the
     // normal tilts away from the simulated height's slope.
-    vec3 sim = vfxWaterSim(inWorldPos.xz);
+    vec4 sim = vfxWaterSim(inWorldPos.xz);
     slope -= clamp(sim.xy, vec2(-0.5), vec2(0.5));
 
     vec2 p = inWorldPos.xz * m.params[2].z;
@@ -127,16 +128,50 @@ void main()
     }
 #endif
 
-    // Foam: the shore (wider where the water is fast), rapids and joins.
+    // Foam. Bubbles lying on the surface, from two sources: what moved
+    // through the water or fell into it (the simulation's foam, and its
+    // froth: the white water of a fresh splash), and the shore, where moving
+    // water works against the ground (this body's shore foam: more of it the
+    // faster the water; still water keeps half). Both are drawn from the
+    // foam sheet (vfxFoam): a raft of bubbles that thins to clusters, strands
+    // and lone bubbles. Rapids and joins keep their own broken white water.
     float pattern = mix(fine.b, broad.b, 0.35);
-    float shoreFoam = smoothstep(0.25 + 0.2 * speed, 0.0, depth) * m.params[2].y * (0.5 + 0.5 * pattern);
+    float shoreAmount = smoothstep(0.3 + 0.2 * speed, 0.02, depth) * m.params[2].y * (0.5 + 0.5 * smoothstep(0.15, 1.2, speed)) *
+                        (0.7 + 0.6 * pattern);
     float t = clamp(turb, 0.0, 1.0);
     float rapids = smoothstep(1.0 - 0.6 * t, 1.2 - 0.6 * t, pattern) * min(turb * 1.5, 1.0);
-    float wake = smoothstep(0.05, 0.6, sim.z * (0.55 + 0.9 * pattern)); // foam disturbers left, broken up
-    float foam = clamp(shoreFoam + rapids + wake, 0.0, 1.0);
-    VeSurface fs = veDefaultSurface(inWorldPos, N, vec3(0.85));
+    float amount = max(shoreAmount, sim.z + sim.w);
+    float wake = 0.0, white = 1.0;
+    vec2 tilt = vec2(0.0);
+    if (amount > 0.004) {
+        // (carried by the flow: two phases half a cycle apart, cross-faded, as the caustics are)
+        if (flowing > 0.5 && dot(flow, flow) > 1e-4) {
+            const float cycle = 4.0;
+            float p0 = fract(frame.time.x / cycle), p1 = fract(frame.time.x / cycle + 0.5), w1, k = abs(1.0 - 2.0 * p0);
+            vec2 t1;
+            float a = vfxFoam(m.textures[2], inWorldPos.xz - flow * ((p0 - 0.5) * cycle), amount, tilt, white);
+            float b = vfxFoam(m.textures[2], inWorldPos.xz - flow * ((p1 - 0.5) * cycle) + vec2(0.23, 0.41), amount, t1, w1);
+            wake = mix(a, b, k);
+            tilt = mix(tilt, t1, k);
+            white = mix(white, w1, k);
+        } else {
+            wake = vfxFoam(m.textures[2], inWorldPos.xz, amount, tilt, white);
+        }
+    }
+    // Lit as what it is: matte white bubbles with their own bumps (the mirror
+    // of the sky is gone where they lie), a glint of the sun on each dome,
+    // and the water showing through the clear middle of the big ones.
+    vec3 Nf = normalize(vec3(N.x * 0.4 + tilt.x * 1.3, 1.0, N.z * 0.4 + tilt.y * 1.3));
+    VeSurface fs = veDefaultSurface(inWorldPos, Nf, vec3(0.6) * mix(0.72, 1.0, white));
     fs.roughness = 1.0;
     vec3 foamColor = veEvaluateLighting(fs);
+    float domes = pow(max(dot(reflect(-V, Nf), VFX_SUN.xyz), 0.0), 90.0) * wake * (1.15 - white);
+    if (domes > 0.001) foamColor += VFX_SUN_COLOR.rgb * domes * 2.0 * vfxSunShadow(inWorldPos);
+    float foam = clamp(wake * mix(0.3, 1.0, white) + rapids, 0.0, 1.0);
+    // Air in the water under and around fresh foam: the water itself pales.
+    float aerated = clamp(sim.w * 0.8 + sim.z * 0.2, 0.0, 0.6);
+    vec3 paleWater = veEvaluateLighting(veDefaultSurface(inWorldPos, vec3(0.0, 1.0, 0.0), mix(vec3(0.6), m.params[1].rgb * 2.0, 0.45)));
+    lit = mix(lit, paleWater, aerated);
 
     vec3 color;
     float alpha;
@@ -198,7 +233,7 @@ void main()
         // shallow colour's hue passes most), replaced by the scattered light.
         vec3 hue = m.params[1].rgb / max(max(m.params[1].r, m.params[1].g), max(m.params[1].b, 1e-3));
         vec3 transmit = exp(-m.params[2].x * (vec3(1.2) - 0.6 * hue) * path);
-        vec3 under = behind * transmit + lit * (vec3(1.0) - transmit);
+        vec3 under = mix(behind * transmit + lit * (vec3(1.0) - transmit), lit, aerated); // (aerated water is cloudy: it hides the bed)
         float F = 0.02 + 0.98 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
         color = mix(mix(under, reflection, F), foamColor, foam);
         alpha = smoothstep(0.0, 0.08, depth); // soft edge where water meets land

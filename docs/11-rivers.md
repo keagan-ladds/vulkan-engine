@@ -335,6 +335,9 @@ reads as still water. Moving water needs textures moved along the flow:
      downstream. This is approximated from the depth buffer, and the
      interaction simulation (section 9) does it properly;
   4. **joins**: a foam line where two flows meet.
+
+  (As built, the shore's foam and the simulation's are drawn from the foam
+  sheet, and shore foam is off by default: section 16.)
 - **Rapids** come from the profile: a drop of more than about 2 % over 10 m
   gives turbulence, which raises the normal strength and foam. Where a lock
   makes a sharp drop (a weir or small fall), there is a band of foam. Real
@@ -474,7 +477,7 @@ changeable at runtime; a change re-creates the textures and starts flat):
 | `resolution` | 512 | texels across each window (64-1024) |
 | `innerSize` | 32 m | size of the finest window; each next one is twice the size |
 | `lookAhead` | 0.25 | how far the windows sit ahead of the camera, as a fraction of their size |
-| `foam` | true | the foam textures (off: ripples only) |
+| `foam` | true | froth and foam (section 16; off: ripples only) |
 | `maxDisturbers` | 64 | disturbers fed per frame, nearest the camera first |
 
 A low quality preset might be 2 cascades of 128²; a high one 4 of 512².
@@ -972,3 +975,62 @@ Testbed: `render.water_tessellation` (the dent of a splash is a real hollow,
 waves move the water's edge on a plate, the plain mesh without device
 support) and `render.underwater` (nothing above the line, fog and its colour
 order, the meniscus band, caustics, god rays, Snell's window).
+
+## 16. Foam
+
+The game is fresh water, and fresh water's foam is short-lived: a splash is
+white for a moment, leaves a patch of bubbles, and seconds later the water is
+clean. Three things make that.
+
+**Froth and foam in the simulation** (`water_sim.frag`). The state keeps two
+amounts. *Froth* (a) is water full of air, white all through: a disturber or a
+splash puts it in, and it clears in a fraction of a second
+(`WaterSimPass::frothDecay`, 3 /s). *Foam* (b) is the bubbles lying on the
+surface afterwards: part of the froth that clears becomes foam, and more forms
+where the surface moves up or down faster than `WaterSimPass::breakSpeed`
+(0.8 m/s: the crown of a splash falling back and its first rings; a wading
+person's ripples stay under it). Foam forms unevenly (a noise over the water
+decides where more of it comes up), fades at `foamDecay` (0.45 /s, half gone
+in a second and a half) and drifts with the flow like the ripples.
+`WaterSurface::splash` makes froth by its strength (full froth from 0.25 m).
+
+**The foam sheet** (`vfx::foamSheet`, `FoamSheet.hpp`). Foam is drawn from a
+tileable picture of a raft of bubbles: about 2 mm to 2.5 cm across, packed
+biggest first so small ones fill the gaps, each a dome with its own normal, a
+bright rim and (the big ones) a clear middle. No scanned foam sheet with a
+free licence was within reach, so the sheet is made by the engine; it is
+cooked like the clouds' noise (`vfx::registerGeneratedData`, 1024², about
+half a second to make when a run has no cook cache). Every texel also says
+*how much foam there has to be before it shows*: low in the patches and
+strands that are left last, lower for small bubbles than for big ones (the big
+ones burst first), highest for the fine froth between the bubbles. So the same
+sheet draws every stage: full foam is a packed raft, less of it opens holes,
+then only clusters and strands are left, then lone bubbles.
+
+**The surface shader** (`river.frag`, `vfxFoam` in `vfx_water.glsl`). The
+amount of foam at a pixel is the simulation's foam plus froth, or the shore's,
+whichever is more. The sheet turns it into cover (0.6 m tiles; a larger,
+blurred copy of the sheet moves each tile's patches so the tiling doesn't
+show; far away, where a pixel holds many bubbles, cover goes by the share of
+them that show). Foam is lit as what it is: matte, with the bubbles' normals,
+so it has its own shading and the mirror of the sky is gone where it lies;
+the sun glints on the big bubbles' domes, and the water shows through their
+clear middles. Over 1 the sheet fills in to plain white froth, and the water
+under and around fresh foam pales (air in it), hiding the bed. On a river
+the sheet moves with the flow (two phases, as the flow normals do).
+
+**Shore foam is the water body's** (`WaterLook::shoreFoam`, 0 by default: a
+lake or a slow river has no foam at its edge). Above 0 it draws thin foam in
+the last 30 cm of depth, mostly where the water is fast (over about 1 m/s);
+still water gets half. Rapids and joins keep their own broken white water
+(`rapidsFoam`).
+
+Not included: spray (drops in the air: the game's particles), bubbles under
+the surface as particles, foam on the sea plane (`vfx::Water` keeps its own
+simple shore foam) and in the far level's shader. A deep splash seen from low
+down shows a comb of water over its froth for a few frames: the near wall of
+the hollow hides part of it, and the water writes no depth to sort that.
+
+Testbed: `render.water_foam` (a splash is a white patch, a second and a half
+later thin foam with open water in it, ten seconds later nothing; a bank has
+no foam at `shoreFoam` 0 and a line of it when turned up).

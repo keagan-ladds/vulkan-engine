@@ -1,5 +1,6 @@
 #include "vfx/Atmosphere.hpp"
 
+#include "vfx/FoamSheet.hpp"
 #include "vfx/Noise.hpp"
 #include "vfx/Vfx.hpp"
 
@@ -212,6 +213,7 @@ void registerGeneratedData()
 {
     ve::registerGeneratedData({kNoiseName, size_t(kNoiseSize) * kNoiseSize * kNoiseSize * 4, [] { return generateCloudNoise(kNoiseSize); }});
     ve::registerGeneratedData({kStormName, size_t(kStormSize) * kStormSize * 2 * 8, [] { return generateStormMap(kStormSize); }});
+    ve::registerGeneratedData({kFoamSheetName, size_t(kFoamSheetSize) * kFoamSheetSize * 4, [] { return foamSheet(kFoamSheetSize); }});
 }
 
 void AtmospherePass::setSun(const ve::DirectionalLight* light) { sunObject = light ? &light->gameObject() : nullptr; }

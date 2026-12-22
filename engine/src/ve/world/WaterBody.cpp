@@ -247,7 +247,7 @@ template <class T> void lookFields(TypeBuilder<T>& t)
     t.field("deepColor", &T::deepColor).color();
     t.field("shallowColor", &T::shallowColor).color();
     t.field("absorption", &T::absorption).range(0.0f, 10.0f).speed(0.01f).tooltip("how quickly shallow turns to deep (per m)");
-    t.field("shoreFoam", &T::shoreFoam).range(0.0f, 2.0f).speed(0.01f).tooltip("foam where the water meets the ground");
+    t.field("shoreFoam", &T::shoreFoam).range(0.0f, 2.0f).speed(0.01f).tooltip("foam where the water meets the ground (0 = none; shows mostly where the water is fast)");
     t.field("rapidsFoam", &T::rapidsFoam).range(0.0f, 4.0f).speed(0.01f).tooltip("foam and rough water at rapids and joins");
     t.field("flowScale", &T::flowScale).range(0.25f, 64.0f).speed(0.05f).tooltip("size of the flowing ripples (m per repeat)");
     t.field("flowStrength", &T::flowStrength).range(0.0f, 4.0f).speed(0.01f).tooltip("how strong the flowing ripples are");

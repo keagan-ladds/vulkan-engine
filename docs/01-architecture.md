@@ -134,7 +134,7 @@ objects are started (`start()`) within a ~50 ms budget per frame
 their first update, and loading waits for them). Big start-up work splits
 itself up: `Foliage` builds one layer's meshes (LOD chains, impostor bakes)
 per frame behind a load task, and generated data that never changes is
-cached in the cook cache (the clouds' 3D noise and storm map, impostor bakes:
+cached in the cook cache (the clouds' 3D noise and storm map, the water's foam sheet, impostor bakes:
 `cooked/generated/`, shipped by `vecook --package`). A block of bytes that only
 its generator's code decides is registered with `ve::registerGeneratedData`
 (`assets/GeneratedData.hpp`: a name, a size, a function) and read with

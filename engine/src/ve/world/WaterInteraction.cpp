@@ -68,7 +68,7 @@ void WaterSurface::splash(const glm::vec3& position, float radius, float strengt
     i.position = position;
     i.radius = std::max(radius, 0.05f);
     i.push = std::max(strength, 0.0f);
-    i.foam = std::clamp(strength * 2.0f, 0.0f, 1.0f);
+    i.foam = std::clamp(strength * 4.0f, 0.0f, 1.0f);
     m_splashes.push_back(i);
 }
 
@@ -136,7 +136,7 @@ void WaterSurface::updateDisturbers(float dt)
         i.velocity = {rel.x, rel.z};
         i.push = d.strength * contact * std::min(speed, 6.0f) * dt * 0.25f;
         if (wasTracked && !wasIn) i.push += d.strength * std::clamp(-d.m_velocity.y, 0.0f, 12.0f) * 0.04f;
-        i.foam = d.foam * contact * std::clamp(speed * 0.5f, 0.0f, 1.0f) * std::min(dt * 4.0f, 1.0f);
+        i.foam = d.foam * contact * std::clamp(speed * 0.5f, 0.0f, 1.0f) * std::min(dt * 2.0f, 1.0f);
         if (i.push > 0.0f || i.foam > 0.0f) m_impulses.push_back(i);
     });
     // Splashes: only where there is water, at its surface.

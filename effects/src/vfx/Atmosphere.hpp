@@ -161,7 +161,7 @@ private:
     float m_cameraHeight = 1.0f;
 };
 
-/// Registers what the effects compute once and keep (the clouds' noise volume and storm map) with
+/// Registers what the effects compute once and keep (the clouds' noise volume and storm map, the water's foam sheet) with
 /// ve::registerGeneratedData, so that a cook writes them ahead of the game's first run. Call it before
 /// ve::cookToolMain in a game that uses the effects (AtmospherePass and vfx::registerTypes call it too).
 void registerGeneratedData();

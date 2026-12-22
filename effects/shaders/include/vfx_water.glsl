@@ -58,13 +58,14 @@ vec3 vfxWaterUndersideRGB(vec3 N, vec3 V, out float glint)
 }
 
 // The ripple simulation (vfx::WaterSimPass) at world xz `p`: xy = the height's
-// slope (dh/dx, dh/dz), z = foam 0..1. The finest cascade holding the point,
+// slope (dh/dx, dh/dz), z = foam 0..1 (bubbles on the surface), w = froth
+// 0..1.5 (the white water of a fresh splash). The finest cascade holding the point,
 // blended into the next one over the outer 10 % of each window (and into
 // nothing at the outermost one's edge). 0 where nothing is simulated.
-vec3 vfxWaterSim(vec2 p)
+vec4 vfxWaterSim(vec2 p)
 {
     int count = int(VFX_WATER_SIM.y + 0.5);
-    vec3 acc = vec3(0.0);
+    vec4 acc = vec4(0.0);
     for (int i = count - 1; i >= 0; --i) {
         float tex = VFX_WATER_SIM_TEXTURES[i];
         if (tex < 0.0) continue;
@@ -80,7 +81,7 @@ vec3 vfxWaterSim(vec2 p)
         vec4 c = veSampleLod(t, uv, 0.0);
         float hl = veSampleLod(t, uv - vec2(d, 0.0), 0.0).r, hr = veSampleLod(t, uv + vec2(d, 0.0), 0.0).r;
         float hd = veSampleLod(t, uv - vec2(0.0, d), 0.0).r, hu = veSampleLod(t, uv + vec2(0.0, d), 0.0).r;
-        vec3 s = vec3((hr - hl) / (2.0 * texel), (hu - hd) / (2.0 * texel), c.b);
+        vec4 s = vec4((hr - hl) / (2.0 * texel), (hu - hd) / (2.0 * texel), c.b, c.a);
         acc = mix(acc, s, smoothstep(0.0, 0.1, edge));
     }
     return acc;
@@ -153,6 +154,40 @@ float vfxCausticLines(vec2 uv, float t, float aa)
     float focus = 0.55 + 0.45 * sin(q.x * 2.3 + t * 0.9) * sin(q.y * 1.9 - t * 0.7);
     // Thin lines carry the focused light: thinner (relative to the pixel) = less.
     return (core * core * (0.03 / width) + 0.25 * glow) * (0.4 + focus) * (1.0 - smoothstep(0.08, 0.3, aa));
+}
+
+// Foam seen from above at world xz `p`, for an `amount` of it there (0 = none,
+// 1 = the surface covered, more = froth: the churned, white water of a fresh
+// splash). Drawn from the foam sheet `sheet` (vfx::foamSheet: a raft of
+// bubbles, and for each how much foam there has to be before it shows), so
+// thin foam is lone bubbles, small clusters and strands with open water
+// between, and it fills in bubble by bubble as there is more. Returns how much
+// of the pixel is foam, 0..1; `tilt` = the bubbles' normal (x, z; 0 = level),
+// `white` = how white (1 = packed small bubbles; lower = the clear middle of
+// a big bubble, which shows the water under it).
+const float VFX_FOAM_TILE = 0.6; // metres across the sheet
+float vfxFoam(uint sheet, vec2 p, float amount, out vec2 tilt, out float white)
+{
+    tilt = vec2(0.0);
+    white = 1.0;
+    if (amount <= 0.004) return 0.0;
+    if (sheet == VE_INVALID) return clamp(amount, 0.0, 1.0);
+    vec2 uv = p / VFX_FOAM_TILE;
+    vec4 s = veSample(sheet, uv);
+    // (far away a pixel holds many bubbles: it is foam by the share of them that show)
+    float lod = max(0.0, log2(max(length(dFdx(uv)), length(dFdy(uv))) * float(textureSize(veTextures[nonuniformEXT(sheet)], 0).x)));
+    float soft = 0.03 + 0.045 * lod;
+    // What lasts isn't the same in every tile: a larger, turned, blurred copy
+    // of the sheet moves each tile's patches up or down.
+    vec2 q = vec2(0.8 * p.x - 0.6 * p.y, 0.6 * p.x + 0.8 * p.y) / (VFX_FOAM_TILE * 5.3) + vec2(0.37, 0.11);
+    float broad = veSampleLod(sheet, q, 4.5).b;
+    float needs = 1.0 - s.b + (0.5 - broad) * 0.7;
+    float cover = smoothstep(needs - soft, needs + soft, amount * 1.1);
+    float froth = smoothstep(0.95, 1.5, amount);
+    cover = max(cover, froth);
+    tilt = (s.rg * 2.0 - 1.0) * (1.0 - 0.5 * froth);
+    white = mix(s.a, 1.0, froth);
+    return cover;
 }
 
 // Caustic light at world xz `p` (cells `scale` m across), carried along by

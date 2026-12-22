@@ -61,7 +61,12 @@ public:
 
     float waveSpeed = 1.2f;  ///< How fast ripples spread (m/s).
     float damping = 1.6f;    ///< How quickly ripples die out (1/s).
-    float foamDecay = 0.35f; ///< How quickly foam fades (1/s: about 2 s to half).
+    float foamDecay = 0.45f; ///< How quickly foam (bubbles lying on the surface) fades (1/s: about 1.5 s to half; fresh water's foam is short-lived).
+    float frothDecay = 3.0f; ///< How quickly froth (the white, air-filled water of a fresh splash) clears (1/s); part of it stays behind as foam.
+    /// The surface's up-and-down speed from which it takes in air and foams
+    /// (m/s): a splash's crown falling back and its first rings do, a wading
+    /// person's ripples don't. 0 = only disturbers make foam.
+    float breakSpeed = 0.8f;
     float maxStep = 1.0f / 20.0f; ///< Longest frame simulated (s): a hitch doesn't blow it up.
 
     static constexpr int kMaxCascades = 4;       ///< ve::WaterSimSettings::cascades at most.
