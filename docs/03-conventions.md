@@ -349,6 +349,26 @@ per-asset normal map on the mesh's own UVs (damage baked in Blender) on top of
 the material's tiled normal map; export the glTF with tangents
 (Data > Mesh > Tangents) so the engine uses the tangent space it was baked in. Savanna's
 `SAVANNA_PAINTTEST=1` shows a test wall (`materials/painted_test.material`).
+
+**Buildings from shared textures:** `"fragmentShader":
+"standard_building.frag"` is for a village of different houses that share a
+few tiling materials and a trim sheet, where a baked atlas for each would cost
+hundreds of MB. Its surface (plaster, planks: the usual albedo, normal and
+metallicRoughness) comes off where vertex paint G and a mask texture say, and
+shows a whole second surface (brick: slots 5-7, own UV scale). With
+`parallaxDepth` the second one lies behind the first one's thickness, with its
+own relief (`height`), so the broken edge hides and shades it. Vertex paint R
+is dirt, B wetness, A baked occlusion, as in `standard_painted.frag`; a slow
+world-space variation (params slot 8) hides the tiling. The values are listed
+at the top of the shader. Cost: every texture is read once, by the mesh's UVs
+(`standard_painted.frag`'s overlays are triplanar); a pixel with no wear
+painted reads the surface alone, a worn one marches 8-24 steps of up to two
+reads, plus 6 steps for the self-shadow, and like all parallax that stops
+where the relief is under a pixel deep. Lay the UVs out in metres, give the
+mesh a vertex every 10-20 cm where wear should vary, and leave one-off damage
+(cracks, stains, posters) to decals. It has no Blender preview yet. Testbed:
+`render.building_shader`.
+
 **In Blender:** run `tools/blender/ve_painted_node_group.py` once (Scripting
 workspace, Run Script). It makes a **"VE Standard"** node group (standard.frag:
 the material file's fields as inputs, translucency included; the preview

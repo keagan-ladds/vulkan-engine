@@ -24,6 +24,7 @@
 #include <ve/assets/GeneratedData.hpp>
 #include <ve/core/Engine.hpp>
 #include <ve/assets/TextureCook.hpp>
+#include <ve/assets/MaterialAsset.hpp>
 #include <ve/assets/Model.hpp>
 #include <ve/render/Dlss.hpp>
 #include <ve/assets/ModelCook.hpp>
@@ -740,6 +741,143 @@ class Parallax : public Test {
     }
 };
 TB_TEST(Parallax, "render.parallax", "Parallax occlusion: a material's and a decal's height maps sink a hole's floor, hide it behind the rim and shade it");
+
+/// The building shader (standard_building.frag): a grey surface on the ground, painted half worn (vertex G), that a
+/// mask texture opens in the middle, down to a red layer 0.3 m below. Measures the red seen flat (no depth), sunk
+/// (parallax: it drops down the screen and the near edge hides part of it), shaded by the edge, with the paint gone
+/// (none may show) and with dirt painted over the surface (it takes the dirt's colour).
+class BuildingShader : public Test {
+    static constexpr int kTex = 256;
+    static constexpr float kSize = 2.4f, kDepth = 0.3f;
+    TextureProbe* m_probe = nullptr;
+    std::shared_ptr<ve::StandardMaterial> m_material;
+    ve::MeshRenderer* m_plane = nullptr;
+    int m_phase = 0, m_wait = 0;
+    struct Seen {
+        int red = 0, darker = 0;           ///< red pixels, and those 15 % darker than in the picture before
+        float row = 0.0f;                  ///< their mean screen row
+        glm::vec3 surface{0.0f};           ///< the surface's colour beside the opening
+    };
+    std::vector<float> m_luma; ///< the last measured picture's luminance
+    Seen m_flat, m_deep;
+
+    Seen measure()
+    {
+        std::vector<float> before = std::move(m_luma);
+        const uint32_t w = m_probe->width(), h = m_probe->height();
+        m_luma.assign(size_t(w) * h, 0.0f);
+        Seen r;
+        double rows = 0.0;
+        for (uint32_t y = 0; y < h; ++y)
+            for (uint32_t x = 0; x < w; ++x) {
+                const glm::vec4 c = rgba16f(*m_probe, x, y);
+                const size_t at = size_t(y) * w + x;
+                m_luma[at] = 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b;
+                if (c.r > 0.02f && c.r > 2.0f * c.g && c.r > 2.0f * c.b) {
+                    ++r.red;
+                    rows += y;
+                    r.darker += at < before.size() && m_luma[at] < 0.85f * before[at];
+                }
+            }
+        if (r.red) r.row = float(rows / r.red);
+        const glm::vec4 clip = ve::GameObject::renderer().frameData().camera.viewProj * glm::vec4(0.9f, 0.02f, 0.0f, 1.0f);
+        r.surface = glm::vec3(rgba16f(*m_probe, uint32_t((clip.x / clip.w * 0.5f + 0.5f) * float(w)), uint32_t((clip.y / clip.w * 0.5f + 0.5f) * float(h))));
+        return r;
+    }
+    void paint(const glm::vec4& color)
+    {
+        ve::MeshData d = ve::primitives::plane(kSize, kSize);
+        for (ve::Vertex& v : d.vertices) v.color = color;
+        m_plane->mesh = ve::Mesh::create(ve::GameObject::renderer(), d);
+    }
+    void setup(Context& ctx) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        m_probe = &colorProbe();
+        std::vector<uint8_t> mask, grey, red, black;
+        for (int y = 0; y < kTex; ++y)
+            for (int x = 0; x < kTex; ++x) {
+                const bool hole = x >= kTex * 3 / 10 && x < kTex * 7 / 10 && y >= kTex * 3 / 10 && y < kTex * 7 / 10;
+                const uint8_t v = hole ? 255 : 0;
+                mask.insert(mask.end(), {v, 128, 0, 255});
+                grey.insert(grey.end(), {170, 170, 170, 255});
+                red.insert(red.end(), {200, 20, 20, 255});
+                black.insert(black.end(), {0, 0, 0, 255});
+            }
+        auto tex = [&](const std::vector<uint8_t>& px, VkFormat format, const char* name) {
+            return ve::Texture::create2D(r, kTex, kTex, format, px.data(), px.size(), true, ve::SamplerType::LinearClamp, name);
+        };
+        m_material = r.createStandardMaterial();
+        ve::MaterialAsset asset;
+        asset.fragmentShader = "standard_building.frag";
+        asset.apply(*m_material, ve::GameObject::assets());
+        ctx.check("the engine ships the shader", m_material->shader().desc().fragment == "standard_building.frag", m_material->shader().desc().fragment);
+        ctx.check("reflection probes may capture it", m_material->shader().desc().probeCapture, "ShaderDesc::probeCapture");
+        m_material->setAlbedoTexture(tex(grey, VK_FORMAT_R8G8B8A8_SRGB, "building surface")).setRoughness(0.9f);
+        m_material->setTexture(5, tex(red, VK_FORMAT_R8G8B8A8_SRGB, "building under"));
+        m_material->setTexture(8, tex(mask, VK_FORMAT_R8G8B8A8_UNORM, "building mask"));
+        m_material->setHeightTexture(tex(black, VK_FORMAT_R8G8B8A8_UNORM, "building relief"));
+        m_material->setVector(4, {1.0f, 1.0f, 1.0f, 1.0f});
+        m_material->setVector(5, {0.02f, 0.02f, 0.3f, 0.95f});     // blue dirt
+        m_material->setVector(6, {1.0f, 1.0f, kDepth * 0.5f, 1.0f}); // half the depth is the surface's thickness, half relief
+        m_material->setVector(7, {1.0f, 8.0f, 0.65f, 0.2f});
+        m_material->setParallax(0.0f, 0.0f);
+        ve::GameObject& plane = ctx.spawn("Building surface");
+        m_plane = &plane.addComponent<ve::MeshRenderer>(ve::Mesh::create(r, ve::primitives::plane(kSize, kSize)), m_material);
+        plane.transform().setPosition({0.0f, 0.02f, 0.0f});
+        paint({0.0f, 0.5f, 0.0f, 1.0f});
+        ctx.lookAt({0.0f, 4.0f, 4.0f}, glm::vec3(0.0f));
+    }
+    void next(int wait) { m_wait = wait, ++m_phase; }
+    void update(Context& ctx, float) override
+    {
+        if (m_wait > 0) {
+            --m_wait;
+            return;
+        }
+        if (m_phase % 2 == 0) { // take a picture
+            if (m_phase == 0 && settling(ctx, 40)) return;
+            m_probe->arm();
+            static constexpr const char* kNames[] = {"building_flat", "building_sunk", "building_shaded", "building_whole", "building_dirty"};
+            ctx.screenshot(kNames[m_phase / 2]);
+            ++m_phase;
+            return;
+        }
+        if (!m_probe->ready()) return;
+        const Seen now = measure();
+        switch (m_phase / 2) {
+        case 0:
+            m_flat = now;
+            ctx.check("the layer below shows where the mask and the paint open the surface", now.red > 1000, std::to_string(now.red) + " red pixels");
+            m_material->setParallax(kDepth, 0.0f);
+            break;
+        case 1:
+            m_deep = now;
+            ctx.check("it lies below the surface: it drops down the screen", now.row > m_flat.row + 1.5f, "mean row " + fmt(m_flat.row) + " -> " + fmt(now.row));
+            ctx.check("the near edge hides part of it", now.red < m_flat.red * 0.95f && now.red > m_flat.red * 0.4f,
+                      std::to_string(m_flat.red) + " -> " + std::to_string(now.red) + " red pixels");
+            m_material->setParallax(kDepth, 1.0f);
+            break;
+        case 2:
+            ctx.check("the edge shades it from the sun", now.darker > now.red / 25, std::to_string(now.darker) + " of " + std::to_string(now.red) + " red pixels 15 % darker");
+            paint({0.0f, 0.0f, 0.0f, 1.0f});
+            break;
+        case 3:
+            ctx.check("no wear painted: the surface is whole", now.red == 0, std::to_string(now.red) + " red pixels");
+            m_flat = now;
+            paint({1.0f, 0.0f, 0.0f, 1.0f});
+            break;
+        default:
+            ctx.check("painted dirt covers the surface", now.surface.b > 3.0f * now.surface.r && m_flat.surface.b < 2.0f * m_flat.surface.r,
+                      "rgb " + fmt(m_flat.surface.r, 3) + " " + fmt(m_flat.surface.g, 3) + " " + fmt(m_flat.surface.b, 3) + " -> " + fmt(now.surface.r, 3) + " " +
+                          fmt(now.surface.g, 3) + " " + fmt(now.surface.b, 3));
+            ctx.pass();
+            return;
+        }
+        next(5);
+    }
+};
+TB_TEST(BuildingShader, "render.building_shader", "standard_building.frag: where paint and mask open a surface, the layer below shows sunk behind its edge; dirt covers it");
 
 /// The militia outpost's road decals (sandbox/assets/textures/decals/{pothole,road_crack}_*, made by
 /// tools/blender/militia/game_decals.py) on a patch of the road's dust, tinted and tiled as the

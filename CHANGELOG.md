@@ -297,6 +297,13 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   `tools/blender/homestead/interior.py` adds scanned furniture, draped cloth,
   three lamps and the room's `ReflectionProbe` to `scenes/homestead_hero.json`;
   `scenes/homestead_interior.json` starts inside it.
+- **`standard_building.frag`: buildings from shared textures.** A tiling or
+  trim sheet surface that comes off where vertex paint and a mask say and
+  shows a second full surface below it, with the first one's thickness and the
+  second one's relief in parallax; painted dirt, wetness and occlusion, slow
+  colour variation, decals on top. For many different houses without an atlas
+  each ([docs/03-conventions.md](docs/03-conventions.md)). Test:
+  `render.building_shader`.
 - **Parallax occlusion fades out with distance** on standard materials: a
   relief less than 2.5 pixels deep on screen flattens, under one pixel it costs
   nothing, and reflection probe captures skip it (`veParallaxDetail`,
