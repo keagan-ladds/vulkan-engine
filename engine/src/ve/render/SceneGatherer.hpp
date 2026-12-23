@@ -118,6 +118,7 @@ private:
     struct PointCandidate {
         PointLight* light;
         float distance;
+        bool inView; ///< reaches something the camera sees (else only what a reflection probe shows)
     };
     std::vector<DirectionalLight*> m_dirScratch;
     std::vector<PointCandidate> m_pointScratch;

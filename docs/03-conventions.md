@@ -658,7 +658,8 @@ followed by `scene.instantiate(*model)`, or `loadAudio("audio/x.wav")`.
 never by the code loading it. Its file name's last word picks the type:
 `*_normal` / `*_n` / `*_nrm` -> Normal map; `*_rough`, `*_ao`, `*_orm`,
 `*_mask`, `*_height`, `*_detail`... -> Data (linear); anything else -> Color
-(sRGB). For anything else, put a settings file next to it,
+(sRGB). A size (`_2k`) or `_gl` at the end is skipped (`wall_nor_gl_2k.jpg` is a
+normal map). For anything else, put a settings file next to it,
 `rock_bump.png.texture`:
 
 ```json

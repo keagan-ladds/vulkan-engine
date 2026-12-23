@@ -6,10 +6,11 @@
 // Thin things (reeds, a far bank, a fence) then cover the share of a texel
 // they fill, where drawn at the cube's own size they would hit or miss it.
 //   location 0: rgb emitted light, a = distance from the capture point (m)
-//   location 1: xyz normal (zero: nothing there), w = roughness
+//   location 1: xyz normal (zero: nothing there), w = roughness and metallic (vePackRoughMetal)
 //   location 2: rgb base colour, a = cover (0..1)
 #define VE_CUSTOM_PUSH_CONSTANTS
 #include "ve.glsl"
+#include "ve_probes.glsl"
 
 layout(push_constant) uniform Push {
     uint emissive; // the face as drawn (bindless 2D): emitted light + distance,
@@ -28,7 +29,7 @@ void main()
     ivec2 base = ivec2(gl_FragCoord.xy) * int(pc.scale);
     vec4 emissive = vec4(0.0);
     vec3 normal = vec3(0.0), albedo = vec3(0.0);
-    float roughness = 0.0, hits = 0.0;
+    float roughness = 0.0, metallic = 0.0, hits = 0.0;
     for (uint y = 0u; y < pc.scale; ++y) {
         for (uint x = 0u; x < pc.scale; ++x) {
             ivec2 at = base + ivec2(x, y);
@@ -37,7 +38,9 @@ void main()
             normal += normalize(n.xyz);
             roughness += abs(n.w);
             emissive += texelFetch(veTextures[nonuniformEXT(pc.emissive)], at, 0);
-            albedo += texelFetch(veTextures[nonuniformEXT(pc.albedo)], at, 0).rgb;
+            vec4 colour = texelFetch(veTextures[nonuniformEXT(pc.albedo)], at, 0);
+            albedo += colour.rgb;
+            metallic += colour.a;
             hits += 1.0;
         }
     }
@@ -51,6 +54,6 @@ void main()
     outEmissive = emissive * inv;
     // (normals that cancel out, as a tuft's do, leave the way to the capture point's side: up is a fair guess)
     vec3 n = normal * inv;
-    outNormal = vec4(dot(n, n) > 0.01 ? normalize(n) : vec3(0.0, 1.0, 0.0), roughness * inv);
+    outNormal = vec4(dot(n, n) > 0.01 ? normalize(n) : vec3(0.0, 1.0, 0.0), vePackRoughMetal(roughness * inv, metallic * inv));
     outAlbedo = vec4(albedo * inv, hits / float(pc.scale * pc.scale));
 }

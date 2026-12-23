@@ -186,9 +186,12 @@ for the game world.
    where a mirror would, from two places; the reflection darkens with the
    sun. (The plan had a lit capture here and the relight as phase 2; since
    the decision was to relight, the lit capture was skipped.)
-2. **The rest of the relight**: lamps (point and spot lights in range), the
-   sun's shadow by ray on GPUs with ray tracing and from the cascades where a
-   texel is inside them, metals in the cube (they are lit as if rough today).
+2. **Built: the rest of the relight** (section 10): lamps (point and spot
+   lights that reach the probe, in view or not), the sun's shadow by ray on
+   GPUs with ray tracing and from the cascades where a texel is inside them,
+   metals lit as metal. Testbed `render.probe_lighting`: a sealed room lit by
+   lamps alone, copper on its wall, a lamp behind the camera and one behind a
+   screen, a shaft of sun taken away by something the probe can't see.
 3. **Cook and streaming**: bake in `vecook`, load with sectors, editor bake
    and gizmos.
 4. **Built: the camera probe** for the open world (section 10): two cubes
@@ -218,7 +221,7 @@ changes the outdoor picture (and was built second for that reason).
    object, or a marker node in a building's model) and automatically (a grid
    in dense areas: part of phase 3, with the cook).
 
-## 10. What is built (phases 1 and 4)
+## 10. What is built (phases 1, 2 and 4)
 
 **Use.** Add a `ReflectionProbe` to an object in the room (Add Component >
 Rendering), or put a node named `REFLECTION...` in the building's model: its
@@ -235,8 +238,8 @@ Shadow stage after the shadow maps):
 
 | Step | When | What |
 |---|---|---|
-| Capture | once per probe, one cube face per frame (six frames) | the scene drawn from the capture point with its own shaders (`PassKind::Capture`), unlit: `ProbeAlbedo` (base colour, cover), `ProbeNormal` (normal, roughness), `ProbeEmissive` (emitted light, distance in alpha). It is drawn four times larger each way and averaged down (`probe_resolve.frag`), keeping how much of each texel was hit (its cover, in `ProbeAlbedo`'s alpha): a reed or a fence pole covers its share of a texel instead of hitting or missing it. A face waits while a pipeline it needs is still compiling |
-| Light | all six faces after the capture, then `relightFaces` per frame going round the probes | `probe_relight.frag` into `ProbeLit`: sun x a shadow marched through the probe's distances + sky x the share of it the texel sees (five marches) + the cube's most blurred copy from the round before as bounce + emitted light. Texels that saw nothing are the sky environment |
+| Capture | once per probe, one cube face per frame (six frames) | the scene drawn from the capture point with its own shaders (`PassKind::Capture`), unlit: `ProbeAlbedo` (base colour, cover), `ProbeNormal` (normal, roughness and metallic in one number), `ProbeEmissive` (emitted light, distance in alpha). It is drawn four times larger each way and averaged down (`probe_resolve.frag`), keeping how much of each texel was hit (its cover, in `ProbeAlbedo`'s alpha): a reed or a fence pole covers its share of a texel instead of hitting or missing it. A face waits while a pipeline it needs is still compiling |
+| Light | all six faces after the capture, then `relightFaces` per frame going round the probes | `probe_relight.frag` into `ProbeLit`: sun x its shadow + up to 16 lamps x theirs + sky x the share of it the texel sees (five marches through the probe's distances) + the cube's most blurred copy from the round before as bounce, and a less blurred one as what metal and polish mirror + emitted light. Texels that saw nothing are the sky environment |
 | Blur | after a probe's sixth face | `probe_blur.frag`: `ProbeBlur1..4` (16² faces) for roughness 0.25, 0.5, 0.75, 1, each from the one before |
 | Reflect | every lit pixel | `veReflectionProbes` in `ve_lighting.glsl`, called by `veAmbient`: box-projected lookup, blur by roughness, faded over `fade` metres at the box's faces, averaged where boxes overlap. It replaces the sky / `AmbientProbe` reflection; ray-traced and screen-space reflections still come first |
 
@@ -244,6 +247,23 @@ All cubes are 64² cube arrays with 18 slots (16 boxes and the camera probe's
 two; about 13 MB), kept whether or not the scene has probes. The 16 probes nearest the camera have a slot; one
 that falls out of the nearest loses its cube and is captured again when it
 comes back (six frames). `FrameGlobals::reflectionProbes` holds the lit ones.
+
+**Shadows in a cube.** The sun's come from the camera's shadow cascades
+wherever a texel's place lies in one (four places a texel), so what the
+capture point cannot see still casts a shadow; elsewhere the ray is followed
+through the cube's own distances. With ray-traced shadows on, a ray is traced
+per place instead. A lamp uses its own cube shadow map or ray; one that casts
+shadows but has no map this frame (they go to the lamps nearest the camera)
+is followed through the distances too. That walk knows only what the capture
+point sees: it finds where a ray passes from before the seen surfaces to
+behind them, so a sealed room lets no sky in, but what hides behind something
+nearer is open to it.
+
+**Lamps.** The 16 brightest for the probe (intensity by apparent range) light
+its cube, also when they reach nothing in view: the frame's light list holds
+those after the view's own (`FrameData::probeLights`), where the clusters,
+the lit pixels and the light statistics never look, so they cost the relight
+only.
 
 **The cubes hold surfaces only.** A lit cube's colour is the surfaces' light
 times how much of that direction they cover (alpha; it thins out with
@@ -295,15 +315,17 @@ with its own programs is not captured unless they are the engine's. Not
 captured: grass, water, glass, particles, skinned things (a probe is of the
 place, not of who is in it).
 
-**Limits of phase 1.**
-- The sun's shadow inside a cube comes from the cube's own 64² distances: its
-  edge is blocky in a mirror, and what the capture point cannot see casts no
-  shadow. Lamps do not light the cube yet (phase 2).
+**Limits.**
+- Outside the cascades and without ray tracing, the sun's shadow inside a cube
+  comes from the cube's own 64² distances: its edge is blocky in a mirror, and
+  what the capture point cannot see casts no shadow. The same goes for a lamp
+  that has no shadow map.
+- A highlight in a cube is at least as wide as roughness 0.25 makes it: a
+  narrower one would be a spark in a single texel.
 - The cube's light includes the room's bounce; the room itself, without
   ray-traced or screen-space GI, does not. A grey floor in a red room is
   warmer in a reflection than on screen until phase 5 gives the room the same
   light.
-- Metal seen in a reflection is lit as a rough surface of its colour.
 - 64² faces: a perfect mirror shows texels. Polished surfaces that matter up
   close want screen-space or ray-traced reflections on top, as before.
 - Leaves in a cube are lit as plain surfaces (no light through them), so a

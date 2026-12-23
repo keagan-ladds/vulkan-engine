@@ -101,6 +101,10 @@ class EditorAssets : public Test {
             ctx.check("texture settings saved", saved && fs::exists(m_folder / "checker.png.texture"));
             ctx.check("max size 64 shrinks the loaded texture in place", m_texture && m_texture->width() == 64, std::to_string(m_texture->width()));
             ctx.check("the texture's settings read back", assets.textureSettings(kImage).maxSize == 64);
+            using ve::TextureType;
+            ctx.check("without a settings file the name tells what an image holds",
+                      ve::TextureSettings::typeFromName("wall_nor_gl_2k.jpg") == TextureType::Normal && ve::TextureSettings::typeFromName("wall_arm_1k.jpg") == TextureType::Data &&
+                          ve::TextureSettings::typeFromName("wall_diff_2k.jpg") == TextureType::Color);
             ctx.check("defaults: the .texture file goes", m_editor->resetAssetSettings(kImage) && !fs::exists(m_folder / "checker.png.texture"));
             ctx.check("and the texture is full size again", m_texture->width() == 256, std::to_string(m_texture->width()));
 

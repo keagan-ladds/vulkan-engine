@@ -8,13 +8,14 @@
 //
 //   capture   one cube face per frame, drawn with the scene's own shaders
 //             (PassKind::Capture) from the probe's point: not lit, but what a
-//             cube is lit from - base colour, normal + roughness, emitted
-//             light and the distance to each texel, drawn four times larger
+//             cube is lit from - base colour, normal, roughness, metallic,
+//             emitted light and the distance to each texel, drawn four times larger
 //             and averaged down with how much of each texel is covered
 //             (probe_resolve.frag);
-//   light     the captured texels lit with this frame's sun, sky and the
-//             light the room bounces (probe_relight.frag), again and again,
-//             so the cube follows the time of day and the weather;
+//   light     the captured texels lit with this frame's sun, lamps, sky
+//             and the light the room bounces (probe_relight.frag), again and
+//             again, so the cube follows the time of day, the weather and
+//             whichever lamps are on;
 //   blur      four blurred copies, for rougher surfaces (probe_blur.frag).
 //
 // Shaders read them in veAmbient (veReflectionProbes in ve_lighting.glsl):

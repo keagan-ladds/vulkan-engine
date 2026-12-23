@@ -264,6 +264,10 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   Loading itself can take a little longer: the navmesh is now built with the
   vegetation already placed, rather than rebuilt after loading.
 
+- **Images named `*_nor_gl` load as normal maps** (also with a size after it, as
+  Poly Haven names them); they used to load as colour, with a warning, and bent
+  every normal. A project that worked around it with a `.texture` file keeps it.
+
 ### Added
 - **Reflection probes, phase 1** ([docs/24-reflection-probes.md](docs/24-reflection-probes.md)
   section 10). A `ve::ReflectionProbe` component (or a `REFLECTION` marker
@@ -281,6 +285,18 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   (docs/03-conventions.md). Lamps in the cube, ray-traced shadows for it,
   cooking, the open-world camera probe and diffuse light from probes are the
   later phases. `FrameGlobals` grew by the probe table.
+- **Reflection probes, phase 2** ([docs/24-reflection-probes.md](docs/24-reflection-probes.md)
+  section 10): lamps light the cubes (the 16 brightest for each probe, with
+  their shadows, also when they reach nothing in view), the sun's shadow in a
+  cube comes from the shadow cascades or from rays, metals are lit and reflected
+  as metal, and a sealed room lets no sky in. `FrameData::probeLights` counts the
+  lights gathered for probes too; the view's own come first and are counted as
+  before. Testbed `render.probe_lighting`.
+- **A furnished room in the homestead** (sandbox;
+  [docs/16-homestead-in-engine.md](docs/16-homestead-in-engine.md) "The room"):
+  `tools/blender/homestead/interior.py` adds scanned furniture, draped cloth,
+  three lamps and the room's `ReflectionProbe` to `scenes/homestead_hero.json`;
+  `scenes/homestead_interior.json` starts inside it.
 - **The camera probe** ([docs/24-reflection-probes.md](docs/24-reflection-probes.md)
   section 10): a reflection probe that follows the camera, for everything
   outside the probe boxes. Surfaces within

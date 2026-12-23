@@ -10,6 +10,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <functional>
+#include <utility>
 #include <vector>
 
 namespace ve {
@@ -25,9 +27,31 @@ const glm::vec3 kUps[6] = {{0, -1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}, {0, -1
 
 struct RelightPush {
     uint32_t albedo, normal, emissive, bounce; ///< cube arrays (bindless)
-    uint32_t slot, face, flags, pad;           ///< flags: 1 = `bounce` holds this cube's light so far
+    uint32_t slot, face, flags, lampCount;     ///< flags: 1 = `bounce` holds this cube's light so far; lampCount: 0..16
     glm::vec4 capture;                         ///< xyz = capture point
+    glm::uvec4 lamps;                          ///< indices into LightBuffer::point, 8 bits each
 };
+
+/// The lamps that do most for the surroundings of `at`: up to 16 of the
+/// frame's point and spot lights, packed for the shader. A lamp counts by its
+/// light and by how large the ball it lights looks from there.
+uint32_t pickLamps(const FrameData& frame, const glm::vec3& at, glm::uvec4& packed)
+{
+    std::vector<std::pair<float, uint32_t>> found;
+    packed = glm::uvec4(0);
+    if (!frame.lights) return 0;
+    for (uint32_t i = 0; i < frame.probeLights && i < kMaxPointLights; ++i) {
+        const GpuPointLight& l = frame.lights->point[i];
+        const float range = l.positionRange.w;
+        const float size = range / std::max(glm::length(glm::vec3(l.positionRange) - at), 0.5f * range + 1e-3f);
+        if (size < 0.02f) continue;
+        found.emplace_back(glm::dot(glm::vec3(l.color), glm::vec3(0.2126f, 0.7152f, 0.0722f)) * size * size, i);
+    }
+    const size_t count = std::min<size_t>(found.size(), 16);
+    std::partial_sort(found.begin(), found.begin() + std::ptrdiff_t(count), found.end(), std::greater<>());
+    for (size_t k = 0; k < count; ++k) packed[glm::length_t(k / 4)] |= found[k].second << (8 * (k % 4));
+    return uint32_t(count);
+}
 
 struct ResolvePush {
     uint32_t emissive, normal, albedo; ///< the face as drawn (bindless 2D)
@@ -272,6 +296,8 @@ void ReflectionProbePass::declare(PassBuilder& b)
         b.use(m_emissive, Access::Sampled);
         b.use(m_normal, Access::Sampled);
         b.use(m_albedo, Access::Sampled);
+        b.use(renderer().dirShadowMap(), Access::Sampled);
+        b.use(renderer().pointShadowMap(), Access::Sampled);
         b.use(m_lit, Access::ColorAttachment);
         for (TextureId t : m_blur) b.use(t, Access::Sampled);
     }
@@ -349,6 +375,7 @@ void ReflectionProbePass::execute(RenderContext& ctx)
         push.slot = m_job.slot;
         push.flags = (m_job.hadLight || pass > 0) ? 1u : 0u;
         push.capture = glm::vec4(m_job.position, 0.0f);
+        push.lampCount = pickLamps(*ctx.frame, m_job.position, push.lamps);
         if (pass > 0) g.transition(ctx.cmd, m_lit, Access::ColorAttachment);
         for (uint32_t f = m_job.face; f < m_job.face + m_job.faces && f < 6; ++f) {
             push.face = f;

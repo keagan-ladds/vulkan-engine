@@ -125,6 +125,10 @@ struct FrameData {
     std::vector<uint32_t> moving;      ///< opaque items whose world matrix changed since last frame (motion vectors)
     std::vector<ShadowView> shadowViews;  ///< Shadow views to render this frame.
     std::vector<ReflectionProbeBox> reflectionProbeBoxes; ///< Every active ReflectionProbe in the scene (ReflectionProbePass keeps the nearest).
+    /// Lights in lights->point: the stats.pointLights that reach something in
+    /// view, then those that only reach what a reflection probe shows
+    /// (ReflectionProbePass reads them by index; nothing else sees them).
+    uint32_t probeLights = 0;
     ProbeCaptureView probeCapture;        ///< The reflection probe face to capture this frame, if any.
     RenderStats stats;  ///< Counters for this frame.
     float deltaTime = 0.0f;  ///< Frame time in seconds.

@@ -17,4 +17,17 @@ vec3 veCubeFaceDirection(uint face, vec2 uv)
     return normalize(f + s * ndc.x + u * ndc.y);
 }
 
+// A cube's normal texel carries roughness and metallic in one number (its
+// base colour's alpha is the cover): metallic in 16 steps above roughness.
+float vePackRoughMetal(float roughness, float metallic)
+{
+    return clamp(roughness, 0.0, 1.0) + 2.0 * floor(clamp(metallic, 0.0, 1.0) * 15.0 + 0.5);
+}
+void veUnpackRoughMetal(float w, out float roughness, out float metallic)
+{
+    float steps = floor(w * 0.5 + 0.01);
+    metallic = steps / 15.0;
+    roughness = clamp(w - 2.0 * steps, 0.0, 1.0);
+}
+
 #endif // VE_PROBES_GLSL

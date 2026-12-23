@@ -2,7 +2,8 @@
 // SceneColor. A red room, open at the front, with a chrome ball, a mirror on
 // the floor and a glowing green panel on the back wall: without its
 // ReflectionProbe and with it. And a chrome ball beside a red wall in the
-// open: without the camera probe and with it.
+// open: without the camera probe and with it. And what lights a cube: a sealed
+// room with lamps, copper, and a shaft of sun.
 
 #include "Probe.hpp"
 #include "TestUtil.hpp"
@@ -14,6 +15,7 @@
 #include <ve/scene/Scene.hpp>
 
 #include <glm/gtc/packing.hpp>
+#include <glm/gtc/quaternion.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -355,5 +357,170 @@ class CameraProbeWall : public ProbeTest {
 };
 TB_TEST(CameraProbeWall, "render.camera_probe",
         "The camera probe: outside any probe box, a chrome ball near the camera reflects the wall beside it; it has a range and follows the camera");
+
+/// What lights a probe's cube: a sealed grey room with lamps only (in view, behind the camera, behind a screen),
+/// a sheet of copper on its wall, then one shaft of sun through its roof.
+class ProbeLighting : public ProbeTest {
+    static constexpr glm::vec3 kBall{0.0f, 1.0f, -1.0f};
+    static constexpr float kBallRadius = 0.6f;
+    static constexpr glm::vec3 kNear{-4.0f, 1.3f, -2.0f};   ///< on the left wall, in view: the first lamp's light on it
+    static constexpr glm::vec3 kCopper{-3.95f, 1.3f, 0.2f}; ///< on the copper sheet's face
+    static constexpr glm::vec3 kFar{-4.0f, 1.2f, 6.5f};     ///< on the left wall behind the camera
+    static constexpr glm::vec3 kPatch{-2.2f, 0.1f, 1.0f};   ///< on the floor, where the sun comes in
+    static constexpr glm::vec3 kSunTravels{-0.45f, -1.0f, 0.0f};
+
+    ve::ReflectionProbe* m_reflection = nullptr;
+    ve::DirectionalLight* m_sun = nullptr;
+    float m_savedSun = 1.0f;
+    glm::quat m_savedTurn{1.0f, 0.0f, 0.0f, 0.0f};
+    ve::PointLight *m_lamp = nullptr, *m_behind = nullptr;
+    ve::GameObject *m_screen = nullptr, *m_plug = nullptr, *m_shade = nullptr;
+    glm::vec3 m_dark{0.0f}, m_red{0.0f}, m_shaft{0.0f};
+    uint32_t m_capturesBefore = 0, m_relightsBefore = 0;
+
+    glm::vec3 inBall(const glm::vec3& target) const { return mirrorOnBall(kBall, kBallRadius, m_eye, target); }
+    /// Notes the counters: settled() is true once the cube was lit again since (and captured again, if asked to).
+    void change(bool recapture)
+    {
+        if (recapture) m_pass->invalidate();
+        m_capturesBefore = m_pass->captures() + (recapture ? 6 : 0);
+        m_relightsBefore = m_pass->relights();
+    }
+    bool settled() const
+    {
+        return m_pass->ready(m_reflection) && m_pass->captures() >= m_capturesBefore && m_pass->relights() >= m_relightsBefore + 24;
+    }
+
+    void setup(Context& ctx) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        begin("Testbed probe lighting");
+        ctx.root().scene().forEach<ve::DirectionalLight>([this](ve::DirectionalLight& l) { m_sun = &l; });
+        if (m_sun) {
+            m_savedSun = m_sun->intensity;
+            m_savedTurn = m_sun->transform().rotation();
+            m_sun->intensity = 0.0f;
+        }
+        // The room: x -4..4, y 0.1..3.1, z -3..9 inside, dark enough that what bounces around in it is
+        // little (the walls themselves show the lamps only, the cube the bounce too). Its roof has a hole (1.2 m, plugged at first).
+        const glm::vec4 grey(0.25f, 0.25f, 0.25f, 1.0f);
+        const auto wall = [&](const glm::vec3& at, const glm::vec3& half) { box(ctx, "Wall", at, half, grey, ve::BodyType::Static, false); };
+        wall({-4.1f, 1.6f, 3.0f}, {0.1f, 1.7f, 6.2f});
+        wall({4.1f, 1.6f, 3.0f}, {0.1f, 1.7f, 6.2f});
+        wall({0.0f, 1.6f, -3.1f}, {4.2f, 1.7f, 0.1f});
+        wall({0.0f, 1.6f, 9.1f}, {4.2f, 1.7f, 0.1f});
+        wall({0.0f, 0.05f, 3.0f}, {4.2f, 0.05f, 6.2f});
+        const glm::vec3 hole = kPatch - kSunTravels * 3.1f; // (the middle of the roof's thickness, 0.2 m)
+        wall({0.0f, 3.2f, 0.5f * (-3.2f + hole.z - 0.6f)}, {4.2f, 0.1f, 0.5f * (hole.z - 0.6f + 3.2f)});
+        wall({0.0f, 3.2f, 0.5f * (9.2f + hole.z + 0.6f)}, {4.2f, 0.1f, 0.5f * (9.2f - hole.z - 0.6f)});
+        wall({0.5f * (-4.2f + hole.x - 0.6f), 3.2f, hole.z}, {0.5f * (hole.x - 0.6f + 4.2f), 0.1f, 0.6f});
+        wall({0.5f * (4.2f + hole.x + 0.6f), 3.2f, hole.z}, {0.5f * (4.2f - hole.x - 0.6f), 0.1f, 0.6f});
+        m_plug = &box(ctx, "Plug", hole, {0.6f, 0.1f, 0.6f}, grey, ve::BodyType::Static, false);
+        // High above the roof, in the sun's way to the hole: no ray from the probe's point through the hole meets it.
+        m_shade = &box(ctx, "Shade", kPatch - kSunTravels * 8.0f, {1.5f, 0.1f, 1.5f}, grey, ve::BodyType::Static, false);
+        m_shade->setActive(false);
+        // Between the second lamp and the wall it lights, away from the line to the probe and to the ball.
+        m_screen = &box(ctx, "Screen", {-3.0f, 1.9f, 6.5f}, {0.05f, 0.5f, 0.8f}, grey, ve::BodyType::Static, false);
+        m_screen->setActive(false);
+
+        auto copper = r.createStandardMaterial();
+        copper->setBaseColor({0.95f, 0.45f, 0.25f, 1.0f}).setMetallic(1.0f).setRoughness(0.5f);
+        ve::GameObject& sheet = ctx.spawn("Copper sheet");
+        sheet.transform().setPosition(kCopper - glm::vec3(0.025f, 0.0f, 0.0f));
+        sheet.addComponent<ve::MeshRenderer>(ve::Mesh::create(r, ve::primitives::cube({0.05f, 1.8f, 1.8f})), copper);
+        auto chrome = r.createStandardMaterial();
+        chrome->setBaseColor({0.95f, 0.95f, 0.95f, 1.0f}).setMetallic(1.0f).setRoughness(0.04f);
+        ve::GameObject& ball = ctx.spawn("Ball");
+        ball.transform().setPosition(kBall);
+        ball.addComponent<ve::MeshRenderer>(ve::Mesh::create(r, ve::primitives::sphere(kBallRadius, 64, 48)), chrome);
+
+        const auto lamp = [&](const char* name, const glm::vec3& at, const glm::vec3& colour, float intensity, float range) {
+            ve::GameObject& o = ctx.spawn(name);
+            o.transform().setPosition(at);
+            auto& l = o.addComponent<ve::PointLight>();
+            l.color = colour;
+            l.intensity = intensity;
+            l.range = range;
+            l.castShadows = true;
+            return &l;
+        };
+        m_lamp = lamp("Lamp", {-2.0f, 2.4f, -1.2f}, {1.0f, 1.0f, 1.0f}, 18.0f, 9.0f);
+        m_behind = lamp("Lamp behind", {-2.0f, 2.6f, 6.5f}, {1.0f, 0.05f, 0.03f}, 18.0f, 3.4f); // (reaches z 3.1: the camera is at 2.5 and looks away)
+        m_behind->enabled = false;
+
+        // Nothing but the lamps: no sky light on the walls.
+        ve::GameObject& room = ctx.spawn("Room");
+        room.transform().setPosition({0.0f, 1.6f, 3.0f});
+        room.addComponent<ve::AmbientProbe>().size = {8.4f, 3.4f, 12.4f};
+        room.getComponent<ve::AmbientProbe>()->intensity = 0.0f;
+        m_reflection = &room.addComponent<ve::ReflectionProbe>();
+        m_reflection->size = {8.0f, 3.0f, 12.0f};
+        m_reflection->captureOffset = {0.0f, 0.0f, -2.0f};
+
+        const auto wait = [this] { return settled(); };
+        m_steps.push_back({"lamp", [this](Context& c) { look(c, {0.0f, 1.5f, 2.5f}, {-0.8f, 1.1f, -1.0f}); change(false); }, wait,
+                           [this](Context& c, const Picture& p, const glm::mat4& vp) {
+                               const glm::vec3 seen = p.around(vp, inBall(kNear), 1), real = p.around(vp, kNear + glm::vec3(0.02f, 0.0f, 0.0f));
+                               const float ratio = luminance(seen) / std::max(luminance(real), 1e-4f);
+                               c.check("a wall lit by a lamp alone is reflected as bright as it is", luminance(real) > 0.02f && ratio > 0.7f && ratio < 1.3f,
+                                       fmt(ratio) + " of the wall's " + fmt(real));
+                               const glm::vec3 sheen = p.around(vp, inBall(kCopper), 1);
+                               c.check("a sheet of copper beside it is reflected as copper", sheen.r > 1.4f * sheen.g && sheen.g > 1.2f * sheen.b && luminance(sheen) > 0.01f,
+                                       "copper " + fmt(sheen) + ", wall " + fmt(seen));
+                           },
+                           40});
+        m_steps.push_back({"dark", [this](Context&) { m_lamp->enabled = false; change(false); }, wait,
+                           [this](Context& c, const Picture& p, const glm::mat4& vp) {
+                               m_dark = p.around(vp, inBall(kFar), 1);
+                               c.check("with the lamp off the reflected room is dark: nothing of its light was captured", luminance(m_dark) < 0.005f, "ball " + fmt(m_dark));
+                           }});
+        m_steps.push_back({"behind", [this](Context&) { m_behind->enabled = true; change(false); }, wait,
+                           [this](Context& c, const Picture& p, const glm::mat4& vp) {
+                               m_red = p.around(vp, inBall(kFar), 1);
+                               const ve::FrameData& f = ve::GameObject::renderer().frameData();
+                               c.check("a lamp behind the camera, reaching nothing in view, lights what the ball reflects", reddish(m_red), "ball " + fmt(m_red));
+                               c.check("and is lit for the probes only: the view's own lights don't count it", f.probeLights == 1 && f.globals.lightCounts.y == 0,
+                                       std::to_string(f.globals.lightCounts.y) + " in view, " + std::to_string(f.probeLights) + " with the probes'");
+                           }});
+        m_steps.push_back({"screen", [this](Context&) { m_screen->setActive(true); change(true); }, wait,
+                           [this](Context& c, const Picture& p, const glm::mat4& vp) {
+                               const glm::vec3 shaded = p.around(vp, inBall(kFar), 1);
+                               c.check("a screen before that lamp shades the reflected wall", luminance(shaded) < 0.35f * luminance(m_red),
+                                       "ball " + fmt(shaded) + " (was " + fmt(m_red) + ")");
+                           }});
+        m_steps.push_back({"sun",
+                           [this](Context&) {
+                               m_behind->enabled = false;
+                               m_plug->setActive(false);
+                               if (m_sun) {
+                                   m_sun->intensity = 8.0f;
+                                   m_sun->transform().setRotation(glm::quatLookAt(glm::normalize(kSunTravels), glm::vec3(0.0f, 0.0f, 1.0f)));
+                               }
+                               change(true);
+                           },
+                           wait,
+                           [this](Context& c, const Picture& p, const glm::mat4& vp) {
+                               m_shaft = p.around(vp, inBall(kPatch), 1);
+                               const glm::vec3 beside = p.around(vp, inBall({2.2f, 0.1f, 1.0f}), 1);
+                               c.check("the sun through a hole in the roof lies on the reflected floor, there only", luminance(m_shaft) > 0.15f && luminance(m_shaft) > 4.0f * luminance(beside),
+                                       "patch " + fmt(m_shaft) + ", beside it " + fmt(beside));
+                           }});
+        m_steps.push_back({"shade", [this](Context&) { m_shade->setActive(true); change(true); }, wait,
+                           [this](Context& c, const Picture& p, const glm::mat4& vp) {
+                               const glm::vec3 patch = p.around(vp, inBall(kPatch), 1);
+                               c.check("something the probe can't see, high over the roof, takes it away: the sun's own shadow maps are asked", luminance(patch) < 0.25f * luminance(m_shaft),
+                                       "patch " + fmt(patch) + " (was " + fmt(m_shaft) + ")");
+                           }});
+    }
+
+    ~ProbeLighting() override
+    {
+        if (!m_sun) return;
+        m_sun->intensity = m_savedSun;
+        m_sun->transform().setRotation(m_savedTurn);
+    }
+};
+TB_TEST(ProbeLighting, "render.probe_lighting",
+        "What lights a reflection probe: lamps (also behind the camera, with shadows), metals as metal, the sun with the shadow maps' own shadows");
 
 } // namespace

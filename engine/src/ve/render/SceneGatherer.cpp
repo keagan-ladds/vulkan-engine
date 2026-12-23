@@ -340,16 +340,29 @@ uint32_t SceneGatherer::gatherLights(Scene& scene, const Inputs& in, FrameData& 
     shadows.buildSkyView(frame, m_sceneTop);
 
     // --- Point lights ---------------------------------------------------------
+    // Those that reach something in view, nearest first. After them, uncounted,
+    // those that only reach what a reflection probe shows: the lamp behind the
+    // camera still lights the room in the mirror.
     std::vector<PointCandidate>& points = m_pointScratch;
     points.clear();
+    const ReflectionProbeSettings& mirrors = settings.reflectionProbes;
+    auto lightsProbe = [&](const glm::vec3& p, float range, float distance) {
+        if (!mirrors.enabled) return false;
+        if (mirrors.cameraProbe && distance < range + std::max(mirrors.cameraProbeRange, 0.0f)) return true;
+        return std::any_of(frame.reflectionProbeBoxes.begin(), frame.reflectionProbeBoxes.end(), [&](const ReflectionProbeBox& box) {
+            return glm::length(p - box.center) < range + glm::length(box.halfExtents);
+        });
+    };
     scene.forEach<PointLight>([&](PointLight& l) {
         if (!l.isActive() || l.intensity <= 0.0f) return;
         const glm::vec3 p = l.transform().position();
-        if (!cam.frustum.intersectsSphere(p, l.range)) return; // can't affect anything we see
-        points.push_back({&l, glm::length(p - cam.position)});
+        const float distance = glm::length(p - cam.position);
+        const bool inView = cam.frustum.intersectsSphere(p, l.range);
+        if (inView || lightsProbe(p, l.range, distance)) points.push_back({&l, distance, inView});
     });
-    std::sort(points.begin(), points.end(), [](const auto& a, const auto& b) { return a.distance < b.distance; });
+    std::sort(points.begin(), points.end(), [](const auto& a, const auto& b) { return a.inView != b.inView ? a.inView : a.distance < b.distance; });
     if (points.size() > kMaxPointLights) points.resize(kMaxPointLights);
+    const auto counted = static_cast<uint32_t>(std::count_if(points.begin(), points.end(), [](const PointCandidate& c) { return c.inView; }));
 
     uint32_t cubeSlots = 0;
     for (uint32_t i = 0; i < points.size(); ++i) {
@@ -358,7 +371,7 @@ uint32_t SceneGatherer::gatherLights(Scene& scene, const Inputs& in, FrameData& 
         const glm::vec3 pos = l.transform().position();
         g.positionRange = glm::vec4(pos, l.range);
         g.color = glm::vec4(l.color * l.intensity, 0.0f);
-        g.shadow = glm::ivec4(-1, 0, 0, 0);
+        g.shadow = glm::ivec4(-1, l.castShadows ? 1 : 0, 0, 0);
         g.params = glm::vec4(l.shadowBias, 0, -1, 0);
         g.spot = glm::vec4(0.0f, 0.0f, 0.0f, -2.0f); // (not a spot)
         g.spotBasis = glm::vec4(1.0f, 0.0f, 0.0f, 0.0f);
@@ -377,11 +390,11 @@ uint32_t SceneGatherer::gatherLights(Scene& scene, const Inputs& in, FrameData& 
         if (in.rayTracedShadows) {
             if (l.castShadows && points[i].distance - l.range < settings.maxShadowDistance) {
                 g.shadow = glm::ivec4(-1, 0, 1, std::bit_cast<int32_t>(std::max(l.sourceRadius, 0.0f)));
-                ++frame.stats.rayTracedPointLights;
+                if (i < counted) ++frame.stats.rayTracedPointLights;
             }
             continue;
         }
-        const bool wantsShadow = l.castShadows && cubeSlots < settings.maxShadowedPointLights &&
+        const bool wantsShadow = i < counted && l.castShadows && cubeSlots < settings.maxShadowedPointLights &&
                                  points[i].distance - l.range < settings.maxShadowDistance;
         if (wantsShadow) {
             shadows.buildPointFaces(frame, i, cubeSlots++, g);
@@ -392,9 +405,10 @@ uint32_t SceneGatherer::gatherLights(Scene& scene, const Inputs& in, FrameData& 
     }
 
     frame.stats.directionalLights = static_cast<uint32_t>(dirs.size());
-    frame.stats.pointLights = static_cast<uint32_t>(points.size());
+    frame.stats.pointLights = counted;
+    frame.probeLights = static_cast<uint32_t>(points.size());
     frame.stats.shadowViews = static_cast<uint32_t>(frame.shadowViews.size());
-    frame.globals.lightCounts = glm::uvec4(dirs.size(), points.size(), settings.cascadeCount, 0);
+    frame.globals.lightCounts = glm::uvec4(dirs.size(), counted, settings.cascadeCount, 0);
 
     // --- Ambient probes: the boxes nearest the camera ---------------------------
     struct ProbeCandidate {
@@ -445,7 +459,7 @@ uint32_t SceneGatherer::gatherLights(Scene& scene, const Inputs& in, FrameData& 
     }
     frame.globals.ambientProbeInfo = glm::uvec4(uint32_t(probes.size()), 0, 0, 0);
     frame.stats.ambientProbes = uint32_t(probes.size());
-    return static_cast<uint32_t>(points.size());
+    return counted;
 }
 
 void SceneGatherer::gatherDecals(Scene& scene, const Inputs& in, FrameData& frame)

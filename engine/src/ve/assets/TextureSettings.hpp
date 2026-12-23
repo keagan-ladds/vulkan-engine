@@ -25,7 +25,8 @@
 //   wrap      "Repeat" or "Clamp"
 //
 // Without a settings file the type comes from the file name's last word
-// (separated by _ - . or space; a size suffix like "_2k" is skipped):
+// (separated by _ - . or space; a size suffix like "_2k" is skipped, and
+// "gl"/"opengl", as in "wall_nor_gl_2k"):
 //   normal, nrm, nor, norm, n                                       -> Normal
 //   rough, roughness, metal, metallic, metalness, ao, occlusion, orm,
 //   arm, rma, mr, mask, height, disp, displacement, detail, noise,

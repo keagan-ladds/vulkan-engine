@@ -74,7 +74,7 @@ TextureType TextureSettings::typeFromName(const std::filesystem::path& imageFile
         const bool sizeTag = std::all_of(word.begin(), word.end(), [](char c) { return std::isdigit(static_cast<unsigned char>(c)); }) ||
                              (word.size() >= 2 && word.back() == 'k' &&
                               std::all_of(word.begin(), word.end() - 1, [](char c) { return std::isdigit(static_cast<unsigned char>(c)); }));
-        if (sizeTag) continue;
+        if (sizeTag || word == "gl" || word == "opengl") continue; // ("nor_gl": a normal map in OpenGL's convention, which is the engine's)
         if (std::find(kNormalWords.begin(), kNormalWords.end(), word) != kNormalWords.end()) return TextureType::Normal;
         if (std::find(kDataWords.begin(), kDataWords.end(), word) != kDataWords.end()) return TextureType::Data;
         return TextureType::Color; // the last real word decides

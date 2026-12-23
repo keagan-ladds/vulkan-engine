@@ -653,6 +653,17 @@ float veCameraProbeWeight(vec3 P)
     return 1.0 - smoothstep(0.5 * range, range, distance(P, frame.cameraPosition.xyz));
 }
 
+// How much of the light around a surface it reflects: F0 * x + y (Karis'
+// analytic approximation of the split-sum environment BRDF).
+vec2 veEnvironmentBRDF(float roughness, float NdotV)
+{
+    const vec4 c0 = vec4(-1.0, -0.0275, -0.572, 0.022);
+    const vec4 c1 = vec4(1.0, 0.0425, 1.04, -0.04);
+    vec4 r = roughness * c0 + c1;
+    float a004 = min(r.x * r.x, exp2(-9.28 * NdotV)) * r.x + r.y;
+    return vec2(-1.04, 1.04) * a004 + r.zw;
+}
+
 vec3 veAmbient(VeSurface s, vec3 V)
 {
     vec3 N = s.normal;
@@ -674,12 +685,7 @@ vec3 veAmbient(VeSurface s, vec3 V)
     hemi = mix(hemi, probe * (0.85 + 0.15 * N.y), inside);
     vec3 F0 = mix(vec3(0.04), s.albedo, s.metallic);
     float NdotV = max(dot(N, V), 1e-4);
-    // Karis' analytic approximation of the split-sum environment BRDF.
-    const vec4 c0 = vec4(-1.0, -0.0275, -0.572, 0.022);
-    const vec4 c1 = vec4(1.0, 0.0425, 1.04, -0.04);
-    vec4 r = s.roughness * c0 + c1;
-    float a004 = min(r.x * r.x, exp2(-9.28 * NdotV)) * r.x + r.y;
-    vec2 AB = vec2(-1.04, 1.04) * a004 + r.zw;
+    vec2 AB = veEnvironmentBRDF(s.roughness, NdotV);
     // The reflection sees the sky above the horizon and the ground below it;
     // a rough surface's wide lobe sees some of both near the horizon, a
     // smooth one's narrow lobe (about roughness squared across) a sharp line.
