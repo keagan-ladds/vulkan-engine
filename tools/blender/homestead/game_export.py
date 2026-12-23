@@ -6,6 +6,7 @@ metallic map. This script turns one part of the house at a time into that::
 
     python3 game_export.py --part walls|structure|roof|openings|props|plants [--scale 0.5] [--preview DIR] [--assets DIR]
     python3 game_export.py --part <one of those> --occlusion-only [--assets DIR]
+    python3 game_export.py --part walls --height-only [--assets DIR]
     python3 game_export.py --part hills [--assets DIR]
 
 For a part of the house (``plants``: the aloes and the pawpaw beside it) it
@@ -31,6 +32,10 @@ For a part of the house (``plants``: the aloes and the pawpaw beside it) it
 its glTF file, and puts it into the part's occlusion / roughness / metallic maps. Everything else stays
 as it is, in a fifth of the time. (It cannot unwrap the part again instead: the atlases are not packed
 the same way twice.)
+
+The walls' look-dev is truly displaced: the render stands 20 mm proud of the brick it has fallen from, the
+joints lie 12 mm deeper. That relief is baked as a height map too (RELIEF), which the engine's parallax
+occlusion carves back into the flat mesh. ``--height-only`` bakes just that for a part already exported.
 
 ``--part hills`` bakes the hill ridge 800 m out as one backdrop model (``hills.gltf``): the slopes the
 yard can see, mapped along and across the ridge.
@@ -103,6 +108,10 @@ PACK_MARGIN_PX = 3            # between islands
 PACK_PAD_PX = 2               # round an object's rectangle
 
 # Share of texels, on top of the visibility weight: surfaces that are rarely looked at closely.
+RELIEF = {"walls": "walls_ext"}     # a part -> its atlas whose materials are truly displaced: it gets a height map
+RELIEF_REACH_M = 0.03         # the exported mesh lies this near the look-dev's surface (thinning moves it a little)
+RELIEF_DEEPEST = 0.2          # percent of the texels that may lie deeper than the height map's 0
+
 MATERIAL_WEIGHT = {"hs_roof_underside": 0.6, "hs_tb_gap_dust": 0.3, "hs_walls_render_inside": 0.85, "hs_walls_floor": 0.85,
                    "hs_walls_plinth_mortar": 0.7, "hs_pr_thorn": 0.5, "hs_pr_thatch": 0.6, "hs_pr_daub": 0.6}
 SMART_PROJECT_ANGLE = {"roof": 89.0}       # degrees; thin corrugated sheets: one island a side
@@ -135,7 +144,7 @@ AO_SCALE = 0.5                # the occlusion is baked at this fraction of the a
 CONTEXT_REACH_M = 0.3         # further than any Ambient Occlusion node of the materials reaches (walls.py: 0.18 m)
 GLASS_OPACITY = 0.0           # clean glass: the engine's glass shows by what mirrors in it; the look-dev's dirt adds to this
 
-JPEG_QUALITY = {"albedo": 90, "normal": 92, "orm": 88}
+JPEG_QUALITY = {"albedo": 90, "normal": 92, "orm": 88, "height": 90}
 
 # The hill ridge (environment.build_hills), a backdrop 800 m out.
 HILLS_TEXTURE = (4096, 2048)  # texels along the ridge and across it: about what the hero lens resolves
@@ -460,8 +469,10 @@ def unwrap(obj, part, tree, rng):
     select_only([obj])
     bpy.ops.object.mode_set(mode="EDIT")
     bpy.ops.mesh.select_all(action="SELECT")
+    # (No correct_aspect: it squashes the islands by the shape of whatever image the material has active, and
+    # each wall's damage masks are an image many times wider than high.)
     bpy.ops.uv.smart_project(angle_limit=math.radians(SMART_PROJECT_ANGLE.get(part, SMART_PROJECT_ANGLE_DEFAULT)), island_margin=0.0,
-                             area_weight=0.0, correct_aspect=True, scale_to_bounds=False)
+                             area_weight=0.0, correct_aspect=False, scale_to_bounds=False)
     bpy.ops.object.mode_set(mode="OBJECT")
     me = obj.data
     n = len(me.polygons)
@@ -1075,22 +1086,19 @@ def write_material(name, mode, files):
 
 
 # ---------------------------------------------------------------------------------------------- the part
-def occlusion_again(part, house):
-    """``--occlusion-only``: the exported part's ambient occlusion, baked again on the exported mesh.
-
-    The atlases are not packed the same way twice, so a second unwrap does not fit the maps on disk: the
-    mesh comes from the part's glTF file, with the texture coordinates its maps were baked for.
-    """
+def exported_lod0(part, house, option):
+    """The exported part's LOD0 mesh, from its glTF file, standing where the house's part stands."""
     model = MODEL_NAME[part]
     known = set(bpy.data.objects)
     bpy.ops.import_scene.gltf(filepath=os.path.join(MODEL_DIR, model + ".gltf"))
     added = [o for o in bpy.data.objects if o not in known]
     lod0 = next((o for o in added if o.type == "MESH" and o.name.split(".")[0] == model + "_LOD0"), None)
     if lod0 is None:
-        raise SystemExit("--occlusion-only: %s.gltf has no %s_LOD0" % (model, model))
+        raise SystemExit("%s: %s.gltf has no %s_LOD0" % (option, model, model))
     for o in added:
         if o is not lod0:
             bpy.data.objects.remove(o, do_unlink=True)
+
     def box(objects):
         """The lowest and highest corner of the world-space box round some objects."""
         corners = np.concatenate([(np.array([tuple(c) + (1.0,) for c in o.bound_box]) @ np.array(o.matrix_world).T)[:, :3] for o in objects])
@@ -1098,19 +1106,99 @@ def occlusion_again(part, house):
 
     off = float(np.abs(box(house[part]) - box([lod0])).max())
     if off > 0.25:                                                   # (thinning moves a corner by centimetres)
-        raise SystemExit("--occlusion-only: %s.gltf does not stand where the house's %s stands (off by %.2f m)" % (model, part, off))
+        raise SystemExit("%s: %s.gltf does not stand where the house's %s stands (off by %.2f m)" % (option, model, part, off))
+    lod0.data.uv_layers.active = lod0.data.uv_layers[0]
+    return lod0
+
+
+def atlas_of(material):
+    """The atlas an exported material reads."""
+    return re.sub(r"_(cutout|glass)$", "", material.name.split(".")[0][len("homestead_"):])
+
+
+def bake_height(part, house):
+    """The relief of a part's displaced materials as a height map in the exported part's texture coordinates, and
+    its material set to show it (parallax occlusion).
+
+    White is the flat mesh's surface (the finish coat; the little that stands proud of it is cut off), black
+    ``parallaxDepth`` metres below. Read off the look-dev's objects by rays from the exported mesh, whose
+    texture coordinates no second unwrap would give again.
+    """
+    atlas = RELIEF[part]
+    lod0 = exported_lod0(part, house, "--height-only")
+    # Only the triangles of that atlas.
+    keep = {i for i, slot in enumerate(lod0.material_slots) if atlas_of(slot.material) == atlas}
+    bm = bmesh.new()
+    bm.from_mesh(lod0.data)
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.material_index not in keep], context="FACES")
+    bm.to_mesh(lod0.data)
+    bm.free()
+    sources = house[part]
+    for m in {slot.material for o in sources for slot in o.material_slots if slot.material}:
+        nt = m.node_tree
+        out, _, _ = surface_nodes(m)
+        em = nt.nodes.new("ShaderNodeEmission")
+        em.inputs["Color"].default_value = (0.5, 0.5, 0.5, 1.0)       # 0.5 + 10 x metres
+        if out.inputs["Displacement"].is_linked:
+            disp = out.inputs["Displacement"].links[0].from_node
+            scaled = nt.nodes.new("ShaderNodeMath")
+            scaled.operation = "MULTIPLY_ADD"
+            scaled.inputs[1].default_value, scaled.inputs[2].default_value = 10.0, 0.5
+            nt.links.new(disp.inputs["Height"].links[0].from_socket, scaled.inputs[0])
+            nt.links.new(scaled.outputs[0], em.inputs["Color"])
+        nt.links.new(em.outputs[0], out.inputs["Surface"])
+        m.displacement_method = "BUMP"
+    path = os.path.join(TEXTURE_DIR, atlas + "_height.jpg")
+    size = Image.open(os.path.join(TEXTURE_DIR, atlas + "_normal.jpg")).size[0]
+    image = bake_image(size, size, (0.5, 0.5, 0.5))
+    aim([lod0.material_slots[i].material for i in keep], image)
+    for objs in house.values():
+        for o in objs:
+            o.hide_render = objs is not sources
+    scene = bpy.context.scene
+    scene.cycles.samples = SAMPLES_COLOR
+    select_only(sources + [lod0], lod0)
+    with hs.quiet_output():
+        bpy.ops.object.bake(type="EMIT", margin=0, use_clear=False, use_selected_to_active=True, target="IMAGE_TEXTURES",
+                            cage_extrusion=RELIEF_REACH_M, max_ray_distance=2.0 * RELIEF_REACH_M)
+    px = image_rows(image)[::-1]
+    covered = px[..., 3] > 0.5
+    metres = (fill_holes(px[..., :1], covered)[..., 0] - 0.5) / 10.0
+    seen = metres[covered]
+    depth = round(float(-np.percentile(seen, RELIEF_DEEPEST)), 3)
+    log("%s: relief from %.1f to %.1f mm (0.2 %% lie below %.1f), %.0f %% of it more than 10 mm deep"
+        % (atlas, seen.min() * 1e3, seen.max() * 1e3, -depth * 1e3, 100.0 * np.mean(seen < -0.010)))
+    save_image(to_bytes(1.0 + metres / depth), path, size, "height")
+    for name in sorted({lod0.material_slots[i].material.name.split(".")[0] for i in keep}):
+        file = os.path.join(MATERIAL_DIR, name + ".material")
+        with open(file) as f:
+            data = json.load(f)
+        data.update(height=os.path.relpath(path, ASSETS).replace(os.sep, "/"), parallaxDepth=depth, parallaxShadow=1.0)
+        with open(file, "w") as f:
+            json.dump(data, f, indent=2)
+            f.write("\n")
+    log("height map written, %.1f MB" % (os.path.getsize(path) / 1e6))
+
+
+def occlusion_again(part, house):
+    """``--occlusion-only``: the exported part's ambient occlusion, baked again on the exported mesh.
+
+    The atlases are not packed the same way twice, so a second unwrap does not fit the maps on disk: the
+    mesh comes from the part's glTF file, with the texture coordinates its maps were baked for.
+    """
+    model = MODEL_NAME[part]
+    lod0 = exported_lod0(part, house, "--occlusion-only")
     for objs in house.values():
         for o in objs:
             o.hide_render = objs is house[part]                      # the rest of the house shadows the part
     targets = {}
     for slot in lod0.material_slots:
-        atlas = re.sub(r"_(cutout|glass)$", "", slot.material.name.split(".")[0][len("homestead_"):])
+        atlas = atlas_of(slot.material)
         if atlas not in targets:
             path = os.path.join(TEXTURE_DIR, atlas + "_orm.jpg")
             size = Image.open(path).size[0]
             targets[atlas] = (bake_image(*[max(256, int(size * AO_SCALE))] * 2, rgb=(1.0, 1.0, 1.0)), path, size)
         aim([slot.material], targets[atlas][0])
-    lod0.data.uv_layers.active = lod0.data.uv_layers[0]
     log("%s.gltf: %d triangles, %s" % (model, triangle_count(lod0.data), ", ".join(sorted(targets))))
     bake([lod0], "AO", SAMPLES_AO)
     log("ambient occlusion baked")
@@ -1128,7 +1216,7 @@ def occlusion_again(part, house):
     log("occlusion written into the part's maps")
 
 
-def export_part(part, scale=1.0, threads=4, preview=None, occlusion_only=False):
+def export_part(part, scale=1.0, threads=4, preview=None, occlusion_only=False, height_only=False):
     rng = np.random.default_rng(7)
     house = build_house(part if part in ENVIRONMENT_PARTS else None)
     ground = add_ground()
@@ -1140,11 +1228,17 @@ def export_part(part, scale=1.0, threads=4, preview=None, occlusion_only=False):
         occlusion_again(part, house)
         return
 
+    if height_only:
+        bake_height(part, house)
+        return
+
     all_objects = [o for objs in house.values() for o in objs]
     solid = (lambda model: collider(part, model))
     preview_fn = (lambda lod0: render_preview(lod0, all_objects, part, preview)) if preview else None
-    return bake_model(objects, all_objects, ground, MODEL_NAME[part], ATLASES[part], part, rng, scale,
-                      preview_fn=preview_fn, collider_fn=solid)
+    bake_model(objects, all_objects, ground, MODEL_NAME[part], ATLASES[part], part, rng, scale,
+               preview_fn=preview_fn, collider_fn=solid)
+    if part in RELIEF:
+        bake_height(part, house)
 
 
 def bake_model(objects, all_objects, ground, model, atlas_specs, key, rng, scale=1.0, preview_fn=None, collider_fn=None,
@@ -1430,13 +1524,17 @@ def main(argv=None) -> int:
     ap.add_argument("--assets", metavar="DIR", help="write into this assets folder instead of sandbox/assets")
     ap.add_argument("--occlusion-only", action="store_true",
                     help="bake only the ambient occlusion again, into the exported part's occlusion / roughness / metallic maps")
+    ap.add_argument("--height-only", action="store_true",
+                    help="bake only the relief again (walls), into the exported part's height map")
     args = ap.parse_args(argv)
+    if args.height_only and args.part not in RELIEF:
+        ap.error("--height-only: only for " + ", ".join(RELIEF))
     if args.assets:
         set_assets(args.assets)
     if args.part == "hills":
         export_hills(args.threads)
     else:
-        export_part("structure" if args.part == "timber" else args.part, args.scale, args.threads, args.preview, args.occlusion_only)
+        export_part("structure" if args.part == "timber" else args.part, args.scale, args.threads, args.preview, args.occlusion_only, args.height_only)
     return 0
 
 

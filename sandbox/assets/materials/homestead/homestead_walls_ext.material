@@ -7,5 +7,8 @@
   "occlusion": "models/homestead/tex/walls_ext_orm.jpg",
   "roughness": 1.0,
   "metallic": 1.0,
-  "normalStrength": 1.0
+  "normalStrength": 1.0,
+  "height": "models/homestead/tex/walls_ext_height.jpg",
+  "parallaxDepth": 0.04,
+  "parallaxShadow": 1.0
 }

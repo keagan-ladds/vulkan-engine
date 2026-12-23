@@ -297,6 +297,15 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   `tools/blender/homestead/interior.py` adds scanned furniture, draped cloth,
   three lamps and the room's `ReflectionProbe` to `scenes/homestead_hero.json`;
   `scenes/homestead_interior.json` starts inside it.
+- **Parallax occlusion fades out with distance** on standard materials: a
+  relief less than 2.5 pixels deep on screen flattens, under one pixel it costs
+  nothing, and reflection probe captures skip it (`veParallaxDetail`,
+  `ve_parallax.glsl`). Test: `render.parallax`.
+- **The homestead's outer walls have depth**: a height map baked from the
+  look-dev's displacement gives the exposed brick parallax occlusion with its
+  own shadow. The walls' texture coordinates are no longer squashed 15 to 1,
+  so brick and render are sharp both ways
+  ([docs/16-homestead-in-engine.md](docs/16-homestead-in-engine.md)).
 - **Reflection probes light their rooms (phase 5)**
   ([docs/24-reflection-probes.md](docs/24-reflection-probes.md) section 10,
   "Room light"): inside a `ReflectionProbe`'s box the ambient light is what its

@@ -45,6 +45,9 @@ void main()
     vec3 Ng = dot(inNormal, inNormal) > 1e-12 ? normalize(inNormal) : vec3(0.0, 1.0, 0.0);
     if (!gl_FrontFacing) Ng = -Ng;
     float parallaxDepth = m.params[12].z;
+    // (not in a probe's capture, and not where the relief is under a pixel deep)
+    float parallaxDetail = parallaxDepth > 0.0 && !veIsCapture() ? veParallaxDetail(inWorldPos, parallaxDepth) : 0.0;
+    parallaxDepth *= parallaxDetail;
     vec3 gu, gv;
     VeParallaxHit hit;
     if (parallaxDepth > 0.0 && m.textures[14] != VE_INVALID && veParallaxGradients(dPdx, dPdy, gUvDx, gUvDy, Ng, gu, gv)) {
@@ -83,7 +86,7 @@ void main()
     // The relief shades itself from the sun (params[12].w: how much).
     if (gParallax && m.params[12].w > 0.0 && frame.lightCounts.x > 0u)
         veSun0SelfShadow = mix(1.0, veParallaxShadow(m.textures[14], hit, gu, gv, Ng, -lights.directional[0].direction.xyz,
-                                                     parallaxDepth, gUvDx, gUvDy), m.params[12].w);
+                                                     parallaxDepth, gUvDx, gUvDy), m.params[12].w * parallaxDetail);
 
     float roughness = m.params[1].x;
     float metallic = m.params[1].y;

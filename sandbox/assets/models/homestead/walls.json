@@ -2,9 +2,9 @@
  "atlases": {
   "walls_ext": {
    "size": 4096,
-   "texelsPerMetre": 274,
+   "texelsPerMetre": 275,
    "objects": 28,
-   "megabytes": 17.8
+   "megabytes": 18.1
   },
   "walls_int": {
    "size": 4096,
@@ -14,9 +14,9 @@
   }
  },
  "triangles": [
-  181890,
-  54567,
-  12732
+  181898,
+  54569,
+  12731
  ],
  "colliderTriangles": 2068
 }

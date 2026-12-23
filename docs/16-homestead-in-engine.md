@@ -73,7 +73,9 @@ assets were built script by script. `game_scene.py` and `game_view.py` write
 the committed scene and view table again byte for byte.
 
 **Baking** (`game_export.py`). The look-dev materials are procedural and have
-no UV maps. A part's objects each get a UV map (Smart UV Project), with texels
+no UV maps. A part's objects each get a UV map (Smart UV Project, without "correct aspect": that
+squashes a wall 15 to 1 because its mask image is that much wider than high),
+with texels
 handed out by area and by how much of a surface can be seen (rays against the
 whole house: buried faces get few). Each object is baked alone in the scene
 into an image the size of its own rectangle, which is then pasted onto the
@@ -91,6 +93,18 @@ reflection itself (see [Glass and shaded sides](#glass-and-shaded-sides)).
 `--occlusion-only` bakes just the occlusion again, on the part's exported
 model, and writes it into the maps that are there: three minutes a part
 instead of the whole bake.
+
+**The walls' relief.** The look-dev's outer walls are truly displaced: where
+the render has fallen off, the brick lies 20 mm back and its joints 32 mm. The
+game's wall is flat, so after the bake the same displacement is baked as a
+height map on the exported model (`walls_ext_height.jpg`, `RELIEF` in the
+script), and `homestead_walls_ext.material` turns on parallax occlusion with it
+(`parallaxDepth` 0.04, self-shadow 1): the render gets an edge that hides and
+shades the brick behind it. Only that material has it, the engine fades it out
+with distance ([03-conventions.md](03-conventions.md)), and sound render is
+white in the map and costs one lookup. The silhouette stays flat, and the
+plinth's stones keep their modelled shape. `--height-only` bakes just this map
+again (four minutes).
 
 Two things the path tracer never minded and the engine does:
 

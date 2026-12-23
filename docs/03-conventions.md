@@ -473,8 +473,11 @@ p.roughnessOpacity = 1; p.normalOpacity = 1;
   keep it consistent with the height map.
 - Keep `parallaxDepth` near the real depth. Steep views of deep maps smear,
   and silhouettes stay flat: it's a shading trick, not geometry.
-- Cost: 8-32 texture reads per pixel, plus 8 for the self-shadow (sun 0
-  only). Use it on hero surfaces and decals, not on every material.
+- Cost: 8-32 texture reads per pixel in a hollow, plus 8 for the self-shadow
+  (sun 0 only); one where the map is white. A material's relief fades out
+  where it is less than 2.5 pixels deep on screen and costs nothing under one
+  (30 mm at 1080p: about 30 m). Use it on hero surfaces and decals, not on
+  every material.
 - `tools/blender/militia/game_decals.py` generates the pothole set, as an
   example of building the height, albedo and mask together.
 - Iterate on decal textures in the testbed, not in a full scene: a test that

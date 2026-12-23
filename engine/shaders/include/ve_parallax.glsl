@@ -69,6 +69,17 @@ bool veParallaxGradients(vec3 dPdx, vec3 dPdy, vec2 dUVdx, vec2 dUVdy, vec3 N, o
     return dot(gu, gu) > 0.0 || dot(gv, gv) > 0.0;
 }
 
+// How much of a relief `depth` metres deep is worth following at the world
+// position `P` (0..1): all of it where it is 2.5 pixels deep or more, none
+// where it is under one and moves nothing that can be seen. Multiply the depth
+// and the self-shadow's strength by it; at 0 skip the lookups.
+float veParallaxDetail(vec3 P, float depth)
+{
+    float viewDepth = max(dot(P - frame.cameraPosition.xyz, frame.cameraForward.xyz), 1e-3);
+    float pixels = depth * abs(frame.proj[1][1]) * frame.screenSize.y * 0.5 / viewDepth;
+    return smoothstep(1.0, 2.5, pixels);
+}
+
 // Follows the view ray into the height field.
 //   tex     the height map (R, linear)
 //   uv      the surface point's texture coordinates

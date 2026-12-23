@@ -710,7 +710,7 @@ class Parallax : public Test {
             ctx.screenshot("parallax_shadow");
             ++m_phase;
             return;
-        default: {
+        case 5: {
             if (!m_probe->ready()) return;
             const char* names[2] = {"material", "decal"};
             for (int i = 0; i < 2; ++i) {
@@ -720,6 +720,20 @@ class Parallax : public Test {
                           std::to_string(shaded.darker) + " of " + std::to_string(shaded.count) + " floor pixels 15 % darker, mean luminance " +
                               fmt(m_deep[i].luma, 3) + " -> " + fmt(shaded.luma, 3));
             }
+            setParallax(0.004f, 1.0f);
+            m_wait = 5;
+            ++m_phase;
+            return;
+        }
+        case 6: // relief under a pixel deep from here
+            m_probe->arm();
+            ++m_phase;
+            return;
+        case 7: {
+            if (!m_probe->ready()) return;
+            const Red fine = measure(false);
+            ctx.check("material: relief under a pixel deep is left out", fine.count == m_flat[0].count && std::abs(fine.luma - m_flat[0].luma) < 1e-3f,
+                      std::to_string(fine.count) + " red pixels (flat " + std::to_string(m_flat[0].count) + "), luminance " + fmt(fine.luma, 3) + " (" + fmt(m_flat[0].luma, 3) + ")");
             ctx.pass();
         }
         }
