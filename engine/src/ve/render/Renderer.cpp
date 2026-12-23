@@ -1273,7 +1273,8 @@ void Renderer::gatherScene(Scene& scene)
     in.rayTracedShadows = m_rayTracing && m_rayTracing->supported() && m_settings.rayTracing && m_settings.rayTracedShadows &&
                           rtPass && rtPass->enabled;
     const uint32_t pointLights = m_sceneGatherer.gather(scene, in, m_frame);
-    if (m_probePass) m_probePass->schedule(m_frame); // (may add a view to cull instances for)
+    if (m_probePass) // (may add a view to cull instances for)
+        m_probePass->schedule(m_frame, [&scene](const ReflectionProbeBox& box) { return SceneGatherer::probeSurroundings(scene, box); });
     m_lightClusterer.build(m_frame.camera, *m_lights, pointLights, m_settings.clusteredLights);
     m_lightClusterer.buildDecals(m_frame.camera, *m_decalBuffer, m_frame.decalBoxes);
 }

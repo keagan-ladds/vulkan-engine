@@ -13,12 +13,17 @@
 #include <ve/render/ReflectionProbes.hpp>
 #include <ve/scene/Components.hpp>
 #include <ve/scene/Scene.hpp>
+#include <ve/core/Engine.hpp>
+#include <ve/editor/Editor.hpp>
+#include <ve/world/ProbeCook.hpp>
+#include <ve/world/ProbePlacement.hpp>
 
 #include <glm/gtc/packing.hpp>
 #include <glm/gtc/quaternion.hpp>
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <functional>
 #include <string>
 #include <utility>
@@ -105,6 +110,7 @@ protected:
     {
         ve::Renderer& r = ve::GameObject::renderer();
         m_pass = r.graph().findPass<ve::ReflectionProbePass>();
+        if (m_pass) m_pass->setStore({}); // (every test captures its own cubes)
         m_savedSettings = r.settings().reflectionProbes;
         m_savedTaa = r.settings().temporalAA;
         r.settings().temporalAA = false;
@@ -522,5 +528,291 @@ class ProbeLighting : public ProbeTest {
 };
 TB_TEST(ProbeLighting, "render.probe_lighting",
         "What lights a reflection probe: lamps (also behind the camera, with shadows), metals as metal, the sun with the shadow maps' own shadows");
+
+/// A probe's cube kept in files: captured once, then loaded; captured again
+/// when what stands around it changed; at 32, 64 and 128 texels a face.
+class ProbeFiles : public ProbeTest {
+    static constexpr glm::vec3 kBall{0.0f, 1.3f, 0.5f};
+    static constexpr float kBallRadius = 0.7f;
+    static constexpr glm::vec3 kWall{-3.0f, 1.8f, 0.0f}; ///< the coloured wall's middle
+    static constexpr glm::vec3 kMirror{0.0f, 0.12f, 0.0f}; ///< on the floor: shows the back wall and its thin glowing bars
+
+    std::filesystem::path m_dir;
+    ve::ReflectionProbe* m_reflection = nullptr;
+    ve::GameObject* m_wall = nullptr;
+    glm::vec3 m_captured{0.0f};
+    uint32_t m_captures = 0, m_loads = 0;
+    float m_contrast64 = 0.0f;
+    int m_idle = 0;
+    bool m_editing = false;
+
+    ve::AssetManager::CookOptions options(bool write) const
+    {
+        ve::AssetManager::CookOptions o;
+        o.cacheDir = m_dir;
+        o.cookOnDemand = write;
+        return o;
+    }
+    /// As a new run of the program would: nothing in memory, only the files.
+    void restart(bool write)
+    {
+        m_idle = 0;
+        m_captures = m_pass->captures();
+        m_loads = m_pass->loads();
+        m_pass->setStore(ve::probe_cook::store(options(write)));
+    }
+    /// The cube is there, kept, and its light has gone round a few times (the bounce adds up).
+    bool idle()
+    {
+        m_idle = m_pass->ready(m_reflection) && !m_pass->busy() ? m_idle + 1 : 0;
+        return m_idle > 15;
+    }
+    std::string counts() const
+    {
+        return std::to_string(m_pass->captures() - m_captures) + " faces captured, " + std::to_string(m_pass->loads() - m_loads) + " cubes loaded";
+    }
+    bool did(uint32_t faces, uint32_t cubes) const { return m_pass->captures() - m_captures == faces && m_pass->loads() - m_loads == cubes; }
+    glm::vec3 seen(const Picture& p, const glm::mat4& vp, const glm::vec3& what) const { return p.around(vp, mirrorOnBall(kBall, kBallRadius, m_eye, what), 1); }
+    /// How much the glowing bars stand out from the wall between them, in the mirror.
+    float contrast(const Picture& p, const glm::mat4& vp) const
+    {
+        const auto [low, high] = p.range(vp, kMirror, 6, [](const glm::vec3& c) { return c.g; });
+        return (high - low) / std::max(high + low, 1e-4f);
+    }
+    ve::GameObject& still(Context& ctx, const std::string& name, const glm::vec3& at, const glm::vec3& half, const glm::vec4& colour)
+    {
+        ve::GameObject& o = box(ctx, name, at, half, colour, ve::BodyType::Static, false);
+        o.setStatic(true);
+        return o;
+    }
+    static void paint(ve::GameObject& o, const glm::vec4& colour)
+    {
+        auto* mr = o.getComponent<ve::MeshRenderer>();
+        static_cast<ve::StandardMaterial&>(*mr->materials[0]).setBaseColor(colour);
+        mr->refresh();
+    }
+
+    void setup(Context& ctx) override
+    {
+        begin("Testbed probe files");
+        ve::Renderer& r = ve::GameObject::renderer();
+        m_dir = std::filesystem::temp_directory_path() / "ve_testbed_probe_files";
+        std::filesystem::remove_all(m_dir);
+
+        const glm::vec4 grey(0.5f, 0.5f, 0.5f, 1.0f), red(0.75f, 0.05f, 0.04f, 1.0f), blue(0.05f, 0.08f, 0.75f, 1.0f);
+        m_wall = &still(ctx, "Wall", {-3.1f, 1.6f, 0.0f}, {0.1f, 1.5f, 3.0f}, red);
+        still(ctx, "Right wall", {3.1f, 1.6f, 0.0f}, {0.1f, 1.5f, 3.0f}, grey);
+        still(ctx, "Back wall", {0.0f, 1.6f, -3.1f}, {3.2f, 1.5f, 0.1f}, grey);
+        still(ctx, "Ceiling", {0.0f, 3.2f, 0.0f}, {3.2f, 0.1f, 3.2f}, grey);
+        still(ctx, "Floor", {0.0f, 0.05f, 0.0f}, {3.2f, 0.05f, 3.2f}, grey);
+        auto glow = r.createStandardMaterial();
+        glow->setBaseColor({0.05f, 0.6f, 0.08f, 1.0f}).setEmissive({0.05f, 1.0f, 0.1f}, 2.0f);
+        auto bar = ve::Mesh::create(r, ve::primitives::cube({0.06f, 3.0f, 0.02f}));
+        for (int i = -12; i <= 12; ++i) {
+            ve::GameObject& o = ctx.spawn("Bar");
+            o.transform().setPosition({float(i) * 0.12f, 1.6f, -2.99f});
+            o.addComponent<ve::MeshRenderer>(bar, glow);
+            o.setStatic(true);
+        }
+        auto chrome = r.createStandardMaterial();
+        chrome->setBaseColor({0.95f, 0.95f, 0.95f, 1.0f}).setMetallic(1.0f).setRoughness(0.02f);
+        ve::GameObject& ball = ctx.spawn("Ball");
+        ball.transform().setPosition(kBall);
+        ball.addComponent<ve::MeshRenderer>(ve::Mesh::create(r, ve::primitives::sphere(kBallRadius, 96, 64)), chrome);
+        ve::GameObject& mirror = ctx.spawn("Mirror");
+        mirror.transform().setPosition(kMirror - glm::vec3(0.0f, 0.005f, 0.0f));
+        mirror.addComponent<ve::MeshRenderer>(ve::Mesh::create(r, ve::primitives::cube({1.0f, 0.01f, 1.5f})), chrome);
+        ve::GameObject& room = ctx.spawn("Room probe");
+        room.transform().setPosition({0.0f, 1.6f, 0.0f});
+        m_reflection = &room.addComponent<ve::ReflectionProbe>();
+        m_reflection->size = {6.0f, 3.0f, 6.0f};
+        m_reflection->captureOffset = {0.0f, 0.9f, -0.5f};
+        r.settings().reflectionProbes.relightFaces = 6;
+        restart(true);
+
+        const auto wait = [this] { return idle(); };
+        m_steps.push_back({"captured", [this](Context& c) { look(c, {0.0f, 1.6f, 3.6f}, kBall); }, wait,
+                           [this](Context& c, const Picture& p, const glm::mat4& vp) {
+                               m_captured = seen(p, vp, kWall);
+                               size_t files = 0;
+                               uintmax_t bytes = 0;
+                               for (const auto& e : std::filesystem::recursive_directory_iterator(m_dir))
+                                   if (e.is_regular_file()) {
+                                       ++files;
+                                       bytes += e.file_size();
+                                   }
+                               c.check("without a file a probe is captured, and its cube written", did(6, 0) && files == 1 && reddish(m_captured),
+                                       counts() + ", " + std::to_string(files) + " file(s) of " + std::to_string(bytes / 1024) + " KB, ball " + fmt(m_captured));
+                               c.check("...in under 200 KB", bytes > 0 && bytes < 200 * 1024);
+                           }});
+        m_steps.push_back({"loaded", [this](Context&) { restart(true); }, wait,
+                           [this](Context& c, const Picture& p, const glm::mat4& vp) {
+                               const glm::vec3 now = seen(p, vp, kWall);
+                               m_contrast64 = contrast(p, vp);
+                               c.check("the next run loads it and captures nothing", did(0, 1), counts());
+                               c.check("and reflects the same", glm::distance(now, m_captured) < 0.03f * glm::length(m_captured), fmt(now) + " (was " + fmt(m_captured) + ")");
+                           }});
+        m_steps.push_back({"repainted", [this, blue](Context&) { paint(*m_wall, blue); restart(true); }, wait,
+                           [this](Context& c, const Picture& p, const glm::mat4& vp) {
+                               const glm::vec3 now = seen(p, vp, kWall);
+                               c.check("a wall painted since then makes the file out of date: captured again", did(6, 0) && now.b > 2.0f * now.r, counts() + ", ball " + fmt(now));
+                           }});
+        m_steps.push_back({"packaged", [this, red](Context&) { paint(*m_wall, red); restart(false); }, wait,
+                           [this, blue](Context& c, const Picture& p, const glm::mat4& vp) {
+                               const glm::vec3 now = seen(p, vp, kWall);
+                               c.check("where files are only read (a packaged game) it is used as it is", did(0, 1) && now.b > 2.0f * now.r, counts() + ", ball " + fmt(now));
+                               m_captured = now;
+                               paint(*m_wall, blue); // (as the file has it)
+                           }});
+        m_steps.push_back({"sharper",
+                           [this](Context&) {
+                               restart(true);
+                               ve::GameObject::renderer().settings().reflectionProbes.resolution = 128;
+                           },
+                           wait,
+                           [this](Context& c, const Picture& p, const glm::mat4& vp) {
+                               const float sharp = contrast(p, vp);
+                               c.check("at 128 texels a face the smaller file won't do: captured again", did(6, 0) && m_pass->faceSize() == 128, counts());
+                               c.check("and 6 cm bars on the far wall stand out more in a mirror", sharp > 1.15f * m_contrast64, fmt(sharp) + " (64: " + fmt(m_contrast64) + ")");
+                           }});
+        m_steps.push_back({"coarser",
+                           [this](Context&) {
+                               restart(true);
+                               ve::GameObject::renderer().settings().reflectionProbes.resolution = 32;
+                           },
+                           wait,
+                           [this](Context& c, const Picture& p, const glm::mat4& vp) {
+                               const glm::vec3 now = seen(p, vp, kWall);
+                               c.check("at 32 the larger file is averaged down, not captured", did(0, 1) && m_pass->faceSize() == 32, counts());
+                               c.check("and the wall looks as before", glm::distance(now, m_captured) < 0.25f * glm::length(m_captured),
+                                       fmt(now) + " (was " + fmt(m_captured) + ")");
+                           }});
+        m_steps.push_back({"edited",
+                           [this](Context& c) {
+                               ve::GameObject::renderer().settings().reflectionProbes.resolution = 64;
+                               restart(true);
+                               if (ve::Editor* editor = c.root().engine().editor()) {
+                                   editor->setMode(ve::Editor::Mode::Edit);
+                                   editor->showReflectionProbes(true);
+                                   editor->select(&m_reflection->gameObject());
+                                   m_editing = true;
+                               }
+                           },
+                           // (Loaded first; then the wall changes under it.)
+                           [this, red] {
+                               if (!idle()) return false;
+                               if (m_pass->captures() == m_captures) {
+                                   paint(*m_wall, red);
+                                   return false;
+                               }
+                               return true;
+                           },
+                           [this](Context& c, const Picture&, const glm::mat4&) {
+                               c.check("in the editor a wall painted beside a probe has it captured again by itself", m_editing && did(6, 1), counts());
+                               const ve::GameObject* mark = c.root().scene().find("Probe ball");
+                               const glm::vec3 at = m_reflection->transform().position() + m_reflection->captureOffset;
+                               c.check("and \"Show reflection probes\" puts a mirror ball at its capture point", mark && glm::distance(mark->transform().position(), at) < 0.01f);
+                           }});
+        m_steps.push_back({"refreshed",
+                           [this, blue](Context& c) {
+                               if (m_editing) c.root().engine().editor()->setMode(ve::Editor::Mode::Off);
+                               m_editing = false;
+                               paint(*m_wall, blue);
+                               restart(false);
+                               m_reflection->refresh();
+                           },
+                           wait,
+                           [this](Context& c, const Picture& p, const glm::mat4& vp) {
+                               const glm::vec3 now = seen(p, vp, kWall);
+                               c.check("files only read: refresh() still captures what changed in the game", did(6, 0) && now.b > 2.0f * now.r, counts() + ", ball " + fmt(now));
+                           }});
+    }
+
+    ~ProbeFiles() override
+    {
+        ve::Engine& engine = ve::Engine::get();
+        if (engine.editor()) engine.editor()->showReflectionProbes(false);
+        if (m_editing) engine.editor()->setMode(ve::Editor::Mode::Off);
+        if (m_pass) m_pass->setStore({});
+        std::error_code ec;
+        std::filesystem::remove_all(m_dir, ec);
+    }
+};
+TB_TEST(ProbeFiles, "render.probe_files", "A reflection probe's cube in the cook cache: captured once, loaded after, captured again when its surroundings change; 32, 64 and 128 texels");
+
+/// Probes placed over a house and its yard.
+class ProbeGrid : public Test {
+    ve::ReflectionProbeGrid* m_grid = nullptr;
+    int m_wait = 0;
+
+    void setup(Context& ctx) override
+    {
+        const glm::vec4 grey(0.6f, 0.6f, 0.6f, 1.0f);
+        const auto wall = [&](const glm::vec3& low, const glm::vec3& high) {
+            box(ctx, "Wall", (low + high) * 0.5f, (high - low) * 0.5f, grey, ve::BodyType::Static);
+        };
+        // Two rooms, 6 x 5 and 4 x 5 m and 2.8 m high, with a doorway between
+        // them, under a flat roof, on open ground; a table in the first where a column falls.
+        wall({-20.0f, -0.5f, -20.0f}, {20.0f, 0.0f, 20.0f});
+        wall({-5.2f, 0.0f, -2.7f}, {-5.0f, 2.8f, 2.7f});
+        wall({5.0f, 0.0f, -2.7f}, {5.2f, 2.8f, 2.7f});
+        wall({-5.2f, 0.0f, -2.7f}, {5.2f, 2.8f, -2.5f});
+        wall({-5.2f, 0.0f, 2.5f}, {5.2f, 2.8f, 2.7f});
+        wall({1.0f, 0.0f, -2.5f}, {1.2f, 2.8f, 0.8f});
+        wall({1.0f, 0.0f, 1.7f}, {1.2f, 2.8f, 2.5f});
+        wall({-5.4f, 2.8f, -2.9f}, {5.4f, 3.0f, 2.9f});
+        ve::GameObject& o = ctx.spawn("Grid");
+        o.transform().setPosition({0.0f, 2.0f, 0.0f});
+        m_grid = &o.addComponent<ve::ReflectionProbeGrid>();
+        m_grid->size = {36.0f, 6.0f, 36.0f};
+        m_grid->spacing = 4.0f;
+    }
+
+    static std::string list(const std::vector<ve::ReflectionProbeGrid::Placement>& probes)
+    {
+        std::string s = std::to_string(probes.size());
+        for (const auto& p : probes) s += "; at " + fmt(p.capture) + " size " + fmt(p.size);
+        return s;
+    }
+
+    void update(Context& ctx, float) override
+    {
+        if (++m_wait < 5) return; // (the colliders exist from the first physics step)
+        const auto probes = m_grid->plan();
+        ctx.check("a house on open ground gets one probe in each of its two rooms, and none on the roof or in the field", probes.size() == 2, list(probes));
+        if (probes.size() == 2) {
+            const bool first = probes[0].capture.x < 1.0f;
+            const auto &large = probes[first ? 0 : 1], &small = probes[first ? 1 : 0];
+            const auto near = [](const glm::vec3& a, const glm::vec3& b) { return glm::all(glm::lessThan(glm::abs(a - b), glm::vec3(0.35f))); };
+            // (The grid stands 2 m up. Its boxes reach `spacing` at most: 4 m each way.)
+            ctx.check("the small room's box is fitted to its walls, floor and ceiling", near(small.size, {3.8f, 2.8f, 5.0f}) && near(small.center, {3.1f, -0.6f, 0.0f}),
+                      "centre " + fmt(small.center) + " size " + fmt(small.size));
+            ctx.check("the large room's too", near(large.size, {6.0f, 2.8f, 5.0f}) && near(large.center, {-2.0f, -0.6f, 0.0f}),
+                      "centre " + fmt(large.center) + " size " + fmt(large.size));
+            const float height = large.capture.y + 2.0f;
+            ctx.check("the capture points stand at eye height", std::abs(height - m_grid->height) < 0.05f, fmt(height) + " m");
+        }
+
+        ve::GameObject& hand = ctx.spawn("By hand");
+        hand.transform().setPosition({-2.0f, 1.4f, 0.0f});
+        hand.addComponent<ve::ReflectionProbe>().size = {6.0f, 2.8f, 5.0f};
+        m_grid->gameObject().transform().setLocalScale({2.0f, 2.0f, 2.0f}); // (scale doesn't matter)
+        const int placed = m_grid->place(), again = m_grid->place();
+        int children = 0;
+        glm::vec3 size(0.0f), at(0.0f);
+        for (ve::Transform* t : m_grid->transform().children()) {
+            if (t->gameObject().isDestroyed()) continue;
+            ++children;
+            size = t->gameObject().getComponent<ve::ReflectionProbe>()->size * glm::length(glm::vec3(t->worldMatrix()[0]));
+            at = t->position();
+        }
+        ctx.check("a room with a probe placed by hand is left to it", placed == 1 && at.x > 1.0f, std::to_string(placed) + " placed, at " + fmt(at));
+        ctx.check("placing again replaces what was placed", again == 1 && children == 1, std::to_string(children) + " child object(s)");
+        ctx.check("the object's box is the plan's whatever the grid's scale", std::abs(size.x - 3.8f) < 0.35f && std::abs(size.y - 2.8f) < 0.35f, fmt(size));
+        ctx.check("clear() removes them", m_grid->clear() == 1 && m_grid->clear() == 0);
+        ctx.pass();
+    }
+};
+TB_TEST(ProbeGrid, "world.probe_grid", "ReflectionProbeGrid finds the rooms of a house, fits a box to each and leaves the open ground and rooms done by hand alone");
 
 } // namespace

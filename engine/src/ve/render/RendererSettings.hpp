@@ -58,6 +58,11 @@ struct WaterSimSettings {
 /// Changeable at runtime.
 struct ReflectionProbeSettings {
     bool enabled = true;  ///< Off: nothing is captured or reflected from probes (surfaces reflect the sky and AmbientProbes only).
+    /// Texels across a cube face: 32, 64 or 128. What a mirror or a chrome
+    /// fitting shows gets sharper with it; rougher surfaces look the same.
+    /// Four times the memory and relight cost per step (about 13 MB at 64).
+    /// Changing it loads or captures every probe again.
+    int resolution = 64;
     int maxActive = 16;   ///< Probes kept captured and lit: the nearest to the camera (1..kMaxReflectionProbes).
     /// Cube faces lit again each frame, going round the kept probes (0..6):
     /// how fast their cubes follow the sun and the weather. 0 = each cube is

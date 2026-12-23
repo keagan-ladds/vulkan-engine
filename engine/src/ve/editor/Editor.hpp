@@ -38,7 +38,11 @@ namespace ve {
 class Engine;
 class GameObject;
 class Component;
+class Mesh;
+class Material;
 class PickingPass;
+class ReflectionProbe;
+class ReflectionProbeGrid;
 class Spline;
 struct FieldInfo;
 
@@ -212,6 +216,9 @@ public:
     /// @param defaultPath the path it starts at (its folder and name)
     void pickSavePath(const std::string& title, const std::string& extension, const std::string& defaultPath,
                       std::function<void(const std::string&)> onPick);
+    /// Shows a mirror ball at the capture point of each ReflectionProbe near
+    /// the camera (View > Show reflection probes), in Edit mode.
+    void showReflectionProbes(bool on) { m_showProbes = on; }
     /// Whether the asset picker or save picker is open.
     bool pickerOpen() const { return m_picker.open || m_picker.request || m_savePicker.open || m_savePicker.request; }
 
@@ -296,6 +303,15 @@ private:
                         const std::vector<GameObject*>& objects);
     /// Undo bookkeeping for the last multi-object inspector widget (as drawField does for one).
     void multiEditTrack(bool changed, const std::vector<GameObject*>& objects, const std::string& label);
+
+    /// EditorProbes.cpp: reflection probes.
+    /// The selected object's probe box and capture point (red: inside something), or its probe grid's area.
+    void drawProbeShapes(const GameObject& object, DebugDraw& dd);
+    /// A mirror ball at each capture point near the camera while View > Show reflection probes is on.
+    void updateProbeBalls();
+    /// The inspector's part for a probe / a probe grid.
+    void drawProbeTools(ReflectionProbe& probe);
+    void drawProbeGridTools(ReflectionProbeGrid& grid);
 
     /// EditorViewport.cpp: editor camera, icons, picking, gizmo, terrain tools.
     GameObject* camera() const; ///< the editor camera, null if gone (e.g. the scene was cleared)
@@ -442,6 +458,10 @@ private:
     Gizmo::Options m_gizmoOptions;
     bool m_showCodeObjects = true;
     bool m_showIcons = true;
+    bool m_showProbes = false; ///< mirror balls at the reflection probes' capture points
+    std::vector<ObjectRef<GameObject>> m_probeBalls;
+    std::shared_ptr<Mesh> m_probeBallMesh;
+    std::shared_ptr<Material> m_probeBallMaterial;
     /// Viewport icons, kept between frames to reuse their memory.
     struct IconCandidate {
         GameObject* object;

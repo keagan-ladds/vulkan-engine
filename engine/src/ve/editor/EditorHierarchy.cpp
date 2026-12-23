@@ -307,6 +307,10 @@ void Editor::drawCreateMenu()
             if (ImGui::MenuItem("Spot light")) newObject("GameObject", "Spot Light", Json::array({{{"type", "SpotLight"}}}));
             if (ImGui::MenuItem("Ambient probe (interior box)"))
                 newObject("GameObject", "Ambient Probe", Json::array({{{"type", "AmbientProbe"}}}));
+            if (ImGui::MenuItem("Reflection probe (room)"))
+                newObject("GameObject", "Reflection Probe", Json::array({{{"type", "ReflectionProbe"}}}));
+            if (ImGui::MenuItem("Reflection probe grid (area)"))
+                newObject("GameObject", "Reflection Probe Grid", Json::array({{{"type", "ReflectionProbeGrid"}}}));
             if (ImGui::MenuItem("Directional light"))
                 newObject("GameObject", "Directional Light", Json::array({{{"type", "DirectionalLight"}}}));
             ImGui::EndMenu();

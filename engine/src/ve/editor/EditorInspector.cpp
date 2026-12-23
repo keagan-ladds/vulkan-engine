@@ -10,6 +10,7 @@
 #include "ve/scene/Prefab.hpp"
 #include "ve/scene/Scene.hpp"
 #include "ve/scene/SceneSerializer.hpp"
+#include "ve/world/ProbePlacement.hpp"
 
 #include <glm/gtc/quaternion.hpp>
 #include <imgui.h>
@@ -302,6 +303,8 @@ void Editor::drawInspector()
                 for (const FieldInfo& f : ct->fields) changed |= drawField(f, &c, sel);
                 if (changed && ct->onChanged) ct->onChanged(&c);
                 if (auto* spline = dynamic_cast<Spline*>(&c)) drawSplineTools(*spline);
+                if (auto* probe = dynamic_cast<ReflectionProbe*>(&c)) drawProbeTools(*probe);
+                if (auto* grid = dynamic_cast<ReflectionProbeGrid*>(&c)) drawProbeGridTools(*grid);
             } else {
                 ImGui::TextDisabled("Not registered: no editable fields.");
             }

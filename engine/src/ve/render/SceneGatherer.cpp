@@ -19,8 +19,59 @@
 #include <algorithm>
 #include <bit>
 #include <cfloat>
+#include <cmath>
 
 namespace ve {
+
+namespace {
+
+constexpr uint64_t kHashSeed = 1469598103934665603ull;
+
+uint64_t hashValue(uint64_t h, uint64_t v)
+{
+    h = (h ^ v) * 0x9E3779B97F4A7C15ull;
+    return h ^ (h >> 29);
+}
+
+/// Adds a vector rounded to 1 / `steps` to a hash.
+uint64_t hashRounded(uint64_t h, const glm::vec3& v, float steps)
+{
+    for (int a = 0; a < 3; ++a) h = hashValue(h, uint64_t(int64_t(std::llround(double(v[a]) * double(steps)))));
+    return h;
+}
+
+} // namespace
+
+uint64_t SceneGatherer::probeSurroundings(Scene& scene, const ReflectionProbeBox& box)
+{
+    // What reaches into the box, or stands a few metres around it.
+    const float reach = glm::length(box.halfExtents) + 5.0f;
+    uint64_t sum = 0;
+    scene.forEach<MeshRenderer>([&](MeshRenderer& mr) {
+        if (!mr.isStatic || !mr.mesh || !mr.visible || !mr.isActive()) return;
+        const glm::mat4& m = mr.transform().worldMatrix();
+        const AABB& local = mr.mesh->bounds();
+        const glm::vec3 centre = glm::vec3(m * glm::vec4(local.center(), 1.0f));
+        const glm::vec3 half = glm::abs(glm::vec3(m[0])) * local.extents().x + glm::abs(glm::vec3(m[1])) * local.extents().y +
+                               glm::abs(glm::vec3(m[2])) * local.extents().z;
+        const glm::vec3 gap = glm::max(glm::abs(centre - box.center) - half, glm::vec3(0.0f));
+        if (glm::dot(gap, gap) > reach * reach) return;
+        uint64_t h = kHashSeed;
+        for (int c = 0; c < 4; ++c) h = hashRounded(h, glm::vec3(m[c]), 100.0f);
+        h = hashRounded(hashRounded(h, local.min, 100.0f), local.max, 100.0f);
+        h = hashValue(h, mr.mesh->indexCount());
+        for (const auto& material : mr.materials) {
+            if (!material) continue;
+            for (const char c : material->name) h = hashValue(h, uint64_t(uint8_t(c)));
+            for (uint32_t slot = 0; slot < 16; ++slot) {
+                const glm::vec4 v = material->vector(slot);
+                for (int k = 0; k < 4; ++k) h = hashValue(h, std::bit_cast<uint32_t>(v[k]));
+            }
+        }
+        sum += h; // (whatever order the scene lists them in)
+    });
+    return sum | 1; // (0: not looked at yet)
+}
 
 uint32_t SceneGatherer::gather(Scene& scene, const Inputs& in, FrameData& frame)
 {
@@ -42,6 +93,14 @@ uint32_t SceneGatherer::gather(Scene& scene, const Inputs& in, FrameData& frame)
         box.fade = p.fade;
         box.intensity = p.intensity;
         box.revision = p.revision();
+        if (p.gameObject().persistent) {
+            box.cookId = p.gameObject().id();
+        } else {
+            // (Made by code or by a model's marker: its id differs from run to run, its place doesn't.)
+            uint64_t h = kHashSeed;
+            for (const glm::vec3& v : {box.center, box.halfExtents, box.capture, box.axes[0], box.axes[1]}) h = hashRounded(h, v, 50.0f);
+            box.cookId = h;
+        }
         frame.reflectionProbeBoxes.push_back(box);
     });
     m_sceneTop = -FLT_MAX; // highest drawn geometry (shadow caster reach, ShadowSetup::buildCascades)

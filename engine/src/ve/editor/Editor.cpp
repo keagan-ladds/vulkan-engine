@@ -5,6 +5,7 @@
 //   EditorHierarchy.cpp - the hierarchy panel and the Create menu
 //   EditorInspector.cpp - the inspector and its field widgets
 //   EditorUndo.cpp      - snapshots, undo / redo and the undo-able operations
+//   EditorProbes.cpp    - reflection probes: shapes, mirror balls, inspector tools
 //   EditorViewport.cpp  - editor camera, picking, icons, gizmo, terrain brush
 // Helpers they share are in EditorInternal.hpp.
 
@@ -209,6 +210,7 @@ void Editor::onGui()
 {
     if (m_engine->loadingInEditor()) drawLoading();
     if (m_mode != Mode::Edit) m_engine->setInteractiveEdit(false);
+    updateProbeBalls();
     if (m_mode == Mode::Off) return;
     if (m_mode == Mode::Play) {
         drawPlayToolbar();
@@ -430,6 +432,8 @@ void Editor::drawMenuBar()
     if (ImGui::BeginMenu("View")) {
         ImGui::MenuItem("Show code objects", nullptr, &m_showCodeObjects);
         ImGui::MenuItem("Show icons", nullptr, &m_showIcons);
+        ImGui::MenuItem("Show reflection probes", nullptr, &m_showProbes);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("A mirror ball at each capture point near the camera");
         ImGui::MenuItem("Asset browser", nullptr, &m_browserOpen);
         ImGui::MenuItem("Engine overlay (F1)", nullptr, &m_engine->ui().debugOverlay);
         ImGui::MenuItem("Wireframe", nullptr, &m_engine->renderer().settings().wireframe);

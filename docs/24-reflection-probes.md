@@ -99,6 +99,9 @@ texel on the floor by the door sees sky, one in the far corner does not.
 
 ## 4. Capture and cook
 
+(The plan. What was built, and where it differs, is in section 10, "Kept
+cubes" and "Automatic placement".)
+
 Capturing needs something the renderer does not have: drawing the scene from
 a view that is not the camera, into colour targets. Today there are cull
 views for the camera, the shadow cascades and the top-down sky visibility
@@ -159,12 +162,15 @@ far LODs: small next to a shadow cascade). It is a quality setting.
 | `cameraProbeStep` | 2 | it is captured again once the camera moved this far (m) | yes |
 | `cameraProbeInterval` | 1 | ...and at least this often (s) | yes |
 | `cameraProbeNear` | 1 | nothing nearer the camera than this is in it (m): the player's own cabin or held things would fill the cube | yes |
-| `resolution` | 64 | cube face size (32 / 64 / 128) | fixed at 64 until phase 3 |
+| `resolution` | 64 | texels across a cube face: 32, 64 or 128. What a mirror or a chrome fitting shows gets sharper; rougher surfaces look the same | yes |
 
-Editor: the box and capture point as a gizmo, a "show probes" debug view
-(a mirror ball at each capture point), a bake button, a warning for a probe
-whose capture point is inside geometry. F1 shows active probes and the
-relight cost.
+Editor (built): the selected probe's box and capture point (red when the
+point is inside something), **View > Show reflection probes** (a mirror ball at
+each capture point near the camera), and in the inspector "Capture again",
+"Capture all" and the warning for a capture point inside or against a
+collider. A `ReflectionProbeGrid` has "Place probes" and "Remove placed"
+(undo-able). **Create > Light** makes either. F1 shows the probes, what was
+captured, loaded and kept, the resolution, and the pass's time.
 
 ## 7. HDRIs
 
@@ -192,8 +198,12 @@ for the game world.
    metals lit as metal. Testbed `render.probe_lighting`: a sealed room lit by
    lamps alone, copper on its wall, a lamp behind the camera and one behind a
    screen, a shaft of sun taken away by something the probe can't see.
-3. **Cook and streaming**: bake in `vecook`, load with sectors, editor bake
-   and gizmos.
+3. **Built: cook, streaming, placement, editor** (section 10): captured
+   cubes kept in the cook cache and read on worker threads, `vecook --world`,
+   the `resolution` setting, `ReflectionProbeGrid`, the editor's tools.
+   Testbed `render.probe_files` (captured once, loaded after, captured again
+   when its surroundings change, by itself in the editor; read-only as in a
+   packaged game; 32, 64 and 128 texels) and `world.probe_grid`.
 4. **Built: the camera probe** for the open world (section 10): two cubes
    it alternates between and fades, trees and impostors in the capture,
    `veCameraProbe` in `veAmbient` (so glass and every lit surface) and in
@@ -218,10 +228,10 @@ changes the outdoor picture (and was built second for that reason).
    a shadow ray per texel instead, and ray-traced reflections stay first in
    the order of section 2.
 4. **Probes are placed both ways**: by hand (a `ReflectionProbe` on an
-   object, or a marker node in a building's model) and automatically (a grid
-   in dense areas: part of phase 3, with the cook).
+   object, or a marker node in a building's model) and automatically
+   (`ReflectionProbeGrid`, section 10).
 
-## 10. What is built (phases 1, 2 and 4)
+## 10. What is built (phases 1 to 4)
 
 **Use.** Add a `ReflectionProbe` to an object in the room (Add Component >
 Rendering), or put a node named `REFLECTION...` in the building's model: its
@@ -238,15 +248,56 @@ Shadow stage after the shadow maps):
 
 | Step | When | What |
 |---|---|---|
-| Capture | once per probe, one cube face per frame (six frames) | the scene drawn from the capture point with its own shaders (`PassKind::Capture`), unlit: `ProbeAlbedo` (base colour, cover), `ProbeNormal` (normal, roughness and metallic in one number), `ProbeEmissive` (emitted light, distance in alpha). It is drawn four times larger each way and averaged down (`probe_resolve.frag`), keeping how much of each texel was hit (its cover, in `ProbeAlbedo`'s alpha): a reed or a fence pole covers its share of a texel instead of hitting or missing it. A face waits while a pipeline it needs is still compiling |
+| Load | when a probe comes among the nearest and its cube was kept | read and unpacked on a worker thread, copied in in one frame; nothing is captured |
+| Capture | otherwise, one cube face per frame (six frames) | the scene drawn from the capture point with its own shaders (`PassKind::Capture`), unlit: `ProbeAlbedo` (base colour, cover), `ProbeNormal` (normal, roughness and metallic in one number), `ProbeEmissive` (emitted light, distance in alpha). It is drawn four times larger each way and averaged down (`probe_resolve.frag`), keeping how much of each texel was hit (its cover, in `ProbeAlbedo`'s alpha): a reed or a fence pole covers its share of a texel instead of hitting or missing it. A face waits while a pipeline it needs is still compiling |
 | Light | all six faces after the capture, then `relightFaces` per frame going round the probes | `probe_relight.frag` into `ProbeLit`: sun x its shadow + up to 16 lamps x theirs + sky x the share of it the texel sees (five marches through the probe's distances) + the cube's most blurred copy from the round before as bounce, and a less blurred one as what metal and polish mirror + emitted light. Texels that saw nothing are the sky environment |
 | Blur | after a probe's sixth face | `probe_blur.frag`: `ProbeBlur1..4` (16² faces) for roughness 0.25, 0.5, 0.75, 1, each from the one before |
 | Reflect | every lit pixel | `veReflectionProbes` in `ve_lighting.glsl`, called by `veAmbient`: box-projected lookup, blur by roughness, faded over `fade` metres at the box's faces, averaged where boxes overlap. It replaces the sky / `AmbientProbe` reflection; ray-traced and screen-space reflections still come first |
 
-All cubes are 64² cube arrays with 18 slots (16 boxes and the camera probe's
-two; about 13 MB), kept whether or not the scene has probes. The 16 probes nearest the camera have a slot; one
-that falls out of the nearest loses its cube and is captured again when it
-comes back (six frames). `FrameGlobals::reflectionProbes` holds the lit ones.
+The cubes are arrays with 18 slots (16 boxes and the camera probe's two) of
+`resolution`² faces (about 13 MB at 64, 50 MB at 128), kept whether or not the
+scene has probes. The 16 probes nearest the camera have a slot; one that falls
+out of the nearest loses its cube, and loads it again when it comes back.
+`FrameGlobals::reflectionProbes` holds the lit ones. A probe that is captured
+again keeps showing its old cube until the new one is lit.
+
+**Kept cubes** (`ve/world/ProbeCook.hpp`, `ReflectionProbeStore`). A cube
+holds surfaces, not light, so it is the same in every run until what stands
+around the probe changes. Each probe has a file in the cook cache,
+`cooked/world/probes/<id>.veprobe`; the id is the object's, or for a probe made
+by code or by a model's marker node a hash of its place. On disk that is 20
+to 250 KB at 64² (232 KB for the homestead's furnished room) (zstd over the texels regrouped by byte).
+
+| Where | What happens |
+|---|---|
+| A development run | A probe without a current file is captured and the file written in the background. Current means the same box and capture point, at least `resolution` texels, and the same static renderers (mesh, material, place) in and within 5 m around the box. A larger file is averaged down. The probe first waits until its surroundings have been the same for 20 frames, so that a scene still arriving is not kept half-built |
+| The editor's Edit mode | The same, and a probe is also captured again by itself when those surroundings change |
+| `vecook --world <scene>` | The camera visits every probe of the scene until each has a current file (`--force`: all again; `--world-only`: without cooking every asset first). It runs last, on the cooked terrain and foliage |
+| A packaged game (`VE_COOK=read`) | The files are used as they are and nothing is captured. A probe with no file (made by the game's own code) or after `refresh()` (the game changed the room) is captured, and not written |
+
+What the check does not see: terrain and foliage edits, a texture changed
+under the same material name, and things that aren't static. Use "Capture
+again" (or `vecook --world --force`) after those. A change to what a capture
+draws (its shaders) needs `probe_cook::kVersion` bumped.
+
+**Streaming.** A probe is a component on the building it belongs to, so it
+comes and goes with the building's sector; its cube is one small file read
+when the probe becomes one of the nearest, not when the sector loads. (The plan
+had the cubes in the sector's data: a file each is simpler, and a sector with
+forty houses does not read forty cubes to show one.)
+
+**Automatic placement** (`ReflectionProbeGrid`, `ve/world/ProbePlacement.hpp`).
+Put the component on an object, set `size` to the area (a house, a village)
+and press "Place probes", or call `place()` once code has built the place. It
+looks at a column every `spacing` metres, and on each floor it finds stands a
+point at eye height. A point is kept if at least `enclosure` of the directions
+around and above it hit something within `spacing`: rooms, alleys, porches, not
+open ground or roofs, where the camera probe does better. The box is fitted to
+walls, floor and ceiling with rays (the middle one of five each way, so neither
+a chair nor a doorway decides). One room gets one probe, and a room with a
+probe placed by hand is left alone. The result is ordinary child objects saved
+with the scene, to move, fit or delete. It reads the physics colliders: what
+has none is not seen, and terrain far from the camera has none.
 
 **Shadows in a cube.** The sun's come from the camera's shadow cascades
 wherever a texel's place lies in one (four places a texel), so what the
@@ -297,7 +348,7 @@ light and what changed around a camera that stands still.
 - **What it does to the picture.** A jeep under trees reflects the trees; a
   lake keeps its tree line when the camera tilts down; the ground below the
   horizon in a reflection is the lit ground, not one ambient colour.
-- **What it costs.** While the camera moves, one 64² view of the scene per
+- **What it costs.** While the camera moves, one small view of the scene per
   frame (instances are culled for it on the GPU with the other views, at
   their shadow LOD; things under half a texel from there are left out), and
   30 small full-screen passes every seventh frame. Two cube lookups per lit
@@ -317,7 +368,7 @@ place, not of who is in it).
 
 **Limits.**
 - Outside the cascades and without ray tracing, the sun's shadow inside a cube
-  comes from the cube's own 64² distances: its edge is blocky in a mirror, and
+  comes from the cube's own distances: its edge is blocky in a mirror, and
   what the capture point cannot see casts no shadow. The same goes for a lamp
   that has no shadow map.
 - A highlight in a cube is at least as wide as roughness 0.25 makes it: a
@@ -326,7 +377,8 @@ place, not of who is in it).
   ray-traced or screen-space GI, does not. A grey floor in a red room is
   warmer in a reflection than on screen until phase 5 gives the room the same
   light.
-- 64² faces: a perfect mirror shows texels. Polished surfaces that matter up
+- A perfect mirror shows the cube's texels: at 64² one is 1.4 degrees, 7 cm on
+  a wall three metres away; at 128² half that. Polished surfaces that matter up
   close want screen-space or ray-traced reflections on top, as before.
 - Leaves in a cube are lit as plain surfaces (no light through them), so a
   backlit tree line is darker in a reflection than on screen.

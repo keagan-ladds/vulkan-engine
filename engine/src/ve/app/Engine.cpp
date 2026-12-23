@@ -2,6 +2,7 @@
 #include "ve/core/FileSystem.hpp"
 #include "ve/assets/DataAsset.hpp"
 #include "ve/assets/MaterialAsset.hpp"
+#include "ve/render/ReflectionProbes.hpp"
 #include "ve/render/Renderer.hpp"
 #include "ve/net/Network.hpp"
 #include "ve/debug/Debug.hpp"
@@ -28,6 +29,8 @@
 #include "ve/world/Terrain.hpp"
 #include "ve/ui/PrefabIcon.hpp"
 #include "ve/world/LodModel.hpp"
+#include "ve/world/ProbeCook.hpp"
+#include "ve/world/ProbePlacement.hpp"
 #include "ve/world/SplineInstancer.hpp"
 #include "ve/world/TerrainSpline.hpp"
 #include "ve/world/Vegetation.hpp"
@@ -92,6 +95,7 @@ void registerAllTypes()
     registerVegetationTypes(r);
     registerSplineInstancerTypes(r);
     registerTerrainSplineTypes(r);
+    registerProbePlacementTypes(r);
     registerWaterBodyTypes(r);
     registerWaterSurfaceTypes(r);
     registerWaterInteractionTypes(r);
@@ -292,6 +296,8 @@ Engine::Engine(const EngineConfig& config) : m_config(config)
     if (const char* rr = std::getenv("VE_DLSS_RR"); rr && *rr) rs.dlssRayReconstruction = rr[0] == '1';
     // VE_CAMERA_PROBE=0 / 1: the reflection probe that follows the camera (A/B frames).
     if (const char* cp = std::getenv("VE_CAMERA_PROBE"); cp && *cp) rs.reflectionProbes.cameraProbe = cp[0] == '1';
+    // VE_PROBE_RESOLUTION=32 / 64 / 128: texels across a reflection probe's cube faces.
+    if (const char* pr = std::getenv("VE_PROBE_RESOLUTION"); pr && *pr) rs.reflectionProbes.resolution = std::atoi(pr);
     // VE_FIXED_DT=0.016667: every frame advances time by this much, however long it
     // took (headless tests on slow software rendering see real-time motion per frame).
     if (const char* f = std::getenv("VE_FIXED_DT"); f && *f) m_fixedFrameDt = std::strtof(f, nullptr);
@@ -317,6 +323,7 @@ Engine::Engine(const EngineConfig& config) : m_config(config)
         else if (mode == "read") cook.cookOnDemand = false;
         else if (mode == "sync") cook.synchronous = cook.cookOnDemand = true;
         m_assets->setCooking(cook);
+        if (auto* probes = m_renderer->graph().findPass<ReflectionProbePass>(); probes && !m_nullGpu) probes->setStore(probe_cook::store(cook));
     }
     m_ui = std::make_unique<UiLayer>();
     m_ui->init(*this);
@@ -793,6 +800,7 @@ void Engine::tickFrame()
     }
     if (wantsRender()) {
         VE_PROFILE("Render");
+        if (auto* probes = m_renderer->graph().findPass<ReflectionProbePass>()) probes->watchSurroundings = editorPaused();
         m_renderer->render(*m_scene, m_time);
     }
     debug::endFrame(m_time.realTime); // one-frame lines are drawn: drop them

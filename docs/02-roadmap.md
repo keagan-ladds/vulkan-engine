@@ -148,7 +148,8 @@ the start (see conventions, "Multiplayer-ready gameplay"). Also see
 - [x] Storm cells (cumulonimbus) on top of the cloud layer: `AtmospherePass::storms`, a cooked storm map (towers with a dome per turret, anvils that spread as the level rises), sphere-traced; `Weather` presets and a scene baseline set it. The cloud layer itself draws separate, lumpy cumulus (crisp surface, fine steps inside a cloud). Generated data is cooked (`ve::registerGeneratedData`, `vecook` / `--cook`); testbed `render.storm_clouds`
 - [x] Sky environment map: the sky LUT prefiltered per roughness into a 2D atlas each frame; `veAmbient` reads sky light and sky reflections from it (`Environment::skyEnvironmentTexture`)
 - [x] `AmbientProbe`: interior ambient boxes (pitched top, 16 nearest, `PROBE` model marker) replacing sky light and reflections indoors
-- [ ] Captured local reflection probes (a cube per room, re-rendered when the light changes): `AmbientProbe` is one colour per box
+- [x] Captured local reflection probes (a cube per room, lit again as the light changes, kept in the cook cache; placed by hand or by `ReflectionProbeGrid`): [24-reflection-probes.md](24-reflection-probes.md)
+- [ ] Diffuse light from those probes: `AmbientProbe` is one colour per box
 - [x] `VolumetricFogPass`: half-res height fog, 3D noise, sun shafts via cascades, point-light glow, Bayer dither + matching upsample
 - [x] `BloomPass` (13-tap downsample with Karis average, tent upsample)
 - [x] `ParticleEmitter` + `ParticlePass` (alpha + additive, velocity stretch, soft particles, wind, built-in sprites)

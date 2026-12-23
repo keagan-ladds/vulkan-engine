@@ -80,6 +80,7 @@ struct ReflectionProbeBox {
     float fade = 0.3f;          ///< Metres over which it blends out at the box's faces.
     float intensity = 1.0f;     ///< Brightness of the reflection.
     uint32_t revision = 0;      ///< ReflectionProbe::revision(): a change captures again.
+    uint64_t cookId = 0;        ///< Its name in the store of captured cubes: the same in every run (the object's id if a scene file holds it, else a hash of its place).
 };
 
 /// The reflection probe cube face drawn this frame (ReflectionProbePass::schedule decides; `active` false: none).

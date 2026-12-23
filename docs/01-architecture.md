@@ -1744,10 +1744,12 @@ Optional add-ons built only on public engine APIs:
   (`ve/scene/Components.hpp`, `ve/render/ReflectionProbes.hpp`,
   [24-reflection-probes.md](24-reflection-probes.md)). A box whose inside
   reflects a cube map of the room: captured once as base colour, normal and
-  distance, lit again every few frames with the current sun and sky, looked
+  distance (and kept in the cook cache: `ve/world/ProbeCook.hpp`,
+  `vecook --world`), lit again every few frames with the current sun and sky, looked
   up box-projected in `veAmbient` (`veReflectionProbes`). It replaces the
   sky / `AmbientProbe` reflection (specular only; the diffuse fill is still
-  the `AmbientProbe`'s). Outside the boxes, the **camera probe**
+  the `AmbientProbe`'s). `ReflectionProbeGrid` (`ve/world/ProbePlacement.hpp`)
+  places them over a house or a village. Outside the boxes, the **camera probe**
   (`ReflectionProbeSettings::cameraProbe`) is one more cube that follows the
   camera: surfaces near it and all water reflect what stands around
   (`veCameraProbe`).

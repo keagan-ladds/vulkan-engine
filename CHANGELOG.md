@@ -297,6 +297,21 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   `tools/blender/homestead/interior.py` adds scanned furniture, draped cloth,
   three lamps and the room's `ReflectionProbe` to `scenes/homestead_hero.json`;
   `scenes/homestead_interior.json` starts inside it.
+- **Reflection probes, phase 3** ([docs/24-reflection-probes.md](docs/24-reflection-probes.md)
+  section 10): what a probe captured is kept in the cook cache
+  (`cooked/world/probes/`, 20 to 250 KB each) and loaded on worker threads, so
+  a probe is captured once and a packaged game captures nothing.
+  `vecook --world <scene>` writes them all (new: `--world-only` skips the
+  assets); development runs write what is
+  missing or whose surroundings changed; Edit mode captures again by itself.
+  `ReflectionProbeSettings::resolution` (32 / 64 / 128 texels a face,
+  `VE_PROBE_RESOLUTION`) makes mirrors sharper. `ve::ReflectionProbeGrid`
+  places probes over a house or a village and fits their boxes. The editor
+  draws a probe's box and capture point, warns when the point is inside
+  something, shows mirror balls (View > Show reflection probes) and captures
+  on demand. `ReflectionProbePass::kFaceSize` is gone (`faceSize()`), and
+  `ready()` is false while a probe is being captured again. Tests:
+  `render.probe_files`, `world.probe_grid`.
 - **The camera probe** ([docs/24-reflection-probes.md](docs/24-reflection-probes.md)
   section 10): a reflection probe that follows the camera, for everything
   outside the probe boxes. Surfaces within

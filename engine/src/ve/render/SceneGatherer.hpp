@@ -76,6 +76,12 @@ public:
     /// number of point lights written (input to LightClusterer).
     uint32_t gather(Scene& scene, const Inputs& in, FrameData& frame);
 
+    /// Hash of the static renderers in and within 5 m around a reflection
+    /// probe's box: their meshes, materials and places. A cube kept from
+    /// another run is of the same surroundings while this is the same. Things
+    /// that aren't static, terrain and foliage don't count. Never 0.
+    static uint64_t probeSurroundings(Scene& scene, const ReflectionProbeBox& box);
+
 private:
     void setupCamera(Scene& scene, const Inputs& in, CameraData& cam) const;
     void gatherDrawItems(Scene& scene, const Inputs& in, FrameData& frame);
