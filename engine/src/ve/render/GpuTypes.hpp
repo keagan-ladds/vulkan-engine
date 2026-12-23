@@ -59,7 +59,7 @@ struct GpuReflectionProbe {
     glm::vec4 rows[3];     ///< World position (x, y, z, 1) to the box's own axes, in metres from its centre (rows of a 3x4 matrix).
     glm::vec4 halfExtents; ///< xyz = half the box's size along those axes (m), w = fade distance (m).
     glm::vec4 capture;     ///< xyz = where its cube was captured from (world), w = its cube in the probe cube arrays.
-    glm::vec4 params;      ///< x = brightness multiplier; yzw unused.
+    glm::vec4 params;      ///< x = brightness multiplier, y = share of the fill light it gives (0..1), z = how far it has faded in (0..1); w unused.
 };
 
 /// set 0, binding 0 (uniform buffer)

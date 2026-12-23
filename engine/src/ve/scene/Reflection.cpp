@@ -109,7 +109,8 @@ void registerBuiltinTypes()
         t.field("offset", &ReflectionProbe::offset).tooltip("the box's centre in local space (m)");
         t.field("captureOffset", &ReflectionProbe::captureOffset).tooltip("where the scene is captured from, relative to the box's centre (m): keep it in open air");
         t.field("fade", &ReflectionProbe::fade).range(0.01f, 5.0f).speed(0.01f).tooltip("metres over which it blends to the sky reflection at the box's faces");
-        t.field("intensity", &ReflectionProbe::intensity).range(0.0f, 4.0f).speed(0.01f).tooltip("brightness of the reflection (1 = as captured)");
+        t.field("intensity", &ReflectionProbe::intensity).range(0.0f, 4.0f).speed(0.01f).tooltip("brightness of the room in reflections and as fill light (1 = as captured)");
+        t.field("diffuse", &ReflectionProbe::diffuse).range(0.0f, 1.0f).speed(0.01f).tooltip("how much of the fill light in the box is the room's own (0 = reflections only: the sky or an AmbientProbe lights it)");
         t.onChanged([](ReflectionProbe& p) { p.refresh(); });
     });
     // Model marker nodes (MeshComponents.hpp): PROBE = an AmbientProbe filling the marker's box.
@@ -126,13 +127,14 @@ void registerBuiltinTypes()
         p.roofRidge = m.extra("roofRidge", p.roofRidge);
         p.roofAcrossX = m.extra("roofAcrossX", p.roofAcrossX);
     });
-    // REFLECTION = a ReflectionProbe filling the marker's box (extras: "fade", "intensity", "capture" = [x, y, z] from its centre).
+    // REFLECTION = a ReflectionProbe filling the marker's box (extras: "fade", "intensity", "diffuse", "capture" = [x, y, z] from its centre).
     registerModelMarker("REFLECTION", [](ModelMarker& m) {
         auto& p = m.object.addComponent<ReflectionProbe>();
         p.size = m.bounds.extents() * 2.0f;
         p.offset = m.bounds.center();
         p.fade = m.extra("fade", p.fade);
         p.intensity = m.extra("intensity", p.intensity);
+        p.diffuse = m.extra("diffuse", p.diffuse);
         if (const auto at = m.extra("capture", std::vector<float>{}); at.size() == 3) p.captureOffset = glm::vec3(at[0], at[1], at[2]);
     });
     r.add<PointLight>("PointLight", [](TypeBuilder<PointLight>& t) {

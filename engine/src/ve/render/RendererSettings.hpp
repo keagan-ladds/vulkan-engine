@@ -63,6 +63,11 @@ struct ReflectionProbeSettings {
     /// Four times the memory and relight cost per step (about 13 MB at 64).
     /// Changing it loads or captures every probe again.
     int resolution = 64;
+    /// Probes light the rooms they stand in (ReflectionProbe::diffuse): the
+    /// fill light in their boxes is what the walls, sun patches and lamps
+    /// shed. Off: they are for reflections only, and rooms have the sky's
+    /// ambient light or an AmbientProbe's.
+    bool diffuse = true;
     int maxActive = 16;   ///< Probes kept captured and lit: the nearest to the camera (1..kMaxReflectionProbes).
     /// Cube faces lit again each frame, going round the kept probes (0..6):
     /// how fast their cubes follow the sun and the weather. 0 = each cube is

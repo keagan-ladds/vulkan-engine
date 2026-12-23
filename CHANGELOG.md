@@ -297,6 +297,16 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   `tools/blender/homestead/interior.py` adds scanned furniture, draped cloth,
   three lamps and the room's `ReflectionProbe` to `scenes/homestead_hero.json`;
   `scenes/homestead_interior.json` starts inside it.
+- **Reflection probes light their rooms (phase 5)**
+  ([docs/24-reflection-probes.md](docs/24-reflection-probes.md) section 10,
+  "Room light"): inside a `ReflectionProbe`'s box the ambient light is what its
+  walls, sun patches, lamps and windows shed on each surface, in place of the
+  sky's or an `AmbientProbe`'s one colour. On by default;
+  `ReflectionProbe::diffuse` 0 or `ReflectionProbeSettings::diffuse` (env
+  `VE_PROBE_DIFFUSE=0`) keeps rooms as they were. Cloth lit from behind and what
+  rays hit take the indoor light too. A probe fades in once lit. The shared
+  shader functions moved to `ve_indoors.glsl` (`ve_lighting.glsl` includes it).
+  Test: `render.probe_diffuse`.
 - **Reflection probes, phase 3** ([docs/24-reflection-probes.md](docs/24-reflection-probes.md)
   section 10): what a probe captured is kept in the cook cache
   (`cooked/world/probes/`, 20 to 250 KB each) and loaded on worker threads, so

@@ -268,7 +268,7 @@ void ReflectionProbePass::invalidate()
 bool ReflectionProbePass::ready(const void* probe) const
 {
     for (const Slot& s : m_slots)
-        if (s.probe == probe) return s.lit && !s.stale;
+        if (s.probe == probe) return s.lit && !s.stale && s.shown >= 1.0f;
     return false;
 }
 
@@ -439,14 +439,16 @@ void ReflectionProbePass::schedule(FrameData& frame, const std::function<uint64_
     // --- What shaders read: the probes with a lit cube ------------------------------
     uint32_t count = 0;
     for (const Candidate& c : near) {
-        if (!m_slots[size_t(c.slot)].lit) continue;
+        Slot& slot = m_slots[size_t(c.slot)];
+        if (!slot.lit) continue;
+        slot.shown = std::min(1.0f, slot.shown + frame.deltaTime / 0.25f);
         GpuReflectionProbe& g = frame.globals.reflectionProbes[count++];
         const ReflectionProbeBox& box = *c.box;
         for (int a = 0; a < 3; ++a) g.rows[a] = glm::vec4(box.axes[a], -glm::dot(box.axes[a], box.center));
         const glm::vec3& half = box.halfExtents;
         g.halfExtents = glm::vec4(half, std::clamp(box.fade, 0.01f, std::min({half.x, half.y, half.z})));
         g.capture = glm::vec4(box.capture, float(c.slot));
-        g.params = glm::vec4(box.intensity, 0.0f, 0.0f, 0.0f);
+        g.params = glm::vec4(box.intensity, settings.diffuse ? std::clamp(box.diffuse, 0.0f, 1.0f) : 0.0f, slot.shown, 0.0f);
     }
     RenderGraph& graph = renderer().graph();
     frame.globals.reflectionProbeInfo = glm::uvec4(count, graph.sampled(m_lit), 0, 0);

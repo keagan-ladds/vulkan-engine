@@ -1747,8 +1747,9 @@ Optional add-ons built only on public engine APIs:
   distance (and kept in the cook cache: `ve/world/ProbeCook.hpp`,
   `vecook --world`), lit again every few frames with the current sun and sky, looked
   up box-projected in `veAmbient` (`veReflectionProbes`). It replaces the
-  sky / `AmbientProbe` reflection (specular only; the diffuse fill is still
-  the `AmbientProbe`'s). `ReflectionProbeGrid` (`ve/world/ProbePlacement.hpp`)
+  sky / `AmbientProbe` reflection, and the ambient light too: `veProbeLight`
+  (`ve_indoors.glsl`) reads what the room sheds on a surface from the cube's
+  blurred copies (`ReflectionProbe::diffuse`; five looks a pixel). `ReflectionProbeGrid` (`ve/world/ProbePlacement.hpp`)
   places them over a house or a village. Outside the boxes, the **camera probe**
   (`ReflectionProbeSettings::cameraProbe`) is one more cube that follows the
   camera: surfaces near it and all water reflect what stands around
@@ -1763,7 +1764,7 @@ Optional add-ons built only on public engine APIs:
   A surface is inside by the point half a `fade` along its normal, which puts
   the two faces of a thin wall on different sides of a box fitted to the room.
   `SceneGatherer::gatherLights` sends the 16 boxes nearest the camera in
-  `FrameGlobals::ambientProbes` (`veAmbientProbe` in `ve_lighting.glsl` loops
+  `FrameGlobals::ambientProbes` (`veAmbientProbe` in `ve_indoors.glsl` loops
   over them per pixel); a model's `PROBE` marker node becomes one
   (`ModelInstance` markers), which is how the outpost kit's buildings get
   theirs. Baked or screen-space occlusion, sunlight through the openings,

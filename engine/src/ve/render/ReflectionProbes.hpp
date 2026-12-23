@@ -115,7 +115,7 @@ public:
     uint32_t faceSize() const { return m_faceSize; }
     /// Throws the camera probe's cubes away: the next one appears at once instead of fading in (after a teleport or a cut).
     void resetCameraProbe() { m_camera = CameraProbe{}; }
-    /// Whether a probe has a lit cube that surfaces in its box reflect, up to date with its box and refresh().
+    /// Whether a probe has a lit cube that surfaces in its box reflect, up to date with its box and refresh(), and has faded in.
     /// @param probe the ReflectionProbe component's address
     bool ready(const void* probe) const;
     /// Captures every probe again, whatever the store holds (after the scene around them changed a lot).
@@ -146,6 +146,7 @@ private:
         uint32_t captured = 0;   ///< faces captured (Source::Capture)
         uint32_t relightFace = 0; ///< next face to light
         bool lit = false;        ///< has a lit, blurred cube (perhaps of before the last change)
+        float shown = 0.0f;      ///< how far it has faded in since it was first lit (0..1)
         bool stale = true;       ///< its captured surfaces changed since they were lit: all of it next
         bool save = false;       ///< captured, to be kept
         bool seen = false;       ///< among this frame's nearest

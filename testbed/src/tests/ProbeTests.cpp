@@ -529,6 +529,162 @@ class ProbeLighting : public ProbeTest {
 TB_TEST(ProbeLighting, "render.probe_lighting",
         "What lights a reflection probe: lamps (also behind the camera, with shadows), metals as metal, the sun with the shadow maps' own shadows");
 
+/// A closed room whose walls glow: what a probe's cube sheds on the floor is
+/// compared with the same integral worked out here.
+class ProbeDiffuse : public ProbeTest {
+    static constexpr glm::vec3 kHalf{4.0f, 1.5f, 3.0f}, kMiddle{0.0f, 1.6f, 0.0f};
+    static constexpr glm::vec3 kBall{1.2f, 1.2f, -1.2f};
+    static constexpr float kGlow = 1.0f, kAllGlow = 0.3f, kAlbedo = 0.5f;
+
+    ve::ReflectionProbe* m_reflection = nullptr;
+    ve::AmbientProbe* m_ambient = nullptr;
+    ve::DirectionalLight* m_sun = nullptr;
+    float m_savedSun = 1.0f;
+    ve::GameObject* m_ceiling = nullptr;
+    std::shared_ptr<ve::StandardMaterial> m_walls[6]; ///< -X, +X, floor, ceiling, -Z, +Z
+    glm::vec3 m_byHand{0.0f};
+    uint32_t m_capturesBefore = 0, m_relightsBefore = 0;
+
+    static glm::vec3 floorAt(float x, float z = 0.6f) { return {x, kMiddle.y - kHalf.y, z}; }
+    /// What the left wall alone, glowing with radiance 1, sheds on the floor there (a white surface's radiance).
+    static float fromLeftWall(const glm::vec3& at)
+    {
+        int hits = 0;
+        const int n = 20000;
+        for (int i = 0; i < n; ++i) {
+            const float u = (float(i) + 0.5f) / float(n), a = float(i) * 2.39996323f, r = std::sqrt(u);
+            const glm::vec3 d(r * std::cos(a), std::sqrt(1.0f - u), r * std::sin(a)); // (cosine-weighted about +Y)
+            if (d.x >= 0.0f) continue;
+            const glm::vec3 hit = at + d * ((-kHalf.x - at.x) / d.x);
+            if (hit.y < kMiddle.y + kHalf.y && std::abs(hit.z) < kHalf.z) ++hits;
+        }
+        return float(hits) / float(n);
+    }
+    void change()
+    {
+        m_pass->invalidate();
+        m_capturesBefore = m_pass->captures() + 6;
+        m_relightsBefore = m_pass->relights();
+    }
+    bool settled() const
+    {
+        return m_pass->ready(m_reflection) && m_pass->captures() >= m_capturesBefore && m_pass->relights() >= m_relightsBefore + 24;
+    }
+
+    void setup(Context& ctx) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        begin("Testbed probe diffuse");
+        r.settings().reflectionProbes.relightFaces = 6;
+        ctx.root().scene().forEach<ve::DirectionalLight>([this](ve::DirectionalLight& l) { m_sun = &l; });
+        if (m_sun) {
+            m_savedSun = m_sun->intensity;
+            m_sun->intensity = 0.0f;
+        }
+        for (int i = 0; i < 6; ++i) {
+            const int axis = i / 2;
+            glm::vec3 half = kHalf + 0.2f, at = kMiddle;
+            half[axis] = 0.1f;
+            at[axis] += (i % 2 ? 1.0f : -1.0f) * (kHalf[axis] + 0.1f);
+            m_walls[i] = r.createStandardMaterial();
+            m_walls[i]->setBaseColor(i == 2 ? glm::vec4(kAlbedo, kAlbedo, kAlbedo, 1.0f) : glm::vec4(0.0f, 0.0f, 0.0f, 1.0f)).setRoughness(1.0f);
+            m_walls[i]->setEmissive({1.0f, 1.0f, 1.0f}, i == 0 ? kGlow : 0.0f);
+            ve::GameObject& wall = ctx.spawn("Wall");
+            wall.transform().setPosition(at);
+            wall.addComponent<ve::MeshRenderer>(ve::Mesh::create(r, ve::primitives::cube(half * 2.0f)), m_walls[i]);
+            if (i == 3) m_ceiling = &wall;
+        }
+        auto grey = r.createStandardMaterial();
+        grey->setBaseColor({kAlbedo, kAlbedo, kAlbedo, 1.0f}).setRoughness(1.0f);
+        ve::GameObject& ball = ctx.spawn("Ball");
+        ball.transform().setPosition(kBall);
+        ball.addComponent<ve::MeshRenderer>(ve::Mesh::create(r, ve::primitives::sphere(0.25f, 32, 24)), grey);
+
+        ve::GameObject& room = ctx.spawn("Room");
+        room.transform().setPosition(kMiddle);
+        m_ambient = &room.addComponent<ve::AmbientProbe>();
+        m_ambient->size = kHalf * 2.0f + 0.2f;
+        m_ambient->intensity = 0.0f;
+        m_reflection = &room.addComponent<ve::ReflectionProbe>();
+        m_reflection->size = kHalf * 2.0f;
+
+        r.settings().reflectionProbes.diffuse = false;
+        const auto wait = [this] { return settled(); };
+        const glm::vec3 eye(0.0f, 2.8f, 2.8f), at(0.0f, 0.3f, -0.4f);
+        m_steps.push_back({"off", [=, this](Context& c) { look(c, eye, at); }, wait,
+                           [](Context& c, const Picture& p, const glm::mat4& vp) {
+                               const float floor = luminance(p.around(vp, floorAt(0.0f)));
+                               c.check("without the probe's light a room with a glowing wall is dark (its AmbientProbe is black)", floor < 0.03f, "floor " + fmt(floor));
+                           }});
+        m_steps.push_back({"on", [](Context&) { ve::GameObject::renderer().settings().reflectionProbes.diffuse = true; }, wait,
+                           [](Context& c, const Picture& p, const glm::mat4& vp) {
+                               float seen[3], due[3];
+                               std::string all;
+                               bool near = true;
+                               for (int i = 0; i < 3; ++i) {
+                                   const glm::vec3 spot = floorAt(-1.8f + 1.8f * float(i));
+                                   seen[i] = luminance(p.around(vp, spot));
+                                   due[i] = kAlbedo * kGlow * fromLeftWall(spot);
+                                   if (i < 2) near = near && std::abs(seen[i] - due[i]) < 0.25f * due[i];
+                                   all += (i ? ", " : "") + fmt(seen[i]) + " (due " + fmt(due[i]) + ")";
+                               }
+                               c.check("with it the glowing wall lights the floor by about what it should, up to the middle of the room", near, all);
+                               // (One cube for the room: far from the capture point, what comes in at a low angle from the far wall is lost.
+                               // A known limit, docs/24-reflection-probes.md; what is lost is little beside the light near that wall.)
+                               c.check("and what is missing at the far end is little", std::abs(seen[2] - due[2]) < 0.2f * due[0], fmt(due[2] - seen[2]) + " missing");
+                               c.check("and lights it more nearby than across the room", seen[0] > 1.7f * seen[2], fmt(seen[0] / std::max(seen[2], 1e-4f)) + " times");
+                           }});
+        m_steps.push_back({"furnace",
+                           [this](Context&) {
+                               for (auto& w : m_walls) w->setBaseColor({0.0f, 0.0f, 0.0f, 1.0f}).setEmissive({1.0f, 1.0f, 1.0f}, kAllGlow);
+                               change();
+                           },
+                           wait,
+                           [](Context& c, const Picture& p, const glm::mat4& vp) {
+                               const float sent = luminance(p.around(vp, kBall, 1)), wall = luminance(p.around(vp, {-1.0f, 1.6f, -3.0f}));
+                               const float share = sent / std::max(wall, 1e-4f);
+                               c.check("where every wall glows alike, a ball sends back its albedo's share", share > 0.9f * kAlbedo && share < 1.15f * kAlbedo,
+                                       fmt(share) + " of the walls' " + fmt(wall) + " (albedo " + fmt(kAlbedo) + ")");
+                           }});
+        m_steps.push_back({"roofless",
+                           [this](Context&) {
+                               for (auto& w : m_walls) w->setBaseColor({kAlbedo, kAlbedo, kAlbedo, 1.0f}).setEmissive({1.0f, 1.0f, 1.0f}, 0.0f);
+                               m_ceiling->setActive(false);
+                               change();
+                           },
+                           wait,
+                           [](Context& c, const Picture& p, const glm::mat4& vp) {
+                               const float floor = luminance(p.around(vp, floorAt(0.0f)));
+                               const float open = kAlbedo * luminance(glm::vec3(ve::GameObject::renderer().frameData().globals.ambientSky));
+                               c.check("without its roof the sky lights the floor, less than open ground", floor > 0.2f * open && floor < 1.05f * open,
+                                       "floor " + fmt(floor) + ", open ground " + fmt(open));
+                           }});
+        m_steps.push_back({"roofed", [this](Context&) { m_ceiling->setActive(true); change(); }, wait,
+                           [](Context& c, const Picture& p, const glm::mat4& vp) {
+                               const float floor = luminance(p.around(vp, floorAt(0.0f)));
+                               c.check("under the roof, nothing glowing, it is dark", floor < 0.005f, "floor " + fmt(floor));
+                           }});
+        m_steps.push_back({"by_hand",
+                           [this](Context&) {
+                               m_ambient->intensity = 1.0f;
+                               m_reflection->diffuse = 0.0f;
+                               change();
+                           },
+                           wait,
+                           [this](Context& c, const Picture& p, const glm::mat4& vp) {
+                               m_byHand = p.around(vp, floorAt(0.0f));
+                               c.check("a probe with `diffuse` 0 leaves the room to its AmbientProbe", luminance(m_byHand) > 0.02f, "floor " + fmt(m_byHand));
+                           }});
+    }
+
+    ~ProbeDiffuse() override
+    {
+        if (m_sun) m_sun->intensity = m_savedSun;
+    }
+};
+TB_TEST(ProbeDiffuse, "render.probe_diffuse",
+        "Reflection probes light their rooms: a glowing wall on the floor by the integral, a white furnace, the sky through a missing roof, diffuse 0 for an AmbientProbe by hand");
+
 /// A probe's cube kept in files: captured once, then loaded; captured again
 /// when what stands around it changed; at 32, 64 and 128 texels a face.
 class ProbeFiles : public ProbeTest {

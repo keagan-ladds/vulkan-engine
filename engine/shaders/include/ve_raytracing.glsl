@@ -26,6 +26,7 @@
 #extension GL_EXT_buffer_reference_uvec2 : require
 
 #include "ve.glsl"
+#include "ve_indoors.glsl"
 
 #define VE_RT_ALPHA_TEST 1u
 #define VE_RT_CONSTANT 2u
@@ -182,7 +183,7 @@ bool veRtTrace(vec3 origin, vec3 dir, float tMax, uint mask, out VeRtHit hit)
 
 // Light leaving a hit towards the ray's origin (diffuse only): directional
 // lights with a shadow ray each, point lights in range (a hard shadow ray for
-// shadowed ones), the hemispherical ambient, emissive.
+// shadowed ones), the ambient (the hemisphere's, or the room's: veIndoorAmbient), emissive.
 // Whether a hit is the inside of something the ray started in (a back face
 // right next to the origin: the origin was pushed into a wall or the
 // ground): it sees nothing lit. A back face further away is shaded as if
@@ -218,7 +219,7 @@ vec3 veRtShadeHit(VeRtHit h)
         c += diffuse / VE_PI * L.color.rgb * veSpotColor(L, l) * (ndl * atten * vis);
     }
     vec3 hemi = mix(frame.ambientGround.rgb, frame.ambientSky.rgb, h.normal.y * 0.5 + 0.5);
-    return c + hemi * diffuse;
+    return c + veIndoorAmbient(h.position, h.normal, hemi) * diffuse;
 }
 
 // Distance to the first solid thing (with the shadow mask) between `origin`

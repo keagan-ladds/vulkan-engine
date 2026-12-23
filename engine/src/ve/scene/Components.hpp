@@ -137,7 +137,10 @@ public:
 /// lights and global illumination add on top as everywhere else.
 ///
 /// It is a stand-in for the light a room's openings let in, not a capture of
-/// the room: nothing is rendered or baked for it. Fit the box to the inside
+/// the room: nothing is rendered or baked for it. Where a ReflectionProbe's box
+/// holds a surface too, the light that probe finds in the room takes its place
+/// (ReflectionProbe::diffuse), once the probe is loaded and while it is among
+/// the nearest: keep the two alike so that the change doesn't show. Fit the box to the inside
 /// faces of the walls, floor and roof: a surface is inside by where it is and
 /// which way it faces (the point half of `fade` along its normal is tested), so
 /// a thin wall's inner face is in and its outer face is out. The kMaxAmbientProbes
@@ -181,7 +184,7 @@ public:
 /// (RendererSettings::reflectionProbes); where boxes overlap they are
 /// averaged. Things that move are not in the cube, and only shaders that
 /// opted in are captured (the standard ones and the terrain;
-/// ShaderDesc::probeCapture). Ray-traced and screen-space reflections, where
+/// ShaderDesc::probeCapture). The same cube lights the room (`diffuse`). Ray-traced and screen-space reflections, where
 /// they have an answer, come first.
 class ReflectionProbe : public Component {
 public:
@@ -192,7 +195,13 @@ public:
     /// inside of the furniture.
     glm::vec3 captureOffset{0.0f};
     float fade = 0.3f;      ///< Metres over which it blends to the sky reflection at the box's faces (and to the next box).
-    float intensity = 1.0f; ///< Brightness of the reflection (1 = as captured; 0 = off).
+    float intensity = 1.0f; ///< Brightness of the room as the probe shows it, in reflections and as fill light (1 = as captured; 0 = off).
+    /// How much of the fill (ambient) light in the box is the room's own: the
+    /// light its walls, sun patches and lamps shed and the sky through its
+    /// windows, different for a surface by the window and one across the room.
+    /// 1 = all of it, in place of the sky's or an AmbientProbe's; 0 = the probe
+    /// is for reflections only, and an AmbientProbe's hand-set light stays.
+    float diffuse = 1.0f;
 
     /// Captures the surroundings again (after the room around it changed).
     void refresh() { ++m_revision; }

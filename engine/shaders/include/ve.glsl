@@ -44,7 +44,7 @@ struct VeReflectionProbe {
     vec4 rows[3];      // world (x, y, z, 1) -> the box's axes, metres from its centre
     vec4 halfExtents;  // xyz = half size (m), w = fade distance (m)
     vec4 capture;      // xyz = where its cube was captured from (world), w = its cube in the probe cube arrays
-    vec4 params;       // x = brightness
+    vec4 params;       // x = brightness, y = share of the fill light it gives (0..1), z = how far it has faded in (0..1)
 };
 
 // An interior ambient box (ve::AmbientProbe; veAmbientProbe in ve_lighting.glsl).

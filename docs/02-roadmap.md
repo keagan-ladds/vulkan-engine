@@ -149,7 +149,7 @@ the start (see conventions, "Multiplayer-ready gameplay"). Also see
 - [x] Sky environment map: the sky LUT prefiltered per roughness into a 2D atlas each frame; `veAmbient` reads sky light and sky reflections from it (`Environment::skyEnvironmentTexture`)
 - [x] `AmbientProbe`: interior ambient boxes (pitched top, 16 nearest, `PROBE` model marker) replacing sky light and reflections indoors
 - [x] Captured local reflection probes (a cube per room, lit again as the light changes, kept in the cook cache; placed by hand or by `ReflectionProbeGrid`): [24-reflection-probes.md](24-reflection-probes.md)
-- [ ] Diffuse light from those probes: `AmbientProbe` is one colour per box
+- [x] Room light from those probes (`ReflectionProbe::diffuse`), where an `AmbientProbe` is one colour per box
 - [x] `VolumetricFogPass`: half-res height fog, 3D noise, sun shafts via cascades, point-light glow, Bayer dither + matching upsample
 - [x] `BloomPass` (13-tap downsample with Karis average, tent upsample)
 - [x] `ParticleEmitter` + `ParticlePass` (alpha + additive, velocity stretch, soft particles, wind, built-in sprites)

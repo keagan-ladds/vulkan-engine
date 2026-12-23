@@ -79,6 +79,7 @@ struct ReflectionProbeBox {
     glm::vec3 capture{0.0f};    ///< Where the scene is captured from (world).
     float fade = 0.3f;          ///< Metres over which it blends out at the box's faces.
     float intensity = 1.0f;     ///< Brightness of the reflection.
+    float diffuse = 1.0f;       ///< Share of the fill light in the box that it gives (0..1).
     uint32_t revision = 0;      ///< ReflectionProbe::revision(): a change captures again.
     uint64_t cookId = 0;        ///< Its name in the store of captured cubes: the same in every run (the object's id if a scene file holds it, else a hash of its place).
 };

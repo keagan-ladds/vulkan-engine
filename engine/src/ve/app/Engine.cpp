@@ -296,6 +296,8 @@ Engine::Engine(const EngineConfig& config) : m_config(config)
     if (const char* rr = std::getenv("VE_DLSS_RR"); rr && *rr) rs.dlssRayReconstruction = rr[0] == '1';
     // VE_CAMERA_PROBE=0 / 1: the reflection probe that follows the camera (A/B frames).
     if (const char* cp = std::getenv("VE_CAMERA_PROBE"); cp && *cp) rs.reflectionProbes.cameraProbe = cp[0] == '1';
+    // VE_PROBE_DIFFUSE=0: reflection probes don't light their rooms.
+    if (const char* pd = std::getenv("VE_PROBE_DIFFUSE"); pd && *pd) rs.reflectionProbes.diffuse = std::atoi(pd) != 0;
     // VE_PROBE_RESOLUTION=32 / 64 / 128: texels across a reflection probe's cube faces.
     if (const char* pr = std::getenv("VE_PROBE_RESOLUTION"); pr && *pr) rs.reflectionProbes.resolution = std::atoi(pr);
     // VE_FIXED_DT=0.016667: every frame advances time by this much, however long it

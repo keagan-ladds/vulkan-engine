@@ -156,6 +156,7 @@ far LODs: small next to a shadow cascade). It is a quality setting.
 |---|---|---|---|
 | `enabled` | true | off: sky and `AmbientProbe` as before | yes |
 | `maxActive` | 16 | probes kept captured, lit and sampled (nearest first; at most `kMaxReflectionProbes` = 16) | yes |
+| `diffuse` | true | probes also light the rooms they stand in (section 10, "Room light"); off: reflections only | yes |
 | `relightFaces` | 1 | cube faces lit again per frame (0 = lit once, at capture) | yes |
 | `cameraProbe` | true | the probe that follows the camera (section 5) | yes |
 | `cameraProbeRange` | 40 | metres from the camera over which surfaces reflect it (fades over the last half; water uses it at any distance) | yes |
@@ -210,8 +211,13 @@ for the game world.
    the water shaders. Testbed `render.camera_probe` (a ball beside a wall:
    its colour, its brightness, thin poles, range, following the camera) and
    `render.water_shore`.
-5. **Diffuse**: `AmbientProbe` takes its light from a probe; ray-traced hit
-   shading uses probes for its ambient.
+5. **Built: room light** (section 10): the cube lights the room as well
+   (`veProbeLight` in `veAmbient`, for cloth lit from behind and for what rays
+   hit). Testbed `render.probe_diffuse`: a glowing wall on the floor against
+   the worked-out integral, a room where every wall glows alike, the sky
+   through a missing roof, an `AmbientProbe` kept by hand. (The plan had
+   `AmbientProbe` take a colour from the probe. Reading the cube where the
+   surface is gives each wall its own light instead of one for the room.)
 6. **HDRI override** for look-dev.
 
 Phase 1 gives interiors that reflect themselves at any hour; 4 is what
@@ -231,7 +237,7 @@ changes the outdoor picture (and was built second for that reason).
    object, or a marker node in a building's model) and automatically
    (`ReflectionProbeGrid`, section 10).
 
-## 10. What is built (phases 1 to 4)
+## 10. What is built (phases 1 to 5)
 
 **Use.** Add a `ReflectionProbe` to an object in the room (Add Component >
 Rendering), or put a node named `REFLECTION...` in the building's model: its
@@ -298,6 +304,29 @@ a chair nor a doorway decides). One room gets one probe, and a room with a
 probe placed by hand is left alone. The result is ordinary child objects saved
 with the scene, to move, fit or delete. It reads the physics colliders: what
 has none is not seen, and terrain far from the camera has none.
+
+**Room light** (`ReflectionProbe::diffuse`, `ReflectionProbeSettings::diffuse`;
+`VE_PROBE_DIFFUSE=0` for A/B frames). Inside a probe's box the ambient light on
+a surface is what the room sheds on it: the sun's patch on the floor, the walls
+round a lamp, the sky through the window. It replaces the sky's ambient light and
+an `AmbientProbe`'s one colour there, follows the hour and the lamps with the
+relight, and needs nothing beyond the cubes there are.
+
+- **How it is read** (`veProbeLight`, `ve_indoors.glsl`). Five looks into the
+  blurred copies, one straight out and four around it, that together weigh the
+  directions about as a matte surface does. Each is aimed at where it meets the
+  room's walls, so a table by the window is lighter than one in the corner. In
+  a model room, with sun patches, windows and lamps, that is off by 9 to 25 % on
+  average where a single look is off by 14 to 40 %.
+- **What it costs.** Five cube reads for a pixel inside a box; a test against
+  each box (at most 16) for one that isn't. No pass, no memory.
+- **With SSGI or ray-traced GI.** Nothing counts twice: they take away the fill
+  light where they find something in the way, and add what that something sends.
+  What a ray hits off screen is lit with the room's light too.
+- **`AmbientProbe` stays useful**: under decks and in buildings without a probe,
+  while a cube loads (a probe fades in over a quarter of a second), and for a
+  building farther off than the 16 nearest probes. Keep its colour close to
+  what the probe gives. `diffuse` 0 on a probe keeps the light set by hand.
 
 **Shadows in a cube.** The sun's come from the camera's shadow cascades
 wherever a texel's place lies in one (four places a texel), so what the
@@ -373,10 +402,13 @@ place, not of who is in it).
   that has no shadow map.
 - A highlight in a cube is at least as wide as roughness 0.25 makes it: a
   narrower one would be a spark in a single texel.
-- The cube's light includes the room's bounce; the room itself, without
-  ray-traced or screen-space GI, does not. A grey floor in a red room is
-  warmer in a reflection than on screen until phase 5 gives the room the same
-  light.
+- One cube stands for a room's light, seen from one point: what stands between a
+  surface and a wall doesn't shade it (screen-space or ray-traced occlusion
+  does), and light that comes in at a low angle from the far end of a long room
+  is lost (in a black room with one glowing wall, most of the little that
+  reaches the floor six metres away). Give an L-shaped or long room two probes.
+- A lamp's glowing bulb is in the cube and its `PointLight` lights the room
+  too. A bulb adds a few percent; for a large glowing panel use one of them.
 - A perfect mirror shows the cube's texels: at 64² one is 1.4 degrees, 7 cm on
   a wall three metres away; at 128² half that. Polished surfaces that matter up
   close want screen-space or ray-traced reflections on top, as before.

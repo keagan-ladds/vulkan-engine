@@ -92,6 +92,7 @@ uint32_t SceneGatherer::gather(Scene& scene, const Inputs& in, FrameData& frame)
         box.capture = glm::vec3(m * glm::vec4(p.offset + p.captureOffset, 1.0f));
         box.fade = p.fade;
         box.intensity = p.intensity;
+        box.diffuse = p.diffuse;
         box.revision = p.revision();
         if (p.gameObject().persistent) {
             box.cookId = p.gameObject().id();
