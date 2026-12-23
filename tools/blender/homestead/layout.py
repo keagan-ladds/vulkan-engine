@@ -715,13 +715,14 @@ class Opening:
         Two timbers 100 x 150 side by side, Z +2.85..+3.00, running LINTEL_BEARING past each
         jamb, occupying the outer 0.20 of the wall with the exposed face flush with the wall
         posts (= the outer render face). Behind them a 140 x 50 plank at the head carries the
-        inner 0.14 of brickwork and the inner render.
+        inner 0.14 of brickwork and the inner render; a bricked-up opening has none (None): its
+        brickwork carries that and the inner render runs across.
         """
         return {"owner": WALLS, "u0": round(self.u0 - LINTEL_BEARING, 4),
                 "u1": round(self.u1 + LINTEL_BEARING, 4), "z0": self.head_z,
                 "z1": round(self.head_z + LINTEL_HEIGHT, 4), "depth_from_outer_face": LINTEL_DEPTH,
                 "timbers": ((0.100, 0.150), (0.100, 0.150)),
-                "inner_plank": (0.140, 0.050)}
+                "inner_plank": None if self.bricked_up else (0.140, 0.050)}
 
 
 @dataclass(frozen=True)

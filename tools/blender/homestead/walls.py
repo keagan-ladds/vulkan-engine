@@ -11,7 +11,7 @@ blockout.build_walls() and returns the objects it made (collection ``hs_walls``)
                               cut, hand-formed rounded returns into the openings, wavy faces
     hs_walls_<run>_inside     the interior face and inner returns of the same solid (bump only; the two
                               objects share their boundary vertices, so together they are closed)
-    hs_walls_lintel_<id>_*    two 100 x 150 timbers and an inner plank over every opening
+    hs_walls_lintel_<id>_*    two 100 x 150 timbers over every opening, and an inner plank (not over W6)
     hs_walls_daub_band        earth daub on the feet of the east gable boards (+3.70..+4.00)
 
 HOW THE SURFACE IS MADE
@@ -630,9 +630,9 @@ class WallGeo:
         for o in self.run.openings:
             lt = o.lintel
             if lt["u0"] < u < lt["u1"]:
-                if lt["z0"] < z < lt["z0"] + PLANK_T:
+                if lt["inner_plank"] and lt["z0"] < z < lt["z0"] + PLANK_T:
                     return None                   # lintel timbers and the inner plank fill the whole depth
-                if lt["z0"] + PLANK_T < z < lt["z1"]:
+                if lt["z0"] < z < lt["z1"]:
                     wf = max(wf, lt["depth_from_outer_face"])
             if o.u0 < u < o.u1 and o.sill_z < z < o.head_z:
                 return L.RENDER_T if o.bricked_up else None
@@ -1170,10 +1170,12 @@ def _build_lintels(coll):
         for o in run.openings:
             lt = o.lintel
             length = lt["u1"] - lt["u0"]
-            (tw, th), (pw, pt) = lt["timbers"][0], lt["inner_plank"]
+            tw, th = lt["timbers"][0]
             pieces = [(0.0 + tw / 2, lt["z0"] + th / 2, tw, th), (tw + lt["timbers"][1][0] / 2, lt["z0"] + th / 2,
-                                                                 lt["timbers"][1][0], th),
-                      (lt["depth_from_outer_face"] + pw / 2 - 0.002, lt["z0"] + pt / 2, pw - 0.004, pt)]
+                                                                 lt["timbers"][1][0], th)]
+            if lt["inner_plank"]:
+                pw, pt = lt["inner_plank"]
+                pieces.append((lt["depth_from_outer_face"] + pw / 2 - 0.002, lt["z0"] + pt / 2, pw - 0.004, pt))
             for k, (wc, zc, wd, hz) in enumerate(pieces):
                 name = "%slintel_%s_%d" % (PREFIX, o.id, k)
                 b = hs.make_board(name, length=length, width=wd - 0.003, thickness=hz - 0.002, bevel=0.006,

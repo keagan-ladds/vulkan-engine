@@ -1762,7 +1762,7 @@ def build_posters(B: PB):
         extra = 0.0012 * (q["key"] == "poster_3")
 
         def fn(u, v):
-            yy = (u - 0.5) * w
+            yy = (0.5 - u) * w                       # (whoever reads the east wall has -Y on the right)
             zz = (v - 0.5) * h
             ry = yy * math.cos(tilt) - zz * math.sin(tilt)
             rz = yy * math.sin(tilt) + zz * math.cos(tilt)
@@ -2165,7 +2165,7 @@ def build_interior(B: PB):
     img.pack()
     bm = bmesh.new()
     uvl = bm.loops.layers.uv.new("UVMap")
-    grid_sheet(bm, 2, 2, lambda u, v: Vector((x + (0.5 - u) * p.size[0], L.FACE_IN_Y - 0.004, z + v * p.size[2])), uvl)
+    grid_sheet(bm, 2, 2, lambda u, v: Vector((x + (u - 0.5) * p.size[0], L.FACE_IN_Y - 0.004, z + v * p.size[2])), uvl)
     B.obj("calendar", bm, poster_material("calendar", img), smooth=0)
     bm = bmesh.new()
     box(bm, Matrix.Translation((x + 0.35, L.FACE_IN_Y - 0.012, z + 0.25)), (0.22, 0.02, 0.28), bevel=0.004, segments=1)

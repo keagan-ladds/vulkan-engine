@@ -2,21 +2,21 @@
  "atlases": {
   "props": {
    "size": 4096,
-   "texelsPerMetre": 240,
+   "texelsPerMetre": 241,
    "objects": 390,
    "megabytes": 9.4
   },
   "props_alpha": {
    "size": 1024,
-   "texelsPerMetre": 251,
+   "texelsPerMetre": 258,
    "objects": 25,
    "megabytes": 1.1
   }
  },
  "triangles": [
-  146211,
-  40852,
-  6496
+  146213,
+  40854,
+  6497
  ],
  "colliderTriangles": 6244
 }

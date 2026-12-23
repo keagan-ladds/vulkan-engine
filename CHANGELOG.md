@@ -306,6 +306,9 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   own shadow. The walls' texture coordinates are no longer squashed 15 to 1,
   so brick and render are sharp both ways
   ([docs/16-homestead-in-engine.md](docs/16-homestead-in-engine.md)).
+- **Homestead room**: the lintel plank of the bricked-up west window no longer
+  shows through the inside render, and the calendar in the room and the four
+  sheets by the veranda table are no longer mirror images.
 - **Reflection probes light their rooms (phase 5)**
   ([docs/24-reflection-probes.md](docs/24-reflection-probes.md) section 10,
   "Room light"): inside a `ReflectionProbe`'s box the ambient light is what its
