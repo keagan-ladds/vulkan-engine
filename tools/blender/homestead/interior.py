@@ -117,7 +117,22 @@ LAMPS = (
 )
 
 
+# Mirrors: scan -> the normal map whose flat parts are made exactly flat (flatten)
+MIRRORS = {"ornate_mirror_01": "textures/ornate_mirror_01_nor_gl_1k.jpg"}
+
+
 # ------------------------------------------------------------------------------------------- the scans
+def flatten(path):
+    """Makes the flat parts of a normal map one value. JPEG leaves them stepping between 127 and 128 from block to
+    block: half a degree, which in a mirror cuts the reflection into squares."""
+    import numpy as np
+    from PIL import Image
+    pixels = np.array(Image.open(path).convert("RGB"))
+    flat = (np.abs(pixels[..., :2].astype(int) - 128) <= 2).all(axis=-1) & (pixels[..., 2] >= 250)
+    pixels[flat] = (128, 128, 255)
+    Image.fromarray(pixels).save(path, quality=95, subsampling=0)
+
+
 def fetch_models(assets):
     for scan, (size, left_out) in SCANS.items():
         listing = json.loads(fetch_url("%s/files/%s" % (fetch.API_URL, scan)))
@@ -149,6 +164,8 @@ def fetch_models(assets):
             if name in used and not name.endswith(".gltf"):
                 shutil.copyfile(safe_join(os.path.join(CACHE, size, scan), name), out)
             total += os.path.getsize(out) if os.path.exists(out) else 0
+        if scan in MIRRORS:
+            flatten(safe_join(target, MIRRORS[scan]))
         print("%-28s %5.1f MB" % (scan, total / 1e6))
         if scan in GLASS:
             write_json(os.path.join(target, scan + ".gltf.model"), {"materials": {GLASS[scan]: GLASS_MATERIAL}})

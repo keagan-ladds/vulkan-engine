@@ -580,7 +580,9 @@ written again takes the positions from there), with three shadowed
 room's inner faces, which is what the mirror and the brass show
 ([24-reflection-probes.md](24-reflection-probes.md)).
 `vecook --world-only --world scenes/homestead_interior.json` keeps its cube, and
-`VE_PROBE_RESOLUTION=128` sharpens the mirror.
+`VE_PROBE_RESOLUTION=128` sharpens the mirror. The mirror's normal map is made
+exactly flat on the glass (`interior.py`, `flatten`): JPEG's one-step blocks
+would cut the reflection into squares.
 
 It writes two scenes. `homestead_hero.json` is the house in its veld.
 `homestead_interior.json` is the same house for looking at the room: it starts

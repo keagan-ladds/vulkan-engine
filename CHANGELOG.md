@@ -311,7 +311,8 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   something, shows mirror balls (View > Show reflection probes) and captures
   on demand. `ReflectionProbePass::kFaceSize` is gone (`faceSize()`), and
   `ready()` is false while a probe is being captured again. Tests:
-  `render.probe_files`, `world.probe_grid`.
+  `render.probe_files`, `world.probe_grid`. The homestead mirror no longer
+  shows its reflection in squares (its normal map stepped between JPEG blocks).
 - **The camera probe** ([docs/24-reflection-probes.md](docs/24-reflection-probes.md)
   section 10): a reflection probe that follows the camera, for everything
   outside the probe boxes. Surfaces within
