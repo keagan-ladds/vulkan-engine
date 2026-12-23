@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "roughness": 0.3,
+  "metallic": 0.0,
+  "baseColor": [
+    0.9,
+    0.6,
+    0.3,
+    1.0
+  ],
+  "emissive": [
+    1.0,
+    0.24,
+    0.02
+  ],
+  "emissiveIntensity": 3.5,
+  "vertexColorWeight": 0.0
+}

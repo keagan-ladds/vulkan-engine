@@ -90,6 +90,10 @@ RULES = [
     ("sandbox/assets/materials/militia/militia_road_sign*", ["render.road_sign"], []),
     ("sandbox/assets/scenes/militia_outpost.json", [], []),  # (not in the autotest: load it with SAVANNA_SCENE)
     ("sandbox/assets/scenes/jungle.json", [], []),  # (not in the autotest: load it with SAVANNA_SCENE)
+    ("sandbox/assets/models/village/*", ["render.village_bar"], []),
+    ("sandbox/assets/materials/village/*", ["render.village_bar"], []),
+    ("sandbox/assets/textures/village/*", ["render.village_bar"], []),
+    ("sandbox/assets/scenes/dusty_heron.json", ["render.village_bar"], []),
     ("sandbox/assets/models/jungle/*", ["render.jungle_plants"], []),
     ("sandbox/assets/models/swamp/*", ["render.swamp_plants"], []),
     ("sandbox/assets/materials/swamp/*", ["render.swamp_plants"], []),

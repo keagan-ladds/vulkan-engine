@@ -297,6 +297,12 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   `tools/blender/homestead/interior.py` adds scanned furniture, draped cloth,
   three lamps and the room's `ReflectionProbe` to `scenes/homestead_hero.json`;
   `scenes/homestead_interior.json` starts inside it.
+- **The village kit and the Dusty Heron, a roadside bar**
+  (`scenes/dusty_heron.json`): buildings that share eleven textures (about
+  53 MB) instead of an atlas each: plaster a material tints to any colour,
+  brick below it, a trim sheet for timber, concrete and steel
+  ([docs/25-village-kit.md](docs/25-village-kit.md)). Test:
+  `render.village_bar`.
 - **`standard_building.frag`: buildings from shared textures.** A tiling or
   trim sheet surface that comes off where vertex paint and a mask say and
   shows a second full surface below it, with the first one's thickness and the

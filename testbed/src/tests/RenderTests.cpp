@@ -2043,6 +2043,94 @@ TB_TEST(SwampPlants, "render.swamp_plants",
         "The swamp: plant models (levels, budgets, translucency, colliders, wind), grass tufts, the lily's pads at its shelf's water line, the "
         "delta heightmap's zones, the scene's layers");
 
+/// The village kit (sandbox/assets, written by tools/blender/village): the Dusty Heron's walls carry their paint
+/// (plaster gone in places and whole in others, dirt, baked occlusion), its walls and joinery use the building
+/// shader, wall colours differ by material file only (the same textures), and every file its materials and its
+/// scene name exists.
+class VillageBar : public Test {
+public:
+    void setup(Context&) override
+    {
+        ve::AssetManager& assets = ve::GameObject::assets();
+        const std::filesystem::path sandbox = TB_SANDBOX_ASSETS;
+        const auto& paths = assets.searchPaths();
+        if (std::find(paths.begin(), paths.end(), sandbox) == paths.end()) assets.addSearchPath(sandbox);
+    }
+    void update(Context& ctx, float) override
+    {
+        auto read = [](const std::string& path) {
+            std::ifstream file(ve::GameObject::assets().resolve(path));
+            return std::string((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+        };
+        // Every value of a text that starts with `prefix` and names a file.
+        std::string missing;
+        size_t files = 0;
+        auto namesFiles = [&](const std::string& text, const std::string& prefix) {
+            std::set<std::string> found;
+            const std::string key = "\"" + prefix;
+            for (size_t at = text.find(key); at != std::string::npos; at = text.find(key, at + 1)) {
+                std::string list = text.substr(at + 1, text.find('"', at + 1) - at - 1);
+                for (size_t bar; (bar = list.find(" | ")) != std::string::npos; list = list.substr(bar + 3)) found.insert(list.substr(0, bar));
+                found.insert(list);
+            }
+            for (const std::string& f : found)
+                if (!std::filesystem::exists(ve::GameObject::assets().resolve(f))) missing += " " + f;
+            files += found.size();
+            return found;
+        };
+
+        const ve::LodModel model = ve::loadLodModel(ve::GameObject::assets(), "models/village/dusty_heron.gltf");
+        size_t vertices = 0, triangles = 0, worn = 0, whole = 0, dirty = 0, shaded = 0, open = 0;
+        for (const ve::LodVariant& v : model.variants) {
+            if (v.levels.empty()) continue;
+            triangles += v.levels[0].data.indices.size() / 3;
+            for (const ve::Vertex& vert : v.levels[0].data.vertices) {
+                ++vertices;
+                worn += vert.color.g > 0.8f;
+                whole += vert.color.g < 0.05f;
+                dirty += vert.color.r > 0.4f;
+                shaded += vert.color.a < 0.5f;
+                open += vert.color.a > 0.9f;
+            }
+        }
+        const float n = std::max(1.0f, float(vertices));
+        ctx.check("the bar loads inside its budget", triangles > 20000 && triangles < 60000, std::to_string(triangles) + " triangles");
+        ctx.check("its walls are painted: plaster gone in places and whole in most, dirt, baked occlusion",
+                  float(worn) / n > 0.005f && float(whole) / n > 0.5f && float(dirty) / n > 0.05f && float(shaded) / n > 0.05f && float(open) / n > 0.05f,
+                  "worn " + std::to_string(worn) + ", whole " + std::to_string(whole) + ", dirty " + std::to_string(dirty) + ", shaded " +
+                      std::to_string(shaded) + ", open " + std::to_string(open) + " of " + std::to_string(vertices));
+
+        const std::string gltf = read("models/village/dusty_heron.gltf");
+        const auto materials = namesFiles(gltf, "materials/");
+        std::string wrongShader;
+        std::set<std::string> kitTextures;
+        std::vector<std::set<std::string>> walls;
+        for (const std::string& m : materials) {
+            const std::string text = read(m);
+            const auto textures = namesFiles(text, "textures/");
+            const bool wall = m.find("village_wall") != std::string::npos, trim = m.find("village_trim") != std::string::npos;
+            if ((wall || trim) && text.find("standard_building.frag") == std::string::npos) wrongShader += " " + m;
+            if (wall) walls.push_back(textures);
+            if (wall || trim) kitTextures.insert(textures.begin(), textures.end());
+        }
+        ctx.check("walls and joinery use the building shader", materials.size() >= 6 && wrongShader.empty(),
+                  wrongShader.empty() ? std::to_string(materials.size()) + " materials" : "not:" + wrongShader);
+        bool shared = walls.size() >= 3;
+        for (const auto& w : walls) shared = shared && w == walls.front();
+        ctx.check("walls of every colour share one set of textures, eleven files with the trim sheet", shared && kitTextures.size() == 11,
+                  std::to_string(walls.size()) + " wall colours, " + std::to_string(kitTextures.size()) + " textures");
+
+        const std::string scene = read("scenes/dusty_heron.json");
+        const size_t sceneModels = namesFiles(scene, "models/").size();
+        ctx.check("every file the bar and its scene name exists", sceneModels > 15 && missing.empty(),
+                  missing.empty() ? std::to_string(files) + " files" : "missing:" + missing);
+        ctx.pass();
+    }
+};
+TB_TEST(VillageBar, "render.village_bar",
+        "The village kit: the bar's painted walls and budget, the building shader on walls and joinery, wall colours that share their textures, the "
+        "scene's files");
+
 /// The Namib desert's ground (sandbox/assets, written by tools/blender/desert/game_scene.py and ground.py): the
 /// dune heightmap decodes to the terrain's 1 m grid and holds the landscape it was made for. In the north-east a
 /// gravel plain within a metre of flat; in the south-west a sea of sand with dunes over 60 m and star dunes over

@@ -366,7 +366,8 @@ painted reads the surface alone, a worn one marches 8-24 steps of up to two
 reads, plus 6 steps for the self-shadow, and like all parallax that stops
 where the relief is under a pixel deep. Lay the UVs out in metres, give the
 mesh a vertex every 10-20 cm where wear should vary, and leave one-off damage
-(cracks, stains, posters) to decals. It has no Blender preview yet. Testbed:
+(cracks, stains, posters) to decals. It has no Blender preview yet. The kit
+that uses it: [25-village-kit.md](25-village-kit.md). Testbed:
 `render.building_shader`.
 
 **In Blender:** run `tools/blender/ve_painted_node_group.py` once (Scripting
