@@ -41107,7 +41107,7 @@
    ]
   },
   {
-   "id": "405e57ead0000023",
+   "id": "405e57ead0000043",
    "type": "GameObject",
    "name": "Homestead",
    "active": true,
@@ -41353,7 +41353,7 @@
      ]
     },
     {
-     "id": "405e57ead000001f",
+     "id": "405e57ead000003f",
      "type": "GameObject",
      "name": "Thorn tree T1",
      "active": true,
@@ -41385,7 +41385,7 @@
      ]
     },
     {
-     "id": "405e57ead0000020",
+     "id": "405e57ead0000040",
      "type": "GameObject",
      "name": "Thorn tree T2",
      "active": true,
@@ -41510,7 +41510,7 @@
      ]
     },
     {
-     "id": "405e57ead0000021",
+     "id": "405e57ead0000041",
      "type": "GameObject",
      "name": "Footprint 1",
      "active": true,
@@ -41552,7 +41552,7 @@
      ]
     },
     {
-     "id": "405e57ead0000022",
+     "id": "405e57ead0000042",
      "type": "GameObject",
      "name": "Footprint 2",
      "active": true,
@@ -41592,11 +41592,1057 @@
        }
       }
      ]
+    },
+    {
+     "id": "405e57ead000003e",
+     "type": "GameObject",
+     "name": "Interior",
+     "active": true,
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "children": [
+      {
+       "id": "405e57ead000001f",
+       "type": "GameObject",
+       "name": "Cloth and fittings",
+       "active": true,
+       "position": [
+        0,
+        0,
+        0
+       ],
+       "rotation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+       ],
+       "scale": [
+        1.0,
+        1.0,
+        1.0
+       ],
+       "components": [
+        {
+         "type": "ModelInstance",
+         "enabled": true,
+         "fields": {
+          "path": "models/interior/soft.gltf",
+          "staticColliders": false
+         }
+        }
+       ]
+      },
+      {
+       "id": "405e57ead0000020",
+       "type": "GameObject",
+       "name": "Kitchen cupboard",
+       "active": true,
+       "position": [
+        -2.16,
+        0.8,
+        -1.53
+       ],
+       "rotation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+       ],
+       "scale": [
+        1.0,
+        1.0,
+        1.0
+       ],
+       "components": [
+        {
+         "type": "ModelInstance",
+         "enabled": true,
+         "fields": {
+          "path": "models/interior/painted_wooden_cabinet/painted_wooden_cabinet.gltf",
+          "staticColliders": true
+         }
+        }
+       ]
+      },
+      {
+       "id": "405e57ead0000021",
+       "type": "GameObject",
+       "name": "Dresser",
+       "active": true,
+       "position": [
+        -2.49,
+        0.8,
+        -0.0
+       ],
+       "rotation": [
+        0.0,
+        0.707107,
+        0.0,
+        0.707107
+       ],
+       "scale": [
+        1.0,
+        1.0,
+        1.0
+       ],
+       "components": [
+        {
+         "type": "ModelInstance",
+         "enabled": true,
+         "fields": {
+          "path": "models/interior/painted_wooden_cabinet_02/painted_wooden_cabinet_02.gltf",
+          "staticColliders": true
+         }
+        }
+       ]
+      },
+      {
+       "id": "405e57ead0000022",
+       "type": "GameObject",
+       "name": "Night stand",
+       "active": true,
+       "position": [
+        2.54,
+        0.8,
+        -0.44
+       ],
+       "rotation": [
+        0.0,
+        -0.707107,
+        0.0,
+        0.707107
+       ],
+       "scale": [
+        1.0,
+        1.0,
+        1.0
+       ],
+       "components": [
+        {
+         "type": "ModelInstance",
+         "enabled": true,
+         "fields": {
+          "path": "models/interior/painted_wooden_nightstand/painted_wooden_nightstand.gltf",
+          "staticColliders": true
+         }
+        }
+       ]
+      },
+      {
+       "id": "405e57ead0000023",
+       "type": "GameObject",
+       "name": "Chair",
+       "active": true,
+       "position": [
+        0.98,
+        0.8,
+        -0.74
+       ],
+       "rotation": [
+        0.0,
+        0.990268,
+        0.0,
+        -0.139173
+       ],
+       "scale": [
+        0.85,
+        0.85,
+        0.85
+       ],
+       "components": [
+        {
+         "type": "ModelInstance",
+         "enabled": true,
+         "fields": {
+          "path": "models/interior/painted_wooden_chair_02/painted_wooden_chair_02.gltf",
+          "staticColliders": true
+         }
+        }
+       ]
+      },
+      {
+       "id": "405e57ead0000024",
+       "type": "GameObject",
+       "name": "Stool",
+       "active": true,
+       "position": [
+        0.05,
+        0.8,
+        -1.52
+       ],
+       "rotation": [
+        0.0,
+        0.104528,
+        0.0,
+        0.994522
+       ],
+       "scale": [
+        0.9,
+        0.9,
+        0.9
+       ],
+       "components": [
+        {
+         "type": "ModelInstance",
+         "enabled": true,
+         "fields": {
+          "path": "models/interior/painted_wooden_stool/painted_wooden_stool.gltf",
+          "staticColliders": true
+         }
+        }
+       ]
+      },
+      {
+       "id": "405e57ead0000025",
+       "type": "GameObject",
+       "name": "Rocking chair",
+       "active": true,
+       "position": [
+        -1.72,
+        0.705,
+        1.02
+       ],
+       "rotation": [
+        0.0,
+        0.898794,
+        0.0,
+        0.438371
+       ],
+       "scale": [
+        0.95,
+        0.95,
+        0.95
+       ],
+       "components": [
+        {
+         "type": "ModelInstance",
+         "enabled": true,
+         "fields": {
+          "path": "models/interior/Rockingchair_01/Rockingchair_01.gltf",
+          "staticColliders": true
+         }
+        }
+       ]
+      },
+      {
+       "id": "405e57ead0000026",
+       "type": "GameObject",
+       "name": "Trunk",
+       "active": true,
+       "position": [
+        2.52,
+        0.81,
+        -1.24
+       ],
+       "rotation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+       ],
+       "scale": [
+        0.98,
+        0.98,
+        0.98
+       ],
+       "components": [
+        {
+         "type": "ModelInstance",
+         "enabled": true,
+         "fields": {
+          "path": "models/interior/wooden_crate_02/wooden_crate_02.gltf",
+          "staticColliders": true
+         }
+        }
+       ]
+      },
+      {
+       "id": "405e57ead0000027",
+       "type": "GameObject",
+       "name": "Suitcase",
+       "active": true,
+       "position": [
+        -2.62,
+        0.8,
+        0.45
+       ],
+       "rotation": [
+        0.0,
+        0.707107,
+        0.0,
+        0.707107
+       ],
+       "scale": [
+        1.0,
+        1.0,
+        1.0
+       ],
+       "components": [
+        {
+         "type": "ModelInstance",
+         "enabled": true,
+         "fields": {
+          "path": "models/interior/vintage_suitcase/vintage_suitcase.gltf",
+          "staticColliders": true
+         }
+        }
+       ]
+      },
+      {
+       "id": "405e57ead0000028",
+       "type": "GameObject",
+       "name": "Mirror",
+       "active": true,
+       "position": [
+        2.826,
+        2.22,
+        0.55
+       ],
+       "rotation": [
+        0.0,
+        -0.707107,
+        0.0,
+        0.707107
+       ],
+       "scale": [
+        1.15,
+        1.15,
+        1.15
+       ],
+       "components": [
+        {
+         "type": "ModelInstance",
+         "enabled": true,
+         "fields": {
+          "path": "models/interior/ornate_mirror_01/ornate_mirror_01.gltf",
+          "staticColliders": false
+         }
+        }
+       ]
+      },
+      {
+       "id": "405e57ead0000029",
+       "type": "GameObject",
+       "name": "Portrait",
+       "active": true,
+       "position": [
+        2.826,
+        2.2,
+        -0.45
+       ],
+       "rotation": [
+        0.0,
+        -0.707107,
+        0.0,
+        0.707107
+       ],
+       "scale": [
+        0.8,
+        0.8,
+        0.8
+       ],
+       "components": [
+        {
+         "type": "ModelInstance",
+         "enabled": true,
+         "fields": {
+          "path": "models/interior/hanging_picture_frame_03/hanging_picture_frame_03.gltf",
+          "staticColliders": false
+         }
+        }
+       ]
+      },
+      {
+       "id": "405e57ead000002a",
+       "type": "GameObject",
+       "name": "Pillows",
+       "active": true,
+       "position": [
+        2.34,
+        1.42,
+        0.1
+       ],
+       "rotation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+       ],
+       "scale": [
+        0.72,
+        0.72,
+        0.72
+       ],
+       "components": [
+        {
+         "type": "ModelInstance",
+         "enabled": true,
+         "fields": {
+          "path": "models/interior/throw_pillows_01/throw_pillows_01.gltf",
+          "staticColliders": false
+         }
+        }
+       ]
+      },
+      {
+       "id": "405e57ead000002b",
+       "type": "GameObject",
+       "name": "Hurricane lantern",
+       "active": true,
+       "position": [
+        2.56,
+        1.42,
+        -0.52
+       ],
+       "rotation": [
+        0.0,
+        -0.573576,
+        0.0,
+        0.819152
+       ],
+       "scale": [
+        1.0,
+        1.0,
+        1.0
+       ],
+       "components": [
+        {
+         "type": "ModelInstance",
+         "enabled": true,
+         "fields": {
+          "path": "models/interior/Lantern_01/Lantern_01.gltf",
+          "staticColliders": false
+         }
+        }
+       ]
+      },
+      {
+       "id": "405e57ead000002c",
+       "type": "GameObject",
+       "name": "Alarm clock",
+       "active": true,
+       "position": [
+        2.5,
+        1.42,
+        -0.29
+       ],
+       "rotation": [
+        0.0,
+        -0.608761,
+        0.0,
+        0.793353
+       ],
+       "scale": [
+        0.8,
+        0.8,
+        0.8
+       ],
+       "components": [
+        {
+         "type": "ModelInstance",
+         "enabled": true,
+         "fields": {
+          "path": "models/interior/alarm_clock_01/alarm_clock_01.gltf",
+          "staticColliders": false
+         }
+        }
+       ]
+      },
+      {
+       "id": "405e57ead000002d",
+       "type": "GameObject",
+       "name": "Oil lamp",
+       "active": true,
+       "position": [
+        1.34,
+        1.554,
+        -1.52
+       ],
+       "rotation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+       ],
+       "scale": [
+        0.72,
+        0.72,
+        0.72
+       ],
+       "components": [
+        {
+         "type": "ModelInstance",
+         "enabled": true,
+         "fields": {
+          "path": "models/interior/vintage_oil_lamp/vintage_oil_lamp.gltf",
+          "staticColliders": false
+         }
+        }
+       ]
+      },
+      {
+       "id": "405e57ead000002e",
+       "type": "GameObject",
+       "name": "Lamp holder",
+       "active": true,
+       "position": [
+        1.0,
+        2.72,
+        -0.1
+       ],
+       "rotation": [
+        0.0,
+        0.34202,
+        0.0,
+        0.939693
+       ],
+       "scale": [
+        1.0,
+        1.0,
+        1.0
+       ],
+       "components": [
+        {
+         "type": "ModelInstance",
+         "enabled": true,
+         "fields": {
+          "path": "models/interior/pull_chain_light_socket/pull_chain_light_socket.gltf",
+          "staticColliders": false
+         }
+        }
+       ]
+      },
+      {
+       "id": "405e57ead000002f",
+       "type": "GameObject",
+       "name": "Pot",
+       "active": true,
+       "position": [
+        -2.44,
+        1.98,
+        -1.52
+       ],
+       "rotation": [
+        0.0,
+        0.173648,
+        0.0,
+        0.984808
+       ],
+       "scale": [
+        0.85,
+        0.85,
+        0.85
+       ],
+       "components": [
+        {
+         "type": "ModelInstance",
+         "enabled": true,
+         "fields": {
+          "path": "models/interior/brass_pot_01/brass_pot_01.gltf",
+          "staticColliders": false
+         }
+        }
+       ]
+      },
+      {
+       "id": "405e57ead0000030",
+       "type": "GameObject",
+       "name": "Pan",
+       "active": true,
+       "position": [
+        -1.92,
+        1.98,
+        -1.5
+       ],
+       "rotation": [
+        0.0,
+        -0.5,
+        0.0,
+        0.866025
+       ],
+       "scale": [
+        1.0,
+        1.0,
+        1.0
+       ],
+       "components": [
+        {
+         "type": "ModelInstance",
+         "enabled": true,
+         "fields": {
+          "path": "models/interior/brass_pan_01/brass_pan_01.gltf",
+          "staticColliders": false
+         }
+        }
+       ]
+      },
+      {
+       "id": "405e57ead0000031",
+       "type": "GameObject",
+       "name": "Milk churn",
+       "active": true,
+       "position": [
+        -1.28,
+        0.8,
+        -1.58
+       ],
+       "rotation": [
+        0.0,
+        0.258819,
+        0.0,
+        0.965926
+       ],
+       "scale": [
+        1.7,
+        1.7,
+        1.7
+       ],
+       "components": [
+        {
+         "type": "ModelInstance",
+         "enabled": true,
+         "fields": {
+          "path": "models/interior/metal_jug/metal_jug.gltf",
+          "staticColliders": true
+         }
+        }
+       ]
+      },
+      {
+       "id": "405e57ead0000032",
+       "type": "GameObject",
+       "name": "Jug",
+       "active": true,
+       "position": [
+        -2.5,
+        1.935,
+        -0.22
+       ],
+       "rotation": [
+        0.0,
+        0.573576,
+        0.0,
+        0.819152
+       ],
+       "scale": [
+        0.9,
+        0.9,
+        0.9
+       ],
+       "components": [
+        {
+         "type": "ModelInstance",
+         "enabled": true,
+         "fields": {
+          "path": "models/interior/jug_01/jug_01.gltf",
+          "staticColliders": false
+         }
+        }
+       ]
+      },
+      {
+       "id": "405e57ead0000033",
+       "type": "GameObject",
+       "name": "Dresser bowl",
+       "active": true,
+       "position": [
+        -2.5,
+        1.935,
+        0.2
+       ],
+       "rotation": [
+        0.0,
+        0.642788,
+        0.0,
+        0.766044
+       ],
+       "scale": [
+        0.8,
+        0.8,
+        0.8
+       ],
+       "components": [
+        {
+         "type": "ModelInstance",
+         "enabled": true,
+         "fields": {
+          "path": "models/interior/wooden_bowl_01/wooden_bowl_01.gltf",
+          "staticColliders": false
+         }
+        }
+       ]
+      },
+      {
+       "id": "405e57ead0000034",
+       "type": "GameObject",
+       "name": "Bowl",
+       "active": true,
+       "position": [
+        1.02,
+        1.554,
+        -1.26
+       ],
+       "rotation": [
+        0.0,
+        0.300706,
+        0.0,
+        0.953717
+       ],
+       "scale": [
+        0.9,
+        0.9,
+        0.9
+       ],
+       "components": [
+        {
+         "type": "ModelInstance",
+         "enabled": true,
+         "fields": {
+          "path": "models/interior/wooden_bowl_01/wooden_bowl_01.gltf",
+          "staticColliders": false
+         }
+        }
+       ]
+      },
+      {
+       "id": "405e57ead0000035",
+       "type": "GameObject",
+       "name": "Sweet potato 1",
+       "active": true,
+       "position": [
+        0.99,
+        1.625,
+        -1.27
+       ],
+       "rotation": [
+        0.690346,
+        0.153046,
+        -0.153046,
+        0.690346
+       ],
+       "scale": [
+        1.2,
+        1.2,
+        1.2
+       ],
+       "components": [
+        {
+         "type": "ModelInstance",
+         "enabled": true,
+         "fields": {
+          "path": "models/interior/sweet_potato/sweet_potato.gltf",
+          "staticColliders": false
+         }
+        }
+       ]
+      },
+      {
+       "id": "405e57ead0000036",
+       "type": "GameObject",
+       "name": "Sweet potato 2",
+       "active": true,
+       "position": [
+        1.06,
+        1.62,
+        -1.22
+       ],
+       "rotation": [
+        0.241845,
+        0.664463,
+        -0.664463,
+        0.241845
+       ],
+       "scale": [
+        1.1,
+        1.1,
+        1.1
+       ],
+       "components": [
+        {
+         "type": "ModelInstance",
+         "enabled": true,
+         "fields": {
+          "path": "models/interior/sweet_potato/sweet_potato.gltf",
+          "staticColliders": false
+         }
+        }
+       ]
+      },
+      {
+       "id": "405e57ead0000037",
+       "type": "GameObject",
+       "name": "Onion",
+       "active": true,
+       "position": [
+        0.8,
+        1.554,
+        -1.17
+       ],
+       "rotation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+       ],
+       "scale": [
+        1.0,
+        1.0,
+        1.0
+       ],
+       "components": [
+        {
+         "type": "ModelInstance",
+         "enabled": true,
+         "fields": {
+          "path": "models/interior/yellow_onion/yellow_onion.gltf",
+          "staticColliders": false
+         }
+        }
+       ]
+      },
+      {
+       "id": "405e57ead0000038",
+       "type": "GameObject",
+       "name": "Flask",
+       "active": true,
+       "position": [
+        0.42,
+        1.554,
+        -1.54
+       ],
+       "rotation": [
+        0.0,
+        0.21644,
+        0.0,
+        0.976296
+       ],
+       "scale": [
+        0.9,
+        0.9,
+        0.9
+       ],
+       "components": [
+        {
+         "type": "ModelInstance",
+         "enabled": true,
+         "fields": {
+          "path": "models/interior/plastic_thermos/plastic_thermos.gltf",
+          "staticColliders": false
+         }
+        }
+       ]
+      },
+      {
+       "id": "405e57ead0000039",
+       "type": "GameObject",
+       "name": "Basket",
+       "active": true,
+       "position": [
+        2.5,
+        1.245,
+        -1.38
+       ],
+       "rotation": [
+        0.0,
+        0.984808,
+        0.0,
+        -0.173648
+       ],
+       "scale": [
+        1.1,
+        1.1,
+        1.1
+       ],
+       "components": [
+        {
+         "type": "ModelInstance",
+         "enabled": true,
+         "fields": {
+          "path": "models/interior/wicker_basket_02/wicker_basket_02.gltf",
+          "staticColliders": false
+         }
+        }
+       ]
+      },
+      {
+       "id": "405e57ead000003a",
+       "type": "GameObject",
+       "name": "Bulb light",
+       "active": true,
+       "position": [
+        1.0,
+        2.585,
+        -0.1
+       ],
+       "rotation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+       ],
+       "scale": [
+        1.0,
+        1.0,
+        1.0
+       ],
+       "components": [
+        {
+         "type": "PointLight",
+         "enabled": true,
+         "fields": {
+          "color": [
+           1.0,
+           0.76,
+           0.5
+          ],
+          "intensity": 6.0,
+          "range": 9.0,
+          "castShadows": true,
+          "sourceRadius": 0.03
+         }
+        }
+       ]
+      },
+      {
+       "id": "405e57ead000003b",
+       "type": "GameObject",
+       "name": "Lantern light",
+       "active": true,
+       "position": [
+        2.56,
+        1.52,
+        -0.52
+       ],
+       "rotation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+       ],
+       "scale": [
+        1.0,
+        1.0,
+        1.0
+       ],
+       "components": [
+        {
+         "type": "PointLight",
+         "enabled": true,
+         "fields": {
+          "color": [
+           1.0,
+           0.58,
+           0.27
+          ],
+          "intensity": 1.6,
+          "range": 5.0,
+          "castShadows": true,
+          "sourceRadius": 0.03
+         }
+        }
+       ]
+      },
+      {
+       "id": "405e57ead000003c",
+       "type": "GameObject",
+       "name": "Oil lamp light",
+       "active": true,
+       "position": [
+        1.34,
+        1.915,
+        -1.52
+       ],
+       "rotation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+       ],
+       "scale": [
+        1.0,
+        1.0,
+        1.0
+       ],
+       "components": [
+        {
+         "type": "PointLight",
+         "enabled": true,
+         "fields": {
+          "color": [
+           1.0,
+           0.6,
+           0.29
+          ],
+          "intensity": 2.0,
+          "range": 6.0,
+          "castShadows": true,
+          "sourceRadius": 0.03
+         }
+        }
+       ]
+      },
+      {
+       "id": "405e57ead000003d",
+       "type": "GameObject",
+       "name": "Room reflections",
+       "active": true,
+       "position": [
+        0.0,
+        2.25,
+        -0.0
+       ],
+       "rotation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+       ],
+       "scale": [
+        1.0,
+        1.0,
+        1.0
+       ],
+       "components": [
+        {
+         "type": "ReflectionProbe",
+         "enabled": true,
+         "fields": {
+          "size": [
+           5.66,
+           2.9,
+           3.66
+          ],
+          "fade": 0.25,
+          "captureOffset": [
+           -0.35,
+           0.0,
+           0.35
+          ]
+         }
+        }
+       ]
+      }
+     ]
     }
    ]
   },
   {
-   "id": "405e57ead0000024",
+   "id": "405e57ead0000044",
    "type": "PlayerStart",
    "name": "PlayerStart",
    "active": true,

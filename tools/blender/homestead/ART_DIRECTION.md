@@ -1039,7 +1039,8 @@ soot-browned above. Visible through D1 past the cloth: a table edge with an enam
 the window light, a shelf with plates, a jacket on a nail. Through W2: the curtain, then the foot of
 a steel bed with a blanket. Through W3 and W4: the back of the door leaf, the loft ladder. Through
 the attic openings: sacks, a rolled mat, maize cobs hanging from the rafters, daylight pinholes in
-the roof. Nothing in the house is lit by a lamp; all light inside is daylight through the openings.
+the roof. In the look-dev nothing in the house is lit by a lamp; all light inside is daylight through
+the openings. (The game's room is furnished further and has three lamps: `interior.py`.)
 
 ### 4.6 Asset sourcing
 

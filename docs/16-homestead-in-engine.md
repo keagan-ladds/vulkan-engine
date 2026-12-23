@@ -556,6 +556,36 @@ On the software rasteriser the two changes do not show in the frame time:
 the opaque pass takes 1.29 to 1.33 times as long as the shadow pass, against
 1.28 to 1.29 at stage 5, and two runs of the same build differ by more.
 
+## The room
+
+`tools/blender/homestead/interior.py` furnishes the one room, which the look-dev
+only needed as shapes behind the windows. It holds three things:
+
+- **Scans** (`--models`): 24 Poly Haven models (CC0) in
+  `models/interior/<id>/`, as they come, at 1k (2k for the big furniture). The
+  glass in them becomes the engine's (`materials/interior_glass.material`,
+  through a `.gltf.model` next to each): theirs is an alpha their JPEGs don't
+  hold.
+- **Cloth and fittings** (`--soft`, needs `bpy`): `models/interior/soft.gltf`,
+  with the mattress, a blanket and a table cloth draped by Blender's cloth
+  simulation, the reed mat, the lamp's wire, its bulb and two flames.
+- **The old bedding and the jacket cut out of the baked props** (`--clear`): only
+  their triangles go, the atlas stays. Run it again after
+  `game_export.py --part props`, which bakes them back in.
+
+`game_scene.py` puts the pieces under the house as "Interior", each a
+`ModelInstance` of its own (move them in the editor, or in `PIECES`; a scene
+written again takes the positions from there), with three shadowed
+`PointLight`s (bulb, hurricane lantern, oil lamp) and a `ReflectionProbe` of the
+room's inner faces, which is what the mirror and the brass show
+([24-reflection-probes.md](24-reflection-probes.md)).
+
+It writes two scenes. `homestead_hero.json` is the house in its veld.
+`homestead_interior.json` is the same house for looking at the room: it starts
+indoors at 17.6 h, is exposed 0.8 stops brighter, and leaves out the grass layers
+and the plants, which no view from the room needs and which take most of a
+frame. `--interior --out FILE` writes that one to try something.
+
 ## Glass and shaded sides
 
 ![](screenshots/homestead_engine/07_windows.jpg)

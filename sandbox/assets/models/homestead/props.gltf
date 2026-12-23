@@ -251,7 +251,7 @@
 		{
 			"bufferView":6,
 			"componentType":5125,
-			"count":398505,
+			"count":395721,
 			"type":"SCALAR"
 		},
 		{
@@ -353,7 +353,7 @@
 		{
 			"bufferView":18,
 			"componentType":5123,
-			"count":104670,
+			"count":104118,
 			"type":"SCALAR"
 		},
 		{
@@ -461,7 +461,7 @@
 		{
 			"bufferView":31,
 			"componentType":5123,
-			"count":16824,
+			"count":16734,
 			"type":"SCALAR"
 		},
 		{

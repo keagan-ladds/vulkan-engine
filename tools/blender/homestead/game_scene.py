@@ -23,10 +23,16 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
+import interior
 import layout as L      # noqa: E402
 
 SOURCE_ASSETS = os.path.normpath(os.path.join(HERE, "..", "..", "..", "sandbox", "assets"))
 SCENE = "homestead_hero.json"
+# The same house for looking at its room (interior.py): it starts indoors late in the afternoon, exposed for the room.
+INTERIOR_SCENE = "homestead_interior.json"
+INTERIOR_SET = {"timeOfDay": 17.6, "exposureEV": 1.6}
+INTERIOR_LEFT_OUT = ("Savanna grass", "Short grass", "Tall grass", "Foliage", "Yard cover", "Plants")
+INTERIOR_START = ((-1.75, 0.35, 2.5), (1.5, 0.3, 1.9))      # eye and aim, layout points
 # game_export.py's models: (name, whether the player collides with it)
 MODELS = (("walls", True), ("timber", True), ("roof", True), ("openings", True), ("props", True), ("plants", False), ("hills", False))
 
@@ -387,7 +393,31 @@ def homestead(assets):
         probes.append(game_object("Under the deck", components=[comp(
             "AmbientProbe", size=[round(x1 - x0, 3), round(top - low, 3), round(y1 - y0, 3)], offset=[round(v, 3) for v in centre],
             intensity=light, tint=list(tint), fade=fade)]))
-    return game_object("Homestead", (SITE_X, GROUND, SITE_Z), quat_y(YAW), children=parts + yard_trees() + probes + footprints()), len(parts)
+    room_things = [interior.objects(game_object, comp, model_axes, quat_y)] if os.path.isdir(os.path.join(assets, interior.FOLDER)) else []
+    return game_object("Homestead", (SITE_X, GROUND, SITE_Z), quat_y(YAW), children=parts + yard_trees() + probes + footprints() + room_things), len(parts)
+
+
+def write_scene(path, assets, showcase, report, cover, changes, ground, indoors) -> int:
+    """Write the hero scene, or (``indoors``) the same house for looking at its room; returns how many models the house has."""
+    _next_id[0] = 0
+    objects = world(showcase, report, cover, dict(INTERIOR_SET, **changes) if indoors else changes, ground)
+    house, count = homestead(assets)
+    feet, yaw, _pitch, _fov = view(L.CAMERAS["S1"])
+    if indoors:
+        # Through the windows there is the yard and the plain; the grass layers and the plants are most of a frame's
+        # cost, and a room shows none of them.
+        objects = [o for o in objects if o["name"] not in INTERIOR_LEFT_OUT]
+        house["children"] = [c for c in house["children"] if c["name"] not in INTERIOR_LEFT_OUT]
+        eye, aim = (to_world(p) for p in INTERIOR_START)
+        feet, yaw = (eye[0], eye[1] - EYE_HEIGHT, eye[2]), math.degrees(math.atan2(eye[0] - aim[0], eye[2] - aim[2]))
+    objects.append(house)
+    objects.append({"id": new_id(), "type": "PlayerStart", "name": "PlayerStart", "active": True, "position": [round(v, 3) for v in feet],
+                    "rotation": quat_y(math.radians(yaw)), "scale": [1, 1, 1]})
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    with open(path, "w") as f:
+        json.dump({"version": showcase["version"], "objects": objects}, f, indent=1)
+        f.write("\n")
+    return count
 
 
 def main(argv=None) -> int:
@@ -395,6 +425,7 @@ def main(argv=None) -> int:
     ap.add_argument("--assets", default=SOURCE_ASSETS, help="assets folder with models/homestead; the scene is written into it")
     ap.add_argument("--set", action="append", default=[], metavar="FIELD=VALUE",
                     help="set a field of the scene's look or day cycle, or Terrain.FIELD or Weather.FIELD, to a JSON value, to try it (may repeat)")
+    ap.add_argument("--interior", action="store_true", help="with --out: write the interior scene (%s) instead of the hero scene" % INTERIOR_SCENE)
     ap.add_argument("--out", metavar="FILE", help="write the scene to this file and leave the one in the assets folder alone: with --set, "
                     "to try a value without touching the committed scene. Put it in a scenes/ folder the game reads (build/bin/assets/scenes)")
     args = ap.parse_args(argv)
@@ -410,21 +441,15 @@ def main(argv=None) -> int:
     if os.path.isfile(os.path.join(args.assets, "textures", "homestead", "ground.json")):
         with open(os.path.join(args.assets, "textures", "homestead", "ground.json")) as f:
             ground = json.load(f)
-    objects = world(showcase, report, cover, {k: json.loads(v) for k, v in (item.split("=", 1) for item in args.set)}, ground)
-    house, count = homestead(args.assets)
-    objects.append(house)
-    feet, yaw, pitch, fov = view(L.CAMERAS["S1"])
-    objects.append({"id": new_id(), "type": "PlayerStart", "name": "PlayerStart", "active": True, "position": [round(v, 3) for v in feet],
-                    "rotation": quat_y(math.radians(yaw)), "scale": [1, 1, 1]})
-    path = args.out or os.path.join(args.assets, "scenes", SCENE)
-    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-    with open(path, "w") as f:
-        json.dump({"version": showcase["version"], "objects": objects}, f, indent=1)
-        f.write("\n")
-    print("%s: %d homestead models, sun at %.2f h, house turned %.1f degrees" % (os.path.normpath(path), count, TIME_OF_DAY, math.degrees(YAW)))
+    changes = {k: json.loads(v) for k, v in (item.split("=", 1) for item in args.set)}
+    scenes = [args.interior] if args.out else [False, True]
+    for indoors in scenes:
+        path = args.out or os.path.join(args.assets, "scenes", INTERIOR_SCENE if indoors else SCENE)
+        count = write_scene(path, args.assets, showcase, report, cover, changes, ground, indoors)
+        print("%s: %d homestead models, house turned %.1f degrees" % (os.path.normpath(path), count, math.degrees(YAW)))
     for name in sorted(L.CAMERAS):
         feet, yaw, pitch, fov = view(L.CAMERAS[name])
-        print("%-4s SAVANNA_SCENE=scenes/%s SAVANNA_POSE=%.2f,%.2f,%.2f,%.1f,%.1f SAVANNA_FOV=%.1f" % (name, os.path.basename(path), *feet, yaw, pitch, fov))
+        print("%-4s SAVANNA_SCENE=scenes/%s SAVANNA_POSE=%.2f,%.2f,%.2f,%.1f,%.1f SAVANNA_FOV=%.1f" % (name, SCENE, *feet, yaw, pitch, fov))
     return 0
 
 
