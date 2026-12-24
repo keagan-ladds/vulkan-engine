@@ -14,11 +14,13 @@ layout(push_constant) uniform Push {
     vec4 scatter;   // x = anisotropy g, y = max distance (sky), z = steps, w = ambient strength
     vec4 sunColor;  // rgb sun radiance, w = sun shaft strength
     vec4 tint;      // rgb fog albedo tint, w = point light strength
+    vec4 shadeRect; // the square shadeTex covers (vfxTerrainShade)
     vec2 wind;      // noise offset (m)
     uint depthTex;
     uint skyLut;
     uint noiseTex;  // 3D noise (VE_INVALID = procedural fallback)
     uint temporal;  // 1: the jitter changes every frame (accumulated by vfx::TemporalAccumulator)
+    uint shadeTex;  // the hills' shadow heights (vfx::TerrainShade; VE_INVALID = no terrain)
 } pc;
 
 layout(location = 0) in vec2 inUV;
@@ -74,17 +76,29 @@ void main()
     }
     ambient *= pc.scatter.w;
 
-    // Beyond the shadow cascades there's no shadow information. Treating that
-    // fog as sunlit makes it glow after the sun has gone behind distant
-    // terrain, so instead carry on with the average sun visibility seen in
-    // the last cascade along this ray (or the camera's own when the ray
-    // never got that far).
+    // Beyond the shadow cascades the hills' own shadow comes from
+    // vfx::TerrainShade: it climbs through the fog as the sun sets, sooner
+    // where a ridge is near. For what else casts (mesh mountains, or no
+    // terrain at all) there's no information out there. Treating that fog as
+    // sunlit makes it glow after the sun has gone behind them, so carry on
+    // with the average sun visibility seen in the last cascade along this ray
+    // (or the camera's own when the ray never got that far). What stands in
+    // the hills' shadow there doesn't count: the whole valley's haze would go
+    // out the moment the shadow reached the camera.
     int lastCascade = vfxSunCascadeCount() - 1;
     float farVisSum = 0.0, farVisWeight = 0.0;
     float nearVis = vfxSunShadow(ro + sunDir * 0.5);
     bool rayTraced = vfxSunRayTraced();
     int rtParity = (int(gl_FragCoord.x) + int(gl_FragCoord.y) + int(frame.time.z)) & 1;
     float rtVis = 1.0; // last shadow ray's result
+    bool hills = pc.shadeTex != VE_INVALID && lastCascade >= 0;
+    float spare;
+    float farVis = -1.0; // sun visibility of the fog beyond the cascades but for the hills' shadow (< 0: not known yet)
+    if (hills) { // (the few metres of a ray that count for little must not decide it: start from the camera's)
+        vfxTerrainShade(pc.shadeTex, pc.shadeRect, ro, spare);
+        farVisWeight = lights.directional[0].cascadeSplits[lastCascade] * 0.05;
+        farVisSum = farVisWeight * mix(1.0, nearVis, smoothstep(1.0, 3.0, spare));
+    }
 
     // Sun shadow along the ray without a cascade search and a mat4 per step:
     // view depth grows linearly with t, so the cascade index only ever moves
@@ -134,11 +148,19 @@ void main()
             bool traceNow = i == 0 || ((i + rtParity) & 1) == 0;
             if (vis > 0.0 && traceNow && T * (1.0 - exp(-sigma * ds)) > 0.0005) rtVis = vfxSunRayVisible(p, true);
             vis *= rtVis;
+            if (hills && cascade > lastCascade) vis *= vfxTerrainShade(pc.shadeTex, pc.shadeRect, p, spare); // (the rays end at 400 m)
         } else if (cascade > lastCascade && lastCascade >= 0) {
-            vis = farVisWeight > 0.0 ? farVisSum / farVisWeight : nearVis;
+            if (farVis < 0.0) farVis = farVisWeight > 0.0 ? farVisSum / farVisWeight : nearVis;
+            vis = farVis;
+            if (hills) vis *= vfxTerrainShade(pc.shadeTex, pc.shadeRect, p, spare);
         } else if (cascade == lastCascade) {
-            farVisSum += vis * ds;
-            farVisWeight += ds;
+            float counts = ds;
+            if (hills) {
+                vfxTerrainShade(pc.shadeTex, pc.shadeRect, p, spare);
+                counts *= smoothstep(1.0, 3.0, spare); // (well clear of the hills' shadow)
+            }
+            farVisSum += vis * counts;
+            farVisWeight += counts;
         }
         vec3 light = ambient + sunLight * vis;
         for (uint k = 0u; k < nearCount; ++k) {

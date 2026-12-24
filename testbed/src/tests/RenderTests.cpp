@@ -43,6 +43,7 @@
 #include <vfx/ColorGrading.hpp>
 #include <vfx/DayNight.hpp>
 #include <vfx/Noise.hpp>
+#include <vfx/VolumetricFog.hpp>
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/packing.hpp>
@@ -1826,6 +1827,168 @@ class SunPath : public Test {
     }
 };
 TB_TEST(SunPath, "render.sun_path", "DayNightCycle::sunPathYaw turns where the sun rises and sets, not how high it stands; its light fades out at sunset, later on the clouds");
+
+/// vfx::TerrainShade and the fog that reads it: a hill's shadow over a plain far beyond the sun's shadow cascades. Its map
+/// against the terrain's own heights, and the haze of the valley as the sun sinks behind the hill: it fades, where it used
+/// to go out within a step or two when the shadow reached the camera.
+class HazeAtSunset : public Test {
+    static constexpr float kFrom = 14.0f, kTo = 1.0f, kStep = 0.5f; // the sun's elevation (degrees)
+    ve::Terrain* m_terrain = nullptr;
+    ve::DirectionalLight* m_sun = nullptr;
+    vfx::AtmospherePass* m_sky = nullptr;
+    vfx::VolumetricFogPass* m_fog = nullptr;
+    TextureProbe* m_map = nullptr;
+    TextureProbe* m_haze = nullptr;
+    float m_elevation = kFrom;
+    std::vector<float> m_light;
+    int m_wait = 0;
+    bool m_armed = false, m_mapChecked = false;
+
+    glm::vec3 towardsSun() const
+    {
+        const float e = glm::radians(m_elevation);
+        return {-std::cos(e), std::sin(e), 0.0f};
+    }
+    void aim() { m_sun->transform().setRotation(glm::quatLookAt(-towardsSun(), glm::vec3(0, 1, 0))); }
+
+    template <class T>
+    static T* pass(ve::RenderGraph& g)
+    {
+        T* p = g.findPass<T>();
+        if (!p) {
+            p = &g.addPass<T>();
+            p->enabled = false; // (stays, switched off, when the test ends: its textures can't be created twice)
+        }
+        return p;
+    }
+    void setup(Context& ctx) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        m_sky = pass<vfx::AtmospherePass>(r.graph());
+        m_fog = pass<vfx::VolumetricFogPass>(r.graph());
+        m_before = {m_sky->enabled, m_sky->clouds, m_sky->driveAmbient, m_fog->enabled, m_fog->temporal, m_fog->density, m_fog->heightFalloff, m_fog->noise};
+        m_sky->enabled = m_fog->enabled = true;
+        m_sky->clouds = m_sky->driveAmbient = false;
+        m_fog->temporal = false; // every frame is the whole picture
+        m_fog->density = 0.002f;
+        m_fog->heightFalloff = 0.03f;
+        m_fog->noise = 0.0f;
+        const auto texture = [](const char* name) { return [name](ve::Renderer&, ve::RenderGraph& g) { return g.texture(name); }; };
+        m_map = &probe("Testbed terrain shade probe", ve::RenderStage::Transparent, 60, texture("TerrainShade"), 4u);
+        m_haze = &probe("Testbed fog probe", ve::RenderStage::Transparent, 60, texture("FogBuffer"), 8u);
+
+        m_terrain = &ctx.spawn<ve::Terrain>();
+        m_terrain->size = 1024.0f;
+        m_terrain->cellSize = 4.0f;
+        m_terrain->baseHeight = 0.0f;
+        m_terrain->noiseAmplitude = 0.0f;
+        m_terrain->borderHeight = 0.0f;
+        m_terrain->borderNoise = 0.0f;
+        m_terrain->waterLevel = -100.0f;
+        ve::GameObject& hill = ctx.spawn("Hill");
+        hill.setParent(m_terrain);
+        hill.transform().setPosition({-300.0f, 0.0f, 0.0f});
+        auto& stamp = hill.addComponent<ve::TerrainStamp>();
+        stamp.mode = ve::TerrainStampShape::Mode::Raise;
+        stamp.height = 40.0f;
+        stamp.radius = 40.0f;
+        stamp.falloff = 60.0f;
+        ve::GameObject* sun = m_terrain->scene().find("Sun"); // (the testbed's own)
+        m_sun = sun ? sun->getComponent<ve::DirectionalLight>() : nullptr;
+        if (!ctx.check("the testbed has a sun", m_sun != nullptr)) {
+            ctx.pass();
+            return;
+        }
+        m_before.sun = sun->transform().rotation();
+        m_before.shadows = r.settings().maxShadowDistance;
+        r.settings().maxShadowDistance = 50.0f; // as the homestead's scenes: the hill is far outside
+        m_sky->setSun(m_sun);
+        aim();
+        ctx.lookAt({0.0f, 3.0f, 0.0f}, {-100.0f, 6.0f, 0.0f}); // at the hill and the sun
+    }
+    ~HazeAtSunset() override
+    {
+        if (!m_fog) return;
+        if (m_sun) {
+            m_sun->transform().setRotation(m_before.sun);
+            ve::GameObject::renderer().settings().maxShadowDistance = m_before.shadows;
+        }
+        m_sky->sunObject.reset();
+        m_sky->enabled = m_before.sky;
+        m_sky->clouds = m_before.clouds;
+        m_sky->driveAmbient = m_before.ambient;
+        m_fog->enabled = m_before.fog;
+        m_fog->temporal = m_before.temporal;
+        m_fog->density = m_before.density;
+        m_fog->heightFalloff = m_before.falloff;
+        m_fog->noise = m_before.noise;
+    }
+    /// The map against a march over the terrain's own heights, along the hill's shadow.
+    void checkMap(Context& ctx)
+    {
+        const auto* texels = static_cast<const uint16_t*>(m_map->data());
+        const float size = 1024.0f, tangent = std::tan(glm::radians(m_elevation));
+        float worst = 0.0f, tallest = 0.0f;
+        std::string where;
+        for (uint32_t x = 4; x < m_map->width() - 4; ++x) {
+            const float px = m_terrain->data()->origin.x + (float(x) + 0.5f) / float(m_map->width()) * size;
+            if (px < -190.0f) continue; // (on the hill, or in front of it)
+            float want = -1000.0f;
+            for (float s = 6.0f; px - s > -0.5f * size; s += 1.0f) want = std::max(want, m_terrain->height(px - s, 0.0f) - s * tangent);
+            const float got = m_fog->terrainShade().rect().w + glm::unpackHalf1x16(texels[(size_t(m_map->height() / 2) * m_map->width() + x) * 2]);
+            if (want < 1.0f) continue; // (no shadow worth the name there)
+            tallest = std::max(tallest, want);
+            if (std::abs(got - want) > worst) {
+                worst = std::abs(got - want);
+                where = "at x " + fmt(px, 0) + ": " + fmt(got, 1) + " m, expected " + fmt(want, 1) + " m";
+            }
+        }
+        ctx.check("the map holds how high the hill's shadow stands over the plain", tallest > 15.0f && worst < 1.0f, "furthest off " + where + "; hill " + fmt(m_terrain->height(-300.0f, 0.0f), 0) + " m, plain " + fmt(m_terrain->height(0.0f, 0.0f), 0) + " m, tallest shadow " + fmt(tallest, 1) + " m");
+    }
+    void update(Context& ctx, float) override
+    {
+        if (!m_armed) {
+            if (settling(ctx, 10) || ++m_wait < (m_light.empty() ? 20 : 2)) return;
+            m_wait = 0;
+            m_haze->arm();
+            if (!m_mapChecked) m_map->arm();
+            if (m_elevation == 6.0f) ctx.screenshot("shadow_in_the_haze");
+            m_armed = true;
+            return;
+        }
+        if (!m_haze->ready() || (!m_mapChecked && !m_map->ready())) return;
+        m_armed = false;
+        if (!m_mapChecked) checkMap(ctx);
+        m_mapChecked = true;
+        // The haze in the picture's middle: over the plain between the camera and the hill.
+        double light = 0.0;
+        for (uint32_t y = m_haze->height() * 2 / 5; y < m_haze->height() * 3 / 5; ++y)
+            for (uint32_t x = 0; x < m_haze->width(); ++x) light += rgba16f(*m_haze, x, y).g;
+        m_light.push_back(float(light));
+        if (m_elevation > kTo) {
+            m_elevation -= kStep;
+            aim();
+            return;
+        }
+        float drop = 0.0f, at = 0.0f;
+        for (size_t i = 1; i < m_light.size(); ++i)
+            if (m_light[i - 1] - m_light[i] > drop) {
+                drop = m_light[i - 1] - m_light[i];
+                at = kFrom - kStep * float(i);
+            }
+        const float all = *std::max_element(m_light.begin(), m_light.end());
+        ctx.check("the haze darkens as the sun sinks behind the hill", m_light.back() < 0.4f * all, "to " + fmt(100.0f * m_light.back() / all, 0) + " % of its brightest");
+        ctx.check("bit by bit", drop < 0.16f * all, "largest drop in half a degree: " + fmt(100.0f * drop / all, 1) + " %, at " + fmt(at, 1) + " degrees");
+        ctx.pass();
+    }
+    /// The passes' settings before the test.
+    struct Before {
+        bool sky = false, clouds = false, ambient = false, fog = false, temporal = false;
+        float density = 0.0f, falloff = 0.0f, noise = 0.0f, shadows = 0.0f;
+        glm::quat sun{1.0f, 0.0f, 0.0f, 0.0f};
+    } m_before;
+};
+TB_TEST(HazeAtSunset, "render.haze_at_sunset", "VolumetricFogPass: a far hill's shadow climbs through the haze as the sun sets (TerrainShade)");
 
 /// Storm cells (AtmospherePass::storms): the cooked storm map and what the sky shows of it.
 class StormClouds : public Test {

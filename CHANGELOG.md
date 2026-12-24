@@ -308,6 +308,10 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   ([docs/16-homestead-in-engine.md](docs/16-homestead-in-engine.md) "The sunset").
   `SAVANNA_TONEMAPPERS=7,2,8` saves one frame through several tonemappers and
   `SAVANNA_TIME_TO` records a time lapse.
+- **Haze that dims with the hills' shadow** (`vfx::TerrainShade`): the fog beyond
+  the sun's shadow cascades knows how high the terrain's shadow stands over every
+  spot, so it fades from the ground up as the sun sets. It used to take the
+  camera's surroundings for the whole valley and go out within moments.
 - **Sunset without a jump**: the sun's light fades out as it goes under the
   horizon (`AtmospherePass::sunTransmittance`), where it used to go out in one
   frame, and clouds stay lit a little longer than the ground.

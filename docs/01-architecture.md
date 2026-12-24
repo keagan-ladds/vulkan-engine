@@ -1805,8 +1805,14 @@ Optional add-ons built only on public engine APIs:
   phase function, shadow-cascade sampling for god rays, and only the point lights
   whose sphere the ray actually crosses. Ambient light is the sky averaged over
   the hemisphere (not the view direction, so fog doesn't glow toward a hidden
-  sunset). Beyond the last cascade, sun visibility is the average seen in the
-  last cascade along that ray. With `temporal` (default) it takes 12 steps
+  sunset). Beyond the last cascade the hills' shadow comes from `TerrainShade`:
+  a 256² height map of the `Terrain` (up to 4 km, read by a job), marched
+  towards the sun into a 128² map of how high the shadow stands and how soft its
+  edge is, redrawn when the sun moves. So a ridge's shadow climbs through a
+  valley's haze at sunset. What else casts out there (mesh mountains) isn't in
+  it: for that, sun visibility is the average seen in the last cascade along the
+  ray, counting only what stands clear of the hills' shadow; without a terrain
+  it is that average alone. With `temporal` (default) it takes 12 steps
   per frame with a per-frame jitter, accumulated over frames
   (`TemporalAccumulator`: surfaces by their world position, sky pixels by
   view direction) and upsampled bilinearly. Without it: `steps` with a 4×4

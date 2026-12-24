@@ -3,7 +3,8 @@
 // =============================================================================
 // VolumetricFogPass - raymarched exponential height fog with sun shafts
 // (sampling the sun's shadow cascades), sky-coloured ambient and glow around
-// nearby point lights.
+// nearby point lights. Beyond the cascades the hills' shadow comes from a map
+// of the terrain (TerrainShade), so at sunset it climbs through the haze.
 //
 // Two steps: raymarch at reduced resolution into "FogBuffer" (rgb = light
 // scattered towards the camera, a = transmittance), accumulated over frames
@@ -14,6 +15,7 @@
 // =============================================================================
 
 #include "vfx/TemporalAccumulator.hpp"
+#include "vfx/TerrainShade.hpp"
 
 #include <ve/render/PipelineHandle.hpp>
 #include <ve/render/RenderGraph.hpp>
@@ -32,6 +34,8 @@ public:
     void declare(ve::PassBuilder& builder) override;
     void execute(ve::RenderContext& ctx) override;
     void onGui() override;
+    /// The map of the hills' shadow it uses beyond the sun's shadow cascades.
+    const TerrainShade& terrainShade() const { return m_shade; }
 
     float density = 0.004f;      ///< extinction per meter at baseHeight
     float heightFalloff = 0.06f; ///< how quickly fog thins with altitude
@@ -60,6 +64,7 @@ private:
     ve::PipelineHandle m_march;
     ve::PipelineHandle m_apply;
     TemporalAccumulator m_history; ///< temporal
+    TerrainShade m_shade;          ///< the hills' shadow beyond the sun's shadow cascades
 };
 
 } // namespace vfx

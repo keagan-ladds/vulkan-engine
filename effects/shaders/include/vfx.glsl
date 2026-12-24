@@ -157,6 +157,17 @@ float vfxSunShadow(vec3 p)
     return v;
 }
 
+// How much of the sun's disc shows over the terrain from p (0..1), however far
+// from the camera: vfx::TerrainShade's map `shade` over the square `rect`.
+// Soft by how far the ridge is. Meshes (trees, houses, mesh mountains) aren't in it.
+// `spare` is how far p stands above the shadow, in half widths of its edge (1 = the whole disc shows).
+float vfxTerrainShade(uint shade, vec4 rect, vec3 p, out float spare)
+{
+    vec2 s = veSampleLod(shade, (p.xz - rect.xy) * rect.z, 0.0).rg;
+    spare = (p.y - rect.w - s.x) / s.y;
+    return smoothstep(-1.0, 1.0, spare);
+}
+
 float vfxRemap(float v, float lo, float hi, float newLo, float newHi)
 {
     return newLo + (v - lo) / max(hi - lo, 1e-5) * (newHi - newLo);

@@ -17,11 +17,13 @@ struct FogPush {
     glm::vec4 scatter;
     glm::vec4 sunColor;
     glm::vec4 tint;
+    glm::vec4 shadeRect;
     glm::vec2 wind;
     uint32_t depthTex;
     uint32_t skyLut;
     uint32_t noiseTex;
     uint32_t temporal;
+    uint32_t shadeTex;
 };
 } // namespace
 
@@ -43,6 +45,7 @@ void VolumetricFogPass::setup(ve::RenderGraph& g)
     if (auto* atmo = g.findPass<AtmospherePass>()) m_noise = atmo->noiseTextureIndex();
     m_fog = g.createTexture("FogBuffer", {.format = VK_FORMAT_R16G16B16A16_SFLOAT, .scale = m_scale});
     m_history.setup(renderer(), g, "Fog", m_scale);
+    m_shade.setup(renderer(), g);
     m_history.reprojection = TemporalAccumulator::Reprojection::SurfacesAndSky;
     m_history.blend = 0.12f;
     m_history.clipGamma = 1.25f;
@@ -57,6 +60,7 @@ void VolumetricFogPass::setup(ve::RenderGraph& g)
 void VolumetricFogPass::prepare(ve::FrameData& frame)
 {
     m_wind += windVelocity * frame.deltaTime;
+    m_shade.prepare(frame);
     // The weather's fog multiplier lives in globalParams[SlotWeather].w;
     // default it to 1 if nobody set it.
     glm::vec4& weather = frame.globals.globalParams[SlotWeather];
@@ -72,6 +76,7 @@ void VolumetricFogPass::declare(ve::PassBuilder& b)
     b.use(m_fog, ve::Access::ColorAttachment);
     m_history.enabled = temporal;
     m_history.declare(b);
+    m_shade.declare(b);
     b.use(r.sceneColor(), ve::Access::ColorAttachment);
 }
 
@@ -80,6 +85,10 @@ void VolumetricFogPass::execute(ve::RenderContext& ctx)
     ve::Renderer& r = renderer();
     ve::RenderGraph& g = graph();
     const ve::FrameData& frame = *ctx.frame;
+
+    // 0. How high the hills' shadow stands, for the fog beyond the shadow cascades.
+    const auto* atmosphere = g.findPass<AtmospherePass>();
+    m_shade.render(ctx, glm::vec3(frame.globals.globalParams[SlotSun]), glm::radians(0.27f * (atmosphere ? atmosphere->sunDiskSize : 1.0f)));
 
     FogPush p{};
     p.density = {density, heightFalloff, baseHeight, noise};
@@ -91,6 +100,8 @@ void VolumetricFogPass::execute(ve::RenderContext& ctx)
     p.skyLut = g.sampled(m_lut);
     p.noiseTex = m_noise;
     p.temporal = temporal ? 1u : 0u;
+    p.shadeTex = m_shade.textureIndex();
+    p.shadeRect = m_shade.rect();
 
     // 1. Raymarch at reduced resolution.
     ctx.fullscreen({{m_fog}}, m_march, p);
