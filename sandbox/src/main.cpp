@@ -214,6 +214,34 @@ private:
     float m_t = 0.0f;
 };
 
+// SAVANNA_TONEMAPPERS: after the VE_CAPTURE frame of a headless run, stops time
+// and saves the same picture once per tonemapper (numbers of
+// ColorGradingSettings::Tonemapper, 7 = the scene's view LUT), next to that
+// capture as <name>_tm<number>.png.
+class TonemapperSheet : public ve::GameObject {
+public:
+    explicit TonemapperSheet(const std::string& list) : m_from(ve::env::integer("VE_CAPTURE_FRAME", 150))
+    {
+        for (size_t at = 0; at < list.size(); at = std::min(list.find(',', at), list.size() - 1) + 1) m_list.push_back(std::atoi(list.c_str() + at));
+    }
+    void lateUpdate(float) override
+    {
+        const int i = ++m_frame - m_from - 2; // (world frames count from 0, and the VE_CAPTURE frame itself comes first)
+        auto* grade = renderer().graph().findPass<vfx::ColorGradingPass>();
+        const auto path = ve::env::get("VE_CAPTURE");
+        if (i < 0 || i >= int(m_list.size()) || !grade || !path) return;
+        engine().time().timeScale = 0.0f;
+        grade->enabled = true;
+        grade->settings.tonemapper = static_cast<vfx::ColorGradingSettings::Tonemapper>(m_list[size_t(i)]);
+        const std::filesystem::path p{std::string(*path)};
+        renderer().requestCapture((p.parent_path() / (p.stem().string() + "_tm" + std::to_string(m_list[size_t(i)]) + ".png")).string());
+    }
+
+private:
+    std::vector<int> m_list;
+    int m_from, m_frame = 0;
+};
+
 class Mover : public ve::GameObject {
 public:
     void update(float dt) override
@@ -801,6 +829,8 @@ void setUpLevel(ve::Engine& engine, const std::vector<ve::GameObject*>& level)
     // SAVANNA_DRIVE=<script> [SAVANNA_RECORD=<folder>]: drive the nearest vehicle along a script (Vehicles.hpp).
     if (const auto drive = ve::env::get("SAVANNA_DRIVE"))
         scene.spawn<DriveDemo>(std::string(*drive), std::string(ve::env::get("SAVANNA_RECORD").value_or("")));
+    // SAVANNA_TONEMAPPERS=7,2,8: the captured picture again with each of these tonemappers (TonemapperSheet above).
+    if (const auto list = ve::env::get("SAVANNA_TONEMAPPERS")) scene.spawn<TonemapperSheet>(std::string(*list));
     // SAVANNA_HIDE_RIVERS=1: the rivers' and lakes' surfaces aren't drawn (A/B timings).
     if (ve::env::flag("SAVANNA_HIDE_RIVERS")) scene.spawn<HideRivers>();
 }

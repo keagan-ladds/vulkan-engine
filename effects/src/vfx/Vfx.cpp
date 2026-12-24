@@ -62,6 +62,7 @@ void registerTypes()
     r.add<DayNightCycle>("DayNightCycle", [](ve::TypeBuilder<DayNightCycle>& t) {
         t.category("Environment");
         t.field("timeOfDay", &DayNightCycle::timeOfDay).range(0.0f, 24.0f);
+        t.field("sunPathYaw", &DayNightCycle::sunPathYaw).range(-180.0f, 180.0f).speed(1.0f).tooltip("turns the path of the sun and moon round the scene (degrees): where the sun rises and sets");
         t.field("dayLengthMinutes", &DayNightCycle::dayLengthMinutes).range(0.1f, 600.0f);
         t.field("sunIntensity", &DayNightCycle::sunIntensity).range(0.0f, 20.0f);
         t.field("moonIntensity", &DayNightCycle::moonIntensity).range(0.0f, 2.0f).speed(0.005f);

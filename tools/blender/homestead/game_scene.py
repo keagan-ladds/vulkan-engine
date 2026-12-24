@@ -33,6 +33,12 @@ INTERIOR_SCENE = "homestead_interior.json"
 INTERIOR_SET = {"timeOfDay": 17.6, "exposureEV": 1.6}
 INTERIOR_LEFT_OUT = ("Savanna grass", "Short grass", "Tall grass", "Foliage", "Yard cover", "Plants")
 INTERIOR_START = ((-1.75, 0.35, 2.5), (1.5, 0.3, 1.9))      # eye and aim, layout points
+# The same house against a big setting sun, to judge tonemappers by (docs/16: "The sunset"): the sun's path is turned
+# so that it goes down left of the house in the hero camera's view, and the Gran Turismo 7 operator (8) shows it.
+SUNSET_SCENE = "homestead_sunset.json"
+SUNSET_SET = {"timeOfDay": 17.82, "sunPathYaw": 143.0, "sunDiskSize": 10.0, "sunDiskBrightness": 4.0, "exposureEV": 0.8,
+              "viewLut": "", "tonemapper": 8}
+VARIANTS = {"hero": (SCENE, {}), "interior": (INTERIOR_SCENE, INTERIOR_SET), "sunset": (SUNSET_SCENE, SUNSET_SET)}
 # game_export.py's models: (name, whether the player collides with it)
 MODELS = (("walls", True), ("timber", True), ("roof", True), ("openings", True), ("props", True), ("plants", False), ("hills", False))
 
@@ -62,7 +68,7 @@ LOOK = {
 DAY = {"sunIntensity": 9.0}
 # ... and its Weather: fewer clouds than the presets' (the look-dev's sky has a few cumulus in the blue).
 WEATHER = {"coverageScale": 0.7}
-DAY_FIELDS = ("timeOfDay", "dayLengthMinutes", "sunIntensity", "moonIntensity", "nightExposure")    # of ``--set``: the rest is the look's
+DAY_FIELDS = ("timeOfDay", "sunPathYaw", "dayLengthMinutes", "sunIntensity", "moonIntensity", "nightExposure")    # of ``--set``: the rest is the look's
 # The showcase's objects that are not part of this scene.
 LEFT_OUT = ("Waystation", "Dressing", "Lamps", "PlayerStart", "Road")
 # ... and its foliage layers that are not: the look-dev's veld has no boulders (its only rock is the hills').
@@ -397,13 +403,13 @@ def homestead(assets):
     return game_object("Homestead", (SITE_X, GROUND, SITE_Z), quat_y(YAW), children=parts + yard_trees() + probes + footprints() + room_things), len(parts)
 
 
-def write_scene(path, assets, showcase, report, cover, changes, ground, indoors) -> int:
-    """Write the hero scene, or (``indoors``) the same house for looking at its room; returns how many models the house has."""
+def write_scene(path, assets, showcase, report, cover, changes, ground, variant) -> int:
+    """Write the scene of that ``variant`` (of VARIANTS); returns how many models the house has."""
     _next_id[0] = 0
-    objects = world(showcase, report, cover, dict(INTERIOR_SET, **changes) if indoors else changes, ground)
+    objects = world(showcase, report, cover, dict(VARIANTS[variant][1], **changes), ground)
     house, count = homestead(assets)
     feet, yaw, _pitch, _fov = view(L.CAMERAS["S1"])
-    if indoors:
+    if variant == "interior":
         # Through the windows there is the yard and the plain; the grass layers and the plants are most of a frame's
         # cost, and a room shows none of them.
         objects = [o for o in objects if o["name"] not in INTERIOR_LEFT_OUT]
@@ -425,7 +431,7 @@ def main(argv=None) -> int:
     ap.add_argument("--assets", default=SOURCE_ASSETS, help="assets folder with models/homestead; the scene is written into it")
     ap.add_argument("--set", action="append", default=[], metavar="FIELD=VALUE",
                     help="set a field of the scene's look or day cycle, or Terrain.FIELD or Weather.FIELD, to a JSON value, to try it (may repeat)")
-    ap.add_argument("--interior", action="store_true", help="with --out: write the interior scene (%s) instead of the hero scene" % INTERIOR_SCENE)
+    ap.add_argument("--variant", choices=list(VARIANTS), help="write only this scene (with --out: the hero scene unless given)")
     ap.add_argument("--out", metavar="FILE", help="write the scene to this file and leave the one in the assets folder alone: with --set, "
                     "to try a value without touching the committed scene. Put it in a scenes/ folder the game reads (build/bin/assets/scenes)")
     args = ap.parse_args(argv)
@@ -442,10 +448,9 @@ def main(argv=None) -> int:
         with open(os.path.join(args.assets, "textures", "homestead", "ground.json")) as f:
             ground = json.load(f)
     changes = {k: json.loads(v) for k, v in (item.split("=", 1) for item in args.set)}
-    scenes = [args.interior] if args.out else [False, True]
-    for indoors in scenes:
-        path = args.out or os.path.join(args.assets, "scenes", INTERIOR_SCENE if indoors else SCENE)
-        count = write_scene(path, args.assets, showcase, report, cover, changes, ground, indoors)
+    for variant in [args.variant or "hero"] if args.out or args.variant else list(VARIANTS):
+        path = args.out or os.path.join(args.assets, "scenes", VARIANTS[variant][0])
+        count = write_scene(path, args.assets, showcase, report, cover, changes, ground, variant)
         print("%s: %d homestead models, house turned %.1f degrees" % (os.path.normpath(path), count, math.degrees(YAW)))
     for name in sorted(L.CAMERAS):
         feet, yaw, pitch, fov = view(L.CAMERAS[name])

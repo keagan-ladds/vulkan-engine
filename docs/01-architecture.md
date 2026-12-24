@@ -1929,9 +1929,9 @@ Optional add-ons built only on public engine APIs:
     The weather's rain enables this.
 - `ColorGradingPass` *(opt-in)*: HDR → exposure (the composite's, so
   adaptation and lightning apply), white balance (LMS), colour filter, log
-  contrast, saturation/vibrance, then one of 7 tonemappers (ACES fitted/Hill,
-  AgX, Hable filmic, Reinhard, Khronos Neutral, none) or a view LUT, then
-  split toning, lift/gamma/gain and an optional strip LUT.
+  contrast, saturation/vibrance, then one of 8 tonemappers (ACES fitted/Hill,
+  AgX, Hable filmic, Reinhard, Khronos Neutral, Gran Turismo 7, none) or a
+  view LUT, then split toning, lift/gamma/gain and an optional strip LUT.
   - **View LUT** (`Tonemapper::ViewLut`, `ColorGradingSettings::viewLut`): the
     display transform of another program as a table instead of a curve. The
     table is a strip like the grading LUT, but its axes are the log2 of the
@@ -1947,6 +1947,17 @@ Optional add-ons built only on public engine APIs:
     0.04, 0.016 as 98, 53, 22 where Blender shows 77, 42, 12). Assets looked
     at in Blender and frames compared with its renders want the table. The
     look's contrast is in it, so `contrast` stays 1; exposure is not.
+  - **Gran Turismo 7** (`Tonemapper::GranTurismo7`, `gt7_tonemap.glsl`): the
+    operator Polyphony Digital published at SIGGRAPH 2025 (MIT licence, notice
+    in the file). A colour shows as it is up to 44 % of the display's white,
+    above that a shoulder; 60 % of the result keeps the scene's hue (in ICtCp)
+    where a curve per channel would bend orange to yellow and blue to cyan,
+    until the light nears the display's peak and burns out to white. The paper
+    counts in 100 cd/m2; here scene-linear 1.0 is the display's white (250
+    cd/m2), so mid grey stays 0.18 and a scene keeps its exposure. The curve
+    ends at the SDR display's peak: an HDR one would be another `GT7_PEAK`,
+    once the swapchain can show it. It costs about 25 `pow` / `exp` a pixel and
+    no texture. Test: `render.gt7_tonemap`, against the reference's numbers.
   - It writes `GradedColor` and calls `CompositePass::useGradedInput()` each
     frame, so the composite only adds vignette and dither. Disabling the pass
     restores the built-in tonemapping.
@@ -2000,7 +2011,7 @@ Test hooks (environment variables): `SAVANNA_TIME=21.5`, `SAVANNA_WEATHER=0..4`,
 `SAVANNA_DRAW=colliders,terrain,characters,navmesh,agents,villagers,shapes` (debug-draw channels), `SAVANNA_POSE=x,y,z,yawDeg,pitchDeg` (fly
 camera), `SAVANNA_AUTOTEST=1` / `SAVANNA_EDITORTEST=1` (scripted smoke tests
 that exit), `SAVANNA_SCENE=file.json` (another scene), `SAVANNA_STREAMTEST=1` (world streaming checks, then exit), `SAVANNA_TOUR=<folder>` (screenshots of six
-views spread over the terrain, each once streaming settled, then exit; for big worlds), `SAVANNA_BOUNCETEST=1` (a wall
+views spread over the terrain, each once streaming settled, then exit; for big worlds), `SAVANNA_TONEMAPPERS=7,2,8` (after the `VE_CAPTURE` frame, the same picture through each of these tonemappers), `SAVANNA_BOUNCETEST=1` (a wall
 with a cube by each face: ambient ground bounce, see `sandbox/src/Stress.hpp`), and
 `VE_VALIDATION=0/1`. Any engine game: `VE_HEADLESS=1` (no window shown,
 offscreen rendering) and `VE_CAPTURE=out.png` + `VE_CAPTURE_FRAME=N` (save

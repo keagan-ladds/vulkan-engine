@@ -93,6 +93,8 @@ RULES = [
     ("sandbox/assets/models/village/*", ["render.village_bar"], []),
     ("sandbox/assets/materials/village/*", ["render.village_bar"], []),
     ("sandbox/assets/textures/village/*", ["render.village_bar"], []),
+    ("sandbox/assets/models/homestead/hills*", ["render.homestead_hills"], []),
+    ("sandbox/assets/scenes/homestead_sunset.json", [], []),  # (not in the autotest: load it with SAVANNA_SCENE)
     ("sandbox/assets/scenes/dusty_heron.json", ["render.village_bar"], []),
     ("sandbox/assets/models/jungle/*", ["render.jungle_plants"], []),
     ("sandbox/assets/models/swamp/*", ["render.swamp_plants"], []),

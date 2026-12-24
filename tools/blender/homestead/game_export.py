@@ -1501,6 +1501,8 @@ def export_hills(threads=4):
     thin(hills, HILLS_KEEP)
     hills.name = hills.data.name = "hills"
     export_gltf([hills], os.path.join(MODEL_DIR, "hills.gltf"))
+    import hills_skirt
+    log("skirt under the near edge: %d triangles" % hills_skirt.add_skirt(os.path.join(MODEL_DIR, "hills.gltf")))
     log("hills.gltf: %d triangles, %d x %d px, %.1f MB" % (triangle_count(hills.data), width, height,
                                                            sum(os.path.getsize(f) for f in files.values()) / 1e6))
 

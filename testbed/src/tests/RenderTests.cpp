@@ -40,6 +40,8 @@
 #include <ve/scene/Scene.hpp>
 
 #include <vfx/Atmosphere.hpp>
+#include <vfx/ColorGrading.hpp>
+#include <vfx/DayNight.hpp>
 #include <vfx/Noise.hpp>
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -1686,6 +1688,133 @@ TB_TEST(SavannaPlants, "render.savanna_plants",
 /// pads lie 0.5 m above its root, because grass that grows in water roots on the bed: the heightmap gives every
 /// lagoon a flat shelf at exactly that depth, and the scene's lily layer grows only there. The heightmap holds the
 /// delta it was made for: a deep channel, shelves for the papyrus, a floodplain partly under shallow water, islands.
+/// Tonemapper::GranTurismo7: thirteen scene-linear colours through the pass, against what the published operator makes
+/// of them (values computed with the C++ version in Google's Filament, which builds on the authors' code; scene-linear
+/// 1.0 is 250 cd/m2, the display's white).
+class Gt7Tonemap : public Test {
+    struct Swatch {
+        glm::vec3 scene, shown; ///< linear Rec.709: what goes in, what the display shows
+    };
+    static constexpr Swatch kSwatches[] = {
+        {{0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}},
+        {{0.02f, 0.02f, 0.02f}, {0.0105f, 0.0105f, 0.0105f}},
+        {{0.18f, 0.18f, 0.18f}, {0.1794f, 0.1794f, 0.1794f}},
+        {{0.5f, 0.5f, 0.5f}, {0.4979f, 0.4979f, 0.4979f}},
+        {{1.0f, 1.0f, 1.0f}, {0.8352f, 0.8352f, 0.8352f}},
+        {{2.0f, 2.0f, 2.0f}, {1.0f, 1.0f, 1.0f}},
+        {{8.0f, 8.0f, 8.0f}, {1.0f, 1.0f, 1.0f}},
+        {{0.5f, 0.05f, 0.02f}, {0.4846f, 0.0416f, 0.0140f}},
+        {{4.0f, 0.8f, 0.1f}, {1.0f, 0.7627f, 0.2338f}},
+        {{16.0f, 5.0f, 0.6f}, {1.0f, 1.0f, 1.0f}},
+        {{0.1f, 0.3f, 2.0f}, {0.1373f, 0.2765f, 1.0f}},
+        {{0.05f, 1.2f, 0.1f}, {0.0944f, 0.9786f, 0.0965f}},
+        {{60.0f, 40.0f, 20.0f}, {1.0f, 1.0f, 1.0f}},
+    };
+    static constexpr float kSpacing = 0.5f;
+    TextureProbe* m_probe = nullptr;
+    vfx::ColorGradingPass* m_grade = nullptr;
+    bool m_added = false, m_wasEnabled = false;
+    vfx::ColorGradingSettings m_before;
+    int m_wait = 0;
+    bool m_armed = false;
+
+    static glm::vec3 place(size_t i) { return {(float(i) - 6.0f) * kSpacing, 0.0f, 0.0f}; }
+    void setup(Context& ctx) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        m_grade = r.graph().findPass<vfx::ColorGradingPass>();
+        if (!m_grade) {
+            m_grade = &r.graph().addPass<vfx::ColorGradingPass>();
+            m_added = true;
+        }
+        m_wasEnabled = !m_added && m_grade->enabled;
+        m_before = m_grade->settings;
+        m_grade->enabled = true;
+        m_grade->settings = vfx::ColorGradingSettings::neutral();
+        m_grade->settings.tonemapper = vfx::ColorGradingSettings::Tonemapper::GranTurismo7;
+        if (const auto* composite = r.graph().findPass<ve::CompositePass>())
+            m_grade->settings.exposureEV = -std::log2(composite->effectiveExposure());
+        m_probe = &probe("Testbed graded probe", ve::RenderStage::PostProcess, 101, // (right after the pass)
+                         [](ve::Renderer&, ve::RenderGraph& g) { return g.texture("GradedColor"); }, 8);
+        for (size_t i = 0; i < std::size(kSwatches); ++i) {
+            auto mat = r.createMaterial(r.builtinShader(ve::BuiltinShader::Unlit));
+            mat->setVector(0, glm::vec4(kSwatches[i].scene, 1.0f));
+            mat->setVector(3, {1.0f, 1.0f, 0.0f, 0.0f}); // (uv scale; no vertex colour)
+            ve::GameObject& o = ctx.spawn("Swatch");
+            o.transform().setPosition(place(i));
+            o.addComponent<ve::MeshRenderer>(ve::Mesh::create(r, ve::primitives::cube(glm::vec3(kSpacing, 2.0f, 0.1f))), mat);
+        }
+        ctx.lookAt({0.0f, 0.0f, 6.0f}, {0.0f, 0.0f, 0.0f});
+    }
+    ~Gt7Tonemap() override
+    {
+        if (!m_grade) return;
+        m_grade->enabled = m_wasEnabled; // (a pass the test added stays, switched off: its texture can't be created twice)
+        m_grade->settings = m_before;
+    }
+    void update(Context& ctx, float) override
+    {
+        if (!m_armed) {
+            if (settling(ctx, 10) || ++m_wait < 4) return;
+            m_probe->arm();
+            ctx.screenshot("swatches");
+            m_armed = true;
+            return;
+        }
+        if (!m_probe->ready()) return;
+        const glm::mat4& viewProj = ve::GameObject::renderer().frameData().camera.viewProj;
+        float worst = 0.0f;
+        std::string where;
+        for (size_t i = 0; i < std::size(kSwatches); ++i) {
+            const Swatch& s = kSwatches[i];
+            const glm::vec4 clip = viewProj * glm::vec4(place(i), 1.0f);
+            const glm::vec3 got = glm::vec3(rgba16f(*m_probe, uint32_t((clip.x / clip.w * 0.5f + 0.5f) * float(m_probe->width())),
+                                                    uint32_t((clip.y / clip.w * 0.5f + 0.5f) * float(m_probe->height()))));
+            const glm::vec3 d = glm::abs(got - s.shown);
+            const float off = std::max({d.r, d.g, d.b});
+            if (off > worst) {
+                worst = off;
+                where = "scene " + fmt(s.scene.r, 2) + " " + fmt(s.scene.g, 2) + " " + fmt(s.scene.b, 2) + " shows " + fmt(got.r, 4) + " " + fmt(got.g, 4) +
+                        " " + fmt(got.b, 4) + ", expected " + fmt(s.shown.r, 4) + " " + fmt(s.shown.g, 4) + " " + fmt(s.shown.b, 4);
+            }
+        }
+        ctx.check("every colour shows as the published operator maps it", worst < 0.006f, "furthest off by " + fmt(worst, 4) + ": " + where);
+        ctx.pass();
+    }
+};
+TB_TEST(Gt7Tonemap, "render.gt7_tonemap", "ColorGradingPass: the Gran Turismo 7 tonemapper shows known colours as the published operator does");
+
+/// DayNightCycle::sunPathYaw: the sun's path turned round the scene, and nothing else about it.
+class SunPath : public Test {
+    vfx::DayNightCycle* m_cycle = nullptr;
+    void setup(Context& ctx) override
+    {
+        const auto near = [](const glm::vec3& a, const glm::vec3& b) { return glm::length(a - b) < 1e-3f; };
+        const glm::vec3 set = vfx::DayNightCycle::sunDirection(18.0f), turned = vfx::DayNightCycle::sunDirection(18.0f, 90.0f);
+        ctx.check("the sun sets in the west, and in the south with its path turned by 90 degrees", near(set, {-1, 0, 0}) && near(turned, {0, 0, 1}),
+                  fmt(set.x, 2) + " " + fmt(set.z, 2) + " -> " + fmt(turned.x, 2) + " " + fmt(turned.z, 2));
+        float off = 0.0f;
+        for (float h = 0.0f; h < 24.0f; h += 0.5f)
+            off = std::max(off, std::abs(vfx::DayNightCycle::sunDirection(h).y - vfx::DayNightCycle::sunDirection(h, 122.0f).y));
+        ctx.check("its height at every hour stays", off < 1e-4f, "off by " + fmt(off, 5));
+        m_cycle = &ctx.spawn<vfx::DayNightCycle>();
+        m_cycle->timeOfDay = 17.5f;
+        m_cycle->sunPathYaw = 122.0f;
+    }
+    void update(Context& ctx, float) override
+    {
+        if (ctx.frame() < 3) return;
+        const glm::vec3 want = vfx::DayNightCycle::sunDirection(m_cycle->timeOfDay, 122.0f);
+        const ve::DirectionalLight* sun = m_cycle->sun();
+        const float along = sun ? glm::dot(-sun->transform().forward(), want) : 0.0f;
+        ctx.check("the sun light follows the turned path", along > 0.9999f, "cosine " + fmt(along, 5));
+        for (ve::DirectionalLight* l : {m_cycle->sun(), m_cycle->moon()})
+            if (l) l->gameObject().destroy();
+        ctx.pass();
+    }
+};
+TB_TEST(SunPath, "render.sun_path", "DayNightCycle::sunPathYaw turns where the sun rises and sets, not how high it stands");
+
 /// Storm cells (AtmospherePass::storms): the cooked storm map and what the sky shows of it.
 class StormClouds : public Test {
     TextureProbe* m_probe = nullptr;
@@ -2042,6 +2171,51 @@ public:
 TB_TEST(SwampPlants, "render.swamp_plants",
         "The swamp: plant models (levels, budgets, translucency, colliders, wind), grass tufts, the lily's pads at its shelf's water line, the "
         "delta heightmap's zones, the scene's layers");
+
+/// The homestead's hill ridge (tools/blender/homestead, hills_skirt.py): its sheet is cut 450 m from the house, where some
+/// slopes are already high, and a skirt closes it down to under the plain so that no sky shows below it.
+class HomesteadHills : public Test {
+public:
+    void setup(Context&) override
+    {
+        ve::AssetManager& assets = ve::GameObject::assets();
+        const std::filesystem::path sandbox = TB_SANDBOX_ASSETS;
+        const auto& paths = assets.searchPaths();
+        if (std::find(paths.begin(), paths.end(), sandbox) == paths.end()) assets.addSearchPath(sandbox);
+    }
+    void update(Context& ctx, float) override
+    {
+        const ve::LodModel model = ve::loadLodModel(ve::GameObject::assets(), "models/homestead/hills.gltf");
+        // Seen from the house, in half-degree sectors: the lowest point of each, wherever the ridge has any.
+        constexpr int kSectors = 720;
+        std::vector<float> lowest(kSectors, 1e9f);
+        for (const ve::LodVariant& v : model.variants) {
+            if (v.levels.empty()) continue;
+            const ve::MeshData& d = v.levels[0].data;
+            for (size_t t = 0; t + 2 < d.indices.size(); t += 3) {
+                float from = 1e9f, to = -1e9f, y = 1e9f;
+                for (size_t k = 0; k < 3; ++k) {
+                    const glm::vec3& q = d.vertices[d.indices[t + k]].position;
+                    const float at = glm::degrees(std::atan2(q.z, q.x)) * 2.0f + 360.0f;
+                    from = std::min(from, at);
+                    to = std::max(to, at);
+                    y = std::min(y, q.y);
+                }
+                if (to - from > 360.0f) continue; // (across the seam of the angle: the ridge isn't there)
+                for (int s = std::max(int(from), 0); s <= std::min(int(to), kSectors - 1); ++s) lowest[size_t(s)] = std::min(lowest[size_t(s)], y);
+            }
+        }
+        int seen = 0, open = 0;
+        for (const float y : lowest) {
+            seen += y < 1e8f;
+            open += y < 1e8f && y > -5.0f; // (the plain ends a few metres above and below the yard's level, 0 here)
+        }
+        ctx.check("the ridge reaches below the plain in every direction it is seen in", seen > 150 && open == 0,
+                  std::to_string(open) + " of " + std::to_string(seen) + " half-degree sectors hang in the air");
+        ctx.pass();
+    }
+};
+TB_TEST(HomesteadHills, "render.homestead_hills", "the homestead's backdrop hills stand on the plain: no gap below their near edge");
 
 /// The village kit (sandbox/assets, written by tools/blender/village): the Dusty Heron's walls carry their paint
 /// (plaster gone in places and whole in others, dirt, baked occlusion), its walls and joinery use the building

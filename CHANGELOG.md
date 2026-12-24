@@ -297,6 +297,16 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   `tools/blender/homestead/interior.py` adds scanned furniture, draped cloth,
   three lamps and the room's `ReflectionProbe` to `scenes/homestead_hero.json`;
   `scenes/homestead_interior.json` starts inside it.
+- **The Gran Turismo 7 tonemapper** (`ColorGradingSettings::Tonemapper::GranTurismo7`,
+  `gt7_tonemap.glsl`; `SceneLook.tonemapper` 8): the operator Polyphony Digital
+  published at SIGGRAPH 2025, for SDR displays. Colours show as they are up to
+  the highlights, and bright ones keep their hue before they burn out to white.
+  Scenes keep their exposure. Test: `render.gt7_tonemap`.
+- **`DayNightCycle::sunPathYaw`** turns where the sun and moon rise and set.
+  Test: `render.sun_path`. `SceneLook` (sandbox) has `sunDiskSize` and
+  `sunDiskBrightness`, and `scenes/homestead_sunset.json` shows all of it
+  ([docs/16-homestead-in-engine.md](docs/16-homestead-in-engine.md) "The sunset").
+  `SAVANNA_TONEMAPPERS=7,2,8` saves one frame through several tonemappers.
 - **The village kit and the Dusty Heron, a roadside bar**
   (`scenes/dusty_heron.json`): buildings that share eleven textures (about
   53 MB) instead of an atlas each: plaster a material tints to any colour,
@@ -1747,6 +1757,9 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   `TerrainBiome`, `TerrainMaterial`.
 
 ### Fixed
+- **Sky no longer shows below the homestead's hills** (right of the hero view):
+  the ridge's near edge is closed down to the plain
+  (`tools/blender/homestead/hills_skirt.py`). Test: `render.homestead_hills`.
 - **Savanna river-bank trees are placed** (`tools/blender/savanna/game_scene.py`):
   the fever trees, figs, sausage trees and guarri on the banks asked for
   `Riverbank:1, *:-1`, which sums to nothing anywhere, so none grew. They now

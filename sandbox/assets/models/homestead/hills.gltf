@@ -1,138 +1,141 @@
 {
-	"asset":{
-		"generator":"Khronos glTF Blender I/O v5.3.43",
-		"version":"2.0"
+	"asset": {
+		"generator": "Khronos glTF Blender I/O v5.3.43",
+		"version": "2.0"
 	},
-	"scene":0,
-	"scenes":[
+	"scene": 0,
+	"scenes": [
 		{
-			"name":"Scene",
-			"nodes":[
+			"name": "Scene",
+			"nodes": [
 				0
 			]
 		}
 	],
-	"nodes":[
+	"nodes": [
 		{
-			"mesh":0,
-			"name":"hills"
+			"mesh": 0,
+			"name": "hills"
 		}
 	],
-	"materials":[
+	"materials": [
 		{
-			"doubleSided":true,
-			"extras":{
-				"material":"materials/homestead/homestead_hills.material",
-				"hs_game_mode":"Opaque"
+			"doubleSided": true,
+			"extras": {
+				"material": "materials/homestead/homestead_hills.material",
+				"hs_game_mode": "Opaque"
 			},
-			"name":"homestead_hills",
-			"pbrMetallicRoughness":{
-				"baseColorFactor":[
+			"name": "homestead_hills",
+			"pbrMetallicRoughness": {
+				"baseColorFactor": [
 					0.800000011920929,
 					0.800000011920929,
 					0.800000011920929,
 					1
 				],
-				"metallicFactor":0,
-				"roughnessFactor":0.5
+				"metallicFactor": 0,
+				"roughnessFactor": 0.5
 			}
 		}
 	],
-	"meshes":[
+	"meshes": [
 		{
-			"name":"hills",
-			"primitives":[
+			"name": "hills",
+			"primitives": [
 				{
-					"attributes":{
-						"POSITION":0,
-						"NORMAL":1,
-						"TEXCOORD_0":2,
-						"TANGENT":3
+					"attributes": {
+						"POSITION": 0,
+						"NORMAL": 1,
+						"TEXCOORD_0": 2,
+						"TANGENT": 3
 					},
-					"indices":4,
-					"material":0
+					"indices": 4,
+					"material": 0
 				}
-			]
+			],
+			"extras": {
+				"skirt": true
+			}
 		}
 	],
-	"accessors":[
+	"accessors": [
 		{
-			"bufferView":0,
-			"componentType":5126,
-			"count":33633,
-			"max":[
+			"bufferView": 0,
+			"componentType": 5126,
+			"count": 33844,
+			"max": [
 				1106.705078125,
 				192.42344665527344,
 				453.9180908203125
 			],
-			"min":[
+			"min": [
 				147.15740966796875,
-				-5.060179710388184,
+				-8.0,
 				-960.6507568359375
 			],
-			"type":"VEC3"
+			"type": "VEC3"
 		},
 		{
-			"bufferView":1,
-			"componentType":5126,
-			"count":33633,
-			"type":"VEC3"
+			"bufferView": 1,
+			"componentType": 5126,
+			"count": 33844,
+			"type": "VEC3"
 		},
 		{
-			"bufferView":2,
-			"componentType":5126,
-			"count":33633,
-			"type":"VEC2"
+			"bufferView": 2,
+			"componentType": 5126,
+			"count": 33844,
+			"type": "VEC2"
 		},
 		{
-			"bufferView":3,
-			"componentType":5126,
-			"count":33633,
-			"type":"VEC4"
+			"bufferView": 3,
+			"componentType": 5126,
+			"count": 33844,
+			"type": "VEC4"
 		},
 		{
-			"bufferView":4,
-			"componentType":5123,
-			"count":199476,
-			"type":"SCALAR"
+			"bufferView": 4,
+			"componentType": 5123,
+			"count": 200730,
+			"type": "SCALAR"
 		}
 	],
-	"bufferViews":[
+	"bufferViews": [
 		{
-			"buffer":0,
-			"byteLength":403596,
-			"byteOffset":0,
-			"target":34962
+			"buffer": 0,
+			"byteLength": 406128,
+			"byteOffset": 0,
+			"target": 34962
 		},
 		{
-			"buffer":0,
-			"byteLength":403596,
-			"byteOffset":403596,
-			"target":34962
+			"buffer": 0,
+			"byteLength": 406128,
+			"byteOffset": 406128,
+			"target": 34962
 		},
 		{
-			"buffer":0,
-			"byteLength":269064,
-			"byteOffset":807192,
-			"target":34962
+			"buffer": 0,
+			"byteLength": 270752,
+			"byteOffset": 812256,
+			"target": 34962
 		},
 		{
-			"buffer":0,
-			"byteLength":538128,
-			"byteOffset":1076256,
-			"target":34962
+			"buffer": 0,
+			"byteLength": 541504,
+			"byteOffset": 1083008,
+			"target": 34962
 		},
 		{
-			"buffer":0,
-			"byteLength":398952,
-			"byteOffset":1614384,
-			"target":34963
+			"buffer": 0,
+			"byteLength": 401460,
+			"byteOffset": 1624512,
+			"target": 34963
 		}
 	],
-	"buffers":[
+	"buffers": [
 		{
-			"byteLength":2013336,
-			"uri":"hills.bin"
+			"byteLength": 2025972,
+			"uri": "hills.bin"
 		}
 	]
 }

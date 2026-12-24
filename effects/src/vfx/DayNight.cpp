@@ -61,12 +61,13 @@ ve::DirectionalLight* DayNightCycle::moon() const
     return lightOn(m_moon.get(scene()));
 }
 
-glm::vec3 DayNightCycle::sunDirection(float hours)
+glm::vec3 DayNightCycle::sunDirection(float hours, float pathYaw)
 {
     // 6:00 = east horizon (+X), 12:00 = high (tilted south, +Z), 18:00 = west (-X).
     const float theta = (hours - 6.0f) / 24.0f * glm::two_pi<float>();
     const float tilt = glm::radians(25.0f);
-    return glm::normalize(glm::vec3(std::cos(theta), std::sin(theta) * std::cos(tilt), std::sin(theta) * std::sin(tilt)));
+    const glm::vec3 d = glm::normalize(glm::vec3(std::cos(theta), std::sin(theta) * std::cos(tilt), std::sin(theta) * std::sin(tilt)));
+    return pathYaw == 0.0f ? d : glm::angleAxis(glm::radians(pathYaw), glm::vec3(0, 1, 0)) * d;
 }
 
 void DayNightCycle::start()
@@ -102,7 +103,7 @@ void DayNightCycle::update(float dt)
     if (timeKeys && in.keyDown(ve::Key::G)) speed = -24.0f / 60.0f; // rewind
     timeOfDay = std::fmod(timeOfDay + speed * dt + 24.0f, 24.0f);
 
-    m_towardsSun = sunDirection(timeOfDay);
+    m_towardsSun = sunDirection(timeOfDay, sunPathYaw);
     // The moon roughly opposite the sun, offset so it isn't exactly in line.
     const glm::vec3 towardsMoon = glm::normalize(-m_towardsSun + glm::vec3(0.25f, 0.35f, -0.2f));
 
@@ -145,6 +146,7 @@ void DayNightCycle::onGui()
     ImGui::SetNextWindowCollapsed(true, ImGuiCond_FirstUseEver);
     if (ImGui::Begin("Day / night")) {
         ImGui::SliderFloat("Time of day", &timeOfDay, 0.0f, 24.0f, "%.2f h");
+        ImGui::SliderFloat("Sun path yaw", &sunPathYaw, -180.0f, 180.0f, "%.0f deg");
         ImGui::SliderFloat("Day length (min)", &dayLengthMinutes, 1.0f, 120.0f);
         ImGui::SliderFloat("Sun intensity", &sunIntensity, 0.0f, 8.0f);
         ImGui::SliderFloat("Moon intensity", &moonIntensity, 0.0f, 0.5f);

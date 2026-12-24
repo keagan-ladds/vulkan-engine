@@ -119,7 +119,7 @@ void ColorGradingPass::onGui()
     }
     ColorGradingSettings& s = settings;
     int tm = static_cast<int>(s.tonemapper);
-    if (ImGui::Combo("Tonemapper", &tm, "ACES (fitted)\0ACES (Hill)\0AgX\0Filmic (Hable)\0Reinhard\0Khronos Neutral\0None\0View LUT\0"))
+    if (ImGui::Combo("Tonemapper", &tm, "ACES (fitted)\0ACES (Hill)\0AgX\0Filmic (Hable)\0Reinhard\0Khronos Neutral\0None\0View LUT\0Gran Turismo 7\0"))
         s.tonemapper = static_cast<ColorGradingSettings::Tonemapper>(tm);
     if (s.tonemapper == ColorGradingSettings::Tonemapper::ViewLut && !s.viewLut) ImGui::TextDisabled("no view LUT set: AgX");
     if (s.tonemapper == ColorGradingSettings::Tonemapper::Filmic || s.tonemapper == ColorGradingSettings::Tonemapper::Reinhard)

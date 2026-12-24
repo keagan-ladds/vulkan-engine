@@ -48,7 +48,7 @@ Everything is a script in `tools/blender/homestead/`; they need `bpy` 5.x,
 | Script | What it writes |
 |---|---|
 | `game_export.py --part walls\|structure\|roof\|openings\|props\|plants` | One model of the house per part: `models/homestead/<part>.gltf` with `_LOD0/1/2` and a `_COL` collision mesh, its texture atlases in `models/homestead/tex/` and a material file per atlas in `materials/homestead/` |
-| `game_export.py --part hills` | The hill ridge 800 m out as one backdrop model |
+| `game_export.py --part hills` | The hill ridge 800 m out as one backdrop model. Its near edge, 450 m out, is cut where some slopes are already high: `hills_skirt.py` drops a skirt from there to under the plain (it also runs alone on an exported file) |
 | `game_trees.py` | The look-dev's thorn trees, `models/homestead/thorn_*.gltf`: the two of the yard and three small ones for the plain, each with three levels and a collider round the trunk; bark and nest photos and the leaf atlas in `textures/homestead/` |
 | `game_cover.py` | The look-dev's ground cover: its scanned grass tufts, weeds, twigs, rocks and pebbles as models with three levels (`models/homestead/<set>.gltf`, a scan per variant), a tuft each for the plain's grass layers (`veld_tuft_*.gltf`), their textures, and `models/homestead/cover.json`: where the look-dev scattered them near the house. `--only tufts` (or another set) writes that set alone, in a minute |
 | `game_ground.py` | The yard's ground as terrain maps in `textures/homestead/`: `yard_dust` (a CC0 Poly Haven scan) and `yard_soil` (composed from two scans, see [The ground](#the-ground)), both with an occlusion map that is dark only in the ground's own pits (see [Small shadows](#small-shadows)) |
@@ -598,11 +598,44 @@ room's inner faces, which is what the mirror and the brass show
 exactly flat on the glass (`interior.py`, `flatten`): JPEG's one-step blocks
 would cut the reflection into squares.
 
-It writes two scenes. `homestead_hero.json` is the house in its veld.
+It writes three scenes. `homestead_hero.json` is the house in its veld.
 `homestead_interior.json` is the same house for looking at the room: it starts
 indoors at 17.6 h, is exposed 0.8 stops brighter, and leaves out the grass layers
 and the plants, which no view from the room needs and which take most of a
-frame. `--interior --out FILE` writes that one to try something.
+frame. `--variant interior --out FILE` writes that one to try something.
+`homestead_sunset.json` is the house against a low sun, see
+[The sunset](#the-sunset).
+
+## The sunset
+
+![](screenshots/homestead_engine/sunset_tonemappers.jpg)
+
+`homestead_sunset.json` is the hero view against a setting sun, for judging
+tonemappers: a sun ten times its real size on the horizon, a glow that runs
+from white through yellow to blue, warm clouds, and a house in its own shade.
+What it sets (`SUNSET_SET` in `game_scene.py`):
+
+| Field | Value | |
+|---|---|---|
+| `DayNightCycle.timeOfDay`, `sunPathYaw` | 17.82, 143 | The sun 2.4 degrees up, its path turned to go down left of the house instead of in the west |
+| `SceneLook.sunDiskSize`, `sunDiskBrightness` | 10, 4 | A big disc, dimmer than the real one (40): at full strength its bloom covers the glow |
+| `SceneLook.tonemapper` | 8 | Gran Turismo 7, in place of the look-dev's view LUT |
+| `SceneLook.exposureEV` | 0.8 | As the hero scene |
+
+One run writes the same frame through several tonemappers, time stopped
+between them (7 = the hero scene's view LUT, 2 = AgX, 0 = ACES, 8 = Gran
+Turismo 7; the view LUT needs a scene that names one, else 7 shows AgX):
+
+```bash
+SAVANNA_SCENE=scenes/homestead_sunset.json SAVANNA_POSE=-10.80,8.40,-17.04,-147.6,4 SAVANNA_FOV=36 SAVANNA_HUD=0 \
+VE_HEADLESS=1 VE_CAPTURE=sunset.png VE_CAPTURE_FRAME=24 VE_BENCH=2,32 SAVANNA_TONEMAPPERS=2,0,8 ./savanna   # sunset_tm2.png, ...
+```
+
+What the frame shows, all four at the same exposure: ACES turns the orange
+glow lemon yellow. AgX greys it to cream and lifts the shade. The look-dev's
+table turns it pink. Gran Turismo 7 keeps it orange up to the sun, with the
+clouds the same warm colour; its price is that the brightest part burns out
+sooner, so the thin clouds across the disc, which the others show, are gone.
 
 ## Glass and shaded sides
 

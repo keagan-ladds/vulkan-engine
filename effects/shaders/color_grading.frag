@@ -9,6 +9,7 @@
 // toning -> lift / gamma / gain -> optional LUT -> linear.
 #define VE_CUSTOM_PUSH_CONSTANTS
 #include "ve.glsl"
+#include "gt7_tonemap.glsl"
 
 layout(push_constant) uniform Push {
     vec4 whiteBalance; // rgb = LMS scale, w = exposure (linear multiplier)
@@ -20,7 +21,7 @@ layout(push_constant) uniform Push {
     vec4 gain;         // rgb, w = LUT contribution
     uint sceneColor;
     // Bits 0..7: 0 ACES fitted, 1 ACES (Hill), 2 AgX, 3 Filmic (Hable), 4 Reinhard, 5 Khronos neutral, 6 none,
-    // 7 view LUT. Bits 8..19: slices of `lut`. Bits 20..31: slices of `viewLut`.
+    // 7 view LUT, 8 Gran Turismo 7. Bits 8..19: slices of `lut`. Bits 20..31: slices of `viewLut`.
     uint tonemapper;
     uint lut;          // strip LUT (size^2 x size), VE_INVALID = none
     uint viewLut;      // the display transform as a strip LUT (tonemapper 7)
@@ -134,6 +135,7 @@ vec3 tonemap(vec3 c)
     case 4u: return reinhardExtended(c, pc.gamma.w);
     case 5u: return clamp(khronosNeutral(c), 0.0, 1.0);
     case 7u: return viewLut(c);
+    case 8u: return gt7Tonemap(c);
     default: return clamp(c, 0.0, 1.0);
     }
 }

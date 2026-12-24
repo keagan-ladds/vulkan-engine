@@ -1536,6 +1536,19 @@ Tweak everything live in F1 > Render passes > Color grading. Night brightness
 in Savanna: `DayNightCycle::nightExposure`, `moonIntensity`, and the
 atmosphere's `nightAmbient` (all in F1 > Day / night).
 
+**Which tonemapper.** `GranTurismo7` for a photographic look with strong
+light in view (sunsets, fire, neon, brake lights): materials keep their
+colour, bright light keeps its hue. `AgX` is softer and pales bright colours
+early; `AcesFitted` has the most contrast and bends hues the most. A
+`ViewLut` matches another program. In a sandbox scene: `SceneLook.tonemapper`
+(8 = Gran Turismo 7, with `viewLut` empty). Compare them on one frame with
+`SAVANNA_TONEMAPPERS` (docs/16-homestead-in-engine.md, "The sunset").
+
+**Where the sun sets.** `DayNightCycle::sunPathYaw` turns the path of the sun
+and the moon round the scene, so a view gets its light from the side it wants
+at any hour. The disc in the sky is `AtmospherePass::sunDiskSize` and
+`sunDiskBrightness` (`SceneLook` has both); they change nothing else.
+
 **The same colours as Blender.** An asset made in Blender is judged under
 Blender's display transform (AgX with a look), and the engine's AgX is a
 short fit of it: mid grey comes out ten levels brighter and dark saturated

@@ -13,10 +13,10 @@
 // exposure (the CompositePass exposure, so day/night adaptation and lightning
 // still apply) -> white balance -> colour filter -> contrast -> saturation /
 // vibrance -> tonemap (ACES fitted / ACES Hill / AgX / Filmic (Hable) /
-// Reinhard / Khronos Neutral / none / a view LUT) -> split toning -> lift /
-// gamma / gain -> optional strip LUT. The built-in CompositePass then only adds
-// vignette + dither. Disable this pass and the composite's own tonemapping
-// comes back.
+// Reinhard / Khronos Neutral / none / a view LUT / Gran Turismo 7) -> split
+// toning -> lift / gamma / gain -> optional strip LUT. The built-in
+// CompositePass then only adds vignette + dither. Disable this pass and the
+// composite's own tonemapping comes back.
 //
 // LUTs: a "strip" of N slices of N x N (e.g. 1024 x 32), loaded as UNORM (not
 // sRGB). Generate a neutral one with tools/generate_assets.py (lut_neutral_32.png),
@@ -31,6 +31,11 @@
 //   grade.settings.viewLut = assets.loadTexture("textures/view_agx_mhc.png");
 //   grade.settings.tonemapper = vfx::ColorGradingSettings::Tonemapper::ViewLut;
 //   grade.settings.contrast = 1.0f; // the look is in the table
+//
+// Gran Turismo 7 (Tonemapper::GranTurismo7): straight up to 44 % of the
+// display's white, so materials show the colour they have, then a soft
+// shoulder that holds the hue of bright colours (sunsets, neon, brake lights)
+// before they burn out to white. Paper and licence: gt7_tonemap.glsl.
 // =============================================================================
 
 #include <ve/render/passes/FullscreenPass.hpp>
@@ -48,7 +53,9 @@ namespace vfx {
 /// A colour grade: exposure, white balance, contrast, tonemapping, split toning, lift / gamma / gain, LUT.
 struct ColorGradingSettings {
     /// HDR -> display curve. `ViewLut` reads the display colour from `viewLut` instead of computing a curve.
-    enum class Tonemapper : int { AcesFitted, AcesHill, AgX, Filmic, Reinhard, KhronosNeutral, None, ViewLut };
+    /// `GranTurismo7` keeps mid tones as they are and the hue of bright colours, with 1.0 as the display's white;
+    /// it needs no exposure of its own (mid grey stays put).
+    enum class Tonemapper : int { AcesFitted, AcesHill, AgX, Filmic, Reinhard, KhronosNeutral, None, ViewLut, GranTurismo7 };
 
     float exposureEV = 0.0f;   ///< on top of CompositePass::exposure
     float temperature = 0.0f;  ///< -100 (cool) .. 100 (warm)
