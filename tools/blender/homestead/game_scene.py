@@ -42,9 +42,12 @@ SUNSET_SET = {"timeOfDay": 17.82, "sunPathYaw": 143.0, "sunDiskSize": 10.0, "sun
 # The look-dev's own display transform (game_view.py writes it) in place of the scene's, for game_compare.py:
 # ``--lookdev-view``. Everything else about the light is the same.
 LOOKDEV_VIEW = {"viewLut": "textures/homestead/view_lookdev.png", "exposureEV": 0.8, "saturation": 1.0, "temperature": 0.0}
-VARIANTS = {"hero": (SCENE, {}), "interior": (INTERIOR_SCENE, INTERIOR_SET), "sunset": (SUNSET_SCENE, SUNSET_SET)}
+# The hero scene with the house from the village's shared textures (tools/blender/village/homestead.py).
+VILLAGE_SCENE = "homestead_village.json"
+VARIANTS = {"hero": (SCENE, {}), "interior": (INTERIOR_SCENE, INTERIOR_SET), "sunset": (SUNSET_SCENE, SUNSET_SET), "village": (VILLAGE_SCENE, {})}
 # game_export.py's models: (name, whether the player collides with it)
 MODELS = (("walls", True), ("timber", True), ("roof", True), ("openings", True), ("props", True), ("plants", False), ("hills", False))
+VILLAGE_MODELS = ("walls", "timber", "roof", "openings")     # those the village kit has a version of
 
 GROUND = 8.0                    # the showcase yard's level: the layout's Z_GROUND
 SITE_X, SITE_Z = 0.0, 0.0       # where the layout's origin stands in the world
@@ -388,8 +391,9 @@ def world(showcase, report, cover, tries=None, ground=None):
     return objects + paths() + ([cover_bounds()] if cover else [])
 
 
-def homestead(assets):
-    parts = [game_object(m.capitalize(), components=[comp("ModelInstance", path="models/homestead/%s.gltf" % m, staticColliders=solid)])
+def homestead(assets, village=False):
+    folder = {m: "village/homestead_" if village and m in VILLAGE_MODELS else "homestead/" for m, _ in MODELS}
+    parts = [game_object(m.capitalize(), components=[comp("ModelInstance", path="models/%s%s.gltf" % (folder[m], m), staticColliders=solid)])
              for m, solid in MODELS if os.path.exists(os.path.join(assets, "models", "homestead", m + ".gltf"))]
     # The room: the inside of the walls, floor to wall plate (layout axes -> the model's).
     room = (2.0 * L.HOUSE_HALF_X - 0.3, 2.5, 2.0 * L.HOUSE_HALF_Y - 0.3)
@@ -411,7 +415,7 @@ def write_scene(path, assets, showcase, report, cover, changes, ground, variant)
     """Write the scene of that ``variant`` (of VARIANTS); returns how many models the house has."""
     _next_id[0] = 0
     objects = world(showcase, report, cover, dict(VARIANTS[variant][1], **changes), ground)
-    house, count = homestead(assets)
+    house, count = homestead(assets, variant == "village")
     feet, yaw, _pitch, _fov = view(L.CAMERAS["S1"])
     if variant == "interior":
         # Through the windows there is the yard and the plain; the grass layers and the plants are most of a frame's

@@ -132,8 +132,10 @@ public:
 
     /// Fraction of sunlight (per RGB channel) that survives the trip through the
     /// atmosphere for a sun in direction `towardsSun`. ~white at noon, orange/red
-    /// at sunset, 0 below the horizon.
-    static glm::vec3 sunTransmittance(const glm::vec3& towardsSun, float haze = 1.5f);
+    /// at sunset, fading to 0 as the sun goes under the horizon.
+    /// @param haze how thick the air's dust is (AtmospherePass::haze).
+    /// @param altitude metres above the ground (> 0) of the place that is lit: the sun sets later on a high cloud.
+    static glm::vec3 sunTransmittance(const glm::vec3& towardsSun, float haze = 1.5f, float altitude = 2.0f);
     /// Sky radiance in direction `dir` (CPU version of the LUT shader; coarse).
     static glm::vec3 skyRadiance(const glm::vec3& dir, const glm::vec3& towardsSun, float haze, float mieG,
                                  float multiScatter);

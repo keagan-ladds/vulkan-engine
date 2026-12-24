@@ -1798,6 +1798,17 @@ class SunPath : public Test {
         for (float h = 0.0f; h < 24.0f; h += 0.5f)
             off = std::max(off, std::abs(vfx::DayNightCycle::sunDirection(h).y - vfx::DayNightCycle::sunDirection(h, 122.0f).y));
         ctx.check("its height at every hour stays", off < 1e-4f, "off by " + fmt(off, 5));
+        // Sunset: the light goes without a jump, first from the ground, then from the clouds 2 km up.
+        const auto light = [](float degrees, float altitude) {
+            const float a = glm::radians(degrees);
+            return vfx::AtmospherePass::sunTransmittance({std::cos(a), std::sin(a), 0.0f}, 1.5f, altitude).r;
+        };
+        float jump = 0.0f;
+        for (const float altitude : {2.0f, 2000.0f})
+            for (float e = 5.0f; e > -5.0f; e -= 0.02f) jump = std::max(jump, std::abs(light(e, altitude) - light(e - 0.02f, altitude)) / light(5.0f, altitude));
+        ctx.check("the sunlight fades out at sunset without a jump", jump < 0.02f, "largest change over 0.02 degrees: " + fmt(100.0f * jump, 2) + " % of its light at 5 degrees");
+        ctx.check("the ground is dark once the sun is a degree down, the clouds not yet", light(-1.0f, 2.0f) == 0.0f && light(-1.0f, 2000.0f) > 0.01f && light(-3.0f, 2000.0f) == 0.0f,
+                  "clouds " + fmt(light(-1.0f, 2000.0f), 3) + " at 1 degree down");
         m_cycle = &ctx.spawn<vfx::DayNightCycle>();
         m_cycle->timeOfDay = 17.5f;
         m_cycle->sunPathYaw = 122.0f;
@@ -1814,7 +1825,7 @@ class SunPath : public Test {
         ctx.pass();
     }
 };
-TB_TEST(SunPath, "render.sun_path", "DayNightCycle::sunPathYaw turns where the sun rises and sets, not how high it stands");
+TB_TEST(SunPath, "render.sun_path", "DayNightCycle::sunPathYaw turns where the sun rises and sets, not how high it stands; its light fades out at sunset, later on the clouds");
 
 /// Storm cells (AtmospherePass::storms): the cooked storm map and what the sky shows of it.
 class StormClouds : public Test {
@@ -2302,18 +2313,99 @@ public:
 
         // One look for the homestead and the bar: the Gran Turismo 7 tonemapper (8), which a view LUT would override.
         std::string otherLook;
-        for (const char* name : {"dusty_heron", "homestead_hero", "homestead_interior", "homestead_sunset"}) {
+        for (const char* name : {"dusty_heron", "homestead_hero", "homestead_interior", "homestead_sunset", "homestead_village"}) {
             std::string text = read(std::string("scenes/") + name + ".json");
             std::erase_if(text, [](unsigned char c) { return std::isspace(c) != 0; });
             if (text.find("\"viewLut\":\"\"") == std::string::npos || text.find("\"tonemapper\":8") == std::string::npos) otherLook += std::string(" ") + name;
         }
-        ctx.check("the homestead scenes and the bar are shown by the Gran Turismo 7 tonemapper", otherLook.empty(), otherLook.empty() ? "4 scenes" : "not:" + otherLook);
+        ctx.check("the homestead scenes and the bar are shown by the Gran Turismo 7 tonemapper", otherLook.empty(), otherLook.empty() ? "5 scenes" : "not:" + otherLook);
         ctx.pass();
     }
 };
 TB_TEST(VillageBar, "render.village_bar",
         "The village kit: the bar's painted walls and budget, the building shader on walls and joinery, wall colours that share their textures, the "
         "scene's files, and the tonemapper it has in common with the homestead scenes");
+
+/// The homestead from the village's shared textures (sandbox/assets, written by tools/blender/village/homestead.py),
+/// beside the one with atlases of its own: each of the four models has a coarser level and is no heavier close up; every
+/// file it names is there; its opaque materials use the kit's textures only, so all it has of its own is the small sheet
+/// of its curtains and glass; and the wear is painted on: plaster off and whole, iron rusted and whole, shade.
+class VillageHomestead : public Test {
+public:
+    void setup(Context&) override
+    {
+        ve::AssetManager& assets = ve::GameObject::assets();
+        const std::filesystem::path sandbox = TB_SANDBOX_ASSETS;
+        const auto& paths = assets.searchPaths();
+        if (std::find(paths.begin(), paths.end(), sandbox) == paths.end()) assets.addSearchPath(sandbox);
+    }
+    void update(Context& ctx, float) override
+    {
+        ve::AssetManager& assets = ve::GameObject::assets();
+        auto read = [&](const std::string& path) {
+            std::ifstream file(assets.resolve(path));
+            return std::string((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+        };
+        // Every quoted name in a text that starts with `prefix`.
+        auto names = [](const std::string& text, const std::string& prefix) {
+            std::set<std::string> found;
+            for (size_t at = text.find('"' + prefix); at != std::string::npos; at = text.find('"' + prefix, at + 1))
+                found.insert(text.substr(at + 1, text.find('"', at + 1) - at - 1));
+            return found;
+        };
+        std::string missing, own, noLevels, heavier;
+        std::set<std::string> kit;
+        size_t triangles = 0, before = 0;
+        for (const char* part : {"walls", "timber", "roof", "openings"}) {
+            const std::string path = std::string("models/village/homestead_") + part + ".gltf";
+            const ve::LodModel model = ve::loadLodModel(assets, path);
+            const ve::LodModel baked = ve::loadLodModel(assets, std::string("models/homestead/") + part + ".gltf");
+            if (model.levelCount() < 2) noLevels += std::string(" ") + part;
+            size_t near = 0, bakedNear = 0, worn = 0, whole = 0, shaded = 0, open = 0;
+            for (const ve::LodVariant& v : baked.variants)
+                if (!v.levels.empty()) bakedNear += v.levels[0].data.indices.size() / 3;
+            for (const ve::LodVariant& v : model.variants) {
+                if (v.levels.empty()) continue;
+                near += v.levels[0].data.indices.size() / 3;
+                for (const ve::Vertex& vert : v.levels[0].data.vertices) {
+                    worn += vert.color.g > 0.8f;
+                    whole += vert.color.g < 0.1f;
+                    shaded += vert.color.a < 0.5f;
+                    open += vert.color.a > 0.9f;
+                }
+            }
+            triangles += near;
+            before += bakedNear;
+            if (near > bakedNear) heavier += std::string(" ") + part;
+            const std::string name = part;
+            if (name == "walls" || name == "roof")
+                ctx.check(name + " are worn in places and whole in others, with the shade painted on", worn > 5000 && whole > 5000 && shaded > 1000 && open > 1000,
+                          "worn " + std::to_string(worn) + ", whole " + std::to_string(whole) + ", shaded " + std::to_string(shaded) + ", open " + std::to_string(open));
+            for (const std::string& m : names(read(path), "materials/")) {
+                const std::string text = read(m);
+                if (text.empty()) missing += " " + m;
+                const bool glassOrCloth = m.find("alpha") != std::string::npos;
+                for (const std::string& t : names(text, "textures/")) {
+                    kit.insert(t);
+                    if (!std::filesystem::exists(assets.resolve(t))) missing += " " + t;
+                }
+                if (!glassOrCloth && !names(text, "models/").empty()) own += " " + m;
+            }
+        }
+        ctx.check("every file it names exists", missing.empty(), missing.empty() ? std::to_string(kit.size()) + " textures" : "missing:" + missing);
+        ctx.check("walls, timber, roof and frames use the kit's textures alone", own.empty() && kit.size() <= 17,
+                  own.empty() ? std::to_string(kit.size()) + " shared textures" : "own textures:" + own);
+        ctx.check("every part has a coarser level and none is heavier than the baked house's", noLevels.empty() && heavier.empty(),
+                  noLevels.empty() && heavier.empty() ? std::to_string(triangles) + " triangles, " + std::to_string(before) + " before" : "one level:" + noLevels + ", heavier:" + heavier);
+        const auto models = names(read("scenes/homestead_village.json"), "models/");
+        ctx.check("its scene shows it", models.contains("models/village/homestead_walls.gltf") && !models.contains("models/homestead/walls.gltf"),
+                  std::to_string(models.size()) + " models");
+        ctx.pass();
+    }
+};
+TB_TEST(VillageHomestead, "render.village_homestead",
+        "The homestead from the village's shared textures: levels of detail, no heavier than the baked one, only the kit's textures but for cloth and "
+        "glass, wear and rust and shade painted on its vertices, its scene");
 
 /// The Namib desert's ground (sandbox/assets, written by tools/blender/desert/game_scene.py and ground.py): the
 /// dune heightmap decodes to the terrain's 1 m grid and holds the landscape it was made for. In the north-east a

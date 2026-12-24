@@ -603,6 +603,8 @@ It writes three scenes. `homestead_hero.json` is the house in its veld.
 indoors at 17.6 h, is exposed 0.8 stops brighter, and leaves out the grass layers
 and the plants, which no view from the room needs and which take most of a
 frame. `--variant interior --out FILE` writes that one to try something.
+`homestead_village.json` is the hero scene with the house from the village's
+shared textures ([25-village-kit.md](25-village-kit.md), "The homestead").
 `homestead_sunset.json` is the house against a low sun, see
 [The sunset](#the-sunset).
 

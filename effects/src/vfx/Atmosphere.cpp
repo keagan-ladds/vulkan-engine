@@ -109,13 +109,18 @@ struct SkyPush {
 
 } // namespace
 
-glm::vec3 AtmospherePass::sunTransmittance(const glm::vec3& towardsSun, float haze)
+glm::vec3 AtmospherePass::sunTransmittance(const glm::vec3& towardsSun, float haze, float altitude)
 {
-    const glm::vec3 p(0.0f, kEarth + 2.0f, 0.0f);
+    const glm::vec3 p(0.0f, kEarth + altitude, 0.0f);
     glm::vec3 dir = glm::normalize(towardsSun);
-    // A tiny lift keeps the sun from popping to black exactly at the horizon.
-    dir.y = std::max(dir.y, -0.02f) + 0.012f;
-    return transmittanceFrom(p, glm::normalize(dir), haze, 24);
+    // Bent over the horizon by the air (0.7 degrees here), which from higher up lies lower. The disc goes behind it
+    // bit by bit: the light fades over its last degree, and never pops to black.
+    const float horizon = -std::sqrt(2.0f * altitude / kEarth);
+    dir.y += 0.012f;
+    const float above = dir.y - horizon;
+    if (above <= 0.0f) return glm::vec3(0.0f);
+    dir.y = std::max(dir.y, horizon + 2e-4f);
+    return transmittanceFrom(p, glm::normalize(dir), haze, 24) * glm::smoothstep(0.0f, 0.017f, above);
 }
 
 glm::vec3 AtmospherePass::skyRadiance(const glm::vec3& dir, const glm::vec3& towardsSun, float haze, float mieG,
@@ -335,7 +340,8 @@ void AtmospherePass::execute(ve::RenderContext& ctx)
     // 2. Clouds at reduced resolution.
     ctx.beginRendering({{m_clouds, true, glm::vec4(0, 0, 0, 1)}});
     if (clouds) {
-        glm::vec3 cloudLight = m_sunRadiance;
+        // (Up there the sun sets later: the clouds glow on for a while over a dark land.)
+        glm::vec3 cloudLight = sunTransmittance(m_sunDir, haze, 0.5f * (cloudBottom + cloudTop)) * sunTint * sunIlluminance * (1.0f - 0.85f * overcast);
         if (m_moon && m_moon->isActive()) {
             cloudLight += m_moon->color * m_moon->intensity * 0.6f * std::max(0.0f, -m_moon->transform().forward().y);
         }
@@ -367,7 +373,10 @@ void AtmospherePass::execute(ve::RenderContext& ctx)
     ctx.beginRendering({{r.sceneColor()}}, depth);
     SkyPush p{};
     const float radius = glm::radians(0.27f * sunDiskSize);
-    p.sunDisk = glm::vec4(m_sunRadiance * sunDiskBrightness, std::cos(radius));
+    // What shows of the disc stays as bright as on the horizon until its upper edge is down too.
+    const glm::vec3 seen = sunTransmittance({m_sunDir.x, std::max(m_sunDir.y, 0.0f), m_sunDir.z}, haze) *
+                           glm::smoothstep(-0.012f, -0.002f, m_sunDir.y + std::sin(radius));
+    p.sunDisk = glm::vec4(seen * sunTint * sunIlluminance * (1.0f - 0.85f * overcast) * sunDiskBrightness, std::cos(radius));
     if (m_moon && m_moon->isActive()) {
         const glm::vec3 md = -glm::normalize(m_moon->transform().forward());
         p.moonDir = glm::vec4(md, md.y > -0.05f ? 3.0f * night : 0.0f);

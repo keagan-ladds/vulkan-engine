@@ -308,6 +308,15 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   ([docs/16-homestead-in-engine.md](docs/16-homestead-in-engine.md) "The sunset").
   `SAVANNA_TONEMAPPERS=7,2,8` saves one frame through several tonemappers and
   `SAVANNA_TIME_TO` records a time lapse.
+- **Sunset without a jump**: the sun's light fades out as it goes under the
+  horizon (`AtmospherePass::sunTransmittance`), where it used to go out in one
+  frame, and clouds stay lit a little longer than the ground.
+- **A homestead from shared textures** (`scenes/homestead_village.json`,
+  `tools/blender/village/homestead.py`): the baked house's shapes and wear on the
+  village kit's textures: 4 MB of textures of its own in place of 447 MB
+  ([docs/25-village-kit.md](docs/25-village-kit.md), "The homestead"). The kit
+  gains iron with rust under it, four wall colours and four timber tones.
+  Its brick is now one of large handmade bricks, its plaster less stained.
 - **The homestead scenes and the Dusty Heron use the Gran Turismo 7
   tonemapper**, with a grade fitted to how they looked through the look-dev's
   view LUT ([docs/16-homestead-in-engine.md](docs/16-homestead-in-engine.md)

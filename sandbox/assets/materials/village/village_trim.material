@@ -5,6 +5,12 @@
   "normal": "textures/village/trim_normal.jpg",
   "metallicRoughness": "textures/village/trim_orm.jpg",
   "occlusion": "textures/village/trim_orm.jpg",
+  "baseColor": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+  ],
   "roughness": 1.0,
   "metallic": 1.0,
   "normalStrength": 1.0,
