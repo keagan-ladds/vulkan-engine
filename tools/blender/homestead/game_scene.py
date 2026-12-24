@@ -14,6 +14,7 @@ It prints, for every layout camera, the ``SAVANNA_POSE`` and ``SAVANNA_FOV`` tha
 the sandbox. Needs no Blender.
 """
 import argparse
+import copy
 import json
 import math
 import os
@@ -30,14 +31,17 @@ SOURCE_ASSETS = os.path.normpath(os.path.join(HERE, "..", "..", "..", "sandbox",
 SCENE = "homestead_hero.json"
 # The same house for looking at its room (interior.py): it starts indoors late in the afternoon, exposed for the room.
 INTERIOR_SCENE = "homestead_interior.json"
-INTERIOR_SET = {"timeOfDay": 17.6, "exposureEV": 1.6}
+INTERIOR_SET = {"timeOfDay": 17.6, "exposureEV": 1.5, "saturation": 1.1, "temperature": 2.0}
 INTERIOR_LEFT_OUT = ("Savanna grass", "Short grass", "Tall grass", "Foliage", "Yard cover", "Plants")
 INTERIOR_START = ((-1.75, 0.35, 2.5), (1.5, 0.3, 1.9))      # eye and aim, layout points
 # The same house against a big setting sun, to judge tonemappers by (docs/16: "The sunset"): the sun's path is turned
-# so that it goes down left of the house in the hero camera's view, and the Gran Turismo 7 operator (8) shows it.
+# so that it goes down left of the house in the hero camera's view, and the exposure opens as it gets dark.
 SUNSET_SCENE = "homestead_sunset.json"
 SUNSET_SET = {"timeOfDay": 17.82, "sunPathYaw": 143.0, "sunDiskSize": 10.0, "sunDiskBrightness": 4.0, "exposureEV": 0.8,
-              "viewLut": "", "tonemapper": 8}
+              "nightExposure": 2.4}
+# The look-dev's own display transform (game_view.py writes it) in place of the scene's, for game_compare.py:
+# ``--lookdev-view``. Everything else about the light is the same.
+LOOKDEV_VIEW = {"viewLut": "textures/homestead/view_lookdev.png", "exposureEV": 0.8, "saturation": 1.0, "temperature": 0.0}
 VARIANTS = {"hero": (SCENE, {}), "interior": (INTERIOR_SCENE, INTERIOR_SET), "sunset": (SUNSET_SCENE, SUNSET_SET)}
 # game_export.py's models: (name, whether the player collides with it)
 MODELS = (("walls", True), ("timber", True), ("roof", True), ("openings", True), ("props", True), ("plants", False), ("hills", False))
@@ -49,11 +53,11 @@ SUN_TILT_DEG = 25.0             # vfx::DayNightCycle::sunDirection: the sun's ar
 
 # What the scene's SceneLook is set to (the rest stays as the showcase has it).
 LOOK = {
-    # Colour: the look-dev's own grade and display transform as a table (game_view.py writes it), so the scene's
-    # grade is neutral and a colour shows as it does in the look-dev's render. Exposure: the sun on a white card
-    # facing it reads what the look-dev's does (4.5 scene-linear in red).
-    "viewLut": "textures/homestead/view_lookdev.png", "exposureEV": 0.8, "contrast": 1.0, "saturation": 1.0, "vibrance": 0.0,
-    "temperature": 0.0, "bloom": 0.06,
+    # Colour: the Gran Turismo 7 tonemapper, with the grade that brings the hero frame, the room and the Dusty Heron
+    # nearest to how the look-dev's display transform (LOOKDEV_VIEW) showed them. Light by light the scene matches the
+    # look-dev at 0.8 stops, where the sun on a white card facing it reads what the look-dev's does (4.5 in red).
+    "viewLut": "", "tonemapper": 8, "exposureEV": 0.7, "contrast": 1.0, "saturation": 1.05, "vibrance": 0.0,
+    "temperature": -3.0, "bloom": 0.06,
     # The sun: as bright as the sky's own (DAY), and as yellow as the look-dev's (its HDRI's sun has 0.54 of its
     # red in blue, the sky model's clean air leaves 0.67).
     "sunTint": [1.0, 1.0, 0.8],
@@ -343,7 +347,7 @@ def world(showcase, report, cover, tries=None, ground=None):
     ``report``: game_trees.py's trees.json. ``cover``: game_cover.py's cover.json, or None for a bare yard.
     ``tries``: fields to set besides (``--set``). ``ground``: game_ground.py's ground.json, or None.
     """
-    objects = [o for o in showcase["objects"] if o.get("name") not in LEFT_OUT]
+    objects = [copy.deepcopy(o) for o in showcase["objects"] if o.get("name") not in LEFT_OUT]    # (a scene of several)
     tries = dict(tries or {})
     named = {k: v for k, v in tries.items() if "." in k}          # "Terrain.borderHeight": a field of the object of that name
     for o in objects:
@@ -431,6 +435,8 @@ def main(argv=None) -> int:
     ap.add_argument("--assets", default=SOURCE_ASSETS, help="assets folder with models/homestead; the scene is written into it")
     ap.add_argument("--set", action="append", default=[], metavar="FIELD=VALUE",
                     help="set a field of the scene's look or day cycle, or Terrain.FIELD or Weather.FIELD, to a JSON value, to try it (may repeat)")
+    ap.add_argument("--lookdev-view", action="store_true", help="show it through the look-dev's display transform (with --out), "
+                    "to compare a frame with the look-dev's by game_compare.py")
     ap.add_argument("--variant", choices=list(VARIANTS), help="write only this scene (with --out: the hero scene unless given)")
     ap.add_argument("--out", metavar="FILE", help="write the scene to this file and leave the one in the assets folder alone: with --set, "
                     "to try a value without touching the committed scene. Put it in a scenes/ folder the game reads (build/bin/assets/scenes)")
@@ -447,7 +453,9 @@ def main(argv=None) -> int:
     if os.path.isfile(os.path.join(args.assets, "textures", "homestead", "ground.json")):
         with open(os.path.join(args.assets, "textures", "homestead", "ground.json")) as f:
             ground = json.load(f)
-    changes = {k: json.loads(v) for k, v in (item.split("=", 1) for item in args.set)}
+    if args.lookdev_view and not args.out:
+        ap.error("--lookdev-view: only with --out (the committed scenes are shown by the engine's tonemapper)")
+    changes = dict(LOOKDEV_VIEW if args.lookdev_view else {}, **{k: json.loads(v) for k, v in (item.split("=", 1) for item in args.set)})
     for variant in [args.variant or "hero"] if args.out or args.variant else list(VARIANTS):
         path = args.out or os.path.join(args.assets, "scenes", VARIANTS[variant][0])
         count = write_scene(path, args.assets, showcase, report, cover, changes, ground, variant)

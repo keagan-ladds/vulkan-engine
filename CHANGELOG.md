@@ -306,7 +306,13 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   Test: `render.sun_path`. `SceneLook` (sandbox) has `sunDiskSize` and
   `sunDiskBrightness`, and `scenes/homestead_sunset.json` shows all of it
   ([docs/16-homestead-in-engine.md](docs/16-homestead-in-engine.md) "The sunset").
-  `SAVANNA_TONEMAPPERS=7,2,8` saves one frame through several tonemappers.
+  `SAVANNA_TONEMAPPERS=7,2,8` saves one frame through several tonemappers and
+  `SAVANNA_TIME_TO` records a time lapse.
+- **The homestead scenes and the Dusty Heron use the Gran Turismo 7
+  tonemapper**, with a grade fitted to how they looked through the look-dev's
+  view LUT ([docs/16-homestead-in-engine.md](docs/16-homestead-in-engine.md)
+  "The tonemapper"). `game_scene.py --lookdev-view --out FILE` writes a scene
+  with the old view.
 - **The village kit and the Dusty Heron, a roadside bar**
   (`scenes/dusty_heron.json`): buildings that share eleven textures (about
   53 MB) instead of an atlas each: plaster a material tints to any colour,

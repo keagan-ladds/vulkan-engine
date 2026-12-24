@@ -437,8 +437,8 @@ look-dev's own sun and sky (`LOOK`, `DAY` and `WEATHER` in `game_scene.py`):
 |---|---|---|
 | `DayNightCycle.sunIntensity` | 9 | The sun light as bright as the sky's own sun |
 | `SceneLook.sunTint` | 1, 1, 0.8 | `AtmospherePass::sunTint`: the sun as yellow as the look-dev's |
-| `SceneLook.exposureEV` | 0.8 | A white card facing the sun reads what the look-dev's does: 4.5 in red, scene-linear |
-| `SceneLook.viewLut` | `view_lookdev.png` | The look-dev's grade and display transform; contrast, saturation, vibrance and temperature are neutral beside it |
+| `SceneLook.exposureEV` | 0.7 | At 0.8 a white card facing the sun reads what the look-dev's does: 4.5 in red, scene-linear. The tonemapper wants a tenth less, see [The tonemapper](#the-tonemapper) |
+| `SceneLook.tonemapper` | 8 | Gran Turismo 7, with `saturation` 1.05 and `temperature` -3. Until then `viewLut` was `view_lookdev.png`, the look-dev's own grade and display transform, and every comparison below was made with it |
 | `SceneLook.multipleScattering` | 0 | A deep blue sky above a pale horizon |
 | `SceneLook.fogDensity`, `fogHeightFalloff` | 0.0011, 0.03 | A thin fog that lies low: it hazes the hills and the horizon and leaves the sky above them clear |
 | `Weather.coverageScale` | 0.7 | Fewer clouds than the weather presets have |
@@ -606,6 +606,35 @@ frame. `--variant interior --out FILE` writes that one to try something.
 `homestead_sunset.json` is the house against a low sun, see
 [The sunset](#the-sunset).
 
+## The tonemapper
+
+The scenes were matched to the look-dev through its own display transform (the
+view LUT `view_lookdev.png`). They are now shown by the Gran Turismo 7
+tonemapper, which keeps the colour of bright light: a lamp glows warm, not
+white, and sunlit plaster stays apricot where the table paled it to salmon. The
+light in the scene is the same.
+
+The grade beside it was fitted, not guessed: the same frame of the hero view,
+the Dusty Heron and the room, each through both, and the exposure, contrast,
+saturation, vibrance and temperature that bring one nearest to the other
+(distance in OKLab). One grade serves the hero scene and the bar, a compromise
+between them: the bar alone would take less contrast. The room is lit by a lamp
+and gets a warmer one (`INTERIOR_SET`). What is left of the distance is mostly
+the colour GT7 keeps:
+
+| Mean distance from the table | GT7 as it is | With the grade |
+|---|---|---|
+| Hero view | 0.019 | 0.013 |
+| Dusty Heron | 0.022 | 0.017 |
+| Room | 0.012 | 0.009 |
+
+To compare a frame with the look-dev as light (`game_compare.py`), take it in
+a scene that still has the table:
+
+```bash
+python3 tools/blender/homestead/game_scene.py --lookdev-view --out build/bin/assets/scenes/lookdev_view.json
+```
+
 ## The sunset
 
 ![](screenshots/homestead_engine/sunset_tonemappers.jpg)
@@ -619,11 +648,10 @@ What it sets (`SUNSET_SET` in `game_scene.py`):
 |---|---|---|
 | `DayNightCycle.timeOfDay`, `sunPathYaw` | 17.82, 143 | The sun 2.4 degrees up, its path turned to go down left of the house instead of in the west |
 | `SceneLook.sunDiskSize`, `sunDiskBrightness` | 10, 4 | A big disc, dimmer than the real one (40): at full strength its bloom covers the glow |
-| `SceneLook.tonemapper` | 8 | Gran Turismo 7, in place of the look-dev's view LUT |
-| `SceneLook.exposureEV` | 0.8 | As the hero scene |
+| `SceneLook.exposureEV`, `DayNightCycle.nightExposure` | 0.8, 2.4 | A tenth of a stop over the day's, opening by more than a stop as night falls |
 
 One run writes the same frame through several tonemappers, time stopped
-between them (7 = the hero scene's view LUT, 2 = AgX, 0 = ACES, 8 = Gran
+between them (7 = the scene's view LUT, 2 = AgX, 0 = ACES, 8 = Gran
 Turismo 7; the view LUT needs a scene that names one, else 7 shows AgX):
 
 ```bash
@@ -636,6 +664,15 @@ glow lemon yellow. AgX greys it to cream and lifts the shade. The look-dev's
 table turns it pink. Gran Turismo 7 keeps it orange up to the sun, with the
 clouds the same warm colour; its price is that the brightest part burns out
 sooner, so the thin clouds across the disc, which the others show, are gone.
+
+`SAVANNA_TIME_TO` makes a time lapse of it: the clock goes evenly from
+`SAVANNA_TIME` to there over the captured frames.
+
+```bash
+SAVANNA_SCENE=scenes/homestead_sunset.json SAVANNA_POSE=-10.80,8.40,-17.04,-147.6,4 SAVANNA_FOV=36 SAVANNA_HUD=0 \
+SAVANNA_TIME=17.82 SAVANNA_TIME_TO=18.32 VE_FIXED_DT=0.0416667 \
+VE_HEADLESS=1 VE_CAPTURE=lapse.png VE_CAPTURE_FRAME=24 VE_CAPTURE_COUNT=240 VE_BENCH=2,264 ./savanna   # lapse_0.png ... lapse_239.png
+```
 
 ## Glass and shaded sides
 

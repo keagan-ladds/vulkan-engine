@@ -47,6 +47,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/packing.hpp>
 
+#include <cctype>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -2298,12 +2299,21 @@ public:
         const size_t sceneModels = namesFiles(scene, "models/").size();
         ctx.check("every file the bar and its scene name exists", sceneModels > 15 && missing.empty(),
                   missing.empty() ? std::to_string(files) + " files" : "missing:" + missing);
+
+        // One look for the homestead and the bar: the Gran Turismo 7 tonemapper (8), which a view LUT would override.
+        std::string otherLook;
+        for (const char* name : {"dusty_heron", "homestead_hero", "homestead_interior", "homestead_sunset"}) {
+            std::string text = read(std::string("scenes/") + name + ".json");
+            std::erase_if(text, [](unsigned char c) { return std::isspace(c) != 0; });
+            if (text.find("\"viewLut\":\"\"") == std::string::npos || text.find("\"tonemapper\":8") == std::string::npos) otherLook += std::string(" ") + name;
+        }
+        ctx.check("the homestead scenes and the bar are shown by the Gran Turismo 7 tonemapper", otherLook.empty(), otherLook.empty() ? "4 scenes" : "not:" + otherLook);
         ctx.pass();
     }
 };
 TB_TEST(VillageBar, "render.village_bar",
         "The village kit: the bar's painted walls and budget, the building shader on walls and joinery, wall colours that share their textures, the "
-        "scene's files");
+        "scene's files, and the tonemapper it has in common with the homestead scenes");
 
 /// The Namib desert's ground (sandbox/assets, written by tools/blender/desert/game_scene.py and ground.py): the
 /// dune heightmap decodes to the terrain's 1 m grid and holds the landscape it was made for. In the north-east a

@@ -242,6 +242,29 @@ private:
     int m_from, m_frame = 0;
 };
 
+// SAVANNA_TIME_TO: a time lapse for a headless recording. The clock stands at
+// SAVANNA_TIME until the VE_CAPTURE_FRAME and reaches SAVANNA_TIME_TO evenly at
+// the last of the VE_CAPTURE_COUNT frames, however long loading took.
+class TimeLapse : public ve::GameObject {
+public:
+    TimeLapse(vfx::DayNightCycle& clock, float to)
+        : m_clock(&clock), m_from(clock.timeOfDay), m_to(to), m_first(ve::env::integer("VE_CAPTURE_FRAME", 150)),
+          m_count(std::max(ve::env::integer("VE_CAPTURE_COUNT", 1), 2))
+    {
+        clock.dayLengthMinutes = 1e6f; // (it stands still between two of these updates)
+    }
+    void update(float) override
+    {
+        const float u = std::clamp(float(m_frame++ - m_first) / float(m_count - 1), 0.0f, 1.0f);
+        if (auto* clock = m_clock.get(scene())) clock->timeOfDay = m_from + (m_to - m_from) * u;
+    }
+
+private:
+    ve::ObjectRef<vfx::DayNightCycle> m_clock;
+    float m_from, m_to;
+    int m_first, m_count, m_frame = 0;
+};
+
 class Mover : public ve::GameObject {
 public:
     void update(float dt) override
@@ -730,6 +753,8 @@ void setUpLevel(ve::Engine& engine, const std::vector<ve::GameObject*>& level)
     // Test hooks (handy for screenshots / automated checks):
     //   SAVANNA_TIME=21.5  SAVANNA_WEATHER=0..4 (4 = thunderstorm)  SAVANNA_DEBUG=1  SAVANNA_CONTROLS=1  SAVANNA_POSE=x,y,z,yawDeg,pitchDeg  SAVANNA_POSE_PATH="t,x,y,z,yaw,pitch;..." (a camera move through keyed poses)
     if (dayNight) dayNight->timeOfDay = ve::env::number("SAVANNA_TIME", dayNight->timeOfDay);
+    // SAVANNA_TIME_TO=18.5: a time lapse over the captured frames (TimeLapse above).
+    if (dayNight && ve::env::get("SAVANNA_TIME_TO")) scene.spawn<TimeLapse>(*dayNight, ve::env::number("SAVANNA_TIME_TO", dayNight->timeOfDay));
     if (weather && ve::env::get("SAVANNA_WEATHER")) {
         weather->setWeather(static_cast<vfx::Weather::Type>(ve::env::integer("SAVANNA_WEATHER", 0) % int(vfx::Weather::Type::Count)), 0.01f);
     }

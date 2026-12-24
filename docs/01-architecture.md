@@ -2011,7 +2011,7 @@ Test hooks (environment variables): `SAVANNA_TIME=21.5`, `SAVANNA_WEATHER=0..4`,
 `SAVANNA_DRAW=colliders,terrain,characters,navmesh,agents,villagers,shapes` (debug-draw channels), `SAVANNA_POSE=x,y,z,yawDeg,pitchDeg` (fly
 camera), `SAVANNA_AUTOTEST=1` / `SAVANNA_EDITORTEST=1` (scripted smoke tests
 that exit), `SAVANNA_SCENE=file.json` (another scene), `SAVANNA_STREAMTEST=1` (world streaming checks, then exit), `SAVANNA_TOUR=<folder>` (screenshots of six
-views spread over the terrain, each once streaming settled, then exit; for big worlds), `SAVANNA_TONEMAPPERS=7,2,8` (after the `VE_CAPTURE` frame, the same picture through each of these tonemappers), `SAVANNA_BOUNCETEST=1` (a wall
+views spread over the terrain, each once streaming settled, then exit; for big worlds), `SAVANNA_TONEMAPPERS=7,2,8` (after the `VE_CAPTURE` frame, the same picture through each of these tonemappers), `SAVANNA_TIME_TO=18.3` (a time lapse from `SAVANNA_TIME` over the `VE_CAPTURE_COUNT` frames), `SAVANNA_BOUNCETEST=1` (a wall
 with a cube by each face: ambient ground bounce, see `sandbox/src/Stress.hpp`), and
 `VE_VALIDATION=0/1`. Any engine game: `VE_HEADLESS=1` (no window shown,
 offscreen rendering) and `VE_CAPTURE=out.png` + `VE_CAPTURE_FRAME=N` (save

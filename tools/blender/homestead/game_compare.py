@@ -11,7 +11,8 @@ curve is flat in the highlights and steep in the shadows)::
 prints, for each region of the hero frame (camera S1), the look-dev's and the frame's mean scene-linear colour,
 their ratio per channel and the difference in stops of luminance. ``--map`` also writes a picture of that
 difference over the whole frame (red: the sandbox frame is brighter, blue: darker, full colour at 1.5 stops).
-A frame taken through another tone curve than the table cannot be compared this way.
+A frame taken through another tone curve than the table cannot be compared this way, and the committed scenes use the
+engine's own (Gran Turismo 7): take FRAME in a scene written by ``game_scene.py --lookdev-view --out FILE``.
 
 Needs ``numpy`` and ``Pillow``; no Blender.
 """

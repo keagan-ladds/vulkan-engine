@@ -724,7 +724,8 @@
     "dayLengthMinutes": 600.0,
     "timeKeys": true,
     "sunIntensity": 9.0,
-    "sunPathYaw": 143.0
+    "sunPathYaw": 143.0,
+    "nightExposure": 2.4
    }
   },
   {
@@ -761,9 +762,9 @@
     "tonemapper": 8,
     "exposureEV": 0.8,
     "contrast": 1.0,
-    "saturation": 1.0,
+    "saturation": 1.05,
     "vibrance": 0.0,
-    "temperature": 0.0,
+    "temperature": -3.0,
     "clouds": true,
     "cloudScale": 5200.0,
     "cloudDetail": 0.62,
