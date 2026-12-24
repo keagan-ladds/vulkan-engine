@@ -498,16 +498,21 @@ VelocityPass::~VelocityPass()
     renderer().destroyPipeline(m_pipeline);
     renderer().destroyPipeline(m_skinnedPipeline);
     renderer().destroyPipeline(m_windPipeline);
+    renderer().destroyPipeline(m_creaturePipeline);
 }
 
 namespace {
 /// Sways in the wind: standard.vert's wind (StandardMaterial::setWind) is on.
-bool swaysInWind(const Material& m)
+bool swaysInWind(const Material& m, bool = false)
 {
     if (m.shader().desc().vertex != "standard.vert") return false; // (params[10] is the wind only there)
     const glm::vec4 w = m.vector(StandardMaterial::kWindParam);
     return w.x > 0.0f || w.y > 0.0f || m.vector(StandardMaterial::kWindBranchParam).x > 0.0f;
 }
+/// An animal posed by creature.vert (ve::Flock).
+bool isCreature(const Material& m, bool = false) { return m.shader().desc().vertex == "creature.vert"; }
+/// GPU instances velocity_wind.vert places: they sway, or their group moves.
+bool swaysOrMoves(const Material& m, bool moving) { return swaysInWind(m) || (moving && m.shader().desc().vertex == "standard.vert"); }
 } // namespace
 
 void VelocityPass::setup(RenderGraph& g)
@@ -551,6 +556,17 @@ void VelocityPass::setup(RenderGraph& g)
         .colorAttachment(VK_FORMAT_R16G16_SFLOAT);
     m_windPipeline = wb.build(r.device().handle());
     vkDestroyShaderModule(r.device().handle(), windVert, nullptr);
+
+    // Animals of a flock: posed as they are and were.
+    VkShaderModule creatureVert = r.loadShader("velocity_creature.vert");
+    PipelineBuilder cb;
+    cb.shaders(creatureVert, windFrag)
+        .vertexInput({&binding, 1}, attributes)
+        .layout(r.pipelineLayout())
+        .cull(CullMode::None)
+        .colorAttachment(VK_FORMAT_R16G16_SFLOAT);
+    m_creaturePipeline = cb.build(r.device().handle());
+    vkDestroyShaderModule(r.device().handle(), creatureVert, nullptr);
     vkDestroyShaderModule(r.device().handle(), windFrag, nullptr);
 }
 
@@ -616,8 +632,9 @@ void VelocityPass::execute(RenderContext& ctx)
             ctx.push(push);
             vkCmdDrawIndexed(ctx.cmd, item.submesh->indexCount, 1, item.submesh->firstIndex, 0, 0);
         }
-        renderer().instances().drawWith(ctx, 0, m_windPipeline, swaysInWind);
+        renderer().instances().drawWith(ctx, 0, m_windPipeline, swaysOrMoves);
     }
+    renderer().instances().drawWith(ctx, 0, m_creaturePipeline, isCreature);
     ctx.endRendering();
 }
 

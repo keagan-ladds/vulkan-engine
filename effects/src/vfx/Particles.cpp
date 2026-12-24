@@ -60,6 +60,16 @@ void ParticleEmitter::burst(uint32_t count)
 
 void ParticleEmitter::update(float dt)
 {
+    if (!m_warm) {
+        m_warm = true;
+        constexpr float kStep = 0.1f;
+        for (float t = 0.0f; t < std::min(settings.prewarm, 120.0f); t += kStep) step(kStep);
+    }
+    step(dt);
+}
+
+void ParticleEmitter::step(float dt)
+{
     if (emitting && settings.rate > 0.0f) {
         m_accumulator += dt * settings.rate;
         while (m_accumulator >= 1.0f) {
@@ -173,7 +183,7 @@ void ParticlePass::prepare(ve::FrameData& frame)
             out[count++] = {glm::vec4(p.position, size), color, glm::vec4(p.velocity + it.emitter->drift(), p.rotation)};
         }
         if (count == first) continue;
-        const auto& tex = s.texture ? s.texture : softSprite;
+        const auto& tex = s.texture ? s.texture : s.sprite == ParticleSettings::Sprite::Smoke ? smokeSprite : softSprite;
         m_draws.push_back({first, count - first, s.blend == ve::BlendMode::Additive, tex->index(),
                            s.stretchWithVelocity ? 1u : 0u, s.stretch, s.softness});
     }

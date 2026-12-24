@@ -219,6 +219,20 @@ vec4 veInstanceCustom()
     return veIsInstanced() ? veInstances[veInstanceIndex()].custom : vec4(0.0);
 }
 
+// Last frame's transform and custom data, in the velocity pass only: a moving
+// group (InstanceGroupDesc::moving) keeps them draw.viewIndex instances further
+// on (0: the group doesn't move, so they are this frame's).
+mat4 vePreviousModelMatrix()
+{
+    if (!veIsInstanced()) return draw.model;
+    VeInstance inst = veInstances[veInstanceIndex() + draw.viewIndex];
+    return transpose(mat4(inst.rows[0], inst.rows[1], inst.rows[2], vec4(0.0, 0.0, 0.0, 1.0)));
+}
+vec4 vePreviousInstanceCustom()
+{
+    return veIsInstanced() ? veInstances[veInstanceIndex() + draw.viewIndex].custom : vec4(0.0);
+}
+
 // LOD crossfade value for this instance copy: 0 = fully visible,
 // > 0 = incoming LOD (keeps a `fade` fraction of pixels), < 0 = outgoing LOD.
 // Pass it to the fragment shader in a `flat` varying and call veLodDither().

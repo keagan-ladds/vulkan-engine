@@ -2,9 +2,12 @@
 
 // The game's menus, on the engine's UI elements (ve/ui/Gui.hpp) in the
 // game's style (GameUi.hpp):
-//   - Title: the game starts on a sunset over the savanna (the real world, a
-//     slowly drifting camera, the clock held at dusk) with the menu over it,
-//     much like Valheim: Continue, New game, Load game, Settings, Controls, Quit.
+//   - Title: the game starts on a scene of its own (World.hpp's kTitleScene: a
+//     man at his camp on a hill, the homestead and the river below him at
+//     sunset) with the menu over it and a camera that barely moves: Continue,
+//     New game, Load game, Settings, Controls, Quit. Starting a game loads the
+//     world; "Main menu" in a game comes back here. In any other scene the
+//     title looks at the savanna's camp at dusk.
 //   - Pause (Escape / pad Start while playing): Resume, Save, Load, Settings,
 //     Controls, Main menu, Quit. The world stops.
 //   - Panels over either: Load (save slots), Settings (volumes, mouse,
@@ -16,6 +19,7 @@
 #include <ve/ui/Gui.hpp>
 
 #include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
 
 #include <string>
 
@@ -42,6 +46,8 @@ public:
     void pause();
     void resume();
     void toTitle();
+    // The menu is over the title's own scene (not over the world).
+    bool overTitleScene() const { return m_view; }
     void showPanel(const std::string& name); // "load", "save", "settings", "controls", "multiplayer"; "" = close
     const std::string& panel() const { return m_panel; }
     ve::ui::Canvas& title() { return *m_title; }
@@ -73,6 +79,9 @@ private:
     ve::ui::Canvas* m_panels = nullptr;
     std::string m_panel;
     ve::ObjectRef<> m_camera; // the title's camera
+    bool m_view = false; // the scene is the title's: m_viewAt, m_viewTurn are where its picture is taken from
+    glm::vec3 m_viewAt{0.0f};
+    glm::quat m_viewTurn{1.0f, 0.0f, 0.0f, 0.0f};
     // (looked up every frame: SceneLookup.hpp)
     ve::ObjectRef<Hud> m_hud;
     ve::ObjectRef<Builder> m_builder;

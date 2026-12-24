@@ -129,8 +129,8 @@ public:
 // field of the effect passes, which are otherwise set in code, and whether
 // the game's own furniture (the camp's lantern, loose stones and sticks, the
 // HUD) appears. For scenes that are something to look at rather than to play
-// (scenes/showcase.json). The passes keep the values until another scene sets
-// them: restart to get the defaults back.
+// (scenes/showcase.json). A level without one gets the passes back as they were
+// before (main.cpp, `remember`).
 class SceneLook : public ve::GameObject {
 public:
     SceneLook() : GameObject("SceneLook") {}
@@ -144,6 +144,7 @@ public:
     bool clouds = true;         ///< vfx::AtmospherePass::clouds (off: a clear sky, graded by the haze alone)
     float cloudScale = 0.0f;    ///< vfx::AtmospherePass::baseScale: metres per cloud noise tile (smaller = more, smaller clouds); 0 = the pass's own
     float cloudDetail = -1.0f;  ///< vfx::AtmospherePass::detailStrength: how ragged the cloud edges are (0..1); < 0 = the pass's own
+    glm::vec2 cloudOffset{0.0f}; ///< vfx::AtmospherePass::cloudOffset: which clouds the sky starts with (m)
     float haze = 1.5f;          ///< vfx::AtmospherePass::haze (dust in the air: whiter horizon, bigger sun glow). A vfx::Weather in the scene sets the pass's haze from its own presets every frame: this then has no effect
     float multipleScattering = 1.0f; ///< vfx::AtmospherePass::multipleScattering: light the air scatters more than once (1 = the pass's own: a bright, milky sky; 0 = none: a deeper blue above a pale horizon, and less fill light from the sky)
     float sunDiskSize = 1.0f;   ///< vfx::AtmospherePass::sunDiskSize: the sun's disc in the sky, times its real size (0.27 degrees of radius). Only how it looks: light and shadows stay as they are
@@ -170,6 +171,9 @@ public:
     glm::vec3 sunTint{1.0f};    ///< vfx::AtmospherePass::sunTint: multiplies the sun's colour on everything it lights, not the sky's (1, 1, 1 = as the clean air of the sky model leaves it)
 
     void apply(ve::Renderer& renderer) const; ///< Sets the passes (those that exist).
+    /// The passes' values as they are now, as a function that puts them back: call it before a level's look is
+    /// applied, and the result when a level without one follows (the title's scene, then the world).
+    static std::function<void(ve::Renderer&)> remember(ve::Renderer& renderer);
 };
 
 

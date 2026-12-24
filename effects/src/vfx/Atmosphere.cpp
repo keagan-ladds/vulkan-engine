@@ -353,7 +353,7 @@ void AtmospherePass::execute(ve::RenderContext& ctx)
         p.storm = {storms, std::max(stormTop, cloudBottom + 1000.0f), stormScale, static_cast<float>(stormSteps)};
         p.stormTex = m_storms->index();
         p.stormOffset = stormOffset;
-        p.wind = m_windOffset;
+        p.wind = m_windOffset + cloudOffset;
         p.noiseTex = m_noise->index();
         p.depthTex = g.sampled(r.sceneDepth());
         p.skyLut = lutIndex;

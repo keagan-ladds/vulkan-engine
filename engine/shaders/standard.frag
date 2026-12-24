@@ -96,6 +96,13 @@ void main()
         metallic *= mr.b;
     }
 
+    // Iridescence (params[15]: x strength, y film thickness in nm): interference
+    // colours the metal's reflection by the angle it is seen at.
+    if (m.params[15].x > 0.0) {
+        float seen = abs(dot(N, normalize(frame.cameraPosition.xyz - inWorldPos)));
+        base.rgb *= mix(vec3(1.0), veThinFilm(seen, m.params[15].y), m.params[15].x * metallic);
+    }
+
     VeSurface s;
     s.position = inWorldPos;
     s.normal = N;

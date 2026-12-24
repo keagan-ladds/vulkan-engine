@@ -5,6 +5,7 @@
 #include <ve/scene/Reflection.hpp>
 #include <ve/scene/Scene.hpp>
 #include <ve/scene/Transform.hpp>
+#include <ve/world/Flock.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -290,6 +291,7 @@ void Perception::clear()
 void Perception::emitSound(const ve::Scene& scene, const Stimulus& s)
 {
     scene.forEachWithin<Perception>(s.position, s.range + 2.0f, [&](Perception& p, float) { p.hear(s); });
+    if (s.gunshot) ve::Flock::startleAll(scene, s.position, s.range); // (birds up, shoals scatter)
 }
 
 void Perception::drawDebug() const

@@ -2799,6 +2799,73 @@ class GrassBiomeTint : public Test {
 TB_TEST(GrassBiomeTint, "render.grass_biome_tint",
         "GrassLayer::tintBiomes: the grass mask's colour mix follows a biome's weight, to tintColor where the biome is");
 
+/// GrassLayer::backlight: looking over a field into a sun 6 degrees high, the blades glow more the higher it is,
+/// and with the sun behind the camera it changes nothing.
+class GrassBacklight : public Test {
+    static constexpr float kLights[3] = {0.0f, 1.0f, 8.0f};
+    ve::GrassLayer* m_grass = nullptr;
+    ve::GameObject* m_sun = nullptr;
+    glm::quat m_sunWas{1.0f, 0.0f, 0.0f, 0.0f};
+    TextureProbe* m_probe = nullptr;
+    int m_shot = 0, m_wait = 0;
+    bool m_armed = false;
+    float m_red[6]{}; ///< into the sun at each of kLights, then away from it
+
+    void setup(Context& ctx) override
+    {
+        auto& terrain = ctx.spawn<ve::Terrain>();
+        terrain.setName("Terrain");
+        terrain.size = 128.0f;
+        terrain.cellSize = 2.0f;
+        terrain.borderHeight = 0.0f;
+        m_grass = &ctx.spawn<ve::GrassLayer>();
+        m_grass->spacing = 0.3f;
+        m_grass->bladesPerClump = 8;
+        m_grass->radius = 40.0f;
+        m_grass->colorA = m_grass->colorB = {0.8f, 0.6f, 0.3f};
+        m_grass->castShadows = false;
+        m_sun = ctx.root().scene().find("Sun");
+        if (m_sun) m_sunWas = m_sun->transform().rotation();
+        m_probe = &colorProbe();
+    }
+    void update(Context& ctx, float) override
+    {
+        const auto* terrain = ve::Terrain::find(ctx.root().scene());
+        if (!m_sun || !terrain) return ctx.fail("no sun or no terrain");
+        if (!m_grass->pass()) return;
+        const float eye = terrain->height(0.0f, 0.0f) + 2.0f;
+        const bool into = m_shot < 3;
+        m_grass->backlight = kLights[m_shot % 3];
+        // (The sun stands 6 degrees over -z; the camera looks down on the field, towards it or away from it.)
+        m_sun->transform().setRotation(glm::angleAxis(glm::pi<float>(), glm::vec3(0, 1, 0)) * glm::angleAxis(glm::radians(-6.0f), glm::vec3(1, 0, 0)));
+        ctx.lookAt({0.0f, eye, 0.0f}, {0.0f, eye - 0.5f, into ? -4.0f : 4.0f});
+        if (!m_armed) {
+            if (++m_wait < (m_shot == 0 ? 40 : 8)) return; // (the field's heights and masks arrive over the first frames)
+            m_probe->arm();
+            m_armed = true;
+            if (m_shot == 2) ctx.screenshot("backlight_8");
+            return;
+        }
+        if (!m_probe->ready()) return;
+        double sum = 0.0;
+        int n = 0;
+        for (uint32_t y = m_probe->height() * 6 / 10; y < m_probe->height(); y += 2)
+            for (uint32_t x = m_probe->width() / 4; x < m_probe->width() * 3 / 4; x += 2, ++n) sum += rgba16f(*m_probe, x, y).r;
+        m_red[m_shot] = float(sum / std::max(n, 1));
+        m_armed = false;
+        m_wait = 0;
+        if (++m_shot < 6) return;
+        m_sun->transform().setRotation(m_sunWas);
+        const float faint = m_red[1] - m_red[0], strong = m_red[2] - m_red[0];
+        const std::string seen = fmt(m_red[0], 3) + ", " + fmt(m_red[1], 3) + ", " + fmt(m_red[2], 3);
+        ctx.check("looking into the sun the blades glow, eight times as much at 8 as at 1", faint > 0.0f && strong > faint * 6.0f && strong < faint * 10.0f, seen);
+        ctx.check("at 8 the field is clearly brighter than without", m_red[2] > m_red[0] * 1.3f, seen);
+        ctx.check("with the sun behind the camera nothing changes", std::abs(m_red[5] - m_red[3]) < 0.02f * m_red[3], fmt(m_red[3], 3) + " and " + fmt(m_red[5], 3));
+        ctx.pass();
+    }
+};
+TB_TEST(GrassBacklight, "render.grass_backlight", "GrassLayer::backlight: blades glow against a low sun, and only against it");
+
 /// Coverage-preserving mips: an alpha-tested image (random 2x2-texel specks,
 /// 30 % opaque, like twigs and needles) keeps 30 % of its texels above the
 /// 0.5 cutoff in every mip (CPU check), and drawn far away, a card with it

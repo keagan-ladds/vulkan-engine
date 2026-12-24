@@ -10,6 +10,7 @@
 #include "Power.hpp"
 #include "Props.hpp"
 #include "Vehicles.hpp"
+#include "World.hpp"
 #include "SavannaLayout.hpp"
 #include "Villager.hpp"
 
@@ -53,6 +54,7 @@
 #include <ve/assets/ModelData.hpp>
 #include <ve/assets/TextureCook.hpp>
 #include <ve/render/Impostor.hpp>
+#include <ve/world/Flock.hpp>
 #include <ve/world/Foliage.hpp>
 #include <ve/world/LodModel.hpp>
 #include <ve/world/SplineInstancer.hpp>
@@ -67,6 +69,7 @@
 #include <ve/world/Vegetation.hpp>
 #include <vfx/Atmosphere.hpp>
 #include <vfx/DayNight.hpp>
+#include <vfx/Particles.hpp>
 #include <vfx/Weather.hpp>
 #include <vfx/RiverWater.hpp>
 #include <vfx/WaterSim.hpp>
@@ -324,6 +327,7 @@ const std::vector<AutoTestSuite>& AutoTest::suites()
         {"ai", 92, {{92, 99}, {-1, -1}, {-1, -1}, {-1, -1}}, false,
          "factions, NPC perception and memory; NPCs patrol, investigate, fight, search; squads; NPCs in vehicles; sites; off-screen squads"},
         {"ui", 47, {{47, 62}, {-1, -1}, {-1, -1}, {-1, -1}}, false, "menus, settings, the new game"},
+        {"menu", 100, {{100, 101}, {-1, -1}, {-1, -1}, {-1, -1}}, false, "the title over its own scene, and from there into the world (not in the full run)"},
     };
     return all;
 }
@@ -351,6 +355,7 @@ bool AutoTest::configure()
         s_suite = &suite;
         s_active = true;
         if (suite.start > 0) startAt(suite.start);
+        if (arg == "menu") setDefaultEnv("SAVANNA_MENU", "1"); // (this one starts on the title)
         if (!suite.gpu) {
             setDefaultEnv("VE_NULL_GPU", "1");
             setDefaultEnv("VE_FIXED_DT", "0.033333"); // 30 frames per simulated second, however fast they run
@@ -2940,7 +2945,16 @@ void AutoTest::update(float dt)
                (scene().findFirst<ve::Foliage>()->system()->promoted(m_tree) || m_t > 10.0f)) {
         ve::FoliageSystem* foliage = scene().findFirst<ve::Foliage>()->system();
         auto* tree = dynamic_cast<ChoppableTree*>(foliage->promoted(m_tree));
-        log(std::string("acacia promoted to a ChoppableTree: ") + (tree ? "yes" : "NO"));
+        std::string why; // (it has failed once in a while: say what the streaming was doing)
+        if (!tree) {
+            const auto placed = foliage->instance(m_tree);
+            const glm::vec3 at = localPlayer(scene())->transform().position();
+            const auto& stats = foliage->stats();
+            why = " (after " + std::to_string(m_t) + " s; " + (foliage->promoted(m_tree) ? "promoted to something else" : "not promoted") + ", " +
+                  (placed ? std::to_string(glm::distance(glm::vec2(at.x, at.z), glm::vec2(placed->position.x, placed->position.z))) + " m away" : "no longer placed") +
+                  ", cells " + std::to_string(stats.cells) + ", pending " + std::to_string(stats.pending) + ", instances " + std::to_string(stats.instances) + ")";
+        }
+        log(std::string("acacia promoted to a ChoppableTree: ") + (tree ? "yes" : "NO") + why);
         // Through the engine's interaction system, like pressing E.
         auto* who = localPlayer(scene())->getComponent<ve::Interactor>();
         const ve::Interactable* focus = who ? who->focus() : nullptr;
@@ -3961,6 +3975,10 @@ void AutoTest::physicsSteps(const std::function<void(const std::string&)>& log)
     case 99: // roads, turning round, sites changing hands, waypoint actions (AutoTestAi.cpp); then 80
         roadsStep();
         break;
+    case 100:
+    case 101: // the title's own scene (the menu suite alone)
+        menuSteps(log);
+        break;
     case 80:
     case 81:
     case 82: { // hardware ray tracing (GPUs that have it): the scene's structures, effects, off and on again
@@ -4382,6 +4400,50 @@ void AutoTest::uiSteps(const std::function<void(const std::string&)>& log)
     }
     default: break;
     }
+}
+
+// The title over its own scene (scenes/menu_valley.json), then a new game from it.
+void AutoTest::menuSteps(const std::function<void(const std::string&)>& log)
+{
+    auto yes = [](bool b) { return std::string(b ? "yes" : "NO"); };
+    auto* menu = scene().findFirst<MainMenu>();
+    if (m_step == 100) {
+        if (m_t < 4.0f) return;
+        log("menu: the title is up over its own scene: " + yes(menu && menu->screen() == MainMenu::Screen::Title && menu->overTitleScene()));
+        const ve::GameObject* view = scene().find(kTitleView);
+        const ve::Camera* cam = scene().mainCamera();
+        const float off = view && cam ? glm::length(cam->transform().position() - view->transform().position()) : 1e9f;
+        const float turned = view && cam ? glm::degrees(std::acos(std::min(1.0f, glm::dot(cam->transform().forward(), view->transform().forward())))) : 180.0f;
+        log("menu: the camera looks from the picture's place: " + yes(off < 0.3f && turned < 1.0f) + " (" + std::to_string(off) + " m, " + std::to_string(turned) + " degrees off)");
+        const ve::GameObject* man = scene().find("Man");
+        const ve::Animator* idle = nullptr;
+        scene().forEach<ve::Animator>([&](ve::Animator& a) {
+            for (const ve::Transform* t = &a.transform(); t; t = t->parent())
+                if (man && t == &man->transform()) idle = &a;
+        });
+        const glm::vec3 feet = man ? man->transform().position() : glm::vec3(0.0f);
+        const float above = feet.y - terrain().height(feet.x, feet.z);
+        log("menu: the man stands on the ground: " + yes(man && std::abs(above) < 0.12f) + " (" + std::to_string(above) + " m above it), and breathes: " +
+            yes(idle && !idle->current().empty() && idle->time() > 0.0f));
+        int smoke = 0, birds = 0;
+        scene().forEach<vfx::ParticleEmitter>([&](vfx::ParticleEmitter& e) { smoke += int(e.particles().size()); });
+        for (const auto& o : scene().objects())
+            if (const auto* f = dynamic_cast<const ve::Flock*>(o.get())) birds += int(f->animals().size());
+        log("menu: smoke already stands over the homestead: " + yes(smoke > 60) + " (" + std::to_string(smoke) + " puffs), birds are about: " + yes(birds > 0));
+        if (!menu) return;
+        s_resume = 101;
+        m_step = 102; // (this object goes with the scene)
+        menu->newGame();
+        return;
+    }
+    if (m_t < 1.0f) return;
+    log("menu: a new game has loaded the world: " +
+        yes(menu && menu->screen() == MainMenu::Screen::Playing && !menu->overTitleScene() && !scene().find(kTitleView) && !scene().findAllWithTag("collectible").empty()));
+    const auto* sky = renderer().graph().findPass<vfx::AtmospherePass>();
+    log("menu: the title's look is gone from the world: " + yes(sky && sky->sunDiskSize == 1.0f && sky->cloudOffset == glm::vec2(0.0f)));
+    s_reachedEnd = true;
+    engine().quit();
+    m_step = 102;
 }
 
 void AutoTest::faceGround(const glm::vec3& target, float distance)

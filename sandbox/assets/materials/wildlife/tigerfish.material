@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "mode": "Cutout",
+  "alphaCutoff": 0.4,
+  "albedo": "textures/wildlife/tigerfish_albedo.png",
+  "normal": "textures/wildlife/tigerfish_normal.jpg",
+  "metallicRoughness": "textures/wildlife/tigerfish_orm.jpg",
+  "occlusion": "textures/wildlife/tigerfish_orm.jpg",
+  "roughness": 1.0,
+  "metallic": 1.0,
+  "normalStrength": 1.0,
+  "iridescence": 0.35,
+  "iridescenceThickness": 235.0,
+  "translucency": 0.6,
+  "translucencyColor": [
+    1.0,
+    0.75,
+    0.45
+  ],
+  "translucencyTexture": "textures/wildlife/tigerfish_thin_mask.jpg"
+}

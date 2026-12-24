@@ -1,7 +1,8 @@
 #version 460
 // Motion vectors of wind sway (ve::VelocityPass): a still mesh or GPU instance
 // whose material sways (StandardMaterial::setWind), placed with this frame's
-// and last frame's wind offset. Default push constants (draw.*), so the same
+// and last frame's wind offset; and of GPU instances that move
+// (InstanceGroupDesc::moving), placed where they are and were. Default push constants (draw.*), so the same
 // shader serves regular draws and instanced batches.
 #include "ve.glsl"
 #include "ve_wind.glsl"
@@ -16,11 +17,11 @@ layout(location = 2) out vec2 outUV;
 
 void main()
 {
-    mat4 model = veModelMatrix();
+    mat4 model = veModelMatrix(), modelBefore = vePreviousModelMatrix();
     VeMaterial m = veMaterial();
     vec3 base = (model * vec4(inPosition, 1.0)).xyz;
     vec3 now = base + veWindOffsetAt(inPosition, model, m, frame.time.x, inWind);
-    vec3 before = base + veWindOffsetAt(inPosition, model, m, frame.time.x - frame.time.y, inWind);
+    vec3 before = (modelBefore * vec4(inPosition, 1.0)).xyz + veWindOffsetAt(inPosition, modelBefore, m, frame.time.x - frame.time.y, inWind);
     outCurrent = frame.viewProj * vec4(now, 1.0);
     outPrevious = frame.prevViewProj * vec4(before, 1.0);
     outUV = inUV;

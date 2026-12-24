@@ -385,6 +385,7 @@ public:
     /// no shadows (beyond shadowDistance): 0 = in full sun from foot to tip,
     /// as before; 2 = the deepest. See GrassDesc::selfShade.
     float selfShade = 0.0f;
+    float backlight = 1.0f;       ///< How strongly the blades glow against the sun (0 = not, 6 to 10 = a sunset). See GrassDesc::backlight.
 
     /// Rebuilds next frame (after changing fields from code).
     void markDirty() { m_dirty = true; }

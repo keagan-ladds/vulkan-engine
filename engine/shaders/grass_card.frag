@@ -41,7 +41,7 @@ void main()
                 float viewDepth = dot(inWorldPos - frame.cameraPosition.xyz, frame.cameraForward.xyz);
                 sunShadow = veDirectionalShadow(0u, inWorldPos, N, viewDepth);
             }
-            color += L.color.rgb * back * s.albedo * inTip * (0.12 * sunShadow * veMicroShadow(s.microShadow, -L.direction.y));
+            color += L.color.rgb * back * s.albedo * inTip * (0.12 * m.params[9].x * sunShadow * veMicroShadow(s.microShadow, -L.direction.y));
         }
     }
     outColor = vec4(color, 1.0);

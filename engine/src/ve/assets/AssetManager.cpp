@@ -550,6 +550,10 @@ std::shared_ptr<Shader> AssetManager::materialShader(StandardMaterial::Mode mode
     d.name = "Material " + (fragment.empty() ? vertex : fragment);
     if (!vertex.empty()) d.vertex = vertex;
     if (!fragment.empty()) d.fragment = fragment;
+    if (vertex == "creature.vert") { // (a flock's animals: their shadows move too; rays would see them at rest)
+        d.shadowVertex = "creature_shadow.vert";
+        d.rayTracing = RayTracedSurface::None;
+    }
     // Reflection probes capture a shader that follows ShaderDesc::probeCapture's
     // contract: of the programs a material file can name, the engine's own do.
     d.probeCapture = d.probeCapture && (vertex.empty() || vertex == "standard.vert") &&

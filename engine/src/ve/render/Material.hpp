@@ -256,7 +256,7 @@ private:
 ///   params[13] = retro-reflection: x gain (0 = off), y lobe width in degrees, z rainbow 0..1,
 ///               w mask tiling (setRetroReflection, setRetroReflectionMask)
 ///   params[14] = x: branch sway (setWindBranch; 0 = off); yzw kept, 0
-///               params 15: kept for the standard material, 0
+///   params[15] = iridescence: x strength 0..1 (0 = off), y film thickness in nm (setIridescence)
 ///   textures  = 0 albedo, 1 normal, 2 metallic-roughness (glTF: G=rough, B=metal),
 ///               3 emissive, 4 occlusion (R), 13 retro-reflection mask (R strength, G hue offset),
 ///               14 height (R: setParallax), 15 translucency map (R)
@@ -424,6 +424,21 @@ public:
     StandardMaterial& setWindBranch(float sway);
     /// The branch sway amount (params[14].x; 0 = off).
     float windBranch() const { return vector(kWindBranchParam).x; }
+
+    static constexpr uint32_t kIridescenceParam = 15; ///< params slot of the iridescence (see setIridescence)
+    /// Interference colours in a metal's reflection that shift with the angle
+    /// it is seen at: fish scales, beetles, starlings, tempered steel. Works on
+    /// the metallic part only; a normal map gives each scale its own colour.
+    /// @param strength 0..1 (0 = off: no cost; 0.2-0.4 is a silvery fish, 1 a beetle)
+    /// @param thickness of the film in nanometres, which sets the colours
+    ///        (150 bluish .. 250 golden .. 400 green and pink)
+    StandardMaterial& setIridescence(float strength, float thickness = 250.0f)
+    {
+        setVector(kIridescenceParam, glm::vec4(glm::clamp(strength, 0.0f, 1.0f), std::max(thickness, 0.0f), 0.0f, 0.0f));
+        return *this;
+    }
+    /// The iridescence strength (params[15].x; 0 = off).
+    float iridescence() const { return vector(kIridescenceParam).x; }
 
     static constexpr uint32_t kTranslucencyParam = 11;   ///< params slot of the translucency (see setTranslucency)
     static constexpr uint32_t kTranslucencyTexture = 15; ///< texture slot of the translucency map

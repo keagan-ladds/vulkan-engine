@@ -153,6 +153,10 @@ struct GrassDesc {
     /// viewer with the sun to one side or ahead; with the sun behind them
     /// they see the clumps' lit sides, and the shade fades to none. 0..2.
     float selfShade = 0.0f;
+    /// How strongly the blades glow with the sun behind them, looking towards it: 1 = a faint sheen, 0 = none. The
+    /// field is lit as if it faced the sky, so a sun near the horizon hardly reaches it: 6 to 10 gives dry grass at
+    /// sunset its bright tips. 0 or more.
+    float backlight = 1.0f;
     float sway = 1.0f;            ///< Wind sway strength (0 = still).
 
     std::string vertexShader = "grass_field.vert"; ///< Vertex program (SPIR-V name).

@@ -956,6 +956,7 @@ void GrassLayer::update(float dt)
     d.farDensity = farDensity;
     d.shadowDistance = shadowDistance;
     d.selfShade = selfShade;
+    d.backlight = backlight;
     d.lodBlend = lodBlend;
 }
 
@@ -1706,6 +1707,7 @@ void registerVegetationTypes(TypeRegistry& r)
         t.field("castShadows", &GrassLayer::castShadows);
         t.field("shadowDistance", &GrassLayer::shadowDistance).range(0.0f, 500.0f);
         t.field("selfShade", &GrassLayer::selfShade).range(0.0f, 2.0f).speed(0.01f).tooltip("beyond its shadows: how deep the clumps stand in each other's shade (0 = full sun to the foot)");
+        t.field("backlight", &GrassLayer::backlight).range(0.0f, 20.0f).speed(0.05f).tooltip("how strongly the blades glow with the sun behind them: 1 = a faint sheen, 6 to 10 = dry grass at sunset");
     });
 }
 

@@ -124,6 +124,8 @@ public:
         f().assetList = true;
         return *this;
     }
+    /// The names of an Enum property()'s values, in value order (enumField() sets them itself).
+    FieldRef& enumNames(std::vector<std::string> names) { f().enumNames = std::move(names); return *this; }
     /// Shown but not editable in the inspector.
     FieldRef& readOnly() { f().readOnly = true; return *this; }
     /// Saved and loaded, not shown in the inspector.

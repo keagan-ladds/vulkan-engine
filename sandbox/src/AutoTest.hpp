@@ -205,6 +205,7 @@ public:
     bool m_buildShot = false;
     void uiSteps(const std::function<void(const std::string&)>& log);
     void physicsSteps(const std::function<void(const std::string&)>& log);
+    void menuSteps(const std::function<void(const std::string&)>& log);
     void pickupSteps(const std::function<void(const std::string&)>& log);
     // Stands the player next to a point on the ground, looking at it.
     void faceGround(const glm::vec3& target, float distance);

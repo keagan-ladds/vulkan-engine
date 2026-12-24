@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "mode": "Opaque",
+  "albedo": "textures/menu/man_albedo.jpg",
+  "normal": "textures/menu/man_normal.jpg",
+  "metallicRoughness": "textures/menu/man_orm.jpg",
+  "occlusion": "textures/menu/man_orm.jpg",
+  "roughness": 1.0,
+  "metallic": 1.0,
+  "normalStrength": 1.0
+}

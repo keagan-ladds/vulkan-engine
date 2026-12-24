@@ -40,6 +40,7 @@
 #include <ve/scene/SaveGame.hpp>
 #include <ve/scene/Scene.hpp>
 #include <ve/world/Terrain.hpp>
+#include <ve/world/Flock.hpp>
 
 #include <algorithm>
 #include <cstdio>
@@ -1810,7 +1811,24 @@ void AutoTest::tacticsStep()
             break;
         }
         if (m_aiMark == 0.0f && m_t > 1.0f) {
+            // Birds circling over the spot, which the shot puts to flight.
+            auto& birds = scene().spawn<ve::Flock>();
+            birds.setName("AI tac birds");
+            birds.transform().setPosition(m_aiRoadTo + glm::vec3(0.0f, 20.0f, 0.0f));
+            birds.habitat = ve::FlockHabitat::Air;
+            birds.count = 5;
+            birds.fleeDistance = 0.0f;
+            birds.update(0.02f);
+            const auto afraid = [&] {
+                float most = 0.0f;
+                for (const ve::Boid& b : birds.simulation().boids()) most = std::max(most, b.fear);
+                return most;
+            };
+            const float before = afraid();
             Perception::emitSound(scene(), {m_aiRoadTo + glm::vec3(0.0f, 1.4f, 0.0f), kGunshotRange, 0, true});
+            check("a shot puts the birds near it to flight", birds.simulation().boids().size() == 5 && before == 0.0f && afraid() > 0.5f,
+                  fmt("fear %.2f", double(before)) + fmt(" -> %.2f", double(afraid())));
+            birds.destroy();
             m_aiMark = 1.0f;
         }
         auto* flee = dynamic_cast<FleeGoal*>(v2->brain().find("Flee"));

@@ -41,7 +41,8 @@ void MaterialAsset::apply(StandardMaterial& mat, AssetManager& assets) const
         .setTranslucency(translucency, translucencyColor)
         .setGlass(glass && mode == StandardMaterial::Mode::Transparent)
         .setParallax(parallaxDepth, parallaxShadow)
-        .setRetroReflection(retroReflection, retroSpread, retroRainbow);
+        .setRetroReflection(retroReflection, retroSpread, retroRainbow)
+        .setIridescence(iridescence, iridescenceThickness);
 
     // (Colour / data / normal is each image's own TextureSettings.)
     auto load = [&](const std::string& path) -> std::shared_ptr<Texture> {
@@ -136,6 +137,10 @@ void registerAssetTypes(TypeRegistry& r)
             .tooltip("parallax occlusion: metres between the height map's white and black (0 = off); bricks 0.01-0.03, a pothole 0.1-0.2");
         t.field("parallaxShadow", &MaterialAsset::parallaxShadow).range(0.0f, 1.0f).speed(0.01f)
             .tooltip("how much the parallax relief shades itself from the sun");
+        t.field("iridescence", &MaterialAsset::iridescence).range(0.0f, 1.0f).speed(0.01f)
+            .tooltip("interference colours in a metal's reflection that shift with the angle (fish scales, beetles; 0 = off)");
+        t.field("iridescenceThickness", &MaterialAsset::iridescenceThickness).range(0.0f, 2000.0f).speed(1.0f)
+            .tooltip("the film's thickness in nm: which colours");
         t.field("retroReflection", &MaterialAsset::retroReflection).range(0.0f, 2000.0f).speed(1.0f)
             .tooltip("retro-reflection (road signs): peak gain, x a white matte surface, when a light is next to the eye (0 = off)");
         t.field("retroSpread", &MaterialAsset::retroSpread).range(0.05f, 45.0f).speed(0.05f)

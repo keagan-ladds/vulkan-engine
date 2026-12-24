@@ -41,6 +41,7 @@ namespace ui = ve::ui;
 namespace {
 constexpr float kTitleTime = 17.6f; // the title's sunset
 constexpr float kNewGameTime = 8.5f;
+constexpr float kViewFov = 36.0f; // degrees, of the title scene's picture (tools/blender/menu/layout.py)
 } // namespace
 
 MainMenu::MainMenu(bool showTitle) : GameObject("Main menu"), m_showTitle(showTitle)
@@ -52,6 +53,12 @@ void MainMenu::start()
 {
     gui::loadFonts();
     loadSettings();
+    if (const ve::GameObject* view = scene().find(kTitleView)) {
+        m_view = true;
+        m_viewAt = view->transform().position();
+        m_viewTurn = view->transform().rotation();
+        m_newGameReload = true; // (the world isn't loaded yet)
+    }
     buildTitle();
     buildPause();
     buildPanels();
@@ -79,16 +86,16 @@ void MainMenu::toTitle()
     m_pause->visible = false;
     showPanel("");
     engine().time().timeScale = 1.0f;
-    // A camera of its own, above the camp looking west into the sunset.
+    // A camera of its own: where the title's scene wants it, or above the camp looking west into the sunset.
     if (!m_camera.get(scene())) {
         auto& cam = scene().spawn("Title camera");
         auto& c = cam.addComponent<ve::Camera>();
         c.priority = 100;
-        c.fovDegrees = 48.0f;
-        c.farPlane = 6000.0f;
+        c.fovDegrees = m_view ? kViewFov : 48.0f;
+        c.farPlane = m_view ? 12000.0f : 6000.0f;
         m_camera = &cam;
     }
-    if (auto* weather = scene().findFirst<vfx::Weather>()) weather->setWeather(vfx::Weather::Type::Clear, 0.5f);
+    if (auto* weather = scene().findFirst<vfx::Weather>(); weather && !m_view) weather->setWeather(vfx::Weather::Type::Clear, 0.5f);
     m_title->focus(nullptr);
     input().setMouseCaptured(false);
     if (ui::Element* cont = m_title->root().find("Continue")) cont->enabled = ve::save::read("quick").has_value();
@@ -171,8 +178,14 @@ void MainMenu::update(float dt)
 
     if (m_screen == Screen::Title) {
         // Hold the light at dusk and drift the camera slowly along the camp's edge.
-        if (auto* dn = findCached(scene(), m_dayNight); dn && m_leaving < 0.0f) dn->timeOfDay = kTitleTime;
-        if (ve::GameObject* cam = m_camera.get(scene())) {
+        if (auto* dn = findCached(scene(), m_dayNight); dn && m_leaving < 0.0f && !m_view) dn->timeOfDay = kTitleTime;
+        if (ve::GameObject* cam = m_camera.get(scene()); cam && m_view) {
+            // Hardly more than a breath: a few centimetres aside and up, turning to keep the valley in place.
+            const float s = std::sin(m_t * 0.11f), c = std::sin(m_t * 0.073f + 1.0f);
+            cam->transform().setPosition(m_viewAt + m_viewTurn * glm::vec3(0.16f * s, 0.05f * c, 0.0f));
+            cam->transform().setRotation(glm::angleAxis(glm::radians(0.35f * s), glm::vec3(0, 1, 0)) * m_viewTurn *
+                                         glm::angleAxis(glm::radians(-0.15f * c), glm::vec3(1, 0, 0)));
+        } else if (cam) {
             const float s = std::sin(m_t * 0.05f), c = std::cos(m_t * 0.037f);
             const glm::vec2 base = layout::kCamp + glm::vec2(34.0f + 4.0f * s, 4.0f + 6.0f * c);
             const ve::Terrain* t = ve::Terrain::find(scene());
@@ -224,24 +237,26 @@ void MainMenu::buildTitle()
     // Darken the left side for the text, and the bottom a little (a vignette).
     auto& shade = root.add<ui::Image>("shade");
     shade.fill();
-    shade.custom = [](ui::Painter& p, const ui::Rect& r) {
-        const float w = r.size().x * 0.62f, h = r.size().y * 0.3f;
+    // (Over the title's scene the menu stands at the edge, in the shade of the lean-to: the man and his valley stay clear.)
+    const bool edge = m_view;
+    shade.custom = [edge](ui::Painter& p, const ui::Rect& r) {
+        const float w = r.size().x * (edge ? 0.3f : 0.62f), h = r.size().y * 0.3f;
         p.gradientH({r.min, {r.min.x + w, r.max.y}}, ui::rgba(0x0a0604e8), ui::rgba(0x0a060400));
         p.gradient({{r.min.x, r.max.y - h}, r.max}, ui::rgba(0x00000000), ui::rgba(0x000000a0));
     };
 
     auto& title = gui::label(root, "SAVANNA", gui::font::title, 124.0f, gui::color::gold);
-    title.at({132.0f, 150.0f}).size({1000.0f, 150.0f});
+    title.at(edge ? glm::vec2(800.0f, 70.0f) : glm::vec2(132.0f, 150.0f)).size({1000.0f, 150.0f});
     title.shadow = ui::rgba(0x000000d0);
-    auto& sub = gui::label(root, "A   V U L K A N - E N G I N E   S A N D B O X", gui::font::heading, 24.0f, gui::color::dim);
-    sub.at({140.0f, 300.0f}).size({1000.0f, 36.0f});
+    auto& sub = gui::label(root, "A   V U L K A N - E N G I N E   S A N D B O X", gui::font::heading, 24.0f, m_view ? gui::color::text : gui::color::dim);
+    sub.at(edge ? glm::vec2(808.0f, 208.0f) : glm::vec2(140.0f, 300.0f)).size({1000.0f, 36.0f});
     sub.shadow = ui::rgba(0x000000c0);
     auto& rule = root.add<ui::Panel>("rule");
-    rule.at({140.0f, 350.0f}).size({430.0f, 1.5f});
+    rule.at(edge ? glm::vec2(808.0f, 254.0f) : glm::vec2(140.0f, 350.0f)).size({430.0f, 1.5f});
     rule.color = ui::withAlpha(gui::color::goldDark, 0.9f);
 
     auto& list = root.add<ui::Stack>("menu");
-    list.at({122.0f, 392.0f}).size({460.0f, 460.0f});
+    list.at(edge ? glm::vec2(44.0f, 470.0f) : glm::vec2(122.0f, 392.0f)).size({edge ? 330.0f : 460.0f, 460.0f});
     list.spacing = 4.0f;
     gui::menuButton(list, "Continue", [this] { continueGame(); });
     gui::menuButton(list, "New game", [this] { newGame(); });
@@ -252,7 +267,7 @@ void MainMenu::buildTitle()
     gui::menuButton(list, "Quit", [] { engine().quit(); });
 
     auto& foot = gui::label(root, "Made with vulkan-engine", gui::font::body, 20.0f, ui::withAlpha(gui::color::dim, 0.8f));
-    foot.anchor({0.0f, 1.0f}).pivot({0.0f, 1.0f}).at({140.0f, -36.0f}).size({600.0f, 26.0f});
+    foot.anchor({0.0f, 1.0f}).pivot({0.0f, 1.0f}).at({edge ? 62.0f : 140.0f, -36.0f}).size({600.0f, 26.0f});
     auto& keys = gui::label(root, "Arrows / D-pad  select     Enter / A  confirm     Esc / B  back", gui::font::body, 20.0f,
                             ui::withAlpha(gui::color::dim, 0.8f));
     keys.anchor({1.0f, 1.0f}).pivot({1.0f, 1.0f}).at({-48.0f, -36.0f}).size({760.0f, 26.0f});
@@ -289,7 +304,7 @@ void MainMenu::buildPause()
     centred(gui::menuButton(list, "Multiplayer", [this] { showPanel("multiplayer"); }, 32.0f));
     centred(gui::menuButton(list, "Settings", [this] { showPanel("settings"); }, 32.0f));
     centred(gui::menuButton(list, "Controls", [this] { showPanel("controls"); }, 32.0f));
-    centred(gui::menuButton(list, "Main menu", [this] { toTitle(); }, 32.0f));
+    centred(gui::menuButton(list, "Main menu", [] { loadTitle(engine()); }, 32.0f));
     centred(gui::menuButton(list, "Quit game", [] { engine().quit(); }, 32.0f));
 }
 
@@ -535,6 +550,11 @@ void MainMenu::buildMultiplayer(ui::Element& content)
     auto join = [this] {
         ve::net::Network& n = net();
         n.playerName = m_settings.playerName.empty() ? "Player" : m_settings.playerName;
+        if (m_view) { // the world first, then into the game
+            s_played = true;
+            reloadAndJoin(engine(), m_settings.address, uint16_t(m_settings.port));
+            return;
+        }
         m_joining = n.join(m_settings.address, uint16_t(m_settings.port));
     };
     gui::boxButton(buttons, "Host game", host, 22.0f).size({200.0f, 56.0f});

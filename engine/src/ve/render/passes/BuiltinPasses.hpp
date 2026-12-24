@@ -151,7 +151,8 @@ private:
     TextureId m_velocity = kNoTexture;
     VkPipeline m_pipeline = VK_NULL_HANDLE;
     VkPipeline m_skinnedPipeline = VK_NULL_HANDLE; ///< two vertex streams: now and last frame
-    VkPipeline m_windPipeline = VK_NULL_HANDLE;    ///< still meshes / instances that sway (velocity_wind.*)
+    VkPipeline m_windPipeline = VK_NULL_HANDLE;    ///< still meshes / instances that sway, instances that move (velocity_wind.*)
+    VkPipeline m_creaturePipeline = VK_NULL_HANDLE; ///< animals of a flock (velocity_creature.vert)
     bool m_active = false;
 };
 

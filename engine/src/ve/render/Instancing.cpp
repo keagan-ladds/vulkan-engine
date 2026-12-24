@@ -97,6 +97,7 @@ InstanceGroup::Handle InstanceGroup::add(const glm::mat4& transform, const glm::
     }
     const auto slot = static_cast<uint32_t>(m_data.size());
     m_data.push_back(pack(transform, custom));
+    if (m_desc.moving) m_previous.push_back(m_data.back()); // (it wasn't anywhere else before)
     m_slotToHandle.push_back(h);
     m_handleToSlot[h] = slot;
     markDirty(slot);
@@ -108,6 +109,13 @@ void InstanceGroup::set(Handle h, const glm::mat4& transform)
     const uint32_t slot = m_handleToSlot.at(h);
     m_data[slot] = pack(transform, m_data[slot].custom);
     markDirty(slot);
+}
+
+void InstanceGroup::jump(Handle h, const glm::mat4& transform)
+{
+    set(h, transform);
+    const uint32_t slot = m_handleToSlot[h];
+    if (m_desc.moving) m_previous[slot] = m_data[slot];
 }
 
 void InstanceGroup::setCustom(Handle h, const glm::vec4& custom)
@@ -125,12 +133,14 @@ void InstanceGroup::remove(Handle h)
     // Keep the instances packed: move the last one into the hole.
     if (slot != last) {
         m_data[slot] = m_data[last];
+        if (m_desc.moving) m_previous[slot] = m_previous[last];
         const Handle moved = m_slotToHandle[last];
         m_slotToHandle[slot] = moved;
         m_handleToSlot[moved] = slot;
         markDirty(slot);
     }
     m_data.pop_back();
+    if (m_desc.moving) m_previous.pop_back();
     m_slotToHandle.pop_back();
     m_handleToSlot[h] = kInvalid;
     m_freeHandles.push_back(h);
@@ -139,6 +149,7 @@ void InstanceGroup::remove(Handle h)
 void InstanceGroup::clear()
 {
     m_data.clear();
+    m_previous.clear();
     m_slotToHandle.clear();
     m_handleToSlot.clear();
     m_freeHandles.clear();
@@ -265,7 +276,7 @@ std::shared_ptr<InstanceGroup> InstanceSystem::createGroup(InstanceGroupDesc des
     }
     if (m_groups.size() >= kMaxGroups) throw std::runtime_error("Too many instance groups");
     // (A group of capacity 0 takes no room: it never holds anything.)
-    const uint32_t first = capacity > 0 ? allocateRange(capacity) : 0;
+    const uint32_t first = capacity > 0 ? allocateRange(desc.moving ? capacity * 2 : capacity) : 0;
     std::shared_ptr<InstanceGroup> group(new InstanceGroup(*this, std::move(desc), capacity, first));
     m_groups.push_back(group.get());
     m_layoutDirty = true;
@@ -284,7 +295,7 @@ void InstanceSystem::release(InstanceGroup* group)
     if (!m_renderer) return;
     // The GPU may still be culling/drawing this range for in-flight frames.
     if (group->m_capacity == 0) return; // (took no room)
-    const Range range{group->m_firstInstance, group->m_capacity};
+    const Range range{group->m_firstInstance, group->roomTaken()};
     m_renderer->device().deferDestroy([this, range] { freeRange(range); });
 }
 
@@ -443,6 +454,14 @@ void InstanceSystem::prepare(uint32_t slotIndex, FrameData& frame)
     VkDeviceSize bytes = 0;
     for (InstanceGroup* g : m_groups) {
         g->m_dirtyEnd = std::min(g->m_dirtyEnd, g->count());
+        if (g->m_desc.moving) {
+            // All of it, now and before; once more the frame after the last change, when before = now.
+            const bool changed = g->m_dirtyBegin < g->m_dirtyEnd;
+            g->m_dirtyBegin = 0;
+            g->m_dirtyEnd = changed || g->m_settling ? g->count() : 0;
+            g->m_settling = changed;
+            bytes += VkDeviceSize(g->m_dirtyEnd) * sizeof(GpuInstance);
+        }
         if (g->m_dirtyBegin < g->m_dirtyEnd) bytes += VkDeviceSize(g->m_dirtyEnd - g->m_dirtyBegin) * sizeof(GpuInstance);
     }
     if (bytes > s.staging.size) {
@@ -462,6 +481,12 @@ void InstanceSystem::prepare(uint32_t slotIndex, FrameData& frame)
         std::memcpy(static_cast<uint8_t*>(s.staging.mapped) + offset, &g->m_data[g->m_dirtyBegin], size);
         s.uploads.push_back({offset, VkDeviceSize(g->m_firstInstance + g->m_dirtyBegin) * sizeof(GpuInstance), size});
         offset += size;
+        if (g->m_desc.moving) {
+            std::memcpy(static_cast<uint8_t*>(s.staging.mapped) + offset, g->m_previous.data(), size);
+            s.uploads.push_back({offset, VkDeviceSize(g->m_firstInstance + g->m_capacity) * sizeof(GpuInstance), size});
+            offset += size;
+            g->m_previous = g->m_data;
+        }
         g->m_dirtyBegin = g->m_dirtyEnd = 0;
     }
 
@@ -537,7 +562,7 @@ void InstanceSystem::draw(RenderContext& ctx, uint32_t cullView, PassKind kind, 
         if (!skipTraced || !m_batches[b].rayTraced || !m_batches[b].group->m_inRayTracing) drawBatch(ctx, cullView, kind, shadowViewIndex, b, state);
 }
 
-void InstanceSystem::drawWith(RenderContext& ctx, uint32_t cullView, VkPipeline pipeline, bool (*include)(const Material&))
+void InstanceSystem::drawWith(RenderContext& ctx, uint32_t cullView, VkPipeline pipeline, bool (*include)(const Material&, bool moving))
 {
     if (m_batches.empty() || cullView >= m_activeViews || !pipeline) return;
     bool bound = false;
@@ -545,7 +570,7 @@ void InstanceSystem::drawWith(RenderContext& ctx, uint32_t cullView, VkPipeline 
     const uint32_t batchCount = static_cast<uint32_t>(m_batches.size());
     for (uint32_t b : m_forwardBatches) {
         const Batch& bt = m_batches[b];
-        if (bt.group->drawnCount() == 0 || !include(*bt.material)) continue;
+        if (bt.group->drawnCount() == 0 || !include(*bt.material, bt.group->m_desc.moving)) continue;
         if (bt.group->m_hasBounds && !m_viewFrustums[cullView].intersects(bt.group->m_bounds)) continue;
         if (!bound) {
             vkCmdBindPipeline(ctx.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
@@ -558,6 +583,7 @@ void InstanceSystem::drawWith(RenderContext& ctx, uint32_t cullView, VkPipeline 
         DrawPush push{};
         push.model = glm::mat4(1.0f);
         push.materialIndex = bt.material->gpuIndex();
+        push.viewIndex = bt.group->m_desc.moving ? bt.group->m_capacity : 0u;
         push.flags = kDrawFlagInstanced;
         vkCmdPushConstants(ctx.cmd, m_renderer->pipelineLayout(), VK_SHADER_STAGE_ALL, 0, sizeof(push), &push);
         vkCmdDrawIndexedIndirect(ctx.cmd, m_commands.handle, VkDeviceSize(cullView * batchCount + b) * sizeof(DrawIndexedIndirect), 1,

@@ -100,6 +100,9 @@ public:
     float detailStrength = 0.35f; ///< How deep the clouds' surface is carved between its lumps (0..1; 0 = smooth blobs).
     float cloudForwardScattering = 0.6f; ///< Silver lining towards the sun (phase anisotropy 0..1).
     glm::vec2 windVelocity{12.0f, 5.0f}; ///< m/s
+    /// Moves the cloud layer over the world (m, along x and z), on top of the wind's drift: picks which clouds a
+    /// level's sky starts with, e.g. a gap in front of a low sun.
+    glm::vec2 cloudOffset{0.0f};
     int cloudSteps = 40;          ///< Most lit samples per ray through the cloud layer per frame without temporalClouds (quality vs speed; clear air is stepped over in cheap coarse steps).
     /// Accumulate the clouds over frames (TemporalAccumulator), so far fewer
     /// steps per frame (temporalCloudSteps) give the same picture (the

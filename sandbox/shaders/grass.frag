@@ -32,7 +32,7 @@ void main()
     // Back-lit translucency: blades glow when the low sun is behind them.
     vec3 V = normalize(frame.cameraPosition.xyz - inWorldPos);
     float back = pow(clamp(dot(-V, VFX_SUN.xyz), 0.0, 1.0), 6.0);
-    color += VFX_SUN_COLOR.rgb * back * inColor.rgb * inTip * 0.12 * shadow;
+    color += VFX_SUN_COLOR.rgb * back * inColor.rgb * inTip * 0.12 * veMaterial().params[9].x * shadow;
     outColor = vec4(color, 1.0);
     outGBuffer = veGBuffer(vec3(0.0, 1.0, 0.0), 0.9);
     outAlbedo = veGBufferAlbedo(s.albedo, s.metallic);

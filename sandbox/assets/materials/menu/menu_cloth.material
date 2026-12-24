@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "mode": "Cutout",
+  "alphaCutoff": 0.0,
+  "albedo": "textures/menu/cloth_albedo.jpg",
+  "normal": "textures/menu/cloth_normal.jpg",
+  "roughness": 0.92,
+  "metallic": 0.0,
+  "normalStrength": 1.0,
+  "translucency": 0.35,
+  "translucencyColor": [
+    1.0,
+    0.85,
+    0.65
+  ],
+  "vertexColorWeight": 0.0
+}

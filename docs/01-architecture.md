@@ -1934,6 +1934,9 @@ Optional add-ons built only on public engine APIs:
   - With `collide`, each particle casts one physics ray along its motion at
     spawn and dies at the hit height, so roofs, rocks and crates stop rain.
     The weather's rain enables this.
+  - It is a scene type (`registerTypes`, `Vfx.cpp`): its settings are fields
+    in scene files and the inspector. `prewarm` steps it ahead on its first
+    update.
 - `ColorGradingPass` *(opt-in)*: HDR → exposure (the composite's, so
   adaptation and lightning apply), white balance (LMS), colour filter, log
   contrast, saturation/vibrance, then one of 8 tonemappers (ACES fitted/Hill,
@@ -2008,7 +2011,7 @@ Optional add-ons built only on public engine APIs:
 | `Pickups.*` | About 3,500 stones and sticks in one `ve::ProxySet` (deterministic scatter), promoted near the player into `Interactable` pickups that go into the inventory |
 | `Villager.*` | Navmesh agents with animation: Idle / Walk crossfades, a "Wave" layer on the right arm (greeting the player), footstep events of the Walk clip (sounds by surface), FootIK on slopes, a "Villagers" debug-draw channel |
 | `Multiplayer.*` | On `ve/net`: host / join from `SAVANNA_NET`, player avatars (NetworkObject + NetworkTransform + replicated name), the host's world snapshot without its own player, clock / weather sync, foliage changes replicated as save state, `NetTest` (two-process test of the session mechanisms, `tools/nettest.sh`); building requests live in `Building.cpp` |
-| `MainMenu.*`, `GameUi.*`, `Inventory.*` | The game's UI on `ve/ui`: a theme (fonts in `assets/fonts`, colours, builders); title screen over the live world at sunset (own camera, held clock), pause menu, load / settings / controls panels; inventory (items with baked icons, slots, drag & drop; the container is `ItemStacks.*`) |
+| `MainMenu.*`, `GameUi.*`, `Inventory.*` | The game's UI on `ve/ui`: a theme (fonts in `assets/fonts`, colours, builders); title screen over a scene of its own (`scenes/menu_valley.json`, docs/27-menu-scene.md; own camera), pause menu, load / settings / controls panels; inventory (items with baked icons, slots, drag & drop; the container is `ItemStacks.*`) |
 | `assets/scenes/savanna.json` | The level (edit with F2): a 4 km Terrain + biomes (savannah, swamp, desert, jungle, camp, rocky) + stamps, Water, Weather, DayNight, Foliage (11 FoliageTypes) + GrassLayers (grass, reeds, jungle grass, dune grass with the sandbox's `grass.frag`), campfire, huts (ModelInstance, one with `hiddenNodes: Door`) + AudioZones + FoliageExclusions, torches, crates (PrimitiveRenderer + Rigidbody), reed screens, sunstones, ambience, PlayerStart |
 | `main.cpp` | Wiring: effects, glTF instancing with mesh colliders, crate pyramid (dynamic bodies), weather, test hooks |
 

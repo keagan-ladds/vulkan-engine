@@ -66,7 +66,11 @@ struct ParticleSettings {
     bool stretchWithVelocity = false; ///< streaks (rain, sparks)
     float stretch = 0.04f;            ///< seconds of motion per streak
     float softness = 0.5f;            ///< soft-particle fade distance (m)
-    std::shared_ptr<ve::Texture> texture; ///< null = built-in soft circle
+    std::shared_ptr<ve::Texture> texture; ///< null = the built-in `sprite`
+    /// Built-in pictures of a particle.
+    enum class Sprite { Soft, Smoke };
+    Sprite sprite = Sprite::Soft; ///< Without a `texture`: a soft circle, or a noisy puff of smoke.
+    float prewarm = 0.0f; ///< Seconds the emitter has been running when the scene starts (a chimney's smoke already stands there).
 };
 
 /// Spawns and simulates CPU particles from its object (ParticlePass draws them).
@@ -101,11 +105,13 @@ public:
 
 private:
     void spawn();
+    void step(float dt);
     float rand01() { return m_dist(m_rng); }
 
     std::vector<Particle> m_particles;
     glm::vec3 m_drift{0.0f};
     float m_accumulator = 0.0f;
+    bool m_warm = false; // (prewarm has run)
     std::mt19937 m_rng{std::random_device{}()};
     std::uniform_real_distribution<float> m_dist{0.0f, 1.0f};
 };

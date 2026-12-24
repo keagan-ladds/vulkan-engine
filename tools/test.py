@@ -31,7 +31,7 @@ import time
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 # The autotest's suites (sandbox/src/AutoTest.cpp, AutoTest::suites()): name -> needs a real GPU.
-SUITES = {"gameplay": False, "pickups": False, "physics": False, "vehicle": False, "ai": False, "render": True, "ui": False}
+SUITES = {"gameplay": False, "pickups": False, "physics": False, "vehicle": False, "ai": False, "render": True, "ui": False, "menu": False}
 QUICK_SUITES = [s for s, gpu in SUITES.items() if not gpu]
 EVERYTHING = (["*"], QUICK_SUITES)  # testbed globs, suites
 
@@ -45,6 +45,7 @@ RULES = [
     ("tools/blender/jungle/export.py", ["render.jungle_plants"], []),
     ("tools/blender/jungle/plants.py", ["render.jungle_plants"], []),
     ("tools/blender/swamp/*", ["render.swamp_plants"], []),
+    ("tools/blender/wildlife/*", ["render.creatures"], []),
     ("tools/blender/*", [], []),
     ("tools/*", [], []),
     ("templates/*", [], []),
@@ -56,7 +57,12 @@ RULES = [
     ("engine/src/ve/gfx/*", ["render.*"], ["gameplay", "render"]),
     ("engine/shaders/*", ["render.*"], ["render"]),
     ("effects/*", ["render.*"], ["gameplay", "render"]),
+    ("effects/src/vfx/Particles.*", ["world.scene_emitter"], []),
+    ("effects/src/vfx/Vfx.cpp", ["world.scene_emitter"], []),
     ("engine/src/ve/world/*", ["render.impostor*", "render.wind*", "render.leaf*"], ["gameplay", "render"]),
+    ("engine/src/ve/world/Flock*", ["world.flock*", "render.creatures", "render.moving_instances"], []),
+    ("engine/src/ve/world/Grass.*", ["render.grass*"], []),
+    ("engine/shaders/*creature*", ["render.creatures"], []),
     ("engine/src/ve/world/Water*", ["render.water_tessellation", "render.underwater", "render.water_foam", "render.water_shore"], []),
     ("engine/src/ve/editor/*", ["editor.*"], []),
     ("engine/src/ve/net/*", ["net.*"], []),
@@ -78,7 +84,7 @@ RULES = [
     ("sandbox/src/Vehicles.*", ["physics.jeep*"], ["vehicle", "ai"]),
     ("sandbox/src/Player.*", [], ["gameplay", "vehicle", "ai"]),
     ("sandbox/src/Pickups.*", [], ["pickups"]),
-    ("sandbox/src/MainMenu.*", [], ["ui"]),
+    ("sandbox/src/MainMenu.*", [], ["ui", "menu"]),
     ("sandbox/src/Hud.*", [], ["ui", "vehicle", "ai"]),
     ("sandbox/src/*", [], ["gameplay"]),
     ("sandbox/shaders/*", [], ["render"]),
@@ -89,6 +95,11 @@ RULES = [
     ("sandbox/assets/models/militia/tex/road_sign*", ["render.road_sign"], []),
     ("sandbox/assets/materials/militia/militia_road_sign*", ["render.road_sign"], []),
     ("sandbox/assets/scenes/militia_outpost.json", [], []),  # (not in the autotest: load it with SAVANNA_SCENE)
+    ("sandbox/assets/*/wildlife/*", ["render.creatures"], []),
+    ("sandbox/assets/scenes/tigerfish_river.json", [], []),  # (not in the autotest: load it with SAVANNA_SCENE)
+    ("sandbox/assets/*/menu/*", [], ["menu"]),
+    ("sandbox/assets/scenes/menu_valley.json", [], ["menu"]),
+    ("sandbox/assets/terrain/menu_valley.png", [], ["menu"]),
     ("sandbox/assets/scenes/jungle.json", [], []),  # (not in the autotest: load it with SAVANNA_SCENE)
     ("sandbox/assets/models/village/*", ["render.village_bar", "render.village_homestead"], []),
     ("sandbox/assets/materials/village/*", ["render.village_bar", "render.village_homestead"], []),

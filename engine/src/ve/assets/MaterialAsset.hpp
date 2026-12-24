@@ -102,6 +102,8 @@ struct MaterialAsset {
     float retroSpread = 1.0f;      ///< Retro-reflection lobe width in degrees (light-to-eye angle where it is down to 1/e).
     float retroRainbow = 0.0f;     ///< 0..1: colour splitting in the retro-reflection's halo.
     std::string retroMask;         ///< Retro-reflection mask (R strength, G hue offset per cell); linear: name it *_mask.
+    float iridescence = 0.0f;      ///< Interference colours in a metal's reflection, 0..1 (StandardMaterial::setIridescence).
+    float iridescenceThickness = 250.0f; ///< The film's thickness in nm: which colours.
     float retroMaskTiling = 1.0f;  ///< How many times retroMask repeats across the UV 0..1.
 
     Json textures = Json::array(); ///< extra slots for custom shaders: [{"slot", "path", "srgb"}]

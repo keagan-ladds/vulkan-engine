@@ -202,6 +202,16 @@ float veGeometrySmith(float NdotV, float NdotL, float roughness)
     return gv * gl;
 }
 
+// The colour a thin clear film `nm` nanometres thick gives a reflection seen at
+// cosTheta (1 = straight on): light off its two faces cancels for some
+// wavelengths and adds up for others. About 1 on average.
+vec3 veThinFilm(float cosTheta, float nm)
+{
+    const float n = 1.45; // (soap, guanine and chitin films, oil: 1.4 .. 1.8)
+    float inside = sqrt(1.0 - (1.0 - cosTheta * cosTheta) / (n * n));
+    return 1.0 - cos(12.566371 * n * nm * inside / vec3(610.0, 549.0, 468.0));
+}
+
 vec3 veFresnelSchlick(float cosTheta, vec3 F0)
 {
     return F0 + (1.0 - F0) * pow(1.0 - cosTheta, 5.0);

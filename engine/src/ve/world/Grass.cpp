@@ -427,6 +427,7 @@ void GrassPass::updateMaterial()
         const bool detail = m_detailTexture && m_detailSize.x > 0.0f;
         m.setVector(7, detail ? glm::vec4(m_detailLo, 1.0f / m_detailSize) : glm::vec4(0.0f));
         m.setVector(8, {d.tintColor, d.tinted ? 1.0f : 0.0f}); // (grassTint() in Grass.hpp is the same mix)
+        m.setVector(9, {std::max(d.backlight, 0.0f), 0.0f, 0.0f, 0.0f});
     }
 }
 
@@ -537,6 +538,7 @@ void GrassPass::onGui()
     ImGui::SliderFloat("Shadow distance", &m_desc.shadowDistance, 0.0f, 100.0f);
     ImGui::SliderFloat("Shadow max texel", &m_desc.shadowMaxTexel, 0.01f, 0.5f);
     ImGui::SliderFloat("Self shade", &m_desc.selfShade, 0.0f, 2.0f);
+    ImGui::SliderFloat("Backlight", &m_desc.backlight, 0.0f, 20.0f);
     ImGui::SliderFloat("Radius", &m_desc.radius, 10.0f, 400.0f);
     ImGui::SliderFloat("Fade start", &m_desc.fadeStart, 0.0f, 200.0f);
     ImGui::SliderFloat("Far density", &m_desc.farDensity, 0.0f, 1.0f);

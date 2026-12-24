@@ -27,6 +27,7 @@
 #include <ve/render/Renderer.hpp>
 #include <ve/scene/Components.hpp>
 #include <ve/scene/Scene.hpp>
+#include <ve/world/Flock.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -90,6 +91,7 @@ Player::Player() : GameObject("Player")
     // A side in the faction system, and something NPCs can see (docs/19-npc-architecture.md).
     addComponent<Faction>("player");
     addComponent<Perceivable>().center = {0.0f, 1.1f, 0.0f};
+    addComponent<ve::FlockThreat>().offset = {0.0f, 0.9f, 0.0f}; // fish and birds keep away
 }
 
 void Player::start()

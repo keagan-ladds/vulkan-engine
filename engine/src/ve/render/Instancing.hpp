@@ -80,6 +80,11 @@ struct InstanceGroupDesc {
     bool castShadows = true;       ///< directional cascades (point-light shadows skip instances)
     float cullDistance = FLT_MAX;  ///< not drawn beyond this camera distance
     float shadowDistance = FLT_MAX; ///< no shadow casting beyond this camera distance (small props: keep it short)
+    /// The instances move from frame to frame (animals, debris): the group also
+    /// keeps where each one was last frame, so temporal antialiasing and motion
+    /// blur follow it instead of smearing it. Takes twice the room in the
+    /// instance buffer, and uploads the whole group on every frame it changes in.
+    bool moving = false;
 };
 
 /// Thousands of copies of one mesh (with LODs), culled and drawn on the GPU:
@@ -97,8 +102,11 @@ public:
 
     /// Adds an instance; throws if the group is full (see capacity()).
     Handle add(const glm::mat4& transform, const glm::vec4& custom = glm::vec4(0.0f));
-    /// Moves an instance.
+    /// Moves an instance (InstanceGroupDesc::moving: seen as motion since the last frame).
     void set(Handle h, const glm::mat4& transform);
+    /// Puts an instance somewhere else at once: a moving group's instance then
+    /// has no motion this frame (a respawned animal doesn't streak across the picture).
+    void jump(Handle h, const glm::mat4& transform);
     /// Sets an instance's custom vec4 (shaders read it: tint, wind phase...).
     void setCustom(Handle h, const glm::vec4& custom);
     /// Removes an instance (its handle becomes free).
@@ -149,6 +157,11 @@ private:
     std::vector<Handle> m_slotToHandle;
     std::vector<Handle> m_freeHandles;
     uint32_t m_dirtyBegin = 0, m_dirtyEnd = 0; ///< slots to upload
+    /// Moving groups: the instances as last uploaded (same slots as m_data). On
+    /// the GPU they follow the current ones, m_capacity further on.
+    std::vector<GpuInstance> m_previous;
+    bool m_settling = false; ///< moved last frame: the previous copy must catch up once more
+    uint32_t roomTaken() const { return m_desc.moving ? m_capacity * 2 : m_capacity; } ///< in the instance buffer
     glm::vec4 m_localSphere{0.0f};
     bool m_inRayTracing = false; ///< in this frame's TLAS (a BLAS of one of its LODs is built; RayTracingSystem)
     AABB m_bounds;
@@ -198,9 +211,11 @@ public:
     /// Draws the forward (camera) batches whose material passes `include`
     /// with `pipeline` instead of the material's own (it must use the default
     /// push constants and vertex layout): extra passes over some instances,
-    /// e.g. the motion vectors of wind sway.
+    /// e.g. the motion vectors of wind sway. DrawPush::viewIndex tells the
+    /// shader how far after an instance its previous one is (0: the group doesn't move).
     /// @param cullView the view whose GPU culling results to draw (0 = camera)
-    void drawWith(RenderContext& ctx, uint32_t cullView, VkPipeline pipeline, bool (*include)(const Material&));
+    /// @param include which batches: their material, and whether the group moves (InstanceGroupDesc::moving)
+    void drawWith(RenderContext& ctx, uint32_t cullView, VkPipeline pipeline, bool (*include)(const Material&, bool moving));
     /// One forward (camera) batch, for ordering it among other draws.
     struct ForwardBatch {
         uint32_t batch;        ///< for drawBatch()

@@ -31,6 +31,7 @@
 #include "ve/world/LodModel.hpp"
 #include "ve/world/ProbeCook.hpp"
 #include "ve/world/ProbePlacement.hpp"
+#include "ve/world/Flock.hpp"
 #include "ve/world/SplineInstancer.hpp"
 #include "ve/world/TerrainSpline.hpp"
 #include "ve/world/Vegetation.hpp"
@@ -94,6 +95,7 @@ void registerAllTypes()
     registerTerrainTypes(r);
     registerVegetationTypes(r);
     registerSplineInstancerTypes(r);
+    registerFlockTypes(r);
     registerTerrainSplineTypes(r);
     registerProbePlacementTypes(r);
     registerWaterBodyTypes(r);

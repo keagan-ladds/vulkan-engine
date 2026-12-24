@@ -294,6 +294,12 @@ Custom shaders keep StandardMaterial's layout and add inputs:
 `"params": [{"slot": 4, "value": [0.5, 1, 0, 0]}]` (slots 4-10; see `MaterialAsset.hpp`).
 Enum fields take their names or numbers: `"mode": "Cutout"` or `"mode": 1`.
 
+**Iridescence (fish scales, beetle shells, oil):** `"iridescence": 0.35` (0..1)
+gives a metal's reflection the colours of a thin film, which change with the
+angle; `"iridescenceThickness"` (nm, 250 by default) says which. It needs
+`metallic` and shows best over a scale normal map
+([26-wildlife.md](26-wildlife.md)). From code: `StandardMaterial::setIridescence`.
+
 **Translucency (leaves, paper, cloth, lampshades):** light reaching the back
 of a thin surface comes through it, spread evenly (Blender's Translucent
 BSDF). `"translucency": 0.4` (0..1) splits the diffuse light: the front
@@ -883,7 +889,11 @@ light->transform().setLocalPosition(lightPos + fire.lightJitter());
 ```
 
 Smoke and sparks are `ParticleEmitter`s on top (see the sandbox's
-`Campfire`). `temperature` < 1 gives a lazier, redder fire; more `layers`
+`Campfire`). An emitter can also stand in a scene file as a component: every
+number of `ParticleSettings` is a field, `"sprite": "Smoke"` draws noisy puffs,
+and `"prewarm": 30` starts it as if it had been running for 30 s, so smoke
+already stands over a chimney when the level begins (its `texture` and `blend`
+are set from code). `temperature` < 1 gives a lazier, redder fire; more `layers`
 gives a fuller one. `haze` (0 = off) sets the heat shimmer above the flames;
 the sandbox uses 1 for the campfire and 0.6 for torches. Everything is
 editable in the editor's inspector.
@@ -1236,7 +1246,8 @@ b.onClick = [this] { resume(); };
   game", and the game renders and caches them when they're first shown.
   Pictures of plain mesh data (no prefab): `ui::bakeIcon(renderer, meshData)`
   (vertex colours only).
-- A title screen over the real world: spawn a high-priority camera, hold
+- A title screen over a scene of its own (docs/27-menu-scene.md) or over the
+  real world: spawn a high-priority camera, hold
   the time of day, hide the HUD, and drop the camera when play starts
   (Savanna's `MainMenu`).
 
@@ -1484,7 +1495,10 @@ casts sun shadows within `g.shadowDistance` (default 30 m; `g.castShadows = fals
 turns them off). Beyond that distance a field stands in full sun from foot to
 tip and looks flat and bright next to the shadowed grass near the camera:
 `g.selfShade` (`GrassLayer::selfShade` in a scene; 0 = off, about 1 for
-knee-high tufts) shades it there without drawing it into the shadow map. A
+knee-high tufts) shades it there without drawing it into the shadow map. The
+field is lit as if it faced the sky, so a sun near the horizon leaves it dark:
+`g.backlight` (1 = a faint sheen; 6 to 10 for dry grass at sunset) is how
+strongly the blades glow when you look towards the sun. A
 custom fragment shader gets the same by declaring
 `layout(location = 4) in float inShade;` and setting
 `s.microShadow = veGrassSelfShade(veMaterial(), inShade, inTip, inWorldPos);`

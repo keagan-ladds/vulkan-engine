@@ -290,6 +290,13 @@ drift down the river (`DriftingBarrels`, `sandbox/src/RiverLife.cpp`:
 `Buoyancy` and a `WaterDisturber` each, put back at the top when they reach
 the swamp). The autotest's `water:` lines check them.
 
+### Shoals and flocks
+
+`Flock` (world/Flock.hpp) is a shoal of fish in a river or a flock of birds:
+animals that follow a spline together, keep clear of the bed, the banks and
+the hills, and flee from `FlockThreat`s and shots. See
+[26-wildlife.md](26-wildlife.md).
+
 ### Sub-biomes: variations inside a biome
 
 A biome decides the ground and what grows there. A **sub-biome**

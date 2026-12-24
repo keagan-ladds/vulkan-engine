@@ -269,6 +269,29 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   every normal. A project that worked around it with a `.texture` file keeps it.
 
 ### Added
+- **Shoals and flocks** ([docs/26-wildlife.md](docs/26-wildlife.md)):
+  `ve::Flock` simulates (boids) and draws fish that follow a river or birds
+  that fly along a spline, `ve::FlockThreat` and `Flock::startleAll` scare
+  them. Tails and wings move in the vertex shader (`creature.vert`), without
+  a skeleton. Sandbox: a tigerfish, a cattle egret and
+  `scenes/tigerfish_river.json`; the player and gunshots scare them.
+- **Moving instance groups** (`InstanceGroupDesc::moving`): instances that
+  move every frame have motion vectors; `InstanceGroup::jump` places one
+  without. Costs a second transform an instance.
+- **Iridescence** in the standard material (`StandardMaterial::setIridescence`,
+  `"iridescence"` / `"iridescenceThickness"` in `.material` files): thin-film
+  colours in a metal's reflection.
+- **`vfx::ParticleEmitter` is a scene type**: emitters can be placed in scene
+  files and the editor. `ParticleSettings::sprite` (`Soft`, `Smoke`) picks a
+  built-in picture, `ParticleSettings::prewarm` has smoke standing when the
+  scene starts.
+- **`GrassLayer::backlight`** (`GrassDesc::backlight`): how strongly grass
+  glows against a low sun. 1 is the look it had.
+- **`vfx::AtmospherePass::cloudOffset`** moves the clouds a sky starts with.
+- **A title scene for the sandbox** ([docs/27-menu-scene.md](docs/27-menu-scene.md)):
+  the main menu stands over `scenes/menu_valley.json`, a camp on a hill above
+  the homestead at sunset, and loads the world when a game starts. New
+  autotest suite `menu`.
 - **Reflection probes, phase 1** ([docs/24-reflection-probes.md](docs/24-reflection-probes.md)
   section 10). A `ve::ReflectionProbe` component (or a `REFLECTION` marker
   node in a model) is a box whose inside reflects the room: chrome, glass,

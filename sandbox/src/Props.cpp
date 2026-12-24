@@ -30,6 +30,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <tuple>
+#include <type_traits>
 #include <vector>
 
 namespace savanna {
@@ -113,6 +115,7 @@ VE_REGISTER_TYPE(SceneLook, "SceneLook")
     t.field("clouds", &SceneLook::clouds);
     t.field("cloudScale", &SceneLook::cloudScale).range(0.0f, 30000.0f);
     t.field("cloudDetail", &SceneLook::cloudDetail).range(-1.0f, 1.0f).speed(0.01f);
+    t.field("cloudOffset", &SceneLook::cloudOffset).speed(50.0f).tooltip("moves the clouds (m): picks which ones the sky starts with");
     t.field("haze", &SceneLook::haze).range(0.0f, 10.0f).speed(0.02f);
     t.field("multipleScattering", &SceneLook::multipleScattering).range(0.0f, 2.0f).speed(0.01f)
         .tooltip("light the air scatters more than once: 1 = a bright, milky sky, 0 = a deeper blue and less fill light from the sky");
@@ -139,6 +142,40 @@ VE_REGISTER_TYPE(SceneLook, "SceneLook")
     t.field("sunTint", &SceneLook::sunTint).color().tooltip("multiplies the sun's colour on what it lights (not the sky's)");
 }
 
+std::function<void(ve::Renderer&)> SceneLook::remember(ve::Renderer& renderer)
+{
+    std::vector<std::function<void(ve::RenderGraph&)>> back;
+    ve::RenderGraph& graph = renderer.graph();
+    // One pass's members, copied now and written back later.
+    const auto keep = [&]<class Pass, class... M>(std::type_identity<Pass>, M Pass::*... member) {
+        if (const auto* pass = graph.findPass<Pass>())
+            back.push_back([values = std::make_tuple((pass->*member)...), member...](ve::RenderGraph& g) {
+                if (auto* p = g.findPass<Pass>())
+                    std::apply([&](const M&... value) { ((p->*member = value), ...); }, values);
+            });
+    };
+    using Fog = vfx::VolumetricFogPass;
+    using Sky = vfx::AtmospherePass;
+    using Grade = vfx::ColorGradingPass;
+    using Dof = vfx::DepthOfFieldPass;
+    keep(std::type_identity<Fog>{}, &Fog::density, &Fog::heightFalloff, &Fog::baseHeight, &Fog::sunShafts);
+    keep(std::type_identity<Sky>{}, &Sky::haze, &Sky::multipleScattering, &Sky::clouds, &Sky::sunDiskSize, &Sky::sunDiskBrightness, &Sky::baseScale,
+         &Sky::detailStrength, &Sky::cloudOffset, &Sky::ambientScale, &Sky::groundBounce, &Sky::groundAlbedo, &Sky::sunTint);
+    keep(std::type_identity<vfx::BloomPass>{}, &vfx::BloomPass::intensity);
+    keep(std::type_identity<Grade>{}, &Grade::settings);
+    keep(std::type_identity<Dof>{}, &Dof::aperture);
+    keep(std::type_identity<vfx::ScreenSpaceGIPass>{}, &vfx::ScreenSpaceGIPass::intensity);
+    keep(std::type_identity<vfx::ContactShadowsPass>{}, &vfx::ContactShadowsPass::strength);
+    // (`enabled` is RenderPass's.)
+    const auto* grade = graph.findPass<Grade>();
+    const auto* dof = graph.findPass<Dof>();
+    return [back = std::move(back), grading = grade && grade->enabled, focus = dof && dof->enabled](ve::Renderer& r) {
+        for (const auto& f : back) f(r.graph());
+        if (auto* p = r.graph().findPass<Grade>()) p->enabled = grading;
+        if (auto* p = r.graph().findPass<Dof>()) p->enabled = focus;
+    };
+}
+
 void SceneLook::apply(ve::Renderer& renderer) const
 {
     ve::RenderGraph& g = renderer.graph();
@@ -156,6 +193,7 @@ void SceneLook::apply(ve::Renderer& renderer) const
         sky->sunDiskBrightness = sunDiskBrightness;
         if (cloudScale > 0.0f) sky->baseScale = cloudScale;
         if (cloudDetail >= 0.0f) sky->detailStrength = cloudDetail;
+        sky->cloudOffset = cloudOffset;
         sky->ambientScale = ambient;
         sky->groundBounce = groundBounce;
         sky->groundAlbedo = groundAlbedo;

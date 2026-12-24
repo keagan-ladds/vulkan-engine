@@ -669,6 +669,18 @@ void spawnLantern(ve::Scene& scene, const ve::Terrain& terrain, glm::vec2 at)
     light.castShadows = false;
 }
 
+// Whether the run starts on the title screen (MainMenu.hpp): when the game is
+// played (not tests / tools), until its first game starts; SAVANNA_MENU=1 asks
+// for it in a test or a screenshot.
+bool titleWanted()
+{
+    // (set at all: these carry values, e.g. SAVANNA_AUTOTEST=23, SAVANNA_NET=host)
+    const bool tools = ve::env::get("SAVANNA_AUTOTEST") || ve::env::flag("SAVANNA_EDITOR") || ve::env::get("SAVANNA_EDITORTEST") ||
+                       ve::env::get("SAVANNA_PHOTO") || ve::env::get("SAVANNA_TOUR") || ve::env::get("SAVANNA_STREAMTEST") || ve::env::get("VE_BENCH") || ve::env::get("SAVANNA_POSE") ||
+                       ve::env::get("SAVANNA_NET") || ve::env::get("SAVANNA_DRIVE");
+    return !MainMenu::s_played && (ve::env::flag("SAVANNA_MENU") || !tools);
+}
+
 // The level's code side, run right after the scene file is in (before its
 // objects start): what the file doesn't hold.
 void setUpLevel(ve::Engine& engine, const std::vector<ve::GameObject*>& level)
@@ -718,6 +730,9 @@ void setUpLevel(ve::Engine& engine, const std::vector<ve::GameObject*>& level)
     for (ve::GameObject* o : level) {
         if (!look) look = dynamic_cast<SceneLook*>(o);
     }
+    static std::function<void(ve::Renderer&)> plainLook; // the passes as they were before the last level's look (the title's)
+    if (plainLook) plainLook(r);
+    plainLook = look ? SceneLook::remember(r) : nullptr;
     if (look) look->apply(r);
     const bool gameProps = !look || look->gameProps;
 
@@ -837,14 +852,7 @@ void setUpLevel(ve::Engine& engine, const std::vector<ve::GameObject*>& level)
         std::filesystem::create_directories(std::string(*tour));
         scene.spawn<WorldTour>(photoMode, std::string(*tour));
     }
-    // The title screen (MainMenu.hpp): a sunset over the savanna with the menu,
-    // when the game is played (not tests / tools), and only before the first
-    // game of the run; SAVANNA_MENU=1 forces it (screenshots).
-    // (set at all: these carry values, e.g. SAVANNA_AUTOTEST=23, SAVANNA_NET=host)
-    const bool tools = ve::env::get("SAVANNA_AUTOTEST") || ve::env::flag("SAVANNA_EDITOR") || ve::env::get("SAVANNA_EDITORTEST") ||
-                       ve::env::get("SAVANNA_PHOTO") || ve::env::get("SAVANNA_TOUR") || ve::env::get("SAVANNA_STREAMTEST") || ve::env::get("VE_BENCH") || ve::env::get("SAVANNA_POSE") ||
-                       ve::env::get("SAVANNA_NET") || ve::env::get("SAVANNA_DRIVE");
-    scene.spawn<MainMenu>(ve::env::flag("SAVANNA_MENU") || (!tools && !MainMenu::s_played));
+    scene.spawn<MainMenu>(titleWanted());
     if (const auto f = ve::env::get("SAVANNA_POSE")) {
         float x, y, z, yaw, pitch;
         if (std::sscanf(std::string(*f).c_str(), "%f,%f,%f,%f,%f", &x, &y, &z, &yaw, &pitch) == 5) player.setPose({x, y, z}, yaw, pitch);
@@ -866,7 +874,8 @@ void setUpLevel(ve::Engine& engine, const std::vector<ve::GameObject*>& level)
 void queueLevel(ve::Engine& engine)
 {
     registerPropMeshes(); // (before the file's Foliage starts: it asks the MeshLibrary)
-    const std::string sceneFile(ve::env::get("SAVANNA_SCENE").value_or("scenes/savanna.json")); // another scene file (tests)
+    // The world, or the title's own scene. SAVANNA_SCENE=<file>: another scene for the world (tests).
+    const std::string sceneFile(titleWanted() ? kTitleScene : ve::env::get("SAVANNA_SCENE").value_or("scenes/savanna.json"));
     engine.addSceneLoad(kLevelStep, sceneFile, [&engine](const std::vector<ve::GameObject*>& level) { setUpLevel(engine, level); });
 }
 
@@ -896,6 +905,17 @@ void reloadFresh(ve::Engine& engine)
         gs.inventory.clear();
         gs.message.clear();
     });
+}
+
+void reloadAndJoin(ve::Engine& engine, const std::string& address, uint16_t port)
+{
+    reloadLevel(engine, "Joining", [&engine, address, port] { engine.net().join(address, port); });
+}
+
+void loadTitle(ve::Engine& engine)
+{
+    MainMenu::s_played = false;
+    reloadLevel(engine, "Main menu", [] {});
 }
 
 bool reloadWithSave(ve::Engine& engine, const std::string& slot)
