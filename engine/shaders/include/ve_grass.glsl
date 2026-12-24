@@ -12,7 +12,7 @@
 //   params[6] = this LOD's camera distance range (min, max), dither width, coarsest shadow texel drawn into (m)
 //   params[7] = detail texture corner xy, 1/size (z = 0: none)  textures[3] = detail (R: grass cleared, fine shapes)
 //   params[8] = tintColor.rgb, tinted (1: mask y is 0..0.5 colorA -> colorB, 0.5..1 colorB -> tintColor; GrassDesc::tinted)
-//   params[9] = backlight
+//   params[9] = backlight, bladeLight
 // draw.custom = tile origin x/z, tile size, clumps per full tile.
 //
 // Blade mode, the clump mesh: per blade 3 vertices; tangent.xyz = blade root in

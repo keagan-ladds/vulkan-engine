@@ -30,7 +30,15 @@ read this file; change it and run them again.
 
 The light and the grade (the GT7 tonemapper) are those of
 `scenes/homestead_sunset.json`; only the hour and where the sun goes down
-differ (`DayNight` `timeOfDay`, `sunPathYaw`).
+differ (`DayNight` `timeOfDay`, `sunPathYaw`), and the sky: the clouds are
+frayed (`SceneLook` `cloudWisps`) and moved (`CLOUDS` in `layout.py`) so that a
+gap stands in front of the sun. Another cloud scale, coverage or hour closes
+that gap; look for a new offset with everything but the sky left out of the
+scene, which takes seconds.
+
+The hill's grass is real blades (`models/savanna/blades_*.gltf`, made by
+`tools/blender/savanna/blades.py`) lit one by one (`GrassLayer::bladeLight`);
+the plain beyond it keeps the cheaper dropseed cards.
 
 ## 2. How it is made
 

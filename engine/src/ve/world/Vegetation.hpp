@@ -381,11 +381,13 @@ public:
     float maskResolution = 1.0f;  ///< mask texels per metre
     bool castShadows = true;      ///< Clumps near the camera cast shadows.
     float shadowDistance = 30.0f; ///< ...within this distance (m).
+    int shadowLod = 0;            ///< ...drawn from this many levels further down the mesh's LOD chain (0 = the one seen). See GrassDesc::shadowLod.
     /// How deep the clumps stand in each other's shade where the layer casts
     /// no shadows (beyond shadowDistance): 0 = in full sun from foot to tip,
     /// as before; 2 = the deepest. See GrassDesc::selfShade.
     float selfShade = 0.0f;
     float backlight = 1.0f;       ///< How strongly the blades glow against the sun (0 = not, 6 to 10 = a sunset). See GrassDesc::backlight.
+    float bladeLight = 0.0f;      ///< 0 = the sun lights the field like the ground, 1 = like upright blades (golden at a low sun). See GrassDesc::bladeLight.
 
     /// Rebuilds next frame (after changing fields from code).
     void markDirty() { m_dirty = true; }

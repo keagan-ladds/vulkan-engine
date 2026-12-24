@@ -103,6 +103,9 @@ public:
     /// Moves the cloud layer over the world (m, along x and z), on top of the wind's drift: picks which clouds a
     /// level's sky starts with, e.g. a gap in front of a low sun.
     glm::vec2 cloudOffset{0.0f};
+    /// How far the clouds' edges fray: 0 = the crisp lumps of cumulus, 1 = drawn out into shreds that thin away
+    /// (stratocumulus breaking up in the evening). Two more noise fetches a lit sample above 0.
+    float cloudWisps = 0.0f;
     int cloudSteps = 40;          ///< Most lit samples per ray through the cloud layer per frame without temporalClouds (quality vs speed; clear air is stepped over in cheap coarse steps).
     /// Accumulate the clouds over frames (TemporalAccumulator), so far fewer
     /// steps per frame (temporalCloudSteps) give the same picture (the

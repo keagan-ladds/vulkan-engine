@@ -25,6 +25,7 @@ layout(push_constant) uniform Push {
     uint depthTex;
     uint skyLut;
     uint stormTex;
+    float wisps;    // 0 = the crisp lumps of cumulus .. 1 = frayed, thinning edges
 } pc;
 
 layout(location = 0) in vec2 inUV;
@@ -81,7 +82,19 @@ float cloudDensity(vec3 p, bool detail)
     vec4 f = veSample3DLod(pc.noiseTex, dq / (pc.shape.y * 0.29) + 0.37, 0.0);
     float bumps = (d.g * 0.625 + d.b * 0.25 + d.a * 0.125) * 0.9 + f.g * 0.1;
     erode -= (mix(1.0 - bumps, bumps, clamp(h * 5.0, 0.0, 1.0)) - 0.5) * 0.75;
-    return clamp((base - erode * carve) * kCrisp, 0.0, 1.0) * amount;
+    float body = base - erode * carve;
+    if (pc.wisps > 0.0) {
+        // Drying out: the air eats into the edges in shreds drawn out along the wind, finer than the
+        // bumps, and what is left there thins out instead of ending. The middles stay whole.
+        vec2 along = vec2(0.9285, 0.3714), at = vec2(dot(dq.xz, along), dot(dq.xz, vec2(-along.y, along.x)));
+        vec3 sq = vec3(at.x * 0.4, dq.y, at.y);
+        vec4 s = veSample3DLod(pc.noiseTex, sq / (pc.shape.y * 0.62) + 0.71, 0.0);
+        vec4 z = veSample3DLod(pc.noiseTex, sq / (pc.shape.y * 0.17) + 0.13, 0.0);
+        float shreds = (s.g * 0.5 + s.b * 0.3 + z.g * 0.35 + z.b * 0.15) / 1.3;
+        body -= pc.wisps * (1.0 - smoothstep(0.0, 0.45, body)) * smoothstep(0.3, 0.75, shreds) * 0.3;
+        return clamp(body * mix(kCrisp, 2.4, pc.wisps), 0.0, 1.0) * amount;
+    }
+    return clamp(body * kCrisp, 0.0, 1.0) * amount;
 }
 
 // ---- Storm cells (cumulonimbus) ------------------------------------------------

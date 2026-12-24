@@ -145,6 +145,7 @@ public:
     float cloudScale = 0.0f;    ///< vfx::AtmospherePass::baseScale: metres per cloud noise tile (smaller = more, smaller clouds); 0 = the pass's own
     float cloudDetail = -1.0f;  ///< vfx::AtmospherePass::detailStrength: how ragged the cloud edges are (0..1); < 0 = the pass's own
     glm::vec2 cloudOffset{0.0f}; ///< vfx::AtmospherePass::cloudOffset: which clouds the sky starts with (m)
+    float cloudWisps = 0.0f; ///< vfx::AtmospherePass::cloudWisps: 0 = crisp clouds .. 1 = frayed ones
     float haze = 1.5f;          ///< vfx::AtmospherePass::haze (dust in the air: whiter horizon, bigger sun glow). A vfx::Weather in the scene sets the pass's haze from its own presets every frame: this then has no effect
     float multipleScattering = 1.0f; ///< vfx::AtmospherePass::multipleScattering: light the air scatters more than once (1 = the pass's own: a bright, milky sky; 0 = none: a deeper blue above a pale horizon, and less fill light from the sky)
     float sunDiskSize = 1.0f;   ///< vfx::AtmospherePass::sunDiskSize: the sun's disc in the sky, times its real size (0.27 degrees of radius). Only how it looks: light and shadows stay as they are

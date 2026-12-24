@@ -2017,10 +2017,11 @@ class StormClouds : public Test {
     int m_phase = 0, m_wait = 0;
     std::vector<glm::vec3> m_clear; ///< the sky without clouds, one colour per probed pixel
     size_t m_few = 0;               ///< pixels a few cells changed
+    size_t m_crisp = 0;             ///< pixels the cloud layer covers with crisp edges
     /// The pass's settings before the test (restored when the pass wasn't the test's own).
     struct Saved {
         bool clouds, temporalClouds, driveAmbient;
-        float coverage, storms;
+        float coverage, storms, wisps;
         glm::vec2 wind;
     } m_saved{};
 
@@ -2052,10 +2053,11 @@ class StormClouds : public Test {
         }
         m_wasEnabled = !m_added && m_sky->enabled;
         m_sky->enabled = true;
-        m_saved = {m_sky->clouds, m_sky->temporalClouds, m_sky->driveAmbient, m_sky->coverage, m_sky->storms, m_sky->windVelocity};
+        m_saved = {m_sky->clouds, m_sky->temporalClouds, m_sky->driveAmbient, m_sky->coverage, m_sky->storms, m_sky->cloudWisps, m_sky->windVelocity};
         m_sky->clouds = false;
         m_sky->coverage = 0.0f; // no cloud layer: only the storm cells are measured
         m_sky->storms = 0.0f;
+        m_sky->cloudWisps = 0.0f;
         m_sky->temporalClouds = false; // every frame is the whole picture
         m_sky->windVelocity = {0.0f, 0.0f};
         m_sky->driveAmbient = false;
@@ -2141,6 +2143,7 @@ class StormClouds : public Test {
         m_sky->driveAmbient = m_saved.driveAmbient;
         m_sky->coverage = m_saved.coverage;
         m_sky->storms = m_saved.storms;
+        m_sky->cloudWisps = m_saved.wisps;
         m_sky->windVelocity = m_saved.wind;
     }
     void update(Context& ctx, float) override
@@ -2150,11 +2153,15 @@ class StormClouds : public Test {
         case 2: // no storms, no cloud layer
         case 4: // a few cells
         case 6: // all of them
+        case 8: // the cloud layer alone
+        case 10: // the same clouds, frayed
             if (settling(ctx, 10) || ++m_wait < 4) return;
             m_wait = 0;
             m_probe->arm();
             if (m_phase == 6) {
                 ctx.screenshot("storms");
+            } else if (m_phase == 10) {
+                ctx.screenshot("wisps");
             }
             ++m_phase;
             return;
@@ -2178,6 +2185,20 @@ class StormClouds : public Test {
             m_sky->storms = 1.0f;
             ++m_phase;
             return;
+        case 9:
+            if (!m_probe->ready()) return;
+            m_crisp = changed(sky(), 0.02f);
+            m_sky->cloudWisps = 1.0f;
+            ++m_phase;
+            return;
+        case 11: {
+            if (!m_probe->ready()) return;
+            const size_t frayed = changed(sky(), 0.02f);
+            ctx.check("cloudWisps eats into the clouds' edges and leaves their middles", frayed < m_crisp * 98 / 100 && frayed > m_crisp / 2,
+                      std::to_string(m_crisp) + " pixels of cloud, " + std::to_string(frayed) + " frayed");
+            ctx.pass();
+            return;
+        }
         default: {
             if (!m_probe->ready()) return;
             const std::vector<glm::vec3> now = sky();
@@ -2196,13 +2217,15 @@ class StormClouds : public Test {
             }
             ctx.check("they are lit by the sun and shade themselves", brighter > 50 && darker > 50,
                       std::to_string(brighter) + " pixels brighter than the clear sky, " + std::to_string(darker) + " darker");
-            ctx.pass();
+            m_sky->storms = 0.0f;
+            m_sky->coverage = 0.45f;
+            ++m_phase;
         }
         }
     }
 };
 TB_TEST(StormClouds, "render.storm_clouds",
-        "Storm cells (cumulonimbus): the storm map's towers, anvils and tiling, cooking it, and the towers the sky draws from it");
+        "Storm cells (cumulonimbus): the storm map's towers, anvils and tiling, cooking it, and the towers the sky draws from it; and the cloud layer's frayed edges (cloudWisps)");
 
 class SwampPlants : public Test {
 public:
@@ -2865,6 +2888,131 @@ class GrassBacklight : public Test {
     }
 };
 TB_TEST(GrassBacklight, "render.grass_backlight", "GrassLayer::backlight: blades glow against a low sun, and only against it");
+
+/// GrassLayer::bladeLight: a sun 6 degrees high strikes upright blades square, so the field is far brighter lit as
+/// blades than as ground, seen from either side; a sun overhead lights both alike.
+class GrassBladeLight : public Test {
+    ve::GrassLayer* m_grass = nullptr;
+    ve::GameObject* m_sun = nullptr;
+    glm::quat m_sunWas{1.0f, 0.0f, 0.0f, 0.0f};
+    TextureProbe* m_probe = nullptr;
+    int m_shot = 0, m_wait = 0;
+    bool m_armed = false;
+    float m_red[6]{}; ///< into the low sun, away from it, at noon: each without and with bladeLight
+
+    void setup(Context& ctx) override
+    {
+        auto& terrain = ctx.spawn<ve::Terrain>();
+        terrain.setName("Terrain");
+        terrain.size = 128.0f;
+        terrain.cellSize = 2.0f;
+        terrain.borderHeight = 0.0f;
+        m_grass = &ctx.spawn<ve::GrassLayer>();
+        m_grass->spacing = 0.3f;
+        m_grass->bladesPerClump = 8;
+        m_grass->radius = 40.0f;
+        m_grass->colorA = m_grass->colorB = {0.8f, 0.6f, 0.3f};
+        m_grass->castShadows = false;
+        m_grass->backlight = 0.0f;
+        m_sun = ctx.root().scene().find("Sun");
+        if (m_sun) m_sunWas = m_sun->transform().rotation();
+        m_probe = &colorProbe();
+    }
+    void update(Context& ctx, float) override
+    {
+        const auto* terrain = ve::Terrain::find(ctx.root().scene());
+        if (!m_sun || !terrain) return ctx.fail("no sun or no terrain");
+        if (!m_grass->pass()) return;
+        const float eye = terrain->height(0.0f, 0.0f) + 2.0f;
+        m_grass->bladeLight = float(m_shot % 2);
+        const float high = m_shot < 4 ? 6.0f : 85.0f; // (over -z)
+        m_sun->transform().setRotation(glm::angleAxis(glm::pi<float>(), glm::vec3(0, 1, 0)) * glm::angleAxis(glm::radians(-high), glm::vec3(1, 0, 0)));
+        ctx.lookAt({0.0f, eye, 0.0f}, {0.0f, eye - 0.5f, m_shot / 2 == 1 ? 4.0f : -4.0f});
+        if (!m_armed) {
+            if (++m_wait < (m_shot == 0 ? 40 : 8)) return; // (the field's heights and masks arrive over the first frames)
+            m_probe->arm();
+            m_armed = true;
+            if (m_shot == 1) ctx.screenshot("blades");
+            return;
+        }
+        if (!m_probe->ready()) return;
+        double sum = 0.0;
+        int n = 0;
+        for (uint32_t y = m_probe->height() * 6 / 10; y < m_probe->height(); y += 2)
+            for (uint32_t x = m_probe->width() / 4; x < m_probe->width() * 3 / 4; x += 2, ++n) sum += rgba16f(*m_probe, x, y).r;
+        m_red[m_shot] = float(sum / std::max(n, 1));
+        m_armed = false;
+        m_wait = 0;
+        if (++m_shot < 6) return;
+        m_sun->transform().setRotation(m_sunWas);
+        const auto seen = [&](int i) { return fmt(m_red[i], 3) + " -> " + fmt(m_red[i + 1], 3); };
+        ctx.check("a low sun shines through the blades in front of it", m_red[1] > m_red[0] * 1.3f, seen(0));
+        ctx.check("and lights the ones across from it", m_red[3] > m_red[2] * 1.3f, seen(2));
+        ctx.check("the noon sun lights them as it did", std::abs(m_red[5] - m_red[4]) < 0.2f * m_red[4], seen(4));
+        ctx.pass();
+    }
+};
+TB_TEST(GrassBladeLight, "render.grass_blade_light", "GrassLayer::bladeLight: a low sun lights grass as upright blades, a high one as before");
+
+/// GrassDesc::shadowLod: tufts seen at one level cast the next one's shadow. The second level here is next to nothing,
+/// so the ground between the tufts goes from shaded to sunlit.
+class GrassShadowLod : public Test {
+    ve::GrassPass* m_pass = nullptr;
+    TextureProbe* m_probe = nullptr;
+    int m_shot = 0, m_wait = 0;
+    bool m_armed = false;
+    float m_light[2]{};
+
+    void setup(Context& ctx) override
+    {
+        auto& ground = ctx.spawn<ve::Terrain>();
+        ground.setName("Terrain");
+        ground.size = 64.0f;
+        ground.cellSize = 2.0f;
+        ground.borderHeight = 0.0f;
+        ve::GrassDesc d;
+        d.name = "Shadow LOD grass";
+        d.boundsMin = glm::vec2(-15.0f);
+        d.boundsMax = glm::vec2(15.0f);
+        d.height = [&ground](glm::vec2 at) { return ground.height(at.x, at.y); };
+        d.spacing = 1.0f;
+        d.minHeight = d.maxHeight = 1.0f;
+        d.shadowMaxTexel = 1.0f;
+        d.lods = {{ve::GrassDesc::cardMeshCrossed(3, 0.8f), nullptr, 60.0f, {}}, {ve::GrassDesc::cardMeshCrossed(2, 0.01f), nullptr, 200.0f, {}}};
+        m_pass = &ve::GameObject::renderer().graph().addPass<ve::GrassPass>(std::move(d));
+        m_probe = &colorProbe();
+        const float up = ground.height(0.0f, 0.0f);
+        ctx.lookAt({0.0f, up + 12.0f, 0.1f}, {0.0f, up, 0.0f});
+    }
+    ~GrassShadowLod() override
+    {
+        if (m_pass) m_pass->enabled = false; // (it stays in the graph, switched off)
+    }
+    void update(Context& ctx, float) override
+    {
+        m_pass->desc().shadowLod = m_shot;
+        if (!m_armed) {
+            if (++m_wait < 10) return;
+            m_probe->arm();
+            m_armed = true;
+            ctx.screenshot(m_shot ? "next_level" : "same_level");
+            return;
+        }
+        if (!m_probe->ready()) return;
+        double sum = 0.0;
+        int n = 0;
+        for (uint32_t y = m_probe->height() / 4; y < m_probe->height() * 3 / 4; y += 2)
+            for (uint32_t x = m_probe->width() / 4; x < m_probe->width() * 3 / 4; x += 2, ++n) sum += rgba16f(*m_probe, x, y).g;
+        m_light[m_shot] = float(sum / std::max(n, 1));
+        m_armed = false;
+        m_wait = 0;
+        if (++m_shot < 2) return;
+        ctx.check("with the next level's (tiny) shape in the shadow map the ground is brighter", m_light[1] > m_light[0] * 1.1f,
+                  fmt(m_light[0], 3) + " -> " + fmt(m_light[1], 3));
+        ctx.pass();
+    }
+};
+TB_TEST(GrassShadowLod, "render.grass_shadow_lod", "GrassDesc::shadowLod: tufts cast their shadows from a simpler level than the one seen");
 
 /// Coverage-preserving mips: an alpha-tested image (random 2x2-texel specks,
 /// 30 % opaque, like twigs and needles) keeps 30 % of its texels above the

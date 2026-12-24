@@ -287,7 +287,18 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   scene starts.
 - **`GrassLayer::backlight`** (`GrassDesc::backlight`): how strongly grass
   glows against a low sun. 1 is the look it had.
-- **`vfx::AtmospherePass::cloudOffset`** moves the clouds a sky starts with.
+- **`GrassLayer::bladeLight`** (`GrassDesc::bladeLight`): 1 lights grass as
+  upright blades, which a low sun strikes square and shines through, instead
+  of as the ground under it. 0, the default, is the look it had.
+- **`GrassLayer::shadowLod`** (`GrassDesc::shadowLod`): grass casts its
+  shadows from a simpler level of detail than the one seen, which makes tufts
+  of real blades affordable in the shadow map.
+- **`vfx::AtmospherePass::cloudOffset`** moves the clouds a sky starts with,
+  and **`cloudWisps`** frays their edges (0, the default: crisp cumulus).
+- **Grass tufts of real blades** for the sandbox, `models/savanna/blades_red_oat`,
+  `blades_thatch` and `blades_tussock.gltf` (`tools/blender/savanna/blades.py`):
+  folded, drooping blades with vertex colours and no texture, four levels of
+  detail. The title scene uses them.
 - **A title scene for the sandbox** ([docs/27-menu-scene.md](docs/27-menu-scene.md)):
   the main menu stands over `scenes/menu_valley.json`, a camp on a hill above
   the homestead at sunset, and loads the world when a game starts. New

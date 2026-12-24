@@ -141,6 +141,10 @@ struct GrassDesc {
     bool castShadows = true;
     float shadowDistance = 30.0f; ///< See above (m).
     float shadowMaxTexel = 0.12f; ///< See above (m).
+    /// Casts its shadows from this many levels further down the LOD chain than the one that is seen (0 = the same, and
+    /// where the chain ends its last). A low sun draws every clump near the camera into several cascades: 1 or 2 makes
+    /// tufts of thousands of triangles affordable there. Only between levels with the same texture (or none).
+    int shadowLod = 0;
     /// The field's own shade where it casts no shadows (beyond shadowDistance,
     /// in a cascade coarser than shadowMaxTexel, or with castShadows off):
     /// there every clump would stand in full sun from foot to tip and a field
@@ -157,6 +161,11 @@ struct GrassDesc {
     /// field is lit as if it faced the sky, so a sun near the horizon hardly reaches it: 6 to 10 gives dry grass at
     /// sunset its bright tips. 0 or more.
     float backlight = 1.0f;
+    /// How the sun lights the field. 0: as if it all faced the sky, like the ground (soft and even; nearly dark under a
+    /// low sun). 1: as upright blades, which a low sun strikes square: each reflects it on its lit side and lets it
+    /// through to the other, and it dies away on its way down through the field (with selfShade). Blades and meshes
+    /// without a texture near the camera use their own sides, cards and far ones the mean over all directions. 0..1.
+    float bladeLight = 0.0f;
     float sway = 1.0f;            ///< Wind sway strength (0 = still).
 
     std::string vertexShader = "grass_field.vert"; ///< Vertex program (SPIR-V name).
@@ -260,6 +269,7 @@ private:
 
     struct Lod {
         std::shared_ptr<Mesh> mesh;
+        std::shared_ptr<Texture> texture; ///< the cards' (null: none)
         std::shared_ptr<Shader> shader;
         std::shared_ptr<Material> material;
         bool cards = false;
@@ -269,7 +279,7 @@ private:
     void updateMaterial();
     MeshData bladeClump() const;
     /// Draws the visible tiles of one LOD; returns {tiles, clumps}.
-    glm::uvec2 drawTiles(RenderContext& ctx, const Lod& lod, const Frustum& frustum, float maxDistance, uint32_t viewIndex);
+    glm::uvec2 drawTiles(RenderContext& ctx, const Lod& lod, const Frustum& frustum, float maxDistance, uint32_t viewIndex, const Mesh* shape = nullptr); ///< `shape`: drawn in place of the level's own mesh
 
     GrassDesc m_desc;
     std::shared_ptr<Texture> m_height, m_mask;

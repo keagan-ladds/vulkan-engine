@@ -86,6 +86,7 @@ struct CloudPush {
     uint32_t depthTex;
     uint32_t skyLut;
     uint32_t stormTex;
+    float wisps;
 };
 constexpr uint32_t kNoiseSize = 64;  // the cloud noise volume's side
 constexpr uint32_t kStormSize = 512; // the storm map's side
@@ -357,6 +358,7 @@ void AtmospherePass::execute(ve::RenderContext& ctx)
         p.noiseTex = m_noise->index();
         p.depthTex = g.sampled(r.sceneDepth());
         p.skyLut = lutIndex;
+        p.wisps = std::clamp(cloudWisps, 0.0f, 1.0f);
         ctx.bindPipeline(m_cloudPipeline);
         ctx.push(p);
         ctx.drawFullscreen();

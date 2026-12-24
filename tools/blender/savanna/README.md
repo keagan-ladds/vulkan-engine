@@ -38,6 +38,7 @@ Everything made lands in `.cache/` (git-ignored).
 | `sprays.py` | Models a leafy twig or a whole grass tuft and bakes it to one card of the atlases (30 of them). |
 | `flora.py` | The plants: one function per species, a seed per variant. Thorn trees lay their spray cards level in layers, broad-leaved trees hang them out; shrubs are stems with cards along them; the euphorbia is ribbed tubes, the termite mound a lumpy cone. |
 | `grasses.py` | The eleven grasses (four of them tall, 1.1 to 3.4 m, on the `tall` atlas) and the jungle scene's four forest grasses (`forest` atlas) as `GrassLayer` tufts: five cards at level 0 (three leaning out, two upright), three at level 1, then far blades: seven and four plain broad blades with no texture or cut-out, in the cards' colours. `export.py --keep-cards` remakes only those and leaves the cards and their texture as they are on disk. |
+| `blades.py` | Grass tufts of real blades (`models/savanna/blades_red_oat`, `blades_thatch`, `blades_tussock.gltf`): folded, drooping, tapering strips and seed stalks, coloured per vertex from green foot to straw tip, no texture. Plain Python (numpy), no Blender. For ground close to the camera, with `GrassLayer::bladeLight` 1 and `shadowLod` 1. |
 | `rocks.py` | The rocks: Poly Haven's Namaqualand granite scans (40,000 to 110,000 triangles a scan) welded, closed and collapsed to five kinds' budgets (hard edges past 60 degrees), a normal map baked from the full scan onto level 0 in the scan's own UVs, colliders for the kinds big enough to stand against. A scan of several pieces gives a variant per piece. |
 | `shots.py` | Look-dev pictures: each plant alone by a 2 m pole, each grass as a scattered patch. |
 | `export.py` | The plants through the jungle's exporter; the grasses as `models/savanna/grass_<name>.gltf`; the grass atlas with its baked occlusion multiplied in (`savanna_grass_tufts.png`, the grass shader has no occlusion map); the rocks as `models/savanna/rock_<kind>.gltf` with tangents (the baked normal map's frame), and a material per scan: its colour, occlusion/roughness and baked normal maps. |
@@ -54,6 +55,7 @@ Triangles at the three levels of detail (`export.py` prints them):
 | Shrubs | 400 to 1,500 | 250 to 1,000 | 70 to 330 |
 | Low plants | 120 to 500 | 60 to 300 | 15 to 50 |
 | Grass tufts | 32 to 40 | 6 to 8 | 4 |
+| Blade tufts | 2,500 to 3,000 | 350 to 500 | 70 to 90, then 10 to 20 |
 | Rocks | 120 to 2,500 | 40 to 850 | 16 to 260 |
 
 The testbed's `render.savanna_plants` holds them to 8,000 / 2,500 / 1,600 /

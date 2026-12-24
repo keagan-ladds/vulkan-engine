@@ -30,7 +30,7 @@ HILL = (-9.0, 598.0)                # the middle of the hill's top
 HILL_FLAT, HILL_FOOT = 8.9, 37.0
 
 SUN_AT = 23.5                       # degrees right of straight ahead
-CLOUDS = (0.0, 7000.0)                 # metres the cloud layer is moved, for a gap in front of the sun
+CLOUDS = (18000.0, 4300.0)          # metres the cloud layer is moved, for a gap in front of the sun
 
 # The river from where it leaves the picture on the right: (degrees, metres, width)
 RIVER = ((52, 118, 24), (38, 112, 24), (26, 104, 25), (15, 110, 24), (5, 120, 24), (-3, 132, 25), (-8, 152, 26), (-7, 180, 28), (0, 206, 28),

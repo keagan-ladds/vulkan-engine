@@ -119,22 +119,26 @@ def main():
     # ---- light and grade: the sunset homestead's --------------------------------------------------
     for name in ("Weather", "DayNight", "SceneLook"):
         out.append(renumber(copy.deepcopy(grade[name]), w))
-    out[-3]["fields"]["coverageScale"] = 1.9
+    out[-3]["fields"]["coverageScale"] = 1.5
     out[-2]["fields"].update(timeOfDay=17.77, sunPathYaw=L.SUN_AT - 137.0, timeKeys=False)
-    out[-1]["fields"].update(fogBaseHeight=L.VALLEY, fogDensity=0.0003, sunShafts=0.5, cloudScale=11000.0, cloudOffset=list(L.CLOUDS), ambient=1.9, exposureEV=1.1)
+    out[-1]["fields"].update(fogBaseHeight=L.VALLEY, fogDensity=0.0003, sunShafts=0.5, cloudScale=11000.0, cloudOffset=list(L.CLOUDS), cloudWisps=0.9, sunDiskSize=3.5, bloom=0.04, ambient=1.6, exposureEV=0.3)
 
     # ---- grass, bushes, trees, stones -----------------------------------------------------------
-    # (The savanna kit's dense tufts. Only the tall ones near the camera cast shadows: a low sun makes those dear.)
-    common = {"maxSlope": 0.5, "colorFrequency": 0.05, "heightFrequency": 0.09, "heightVariation": 0.3, "colorA": [1.30, 1.06, 0.62], "colorB": [1.10, 0.86, 0.47], "maxTilt": 0.14,
-              "lodDistances": [9.0, 24.0, 60.0], "lodBlend": 5.0, "sway": 0.7, "selfShade": 0.35, "backlight": 11.0}
+    # Real blades (tools/blender/savanna/blades.py), lit one by one: the sun stands right behind them. Shadows from a
+    # simpler level, and only close by: a low sun draws every tuft into several cascades.
+    common = {"maxSlope": 0.5, "colorFrequency": 0.05, "heightFrequency": 0.09, "heightVariation": 0.35, "colorA": [1.0, 1.0, 1.0], "colorB": [0.85, 0.8, 0.8], "maxTilt": 0.16,
+              "lodDistances": [7.0, 18.0, 45.0], "lodBlend": 3.0, "sway": 0.7, "selfShade": 0.9, "backlight": 3.0, "bladeLight": 1.0, "fadeStart": 30.0}
+    near = {"biomes": "*:1, Yard:-2.2, Dust:-2", "shadowDistance": 12.0, "shadowLod": 1, "radius": 130.0, "farDensity": 0.45}
     for name, mesh, seed, fields in (
-            ("Red oat grass", "red_oat", 200, {"biomes": "*:1, Yard:-2.2, Dust:-2", "spacing": 0.42, "minHeight": 0.30, "maxHeight": 0.60, "castShadows": False,
-                                               "patchFrequency": 0.05, "patchContrast": 2.2, "patchOffset": 0.15, "radius": 130.0, "fadeStart": 40.0, "farDensity": 0.35}),
-            ("Dry tussock", "dry_tussock", 201, {"biomes": "*:1, Yard:-1.6, Dust:-1.4", "spacing": 0.33, "minHeight": 0.16, "maxHeight": 0.34, "castShadows": False,
-                                                 "patchFrequency": 0.06, "patchContrast": 2.5, "patchOffset": -0.2, "radius": 60.0, "fadeStart": 25.0, "farDensity": 0.35}),
-            ("Dropseed", "dropseed", 205, {"maxGroundHeight": L.VALLEY + 3.0, "biomes": "*:0.7, Yard:-2, Dust:-0.6", "spacing": 0.8, "minHeight": 0.6, "maxHeight": 0.95, "castShadows": False,
-                                           "patchFrequency": 0.03, "patchContrast": 3.0, "patchOffset": 0.6, "radius": 180.0, "fadeStart": 60.0, "farDensity": 0.5})):
-        out.append(w.thing("GrassLayer", name, fields={**common, "mesh": f"models/savanna/grass_{mesh}.gltf", "seed": seed, **fields}))
+            ("Thatching grass", "blades_thatch", 200, {**near, "spacing": 0.42, "minHeight": 0.45, "maxHeight": 0.85, "patchFrequency": 0.09, "patchContrast": 2.6, "patchOffset": 0.45}),
+            ("Red oat grass", "blades_red_oat", 201, {**near, "spacing": 0.38, "minHeight": 0.40, "maxHeight": 0.72, "patchFrequency": 0.07, "patchContrast": 2.4, "patchOffset": 0.2}),
+            ("Tussock", "blades_tussock", 202, {"biomes": "*:1, Yard:-1.6, Dust:-1.4", "spacing": 0.30, "minHeight": 0.16, "maxHeight": 0.36, "radius": 90.0, "farDensity": 0.4,
+                                                "castShadows": False}),
+            # The plain's, beyond them.
+            ("Dropseed", "grass_dropseed", 205, {"maxGroundHeight": L.VALLEY + 3.0, "biomes": "*:0.8, Yard:-2, Dust:-0.6", "spacing": 0.8, "minHeight": 0.6, "maxHeight": 0.95, "castShadows": False,
+                                                 "colorA": [1.3, 1.06, 0.62], "colorB": [1.1, 0.86, 0.47], "lodDistances": [9.0, 24.0, 60.0],
+                                                 "patchFrequency": 0.03, "patchContrast": 3.0, "patchOffset": 0.4, "radius": 260.0, "fadeStart": 90.0, "farDensity": 0.4})):
+        out.append(w.thing("GrassLayer", name, fields={**common, "mesh": f"models/savanna/{mesh}.gltf", "seed": seed, **fields}))
     foliage = copy.deepcopy(source["Foliage"])
     foliage["children"] = [c for c in foliage["children"] if c["name"] not in ("Trench pebbles",)]
     edits = foliage["components"][0]["fields"]
@@ -197,9 +201,9 @@ def main():
     # The rubbish fire behind the house: black smoke that leans with the wind.
     x, z = L.seen(*L.SMOKE)
     out.append(w.thing("GameObject", "Smoke", (x, L.HOUSE[1] + 0.8, z), components=[("ParticleEmitter", {
-        "rate": 55.0, "maxParticles": 1200, "prewarm": 40.0, "lifetimeMin": 13.0, "lifetimeMax": 19.0, "spawnRadius": 0.3, "velocity": [-0.35, 1.1, 0.0],
-        "velocityRandom": [0.1, 0.14, 0.1], "gravity": [-0.045, -0.035, 0.0], "windInfluence": 0.0, "sizeStart": 0.6, "sizeEnd": 2.9, "sizeRandom": 0.4,
-        "colorStart": [0.010, 0.008, 0.007, 0.3], "colorMid": [0.010, 0.008, 0.007, 1.0], "colorEnd": [0.05, 0.04, 0.035, 0.0], "midPoint": 0.2,
+        "rate": 60.0, "maxParticles": 1200, "prewarm": 40.0, "lifetimeMin": 10.0, "lifetimeMax": 18.0, "spawnRadius": 0.12, "velocity": [-0.6, 2.0, 0.0],
+        "velocityRandom": [0.1, 0.25, 0.1], "gravity": [-0.05, -0.05, 0.0], "windInfluence": 0.0, "sizeStart": 0.25, "sizeEnd": 1.3, "sizeRandom": 0.6,
+        "colorStart": [0.010, 0.008, 0.007, 0.3], "colorMid": [0.010, 0.008, 0.007, 1.0], "colorEnd": [0.012, 0.010, 0.009, 0.0], "midPoint": 0.1,
         "rotationSpeed": 0.35, "softness": 1.5, "sprite": "Smoke"})]))
 
     # ---- the hilltop ----------------------------------------------------------------------------

@@ -218,6 +218,7 @@ void GrassPass::setup(RenderGraph&)
         lod.material->setTexture(0, m_height);
         lod.material->setTexture(1, m_mask);
         if (src.texture) lod.material->setTexture(2, src.texture);
+        lod.texture = src.texture;
         m_lods.push_back(std::move(lod));
     }
     updateMaterial();
@@ -427,7 +428,7 @@ void GrassPass::updateMaterial()
         const bool detail = m_detailTexture && m_detailSize.x > 0.0f;
         m.setVector(7, detail ? glm::vec4(m_detailLo, 1.0f / m_detailSize) : glm::vec4(0.0f));
         m.setVector(8, {d.tintColor, d.tinted ? 1.0f : 0.0f}); // (grassTint() in Grass.hpp is the same mix)
-        m.setVector(9, {std::max(d.backlight, 0.0f), 0.0f, 0.0f, 0.0f});
+        m.setVector(9, {std::max(d.backlight, 0.0f), std::max(d.bladeLight, 0.0f), 0.0f, 0.0f});
     }
 }
 
@@ -441,7 +442,7 @@ void GrassPass::declare(PassBuilder& b)
 }
 
 glm::uvec2 GrassPass::drawTiles(RenderContext& ctx, const Lod& lod, const Frustum& frustum, float maxDistance,
-                                 uint32_t viewIndex)
+                                 uint32_t viewIndex, const Mesh* shape)
 {
     Renderer& r = renderer();
     const GrassDesc& d = m_desc;
@@ -458,8 +459,9 @@ glm::uvec2 GrassPass::drawTiles(RenderContext& ctx, const Lod& lod, const Frustu
     const float lodMin = lod.minDistance - halfBlend, lodMax = lod.maxDistance + halfBlend;
     if (lodMin > radius) return {0, 0};
 
-    lod.mesh->bind(ctx.cmd); // (honours a shared mesh's vertex offset)
-    const auto indexCount = static_cast<uint32_t>(lod.mesh->submeshes()[0].indexCount);
+    if (!shape) shape = lod.mesh.get();
+    shape->bind(ctx.cmd); // (honours a shared mesh's vertex offset)
+    const auto indexCount = static_cast<uint32_t>(shape->submeshes()[0].indexCount);
 
     uint32_t tiles = 0, clumps = 0;
     for (int tz = std::max(0, cz - reach); tz <= std::min(m_area.tilesZ - 1, cz + reach); ++tz) {
@@ -518,11 +520,16 @@ void GrassPass::execute(RenderContext& ctx)
 void GrassPass::drawShadow(RenderContext& ctx, const ShadowView& view)
 {
     if (!enabled || !m_desc.castShadows || view.texelSize > m_desc.shadowMaxTexel) return;
-    for (const Lod& lod : m_lods) {
+    for (size_t i = 0; i < m_lods.size(); ++i) {
+        const Lod& lod = m_lods[i];
         const VkPipeline p = lod.shader->pipeline(PassKind::ShadowDirectional);
         if (!p) continue;
         ctx.bindPipeline(p);
-        m_shadowClumps += drawTiles(ctx, lod, view.frustum, m_desc.shadowDistance, view.viewIndex).y;
+        // (The level's own material: it says which clumps are its. Only the shape comes from further down.)
+        size_t from = i;
+        for (int k = 0; k < m_desc.shadowLod && from + 1 < m_lods.size(); ++k)
+            if (m_lods[from + 1].cards == lod.cards && m_lods[from + 1].texture == lod.texture) ++from;
+        m_shadowClumps += drawTiles(ctx, lod, view.frustum, m_desc.shadowDistance, view.viewIndex, m_lods[from].mesh.get()).y;
     }
 }
 
@@ -537,8 +544,10 @@ void GrassPass::onGui()
     ImGui::Checkbox("Cast shadows", &m_desc.castShadows);
     ImGui::SliderFloat("Shadow distance", &m_desc.shadowDistance, 0.0f, 100.0f);
     ImGui::SliderFloat("Shadow max texel", &m_desc.shadowMaxTexel, 0.01f, 0.5f);
+    ImGui::SliderInt("Shadow LOD", &m_desc.shadowLod, 0, 3);
     ImGui::SliderFloat("Self shade", &m_desc.selfShade, 0.0f, 2.0f);
     ImGui::SliderFloat("Backlight", &m_desc.backlight, 0.0f, 20.0f);
+    ImGui::SliderFloat("Blade light", &m_desc.bladeLight, 0.0f, 1.0f);
     ImGui::SliderFloat("Radius", &m_desc.radius, 10.0f, 400.0f);
     ImGui::SliderFloat("Fade start", &m_desc.fadeStart, 0.0f, 200.0f);
     ImGui::SliderFloat("Far density", &m_desc.farDensity, 0.0f, 1.0f);

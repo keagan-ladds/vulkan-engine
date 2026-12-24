@@ -955,8 +955,10 @@ void GrassLayer::update(float dt)
     d.fadeStart = fadeStart;
     d.farDensity = farDensity;
     d.shadowDistance = shadowDistance;
+    d.shadowLod = shadowLod;
     d.selfShade = selfShade;
     d.backlight = backlight;
+    d.bladeLight = bladeLight;
     d.lodBlend = lodBlend;
 }
 
@@ -1706,8 +1708,10 @@ void registerVegetationTypes(TypeRegistry& r)
         t.field("maskResolution", &GrassLayer::maskResolution).range(0.05f, 8.0f).speed(0.01f).tooltip("mask texels per metre");
         t.field("castShadows", &GrassLayer::castShadows);
         t.field("shadowDistance", &GrassLayer::shadowDistance).range(0.0f, 500.0f);
+        t.field("shadowLod", &GrassLayer::shadowLod).range(0, 3).tooltip("casts shadows from this many LODs further down than the one seen: for tufts with many triangles");
         t.field("selfShade", &GrassLayer::selfShade).range(0.0f, 2.0f).speed(0.01f).tooltip("beyond its shadows: how deep the clumps stand in each other's shade (0 = full sun to the foot)");
         t.field("backlight", &GrassLayer::backlight).range(0.0f, 20.0f).speed(0.05f).tooltip("how strongly the blades glow with the sun behind them: 1 = a faint sheen, 6 to 10 = dry grass at sunset");
+        t.field("bladeLight", &GrassLayer::bladeLight).range(0.0f, 1.0f).speed(0.01f).tooltip("0 = the sun lights the field as it does the ground; 1 = as upright blades: a low sun strikes them square and shines through");
     });
 }
 

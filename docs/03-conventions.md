@@ -1498,7 +1498,11 @@ tip and looks flat and bright next to the shadowed grass near the camera:
 knee-high tufts) shades it there without drawing it into the shadow map. The
 field is lit as if it faced the sky, so a sun near the horizon leaves it dark:
 `g.backlight` (1 = a faint sheen; 6 to 10 for dry grass at sunset) is how
-strongly the blades glow when you look towards the sun. A
+strongly the blades glow when you look towards the sun, and `g.bladeLight = 1`
+lights the whole field as upright blades: a low sun strikes them square, bounces
+off one side and shines through the other. Tufts of thousands of triangles
+(`models/savanna/blades_*.gltf`) should cast their shadows from a simpler level,
+`g.shadowLod = 1`: a low sun draws each into several cascades. A
 custom fragment shader gets the same by declaring
 `layout(location = 4) in float inShade;` and setting
 `s.microShadow = veGrassSelfShade(veMaterial(), inShade, inTip, inWorldPos);`
