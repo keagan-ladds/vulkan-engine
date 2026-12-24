@@ -128,7 +128,7 @@ def main():
     common = {"maxSlope": 0.5, "colorFrequency": 0.05, "heightFrequency": 0.09, "heightVariation": 0.3, "colorA": [1.30, 1.06, 0.62], "colorB": [1.10, 0.86, 0.47], "maxTilt": 0.14,
               "lodDistances": [9.0, 24.0, 60.0], "lodBlend": 5.0, "sway": 0.7, "selfShade": 0.35, "backlight": 11.0}
     for name, mesh, seed, fields in (
-            ("Red oat grass", "red_oat", 200, {"biomes": "*:1, Yard:-2.2, Dust:-2", "spacing": 0.42, "minHeight": 0.30, "maxHeight": 0.60, "castShadows": True, "shadowDistance": 14.0,
+            ("Red oat grass", "red_oat", 200, {"biomes": "*:1, Yard:-2.2, Dust:-2", "spacing": 0.42, "minHeight": 0.30, "maxHeight": 0.60, "castShadows": False,
                                                "patchFrequency": 0.05, "patchContrast": 2.2, "patchOffset": 0.15, "radius": 130.0, "fadeStart": 40.0, "farDensity": 0.35}),
             ("Dry tussock", "dry_tussock", 201, {"biomes": "*:1, Yard:-1.6, Dust:-1.4", "spacing": 0.33, "minHeight": 0.16, "maxHeight": 0.34, "castShadows": False,
                                                  "patchFrequency": 0.06, "patchContrast": 2.5, "patchOffset": -0.2, "radius": 60.0, "fadeStart": 25.0, "farDensity": 0.35}),
