@@ -25,6 +25,9 @@ An object of type `Flock` in a scene (or `scene.spawn<ve::Flock>()`):
   their place, and a resting shoal faces upstream as real ones do.
 - **Birds** (`habitat` Air) fly `height` metres over the ground, climb before
   a hill, bank into turns, and flap and glide by turns (`glide`, `beatRate`).
+  The fields' defaults are a small fish's. An egret: `cruiseSpeed` and
+  `routeSpeed` 9, `burstSpeed` 14, `turnRate` 60, `spacing` 1.6, `sight` 8,
+  `spread` 5 to 8, `beatRate` 3.5, `beatSize` 0.6.
 - **Fear.** A `FlockThreat` component on anything scares them when it comes
   within `fleeDistance` (times its `size`), and one's fright spreads to the
   next. `Flock::startle(from, radius)` and `startleAll(scene, from, radius)`

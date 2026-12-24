@@ -4425,11 +4425,15 @@ void AutoTest::menuSteps(const std::function<void(const std::string&)>& log)
         const float above = feet.y - terrain().height(feet.x, feet.z);
         log("menu: the man stands on the ground: " + yes(man && std::abs(above) < 0.12f) + " (" + std::to_string(above) + " m above it), and breathes: " +
             yes(idle && !idle->current().empty() && idle->time() > 0.0f));
-        int smoke = 0, birds = 0;
+        int smoke = 0, birds = 0, flying = 0;
         scene().forEach<vfx::ParticleEmitter>([&](vfx::ParticleEmitter& e) { smoke += int(e.particles().size()); });
         for (const auto& o : scene().objects())
-            if (const auto* f = dynamic_cast<const ve::Flock*>(o.get())) birds += int(f->animals().size());
-        log("menu: smoke already stands over the homestead: " + yes(smoke > 60) + " (" + std::to_string(smoke) + " puffs), birds are about: " + yes(birds > 0));
+            if (const auto* f = dynamic_cast<const ve::Flock*>(o.get())) {
+                birds += int(f->animals().size());
+                for (const auto& bird : f->animals()) flying += glm::length(bird.velocity) > 5.0f ? 1 : 0; // (m/s; slower they would hang in the air)
+            }
+        log("menu: smoke already stands over the homestead: " + yes(smoke > 60) + " (" + std::to_string(smoke) + " puffs), birds fly past: " + yes(birds > 0 && flying == birds) + " (" +
+            std::to_string(flying) + " of " + std::to_string(birds) + ")");
         if (!menu) return;
         s_resume = 101;
         m_step = 102; // (this object goes with the scene)

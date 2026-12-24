@@ -213,10 +213,13 @@ def main():
 
     # ---- life --------------------------------------------------------------------------------------
     # The egrets' round: a long oval across the picture, from its left edge over the river and back.
-    x, z = L.seen(3.0, 70.0)
-    oval = [[round(-30.0 * math.cos(k * math.tau / 10), 2), 0.0, round(15.0 * math.sin(k * math.tau / 10), 2), 0.0] for k in range(10)]
+    x, z = L.seen(2.0, 50.0)
+    oval = [[round(-32.0 * math.cos(k * math.tau / 10), 2), 0.0, round(14.0 * math.sin(k * math.tau / 10), 2), 0.0] for k in range(10)]
     out.append(w.thing("Flock", "Egrets", (x, L.VALLEY, z), fields={
-        "model": "models/wildlife/cattle_egret.gltf", "habitat": 1, "count": 24, "seed": 3, "height": [18.0, 24.0], "spread": 5.0,
+        "model": "models/wildlife/cattle_egret.gltf", "habitat": 1, "count": 24, "seed": 3, "height": [20.0, 25.0], "spread": 5.0,
+        # (the fields' defaults are a fish's)
+        "routeSpeed": 8.5, "cruiseSpeed": 8.5, "burstSpeed": 14.0, "turnRate": 70.0, "spacing": 1.6, "sight": 8.0, "fleeDistance": 0.0,
+        "beatRate": 3.2, "beatSize": 0.6,
         "viewDistance": 900.0, "shadowDistance": 0.0}, components=[("Spline", {"closed": True, "points": oval})]))
     # The camera of the picture: the menu looks from here (MainMenu.cpp), and the player starts here in a test.
     view = w.thing("GameObject", "Menu view", L.EYE)
