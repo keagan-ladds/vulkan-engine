@@ -79,12 +79,13 @@ void main()
     // Beyond the shadow cascades the hills' own shadow comes from
     // vfx::TerrainShade: it climbs through the fog as the sun sets, sooner
     // where a ridge is near. For what else casts (mesh mountains, or no
-    // terrain at all) there's no information out there. Treating that fog as
-    // sunlit makes it glow after the sun has gone behind them, so carry on
-    // with the average sun visibility seen in the last cascade along this ray
-    // (or the camera's own when the ray never got that far). What stands in
-    // the hills' shadow there doesn't count: the whole valley's haze would go
-    // out the moment the shadow reached the camera.
+    // terrain at all) there's no information out there, and treating that fog
+    // as sunlit makes it glow after the sun has gone behind them.
+    // With a terrain: does the sun reach the air above the roofs and trees
+    // around the camera? One answer for the whole picture, and only where
+    // that air is clear of the hills' own shadow.
+    // Without: carry on with the average sun visibility seen in the last
+    // cascade along this ray (or the camera's own when it never got that far).
     int lastCascade = vfxSunCascadeCount() - 1;
     float farVisSum = 0.0, farVisWeight = 0.0;
     float nearVis = vfxSunShadow(ro + sunDir * 0.5);
@@ -94,10 +95,20 @@ void main()
     bool hills = pc.shadeTex != VE_INVALID && lastCascade >= 0;
     float spare;
     float farVis = -1.0; // sun visibility of the fog beyond the cascades but for the hills' shadow (< 0: not known yet)
-    if (hills) { // (the few metres of a ray that count for little must not decide it: start from the camera's)
-        vfxTerrainShade(pc.shadeTex, pc.shadeRect, ro, spare);
-        farVisWeight = lights.directional[0].cascadeSplits[lastCascade] * 0.05;
-        farVisSum = farVisWeight * mix(1.0, nearVis, smoothstep(1.0, 3.0, spare));
+    if (hills) {
+        VeDirectionalLight SL = lights.directional[0];
+        float reach = SL.cascadeSplits[lastCascade];
+        farVis = 0.0;
+        for (int k = 0; k < 4; ++k) {
+            vec3 p = ro + frame.cameraForward.xyz * (reach * 0.6);
+            p.xz += vec2((k & 1) == 0 ? -0.15 : 0.15, (k & 2) == 0 ? -0.15 : 0.15) * reach;
+            p.y = ro.y + 0.4 * reach; // (looking down doesn't lower it)
+            vec3 ndc = (lights.shadowViews[SL.shadow.x + lastCascade] * vec4(p, 1.0)).xyz;
+            bool inside = all(lessThan(abs(ndc.xy), vec2(1.0)));
+            float v = inside ? texture(veDirShadowMap, vec4(ndc.xy * 0.5 + 0.5, float(SL.shadow.z + lastCascade), ndc.z)) : 1.0;
+            vfxTerrainShade(pc.shadeTex, pc.shadeRect, p, spare);
+            farVis += 0.25 * mix(1.0, v, smoothstep(1.0, 3.0, spare));
+        }
     }
 
     // Sun shadow along the ray without a cascade search and a mat4 per step:
@@ -154,13 +165,8 @@ void main()
             vis = farVis;
             if (hills) vis *= vfxTerrainShade(pc.shadeTex, pc.shadeRect, p, spare);
         } else if (cascade == lastCascade) {
-            float counts = ds;
-            if (hills) {
-                vfxTerrainShade(pc.shadeTex, pc.shadeRect, p, spare);
-                counts *= smoothstep(1.0, 3.0, spare); // (well clear of the hills' shadow)
-            }
-            farVisSum += vis * counts;
-            farVisWeight += counts;
+            farVisSum += vis * ds;
+            farVisWeight += ds;
         }
         vec3 light = ambient + sunLight * vis;
         for (uint k = 0u; k < nearCount; ++k) {

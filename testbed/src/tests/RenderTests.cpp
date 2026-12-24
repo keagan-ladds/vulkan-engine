@@ -48,12 +48,14 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/packing.hpp>
 
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <functional>
 #include <iterator>
+#include <numeric>
 #include <optional>
 
 namespace {
@@ -1840,7 +1842,9 @@ class HazeAtSunset : public Test {
     TextureProbe* m_map = nullptr;
     TextureProbe* m_haze = nullptr;
     float m_elevation = kFrom;
-    std::vector<float> m_light;
+    std::vector<float> m_light;                  ///< the haze's light at each elevation
+    static constexpr size_t kColumns = 16;
+    std::vector<std::array<float, kColumns>> m_columns; ///< ... in columns across the picture
     int m_wait = 0;
     bool m_armed = false, m_mapChecked = false;
 
@@ -1893,6 +1897,11 @@ class HazeAtSunset : public Test {
         stamp.height = 40.0f;
         stamp.radius = 40.0f;
         stamp.falloff = 60.0f;
+        // A barn near the camera, its shadow in the haze in front of it: that says nothing about the haze beyond.
+        auto material = r.createStandardMaterial();
+        ve::GameObject& barn = ctx.spawn("Barn");
+        barn.transform().setPosition({-45.0f, 3.0f, 12.0f});
+        barn.addComponent<ve::MeshRenderer>(ve::Mesh::create(r, ve::primitives::cube(glm::vec3(6.0f, 6.0f, 14.0f))), material);
         ve::GameObject* sun = m_terrain->scene().find("Sun"); // (the testbed's own)
         m_sun = sun ? sun->getComponent<ve::DirectionalLight>() : nullptr;
         if (!ctx.check("the testbed has a sun", m_sun != nullptr)) {
@@ -1961,10 +1970,11 @@ class HazeAtSunset : public Test {
         if (!m_mapChecked) checkMap(ctx);
         m_mapChecked = true;
         // The haze in the picture's middle: over the plain between the camera and the hill.
-        double light = 0.0;
+        std::array<float, kColumns> columns{};
         for (uint32_t y = m_haze->height() * 2 / 5; y < m_haze->height() * 3 / 5; ++y)
-            for (uint32_t x = 0; x < m_haze->width(); ++x) light += rgba16f(*m_haze, x, y).g;
-        m_light.push_back(float(light));
+            for (uint32_t x = 0; x < m_haze->width(); ++x) columns[x * kColumns / m_haze->width()] += rgba16f(*m_haze, x, y).g;
+        m_columns.push_back(columns);
+        m_light.push_back(std::accumulate(columns.begin(), columns.end(), 0.0f));
         if (m_elevation > kTo) {
             m_elevation -= kStep;
             aim();
@@ -1979,6 +1989,14 @@ class HazeAtSunset : public Test {
         const float all = *std::max_element(m_light.begin(), m_light.end());
         ctx.check("the haze darkens as the sun sinks behind the hill", m_light.back() < 0.4f * all, "to " + fmt(100.0f * m_light.back() / all, 0) + " % of its brightest");
         ctx.check("bit by bit", drop < 0.16f * all, "largest drop in half a degree: " + fmt(100.0f * drop / all, 1) + " %, at " + fmt(at, 1) + " degrees");
+        float rise = 0.0f, when = 0.0f;
+        for (size_t i = 1; i < m_columns.size(); ++i)
+            for (size_t c = 0; c < kColumns; ++c)
+                if (const float more = (m_columns[i][c] - m_columns[i - 1][c]) / m_columns[0][c]; more > rise) {
+                    rise = more;
+                    when = kFrom - kStep * float(i);
+                }
+        ctx.check("nowhere does it light up on the way, the barn's shadow or not", rise < 0.01f, "largest rise in half a degree: " + fmt(100.0f * rise, 1) + " %, at " + fmt(when, 1) + " degrees");
         ctx.pass();
     }
     /// The passes' settings before the test.
