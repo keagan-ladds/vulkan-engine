@@ -140,6 +140,8 @@ public:
     float fogDensity = 0.005f;  ///< vfx::VolumetricFogPass::density (per metre at fogBaseHeight)
     float fogHeightFalloff = 0.06f;
     float fogBaseHeight = 0.0f;
+    glm::vec3 fogTint{1.0f, 0.97f, 0.92f}; ///< vfx::VolumetricFogPass::albedo: the haze's own colour (linear RGB)
+    float fogDistance = 0.0f;  ///< vfx::VolumetricFogPass::surfaceDistance: how far the haze over the land still grows (m); 0 = the pass's 900 m
     float sunShafts = 0.4f;
     bool clouds = true;         ///< vfx::AtmospherePass::clouds (off: a clear sky, graded by the haze alone)
     float cloudScale = 0.0f;    ///< vfx::AtmospherePass::baseScale: metres per cloud noise tile (smaller = more, smaller clouds); 0 = the pass's own

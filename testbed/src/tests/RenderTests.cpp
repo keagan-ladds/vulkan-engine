@@ -1575,7 +1575,7 @@ public:
             {"whistling_thorn", 2500, true, true, true}, {"sicklebush", 1600, false, true, true},     {"croton", 1600, false, true, true},
             {"guarri", 1600, false, true, true},         {"raisin_bush", 1600, false, true, true},    {"thorn_sapling", 600, false, true, true},
             {"dwarf_shrub", 600, false, true, true},     {"aloe", 600, false, true, false},            {"wild_sisal", 600, false, true, true},
-            {"termite_mound", 600, true, false, false}};
+            {"termite_mound", 600, true, false, false},  {"thicket", 1600, false, true, true}};
         size_t variants = 0;
         std::string badLevels, badBudget, badLeaves, badColliders, badWind;
         for (const Plant& plant : kPlants) {
@@ -1829,6 +1829,87 @@ class SunPath : public Test {
     }
 };
 TB_TEST(SunPath, "render.sun_path", "DayNightCycle::sunPathYaw turns where the sun rises and sets, not how high it stands; its light fades out at sunset, later on the clouds");
+
+/// VolumetricFogPass::surfaceDistance: a wall 1.5 km away, in an even haze of 0.001 a metre, is seen through 900 m of it by
+/// default (maxDistance) and through all 1.5 km with a surfaceDistance beyond the wall; the sky beside it stays as it was.
+class FogDistance : public Test {
+    vfx::VolumetricFogPass* m_fog = nullptr;
+    vfx::AtmospherePass* m_sky = nullptr;
+    TextureProbe* m_haze = nullptr;
+    int m_shot = 0, m_wait = 0;
+    bool m_armed = false;
+    float m_wall[2]{}, m_beside[2]{}; ///< what passes the haze (0..1) with surfaceDistance 0 and 3000
+    /// The passes' settings before the test.
+    struct {
+        bool sky, clouds, ambient, fog, temporal;
+        float density, falloff, noise, reach;
+    } m_before{};
+
+    template <class T>
+    static T* pass(ve::RenderGraph& g)
+    {
+        T* p = g.findPass<T>();
+        if (!p) {
+            p = &g.addPass<T>();
+            p->enabled = false; // (stays, switched off, when the test ends)
+        }
+        return p;
+    }
+    void setup(Context& ctx) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        m_sky = pass<vfx::AtmospherePass>(r.graph());
+        m_fog = pass<vfx::VolumetricFogPass>(r.graph());
+        m_before = {m_sky->enabled, m_sky->clouds, m_sky->driveAmbient, m_fog->enabled, m_fog->temporal, m_fog->density, m_fog->heightFalloff, m_fog->noise, m_fog->surfaceDistance};
+        m_sky->enabled = m_fog->enabled = true;
+        m_sky->clouds = m_sky->driveAmbient = false;
+        m_fog->temporal = false; // every frame is the whole picture
+        m_fog->density = 0.001f;
+        m_fog->heightFalloff = 0.0f;
+        m_fog->noise = 0.0f;
+        m_haze = &probe("Testbed fog probe", ve::RenderStage::Transparent, 60, [](ve::Renderer&, ve::RenderGraph& g) { return g.texture("FogBuffer"); }, 8u);
+        ve::GameObject& wall = ctx.spawn("Wall");
+        wall.transform().setPosition({0.0f, 0.0f, -1505.0f});
+        wall.addComponent<ve::MeshRenderer>(ve::Mesh::create(r, ve::primitives::cube(glm::vec3(400.0f, 4000.0f, 10.0f))), r.createStandardMaterial());
+        ctx.lookAt({0.0f, 30.0f, 0.0f}, {0.0f, 90.0f, -100.0f});
+    }
+    ~FogDistance() override
+    {
+        if (!m_fog) return;
+        m_sky->enabled = m_before.sky;
+        m_sky->clouds = m_before.clouds;
+        m_sky->driveAmbient = m_before.ambient;
+        m_fog->enabled = m_before.fog;
+        m_fog->temporal = m_before.temporal;
+        m_fog->density = m_before.density;
+        m_fog->heightFalloff = m_before.falloff;
+        m_fog->noise = m_before.noise;
+        m_fog->surfaceDistance = m_before.reach;
+    }
+    void update(Context& ctx, float) override
+    {
+        m_fog->surfaceDistance = m_shot ? 3000.0f : 0.0f;
+        if (!m_armed) {
+            if (settling(ctx, 10) || ++m_wait < 4) return;
+            m_wait = 0;
+            m_haze->arm();
+            m_armed = true;
+            return;
+        }
+        if (!m_haze->ready()) return;
+        m_armed = false;
+        const uint32_t w = m_haze->width(), h = m_haze->height();
+        m_wall[m_shot] = rgba16f(*m_haze, w / 2, h / 2).a;
+        m_beside[m_shot] = rgba16f(*m_haze, w / 16, h / 4).a;
+        if (++m_shot < 2) return;
+        // (The view climbs 31 degrees: the wall is 1500 / cos(31) = 1750 m along it.)
+        ctx.check("by default the haze in front of a far wall ends at maxDistance", std::abs(m_wall[0] - std::exp(-0.9f)) < 0.05f, fmt(m_wall[0], 3) + " passes, expected 0.407");
+        ctx.check("with a surfaceDistance beyond it all of the way counts", std::abs(m_wall[1] - std::exp(-1.75f)) < 0.05f, fmt(m_wall[1], 3) + " passes, expected 0.174");
+        ctx.check("the sky's haze stays as it was", std::abs(m_beside[0] - m_beside[1]) < 0.01f, fmt(m_beside[0], 3) + " and " + fmt(m_beside[1], 3));
+        ctx.pass();
+    }
+};
+TB_TEST(FogDistance, "render.fog_distance", "VolumetricFogPass::surfaceDistance: how far off the haze in front of the land still grows, apart from the sky's");
 
 /// vfx::TerrainShade and the fog that reads it: a hill's shadow over a plain far beyond the sun's shadow cascades. Its map
 /// against the terrain's own heights, and the haze of the valley as the sun sinks behind the hill: it fades, where it used

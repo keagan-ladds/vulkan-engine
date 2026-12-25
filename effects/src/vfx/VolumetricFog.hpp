@@ -43,6 +43,9 @@ public:
     float noise = 0.6f;          ///< 0 = uniform, 1 = very patchy
     float anisotropy = 0.55f;    ///< forward scattering: glow towards the sun
     float maxDistance = 900.0f;  ///< fog ray length for sky pixels
+    /// How far off the haze in front of a surface still grows (m); 0 = maxDistance. In a wide landscape several km:
+    /// each range of hills then stands paler behind the last, instead of all alike beyond maxDistance.
+    float surfaceDistance = 0.0f;
     int steps = 24;  ///< Raymarch steps per pixel without temporal (quality vs speed).
     /// Accumulate the fog over frames (TemporalAccumulator; sky pixels by view
     /// direction): temporalSteps per frame instead of `steps`, and a sharper

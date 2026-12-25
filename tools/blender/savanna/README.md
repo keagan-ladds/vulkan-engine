@@ -44,6 +44,11 @@ Everything made lands in `.cache/` (git-ignored).
 | `export.py` | The plants through the jungle's exporter; the grasses as `models/savanna/grass_<name>.gltf`; the grass atlas with its baked occlusion multiplied in (`savanna_grass_tufts.png`, the grass shader has no occlusion map); the rocks as `models/savanna/rock_<kind>.gltf` with tangents (the baked normal map's frame), and a material per scan: its colour, occlusion/roughness and baked normal maps. |
 | `game_scene.py` | Writes `scenes/savanna_foliage.json`: terrain, dry river with its banks, a track, 28 foliage layers (6 of them rocks) and 7 grass layers. |
 
+The thicket (`flora.thicket`) is built the other way round from the other shrubs: a lumpy opaque body, covered with
+the kit's own leafage tile, under cards that each hold a whole mass of sprays (`export.write_thicket_atlas`, drawn
+from the broad-leaf atlas). The open shrubs show sky between their stems and vanish at a hundred metres; it stays a dark
+clump to the horizon. Use it for scrub that is looked at from far off, the others where the player walks.
+
 ## Budgets
 
 Triangles at the three levels of detail (`export.py` prints them):

@@ -295,6 +295,15 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   of real blades affordable in the shadow map.
 - **`vfx::AtmospherePass::cloudOffset`** moves the clouds a sky starts with,
   and **`cloudWisps`** frays their edges (0, the default: crisp cumulus).
+- **`vfx::VolumetricFogPass::surfaceDistance`**: how far off the haze in
+  front of the land still grows, apart from the sky's `maxDistance`; 0, the
+  default, is that. With several km each range of hills stands paler behind
+  the last. The sandbox's `SceneLook` has it as `fogDistance`, and the haze's
+  own colour as `fogTint`.
+- **`models/savanna/thicket.gltf`** for the sandbox: a closed evergreen
+  clump, solid at every distance, for scrub seen from afar. The title
+  scene's valley is grown over with it, rolls, and has five ranges of hills
+  behind it.
 - **Grass tufts of real blades** for the sandbox, `models/savanna/blades_red_oat`,
   `blades_thatch` and `blades_tussock.gltf` (`tools/blender/savanna/blades.py`):
   folded, drooping blades with vertex colours and no texture, four levels of

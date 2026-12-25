@@ -111,6 +111,8 @@ VE_REGISTER_TYPE(SceneLook, "SceneLook")
     t.field("fogDensity", &SceneLook::fogDensity).range(0.0f, 0.1f).speed(0.0002f);
     t.field("fogHeightFalloff", &SceneLook::fogHeightFalloff).range(0.0f, 1.0f).speed(0.002f);
     t.field("fogBaseHeight", &SceneLook::fogBaseHeight);
+    t.field("fogTint", &SceneLook::fogTint).color().tooltip("the haze's own colour, on top of the light it catches");
+    t.field("fogDistance", &SceneLook::fogDistance).range(0.0f, 10000.0f).speed(20.0f).tooltip("how far the haze over the land still grows (m): several km for hills behind hills; 0 = 900 m");
     t.field("sunShafts", &SceneLook::sunShafts).range(0.0f, 4.0f).speed(0.01f);
     t.field("clouds", &SceneLook::clouds);
     t.field("cloudScale", &SceneLook::cloudScale).range(0.0f, 30000.0f);
@@ -159,7 +161,7 @@ std::function<void(ve::Renderer&)> SceneLook::remember(ve::Renderer& renderer)
     using Sky = vfx::AtmospherePass;
     using Grade = vfx::ColorGradingPass;
     using Dof = vfx::DepthOfFieldPass;
-    keep(std::type_identity<Fog>{}, &Fog::density, &Fog::heightFalloff, &Fog::baseHeight, &Fog::sunShafts);
+    keep(std::type_identity<Fog>{}, &Fog::density, &Fog::heightFalloff, &Fog::baseHeight, &Fog::surfaceDistance, &Fog::albedo, &Fog::sunShafts);
     keep(std::type_identity<Sky>{}, &Sky::haze, &Sky::multipleScattering, &Sky::clouds, &Sky::sunDiskSize, &Sky::sunDiskBrightness, &Sky::baseScale,
          &Sky::detailStrength, &Sky::cloudOffset, &Sky::cloudWisps, &Sky::ambientScale, &Sky::groundBounce, &Sky::groundAlbedo, &Sky::sunTint);
     keep(std::type_identity<vfx::BloomPass>{}, &vfx::BloomPass::intensity);
@@ -184,6 +186,8 @@ void SceneLook::apply(ve::Renderer& renderer) const
         fog->density = fogDensity;
         fog->heightFalloff = fogHeightFalloff;
         fog->baseHeight = fogBaseHeight;
+        fog->surfaceDistance = fogDistance;
+        fog->albedo = fogTint;
         fog->sunShafts = sunShafts;
     }
     if (auto* sky = g.findPass<vfx::AtmospherePass>()) {

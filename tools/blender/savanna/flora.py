@@ -31,13 +31,14 @@ pl.BARKS.update({
     "bark_twig": ("bark_brown_02", (0.7, 0.65, 0.6)),          # twigs inside the baked sprays
     "soil_mound": ("red_laterite_soil_stones", (0.74, 0.6, 0.48)),
 })
-pl.TRANSLUCENCY.update({"thorn": 0.4, "broad": 0.35, "grass": 0.5, "tall": 0.5, "forest": 0.5})
-pl.TRANSMIT_GAIN.update({"thorn": 2.0, "broad": 1.8, "grass": 1.6, "tall": 1.6, "forest": 1.6})
+pl.TRANSLUCENCY.update({"thicket": 0.35, "thorn": 0.4, "broad": 0.35, "grass": 0.5, "tall": 0.5, "forest": 0.5})
+pl.TRANSMIT_GAIN.update({"thicket": 1.8, "thorn": 2.0, "broad": 1.8, "grass": 1.6, "tall": 1.6, "forest": 1.6})
 pl.TREE_LAYERS |= {"large tree", "small tree"}
 pl.WIND_REF.update({"large tree": 3.0, "small tree": 2.0, "shrub": 1.0, "low": 1.0})
 pl.BARKS.update({
     "bark_fig": ("bark_willow_02", (1.0, 0.93, 0.74)),         # the sycamore fig's yellowish bark
     "bark_dead": ("bark_willow_02", (0.95, 0.93, 0.9)),        # sun-bleached dead wood
+    "leafage": ("bark_brown_02", (0.25, 0.32, 0.14)),          # a thicket's heart (in the game: export.write_leafage's own texture)
 })
 
 from plants import crown_cards, crown_field, from_yup, leaf_tint, wood  # noqa: E402
@@ -451,6 +452,90 @@ def croton(m, rnd):
 def guarri(m, rnd):
     _bush(m, rnd, rnd.uniform(1.8, 2.8), rnd.randint(7, 9), ("spray_oval_a", "spray_oval_b"), (0.95, 1.35), 10, lean=(5, 35), bend=0.4,
           stem_r=0.03, hang=0.5, tint=(0.78, 0.86, 0.78), up=(-0.5, 0.8))
+
+
+#: the thicket atlas's two cards, each a mass of sprays (``export.write_thicket_atlas`` draws them)
+CLUMPS = {"clump_a": {"aspect": 1.0, "atlas": "thicket", "pivot": 0.0, "uv": [0.004, 0.008, 0.496, 0.992]},
+          "clump_b": {"aspect": 1.0, "atlas": "thicket", "pivot": 0.0, "uv": [0.504, 0.008, 0.996, 0.992]}}
+
+
+def _lumps(m, rnd, height, spread, count):
+    """The rounded bodies of a thicket: [(centre, radii)], one in the middle and the rest leaning on it."""
+    lumps = [(np.array([0.0, 0.0, height * 0.42]), np.array([spread * 0.36, spread * 0.34, height * 0.55]))]
+    a0 = rnd.uniform(0, TAU)
+    for k in range(count - 1):
+        a = a0 + TAU * (k + rnd.uniform(-0.25, 0.25)) / (count - 1)
+        h = height * rnd.uniform(0.5, 0.86)
+        r = spread * rnd.uniform(0.20, 0.29)
+        lumps.append((heading(a) * (spread * 0.5 - r * 0.9) + UP * h * 0.4, np.array([r, r * rnd.uniform(0.85, 1.15), h * 0.58])))
+    return lumps
+
+
+@species("thicket", "Carissa, Euclea and Rhus", "shrub",
+         "Evergreen thicket: num-num, guarri and karee grown into one rounded, closed clump down to the ground. What makes the "
+         "veld dark from afar. Its heart is an opaque lumpy body, under cards that each hold a mass of leaves.", seeds=(1, 2, 3, 4))
+def thicket(m, rnd):
+    height, spread = rnd.uniform(1.9, 2.9), rnd.uniform(3.6, 5.2)
+    lumps = _lumps(m, rnd, height, spread, 5)
+    tint = (rnd.uniform(0.80, 0.98), rnd.uniform(0.86, 0.95), rnd.uniform(0.66, 0.82))
+    bumps = [(heading(rnd.uniform(0, TAU), rnd.uniform(-0.3, 1.4)), rnd.uniform(0.06, 0.20)) for _ in range(9)]
+    level = m.lod
+
+    def buried(p, own, share):
+        return any(k != own and np.linalg.norm((p - c) / r) < share for k, (c, r) in enumerate(lumps))
+
+    def shade(p):        # dark at the foot and where the clump folds in
+        return 0.34 + 0.66 * min(1.0, max(0.0, float(p[2]) / height)) ** 0.8
+
+    # The heart.
+    around, up = ((10, 5), (8, 4), (6, 3))[level]
+    fill = (0.66, 0.67, 0.70)[level]
+    for own, (c, r) in enumerate(lumps):
+        grid = []
+        for i in range(up + 1):
+            e = -0.75 + (math.pi / 2 + 0.75) * i / up
+            row = []
+            for j in range(around + 1):
+                d = heading(TAU * (j % around) / around + 0.4 * own, e)
+                swell = 1.0 + sum(w * max(0.0, float(np.dot(d, b))) ** 6 for b, w in bumps) - 0.06
+                p = c + d * r * fill * swell
+                p[2] = max(p[2], -0.08)
+                k = m.vert(p, ((j / around * TAU * r[0] + own * 0.37) / 1.6, p[2] / 1.6 + 0.5 * math.cos(e)), _tinted((shade(p) * (0.4, 0.42, 0.5)[level],) * 3, tint),
+                           (0.25 * max(0.0, p[2]) / height, 0.0, 0.1 * own))
+                m.n[k] = norm(d / r + UP * 0.15)
+                row.append((k, p))
+            grid.append(row)
+        for i in range(up):
+            for j in range(around):
+                quad = (grid[i][j], grid[i][j + 1], grid[i + 1][j + 1], grid[i + 1][j])
+                if all(p[2] < 0.0 for _, p in quad) or all(buried(p, own, 0.6) for _, p in quad):
+                    continue
+                ids = [k for k, _ in quad]
+                m.face("leafage", *(ids if i < up - 1 else ids[:3]))
+
+    # The leaves: whole masses of them to a card, laid over it like scales that lift at their upper edges.
+    pl.sprites().update(CLUMPS)
+    m.keep, m.grow = 1.1, 1.0                    # (the levels' own numbers of cards, not thinned again)
+    total, length = ((230, (0.65, 1.0)), (120, (0.85, 1.25)), (42, (1.4, 1.9)))[level]
+    size = [float(r[0] * r[2]) for _, r in lumps]
+    for own, (c, r) in enumerate(lumps):
+        count = max(3, round(total * size[own] / sum(size)))
+        for k in range(count):
+            z = 1.0 - (k + 0.5) / count * 1.45
+            d = heading(k * 2.39996 + own, math.asin(max(-0.6, min(1.0, z))))
+            p = c + d * r * rnd.uniform(0.80, 0.98)
+            if p[2] < 0.0 or buried(p, own, 0.84):
+                continue
+            out = norm(d / r)
+            along = norm(UP * 0.8 + heading(rnd.uniform(0, TAU), 0.0) * 0.9 + out * rnd.uniform(0.2, 1.0))
+            along = norm(along - out * float(np.dot(along, out)) + out * rnd.uniform(0.2, 1.4))
+            first = len(m.v)
+            long = rnd.uniform(*length)
+            # (one quad to a card at level 2: 36 cards at the cost of 18)
+            blade(m, rnd.choice(tuple(CLUMPS)), p - along * long * 0.5, along, out, long, segs=2, cols=1, droop=0.5 * rnd.uniform(0.2, 1.2),
+                  fold=0.0, twist=rnd.uniform(-0.3, 0.3), col=_tinted(leaf_tint(rnd, shade(p) * 1.7 - 0.7, spread=0.08), tint))
+            for i in range(first, len(m.v)):     # lit as the clump's surface, not each card for itself
+                m.n[i] = norm(norm((np.array(m.v[i]) - c) / r) + UP * 0.2)
 
 
 @species("raisin_bush", "Grewia spp.", "shrub",

@@ -29,7 +29,7 @@ import os
 import sys
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageFilter
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -49,7 +49,7 @@ jx = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(jx)
 
 #: light through a leaf in the engine: (share, tint), per atlas
-jx.LEAF_THROUGH.update({"thorn": (0.45, (0.95, 1.0, 0.55)), "broad": (0.4, (0.95, 1.0, 0.55)), "grass": (0.5, (1.0, 0.95, 0.6))})
+jx.LEAF_THROUGH.update({"thicket": (0.35, (0.95, 1.0, 0.55)), "thorn": (0.45, (0.95, 1.0, 0.55)), "broad": (0.4, (0.95, 1.0, 0.55)), "grass": (0.5, (1.0, 0.95, 0.6))})
 jx.NO_STUMP |= {"termite_mound"}
 
 GRASS_TEXTURE = "savanna_grass_tufts.png"
@@ -71,6 +71,86 @@ def write_grass_texture(assets, atlas="grass"):
     Image.fromarray(np.clip(albedo + 0.5, 0, 255).astype(np.uint8), "RGBA").save(os.path.join(out, name), optimize=True)
     with open(os.path.join(out, name + ".texture"), "w") as f:      # keeps the cut-out's coverage in the mips
         f.write('{"type": "Color", "alphaCutoff": 0.5}\n')
+
+
+def write_thicket_atlas():
+    """The thicket's leaf atlas (1024 x 512, ``.cache/textures``): two cards, each a round mass of the broad-leaf atlas's
+    oval sprays, each shading what lies behind it."""
+    S, folder, size = plants.lv.SET, plants.lv.DEFAULT_OUT, 512
+    rng = np.random.default_rng(7)
+    sheets = [np.asarray(Image.open(os.path.join(folder, f"{S}_broad_{m}.png")).convert("RGBA")) for m in ("albedo", "normal")]
+    sprays = []
+    for name in ("spray_oval_a", "spray_oval_b"):
+        u0, v0, u1, v1 = plants.sprites()[name]["uv"]
+        h, w = sheets[0].shape[:2]
+        sprays.append([Image.fromarray(s[round((1 - v1) * h):round((1 - v0) * h), round(u0 * w):round(u1 * w)]) for s in sheets])
+    sheet = {"albedo": Image.new("RGBA", (2 * size, size)), "normal": Image.new("RGB", (2 * size, size)), "orm": Image.new("RGB", (2 * size, size))}
+    for card in range(2):
+        colour, normal = np.zeros((size, size, 3), np.float32) + (34, 42, 18), np.zeros((size, size, 3), np.float32) + (0, 0, 1)
+        alpha, light = np.zeros((size, size, 1), np.float32), np.zeros((size, size, 1), np.float32) + 0.35
+        count = 40
+        for k in range(count):
+            t = k / (count - 1)                      # back to front, rim to middle
+            angle, px = rng.uniform(0, 360), int(rng.uniform(230, 330))
+            reach = (0.5 * size - 4) * (1 - 0.95 * t ** 0.8) * rng.uniform(0.55, 1.0)     # how far out its tip is (ragged: the outline must not blur to a disc)
+            a, n = (np.asarray(im.resize((px, px), Image.LANCZOS).rotate(angle, expand=True, resample=Image.BICUBIC), np.float32) for im in sprays[k % 2])
+            c, s = np.cos(np.radians(angle)), np.sin(np.radians(angle))
+            n = n[..., :3] / 127.5 - 1               # (OpenGL normals; the sprite is turned anticlockwise)
+            n = np.stack([c * n[..., 0] - s * n[..., 1], s * n[..., 0] + c * n[..., 1], n[..., 2]], -1)
+            # The sprite's foot is at its bottom: after the turn its tip points to (-sin, cos).
+            mx, my = 0.5 * size - s * (reach - 0.5 * px), 0.5 * size - c * (reach - 0.5 * px)
+            y0, x0 = int(my - a.shape[0] / 2), int(mx - a.shape[1] / 2)
+            ys, xs = np.arange(a.shape[0]) + y0, np.arange(a.shape[1]) + x0
+            ok_y, ok_x = (ys >= 0) & (ys < size), (xs >= 0) & (xs < size)
+            at, own = np.ix_(ys[ok_y], xs[ok_x]), np.ix_(ok_y, ok_x)
+            cover = np.clip(a[own][..., 3:] / 255 * 1.6 - 0.2, 0, 1)
+            # (A wide shadow: what separates the sprays when the leaves are too small to see.)
+            shadow = np.asarray(Image.fromarray(np.clip(a[..., 3], 0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(12)), np.float32)[own][..., None] / 255
+            light[at] = (light[at] * (1 - 0.75 * shadow)) * (1 - cover) + rng.uniform(0.35, 1.0) * cover
+            colour[at] = colour[at] * (1 - cover) + a[own][..., :3] * rng.uniform(0.85, 1.12) * cover
+            normal[at] = normal[at] * (1 - cover) + n[own] * cover
+            alpha[at] = np.maximum(alpha[at], cover)
+        # Tufts a hand or two across, lit and shaded, and an outline as ragged: the card is 25 pixels wide where it is mostly
+        # seen, and without them its mips are a flat disc.
+        def tufts(cells):
+            grid = Image.fromarray((rng.random((cells, cells)) * 255).astype(np.uint8)).resize((size, size), Image.BICUBIC)
+            return np.asarray(grid, np.float32)[..., None] / 255
+        lit = np.clip(0.5 + 1.5 * (0.6 * tufts(9) + 0.4 * tufts(17) - 0.5), 0, 1)
+        light *= 0.35 + 0.95 * lit
+        yy, xx = np.mgrid[:size, :size] / (0.5 * size) - 1
+        alpha *= np.clip((0.42 + 0.95 * (0.65 * tufts(8) + 0.35 * tufts(16)) - np.hypot(xx, yy)[..., None]) * 24, 0, 1)
+        normal /= np.maximum(np.linalg.norm(normal, axis=-1, keepdims=True), 1e-6)
+        box = (card * size, 0)
+        # (Where nothing is, the mean leaf colour: it is what the edges blend to in the mips.)
+        mean = (colour * light * alpha).sum((0, 1)) / alpha.sum()
+        rgb = colour * (0.25 + 1.15 * light) * (alpha > 0.02) + mean * (alpha <= 0.02)
+        sheet["albedo"].paste(Image.fromarray(np.clip(np.concatenate([rgb, alpha * 255], -1), 0, 255).astype(np.uint8), "RGBA"), box)
+        sheet["normal"].paste(Image.fromarray(np.clip(normal * 127.5 + 128, 0, 255).astype(np.uint8)), box)
+        orm = np.concatenate([light * 255, np.full_like(light, 178), np.zeros_like(light)], -1)
+        sheet["orm"].paste(Image.fromarray(np.clip(orm, 0, 255).astype(np.uint8)), box)
+    for key, im in sheet.items():
+        im.save(os.path.join(folder, f"{S}_thicket_{key}.png"))
+
+
+def write_leafage(assets):
+    """What a thicket's opaque heart is covered with (the ``leafage`` group): the thicket's cards laid over one another as a
+    512 px tile of 1.6 m; and its material."""
+    S = plants.lv.SET
+    rng = np.random.default_rng(5)
+    sheet = Image.open(os.path.join(plants.lv.DEFAULT_OUT, f"{S}_thicket_albedo.png"))
+    size = 512
+    tile = np.zeros((size, size, 3), np.float32)
+    for k in range(40):
+        px = int(rng.uniform(260, 340))
+        card = sheet.crop((k % 2 * 512, 0, k % 2 * 512 + 512, 512)).resize((px, px), Image.LANCZOS).rotate(rng.uniform(0, 360), expand=True, resample=Image.BICUBIC)
+        a = np.asarray(card, np.float32)
+        at = np.ix_((np.arange(a.shape[0]) + rng.integers(size)) % size, (np.arange(a.shape[1]) + rng.integers(size)) % size)
+        tile[at] = tile[at] * (1 - a[..., 3:] / 255) + a[..., :3] * (a[..., 3:] / 255)
+    Image.fromarray(np.clip(tile, 0, 255).astype(np.uint8)).save(os.path.join(assets, "textures", S, f"{S}_leafage_albedo.jpg"), quality=86)
+    with open(os.path.join(assets, "materials", S, f"{S}_leafage.material"), "w") as f:
+        json.dump({"version": 1, "mode": "Opaque", "albedo": f"textures/{S}/{S}_leafage_albedo.jpg", "baseColor": [1.0, 1.0, 1.0, 1.0], "roughness": 0.9,
+                   "metallic": 0.0, "vertexColorWeight": 1.0}, f, indent=2)
+        f.write("\n")
 
 
 def write_grass_material(assets):
@@ -260,8 +340,12 @@ def main(argv=None):
     rock_names = [n for n in names if n in rocks.KINDS]
     plant_names = [n for n in names if n in plants.SPECIES]
     grass_names = [n for n in names if n in grasses.GRASSES]
+    if "thicket" in plant_names and not args.no_textures:
+        write_thicket_atlas()
     if plant_names:
         jx.main(plant_names + (["--assets", args.assets]) + (["--no-textures"] if args.no_textures else []))
+        if "thicket" in plant_names and not args.no_textures:
+            write_leafage(args.assets)
     report_path = os.path.join(args.assets, "models", plants.lv.SET, f"{plants.lv.SET}_grasses.json")
     report = {}
     if os.path.exists(report_path):

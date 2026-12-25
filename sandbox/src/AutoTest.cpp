@@ -2798,7 +2798,8 @@ void AutoTest::update(float dt)
             engine().quit();
             m_step = 100;
         }
-    } else if (m_step == 3 && m_t > 4.0f) {
+    } else if (m_step == 3 && m_t > 4.0f && (scene().findFirst<ve::Foliage>()->system()->stats().farInstances > 0 || m_t > 20.0f)) {
+        // (The far lists come from jobs in real time, the clock here runs on fixed steps: on a busy machine none may be there yet.)
         auto* foliageObject = scene().findFirst<ve::Foliage>();
         ve::FoliageSystem* foliage = foliageObject->system();
         const ve::FoliageStats& fs = foliage->stats();
@@ -4434,6 +4435,18 @@ void AutoTest::menuSteps(const std::function<void(const std::string&)>& log)
             }
         log("menu: smoke already stands over the homestead: " + yes(smoke > 60) + " (" + std::to_string(smoke) + " puffs), birds fly past: " + yes(birds > 0 && flying == birds) + " (" +
             std::to_string(flying) + " of " + std::to_string(birds) + ")");
+        // The scrub that makes the valley dark, and none of it between the camera and the view.
+        const auto* foliage = scene().findFirst<ve::Foliage>();
+        size_t valley = 0, hilltop = 0;
+        if (foliage && foliage->system() && view)
+            for (const char* name : {"Thickets", "Lone thickets"}) {
+                const int layer = foliage->layerIndex(name);
+                if (layer < 0) continue;
+                const glm::vec3 eye = view->transform().position();
+                valley += foliage->system()->query(uint32_t(layer), {eye.x, eye.z - 250.0f}, 200.0f).size();
+                hilltop += foliage->system()->query(uint32_t(layer), {eye.x, eye.z}, 10.0f).size();
+            }
+        log("menu: scrub covers the valley and leaves the hilltop free: " + yes(valley > 500 && hilltop == 0) + " (" + std::to_string(valley) + " and " + std::to_string(hilltop) + " thickets)");
         if (!menu) return;
         s_resume = 101;
         m_step = 102; // (this object goes with the scene)

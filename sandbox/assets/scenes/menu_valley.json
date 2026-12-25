@@ -869,9 +869,9 @@
     1.0
    ],
    "scale": [
-    1.0,
-    1.0,
-    1.0
+    1.35,
+    1.35,
+    1.35
    ],
    "components": [
     {
@@ -940,7 +940,7 @@
    "fields": {
     "startWeather": 0,
     "windSound": "audio/wind_loop.wav",
-    "coverageScale": 1.5
+    "coverageScale": 1.4
    }
   },
   {
@@ -997,8 +997,8 @@
    "fields": {
     "gameProps": false,
     "hud": false,
-    "fogDensity": 0.0003,
-    "fogHeightFalloff": 0.03,
+    "fogDensity": 0.00028,
+    "fogHeightFalloff": 0.004,
     "fogBaseHeight": 10.0,
     "sunShafts": 0.5,
     "haze": 1.6,
@@ -1032,9 +1032,15 @@
     ],
     "sunDiskSize": 3.5,
     "sunDiskBrightness": 4.0,
+    "fogTint": [
+     0.68,
+     0.66,
+     1.1
+    ],
+    "fogDistance": 7600.0,
     "cloudOffset": [
-     18000.0,
-     4300.0
+     18170.0,
+     3970.0
     ],
     "cloudWisps": 0.9
    }
@@ -1274,7 +1280,7 @@
     "fadeStart": 90.0,
     "mesh": "models/savanna/grass_dropseed.gltf",
     "seed": 205,
-    "maxGroundHeight": 13.0,
+    "maxGroundHeight": 17.0,
     "biomes": "*:0.8, Yard:-2, Dust:-0.6",
     "spacing": 0.8,
     "minHeight": 0.6,
@@ -1288,7 +1294,40 @@
    }
   },
   {
-   "id": "3e40a11e00000012",
+   "id": "3e40a11e00000014",
+   "type": "GameObject",
+   "name": "Hilltop",
+   "active": true,
+   "position": [
+    -9.0,
+    22.0,
+    598.0
+   ],
+   "rotation": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "scale": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "components": [
+    {
+     "type": "FoliageExclusion",
+     "enabled": true,
+     "fields": {
+      "radius": 21.0,
+      "foliage": true,
+      "grass": false
+     }
+    }
+   ]
+  },
+  {
+   "id": "3e40a11e00000015",
    "type": "Foliage",
    "name": "Foliage",
    "active": true,
@@ -1315,7 +1354,7 @@
    },
    "children": [
     {
-     "id": "3e40a11e00000013",
+     "id": "3e40a11e00000016",
      "type": "GameObject",
      "name": "Stones",
      "active": true,
@@ -1361,7 +1400,7 @@
      ]
     },
     {
-     "id": "3e40a11e00000014",
+     "id": "3e40a11e00000017",
      "type": "GameObject",
      "name": "Rocks",
      "active": true,
@@ -1407,7 +1446,7 @@
      ]
     },
     {
-     "id": "3e40a11e00000015",
+     "id": "3e40a11e00000018",
      "type": "GameObject",
      "name": "Small boulders",
      "active": true,
@@ -1453,7 +1492,7 @@
      ]
     },
     {
-     "id": "3e40a11e00000016",
+     "id": "3e40a11e00000019",
      "type": "GameObject",
      "name": "Bushes",
      "active": true,
@@ -1501,7 +1540,7 @@
      ]
     },
     {
-     "id": "3e40a11e00000017",
+     "id": "3e40a11e0000001a",
      "type": "GameObject",
      "name": "Shrubs",
      "active": true,
@@ -1549,7 +1588,7 @@
      ]
     },
     {
-     "id": "3e40a11e00000018",
+     "id": "3e40a11e0000001b",
      "type": "GameObject",
      "name": "Acacias",
      "active": true,
@@ -1598,7 +1637,7 @@
      ]
     },
     {
-     "id": "3e40a11e00000019",
+     "id": "3e40a11e0000001c",
      "type": "GameObject",
      "name": "Green grass",
      "active": true,
@@ -1644,7 +1683,7 @@
      ]
     },
     {
-     "id": "3e40a11e0000001a",
+     "id": "3e40a11e0000001d",
      "type": "GameObject",
      "name": "Green weeds",
      "active": true,
@@ -1690,7 +1729,7 @@
      ]
     },
     {
-     "id": "3e40a11e0000001b",
+     "id": "3e40a11e0000001e",
      "type": "GameObject",
      "name": "Tufts",
      "active": true,
@@ -1741,7 +1780,7 @@
      ]
     },
     {
-     "id": "3e40a11e0000001c",
+     "id": "3e40a11e0000001f",
      "type": "GameObject",
      "name": "Twigs",
      "active": true,
@@ -1787,7 +1826,7 @@
      ]
     },
     {
-     "id": "3e40a11e0000001d",
+     "id": "3e40a11e00000020",
      "type": "GameObject",
      "name": "Weeds",
      "active": true,
@@ -1833,7 +1872,7 @@
      ]
     },
     {
-     "id": "3e40a11e0000001e",
+     "id": "3e40a11e00000021",
      "type": "GameObject",
      "name": "Yard rocks",
      "active": true,
@@ -1879,7 +1918,7 @@
      ]
     },
     {
-     "id": "3e40a11e0000001f",
+     "id": "3e40a11e00000022",
      "type": "GameObject",
      "name": "Yard stones",
      "active": true,
@@ -1925,7 +1964,7 @@
      ]
     },
     {
-     "id": "3e40a11e00000020",
+     "id": "3e40a11e00000023",
      "type": "GameObject",
      "name": "Pebbles",
      "active": true,
@@ -1971,7 +2010,7 @@
      ]
     },
     {
-     "id": "3e40a11e00000021",
+     "id": "3e40a11e00000024",
      "type": "GameObject",
      "name": "Flat crowns",
      "active": true,
@@ -2017,7 +2056,7 @@
      ]
     },
     {
-     "id": "3e40a11e00000022",
+     "id": "3e40a11e00000025",
      "type": "GameObject",
      "name": "Big tree",
      "active": true,
@@ -2063,7 +2102,7 @@
      ]
     },
     {
-     "id": "3e40a11e00000023",
+     "id": "3e40a11e00000026",
      "type": "GameObject",
      "name": "Plain trees",
      "active": true,
@@ -2090,9 +2129,8 @@
        "fields": {
         "mesh": "models/savanna/umbrella_thorn.gltf | models/savanna/desert_date.gltf | models/savanna/small_thorn.gltf",
         "seed": 72,
-        "maxHeight": 11.2,
-        "spacing": 36.0,
-        "probability": 0.42,
+        "spacing": 30.0,
+        "probability": 0.45,
         "minScale": 0.5,
         "maxScale": 0.95,
         "tint": 0.12,
@@ -2110,7 +2148,101 @@
      ]
     },
     {
-     "id": "3e40a11e00000024",
+     "id": "3e40a11e00000027",
+     "type": "GameObject",
+     "name": "Thickets",
+     "active": true,
+     "position": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "components": [
+      {
+       "type": "FoliageType",
+       "enabled": true,
+       "fields": {
+        "mesh": "models/savanna/thicket.gltf",
+        "seed": 74,
+        "spacing": 5.0,
+        "probability": 0.85,
+        "clusterFrequency": 0.014,
+        "clusterCoverage": 0.42,
+        "minScale": 0.45,
+        "maxScale": 1.5,
+        "tint": 0.16,
+        "sink": 0.12,
+        "biomes": "Plain:1, Yard:-3, Dust:-0.8",
+        "viewDistance": 1500,
+        "shadowDistance": 140,
+        "maxInstances": 40000,
+        "jitter": 1.0,
+        "alignToNormal": 0.0,
+        "maxSlope": 0.45,
+        "colliderDistance": 0
+       }
+      }
+     ]
+    },
+    {
+     "id": "3e40a11e00000028",
+     "type": "GameObject",
+     "name": "Lone thickets",
+     "active": true,
+     "position": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "components": [
+      {
+       "type": "FoliageType",
+       "enabled": true,
+       "fields": {
+        "mesh": "models/savanna/thicket.gltf",
+        "seed": 75,
+        "spacing": 8.5,
+        "probability": 0.5,
+        "minScale": 0.22,
+        "maxScale": 1.0,
+        "tint": 0.16,
+        "sink": 0.12,
+        "biomes": "Plain:1, Yard:-2, Dust:-0.5",
+        "viewDistance": 1200,
+        "shadowDistance": 140,
+        "maxInstances": 30000,
+        "jitter": 1.0,
+        "alignToNormal": 0.0,
+        "maxSlope": 0.45,
+        "colliderDistance": 0
+       }
+      }
+     ]
+    },
+    {
+     "id": "3e40a11e00000029",
      "type": "GameObject",
      "name": "Plain bushes",
      "active": true,
@@ -2137,17 +2269,16 @@
        "fields": {
         "mesh": "models/savanna/raisin_bush.gltf | models/savanna/sicklebush.gltf | models/savanna/guarri.gltf | models/savanna/croton.gltf",
         "seed": 73,
-        "maxHeight": 15.0,
-        "spacing": 7.5,
+        "spacing": 11.0,
         "probability": 0.6,
         "minScale": 0.6,
-        "maxScale": 1.6,
+        "maxScale": 1.4,
         "tint": 0.14,
         "sink": 0.04,
         "biomes": "Plain:1, Yard:-2, Dust:-0.6",
-        "viewDistance": 800,
-        "shadowDistance": 120,
-        "maxInstances": 16000,
+        "viewDistance": 300,
+        "shadowDistance": 100,
+        "maxInstances": 8000,
         "jitter": 1.0,
         "alignToNormal": 0.0,
         "maxSlope": 0.45,
@@ -40362,7 +40493,7 @@
    ]
   },
   {
-   "id": "3e40a11e00000025",
+   "id": "3e40a11e0000002a",
    "type": "GameObject",
    "name": "Homestead",
    "active": true,
@@ -40384,7 +40515,7 @@
    ],
    "children": [
     {
-     "id": "3e40a11e00000026",
+     "id": "3e40a11e0000002b",
      "type": "GameObject",
      "name": "Walls",
      "active": true,
@@ -40416,7 +40547,7 @@
      ]
     },
     {
-     "id": "3e40a11e00000027",
+     "id": "3e40a11e0000002c",
      "type": "GameObject",
      "name": "Timber",
      "active": true,
@@ -40448,7 +40579,7 @@
      ]
     },
     {
-     "id": "3e40a11e00000028",
+     "id": "3e40a11e0000002d",
      "type": "GameObject",
      "name": "Roof",
      "active": true,
@@ -40480,7 +40611,7 @@
      ]
     },
     {
-     "id": "3e40a11e00000029",
+     "id": "3e40a11e0000002e",
      "type": "GameObject",
      "name": "Openings",
      "active": true,
@@ -40512,7 +40643,7 @@
      ]
     },
     {
-     "id": "3e40a11e0000002a",
+     "id": "3e40a11e0000002f",
      "type": "GameObject",
      "name": "Props",
      "active": true,
@@ -40544,7 +40675,7 @@
      ]
     },
     {
-     "id": "3e40a11e0000002b",
+     "id": "3e40a11e00000030",
      "type": "GameObject",
      "name": "Plants",
      "active": true,
@@ -40576,7 +40707,7 @@
      ]
     },
     {
-     "id": "3e40a11e0000002c",
+     "id": "3e40a11e00000031",
      "type": "GameObject",
      "name": "Thorn tree T1",
      "active": true,
@@ -40608,7 +40739,7 @@
      ]
     },
     {
-     "id": "3e40a11e0000002d",
+     "id": "3e40a11e00000032",
      "type": "GameObject",
      "name": "Room light",
      "active": true,
@@ -40654,7 +40785,7 @@
      ]
     },
     {
-     "id": "3e40a11e0000002e",
+     "id": "3e40a11e00000033",
      "type": "GameObject",
      "name": "Under the deck",
      "active": true,
@@ -40701,7 +40832,7 @@
      ]
     },
     {
-     "id": "3e40a11e0000002f",
+     "id": "3e40a11e00000034",
      "type": "GameObject",
      "name": "Footprint 1",
      "active": true,
@@ -40743,7 +40874,7 @@
      ]
     },
     {
-     "id": "3e40a11e00000030",
+     "id": "3e40a11e00000035",
      "type": "GameObject",
      "name": "Footprint 2",
      "active": true,
@@ -40785,7 +40916,7 @@
      ]
     },
     {
-     "id": "3e40a11e00000031",
+     "id": "3e40a11e00000036",
      "type": "GameObject",
      "name": "Interior",
      "active": true,
@@ -40807,7 +40938,7 @@
      ],
      "children": [
       {
-       "id": "3e40a11e00000032",
+       "id": "3e40a11e00000037",
        "type": "GameObject",
        "name": "Cloth and fittings",
        "active": true,
@@ -40839,7 +40970,7 @@
        ]
       },
       {
-       "id": "3e40a11e00000033",
+       "id": "3e40a11e00000038",
        "type": "GameObject",
        "name": "Kitchen cupboard",
        "active": true,
@@ -40871,7 +41002,7 @@
        ]
       },
       {
-       "id": "3e40a11e00000034",
+       "id": "3e40a11e00000039",
        "type": "GameObject",
        "name": "Dresser",
        "active": true,
@@ -40903,7 +41034,7 @@
        ]
       },
       {
-       "id": "3e40a11e00000035",
+       "id": "3e40a11e0000003a",
        "type": "GameObject",
        "name": "Night stand",
        "active": true,
@@ -40935,7 +41066,7 @@
        ]
       },
       {
-       "id": "3e40a11e00000036",
+       "id": "3e40a11e0000003b",
        "type": "GameObject",
        "name": "Chair",
        "active": true,
@@ -40967,7 +41098,7 @@
        ]
       },
       {
-       "id": "3e40a11e00000037",
+       "id": "3e40a11e0000003c",
        "type": "GameObject",
        "name": "Stool",
        "active": true,
@@ -40999,7 +41130,7 @@
        ]
       },
       {
-       "id": "3e40a11e00000038",
+       "id": "3e40a11e0000003d",
        "type": "GameObject",
        "name": "Rocking chair",
        "active": true,
@@ -41031,7 +41162,7 @@
        ]
       },
       {
-       "id": "3e40a11e00000039",
+       "id": "3e40a11e0000003e",
        "type": "GameObject",
        "name": "Trunk",
        "active": true,
@@ -41063,7 +41194,7 @@
        ]
       },
       {
-       "id": "3e40a11e0000003a",
+       "id": "3e40a11e0000003f",
        "type": "GameObject",
        "name": "Suitcase",
        "active": true,
@@ -41095,7 +41226,7 @@
        ]
       },
       {
-       "id": "3e40a11e0000003b",
+       "id": "3e40a11e00000040",
        "type": "GameObject",
        "name": "Mirror",
        "active": true,
@@ -41127,7 +41258,7 @@
        ]
       },
       {
-       "id": "3e40a11e0000003c",
+       "id": "3e40a11e00000041",
        "type": "GameObject",
        "name": "Portrait",
        "active": true,
@@ -41159,7 +41290,7 @@
        ]
       },
       {
-       "id": "3e40a11e0000003d",
+       "id": "3e40a11e00000042",
        "type": "GameObject",
        "name": "Pillows",
        "active": true,
@@ -41191,7 +41322,7 @@
        ]
       },
       {
-       "id": "3e40a11e0000003e",
+       "id": "3e40a11e00000043",
        "type": "GameObject",
        "name": "Hurricane lantern",
        "active": true,
@@ -41223,7 +41354,7 @@
        ]
       },
       {
-       "id": "3e40a11e0000003f",
+       "id": "3e40a11e00000044",
        "type": "GameObject",
        "name": "Alarm clock",
        "active": true,
@@ -41255,7 +41386,7 @@
        ]
       },
       {
-       "id": "3e40a11e00000040",
+       "id": "3e40a11e00000045",
        "type": "GameObject",
        "name": "Oil lamp",
        "active": true,
@@ -41287,7 +41418,7 @@
        ]
       },
       {
-       "id": "3e40a11e00000041",
+       "id": "3e40a11e00000046",
        "type": "GameObject",
        "name": "Lamp holder",
        "active": true,
@@ -41319,7 +41450,7 @@
        ]
       },
       {
-       "id": "3e40a11e00000042",
+       "id": "3e40a11e00000047",
        "type": "GameObject",
        "name": "Pot",
        "active": true,
@@ -41351,7 +41482,7 @@
        ]
       },
       {
-       "id": "3e40a11e00000043",
+       "id": "3e40a11e00000048",
        "type": "GameObject",
        "name": "Pan",
        "active": true,
@@ -41383,7 +41514,7 @@
        ]
       },
       {
-       "id": "3e40a11e00000044",
+       "id": "3e40a11e00000049",
        "type": "GameObject",
        "name": "Milk churn",
        "active": true,
@@ -41415,7 +41546,7 @@
        ]
       },
       {
-       "id": "3e40a11e00000045",
+       "id": "3e40a11e0000004a",
        "type": "GameObject",
        "name": "Jug",
        "active": true,
@@ -41447,7 +41578,7 @@
        ]
       },
       {
-       "id": "3e40a11e00000046",
+       "id": "3e40a11e0000004b",
        "type": "GameObject",
        "name": "Dresser bowl",
        "active": true,
@@ -41479,7 +41610,7 @@
        ]
       },
       {
-       "id": "3e40a11e00000047",
+       "id": "3e40a11e0000004c",
        "type": "GameObject",
        "name": "Bowl",
        "active": true,
@@ -41511,7 +41642,7 @@
        ]
       },
       {
-       "id": "3e40a11e00000048",
+       "id": "3e40a11e0000004d",
        "type": "GameObject",
        "name": "Sweet potato 1",
        "active": true,
@@ -41543,7 +41674,7 @@
        ]
       },
       {
-       "id": "3e40a11e00000049",
+       "id": "3e40a11e0000004e",
        "type": "GameObject",
        "name": "Sweet potato 2",
        "active": true,
@@ -41575,7 +41706,7 @@
        ]
       },
       {
-       "id": "3e40a11e0000004a",
+       "id": "3e40a11e0000004f",
        "type": "GameObject",
        "name": "Onion",
        "active": true,
@@ -41607,7 +41738,7 @@
        ]
       },
       {
-       "id": "3e40a11e0000004b",
+       "id": "3e40a11e00000050",
        "type": "GameObject",
        "name": "Flask",
        "active": true,
@@ -41639,7 +41770,7 @@
        ]
       },
       {
-       "id": "3e40a11e0000004c",
+       "id": "3e40a11e00000051",
        "type": "GameObject",
        "name": "Basket",
        "active": true,
@@ -41671,7 +41802,7 @@
        ]
       },
       {
-       "id": "3e40a11e0000004d",
+       "id": "3e40a11e00000052",
        "type": "GameObject",
        "name": "Bulb light",
        "active": true,
@@ -41710,7 +41841,7 @@
        ]
       },
       {
-       "id": "3e40a11e0000004e",
+       "id": "3e40a11e00000053",
        "type": "GameObject",
        "name": "Lantern light",
        "active": true,
@@ -41749,7 +41880,7 @@
        ]
       },
       {
-       "id": "3e40a11e0000004f",
+       "id": "3e40a11e00000054",
        "type": "GameObject",
        "name": "Oil lamp light",
        "active": true,
@@ -41788,7 +41919,7 @@
        ]
       },
       {
-       "id": "3e40a11e00000050",
+       "id": "3e40a11e00000055",
        "type": "GameObject",
        "name": "Room reflections",
        "active": true,
@@ -41833,7 +41964,7 @@
    ]
   },
   {
-   "id": "3e40a11e00000051",
+   "id": "3e40a11e00000056",
    "type": "TerrainSpline",
    "name": "Path back",
    "active": true,
@@ -41904,7 +42035,7 @@
    ]
   },
   {
-   "id": "3e40a11e00000052",
+   "id": "3e40a11e00000057",
    "type": "TerrainSpline",
    "name": "Path main",
    "active": true,
@@ -41969,7 +42100,7 @@
    ]
   },
   {
-   "id": "3e40a11e00000053",
+   "id": "3e40a11e00000058",
    "type": "TerrainSpline",
    "name": "Path to_tap",
    "active": true,
@@ -42034,7 +42165,7 @@
    ]
   },
   {
-   "id": "3e40a11e00000054",
+   "id": "3e40a11e00000059",
    "type": "GameObject",
    "name": "Yard cover",
    "active": true,
@@ -42070,7 +42201,7 @@
   },
   {
    "prefab": "prefabs/militia/jeep.prefab",
-   "id": "3e40a11e00000055",
+   "id": "3e40a11e0000005a",
    "position": [
     10.02,
     12.0,
@@ -42089,7 +42220,7 @@
    ]
   },
   {
-   "id": "3e40a11e00000056",
+   "id": "3e40a11e0000005b",
    "type": "SplineInstancer",
    "name": "Fence left",
    "active": true,
@@ -42149,7 +42280,7 @@
    ]
   },
   {
-   "id": "3e40a11e00000057",
+   "id": "3e40a11e0000005c",
    "type": "SplineInstancer",
    "name": "Kraal front",
    "active": true,
@@ -42209,7 +42340,7 @@
    ]
   },
   {
-   "id": "3e40a11e00000058",
+   "id": "3e40a11e0000005d",
    "type": "SplineInstancer",
    "name": "Kraal side",
    "active": true,
@@ -42263,7 +42394,7 @@
    ]
   },
   {
-   "id": "3e40a11e00000059",
+   "id": "3e40a11e0000005e",
    "type": "SplineInstancer",
    "name": "Fence back",
    "active": true,
@@ -42323,7 +42454,7 @@
    ]
   },
   {
-   "id": "3e40a11e0000005a",
+   "id": "3e40a11e0000005f",
    "type": "GameObject",
    "name": "Shed",
    "active": true,
@@ -42355,7 +42486,7 @@
    ]
   },
   {
-   "id": "3e40a11e0000005b",
+   "id": "3e40a11e00000060",
    "type": "GameObject",
    "name": "Porch light",
    "active": true,
@@ -42394,7 +42525,7 @@
    ]
   },
   {
-   "id": "3e40a11e0000005c",
+   "id": "3e40a11e00000061",
    "type": "GameObject",
    "name": "Smoke",
    "active": true,
@@ -42471,7 +42602,7 @@
    ]
   },
   {
-   "id": "3e40a11e0000005d",
+   "id": "3e40a11e00000062",
    "type": "GameObject",
    "name": "Lean-to",
    "active": true,
@@ -42503,7 +42634,7 @@
    ]
   },
   {
-   "id": "3e40a11e0000005e",
+   "id": "3e40a11e00000063",
    "type": "GameObject",
    "name": "Chair",
    "active": true,
@@ -42535,7 +42666,7 @@
    ]
   },
   {
-   "id": "3e40a11e0000005f",
+   "id": "3e40a11e00000064",
    "type": "GameObject",
    "name": "Boulder",
    "active": true,
@@ -42567,7 +42698,7 @@
    ]
   },
   {
-   "id": "3e40a11e00000060",
+   "id": "3e40a11e00000065",
    "type": "GameObject",
    "name": "Slab",
    "active": true,
@@ -42599,7 +42730,7 @@
    ]
   },
   {
-   "id": "3e40a11e00000061",
+   "id": "3e40a11e00000066",
    "type": "GameObject",
    "name": "Table",
    "active": true,
@@ -42631,7 +42762,7 @@
    ]
   },
   {
-   "id": "3e40a11e00000062",
+   "id": "3e40a11e00000067",
    "type": "GameObject",
    "name": "Chest",
    "active": true,
@@ -42663,7 +42794,7 @@
    ]
   },
   {
-   "id": "3e40a11e00000063",
+   "id": "3e40a11e00000068",
    "type": "GameObject",
    "name": "Gas bottle",
    "active": true,
@@ -42695,7 +42826,7 @@
    ]
   },
   {
-   "id": "3e40a11e00000064",
+   "id": "3e40a11e00000069",
    "type": "GameObject",
    "name": "Lantern",
    "active": true,
@@ -42727,7 +42858,7 @@
    ]
   },
   {
-   "id": "3e40a11e00000065",
+   "id": "3e40a11e0000006a",
    "type": "GameObject",
    "name": "Flame",
    "active": true,
@@ -42759,7 +42890,7 @@
    ]
   },
   {
-   "id": "3e40a11e00000066",
+   "id": "3e40a11e0000006b",
    "type": "GameObject",
    "name": "Man",
    "active": true,
@@ -42791,7 +42922,7 @@
    ]
   },
   {
-   "id": "3e40a11e00000067",
+   "id": "3e40a11e0000006c",
    "type": "GameObject",
    "name": "Lantern light",
    "active": true,
@@ -42830,7 +42961,7 @@
    ]
   },
   {
-   "id": "3e40a11e00000068",
+   "id": "3e40a11e0000006d",
    "type": "Flock",
    "name": "Egrets",
    "active": true,
@@ -42945,7 +43076,7 @@
    ]
   },
   {
-   "id": "3e40a11e00000069",
+   "id": "3e40a11e0000006e",
    "type": "GameObject",
    "name": "Menu view",
    "active": true,
@@ -42967,7 +43098,7 @@
    ]
   },
   {
-   "id": "3e40a11e0000006a",
+   "id": "3e40a11e0000006f",
    "type": "PlayerStart",
    "name": "PlayerStart",
    "active": true,

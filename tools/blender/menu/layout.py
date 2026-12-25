@@ -9,6 +9,7 @@ TERRAIN_SIZE = 1536.0
 HEIGHT_RANGE = (-20.0, 60.0)
 
 VALLEY = 10.0                       # height of the plain
+SWELLS = 11.0                       # how high the ground rolls away from the hill
 RIVER_LEVEL = 7.6                   # and about that of the water
 CAMP_LEVEL = 22.0                   # the ground the man stands on
 EYE = (0.0, CAMP_LEVEL + 1.45, 600.0)
@@ -30,7 +31,7 @@ HILL = (-9.0, 598.0)                # the middle of the hill's top
 HILL_FLAT, HILL_FOOT = 8.9, 37.0
 
 SUN_AT = 23.5                       # degrees right of straight ahead
-CLOUDS = (18000.0, 4300.0)          # metres the cloud layer is moved, for a gap in front of the sun
+CLOUDS = (18170.0, 3970.0)          # metres the cloud layer is moved, for a gap in front of the sun
 
 # The river from where it leaves the picture on the right: (degrees, metres, width)
 RIVER = ((52, 118, 24), (38, 112, 24), (26, 104, 25), (15, 110, 24), (5, 120, 24), (-3, 132, 25), (-8, 152, 26), (-7, 180, 28), (0, 206, 28),
@@ -44,10 +45,12 @@ def river_points():
 # The mountain: a grid of MOUNTAIN_SIZE metres, its middle this far away; peaks (x, z, height, half width).
 MOUNTAIN_SIZE = 1500.0
 MOUNTAIN_AT = seen(5.6, 2150.0)
+MOUNTAIN_SCALE = 1.35
 MOUNTAIN_PEAKS = ((-10, 0, 118, 205), (-105, 30, 78, 150), (80, 20, 92, 150), (165, 50, 66, 150), (240, 70, 42, 130), (-200, 40, 36, 140), (-45, -160, 80, 220))
 
 RANGES_FROM, RANGES_TO, RANGES_TO_SIDE = 1130.0, 7600.0, 70.0
-RANGES = ((3300.0, 420.0, 70.0, 700.0, 61), (4600.0, 600.0, 120.0, 1100.0, 62), (6300.0, 700.0, 170.0, 1500.0, 63))
+# Ranges one behind the other: (metres off, half depth, height, size of its summits, seed).
+RANGES = ((1750.0, 230.0, 34.0, 380.0, 71), (2500.0, 300.0, 78.0, 560.0, 61), (3500.0, 380.0, 135.0, 760.0, 64), (4800.0, 480.0, 215.0, 1050.0, 62), (6500.0, 560.0, 330.0, 1500.0, 63))
 
 # (degrees, metres, height)
 TREES = ((-20.3, 44, 4.6), (28.3, 43, 6.3), (7.1, 74, 5.2), (10.4, 88, 6.5), (-2.4, 99, 3.5), (1.8, 95, 3.3), (5.7, 145, 5.0), (28.7, 226, 9.0), (24.5, 60, 4.0),

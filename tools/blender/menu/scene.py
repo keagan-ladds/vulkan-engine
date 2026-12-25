@@ -113,15 +113,15 @@ def main():
         "biomeFalloff": 2.5, "shoreMargin": 1.2, "deepColor": [0.055, 0.052, 0.034, 1.0], "shallowColor": [0.17, 0.13, 0.075, 1.0], "absorption": 0.8,
         "shoreFoam": 0.0, "rippleStrength": 0.10, "caustics": 0.0},
         components=[("Spline", {"closed": False, "points": {"channels": ["depth", "bank", "noise", "speed", "lock"], "points": points}})]))
-    out.append(w.model("Mountain", "menu/mountain", (L.MOUNTAIN_AT[0], L.VALLEY, L.MOUNTAIN_AT[1])))
+    out.append(w.model("Mountain", "menu/mountain", (L.MOUNTAIN_AT[0], L.VALLEY, L.MOUNTAIN_AT[1]), scale=L.MOUNTAIN_SCALE))
     out.append(w.model("Ranges", "menu/ranges", (0, 0, 0)))
 
     # ---- light and grade: the sunset homestead's --------------------------------------------------
     for name in ("Weather", "DayNight", "SceneLook"):
         out.append(renumber(copy.deepcopy(grade[name]), w))
-    out[-3]["fields"]["coverageScale"] = 1.5
+    out[-3]["fields"]["coverageScale"] = 1.4
     out[-2]["fields"].update(timeOfDay=17.77, sunPathYaw=L.SUN_AT - 137.0, timeKeys=False)
-    out[-1]["fields"].update(fogBaseHeight=L.VALLEY, fogDensity=0.0003, sunShafts=0.5, cloudScale=11000.0, cloudOffset=list(L.CLOUDS), cloudWisps=0.9, sunDiskSize=3.5, bloom=0.04, ambient=1.6, exposureEV=0.3)
+    out[-1]["fields"].update(fogBaseHeight=L.VALLEY, fogDensity=0.00028, fogTint=[0.68, 0.66, 1.1], fogHeightFalloff=0.004, fogDistance=7600.0, sunShafts=0.5, cloudScale=11000.0, cloudOffset=list(L.CLOUDS), cloudWisps=0.9, sunDiskSize=3.5, bloom=0.04, ambient=1.6, exposureEV=0.3)
 
     # ---- grass, bushes, trees, stones -----------------------------------------------------------
     # Real blades (tools/blender/savanna/blades.py), lit one by one: the sun stands right behind them. Shadows from a
@@ -135,7 +135,7 @@ def main():
             ("Tussock", "blades_tussock", 202, {"biomes": "*:1, Yard:-1.6, Dust:-1.4", "spacing": 0.30, "minHeight": 0.16, "maxHeight": 0.36, "radius": 90.0, "farDensity": 0.4,
                                                 "castShadows": False}),
             # The plain's, beyond them.
-            ("Dropseed", "grass_dropseed", 205, {"maxGroundHeight": L.VALLEY + 3.0, "biomes": "*:0.8, Yard:-2, Dust:-0.6", "spacing": 0.8, "minHeight": 0.6, "maxHeight": 0.95, "castShadows": False,
+            ("Dropseed", "grass_dropseed", 205, {"maxGroundHeight": L.CAMP_LEVEL - 5.0, "biomes": "*:0.8, Yard:-2, Dust:-0.6", "spacing": 0.8, "minHeight": 0.6, "maxHeight": 0.95, "castShadows": False,
                                                  "colorA": [1.3, 1.06, 0.62], "colorB": [1.1, 0.86, 0.47], "lodDistances": [9.0, 24.0, 60.0],
                                                  "patchFrequency": 0.03, "patchContrast": 3.0, "patchOffset": 0.4, "radius": 260.0, "fadeStart": 90.0, "farDensity": 0.4})):
         out.append(w.thing("GrassLayer", name, fields={**common, "mesh": f"models/savanna/{mesh}.gltf", "seed": seed, **fields}))
@@ -163,10 +163,17 @@ def main():
     # And by rule over the plain: thorn trees, bushes along the river and in patches.
     wild = {"jitter": 1.0, "alignToNormal": 0.0, "maxSlope": 0.45, "colliderDistance": 0}
     foliage["children"] += [
-        layer("Plain trees", ["savanna/umbrella_thorn", "savanna/desert_date", "savanna/small_thorn"], 72, maxHeight=L.VALLEY + 1.2, spacing=36.0, probability=0.42, minScale=0.5, maxScale=0.95, tint=0.12,
+        layer("Plain trees", ["savanna/umbrella_thorn", "savanna/desert_date", "savanna/small_thorn"], 72, spacing=30.0, probability=0.45, minScale=0.5, maxScale=0.95, tint=0.12,
               sink=0.05, biomes="Plain:1, Yard:-3, Dust:-1", viewDistance=1500, shadowDistance=170, maxInstances=4000, **wild),
-        layer("Plain bushes", ["savanna/raisin_bush", "savanna/sicklebush", "savanna/guarri", "savanna/croton"], 73, maxHeight=L.VALLEY + 5.0, spacing=7.5, probability=0.6, minScale=0.6, maxScale=1.6,
-              tint=0.14, sink=0.04, biomes="Plain:1, Yard:-2, Dust:-0.6", viewDistance=800, shadowDistance=120, maxInstances=16000, **wild)]
+        # The dark scrub: closed clumps that run together into thickets, on every rise and along the river.
+        layer("Thickets", ["savanna/thicket"], 74, spacing=5.0, probability=0.85, clusterFrequency=0.014, clusterCoverage=0.42, minScale=0.45, maxScale=1.5,
+              tint=0.16, sink=0.12, biomes="Plain:1, Yard:-3, Dust:-0.8", viewDistance=1500, shadowDistance=140, maxInstances=40000, **wild),
+        layer("Lone thickets", ["savanna/thicket"], 75, spacing=8.5, probability=0.5, minScale=0.22, maxScale=1.0,
+              tint=0.16, sink=0.12, biomes="Plain:1, Yard:-2, Dust:-0.5", viewDistance=1200, shadowDistance=140, maxInstances=30000, **wild),
+        layer("Plain bushes", ["savanna/raisin_bush", "savanna/sicklebush", "savanna/guarri", "savanna/croton"], 73, spacing=11.0, probability=0.6, minScale=0.6, maxScale=1.4,
+              tint=0.14, sink=0.04, biomes="Plain:1, Yard:-2, Dust:-0.6", viewDistance=300, shadowDistance=100, maxInstances=8000, **wild)]
+    # (None of them on the hilltop: the camera and the camp are there.)
+    out.append(w.thing("GameObject", "Hilltop", (L.HILL[0], L.CAMP_LEVEL, L.HILL[1]), components=[("FoliageExclusion", {"radius": 21.0, "foliage": True, "grass": False})]))
     for c in foliage["children"]:
         if c["name"] == "Acacias":
             c["components"][0]["fields"].update(spacing=70.0, viewDistance=600, maxHeight=L.VALLEY + 1.0)

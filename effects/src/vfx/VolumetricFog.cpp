@@ -24,6 +24,7 @@ struct FogPush {
     uint32_t noiseTex;
     uint32_t temporal;
     uint32_t shadeTex;
+    float reach;
 };
 } // namespace
 
@@ -102,6 +103,7 @@ void VolumetricFogPass::execute(ve::RenderContext& ctx)
     p.temporal = temporal ? 1u : 0u;
     p.shadeTex = m_shade.textureIndex();
     p.shadeRect = m_shade.rect();
+    p.reach = surfaceDistance > 0.0f ? surfaceDistance : maxDistance;
 
     // 1. Raymarch at reduced resolution.
     ctx.fullscreen({{m_fog}}, m_march, p);
@@ -133,6 +135,7 @@ void VolumetricFogPass::onGui()
     ImGui::SliderFloat("Ambient", &ambient, 0.0f, 3.0f);
     ImGui::SliderFloat("Point light glow", &pointLightGlow, 0.0f, 5.0f);
     ImGui::SliderFloat("Max distance", &maxDistance, 50.0f, 3000.0f);
+    ImGui::SliderFloat("Surface distance", &surfaceDistance, 0.0f, 10000.0f);
     ImGui::Checkbox("Temporal (accumulate over frames)", &temporal);
     if (temporal) ImGui::SliderInt("Steps per frame", &temporalSteps, 2, 64);
     else ImGui::SliderInt("Steps", &steps, 4, 96);

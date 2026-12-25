@@ -26,7 +26,7 @@ read this file; change it and run them again.
 | Left of the middle | The man, 5.8 m away, seen from behind |
 | Middle | The river from the horizon to the right edge, catching the sun; an inselberg behind it |
 | Right | The homestead turned to the camera, its yard, fences, shed, the jeep, a column of smoke |
-| Horizon | Three ranges in the haze (`ranges.gltf`, no collision) and the sun, low on the right |
+| Horizon | Five ranges in the haze (`ranges.gltf`, no collision) and the sun, low on the right |
 
 The light and the grade (the GT7 tonemapper) are those of
 `scenes/homestead_sunset.json`; only the hour and where the sun goes down
@@ -39,6 +39,14 @@ scene, which takes seconds.
 The hill's grass is real blades (`models/savanna/blades_*.gltf`, made by
 `tools/blender/savanna/blades.py`) lit one by one (`GrassLayer::bladeLight`);
 the plain beyond it keeps the cheaper dropseed cards.
+
+The valley rolls (`SWELLS` in `layout.py`) and is dark with scrub: two layers of
+`models/savanna/thicket.gltf`, one in groves (`clusterFrequency`), one of lone
+clumps, and none on the hilltop (a `FoliageExclusion`). Behind it stand five
+ranges (`RANGES`), each higher than the one before; what sets them apart is the
+haze, which has to go on growing for 7.6 km (`SceneLook.fogDistance`) and reach
+over their tops (`fogHeightFalloff` 0.004). `fogTint` makes it violet away from
+the sun.
 
 ## 2. How it is made
 

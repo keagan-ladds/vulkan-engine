@@ -283,7 +283,7 @@ the game meshes.
 |---|---|---|
 | Large tree | 3,400-7,900 / 1,300-3,500 / 450-1,100 | umbrella thorn, stink-bark, fever tree, desert date, sausage tree, fig, candelabra, dead tree (1,500) |
 | Small tree | 700-1,500 / 450-550 / 60-200 | small thorn (and bare), corkwood (and bare), whistling thorn |
-| Shrub | 700-1,500 / 450-1,000 / 70-330 | sicklebush, croton, guarri, raisin bush |
+| Shrub | 700-1,500 / 450-1,000 / 70-330 | sicklebush, croton, guarri, raisin bush, thicket (its level 2 has about 200) |
 | Low | 120-500 / 60-300 / 15-50 | thorn sapling, dwarf shrub, aloe, wild sisal, termite mound |
 
 The fig and sausage tree are over the proposed 6,000 at level 0 (7,800 and

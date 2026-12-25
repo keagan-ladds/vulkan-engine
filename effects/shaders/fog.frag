@@ -21,6 +21,7 @@ layout(push_constant) uniform Push {
     uint noiseTex;  // 3D noise (VE_INVALID = procedural fallback)
     uint temporal;  // 1: the jitter changes every frame (accumulated by vfx::TemporalAccumulator)
     uint shadeTex;  // the hills' shadow heights (vfx::TerrainShade; VE_INVALID = no terrain)
+    float reach;    // how far off the haze in front of a surface still grows (m)
 } pc;
 
 layout(location = 0) in vec2 inUV;
@@ -42,8 +43,7 @@ void main()
     vec3 ro = frame.cameraPosition.xyz;
     vec3 target = veWorldFromDepth(inUV, max(depth, 1e-7));
     vec3 rd = normalize(target - ro);
-    float dist = depth > 0.0 ? length(target - ro) : pc.scatter.y;
-    dist = min(dist, pc.scatter.y);
+    float dist = depth > 0.0 ? min(length(target - ro), pc.reach) : pc.scatter.y;
 
     // Only point lights whose sphere the ray actually crosses are evaluated.
     uint nearLights[4];

@@ -62,12 +62,17 @@ def river_distance(x, z):
 def heights(x, z):
     """The land without the mountain: metres at world points."""
     d = np.hypot(x - L.EYE[0], z - L.EYE[2])
-    h = L.VALLEY + 1.1 * fbm(x, z, 90, SEED) + 5.0 * smoothstep(200, 600, d) * fbm(x, z, 260, SEED + 1)
-    h += smoothstep(450, 1500, d) * (13 * fbm(x, z, 520, SEED + 2) + 4)
+    h = L.VALLEY + 1.4 * fbm(x, z, 70, SEED)
+    # Rolling ground: long swells cut by dry gullies, higher the further away they are, so that each shows over the last.
+    swell = fbm(x, z, 210, SEED + 1, 4)
+    gully = 1 - fbm(x + 25 * fbm(x, z, 120, SEED + 7, 2), z, 150, SEED + 6, 3, ridged=True)
+    h += smoothstep(60, 480, d) * (L.SWELLS * np.maximum(swell + 0.12, -0.25) * 2.0 - 5.0 * np.clip(gully - 0.45, 0, 1))
+    h += smoothstep(420, 1500, d) * (34 * np.maximum(fbm(x, z, 560, SEED + 2, 5), -0.15) + 5)
+    h = L.RIVER_LEVEL + 1.4 + np.logaddexp(0, (h - L.RIVER_LEVEL - 1.4) * 1.5) / 1.5     # (nothing lies lower than its banks)
     # The river's flats.
     if np.ndim(x) == 2:
         away, half = river_distance(x, z)
-        flat = 1 - smoothstep(half + 6, half + 55 + 0.06 * d, away)
+        flat = 1 - smoothstep(half + 5, half + 34 + 0.05 * d, away)
         h = h * (1 - flat) + (L.RIVER_LEVEL + 1.3 + 0.5 * fbm(x, z, 30, SEED + 3)) * flat
     # The house's yard.
     yard = np.hypot(x - L.HOUSE[0], z - L.HOUSE[2])
@@ -294,16 +299,18 @@ def ranges():
     r = L.RANGES_FROM * (L.RANGES_TO / L.RANGES_FROM) ** np.linspace(0, 1, 260)
     rr, aa = np.meshgrid(r, around, indexing="ij")
     x, z = L.EYE[0] + rr * np.sin(aa), L.EYE[2] - rr * np.cos(aa)
-    h = heights(x, z) if False else L.VALLEY + 4 + 13 * fbm(x, z, 520, SEED + 2) + 1.5 * fbm(x, z, 260, SEED + 1)
+    h = heights(x, z)
     half = L.TERRAIN_SIZE / 2
     inside = np.minimum(half - np.abs(x), half - np.abs(z))        # m inside the terrain's edge
     h -= 7 * smoothstep(5, 60, inside)
     tops = np.zeros_like(h)
     for at, deep, high, size, seed in L.RANGES:                    # (distance, half depth, height, feature size)
         wall = np.exp(-((rr - at * (1 + 0.10 * fbm(np.sin(aa) * 4000, np.cos(aa) * 4000, 1500, seed + 1))) / deep) ** 2)
-        crest = 0.42 + 0.58 * np.clip(0.5 + 0.9 * fbm(np.sin(aa) * 5000, rr * 0.35, size * 1.6, seed, 4), 0, 1.2)
-        folds = fbm(x, z, size * 0.55, seed + 2, 6, ridged=True, gain=0.55) - 0.55
-        tops = np.maximum(tops, high * wall * (crest + 0.55 * folds))
+        # Its skyline: summits and saddles, sharp along the top; below it spurs and gullies.
+        along = aa * at
+        crest = 0.30 + 0.70 * np.clip(0.5 + 1.1 * fbm(along, rr * 0.3, size * 1.5, seed, 3), 0, 1.2) * (0.45 + 0.75 * fbm(along, rr * 0.4, size * 0.6, seed + 3, 4, ridged=True))
+        folds = fbm(x, z, size * 0.5, seed + 2, 6, ridged=True, gain=0.55) - 0.55
+        tops = np.maximum(tops, high * wall * (crest + 0.5 * folds))
     h += tops
     dr, da = np.gradient(h)
     slope = np.hypot(dr / np.gradient(rr, axis=0), da / (rr * (around[1] - around[0])))
@@ -313,7 +320,7 @@ def ranges():
     m = material("ranges", albedo="textures/menu/ranges_albedo.jpg")
     uv = np.stack(np.meshgrid(np.linspace(0, 1, len(around)), np.linspace(0, 1, len(r))), -1)
     full = mesh_object("ranges_full", x, h, z, uv, m)
-    export("ranges", [simplify(full, 0.16, "ranges_LOD0")])
+    export("ranges", [simplify(full, 0.18, "ranges_LOD0")])
 
 
 def main():
