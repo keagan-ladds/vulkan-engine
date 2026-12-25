@@ -536,9 +536,9 @@ Default pass list:
 | AfterOpaque (0) | `ScreenSpaceGIPass` *(opt-in)*: half-res bounce + AO → `scene * (1 - occlusion of its fill light) + bounce` | effects |
 | AfterOpaque (10) | `ScreenSpaceReflectionsPass` *(opt-in)*: half-res trace → premultiplied blend | effects |
 | Transparent (0) | `TransparentPass` (sorted back-to-front; water) | engine |
-| Transparent (9) | `FirePass` | effects |
-| Transparent (10) | `ParticlePass` | effects |
-| Transparent (50) | `VolumetricFogPass` (half-res raymarch, accumulated over frames → upsample+blend), placed after transparents so water/particles are fogged | effects |
+| Transparent (50) | `VolumetricFogPass` (half-res raymarch, accumulated over frames → upsample+blend), placed after transparents so water is fogged | effects |
+| Transparent (52) | `FirePass`: after the fog, hazed by its own distance (`VolumetricFogPass::front`) | effects |
+| Transparent (53) | `ParticlePass`: the same | effects |
 | Transparent (60) | `UnderwaterPass`: only with the camera in water: fog, caustics and god rays of that body below the water line on the lens, the meniscus along it (docs/11-rivers.md section 15) | effects |
 | PostProcess (-10) | `DepthOfFieldPass` *(opt-in)*: half-res prep → gather → blend by CoC | effects |
 | PostProcess | `BloomPass` | effects |

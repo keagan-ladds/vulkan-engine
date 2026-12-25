@@ -300,6 +300,12 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   default, is that. With several km each range of hills stands paler behind
   the last. The sandbox's `SceneLook` has it as `fogDistance`, and the haze's
   own colour as `fogTint`.
+- **Flames and particles are drawn after the volumetric fog** and hazed by
+  their own distance. Before, a pixel's haze went by the solid surface behind
+  it, so smoke vanished in front of far hills and showed again over the sky.
+  `FirePass` and `ParticlePass` moved to orders 52 and 53 of the Transparent
+  stage. A pass of your own that draws see-through things there does the same
+  with `VolumetricFogPass::front()` and `vfxFogInFront()` (`vfx_fog.glsl`).
 - **`models/savanna/thicket.gltf`** for the sandbox: a closed evergreen
   clump, solid at every distance, for scrub seen from afar. The title
   scene's valley is grown over with it, rolls, and has five ranges of hills

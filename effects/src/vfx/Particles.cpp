@@ -6,6 +6,7 @@
 
 #include "vfx/Noise.hpp"
 #include "vfx/Vfx.hpp"
+#include "vfx/VolumetricFog.hpp"
 
 #include <ve/render/Renderer.hpp>
 #include <ve/render/Texture.hpp>
@@ -103,10 +104,12 @@ struct ParticlePush {
     uint32_t flags;
     float stretch;
     float softness;
+    glm::vec4 fog;
+    uint32_t fogTex;
 };
 } // namespace
 
-ParticlePass::ParticlePass() : RenderPass("Particles", ve::RenderStage::Transparent, 10) {}
+ParticlePass::ParticlePass() : RenderPass("Particles", ve::RenderStage::Transparent, 53) {} // (after the fog: VolumetricFogPass::front)
 
 ParticlePass::~ParticlePass()
 {
@@ -185,7 +188,7 @@ void ParticlePass::prepare(ve::FrameData& frame)
         if (count == first) continue;
         const auto& tex = s.texture ? s.texture : s.sprite == ParticleSettings::Sprite::Smoke ? smokeSprite : softSprite;
         m_draws.push_back({first, count - first, s.blend == ve::BlendMode::Additive, tex->index(),
-                           s.stretchWithVelocity ? 1u : 0u, s.stretch, s.softness});
+                           (s.stretchWithVelocity ? 1u : 0u) | (s.blend == ve::BlendMode::Additive ? 2u : 0u), s.stretch, s.softness});
     }
     m_lastCount = count;
 }
@@ -209,9 +212,10 @@ void ParticlePass::execute(ve::RenderContext& ctx)
     VkBuffer vb = m_instances[m_slot].handle;
     VkDeviceSize offset = 0;
     vkCmdBindVertexBuffers(ctx.cmd, 0, 1, &vb, &offset);
+    const FogFront fog = VolumetricFogPass::front(graph());
     for (const Draw& d : m_draws) {
         ctx.bindPipeline(d.additive ? m_additive : m_alpha);
-        ctx.push(ParticlePush{d.texture, d.flags, d.stretch, d.softness});
+        ctx.push(ParticlePush{d.texture, d.flags, d.stretch, d.softness, fog.height, fog.texture});
         vkCmdDraw(ctx.cmd, 6, d.count, 0, d.first);
     }
     ctx.endRendering();

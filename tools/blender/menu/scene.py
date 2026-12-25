@@ -119,7 +119,7 @@ def main():
     # ---- light and grade: the sunset homestead's --------------------------------------------------
     for name in ("Weather", "DayNight", "SceneLook"):
         out.append(renumber(copy.deepcopy(grade[name]), w))
-    out[-3]["fields"]["coverageScale"] = 1.4
+    out[-3]["fields"]["coverageScale"] = 1.32
     out[-2]["fields"].update(timeOfDay=17.77, sunPathYaw=L.SUN_AT - 137.0, timeKeys=False)
     out[-1]["fields"].update(fogBaseHeight=L.VALLEY, fogDensity=0.00028, fogTint=[0.68, 0.66, 1.1], fogHeightFalloff=0.004, fogDistance=7600.0, sunShafts=0.5, cloudScale=11000.0, cloudOffset=list(L.CLOUDS), cloudWisps=0.9, sunDiskSize=3.5, bloom=0.04, ambient=1.6, exposureEV=0.3)
 
@@ -210,7 +210,7 @@ def main():
     out.append(w.thing("GameObject", "Smoke", (x, L.HOUSE[1] + 0.8, z), components=[("ParticleEmitter", {
         "rate": 60.0, "maxParticles": 1200, "prewarm": 40.0, "lifetimeMin": 10.0, "lifetimeMax": 18.0, "spawnRadius": 0.12, "velocity": [-0.6, 2.0, 0.0],
         "velocityRandom": [0.1, 0.25, 0.1], "gravity": [-0.05, -0.05, 0.0], "windInfluence": 0.0, "sizeStart": 0.25, "sizeEnd": 1.3, "sizeRandom": 0.6,
-        "colorStart": [0.010, 0.008, 0.007, 0.3], "colorMid": [0.010, 0.008, 0.007, 1.0], "colorEnd": [0.012, 0.010, 0.009, 0.0], "midPoint": 0.1,
+        "colorStart": [0.036, 0.029, 0.025, 0.3], "colorMid": [0.036, 0.029, 0.025, 0.9], "colorEnd": [0.045, 0.037, 0.032, 0.0], "midPoint": 0.1,
         "rotationSpeed": 0.35, "softness": 1.5, "sprite": "Smoke"})]))
 
     # ---- the hilltop ----------------------------------------------------------------------------

@@ -1,6 +1,7 @@
 #include "vfx/Fire.hpp"
 
 #include "vfx/Vfx.hpp"
+#include "vfx/VolumetricFog.hpp"
 
 #include <ve/gfx/Pipeline.hpp>
 #include <ve/render/Renderer.hpp>
@@ -27,6 +28,10 @@ float noise1(float x)
     return hash1(i) * (1.0f - u) + hash1(i + 1.0f) * u;
 }
 
+struct FirePush {
+    glm::vec4 fog;
+    uint32_t fogTex;
+};
 struct HazePush {
     uint32_t copy;       // bindless index of the screen copy
     uint32_t pad[3];
@@ -63,7 +68,7 @@ glm::vec3 Fire::lightJitter() const
 // FirePass
 // -----------------------------------------------------------------------------
 
-FirePass::FirePass() : RenderPass("Fire", ve::RenderStage::Transparent, 9) {}
+FirePass::FirePass() : RenderPass("Fire", ve::RenderStage::Transparent, 52) {} // (after the fog: VolumetricFogPass::front)
 
 FirePass::~FirePass()
 {
@@ -177,6 +182,8 @@ void FirePass::execute(ve::RenderContext& ctx)
         ctx.beginRendering({{r.sceneColor()}}, depth);
         vkCmdBindVertexBuffers(ctx.cmd, 0, 1, &vb, &offset);
         ctx.bindPipeline(m_pipeline);
+        const FogFront fog = VolumetricFogPass::front(g);
+        ctx.push(FirePush{fog.height, fog.texture});
         vkCmdDraw(ctx.cmd, 6, m_count, 0, 0);
         ctx.endRendering();
     }

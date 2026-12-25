@@ -42,7 +42,9 @@
 #include <vfx/Atmosphere.hpp>
 #include <vfx/ColorGrading.hpp>
 #include <vfx/DayNight.hpp>
+#include <vfx/Fire.hpp>
 #include <vfx/Noise.hpp>
+#include <vfx/Particles.hpp>
 #include <vfx/VolumetricFog.hpp>
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -1910,6 +1912,128 @@ class FogDistance : public Test {
     }
 };
 TB_TEST(FogDistance, "render.fog_distance", "VolumetricFogPass::surfaceDistance: how far off the haze in front of the land still grows, apart from the sky's");
+
+/// Smoke in haze (ParticlePass after VolumetricFogPass): black smoke 200 m off gets the haze of 200 m, whether a wall
+/// 1.5 km away stands behind it or the sky. Hazed by what is behind it, it would vanish in front of the wall.
+class SmokeInHaze : public Test {
+    vfx::VolumetricFogPass* m_fog = nullptr;
+    vfx::AtmospherePass* m_sky = nullptr;
+    vfx::ParticlePass* m_particles = nullptr;
+    vfx::FirePass* m_flames = nullptr;
+    TextureProbe* m_scene = nullptr;
+    int m_wait = 0, m_shot = 0;
+    bool m_armed = false;
+    float m_flame = 0.0f; ///< what the flames add to the picture without haze
+    /// The passes' settings before the test.
+    struct {
+        bool sky, clouds, ambient, fog, temporal, particles, flames;
+        float density, falloff, noise, reach;
+    } m_before{};
+
+    template <class T>
+    static T* pass(ve::RenderGraph& g)
+    {
+        T* p = g.findPass<T>();
+        if (!p) {
+            p = &g.addPass<T>();
+            p->enabled = false; // (stays, switched off, when the test ends)
+        }
+        return p;
+    }
+    void setup(Context& ctx) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        m_sky = pass<vfx::AtmospherePass>(r.graph());
+        m_fog = pass<vfx::VolumetricFogPass>(r.graph());
+        m_particles = pass<vfx::ParticlePass>(r.graph());
+        m_flames = pass<vfx::FirePass>(r.graph());
+        m_before = {m_sky->enabled, m_sky->clouds, m_sky->driveAmbient, m_fog->enabled, m_fog->temporal, m_particles->enabled, m_flames->enabled,
+                    m_fog->density, m_fog->heightFalloff, m_fog->noise, m_fog->surfaceDistance};
+        m_sky->enabled = m_fog->enabled = m_particles->enabled = m_flames->enabled = true;
+        m_sky->clouds = m_sky->driveAmbient = false;
+        m_fog->temporal = false; // every frame is the whole picture
+        m_fog->density = 0.001f;
+        m_fog->heightFalloff = 0.0f;
+        m_fog->noise = 0.0f;
+        m_fog->surfaceDistance = 3000.0f;
+        m_scene = &probe("Testbed smoke probe", ve::RenderStage::Transparent, 900, [](ve::Renderer& rr, ve::RenderGraph&) { return rr.sceneColor(); }, 8u);
+        // The wall fills the left half of the view; a bank of smoke stands before both halves, below the middle.
+        ve::GameObject& wall = ctx.spawn("Wall");
+        wall.transform().setPosition({-2000.0f, 0.0f, -1505.0f});
+        wall.addComponent<ve::MeshRenderer>(ve::Mesh::create(r, ve::primitives::cube(glm::vec3(4000.0f, 4000.0f, 10.0f))), r.createStandardMaterial());
+        for (const float x : {-40.0f, 40.0f}) {
+            ve::GameObject& smoke = ctx.spawn("Smoke");
+            smoke.transform().setPosition({x, 100.0f, -200.0f});
+            vfx::ParticleSettings& s = smoke.addComponent<vfx::ParticleEmitter>().settings;
+            s.rate = 100.0f;
+            s.maxParticles = 20; // (one over the other: solid in the middle)
+            s.lifetimeMin = s.lifetimeMax = 1000.0f;
+            s.velocity = s.velocityRandom = glm::vec3(0.0f);
+            s.sizeStart = s.sizeEnd = 30.0f;
+            s.sizeRandom = 0.0f;
+            s.colorStart = s.colorMid = s.colorEnd = {0.0f, 0.0f, 0.0f, 1.0f};
+            s.prewarm = 1.0f;
+        }
+        ve::GameObject& fire = ctx.spawn("Fire");
+        fire.transform().setPosition({-110.0f, 60.0f, -200.0f});
+        auto& flames = fire.addComponent<vfx::Fire>();
+        flames.height = 40.0f;
+        flames.radius = 14.0f;
+        flames.intensity = 50.0f;
+        flames.speed = 0.0f; // (the same flames in both pictures)
+        flames.haze = flames.coals = 0.0f;
+        ctx.lookAt({0.0f, 130.0f, 0.0f}, {0.0f, 130.0f, -100.0f});
+    }
+    ~SmokeInHaze() override
+    {
+        if (!m_particles) return;
+        m_sky->enabled = m_before.sky;
+        m_sky->clouds = m_before.clouds;
+        m_sky->driveAmbient = m_before.ambient;
+        m_fog->enabled = m_before.fog;
+        m_fog->temporal = m_before.temporal;
+        m_fog->density = m_before.density;
+        m_fog->heightFalloff = m_before.falloff;
+        m_fog->noise = m_before.noise;
+        m_fog->surfaceDistance = m_before.reach;
+        m_particles->enabled = m_before.particles;
+        m_flames->enabled = m_before.flames;
+    }
+    void update(Context& ctx, float) override
+    {
+        m_fog->density = m_shot ? 0.001f : 0.0f; // first without haze, then with it
+        if (!m_armed) {
+            if (settling(ctx, 10) || ++m_wait < 4) return;
+            m_scene->arm();
+            m_armed = true;
+            return;
+        }
+        if (!m_scene->ready()) return;
+        m_armed = false;
+        m_wait = 0;
+        const auto brightness = [&](const glm::vec3& world) {
+            const glm::vec4 clip = ve::GameObject::renderer().frameData().camera.viewProj * glm::vec4(world, 1.0f);
+            const glm::vec2 uv = glm::vec2(clip) / clip.w * 0.5f + 0.5f;
+            const glm::vec4 c = rgba16f(*m_scene, uint32_t(uv.x * float(m_scene->width())), uint32_t(uv.y * float(m_scene->height())));
+            return (c.r + c.g + c.b) / 3.0f;
+        };
+        // (The wall a little to the side is as bright as behind the flames.)
+        const float flame = brightness({-110.0f, 70.0f, -200.0f}) - brightness({-150.0f, 70.0f, -200.0f});
+        if (m_shot++ == 0) {
+            m_flame = flame;
+            return;
+        }
+        ctx.check("flames shine through the haze in front of them, not all the way to the wall", m_flame > 0.5f && std::abs(flame / m_flame - std::exp(-0.235f)) < 0.05f,
+                  fmt(flame / m_flame, 3) + " of " + fmt(m_flame, 2) + " passes, expected 0.791");
+        const float smokeOnWall = brightness({-40.0f, 100.0f, -200.0f}), smokeOnSky = brightness({40.0f, 100.0f, -200.0f});
+        const float wall = brightness({-40.0f, 160.0f, -200.0f});
+        ctx.check("the haze lies on the smoke", smokeOnWall > 0.02f * wall, fmt(smokeOnWall, 4) + " in front of the wall (" + fmt(wall, 4) + ")");
+        ctx.check("the smoke stays dark before the hazed wall", smokeOnWall < 0.4f * wall, fmt(smokeOnWall / wall, 2) + " of the wall's brightness");
+        ctx.check("and the same before the sky", std::abs(smokeOnWall / smokeOnSky - 1.0f) < 0.2f, fmt(smokeOnWall, 4) + " and " + fmt(smokeOnSky, 4));
+        ctx.pass();
+    }
+};
+TB_TEST(SmokeInHaze, "render.smoke_in_haze", "Particles and flames after the fog: smoke is hazed by its own distance, not by that of the hills or the sky behind it");
 
 /// vfx::TerrainShade and the fog that reads it: a hill's shadow over a plain far beyond the sun's shadow cascades. Its map
 /// against the terrain's own heights, and the haze of the valley as the sun sinks behind the hill: it fades, where it used

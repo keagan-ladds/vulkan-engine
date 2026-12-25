@@ -10,7 +10,8 @@
 //
 // ParticleEmitter (a Component) spawns and simulates particles in update().
 // ParticlePass (RenderStage::Transparent) draws every emitter as instanced,
-// camera-facing (or velocity-stretched) soft quads.
+// camera-facing (or velocity-stretched) soft quads, after the fog, each hazed
+// by its own distance.
 // =============================================================================
 
 #include "vfx/InstancedDraw.hpp"

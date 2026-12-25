@@ -7,6 +7,7 @@
 
 #include <imgui.h>
 
+#include <algorithm>
 #include <cstring>
 
 namespace vfx {
@@ -118,10 +119,19 @@ void VolumetricFogPass::execute(ve::RenderContext& ctx)
         uint32_t fog;
         uint32_t smoothed;
     };
+    m_result = fogTex;
     const ve::GraphTexture& fog = g.get(fogTex);
     ctx.push(ApplyPush{{float(fog.extent.width), float(fog.extent.height)}, fog.sampledIndex, temporal ? 1u : 0u});
     ctx.drawFullscreen();
     ctx.endRendering();
+}
+
+FogFront VolumetricFogPass::front(ve::RenderGraph& graph)
+{
+    const auto* fog = graph.findPass<VolumetricFogPass>();
+    if (!fog || !fog->enabled || fog->m_result == ve::kNoTexture) return {};
+    // (Its own upsample left the texture ready to sample.)
+    return {{fog->density, fog->heightFalloff, fog->baseHeight, std::max(fog->maxDistance, fog->surfaceDistance)}, graph.sampled(fog->m_result)};
 }
 
 void VolumetricFogPass::onGui()

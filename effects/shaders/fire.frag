@@ -2,7 +2,13 @@
 // Procedural flames: rising, domain-warped value noise inside a teardrop,
 // eroded into tongues at the top, coloured by a black-body-like ramp.
 // Additive HDR output (bloom turns it into glow).
-#include "ve.glsl"
+#define VE_CUSTOM_PUSH_CONSTANTS
+#include "vfx_fog.glsl"
+
+layout(push_constant) uniform Push {
+    vec4 fog; // vfxFogInFront
+    uint fogTex;
+} pc;
 
 layout(location = 0) in vec2 inUV;
 layout(location = 1) flat in vec4 inShape;   // radius, intensity, seed, kind
@@ -77,5 +83,5 @@ void main()
     float fade = clamp((sceneDepth - inViewDepth) / softness, 0.0, 1.0) * clamp((inViewDepth - 0.2) / 0.5, 0.0, 1.0);
     col *= fade;
     if (max(col.r, max(col.g, col.b)) <= 1e-4) discard;
-    outColor = vec4(col, 1.0);
+    outColor = vec4(col * vfxFogInFront(pc.fogTex, pc.fog, screenUV, gl_FragCoord.z).a, 1.0);
 }
