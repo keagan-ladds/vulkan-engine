@@ -77,7 +77,7 @@ def write_textures(assets, groups):
     os.makedirs(out, exist_ok=True)
     for group in sorted(groups):
         if group.startswith("leaf_"):
-            atlas = group[5:]
+            atlas = plants.LEAF_ATLAS.get(group[5:], group[5:])
             src = os.path.join(plants.lv.DEFAULT_OUT, f"{S}_{atlas}_")
             Image.open(src + "albedo.png").save(os.path.join(out, f"{S}_{atlas}_albedo.png"), optimize=True)
             with open(os.path.join(out, f"{S}_{atlas}_albedo.png.texture"), "w") as f:     # keeps the cut-out's coverage in the mips
@@ -112,9 +112,9 @@ def write_materials(assets, groups):
     os.makedirs(folder, exist_ok=True)
     for group in sorted(groups):
         if group.startswith("leaf_"):
-            atlas = group[5:]
+            atlas = plants.LEAF_ATLAS.get(group[5:], group[5:])
             t = f"textures/{S}/{S}_{atlas}"
-            share, tint = LEAF_THROUGH[atlas]
+            share, tint = LEAF_THROUGH[group[5:]]
             data = {"version": 1, "mode": "Cutout", "albedo": t + "_albedo.png", "normal": t + "_normal.jpg", "metallicRoughness": t + "_orm.jpg",
                     "occlusion": t + "_orm.jpg", "alphaCutoff": 0.5, "baseColor": [1.0, 1.0, 1.0, 1.0], "roughness": 1.0, "metallic": 0.0,
                     "normalStrength": 1.0, "vertexColorWeight": 1.0, "translucency": share, "translucencyColor": list(tint)}
@@ -157,7 +157,7 @@ def buffers(mesh, crown=False):
         idx = np.array(ts, dtype=np.int64)
         used = np.unique(idx)
         n = normals[used].copy()
-        if crown and group.startswith("leaf_"):
+        if crown and group.startswith("leaf_") and not mesh.leaf_normals:
             p = v[used]
             lo, hi = p.min(axis=0), p.max(axis=0)
             outward = (p - (lo + hi) * 0.5) / np.maximum((hi - lo) * 0.5, 1e-6)

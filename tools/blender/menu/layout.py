@@ -60,7 +60,7 @@ SHED = (22.7, 47.0, -30.0)
 SMOKE = (19.7, 66.0)
 FENCES = {"Fence left": ((3.5, 58), (7.0, 50), (10.0, 45)), "Kraal front": ((16.7, 43.5), (21.0, 41.5), (27.0, 42)), "Kraal side": ((16.7, 43.5), (18.0, 50)),
           "Fence back": ((1.0, 64), (5.0, 70), (9.0, 76))}
-BIG_TREE = (-29.0, 13.0, 5.9)       # degrees, metres, height: its flat crown hangs into the picture's top left
+CAMP_TREE = (-25.5, 13.5, 5.75)      # degrees, metres, height: it stands behind the lean-to, its long arm reaching into the picture
 # name, model, degrees, metres, height over the ground, yaw, scale
 CAMP = (("Lean-to", "menu/leanto", -24.8, 8.6, 0.0, 0.0, 1.0), ("Chair", "menu/camp_chair", -22.6, 8.9, 0.0, -35.0, 1.0),
         ("Boulder", "showcase/namaqualand_boulder_02", 6.0, 4.4, -0.55, 160.0, 1.35),

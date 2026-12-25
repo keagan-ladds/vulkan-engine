@@ -106,6 +106,10 @@ public:
     /// How far the clouds' edges fray: 0 = the crisp lumps of cumulus, 1 = drawn out into shreds that thin away
     /// (stratocumulus breaking up in the evening). Two more noise fetches a lit sample above 0.
     float cloudWisps = 0.0f;
+    /// Keeps the cloud layer off the sun: how far (degrees) from the edge of its disc the clouds are whole again. They
+    /// draw back gradually, and the first quarter is always clear, so the disc keeps its round outline. The storm cells
+    /// stay where they are. 0, the default: clouds pass in front of the sun as they drift.
+    float sunClearing = 0.0f;
     int cloudSteps = 40;          ///< Most lit samples per ray through the cloud layer per frame without temporalClouds (quality vs speed; clear air is stepped over in cheap coarse steps).
     /// Accumulate the clouds over frames (TemporalAccumulator), so far fewer
     /// steps per frame (temporalCloudSteps) give the same picture (the

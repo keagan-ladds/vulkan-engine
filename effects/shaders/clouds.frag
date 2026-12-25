@@ -26,6 +26,8 @@ layout(push_constant) uniform Push {
     uint skyLut;
     uint stormTex;
     float wisps;    // 0 = the crisp lumps of cumulus .. 1 = frayed, thinning edges
+    float clearFrom; // angle from the sun's middle (radians) up to which there is no cloud ..
+    float clearTo;   // .. and from which the layer is whole again (0 = no clearing)
 } pc;
 
 layout(location = 0) in vec2 inUV;
@@ -40,6 +42,9 @@ float altitude(vec3 p)
     return length(p - c) - kPlanetRadius;
 }
 
+// The cloud layer's share of its coverage along this pixel's ray: below 1 in the clearing around the sun.
+float gOpen = 1.0;
+
 float cloudDensity(vec3 p, bool detail)
 {
     float h = (altitude(p) - pc.layer.x) / (pc.layer.y - pc.layer.x);
@@ -52,7 +57,7 @@ float cloudDensity(vec3 p, bool detail)
     // What the carving takes from a field is given back as coverage, so `coverage` stays about the
     // share of the sky that is cloud.)
     float deck = smoothstep(0.5, 0.95, pc.layer.z);
-    float coverage = clamp(pc.layer.z * mix(1.6, 1.0, deck) * (0.55 + 0.9 * weather.r), 0.0, 1.0);
+    float coverage = clamp(pc.layer.z * mix(1.6, 1.0, deck) * (0.55 + 0.9 * weather.r), 0.0, 1.0) * gOpen;
     float tall = mix(0.4, 1.0, smoothstep(0.25, 0.75, weather.b));
     // Vertical profile: flat rounded bases, tops that taper at the cloud's own height.
     float profile = smoothstep(0.0, 0.07, h) * smoothstep(tall, tall * 0.3, h);
@@ -264,6 +269,9 @@ void main()
     float jitter = veInterleavedGradientNoise(gl_FragCoord.xy + float(int(frame.time.z) % 64) * 5.588238);
     vec3 sunDir = VFX_SUN.xyz;
     float cosTheta = dot(dir, sunDir);
+    // The clearing takes coverage away, not opacity: the clouds draw back from the sun with the crisp,
+    // uneven edges they have elsewhere.
+    if (pc.clearTo > 0.0) gOpen = smoothstep(pc.clearFrom, pc.clearTo, atan(length(cross(dir, sunDir)), cosTheta));
     int lightSteps = int(pc.sunColor.w);
     const float sigma = 0.035; // extinction per meter at density 1
     float thickness = pc.layer.y - pc.layer.x;
@@ -297,7 +305,7 @@ void main()
     // ~60 km there is nothing left to march for).
     float fade = exp(-span.x * 0.00005);
     span.y = min(span.y, span.x + 15000.0);
-    if (span.y > span.x && fade >= 0.02) {
+    if (span.y > span.x && fade >= 0.02 && gOpen > 0.0) {
         // Coarse steps through clear air (the shape alone: cheap), fine ones inside a cloud: the billows
         // of its edge are a few hundred metres across, and steps longer than that would average them
         // into a smooth blob.

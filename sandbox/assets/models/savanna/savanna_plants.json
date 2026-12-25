@@ -21,6 +21,28 @@
    "trunk_radius": 0.282
   }
  ],
+ "camp_thorn": [
+  {
+   "seed": 1,
+   "triangles": [
+    17930,
+    9152,
+    2244
+   ],
+   "height": 8.05,
+   "trunk_radius": 0.42
+  },
+  {
+   "seed": 4,
+   "triangles": [
+    18116,
+    9086,
+    2220
+   ],
+   "height": 7.94,
+   "trunk_radius": 0.42
+  }
+ ],
  "stink_bark": [
   {
    "seed": 1,

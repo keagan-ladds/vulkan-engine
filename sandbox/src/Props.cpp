@@ -119,6 +119,7 @@ VE_REGISTER_TYPE(SceneLook, "SceneLook")
     t.field("cloudDetail", &SceneLook::cloudDetail).range(-1.0f, 1.0f).speed(0.01f);
     t.field("cloudOffset", &SceneLook::cloudOffset).speed(50.0f).tooltip("moves the clouds (m): picks which ones the sky starts with");
     t.field("cloudWisps", &SceneLook::cloudWisps).range(0.0f, 1.0f).speed(0.01f).tooltip("frays the clouds' edges: 0 = crisp lumps, 1 = shreds that thin away");
+    t.field("sunClearing", &SceneLook::sunClearing).range(0.0f, 30.0f).speed(0.05f).tooltip("keeps the clouds off the sun: degrees from the edge of its disc over which they draw back; 0 = clouds pass in front of it");
     t.field("haze", &SceneLook::haze).range(0.0f, 10.0f).speed(0.02f);
     t.field("multipleScattering", &SceneLook::multipleScattering).range(0.0f, 2.0f).speed(0.01f)
         .tooltip("light the air scatters more than once: 1 = a bright, milky sky, 0 = a deeper blue and less fill light from the sky");
@@ -163,7 +164,7 @@ std::function<void(ve::Renderer&)> SceneLook::remember(ve::Renderer& renderer)
     using Dof = vfx::DepthOfFieldPass;
     keep(std::type_identity<Fog>{}, &Fog::density, &Fog::heightFalloff, &Fog::baseHeight, &Fog::surfaceDistance, &Fog::albedo, &Fog::sunShafts);
     keep(std::type_identity<Sky>{}, &Sky::haze, &Sky::multipleScattering, &Sky::clouds, &Sky::sunDiskSize, &Sky::sunDiskBrightness, &Sky::baseScale,
-         &Sky::detailStrength, &Sky::cloudOffset, &Sky::cloudWisps, &Sky::ambientScale, &Sky::groundBounce, &Sky::groundAlbedo, &Sky::sunTint);
+         &Sky::detailStrength, &Sky::cloudOffset, &Sky::cloudWisps, &Sky::sunClearing, &Sky::ambientScale, &Sky::groundBounce, &Sky::groundAlbedo, &Sky::sunTint);
     keep(std::type_identity<vfx::BloomPass>{}, &vfx::BloomPass::intensity);
     keep(std::type_identity<Grade>{}, &Grade::settings);
     keep(std::type_identity<Dof>{}, &Dof::aperture);
@@ -200,6 +201,7 @@ void SceneLook::apply(ve::Renderer& renderer) const
         if (cloudDetail >= 0.0f) sky->detailStrength = cloudDetail;
         sky->cloudOffset = cloudOffset;
         sky->cloudWisps = cloudWisps;
+        sky->sunClearing = sunClearing;
         sky->ambientScale = ambient;
         sky->groundBounce = groundBounce;
         sky->groundAlbedo = groundAlbedo;

@@ -49,6 +49,11 @@ the kit's own leafage tile, under cards that each hold a whole mass of sprays (`
 from the broad-leaf atlas). The open shrubs show sky between their stems and vanish at a hundred metres; it stays a dark
 clump to the horizon. Use it for scrub that is looked at from far off, the others where the player walks.
 
+The camp thorn (`flora.camp_thorn`) is the one tree meant to be looked up into from below. Its limbs are splines drawn
+by hand (`CAMP_LIMBS`), only the twigs grow by rule, into the pads of `CAMP_PADS`; `gnarled_wood` gives its bark ridges,
+hollows and collars where a branch leaves. Two variants, one the other way round. It reads the thorn atlas and a bark the
+kit has, through materials of its own (`savanna_leaf_camp`, `savanna_bark_camp`), so it costs no texture memory.
+
 ## Budgets
 
 Triangles at the three levels of detail (`export.py` prints them):
@@ -56,6 +61,7 @@ Triangles at the three levels of detail (`export.py` prints them):
 | Kind | Level 0 | Level 1 | Level 2 |
 |---|---|---|---|
 | Large trees | 3,400 to 7,900 | 1,300 to 3,500 | 450 to 1,100 |
+| Camp thorn (`flora.camp_thorn`) | 17,900 | 9,200 | 2,200 |
 | Small trees | 700 to 1,500 | 450 to 550 | 60 to 200 |
 | Shrubs | 400 to 1,500 | 250 to 1,000 | 70 to 330 |
 | Low plants | 120 to 500 | 60 to 300 | 15 to 50 |

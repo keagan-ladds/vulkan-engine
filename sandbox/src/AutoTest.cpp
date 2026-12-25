@@ -4447,6 +4447,16 @@ void AutoTest::menuSteps(const std::function<void(const std::string&)>& log)
                 hilltop += foliage->system()->query(uint32_t(layer), {eye.x, eye.z}, 10.0f).size();
             }
         log("menu: scrub covers the valley and leaves the hilltop free: " + yes(valley > 500 && hilltop == 0) + " (" + std::to_string(valley) + " and " + std::to_string(hilltop) + " thickets)");
+        // The tree over the camp: beside the view, close by, and standing as it was drawn.
+        const int camp = foliage ? foliage->layerIndex("Camp tree") : -1;
+        size_t trees = 0;
+        float away = 0.0f;
+        if (camp >= 0 && foliage->system() && view)
+            for (const glm::vec3& tree : foliage->system()->query(uint32_t(camp), {view->transform().position().x, view->transform().position().z}, 25.0f)) {
+                ++trees;
+                away = glm::distance(tree, view->transform().position());
+            }
+        log("menu: one big tree stands over the camp: " + yes(trees == 1 && away > 8.0f) + " (" + std::to_string(trees) + ", " + std::to_string(away) + " m from the view)");
         if (!menu) return;
         s_resume = 101;
         m_step = 102; // (this object goes with the scene)

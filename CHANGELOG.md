@@ -295,6 +295,13 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   of real blades affordable in the shadow map.
 - **`vfx::AtmospherePass::cloudOffset`** moves the clouds a sky starts with,
   and **`cloudWisps`** frays their edges (0, the default: crisp cumulus).
+- **`vfx::AtmospherePass::sunClearing`** keeps the cloud layer off the sun: the
+  degrees from the edge of its disc over which clouds draw back, so a low sun
+  stays round in any weather. 0, the default, is the look it had. The sandbox's
+  `SceneLook` has it.
+- **`models/savanna/camp_thorn.gltf`** for the sandbox: a big old thorn tree
+  to stand under, with a fluted trunk, heavy bent limbs shaped by hand and
+  separate pads of leaves. It stands over the title scene's camp.
 - **`vfx::VolumetricFogPass::surfaceDistance`**: how far off the haze in
   front of the land still grows, apart from the sky's `maxDistance`; 0, the
   default, is that. With several km each range of hills stands paler behind

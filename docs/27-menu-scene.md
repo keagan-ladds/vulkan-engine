@@ -22,7 +22,7 @@ read this file; change it and run them again.
 
 | In the picture | What it is |
 |---|---|
-| Left edge, near | The camp: a lean-to with a rusty roof and torn cloth (`camp.py`), a folding chair, the outpost's and Poly Haven's props, a lit lantern, a thorn tree over it |
+| Left edge, near | The camp: a lean-to with a rusty roof and torn cloth (`camp.py`), a folding chair, the outpost's and Poly Haven's props, a lit lantern, a big thorn tree over it (`CAMP_TREE`) |
 | Left of the middle | The man, 5.8 m away, seen from behind |
 | Middle | The river from the horizon to the right edge, catching the sun; an inselberg behind it |
 | Right | The homestead turned to the camera, its yard, fences, shed, the jeep, a column of smoke |
@@ -31,10 +31,17 @@ read this file; change it and run them again.
 The light and the grade (the GT7 tonemapper) are those of
 `scenes/homestead_sunset.json`; only the hour and where the sun goes down
 differ (`DayNight` `timeOfDay`, `sunPathYaw`), and the sky: the clouds are
-frayed (`SceneLook` `cloudWisps`) and moved (`CLOUDS` in `layout.py`) so that a
-gap stands in front of the sun. Another cloud scale, coverage or hour closes
-that gap; look for a new offset with everything but the sky left out of the
-scene, which takes seconds.
+frayed (`SceneLook` `cloudWisps`), moved (`CLOUDS` in `layout.py`) so that a
+gap stands in front of the sun, and drawn back from its disc
+(`sunClearing`, 3 degrees), which keeps it round while they drift. Another cloud
+scale, coverage or hour closes the gap; look for a new offset with everything
+but the sky left out of the scene, which takes seconds.
+
+The tree over the camp is `models/savanna/camp_thorn.gltf`, drawn for this view
+(`CAMP_LIMBS` and `CAMP_PADS` in `tools/blender/savanna/flora.py`): its trunk
+stands behind the lean-to, the long arm reaches into the picture and one low
+branch hangs over the roof. It is placed unturned; turn it and the arm points
+elsewhere.
 
 The hill's grass is real blades (`models/savanna/blades_*.gltf`, made by
 `tools/blender/savanna/blades.py`) lit one by one (`GrassLayer::bladeLight`);

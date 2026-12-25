@@ -1570,7 +1570,7 @@ public:
             bool sways;    ///< carries leaf flutter and branch weights (not the stiff succulents)
         };
         static constexpr Plant kPlants[] = {
-            {"umbrella_thorn", 8000, true, true, true},  {"stink_bark", 8000, true, true, true},       {"fever_tree", 8000, true, true, true},
+            {"umbrella_thorn", 8000, true, true, true},  {"camp_thorn", 20000, true, true, true},    {"stink_bark", 8000, true, true, true},       {"fever_tree", 8000, true, true, true},
             {"desert_date", 8000, true, true, true},     {"sausage_tree", 8000, true, true, true},     {"fig", 8000, true, true, true},
             {"candelabra", 8000, true, true, false},     {"dead_tree", 8000, true, true, true},        {"small_thorn", 2500, true, true, true},
             {"small_thorn_bare", 2500, true, true, true}, {"corkwood", 2500, true, true, true},         {"corkwood_bare", 2500, true, true, true},
@@ -2223,10 +2223,15 @@ class StormClouds : public Test {
     std::vector<glm::vec3> m_clear; ///< the sky without clouds, one colour per probed pixel
     size_t m_few = 0;               ///< pixels a few cells changed
     size_t m_crisp = 0;             ///< pixels the cloud layer covers with crisp edges
+    /// Pixels by their angle from the sun's middle: next to its disc, and far from it.
+    struct Sun {
+        size_t near = 0, far = 0;
+    };
+    Sun m_covered; ///< of those, how many an overcast sky covers without a clearing
     /// The pass's settings before the test (restored when the pass wasn't the test's own).
     struct Saved {
         bool clouds, temporalClouds, driveAmbient;
-        float coverage, storms, wisps;
+        float coverage, storms, wisps, clearing;
         glm::vec2 wind;
     } m_saved{};
 
@@ -2248,6 +2253,38 @@ class StormClouds : public Test {
         }
         return n;
     }
+    /// How many pixels of the whole image differ from `m_clear` within `inner` degrees of the sun's middle and beyond
+    /// `outer`, and in `all` how many there are of each. An empty `m_clear` takes this image as the clear one.
+    Sun changedAroundSun(float inner, float outer, Sun& all)
+    {
+        const glm::mat4 toWorld = glm::inverse(ve::GameObject::renderer().frameData().camera.viewProj);
+        const uint32_t w = m_probe->width(), h = m_probe->height();
+        const bool first = m_clear.empty();
+        Sun out;
+        size_t i = 0;
+        for (uint32_t y = 0; y < h; y += 2)
+            for (uint32_t x = 0; x < w; x += 2, ++i) {
+                const glm::vec3 now = rgba16f(*m_probe, x, y);
+                if (first) {
+                    m_clear.push_back(now);
+                    continue;
+                }
+                const glm::vec2 ndc{(float(x) + 0.5f) / float(w) * 2.0f - 1.0f, (float(y) + 0.5f) / float(h) * 2.0f - 1.0f};
+                const glm::vec4 a = toWorld * glm::vec4(ndc, 1.0f, 1.0f), b = toWorld * glm::vec4(ndc, 0.5f, 1.0f);
+                const glm::vec3 ray = glm::normalize(glm::vec3(b) / b.w - glm::vec3(a) / a.w);
+                const float angle = glm::degrees(std::acos(std::min(glm::dot(ray, m_sky->towardsSun()), 1.0f)));
+                const glm::vec3 d = glm::abs(now - m_clear[i]);
+                const bool differs = std::max({d.r, d.g, d.b}) > 0.02f;
+                if (angle < inner) {
+                    ++all.near;
+                    out.near += differs;
+                } else if (angle > outer) {
+                    ++all.far;
+                    out.far += differs;
+                }
+            }
+        return out;
+    }
     void setup(Context& ctx) override
     {
         ve::Renderer& r = ve::GameObject::renderer();
@@ -2258,11 +2295,12 @@ class StormClouds : public Test {
         }
         m_wasEnabled = !m_added && m_sky->enabled;
         m_sky->enabled = true;
-        m_saved = {m_sky->clouds, m_sky->temporalClouds, m_sky->driveAmbient, m_sky->coverage, m_sky->storms, m_sky->cloudWisps, m_sky->windVelocity};
+        m_saved = {m_sky->clouds, m_sky->temporalClouds, m_sky->driveAmbient, m_sky->coverage, m_sky->storms, m_sky->cloudWisps, m_sky->sunClearing, m_sky->windVelocity};
         m_sky->clouds = false;
         m_sky->coverage = 0.0f; // no cloud layer: only the storm cells are measured
         m_sky->storms = 0.0f;
         m_sky->cloudWisps = 0.0f;
+        m_sky->sunClearing = 0.0f;
         m_sky->temporalClouds = false; // every frame is the whole picture
         m_sky->windVelocity = {0.0f, 0.0f};
         m_sky->driveAmbient = false;
@@ -2349,6 +2387,7 @@ class StormClouds : public Test {
         m_sky->coverage = m_saved.coverage;
         m_sky->storms = m_saved.storms;
         m_sky->cloudWisps = m_saved.wisps;
+        m_sky->sunClearing = m_saved.clearing;
         m_sky->windVelocity = m_saved.wind;
     }
     void update(Context& ctx, float) override
@@ -2360,6 +2399,9 @@ class StormClouds : public Test {
         case 6: // all of them
         case 8: // the cloud layer alone
         case 10: // the same clouds, frayed
+        case 12: // looking at the sun: no clouds
+        case 14: // overcast
+        case 16: // overcast, with a clearing around the sun
             if (settling(ctx, 10) || ++m_wait < 4) return;
             m_wait = 0;
             m_probe->arm();
@@ -2367,6 +2409,8 @@ class StormClouds : public Test {
                 ctx.screenshot("storms");
             } else if (m_phase == 10) {
                 ctx.screenshot("wisps");
+            } else if (m_phase == 16) {
+                ctx.screenshot("clearing");
             }
             ++m_phase;
             return;
@@ -2401,7 +2445,36 @@ class StormClouds : public Test {
             const size_t frayed = changed(sky(), 0.02f);
             ctx.check("cloudWisps eats into the clouds' edges and leaves their middles", frayed < m_crisp * 98 / 100 && frayed > m_crisp / 2,
                       std::to_string(m_crisp) + " pixels of cloud, " + std::to_string(frayed) + " frayed");
-            ctx.pass();
+            const glm::vec3 eye{0.0f, 2.0f, 0.0f};
+            ctx.lookAt(eye, eye + m_sky->towardsSun() * 100.0f);
+            m_sky->clouds = false;
+            m_sky->cloudWisps = 0.0f;
+            m_sky->storms = 0.0f;
+            m_sky->coverage = 1.0f;
+            m_clear.clear();
+            ++m_phase;
+            return;
+        }
+        case 13:
+        case 15:
+        case 17: {
+            if (!m_probe->ready()) return;
+            const float disc = 0.27f * m_sky->sunDiskSize, clearing = 12.0f; // (degrees)
+            Sun all;
+            const Sun now = changedAroundSun(disc + clearing * 0.25f, disc + clearing + 1.0f, all);
+            if (m_phase == 13) {
+                m_sky->clouds = true;
+            } else if (m_phase == 15) {
+                m_covered = now;
+                m_sky->sunClearing = clearing;
+            } else {
+                ctx.check("sunClearing keeps the clouds off the sun", all.near > 20 && m_covered.near > all.near * 9 / 10 && now.near == 0,
+                          std::to_string(now.near) + " of " + std::to_string(all.near) + " pixels around the disc covered, " + std::to_string(m_covered.near) + " without it");
+                ctx.check("and leaves them alone further off", m_covered.far > all.far / 2 && now.far * 100 >= m_covered.far * 98,
+                          std::to_string(now.far) + " of " + std::to_string(all.far) + " pixels covered, " + std::to_string(m_covered.far) + " without it");
+                ctx.pass();
+            }
+            ++m_phase;
             return;
         }
         default: {

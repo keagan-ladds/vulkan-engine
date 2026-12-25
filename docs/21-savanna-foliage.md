@@ -282,6 +282,7 @@ the game meshes.
 | Kind | Triangles, level 0 / 1 / 2 | Plants |
 |---|---|---|
 | Large tree | 3,400-7,900 / 1,300-3,500 / 450-1,100 | umbrella thorn, stink-bark, fever tree, desert date, sausage tree, fig, candelabra, dead tree (1,500) |
+| Camp thorn | 17,900 / 9,200 / 2,200 | one tree to stand under, not to scatter: its limbs and pads of leaves are drawn by hand |
 | Small tree | 700-1,500 / 450-550 / 60-200 | small thorn (and bare), corkwood (and bare), whistling thorn |
 | Shrub | 700-1,500 / 450-1,000 / 70-330 | sicklebush, croton, guarri, raisin bush, thicket (its level 2 has about 200) |
 | Low | 120-500 / 60-300 / 15-50 | thorn sapling, dwarf shrub, aloe, wild sisal, termite mound |

@@ -1632,7 +1632,9 @@ Optional add-ons built only on public engine APIs:
   scattering is approximated by four octaves of the single-scattering term
   (less energy, a thinner cloud and a more even phase each), which is what
   makes the insides bright and soft instead of grey; the undersides get the
-  sky's light and sunlight bounced off the ground. With `temporalClouds`
+  sky's light and sunlight bounced off the ground. `sunClearing` takes coverage
+  away around the sun's disc, so the clouds draw back from it with their own
+  uneven edges. With `temporalClouds`
   (default) the clouds take 14 steps per frame at a different ray offset each
   frame and a `TemporalAccumulator` averages them; it reprojects by view
   direction only (the clouds are kilometres away), so moving and turning keep

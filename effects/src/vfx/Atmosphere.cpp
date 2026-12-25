@@ -87,7 +87,10 @@ struct CloudPush {
     uint32_t skyLut;
     uint32_t stormTex;
     float wisps;
+    float clearFrom;
+    float clearTo;
 };
+constexpr float kSunRadius = 0.27f;  // of the sun's disc in the sky (degrees)
 constexpr uint32_t kNoiseSize = 64;  // the cloud noise volume's side
 constexpr uint32_t kStormSize = 512; // the storm map's side
 const std::string kNoiseName = "cloud_noise_v1_" + std::to_string(kNoiseSize);
@@ -359,6 +362,10 @@ void AtmospherePass::execute(ve::RenderContext& ctx)
         p.depthTex = g.sampled(r.sceneDepth());
         p.skyLut = lutIndex;
         p.wisps = std::clamp(cloudWisps, 0.0f, 1.0f);
+        if (sunClearing > 0.0f) {
+            p.clearFrom = glm::radians(kSunRadius * sunDiskSize + 0.25f * sunClearing);
+            p.clearTo = glm::radians(kSunRadius * sunDiskSize + sunClearing);
+        }
         ctx.bindPipeline(m_cloudPipeline);
         ctx.push(p);
         ctx.drawFullscreen();
@@ -374,7 +381,7 @@ void AtmospherePass::execute(ve::RenderContext& ctx)
     depth.readOnly = true;
     ctx.beginRendering({{r.sceneColor()}}, depth);
     SkyPush p{};
-    const float radius = glm::radians(0.27f * sunDiskSize);
+    const float radius = glm::radians(kSunRadius * sunDiskSize);
     // What shows of the disc stays as bright as on the horizon until its upper edge is down too.
     const glm::vec3 seen = sunTransmittance({m_sunDir.x, std::max(m_sunDir.y, 0.0f), m_sunDir.z}, haze) *
                            glm::smoothstep(-0.012f, -0.002f, m_sunDir.y + std::sin(radius));

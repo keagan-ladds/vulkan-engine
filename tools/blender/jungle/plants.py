@@ -94,6 +94,8 @@ class Mesh:
         self.trunk = None
         #: vertex index -> normal, for vertices whose normal is known (a scanned surface); others are worked out
         self.n = {}
+        #: the leaves' normals are in :attr:`n` too: the exporter doesn't turn them outwards from the crown's middle
+        self.leaf_normals = False
 
     def leaf_coming(self):
         """True if the leaf added next will be kept (for its stalk)."""
@@ -219,6 +221,9 @@ TRANSLUCENCY = {"understory": 0.35, "canopy": 0.45, "palm": 0.35}
 #: the big understory leaves are thick and leathery, canopy leaves thin
 TRANSMIT_GAIN = {"understory": 1.7, "canopy": 2.0, "palm": 1.7}
 
+#: leaf group -> the atlas it reads, for a group with a material of its own on another's textures (``leaf_<key>``)
+LEAF_ATLAS = {}
+
 _materials = {}
 
 
@@ -245,7 +250,7 @@ def leaf_material(atlas):
 
     def tex(suffix, colorspace):
         node = g.node("ShaderNodeTexImage")
-        node.image = hs.load_image(os.path.join(lv.DEFAULT_OUT, f"{lv.SET}_{atlas}_{suffix}.png"), colorspace)
+        node.image = hs.load_image(os.path.join(lv.DEFAULT_OUT, f"{lv.SET}_{LEAF_ATLAS.get(atlas, atlas)}_{suffix}.png"), colorspace)
         return node
 
     albedo = tex("albedo", "sRGB")

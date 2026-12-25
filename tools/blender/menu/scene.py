@@ -121,7 +121,7 @@ def main():
         out.append(renumber(copy.deepcopy(grade[name]), w))
     out[-3]["fields"]["coverageScale"] = 1.32
     out[-2]["fields"].update(timeOfDay=17.77, sunPathYaw=L.SUN_AT - 137.0, timeKeys=False)
-    out[-1]["fields"].update(fogBaseHeight=L.VALLEY, fogDensity=0.00028, fogTint=[0.68, 0.66, 1.1], fogHeightFalloff=0.004, fogDistance=7600.0, sunShafts=0.5, cloudScale=11000.0, cloudOffset=list(L.CLOUDS), cloudWisps=0.9, sunDiskSize=3.5, bloom=0.04, ambient=1.6, exposureEV=0.3)
+    out[-1]["fields"].update(fogBaseHeight=L.VALLEY, fogDensity=0.00028, fogTint=[0.68, 0.66, 1.1], fogHeightFalloff=0.004, fogDistance=7600.0, sunShafts=0.5, cloudScale=11000.0, sunClearing=3.0, cloudOffset=list(L.CLOUDS), cloudWisps=0.9, sunDiskSize=3.5, bloom=0.04, ambient=1.6, exposureEV=0.3)
 
     # ---- grass, bushes, trees, stones -----------------------------------------------------------
     # Real blades (tools/blender/savanna/blades.py), lit one by one: the sun stands right behind them. Shadows from a
@@ -156,10 +156,12 @@ def main():
         return w.thing("GameObject", name, components=[("FoliageType", {"mesh": " | ".join(f"models/{m}.gltf" for m in meshes), "seed": seed, **fields})])
     # Trees by hand, where the picture wants them: (degrees, metres, height, model).
     foliage["children"].append(layer("Flat crowns", ["savanna/umbrella_thorn"], 71, **{**placed, "tint": 0.08}, sink=0.05, viewDistance=1500, shadowDistance=160, maxInstances=256))
-    foliage["children"].append(layer("Big tree", ["savanna/umbrella_thorn"], 70, **placed, sink=0.05, viewDistance=300, shadowDistance=60, maxInstances=8))
-    for a, d, height in L.TREES + (L.BIG_TREE,):
+    foliage["children"].append(layer("Camp tree", ["savanna/camp_thorn"], 70, **placed, sink=0.05, viewDistance=300, shadowDistance=60, maxInstances=8))
+    for a, d, height in L.TREES + (L.CAMP_TREE,):
         x, z = L.seen(a, d)
-        added.append({"layer": "Flat crowns" if d > 20 else "Big tree", "x": round(x, 2), "z": round(z, 2), "yaw": round(rng.uniform(0, 6.28), 2), "scale": round(height / 7.96, 3), "variant": 0})
+        turn, camp = round(rng.uniform(0, 6.28), 2), (a, d, height) == L.CAMP_TREE     # (the camp's was drawn for this view: not turned)
+        added.append({"layer": "Camp tree" if camp else "Flat crowns", "x": round(x, 2), "z": round(z, 2), "yaw": 0.0 if camp else turn,
+                      "scale": round(height / (7.9 if camp else 7.96), 3), "variant": 0})
     # And by rule over the plain: thorn trees, bushes along the river and in patches.
     wild = {"jitter": 1.0, "alignToNormal": 0.0, "maxSlope": 0.45, "colliderDistance": 0}
     foliage["children"] += [

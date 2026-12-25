@@ -1038,6 +1038,7 @@
      1.1
     ],
     "fogDistance": 7600.0,
+    "sunClearing": 3.0,
     "cloudOffset": [
      18220.0,
      3900.0
@@ -2058,7 +2059,7 @@
     {
      "id": "3e40a11e00000025",
      "type": "GameObject",
-     "name": "Big tree",
+     "name": "Camp tree",
      "active": true,
      "position": [
       0.0,
@@ -2081,7 +2082,7 @@
        "type": "FoliageType",
        "enabled": true,
        "fields": {
-        "mesh": "models/savanna/umbrella_thorn.gltf",
+        "mesh": "models/savanna/camp_thorn.gltf",
         "seed": 70,
         "spacing": 0.5,
         "probability": 0.0,
@@ -40480,11 +40481,11 @@
         "variant": 0
        },
        {
-        "layer": "Big tree",
-        "x": -6.3,
-        "z": 588.63,
-        "yaw": 5.82,
-        "scale": 0.741,
+        "layer": "Camp tree",
+        "x": -5.81,
+        "z": 587.82,
+        "yaw": 0.0,
+        "scale": 0.728,
         "variant": 0
        }
       ]

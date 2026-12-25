@@ -28,11 +28,13 @@ pl.BARKS.update({
     "bark_fever": ("fever_tree_bark", (1.0, 1.0, 1.0)),        # the fever tree's own
     "bark_plated": ("bark_brown_02", (0.85, 0.82, 0.78)),      # desert date, sausage tree, small thorn trees
     "bark_pale": ("bark_willow_02", (1.0, 0.98, 0.92)),        # corkwood, fig, shrub stems
+    "bark_camp": ("bark_willow_02", (0.62, 0.5, 0.4)),         # the camp thorn: deep, stringy furrows, brown
     "bark_twig": ("bark_brown_02", (0.7, 0.65, 0.6)),          # twigs inside the baked sprays
     "soil_mound": ("red_laterite_soil_stones", (0.74, 0.6, 0.48)),
 })
-pl.TRANSLUCENCY.update({"thicket": 0.35, "thorn": 0.4, "broad": 0.35, "grass": 0.5, "tall": 0.5, "forest": 0.5})
-pl.TRANSMIT_GAIN.update({"thicket": 1.8, "thorn": 2.0, "broad": 1.8, "grass": 1.6, "tall": 1.6, "forest": 1.6})
+pl.LEAF_ATLAS["camp"] = "thorn"      # the camp thorn's leaves: the thorn trees', letting more light through
+pl.TRANSLUCENCY.update({"camp": 0.55, "thicket": 0.35, "thorn": 0.4, "broad": 0.35, "grass": 0.5, "tall": 0.5, "forest": 0.5})
+pl.TRANSMIT_GAIN.update({"camp": 2.4, "thicket": 1.8, "thorn": 2.0, "broad": 1.8, "grass": 1.6, "tall": 1.6, "forest": 1.6})
 pl.TREE_LAYERS |= {"large tree", "small tree"}
 pl.WIND_REF.update({"large tree": 3.0, "small tree": 2.0, "shrub": 1.0, "low": 1.0})
 pl.BARKS.update({
@@ -155,6 +157,164 @@ def umbrella_thorn(m, rnd):
     _tree(m, rnd, trunk_h=rnd.uniform(2.0, 2.9), trunk_r=rnd.uniform(0.22, 0.3), top=top, crown_r=rnd.uniform(5.0, 6.6),
           sprays=("spray_umbrella_a", "spray_umbrella_b", "spray_umbrella_c"), card=(1.5, 2.1), lens=(0.7, 1.1), attractors=1500,
           lead_out=(0.55, 0.95), browse=top - 2.2)
+
+
+def spline(points, step):
+    """Points about ``step`` metres apart on a smooth curve through ``points`` (rows of any width: a radius can ride along)."""
+    p = np.asarray(points, dtype=np.float64)
+    p = np.concatenate([[2 * p[0] - p[1]], p, [2 * p[-1] - p[-2]]])
+    out = []
+    for a, b, c, d in zip(p, p[1:], p[2:], p[3:]):
+        n = max(1, int(round(np.linalg.norm((c - b)[:3]) / step)))
+        for t in np.arange(n) / n:
+            out.append(0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t ** 3))
+    return np.array(out + [p[-2]])
+
+
+def gnarled_wood(m, sk, bark, tile, rnd, min_radius, flutes=0.26, flare=0.6):
+    """The bark of a skeleton like :func:`plants.wood`, for a tree seen from close by: thick wood is not round but runs in
+    ridges and hollows that wind along it, swells where a branch leaves it, and spreads into roots at the ground.
+
+    flutes: the depth of the hollows, as a share of the radius. flare: how much wider the foot is.
+    """
+    tg = _tg()
+    joints = {}
+    for i, kids in enumerate(sk.children):
+        if len(kids) > 1:
+            joints[i] = max(sorted(sk.radius[k] for k in kids)[:-1])       # the thickest that leaves
+    for chain in tg.chains(sk):
+        phases = [rnd.uniform(0, TAU) for _ in range(5)]                    # (drawn for every chain: the same at every level)
+        if len(chain) < 2 or sk.radius[chain[1]] < min_radius:
+            continue
+        pts = np.array([sk.pos[i] for i in chain])
+        rad = np.array([sk.radius[i] for i in chain])
+        foot = sk.parent[chain[0]] < 0
+        if not foot:
+            fits = max(rad[1], 0.8 * sk.radius[chain[0]])                    # (never wider than the wood it leaves)
+            rad[0], rad[1] = min(rad[1] * 1.45, fits), min(rad[1] * 1.12, fits)   # the collar, half inside the parent
+        r0 = rad[1]
+        sides = max(3, int(round(min(28, 4 + r0 * 62) * (1.0, 0.55, 0.32)[m.lod])))
+        if m.lod == 2 and len(pts) > 4:
+            pick = sorted(set(range(0, len(pts), 2)) | {len(pts) - 1})
+            pts, rad, chain = pts[pick], rad[pick], [chain[k] for k in pick]
+        around = max(1, int(round(TAU * r0 / tile)))
+        tangent = np.gradient(pts, axis=0)
+        tangent /= np.linalg.norm(tangent, axis=1, keepdims=True)
+        side = tg.perpendicular(tangent[0])
+        a = np.arange(sides) * TAU / sides
+        grid, run = [], np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(pts, axis=0), axis=1))])
+        for k, p in enumerate(pts):
+            side = norm(side - tangent[k] * float(side @ tangent[k]))
+            other = np.cross(tangent[k], side)
+            s, thick = run[k], min(1.0, max(0.0, (rad[k] - 0.03) / 0.12))
+            wave = (0.55 * np.abs(np.sin(1.5 * a + 0.55 * s + phases[0])) + 0.45 * np.abs(np.sin(2.5 * a - 0.8 * s + phases[1])) - 0.62
+                    + 0.35 * np.cos(2 * a + 1.3 * s + phases[2])) * flutes * 1.6
+            swell = 0.2 * math.sin(2.1 * s + phases[3]) * math.sin(0.9 * s + phases[4])
+            r = rad[k] * (1.0 + thick * (wave + swell))
+            if chain[k] in joints:
+                r = r * (1.0 + 0.16 * min(1.0, joints[chain[k]] / max(rad[k], 1e-6)))
+            if foot:
+                h = math.exp(-max(p[1], 0.0) / 0.32)
+                r = r * (1.0 + flare * h * (0.55 + 0.6 * np.abs(np.sin(2.5 * a + phases[2]))))
+            grid.append(p + np.cos(a)[:, None] * side * r[:, None] + np.sin(a)[:, None] * other * r[:, None])
+        grid = np.array(grid)
+        normals = np.cross(np.roll(grid, -1, axis=1) - np.roll(grid, 1, axis=1), np.gradient(grid, axis=0))
+        normals /= np.maximum(np.linalg.norm(normals, axis=2, keepdims=True), 1e-9)
+        rows = []
+        for k in range(len(grid)):
+            row = []
+            for q in range(sides + 1):
+                v = m.vert(from_yup(grid[k, q % sides]), (q / sides * around, run[k] / tile))
+                m.n[v] = from_yup(normals[k, q % sides])
+                row.append(v)
+            rows.append(row)
+        for low, high in zip(rows, rows[1:]):
+            for q in range(sides):
+                m.face(bark, low[q], low[q + 1], high[q + 1], high[q])
+
+
+#: The camp thorn as drawn: X to the right of the picture it was made for, Y up, Z towards the viewer; metres.
+#: Its limbs: (where each starts: a limb and a point of it, or None at the ground), then (x, y, z, radius) from there out.
+CAMP_LIMBS = {
+    "trunk": (None, ((0.0, -0.25, 0.0, 0.40), (-0.05, 0.6, 0.0, 0.35), (0.12, 1.35, 0.03, 0.33), (0.32, 2.05, 0.0, 0.32), (0.42, 2.45, 0.0, 0.31))),
+    "arm": (("trunk", -1), ((0.80, 3.05, 0.10, 0.235), (1.35, 3.85, 0.25, 0.205), (2.05, 4.5, 0.35, 0.175), (2.95, 4.85, 0.30, 0.135), (3.9, 5.25, 0.15, 0.095), (4.8, 5.5, 0.1, 0.018))),
+    "arm rise": (("arm", 8), ((1.75, 4.85, -0.05, 0.13), (2.0, 5.5, -0.35, 0.105), (2.7, 6.05, -0.7, 0.075), (3.5, 6.4, -0.9, 0.018))),
+    "arm twig": (("arm", 14), ((3.4, 5.4, 0.75, 0.07), (3.9, 5.75, 1.1, 0.018))),
+    "mast": (("trunk", -2), ((0.25, 3.1, -0.12, 0.215), (0.45, 3.9, -0.25, 0.18), (0.35, 4.7, -0.3, 0.145), (0.75, 5.5, -0.35, 0.10), (1.4, 6.15, -0.4, 0.018))),
+    "mast left": (("mast", 9), ((-0.1, 5.4, -0.1, 0.085), (-0.7, 6.1, 0.0, 0.018))),
+    "left": (("trunk", -3), ((-0.25, 2.65, 0.2, 0.20), (-0.95, 3.35, 0.45, 0.17), (-1.55, 4.25, 0.5, 0.14), (-2.5, 4.85, 0.55, 0.10), (-3.7, 5.2, 0.5, 0.018))),
+    "back": (("trunk", -2), ((0.35, 3.0, -0.6, 0.17), (0.75, 3.8, -1.5, 0.14), (0.85, 4.7, -2.5, 0.10), (1.3, 5.2, -3.7, 0.018))),
+    "front": (("mast", 3), ((0.1, 4.1, 0.6, 0.13), (-0.15, 4.9, 1.5, 0.10), (0.1, 5.4, 2.7, 0.018))),
+    "low": (("trunk", -3), ((0.95, 2.6, -0.35, 0.115), (1.6, 3.05, -0.75, 0.095), (2.3, 3.15, -1.0, 0.07), (3.2, 3.5, -1.2, 0.018))),
+}
+#: ... and its pads of leaves: (x, y, z of the middle, radius, half thickness).
+CAMP_PADS = ((4.5, 5.85, 0.1, 1.55, 0.46), (3.3, 5.75, 0.8, 1.2, 0.38), (3.1, 6.65, -0.9, 1.7, 0.45), (1.9, 6.25, -0.4, 1.1, 0.4), (1.4, 6.95, -0.4, 1.5, 0.45),
+             (-0.6, 6.55, 0.0, 1.5, 0.42), (-3.5, 5.55, 0.5, 1.8, 0.45), (-2.0, 5.45, 0.6, 1.1, 0.36), (1.3, 5.6, -3.6, 1.8, 0.45), (0.1, 5.8, 2.7, 1.7, 0.42),
+             (3.0, 3.8, -1.2, 1.25, 0.46), (2.0, 3.65, -0.95, 0.85, 0.34))
+
+
+@species("camp_thorn", "Vachellia sp.", "large tree",
+         "The big old thorn over the title scene's camp, to be stood under and looked up into: a stout, fluted trunk that "
+         "forks at head height into heavy limbs, one of them reaching far out to the side, each ending in pads of leaves "
+         "of its own with the sky between them.", seeds=(1, 4))
+def camp_thorn(m, rnd):
+    tg = _tg()
+    sk = tg.Skeleton()
+    flip = 1.0 if rnd.random() < 0.5 else -1.0      # (the seeds are chosen so that the second is the other way round)
+    top, reach = 7.4, 6.0
+    made, sources = {}, []
+    for name, (origin, points) in CAMP_LIMBS.items():
+        points = np.array(points)
+        points[1:, :3] += np.array([[rnd.gauss(0, 0.05) for _ in range(3)] for _ in points[1:]])
+        points[:, 0] *= flip
+        if origin:
+            start = made[origin[0]][origin[1]]
+            points = np.concatenate([[np.append(sk.pos[start], points[0, 3] * 1.05)], points])
+            line, parent = spline(points, 0.2)[1:], start
+        else:
+            line, parent = spline(points, 0.2), -1
+        nodes, bends = [], [(rnd.uniform(0, TAU), rnd.uniform(2.2, 3.4), rnd.uniform(0, TAU), rnd.uniform(5.0, 7.0)) for _ in range(3)]
+        for k, (x, y, z, r) in enumerate(line):
+            s, rise = k * 0.2, min(1.0, k * 0.25)            # crooked, as old thorn wood is, but in long bends
+            wander = [rise * (0.08 * math.sin(a + b * s) + 0.03 * math.sin(c + d * s)) for a, b, c, d in bends]
+            parent = sk.add((x + wander[0], y + wander[1], z + wander[2]), parent, "trunk" if not origin else "limb", radius=1.25 * r, fixed=True)
+            nodes.append(parent)
+        made[name] = nodes
+        if origin:
+            sources += nodes[len(nodes) // 2:]
+    pads = np.array(CAMP_PADS) * np.array([flip, 1, 1, 1, 1])
+    wanted = []
+    for x, y, z, r, h in pads:
+        wanted += tg.sample_lens(rnd, int(60 + 120 * r * r), np.array([x, y, z]), r * 0.95, top=h, bottom=h * 0.7, power=0.5)
+    tg.space_colonize(sk, sources, wanted, step=0.27, influence=1.9, kill=0.29, tropism=(0, 0.04, 0), rnd=rnd, jitter=0.22)
+    tg.pipe_radii(sk, 0.009, 2.2)
+    tg.smooth(sk, 1, 0.4, keep=("trunk", "limb"))
+
+    m.field = crown_field(top, 0.42, reach)
+    gnarled_wood(m, sk, "bark_camp", 0.9, rnd, (0.011, 0.028, 0.07)[m.lod])
+    m.trunk = (0.42, "bark_camp", 0.9)
+    m.leaf_normals = True
+    tipd = tg.tip_distance(sk)
+    for i, (p, parent) in enumerate(zip(sk.pos, sk.parent)):
+        if sk.tag[i] != "branch" or tipd[i] > 0.62:
+            continue
+        q = np.linalg.norm((p - pads[:, :3]) / pads[:, [3, 4, 3]], axis=1)
+        x, y, z, r, h = pads[int(np.argmin(q))]
+        out = norm(np.array([p[0] - x, 0.0, p[2] - z]) + 1e-6)
+        light = min(1.0, max(0.0, 0.5 + 0.5 * (p[1] - y) / h))
+        away = norm(np.array([(p[0] - x) / r, 0.35 + 0.8 * (p[1] - y) / h, (p[2] - z) / r]))
+        along = norm(p - sk.pos[parent])
+        for _ in range(rnd.choice((2, 3, 3))):
+            d = norm(out * rnd.uniform(0.2, 1.0) + along * 0.7 + np.array([rnd.uniform(-0.7, 0.7), rnd.uniform(-0.25, 0.5), rnd.uniform(-0.7, 0.7)]))
+            length = rnd.uniform(0.55, 0.85)
+            up = norm(np.array([rnd.uniform(-0.5, 0.5), 1.0, rnd.uniform(-0.5, 0.5)]))
+            first = len(m.v)
+            blade(m, rnd.choice(("spray_umbrella_a", "spray_umbrella_b", "spray_umbrella_c", "spray_feather_a", "spray_feather_b")), from_yup(p - d * length * 0.15), from_yup(d), from_yup(up), length, "leaf_camp", segs=1,
+                  cols=1, droop=rnd.uniform(0.05, 0.3), twist=0.0, col=leaf_tint(rnd, 0.1 + 0.9 * light, spread=0.14))
+            n = from_yup(norm(away + 0.35 * up))
+            for v in range(first, len(m.v)):
+                m.n[v] = n
+    m.field = None
 
 
 @species("stink_bark", "Vachellia robusta", "large tree",
