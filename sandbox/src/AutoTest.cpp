@@ -2942,8 +2942,10 @@ void AutoTest::update(float dt)
         m_t = 0.0f;
         ++m_step;
     } else if (m_step == 8 && m_t > 0.3f &&
-               // (streaming runs on worker threads: without a GPU the frames outrun it, so wait for the promotion)
-               (scene().findFirst<ve::Foliage>()->system()->promoted(m_tree) || m_t > 10.0f)) {
+               // (streaming runs on worker threads: without a GPU the frames outrun it, on a busy machine by far, so
+               // wait for the promotion for as long as cells are still queued)
+               (scene().findFirst<ve::Foliage>()->system()->promoted(m_tree) ||
+                (m_t > 10.0f && scene().findFirst<ve::Foliage>()->system()->stats().pending == 0) || m_t > 120.0f)) {
         ve::FoliageSystem* foliage = scene().findFirst<ve::Foliage>()->system();
         auto* tree = dynamic_cast<ChoppableTree*>(foliage->promoted(m_tree));
         std::string why; // (it has failed once in a while: say what the streaming was doing)
