@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The camp on the hill of the menu's scene: ``models/menu/leanto.gltf``, ``camp_chair.gltf`` and the lantern's flame.
+"""The camp on the hill of the menu's scene: ``models/menu/leanto.gltf``, ``camp_chair.gltf``, the lantern's flame, a bedroll, a rope and a map.
 
     python3 camp.py
 
@@ -23,7 +23,7 @@ import kit
 sys.path[:0] = [HERE, os.path.join(HERE, "..", "wildlife")]
 from common import ASSETS
 
-CLOTH, FLAME = "menu_cloth", "lantern_flame"
+CLOTH, FLAME, MAP = "menu_cloth", "lantern_flame", "camp_map"
 
 
 def cloth_maps():
@@ -162,18 +162,109 @@ def flame():
     return m
 
 
+def bedroll():
+    """A blanket rolled up and tied twice, lying along X on the ground: 0.62 m wide."""
+    m, turns, wide = kit.Mesh(), 4.5, 0.31
+    n = int(turns * 22)
+
+    def spiral(i, layer=0.0):
+        t = i / n
+        a = t * turns * math.tau
+        r = 0.022 + 0.078 * t + layer
+        return r * math.cos(a) * 1.06, 0.098 + r * math.sin(a) * 0.94
+    along = [-wide + 2 * wide * k / 14 for k in range(15)]
+    slack = lambda x: 1 + 0.05 * math.sin(11 * x) - 0.10 * sum(math.exp(-((x - s) / 0.03) ** 2) for s in (-0.17, 0.16))
+    for i in range(n - 44, n):                                         # (only the outer turns show from the side)
+        for x0, x1 in zip(along, along[1:]):
+            c = [(x, *spiral(j)) for x, j in ((x0, i), (x1, i), (x1, i + 1), (x0, i + 1))]
+            m.face(CLOTH, [(x, y * slack(x), 0.098 + (z - 0.098) * slack(x)) for x, y, z in c], [(x * 1.7, j / 22 * 0.9) for x, j in ((x0, i), (x1, i), (x1, i + 1), (x0, i + 1))], None, True)
+    for x in (-wide, wide):                                            # its ends: the roll seen edge on
+        for i in range(n - 22):
+            c = [(x, *spiral(j, w)) for j, w in ((i, 0.0), (i + 1, 0.0), (i + 1, 0.013), (i, 0.013))]
+            m.face(CLOTH, c, [(j / 22 * 0.9, w * 8) for j, w in ((i, 0), (i + 1, 0), (i + 1, 1 / 8), (i, 1 / 8))], None, True)
+    for x in (-0.17, 0.16):
+        ring = [(x + 0.004 * math.sin(3 * a), 0.095 * math.cos(a), 0.098 + 0.088 * math.sin(a)) for a in np.linspace(0, math.tau, 25)]
+        m.tube(ring, 0.006, "beam", 6, caps=False)
+        m.tube([ring[6], (x + 0.02, 0.03, 0.195), (x + 0.05, 0.075, 0.165), (x + 0.045, 0.105, 0.11)], 0.005, "beam", 6)
+    return m
+
+
+def rope():
+    """A coil of rope, 0.34 m across, thrown down flat; one end trails off."""
+    m, rng = kit.Mesh(), random.Random(11)
+    points = []
+    for k in range(7 * 20):
+        a, t = k / 20 * math.tau, k / 140
+        r = 0.135 + 0.022 * math.sin(2.7 * t * math.tau) + rng.uniform(-0.003, 0.003)
+        points.append((r * math.cos(a), r * 0.92 * math.sin(a), 0.011 + 0.052 * t + 0.006 * math.sin(3 * a + 5 * t)))
+    points += [(0.17, 0.02, 0.05), (0.21, 0.07, 0.02), (0.24, 0.14, 0.010), (0.21, 0.22, 0.010), (0.25, 0.28, 0.010)]
+    m.tube(points, 0.0095, "planks", 7)
+    return m
+
+
+def map_picture():
+    """The map's sheet: an invented stretch of hills and a river, folded many times, without a name on it."""
+    rng = np.random.default_rng(21)
+    h, w = 512, 768
+    y, x = np.mgrid[0:h, 0:w]
+    land = np.zeros((h, w))
+    for cells, weight in ((3, 1.0), (6, 0.5), (13, 0.2)):
+        g = (rng.random((cells, cells + 2)) * 255).astype(np.uint8)
+        land += weight * np.asarray(Image.fromarray(g).resize((w, h), Image.BICUBIC), np.float32) / 255
+    slope = np.hypot(*np.gradient(land)) + 1e-5
+    lines = np.clip(1.2 - np.abs((land * 14 + 0.5) % 1 - 0.5) / (slope * 14), 0, 1)
+    paper = np.ones((h, w, 3)) * (0.80, 0.72, 0.55)
+    paper = np.where((land > np.quantile(land, 0.62))[..., None], paper * (0.96, 0.90, 0.80), paper)
+    paper = np.where((land < np.quantile(land, 0.25))[..., None], paper * (0.86, 0.94, 0.80), paper)
+    paper *= 1 - lines[..., None] * np.array([0.25, 0.42, 0.55])
+    river = np.abs(y - (h * 0.55 + 70 * np.sin(x / 95.0) + 26 * np.sin(x / 31.0 + 1)))
+    paper = np.where((river < 5)[..., None], (0.36, 0.50, 0.58), paper)
+    road = np.abs(x - (w * 0.42 + 60 * np.sin(y / 80.0)))
+    paper = np.where(((road < 2.2) & (y % 22 < 15))[..., None], (0.50, 0.20, 0.13), paper)
+    grid = np.minimum(x % 96, y % 96) < 1.0
+    paper = np.where(grid[..., None], paper * 0.86, paper)
+    edge = np.minimum.reduce([x, y, w - 1 - x, h - 1 - y])
+    paper = np.where((edge < 22)[..., None], (0.82, 0.75, 0.60), paper)
+    for at, across in ((w / 4, x), (w / 2, x), (3 * w / 4, x), (h / 2, y)):       # creases, worn pale and dirty beside
+        d = np.abs(across - at)
+        paper = paper * (1 - 0.16 * np.exp(-d / 9.0))[..., None] + 0.20 * (d < 1.3)[..., None]
+    paper *= (0.86 + 0.14 * np.asarray(Image.fromarray((rng.random((9, 13)) * 255).astype(np.uint8)).resize((w, h), Image.BICUBIC), np.float32) / 255)[..., None]
+    Image.fromarray((np.clip(paper, 0, 1) * 255).astype(np.uint8)).save(os.path.join(ASSETS, "textures", "menu", MAP + ".jpg"), quality=90)
+    with open(os.path.join(ASSETS, "materials", "menu", MAP + ".material"), "w") as f:
+        json.dump({"version": 1, "mode": "Cutout", "alphaCutoff": 0.0, "albedo": f"textures/menu/{MAP}.jpg", "roughness": 0.85, "metallic": 0.0, "translucency": 0.2,
+                   "translucencyColor": [1.0, 0.9, 0.7], "vertexColorWeight": 0.0}, f, indent=2)
+        f.write("\n")
+
+
+def map_sheet():
+    """An unfolded map, 0.60 x 0.40 m, lying down; its creases stand up a little and two corners curl."""
+    m, nx, ny = kit.Mesh(), 24, 16
+
+    def point(i, j):
+        u, v = i / nx, j / ny
+        z = 0.004 + 0.010 * (1 - abs((u * 4) % 2 - 1)) + 0.006 * (1 - abs(2 * v - 1))
+        z += 0.10 * max(0.0, u + v - 1.70) ** 1.5 * 3 + 0.08 * max(0.0, (1 - u) + (1 - v) - 1.76) ** 1.5 * 3
+        return (0.60 * (u - 0.5), 0.40 * (v - 0.5), z)
+    for i in range(nx):
+        for j in range(ny):
+            q = [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)]
+            m.face(MAP, [point(*c) for c in q], [(c[0] / nx, c[1] / ny) for c in q], None, True)
+    return m
+
+
 def main():
     args = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     args.parse_args()
     cloth_maps()
+    map_picture()
     files = {CLOTH: f"materials/menu/{CLOTH}.material", "village_trim": "materials/village/village_trim_dark.material",
-             "village_roof_rust": "materials/village/village_roof_rust.material", FLAME: f"materials/menu/{FLAME}.material"}
+             "village_roof_rust": "materials/village/village_roof_rust.material", FLAME: f"materials/menu/{FLAME}.material", MAP: f"materials/menu/{MAP}.material"}
     with open(os.path.join(ASSETS, "materials", "menu", FLAME + ".material"), "w") as f:
         json.dump({"version": 1, "roughness": 1.0, "metallic": 0.0, "baseColor": [1.0, 0.8, 0.5, 1.0], "emissive": [1.0, 0.55, 0.18], "emissiveIntensity": 60.0,
                    "vertexColorWeight": 0.0}, f, indent=2)
         f.write("\n")
     os.makedirs(os.path.join(ASSETS, "models", "menu"), exist_ok=True)
-    for name, make in (("leanto", leanto), ("camp_chair", chair), (FLAME, flame)):
+    for name, make in (("leanto", leanto), ("camp_chair", chair), (FLAME, flame), ("bedroll", bedroll), ("rope_coil", rope), (MAP, map_sheet)):
         bpy.ops.wm.read_factory_settings(use_empty=True)
         obj = kit.build(make(), name)
         print(name, len(obj.data.polygons), "triangles, open %.2f" % kit.bake_occlusion(obj, samples=32))

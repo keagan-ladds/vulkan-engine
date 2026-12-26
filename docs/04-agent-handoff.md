@@ -96,7 +96,7 @@ take seconds:
 | `ai` | 92-99 | factions, NPC perception and memory; NPCs patrol, investigate, fight, search; squads; NPCs in vehicles; saved reputations; sites, alarms and reinforcements; off-screen squads: by road, taking vehicles, going home, unloaded and loaded; squad tactics: suppression, falling back, calling for help, running away; the road network, three-point turns, sites changing hands, waypoint actions (docs/19-npc-architecture.md) | no | 19 s |
 | `render` | 80-88 | ray tracing, LOD chains, ambient probes, the picture checks (frame pairs), the construction kit | yes | the slow one: minutes per frame on a software GPU |
 | `ui` | 47-62 | menus, settings, the new game | no | 4 s |
-| `menu` | 100-101 | the title over its own scene (camera, man, smoke, birds), a new game from it into the world. Not part of the full run | no | 20 s |
+| `menu` | 100-101 | the title over its own scene (camera, man, smoke, birds, the camp's props and lights), a new game from it into the world. Not part of the full run | no | 20 s |
 
 `SAVANNA_AUTOTEST=1` is still the full run (every suite in order, the tier 2 check
 before a merge), and `SAVANNA_AUTOTEST=<step>` starts it at a step.

@@ -55,6 +55,13 @@ haze, which has to go on growing for 7.6 km (`SceneLook.fogDistance`) and reach
 over their tops (`fogHeightFalloff` 0.004). `fogTint` makes it violet away from
 the sun.
 
+The camera looks into the sun, so everything it sees of the camp and the yard is
+in shade. Three point lights without shadows stand in for what the land behind
+the camera throws back (`LIGHTS` in `layout.py`): "Camp fill" beside the camera,
+"Yard fill" high over the slope, and "Edge light" at the man's right shoulder,
+which gives him the warm edge of the evening. Any one of them can be deleted
+without harm to the rest.
+
 ## 2. How it is made
 
 Everything is in `tools/blender/menu/`. The Blender tools need the `bpy`
@@ -63,17 +70,22 @@ module; run them in this order after a change:
 | Tool | Makes |
 |---|---|
 | `land.py` | `terrain/menu_valley.png` (the hill, the valley, the river's bed), `models/menu/mountain.gltf` and `ranges.gltf` with their textures |
-| `camp.py` | `models/menu/leanto.gltf`, `camp_chair.gltf`, the cloth |
+| `camp.py` | `models/menu/leanto.gltf`, `camp_chair.gltf`, the cloth, a bedroll, a coil of rope and a map |
 | `man.py` | `models/menu/man.gltf`: see below |
 | `scene.py` | `scenes/menu_valley.json`: takes the yard, the light and the grade out of the homestead scenes and places the rest. No Blender |
 
 **The man** starts as a public-domain body (`human.py`: MakeHuman's base mesh,
 shapes and skeleton). `man_body.py` poses it and lets shirt and trousers fall
 on it as simulated cloth; `man.py` adds boots, belt, pouches, pockets, scarf,
-cap and rucksack, bakes all of it on a light mesh (one 2048 set of textures)
+cap and rucksack, bakes all of it on a light mesh (58,000 triangles, one 2048
+set of textures)
 and gives him a rifle and a 12-second loop of breathing and shifting weight
 (four bones, clip "Idle"). He is made to be seen from behind at a few metres: his
 shirt is open under the pack's straps and his face is plain.
+The rucksack, its pockets and the pouches are bags of cloth filled by pressure and
+pulled in where their straps sit (`stuffed`), and their flaps are sheets that
+fall over them (`sheet`): change a size and they settle anew. `man.py --sculpt
+file.blend` stops before the bake and saves the detailed figure to look at.
 The clothes' simulation takes a few minutes and is kept in the folder
 `$MENU_CACHE` (default `tools/blender/menu/cache`), as are the downloads.
 

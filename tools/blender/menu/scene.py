@@ -121,7 +121,7 @@ def main():
         out.append(renumber(copy.deepcopy(grade[name]), w))
     out[-3]["fields"]["coverageScale"] = 1.32
     out[-2]["fields"].update(timeOfDay=17.77, sunPathYaw=L.SUN_AT - 137.0, timeKeys=False)
-    out[-1]["fields"].update(fogBaseHeight=L.VALLEY, fogDensity=0.00028, fogTint=[0.68, 0.66, 1.1], fogHeightFalloff=0.004, fogDistance=7600.0, sunShafts=0.5, cloudScale=11000.0, sunClearing=3.0, cloudOffset=list(L.CLOUDS), cloudWisps=0.9, sunDiskSize=3.5, bloom=0.04, ambient=1.6, exposureEV=0.3)
+    out[-1]["fields"].update(fogBaseHeight=L.VALLEY, fogDensity=0.00028, fogTint=[0.68, 0.66, 1.1], fogHeightFalloff=0.004, fogDistance=7600.0, sunShafts=0.5, cloudScale=11000.0, sunClearing=3.0, cloudOffset=list(L.CLOUDS), cloudWisps=0.9, sunDiskSize=3.5, bloom=0.04, ambient=2.0, exposureEV=0.3)
 
     # ---- grass, bushes, trees, stones -----------------------------------------------------------
     # Real blades (tools/blender/savanna/blades.py), lit one by one: the sun stands right behind them. Shadows from a
@@ -223,6 +223,10 @@ def main():
     lantern = next(c for c in L.CAMP if c[0] == "Lantern")
     out.append(w.thing("GameObject", "Lantern light", on_hill(lantern[2], lantern[3], lantern[4] + 0.17), components=[("PointLight", {
         "color": [1.0, 0.62, 0.28], "intensity": 4.0, "range": 5.0, "castShadows": True, "sourceRadius": 0.03})]))
+
+    for name, (at, color, bright, reach, size) in L.LIGHTS.items():
+        out.append(w.thing("GameObject", name, at, components=[("PointLight", {
+            "color": list(color), "intensity": bright, "range": reach, "castShadows": False, "sourceRadius": size})]))
 
     # ---- life --------------------------------------------------------------------------------------
     # The egrets' round: a long oval across the picture, from its left edge over the river and back.

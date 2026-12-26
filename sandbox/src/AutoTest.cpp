@@ -4459,6 +4459,27 @@ void AutoTest::menuSteps(const std::function<void(const std::string&)>& log)
                 away = glm::distance(tree, view->transform().position());
             }
         log("menu: one big tree stands over the camp: " + yes(trees == 1 && away > 8.0f) + " (" + std::to_string(trees) + ", " + std::to_string(away) + " m from the view)");
+        // What lies about in the camp: on the ground, not in it or over it.
+        int lying = 0;
+        std::string wrong;
+        for (const char* name : {"Bedroll", "Ammunition", "Bucket", "Chest", "Gas bottle", "Camp chair"}) {
+            const ve::GameObject* prop = scene().find(name);
+            const glm::vec3 at = prop ? prop->transform().position() : glm::vec3(0.0f);
+            const float up = at.y - terrain().height(at.x, at.z);
+            if (prop && std::abs(up) < 0.08f) ++lying;
+            else wrong += std::string(", ") + name + " " + std::to_string(up) + " m above it";
+        }
+        const bool table = scene().find("Map") && scene().find("Flask") && scene().find("Rope");
+        log("menu: the camp's things stand on the ground: " + yes(lying == 6 && table) + " (" + std::to_string(lying) + " of 6" + wrong + ")");
+        // The lights that help the evening: each reaches what it is there for, and none pays for shadows.
+        int helping = 0;
+        for (const auto& [name, target] : {std::pair{"Camp fill", "Man"}, {"Edge light", "Man"}, {"Yard fill", "Shed"}}) {
+            const ve::GameObject* light = scene().find(name);
+            const ve::GameObject* lit = scene().find(target);
+            const auto* point = light ? light->getComponent<ve::PointLight>() : nullptr;
+            if (point && lit && !point->castShadows && glm::distance(light->transform().position(), lit->transform().position()) < point->range) ++helping;
+        }
+        log("menu: soft lights fill the shaded side of the camp and the yard: " + yes(helping == 3) + " (" + std::to_string(helping) + " of 3)");
         if (!menu) return;
         s_resume = 101;
         m_step = 102; // (this object goes with the scene)

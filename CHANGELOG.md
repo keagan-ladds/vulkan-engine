@@ -324,7 +324,9 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
 - **A title scene for the sandbox** ([docs/27-menu-scene.md](docs/27-menu-scene.md)):
   the main menu stands over `scenes/menu_valley.json`, a camp on a hill above
   the homestead at sunset, and loads the world when a game starts. New
-  autotest suite `menu`.
+  autotest suite `menu`. The man's clothes and rucksack are simulated cloth
+  with straps, buckles, flaps and seams, and three lights without shadows fill
+  the shaded side of the camp and the yard.
 - **Reflection probes, phase 1** ([docs/24-reflection-probes.md](docs/24-reflection-probes.md)
   section 10). A `ve::ReflectionProbe` component (or a `REFLECTION` marker
   node in a model) is a box whose inside reflects the room: chrome, glass,

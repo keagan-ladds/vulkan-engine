@@ -152,7 +152,7 @@ def garment(body, turns, points, weights, faces, face_uvs, uvs, name, pinned, lo
     s, c = m.settings, m.collision_settings
     s.quality, s.mass, s.air_damping = 8, 0.3, 2.0
     s.tension_stiffness = s.compression_stiffness = 22
-    s.shear_stiffness, s.bending_stiffness = 6, stiffness
+    s.shear_stiffness, s.bending_stiffness, s.bending_damping = 4, stiffness, 0.4
     s.tension_damping = s.compression_damping = s.shear_damping = 8
     s.vertex_group_mass, s.pin_stiffness = "pin", 1.0
     s.shrink_min = -looser
@@ -161,7 +161,7 @@ def garment(body, turns, points, weights, faces, face_uvs, uvs, name, pinned, lo
     return obj
 
 
-def settle(points, faces, body, body_faces, gap=0.006, rounds=5):
+def settle(points, faces, body, body_faces, gap=0.006, rounds=2):
     """Iron out what the cloth crumpled below its own thickness and keep it ``gap`` (m) off the skin."""
     from mathutils import Vector
     from mathutils.bvhtree import BVHTree
@@ -229,10 +229,10 @@ def dress(log=print):
     log("waist %.2f, hem %.2f, shirt %.2f .. %.2f" % (waist, hem, shirt_low, collar))
     pieces = {
         "Trousers": garment(body, turns, points, w, faces[is_trousers], face_uvs[is_trousers], uvs, "Trousers",
-                            lambda p, n: np.maximum(step(p[:, 2], waist - 0.07, waist - 0.02), 0.9 * step(-p[:, 2], -hem - 0.05, -hem - 0.015)), 0.035, 0.018, 5.0),
+                            lambda p, n: np.maximum(step(p[:, 2], waist - 0.07, waist - 0.02), 0.9 * step(-p[:, 2], -hem - 0.05, -hem - 0.015)), 0.17, 0.022, 0.5),
         "Shirt": garment(body, turns, points, w, faces[shirt_faces], face_uvs[shirt_faces], uvs, "Shirt",
                          lambda p, n: np.maximum.reduce([step(-p[:, 2], -waist - 0.02, -waist + 0.05), step(p[:, 2], collar - 0.05, collar - 0.02) * (np.abs(p[:, 0]) < 0.10),
-                                                         step(along_forearm(p), 0.26, 0.31)]), 0.012, 0.014, 5.0)}
+                                                         step(along_forearm(p), 0.26, 0.31)]), 0.10, 0.018, 0.4)}
     for f in range(1, MOVE + SETTLE + 1):
         scene.frame_set(f)
         if f % 10 == 0:

@@ -16,10 +16,10 @@
   "metallic": 0.0,
   "normalStrength": 1.0,
   "vertexColorWeight": 1.0,
-  "translucency": 0.35,
+  "translucency": 0.7,
   "translucencyColor": [
-    0.95,
     1.0,
-    0.55
+    0.97,
+    0.5
   ]
 }

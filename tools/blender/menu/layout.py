@@ -62,10 +62,18 @@ FENCES = {"Fence left": ((3.5, 58), (7.0, 50), (10.0, 45)), "Kraal front": ((16.
           "Fence back": ((1.0, 64), (5.0, 70), (9.0, 76))}
 CAMP_TREE = (-25.5, 13.5, 5.75)      # degrees, metres, height: it stands behind the lean-to, its long arm reaching into the picture
 # name, model, degrees, metres, height over the ground, yaw, scale
-CAMP = (("Lean-to", "menu/leanto", -24.8, 8.6, 0.0, 0.0, 1.0), ("Chair", "menu/camp_chair", -22.6, 8.9, 0.0, -35.0, 1.0),
+CAMP = (("Lean-to", "menu/leanto", -24.8, 8.6, 0.0, 0.0, 1.0), ("Camp chair", "menu/camp_chair", -22.6, 8.9, 0.0, -35.0, 1.0),
         ("Boulder", "showcase/namaqualand_boulder_02", 6.0, 4.4, -0.55, 160.0, 1.35),
         ("Slab", "showcase/namaqualand_boulder_03", 14.0, 5.2, -0.95, 40.0, 0.7),
         ("Table", "showcase/WoodenTable_03", -28.6, 6.6, -0.02, 6.0, 0.74),
         ("Chest", "showcase/wooden_military_crate", -23.5, 6.0, 0.07, 8.0, 0.64),
         ("Gas bottle", "showcase/propane_tank", -19.6, 6.4, 0.01, 30.0, 0.66),
-        ("Lantern", "interior/Lantern_01/Lantern_01", -26.3, 6.45, 0.615, 20.0, 1.0), ("Flame", "menu/lantern_flame", -26.3, 6.45, 0.70, 0.0, 1.0))
+        ("Lantern", "interior/Lantern_01/Lantern_01", -26.3, 6.45, 0.615, 20.0, 1.0), ("Flame", "menu/lantern_flame", -26.3, 6.45, 0.70, 0.0, 1.0),
+        ("Map", "menu/camp_map", -28.1, 6.55, 0.60, 14.0, 0.9), ("Flask", "interior/plastic_thermos/plastic_thermos", -29.3, 6.72, 0.595, 40.0, 0.85),
+        ("Rope", "menu/rope_coil", -24.4, 5.95, 0.365, 25.0, 0.9), ("Bedroll", "menu/bedroll", -21.7, 7.4, 0.0, -28.0, 1.0),
+        ("Ammunition", "showcase/ammo_box", -20.6, 5.75, 0.0, 62.0, 1.15), ("Bucket", "showcase/wooden_bucket_01", -21.4, 8.0, 0.0, -20.0, 0.75))
+# Lights that help the evening, none with a shadow: name -> (x, height, z), colour, brightness, reach, size. Everything the
+# camera sees of the camp and the yard is their shaded side; the fills are what the land behind the camera throws back.
+LIGHTS = {"Camp fill": ((seen(12.0, 1.6)[0], CAMP_LEVEL + 2.3, seen(12.0, 1.6)[1]), (1.0, 0.70, 0.46), 4.5, 9.0, 0.8),
+          "Edge light": ((seen(-6.8, 6.35)[0], CAMP_LEVEL + 1.45, seen(-6.8, 6.35)[1]), (1.0, 0.52, 0.20), 8.0, 2.4, 0.15),   # (along the sun's side of him)
+          "Yard fill": ((seen(15.0, 30.0)[0], CAMP_LEVEL + 9.0, seen(15.0, 30.0)[1]), (1.0, 0.72, 0.48), 260.0, 70.0, 2.0)}

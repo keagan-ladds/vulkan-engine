@@ -119,6 +119,14 @@ def shader(name, colour, source=None, size=0.35, relief=0.6, roughness=0.85, met
         link(bump.outputs[0], out.inputs["Normal"])
     blotch = ramp(noisy(5.0), 0.38, 0.68)
     base = mix("MULTIPLY", mottle, base, mix("MIX", blotch, (0.62, 0.60, 0.58), (1.25, 1.22, 1.18)))
+    # (sun and rain: big faded areas, and runs down from them)
+    tall = n.new("ShaderNodeMapping")
+    tall.inputs["Scale"].default_value = (1.0, 1.0, 0.22)
+    link(where, tall.inputs[0])
+    runs = n.new("ShaderNodeTexNoise")
+    runs.inputs["Scale"].default_value, runs.inputs["Detail"].default_value = 16.0, 6
+    link(tall.outputs[0], runs.inputs["Vector"])
+    base = mix("MULTIPLY", mottle * 0.7, base, mix("MIX", ramp(runs.outputs[0], 0.42, 0.62), (0.70, 0.66, 0.62), (1.12, 1.12, 1.10)))
     edge = n.new("ShaderNodeNewGeometry").outputs["Pointiness"]
     base = mix("MIX", times(ramp(edge, 0.505, 0.57), wear), base, tuple(min(1.0, 2.1 * c + 0.03) for c in colour))
     base = mix("MULTIPLY", times(ramp(edge, 0.495, 0.43), 0.75), base, (0.35, 0.32, 0.30))
@@ -152,11 +160,11 @@ def pictured(name, path, tint=(1, 1, 1), roughness=0.6):
 
 
 # ---- shapes ---------------------------------------------------------------------------------------
-def crumple(p, normal, seed, amount, size):
-    """Folds along the normals: creased noise, longer across than along gravity."""
+def crumple(p, normal, seed, amount, size, stretch=(1.0, 1.0, 0.62)):
+    """Folds along the normals: creased noise, longest along the axis ``stretch`` is smallest on."""
     out = p.copy()
     for i, (q, n) in enumerate(zip(p, normal)):
-        v = Vector((q[0] / size + seed * 7.1, q[1] / size, q[2] / size * 0.62))
+        v = Vector((q[0] / size * stretch[0] + seed * 7.1, q[1] / size * stretch[1], q[2] / size * stretch[2]))
         a = 1 - 2.2 * abs(noise.noise(v))
         b = 1 - 2.2 * abs(noise.noise(v * 2.3 + Vector((3.3, 0, seed))))
         out[i] += n * amount * (0.65 * a + 0.35 * b - 0.35)
@@ -259,6 +267,134 @@ def tube(name, path, radii, material, sides=24, amount=0.0, crease=0.05, seed=0,
     return finish(name, points, faces, material, amount, crease, seed, target)
 
 
+def simulate(obj, hold, extra, pressure=0.0, frames=45, bending=0.4, mass=0.25, against=()):
+    """Let a piece settle as cloth. hold: how firmly each point stays put (0..1). extra: spare cloth, as a share of its
+    size, which is what makes the folds. pressure: how hard its filling pushes out. against: what it lies on."""
+    scene = bpy.context.scene
+    group = obj.vertex_groups.new(name="pin")
+    for v in np.nonzero(hold > 0.01)[0]:
+        group.add([int(v)], float(hold[v]), "REPLACE")
+    for o in against:
+        o.modifiers.new("Collision", "COLLISION")
+        o.collision.thickness_outer, o.collision.cloth_friction = 0.002, 15
+    m = obj.modifiers.new("Cloth", "CLOTH")
+    s, c = m.settings, m.collision_settings
+    s.quality, s.mass, s.air_damping = 7, mass, 3.0
+    s.tension_stiffness = s.compression_stiffness = 25
+    s.shear_stiffness, s.bending_stiffness, s.bending_damping = 8, bending, 0.4
+    s.vertex_group_mass, s.shrink_min = "pin", -extra
+    if pressure:
+        s.use_pressure, s.uniform_pressure_force = True, pressure
+    c.use_collision, c.collision_quality, c.distance_min, c.use_self_collision = bool(against), 3, 0.003, False
+    m.point_cache.frame_start, m.point_cache.frame_end = 1, frames
+    scene.frame_start, scene.frame_end = 1, frames
+    for f in range(1, frames + 1):
+        scene.frame_set(f)
+    after = B.points_of(obj)
+    obj.modifiers.remove(m)
+    obj.vertex_groups.clear()
+    for o in against:
+        o.modifiers.remove(o.modifiers["Collision"])
+    scene.frame_set(1)
+    obj.data.vertices.foreach_set("co", after.astype(np.float32).ravel())
+    obj.data.update()
+    return after
+
+
+def stuffed(made, name, centre, size, material, axes, square=4.6, n=30, seed=0, target=600, taper=0.0, sag=0.0, extra=0.06, pressure=2.0, cinch=(), piping=None):
+    """A bag of cloth with something in it: a pillow whose back is sewn on and whose front hangs, bulges and creases.
+
+    cinch: where straps press into its front, (across, half width) in metres. piping: a material for the cord along its front edge.
+    """
+    obj = pillow(name, centre, size, material, axes, square, n, 0.0, seed=seed, target=target, taper=taper, sag=sag)
+    p = B.points_of(obj)
+    local = (p - centre) @ axes
+    hold = np.clip((-local[:, 1] / size[1] - 0.30) / 0.12, 0, 1)
+    for a, w in cinch:
+        k = np.clip(1.6 - np.abs(local[:, 0] - a) / w, 0, 1) * (local[:, 1] > 0)
+        local[:, 1] -= 0.016 * k
+        hold = np.maximum(hold, 0.9 * k)
+    # (Uneven filling: the cloth starts off lumpy, and creases where there is too much of it.)
+    lumps = np.array([noise.noise(Vector(q / 0.07) + Vector((seed * 3.7, 0, 0))) for q in local])
+    local += 0.006 * lumps[:, None] * local / np.linalg.norm(local, axis=1)[:, None] * (1 - hold)[:, None]
+    obj.data.vertices.foreach_set("co", (local @ axes.T + centre).astype(np.float32).ravel())
+    p = simulate(obj, hold, extra, pressure)
+    made.append(obj)
+    if piping:
+        # The seam round the front: where the box the bag was made from had its front edges.
+        g = 0.93 * np.stack([np.cos(t := np.linspace(0, 2 * math.pi, 72, endpoint=False)), np.sin(t)], 1)
+        g /= np.maximum(np.abs(g) ** 12 @ (1, 1), 1e-9)[:, None] ** (1 / 12) * 1.0
+        tree = BVHTree.FromPolygons([Vector(q) for q in p], [list(f.vertices) for f in obj.data.polygons])
+        path, out = [], []
+        for a, c in g:
+            way = axes @ np.array([a * size[0], 0.9 * size[1], c * size[2]])
+            start = centre + axes @ np.array([a * size[0] * 0.62, 0.42 * size[1], c * size[2] * 0.62])
+            hit = tree.find_nearest(Vector(start))[0]
+            path.append(np.array(hit))
+            out.append(way / np.linalg.norm(way))
+        path = np.array(path)
+        for _ in range(2):
+            path = 0.5 * path + 0.25 * (np.roll(path, 1, 0) + np.roll(path, -1, 0))
+        made.append(ribbon(name + " piping", path + np.array(out) * 0.001, np.array(out), 0.007, 0.0035, piping, closed=True, target=150))
+    return obj
+
+
+def sheet(made, name, rows, material, against=None, hold=None, extra=0.05, thick=0.004, target=400, edge=None, frames=40):
+    """A flap: a grid of points (rows x columns x 3) that hangs over ``against``, with a bound edge. hold(i, j) in 0..1 of each."""
+    rows = np.asarray(rows, float)
+    h, w = rows.shape[:2]
+    faces = [(i * w + j, i * w + j + 1, (i + 1) * w + j + 1, (i + 1) * w + j) for i in range(h - 1) for j in range(w - 1)]
+    obj = B.mesh_object(name, rows.reshape(-1, 3), faces)
+    obj.data.materials.append(material)
+    obj["target"] = target
+    p = rows.reshape(-1, 3)
+    if hold is not None:
+        i, j = np.meshgrid(np.linspace(0, 1, h), np.linspace(0, 1, w), indexing="ij")
+        p = simulate(obj, hold(i, j).ravel(), extra, frames=frames, against=against or ())
+    grid = p.reshape(h, w, 3)
+    normals = np.cross(np.gradient(grid, axis=1), np.gradient(grid, axis=0))
+    normals /= np.maximum(np.linalg.norm(normals, axis=2, keepdims=True), 1e-9)
+    if against:
+        middle = np.mean([np.mean(B.points_of(o), axis=0) for o in against], axis=0)
+        if ((grid - middle) * normals).sum() < 0:
+            normals = -normals
+            obj.data.flip_normals()
+    B.apply(obj, "SOLIDIFY", thickness=thick, offset=1.0 if not against else -1.0)
+    made.append(obj)
+    if edge:
+        rim = [(i, 0) for i in range(h)] + [(h - 1, j) for j in range(1, w)] + [(i, w - 1) for i in range(h - 2, -1, -1)]
+        made.append(ribbon(name + " binding", [grid[k] + normals[k] * 0.0005 for k in rim], [normals[k] for k in rim], 0.012, 0.003, edge, target=200))
+    return grid, normals
+
+
+def patch(made, name, tree, centre, axes, width, height, material, off=0.004, corner=0.25, n=22, target=160, belly=0.0, tip=0.0):
+    """Cloth sewn flat onto the clothes: a pocket, a flap. axes: across, out, up. corner: how round its lower corners are.
+    belly: how far (m) its middle stands off. tip: how far its lower edge runs down to a point."""
+    x, o, u = axes.T
+    points = []
+    for i in range(n):
+        for j in range(n):
+            a, c = 2 * j / (n - 1) - 1, 1 - 2 * i / (n - 1)
+            inset = 1 - corner * max(0.0, -c - 0.55) ** 2 / 0.2
+            q = centre + x * (a * inset * width / 2) + u * (c * height / 2 - tip * (1 - abs(a)) * (0.5 - 0.5 * c))
+            hit = tree.ray_cast(Vector(q + o * 0.12), Vector(-o), 0.25)[0]
+            rim = min(1.0, 6 * min(1 - abs(a), 1 - abs(c)))                         # (its edges are stitched down)
+            points.append((np.array(hit) if hit else q) + o * (off * (0.25 + 0.75 * rim) + belly * (1 - a * a) * (1 - c * c)))
+    faces = [(i * n + j, i * n + j + 1, (i + 1) * n + j + 1, (i + 1) * n + j) for i in range(n - 1) for j in range(n - 1)]
+    made.append(finish(name, points, faces, material, 0.0016, 0.05, len(made), target))
+    return np.array(points).reshape(n, n, 3)
+
+
+def buckle(made, name, centre, axes, width, height, brass):
+    """A square buckle with its bar and tongue."""
+    x, o, u = axes.T
+    t = np.linspace(0, 2 * math.pi, 32, endpoint=False)
+    k = (np.abs(np.cos(t)) ** 6 + np.abs(np.sin(t)) ** 6) ** (-1 / 6)
+    path = [centre + x * (width / 2 * a * r) + u * (height / 2 * b * r) for a, b, r in zip(np.cos(t), np.sin(t), k)]
+    made.append(ribbon(name, path, [o] * len(path), 0.006, 0.004, brass, closed=True, target=90))
+    made.append(ribbon(name + " tongue", [centre + u * (height * c) + o * 0.003 for c in (0.5, 0.2, -0.1, -0.45)], [o] * 4, 0.0045, 0.003, brass, target=20))
+
+
 def ring(tree, centre, axis, radius, count=64, off=0.004, start=(0, -1, 0)):
     """Points round a limb or the waist where rays from outside hit the clothes, and the ways out there."""
     axis = np.asarray(axis, float) / np.linalg.norm(axis)
@@ -296,11 +432,13 @@ def sculpt(again=False):
     with open(path, "rb") as f:
         pieces, bones = pickle.load(f)
     human.fetch()
-    cotton = shader("cotton", (0.150, 0.118, 0.070), "rough_linen", 0.30, 0.5, 0.88, dust=0.15, mottle=0.45)
-    twill = shader("twill", (0.090, 0.080, 0.050), "denim_fabric", 0.28, 0.6, 0.9, dust=0.5, mottle=0.45)
-    canvas = shader("canvas", (0.105, 0.083, 0.046), "rough_linen", 0.42, 0.9, 0.86, dust=0.12, wear=0.6, mottle=0.5)
-    wool = shader("wool", (0.075, 0.062, 0.045), "rough_linen", 0.16, 1.0, 0.95, mottle=0.5)
-    leather = shader("leather", (0.055, 0.028, 0.013), "brown_leather", 0.35, 0.5, 0.52, dust=0.2, wear=0.7)
+    cotton = shader("cotton", (0.255, 0.185, 0.108), "rough_linen", 0.30, 0.5, 0.88, dust=0.25, wear=0.5, mottle=0.75)
+    twill = shader("twill", (0.165, 0.132, 0.080), "denim_fabric", 0.28, 0.6, 0.9, dust=0.7, wear=0.5, mottle=0.75)
+    canvas = shader("canvas", (0.175, 0.125, 0.066), "rough_linen", 0.42, 0.9, 0.86, dust=0.12, wear=0.8, mottle=0.85)
+    wool = shader("wool", (0.150, 0.092, 0.062), "rough_linen", 0.16, 1.0, 0.95, mottle=0.5)
+    dark = shader("binding", (0.085, 0.058, 0.032), "rough_linen", 0.2, 0.9, 0.85, dust=0.1, wear=0.9)
+    drill = shader("drill", (0.190, 0.140, 0.075), "denim_fabric", 0.16, 0.5, 0.9, dust=0.0, wear=0.8, mottle=0.7)
+    leather = shader("leather", (0.080, 0.040, 0.018), "brown_leather", 0.35, 0.5, 0.52, dust=0.2, wear=0.7)
     boot = shader("boot", (0.060, 0.033, 0.017), "brown_leather", 0.25, 0.5, 0.55, dust=0.9, wear=0.7)
     brass = shader("brass", (0.36, 0.25, 0.11), None, roughness=0.42, metal=1.0, dust=0.0)
     vest = shader("vest", (0.10, 0.09, 0.075), "rough_linen", 0.2)
@@ -319,8 +457,20 @@ def sculpt(again=False):
         return o
     neck, arms = bones["neck01"][0], pieces["Arms"]
     piece("Body", skin, 5200, lambda c, f: (c[:, 2] > neck[2] - 0.06) | arms[f].any(1))
-    shirt = piece("Shirt", cotton, 4600)
-    trousers = piece("Trousers", twill, 4400)
+    shirt = piece("Shirt", cotton, 6200)
+    trousers = piece("Trousers", twill, 7600)
+    # What the simulation is too coarse for: creases across the legs and round the arms, slanting.
+    for o, amount, size, seed in ((trousers, 0.0100, 0.105, 3), (shirt, 0.0065, 0.085, 8)):
+        B.apply(o, "SUBSURF", levels=1, render_levels=1)
+        q, m = np.empty(len(o.data.vertices) * 3, np.float32), np.empty(len(o.data.vertices) * 3, np.float32)
+        o.data.vertices.foreach_get("co", q)
+        o.data.vertices.foreach_get("normal", m)
+        q, m = q.reshape(-1, 3).astype(float), m.reshape(-1, 3).astype(float)
+        slant = q @ np.array([[1, 0, 0.35 * 1.0], [0, 1, 0.2], [0, 0, 1]])
+        where = np.array([0.5 + 0.5 * noise.noise(Vector(v / 0.22) + Vector((seed, 0, 0))) for v in q])      # (in places)
+        moved = crumple(slant, m, seed, amount, size, (0.5, 0.5, 1.15)) - slant
+        o.data.vertices.foreach_set("co", (q + moved * (0.35 + 0.95 * where)[:, None]).astype(np.float32).ravel())
+        o.data.update()
     shoes = piece("shoes_shoes01", boot, 1700)
     B.apply(shoes, "SUBSURF", levels=1, render_levels=1)
 
@@ -337,28 +487,52 @@ def sculpt(again=False):
 
     # The belt, with pouches and a sheath.
     spine = bones["spine04"][0]
-    middle = np.array([0.0, spine[1] - 0.005, 1.055])
+    middle = np.array([0.0, spine[1] - 0.005, 1.012])
     loop, out = ring(clothes, middle, (0, 0, 1), 0.45, off=0.003)
     made.append(ribbon("Belt", loop, out, 0.052, 0.005, leather, closed=True, target=420))
     for k, (angle, w, d, h, mat) in enumerate(((62, 0.095, 0.060, 0.135, canvas), (98, 0.075, 0.055, 0.12, leather), (-70, 0.10, 0.065, 0.14, canvas), (-104, 0.08, 0.055, 0.115, canvas))):
         i = int(round((angle % 360) / 360 * len(loop))) % len(loop)
         axes = frame(out[i])
         at = loop[i] + out[i] * (d / 2 + 0.004) - np.array([0, 0, 0.035])
-        made.append(pillow(f"Pouch {k}", at, (w, d, h), mat, axes, 4.5, 18, 0.0025, 0.06, k, 260))
-        made.append(pillow(f"Pouch flap {k}", at + out[i] * (d * 0.47) + np.array([0, 0, h * 0.24]), (w * 1.04, 0.012, h * 0.55), mat, axes, 5, 14, 0.0015, 0.06, k + 9, 90))
-        made.append(pillow(f"Pouch stud {k}", at + out[i] * (d * 0.47 + 0.007) + np.array([0, 0, h * 0.02]), (0.013, 0.008, 0.013), brass, axes, 2, 7, 0, target=24))
+        bag = stuffed(made, f"Pouch {k}", at, (w, d, h), mat, axes, 4.5, 20, k, 330, sag=0.15, extra=0.03 if mat is leather else 0.05, pressure=4.0)
+        flap(made, f"Pouch {k}", bag, at, axes, w * 1.04, d, h, mat, dark, brass, leather, k)
+    for angle in (180, 150, 212, 35, -35):                                # the loops that hold it
+        i = int(round((angle % 360) / 360 * len(loop))) % len(loop)
+        made.append(ribbon(f"Belt loop {angle}", [loop[i] + out[i] * e + np.array([0, 0, z]) for z, e in ((0.036, 0.001), (0.028, 0.008), (0.0, 0.009), (-0.028, 0.008), (-0.040, 0.001))], [out[i]] * 5, 0.013, 0.003, twill, target=30))
     # Pockets on the thighs.
     for s, x in (("R", 1), ("L", -1)):
         hip, knee = bones[f"upperleg01.{s}"][0], bones[f"lowerleg01.{s}"][0]
-        centre = hip * 0.36 + knee * 0.64
-        d = np.array([x, -0.28, 0.02])
+        centre = hip * 0.38 + knee * 0.62
+        d = np.array([x, -0.30, 0.02])
         hit, normal = trouser_tree.ray_cast(Vector(centre + d * 0.4), Vector(-d))[:2]
         n = 0.5 * np.array(normal) + 0.5 * d / np.linalg.norm(d)
         axes = frame(n, hip - knee)
-        p = np.array(hit)
-        n = axes[:, 1]
-        made.append(pillow(f"Cargo {s}", p + n * 0.006, (0.165, 0.046, 0.19), twill, axes, 5, 22, 0.004, 0.07, 3 + x, 420))
-        made.append(pillow(f"Cargo flap {s}", p + n * 0.030 + axes[:, 2] * 0.068, (0.175, 0.013, 0.070), twill, axes, 5, 18, 0.002, 0.06, 5 + x, 130))
+        p = np.array(hit) + axes[:, 1] * 0.008
+        bag = stuffed(made, f"Cargo {s}", p, (0.178, 0.056, 0.205), twill, axes, 5, 26, 14 + x, 620, sag=0.30, extra=0.05, pressure=5.0)
+        rows = np.array([[p + axes @ np.array([(2 * j / 19 - 1) * 0.088, 0.016 + 0.018 * min(1, i / 4), 0.112 - 0.082 * i / 13 - 0.010 * (1 - abs(2 * j / 19 - 1)) * (i / 13)]) for j in range(20)] for i in range(14)])
+        grid, out_ = sheet(made, f"Cargo flap {s}", rows, twill, [bag], lambda i, j: np.clip(1 - i / 0.2, 0.15, 1), extra=0.06, target=240, edge=twill, frames=30)
+        for j in (4, 15):
+            made.append(pillow(f"Cargo stud {s}{j}", grid[11, j] + out_[11, j] * 0.004, (0.012, 0.006, 0.012), brass, frame(out_[11, j]), 2, 7, target=20))
+        # The leg's outer and inner seams, and one below the seat.
+        ankle = bones[f"foot.{s}"][0]
+        for name, way in (("outer", np.array([x, -0.10, 0])), ("inner", np.array([-x, -0.25, 0]))):
+            path, n = [], []
+            for z in np.linspace(1.0 if name == "outer" else 0.74, 0.13, 40):
+                c = knee + (hip - knee) * ((z - knee[2]) / (hip[2] - knee[2])) if z > knee[2] else ankle + (knee - ankle) * ((z - ankle[2]) / (knee[2] - ankle[2]))
+                w = way / np.linalg.norm(way)
+                got = trouser_tree.ray_cast(Vector(c), Vector(w), 0.30)[0]
+                if got:
+                    path.append(np.array(got) + w * 0.0015)
+                    n.append(w)
+            made.append(ribbon(f"Seam {name} {s}", path, n, 0.011, 0.0022, twill, target=160))
+        # A back pocket with its flap.
+        turn = frame((0.25 * x, -1, 0.10))
+        seat = np.array([x * 0.088, 0, 0.905])
+        patch(made, f"Back pocket {s}", trouser_tree, seat + (0, -0.12, 0), turn, 0.135, 0.150, twill, 0.0045, 0.35, target=260, belly=0.004, tip=0.012)
+        patch(made, f"Back flap {s}", trouser_tree, seat + (0, -0.12, 0.062), turn, 0.145, 0.055, twill, 0.0100, 0.4, target=140, tip=0.012)
+        made.append(pillow(f"Back stud {s}", np.array(trouser_tree.ray_cast(Vector(seat + (0, -0.5, 0.040)), Vector((0, 1, 0)))[0]) + (0, -0.012, 0), (0.012, 0.006, 0.012), brass, turn, 2, 7, target=20))
+    seat = [np.array(q) for q in (trouser_tree.ray_cast(Vector((0.0, -0.6, z)), Vector((0, 1, 0)))[0] for z in np.linspace(1.0, 0.80, 14)) if q]
+    made.append(ribbon("Seam seat", [q + (0, -0.0015, 0) for q in seat], [np.array([0, -1.0, 0.1])] * len(seat), 0.011, 0.0022, twill, target=50))
     # The sleeves, rolled above... below the elbow.
     for s in "LR":
         a, b = bones[f"lowerarm01.{s}"][0], bones[f"wrist.{s}"][0]
@@ -373,46 +547,143 @@ def sculpt(again=False):
             made.append(tube(f"Cuff {s}{k}", path, r - 0.004 + 0.013 * bulge + 0.002 * (k % 2), cotton, 40, 0.005, 0.045, k + 4 * (s == "L"), 200, caps=False))
     # A scarf round the neck.
     c = neck + np.array([0, 0.000, 0.052])
-    for k, (z, r, thick) in enumerate(((-0.030, 0.094, 0.034), (0.004, 0.080, 0.030), (-0.055, 0.112, 0.028))):
-        t = np.linspace(0, 2 * math.pi, 49)
-        path = np.stack([r * 0.98 * np.cos(t), r * 1.02 * np.sin(t) + 0.004, z + 0.014 * np.sin(t + 0.6 + k) - 0.020 * np.sin(t)], 1) + c
-        made.append(tube(f"Scarf {k}", path, thick * (1 + 0.15 * np.sin(3 * t + k)), wool, 20, 0.010, 0.045, 20 + k, 480, caps=False))
+    rng = np.random.default_rng(5)
+    for k in range(8):
+        q = k / 7                                                          # (from close under the hair to wide on the shoulders)
+        t = np.linspace(0, 2 * math.pi, 73)
+        wave = sum(a * np.sin(m * t + rng.uniform(0, 6.28)) for m, a in ((2, 0.007), (3, 0.005), (5, 0.003)))
+        r_ = 0.074 + 0.048 * q ** 1.2 + 0.6 * wave
+        z = 0.028 - 0.092 * q + 0.012 * np.sin(t + 0.5 * k) - 0.022 * np.sin(t) * (0.4 + q) + wave
+        path = np.stack([r_ * np.cos(t), r_ * 1.02 * np.sin(t) + 0.004, z], 1) + c
+        path[-1] = path[0]
+        made.append(tube(f"Scarf {k}", path, (0.017 + 0.004 * q) * (1 + 0.12 * np.sin(4 * t + 2.3 * k)), wool, 18, 0.0050, 0.045, 20 + k, 330, caps=False))
 
-    pack(made, bones, clothes, canvas, leather, brass, wool)
-    cap(made, pieces, bones, canvas)
+    pack(made, bones, clothes, canvas, leather, brass, dark)
+    cap(made, pieces, bones, drill, dark, brass)
     hair = B.mesh_object("Hair", *pieces["hair_short04"])
     return made, hair, bones
 
 
-def pack(made, bones, clothes, canvas, leather, brass, wool):
-    """The rucksack, against his back (its own axes: it faces away from him, -Y)."""
-    back = min(np.array(clothes.ray_cast(Vector((x, -1, z)), Vector((0, 1, 0)))[0])[1] for x in (-0.05, 0.05) for z in (1.15, 1.25, 1.35, 1.42))
-    axes = frame((0, -1, 0.06))
+def joined(objects):
+    """Points and faces of several objects as one mesh."""
+    points, faces = [], []
+    for o in objects:
+        base = len(points)
+        points += list(B.points_of(o))
+        faces += [[base + i for i in p.vertices] for p in o.data.polygons]
+    return points, faces
+
+
+def flap(made, name, bag, middle, axes, w, d, h, cloth, dark, brass, leather, seed):
+    """A pocket's flap with its strap: from over its top edge down a third of the front."""
     x, o, u = axes.T
-    origin = np.array([0.0, back + 0.02, 1.275])
+    tree = BVHTree.FromPolygons([Vector(q) for q in B.points_of(bag)], [list(f.vertices) for f in bag.data.polygons])
+    rows, count, wide = [], 16, 18
+    for i in range(count):
+        t = i / (count - 1)
+        turn = math.radians(min(1.0, t / 0.45) * 90)
+        drop = max(0.0, t - 0.45) / 0.55
+        row = []
+        for j in range(wide):
+            a = 2 * j / (wide - 1) - 1
+            hub = middle + x * (a * w / 2 * (1 - 0.08 * drop ** 3 * a * a)) + u * (h * 0.30 - h * 0.30 * drop * (1 - 0.18 * max(0.0, abs(a) - 0.6) / 0.4))
+            way = o * math.sin(turn) + u * math.cos(turn)
+            hit = tree.ray_cast(Vector(hub + way * 0.2), Vector(-way), 0.25)[0]
+            row.append((np.array(hit) if hit else hub + way * min(d, h) * 0.4) + way * 0.008)
+        rows.append(row)
+    rows = np.array(rows)
+    for _ in range(3):
+        rows[1:-1] = 0.5 * rows[1:-1] + 0.25 * (rows[:-2] + rows[2:])
+        rows[:, 1:-1] = 0.5 * rows[:, 1:-1] + 0.25 * (rows[:, :-2] + rows[:, 2:])
+    grid, out = sheet(made, name + " flap", rows, cloth, [bag], lambda i, j: np.maximum(np.clip(1 - i / 0.3, 0.2, 1), 0.8 * ((np.abs(j - 0.5) < 0.06) & (i > 0.6))), extra=0.035, target=260, edge=dark, frames=26)
+    j = wide // 2
+    path = [grid[i, j] + out[i, j] * 0.003 for i in (6, 9, 12, 15)]
+    path += [path[-1] - u * 0.030 + o * 0.006, path[-1] - u * 0.055 + o * 0.004]
+    made.append(ribbon(name + " strap", path, [out[i, j] for i in (6, 9, 12, 15)] + [o, o], 0.018, 0.003, leather, target=70))
+    buckle(made, name + " buckle", grid[13, j] + out[13, j] * 0.008, frame(out[13, j]), 0.028, 0.024, brass)
+
+
+def pack(made, bones, clothes, canvas, leather, brass, dark):
+    """The rucksack, against his back (its own axes: it faces away from him, -Y): an old canvas one, half full."""
+    back = min(np.array(clothes.ray_cast(Vector((x, -1, z)), Vector((0, 1, 0)))[0])[1] for x in (-0.05, 0.05) for z in (1.15, 1.25, 1.35, 1.42))
+    axes = frame((0, -1, 0.05))
+    x, o, u = axes.T
+    origin = np.array([0.0, back + 0.02, 1.285])
     at = lambda a, b, c: origin + x * a + o * b + u * c
-    made.append(pillow("Pack", at(0, 0.105, 0), (0.345, 0.215, 0.50), canvas, axes, 4.6, 46, 0.010, 0.13, 1, 1500, taper=0.10, sag=0.16))
-    made.append(pillow("Pack lid", at(0, 0.115, 0.262), (0.36, 0.27, 0.105), canvas, axes, 3.6, 36, 0.008, 0.11, 2, 700))
-    made.append(pillow("Pack flap", at(0, 0.243, 0.165), (0.315, 0.020, 0.21), canvas, axes, 6, 30, 0.005, 0.10, 3, 420))
-    made.append(pillow("Pack pocket", at(0, 0.262, -0.120), (0.235, 0.085, 0.205), canvas, axes, 4.2, 30, 0.006, 0.09, 4, 600, sag=0.2))
-    made.append(pillow("Pack pocket flap", at(0, 0.310, -0.055), (0.245, 0.016, 0.090), canvas, axes, 6, 24, 0.003, 0.08, 5, 180))
+    straps = 0.082                                                    # the two that close it, off the middle
+    body = stuffed(made, "Pack", at(0, 0.105, -0.01), (0.385, 0.235, 0.52), canvas, axes, 3.4, 48, 1, 2300, taper=0.16, sag=0.28, extra=0.045, pressure=6.0,
+                   cinch=((-straps, 0.012), (straps, 0.012)), piping=dark)
+    # Pockets: two on the front, one on each side.
+    bags = [body]
+    front = BVHTree.FromPolygons([Vector(q) for q in B.points_of(body)], [list(f.vertices) for f in body.data.polygons])
+    for k, (name, a, c, w, d, h) in enumerate((("left", -0.086, -0.130, 0.150, 0.080, 0.225), ("right", 0.086, -0.135, 0.148, 0.078, 0.215))):
+        way = -o
+        hit = np.array(front.ray_cast(Vector(at(a, 0.6, c)), Vector(way))[0])
+        turn = frame(o + 0.35 * np.sign(a) * x)
+        middle = hit + turn[:, 1] * (d * 0.36)
+        bag = stuffed(made, f"Pocket {name}", middle, (w, d, h), canvas, turn, 4.0, 26, 4 + k, 620, sag=0.3, extra=0.055, pressure=5.0, piping=None)
+        flap(made, f"Pocket {name}", bag, middle, turn, w * 1.05, d, h, canvas, dark, brass, leather, k)
+        bags.append(bag)
+    for s, name in ((-1, "left"), (1, "right")):
+        turn = frame(x * s + 0.12 * o)
+        hit = np.array(front.ray_cast(Vector(at(s * 0.6, 0.105, -0.10)), Vector(-x * s))[0])
+        w, d, h = 0.150, 0.085, 0.225
+        middle = hit + turn[:, 1] * (d * 0.38)
+        bag = stuffed(made, f"Side pocket {name}", middle, (w, d, h), canvas, turn, 3.8, 26, 8 + s, 620, sag=0.35, extra=0.06, pressure=5.0, piping=None)
+        flap(made, f"Side pocket {name}", bag, middle, turn, w * 1.05, d, h, canvas, dark, brass, leather, 5 + s)
+        bags.append(bag)
+    # The lid: one sheet from his back over the top and down the front, held by two straps.
+    whole = BVHTree.FromPolygons(*(lambda ps, fs: ([Vector(q) for q in ps], fs))(*joined(bags[:3])))
+    rows, count, wide = [], 40, 34
+    for i in range(count):
+        t = i / (count - 1)
+        turn = math.radians(-35 + 150 * min(1.0, t / 0.55))            # from behind the top to square on the front
+        drop = max(0.0, t - 0.55) / 0.45
+        row = []
+        for j in range(wide):
+            a = 2 * j / (wide - 1) - 1
+            half = 0.176 + 0.012 * min(1.0, t / 0.5)
+            half *= 1 - 0.10 * max(0.0, drop - 0.75) / 0.25 * (a * a)       # (round corners)
+            low = 0.215 * drop - 0.030 * drop * max(0.0, abs(a) - 0.72) / 0.28
+            way = o * math.sin(turn) + u * math.cos(turn) if drop == 0 else o
+            hub = at(a * half, 0.115, 0.115 - low)
+            hit = whole.ray_cast(Vector(hub + way * 0.5), Vector(-way), 0.5)[0]
+            q = np.array(hit) if hit else hub + way * 0.115
+            row.append(q + way * 0.012)
+        rows.append(row)
+    rows = np.array(rows)
+    for _ in range(4):
+        rows[1:-1] = 0.5 * rows[1:-1] + 0.25 * (rows[:-2] + rows[2:])
+        rows[:, 1:-1] = 0.5 * rows[:, 1:-1] + 0.25 * (rows[:, :-2] + rows[:, 2:])
+
+    def held(i, j):
+        strap = np.minimum(np.abs(j - (0.5 - straps / 0.36)), np.abs(j - (0.5 + straps / 0.36))) < 0.03
+        return np.maximum.reduce([np.clip(1 - i / 0.25, 0, 1), 0.85 * strap, np.full(strap.shape, 0.16)])
+    grid, out = sheet(made, "Lid", rows, canvas, bags, held, extra=0.035, target=1500, edge=dark, frames=40)
+    # Straps over the lid, through buckles, with loose ends.
     for s in (-1, 1):
-        made.append(pillow(f"Pack side {s}", at(s * 0.205, 0.105, -0.085), (0.095, 0.155, 0.250), canvas, axes, 4.0, 28, 0.006, 0.08, 7 + s, 480, sag=0.15))
-        made.append(pillow(f"Pack side flap {s}", at(s * 0.215, 0.110, 0.030), (0.100, 0.165, 0.050), canvas, axes, 4, 20, 0.003, 0.08, 9 + s, 180))
-        # Straps down over the lid to buckles on the pocket's flap.
-        n = [u, (u + o) / 1.41, o, o, o]
-        made.append(ribbon(f"Pack strap {s}", [at(s * 0.085, 0.10, 0.320), at(s * 0.085, 0.235, 0.275), at(s * 0.085, 0.262, 0.16), at(s * 0.085, 0.268, 0.02), at(s * 0.085, 0.318, -0.075)],
-                           n, 0.026, 0.004, leather, target=170))
-        made.append(pillow(f"Pack buckle {s}", at(s * 0.085, 0.268, 0.045), (0.038, 0.010, 0.030), brass, axes, 6, 9, 0, target=60))
-        made.append(ribbon(f"Pack tie {s}", [at(s * 0.262, 0.05, -0.07), at(s * 0.268, 0.105, -0.07), at(s * 0.235, 0.19, -0.075), at(s * 0.150, 0.240, -0.08)],
-                           [x * s, x * s, (x * s + o) / 1.41, o], 0.020, 0.004, leather, target=90))
-    # A blanket rolled up and strapped on underneath.
-    w = np.linspace(-0.225, 0.225, 24)
-    made.append(tube("Blanket", [at(a, 0.125 + 0.004 * math.sin(9 * a), -0.305 - 0.012 * (a / 0.2) ** 2) for a in w], 0.066 * (1 - 0.10 * (np.abs(w) / 0.225) ** 6), wool, 40, 0.006, 0.06, 31, 520))
-    for a in (-0.12, 0.12):
-        t = np.linspace(0, 2 * math.pi, 28, endpoint=False)
-        n = [o * math.cos(k) + u * math.sin(k) for k in t]
-        made.append(ribbon(f"Blanket strap {a}", [at(a, 0.125, -0.307) + 0.066 * m for m in n], n, 0.024, 0.004, leather, closed=True, target=110))
+        j = int(round((0.5 + s * straps / 0.36) * (wide - 1)))
+        path = [grid[i, j] + out[i, j] * 0.003 for i in range(6, count, 3)] + [grid[-1, j] + out[-1, j] * 0.004]
+        n = [out[i, j] for i in range(6, count, 3)] + [out[-1, j]]
+        end = path[-1]
+        path += [end - u * 0.035 + o * 0.012, end - u * 0.075 + o * 0.016 + x * 0.004 * s, end - u * 0.115 + o * 0.010 + x * 0.012 * s]
+        n += [o, o, (o + 0.4 * u) / 1.08]
+        made.append(ribbon(f"Lid strap {s}", path, n, 0.024, 0.0035, leather, target=260))
+        buckle(made, f"Lid buckle {s}", grid[-4, j] + out[-4, j] * 0.010, frame(out[-4, j]), 0.040, 0.034, brass)
+        for c in (0.30, 0.52):                                         # keepers
+            i = int(c * count)
+            made.append(ribbon(f"Lid keeper {s}{c}", [grid[i, j] + out[i, j] * 0.007 + x * e for e in (-0.018, -0.006, 0.006, 0.018)], [out[i, j]] * 4, 0.009, 0.003, dark, target=24))
+    # The handle, and a cord that hangs from one side.
+    top = grid[4, wide // 2]
+    t = np.linspace(0, math.pi, 15)
+    made.append(tube("Handle", [top + x * (0.062 * math.cos(k)) + u * (0.004 + 0.040 * math.sin(k)) - o * 0.022 for k in t], 0.0075 + 0.004 * np.sin(t) ** 2, leather, 12, target=130))
+    for s in (-1, 1):                                                  # straps that pull its sides in
+        hits = [np.array(whole.ray_cast(Vector(at(s * 0.5 * math.cos(k), 0.10 + 0.5 * math.sin(k), 0.055)), Vector(-(x * s * math.cos(k) + o * math.sin(k))))[0]) for k in np.linspace(-0.3, 1.1, 9)]
+        outs = [x * s * math.cos(k) + o * math.sin(k) for k in np.linspace(-0.3, 1.1, 9)]
+        made.append(ribbon(f"Side strap {s}", [h + n * 0.003 for h, n in zip(hits, outs)], outs, 0.018, 0.003, leather, target=90))
+        buckle(made, f"Side buckle {s}", hits[4] + outs[4] * 0.007, frame(outs[4]) @ np.array([[0, 0, -1], [0, 1, 0], [1, 0, 0]], float), 0.030, 0.026, brass)
+        a, w = hits[4], outs[4]
+        made.append(ribbon(f"Side strap end {s}", [a + w * 0.008, a + w * 0.014 - u * 0.03, a + w * 0.012 - u * 0.075, a + w * 0.018 - u * 0.12], [w] * 4, 0.018, 0.003, leather, target=50))
     # The shoulder straps: from the pack's top over the shoulder, down the chest and back under the arm.
     for s, name in ((-1, "L"), (1, "R")):
         shoulder = bones[f"clavicle.{name}"][1] * np.array([0.72, 1, 1])
@@ -426,8 +697,8 @@ def pack(made, bones, clothes, canvas, leather, brass, wool):
         made.append(ribbon(f"Shoulder strap {name}", fine, n, 0.058, 0.010, canvas, amount=0.002, seed=s, target=330))
 
 
-def cap(made, pieces, bones, canvas):
-    """A washed-out field cap, pulled down on his head."""
+def cap(made, pieces, bones, cloth, dark, brass):
+    """A washed-out cap with an open back, pulled down on his head."""
     p = pieces["Body"][0]
     neck, top = bones["head"]
     turn = human.rotation((0, 0, 1), math.radians(-32))                    # (as the pose turns the head)
@@ -454,7 +725,27 @@ def cap(made, pieces, bones, canvas):
             points.append(((a + seam) * r * math.cos(t), (b + seam) * r * math.sin(t), z - tilt * -1.0 * (1 - q)))
     faces = [(i * cols + j, i * cols + (j + 1) % cols, (i + 1) * cols + (j + 1) % cols, (i + 1) * cols + j) for i in range(rows) for j in range(cols)]
     place = lambda q: (np.asarray(q) + c) @ turn.T + neck
-    made.append(finish("Cap", place(points), faces, canvas, 0.0035, 0.05, 40, 900))
+    # The opening at the back, over the strap that sets its size.
+    flat = np.array(points)
+    arch = lambda q: (q[:, 1] < 0) & ((q[:, 0] / 0.040) ** 2 + ((q[:, 2] - 0.012) / 0.044) ** 2 < 1) & (q[:, 2] > 0.012)
+    gone = arch(flat[np.array(faces)].mean(1))
+    under = np.concatenate([flat[:cols * 14] * (0.965, 0.965, 1.0)])
+    shade = bpy.data.materials.new("under the cap")
+    shade.use_nodes = True
+    shade.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.020, 0.013, 0.009, 1)
+    made.append(finish("Hair under the cap", place(under), [f for f in faces if max(f) < len(under)], shade, 0.003, 0.02, 44, 200))
+    faces = [f for f, g in zip(faces, gone) if not g]
+    rim = []
+    for t in np.linspace(math.pi, 0, 25):
+        px, pz = 0.041 * math.cos(t), 0.012 + 0.045 * math.sin(t)
+        near = np.argmin((flat[:, 0] - px) ** 2 + (flat[:, 2] - pz) ** 2 + 9 * (flat[:, 1] > 0))
+        rim.append((px, flat[near, 1] - 0.001, pz))
+    made.append(ribbon("Cap opening", place(rim), (np.tile([0, -1.0, 0.2], (25, 1))) @ turn.T, 0.011, 0.0028, cloth, target=90))
+    band = [flat[k] for k in range(cols * 3, cols * 4) if flat[k][1] < 0 and abs(flat[k][0]) < 0.055]
+    band = [band[k] for k in np.argsort([q[0] for q in band])]
+    made.append(ribbon("Cap strap", place([q * (1.01, 1.012, 0) + (0, 0, 0.003) for q in band]), (np.tile([0, -1.0, 0.0], (len(band), 1))) @ turn.T, 0.020, 0.0022, dark, target=60))
+    made.append(pillow("Cap button", place([(0, 0, rise + 0.001)])[0], (0.014, 0.014, 0.008), cloth, None, 2, 8, target=30))
+    made.append(finish("Cap", place(points), faces, cloth, 0.0035, 0.05, 40, 1300))
     # The peak: curved down at its sides.
     points, across, deep = [], 40, 14
     for side in (0.0, 1.0):
@@ -469,7 +760,7 @@ def cap(made, pieces, bones, canvas):
     faces += [tuple(half + k for k in f[::-1]) for f in faces]
     rim = [i * w for i in range(deep + 1)] + [deep * w + j for j in range(1, across + 1)] + [i * w + across for i in range(deep - 1, -1, -1)]
     faces += [(p0, p1, half + p1, half + p0) for p0, p1 in zip(rim, rim[1:])]
-    made.append(finish("Cap peak", place(points), faces, canvas, 0.001, 0.05, 41, 260))
+    made.append(finish("Cap peak", place(points), faces, cloth, 0.001, 0.05, 41, 320))
 
 
 # ---- baking -----------------------------------------------------------------------------------------
@@ -514,6 +805,9 @@ def light_mesh(made, share=1.0):
 def bake(made, low, out):
     """The sculpt's colour, relief, roughness, metal and occlusion on the light mesh's maps."""
     from PIL import Image, ImageFilter
+    only(*made)                                                      # (one object bakes many times faster than a hundred)
+    bpy.ops.object.join()
+    made = [bpy.context.view_layer.objects.active]
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
     scene.cycles.samples = 8
