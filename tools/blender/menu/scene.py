@@ -168,10 +168,11 @@ def main():
         layer("Plain trees", ["savanna/umbrella_thorn", "savanna/desert_date", "savanna/small_thorn"], 72, spacing=30.0, probability=0.45, minScale=0.5, maxScale=0.95, tint=0.12,
               sink=0.05, biomes="Plain:1, Yard:-3, Dust:-1", viewDistance=1500, shadowDistance=170, maxInstances=4000, **wild),
         # The dark scrub: closed clumps that run together into thickets, on every rise and along the river.
+        # (Shadows only close by: a clump that shades itself lets none of the evening sun through and turns black.)
         layer("Thickets", ["savanna/thicket"], 74, spacing=5.0, probability=0.85, clusterFrequency=0.014, clusterCoverage=0.42, minScale=0.45, maxScale=1.5,
-              tint=0.16, sink=0.12, biomes="Plain:1, Yard:-3, Dust:-0.8", viewDistance=1500, shadowDistance=140, maxInstances=40000, **wild),
+              tint=0.16, sink=0.12, biomes="Plain:1, Yard:-3, Dust:-0.8", viewDistance=1500, shadowDistance=40, maxInstances=40000, **wild),
         layer("Lone thickets", ["savanna/thicket"], 75, spacing=8.5, probability=0.5, minScale=0.22, maxScale=1.0,
-              tint=0.16, sink=0.12, biomes="Plain:1, Yard:-2, Dust:-0.5", viewDistance=1200, shadowDistance=140, maxInstances=30000, **wild),
+              tint=0.16, sink=0.12, biomes="Plain:1, Yard:-2, Dust:-0.5", viewDistance=1200, shadowDistance=40, maxInstances=30000, **wild),
         layer("Plain bushes", ["savanna/raisin_bush", "savanna/sicklebush", "savanna/guarri", "savanna/croton"], 73, spacing=11.0, probability=0.6, minScale=0.6, maxScale=1.4,
               tint=0.14, sink=0.04, biomes="Plain:1, Yard:-2, Dust:-0.6", viewDistance=300, shadowDistance=100, maxInstances=8000, **wild)]
     # (None of them on the hilltop: the camera and the camp are there.)

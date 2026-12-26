@@ -49,7 +49,10 @@ the plain beyond it keeps the cheaper dropseed cards.
 
 The valley rolls (`SWELLS` in `layout.py`) and is dark with scrub: two layers of
 `models/savanna/thicket.gltf`, one in groves (`clusterFrequency`), one of lone
-clumps, and none on the hilltop (a `FoliageExclusion`). Behind it stand five
+clumps, and none on the hilltop (a `FoliageExclusion`). They cast shadows only
+within 40 m (`shadowDistance`): the sun is behind them, and a clump that shades
+itself turns black instead of letting the light through. Judge them with the
+game's full shadows; a short shadow distance hides the fault. Behind them stand five
 ranges (`RANGES`), each higher than the one before; what sets them apart is the
 haze, which has to go on growing for 7.6 km (`SceneLook.fogDistance`) and reach
 over their tops (`fogHeightFalloff` 0.004). `fogTint` makes it violet away from
