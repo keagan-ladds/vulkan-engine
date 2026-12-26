@@ -15,7 +15,7 @@
   "roughness": 1.0,
   "metallic": 0.0,
   "normalStrength": 1.0,
-  "vertexColorWeight": 1.0,
+  "vertexColorWeight": 0.3,
   "translucency": 0.7,
   "translucencyColor": [
     1.0,

@@ -50,6 +50,7 @@ _spec.loader.exec_module(jx)
 
 #: light through a leaf in the engine: (share, tint), per atlas
 jx.LEAF_THROUGH.update({"thicket": (0.7, (1.0, 0.97, 0.5)), "thorn": (0.45, (0.95, 1.0, 0.55)), "camp": (0.75, (1.0, 0.95, 0.5)), "broad": (0.4, (0.95, 1.0, 0.55)), "grass": (0.5, (1.0, 0.95, 0.6))})
+jx.LEAF_PAINT["thicket"] = 0.3      # (its clump textures are shaded inside already: with all of the paint too it is black)
 jx.NO_STUMP |= {"termite_mound"}
 
 GRASS_TEXTURE = "savanna_grass_tufts.png"

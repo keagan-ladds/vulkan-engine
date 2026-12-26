@@ -51,6 +51,7 @@ COLLIDER_HEIGHT = 3.0
 #: species that get no stump file (the trunk is not wood: a termite mound); they keep their collider
 NO_STUMP = set()
 LEAF_THROUGH = {"understory": (0.5, (0.95, 1.0, 0.55)), "canopy": (0.6, (0.95, 1.0, 0.55)), "palm": (0.5, (0.95, 1.0, 0.55))}
+LEAF_PAINT = {}      # leaf atlas -> how much of the vertex colours (the shade inside the crown) it takes; 1 unless named
 
 
 def camel(name):
@@ -117,7 +118,7 @@ def write_materials(assets, groups):
             share, tint = LEAF_THROUGH[group[5:]]
             data = {"version": 1, "mode": "Cutout", "albedo": t + "_albedo.png", "normal": t + "_normal.jpg", "metallicRoughness": t + "_orm.jpg",
                     "occlusion": t + "_orm.jpg", "alphaCutoff": 0.5, "baseColor": [1.0, 1.0, 1.0, 1.0], "roughness": 1.0, "metallic": 0.0,
-                    "normalStrength": 1.0, "vertexColorWeight": 1.0, "translucency": share, "translucencyColor": list(tint)}
+                    "normalStrength": 1.0, "vertexColorWeight": LEAF_PAINT.get(group[5:], 1.0), "translucency": share, "translucencyColor": list(tint)}
         else:
             asset, tint = plants.BARKS[group]
             t = f"textures/{S}/{S}_{asset}"
