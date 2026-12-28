@@ -17,6 +17,7 @@ layout(location = 1) out vec3 outNormal;
 layout(location = 2) out vec3 outColor;
 layout(location = 3) out vec3 outSplat;
 layout(location = 4) flat out uint outLayers;
+invariant gl_Position; // (the depth pre-pass and the forward pass agree to the bit)
 
 void main()
 {
@@ -32,5 +33,5 @@ void main()
     // (round, not + 0.5: above 2^23 floats are whole numbers 1 apart, and
     // x + 0.5 rounds to even, turning an odd layer index into the next one)
     outLayers = uint(round(inColor.a));
-    gl_Position = frame.viewProj * world;
+    gl_Position = veViewProj() * world; // (the camera, or a reflection probe's face)
 }

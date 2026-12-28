@@ -62,10 +62,38 @@ struct ShadowView {
     uint32_t layer = 0;      ///< layer in DirShadowMap or PointShadowMap
     uint32_t lightIndex = 0; ///< index into LightBuffer::directional / point
     bool point = false;  ///< A point-light cube face (else a directional cascade).
+    bool sky = false;    ///< The top-down sky visibility map (drawn like a cascade: every mesh, no grass).
     glm::vec3 lightPosition{0.0f}; ///< point lights: for range culling
     float range = 0.0f;  ///< Point lights: their range (m).
     uint32_t cullView = 0xFFFFFFFFu; ///< GPU instance cull view (directional only), set by InstanceSystem
     float texelSize = 0.0f;          ///< directional: world size of one shadow texel in this cascade
+    glm::vec3 lightDirection{0.0f, -1.0f, 0.0f}; ///< directional: the way the light travels in this map
+    glm::vec2 slice{0.0f};           ///< cascades: the view depths (m) surfaces look this cascade up at (with the blend from the one before)
+};
+
+/// A ReflectionProbe as the scene gatherer hands it to ReflectionProbePass:
+/// its box and capture point in world space.
+struct ReflectionProbeBox {
+    const void* id = nullptr;   ///< The component's address: which probe this is, frame to frame.
+    glm::vec3 center{0.0f};     ///< Box centre (world).
+    glm::vec3 halfExtents{1.0f}; ///< Half size along the box's axes (m).
+    glm::vec3 axes[3]{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}; ///< The box's axes (world, unit length).
+    glm::vec3 capture{0.0f};    ///< Where the scene is captured from (world).
+    float fade = 0.3f;          ///< Metres over which it blends out at the box's faces.
+    float intensity = 1.0f;     ///< Brightness of the reflection.
+    float diffuse = 1.0f;       ///< Share of the fill light in the box that it gives (0..1).
+    uint32_t revision = 0;      ///< ReflectionProbe::revision(): a change captures again.
+    uint64_t cookId = 0;        ///< Its name in the store of captured cubes: the same in every run (the object's id if a scene file holds it, else a hash of its place).
+};
+
+/// The reflection probe cube face drawn this frame (ReflectionProbePass::schedule decides; `active` false: none).
+struct ProbeCaptureView {
+    bool active = false;       ///< A face is captured this frame.
+    glm::mat4 viewProj{1.0f};  ///< The face's projection * view (also LightBuffer::shadowViews[kProbeCaptureView]).
+    Frustum frustum;           ///< Its frustum (culling what is drawn).
+    glm::vec3 position{0.0f};  ///< The capture point (world).
+    float minSize = 0.006f;    ///< Things whose radius is under this share of their distance from the point are left out (under about half a texel).
+    uint32_t cullView = 0xFFFFFFFFu; ///< GPU instance cull view, set by InstanceSystem.
 };
 
 /// Counters of the last frame (F1 overlay, benchmarks).
@@ -79,6 +107,8 @@ struct RenderStats {
     uint32_t directionalLights = 0;  ///< Directional lights in use.
     uint32_t pointLights = 0;  ///< Point lights in use.
     uint32_t rayTracedPointLights = 0; ///< Point lights with ray-traced shadows (instead of cube maps).
+    uint32_t ambientProbes = 0; ///< AmbientProbe boxes sent to the shaders this frame (at most kMaxAmbientProbes).
+    uint32_t reflectionProbes = 0; ///< ReflectionProbe boxes with a lit cube sent to the shaders this frame (at most kMaxReflectionProbes).
     uint32_t shadowViews = 0;  ///< Shadow views rendered (cascades + cube faces).
     uint32_t decals = 0;              ///< decals in view (DecalBuffer)
 };
@@ -98,6 +128,12 @@ struct FrameData {
     std::vector<uint32_t> transparent;  ///< Indices into items, back to front.
     std::vector<uint32_t> moving;      ///< opaque items whose world matrix changed since last frame (motion vectors)
     std::vector<ShadowView> shadowViews;  ///< Shadow views to render this frame.
+    std::vector<ReflectionProbeBox> reflectionProbeBoxes; ///< Every active ReflectionProbe in the scene (ReflectionProbePass keeps the nearest).
+    /// Lights in lights->point: the stats.pointLights that reach something in
+    /// view, then those that only reach what a reflection probe shows
+    /// (ReflectionProbePass reads them by index; nothing else sees them).
+    uint32_t probeLights = 0;
+    ProbeCaptureView probeCapture;        ///< The reflection probe face to capture this frame, if any.
     RenderStats stats;  ///< Counters for this frame.
     float deltaTime = 0.0f;  ///< Frame time in seconds.
     float time = 0.0f;  ///< Time since start in seconds (scaled).

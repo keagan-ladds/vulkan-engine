@@ -19,11 +19,91 @@
 #include <algorithm>
 #include <bit>
 #include <cfloat>
+#include <cmath>
 
 namespace ve {
 
+namespace {
+
+constexpr uint64_t kHashSeed = 1469598103934665603ull;
+
+uint64_t hashValue(uint64_t h, uint64_t v)
+{
+    h = (h ^ v) * 0x9E3779B97F4A7C15ull;
+    return h ^ (h >> 29);
+}
+
+/// Adds a vector rounded to 1 / `steps` to a hash.
+uint64_t hashRounded(uint64_t h, const glm::vec3& v, float steps)
+{
+    for (int a = 0; a < 3; ++a) h = hashValue(h, uint64_t(int64_t(std::llround(double(v[a]) * double(steps)))));
+    return h;
+}
+
+} // namespace
+
+uint64_t SceneGatherer::probeSurroundings(Scene& scene, const ReflectionProbeBox& box)
+{
+    // What reaches into the box, or stands a few metres around it.
+    const float reach = glm::length(box.halfExtents) + 5.0f;
+    uint64_t sum = 0;
+    scene.forEach<MeshRenderer>([&](MeshRenderer& mr) {
+        if (!mr.isStatic || !mr.mesh || !mr.visible || !mr.isActive()) return;
+        const glm::mat4& m = mr.transform().worldMatrix();
+        const AABB& local = mr.mesh->bounds();
+        const glm::vec3 centre = glm::vec3(m * glm::vec4(local.center(), 1.0f));
+        const glm::vec3 half = glm::abs(glm::vec3(m[0])) * local.extents().x + glm::abs(glm::vec3(m[1])) * local.extents().y +
+                               glm::abs(glm::vec3(m[2])) * local.extents().z;
+        const glm::vec3 gap = glm::max(glm::abs(centre - box.center) - half, glm::vec3(0.0f));
+        if (glm::dot(gap, gap) > reach * reach) return;
+        uint64_t h = kHashSeed;
+        for (int c = 0; c < 4; ++c) h = hashRounded(h, glm::vec3(m[c]), 100.0f);
+        h = hashRounded(hashRounded(h, local.min, 100.0f), local.max, 100.0f);
+        h = hashValue(h, mr.mesh->indexCount());
+        for (const auto& material : mr.materials) {
+            if (!material) continue;
+            for (const char c : material->name) h = hashValue(h, uint64_t(uint8_t(c)));
+            for (uint32_t slot = 0; slot < 16; ++slot) {
+                const glm::vec4 v = material->vector(slot);
+                for (int k = 0; k < 4; ++k) h = hashValue(h, std::bit_cast<uint32_t>(v[k]));
+            }
+        }
+        sum += h; // (whatever order the scene lists them in)
+    });
+    return sum | 1; // (0: not looked at yet)
+}
+
 uint32_t SceneGatherer::gather(Scene& scene, const Inputs& in, FrameData& frame)
 {
+    // Reflection probes: their boxes, for ReflectionProbePass::schedule.
+    frame.reflectionProbeBoxes.clear();
+    scene.forEach<ReflectionProbe>([&](ReflectionProbe& p) {
+        if (!p.isActive() || p.intensity <= 0.0f) return;
+        const glm::mat4& m = p.transform().worldMatrix();
+        ReflectionProbeBox box;
+        box.id = &p;
+        for (int a = 0; a < 3; ++a) {
+            const float scale = glm::length(glm::vec3(m[a]));
+            if (scale <= 0.0f) return;
+            box.axes[a] = glm::vec3(m[a]) / scale;
+            box.halfExtents[a] = std::abs(p.size[a]) * 0.5f * scale;
+        }
+        box.center = glm::vec3(m * glm::vec4(p.offset, 1.0f));
+        box.capture = glm::vec3(m * glm::vec4(p.offset + p.captureOffset, 1.0f));
+        box.fade = p.fade;
+        box.intensity = p.intensity;
+        box.diffuse = p.diffuse;
+        box.revision = p.revision();
+        if (p.gameObject().persistent) {
+            box.cookId = p.gameObject().id();
+        } else {
+            // (Made by code or by a model's marker: its id differs from run to run, its place doesn't.)
+            uint64_t h = kHashSeed;
+            for (const glm::vec3& v : {box.center, box.halfExtents, box.capture, box.axes[0], box.axes[1]}) h = hashRounded(h, v, 50.0f);
+            box.cookId = h;
+        }
+        frame.reflectionProbeBoxes.push_back(box);
+    });
     m_sceneTop = -FLT_MAX; // highest drawn geometry (shadow caster reach, ShadowSetup::buildCascades)
     frame.items.clear();
     frame.opaque.clear();
@@ -68,7 +148,9 @@ void SceneGatherer::buildItems(const Inputs& in, const CameraData& cam, size_t b
             if (cam.frustum.intersects(item.bounds)) {
                 const bool transparent = mat->shader().transparent();
                 (transparent ? out.transparent : out.opaque).push_back(i);
-                if (!transparent && item.prevWorld != item.world) out.moving.push_back(i);
+                // Moved, or deformed with last frame's vertices known (skinning).
+                const bool deformed = item.deforming && item.mesh->previousVertexBuffer();
+                if (!transparent && (item.prevWorld != item.world || deformed)) out.moving.push_back(i);
             }
             out.items.push_back(item);
         }
@@ -261,7 +343,7 @@ void SceneGatherer::updateStatic(Scene& scene, MeshRenderer& mr, const Inputs& i
     }
     const glm::mat4& world = mr.transform().worldMatrix(); // (cleans it: the next move reports again)
     if (entry != MeshRenderer::kNoStaticEntry) {
-        if (batcher.matches(entry, &mr, mr.mesh.get(), materials, mr.castShadows, world)) {
+        if (batcher.matches(entry, &mr, mr.mesh.get(), materials, mr.castShadows, mr.lods.get(), world)) {
             batcher.setTransform(entry, world);
             return;
         }
@@ -272,6 +354,7 @@ void SceneGatherer::updateStatic(Scene& scene, MeshRenderer& mr, const Inputs& i
     desc.mesh = mr.mesh;
     desc.materials = std::move(materials);
     desc.castShadows = mr.castShadows;
+    desc.lods = mr.lods;
     desc.world = world;
     desc.owner = &mr.gameObject();
     desc.source = &mr;
@@ -314,17 +397,32 @@ uint32_t SceneGatherer::gatherLights(Scene& scene, const Inputs& in, FrameData& 
         }
     }
 
+    shadows.buildSkyView(frame, m_sceneTop);
+
     // --- Point lights ---------------------------------------------------------
+    // Those that reach something in view, nearest first. After them, uncounted,
+    // those that only reach what a reflection probe shows: the lamp behind the
+    // camera still lights the room in the mirror.
     std::vector<PointCandidate>& points = m_pointScratch;
     points.clear();
+    const ReflectionProbeSettings& mirrors = settings.reflectionProbes;
+    auto lightsProbe = [&](const glm::vec3& p, float range, float distance) {
+        if (!mirrors.enabled) return false;
+        if (mirrors.cameraProbe && distance < range + std::max(mirrors.cameraProbeRange, 0.0f)) return true;
+        return std::any_of(frame.reflectionProbeBoxes.begin(), frame.reflectionProbeBoxes.end(), [&](const ReflectionProbeBox& box) {
+            return glm::length(p - box.center) < range + glm::length(box.halfExtents);
+        });
+    };
     scene.forEach<PointLight>([&](PointLight& l) {
         if (!l.isActive() || l.intensity <= 0.0f) return;
         const glm::vec3 p = l.transform().position();
-        if (!cam.frustum.intersectsSphere(p, l.range)) return; // can't affect anything we see
-        points.push_back({&l, glm::length(p - cam.position)});
+        const float distance = glm::length(p - cam.position);
+        const bool inView = cam.frustum.intersectsSphere(p, l.range);
+        if (inView || lightsProbe(p, l.range, distance)) points.push_back({&l, distance, inView});
     });
-    std::sort(points.begin(), points.end(), [](const auto& a, const auto& b) { return a.distance < b.distance; });
+    std::sort(points.begin(), points.end(), [](const auto& a, const auto& b) { return a.inView != b.inView ? a.inView : a.distance < b.distance; });
     if (points.size() > kMaxPointLights) points.resize(kMaxPointLights);
+    const auto counted = static_cast<uint32_t>(std::count_if(points.begin(), points.end(), [](const PointCandidate& c) { return c.inView; }));
 
     uint32_t cubeSlots = 0;
     for (uint32_t i = 0; i < points.size(); ++i) {
@@ -333,7 +431,7 @@ uint32_t SceneGatherer::gatherLights(Scene& scene, const Inputs& in, FrameData& 
         const glm::vec3 pos = l.transform().position();
         g.positionRange = glm::vec4(pos, l.range);
         g.color = glm::vec4(l.color * l.intensity, 0.0f);
-        g.shadow = glm::ivec4(-1, 0, 0, 0);
+        g.shadow = glm::ivec4(-1, l.castShadows ? 1 : 0, 0, 0);
         g.params = glm::vec4(l.shadowBias, 0, -1, 0);
         g.spot = glm::vec4(0.0f, 0.0f, 0.0f, -2.0f); // (not a spot)
         g.spotBasis = glm::vec4(1.0f, 0.0f, 0.0f, 0.0f);
@@ -352,11 +450,11 @@ uint32_t SceneGatherer::gatherLights(Scene& scene, const Inputs& in, FrameData& 
         if (in.rayTracedShadows) {
             if (l.castShadows && points[i].distance - l.range < settings.maxShadowDistance) {
                 g.shadow = glm::ivec4(-1, 0, 1, std::bit_cast<int32_t>(std::max(l.sourceRadius, 0.0f)));
-                ++frame.stats.rayTracedPointLights;
+                if (i < counted) ++frame.stats.rayTracedPointLights;
             }
             continue;
         }
-        const bool wantsShadow = l.castShadows && cubeSlots < settings.maxShadowedPointLights &&
+        const bool wantsShadow = i < counted && l.castShadows && cubeSlots < settings.maxShadowedPointLights &&
                                  points[i].distance - l.range < settings.maxShadowDistance;
         if (wantsShadow) {
             shadows.buildPointFaces(frame, i, cubeSlots++, g);
@@ -367,10 +465,61 @@ uint32_t SceneGatherer::gatherLights(Scene& scene, const Inputs& in, FrameData& 
     }
 
     frame.stats.directionalLights = static_cast<uint32_t>(dirs.size());
-    frame.stats.pointLights = static_cast<uint32_t>(points.size());
+    frame.stats.pointLights = counted;
+    frame.probeLights = static_cast<uint32_t>(points.size());
     frame.stats.shadowViews = static_cast<uint32_t>(frame.shadowViews.size());
-    frame.globals.lightCounts = glm::uvec4(dirs.size(), points.size(), settings.cascadeCount, 0);
-    return static_cast<uint32_t>(points.size());
+    frame.globals.lightCounts = glm::uvec4(dirs.size(), counted, settings.cascadeCount, 0);
+
+    // --- Ambient probes: the boxes nearest the camera ---------------------------
+    struct ProbeCandidate {
+        const AmbientProbe* probe;
+        glm::vec3 center, half;
+        float distance;
+    };
+    std::vector<ProbeCandidate> probes;
+    scene.forEach<AmbientProbe>([&](AmbientProbe& p) {
+        if (!p.isActive() || p.intensity < 0.0f) return;
+        const glm::mat4& m = p.transform().worldMatrix();
+        const glm::vec3 scale(glm::length(glm::vec3(m[0])), glm::length(glm::vec3(m[1])), glm::length(glm::vec3(m[2])));
+        const glm::vec3 half = glm::abs(p.size) * 0.5f * scale;
+        if (half.x <= 0.0f || half.y <= 0.0f || half.z <= 0.0f) return;
+        const glm::vec3 center = glm::vec3(m * glm::vec4(p.offset, 1.0f));
+        probes.push_back({&p, center, half, std::max(0.0f, glm::length(center - cam.position) - glm::length(half))});
+    });
+    std::sort(probes.begin(), probes.end(), [](const auto& a, const auto& b) { return a.distance < b.distance; });
+    if (probes.size() > kMaxAmbientProbes) probes.resize(kMaxAmbientProbes);
+    for (size_t i = 0; i < probes.size(); ++i) {
+        const ProbeCandidate& c = probes[i];
+        const glm::mat4& m = c.probe->transform().worldMatrix();
+        GpuAmbientProbe& g = frame.globals.ambientProbes[i];
+        for (int a = 0; a < 3; ++a) {
+            const glm::vec3 axis = glm::normalize(glm::vec3(m[a]));
+            g.rows[a] = glm::vec4(axis, -glm::dot(axis, c.center));
+        }
+        const float fade = std::clamp(c.probe->fade, 0.01f, std::min({c.half.x, c.half.y, c.half.z}));
+        g.halfExtents = glm::vec4(c.half, fade);
+        // The pitched top: a plane from the ridge down to each of the two faces.
+        const int across = c.probe->roofAcrossX ? 0 : 2;
+        const float halfAcross = c.half[across];
+        const float ridge = std::clamp(c.probe->roofRidge, -1.0f, 1.0f) * halfAcross;
+        const float scaleY = glm::length(glm::vec3(m[1]));
+        for (int side = 0; side < 2; ++side) {
+            const float run = side == 0 ? halfAcross + ridge : halfAcross - ridge; // ridge to that face
+            const float drop = std::max(c.probe->roofDrop[side], 0.0f) * scaleY;
+            g.planes[side] = glm::vec4(0.0f, 0.0f, 0.0f, -1.0f); // none: everywhere inside
+            if (drop <= 0.0f || run <= 1e-4f) continue;
+            glm::vec3 n(0.0f, run, 0.0f);
+            n[across] = side == 0 ? -drop : drop;
+            n = glm::normalize(n);
+            glm::vec3 onRidge(0.0f, c.half.y, 0.0f);
+            onRidge[across] = ridge;
+            g.planes[side] = glm::vec4(n, -glm::dot(n, onRidge));
+        }
+        g.color = glm::vec4(glm::max(c.probe->tint, glm::vec3(0.0f)) * c.probe->intensity, 0.0f);
+    }
+    frame.globals.ambientProbeInfo = glm::uvec4(uint32_t(probes.size()), 0, 0, 0);
+    frame.stats.ambientProbes = uint32_t(probes.size());
+    return counted;
 }
 
 void SceneGatherer::gatherDecals(Scene& scene, const Inputs& in, FrameData& frame)

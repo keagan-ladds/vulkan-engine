@@ -23,9 +23,8 @@ What the user asked for:
   This document recommends what goes in the engine and what goes in the game.
 
 **Not goals (for now):** simulated water (no flooding, no water that moves
-over terrain, no dams that fill up); swimming under water (no underwater fog,
-caustics or surface seen from below); oceans with waves (the existing `Water`
-plane stays the sea).
+over terrain, no dams that fill up); oceans with waves (the existing `Water`
+plane stays the sea). (Under water was a non-goal at first: it is section 15.)
 
 ## 2. Where we are
 
@@ -336,6 +335,9 @@ reads as still water. Moving water needs textures moved along the flow:
      downstream. This is approximated from the depth buffer, and the
      interaction simulation (section 9) does it properly;
   4. **joins**: a foam line where two flows meet.
+
+  (As built, the shore's foam and the simulation's are drawn from the foam
+  sheet, and shore foam is off by default: section 16.)
 - **Rapids** come from the profile: a drop of more than about 2 % over 10 m
   gives turbulence, which raises the normal strength and foam. Where a lock
   makes a sharp drop (a weir or small fall), there is a band of foam. Real
@@ -475,7 +477,7 @@ changeable at runtime; a change re-creates the textures and starts flat):
 | `resolution` | 512 | texels across each window (64-1024) |
 | `innerSize` | 32 m | size of the finest window; each next one is twice the size |
 | `lookAhead` | 0.25 | how far the windows sit ahead of the camera, as a fraction of their size |
-| `foam` | true | the foam textures (off: ripples only) |
+| `foam` | true | froth and foam (section 16; off: ripples only) |
 | `maxDisturbers` | 64 | disturbers fed per frame, nearest the camera first |
 
 A low quality preset might be 2 cascades of 128²; a high one 4 of 512².
@@ -672,8 +674,9 @@ with docs, CHANGELOG and an autotest.
    (`WaterMaterialKind`). Rivers narrower than ~3 px fade out at every
    level. The 8 km world has a river ("Big river": 4 km from the eastern
    mountains to the sea, 8 to 36 m wide). **Measured** (RTX 5070 Ti laptop,
-   1600x900): the Savanna river filling most of the screen costs 0.6 ms in
-   Transparent with ray-traced reflections (0.22 ms without), 5 draw calls;
+   1600x900): the Savanna river filling most of the screen cost 0.6 ms in
+   Transparent with ray-traced reflections (0.22 ms without), 5 draw calls,
+   before tessellation, caustics and foam (now: section 14, "Cost");
    the 8 km world's river from 1-2.5 km away (`SAVANNA_TOUR_WATER` A/B over
    the river's pixels, summed RGB difference out of 765): drawn far, it is
    within 3-8 of an all-far render; drawn mid, within 3.5 of an all-mid
@@ -834,8 +837,10 @@ with docs, CHANGELOG and an autotest.
        again with depth, in shade, with a low sun, and where a cell shrinks
        to a few pixels.
      - **Dispersion** (optional): the red and blue nets are offset from the
-       green along the sun's direction. This gives rainbow fringes, wider in
-       deeper water.
+       green along the sun's direction. This gives coloured edges, wider in
+       deeper water but never more than a fraction of a line's width: the
+       colours overlap, so a line stays white through its middle (three
+       separate coloured lines are not what dispersion looks like).
    - New `WaterLook` fields:
      - `caustics`: 0.7, 0 = off. The Pond and Swamp presets use less.
      - `causticScale`: the cell size, 0.6 m.
@@ -848,7 +853,7 @@ Separately, at any time (it doesn't depend on the above): **image stamps**
 
 Later, when needed: waterfalls as meshes, baked flow textures with a flow
 brush, islands as lake children, refraction (sampling the scene colour behind
-the surface), underwater views.
+the surface). (Underwater views: done, section 15.)
 
 ## 13. Decisions (agreed 2026-12)
 
@@ -863,3 +868,182 @@ All in D43:
    size and resolution a runtime setting (`WaterSimSettings`, section 9), for
    the quality settings to come.
 6. **Image stamps**: after the rivers, as a separate task.
+
+## 14. Tessellation near the camera
+
+The chunk meshes are coarse (2 m cells near the camera): right for a surface
+that is flat, wrong for ripples a few centimetres across, which were only
+normals. Near the camera the full water shader therefore **tessellates** the
+mesh and moves the new vertices by the water's real height, so a wake, a
+splash's ring or a wave stands in the picture as geometry: it hides what is
+behind it, meets a hull or a leg at the right height, and has a silhouette.
+
+- **Engine: tessellation stages for any mesh shader.** `ShaderDesc::tessControl`
+  / `tessEvaluation` name `.tesc` / `.tese` files; the forward and wireframe
+  pipelines then draw patches (`PipelineBuilder::tessellation`). Depth-only,
+  shadow and velocity passes keep the plain mesh. Devices without
+  tessellation shaders (`DeviceFeatures::tessellation`; `VE_TESSELLATION=0`
+  to test that) ignore the two fields, so **the vertex shader still writes
+  `gl_Position`** and the material looks as it did before. Shared includes
+  see `VE_TESSELLATION_STAGE` in both stages.
+- **How fine** (`river.tesc`): an edge is split until its pieces are
+  `edgePixels` long on screen, never shorter than `minEdge` metres, and not
+  at all beyond `distance`. The level of an edge comes from its own two
+  endpoints only, so the two triangles that share it (also across chunks and
+  across LOD levels) split it alike: no cracks. Patches outside the view are
+  culled before they are split.
+- **Where the vertices go** (`river.tese`, `vfx_water_height.glsl`): the
+  ripple simulation's height (section 9, metres) times the water's
+  `rippleScale`, plus the wind's waves (`WaterLook::waveHeight`, 0 = flat).
+  The displacement fades out between 50 % and 90 % of `distance`, so where
+  tessellation ends the surface is the plain mesh again. The shading
+  (`vfx_river.glsl`) doesn't use the geometry's normal: it is what it was.
+- **Cost.** The triangles are nearly free (0.05 ms); shading them is not: a GPU
+  shades whole 2x2 blocks for each small triangle, so pixels were lit several
+  times over. The water is therefore lit **once per pixel**
+  (`RendererSettings::surfacePass`, docs/01-architecture.md 5.6a):
+  `river_surface.frag` stores flow, turbulence and material for each triangle,
+  `river_shade.frag` lights the pixel from that, and `river.frag` draws only
+  where a river fades over other water. All of them share `vfx_river.glsl`,
+  which uses no screen derivatives. Measured (RTX 5070 Ti laptop, 1600x900,
+  ray tracing, the water across half the picture; the Transparent pass): the
+  tigerfish river about 11 ms lit triangle by triangle, 4.6 ms so; the
+  savanna's 15 and 7 ms. What is left is mostly the light (shadow rays, sky),
+  the caustics, and the reflection ray (about 1 ms).
+
+`WaterTessellationSettings` (in `RendererSettings::waterTessellation`,
+changeable at runtime, F1 > Water):
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `enabled` | true | off: the plain mesh everywhere |
+| `edgePixels` | 12 | target length of a split edge on screen (smaller = finer, costlier) |
+| `minEdge` | 0.08 m | finest edge: detail below the simulation's texel is wasted |
+| `distance` | 80 m | no tessellation beyond; displacement fades out before it |
+| `maxLevel` | 48 | cap on the splits of one edge (the device's limit also applies) |
+
+A water look of the game's own (`WaterSurface::setMaterialFactory`) opts in by
+giving its shader the two stages when `WaterMaterialKind::tessellation` is set.
+Not tessellated: the far water shader, and the sea plane (`vfx::Water`).
+
+## 15. Under water
+
+`vfx::UnderwaterPass` (effects; in `vfx::Effects::underwater`) draws the view
+from in the water. It asks what water the camera is in: a river or lake
+(`Terrain::water` at the camera, then that body's `WaterLook` from
+`WaterSurface::look(body)`) or a `vfx::Water` plane; and takes the picture's
+style from **that body**: a peat-brown swamp, a green lake and a clear sea
+look different from inside with no settings on the pass.
+
+| From the body | Gives under water |
+|---|---|
+| `deepColor`, `absorption` × `underwaterFog` | the fog: light is taken away per metre, red first (the same model the surface uses for what lies under it), and the water's own colour comes in instead, lit by sun and sky and darker with depth |
+| `caustics`, `causticScale` | caustics on everything under the surface, the same pattern the surface shader shows from above, fading with depth |
+| `godRays` (0 = none) | shafts of sunlight through the water: a short march along the view ray, shadowed by the sun's shadow map, brightest looking towards the sun |
+| `rippleScale`, `waveHeight`, flow | where the water line is on the lens, and how it moves |
+
+**The water line.** With the camera half in the water, the picture above the
+line is the normal picture, untouched, and below it is the underwater one. The
+lens is a small dome around the camera (just beyond the near plane): a pixel
+is under water when its point on the dome is. That makes the line bow when the
+eye is a little above or below the surface, lets it follow ripples and waves
+(the same height the tessellated surface is moved by), and the pass adds the
+uneven way water clings to glass, slowly changing, so the line is never ruled
+straight, not even on a still lake. The water's own shaders stop the surface
+at the same dome, which is what keeps the two halves from disagreeing: there
+is no sliver of surface on the wrong side of the line.
+
+**The meniscus** is the band along that line (`meniscusWidth`, pixels at 1080
+lines): the water curving up the glass. It bends the view (a little from
+above, strongly from below), is dark in its core with the water's colour, and
+has a thin bright rim on the air side. `meniscusStrength` 0 leaves a plain
+cut.
+
+**Chromatic aberration** (`chromaticAberration`, 0 = none): water bends blue
+light more than red. The meniscus is a prism, so its bent image has coloured
+edges; and under water the colours come apart towards the edges of the view,
+as through a flat mask or camera port (nothing at the centre, most in the
+corners). From below, the rim of Snell's window is a thin rainbow for the same
+reason (the surface shader's, always on).
+
+**From below**, the surface shaders (`river.frag`, `water.frag`,
+`vfxWaterUnderside`) draw the underside: straight up, the world above through
+Snell's window; beyond 48.6° from the vertical the surface is a mirror of the
+water under it; the sun glints on its ripples.
+
+Pass fields scale the body's values for a game (`fog`, `caustics`, `godRays`;
+`godRaySteps`, `distortion` for the slow wobble of the whole view) and
+`state()` says what the pass found (in water, eye under, depth of the eye, how
+much of the picture is covered, which body), for the game's sound, swimming
+and screen effects. The pass runs in the Transparent stage after the fog
+(order 60), so bloom, tonemapping and the grade treat the result like any
+picture.
+
+Not included: rivers are taken as level at the camera (fine for a lens-sized
+patch; a steep rapid's slope is not followed), no drops running off the lens
+after surfacing, no particles in the water (silt, bubbles): those are the
+game's.
+
+Testbed: `render.water_tessellation` (the dent of a splash is a real hollow,
+waves move the water's edge on a plate, the plain mesh without device
+support) and `render.underwater` (nothing above the line, fog and its colour
+order, the meniscus band, caustics, god rays, Snell's window).
+
+## 16. Foam
+
+The game is fresh water, and fresh water's foam is short-lived: a splash is
+white for a moment, leaves a patch of bubbles, and seconds later the water is
+clean. Three things make that.
+
+**Froth and foam in the simulation** (`water_sim.frag`). The state keeps two
+amounts. *Froth* (a) is water full of air, white all through: a disturber or a
+splash puts it in, and it clears in a fraction of a second
+(`WaterSimPass::frothDecay`, 3 /s). *Foam* (b) is the bubbles lying on the
+surface afterwards: part of the froth that clears becomes foam, and more forms
+where the surface moves up or down faster than `WaterSimPass::breakSpeed`
+(0.8 m/s: the crown of a splash falling back and its first rings; a wading
+person's ripples stay under it). Foam forms unevenly (a noise over the water
+decides where more of it comes up), fades at `foamDecay` (0.45 /s, half gone
+in a second and a half) and drifts with the flow like the ripples.
+`WaterSurface::splash` makes froth by its strength (full froth from 0.25 m).
+
+**The foam sheet** (`vfx::foamSheet`, `FoamSheet.hpp`). Foam is drawn from a
+tileable picture of a raft of bubbles: about 2 mm to 2.5 cm across, packed
+biggest first so small ones fill the gaps, each a dome with its own normal, a
+bright rim and (the big ones) a clear middle. No scanned foam sheet with a
+free licence was within reach, so the sheet is made by the engine; it is
+cooked like the clouds' noise (`vfx::registerGeneratedData`, 1024², about
+half a second to make when a run has no cook cache). Every texel also says
+*how much foam there has to be before it shows*: low in the patches and
+strands that are left last, lower for small bubbles than for big ones (the big
+ones burst first), highest for the fine froth between the bubbles. So the same
+sheet draws every stage: full foam is a packed raft, less of it opens holes,
+then only clusters and strands are left, then lone bubbles.
+
+**The surface shader** (`river.frag`, `vfxFoam` in `vfx_water.glsl`). The
+amount of foam at a pixel is the simulation's foam plus froth, or the shore's,
+whichever is more. The sheet turns it into cover (0.6 m tiles; a larger,
+blurred copy of the sheet moves each tile's patches so the tiling doesn't
+show; far away, where a pixel holds many bubbles, cover goes by the share of
+them that show). Foam is lit as what it is: matte, with the bubbles' normals,
+so it has its own shading and the mirror of the sky is gone where it lies;
+the sun glints on the big bubbles' domes, and the water shows through their
+clear middles. Over 1 the sheet fills in to plain white froth, and the water
+under and around fresh foam pales (air in it), hiding the bed. On a river
+the sheet moves with the flow (two phases, as the flow normals do).
+
+**Shore foam is the water body's** (`WaterLook::shoreFoam`, 0 by default: a
+lake or a slow river has no foam at its edge). Above 0 it draws thin foam in
+the last 30 cm of depth, mostly where the water is fast (over about 1 m/s);
+still water gets half. Rapids and joins keep their own broken white water
+(`rapidsFoam`).
+
+Not included: spray (drops in the air: the game's particles), bubbles under
+the surface as particles, foam on the sea plane (`vfx::Water` keeps its own
+simple shore foam) and in the far level's shader. A deep splash seen from low
+down shows a comb of water over its froth for a few frames: the near wall of
+the hollow hides part of it, and the water writes no depth to sort that.
+
+Testbed: `render.water_foam` (a splash is a white patch, a second and a half
+later thin foam with open water in it, ten seconds later nothing; a bank has
+no foam at `shoreFoam` 0 and a line of it when turned up).

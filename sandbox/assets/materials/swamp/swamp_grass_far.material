@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "mode": "Opaque",
+  "baseColor": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+  ],
+  "roughness": 1.0,
+  "metallic": 0.0,
+  "vertexColorWeight": 1.0
+}

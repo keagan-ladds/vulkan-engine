@@ -98,6 +98,15 @@ public:
     VkDeviceSize vertexOffset() const { return m_vertexOffset; } ///< bind the vertex buffer at this byte offset
     /// Binds the vertex buffer (at vertexOffset()) to binding 0 and the 32-bit index buffer.
     void bind(VkCommandBuffer cmd) const;
+    /// Deforming meshes (skinning): where last frame's vertices are (same
+    /// layout and order), so motion vectors include the deformation. Null = none.
+    void setPreviousVertices(VkBuffer buffer, VkDeviceSize offset)
+    {
+        m_previousVertices = buffer;
+        m_previousOffset = offset;
+    }
+    VkBuffer previousVertexBuffer() const { return m_previousVertices; }   ///< Last frame's vertices (null = none).
+    VkDeviceSize previousVertexOffset() const { return m_previousOffset; } ///< Byte offset of previousVertexBuffer().
     /// Moving geometry (skinning): every submesh gets these bounds.
     void setBounds(const AABB& bounds);
     VkBuffer indexBuffer() const { return m_indices.handle; }             ///< The index buffer (32-bit indices).
@@ -116,6 +125,8 @@ private:
     Buffer m_vertices;
     VkBuffer m_sharedVertices = VK_NULL_HANDLE; ///< createShared: not owned
     VkDeviceSize m_vertexOffset = 0;
+    VkBuffer m_previousVertices = VK_NULL_HANDLE; ///< setPreviousVertices: not owned
+    VkDeviceSize m_previousOffset = 0;
     Buffer m_indices;
     std::vector<Submesh> m_submeshes;
     AABB m_bounds;

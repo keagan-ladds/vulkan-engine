@@ -25,6 +25,7 @@
 // within shadowDistance go into the sun's cascades. For a custom look, keep
 // grass_field.vert and write your own fragment shader with the same inputs
 // (see grass_field.frag), or start your vertex shader from ve_grass.glsl.
+// Beyond its shadows a field can shade itself (GrassDesc::selfShade).
 // Alpha-clipped grass cards: set GrassDesc::cardMesh + cardTexture.
 //
 // LOD chain (e.g. a detailed modelled clump near the camera, a simpler one
@@ -82,7 +83,7 @@ struct GrassDesc {
     /// (by value / shared_ptr): a bake in flight when the pass is destroyed
     /// isn't waited for, it stops at its next row).
     std::function<float(glm::vec2)> height;   ///< required; must match the rendered ground
-    /// x density 0..1, y colour mix A->B, z height scale, w how much of the
+    /// x density 0..1, y colour mix A->B (with `tinted`: grassColorMix()), z height scale, w how much of the
     /// texel fine shapes clear (wheel tracks, averaged over it: what `detail`
     /// draws sharply near the camera); null = full
     std::function<glm::vec4(glm::vec2)> mask;
@@ -95,7 +96,13 @@ struct GrassDesc {
     float detailResolution = 8.0f; ///< detail texels per metre
     float detailWindow = 96.0f;    ///< detail covers this square around the camera (m); fades to the mask's w at its edge
     glm::vec3 colorA{0.55f, 0.6f, 0.25f};  ///< First tint (linear RGB), mask.y = 0.
-    glm::vec3 colorB{0.75f, 0.65f, 0.35f}; ///< Second tint, mask.y = 1.
+    glm::vec3 colorB{0.75f, 0.65f, 0.35f}; ///< Second tint, mask.y = 1 (0.5 with `tinted`).
+    /// A third tint that follows the ground instead of the noise (greener grass
+    /// along a river): with `tinted`, mask.y carries both mixes as
+    /// grassColorMix() packs them, 0..0.5 for colorA -> colorB and 0.5..1 for
+    /// colorB -> tintColor. Off (the default), mask.y is the plain A -> B mix.
+    bool tinted = false;
+    glm::vec3 tintColor{0.45f, 0.6f, 0.25f}; ///< The tint (linear RGB, multiplies the texture like colorA) where mask.y = 1.
 
     float spacing = 0.8f;      ///< clump spacing at full density (m)
     float radius = 110.0f;     ///< drawn within this distance of the camera
@@ -105,6 +112,8 @@ struct GrassDesc {
     float maxHeight = 1.0f;    ///< Tallest clump (m).
     float bladeWidth = 0.05f;  ///< Procedural blades: width at the base (m).
     uint32_t bladesPerClump = 4; ///< Procedural blades per clump.
+    uint32_t bladeSegments = 3;  ///< Procedural blades: pieces along each blade (1 = a straight triangle; 2-4 lets it arc). 1..6.
+    float bladeCurve = 0.35f;    ///< Procedural blades: how far a blade arcs over, as a fraction of its height (0 = straight; varies per blade).
     float clumpRadius = 0.25f; ///< Procedural blades: spread of a clump's roots (m).
     /// Per-clump random rotation: always a full random yaw (around up), plus a
     /// tilt of up to maxTilt radians around a random horizontal axis, so clumps
@@ -132,6 +141,31 @@ struct GrassDesc {
     bool castShadows = true;
     float shadowDistance = 30.0f; ///< See above (m).
     float shadowMaxTexel = 0.12f; ///< See above (m).
+    /// Casts its shadows from this many levels further down the LOD chain than the one that is seen (0 = the same, and
+    /// where the chain ends its last). A low sun draws every clump near the camera into several cascades: 1 or 2 makes
+    /// tufts of thousands of triangles affordable there. Only between levels with the same texture (or none).
+    int shadowLod = 0;
+    /// The field's own shade where it casts no shadows (beyond shadowDistance,
+    /// in a cascade coarser than shadowMaxTexel, or with castShadows off):
+    /// there every clump would stand in full sun from foot to tip and a field
+    /// reads as a flat, bright sheet. 0 = lit like that (as before). Above 0 a
+    /// clump's foot is taken to stand in a pit between its neighbours: at 1 in
+    /// a field of full density it keeps the sun's light times the square of
+    /// the sine of the sun's height (a fifth at 27 degrees, all of it at
+    /// noon), at 2 half of that. The shade thins out towards the tip, which
+    /// is always in the sun, and with the field's density. That is for a
+    /// viewer with the sun to one side or ahead; with the sun behind them
+    /// they see the clumps' lit sides, and the shade fades to none. 0..2.
+    float selfShade = 0.0f;
+    /// How strongly the blades glow with the sun behind them, looking towards it: 1 = a faint sheen, 0 = none. The
+    /// field is lit as if it faced the sky, so a sun near the horizon hardly reaches it: 6 to 10 gives dry grass at
+    /// sunset its bright tips. 0 or more.
+    float backlight = 1.0f;
+    /// How the sun lights the field. 0: as if it all faced the sky, like the ground (soft and even; nearly dark under a
+    /// low sun). 1: as upright blades, which a low sun strikes square: each reflects it on its lit side and lets it
+    /// through to the other, and it dies away on its way down through the field (with selfShade). Blades and meshes
+    /// without a texture near the camera use their own sides, cards and far ones the mean over all directions. 0..1.
+    float bladeLight = 0.0f;
     float sway = 1.0f;            ///< Wind sway strength (0 = still).
 
     std::string vertexShader = "grass_field.vert"; ///< Vertex program (SPIR-V name).
@@ -144,6 +178,29 @@ struct GrassDesc {
     float lodBlend = 4.0f; ///< m over which neighbouring LODs are dithered
 };
 
+/// mask.y of a GrassDesc with `tinted`: `noiseMix` (0..1, the colorA -> colorB
+/// mix) and `tint` (0..1, how far towards tintColor) in one value. With no tint
+/// it is half the noise mix (0..0.5); as the tint grows it runs up to 1 whatever
+/// the noise was, so a tufts' colour goes from its own A/B mix through colorB
+/// to tintColor. One filterable channel holds it, which is why the two mixes
+/// share a path instead of being independent.
+inline float grassColorMix(float noiseMix, float tint)
+{
+    const float n = noiseMix < 0.0f ? 0.0f : noiseMix > 1.0f ? 1.0f : noiseMix;
+    const float t = tint < 0.0f ? 0.0f : tint > 1.0f ? 1.0f : tint;
+    return 0.5f * n + (1.0f - 0.5f * n) * t;
+}
+
+/// The tint a clump gets for mask value `maskY`, as ve_grass.glsl computes it
+/// (before the per-clump brightness variation): colorA -> colorB over 0..1, or
+/// with `tinted` colorA -> colorB over 0..0.5 and colorB -> tintColor over 0.5..1.
+inline glm::vec3 grassTint(const GrassDesc& d, float maskY)
+{
+    if (!d.tinted) return d.colorA + (d.colorB - d.colorA) * maskY;
+    if (maskY <= 0.5f) return d.colorA + (d.colorB - d.colorA) * (maskY * 2.0f);
+    return d.colorB + (d.tintColor - d.colorB) * (maskY * 2.0f - 1.0f);
+}
+
 /// Pushes grass aside around its object (players, animals, rolling rocks).
 /// Each frame the kMaxGrassBenders benders nearest the camera go to every
 /// grass pass (frame.grassBenders); blades within `radius` of the object's
@@ -155,7 +212,7 @@ public:
 };
 
 /// GPU grass: clumps generated in the vertex shader from baked height / mask
-/// textures, culled per tile, drawn with LODs, casting into the sun's cascades.
+/// textures, culled per tile and then per clump on the GPU, drawn with LODs, casting into the sun's cascades.
 /// GrassLayer creates one; add it to the render graph yourself otherwise.
 class GrassPass : public RenderPass, public ShadowCaster {
 public:
@@ -169,6 +226,7 @@ public:
     void execute(RenderContext& ctx) override;
     void onGui() override;
     void drawShadow(RenderContext& ctx, const ShadowView& view) override;
+    void drawDepthPrepass(RenderContext& ctx) override;
 
     /// Parameters are live: change them any time (LOD meshes / shaders excepted).
     GrassDesc& desc() { return m_desc; }
@@ -212,16 +270,26 @@ private:
 
     struct Lod {
         std::shared_ptr<Mesh> mesh;
+        std::shared_ptr<Texture> texture; ///< the cards' (null: none)
         std::shared_ptr<Shader> shader;
         std::shared_ptr<Material> material;
         bool cards = false;
         float minDistance = 0.0f, maxDistance = FLT_MAX;
-        uint32_t clumps = 0;
+        float reach = 1.0f;      ///< a clump's radius around its root, in clump heights...
+        float reachExtra = 0.0f; ///< ...plus this (m)
     };
     void updateMaterial();
     MeshData bladeClump() const;
-    /// Draws the visible tiles of one LOD; returns {tiles, clumps}.
-    glm::uvec2 drawTiles(RenderContext& ctx, const Lod& lod, const Frustum& frustum, float maxDistance, uint32_t viewIndex);
+    /// The draws of one view this frame: one indirect draw per LOD, whose clumps grass_cull.comp picks.
+    struct ViewDraws {
+        uint32_t viewIndex = 0;         ///< ShadowView::viewIndex (the camera: unused)
+        std::vector<uint32_t> commands; ///< per LOD (kInvalidIndex: nothing to draw)
+    };
+    /// Finds the tiles `view` (null = the camera) may see, and hands them to the GPU culling. Returns {tiles, clumps to test}.
+    void cull(const FrameData& frame); ///< fills m_views
+    glm::uvec2 cullTiles(const FrameData& frame, const ShadowView* view, ViewDraws& out);
+    void drawView(RenderContext& ctx, const ViewDraws& draws, PassKind kind);
+    size_t shapeLod(size_t lod) const; ///< the level whose mesh `lod` casts its shadow with (GrassDesc::shadowLod)
 
     GrassDesc m_desc;
     std::shared_ptr<Texture> m_height, m_mask;
@@ -249,7 +317,12 @@ private:
     jobs::Handle m_detailJob;
     std::shared_ptr<DetailBake> m_detailResult;
     void updateDetail(glm::vec2 eye); ///< bakes / swaps in the detail texture
-    uint32_t m_lastTiles = 0, m_lastClumps = 0, m_shadowClumps = 0, m_lastShadowClumps = 0;
+    PipelineHandle m_cull;
+    std::vector<ViewDraws> m_views; ///< [0] = the camera, then the cascades it casts into; [0, m_viewCount)
+    size_t m_viewCount = 0;
+    bool m_prepass = false;         ///< this frame's grass goes through the depth pre-pass
+    uint64_t m_culledFrame = ~0ull; ///< the frame m_views is for
+    uint32_t m_lastTiles = 0, m_lastClumps = 0, m_shadowClumps = 0; ///< tested this frame
     bool m_registered = false;
 };
 

@@ -76,11 +76,19 @@ NavMeshSurface::~NavMeshSurface()
 
 NavMeshSurface* NavMeshSurface::find(const Scene& scene)
 {
-    NavMeshSurface* found = nullptr;
+    return find(scene, 0.0f);
+}
+
+NavMeshSurface* NavMeshSurface::find(const Scene& scene, float agentRadius)
+{
+    NavMeshSurface *fits = nullptr, *widest = nullptr;
     scene.forEach<NavMeshSurface>([&](NavMeshSurface& s) {
-        if (!found && s.isActive()) found = &s;
+        if (!s.isActive()) return;
+        const float r = s.settings.agentRadius;
+        if (!widest || r > widest->settings.agentRadius) widest = &s;
+        if (r >= agentRadius && (!fits || r < fits->settings.agentRadius)) fits = &s;
     });
-    return found;
+    return fits ? fits : widest;
 }
 
 void NavMeshSurface::destroyNav()
@@ -116,12 +124,15 @@ void NavMeshSurface::start()
     if (engine().loading()) {
         Scene* sc = &gameObject().scene();
         const uint64_t id = gameObject().id();
-        engine().addLoadTask("Finding paths", [sc, id]() -> float {
+        engine().addLoadTask("Finding paths", [sc, id, logged = false]() mutable -> float {
             GameObject* o = sc->findById(id);
             NavMeshSurface* s = o ? o->getComponent<NavMeshSurface>() : nullptr;
             if (!s) return 1.0f;
             s->pump();
-            return s->progress();
+            const float p = s->progress();
+            if (p >= 1.0f && !logged) log::info("Navmesh: {} tiles ready when loading ends", s->stats().tiles);
+            logged = logged || p >= 1.0f;
+            return p;
         });
     }
 }

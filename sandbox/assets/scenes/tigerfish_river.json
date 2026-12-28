@@ -1,0 +1,766 @@
+{
+ "version": 1,
+ "objects": [
+  {
+   "id": "715e4f1500000006",
+   "type": "GrassLayer",
+   "name": "Short grass",
+   "active": true,
+   "position": [
+    0,
+    0,
+    0
+   ],
+   "rotation": [
+    0,
+    0.0,
+    0,
+    1.0
+   ],
+   "scale": [
+    1,
+    1,
+    1
+   ],
+   "fields": {
+    "biomes": "Plain:1, Bed:-3, Stones:-3",
+    "biomeThreshold": 0.0,
+    "maxSlope": 0.4,
+    "patchFrequency": 0.3,
+    "patchContrast": 3.0,
+    "patchOffset": 1.0,
+    "colorFrequency": 0.08,
+    "heightFrequency": 0.11,
+    "heightVariation": 0.2,
+    "colorA": [
+     0.8,
+     0.86,
+     0.6
+    ],
+    "colorB": [
+     0.66,
+     0.7,
+     0.52
+    ],
+    "bladeWidth": 0.014,
+    "bladeCurve": 0.4,
+    "maxTilt": 0.1,
+    "seed": 6,
+    "fragmentShader": "",
+    "castShadows": false,
+    "shadowDistance": 50.0,
+    "spacing": 0.7,
+    "bladesPerClump": 8,
+    "clumpRadius": 0.26,
+    "minHeight": 0.321,
+    "maxHeight": 0.558,
+    "radius": 45.0,
+    "fadeStart": 45.0,
+    "farDensity": 0.5,
+    "bladeSegments": 2,
+    "lodDistances": [
+     8.0,
+     25.0,
+     10000.0
+    ],
+    "lodBlend": 4.0,
+    "texture": "",
+    "alphaCutoff": 0.5,
+    "sway": 0.6,
+    "selfShade": 1.25,
+    "mesh": "models/homestead/veld_tuft_low.gltf"
+   }
+  },
+  {
+   "id": "715e4f1500000007",
+   "type": "GrassLayer",
+   "name": "Tall grass",
+   "active": true,
+   "position": [
+    0,
+    0,
+    0
+   ],
+   "rotation": [
+    0,
+    0.0,
+    0,
+    1.0
+   ],
+   "scale": [
+    1,
+    1,
+    1
+   ],
+   "fields": {
+    "biomes": "Plain:1, Bed:-3, Stones:-3",
+    "biomeThreshold": 0.0,
+    "maxSlope": 0.4,
+    "patchFrequency": 0.3,
+    "patchContrast": 3.0,
+    "patchOffset": 1.0,
+    "colorFrequency": 0.08,
+    "heightFrequency": 0.11,
+    "heightVariation": 0.2,
+    "colorA": [
+     0.8,
+     0.86,
+     0.6
+    ],
+    "colorB": [
+     0.66,
+     0.7,
+     0.52
+    ],
+    "bladeWidth": 0.014,
+    "bladeCurve": 0.4,
+    "maxTilt": 0.1,
+    "seed": 4,
+    "fragmentShader": "",
+    "castShadows": false,
+    "shadowDistance": 50.0,
+    "spacing": 0.7,
+    "bladesPerClump": 14,
+    "clumpRadius": 0.25,
+    "minHeight": 0.441,
+    "maxHeight": 0.766,
+    "radius": 45.0,
+    "fadeStart": 45.0,
+    "farDensity": 0.5,
+    "lodDistances": [
+     8.0,
+     25.0,
+     10000.0
+    ],
+    "lodBlend": 4.0,
+    "texture": "",
+    "alphaCutoff": 0.5,
+    "sway": 0.6,
+    "selfShade": 1.25,
+    "mesh": "models/homestead/veld_tuft_mid.gltf"
+   }
+  },
+  {
+   "id": "715e4f1500000001",
+   "type": "Terrain",
+   "name": "Terrain",
+   "active": true,
+   "position": [
+    0,
+    0,
+    0
+   ],
+   "rotation": [
+    0,
+    0.0,
+    0,
+    1.0
+   ],
+   "scale": [
+    1,
+    1,
+    1
+   ],
+   "fields": {
+    "seed": 9,
+    "size": 160.0,
+    "cellSize": 1.0,
+    "baseHeight": 8.0,
+    "noiseFrequency": 0.02,
+    "noiseAmplitude": 0.6,
+    "noiseOctaves": 4,
+    "waves": [
+     0,
+     0.01,
+     0.01
+    ],
+    "waterLevel": -50.0,
+    "borderStart": 70.0,
+    "borderEnd": 80.0,
+    "borderHeight": 0.0,
+    "borderNoise": 0.0,
+    "borderRockStart": 1000.0,
+    "borderRockEnd": 1001.0,
+    "steepStart": 0.22,
+    "steepEnd": 0.42,
+    "brightnessVariation": 0.12,
+    "detailTexture": "textures/ground_detail.png",
+    "biomes": [
+     {
+      "name": "Plain",
+      "color": [
+       0.42,
+       0.36,
+       0.2
+      ],
+      "color2": [
+       0.42,
+       0.36,
+       0.2
+      ],
+      "material": {
+       "albedo": "textures/showcase/dry_grass_albedo.jpg",
+       "normal": "textures/showcase/dry_grass_normal.jpg",
+       "roughness": "textures/showcase/dry_grass_roughness.jpg",
+       "ao": "textures/showcase/dry_grass_ao.jpg",
+       "height": "textures/showcase/dry_grass_height.jpg",
+       "heightScale": 0.03,
+       "size": 2.51,
+       "tint": [
+        1.43,
+        0.975,
+        0.92
+       ],
+       "normalStrength": 1.0,
+       "biomeColor": 0.0
+      }
+     },
+     {
+      "name": "Bed",
+      "color": [
+       0.4,
+       0.33,
+       0.2
+      ],
+      "color2": [
+       0.4,
+       0.33,
+       0.2
+      ],
+      "coverage": 0.0,
+      "material": {
+       "albedo": "textures/desert/river_sand_albedo.jpg",
+       "normal": "textures/desert/river_sand_normal.jpg",
+       "roughness": "textures/desert/river_sand_roughness.jpg",
+       "ao": "textures/desert/river_sand_ao.jpg",
+       "height": "textures/desert/river_sand_height.jpg",
+       "heightScale": 0.02,
+       "size": 2.2,
+       "tint": [
+        0.95,
+        0.86,
+        0.7
+       ],
+       "normalStrength": 1.0,
+       "biomeColor": 0.0
+      }
+     },
+     {
+      "name": "Stones",
+      "color": [
+       0.4,
+       0.33,
+       0.2
+      ],
+      "color2": [
+       0.4,
+       0.33,
+       0.2
+      ],
+      "coverage": 0.0,
+      "material": {
+       "albedo": "textures/desert/gravel_plain_albedo.jpg",
+       "normal": "textures/desert/gravel_plain_normal.jpg",
+       "roughness": "textures/desert/gravel_plain_roughness.jpg",
+       "ao": "textures/desert/gravel_plain_ao.jpg",
+       "height": "textures/desert/gravel_plain_height.jpg",
+       "heightScale": 0.05,
+       "size": 2.0,
+       "tint": [
+        0.62,
+        0.58,
+        0.48
+       ],
+       "normalStrength": 1.0,
+       "biomeColor": 0.0
+      }
+     }
+    ],
+    "rockMaterial": {
+     "albedo": "textures/showcase/rock_face_albedo.jpg",
+     "normal": "textures/showcase/rock_face_normal.jpg",
+     "roughness": "textures/showcase/rock_face_roughness.jpg",
+     "ao": "textures/showcase/rock_face_ao.jpg",
+     "height": "textures/showcase/rock_face_height.jpg",
+     "heightScale": 0.0,
+     "size": 4.0,
+     "tint": [
+      1,
+      1,
+      1
+     ],
+     "normalStrength": 1.0,
+     "biomeColor": 0.0
+    }
+   }
+  },
+  {
+   "id": "715e4f1500000009",
+   "type": "Weather",
+   "name": "Weather",
+   "active": true,
+   "position": [
+    0,
+    0,
+    0
+   ],
+   "rotation": [
+    0,
+    0.0,
+    0,
+    1.0
+   ],
+   "scale": [
+    1,
+    1,
+    1
+   ],
+   "fields": {
+    "startWeather": 0,
+    "windSound": "audio/wind_loop.wav",
+    "coverageScale": 0.7
+   }
+  },
+  {
+   "id": "715e4f150000000a",
+   "type": "DayNightCycle",
+   "name": "DayNight",
+   "active": true,
+   "position": [
+    0,
+    0,
+    0
+   ],
+   "rotation": [
+    0,
+    0.0,
+    0,
+    1.0
+   ],
+   "scale": [
+    1,
+    1,
+    1
+   ],
+   "fields": {
+    "timeOfDay": 10.2,
+    "dayLengthMinutes": 600.0,
+    "timeKeys": true,
+    "sunIntensity": 9.0,
+    "sunPathYaw": 143.0,
+    "nightExposure": 2.4
+   }
+  },
+  {
+   "id": "715e4f150000000b",
+   "type": "SceneLook",
+   "name": "SceneLook",
+   "active": true,
+   "position": [
+    0,
+    0,
+    0
+   ],
+   "rotation": [
+    0,
+    0.0,
+    0,
+    1.0
+   ],
+   "scale": [
+    1,
+    1,
+    1
+   ],
+   "fields": {
+    "gameProps": false,
+    "hud": false,
+    "fogDensity": 0.0011,
+    "fogHeightFalloff": 0.03,
+    "fogBaseHeight": 8.0,
+    "sunShafts": 1.2,
+    "haze": 1.0,
+    "bloom": 0.06,
+    "grading": true,
+    "tonemapper": 8,
+    "exposureEV": -0.3,
+    "contrast": 1.0,
+    "saturation": 1.05,
+    "vibrance": 0.0,
+    "temperature": 0.0,
+    "clouds": true,
+    "cloudScale": 5200.0,
+    "cloudDetail": 0.62,
+    "depthOfField": false,
+    "aperture": 1.2,
+    "giIntensity": 2.0,
+    "viewLut": "",
+    "sunTint": [
+     1.0,
+     1.0,
+     0.8
+    ],
+    "multipleScattering": 0.0,
+    "ambient": 0.75,
+    "groundBounce": 1.7,
+    "groundAlbedo": [
+     0.18,
+     0.09,
+     0.045
+    ],
+    "sunDiskSize": 3.0,
+    "sunDiskBrightness": 1.0
+   }
+  },
+  {
+   "id": "715e4f1500000003",
+   "type": "Foliage",
+   "name": "Foliage",
+   "active": true,
+   "position": [
+    0,
+    0,
+    0
+   ],
+   "rotation": [
+    0,
+    0.0,
+    0,
+    1.0
+   ],
+   "scale": [
+    1,
+    1,
+    1
+   ],
+   "fields": {
+    "edgeMargin": 4,
+    "preload": true
+   },
+   "children": [
+    {
+     "id": "715e4f1500000004",
+     "type": "GameObject",
+     "name": "Pebbles",
+     "active": true,
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0.0,
+      0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "components": [
+      {
+       "type": "FoliageType",
+       "enabled": true,
+       "fields": {
+        "mesh": "models/showcase/namaqualand_stones_01_a.gltf | models/showcase/namaqualand_stones_01_b.gltf | models/showcase/namaqualand_stones_01_c.gltf | models/showcase/namaqualand_stones_01_d.gltf | models/showcase/namaqualand_stones_01_e.gltf",
+        "spacing": 1.1,
+        "probability": 0.55,
+        "minScale": 0.6,
+        "maxScale": 1.7,
+        "jitter": 1.0,
+        "tint": 0.06,
+        "sink": 0.02,
+        "alignToNormal": 0.8,
+        "seed": 11,
+        "biomes": "Stones:1.4, Plain:-3",
+        "maxSlope": 0.6,
+        "viewDistance": 60,
+        "shadowDistance": 25,
+        "maxInstances": 3000,
+        "colliderDistance": 0
+       }
+      }
+     ]
+    },
+    {
+     "id": "715e4f1500000005",
+     "type": "GameObject",
+     "name": "Rocks",
+     "active": true,
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0.0,
+      0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "components": [
+      {
+       "type": "FoliageType",
+       "enabled": true,
+       "fields": {
+        "mesh": "models/showcase/namaqualand_rocks_01_a.gltf | models/showcase/namaqualand_rocks_01_b.gltf | models/showcase/namaqualand_rocks_01_c.gltf | models/showcase/namaqualand_rocks_01_d.gltf",
+        "spacing": 3.4,
+        "probability": 0.5,
+        "minScale": 0.5,
+        "maxScale": 1.2,
+        "jitter": 1.0,
+        "tint": 0.06,
+        "sink": 0.06,
+        "alignToNormal": 0.8,
+        "seed": 12,
+        "biomes": "Stones:1.3, Plain:-0.8",
+        "maxSlope": 0.6,
+        "viewDistance": 60,
+        "shadowDistance": 25,
+        "maxInstances": 3000,
+        "colliderDistance": 0
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "715e4f1500000002",
+   "type": "River",
+   "name": "River",
+   "active": true,
+   "position": [
+    0,
+    0,
+    0
+   ],
+   "rotation": [
+    0,
+    0.0,
+    0,
+    1.0
+   ],
+   "scale": [
+    1,
+    1,
+    1
+   ],
+   "fields": {
+    "width": 9.0,
+    "depth": 1.7,
+    "bankFalloff": 5.0,
+    "edgeNoise": 0.8,
+    "edgeNoiseScale": 7.0,
+    "smoothing": 60.0,
+    "biome": "Stones",
+    "biomeStrength": 1.0,
+    "biomeFalloff": 1.5,
+    "shoreMargin": 0.6,
+    "deepColor": [
+     0.035,
+     0.075,
+     0.055,
+     1.0
+    ],
+    "shallowColor": [
+     0.16,
+     0.19,
+     0.12,
+     1.0
+    ],
+    "absorption": 0.3,
+    "shoreFoam": 0.0,
+    "rippleStrength": 0.1,
+    "caustics": 0.6,
+    "causticScale": 0.45,
+    "underwaterFog": 0.4,
+    "clearFoliage": false
+   },
+   "components": [
+    {
+     "type": "Spline",
+     "enabled": true,
+     "fields": {
+      "closed": false,
+      "points": {
+       "channels": [
+        "depth",
+        "bank",
+        "noise",
+        "speed",
+        "lock"
+       ],
+       "points": [
+        [
+         -14,
+         0,
+         -84,
+         1.0,
+         1.0,
+         1.0,
+         1.0,
+         1.0,
+         0.0
+        ],
+        [
+         -6,
+         0,
+         -56,
+         1.0,
+         0.9,
+         1.0,
+         1.0,
+         1.0,
+         0.0
+        ],
+        [
+         6,
+         0,
+         -32,
+         1.0,
+         1.0,
+         1.0,
+         1.0,
+         1.0,
+         0.0
+        ],
+        [
+         4,
+         0,
+         -12,
+         1.25,
+         1.15,
+         1.0,
+         1.0,
+         1.0,
+         0.0
+        ],
+        [
+         -5,
+         0,
+         8,
+         1.2,
+         1.2,
+         1.0,
+         1.0,
+         1.0,
+         0.0
+        ],
+        [
+         -6,
+         0,
+         30,
+         1.0,
+         1.0,
+         1.0,
+         1.0,
+         1.0,
+         0.0
+        ],
+        [
+         6,
+         0,
+         56,
+         1.0,
+         0.9,
+         1.0,
+         1.0,
+         1.0,
+         0.0
+        ],
+        [
+         10,
+         0,
+         84,
+         1.0,
+         1.0,
+         1.0,
+         1.0,
+         1.0,
+         0.0
+        ]
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "715e4f1500000008",
+   "type": "Flock",
+   "name": "Tigerfish",
+   "active": true,
+   "position": [
+    0,
+    8.0,
+    0
+   ],
+   "rotation": [
+    0,
+    0.0,
+    0,
+    1.0
+   ],
+   "scale": [
+    1,
+    1,
+    1
+   ],
+   "fields": {
+    "model": "models/wildlife/tigerfish.gltf",
+    "habitat": 0,
+    "count": 46,
+    "scaleRange": [
+     0.75,
+     1.2
+    ],
+    "seed": 5,
+    "route": "River",
+    "routeFrom": 75.0,
+    "routeTo": 108.0,
+    "routeSpeed": 0.22,
+    "spread": 1.7,
+    "height": [
+     0.22,
+     0.28
+    ],
+    "spacing": 0.42,
+    "sight": 1.7,
+    "cruiseSpeed": 0.55,
+    "burstSpeed": 3.2,
+    "viewDistance": 60.0,
+    "shadowDistance": 30.0
+   }
+  },
+  {
+   "id": "715e4f150000000c",
+   "type": "PlayerStart",
+   "name": "PlayerStart",
+   "active": true,
+   "position": [
+    13.0,
+    8.5,
+    6.0
+   ],
+   "rotation": [
+    0,
+    0.6427876096865393,
+    0,
+    0.766044443118978
+   ],
+   "scale": [
+    1,
+    1,
+    1
+   ]
+  }
+ ]
+}

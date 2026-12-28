@@ -10,5 +10,8 @@ Every change:
   terms, with units, ranges, special values and `@param` for any parameter
   whose name isn't self-explanatory. `python3 tools/check_docs.py --changed`
   must report 0 undocumented declarations.
-- Is exercised by the sandbox (ideally a `SAVANNA_AUTOTEST` check) and keeps
-  the docs (`docs/*.md`, `CHANGELOG.md`) current.
+- Passes `python3 tools/test.py` (the testbed tests and autotest suites the
+  change touches, in minutes; `--tier 2` runs everything before a merge).
+- Is exercised by a test: a testbed test for an engine feature, a check in the
+  matching `SAVANNA_AUTOTEST=<suite>` for game code (docs/04-agent-handoff.md,
+  "Testing"), and keeps the docs (`docs/*.md`, `CHANGELOG.md`) current.

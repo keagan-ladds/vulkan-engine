@@ -54,19 +54,43 @@ Export glTF (`.glb` / `.gltf`, +Y up) with one object per level:
 | `Tree_COL` / `COL` / `UCX_Tree` | collision (its convex hull) for that variant / all variants; not drawn |
 | `Rock_A`, `Rock_B` (no LOD names) | one variant each, a single level |
 
+- These are the rules for scattered meshes (grass, foliage, spline
+  instancers). A model placed as an object reads the same names, but draws
+  its coarser levels where `_LOD0` is: docs/03-conventions.md, "Levels of
+  detail and collision meshes of placed models".
 - A level's position is ignored (its rotation and scale are kept), so you can
   lay the levels out side by side in Blender. Blender's `.001` suffixes are
   ignored.
-- Separate files work too: `mesh = "grass_lod0.glb; grass_lod1.glb"`.
+- Separate files work too: `mesh = "grass_lod0.glb; grass_lod1.glb"` is one
+  file per level, and `mesh = "rock_a.gltf | rock_b.gltf"` lists models whose
+  variants all belong to the layer (each part is read like a path of its own).
+  Mind the difference: with `;` the second file is the first one's next level,
+  not another variant.
 - **Grass** (`GrassLayer::mesh`): the root at the origin. Each level is scaled
   so LOD0 is 1 unit tall, then the layer's `minHeight..maxHeight` sets the real
   height. The base colour texture's alpha is cut out at `alphaCutoff`, so a card
   level just works. Base colour factors and vertex colours tint the mesh, and
   the vertex height (0..1) is the wind sway weight. Switch distances are
   `lodDistances` (m), dithered over `lodBlend`.
+  With no `mesh` the layer generates blades: clumps of `bladesPerClump`
+  strips, each `bladeSegments` pieces long (3 by default), tapering to the tip
+  and arcing over by `bladeCurve` (0 = straight). `2 * bladeSegments - 1`
+  triangles a blade: give short undergrowth 1 or 2 segments.
+  **Colour**: `colorA` and `colorB` multiply the texture, mixed by a noise
+  (`colorFrequency`). `tintBiomes` adds a tint that follows the terrain: biome
+  rules like `biomes` (`"Floodplain:1, Riverbank:0.5"`), whose summed weight
+  (0..1) is how far the grass there goes towards `tintColor`. Paint a biome
+  along a river with a wide falloff and the grass turns green towards the
+  water gradually. A clump's colour runs from its own A / B mix through
+  `colorB` to `tintColor` as the weight grows (one mask channel carries both
+  mixes). The tint does not change where grass grows.
 - **Foliage** (`FoliageType::mesh`): real size. `lodMode` is screen size or
   distance, with `lodThresholds`. `impostor` adds a baked octahedral impostor as
-  the last level, and `autoLods` simplifies one-level meshes. Both are better
+  the last level (`meshLevels` mesh levels before it: 1 = LOD0, then the
+  impostor from `lodThresholds.x`, worth it for heavy trees such as the
+  savanna's 12k-triangle acacias), and `autoLods` simplifies one-level
+  meshes. Without a cooked impostor, the bake is kept in the impostor cache
+  (`cooked/generated/impostors/`). Both are better
   cooked: put `{"autoLods": 2, "impostor": true}` in `<mesh>.model` and the
   levels and impostor are made by `vecook` (or the first run) and read from
   the cooked model, with no impostor baking at load (docs/03-conventions.md,
@@ -266,6 +290,13 @@ drift down the river (`DriftingBarrels`, `sandbox/src/RiverLife.cpp`:
 `Buoyancy` and a `WaterDisturber` each, put back at the top when they reach
 the swamp). The autotest's `water:` lines check them.
 
+### Shoals and flocks
+
+`Flock` (world/Flock.hpp) is a shoal of fish in a river or a flock of birds:
+animals that follow a spline together, keep clear of the bed, the banks and
+the hills, and flee from `FlockThreat`s and shots. See
+[26-wildlife.md](26-wildlife.md).
+
 ### Sub-biomes: variations inside a biome
 
 A biome decides the ground and what grows there. A **sub-biome**
@@ -312,6 +343,49 @@ rails and cables, that the corridor holds no trees (while the land beside it
 does), keeps its rocks and halves the grass, that the road is flat across
 and painted with no trees, and that moving a footpath point re-shapes only
 the land around it.
+
+## Realistic foliage models (F8)
+
+`tools/foliage/` generates the trees and plants the Savanna scene uses as
+glTF files (`models/foliage/*.gltf`, textures in `textures/foliage/`): LOD0-2
+nodes per variant, `_COL` trunk hulls, stumps for the `Stump` state; the
+engine adds an impostor (`impostor: true` on the FoliageType). Leaves carry
+`KHR_materials_diffuse_transmission`, which the model loader turns into
+`StandardMaterial::setTranslucency` (backlit leaves; `RendererSettings::translucency`
+switches it off globally). See `tools/foliage/README.md` for the generator,
+the Blender add-on and how to tune or add a species. Instance groups grow
+with variants x levels x materials: Savanna raises
+`RendererSettings::maxVisibleInstancesPerView` to 4M.
+
+Trees sway in the wind: `FoliageType::windSway` (metres of top bend per
+m/s of wind) and `windFlutter` (leaf jitter, metres per m/s) are applied to
+every LOD's `StandardMaterial`s with `setWind`, using the LOD0 mesh height as
+the reference height. The bend grows with (height / reference)², so trunks
+stay planted; each instance gets its own phase, and gusts follow the wind
+slot's gustiness (`frame.globalParams[0]`). Shadows bend the same way, and
+the sway is in the motion vectors, so TAA and DLSS keep swaying leaves sharp.
+
+That bend moves a plant as one piece. A model says which of its parts move
+on their own with **painted wind weights**, four values a vertex
+(`Vertex::wind`, bytes for 0..1; in a glTF the `_WIND` attribute, a VEC3 or
+VEC4 of normalized bytes or floats):
+
+| Value | Meaning |
+|---|---|
+| branch | 0 at the trunk, 1 at the tip of a branch, frond or leaf: how far the vertex rides its branch's own slower sway. `FoliageType::windBranch` (`StandardMaterial::setWindBranch`) is the metres a weight of 1 moves per m/s of wind. |
+| flutter | 0 on wood and where a leaf joins its stalk, 1 at leaf tips and edges: how much of `windFlutter` the vertex gets. |
+| phase | One value for everything that must move together (a branch with its leaves, a stalk with its blade), different from its neighbours'. 0..1 is a full turn, so a phase that runs round a crown may wrap. |
+| authored | 1 when the weights are painted (a VEC3 `_WIND` counts as painted). 0, the default of every mesh without them, keeps the unpainted behaviour: no branch sway, and a flutter that grows with height. |
+
+Whatever shares a phase must also meet with the same branch weight, or a
+leaf parts from its twig. A plant made by a script can write the weights as
+it builds (the jungle plants do: `tools/blender/jungle/plants.py`); a
+hand-made one can be painted in Blender: a colour attribute named `_WIND`
+on the vertices (red = branch, green = flutter, blue = phase, alpha 1) is
+exported as that glTF attribute when "Attributes" is ticked in the exporter's
+mesh options (checked with Blender 5.3; whether painted values pass through a
+colour-space conversion on the way has not been checked). Impostors and
+ray-traced shadows use the still mesh.
 
 ## Design notes
 
@@ -527,15 +601,30 @@ the land around it.
                "normal": "textures/ground/sand_normal.png",
                "roughness": "textures/ground/sand_roughness.png",
                "ao": "textures/ground/sand_ao.png",
-               "size": 4.0, "tint": [1, 1, 1], "normalStrength": 1.0, "roughnessValue": 0.9}
+               "height": "textures/ground/sand_height.png", "heightScale": 0.05,
+               "size": 4.0, "tint": [1, 1, 1], "normalStrength": 1.0, "roughnessValue": 0.9,
+               "microShadow": 0.6}
   ```
 
   `size` is metres per repeat. Normal maps use the OpenGL convention (green =
   up). Without an albedo the layer keeps the biome colour but still adds the
-  normal / roughness / AO detail. The albedo's alpha, if present, is a height:
-  where layers meet, the higher texels win (stones poke through sand) instead
-  of a soft cross-fade. Normal, roughness and AO are packed into one texture
-  on load, so a layer costs two texture fetches.
+  normal / roughness / AO detail. A height (the `height` map, white = high,
+  or else the albedo's alpha, if present) does two things: where layers meet,
+  the higher texels win (stones poke through sand) instead of a soft
+  cross-fade; and with `heightScale` (metres from the map's black to its
+  white; 0.03-0.08 for stony ground, 0 = off) the ground has real relief
+  within 18 m of the camera (parallax occlusion; further through a long lens).
+  `microShadow` (0..1, 0 = off) lets the AO map shadow the sun as well: under
+  a low sun the pits between stones go dark, which is what gives gravel and
+  broken earth their grain; at noon nothing changes. Use it with an AO map
+  that shows the texture's own pits (bright on open ground, dark only in the
+  gaps): a map with a grey base level darkens the whole layer. Normal,
+  roughness and AO are
+  packed into one texture on load and the height into the albedo's alpha, so a
+  layer costs two texture fetches (plus the parallax steps near the camera).
+  Far away each layer is drawn 5x, 25x... larger (the scale ladder in
+  [01-architecture.md](01-architecture.md)), so nothing needs setting up for
+  distant ground to keep its texture.
 - `biomeColor` (0..1) recolours a layer with the biome's own colour (with its
   noise and patches), keeping only the texture's light/dark detail: the
   palette stays art-directable, the texture adds pebbles, straw, cracks.

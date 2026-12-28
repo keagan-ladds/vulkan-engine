@@ -38,6 +38,12 @@ public:
     void buildCascades(FrameData& frame, float sceneTop, const glm::vec3& lightDir, uint32_t lightIndex,
                        uint32_t shadowSlot, GpuDirectionalLight& gpu) const;
 
+    /// The top-down view of the sky visibility map (RendererSettings::
+    /// skyVisibility), a square around the camera in the directional shadow
+    /// maps' last layer; fills frame.globals.skyVisibility (strength 0 when
+    /// off). `sceneTop` as buildCascades.
+    void buildSkyView(FrameData& frame, float sceneTop) const;
+
     /// The six cube-face views of point light `lightIndex` (position and range
     /// from gpu.positionRange) in cube map `cube`; sets gpu.shadow.
     void buildPointFaces(FrameData& frame, uint32_t lightIndex, uint32_t cube, GpuPointLight& gpu) const;

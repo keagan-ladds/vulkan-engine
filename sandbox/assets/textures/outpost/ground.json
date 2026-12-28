@@ -1,0 +1,11 @@
+{
+  "laterite_road": {
+    "source": "https://polyhaven.com/a/red_laterite_soil_stones",
+    "license": "CC0",
+    "metres": [
+      2.0,
+      2.0
+    ],
+    "note": "2k albedo, OpenGL normal and displacement cut to 1k; the testbed's render.road_decals shows it with 10 cm of parallax occlusion"
+  }
+}

@@ -35,13 +35,14 @@ public:
     std::string albedo; ///< asset paths; empty = keep whatever texture code set
     std::string normal;  ///< Normal-map asset path (empty = keep what code set).
     std::string mask;  ///< Mask asset path: G = roughness, B = metallic multipliers, A = opacity (empty = keep what code set).
+    std::string height; ///< Parallax height map asset path (R: 1 = the surface, 0 = parallaxDepth below; empty = keep what code set).
 
     void start() override { reload(); }
     /// Loads the textures named by the paths that changed since the last load.
     void reload();
 
 private:
-    std::string m_loaded[3]; ///< paths the current textures came from
+    std::string m_loaded[4]; ///< paths the current textures came from
 };
 
 } // namespace ve

@@ -83,6 +83,7 @@ void Animator::bind(std::vector<std::shared_ptr<const AnimationClip>> clips, con
                 m_animated.push_back(ch.node);
             }
     m_layers.assign(1, Layer{"Base"});
+    m_rootNodeName = "\x01"; // look rootMotionNode up again
 }
 
 void Animator::start()
@@ -250,9 +251,43 @@ bool Animator::animates(const GameObject& node) const
     return false;
 }
 
+void Animator::blendFromCurrentPose(float seconds)
+{
+    m_from.assign(m_nodes.size(), Rest{glm::vec3(0.0f), glm::quat(1, 0, 0, 0), glm::vec3(1.0f)});
+    Scene& scene = gameObject().scene();
+    for (int n : m_animated)
+        if (GameObject* o = m_nodes[size_t(n)].get(scene)) {
+            const Transform& t = o->transform();
+            m_from[size_t(n)] = Rest{t.localPosition(), t.localRotation(), t.localScale()};
+        }
+    m_fromTime = 0.0f;
+    m_fromDuration = std::max(seconds, 1e-4f);
+}
+
+float Animator::blendFromPoseProgress() const
+{
+    if (m_fromDuration <= 0.0f) return 1.0f;
+    return std::clamp(m_fromTime / m_fromDuration, 0.0f, 1.0f);
+}
+
 void Animator::update(float dt)
 {
+    if (blendingFromPose()) m_fromTime += dt * speed;
+    else if (m_fromDuration > 0.0f) {
+        m_fromDuration = 0.0f;
+        m_from.clear();
+    }
     std::vector<std::pair<std::string, std::string>> fired; // (event, clip): sent after the update
+    // Root motion: look the node up when the name changes.
+    if (rootMotionNode != m_rootNodeName) {
+        m_rootNodeName = rootMotionNode;
+        m_rootNode = -1;
+        for (size_t i = 0; i < m_nodeNames.size(); ++i)
+            if (!rootMotionNode.empty() && m_nodeNames[i] == rootMotionNode) m_rootNode = int(i);
+    }
+    // The base layer's clips' time spans this frame (before, after) and whether they wrapped.
+    std::vector<std::pair<float, float>> spans;
+    std::vector<char> wraps;
     for (Layer& layer : m_layers) {
         // Layer weight towards its target.
         if (layer.weight != layer.target) {
@@ -273,6 +308,10 @@ void Animator::update(float dt)
                     s.time = std::min(s.time, d);
                 }
             }
+            if (&layer == &m_layers[0] && m_rootNode >= 0) {
+                spans.emplace_back(before, s.time);
+                wraps.push_back(wrapped ? 1 : 0);
+            }
             s.weight = std::clamp(s.weight + s.fadeRate * dt, 0.0f, 1.0f);
             if (s.fadeRate > 0.0f && s.weight >= 1.0f) s.fadeRate = 0.0f;
             // Events of the current clip (not one fading out) that playback just passed.
@@ -284,6 +323,21 @@ void Animator::update(float dt)
                 if (passed) fired.emplace_back(e.name, e.clip);
             }
         }
+        // Root motion from the base layer, before faded-out clips go (spans match states).
+        if (&layer == &m_layers[0]) {
+            m_rootDelta = m_rootVelocity = glm::vec3(0.0f);
+            if (m_rootNode >= 0 && !spans.empty()) {
+                const glm::vec3 local = rootTravel(spans, wraps);
+                // Into world space through the root node's parent (rotation and scale).
+                GameObject* node = m_nodes[size_t(m_rootNode)].get(gameObject().scene());
+                const Transform* parent = node ? node->transform().parent() : nullptr;
+                glm::vec3 world = parent ? glm::vec3(parent->worldMatrix() * glm::vec4(local, 0.0f)) : local;
+                world.y = 0.0f;
+                m_rootDelta = world;
+                m_rootVelocity = dt > 0.0f ? world / dt : glm::vec3(0.0f);
+                if (applyRootMotion) transform().setPosition(transform().position() + world);
+            }
+        }
         // Faded-out clips are done.
         layer.states.erase(std::remove_if(layer.states.begin(), layer.states.end(),
                                           [](const State& s) { return s.fadeRate < 0.0f && s.weight <= 0.0f; }),
@@ -292,6 +346,28 @@ void Animator::update(float dt)
     apply();
     if (onEvent)
         for (const auto& [event, clipName] : fired) onEvent(event, clipName);
+}
+
+glm::vec3 Animator::rootTravel(const std::vector<std::pair<float, float>>& spans, const std::vector<char>& wrapped) const
+{
+    const std::vector<State>& states = m_layers[0].states;
+    float total = 0.0f;
+    for (const State& st : states) total += st.weight;
+    if (total <= 0.0f) return glm::vec3(0.0f);
+    glm::vec3 travel(0.0f);
+    for (size_t i = 0; i < states.size() && i < spans.size(); ++i) {
+        const State& st = states[i];
+        for (const AnimationChannel& ch : st.clip->channels) {
+            if (ch.node != m_rootNode || ch.path != AnimationChannel::Path::Translation || ch.times.empty()) continue;
+            const auto [t0, t1] = spans[i];
+            auto at = [&](float t) { return glm::vec3(ch.sample(t)); };
+            // A loop that wrapped: to the end, then from the start.
+            const glm::vec3 d = wrapped[i] ? (at(st.clip->duration) - at(t0)) + (at(t1) - at(0.0f)) : at(t1) - at(t0);
+            travel += d * (st.weight / total);
+        }
+    }
+    travel.y = 0.0f; // vertical motion stays in the pose
+    return travel;
 }
 
 float Animator::samplePose(const Layer& layer, std::vector<Pose>& poses) const
@@ -383,6 +459,10 @@ void Animator::apply()
     }
     if (!any) return;
     Scene& scene = gameObject().scene();
+    // blendFromCurrentPose: from the snapshot into the animation, eased (smoothstep).
+    const bool fromPose = m_fromDuration > 0.0f && m_from.size() == m_nodes.size();
+    const float progress = blendFromPoseProgress();
+    const float fw = progress * progress * (3.0f - 2.0f * progress);
     for (int n : m_animated) {
         const Pose& p = m_base[size_t(n)];
         GameObject* o = m_nodes[size_t(n)].get(scene);
@@ -390,6 +470,16 @@ void Animator::apply()
         glm::vec3 t, s;
         glm::quat r;
         unpack(p, t, r, s);
+        if (n == m_rootNode) { // root motion: horizontally in place
+            t.x = m_rest[size_t(n)].t.x;
+            t.z = m_rest[size_t(n)].t.z;
+        }
+        if (fromPose && fw < 1.0f) {
+            const Rest& f = m_from[size_t(n)];
+            t = glm::mix(f.t, t, fw);
+            r = glm::slerp(f.r, r, fw);
+            s = glm::mix(f.s, s, fw);
+        }
         o->transform().setLocalPosition(t);
         o->transform().setLocalRotation(r);
         o->transform().setLocalScale(s);

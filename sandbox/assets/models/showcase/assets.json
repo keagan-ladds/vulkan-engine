@@ -1,0 +1,1324 @@
+{
+  "namaqualand_boulder_02": {
+    "kind": "rock",
+    "triangles": [
+      23999,
+      7200,
+      1678
+    ],
+    "sourceTriangles": 97964,
+    "size": [
+      2.532,
+      1.234,
+      0.883
+    ],
+    "textureSize": 2048,
+    "textures": [
+      "namaqualand_boulder_02_albedo.jpg",
+      "namaqualand_boulder_02_normal.jpg",
+      "namaqualand_boulder_02_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/namaqualand_boulder_02",
+    "license": "CC0"
+  },
+  "namaqualand_boulder_03": {
+    "kind": "rock",
+    "triangles": [
+      23999,
+      7200,
+      1680
+    ],
+    "sourceTriangles": 64826,
+    "size": [
+      2.407,
+      3.065,
+      1.473
+    ],
+    "textureSize": 2048,
+    "textures": [
+      "namaqualand_boulder_03_albedo.jpg",
+      "namaqualand_boulder_03_normal.jpg",
+      "namaqualand_boulder_03_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/namaqualand_boulder_03",
+    "license": "CC0"
+  },
+  "namaqualand_boulder_04": {
+    "kind": "rock",
+    "triangles": [
+      24000,
+      7200,
+      1680
+    ],
+    "sourceTriangles": 59066,
+    "size": [
+      2.522,
+      2.496,
+      1.9
+    ],
+    "textureSize": 2048,
+    "textures": [
+      "namaqualand_boulder_04_albedo.jpg",
+      "namaqualand_boulder_04_normal.jpg",
+      "namaqualand_boulder_04_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/namaqualand_boulder_04",
+    "license": "CC0"
+  },
+  "namaqualand_boulder_05": {
+    "kind": "rock",
+    "triangles": [
+      11999,
+      3600,
+      840
+    ],
+    "sourceTriangles": 89618,
+    "size": [
+      1.364,
+      0.748,
+      0.538
+    ],
+    "textureSize": 1024,
+    "textures": [
+      "namaqualand_boulder_05_albedo.jpg",
+      "namaqualand_boulder_05_normal.jpg",
+      "namaqualand_boulder_05_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/namaqualand_boulder_05",
+    "license": "CC0"
+  },
+  "namaqualand_boulder_06": {
+    "kind": "rock",
+    "triangles": [
+      11999,
+      3598,
+      840
+    ],
+    "sourceTriangles": 109114,
+    "size": [
+      0.675,
+      1.212,
+      0.652
+    ],
+    "textureSize": 1024,
+    "textures": [
+      "namaqualand_boulder_06_albedo.jpg",
+      "namaqualand_boulder_06_normal.jpg",
+      "namaqualand_boulder_06_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/namaqualand_boulder_06",
+    "license": "CC0"
+  },
+  "namaqualand_boulders_01_a": {
+    "kind": "rock",
+    "triangles": [
+      4999,
+      1499,
+      350
+    ],
+    "sourceTriangles": 16058,
+    "size": [
+      0.363,
+      0.551,
+      0.252
+    ],
+    "textureSize": 1024,
+    "textures": [
+      "namaqualand_boulders_01_albedo.jpg",
+      "namaqualand_boulders_01_normal.jpg",
+      "namaqualand_boulders_01_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/namaqualand_boulders_01",
+    "license": "CC0"
+  },
+  "namaqualand_boulders_01_b": {
+    "kind": "rock",
+    "triangles": [
+      5000,
+      1499,
+      349
+    ],
+    "sourceTriangles": 24792,
+    "size": [
+      0.339,
+      0.587,
+      0.209
+    ],
+    "textureSize": 1024,
+    "textures": [
+      "namaqualand_boulders_01_albedo.jpg",
+      "namaqualand_boulders_01_normal.jpg",
+      "namaqualand_boulders_01_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/namaqualand_boulders_01",
+    "license": "CC0"
+  },
+  "namaqualand_cliff_01": {
+    "kind": "rock",
+    "triangles": [
+      44999,
+      13500,
+      3150
+    ],
+    "sourceTriangles": 94369,
+    "size": [
+      8.279,
+      4.39,
+      4.961
+    ],
+    "textureSize": 4096,
+    "textures": [
+      "namaqualand_cliff_01_albedo.jpg",
+      "namaqualand_cliff_01_normal.jpg",
+      "namaqualand_cliff_01_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/namaqualand_cliff_01",
+    "license": "CC0"
+  },
+  "namaqualand_cliff_02": {
+    "kind": "rock",
+    "triangles": [
+      69999,
+      21000,
+      4899
+    ],
+    "sourceTriangles": 194080,
+    "size": [
+      20.228,
+      6.593,
+      7.184
+    ],
+    "textureSize": 4096,
+    "textures": [
+      "namaqualand_cliff_02_albedo.jpg",
+      "namaqualand_cliff_02_normal.jpg",
+      "namaqualand_cliff_02_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/namaqualand_cliff_02",
+    "license": "CC0"
+  },
+  "namaqualand_rocks_01_a": {
+    "kind": "rock",
+    "triangles": [
+      2500,
+      750,
+      175
+    ],
+    "sourceTriangles": 13582,
+    "size": [
+      0.227,
+      0.217,
+      0.152
+    ],
+    "textureSize": 1024,
+    "textures": [
+      "namaqualand_rocks_01_albedo.jpg",
+      "namaqualand_rocks_01_normal.jpg",
+      "namaqualand_rocks_01_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/namaqualand_rocks_01",
+    "license": "CC0"
+  },
+  "namaqualand_rocks_01_b": {
+    "kind": "rock",
+    "triangles": [
+      2500,
+      750,
+      175
+    ],
+    "sourceTriangles": 24792,
+    "size": [
+      0.22,
+      0.163,
+      0.083
+    ],
+    "textureSize": 1024,
+    "textures": [
+      "namaqualand_rocks_01_albedo.jpg",
+      "namaqualand_rocks_01_normal.jpg",
+      "namaqualand_rocks_01_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/namaqualand_rocks_01",
+    "license": "CC0"
+  },
+  "namaqualand_rocks_01_c": {
+    "kind": "rock",
+    "triangles": [
+      2500,
+      750,
+      174
+    ],
+    "sourceTriangles": 22432,
+    "size": [
+      0.215,
+      0.168,
+      0.085
+    ],
+    "textureSize": 1024,
+    "textures": [
+      "namaqualand_rocks_01_albedo.jpg",
+      "namaqualand_rocks_01_normal.jpg",
+      "namaqualand_rocks_01_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/namaqualand_rocks_01",
+    "license": "CC0"
+  },
+  "namaqualand_rocks_01_d": {
+    "kind": "rock",
+    "triangles": [
+      2500,
+      750,
+      175
+    ],
+    "sourceTriangles": 24910,
+    "size": [
+      0.2,
+      0.157,
+      0.124
+    ],
+    "textureSize": 1024,
+    "textures": [
+      "namaqualand_rocks_01_albedo.jpg",
+      "namaqualand_rocks_01_normal.jpg",
+      "namaqualand_rocks_01_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/namaqualand_rocks_01",
+    "license": "CC0"
+  },
+  "namaqualand_stones_01_a": {
+    "kind": "rock",
+    "triangles": [
+      1499,
+      449,
+      105
+    ],
+    "sourceTriangles": 24220,
+    "size": [
+      0.076,
+      0.063,
+      0.038
+    ],
+    "textureSize": 1024,
+    "textures": [
+      "namaqualand_stones_01_albedo.jpg",
+      "namaqualand_stones_01_normal.jpg",
+      "namaqualand_stones_01_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/namaqualand_stones_01",
+    "license": "CC0"
+  },
+  "namaqualand_stones_01_b": {
+    "kind": "rock",
+    "triangles": [
+      1499,
+      450,
+      105
+    ],
+    "sourceTriangles": 9086,
+    "size": [
+      0.151,
+      0.081,
+      0.084
+    ],
+    "textureSize": 1024,
+    "textures": [
+      "namaqualand_stones_01_albedo.jpg",
+      "namaqualand_stones_01_normal.jpg",
+      "namaqualand_stones_01_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/namaqualand_stones_01",
+    "license": "CC0"
+  },
+  "namaqualand_stones_01_c": {
+    "kind": "rock",
+    "triangles": [
+      1499,
+      449,
+      104
+    ],
+    "sourceTriangles": 19794,
+    "size": [
+      0.104,
+      0.098,
+      0.057
+    ],
+    "textureSize": 1024,
+    "textures": [
+      "namaqualand_stones_01_albedo.jpg",
+      "namaqualand_stones_01_normal.jpg",
+      "namaqualand_stones_01_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/namaqualand_stones_01",
+    "license": "CC0"
+  },
+  "namaqualand_stones_01_d": {
+    "kind": "rock",
+    "triangles": [
+      1499,
+      450,
+      104
+    ],
+    "sourceTriangles": 5864,
+    "size": [
+      0.115,
+      0.082,
+      0.037
+    ],
+    "textureSize": 1024,
+    "textures": [
+      "namaqualand_stones_01_albedo.jpg",
+      "namaqualand_stones_01_normal.jpg",
+      "namaqualand_stones_01_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/namaqualand_stones_01",
+    "license": "CC0"
+  },
+  "namaqualand_stones_01_e": {
+    "kind": "rock",
+    "triangles": [
+      1500,
+      450,
+      104
+    ],
+    "sourceTriangles": 11160,
+    "size": [
+      0.111,
+      0.112,
+      0.077
+    ],
+    "textureSize": 1024,
+    "textures": [
+      "namaqualand_stones_01_albedo.jpg",
+      "namaqualand_stones_01_normal.jpg",
+      "namaqualand_stones_01_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/namaqualand_stones_01",
+    "license": "CC0"
+  },
+  "searsia_lucida_a": {
+    "kind": "plant",
+    "triangles": [
+      32000,
+      16000,
+      6399
+    ],
+    "sourceTriangles": 113405,
+    "size": [
+      1.806,
+      1.966,
+      2.339
+    ],
+    "textureSize": 2048,
+    "textures": [
+      "searsia_lucida_albedo.jpg",
+      "searsia_lucida_normal.jpg",
+      "searsia_lucida_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/searsia_lucida",
+    "license": "CC0"
+  },
+  "searsia_lucida_d": {
+    "kind": "plant",
+    "triangles": [
+      32000,
+      16000,
+      6400
+    ],
+    "sourceTriangles": 56320,
+    "size": [
+      1.095,
+      0.954,
+      1.424
+    ],
+    "textureSize": 2048,
+    "textures": [
+      "searsia_lucida_albedo.jpg",
+      "searsia_lucida_normal.jpg",
+      "searsia_lucida_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/searsia_lucida",
+    "license": "CC0"
+  },
+  "searsia_lucida_f": {
+    "kind": "plant",
+    "triangles": [
+      7232,
+      3616,
+      1446
+    ],
+    "sourceTriangles": 7232,
+    "size": [
+      0.658,
+      0.483,
+      0.739
+    ],
+    "textureSize": 2048,
+    "textures": [
+      "searsia_lucida_albedo.jpg",
+      "searsia_lucida_normal.jpg",
+      "searsia_lucida_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/searsia_lucida",
+    "license": "CC0"
+  },
+  "didelta_spinosa_large": {
+    "kind": "plant",
+    "triangles": [
+      20000,
+      10668,
+      4000
+    ],
+    "sourceTriangles": 233988,
+    "size": [
+      2.123,
+      1.86,
+      2.072
+    ],
+    "textureSize": 2048,
+    "textures": [
+      "didelta_spinosa_albedo.jpg",
+      "didelta_spinosa_normal.jpg",
+      "didelta_spinosa_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/didelta_spinosa",
+    "license": "CC0"
+  },
+  "didelta_spinosa_medium": {
+    "kind": "plant",
+    "triangles": [
+      19999,
+      10000,
+      4000
+    ],
+    "sourceTriangles": 143401,
+    "size": [
+      1.274,
+      1.572,
+      1.301
+    ],
+    "textureSize": 2048,
+    "textures": [
+      "didelta_spinosa_albedo.jpg",
+      "didelta_spinosa_normal.jpg",
+      "didelta_spinosa_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/didelta_spinosa",
+    "license": "CC0"
+  },
+  "didelta_spinosa_small": {
+    "kind": "plant",
+    "triangles": [
+      19999,
+      10000,
+      4709
+    ],
+    "sourceTriangles": 38795,
+    "size": [
+      0.819,
+      1.057,
+      0.935
+    ],
+    "textureSize": 2048,
+    "textures": [
+      "didelta_spinosa_albedo.jpg",
+      "didelta_spinosa_normal.jpg",
+      "didelta_spinosa_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/didelta_spinosa",
+    "license": "CC0"
+  },
+  "Barrel_01": {
+    "kind": "prop",
+    "triangles": [
+      2682,
+      803,
+      187
+    ],
+    "sourceTriangles": 2682,
+    "size": [
+      0.563,
+      0.563,
+      0.88
+    ],
+    "textureSize": 2048,
+    "textures": [
+      "Barrel_01_explosive_albedo.jpg",
+      "Barrel_01_explosive_normal.jpg",
+      "Barrel_01_explosive_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/Barrel_01",
+    "license": "CC0"
+  },
+  "Barrel_02": {
+    "kind": "prop",
+    "triangles": [
+      2688,
+      806,
+      188
+    ],
+    "sourceTriangles": 2688,
+    "size": [
+      0.488,
+      0.485,
+      0.88
+    ],
+    "textureSize": 2048,
+    "textures": [
+      "Barrel_02_albedo.jpg",
+      "Barrel_02_normal.jpg",
+      "Barrel_02_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/Barrel_02",
+    "license": "CC0"
+  },
+  "barrel_03": {
+    "kind": "prop",
+    "triangles": [
+      1473,
+      440,
+      102
+    ],
+    "sourceTriangles": 1473,
+    "size": [
+      0.634,
+      0.639,
+      0.93
+    ],
+    "textureSize": 2048,
+    "textures": [
+      "barrel_03_albedo.jpg",
+      "barrel_03_normal.jpg",
+      "barrel_03_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/barrel_03",
+    "license": "CC0"
+  },
+  "old_tyre": {
+    "kind": "prop",
+    "triangles": [
+      2880,
+      864,
+      201
+    ],
+    "sourceTriangles": 2880,
+    "size": [
+      0.6,
+      0.165,
+      0.6
+    ],
+    "textureSize": 1024,
+    "textures": [
+      "old_tyre_albedo.jpg",
+      "old_tyre_normal.jpg",
+      "old_tyre_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/old_tyre",
+    "license": "CC0"
+  },
+  "rusted_wheel_rim_01": {
+    "kind": "prop",
+    "triangles": [
+      5999,
+      1800,
+      420
+    ],
+    "sourceTriangles": 16440,
+    "size": [
+      0.405,
+      0.15,
+      0.405
+    ],
+    "textureSize": 1024,
+    "textures": [
+      "rusted_wheel_rim_01_albedo.jpg",
+      "rusted_wheel_rim_01_normal.jpg",
+      "rusted_wheel_rim_01_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/rusted_wheel_rim_01",
+    "license": "CC0"
+  },
+  "metal_jerrycan": {
+    "kind": "prop",
+    "triangles": [
+      6000,
+      1800,
+      420
+    ],
+    "sourceTriangles": 20022,
+    "size": [
+      0.35,
+      0.172,
+      0.455
+    ],
+    "textureSize": 1024,
+    "textures": [
+      "metal_jerrycan_albedo.jpg",
+      "metal_jerrycan_normal.jpg",
+      "metal_jerrycan_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/metal_jerrycan",
+    "license": "CC0"
+  },
+  "plastic_jerrycan": {
+    "kind": "prop",
+    "triangles": [
+      4999,
+      1500,
+      350
+    ],
+    "sourceTriangles": 7348,
+    "size": [
+      0.268,
+      0.341,
+      0.318
+    ],
+    "textureSize": 1024,
+    "textures": [
+      "plastic_jerrycan_albedo.jpg",
+      "plastic_jerrycan_normal.jpg",
+      "plastic_jerrycan_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/plastic_jerrycan",
+    "license": "CC0"
+  },
+  "wooden_crate_01": {
+    "kind": "prop",
+    "triangles": [
+      6576,
+      1972,
+      460
+    ],
+    "sourceTriangles": 6576,
+    "size": [
+      0.825,
+      0.409,
+      0.35
+    ],
+    "textureSize": 2048,
+    "textures": [
+      "wooden_crate_01_albedo.jpg",
+      "wooden_crate_01_normal.jpg",
+      "wooden_crate_01_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/wooden_crate_01",
+    "license": "CC0"
+  },
+  "wooden_crate_02": {
+    "kind": "prop",
+    "triangles": [
+      5176,
+      1552,
+      362
+    ],
+    "sourceTriangles": 5176,
+    "size": [
+      0.529,
+      1.166,
+      0.464
+    ],
+    "textureSize": 2048,
+    "textures": [
+      "wooden_crate_02_albedo.jpg",
+      "wooden_crate_02_normal.jpg",
+      "wooden_crate_02_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/wooden_crate_02",
+    "license": "CC0"
+  },
+  "old_military_crate_a": {
+    "kind": "prop",
+    "triangles": [
+      6000,
+      1800,
+      420
+    ],
+    "sourceTriangles": 10476,
+    "size": [
+      0.815,
+      0.538,
+      0.301
+    ],
+    "textureSize": 2048,
+    "textures": [
+      "old_military_crate_albedo.jpg",
+      "old_military_crate_normal.jpg",
+      "old_military_crate_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/old_military_crate",
+    "license": "CC0"
+  },
+  "old_military_crate_b": {
+    "kind": "prop",
+    "triangles": [
+      6000,
+      1800,
+      420
+    ],
+    "sourceTriangles": 10476,
+    "size": [
+      0.815,
+      0.976,
+      0.258
+    ],
+    "textureSize": 2048,
+    "textures": [
+      "old_military_crate_albedo.jpg",
+      "old_military_crate_normal.jpg",
+      "old_military_crate_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/old_military_crate",
+    "license": "CC0"
+  },
+  "wooden_military_crate": {
+    "kind": "prop",
+    "triangles": [
+      8000,
+      2400,
+      560
+    ],
+    "sourceTriangles": 22986,
+    "size": [
+      1.242,
+      0.52,
+      0.465
+    ],
+    "textureSize": 1024,
+    "textures": [
+      "wooden_military_crate_albedo.jpg",
+      "wooden_military_crate_normal.jpg",
+      "wooden_military_crate_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/wooden_military_crate",
+    "license": "CC0"
+  },
+  "ammo_box": {
+    "kind": "prop",
+    "triangles": [
+      3000,
+      900,
+      209
+    ],
+    "sourceTriangles": 4382,
+    "size": [
+      0.087,
+      0.258,
+      0.177
+    ],
+    "textureSize": 1024,
+    "textures": [
+      "ammo_box_albedo.jpg",
+      "ammo_box_normal.jpg",
+      "ammo_box_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/ammo_box",
+    "license": "CC0"
+  },
+  "portable_generator": {
+    "kind": "prop",
+    "triangles": [
+      20000,
+      6000,
+      1400
+    ],
+    "sourceTriangles": 26419,
+    "size": [
+      0.818,
+      0.564,
+      0.577
+    ],
+    "textureSize": 2048,
+    "textures": [
+      "portable_generator_albedo.jpg",
+      "portable_generator_normal.jpg",
+      "portable_generator_orm.jpg",
+      "portable_generator_spec_2k.jpg_albedo.jpg"
+    ],
+    "source": "https://polyhaven.com/a/portable_generator",
+    "license": "CC0"
+  },
+  "old_military_compressor": {
+    "kind": "prop",
+    "triangles": [
+      30000,
+      9000,
+      2100
+    ],
+    "sourceTriangles": 79042,
+    "size": [
+      0.598,
+      1.676,
+      1.179
+    ],
+    "textureSize": 2048,
+    "textures": [
+      "old_military_compressor_albedo.jpg",
+      "old_military_compressor_normal.jpg",
+      "old_military_compressor_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/old_military_compressor",
+    "license": "CC0"
+  },
+  "propane_tank": {
+    "kind": "prop",
+    "triangles": [
+      5238,
+      1571,
+      366
+    ],
+    "sourceTriangles": 5238,
+    "size": [
+      0.337,
+      0.337,
+      0.554
+    ],
+    "textureSize": 1024,
+    "textures": [
+      "propane_tank_albedo.jpg",
+      "propane_tank_normal.jpg",
+      "propane_tank_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/propane_tank",
+    "license": "CC0"
+  },
+  "small_lpg_tank": {
+    "kind": "prop",
+    "triangles": [
+      6000,
+      1799,
+      420
+    ],
+    "sourceTriangles": 15042,
+    "size": [
+      0.41,
+      0.409,
+      0.642
+    ],
+    "textureSize": 1024,
+    "textures": [
+      "small_lpg_tank_albedo.jpg",
+      "small_lpg_tank_normal.jpg",
+      "small_lpg_tank_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/small_lpg_tank",
+    "license": "CC0"
+  },
+  "covered_car": {
+    "kind": "prop",
+    "triangles": [
+      12592,
+      3776,
+      881
+    ],
+    "sourceTriangles": 12592,
+    "size": [
+      1.789,
+      4.38,
+      1.411
+    ],
+    "textureSize": 2048,
+    "textures": [
+      "covered_car_albedo.jpg",
+      "covered_car_normal.jpg",
+      "covered_car_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/covered_car",
+    "license": "CC0"
+  },
+  "concrete_road_barrier": {
+    "kind": "prop",
+    "triangles": [
+      7999,
+      2400,
+      560
+    ],
+    "sourceTriangles": 60928,
+    "size": [
+      1.545,
+      0.639,
+      0.831
+    ],
+    "textureSize": 2048,
+    "textures": [
+      "concrete_road_barrier_albedo.jpg",
+      "concrete_road_barrier_normal.jpg",
+      "concrete_road_barrier_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/concrete_road_barrier",
+    "license": "CC0"
+  },
+  "barrel_stove": {
+    "kind": "prop",
+    "triangles": [
+      8000,
+      2400,
+      559
+    ],
+    "sourceTriangles": 9216,
+    "size": [
+      0.593,
+      0.593,
+      0.856
+    ],
+    "textureSize": 2048,
+    "textures": [
+      "barrel_stove_albedo.jpg",
+      "barrel_stove_normal.jpg",
+      "barrel_stove_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/barrel_stove",
+    "license": "CC0"
+  },
+  "plastic_monobloc_chair_01": {
+    "kind": "prop",
+    "triangles": [
+      3356,
+      1006,
+      234
+    ],
+    "sourceTriangles": 3356,
+    "size": [
+      0.642,
+      0.628,
+      0.88
+    ],
+    "textureSize": 1024,
+    "textures": [
+      "plastic_monobloc_chair_01_albedo.jpg",
+      "plastic_monobloc_chair_01_normal.jpg",
+      "plastic_monobloc_chair_01_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/plastic_monobloc_chair_01",
+    "license": "CC0"
+  },
+  "WoodenTable_03": {
+    "kind": "prop",
+    "triangles": [
+      2298,
+      689,
+      160
+    ],
+    "sourceTriangles": 2298,
+    "size": [
+      1.327,
+      0.575,
+      0.83
+    ],
+    "textureSize": 2048,
+    "textures": [
+      "WoodenTable_03_albedo.jpg",
+      "WoodenTable_03_normal.jpg",
+      "WoodenTable_03_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/WoodenTable_03",
+    "license": "CC0"
+  },
+  "wooden_stool_01": {
+    "kind": "prop",
+    "triangles": [
+      4999,
+      1499,
+      350
+    ],
+    "sourceTriangles": 10946,
+    "size": [
+      0.425,
+      0.442,
+      0.437
+    ],
+    "textureSize": 1024,
+    "textures": [
+      "wooden_stool_01_albedo.jpg",
+      "wooden_stool_01_normal.jpg",
+      "wooden_stool_01_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/wooden_stool_01",
+    "license": "CC0"
+  },
+  "steel_frame_shelves_01": {
+    "kind": "prop",
+    "triangles": [
+      4348,
+      1304,
+      304
+    ],
+    "sourceTriangles": 4348,
+    "size": [
+      1.097,
+      0.502,
+      2.141
+    ],
+    "textureSize": 2048,
+    "textures": [
+      "steel_frame_shelves_01_albedo.jpg",
+      "steel_frame_shelves_01_normal.jpg",
+      "steel_frame_shelves_01_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/steel_frame_shelves_01",
+    "license": "CC0"
+  },
+  "metal_tool_chest": {
+    "kind": "prop",
+    "triangles": [
+      8999,
+      2700,
+      630
+    ],
+    "sourceTriangles": 13360,
+    "size": [
+      0.685,
+      0.407,
+      0.652
+    ],
+    "textureSize": 1024,
+    "textures": [
+      "metal_tool_chest_albedo.jpg",
+      "metal_tool_chest_normal.jpg",
+      "metal_tool_chest_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/metal_tool_chest",
+    "license": "CC0"
+  },
+  "metal_toolbox": {
+    "kind": "prop",
+    "triangles": [
+      6999,
+      2100,
+      490
+    ],
+    "sourceTriangles": 14228,
+    "size": [
+      0.4,
+      0.271,
+      0.305
+    ],
+    "textureSize": 1024,
+    "textures": [
+      "metal_toolbox_albedo.jpg",
+      "metal_toolbox_normal.jpg",
+      "metal_toolbox_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/metal_toolbox",
+    "license": "CC0"
+  },
+  "wooden_ladder": {
+    "kind": "prop",
+    "triangles": [
+      6000,
+      1800,
+      420
+    ],
+    "sourceTriangles": 8492,
+    "size": [
+      0.959,
+      0.5,
+      1.335
+    ],
+    "textureSize": 1024,
+    "textures": [
+      "wooden_ladder_albedo.jpg",
+      "wooden_ladder_normal.jpg",
+      "wooden_ladder_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/wooden_ladder",
+    "license": "CC0"
+  },
+  "hand_truck": {
+    "kind": "prop",
+    "triangles": [
+      9000,
+      2699,
+      630
+    ],
+    "sourceTriangles": 13220,
+    "size": [
+      0.593,
+      0.693,
+      1.403
+    ],
+    "textureSize": 1024,
+    "textures": [
+      "hand_truck_albedo.jpg",
+      "hand_truck_normal.jpg",
+      "hand_truck_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/hand_truck",
+    "license": "CC0"
+  },
+  "plastic_crate_03": {
+    "kind": "prop",
+    "triangles": [
+      8000,
+      2400,
+      1672
+    ],
+    "sourceTriangles": 21740,
+    "size": [
+      0.481,
+      0.265,
+      0.266
+    ],
+    "textureSize": 1024,
+    "textures": [
+      "plastic_crate_03_albedo.jpg",
+      "plastic_crate_03_normal.jpg",
+      "plastic_crate_03_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/plastic_crate_03",
+    "license": "CC0"
+  },
+  "cardboard_box_01": {
+    "kind": "prop",
+    "triangles": [
+      4999,
+      1499,
+      349
+    ],
+    "sourceTriangles": 16952,
+    "size": [
+      0.387,
+      0.516,
+      0.342
+    ],
+    "textureSize": 1024,
+    "textures": [
+      "cardboard_box_01_albedo.jpg",
+      "cardboard_box_01_normal.jpg",
+      "cardboard_box_01_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/cardboard_box_01",
+    "license": "CC0"
+  },
+  "oil_tin": {
+    "kind": "prop",
+    "triangles": [
+      2834,
+      849,
+      198
+    ],
+    "sourceTriangles": 2834,
+    "size": [
+      0.115,
+      0.154,
+      0.205
+    ],
+    "textureSize": 1024,
+    "textures": [
+      "oil_tin_albedo.jpg",
+      "oil_tin_normal.jpg",
+      "oil_tin_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/oil_tin",
+    "license": "CC0"
+  },
+  "wooden_bucket_01": {
+    "kind": "prop",
+    "triangles": [
+      5116,
+      1534,
+      358
+    ],
+    "sourceTriangles": 5116,
+    "size": [
+      0.367,
+      0.342,
+      0.55
+    ],
+    "textureSize": 1024,
+    "textures": [
+      "wooden_bucket_01_albedo.jpg",
+      "wooden_bucket_01_normal.jpg",
+      "wooden_bucket_01_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/wooden_bucket_01",
+    "license": "CC0"
+  },
+  "industrial_pastic_container": {
+    "kind": "prop",
+    "triangles": [
+      7118,
+      2135,
+      498
+    ],
+    "sourceTriangles": 7118,
+    "size": [
+      0.457,
+      0.631,
+      0.419
+    ],
+    "textureSize": 1024,
+    "textures": [
+      "industrial_pastic_container_albedo.jpg",
+      "industrial_pastic_container_normal.jpg",
+      "industrial_pastic_container_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/industrial_pastic_container",
+    "license": "CC0"
+  },
+  "utility_box_01": {
+    "kind": "prop",
+    "triangles": [
+      4404,
+      1321,
+      307
+    ],
+    "sourceTriangles": 4404,
+    "size": [
+      0.52,
+      0.432,
+      1.12
+    ],
+    "textureSize": 1024,
+    "textures": [
+      "utility_box_01_albedo.jpg",
+      "utility_box_01_normal.jpg",
+      "utility_box_01_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/utility_box_01",
+    "license": "CC0"
+  },
+  "security_light": {
+    "kind": "prop",
+    "triangles": [
+      4668,
+      1400,
+      326
+    ],
+    "sourceTriangles": 4668,
+    "size": [
+      0.323,
+      0.417,
+      0.531
+    ],
+    "textureSize": 1024,
+    "textures": [
+      "security_light_albedo.jpg",
+      "security_light_normal.jpg",
+      "security_light_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/security_light",
+    "license": "CC0"
+  },
+  "caged_hanging_light": {
+    "kind": "prop",
+    "triangles": [
+      8999,
+      2700,
+      630
+    ],
+    "sourceTriangles": 22893,
+    "size": [
+      1.162,
+      0.315,
+      0.75
+    ],
+    "textureSize": 1024,
+    "textures": [
+      "caged_hanging_light_albedo.jpg",
+      "caged_hanging_light_emissive_2k.jpg_albedo.jpg",
+      "caged_hanging_light_normal.jpg",
+      "caged_hanging_light_orm.jpg"
+    ],
+    "source": "https://polyhaven.com/a/caged_hanging_light",
+    "license": "CC0"
+  }
+}

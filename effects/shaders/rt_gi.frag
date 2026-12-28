@@ -21,6 +21,8 @@ layout(push_constant) uniform Push {
     uint normalTex;
     uint colorTex;
     uint rays;
+    float thickness;     // (ssgi.frag only)
+    uint reflectanceTex; // lit_reflectance.frag's result, the size of this pass
 } pc;
 
 layout(location = 0) in vec2 inUV;
@@ -57,7 +59,7 @@ void main()
     outColor = vec4(0.0, 0.0, 0.0, 1.0);
     float depth = veSampleLod(pc.depthTex, inUV, 0.0).r;
     vec4 g = veSampleLod(pc.normalTex, inUV, 0.0);
-    if (depth <= 0.0 || g.w <= 0.0) return;
+    if (depth <= 0.0 || g.w <= 0.0) return; // sky, no G-buffer, or a surface with its own fill-light occlusion (veGBuffer)
 
     vec3 P = veWorldFromDepth(inUV, depth);
     vec3 N = normalize(g.xyz);
@@ -104,9 +106,13 @@ void main()
     bounce /= float(rays);
     occlusion /= float(rays);
 
-    // As ssgi.frag: no albedo in the thin G-buffer, so the bounce is tinted
-    // by the receiving surface's own colour (its chroma).
-    vec3 own = veSampleLod(pc.colorTex, inUV, 0.0).rgb;
-    vec3 tint = own / max(max(own.r, max(own.g, own.b)), 1e-4) * 0.6;
-    outColor = vec4(bounce * tint * pc.params.y, 1.0 - occlusion * pc.params.z);
+    bool lit = pc.params.y > 0.0 && max(bounce.r, max(bounce.g, bounce.b)) > 0.0;
+    if (!lit && occlusion * pc.params.z <= 0.0) return;
+
+    // As ssgi.frag: the bounce lights the receiving surface by its albedo and
+    // the occlusion takes away fill light only, both read off the pixel's own
+    // lit colour (the thin G-buffer has neither): lit_reflectance.frag.
+    vec4 own = texelFetch(veTextures[nonuniformEXT(pc.reflectanceTex)], ivec2(gl_FragCoord.xy), 0);
+    outColor.a = 1.0 - occlusion * pc.params.z * own.a;
+    if (lit) outColor.rgb = bounce * own.rgb * pc.params.y;
 }

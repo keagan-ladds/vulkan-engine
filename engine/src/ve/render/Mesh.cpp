@@ -126,10 +126,11 @@ MeshData MeshData::simplified(const SimplifyOptions& o) const
     if (indices.empty()) return *this;
 
     // 1. Weld duplicate vertices so the simplifier can collapse edges. For
-    //    faceted meshes only position + colour must match (normals differ per face).
+    //    faceted meshes only position, colour and wind weights must match (normals differ per face).
     std::vector<meshopt_Stream> streams;
     streams.push_back({&vertices[0].position, sizeof(glm::vec3), sizeof(Vertex)});
     streams.push_back({&vertices[0].color, sizeof(glm::vec4), sizeof(Vertex)});
+    streams.push_back({&vertices[0].wind, sizeof(glm::u8vec4), sizeof(Vertex)}); // (a leaf and its twig keep their own wind weights)
     if (!o.faceted) {
         streams.push_back({&vertices[0].normal, sizeof(glm::vec3), sizeof(Vertex)});
         streams.push_back({&vertices[0].uv, sizeof(glm::vec2), sizeof(Vertex)});

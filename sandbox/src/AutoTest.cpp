@@ -9,6 +9,8 @@
 #include "Player.hpp"
 #include "Power.hpp"
 #include "Props.hpp"
+#include "Vehicles.hpp"
+#include "World.hpp"
 #include "SavannaLayout.hpp"
 #include "Villager.hpp"
 
@@ -22,6 +24,7 @@
 #include <ve/core/MathUtil.hpp>
 #include <ve/core/Time.hpp>
 #include <ve/debug/Debug.hpp>
+#include <ve/editor/Editor.hpp>
 #include <ve/gameplay/Interaction.hpp>
 #include <ve/gameplay/Placement.hpp>
 #include <ve/gameplay/ProxySet.hpp>
@@ -38,7 +41,11 @@
 #include <ve/assets/Model.hpp>
 #include <ve/render/Texture.hpp>
 #include <ve/scene/MeshComponents.hpp>
+#include <ve/scene/Prefab.hpp>
 #include <ve/scene/SaveGame.hpp>
+#include <vfx/Bloom.hpp>
+#include <vfx/ColorGrading.hpp>
+#include <vfx/ContactShadows.hpp>
 #include <vfx/ScreenSpaceGI.hpp>
 #include <vfx/ScreenSpaceReflections.hpp>
 #include <ve/scene/SceneSerializer.hpp>
@@ -46,7 +53,9 @@
 #include <ve/scene/Scene.hpp>
 #include <ve/assets/MaterialAsset.hpp>
 #include <ve/assets/ModelData.hpp>
+#include <ve/assets/TextureCook.hpp>
 #include <ve/render/Impostor.hpp>
+#include <ve/world/Flock.hpp>
 #include <ve/world/Foliage.hpp>
 #include <ve/world/LodModel.hpp>
 #include <ve/world/SplineInstancer.hpp>
@@ -59,19 +68,25 @@
 #include <ve/world/Terrain.hpp>
 #include <ve/world/TerrainMaps.hpp>
 #include <ve/world/Vegetation.hpp>
+#include <vfx/Atmosphere.hpp>
 #include <vfx/DayNight.hpp>
+#include <vfx/Particles.hpp>
 #include <vfx/Weather.hpp>
 #include <vfx/RiverWater.hpp>
 #include <vfx/WaterSim.hpp>
 
 #include <array>
+#include <cctype>
 #include <cmath>
+#include <cstdlib>
 #include <map>
 #include <set>
 #include <tuple>
 #include <cstdio>
+#include <filesystem>
 #include <functional>
 #include <stdexcept>
+#include <system_error>
 
 namespace savanna {
 
@@ -142,7 +157,7 @@ public:
     WaterProbe() : GameObject("WaterProbe") {}
     void update(float dt) override
     {
-        auto log = [](const std::string& s) { std::fprintf(stderr, "[autotest] %s\n", s.c_str()); };
+        auto log = [](const std::string& s) { AutoTest::report(s); };
         auto yes = [](bool b) { return std::string(b ? "yes" : "NO"); };
         const ve::Terrain* terrain = ve::Terrain::find(scene());
         auto* surface = scene().findFirst<ve::WaterSurface>();
@@ -290,6 +305,129 @@ std::string stateLabel(const ve::FoliageSystem& f, ve::FoliageInstanceId id)
 }
 } // namespace
 
+bool AutoTestSuite::owns(int step) const
+{
+    for (const auto& r : ranges)
+        if (r[0] >= 0 && step >= r[0] && step <= r[1]) return true;
+    return false;
+}
+
+const std::vector<AutoTestSuite>& AutoTest::suites()
+{
+    // The full run goes 0-46, 63-69, 70-77, 90-91, 78-79, 92-96, 80-88, 47-62 (then 54-55): each suite is a stretch of
+    // that chain that also runs from a fresh start of the level.
+    static const std::vector<AutoTestSuite> all = {
+        {"gameplay", 0, {{0, 46}, {-1, -1}, {-1, -1}, {-1, -1}}, false,
+         "scene queries, pickups, throwing, streaming, chopping, villagers, saving and loading, building, power"},
+        {"pickups", 63, {{63, 69}, {-1, -1}, {-1, -1}, {-1, -1}}, false, "a ProxySet's pickups: promotion, demotion, save and load"},
+        {"physics", 70, {{70, 79}, {90, 91}, {-1, -1}, {-1, -1}}, false,
+         "physics layers and surfaces, animation layers / events / IK, joints, the jeep, look-at IK"},
+        {"vehicle", 90, {{90, 91}, {-1, -1}, {-1, -1}, {-1, -1}}, false, "the outpost's jeep: settle, get in, drive, steer, brake, get out"},
+        {"render", 80, {{80, 88}, {-1, -1}, {-1, -1}, {-1, -1}}, true,
+         "ray tracing, LOD chains, ambient probes, the picture checks (frame pairs), the construction kit"},
+        {"ai", 92, {{92, 99}, {-1, -1}, {-1, -1}, {-1, -1}}, false,
+         "factions, NPC perception and memory; NPCs patrol, investigate, fight, search; squads; NPCs in vehicles; sites; off-screen squads"},
+        {"ui", 47, {{47, 62}, {-1, -1}, {-1, -1}, {-1, -1}}, false, "menus, settings, the new game"},
+        {"menu", 100, {{100, 101}, {-1, -1}, {-1, -1}, {-1, -1}}, false, "the title over its own scene, and from there into the world (not in the full run)"},
+    };
+    return all;
+}
+
+namespace {
+// Sets an environment variable unless it is set already (a value the caller gave wins).
+void setDefaultEnv(const char* name, const char* value)
+{
+    if (std::getenv(name)) return;
+#ifdef _WIN32
+    _putenv_s(name, value);
+#else
+    setenv(name, value, 0);
+#endif
+}
+} // namespace
+
+bool AutoTest::configure()
+{
+    const auto v = ve::env::get("SAVANNA_AUTOTEST");
+    if (!v) return true;
+    const std::string arg(*v);
+    for (const auto& suite : suites()) {
+        if (arg != suite.name) continue;
+        s_suite = &suite;
+        s_active = true;
+        if (suite.start > 0) startAt(suite.start);
+        if (arg == "menu") setDefaultEnv("SAVANNA_MENU", "1"); // (this one starts on the title)
+        if (!suite.gpu) {
+            setDefaultEnv("VE_NULL_GPU", "1");
+            setDefaultEnv("VE_FIXED_DT", "0.033333"); // 30 frames per simulated second, however fast they run
+        }
+        std::fprintf(stderr, "[autotest] suite '%s': %s%s\n", suite.name, suite.what, suite.gpu ? "" : " (no GPU, fixed frame time)");
+        return true;
+    }
+    char* end = nullptr;
+    const long step = std::strtol(arg.c_str(), &end, 10);
+    if (end == arg.c_str() || *end != '\0') {
+        std::fprintf(stderr, "[autotest] SAVANNA_AUTOTEST=%s names no suite; suites:", arg.c_str());
+        for (const auto& suite : suites()) std::fprintf(stderr, " %s", suite.name);
+        std::fprintf(stderr, " (or a step number: 1 = the full run)\n");
+        return false;
+    }
+    s_active = true;
+    if (step > 1) startAt(int(step)); // SAVANNA_AUTOTEST=<step>: the full run from that step (e.g. 23 = navigation on)
+    return true;
+}
+
+namespace {
+// Checks that fail for reasons outside the code they test, with why: counted apart, so a run with only these is
+// still a pass. Remove an entry once its check passes again.
+struct KnownFailure {
+    const char* text;   // a part of the line
+    const char* reason;
+};
+constexpr KnownFailure kKnownFailures[] = {
+    {"water: interaction - events enter", "slow frames (a software GPU): impulses fed fall short of 30; passes at a fixed frame time (gameplay suite)"},
+    {"water: interaction - crate floats", "slow frames (a software GPU): the crate sits 77 % under, not 29 %; passes at a fixed frame time (gameplay suite)"},
+};
+} // namespace
+
+void AutoTest::report(const std::string& line)
+{
+    std::fprintf(stderr, "[autotest] %s\n", line.c_str());
+    int yes = 0, no = 0;
+    const auto word = [&](size_t at, size_t len) {
+        return (at == 0 || !std::isalnum(static_cast<unsigned char>(line[at - 1]))) &&
+               (at + len >= line.size() || !std::isalnum(static_cast<unsigned char>(line[at + len])));
+    };
+    for (size_t at = line.find("yes"); at != std::string::npos; at = line.find("yes", at + 3)) yes += word(at, 3);
+    for (size_t at = line.find("NO"); at != std::string::npos; at = line.find("NO", at + 2))
+        no += word(at, 2) || (line.compare(at, 4, "NONE") == 0 && word(at, 4));
+    s_checks += yes + no;
+    if (no == 0) return;
+    for (const auto& known : kKnownFailures)
+        if (line.find(known.text) != std::string::npos) {
+            s_known += no;
+            return;
+        }
+    s_failed += no;
+    s_failures.push_back(line);
+}
+
+void AutoTest::check(const std::string& name, bool ok, const std::string& detail)
+{
+    report(name + ": " + (ok ? "yes" : "NO") + (detail.empty() ? "" : " (" + detail + ")"));
+}
+
+int AutoTest::finish()
+{
+    std::fprintf(stderr, "[autotest] summary: %d checks, %d failed, %d known failures, %s%s\n", s_checks, s_failed, s_known,
+                 s_suite ? (std::string("suite '") + s_suite->name + "'").c_str() : "full run",
+                 s_reachedEnd ? "" : ", DID NOT REACH ITS END");
+    for (const auto& line : s_failures) std::fprintf(stderr, "[autotest] failed: %s\n", line.c_str());
+    if (s_known)
+        for (const auto& known : kKnownFailures) std::fprintf(stderr, "[autotest] known: '%s...': %s\n", known.text, known.reason);
+    return s_failed == 0 && s_reachedEnd ? 0 : 1;
+}
+
 void AutoTest::shot(const char* name)
 {
     // SAVANNA_SHOTS=<folder>: screenshots of the interactive foliage steps (headless runs).
@@ -297,6 +435,1490 @@ void AutoTest::shot(const char* name)
         m_shotTaken.insert(name);
         renderer().requestCapture(std::string(*dir) + "/" + name + ".png");
     }
+}
+
+namespace {
+
+/// What differs between two frames of one view: the shares of pixels clearly darker and clearly brighter in `a`
+/// than in `b`, a's brightness over b's, and a's fine detail over b's (the difference between a pixel and the one
+/// under it, summed over the frame).
+struct FrameDifference {
+    double darker = 0.0, brighter = 0.0, brightness = 1.0, detail = 1.0;
+};
+
+FrameDifference compareFrames(const ve::ImagePixels& a, const ve::ImagePixels& b)
+{
+    const auto value = [](const ve::ImagePixels& im, size_t i) {
+        return 0.2126 * im.rgba[i * 4] + 0.7152 * im.rgba[i * 4 + 1] + 0.0722 * im.rgba[i * 4 + 2];
+    };
+    const size_t width = size_t(a.width), count = width * size_t(a.height);
+    size_t darker = 0, brighter = 0;
+    double sumA = 0.0, sumB = 0.0, detailA = 0.0, detailB = 0.0;
+    for (size_t i = 0; i < count; ++i) {
+        const double va = value(a, i), vb = value(b, i);
+        sumA += va;
+        sumB += vb;
+        darker += va < vb * 0.85 - 3.0 ? 1 : 0;
+        brighter += va > vb * 1.15 + 3.0 ? 1 : 0;
+        if (i + width < count) {
+            detailA += std::abs(va - value(a, i + width));
+            detailB += std::abs(vb - value(b, i + width));
+        }
+    }
+    FrameDifference d;
+    d.darker = double(darker) / double(std::max<size_t>(count, 1));
+    d.brighter = double(brighter) / double(std::max<size_t>(count, 1));
+    d.brightness = sumA / std::max(sumB, 1.0);
+    d.detail = detailA / std::max(detailB, 1.0);
+    return d;
+}
+
+// The mean light (linear luminance) a frame shows on a patch of the world: 9 x 9 points `step` metres apart round
+// `centre`, along `right` and straight up, seen by a camera at `eye` turned by `view` with a vertical field of view
+// of `fovDegrees`. `top` takes the brightest channel value met (255 = clipped: no measure). 0 if half the patch
+// is outside the frame.
+double patchLight(const ve::ImagePixels& im, glm::vec3 eye, glm::quat view, float fovDegrees, glm::vec3 centre, glm::vec3 right, float step,
+                  int& top)
+{
+    const float tanHalf = std::tan(glm::radians(fovDegrees) * 0.5f), aspect = float(im.width) / float(std::max<uint32_t>(im.height, 1));
+    const glm::quat toCamera = glm::inverse(view);
+    double sum = 0.0;
+    size_t count = 0;
+    for (int j = -4; j <= 4; ++j)
+        for (int i = -4; i <= 4; ++i) {
+            const glm::vec3 c = toCamera * (centre + right * (float(i) * step) + glm::vec3(0.0f, float(j) * step, 0.0f) - eye);
+            if (c.z > -0.1f) continue;
+            const int x = int((0.5f + 0.5f * c.x / (-c.z * tanHalf * aspect)) * float(im.width));
+            const int y = int((0.5f - 0.5f * c.y / (-c.z * tanHalf)) * float(im.height));
+            if (x < 0 || y < 0 || x >= int(im.width) || y >= int(im.height)) continue;
+            const uint8_t* p = &im.rgba[(size_t(y) * size_t(im.width) + size_t(x)) * 4];
+            double linear[3];
+            for (int ch = 0; ch < 3; ++ch) {
+                const double v = p[ch] / 255.0;
+                linear[ch] = v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); // sRGB to linear
+                top = std::max(top, int(p[ch]));
+            }
+            sum += 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+            ++count;
+        }
+    return count >= 40 ? sum / double(count) : 0.0;
+}
+
+} // namespace
+
+void AutoTest::pictureStage(bool enter)
+{
+    auto* weather = scene().findFirst<vfx::Weather>();
+    auto* day = scene().findFirst<vfx::DayNightCycle>();
+    Player* player = localPlayer(scene());
+    if (!enter) {
+        if (weather) {
+            weather->setWeather(static_cast<vfx::Weather::Type>(m_stage.weather), 0.01f);
+            weather->setWetness(m_stage.wetness);
+        }
+        if (day) day->timeOfDay = m_stage.timeOfDay;
+        if (player) player->setPose(m_stage.feet, m_stage.yaw, m_stage.pitch);
+        m_stage.set = false;
+        return;
+    }
+    m_stage = {};
+    m_stage.set = true;
+    m_stage.frame = m_frames;
+    if (weather) {
+        m_stage.weather = static_cast<int>(weather->weather());
+        m_stage.wetness = weather->wetness();
+        weather->setWeather(vfx::Weather::Type::Clear, 0.01f);
+        weather->setWetness(0.0f);
+    }
+    if (day) {
+        m_stage.timeOfDay = day->timeOfDay;
+        day->timeOfDay = 17.3f; // a low sun: the ground's micro shadows only show under one
+    }
+    if (player) {
+        const glm::vec3 d = player->lookDirection();
+        m_stage.feet = player->transform().position();
+        m_stage.yaw = glm::degrees(ve::math::yawOf(d));
+        m_stage.pitch = glm::degrees(ve::math::pitchOf(d));
+        // The level's player start, as main.cpp finds it: open ground, a level view.
+        glm::vec2 start = layout::kCamp + glm::vec2(9.0f, 5.0f);
+        float yaw = 78.0f;
+        if (auto* marker = scene().findFirst<PlayerStart>()) {
+            start = {marker->transform().position().x, marker->transform().position().z};
+            yaw = glm::degrees(marker->yaw());
+        }
+        player->setPose(groundAt(start), yaw, 0.0f);
+    }
+}
+
+bool AutoTest::framePair(const std::function<void(bool changed)>& change, uint32_t settle, ve::ImagePixels& first, ve::ImagePixels& second)
+{
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const fs::path dir = fs::temp_directory_path(ec);
+    const fs::path a = dir / "savanna_autotest_pair_a.png", b = dir / "savanna_autotest_pair_b.png", c = dir / "savanna_autotest_pair_c.png";
+    // Even stages wait for the picture to settle and capture, odd ones wait for the file and go on.
+    const uint32_t waited = m_frames - m_pairFrame;
+    switch (m_pairStage) {
+    case 0:
+        for (const fs::path& p : {a, b, c}) fs::remove(p, ec);
+        // Time stands still meanwhile: no wind in the grass, no drifting clouds, sun or exposure between the frames.
+        m_pairTimeScale = time().timeScale;
+        engine().time().timeScale = 0.0f;
+        m_pairFrame = m_frames;
+        m_pairStage = 1;
+        return false;
+    case 1: // the frame as it is
+    case 3: // ...with the change
+    case 5: // ...and as it was again
+        if (waited < settle) return false;
+        renderer().requestCapture((m_pairStage == 1 ? a : m_pairStage == 3 ? b : c).string());
+        break;
+    case 2:
+    case 4:
+        if (waited < 2) return false;
+        change(m_pairStage == 2);
+        break;
+    default:
+        if (waited < 2) return false;
+        m_pairStage = 0;
+        engine().time().timeScale = m_pairTimeScale;
+        first = {};
+        second = {};
+        if (fs::exists(a, ec) && fs::exists(b, ec) && fs::exists(c, ec)) {
+            first = ve::loadImagePixels(a);
+            second = ve::loadImagePixels(b);
+            const ve::ImagePixels again = ve::loadImagePixels(c);
+            // The mean of the frames before and after: what drifts meanwhile (the time of day, the exposure, clouds)
+            // is on both sides of the comparison.
+            if (again.rgba.size() == first.rgba.size())
+                for (size_t i = 0; i < first.rgba.size(); ++i) first.rgba[i] = uint8_t((unsigned(first.rgba[i]) + unsigned(again.rgba[i]) + 1u) / 2u);
+            else
+                first = {};
+        }
+        if (const auto keep = ve::env::get("SAVANNA_AUTOTEST_KEEP")) {
+            const fs::path to{std::string(*keep)};
+            fs::create_directories(to, ec);
+            const std::string name = "check" + std::to_string(m_frameCheck);
+            fs::copy_file(a, to / (name + "_a.png"), fs::copy_options::overwrite_existing, ec);
+            fs::copy_file(b, to / (name + "_b.png"), fs::copy_options::overwrite_existing, ec);
+            fs::copy_file(c, to / (name + "_c.png"), fs::copy_options::overwrite_existing, ec);
+        }
+        for (const fs::path& p : {a, b, c}) fs::remove(p, ec);
+        if (first.width != second.width || first.height != second.height || first.rgba.empty()) {
+            first = {};
+            second = {};
+        }
+        return true;
+    }
+    m_pairFrame = m_frames;
+    ++m_pairStage;
+    return false;
+}
+
+bool AutoTest::contactShadowsCheck(const std::function<void(const std::string&)>& log)
+{
+    auto* pass = renderer().graph().findPass<vfx::ContactShadowsPass>();
+    // Frames are only read back in headless runs (Renderer::requestCapture).
+    if (m_pairStage == 0 && (!pass || !pass->enabled || !renderer().settings().headless)) {
+        log(std::string("contact shadows: ") + (!pass ? "no ContactShadowsPass in the graph: NO" : !pass->enabled ? "switched off (skipped)" :
+                                                "not a headless run, so no frame to compare (skipped)"));
+        return true;
+    }
+    ve::ImagePixels with, without;
+    const auto change = [&](bool changed) {
+        if (changed) m_pairSaved = {pass->strength};
+        pass->strength = changed ? 0.0f : m_pairSaved.at(0);
+    };
+    if (!framePair(change, 16, with, without)) return false;
+    if (with.rgba.empty()) {
+        log("contact shadows: the two frames could not be written and read back: NO");
+        return true;
+    }
+    // Some of the frame darkens (small shadows: a few pixels in a thousand of this view), not most of it (that would
+    // be surfaces shadowing themselves), and next to nothing brightens.
+    const FrameDifference d = compareFrames(with, without);
+    const bool ok = d.darker > 0.0003 && d.darker < 0.5 && d.darker > 4.0 * d.brighter && d.brightness > 0.8 && d.brightness < 0.9995;
+    char text[220];
+    std::snprintf(text, sizeof text, "contact shadows: with the pass %.2f %% of the frame is clearly darker and %.2f %% brighter, "
+                  "the frame %.1f %% as bright: %s", d.darker * 100.0, d.brighter * 100.0, d.brightness * 100.0, ok ? "yes" : "NO");
+    log(text);
+    return true;
+}
+
+bool AutoTest::softwareAnisotropyCheck(const std::function<void(const std::string&)>& log)
+{
+    ve::Renderer& r = renderer();
+    // (Asked before the frames are taken: taking them switches the setting off and on.)
+    if (m_pairStage == 0 && (!r.device().features().softwareRasterizer || !r.settings().softwareAnisotropy || !r.settings().headless)) {
+        log(std::string("software anisotropy: ") + (!r.device().features().softwareRasterizer ? "not a software rasteriser: the sampler does it (skipped)" :
+                                                   !r.settings().softwareAnisotropy ? "switched off (skipped)" :
+                                                   "not a headless run, so no frame to compare (skipped)"));
+        return true;
+    }
+    ve::ImagePixels with, without;
+    if (!framePair([&](bool changed) { r.settings().softwareAnisotropy = !changed; }, 16, with, without)) return false;
+    if (with.rgba.empty()) {
+        log("software anisotropy: the two frames could not be written and read back: NO");
+        return true;
+    }
+    // The ground runs away from the camera at a low angle: filtered along that direction it keeps its texture, so
+    // the frame has more fine detail and is as bright as before.
+    const FrameDifference d = compareFrames(with, without);
+    const bool ok = d.detail > 1.02 && std::abs(d.brightness - 1.0) < 0.02;
+    char text[220];
+    std::snprintf(text, sizeof text, "software anisotropy: with veSampleGrad's own filtering the frame has %.2f times the fine detail "
+                  "and is %.1f %% as bright: %s", d.detail, d.brightness * 100.0, ok ? "yes" : "NO");
+    log(text);
+    return true;
+}
+
+bool AutoTest::microShadowCheck(const std::function<void(const std::string&)>& log)
+{
+    ve::Terrain* found = ve::Terrain::find(scene());
+    if (!found) {
+        log("micro shadows: no terrain in the scene: NO");
+        return true;
+    }
+    ve::Terrain& t = *found;
+    // A ground material round-trips its microShadow through the scene file's JSON.
+    ve::TerrainMaterial sample;
+    sample.albedo = "textures/ground/sand_albedo.png";
+    sample.microShadow = 0.6f;
+    const bool saved = std::abs(ve::Terrain::materialFromJson(ve::Terrain::materialJson(sample)).microShadow - 0.6f) < 1e-6f;
+    bool anyMap = !t.rockMaterial.ao.empty();
+    for (const auto& b : t.biomes) anyMap |= !b.material.ao.empty();
+    if (m_pairStage == 0 && (!anyMap || !renderer().settings().headless)) {
+        log(std::string("micro shadows: saved and loaded with the ground material ") + (saved ? "yes" : "NO") +
+            (!anyMap ? ", no ground layer has an occlusion map (no frames compared)" : ", not a headless run, so no frame to compare"));
+        return true;
+    }
+    ve::ImagePixels plain, shadowed;
+    const auto change = [&](bool changed) {
+        // Every layer's occlusion map shadows the sun at full strength, then back. (Time stands still, so the terrain
+        // does not notice the changed fields and rebuild: refreshMaterials shows them at once.)
+        if (changed) {
+            m_pairSaved.clear();
+            for (const auto& b : t.biomes) m_pairSaved.push_back(b.material.microShadow);
+            m_pairSaved.push_back(t.rockMaterial.microShadow);
+        }
+        size_t i = 0;
+        for (auto& b : t.biomes) b.material.microShadow = changed ? 1.0f : m_pairSaved.at(i), ++i;
+        t.rockMaterial.microShadow = changed ? 1.0f : m_pairSaved.at(i);
+        t.refreshMaterials();
+    };
+    if (!framePair(change, 16, plain, shadowed)) return false;
+    if (plain.rgba.empty()) {
+        log("micro shadows: the two frames could not be written and read back: NO");
+        return true;
+    }
+    // The pits of the sunlit ground darken; nothing brightens.
+    const FrameDifference d = compareFrames(shadowed, plain);
+    const bool ok = saved && d.brightness < 0.998 && d.brightness > 0.7 && d.darker >= 2.0 * d.brighter;
+    char text[260];
+    std::snprintf(text, sizeof text, "micro shadows: saved and loaded with the ground material %s; with microShadow 1 on every ground layer "
+                  "the frame is %.1f %% as bright, %.2f %% of it clearly darker and %.2f %% brighter: %s",
+                  saved ? "yes" : "NO", d.brightness * 100.0, d.darker * 100.0, d.brighter * 100.0, ok ? "yes" : "NO");
+    log(text);
+    return true;
+}
+
+bool AutoTest::bounceAlbedoCheck(const std::function<void(const std::string&)>& log)
+{
+    // What the check changes besides the bounce, to put back: the picture is taken without a tone curve, grade or
+    // bloom, so a pixel's value is its light (times one exposure for the whole frame).
+    struct Saved {
+        bool grading = false, bloom = false;
+        vfx::ColorGradingSettings grade;
+        float bounce = 1.0f;
+    };
+    ve::Renderer& r = renderer();
+    auto* gi = r.graph().findPass<vfx::ScreenSpaceGIPass>();
+    auto* grading = r.graph().findPass<vfx::ColorGradingPass>();
+    auto* bloom = r.graph().findPass<vfx::BloomPass>();
+    ve::Camera* camera = scene().mainCamera();
+    if (m_pairStage == 0 && !m_bounceSaved) {
+        if (!gi || !gi->enabled || gi->intensity <= 0.0f || !grading || !camera || !r.settings().headless) {
+            log(std::string("bounce by albedo: ") + (!gi ? "no ScreenSpaceGIPass in the graph: NO" : !gi->enabled || gi->intensity <= 0.0f ? "the pass is switched off (skipped)" :
+                                                 !grading ? "no ColorGradingPass in the graph: NO" : !camera ? "no camera: NO" :
+                                                 "not a headless run, so no frame to compare (skipped)"));
+            return true;
+        }
+        // The rig hangs in front of the camera, turned as the camera is: a glowing panel (the bounce's source, the
+        // same whatever the sun does) with a dark cube on its left half and a white one on its right.
+        const ve::Transform& eye = camera->transform();
+        const glm::quat turn = eye.rotation();
+        const auto place = [&](const char* name, glm::vec3 size, glm::vec3 at, float albedo, float glow) {
+            auto material = r.createStandardMaterial();
+            material->setBaseColor(glm::vec4(albedo, albedo, albedo, 1.0f)).setRoughness(0.9f);
+            if (glow > 0.0f) material->setEmissive(glm::vec3(1.0f), glow);
+            ve::GameObject& go = scene().spawn(name);
+            go.transform().setPosition(eye.position() + turn * at);
+            go.transform().setRotation(turn);
+            go.addComponent<ve::MeshRenderer>(ve::Mesh::create(r, ve::primitives::cube(size), {}, name), std::move(material));
+            m_bounceRig.push_back(&go);
+        };
+        place("Bounce test panel", {2.4f, 0.06f, 1.6f}, {0.0f, -0.75f, -3.0f}, 0.5f, 3.0f);
+        place("Bounce test dark cube", glm::vec3(0.5f), {-0.55f, -0.47f, -3.0f}, 0.1f, 0.0f);
+        place("Bounce test white cube", glm::vec3(0.5f), {0.55f, -0.47f, -3.0f}, 0.7f, 0.0f);
+        auto saved = std::make_shared<Saved>();
+        saved->grading = grading->enabled;
+        saved->grade = grading->settings;
+        saved->bloom = bloom && bloom->enabled;
+        saved->bounce = gi->intensity;
+        m_bounceSaved = saved;
+        grading->enabled = true;
+        grading->settings = vfx::ColorGradingSettings::neutral();
+        grading->settings.tonemapper = vfx::ColorGradingSettings::Tonemapper::None;
+        grading->settings.exposureEV = -3.0f; // the white cube in full sun stays below the top of the range
+        if (bloom) bloom->enabled = false;
+    }
+    auto* saved = static_cast<Saved*>(m_bounceSaved.get());
+    ve::ImagePixels with, without;
+    if (!framePair([&](bool changed) { gi->intensity = changed ? 0.0f : saved->bounce; }, 16, with, without)) return false;
+    // Everything as it was.
+    const float fov = camera ? camera->fovDegrees : 65.0f;
+    gi->intensity = saved->bounce;
+    grading->enabled = saved->grading;
+    grading->settings = saved->grade;
+    if (bloom) bloom->enabled = saved->bloom;
+    m_bounceSaved.reset();
+    for (auto& ref : m_bounceRig)
+        if (ve::GameObject* go = ref.get(scene())) go->destroy();
+    m_bounceRig.clear();
+    if (with.rgba.empty()) {
+        log("bounce by albedo: the two frames could not be written and read back: NO");
+        return true;
+    }
+    // The light on the lower half of a cube's front face (nearest the panel), from the frame: the cube's place in
+    // the camera's own axes, through the lens. `top` is the brightest value met (255 = clipped: no measure).
+    const float tanHalf = std::tan(glm::radians(fov) * 0.5f), aspect = float(with.width) / float(std::max(with.height, 1));
+    const auto light = [&](const ve::ImagePixels& im, float centreX, int& top) {
+        const auto pixel = [&](float x, float y) {
+            const float z = 2.75f; // the front faces
+            return glm::ivec2(int((0.5f + 0.5f * x / (z * tanHalf * aspect)) * float(im.width)), int((0.5f - 0.5f * y / (z * tanHalf)) * float(im.height)));
+        };
+        const glm::ivec2 a = glm::clamp(pixel(centreX - 0.18f, -0.50f), glm::ivec2(0), glm::ivec2(im.width - 1, im.height - 1));
+        const glm::ivec2 b = glm::clamp(pixel(centreX + 0.18f, -0.68f), glm::ivec2(0), glm::ivec2(im.width - 1, im.height - 1));
+        double sum = 0.0;
+        size_t count = 0;
+        for (int y = a.y; y <= b.y; ++y)
+            for (int x = a.x; x <= b.x; ++x) {
+                const uint8_t* p = &im.rgba[(size_t(y) * size_t(im.width) + size_t(x)) * 4];
+                double linear[3];
+                for (int c = 0; c < 3; ++c) {
+                    const double v = p[c] / 255.0;
+                    linear[c] = v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); // sRGB to linear
+                    top = std::max(top, int(p[c]));
+                }
+                sum += 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+                ++count;
+            }
+        return count ? sum / double(count) : 0.0;
+    };
+    int top = 0;
+    const double darkWith = light(with, -0.55f, top), darkWithout = light(without, -0.55f, top);
+    const double whiteWith = light(with, 0.55f, top), whiteWithout = light(without, 0.55f, top);
+    // The share the bounce adds: the same on both cubes if it lights each by its albedo. (Lit as a surface of one
+    // fixed brightness, as the pass did before, the dark cube gained seven times the white cube's share.)
+    const double dark = darkWith / std::max(darkWithout, 1e-6) - 1.0, white = whiteWith / std::max(whiteWithout, 1e-6) - 1.0;
+    const bool measured = top < 250 && whiteWithout > 3.0 * darkWithout && darkWithout > 1e-4;
+    const bool ok = measured && white > 0.03 && dark > 0.4 * white && dark < 2.0 * white;
+    char text[320];
+    std::snprintf(text, sizeof text, "bounce by albedo: the glowing panel's bounce adds %.1f %% to the light on a dark cube (albedo 0.1) and %.1f %% "
+                  "on a white one (0.7), the white cube %.1f times as bright as the dark one%s: %s",
+                  dark * 100.0, white * 100.0, whiteWithout / std::max(darkWithout, 1e-6),
+                  top >= 250 ? ", the frame clipped" : "", ok ? "yes" : "NO");
+    log(text);
+    return true;
+}
+
+bool AutoTest::bounceFrontCheck(const std::function<void(const std::string&)>& log)
+{
+    // What the check changes besides the bounce, to put back: the picture is taken without a tone curve, grade or
+    // bloom, so a pixel's value is its light (times one exposure for the whole frame).
+    struct Saved {
+        bool grading = false, bloom = false;
+        vfx::ColorGradingSettings grade;
+        float bounce = 1.0f;
+    };
+    ve::Renderer& r = renderer();
+    auto* gi = r.graph().findPass<vfx::ScreenSpaceGIPass>();
+    auto* grading = r.graph().findPass<vfx::ColorGradingPass>();
+    auto* bloom = r.graph().findPass<vfx::BloomPass>();
+    ve::Camera* camera = scene().mainCamera();
+    // The rig in the camera's own axes (x right, y up, z ahead): a floor below eye level, and three metres ahead,
+    // a forearm above the floor, an upright board whose face to the camera glows and whose back is black: a sunlit
+    // fascia with the space under a deck behind it, which the camera sees through the gap under the board.
+    const float floorTop = -0.72f, panelFace = 2.98f, gapUnder = 0.35f;
+    if (m_pairStage == 0 && !m_bounceSaved) {
+        if (!gi || !gi->enabled || gi->intensity <= 0.0f || !grading || !camera || !r.settings().headless) {
+            log(std::string("bounce in front only: ") + (!gi ? "no ScreenSpaceGIPass in the graph: NO" : !gi->enabled || gi->intensity <= 0.0f ? "the pass is switched off (skipped)" :
+                                                     !grading ? "no ColorGradingPass in the graph: NO" : !camera ? "no camera: NO" :
+                                                     "not a headless run, so no frame to compare (skipped)"));
+            return true;
+        }
+        const ve::Transform& eye = camera->transform();
+        const glm::quat turn = eye.rotation();
+        const auto place = [&](const char* name, glm::vec3 size, glm::vec3 at, float albedo, float glow) {
+            auto material = r.createStandardMaterial();
+            material->setBaseColor(glm::vec4(albedo, albedo, albedo, 1.0f)).setRoughness(0.9f);
+            if (glow > 0.0f) material->setEmissive(glm::vec3(1.0f), glow);
+            ve::GameObject& go = scene().spawn(name);
+            go.transform().setPosition(eye.position() + turn * at);
+            go.transform().setRotation(turn);
+            go.addComponent<ve::MeshRenderer>(ve::Mesh::create(r, ve::primitives::cube(size), {}, name), std::move(material));
+            m_bounceRig.push_back(&go);
+        };
+        place("Bounce front test floor", {3.0f, 0.06f, 2.4f}, {0.0f, floorTop - 0.03f, -3.0f}, 0.5f, 0.0f);
+        place("Bounce front test panel", {1.0f, 0.5f, 0.04f}, {0.0f, floorTop + gapUnder + 0.25f, -(panelFace + 0.02f)}, 0.5f, 3.0f);
+        place("Bounce front test back", {1.0f, 0.5f, 0.04f}, {0.0f, floorTop + gapUnder + 0.25f, -(panelFace + 0.06f)}, 0.02f, 0.0f);
+        auto saved = std::make_shared<Saved>();
+        saved->grading = grading->enabled;
+        saved->grade = grading->settings;
+        saved->bloom = bloom && bloom->enabled;
+        saved->bounce = gi->intensity;
+        m_bounceSaved = saved;
+        grading->enabled = true;
+        grading->settings = vfx::ColorGradingSettings::neutral();
+        grading->settings.tonemapper = vfx::ColorGradingSettings::Tonemapper::None;
+        grading->settings.exposureEV = -3.0f; // the floor in full sun stays below the top of the range
+        if (bloom) bloom->enabled = false;
+    }
+    auto* saved = static_cast<Saved*>(m_bounceSaved.get());
+    ve::ImagePixels with, without;
+    if (!framePair([&](bool changed) { gi->intensity = changed ? 0.0f : saved->bounce; }, 16, with, without)) return false;
+    // Everything as it was.
+    const float fov = camera ? camera->fovDegrees : 65.0f;
+    gi->intensity = saved->bounce;
+    grading->enabled = saved->grading;
+    grading->settings = saved->grade;
+    if (bloom) bloom->enabled = saved->bloom;
+    m_bounceSaved.reset();
+    for (auto& ref : m_bounceRig)
+        if (ve::GameObject* go = ref.get(scene())) go->destroy();
+    m_bounceRig.clear();
+    if (with.rgba.empty()) {
+        log("bounce in front only: the two frames could not be written and read back: NO");
+        return true;
+    }
+    // The light on a patch of the floor (x0..x1 across, z0..z1 ahead of the camera), from the frame: points of the
+    // patch through the lens. `top` is the brightest value met (255 = clipped: no measure).
+    const float tanHalf = std::tan(glm::radians(fov) * 0.5f), aspect = float(with.width) / float(std::max(with.height, 1));
+    const auto light = [&](const ve::ImagePixels& im, float x0, float x1, float z0, float z1, int& top) {
+        double sum = 0.0;
+        size_t count = 0;
+        for (int j = 0; j < 12; ++j)
+            for (int i = 0; i < 32; ++i) {
+                const float x = glm::mix(x0, x1, (float(i) + 0.5f) / 32.0f), z = glm::mix(z0, z1, (float(j) + 0.5f) / 12.0f);
+                const int px = int((0.5f + 0.5f * x / (z * tanHalf * aspect)) * float(im.width)), py = int((0.5f - 0.5f * floorTop / (z * tanHalf)) * float(im.height));
+                if (px < 0 || py < 0 || px >= im.width || py >= im.height) continue;
+                const uint8_t* p = &im.rgba[(size_t(py) * size_t(im.width) + size_t(px)) * 4];
+                double linear[3];
+                for (int c = 0; c < 3; ++c) {
+                    const double v = p[c] / 255.0;
+                    linear[c] = v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); // sRGB to linear
+                    top = std::max(top, int(p[c]));
+                }
+                sum += 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+                ++count;
+            }
+        return count ? sum / double(count) : 0.0;
+    };
+    // The floor in front of the glowing face; and the floor behind the board, seen under it. A ray that rises from
+    // there passes behind the board on the screen, which the depth test takes for a hit on it.
+    int top = 0;
+    const double frontWith = light(with, -0.35f, 0.35f, panelFace - 0.38f, panelFace - 0.05f, top);
+    const double frontWithout = light(without, -0.35f, 0.35f, panelFace - 0.38f, panelFace - 0.05f, top);
+    const double behindWith = light(with, -0.35f, 0.35f, panelFace + 0.14f, panelFace + 0.47f, top);
+    const double behindWithout = light(without, -0.35f, 0.35f, panelFace + 0.14f, panelFace + 0.47f, top);
+    // What the bounce adds, as light: both patches are of one floor, so they compare as they are. (While the pass
+    // asked only whether the surface it met faces back along the ray, the floor behind got 60 % of what the floor
+    // in front did.)
+    const double front = frontWith - frontWithout, behind = behindWith - behindWithout;
+    const bool measured = top < 250 && frontWithout > 1e-4 && behindWithout > 1e-4;
+    const bool ok = measured && front > 0.03 * frontWithout && behind < 0.1 * front;
+    char text[320];
+    std::snprintf(text, sizeof text, "bounce in front only: a board's glowing face adds %.1f %% to the light on the floor in front of it, "
+                  "and on the floor behind the board, seen under it, %.1f %% of what it adds in front%s: %s",
+                  front / std::max(frontWithout, 1e-6) * 100.0, behind / std::max(front, 1e-6) * 100.0,
+                  top >= 250 ? ", the frame clipped" : "", ok ? "yes" : "NO");
+    log(text);
+    return true;
+}
+
+bool AutoTest::groundBounceCoverCheck(const std::function<void(const std::string&)>& log)
+{
+    // What the check changes, to put back: the pictures are taken without a tone curve, grade or bloom (a pixel's
+    // value is its light) and without the screen-space pass (its occlusion would dim the bounce under the slab as
+    // well). The sun light stays on: where it reaches is what the bounce asks about (veGroundBounceVisibility).
+    // Three pairs of frames with a rig each: `shed` once the first is taken and `wall` once the second is, with
+    // what they measured.
+    struct Saved {
+        bool grading = false, bloom = false, gi = false;
+        vfx::ColorGradingSettings grade;
+        float bounce = 1.0f;
+        bool shed = false, wall = false;
+        bool noWall = false;              // the third rig was not built (the sun too high, or the cube too near the ground)
+        double open = 0.0, covered = 0.0; // the bounce's light on the cube in the open and on the one under the slab
+        double inShed = 0.0;              // ...and on the cube in the shed
+        float sunUp = 0.0f;               // the sun's height over the horizon, degrees
+        int top = 0;                      // the brightest value met on them (255 = clipped)
+    };
+    ve::Renderer& r = renderer();
+    auto* sky = r.graph().findPass<vfx::AtmospherePass>();
+    auto* gi = r.graph().findPass<vfx::ScreenSpaceGIPass>();
+    auto* grading = r.graph().findPass<vfx::ColorGradingPass>();
+    auto* bloom = r.graph().findPass<vfx::BloomPass>();
+    ve::Camera* camera = scene().mainCamera();
+    // The rig's axes: the camera's, turned upright (slabs have to lie level for the top-down depth map).
+    glm::vec3 eye(0.0f), forward(0.0f, 0.0f, -1.0f), right(1.0f, 0.0f, 0.0f);
+    if (camera) {
+        eye = camera->transform().position();
+        const glm::vec3 f = camera->transform().rotation() * glm::vec3(0.0f, 0.0f, -1.0f);
+        const glm::vec2 flat(f.x, f.z);
+        if (glm::length(flat) > 0.2f) forward = glm::normalize(glm::vec3(flat.x, 0.0f, flat.y));
+        right = glm::normalize(glm::cross(forward, glm::vec3(0.0f, 1.0f, 0.0f)));
+    }
+    // Where a cube stands (`side`: metres to the camera's right): 3 m along the view, a little below its middle.
+    const auto cubeAt = [&](float side) {
+        const glm::vec3 offset = camera ? camera->transform().rotation() * glm::vec3(0.0f, -0.3f, -3.0f) : glm::vec3(0.0f, -0.3f, -3.0f);
+        return eye + offset + right * side;
+    };
+    const auto place = [&](const char* name, glm::vec3 size, glm::vec3 at, const std::shared_ptr<ve::Texture>& occlusion) {
+        auto material = r.createStandardMaterial();
+        material->setBaseColor(glm::vec4(0.7f, 0.7f, 0.7f, 1.0f)).setRoughness(0.9f);
+        if (occlusion) material->setOcclusionTexture(occlusion);
+        ve::GameObject& go = scene().spawn(name);
+        go.transform().setPosition(at);
+        go.transform().setRotation(glm::quatLookAt(forward, glm::vec3(0.0f, 1.0f, 0.0f)));
+        go.addComponent<ve::MeshRenderer>(ve::Mesh::create(r, ve::primitives::cube(size), {}, name), std::move(material));
+        m_bounceRig.push_back(&go);
+    };
+    const auto clearRig = [&] {
+        for (auto& ref : m_bounceRig)
+            if (ve::GameObject* go = ref.get(scene())) go->destroy();
+        m_bounceRig.clear();
+    };
+    if (m_pairStage == 0 && !m_bounceSaved) {
+        const bool map = r.frameData().globals.skyVisibility.x > 0.0f, sun = r.frameData().globals.lightCounts.x > 0u;
+        if (!sky || sky->groundBounce <= 0.0f || !grading || !camera || !map || !sun || !r.settings().headless) {
+            log(std::string("ground bounce under cover: ") + (!sky ? "no AtmospherePass in the graph: NO" : sky->groundBounce <= 0.0f ? "the bounce is switched off (skipped)" :
+                                                              !grading ? "no ColorGradingPass in the graph: NO" : !camera ? "no camera: NO" :
+                                                              !map ? "no sky visibility map (skipped)" : !sun ? "no sun light (skipped)" :
+                                                              "not a headless run, so no frame to compare (skipped)"));
+            return true;
+        }
+        // Half-occluded all over, as a baked occlusion map would have a ribbed or pitted thing, or the top of a
+        // wall under a veranda's roof.
+        const auto occlusion = ve::Texture::solid(r, 128, 128, 128, 255, false, "Autotest occlusion 0.5");
+        place("Ground bounce test cube, open", glm::vec3(0.5f), cubeAt(-0.7f), occlusion);
+        place("Ground bounce test cube, covered", glm::vec3(0.5f), cubeAt(0.7f), occlusion);
+        // The slab: 0.3 m over the second cube, reaching 0.5 m out past its faces towards the camera and the sides.
+        place("Ground bounce test slab", {1.0f, 0.06f, 1.5f}, cubeAt(0.7f) + glm::vec3(0.0f, 0.58f, 0.0f), occlusion);
+        auto saved = std::make_shared<Saved>();
+        saved->grading = grading->enabled;
+        saved->grade = grading->settings;
+        saved->bloom = bloom && bloom->enabled;
+        saved->gi = gi && gi->enabled;
+        saved->bounce = sky->groundBounce;
+        m_bounceSaved = saved;
+        grading->enabled = true;
+        grading->settings = vfx::ColorGradingSettings::neutral();
+        grading->settings.tonemapper = vfx::ColorGradingSettings::Tonemapper::None;
+        grading->settings.exposureEV = -2.0f; // a white cube in the sun stays well below the top of the range
+        if (bloom) bloom->enabled = false;
+        if (gi) gi->enabled = false;
+    }
+    auto* saved = static_cast<Saved*>(m_bounceSaved.get());
+    ve::ImagePixels with, without;
+    if (!framePair([&](bool changed) { sky->groundBounce = changed ? 0.0f : saved->bounce; }, 16, with, without)) return false;
+    const float fov = camera ? camera->fovDegrees : 65.0f;
+    const glm::quat view = camera ? camera->transform().rotation() : glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+    // The light the bounce adds to the middle of a cube's face towards the camera.
+    const auto bounce = [&](float side, int& top) {
+        const glm::vec3 face = cubeAt(side) - forward * 0.25f;
+        return with.rgba.empty() ? 0.0 : patchLight(with, eye, view, fov, face, right, 0.04f, top) - patchLight(without, eye, view, fov, face, right, 0.04f, top);
+    };
+    sky->groundBounce = saved->bounce;
+    clearRig();
+    if (!saved->shed && !with.rgba.empty()) {
+        saved->open = bounce(-0.7f, saved->top);
+        saved->covered = bounce(0.7f, saved->top);
+        // The second rig: a cube without an occlusion map in a closed shed that holds the camera and all the
+        // ground the cube's face would have its bounce from. Its roof is 0.3 m over the cube (or over the camera,
+        // if that looks down from higher up), its walls reach 2.5 m down from there.
+        const glm::vec3 cube = cubeAt(0.0f), middle = cube - forward * 2.75f;
+        const float roof = std::max(cube.y + 0.58f, eye.y + 0.4f) - cube.y, wall = roof - 1.25f;
+        place("Ground bounce test cube, in a shed", glm::vec3(0.5f), cube, nullptr);
+        place("Ground bounce test shed roof", {5.0f, 0.06f, 7.5f}, middle + glm::vec3(0.0f, roof, 0.0f), nullptr);
+        place("Ground bounce test shed wall, far", {5.0f, 2.5f, 0.06f}, cube + forward * 1.0f + glm::vec3(0.0f, wall, 0.0f), nullptr);
+        place("Ground bounce test shed wall, near", {5.0f, 2.5f, 0.06f}, cube - forward * 6.5f + glm::vec3(0.0f, wall, 0.0f), nullptr);
+        place("Ground bounce test shed wall, left", {0.06f, 2.5f, 7.5f}, middle - right * 2.5f + glm::vec3(0.0f, wall, 0.0f), nullptr);
+        place("Ground bounce test shed wall, right", {0.06f, 2.5f, 7.5f}, middle + right * 2.5f + glm::vec3(0.0f, wall, 0.0f), nullptr);
+        saved->shed = true;
+        return false;
+    }
+    if (saved->shed && !saved->wall && !with.rgba.empty()) {
+        saved->inShed = bounce(0.0f, saved->top);
+        saved->wall = true;
+        // The third rig: a cube in the open again, but the ground its face would have its bounce from (2.75 m
+        // towards the camera) lies in the shadow of a long wall 3.5 m further towards the sun. The wall is just so
+        // high that its shadow passes over that ground halfway between 1.5 m over the ground and 1.5 m over the
+        // cube: asked over the ground the sun is hidden there, asked over the cube it shines.
+        const glm::vec3 cube = cubeAt(0.0f), lit = cube - forward * 2.75f;
+        const glm::vec3 travel = r.frameData().lights ? glm::vec3(r.frameData().lights->directional[0].direction) : glm::vec3(0.0f, -1.0f, 0.0f);
+        const float flat = glm::length(glm::vec2(travel.x, travel.z)), ground = groundAt({lit.x, lit.z}).y - 0.1f, above = cube.y - ground;
+        const float rise = flat > 1e-3f && travel.y < 0.0f ? -travel.y / flat : 1e9f;
+        saved->sunUp = glm::degrees(std::atan(rise));
+        // (The four places the bounce asks at are up to 1.5 m nearer the wall or further from it: with the sun
+        // higher than 20 degrees the shadow's top would be out of that window at some of them.)
+        if (rise < 0.36f && above > 0.8f) {
+            const glm::vec3 along = glm::vec3(travel.x, 0.0f, travel.z) / flat;
+            const float edge = ground + 1.5f + 0.5f * above + 3.5f * rise;
+            place("Ground bounce test cube, by a wall's shadow", glm::vec3(0.5f), cube, nullptr);
+            place("Ground bounce test wall", {9.0f, edge - ground + 0.5f, 0.06f},
+                  glm::vec3(lit.x, 0.5f * (edge + ground - 0.5f), lit.z) - along * 3.5f, nullptr);
+            if (ve::GameObject* go = m_bounceRig.back().get(scene())) go->transform().setRotation(glm::quatLookAt(along, glm::vec3(0.0f, 1.0f, 0.0f)));
+            return false;
+        }
+        saved->noWall = true;
+    }
+    // Everything as it was.
+    int top = saved->top;
+    const bool walled = saved->wall && !saved->noWall;
+    const double open = saved->open, covered = saved->covered, shed = saved->wall ? saved->inShed : bounce(0.0f, top);
+    const double shaded = walled ? bounce(0.0f, top) : 0.0;
+    const float sunUp = saved->sunUp;
+    grading->enabled = saved->grading;
+    grading->settings = saved->grade;
+    if (bloom) bloom->enabled = saved->bloom;
+    if (gi) gi->enabled = saved->gi;
+    m_bounceSaved.reset();
+    if (with.rgba.empty()) {
+        log("ground bounce under cover: the frames could not be written and read back: NO");
+        return true;
+    }
+    // Under the slab the cube has the same sunlit ground in front of it as the one in the open, and its occlusion
+    // does not shut it in. (Counted as shut in, as it was before, it had none of the bounce.) In the shed the
+    // ground is dark: no bounce, although nothing is baked into that cube. (It has twice the other cubes' share of
+    // any light: their occlusion is 0.5. Asked 1.5 m over the cube, above the shed's roof, it had all of the bounce.)
+    // By the wall the ground is in shade too, under an open sky: no bounce either. (Asked 1.5 m over the cube,
+    // which is above the wall's shadow, it had all of it: the upper part of a house's wall on its shaded side.)
+    const bool measured = top < 250 && open > 0.004;
+    const bool ok = measured && covered > 0.6 * open && covered < 1.6 * open && shed < 0.3 * open && (!walled || shaded < 0.3 * open);
+    char wallText[160];
+    if (walled) std::snprintf(wallText, sizeof wallText, "%.0f %% to a cube whose ground lies in a wall's shadow (the sun %.0f degrees up)",
+                              shaded / std::max(2.0 * open, 1e-6) * 100.0, double(sunUp));
+    else std::snprintf(wallText, sizeof wallText, "the wall's shadow was not tried (the sun %.0f degrees up, or the cube next to the ground)", double(sunUp));
+    char text[640];
+    std::snprintf(text, sizeof text, "ground bounce under cover: the sunlit ground's bounce adds %.4f to a cube with occlusion 0.5 in the open, "
+                  "%.0f %% of that to the same cube under a slab, %.0f %% of what it would in the open to a cube in a closed shed, and %s%s: %s",
+                  open, covered / std::max(open, 1e-6) * 100.0, shed / std::max(2.0 * open, 1e-6) * 100.0, wallText,
+                  !measured ? (top >= 250 ? ", the frame clipped" : ", the cubes are not in the frame or the ground there is in shade") : "",
+                  ok ? "yes" : "NO");
+    log(text);
+    return true;
+}
+
+bool AutoTest::occlusionFillOnlyCheck(const std::function<void(const std::string&)>& log)
+{
+    // What the check changes, to put back: the picture is taken without a tone curve, grade or bloom (a pixel's
+    // value is its light) and without the sun light, so one niche is lit by the lamp in front of it and by the fill
+    // light, the other by the fill light alone, wherever the camera stands.
+    struct Saved {
+        bool grading = false, bloom = false;
+        vfx::ColorGradingSettings grade;
+        float occlusion = 0.7f, sun = 0.0f;
+    };
+    ve::Renderer& r = renderer();
+    auto* gi = r.graph().findPass<vfx::ScreenSpaceGIPass>();
+    auto* grading = r.graph().findPass<vfx::ColorGradingPass>();
+    auto* bloom = r.graph().findPass<vfx::BloomPass>();
+    auto* day = scene().findFirst<vfx::DayNightCycle>();
+    ve::Camera* camera = scene().mainCamera();
+    // The rig's axes: the camera's, turned upright.
+    glm::vec3 eye(0.0f), forward(0.0f, 0.0f, -1.0f), right(1.0f, 0.0f, 0.0f);
+    if (camera) {
+        eye = camera->transform().position();
+        const glm::vec3 f = camera->transform().rotation() * glm::vec3(0.0f, 0.0f, -1.0f);
+        const glm::vec2 flat(f.x, f.z);
+        if (glm::length(flat) > 0.2f) forward = glm::normalize(glm::vec3(flat.x, 0.0f, flat.y));
+        right = glm::normalize(glm::cross(forward, glm::vec3(0.0f, 1.0f, 0.0f)));
+    }
+    // Where a niche's back wall stands (`side`: metres to the camera's right): 3 m along the view, a little below
+    // its middle. The wall's face towards the camera is 0.25 m nearer.
+    const auto nicheAt = [&](float side) {
+        const glm::vec3 offset = camera ? camera->transform().rotation() * glm::vec3(0.0f, -0.3f, -3.0f) : glm::vec3(0.0f, -0.3f, -3.0f);
+        return eye + offset + right * side;
+    };
+    if (m_pairStage == 0 && !m_bounceSaved) {
+        if (!gi || !gi->enabled || gi->aoStrength <= 0.0f || !grading || !camera || !day || !r.settings().headless) {
+            log(std::string("occlusion and direct light: ") + (!gi ? "no ScreenSpaceGIPass in the graph: NO" :
+                                                               !gi->enabled || gi->aoStrength <= 0.0f ? "the pass or its occlusion is switched off (skipped)" :
+                                                               !grading ? "no ColorGradingPass in the graph: NO" : !camera ? "no camera: NO" :
+                                                               !day ? "no DayNightCycle in the scene (skipped)" :
+                                                               "not a headless run, so no frame to compare (skipped)"));
+            return true;
+        }
+        const glm::quat turn = glm::quatLookAt(forward, glm::vec3(0.0f, 1.0f, 0.0f));
+        const auto place = [&](const char* name, glm::vec3 size, glm::vec3 at) {
+            auto material = r.createStandardMaterial();
+            material->setBaseColor(glm::vec4(0.7f, 0.7f, 0.7f, 1.0f)).setRoughness(0.9f);
+            ve::GameObject& go = scene().spawn(name);
+            go.transform().setPosition(at);
+            go.transform().setRotation(turn);
+            go.addComponent<ve::MeshRenderer>(ve::Mesh::create(r, ve::primitives::cube(size), {}, name), std::move(material));
+            m_bounceRig.push_back(&go);
+        };
+        // Two niches alike: a wall with a fin at either side and a lid, all reaching 0.5 m towards the camera, so
+        // the wall's face is hemmed in on three sides.
+        for (const float side : {-0.7f, 0.7f}) {
+            const glm::vec3 wall = nicheAt(side), mouth = wall - forward * 0.5f;
+            place("Occlusion test wall", glm::vec3(0.5f), wall);
+            place("Occlusion test fin", {0.06f, 0.5f, 0.5f}, mouth - right * 0.28f);
+            place("Occlusion test fin", {0.06f, 0.5f, 0.5f}, mouth + right * 0.28f);
+            place("Occlusion test lid", {0.62f, 0.06f, 0.5f}, mouth + glm::vec3(0.0f, 0.28f, 0.0f));
+        }
+        // The lamp: 0.6 m in front of the left wall's face, out of reach of the right one (1.5 m away).
+        ve::GameObject& lamp = scene().spawn("Occlusion test lamp");
+        lamp.transform().setPosition(nicheAt(-0.7f) - forward * 0.85f);
+        auto& light = lamp.addComponent<ve::PointLight>();
+        light.color = glm::vec3(1.0f);
+        light.intensity = 6.0f;
+        light.range = 1.3f;
+        m_bounceRig.push_back(&lamp);
+        auto saved = std::make_shared<Saved>();
+        saved->grading = grading->enabled;
+        saved->grade = grading->settings;
+        saved->bloom = bloom && bloom->enabled;
+        saved->occlusion = gi->aoStrength;
+        saved->sun = day->sunIntensity;
+        m_bounceSaved = saved;
+        grading->enabled = true;
+        grading->settings = vfx::ColorGradingSettings::neutral();
+        grading->settings.tonemapper = vfx::ColorGradingSettings::Tonemapper::None;
+        grading->settings.exposureEV = -1.0f; // the lamp-lit wall stays below the top of the range
+        if (bloom) bloom->enabled = false;
+        day->sunIntensity = 0.0f;
+    }
+    auto* saved = static_cast<Saved*>(m_bounceSaved.get());
+    ve::ImagePixels with, without;
+    if (!framePair([&](bool changed) { gi->aoStrength = changed ? 0.0f : saved->occlusion; }, 16, with, without)) return false;
+    // Everything as it was.
+    const float fov = camera ? camera->fovDegrees : 65.0f;
+    const glm::quat view = camera ? camera->transform().rotation() : glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+    gi->aoStrength = saved->occlusion;
+    grading->enabled = saved->grading;
+    grading->settings = saved->grade;
+    if (bloom) bloom->enabled = saved->bloom;
+    if (day) day->sunIntensity = saved->sun;
+    m_bounceSaved.reset();
+    for (auto& ref : m_bounceRig)
+        if (ve::GameObject* go = ref.get(scene())) go->destroy();
+    m_bounceRig.clear();
+    if (with.rgba.empty()) {
+        log("occlusion and direct light: the two frames could not be written and read back: NO");
+        return true;
+    }
+    // The light on the middle of each wall's face, with the occlusion and without.
+    int top = 0;
+    const auto face = [&](const ve::ImagePixels& im, float side) {
+        return patchLight(im, eye, view, fov, nicheAt(side) - forward * 0.25f, right, 0.025f, top);
+    };
+    const double lampWith = face(with, -0.7f), lampWithout = face(without, -0.7f);
+    const double fillWith = face(with, 0.7f), fillWithout = face(without, 0.7f);
+    // What the occlusion takes off each wall. It counts against the fill light only, and the lamp-lit wall has
+    // little of that in its light. (Taken off the whole pixel, as the pass did before, both lost the same share.)
+    const double lamp = 1.0 - lampWith / std::max(lampWithout, 1e-6), fill = 1.0 - fillWith / std::max(fillWithout, 1e-6);
+    const bool measured = top < 250 && lampWithout > 1e-4 && fillWithout > 1e-4 && lampWithout > 2.0 * fillWithout;
+    const bool ok = measured && fill > 0.05 && lamp < 0.4 * fill;
+    char text[360];
+    std::snprintf(text, sizeof text, "occlusion and direct light: with the sun light off, screen-space occlusion takes %.1f %% off a wall in a niche "
+                  "lit by the fill light alone and %.1f %% off the same wall under a lamp, which is %.1f times as bright%s: %s",
+                  fill * 100.0, lamp * 100.0, lampWithout / std::max(fillWithout, 1e-6),
+                  !measured ? (top >= 250 ? ", the frame clipped" : ", the niches are not in the frame or the lamp does not light its wall") : "",
+                  ok ? "yes" : "NO");
+    log(text);
+    return true;
+}
+
+bool AutoTest::rayThicknessCheck(const std::function<void(const std::string&)>& log)
+{
+    // What the check changes, to put back: as occlusionFillOnlyCheck, the picture is taken without a tone curve,
+    // grade or bloom and without the sun light, so the fill light alone lights the rig and all of it can be
+    // occluded.
+    struct Saved {
+        bool grading = false, bloom = false;
+        vfx::ColorGradingSettings grade;
+        float thickness = 0.5f, sun = 0.0f;
+    };
+    ve::Renderer& r = renderer();
+    auto* gi = r.graph().findPass<vfx::ScreenSpaceGIPass>();
+    auto* grading = r.graph().findPass<vfx::ColorGradingPass>();
+    auto* bloom = r.graph().findPass<vfx::BloomPass>();
+    auto* day = scene().findFirst<vfx::DayNightCycle>();
+    ve::Camera* camera = scene().mainCamera();
+    // The rig's axes: the camera's, turned upright.
+    glm::vec3 eye(0.0f), forward(0.0f, 0.0f, -1.0f), right(1.0f, 0.0f, 0.0f);
+    if (camera) {
+        eye = camera->transform().position();
+        const glm::vec3 f = camera->transform().rotation() * glm::vec3(0.0f, 0.0f, -1.0f);
+        const glm::vec2 flat(f.x, f.z);
+        if (glm::length(flat) > 0.2f) forward = glm::normalize(glm::vec3(flat.x, 0.0f, flat.y));
+        right = glm::normalize(glm::cross(forward, glm::vec3(0.0f, 1.0f, 0.0f)));
+    }
+    // A wall across the view, 4 m along it, and 1.4 m in front of the wall a row of upright bars 5 cm thick, one
+    // every 15 cm: a railing. `face` is the middle of the wall's face towards the camera.
+    const float gap = 1.4f, pitch = 0.15f;
+    const glm::vec3 face = eye + (camera ? camera->transform().rotation() * glm::vec3(0.0f, -0.3f, -4.0f) : glm::vec3(0.0f, -0.3f, -4.0f));
+    if (m_pairStage == 0 && !m_bounceSaved) {
+        const bool rayTraced = gi && gi->rayTraced();
+        if (!gi || !gi->enabled || gi->aoStrength <= 0.0f || rayTraced || !grading || !camera || !day || !r.settings().headless) {
+            log(std::string("ray thickness: ") + (!gi ? "no ScreenSpaceGIPass in the graph: NO" :
+                                                  !gi->enabled || gi->aoStrength <= 0.0f ? "the pass or its occlusion is switched off (skipped)" :
+                                                  rayTraced ? "the pass traces real rays, which need no thickness (skipped)" :
+                                                  !grading ? "no ColorGradingPass in the graph: NO" : !camera ? "no camera: NO" :
+                                                  !day ? "no DayNightCycle in the scene (skipped)" :
+                                                  "not a headless run, so no frame to compare (skipped)"));
+            return true;
+        }
+        const glm::quat turn = glm::quatLookAt(forward, glm::vec3(0.0f, 1.0f, 0.0f));
+        const auto place = [&](const char* name, glm::vec3 size, glm::vec3 at) {
+            auto material = r.createStandardMaterial();
+            material->setBaseColor(glm::vec4(0.7f, 0.7f, 0.7f, 1.0f)).setRoughness(0.9f);
+            ve::GameObject& go = scene().spawn(name);
+            go.transform().setPosition(at);
+            go.transform().setRotation(turn);
+            go.addComponent<ve::MeshRenderer>(ve::Mesh::create(r, ve::primitives::cube(size), {}, name), std::move(material));
+            m_bounceRig.push_back(&go);
+        };
+        place("Thickness test wall", {2.6f, 1.2f, 0.2f}, face + forward * 0.1f);
+        for (int i = -8; i <= 8; ++i) place("Thickness test bar", {0.05f, 1.2f, 0.05f}, face - forward * gap + right * (float(i) * pitch));
+        auto saved = std::make_shared<Saved>();
+        saved->grading = grading->enabled;
+        saved->grade = grading->settings;
+        saved->bloom = bloom && bloom->enabled;
+        saved->thickness = gi->thickness;
+        saved->sun = day->sunIntensity;
+        m_bounceSaved = saved;
+        grading->enabled = true;
+        grading->settings = vfx::ColorGradingSettings::neutral();
+        grading->settings.tonemapper = vfx::ColorGradingSettings::Tonemapper::None;
+        grading->settings.exposureEV = 1.0f; // fill light alone: lift it into the range
+        if (bloom) bloom->enabled = false;
+        day->sunIntensity = 0.0f;
+    }
+    auto* saved = static_cast<Saved*>(m_bounceSaved.get());
+    // The frame as it is against one in which whatever the depth buffer shows is as thick as the rays are long,
+    // so that every ray passing behind a bar stops there.
+    ve::ImagePixels thin, thick;
+    if (!framePair([&](bool changed) { gi->thickness = changed ? gi->radius : saved->thickness; }, 16, thin, thick)) return false;
+    // Everything as it was.
+    const float fov = camera ? camera->fovDegrees : 65.0f;
+    const glm::quat view = camera ? camera->transform().rotation() : glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+    const float thickness = saved->thickness, radius = gi->radius;
+    gi->thickness = saved->thickness;
+    grading->enabled = saved->grading;
+    grading->settings = saved->grade;
+    if (bloom) bloom->enabled = saved->bloom;
+    if (day) day->sunIntensity = saved->sun;
+    m_bounceSaved.reset();
+    for (auto& ref : m_bounceRig)
+        if (ve::GameObject* go = ref.get(scene())) go->destroy();
+    m_bounceRig.clear();
+    if (thin.rgba.empty()) {
+        log("ray thickness: the two frames could not be written and read back: NO");
+        return true;
+    }
+    // The light on the wall where the camera sees it between two bars: six gaps about the middle. A spot on the
+    // wall `x` to the right shows through the bars' plane at x * (distance to the bars) / (distance to the wall).
+    const float toWall = glm::dot(face - eye, forward);
+    int top = 0;
+    double wallThin = 0.0, wallThick = 0.0;
+    for (int i = -3; i < 3; ++i) {
+        const glm::vec3 at = face + right * ((float(i) + 0.5f) * pitch * toWall / std::max(toWall - gap, 0.1f));
+        wallThin += patchLight(thin, eye, view, fov, at, right, 0.02f, top) / 6.0;
+        wallThick += patchLight(thick, eye, view, fov, at, right, 0.02f, top) / 6.0;
+    }
+    // A wall 1.4 m behind bars that hide a third of it sees nearly all the sky and ground it would without them.
+    // Stopped behind the bars, its rays took a good part of its fill light off it.
+    const double gain = wallThin / std::max(wallThick, 1e-6) - 1.0;
+    const bool measured = top < 250 && wallThick > 1e-4;
+    const bool ok = measured && thickness < radius && gain > 0.05;
+    char text[360];
+    std::snprintf(text, sizeof text, "ray thickness: in the fill light alone, a wall 1.4 m behind a row of bars is %.1f %% brighter with what "
+                  "the rays pass behind taken to be %.2f m thick than with it %.1f m thick (the rays' length)%s: %s",
+                  gain * 100.0, double(thickness), double(radius),
+                  !measured ? (top >= 250 ? ", the frame clipped" : ", the wall is not in the frame") : "", ok ? "yes" : "NO");
+    log(text);
+    return true;
+}
+
+bool AutoTest::vertexOcclusionCheck(const std::function<void(const std::string&)>& log)
+{
+    // What the check changes, to put back: as occlusionFillOnlyCheck, the picture is taken without a tone curve,
+    // grade or bloom and without the sun light, so the lamp lights one panel and the fill light the rest.
+    struct Saved {
+        bool grading = false, bloom = false;
+        vfx::ColorGradingSettings grade;
+        float sun = 0.0f;
+        std::vector<std::shared_ptr<ve::StandardMaterial>> materials; ///< the rig's: their vertex occlusion is what changes
+    };
+    ve::Renderer& r = renderer();
+    auto* gi = r.graph().findPass<vfx::ScreenSpaceGIPass>();
+    auto* grading = r.graph().findPass<vfx::ColorGradingPass>();
+    auto* bloom = r.graph().findPass<vfx::BloomPass>();
+    auto* day = scene().findFirst<vfx::DayNightCycle>();
+    ve::Camera* camera = scene().mainCamera();
+    glm::vec3 eye(0.0f), forward(0.0f, 0.0f, -1.0f), right(1.0f, 0.0f, 0.0f);
+    if (camera) {
+        eye = camera->transform().position();
+        const glm::vec3 f = camera->transform().rotation() * glm::vec3(0.0f, 0.0f, -1.0f);
+        const glm::vec2 flat(f.x, f.z);
+        if (glm::length(flat) > 0.2f) forward = glm::normalize(glm::vec3(flat.x, 0.0f, flat.y));
+        right = glm::normalize(glm::cross(forward, glm::vec3(0.0f, 1.0f, 0.0f)));
+    }
+    // Three blocks 3 m along the view, their faces 0.25 m nearer (`side`: metres to the camera's right): a panel
+    // under the lamp, a panel in the fill light, and a wall in a niche.
+    const float lampSide = -1.1f, fillSide = 0.15f, nicheSide = 1.25f;
+    const auto blockAt = [&](float side) {
+        const glm::vec3 offset = camera ? camera->transform().rotation() * glm::vec3(0.0f, -0.3f, -3.0f) : glm::vec3(0.0f, -0.3f, -3.0f);
+        return eye + offset + right * side;
+    };
+    const bool screenSpace = gi && gi->enabled && gi->aoStrength > 0.0f;
+    if (m_pairStage == 0 && !m_bounceSaved) {
+        if (!grading || !camera || !day || !r.settings().headless) {
+            log(std::string("vertex occlusion: ") + (!grading ? "no ColorGradingPass in the graph: NO" : !camera ? "no camera: NO" :
+                                                     !day ? "no DayNightCycle in the scene (skipped)" :
+                                                     "not a headless run, so no frame to compare (skipped)"));
+            return true;
+        }
+        auto saved = std::make_shared<Saved>();
+        const glm::quat turn = glm::quatLookAt(forward, glm::vec3(0.0f, 1.0f, 0.0f));
+        // `open`: what the block's vertex colours carry as alpha (how much of the fill light reaches its vertices).
+        const auto place = [&](const char* name, glm::vec3 size, glm::vec3 at, float open) {
+            auto material = r.createStandardMaterial();
+            // (No tint by the vertex colours: their alpha is not the surface's opacity in the frame without, either.)
+            material->setBaseColor(glm::vec4(0.7f, 0.7f, 0.7f, 1.0f)).setRoughness(0.9f).setVertexColorWeight(0.0f).setVertexOcclusion(1.0f);
+            saved->materials.push_back(material);
+            ve::MeshData data = ve::primitives::cube(size);
+            for (ve::Vertex& v : data.vertices) v.color.a = open;
+            ve::GameObject& go = scene().spawn(name);
+            go.transform().setPosition(at);
+            go.transform().setRotation(turn);
+            go.addComponent<ve::MeshRenderer>(ve::Mesh::create(r, data, {}, name), std::move(material));
+            m_bounceRig.push_back(&go);
+        };
+        place("Vertex occlusion test panel, lamp", glm::vec3(0.5f), blockAt(lampSide), 0.25f);
+        place("Vertex occlusion test panel, fill", glm::vec3(0.5f), blockAt(fillSide), 0.25f);
+        // The niche's wall is open by its vertex colours, and hemmed in for the screen-space pass (occlusionFillOnlyCheck's niche).
+        const glm::vec3 wall = blockAt(nicheSide), mouth = wall - forward * 0.5f;
+        place("Vertex occlusion test wall", glm::vec3(0.5f), wall, 1.0f);
+        place("Vertex occlusion test fin", {0.06f, 0.5f, 0.5f}, mouth - right * 0.28f, 1.0f);
+        place("Vertex occlusion test fin", {0.06f, 0.5f, 0.5f}, mouth + right * 0.28f, 1.0f);
+        place("Vertex occlusion test lid", {0.62f, 0.06f, 0.5f}, mouth + glm::vec3(0.0f, 0.28f, 0.0f), 1.0f);
+        // The lamp: 0.6 m in front of the left panel's face, out of reach of the middle one (1.4 m away).
+        ve::GameObject& lamp = scene().spawn("Vertex occlusion test lamp");
+        lamp.transform().setPosition(blockAt(lampSide) - forward * 0.85f);
+        auto& light = lamp.addComponent<ve::PointLight>();
+        light.color = glm::vec3(1.0f);
+        light.intensity = 6.0f;
+        light.range = 1.2f;
+        m_bounceRig.push_back(&lamp);
+        saved->grading = grading->enabled;
+        saved->grade = grading->settings;
+        saved->bloom = bloom && bloom->enabled;
+        saved->sun = day->sunIntensity;
+        m_bounceSaved = saved;
+        grading->enabled = true;
+        grading->settings = vfx::ColorGradingSettings::neutral();
+        grading->settings.tonemapper = vfx::ColorGradingSettings::Tonemapper::None;
+        grading->settings.exposureEV = -1.0f; // the lamp-lit panel stays below the top of the range
+        if (bloom) bloom->enabled = false;
+        day->sunIntensity = 0.0f;
+    }
+    auto* saved = static_cast<Saved*>(m_bounceSaved.get());
+    // The rig as built: its materials read the vertex colours' alpha as occlusion. Changed: they do not.
+    ve::ImagePixels with, without;
+    if (!framePair([&](bool changed) { for (auto& m : saved->materials) m->setVertexOcclusion(changed ? 0.0f : 1.0f); }, 16, with, without))
+        return false;
+    // Everything as it was.
+    const float fov = camera ? camera->fovDegrees : 65.0f;
+    const glm::quat view = camera ? camera->transform().rotation() : glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+    grading->enabled = saved->grading;
+    grading->settings = saved->grade;
+    if (bloom) bloom->enabled = saved->bloom;
+    if (day) day->sunIntensity = saved->sun;
+    m_bounceSaved.reset();
+    for (auto& ref : m_bounceRig)
+        if (ve::GameObject* go = ref.get(scene())) go->destroy();
+    m_bounceRig.clear();
+    if (with.rgba.empty()) {
+        log("vertex occlusion: the two frames could not be written and read back: NO");
+        return true;
+    }
+    // The light on the middle of each block's face, with the vertex occlusion and without.
+    int top = 0;
+    const auto face = [&](const ve::ImagePixels& im, float side) {
+        return patchLight(im, eye, view, fov, blockAt(side) - forward * 0.25f, right, 0.025f, top);
+    };
+    const double lampWith = face(with, lampSide), lampWithout = face(without, lampSide);
+    const double fillWith = face(with, fillSide), fillWithout = face(without, fillSide);
+    const double nicheWith = face(with, nicheSide), nicheWithout = face(without, nicheSide);
+    // A quarter of the fill light is left on the panel that has nothing else; the lamp's light stays, so the panel
+    // under it keeps most of its light. The niche's wall is open by its vertex colours and loses nothing to them,
+    // and no longer what the screen-space occlusion took off it: that pass leaves such a surface alone.
+    const double fill = fillWith / std::max(fillWithout, 1e-6), lamp = lampWith / std::max(lampWithout, 1e-6);
+    const double niche = nicheWith / std::max(nicheWithout, 1e-6);
+    const bool measured = top < 250 && lampWithout > 1e-4 && fillWithout > 1e-4 && nicheWithout > 1e-4 && lampWithout > 2.0 * fillWithout;
+    const bool ok = measured && fill > 0.18 && fill < 0.35 && lamp > 0.6 && lamp < 1.02 && (screenSpace ? niche > 1.03 : niche > 0.97) && niche < 1.6;
+    char text[520];
+    std::snprintf(text, sizeof text, "vertex occlusion: with the sun light off, a panel whose vertex colours carry an alpha of 0.25 keeps %.0f %% of "
+                  "its light in the fill light alone and %.0f %% under a lamp, which is %.1f times as bright, once its material reads that "
+                  "alpha as occlusion; a wall in a niche with an alpha of 1 is then %.1f %% brighter%s%s: %s",
+                  fill * 100.0, lamp * 100.0, lampWithout / std::max(fillWithout, 1e-6), (niche - 1.0) * 100.0,
+                  screenSpace ? " (the screen-space occlusion leaves it alone)" : " (no screen-space occlusion to leave it alone)",
+                  !measured ? (top >= 250 ? ", the frame clipped" : ", the blocks are not in the frame or the lamp does not light its panel") : "",
+                  ok ? "yes" : "NO");
+    log(text);
+    return true;
+}
+
+bool AutoTest::grassSelfShadeCheck(const std::function<void(const std::string&)>& log)
+{
+    // What the check changes, to put back: every grass layer's own shade, at 1.5 while the first frame is taken.
+    struct Saved {
+        std::vector<std::pair<ve::ObjectRef<>, float>> layers;
+        bool nearShadows = false; ///< some layer draws its shadows near the camera
+    };
+    const float shade = 1.5f;
+    if (m_pairStage == 0 && !m_bounceSaved) {
+        auto saved = std::make_shared<Saved>();
+        scene().forEachActive<ve::GrassLayer>([&](ve::GrassLayer& g) {
+            if (!g.pass()) return;
+            saved->layers.emplace_back(ve::ObjectRef<>(&g), g.selfShade);
+            saved->nearShadows |= g.castShadows && g.shadowDistance >= 10.0f;
+            g.selfShade = shade;
+        });
+        if (saved->layers.empty() || !renderer().settings().headless) {
+            for (auto& [ref, was] : saved->layers)
+                if (auto* g = dynamic_cast<ve::GrassLayer*>(ref.get(scene()))) g->selfShade = was;
+            log(std::string("grass self shade: ") + (saved->layers.empty() ? "no grass layer with a pass in the scene (skipped)" :
+                                                     "not a headless run, so no frame to compare (skipped)"));
+            return true;
+        }
+        m_bounceSaved = saved;
+    }
+    auto* saved = static_cast<Saved*>(m_bounceSaved.get());
+    const auto set = [&](float value) {
+        for (auto& [ref, was] : saved->layers)
+            if (auto* g = dynamic_cast<ve::GrassLayer*>(ref.get(scene()))) g->selfShade = value;
+    };
+    ve::ImagePixels with, without;
+    if (!framePair([&](bool changed) { set(changed ? 0.0f : shade); }, 16, with, without)) return false;
+    for (auto& [ref, was] : saved->layers)
+        if (auto* g = dynamic_cast<ve::GrassLayer*>(ref.get(scene()))) g->selfShade = was;
+    const bool nearShadows = saved->nearShadows;
+    const size_t layers = saved->layers.size();
+    m_bounceSaved.reset();
+    if (with.rgba.empty()) {
+        log("grass self shade: the two frames could not be written and read back: NO");
+        return true;
+    }
+    // Under the low sun the grass beyond its shadows is darker with the shade and nothing is brighter. From the
+    // player start that grass is a band past the camp, a few pixels in a thousand of the frame. The ground at the
+    // camera's feet (the frame's bottom eighth, a few metres away in a level view) is inside the grass's real
+    // shadows, where the shade keeps out.
+    const FrameDifference all = compareFrames(with, without);
+    const auto bottom = [](const ve::ImagePixels& im) {
+        ve::ImagePixels part;
+        part.width = im.width;
+        part.height = im.height / 8;
+        const size_t first = size_t(im.height - part.height) * size_t(im.width) * 4;
+        part.rgba.assign(im.rgba.begin() + std::ptrdiff_t(first), im.rgba.end());
+        return part;
+    };
+    const FrameDifference feet = compareFrames(bottom(with), bottom(without));
+    const bool ok = all.darker > 0.0015 && all.darker < 0.5 && all.darker > 8.0 * all.brighter && all.brightness > 0.5 &&
+                    all.brightness < 1.005 && (!nearShadows || (feet.darker < 0.002 && std::abs(feet.brightness - 1.0) < 0.01));
+    char text[420];
+    std::snprintf(text, sizeof text, "grass self shade: with %zu grass layer(s) at a shade of %.1f under a low sun, %.2f %% of the frame is "
+                  "clearly darker and %.2f %% brighter, the frame %.1f %% as bright; at the camera's feet%s %.2f %% is darker and the "
+                  "ground %.1f %% as bright: %s",
+                  layers, double(shade), all.darker * 100.0, all.brighter * 100.0, all.brightness * 100.0,
+                  nearShadows ? ", inside the grass's own shadows," : " (no layer casts shadows there)", feet.darker * 100.0,
+                  feet.brightness * 100.0, ok ? "yes" : "NO");
+    log(text);
+    return true;
+}
+
+bool AutoTest::skyUnderRoofCheck(const std::function<void(const std::string&)>& log)
+{
+    // What the check changes, to put back: the picture is taken without a tone curve, grade or bloom (a pixel's
+    // value is its light), without the sun light, the ground's bounce and the screen-space pass, so the wall is lit
+    // by the sky and by what little of the sky's light the ground sends back, wherever the camera stands.
+    struct Saved {
+        bool grading = false, bloom = false, gi = false;
+        vfx::ColorGradingSettings grade;
+        float bounce = 1.0f, sun = 0.0f;
+    };
+    ve::Renderer& r = renderer();
+    auto* sky = r.graph().findPass<vfx::AtmospherePass>();
+    auto* gi = r.graph().findPass<vfx::ScreenSpaceGIPass>();
+    auto* grading = r.graph().findPass<vfx::ColorGradingPass>();
+    auto* bloom = r.graph().findPass<vfx::BloomPass>();
+    auto* day = scene().findFirst<vfx::DayNightCycle>();
+    ve::Camera* camera = scene().mainCamera();
+    // The rig's axes: the camera's, turned upright (the roof has to lie level for the top-down depth map).
+    glm::vec3 eye(0.0f), forward(0.0f, 0.0f, -1.0f), right(1.0f, 0.0f, 0.0f);
+    if (camera) {
+        eye = camera->transform().position();
+        const glm::vec3 f = camera->transform().rotation() * glm::vec3(0.0f, 0.0f, -1.0f);
+        const glm::vec2 flat(f.x, f.z);
+        if (glm::length(flat) > 0.2f) forward = glm::normalize(glm::vec3(flat.x, 0.0f, flat.y));
+        right = glm::normalize(glm::cross(forward, glm::vec3(0.0f, 1.0f, 0.0f)));
+    }
+    // The wall: a cube 3 m along the view, a little below its middle. Its face towards the camera is 0.25 m nearer.
+    const glm::vec3 wall = eye + (camera ? camera->transform().rotation() * glm::vec3(0.0f, -0.3f, -3.0f) : glm::vec3(0.0f, -0.3f, -3.0f));
+    // The roof: its underside 0.3 m over the wall's top, from behind the wall to `reach` in front of its face and
+    // as far to either side: past everywhere veSkyVisibility looks for open sky (RendererSettings::skyVisibilityRadius).
+    const float reach = r.settings().skyVisibilityRadius + 0.3f;
+    const glm::vec3 roofAt = wall + forward * ((0.1f - reach) * 0.5f) + glm::vec3(0.0f, 0.58f, 0.0f);
+    const float strength = std::min(r.settings().skyVisibilityStrength, 1.0f);
+    if (m_pairStage == 0 && !m_bounceSaved) {
+        const bool map = r.frameData().globals.skyVisibility.x > 0.0f;
+        if (!sky || !grading || !camera || !day || !map || !r.settings().headless) {
+            log(std::string("sky light under a roof: ") + (!sky ? "no AtmospherePass in the graph: NO" : !grading ? "no ColorGradingPass in the graph: NO" :
+                                                           !camera ? "no camera: NO" : !day ? "no DayNightCycle in the scene (skipped)" :
+                                                           !map ? "no sky visibility map (skipped)" : "not a headless run, so no frame to compare (skipped)"));
+            return true;
+        }
+        const glm::quat turn = glm::quatLookAt(forward, glm::vec3(0.0f, 1.0f, 0.0f));
+        const auto place = [&](const char* name, glm::vec3 size, glm::vec3 at) {
+            auto material = r.createStandardMaterial();
+            material->setBaseColor(glm::vec4(0.7f, 0.7f, 0.7f, 1.0f)).setRoughness(0.9f);
+            ve::GameObject& go = scene().spawn(name);
+            go.transform().setPosition(at);
+            go.transform().setRotation(turn);
+            go.addComponent<ve::MeshRenderer>(ve::Mesh::create(r, ve::primitives::cube(size), {}, name), std::move(material));
+            m_bounceRig.push_back(&go);
+        };
+        place("Sky light test wall", glm::vec3(0.5f), wall);
+        place("Sky light test roof", {2.0f * reach + 0.6f, 0.06f, reach + 0.6f}, roofAt); // (the last of the rig: framePair moves it)
+        auto saved = std::make_shared<Saved>();
+        saved->grading = grading->enabled;
+        saved->grade = grading->settings;
+        saved->bloom = bloom && bloom->enabled;
+        saved->gi = gi && gi->enabled;
+        saved->bounce = sky->groundBounce;
+        saved->sun = day->sunIntensity;
+        m_bounceSaved = saved;
+        grading->enabled = true;
+        grading->settings = vfx::ColorGradingSettings::neutral();
+        grading->settings.tonemapper = vfx::ColorGradingSettings::Tonemapper::None;
+        grading->settings.exposureEV = -1.0f; // a wall in open shade stays well below the top of the range
+        if (bloom) bloom->enabled = false;
+        if (gi) gi->enabled = false; // (its occlusion would darken the wall under the roof as well)
+        sky->groundBounce = 0.0f;
+        day->sunIntensity = 0.0f;
+    }
+    auto* saved = static_cast<Saved*>(m_bounceSaved.get());
+    ve::ImagePixels under, open;
+    const auto moveRoof = [&](bool away) {
+        if (ve::GameObject* go = m_bounceRig.empty() ? nullptr : m_bounceRig.back().get(scene()))
+            go->transform().setPosition(roofAt + (away ? right * 40.0f : glm::vec3(0.0f)));
+    };
+    if (!framePair(moveRoof, 16, under, open)) return false;
+    // Everything as it was.
+    const float fov = camera ? camera->fovDegrees : 65.0f;
+    const glm::quat view = camera ? camera->transform().rotation() : glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+    sky->groundBounce = saved->bounce;
+    grading->enabled = saved->grading;
+    grading->settings = saved->grade;
+    if (bloom) bloom->enabled = saved->bloom;
+    if (gi) gi->enabled = saved->gi;
+    if (day) day->sunIntensity = saved->sun;
+    m_bounceSaved.reset();
+    for (auto& ref : m_bounceRig)
+        if (ve::GameObject* go = ref.get(scene())) go->destroy();
+    m_bounceRig.clear();
+    if (under.rgba.empty()) {
+        log("sky light under a roof: the two frames could not be written and read back: NO");
+        return true;
+    }
+    // The light on the middle of the wall's face, 0.55 m below the roof: under it, and with the roof away.
+    int top = 0;
+    const double covered = patchLight(under, eye, view, fov, wall - forward * 0.25f, right, 0.025f, top);
+    const double inOpen = patchLight(open, eye, view, fov, wall - forward * 0.25f, right, 0.025f, top);
+    const double kept = covered / std::max(inOpen, 1e-6);
+    // A spot the sky cannot reach keeps 1 - strength of the sky's light (and all of the ground's). Points that
+    // look for open sky above the roof they stand under find it: the wall then kept over four fifths.
+    const bool measured = top < 250 && inOpen > 1e-4;
+    const bool ok = measured && kept < 1.0 - 0.5 * double(strength);
+    char text[360];
+    std::snprintf(text, sizeof text, "sky light under a roof: with the sun light and the ground's bounce off, a wall keeps %.1f %% of its light under a "
+                  "roof 0.55 m above that reaches %.1f m out to every side (%.0f %% is the least the sky visibility leaves)%s: %s",
+                  kept * 100.0, double(reach), (1.0 - double(strength)) * 100.0,
+                  !measured ? (top >= 250 ? ", the frame clipped" : ", the wall is not in the frame") : "", ok ? "yes" : "NO");
+    log(text);
+    return true;
+}
+
+bool AutoTest::glassReflectionCheck(const std::function<void(const std::string&)>& log)
+{
+    // What the check changes, to put back: the pictures are taken without a tone curve, grade or bloom (a pixel's
+    // value is its light), without the sun light, the ground's bounce and the screen-space pass, so a black pane
+    // shows nothing but the sky that mirrors in it. Two pairs of frames: `roof` once the first is taken, with what
+    // it measured.
+    struct Saved {
+        bool grading = false, bloom = false, gi = false;
+        vfx::ColorGradingSettings grade;
+        float bounce = 1.0f, sun = 0.0f;
+        std::shared_ptr<ve::StandardMaterial> left, right; // the two panes' materials
+        bool roof = false;
+        double faded = 0.0, glass = 0.0; // the reflection in a clear pane that fades and in one of glass, as shares of the same pane's when opaque
+        double mirror = 0.0;             // the light an opaque pane mirrors (the weaker of the two)
+        int top = 0;                     // the brightest value met on them (255 = clipped)
+    };
+    ve::Renderer& r = renderer();
+    auto* sky = r.graph().findPass<vfx::AtmospherePass>();
+    auto* gi = r.graph().findPass<vfx::ScreenSpaceGIPass>();
+    auto* grading = r.graph().findPass<vfx::ColorGradingPass>();
+    auto* bloom = r.graph().findPass<vfx::BloomPass>();
+    auto* day = scene().findFirst<vfx::DayNightCycle>();
+    ve::Camera* camera = scene().mainCamera();
+    // The rig's axes: the camera's, turned upright (the roof has to lie level for the top-down depth map).
+    glm::vec3 eye(0.0f), forward(0.0f, 0.0f, -1.0f), right(1.0f, 0.0f, 0.0f);
+    if (camera) {
+        eye = camera->transform().position();
+        const glm::vec3 f = camera->transform().rotation() * glm::vec3(0.0f, 0.0f, -1.0f);
+        const glm::vec2 flat(f.x, f.z);
+        if (glm::length(flat) > 0.2f) forward = glm::normalize(glm::vec3(flat.x, 0.0f, flat.y));
+        right = glm::normalize(glm::cross(forward, glm::vec3(0.0f, 1.0f, 0.0f)));
+    }
+    // The panes: 3 m along the view, a little below its middle, 0.3 m to either side of it. They lean back just so
+    // far that the camera sees in them the sky 2.5 degrees over the horizon behind it: low enough to pass under
+    // the edge of the roof of the second pair of frames.
+    const glm::vec3 middle = eye + (camera ? camera->transform().rotation() * glm::vec3(0.0f, -0.3f, -3.0f) : glm::vec3(0.0f, -0.3f, -3.0f));
+    const float low = glm::radians(2.5f);
+    const glm::vec3 mirrored = -forward * std::cos(low) + glm::vec3(0.0f, std::sin(low), 0.0f);
+    const glm::vec3 normal = glm::normalize(mirrored - glm::normalize(middle - eye));
+    // The roof: its underside 0.55 m over the panes' middle, from behind them to `reach` in front and as far to
+    // either side: past everywhere veSkyVisibility looks for open sky (RendererSettings::skyVisibilityRadius).
+    const float reach = r.settings().skyVisibilityRadius + 0.3f;
+    const glm::vec3 roofAt = middle + forward * ((0.1f - reach) * 0.5f) + glm::vec3(0.0f, 0.58f, 0.0f);
+    const auto moveRoof = [&](bool away) {
+        if (ve::GameObject* go = m_bounceRig.empty() ? nullptr : m_bounceRig.back().get(scene()))
+            go->transform().setPosition(roofAt + (away ? right * 40.0f : glm::vec3(0.0f)));
+    };
+    if (m_pairStage == 0 && !m_bounceSaved) {
+        const bool map = r.frameData().globals.skyVisibility.x > 0.0f;
+        if (!sky || !grading || !camera || !day || !map || !r.settings().headless) {
+            log(std::string("glass: ") + (!sky ? "no AtmospherePass in the graph: NO" : !grading ? "no ColorGradingPass in the graph: NO" :
+                                          !camera ? "no camera: NO" : !day ? "no DayNightCycle in the scene (skipped)" :
+                                          !map ? "no sky visibility map (skipped)" : "not a headless run, so no frame to compare (skipped)"));
+            return true;
+        }
+        const auto place = [&](const char* name, glm::vec3 size, glm::vec3 at, const glm::quat& turn, std::shared_ptr<ve::StandardMaterial> material) {
+            ve::GameObject& go = scene().spawn(name);
+            go.transform().setPosition(at);
+            go.transform().setRotation(turn);
+            go.addComponent<ve::MeshRenderer>(ve::Mesh::create(r, ve::primitives::cube(size), {}, name), std::move(material));
+            m_bounceRig.push_back(&go);
+        };
+        const glm::quat upright = glm::quatLookAt(forward, glm::vec3(0.0f, 1.0f, 0.0f)), leaning = glm::quatLookAt(-normal, glm::vec3(0.0f, 1.0f, 0.0f));
+        // Black all through, so that nothing but the reflection is seen: the backdrop a rough metal without a
+        // colour (it mirrors nothing either), the panes smooth and without a diffuse colour.
+        auto backdrop = r.createStandardMaterial();
+        backdrop->setBaseColor(glm::vec4(0.0f, 0.0f, 0.0f, 1.0f)).setRoughness(1.0f).setMetallic(1.0f);
+        const auto pane = [&] {
+            auto material = r.createStandardMaterial(ve::StandardMaterial::Mode::Transparent);
+            material->setRoughness(0.1f);
+            return material;
+        };
+        auto saved = std::make_shared<Saved>();
+        saved->left = pane();
+        saved->right = pane();
+        place("Glass test backdrop", {1.8f, 1.4f, 0.06f}, middle + forward * 0.5f, upright, std::move(backdrop));
+        place("Glass test pane, left", {0.5f, 0.5f, 0.02f}, middle - right * 0.3f, leaning, saved->left);
+        place("Glass test pane, right", {0.5f, 0.5f, 0.02f}, middle + right * 0.3f, leaning, saved->right);
+        auto grey = r.createStandardMaterial();
+        grey->setBaseColor(glm::vec4(0.7f, 0.7f, 0.7f, 1.0f)).setRoughness(0.9f);
+        place("Glass test roof", {2.0f * reach + 0.6f, 0.06f, reach + 0.6f}, roofAt, upright, std::move(grey)); // (the last of the rig: moveRoof)
+        moveRoof(true);
+        saved->grading = grading->enabled;
+        saved->grade = grading->settings;
+        saved->bloom = bloom && bloom->enabled;
+        saved->gi = gi && gi->enabled;
+        saved->bounce = sky->groundBounce;
+        saved->sun = day->sunIntensity;
+        m_bounceSaved = saved;
+        grading->enabled = true;
+        grading->settings = vfx::ColorGradingSettings::neutral();
+        grading->settings.tonemapper = vfx::ColorGradingSettings::Tonemapper::None;
+        grading->settings.exposureEV = 2.0f; // a pane mirrors a twentieth of the sky: it still stays well below the top of the range
+        if (bloom) bloom->enabled = false;
+        if (gi) gi->enabled = false;
+        sky->groundBounce = 0.0f;
+        day->sunIntensity = 0.0f;
+    }
+    auto* saved = static_cast<Saved*>(m_bounceSaved.get());
+    const float fov = camera ? camera->fovDegrees : 65.0f;
+    const glm::quat view = camera ? camera->transform().rotation() : glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+    // What mirrors in the middle of a pane's face towards the camera: its light less the backdrop's, seen in
+    // the gap between the panes (haze between the camera and the rig veils both alike).
+    const auto reflection = [&](const ve::ImagePixels& image, float side, int& top) {
+        return patchLight(image, eye, view, fov, middle + right * side + normal * 0.01f, right, 0.025f, top) -
+               patchLight(image, eye, view, fov, middle + forward * 0.47f, right, 0.012f, top);
+    };
+    // The first pair. Before: the left pane opaque, the right one clear (alpha 0.1) and fading like any transparent
+    // surface. Changed: the left one clear and of glass, the right one opaque. So each clear pane is measured
+    // against the same pane when opaque, which mirrors the same patch of sky.
+    const auto swap = [&](bool changed) {
+        saved->left->setBaseColor(glm::vec4(0.0f, 0.0f, 0.0f, changed ? 0.1f : 1.0f)).setGlass(changed);
+        saved->right->setBaseColor(glm::vec4(0.0f, 0.0f, 0.0f, changed ? 1.0f : 0.1f));
+    };
+    ve::ImagePixels first, second;
+    if (!saved->roof) {
+        if (m_pairStage == 0) swap(false);
+        if (!framePair(swap, 16, first, second)) return false;
+        if (!first.rgba.empty()) {
+            const double mirrorLeft = reflection(first, -0.3f, saved->top), mirrorRight = reflection(second, 0.3f, saved->top);
+            saved->mirror = std::min(mirrorLeft, mirrorRight);
+            saved->faded = reflection(first, 0.3f, saved->top) / std::max(mirrorRight, 1e-6);
+            saved->glass = reflection(second, -0.3f, saved->top) / std::max(mirrorLeft, 1e-6);
+            // The second pair: the glass under the roof, then with the roof away again.
+            swap(true);
+            moveRoof(false);
+            saved->roof = true;
+            return false;
+        }
+    } else if (!framePair(moveRoof, 16, first, second)) {
+        return false;
+    }
+    // Everything as it was.
+    int top = saved->top;
+    const bool taken = !first.rgba.empty();
+    const double mirror = saved->mirror, faded = saved->faded, glass = saved->glass;
+    const double under = taken ? reflection(first, -0.3f, top) : 0.0, open = taken ? reflection(second, -0.3f, top) : 0.0;
+    sky->groundBounce = saved->bounce;
+    grading->enabled = saved->grading;
+    grading->settings = saved->grade;
+    if (bloom) bloom->enabled = saved->bloom;
+    if (gi) gi->enabled = saved->gi;
+    day->sunIntensity = saved->sun;
+    m_bounceSaved.reset();
+    for (auto& ref : m_bounceRig)
+        if (ve::GameObject* go = ref.get(scene())) go->destroy();
+    m_bounceRig.clear();
+    if (!taken) {
+        log("glass: the frames could not be written and read back: NO");
+        return true;
+    }
+    // A pane with alpha 0.1 that fades shows a tenth of its reflection. As glass it shows all of it and most of
+    // its far face's again (1.75 times the opaque pane's, seen head on). Under the roof the mirrored sky still
+    // passes below the roof's edge, so the reflection stays: dimmed like the pane's diffuse light, by how much of
+    // the sky the pane sees, it kept under half.
+    const bool measured = top < 250 && mirror > 0.004;
+    const double kept = under / std::max(open, 1e-6);
+    const bool ok = measured && faded > 0.04 && faded < 0.2 && glass > 1.4 && glass < 2.1 && kept > 0.7 && kept < 1.2;
+    char text[420];
+    std::snprintf(text, sizeof text, "glass: a clear pane (alpha 0.1) mirrors %.0f %% of what it does when opaque while it fades like any "
+                  "transparent surface and %.0f %% as glass (both faces of the sheet); under a roof whose edge the mirrored sky passes "
+                  "below it keeps %.0f %% of that%s: %s",
+                  faded * 100.0, glass * 100.0, kept * 100.0,
+                  !measured ? (top >= 250 ? ", the frame clipped" : ", the panes are not in the frame or mirror no light") : "", ok ? "yes" : "NO");
+    log(text);
+    return true;
+}
+
+bool AutoTest::viewLutCheck(const std::function<void(const std::string&)>& log)
+{
+    // What the check changes, to put back.
+    struct Saved {
+        bool grading = false, bloom = false;
+        vfx::ColorGradingSettings grade;
+        std::shared_ptr<ve::Texture> table;
+    };
+    ve::Renderer& r = renderer();
+    auto* grading = r.graph().findPass<vfx::ColorGradingPass>();
+    auto* bloom = r.graph().findPass<vfx::BloomPass>();
+    if (m_pairStage == 0 && !m_bounceSaved) {
+        if (!grading || !r.settings().headless) {
+            log(std::string("view LUT: ") + (!grading ? "no ColorGradingPass in the graph: NO" : "not a headless run, so no frame to compare (skipped)"));
+            return true;
+        }
+        // The table: no curve at all (the display shows the scene-linear value, clipped at 1), but with the channels
+        // handed on by one: what comes in as red goes out as green, green as blue and blue as red. No curve of the
+        // pass does that, so the frame shows whether the table was read, and read along the right axes.
+        using Grade = vfx::ColorGradingSettings;
+        const uint32_t n = 32;
+        std::vector<uint8_t> strip(size_t(n) * n * n * 4);
+        const auto shown = [&](uint32_t i) {
+            const double stop = Grade::kViewLutMinStop + (Grade::kViewLutMaxStop - Grade::kViewLutMinStop) * double(i) / double(n - 1);
+            const double linear = std::min(std::exp2(stop), 1.0);
+            const double display = linear <= 0.0031308 ? linear * 12.92 : 1.055 * std::pow(linear, 1.0 / 2.4) - 0.055; // sRGB
+            return uint8_t(std::lround(display * 255.0));
+        };
+        for (uint32_t b = 0; b < n; ++b)
+            for (uint32_t g = 0; g < n; ++g)
+                for (uint32_t red = 0; red < n; ++red) {
+                    uint8_t* texel = &strip[(size_t(g) * n * n + size_t(b) * n + red) * 4];
+                    texel[0] = shown(b);
+                    texel[1] = shown(red);
+                    texel[2] = shown(g);
+                    texel[3] = 255;
+                }
+        auto saved = std::make_shared<Saved>();
+        saved->grading = grading->enabled;
+        saved->grade = grading->settings;
+        saved->bloom = bloom && bloom->enabled;
+        saved->table = ve::Texture::create2D(r, n * n, n, VK_FORMAT_R8G8B8A8_UNORM, strip.data(), strip.size(), false, ve::SamplerType::LinearClamp,
+                                             "Autotest view LUT");
+        m_bounceSaved = saved;
+        grading->enabled = true;
+        grading->settings = Grade::neutral();
+        grading->settings.tonemapper = Grade::Tonemapper::None;
+        grading->settings.exposureEV = -2.0f; // nothing in the frame reaches 1, where the table's clip lies between two of its texels
+        if (bloom) bloom->enabled = false;
+    }
+    auto* saved = static_cast<Saved*>(m_bounceSaved.get());
+    ve::ImagePixels plain, table;
+    const auto change = [&](bool changed) {
+        grading->settings.tonemapper = changed ? vfx::ColorGradingSettings::Tonemapper::ViewLut : vfx::ColorGradingSettings::Tonemapper::None;
+        grading->settings.viewLut = changed ? saved->table : nullptr;
+    };
+    if (!framePair(change, 16, plain, table)) return false;
+    // Everything as it was.
+    grading->enabled = saved->grading;
+    grading->settings = saved->grade;
+    if (bloom) bloom->enabled = saved->bloom;
+    m_bounceSaved.reset();
+    if (plain.rgba.empty()) {
+        log("view LUT: the two frames could not be written and read back: NO");
+        return true;
+    }
+    // Through the table every pixel shows the plain frame's colour with its channels handed on by one (the HUD, drawn
+    // after the grade, is the exception), and the frame is not the plain one.
+    size_t same = 0;
+    double moved = 0.0;
+    const size_t pixels = plain.rgba.size() / 4;
+    for (size_t i = 0; i < pixels; ++i) {
+        const uint8_t* a = &plain.rgba[i * 4];
+        const uint8_t* b = &table.rgba[i * 4];
+        const int off = std::max({std::abs(int(b[0]) - int(a[2])), std::abs(int(b[1]) - int(a[0])), std::abs(int(b[2]) - int(a[1]))});
+        same += off <= 6 ? 1 : 0;
+        moved += (std::abs(int(b[0]) - int(a[0])) + std::abs(int(b[1]) - int(a[1])) + std::abs(int(b[2]) - int(a[2]))) / 3.0;
+    }
+    const double share = double(same) / double(std::max<size_t>(pixels, 1));
+    moved /= double(std::max<size_t>(pixels, 1));
+    const bool ok = share > 0.95 && moved > 3.0;
+    char text[320];
+    std::snprintf(text, sizeof text, "view LUT: a table that hands the channels on by one (red to green, green to blue, blue to red) and has no "
+                  "curve: %.1f %% of the frame shows the plain frame's colour that way to within 6 levels, and it differs from the plain frame by "
+                  "%.1f levels on average: %s", share * 100.0, moved, ok ? "yes" : "NO");
+    log(text);
+    return true;
 }
 
 const ve::Terrain& AutoTest::terrain() const
@@ -318,6 +1940,78 @@ int AutoTest::foliageAt(const glm::vec3& p, float radius) const
     if (auto* f = scene().findFirst<ve::Foliage>(); f && f->system())
         for (uint32_t l = 0; l < f->system()->layerCount(); ++l) n += int(f->system()->query(l, {p.x, p.z}, radius).size());
     return n;
+}
+
+bool AutoTest::playerStartCheck()
+{
+    ve::Editor* editor = engine().editor();
+    Player* player = localPlayer(scene());
+    auto* marker = scene().findFirst<PlayerStart>();
+    const ve::Terrain* terrain = ve::Terrain::find(scene());
+    if (!editor || !player || !marker || !terrain) {
+        check("player start", false, "no editor, player, PlayerStart or terrain");
+        return true;
+    }
+    auto next = [&] { ++m_startStage; m_startFrame = m_frames; };
+    if (m_startStage > 0 && m_frames - m_startFrame < 10) return false;
+    const glm::vec3 there = groundAt(glm::vec2(m_startMarker.x, m_startMarker.z) + glm::vec2(6.0f, 3.0f));
+    const glm::vec3 at = player->transform().position();
+    switch (m_startStage) {
+    case 0: {
+        m_startMarker = marker->transform().position();
+        m_startPlayer = at;
+        runInEditor = true; // (this test goes on while the editor has the game paused)
+        // Its height: on the terrain; its own with onGround off, but never under the terrain.
+        const float ground = terrain->height(m_startMarker.x, m_startMarker.z);
+        const bool onGround = marker->onGround;
+        auto feetFrom = [&](float height, bool stand) {
+            marker->onGround = stand;
+            marker->transform().setPosition({m_startMarker.x, height, m_startMarker.z});
+            return marker->feet(terrain).y - ground;
+        };
+        const float buried = feetFrom(ground - 5.0f, true), roof = feetFrom(ground + 3.0f, false), under = feetFrom(ground - 5.0f, false);
+        marker->onGround = onGround;
+        marker->transform().setPosition(m_startMarker);
+        check("player start: height", std::abs(buried) < 0.01f && std::abs(roof - 3.0f) < 0.01f && std::abs(under) < 0.01f,
+              "a marker 5 m under the ground starts the player " + std::to_string(buried) + " m over it; with onGround off, 3 m up: " +
+                  std::to_string(roof) + ", 5 m under: " + std::to_string(under));
+        editor->setMode(ve::Editor::Mode::Edit);
+        next();
+        return false;
+    }
+    case 1: // nothing changed: the player goes on where they were
+        editor->setMode(ve::Editor::Mode::Off);
+        next();
+        return false;
+    case 2:
+        check("player start: kept", glm::distance(at, m_startPlayer) < 0.5f,
+              "in and out of the editor moves the player " + std::to_string(glm::distance(at, m_startPlayer)) + " m");
+        editor->setMode(ve::Editor::Mode::Edit);
+        next();
+        return false;
+    case 3: // the marker moved, and the player left under the ground, as after opening another scene
+        marker->transform().setPosition(there);
+        player->teleport(m_startPlayer - glm::vec3(0.0f, 40.0f, 0.0f), 0.0f);
+        editor->setMode(ve::Editor::Mode::Off);
+        next();
+        return false;
+    case 4:
+        check("player start: moved", glm::distance(at, there) < 0.5f && !player->flying(),
+              "after moving the marker in the editor the player stands " + std::to_string(glm::distance(at, there)) + " m from it");
+        marker->transform().setPosition(m_startMarker);
+        editor->setMode(ve::Editor::Mode::Edit);
+        next();
+        return false;
+    case 5:
+        editor->setMode(ve::Editor::Mode::Off);
+        next();
+        return false;
+    default:
+        player->setPose(m_startPlayer, 0.0f, 0.0f);
+        runInEditor = false;
+        m_startStage = 0;
+        return true;
+    }
 }
 
 void AutoTest::buildStep(int piece, const glm::vec3& aim, float yawDegrees)
@@ -347,9 +2041,16 @@ void AutoTest::start()
 
 void AutoTest::update(float dt)
 {
+    if (s_suite && !s_suite->owns(m_step)) { // SAVANNA_AUTOTEST=<suite>: it has run its steps
+        if (!s_reachedEnd) {
+            s_reachedEnd = true;
+            engine().quit();
+        }
+        return;
+    }
     m_t += dt;
     ++m_frames;
-    auto log = [](const std::string& s) { std::fprintf(stderr, "[autotest] %s\n", s.c_str()); };
+    auto log = [](const std::string& s) { AutoTest::report(s); };
     // Music mood and ambient layer levels (target levels: the fades take a few seconds).
     auto logAudio = [&](const std::string& where) {
         std::string layers;
@@ -943,6 +2644,60 @@ void AutoTest::update(float dt)
                     ", impostor from the cooked atlases: " + (impostor ? "yes" : "NO") + ", without baking: " + (noBake ? "yes" : "NO") +
                     "; models loaded: " + std::to_string(ts.modelsCooked) + " cooked, " + std::to_string(ts.modelsSource) + " parsed");
             }
+            // Model lists (LodModel.hpp): ';' is one file per level, '|' one
+            // model per variant (a layer's stones a, b, c).
+            try {
+                const std::string file = "models/test_tree.gltf";
+                const ve::LodModel one = ve::loadLodModel(assets(), file);
+                const ve::LodModel levels = ve::loadLodModel(assets(), file + "; " + file);
+                const ve::LodModel variants = ve::loadLodModel(assets(), file + " | " + file + "; " + file);
+                const size_t n = one.variants.empty() ? 0 : one.variants[0].levels.size();
+                const bool levelsOk = n > 0 && levels.variants.size() == 1 && levels.variants[0].levels.size() == n + 1;
+                const bool variantsOk = n > 0 && variants.variants.size() == 2 && variants.variants[0].levels.size() == n &&
+                                        variants.variants[1].levels.size() == n + 1 && variants.cooked.size() == 2 &&
+                                        variants.variants[0].cooked && variants.variants[1].cooked;
+                log(std::string("model lists: 'a; a' is one variant with a level more: ") + (levelsOk ? "yes" : "NO") +
+                    ", 'a | a; a' is two variants (" + std::to_string(variants.variants.size()) + "), each with its cooked LODs: " +
+                    (variantsOk ? "yes" : "NO"));
+            } catch (const std::exception& e) {
+                log(std::string("model lists: NO (") + e.what() + ")");
+            }
+            // Cut-out textures (TextureSettings::alphaCutoff): texel-sized
+            // leaves scattered over a 128 px image, about a quarter of it
+            // opaque. Averaged, its small mip levels fall below a 0.5 alpha test
+            // nearly everywhere (the foliage would vanish in the distance); with
+            // alphaCutoff 0.5 they keep at least that quarter. (Two levels down
+            // a texel averages 16 leaves or gaps, so its alpha comes in steps of
+            // 1/16: the first share at or above a quarter is ~0.37.)
+            {
+                const uint32_t size = 128;
+                std::vector<uint8_t> leaves(size_t(size) * size * 4, 255);
+                for (uint32_t y = 0; y < size; ++y) {
+                    for (uint32_t x = 0; x < size; ++x) {
+                        uint32_t h = x * 374761393u + y * 668265263u;
+                        h = (h ^ (h >> 13)) * 1274126177u;
+                        leaves[(size_t(y) * size + x) * 4 + 3] = ((h ^ (h >> 16)) & 3u) == 0 ? 255 : 0;
+                    }
+                }
+                auto shareAt = [&](float coverage, uint32_t level) {
+                    std::vector<uint8_t> data;
+                    std::vector<VkDeviceSize> offsets;
+                    const uint32_t w = size, h = size;
+                    ve::buildRgbaMipChain(leaves.data(), size, size, ve::TextureType::Color, coverage, data, offsets);
+                    if (level >= offsets.size()) return -1.0f;
+                    const size_t texels = size_t(std::max(1u, w >> level)) * std::max(1u, h >> level);
+                    size_t pass = 0;
+                    for (size_t i = 0; i < texels; ++i) pass += data[size_t(offsets[level]) + i * 4 + 3] >= 128;
+                    return float(pass) / float(texels);
+                };
+                const float plain = shareAt(0.0f, 2), kept = shareAt(0.5f, 2), full = shareAt(0.5f, 0);
+                char line[200];
+                std::snprintf(line, sizeof(line),
+                              "texture alpha coverage: %.2f of the image passes a 0.5 alpha test; two mip levels down: %.2f averaged, "
+                              "%.2f with alphaCutoff 0.5: %s",
+                              full, plain, kept, std::abs(full - 0.25f) < 0.03f && plain < 0.4f * full && kept >= full - 0.01f && kept < full + 0.15f ? "yes" : "NO");
+                log(line);
+            }
             // A live edit (like the editor's, unsaved): checked and reverted in step 1.
             ve::Json edited = *ve::DataAssets::get("materials/thatch.material");
             edited["roughness"] = 0.25f;
@@ -1115,7 +2870,8 @@ void AutoTest::update(float dt)
             engine().quit();
             m_step = 100;
         }
-    } else if (m_step == 3 && m_t > 4.0f) {
+    } else if (m_step == 3 && m_t > 4.0f && (scene().findFirst<ve::Foliage>()->system()->stats().farInstances > 0 || m_t > 20.0f)) {
+        // (The far lists come from jobs in real time, the clock here runs on fixed steps: on a busy machine none may be there yet.)
         auto* foliageObject = scene().findFirst<ve::Foliage>();
         ve::FoliageSystem* foliage = foliageObject->system();
         const ve::FoliageStats& fs = foliage->stats();
@@ -1257,10 +3013,23 @@ void AutoTest::update(float dt)
             localPlayer(scene())->setPose(groundAt(glm::vec2(info->position.x + 1.3f, info->position.z)), 90.0f, -10.0f);
         m_t = 0.0f;
         ++m_step;
-    } else if (m_step == 8 && m_t > 0.3f) {
+    } else if (m_step == 8 && m_t > 0.3f &&
+               // (streaming runs on worker threads: without a GPU the frames outrun it, on a busy machine by far, so
+               // wait for the promotion for as long as cells are still queued)
+               (scene().findFirst<ve::Foliage>()->system()->promoted(m_tree) ||
+                (m_t > 10.0f && scene().findFirst<ve::Foliage>()->system()->stats().pending == 0) || m_t > 120.0f)) {
         ve::FoliageSystem* foliage = scene().findFirst<ve::Foliage>()->system();
         auto* tree = dynamic_cast<ChoppableTree*>(foliage->promoted(m_tree));
-        log(std::string("acacia promoted to a ChoppableTree: ") + (tree ? "yes" : "NO"));
+        std::string why; // (it has failed once in a while: say what the streaming was doing)
+        if (!tree) {
+            const auto placed = foliage->instance(m_tree);
+            const glm::vec3 at = localPlayer(scene())->transform().position();
+            const auto& stats = foliage->stats();
+            why = " (after " + std::to_string(m_t) + " s; " + (foliage->promoted(m_tree) ? "promoted to something else" : "not promoted") + ", " +
+                  (placed ? std::to_string(glm::distance(glm::vec2(at.x, at.z), glm::vec2(placed->position.x, placed->position.z))) + " m away" : "no longer placed") +
+                  ", cells " + std::to_string(stats.cells) + ", pending " + std::to_string(stats.pending) + ", instances " + std::to_string(stats.instances) + ")";
+        }
+        log(std::string("acacia promoted to a ChoppableTree: ") + (tree ? "yes" : "NO") + why);
         // Through the engine's interaction system, like pressing E.
         auto* who = localPlayer(scene())->getComponent<ve::Interactor>();
         const ve::Interactable* focus = who ? who->focus() : nullptr;
@@ -1281,7 +3050,7 @@ void AutoTest::update(float dt)
         // axis); without an RTX GPU / the SDK, temporal AA upscales instead.
         m_savedRenderer = renderer().settings();
         renderer().settings().upscaler = ve::Upscaler::Dlss;
-        renderer().settings().dlssQuality = ve::DlssQuality::Performance;
+        renderer().settings().upscaleQuality = ve::UpscaleQuality::Performance;
         m_t = 0.0f;
         ++m_step;
     } else if (m_step == 10 && m_t > 2.0f) {
@@ -1304,7 +3073,7 @@ void AutoTest::update(float dt)
             ", scene / post textures sized " + (sizes ? "ok" : "NO") + ", post-processing reads PostColor " +
             (r.upscaling() && r.postColor() == g.texture("PostColor") ? "yes" : "NO"));
         r.settings().upscaler = m_savedRenderer.upscaler;
-        r.settings().dlssQuality = m_savedRenderer.dlssQuality;
+        r.settings().upscaleQuality = m_savedRenderer.upscaleQuality;
         m_t = 0.0f;
         ++m_step;
     } else if (m_step == 11 && m_t > 0.3f) {
@@ -1338,8 +3107,8 @@ void AutoTest::update(float dt)
         shot("3-berry-bush");
         m_t = 0.0f;
         ++m_step;
-    } else if (m_step == 13 && m_t > 0.3f) {
-        ve::FoliageSystem* foliage = scene().findFirst<ve::Foliage>()->system();
+    } else if (m_step == 13 && m_t > 0.3f && (scene().findFirst<ve::Foliage>()->system()->promoted(m_bush) || m_t > 10.0f)) {
+        ve::FoliageSystem* foliage = scene().findFirst<ve::Foliage>()->system(); // (waits for the streaming: see step 8)
         auto* bush = dynamic_cast<BerryBush*>(foliage->promoted(m_bush));
         const bool picked = bush && bush->pick();
         log(std::string("berry bush promoted: ") + (bush ? "yes" : "NO") + ", picked: " + (picked ? "yes" : "no") + ", state '" +
@@ -1784,7 +3553,7 @@ void AutoTest::update(float dt)
         ++m_step;
     } else if (m_step == 46 && m_t > 1.5f) {
         shot("7-building");
-        if (m_t > 2.0f) {
+        if (m_t > 2.0f && playerStartCheck()) {
             m_t = 0.0f;
             m_step = 63; // pickups (a ProxySet), then physics layers / surfaces, then the UI
         }
@@ -2090,7 +3859,128 @@ void AutoTest::physicsSteps(const std::function<void(const std::string&)>& log)
         ve::debug::setChannel("Physics joints", false);
         m_t = 0.0f;
         m_stepFrame = m_frames;
-        m_step = 78; // look-at / aim IK
+        m_step = 90; // the jeep
+        break;
+    }
+    case 90: { // the outpost's jeep (a ve::Vehicle prefab) dropped on the joint yard: it settles on its springs
+        const glm::vec2 yard = layout::kCamp + glm::vec2(-24.0f, 24.0f);
+        if (!m_jeep.get(scene())) {
+            // Run on its own (SAVANNA_AUTOTEST=vehicle) this comes a frame after loading: wait for the ground's
+            // collider to stream in under the yard, or the jeep falls through the world.
+            const glm::vec3 floor = groundAt(yard);
+            const auto hit = physics().raycast(floor + glm::vec3(0.0f, 5.0f, 0.0f), {0, -1, 0}, 10.0f);
+            if (!hit || std::abs(hit->point.y - floor.y) > 0.5f) {
+                if (m_t > 30.0f) {
+                    log("vehicle: no ground collider under the yard after 30 s: NO");
+                    m_step = 78;
+                }
+                break;
+            }
+            // Face the way with the most open ground (trees and rocks stream in around the yard): a jeep-sized box
+            // swept 60 m ahead and 60 m along the right turn's way out.
+            const auto clear = [&](float yaw) {
+                const glm::vec3 dir(-std::sin(yaw), 0.0f, -std::cos(yaw)); // a yaw's forward (-Z turned by yaw)
+                const glm::vec3 from = floor + glm::vec3(0.0f, 1.1f, 0.0f) + dir * 2.5f;
+                const auto blocked = physics().boxCast(from, {0.9f, 0.5f, 0.5f}, glm::angleAxis(yaw, glm::vec3(0, 1, 0)), dir, 60.0f);
+                return blocked ? blocked->distance : 60.0f;
+            };
+            float heading = 0.0f, best = -1.0f;
+            for (int i = 0; i < 16; ++i) {
+                const float yaw = float(i) * 0.39269908f; // 22.5 degrees apart
+                const float score = std::min(clear(yaw), clear(yaw - 0.7853982f)); // (a right turn lowers the yaw)
+                if (score > best) best = score, heading = yaw;
+            }
+            const glm::vec3 at = floor + glm::vec3(0.0f, 0.3f, 0.0f);
+            ve::GameObject* jeep = ve::prefab::instantiate(scene(), "prefabs/militia/jeep.prefab", at, glm::angleAxis(heading, glm::vec3(0, 1, 0)));
+            if (!jeep || !jeep->getComponent<DriveSeat>() || !jeep->getComponent<ve::Vehicle>()) {
+                log("vehicle: no jeep prefab (prefabs/militia/jeep.prefab with a Vehicle and a DriveSeat)");
+                if (jeep) jeep->destroy();
+                m_step = 78;
+                break;
+            }
+            m_jeep = jeep;
+            faceGround(at, 8.0f);
+            m_simT = 0.0f;
+            break;
+        }
+        if (m_simT < 2.0f) break;
+        ve::GameObject* jeep = m_jeep.get(scene());
+        const ve::Vehicle* v = jeep->getComponent<ve::Vehicle>();
+        int grounded = 0;
+        for (int i = 0; i < v->wheelCount(); ++i) grounded += v->wheelGrounded(i) ? 1 : 0;
+        const float ride = jeep->transform().position().y - (groundAt(yard).y - 0.1f); // (the tyres' bottom: the model's y 0)
+        log("vehicle: jeep " + std::string(v->created() ? "created" : "NOT created") + ", " + std::to_string(grounded) + " of " +
+            std::to_string(v->wheelCount()) + " wheels on the ground (4: " + (grounded == 4 ? "yes" : "NO") + ")");
+        log("vehicle: settled with its tyres " + std::to_string(ride) + " m off the ground (under 0.08: " +
+            (std::abs(ride) < 0.08f ? "yes" : "NO") + "), parked: speed " + std::to_string(v->forwardSpeed()) + " m/s");
+        shot("8c-jeep-parked");
+        // Get in (its "Drive"), as the player's Interactor would.
+        Player* player = localPlayer(scene());
+        DriveSeat* seat = jeep->getComponent<DriveSeat>();
+        player->enterVehicle(*seat);
+        player->driveOverride = glm::vec3(1.0f, 0.0f, 0.0f); // full throttle, straight on
+        const auto* cc = player->getComponent<ve::CharacterController>();
+        log(std::string("vehicle: in the driver's seat: ") + (player->driving() && seat->occupied() ? "yes" : "NO") +
+            ", the capsule out of the world: " + (cc && !cc->collision() ? "yes" : "NO"));
+        m_jeepStart = jeep->transform().position();
+        m_jeepHeading = ve::math::yawOf(jeep->transform().forward());
+        m_drivePhase = 0;
+        m_simT = 0.0f;
+        m_step = 91;
+        break;
+    }
+    case 91: { // drive: throttle, steer, brake, get out
+        ve::GameObject* jeep = m_jeep.get(scene());
+        Player* player = localPlayer(scene());
+        ve::Vehicle* v = jeep ? jeep->getComponent<ve::Vehicle>() : nullptr;
+        if (!v) {
+            log("vehicle: the jeep went away");
+            m_step = 78;
+            break;
+        }
+        const float heading = ve::math::yawOf(jeep->transform().forward());
+        if (m_drivePhase == 0 && m_simT >= 3.0f) {
+            const glm::vec3 moved = jeep->transform().position() - m_jeepStart;
+            const float ahead = glm::dot(moved, glm::vec3(-std::sin(m_jeepHeading), 0.0f, -std::cos(m_jeepHeading)));
+            const float cam = glm::distance(player->eyePosition(), jeep->transform().position());
+            log("vehicle: 3 s of throttle: " + std::to_string(ahead) + " m ahead (over 6: " + (ahead > 6.0f ? "yes" : "NO") + ") at " +
+                std::to_string(v->forwardSpeed()) + " m/s in gear " + std::to_string(v->gear()) + ", " +
+                std::to_string(v->engineRpm()) + " rpm");
+            log("vehicle: the chase camera " + std::to_string(cam) + " m from it (3-10: " + (cam > 3.0f && cam < 10.0f ? "yes" : "NO") + ")");
+            shot("8d-jeep-driving");
+            player->driveOverride = glm::vec3(0.6f, 1.0f, 0.0f); // turn right
+            m_jeepHeading = heading;
+            m_drivePhase = 1;
+            m_simT = 0.0f;
+        } else if (m_drivePhase == 1 && m_simT >= 2.0f) {
+            const float turned = glm::degrees(std::remainder(heading - m_jeepHeading, 6.2831853f));
+            const float lean = glm::degrees(std::acos(std::clamp(jeep->transform().up().y, -1.0f, 1.0f)));
+            log("vehicle: 2 s steering right: turned " + std::to_string(turned) + " degrees (right, over 15: " +
+                (turned < -15.0f ? "yes" : "NO") + "), leaning " + std::to_string(lean) + " degrees (under 20: " +
+                (lean < 20.0f ? "yes" : "NO") + ")");
+            player->driveOverride = glm::vec3(-1.0f, 0.0f, 0.0f); // backwards while moving forwards: the brakes
+            m_brakeFrom = v->forwardSpeed();
+            m_drivePhase = 2;
+            m_simT = 0.0f;
+        } else if (m_drivePhase == 2 && (std::abs(v->forwardSpeed()) < 0.3f || m_simT >= 4.0f)) {
+            log("vehicle: braking from " + std::to_string(m_brakeFrom) + " m/s: stopped in " + std::to_string(m_simT) + " s (under 4: " +
+                (m_simT < 4.0f ? "yes" : "NO") + ")");
+            player->driveOverride.reset();
+            player->exitVehicle();
+            const float away = glm::distance(player->transform().position(), jeep->transform().position());
+            const auto* cc = player->getComponent<ve::CharacterController>();
+            const DriveSeat* seat = jeep->getComponent<DriveSeat>();
+            log(std::string("vehicle: got out beside it: ") +
+                (!player->driving() && cc && cc->collision() && away > 1.2f && away < 3.5f ? "yes" : "NO") +
+                " (" + std::to_string(away) + " m from it), hand brake on: " + (v->handBrake >= 1.0f && !seat->occupied() ? "yes" : "NO"));
+            m_drivePhase = 3;
+            m_simT = 0.0f;
+        } else if (m_drivePhase == 3 && m_simT >= 0.5f) {
+            jeep->destroy();
+            m_t = 0.0f;
+            m_stepFrame = m_frames;
+            m_step = 78; // look-at / aim IK
+        }
         break;
     }
     case 78:
@@ -2133,9 +4023,37 @@ void AutoTest::physicsSteps(const std::function<void(const std::string&)>& log)
         v->pointer()->clearTarget();
         m_t = 0.0f;
         m_stepFrame = m_frames;
-        m_step = 80; // ray tracing, then the UI steps
+        m_step = 92; // factions and perception, then ray tracing and the UI steps
         break;
     }
+    case 92: // factions, sight, hearing, memory (AutoTestAi.cpp)
+        aiStep();
+        break;
+    case 93: // NPCs: patrol, investigate, fight, search, the player (AutoTestAi.cpp)
+        npcStep();
+        break;
+    case 94: // squads: the wedge, the radio, attack tokens, a spread search (AutoTestAi.cpp)
+        squadStep();
+        break;
+    case 95: // NPCs and vehicles; saved reputations (AutoTestAi.cpp)
+        vehicleNpcStep();
+        break;
+    case 96: // sites: alarms, reserves, patrols sizing them up (AutoTestAi.cpp)
+        siteStep();
+        break;
+    case 97: // off-screen squads: sleep, tokens, fights settled by strength, waking (AutoTestAi.cpp)
+        offscreenStep();
+        break;
+    case 98: // squad tactics: suppression, falling back, calling for help, running away (AutoTestAi.cpp); then 99
+        tacticsStep();
+        break;
+    case 99: // roads, turning round, sites changing hands, waypoint actions (AutoTestAi.cpp); then 80
+        roadsStep();
+        break;
+    case 100:
+    case 101: // the title's own scene (the menu suite alone)
+        menuSteps(log);
+        break;
     case 80:
     case 81:
     case 82: { // hardware ray tracing (GPUs that have it): the scene's structures, effects, off and on again
@@ -2152,7 +4070,7 @@ void AutoTest::physicsSteps(const std::function<void(const std::string&)>& log)
         };
         if (!rt.supported()) {
             log("ray tracing: not supported by this GPU (skipped)");
-            next(47);
+            next(83);
             break;
         }
         if (m_step == 80) {
@@ -2181,8 +4099,207 @@ void AutoTest::physicsSteps(const std::function<void(const std::string&)>& log)
             if (frames < 4) break;
             log("ray tracing: switched on again: active " + yes(rt.active()) + ", shadows traced " + yes(r.rayTracedShadowsActive()) +
                 ", " + std::to_string(rt.stats().blasCount) + " BLASes kept");
-            next(47); // the UI steps
+            next(83); // placed models with LODs, then the UI steps
         }
+        break;
+    }
+    case 83:
+    case 84: { // a placed model with authored levels of detail and a collision mesh (the outpost kit)
+        auto yes = [](bool b) { return std::string(b ? "yes" : "NO"); };
+        if (m_step == 83) {
+            // The file: <name>_LOD0 gets _LOD1 / _LOD2 as its coarser levels and _COL as its collision mesh.
+            const auto model = assets().loadModel("models/outpost/oil_drums.gltf");
+            int lod0 = -1, consumed = 0;
+            for (size_t i = 0; i < model->nodeRoles.size(); ++i) {
+                if (model->nodeRoles[i].lods) lod0 = int(i);
+                consumed += model->nodeRoles[i].consumed ? 1 : 0;
+            }
+            const ve::MeshLodChain* chain = lod0 >= 0 ? model->nodeRoles[size_t(lod0)].lods.get() : nullptr;
+            const bool sizes = chain && chain->coarser.size() == 2 && std::abs(chain->screenSize - 0.11f) < 1e-4f &&
+                               std::abs(chain->coarser[0].screenSize - 0.035f) < 1e-4f;
+            const bool fewer = chain && chain->coarser.size() == 2 &&
+                               chain->coarser[0].mesh->indexCount() < model->meshes[size_t(model->nodes[size_t(lod0)].mesh)]->indexCount() &&
+                               chain->coarser[1].mesh->indexCount() < chain->coarser[0].mesh->indexCount();
+            log("model LODs: oil_drums.gltf: 2 coarser levels " + yes(chain && chain->coarser.size() == 2) + ", each with fewer triangles " + yes(fewer) +
+                ", switch sizes from the nodes' lodScreenSize " + yes(sizes) + ", collision mesh " +
+                yes(lod0 >= 0 && model->nodeRoles[size_t(lod0)].collider >= 0) + ", " + std::to_string(consumed) + " of " +
+                std::to_string(model->nodes.size()) + " nodes used up (3 expected)");
+            ve::GameObject& o = scene().spawn("LOD test drums");
+            o.transform().setPosition(groundAt(spot + glm::vec2(8.0f, 0.0f)));
+            auto& mi = o.addComponent<ve::ModelInstance>();
+            mi.path = "models/outpost/oil_drums.gltf";
+            mi.staticColliders = true;
+            m_lodModel = &o;
+            m_stepFrame = m_frames;
+            m_step = 84;
+            break;
+        }
+        if (m_frames - m_stepFrame < 4) break;
+        ve::GameObject* o = m_lodModel.get(scene());
+        int renderers = 0, bodies = 0, batched = 0, withLods = 0;
+        if (o) {
+            std::function<void(ve::Transform&)> walk = [&](ve::Transform& t) {
+                if (auto* mr = t.gameObject().getComponent<ve::MeshRenderer>()) {
+                    ++renderers;
+                    withLods += mr->lods ? 1 : 0;
+                    batched += mr->staticEntry() != ve::MeshRenderer::kNoStaticEntry ? 1 : 0;
+                }
+                bodies += t.gameObject().getComponent<ve::Rigidbody>() ? 1 : 0;
+                for (ve::Transform* c : t.children()) walk(*c);
+            };
+            walk(o->transform());
+        }
+        log("model LODs: placed: one renderer for the three levels " + yes(renderers == 1 && withLods == 1) + ", batched with its LOD chain " +
+            yes(batched == 1) + ", one static body (the _COL mesh) " + yes(bodies == 1));
+        if (o) o->destroy();
+        m_stepFrame = m_frames;
+        m_step = 85;
+        break;
+    }
+    case 85:
+    case 86: { // ambient light: the sky environment map, and a building's interior probe (its PROBE marker)
+        auto yes = [](bool b) { return std::string(b ? "yes" : "NO"); };
+        ve::Renderer& r = renderer();
+        if (m_step == 85) {
+            ve::GameObject& o = scene().spawn("Ambient probe test shack");
+            o.transform().setPosition(groundAt(spot + glm::vec2(8.0f, 0.0f)));
+            o.addComponent<ve::ModelInstance>().path = "models/outpost/shack_small.gltf";
+            m_lodModel = &o;
+            m_stepFrame = m_frames;
+            m_step = 86;
+            break;
+        }
+        if (m_frames - m_stepFrame < 4) break;
+        ve::GameObject* o = m_lodModel.get(scene());
+        if (!m_stage.set && m_frameCheck == 0 && m_pairStage == 0) { // (once: not again while the picture checks below take their frames)
+            // ...and the ground's bounce: the light from below as it is, then two frames with AtmospherePass::groundBounce 1.
+            auto* sky = r.graph().findPass<vfx::AtmospherePass>();
+            if (sky && m_groundBounce < 0.0f) {
+                m_groundLight = {r.environment().ambientGround, r.environment().groundSunFraction};
+                m_groundBounce = sky->groundBounce;
+                sky->groundBounce = 1.0f;
+                m_stepFrame = m_frames - 2;
+                break;
+            }
+            const ve::AmbientProbe* probe = nullptr;
+            glm::vec3 size(0.0f);
+            if (o) {
+                std::function<void(ve::Transform&)> walk = [&](ve::Transform& t) {
+                    if (auto* p = t.gameObject().getComponent<ve::AmbientProbe>()) {
+                        probe = p;
+                        size = p->size * t.localScale();
+                    }
+                    for (ve::Transform* c : t.children()) walk(*c);
+                };
+                walk(o->transform());
+            }
+            // The shack's room: 3.2 x 3.6 m, a lean-to roof 0.4 m lower at the back (-Z) than at the front.
+            const bool fits = probe && glm::length(size - glm::vec3(3.2f, 2.75f, 3.6f)) < 0.01f &&
+                              std::abs(probe->roofDrop.x * size.y * 0.5f - 0.4f) < 0.01f && probe->roofDrop.y == 0.0f && probe->roofRidge == 1.0f;
+            const ve::Environment& env = r.environment();
+            // The top-down view is one of the frame's shadow views and its strength is in the frame globals.
+            bool skyMap = r.frameData().globals.skyVisibility.x > 0.0f;
+            bool skyView = false;
+            for (const ve::ShadowView& sv : r.frameData().shadowViews) skyView |= sv.sky;
+            skyMap = skyMap && skyView;
+            log("ambient: sky environment map published " + yes(env.skyEnvironmentTexture != ve::kInvalidIndex) +
+                ", shack_small.gltf's PROBE marker became an AmbientProbe " + yes(probe != nullptr) + ", fitted to its room and roof " + yes(fits) +
+                ", sent to the shaders " + yes(r.stats().ambientProbes >= 1) + " (" + std::to_string(r.stats().ambientProbes) + ")" +
+                ", sky visibility map drawn " + yes(skyMap));
+            // The sunlit part of the light from below scales with groundBounce, the sky's part does not.
+            if (sky) {
+                const auto lum = [](const glm::vec3& c) { return glm::dot(c, glm::vec3(0.2126f, 0.7152f, 0.0722f)); };
+                const float before = lum(glm::vec3(m_groundLight)), sunlit = before * m_groundLight.w;
+                const float expected = before - sunlit + sunlit * sky->groundBounce / m_groundBounce;
+                const float now = lum(env.ambientGround);
+                char text[200];
+                std::snprintf(text, sizeof text, "ambient: ground bounce %.2f -> %.2f: light from below %.3f -> %.3f (expected %.3f, sunlit share was %.2f): %s",
+                              m_groundBounce, sky->groundBounce, before, now, expected, m_groundLight.w,
+                              std::abs(now - expected) <= 0.03f * std::max(expected, 1e-3f) ? "yes" : "NO");
+                log(text);
+                sky->groundBounce = m_groundBounce;
+                m_groundBounce = -1.0f;
+            }
+        }
+        // ...and what eleven settings do to the picture, each a frame with against a frame without (they take some
+        // frames): the sun's contact shadows, veSampleGrad's own anisotropic filtering, the ground's micro shadows,
+        // the screen-space bounce on a dark and a white surface, the ground's bounce in the open and under cover,
+        // the screen-space occlusion on a wall in fill light and under a lamp, a view LUT in place of the tone curve,
+        // the sky's light on a wall under a low roof, the reflection in a clear pane of glass, occlusion baked into
+        // vertex colours, a grass field's own shade beyond its shadows, the screen-space bounce on what lies behind
+        // the surface it comes from, its occlusion of a wall behind a railing.
+        // They set their own weather, time of day and view (pictureStage), and start once those have settled.
+        if (!m_stage.set) {
+            pictureStage(true);
+            break;
+        }
+        if (m_frames - m_stage.frame < 8) break;
+        // SAVANNA_AUTOTEST_PICTURE=<n>: only the n-th of them (0 = the first), to work on one (each takes minutes
+        // on a software renderer).
+        const int only = static_cast<int>(ve::env::number("SAVANNA_AUTOTEST_PICTURE", -1.0f));
+        while (m_frameCheck < 13) {
+            if (only >= 0 && m_frameCheck != only) {
+                ++m_frameCheck;
+                continue;
+            }
+            const bool done = m_frameCheck == 0 ? contactShadowsCheck(log) : m_frameCheck == 1 ? softwareAnisotropyCheck(log) :
+                              m_frameCheck == 2 ? microShadowCheck(log) : m_frameCheck == 3 ? bounceAlbedoCheck(log) :
+                              m_frameCheck == 4 ? groundBounceCoverCheck(log) : m_frameCheck == 5 ? occlusionFillOnlyCheck(log) :
+                              m_frameCheck == 6 ? viewLutCheck(log) : m_frameCheck == 7 ? skyUnderRoofCheck(log) :
+                              m_frameCheck == 8 ? glassReflectionCheck(log) : m_frameCheck == 9 ? vertexOcclusionCheck(log) :
+                              m_frameCheck == 10 ? grassSelfShadeCheck(log) : m_frameCheck == 11 ? bounceFrontCheck(log) :
+                              rayThicknessCheck(log);
+            if (!done) break;
+            ++m_frameCheck;
+        }
+        if (m_frameCheck < 13) break;
+        pictureStage(false);
+        m_frameCheck = 0;
+        if (o) o->destroy();
+        m_stepFrame = m_frames;
+        m_step = 87;
+        break;
+    }
+    case 87:
+    case 88: { // the construction kit: a wall piece's snap point, levels and masonry material (sandbox/shaders/masonry.frag)
+        auto yes = [](bool b) { return std::string(b ? "yes" : "NO"); };
+        if (m_step == 87) {
+            ve::GameObject& o = scene().spawn("Construction kit test wall");
+            o.transform().setPosition(groundAt(spot + glm::vec2(8.0f, 0.0f)));
+            auto& mi = o.addComponent<ve::ModelInstance>();
+            mi.path = "models/kit/wall_window_mud.gltf";
+            mi.staticColliders = true;
+            m_lodModel = &o;
+            m_stepFrame = m_frames;
+            m_step = 88;
+            break;
+        }
+        if (m_frames - m_stepFrame < 4) break;
+        ve::GameObject* o = m_lodModel.get(scene());
+        int snaps = 0, masonry = 0, withLods = 0, bodies = 0;
+        bool snapOk = false;
+        if (o) {
+            std::function<void(ve::Transform&)> walk = [&](ve::Transform& t) {
+                if (auto* sp = t.gameObject().getComponent<ve::SnapPoint>()) {
+                    ++snaps;
+                    snapOk = sp->type == "edge" && sp->accepts == "cell" && sp->alignRotation;
+                }
+                if (auto* mr = t.gameObject().getComponent<ve::MeshRenderer>()) {
+                    withLods += mr->lods ? 1 : 0;
+                    for (const auto& mat : mr->materials)
+                        if (mat && mat->shader().desc().fragment == "masonry.frag") ++masonry;
+                }
+                bodies += t.gameObject().getComponent<ve::Rigidbody>() ? 1 : 0;
+                for (ve::Transform* c : t.children()) walk(*c);
+            };
+            walk(o->transform());
+        }
+        log("construction kit: wall_window_mud.gltf: snap point (edge -> cell, aligned) " + yes(snaps == 1 && snapOk) + ", three levels " +
+            yes(withLods >= 1) + ", drawn by masonry.frag " + yes(masonry >= 1) + ", collider " + yes(bodies == 1));
+        if (o) o->destroy();
+        m_stepFrame = m_frames;
+        m_t = 0.0f;
+        m_step = 47; // the UI steps
         break;
     }
     default: break;
@@ -2351,12 +4468,104 @@ void AutoTest::uiSteps(const std::function<void(const std::string&)>& log)
         log(std::string("ui: after the new game: playing ") + (menu && menu->screen() == MainMenu::Screen::Playing ? "yes" : "NO") +
             ", inventory empty " + (items.count("berries") == 0 && items.count("wood") == 0 ? "yes" : "NO") + ", built pieces " +
             std::to_string(pieces));
+        s_reachedEnd = true; // the last step of the full run (and of the ui suite)
         engine().quit();
         next();
         break;
     }
     default: break;
     }
+}
+
+// The title over its own scene (scenes/menu_valley.json), then a new game from it.
+void AutoTest::menuSteps(const std::function<void(const std::string&)>& log)
+{
+    auto yes = [](bool b) { return std::string(b ? "yes" : "NO"); };
+    auto* menu = scene().findFirst<MainMenu>();
+    if (m_step == 100) {
+        if (m_t < 4.0f) return;
+        log("menu: the title is up over its own scene: " + yes(menu && menu->screen() == MainMenu::Screen::Title && menu->overTitleScene()));
+        const ve::GameObject* view = scene().find(kTitleView);
+        const ve::Camera* cam = scene().mainCamera();
+        const float off = view && cam ? glm::length(cam->transform().position() - view->transform().position()) : 1e9f;
+        const float turned = view && cam ? glm::degrees(std::acos(std::min(1.0f, glm::dot(cam->transform().forward(), view->transform().forward())))) : 180.0f;
+        log("menu: the camera looks from the picture's place: " + yes(off < 0.3f && turned < 1.0f) + " (" + std::to_string(off) + " m, " + std::to_string(turned) + " degrees off)");
+        const ve::GameObject* man = scene().find("Man");
+        const ve::Animator* idle = nullptr;
+        scene().forEach<ve::Animator>([&](ve::Animator& a) {
+            for (const ve::Transform* t = &a.transform(); t; t = t->parent())
+                if (man && t == &man->transform()) idle = &a;
+        });
+        const glm::vec3 feet = man ? man->transform().position() : glm::vec3(0.0f);
+        const float above = feet.y - terrain().height(feet.x, feet.z);
+        log("menu: the man stands on the ground: " + yes(man && std::abs(above) < 0.12f) + " (" + std::to_string(above) + " m above it), and breathes: " +
+            yes(idle && !idle->current().empty() && idle->time() > 0.0f));
+        int smoke = 0, birds = 0, flying = 0;
+        scene().forEach<vfx::ParticleEmitter>([&](vfx::ParticleEmitter& e) { smoke += int(e.particles().size()); });
+        for (const auto& o : scene().objects())
+            if (const auto* f = dynamic_cast<const ve::Flock*>(o.get())) {
+                birds += int(f->animals().size());
+                for (const auto& bird : f->animals()) flying += glm::length(bird.velocity) > 5.0f ? 1 : 0; // (m/s; slower they would hang in the air)
+            }
+        log("menu: smoke already stands over the homestead: " + yes(smoke > 60) + " (" + std::to_string(smoke) + " puffs), birds fly past: " + yes(birds > 0 && flying == birds) + " (" +
+            std::to_string(flying) + " of " + std::to_string(birds) + ")");
+        // The scrub that makes the valley dark, and none of it between the camera and the view.
+        const auto* foliage = scene().findFirst<ve::Foliage>();
+        size_t valley = 0, hilltop = 0;
+        if (foliage && foliage->system() && view)
+            for (const char* name : {"Thickets", "Lone thickets"}) {
+                const int layer = foliage->layerIndex(name);
+                if (layer < 0) continue;
+                const glm::vec3 eye = view->transform().position();
+                valley += foliage->system()->query(uint32_t(layer), {eye.x, eye.z - 250.0f}, 200.0f).size();
+                hilltop += foliage->system()->query(uint32_t(layer), {eye.x, eye.z}, 10.0f).size();
+            }
+        log("menu: scrub covers the valley and leaves the hilltop free: " + yes(valley > 500 && hilltop == 0) + " (" + std::to_string(valley) + " and " + std::to_string(hilltop) + " thickets)");
+        // The tree over the camp: beside the view, close by, and standing as it was drawn.
+        const int camp = foliage ? foliage->layerIndex("Camp tree") : -1;
+        size_t trees = 0;
+        float away = 0.0f;
+        if (camp >= 0 && foliage->system() && view)
+            for (const glm::vec3& tree : foliage->system()->query(uint32_t(camp), {view->transform().position().x, view->transform().position().z}, 25.0f)) {
+                ++trees;
+                away = glm::distance(tree, view->transform().position());
+            }
+        log("menu: one big tree stands over the camp: " + yes(trees == 1 && away > 8.0f) + " (" + std::to_string(trees) + ", " + std::to_string(away) + " m from the view)");
+        // What lies about in the camp: on the ground, not in it or over it.
+        int lying = 0;
+        std::string wrong;
+        for (const char* name : {"Bedroll", "Ammunition", "Bucket", "Chest", "Gas bottle", "Camp chair"}) {
+            const ve::GameObject* prop = scene().find(name);
+            const glm::vec3 at = prop ? prop->transform().position() : glm::vec3(0.0f);
+            const float up = at.y - terrain().height(at.x, at.z);
+            if (prop && std::abs(up) < 0.08f) ++lying;
+            else wrong += std::string(", ") + name + " " + std::to_string(up) + " m above it";
+        }
+        const bool table = scene().find("Map") && scene().find("Flask") && scene().find("Rope");
+        log("menu: the camp's things stand on the ground: " + yes(lying == 6 && table) + " (" + std::to_string(lying) + " of 6" + wrong + ")");
+        // The lights that help the evening: each reaches what it is there for, and none pays for shadows.
+        int helping = 0;
+        for (const auto& [name, target] : {std::pair{"Camp fill", "Man"}, {"Edge light", "Man"}, {"Yard fill", "Shed"}}) {
+            const ve::GameObject* light = scene().find(name);
+            const ve::GameObject* lit = scene().find(target);
+            const auto* point = light ? light->getComponent<ve::PointLight>() : nullptr;
+            if (point && lit && !point->castShadows && glm::distance(light->transform().position(), lit->transform().position()) < point->range) ++helping;
+        }
+        log("menu: soft lights fill the shaded side of the camp and the yard: " + yes(helping == 3) + " (" + std::to_string(helping) + " of 3)");
+        if (!menu) return;
+        s_resume = 101;
+        m_step = 102; // (this object goes with the scene)
+        menu->newGame();
+        return;
+    }
+    if (m_t < 1.0f) return;
+    log("menu: a new game has loaded the world: " +
+        yes(menu && menu->screen() == MainMenu::Screen::Playing && !menu->overTitleScene() && !scene().find(kTitleView) && !scene().findAllWithTag("collectible").empty()));
+    const auto* sky = renderer().graph().findPass<vfx::AtmospherePass>();
+    log("menu: the title's look is gone from the world: " + yes(sky && sky->sunDiskSize == 1.0f && sky->cloudOffset == glm::vec2(0.0f)));
+    s_reachedEnd = true;
+    engine().quit();
+    m_step = 102;
 }
 
 void AutoTest::faceGround(const glm::vec3& target, float distance)

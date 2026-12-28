@@ -174,13 +174,19 @@ blocks a lamp post without one.
 
 1. Write `mything.vert` and `mything.frag` in your game's `shaders/` folder.
    Copy `engine/shaders/standard.vert` as a starting point. Fragment shaders
-   that want lighting `#include "ve_lighting.glsl"`, build a `VeSurface` and
-   call `veEvaluateLighting(s)`. Read parameters from `veMaterial().params[i]`
+   that want lighting `#include "ve_lighting.glsl"`, build a `VeSurface`
+   (start from `veDefaultSurface(position, normal, albedo)`: it sets every
+   member, also ones added later) and call `veEvaluateLighting(s)`. Read parameters from `veMaterial().params[i]`
    and textures with `veSample(veMaterial().textures[i], uv)` (normal maps:
    `veUnpackNormal(veSample(...))`, which rebuilds Z for cooked BC5 maps).
    **Opaque shaders also write the thin G-buffer** (used by SSGI/SSR):
-   `layout(location = 1) out vec4 outGBuffer;` … `outGBuffer = veGBuffer(N, roughness);`.
-   If you leave it out, the shader still works, but SSGI/SSR see garbage for those pixels.
+   `layout(location = 1) out vec4 outGBuffer;` … `outGBuffer = veGBuffer(N, roughness);`,
+   and the albedo target (DLSS Ray Reconstruction's guides):
+   `layout(location = 2) out vec4 outAlbedo;` … `outAlbedo = veGBufferAlbedo(albedo, metallic);`
+   (after decals; `vec3(1.0)` for unlit colour).
+   (A reader of that roughness takes `abs(w)`: it is negative for surfaces that keep SSGI off themselves.)
+   If you leave them out, the shader still works, but SSGI/SSR (normals) or
+   Ray Reconstruction (albedo) see garbage for those pixels.
    **Decals** (bullet holes, puddles...) land on your shader if it calls
    `veApplyDecals(s, geometricNormal, dFdx(P), dFdy(P), VE_DECAL_LAYERS_ALL)`
    on its `VeSurface` before `veEvaluateLighting(s)` (take the derivatives
@@ -208,6 +214,13 @@ blocks a lamp post without one.
    `d.shadowVertex`. Otherwise set `d.castShadows = false`.
 5. Transparent? Set `d.blend = AlphaBlend; d.queue = RenderQueue::Transparent; d.depthWrite = false;`.
    Transparent shaders may sample scene depth via `frame.builtinTextures.x` (see `water.frag`).
+6. Finer geometry near the camera? Set `d.tessControl` / `d.tessEvaluation`
+   (`.tesc` / `.tese`; `river.tesc` and `river.tese` are the example). The
+   vertex shader passes world-space values on and still writes `gl_Position`,
+   because devices without tessellation shaders draw the plain mesh. Give an
+   edge a level from its own two endpoints only, or neighbouring triangles
+   crack. Shadow and depth passes don't tessellate: keep displacements small
+   or fade them out.
 
 The CMake glob picks up new shader files automatically. Re-run CMake when you
 add a file (`cmake -B build`); the VS Code build task does this every time.
@@ -259,6 +272,15 @@ after the Blender material, `assets/materials/Concrete.material`:
 }
 ```
 
+Bake an occlusion map **without a ground plane** under the model, and with a
+short reach (the homestead's parts: 0.9 m). The engine's ambient light takes
+what lies below the horizon as the sunlit ground's bounce, and darkens what
+stands on the ground with the screen-space occlusion. A map that counts the
+ground as a black wall leaves the foot of every wall and prop with half its
+fill light. Under a roof a map below about 0.7 also takes the ground's bounce
+away altogether (the engine reads it as "indoors" there), so keep the
+occlusion of a porch's or a veranda's walls for what really shuts them in.
+
 Every glTF material called `Concrete` (or `Concrete.001`...) now uses this one
 material instead of its own. Or name the file explicitly with a custom
 property `material` = `materials/concrete.material` on the Blender material
@@ -268,9 +290,15 @@ editor (Assets > Materials) or in a text editor; Save writes the file.
 
 Custom shaders keep StandardMaterial's layout and add inputs:
 `"fragmentShader": "mygame_painted.frag"`,
-`"textures": [{"slot": 5, "path": "textures/grunge.png"}]` (slots 5-14),
+`"textures": [{"slot": 5, "path": "textures/grunge.png"}]` (slots 5-12; 13 is the retro-reflection mask, 14 the parallax height map),
 `"params": [{"slot": 4, "value": [0.5, 1, 0, 0]}]` (slots 4-10; see `MaterialAsset.hpp`).
 Enum fields take their names or numbers: `"mode": "Cutout"` or `"mode": 1`.
+
+**Iridescence (fish scales, beetle shells, oil):** `"iridescence": 0.35` (0..1)
+gives a metal's reflection the colours of a thin film, which change with the
+angle; `"iridescenceThickness"` (nm, 250 by default) says which. It needs
+`metallic` and shows best over a scale normal map
+([26-wildlife.md](26-wildlife.md)). From code: `StandardMaterial::setIridescence`.
 
 **Translucency (leaves, paper, cloth, lampshades):** light reaching the back
 of a thin surface comes through it, spread evenly (Blender's Translucent
@@ -283,12 +311,42 @@ It lives in the standard layout (params[11], textures[15]), so
 `standard_painted.frag` has it too; a custom shader copies standard.frag's
 three lines (`veStandardTranslucency`, `veTranslucentLighting`). It costs
 nothing on materials without it; on those with it, the lights behind the
-surface (which the front skips) are shadow-tested once each. Savanna:
+surface (which the front skips) are shadow-tested once each. Cutout leaves
+also let that share of the sun through their shadows (luminance only: shadow
+maps aren't coloured; two leaves on top of each other pass about the product;
+ray-traced shadows stay solid). Savanna:
 `SAVANNA_LEAFTEST=1` (a plain and a translucent card with a lamp behind them).
+
+**Glass (window panes, bottles, a lamp's chimney):** `"mode": "Transparent"`
+with `"glass": true` (`StandardMaterial::setGlass`). Alpha is then how opaque
+the sheet's body is (0 = perfectly clear; dust and tint more), and the pane
+mirrors the sky, the sun and the lamps at full strength whatever its alpha,
+more so at a grazing angle. Without it a transparent material fades as a
+whole, reflection included: right for a ghost or a fading object, wrong for a
+window, which then reads as a hole. Model a pane as one face or a thin closed
+box (the reflection counts both of the sheet's faces). The autotest's glass
+picture check shows both behaviours side by side.
+
+**Grass tufts, bushes and crowns with a dark inside:** bake how open each
+vertex is into the vertex colours' alpha (1 = in the open, 0 = shut in by the
+plant's own blades or leaves; rays from every vertex against the plant's
+mesh do it, as `tools/blender/homestead/game_cover.py` does for the
+homestead's tufts) and set `"vertexOcclusion": 1` on the material
+(`StandardMaterial::setVertexOcclusion`). Alpha then dims the fill light at
+the vertex (sky, ground bounce, probes, and that light coming through a
+translucent leaf) and nothing else: the sun is left to the shadow maps, and
+alpha is no longer opacity (the vertex colours' rgb still tints, by
+`"vertexColorWeight"`). The screen-space and ray-traced bounce and occlusion
+(`ScreenSpaceGIPass`) leave such a surface alone, so give it the option only
+together with baked values: with alpha 1 everywhere it would only lose that
+pass. `standard.frag` only. A custom shader that wants the same passes
+`true` as the third argument of `veGBuffer`.
 
 **Vertex-painted dirt, wear and wetness:** `"fragmentShader":
 "standard_painted.frag"` (engine shader) reads the vertex colour as paint
-masks (R dirt, G wear, B wet; fill the colour attribute with black first)
+masks (R dirt, G wear, B wet; fill the colour attribute with black first;
+A = baked ambient occlusion, 1 = open, so rooms and corners are dark without
+ray tracing: the outpost kit bakes it, docs/12-outpost-kit.md)
 with optional dirt / grunge / wear textures in slots 5-7 and settings in
 params 4-8 (documented at the top of the shader). It's a starting point:
 copy it into your game as `mygame_painted.frag` to change it. A **baked
@@ -297,14 +355,38 @@ per-asset normal map on the mesh's own UVs (damage baked in Blender) on top of
 the material's tiled normal map; export the glTF with tangents
 (Data > Mesh > Tangents) so the engine uses the tangent space it was baked in. Savanna's
 `SAVANNA_PAINTTEST=1` shows a test wall (`materials/painted_test.material`).
+
+**Buildings from shared textures:** `"fragmentShader":
+"standard_building.frag"` is for a village of different houses that share a
+few tiling materials and a trim sheet, where a baked atlas for each would cost
+hundreds of MB. Its surface (plaster, planks: the usual albedo, normal and
+metallicRoughness) comes off where vertex paint G and a mask texture say, and
+shows a whole second surface (brick: slots 5-7, own UV scale). With
+`parallaxDepth` the second one lies behind the first one's thickness, with its
+own relief (`height`), so the broken edge hides and shades it. Vertex paint R
+is dirt, B wetness, A baked occlusion, as in `standard_painted.frag`; a slow
+world-space variation (params slot 8) hides the tiling. The values are listed
+at the top of the shader. Cost: every texture is read once, by the mesh's UVs
+(`standard_painted.frag`'s overlays are triplanar); a pixel with no wear
+painted reads the surface alone, a worn one marches 8-24 steps of up to two
+reads, plus 6 steps for the self-shadow, and like all parallax that stops
+where the relief is under a pixel deep. Lay the UVs out in metres, give the
+mesh a vertex every 10-20 cm where wear should vary, and leave one-off damage
+(cracks, stains, posters) to decals. It has no Blender preview yet. The kit
+that uses it: [25-village-kit.md](25-village-kit.md). Testbed:
+`render.building_shader`.
+
 **In Blender:** run `tools/blender/ve_painted_node_group.py` once (Scripting
 workspace, Run Script). It makes a **"VE Standard"** node group (standard.frag:
 the material file's fields as inputs, translucency included; the preview
 uses the engine's maths) and a "VE Painted" node group with the same maths
 and inputs named like the material file's values, plus an example material
 showing the wiring, so vertex / texture painting looks like the engine while
-you paint. Mark it as an asset (the script does) to reuse it in every
-project. `tools/blender/test_ve_painted.py` / `test_ve_standard.py` check the
+you paint. VE Painted's optional **Paint Mask** input (a vector: x dirt,
+y wear, z wetness) replaces the vertex colours while connected, for painting
+details from textures or procedural masks that you then bake onto the mesh
+(the engine itself still reads vertex colours). Mark it as an asset (the
+script does) to reuse it in every project. `tools/blender/test_ve_painted.py` / `test_ve_standard.py` check the
 groups against the shaders and the export (`blender -b --factory-startup
 --python <test>`). **Imported models** (glTF, FBX, Poly Haven): Material tab >
 VE Engine > **Convert to VE Standard** (or "Convert selected objects") rewires
@@ -390,6 +472,86 @@ if (auto hit = physics().raycast(eye, dir, 100.0f))
 - Normal and mask textures must load as Normal / Data: name them `*_normal` /
   `*_mask` or give them a `.texture` file (see "Import assets").
 
+### Fake depth: parallax occlusion (materials and decals)
+
+A height map plus a depth in metres makes a flat surface look carved in:
+cobbles, cracks, potholes, bricks. The surface steps aside where its near
+rim hides what is behind, and the rim can shade the hollow from the sun.
+Height is the map's red channel: 1 is the surface, 0 is `depth` below it.
+The shader knows nothing else. Water, rubble and ruts all come from the
+textures:
+
+```cpp
+// Standard material (code). In a .material file: "height", "parallaxDepth", "parallaxShadow".
+mat->setHeightTexture(assets.loadTexture("textures/cobbles_height.png"));
+mat->setParallax(0.04f /* m */, 1.0f /* self-shadow strength, 0..1 */);
+
+// Decal: a pothole with a puddle in it.
+auto& p = go.addComponent<ve::DecalProjector>();
+p.albedo = "textures/decals/pothole_albedo.png";  // mud, gravel; the water darker
+p.mask   = "textures/decals/pothole_mask.png";    // A = shape, G = roughness (low on the water)
+p.height = "textures/decals/pothole_height.png";  // a flat plateau at the waterline = the puddle
+p.parallaxDepth = 0.14f; p.parallaxShadow = 1;
+p.roughnessOpacity = 1; p.normalOpacity = 1;
+```
+
+- Without a normal map, the normal comes from the height map, so a flat
+  stretch of the height map shades as flat water. If you give a normal map,
+  keep it consistent with the height map.
+- Keep `parallaxDepth` near the real depth. Steep views of deep maps smear,
+  and silhouettes stay flat: it's a shading trick, not geometry.
+- Cost: 8-32 texture reads per pixel in a hollow, plus 8 for the self-shadow
+  (sun 0 only); one where the map is white. A material's relief fades out
+  where it is less than 2.5 pixels deep on screen and costs nothing under one
+  (30 mm at 1080p: about 30 m). Use it on hero surfaces and decals, not on
+  every material.
+- `tools/blender/militia/game_decals.py` generates the pothole set, as an
+  example of building the height, albedo and mask together.
+- Iterate on decal textures in the testbed, not in a full scene: a test that
+  puts the decal on a patch of the real surface and screenshots it renders in
+  seconds where the outpost takes most of an hour on a software GPU.
+  `render.road_decals` is the pattern:
+  `VE_HEADLESS=1 ./testbed --test render.road_decals --shots shots` (in
+  `build/testbed`).
+
+### Road signs: retro-reflection
+
+Retro-reflective sheeting sends light straight back towards where it came
+from. A sign blazes in a torch's or headlights' beam seen from beside the
+lamp, and with the sun behind the viewer; from anywhere else it is an
+ordinary sign. Every light counts, its shadow and fall-off included, and the
+light comes back in the albedo's colour:
+
+```cpp
+mat->setRetroReflection(300.0f /* gain: x a white matte surface */,
+                        1.0f   /* lobe width, degrees */,
+                        0.6f   /* rainbow in the halo, 0..1 */);
+mat->setRetroReflectionMask(assets.loadTexture("textures/prism_hex_mask.png"), 80.0f /* repeats */);
+// .material: "retroReflection": 300, "retroSpread": 1, "retroRainbow": 0.6,
+//            "retroMask": "textures/prism_hex_mask.png", "retroMaskTiling": 80
+```
+
+- **Gain**: 50-150 for engineering-grade sheeting, 300-1000 for prismatic.
+  Lower it for a stylised look; it is HDR, so bloom picks it up.
+- **Lobe width**: the angle between the lamp and the eye, seen from the sign,
+  where the response is down to 1/e. At 1 degree, a torch held at the eye
+  lights a sign 4 m away fully, and headlights 1 m from the driver's eye light
+  it from about 60 m. With the sun behind you, a near sign shows a bright spot
+  where your head's shadow would fall; a far one glows whole.
+- **Rainbow**: prismatic sheeting splits colour at the lobe's edge; the core
+  stays white. The hue turns with the angles and with the mask's G.
+- **Mask**: R = strength (prism cells 1, the seams between them 0), G = a hue
+  offset per cell. It repeats `tiling` times across the UV 0..1. Real cells
+  are millimetres across, so the pattern shows only close up, as on a real
+  sign. Name it `*_mask` so it loads as data. The testbed test
+  `render.retro_reflection` builds a hexagonal one in code (`hexMask()`).
+- Every light counts as it lights anything else: its shadow, fall-off, a spot
+  light's cone and its cookie (`SpotLight::cookie`), colour fringes included.
+  A torch's dark middle or smudges show in the sign's glare as they do on a
+  wall.
+- Cost: a few instructions per light, inside the light loop that already runs.
+  Other materials pay nothing.
+
 ### Add a full-screen post-process effect
 
 ```cpp
@@ -415,23 +577,31 @@ declares a matching `layout(push_constant)` block and reads the input with
 pass. Either write a new texture and have later passes use it, or blend onto
 the target (`Desc::blend`) as `VolumetricFogPass` does.
 
-### Optional screen-space effects (SSGI, SSR, depth of field)
+### Optional screen-space effects (contact shadows, SSGI, SSR, depth of field)
 
 They're opt-in passes in `ve_effects`. Add the ones you want after `addDefaultEffects`:
 ```cpp
+#include <vfx/ContactShadows.hpp>           // the sun's small shadows: pebbles, grass, posts at the ground
 #include <vfx/ScreenSpaceGI.hpp>            // bounce light + AO
 #include <vfx/ScreenSpaceReflections.hpp>   // wet ground, polished surfaces
 #include <vfx/DepthOfField.hpp>
+renderer.graph().addPass<vfx::ContactShadowsPass>();
 renderer.graph().addPass<vfx::ScreenSpaceGIPass>().intensity = 1.0f;
 renderer.graph().addPass<vfx::ScreenSpaceReflectionsPass>();
 auto& dof = renderer.graph().addPass<vfx::DepthOfFieldPass>();
 dof.enabled = false;              // e.g. turn on while aiming / in menus
 dof.autoFocus = false; dof.focusDistance = 2.0f; dof.aperture = 4.0f;
 ```
-Each one is listed in the F1 overlay with a checkbox and its sliders. SSGI/SSR
-need opaque shaders to write the thin G-buffer (see the custom-material recipe).
+Each one is listed in the F1 overlay with a checkbox and its sliders. Contact
+shadows, SSGI and SSR need opaque shaders to write the thin G-buffer (see the
+custom-material recipe): a pixel without it gets none of them.
 SSR reflects only smooth surfaces (`maxRoughness`), so lower a material's
 roughness (e.g. wet terrain) to make it reflective.
+SSGI takes whatever its rays pass behind to be `thickness` (0.5 m) thick: a
+ray deeper behind a surface than that goes on, so railings, posts and grass
+do not shade a wall well behind them. Raise it (up to `radius`) if rays slip
+through solid things and light leaks onto what stands behind them; lower it
+for a scene of thin things.
 
 On GPUs with hardware ray tracing both trace rays against the whole scene
 (off-screen things reflect and occlude too); `pass.rayTracing = false` keeps
@@ -445,6 +615,18 @@ SSGI / SSR trace rays. `RendererSettings::rayTracing` (all of it) and
 `rayTracedShadows` switch it at runtime (F1 > Ray tracing has both, plus
 stats); `Renderer::rayTracing().supported()` says whether the GPU can.
 
+- **Custom shaders in reflection probes:** a `ReflectionProbe` captures only
+  shaders that opt in (`desc.probeCapture = true`, opaque). The contract:
+  the vertex program uses `veViewProj()` for `gl_Position` (the camera's
+  matrix, or the probe face's), and the fragment program, when
+  `veIsCapture()`, writes `veCaptureColor(emissive, worldPosition)` to
+  location 0 and its G-buffer outputs as always (the probe is lit later from
+  those). `veEvaluateLighting` already returns only the emitted light in a
+  capture, so a shader that calls it needs just the two lines. Geometry
+  that turns to the viewer (billboards) turns to `frame.probeCapture.xyz`
+  in a capture. A shader with its own reflection (water) adds the camera
+  probe as `env = sky * (1.0 - c.a) + c.rgb` with `c = veCameraProbe(R, roughness)`
+  ([24-reflection-probes.md](24-reflection-probes.md) section 10).
 - **Custom shaders:** say how rays see the material, in its `ShaderDesc`:
   ```cpp
   desc.rayTracing = ve::RayTracedSurface::Standard; // StandardMaterial params/texture layout (default)
@@ -461,6 +643,28 @@ stats); `Renderer::rayTracing().supported()` says whether the GPU can.
   then also makes `name.rt.spv`). Without it, on ray tracing GPUs, sun
   shadows miss what rays see and shadowed point lights cast none. Re-run
   CMake after adding the marker.
+- **Materials and passes that light surfaces:** the marker
+  `@ve-light-visibility` in a comment also builds `name.lv.spv`, which reads
+  the shadows and the sky visibility LightVisibilityPass stored for the pixel.
+  A material shader needs `ShaderDesc::depthFragment` as well: a program that
+  drops exactly the pixels the material drops and writes the geometric normal
+  (`depth_prepass.frag` for the standard layout), and
+  `invariant gl_Position` in its vertex program. A pass that lights pixels
+  again (FullscreenPass: `lightVisibility`) is drawn with both programs and
+  discards where `veVisibilityAt(uv, depth)` is false: surfaces without a
+  pre-pass (a game's own shaders) have nothing stored.
+- **Call `veEvaluateLighting` once per program.** Everything is inlined, and
+  each call brings 22 ray queries into the `.rt` variant; a driver's compile
+  time grows faster than the size, and loading waits for it (four calls in
+  `river.frag` took NVIDIA's minutes). To light several surfaces, loop over
+  them with `[[dont_unroll]]`; the same rough surface in several colours is
+  one `veEvaluateMatte` (lit black and white; mix by albedo). `vfx_river.glsl`
+  does both. Test: `render.shader_size`.
+- **Expensive transparent surfaces** (tessellated, or many small triangles):
+  give the shader `ShaderDesc::surfaceFragment` and `surfaceShade`, and it is
+  lit once per pixel (docs/01-architecture.md 5.6a;
+  `engine/shaders/include/ve_surface.glsl`). Example: `river_surface.frag`,
+  `river_shade.frag`.
 - **Soft fire and lamp shadows:** set `PointLight::sourceRadius` to the size
   of the glowing thing (campfire 0.3 m, torch 0.07 m); 0 is a hard point.
 - **Tracing rays yourself:** in a shader built for ray tracing GPUs only (like
@@ -506,7 +710,8 @@ followed by `scene.instantiate(*model)`, or `loadAudio("audio/x.wav")`.
 never by the code loading it. Its file name's last word picks the type:
 `*_normal` / `*_n` / `*_nrm` -> Normal map; `*_rough`, `*_ao`, `*_orm`,
 `*_mask`, `*_height`, `*_detail`... -> Data (linear); anything else -> Color
-(sRGB). For anything else, put a settings file next to it,
+(sRGB). A size (`_2k`) or `_gl` at the end is skipped (`wall_nor_gl_2k.jpg` is a
+normal map). For anything else, put a settings file next to it,
 `rock_bump.png.texture`:
 
 ```json
@@ -514,8 +719,23 @@ never by the code loading it. Its file name's last word picks the type:
 ```
 
 (also `mipmaps`, `compress`, `filter`: Linear / Nearest, `wrap`: Repeat /
-Clamp). A glTF that uses an image as a normal / data map while its settings
+Clamp, `alphaCutoff`). A glTF that uses an image as a normal / data map while its settings
 say otherwise gets a warning naming the fix.
+
+**Cut-out foliage keeps its coverage in the mips.** A leaf or grass texture
+whose blades are a few texels wide would lose them in its smaller mip levels:
+the averaged alpha drifts to the image's mean, and from afar the plant turns
+into solid cards or disappears. Colour images whose alpha looks cut out get
+coverage-preserving mips by themselves (cutoff 0.5); when the material tests
+at another cutoff, or the detection misses (soft edges), give the albedo a
+settings file, `leaves_albedo.png.texture`:
+
+```json
+{ "alphaCutoff": 0.5 }
+```
+
+and every mip level keeps the share of texels that pass that alpha test, so a
+crown or a tuft stays as open as it is close up (`0` turns it off).
 
 **Cooking.** Textures you load are cooked into GPU-ready files (BC7 colour,
 BC5 normal maps, BC4 greyscale data, with mips: KTX2) in `build/bin/cooked/`:
@@ -527,6 +747,17 @@ changed image, settings file or cooker version cooks again by itself.
 on the source images, `VE_COOK=sync` cooks before loading.
 Normal-map shaders must rebuild Z: use `veUnpackNormal(texel)` (cooked
 normal maps only store X and Y).
+
+**Alpha-tested images keep their coverage in the mips.** Averaging a leaf
+card's alpha makes thin parts (twigs, needles, leaf tips) fall below the
+cutout's 0.5 a few mips down, so trees thin out and go see-through at a
+distance. Colour images whose alpha is cut out (mostly 0 or 1) are detected
+and each mip's alpha is scaled so the same share of texels stays at or above
+0.5, both when cooked and when loaded from the source image (those mips are
+then built on the CPU). `"alphaCutoff"` in the `.texture` file overrides it:
+the material's cutoff if it isn't 0.5, `0` for plain averaging (soft
+transparency the detection mistook for a cutout). Testbed:
+`render.alpha_coverage_mips`.
 
 **Sounds cook too:** WAV and FLAC files become Ogg Vorbis in the same cache
 (the sandbox's 92 MB of WAV: 7 MB), sample-exact in length so loops stay
@@ -565,13 +796,17 @@ so a material change recooks the model. LODs and impostors are rendered by the
 engine, so `vecook` starts a headless renderer for those models (on a Linux
 server without a display: `xvfb-run -a build/bin/vecook`); a game run cooks
 them on the first load of a stale model instead. Code-built meshes
-(`Mesh::fromData`) aren't cooked: their impostors still bake at load.
+(`Mesh::fromData`) aren't cooked, but `buildLodChain` keeps their impostors
+in the impostor cache (`cooked/generated/impostors/`, BC7): the first run
+bakes them and compresses them in the background; later runs load them. Fill
+it ahead of time with `vecook --world <scene>` (`<game> --cook --world ...`).
 
 **Packaging a release:** `build/bin/vecook --package <dir>` (cooks what's
 stale first) writes the game executable, its runtime libraries and one
 `data.vepak` archive: assets (images, sounds and glTF models only as their
 cooked copies; a glTF's `.bin` buffers stay out), cooked files (with
-`cooked/generated/`, engine data the game made on its first run, and
+`cooked/generated/`, engine data that `--cook` computed or the game made on its first run
+(`ve::registerGeneratedData`: the clouds' noise and storm map), and
 `cooked/world/`, terrain sectors: cook them with `--world <scene>`) and shaders.
 `.texture` / `.audio` / `.model` files, hidden files and
 `*.blend` stay out; list more in `assets/.vepackignore` (globs: `*`, `?`,
@@ -619,8 +854,10 @@ engine.addLoadStep("Loading", [&] { buildLevel(engine); });
 engine.addLoadStep("Restoring", [&, save] { ve::save::apply(engine.scene(), save); /* + game data */ });
 ```
 
-A save records moved physics objects of the level, level objects that are
-gone, and every Saveable's state, keyed by persistent id (level objects) or
+A save records moved physics objects of the level (their simulated pose,
+velocity, spin and whether they were asleep, so a thrown crate keeps flying
+and a settled pile stays settled; spawned prefab roots likewise), level
+objects that are gone, and every Saveable's state, keyed by persistent id (level objects) or
 name (code-spawned ones, so give those unique names). The engine's Foliage
 (chopped / picked instances), Terrain (edits) and DayNightCycle (time) are
 Saveable. Slots: `ve::save::folder()` (per-user data folder, or
@@ -674,7 +911,11 @@ light->transform().setLocalPosition(lightPos + fire.lightJitter());
 ```
 
 Smoke and sparks are `ParticleEmitter`s on top (see the sandbox's
-`Campfire`). `temperature` < 1 gives a lazier, redder fire; more `layers`
+`Campfire`). An emitter can also stand in a scene file as a component: every
+number of `ParticleSettings` is a field, `"sprite": "Smoke"` draws noisy puffs,
+and `"prewarm": 30` starts it as if it had been running for 30 s, so smoke
+already stands over a chimney when the level begins (its `texture` and `blend`
+are set from code). `temperature` < 1 gives a lazier, redder fire; more `layers`
 gives a fuller one. `haze` (0 = off) sets the heat shimmer above the flames;
 the sandbox uses 1 for the campfire and 0.6 for torches. Everything is
 editable in the editor's inspector.
@@ -694,6 +935,39 @@ In a scene file: a `ModelInstance` with `path` and `animation` (the clip to
 loop). Models face +Z (glTF). See the sandbox's `Villager` (wanders around
 the camp, walks and idles) and `tools/generate_assets.py` (`villager()`
 writes a rigged model with keyframed clips).
+
+### Levels of detail and collision meshes of placed models
+
+A model placed in the world (a `ModelInstance`, `Scene::instantiate`) can
+bring its own coarser versions and collision shape, as sibling nodes named
+after it (Blender: objects next to each other; `.001` suffixes are ignored):
+
+| Node name | Becomes |
+|-----------|---------|
+| `Hut_LOD0` (or `LOD0`) | the object that is drawn |
+| `Hut_LOD1`, `Hut_LOD2`, `Hut_LOD3` | its coarser levels (`MeshRenderer::lods`), not objects of their own |
+| `Hut_COL` / `UCX_Hut` (or `COL` next to `LOD0`) | its collision mesh when placed with `staticColliders`, instead of the drawn triangles. Also works next to a plain `Hut` |
+
+- Levels switch by size on screen, crossfaded by dithering, on the GPU: only
+  **static** renderers use them (a `ModelInstance` with `staticColliders`,
+  or `isStatic`), since they are the ones batched into instance groups.
+  Anything else draws `_LOD0`.
+- A level hands over to the next when the mesh's bounding radius covers less
+  than 0.2, 0.06, 0.02 of half the screen height (about 3x further away each
+  time). Override per level with a custom property `lodScreenSize` on its
+  node (small props: 0.11 on `_LOD0`, 0.035 on `_LOD1`).
+  `RendererSettings::lodBias` scales all of it.
+- Coarser levels are drawn with `_LOD0`'s transform: model them in place, and
+  give them the same material names so they share the batch's materials.
+- The collision mesh is a triangle mesh like any static collider: a few
+  boxes, with door openings left open, are enough.
+- Scattered things (`FoliageType`, `GrassLayer`, `SplineInstancer`) read the
+  same names their own way (docs/06-world.md, "Authoring LOD chains in
+  Blender"), and can also have levels generated (`<model>.model`).
+- From code: `Model::nodeRoles` says which nodes pair up; give your own
+  static `MeshRenderer` a shared `ve::MeshLodChain` (`lods`), then `refresh()`.
+
+The sandbox's outpost kit (docs/12-outpost-kit.md) is modelled this way.
 
 ### Prefabs
 
@@ -810,6 +1084,49 @@ ve::debug::sphere(hit.point, 0.2f, ve::debug::kRed, {.duration = 3.0f}); // stay
 - Give jointed debris a layer the character ignores if it shouldn't trip
   the player.
 
+### Vehicles
+
+- A dynamic `Rigidbody` chassis (a box or hull, `mass` ~1000-2000 kg) with
+  `centerOfMassOffset` pulled down ~0.3-0.5 m, plus a `Vehicle`. The
+  default layout is a 4WD car facing -Z; put the wheel meshes on children
+  named `WheelFL` / `WheelFR` / `WheelRL` / `WheelRR` (axle = their local X).
+- Feed `throttle` / `steering` / `brake` / `handBrake` from input every
+  frame; the gearbox is automatic (`gear()`, `engineRpm()` for HUD / sound).
+- Rear-drive only (`frontDrive = false`) with a strong engine spins its
+  tyres: lower `maxEngineTorque` or keep 4WD.
+- The wheels collide with whatever the chassis' layer collides with.
+- A driver: take its `CharacterController` out of the world
+  (`setCollision(false)`), `teleport` it along with the vehicle while it
+  drives (its camera is the chase camera), and `setCollision(true)` after
+  teleporting it out beside the vehicle. The sandbox's `DriveSeat` /
+  `Player::enterVehicle` do this.
+- Wheel models: one model centred on its axle (x), outer face +x, as a
+  child of each `Wheel..` object; turn it 180 degrees about y on the left.
+
+### Ragdolls
+
+- Add a `Ragdoll` to the model's root and list its `bones`: the hips (the
+  root bone, it needs no limits), spine, chest, head and the upper / lower
+  arm and leg joints, each with its `end` joint (the next one down the limb)
+  or a `length` for the head. Hands and feet just follow their parents.
+  `testbed/src/tests/RagdollTests.cpp` has a humanoid set to copy.
+- Limits are per bone: `swing` (cone, degrees) and `twist` (either way).
+  Knees and elbows want a big swing and almost no twist; the spine small
+  ones. They are cones, so a knee can bend sideways a little.
+- To go limp: turn off the Animator / IK (`enabled = false`) and the
+  character's CharacterController, then `activate(velocity)` with its
+  current velocity. Hits: `addImpulse(boneIndex(name), impulse)`;
+  explosions: `addVelocity`.
+- Rays and contacts report the limb's joint object, so a hit's
+  `gameObject->name()` says where it landed.
+- Powered (staggering, hit reactions that keep their posture): set
+  `motorTorque` (~50-200 N m) and leave the Animator on; its pose is the
+  motors' target each frame and `poseError()` says how far off the body is.
+  The hips aren't driven, so a powered ragdoll still falls; it doesn't balance.
+- Getting up: when `atRest()`, `deactivate(true)` (the object moves under
+  the hips, joints stay put), enable the Animator, `blendFromCurrentPose(0.5)`
+  and play the get-up clip: it eases from the lying pose instead of snapping.
+
 ### Animation on top of clips
 
 - Upper-body actions (wave, swing, carry) on a masked layer
@@ -822,6 +1139,10 @@ ve::debug::sphere(hit.point, 0.2f, ve::debug::kRed, {.duration = 3.0f}); // stay
 - `FootIK` on anything that walks on uneven ground; `TwoBoneIK` for hands
   that must reach something (a door handle, a ladder rung). Models need end
   joints (Foot / Hand) for the IK to aim with.
+- Walk / run cycles authored moving forwards: set `rootMotionNode` (the
+  hips or the skeleton's root) and drive the character with
+  `rootMotionVelocity()` instead of a hand-tuned speed, so feet don't slide.
+  Clips authored in place need nothing.
 
 ### Multiplayer-ready gameplay
 
@@ -891,8 +1212,15 @@ net().on("chest.open", [this](ve::net::PeerId from, ve::net::Reader& r) {
 - **Testing:** `tools/nettest.sh build-release/bin <out>` runs a host and a
   client on one machine; `NETTEST_SIM="latency=80,jitter=20,loss=0.05"` over
   a bad network (`VE_NET_SIM` in any run), `NETTEST_SERVER=1` with the host
-  as a dedicated server (`VE_SERVER=1` / `EngineConfig::server`). F1 >
-  Network shows peers, round trips and bytes per second.
+  as a dedicated server (`VE_SERVER=1` / `EngineConfig::server`, on the
+  null GPU). F1 > Network shows peers, round trips and bytes per second.
+- **Behind NAT:** set `config.rendezvous` (or VE_RENDEZVOUS) to a running
+  `ve_rendezvous`; host() then advertises `sessionCode()` (show it to the
+  player) and friends `joinCode()` it. Sandbox: `SAVANNA_NET=code:<code>`.
+  The in-process check is the testbed's `net.nat_traversal`.
+- **Servers:** a dedicated server needs no GPU or display (the null GPU);
+  server code must not read pixels back (they're undefined there) and
+  should check `Engine::isServer()` rather than skip rendering itself.
 
 ### Game UI: HUD, menus, inventories
 
@@ -940,7 +1268,8 @@ b.onClick = [this] { resume(); };
   game", and the game renders and caches them when they're first shown.
   Pictures of plain mesh data (no prefab): `ui::bakeIcon(renderer, meshData)`
   (vertex colours only).
-- A title screen over the real world: spawn a high-priority camera, hold
+- A title screen over a scene of its own (docs/27-menu-scene.md) or over the
+  real world: spawn a high-priority camera, hold
   the time of day, hide the HUD, and drop the camera when play starts
   (Savanna's `MainMenu`).
 
@@ -955,6 +1284,7 @@ A `ModelInstance` turns them into components when it builds the model
 | `SNAP` / `SNAP_<type>` / `SNAP_<type>_<accepts>` (+ `_align`) | `SnapPoint` at the node. `accepts` is `+`-separated (`fence+grid`), `any` = `*`, `none` = nothing; it defaults to the type, no type = `grid`. `_align` sets `alignRotation`; facing is the node's +Z (Blender: -Y). Types use `-`, not `_` (`door-opening`) |
 | `BOX` / `BOX_<anything>` | `PlacementBox` |
 | `EXCL` / `EXCL_circle` | `FoliageExclusion` (box, or circle) |
+| `PROBE` | `AmbientProbe` filling the box: the room's ambient light ("Rooms: interior ambient light") |
 
 - Size: a cube empty's (-1..1, scaled by the empty), or, on a mesh node, the
   mesh's bounds; the mesh isn't drawn or solid.
@@ -962,16 +1292,20 @@ A `ModelInstance` turns them into components when it builds the model
   upper case, so a mesh called `Box` stays a mesh.
 - glTF extras (Blender custom properties, exported with "Include > Custom
   Properties") override fields: `type`, `accepts`, `align` on snap points;
-  `radius`, `falloff`, `grass`, `foliage` on exclusions.
+  `radius`, `falloff`, `grass`, `foliage` on exclusions; `intensity`, `fade`,
+  `tint` (`[r, g, b]`), `roofDrop` (`[a, b]`, metres), `roofRidge`,
+  `roofAcrossX` on probes.
 - The components are on the model's (non-persistent) node objects, so they
   aren't saved in the prefab: re-exporting the model updates every piece.
   A prefab is then just the object with its `ModelInstance` (Create > Model,
   Edit > Save as prefab), and it snaps in the editor and in the game's
   build tool.
+- Nodes named `<name>_LOD1`... and `<name>_COL` aren't markers but belong to
+  their sibling `<name>_LOD0` (next section).
 - More kinds: `ve::registerModelMarker("KIND", handler)` (at startup) hands
   nodes named `KIND` / `KIND_<args>` to `handler` with the node's object,
-  args, bounds and extras. The engine's own SNAP / BOX (gameplay) and EXCL
-  (world) are registered that way, so scene code doesn't depend on them.
+  args, bounds and extras. The engine's own PROBE (scene), SNAP / BOX
+  (gameplay) and EXCL (world) are registered that way, so scene code doesn't depend on them.
 
 ### Walking AI: navmesh + agents
 
@@ -1034,7 +1368,9 @@ desc.lods = {{mesh0, {mat}, /*screenSize*/ 0.10f},   // full detail while radius
              {mesh2, {mat}}};                         // last LOD: threshold ignored
 ```
 
-Far LOD as an impostor (StandardMaterial meshes):
+Far LOD as an impostor (StandardMaterial meshes: base colour and albedo,
+normal and metallic-roughness maps, translucency are baked, so distant trees
+shade, glow when backlit and let light through their shadows as the meshes do):
 
 ```cpp
 auto imp = ve::Impostor::bake(renderer, *mesh0, {material});   // load time, a few ms
@@ -1178,7 +1514,21 @@ e.g. a terrain snapshot, is freed); to change the ground, add a new pass. For a 
 to a shader with `grass_field.frag`'s inputs (the savanna's `grass.frag` adds
 wetness). Every clump gets a random yaw plus a tilt up to `g.maxTilt` radians. Grass
 casts sun shadows within `g.shadowDistance` (default 30 m; `g.castShadows = false`
-turns them off).
+turns them off). Beyond that distance a field stands in full sun from foot to
+tip and looks flat and bright next to the shadowed grass near the camera:
+`g.selfShade` (`GrassLayer::selfShade` in a scene; 0 = off, about 1 for
+knee-high tufts) shades it there without drawing it into the shadow map. The
+field is lit as if it faced the sky, so a sun near the horizon leaves it dark:
+`g.backlight` (1 = a faint sheen; 6 to 10 for dry grass at sunset) is how
+strongly the blades glow when you look towards the sun, and `g.bladeLight = 1`
+lights the whole field as upright blades: a low sun strikes them square, bounces
+off one side and shines through the other. Tufts of thousands of triangles
+(`models/savanna/blades_*.gltf`) should cast their shadows from a simpler level,
+`g.shadowLod = 1`: a low sun draws each into several cascades. A
+custom fragment shader gets the same by declaring
+`layout(location = 4) in float inShade;` and setting
+`s.microShadow = veGrassSelfShade(veMaterial(), inShade, inTip, inWorldPos);`
+(`ve_grass_light.glsl`) before it lights the surface.
 
 Alpha-clipped **grass cards** (Valheim-style) instead of procedural blades:
 ```cpp
@@ -1226,6 +1576,47 @@ Tweak everything live in F1 > Render passes > Color grading. Night brightness
 in Savanna: `DayNightCycle::nightExposure`, `moonIntensity`, and the
 atmosphere's `nightAmbient` (all in F1 > Day / night).
 
+**Which tonemapper.** `GranTurismo7` for a photographic look with strong
+light in view (sunsets, fire, neon, brake lights): materials keep their
+colour, bright light keeps its hue. `AgX` is softer and pales bright colours
+early; `AcesFitted` has the most contrast and bends hues the most. A
+`ViewLut` matches another program. In a sandbox scene: `SceneLook.tonemapper`
+(8 = Gran Turismo 7, with `viewLut` empty). Compare them on one frame with
+`SAVANNA_TONEMAPPERS` (docs/16-homestead-in-engine.md, "The sunset").
+
+**Where the sun sets.** `DayNightCycle::sunPathYaw` turns the path of the sun
+and the moon round the scene, so a view gets its light from the side it wants
+at any hour. The disc in the sky is `AtmospherePass::sunDiskSize` and
+`sunDiskBrightness` (`SceneLook` has both); they change nothing else.
+
+**The same colours as Blender.** An asset made in Blender is judged under
+Blender's display transform (AgX with a look), and the engine's AgX is a
+short fit of it: mid grey comes out ten levels brighter and dark saturated
+colours paler. A view LUT is Blender's own transform as a table, in place of
+the tone curve:
+
+```cpp
+grade.settings.viewLut = assets.loadTexture("textures/view_agx_mhc.png");   // AgX, "Medium High Contrast"
+grade.settings.tonemapper = vfx::ColorGradingSettings::Tonemapper::ViewLut;
+grade.settings.contrast = 1.0f;     // the look's contrast is in the table; exposure stays a setting
+```
+
+A scene-linear colour then shows as it does in Blender's viewport and
+renders (99 % of colours within one level of 255). In a sandbox scene:
+`SceneLook.viewLut`. Another view, look or white balance:
+
+```bash
+python3 tools/blender/view_lut.py --view AgX --look "AgX - Punchy" --white-balance 5600 --out textures/my_view.png
+```
+
+(needs the `bpy` module; it writes the `.texture` file too). A script can
+fold a scene-linear grade of its own into the table with
+`view_lut.write(path, grade=...)`: `tools/blender/homestead/game_view.py`
+does so with the look-dev's compositor grade, so that scene's grade in the
+engine is neutral. To compare a frame with a Blender render light for light,
+show both without a curve: `Tonemapper::None` (`SceneLook.tonemapper` 6)
+writes the scene-linear value, clipped at 1, so lower `exposureEV` first.
+
 ### Physics
 
 ```cpp
@@ -1244,6 +1635,8 @@ platform.addComponent<ve::Rigidbody>(ve::Collider::box({2, 0.2f, 2}), ve::BodyTy
 // Character: add in the constructor, drive it from fixedUpdate().
 m_cc = &addComponent<ve::CharacterController>();
 void fixedUpdate(float dt) override { if (jumpPressed) m_cc->jump(5.5f); m_cc->move(wishVelocity, dt); }
+if (crouchPressed) m_cc->setHeight(1.0f); else if (!m_cc->setHeight(1.8f)) { /* still under something: stay crouched */ }
+m_cc->onLand = [this](float speed) { if (speed > 8.0f) takeDamage((speed - 8.0f) * 10.0f); };  // fall damage
 
 // Queries:
 if (auto hit = physics().raycast(eye, forward, 30.0f)) { /* hit->gameObject, hit->point, hit->normal */ }
@@ -1312,7 +1705,8 @@ next to the executable.
 Games hide their HUD while `vfx::PhotoMode::anyActive()`; captures never
 include UI. Scripted shots: `enter()`, `setView(pos, yaw, pitch)`,
 `takePhoto()`, wait for `lastPhoto()`. In the sandbox,
-`SAVANNA_PHOTO=64,1,4` does this headless (samples, resolution, DOF aperture).
+`SAVANNA_PHOTO=64,1,4` does this headless (samples, resolution, DOF aperture):
+the camp, or with `SAVANNA_POSE` (and `SAVANNA_FOV`) that view.
 
 ### Shadows configuration
 
@@ -1324,6 +1718,41 @@ config.renderer.maxShadowDistance = 180.0f;
 // at runtime: renderer.settings().cascadeCount = 3; renderer.applySettings();
 ```
 Set `castShadows = true` on the `DirectionalLight` / `PointLight` / `SpotLight` components.
+
+### Rooms: interior ambient light
+
+Ambient light comes from the sky: `AtmospherePass` keeps a blurred sky
+environment map that every lit shader reads through `veAmbient` (diffuse by
+the normal, reflections by the mirror direction and roughness; in a custom
+shader: `veSkyEnvironment(dir, roughness)`), with the ground's colour below
+the horizon. That is right outdoors and wrong under a roof, where it paints
+walls sky blue and puts the sky in every reflection. Give each room an
+**`AmbientProbe`** (Create > Light > Ambient probe):
+
+```cpp
+auto& probe = room.addComponent<ve::AmbientProbe>();
+probe.size = {3.2f, 2.75f, 3.6f};   // the inside of the walls, floor to the roof's highest point
+probe.offset = {0.0f, 1.375f, 0.0f};
+probe.intensity = 0.4f;             // of the outdoor ambient: fewer / smaller openings = lower
+probe.roofDrop = {0.4f, 0.0f};      // lean-to roof: 0.4 m lower at the -Z wall...
+probe.roofRidge = 1.0f;             // ...than at the +Z wall (0 = a gable's ridge in the middle)
+```
+
+- Inside the box, the ambient light and reflections are `tint` x `intensity`
+  x the average of the outdoor sky and ground ambient: it dims at dusk and
+  greys under cloud with no baking. It does not know the room's actual
+  openings or colours: it is one colour per box, not a captured probe.
+  Occlusion (baked in vertex alpha for `standard_painted.frag`, an occlusion
+  map, SSAO / ray-traced AO), sunlight through doors, lamps and SSGI /
+  ray-traced GI give the room its shape on top.
+- Fit the box to the **inside faces**: a surface counts by the point half a
+  `fade` (default 0.2 m) along its normal, so a thin wall's inner face is in
+  and its outer face out. Don't let the box reach above the roof (`roofDrop`),
+  or the roof's top goes dark.
+- In a model: a cube empty named `PROBE` scaled to the room (custom
+  properties as in the marker table); the outpost kit's buildings do this.
+- 16 boxes apply at once (the nearest the camera; `Renderer::stats().ambientProbes`).
+  Every lit pixel tests them all, so use them for rooms, not for every crate.
 
 ### Spot lights (torches, headlights, street lamps)
 

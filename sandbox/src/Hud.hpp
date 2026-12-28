@@ -23,11 +23,12 @@ class Player;
 
 // Save games (F5 / F9): the engine captures the level's changes and every
 // ve::Saveable (player, regrowth, foliage, terrain, time of day); the
-// GameState counters (Props.hpp) go in the save's "game" section.
+// GameState counters (Props.hpp) and the factions' reputation changes
+// (FactionTable::saveAdjustments) go in the save's "game" section.
 bool saveProgress(ve::Scene& scene, const std::string& slot);
 // Loads by rebuilding the level behind the loading screen (World.hpp), then applying the save.
 bool loadProgress(const std::string& slot);
-void applyGameData(const ve::Json& game); // the counters, from a save's "game" section
+void applyGameData(const ve::Json& game); // the counters and faction reputations, from a save's "game" section
 // Control bindings (F10 rebinds them): loaded over the defaults, kept with the settings (ve::save::writeConfig).
 void loadControls();
 void saveControls();
@@ -39,6 +40,7 @@ public:
     void update(float dt) override;
     void onGui() override;
     void setVisible(bool visible); // (the main menu hides it)
+    bool suppressed = false;       // never shown, whatever setVisible says (a scene's SceneLook, SAVANNA_HUD=0)
     void setShowHelp(bool show) { m_showHelp = show; }
 
 private:

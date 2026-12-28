@@ -26,6 +26,7 @@
 #extension GL_EXT_buffer_reference_uvec2 : require
 
 #include "ve.glsl"
+#include "ve_indoors.glsl"
 
 #define VE_RT_ALPHA_TEST 1u
 #define VE_RT_CONSTANT 2u
@@ -43,28 +44,38 @@ struct VeRtGeometry {
     uint firstIndex;
     uint material;
     uint flags;      // VE_RT_*
-    uint pad;
+    uint indexCount; // the submesh's indices (3 per triangle)
     vec4 albedo;     // VE_RT_CONSTANT: rgb = albedo
 };
 layout(set = 0, binding = 16, std430) readonly buffer VeRtGeometryBuffer { VeRtGeometry veRtGeometries[]; };
 
-// ve::Vertex is 16 floats: position 0-2, normal 3-5, uv 6-7, tangent 8-11, colour 12-15.
+// ve::Vertex is 17 words: floats position 0-2, normal 3-5, uv 6-7, tangent 8-11, colour 12-15,
+// then the four wind weight bytes (16).
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer VeRtVertices { float v[]; };
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer VeRtIndices { uint i[]; };
 
-// The three vertex indices of a triangle.
+// The geometry record of a hit; the id is clamped to the buffer.
+// Clamps like this and the one in veRtTriangle keep vertex fetches inside the
+// buffers even for SIMD lanes without a hit: lavapipe (Mesa 25.2) evaluates
+// these loads for every lane of a fragment batch, with garbage hit data in
+// the lanes whose ray missed, and segfaulted on them.
+VeRtGeometry veRtRecord(uint id) { return veRtGeometries[min(id, uint(veRtGeometries.length()) - 1u)]; }
+
+// The three vertex indices of a hit triangle (triangle 0 for a primitive past
+// the submesh: see veRtRecord).
 uvec3 veRtTriangle(VeRtGeometry g, uint primitive)
 {
     VeRtIndices ib = VeRtIndices(g.addresses.zw);
+    if (primitive >= g.indexCount / 3u) primitive = 0u;
     uint base = g.firstIndex + primitive * 3u;
     return uvec3(ib.i[base], ib.i[base + 1u], ib.i[base + 2u]);
 }
 
 vec2 veRtUV(VeRtVertices vb, uvec3 tri, vec3 w)
 {
-    vec2 a = vec2(vb.v[tri.x * 16u + 6u], vb.v[tri.x * 16u + 7u]);
-    vec2 b = vec2(vb.v[tri.y * 16u + 6u], vb.v[tri.y * 16u + 7u]);
-    vec2 c = vec2(vb.v[tri.z * 16u + 6u], vb.v[tri.z * 16u + 7u]);
+    vec2 a = vec2(vb.v[tri.x * 17u + 6u], vb.v[tri.x * 17u + 7u]);
+    vec2 b = vec2(vb.v[tri.y * 17u + 6u], vb.v[tri.y * 17u + 7u]);
+    vec2 c = vec2(vb.v[tri.z * 17u + 6u], vb.v[tri.z * 17u + 7u]);
     return a * w.x + b * w.y + c * w.z;
 }
 
@@ -77,7 +88,7 @@ float veRtLod(float t) { return clamp(log2(max(t, 1.0)) + 1.0, 0.0, 8.0); }
 bool veRtCandidateSolid(rayQueryEXT rq)
 {
     uint id = rayQueryGetIntersectionInstanceCustomIndexEXT(rq, false) + rayQueryGetIntersectionGeometryIndexEXT(rq, false);
-    VeRtGeometry g = veRtGeometries[id];
+    VeRtGeometry g = veRtRecord(id);
     if ((g.flags & VE_RT_SKIP) != 0u) return false;
     if ((g.flags & VE_RT_ALPHA_TEST) == 0u) return true;
     VeMaterial m = materials[g.material];
@@ -130,7 +141,7 @@ bool veRtTrace(vec3 origin, vec3 dir, float tMax, uint mask, out VeRtHit hit)
     if (rayQueryGetIntersectionTypeEXT(rq, true) == gl_RayQueryCommittedIntersectionNoneEXT) return false;
 
     uint id = rayQueryGetIntersectionInstanceCustomIndexEXT(rq, true) + rayQueryGetIntersectionGeometryIndexEXT(rq, true);
-    VeRtGeometry g = veRtGeometries[id];
+    VeRtGeometry g = veRtRecord(id);
     uvec3 tri = veRtTriangle(g, rayQueryGetIntersectionPrimitiveIndexEXT(rq, true));
     vec2 bc = rayQueryGetIntersectionBarycentricsEXT(rq, true);
     vec3 w = vec3(1.0 - bc.x - bc.y, bc.x, bc.y);
@@ -138,7 +149,7 @@ bool veRtTrace(vec3 origin, vec3 dir, float tMax, uint mask, out VeRtHit hit)
     vec3 n = vec3(0.0);
     vec4 color = vec4(0.0);
     for (int k = 0; k < 3; ++k) {
-        uint o = tri[k] * 16u;
+        uint o = tri[k] * 17u;
         n += vec3(vb.v[o + 3u], vb.v[o + 4u], vb.v[o + 5u]) * w[k];
         color += vec4(vb.v[o + 12u], vb.v[o + 13u], vb.v[o + 14u], vb.v[o + 15u]) * w[k];
     }
@@ -172,7 +183,7 @@ bool veRtTrace(vec3 origin, vec3 dir, float tMax, uint mask, out VeRtHit hit)
 
 // Light leaving a hit towards the ray's origin (diffuse only): directional
 // lights with a shadow ray each, point lights in range (a hard shadow ray for
-// shadowed ones), the hemispherical ambient, emissive.
+// shadowed ones), the ambient (the hemisphere's, or the room's: veIndoorAmbient), emissive.
 // Whether a hit is the inside of something the ray started in (a back face
 // right next to the origin: the origin was pushed into a wall or the
 // ground): it sees nothing lit. A back face further away is shaded as if
@@ -208,7 +219,7 @@ vec3 veRtShadeHit(VeRtHit h)
         c += diffuse / VE_PI * L.color.rgb * veSpotColor(L, l) * (ndl * atten * vis);
     }
     vec3 hemi = mix(frame.ambientGround.rgb, frame.ambientSky.rgb, h.normal.y * 0.5 + 0.5);
-    return c + hemi * diffuse;
+    return c + veIndoorAmbient(h.position, h.normal, hemi) * diffuse;
 }
 
 // Distance to the first solid thing (with the shadow mask) between `origin`
@@ -226,7 +237,7 @@ float veRtOccluder(vec3 origin, vec3 dir, float tMax, out bool cutout)
     cutout = false;
     if (rayQueryGetIntersectionTypeEXT(rq, true) == gl_RayQueryCommittedIntersectionNoneEXT) return -1.0;
     uint id = rayQueryGetIntersectionInstanceCustomIndexEXT(rq, true) + rayQueryGetIntersectionGeometryIndexEXT(rq, true);
-    cutout = (veRtGeometries[id].flags & VE_RT_ALPHA_TEST) != 0u;
+    cutout = (veRtRecord(id).flags & VE_RT_ALPHA_TEST) != 0u;
     return rayQueryGetIntersectionTEXT(rq, true);
 }
 

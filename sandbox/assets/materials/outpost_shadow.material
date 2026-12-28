@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "albedo": "",
+  "baseColor": [
+    0.012,
+    0.011,
+    0.01,
+    1.0
+  ],
+  "roughness": 1.0,
+  "metallic": 0.0,
+  "vertexColorWeight": 0.0
+}

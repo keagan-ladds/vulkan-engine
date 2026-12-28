@@ -92,6 +92,51 @@ void registerBuiltinTypes()
         t.field("shadowBias", &SpotLight::shadowBias).range(0.0f, 0.2f).speed(0.001f);
         t.onChanged([](SpotLight& s) { s.reload(); });
     });
+    r.add<AmbientProbe>("AmbientProbe", [](TypeBuilder<AmbientProbe>& t) {
+        t.category("Rendering");
+        t.field("size", &AmbientProbe::size).tooltip("full extents of the box (m, local axes): fit it to the inside of the room");
+        t.field("offset", &AmbientProbe::offset).tooltip("the box's centre in local space (m)");
+        t.field("tint", &AmbientProbe::tint).color().tooltip("colour of the room's light relative to outdoors");
+        t.field("intensity", &AmbientProbe::intensity).range(0.0f, 2.0f).speed(0.01f).tooltip("brightness relative to the outdoor ambient light");
+        t.field("fade", &AmbientProbe::fade).range(0.01f, 5.0f).speed(0.01f).tooltip("metres over which it blends to the outdoor ambient at the box's faces");
+        t.field("roofDrop", &AmbientProbe::roofDrop).tooltip("pitched top: metres the top is lower at the -Z (x) and +Z (y) faces than at the ridge");
+        t.field("roofRidge", &AmbientProbe::roofRidge).range(-1.0f, 1.0f).speed(0.01f).tooltip("where the ridge runs: -1 = the -Z face, 0 = the middle (gable), 1 = the +Z face");
+        t.field("roofAcrossX", &AmbientProbe::roofAcrossX).tooltip("the roof slopes across local X instead of Z");
+    });
+    r.add<ReflectionProbe>("ReflectionProbe", [](TypeBuilder<ReflectionProbe>& t) {
+        t.category("Rendering");
+        t.field("size", &ReflectionProbe::size).tooltip("full extents of the box (m, local axes): fit it to the room's walls, floor and ceiling");
+        t.field("offset", &ReflectionProbe::offset).tooltip("the box's centre in local space (m)");
+        t.field("captureOffset", &ReflectionProbe::captureOffset).tooltip("where the scene is captured from, relative to the box's centre (m): keep it in open air");
+        t.field("fade", &ReflectionProbe::fade).range(0.01f, 5.0f).speed(0.01f).tooltip("metres over which it blends to the sky reflection at the box's faces");
+        t.field("intensity", &ReflectionProbe::intensity).range(0.0f, 4.0f).speed(0.01f).tooltip("brightness of the room in reflections and as fill light (1 = as captured)");
+        t.field("diffuse", &ReflectionProbe::diffuse).range(0.0f, 1.0f).speed(0.01f).tooltip("how much of the fill light in the box is the room's own (0 = reflections only: the sky or an AmbientProbe lights it)");
+        t.onChanged([](ReflectionProbe& p) { p.refresh(); });
+    });
+    // Model marker nodes (MeshComponents.hpp): PROBE = an AmbientProbe filling the marker's box.
+    registerModelMarker("PROBE", [](ModelMarker& m) {
+        auto& p = m.object.addComponent<AmbientProbe>(); // follows the object's scale itself
+        p.size = m.bounds.extents() * 2.0f;
+        p.offset = m.bounds.center();
+        p.intensity = m.extra("intensity", p.intensity);
+        p.fade = m.extra("fade", p.fade);
+        if (const auto tint = m.extra("tint", std::vector<float>{}); tint.size() == 3) p.tint = glm::vec3(tint[0], tint[1], tint[2]);
+        // In metres as modelled: the component's are before the object's scale, which holds the box's size here.
+        const float scaleY = std::max(std::abs(m.object.transform().localScale().y), 1e-6f);
+        if (const auto drop = m.extra("roofDrop", std::vector<float>{}); drop.size() == 2) p.roofDrop = glm::vec2(drop[0], drop[1]) / scaleY;
+        p.roofRidge = m.extra("roofRidge", p.roofRidge);
+        p.roofAcrossX = m.extra("roofAcrossX", p.roofAcrossX);
+    });
+    // REFLECTION = a ReflectionProbe filling the marker's box (extras: "fade", "intensity", "diffuse", "capture" = [x, y, z] from its centre).
+    registerModelMarker("REFLECTION", [](ModelMarker& m) {
+        auto& p = m.object.addComponent<ReflectionProbe>();
+        p.size = m.bounds.extents() * 2.0f;
+        p.offset = m.bounds.center();
+        p.fade = m.extra("fade", p.fade);
+        p.intensity = m.extra("intensity", p.intensity);
+        p.diffuse = m.extra("diffuse", p.diffuse);
+        if (const auto at = m.extra("capture", std::vector<float>{}); at.size() == 3) p.captureOffset = glm::vec3(at[0], at[1], at[2]);
+    });
     r.add<PointLight>("PointLight", [](TypeBuilder<PointLight>& t) {
         t.category("Rendering");
         t.field("color", &PointLight::color).color();
@@ -124,6 +169,12 @@ void registerBuiltinTypes()
         t.field("albedo", &DecalProjector::albedo).assets(".png .jpg .jpeg .tga").tooltip("rgb colour, a = opacity (sRGB)");
         t.field("normal", &DecalProjector::normal).assets(".png .jpg .jpeg .tga").tooltip("tangent-space normal map (linear)");
         t.field("mask", &DecalProjector::mask).assets(".png .jpg .jpeg .tga").tooltip("G = roughness, B = metallic, A = opacity (linear)");
+        t.field("height", &DecalProjector::height).assets(".png .jpg .jpeg .tga")
+            .tooltip("parallax height map: R = 1 the surface, 0 parallaxDepth below (linear: name it *_height)");
+        t.field("parallaxDepth", &DecalProjector::parallaxDepth).range(0.0f, 1.0f).speed(0.001f)
+            .tooltip("metres the height map's black lies below the surface (0 = flat); keep the box deeper");
+        t.field("parallaxShadow", &DecalProjector::parallaxShadow).range(0.0f, 1.0f).speed(0.01f)
+            .tooltip("how much the relief shades itself from the sun");
         t.field("color", &DecalProjector::color).color().tooltip("tint; alpha = overall opacity");
         t.enumField("blend", &DecalProjector::blend, {"Normal", "Multiply"});
         t.field("albedoOpacity", &DecalProjector::albedoOpacity).range(0.0f, 1.0f).speed(0.01f);

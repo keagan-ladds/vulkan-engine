@@ -40,6 +40,7 @@ int main(int argc, char** argv)
     // `mygame --cook [vecook options]`: cook / check / package with this
     // game's types registered (prefab icons of game objects need them).
     if (argc > 1 && std::string(argv[1]) == "--cook") {
+        vfx::registerGeneratedData(); // the clouds' noise volume and storm map are cooked with the assets
         argv[1] = argv[0];
         return ve::cookToolMain(argc - 1, argv + 1);
     }

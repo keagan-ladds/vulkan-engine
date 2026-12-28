@@ -4,6 +4,7 @@
 #include "ve/assets/TextureSettings.hpp"
 #include "ve/core/FileSystem.hpp"
 #include "ve/core/Log.hpp"
+#include "ve/render/Instancing.hpp"
 #include "ve/render/Material.hpp"
 #include "ve/render/Renderer.hpp"
 #include "ve/render/Skinning.hpp"
@@ -11,6 +12,8 @@
 #include <cgltf.h>
 
 #include <algorithm>
+#include <cmath>
+#include <cctype>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
@@ -176,6 +179,8 @@ void ModelData::write(BinaryWriter& w) const
         w.put(m.emissive);
         w.put(m.emissiveStrength);
         for (const ModelTextureRef* t : {&m.albedo, &m.metallicRoughness, &m.normal, &m.occlusion, &m.emissiveTexture}) writeTexture(w, *t);
+        w.put(m.translucency);
+        w.put(m.translucencyColor);
     });
     writeList(w, images, [&](const ModelImageData& i) {
         w.putString(i.name);
@@ -212,19 +217,42 @@ void ModelData::write(BinaryWriter& w) const
             l.data.write(w);
             writeSubmeshes(w, l.submeshes);
         });
-        const ModelImpostorData& i = v.impostor;
-        w.put(i.albedoFormat);
-        w.put(i.normalFormat);
-        w.put(i.size);
-        w.putVector(i.levelOffsets);
-        w.putVector(i.albedo);
-        w.putVector(i.normal);
-        w.put(i.centre);
-        w.put(i.radius);
-        w.put(i.frames);
-        w.put(i.alphaCutoff);
+        writeImpostorData(w, v.impostor);
     });
     writeList(w, dependencies, [&](const std::string& d) { w.putString(d); });
+}
+
+void writeImpostorData(BinaryWriter& w, const ModelImpostorData& i)
+{
+    w.put(i.albedoFormat);
+    w.put(i.normalFormat);
+    w.put(i.size);
+    w.putVector(i.levelOffsets);
+    w.putVector(i.albedo);
+    w.putVector(i.normal);
+    w.put(i.centre);
+    w.put(i.radius);
+    w.put(i.frames);
+    w.put(i.alphaCutoff);
+    w.put(i.translucencyColor);
+    w.putVector(i.outline);
+}
+
+bool readImpostorData(BinaryReader& r, ModelImpostorData& i)
+{
+    i.albedoFormat = r.get<uint32_t>();
+    i.normalFormat = r.get<uint32_t>();
+    i.size = r.get<uint32_t>();
+    i.levelOffsets = r.getVector<uint64_t>();
+    i.albedo = r.getVector<uint8_t>();
+    i.normal = r.getVector<uint8_t>();
+    i.centre = r.get<glm::vec3>();
+    i.radius = r.get<float>();
+    i.frames = r.get<uint32_t>();
+    i.alphaCutoff = r.get<float>();
+    i.translucencyColor = r.get<glm::vec3>();
+    i.outline = r.getVector<uint8_t>();
+    return r.ok();
 }
 
 bool ModelData::read(BinaryReader& r)
@@ -255,6 +283,8 @@ bool ModelData::read(BinaryReader& r)
         m.emissive = r.get<glm::vec3>();
         m.emissiveStrength = r.get<float>();
         for (ModelTextureRef* t : {&m.albedo, &m.metallicRoughness, &m.normal, &m.occlusion, &m.emissiveTexture}) *t = readTexture(r);
+        m.translucency = r.get<float>();
+        m.translucencyColor = r.get<glm::vec3>();
         return m;
     });
     images = readList<ModelImageData>(r, [&] {
@@ -305,17 +335,7 @@ bool ModelData::read(BinaryReader& r)
             l.submeshes = readSubmeshes(r);
             return l;
         });
-        ModelImpostorData& i = v.impostor;
-        i.albedoFormat = r.get<uint32_t>();
-        i.normalFormat = r.get<uint32_t>();
-        i.size = r.get<uint32_t>();
-        i.levelOffsets = r.getVector<uint64_t>();
-        i.albedo = r.getVector<uint8_t>();
-        i.normal = r.getVector<uint8_t>();
-        i.centre = r.get<glm::vec3>();
-        i.radius = r.get<float>();
-        i.frames = r.get<uint32_t>();
-        i.alphaCutoff = r.get<float>();
+        readImpostorData(r, v.impostor);
         return v;
     });
     dependencies = readList<std::string>(r, [&] { return r.getString(); });
@@ -332,6 +352,17 @@ const cgltf_accessor* findAttribute(const cgltf_primitive& p, cgltf_attribute_ty
 {
     for (size_t i = 0; i < p.attributes_count; ++i) {
         if (p.attributes[i].type == type && p.attributes[i].index == index) return p.attributes[i].data;
+    }
+    return nullptr;
+}
+
+/// A primitive's application-specific attribute by name (glTF: these start
+/// with an underscore, e.g. "_WIND"), or null.
+const cgltf_accessor* findCustomAttribute(const cgltf_primitive& p, const char* name)
+{
+    for (size_t i = 0; i < p.attributes_count; ++i) {
+        if (p.attributes[i].type == cgltf_attribute_type_custom && p.attributes[i].name && std::strcmp(p.attributes[i].name, name) == 0)
+            return p.attributes[i].data;
     }
     return nullptr;
 }
@@ -450,6 +481,16 @@ ModelData parseGltf(const std::filesystem::path& file)
         md.emissive = {m.emissive_factor[0], m.emissive_factor[1], m.emissive_factor[2]};
         md.emissiveStrength = m.has_emissive_strength ? m.emissive_strength.emissive_strength : 1.0f;
         md.emissiveTexture = textureRef(m.emissive_texture);
+        // KHR_materials_diffuse_transmission (cgltf keeps unknown extensions as JSON text).
+        for (size_t e = 0; e < m.extensions_count; ++e) {
+            const cgltf_extension& ext = m.extensions[e];
+            if (!ext.name || !ext.data || std::strcmp(ext.name, "KHR_materials_diffuse_transmission") != 0) continue;
+            const nlohmann::json j = nlohmann::json::parse(ext.data, nullptr, false);
+            if (!j.is_object()) continue;
+            if (const auto f = j.find("diffuseTransmissionFactor"); f != j.end() && f->is_number()) md.translucency = f->get<float>();
+            if (const auto c = j.find("diffuseTransmissionColorFactor"); c != j.end() && c->is_array() && c->size() == 3)
+                md.translucencyColor = {(*c)[0].get<float>(), (*c)[1].get<float>(), (*c)[2].get<float>()};
+        }
         out.materials.push_back(std::move(md));
     }
 
@@ -471,6 +512,8 @@ ModelData parseGltf(const std::filesystem::path& file)
             const cgltf_accessor* uv = findAttribute(prim, cgltf_attribute_type_texcoord);
             const cgltf_accessor* tan = findAttribute(prim, cgltf_attribute_type_tangent);
             const cgltf_accessor* col = findAttribute(prim, cgltf_attribute_type_color);
+            // Painted wind weights (Vertex::wind): branch, flutter, phase[, authored]; three components = authored.
+            const cgltf_accessor* wind = findCustomAttribute(prim, "_WIND");
             const cgltf_accessor* joints = findAttribute(prim, cgltf_attribute_type_joints);
             const cgltf_accessor* weights = findAttribute(prim, cgltf_attribute_type_weights);
 
@@ -502,6 +545,11 @@ ModelData parseGltf(const std::filesystem::path& file)
                     float c[4] = {1, 1, 1, 1};
                     cgltf_accessor_read_float(col, v, c, cgltf_num_components(col->type));
                     vert.color = {c[0], c[1], c[2], c[3]};
+                }
+                if (wind) {
+                    float w[4] = {0, 0, 0, 1};
+                    cgltf_accessor_read_float(wind, v, w, std::min<cgltf_size>(cgltf_num_components(wind->type), 4));
+                    for (int k = 0; k < 4; ++k) vert.wind[k] = uint8_t(std::lround(glm::clamp(w[k], 0.0f, 1.0f) * 255.0f));
                 }
                 md.vertices.push_back(vert);
             }
@@ -705,10 +753,156 @@ std::shared_ptr<Material> buildMaterial(BuildContext& ctx, const ModelMaterialDa
     if (auto t = loadTexture(ctx, m.occlusion, TextureType::Data)) mat->setOcclusionTexture(t);
     mat->setEmissive(m.emissive, m.emissiveStrength);
     if (auto t = loadTexture(ctx, m.emissiveTexture, TextureType::Color)) mat->setEmissiveTexture(t);
+    if (m.translucency > 0.0f) mat->setTranslucency(m.translucency, m.translucencyColor);
     return mat;
 }
 
 } // namespace
+
+// -----------------------------------------------------------------------------
+// Node roles: LOD levels and collision shapes by node name (Model.hpp)
+// -----------------------------------------------------------------------------
+
+namespace {
+
+std::string lowerCase(std::string s)
+{
+    for (char& c : s) c = char(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+
+// Drops Blender's duplicate suffix (".001").
+std::string stripDuplicateSuffix(const std::string& name)
+{
+    const size_t dot = name.rfind('.');
+    if (dot == std::string::npos || dot + 1 == name.size()) return name;
+    for (size_t i = dot + 1; i < name.size(); ++i)
+        if (!std::isdigit(static_cast<unsigned char>(name[i]))) return name;
+    return name.substr(0, dot);
+}
+
+std::string trimSeparator(std::string base)
+{
+    while (!base.empty() && (base.back() == '_' || base.back() == '-' || base.back() == '.' || base.back() == ' '))
+        base.pop_back();
+    return base;
+}
+
+// A level node's "lodScreenSize" custom property (glTF extras), else `fallback`.
+float lodScreenSize(const ModelNode& node, float fallback)
+{
+    if (node.extras.empty()) return fallback;
+    const nlohmann::json j = nlohmann::json::parse(node.extras, nullptr, false);
+    if (!j.is_object()) return fallback;
+    const auto it = j.find("lodScreenSize");
+    return it != j.end() && it->is_number() && it->get<float>() > 0.0f ? it->get<float>() : fallback;
+}
+
+// Pairs up sibling nodes by name: fills model.nodeRoles (left empty when no
+// node has a role).
+void resolveNodeRoles(Model& model)
+{
+    // Screen sizes at which a level hands over to the next one, unless the
+    // level's node says otherwise ("lodScreenSize"): each level about 3x
+    // further away than the one before.
+    constexpr float kHandOver[] = {0.2f, 0.06f, 0.02f, 0.007f};
+    std::vector<ModelNodeRole> roles(model.nodes.size());
+    bool any = false;
+    auto drawable = [&](int n) {
+        const ModelNode& node = model.nodes[size_t(n)];
+        return node.mesh >= 0 && node.skin < 0 && size_t(node.mesh) < model.meshes.size() && model.meshes[size_t(node.mesh)];
+    };
+    auto pairUp = [&](const std::vector<int>& siblings) {
+        struct Level {
+            std::string base;
+            int level, node;
+        };
+        std::vector<Level> levels;
+        for (int n : siblings) {
+            std::string base;
+            if (const int l = modelNodeLodLevel(model.nodes[size_t(n)].name, &base); l >= 0 && drawable(n))
+                levels.push_back({lowerCase(base), l, n});
+        }
+        std::sort(levels.begin(), levels.end(), [](const Level& a, const Level& b) { return a.level < b.level; });
+        for (const Level& first : levels) {
+            if (first.level != 0) continue;
+            auto chain = std::make_shared<MeshLodChain>();
+            chain->screenSize = lodScreenSize(model.nodes[size_t(first.node)], kHandOver[0]);
+            for (const Level& l : levels) {
+                if (l.level == 0 || l.base != first.base || roles[size_t(l.node)].consumed) continue;
+                if (chain->coarser.size() >= 3) {
+                    log::warn("Model '{}': '{}' is a 5th LOD level (4 at most): ignored", model.name, model.nodes[size_t(l.node)].name);
+                } else {
+                    const ModelNode& node = model.nodes[size_t(l.node)];
+                    InstanceLod lod;
+                    lod.mesh = model.meshes[size_t(node.mesh)];
+                    lod.materials = model.meshMaterials[size_t(node.mesh)];
+                    lod.screenSize = lodScreenSize(node, kHandOver[chain->coarser.size() + 1]);
+                    chain->coarser.push_back(std::move(lod));
+                }
+                roles[size_t(l.node)].consumed = true;
+                any = true;
+            }
+            if (!chain->coarser.empty()) roles[size_t(first.node)].lods = std::move(chain);
+        }
+        // Collision shapes: of the sibling with the same name (or LOD base).
+        for (int n : siblings) {
+            std::string base;
+            if (roles[size_t(n)].consumed || !modelNodeIsCollider(model.nodes[size_t(n)].name, &base) || !drawable(n)) continue;
+            base = lowerCase(base);
+            for (int other : siblings) {
+                if (other == n || roles[size_t(other)].consumed || !drawable(other)) continue;
+                const std::string otherName = model.nodes[size_t(other)].name;
+                std::string otherBase;
+                if (modelNodeIsCollider(otherName, nullptr)) continue;
+                if (modelNodeLodLevel(otherName, &otherBase) != 0) otherBase = stripDuplicateSuffix(otherName);
+                if (lowerCase(otherBase) != base || roles[size_t(other)].collider >= 0) continue;
+                roles[size_t(other)].collider = model.nodes[size_t(n)].mesh;
+                roles[size_t(n)].consumed = true;
+                any = true;
+                break;
+            }
+        }
+    };
+    pairUp(model.roots);
+    for (const ModelNode& node : model.nodes) pairUp(node.children);
+    if (any) model.nodeRoles = std::move(roles);
+}
+
+} // namespace
+
+int modelNodeLodLevel(const std::string& nodeName, std::string* base)
+{
+    const std::string name = stripDuplicateSuffix(nodeName);
+    size_t i = name.size();
+    while (i > 0 && std::isdigit(static_cast<unsigned char>(name[i - 1]))) --i;
+    if (i == name.size() || i < 3 || name.size() - i > 3) return -1;
+    if (lowerCase(name.substr(i - 3, 3)) != "lod") return -1;
+    const std::string b = name.substr(0, i - 3);
+    if (!b.empty() && std::isalnum(static_cast<unsigned char>(b.back()))) return -1; // "FloodLOD1"? keep it strict
+    if (base) *base = trimSeparator(b);
+    return std::stoi(name.substr(i));
+}
+
+bool modelNodeIsCollider(const std::string& nodeName, std::string* base)
+{
+    const std::string name = stripDuplicateSuffix(nodeName);
+    const std::string l = lowerCase(name);
+    if (l.rfind("ucx_", 0) == 0) {
+        if (base) *base = name.substr(4);
+        return true;
+    }
+    for (const char* suffix : {"collider", "collision", "col"}) {
+        const size_t n = std::char_traits<char>::length(suffix);
+        if (l.size() >= n && l.compare(l.size() - n, n, suffix) == 0) {
+            const std::string b = name.substr(0, name.size() - n);
+            if (!b.empty() && std::isalnum(static_cast<unsigned char>(b.back()))) continue; // "Atoll" isn't a collider
+            if (base) *base = trimSeparator(b);
+            return true;
+        }
+    }
+    return false;
+}
 
 std::shared_ptr<Model> buildModel(Renderer& renderer, const ModelData& data, AssetManager* assets, const std::filesystem::path& modelPath,
                                   const ModelSettings& settings, std::vector<std::filesystem::path>* dependencies)
@@ -759,6 +953,7 @@ std::shared_ptr<Model> buildModel(Renderer& renderer, const ModelData& data, Ass
     model->skins = data.skins;
     for (const AnimationClip& a : data.animations) model->animations.push_back(std::make_shared<const AnimationClip>(a));
     if (!data.lods.empty()) model->cookedLods = std::make_shared<const std::vector<ModelVariantLods>>(data.lods);
+    resolveNodeRoles(*model);
     return model;
 }
 

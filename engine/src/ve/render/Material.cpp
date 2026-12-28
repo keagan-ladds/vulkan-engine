@@ -33,6 +33,14 @@ VkPipeline Shader::pipeline(PassKind kind)
 void Shader::prewarm()
 {
     pipeline(PassKind::Forward);
+    if (prepassable(m_desc) && m_renderer->settings().depthPrepass) {
+        pipeline(PassKind::DepthPrepass);
+        pipeline(PassKind::ForwardAfterPrepass);
+    }
+    if (surfaceShaded(m_desc) && m_renderer->settings().surfacePass) {
+        pipeline(PassKind::Surface);
+        pipeline(PassKind::SurfaceShade);
+    }
     if (!m_desc.castShadows) return;
     pipeline(PassKind::ShadowDirectional);
     if (m_renderer->settings().maxShadowedPointLights > 0) pipeline(PassKind::ShadowPoint);
@@ -165,6 +173,7 @@ StandardMaterial::StandardMaterial(Renderer& renderer, Mode mode)
     setVector(2, glm::vec4(0.0f));
     setVector(3, glm::vec4(1.0f, 1.0f, 1.0f, 0.0f));
     setVector(kTranslucencyParam, glm::vec4(1.0f, 1.0f, 1.0f, 0.0f));
+    for (uint32_t slot = kGlassParam; slot < kMaterialParamCount; ++slot) setVector(slot, glm::vec4(0.0f));
 }
 
 // Stored inverted (the layers *not* received), so the all-zero parameters of a
@@ -234,6 +243,64 @@ StandardMaterial& StandardMaterial::setVertexColorWeight(float w)
     glm::vec4 v = vector(3);
     v.z = w;
     setVector(3, v);
+    return *this;
+}
+
+StandardMaterial& StandardMaterial::setGlass(bool on)
+{
+    glm::vec4 v = vector(kGlassParam);
+    v.x = on ? 1.0f : 0.0f;
+    setVector(kGlassParam, v);
+    return *this;
+}
+
+StandardMaterial& StandardMaterial::setParallax(float depth, float selfShadow)
+{
+    glm::vec4 v = vector(kGlassParam);
+    v.z = std::max(depth, 0.0f);
+    v.w = glm::clamp(selfShadow, 0.0f, 1.0f);
+    setVector(kGlassParam, v);
+    return *this;
+}
+
+StandardMaterial& StandardMaterial::setRetroReflection(float gain, float spreadDegrees, float rainbow)
+{
+    glm::vec4 v = vector(kRetroParam);
+    v.x = std::max(gain, 0.0f);
+    v.y = std::clamp(spreadDegrees, 0.05f, 45.0f);
+    v.z = glm::clamp(rainbow, 0.0f, 1.0f);
+    setVector(kRetroParam, v);
+    return *this;
+}
+
+StandardMaterial& StandardMaterial::setRetroReflectionMask(std::shared_ptr<Texture> t, float tiling)
+{
+    glm::vec4 v = vector(kRetroParam);
+    v.w = std::max(tiling, 1e-3f);
+    setVector(kRetroParam, v);
+    setTexture(kRetroMaskTexture, std::move(t));
+    return *this;
+}
+
+StandardMaterial& StandardMaterial::setVertexOcclusion(float amount)
+{
+    glm::vec4 v = vector(kGlassParam);
+    v.y = glm::clamp(amount, 0.0f, 1.0f);
+    setVector(kGlassParam, v);
+    return *this;
+}
+
+StandardMaterial& StandardMaterial::setWind(float sway, float flutter, float height, uint32_t windSlot)
+{
+    setVector(kWindParam, glm::vec4(std::max(0.0f, sway), std::max(0.0f, flutter), height, float(std::min(windSlot, 7u))));
+    return *this;
+}
+
+StandardMaterial& StandardMaterial::setWindBranch(float sway)
+{
+    glm::vec4 v = vector(kWindBranchParam);
+    v.x = std::max(0.0f, sway);
+    setVector(kWindBranchParam, v);
     return *this;
 }
 

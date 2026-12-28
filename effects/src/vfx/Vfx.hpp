@@ -11,7 +11,7 @@
 // RenderPass (or Component) you can add, remove, replace or copy.
 //
 // Opt-in passes (not added by addDefaultEffects; add with graph().addPass<T>()):
-// ScreenSpaceGIPass, ScreenSpaceReflectionsPass, DepthOfFieldPass.
+// ContactShadowsPass, ScreenSpaceGIPass, ScreenSpaceReflectionsPass, DepthOfFieldPass.
 // =============================================================================
 
 #include <cstdint>
@@ -28,6 +28,7 @@ class BloomPass;
 class ParticlePass;
 class FirePass;
 class WaterSimPass;
+class UnderwaterPass;
 
 /// Slots in ve::FrameGlobals::globalParams used by the effects (see vfx.glsl).
 enum GlobalSlot : uint32_t {
@@ -49,6 +50,7 @@ struct Effects {
     FirePass* fire = nullptr;  ///< Fire.
     BloomPass* bloom = nullptr;  ///< Bloom.
     WaterSimPass* waterSim = nullptr; ///< Ripples and foam on rivers and lakes.
+    UnderwaterPass* underwater = nullptr; ///< The view from inside the water (fog, caustics, god rays, the water line).
 };
 
 /// Adds sky + clouds, volumetric fog, fire, particles, bloom and the water
@@ -56,10 +58,9 @@ struct Effects {
 /// Also registers the effects' scene types (registerTypes()).
 Effects addDefaultEffects(ve::Renderer& renderer);
 
-/// Registers Fire, Weather, DayNightCycle and Water for scene files and the
+/// Registers Fire, ParticleEmitter, Weather, DayNightCycle and Water for scene files and the
 /// editor, and the rivers' and lakes' material (ve::WaterSurface; RiverWater.hpp)
 /// (called by addDefaultEffects; safe to call more than once).
-/// ParticleEmitter isn't a scene type yet: add it from code.
 void registerTypes();
 
 } // namespace vfx

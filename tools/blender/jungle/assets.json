@@ -1,0 +1,276 @@
+{
+  "_about": "Poly Haven (polyhaven.com, CC0) assets for the jungle foliage look-dev (tools/blender/jungle). Same layout and tools as ../homestead/assets.json: pin with '../homestead/fetch_assets.py --manifest assets.json --resolve', measure with verify_assets.py.",
+  "fetch_4k": [],
+  "textures": {
+    "bark": {
+      "smooth_grey": {
+        "id": "bark_platanus",
+        "why": "Smooth pale grey bark with flaking plates: kapok and umbrella tree trunks.",
+        "name": "Bark Platanus",
+        "tile_size_m": [1.5, 1.5],
+        "max_resolution": "8k",
+        "maps": {
+          "diffuse": "textures/bark_platanus/bark_platanus_diff_2k.jpg",
+          "normal_gl": "textures/bark_platanus/bark_platanus_nor_gl_2k.exr",
+          "roughness": "textures/bark_platanus/bark_platanus_rough_2k.jpg",
+          "displacement": "textures/bark_platanus/bark_platanus_disp_2k.exr",
+          "ao": "textures/bark_platanus/bark_platanus_ao_2k.jpg",
+          "arm": "textures/bark_platanus/bark_platanus_arm_2k.jpg"
+        }
+      },
+      "palm_trunk": {
+        "id": "palm_tree_bark",
+        "why": "Ringed palm stem with old leaf scars: oil palm trunk.",
+        "name": "Palm Tree Bark",
+        "tile_size_m": [1.3, 1.3],
+        "max_resolution": "16k",
+        "maps": {
+          "diffuse": "textures/palm_tree_bark/palm_tree_bark_diff_2k.jpg",
+          "normal_gl": "textures/palm_tree_bark/palm_tree_bark_nor_gl_2k.exr",
+          "roughness": "textures/palm_tree_bark/palm_tree_bark_rough_2k.jpg",
+          "displacement": "textures/palm_tree_bark/palm_tree_bark_disp_2k.exr",
+          "ao": "textures/palm_tree_bark/palm_tree_bark_ao_2k.jpg",
+          "arm": "textures/palm_tree_bark/palm_tree_bark_arm_2k.jpg"
+        }
+      },
+      "palm_fibre": {
+        "id": "palm_bark",
+        "why": "Fibrous palm stem: raffia and young palms.",
+        "name": "Palm Bark",
+        "tile_size_m": [1.86, 1.86],
+        "max_resolution": "8k",
+        "maps": {
+          "diffuse": "textures/palm_bark/palm_bark_diff_2k.jpg",
+          "normal_gl": "textures/palm_bark/palm_bark_nor_gl_2k.exr",
+          "roughness": "textures/palm_bark/palm_bark_rough_2k.jpg",
+          "displacement": "textures/palm_bark/palm_bark_disp_2k.exr",
+          "ao": "textures/palm_bark/palm_bark_ao_2k.jpg",
+          "arm": "textures/palm_bark/palm_bark_arm_2k.jpg"
+        }
+      },
+      "furrowed_brown": {
+        "id": "bark_brown_01",
+        "why": "Furrowed brown bark for big canopy trees.",
+        "name": "Bark Brown 01",
+        "tile_size_m": [1.0, 1.0],
+        "max_resolution": "8k",
+        "maps": {
+          "diffuse": "textures/bark_brown_01/bark_brown_01_diff_2k.jpg",
+          "normal_gl": "textures/bark_brown_01/bark_brown_01_nor_gl_2k.exr",
+          "roughness": "textures/bark_brown_01/bark_brown_01_rough_2k.jpg",
+          "displacement": "textures/bark_brown_01/bark_brown_01_disp_2k.exr",
+          "ao": "textures/bark_brown_01/bark_brown_01_ao_2k.jpg",
+          "arm": "textures/bark_brown_01/bark_brown_01_arm_2k.jpg"
+        }
+      }
+    },
+    "ground": {
+      "forest_mud": {
+        "id": "mud_forest",
+        "why": "Dark wet forest mud with leaf litter: the look-dev ground.",
+        "name": "Mud Forest",
+        "tile_size_m": [2.35, 2.35],
+        "max_resolution": "8k",
+        "maps": {
+          "diffuse": "textures/mud_forest/mud_forest_diff_2k.jpg",
+          "normal_gl": "textures/mud_forest/mud_forest_nor_gl_2k.exr",
+          "roughness": "textures/mud_forest/mud_forest_rough_2k.jpg",
+          "displacement": "textures/mud_forest/mud_forest_disp_2k.exr",
+          "ao": "textures/mud_forest/mud_forest_ao_2k.jpg",
+          "arm": "textures/mud_forest/mud_forest_arm_2k.jpg"
+        }
+      },
+      "leaf_litter": {
+        "id": "forest_leaves_02",
+        "why": "Dense damp leaf litter with twigs and moss.",
+        "name": "Forest Leaves 02",
+        "tile_size_m": [3.001, 3.001],
+        "max_resolution": "8k",
+        "maps": {
+          "diffuse": "textures/forest_leaves_02/forest_leaves_02_diffuse_2k.jpg",
+          "normal_gl": "textures/forest_leaves_02/forest_leaves_02_nor_gl_2k.exr",
+          "roughness": "textures/forest_leaves_02/forest_leaves_02_rough_2k.jpg",
+          "displacement": "textures/forest_leaves_02/forest_leaves_02_disp_2k.exr",
+          "ao": "textures/forest_leaves_02/forest_leaves_02_ao_2k.jpg",
+          "arm": "textures/forest_leaves_02/forest_leaves_02_arm_2k.jpg"
+        }
+      },
+      "mud_leaves": {
+        "id": "brown_mud_leaves_01",
+        "why": "Brown mud with scattered leaves and stones.",
+        "name": "Brown Mud Leaves 01",
+        "tile_size_m": [1.3, 1.3],
+        "max_resolution": "8k",
+        "maps": {
+          "diffuse": "textures/brown_mud_leaves_01/brown_mud_leaves_01_diff_2k.jpg",
+          "normal_gl": "textures/brown_mud_leaves_01/brown_mud_leaves_01_nor_gl_2k.exr",
+          "roughness": "textures/brown_mud_leaves_01/brown_mud_leaves_01_rough_2k.jpg",
+          "displacement": "textures/brown_mud_leaves_01/brown_mud_leaves_01_disp_2k.exr",
+          "ao": "textures/brown_mud_leaves_01/brown_mud_leaves_01_ao_2k.jpg",
+          "arm": "textures/brown_mud_leaves_01/brown_mud_leaves_01_arm_2k.jpg"
+        }
+      }
+    }
+  },
+  "hdris": {
+    "rainforest": {
+      "id": "rainforest_trail",
+      "why": "Inside a rainforest at midday: soft green light from all round.",
+      "name": "Rainforest Trail",
+      "file": "hdris/rainforest_trail/rainforest_trail_4k.exr"
+    },
+    "forest_road": {
+      "id": "lush_dirt_path",
+      "why": "Dense green forest by a dirt road, partly cloudy sun: a clearing light for single plants.",
+      "name": "Lush Dirt Path",
+      "file": "hdris/lush_dirt_path/lush_dirt_path_4k.exr"
+    },
+    "dappled": {
+      "id": "green_sanctuary",
+      "why": "Dappled shade under a canopy.",
+      "name": "Green Sanctuary",
+      "file": "hdris/green_sanctuary/green_sanctuary_4k.exr"
+    }
+  },
+  "models": {
+    "leaf_sources": {
+      "marantaceae": {
+        "id": "calathea_orbifolia_01",
+        "why": "Scanned broad oval leaves of the arrowroot family (Marantaceae), the family of the African forest's Megaphrynium thickets.",
+        "name": "Calathea Orbifolia 01",
+        "gltf": "models/calathea_orbifolia_01/calathea_orbifolia_01_2k.gltf",
+        "extra_maps": {"Alpha": "models/calathea_orbifolia_01/textures/calathea_orbifolia_01_alpha_2k.png"},
+        "files": [
+          "models/calathea_orbifolia_01/calathea_orbifolia_01_2k.gltf",
+          "models/calathea_orbifolia_01/calathea_orbifolia_01.bin",
+          "models/calathea_orbifolia_01/textures/calathea_orbifolia_01_arm_2k.jpg",
+          "models/calathea_orbifolia_01/textures/calathea_orbifolia_01_diff_2k.jpg",
+          "models/calathea_orbifolia_01/textures/calathea_orbifolia_01_nor_gl_2k.jpg",
+          "models/calathea_orbifolia_01/textures/calathea_orbifolia_01_alpha_2k.png"
+        ],
+        "download_mb": 5.9
+      },
+      "aroid": {
+        "id": "anthurium_botany_01",
+        "why": "Scanned heart-shaped aroid leaves for forest-floor aroids.",
+        "name": "Anthurium Botany 01",
+        "gltf": "models/anthurium_botany_01/anthurium_botany_01_2k.gltf",
+        "extra_maps": {"Alpha": "models/anthurium_botany_01/textures/anthurium_botany_01_alpha_2k.png"},
+        "files": [
+          "models/anthurium_botany_01/anthurium_botany_01_2k.gltf",
+          "models/anthurium_botany_01/anthurium_botany_01.bin",
+          "models/anthurium_botany_01/textures/anthurium_botany_01_arm_2k.jpg",
+          "models/anthurium_botany_01/textures/anthurium_botany_01_diff_2k.jpg",
+          "models/anthurium_botany_01/textures/anthurium_botany_01_nor_gl_2k.jpg",
+          "models/anthurium_botany_01/textures/anthurium_botany_01_alpha_2k.png"
+        ],
+        "download_mb": 7.2
+      },
+      "fern": {
+        "id": "fern_02",
+        "why": "Scanned fern fronds.",
+        "name": "Fern 02",
+        "gltf": "models/fern_02/fern_02_2k.gltf",
+        "extra_maps": {"Alpha": "models/fern_02/textures/fern_02_alpha_2k.png"},
+        "files": [
+          "models/fern_02/fern_02_2k.gltf",
+          "models/fern_02/fern_02.bin",
+          "models/fern_02/textures/fern_02_arm_2k.jpg",
+          "models/fern_02/textures/fern_02_diff_2k.jpg",
+          "models/fern_02/textures/fern_02_nor_gl_2k.jpg",
+          "models/fern_02/textures/fern_02_alpha_2k.png"
+        ],
+        "download_mb": 3.6
+      },
+      "palmate": {
+        "id": "pachira_aquatica_01",
+        "why": "Scanned palmately compound leaves of the kapok's own family (Malvaceae, Bombacoideae): kapok and umbrella tree leaflets.",
+        "name": "Pachira Aquatica 01",
+        "gltf": "models/pachira_aquatica_01/pachira_aquatica_01_2k.gltf",
+        "extra_maps": {"leaves_alpha": "models/pachira_aquatica_01/textures/pachira_aquatica_01_leaves_alpha_2k.png"},
+        "files": [
+          "models/pachira_aquatica_01/pachira_aquatica_01_2k.gltf",
+          "models/pachira_aquatica_01/pachira_aquatica_01.bin",
+          "models/pachira_aquatica_01/textures/pachira_aquatica_01_bark_arm_2k.jpg",
+          "models/pachira_aquatica_01/textures/pachira_aquatica_01_bark_diff_2k.jpg",
+          "models/pachira_aquatica_01/textures/pachira_aquatica_01_bark_nor_gl_2k.jpg",
+          "models/pachira_aquatica_01/textures/pachira_aquatica_01_leaves_arm_2k.jpg",
+          "models/pachira_aquatica_01/textures/pachira_aquatica_01_leaves_diff_2k.jpg",
+          "models/pachira_aquatica_01/textures/pachira_aquatica_01_leaves_nor_gl_2k.jpg",
+          "models/pachira_aquatica_01/textures/pachira_aquatica_01_leaves_alpha_2k.png"
+        ],
+        "download_mb": 12.5
+      },
+      "potted_a": {
+        "id": "potted_plant_01",
+        "why": "Scanned tropical houseplant leaves; to be looked at.",
+        "name": "Potted Plant 01",
+        "gltf": "models/potted_plant_01/potted_plant_01_2k.gltf",
+        "extra_maps": {"leaves_alpha": "models/potted_plant_01/textures/potted_plant_01_leaves_alpha_2k.png"},
+        "files": [
+          "models/potted_plant_01/potted_plant_01_2k.gltf",
+          "models/potted_plant_01/potted_plant_01.bin",
+          "models/potted_plant_01/textures/potted_plant_01_leaves_diff_2k.jpg",
+          "models/potted_plant_01/textures/potted_plant_01_leaves_nor_gl_2k.jpg",
+          "models/potted_plant_01/textures/potted_plant_01_leaves_rough_2k.jpg",
+          "models/potted_plant_01/textures/potted_plant_01_pot_diff_2k.jpg",
+          "models/potted_plant_01/textures/potted_plant_01_pot_nor_gl_2k.jpg",
+          "models/potted_plant_01/textures/potted_plant_01_pot_rough_2k.jpg",
+          "models/potted_plant_01/textures/potted_plant_01_leaves_alpha_2k.png"
+        ],
+        "download_mb": 9.2
+      },
+      "potted_b": {
+        "id": "potted_plant_02",
+        "why": "Scanned tropical houseplant leaves; to be looked at.",
+        "name": "Potted Plant 02",
+        "gltf": "models/potted_plant_02/potted_plant_02_2k.gltf",
+        "extra_maps": {"leaves_alpha": "models/potted_plant_02/textures/potted_plant_02_leaves_alpha_2k.png"},
+        "files": [
+          "models/potted_plant_02/potted_plant_02_2k.gltf",
+          "models/potted_plant_02/potted_plant_02.bin",
+          "models/potted_plant_02/textures/potted_plant_02_leaves_diff_2k.jpg",
+          "models/potted_plant_02/textures/potted_plant_02_leaves_nor_gl_2k.jpg",
+          "models/potted_plant_02/textures/potted_plant_02_leaves_rough_2k.jpg",
+          "models/potted_plant_02/textures/potted_plant_02_pot_diff_2k.jpg",
+          "models/potted_plant_02/textures/potted_plant_02_pot_nor_gl_2k.jpg",
+          "models/potted_plant_02/textures/potted_plant_02_pot_rough_2k.jpg",
+          "models/potted_plant_02/textures/potted_plant_02_leaves_alpha_2k.png"
+        ],
+        "download_mb": 5.1
+      },
+      "shrub_broadleaf": {
+        "id": "shrub_01",
+        "why": "Scanned broadleaf shrub sprays.",
+        "name": "Shrub 01",
+        "gltf": "models/shrub_01/shrub_01_2k.gltf",
+        "extra_maps": {"Alpha": "models/shrub_01/textures/shrub_01_alpha_2k.png"},
+        "files": [
+          "models/shrub_01/shrub_01_2k.gltf",
+          "models/shrub_01/shrub_01.bin",
+          "models/shrub_01/textures/shrub_01_arm_2k.jpg",
+          "models/shrub_01/textures/shrub_01_diff_2k.jpg",
+          "models/shrub_01/textures/shrub_01_nor_gl_2k.jpg",
+          "models/shrub_01/textures/shrub_01_alpha_2k.png"
+        ],
+        "download_mb": 11.1
+      },
+      "moss": {
+        "id": "moss_01",
+        "why": "Moss clumps for trunks and roots.",
+        "name": "Moss 01",
+        "gltf": "models/moss_01/moss_01_2k.gltf",
+        "extra_maps": {"Alpha": "models/moss_01/textures/moss_01_alpha_2k.png"},
+        "files": [
+          "models/moss_01/moss_01_2k.gltf",
+          "models/moss_01/moss_01.bin",
+          "models/moss_01/textures/moss_01_arm_2k.jpg",
+          "models/moss_01/textures/moss_01_diff_2k.jpg",
+          "models/moss_01/textures/moss_01_nor_gl_2k.jpg",
+          "models/moss_01/textures/moss_01_alpha_2k.png"
+        ],
+        "download_mb": 3.4
+      }
+    }
+  }
+}

@@ -44,7 +44,8 @@ float paintReach(const TerrainWaterPaint& p)
 /// The WaterLook fields (drawing only: the terrain ignores them).
 const char* const kLookFields[] = {"deepColor", "shallowColor", "absorption", "shoreFoam", "rapidsFoam",
                                    "flowScale", "flowStrength", "rippleScale", "rippleStrength",
-                                   "caustics", "causticScale", "causticDispersion", "refraction"};
+                                   "caustics", "causticScale", "causticDispersion", "refraction",
+                                   "waveHeight", "underwaterFog", "godRays"};
 
 std::string fieldsState(const char* type, const void* object)
 {
@@ -246,7 +247,7 @@ template <class T> void lookFields(TypeBuilder<T>& t)
     t.field("deepColor", &T::deepColor).color();
     t.field("shallowColor", &T::shallowColor).color();
     t.field("absorption", &T::absorption).range(0.0f, 10.0f).speed(0.01f).tooltip("how quickly shallow turns to deep (per m)");
-    t.field("shoreFoam", &T::shoreFoam).range(0.0f, 2.0f).speed(0.01f).tooltip("foam where the water meets the ground");
+    t.field("shoreFoam", &T::shoreFoam).range(0.0f, 2.0f).speed(0.01f).tooltip("foam where the water meets the ground (0 = none; shows mostly where the water is fast)");
     t.field("rapidsFoam", &T::rapidsFoam).range(0.0f, 4.0f).speed(0.01f).tooltip("foam and rough water at rapids and joins");
     t.field("flowScale", &T::flowScale).range(0.25f, 64.0f).speed(0.05f).tooltip("size of the flowing ripples (m per repeat)");
     t.field("flowStrength", &T::flowStrength).range(0.0f, 4.0f).speed(0.01f).tooltip("how strong the flowing ripples are");
@@ -256,6 +257,9 @@ template <class T> void lookFields(TypeBuilder<T>& t)
     t.field("causticScale", &T::causticScale).range(0.1f, 10.0f).speed(0.01f).tooltip("size of a caustic cell (m across)");
     t.field("causticDispersion", &T::causticDispersion).range(0.0f, 1.0f).speed(0.01f).tooltip("rainbow fringes on the caustic lines (0 = white)");
     t.field("refraction", &T::refraction).range(0.0f, 2.0f).speed(0.01f).tooltip("how much the bed seen through the water bends");
+    t.field("waveHeight", &T::waveHeight).range(0.0f, 0.5f).speed(0.002f).tooltip("height of the wind's small waves near the camera (m; needs tessellation)");
+    t.field("underwaterFog", &T::underwaterFog).range(0.0f, 4.0f).speed(0.01f).tooltip("under water: how thick the water looks from inside (x absorption)");
+    t.field("godRays", &T::godRays).range(0.0f, 2.0f).speed(0.01f).tooltip("under water: shafts of sunlight (0 = none)");
 }
 
 /// The TerrainWaterPaint fields, shared by River and Lake.

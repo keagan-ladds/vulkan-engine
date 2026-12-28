@@ -3,7 +3,8 @@
 // traced at reduced resolution. A few cosine-distributed rays per pixel are
 // marched a short distance through the depth buffer; rays that hit pick up
 // that pixel's lit SceneColor as bounce light and count as occlusion.
-// Output: rgb = bounce light to add, a = ambient occlusion (multiplier), for the
+// Output: rgb = bounce light to add, a = what is left of the pixel once the
+// occlusion has taken its share of the fill light (multiplier), for the
 // InscatterTransmittance blend (dst = src.rgb + dst * src.a).
 // The ray directions follow a 4x4 Bayer pattern; ssgi_apply.frag averages
 // exactly 4x4 texels, which always contains all 16 rotations.
@@ -16,6 +17,8 @@ layout(push_constant) uniform Push {
     uint normalTex;
     uint colorTex;
     uint rays;
+    float thickness; // how thick what the depth buffer shows is taken to be, along its normal (m)
+    uint reflectanceTex; // lit_reflectance.frag's result, the size of this pass
 } pc;
 
 layout(location = 0) in vec2 inUV;
@@ -26,7 +29,7 @@ void main()
     outColor = vec4(0.0, 0.0, 0.0, 1.0);
     float depth = veSampleLod(pc.depthTex, inUV, 0.0).r;
     vec4 g = veSampleLod(pc.normalTex, inUV, 0.0);
-    if (depth <= 0.0 || g.w <= 0.0) return;
+    if (depth <= 0.0 || g.w <= 0.0) return; // sky, no G-buffer, or a surface with its own fill-light occlusion (veGBuffer)
 
     vec3 P = veWorldFromDepth(inUV, depth);
     vec3 N = normalize(g.xyz);
@@ -59,9 +62,12 @@ void main()
         vec4 clip0 = frame.viewProj * vec4(origin, 1.0);
         vec4 clipDir = frame.viewProj * vec4(dir, 0.0);
 
+        float tPrev = 0.0;
         for (int s = 0; s < steps; ++s) {
             float f = (float(s) + stepJitter) / float(steps);
             float t = radius * f * f + 0.05;
+            float stepLength = t - tPrev;
+            tPrev = t;
             vec4 clip = clip0 + clipDir * t;
             if (clip.w <= frame.cameraPosition.w) break;
             vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
@@ -70,26 +76,57 @@ void main()
             if (sd <= 0.0) continue; // sky
             float sceneDepth = veLinearDepth(sd);
             float diff = clip.w - sceneDepth;
-            if (diff > 0.02 && diff < radius) {
-                float falloff = 1.0 - f * f;
-                occlusion += falloff;
-                // Only light leaving the hit surface towards us bounces.
-                vec3 hitN = veSampleLod(pc.normalTex, uv, 0.0).xyz;
-                float facing = dot(hitN, hitN) > 0.0 ? clamp(dot(normalize(hitN), -dir) * 2.0, 0.0, 1.0) : 1.0;
-                // Clamp very bright hits (small emissive objects) to tame fireflies.
-                vec3 c = veSampleLod(pc.colorTex, uv, 0.0).rgb;
-                c *= min(1.0, 4.0 / max(veLuminance(c), 1e-4));
-                bounce += c * facing * falloff;
-                break;
+            if (diff <= 0.02) continue; // in front of what is drawn there
+            // Behind it. The depth buffer says what is nearest the camera at
+            // this pixel, not how far back it reaches, so whether the ray met
+            // it or passed behind it is a guess: it met it if it is no more
+            // than the thing's taken thickness behind the surface, measured
+            // along the surface's normal (and never less than the ray gained
+            // on the surface over this step: it may have gone in anywhere
+            // along it). Measured along the view ray instead, ground seen at
+            // a low angle is metres "behind" itself a hand's breadth down.
+            // Deeper, the ray passed behind something thin (a railing, a
+            // post, a blade of grass) and goes on to what lies beyond.
+            vec3 hitP = veWorldFromDepth(uv, sd);
+            vec3 hitN = veSampleLod(pc.normalTex, uv, 0.0).xyz;
+            bool known = dot(hitN, hitN) > 0.0;
+            if (known) {
+                hitN = normalize(hitN);
+                float behind = dot(hitN, hitP - (origin + dir * t));
+                if (behind > max(pc.thickness, abs(dot(hitN, dir)) * stepLength * 1.5)) continue;
+            } else if (diff >= radius) {
+                continue;
             }
+            float falloff = 1.0 - f * f;
+            occlusion += falloff;
+            // Only light leaving the hit surface towards us bounces: the
+            // surface faces back along the ray, and the receiving point lies
+            // in front of it. The second is not implied by the first: a ray
+            // that rises just behind a sunlit board never met its lit face,
+            // and the ground under a deck glowed with the light of the deck's
+            // own front edge.
+            float facing = 1.0;
+            if (known) facing = clamp(dot(hitN, -dir) * 2.0, 0.0, 1.0) * clamp(dot(hitN, P - hitP) / 0.05, 0.0, 1.0);
+            // Clamp very bright hits (small emissive objects) to tame fireflies.
+            vec3 c = veSampleLod(pc.colorTex, uv, 0.0).rgb;
+            c *= min(1.0, 4.0 / max(veLuminance(c), 1e-4));
+            bounce += c * facing * falloff;
+            break;
         }
     }
     bounce /= float(rays);
     occlusion /= float(rays);
+    bool lit = pc.params.y > 0.0 && max(bounce.r, max(bounce.g, bounce.b)) > 0.0;
+    if (!lit && occlusion * pc.params.z <= 0.0) return;
 
-    // No albedo in the thin G-buffer: tint the bounce by the receiving
-    // surface's own colour (its chroma) as an approximation.
-    vec3 own = veSampleLod(pc.colorTex, inUV, 0.0).rgb;
-    vec3 tint = own / max(max(own.r, max(own.g, own.b)), 1e-4) * 0.6;
-    outColor = vec4(bounce * tint * pc.params.y, 1.0 - occlusion * pc.params.z);
+    // The bounce lights the receiving surface by its albedo, and the
+    // occlusion takes away fill light only: the sun and the lamps have
+    // shadows of their own, and a sunlit wall behind a railing is as bright
+    // as one in the open. The thin G-buffer holds neither the albedo nor what
+    // the pixel's light is made of, so both are read off its own lit colour (lit_reflectance.frag):
+    // a dark surface (rusty steel, wet wood) takes little of the light off
+    // sunlit ground, a white wall most of it.
+    vec4 own = texelFetch(veTextures[nonuniformEXT(pc.reflectanceTex)], ivec2(gl_FragCoord.xy), 0);
+    outColor.a = 1.0 - occlusion * pc.params.z * own.a;
+    if (lit) outColor.rgb = bounce * own.rgb * pc.params.y;
 }

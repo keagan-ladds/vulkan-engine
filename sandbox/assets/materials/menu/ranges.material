@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "mode": "Opaque",
+  "roughness": 0.95,
+  "metallic": 0.0,
+  "normalStrength": 1.0,
+  "albedo": "textures/menu/ranges_albedo.jpg"
+}

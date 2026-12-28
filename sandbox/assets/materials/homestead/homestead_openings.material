@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "mode": "Opaque",
+  "albedo": "models/homestead/tex/openings_albedo.jpg",
+  "normal": "models/homestead/tex/openings_normal.jpg",
+  "metallicRoughness": "models/homestead/tex/openings_orm.jpg",
+  "occlusion": "models/homestead/tex/openings_orm.jpg",
+  "roughness": 1.0,
+  "metallic": 1.0,
+  "normalStrength": 1.0
+}

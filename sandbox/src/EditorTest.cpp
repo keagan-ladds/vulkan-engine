@@ -1,5 +1,6 @@
 #include "EditorTest.hpp"
 
+#include "Player.hpp"
 #include "Props.hpp"
 
 #include <ve/core/Engine.hpp>
@@ -49,6 +50,48 @@ T* componentOn(ve::GameObject& root, const std::string& name)
 }
 } // namespace
 
+// SAVANNA_EDITORTEST=start: opens scenes/outpost.json (or SAVANNA_EDITORTEST_SCENE)
+// in the editor over the running level and plays it, with F2 and with Play:
+// the player has to stand at the scene's PlayerStart both times. Then quits.
+void EditorTest::playerStart()
+{
+    ve::Editor* ed = engine().editor();
+    const std::string file(ve::env::get("SAVANNA_EDITORTEST_SCENE").value_or("scenes/outpost.json"));
+    auto report = [&](const char* how) {
+        const Player* player = localPlayer(scene());
+        const auto* marker = scene().findFirst<PlayerStart>();
+        const ve::Terrain* terrain = ve::Terrain::find(scene());
+        if (!player || !marker || !terrain) {
+            log(std::string("player start: ") + how + ": NO player, marker or terrain");
+            return;
+        }
+        const glm::vec3 p = player->transform().position(), m = marker->feet(terrain);
+        const float away = glm::distance(p, m);
+        log(std::string("player start: ") + how + ": " + std::to_string(away) + " m from the marker of " + file + ", " +
+            std::to_string(p.y - terrain->height(p.x, p.z)) + " m over the ground, health " + std::to_string(int(player->health)) + ": " +
+            (away < 0.6f && player->health > 99.0f ? "yes" : "NO"));
+    };
+    if (m_startFrame == 0) { // (open, then wait for the load)
+        if (m_frame == 20) ed->openScene(file);
+        if (m_frame > 30 && !engine().loading()) m_startFrame = m_frame;
+        return;
+    }
+    const int f = m_frame - m_startFrame;
+    if (f == 9) {
+        const Player* player = localPlayer(scene());
+        const ve::Terrain* terrain = ve::Terrain::find(scene());
+        const glm::vec3 p = player ? player->transform().position() : glm::vec3(0.0f);
+        log("player start: opened, the player still where the last scene had them, " +
+            std::to_string(terrain ? p.y - terrain->height(p.x, p.z) : 0.0f) + " m over this ground");
+    }
+    if (f == 10) ed->setMode(ve::Editor::Mode::Off);
+    if (f == 100) report("back to the game");
+    if (f == 101) ed->setMode(ve::Editor::Mode::Edit);
+    if (f == 110) ed->setMode(ve::Editor::Mode::Play);
+    if (f == 200) report("play");
+    if (f == 201) engine().quit();
+}
+
 void EditorTest::update(float)
 {
     ve::Editor* ed = engine().editor();
@@ -60,6 +103,10 @@ void EditorTest::update(float)
     if (m_frame == 5) ed->setMode(ve::Editor::Mode::Edit);
     if (ve::env::get("SAVANNA_EDITORTEST") == "bigworld") {
         if (m_frame >= 60) bigWorld();
+        return;
+    }
+    if (ve::env::get("SAVANNA_EDITORTEST") == "start") {
+        playerStart();
         return;
     }
     // SAVANNA_EDITORTEST=river: the swamp river selected with its profile

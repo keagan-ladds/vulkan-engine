@@ -10,6 +10,7 @@
 //   weights  per rest vertex: 4 joint indices + 4 weights
 //   matrices this frame's joint matrices (one range per renderer, per frame slot)
 //   output   skinned vertices, one range per renderer; also a vertex buffer
+//   previous last frame's skinned vertices (same ranges): motion vectors
 // Each frame the Renderer collects the active renderers' joint matrices, and
 // SkinningPass (before everything else) runs skin.comp once per renderer.
 // The output ranges are drawn like any mesh (Mesh::createShared), so every
@@ -25,6 +26,7 @@
 
 #include <functional>
 #include <map>
+#include <unordered_map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -88,6 +90,7 @@ public:
     VkBuffer weightBuffer() const { return m_weights.handle; }   ///< Joint indices and weights.
     VkBuffer matrixBuffer(uint32_t slot) const { return m_matrices[slot].handle; } ///< A frame slot's joint matrices.
     VkBuffer outputBuffer() const { return m_output.handle; }    ///< Skinned vertices (drawn by the output meshes).
+    VkBuffer previousBuffer() const { return m_previous.handle; } ///< Last frame's skinned vertices (motion vectors).
 
 private:
     struct Range {
@@ -97,13 +100,17 @@ private:
     static void release(std::vector<Range>& free, uint32_t base, uint32_t count);
     struct Job {
         uint32_t restBase, outputBase, count, matrixBase;
+        bool fresh; ///< not skinned last frame: its previous pose is this one
     };
     struct SourceEntry {
         uint32_t base, count, users;
     };
 
     Renderer* m_renderer = nullptr;
-    Buffer m_rest, m_weights, m_output;
+    Buffer m_rest, m_weights, m_output, m_previous;
+    std::unordered_map<uint32_t, uint64_t> m_lastSkinned; ///< output base -> frame it was last skinned in
+    uint64_t m_frame = 0;
+    std::vector<VkBufferCopy> m_copies; ///< record()'s scratch
     std::vector<Buffer> m_matrices; ///< per frame slot, host visible
     uint32_t m_maxVertices = 0, m_maxJoints = 0;
     std::vector<Range> m_freeRest, m_freeOutput;

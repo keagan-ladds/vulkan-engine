@@ -1,10 +1,13 @@
 #include "ve/world/LodModel.hpp"
 
 #include "ve/assets/AssetManager.hpp"
+#include "ve/assets/Cook.hpp"
 #include "ve/assets/Model.hpp"
 #include "ve/assets/ModelCook.hpp"
 #include "ve/assets/ModelData.hpp"
+#include "ve/core/BinaryIO.hpp"
 #include "ve/core/Engine.hpp"
+#include "ve/core/FileSystem.hpp"
 #include "ve/core/Log.hpp"
 #include "ve/render/Texture.hpp"
 #include "ve/core/Strings.hpp"
@@ -13,9 +16,11 @@
 #include "ve/render/Renderer.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cmath>
 #include <functional>
+#include <optional>
 #include <stdexcept>
 
 namespace ve {
@@ -38,31 +43,9 @@ std::string stripDuplicate(const std::string& name)
     return name.substr(0, dot);
 }
 
-std::string trimSeparator(std::string base)
-{
-    while (!base.empty() && (base.back() == '_' || base.back() == '-' || base.back() == '.' || base.back() == ' '))
-        base.pop_back();
-    return base;
-}
-
 bool isCollider(const std::string& nodeName, std::string* base)
 {
-    const std::string name = stripDuplicate(nodeName);
-    const std::string l = lower(name);
-    if (l.rfind("ucx_", 0) == 0) {
-        if (base) *base = name.substr(4);
-        return true;
-    }
-    for (const char* suffix : {"collider", "collision", "col"}) {
-        const size_t n = std::char_traits<char>::length(suffix);
-        if (l.size() >= n && l.compare(l.size() - n, n, suffix) == 0) {
-            const std::string b = name.substr(0, name.size() - n);
-            if (!b.empty() && std::isalnum(static_cast<unsigned char>(b.back()))) continue; // "Atoll" isn't a collider
-            if (base) *base = trimSeparator(b);
-            return true;
-        }
-    }
-    return false;
+    return modelNodeIsCollider(nodeName, base);
 }
 
 struct Piece {
@@ -92,19 +75,221 @@ void appendPiece(const Model& model, const Piece& piece, LodGeometry& out)
     }
 }
 
+// --- Impostor cache --------------------------------------------------------
+
+/// Bump when the bake itself changes (shaders, framing, outline): every cached
+/// impostor is baked again.
+constexpr uint32_t kImpostorCacheVersion = 1;
+constexpr uint32_t kImpostorCacheMagic = 0x504d4956; // "VIMP"
+std::atomic<uint32_t> g_impostorCacheHits{0};
+
+struct Fnv {
+    uint64_t h = 1469598103934665603ull;
+    void bytes(const void* data, size_t size)
+    {
+        const auto* p = static_cast<const uint8_t*>(data);
+        for (size_t i = 0; i < size; ++i) h = (h ^ p[i]) * 1099511628211ull;
+    }
+    template <typename T>
+    void value(const T& v)
+    {
+        bytes(&v, sizeof(T));
+    }
+    void text(const std::string& s)
+    {
+        value(uint64_t(s.size()));
+        bytes(s.data(), s.size());
+    }
+};
+
+/// The atlases of a bake read back as ModelImpostorData (uncompressed RGBA8).
+ModelImpostorData impostorData(Renderer& renderer, const Impostor& imp)
+{
+    Impostor::Pixels px = imp.readPixels(renderer);
+    ModelImpostorData d;
+    d.albedoFormat = VK_FORMAT_R8G8B8A8_SRGB; // (block-compressed when written: compressModelImpostors)
+    d.normalFormat = VK_FORMAT_R8G8B8A8_UNORM;
+    d.size = px.size;
+    d.levelOffsets.assign(px.levelOffsets.begin(), px.levelOffsets.end());
+    d.albedo = std::move(px.albedo);
+    d.normal = std::move(px.normal);
+    d.centre = imp.framing().centre;
+    d.radius = imp.framing().radius;
+    d.frames = imp.framing().frames;
+    d.alphaCutoff = imp.framing().alphaCutoff;
+    d.translucencyColor = imp.framing().translucencyColor;
+    d.outline = imp.outline();
+    return d;
+}
+
+/// The atlas textures of cooked impostor data (null if the GPU can't sample them).
+std::pair<std::shared_ptr<Texture>, std::shared_ptr<Texture>> atlasesFromCooked(Renderer& renderer, const ModelImpostorData& data,
+                                                                                const char* what)
+{
+    if (!data.valid()) return {};
+    const auto albedoFormat = VkFormat(data.albedoFormat), normalFormat = VkFormat(data.normalFormat);
+    const bool compressed = albedoFormat == VK_FORMAT_BC7_SRGB_BLOCK || normalFormat == VK_FORMAT_BC7_UNORM_BLOCK;
+    if (compressed && !renderer.device().features().textureCompressionBC) return {}; // (baked instead)
+    std::vector<VkDeviceSize> offsets(data.levelOffsets.begin(), data.levelOffsets.end());
+    // Each atlas has its own level layout when compressed; levelOffsets
+    // describe both (compressModelImpostors encodes them alike).
+    auto albedo = Texture::createWithLevels(renderer, data.size, data.size, albedoFormat, data.albedo.data(), data.albedo.size(), offsets,
+                                            SamplerType::LinearClamp, {}, std::string("impostor albedo (") + what + ")");
+    auto normal = Texture::createWithLevels(renderer, data.size, data.size, normalFormat, data.normal.data(), data.normal.size(), offsets,
+                                            SamplerType::LinearClamp, {}, std::string("impostor normal (") + what + ")");
+    return {std::move(albedo), std::move(normal)};
+}
+
+/// Compresses `data` (BC7) and writes it to the cache file `file` (worker thread).
+bool writeImpostorCache(const std::filesystem::path& file, ModelImpostorData& data, const std::atomic<bool>* cancelled, std::string* error)
+{
+    ModelData wrap;
+    wrap.lods.resize(1);
+    wrap.lods[0].impostor = std::move(data);
+    const bool compressed = compressModelImpostors(wrap, cancelled);
+    data = std::move(wrap.lods[0].impostor);
+    if (!compressed) {
+        if (error) *error = "cancelled";
+        return false;
+    }
+    BinaryWriter w;
+    w.put(kImpostorCacheMagic);
+    w.put(kImpostorCacheVersion);
+    writeImpostorData(w, data);
+    std::error_code ec;
+    std::filesystem::create_directories(file.parent_path(), ec);
+    return writeFileReplacing(file, w.data().data(), w.data().size(), error);
+}
+
+/// Reads a cache file (nullopt: missing, damaged or another version).
+std::optional<ModelImpostorData> readImpostorCache(const std::filesystem::path& file)
+{
+    const auto bytes = vfs::read(file);
+    if (!bytes) return std::nullopt;
+    BinaryReader r(*bytes);
+    if (r.get<uint32_t>() != kImpostorCacheMagic || r.get<uint32_t>() != kImpostorCacheVersion) return std::nullopt;
+    ModelImpostorData d;
+    if (!readImpostorData(r, d) || !d.valid()) return std::nullopt;
+    return d;
+}
+
 } // namespace
+
+std::filesystem::path impostorCachePath(const MeshData& data, const std::vector<Submesh>& submeshes,
+                                        const std::vector<std::shared_ptr<Material>>& materials, const ImpostorSettings& settings)
+{
+    if (!Engine::exists()) return {};
+    AssetManager& assets = Engine::get().assets();
+    if (assets.cooking().cacheDir.empty()) return {};
+    Fnv k;
+    k.value(kImpostorCacheVersion);
+    k.value(kModelCookerVersion);
+    k.value(uint64_t(data.vertices.size()));
+    k.bytes(data.vertices.data(), data.vertices.size() * sizeof(Vertex));
+    k.value(uint64_t(data.indices.size()));
+    k.bytes(data.indices.data(), data.indices.size() * sizeof(data.indices[0]));
+    for (const Submesh& s : submeshes) {
+        k.value(s.firstIndex);
+        k.value(s.indexCount);
+        k.value(s.materialSlot);
+    }
+    for (const auto& m : materials) {
+        k.value(uint8_t(m ? 1 : 0));
+        if (!m) continue;
+        const ShaderDesc& sd = m->shader().desc();
+        k.text(sd.name);
+        k.text(sd.vertex);
+        k.text(sd.fragment);
+        for (uint32_t slot = 0; slot < kMaterialParamCount; ++slot) k.value(m->vector(slot));
+        for (uint32_t slot = 0; slot < kMaterialTextureCount; ++slot) {
+            const std::shared_ptr<Texture>& t = m->texture(slot);
+            k.value(uint8_t(t ? 1 : 0));
+            if (!t) continue;
+            k.text(t->name());
+            k.value(t->width());
+            k.value(t->height());
+            // The source file, when it is one: an edited texture bakes again.
+            std::error_code ec;
+            std::filesystem::path file;
+            try {
+                if (!t->name().empty()) file = assets.resolve(t->name());
+            } catch (const std::exception&) {
+            }
+            if (!file.empty() && std::filesystem::is_regular_file(file, ec)) {
+                k.value(uint64_t(std::filesystem::file_size(file, ec)));
+                k.value(int64_t(std::filesystem::last_write_time(file, ec).time_since_epoch().count()));
+            }
+        }
+    }
+    k.value(settings.frames);
+    k.value(settings.frameResolution);
+    k.value(settings.alphaCutoff);
+    k.value(settings.backgroundAlbedo);
+    return assets.cooking().cacheDir / "generated" / "impostors" / (cookHex(k.h) + ".veimpostor");
+}
+
+uint32_t impostorCacheHits()
+{
+    return g_impostorCacheHits.load();
+}
+
+std::shared_ptr<Impostor> bakeImpostorCached(Renderer& renderer, const Mesh& mesh, const MeshData& data, const std::vector<Submesh>& submeshes,
+                                             const std::vector<std::shared_ptr<Material>>& materials, const ImpostorSettings& settings)
+{
+    const std::filesystem::path file = impostorCachePath(data, submeshes, materials, settings);
+    if (file.empty()) return Impostor::bake(renderer, mesh, materials, settings);
+    AssetManager& assets = Engine::get().assets();
+    const AssetManager::CookOptions& cook = assets.cooking();
+    if (cook.useCooked) {
+        if (auto cached = readImpostorCache(file)) {
+            if (auto imp = impostorFromCooked(renderer, *cached)) {
+                ++g_impostorCacheHits;
+                return imp;
+            }
+        }
+    }
+    auto imp = Impostor::bake(renderer, mesh, materials, settings);
+    if (!cook.cookOnDemand) return imp;
+    const std::string name = "impostor " + file.stem().string();
+    if (cook.synchronous) {
+        ModelImpostorData d = impostorData(renderer, *imp);
+        std::string error;
+        if (!writeImpostorCache(file, d, nullptr, &error)) {
+            log::warn("Impostor cache: can't write {}: {}", file.string(), error);
+            return imp;
+        }
+        auto [albedo, normal] = atlasesFromCooked(renderer, d, "cached");
+        imp->replaceAtlases(std::move(albedo), std::move(normal));
+        return imp;
+    }
+    // In the background: read back on the main thread when the cook queue has
+    // room, compress on a worker, then swap the compressed atlases in.
+    std::weak_ptr<Impostor> weak = imp;
+    Renderer* r = &renderer;
+    assets.queueCookLater(name, [weak, r, file]() -> AssetManager::CookWork {
+        auto live = weak.lock();
+        if (!live) return {}; // (dropped before its turn)
+        auto d = std::make_shared<ModelImpostorData>(impostorData(*r, *live));
+        return [weak, r, file, d](const std::atomic<bool>& cancelled) {
+            AssetManager::CookJobResult result;
+            if (!writeImpostorCache(file, *d, &cancelled, &result.error)) return result;
+            result.ok = true;
+            result.summary = std::to_string(d->size) + " px atlases, BC7, " + std::to_string((d->albedo.size() + d->normal.size()) >> 10) + " KiB";
+            result.then = [weak, r, d]() {
+                if (auto still = weak.lock()) {
+                    auto [albedo, normal] = atlasesFromCooked(*r, *d, "cached");
+                    still->replaceAtlases(std::move(albedo), std::move(normal));
+                }
+            };
+            return result;
+        };
+    });
+    return imp;
+}
 
 int parseLodSuffix(const std::string& nodeName, std::string* base)
 {
-    const std::string name = stripDuplicate(nodeName);
-    size_t i = name.size();
-    while (i > 0 && std::isdigit(static_cast<unsigned char>(name[i - 1]))) --i;
-    if (i == name.size() || i < 3) return -1;
-    if (lower(name.substr(i - 3, 3)) != "lod") return -1;
-    const std::string b = name.substr(0, i - 3);
-    if (!b.empty() && std::isalnum(static_cast<unsigned char>(b.back()))) return -1; // "FloodLOD1"? keep it strict
-    if (base) *base = trimSeparator(b);
-    return std::stoi(name.substr(i));
+    return modelNodeLodLevel(nodeName, base);
 }
 
 uint32_t LodModel::levelCount() const
@@ -208,7 +393,7 @@ LodModel lodModelFrom(const Model& model)
     std::erase_if(result.variants, [](const LodVariant& v) { return v.levels.empty(); });
     // What cooking generated, by variant name.
     if (model.cookedLods) {
-        result.cooked = model.cookedLods;
+        result.cooked.push_back(model.cookedLods);
         for (LodVariant& v : result.variants)
             for (const ModelVariantLods& c : *model.cookedLods)
                 if (c.variant == v.name) v.cooked = &c;
@@ -239,6 +424,17 @@ LodModel lodModelFrom(const Model& model)
 
 LodModel loadLodModel(AssetManager& assets, const std::string& paths)
 {
+    // "a.gltf | b.gltf": models one after another, each adding its variants.
+    if (paths.find('|') != std::string::npos) {
+        LodModel all;
+        for (const std::string& one : str::split(paths, '|')) {
+            LodModel part = loadLodModel(assets, one);
+            for (LodVariant& v : part.variants) all.variants.push_back(std::move(v));
+            for (auto& c : part.cooked) all.cooked.push_back(std::move(c));
+        }
+        if (all.variants.empty()) throw std::runtime_error("no model path");
+        return all;
+    }
     const std::vector<std::string> files = str::split(paths, ';');
     if (files.empty()) throw std::runtime_error("no model path");
 
@@ -293,26 +489,22 @@ std::vector<InstanceLod> buildLodChain(Renderer& renderer, LodChainDesc desc)
     }
     std::shared_ptr<Impostor> impostor;
     if (desc.cookedImpostor) impostor = impostorFromCooked(renderer, *desc.cookedImpostor);
-    if (!impostor && (desc.impostor || desc.cookedImpostor))
-        impostor = Impostor::bake(renderer, *chain.front().mesh, chain.front().materials, desc.impostorSettings);
+    if (!impostor && (desc.impostor || desc.cookedImpostor)) {
+        const LodGeometry& g = desc.levels.front();
+        impostor = desc.cacheImpostor
+                       ? bakeImpostorCached(renderer, *chain.front().mesh, g.data, g.submeshes, chain.front().materials, desc.impostorSettings)
+                       : Impostor::bake(renderer, *chain.front().mesh, chain.front().materials, desc.impostorSettings);
+    }
     if (impostor) chain.push_back(withSwitch(impostor->lod()));
     return chain;
 }
 
 std::shared_ptr<Impostor> impostorFromCooked(Renderer& renderer, const ModelImpostorData& data)
 {
-    if (!data.valid()) return nullptr;
-    const auto albedoFormat = VkFormat(data.albedoFormat), normalFormat = VkFormat(data.normalFormat);
-    const bool compressed = albedoFormat == VK_FORMAT_BC7_SRGB_BLOCK || normalFormat == VK_FORMAT_BC7_UNORM_BLOCK;
-    if (compressed && !renderer.device().features().textureCompressionBC) return nullptr; // (baked instead)
-    std::vector<VkDeviceSize> offsets(data.levelOffsets.begin(), data.levelOffsets.end());
-    // Each atlas has its own level layout when compressed; levelOffsets
-    // describe both (compressModelImpostors encodes them alike).
-    auto albedo = Texture::createWithLevels(renderer, data.size, data.size, albedoFormat, data.albedo.data(), data.albedo.size(), offsets,
-                                            SamplerType::LinearClamp, {}, "impostor albedo (cooked)");
-    auto normal = Texture::createWithLevels(renderer, data.size, data.size, normalFormat, data.normal.data(), data.normal.size(), offsets,
-                                            SamplerType::LinearClamp, {}, "impostor normal (cooked)");
-    return Impostor::fromAtlases(renderer, std::move(albedo), std::move(normal), {data.centre, data.radius, data.frames, data.alphaCutoff});
+    auto [albedo, normal] = atlasesFromCooked(renderer, data, "cooked");
+    if (!albedo || !normal) return nullptr;
+    return Impostor::fromAtlases(renderer, std::move(albedo), std::move(normal),
+                                 {data.centre, data.radius, data.frames, data.alphaCutoff, data.translucencyColor}, data.outline);
 }
 
 bool generateModelLods(ModelData& data, const Model& model, const ModelSettings& settings, std::string& error)
@@ -355,18 +547,7 @@ bool generateModelLods(ModelData& data, const Model& model, const ModelSettings&
             is.alphaCutoff = settings.impostorAlphaCutoff;
             is.backgroundAlbedo = settings.impostorBackground;
             const auto imp = Impostor::bake(renderer, *mesh, materials, is);
-            Impostor::Pixels px = imp->readPixels(renderer);
-            ModelImpostorData& d = out.impostor;
-            d.albedoFormat = VK_FORMAT_R8G8B8A8_SRGB; // (block-compressed when written: compressModelImpostors)
-            d.normalFormat = VK_FORMAT_R8G8B8A8_UNORM;
-            d.size = px.size;
-            d.levelOffsets.assign(px.levelOffsets.begin(), px.levelOffsets.end());
-            d.albedo = std::move(px.albedo);
-            d.normal = std::move(px.normal);
-            d.centre = imp->framing().centre;
-            d.radius = imp->framing().radius;
-            d.frames = imp->framing().frames;
-            d.alphaCutoff = imp->framing().alphaCutoff;
+            out.impostor = impostorData(renderer, *imp);
         }
         if (!out.generated.empty() || out.impostor.valid()) data.lods.push_back(std::move(out));
     }

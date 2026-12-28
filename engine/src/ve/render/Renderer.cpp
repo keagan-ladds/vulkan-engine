@@ -13,7 +13,7 @@
 
 #include <algorithm>
 #include <array>
-#include "ve/core/Jobs.hpp"
+#include <atomic>
 
 #include <chrono>
 #include <cstddef>
@@ -60,8 +60,17 @@ void Renderer::init(Window& window, const RendererSettings& settings, bool valid
     m_settings = settings;
     m_shaderDirs = std::move(shaderDirectories);
 
-    m_device.init(window, validation, Dlss::requiredExtensions()); // (nothing without the DLSS SDK)
+    // What the vendor upscalers need on the device (nothing without their SDKs / runtimes).
+    Device::OptionalExtensions optional = Dlss::requiredExtensions();
+    Device::OptionalExtensions xess = Xess::requiredExtensions(executableDirectory());
+    optional.instance.insert(optional.instance.end(), xess.instance.begin(), xess.instance.end());
+    optional.device.insert(optional.device.end(), xess.device.begin(), xess.device.end());
+    optional.beforeDeviceCreate = xess.beforeDeviceCreate;
+    optional.rayTracing = m_settings.rayTracing; // off at startup: not even enabled on the device
+    m_device.init(window, validation, optional);
     m_dlss = std::make_unique<Dlss>();
+    m_fsr = std::make_unique<Fsr>();
+    m_xess = std::make_unique<Xess>();
     m_samplers.init(m_device);
     m_bindless.init(m_device);
     m_swapchain.create(m_device, window.drawableSize(), m_settings.vsync);
@@ -80,6 +89,7 @@ void Renderer::init(Window& window, const RendererSettings& settings, bool valid
     m_sceneColor = m_graph->createTexture("SceneColor", {.format = kSceneColorFormat});
     m_sceneDepth = m_graph->createTexture("SceneDepth", {.format = kDepthFormat, .sampler = SamplerType::NearestClamp});
     m_sceneNormal = m_graph->createTexture("SceneNormal", {.format = kSceneNormalFormat, .sampler = SamplerType::NearestClamp});
+    m_sceneAlbedo = m_graph->createTexture("SceneAlbedo", {.format = kSceneAlbedoFormat, .sampler = SamplerType::NearestClamp});
     m_backbuffer = m_graph->importTexture("Backbuffer");
     if (m_settings.headless) {
         m_headlessTarget = m_device.createImage({.format = m_swapchain.format(),
@@ -124,8 +134,11 @@ void Renderer::shutdown()
 {
     if (!m_initialized) return;
     finishPipelineJobs(true); // (jobs use the device)
+    m_cacheSave.wait();
     m_device.waitIdle();
     if (m_dlss) m_dlss->shutdown();
+    if (m_fsr) m_fsr->shutdown();
+    if (m_xess) m_xess->shutdown();
 
     // Release everything that defers its destruction through the device first.
     // Freed bindless slots normally get re-pointed at the white texture; it is
@@ -174,7 +187,7 @@ void Renderer::createGlobalLayout()
     VkDevice dev = m_device.handle();
 
     // set 0: per-frame data shared by every shader (see ve.glsl).
-    VkDescriptorSetLayoutBinding b[17]{};
+    VkDescriptorSetLayoutBinding b[18]{};
     b[0] = {0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_ALL, nullptr};
     b[1] = {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_ALL, nullptr};
     b[2] = {2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_ALL, nullptr};
@@ -192,8 +205,11 @@ void Renderer::createGlobalLayout()
     const bool rt = m_device.features().rayTracing;
     b[15] = {15, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1, VK_SHADER_STAGE_ALL, nullptr};
     b[16] = {16, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_ALL, nullptr};
+    // The directional shadow maps once more, read as plain depths (veDirShadowDepth:
+    // binding 3 only compares). Last in the list, after the two that not every GPU has.
+    b[rt ? 17 : 15] = {17, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_ALL, nullptr};
     VkDescriptorSetLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-    layoutInfo.bindingCount = rt ? 17 : 15;
+    layoutInfo.bindingCount = rt ? 18 : 16;
     layoutInfo.pBindings = b;
     VK_CHECK(vkCreateDescriptorSetLayout(dev, &layoutInfo, nullptr, &m_globalSetLayout));
 
@@ -201,7 +217,7 @@ void Renderer::createGlobalLayout()
     VkDescriptorPoolSize sizes[4] = {
         {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, n},
         {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 13 * n},
-        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2 * n},
+        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 3 * n},
         {VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, n},
     };
     VkDescriptorPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
@@ -276,12 +292,13 @@ void Renderer::createShadowMaps()
     m_settings.maxShadowedDirectionalLights = std::min(m_settings.maxShadowedDirectionalLights, kMaxDirectionalLights);
     m_settings.cascadeCount = std::clamp(m_settings.cascadeCount, 1u, kMaxCascades);
     const uint32_t dirViews = kMaxDirectionalLights * kMaxCascades;
-    m_settings.maxShadowedPointLights = std::min(m_settings.maxShadowedPointLights, (kMaxShadowViews - dirViews) / 6);
+    m_settings.maxShadowedPointLights = std::min(m_settings.maxShadowedPointLights, (kMaxShadowViews - dirViews - 2) / 6); // (- 2: kSkyVisibilityView, kProbeCaptureView)
 
     GraphTextureDesc dir;
     dir.format = kShadowFormat;
     dir.width = dir.height = m_settings.directionalShadowResolution;
-    dir.layers = std::max(1u, m_settings.maxShadowedDirectionalLights * m_settings.cascadeCount);
+    // (+ 1: the sky visibility map, ShadowSetup::buildSkyView)
+    dir.layers = m_settings.maxShadowedDirectionalLights * m_settings.cascadeCount + 1;
     dir.viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY;
     dir.perLayerViews = true;
 
@@ -307,10 +324,13 @@ void Renderer::createShadowMaps()
 void Renderer::writeShadowDescriptors()
 {
     VkSampler cmp = m_samplers.get(SamplerType::ShadowCompare);
+    VkSampler plain = m_samplers.get(SamplerType::NearestClamp); // (not every GPU filters depth formats)
     for (FrameSlot& s : m_slots) {
         writeDescriptors(m_device.handle(), s.set, 3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, {},
                          {{cmp, m_graph->get(m_dirShadowMap).image.view, VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL},
                           {cmp, m_graph->get(m_pointShadowMap).image.view, VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL}});
+        writeDescriptors(m_device.handle(), s.set, 17, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, {},
+                         {{plain, m_graph->get(m_dirShadowMap).image.view, VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL}});
     }
 }
 
@@ -352,6 +372,8 @@ void Renderer::createDefaults()
 
     ShaderDesc standard;
     standard.name = "Standard";
+    standard.depthFragment = "depth_prepass.frag";
+    standard.probeCapture = true; // (the opaque variants below: reflection probes see them)
     m_builtinShaders[size_t(BuiltinShader::Standard)] = createShader(standard);
 
     ShaderDesc cutout = standard;
@@ -380,6 +402,8 @@ void Renderer::createDefaults()
     ShaderDesc unlit = standard;
     unlit.name = "Unlit";
     unlit.fragment = "unlit.frag";
+    unlit.depthFragment.clear();
+    unlit.probeCapture = false;
     unlit.castShadows = false;
     m_builtinShaders[size_t(BuiltinShader::Unlit)] = createShader(unlit);
 
@@ -387,6 +411,8 @@ void Renderer::createDefaults()
     impostor.name = "Impostor";
     impostor.vertex = "impostor.vert";
     impostor.fragment = "impostor.frag";
+    impostor.depthFragment.clear();
+    impostor.probeCapture = true; // (impostor.vert turns the card to the probe's point in a capture)
     impostor.shadowVertex = "impostor_shadow.vert";
     impostor.shadowFragment = "impostor_shadow.frag";
     impostor.cull = CullMode::None;
@@ -405,6 +431,9 @@ void Renderer::createDefaultPasses()
     m_graph->addPass<InstanceCullPass>();
     m_graph->addPass<RayTracingPass>();
     m_graph->addPass<ShadowPass>();
+    m_probePass = &m_graph->addPass<ReflectionProbePass>();
+    m_graph->addPass<DepthPrepass>();
+    m_graph->addPass<LightVisibilityPass>();
     m_graph->addPass<OpaquePass>();
     m_graph->addPass<TransparentPass>();
     m_graph->addPass<HiZPass>();
@@ -467,7 +496,16 @@ struct PipelineJob {
     VkPipeline pipeline = VK_NULL_HANDLE;
     std::string error;
     float milliseconds = 0.0f;
+    std::atomic<bool> started{false};              // (set by the job: queueing isn't compiling)
+    std::chrono::steady_clock::time_point seenAt{}; // main thread: when it first saw `started`
+    bool warned = false;                           // main thread: said that it is slow
 };
+
+// A compile running longer than this is named in the log: loading waits for it.
+constexpr float kSlowCompileSeconds = 10.0f;
+// The pipeline cache is written to disk after a compile longer than this,
+// not only at shutdown: a run that is killed must not cost it again.
+constexpr float kSaveCompileMs = 1000.0f;
 
 namespace {
 const char* passKindName(PassKind k)
@@ -476,6 +514,12 @@ const char* passKindName(PassKind k)
     case PassKind::Forward: return "Forward";
     case PassKind::ShadowDirectional: return "Shadow";
     case PassKind::ShadowPoint: return "Point shadow";
+    case PassKind::Wireframe: return "Wireframe";
+    case PassKind::Capture: return "Probe capture";
+    case PassKind::DepthPrepass: return "Depth pre-pass";
+    case PassKind::ForwardAfterPrepass: return "Forward after pre-pass";
+    case PassKind::Surface: return "Surface";
+    case PassKind::SurfaceShade: return "Surface shading";
     default: return "?";
     }
 }
@@ -516,6 +560,7 @@ void Renderer::requestPipeline(Shader& shader, PassKind kind)
     // renderer waits for these jobs before it shuts down.)
     job->handle = jobs::submit([job = job.get(), build](const std::atomic<bool>&) {
         const auto t0 = std::chrono::steady_clock::now();
+        job->started = true;
         job->pipeline = build(job->error);
         job->milliseconds = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count();
     });
@@ -536,6 +581,14 @@ void Renderer::finishPipelineJobs(bool wait)
     for (size_t i = 0; i < m_pipelineJobs.size();) {
         std::shared_ptr<PipelineJob> job = m_pipelineJobs[i];
         if (!wait && !job->handle.done()) {
+            if (job->started && !job->warned) {
+                const auto now = std::chrono::steady_clock::now();
+                if (job->seenAt == std::chrono::steady_clock::time_point{}) job->seenAt = now;
+                if (std::chrono::duration<float>(now - job->seenAt).count() >= kSlowCompileSeconds) {
+                    job->warned = true;
+                    log::warn("Pipeline {}: the GPU driver is still compiling it after {:.0f} s (loading waits for it)", job->name, kSlowCompileSeconds);
+                }
+            }
             ++i;
             continue;
         }
@@ -551,9 +604,16 @@ void Renderer::finishPipelineJobs(bool wait)
             destroyPipeline(job->pipeline); // (its shader changed or went away meanwhile)
         }
         ++m_pipelinesCompiled;
+        if (job->warned) log::info("Pipeline {}: compiled in {:.1f} s", job->name, job->milliseconds / 1000.0f);
+        m_unsavedCompileMs = std::max(m_unsavedCompileMs, job->milliseconds);
         if (!job->error.empty()) log::error("Pipeline {}: {}", job->name, job->error);
         m_compileEvents.emit({job->error.empty() ? CompileEvent::Type::Finished : CompileEvent::Type::Failed, CompileEvent::What::Pipeline,
                               job->name, job->milliseconds, uint32_t(m_pipelineJobs.size()), job->error});
+    }
+    // All built: keep the slow ones. (wait: shutting down or a test; Device::shutdown saves.)
+    if (!wait && m_pipelineJobs.empty() && m_unsavedCompileMs >= kSaveCompileMs && m_cacheSave.done()) {
+        m_unsavedCompileMs = 0.0f;
+        m_cacheSave = jobs::submit([this](const std::atomic<bool>&) { m_device.savePipelineCache(); }, jobs::Lane::Background);
     }
 }
 
@@ -622,21 +682,98 @@ VkPipeline Renderer::buildMeshPipeline(const ShaderDesc& desc, PassKind kind)
     PipelineBuilder b;
     b.layout(m_pipelineLayout);
 
-    VkShaderModule vert = VK_NULL_HANDLE, frag = VK_NULL_HANDLE;
-    if (kind == PassKind::Forward) {
+    VkShaderModule vert = VK_NULL_HANDLE, frag = VK_NULL_HANDLE, tesc = VK_NULL_HANDLE, tese = VK_NULL_HANDLE;
+    // Tessellated shaders (colour and wireframe passes; where the device can).
+    auto addTessellation = [&] {
+        if (desc.tessControl.empty() || desc.tessEvaluation.empty() || !m_device.features().tessellation) return;
+        tesc = loadShader(desc.tessControl);
+        tese = loadShader(desc.tessEvaluation);
+        b.tessellation(tesc, tese);
+    };
+    if (kind == PassKind::Forward || kind == PassKind::ForwardAfterPrepass) {
         vert = loadShader(desc.vertex);
-        frag = loadShader(desc.fragment);
+        frag = loadShader(kind == PassKind::Forward ? desc.fragment : desc.fragment + ".lv");
         const bool wire = desc.wireframe && m_device.features().fillModeNonSolid;
         // Reversed-Z: closer = larger depth, so the test is GREATER_OR_EQUAL.
-        b.shaders(vert, frag)
-            .vertexInput({&binding, 1}, attributes)
+        b.shaders(vert, frag);
+        addTessellation();
+        b.vertexInput({&binding, 1}, attributes)
             .cull(desc.cull)
             .polygonMode(wire ? VK_POLYGON_MODE_LINE : VK_POLYGON_MODE_FILL)
             .colorAttachment(kSceneColorFormat, desc.blend)
             // Opaque shaders also write the thin G-buffer; blended ones leave it alone.
             .colorAttachment(kSceneNormalFormat, BlendMode::Opaque, desc.queue < RenderQueue::Transparent && desc.blend == BlendMode::Opaque)
+            .colorAttachment(kSceneAlbedoFormat, BlendMode::Opaque, desc.queue < RenderQueue::Transparent && desc.blend == BlendMode::Opaque)
             .depthAttachment(kDepthFormat)
-            .depthTest(desc.depthTest, desc.depthWrite, VK_COMPARE_OP_GREATER_OR_EQUAL);
+            .depthTest(desc.depthTest, desc.depthWrite && kind == PassKind::Forward, VK_COMPARE_OP_GREATER_OR_EQUAL);
+    } else if (kind == PassKind::DepthPrepass) {
+        vert = loadShader(desc.vertex);
+        frag = loadShader(desc.depthFragment);
+        b.shaders(vert, frag)
+            .vertexInput({&binding, 1}, attributes)
+            .cull(desc.cull)
+            .colorAttachment(kSceneNormalFormat)
+            .depthAttachment(kDepthFormat)
+            .depthTest(true, true, VK_COMPARE_OP_GREATER_OR_EQUAL);
+    } else if (kind == PassKind::Surface) {
+        // The last one drawn stays, as when they are blended one over the
+        // other (a river through a lake: two surfaces at one height, which a
+        // depth test would mix pixel by pixel). surfaceFragment itself drops
+        // what is behind the opaque scene. The depth is there to be read.
+        vert = loadShader(desc.vertex);
+        frag = loadShader(desc.surfaceFragment);
+        b.shaders(vert, frag);
+        addTessellation();
+        b.vertexInput({&binding, 1}, attributes)
+            .cull(desc.cull)
+            .colorAttachment(kSurfaceDataFormat)
+            .colorAttachment(kSurfaceMaterialFormat)
+            .depthAttachment(kDepthFormat)
+            .depthTest(true, true, VK_COMPARE_OP_ALWAYS);
+    } else if (kind == PassKind::SurfaceShade) {
+        // One triangle over the screen, within the transparent pass's rendering.
+        vert = loadShader("fullscreen.vert");
+        frag = loadShader(desc.surfaceShade);
+        b.shaders(vert, frag)
+            .cull(CullMode::None)
+            .colorAttachment(kSceneColorFormat, desc.blend)
+            .colorAttachment(kSceneNormalFormat, BlendMode::Opaque, false)
+            .colorAttachment(kSceneAlbedoFormat, BlendMode::Opaque, false)
+            .depthAttachment(kDepthFormat)
+            .depthTest(false, false, VK_COMPARE_OP_ALWAYS);
+    } else if (kind == PassKind::Capture) {
+        // A reflection probe's cube face: the forward programs, drawn from
+        // the probe's view (veViewProj) into its own small targets. The cube
+        // faces' matrices have no Y flip, so the winding is the other way
+        // round; standard depth, as the shadow maps.
+        vert = loadShader(desc.vertex);
+        frag = loadShader(desc.fragment);
+        b.shaders(vert, frag)
+            .vertexInput({&binding, 1}, attributes)
+            .cull(desc.cull, VK_FRONT_FACE_CLOCKWISE)
+            .colorAttachment(kSceneColorFormat, BlendMode::Opaque)
+            .colorAttachment(kSceneNormalFormat, BlendMode::Opaque)
+            .colorAttachment(kSceneAlbedoFormat, BlendMode::Opaque)
+            .depthAttachment(kShadowFormat)
+            .depthTest(true, true, VK_COMPARE_OP_LESS_OR_EQUAL);
+    } else if (kind == PassKind::Wireframe) {
+        // The shader's own vertex program (instancing, wind, impostor cards)
+        // with a flat line colour, blended over SceneColor. Depth is tested,
+        // never written; the depth bias set in drawWireframe pulls the lines
+        // in front of the surface they were filled with (reversed-Z: + = nearer).
+        vert = loadShader(desc.vertex);
+        frag = loadShader("wireframe.frag");
+        b.shaders(vert, frag);
+        addTessellation();
+        b.vertexInput({&binding, 1}, attributes)
+            .cull(CullMode::None)
+            .polygonMode(VK_POLYGON_MODE_LINE)
+            .colorAttachment(kSceneColorFormat, BlendMode::AlphaBlend)
+            .colorAttachment(kSceneNormalFormat, BlendMode::Opaque, false)
+            .colorAttachment(kSceneAlbedoFormat, BlendMode::Opaque, false)
+            .depthAttachment(kDepthFormat)
+            .depthTest(true, false, VK_COMPARE_OP_GREATER_OR_EQUAL)
+            .dynamicDepthBias(true);
     } else {
         // Shadow maps use standard depth (LESS). No culling: thin geometry
         // (leaves, open meshes) must still cast shadows from both sides.
@@ -654,6 +791,8 @@ VkPipeline Renderer::buildMeshPipeline(const ShaderDesc& desc, PassKind kind)
     VkPipeline pipeline = b.build(dev);
     vkDestroyShaderModule(dev, vert, nullptr);
     if (frag) vkDestroyShaderModule(dev, frag, nullptr);
+    if (tesc) vkDestroyShaderModule(dev, tesc, nullptr);
+    if (tese) vkDestroyShaderModule(dev, tese, nullptr);
     return pipeline;
 }
 
@@ -709,6 +848,9 @@ void Renderer::reloadShaders(const std::vector<std::string>& changed)
     std::vector<std::string> names = changed;
     for (const std::string& n : changed)
         if (n.size() > 3 && n.compare(n.size() - 3, 3, ".rt") == 0) names.push_back(n.substr(0, n.size() - 3));
+    // ...and so does a light-visibility variant ("standard.frag.lv", "standard.frag.lv.rt").
+    for (size_t i = 0, count = names.size(); i < count; ++i)
+        if (const std::string n = names[i]; n.size() > 3 && n.compare(n.size() - 3, 3, ".lv") == 0) names.push_back(n.substr(0, n.size() - 3));
     auto has = [&](const std::string& n) { return !n.empty() && std::find(names.begin(), names.end(), n) != names.end(); };
     uint32_t rebuilt = 0;
     for (RawPipeline& raw : m_rawPipelines) {
@@ -728,7 +870,8 @@ void Renderer::reloadShaders(const std::vector<std::string>& changed)
         const auto shader = w.lock();
         if (!shader) continue;
         const ShaderDesc& d = shader->desc();
-        if (has(d.vertex) || has(d.fragment) || has(d.shadowVertex) || has(d.shadowFragment) || has(d.shadowPointFragment)) {
+        if (has(d.vertex) || has(d.fragment) || has(d.tessControl) || has(d.tessEvaluation) || has("wireframe.frag") || has(d.shadowVertex) || has(d.shadowFragment) || has(d.shadowPointFragment) ||
+            has(d.depthFragment) || has(d.surfaceFragment) || has(d.surfaceShade)) {
             shader->invalidate(); // rebuilt on next use
             ++rebuilt;
         }
@@ -862,9 +1005,10 @@ void Renderer::drawItem(RenderContext& ctx, const DrawItem& item, PassKind kind,
                         uint32_t flags, DrawState& state)
 {
     VkCommandBuffer cmd = ctx.cmd;
-    const bool shadow = kind != PassKind::Forward;
+    const bool shadow = isShadowPass(kind);
     Shader& shader = item.material->shader();
     if (shadow && (!shader.desc().castShadows || !item.castShadows)) return;
+    if (kind == PassKind::Capture && !capturable(shader.desc())) return;
 
     VkPipeline p = state.worker ? shader.readyPipeline(kind) : shader.pipeline(kind);
     if (!p) return; // (still compiling)
@@ -885,6 +1029,7 @@ void Renderer::drawItem(RenderContext& ctx, const DrawItem& item, PassKind kind,
     vkCmdPushConstants(cmd, m_pipelineLayout, VK_SHADER_STAGE_ALL, 0, sizeof(DrawPush), &push);
     vkCmdDrawIndexed(cmd, item.submesh->indexCount, 1, item.submesh->firstIndex, 0, 0);
 
+    if (kind == PassKind::Wireframe || kind == PassKind::DepthPrepass || kind == PassKind::Surface) return; // (a second look at the same draws, or a debug overlay: not in the stats)
     RenderStats& stats = state.stats ? *state.stats : m_frame.stats;
     if (shadow) ++stats.shadowDrawCalls;
     else ++stats.drawCalls;
@@ -899,21 +1044,41 @@ int distanceBand(float d)
     if (d >= 1e20f) return 1000; // anywhere (instance groups without bounds): after everything placed
     return std::min(30, int(std::log2(d / 8.0f)) + 1);
 }
+
+// Whether a material's surface can go through the depth pre-pass. Not where
+// what it discards isn't what depth_prepass.frag works out: an alpha test on
+// texture coordinates that parallax moves, or vertex opacity in the shaders
+// that don't have it (their vertex alpha is occlusion).
+bool materialPrepassable(const Material& m)
+{
+    const ShaderDesc& d = m.shader().desc();
+    if (!prepassable(d)) return false;
+    if (d.depthFragment != "depth_prepass.frag") return true; // (its own program, its own parameters)
+    if (m.vector(1).w <= 0.0f) return true; // no alpha test
+    if (m.vector(StandardMaterial::kGlassParam).z > 0.0f) return false;
+    return d.fragment == "standard.frag" || m.vector(3).z <= 0.0f;
+}
 } // namespace
 
-void Renderer::drawOpaque(RenderContext& ctx)
+void Renderer::sortOpaque(bool prepass)
 {
+    // (Both pipelines or neither: until they are compiled the draw takes the plain forward one.)
+    auto inPrepass = [&](const Material& m) {
+        if (!prepass || !materialPrepassable(m)) return false;
+        const VkPipeline depth = m.shader().pipeline(PassKind::DepthPrepass), shade = m.shader().pipeline(PassKind::ForwardAfterPrepass);
+        return depth != VK_NULL_HANDLE && shade != VK_NULL_HANDLE;
+    };
     std::vector<OpaqueDraw>& order = m_opaqueOrder;
     order.clear();
     for (uint32_t idx : m_frame.opaque) {
         const DrawItem& it = m_frame.items[idx];
         const Shader* shader = &it.material->shader();
-        order.push_back({int(shader->desc().queue), distanceBand(it.distance), shader, it.distance, idx, false});
+        order.push_back({int(shader->desc().queue), distanceBand(it.distance), shader, it.distance, idx, false, inPrepass(*it.material)});
     }
     m_forwardScratch.clear();
     m_instances->forwardBatches(m_frame.camera, m_forwardScratch);
     for (const InstanceSystem::ForwardBatch& b : m_forwardScratch)
-        order.push_back({b.queue, distanceBand(b.distance), b.shader, b.distance, b.batch, true});
+        order.push_back({b.queue, distanceBand(b.distance), b.shader, b.distance, b.batch, true, inPrepass(*b.material)});
     // Queue, then near bands first, then pipeline (fewer binds), then nearest first.
     std::sort(order.begin(), order.end(), [](const OpaqueDraw& a, const OpaqueDraw& b) {
         if (a.queue != b.queue) return a.queue < b.queue;
@@ -921,10 +1086,55 @@ void Renderer::drawOpaque(RenderContext& ctx)
         if (a.shader != b.shader) return a.shader < b.shader;
         return a.distance < b.distance;
     });
+}
+
+void Renderer::drawDepthPrepass(RenderContext& ctx)
+{
+    sortOpaque(true);
+    m_prepassFrame = m_frame.frameNumber;
     DrawState state;
-    for (const OpaqueDraw& d : order) {
-        if (d.batch) m_instances->drawBatch(ctx, /*camera view*/ 0, PassKind::Forward, 0, d.index, state);
-        else drawItem(ctx, m_frame.items[d.index], PassKind::Forward, 0, 0, 0, state);
+    for (const OpaqueDraw& d : m_opaqueOrder) {
+        if (!d.prepass) continue;
+        if (d.batch) m_instances->drawBatch(ctx, /*camera view*/ 0, PassKind::DepthPrepass, 0, d.index, state);
+        else drawItem(ctx, m_frame.items[d.index], PassKind::DepthPrepass, 0, 0, 0, state);
+    }
+    for (ShadowCaster* caster : m_shadowCasters) caster->drawDepthPrepass(ctx);
+}
+
+void Renderer::drawOpaque(RenderContext& ctx)
+{
+    if (!depthPrepassDrawn()) sortOpaque(false);
+    DrawState state;
+    for (const OpaqueDraw& d : m_opaqueOrder) {
+        const PassKind kind = d.prepass ? PassKind::ForwardAfterPrepass : PassKind::Forward;
+        if (d.batch) m_instances->drawBatch(ctx, /*camera view*/ 0, kind, 0, d.index, state);
+        else drawItem(ctx, m_frame.items[d.index], kind, 0, 0, 0, state);
+    }
+}
+
+bool Renderer::wireframeActive() const
+{
+    return m_settings.wireframe && m_device.features().fillModeNonSolid;
+}
+
+void Renderer::drawWireframe(RenderContext& ctx)
+{
+    if (!wireframeActive()) return;
+    // The same draws as drawOpaque (m_opaqueOrder, sorted there this frame),
+    // as lines. Pipelines compile on first use, so lines appear a few frames
+    // after the overlay is switched on.
+    const Shader* impostor = m_builtinShaders[size_t(BuiltinShader::Impostor)].get();
+    // Dynamic state: every wireframe pipeline takes it from here.
+    vkCmdSetDepthBias(ctx.cmd, kWireframeDepthBias, 0.0f, kWireframeSlopeBias);
+    DrawState state;
+    for (const OpaqueDraw& d : m_opaqueOrder) {
+        if (d.batch) {
+            m_instances->drawBatch(ctx, 0, PassKind::Wireframe, 0, d.index, state);
+        } else {
+            const DrawItem& item = m_frame.items[d.index];
+            const uint32_t colour = &item.material->shader() == impostor ? kWireframeImpostor : kWireframeMesh;
+            drawItem(ctx, item, PassKind::Wireframe, 0, colour, 0, state);
+        }
     }
 }
 
@@ -949,8 +1159,27 @@ VkExtent2D Renderer::renderExtent() const
 bool Renderer::temporalAAActive() const
 {
     if (!m_taaPass || !m_taaPass->enabled) return false;
-    return m_activeUpscaler == ActiveUpscaler::Temporal ||
-           (m_settings.temporalAA && m_activeUpscaler != ActiveUpscaler::Dlss);
+    return m_activeUpscaler == ActiveUpscaler::Temporal || (m_settings.temporalAA && m_activeUpscaler == ActiveUpscaler::None);
+}
+
+VendorUpscaler* Renderer::vendorUpscaler(Upscaler upscaler)
+{
+    switch (upscaler) {
+    case Upscaler::Dlss: return m_dlss.get();
+    case Upscaler::Fsr: return m_fsr.get();
+    case Upscaler::Xess: return m_xess.get();
+    default: return nullptr;
+    }
+}
+
+VendorUpscaler* Renderer::activeVendorUpscaler()
+{
+    switch (m_activeUpscaler) {
+    case ActiveUpscaler::Dlss: return m_dlss.get();
+    case ActiveUpscaler::Fsr: return m_fsr.get();
+    case ActiveUpscaler::Xess: return m_xess.get();
+    default: return nullptr;
+    }
 }
 
 bool Renderer::render(Scene& scene, const Time& time)
@@ -1053,7 +1282,15 @@ void Renderer::prepareFrame(Scene& scene, const Time& time, FrameSlot& slot, uin
     }
     {
         VE_PROFILE("Pass prepare");
+        uint32_t shadowed = 0;
+        for (uint32_t i = 0; i < m_frame.globals.lightCounts.x; ++i)
+            if (m_lights->directional[i].shadow.x >= 0) shadowed = i + 1; // (LightVisibilityPass stores lights 0 and 1)
+        const RenderPass* depthPass = m_graph->findPass<DepthPrepass>();
+        const RenderPass* visibilityPass = m_graph->findPass<LightVisibilityPass>();
+        m_prepassActive = m_settings.depthPrepass && shadowed <= 2 && !m_loadingFrames && depthPass && depthPass->enabled &&
+                          visibilityPass && visibilityPass->enabled;
         m_graph->prepare(m_frame);
+        m_instances->finishPrepare(); // (room for the draws passes added)
     }
     uploadFrameData(slot, slotIndex);
 }
@@ -1074,21 +1311,25 @@ void Renderer::updateUpscaling(bool photo)
     if (!photo && m_settings.upscaler == Upscaler::Temporal) {
         mode = ActiveUpscaler::Temporal;
         render = scaled(m_settings.renderScale);
-    } else if (!photo && m_settings.upscaler == Upscaler::Dlss) {
-        if (!m_dlssTried) { // NGX starts on first use
-            m_dlssTried = true;
-            if (!m_dlss->init(m_device, m_settings.dlssProjectId, executableDirectory()))
-                log::warn("Renderer: {}; upscaling with temporal AA instead", m_dlss->status());
+    } else if (VendorUpscaler* vendor = photo ? nullptr : vendorUpscaler(m_settings.upscaler)) {
+        const uint32_t bit = 1u << uint32_t(m_settings.upscaler);
+        if (!(m_vendorTried & bit)) { // vendor runtimes start on first use
+            m_vendorTried |= bit;
+            if (!vendor->init(m_device, m_settings, executableDirectory()))
+                log::warn("Renderer: {}; upscaling with temporal AA instead", vendor->status());
         }
-        if (m_dlss->available()) {
-            mode = ActiveUpscaler::Dlss;
-            render = m_dlss->renderExtent(out, m_settings.dlssQuality);
+        if (vendor->available()) {
+            mode = m_settings.upscaler == Upscaler::Dlss  ? ActiveUpscaler::Dlss
+                   : m_settings.upscaler == Upscaler::Fsr ? ActiveUpscaler::Fsr
+                                                          : ActiveUpscaler::Xess;
+            render = vendor->renderExtent(out, m_settings.upscaleQuality);
         } else {
             mode = ActiveUpscaler::Temporal;
-            render = scaled(Dlss::defaultScale(m_settings.dlssQuality));
+            render = scaled(VendorUpscaler::defaultScale(m_settings.upscaleQuality));
         }
     }
-    const bool upscaling = mode == ActiveUpscaler::Dlss || render.width != out.width || render.height != out.height;
+    const bool vendorMode = mode == ActiveUpscaler::Dlss || mode == ActiveUpscaler::Fsr || mode == ActiveUpscaler::Xess;
+    const bool upscaling = vendorMode || render.width != out.width || render.height != out.height;
     if (upscaling && m_postColor == kNoTexture) {
         m_postColor = m_graph->createTexture("PostColor", {.format = kSceneColorFormat, .outputSized = true, .storage = true});
         m_postDepth = m_graph->createTexture("PostDepth", {.format = kDepthFormat, .outputSized = true,
@@ -1102,6 +1343,8 @@ void Renderer::updateUpscaling(bool photo)
     }
     m_activeUpscaler = mode;
     m_upscaling = upscaling;
+    m_rayReconstruction = mode == ActiveUpscaler::Dlss && m_settings.dlssRayReconstruction &&
+                          m_dlss->supportsRayReconstruction() && m_rayTracing && m_rayTracing->active();
     // Textures as sharp as at the output size (rendering smaller would pick blurrier mips).
     m_textureLodBias = render.width < out.width ? std::log2(float(render.width) / float(out.width)) : 0.0f;
 }
@@ -1122,7 +1365,7 @@ void Renderer::updateJitter(bool photo)
     m_jitter = glm::vec2(0.0f);
     if (const uint32_t sample = photo ? m_capture.photoSample() : 0; sample > 0) { // 0 = photo warm-up
         m_jitter = glm::vec2(halton(sample, 2), halton(sample, 3)) - 0.5f;
-    } else if (temporalAAActive() || m_activeUpscaler == ActiveUpscaler::Dlss) { // no jitter without the resolve
+    } else if (temporalAAActive() || m_activeUpscaler >= ActiveUpscaler::Dlss) { // no jitter without the resolve (TAA or a vendor upscaler)
         const VkExtent2D out = outputExtent(), render = renderExtent();
         const float ratio = float(out.width) / float(std::max(1u, render.width));
         const uint32_t phases = std::clamp(uint32_t(std::lround(8.0f * ratio * ratio)), 8u, 128u);
@@ -1151,6 +1394,8 @@ void Renderer::gatherScene(Scene& scene)
     in.rayTracedShadows = m_rayTracing && m_rayTracing->supported() && m_settings.rayTracing && m_settings.rayTracedShadows &&
                           rtPass && rtPass->enabled;
     const uint32_t pointLights = m_sceneGatherer.gather(scene, in, m_frame);
+    if (m_probePass) // (may add a view to cull instances for)
+        m_probePass->schedule(m_frame, [&scene](const ReflectionProbeBox& box) { return SceneGatherer::probeSurroundings(scene, box); });
     m_lightClusterer.build(m_frame.camera, *m_lights, pointLights, m_settings.clusteredLights);
     m_lightClusterer.buildDecals(m_frame.camera, *m_decalBuffer, m_frame.decalBoxes);
 }
@@ -1178,14 +1423,18 @@ void Renderer::fillGlobals(const Time& time)
     g.cameraForward = glm::vec4(cam.forward, cam.farPlane);
     g.screenSize = glm::vec4(float(ext.width), float(ext.height), 1.0f / float(ext.width), 1.0f / float(ext.height));
     g.time = glm::vec4(time.time, time.deltaTime, float(m_frameNumber % 100000), time.realTime);
-    g.ambientSky = glm::vec4(m_environment.ambientSky * m_environment.ambientIntensity, 0.0f);
+    g.ambientSky = glm::vec4(m_environment.ambientSky * m_environment.ambientIntensity, m_environment.skyEnvironmentAzimuth);
     g.ambientGround = glm::vec4(m_environment.ambientGround * m_environment.ambientIntensity,
                                 m_environment.groundSunFraction);
-    g.lightCounts.w = m_settings.debugCascades ? 1u : 0u;
+    // Flags: 1 = cascade debug colours, 2 = veSampleGrad filters anisotropically
+    // itself (software rasterisers), 4 = translucency off (veStandardTranslucency).
+    g.lightCounts.w = (m_settings.debugCascades ? 1u : 0u) |
+                      (m_settings.softwareAnisotropy && m_device.features().softwareRasterizer ? 2u : 0u) |
+                      (m_settings.translucency ? 0u : 4u);
     g.shadowParams = glm::vec4(m_settings.shadowNormalBias, m_settings.shadowPcfRadius,
                                float(m_settings.directionalShadowResolution), float(m_settings.pointShadowResolution));
     g.builtinTextures = glm::uvec4(m_graph->sampled(m_sceneDepth), m_graph->sampled(m_sceneColor),
-                                   m_graph->sampled(m_sceneNormal), 0);
+                                   m_graph->sampled(m_sceneNormal), m_environment.skyEnvironmentTexture);
     for (uint32_t i = 0; i < kGlobalParamCount; ++i) g.globalParams[i] = m_globalParams[i];
 }
 

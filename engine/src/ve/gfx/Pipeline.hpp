@@ -48,6 +48,12 @@ public:
     PipelineBuilder& vertexInput(std::span<const VkVertexInputBindingDescription> bindings,
                                  std::span<const VkVertexInputAttributeDescription> attributes);
     PipelineBuilder& topology(VkPrimitiveTopology topology);  ///< Primitive type (default triangle list).
+    /// Adds tessellation stages between the vertex and fragment programs
+    /// (call after shaders()): the mesh's triangles are drawn as patches
+    /// that `control` subdivides and `evaluation` places. Needs
+    /// DeviceFeatures::tessellation.
+    /// @param controlPoints vertices per patch (3: a triangle)
+    PipelineBuilder& tessellation(VkShaderModule control, VkShaderModule evaluation, uint32_t controlPoints = 3);
     PipelineBuilder& polygonMode(VkPolygonMode mode);         ///< Fill or lines (wireframe).
     PipelineBuilder& cull(CullMode mode, VkFrontFace front = VK_FRONT_FACE_COUNTER_CLOCKWISE); ///< Face culling; front faces are counter-clockwise by default.
     /// write = false: the attachment is bound but this pipeline doesn't touch it.
@@ -66,6 +72,7 @@ private:
     std::vector<VkVertexInputBindingDescription> m_bindings;
     std::vector<VkVertexInputAttributeDescription> m_attributes;
     VkPipelineInputAssemblyStateCreateInfo m_inputAssembly{};
+    uint32_t m_patchControlPoints = 0; ///< > 0: tessellated (patch list)
     VkPipelineRasterizationStateCreateInfo m_raster{};
     VkPipelineDepthStencilStateCreateInfo m_depth{};
     std::vector<VkFormat> m_colorFormats;

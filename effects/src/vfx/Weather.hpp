@@ -2,7 +2,7 @@
 
 // =============================================================================
 // Weather - a GameObject that blends between weather presets by driving the
-// other effects: cloud coverage/density, fog amount, haze, wind, rain
+// other effects: cloud coverage/density, storm cells, fog amount, haze, wind, rain
 // particles (following the camera), lightning flashes and ambient sound.
 //
 //   auto& weather = scene.spawn<vfx::Weather>();
@@ -54,6 +54,7 @@ public:
         float rain;        ///< 0..1
         float sunScale;    ///< multiplier for direct sunlight
         float thunder;     ///< 0..1: storm sound + lightning
+        float storms;      ///< 0..1: thunderstorm cells standing in the sky (AtmospherePass::storms)
     };
 
     Weather();
@@ -73,9 +74,18 @@ public:
     float sunScale() const { return m_current.sunScale; }
     /// How wet surfaces are (0..1; rises with rain, dries slowly afterwards).
     float wetness() const { return m_wetness; }
+    /// Sets how wet surfaces are at once (0 dry .. 1 soaked); from there it follows the rain again. For a level
+    /// that starts after rain, or a test that needs dry ground now (drying takes minutes).
+    void setWetness(float wetness) { m_wetness = wetness < 0.0f ? 0.0f : wetness > 1.0f ? 1.0f : wetness; }
 
     std::array<State, static_cast<size_t>(Type::Count)> presets; ///< Values of each preset (editable).
     glm::vec2 windDirection{0.8f, 0.6f};                         ///< Horizontal wind direction (x, z).
+    /// Multiplier on every preset's cloud coverage: a scene's own amount of cloud (0.5 = half the presets'
+    /// coverage, a drier sky in every weather; 1 = the presets'). The result is clamped to 0..1.
+    float coverageScale = 1.0f;
+    /// Thunderstorm cells this scene has in every weather, added to the preset's (AtmospherePass::storms):
+    /// 0.2 = a few cumulonimbus towers on the horizon of a clear day. The sum is clamped to 0..1.
+    float storms = 0.0f;
     Type startWeather = Type::Clear;           ///< applied on start (unless setWeather was called first)
     std::shared_ptr<ve::AudioClip> rainSound;  ///< steady rain loop
     std::shared_ptr<ve::AudioClip> stormSound; ///< heavy rain + thunder loop (Thunderstorm)

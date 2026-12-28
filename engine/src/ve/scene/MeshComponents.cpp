@@ -120,15 +120,25 @@ void ModelInstance::rebuild()
         GameObject* root = &gameObject().scene().instantiate(*model, &gameObject(), staticColliders);
         m_root = root;
         if (markers && !markerHandlers().empty()) {
-            // instantiate() makes one child per node, in the model's order.
+            // instantiate() makes one child per node, in the model's order,
+            // except for nodes used up as a sibling's LOD level or collision shape.
+            auto spawned = [&](int n) { return model->nodeRoles.empty() || !model->nodeRoles[size_t(n)].consumed; };
+            std::function<void(const std::vector<int>&, Transform&)> walkAll;
             std::function<void(int, GameObject&)> walk = [&](int index, GameObject& go) {
                 const ModelNode& node = model->nodes[size_t(index)];
                 applyMarker(go, node, *model);
-                const auto& kids = go.transform().children();
-                for (size_t i = 0; i < node.children.size() && i < kids.size(); ++i) walk(node.children[i], kids[i]->gameObject());
+                walkAll(node.children, go.transform());
             };
-            const auto& roots = root->transform().children();
-            for (size_t i = 0; i < model->roots.size() && i < roots.size(); ++i) walk(model->roots[i], roots[i]->gameObject());
+            walkAll = [&](const std::vector<int>& nodes, Transform& parent) {
+                const auto& kids = parent.children();
+                size_t k = 0;
+                for (int n : nodes) {
+                    if (!spawned(n)) continue;
+                    if (k >= kids.size()) break;
+                    walk(n, kids[k++]->gameObject());
+                }
+            };
+            walkAll(model->roots, root->transform());
         }
         if (!hiddenNodes.empty()) {
             const std::vector<std::string> names = str::split(hiddenNodes, ',');

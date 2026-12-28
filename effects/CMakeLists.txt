@@ -4,7 +4,9 @@ file(GLOB_RECURSE VE_EFFECTS_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DI
 file(GLOB VE_EFFECTS_SHADERS CONFIGURE_DEPENDS
     ${CMAKE_CURRENT_SOURCE_DIR}/shaders/*.vert
     ${CMAKE_CURRENT_SOURCE_DIR}/shaders/*.frag
-    ${CMAKE_CURRENT_SOURCE_DIR}/shaders/*.comp)
+    ${CMAKE_CURRENT_SOURCE_DIR}/shaders/*.comp
+    ${CMAKE_CURRENT_SOURCE_DIR}/shaders/*.tesc
+    ${CMAKE_CURRENT_SOURCE_DIR}/shaders/*.tese)
 
 add_library(ve_effects STATIC ${VE_EFFECTS_SOURCES})
 target_include_directories(ve_effects PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)

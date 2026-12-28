@@ -1,0 +1,20 @@
+{
+  "_doc": "Factions and how each feels about the others (docs/19-npc-architecture.md). reputation -100..100, how `from` feels about `to`, one-way; unlisted pairs are 0 (neutral). Stance: <= -50 hostile, < 0 wary, < 50 neutral, >= 50 friendly. combatant false: never a threat (civilians).",
+  "factions": [
+    {"id": "player", "name": "Drifter", "combatant": true, "color": [0.3, 0.7, 1.0]},
+    {"id": "ridge_volunteers", "name": "Ridge Volunteers", "combatant": true, "color": [0.95, 0.6, 0.2]},
+    {"id": "salt_road_gang", "name": "Salt Road Gang", "combatant": true, "color": [0.8, 0.2, 0.6]},
+    {"id": "villagers", "name": "Villagers", "combatant": false, "color": [0.6, 0.9, 0.5]}
+  ],
+  "relations": [
+    {"from": "ridge_volunteers", "to": "player", "reputation": -20},
+    {"from": "ridge_volunteers", "to": "salt_road_gang", "reputation": -80},
+    {"from": "ridge_volunteers", "to": "villagers", "reputation": 20},
+    {"from": "salt_road_gang", "to": "player", "reputation": -70},
+    {"from": "salt_road_gang", "to": "ridge_volunteers", "reputation": -90},
+    {"from": "salt_road_gang", "to": "villagers", "reputation": -60},
+    {"from": "villagers", "to": "player", "reputation": 30},
+    {"from": "villagers", "to": "ridge_volunteers", "reputation": 10},
+    {"from": "villagers", "to": "salt_road_gang", "reputation": -60}
+  ]
+}

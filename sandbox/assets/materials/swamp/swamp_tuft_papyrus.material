@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "mode": "Cutout",
+  "albedo": "textures/swamp/swamp_grass_papyrus.png",
+  "alphaCutoff": 0.5,
+  "baseColor": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+  ],
+  "roughness": 1.0,
+  "metallic": 0.0,
+  "vertexColorWeight": 1.0
+}

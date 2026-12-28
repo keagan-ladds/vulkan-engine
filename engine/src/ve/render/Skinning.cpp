@@ -30,8 +30,12 @@ void SkinningSystem::init(Renderer& renderer, uint32_t maxVertices, uint32_t max
                             MemoryUsage::GpuOnly, "skin rest vertices");
     m_weights = d.createBuffer(VkDeviceSize(m_maxVertices) * sizeof(SkinWeight),
                                VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, MemoryUsage::GpuOnly, "skin weights");
-    m_output = d.createBuffer(VkDeviceSize(m_maxVertices) * sizeof(Vertex), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+    m_output = d.createBuffer(VkDeviceSize(m_maxVertices) * sizeof(Vertex),
+                              VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT |
+                                  VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                               MemoryUsage::GpuOnly, "skinned vertices");
+    m_previous = d.createBuffer(VkDeviceSize(m_maxVertices) * sizeof(Vertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                                MemoryUsage::GpuOnly, "skinned vertices (last frame)");
     for (uint32_t i = 0; i < Device::kFramesInFlight; ++i)
         m_matrices.push_back(d.createBuffer(VkDeviceSize(m_maxJoints) * sizeof(glm::mat4), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                                             MemoryUsage::CpuToGpu, "skin matrices"));
@@ -48,6 +52,7 @@ void SkinningSystem::shutdown()
     d.destroyBuffer(m_rest);
     d.destroyBuffer(m_weights);
     d.destroyBuffer(m_output);
+    d.destroyBuffer(m_previous);
     for (Buffer& b : m_matrices) d.destroyBuffer(b);
     m_matrices.clear();
     m_renderer = nullptr;
@@ -115,10 +120,14 @@ SkinningSystem::Instance SkinningSystem::create(const std::shared_ptr<const Skin
         throw std::runtime_error("Skinned meshes need more than RendererSettings::maxSkinnedVertices (" + std::to_string(m_maxVertices) + ")");
     }
     // Start from the rest pose (drawn correctly before the first skinning pass).
-    m_renderer->device().uploadBuffer(m_output, src.data.vertices.data(), VkDeviceSize(count) * sizeof(Vertex),
-                                      VkDeviceSize(inst.outputBase) * sizeof(Vertex));
+    const Device::BufferUpload restPose[] = {
+        {&m_output, src.data.vertices.data(), VkDeviceSize(count) * sizeof(Vertex), VkDeviceSize(inst.outputBase) * sizeof(Vertex)},
+        {&m_previous, src.data.vertices.data(), VkDeviceSize(count) * sizeof(Vertex), VkDeviceSize(inst.outputBase) * sizeof(Vertex)}};
+    m_renderer->device().uploadBuffers(restPose);
     inst.mesh = Mesh::createShared(*m_renderer, m_output.handle, VkDeviceSize(inst.outputBase) * sizeof(Vertex), src.data, src.submeshes,
                                    src.name);
+    inst.mesh->setPreviousVertices(m_previous.handle, VkDeviceSize(inst.outputBase) * sizeof(Vertex));
+    m_lastSkinned.erase(inst.outputBase);
     return inst;
 }
 
@@ -130,6 +139,7 @@ void SkinningSystem::destroy(Instance& inst)
     // or a create() could reuse and overwrite them under a running frame.
     // The SkinningSystem outlives the deletion queue (Renderer::shutdown flushes it first).
     const uint32_t outputBase = inst.outputBase, count = inst.count;
+    m_lastSkinned.erase(outputBase);
     uint32_t restBase = 0, restCount = 0;
     auto it = m_sources.find(inst.source);
     if (it != m_sources.end() && --it->second.users == 0) {
@@ -149,6 +159,7 @@ void SkinningSystem::destroy(Instance& inst)
 void SkinningSystem::beginFrame(uint32_t slot)
 {
     m_slot = slot;
+    ++m_frame;
     m_jobs.clear();
     m_matrixCount = 0;
 }
@@ -157,7 +168,11 @@ bool SkinningSystem::add(const Instance& inst, const glm::mat4* joints, uint32_t
 {
     if (!inst.source || m_matrixCount + jointCount > m_maxJoints) return false;
     std::memcpy(static_cast<glm::mat4*>(m_matrices[m_slot].mapped) + m_matrixCount, joints, jointCount * sizeof(glm::mat4));
-    m_jobs.push_back({inst.restBase, inst.outputBase, inst.count, m_matrixCount});
+    // Skinned last frame too: its output holds last frame's pose (record() keeps it).
+    uint64_t& last = m_lastSkinned[inst.outputBase];
+    const bool fresh = last + 1 != m_frame;
+    last = m_frame;
+    m_jobs.push_back({inst.restBase, inst.outputBase, inst.count, m_matrixCount, fresh});
     m_matrixCount += jointCount;
     return true;
 }
@@ -165,9 +180,24 @@ bool SkinningSystem::add(const Instance& inst, const glm::mat4* joints, uint32_t
 void SkinningSystem::record(VkCommandBuffer cmd)
 {
     if (m_jobs.empty()) return;
-    // Last frame's draws read the output; this frame's skinning overwrites it.
+    // Last frame's draws read the output and previous buffers; this frame
+    // copies the output (last frame's pose) into previous, then skins over it.
     vk::memoryBarrier(cmd, VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT, VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT,
-                      VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+                      VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_COPY_BIT,
+                      VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT | VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT);
+    auto copyRanges = [&](bool fresh) {
+        m_copies.clear();
+        for (const Job& j : m_jobs)
+            if (j.fresh == fresh) {
+                const VkDeviceSize at = VkDeviceSize(j.outputBase) * sizeof(Vertex);
+                m_copies.push_back({at, at, VkDeviceSize(j.count) * sizeof(Vertex)});
+            }
+        if (!m_copies.empty()) vkCmdCopyBuffer(cmd, m_output.handle, m_previous.handle, uint32_t(m_copies.size()), m_copies.data());
+        return !m_copies.empty();
+    };
+    if (copyRanges(false)) // the copy reads the output before skinning writes it
+        vk::memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                          VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_pipeline);
     for (const Job& j : m_jobs) {
         const SkinPush push{j.restBase, j.outputBase, j.count, j.matrixBase};
@@ -175,8 +205,13 @@ void SkinningSystem::record(VkCommandBuffer cmd)
         vkCmdDispatch(cmd, (j.count + 63) / 64, 1, 1);
     }
     vk::memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-                      VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT | VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT,
-                      VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
+                      VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT | VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_COPY_BIT,
+                      VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_TRANSFER_READ_BIT);
+    // Meshes not skinned last frame (new, or off screen): no deformation motion.
+    copyRanges(true);
+    // Every copy's writes (both batches) before the motion-vector draws read them.
+    vk::memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT,
+                      VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT);
 }
 
 } // namespace ve

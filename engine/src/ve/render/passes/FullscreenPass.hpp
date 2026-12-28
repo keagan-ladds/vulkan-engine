@@ -56,6 +56,10 @@ public:
         std::string depth;
         VkCompareOp depthCompare = VK_COMPARE_OP_GREATER_OR_EQUAL; ///< Depth test against `depth` (reversed Z).
         bool samplesShadows = false;          ///< declare reads of the shadow maps
+        /// The fragment program has a `.lv` variant (`// @ve-light-visibility`),
+        /// drawn as well in frames with a LightVisibilityPass. Both programs
+        /// must discard the pixels for which veVisibilityAt returns false.
+        bool lightVisibility = false;
     };
 
     /// A pass called `name` at `stage` / `order` (see RenderPass) drawing `desc`.
@@ -87,6 +91,7 @@ protected:
     bool m_postOutput = false;                         ///< Desc::output is "PostColor".
     TextureId m_depth = kNoTexture;                    ///< Resolved depth (kNoTexture = none).
     PipelineHandle m_pipeline;                         ///< The pass's pipeline.
+    PipelineHandle m_visibilityPipeline;               ///< The `.lv` variant's (Desc::lightVisibility).
     std::array<uint8_t, kPushConstantBytes> m_push{};  ///< Push constants set by setPush.
     uint32_t m_pushSize = 0;                           ///< Bytes used in m_push.
 };

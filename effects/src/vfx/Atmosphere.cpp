@@ -1,9 +1,11 @@
 #include "vfx/Atmosphere.hpp"
 
+#include "vfx/FoamSheet.hpp"
 #include "vfx/Noise.hpp"
 #include "vfx/Vfx.hpp"
 
 #include <ve/assets/AssetManager.hpp>
+#include <ve/assets/GeneratedData.hpp>
 #include <ve/core/Engine.hpp>
 #include <ve/core/FileSystem.hpp>
 #include <ve/core/Log.hpp>
@@ -77,11 +79,30 @@ struct CloudPush {
     glm::vec4 shape;
     glm::vec4 sunColor;
     glm::vec4 ambient;
+    glm::vec4 storm;
     glm::vec2 wind;
+    glm::vec2 stormOffset;
     uint32_t noiseTex;
     uint32_t depthTex;
     uint32_t skyLut;
+    uint32_t stormTex;
+    float wisps;
+    float clearFrom;
+    float clearTo;
 };
+constexpr float kSunRadius = 0.27f;  // of the sun's disc in the sky (degrees)
+constexpr uint32_t kNoiseSize = 64;  // the cloud noise volume's side
+constexpr uint32_t kStormSize = 512; // the storm map's side
+const std::string kNoiseName = "cloud_noise_v1_" + std::to_string(kNoiseSize);
+const std::string kStormName = "storm_map_v1_" + std::to_string(kStormSize);
+struct EnvironmentPush {
+    glm::vec4 scale;
+    glm::vec4 add;
+    glm::vec4 size;
+    uint32_t skyLut;
+};
+constexpr uint32_t kEnvironmentWidth = 64;  // ve_lighting.glsl (veSkyEnvironment) assumes these
+constexpr uint32_t kEnvironmentRows = 32;   // per roughness band
 struct SkyPush {
     glm::vec4 sunDisk;
     glm::vec4 moonDir;
@@ -92,13 +113,18 @@ struct SkyPush {
 
 } // namespace
 
-glm::vec3 AtmospherePass::sunTransmittance(const glm::vec3& towardsSun, float haze)
+glm::vec3 AtmospherePass::sunTransmittance(const glm::vec3& towardsSun, float haze, float altitude)
 {
-    const glm::vec3 p(0.0f, kEarth + 2.0f, 0.0f);
+    const glm::vec3 p(0.0f, kEarth + altitude, 0.0f);
     glm::vec3 dir = glm::normalize(towardsSun);
-    // A tiny lift keeps the sun from popping to black exactly at the horizon.
-    dir.y = std::max(dir.y, -0.02f) + 0.012f;
-    return transmittanceFrom(p, glm::normalize(dir), haze, 24);
+    // Bent over the horizon by the air (0.7 degrees here), which from higher up lies lower. The disc goes behind it
+    // bit by bit: the light fades over its last degree, and never pops to black.
+    const float horizon = -std::sqrt(2.0f * altitude / kEarth);
+    dir.y += 0.012f;
+    const float above = dir.y - horizon;
+    if (above <= 0.0f) return glm::vec3(0.0f);
+    dir.y = std::max(dir.y, horizon + 2e-4f);
+    return transmittanceFrom(p, glm::normalize(dir), haze, 24) * glm::smoothstep(0.0f, 0.017f, above);
 }
 
 glm::vec3 AtmospherePass::skyRadiance(const glm::vec3& dir, const glm::vec3& towardsSun, float haze, float mieG,
@@ -148,6 +174,9 @@ AtmospherePass::~AtmospherePass()
     renderer().destroyPipeline(m_lutPipeline);
     renderer().destroyPipeline(m_cloudPipeline);
     renderer().destroyPipeline(m_skyPipeline);
+    renderer().destroyPipeline(m_environmentPipeline);
+    // The map goes with the pass: back to the flat ambient colours.
+    renderer().environment().skyEnvironmentTexture = ve::kInvalidIndex;
 }
 
 void AtmospherePass::setup(ve::RenderGraph& g)
@@ -155,44 +184,45 @@ void AtmospherePass::setup(ve::RenderGraph& g)
     ve::Renderer& r = renderer();
     m_lut = g.createTexture("SkyViewLUT", {.format = VK_FORMAT_R16G16B16A16_SFLOAT, .width = 192, .height = 108});
     m_clouds = g.createTexture("CloudBuffer", {.format = VK_FORMAT_R16G16B16A16_SFLOAT, .scale = 0.5f});
+    m_environment = g.createTexture("SkyEnvironment", {.format = VK_FORMAT_R16G16B16A16_SFLOAT,
+                                                       .width = kEnvironmentWidth,
+                                                       .height = kEnvironmentRows * ve::kSkyEnvironmentLevels});
     m_cloudHistory.setup(r, g, "Cloud", 0.5f);
     m_cloudHistory.reprojection = TemporalAccumulator::Reprojection::Distant;
     m_cloudHistory.blend = 0.12f;
     m_cloudHistory.clipGamma = 1.25f;
 
     m_lutPipeline = r.createFullscreenPipeline({.fragment = "sky_lut.frag", .colorFormats = {VK_FORMAT_R16G16B16A16_SFLOAT}});
+    m_environmentPipeline = r.createFullscreenPipeline({.fragment = "sky_env.frag", .colorFormats = {VK_FORMAT_R16G16B16A16_SFLOAT}});
     m_cloudPipeline = r.createFullscreenPipeline({.fragment = "clouds.frag", .colorFormats = {VK_FORMAT_R16G16B16A16_SFLOAT}});
     m_skyPipeline = r.createFullscreenPipeline({.fragment = "sky.frag",
                                                 .colorFormats = {ve::Renderer::kSceneColorFormat},
                                                 .depthFormat = ve::Renderer::kDepthFormat,
                                                 .depthCompare = VK_COMPARE_OP_GREATER_OR_EQUAL});
 
-    // The noise never changes: generated once (~0.5 s in Debug builds) and kept
-    // in the cook cache, so later runs and packaged games just read it.
+    // The noise volume and the storm map never change: cooked with the game's assets (`<game> --cook`), and
+    // computed here and written to the cook cache when they weren't.
+    registerGeneratedData();
     const auto t0 = std::chrono::steady_clock::now();
-    const uint32_t n = 64;
-    const size_t bytes = size_t(n) * n * n * 4;
-    std::filesystem::path cached;
-    if (ve::Engine::exists() && !ve::Engine::get().assets().cooking().cacheDir.empty())
-        cached = ve::Engine::get().assets().cooking().cacheDir / "generated" / ("cloud_noise_v1_" + std::to_string(n) + ".bin");
-    std::vector<uint8_t> noise;
-    if (!cached.empty()) {
-        if (auto data = ve::vfs::read(cached); data && data->size() == bytes) noise = std::move(*data);
-    }
-    const bool generated = noise.empty();
-    if (generated) {
-        noise = generateCloudNoise(n);
-        if (!cached.empty()) {
-            std::error_code ec;
-            std::filesystem::create_directories(cached.parent_path(), ec);
-            std::ofstream(cached, std::ios::binary).write(reinterpret_cast<const char*>(noise.data()), std::streamsize(noise.size()));
-        }
-    }
-    m_noise = ve::Texture::create3D(r, n, n, n, VK_FORMAT_R8G8B8A8_UNORM, noise.data(), noise.size(),
+    std::filesystem::path cache;
+    if (ve::Engine::exists()) cache = ve::Engine::get().assets().cooking().cacheDir;
+    bool computedNoise = false, computedStorms = false;
+    const std::vector<uint8_t> noise = ve::loadGeneratedData(cache, kNoiseName, &computedNoise);
+    const std::vector<uint8_t> stormMap = ve::loadGeneratedData(cache, kStormName, &computedStorms);
+    m_noise = ve::Texture::create3D(r, kNoiseSize, kNoiseSize, kNoiseSize, VK_FORMAT_R8G8B8A8_UNORM, noise.data(), noise.size(),
                                     ve::SamplerType::LinearRepeat, "cloud noise");
-    if (generated)
-        ve::log::info("Atmosphere: cloud noise generated in {:.0f} ms",
+    m_storms = ve::Texture::create3D(r, kStormSize, kStormSize, 2, VK_FORMAT_R16G16B16A16_UNORM, stormMap.data(), stormMap.size(),
+                                     ve::SamplerType::LinearRepeat, "storm map");
+    if (computedNoise || computedStorms)
+        ve::log::info("Atmosphere: cloud noise and storm map computed in {:.0f} ms (cook the game to skip this: <game> --cook)",
                       std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+}
+
+void registerGeneratedData()
+{
+    ve::registerGeneratedData({kNoiseName, size_t(kNoiseSize) * kNoiseSize * kNoiseSize * 4, [] { return generateCloudNoise(kNoiseSize); }});
+    ve::registerGeneratedData({kStormName, size_t(kStormSize) * kStormSize * 2 * 8, [] { return generateStormMap(kStormSize); }});
+    ve::registerGeneratedData({kFoamSheetName, size_t(kFoamSheetSize) * kFoamSheetSize * 4, [] { return foamSheet(kFoamSheetSize); }});
 }
 
 void AtmospherePass::setSun(const ve::DirectionalLight* light) { sunObject = light ? &light->gameObject() : nullptr; }
@@ -223,7 +253,7 @@ void AtmospherePass::prepare(ve::FrameData& frame)
 
     const glm::vec3 T = sunTransmittance(m_sunDir, haze);
     // Overcast skies block most direct sun and dim/grey the sky.
-    m_sunRadiance = T * sunIlluminance * (1.0f - 0.85f * overcast);
+    m_sunRadiance = T * sunTint * sunIlluminance * (1.0f - 0.85f * overcast);
     const float night = glm::smoothstep(0.05f, -0.15f, m_sunDir.y);
 
     // Sky ambient: average radiance of a few sky directions.
@@ -245,18 +275,27 @@ void AtmospherePass::prepare(ve::FrameData& frame)
     weather.z = coverage;
     frame.globals.globalParams[SlotWeather] = weather;
 
+    // The sky environment map: rendered at the end of a frame, so the lit
+    // passes read last frame's (the sky moves slowly), and only once it holds one.
+    ve::Environment& environment = r.environment();
+    environment.skyEnvironmentTexture = driveAmbient && m_environmentRendered ? graph().sampled(m_environment) : ve::kInvalidIndex;
+    environment.skyEnvironmentAzimuth = std::atan2(m_sunDir.z, m_sunDir.x);
+    frame.globals.builtinTextures.w = environment.skyEnvironmentTexture;
+    frame.globals.ambientSky.w = environment.skyEnvironmentAzimuth;
+
     if (driveAmbient) {
         ve::Environment& env = r.environment();
         const glm::vec3 ambSky = m_ambientSky * ambientScale + nightAmbient * night;
         // Ground bounce = sunlit ground + skylit ground. The sunlit part is
         // reported separately so shaders can remove it where the sun is hidden.
-        const glm::vec3 groundSun = groundAlbedo * m_sunRadiance * std::max(m_sunDir.y, 0.0f) * ambientScale;
+        // (A matte ground's radiance is albedo * irradiance / pi; groundBounce scales it, see the header.)
+        const glm::vec3 groundSun = groundAlbedo * m_sunRadiance * std::max(m_sunDir.y, 0.0f) * (groundBounce / kPi) * ambientScale;
         const glm::vec3 ambGround = groundSun + groundAlbedo * m_ambientSky * 0.5f * ambientScale + nightAmbient * 0.4f * night;
         auto lum = [](const glm::vec3& c) { return c.r * 0.2126f + c.g * 0.7152f + c.b * 0.0722f; };
         env.ambientSky = ambSky;
         env.ambientGround = ambGround;
         env.groundSunFraction = std::clamp(lum(groundSun) / std::max(lum(ambGround), 1e-6f), 0.0f, 1.0f);
-        frame.globals.ambientSky = glm::vec4(ambSky * env.ambientIntensity, 0.0f);
+        frame.globals.ambientSky = glm::vec4(ambSky * env.ambientIntensity, env.skyEnvironmentAzimuth);
         frame.globals.ambientGround = glm::vec4(ambGround * env.ambientIntensity, env.groundSunFraction);
     }
 }
@@ -265,6 +304,7 @@ void AtmospherePass::declare(ve::PassBuilder& b)
 {
     ve::Renderer& r = renderer();
     b.use(m_lut, ve::Access::ColorAttachment);
+    b.use(m_environment, ve::Access::ColorAttachment);
     b.use(m_clouds, ve::Access::ColorAttachment);
     m_cloudHistory.enabled = temporalClouds && clouds;
     m_cloudHistory.declare(b);
@@ -285,10 +325,27 @@ void AtmospherePass::execute(ve::RenderContext& ctx)
                      glm::vec4(m_cameraHeight, haze, mieAnisotropy, multipleScattering), glm::vec4(groundAlbedo, overcast)});
     g.transition(ctx.cmd, m_lut, ve::Access::Sampled);
 
+    // 1b. The sky environment map from it, in the units of the ambient colours
+    // prepare() derives (the LUT already holds the sun's illuminance and half
+    // of the overcast dimming).
+    {
+        const float dim = (1.0f - 0.45f * overcast) / (1.0f - 0.5f * overcast);
+        const float intensity = r.environment().ambientIntensity;
+        EnvironmentPush p{};
+        p.scale = glm::vec4(glm::vec3(dim * ambientScale * intensity), 0.0f);
+        p.add = glm::vec4(nightAmbient * night * intensity, 0.0f);
+        p.size = glm::vec4(float(kEnvironmentWidth), float(kEnvironmentRows), 0.0f, 0.0f);
+        p.skyLut = lutIndex;
+        ctx.fullscreen({{m_environment}}, m_environmentPipeline, p);
+        g.transition(ctx.cmd, m_environment, ve::Access::Sampled);
+        m_environmentRendered = true;
+    }
+
     // 2. Clouds at reduced resolution.
     ctx.beginRendering({{m_clouds, true, glm::vec4(0, 0, 0, 1)}});
     if (clouds) {
-        glm::vec3 cloudLight = m_sunRadiance;
+        // (Up there the sun sets later: the clouds glow on for a while over a dark land.)
+        glm::vec3 cloudLight = sunTransmittance(m_sunDir, haze, 0.5f * (cloudBottom + cloudTop)) * sunTint * sunIlluminance * (1.0f - 0.85f * overcast);
         if (m_moon && m_moon->isActive()) {
             cloudLight += m_moon->color * m_moon->intensity * 0.6f * std::max(0.0f, -m_moon->transform().forward().y);
         }
@@ -297,10 +354,18 @@ void AtmospherePass::execute(ve::RenderContext& ctx)
         p.shape = {baseScale, detailScale, detailStrength, static_cast<float>(temporalClouds ? temporalCloudSteps : cloudSteps)};
         p.sunColor = glm::vec4(cloudLight, static_cast<float>(cloudLightSteps));
         p.ambient = glm::vec4(m_ambientSky + nightAmbient * night * 2.0f, cloudForwardScattering);
-        p.wind = m_windOffset;
+        p.storm = {storms, std::max(stormTop, cloudBottom + 1000.0f), stormScale, static_cast<float>(stormSteps)};
+        p.stormTex = m_storms->index();
+        p.stormOffset = stormOffset;
+        p.wind = m_windOffset + cloudOffset;
         p.noiseTex = m_noise->index();
         p.depthTex = g.sampled(r.sceneDepth());
         p.skyLut = lutIndex;
+        p.wisps = std::clamp(cloudWisps, 0.0f, 1.0f);
+        if (sunClearing > 0.0f) {
+            p.clearFrom = glm::radians(kSunRadius * sunDiskSize + 0.25f * sunClearing);
+            p.clearTo = glm::radians(kSunRadius * sunDiskSize + sunClearing);
+        }
         ctx.bindPipeline(m_cloudPipeline);
         ctx.push(p);
         ctx.drawFullscreen();
@@ -316,8 +381,11 @@ void AtmospherePass::execute(ve::RenderContext& ctx)
     depth.readOnly = true;
     ctx.beginRendering({{r.sceneColor()}}, depth);
     SkyPush p{};
-    const float radius = glm::radians(0.27f * sunDiskSize);
-    p.sunDisk = glm::vec4(m_sunRadiance * sunDiskBrightness, std::cos(radius));
+    const float radius = glm::radians(kSunRadius * sunDiskSize);
+    // What shows of the disc stays as bright as on the horizon until its upper edge is down too.
+    const glm::vec3 seen = sunTransmittance({m_sunDir.x, std::max(m_sunDir.y, 0.0f), m_sunDir.z}, haze) *
+                           glm::smoothstep(-0.012f, -0.002f, m_sunDir.y + std::sin(radius));
+    p.sunDisk = glm::vec4(seen * sunTint * sunIlluminance * (1.0f - 0.85f * overcast) * sunDiskBrightness, std::cos(radius));
     if (m_moon && m_moon->isActive()) {
         const glm::vec3 md = -glm::normalize(m_moon->transform().forward());
         p.moonDir = glm::vec4(md, md.y > -0.05f ? 3.0f * night : 0.0f);
@@ -338,11 +406,13 @@ void AtmospherePass::onGui()
     ImGui::SliderFloat("Haze", &haze, 0.0f, 10.0f);
     ImGui::SliderFloat("Mie anisotropy", &mieAnisotropy, 0.0f, 0.95f);
     ImGui::SliderFloat("Multiple scattering", &multipleScattering, 0.0f, 4.0f);
+    ImGui::ColorEdit3("Sun tint", &sunTint.x);
     ImGui::SliderFloat("Sun disc size", &sunDiskSize, 0.5f, 6.0f);
     ImGui::SliderFloat("Stars", &starBrightness, 0.0f, 4.0f);
     ImGui::SliderFloat("Overcast", &overcast, 0.0f, 1.0f);
     ImGui::Checkbox("Drive ambient", &driveAmbient);
     ImGui::SliderFloat("Ambient scale", &ambientScale, 0.0f, 3.0f);
+    ImGui::SliderFloat("Ground bounce", &groundBounce, 0.0f, 4.0f);
     ImGui::SeparatorText("Clouds");
     ImGui::Checkbox("Enabled", &clouds);
     ImGui::SliderFloat("Coverage", &coverage, 0.0f, 1.0f);
@@ -356,6 +426,11 @@ void AtmospherePass::onGui()
     if (temporalClouds) ImGui::SliderInt("Steps per frame", &temporalCloudSteps, 4, 64);
     else ImGui::SliderInt("Steps", &cloudSteps, 8, 128);
     ImGui::SliderInt("Light steps", &cloudLightSteps, 1, 12);
+    ImGui::SeparatorText("Storm cells");
+    ImGui::SliderFloat("Storms", &storms, 0.0f, 1.0f);
+    ImGui::SliderFloat("Anvil altitude", &stormTop, 4000.0f, 16000.0f);
+    ImGui::SliderFloat("Cell spacing (map tile)", &stormScale, 30000.0f, 200000.0f);
+    ImGui::SliderInt("Storm steps", &stormSteps, 8, 96);
 }
 
 } // namespace vfx

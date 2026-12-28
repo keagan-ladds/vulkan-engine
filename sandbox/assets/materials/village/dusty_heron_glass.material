@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "baseColor": [
+    0.012,
+    0.014,
+    0.014,
+    1.0
+  ],
+  "roughness": 0.12,
+  "metallic": 0.0,
+  "vertexColorWeight": 0.0
+}

@@ -1,0 +1,28 @@
+{
+ "atlases": {
+  "timber_frame": {
+   "size": 4096,
+   "texelsPerMetre": 268,
+   "objects": 300,
+   "megabytes": 11.0
+  },
+  "timber_deck": {
+   "size": 4096,
+   "texelsPerMetre": 338,
+   "objects": 153,
+   "megabytes": 11.9
+  },
+  "timber_alpha": {
+   "size": 512,
+   "texelsPerMetre": 729,
+   "objects": 1,
+   "megabytes": 0.2
+  }
+ },
+ "triangles": [
+  265718,
+  75144,
+  16380
+ ],
+ "colliderTriangles": 4812
+}

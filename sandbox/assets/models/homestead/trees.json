@@ -1,0 +1,52 @@
+{
+ "thorn_small_a": {
+  "height": 6.18,
+  "crown": 8.32,
+  "sprays": 2847,
+  "triangles": [
+   11524,
+   3464,
+   958
+  ]
+ },
+ "thorn_t1": {
+  "height": 7.0,
+  "crown": 9.0,
+  "sprays": 12018,
+  "triangles": [
+   31806,
+   11040,
+   2988
+  ]
+ },
+ "thorn_t2": {
+  "height": 10.5,
+  "crown": 9.0,
+  "sprays": 12606,
+  "triangles": [
+   32186,
+   11156,
+   3578
+  ]
+ },
+ "thorn_small_b": {
+  "height": 5.24,
+  "crown": 6.86,
+  "sprays": 1723,
+  "triangles": [
+   8700,
+   2330,
+   544
+  ]
+ },
+ "thorn_small_c": {
+  "height": 4.04,
+  "crown": 5.14,
+  "sprays": 962,
+  "triangles": [
+   5704,
+   1422,
+   346
+  ]
+ }
+}

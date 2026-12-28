@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "mode": "Cutout",
+  "albedo": "textures/village/dusty_heron_signs.png",
+  "roughness": 0.85,
+  "metallic": 0.0,
+  "alphaCutoff": 0.45,
+  "vertexColorWeight": 0.0
+}

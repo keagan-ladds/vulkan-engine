@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "mode": "Opaque",
+  "albedo": "models/homestead/tex/walls_int_albedo.jpg",
+  "normal": "models/homestead/tex/walls_int_normal.jpg",
+  "metallicRoughness": "models/homestead/tex/walls_int_orm.jpg",
+  "occlusion": "models/homestead/tex/walls_int_orm.jpg",
+  "roughness": 1.0,
+  "metallic": 1.0,
+  "normalStrength": 1.0
+}

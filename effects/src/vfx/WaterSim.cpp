@@ -36,8 +36,8 @@ struct Push { // water_sim.frag
     float foamDecay;
     uint32_t flags;
     float texel;
-    float pad0;
-    float pad1;
+    float frothDecay;
+    float breakSpeed;
 };
 static_assert(sizeof(Push) <= ve::kPushConstantBytes);
 
@@ -312,6 +312,8 @@ void WaterSimPass::execute(ve::RenderContext& ctx)
         p.waveSpeed = waveSpeed;
         p.damping = damping;
         p.foamDecay = foamDecay;
+        p.frothDecay = std::max(frothDecay, 0.0f);
+        p.breakSpeed = std::max(breakSpeed, 0.0f);
         p.texel = texel;
         for (int s = 0; s < m_steps; ++s) {
             const int from = c.current, to = c.current ^ 1;
@@ -350,6 +352,8 @@ void WaterSimPass::onGui()
     ImGui::SliderFloat("Wave speed (m/s)", &waveSpeed, 0.1f, 5.0f);
     ImGui::SliderFloat("Damping (1/s)", &damping, 0.0f, 5.0f);
     ImGui::SliderFloat("Foam decay (1/s)", &foamDecay, 0.0f, 3.0f);
+    ImGui::SliderFloat("Froth decay (1/s)", &frothDecay, 0.5f, 10.0f);
+    ImGui::SliderFloat("Foams from (m/s)", &breakSpeed, 0.0f, 3.0f);
     ImGui::TextDisabled("Size and detail: F1 > Water (RendererSettings::waterSim)");
 }
 

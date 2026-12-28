@@ -29,17 +29,21 @@
 #include "ve/gfx/Swapchain.hpp"
 #include "ve/render/Decals.hpp"
 #include "ve/render/Dlss.hpp"
+#include "ve/render/Fsr.hpp"
+#include "ve/render/Xess.hpp"
 #include "ve/render/FrameCapture.hpp"
 #include "ve/render/FrameData.hpp"
 #include "ve/render/Instancing.hpp"
 #include "ve/render/LightClusterer.hpp"
 #include "ve/render/RayTracing.hpp"
+#include "ve/render/ReflectionProbes.hpp"
 #include "ve/render/SceneGatherer.hpp"
 #include "ve/render/ShadowSetup.hpp"
 #include "ve/render/StaticBatcher.hpp"
 #include "ve/render/Skinning.hpp"
 #include "ve/render/Material.hpp"
 #include "ve/core/Event.hpp"
+#include "ve/core/Jobs.hpp"
 #include "ve/render/PipelineHandle.hpp"
 #include "ve/render/ShaderHotReload.hpp"
 #include "ve/render/RenderGraph.hpp"
@@ -109,7 +113,28 @@ struct Environment {
     /// scale that part by sun visibility (veAmbientGround), so objects don't get
     /// a warm "sunlit ground" glow once the sun is behind terrain.
     float groundSunFraction = 0.0f;
+    /// Bindless index of the sky environment map, or kInvalidIndex (the
+    /// default) for none: ambient light is then the two flat colours above.
+    /// With one, shaders (veAmbient) take the light from above from it instead
+    /// of ambientSky, by direction: diffuse light follows the surface normal,
+    /// reflections follow the mirror direction and blur with roughness, so
+    /// metal and smooth surfaces mirror a bright horizon and a dark zenith.
+    /// The texture is a 2D atlas of kSkyEnvironmentLevels equal bands stacked
+    /// top to bottom, sharpest first (band i is prefiltered for roughness
+    /// i / (kSkyEnvironmentLevels - 1); the last one is the diffuse light). In
+    /// a band, u = azimuth away from skyEnvironmentAzimuth (0 at u = 0, 180
+    /// degrees at u = 1; the sky is taken to be the same on both sides of it)
+    /// and v = elevation (zenith at the top of the band, horizon at the
+    /// bottom). Texels are linear RGB radiance, already multiplied by
+    /// ambientIntensity. vfx::AtmospherePass renders and sets it every frame.
+    uint32_t skyEnvironmentTexture = 0xFFFFFFFFu;
+    /// Compass direction the sky environment map's u = 0 faces (the sun's):
+    /// radians, atan2(z, x) of the horizontal direction.
+    float skyEnvironmentAzimuth = 0.0f;
 };
+
+/// Number of roughness bands in Environment::skyEnvironmentTexture (VE_SKY_ENV_LEVELS in ve.glsl).
+constexpr uint32_t kSkyEnvironmentLevels = 6;
 
 /// The renderer's own shaders (Renderer::builtinShader).
 enum class BuiltinShader { Standard, StandardCutout, StandardTransparent, Unlit, Impostor, StandardGround, Count };
@@ -123,6 +148,9 @@ public:
     virtual ~ShadowCaster() = default;
     /// Draws this caster's geometry into one cascade (its depth target is bound).
     virtual void drawShadow(RenderContext& ctx, const ShadowView& view) = 0;
+    /// Draws its geometry into the depth pre-pass (SceneNormal and SceneDepth
+    /// are bound; see PassKind::DepthPrepass), if it takes part. The default does not.
+    virtual void drawDepthPrepass(RenderContext& ctx) { (void)ctx; }
 };
 
 /// The Vulkan renderer: device, swapchain, render graph, materials and
@@ -193,6 +221,15 @@ public:
     /// Thin G-buffer written by opaque geometry: xyz = world normal, w = roughness
     /// (all zero where nothing was drawn). Used by screen-space effects (SSR, SSGI).
     static constexpr VkFormat kSceneNormalFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
+    /// Third G-buffer target written by opaque geometry: rgb = base colour
+    /// (sRGB-encoded in memory, linear when sampled), a = metallic (all zero
+    /// where nothing was drawn). DLSS Ray Reconstruction builds its diffuse /
+    /// specular albedo guides from it.
+    static constexpr VkFormat kSceneAlbedoFormat = VK_FORMAT_R8G8B8A8_SRGB;
+    /// Format of what a ShaderDesc::surfaceFragment writes to location 0 (its own data).
+    static constexpr VkFormat kSurfaceDataFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
+    /// Format of what a ShaderDesc::surfaceFragment writes to location 1 (veSurfaceMaterial).
+    static constexpr VkFormat kSurfaceMaterialFormat = VK_FORMAT_R8G8B8A8_UNORM;
     /// Format of the scene depth (reversed Z: 1 = near).
     static constexpr VkFormat kDepthFormat = VK_FORMAT_D32_SFLOAT;
     /// Format of the shadow maps.
@@ -318,6 +355,23 @@ public:
     /// buildings (static batches) and near terrain occlude what's behind them
     /// whichever path draws them.
     void drawOpaque(RenderContext& ctx);
+    /// The depth pre-pass's draws (RendererSettings::depthPrepass): drawOpaque's,
+    /// nearest first, of the materials that can take part, depth only. Call it
+    /// before drawOpaque in a frame; drawOpaque then shades those over this depth.
+    void drawDepthPrepass(RenderContext& ctx);
+    /// Whether drawDepthPrepass ran this frame: SceneDepth is already cleared and filled.
+    bool depthPrepassDrawn() const { return m_prepassFrame == m_frame.frameNumber; }
+    /// Whether this frame has a depth pre-pass and with it LightVisibilityPass:
+    /// RendererSettings::depthPrepass, unless more than two directional lights
+    /// cast shadows (it stores two). Known before the passes are declared.
+    bool depthPrepassActive() const { return m_prepassActive; }
+    /// The wireframe overlay is on (RendererSettings::wireframe) and the GPU
+    /// can draw lines from triangles (fillModeNonSolid).
+    bool wireframeActive() const;
+    /// Draws drawOpaque's draws again as lines over them (PassKind::Wireframe,
+    /// wireframe.frag), within the same rendering. Call right after
+    /// drawOpaque; nothing when !wireframeActive().
+    void drawWireframe(RenderContext& ctx);
 
     // --- Engine internal ------------------------------------------------------------
     /// Builds a material shader's pipeline for one pass kind (thread-safe; requestPipeline schedules it).
@@ -382,18 +436,28 @@ public:
     /// What resolves / upscales the scene this frame.
     enum class ActiveUpscaler {
         None,     ///< Nothing (temporalAA may still resolve at native size).
-        Temporal, ///< TemporalAAPass, at renderScale (or the DLSS fallback scale).
+        Temporal, ///< TemporalAAPass, at renderScale (or a vendor upscaler's fallback scale).
         Dlss,     ///< DLSS Super Resolution (UpscalePass).
+        Fsr,      ///< AMD FSR (UpscalePass).
+        Xess,     ///< Intel XeSS (UpscalePass).
     };
     /// What upscales this frame (RendererSettings::upscaler, after fallbacks:
-    /// photos and an unavailable DLSS change it).
+    /// photos and an unavailable vendor upscaler change it).
     ActiveUpscaler activeUpscaler() const { return m_activeUpscaler; }
+    /// The vendor upscaler (DLSS, FSR, XeSS) running this frame, or nullptr
+    /// (none selected, or it fell back to temporal AA).
+    VendorUpscaler* activeVendorUpscaler();
     /// Whether post-processing reads a separate output-sized image this frame
-    /// (the scene is rendered smaller, or DLSS writes the result): see postColor().
+    /// (the scene is rendered smaller, or a vendor upscaler writes the result): see postColor().
     bool upscaling() const { return m_upscaling; }
     /// Whether temporal AA resolves this frame (RendererSettings::temporalAA, or
-    /// the Temporal upscaler); the camera jitters while it or DLSS runs.
+    /// the Temporal upscaler); the camera jitters while it or a vendor upscaler runs.
     bool temporalAAActive() const;
+    /// Whether DLSS Ray Reconstruction runs this frame (DLSS active,
+    /// RendererSettings::dlssRayReconstruction, supported here, and ray tracing
+    /// on). Ray-traced effects then hand it their raw signal instead of
+    /// accumulating it themselves.
+    bool rayReconstructionActive() const { return m_rayReconstruction; }
     /// The HDR scene at the output size for post-processing passes (DOF,
     /// bloom, grading, composite): PostColor while upscaling(), else SceneColor.
     TextureId postColor() const { return m_upscaling ? m_postColor : m_sceneColor; }
@@ -402,6 +466,12 @@ public:
     TextureId outputDepth() const { return m_upscaling ? m_postDepth : m_sceneDepth; }
     /// The DLSS wrapper (Dlss::status() says whether it's usable and why not).
     Dlss& dlss() { return *m_dlss; }
+    /// The AMD FSR wrapper (Fsr::status() says whether it's usable and why not).
+    Fsr& fsr() { return *m_fsr; }
+    /// The Intel XeSS wrapper (Xess::status() says whether it's usable and why not).
+    Xess& xess() { return *m_xess; }
+    /// The wrapper for `upscaler` (Dlss, Fsr or Xess), or nullptr for None / Temporal.
+    VendorUpscaler* vendorUpscaler(Upscaler upscaler);
 
     /// Built-in graph textures.
     TextureId sceneColor() const { return m_sceneColor; }
@@ -409,6 +479,8 @@ public:
     TextureId sceneDepth() const { return m_sceneDepth; }
     /// The thin G-buffer (world normal + roughness).
     TextureId sceneNormal() const { return m_sceneNormal; }
+    /// The albedo G-buffer target (base colour + metallic; kSceneAlbedoFormat).
+    TextureId sceneAlbedo() const { return m_sceneAlbedo; }
     /// The directional shadow map array (one layer per cascade).
     TextureId dirShadowMap() const { return m_dirShadowMap; }
     /// The point-light shadow cube array.
@@ -475,6 +547,8 @@ private:
     std::unique_ptr<ShaderHotReload> m_hotReload;
     void finishPipelineJobs(bool wait); ///< (start of each frame: hands finished pipelines to their shaders)
     std::vector<std::shared_ptr<PipelineJob>> m_pipelineJobs;
+    float m_unsavedCompileMs = 0.0f; ///< the longest compile the pipeline cache on disk doesn't have yet
+    jobs::Handle m_cacheSave;        ///< writing the pipeline cache to disk
     Event<const CompileEvent&> m_compileEvents;
     uint64_t m_pipelinesCompiled = 0;
 
@@ -501,6 +575,8 @@ private:
     TextureId m_sceneColor = kNoTexture;
     TextureId m_sceneDepth = kNoTexture;
     TextureId m_sceneNormal = kNoTexture;
+    TextureId m_sceneAlbedo = kNoTexture;
+    bool m_rayReconstruction = false; ///< (updateUpscaling)
     Image m_headlessTarget; ///< headless: stands in for the swapchain image
     glm::vec2 m_jitter{0.0f}; ///< sub-pixel camera offset this frame (pixels)
     bool m_loadingFrames = false;
@@ -520,6 +596,7 @@ private:
     std::unique_ptr<DecalBuffer> m_decalBuffer; ///< ~210 KB, likewise
     DecalSystem m_decals;
     /// The per-frame parts (see the header comment).
+    ReflectionProbePass* m_probePass = nullptr; ///< the graph's reflection probe pass (schedule() while gathering)
     SceneGatherer m_sceneGatherer;
     StaticBatcher m_staticBatcher;
     ShadowSetup m_shadowSetup;
@@ -527,7 +604,9 @@ private:
     FrameCapture m_capture;
     TemporalAAPass* m_taaPass = nullptr;  ///< the camera only jitters while it runs
     std::unique_ptr<Dlss> m_dlss;
-    bool m_dlssTried = false;             ///< NGX init attempted (once, on first use)
+    std::unique_ptr<Fsr> m_fsr;
+    std::unique_ptr<Xess> m_xess;
+    uint32_t m_vendorTried = 0;           ///< bit per Upscaler value: its init was attempted (once, on first use)
     ActiveUpscaler m_activeUpscaler = ActiveUpscaler::None;
     bool m_upscaling = false;
     float m_textureLodBias = 0.0f;        ///< FrameGlobals::jitter.z
@@ -553,8 +632,13 @@ private:
         float distance;
         uint32_t index; ///< item index, or instance batch
         bool batch;
+        bool prepass; ///< its depth is laid down by drawDepthPrepass
     };
+    /// Fills m_opaqueOrder for this frame; `prepass` marks the draws that can take part in the pre-pass.
+    void sortOpaque(bool prepass);
     std::vector<OpaqueDraw> m_opaqueOrder;
+    bool m_prepassActive = false;
+    uint64_t m_prepassFrame = ~0ull; ///< frame drawDepthPrepass last ran in
     std::vector<InstanceSystem::ForwardBatch> m_forwardScratch;
     std::vector<ShadowCaster*> m_shadowCasters;
 };

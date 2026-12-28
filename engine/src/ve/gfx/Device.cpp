@@ -5,6 +5,7 @@
 #include "ve/gfx/Pipeline.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -19,6 +20,7 @@ namespace ve {
 namespace {
 
 constexpr const char* kValidationLayer = "VK_LAYER_KHRONOS_validation";
+std::atomic<uint32_t> s_validationErrors{0}; // (the layers call back on whichever thread made the call)
 
 VKAPI_ATTR VkBool32 VKAPI_CALL debugCallback(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
                                              VkDebugUtilsMessageTypeFlagsEXT,
@@ -29,6 +31,7 @@ VKAPI_ATTR VkBool32 VKAPI_CALL debugCallback(VkDebugUtilsMessageSeverityFlagBits
     // That's by design; don't spam the log about it.
     if (data->pMessageIdName && std::strstr(data->pMessageIdName, "Shader-OutputNotConsumed")) return VK_FALSE;
     if (severity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT) {
+        ++s_validationErrors;
         log::error("[vulkan] {}", data->pMessage);
     } else {
         log::warn("[vulkan] {}", data->pMessage);
@@ -250,7 +253,8 @@ void Device::init(const Window& window, bool enableValidation, const OptionalExt
 // -----------------------------------------------------------------------------
 // The driver compiles SPIR-V to GPU code when a pipeline is created, which is
 // slow (hundreds of pipelines at startup). A VkPipelineCache keeps the results;
-// saved to disk at shutdown, the next start reuses them. The file is only a
+// saved to disk at shutdown (and by the renderer after slow compiles), the next
+// start reuses them. The file is only a
 // hint: data from another GPU or driver version is rejected (by our header
 // check and by the driver itself), and any I/O error just means an empty cache.
 
@@ -296,9 +300,19 @@ void Device::savePipelineCache()
     size_t size = 0;
     if (vkGetPipelineCacheData(m_device, m_pipelineCache, &size, nullptr) != VK_SUCCESS || size == 0) return;
     std::vector<char> data(size);
-    if (vkGetPipelineCacheData(m_device, m_pipelineCache, &size, data.data()) != VK_SUCCESS) return;
-    std::ofstream out(pipelineCachePath(), std::ios::binary | std::ios::trunc);
-    if (out) out.write(data.data(), std::streamsize(size));
+    // (VK_INCOMPLETE: it grew meanwhile; what fitted is still a valid cache.)
+    if (vkGetPipelineCacheData(m_device, m_pipelineCache, &size, data.data()) < 0) return;
+    // Written next to the old file, then swapped in: killed half way, the old one stays.
+    const std::filesystem::path path = pipelineCachePath();
+    std::filesystem::path partial = path;
+    partial += ".tmp";
+    std::ofstream out(partial, std::ios::binary | std::ios::trunc);
+    if (!out) return;
+    out.write(data.data(), std::streamsize(size));
+    out.close();
+    std::error_code ec;
+    if (out) std::filesystem::rename(partial, path, ec);
+    if (!out || ec) std::filesystem::remove(partial, ec);
 }
 
 void Device::shutdown()
@@ -454,14 +468,17 @@ void Device::createLogicalDevice(const OptionalExtensions& optional)
 
     // Optional features: use them if present.
     m_features.samplerAnisotropy = supported.core.features.samplerAnisotropy;
+    m_features.softwareRasterizer = m_properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU;
     m_features.maxAnisotropy = m_features.samplerAnisotropy ? m_properties.limits.maxSamplerAnisotropy : 1.0f;
     m_features.depthClamp = supported.core.features.depthClamp;
     m_features.fillModeNonSolid = supported.core.features.fillModeNonSolid;
+    m_features.tessellation = supported.core.features.tessellationShader;
+    if (const char* v = std::getenv("VE_TESSELLATION"); v && v[0] == '0') m_features.tessellation = false;
     m_features.textureCompressionBC = supported.core.features.textureCompressionBC;
 
     // Hardware ray tracing (ray queries from any shader stage): optional.
     std::vector<const char*> extensions = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
-    bool rtExtensions = rayTracingWanted();
+    bool rtExtensions = optional.rayTracing && rayTracingWanted();
     for (const char* e : kRayTracingExtensions) rtExtensions = rtExtensions && hasDeviceExtension(m_physicalDevice, e);
     if (rtExtensions) {
         FeatureChain rt;
@@ -486,6 +503,7 @@ void Device::createLogicalDevice(const OptionalExtensions& optional)
     enable.core.features.samplerAnisotropy = m_features.samplerAnisotropy;
     enable.core.features.depthClamp = m_features.depthClamp;
     enable.core.features.fillModeNonSolid = m_features.fillModeNonSolid;
+    enable.core.features.tessellationShader = m_features.tessellation;
     enable.core.features.textureCompressionBC = m_features.textureCompressionBC;
     enable.core.features.imageCubeArray = VK_TRUE;
     enable.core.features.drawIndirectFirstInstance = VK_TRUE;
@@ -516,13 +534,16 @@ void Device::createLogicalDevice(const OptionalExtensions& optional)
     queueInfo.queueCount = 1;
     queueInfo.pQueuePriorities = &priority;
 
-    // Optional extensions asked for by plugins (DLSS) when the GPU has them.
-    if (!optional.device.empty()) {
+    // Optional extensions / features asked for by plugins (DLSS, XeSS) when the GPU has them.
+    std::vector<std::string> optionalDevice = optional.device;
+    void* featureChain = &enable.core;
+    if (optional.beforeDeviceCreate) optional.beforeDeviceCreate(m_instance, m_physicalDevice, optionalDevice, &featureChain);
+    if (!optionalDevice.empty()) {
         uint32_t n = 0;
         vkEnumerateDeviceExtensionProperties(m_physicalDevice, nullptr, &n, nullptr);
         std::vector<VkExtensionProperties> available(n);
         vkEnumerateDeviceExtensionProperties(m_physicalDevice, nullptr, &n, available.data());
-        for (const std::string& want : optional.device) {
+        for (const std::string& want : optionalDevice) {
             // Buffer device addresses are core (Vulkan 1.2): with the core feature on, the
             // old extension names must not be enabled as well (DLSS asks for the EXT one).
             if (enable.v12.bufferDeviceAddress &&
@@ -538,7 +559,7 @@ void Device::createLogicalDevice(const OptionalExtensions& optional)
     for (const char* e : extensions) m_extensions.emplace_back(e);
 
     VkDeviceCreateInfo info{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
-    info.pNext = &enable.core;
+    info.pNext = featureChain;
     info.queueCreateInfoCount = 1;
     info.pQueueCreateInfos = &queueInfo;
     info.enabledExtensionCount = static_cast<uint32_t>(extensions.size());
@@ -561,7 +582,8 @@ void Device::createLogicalDevice(const OptionalExtensions& optional)
         if (!m_features.rayTracing) m_rt = {};
     }
     log::info("Ray tracing: {}", m_features.rayTracing ? "available (ray queries)"
-                                 : rayTracingWanted() ? "not supported by this GPU / driver" : "off (VE_RAY_TRACING=0)");
+                                 : optional.rayTracing && rayTracingWanted() ? "not supported by this GPU / driver"
+                                                                                     : "off (RendererSettings::rayTracing / VE_RAY_TRACING=0)");
 }
 
 void Device::createAllocator()
@@ -1000,6 +1022,8 @@ void Device::immediateSubmit(const std::function<void(VkCommandBuffer)>& fn)
         m_stagingRetired.pop_front();
     }
 }
+
+uint32_t Device::validationErrors() { return s_validationErrors; }
 
 void Device::setDebugName(VkObjectType type, uint64_t handle, const char* name) const
 {

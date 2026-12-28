@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "mode": "Cutout",
+  "albedo": "textures/jungle/jungle_understory_albedo.png",
+  "normal": "textures/jungle/jungle_understory_normal.jpg",
+  "metallicRoughness": "textures/jungle/jungle_understory_orm.jpg",
+  "occlusion": "textures/jungle/jungle_understory_orm.jpg",
+  "alphaCutoff": 0.5,
+  "baseColor": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+  ],
+  "roughness": 1.0,
+  "metallic": 0.0,
+  "normalStrength": 1.0,
+  "vertexColorWeight": 1.0,
+  "translucency": 0.5,
+  "translucencyColor": [
+    0.95,
+    1.0,
+    0.55
+  ]
+}

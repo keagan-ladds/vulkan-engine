@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "mode": "Opaque",
+  "albedo": "textures/swamp/swamp_scan_bone_twig_albedo.jpg",
+  "normal": "textures/swamp/swamp_island_tree_01_branches_normal.jpg",
+  "metallicRoughness": "textures/swamp/swamp_island_tree_01_branches_orm.jpg",
+  "occlusion": "textures/swamp/swamp_island_tree_01_branches_orm.jpg",
+  "baseColor": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+  ],
+  "roughness": 1.0,
+  "metallic": 0.0,
+  "normalStrength": 1.0,
+  "vertexColorWeight": 1.0
+}

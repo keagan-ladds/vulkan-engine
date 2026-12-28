@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "mode": "Opaque",
+  "albedo": "textures/homestead/weaver_nest_albedo.jpg",
+  "normal": "textures/homestead/weaver_nest_normal.jpg",
+  "metallicRoughness": "textures/homestead/weaver_nest_orm.jpg",
+  "occlusion": "textures/homestead/weaver_nest_orm.jpg",
+  "baseColor": [
+    1.25,
+    1.08,
+    0.72,
+    1.0
+  ],
+  "roughness": 1.0,
+  "metallic": 0.0,
+  "normalStrength": 1.0
+}

@@ -17,6 +17,10 @@
 //   agent.setDestination(spot);
 //   if (agent.arrived()) ...
 //
+//   // A second surface for vehicles (wider berth: paths a car fits through);
+//   // NavMeshSurface::find(scene, 1.2f) picks it, find(scene) the walkers' one.
+//   car.settings.agentRadius = 1.2f;  car.settings.cellSize = 0.5f;
+//
 //   // Queries (AI decisions, spawning):
 //   if (auto* nav = ve::NavMeshSurface::find(scene)) {
 //       ve::NavPath path = nav->findPath(a, b);       // corner points
@@ -129,7 +133,13 @@ public:
     /// Build statistics.
     const Stats& stats() const { return m_stats; }
 
-    static NavMeshSurface* find(const Scene& scene); ///< the first one
+    /// The active surface for walkers: the one with the smallest settings.agentRadius
+    /// (the first of those if several); null if there is none.
+    static NavMeshSurface* find(const Scene& scene);
+    /// The active surface for an agent `agentRadius` m across the middle (a car: about
+    /// 1.2): the one with the smallest settings.agentRadius at least that big, so the
+    /// paths it gives keep that far from walls. None that big: the widest there is.
+    static NavMeshSurface* find(const Scene& scene, float agentRadius);
 
     void start() override;
     void update(float dt) override;

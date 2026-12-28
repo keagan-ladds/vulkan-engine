@@ -1,0 +1,22 @@
+{
+ "atlases": {
+  "utility": {
+   "size": 4096,
+   "texelsPerMetre": 266,
+   "objects": 50,
+   "megabytes": 14.5
+  },
+  "utility_alpha": {
+   "size": 1024,
+   "texelsPerMetre": 403,
+   "objects": 4,
+   "megabytes": 1.5
+  }
+ },
+ "triangles": [
+  86680,
+  24083,
+  5422
+ ],
+ "colliderTriangles": 312
+}

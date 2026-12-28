@@ -1,0 +1,652 @@
+{
+  "foundation": {
+    "title": "Foundation",
+    "triangles": [
+      10,
+      10,
+      10
+    ],
+    "collisionTriangles": 12,
+    "materials": 1
+  },
+  "foundation_raised": {
+    "title": "Raised foundation",
+    "triangles": [
+      10,
+      10,
+      10
+    ],
+    "collisionTriangles": 12,
+    "materials": 1
+  },
+  "floor_tile": {
+    "title": "Floor: stone flags",
+    "triangles": [
+      100,
+      10,
+      10
+    ],
+    "collisionTriangles": 12,
+    "materials": 2
+  },
+  "floor_wood": {
+    "title": "Floor: boards",
+    "triangles": [
+      120,
+      12,
+      10
+    ],
+    "collisionTriangles": 12,
+    "materials": 1
+  },
+  "post": {
+    "title": "Post",
+    "triangles": [
+      64,
+      28,
+      8
+    ],
+    "collisionTriangles": 12,
+    "materials": 2
+  },
+  "post_short": {
+    "title": "Post (veranda)",
+    "triangles": [
+      64,
+      28,
+      8
+    ],
+    "collisionTriangles": 12,
+    "materials": 2
+  },
+  "beam": {
+    "title": "Beam",
+    "triangles": [
+      28,
+      12,
+      8
+    ],
+    "collisionTriangles": 12,
+    "materials": 1
+  },
+  "brace": {
+    "title": "Knee brace",
+    "triangles": [
+      28,
+      12,
+      1
+    ],
+    "collisionTriangles": 0,
+    "materials": 1
+  },
+  "lintel": {
+    "title": "Open bay",
+    "triangles": [
+      180,
+      44,
+      28
+    ],
+    "collisionTriangles": 36,
+    "materials": 1
+  },
+  "wall_full_mud": {
+    "title": "Wall, mud brick",
+    "triangles": [
+      38,
+      18,
+      2
+    ],
+    "collisionTriangles": 12,
+    "materials": 1
+  },
+  "wall_half_mud": {
+    "title": "Half wall, mud brick",
+    "triangles": [
+      26,
+      18,
+      2
+    ],
+    "collisionTriangles": 12,
+    "materials": 1
+  },
+  "wall_low_mud": {
+    "title": "Low wall, mud brick",
+    "triangles": [
+      76,
+      28,
+      2
+    ],
+    "collisionTriangles": 12,
+    "materials": 2
+  },
+  "wall_door_mud": {
+    "title": "Door wall, mud brick",
+    "triangles": [
+      184,
+      40,
+      4
+    ],
+    "collisionTriangles": 36,
+    "materials": 2
+  },
+  "wall_window_mud": {
+    "title": "Window wall, mud brick",
+    "triangles": [
+      182,
+      46,
+      4
+    ],
+    "collisionTriangles": 12,
+    "materials": 2
+  },
+  "gable_side_l_mud": {
+    "title": "Gable, rising to the right, mud brick",
+    "triangles": [
+      72,
+      40,
+      2
+    ],
+    "collisionTriangles": 12,
+    "materials": 2
+  },
+  "gable_side_r_mud": {
+    "title": "Gable, rising to the left, mud brick",
+    "triangles": [
+      72,
+      40,
+      2
+    ],
+    "collisionTriangles": 12,
+    "materials": 2
+  },
+  "gable_peak_mud": {
+    "title": "Gable peak, mud brick",
+    "triangles": [
+      62,
+      30,
+      1
+    ],
+    "collisionTriangles": 12,
+    "materials": 2
+  },
+  "gable_peak_tall_mud": {
+    "title": "Gable peak over two slopes, mud brick",
+    "triangles": [
+      78,
+      46,
+      3
+    ],
+    "collisionTriangles": 12,
+    "materials": 2
+  },
+  "wall_full_plaster": {
+    "title": "Wall, plaster",
+    "triangles": [
+      38,
+      18,
+      2
+    ],
+    "collisionTriangles": 12,
+    "materials": 1
+  },
+  "wall_half_plaster": {
+    "title": "Half wall, plaster",
+    "triangles": [
+      26,
+      18,
+      2
+    ],
+    "collisionTriangles": 12,
+    "materials": 1
+  },
+  "wall_low_plaster": {
+    "title": "Low wall, plaster",
+    "triangles": [
+      76,
+      28,
+      2
+    ],
+    "collisionTriangles": 12,
+    "materials": 2
+  },
+  "wall_door_plaster": {
+    "title": "Door wall, plaster",
+    "triangles": [
+      184,
+      40,
+      4
+    ],
+    "collisionTriangles": 36,
+    "materials": 2
+  },
+  "wall_window_plaster": {
+    "title": "Window wall, plaster",
+    "triangles": [
+      182,
+      46,
+      4
+    ],
+    "collisionTriangles": 12,
+    "materials": 2
+  },
+  "gable_side_l_plaster": {
+    "title": "Gable, rising to the right, plaster",
+    "triangles": [
+      72,
+      40,
+      2
+    ],
+    "collisionTriangles": 12,
+    "materials": 2
+  },
+  "gable_side_r_plaster": {
+    "title": "Gable, rising to the left, plaster",
+    "triangles": [
+      72,
+      40,
+      2
+    ],
+    "collisionTriangles": 12,
+    "materials": 2
+  },
+  "gable_peak_plaster": {
+    "title": "Gable peak, plaster",
+    "triangles": [
+      62,
+      30,
+      1
+    ],
+    "collisionTriangles": 12,
+    "materials": 2
+  },
+  "gable_peak_tall_plaster": {
+    "title": "Gable peak over two slopes, plaster",
+    "triangles": [
+      78,
+      46,
+      3
+    ],
+    "collisionTriangles": 12,
+    "materials": 2
+  },
+  "wall_full_timber": {
+    "title": "Wall, timber",
+    "triangles": [
+      320,
+      28,
+      2
+    ],
+    "collisionTriangles": 12,
+    "materials": 2
+  },
+  "wall_half_timber": {
+    "title": "Half wall, timber",
+    "triangles": [
+      180,
+      28,
+      2
+    ],
+    "collisionTriangles": 12,
+    "materials": 2
+  },
+  "wall_low_timber": {
+    "title": "Low wall, timber",
+    "triangles": [
+      156,
+      28,
+      2
+    ],
+    "collisionTriangles": 12,
+    "materials": 2
+  },
+  "wall_door_timber": {
+    "title": "Door wall, timber",
+    "triangles": [
+      398,
+      50,
+      4
+    ],
+    "collisionTriangles": 36,
+    "materials": 2
+  },
+  "wall_window_timber": {
+    "title": "Window wall, timber",
+    "triangles": [
+      420,
+      48,
+      4
+    ],
+    "collisionTriangles": 12,
+    "materials": 2
+  },
+  "gable_side_l_timber": {
+    "title": "Gable, rising to the right, timber",
+    "triangles": [
+      120,
+      32,
+      2
+    ],
+    "collisionTriangles": 12,
+    "materials": 2
+  },
+  "gable_side_r_timber": {
+    "title": "Gable, rising to the left, timber",
+    "triangles": [
+      120,
+      32,
+      2
+    ],
+    "collisionTriangles": 12,
+    "materials": 2
+  },
+  "gable_peak_timber": {
+    "title": "Gable peak, timber",
+    "triangles": [
+      114,
+      26,
+      1
+    ],
+    "collisionTriangles": 12,
+    "materials": 2
+  },
+  "gable_peak_tall_timber": {
+    "title": "Gable peak over two slopes, timber",
+    "triangles": [
+      122,
+      34,
+      3
+    ],
+    "collisionTriangles": 12,
+    "materials": 2
+  },
+  "wall_full_tin": {
+    "title": "Wall, corrugated iron",
+    "triangles": [
+      680,
+      28,
+      2
+    ],
+    "collisionTriangles": 12,
+    "materials": 2
+  },
+  "wall_half_tin": {
+    "title": "Half wall, corrugated iron",
+    "triangles": [
+      508,
+      28,
+      2
+    ],
+    "collisionTriangles": 12,
+    "materials": 2
+  },
+  "wall_low_tin": {
+    "title": "Low wall, corrugated iron",
+    "triangles": [
+      516,
+      44,
+      2
+    ],
+    "collisionTriangles": 12,
+    "materials": 3
+  },
+  "wall_door_tin": {
+    "title": "Door wall, corrugated iron",
+    "triangles": [
+      726,
+      54,
+      4
+    ],
+    "collisionTriangles": 36,
+    "materials": 3
+  },
+  "wall_window_tin": {
+    "title": "Window wall, corrugated iron",
+    "triangles": [
+      892,
+      60,
+      4
+    ],
+    "collisionTriangles": 12,
+    "materials": 3
+  },
+  "gable_side_l_tin": {
+    "title": "Gable, rising to the right, corrugated iron",
+    "triangles": [
+      120,
+      32,
+      2
+    ],
+    "collisionTriangles": 12,
+    "materials": 3
+  },
+  "gable_side_r_tin": {
+    "title": "Gable, rising to the left, corrugated iron",
+    "triangles": [
+      120,
+      32,
+      2
+    ],
+    "collisionTriangles": 12,
+    "materials": 3
+  },
+  "gable_peak_tin": {
+    "title": "Gable peak, corrugated iron",
+    "triangles": [
+      114,
+      26,
+      1
+    ],
+    "collisionTriangles": 12,
+    "materials": 3
+  },
+  "gable_peak_tall_tin": {
+    "title": "Gable peak over two slopes, corrugated iron",
+    "triangles": [
+      122,
+      34,
+      3
+    ],
+    "collisionTriangles": 12,
+    "materials": 3
+  },
+  "corner_mud": {
+    "title": "Corner pier, mud brick",
+    "triangles": [
+      26,
+      18,
+      8
+    ],
+    "collisionTriangles": 12,
+    "materials": 1
+  },
+  "corner_plaster": {
+    "title": "Corner pier, plaster",
+    "triangles": [
+      26,
+      18,
+      8
+    ],
+    "collisionTriangles": 12,
+    "materials": 1
+  },
+  "roof_flat": {
+    "title": "Roof: flat",
+    "triangles": [
+      388,
+      4,
+      2
+    ],
+    "collisionTriangles": 12,
+    "materials": 3
+  },
+  "roof_slope": {
+    "title": "Roof: slope",
+    "triangles": [
+      620,
+      8,
+      2
+    ],
+    "collisionTriangles": 12,
+    "materials": 3
+  },
+  "roof_slope_eave": {
+    "title": "Roof: slope with eave",
+    "triangles": [
+      632,
+      20,
+      2
+    ],
+    "collisionTriangles": 12,
+    "materials": 4
+  },
+  "roof_lean": {
+    "title": "Roof: veranda lean-to",
+    "triangles": [
+      392,
+      16,
+      2
+    ],
+    "collisionTriangles": 12,
+    "materials": 4
+  },
+  "roof_gable": {
+    "title": "Roof: ridge",
+    "triangles": [
+      808,
+      12,
+      4
+    ],
+    "collisionTriangles": 24,
+    "materials": 3
+  },
+  "roof_hip": {
+    "title": "Roof: hip",
+    "triangles": [
+      212,
+      24,
+      4
+    ],
+    "collisionTriangles": 24,
+    "materials": 3
+  },
+  "door_wood": {
+    "title": "Door: planks",
+    "triangles": [
+      122,
+      20,
+      12
+    ],
+    "collisionTriangles": 12,
+    "materials": 2
+  },
+  "door_metal": {
+    "title": "Door: sheet iron",
+    "triangles": [
+      100,
+      8,
+      4
+    ],
+    "collisionTriangles": 12,
+    "materials": 2
+  },
+  "window": {
+    "title": "Window frame",
+    "triangles": [
+      80,
+      40,
+      1
+    ],
+    "collisionTriangles": 12,
+    "materials": 1
+  },
+  "shutter": {
+    "title": "Shutters",
+    "triangles": [
+      136,
+      24,
+      1
+    ],
+    "collisionTriangles": 0,
+    "materials": 1
+  },
+  "veranda_floor": {
+    "title": "Veranda deck",
+    "triangles": [
+      292,
+      104,
+      42
+    ],
+    "collisionTriangles": 12,
+    "materials": 2
+  },
+  "stairs": {
+    "title": "Steps",
+    "triangles": [
+      84,
+      48,
+      24
+    ],
+    "collisionTriangles": 6,
+    "materials": 1
+  },
+  "railing": {
+    "title": "Railing",
+    "triangles": [
+      160,
+      24,
+      1
+    ],
+    "collisionTriangles": 12,
+    "materials": 1
+  },
+  "fence": {
+    "title": "Pole fence",
+    "triangles": [
+      544,
+      160,
+      4
+    ],
+    "collisionTriangles": 12,
+    "materials": 2
+  },
+  "gate": {
+    "title": "Gate",
+    "triangles": [
+      460,
+      192,
+      32
+    ],
+    "collisionTriangles": 24,
+    "materials": 2
+  },
+  "lamp": {
+    "title": "Lamp pole",
+    "triangles": [
+      262,
+      135,
+      10
+    ],
+    "collisionTriangles": 12,
+    "materials": 3
+  },
+  "sign": {
+    "title": "Sign",
+    "triangles": [
+      88,
+      48,
+      30
+    ],
+    "collisionTriangles": 12,
+    "materials": 2
+  },
+  "satellite_dish": {
+    "title": "Satellite dish",
+    "triangles": [
+      324,
+      220,
+      20
+    ],
+    "collisionTriangles": 12,
+    "materials": 1
+  }
+}

@@ -2,6 +2,7 @@
 #include "ve/core/FileSystem.hpp"
 #include "ve/assets/DataAsset.hpp"
 #include "ve/assets/MaterialAsset.hpp"
+#include "ve/render/ReflectionProbes.hpp"
 #include "ve/render/Renderer.hpp"
 #include "ve/net/Network.hpp"
 #include "ve/debug/Debug.hpp"
@@ -9,6 +10,7 @@
 #include "ve/anim/Animation.hpp"
 #include "ve/assets/AssetManager.hpp"
 #include "ve/audio/Audio.hpp"
+#include "ve/core/Env.hpp"
 #include "ve/core/Log.hpp"
 #include "ve/core/Profiler.hpp"
 #include "ve/ui/Gui.hpp"
@@ -27,6 +29,9 @@
 #include "ve/world/Terrain.hpp"
 #include "ve/ui/PrefabIcon.hpp"
 #include "ve/world/LodModel.hpp"
+#include "ve/world/ProbeCook.hpp"
+#include "ve/world/ProbePlacement.hpp"
+#include "ve/world/Flock.hpp"
 #include "ve/world/SplineInstancer.hpp"
 #include "ve/world/TerrainSpline.hpp"
 #include "ve/world/Vegetation.hpp"
@@ -53,6 +58,19 @@
 namespace ve {
 
 namespace {
+// Sets an environment variable for this process (read later by libraries,
+// e.g. the Vulkan loader when the instance is created).
+void setEnvironment(const char* name, const std::string& value)
+{
+#ifdef _WIN32
+    _putenv_s(name, value.c_str());
+#else
+    setenv(name, value.c_str(), 1);
+#endif
+}
+} // namespace
+
+namespace {
 Engine* g_engine = nullptr;
 
 // Reflection: every module's components (scene files, editor). Each module
@@ -77,7 +95,9 @@ void registerAllTypes()
     registerTerrainTypes(r);
     registerVegetationTypes(r);
     registerSplineInstancerTypes(r);
+    registerFlockTypes(r);
     registerTerrainSplineTypes(r);
+    registerProbePlacementTypes(r);
     registerWaterBodyTypes(r);
     registerWaterSurfaceTypes(r);
     registerWaterInteractionTypes(r);
@@ -150,6 +170,8 @@ void drawNetworkOverlay(net::Network& n)
     static const char* kRoles[] = {"offline", "host", "client"};
     ImGui::Text("Role: %s   peer %u   player id %s", kRoles[int(n.role())], n.localPeer(), n.localPlayerId().c_str());
     if (!n.online()) return;
+    if (!n.sessionCode().empty())
+        ImGui::Text("Session code: %s   (%s %s)", n.sessionCode().c_str(), n.advertised() ? "advertised on" : "waiting for", n.config.rendezvous.c_str());
     const net::Network::Bandwidth& b = n.bandwidth();
     ImGui::Text("Traffic: %.1f KB/s out, %.1f KB/s in   (%.1f / %.1f MB in all)", b.sentPerSecond / 1024.0f, b.receivedPerSecond / 1024.0f,
                 double(b.sent) / (1024.0 * 1024.0), double(b.received) / (1024.0 * 1024.0));
@@ -168,7 +190,7 @@ void drawNetworkOverlay(net::Network& n)
             ImGui::TableNextColumn();
             ImGui::Text("%u%s", p.id, p.id == n.localPeer() ? " (us)" : "");
             ImGui::TableNextColumn();
-            ImGui::TextUnformatted(p.name.c_str());
+            ImGui::Text("%s%s", p.name.c_str(), p.relayed ? " (relayed)" : "");
             ImGui::TableNextColumn();
             ImGui::Text("%u", p.roundTripMs);
             ImGui::TableNextColumn();
@@ -209,7 +231,13 @@ Engine::Engine(const EngineConfig& config) : m_config(config)
 
     RendererSettings rs = config.renderer;
     if (const char* h = std::getenv("VE_HEADLESS"); h && h[0] == '1') rs.headless = true;
+    if (const char* w = std::getenv("VE_WIREFRAME"); w && *w) rs.wireframe = w[0] != '0';
     m_server = config.server || (std::getenv("VE_SERVER") && std::getenv("VE_SERVER")[0] == '1');
+    // VE_RESOLUTION=2560x1440: window / render size (benchmarks on a real GPU).
+    if (const char* r = std::getenv("VE_RESOLUTION"); r && *r) {
+        int w = 0, h = 0;
+        if (std::sscanf(r, "%dx%d", &w, &h) == 2 && w > 0 && h > 0) m_config.width = w, m_config.height = h;
+    }
     if (m_server) {
         // A dedicated server: nothing to look at or listen to.
         rs.headless = true;
@@ -219,29 +247,70 @@ Engine::Engine(const EngineConfig& config) : m_config(config)
         m_config.height = std::min(m_config.height, 180);
         log::info("Engine: dedicated server mode ({:.0f} ticks per second)", m_config.serverTickRate);
     }
+    // The null GPU (EngineConfig::server, VE_NULL_GPU=1): the Vulkan loader
+    // sees only the engine's driver with nothing behind it, so no GPU, GPU
+    // driver or display is needed (see NullVulkanDriver.cpp).
+    bool validation = config.validation;
+    if (env::flag("VE_NULL_GPU") || (m_server && !m_config.serverGpu && !env::flag("VE_SERVER_GPU"))) {
+        const std::filesystem::path manifest = exeDir / "ve_null_vulkan.json";
+        if (std::filesystem::exists(manifest)) {
+            const std::string path = manifest.string();
+            // (Read by the loader when the instance is created; both names for old and new loaders.)
+            setEnvironment("VK_DRIVER_FILES", path);
+            setEnvironment("VK_ICD_FILENAMES", path);
+            setEnvironment("VK_LOADER_LAYERS_DISABLE", "~implicit~"); // overlays and device pickers stay out
+            setEnvironment("NODEVICE_SELECT", "1");
+            m_nullGpu = true;
+            validation = false;
+            rs.rayTracing = false;
+            rs.headless = true;
+            m_config.enableEditor = false;
+            log::info("Engine: null GPU (nothing is drawn; {})", manifest.filename().string());
+        } else {
+            log::warn("Engine: {} not found: using the system's Vulkan driver", manifest.string());
+        }
+    }
     if (const char* a = std::getenv("VE_ASYNC_PIPELINES"); a && *a) rs.asyncPipelines = a[0] != '0';
-    // Upscaling: VE_UPSCALER=none|temporal|dlss, VE_RENDER_SCALE=0.33..1 (Temporal),
-    // VE_DLSS_QUALITY=dlaa|quality|balanced|performance|ultra.
+    if (const char* a = std::getenv("VE_DEPTH_PREPASS"); a && *a) rs.depthPrepass = a[0] != '0';
+    if (const char* a = std::getenv("VE_SURFACE_PASS"); a && *a) rs.surfacePass = a[0] != '0';
+    if (const char* a = std::getenv("VE_SOFTWARE_ANISOTROPY"); a && *a) rs.softwareAnisotropy = a[0] != '0';
+    if (const char* t = std::getenv("VE_RAY_TRACING"); t && *t) rs.rayTracing = t[0] != '0';
+    // Upscaling: VE_UPSCALER=none|temporal|dlss|fsr|xess, VE_RENDER_SCALE=0.33..1 (Temporal),
+    // VE_UPSCALE_QUALITY (or VE_DLSS_QUALITY)=native|dlaa|quality|balanced|performance|ultra.
     if (const char* u = std::getenv("VE_UPSCALER"); u && *u) {
         const std::string v = u;
-        rs.upscaler = v == "temporal" ? Upscaler::Temporal : v == "dlss" ? Upscaler::Dlss : Upscaler::None;
+        rs.upscaler = v == "temporal" ? Upscaler::Temporal
+                      : v == "dlss"   ? Upscaler::Dlss
+                      : v == "fsr"    ? Upscaler::Fsr
+                      : v == "xess"   ? Upscaler::Xess
+                                      : Upscaler::None;
     }
     if (const char* sc = std::getenv("VE_RENDER_SCALE"); sc && *sc) rs.renderScale = std::strtof(sc, nullptr);
-    if (const char* q = std::getenv("VE_DLSS_QUALITY"); q && *q) {
+    const char* q = std::getenv("VE_UPSCALE_QUALITY");
+    if (!q || !*q) q = std::getenv("VE_DLSS_QUALITY");
+    if (q && *q) {
         const std::string v = q;
-        rs.dlssQuality = v == "dlaa"          ? DlssQuality::Dlaa
-                         : v == "balanced"    ? DlssQuality::Balanced
-                         : v == "performance" ? DlssQuality::Performance
-                         : v == "ultra"       ? DlssQuality::UltraPerformance
-                                              : DlssQuality::Quality;
+        rs.upscaleQuality = v == "dlaa" || v == "native" ? UpscaleQuality::Native
+                            : v == "balanced"            ? UpscaleQuality::Balanced
+                            : v == "performance"         ? UpscaleQuality::Performance
+                            : v == "ultra"               ? UpscaleQuality::UltraPerformance
+                                                         : UpscaleQuality::Quality;
     }
+    // VE_DLSS_RR=1: DLSS Ray Reconstruction (with VE_UPSCALER=dlss and ray tracing).
+    if (const char* rr = std::getenv("VE_DLSS_RR"); rr && *rr) rs.dlssRayReconstruction = rr[0] == '1';
+    // VE_CAMERA_PROBE=0 / 1: the reflection probe that follows the camera (A/B frames).
+    if (const char* cp = std::getenv("VE_CAMERA_PROBE"); cp && *cp) rs.reflectionProbes.cameraProbe = cp[0] == '1';
+    // VE_PROBE_DIFFUSE=0: reflection probes don't light their rooms.
+    if (const char* pd = std::getenv("VE_PROBE_DIFFUSE"); pd && *pd) rs.reflectionProbes.diffuse = std::atoi(pd) != 0;
+    // VE_PROBE_RESOLUTION=32 / 64 / 128: texels across a reflection probe's cube faces.
+    if (const char* pr = std::getenv("VE_PROBE_RESOLUTION"); pr && *pr) rs.reflectionProbes.resolution = std::atoi(pr);
     // VE_FIXED_DT=0.016667: every frame advances time by this much, however long it
     // took (headless tests on slow software rendering see real-time motion per frame).
     if (const char* f = std::getenv("VE_FIXED_DT"); f && *f) m_fixedFrameDt = std::strtof(f, nullptr);
     // Hidden until the first frame is drawn (run()).
-    m_window = std::make_unique<Window>(config.title, m_config.width, m_config.height, true);
+    m_window = std::make_unique<Window>(config.title, m_config.width, m_config.height, true, m_nullGpu);
     m_renderer = std::make_unique<Renderer>();
-    m_renderer->init(*m_window, rs, config.validation, shaderDirs);
+    m_renderer->init(*m_window, rs, validation, shaderDirs);
     registerSkinnedMeshes(m_renderer->skinning()); // the renderer's skinning pass finds anim's SkinnedMeshRenderers
     m_audio = std::make_unique<AudioSystem>();
     if (m_config.enableAudio) m_audio->init();
@@ -260,6 +329,7 @@ Engine::Engine(const EngineConfig& config) : m_config(config)
         else if (mode == "read") cook.cookOnDemand = false;
         else if (mode == "sync") cook.synchronous = cook.cookOnDemand = true;
         m_assets->setCooking(cook);
+        if (auto* probes = m_renderer->graph().findPass<ReflectionProbePass>(); probes && !m_nullGpu) probes->setStore(probe_cook::store(cook));
     }
     m_ui = std::make_unique<UiLayer>();
     m_ui->init(*this);
@@ -736,6 +806,7 @@ void Engine::tickFrame()
     }
     if (wantsRender()) {
         VE_PROFILE("Render");
+        if (auto* probes = m_renderer->graph().findPass<ReflectionProbePass>()) probes->watchSurroundings = editorPaused();
         m_renderer->render(*m_scene, m_time);
     }
     debug::endFrame(m_time.realTime); // one-frame lines are drawn: drop them

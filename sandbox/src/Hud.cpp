@@ -8,6 +8,7 @@
 #include "SceneLookup.hpp"
 #include "Vegetation.hpp"
 #include "World.hpp"
+#include "ai/Faction.hpp"
 
 #include <ve/audio/Audio.hpp>
 #include <ve/audio/Music.hpp>
@@ -53,7 +54,8 @@ vfx::DayNightCycle* Hud::dayNight()
 bool saveProgress(ve::Scene& scene, const std::string& slot)
 {
     const GameState& gs = gameState();
-    const bool ok = ve::save::saveGame(scene, slot, {{"collected", gs.collected}, {"inventory", gs.inventory.save()}});
+    const bool ok = ve::save::saveGame(scene, slot, {{"collected", gs.collected}, {"inventory", gs.inventory.save()},
+                                                     {"factions", FactionTable::get().saveAdjustments()}});
     notify(ok ? "Game saved" : "Saving failed", 2.0f);
     return ok;
 }
@@ -63,6 +65,7 @@ void applyGameData(const ve::Json& game)
     GameState& gs = gameState();
     gs.collected = game.value("collected", 0);
     gs.inventory.load(game.value("inventory", ve::Json::array()));
+    FactionTable::get().loadAdjustments(game.value("factions", ve::Json::array())); // who the player has upset
     notify("Game loaded", 2.0f);
 }
 
@@ -120,7 +123,7 @@ void Hud::drawControls()
 
 void Hud::update(float dt)
 {
-    if (m_canvas) m_canvas->visible = m_wanted && !vfx::PhotoMode::anyActive(); // a clean view for photos
+    if (m_canvas) m_canvas->visible = m_wanted && !suppressed && !vfx::PhotoMode::anyActive(); // a clean view for photos
     // SAVANNA_CONTROLS=1: open the controls window (screenshots).
     static const bool s_controlsShot = ve::env::flag("SAVANNA_CONTROLS");
     if (s_controlsShot && !m_showControls && !m_controlsShotDone) {
@@ -236,7 +239,8 @@ void Hud::start()
         const GameState& state = gameState();
         std::string text = state.messageTimer > 0.0f ? state.message : std::string();
         const Player* p = player();
-        if (const auto* who = p ? p->getComponent<ve::Interactor>() : nullptr; who && text.empty())
+        if (p && p->driving() && text.empty()) text = "[E]  Get out";
+        else if (const auto* who = p ? p->getComponent<ve::Interactor>() : nullptr; who && text.empty())
             if (const std::string prompt = who->prompt(); !prompt.empty()) text = "[E]  " + prompt;
         pill.visible = !text.empty();
         // Fit the pill to the text.

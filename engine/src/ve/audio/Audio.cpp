@@ -578,7 +578,7 @@ void registerAudioTypes(TypeRegistry& r)
     r.add<AmbientLayer>("AmbientLayer", [](TypeBuilder<AmbientLayer>& t) {
         t.category("Audio");
         t.field("loop", &AmbientLayer::loop).tooltip("looping bed (2D, streamed)");
-        t.field("oneShots", &AmbientLayer::oneShots).tooltip("'audio/bird1.wav; audio/bird2.wav': played at random around the listener");
+        t.field("oneShots", &AmbientLayer::oneShots).assetList(".wav .ogg .mp3 .flac").tooltip("'audio/bird1.wav; audio/bird2.wav': played at random around the listener");
         t.field("interval", &AmbientLayer::interval).range(0.05f, 3600.0f).speed(0.05f).tooltip("s between one-shots (min, max) at full level");
         t.field("distance", &AmbientLayer::distance).range(0.0f, 1000.0f).tooltip("m from the listener (min, max); max 0 = 2D");
         t.field("heightRange", &AmbientLayer::heightRange).range(0.0f, 100.0f).speed(0.05f);
@@ -597,7 +597,7 @@ void registerAudioTypes(TypeRegistry& r)
     });
     r.add<MusicMood>("MusicMood", [](TypeBuilder<MusicMood>& t) {
         t.category("Audio");
-        t.field("tracks", &MusicMood::tracks).tooltip("'audio/a.ogg; audio/b.ogg' (the object name is the mood name)");
+        t.field("tracks", &MusicMood::tracks).assetList(".wav .ogg .mp3 .flac").tooltip("'audio/a.ogg; audio/b.ogg' (the object name is the mood name)");
         t.field("shuffle", &MusicMood::shuffle);
         t.field("volume", &MusicMood::volume).range(0.0f, 2.0f).speed(0.01f);
         t.field("fadeIn", &MusicMood::fadeIn).range(0.0f, 60.0f).speed(0.05f).tooltip("s to crossfade into this mood");

@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "mode": "Cutout",
+  "alphaCutoff": 0.35,
+  "albedo": "textures/menu/man_hair.png",
+  "roughness": 0.55,
+  "metallic": 0.0
+}

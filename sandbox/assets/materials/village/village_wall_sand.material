@@ -1,0 +1,93 @@
+{
+  "version": 1,
+  "fragmentShader": "standard_building.frag",
+  "albedo": "textures/village/plaster_albedo.jpg",
+  "normal": "textures/village/plaster_normal.jpg",
+  "metallicRoughness": "textures/village/plaster_orm.jpg",
+  "occlusion": "textures/village/plaster_orm.jpg",
+  "baseColor": [
+    0.4,
+    0.247,
+    0.124,
+    1.0
+  ],
+  "roughness": 1.0,
+  "metallic": 0.0,
+  "normalStrength": 1.6,
+  "uvScale": [
+    0.5,
+    0.5
+  ],
+  "height": "textures/village/brick_height.jpg",
+  "parallaxDepth": 0.045,
+  "parallaxShadow": 1.0,
+  "textures": [
+    {
+      "slot": 5,
+      "path": "textures/village/brick_albedo.jpg",
+      "srgb": true
+    },
+    {
+      "slot": 6,
+      "path": "textures/village/brick_normal.jpg",
+      "srgb": false
+    },
+    {
+      "slot": 7,
+      "path": "textures/village/brick_orm.jpg",
+      "srgb": false
+    },
+    {
+      "slot": 8,
+      "path": "textures/village/wall_mask.png",
+      "srgb": false
+    }
+  ],
+  "params": [
+    {
+      "slot": 4,
+      "value": [
+        1,
+        1,
+        1,
+        0.6
+      ]
+    },
+    {
+      "slot": 5,
+      "value": [
+        0.23,
+        0.13,
+        0.07,
+        0.95
+      ]
+    },
+    {
+      "slot": 6,
+      "value": [
+        0.5,
+        0.5,
+        0.018,
+        1
+      ]
+    },
+    {
+      "slot": 7,
+      "value": [
+        0.7,
+        7,
+        0.65,
+        0.2
+      ]
+    },
+    {
+      "slot": 8,
+      "value": [
+        0.34,
+        0.19,
+        0,
+        0
+      ]
+    }
+  ]
+}

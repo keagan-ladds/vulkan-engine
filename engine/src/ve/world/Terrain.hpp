@@ -57,17 +57,30 @@ class Texture;
 /// A tiling ground material (splat layer). Every texture is optional: without
 /// an albedo the layer keeps the biome's vertex colour but can still add normal,
 /// roughness and AO detail. Normal maps use the OpenGL convention (green = up).
-/// The albedo's alpha, if any, is a height used to sharpen the borders between
-/// layers (sand fills the gaps between stones...). Normal, roughness and AO are
-/// packed into one texture when the terrain loads them.
+/// A height (the `height` map, or else the albedo's alpha, if any) sharpens the
+/// borders between layers (sand fills the gaps between stones...) and, with
+/// `heightScale`, gives the ground relief close to the camera (parallax
+/// occlusion: stones stand out and hide what lies behind them). Normal,
+/// roughness and AO are packed into one texture when the terrain loads them,
+/// the height map into the albedo's alpha.
 struct TerrainMaterial {
     std::string albedo;           ///< Colour texture (alpha, if any: a height for sharper layer borders).
     std::string normal;           ///< Normal map (OpenGL convention: green = up).
     std::string roughness;        ///< Roughness map (greyscale).
     std::string ao;               ///< Ambient-occlusion map (greyscale).
+    std::string height;           ///< Height / displacement map (greyscale, white = high); empty = the albedo's alpha. Needs an albedo.
+    /// Relief of the height map for the parallax close to the camera (m from
+    /// its black to its white; a stony ground: 0.03-0.08). 0 = flat (no parallax).
+    float heightScale = 0.0f;
     float size = 4.0f;            ///< metres per texture repeat
     glm::vec3 tint{1.0f};         ///< albedo multiplier
     float normalStrength = 1.0f;  ///< Normal-map strength (0 = flat).
+    /// How far the occlusion map also shadows the sun and the lamps, 0..1: the
+    /// pits between stones go dark when the light is low and stay lit when it
+    /// stands high, which gives gravel and broken earth their grain without a
+    /// single shadow ray. 0 = the map dims ambient light only. Needs an `ao`
+    /// map that shows the texture's own pits (a scan's AO does).
+    float microShadow = 0.0f;
     float roughnessValue = 0.9f;  ///< without a roughness map
     /// 0 = the albedo's own colours; 1 = the biome's colour (with its noise and
     /// patches) carrying the albedo's light/dark detail. Keeps a biome's palette
@@ -801,6 +814,13 @@ public:
 
     /// Rebuilds next frame (after changing fields from code).
     void markDirty() { m_dirty = true; }
+    /// Makes the ground show its layers' settings as they are now (every
+    /// TerrainMaterial field of the biomes and the rock, rockColor, the detail
+    /// texture), at once and without rebuilding the ground. A changed field
+    /// is otherwise picked up by update() within a quarter second, with a
+    /// full rebuild; that rebuild still follows unless the field is back at
+    /// its old value by then. Does nothing before the terrain has started.
+    void refreshMaterials();
 
     // ---- Sculpting & painting (the editor's terrain tools; saved with the scene) ----
     /// A sculpt / paint brush.

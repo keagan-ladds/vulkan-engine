@@ -1,0 +1,197 @@
+{
+ "lawn": {
+  "triangles": [
+   40,
+   8,
+   21,
+   12
+  ],
+  "height": [
+   0.07,
+   0.14
+  ],
+  "spacing": 0.3
+ },
+ "dry_tussock": {
+  "triangles": [
+   32,
+   6,
+   21,
+   12
+  ],
+  "height": [
+   0.22,
+   0.42
+  ],
+  "spacing": 0.38
+ },
+ "red_oat": {
+  "triangles": [
+   32,
+   6,
+   21,
+   12
+  ],
+  "height": [
+   0.6,
+   1.0
+  ],
+  "spacing": 0.5
+ },
+ "spear": {
+  "triangles": [
+   32,
+   6,
+   21,
+   12
+  ],
+  "height": [
+   0.45,
+   0.75
+  ],
+  "spacing": 0.5
+ },
+ "wire": {
+  "triangles": [
+   32,
+   6,
+   21,
+   12
+  ],
+  "height": [
+   0.35,
+   0.55
+  ],
+  "spacing": 0.55
+ },
+ "dropseed": {
+  "triangles": [
+   32,
+   6,
+   21,
+   12
+  ],
+  "height": [
+   0.7,
+   1.05
+  ],
+  "spacing": 0.6
+ },
+ "thatch": {
+  "triangles": [
+   32,
+   6,
+   21,
+   12
+  ],
+  "height": [
+   1.5,
+   2.4
+  ],
+  "spacing": 0.8
+ },
+ "bristle": {
+  "triangles": [
+   32,
+   6,
+   21,
+   12
+  ],
+  "height": [
+   1.1,
+   1.7
+  ],
+  "spacing": 0.6
+ },
+ "guinea": {
+  "triangles": [
+   32,
+   6,
+   21,
+   12
+  ],
+  "height": [
+   1.4,
+   2.0
+  ],
+  "spacing": 0.8
+ },
+ "yellow_thatch": {
+  "triangles": [
+   32,
+   6,
+   21,
+   12
+  ],
+  "height": [
+   2.0,
+   3.0
+  ],
+  "spacing": 0.9
+ },
+ "elephant": {
+  "triangles": [
+   32,
+   6,
+   21,
+   12
+  ],
+  "height": [
+   2.4,
+   3.4
+  ],
+  "spacing": 1.1
+ },
+ "basket": {
+  "triangles": [
+   32,
+   6,
+   21,
+   12
+  ],
+  "height": [
+   0.14,
+   0.26
+  ],
+  "spacing": 0.34
+ },
+ "forest_sedge": {
+  "triangles": [
+   32,
+   6,
+   21,
+   12
+  ],
+  "height": [
+   0.4,
+   0.7
+  ],
+  "spacing": 0.6
+ },
+ "forest_grass": {
+  "triangles": [
+   32,
+   6,
+   21,
+   12
+  ],
+  "height": [
+   0.6,
+   1.0
+  ],
+  "spacing": 0.7
+ },
+ "palm_grass": {
+  "triangles": [
+   32,
+   6,
+   21,
+   12
+  ],
+  "height": [
+   1.3,
+   1.9
+  ],
+  "spacing": 1.0
+ }
+}

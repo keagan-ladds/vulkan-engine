@@ -12,7 +12,9 @@
 #include "LoadingScreen.hpp"
 #include "World.hpp"
 #include "Building.hpp"
+#include "Backdrop.hpp"
 #include "Player.hpp"
+#include "Vehicles.hpp"
 #include "AutoTest.hpp"
 #include "Harvest.hpp"
 #include "Hud.hpp"
@@ -26,6 +28,8 @@
 #include "Stress.hpp"
 #include "StreamTest.hpp"
 #include "Vegetation.hpp"
+#include "ai/Director.hpp"
+#include "ai/Trace.hpp"
 
 #include <ve/app/CookTool.hpp>
 #include <ve/debug/Debug.hpp>
@@ -41,11 +45,14 @@
 #include <ve/scene/SaveGame.hpp>
 #include <ve/scene/SceneSerializer.hpp>
 #include <ve/core/Env.hpp>
+#include <ve/render/Instancing.hpp>
+#include <ve/render/RenderGraph.hpp>
 #include <ve/core/MathUtil.hpp>
 #include <ve/ve.hpp>
 #include <vfx/Atmosphere.hpp>
 #include <vfx/Bloom.hpp>
 #include <vfx/ColorGrading.hpp>
+#include <vfx/ContactShadows.hpp>
 #include <vfx/DepthOfField.hpp>
 #include <vfx/PhotoMode.hpp>
 #include <vfx/Particles.hpp>
@@ -157,6 +164,107 @@ public:
     }
 };
 
+// SAVANNA_POSE_PATH: flies the player along keyed poses (recorded camera
+// moves, with VE_CAPTURE_COUNT and VE_FIXED_DT). Each key is
+// "seconds,x,y,z,yawDeg,pitchDeg" (the pose as SAVANNA_POSE takes it; seconds
+// since the world started), keys separated by ';'. The values run smoothly
+// through the keys and stay at the last one.
+class PosePath : public ve::GameObject {
+public:
+    PosePath(Player& player, const std::string& keys) : m_player(&player)
+    {
+        size_t at = 0;
+        while (at < keys.size()) {
+            const size_t end = std::min(keys.find(';', at), keys.size());
+            Key k;
+            if (std::sscanf(keys.substr(at, end - at).c_str(), "%f,%f,%f,%f,%f,%f", &k.t, &k.v[0], &k.v[1], &k.v[2], &k.v[3], &k.v[4]) == 6 &&
+                (m_keys.empty() || k.t > m_keys.back().t))
+                m_keys.push_back(k);
+            at = end + 1;
+        }
+    }
+    void update(float dt) override
+    {
+        if (m_keys.empty()) return;
+        m_t += dt;
+        size_t i = 0;
+        while (i + 2 < m_keys.size() && m_t > m_keys[i + 1].t) ++i;
+        const Key& a = m_keys[i];
+        const Key& b = m_keys[std::min(i + 1, m_keys.size() - 1)];
+        const float span = std::max(b.t - a.t, 1e-4f), u = std::clamp((m_t - a.t) / span, 0.0f, 1.0f);
+        // (a cubic through the keys: the slope at a key is the one between its neighbours, 0 at the ends)
+        auto slope = [&](size_t k, int c) {
+            if (k == 0 || k + 1 >= m_keys.size()) return 0.0f;
+            return (m_keys[k + 1].v[c] - m_keys[k - 1].v[c]) / (m_keys[k + 1].t - m_keys[k - 1].t);
+        };
+        float v[5];
+        for (int c = 0; c < 5; ++c) {
+            const float m0 = slope(i, c) * span, m1 = slope(i + 1, c) * span, u2 = u * u, u3 = u2 * u;
+            v[c] = (2 * u3 - 3 * u2 + 1) * a.v[c] + (u3 - 2 * u2 + u) * m0 + (-2 * u3 + 3 * u2) * b.v[c] + (u3 - u2) * m1;
+        }
+        m_player->setPose({v[0], v[1], v[2]}, v[3], v[4]);
+    }
+
+private:
+    struct Key {
+        float t = 0.0f, v[5] = {};
+    };
+    Player* m_player;
+    std::vector<Key> m_keys;
+    float m_t = 0.0f;
+};
+
+// SAVANNA_TONEMAPPERS: after the VE_CAPTURE frame of a headless run, stops time
+// and saves the same picture once per tonemapper (numbers of
+// ColorGradingSettings::Tonemapper, 7 = the scene's view LUT), next to that
+// capture as <name>_tm<number>.png.
+class TonemapperSheet : public ve::GameObject {
+public:
+    explicit TonemapperSheet(const std::string& list) : m_from(ve::env::integer("VE_CAPTURE_FRAME", 150))
+    {
+        for (size_t at = 0; at < list.size(); at = std::min(list.find(',', at), list.size() - 1) + 1) m_list.push_back(std::atoi(list.c_str() + at));
+    }
+    void lateUpdate(float) override
+    {
+        const int i = ++m_frame - m_from - 2; // (world frames count from 0, and the VE_CAPTURE frame itself comes first)
+        auto* grade = renderer().graph().findPass<vfx::ColorGradingPass>();
+        const auto path = ve::env::get("VE_CAPTURE");
+        if (i < 0 || i >= int(m_list.size()) || !grade || !path) return;
+        engine().time().timeScale = 0.0f;
+        grade->enabled = true;
+        grade->settings.tonemapper = static_cast<vfx::ColorGradingSettings::Tonemapper>(m_list[size_t(i)]);
+        const std::filesystem::path p{std::string(*path)};
+        renderer().requestCapture((p.parent_path() / (p.stem().string() + "_tm" + std::to_string(m_list[size_t(i)]) + ".png")).string());
+    }
+
+private:
+    std::vector<int> m_list;
+    int m_from, m_frame = 0;
+};
+
+// SAVANNA_TIME_TO: a time lapse for a headless recording. The clock stands at
+// SAVANNA_TIME until the VE_CAPTURE_FRAME and reaches SAVANNA_TIME_TO evenly at
+// the last of the VE_CAPTURE_COUNT frames, however long loading took.
+class TimeLapse : public ve::GameObject {
+public:
+    TimeLapse(vfx::DayNightCycle& clock, float to)
+        : m_clock(&clock), m_from(clock.timeOfDay), m_to(to), m_first(ve::env::integer("VE_CAPTURE_FRAME", 150)),
+          m_count(std::max(ve::env::integer("VE_CAPTURE_COUNT", 1), 2))
+    {
+        clock.dayLengthMinutes = 1e6f; // (it stands still between two of these updates)
+    }
+    void update(float) override
+    {
+        const float u = std::clamp(float(m_frame++ - m_first) / float(m_count - 1), 0.0f, 1.0f);
+        if (auto* clock = m_clock.get(scene())) clock->timeOfDay = m_from + (m_to - m_from) * u;
+    }
+
+private:
+    ve::ObjectRef<vfx::DayNightCycle> m_clock;
+    float m_from, m_to;
+    int m_first, m_count, m_frame = 0;
+};
+
 class Mover : public ve::GameObject {
 public:
     void update(float dt) override
@@ -186,7 +294,8 @@ private:
 
 // SAVANNA_PHOTO test hook: enters photo mode after the world settled, takes a
 // 1-sample normal-quality reference shot and then the real one (same frozen
-// view), then quits.
+// view), then quits. The view is the camp's, or with SAVANNA_POSE the
+// player's (and its SAVANNA_FOV lens).
 class PhotoShot : public ve::GameObject {
 public:
     PhotoShot(vfx::PhotoMode& pm, int samples, int resolution, float aperture)
@@ -199,10 +308,12 @@ public:
         m_t += time().unscaledDeltaTime;
         if (m_state == 0 && m_t > 4.0f) {
             m_pm.enter();
-            // A fixed view of the camp (the headless player's view isn't stable).
-            const glm::vec3 eye(layout::kCamp.x - 8.0f, 4.8f, layout::kCamp.y + 12.0f);
-            const glm::vec3 d = glm::vec3(layout::kCamp.x, 3.6f, layout::kCamp.y) - eye;
-            m_pm.setView(eye, glm::degrees(ve::math::yawOf(d)), glm::degrees(ve::math::pitchOf(d)));
+            if (!ve::env::get("SAVANNA_POSE")) {
+                // A fixed view of the camp (the headless player's view isn't stable).
+                const glm::vec3 eye(layout::kCamp.x - 8.0f, 4.8f, layout::kCamp.y + 12.0f);
+                const glm::vec3 d = glm::vec3(layout::kCamp.x, 3.6f, layout::kCamp.y) - eye;
+                m_pm.setView(eye, glm::degrees(ve::math::yawOf(d)), glm::degrees(ve::math::pitchOf(d)));
+            }
             if (m_aperture > 0.0f)
                 if (auto* dof = renderer().graph().findPass<vfx::DepthOfFieldPass>()) {
                     dof->enabled = true;
@@ -439,6 +550,21 @@ private:
                     " computed, global " + (maps->globalCooked() ? "cooked" : "computed");
         }
         line += "; frame " + std::to_string(time().unscaledDeltaTime * 1000.0f).substr(0, 5) + " ms";
+        // What the instanced props cost: camera draws per LOD level, and the
+        // GPU time of the opaque and shadow passes (smoothed timestamps).
+        const ve::InstanceStats& is = renderer().instances().stats();
+        line += "; instances drawn per LOD " + std::to_string(is.visibleLod[0]) + " / " + std::to_string(is.visibleLod[1]) + " / " +
+                std::to_string(is.visibleLod[2]) + " / " + std::to_string(is.visibleLod[3]) + ", in shadows " + std::to_string(is.visibleShadow);
+        float gpuTotal = 0.0f;
+        std::string gpuPasses;
+        for (const auto& pass : renderer().graph().passes()) {
+            if (!pass->enabled) continue;
+            gpuTotal += pass->gpuTimeMs;
+            const std::string& n = pass->name();
+            if (n.find("Opaque") != std::string::npos || n.find("Shadow") != std::string::npos || n.find("Depth") != std::string::npos)
+                gpuPasses += ", " + n + " " + std::to_string(pass->gpuTimeMs).substr(0, 5);
+        }
+        line += "; GPU ms: all " + std::to_string(gpuTotal).substr(0, 6) + gpuPasses;
         ve::log::info("{}", line);
     }
     vfx::PhotoMode& m_pm;
@@ -462,10 +588,13 @@ void buildEffects(ve::Engine& engine)
     // SAVANNA_TEMPORAL=0: clouds and fog without accumulation over frames (all their steps every frame; comparisons).
     if (!ve::env::flag("SAVANNA_TEMPORAL", true)) fx.atmosphere->temporalClouds = fx.fog->temporal = false;
     // Optional screen-space passes (toggle each in the F1 render-pass list).
-    // SAVANNA_SSFX=0 starts with SSGI/SSR off (SAVANNA_SSGI=0 / SAVANNA_SSR=0 for one); SAVANNA_DOF=1 starts with depth of field on.
+    // SAVANNA_SSFX=0 starts with SSGI/SSR and the contact shadows off (SAVANNA_SSGI=0 / SAVANNA_SSR=0 /
+    // SAVANNA_CONTACT_SHADOWS=0 for one); SAVANNA_DOF=1 starts with depth of field on.
     const bool ssfx = ve::env::flag("SAVANNA_SSFX", true);
     // On ray tracing GPUs both trace hardware rays; SAVANNA_RT_FX=0 keeps them screen space.
     const bool rtFx = ve::env::flag("SAVANNA_RT_FX", true);
+    // The sun's small shadows from the depth buffer (also with ray tracing: grass isn't in its scene).
+    r.graph().addPass<vfx::ContactShadowsPass>().enabled = ssfx && ve::env::flag("SAVANNA_CONTACT_SHADOWS", true);
     auto& ssgi = r.graph().addPass<vfx::ScreenSpaceGIPass>();
     ssgi.enabled = ssfx && ve::env::flag("SAVANNA_SSGI", true);
     ssgi.rayTracing = rtFx;
@@ -540,6 +669,18 @@ void spawnLantern(ve::Scene& scene, const ve::Terrain& terrain, glm::vec2 at)
     light.castShadows = false;
 }
 
+// Whether the run starts on the title screen (MainMenu.hpp): when the game is
+// played (not tests / tools), until its first game starts; SAVANNA_MENU=1 asks
+// for it in a test or a screenshot.
+bool titleWanted()
+{
+    // (set at all: these carry values, e.g. SAVANNA_AUTOTEST=23, SAVANNA_NET=host)
+    const bool tools = ve::env::get("SAVANNA_AUTOTEST") || ve::env::flag("SAVANNA_EDITOR") || ve::env::get("SAVANNA_EDITORTEST") ||
+                       ve::env::get("SAVANNA_PHOTO") || ve::env::get("SAVANNA_TOUR") || ve::env::get("SAVANNA_STREAMTEST") || ve::env::get("VE_BENCH") || ve::env::get("SAVANNA_POSE") ||
+                       ve::env::get("SAVANNA_NET") || ve::env::get("SAVANNA_DRIVE");
+    return !MainMenu::s_played && (ve::env::flag("SAVANNA_MENU") || !tools);
+}
+
 // The level's code side, run right after the scene file is in (before its
 // objects start): what the file doesn't hold.
 void setUpLevel(ve::Engine& engine, const std::vector<ve::GameObject*>& level)
@@ -573,20 +714,36 @@ void setUpLevel(ve::Engine& engine, const std::vector<ve::GameObject*>& level)
     loadControls(); // the player's saved bindings (F10) over its defaults
     if (auto rocks = ve::MeshLibrary::get(r, "rock")) // throwable stones look like the scattered rocks
         player.setThrowable(rocks->variants[0][0].mesh, propMaterial(), rocks->colliders[0]);
-    glm::vec2 start = layout::kCamp + glm::vec2(9.0f, 5.0f);
-    float startYaw = glm::radians(78.0f);
+    const PlayerStart* marker = nullptr;
     for (ve::GameObject* o : level) {
-        if (dynamic_cast<PlayerStart*>(o)) {
-            const glm::quat q = o->transform().rotation();
-            start = {o->transform().position().x, o->transform().position().z};
-            startYaw = 2.0f * std::atan2(q.y, q.w); // rotation about Y
-        }
+        if (!marker) marker = dynamic_cast<PlayerStart*>(o);
     }
-    player.teleport({start.x, terrain.height(start.x, start.y), start.y}, startYaw);
+    if (marker) {
+        player.teleport(marker->feet(&terrain), marker->yaw());
+    } else {
+        const glm::vec2 start = layout::kCamp + glm::vec2(9.0f, 5.0f);
+        player.teleport({start.x, terrain.height(start.x, start.y), start.y}, glm::radians(78.0f));
+    }
+    scene.spawn<EditorStart>(); // back to the marker from the editor, which may have opened another scene
+
+    // A scene's own look (SceneLook, Props.hpp): effect settings, and whether the game's furniture appears.
+    const SceneLook* look = nullptr;
+    for (ve::GameObject* o : level) {
+        if (!look) look = dynamic_cast<SceneLook*>(o);
+    }
+    static std::function<void(ve::Renderer&)> plainLook; // the passes as they were before the last level's look (the title's)
+    if (plainLook) plainLook(r);
+    plainLook = look ? SceneLook::remember(r) : nullptr;
+    if (look) look->apply(r);
+    const bool gameProps = !look || look->gameProps;
 
     scene.spawn<Builder>(); // B: build mode (Building.hpp)
-    scene.spawn<Hud>(player);
-    spawnLantern(scene, terrain, layout::kCamp + glm::vec2(2.6f, -2.4f)); // (joints)
+    // Art test (off by default): a ring of distant mountains around the map (Backdrop.hpp).
+    if (ve::env::get("SAVANNA_BACKDROP")) scene.spawn<MountainBackdrop>();
+    auto& hud = scene.spawn<Hud>(player);
+    // SAVANNA_HUD=0: no HUD (clean captures with VE_CAPTURE).
+    hud.suppressed = (look && !look->hud) || !ve::env::flag("SAVANNA_HUD", true);
+    if (gameProps) spawnLantern(scene, terrain, layout::kCamp + glm::vec2(2.6f, -2.4f)); // (joints)
     scene.spawn<InventoryScreen>(); // Tab / I (Inventory.hpp)
     scene.spawn<Multiplayer>();     // avatars, the host's world for joiners (Multiplayer.hpp)
     if (const auto nt = ve::env::get("SAVANNA_NETTEST")) scene.spawn<NetTest>(*nt == "host");
@@ -596,7 +753,9 @@ void setUpLevel(ve::Engine& engine, const std::vector<ve::GameObject*>& level)
         glm::vec2 c(0.0f);
         if (std::sscanf(std::string(*wader).c_str(), "%f,%f", &c.x, &c.y) == 2) scene.spawn<WakeTest>(c);
     }
-    spawnPickups(scene, terrain, player); // stones and sticks lying around (Pickups.hpp)
+    if (const auto trace = ve::env::get("SAVANNA_AI_TRACE")) scene.spawn<AiTrace>(std::string(*trace)); // NPC trace (ai/Trace.hpp)
+    if (!Director::find(scene)) scene.spawn<Director>(); // squads far from every player run off-screen (ai/Director.hpp; a scene may place its own)
+    if (gameProps) spawnPickups(scene, terrain, player); // stones and sticks lying around (Pickups.hpp)
     auto& photoMode = scene.spawn<vfx::PhotoMode>(); // F12: free camera, DOF, max-quality screenshots
 
     // Environment objects from the scene file (Weather, DayNightCycle, Water).
@@ -608,8 +767,10 @@ void setUpLevel(ve::Engine& engine, const std::vector<ve::GameObject*>& level)
     }
 
     // Test hooks (handy for screenshots / automated checks):
-    //   SAVANNA_TIME=21.5  SAVANNA_WEATHER=0..4 (4 = thunderstorm)  SAVANNA_DEBUG=1  SAVANNA_CONTROLS=1  SAVANNA_POSE=x,y,z,yawDeg,pitchDeg
+    //   SAVANNA_TIME=21.5  SAVANNA_WEATHER=0..4 (4 = thunderstorm)  SAVANNA_DEBUG=1  SAVANNA_CONTROLS=1  SAVANNA_POSE=x,y,z,yawDeg,pitchDeg  SAVANNA_POSE_PATH="t,x,y,z,yaw,pitch;..." (a camera move through keyed poses)
     if (dayNight) dayNight->timeOfDay = ve::env::number("SAVANNA_TIME", dayNight->timeOfDay);
+    // SAVANNA_TIME_TO=18.5: a time lapse over the captured frames (TimeLapse above).
+    if (dayNight && ve::env::get("SAVANNA_TIME_TO")) scene.spawn<TimeLapse>(*dayNight, ve::env::number("SAVANNA_TIME_TO", dayNight->timeOfDay));
     if (weather && ve::env::get("SAVANNA_WEATHER")) {
         weather->setWeather(static_cast<vfx::Weather::Type>(ve::env::integer("SAVANNA_WEATHER", 0) % int(vfx::Weather::Type::Count)), 0.01f);
     }
@@ -679,12 +840,9 @@ void setUpLevel(ve::Engine& engine, const std::vector<ve::GameObject*>& level)
     r.settings().rayTracingLodBias = static_cast<uint32_t>(ve::env::integer("SAVANNA_RT_LOD_BIAS", int(r.settings().rayTracingLodBias)));
     if (const auto v = ve::env::get("SAVANNA_SUN_SIZE")) r.settings().sunAngularDiameter = std::stof(std::string(*v));
     if (ve::env::get("SAVANNA_STREAMTEST")) scene.spawn<StreamTest>(); // world streaming (StreamTest.hpp)
-    if (ve::env::get("SAVANNA_AUTOTEST")) {
-        // SAVANNA_AUTOTEST=<step>: start at that step (e.g. 23 = navigation only).
-        if (const int step = ve::env::integer("SAVANNA_AUTOTEST", 1); step > 1) AutoTest::startAt(step);
-        scene.spawn<AutoTest>(terrain);
-    }
-    // SAVANNA_PHOTO=<samples>[,<resolution 0..4>[,<dof aperture>]]: take a photo-mode shot of the start view and quit.
+    // SAVANNA_AUTOTEST=<suite> or <step> (AutoTest::configure, read in main before the engine starts).
+    if (AutoTest::active()) scene.spawn<AutoTest>(terrain);
+    // SAVANNA_PHOTO=<samples>[,<resolution 0..4>[,<dof aperture>]]: take a photo-mode shot of the camp (with SAVANNA_POSE: of that view) and quit.
     if (const auto p = ve::env::get("SAVANNA_PHOTO")) {
         int samples = 32, res = 0;
         float aperture = 0.0f;
@@ -695,18 +853,18 @@ void setUpLevel(ve::Engine& engine, const std::vector<ve::GameObject*>& level)
         std::filesystem::create_directories(std::string(*tour));
         scene.spawn<WorldTour>(photoMode, std::string(*tour));
     }
-    // The title screen (MainMenu.hpp): a sunset over the savanna with the menu,
-    // when the game is played (not tests / tools), and only before the first
-    // game of the run; SAVANNA_MENU=1 forces it (screenshots).
-    // (set at all: these carry values, e.g. SAVANNA_AUTOTEST=23, SAVANNA_NET=host)
-    const bool tools = ve::env::get("SAVANNA_AUTOTEST") || ve::env::flag("SAVANNA_EDITOR") || ve::env::get("SAVANNA_EDITORTEST") ||
-                       ve::env::get("SAVANNA_PHOTO") || ve::env::get("SAVANNA_TOUR") || ve::env::get("SAVANNA_STREAMTEST") || ve::env::get("VE_BENCH") || ve::env::get("SAVANNA_POSE") ||
-                       ve::env::get("SAVANNA_NET");
-    scene.spawn<MainMenu>(ve::env::flag("SAVANNA_MENU") || (!tools && !MainMenu::s_played));
+    scene.spawn<MainMenu>(titleWanted());
     if (const auto f = ve::env::get("SAVANNA_POSE")) {
         float x, y, z, yaw, pitch;
         if (std::sscanf(std::string(*f).c_str(), "%f,%f,%f,%f,%f", &x, &y, &z, &yaw, &pitch) == 5) player.setPose({x, y, z}, yaw, pitch);
     }
+    // SAVANNA_POSE_PATH="t,x,y,z,yaw,pitch;...": fly the player through these poses (PosePath above).
+    if (const auto path = ve::env::get("SAVANNA_POSE_PATH")) scene.spawn<PosePath>(player, std::string(*path));
+    // SAVANNA_DRIVE=<script> [SAVANNA_RECORD=<folder>]: drive the nearest vehicle along a script (Vehicles.hpp).
+    if (const auto drive = ve::env::get("SAVANNA_DRIVE"))
+        scene.spawn<DriveDemo>(std::string(*drive), std::string(ve::env::get("SAVANNA_RECORD").value_or("")));
+    // SAVANNA_TONEMAPPERS=7,2,8: the captured picture again with each of these tonemappers (TonemapperSheet above).
+    if (const auto list = ve::env::get("SAVANNA_TONEMAPPERS")) scene.spawn<TonemapperSheet>(std::string(*list));
     // SAVANNA_HIDE_RIVERS=1: the rivers' and lakes' surfaces aren't drawn (A/B timings).
     if (ve::env::flag("SAVANNA_HIDE_RIVERS")) scene.spawn<HideRivers>();
 }
@@ -717,7 +875,8 @@ void setUpLevel(ve::Engine& engine, const std::vector<ve::GameObject*>& level)
 void queueLevel(ve::Engine& engine)
 {
     registerPropMeshes(); // (before the file's Foliage starts: it asks the MeshLibrary)
-    const std::string sceneFile(ve::env::get("SAVANNA_SCENE").value_or("scenes/savanna.json")); // another scene file (tests)
+    // The world, or the title's own scene. SAVANNA_SCENE=<file>: another scene for the world (tests).
+    const std::string sceneFile(titleWanted() ? kTitleScene : ve::env::get("SAVANNA_SCENE").value_or("scenes/savanna.json"));
     engine.addSceneLoad(kLevelStep, sceneFile, [&engine](const std::vector<ve::GameObject*>& level) { setUpLevel(engine, level); });
 }
 
@@ -749,6 +908,17 @@ void reloadFresh(ve::Engine& engine)
     });
 }
 
+void reloadAndJoin(ve::Engine& engine, const std::string& address, uint16_t port)
+{
+    reloadLevel(engine, "Joining", [&engine, address, port] { engine.net().join(address, port); });
+}
+
+void loadTitle(ve::Engine& engine)
+{
+    MainMenu::s_played = false;
+    reloadLevel(engine, "Main menu", [] {});
+}
+
 bool reloadWithSave(ve::Engine& engine, const std::string& slot)
 {
     auto save = ve::save::read(slot);
@@ -768,9 +938,13 @@ int main(int argc, char** argv)
     // game's types registered (prefab icons of game objects need them).
     if (argc > 1 && std::string(argv[1]) == "--cook") {
         savanna::registerPropMeshes(); // (--world: the level's foliage layers use these meshes)
+        vfx::registerGeneratedData();  // the clouds' noise volume and storm map are cooked too
         argv[1] = argv[0];
         return ve::cookToolMain(argc - 1, argv + 1);
     }
+    // SAVANNA_AUTOTEST=<suite>: read before the engine starts (a suite that needs no GPU runs without one).
+    if (!savanna::AutoTest::configure()) return 2;
+    int exitCode = EXIT_SUCCESS;
     try {
         ve::EngineConfig config;
         config.title = "Savanna - vulkan-engine test scene";
@@ -780,9 +954,21 @@ int main(int argc, char** argv)
         config.renderer.cascadeCount = 4;
         config.renderer.maxShadowedPointLights = 4;      // campfire + torches
         config.renderer.maxShadowDistance = 180.0f;
+        // SAVANNA_SHADOW_RES=1024: pixels per sun shadow cascade side (default 2048). Foliage fills the near
+        // cascades many layers deep, so a software renderer spends most of a forest frame here.
+        config.renderer.directionalShadowResolution = uint32_t(std::clamp(
+            ve::env::integer("SAVANNA_SHADOW_RES", int(config.renderer.directionalShadowResolution)), 256, 8192));
+        // SAVANNA_SHADOW_CASCADES=2 SAVANNA_SHADOW_DISTANCE=60: fewer sun cascades over less ground (default 4 over
+        // 180 m). Every cascade draws its foliage again, whatever its resolution: for quick software-rendered checks.
+        config.renderer.cascadeCount = uint32_t(std::clamp(
+            ve::env::integer("SAVANNA_SHADOW_CASCADES", int(config.renderer.cascadeCount)), 1, int(ve::kMaxCascades)));
+        config.renderer.maxShadowDistance = float(std::clamp(
+            ve::env::integer("SAVANNA_SHADOW_DISTANCE", int(config.renderer.maxShadowDistance)), 10, 1000));
         // ~150k foliage instances in the 4 km world, and the editor briefly
         // holds the old and the new set while it reopens a scene.
         config.renderer.maxInstances = 1u << 19;
+        // Generated foliage models: variants x LOD levels x materials (bark + leaves) -> more instance groups.
+        config.renderer.maxVisibleInstancesPerView = 1u << 22;
         config.validation = ve::env::flag("VE_VALIDATION", config.validation);
 
         ve::Engine engine(config);
@@ -802,9 +988,11 @@ int main(int argc, char** argv)
             if (ve::env::get("SAVANNA_EDITORTEST")) engine.scene().spawn<savanna::EditorTest>();
         });
         engine.run();
+        // The autotest's summary; its exit code is 1 if a check failed or the run stopped short.
+        if (savanna::AutoTest::active()) exitCode = savanna::AutoTest::finish();
     } catch (const std::exception& e) {
         std::cerr << "Fatal error: " << e.what() << '\n';
         return EXIT_FAILURE;
     }
-    return EXIT_SUCCESS;
+    return exitCode;
 }

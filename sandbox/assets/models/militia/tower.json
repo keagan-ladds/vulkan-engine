@@ -1,0 +1,22 @@
+{
+ "atlases": {
+  "tower": {
+   "size": 4096,
+   "texelsPerMetre": 264,
+   "objects": 149,
+   "megabytes": 11.0
+  },
+  "tower_alpha": {
+   "size": 1024,
+   "texelsPerMetre": 441,
+   "objects": 2,
+   "megabytes": 1.0
+  }
+ },
+ "triangles": [
+  160994,
+  41938,
+  9568
+ ],
+ "colliderTriangles": 3444
+}

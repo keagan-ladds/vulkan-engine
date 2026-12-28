@@ -2,10 +2,11 @@
 // =============================================================================
 // rt_instances.comp - instance groups -> TLAS instances (RayTracingSystem).
 //
-// One workgroup per chunk of 64 instances of one group. Each instance in the
-// GPU instance buffer becomes a VkAccelerationStructureInstanceKHR (the
-// traced groups' instances packed one group after another from
-// GpuRtGroup::outFirst; the region was zeroed first: zero = inactive), with the LOD the
+// One workgroup per chunk of 64 instances of one group. Each traced instance
+// in the GPU instance buffer becomes a VkAccelerationStructureInstanceKHR,
+// appended (atomic counter) after the mesh instances, so no active TLAS
+// instance comes after an inactive one (lavapipe needs that,
+// RayTracingSystem::record; the rest of the region stays zero), with the LOD the
 // camera would use plus the group's lodBias (coarser), moved to the nearest
 // LOD that has a BLAS (impostor LODs have none), or left inactive beyond the
 // group's maxDistance.
@@ -36,8 +37,8 @@ struct RtGroup {
     uint flags;       // bit 1: screen-size metric; bits 8-15: instance mask; bit 16: force opaque per LOD (bits 16-19)
     float maxDistance;
     uint lodBias;
-    uint outFirst;    // first TLAS instance of the group
     uint pad0;
+    uint pad1;
 };
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Groups { RtGroup g[]; };
 layout(buffer_reference, std430, buffer_reference_align = 8) readonly buffer Chunks { uvec2 c[]; };
@@ -50,6 +51,7 @@ struct TlasInstance {
     uvec2 blas;
 };
 layout(buffer_reference, std430, buffer_reference_align = 16) writeonly buffer Out { TlasInstance i[]; };
+layout(buffer_reference, std430, buffer_reference_align = 4) buffer Counter { uint n; };
 
 layout(push_constant) uniform Push {
     uvec2 groups;   // address of GpuRtGroup[]
@@ -58,6 +60,9 @@ layout(push_constant) uniform Push {
     float lodScale; // 1 / tan(fovY / 2)
     float lodBias;  // RendererSettings::lodBias
     vec4 camera;    // xyz camera position
+    uvec2 counter;  // address of the written-instance counter (zeroed each frame)
+    uint outBase;   // first TLAS instance for groups (after the mesh instances)
+    uint pad;
 } pc;
 
 // VK_GEOMETRY_INSTANCE_FORCE_OPAQUE_BIT_KHR. (No facing flip: ray tracing's
@@ -106,5 +111,5 @@ void main()
     o.customIndexMask = (g.geometry[pick] & 0xFFFFFFu) | (((g.flags >> 8) & 0xFFu) << 24);
     o.sbtFlags = flags << 24;
     o.blas = uvec2(g.blasLo[pick], g.blasHi[pick]);
-    Out(pc.out_).i[g.outFirst + local] = o;
+    Out(pc.out_).i[pc.outBase + atomicAdd(Counter(pc.counter).n, 1u)] = o;
 }

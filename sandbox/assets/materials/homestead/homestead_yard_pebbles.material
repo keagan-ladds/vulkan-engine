@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "mode": "Opaque",
+  "roughness": 1.0,
+  "metallic": 0.0,
+  "normalStrength": 1.0,
+  "albedo": "textures/homestead/yard_pebbles_albedo.jpg",
+  "normal": "textures/homestead/yard_pebbles_normal.jpg",
+  "metallicRoughness": "textures/homestead/yard_pebbles_orm.jpg",
+  "occlusion": "textures/homestead/yard_pebbles_orm.jpg",
+  "vertexColorWeight": 1.0
+}

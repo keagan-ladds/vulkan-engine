@@ -9,6 +9,7 @@ layout(push_constant) uniform Push {
     uint flags;     // 1 = stretch along velocity
     float stretch;  // seconds of motion the streak covers
     float softness; // soft-particle fade distance (m)
+    // (the rest is particle.frag's)
 } pc;
 
 layout(location = 0) in vec4 inPosSize;  // xyz, size

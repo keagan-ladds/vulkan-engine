@@ -29,9 +29,15 @@ class Window;
 /// Optional GPU features the device was created with (Device::features()).
 struct DeviceFeatures {
     bool samplerAnisotropy = false;  ///< Anisotropic filtering is available.
+    /// The device is a CPU implementation of Vulkan (lavapipe, SwiftShader:
+    /// headless captures, CI). See RendererSettings::softwareAnisotropy.
+    bool softwareRasterizer = false;
     float maxAnisotropy = 1.0f;  ///< Highest anisotropy level supported.
     bool depthClamp = false;  ///< Depth clamping (shadow casters behind the near plane).
     bool fillModeNonSolid = false;  ///< Wireframe rendering.
+    /// Tessellation shaders (ShaderDesc::tessControl / tessEvaluation; every
+    /// desktop GPU). Without it such shaders draw their plain triangles.
+    bool tessellation = false;
     /// BC1-7 block-compressed textures (every desktop GPU): cooked textures use
     /// BC4 / BC5 / BC7. Without it the asset manager loads the source images.
     bool textureCompressionBC = false;
@@ -70,6 +76,16 @@ struct DeviceOptionalExtensions {
     std::vector<std::string> device;   ///< Device extension names.
     /// Also enable the bufferDeviceAddress feature (when supported).
     bool bufferDeviceAddress = false;
+    /// Enable hardware ray tracing when the GPU has it (false: never, as with
+    /// VE_RAY_TRACING=0). RendererSettings::rayTracing at startup sets it.
+    bool rayTracing = true;
+    /// Called once the GPU is picked, just before the device is created (Intel
+    /// XeSS asks its SDK here): may add device extension names (enabled when
+    /// available) and patch the feature chain `*features` (a
+    /// VkPhysicalDeviceFeatures2 with the engine's 1.1-1.3 feature structs
+    /// chained) or chain more feature structs onto it. Empty = nothing.
+    std::function<void(VkInstance instance, VkPhysicalDevice gpu, std::vector<std::string>& deviceExtensions, void** features)>
+        beforeDeviceCreate;
 };
 
 /// The Vulkan instance, physical / logical device, queue and memory
@@ -119,9 +135,19 @@ public:
     VkDeviceAddress bufferAddress(VkBuffer buffer) const;
     /// Whether validation layers are on.
     bool validationEnabled() const { return m_validation; }
+    /// How many errors the validation layers have reported since the program
+    /// started (always 0 while they are off). The layers stop repeating a
+    /// message after ten reports of it, so this says whether, not how often.
+    static uint32_t validationErrors();
     /// Shared by every pipeline (see setPipelineCache in Pipeline.hpp); loaded
     /// from / saved to "pipeline_cache.bin" next to the executable.
     VkPipelineCache pipelineCache() const { return m_pipelineCache; }
+    /// Writes the pipeline cache to disk now (shutdown() does so too): after
+    /// slow compiles, so they aren't lost if the process is killed or crashes.
+    /// Can take a fraction of a second (the file reaches 100 MB and more).
+    /// Any thread, one call at a time, never while shutdown() runs. I/O
+    /// errors are ignored: the next start just compiles more.
+    void savePipelineCache();
 
     // --- Frame bookkeeping (called by the Renderer) ------------------------------
     /// After the CPU waited for frame `frameNumber - kFramesInFlight`, call this
@@ -203,7 +229,6 @@ private:
     void createLogicalDevice(const OptionalExtensions& optional);
     void createAllocator();
     void createPipelineCache();
-    void savePipelineCache();
 
     bool m_validation = false;
     std::vector<std::string> m_extensions; ///< enabled instance + device extensions

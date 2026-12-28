@@ -96,6 +96,7 @@ void Editor::updateCamera(float dt)
 
 void Editor::requestPick(glm::ivec2 pixel)
 {
+    m_pickMode = 0;
     if (m_picking) m_picking->request(pixel);
 }
 
@@ -119,6 +120,8 @@ void Editor::drawViewport()
         auto add = [&](Component& c, int rank, const char* letter, uint32_t color) { cands.push_back({&c.gameObject(), rank, letter, color}); };
         scene.forEach<PointLight>([&](PointLight& c) { add(c, 0, "L", IM_COL32(255, 210, 80, 230)); });
         scene.forEach<DirectionalLight>([&](DirectionalLight& c) { add(c, 1, "S", IM_COL32(255, 240, 150, 230)); });
+        scene.forEach<AmbientProbe>([&](AmbientProbe& c) { add(c, 1, "P", IM_COL32(255, 190, 140, 230)); });
+        scene.forEach<ReflectionProbe>([&](ReflectionProbe& c) { add(c, 1, "R", IM_COL32(150, 220, 255, 230)); });
         scene.forEach<AudioZone>([&](AudioZone& c) { add(c, 2, "Z", IM_COL32(80, 200, 255, 230)); });
         scene.forEach<AudioSource>([&](AudioSource& c) { add(c, 3, "A", IM_COL32(230, 120, 255, 230)); });
         scene.forEach<Camera>([&](Camera& c) { add(c, 4, "C", IM_COL32(220, 220, 220, 230)); });
@@ -140,8 +143,9 @@ void Editor::drawViewport()
             if (glm::length(p - view.eye) > 120.0f) continue;
             const auto s = view.project(p);
             if (!s || s->x < 0 || s->y < 0 || s->x > view.size.x || s->y > view.size.y) continue;
-            const bool sel = o->id() == m_selected.id();
-            list->AddCircleFilled(ImVec2(s->x, s->y), 9.0f, sel ? IM_COL32(255, 220, 40, 255) : IM_COL32(20, 20, 20, 170));
+            const bool active = o->id() == m_selected.id(), sel = active || isSelected(*o);
+            list->AddCircleFilled(ImVec2(s->x, s->y), 9.0f,
+                                  active ? IM_COL32(255, 220, 40, 255) : sel ? IM_COL32(255, 160, 40, 230) : IM_COL32(20, 20, 20, 170));
             list->AddCircle(ImVec2(s->x, s->y), 9.0f, color, 0, 1.5f);
             list->AddText(ImVec2(s->x - 3.5f, s->y - 7.0f), color, letter);
             icons.push_back({*s, o->id()});
@@ -150,7 +154,10 @@ void Editor::drawViewport()
 
     // --- Selection: bounds, gizmo and component shapes ---
     GameObject* sel = selected();
-    if (sel) {
+    if (sel && selection().size() > 1) {
+        // Several: their bounds and one gizmo moving them all around the pivot.
+        multiGizmo(view, dd);
+    } else if (sel) {
         AABB b;
         if (subtreeBounds(*sel, b)) dd.aabb(b.min, b.max, IM_COL32(255, 200, 40, 200));
         const glm::mat4& m = sel->transform().worldMatrix();
@@ -204,6 +211,11 @@ void Editor::drawViewport()
         } else if (auto* l = sel->getComponent<PointLight>()) {
             dd.sphere(glm::vec3(m[3]), l->range, IM_COL32(255, 210, 80, 120));
         }
+        if (auto* probe = sel->getComponent<AmbientProbe>()) {
+            // The box its light fills.
+            dd.box(m * glm::translate(glm::mat4(1.0f), probe->offset), glm::abs(probe->size) * 0.5f, IM_COL32(255, 190, 140, 220));
+        }
+        drawProbeShapes(*sel, dd);
         if (sel->getComponent<DecalProjector>()) {
             // The projection box (unit cube scaled by the transform) and its direction (-Z).
             const uint32_t col = IM_COL32(120, 255, 200, 220);
@@ -275,12 +287,26 @@ void Editor::drawViewport()
                 if (glm::length(ic.pos - mouse) < 11.0f) hit = &ic;
             }
             if (hit) {
-                select(scene.findById(hit->id));
+                clickSelect(scene.findById(hit->id));
             } else if (m_picking) {
+                // The result arrives later (beginFrame); remember the modifiers for it.
+                m_pickMode = io.KeyCtrl ? 1 : io.KeyShift ? 2 : 0;
                 const glm::vec2 px = mouse * glm::vec2(io.DisplayFramebufferScale.x, io.DisplayFramebufferScale.y);
                 m_picking->request(glm::ivec2(px));
             }
+        } else if (m_boxSelecting) {
+            boxSelect(m_pressPos, mouse, io.KeyShift || io.KeyCtrl);
         }
+        m_boxSelecting = false;
+    }
+    // --- Box select: a left drag from empty space (Shift / Ctrl adds) ---
+    if (m_pressInViewport && ImGui::IsMouseDown(0) && glm::length(mouse - m_pressPos) >= 4.0f) m_boxSelecting = true;
+    if (m_boxSelecting && m_pressInViewport) {
+        const ImVec2 a(std::min(m_pressPos.x, mouse.x), std::min(m_pressPos.y, mouse.y));
+        const ImVec2 b(std::max(m_pressPos.x, mouse.x), std::max(m_pressPos.y, mouse.y));
+        ImDrawList* fg = ImGui::GetForegroundDrawList();
+        fg->AddRectFilled(a, b, IM_COL32(255, 200, 40, 30));
+        fg->AddRect(a, b, IM_COL32(255, 200, 40, 200));
     }
 }
 

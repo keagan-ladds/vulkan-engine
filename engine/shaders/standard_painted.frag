@@ -1,5 +1,6 @@
 #version 460
 // @ve-ray-tracing (also built with ray-traced directional shadows: cmake/Shaders.cmake)
+// @ve-light-visibility (and with the shadows of light_visibility.frag: cmake/Shaders.cmake)
 // =============================================================================
 // standard_painted.frag - standard.frag + vertex-painted dirt, wear and
 // wetness. A starting point / placeholder: copy and tweak it for your game.
@@ -30,7 +31,9 @@
 //   R = dirt    (dirt colour / texture over the surface, rougher, a little AO)
 //   G = wear    (the "under" material showing through: chipped plaster, bare wood)
 //   B = wetness (darker, smoother, bumps flattened: SSR reflects it)
-//   A = unused
+//   A = baked ambient occlusion (1 = open, 0 = shut in): multiplies the occlusion
+//       map, so corners and insides stay dark without ray tracing. Not paint:
+//       Blender's default alpha of 1 (and a mesh without colours) changes nothing.
 // 0 = clean, 1 = full. FILL THE COLOUR ATTRIBUTE WITH BLACK BEFORE PAINTING:
 // a mesh without vertex colours reads as white (fully painted). Or flip a
 // channel with params[8].xyz = 1 (paints with "white = clean").
@@ -71,6 +74,7 @@ layout(location = 5) flat in float inLodFade;
 
 layout(location = 0) out vec4 outColor;
 layout(location = 1) out vec4 outGBuffer; // thin G-buffer (see ve.glsl)
+layout(location = 2) out vec4 outAlbedo;  // SceneAlbedo (see ve.glsl)
 
 // World-space triplanar sample (weights from the geometric normal). Explicit
 // gradients: it's called in branches that differ per pixel.
@@ -107,7 +111,9 @@ void main()
     float cutoff = m.params[1].w;
     if (cutoff > 0.0 && base.a < cutoff) discard;
 
-    vec3 N = normalize(inNormal);
+    // (A scan thinned to a few triangles can carry a zero normal or a tangent
+    // along its normal: normalizing those gives NaN, which TAA then spreads.)
+    vec3 N = dot(inNormal, inNormal) > 1e-12 ? normalize(inNormal) : vec3(0.0, 1.0, 0.0);
     if (!gl_FrontFacing) N = -N;
     vec3 Ng = N;
     if (m.textures[1] != VE_INVALID || m.textures[8] != VE_INVALID) {
@@ -125,7 +131,8 @@ void main()
             bn.xy *= b.x > 0.0 ? b.x : 1.0;
             tn = vec3(tn.xy + bn.xy, tn.z * bn.z); // whiteout blend
         }
-        vec3 T = normalize(inTangent.xyz - N * dot(N, inTangent.xyz));
+        vec3 T = inTangent.xyz - N * dot(N, inTangent.xyz);
+        T = dot(T, T) > 1e-10 ? normalize(T) : normalize(cross(N, abs(N.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
         vec3 B = cross(N, T) * inTangent.w;
         N = normalize(mat3(T, B, N) * tn);
     }
@@ -144,6 +151,8 @@ void main()
     s.roughness = roughness;
     s.metallic = metallic;
     s.ao = m.textures[4] != VE_INVALID ? veSample(m.textures[4], uv).r : 1.0;
+    s.ao *= clamp(inColor.a, 0.0, 1.0); // baked per vertex (see above)
+    s.microShadow = 0.0;
     s.emissive = m.params[2].rgb * m.params[2].w * veSampleOr(m.textures[3], uv, vec4(1.0)).rgb;
 
     // ---- Vertex paint ------------------------------------------------------------
@@ -195,6 +204,7 @@ void main()
     vec3 color = veEvaluateLighting(s);
     if (transmittance != vec3(0.0)) color += veTranslucentLighting(s, transmittance);
 
-    outColor = vec4(color, base.a);
+    outColor = veIsCapture() ? veCaptureColor(s.emissive, inWorldPos) : vec4(color, base.a);
     outGBuffer = veGBuffer(s.normal, s.roughness);
+    outAlbedo = veGBufferAlbedo(s.albedo, s.metallic);
 }

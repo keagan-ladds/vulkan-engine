@@ -21,7 +21,7 @@ struct ApplyPush {
 ScreenSpaceReflectionsPass::ScreenSpaceReflectionsPass(float resolutionScale)
     // Premultiplied: rgb = reflection * weight, a = weight.
     : ScreenSpaceTracePass("Screen-space reflections", 10, resolutionScale,
-                           {"SSR", "ssr.frag", "ssr_apply.frag", ve::BlendMode::Premultiplied, "rt_reflections.frag"})
+                           {"SSR", "ssr.frag", "ssr_apply.frag", ve::BlendMode::Premultiplied, "rt_reflections.frag", false})
 {
     temporal.blend = 0.2f; // reflections move with parallax: keep less history than GI
 }

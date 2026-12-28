@@ -1,0 +1,22 @@
+{
+ "atlases": {
+  "guard_post": {
+   "size": 4096,
+   "texelsPerMetre": 281,
+   "objects": 42,
+   "megabytes": 10.5
+  },
+  "guard_post_alpha": {
+   "size": 256,
+   "texelsPerMetre": 289,
+   "objects": 2,
+   "megabytes": 0.1
+  }
+ },
+ "triangles": [
+  193881,
+  55370,
+  12700
+ ],
+ "colliderTriangles": 5664
+}

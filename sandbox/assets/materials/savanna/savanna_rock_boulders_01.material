@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "mode": "Opaque",
+  "albedo": "textures/savanna/savanna_rock_boulders_01_albedo.jpg",
+  "normal": "textures/savanna/savanna_rock_boulders_01_normal.jpg",
+  "metallicRoughness": "textures/savanna/savanna_rock_boulders_01_orm.jpg",
+  "occlusion": "textures/savanna/savanna_rock_boulders_01_orm.jpg",
+  "baseColor": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+  ],
+  "roughness": 1.0,
+  "metallic": 0.0,
+  "normalStrength": 1.0,
+  "vertexColorWeight": 1.0
+}

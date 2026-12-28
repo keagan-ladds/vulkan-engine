@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "mode": "Opaque",
+  "albedo": "textures/savanna/savanna_leafage_albedo.jpg",
+  "baseColor": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+  ],
+  "roughness": 0.9,
+  "metallic": 0.0,
+  "vertexColorWeight": 1.0
+}

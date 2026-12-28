@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "mode": "Cutout",
+  "albedo": "textures/homestead/thorn_leaves_albedo.png",
+  "alphaCutoff": 0.5,
+  "baseColor": [
+    1.0,
+    0.98,
+    0.62,
+    1.0
+  ],
+  "roughness": 0.5,
+  "metallic": 0.0,
+  "vertexColorWeight": 1.0,
+  "translucency": 0.45,
+  "translucencyColor": [
+    0.95,
+    1.0,
+    0.52
+  ]
+}

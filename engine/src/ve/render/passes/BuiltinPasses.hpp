@@ -6,7 +6,9 @@
 // The engine's built-in render passes (always present, can be disabled):
 //
 //   ShadowPass       Shadow      directional cascades + point light cubes
-//   OpaquePass       Opaque      clears SceneColor/SceneDepth, draws opaque + alpha-test queues
+//   DepthPrepass     Opaque      depth of the opaque meshes, so OpaquePass shades only what is visible
+//   LightVisibilityPass Opaque   sun shadow, sky visibility and ground bounce once per pixel of that depth
+//   OpaquePass       Opaque      clears SceneColor (and SceneDepth without a pre-pass), draws opaque + alpha-test queues
 //   TransparentPass  Transparent draws the transparent queue back to front
 //   VelocityPass     AfterOpaque motion vectors of moving objects (for TAA)
 //   TemporalAAPass   PostProcess temporal anti-aliasing (RendererSettings::temporalAA), before other post effects;
@@ -21,6 +23,10 @@
 #include "ve/render/passes/FullscreenPass.hpp"
 
 namespace ve {
+
+class Shader;
+
+class VendorUpscaler;
 
 /// GPU skinning of every active SkinnedMeshRenderer (first thing in the frame).
 class SkinningPass : public RenderPass {
@@ -86,6 +92,36 @@ private:
     uint32_t m_pointFacesRendered = 0, m_pointFacesCached = 0;
 };
 
+/// Lays down the depth of the opaque meshes that can take part, so OpaquePass
+/// shades each pixel once (RendererSettings::depthPrepass; nothing when off).
+class DepthPrepass : public RenderPass {
+public:
+    DepthPrepass() : RenderPass("Depth pre-pass", RenderStage::Opaque, -100) {}
+    void declare(PassBuilder& builder) override;
+    void execute(RenderContext& ctx) override;
+    void onGui() override;
+};
+
+/// How much of the sun, the lamps, the sky and the ground's bounce reaches each pixel of
+/// the depth pre-pass, worked out once per pixel for every shader that lights
+/// it (frame.lightVisibility; engine/shaders/light_visibility.frag): sun and
+/// lamps for every pixel, sky and bounce at half size and spread along each surface. Runs with
+/// the pre-pass, does nothing without it.
+class LightVisibilityPass : public RenderPass {
+public:
+    LightVisibilityPass() : RenderPass("Light visibility", RenderStage::Opaque, -90) {}
+    ~LightVisibilityPass() override;
+    void setup(RenderGraph& graph) override;
+    void prepare(FrameData& frame) override; ///< frame.globals.lightVisibility
+    void declare(PassBuilder& builder) override;
+    void execute(RenderContext& ctx) override;
+
+private:
+    TextureId m_soft = kNoTexture; ///< half size: sky and bounce of every fourth pixel
+    TextureId m_sun = kNoTexture, m_sky = kNoTexture, m_depth = kNoTexture, m_lamps = kNoTexture;
+    PipelineHandle m_softPipeline, m_pipeline;
+};
+
 /// Draws opaque geometry (meshes, instances) into SceneColor, the thin G-buffer and depth.
 class OpaquePass : public RenderPass {
 public:
@@ -97,11 +133,28 @@ public:
 };
 
 /// Draws transparent items back to front over the lit scene.
+///
+/// Items of a shader with ShaderDesc::surfaceFragment (water) are lit once per
+/// pixel (RendererSettings::surfacePass): the last of them drawn at a pixel
+/// goes into targets of its own first, and is shaded in one draw where the
+/// farthest of them comes in the order. So other transparent things are drawn over that
+/// surface even where they are under it, unless they are farther away than
+/// all of it. One such shader a frame: items of a second one are drawn as usual.
 class TransparentPass : public RenderPass {
 public:
     TransparentPass() : RenderPass("Transparent", RenderStage::Transparent) {}
+    void prepare(FrameData& frame) override; ///< whether anything is lit once per pixel this frame
     void declare(PassBuilder& builder) override;
     void execute(RenderContext& ctx) override;
+    void onGui() override;
+    /// Whether this frame lights a shader's surfaces once per pixel (see above).
+    bool surfacesShaded() const { return m_shader != nullptr; }
+
+private:
+    void drawSurfaces(RenderContext& ctx);
+
+    Shader* m_shader = nullptr; ///< this frame's, lit once per pixel (null: none)
+    TextureId m_surfaceDepth = kNoTexture, m_surfaceData = kNoTexture, m_surfaceMaterial = kNoTexture; ///< made when first needed
 };
 
 /// Depth pyramid for occlusion culling (RendererSettings::occlusionCulling):
@@ -133,8 +186,9 @@ private:
 /// changed): each is drawn again into Velocity (RG16F, where it was on screen
 /// last frame minus where it is now, in UV), where it is the visible surface.
 /// Everything else keeps the cleared value (> 10 = "not moving"), for which
-/// TAA derives the motion from depth and the camera. Vertex animation (wind,
-/// skinning) isn't included. Only runs with TAA or DLSS.
+/// TAA derives the motion from depth and the camera. Skinned meshes are
+/// drawn too, with last frame's skinned vertices, so their deformation moves;
+/// other vertex animation (wind) isn't included. Only runs with TAA or DLSS.
 class VelocityPass : public RenderPass {
 public:
     VelocityPass() : RenderPass("Motion vectors", RenderStage::AfterOpaque, -1000) {}
@@ -147,6 +201,9 @@ public:
 private:
     TextureId m_velocity = kNoTexture;
     VkPipeline m_pipeline = VK_NULL_HANDLE;
+    VkPipeline m_skinnedPipeline = VK_NULL_HANDLE; ///< two vertex streams: now and last frame
+    VkPipeline m_windPipeline = VK_NULL_HANDLE;    ///< still meshes / instances that sway, instances that move (velocity_wind.*)
+    VkPipeline m_creaturePipeline = VK_NULL_HANDLE; ///< animals of a flock (velocity_creature.vert)
     bool m_active = false;
 };
 
@@ -180,13 +237,29 @@ private:
 
 /// While Renderer::upscaling(): resamples SceneDepth into the output-sized
 /// PostDepth (Renderer::outputDepth(), for debug lines over the output) and,
-/// for Renderer::ActiveUpscaler::Dlss, fills motion vectors for every pixel
-/// (VelocityPass's, else camera motion from depth) and has DLSS write PostColor.
-/// If nothing else wrote PostColor (TAA disabled, DLSS failed), it is a
-/// bilinear blit of SceneColor. Its F1 section holds the upscaler settings.
+/// for a vendor upscaler (DLSS, FSR, XeSS), fills motion vectors for every pixel
+/// (VelocityPass's, else camera motion from depth) and has it write PostColor.
+/// If nothing else wrote PostColor (TAA disabled, the upscaler failed), it is a
+/// bilinear blit of SceneColor. With DLSS Ray Reconstruction
+/// (Renderer::rayReconstructionActive()) it first builds the diffuse and
+/// specular albedo guides from the G-buffer (rr_guides.frag). Its F1 section
+/// holds the upscaler settings.
 class UpscalePass : public RenderPass {
 public:
     UpscalePass() : RenderPass("Upscaling", RenderStage::PostProcess, -90) {}
+    /// Build the Ray Reconstruction guides every frame even while it isn't
+    /// running (to look at them, or test them). F1 > Upscaling.
+    bool buildRayReconstructionGuides = false;
+    /// Ray Reconstruction's diffuse albedo guide (RGBA16F, render size; base
+    /// colour × (1 − metallic), 1 for the sky); kNoTexture until first built.
+    TextureId diffuseAlbedoGuide() const { return m_diffuseGuide; }
+    /// Ray Reconstruction's specular albedo guide (RGBA16F, render size; the
+    /// environment BRDF's F0 × A + B, 0 for the sky); kNoTexture until first built.
+    TextureId specularAlbedoGuide() const { return m_specularGuide; }
+    /// Multiplies the jitter handed to the vendor upscaler per axis (1 or -1):
+    /// a debugging aid for a runtime whose sign convention differs (thin lines
+    /// doubling or the image swimming while still). F1 > Upscaling.
+    glm::vec2 jitterSign{1.0f, 1.0f};
     ~UpscalePass() override;
     void setup(RenderGraph& graph) override;
     void prepare(FrameData& frame) override;
@@ -195,13 +268,17 @@ public:
     void onGui() override;
 
 private:
-    enum class Mode { Off, DepthOnly, Dlss, Blit };
+    enum class Mode { Off, DepthOnly, Vendor, Blit };
     void blit(RenderContext& ctx); ///< SceneColor -> PostColor (bilinear)
     Mode m_mode = Mode::Off;
-    TextureId m_motion = kNoTexture;  ///< DLSS motion vectors (render size; created on first use)
+    bool m_guides = false;              ///< build the Ray Reconstruction guides this frame
+    TextureId m_diffuseGuide = kNoTexture, m_specularGuide = kNoTexture;
+    PipelineHandle m_guidePipeline;     ///< rr_guides.frag
+    TextureId m_motion = kNoTexture;  ///< vendor upscaler motion vectors (render size; created on first use)
     PipelineHandle m_motionPipeline;  ///< dlss_motion.frag
     VkPipeline m_depthPipeline = VK_NULL_HANDLE; ///< depth_resample.frag (writes depth only)
-    uint64_t m_lastDlssFrame = ~0ull;
+    uint64_t m_lastVendorFrame = ~0ull;
+    VendorUpscaler* m_lastVendor = nullptr; ///< (a switch resets the history)
 };
 
 /// HDR -> display. Settings are public so games can drive them (e.g. dim at night).

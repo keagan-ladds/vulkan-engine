@@ -1,0 +1,22 @@
+{
+ "atlases": {
+  "gate": {
+   "size": 2048,
+   "texelsPerMetre": 324,
+   "objects": 23,
+   "megabytes": 1.5
+  },
+  "gate_alpha": {
+   "size": 512,
+   "texelsPerMetre": 160,
+   "objects": 2,
+   "megabytes": 0.1
+  }
+ },
+ "triangles": [
+  29231,
+  8650,
+  1964
+ ],
+ "colliderTriangles": 924
+}

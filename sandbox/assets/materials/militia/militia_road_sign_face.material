@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "mode": "Opaque",
+  "albedo": "models/militia/tex/road_sign_face_albedo.png",
+  "roughness": 0.45,
+  "metallic": 0.0,
+  "retroReflection": 300.0,
+  "retroSpread": 1.0,
+  "retroRainbow": 0.5,
+  "retroMask": "models/militia/tex/road_sign_face_mask.png",
+  "retroMaskTiling": 1.0
+}

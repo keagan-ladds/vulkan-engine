@@ -74,7 +74,7 @@ TextureType TextureSettings::typeFromName(const std::filesystem::path& imageFile
         const bool sizeTag = std::all_of(word.begin(), word.end(), [](char c) { return std::isdigit(static_cast<unsigned char>(c)); }) ||
                              (word.size() >= 2 && word.back() == 'k' &&
                               std::all_of(word.begin(), word.end() - 1, [](char c) { return std::isdigit(static_cast<unsigned char>(c)); }));
-        if (sizeTag) continue;
+        if (sizeTag || word == "gl" || word == "opengl") continue; // ("nor_gl": a normal map in OpenGL's convention, which is the engine's)
         if (std::find(kNormalWords.begin(), kNormalWords.end(), word) != kNormalWords.end()) return TextureType::Normal;
         if (std::find(kDataWords.begin(), kDataWords.end(), word) != kDataWords.end()) return TextureType::Data;
         return TextureType::Color; // the last real word decides
@@ -105,6 +105,7 @@ nlohmann::json TextureSettings::toJson() const
             {"mipmaps", mipmaps},
             {"compress", compress},
             {"maxSize", maxSize},
+            {"alphaCutoff", alphaCutoff},
             {"filter", filter == TextureFilter::Nearest ? "Nearest" : "Linear"},
             {"wrap", wrap == TextureWrap::Clamp ? "Clamp" : "Repeat"}};
 }
@@ -119,6 +120,7 @@ void TextureSettings::applyJson(const nlohmann::json& j)
     if (auto it = j.find("mipmaps"); it != j.end() && it->is_boolean()) mipmaps = it->get<bool>();
     if (auto it = j.find("compress"); it != j.end() && it->is_boolean()) compress = it->get<bool>();
     if (auto it = j.find("maxSize"); it != j.end() && it->is_number()) maxSize = uint32_t(std::max(0, it->get<int>()));
+    if (auto it = j.find("alphaCutoff"); it != j.end() && it->is_number()) alphaCutoff = std::min(it->get<float>(), 1.0f);
     if (auto it = j.find("filter"); it != j.end())
         enumFromString<TextureFilter>(*it, {{"Linear", TextureFilter::Linear}, {"Nearest", TextureFilter::Nearest}}, filter);
     if (auto it = j.find("wrap"); it != j.end())
@@ -139,6 +141,7 @@ uint64_t TextureSettings::cookHash() const
     mix(mipmaps);
     mix(compress);
     mix(maxSize);
+    mix(uint64_t(int64_t(std::lround(alphaCutoff * 1000.0f))));
     return h;
 }
 

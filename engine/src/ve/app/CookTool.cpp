@@ -14,10 +14,18 @@
 //       --game <name>           which executable (default: the only one next to vecook)
 //       --level <n>             zstd level for the archive (default 9; 0 = store)
 //   vecook --world <scene>      also cook that scene's world: terrain sectors, the
-//                               foliage on them, environment maps, grass masks
+//                               foliage on them, environment maps, grass masks,
+//                               the cubes of its reflection probes
 //                               (repeatable; cooked/world/; --force: all; navmesh tiles
-//                               are kept as the game builds them)
+//                               are kept as the game builds them), and the impostors
+//                               its foliage bakes (cooked/generated/impostors/)
+//       --world-only            ...and nothing else: no asset is cooked ahead (those
+//                               the scene uses are, if they are out of date)
 //   vecook --out <dir> <assets folder>...
+//
+// Every cook also writes the generated data the program registered
+// (ve/assets/GeneratedData.hpp: the clouds' noise volume and storm map, ...) to
+// cooked/generated/, so the game doesn't compute it when it starts.
 //
 // The same from the game's own executable (`<game> --cook [options]`, calling
 // ve::cookToolMain): it also knows the game's registered types, so prefab
@@ -43,17 +51,24 @@
 //     *.tmp, *~), and anything matched by <assets>/.vepackignore: one glob per
 //     line, '#' comments; '*' and '?' within a path segment, '**' across
 //     segments; no '/' = matched against the file name; a trailing '/' = a folder.
-// plus the compiled shaders (build/bin/shaders/*.spv) and data the engine
-// generated into the cache (cooked/generated/: e.g. the cloud noise, written
-// by the first run of the game) and cooked terrain sectors (cooked/world/).
+// plus the compiled shaders (build/bin/shaders/*.spv), the generated data
+// (cooked/generated/: e.g. the cloud noise and storm map, cooked above, and
+// impostors the game baked) and cooked terrain sectors (cooked/world/).
 // =============================================================================
 
 #include "ve/app/CookTool.hpp"
 
+#include <ve/assets/AssetManager.hpp>
 #include <ve/assets/Cookers.hpp>
+#include <ve/assets/GeneratedData.hpp>
 #include <ve/core/Engine.hpp>
 #include <ve/scene/Scene.hpp>
 #include <ve/scene/SceneSerializer.hpp>
+#include <ve/render/ReflectionProbes.hpp>
+#include <ve/render/Renderer.hpp>
+#include <ve/scene/Components.hpp>
+#include <ve/ui/UiLayer.hpp>
+#include <ve/world/ProbeCook.hpp>
 #include <ve/world/Terrain.hpp>
 #include <ve/world/Vegetation.hpp>
 #include <ve/core/Jobs.hpp>
@@ -82,7 +97,8 @@ void usage()
 {
     std::puts("usage: vecook [--out <cache dir>] [--force] [--check] [--clean] [--quiet] [assets folder...]\n"
               "       vecook --package <release dir> [--loose] [--game <executable>] [--level <0-19>] [...]\n"
-              "       vecook --world <scene> [...]   also cook that scene's terrain, foliage, maps and grass (cooked/world/)\n"
+              "       vecook --world <scene> [...]   also cook that scene's terrain, foliage, maps, grass and reflection probes (cooked/world/)\n"
+              "       vecook --world-only --world <scene>   that, without cooking every asset first\n"
               "Cooks every cookable file under the asset folders into the cook cache (images -> BC4 / BC5 / BC7 KTX2,\n"
               "WAV / FLAC -> Ogg Vorbis, glTF -> .vemodel with LODs / impostors; settings: <file>.texture / .audio / .model). --package then writes a release folder:\n"
               "the game's executable and data.vepak (or, with --loose, assets/ cooked/ shaders/). See the header of\n"
@@ -182,6 +198,52 @@ std::string human(uint64_t bytes)
     return b;
 }
 
+/// Writes the cubes of a scene's reflection probes to the cook cache
+/// (ve/world/ProbeCook.hpp): the camera visits each probe while frames are
+/// drawn, as in the game, until its cube is captured and kept.
+/// @param camera an object with the scene's highest-priority Camera
+/// @return cubes captured, or -1 if a probe didn't finish
+int cookProbes(ve::Engine& engine, ve::Scene& scene, ve::GameObject& camera, bool force, size_t& probes)
+{
+    auto* pass = engine.renderer().graph().findPass<ve::ReflectionProbePass>();
+    if (!pass) return -1;
+    pass->setStore(ve::probe_cook::store(engine.assets().cooking()));
+    if (force) pass->invalidate();
+    ve::ReflectionProbeSettings& settings = engine.renderer().settings().reflectionProbes;
+    settings.enabled = true;
+    settings.cameraProbe = false;
+    settings.relightFaces = 0;
+    std::vector<ve::ReflectionProbe*> todo;
+    scene.forEachActive<ve::ReflectionProbe>([&](ve::ReflectionProbe& p) { todo.push_back(&p); });
+    probes = todo.size();
+    const uint32_t before = pass->saves();
+    ve::Time time;
+    time.deltaTime = time.unscaledDeltaTime = 1.0f / 30.0f;
+    bool finished = true;
+    for (ve::ReflectionProbe* probe : todo) {
+        const glm::mat4& m = probe->transform().worldMatrix();
+        camera.transform().setPosition(glm::vec3(m * glm::vec4(probe->offset + probe->captureOffset, 1.0f)));
+        // (Terrain, foliage and pipelines around it arrive over a few frames; the cube waits for them.)
+        const auto start = std::chrono::steady_clock::now();
+        for (int frame = 0; frame < 30 || !pass->ready(probe) || pass->busy(); ++frame) {
+            if (std::chrono::steady_clock::now() - start > std::chrono::minutes(10)) {
+                finished = false;
+                break;
+            }
+            engine.ui().beginFrame();
+            scene.startPending();
+            scene.update(time.deltaTime, true); // (paused: things that shape the place run, the game doesn't)
+            scene.lateUpdate(time.deltaTime, true);
+            engine.assets().updateMaterials();
+            engine.assets().updateCooking();
+            engine.renderer().render(scene, time);
+            engine.ui().endFrameIfNotRendered();
+            scene.flushDestroyed();
+        }
+    }
+    return finished ? int(pass->saves() - before) : -1;
+}
+
 } // namespace
 
 namespace ve {
@@ -194,7 +256,7 @@ int cookToolMain(int argc, char** argv)
     std::vector<fs::path> roots;
     std::vector<std::string> worlds; // scenes whose terrain sectors to cook (--world)
     std::string game;
-    bool force = false, check = false, clean = false, quiet = false, loose = false;
+    bool force = false, check = false, clean = false, quiet = false, loose = false, worldOnly = false;
     int level = 9;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
@@ -203,6 +265,7 @@ int cookToolMain(int argc, char** argv)
         else if (a == "--game" && i + 1 < argc) game = argv[++i];
         else if (a == "--level" && i + 1 < argc) level = std::clamp(std::atoi(argv[++i]), 0, 19);
         else if (a == "--world" && i + 1 < argc) worlds.emplace_back(argv[++i]);
+        else if (a == "--world-only") worldOnly = true;
         else if (a == "--loose") loose = true;
         else if (a == "--force") force = true;
         else if (a == "--check") check = true;
@@ -218,6 +281,10 @@ int cookToolMain(int argc, char** argv)
         } else {
             roots.emplace_back(a);
         }
+    }
+    if (worldOnly && (worlds.empty() || check || clean || !packageDir.empty())) {
+        std::fprintf(stderr, "vecook: --world-only goes with --world <scene>, not with --check, --clean or --package\n");
+        return 2;
     }
     const fs::path exeDir = ve::executableDirectory();
     if (roots.empty()) {
@@ -303,12 +370,27 @@ int cookToolMain(int argc, char** argv)
                 orphans.push_back(it->path());
         }
     }
+    // Generated data (ve/assets/GeneratedData.hpp): the registered blocks the cache doesn't hold yet.
+    std::vector<const ve::GeneratedData*> generatedTodo;
+    for (const ve::GeneratedData& g : ve::generatedData()) {
+        if (!force && ve::generatedDataCooked(out, g)) continue;
+        generatedTodo.push_back(&g);
+        if (check) std::printf("  stale: generated/%s.bin\n", g.name.c_str());
+    }
+    const size_t generatedCurrent = ve::generatedData().size() - generatedTodo.size();
     if (check) {
         for (const fs::path& o : orphans) std::printf("  orphan: %s\n", o.string().c_str());
         const size_t cookable = expected.size();
-        std::printf("vecook: %zu to cook, %zu current, %zu orphaned, %zu left to the game\n", todo.size(), cookable - todo.size() - unsupported,
-                    orphans.size(), unsupported);
-        return todo.empty() && orphans.empty() ? 0 : 1;
+        std::printf("vecook: %zu to cook, %zu current, %zu orphaned, %zu left to the game\n", todo.size() + generatedTodo.size(),
+                    cookable - todo.size() - unsupported + generatedCurrent, orphans.size(), unsupported);
+        return todo.empty() && generatedTodo.empty() && orphans.empty() ? 0 : 1;
+    }
+
+    if (worldOnly) {
+        std::printf("  (%zu assets left as they are: --world-only)\n", todo.size() + generatedTodo.size());
+        for (size_t i : todo) expected.erase(assets[i].cooked.lexically_normal()); // (not counted as current)
+        todo.clear();
+        generatedTodo.clear();
     }
 
     // Cook, spread over the worker threads.
@@ -339,6 +421,19 @@ int cookToolMain(int argc, char** argv)
         if (!quiet) std::printf("  %-48s %s %8s %6.0f ms\n", a.name.c_str(), r.summary.c_str(), human(r.bytes).c_str(), ms);
     };
     ve::jobs::parallelFor(cpuTodo.size(), [&](size_t k) { cookOne(assets[cpuTodo[k]]); });
+    // Generated data, one block at a time (a generator spreads over the cores itself).
+    for (const ve::GeneratedData* g : generatedTodo) {
+        const auto c0 = std::chrono::steady_clock::now();
+        const std::vector<uint8_t> bytes = ve::cookGeneratedData(out, *g);
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - c0).count();
+        const std::string name = "generated/" + g->name + ".bin";
+        if (!ve::generatedDataCooked(out, *g)) {
+            ++failed;
+            std::fprintf(stderr, "  FAILED %s\n", name.c_str());
+            continue;
+        }
+        if (!quiet) std::printf("  %-48s generated %8s %6.0f ms\n", name.c_str(), human(bytes.size()).c_str(), ms);
+    }
     std::unique_ptr<ve::Engine> engine;
     auto startEngine = [&](const char* forWhat) {
         // A headless engine for the renderer, reading the same asset folders and
@@ -381,6 +476,12 @@ int cookToolMain(int argc, char** argv)
             ++failed;
             break;
         }
+        // Impostors the world's foliage bakes go to the impostor cache now
+        // (compressed; bakeImpostorCached), so the game loads them.
+        ve::AssetManager::CookOptions cooking = engine->assets().cooking();
+        cooking.cookOnDemand = true;
+        cooking.synchronous = true;
+        engine->assets().setCooking(cooking);
         ve::Scene& scene = engine->scene();
         scene.clear();
         try {
@@ -451,7 +552,7 @@ int cookToolMain(int argc, char** argv)
             std::printf("  %s terrain '%s': environment maps %d of %d sectors current %6.0f ms\n", world.c_str(), t.name().c_str(), current,
                         n.x * n.y, ms);
         });
-        // Grass masks last: they read the maps (if their rules do), cooked just above.
+        // Grass masks: they read the maps (if their rules do), cooked just above.
         scene.forEachActive<ve::GrassLayer>([&](ve::GrassLayer& g) {
             const auto c0 = std::chrono::steady_clock::now();
             std::string error;
@@ -463,6 +564,21 @@ int cookToolMain(int argc, char** argv)
             }
             std::printf("  %s grass '%s': cooked %d mask sectors %6.0f ms\n", world.c_str(), g.name().c_str(), cooked, ms);
         });
+        // Reflection probes last: their cubes are of the finished place.
+        {
+            const auto c0 = std::chrono::steady_clock::now();
+            ve::GameObject& eye = scene.spawn("vecook camera");
+            eye.addComponent<ve::Camera>().priority = 1000000;
+            size_t probes = 0;
+            const int cooked = cookProbes(*engine, scene, eye, force, probes);
+            const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - c0).count();
+            if (cooked < 0) {
+                std::fprintf(stderr, "  FAILED %s reflection probes: one did not finish\n", world.c_str());
+                ++failed;
+            } else if (probes > 0) {
+                std::printf("  %s reflection probes: captured %d of %zu %6.0f ms\n", world.c_str(), cooked, probes, ms);
+            }
+        }
     }
     if (clean) {
         for (const fs::path& o : orphans) {
@@ -472,8 +588,9 @@ int cookToolMain(int argc, char** argv)
         }
     }
     const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-    std::printf("vecook: cooked %zu (%d failed), %zu already current, %zu left to the game%s in %.1f s\n", todo.size() - size_t(failed.load()),
-                failed.load(), expected.size() - todo.size() - unsupported, unsupported,
+    std::printf("vecook: cooked %zu (%d failed), %zu already current, %zu left to the game%s in %.1f s\n",
+                todo.size() + generatedTodo.size() - size_t(failed.load()), failed.load(),
+                expected.size() - todo.size() - unsupported + generatedCurrent, unsupported,
                 clean ? (", " + std::to_string(orphans.size()) + " orphans removed").c_str() : "", seconds);
     for (const auto& [name, s] : sizes) std::printf("  %s: %s -> %s\n", name.c_str(), human(s.first).c_str(), human(s.second).c_str());
     if (failed > 0) {

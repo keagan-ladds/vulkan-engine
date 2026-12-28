@@ -32,6 +32,8 @@ private:
     int m_cookStage = 0, m_cookFrame = 0;
     // Big worlds in the editor (SAVANNA_EDITORTEST=bigworld, phase 8).
     void bigWorld();
+    void playerStart(); // SAVANNA_EDITORTEST=start
+    int m_startFrame = 0; // ... the frame its scene was in at
     /// The river editing checks (true: not done, call again next frame).
     bool waterChecks();
     int m_waterStage = 0, m_waterFrame = 0;

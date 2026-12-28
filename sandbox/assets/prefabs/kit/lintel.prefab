@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "object": {
+    "type": "GameObject",
+    "name": "Open bay",
+    "active": true,
+    "position": [
+      0,
+      0,
+      0
+    ],
+    "rotation": [
+      0,
+      0,
+      0,
+      1
+    ],
+    "scale": [
+      1,
+      1,
+      1
+    ],
+    "components": [
+      {
+        "type": "ModelInstance",
+        "enabled": true,
+        "fields": {
+          "path": "models/kit/lintel.gltf",
+          "staticColliders": true
+        }
+      }
+    ]
+  },
+  "icon": {
+    "size": 192,
+    "yaw": 35.0,
+    "pitch": 20.0
+  }
+}

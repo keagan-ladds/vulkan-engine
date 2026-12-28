@@ -1,5 +1,12 @@
 #include "vfx/RiverWater.hpp"
 
+#include "vfx/Atmosphere.hpp"
+#include "vfx/FoamSheet.hpp"
+
+#include <ve/assets/AssetManager.hpp>
+#include <ve/assets/GeneratedData.hpp>
+#include <ve/core/Engine.hpp>
+
 #include <ve/render/FrameData.hpp>
 #include <ve/render/Material.hpp>
 #include <ve/render/Renderer.hpp>
@@ -11,6 +18,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <filesystem>
 #include <vector>
 
 namespace vfx {
@@ -96,7 +104,7 @@ void riverWaterMaterial(ve::Renderer& r, const ve::WaterLook& look, const ve::Wa
     // The shader and texture are shared by every water body's material, and
     // live as long as one of those does (each holds them).
     static std::weak_ptr<ve::Shader> sharedShaders[2]; // full, far
-    static std::weak_ptr<ve::Texture> sharedRipples;
+    static std::weak_ptr<ve::Texture> sharedRipples, sharedFoam;
     if (!material) {
         std::shared_ptr<ve::Shader> shader = sharedShaders[kind.far ? 1 : 0].lock();
         if (!shader) {
@@ -104,6 +112,15 @@ void riverWaterMaterial(ve::Renderer& r, const ve::WaterLook& look, const ve::Wa
             desc.name = kind.far ? "River water (far)" : "River water";
             desc.vertex = "river.vert";
             desc.fragment = kind.far ? "river_far.frag" : "river.frag";
+            if (!kind.far) {
+                // Split by distance near the camera and displaced by the
+                // ripples (where the device can; see river.tesc).
+                desc.tessControl = "river.tesc";
+                desc.tessEvaluation = "river.tese";
+                // Lit once per pixel, whatever the triangles' size (ve_surface.glsl).
+                desc.surfaceFragment = "river_surface.frag";
+                desc.surfaceShade = "river_shade.frag";
+            }
             desc.blend = ve::BlendMode::AlphaBlend;
             desc.queue = ve::RenderQueue::Transparent;
             desc.depthWrite = false;
@@ -126,6 +143,20 @@ void riverWaterMaterial(ve::Renderer& r, const ve::WaterLook& look, const ve::Wa
         material->setTextureIndex(0, lut != ve::kNoTexture ? r.graph().sampled(lut) : ve::kInvalidIndex);
         material->setTexture(1, ripples);
         if (!kind.far) {
+            // The foam sheet (cooked with the game's assets; made here and cached when it wasn't).
+            std::shared_ptr<ve::Texture> foam = sharedFoam.lock();
+            if (!foam) {
+                registerGeneratedData();
+                std::filesystem::path cache;
+                if (ve::Engine::exists()) cache = ve::Engine::get().assets().cooking().cacheDir;
+                const std::vector<uint8_t> px = ve::loadGeneratedData(cache, kFoamSheetName);
+                foam = ve::Texture::create2D(r, kFoamSheetSize, kFoamSheetSize, VK_FORMAT_R8G8B8A8_UNORM, px.data(), px.size(), true,
+                                             ve::SamplerType::LinearRepeat, "water foam");
+                sharedFoam = foam;
+            }
+            material->setTexture(2, foam);
+        }
+        if (!kind.far) {
             // The scene behind the water (WaterRefractionPass; none: blend over it instead).
             const ve::TextureId behind = r.graph().texture("WaterRefraction");
             material->setTextureIndex(3, behind != ve::kNoTexture ? r.graph().sampled(behind) : ve::kInvalidIndex);
@@ -138,6 +169,14 @@ void riverWaterMaterial(ve::Renderer& r, const ve::WaterLook& look, const ve::Wa
                                 kind.far ? 0.0f : std::max(kind.farDistance, 0.0f)});
     material->setVector(4, {std::max(look.caustics, 0.0f), std::max(look.causticScale, 0.25f), std::max(look.refraction, 0.0f),
                                 std::clamp(look.causticDispersion, 0.0f, 1.0f)});
+    if (!kind.far) {
+        // Tessellation (river.tesc / river.tese; most levels 1 = off).
+        const ve::WaterTessellationSettings& t = kind.tessellation;
+        const bool on = t.enabled && r.device().features().tessellation;
+        material->setVector(5, {std::clamp(t.edgePixels, 4.0f, 64.0f), std::clamp(t.minEdge, 0.02f, 1.0f), std::clamp(t.distance, 8.0f, 400.0f),
+                                on ? float(std::clamp(t.maxLevel, 1, 64)) : 1.0f});
+        material->setVector(6, {std::max(look.waveHeight, 0.0f), 0.0f, 0.0f, 0.0f});
+    }
 }
 
 // --- WaterRefractionPass -----------------------------------------------------

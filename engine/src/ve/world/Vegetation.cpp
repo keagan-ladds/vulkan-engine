@@ -260,7 +260,7 @@ std::string FoliageType::meshKey() const
 {
     std::ostringstream key;
     key << mesh << '|' << library << '|' << int(lodMode) << '|' << lodThresholds.x << ',' << lodThresholds.y << ','
-        << lodThresholds.z << '|' << autoLods << '|' << impostor << '|' << int(collision) << '|' << colliderSize.x << ','
+        << lodThresholds.z << '|' << autoLods << '|' << impostor << '|' << meshLevels << '|' << int(collision) << '|' << colliderSize.x << ','
         << colliderSize.y << ',' << colliderSize.z << '|' << colliderUserValue << '|' << states;
     return key.str();
 }
@@ -268,8 +268,12 @@ std::string FoliageType::meshKey() const
 std::shared_ptr<const FoliageMeshes> FoliageType::meshes(Renderer& r)
 {
     std::string key = meshKey();
-    if (key == m_meshKey) return m_meshes;
+    if (key == m_meshKey) {
+        applyWind();
+        return m_meshes;
+    }
     m_meshKey = std::move(key);
+    m_windApplied = glm::vec3(-1.0f); // new materials
     const std::string owner = "FoliageType '" + gameObject().name() + "'";
     m_meshes = buildMeshes(r, mesh, library, owner);
     // Extra states: "Name = library name or glTF path(s)"; a spec with a '.' is a file.
@@ -286,7 +290,23 @@ std::shared_ptr<const FoliageMeshes> FoliageType::meshes(Renderer& r)
         }
         m_stateMeshes.push_back({name, sm ? sm : std::make_shared<FoliageMeshes>()});
     }
+    applyWind();
     return m_meshes;
+}
+
+void FoliageType::applyWind()
+{
+    const glm::vec3 wind(std::max(0.0f, windSway), std::max(0.0f, windFlutter), std::max(0.0f, windBranch));
+    if (!m_meshes || wind == m_windApplied) return;
+    m_windApplied = wind;
+    for (const std::vector<InstanceLod>& chain : m_meshes->variants) {
+        if (chain.empty() || !chain.front().mesh) continue;
+        // The sway is given at the model's top (setWind's height).
+        const float top = std::max(chain.front().mesh->bounds().max.y, 0.1f);
+        for (const InstanceLod& lod : chain)
+            for (const std::shared_ptr<Material>& m : lod.materials)
+                if (auto* sm = dynamic_cast<StandardMaterial*>(m.get())) sm->setWind(wind.x, wind.y, top).setWindBranch(wind.z);
+    }
 }
 
 std::shared_ptr<const FoliageMeshes> FoliageType::buildMeshes(Renderer& r, const std::string& meshPath, const std::string& libraryName,
@@ -343,9 +363,14 @@ std::shared_ptr<const FoliageMeshes> FoliageType::buildMeshes(Renderer& r, const
                               ".model to cook it");
             if (levelCount == 0) levelCount = v.levels.size() + c.simplify.size();
             c.levels = std::move(v.levels);
-            c.maxLevels = impostor || c.cookedImpostor ? 3 : 4;
+            const bool withImpostor = impostor || c.cookedImpostor;
+            c.maxLevels = withImpostor ? size_t(std::clamp(meshLevels, 1, 3)) : 4;
             c.impostor = impostor;
+            const size_t meshCount = std::min(c.levels.size() + c.simplify.size(), c.maxLevels);
             for (size_t i = 0; i < 4; ++i) c.switches.push_back(threshold(i));
+            // Mesh levels cut short (meshLevels): the impostor takes over the
+            // last level's range, to the end (as after LOD2).
+            if (withImpostor && meshCount == c.maxLevels) c.switches[meshCount] = threshold(3);
             std::vector<InstanceLod> chain = buildLodChain(r, std::move(c));
             out->variants.push_back(std::move(chain));
             if (!v.collider.vertices.empty()) authoredColliders.push_back(v.collider);
@@ -358,7 +383,7 @@ std::shared_ptr<const FoliageMeshes> FoliageType::buildMeshes(Renderer& r, const
                 log::warnOnce(owner + ": some variants have *_COL shapes and some don't: colliders ignored");
         }
         log::info("{}: {} variant(s) from {}, {} level(s){}, {} authored collider(s)", owner, model.variants.size(), meshPath,
-                  levelCount, model.cooked ? " (cooked LODs)" : impostor ? " + impostor" : "", authoredColliders.size());
+                  levelCount, !model.cooked.empty() ? " (cooked LODs)" : impostor ? " + impostor" : "", authoredColliders.size());
     } else {
         return nullptr;
     }
@@ -677,7 +702,7 @@ void Foliage::rebuild()
         // name (the default seed) and how many variants there are.
         Json fields = Json::parse(fieldsOf("FoliageType", t), nullptr, false);
         if (fields.is_object())
-            for (const char* k : {"mesh", "library", "lodThresholds", "autoLods", "impostor", "lodMode", "lodDistances", "collision",
+            for (const char* k : {"mesh", "library", "lodThresholds", "autoLods", "impostor", "meshLevels", "lodMode", "lodDistances", "collision",
                                   "colliderSize", "colliderUserValue", "colliderSurface", "viewDistance", "shadowDistance", "castShadows",
                                   "colliderDistance", "maxInstances", "farDistance", "farMaxInstances", "states", "promoteDistance", "promoteType"})
                 fields.erase(k);
@@ -866,7 +891,7 @@ std::string GrassLayer::state() const
     // What needs new textures / meshes / shaders (the rest is applied live).
     std::ostringstream s;
     s << mesh << '|' << lodDistances.x << ',' << lodDistances.y << ',' << lodDistances.z << '|' << texture << '|' << cards
-      << '|' << bladesPerClump << '|' << clumpRadius << '|' << fragmentShader << '|' << biomes << '|' << biomeThreshold
+      << '|' << bladesPerClump << '|' << bladeSegments << '|' << bladeCurve << '|' << clumpRadius << '|' << fragmentShader << '|' << biomes << '|' << tintBiomes << '|' << biomeThreshold
       << '|' << minGroundHeight << '|' << maxGroundHeight << '|' << maxSlope << '|' << inWater << ',' << minWaterDepth << ','
       << maxWaterDepth << '|' << patchFrequency << '|'
       << patchContrast << '|' << patchOffset << '|' << colorFrequency << '|' << heightFrequency << '|' << heightVariation
@@ -918,6 +943,7 @@ void GrassLayer::update(float dt)
     GrassDesc& d = m_pass->desc();
     d.colorA = colorA;
     d.colorB = colorB;
+    d.tintColor = tintColor;
     d.alphaCutoff = alphaCutoff;
     d.minHeight = minHeight;
     d.maxHeight = std::max(maxHeight, minHeight);
@@ -929,6 +955,10 @@ void GrassLayer::update(float dt)
     d.fadeStart = fadeStart;
     d.farDensity = farDensity;
     d.shadowDistance = shadowDistance;
+    d.shadowLod = shadowLod;
+    d.selfShade = selfShade;
+    d.backlight = backlight;
+    d.bladeLight = bladeLight;
     d.lodBlend = lodBlend;
 }
 
@@ -1018,11 +1048,20 @@ std::vector<GrassLayer::Exclusion> GrassLayer::exclusions() const
     return out;
 }
 
+std::function<glm::vec4(glm::vec2)> GrassLayer::maskFunction() const
+{
+    Terrain* terrain = Terrain::find(scene());
+    return terrain ? makeMask(terrain->data(), exclusions()) : nullptr;
+}
+
 std::function<glm::vec4(glm::vec2)> GrassLayer::makeMask(const std::shared_ptr<const TerrainData>& td,
                                                          std::vector<Exclusion> exclusions) const
 {
     const std::string self = "GrassLayer '" + name() + "'";
     auto weights = parseBiomeWeights(biomes, *td, self);
+    // The tint's own rules (GrassDesc::tinted is set from the same test in rebuild()).
+    const bool tinted = !tintBiomes.empty();
+    const auto tintWeights = tinted ? parseBiomeWeights(tintBiomes, *td, self + " tintBiomes") : std::vector<std::pair<int, float>>{};
     std::string envError;
     const std::vector<TerrainMapRule> rules = TerrainMapRule::parse(environment, &envError);
     if (!envError.empty()) log::warnOnce(self + " environment: " + envError);
@@ -1087,7 +1126,8 @@ std::function<glm::vec4(glm::vec2)> GrassLayer::makeMask(const std::shared_ptr<c
                 density *= r.factor(maps->value(r.map, p));
             }
         if (density <= 0.0f) return glm::vec4(0.0f);
-        const float colorMix = c.colorFrequency > 0.0f ? noise::fbm(p * c.colorFrequency, 3, 31 + s) : 0.5f;
+        float colorMix = c.colorFrequency > 0.0f ? noise::fbm(p * c.colorFrequency, 3, 31 + s) : 0.5f;
+        if (tinted) colorMix = grassColorMix(colorMix, tintWeights.empty() ? 0.0f : biomeDensity(tintWeights, *td, p)); // (no rule parsed: no tint)
         const float heightScale =
             c.heightFrequency > 0.0f ? glm::mix(1.0f - c.heightVariation, 1.0f, noise::fbm(p * c.heightFrequency, 2, 13 + s)) : 1.0f;
         return glm::vec4(density, colorMix, heightScale * sub.y, fine.empty() ? 0.0f : fineCleared(p));
@@ -1107,7 +1147,7 @@ std::function<glm::vec4(glm::vec2)> GrassLayer::makeMask(const std::shared_ptr<c
         // The settings the mask reads (not the look or the drawing).
         Json fields = Json::parse(fieldsOf("GrassLayer", this), nullptr, false);
         Json kept = Json::object();
-        for (const char* k : {"biomes", "biomeThreshold", "environment", "minGroundHeight", "maxGroundHeight", "maxSlope", "inWater",
+        for (const char* k : {"biomes", "tintBiomes", "biomeThreshold", "environment", "minGroundHeight", "maxGroundHeight", "maxSlope", "inWater",
                               "minWaterDepth", "maxWaterDepth", "patchFrequency",
                               "patchContrast", "patchOffset", "colorFrequency", "heightFrequency", "heightVariation", "seed", "maskResolution"})
             if (fields.is_object() && fields.contains(k)) kept[k] = fields[k];
@@ -1212,8 +1252,12 @@ void GrassLayer::rebuild()
 
     m_exclusions = exclusions();
     d.mask = makeMask(td, m_exclusions);
+    d.tinted = !tintBiomes.empty();
+    d.tintColor = tintColor;
     d.detail = makeDetail(m_exclusions);
     d.bladesPerClump = uint32_t(std::max(bladesPerClump, 1));
+    d.bladeSegments = uint32_t(std::clamp(bladeSegments, 1, 6));
+    d.bladeCurve = bladeCurve;
     d.clumpRadius = clumpRadius;
     d.castShadows = castShadows;
     d.fragmentShader = fragmentShader;
@@ -1504,12 +1548,16 @@ void registerVegetationTypes(TypeRegistry& r)
     });
     r.add<FoliageType>("FoliageType", [](TypeBuilder<FoliageType>& t) {
         t.category("World");
-        t.field("mesh", &FoliageType::mesh).assets(".gltf .glb").tooltip("glTF with *_LOD0, *_LOD1... (and *_COL) nodes, or 'a.glb; b.glb'");
+        t.field("mesh", &FoliageType::mesh).assets(".gltf .glb").tooltip("glTF with *_LOD0, *_LOD1... (and *_COL) nodes, or 'lod0.glb; lod1.glb'; 'a.glb | b.glb' = variants from several models");
         t.field("library", &FoliageType::library).tooltip("MeshLibrary name (meshes built in code); used when mesh is empty");
         t.enumField("lodMode", &FoliageType::lodMode, {"Screen size", "Distance"});
         t.field("lodThresholds", &FoliageType::lodThresholds).tooltip("LOD0->1, 1->2, 2->3: screen fraction or metres");
         t.field("autoLods", &FoliageType::autoLods).range(0.0f, 2.0f).tooltip("one-level meshes: add simplified levels");
         t.field("impostor", &FoliageType::impostor);
+        t.field("meshLevels", &FoliageType::meshLevels).range(1.0f, 3.0f).tooltip("with an impostor: mesh levels before it (1 = LOD0, then the impostor)");
+        t.field("windSway", &FoliageType::windSway).range(0.0f, 0.5f).speed(0.002f).tooltip("m the top moves per m/s of wind (0 = still)");
+        t.field("windFlutter", &FoliageType::windFlutter).range(0.0f, 0.05f).speed(0.0005f).tooltip("quick shaking of the leaves, m per m/s");
+        t.field("windBranch", &FoliageType::windBranch).range(0.0f, 0.5f).speed(0.002f).tooltip("m a branch tip swings per m/s of wind (models with painted wind weights)");
         t.enumField("collision", &FoliageType::collision,
                     {"Auto", "None", "Capsule", "Cylinder", "Sphere", "Box", "Convex hull"});
         t.field("colliderSize", &FoliageType::colliderSize).tooltip("capsule/cylinder: radius, height; sphere: radius; box: size");
@@ -1623,11 +1671,16 @@ void registerVegetationTypes(TypeRegistry& r)
         t.field("cards", &GrassLayer::cards).range(0.0f, 8.0f).tooltip("no mesh: crossed quads textured with `texture`");
         t.field("colorA", &GrassLayer::colorA).color();
         t.field("colorB", &GrassLayer::colorB).color();
+        t.field("tintBiomes", &GrassLayer::tintBiomes)
+            .tooltip("biome rules like `biomes`: the grass is tinted towards tintColor by their summed weight (greener by a river). Empty = no tint");
+        t.field("tintColor", &GrassLayer::tintColor).color();
         t.field("alphaCutoff", &GrassLayer::alphaCutoff).range(0.0f, 1.0f).speed(0.01f);
         t.field("minHeight", &GrassLayer::minHeight).range(0.01f, 20.0f).speed(0.01f);
         t.field("maxHeight", &GrassLayer::maxHeight).range(0.01f, 20.0f).speed(0.01f);
         t.field("bladeWidth", &GrassLayer::bladeWidth).range(0.001f, 1.0f).speed(0.001f);
         t.field("bladesPerClump", &GrassLayer::bladesPerClump).range(1.0f, 32.0f);
+        t.field("bladeSegments", &GrassLayer::bladeSegments).range(1.0f, 6.0f).tooltip("pieces along each blade: 1 = a straight triangle, 3 arcs smoothly");
+        t.field("bladeCurve", &GrassLayer::bladeCurve).range(0.0f, 1.0f).speed(0.01f).tooltip("how far blades arc over, as a fraction of their height");
         t.field("clumpRadius", &GrassLayer::clumpRadius).range(0.0f, 5.0f).speed(0.01f);
         t.field("maxTilt", &GrassLayer::maxTilt).range(0.0f, 1.5f).speed(0.01f);
         t.field("sway", &GrassLayer::sway).range(0.0f, 5.0f).speed(0.01f);
@@ -1655,6 +1708,10 @@ void registerVegetationTypes(TypeRegistry& r)
         t.field("maskResolution", &GrassLayer::maskResolution).range(0.05f, 8.0f).speed(0.01f).tooltip("mask texels per metre");
         t.field("castShadows", &GrassLayer::castShadows);
         t.field("shadowDistance", &GrassLayer::shadowDistance).range(0.0f, 500.0f);
+        t.field("shadowLod", &GrassLayer::shadowLod).range(0, 3).tooltip("casts shadows from this many LODs further down than the one seen: for tufts with many triangles");
+        t.field("selfShade", &GrassLayer::selfShade).range(0.0f, 2.0f).speed(0.01f).tooltip("beyond its shadows: how deep the clumps stand in each other's shade (0 = full sun to the foot)");
+        t.field("backlight", &GrassLayer::backlight).range(0.0f, 20.0f).speed(0.05f).tooltip("how strongly the blades glow with the sun behind them: 1 = a faint sheen, 6 to 10 = dry grass at sunset");
+        t.field("bladeLight", &GrassLayer::bladeLight).range(0.0f, 1.0f).speed(0.01f).tooltip("0 = the sun lights the field as it does the ground; 1 = as upright blades: a low sun strikes them square and shines through");
     });
 }
 

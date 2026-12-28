@@ -22,8 +22,14 @@ GameObject& Scene::instantiate(const Model& model, GameObject* parent, bool stat
 
     // Recursively create one GameObject per glTF node.
     std::vector<GameObject*> objects(model.nodes.size(), nullptr);
+    // Nodes that are another node's coarser LOD level or collision shape
+    // (Model::nodeRoles) aren't objects of their own.
+    static const ModelNodeRole kPlain;
+    auto roleOf = [&](int n) -> const ModelNodeRole& { return model.nodeRoles.empty() ? kPlain : model.nodeRoles[size_t(n)]; };
     std::function<void(int, GameObject&)> build = [&](int nodeIndex, GameObject& parentObj) {
         const ModelNode& node = model.nodes[nodeIndex];
+        const ModelNodeRole& role = roleOf(nodeIndex);
+        if (role.consumed) return;
         GameObject& go = spawn(node.name.empty() ? std::string("Node") : node.name);
         objects[size_t(nodeIndex)] = &go;
         go.setParent(&parentObj, false);
@@ -41,9 +47,11 @@ GameObject& Scene::instantiate(const Model& model, GameObject* parent, bool stat
             auto& skinned = go.addComponent<SkinnedMeshRenderer>();
             skinned.materials = model.meshMaterials[node.mesh];
         } else if (node.mesh >= 0) {
-            go.addComponent<MeshRenderer>(model.meshes[node.mesh], model.meshMaterials[node.mesh]);
+            go.addComponent<MeshRenderer>(model.meshes[node.mesh], model.meshMaterials[node.mesh]).lods = role.lods;
             if (staticColliders) {
-                Collider c = EngineAccess::physics().meshCollider(model.meshes[node.mesh], model.meshData[node.mesh]);
+                // Its authored collision shape (a `_COL` sibling) if it has one, else its own triangles.
+                const int shape = role.collider >= 0 ? role.collider : node.mesh;
+                Collider c = EngineAccess::physics().meshCollider(model.meshes[shape], model.meshData[shape]);
                 go.addComponent<Rigidbody>(c, BodyType::Static);
             }
         }

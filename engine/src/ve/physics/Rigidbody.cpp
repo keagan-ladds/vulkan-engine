@@ -8,6 +8,7 @@
 #include "ve/core/Log.hpp"
 
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
+#include <Jolt/Physics/Collision/Shape/OffsetCenterOfMassShape.h>
 
 namespace ve {
 
@@ -52,6 +53,10 @@ void Rigidbody::start()
     const glm::mat4& m = transform().worldMatrix();
     const glm::vec3 scale(glm::length(glm::vec3(m[0])), glm::length(glm::vec3(m[1])), glm::length(glm::vec3(m[2])));
     JPH::RefConst<JPH::Shape> scaled = scaledShape(collider, scale);
+    if (centerOfMassOffset != glm::vec3(0.0f) && type == BodyType::Dynamic && !scaled->MustBeStatic()) {
+        JPH::ShapeSettings::ShapeResult r = JPH::OffsetCenterOfMassShapeSettings(toJ(centerOfMassOffset), scaled).Create();
+        if (r.IsValid()) scaled = r.Get();
+    }
 
     if (scaled->MustBeStatic() && type != BodyType::Static) {
         log::warn("Rigidbody on '{}': mesh/heightfield colliders must be static; making it static",
@@ -92,10 +97,13 @@ void Rigidbody::start()
         s.mMassPropertiesOverride.mMass = mass;
     }
     if (m_hasPendingVelocity) s.mLinearVelocity = toJ(m_pendingVelocity);
+    if (m_hasPendingAngular) s.mAngularVelocity = toJ(m_pendingAngular);
+    // (A body loaded asleep starts asleep: it doesn't settle again.)
+    const bool activate = motion != JPH::EMotionType::Static && m_pendingAwake != 0;
 
     auto& impl = physics().impl();
-    const JPH::BodyID id = impl.system->GetBodyInterface().CreateAndAddBody(
-        s, motion == JPH::EMotionType::Static ? JPH::EActivation::DontActivate : JPH::EActivation::Activate);
+    const JPH::BodyID id =
+        impl.system->GetBodyInterface().CreateAndAddBody(s, activate ? JPH::EActivation::Activate : JPH::EActivation::DontActivate);
     if (id.IsInvalid()) {
         log::error("Rigidbody on '{}': out of physics bodies", gameObject().name());
         return;
@@ -104,6 +112,9 @@ void Rigidbody::start()
     // Applied: a later rebuild() must not relaunch the body with it.
     m_hasPendingVelocity = false;
     m_pendingVelocity = glm::vec3(0.0f);
+    m_hasPendingAngular = false;
+    m_pendingAngular = glm::vec3(0.0f);
+    m_pendingAwake = -1;
     m_prevPos = m_currPos = pos;
     m_prevRot = m_currRot = rot;
     ++impl.addedSinceOptimize;
@@ -116,6 +127,8 @@ void Rigidbody::destroyBody()
         // Joints hold the body: they come off first (and attach again if it's rebuilt).
         auto joints = Engine::get().physics().impl().joints;
         for (Joint* j : joints) j->detachIfUsing(m_bodyId);
+        auto vehicles = Engine::get().physics().impl().vehicles;
+        for (Vehicle* v : vehicles) v->detachIfUsing(m_bodyId);
         JPH::BodyInterface& bi = bodies();
         bi.RemoveBody(JPH::BodyID(m_bodyId));
         bi.DestroyBody(JPH::BodyID(m_bodyId));
@@ -161,12 +174,29 @@ void Rigidbody::setLinearVelocity(const glm::vec3& v)
 
 glm::vec3 Rigidbody::angularVelocity() const
 {
-    return created() ? toG(bodies().GetAngularVelocity(JPH::BodyID(m_bodyId))) : glm::vec3(0.0f);
+    return created() ? toG(bodies().GetAngularVelocity(JPH::BodyID(m_bodyId))) : m_pendingAngular;
 }
 
 void Rigidbody::setAngularVelocity(const glm::vec3& w)
 {
-    if (created()) bodies().SetAngularVelocity(JPH::BodyID(m_bodyId), toJ(w));
+    if (created()) {
+        bodies().SetAngularVelocity(JPH::BodyID(m_bodyId), toJ(w));
+    } else {
+        m_pendingAngular = w;
+        m_hasPendingAngular = true;
+    }
+}
+
+void Rigidbody::setAwake(bool awake)
+{
+    if (!created()) {
+        m_pendingAwake = awake ? 1 : 0;
+        return;
+    }
+    if (type != BodyType::Dynamic && type != BodyType::Kinematic) return;
+    const JPH::BodyID id(m_bodyId);
+    if (awake) bodies().ActivateBody(id);
+    else bodies().DeactivateBody(id);
 }
 
 void Rigidbody::teleport(const glm::vec3& position, const glm::quat& rotation)

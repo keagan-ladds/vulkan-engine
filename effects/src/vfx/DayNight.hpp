@@ -37,6 +37,9 @@ public:
     bool advanceInEditor = false; ///< keep the clock running while the editor is paused
     bool timeKeys = false;        ///< T / G: fast-forward / rewind (debug)
     float dayLengthMinutes = 16.0f; ///< real minutes per in-game day
+    /// Turns the path of the sun and the moon round the scene, in degrees, counter-clockwise seen from above (as an
+    /// object's yaw). 0 = up in the east (+X), over the south (+Z), down in the west (-X); 90 = down in the south.
+    float sunPathYaw = 0.0f;
     float sunIntensity = 3.2f;  ///< Sun light intensity at noon (dims through the atmosphere).
     float moonIntensity = 0.08f;  ///< Moon light intensity.
     /// Night brightness. Exposure rises towards this at night (crude eye
@@ -51,8 +54,8 @@ public:
     ve::DirectionalLight* moon() const;
     /// Unit direction towards the sun now.
     glm::vec3 towardsSun() const { return m_towardsSun; }
-    /// Unit direction towards the sun at `hours` (0..24).
-    static glm::vec3 sunDirection(float hours);
+    /// Unit direction towards the sun at `hours` (0..24), its path turned by `pathYaw` degrees (sunPathYaw).
+    static glm::vec3 sunDirection(float hours, float pathYaw = 0.0f);
 
 private:
     /// By id: the editor can delete or replace the Weather and the Sun / Moon

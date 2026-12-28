@@ -12,7 +12,8 @@
 //
 // Meshes come from:
 //   - a glTF file with an LOD chain (see LodModel.hpp: *_LOD0, *_LOD1...,
-//     *_COL colliders; or "lod0.glb; lod1.glb");
+//     *_COL colliders; or "lod0.glb; lod1.glb"), or several models as the
+//     variants of one layer: "rock_a.gltf | rock_b.gltf";
 //   - or a MeshLibrary entry: meshes a game builds in code, registered by name
 //     before the scene loads:
 //       ve::MeshLibrary::add("acacia", [](ve::Renderer& r) { ...; return set; });
@@ -170,7 +171,10 @@ public:
     enum class LodMode { ScreenSize, Distance };
 
     // ---- Meshes ----
-    std::string mesh;    ///< glTF path(s); or
+    /// glTF path: a model with `*_LOD0`, `*_LOD1`... (and `*_COL`) nodes, one
+    /// file per level ("lod0.glb; lod1.glb"), or several models whose variants
+    /// are picked at random ("rock_a.gltf | rock_b.gltf"); or
+    std::string mesh;
     std::string library; ///< a MeshLibrary name
     LodMode lodMode = LodMode::ScreenSize; ///< See LodMode.
     /// Switch points LOD0->1, 1->2, 2->3: screen size (fraction of half the
@@ -178,6 +182,23 @@ public:
     glm::vec3 lodThresholds{0.10f, 0.035f, 0.012f};
     int autoLods = 0;       ///< glTF with one level: add this many simplified levels (0..2)
     bool impostor = false;  ///< glTF: an octahedral impostor as the last level
+    /// With an impostor: mesh levels drawn before it (1..3). 1 = LOD0, then
+    /// the impostor from lodThresholds.x (for heavy trees: the impostor's
+    /// 256 px views hold up from about 0.25 screen size); 3 = up to LOD2.
+    int meshLevels = 3;
+    /// Wind sway (StandardMaterial::setWind on the model's materials; the
+    /// impostor stays still): metres the top of the model moves per m/s of
+    /// wind. 0 = still; ~0.02-0.04 for trees, more for palms. Models shared
+    /// by several types share the last type's setting.
+    float windSway = 0.0f;
+    /// Quick small shaking of the leaves (m per m/s; ~0.002-0.006): where the
+    /// model's painted wind weights put it (Vertex::wind.y), or growing with
+    /// height in a model without them.
+    float windFlutter = 0.0f;
+    /// Branches, fronds and leaves swinging on their own (StandardMaterial::
+    /// setWindBranch): metres a branch tip moves per m/s of wind. Needs a
+    /// model with painted wind weights (Vertex::wind, a glTF's _WIND); 0 = off.
+    float windBranch = 0.0f;
     Collision collision = Collision::Auto; ///< Auto = library / *_COL nodes / none
     glm::vec3 colliderSize{0.3f, 3.0f, 0.3f}; ///< capsule/cylinder: radius, height; sphere: radius; box: size
     int colliderUserValue = 0;   ///< RaycastHit::userValue of its colliders (tells props apart in hits).
@@ -210,7 +231,9 @@ private:
     std::shared_ptr<const FoliageMeshes> buildMeshes(Renderer& renderer, const std::string& meshPath, const std::string& libraryName,
                                                      const std::string& owner);
     std::string meshKey() const;
+    void applyWind(); ///< windSway / windFlutter onto the meshes' materials (when changed)
     std::string m_meshKey;
+    glm::vec3 m_windApplied{-1.0f}; ///< (sway, flutter, branch) last applied to m_meshes
     std::shared_ptr<const FoliageMeshes> m_meshes;
     std::vector<std::pair<std::string, std::shared_ptr<const FoliageMeshes>>> m_stateMeshes;
 };
@@ -308,11 +331,21 @@ public:
     int cards = 0;                ///< >0 and no mesh: this many crossed quads textured with `texture`
     glm::vec3 colorA{0.55f, 0.6f, 0.25f}; ///< tints (multiply the texture)
     glm::vec3 colorB{0.75f, 0.65f, 0.35f}; ///< Second tint, mixed with colorA by noise.
+    /// A tint that follows the terrain: biome rules like `biomes`
+    /// ("Floodplain:1, Riverbank:0.5"; a "*" term counts everywhere), whose
+    /// summed weight (clamped to 0..1) is how far the grass there is tinted
+    /// towards tintColor. The weight falls off as the biome's painting does, so
+    /// grass turns greener towards a river gradually. Empty = no tint (the
+    /// default); the tint does not change where grass grows.
+    std::string tintBiomes;
+    glm::vec3 tintColor{0.45f, 0.6f, 0.25f}; ///< The tint at weight 1 (multiplies the texture, like colorA; linear RGB).
     float alphaCutoff = 0.5f;     ///< Texture alpha below this is cut out.
     float minHeight = 0.45f;      ///< Shortest clump height (m).
     float maxHeight = 1.0f;       ///< Tallest clump height (m).
     float bladeWidth = 0.05f;     ///< Procedural blades: width at the base (m).
     int bladesPerClump = 4;       ///< Procedural blades per clump.
+    int bladeSegments = 3;        ///< Procedural blades: pieces along each blade (1 = a straight triangle; 3 arcs smoothly). 1..6.
+    float bladeCurve = 0.35f;     ///< Procedural blades: how far a blade arcs over, as a fraction of its height (0 = straight).
     float clumpRadius = 0.25f;    ///< Procedural blades: how far apart a clump's blades start (m).
     float maxTilt = 0.2f;         ///< Random clump tilt, up to this many radians.
     float sway = 1.0f;            ///< Wind sway strength (0 = still).
@@ -348,11 +381,23 @@ public:
     float maskResolution = 1.0f;  ///< mask texels per metre
     bool castShadows = true;      ///< Clumps near the camera cast shadows.
     float shadowDistance = 30.0f; ///< ...within this distance (m).
+    int shadowLod = 0;            ///< ...drawn from this many levels further down the mesh's LOD chain (0 = the one seen). See GrassDesc::shadowLod.
+    /// How deep the clumps stand in each other's shade where the layer casts
+    /// no shadows (beyond shadowDistance): 0 = in full sun from foot to tip,
+    /// as before; 2 = the deepest. See GrassDesc::selfShade.
+    float selfShade = 0.0f;
+    float backlight = 1.0f;       ///< How strongly the blades glow against the sun (0 = not, 6 to 10 = a sunset). See GrassDesc::backlight.
+    float bladeLight = 0.0f;      ///< 0 = the sun lights the field like the ground, 1 = like upright blades (golden at a low sun). See GrassDesc::bladeLight.
 
     /// Rebuilds next frame (after changing fields from code).
     void markDirty() { m_dirty = true; }
     /// The grass render pass it drives (null until built).
     GrassPass* pass() const { return m_pass; }
+    /// The mask this layer bakes into its grass, as a function of the ground
+    /// position (x, z): x density 0..1, y colour mix (GrassDesc::mask; with
+    /// tintBiomes, packed by grassColorMix()), z height scale, w the share
+    /// fine exclusions clear. For tools and tests; null without a terrain.
+    std::function<glm::vec4(glm::vec2)> maskFunction() const;
 
     // ---- Cooked masks (GrassCook.hpp) ----
     /// Cooks every sector's mask now (vecook --world, tests): the stale ones,

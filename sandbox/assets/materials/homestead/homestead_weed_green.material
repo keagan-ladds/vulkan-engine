@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "mode": "Cutout",
+  "roughness": 1.0,
+  "metallic": 0.0,
+  "normalStrength": 1.0,
+  "albedo": "textures/homestead/weed_green_albedo.png",
+  "alphaCutoff": 0.5,
+  "translucency": 0.4,
+  "translucencyColor": [
+    1.0,
+    1.0,
+    0.85
+  ],
+  "baseColor": [
+    1.3,
+    1.45,
+    1.1,
+    1.0
+  ],
+  "normal": "textures/homestead/weed_green_normal.jpg",
+  "metallicRoughness": "textures/homestead/weed_green_orm.jpg",
+  "occlusion": "textures/homestead/weed_green_orm.jpg"
+}
