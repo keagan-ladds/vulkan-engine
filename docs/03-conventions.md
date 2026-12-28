@@ -657,8 +657,14 @@ stats); `Renderer::rayTracing().supported()` says whether the GPU can.
   each call brings 22 ray queries into the `.rt` variant; a driver's compile
   time grows faster than the size, and loading waits for it (four calls in
   `river.frag` took NVIDIA's minutes). To light several surfaces, loop over
-  them with `[[dont_unroll]]`, or light black and white and mix by albedo
-  (`river.frag` does both). Test: `render.shader_size`.
+  them with `[[dont_unroll]]`; the same rough surface in several colours is
+  one `veEvaluateMatte` (lit black and white; mix by albedo). `vfx_river.glsl`
+  does both. Test: `render.shader_size`.
+- **Expensive transparent surfaces** (tessellated, or many small triangles):
+  give the shader `ShaderDesc::surfaceFragment` and `surfaceShade`, and it is
+  lit once per pixel (docs/01-architecture.md 5.6a;
+  `engine/shaders/include/ve_surface.glsl`). Example: `river_surface.frag`,
+  `river_shade.frag`.
 - **Soft fire and lamp shadows:** set `PointLight::sourceRadius` to the size
   of the glowing thing (campfire 0.3 m, torch 0.07 m); 0 is a hard point.
 - **Tracing rays yourself:** in a shader built for ray tracing GPUs only (like

@@ -202,6 +202,7 @@ static_assert(sizeof(DrawPush) <= kPushConstantBytes);
 constexpr uint32_t kDrawFlagPointShadow = 1u << 0;
 constexpr uint32_t kDrawFlagInstanced = 1u << 1; ///< model matrix comes from the instance buffer
 constexpr uint32_t kDrawFlagCapture = 1u << 2;   ///< a reflection probe's face: the view is LightBuffer::shadowViews[viewIndex]
+constexpr uint32_t kDrawFlagSurface = 1u << 3;   ///< the surface pass has what covers its pixels (ShaderDesc::surfaceFragment)
 
 // Wireframe overlay (PassKind::Wireframe): DrawPush::lightIndex picks the line
 // colour in wireframe.frag.

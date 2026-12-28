@@ -674,8 +674,9 @@ with docs, CHANGELOG and an autotest.
    (`WaterMaterialKind`). Rivers narrower than ~3 px fade out at every
    level. The 8 km world has a river ("Big river": 4 km from the eastern
    mountains to the sea, 8 to 36 m wide). **Measured** (RTX 5070 Ti laptop,
-   1600x900): the Savanna river filling most of the screen costs 0.6 ms in
-   Transparent with ray-traced reflections (0.22 ms without), 5 draw calls;
+   1600x900): the Savanna river filling most of the screen cost 0.6 ms in
+   Transparent with ray-traced reflections (0.22 ms without), 5 draw calls,
+   before tessellation, caustics and foam (now: section 14, "Cost");
    the 8 km world's river from 1-2.5 km away (`SAVANNA_TOUR_WATER` A/B over
    the river's pixels, summed RGB difference out of 765): drawn far, it is
    within 3-8 of an all-far render; drawn mid, within 3.5 of an all-mid
@@ -895,8 +896,20 @@ behind it, meets a hull or a leg at the right height, and has a silhouette.
   ripple simulation's height (section 9, metres) times the water's
   `rippleScale`, plus the wind's waves (`WaterLook::waveHeight`, 0 = flat).
   The displacement fades out between 50 % and 90 % of `distance`, so where
-  tessellation ends the surface is the plain mesh again. The fragment shader
-  is unchanged: it shades with the same normals as before.
+  tessellation ends the surface is the plain mesh again. The shading
+  (`vfx_river.glsl`) doesn't use the geometry's normal: it is what it was.
+- **Cost.** The triangles are nearly free (0.05 ms); shading them is not: a GPU
+  shades whole 2x2 blocks for each small triangle, so pixels were lit several
+  times over. The water is therefore lit **once per pixel**
+  (`RendererSettings::surfacePass`, docs/01-architecture.md 5.6a):
+  `river_surface.frag` stores flow, turbulence and material for each triangle,
+  `river_shade.frag` lights the pixel from that, and `river.frag` draws only
+  where a river fades over other water. All of them share `vfx_river.glsl`,
+  which uses no screen derivatives. Measured (RTX 5070 Ti laptop, 1600x900,
+  ray tracing, the water across half the picture; the Transparent pass): the
+  tigerfish river about 11 ms lit triangle by triangle, 4.6 ms so; the
+  savanna's 15 and 7 ms. What is left is mostly the light (shadow rays, sky),
+  the caustics, and the reflection ray (about 1 ms).
 
 `WaterTessellationSettings` (in `RendererSettings::waterTessellation`,
 changeable at runtime, F1 > Water):

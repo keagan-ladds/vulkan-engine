@@ -518,6 +518,8 @@ const char* passKindName(PassKind k)
     case PassKind::Capture: return "Probe capture";
     case PassKind::DepthPrepass: return "Depth pre-pass";
     case PassKind::ForwardAfterPrepass: return "Forward after pre-pass";
+    case PassKind::Surface: return "Surface";
+    case PassKind::SurfaceShade: return "Surface shading";
     default: return "?";
     }
 }
@@ -713,6 +715,32 @@ VkPipeline Renderer::buildMeshPipeline(const ShaderDesc& desc, PassKind kind)
             .colorAttachment(kSceneNormalFormat)
             .depthAttachment(kDepthFormat)
             .depthTest(true, true, VK_COMPARE_OP_GREATER_OR_EQUAL);
+    } else if (kind == PassKind::Surface) {
+        // The last one drawn stays, as when they are blended one over the
+        // other (a river through a lake: two surfaces at one height, which a
+        // depth test would mix pixel by pixel). surfaceFragment itself drops
+        // what is behind the opaque scene. The depth is there to be read.
+        vert = loadShader(desc.vertex);
+        frag = loadShader(desc.surfaceFragment);
+        b.shaders(vert, frag);
+        addTessellation();
+        b.vertexInput({&binding, 1}, attributes)
+            .cull(desc.cull)
+            .colorAttachment(kSurfaceDataFormat)
+            .colorAttachment(kSurfaceMaterialFormat)
+            .depthAttachment(kDepthFormat)
+            .depthTest(true, true, VK_COMPARE_OP_ALWAYS);
+    } else if (kind == PassKind::SurfaceShade) {
+        // One triangle over the screen, within the transparent pass's rendering.
+        vert = loadShader("fullscreen.vert");
+        frag = loadShader(desc.surfaceShade);
+        b.shaders(vert, frag)
+            .cull(CullMode::None)
+            .colorAttachment(kSceneColorFormat, desc.blend)
+            .colorAttachment(kSceneNormalFormat, BlendMode::Opaque, false)
+            .colorAttachment(kSceneAlbedoFormat, BlendMode::Opaque, false)
+            .depthAttachment(kDepthFormat)
+            .depthTest(false, false, VK_COMPARE_OP_ALWAYS);
     } else if (kind == PassKind::Capture) {
         // A reflection probe's cube face: the forward programs, drawn from
         // the probe's view (veViewProj) into its own small targets. The cube
@@ -843,7 +871,7 @@ void Renderer::reloadShaders(const std::vector<std::string>& changed)
         if (!shader) continue;
         const ShaderDesc& d = shader->desc();
         if (has(d.vertex) || has(d.fragment) || has(d.tessControl) || has(d.tessEvaluation) || has("wireframe.frag") || has(d.shadowVertex) || has(d.shadowFragment) || has(d.shadowPointFragment) ||
-            has(d.depthFragment)) {
+            has(d.depthFragment) || has(d.surfaceFragment) || has(d.surfaceShade)) {
             shader->invalidate(); // rebuilt on next use
             ++rebuilt;
         }
@@ -1001,7 +1029,7 @@ void Renderer::drawItem(RenderContext& ctx, const DrawItem& item, PassKind kind,
     vkCmdPushConstants(cmd, m_pipelineLayout, VK_SHADER_STAGE_ALL, 0, sizeof(DrawPush), &push);
     vkCmdDrawIndexed(cmd, item.submesh->indexCount, 1, item.submesh->firstIndex, 0, 0);
 
-    if (kind == PassKind::Wireframe || kind == PassKind::DepthPrepass) return; // (a second look at the same draws, or a debug overlay: not in the stats)
+    if (kind == PassKind::Wireframe || kind == PassKind::DepthPrepass || kind == PassKind::Surface) return; // (a second look at the same draws, or a debug overlay: not in the stats)
     RenderStats& stats = state.stats ? *state.stats : m_frame.stats;
     if (shadow) ++stats.shadowDrawCalls;
     else ++stats.drawCalls;

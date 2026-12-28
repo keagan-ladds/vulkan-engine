@@ -177,16 +177,18 @@ float vfxCausticLines(vec2 uv, float t, float aa)
 // `white` = how white (1 = packed small bubbles; lower = the clear middle of
 // a big bubble, which shows the water under it).
 const float VFX_FOAM_TILE = 0.6; // metres across the sheet
-float vfxFoam(uint sheet, vec2 p, float amount, out vec2 tilt, out float white)
+// `dx`, `dy` = how far p moves from one pixel to the next (m).
+float vfxFoam(uint sheet, vec2 p, vec2 dx, vec2 dy, float amount, out vec2 tilt, out float white)
 {
     tilt = vec2(0.0);
     white = 1.0;
     if (amount <= 0.004) return 0.0;
     if (sheet == VE_INVALID) return clamp(amount, 0.0, 1.0);
     vec2 uv = p / VFX_FOAM_TILE;
-    vec4 s = veSample(sheet, uv);
+    float bias = exp2(frame.jitter.z) / VFX_FOAM_TILE;
+    vec4 s = veSampleGrad(sheet, uv, dx * bias, dy * bias);
     // (far away a pixel holds many bubbles: it is foam by the share of them that show)
-    float lod = max(0.0, log2(max(length(dFdx(uv)), length(dFdy(uv))) * float(textureSize(veTextures[nonuniformEXT(sheet)], 0).x)));
+    float lod = max(0.0, log2(max(length(dx), length(dy)) / VFX_FOAM_TILE * float(textureSize(veTextures[nonuniformEXT(sheet)], 0).x)));
     float soft = 0.03 + 0.045 * lod;
     // What lasts isn't the same in every tile: a larger, turned, blurred copy
     // of the sheet moves each tile's patches up or down.
@@ -207,11 +209,11 @@ float vfxFoam(uint sheet, vec2 p, float amount, out vec2 tilt, out float white)
 // shift is never more than a fraction of a line's width, whatever is asked
 // for: the colours of a real caustic overlap, so a line is white through its
 // middle with a warm edge on one side and a blue one on the other, never
-// three lines apart.
-vec3 vfxCaustics(vec2 p, vec2 flow, float scale, vec2 split)
+// three lines apart. `pixel` = how far p moves from one pixel to the next (m).
+vec3 vfxCaustics(vec2 p, vec2 flow, float scale, vec2 split, float pixel)
 {
     float t = frame.time.x;
-    float aa = length(fwidth(p)) / scale;
+    float aa = pixel / scale;
     float most = 0.22 * vfxCausticWidth(aa) * scale, asked = length(split);
     if (asked > most) split *= most / asked;
     vec3 c;
@@ -241,3 +243,5 @@ vec3 vfxCaustics(vec2 p, vec2 flow, float scale, vec2 split)
     }
     return c;
 }
+
+vec3 vfxCaustics(vec2 p, vec2 flow, float scale, vec2 split) { return vfxCaustics(p, flow, scale, split, length(fwidth(p))); }

@@ -537,7 +537,7 @@ Default pass list:
 | AfterOpaque (-10) | `ContactShadowsPass` *(opt-in)*: full-res march towards the sun through SceneDepth → the sun's share of the light taken out of occluded pixels | effects |
 | AfterOpaque (0) | `ScreenSpaceGIPass` *(opt-in)*: half-res bounce + AO → `scene * (1 - occlusion of its fill light) + bounce` | effects |
 | AfterOpaque (10) | `ScreenSpaceReflectionsPass` *(opt-in)*: half-res trace → premultiplied blend | effects |
-| Transparent (0) | `TransparentPass` (sorted back-to-front; water) | engine |
+| Transparent (0) | `TransparentPass` (sorted back-to-front; water, lit once per pixel: §5.6a) | engine |
 | Transparent (50) | `VolumetricFogPass` (half-res raymarch, accumulated over frames → upsample+blend), placed after transparents so water is fogged | effects |
 | Transparent (52) | `FirePass`: after the fog, hazed by its own distance (`VolumetricFogPass::front`) | effects |
 | Transparent (53) | `ParticlePass`: the same | effects |
@@ -647,6 +647,28 @@ while loading. The picture is the same but for the half-size terms' edges,
 faint lamps (`render.depth_prepass` checks it) and strong normal maps under a
 roof: the ground's bounce is asked for along the geometric normal, not the
 mapped one, which leaves the showcase's corrugated ceiling about 9 % darker.
+
+**Transparent surfaces lit once per pixel** (`RendererSettings::surfacePass`;
+`VE_SURFACE_PASS=0`). Water has the same trouble: it is tessellated into
+triangles a dozen pixels across, a GPU shades whole 2x2 blocks for each, and
+its shading is among the most expensive there is. A shader with
+`ShaderDesc::surfaceFragment` and `surfaceShade` (rivers and lakes) is drawn
+by `TransparentPass` in two steps:
+
+1. `PassKind::Surface`: all its triangles with `surfaceFragment`, which only
+   stores what the shading needs (`SurfaceDepth`, `SurfaceData`,
+   `SurfaceMaterial`: 16 bytes a pixel, made when first needed). Back to front
+   and without a depth test among them, so the last one drawn stays, as with
+   blending.
+2. `PassKind::SurfaceShade`: `surfaceShade` in one full-screen triangle, at the
+   place of the farthest such item in the back-to-front order.
+
+A pixel holds one surface, so where one fades over another (a river's mouth)
+the shader's plain `fragment` still draws it, over the result. Other
+transparent things count as in front of the surface unless they are farther
+away than all of it. One such shader a frame. `engine/shaders/include/
+ve_surface.glsl` has what the programs must do; `render.water_surface_pass`
+checks that the picture is the same.
 
 ### 5.6b Hardware ray tracing (`render/RayTracing`)
 

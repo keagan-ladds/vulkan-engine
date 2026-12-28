@@ -33,6 +33,7 @@
 #define VE_DRAW_FLAG_POINT_SHADOW 1u
 #define VE_DRAW_FLAG_INSTANCED 2u
 #define VE_DRAW_FLAG_CAPTURE 4u // a reflection probe's cube face is drawn (veIsCapture)
+#define VE_DRAW_FLAG_SURFACE 8u // the surface pass has what covers its pixels (ve_surface.glsl)
 #define VE_PI 3.14159265359
 #define VE_MAX_AMBIENT_PROBES 16
 #define VE_MAX_REFLECTION_PROBES 16

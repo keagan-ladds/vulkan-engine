@@ -485,6 +485,25 @@ void OpaquePass::execute(RenderContext& ctx)
 // TransparentPass
 // -----------------------------------------------------------------------------
 
+void TransparentPass::prepare(FrameData& frame)
+{
+    m_shader = nullptr;
+    if (!renderer().settings().surfacePass) return;
+    for (uint32_t i : frame.transparent) {
+        Shader& shader = frame.items[i].material->shader();
+        if (!surfaceShaded(shader.desc())) continue;
+        // (All three or none: until they are compiled, the plain way.)
+        const VkPipeline surface = shader.pipeline(PassKind::Surface), shade = shader.pipeline(PassKind::SurfaceShade);
+        if (surface && shade && shader.pipeline(PassKind::Forward)) m_shader = &shader;
+        break;
+    }
+    if (!m_shader || m_surfaceDepth != kNoTexture) return;
+    RenderGraph& g = graph();
+    m_surfaceDepth = g.createTexture("SurfaceDepth", {.format = Renderer::kDepthFormat, .sampler = SamplerType::NearestClamp});
+    m_surfaceData = g.createTexture("SurfaceData", {.format = Renderer::kSurfaceDataFormat, .sampler = SamplerType::NearestClamp});
+    m_surfaceMaterial = g.createTexture("SurfaceMaterial", {.format = Renderer::kSurfaceMaterialFormat, .sampler = SamplerType::NearestClamp});
+}
+
 void TransparentPass::declare(PassBuilder& b)
 {
     Renderer& r = renderer();
@@ -497,16 +516,56 @@ void TransparentPass::declare(PassBuilder& b)
     // at the same time, e.g. for soft water edges.
     b.use(r.sceneDepth(), Access::DepthRead);
     b.use(r.sceneDepth(), Access::Sampled);
+    if (!m_shader) return;
+    b.use(m_surfaceDepth, Access::DepthAttachment);
+    b.use(m_surfaceData, Access::ColorAttachment);
+    b.use(m_surfaceMaterial, Access::ColorAttachment);
+}
+
+void TransparentPass::drawSurfaces(RenderContext& ctx)
+{
+    Renderer& r = renderer();
+    ctx.beginRendering({{m_surfaceData, true}, {m_surfaceMaterial, true}}, {m_surfaceDepth, true, 0.0f}); // reversed-Z: 0 = nothing there
+    DrawState state;
+    for (uint32_t i : ctx.frame->transparent) { // back to front: the last one at a pixel is the one seen
+        const DrawItem& item = ctx.frame->items[i];
+        if (&item.material->shader() == m_shader) r.drawItem(ctx, item, PassKind::Surface, 0, 0, 0, state);
+    }
+    ctx.endRendering();
+    for (TextureId t : {m_surfaceDepth, m_surfaceData, m_surfaceMaterial}) graph().transition(ctx.cmd, t, Access::Sampled);
 }
 
 void TransparentPass::execute(RenderContext& ctx)
 {
     if (ctx.frame->transparent.empty()) return;
     Renderer& r = renderer();
+    if (m_shader) drawSurfaces(ctx);
     DepthTarget depth{r.sceneDepth(), false, 0.0f, -1, true};
     ctx.beginRendering({{r.sceneColor()}, {r.sceneNormal()}, {r.sceneAlbedo()}}, depth);
-    r.drawItems(ctx, ctx.frame->transparent, PassKind::Forward);
+    DrawState state;
+    bool shaded = false;
+    for (uint32_t i : ctx.frame->transparent) {
+        const DrawItem& item = ctx.frame->items[i];
+        const bool surface = m_shader && &item.material->shader() == m_shader;
+        if (surface && !shaded) {
+            shaded = true;
+            RenderGraph& g = graph();
+            DrawPush push{};
+            push.model = glm::mat4(1.0f);
+            push.custom = {float(g.sampled(m_surfaceDepth)), float(g.sampled(m_surfaceData)), float(g.sampled(m_surfaceMaterial)), 0.0f};
+            ctx.bindPipeline(m_shader->pipeline(PassKind::SurfaceShade));
+            ctx.pushConstants(&push, sizeof(push));
+            ctx.drawFullscreen();
+            state = {}; // (another pipeline is bound)
+        }
+        r.drawItem(ctx, item, PassKind::Forward, 0, 0, surface ? kDrawFlagSurface : 0u, state);
+    }
     ctx.endRendering();
+}
+
+void TransparentPass::onGui()
+{
+    ImGui::Checkbox("Water lit once per pixel", &renderer().settings().surfacePass);
 }
 
 // -----------------------------------------------------------------------------

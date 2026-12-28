@@ -63,7 +63,7 @@ RULES = [
     ("engine/src/ve/world/Flock*", ["world.flock*", "render.creatures", "render.moving_instances"], []),
     ("engine/src/ve/world/Grass.*", ["render.grass*"], []),
     ("engine/shaders/*creature*", ["render.creatures"], []),
-    ("engine/src/ve/world/Water*", ["render.water_tessellation", "render.underwater", "render.water_foam", "render.water_shore"], []),
+    ("engine/src/ve/world/Water*", ["render.water_tessellation", "render.underwater", "render.water_foam", "render.water_shore", "render.water_surface_pass"], []),
     ("engine/src/ve/editor/*", ["editor.*"], []),
     ("engine/src/ve/net/*", ["net.*"], []),
     ("engine/src/ve/nav/*", ["nav.*"], ["gameplay", "ai"]),

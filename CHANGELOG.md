@@ -274,6 +274,15 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   every normal. A project that worked around it with a `.texture` file keeps it.
 
 ### Added
+- **Rivers and lakes are lit once per pixel** (`RendererSettings::surfacePass`,
+  on by default; `VE_SURFACE_PASS=0`: off), instead of once for every small
+  triangle of their tessellated surface that touches the pixel, and with one set
+  of shadow rays instead of two. The same picture; at 1600x900 on an RTX 5070 Ti
+  Laptop the tigerfish river goes from about 11 to 4.6 ms of GPU time and the
+  savanna's from about 15 to 7 ms. Any transparent shader can take part with
+  `ShaderDesc::surfaceFragment` / `surfaceShade`
+  (docs/01-architecture.md 5.6a). `veEvaluateMatte` (ve_lighting.glsl) lights a
+  rough surface for every albedo at once.
 - **Depth pre-pass and light visibility pass** (`RendererSettings::depthPrepass`,
   on by default; `VE_DEPTH_PREPASS=0`: off). The depth of opaque meshes,
   terrain and grass is drawn first; `LightVisibilityPass` then works out the

@@ -74,6 +74,13 @@ enum class PassKind : uint32_t {
     /// depth, so hidden surfaces are rejected before they are shaded even though the
     /// fragment program can discard.
     ForwardAfterPrepass,
+    /// Transparent surfaces lit once per pixel, first step (TransparentPass):
+    /// the shader's own vertex programs with ShaderDesc::surfaceFragment, into
+    /// the surface targets.
+    Surface,
+    /// The second step: ShaderDesc::surfaceShade over the whole screen,
+    /// blended into the scene as the forward pass would.
+    SurfaceShade,
     Count,
 };
 
@@ -125,6 +132,15 @@ struct ShaderDesc {
     /// location 0, w = 1 (2 for a translucent surface), and `fragment` has a
     /// `.lv` variant (`// @ve-light-visibility`). See engine/shaders/depth_prepass.frag.
     std::string depthFragment;
+    /// Transparent shaders whose shading is expensive (water): light each
+    /// pixel once, however many small triangles touch it
+    /// (RendererSettings::surfacePass). Both or neither. `surfaceFragment`
+    /// stores what the shading needs for the parts that cover their pixels
+    /// fully, `surfaceShade` lights them from that in one full-screen draw,
+    /// and `fragment` draws the rest (everything while the setting is off).
+    /// See engine/shaders/include/ve_surface.glsl for what each must do.
+    std::string surfaceFragment;
+    std::string surfaceShade;                ///< See surfaceFragment.
     BlendMode blend = BlendMode::Opaque;  ///< Colour blending (Opaque, AlphaBlend, Additive...).
     CullMode cull = CullMode::Back;  ///< Which faces are culled (None = double sided).
     bool depthTest = true;  ///< Test against the scene depth.
@@ -156,6 +172,14 @@ inline bool prepassable(const ShaderDesc& desc)
 {
     return !desc.depthFragment.empty() && desc.blend == BlendMode::Opaque && desc.queue < RenderQueue::Transparent && desc.depthTest &&
            desc.depthWrite && !desc.wireframe && desc.tessControl.empty();
+}
+
+/// Whether a shader's surfaces can be lit once per pixel (ShaderDesc::surfaceFragment): it has both programs and is a
+/// blended surface that leaves the scene's depth alone.
+inline bool surfaceShaded(const ShaderDesc& desc)
+{
+    return !desc.surfaceFragment.empty() && !desc.surfaceShade.empty() && desc.queue >= RenderQueue::Transparent && desc.depthTest &&
+           !desc.depthWrite && !desc.wireframe;
 }
 
 /// A shader: programs + pipeline state (ShaderDesc), shared by many materials.

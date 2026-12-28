@@ -24,6 +24,8 @@
 
 namespace ve {
 
+class Shader;
+
 class VendorUpscaler;
 
 /// GPU skinning of every active SkinnedMeshRenderer (first thing in the frame).
@@ -131,11 +133,28 @@ public:
 };
 
 /// Draws transparent items back to front over the lit scene.
+///
+/// Items of a shader with ShaderDesc::surfaceFragment (water) are lit once per
+/// pixel (RendererSettings::surfacePass): the last of them drawn at a pixel
+/// goes into targets of its own first, and is shaded in one draw where the
+/// farthest of them comes in the order. So other transparent things are drawn over that
+/// surface even where they are under it, unless they are farther away than
+/// all of it. One such shader a frame: items of a second one are drawn as usual.
 class TransparentPass : public RenderPass {
 public:
     TransparentPass() : RenderPass("Transparent", RenderStage::Transparent) {}
+    void prepare(FrameData& frame) override; ///< whether anything is lit once per pixel this frame
     void declare(PassBuilder& builder) override;
     void execute(RenderContext& ctx) override;
+    void onGui() override;
+    /// Whether this frame lights a shader's surfaces once per pixel (see above).
+    bool surfacesShaded() const { return m_shader != nullptr; }
+
+private:
+    void drawSurfaces(RenderContext& ctx);
+
+    Shader* m_shader = nullptr; ///< this frame's, lit once per pixel (null: none)
+    TextureId m_surfaceDepth = kNoTexture, m_surfaceData = kNoTexture, m_surfaceMaterial = kNoTexture; ///< made when first needed
 };
 
 /// Depth pyramid for occlusion culling (RendererSettings::occlusionCulling):

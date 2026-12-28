@@ -117,6 +117,9 @@ void riverWaterMaterial(ve::Renderer& r, const ve::WaterLook& look, const ve::Wa
                 // ripples (where the device can; see river.tesc).
                 desc.tessControl = "river.tesc";
                 desc.tessEvaluation = "river.tese";
+                // Lit once per pixel, whatever the triangles' size (ve_surface.glsl).
+                desc.surfaceFragment = "river_surface.frag";
+                desc.surfaceShade = "river_shade.frag";
             }
             desc.blend = ve::BlendMode::AlphaBlend;
             desc.queue = ve::RenderQueue::Transparent;

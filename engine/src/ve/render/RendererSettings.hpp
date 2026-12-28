@@ -190,6 +190,12 @@ struct RendererSettings {
     /// way; every such mesh's vertices are processed twice. For shaders with
     /// ShaderDesc::depthFragment (the standard ones). Env: VE_DEPTH_PREPASS=0: off.
     bool depthPrepass = true;
+    /// Light transparent surfaces that ask for it (ShaderDesc::surfaceFragment:
+    /// rivers and lakes) once per pixel instead of once per triangle that
+    /// touches the pixel. The picture is the same either way. Takes 16 bytes a
+    /// pixel of GPU memory once such a surface has been in view.
+    /// Env: VE_SURFACE_PASS=0: off.
+    bool surfacePass = true;
     /// Static MeshRenderers (MeshRenderer::isStatic) go into GPU instance groups
     /// once (StaticBatcher) instead of being gathered, culled and drawn one by
     /// one every frame. Off = every MeshRenderer takes the per-frame path

@@ -226,6 +226,10 @@ public:
     /// where nothing was drawn). DLSS Ray Reconstruction builds its diffuse /
     /// specular albedo guides from it.
     static constexpr VkFormat kSceneAlbedoFormat = VK_FORMAT_R8G8B8A8_SRGB;
+    /// Format of what a ShaderDesc::surfaceFragment writes to location 0 (its own data).
+    static constexpr VkFormat kSurfaceDataFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
+    /// Format of what a ShaderDesc::surfaceFragment writes to location 1 (veSurfaceMaterial).
+    static constexpr VkFormat kSurfaceMaterialFormat = VK_FORMAT_R8G8B8A8_UNORM;
     /// Format of the scene depth (reversed Z: 1 = near).
     static constexpr VkFormat kDepthFormat = VK_FORMAT_D32_SFLOAT;
     /// Format of the shadow maps.

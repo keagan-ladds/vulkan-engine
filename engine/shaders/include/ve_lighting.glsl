@@ -629,7 +629,10 @@ vec2 veEnvironmentBRDF(float roughness, float NdotV)
     return vec2(-1.04, 1.04) * a004 + r.zw;
 }
 
-vec3 veAmbient(VeSurface s, vec3 V)
+// The fill light a surface sends to V, in two parts: per unit of diffuse
+// albedo, and mirrored (which only a metal's albedo changes). Neither has the
+// surface's occlusion in it yet. See veAmbient.
+void veAmbientParts(VeSurface s, vec3 V, out vec3 perAlbedo, out vec3 mirrored)
 {
     vec3 N = s.normal;
     vec3 ground = veAmbientGround(s);
@@ -680,9 +683,15 @@ vec3 veAmbient(VeSurface s, vec3 V)
             envSpec = mix(envSpec, open * (1.0 - room.a) + room.rgb, held);
         }
     }
-    vec3 diffuse = hemi * s.albedo * (1.0 - s.metallic);
-    vec3 specular = envSpec * (F0 * AB.x + AB.y);
-    return (diffuse * veDiffuseWeight + specular * veSpecularWeight) * s.ao;
+    perAlbedo = hemi * veDiffuseWeight;
+    mirrored = envSpec * (F0 * AB.x + AB.y) * veSpecularWeight;
+}
+
+vec3 veAmbient(VeSurface s, vec3 V)
+{
+    vec3 perAlbedo, mirrored;
+    veAmbientParts(s, V, perAlbedo, mirrored);
+    return (perAlbedo * s.albedo * (1.0 - s.metallic) + mirrored) * s.ao;
 }
 
 // The point lights that can reach a point (its light cluster), for shaders
@@ -834,6 +843,53 @@ vec3 veEvaluateLighting(VeSurface s)
 {
     float sun0Shadow;
     return veEvaluateLighting(s, sun0Shadow);
+}
+
+// A rough, non-metal surface at `P` facing `N`, lit for every albedo at once:
+// what it sends back is a + b * albedo, so
+//
+//   vec3 black, white;
+//   veEvaluateMatte(P, N, black, white);
+//   vec3 lit = mix(black, white, albedo);   // as veEvaluateLighting, roughness 1
+//
+// For a shader that needs the same light on several colours (water, the pale
+// water under foam): shadows and sky are looked up once for all of them.
+void veEvaluateMatte(vec3 P, vec3 N, out vec3 black, out vec3 white)
+{
+    VeSurface s = veDefaultSurface(P, N, vec3(0.0)), w = veDefaultSurface(P, N, vec3(1.0));
+    s.roughness = w.roughness = 1.0;
+    vec3 V = normalize(frame.cameraPosition.xyz - P);
+    float viewDepth = dot(P - frame.cameraPosition.xyz, frame.cameraForward.xyz);
+    black = white = vec3(0.0);
+    for (uint i = 0; i < frame.lightCounts.x; ++i) {
+        VeDirectionalLight L = lights.directional[i];
+        vec3 l = -L.direction.xyz;
+        if (dot(N, l) <= 0.0) continue;
+        float shadow = veDirectionalShadow(i, P, N, viewDepth);
+        if (i == 0u) shadow *= veSun0SelfShadow;
+        vec3 radiance = L.color.rgb * shadow;
+        black += veBRDF(s, V, l, radiance);
+        white += veBRDF(w, V, l, radiance);
+    }
+    VeLightList list = veLightList(P, viewDepth);
+    for (uint k = 0; k < list.count; ++k) {
+        uint i = veLightAt(list, k);
+        VePointLight L = lights.point[i];
+        vec3 toLight = L.positionRange.xyz - P;
+        float dist = length(toLight);
+        if (dist >= L.positionRange.w) continue;
+        vec3 l = toLight / dist;
+        if (dot(N, l) <= 0.0) continue;
+        vec3 cone = veSpotColor(L, l);
+        if (all(lessThanEqual(cone, vec3(0.0)))) continue;
+        vec3 radiance = L.color.rgb * cone * (vePointAttenuation(dist, L.positionRange.w) * vePointShadow(i, P, N));
+        black += veBRDF(s, V, l, radiance);
+        white += veBRDF(w, V, l, radiance);
+    }
+    vec3 perAlbedo, mirrored;
+    veAmbientParts(s, V, perAlbedo, mirrored);
+    black += mirrored;
+    white += mirrored + perAlbedo;
 }
 
 // How much of its light a pixel sends back, per channel (0..1), read off the

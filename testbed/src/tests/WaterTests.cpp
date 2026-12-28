@@ -10,6 +10,7 @@
 #include <ve/core/Time.hpp>
 #include <ve/render/Material.hpp>
 #include <ve/render/ReflectionProbes.hpp>
+#include <ve/render/passes/BuiltinPasses.hpp>
 #include <ve/scene/Scene.hpp>
 #include <ve/scene/Spline.hpp>
 #include <ve/world/Terrain.hpp>
@@ -649,5 +650,95 @@ class WaterShore : public WaterScene {
     }
 };
 TB_TEST(WaterShore, "render.water_shore", "The camera probe in water: a lake reflects its far shore, also the part that is off screen");
+
+/// RendererSettings::surfacePass: water lit once per pixel looks as it does lit triangle by triangle. A river flowing
+/// into the lake (it fades out over the lake: two surfaces in one pixel, which take the plain way), a second lake over
+/// the first at the same height (the last one drawn is seen, not a mix), things standing in the water and in front of it, a pane of glass, foam; from above and from below.
+class WaterSurfacePass : public WaterScene {
+    Image m_plain;
+    ve::TransparentPass* m_pass = nullptr;
+    bool m_before = true;
+
+    void compare(const char* name, glm::vec3 eye, glm::vec3 at)
+    {
+        const std::string what = name;
+        m_steps.push_back({name,
+                           [=](Context& c) {
+                               ve::GameObject::renderer().settings().surfacePass = false;
+                               c.lookAt(eye, at);
+                           },
+                           [this, what](Context& c, const Image& img) {
+                               m_plain = img;
+                               c.check(what + ": switched off, nothing takes the surface pass", !m_pass->surfacesShaded());
+                           },
+                           8});
+        m_steps.push_back({name,
+                           [](Context&) { ve::GameObject::renderer().settings().surfacePass = true; },
+                           [this, what](Context& c, const Image& img) {
+                               c.check(what + ": switched on, the water does", m_pass->surfacesShaded());
+                               const float mean = meanDifference(m_plain, img, 0, img.height);
+                               size_t off = 0;
+                               for (size_t i = 0; i < img.px.size(); ++i) {
+                                   const glm::vec3 d = glm::abs(img.px[i] - m_plain.px[i]);
+                                   off += std::max({d.r, d.g, d.b}) > 0.04f + 0.1f * luminance(m_plain.px[i]);
+                               }
+                               const float share = float(off) / float(std::max<size_t>(img.px.size(), 1));
+                               c.check(what + ": the picture is the same", mean < 0.003f && share < 0.01f,
+                                       "mean difference " + fmt(mean, 5) + ", " + fmt(share * 100.0f, 2) + " % of the pixels differ visibly");
+                           },
+                           8});
+    }
+
+    void setup(Context& ctx) override
+    {
+        WaterScene::setup(ctx);
+        ve::Renderer& r = ve::GameObject::renderer();
+        m_before = r.settings().surfacePass;
+        m_pass = r.graph().findPass<ve::TransparentPass>();
+        m_under->enabled = false;
+        m_lake->waveHeight = 0.1f;
+        m_lake->shoreFoam = 1.0f;
+        ve::River& river = ctx.spawn<ve::River>();
+        river.setName("River");
+        river.width = 6.0f;
+        river.addComponent<ve::Spline>().setPoints({{glm::vec3(4.0f, kGround, -80.0f)}, {glm::vec3(-3.0f, kGround, -58.0f)}, {glm::vec3(0.0f, kLevel, -28.0f)}});
+        ve::Lake& second = ctx.spawn<ve::Lake>();
+        second.setName("Second lake");
+        second.transform().setPosition({-5.0f, kLevel, -21.0f});
+        second.depth = kDepth;
+        second.edgeNoise = 0.0f;
+        second.deepColor = {0.30f, 0.05f, 0.02f, 1.0f};
+        second.shallowColor = {0.50f, 0.20f, 0.10f, 1.0f};
+        second.waveHeight = 0.0f; // (the first lake's waves go up and down through it)
+        std::vector<ve::SplinePoint> shore;
+        for (int i = 0; i < 8; ++i) {
+            const float a = float(i) / 8.0f * 6.2831853f;
+            shore.push_back({glm::vec3(std::cos(a) * 5.0f, 0.0f, std::sin(a) * 5.0f)});
+        }
+        auto& ring = second.addComponent<ve::Spline>();
+        ring.setPoints(shore);
+        ring.setClosed(true);
+        box(ctx, "Post", {-1.5f, kLevel, -22.0f}, {0.2f, 2.0f, 0.2f}, {0.8f, 0.3f, 0.2f, 1.0f}, ve::BodyType::Static, false);
+        box(ctx, "Sunk", {1.0f, kLevel - 1.0f, -20.0f}, {0.8f, 0.3f, 0.8f}, {0.9f, 0.9f, 0.8f, 1.0f}, ve::BodyType::Static, false);
+        auto glass = r.createStandardMaterial(ve::StandardMaterial::Mode::Transparent);
+        glass->setBaseColor({0.2f, 0.6f, 0.3f, 0.5f});
+        ve::GameObject& pane = ctx.spawn("Pane");
+        pane.transform().setPosition({2.5f, kLevel + 1.2f, -18.0f});
+        pane.addComponent<ve::MeshRenderer>(ve::Mesh::create(r, ve::primitives::cube(glm::vec3(1.2f, 1.2f, 0.05f))), glass);
+        m_steps.push_back({"splash",
+                           [](Context& c) {
+                               c.lookAt({0.0f, kLevel + 2.5f, -13.0f}, {0.0f, kLevel, -22.0f});
+                               c.root().scene().findFirst<ve::WaterSurface>()->splash({-0.5f, kLevel, -18.0f}, 0.5f, 0.25f);
+                           },
+                           [](Context&, const Image&) { freeze(true); }, 30});
+        compare("above", {0.0f, kLevel + 2.5f, -13.0f}, {0.0f, kLevel, -22.0f});
+        compare("mouth", {3.0f, kLevel + 7.0f, -22.0f}, {-0.5f, kLevel, -34.0f});
+        compare("far", {0.0f, kLevel + 1.0f, 28.0f}, {0.0f, kLevel, -20.0f});
+        compare("below", {0.0f, kLevel - 1.0f, -14.0f}, {0.0f, kLevel + 0.4f, -20.0f});
+    }
+
+    ~WaterSurfacePass() override { ve::GameObject::renderer().settings().surfacePass = m_before; }
+};
+TB_TEST(WaterSurfacePass, "render.water_surface_pass", "RendererSettings::surfacePass: water lit once per pixel is the same picture as lit triangle by triangle");
 
 } // namespace

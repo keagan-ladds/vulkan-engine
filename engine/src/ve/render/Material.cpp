@@ -37,6 +37,10 @@ void Shader::prewarm()
         pipeline(PassKind::DepthPrepass);
         pipeline(PassKind::ForwardAfterPrepass);
     }
+    if (surfaceShaded(m_desc) && m_renderer->settings().surfacePass) {
+        pipeline(PassKind::Surface);
+        pipeline(PassKind::SurfaceShade);
+    }
     if (!m_desc.castShadows) return;
     pipeline(PassKind::ShadowDirectional);
     if (m_renderer->settings().maxShadowedPointLights > 0) pipeline(PassKind::ShadowPoint);
