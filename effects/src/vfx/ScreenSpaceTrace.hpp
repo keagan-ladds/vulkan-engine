@@ -4,7 +4,9 @@
 // ScreenSpaceTracePass - the shared shape of ScreenSpaceGIPass and
 // ScreenSpaceReflectionsPass:
 //   1. trace: a full-screen shader at reduced resolution reads SceneDepth,
-//      SceneNormal and the lit SceneColor and writes <Name>Buffer;
+//      SceneNormal and the lit SceneColor and writes <Name>Buffer (first, for
+//      effects that light the surfaces they trace from: how much light each
+//      surface sends back, lit_reflectance.frag);
 //   2. TemporalAccumulator blends it with the reprojected history;
 //   3. apply: a full-screen shader upsamples the result and blends it over
 //      SceneColor.
@@ -53,7 +55,7 @@ protected:
         std::string apply;  ///< Fragment shader that applies the result to SceneColor.
         ve::BlendMode applyBlend;  ///< How the apply pass blends.
         std::string rayTrace;    ///< Ray-traced trace shader (same push constants, inputs and output); empty = none.
-        bool lit = false;        ///< The trace shaders evaluate lighting (ve_lighting.glsl), so the pass reads the shadow maps.
+        bool lit = false;        ///< The trace shaders light the surfaces they trace from: Inputs::reflectance is drawn for them (it reads the shadow maps).
     };
     /// @param resolutionScale trace resolution relative to the screen (0.5 = half).
     ScreenSpaceTracePass(std::string name, int order, float resolutionScale, Shaders shaders);
@@ -63,6 +65,8 @@ protected:
         uint32_t depth;   ///< Scene depth.
         uint32_t normal;  ///< Thin G-buffer (normal + roughness).
         uint32_t color;   ///< Scene colour.
+        /// The surfaces' reflectance (rgb) and their share of fill light (a), at the trace's size (Shaders::lit; otherwise unset).
+        uint32_t reflectance;
     };
     /// Push constants for the trace, and for the apply (`result` = the
     /// accumulated buffer, `size` = its size in texels).
@@ -75,6 +79,8 @@ private:
     Shaders m_shaders;
     ve::TextureId m_buffer = ve::kNoTexture;
     ve::PipelineHandle m_trace;
+    ve::TextureId m_reflectance = ve::kNoTexture;                     ///< Inputs::reflectance (Shaders::lit)
+    ve::PipelineHandle m_drawReflectance, m_drawReflectanceVisibility; ///< the second for frames with a LightVisibilityPass
     ve::PipelineHandle m_apply;
     ve::PipelineHandle m_rayTrace; ///< only on GPUs with ray tracing
     bool m_rayTraced = false;

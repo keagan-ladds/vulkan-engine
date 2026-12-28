@@ -33,6 +33,10 @@ VkPipeline Shader::pipeline(PassKind kind)
 void Shader::prewarm()
 {
     pipeline(PassKind::Forward);
+    if (prepassable(m_desc) && m_renderer->settings().depthPrepass) {
+        pipeline(PassKind::DepthPrepass);
+        pipeline(PassKind::ForwardAfterPrepass);
+    }
     if (!m_desc.castShadows) return;
     pipeline(PassKind::ShadowDirectional);
     if (m_renderer->settings().maxShadowedPointLights > 0) pipeline(PassKind::ShadowPoint);

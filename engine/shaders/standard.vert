@@ -17,6 +17,8 @@ layout(location = 2) out vec2 outUV;
 layout(location = 3) out vec4 outTangent;
 layout(location = 4) out vec4 outColor;
 layout(location = 5) flat out float outLodFade;
+// The depth pre-pass and the forward pass must land on the same depth to the bit.
+invariant gl_Position;
 
 void main()
 {

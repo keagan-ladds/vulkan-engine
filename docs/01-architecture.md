@@ -529,6 +529,8 @@ Default pass list:
 | Shadow (-50) | `RayTracingPass` (ray tracing GPUs: BLAS builds / refits, instance-group TLAS instances, TLAS build; §5.6b) | engine |
 | Shadow | `ShadowPass` (cascades + point cubes; instanced draws in cascades) | engine |
 | Shadow (20) | `ReflectionProbePass` (one cube face of a `ReflectionProbe` or of the camera probe captured with `PassKind::Capture`, or faces lit again and blurred; nothing while no probe needs it; [24-reflection-probes.md](24-reflection-probes.md) section 10) | engine |
+| Opaque (-100) | `DepthPrepass`: depth and geometric normals of what `OpaquePass` and the grass will show | engine |
+| Opaque (-90) | `LightVisibilityPass`: shadows, sky and bounce visibility per pixel | engine |
 | Opaque | `OpaquePass` (clears, draws Opaque/AlphaTest queues) | engine |
 | Opaque (10) | `GrassPass` *(per grass layer, added by the game)*: GPU-placed clumps per visible tile | engine (world) |
 | Sky | `AtmospherePass` (sky LUT → half-res clouds, accumulated over frames → sky where depth == far) | effects |
@@ -613,6 +615,32 @@ uploads), and only dirty material slots are copied (D25).
   to 9 taps).
 - Everything is configurable via `RendererSettings` (counts, cascade count,
   resolutions, split lambda, biases, max shadow distance).
+
+### 5.6a Depth pre-pass and light visibility
+
+`RendererSettings::depthPrepass` (on; `VE_DEPTH_PREPASS=0`). Two costs grow
+with the triangles that touch a pixel, not with the pixels: shading what a
+nearer surface then covers, and shading a pixel again for every small triangle
+in it. Shadow rays and the sky's depth lookups made that most of a frame in
+dense scenes.
+
+1. The pre-pass draws depth and the geometric normal (`ShaderDesc::
+   depthFragment`; `w` = 2 where light passes through). Alpha tests and LOD
+   dithering happen here.
+2. `LightVisibilityPass` finds per pixel: the shadows of directional lights
+   0-1 and point lights 0-3 at full size, and the sky's and the ground
+   bounce's visibility at half size (`light_visibility_soft.frag`; each texel
+   keeps, by turns, the nearest or the farthest pixel of its 2x2, and the
+   full-size step weighs the four around by how well plane and normal match).
+   A lamp whose light is under 0.8 % of what the surface has anyway traces no
+   shadow. Nothing here is carried over from earlier frames.
+3. `OpaquePass` and the grass draw with depth writes off and the materials'
+   `.lv` variants, which read those textures. Shaders without a
+   `depthFragment` are drawn as before.
+
+It is skipped for frames with more than two shadowed directional lights and
+while loading. The picture is the same but for the half-size terms' edges and
+faint lamps (`render.depth_prepass` checks it).
 
 ### 5.6b Hardware ray tracing (`render/RayTracing`)
 
@@ -1092,10 +1120,13 @@ stores nothing per blade.
   R32F height texture (exact samples; manual bilinear via `texelFetch`) and an
   RGBA8 mask (density, colour mix, height scale, free).
 - **Per frame.** The CPU walks 16 m tiles within `radius` and frustum-culls
-  them using per-tile ground height ranges. It issues one instanced draw of a
-  small clump mesh per tile, with instance count = clumps × the tile's best
-  distance density.
-- **Vertex shader.** `ve_grass.glsl` maps `gl_InstanceIndex` to an R2
+  them using per-tile ground height ranges. `grass_cull.comp` then tests the
+  clumps of each tile, sorts those in view into the LODs' visible lists and
+  counts them into one indirect draw per LOD. Each shadow cascade has lists of
+  its own: a clump counts there if its bounds, swept along the light down to
+  the lowest ground, reach the part of the view that looks that cascade up.
+- **Clumps.** `ve_grass.glsl` (`veGrassClumpAt`, the same to the bit in every
+  program that places them) maps a clump's number to an R2
   low-discrepancy point in the tile. A clump is kept if
   `index / count < mask.density × distanceFalloff`, so any prefix of the
   sequence is evenly spread and thinning never flickers. The sequence alone is
@@ -1103,7 +1134,7 @@ stores nothing per blade.
   from each other), so each clump is also moved off its point by a hash: up to
   half the spacing of the clumps drawn together with it, `0.5 / sqrt(index + 1)`
   of the tile, wrapped inside the tile. Far blades widen to keep coverage.
-  Hidden clumps are moved outside the depth range.
+  Hidden clumps are not in the lists.
 - **Wind and output.** Wind comes from `frame.globalParams[windSlot]`. Blades
   write the thin G-buffer.
 - **Benders.** `GrassBender` components (the Savanna player has one) push

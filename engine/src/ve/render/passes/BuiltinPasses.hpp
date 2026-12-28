@@ -6,7 +6,9 @@
 // The engine's built-in render passes (always present, can be disabled):
 //
 //   ShadowPass       Shadow      directional cascades + point light cubes
-//   OpaquePass       Opaque      clears SceneColor/SceneDepth, draws opaque + alpha-test queues
+//   DepthPrepass     Opaque      depth of the opaque meshes, so OpaquePass shades only what is visible
+//   LightVisibilityPass Opaque   sun shadow, sky visibility and ground bounce once per pixel of that depth
+//   OpaquePass       Opaque      clears SceneColor (and SceneDepth without a pre-pass), draws opaque + alpha-test queues
 //   TransparentPass  Transparent draws the transparent queue back to front
 //   VelocityPass     AfterOpaque motion vectors of moving objects (for TAA)
 //   TemporalAAPass   PostProcess temporal anti-aliasing (RendererSettings::temporalAA), before other post effects;
@@ -86,6 +88,36 @@ private:
     uint64_t m_materialHashStamp = 0;
     std::vector<uint64_t> m_pointFaceHash; ///< per point-shadow layer: inputs of its last render (0 = none)
     uint32_t m_pointFacesRendered = 0, m_pointFacesCached = 0;
+};
+
+/// Lays down the depth of the opaque meshes that can take part, so OpaquePass
+/// shades each pixel once (RendererSettings::depthPrepass; nothing when off).
+class DepthPrepass : public RenderPass {
+public:
+    DepthPrepass() : RenderPass("Depth pre-pass", RenderStage::Opaque, -100) {}
+    void declare(PassBuilder& builder) override;
+    void execute(RenderContext& ctx) override;
+    void onGui() override;
+};
+
+/// How much of the sun, the lamps, the sky and the ground's bounce reaches each pixel of
+/// the depth pre-pass, worked out once per pixel for every shader that lights
+/// it (frame.lightVisibility; engine/shaders/light_visibility.frag): sun and
+/// lamps for every pixel, sky and bounce at half size and spread along each surface. Runs with
+/// the pre-pass, does nothing without it.
+class LightVisibilityPass : public RenderPass {
+public:
+    LightVisibilityPass() : RenderPass("Light visibility", RenderStage::Opaque, -90) {}
+    ~LightVisibilityPass() override;
+    void setup(RenderGraph& graph) override;
+    void prepare(FrameData& frame) override; ///< frame.globals.lightVisibility
+    void declare(PassBuilder& builder) override;
+    void execute(RenderContext& ctx) override;
+
+private:
+    TextureId m_soft = kNoTexture; ///< half size: sky and bounce of every fourth pixel
+    TextureId m_sun = kNoTexture, m_sky = kNoTexture, m_depth = kNoTexture, m_lamps = kNoTexture;
+    PipelineHandle m_softPipeline, m_pipeline;
 };
 
 /// Draws opaque geometry (meshes, instances) into SceneColor, the thin G-buffer and depth.

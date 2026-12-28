@@ -65,6 +65,15 @@ enum class PassKind : uint32_t {
     /// from later (emitted light + distance, normal + roughness, base colour).
     /// Only for shaders with ShaderDesc::probeCapture.
     Capture,
+    /// The depth pre-pass (RendererSettings::depthPrepass): the shader's own
+    /// vertex program with ShaderDesc::depthFragment, into SceneDepth and
+    /// SceneNormal (the geometric normal, for LightVisibilityPass).
+    DepthPrepass,
+    /// Forward over the pre-pass's depth: the same programs (the fragment
+    /// program's `.lv` variant, which reads LightVisibilityPass), writing no
+    /// depth, so hidden surfaces are rejected before they are shaded even though the
+    /// fragment program can discard.
+    ForwardAfterPrepass,
     Count,
 };
 
@@ -109,6 +118,13 @@ struct ShaderDesc {
     std::string shadowVertex = "shadow.vert";
     std::string shadowFragment;                             ///< directional shadows: empty = depth only (fastest)
     std::string shadowPointFragment = "shadow_point.frag";  ///< Point-light shadow fragment program (writes distance).
+    /// Depth pre-pass fragment program (SPIR-V name without .spv; empty = the
+    /// shader takes no part in the pre-pass and is drawn as usual). It must
+    /// discard exactly the pixels `fragment` discards, and `vertex` must
+    /// declare `invariant gl_Position`. It writes the geometric normal to
+    /// location 0, w = 1 (2 for a translucent surface), and `fragment` has a
+    /// `.lv` variant (`// @ve-light-visibility`). See engine/shaders/depth_prepass.frag.
+    std::string depthFragment;
     BlendMode blend = BlendMode::Opaque;  ///< Colour blending (Opaque, AlphaBlend, Additive...).
     CullMode cull = CullMode::Back;  ///< Which faces are culled (None = double sided).
     bool depthTest = true;  ///< Test against the scene depth.
@@ -132,6 +148,14 @@ struct ShaderDesc {
 inline bool capturable(const ShaderDesc& desc)
 {
     return desc.probeCapture && desc.blend == BlendMode::Opaque && desc.queue < RenderQueue::Transparent;
+}
+
+/// Whether a shader can go through the depth pre-pass: it has a program for it
+/// (ShaderDesc::depthFragment) and is an opaque, depth-writing, untessellated surface.
+inline bool prepassable(const ShaderDesc& desc)
+{
+    return !desc.depthFragment.empty() && desc.blend == BlendMode::Opaque && desc.queue < RenderQueue::Transparent && desc.depthTest &&
+           desc.depthWrite && !desc.wireframe && desc.tessControl.empty();
 }
 
 /// A shader: programs + pipeline state (ShaderDesc), shared by many materials.

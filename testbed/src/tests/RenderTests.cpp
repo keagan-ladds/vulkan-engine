@@ -3292,6 +3292,167 @@ class GrassShadowLod : public Test {
 };
 TB_TEST(GrassShadowLod, "render.grass_shadow_lod", "GrassDesc::shadowLod: tufts cast their shadows from a simpler level than the one seen");
 
+/// RendererSettings::depthPrepass: the pre-pass, the light visibility pass and the shaders that read it draw the same
+/// picture as lighting every fragment on its own. A yard with everything that takes a path of its own: a wall under a
+/// roof (sky visibility), a lamp under it (its shadow is stored too), cut-out and tinted cards, grass and terrain.
+class DepthPrepass : public Test {
+    static constexpr uint32_t kBlock = 16;
+    TextureProbe* m_probe = nullptr;
+    int m_shot = 0, m_wait = 0;
+    bool m_armed = false, m_before = true;
+    bool m_drawn[2]{};
+    std::vector<glm::vec3> m_blocks[2]; ///< mean colour of every kBlock x kBlock pixels: with the pre-pass, then without
+
+    void setup(Context& ctx) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        m_before = r.settings().depthPrepass;
+        auto& terrain = ctx.spawn<ve::Terrain>();
+        terrain.setName("Terrain");
+        terrain.size = 128.0f;
+        terrain.cellSize = 2.0f;
+        terrain.borderHeight = 0.0f;
+        const float up = terrain.height(0.0f, 0.0f);
+        auto& grass = ctx.spawn<ve::GrassLayer>();
+        grass.spacing = 0.4f;
+        grass.bladesPerClump = 6;
+        grass.radius = 30.0f;
+        const glm::vec4 plaster(0.7f, 0.5f, 0.35f, 1.0f), wood(0.35f, 0.25f, 0.18f, 1.0f);
+        box(ctx, "Wall", {0.0f, up + 1.5f, -3.0f}, {4.0f, 1.5f, 0.1f}, plaster, ve::BodyType::Static, false);
+        box(ctx, "Roof", {0.0f, up + 3.1f, -1.5f}, {4.5f, 0.1f, 2.0f}, wood, ve::BodyType::Static, false);
+        for (int i = 0; i < 4; ++i) box(ctx, "Post", {-3.9f + 2.6f * float(i), up + 1.5f, 0.2f}, {0.08f, 1.5f, 0.08f}, wood, ve::BodyType::Static, false);
+        ve::GameObject& lamp = ctx.spawn("Lamp");
+        lamp.transform().setPosition({1.2f, up + 2.4f, -1.2f});
+        auto& light = lamp.addComponent<ve::PointLight>();
+        light.color = {1.0f, 0.7f, 0.4f};
+        light.intensity = 12.0f;
+        light.range = 8.0f;
+        light.castShadows = true;
+        // A card with holes: its vertices' alpha cuts it, as leaves with vertex opacity.
+        ve::MeshData card = ve::primitives::cube(glm::vec3(1.6f, 1.6f, 0.02f));
+        for (ve::Vertex& v : card.vertices) v.color = {0.4f, 0.7f, 0.3f, v.position.x > 0.0f ? 1.0f : 0.0f};
+        auto cut = r.createStandardMaterial();
+        cut->setAlphaCutoff(0.5f);
+        cut->setVertexColorWeight(1.0f);
+        ve::GameObject& leaf = ctx.spawn("Leaf");
+        leaf.transform().setPosition({-3.0f, up + 1.0f, 2.0f});
+        leaf.addComponent<ve::MeshRenderer>(ve::Mesh::create(r, card), cut);
+        m_probe = &colorProbe();
+        ctx.lookAt({4.0f, up + 2.2f, 8.0f}, {-0.3f, up + 1.2f, 0.0f});
+    }
+    ~DepthPrepass() override { ve::GameObject::renderer().settings().depthPrepass = m_before; }
+    void update(Context& ctx, float) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        r.settings().depthPrepass = m_shot == 0;
+        if (!m_armed) {
+            if (++m_wait < (m_shot == 0 ? 40 : 12)) return; // (the field and the terrain arrive over the first frames)
+            m_probe->arm();
+            m_armed = true;
+            m_drawn[m_shot] = r.depthPrepassActive();
+            ctx.screenshot(m_shot == 0 ? "prepass" : "plain");
+            return;
+        }
+        if (!m_probe->ready()) return;
+        for (uint32_t y = 0; y + kBlock <= m_probe->height(); y += kBlock)
+            for (uint32_t x = 0; x + kBlock <= m_probe->width(); x += kBlock) {
+                glm::vec3 sum(0.0f);
+                for (uint32_t j = 0; j < kBlock; ++j)
+                    for (uint32_t i = 0; i < kBlock; ++i) sum += glm::vec3(rgba16f(*m_probe, x + i, y + j));
+                m_blocks[m_shot].push_back(sum / float(kBlock * kBlock));
+            }
+        m_armed = false;
+        m_wait = 0;
+        if (++m_shot < 2) return;
+        ctx.check("the pre-pass ran when it was on, and only then", m_drawn[0] && !m_drawn[1]);
+        const size_t n = std::min(m_blocks[0].size(), m_blocks[1].size());
+        glm::vec3 mean[2]{};
+        size_t off = 0;
+        for (size_t i = 0; i < n; ++i) {
+            const glm::vec3 a = m_blocks[0][i], b = m_blocks[1][i];
+            mean[0] += a / float(n);
+            mean[1] += b / float(n);
+            const glm::vec3 d = glm::abs(a - b);
+            // (An edge may land in the next block by a pixel, and the wind moves the grass between the two pictures.)
+            if (glm::max(d.r, glm::max(d.g, d.b)) > 0.15f * glm::max(b.r, glm::max(b.g, b.b)) + 0.01f) ++off;
+        }
+        ctx.check("the picture is as bright, in every channel", n > 0 && glm::length(mean[0] - mean[1]) < 0.02f * glm::length(mean[1]),
+                  fmt(mean[0], 3) + " and " + fmt(mean[1], 3));
+        ctx.check("and the same all over", float(off) < 0.02f * float(n), std::to_string(off) + " of " + std::to_string(n) + " blocks differ");
+        ctx.pass();
+    }
+};
+TB_TEST(DepthPrepass, "render.depth_prepass", "RendererSettings::depthPrepass: the picture is the same with the pre-pass and light visibility pass as without");
+
+/// GrassPass culls its clumps on the GPU, for the shadow maps by where their shadows fall: grass that stands out of
+/// view with a low sun behind it still darkens the ground in view.
+class GrassShadowOffScreen : public Test {
+    ve::GrassPass* m_pass = nullptr;
+    ve::GameObject* m_sun = nullptr;
+    glm::quat m_sunWas{1.0f, 0.0f, 0.0f, 0.0f};
+    TextureProbe* m_probe = nullptr;
+    float m_up = 0.0f, m_light[2]{}; ///< with the grass, without
+    int m_shot = 0, m_wait = 0;
+    bool m_armed = false;
+
+    void setup(Context& ctx) override
+    {
+        auto& ground = ctx.spawn<ve::Terrain>();
+        ground.setName("Terrain");
+        ground.size = 64.0f;
+        ground.cellSize = 2.0f;
+        ground.borderHeight = 0.0f;
+        m_up = ground.height(0.0f, 0.0f);
+        ve::GrassDesc d;
+        d.name = "Off-screen grass";
+        d.boundsMin = {6.0f, -8.0f};
+        d.boundsMax = {9.0f, 8.0f};
+        d.height = [&ground](glm::vec2 at) { return ground.height(at.x, at.y); };
+        d.spacing = 0.3f;
+        d.minHeight = d.maxHeight = 3.0f;
+        d.shadowMaxTexel = 1.0f;
+        d.lods = {{ve::GrassDesc::cardMeshCrossed(3, 0.8f), nullptr, 60.0f, {}}};
+        m_pass = &ve::GameObject::renderer().graph().addPass<ve::GrassPass>(std::move(d));
+        m_sun = ctx.root().scene().find("Sun");
+        if (m_sun) {
+            m_sunWas = m_sun->transform().rotation();
+            // (Its light travels along the object's -z: here towards -x, 25 degrees down.)
+            m_sun->transform().setRotation(glm::angleAxis(glm::radians(90.0f), glm::vec3(0, 1, 0)) * glm::angleAxis(glm::radians(-25.0f), glm::vec3(1, 0, 0)));
+        }
+        m_probe = &colorProbe();
+        ctx.lookAt({2.0f, m_up + 4.0f, 0.1f}, {2.0f, m_up, 0.0f}); // straight down on the ground beside the field
+    }
+    ~GrassShadowOffScreen() override
+    {
+        if (m_pass) m_pass->enabled = false; // (it stays in the graph, switched off)
+        if (m_sun) m_sun->transform().setRotation(m_sunWas);
+    }
+    void update(Context& ctx, float) override
+    {
+        if (!m_sun) return ctx.fail("no sun");
+        m_pass->enabled = m_shot == 0;
+        if (!m_armed) {
+            if (++m_wait < 20) return;
+            m_probe->arm();
+            m_armed = true;
+            ctx.screenshot(m_shot ? "no_grass" : "grass");
+            return;
+        }
+        if (!m_probe->ready()) return;
+        double sum = 0.0;
+        int n = 0;
+        for (uint32_t y = m_probe->height() / 4; y < m_probe->height() * 3 / 4; y += 2)
+            for (uint32_t x = m_probe->width() * 2 / 5; x < m_probe->width() * 3 / 5; x += 2, ++n) sum += rgba16f(*m_probe, x, y).r;
+        m_light[m_shot] = float(sum / std::max(n, 1));
+        m_armed = false;
+        m_wait = 0;
+        if (++m_shot < 2) return;
+        ctx.check("the shadow of grass out of view reaches the ground in view", m_light[0] < 0.8f * m_light[1], fmt(m_light[0], 3) + " of " + fmt(m_light[1], 3));
+        ctx.pass();
+    }
+};
+TB_TEST(GrassShadowOffScreen, "render.grass_shadow_off_screen", "GrassPass's GPU culling keeps the clumps whose shadows fall into view");
+
 /// Coverage-preserving mips: an alpha-tested image (random 2x2-texel specks,
 /// 30 % opaque, like twigs and needles) keeps 30 % of its texels above the
 /// 0.5 cutoff in every mip (CPU check), and drawn far away, a card with it

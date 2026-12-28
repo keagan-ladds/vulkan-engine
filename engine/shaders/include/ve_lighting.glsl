@@ -58,6 +58,38 @@ float veMicroShadow(float shut, float ndl)
     return lit * lit;
 }
 
+// ---- Light visibility worked out beforehand -------------------------------------
+//
+// LightVisibilityPass (light_visibility.frag) finds the shadows of directional
+// lights 0 and 1 and point lights 0 to 3, the sky visibility and the ground bounce's visibility of
+// every pixel once, right after the depth pre-pass. A shader's `.lv` variant
+// (marker comment `// @ve-light-visibility`, cmake/Shaders.cmake; defines
+// VE_LIGHT_VISIBILITY) reads them where the plain one computes them, and does
+// not contain that code at all: it is most of the lighting's cost, and paid
+// for every triangle that touches a pixel otherwise.
+// A material shader is that variant only where the pre-pass laid down the very
+// surface being shaded. A pass that lights what is on screen again calls
+// veVisibilityAt first.
+#ifdef VE_LIGHT_VISIBILITY
+ivec2 veVisibilityPixel = ivec2(-1); // (-1: the pixel being shaded)
+bool veVisibilityKnown = true;       // false: nothing is stored for this surface
+
+ivec2 veVisibilityTexel() { return veVisibilityPixel.x >= 0 ? veVisibilityPixel : ivec2(gl_FragCoord.xy); }
+vec4 veVisibilitySky() { return texelFetch(veTextures[nonuniformEXT(frame.lightVisibility.y)], veVisibilityTexel(), 0); }
+
+// Light the surface at `depth` (SceneDepth) in `pixel` from here on. Where
+// something without a pre-pass was drawn there, its light is estimated: the
+// sun from the shadow cascades, the sky and the ground as in the open.
+void veVisibilityAt(ivec2 pixel, float depth)
+{
+    veVisibilityPixel = pixel;
+    float stored = texelFetch(veTextures[nonuniformEXT(frame.lightVisibility.z)], pixel, 0).r;
+    veVisibilityKnown = abs(stored - depth) <= 1e-3 * depth;
+}
+#else
+void veVisibilityAt(ivec2 pixel, float depth) {}
+#endif
+
 // ---- Shadows -------------------------------------------------------------------
 
 // Which cascade a point at `viewDepth` falls in (or -1 if beyond the last).
@@ -144,6 +176,14 @@ float veCascadedShadow(uint i, vec3 P, vec3 N, float viewDepth)
 // acceleration structure (grass), so both are combined.
 float veDirectionalShadow(uint i, vec3 P, vec3 N, float viewDepth)
 {
+#ifdef VE_LIGHT_VISIBILITY
+    if (veVisibilityKnown) return i < 2u ? texelFetch(veTextures[nonuniformEXT(frame.lightVisibility.x)], veVisibilityTexel(), 0)[i] : 1.0;
+#ifdef VE_CUSTOM_PUSH_CONSTANTS
+    return veCascadedShadow(i, P, N, viewDepth);
+#else
+    return 1.0; // (a material shader: always known)
+#endif
+#else
 #ifdef VE_RAY_TRACING
     if (frame.rayTracing.z > 0.5 && lights.directional[i].shadow.x >= 0) {
         float raster = veCascadedShadow(i, P, N, viewDepth);
@@ -152,11 +192,15 @@ float veDirectionalShadow(uint i, vec3 P, vec3 N, float viewDepth)
     }
 #endif
     return veCascadedShadow(i, P, N, viewDepth);
+#endif
 }
 
 // Visibility of point light `i`.
 float vePointShadow(uint i, vec3 P, vec3 N)
 {
+#ifdef VE_LIGHT_VISIBILITY
+    if (i < 4u && veVisibilityKnown) return texelFetch(veTextures[nonuniformEXT(frame.lightVisibility.w)], veVisibilityTexel(), 0)[i];
+#endif
     VePointLight L = lights.point[i];
 #ifdef VE_RAY_TRACING
     if (L.shadow.z != 0) return frame.rayTracing.w > 0.5 ? veRtPointShadow(L, P, N) : 1.0;
@@ -336,6 +380,9 @@ float veBounceSun(vec3 p)
 float veGroundBounceVisibility(VeSurface s, float covered)
 {
     if (frame.lightCounts.x == 0u || frame.ambientGround.w <= 0.0) return 1.0;
+#ifdef VE_LIGHT_VISIBILITY
+    return veVisibilityKnown ? veVisibilitySky().z : 1.0;
+#else
     vec2 h = s.normal.xz;
     float len = length(h);
     vec2 dir = len > 1e-3 ? h / len : vec2(1.0, 0.0);
@@ -376,6 +423,7 @@ float veGroundBounceVisibility(VeSurface s, float covered)
         sum += v;
     }
     return sum / float(count);
+#endif
 }
 
 // Whether nothing is straight above `p` (1) or a roof, a ledge or a canopy
@@ -391,6 +439,9 @@ float veOpenAbove(vec3 p, out float known)
     float edge = frame.skyVisibility.y - max(centre.x, centre.y);
     if (edge <= 0.0) return 1.0;
     known = smoothstep(0.0, 4.0, edge);
+#ifdef VE_LIGHT_VISIBILITY
+    return 1.0; // (only veGroundBounceVisibility asks, and what it needs is stored)
+#endif
     vec4 sp = lights.shadowViews[VE_SKY_VISIBILITY_VIEW] * vec4(p, 1.0);
     return mix(1.0, texture(veDirShadowMap, vec4(sp.xy * 0.5 + 0.5, frame.skyVisibility.z, sp.z)), known);
 }
@@ -451,6 +502,12 @@ float veSkyVisibility(vec3 P, vec3 N, vec3 R, out float mirrored)
 {
     mirrored = 1.0;
     if (frame.skyVisibility.x <= 0.0) return 1.0;
+#ifdef VE_LIGHT_VISIBILITY
+    if (!veVisibilityKnown) return 1.0;
+    vec4 stored = veVisibilitySky();
+    mirrored = stored.y;
+    return stored.x;
+#else
     float radius = frame.skyVisibility.w;
     vec3 base = P + N * 0.12;
     vec2 centre = abs(base.xz - frame.cameraPosition.xz);
@@ -526,6 +583,7 @@ float veSkyVisibility(vec3 P, vec3 N, vec3 R, out float mirrored)
     float known = smoothstep(0.0, 4.0, edge);
     mirrored = mix(1.0, mirrored, known);
     return mix(1.0, visible, known);
+#endif
 }
 
 float veSkyVisibility(vec3 P, vec3 N)

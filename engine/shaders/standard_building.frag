@@ -1,5 +1,6 @@
 #version 460
 // @ve-ray-tracing (also built with ray-traced directional shadows: cmake/Shaders.cmake)
+// @ve-light-visibility (and with the shadows of light_visibility.frag: cmake/Shaders.cmake)
 // =============================================================================
 // standard_building.frag - buildings from shared textures: a tiling (or trim
 // sheet) surface that has come off in places and shows a second one under it,

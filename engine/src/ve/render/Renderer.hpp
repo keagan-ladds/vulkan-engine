@@ -147,6 +147,9 @@ public:
     virtual ~ShadowCaster() = default;
     /// Draws this caster's geometry into one cascade (its depth target is bound).
     virtual void drawShadow(RenderContext& ctx, const ShadowView& view) = 0;
+    /// Draws its geometry into the depth pre-pass (SceneNormal and SceneDepth
+    /// are bound; see PassKind::DepthPrepass), if it takes part. The default does not.
+    virtual void drawDepthPrepass(RenderContext& ctx) { (void)ctx; }
 };
 
 /// The Vulkan renderer: device, swapchain, render graph, materials and
@@ -347,6 +350,16 @@ public:
     /// buildings (static batches) and near terrain occlude what's behind them
     /// whichever path draws them.
     void drawOpaque(RenderContext& ctx);
+    /// The depth pre-pass's draws (RendererSettings::depthPrepass): drawOpaque's,
+    /// nearest first, of the materials that can take part, depth only. Call it
+    /// before drawOpaque in a frame; drawOpaque then shades those over this depth.
+    void drawDepthPrepass(RenderContext& ctx);
+    /// Whether drawDepthPrepass ran this frame: SceneDepth is already cleared and filled.
+    bool depthPrepassDrawn() const { return m_prepassFrame == m_frame.frameNumber; }
+    /// Whether this frame has a depth pre-pass and with it LightVisibilityPass:
+    /// RendererSettings::depthPrepass, unless more than two directional lights
+    /// cast shadows (it stores two). Known before the passes are declared.
+    bool depthPrepassActive() const { return m_prepassActive; }
     /// The wireframe overlay is on (RendererSettings::wireframe) and the GPU
     /// can draw lines from triangles (fillModeNonSolid).
     bool wireframeActive() const;
@@ -612,8 +625,13 @@ private:
         float distance;
         uint32_t index; ///< item index, or instance batch
         bool batch;
+        bool prepass; ///< its depth is laid down by drawDepthPrepass
     };
+    /// Fills m_opaqueOrder for this frame; `prepass` marks the draws that can take part in the pre-pass.
+    void sortOpaque(bool prepass);
     std::vector<OpaqueDraw> m_opaqueOrder;
+    bool m_prepassActive = false;
+    uint64_t m_prepassFrame = ~0ull; ///< frame drawDepthPrepass last ran in
     std::vector<InstanceSystem::ForwardBatch> m_forwardScratch;
     std::vector<ShadowCaster*> m_shadowCasters;
 };

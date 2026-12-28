@@ -366,6 +366,92 @@ void ShadowPass::onGui()
 }
 
 // -----------------------------------------------------------------------------
+// DepthPrepass
+// -----------------------------------------------------------------------------
+
+void DepthPrepass::declare(PassBuilder& b)
+{
+    if (!renderer().depthPrepassActive()) return;
+    b.use(renderer().sceneNormal(), Access::ColorAttachment);
+    b.use(renderer().sceneDepth(), Access::DepthAttachment);
+}
+
+void DepthPrepass::execute(RenderContext& ctx)
+{
+    Renderer& r = renderer();
+    if (!r.depthPrepassActive()) return;
+    ctx.beginRendering({{r.sceneNormal(), true, glm::vec4(0.0f)}}, {r.sceneDepth(), true, 0.0f}); // reversed-Z: 0 = infinitely far
+    r.drawDepthPrepass(ctx);
+    ctx.endRendering();
+}
+
+void DepthPrepass::onGui()
+{
+    ImGui::Checkbox("Depth pre-pass and light visibility", &renderer().settings().depthPrepass);
+}
+
+// -----------------------------------------------------------------------------
+// LightVisibilityPass
+// -----------------------------------------------------------------------------
+
+namespace {
+constexpr VkFormat kVisibilitySunFormat = VK_FORMAT_R8G8_UNORM, kVisibilitySkyFormat = VK_FORMAT_R8G8B8A8_UNORM,
+                   kVisibilityDepthFormat = VK_FORMAT_R32_SFLOAT;
+}
+
+LightVisibilityPass::~LightVisibilityPass()
+{
+    renderer().destroyPipeline(m_softPipeline);
+    renderer().destroyPipeline(m_pipeline);
+}
+
+void LightVisibilityPass::setup(RenderGraph& g)
+{
+    m_soft = g.createTexture("LightVisibilitySoft", {.format = kVisibilitySkyFormat, .scale = 0.5f, .sampler = SamplerType::NearestClamp});
+    m_softPipeline = renderer().createFullscreenPipeline({.fragment = "light_visibility_soft.frag", .colorFormats = {kVisibilitySkyFormat}});
+    m_sun = g.createTexture("LightVisibilitySun", {.format = kVisibilitySunFormat, .sampler = SamplerType::NearestClamp});
+    m_sky = g.createTexture("LightVisibilitySky", {.format = kVisibilitySkyFormat, .sampler = SamplerType::NearestClamp});
+    m_depth = g.createTexture("LightVisibilityDepth", {.format = kVisibilityDepthFormat, .sampler = SamplerType::NearestClamp});
+    m_lamps = g.createTexture("LightVisibilityLamps", {.format = kVisibilitySkyFormat, .sampler = SamplerType::NearestClamp});
+    m_pipeline = renderer().createFullscreenPipeline(
+        {.fragment = "light_visibility.frag", .colorFormats = {kVisibilitySunFormat, kVisibilitySkyFormat, kVisibilityDepthFormat, kVisibilitySkyFormat}});
+}
+
+void LightVisibilityPass::prepare(FrameData& frame)
+{
+    RenderGraph& g = graph();
+    frame.globals.lightVisibility = {g.sampled(m_sun), g.sampled(m_sky), g.sampled(m_depth), g.sampled(m_lamps)};
+}
+
+void LightVisibilityPass::declare(PassBuilder& b)
+{
+    Renderer& r = renderer();
+    if (!r.depthPrepassActive()) return;
+    b.use(r.sceneDepth(), Access::Sampled);
+    b.use(r.sceneNormal(), Access::Sampled);
+    b.use(r.dirShadowMap(), Access::Sampled);
+    b.use(r.pointShadowMap(), Access::Sampled);
+    for (TextureId t : {m_soft, m_sun, m_sky, m_depth, m_lamps}) b.use(t, Access::ColorAttachment);
+}
+
+void LightVisibilityPass::execute(RenderContext& ctx)
+{
+    if (!renderer().depthPrepassActive()) return;
+    ctx.beginRendering({{m_soft}});
+    ctx.bindPipeline(m_softPipeline);
+    ctx.drawFullscreen();
+    ctx.endRendering();
+    graph().transition(ctx.cmd, m_soft, Access::Sampled);
+    ctx.beginRendering({{m_sun}, {m_sky}, {m_depth}, {m_lamps}});
+    ctx.bindPipeline(m_pipeline);
+    const uint32_t soft = graph().sampled(m_soft);
+    ctx.pushConstants(&soft, sizeof(soft));
+    ctx.drawFullscreen();
+    ctx.endRendering();
+    for (TextureId t : {m_sun, m_sky, m_depth, m_lamps}) graph().transition(ctx.cmd, t, Access::Sampled);
+}
+
+// -----------------------------------------------------------------------------
 // OpaquePass
 // -----------------------------------------------------------------------------
 
@@ -383,11 +469,11 @@ void OpaquePass::declare(PassBuilder& b)
 void OpaquePass::execute(RenderContext& ctx)
 {
     Renderer& r = renderer();
-    // Reversed-Z: clear depth to 0 (= infinitely far).
+    // Reversed-Z: clear depth to 0 (= infinitely far), unless the pre-pass filled it.
     // Mesh pipelines render to SceneColor + SceneNormal + SceneAlbedo (the
     // G-buffer cleared to 0 = "no surface").
-    ctx.beginRendering({{r.sceneColor(), true, clearColor}, {r.sceneNormal(), true, glm::vec4(0.0f)}, {r.sceneAlbedo(), true, glm::vec4(0.0f)}},
-                       {r.sceneDepth(), true, 0.0f});
+    ctx.beginRendering({{r.sceneColor(), true, clearColor}, {r.sceneNormal(), !r.depthPrepassDrawn(), glm::vec4(0.0f)}, {r.sceneAlbedo(), true, glm::vec4(0.0f)}},
+                       {r.sceneDepth(), !r.depthPrepassDrawn(), 0.0f});
     r.drawOpaque(ctx); // items and instance batches, nearest first
     r.drawWireframe(ctx); // debug overlay (RendererSettings::wireframe)
     ctx.endRendering();

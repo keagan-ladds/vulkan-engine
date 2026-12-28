@@ -643,6 +643,15 @@ stats); `Renderer::rayTracing().supported()` says whether the GPU can.
   then also makes `name.rt.spv`). Without it, on ray tracing GPUs, sun
   shadows miss what rays see and shadowed point lights cast none. Re-run
   CMake after adding the marker.
+- **Materials and passes that light surfaces:** the marker
+  `@ve-light-visibility` in a comment also builds `name.lv.spv`, which reads
+  the shadows and the sky visibility LightVisibilityPass stored for the pixel.
+  A material shader needs `ShaderDesc::depthFragment` as well: a program that
+  drops exactly the pixels the material drops and writes the geometric normal
+  (`depth_prepass.frag` for the standard layout), and
+  `invariant gl_Position` in its vertex program. A pass that lights pixels
+  again (FullscreenPass: `lightVisibility`) calls `veVisibilityAt(pixel,
+  depth)` first.
 - **Soft fire and lamp shadows:** set `PointLight::sourceRadius` to the size
   of the glowing thing (campfire 0.3 m, torch 0.07 m); 0 is a hard point.
 - **Tracing rays yourself:** in a shader built for ray tracing GPUs only (like

@@ -1146,8 +1146,12 @@ python3 tools/blender/homestead/game_compare.py build/bin/hero.png --map differe
   not in the engine's frame.
 - The contact shadows are dithered: at the fringe of a tuft's shadow the
   dither shows as stipple until temporal anti-aliasing has settled.
-- The engine changes of stages 4 to 8 have run on the software rasteriser
-  only. Their cost on a graphics card is not measured (stage 8's tufts and
+- On an RTX 5070 Ti Laptop at 1600x900 the hero view takes 9.7 ms of GPU
+  time (it took 75 before the depth pre-pass, the light visibility pass and
+  the grass's GPU culling: docs/01-architecture.md, 5.6a), 7.1 ms with DLSS
+  Quality. The yard's tufts are the largest item left: about 1.3 ms for
+  3 million triangles, drawn twice. What the engine changes of stages 4 to 8
+  add on a graphics card has not been measured one by one (stage 8's tufts and
   veld shadows, which nearly double the frame on the rasteriser: see
   [Grass with body](#grass-with-body); the occlusion change
   makes the screen-space pass evaluate the lighting for more pixels; a wall
@@ -1155,9 +1159,7 @@ python3 tools/blender/homestead/game_compare.py build/bin/hero.png --map differe
   and up to 8 more depth and 4 more shadow lookups for the bounce; since
   stage 7 a lit pixel in the open, within the sky visibility's range, takes
   4 more depth lookups for the bounce, and up to 4 more shadow lookups
-  where the ground lies lower and in shade), and with ray tracing on, which
-  this rasteriser cannot run, their shaders have been compiled but not
-  seen.
+  where the ground lies lower and in shade).
 - Only the hero camera has been compared; the other four look-dev cameras
   and the room have not.
 - Foliage layers do not sway: the tufts by the house stand still while the

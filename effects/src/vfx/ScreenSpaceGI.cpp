@@ -12,6 +12,7 @@ struct TracePush {
     uint32_t colorTex;
     uint32_t rays;
     float thickness; // ssgi.frag only
+    uint32_t reflectanceTex;
 };
 struct ApplyPush {
     glm::vec2 size;
@@ -37,7 +38,8 @@ void ScreenSpaceGIPass::pushTrace(ve::RenderContext& ctx, const Inputs& in)
                        in.normal,
                        in.color,
                        static_cast<uint32_t>(rayTraced() ? rtRays : rays),
-                       thickness});
+                       thickness,
+                       in.reflectance});
 }
 
 void ScreenSpaceGIPass::pushApply(ve::RenderContext& ctx, const Inputs& in, uint32_t result, glm::vec2 size)

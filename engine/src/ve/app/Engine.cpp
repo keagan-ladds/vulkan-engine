@@ -271,6 +271,7 @@ Engine::Engine(const EngineConfig& config) : m_config(config)
         }
     }
     if (const char* a = std::getenv("VE_ASYNC_PIPELINES"); a && *a) rs.asyncPipelines = a[0] != '0';
+    if (const char* a = std::getenv("VE_DEPTH_PREPASS"); a && *a) rs.depthPrepass = a[0] != '0';
     if (const char* a = std::getenv("VE_SOFTWARE_ANISOTROPY"); a && *a) rs.softwareAnisotropy = a[0] != '0';
     if (const char* t = std::getenv("VE_RAY_TRACING"); t && *t) rs.rayTracing = t[0] != '0';
     // Upscaling: VE_UPSCALER=none|temporal|dlss|fsr|xess, VE_RENDER_SCALE=0.33..1 (Temporal),

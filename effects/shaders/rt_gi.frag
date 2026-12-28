@@ -12,12 +12,7 @@
 // radius: things the rays can't see (grass, anything RayTracedSurface::None)
 // still give contact occlusion where they meet the ground.
 #define VE_CUSTOM_PUSH_CONSTANTS
-// This shader only runs with ray tracing on: the lighting include then
-// shadows the sun as the forward pass did (veLitReflectance).
-#ifndef VE_RAY_TRACING
-#define VE_RAY_TRACING
-#endif
-#include "ve_lighting.glsl"
+#include "ve.glsl"
 #include "rt_effects.glsl"
 
 layout(push_constant) uniform Push {
@@ -26,6 +21,8 @@ layout(push_constant) uniform Push {
     uint normalTex;
     uint colorTex;
     uint rays;
+    float thickness;     // (ssgi.frag only)
+    uint reflectanceTex; // lit_reflectance.frag's result, the size of this pass
 } pc;
 
 layout(location = 0) in vec2 inUV;
@@ -114,10 +111,8 @@ void main()
 
     // As ssgi.frag: the bounce lights the receiving surface by its albedo and
     // the occlusion takes away fill light only, both read off the pixel's own
-    // lit colour (the thin G-buffer has neither).
-    vec3 own = veSampleLod(pc.colorTex, inUV, 0.0).rgb;
-    float ambientShare;
-    vec3 reflectance = veLitReflectance(P, N, g.w, own, ambientShare);
-    outColor.a = 1.0 - occlusion * pc.params.z * ambientShare;
-    if (lit) outColor.rgb = bounce * reflectance * pc.params.y;
+    // lit colour (the thin G-buffer has neither): lit_reflectance.frag.
+    vec4 own = texelFetch(veTextures[nonuniformEXT(pc.reflectanceTex)], ivec2(gl_FragCoord.xy), 0);
+    outColor.a = 1.0 - occlusion * pc.params.z * own.a;
+    if (lit) outColor.rgb = bounce * own.rgb * pc.params.y;
 }

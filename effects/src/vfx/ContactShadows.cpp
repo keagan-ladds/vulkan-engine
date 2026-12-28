@@ -21,7 +21,8 @@ ContactShadowsPass::ContactShadowsPass()
                       .output = "SceneColor",
                       .inputs = {"SceneDepth", "SceneNormal"},
                       .blend = ve::BlendMode::Multiply,
-                      .samplesShadows = true})
+                      .samplesShadows = true,
+                      .lightVisibility = true})
 {
 }
 

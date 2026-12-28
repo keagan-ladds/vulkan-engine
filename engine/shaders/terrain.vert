@@ -17,6 +17,7 @@ layout(location = 1) out vec3 outNormal;
 layout(location = 2) out vec3 outColor;
 layout(location = 3) out vec3 outSplat;
 layout(location = 4) flat out uint outLayers;
+invariant gl_Position; // (the depth pre-pass and the forward pass agree to the bit)
 
 void main()
 {

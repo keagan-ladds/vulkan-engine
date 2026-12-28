@@ -371,6 +371,7 @@ void Renderer::createDefaults()
 
     ShaderDesc standard;
     standard.name = "Standard";
+    standard.depthFragment = "depth_prepass.frag";
     standard.probeCapture = true; // (the opaque variants below: reflection probes see them)
     m_builtinShaders[size_t(BuiltinShader::Standard)] = createShader(standard);
 
@@ -400,6 +401,7 @@ void Renderer::createDefaults()
     ShaderDesc unlit = standard;
     unlit.name = "Unlit";
     unlit.fragment = "unlit.frag";
+    unlit.depthFragment.clear();
     unlit.probeCapture = false;
     unlit.castShadows = false;
     m_builtinShaders[size_t(BuiltinShader::Unlit)] = createShader(unlit);
@@ -408,6 +410,7 @@ void Renderer::createDefaults()
     impostor.name = "Impostor";
     impostor.vertex = "impostor.vert";
     impostor.fragment = "impostor.frag";
+    impostor.depthFragment.clear();
     impostor.probeCapture = true; // (impostor.vert turns the card to the probe's point in a capture)
     impostor.shadowVertex = "impostor_shadow.vert";
     impostor.shadowFragment = "impostor_shadow.frag";
@@ -428,6 +431,8 @@ void Renderer::createDefaultPasses()
     m_graph->addPass<RayTracingPass>();
     m_graph->addPass<ShadowPass>();
     m_probePass = &m_graph->addPass<ReflectionProbePass>();
+    m_graph->addPass<DepthPrepass>();
+    m_graph->addPass<LightVisibilityPass>();
     m_graph->addPass<OpaquePass>();
     m_graph->addPass<TransparentPass>();
     m_graph->addPass<HiZPass>();
@@ -501,6 +506,8 @@ const char* passKindName(PassKind k)
     case PassKind::ShadowPoint: return "Point shadow";
     case PassKind::Wireframe: return "Wireframe";
     case PassKind::Capture: return "Probe capture";
+    case PassKind::DepthPrepass: return "Depth pre-pass";
+    case PassKind::ForwardAfterPrepass: return "Forward after pre-pass";
     default: return "?";
     }
 }
@@ -655,9 +662,9 @@ VkPipeline Renderer::buildMeshPipeline(const ShaderDesc& desc, PassKind kind)
         tese = loadShader(desc.tessEvaluation);
         b.tessellation(tesc, tese);
     };
-    if (kind == PassKind::Forward) {
+    if (kind == PassKind::Forward || kind == PassKind::ForwardAfterPrepass) {
         vert = loadShader(desc.vertex);
-        frag = loadShader(desc.fragment);
+        frag = loadShader(kind == PassKind::Forward ? desc.fragment : desc.fragment + ".lv");
         const bool wire = desc.wireframe && m_device.features().fillModeNonSolid;
         // Reversed-Z: closer = larger depth, so the test is GREATER_OR_EQUAL.
         b.shaders(vert, frag);
@@ -670,7 +677,16 @@ VkPipeline Renderer::buildMeshPipeline(const ShaderDesc& desc, PassKind kind)
             .colorAttachment(kSceneNormalFormat, BlendMode::Opaque, desc.queue < RenderQueue::Transparent && desc.blend == BlendMode::Opaque)
             .colorAttachment(kSceneAlbedoFormat, BlendMode::Opaque, desc.queue < RenderQueue::Transparent && desc.blend == BlendMode::Opaque)
             .depthAttachment(kDepthFormat)
-            .depthTest(desc.depthTest, desc.depthWrite, VK_COMPARE_OP_GREATER_OR_EQUAL);
+            .depthTest(desc.depthTest, desc.depthWrite && kind == PassKind::Forward, VK_COMPARE_OP_GREATER_OR_EQUAL);
+    } else if (kind == PassKind::DepthPrepass) {
+        vert = loadShader(desc.vertex);
+        frag = loadShader(desc.depthFragment);
+        b.shaders(vert, frag)
+            .vertexInput({&binding, 1}, attributes)
+            .cull(desc.cull)
+            .colorAttachment(kSceneNormalFormat)
+            .depthAttachment(kDepthFormat)
+            .depthTest(true, true, VK_COMPARE_OP_GREATER_OR_EQUAL);
     } else if (kind == PassKind::Capture) {
         // A reflection probe's cube face: the forward programs, drawn from
         // the probe's view (veViewProj) into its own small targets. The cube
@@ -778,6 +794,9 @@ void Renderer::reloadShaders(const std::vector<std::string>& changed)
     std::vector<std::string> names = changed;
     for (const std::string& n : changed)
         if (n.size() > 3 && n.compare(n.size() - 3, 3, ".rt") == 0) names.push_back(n.substr(0, n.size() - 3));
+    // ...and so does a light-visibility variant ("standard.frag.lv", "standard.frag.lv.rt").
+    for (size_t i = 0, count = names.size(); i < count; ++i)
+        if (const std::string n = names[i]; n.size() > 3 && n.compare(n.size() - 3, 3, ".lv") == 0) names.push_back(n.substr(0, n.size() - 3));
     auto has = [&](const std::string& n) { return !n.empty() && std::find(names.begin(), names.end(), n) != names.end(); };
     uint32_t rebuilt = 0;
     for (RawPipeline& raw : m_rawPipelines) {
@@ -797,7 +816,8 @@ void Renderer::reloadShaders(const std::vector<std::string>& changed)
         const auto shader = w.lock();
         if (!shader) continue;
         const ShaderDesc& d = shader->desc();
-        if (has(d.vertex) || has(d.fragment) || has(d.tessControl) || has(d.tessEvaluation) || has("wireframe.frag") || has(d.shadowVertex) || has(d.shadowFragment) || has(d.shadowPointFragment)) {
+        if (has(d.vertex) || has(d.fragment) || has(d.tessControl) || has(d.tessEvaluation) || has("wireframe.frag") || has(d.shadowVertex) || has(d.shadowFragment) || has(d.shadowPointFragment) ||
+            has(d.depthFragment)) {
             shader->invalidate(); // rebuilt on next use
             ++rebuilt;
         }
@@ -955,7 +975,7 @@ void Renderer::drawItem(RenderContext& ctx, const DrawItem& item, PassKind kind,
     vkCmdPushConstants(cmd, m_pipelineLayout, VK_SHADER_STAGE_ALL, 0, sizeof(DrawPush), &push);
     vkCmdDrawIndexed(cmd, item.submesh->indexCount, 1, item.submesh->firstIndex, 0, 0);
 
-    if (kind == PassKind::Wireframe) return; // (a debug overlay: not in the stats)
+    if (kind == PassKind::Wireframe || kind == PassKind::DepthPrepass) return; // (a second look at the same draws, or a debug overlay: not in the stats)
     RenderStats& stats = state.stats ? *state.stats : m_frame.stats;
     if (shadow) ++stats.shadowDrawCalls;
     else ++stats.drawCalls;
@@ -970,21 +990,41 @@ int distanceBand(float d)
     if (d >= 1e20f) return 1000; // anywhere (instance groups without bounds): after everything placed
     return std::min(30, int(std::log2(d / 8.0f)) + 1);
 }
+
+// Whether a material's surface can go through the depth pre-pass. Not where
+// what it discards isn't what depth_prepass.frag works out: an alpha test on
+// texture coordinates that parallax moves, or vertex opacity in the shaders
+// that don't have it (their vertex alpha is occlusion).
+bool materialPrepassable(const Material& m)
+{
+    const ShaderDesc& d = m.shader().desc();
+    if (!prepassable(d)) return false;
+    if (d.depthFragment != "depth_prepass.frag") return true; // (its own program, its own parameters)
+    if (m.vector(1).w <= 0.0f) return true; // no alpha test
+    if (m.vector(StandardMaterial::kGlassParam).z > 0.0f) return false;
+    return d.fragment == "standard.frag" || m.vector(3).z <= 0.0f;
+}
 } // namespace
 
-void Renderer::drawOpaque(RenderContext& ctx)
+void Renderer::sortOpaque(bool prepass)
 {
+    // (Both pipelines or neither: until they are compiled the draw takes the plain forward one.)
+    auto inPrepass = [&](const Material& m) {
+        if (!prepass || !materialPrepassable(m)) return false;
+        const VkPipeline depth = m.shader().pipeline(PassKind::DepthPrepass), shade = m.shader().pipeline(PassKind::ForwardAfterPrepass);
+        return depth != VK_NULL_HANDLE && shade != VK_NULL_HANDLE;
+    };
     std::vector<OpaqueDraw>& order = m_opaqueOrder;
     order.clear();
     for (uint32_t idx : m_frame.opaque) {
         const DrawItem& it = m_frame.items[idx];
         const Shader* shader = &it.material->shader();
-        order.push_back({int(shader->desc().queue), distanceBand(it.distance), shader, it.distance, idx, false});
+        order.push_back({int(shader->desc().queue), distanceBand(it.distance), shader, it.distance, idx, false, inPrepass(*it.material)});
     }
     m_forwardScratch.clear();
     m_instances->forwardBatches(m_frame.camera, m_forwardScratch);
     for (const InstanceSystem::ForwardBatch& b : m_forwardScratch)
-        order.push_back({b.queue, distanceBand(b.distance), b.shader, b.distance, b.batch, true});
+        order.push_back({b.queue, distanceBand(b.distance), b.shader, b.distance, b.batch, true, inPrepass(*b.material)});
     // Queue, then near bands first, then pipeline (fewer binds), then nearest first.
     std::sort(order.begin(), order.end(), [](const OpaqueDraw& a, const OpaqueDraw& b) {
         if (a.queue != b.queue) return a.queue < b.queue;
@@ -992,10 +1032,29 @@ void Renderer::drawOpaque(RenderContext& ctx)
         if (a.shader != b.shader) return a.shader < b.shader;
         return a.distance < b.distance;
     });
+}
+
+void Renderer::drawDepthPrepass(RenderContext& ctx)
+{
+    sortOpaque(true);
+    m_prepassFrame = m_frame.frameNumber;
     DrawState state;
-    for (const OpaqueDraw& d : order) {
-        if (d.batch) m_instances->drawBatch(ctx, /*camera view*/ 0, PassKind::Forward, 0, d.index, state);
-        else drawItem(ctx, m_frame.items[d.index], PassKind::Forward, 0, 0, 0, state);
+    for (const OpaqueDraw& d : m_opaqueOrder) {
+        if (!d.prepass) continue;
+        if (d.batch) m_instances->drawBatch(ctx, /*camera view*/ 0, PassKind::DepthPrepass, 0, d.index, state);
+        else drawItem(ctx, m_frame.items[d.index], PassKind::DepthPrepass, 0, 0, 0, state);
+    }
+    for (ShadowCaster* caster : m_shadowCasters) caster->drawDepthPrepass(ctx);
+}
+
+void Renderer::drawOpaque(RenderContext& ctx)
+{
+    if (!depthPrepassDrawn()) sortOpaque(false);
+    DrawState state;
+    for (const OpaqueDraw& d : m_opaqueOrder) {
+        const PassKind kind = d.prepass ? PassKind::ForwardAfterPrepass : PassKind::Forward;
+        if (d.batch) m_instances->drawBatch(ctx, /*camera view*/ 0, kind, 0, d.index, state);
+        else drawItem(ctx, m_frame.items[d.index], kind, 0, 0, 0, state);
     }
 }
 
@@ -1169,7 +1228,15 @@ void Renderer::prepareFrame(Scene& scene, const Time& time, FrameSlot& slot, uin
     }
     {
         VE_PROFILE("Pass prepare");
+        uint32_t shadowed = 0;
+        for (uint32_t i = 0; i < m_frame.globals.lightCounts.x; ++i)
+            if (m_lights->directional[i].shadow.x >= 0) shadowed = i + 1; // (LightVisibilityPass stores lights 0 and 1)
+        const RenderPass* depthPass = m_graph->findPass<DepthPrepass>();
+        const RenderPass* visibilityPass = m_graph->findPass<LightVisibilityPass>();
+        m_prepassActive = m_settings.depthPrepass && shadowed <= 2 && !m_loadingFrames && depthPass && depthPass->enabled &&
+                          visibilityPass && visibilityPass->enabled;
         m_graph->prepare(m_frame);
+        m_instances->finishPrepare(); // (room for the draws passes added)
     }
     uploadFrameData(slot, slotIndex);
 }

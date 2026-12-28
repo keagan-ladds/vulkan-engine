@@ -212,7 +212,7 @@ public:
 };
 
 /// GPU grass: clumps generated in the vertex shader from baked height / mask
-/// textures, culled per tile, drawn with LODs, casting into the sun's cascades.
+/// textures, culled per tile and then per clump on the GPU, drawn with LODs, casting into the sun's cascades.
 /// GrassLayer creates one; add it to the render graph yourself otherwise.
 class GrassPass : public RenderPass, public ShadowCaster {
 public:
@@ -226,6 +226,7 @@ public:
     void execute(RenderContext& ctx) override;
     void onGui() override;
     void drawShadow(RenderContext& ctx, const ShadowView& view) override;
+    void drawDepthPrepass(RenderContext& ctx) override;
 
     /// Parameters are live: change them any time (LOD meshes / shaders excepted).
     GrassDesc& desc() { return m_desc; }
@@ -274,12 +275,21 @@ private:
         std::shared_ptr<Material> material;
         bool cards = false;
         float minDistance = 0.0f, maxDistance = FLT_MAX;
-        uint32_t clumps = 0;
+        float reach = 1.0f;      ///< a clump's radius around its root, in clump heights...
+        float reachExtra = 0.0f; ///< ...plus this (m)
     };
     void updateMaterial();
     MeshData bladeClump() const;
-    /// Draws the visible tiles of one LOD; returns {tiles, clumps}.
-    glm::uvec2 drawTiles(RenderContext& ctx, const Lod& lod, const Frustum& frustum, float maxDistance, uint32_t viewIndex, const Mesh* shape = nullptr); ///< `shape`: drawn in place of the level's own mesh
+    /// The draws of one view this frame: one indirect draw per LOD, whose clumps grass_cull.comp picks.
+    struct ViewDraws {
+        uint32_t viewIndex = 0;         ///< ShadowView::viewIndex (the camera: unused)
+        std::vector<uint32_t> commands; ///< per LOD (kInvalidIndex: nothing to draw)
+    };
+    /// Finds the tiles `view` (null = the camera) may see, and hands them to the GPU culling. Returns {tiles, clumps to test}.
+    void cull(const FrameData& frame); ///< fills m_views
+    glm::uvec2 cullTiles(const FrameData& frame, const ShadowView* view, ViewDraws& out);
+    void drawView(RenderContext& ctx, const ViewDraws& draws, PassKind kind);
+    size_t shapeLod(size_t lod) const; ///< the level whose mesh `lod` casts its shadow with (GrassDesc::shadowLod)
 
     GrassDesc m_desc;
     std::shared_ptr<Texture> m_height, m_mask;
@@ -307,7 +317,12 @@ private:
     jobs::Handle m_detailJob;
     std::shared_ptr<DetailBake> m_detailResult;
     void updateDetail(glm::vec2 eye); ///< bakes / swaps in the detail texture
-    uint32_t m_lastTiles = 0, m_lastClumps = 0, m_shadowClumps = 0, m_lastShadowClumps = 0;
+    PipelineHandle m_cull;
+    std::vector<ViewDraws> m_views; ///< [0] = the camera, then the cascades it casts into; [0, m_viewCount)
+    size_t m_viewCount = 0;
+    bool m_prepass = false;         ///< this frame's grass goes through the depth pre-pass
+    uint64_t m_culledFrame = ~0ull; ///< the frame m_views is for
+    uint32_t m_lastTiles = 0, m_lastClumps = 0, m_shadowClumps = 0; ///< tested this frame
     bool m_registered = false;
 };
 

@@ -16,6 +16,8 @@ layout(location = 2) out float outTip;  // sway weight: 0 root .. 1 tip
 layout(location = 3) out vec2 outUV;    // card texture coordinates (cards only)
 layout(location = 4) out float outShade; // how deep the clump's foot stands in its neighbours' shade: GrassDesc::selfShade x the field's density here (ve_grass_light.glsl)
 
+invariant gl_Position; // (the depth pre-pass and the forward pass agree to the bit)
+
 void main()
 {
     VeMaterial m = veMaterial();

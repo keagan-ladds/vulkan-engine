@@ -554,6 +554,10 @@ std::shared_ptr<Shader> AssetManager::materialShader(StandardMaterial::Mode mode
         d.shadowVertex = "creature_shadow.vert";
         d.rayTracing = RayTracedSurface::None;
     }
+    // The depth pre-pass knows what the engine's own standard programs discard, nobody else's.
+    if ((!vertex.empty() && vertex != "standard.vert") ||
+        (!fragment.empty() && fragment != "standard.frag" && fragment != "standard_painted.frag" && fragment != "standard_building.frag"))
+        d.depthFragment.clear();
     // Reflection probes capture a shader that follows ShaderDesc::probeCapture's
     // contract: of the programs a material file can name, the engine's own do.
     d.probeCapture = d.probeCapture && (vertex.empty() || vertex == "standard.vert") &&

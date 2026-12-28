@@ -1,5 +1,4 @@
 #version 460
-// @ve-ray-tracing (the receiving surface's albedo is read off its lit colour: veLitReflectance, cmake/Shaders.cmake)
 // Screen-space global illumination (one diffuse bounce) + ambient occlusion,
 // traced at reduced resolution. A few cosine-distributed rays per pixel are
 // marched a short distance through the depth buffer; rays that hit pick up
@@ -10,7 +9,7 @@
 // The ray directions follow a 4x4 Bayer pattern; ssgi_apply.frag averages
 // exactly 4x4 texels, which always contains all 16 rotations.
 #define VE_CUSTOM_PUSH_CONSTANTS
-#include "ve_lighting.glsl"
+#include "ve.glsl"
 
 layout(push_constant) uniform Push {
     vec4 params; // x radius (m), y bounce intensity, z AO strength, w steps per ray
@@ -19,6 +18,7 @@ layout(push_constant) uniform Push {
     uint colorTex;
     uint rays;
     float thickness; // how thick what the depth buffer shows is taken to be, along its normal (m)
+    uint reflectanceTex; // lit_reflectance.frag's result, the size of this pass
 } pc;
 
 layout(location = 0) in vec2 inUV;
@@ -123,12 +123,10 @@ void main()
     // occlusion takes away fill light only: the sun and the lamps have
     // shadows of their own, and a sunlit wall behind a railing is as bright
     // as one in the open. The thin G-buffer holds neither the albedo nor what
-    // the pixel's light is made of, so both are read off its own lit colour:
+    // the pixel's light is made of, so both are read off its own lit colour (lit_reflectance.frag):
     // a dark surface (rusty steel, wet wood) takes little of the light off
     // sunlit ground, a white wall most of it.
-    vec3 own = veSampleLod(pc.colorTex, inUV, 0.0).rgb;
-    float ambientShare;
-    vec3 reflectance = veLitReflectance(P, N, g.w, own, ambientShare);
-    outColor.a = 1.0 - occlusion * pc.params.z * ambientShare;
-    if (lit) outColor.rgb = bounce * reflectance * pc.params.y;
+    vec4 own = texelFetch(veTextures[nonuniformEXT(pc.reflectanceTex)], ivec2(gl_FragCoord.xy), 0);
+    outColor.a = 1.0 - occlusion * pc.params.z * own.a;
+    if (lit) outColor.rgb = bounce * own.rgb * pc.params.y;
 }

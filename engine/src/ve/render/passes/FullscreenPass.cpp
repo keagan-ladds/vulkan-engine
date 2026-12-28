@@ -12,6 +12,7 @@ FullscreenPass::FullscreenPass(std::string name, RenderStage stage, int order, D
 FullscreenPass::~FullscreenPass()
 {
     if (m_pipeline) renderer().destroyPipeline(m_pipeline);
+    if (m_visibilityPipeline) renderer().destroyPipeline(m_visibilityPipeline);
 }
 
 void FullscreenPass::setup(RenderGraph& g)
@@ -40,6 +41,10 @@ void FullscreenPass::setup(RenderGraph& g)
         p.depthCompare = m_desc.depthCompare;
     }
     m_pipeline = renderer().createFullscreenPipeline(p);
+    if (m_desc.lightVisibility) {
+        p.fragment += ".lv";
+        m_visibilityPipeline = renderer().createFullscreenPipeline(p);
+    }
 }
 
 void FullscreenPass::declare(PassBuilder& b)
@@ -61,7 +66,7 @@ void FullscreenPass::execute(RenderContext& ctx)
         depth.readOnly = true;
     }
     ctx.beginRendering({{outputTexture(), m_desc.clear, m_desc.clearColor}}, depth);
-    ctx.bindPipeline(m_pipeline);
+    ctx.bindPipeline(m_visibilityPipeline && renderer().depthPrepassDrawn() ? m_visibilityPipeline : m_pipeline);
     if (m_pushSize > 0) ctx.pushConstants(m_push.data(), m_pushSize);
     ctx.drawFullscreen();
     ctx.endRendering();

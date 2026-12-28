@@ -118,6 +118,7 @@ odd. What happens next:
 
 | result | next step |
 |---|---|
+| Q3 (answered) | It did, wherever triangles overlap: the depth pre-pass (`RendererSettings::depthPrepass`) settles visibility before anything is shaded, with `discard` in it or not. Set `VE_DEPTH_PREPASS=0` to rerun the question. |
 | Q3 yes | Split opaque and cutout into two shaders (Material modes already choose separate pipelines). |
 | Q2 yes | Turn translucency into a specialization constant; the renderer setting then switches pipelines. |
 | Q1 large (above ~10 % of the Opaque pass in leafy views) | A cheaper path: reuse the front shadow lookup and drop the forward-scatter lobe at low quality. |

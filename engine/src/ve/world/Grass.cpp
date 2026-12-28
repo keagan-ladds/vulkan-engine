@@ -25,6 +25,7 @@ GrassPass::GrassPass(GrassDesc desc) : RenderPass(desc.name, RenderStage::Opaque
 GrassPass::~GrassPass()
 {
     if (m_registered) renderer().removeShadowCaster(this);
+    if (m_cull) renderer().destroyPipeline(m_cull);
     // A bake in flight owns its copy of the callbacks and its output: tell it
     // to stop (at its next row) and forget it, no waiting.
     m_pending.job.cancel();
@@ -200,6 +201,16 @@ void GrassPass::setup(RenderGraph&)
         lod.minDistance = prev;
         lod.maxDistance = i + 1 == lods.size() ? FLT_MAX : std::max(src.maxDistance, prev);
         prev = lod.maxDistance;
+        // Culling bounds: generous, for the wind, the slope a mesh follows and grown-out far blades.
+        if (lod.cards) {
+            float far2 = 0.0f;
+            for (const Vertex& v : src.mesh.vertices) far2 = std::max(far2, glm::dot(v.position, v.position));
+            lod.reach = std::sqrt(far2) * 1.3f;
+            lod.reachExtra = 0.15f;
+        } else {
+            lod.reach = 1.3f + std::abs(d.bladeCurve);
+            lod.reachExtra = 0.15f + d.clumpRadius + d.bladeWidth * 6.5f;
+        }
         lod.mesh = Mesh::create(r, lod.cards ? src.mesh : bladeClump(), {}, d.name + " clump LOD" + std::to_string(i));
         ShaderDesc sd;
         sd.name = d.name;
@@ -210,6 +221,9 @@ void GrassPass::setup(RenderGraph&)
         sd.rayTracing = RayTracedSurface::None; // generated in the vertex shader: cascades only
         sd.shadowVertex = "grass_shadow.vert";
         sd.shadowFragment = lod.cards ? "grass_card_shadow.frag" : ""; // blades: depth only
+        // The built-in programs go through the depth pre-pass.
+        if (sd.vertex == "grass_field.vert" && (sd.fragment == "grass_card.frag" || sd.fragment == "grass_field.frag"))
+            sd.depthFragment = "grass_prepass.frag";
         // Share shaders between LODs that use the same programs.
         for (const Lod& other : m_lods)
             if (other.cards == lod.cards && other.shader->desc().fragment == sd.fragment) lod.shader = other.shader;
@@ -222,6 +236,7 @@ void GrassPass::setup(RenderGraph&)
         m_lods.push_back(std::move(lod));
     }
     updateMaterial();
+    m_cull = r.createComputePipeline("grass_cull.comp");
     r.addShadowCaster(this);
     m_registered = true;
     log::info("{}: {}x{} tiles{}, {} height samples, {} clumps per full tile, {} LOD{}", d.name, m_area.tilesX, m_area.tilesZ,
@@ -406,6 +421,7 @@ void GrassPass::prepare(FrameData& frame)
     }
     updateDetail({frame.camera.position.x, frame.camera.position.z});
     updateMaterial();
+    cull(frame);
 }
 
 void GrassPass::updateMaterial()
@@ -441,42 +457,96 @@ void GrassPass::declare(PassBuilder& b)
     b.use(r.sceneDepth(), Access::DepthAttachment);
 }
 
-glm::uvec2 GrassPass::drawTiles(RenderContext& ctx, const Lod& lod, const Frustum& frustum, float maxDistance,
-                                 uint32_t viewIndex, const Mesh* shape)
+namespace {
+/// grass_cull.comp's push constants (std430).
+struct CullPush {
+    glm::uvec2 tile;
+    uint32_t count, command;
+    float tileSize, perTile, reach, reachExtra;
+    uint32_t material, view, lodCount;
+    float lodMin;
+    glm::vec4 lodMax;
+    glm::vec4 sweep;
+    glm::vec2 slice;
+};
+static_assert(sizeof(CullPush) == 88 && sizeof(CullPush) <= kPushConstantBytes);
+constexpr uint32_t kCullLods = 4;       ///< LODs one dispatch sorts clumps into
+constexpr uint32_t kCullGroup = 64;     ///< grass_cull.comp's local size
+constexpr uint32_t kEntryWords = 2;     ///< tile, clump
+constexpr float kReceiverMargin = 1.5f; ///< as in grass_cull.comp
+
+/// Whether the shadow of anything in `box` can fall where the cascade `view` is
+/// looked up (grass_cull.comp's test, for a box): the box swept along the light
+/// down to `lowest` against the camera's view at the cascade's depths.
+bool shadowReaches(const AABB& box, const ShadowView& view, const CameraData& camera, float lowest)
 {
-    Renderer& r = renderer();
+    const glm::vec3 c = box.center(), e = box.extents();
+    const float drop = std::max(box.max.y - lowest, 0.0f) + 1.0f;
+    const glm::vec3 end = c + view.lightDirection * std::min(drop / std::max(-view.lightDirection.y, 0.02f), 300.0f);
+    auto outside = [&](const glm::vec3& n, float d) {
+        const float r = glm::dot(e, glm::abs(n)) + kReceiverMargin;
+        return std::max(glm::dot(n, c), glm::dot(n, end)) + d < -r;
+    };
+    for (int p = 0; p < 4; ++p)
+        if (outside(glm::vec3(camera.frustum.planes[p]), camera.frustum.planes[p].w)) return false;
+    const float eye = glm::dot(camera.position, camera.forward);
+    return !outside(camera.forward, -eye - view.slice.x) && !outside(-camera.forward, eye + view.slice.y);
+}
+} // namespace
+
+size_t GrassPass::shapeLod(size_t lod) const
+{
+    size_t from = lod;
+    for (int k = 0; k < m_desc.shadowLod && from + 1 < m_lods.size(); ++k)
+        if (m_lods[from + 1].cards == m_lods[lod].cards && m_lods[from + 1].texture == m_lods[lod].texture) ++from;
+    return from;
+}
+
+glm::uvec2 GrassPass::cullTiles(const FrameData& frame, const ShadowView* view, ViewDraws& out)
+{
+    InstanceSystem& gpu = renderer().instances();
     const GrassDesc& d = m_desc;
-    const glm::vec3 camPos = ctx.frame->camera.position;
-    const glm::vec2 eye(camPos.x, camPos.z);
+    const Frustum& frustum = view ? view->frustum : frame.camera.frustum;
+    out.viewIndex = view ? view->viewIndex : 0;
+    out.commands.assign(m_lods.size(), kInvalidIndex);
+    const glm::vec2 eye(frame.camera.position.x, frame.camera.position.z);
     const glm::vec2 rel = eye - m_area.lo;
-    const float radius = std::min(d.radius, maxDistance);
+    const float radius = std::min(d.radius, view ? d.shadowDistance : FLT_MAX);
     const int reach = int(std::ceil(radius / d.tileSize)) + 1;
     const int cx = int(std::floor(rel.x / d.tileSize)), cz = int(std::floor(rel.y / d.tileSize));
+    const int x0 = std::max(0, cx - reach), x1 = std::min(m_area.tilesX - 1, cx + reach);
+    const int z0 = std::max(0, cz - reach), z1 = std::min(m_area.tilesZ - 1, cz + reach);
     const float perTile = std::floor(d.tileSize / d.spacing) * std::floor(d.tileSize / d.spacing);
-
-    // Tiles that may hold clumps of this LOD (its range widened by the dither).
+    // (The LODs' ranges are widened by the dither.)
     const float halfBlend = m_lods.size() > 1 ? std::max(d.lodBlend, 0.0f) * 0.5f : 0.0f;
-    const float lodMin = lod.minDistance - halfBlend, lodMax = lod.maxDistance + halfBlend;
-    if (lodMin > radius) return {0, 0};
 
-    if (!shape) shape = lod.mesh.get();
-    shape->bind(ctx.cmd); // (honours a shared mesh's vertex offset)
-    const auto indexCount = static_cast<uint32_t>(shape->submeshes()[0].indexCount);
+    // The lowest ground a shadow can fall on: around as far as the grass is drawn.
+    float lowest = FLT_MAX;
+    if (view) {
+        const int far = int(std::ceil(d.radius / d.tileSize)) + 1;
+        for (int tz = std::max(0, cz - far); tz <= std::min(m_area.tilesZ - 1, cz + far); ++tz)
+            for (int tx = std::max(0, cx - far); tx <= std::min(m_area.tilesX - 1, cx + far); ++tx)
+                lowest = std::min(lowest, m_area.tileHeights[size_t(tz) * m_area.tilesX + tx].x);
+    }
 
-    uint32_t tiles = 0, clumps = 0;
-    for (int tz = std::max(0, cz - reach); tz <= std::min(m_area.tilesZ - 1, cz + reach); ++tz) {
-        for (int tx = std::max(0, cx - reach); tx <= std::min(m_area.tilesX - 1, cx + reach); ++tx) {
+    struct Tile {
+        glm::uvec2 at;
+        uint32_t count;
+        float nearest, farthest; ///< from the camera, on the ground (m)
+    };
+    std::vector<Tile> tiles;
+    uint32_t clumps = 0;
+    for (int tz = z0; tz <= z1; ++tz) {
+        for (int tx = x0; tx <= x1; ++tx) {
             const glm::vec2 lo = m_area.lo + glm::vec2(float(tx), float(tz)) * d.tileSize;
-            const glm::vec2 nearest = glm::clamp(eye, lo, lo + d.tileSize);
-            const float dist = glm::length(nearest - eye);
-            if (dist > radius || dist > lodMax) continue;
-            const glm::vec2 farthest = glm::max(glm::abs(lo - eye), glm::abs(lo + d.tileSize - eye));
-            if (glm::length(farthest) < lodMin) continue;
+            const float dist = glm::length(glm::clamp(eye, lo, lo + d.tileSize) - eye);
+            if (dist > radius) continue;
             const glm::vec2 hr = m_area.tileHeights[size_t(tz) * m_area.tilesX + tx];
             const AABB box{glm::vec3(lo.x - 1.0f, hr.x - 0.5f, lo.y - 1.0f),
                            glm::vec3(lo.x + d.tileSize + 1.0f, hr.y + d.maxHeight + 0.5f, lo.y + d.tileSize + 1.0f)};
             if (!frustum.intersects(box)) continue;
-            // Clumps beyond the densest point of this tile are never visible: don't draw them.
+            if (view && !shadowReaches(box, *view, frame.camera, lowest)) continue;
+            // Clumps beyond the densest point of this tile are never visible: don't test them.
             float keep = 1.0f;
             if (dist > d.fadeStart) {
                 const float t = std::clamp((dist - d.fadeStart) / std::max(d.radius - d.fadeStart, 1.0f), 0.0f, 1.0f);
@@ -484,61 +554,138 @@ glm::uvec2 GrassPass::drawTiles(RenderContext& ctx, const Lod& lod, const Frustu
             }
             const auto count = static_cast<uint32_t>(std::ceil(perTile * keep));
             if (count == 0) continue;
-            DrawPush push{};
-            push.model = glm::mat4(1.0f);
-            push.materialIndex = lod.material->gpuIndex();
-            push.viewIndex = viewIndex;
-            push.custom = glm::vec4(lo, d.tileSize, perTile);
-            vkCmdPushConstants(ctx.cmd, r.pipelineLayout(), VK_SHADER_STAGE_ALL, 0, sizeof(DrawPush), &push);
-            vkCmdDrawIndexed(ctx.cmd, indexCount, count, 0, 0, 0);
-            ++tiles;
+            tiles.push_back({{uint32_t(tx), uint32_t(tz)}, count, dist,
+                             glm::length(glm::max(glm::abs(lo - eye), glm::abs(lo + d.tileSize - eye)))});
             clumps += count;
         }
     }
-    return {tiles, clumps};
+
+    for (size_t first = 0; first < m_lods.size(); first += kCullLods) {
+        const auto lodCount = uint32_t(std::min<size_t>(kCullLods, m_lods.size() - first));
+        CullPush push{};
+        push.lodMax = glm::vec4(0.0f);
+        for (uint32_t l = 0; l < lodCount; ++l) {
+            const Lod& lod = m_lods[first + l];
+            uint32_t most = 0;
+            for (const Tile& t : tiles)
+                if (t.nearest <= lod.maxDistance + halfBlend && t.farthest >= lod.minDistance - halfBlend) most += t.count;
+            const Mesh& shape = *m_lods[view ? shapeLod(first + l) : first + l].mesh;
+            // (An empty level gets its command all the same: a dispatch's are consecutive.)
+            const uint32_t command = gpu.addDraw(shape.submeshes()[0].indexCount, most, kEntryWords);
+            if (command == kInvalidIndex) return {0, 0};
+            if (l == 0) push.command = command;
+            if (most > 0) out.commands[first + l] = command;
+            push.lodMax[int(l)] = std::min(lod.maxDistance, 1e30f);
+            push.reach = std::max(push.reach, lod.reach);
+            push.reachExtra = std::max(push.reachExtra, lod.reachExtra);
+        }
+        push.tileSize = d.tileSize;
+        push.perTile = perTile;
+        push.material = m_lods[first].material->gpuIndex();
+        push.view = view ? view->cullView : 0;
+        push.lodCount = lodCount;
+        push.lodMin = first == 0 ? -1e30f : m_lods[first].minDistance;
+        if (view) {
+            push.sweep = glm::vec4(view->lightDirection, lowest);
+            push.slice = view->slice;
+        }
+        const float from = first == 0 ? 0.0f : m_lods[first].minDistance - halfBlend;
+        const float to = m_lods[first + lodCount - 1].maxDistance + halfBlend;
+        for (const Tile& t : tiles) {
+            if (t.nearest > to || t.farthest < from) continue;
+            push.tile = t.at;
+            push.count = t.count;
+            gpu.addCull(m_cull, &push, sizeof(push), (t.count + kCullGroup - 1) / kCullGroup);
+        }
+    }
+    return {uint32_t(tiles.size()), clumps};
+}
+
+void GrassPass::cull(const FrameData& frame)
+{
+    m_viewCount = 0;
+    m_lastTiles = m_lastClumps = m_shadowClumps = 0;
+    if (!m_cull || !VkPipeline(m_cull)) return; // (still compiling)
+    m_culledFrame = frame.frameNumber;
+    // (All of it or none: the two passes must draw the same.)
+    m_prepass = renderer().depthPrepassActive();
+    for (const Lod& lod : m_lods) {
+        if (!m_prepass) break;
+        m_prepass = prepassable(lod.shader->desc()) && lod.shader->pipeline(PassKind::DepthPrepass) && lod.shader->pipeline(PassKind::ForwardAfterPrepass);
+    }
+    auto next = [&]() -> ViewDraws& {
+        if (m_views.size() <= m_viewCount) m_views.emplace_back();
+        return m_views[m_viewCount++];
+    };
+    const glm::uvec2 n = cullTiles(frame, nullptr, next());
+    m_lastTiles = n.x;
+    m_lastClumps = n.y;
+    uint32_t cascades = 0;
+    if (m_desc.castShadows) {
+        for (const ShadowView& sv : frame.shadowViews) {
+            if (sv.point || sv.sky || sv.cullView == kInvalidIndex || sv.texelSize > m_desc.shadowMaxTexel) continue;
+            m_shadowClumps += cullTiles(frame, &sv, next()).y;
+            ++cascades;
+        }
+    }
+    // Room for a camera that looks at all of it at once (a tile on an LOD's border counts for both).
+    auto most = [&](float radius) {
+        const float side = 2.0f * (std::min(radius, m_desc.radius) + m_desc.tileSize);
+        return 1.5f * 0.785f * side * side / (m_desc.spacing * m_desc.spacing);
+    };
+    // (Half: a view is never a full circle. Looking straight down from high up may still grow the list.)
+    renderer().instances().expectWords(uint32_t(std::min(0.5f * (most(m_desc.radius) + float(cascades) * most(m_desc.shadowDistance)), 1e8f)) * kEntryWords);
+}
+
+void GrassPass::drawView(RenderContext& ctx, const ViewDraws& draws, PassKind kind)
+{
+    Renderer& r = renderer();
+    for (size_t i = 0; i < m_lods.size(); ++i) {
+        const Lod& lod = m_lods[i];
+        const VkPipeline p = lod.shader->pipeline(kind);
+        if (!p || draws.commands[i] == kInvalidIndex) continue; // (still compiling, or none of its clumps in view)
+        ctx.bindPipeline(p);
+        // (The level's own material: it says how its clumps look. Only a shadow's shape comes from further down.)
+        m_lods[isShadowPass(kind) ? shapeLod(i) : i].mesh->bind(ctx.cmd);
+        DrawPush push{};
+        push.model = glm::mat4(1.0f);
+        push.materialIndex = lod.material->gpuIndex();
+        push.viewIndex = draws.viewIndex;
+        const float side = std::floor(m_desc.tileSize / m_desc.spacing);
+        push.custom = glm::vec4(m_desc.tileSize, side * side, 0.0f, 0.0f);
+        vkCmdPushConstants(ctx.cmd, r.pipelineLayout(), VK_SHADER_STAGE_ALL, 0, sizeof(DrawPush), &push);
+        r.instances().drawAdded(ctx.cmd, draws.commands[i]);
+    }
 }
 
 void GrassPass::execute(RenderContext& ctx)
 {
+    if (m_culledFrame != ctx.frame->frameNumber || m_viewCount == 0) return;
     Renderer& r = renderer();
     ctx.beginRendering({{r.sceneColor()}, {r.sceneNormal()}, {r.sceneAlbedo()}}, {r.sceneDepth()});
-    m_lastTiles = m_lastClumps = 0;
-    for (Lod& lod : m_lods) {
-        const VkPipeline p = lod.shader->pipeline(PassKind::Forward);
-        if (!p) continue; // (still compiling)
-        ctx.bindPipeline(p);
-        const glm::uvec2 n = drawTiles(ctx, lod, ctx.frame->camera.frustum, FLT_MAX, 0);
-        m_lastTiles += n.x;
-        m_lastClumps += n.y;
-        lod.clumps = n.y;
-    }
+    drawView(ctx, m_views[0], m_prepass && r.depthPrepassDrawn() ? PassKind::ForwardAfterPrepass : PassKind::Forward);
     ctx.endRendering();
-    m_lastShadowClumps = m_shadowClumps; // drawn earlier this frame by drawShadow()
-    m_shadowClumps = 0;
+}
+
+void GrassPass::drawDepthPrepass(RenderContext& ctx)
+{
+    if (!enabled || !m_prepass || m_culledFrame != ctx.frame->frameNumber || m_viewCount == 0) return;
+    drawView(ctx, m_views[0], PassKind::DepthPrepass);
 }
 
 void GrassPass::drawShadow(RenderContext& ctx, const ShadowView& view)
 {
-    if (!enabled || !m_desc.castShadows || view.texelSize > m_desc.shadowMaxTexel) return;
-    for (size_t i = 0; i < m_lods.size(); ++i) {
-        const Lod& lod = m_lods[i];
-        const VkPipeline p = lod.shader->pipeline(PassKind::ShadowDirectional);
-        if (!p) continue;
-        ctx.bindPipeline(p);
-        // (The level's own material: it says which clumps are its. Only the shape comes from further down.)
-        size_t from = i;
-        for (int k = 0; k < m_desc.shadowLod && from + 1 < m_lods.size(); ++k)
-            if (m_lods[from + 1].cards == lod.cards && m_lods[from + 1].texture == lod.texture) ++from;
-        m_shadowClumps += drawTiles(ctx, lod, view.frustum, m_desc.shadowDistance, view.viewIndex, m_lods[from].mesh.get()).y;
-    }
+    if (!enabled || m_culledFrame != ctx.frame->frameNumber) return;
+    for (size_t v = 1; v < m_viewCount; ++v)
+        if (m_views[v].viewIndex == view.viewIndex) drawView(ctx, m_views[v], PassKind::ShadowDirectional);
 }
 
 void GrassPass::onGui()
 {
-    ImGui::Text("%u tiles, %u clumps drawn, %u in shadows", m_lastTiles, m_lastClumps, m_lastShadowClumps);
+    ImGui::Text("%u tiles, %u clumps tested, %u for shadows", m_lastTiles, m_lastClumps, m_shadowClumps);
     if (m_lods.size() > 1) {
         for (size_t i = 0; i < m_lods.size(); ++i)
-            ImGui::Text("LOD%zu: %u clumps (to %.0f m)", i, m_lods[i].clumps, std::min(m_lods[i].maxDistance, m_desc.radius));
+            ImGui::Text("LOD%zu: to %.0f m", i, std::min(m_lods[i].maxDistance, m_desc.radius));
         ImGui::SliderFloat("LOD blend", &m_desc.lodBlend, 0.0f, 20.0f);
     }
     ImGui::Checkbox("Cast shadows", &m_desc.castShadows);

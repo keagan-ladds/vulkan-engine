@@ -1,5 +1,6 @@
 #version 460
 // @ve-ray-tracing (the sun's shadow includes its shadow ray where shadows are ray traced: cmake/Shaders.cmake)
+// @ve-light-visibility (and with the shadows of light_visibility.frag: cmake/Shaders.cmake)
 // Sun contact shadows from the depth buffer (vfx::ContactShadowsPass): the
 // small shadows the cascades can't hold. Every sunlit pixel looks a short way
 // towards the sun through SceneDepth; where something drawn stands in the
@@ -42,6 +43,10 @@ void main()
     float viewDepth = dot(P - frame.cameraPosition.xyz, frame.cameraForward.xyz);
     float fade = 1.0 - smoothstep(pc.fade.x, pc.fade.y, viewDepth);
     if (fade <= 0.0) return;
+    veVisibilityAt(ivec2(gl_FragCoord.xy), depth);
+#ifdef VE_LIGHT_VISIBILITY
+    if (veVisibilityKnown && veDirectionalShadow(0u, P, N, viewDepth) <= 0.0) return; // no sunlight to lose: don't march
+#endif
 
     // The march. Clip position is affine in t: project the ray once.
     // Samples crowd towards the surface (quadratic), where small things

@@ -85,6 +85,7 @@ layout(set = 0, binding = 0, std140) uniform VeFrameGlobals {
     vec4 probeCapture;         // xyz = the point a probe's face is captured from (veIsCapture draws)
     VeReflectionProbe reflectionProbes[VE_MAX_REFLECTION_PROBES]; // with a lit cube, nearest the camera first
     vec4 cameraProbe;          // the probe that follows the camera (veCameraProbe): x = older cube, y = newer cube, z = share of the newer, w = range in metres (0 = none)
+    uvec4 lightVisibility;     // LightVisibilityPass's textures: sun (x), sky and bounce (y), their depth (z), lamps (w)
 } frame;
 
 struct VeDirectionalLight {

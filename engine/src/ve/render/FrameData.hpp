@@ -67,6 +67,8 @@ struct ShadowView {
     float range = 0.0f;  ///< Point lights: their range (m).
     uint32_t cullView = 0xFFFFFFFFu; ///< GPU instance cull view (directional only), set by InstanceSystem
     float texelSize = 0.0f;          ///< directional: world size of one shadow texel in this cascade
+    glm::vec3 lightDirection{0.0f, -1.0f, 0.0f}; ///< directional: the way the light travels in this map
+    glm::vec2 slice{0.0f};           ///< cascades: the view depths (m) surfaces look this cascade up at (with the blend from the one before)
 };
 
 /// A ReflectionProbe as the scene gatherer hands it to ReflectionProbePass:

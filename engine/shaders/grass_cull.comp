@@ -1,0 +1,87 @@
+#version 460
+// GPU culling for GrassPass: one thread per clump of one 16 m tile, for one
+// view (the camera, or a directional shadow cascade). Each clump is placed once
+// here (ve_grass.glsl) instead of once per vertex of its mesh, and only the
+// clumps that stand, belong to one of the pass's LODs and matter to the view
+// are written to that LOD's visible list, which the indirect draws read
+// (veGrassClump). A tuft is thousands of vertices: hidden ones cost more than
+// everything seen.
+//
+// A shadow view keeps a clump only if its shadow can fall where the cascade is
+// looked up: its bounds, swept along the sun's rays down to the lowest ground
+// around, must reach the part of the camera's view that this cascade serves.
+#define VE_CUSTOM_PUSH_CONSTANTS
+#include "ve_grass.glsl"
+
+layout(local_size_x = 64) in;
+
+struct CullView {
+    vec4 planes[6];
+    vec4 position;
+};
+struct DrawCommand { // VkDrawIndexedIndirectCommand
+    uint indexCount;
+    uint instanceCount;
+    uint firstIndex;
+    int vertexOffset;
+    uint firstInstance;
+};
+
+layout(set = 0, binding = 6, std430) writeonly buffer Visible { uint visible[]; };
+layout(set = 0, binding = 7, std430) buffer Commands { DrawCommand commands[]; };
+layout(set = 0, binding = 9, std430) readonly buffer Views { CullView views[]; };
+
+// GrassPass::CullPush
+layout(push_constant) uniform Push {
+    uvec2 tile;       // which tile of the baked area
+    uint count;       // clumps to test
+    uint command;     // the first LOD's indirect draw; the others follow
+    float tileSize;   // m
+    float perTile;    // clumps in a full tile
+    float reach;      // a clump's bounding radius around its root: this times its height...
+    float reachExtra; // ...plus this (m)
+    uint material;    // the first LOD's
+    uint view;        // cull view (0 = the camera)
+    uint lodCount;    // 1..4
+    float lodMin;     // camera distance where the first LOD starts (m)
+    vec4 lodMax;      // ...and where each ends
+    vec4 sweep;       // shadow views: xyz = the way the light travels, w = height of the lowest ground around
+    vec2 slice;       // shadow views: the view depths the cascade is looked up at
+} pc;
+
+// How far outside the camera's view a lookup may still land (the shadow filter, the ground bounce's taps) (m).
+const float kReceiverMargin = 1.5;
+
+void main()
+{
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= pc.count) return;
+    VeMaterial m = materials[pc.material];
+    precise vec2 lo = m.params[0].xy + vec2(pc.tile) * pc.tileSize;
+    VeGrassClump c = veGrassClumpAt(m, vec4(lo, pc.tileSize, pc.perTile), float(i));
+    if (!c.visible || c.lodDistance < pc.lodMin) return;
+    uint lod = 0u;
+    while (lod < pc.lodCount && c.lodDistance >= pc.lodMax[lod]) ++lod;
+    if (lod == pc.lodCount) return;
+
+    float r = c.height * pc.reach + pc.reachExtra;
+    for (int p = 0; p < 6; ++p)
+        if (dot(views[pc.view].planes[p].xyz, c.root) + views[pc.view].planes[p].w < -r) return;
+    if (pc.view != 0u) {
+        float drop = max(c.root.y + c.height - pc.sweep.w, 0.0) + 1.0;
+        vec3 end = c.root + pc.sweep.xyz * min(drop / max(-pc.sweep.y, 0.02), 300.0);
+        float outside = -(r + kReceiverMargin);
+        for (int p = 0; p < 4; ++p) {
+            vec4 plane = views[0].planes[p];
+            if (max(dot(plane.xyz, c.root), dot(plane.xyz, end)) + plane.w < outside) return;
+        }
+        float d0 = dot(c.root - frame.cameraPosition.xyz, frame.cameraForward.xyz);
+        float d1 = dot(end - frame.cameraPosition.xyz, frame.cameraForward.xyz);
+        if (max(d0, d1) - pc.slice.x < outside || pc.slice.y - min(d0, d1) < outside) return;
+    }
+
+    uint slot = atomicAdd(commands[pc.command + lod].instanceCount, 1u);
+    uint entry = (commands[pc.command + lod].firstInstance + slot) * 2u;
+    visible[entry] = pc.tile.x | (pc.tile.y << 16);
+    visible[entry + 1u] = i;
+}

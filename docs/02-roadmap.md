@@ -420,8 +420,9 @@ No feature or quality setting was removed; shader changes give the same image
 
   On lavapipe the cloud early-outs made Atmosphere slower; whether to keep
   them depends on real-GPU numbers.
-- Not done (measured or judged not worth it yet): depth prepass for foliage
-  overdraw (bigger change; measure on real GPUs first), caching distant
+- Done since: the depth pre-pass for foliage overdraw (with the light
+  visibility pass: docs/01-architecture.md).
+- Not done (measured or judged not worth it yet): caching distant
   shadow cascades (would lag a frame), subgroup-aggregated cull atomics, a
   1×1 sky-ambient texture for fog, folding bloom's final blend into the
   composite (the engine would have to know about an effect).

@@ -23,6 +23,11 @@
 # variant instead (Renderer::findShader); with VE_RAY_TRACING defined,
 # ve_lighting.glsl traces the directional shadows (ve_raytracing.glsl).
 #
+# Light-visibility variants: likewise, `// @ve-light-visibility` compiles a
+# shader with -DVE_LIGHT_VISIBILITY to <filename>.lv.spv (and, with the marker
+# above as well, <filename>.lv.rt.spv): it reads the shadows and sky visibility
+# LightVisibilityPass stored in place of computing them (ve_lighting.glsl).
+#
 # VE_SHADER_DEFINES (cache, a list such as "A;B=1") adds defines to every
 # shader: perf experiments, see docs/12-perf-tests.md.
 # =============================================================================
@@ -68,11 +73,21 @@ function(ve_compile_shaders TARGET)
             list(APPEND VARIANT_OUTS "${VE_SHADER_OUTPUT_DIR}/${NAME}.rt.spv")
             list(APPEND VARIANT_DEFINES "-DVE_RAY_TRACING")
         endif()
+        string(FIND "${SRC_TEXT}" "@ve-light-visibility" LV_MARKER)
+        if(NOT LV_MARKER EQUAL -1)
+            list(APPEND VARIANT_OUTS "${VE_SHADER_OUTPUT_DIR}/${NAME}.lv.spv")
+            list(APPEND VARIANT_DEFINES "-DVE_LIGHT_VISIBILITY")
+            if(NOT RT_MARKER EQUAL -1)
+                list(APPEND VARIANT_OUTS "${VE_SHADER_OUTPUT_DIR}/${NAME}.lv.rt.spv")
+                list(APPEND VARIANT_DEFINES "-DVE_LIGHT_VISIBILITY -DVE_RAY_TRACING")
+            endif()
+        endif()
         list(LENGTH VARIANT_OUTS VARIANT_COUNT)
         math(EXPR VARIANT_LAST "${VARIANT_COUNT} - 1")
         foreach(V RANGE ${VARIANT_LAST})
             list(GET VARIANT_OUTS ${V} VOUT)
             list(GET VARIANT_DEFINES ${V} VDEFINE)
+            separate_arguments(VDEFINE)
             get_filename_component(VNAME "${VOUT}" NAME)
             # The same command, one argument per line, for shader hot-reload
             # (engine/src/ve/render/ShaderHotReload.hpp).

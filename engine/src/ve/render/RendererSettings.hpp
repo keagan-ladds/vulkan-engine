@@ -183,6 +183,13 @@ struct RendererSettings {
     /// skipped (Hi-Z occlusion culling of the camera view; HiZPass). Something
     /// that comes into view from behind cover can appear a frame late.
     bool occlusionCulling = true;
+    /// Draw the depth of opaque meshes first, then shade only what is visible:
+    /// worth it wherever shading costs more than geometry (grass tufts, tree
+    /// crowns, furnished buildings), because a shader that can discard loses
+    /// the GPU's early depth test otherwise. The picture is the same either
+    /// way; every such mesh's vertices are processed twice. For shaders with
+    /// ShaderDesc::depthFragment (the standard ones). Env: VE_DEPTH_PREPASS=0: off.
+    bool depthPrepass = true;
     /// Static MeshRenderers (MeshRenderer::isStatic) go into GPU instance groups
     /// once (StaticBatcher) instead of being gathered, culled and drawn one by
     /// one every frame. Off = every MeshRenderer takes the per-frame path

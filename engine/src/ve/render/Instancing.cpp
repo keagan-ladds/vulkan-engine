@@ -406,6 +406,9 @@ void InstanceSystem::prepare(uint32_t slotIndex, FrameData& frame)
     }
     m_activeViews = v;
     s.viewCount = v;
+    m_culls.clear();
+    m_addedDraws = m_addedWords = m_expectedWords = 0;
+    m_slot = slotIndex;
     ensureVisibleCapacity(v * m_visiblePerView);
     s.batchCount = static_cast<uint32_t>(m_batches.size());
     s.batchLods.resize(m_batches.size());
@@ -495,11 +498,43 @@ void InstanceSystem::prepare(uint32_t slotIndex, FrameData& frame)
     m_stats.batches = s.batchCount;
 }
 
+uint32_t InstanceSystem::addDraw(uint32_t indexCount, uint32_t maxInstances, uint32_t wordsPerEntry)
+{
+    Slot& s = m_slots[m_slot];
+    const uint32_t index = s.viewCount * s.batchCount + m_addedDraws;
+    if (index >= kMaxViews * kMaxBatches) return kInvalidIndex;
+    // Entries are addressed from the start of the list: begin at a whole one.
+    const uint32_t begin = s.viewCount * m_visiblePerView + m_addedWords;
+    const uint32_t first = (begin + wordsPerEntry - 1) / wordsPerEntry;
+    static_cast<DrawIndexedIndirect*>(s.commands.mapped)[index] = {indexCount, 0, 0, 0, first};
+    m_addedWords += (first + maxInstances) * wordsPerEntry - begin;
+    ++m_addedDraws;
+    return index;
+}
+
+void InstanceSystem::addCull(VkPipeline pipeline, const void* push, uint32_t pushBytes, uint32_t groups)
+{
+    Cull c{pipeline, {}, pushBytes, groups};
+    std::memcpy(c.push.data(), push, pushBytes);
+    m_culls.push_back(c);
+}
+
+void InstanceSystem::finishPrepare()
+{
+    ensureVisibleCapacity(m_activeViews * m_visiblePerView + std::max(m_addedWords, m_expectedWords));
+}
+
+void InstanceSystem::drawAdded(VkCommandBuffer cmd, uint32_t index)
+{
+    vkCmdDrawIndexedIndirect(cmd, m_commands.handle, VkDeviceSize(index) * sizeof(DrawIndexedIndirect), 1, sizeof(DrawIndexedIndirect));
+    ++m_drawsThisFrame;
+}
+
 void InstanceSystem::recordCulling(VkCommandBuffer cmd, uint32_t slotIndex)
 {
     Slot& s = m_slots[slotIndex];
     m_drawsThisFrame = 0;
-    if (m_batches.empty()) return;
+    if (m_batches.empty() && m_addedDraws == 0) return;
 
     // Previous frames read these buffers (indirect draws, vertex shaders,
     // stats copy): wait for that before overwriting them.
@@ -519,7 +554,7 @@ void InstanceSystem::recordCulling(VkCommandBuffer cmd, uint32_t slotIndex)
         vkCmdCopyBuffer(cmd, s.staging.handle, m_instances.handle, static_cast<uint32_t>(regions.size()), regions.data());
     }
     // 2. Reset the indirect commands (instanceCount = 0).
-    const VkBufferCopy reset{0, 0, VkDeviceSize(s.viewCount) * s.batchCount * sizeof(DrawIndexedIndirect)};
+    const VkBufferCopy reset{0, 0, (VkDeviceSize(s.viewCount) * s.batchCount + m_addedDraws) * sizeof(DrawIndexedIndirect)};
     vkCmdCopyBuffer(cmd, s.commands.handle, m_commands.handle, 1, &reset);
     vk::memoryBarrier(cmd, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
                   VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
@@ -536,6 +571,15 @@ void InstanceSystem::recordCulling(VkCommandBuffer cmd, uint32_t slotIndex)
         std::copy(m_hiz.begin(), m_hiz.end(), push.hiz);
         vkCmdPushConstants(cmd, m_renderer->pipelineLayout(), VK_SHADER_STAGE_ALL, 0, sizeof(push), &push);
         vkCmdDispatch(cmd, (count + 63) / 64, 1, 1);
+    }
+
+    // ...and what other passes cull into the same buffers.
+    VkPipeline bound = VK_NULL_HANDLE;
+    for (const Cull& c : m_culls) {
+        if (c.pipeline != bound) vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, c.pipeline);
+        bound = c.pipeline;
+        vkCmdPushConstants(cmd, m_renderer->pipelineLayout(), VK_SHADER_STAGE_ALL, 0, c.pushBytes, c.push.data());
+        vkCmdDispatch(cmd, c.groups, 1, 1);
     }
 
     // 4. Make the results visible to indirect draws, vertex shaders and the stats copy.
@@ -619,7 +663,7 @@ void InstanceSystem::forwardBatches(const CameraData& camera, std::vector<Forwar
         if (!shader.pipeline(PassKind::Forward)) continue; // (still compiling)
         float distance = FLT_MAX;
         if (g.m_hasBounds) distance = glm::length(glm::max(glm::abs(camera.position - g.m_bounds.center()) - g.m_bounds.extents(), glm::vec3(0.0f)));
-        out.push_back({b, &shader, int(shader.desc().queue), distance});
+        out.push_back({b, bt.material, &shader, int(shader.desc().queue), distance});
     }
 }
 
@@ -654,7 +698,7 @@ void InstanceSystem::drawBatch(RenderContext& ctx, uint32_t cullView, PassKind k
     const uint32_t batchCount = static_cast<uint32_t>(m_batches.size());
     vkCmdDrawIndexedIndirect(ctx.cmd, m_commands.handle, VkDeviceSize(cullView * batchCount + b) * sizeof(DrawIndexedIndirect), 1,
                              sizeof(DrawIndexedIndirect));
-    ++m_drawsThisFrame;
+    if (kind != PassKind::DepthPrepass) ++m_drawsThisFrame; // (the forward pass counts the same draw)
 }
 
 void InstanceSystem::recordReadback(VkCommandBuffer cmd, uint32_t slotIndex)

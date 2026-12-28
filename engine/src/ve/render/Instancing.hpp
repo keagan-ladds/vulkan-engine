@@ -199,6 +199,25 @@ public:
 
     /// Per frame (Renderer): build GPU data for this frame slot, assign cull views.
     void prepare(uint32_t slot, FrameData& frame);
+    /// An indirect draw whose instances a compute shader of the caller's picks
+    /// (GrassPass): for this frame, from RenderPass::prepare. The shader counts
+    /// into command `index` (binding 7, instanceCount starts at 0) and writes its
+    /// entries, `wordsPerEntry` words each, to the visible list (binding 6) from
+    /// entry firstInstance on.
+    /// @param indexCount indices of the mesh drawn (from its first)
+    /// @param maxInstances the most the shader can write
+    /// @return the command's index (consecutive calls: consecutive), kInvalidIndex if there is no room
+    uint32_t addDraw(uint32_t indexCount, uint32_t maxInstances, uint32_t wordsPerEntry);
+    /// Dispatches `groups` workgroups of `pipeline` with `push` (at most
+    /// kPushConstantBytes) along with this frame's instance culling.
+    void addCull(VkPipeline pipeline, const void* push, uint32_t pushBytes, uint32_t groups);
+    /// At least this many words of the visible list will be asked for by addDraw
+    /// at some point: makes the room at once instead of growing (a GPU wait) as the view turns.
+    void expectWords(uint32_t words) { m_expectedWords += words; }
+    /// Per frame (Renderer), after the passes' prepare: makes room for what addDraw asked for.
+    void finishPrepare();
+    /// Draws command `index` of addDraw (pipeline, mesh and push constants bound).
+    void drawAdded(VkCommandBuffer cmd, uint32_t index);
     /// In InstanceCullPass: upload changes, reset commands, cull.
     void recordCulling(VkCommandBuffer cmd, uint32_t slot);
     /// Occlusion: last frame's depth pyramid (HiZPass) for this frame's camera
@@ -219,6 +238,7 @@ public:
     /// One forward (camera) batch, for ordering it among other draws.
     struct ForwardBatch {
         uint32_t batch;        ///< for drawBatch()
+        const Material* material; ///< what it is drawn with
         const Shader* shader;  ///< its material's shader (pipeline grouping)
         int queue;             ///< its shader's RenderQueue
         float distance;        ///< camera to the group's bounds (FLT_MAX: no bounds)
@@ -319,6 +339,17 @@ private:
     uint32_t m_activeViews = 1;
     std::array<Frustum, kMaxViews> m_viewFrustums{}; ///< CPU copies of the cull views (whole groups skipped)
     std::atomic<uint32_t> m_drawsThisFrame{0}; ///< (draws may be recorded on several threads)
+    /// A caller's culling dispatch (addCull).
+    struct Cull {
+        VkPipeline pipeline;
+        std::array<uint8_t, kPushConstantBytes> push;
+        uint32_t pushBytes, groups;
+    };
+    std::vector<Cull> m_culls;       ///< this frame's
+    uint32_t m_slot = 0;             ///< the frame slot prepare() was last called for
+    uint32_t m_addedDraws = 0;       ///< this frame's, after the batches' commands
+    uint32_t m_addedWords = 0;       ///< of the visible list, after the views' regions
+    uint32_t m_expectedWords = 0;    ///< see expectWords()
     std::vector<VkBufferCopy> m_copyRegions; ///< recordCulling scratch (reused every frame)
     float m_lodScale = 1.0f;
     std::array<uint32_t, kHiZLevels> m_hiz{};

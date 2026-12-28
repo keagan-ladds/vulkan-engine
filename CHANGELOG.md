@@ -11,6 +11,11 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
 ## [Unreleased]
 
 ### Breaking
+- **Grass is culled on the GPU.** `draw.custom` of a grass draw is now (tile
+  size, clumps per full tile), and which clump an instance is comes from the
+  visible list, two words each. Custom grass vertex programs that call
+  `veGrassClump(m)` need no change; ones that worked the clump out of
+  `gl_InstanceIndex` themselves call it instead.
 - **`ve::Vertex` is 68 bytes** (was 64): it ends with four painted wind
   weights, `glm::u8vec4 wind`, at shader location 5, and
   `Vertex::attributes()` returns six entries. Code that builds vertices by
@@ -269,6 +274,23 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   every normal. A project that worked around it with a `.texture` file keeps it.
 
 ### Added
+- **Depth pre-pass and light visibility pass** (`RendererSettings::depthPrepass`,
+  on by default; `VE_DEPTH_PREPASS=0`: off). The depth of opaque meshes,
+  terrain and grass is drawn first; `LightVisibilityPass` then works out the
+  sun's, the lamps', the sky's and the ground bounce's visibility once per
+  pixel, and the materials read it instead of tracing or sampling it for every
+  triangle that touches the pixel. A shader takes part with
+  `ShaderDesc::depthFragment` and the marker `// @ve-light-visibility`
+  (docs/01-architecture.md, "Depth pre-pass and light visibility"). The
+  homestead's hero view at 1600x900 on an RTX 5070 Ti Laptop: 75 ms of GPU
+  time before, 9.7 ms with this and the next two entries.
+- **GPU culling of grass clumps** (`grass_cull.comp`): only clumps in view are
+  drawn, and into each shadow cascade only those whose shadow falls into view.
+  `InstanceSystem::addDraw` / `addCull` / `drawAdded` do the same for other
+  generated geometry.
+- Screen-space GI reads the surfaces' reflectance from a pass of its own
+  (`lit_reflectance.frag`), which makes the ray-traced trace cheaper; contact
+  shadows skip pixels the sun does not reach.
 - **Shoals and flocks** ([docs/26-wildlife.md](docs/26-wildlife.md)):
   `ve::Flock` simulates (boids) and draws fish that follow a river or birds
   that fly along a spline, `ve::FlockThreat` and `Flock::startleAll` scare

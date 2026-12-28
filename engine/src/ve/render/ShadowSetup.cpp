@@ -118,6 +118,8 @@ void ShadowSetup::buildCascades(FrameData& frame, float sceneTop, const glm::vec
         sv.layer = baseLayer + c;
         sv.lightIndex = lightIndex;
         sv.texelSize = 2.0f * radius / res;
+        sv.lightDirection = lightDir;
+        sv.slice = {sliceStart, split};
         frame.shadowViews.push_back(sv);
 
         gpu.cascadeSplits[c] = split;
