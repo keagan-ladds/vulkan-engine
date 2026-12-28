@@ -1863,6 +1863,16 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   validation errors (`Device::validationErrors`).
 - **A testbed test that times out fails**: it was reported as passed, its
   checks never run. The testbed also honours `VE_VALIDATION` now.
+- **Scenes with rivers or lakes load on ray tracing GPUs** (`river.frag`):
+  loading `scenes/savanna.json` without a pipeline cache looked like a hang
+  after "Placing vegetation". The driver was compiling the river's ray tracing
+  variant, which had the whole lighting code inlined four times (over six
+  minutes on an RTX 5070 Ti Laptop, now 25 s next to the other shaders). It is
+  there once now, and the water looks the same. Test: `render.shader_size`.
+- **Slow pipeline compiles are named and kept**: the log says which pipeline
+  loading waits for after 10 s, and `pipeline_cache.bin` is also written once
+  slow background compiles are done, not only at a clean exit, so killing a run
+  no longer means compiling everything again (`Device::savePipelineCache`).
 - **The null GPU driver builds with MSVC** (`engine/nullgpu/NullVulkanDriver.cpp`):
   its exported entry points clashed with the prototypes in the Vulkan SDK's
   `vk_icd.h` (C2375), which stopped every MSVC build.

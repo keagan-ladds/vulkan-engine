@@ -650,8 +650,15 @@ stats); `Renderer::rayTracing().supported()` says whether the GPU can.
   drops exactly the pixels the material drops and writes the geometric normal
   (`depth_prepass.frag` for the standard layout), and
   `invariant gl_Position` in its vertex program. A pass that lights pixels
-  again (FullscreenPass: `lightVisibility`) calls `veVisibilityAt(pixel,
-  depth)` first.
+  again (FullscreenPass: `lightVisibility`) is drawn with both programs and
+  discards where `veVisibilityAt(uv, depth)` is false: surfaces without a
+  pre-pass (a game's own shaders) have nothing stored.
+- **Call `veEvaluateLighting` once per program.** Everything is inlined, and
+  each call brings 22 ray queries into the `.rt` variant; a driver's compile
+  time grows faster than the size, and loading waits for it (four calls in
+  `river.frag` took NVIDIA's minutes). To light several surfaces, loop over
+  them with `[[dont_unroll]]`, or light black and white and mix by albedo
+  (`river.frag` does both). Test: `render.shader_size`.
 - **Soft fire and lamp shadows:** set `PointLight::sourceRadius` to the size
   of the glowing thing (campfire 0.3 m, torch 0.07 m); 0 is a hard point.
 - **Tracing rays yourself:** in a shader built for ray tracing GPUs only (like

@@ -28,6 +28,7 @@
 // the sun's refracted ray entered the surface; Schlick Fresnel to the
 // reflection. From below (the camera under the surface): the window to the
 // sky and the mirror around it (vfxWaterUnderside).
+#extension GL_EXT_control_flow_attributes : require
 #include "ve_lighting.glsl"
 #include "vfx.glsl"
 #include "vfx_water.glsl"
@@ -106,9 +107,7 @@ void main()
     // (with refraction, `lit` is the light the water scatters: the deep colour)
     vec3 body = m.textures[3] != VE_INVALID ? m.params[0].rgb : mix(m.params[1].rgb, m.params[0].rgb, absorb);
     body = mix(body, m.params[1].rgb * 1.6, clamp(turb, 0.0, 1.0) * 0.35);
-    VeSurface s = veDefaultSurface(inWorldPos, vec3(0, 1, 0), body);
-    s.roughness = 1.0;
-    vec3 lit = veEvaluateLighting(s);
+    // (lit further down, with everything else that needs the light here)
 
     // Reflection of the sky + a sharp sun glint.
     float fresnel = min(0.02 + 0.98 * pow(1.0 - max(dot(N, V), 0.0), 5.0), 0.65);
@@ -166,15 +165,32 @@ void main()
     // of the sky is gone where they lie), a glint of the sun on each dome,
     // and the water showing through the clear middle of the big ones.
     vec3 Nf = normalize(vec3(N.x * 0.4 + tilt.x * 1.3, 1.0, N.z * 0.4 + tilt.y * 1.3));
-    VeSurface fs = veDefaultSurface(inWorldPos, Nf, vec3(0.6) * mix(0.72, 1.0, white));
-    fs.roughness = 1.0;
-    vec3 foamColor = veEvaluateLighting(fs);
+    float foam = clamp(wake * mix(0.3, 1.0, white) + rapids, 0.0, 1.0);
+
+    // All the lighting, from ONE veEvaluateLighting in the program: it is by
+    // far the biggest thing here (22 inlined ray queries in the .rt variant)
+    // and the time a driver takes to compile grows faster than the size. With
+    // four copies NVIDIA's took minutes, all of it behind the loading screen.
+    // The water, the pale water under foam and the far look are the same
+    // rough surface facing up and differ in albedo alone, and the light a
+    // non-metal sends back is a + b * albedo: lit once black and once white,
+    // it is known for any albedo. The foam has its own normal.
+    vec3 upBlack = vec3(0.0), upWhite = vec3(0.0), foamColor = vec3(0.0);
+    [[dont_unroll]] for (int i = 0; i < 3; ++i) {
+        if (i == 2 && foam <= 0.0) break;
+        VeSurface s = veDefaultSurface(inWorldPos, i == 2 ? Nf : vec3(0.0, 1.0, 0.0), i == 2 ? vec3(0.6) * mix(0.72, 1.0, white) : vec3(float(i)));
+        s.roughness = 1.0;
+        vec3 light = veEvaluateLighting(s);
+        if (i == 0) upBlack = light;
+        else if (i == 1) upWhite = light;
+        else foamColor = light;
+    }
+    vec3 lit = mix(upBlack, upWhite, body);
     float domes = pow(max(dot(reflect(-V, Nf), VFX_SUN.xyz), 0.0), 90.0) * wake * (1.15 - white);
     if (domes > 0.001) foamColor += VFX_SUN_COLOR.rgb * domes * 2.0 * vfxSunShadow(inWorldPos);
-    float foam = clamp(wake * mix(0.3, 1.0, white) + rapids, 0.0, 1.0);
     // Air in the water under and around fresh foam: the water itself pales.
     float aerated = clamp(sim.w * 0.8 + sim.z * 0.2, 0.0, 0.6);
-    vec3 paleWater = veEvaluateLighting(veDefaultSurface(inWorldPos, vec3(0.0, 1.0, 0.0), mix(vec3(0.6), m.params[1].rgb * 2.0, 0.45)));
+    vec3 paleWater = mix(upBlack, upWhite, mix(vec3(0.6), m.params[1].rgb * 2.0, 0.45));
     lit = mix(lit, paleWater, aerated);
 
     vec3 color;
@@ -252,7 +268,7 @@ void main()
         float k = smoothstep(0.6 * farDistance, farDistance, length(frame.cameraPosition.xyz - inWorldPos));
         if (k > 0.0) {
             float farAlpha;
-            vec3 far = vfxWaterFar(m, inWorldPos, V, farAlpha);
+            vec3 far = vfxWaterFarLit(m, V, mix(upBlack, upWhite, vfxWaterFarBody(m)), farAlpha);
             color = mix(color, far, k);
             alpha = mix(alpha, farAlpha, k);
         }
