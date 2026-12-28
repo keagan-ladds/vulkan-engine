@@ -17,6 +17,7 @@
 #include "ve/assets/MaterialAsset.hpp"
 #include "ve/assets/ModelData.hpp"
 #include "ve/assets/TextureSettings.hpp"
+#include "ve/core/Jobs.hpp"
 #include "ve/editor/AssetThumbnails.hpp"
 #include "ve/editor/Gizmo.hpp"
 #include "ve/world/Terrain.hpp"
@@ -25,6 +26,7 @@
 #include "ve/scene/ObjectRef.hpp"
 #include "ve/scene/Reflection.hpp"
 
+#include <atomic>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -184,6 +186,21 @@ public:
     void showAssetBrowser(bool show) { m_browserOpen = show; }
     /// Whether the asset browser is shown (in Edit mode).
     bool assetBrowserVisible() const { return m_browserOpen; }
+    /// Lists the asset files again (the browser's Refresh; it also does so by
+    /// itself every 5 s while it, a picker or a menu of assets is shown). A worker reads the folders, so this
+    /// returns at once and the new list appears some frames later, in Edit
+    /// mode. Called while a scan is running, another one follows it once one of
+    /// them is shown, so files written just before the call aren't missed.
+    void refreshAssetBrowser() { scanBrowser(); }
+    /// Whether a scan started by refreshAssetBrowser() or the browser hasn't reached the list yet.
+    bool assetBrowserScanning() const { return m_browserScan != nullptr; }
+    /// Whether the browser's list, as last scanned, has the asset `path` ("models/hut.gltf").
+    bool assetBrowserLists(const std::string& path) const;
+    /// The asset files, as last scanned, with one of `extensions` (".gltf
+    /// .glb"; empty = every one): what the pickers and menus list. Sorted
+    /// paths, without the settings files kept next to assets. Empty until the
+    /// first scan is in; never reads the disk itself.
+    std::vector<std::string> listAssets(const std::string& extensions);
     /// Selects an asset in the browser: opens its folder and shows its details
     /// and cook settings. "" clears the selection.
     void browseTo(const std::string& path);
@@ -242,7 +259,8 @@ private:
     void drawMenuBar();
     void drawLoading();
     void drawPlayToolbar();
-    std::vector<std::string> listAssets(const std::string& extensions);
+    /// Says `text` (dimmed) where a list came out empty, or that the folders are still being read.
+    void noAssetsText(const std::string& text) const;
 
     /// EditorUndo.cpp: snapshots and undo / redo.
     ObjectState snapshot(uint64_t id) const;
@@ -338,7 +356,8 @@ private:
 
     /// EditorAssetBrowser.cpp: the asset browser window and placing assets.
     void drawAssetBrowser();
-    void scanBrowser();
+    void scanBrowser();       ///< starts reading the asset folders on a worker
+    void updateBrowserScan(); ///< takes the list of a finished scan
     void drawBrowserFolders();
     void drawBrowserGrid();
     void drawBrowserDetails();
@@ -501,8 +520,8 @@ private:
     float m_overridesAge = 1e9f;    ///< seconds since counted (diffing serializes the instance: not every frame)
     bool m_openSavePrefab = false;
     bool m_snapToPoints = true; ///< moving an object with SnapPoints snaps it to others nearby
-    std::map<std::string, std::vector<std::string>> m_assetLists; ///< listAssets() by extensions
-    float m_assetCacheAge = 1e9f; ///< all lists are re-scanned after 3 s (1e9 = now)
+    std::map<std::string, std::vector<std::string>> m_assetLists; ///< listAssets() by extensions, of the last scan
+    bool m_assetListsShown = false; ///< listAssets() was called since the last frame's check for a scan
     std::string m_status;
     float m_statusTime = 0.0f;
 
@@ -523,11 +542,21 @@ private:
         AssetType type = AssetType::Other;
         uint64_t bytes = 0;
     };
+    /// What a scan of the asset folders found (filled by a worker).
+    struct BrowserScan {
+        std::vector<BrowserEntry> entries; ///< sorted by path
+        std::vector<std::string> folders;  ///< sorted ("" first)
+        bool complete = false;             ///< it got to the end
+    };
+    /// The scan's job: reads only its arguments.
+    static void readAssetFolders(const std::vector<std::filesystem::path>& roots, BrowserScan& out, const std::atomic<bool>& cancelled);
+    std::shared_ptr<BrowserScan> m_browserScan; ///< the running scan's result (null = none runs)
+    jobs::Handle m_browserScanJob;
     std::unique_ptr<AssetThumbnails> m_thumbnails;
     bool m_browserOpen = true;
-    std::vector<BrowserEntry> m_browserEntries; ///< every asset file (scanBrowser)
+    std::vector<BrowserEntry> m_browserEntries; ///< every asset file (as of the last finished scan)
     std::vector<std::string> m_browserFolders;  ///< every folder, sorted ("" first)
-    float m_browserScanAge = 1e9f;              ///< seconds since scanned (1e9 = now)
+    float m_browserScanAge = 1e9f;              ///< seconds since the last scan started (1e9 = scan now)
     std::string m_browserFolder;                ///< the folder shown ("" = the top)
     std::string m_browserSelected;              ///< the selected asset
     char m_browserSearch[96] = {};

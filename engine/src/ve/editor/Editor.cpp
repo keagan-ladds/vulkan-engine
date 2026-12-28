@@ -28,8 +28,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
-#include <set>
-#include <sstream>
 
 namespace ve {
 
@@ -139,7 +137,7 @@ void Editor::beginFrame(float dt)
     }
     if (in.keyPressed(Key::F2)) setMode(m_mode == Mode::Off ? Mode::Edit : m_mode == Mode::Edit ? Mode::Off : Mode::Edit);
     m_statusTime = std::max(0.0f, m_statusTime - dt);
-    m_assetCacheAge += dt;
+    m_browserScanAge += dt;
     if (m_mode != Mode::Edit) return;
 
     updateCamera(dt);
@@ -252,7 +250,7 @@ void Editor::onGui()
             }
             m_status = ok ? "Saved prefab " + path : "Prefab: can't write the file";
             m_statusTime = 3.0f;
-            m_assetCacheAge = 1e9f; // list it in Create > Prefab
+            m_browserScanAge = 1e9f; // list it in Create > Prefab
         });
     }
     drawAssetBrowser();
@@ -327,30 +325,20 @@ void Editor::newScene()
     select(nullptr);
 }
 
+// From the asset browser's scan (EditorAssetBrowser.cpp): never reads the disk here.
 std::vector<std::string> Editor::listAssets(const std::string& extensions)
 {
-    if (m_assetCacheAge >= 3.0f) {
-        m_assetLists.clear();
-        m_assetCacheAge = 0.0f;
-    }
+    m_assetListsShown = true; // keeps the scan fresh with the browser closed too
     if (auto it = m_assetLists.find(extensions); it != m_assetLists.end()) return it->second;
-    std::set<std::string> found;
-    std::istringstream exts(extensions);
-    std::vector<std::string> wanted;
-    for (std::string e; exts >> e;) wanted.push_back(e);
-    for (const auto& root : m_engine->assets().searchPaths()) {
-        std::error_code ec;
-        if (!std::filesystem::is_directory(root, ec)) continue;
-        for (auto it = std::filesystem::recursive_directory_iterator(root, ec); it != std::filesystem::recursive_directory_iterator();
-             it.increment(ec)) {
-            if (ec || !it->is_regular_file()) continue;
-            std::string ext = it->path().extension().string();
-            std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return char(std::tolower(c)); });
-            if (std::find(wanted.begin(), wanted.end(), ext) == wanted.end()) continue;
-            found.insert(std::filesystem::relative(it->path(), root, ec).generic_string());
-        }
-    }
-    return m_assetLists[extensions] = std::vector<std::string>(found.begin(), found.end());
+    std::vector<std::string> found;
+    for (const BrowserEntry& e : m_browserEntries) // (sorted by path)
+        if (matchesExtensions(e.path, extensions)) found.push_back(e.path);
+    return m_assetLists[extensions] = std::move(found);
+}
+
+void Editor::noAssetsText(const std::string& text) const
+{
+    ImGui::TextDisabled("%s", m_browserFolders.empty() ? "Reading the folders..." : text.c_str());
 }
 
 // -----------------------------------------------------------------------------
@@ -381,7 +369,7 @@ void Editor::drawMenuBar()
                 any = true;
                 if (ImGui::MenuItem(f.c_str())) openScene(f);
             }
-            if (!any) ImGui::TextDisabled("No scenes in assets/scenes/");
+            if (!any) noAssetsText("No scenes in assets/scenes/");
             ImGui::Separator();
             if (ImGui::MenuItem("Browse..."))
                 pickAsset("Open scene", ".json", m_scenePath, [this](const std::string& path) {

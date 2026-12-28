@@ -170,7 +170,11 @@ A window docked under the scene: folders on the left, the open folder's
 assets as tiles in the middle, the selected asset's details on the right.
 - **Finding assets:** the search box searches every folder (by path); the
   type combo shows one kind (Model, Texture, Prefab, Material, Sound, Scene…);
-  the slider sets the tile size. The list is re-scanned every 5 s, or on Refresh.
+  the slider sets the tile size. The list is re-scanned every 5 s, or on
+  Refresh (`Editor::refreshAssetBrowser`), by a worker: the last list stays up
+  until the new one is ready, and no frame waits for the disk. The asset
+  pickers and the menus that list files (File > Open, Create, Assets) show the
+  same list (`Editor::listAssets`).
 - **Thumbnails** (`AssetThumbnails`): images are shrunk on a worker, models are
   drawn on their own (one per frame; "Model previews" off = a badge), prefabs
   use their menu icon. Image and model thumbnails are cached as PNGs in

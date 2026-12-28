@@ -270,7 +270,7 @@ void Editor::drawAssetPicker()
         }
     }
     clipper.End();
-    if (matches.empty()) ImGui::TextDisabled("No %s assets match", p.filter.c_str());
+    if (matches.empty()) noAssetsText("No " + p.filter + " assets match");
     ImGui::EndChild();
     ImGui::SameLine();
     ImGui::BeginChild("##preview", ImVec2(0.0f, listH), true);
@@ -340,6 +340,7 @@ void Editor::drawSavePicker()
     const float listH = ImGui::GetContentRegionAvail().y - ImGui::GetFrameHeightWithSpacing() * 3.0f - 8.0f;
     // Folders.
     ImGui::BeginChild("##folders", ImVec2(220.0f, listH), true);
+    if (m_browserFolders.empty()) noAssetsText({});
     for (const std::string& f : m_browserFolders) {
         const int depth = f.empty() ? 0 : int(std::count(f.begin(), f.end(), '/')) + 1;
         ImGui::Indent(float(depth) * 10.0f + 0.01f);
@@ -350,7 +351,7 @@ void Editor::drawSavePicker()
     ImGui::SameLine();
     // The folder's files of this kind (click: take its name, to overwrite it).
     ImGui::BeginChild("##files", ImVec2(0.0f, listH), true);
-    const std::vector<std::string>& existing = listAssets(s.extension);
+    const std::vector<std::string> existing = listAssets(s.extension);
     int shown = 0;
     for (const std::string& a : existing) {
         if (folderPart(a) != s.folder) continue;
@@ -358,7 +359,7 @@ void Editor::drawSavePicker()
         if (ImGui::Selectable(filePart(a).c_str(), filePart(a) == s.name))
             std::snprintf(s.name, sizeof(s.name), "%s", filePart(a).c_str());
     }
-    if (shown == 0) ImGui::TextDisabled("No %s files here", s.extension.c_str());
+    if (shown == 0) noAssetsText("No " + s.extension + " files here");
     ImGui::EndChild();
 
     ImGui::SetNextItemWidth(-1.0f);
@@ -370,7 +371,12 @@ void Editor::drawSavePicker()
     if (!name.empty() && !s.extension.empty() && lowerExtension(name) != s.extension) name += s.extension;
     const std::string path = name.empty() ? std::string() : (s.folder.empty() ? name : s.folder + "/" + name);
     const bool bad = name.empty() || name.find("..") != std::string::npos || name.front() == '/' || name.find('\\') != std::string::npos;
-    const bool exists = !bad && std::find(existing.begin(), existing.end(), path) != existing.end();
+    // (asked of the disk: the list may be some seconds old, and this guards against overwriting)
+    const auto& roots = m_engine->assets().searchPaths();
+    const bool exists = !bad && std::any_of(roots.begin(), roots.end(), [&](const std::filesystem::path& root) {
+        std::error_code ec;
+        return std::filesystem::exists(root / path, ec);
+    });
     if (bad) ImGui::TextDisabled("Type a file name");
     else if (exists && s.mustBeNew) ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.4f, 1.0f), "%s already exists", path.c_str());
     else if (exists) ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s exists: saving replaces it", path.c_str());
@@ -387,8 +393,7 @@ void Editor::drawSavePicker()
         s.onPick = nullptr;
         keep = false;
         if (onPick) onPick(path);
-        m_assetCacheAge = 1e9f; // list the new file
-        m_browserScanAge = 1e9f;
+        m_browserScanAge = 1e9f; // list the new file
     }
     if (!keep) {
         s.open = false;

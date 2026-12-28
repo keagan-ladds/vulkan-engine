@@ -294,7 +294,7 @@ void Editor::drawAssetsMenu()
         }
         ImGui::Separator();
         const auto files = listAssets(k.ext);
-        if (files.empty()) ImGui::TextDisabled("No %s files in assets/", k.ext);
+        if (files.empty()) noAssetsText(std::string("No ") + k.ext + " files in assets/");
         for (const auto& f : files)
             if (ImGui::MenuItem(f.c_str(), nullptr, f == m_assetPath)) openAsset(f);
         ImGui::EndMenu();
@@ -460,7 +460,7 @@ void Editor::newAssetDialog(const std::string& path, Json content, std::function
                      Json c = content;
                      if (kindOf(file) == AssetKind::Biome && c.is_object()) c["name"] = stem(file);
                      if (DataAssets::create(file, c)) {
-                         m_assetCacheAge = 1e9f; // list it
+                         m_browserScanAge = 1e9f; // list it
                          m_status = "Created " + file;
                          if (onCreated) onCreated(file);
                      } else {

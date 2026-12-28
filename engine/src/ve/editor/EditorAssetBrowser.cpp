@@ -231,17 +231,48 @@ void Editor::handleAssetDrop()
 // The browser window
 // -----------------------------------------------------------------------------
 
+// Walking the asset folders takes a quarter of a second or more, so a worker does
+// it: the job owns everything it touches, and the browser shows the last list
+// until updateBrowserScan() takes the new one.
 void Editor::scanBrowser()
 {
-    m_browserEntries.clear();
+    if (m_browserScan) {
+        m_browserScanAge = 1e9f; // it may have passed what changed: again when it's done
+        return;
+    }
+    m_browserScanAge = 0.0f;
+    m_browserScan = std::make_shared<BrowserScan>();
+    m_browserScanJob = jobs::submit(
+        [roots = m_engine->assets().searchPaths(), scan = m_browserScan](const std::atomic<bool>& cancelled) {
+            readAssetFolders(roots, *scan, cancelled);
+        },
+        jobs::Lane::Background);
+}
+
+void Editor::updateBrowserScan()
+{
+    if (!m_browserScan || !m_browserScanJob.done()) return;
+    if (m_browserScan->complete) { // (else it failed or was cancelled: the last list stays)
+        m_browserEntries = std::move(m_browserScan->entries);
+        m_browserFolders = std::move(m_browserScan->folders);
+        m_assetLists.clear();
+    }
+    m_browserScan.reset();
+    m_browserScanJob = {};
+}
+
+void Editor::readAssetFolders(const std::vector<std::filesystem::path>& roots, BrowserScan& out, const std::atomic<bool>& cancelled)
+{
     std::set<std::string> seen, folders{""};
-    for (const auto& root : m_engine->assets().searchPaths()) {
+    for (const auto& root : roots) {
         std::error_code ec;
         if (!fs::is_directory(root, ec)) continue;
         for (auto it = fs::recursive_directory_iterator(root, ec); it != fs::recursive_directory_iterator(); it.increment(ec)) {
+            if (cancelled) return;
             if (ec) break;
-            const std::string rel = fs::relative(it->path(), root, ec).generic_string();
-            if (ec || rel.empty()) continue;
+            // (lexically: fs::relative asks the disk about every folder on the way, for every file)
+            const std::string rel = it->path().lexically_relative(root).generic_string();
+            if (rel.empty()) continue;
             if (it->is_directory(ec)) {
                 if (rel[0] == '.' || leafOf(rel)[0] == '.') it.disable_recursion_pending();
                 else folders.insert(rel);
@@ -254,12 +285,17 @@ void Editor::scanBrowser()
             e.name = it->path().filename().string();
             e.type = assetTypeOf(rel);
             e.bytes = uint64_t(it->file_size(ec));
-            m_browserEntries.push_back(std::move(e));
+            out.entries.push_back(std::move(e));
         }
     }
-    std::sort(m_browserEntries.begin(), m_browserEntries.end(), [](const BrowserEntry& a, const BrowserEntry& b) { return a.path < b.path; });
-    m_browserFolders.assign(folders.begin(), folders.end());
-    m_browserScanAge = 0.0f;
+    std::sort(out.entries.begin(), out.entries.end(), [](const BrowserEntry& a, const BrowserEntry& b) { return a.path < b.path; });
+    out.folders.assign(folders.begin(), folders.end());
+    out.complete = true;
+}
+
+bool Editor::assetBrowserLists(const std::string& path) const
+{
+    return std::any_of(m_browserEntries.begin(), m_browserEntries.end(), [&](const BrowserEntry& e) { return e.path == path; });
 }
 
 void Editor::browseTo(const std::string& path)
@@ -305,10 +341,12 @@ void Editor::drawAssetBrowser()
 {
     if (!m_thumbnails) m_thumbnails = std::make_unique<AssetThumbnails>(*m_engine);
     m_thumbnails->update();
+    // The pickers and menus list from the same scan (listAssets), the browser open or not.
+    updateBrowserScan();
+    if (m_browserScanAge > 5.0f && !m_browserScan && (m_browserOpen || m_assetListsShown)) scanBrowser();
+    m_assetListsShown = false;
     if (!m_browserOpen) return;
     const ImGuiIO& io = ImGui::GetIO();
-    m_browserScanAge += io.DeltaTime;
-    if (m_browserScanAge > 5.0f) scanBrowser();
 
     const float height = 280.0f;
     ImGui::SetNextWindowPos(ImVec2(kHierarchyWidth, io.DisplaySize.y - height), ImGuiCond_FirstUseEver);
@@ -332,10 +370,7 @@ void Editor::drawAssetBrowser()
     ImGui::SetNextItemWidth(90.0f);
     ImGui::SliderFloat("##size", &m_browserThumb, 40.0f, 128.0f, "tiles %.0f");
     ImGui::SameLine();
-    if (ImGui::Button("Refresh")) {
-        scanBrowser();
-        m_assetCacheAge = 1e9f;
-    }
+    if (ImGui::Button("Refresh")) scanBrowser();
     ImGui::SameLine();
     ImGui::Checkbox("Model previews", &m_thumbnails->modelPreviews);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Draw models for their thumbnails (loads each model once; off: a badge)");

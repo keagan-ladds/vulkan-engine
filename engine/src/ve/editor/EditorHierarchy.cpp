@@ -271,7 +271,7 @@ void Editor::drawCreateMenu()
                 });
             }
             ImGui::Separator();
-            if (models.empty()) ImGui::TextDisabled("No .gltf/.glb files in assets/");
+            if (models.empty()) noAssetsText("No .gltf/.glb files in assets/");
             for (const auto& m : models) {
                 if (ImGui::MenuItem(m.c_str())) {
                     const std::string name = std::filesystem::path(m).stem().string();
@@ -290,7 +290,7 @@ void Editor::drawCreateMenu()
                 });
             }
             ImGui::Separator();
-            if (prefabs.empty()) ImGui::TextDisabled("No .prefab files in assets/ (Edit > Save as prefab)");
+            if (prefabs.empty()) noAssetsText("No .prefab files in assets/ (Edit > Save as prefab)");
             for (const auto& path : prefabs) {
                 if (!ImGui::MenuItem(path.c_str())) continue;
                 if (prefab::load(path)) {

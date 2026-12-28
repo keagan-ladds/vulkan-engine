@@ -1867,6 +1867,12 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   `TerrainBiome`, `TerrainMaterial`.
 
 ### Fixed
+- **The editor no longer freezes for a frame every 5 seconds.** The asset
+  browser re-read the asset folders on the main thread (210-330 ms with 1900
+  files); a worker does it now, and the last list stays up meanwhile. The asset
+  pickers and file menus, which froze the same way every 3 s while open, use
+  that list too. API: `Editor::refreshAssetBrowser`, `assetBrowserScanning`,
+  `assetBrowserLists`, `listAssets`.
 - **Sandbox: the player starts at the scene's `PlayerStart` after opening a
   scene in the editor.** They stayed where the scene before had them, under the
   ground of a higher one (the outposts). `PlayerStart::onGround` off starts

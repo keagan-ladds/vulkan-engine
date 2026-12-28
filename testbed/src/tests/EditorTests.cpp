@@ -24,7 +24,9 @@
 #include <glm/gtc/quaternion.hpp>
 #include <imgui.h>
 
+#include <algorithm>
 #include <filesystem>
+#include <fstream>
 
 namespace {
 
@@ -40,6 +42,8 @@ class EditorAssets : public Test {
     std::shared_ptr<ve::Texture> m_texture;
     int m_stage = 0;
     int m_waited = 0;
+
+    static bool has(const std::vector<std::string>& list, const char* path) { return std::find(list.begin(), list.end(), path) != list.end(); }
 
     void setup(Context& ctx) override
     {
@@ -142,17 +146,55 @@ class EditorAssets : public Test {
             }
             break;
         case 2:
-            m_editor->pickAsset("Choose a texture", ".png .jpg", kImage, nullptr);
+            // The list is read by a worker: a refresh returns with the scan still to come in.
+            if (m_editor->assetBrowserScanning()) return;
+            ctx.check("the browser lists the assets", m_editor->assetBrowserLists(kImage) && m_editor->assetBrowserLists(kModel));
+            std::ofstream(m_folder / "first.txt") << "1";
+            m_editor->refreshAssetBrowser();
+            ctx.check("a refresh doesn't scan on the main thread",
+                      m_editor->assetBrowserScanning() && !m_editor->assetBrowserLists("_editortest/first.txt"));
+            ctx.check("the last list stays while it scans", m_editor->assetBrowserLists(kImage));
+            // Written while that scan runs, perhaps behind it: this refresh must not be lost.
+            std::ofstream(m_folder / "second.txt") << "2";
+            m_editor->refreshAssetBrowser();
+            m_waited = 0;
             m_stage = 3;
             break;
         case 3:
-            ctx.check("the picker is open", m_editor->pickerOpen());
-            ctx.screenshot("picker");
-            m_stage = 4;
+            if (m_editor->assetBrowserLists("_editortest/first.txt") && m_editor->assetBrowserLists("_editortest/second.txt")) {
+                ctx.check("both new files are listed", true);
+                const std::vector<std::string> txt = m_editor->listAssets(".txt");
+                ctx.check("the pickers' lists come from the same scan", has(txt, "_editortest/first.txt") && has(txt, "_editortest/second.txt"));
+                ctx.check("and hold only the extensions asked for", !has(txt, kImage) && has(m_editor->listAssets(".jpg .png"), kImage));
+                // With the browser closed an open picker keeps the scan going.
+                std::ofstream(m_folder / "third.txt") << "3";
+                m_editor->showAssetBrowser(false);
+                m_editor->refreshAssetBrowser();
+                ctx.check("listing doesn't scan on the main thread", !has(m_editor->listAssets(".txt"), "_editortest/third.txt"));
+                m_waited = 0;
+                m_stage = 4;
+            } else if (++m_waited > 240) { // (4 s: less than the browser's own 5 s re-scan)
+                ctx.fail("new files not listed in 240 frames");
+            }
             break;
         case 4:
-            m_editor->setMode(ve::Editor::Mode::Off);
+            m_editor->pickAsset("Choose a texture", ".png .jpg", kImage, nullptr);
             m_stage = 5;
+            break;
+        case 5:
+            if (m_waited == 0) ctx.check("the picker is open", m_editor->pickerOpen());
+            if (!has(m_editor->listAssets(".txt"), "_editortest/third.txt")) {
+                if (++m_waited > 240) ctx.fail("a new file not listed in 240 frames with the browser closed");
+                return;
+            }
+            ctx.check("a new file is listed with the browser closed", true);
+            m_editor->showAssetBrowser(true);
+            ctx.screenshot("picker");
+            m_stage = 6;
+            break;
+        case 6:
+            m_editor->setMode(ve::Editor::Mode::Off);
+            m_stage = 7;
             break;
         default:
             if (m_editor->mode() != ve::Editor::Mode::Off) return;
