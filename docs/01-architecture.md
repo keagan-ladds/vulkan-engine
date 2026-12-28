@@ -643,8 +643,10 @@ dense scenes.
    in full (`veVisibilityAt`).
 
 It is skipped for frames with more than two shadowed directional lights and
-while loading. The picture is the same but for the half-size terms' edges and
-faint lamps (`render.depth_prepass` checks it).
+while loading. The picture is the same but for the half-size terms' edges,
+faint lamps (`render.depth_prepass` checks it) and strong normal maps under a
+roof: the ground's bounce is asked for along the geometric normal, not the
+mapped one, which leaves the showcase's corrugated ceiling about 9 % darker.
 
 ### 5.6b Hardware ray tracing (`render/RayTracing`)
 

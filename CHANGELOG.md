@@ -283,7 +283,9 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   `ShaderDesc::depthFragment` and the marker `// @ve-light-visibility`
   (docs/01-architecture.md, "Depth pre-pass and light visibility"). The
   homestead's hero view at 1600x900 on an RTX 5070 Ti Laptop: 75 ms of GPU
-  time before, 9.7 ms with this and the next two entries.
+  time before, 9.7 ms with this and the next two entries. The visibility is
+  that of the geometric normal: under a roof, a strongly normal-mapped surface
+  (corrugated iron) gets a little less of the ground's bounce, and more evenly.
 - **GPU culling of grass clumps** (`grass_cull.comp`): only clumps in view are
   drawn, and into each shadow cascade only those whose shadow falls into view.
   `InstanceSystem::addDraw` / `addCull` / `drawAdded` do the same for other
