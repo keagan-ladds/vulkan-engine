@@ -112,10 +112,19 @@ template <typename T> VkResult fillArray(uint32_t* count, T* out, const T* items
     return copied < n ? VK_INCOMPLETE : VK_SUCCESS;
 }
 
+/// Copies `text` into a fixed-size name field, cut to fit and always zero-terminated.
+template <size_t N>
+void copyText(char (&field)[N], std::string_view text)
+{
+    const size_t n = std::min(text.size(), N - 1);
+    std::copy_n(text.data(), n, field);
+    std::fill(field + n, field + N, '\0');
+}
+
 VkExtensionProperties extension(const char* name, uint32_t version)
 {
     VkExtensionProperties e{};
-    std::strncpy(e.extensionName, name, VK_MAX_EXTENSION_NAME_SIZE - 1);
+    copyText(e.extensionName, name);
     e.specVersion = version;
     return e;
 }
@@ -171,7 +180,7 @@ void fillProperties(VkPhysicalDeviceProperties& p)
     p.vendorID = 0;
     p.deviceID = 0;
     p.deviceType = VK_PHYSICAL_DEVICE_TYPE_CPU;
-    std::strncpy(p.deviceName, "ve null GPU (no rendering)", VK_MAX_PHYSICAL_DEVICE_NAME_SIZE - 1);
+    copyText(p.deviceName, "ve null GPU (no rendering)");
     VkPhysicalDeviceLimits& l = p.limits;
     l.maxImageDimension1D = l.maxImageDimension2D = l.maxImageDimensionCube = 16384;
     l.maxImageDimension3D = 2048;
@@ -278,8 +287,8 @@ VKAPI_ATTR void VKAPI_CALL GetPhysicalDeviceProperties2(VkPhysicalDevice, VkPhys
         case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_PROPERTIES: {
             auto* v = reinterpret_cast<VkPhysicalDeviceVulkan12Properties*>(s);
             v->driverID = VK_DRIVER_ID_MESA_LLVMPIPE; // (no id for "none"; a CPU driver)
-            std::strncpy(v->driverName, "ve null", VK_MAX_DRIVER_NAME_SIZE - 1);
-            std::strncpy(v->driverInfo, "no GPU: nothing is drawn", VK_MAX_DRIVER_INFO_SIZE - 1);
+            copyText(v->driverName, "ve null");
+            copyText(v->driverInfo, "no GPU: nothing is drawn");
             v->maxUpdateAfterBindDescriptorsInAllPools = 1u << 20;
             v->shaderSampledImageArrayNonUniformIndexingNative = VK_TRUE;
             v->maxPerStageDescriptorUpdateAfterBindSamplers = v->maxPerStageDescriptorUpdateAfterBindUniformBuffers =

@@ -101,7 +101,7 @@ class FlockShoal : public Test {
         ctx.check("at arm's length", apart > 0.5f * sim.settings.spacing && apart < 2.0f * sim.settings.spacing,
                   "nearest neighbour " + fmt(apart) + " m away on average, spacing " + fmt(sim.settings.spacing) + " m");
         // (a debug build is slower; the figure is what matters)
-        ctx.check("cheaply", ms < 2.0, fmt(ms * 1000.0, 0) + " microseconds a frame for 60 fish");
+        ctx.check("cheaply", ms < 2.0, fmt(float(ms) * 1000.0f, 0) + " microseconds a frame for 60 fish");
 
         // --- Staying put, they face the current ---
         sim.settings.routeSpeed = 0.0f;

@@ -98,8 +98,8 @@ public:
     glm::vec2 wing{0.12f, 0.5f};   ///< Birds: where the wing leaves the body, and its wrist, from the middle to the tip (0..1).
 
     // ---- For code ----
-    /// Scares every animal within `radius` metres of `from` (a splash, a shot).
-    void startle(const glm::vec3& from, float radius) { m_sim.startle(from, radius); }
+    /// Scares every animal within `range` metres of `from` (a splash, a shot).
+    void startle(const glm::vec3& from, float range) { m_sim.startle(from, range); }
     /// Scares the animals of every flock in `scene` within `radius` metres of `from`.
     static void startleAll(const Scene& scene, const glm::vec3& from, float radius);
     /// Starts over with the current fields (the inspector does it after an edit).

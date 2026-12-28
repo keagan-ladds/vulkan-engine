@@ -398,7 +398,7 @@ public:
     /// riding something (a Vehicle's driver seat), so it doesn't collide
     /// with what it sits in. Before start() it just sets whether start()
     /// puts it in the world.
-    void setCollision(bool enabled);
+    void setCollision(bool inWorld);
     /// Whether the capsule is in the world (setCollision; true by default).
     bool collision() const { return m_collision; }
 

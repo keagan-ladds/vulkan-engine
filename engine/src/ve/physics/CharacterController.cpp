@@ -95,15 +95,15 @@ void CharacterController::start()
     }
 }
 
-void CharacterController::setCollision(bool enabled)
+void CharacterController::setCollision(bool inWorld)
 {
-    if (enabled == m_collision) return;
-    m_collision = enabled;
+    if (inWorld == m_collision) return;
+    m_collision = inWorld;
     if (!m_impl || !m_impl->character) return;
     auto& world = physics().impl();
     JPH::BodyInterface& bodies = world.system->GetBodyInterface();
     const JPH::BodyID inner = m_impl->character->GetInnerBodyID();
-    if (enabled) {
+    if (inWorld) {
         if (!inner.IsInvalid() && !bodies.IsAdded(inner)) {
             bodies.SetPositionAndRotation(inner, m_impl->character->GetPosition(), JPH::Quat::sIdentity(),
                                           JPH::EActivation::DontActivate);

@@ -208,10 +208,10 @@ void AtmospherePass::setup(ve::RenderGraph& g)
     if (ve::Engine::exists()) cache = ve::Engine::get().assets().cooking().cacheDir;
     bool computedNoise = false, computedStorms = false;
     const std::vector<uint8_t> noise = ve::loadGeneratedData(cache, kNoiseName, &computedNoise);
-    const std::vector<uint8_t> storms = ve::loadGeneratedData(cache, kStormName, &computedStorms);
+    const std::vector<uint8_t> stormMap = ve::loadGeneratedData(cache, kStormName, &computedStorms);
     m_noise = ve::Texture::create3D(r, kNoiseSize, kNoiseSize, kNoiseSize, VK_FORMAT_R8G8B8A8_UNORM, noise.data(), noise.size(),
                                     ve::SamplerType::LinearRepeat, "cloud noise");
-    m_storms = ve::Texture::create3D(r, kStormSize, kStormSize, 2, VK_FORMAT_R16G16B16A16_UNORM, storms.data(), storms.size(),
+    m_storms = ve::Texture::create3D(r, kStormSize, kStormSize, 2, VK_FORMAT_R16G16B16A16_UNORM, stormMap.data(), stormMap.size(),
                                      ve::SamplerType::LinearRepeat, "storm map");
     if (computedNoise || computedStorms)
         ve::log::info("Atmosphere: cloud noise and storm map computed in {:.0f} ms (cook the game to skip this: <game> --cook)",
