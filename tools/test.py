@@ -87,7 +87,7 @@ RULES = [
     ("sandbox/src/MainMenu.*", [], ["ui", "menu"]),
     ("sandbox/src/Hud.*", [], ["ui", "vehicle", "ai"]),
     ("sandbox/src/*", [], ["gameplay"]),
-    ("sandbox/shaders/*", [], ["render"]),
+    ("sandbox/shaders/*", ["render.shader_size"], ["render"]),
     ("sandbox/assets/prefabs/militia/jeep.prefab", ["physics.jeep*"], ["vehicle"]),
     ("sandbox/assets/models/militia/jeep*", ["physics.jeep*"], ["vehicle"]),
     ("sandbox/assets/textures/decals/*", ["render.road_decals"], []),

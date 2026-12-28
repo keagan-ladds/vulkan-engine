@@ -184,6 +184,12 @@ north (-Z), 90 looks west (-X).
 
 ## 5. Gotchas (learned the hard way)
 
+- **Loading that seems to hang on "Compiling shaders"** is a GPU driver at
+  work on a pipeline: after 10 s the log names it ("the GPU driver is still
+  compiling it"). `VE_ASYNC_PIPELINES=0` moves the compiles to the first draw,
+  which tells it apart from a stuck load task. A first run (no
+  `pipeline_cache.bin`) of the savanna on a ray tracing GPU spends most of a
+  minute there.
 - **Ray tracing shader variants:** a shader whose source has the marker
   `@ve-ray-tracing` is built twice (`name.spv`, `name.rt.spv`), and ray
   tracing GPUs load the `.rt` one. Adding the marker needs a CMake re-run;

@@ -7,9 +7,15 @@
 #include <ve/assets/AssetManager.hpp>
 #include <ve/assets/Model.hpp>
 #include <ve/core/Time.hpp>
+#include <ve/core/Window.hpp>
 #include <ve/scene/Scene.hpp>
 
 #include <cmath>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <vector>
 
 namespace {
 
@@ -35,6 +41,47 @@ class RenderSmoke : public Test {
     }
 };
 TB_TEST(RenderSmoke, "render.smoke", "Two cubes render for 10 frames");
+
+// A driver's compile time grows faster than a program's size, and loading
+// waits for it: river.frag's ray tracing variant, with four copies of
+// veEvaluateLighting inlined (95 ray queries), took NVIDIA's minutes, which
+// looked like a hang. Counted in the SPIR-V: no GPU needed, and a warm
+// pipeline cache can't hide it.
+class ShaderSize : public Test {
+    static constexpr int kMaxRayQueries = 60; // (water.frag, the most in use: 49)
+    static constexpr int kMaxLoops = 300;     // (water.frag's ray tracing variant: 231)
+    void setup(Context&) override {}
+    void update(Context& ctx, float) override
+    {
+        constexpr uint32_t kMagic = 0x07230203, kOpLoopMerge = 246, kOpRayQueryInitialize = 4473;
+        int programs = 0;
+        std::string tooBig;
+        std::error_code ec;
+        for (const auto& entry : std::filesystem::directory_iterator(ve::executableDirectory() / "shaders", ec)) {
+            if (entry.path().extension() != ".spv") continue;
+            std::ifstream in(entry.path(), std::ios::binary);
+            const std::vector<char> bytes{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+            std::vector<uint32_t> words(bytes.size() / 4);
+            std::memcpy(words.data(), bytes.data(), words.size() * 4);
+            if (words.size() < 5 || words[0] != kMagic) continue;
+            ++programs;
+            int rays = 0, loops = 0;
+            // (After the 5-word header, each instruction starts with its length in words << 16 | opcode.)
+            for (size_t i = 5; i < words.size() && (words[i] >> 16) > 0; i += words[i] >> 16) {
+                const uint32_t op = words[i] & 0xffffu;
+                rays += op == kOpRayQueryInitialize;
+                loops += op == kOpLoopMerge;
+            }
+            if (rays > kMaxRayQueries || loops > kMaxLoops)
+                tooBig += (tooBig.empty() ? "" : ", ") + entry.path().filename().string() + " (" + std::to_string(rays) + " ray queries, " +
+                          std::to_string(loops) + " loops)";
+        }
+        ctx.check("shaders found", programs > 0, std::to_string(programs) + " programs");
+        ctx.check("none too big to compile quickly", tooBig.empty(), tooBig.empty() ? "within the limits" : tooBig + ": call veEvaluateLighting once (river.frag shows how)");
+        ctx.pass();
+    }
+};
+TB_TEST(ShaderSize, "render.shader_size", "No shader inlines so much that drivers take minutes to compile it");
 
 // --- physics --------------------------------------------------------------------------------
 

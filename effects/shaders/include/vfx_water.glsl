@@ -6,12 +6,13 @@
 
 // The far look at `pos` (seen along V): body colour lit, the sky reflected
 // with a fresnel term, a soft sun glint. `alpha` is how opaque it is.
-vec3 vfxWaterFar(VeMaterial m, vec3 pos, vec3 V, out float alpha)
+// vfxWaterFarLit takes the light from the caller instead:
+// `lit` is vfxWaterFarBody's colour lit as a rough surface facing up,
+// for a shader that has that light already (see river.frag).
+vec3 vfxWaterFarBody(VeMaterial m) { return mix(m.params[1].rgb, m.params[0].rgb, 0.7); }
+
+vec3 vfxWaterFarLit(VeMaterial m, vec3 V, vec3 lit, out float alpha)
 {
-    vec3 body = mix(m.params[1].rgb, m.params[0].rgb, 0.7);
-    VeSurface s = veDefaultSurface(pos, vec3(0, 1, 0), body);
-    s.roughness = 1.0;
-    vec3 lit = veEvaluateLighting(s);
     vec3 N = vec3(0.0, 1.0, 0.0);
     float fresnel = min(0.02 + 0.98 * pow(1.0 - max(dot(N, V), 0.0), 5.0), 0.65);
     vec3 R = reflect(-V, N);
@@ -23,6 +24,13 @@ vec3 vfxWaterFar(VeMaterial m, vec3 pos, vec3 V, out float alpha)
     float glint = pow(max(dot(R, VFX_SUN.xyz), 0.0), 60.0) * 0.6;
     alpha = clamp(0.8 + fresnel, 0.0, 1.0);
     return mix(lit, env + VFX_SUN_COLOR.rgb * glint * (1.0 - shore.a), fresnel);
+}
+
+vec3 vfxWaterFar(VeMaterial m, vec3 pos, vec3 V, out float alpha)
+{
+    VeSurface s = veDefaultSurface(pos, vec3(0, 1, 0), vfxWaterFarBody(m));
+    s.roughness = 1.0;
+    return vfxWaterFarLit(m, V, veEvaluateLighting(s), alpha);
 }
 
 // The surface seen from below (the camera is under it): straight up a window

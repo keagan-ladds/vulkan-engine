@@ -250,7 +250,8 @@ void Device::init(const Window& window, bool enableValidation, const OptionalExt
 // -----------------------------------------------------------------------------
 // The driver compiles SPIR-V to GPU code when a pipeline is created, which is
 // slow (hundreds of pipelines at startup). A VkPipelineCache keeps the results;
-// saved to disk at shutdown, the next start reuses them. The file is only a
+// saved to disk at shutdown (and by the renderer after slow compiles), the next
+// start reuses them. The file is only a
 // hint: data from another GPU or driver version is rejected (by our header
 // check and by the driver itself), and any I/O error just means an empty cache.
 
@@ -296,9 +297,19 @@ void Device::savePipelineCache()
     size_t size = 0;
     if (vkGetPipelineCacheData(m_device, m_pipelineCache, &size, nullptr) != VK_SUCCESS || size == 0) return;
     std::vector<char> data(size);
-    if (vkGetPipelineCacheData(m_device, m_pipelineCache, &size, data.data()) != VK_SUCCESS) return;
-    std::ofstream out(pipelineCachePath(), std::ios::binary | std::ios::trunc);
-    if (out) out.write(data.data(), std::streamsize(size));
+    // (VK_INCOMPLETE: it grew meanwhile; what fitted is still a valid cache.)
+    if (vkGetPipelineCacheData(m_device, m_pipelineCache, &size, data.data()) < 0) return;
+    // Written next to the old file, then swapped in: killed half way, the old one stays.
+    const std::filesystem::path path = pipelineCachePath();
+    std::filesystem::path partial = path;
+    partial += ".tmp";
+    std::ofstream out(partial, std::ios::binary | std::ios::trunc);
+    if (!out) return;
+    out.write(data.data(), std::streamsize(size));
+    out.close();
+    std::error_code ec;
+    if (out) std::filesystem::rename(partial, path, ec);
+    if (!out || ec) std::filesystem::remove(partial, ec);
 }
 
 void Device::shutdown()

@@ -138,6 +138,12 @@ public:
     /// Shared by every pipeline (see setPipelineCache in Pipeline.hpp); loaded
     /// from / saved to "pipeline_cache.bin" next to the executable.
     VkPipelineCache pipelineCache() const { return m_pipelineCache; }
+    /// Writes the pipeline cache to disk now (shutdown() does so too): after
+    /// slow compiles, so they aren't lost if the process is killed or crashes.
+    /// Can take a fraction of a second (the file reaches 100 MB and more).
+    /// Any thread, one call at a time, never while shutdown() runs. I/O
+    /// errors are ignored: the next start just compiles more.
+    void savePipelineCache();
 
     // --- Frame bookkeeping (called by the Renderer) ------------------------------
     /// After the CPU waited for frame `frameNumber - kFramesInFlight`, call this
@@ -219,7 +225,6 @@ private:
     void createLogicalDevice(const OptionalExtensions& optional);
     void createAllocator();
     void createPipelineCache();
-    void savePipelineCache();
 
     bool m_validation = false;
     std::vector<std::string> m_extensions; ///< enabled instance + device extensions

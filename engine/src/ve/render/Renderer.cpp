@@ -13,7 +13,7 @@
 
 #include <algorithm>
 #include <array>
-#include "ve/core/Jobs.hpp"
+#include <atomic>
 
 #include <chrono>
 #include <cstddef>
@@ -134,6 +134,7 @@ void Renderer::shutdown()
 {
     if (!m_initialized) return;
     finishPipelineJobs(true); // (jobs use the device)
+    m_cacheSave.wait();
     m_device.waitIdle();
     if (m_dlss) m_dlss->shutdown();
     if (m_fsr) m_fsr->shutdown();
@@ -490,7 +491,16 @@ struct PipelineJob {
     VkPipeline pipeline = VK_NULL_HANDLE;
     std::string error;
     float milliseconds = 0.0f;
+    std::atomic<bool> started{false};              // (set by the job: queueing isn't compiling)
+    std::chrono::steady_clock::time_point seenAt{}; // main thread: when it first saw `started`
+    bool warned = false;                           // main thread: said that it is slow
 };
+
+// A compile running longer than this is named in the log: loading waits for it.
+constexpr float kSlowCompileSeconds = 10.0f;
+// The pipeline cache is written to disk after a compile longer than this,
+// not only at shutdown: a run that is killed must not cost it again.
+constexpr float kSaveCompileMs = 1000.0f;
 
 namespace {
 const char* passKindName(PassKind k)
@@ -541,6 +551,7 @@ void Renderer::requestPipeline(Shader& shader, PassKind kind)
     // renderer waits for these jobs before it shuts down.)
     job->handle = jobs::submit([job = job.get(), build](const std::atomic<bool>&) {
         const auto t0 = std::chrono::steady_clock::now();
+        job->started = true;
         job->pipeline = build(job->error);
         job->milliseconds = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count();
     });
@@ -561,6 +572,14 @@ void Renderer::finishPipelineJobs(bool wait)
     for (size_t i = 0; i < m_pipelineJobs.size();) {
         std::shared_ptr<PipelineJob> job = m_pipelineJobs[i];
         if (!wait && !job->handle.done()) {
+            if (job->started && !job->warned) {
+                const auto now = std::chrono::steady_clock::now();
+                if (job->seenAt == std::chrono::steady_clock::time_point{}) job->seenAt = now;
+                if (std::chrono::duration<float>(now - job->seenAt).count() >= kSlowCompileSeconds) {
+                    job->warned = true;
+                    log::warn("Pipeline {}: the GPU driver is still compiling it after {:.0f} s (loading waits for it)", job->name, kSlowCompileSeconds);
+                }
+            }
             ++i;
             continue;
         }
@@ -576,9 +595,16 @@ void Renderer::finishPipelineJobs(bool wait)
             destroyPipeline(job->pipeline); // (its shader changed or went away meanwhile)
         }
         ++m_pipelinesCompiled;
+        if (job->warned) log::info("Pipeline {}: compiled in {:.1f} s", job->name, job->milliseconds / 1000.0f);
+        m_unsavedCompileMs = std::max(m_unsavedCompileMs, job->milliseconds);
         if (!job->error.empty()) log::error("Pipeline {}: {}", job->name, job->error);
         m_compileEvents.emit({job->error.empty() ? CompileEvent::Type::Finished : CompileEvent::Type::Failed, CompileEvent::What::Pipeline,
                               job->name, job->milliseconds, uint32_t(m_pipelineJobs.size()), job->error});
+    }
+    // All built: keep the slow ones. (wait: shutting down or a test; Device::shutdown saves.)
+    if (!wait && m_pipelineJobs.empty() && m_unsavedCompileMs >= kSaveCompileMs && m_cacheSave.done()) {
+        m_unsavedCompileMs = 0.0f;
+        m_cacheSave = jobs::submit([this](const std::atomic<bool>&) { m_device.savePipelineCache(); }, jobs::Lane::Background);
     }
 }
 

@@ -963,6 +963,8 @@ section 14).
   `kFramesInFlight` frames, and a `VkPipelineCache` saved to
   `pipeline_cache.bin` next to the executable (checked against the GPU's
   vendor / device / UUID on load), so pipelines compile fast after the first run.
+  It is written at shutdown, and by the renderer once the background compiles
+  are done if one took over a second, so a killed run doesn't pay for it again.
 - `Swapchain`: as in tinyvulkan (FIFO, per-image present semaphores).
 - `Buffer`/`Image`: VMA-backed, created from small desc structs.
 - `Bindless`: allocates/frees slots in the texture and storage-image arrays (deferred free).

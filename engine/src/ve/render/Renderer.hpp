@@ -43,6 +43,7 @@
 #include "ve/render/Skinning.hpp"
 #include "ve/render/Material.hpp"
 #include "ve/core/Event.hpp"
+#include "ve/core/Jobs.hpp"
 #include "ve/render/PipelineHandle.hpp"
 #include "ve/render/ShaderHotReload.hpp"
 #include "ve/render/RenderGraph.hpp"
@@ -529,6 +530,8 @@ private:
     std::unique_ptr<ShaderHotReload> m_hotReload;
     void finishPipelineJobs(bool wait); ///< (start of each frame: hands finished pipelines to their shaders)
     std::vector<std::shared_ptr<PipelineJob>> m_pipelineJobs;
+    float m_unsavedCompileMs = 0.0f; ///< the longest compile the pipeline cache on disk doesn't have yet
+    jobs::Handle m_cacheSave;        ///< writing the pipeline cache to disk
     Event<const CompileEvent&> m_compileEvents;
     uint64_t m_pipelinesCompiled = 0;
 
