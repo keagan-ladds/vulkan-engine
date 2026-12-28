@@ -1858,6 +1858,10 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   `TerrainBiome`, `TerrainMaterial`.
 
 ### Fixed
+- **Sandbox: the player starts at the scene's `PlayerStart` after opening a
+  scene in the editor.** They stayed where the scene before had them, under the
+  ground of a higher one (the outposts). `PlayerStart::onGround` off starts
+  them at the marker's own height, on a floor or a roof.
 - **Reflection probe captures no longer break validation**
   (`ReflectionProbePass`): the shadow maps the capture's materials are bound
   with were still depth attachments when it drew

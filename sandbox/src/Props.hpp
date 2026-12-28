@@ -118,10 +118,38 @@ public:
     void start() override;
 };
 
-// Where the player starts (Savanna spawns the player here after loading the scene).
+/// Where the player starts, facing the marker's forward (-Z): when the level loads, on Play in the editor,
+/// and on going back to the game (F2) after opening another scene or moving the marker (EditorStart).
+/// One per scene; with several the first counts.
 class PlayerStart : public ve::GameObject {
 public:
     PlayerStart() : GameObject("PlayerStart") {}
+
+    /// Stand on the terrain under the marker, whatever its height. Off: at the marker's own height (a floor,
+    /// a roof), but never below the terrain.
+    bool onGround = true;
+
+    /// Where the player's feet go (world space, m). @param terrain the level's, null = none (the marker's height)
+    glm::vec3 feet(const ve::Terrain* terrain) const;
+    /// The way the player faces: rotation about Y in radians, as Player::teleport takes it.
+    float yaw() const;
+};
+
+/// Puts the player at the level's PlayerStart when the editor hands over to the game: always on Play; on F2
+/// only if the marker is elsewhere than when the player last started from it (another scene was opened, the
+/// marker was moved), or the player is under the terrain. Otherwise F2 goes on where the player stood.
+/// Spawned by code with the level (main.cpp).
+class EditorStart : public ve::GameObject {
+public:
+    EditorStart();
+    void start() override;
+    void update(float dt) override;
+
+private:
+    void place(bool always); // (not always: only if the marker or the ground changed)
+    glm::vec3 m_feet{0.0f};  // where the marker last put the player
+    float m_yaw = 0.0f;
+    bool m_editing = false;  // in Edit mode last frame, or the player isn't placed yet since
 };
 
 // A scene's own look: put one in a scene file and Savanna applies it when the

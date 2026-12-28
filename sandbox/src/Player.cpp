@@ -159,6 +159,16 @@ void Player::teleport(const glm::vec3& feet, float yaw)
     m_controller->teleport(feet);
 }
 
+void Player::startAt(const glm::vec3& feet, float yaw)
+{
+    exitVehicle(); // (nothing on foot)
+    m_fly = m_jumpRequested = false;
+    m_walkVelocity = glm::vec3(0.0f);
+    m_fallSpeed = 0.0f; // (a fall before this doesn't hurt on landing here)
+    m_pitch = 0.0f;
+    teleport(feet, yaw);
+}
+
 void Player::saveState(ve::Json& out) const
 {
     const glm::vec3 p = transform().position();

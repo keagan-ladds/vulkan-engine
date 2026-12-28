@@ -1,10 +1,14 @@
 #include "Props.hpp"
 
+#include "Player.hpp"
+
 #include <ve/assets/AssetManager.hpp>
 #include <ve/audio/Audio.hpp>
 #include <ve/core/Engine.hpp>
 #include <ve/core/Env.hpp>
 #include <ve/core/Log.hpp>
+#include <ve/core/MathUtil.hpp>
+#include <ve/editor/Editor.hpp>
 #include <ve/gameplay/Interaction.hpp>
 #include <ve/physics/Physics.hpp>
 #include <ve/render/Material.hpp>
@@ -14,6 +18,7 @@
 #include <ve/scene/Components.hpp>
 #include <ve/scene/Reflection.hpp>
 #include <ve/scene/Scene.hpp>
+#include <ve/world/Terrain.hpp>
 #include <vfx/Atmosphere.hpp>
 #include <vfx/Bloom.hpp>
 #include <vfx/ColorGrading.hpp>
@@ -102,7 +107,11 @@ VE_REGISTER_TYPE(Torch, "Torch")
 }
 VE_REGISTER_TYPE(Sunstone, "Sunstone") { t.category("Savanna"); }
 VE_REGISTER_TYPE(ReedScreen, "ReedScreen") { t.category("Savanna"); }
-VE_REGISTER_TYPE(PlayerStart, "PlayerStart") { t.category("Savanna"); }
+VE_REGISTER_TYPE(PlayerStart, "PlayerStart")
+{
+    t.category("Savanna");
+    t.field("onGround", &PlayerStart::onGround).tooltip("stand on the terrain under the marker; off: at the marker's own height (a floor, a roof)");
+}
 VE_REGISTER_TYPE(SceneLook, "SceneLook")
 {
     t.category("Savanna");
@@ -500,6 +509,70 @@ void ReedScreen::start()
     }
     addComponent<ve::MeshRenderer>(mesh, material).isStatic = true;
     addComponent<ve::Rigidbody>(ve::Collider::box({1.3f, 0.95f, 0.03f}).offset({0.0f, 0.95f, 0.0f}), ve::BodyType::Static);
+}
+
+// --- Player start ----------------------------------------------------------------
+
+glm::vec3 PlayerStart::feet(const ve::Terrain* terrain) const
+{
+    glm::vec3 p = transform().position();
+    if (terrain) {
+        const float ground = terrain->height(p.x, p.z);
+        p.y = onGround ? ground : std::max(p.y, ground);
+    }
+    return p;
+}
+
+float PlayerStart::yaw() const
+{
+    return ve::math::yawOf(transform().forward());
+}
+
+EditorStart::EditorStart() : GameObject("EditorStart")
+{
+    runInEditor = true;
+    hideInHierarchy = true;
+}
+
+void EditorStart::start()
+{
+    if (const auto* marker = scene().findFirst<PlayerStart>()) {
+        m_feet = marker->feet(ve::Terrain::find(scene()));
+        m_yaw = marker->yaw();
+    }
+}
+
+void EditorStart::update(float)
+{
+    const ve::Editor* editor = engine().editor();
+    if (!editor) return;
+    if (editor->mode() == ve::Editor::Mode::Edit) {
+        m_editing = true;
+    } else if (m_editing && !engine().loading()) { // (a scene still opening: once it is in)
+        m_editing = false;
+        place(editor->mode() == ve::Editor::Mode::Play);
+    }
+}
+
+void EditorStart::place(bool always)
+{
+    Player* player = localPlayer(scene());
+    if (!player) return;
+    const ve::Terrain* terrain = ve::Terrain::find(scene());
+    const glm::vec3 now = player->transform().position();
+    const bool buried = terrain && now.y < terrain->height(now.x, now.z) - 1.0f;
+    const auto* marker = scene().findFirst<PlayerStart>();
+    if (!marker) {
+        if (buried) player->startAt({now.x, terrain->height(now.x, now.z), now.z}, ve::math::yawOf(player->lookDirection()));
+        return;
+    }
+    const glm::vec3 feet = marker->feet(terrain);
+    const float yaw = marker->yaw();
+    const bool moved = glm::distance(feet, m_feet) > 0.05f || std::abs(std::remainder(yaw - m_yaw, glm::two_pi<float>())) > 0.01f;
+    if (!always && !moved && !buried) return;
+    m_feet = feet;
+    m_yaw = yaw;
+    player->startAt(feet, yaw);
 }
 
 } // namespace savanna

@@ -57,6 +57,10 @@ public:
     void fixedUpdate(float dt) override;
 
     void teleport(const glm::vec3& feet, float yawRadians);
+    /// A fresh start there, on foot and looking level: out of any vehicle, not flying, no speed or fall kept.
+    /// @param feet world position of the feet (m)
+    /// @param yawRadians rotation about Y
+    void startAt(const glm::vec3& feet, float yawRadians);
     // Debug: fly mode at a given position, yaw/pitch in degrees.
     void setPose(const glm::vec3& feet, float yawDegrees, float pitchDegrees);
     // What Q / right mouse throws.

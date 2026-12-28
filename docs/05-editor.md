@@ -84,7 +84,14 @@ Load with `ve::SceneSerializer::load(scene, "scenes/x.json")`.
   `scene().find("Player")`.
 - **Load at startup:** `auto level = SceneSerializer::load(scene, "scenes/savanna.json");`.
   Then use the returned roots for anything code needs from the level: spawn
-  the player at the `PlayerStart` marker.
+  the player at the `PlayerStart` marker. Opening another scene in the editor
+  does not run that code again, so Savanna's `EditorStart` puts the player at
+  the marker when the editor hands over: always on Play; on F2 if another scene
+  was opened, the marker was moved, or the player is under the terrain.
+- **To set where the player starts,** move or turn the scene's `PlayerStart`
+  (hierarchy, filter `t:PlayerStart`; Create > Savanna makes one) and save. The
+  player stands on the terrain under it; untick `onGround` to use its own
+  height, for a floor or a roof.
 - **Variations are data.** `ModelInstance::hiddenNodes = "Door"` gives the hut
   without a door.
 - **Derive counters from the scene, don't hard-code them.** For example, the

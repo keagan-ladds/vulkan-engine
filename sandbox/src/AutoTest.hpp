@@ -272,6 +272,12 @@ public:
 
 private:
     glm::vec3 groundAt(glm::vec2 p) const;
+    /// Step 46: the PlayerStart marker decides where the player stands after the editor. Call it every frame
+    /// until it returns true; the marker and the player are then back where they were.
+    bool playerStartCheck();
+    int m_startStage = 0;         ///< playerStartCheck: where it is
+    uint32_t m_startFrame = 0;    ///< playerStartCheck: the frame its stage began at
+    glm::vec3 m_startMarker{0.0f}, m_startPlayer{0.0f}; ///< playerStartCheck: positions to put back
     void shot(const char* name);
     std::set<std::string> m_shotTaken;
     // The level's terrain (if something deleted it, the test fails loudly).

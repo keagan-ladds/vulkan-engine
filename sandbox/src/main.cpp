@@ -714,16 +714,17 @@ void setUpLevel(ve::Engine& engine, const std::vector<ve::GameObject*>& level)
     loadControls(); // the player's saved bindings (F10) over its defaults
     if (auto rocks = ve::MeshLibrary::get(r, "rock")) // throwable stones look like the scattered rocks
         player.setThrowable(rocks->variants[0][0].mesh, propMaterial(), rocks->colliders[0]);
-    glm::vec2 start = layout::kCamp + glm::vec2(9.0f, 5.0f);
-    float startYaw = glm::radians(78.0f);
+    const PlayerStart* marker = nullptr;
     for (ve::GameObject* o : level) {
-        if (dynamic_cast<PlayerStart*>(o)) {
-            const glm::quat q = o->transform().rotation();
-            start = {o->transform().position().x, o->transform().position().z};
-            startYaw = 2.0f * std::atan2(q.y, q.w); // rotation about Y
-        }
+        if (!marker) marker = dynamic_cast<PlayerStart*>(o);
     }
-    player.teleport({start.x, terrain.height(start.x, start.y), start.y}, startYaw);
+    if (marker) {
+        player.teleport(marker->feet(&terrain), marker->yaw());
+    } else {
+        const glm::vec2 start = layout::kCamp + glm::vec2(9.0f, 5.0f);
+        player.teleport({start.x, terrain.height(start.x, start.y), start.y}, glm::radians(78.0f));
+    }
+    scene.spawn<EditorStart>(); // back to the marker from the editor, which may have opened another scene
 
     // A scene's own look (SceneLook, Props.hpp): effect settings, and whether the game's furniture appears.
     const SceneLook* look = nullptr;

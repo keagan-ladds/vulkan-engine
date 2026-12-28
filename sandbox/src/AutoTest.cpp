@@ -24,6 +24,7 @@
 #include <ve/core/MathUtil.hpp>
 #include <ve/core/Time.hpp>
 #include <ve/debug/Debug.hpp>
+#include <ve/editor/Editor.hpp>
 #include <ve/gameplay/Interaction.hpp>
 #include <ve/gameplay/Placement.hpp>
 #include <ve/gameplay/ProxySet.hpp>
@@ -542,9 +543,8 @@ void AutoTest::pictureStage(bool enter)
         glm::vec2 start = layout::kCamp + glm::vec2(9.0f, 5.0f);
         float yaw = 78.0f;
         if (auto* marker = scene().findFirst<PlayerStart>()) {
-            const glm::quat q = marker->transform().rotation();
             start = {marker->transform().position().x, marker->transform().position().z};
-            yaw = glm::degrees(2.0f * std::atan2(q.y, q.w));
+            yaw = glm::degrees(marker->yaw());
         }
         player->setPose(groundAt(start), yaw, 0.0f);
     }
@@ -1940,6 +1940,78 @@ int AutoTest::foliageAt(const glm::vec3& p, float radius) const
     if (auto* f = scene().findFirst<ve::Foliage>(); f && f->system())
         for (uint32_t l = 0; l < f->system()->layerCount(); ++l) n += int(f->system()->query(l, {p.x, p.z}, radius).size());
     return n;
+}
+
+bool AutoTest::playerStartCheck()
+{
+    ve::Editor* editor = engine().editor();
+    Player* player = localPlayer(scene());
+    auto* marker = scene().findFirst<PlayerStart>();
+    const ve::Terrain* terrain = ve::Terrain::find(scene());
+    if (!editor || !player || !marker || !terrain) {
+        check("player start", false, "no editor, player, PlayerStart or terrain");
+        return true;
+    }
+    auto next = [&] { ++m_startStage; m_startFrame = m_frames; };
+    if (m_startStage > 0 && m_frames - m_startFrame < 10) return false;
+    const glm::vec3 there = groundAt(glm::vec2(m_startMarker.x, m_startMarker.z) + glm::vec2(6.0f, 3.0f));
+    const glm::vec3 at = player->transform().position();
+    switch (m_startStage) {
+    case 0: {
+        m_startMarker = marker->transform().position();
+        m_startPlayer = at;
+        runInEditor = true; // (this test goes on while the editor has the game paused)
+        // Its height: on the terrain; its own with onGround off, but never under the terrain.
+        const float ground = terrain->height(m_startMarker.x, m_startMarker.z);
+        const bool onGround = marker->onGround;
+        auto feetFrom = [&](float height, bool stand) {
+            marker->onGround = stand;
+            marker->transform().setPosition({m_startMarker.x, height, m_startMarker.z});
+            return marker->feet(terrain).y - ground;
+        };
+        const float buried = feetFrom(ground - 5.0f, true), roof = feetFrom(ground + 3.0f, false), under = feetFrom(ground - 5.0f, false);
+        marker->onGround = onGround;
+        marker->transform().setPosition(m_startMarker);
+        check("player start: height", std::abs(buried) < 0.01f && std::abs(roof - 3.0f) < 0.01f && std::abs(under) < 0.01f,
+              "a marker 5 m under the ground starts the player " + std::to_string(buried) + " m over it; with onGround off, 3 m up: " +
+                  std::to_string(roof) + ", 5 m under: " + std::to_string(under));
+        editor->setMode(ve::Editor::Mode::Edit);
+        next();
+        return false;
+    }
+    case 1: // nothing changed: the player goes on where they were
+        editor->setMode(ve::Editor::Mode::Off);
+        next();
+        return false;
+    case 2:
+        check("player start: kept", glm::distance(at, m_startPlayer) < 0.5f,
+              "in and out of the editor moves the player " + std::to_string(glm::distance(at, m_startPlayer)) + " m");
+        editor->setMode(ve::Editor::Mode::Edit);
+        next();
+        return false;
+    case 3: // the marker moved, and the player left under the ground, as after opening another scene
+        marker->transform().setPosition(there);
+        player->teleport(m_startPlayer - glm::vec3(0.0f, 40.0f, 0.0f), 0.0f);
+        editor->setMode(ve::Editor::Mode::Off);
+        next();
+        return false;
+    case 4:
+        check("player start: moved", glm::distance(at, there) < 0.5f && !player->flying(),
+              "after moving the marker in the editor the player stands " + std::to_string(glm::distance(at, there)) + " m from it");
+        marker->transform().setPosition(m_startMarker);
+        editor->setMode(ve::Editor::Mode::Edit);
+        next();
+        return false;
+    case 5:
+        editor->setMode(ve::Editor::Mode::Off);
+        next();
+        return false;
+    default:
+        player->setPose(m_startPlayer, 0.0f, 0.0f);
+        runInEditor = false;
+        m_startStage = 0;
+        return true;
+    }
 }
 
 void AutoTest::buildStep(int piece, const glm::vec3& aim, float yawDegrees)
@@ -3481,7 +3553,7 @@ void AutoTest::update(float dt)
         ++m_step;
     } else if (m_step == 46 && m_t > 1.5f) {
         shot("7-building");
-        if (m_t > 2.0f) {
+        if (m_t > 2.0f && playerStartCheck()) {
             m_t = 0.0f;
             m_step = 63; // pickups (a ProxySet), then physics layers / surfaces, then the UI
         }
