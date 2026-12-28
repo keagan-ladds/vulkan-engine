@@ -549,6 +549,9 @@ void ReflectionProbePass::declare(PassBuilder& b)
         b.use(m_normal, Access::ColorAttachment);
         b.use(m_albedo, Access::ColorAttachment);
         b.use(m_depth, Access::DepthAttachment);
+        // (the materials' forward programs are bound with the shadow maps, lit or not)
+        b.use(renderer().dirShadowMap(), Access::Sampled);
+        b.use(renderer().pointShadowMap(), Access::Sampled);
     } else if (m_job.kind == Job::Kind::Upload || m_job.kind == Job::Kind::Save) {
         const Access access = m_job.kind == Job::Kind::Upload ? Access::TransferDst : Access::TransferSrc;
         b.use(m_emissive, access);

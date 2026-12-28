@@ -15,6 +15,7 @@
 #include "Testbed.hpp"
 
 #include <ve/core/Engine.hpp>
+#include <ve/core/Env.hpp>
 #include <ve/core/Input.hpp>
 #include <ve/core/Time.hpp>
 #include <ve/physics/Physics.hpp>
@@ -129,6 +130,7 @@ int main(int argc, char** argv)
         config.enableAudio = false;
         config.cookOnDemand = false;            // load source assets directly: nothing to cook
         config.renderer.rayTracing = rt;        // VE_RAY_TRACING=1 overrides
+        config.validation = ve::env::flag("VE_VALIDATION", config.validation);
         config.renderer.vsync = !test;
         ve::Engine engine(config);
 

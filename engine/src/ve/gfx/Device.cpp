@@ -5,6 +5,7 @@
 #include "ve/gfx/Pipeline.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -19,6 +20,7 @@ namespace ve {
 namespace {
 
 constexpr const char* kValidationLayer = "VK_LAYER_KHRONOS_validation";
+std::atomic<uint32_t> s_validationErrors{0}; // (the layers call back on whichever thread made the call)
 
 VKAPI_ATTR VkBool32 VKAPI_CALL debugCallback(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
                                              VkDebugUtilsMessageTypeFlagsEXT,
@@ -29,6 +31,7 @@ VKAPI_ATTR VkBool32 VKAPI_CALL debugCallback(VkDebugUtilsMessageSeverityFlagBits
     // That's by design; don't spam the log about it.
     if (data->pMessageIdName && std::strstr(data->pMessageIdName, "Shader-OutputNotConsumed")) return VK_FALSE;
     if (severity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT) {
+        ++s_validationErrors;
         log::error("[vulkan] {}", data->pMessage);
     } else {
         log::warn("[vulkan] {}", data->pMessage);
@@ -1008,6 +1011,8 @@ void Device::immediateSubmit(const std::function<void(VkCommandBuffer)>& fn)
         m_stagingRetired.pop_front();
     }
 }
+
+uint32_t Device::validationErrors() { return s_validationErrors; }
 
 void Device::setDebugName(VkObjectType type, uint64_t handle, const char* name) const
 {

@@ -2,6 +2,7 @@
 
 #include <ve/core/Engine.hpp>
 #include <ve/core/Log.hpp>
+#include <ve/gfx/Device.hpp>
 #include <ve/render/Renderer.hpp>
 #include <ve/scene/Scene.hpp>
 
@@ -96,8 +97,13 @@ void Runner::begin(const TestInfo& t)
 
 void Runner::end()
 {
+    if (!m_ctx.done()) m_ctx.fail("timed out after " + fmt(m_ctx.time(), 1) + " s");
+    // What the validation layers found since the last test ended (start-up counts to the first one).
+    if (const uint32_t errors = ve::Device::validationErrors(); errors > m_validationErrors) {
+        m_ctx.fail("Vulkan validation errors: " + std::to_string(errors - m_validationErrors) + " ([vulkan] lines above)");
+        m_validationErrors = errors;
+    }
     const bool ok = !m_ctx.failed();
-    if (!ok && !m_ctx.done()) std::fprintf(stderr, "[testbed]   FAIL timed out after %.1f s\n", double(m_ctx.time()));
     std::fprintf(stderr, "[testbed] %s %s (%.1f s, %d frames)\n", ok ? "PASS" : "FAIL", m_current->name.c_str(),
                  double(m_ctx.time()), m_ctx.frame());
     m_report.push_back(std::string(ok ? "PASS " : "FAIL ") + m_current->name);

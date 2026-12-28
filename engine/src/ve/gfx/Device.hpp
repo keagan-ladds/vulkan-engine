@@ -135,6 +135,10 @@ public:
     VkDeviceAddress bufferAddress(VkBuffer buffer) const;
     /// Whether validation layers are on.
     bool validationEnabled() const { return m_validation; }
+    /// How many errors the validation layers have reported since the program
+    /// started (always 0 while they are off). The layers stop repeating a
+    /// message after ten reports of it, so this says whether, not how often.
+    static uint32_t validationErrors();
     /// Shared by every pipeline (see setPipelineCache in Pipeline.hpp); loaded
     /// from / saved to "pipeline_cache.bin" next to the executable.
     VkPipelineCache pipelineCache() const { return m_pipelineCache; }

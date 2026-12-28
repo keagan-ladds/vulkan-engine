@@ -110,7 +110,8 @@ threads must wait for the result, not for a time: without a GPU the frames outru
 the workers (steps 8 and 13 wait for the foliage promotion).
 
 All of these run with Vulkan validation on in Debug builds. Any
-`[vulkan] Validation Error/Warning` line is a bug.
+`[vulkan] Validation Error/Warning` line is a bug. A testbed test fails if the
+layers report an error while it runs (`VE_VALIDATION=1` turns them on in Release).
 
 | Check | Command |
 |---|---|

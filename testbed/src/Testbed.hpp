@@ -139,6 +139,7 @@ private:
     std::vector<const TestInfo*> m_queue;
     size_t m_next = 0;
     const TestInfo* m_current = nullptr;
+    uint32_t m_validationErrors = 0; ///< ve::Device::validationErrors() when the last test ended
     std::unique_ptr<Test> m_test;
     Context m_ctx;
     ve::GameObject* m_camera;
