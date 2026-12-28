@@ -41,10 +41,12 @@
 
 #include <vfx/Atmosphere.hpp>
 #include <vfx/ColorGrading.hpp>
+#include <vfx/ContactShadows.hpp>
 #include <vfx/DayNight.hpp>
 #include <vfx/Fire.hpp>
 #include <vfx/Noise.hpp>
 #include <vfx/Particles.hpp>
+#include <vfx/ScreenSpaceGI.hpp>
 #include <vfx/VolumetricFog.hpp>
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -3301,8 +3303,10 @@ class DepthPrepass : public Test {
     int m_shot = 0, m_wait = 0;
     bool m_armed = false, m_before = true;
     bool m_drawn[2]{};
+    std::string m_contact, m_bounce; ///< the passes this test added
     std::vector<glm::vec3> m_blocks[2]; ///< mean colour of every kBlock x kBlock pixels: with the pre-pass, then without
 
+    float timeout() const override { return 180.0f; } // (drivers without a pipeline cache compile the lighting first)
     void setup(Context& ctx) override
     {
         ve::Renderer& r = ve::GameObject::renderer();
@@ -3325,7 +3329,7 @@ class DepthPrepass : public Test {
         lamp.transform().setPosition({1.2f, up + 2.4f, -1.2f});
         auto& light = lamp.addComponent<ve::PointLight>();
         light.color = {1.0f, 0.7f, 0.4f};
-        light.intensity = 12.0f;
+        light.intensity = 3.0f;
         light.range = 8.0f;
         light.castShadows = true;
         // A card with holes: its vertices' alpha cuts it, as leaves with vertex opacity.
@@ -3337,16 +3341,46 @@ class DepthPrepass : public Test {
         ve::GameObject& leaf = ctx.spawn("Leaf");
         leaf.transform().setPosition({-3.0f, up + 1.0f, 2.0f});
         leaf.addComponent<ve::MeshRenderer>(ve::Mesh::create(r, card), cut);
+        // A floor in the roof's shade with a program the pre-pass doesn't know, as a game's own: the passes that
+        // light it again must not take it for sunlit (with ray tracing the cascades alone don't shade it).
+        ve::ShaderDesc own = r.createStandardMaterial()->shader().desc();
+        own.name = "Without a pre-pass";
+        own.depthFragment.clear();
+        auto floorMaterial = r.createStandardMaterial();
+        floorMaterial->setShader(r.createShader(own));
+        floorMaterial->setBaseColor(plaster);
+        ve::GameObject& floor = ctx.spawn("Floor");
+        floor.transform().setPosition({0.0f, up + 0.95f, -1.4f});
+        floor.addComponent<ve::MeshRenderer>(ve::Mesh::create(r, ve::primitives::cube(glm::vec3(8.4f, 0.1f, 2.8f))), floorMaterial);
+        // Pegs close together on it, each in the way of the next one's contact shadow lookups.
+        auto peg = ve::Mesh::create(r, ve::primitives::cube(glm::vec3(0.25f, 0.6f, 0.25f)));
+        for (int i = 0; i < 17 * 4; ++i) {
+            ve::GameObject& o = ctx.spawn("Peg");
+            o.transform().setPosition({-3.6f + 0.45f * float(i % 17), up + 1.3f, -2.4f + 0.45f * float(i / 17)});
+            o.addComponent<ve::MeshRenderer>(peg, floorMaterial);
+        }
+        if (!r.graph().findPass<vfx::ContactShadowsPass>()) {
+            m_contact = r.graph().addPass<vfx::ContactShadowsPass>().name();
+            m_bounce = r.graph().addPass<vfx::ScreenSpaceGIPass>().name();
+        }
         m_probe = &colorProbe();
-        ctx.lookAt({4.0f, up + 2.2f, 8.0f}, {-0.3f, up + 1.2f, 0.0f});
+        ctx.lookAt({2.5f, up + 2.4f, 4.2f}, {-0.6f, up + 1.2f, -1.4f});
     }
-    ~DepthPrepass() override { ve::GameObject::renderer().settings().depthPrepass = m_before; }
+    ~DepthPrepass() override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        r.settings().depthPrepass = m_before;
+        for (const std::string& pass : {m_contact, m_bounce})
+            if (!pass.empty()) r.graph().removePass(pass);
+    }
     void update(Context& ctx, float) override
     {
         ve::Renderer& r = ve::GameObject::renderer();
         r.settings().depthPrepass = m_shot == 0;
         if (!m_armed) {
-            if (++m_wait < (m_shot == 0 ? 40 : 12)) return; // (the field and the terrain arrive over the first frames)
+            // (The field and the terrain arrive over the first frames, and each way of drawing compiles its own pipelines.)
+            if (r.compileStatus().busy()) m_wait = std::min(m_wait, 11);
+            if (++m_wait < (m_shot == 0 ? 40 : 24)) return;
             m_probe->arm();
             m_armed = true;
             m_drawn[m_shot] = r.depthPrepassActive();
@@ -3368,17 +3402,19 @@ class DepthPrepass : public Test {
         const size_t n = std::min(m_blocks[0].size(), m_blocks[1].size());
         glm::vec3 mean[2]{};
         size_t off = 0;
+        float worst = 0.0f;
         for (size_t i = 0; i < n; ++i) {
             const glm::vec3 a = m_blocks[0][i], b = m_blocks[1][i];
             mean[0] += a / float(n);
             mean[1] += b / float(n);
             const glm::vec3 d = glm::abs(a - b);
+            worst = std::max(worst, glm::max(d.r, glm::max(d.g, d.b)) / std::max(glm::max(b.r, glm::max(b.g, b.b)), 0.05f));
             // (An edge may land in the next block by a pixel, and the wind moves the grass between the two pictures.)
             if (glm::max(d.r, glm::max(d.g, d.b)) > 0.15f * glm::max(b.r, glm::max(b.g, b.b)) + 0.01f) ++off;
         }
         ctx.check("the picture is as bright, in every channel", n > 0 && glm::length(mean[0] - mean[1]) < 0.02f * glm::length(mean[1]),
                   fmt(mean[0], 3) + " and " + fmt(mean[1], 3));
-        ctx.check("and the same all over", float(off) < 0.02f * float(n), std::to_string(off) + " of " + std::to_string(n) + " blocks differ");
+        ctx.check("and the same all over", float(off) < 0.02f * float(n) && worst < 0.12f, std::to_string(off) + " of " + std::to_string(n) + " blocks differ, the most by " + fmt(worst * 100.0f, 1) + " %");
         ctx.pass();
     }
 };

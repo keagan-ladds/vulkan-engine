@@ -43,9 +43,9 @@ void main()
     float viewDepth = dot(P - frame.cameraPosition.xyz, frame.cameraForward.xyz);
     float fade = 1.0 - smoothstep(pc.fade.x, pc.fade.y, viewDepth);
     if (fade <= 0.0) return;
-    veVisibilityAt(ivec2(gl_FragCoord.xy), depth);
+    if (!veVisibilityAt(inUV, depth)) discard; // (the other program's pixel)
 #ifdef VE_LIGHT_VISIBILITY
-    if (veVisibilityKnown && veDirectionalShadow(0u, P, N, viewDepth) <= 0.0) return; // no sunlight to lose: don't march
+    if (veDirectionalShadow(0u, P, N, viewDepth) <= 0.0) return; // no sunlight to lose: don't march
 #endif
 
     // The march. Clip position is affine in t: project the ray once.

@@ -420,6 +420,8 @@ void LightVisibilityPass::setup(RenderGraph& g)
 void LightVisibilityPass::prepare(FrameData& frame)
 {
     RenderGraph& g = graph();
+    frame.globals.lightVisibility = glm::uvec4(~0u); // (kept between frames)
+    if (!renderer().depthPrepassActive()) return;
     frame.globals.lightVisibility = {g.sampled(m_sun), g.sampled(m_sky), g.sampled(m_depth), g.sampled(m_lamps)};
 }
 

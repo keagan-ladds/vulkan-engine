@@ -636,7 +636,11 @@ dense scenes.
    shadow. Nothing here is carried over from earlier frames.
 3. `OpaquePass` and the grass draw with depth writes off and the materials'
    `.lv` variants, which read those textures. Shaders without a
-   `depthFragment` are drawn as before.
+   `depthFragment` (a game's own, unless they set one) are drawn as before.
+4. Passes that light the picture's surfaces again (contact shadows, the
+   reflectance of screen-space GI) are drawn with both variants: pixels whose
+   stored depth is SceneDepth's read the textures, the others are worked out
+   in full (`veVisibilityAt`).
 
 It is skipped for frames with more than two shadowed directional lights and
 while loading. The picture is the same but for the half-size terms' edges and

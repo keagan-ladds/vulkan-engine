@@ -27,7 +27,7 @@ void main()
     vec4 g = veSampleLod(pc.normalTex, inUV, 0.0);
     if (depth <= 0.0 || g.w <= 0.0) return; // nothing is traced here (as the trace shaders)
     float ambientShare;
-    veVisibilityAt(ivec2(inUV * frame.screenSize.xy), depth);
+    if (!veVisibilityAt(inUV, depth)) discard; // (the other program's pixel)
     vec3 own = veSampleLod(pc.colorTex, inUV, 0.0).rgb;
     vec3 reflectance = veLitReflectance(veWorldFromDepth(inUV, depth), normalize(g.xyz), g.w, own, ambientShare);
     outColor = vec4(reflectance, ambientShare);

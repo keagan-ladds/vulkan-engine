@@ -112,8 +112,9 @@ struct FrameGlobals {
     glm::vec4 cameraProbe{0.0f};
     /// LightVisibilityPass's textures (bindless indices): x = directional
     /// lights 0 and 1, y = sky and ground bounce, z = the depth they belong to,
-    /// w = point lights 0 to 3. Drawn in frames with Renderer::depthPrepassActive().
-    glm::uvec4 lightVisibility{0u};
+    /// w = point lights 0 to 3. Drawn in frames with Renderer::depthPrepassActive(),
+    /// ~0 in others.
+    glm::uvec4 lightVisibility{~0u};
 };
 
 /// A directional light as shaders see it (LightBuffer).

@@ -68,27 +68,35 @@ float veMicroShadow(float shut, float ndl)
 // not contain that code at all: it is most of the lighting's cost, and paid
 // for every triangle that touches a pixel otherwise.
 // A material shader is that variant only where the pre-pass laid down the very
-// surface being shaded. A pass that lights what is on screen again calls
-// veVisibilityAt first.
+// surface being shaded. A pass that lights what is on screen again is drawn
+// twice, once with each program (FullscreenPass: lightVisibility): what has no
+// pre-pass (a game's own shaders) has nothing stored. Each program skips the
+// pixels veVisibilityAt says are the other's.
 #ifdef VE_LIGHT_VISIBILITY
-ivec2 veVisibilityPixel = ivec2(-1); // (-1: the pixel being shaded)
-bool veVisibilityKnown = true;       // false: nothing is stored for this surface
+vec2 veVisibilityUV = vec2(-1.0); // (-1: the pixel being shaded)
 
-ivec2 veVisibilityTexel() { return veVisibilityPixel.x >= 0 ? veVisibilityPixel : ivec2(gl_FragCoord.xy); }
-vec4 veVisibilitySky() { return texelFetch(veTextures[nonuniformEXT(frame.lightVisibility.y)], veVisibilityTexel(), 0); }
-
-// Light the surface at `depth` (SceneDepth) in `pixel` from here on. Where
-// something without a pre-pass was drawn there, its light is estimated: the
-// sun from the shadow cascades, the sky and the ground as in the open.
-void veVisibilityAt(ivec2 pixel, float depth)
+vec4 veVisibilityStored(uint tex)
 {
-    veVisibilityPixel = pixel;
-    float stored = texelFetch(veTextures[nonuniformEXT(frame.lightVisibility.z)], pixel, 0).r;
-    veVisibilityKnown = abs(stored - depth) <= 1e-3 * depth;
+    // (Looked up as the pass looked up SceneDepth: at half size `uv` lies on the edge between two pixels.)
+    return veVisibilityUV.x >= 0.0 ? veSampleLod(tex, veVisibilityUV, 0.0)
+                                   : texelFetch(veTextures[nonuniformEXT(tex)], ivec2(gl_FragCoord.xy), 0);
 }
-#else
-void veVisibilityAt(ivec2 pixel, float depth) {}
+vec4 veVisibilitySky() { return veVisibilityStored(frame.lightVisibility.y); }
 #endif
+
+// Light the surface at `depth` (SceneDepth) at `uv` from here on, if this is
+// the program to do it: false where the other one lights the pixel.
+bool veVisibilityAt(vec2 uv, float depth)
+{
+    bool stored = frame.lightVisibility.z != VE_INVALID &&
+                  abs(veSampleLod(frame.lightVisibility.z, uv, 0.0).r - depth) <= 1e-3 * depth;
+#ifdef VE_LIGHT_VISIBILITY
+    veVisibilityUV = uv;
+    return stored;
+#else
+    return !stored;
+#endif
+}
 
 // ---- Shadows -------------------------------------------------------------------
 
@@ -177,12 +185,7 @@ float veCascadedShadow(uint i, vec3 P, vec3 N, float viewDepth)
 float veDirectionalShadow(uint i, vec3 P, vec3 N, float viewDepth)
 {
 #ifdef VE_LIGHT_VISIBILITY
-    if (veVisibilityKnown) return i < 2u ? texelFetch(veTextures[nonuniformEXT(frame.lightVisibility.x)], veVisibilityTexel(), 0)[i] : 1.0;
-#ifdef VE_CUSTOM_PUSH_CONSTANTS
-    return veCascadedShadow(i, P, N, viewDepth);
-#else
-    return 1.0; // (a material shader: always known)
-#endif
+    return i < 2u ? veVisibilityStored(frame.lightVisibility.x)[i] : 1.0;
 #else
 #ifdef VE_RAY_TRACING
     if (frame.rayTracing.z > 0.5 && lights.directional[i].shadow.x >= 0) {
@@ -199,7 +202,7 @@ float veDirectionalShadow(uint i, vec3 P, vec3 N, float viewDepth)
 float vePointShadow(uint i, vec3 P, vec3 N)
 {
 #ifdef VE_LIGHT_VISIBILITY
-    if (i < 4u && veVisibilityKnown) return texelFetch(veTextures[nonuniformEXT(frame.lightVisibility.w)], veVisibilityTexel(), 0)[i];
+    if (i < 4u) return veVisibilityStored(frame.lightVisibility.w)[i];
 #endif
     VePointLight L = lights.point[i];
 #ifdef VE_RAY_TRACING
@@ -381,7 +384,7 @@ float veGroundBounceVisibility(VeSurface s, float covered)
 {
     if (frame.lightCounts.x == 0u || frame.ambientGround.w <= 0.0) return 1.0;
 #ifdef VE_LIGHT_VISIBILITY
-    return veVisibilityKnown ? veVisibilitySky().z : 1.0;
+    return veVisibilitySky().z;
 #else
     vec2 h = s.normal.xz;
     float len = length(h);
@@ -503,7 +506,6 @@ float veSkyVisibility(vec3 P, vec3 N, vec3 R, out float mirrored)
     mirrored = 1.0;
     if (frame.skyVisibility.x <= 0.0) return 1.0;
 #ifdef VE_LIGHT_VISIBILITY
-    if (!veVisibilityKnown) return 1.0;
     vec4 stored = veVisibilitySky();
     mirrored = stored.y;
     return stored.x;

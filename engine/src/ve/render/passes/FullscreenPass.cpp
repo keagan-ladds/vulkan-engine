@@ -66,9 +66,13 @@ void FullscreenPass::execute(RenderContext& ctx)
         depth.readOnly = true;
     }
     ctx.beginRendering({{outputTexture(), m_desc.clear, m_desc.clearColor}}, depth);
-    ctx.bindPipeline(m_visibilityPipeline && renderer().depthPrepassDrawn() ? m_visibilityPipeline : m_pipeline);
-    if (m_pushSize > 0) ctx.pushConstants(m_push.data(), m_pushSize);
-    ctx.drawFullscreen();
+    auto draw = [&](VkPipeline pipeline) {
+        ctx.bindPipeline(pipeline);
+        if (m_pushSize > 0) ctx.pushConstants(m_push.data(), m_pushSize);
+        ctx.drawFullscreen();
+    };
+    draw(m_pipeline);
+    if (m_visibilityPipeline && renderer().depthPrepassDrawn()) draw(m_visibilityPipeline); // (each its own pixels: veVisibilityAt)
     ctx.endRendering();
 }
 

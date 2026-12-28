@@ -69,9 +69,13 @@ void ScreenSpaceTracePass::execute(ve::RenderContext& ctx)
                     g.sampled(r.sceneColor()), m_shaders.lit ? g.sampled(m_reflectance) : 0u};
     if (m_shaders.lit) {
         ctx.beginRendering({{m_reflectance}});
-        ctx.bindPipeline(r.depthPrepassDrawn() ? m_drawReflectanceVisibility : m_drawReflectance);
-        ctx.push(ReflectancePush{in.depth, in.normal, in.color});
-        ctx.drawFullscreen();
+        // (Each lights its own pixels: veVisibilityAt.)
+        for (VkPipeline p : {VkPipeline(m_drawReflectance), r.depthPrepassDrawn() ? VkPipeline(m_drawReflectanceVisibility) : VK_NULL_HANDLE}) {
+            if (!p) continue;
+            ctx.bindPipeline(p);
+            ctx.push(ReflectancePush{in.depth, in.normal, in.color});
+            ctx.drawFullscreen();
+        }
         ctx.endRendering();
         g.transition(ctx.cmd, m_reflectance, ve::Access::Sampled);
     }

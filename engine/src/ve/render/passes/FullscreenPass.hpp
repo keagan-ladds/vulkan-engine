@@ -57,7 +57,8 @@ public:
         VkCompareOp depthCompare = VK_COMPARE_OP_GREATER_OR_EQUAL; ///< Depth test against `depth` (reversed Z).
         bool samplesShadows = false;          ///< declare reads of the shadow maps
         /// The fragment program has a `.lv` variant (`// @ve-light-visibility`),
-        /// used in frames with a LightVisibilityPass.
+        /// drawn as well in frames with a LightVisibilityPass. Both programs
+        /// must discard the pixels for which veVisibilityAt returns false.
         bool lightVisibility = false;
     };
 
