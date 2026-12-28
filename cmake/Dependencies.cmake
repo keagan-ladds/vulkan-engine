@@ -109,6 +109,12 @@ set(PROFILER_IN_DEBUG_AND_RELEASE OFF CACHE BOOL "" FORCE)
 # MSVC: Jolt defaults to the static C runtime (/MT); everything else uses the
 # DLL runtime (/MD), and mixing them fails to link (LNK2038).
 set(USE_STATIC_MSVC_RUNTIME_LIBRARY OFF CACHE BOOL "" FORCE)
+# MSVC: with exceptions off, Jolt passes _HAS_EXCEPTIONS=0 on to ve_engine.
+# std::exception is then another type there (stdext::exception) than in games,
+# and the engine's catch (const std::exception&) can miss what is thrown.
+if(MSVC)
+    set(CPP_EXCEPTIONS_ENABLED ON CACHE BOOL "" FORCE)
+endif()
 foreach(opt USE_AVX USE_AVX2 USE_AVX512 USE_LZCNT USE_TZCNT USE_F16C USE_FMADD)
     set(${opt} OFF CACHE BOOL "" FORCE)
 endforeach()
