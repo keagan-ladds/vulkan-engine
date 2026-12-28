@@ -20,6 +20,9 @@
 // objects start with the loader's dispatch slot.
 // =============================================================================
 
+// Types only: vk_icd.h's own prototypes of the loader's entry points have no
+// dllexport, and MSVC rejects defining them with it afterwards (C2375).
+#define VK_NO_PROTOTYPES
 #include <vulkan/vk_icd.h>
 #include <vulkan/vulkan.h>
 

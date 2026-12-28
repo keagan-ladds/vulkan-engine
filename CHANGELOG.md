@@ -1834,6 +1834,13 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   `TerrainBiome`, `TerrainMaterial`.
 
 ### Fixed
+- **The null GPU driver builds with MSVC** (`engine/nullgpu/NullVulkanDriver.cpp`):
+  its exported entry points clashed with the prototypes in the Vulkan SDK's
+  `vk_icd.h` (C2375), which stopped every MSVC build.
+- **MSVC builds catch the engine's exceptions again** (`cmake/Dependencies.cmake`):
+  Jolt's `_HAS_EXCEPTIONS=0` reached `ve_engine` and made `std::exception` a
+  different type there than in the game, so handled errors (a texture looked up
+  by file name) ended the game with "Fatal error: Asset not found".
 - **Sky no longer shows below the homestead's hills** (right of the hero view):
   the ridge's near edge is closed down to the plain
   (`tools/blender/homestead/hills_skirt.py`). Test: `render.homestead_hills`.
