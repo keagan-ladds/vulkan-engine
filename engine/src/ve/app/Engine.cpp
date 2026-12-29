@@ -523,6 +523,7 @@ void Engine::beginLoading(std::unique_ptr<Scene> loadingScene, float minSeconds,
     m_loadingScene = loadingScene ? std::move(loadingScene) : std::make_unique<Scene>();
     m_loadMinSeconds = minSeconds;
     m_loadElapsed = 0.0f;
+    m_loadStart = std::chrono::steady_clock::now();
     m_loadSteps.clear();
     m_loadTasks.clear();
     m_loadStepsTotal = m_loadStepsDone = 0;
@@ -596,8 +597,14 @@ void Engine::endLoading()
     m_renderer->setLoadingFrames(false);
     m_accumulator = 0.0; // no burst of fixed steps for the time spent loading
     Profiler::get().reset(); // loading frames have different zones and timings
-    log::info("Loading done in {:.1f} s", m_loadElapsed);
-    m_loadEvents.emit({LoadEvent::Type::Ended, {}, m_loadElapsed, 1.0f});
+    const float took = loadSeconds();
+    log::info("Loading done in {:.1f} s", took);
+    m_loadEvents.emit({LoadEvent::Type::Ended, {}, took, 1.0f});
+}
+
+float Engine::loadSeconds() const
+{
+    return std::chrono::duration<float>(std::chrono::steady_clock::now() - m_loadStart).count();
 }
 
 void Engine::runLoadStep()
@@ -634,8 +641,8 @@ bool Engine::pollLoadTasks()
         const float before = t.last;
         t.last = std::clamp(t.progress ? t.progress() : 1.0f, 0.0f, 1.0f);
         if (t.last >= 1.0f && before < 1.0f) {
-            log::info("Loading: '{}' done at {:.1f} s", t.name, m_loadElapsed);
-            m_loadEvents.emit({LoadEvent::Type::TaskFinished, t.name, m_loadElapsed, loadProgress()});
+            log::info("Loading: '{}' done at {:.1f} s", t.name, loadSeconds());
+            m_loadEvents.emit({LoadEvent::Type::TaskFinished, t.name, loadSeconds(), loadProgress()});
         }
         if (t.last < 1.0f) {
             if (tasksDone && m_loadSteps.empty()) m_loadStatus = t.name;

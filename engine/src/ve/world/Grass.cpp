@@ -66,25 +66,39 @@ GrassPass::Baked GrassPass::bake(const BakeInput& d, glm::vec2 lo, glm::vec2 siz
     k.res = res = std::max(res, 2u);
     k.maskRes = mres = std::max(mres, 1u);
 
+    // The first bake (nothing to cancel it) holds up the main thread: every worker helps. One that follows the camera
+    // is a pool job already, and leaves the other workers to the rest of the world.
+    // In square blocks, not rows: rows would have every worker ask for the same terrain tile at once, and make it.
+    auto forBlocks = [&](uint32_t side, const auto& texel) {
+        constexpr uint32_t kBlock = 64;
+        const uint32_t blocks = (side + kBlock - 1) / kBlock;
+        auto block = [&](size_t i) {
+            const uint32_t x0 = uint32_t(i % blocks) * kBlock, z0 = uint32_t(i / blocks) * kBlock;
+            for (uint32_t z = z0; z < std::min(z0 + kBlock, side); ++z)
+                for (uint32_t x = x0; x < std::min(x0 + kBlock, side); ++x) texel(x, z);
+        };
+        const size_t count = size_t(blocks) * blocks;
+        if (cancel) {
+            for (size_t i = 0; i < count && !cancelled(); ++i) block(i);
+        } else {
+            jobs::parallelFor(count, block);
+        }
+    };
+
     // Heights: exact samples (manual bilinear in the shader; R32F isn't always filterable).
     k.heights.resize(size_t(res) * res);
-    for (uint32_t z = 0; z < res; ++z) {
-        if (cancelled()) return k;
-        for (uint32_t x = 0; x < res; ++x) {
-            const glm::vec2 p = lo + size * glm::vec2(float(x), float(z)) / float(res - 1);
-            k.heights[size_t(z) * res + x] = d.height(p);
-        }
-    }
+    forBlocks(res, [&](uint32_t x, uint32_t z) {
+        k.heights[size_t(z) * res + x] = d.height(lo + size * glm::vec2(float(x), float(z)) / float(res - 1));
+    });
+    if (cancelled()) return k;
     // Mask: x density, y colour mix, z height scale, w cleared by fine shapes (sampled at texel centres).
     k.mask.resize(size_t(mres) * mres * 4);
-    for (uint32_t z = 0; z < mres; ++z) {
-        if (cancelled()) return k;
-        for (uint32_t x = 0; x < mres; ++x) {
-            const glm::vec2 p = lo + size * (glm::vec2(float(x), float(z)) + 0.5f) / float(mres);
-            const glm::vec4 m = d.mask ? glm::clamp(d.mask(p), 0.0f, 1.0f) : glm::vec4(1.0f, 0.5f, 1.0f, 0.0f);
-            for (int c = 0; c < 4; ++c) k.mask[(size_t(z) * mres + x) * 4 + c] = uint8_t(std::lround(m[c] * 255.0f));
-        }
-    }
+    forBlocks(mres, [&](uint32_t x, uint32_t z) {
+        const glm::vec2 p = lo + size * (glm::vec2(float(x), float(z)) + 0.5f) / float(mres);
+        const glm::vec4 m = d.mask ? glm::clamp(d.mask(p), 0.0f, 1.0f) : glm::vec4(1.0f, 0.5f, 1.0f, 0.0f);
+        for (int c = 0; c < 4; ++c) k.mask[(size_t(z) * mres + x) * 4 + c] = uint8_t(std::lround(m[c] * 255.0f));
+    });
+    if (cancelled()) return k;
 
     // Ground height range per tile, for frustum culling.
     k.tilesX = std::max(1, int(std::ceil(size.x / d.tileSize - 1e-3f)));

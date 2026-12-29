@@ -547,15 +547,16 @@ void Foliage::applyAreasAndEdits(FoliageSystem& sys, bool force)
     }
 
     // Hand edits: the scene's FoliageEdits, by layer name.
-    std::string signature;
     std::vector<const FoliageEdits*> all;
     scene().forEach<FoliageEdits>([&](FoliageEdits& e) {
-        if (!e.isActive()) return;
-        all.push_back(&e);
-        signature += fieldsOf("FoliageEdits", &e);
+        if (e.isActive()) all.push_back(&e);
     });
-    if (!force && signature == m_edits) return;
-    m_edits = signature;
+    // Compared as they are, four times a second: thousands of plants placed by hand are too many to serialize for it.
+    const bool same = std::equal(all.begin(), all.end(), m_edits.begin(), m_edits.end(),
+                                 [](const FoliageEdits* e, const Edits& was) { return e->removed == was.removed && e->added == was.added; });
+    if (!force && same) return;
+    m_edits.clear();
+    for (const FoliageEdits* e : all) m_edits.push_back({e->removed, e->added});
     std::vector<uint64_t> removed;
     std::vector<FoliageAddition> added;
     for (const FoliageEdits* e : all) {

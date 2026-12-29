@@ -1867,6 +1867,14 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   `TerrainBiome`, `TerrainMaterial`.
 
 ### Fixed
+- A world with rivers and many grass layers took minutes to load in an MSVC Debug
+  build, frozen, while the log said seconds. `SplinePath::closest` keeps its
+  segments in a flat grid instead of a hash map (whose checked iterators share one
+  lock), a grass layer's first bake uses every worker, and the loading times in the
+  log and in `Engine::loadEvents()` are real seconds. Test: `world.spline_closest`.
+- `Foliage` no longer serializes the scene's `FoliageEdits` four times a second to
+  see whether they changed (a 100 ms hitch each time in Debug with the menu
+  valley's 4,774 plants).
 - **The editor no longer freezes for a frame every 5 seconds.** The asset
   browser re-read the asset folders on the main thread (210-330 ms with 1900
   files); a worker does it now, and the last list stays up meanwhile. The asset

@@ -27,6 +27,7 @@
 #include "ve/core/Time.hpp"
 #include "ve/render/RendererSettings.hpp" // plain data held by EngineConfig
 
+#include <chrono>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -302,7 +303,9 @@ private:
     bool m_windowShown = false;
     /// Per loading frame, for starting new objects (the rest wait a frame).
     static constexpr float kLoadingStartBudgetMs = 50.0f;
-    float m_loadMinSeconds = 0.0f, m_loadElapsed = 0.0f;
+    float m_loadMinSeconds = 0.0f, m_loadElapsed = 0.0f; ///< m_loadElapsed: in frame time, where a long frame counts as a short one
+    std::chrono::steady_clock::time_point m_loadStart{};
+    float loadSeconds() const; ///< Real time since loading began (s): what the log and the load events report.
     std::string m_loadStatus;
     Event<const LoadEvent&> m_loadEvents;
     bool compilesBlockLoading(); ///< pipelines still compiling (sets the status)
