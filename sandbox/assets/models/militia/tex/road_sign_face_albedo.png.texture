@@ -1,0 +1,9 @@
+{
+  "alphaCutoff": -1.0,
+  "compress": true,
+  "filter": "Linear",
+  "maxSize": 0,
+  "mipmaps": true,
+  "type": "Color",
+  "wrap": "Repeat"
+}

@@ -252,7 +252,7 @@ than an average one.
   hills of the same rock.
 - **The light** is a clear late afternoon (16:15): a sun 23° up in the west
   that splits each dune into lit sand and shade, hardly a cloud, little haze,
-  AgX with contrast and saturation a little up.
+  the standard grade (Gran Turismo 7, saturation 1.05, temperature -3) at +0.35 EV.
 
 ![Dead trees on the pan, the dunes beyond](screenshots/desert/desert_vlei.jpg)
 ![The dune sea from a crest, the pan on the left](screenshots/desert/desert_sea.jpg)

@@ -178,6 +178,24 @@ TerrainData::TerrainData(const TerrainShape& shape, glm::vec3 centre, std::vecto
     m_maxTiles = std::max<size_t>(16, cacheBytes / tileBytes);
 }
 
+float TerrainStampShape::reach() const
+{
+    const float shape = mode == Mode::Image ? std::max(imageSize, 0.0f) * 0.70711f : radius + falloff; // (its corners, however it is turned)
+    return std::max(shape, biome.empty() ? 0.0f : biomeRadius + biomeFalloff);
+}
+
+float TerrainStampShape::imageHeight(glm::vec2 offset) const
+{
+    if (!imageData || imageSize <= 0.0f) return 0.0f;
+    // Into the object's own axes: R_y(yaw) takes its (x, z) to (c x + s z, -s x + c z).
+    const float c = std::cos(yaw), s = std::sin(yaw);
+    const glm::vec2 local(c * offset.x - s * offset.y, s * offset.x + c * offset.y);
+    const float edge = 0.5f * imageSize - std::max(std::abs(local.x), std::abs(local.y)); // m inside the image
+    if (edge <= 0.0f) return 0.0f;
+    const float w = falloff > 0.0f ? smooth(0.0f, falloff, edge) : 1.0f;
+    return w * height * imageData->sample(local.x / imageSize + 0.5f, local.y / imageSize + 0.5f);
+}
+
 float TerrainHeightmap::sample(float u, float v) const
 {
     if (width <= 0 || height <= 0) return 0.0f;
@@ -424,6 +442,10 @@ float TerrainData::baseHeight(glm::vec2 p) const
     }
     for (const Stamp& st : m_stamps) {
         const TerrainStampShape& s = st.s;
+        if (s.mode == TerrainStampShape::Mode::Image) {
+            h += s.imageHeight(p - glm::vec2(st.pos.x, st.pos.z));
+            continue;
+        }
         const float dist = glm::length(p - glm::vec2(st.pos.x, st.pos.z));
         const float w = 1.0f - smooth(s.radius, s.radius + std::max(s.falloff, 0.01f), dist);
         if (w <= 0.0f) continue;
@@ -985,12 +1007,48 @@ std::shared_ptr<const TerrainHeightmap> Terrain::loadedHeightmap() const
     return m_heightmap;
 }
 
+TerrainStampShape Terrain::stampShape(TerrainStamp& stamp) const
+{
+    TerrainStampShape shape = stamp;
+    if (shape.mode != TerrainStampShape::Mode::Image) return shape;
+    const glm::vec3 x = stamp.transform().rotation() * glm::vec3(1.0f, 0.0f, 0.0f);
+    shape.yaw = std::atan2(-x.z, x.x);
+    shape.imageData = nullptr;
+    if (shape.image.empty()) return shape;
+    std::string key = shape.image;
+    try {
+        std::error_code ec;
+        key += "|" + std::to_string(std::filesystem::last_write_time(engine().assets().resolve(shape.image), ec).time_since_epoch().count());
+    } catch (const std::exception&) {
+    }
+    auto& [loadedKey, image] = m_stampImages[shape.image];
+    if (key != loadedKey) {
+        loadedKey = key;
+        image = nullptr;
+        try {
+            image = TerrainHeightmap::load(shape.image);
+        } catch (const std::exception& e) {
+            log::warn("Terrain: stamp '{}': image {}", stamp.gameObject().name(), e.what());
+        }
+    }
+    shape.imageData = image;
+    return shape;
+}
+
+uint64_t Terrain::stampInputs(TerrainStamp& stamp) const
+{
+    if (stamp.mode != TerrainStampShape::Mode::Image) return 0;
+    const TerrainStampShape shape = stampShape(stamp);
+    const uint64_t contents = shape.imageData ? shape.imageData->hash : 0;
+    return terrain_cook::hashBytes(&shape.yaw, sizeof(shape.yaw), contents);
+}
+
 std::shared_ptr<TerrainData> Terrain::generate(bool quiet) const
 {
     // A snapshot of the inputs: samples are generated lazily, tile by tile.
     std::vector<std::pair<glm::vec3, TerrainStampShape>> stamps;
     scene().forEach<TerrainStamp>([&](TerrainStamp& s) {
-        if (s.isActive()) stamps.push_back({s.transform().position(), s});
+        if (s.isActive()) stamps.push_back({s.transform().position(), stampShape(s)});
     });
     const size_t stampCount = stamps.size();
     TerrainOverlays overlays;
@@ -1103,10 +1161,10 @@ TerrainData::Cooking Terrain::cookingInputs(const TerrainShape& shape) const
     scene().forEach<TerrainStamp>([&](TerrainStamp& s) {
         if (!s.isActive()) return;
         const glm::vec3 p = s.transform().position();
-        const float r = std::max(s.radius + s.falloff, s.biome.empty() ? 0.0f : s.biomeRadius + s.biomeFalloff) + 4.0f;
+        const float r = s.reach() + 4.0f;
         TerrainSource src;
         src.bounds = {p.x - r, p.z - r, p.x + r, p.z + r};
-        src.hash = hashJson(stampType ? SceneSerializer::serializeFields(*stampType, &s) : Json(), terrain_cook::hashBytes(&p, sizeof(p)));
+        src.hash = hashJson(stampType ? SceneSerializer::serializeFields(*stampType, &s) : Json(), terrain_cook::hashBytes(&p, sizeof(p), stampInputs(s)));
         c.sources.push_back(src);
     });
     // Roads: their terrain fields, spline points and placement (not the
@@ -1434,9 +1492,9 @@ bool Terrain::roadsChanged(glm::vec4& area, glm::vec4& ground)
     scene().forEach<TerrainStamp>([&](TerrainStamp& s) {
         if (!s.isActive()) return;
         const glm::vec3 p = s.transform().position();
-        const std::string state = std::to_string(p.x) + "," + std::to_string(p.y) + "," + std::to_string(p.z) +
-                                  (stampType ? SceneSerializer::serializeFields(*stampType, &s).dump() : std::string());
-        const float r = std::max(s.radius + s.falloff, s.biome.empty() ? 0.0f : s.biomeRadius + s.biomeFalloff) + 4.0f;
+        const std::string state = std::to_string(p.x) + "," + std::to_string(p.y) + "," + std::to_string(p.z) + "," +
+                                  std::to_string(stampInputs(s)) + (stampType ? SceneSerializer::serializeFields(*stampType, &s).dump() : std::string());
+        const float r = s.reach() + 4.0f;
         const glm::vec4 b(p.x - r, p.z - r, p.x + r, p.z + r);
         const uint64_t key = (s.gameObject().id() * 31u) ^ (uint64_t(reinterpret_cast<uintptr_t>(&s)) << 1) ^ 0x4000000000000000ull;
         auto& entry = now[key];
@@ -2498,13 +2556,15 @@ void registerTerrainTypes(TypeRegistry& r)
     });
     r.add<TerrainStamp>("TerrainStamp", [](TypeBuilder<TerrainStamp>& t) {
         t.category("World");
-        t.enumField("mode", &TerrainStamp::mode, {"Flatten (to this height)", "Raise"});
+        t.enumField("mode", &TerrainStamp::mode, {"Flatten (to this height)", "Raise", "Image (adds its heights)"});
+        t.field("image", &TerrainStamp::image).assets(".png .r16 .raw").tooltip("Image: grayscale heights, black = none");
+        t.field("imageSize", &TerrainStamp::imageSize).range(1.0f, 100000.0f).tooltip("Image: side of the square it covers (m)");
         t.field("radius", &TerrainStamp::radius).range(0.0f, 10000.0f);
         t.field("falloff", &TerrainStamp::falloff).range(0.0f, 10000.0f);
         t.field("noiseAmplitude", &TerrainStamp::noiseAmplitude).tooltip("Flatten: noisy pools / bumps added to the target height");
         t.field("noiseFrequency", &TerrainStamp::noiseFrequency).range(0.0f, 1.0f).speed(0.001f);
         t.field("noiseSeed", &TerrainStamp::noiseSeed);
-        t.field("height", &TerrainStamp::height).tooltip("Raise: peak height (negative = pit)");
+        t.field("height", &TerrainStamp::height).tooltip("Raise: peak height (negative = pit). Image: what white adds (m)");
         t.field("exponent", &TerrainStamp::exponent).range(0.1f, 8.0f).speed(0.01f);
         t.field("ridgeAmount", &TerrainStamp::ridgeAmount);
         t.field("ridgeFrequency", &TerrainStamp::ridgeFrequency).range(0.0f, 1.0f).speed(0.001f);

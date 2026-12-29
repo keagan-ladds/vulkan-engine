@@ -23,6 +23,7 @@ layout(push_constant) uniform Push {
     uint rays;
     float thickness;     // (ssgi.frag only)
     uint reflectanceTex; // lit_reflectance.frag's result, the size of this pass
+    uint raw;            // 1 = for DLSS Ray Reconstruction: unrelated noise per pixel (no 4x4 average follows)
 } pc;
 
 layout(location = 0) in vec2 inUV;
@@ -69,9 +70,11 @@ void main()
 
     vec3 T = normalize(abs(N.y) < 0.99 ? cross(N, vec3(0.0, 1.0, 0.0)) : cross(N, vec3(1.0, 0.0, 0.0)));
     vec3 B = cross(N, T);
-    float frameOffset = fract(frame.time.z * 0.6180340);
-    float rotation = fract(veBayer4(ivec2(gl_FragCoord.xy)) + frameOffset);
-    float uJitter = fract(veInterleavedGradientNoise(gl_FragCoord.xy) + frameOffset * 1.618034);
+    vec2 pixelNoise = pc.raw != 0u ? vec2(veHash12(gl_FragCoord.xy), veHash12(gl_FragCoord.yx + 71.7))
+                                   : vec2(veBayer4(ivec2(gl_FragCoord.xy)), veInterleavedGradientNoise(gl_FragCoord.xy));
+    pixelNoise = fract(pixelNoise + veFrameNoise2());
+    float rotation = pixelNoise.x;
+    float uJitter = pixelNoise.y;
 
     // Off the surface: the depth buffer's precision, plus the difference
     // between what was rasterised and the (coarser) acceleration structure.

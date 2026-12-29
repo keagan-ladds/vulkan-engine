@@ -1567,8 +1567,8 @@ Set `bus` and `occlusion` before the sound first plays.
 ```cpp
 #include <vfx/ColorGrading.hpp>
 auto& grade = renderer.graph().addPass<vfx::ColorGradingPass>();
-grade.settings.tonemapper = vfx::ColorGradingSettings::Tonemapper::AgX;
-grade.settings.temperature = 10.0f; grade.settings.contrast = 1.15f;   // or a preset: ...::sunBleached()
+grade.settings.exposureEV = 0.3f; grade.settings.saturation = 1.05f;   // the Gran Turismo 7 tonemapper is the default
+grade.settings.temperature = -3.0f;                                    // or a preset: ...::sunBleached()
 grade.settings.lut = assets.loadTexture("textures/my_lut.png"); // optional strip LUT; give it a my_lut.png.texture
 // with {"type": "Data", "mipmaps": false, "compress": false, "wrap": "Clamp"} (exact values)
 ```
@@ -1576,13 +1576,16 @@ Tweak everything live in F1 > Render passes > Color grading. Night brightness
 in Savanna: `DayNightCycle::nightExposure`, `moonIntensity`, and the
 atmosphere's `nightAmbient` (all in F1 > Day / night).
 
-**Which tonemapper.** `GranTurismo7` for a photographic look with strong
-light in view (sunsets, fire, neon, brake lights): materials keep their
-colour, bright light keeps its hue. `AgX` is softer and pales bright colours
+**Which tonemapper.** `GranTurismo7`, the standard: it is the default of
+`ColorGradingSettings` and of a sandbox scene's `SceneLook`, and every scene
+uses it, with contrast 1, saturation 1.05, temperature -3 and an exposure of
+its own. Materials keep their colour, bright light (sunsets, fire, neon, brake
+lights) keeps its hue. The others are there to compare with: `AgX` is softer and pales bright colours
 early; `AcesFitted` has the most contrast and bends hues the most. A
 `ViewLut` matches another program. In a sandbox scene: `SceneLook.tonemapper`
 (8 = Gran Turismo 7, with `viewLut` empty). Compare them on one frame with
-`SAVANNA_TONEMAPPERS` (docs/16-homestead-in-engine.md, "The sunset").
+`SAVANNA_TONEMAPPERS`; `SAVANNA_GRADE=0` starts a scene without a `SceneLook`
+on the composite pass's plain ACES (docs/16-homestead-in-engine.md, "The sunset").
 
 **Where the sun sets.** `DayNightCycle::sunPathYaw` turns the path of the sun
 and the moon round the scene, so a view gets its light from the side it wants

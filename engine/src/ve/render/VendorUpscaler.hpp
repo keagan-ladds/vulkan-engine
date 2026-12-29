@@ -55,7 +55,10 @@ struct UpscaleInputs {
     bool rayReconstruction = false;
     UpscaleImage diffuseAlbedo;  ///< Diffuse albedo guide (render size, linear rgb), SHADER_READ_ONLY_OPTIMAL.
     UpscaleImage specularAlbedo; ///< Specular albedo guide (render size; F0 * A + B of the environment BRDF), SHADER_READ_ONLY_OPTIMAL.
-    UpscaleImage normals;        ///< World normal xyz + roughness w (Renderer::sceneNormal()), SHADER_READ_ONLY_OPTIMAL.
+    UpscaleImage normals;        ///< World normal xyz + roughness w (0..1; all 0 for the sky), SHADER_READ_ONLY_OPTIMAL.
+    /// Metres from each surface to what it reflects (render size; 65504 = the sky, 0 = no reflection traced),
+    /// SHADER_READ_ONLY_OPTIMAL. A null view: not available, reflections then move with their surface.
+    UpscaleImage specularHitDistance;
     glm::mat4 worldToView{1.0f}; ///< This frame's view matrix.
     glm::mat4 viewToClip{1.0f};  ///< This frame's projection (reversed Z, unjittered).
 };

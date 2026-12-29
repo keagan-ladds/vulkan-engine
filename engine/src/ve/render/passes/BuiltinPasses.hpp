@@ -105,7 +105,9 @@ public:
 /// How much of the sun, the lamps, the sky and the ground's bounce reaches each pixel of
 /// the depth pre-pass, worked out once per pixel for every shader that lights
 /// it (frame.lightVisibility; engine/shaders/light_visibility.frag): sun and
-/// lamps for every pixel, sky and bounce at half size and spread along each surface. Runs with
+/// lamps for every pixel, sky and bounce at half size and spread along each surface. Of the lamps, the
+/// first four that cast shadows, ray traced or from shadow maps, and where shadows are ray traced
+/// 28 more of those near a pixel (light_visibility_lamps.frag); others are looked up where they are lit. Runs with
 /// the pre-pass, does nothing without it.
 class LightVisibilityPass : public RenderPass {
 public:
@@ -119,7 +121,9 @@ public:
 private:
     TextureId m_soft = kNoTexture; ///< half size: sky and bounce of every fourth pixel
     TextureId m_sun = kNoTexture, m_sky = kNoTexture, m_depth = kNoTexture, m_lamps = kNoTexture;
-    PipelineHandle m_softPipeline, m_pipeline;
+    TextureId m_lampList = kNoTexture; ///< the ray-traced shadows of the lamps after the first four
+    PipelineHandle m_softPipeline, m_pipeline, m_lampListPipeline;
+    bool m_lampsStored = false; ///< m_lampList is drawn this frame
 };
 
 /// Draws opaque geometry (meshes, instances) into SceneColor, the thin G-buffer and depth.
@@ -251,11 +255,16 @@ public:
     /// running (to look at them, or test them). F1 > Upscaling.
     bool buildRayReconstructionGuides = false;
     /// Ray Reconstruction's diffuse albedo guide (RGBA16F, render size; base
-    /// colour × (1 − metallic), 1 for the sky); kNoTexture until first built.
+    /// colour × (1 − metallic), 0.5 for the sky); kNoTexture until first built.
     TextureId diffuseAlbedoGuide() const { return m_diffuseGuide; }
     /// Ray Reconstruction's specular albedo guide (RGBA16F, render size; the
     /// environment BRDF's F0 × A + B, 0 for the sky); kNoTexture until first built.
     TextureId specularAlbedoGuide() const { return m_specularGuide; }
+    /// World normal (xyz) and roughness (w, 0..1; all 0 for the sky) for Ray Reconstruction (kNoTexture until first built).
+    TextureId normalRoughnessGuide() const { return m_normalGuide; }
+    /// Ray Reconstruction's specular hit distance: metres from each surface to what it reflects, at the scene's
+    /// size (65504 = the sky, 0 = none traced). The pass that traces reflections sets it in every prepare(); it holds for that frame.
+    TextureId specularHitDistance = kNoTexture;
     /// Multiplies the jitter handed to the vendor upscaler per axis (1 or -1):
     /// a debugging aid for a runtime whose sign convention differs (thin lines
     /// doubling or the image swimming while still). F1 > Upscaling.
@@ -272,7 +281,8 @@ private:
     void blit(RenderContext& ctx); ///< SceneColor -> PostColor (bilinear)
     Mode m_mode = Mode::Off;
     bool m_guides = false;              ///< build the Ray Reconstruction guides this frame
-    TextureId m_diffuseGuide = kNoTexture, m_specularGuide = kNoTexture;
+    TextureId m_diffuseGuide = kNoTexture, m_specularGuide = kNoTexture, m_normalGuide = kNoTexture;
+    TextureId m_hitDistance = kNoTexture; ///< specularHitDistance, taken for this frame
     PipelineHandle m_guidePipeline;     ///< rr_guides.frag
     TextureId m_motion = kNoTexture;  ///< vendor upscaler motion vectors (render size; created on first use)
     PipelineHandle m_motionPipeline;  ///< dlss_motion.frag

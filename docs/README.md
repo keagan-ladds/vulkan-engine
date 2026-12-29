@@ -31,6 +31,7 @@ project cold and keep going.
 | [25-village-kit.md](25-village-kit.md) | The village kit: buildings that share tiling textures and a trim sheet, varied by vertex paint; the Dusty Heron bar scene; how to rebuild and extend them |
 | [26-wildlife.md](26-wildlife.md) | Shoals and flocks (`Flock`): fish that follow a river, birds that fly over; how they are simulated and drawn, how to make an animal, the tigerfish and the cattle egret |
 | [27-menu-scene.md](27-menu-scene.md) | The title screen's scene: a man at his camp on a hill above the homestead at sunset; how it is composed and built, and how the menu uses it |
+| [28-world-builder.md](28-world-builder.md) | **Proposal:** a standalone world builder: a painted layout turned into terrain by landforms and erosion, with rivers, roads and outpost sites exported as engine objects, and how hand edits survive a new bake (not built yet) |
 | [13-showcase.md](13-showcase.md) | The showcase scene: a savanna waystation dressed with CC0 photoscans, how its assets are processed and regenerated |
 | [12-outpost-kit.md](12-outpost-kit.md) | The sandbox's outpost kit: Blender-made buildings and props with three levels of detail, how they're generated, the test scene |
 | [18-perf-tests.md](18-perf-tests.md) | Performance tests that need a real GPU (standard shader variants: translucency, discard / early-Z), with scripts in `tools/perf` |

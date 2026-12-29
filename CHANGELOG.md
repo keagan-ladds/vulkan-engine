@@ -11,6 +11,14 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
 ## [Unreleased]
 
 ### Breaking
+- **Gran Turismo 7 is the standard tonemapper.** `vfx::ColorGradingSettings`
+  starts with `Tonemapper::GranTurismo7` (was `AcesFitted`), so
+  `ColorGradingPass` and `neutral()` look different (`sunBleached()` does not:
+  it sets its own). To keep the old picture set
+  `settings.tonemapper = Tonemapper::AcesFitted`. In the sandbox `SceneLook`
+  grades by default with it, scenes without a `SceneLook` do too
+  (`SAVANNA_GRADE=0`: plain ACES), and the scenes that used AgX or a view LUT
+  moved over. Test: `render.village_bar`.
 - **Grass is culled on the GPU.** `draw.custom` of a grass draw is now (tile
   size, clumps per full tile), and which clump an instance is comes from the
   visible list, two words each. Custom grass vertex programs that call
@@ -274,6 +282,15 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   every normal. A project that worked around it with a `.texture` file keeps it.
 
 ### Added
+- **Image stamps**: `TerrainStampShape::Mode::Image` adds the heights of a
+  grayscale image to the ground (`image`, `imageSize`, `height`), turned with
+  its object and reloaded when the file changes, so a sculpted landform can be
+  set into any terrain ([docs/06-world.md](docs/06-world.md)). Test:
+  `world.image_stamp`.
+- **The savanna vista** (sandbox; [docs/21-savanna-foliage.md](docs/21-savanna-foliage.md)
+  "The vista"): `scenes/savanna_vista.json`, a sunset composed to set the
+  standard for the biome, with its land, written by
+  `tools/blender/savanna/vista.py`.
 - **Rivers and lakes are lit once per pixel** (`RendererSettings::surfacePass`,
   on by default; `VE_SURFACE_PASS=0`: off), instead of once for every small
   triangle of their tessellated surface that touches the pixel, and with one set
@@ -1867,6 +1884,15 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   `TerrainBiome`, `TerrainMaterial`.
 
 ### Fixed
+- **Ray-traced and screen-space bounce light, occlusion and reflections are far less noisy.** The
+  two numbers that turn the rays each frame depended on each other, so every pixel kept a grain that no
+  amount of averaging removed. Shaders get an independent pair from `veFrameNoise2()` (`ve.glsl`).
+  `TemporalAccumulator` averages a fresh pixel evenly, and GI and reflections keep a longer history
+  (`temporal.blend` 0.04 and 0.1, `clipGamma` 2). Test: `render.trace_noise_converges`.
+- **DLSS Ray Reconstruction works** (`VE_UPSCALER=dlss VE_DLSS_RR=1`): run on an RTX GPU for the first
+  time. It gets full-resolution, unblurred rays (it left square blotches before), roughness without
+  the G-buffer's sign, and the reflections' hit distance (`UpscalePass::specularHitDistance`). Test:
+  `render.ray_reconstruction_guides`.
 - A world with rivers and many grass layers took minutes to load in an MSVC Debug
   build, frozen, while the log said seconds. `SplinePath::closest` keeps its
   segments in a flat grid instead of a hash map (whose checked iterators share one
@@ -1875,6 +1901,9 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
 - `Foliage` no longer serializes the scene's `FoliageEdits` four times a second to
   see whether they changed (a 100 ms hitch each time in Debug with the menu
   valley's 4,774 plants).
+- Terrain: with a high `lodFactor` on a big world the ground dropped to a coarse
+  block for some frames (a mountain vanished): the LOD meshes on the way to the
+  drawn ones were freed as unused. Test: `world.terrain_lod_holds`.
 - **The editor no longer freezes for a frame every 5 seconds.** The asset
   browser re-read the asset folders on the main thread (210-330 ms with 1900
   files); a worker does it now, and the last list stays up meanwhile. The asset

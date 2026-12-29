@@ -34,6 +34,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 SUITES = {"gameplay": False, "pickups": False, "physics": False, "vehicle": False, "ai": False, "render": True, "ui": False, "menu": False}
 QUICK_SUITES = [s for s, gpu in SUITES.items() if not gpu]
 EVERYTHING = (["*"], QUICK_SUITES)  # testbed globs, suites
+RAY_TRACED = ["render.trace_noise_converges"]  # testbed tests that run once more with --rt when they are picked
 
 # What a changed path needs: (path glob, testbed globs, autotest suites). Every rule that matches adds its tests.
 # A path no rule matches gets EVERYTHING (tier 1's quick set); an empty rule means "the build and checks are enough".
@@ -60,6 +61,7 @@ RULES = [
     ("effects/src/vfx/Particles.*", ["world.scene_emitter"], []),
     ("effects/src/vfx/Vfx.cpp", ["world.scene_emitter"], []),
     ("engine/src/ve/world/*", ["render.impostor*", "render.wind*", "render.leaf*"], ["gameplay", "render"]),
+    ("engine/src/ve/world/Terrain.*", ["world.image_stamp", "world.terrain_lod_holds", "world.spline_closest"], []),
     ("engine/src/ve/world/Flock*", ["world.flock*", "render.creatures", "render.moving_instances"], []),
     ("engine/src/ve/world/Grass.*", ["render.grass*"], []),
     ("engine/shaders/*creature*", ["render.creatures"], []),
@@ -261,6 +263,10 @@ def main():
     if globs:
         results.append(("testbed", *run("testbed", headless(["./testbed", "--test", *globs]), build / "testbed", env, 3600, log_dir,
                                         args.dry_run)[:2]))
+    traced = [n for n in RAY_TRACED if any(fnmatch.fnmatch(n, g) for g in globs)]
+    if traced:
+        results.append(("testbed:rt", *run("testbed-rt", headless(["./testbed", "--rt", "--test", *traced]), build / "testbed", env,
+                                           600, log_dir, args.dry_run)[:2]))
     for s in suites:
         e = dict(env, SAVANNA_AUTOTEST=s, VE_HEADLESS="1")
         results.append((f"autotest:{s}", *run(f"autotest-{s}", headless(["./savanna"]), build / "bin", e,

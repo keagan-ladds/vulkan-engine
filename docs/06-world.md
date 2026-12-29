@@ -396,6 +396,13 @@ ray-traced shadows use the still mesh.
   - Flatten: blend towards a height.
   - Raise: dome or ridged hill.
   - Lower: basin down to a height, with noisy pools.
+  - Image: adds the heights of a grayscale image (`image`, a 16-bit PNG or
+    `.r16`) over a square of `imageSize` metres, turned with the object; white
+    adds `height`, black nothing. For landforms no formula gives, set into a
+    procedural world: the escarpment of
+    `tools/blender/savanna/into_game.py` (docs/21-savanna-foliage.md). Leave the image's edges black, or fade them
+    with `falloff`. Re-exporting the file rebuilds that land. Test:
+    `world.image_stamp`.
 - Each stamp has a radius and a falloff, and can force a biome.
 - Stamps are `TerrainStamp` components on any GameObject, usually children of
   the terrain, so you place them with the gizmo.

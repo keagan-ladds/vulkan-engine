@@ -121,8 +121,8 @@ def biomes(ground):
 #: lit sand and deep shade; a clean deep sky with hardly a cloud; a touch of dust on the horizon for the distance;
 #: colour kept (the red of the sand is the picture), contrast a little up.
 LOOK = {"contactShadows": 0.35, "fogDensity": 0.0007, "fogHeightFalloff": 0.02, "fogBaseHeight": 0.0, "sunShafts": 0.25, "multipleScattering": 1.0,
-        "sunTint": [1.0, 0.9, 0.76], "bloom": 0.05, "grading": True, "tonemapper": 2, "exposureEV": 0.35, "contrast": 1.08,
-        "saturation": 1.06, "vibrance": 0.0, "temperature": 6.0}
+        "sunTint": [1.0, 0.9, 0.76], "bloom": 0.05, "grading": True, "tonemapper": 8, "viewLut": "", "exposureEV": 0.35,
+        "contrast": 1.0, "saturation": 1.05, "vibrance": 0.0, "temperature": -3.0}
 TIME = 16.25
 
 #: Foliage biome rules add up: "Stony ground:1" is the stony ground's own weight; a "*" term is added everywhere

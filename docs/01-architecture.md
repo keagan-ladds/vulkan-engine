@@ -397,15 +397,20 @@ resizes the graph when it changes; photos never upscale.
   `Renderer::rayReconstructionActive()` is true only where NGX reports it
   (`Dlss::supportsRayReconstruction()`, runtime `nvngx_dlssd`) and ray
   tracing is on; then the ray-traced SSR / SSGI skip their own temporal
-  accumulation and hand over this frame's raw samples, and `UpscalePass`
-  builds the guides from the G-buffer (`rr_guides.frag`): diffuse albedo =
-  base × (1 − metallic), specular albedo = the split-sum environment BRDF
-  (F0 × A + B, Karis's fit), sky diffuse 1 / specular 0, plus SceneNormal
-  with roughness packed in w, hardware depth, the motion, and the view and
-  projection matrices. Anywhere else DLSS Super Resolution runs as before.
-  Compiled against the DLSS SDK's Linux NGX library here; not yet run on an
-  RTX GPU (the matrix layout and the sky's albedo are the guesses to check
-  first: `UpscalePass::buildRayReconstructionGuides` shows the guides).
+  accumulation and hand over this frame's raw samples
+  (`ScreenSpaceTracePass::raw()`): traced at the scene's full resolution with
+  unrelated noise per pixel, and applied without the upsampling blur. Traced
+  at half size and averaged first, every bright sample reached DLSS as a
+  square it took for detail. `UpscalePass` builds the guides from the G-buffer
+  (`rr_guides.frag`): diffuse albedo = base × (1 − metallic), specular albedo =
+  the split-sum environment BRDF (F0 × A + B, Karis's fit), world normal with
+  roughness in w (SceneNormal's without its sign), sky diffuse 0.5 and the
+  rest 0. With them go hardware depth, the motion, the view and projection
+  matrices (GLM's memory is the row-vector layout NGX asks for) and how far
+  each reflection ray went (`UpscalePass::specularHitDistance`). Anywhere else
+  DLSS Super Resolution runs as before. Run on an RTX 5070 Ti Laptop GPU
+  (SDK 310.9): about 3.2 ms at 1080p, Quality
+  (`UpscalePass::buildRayReconstructionGuides` shows the guides).
 
 While upscaling, post-processing reads `Renderer::postColor()` (PostColor,
 output-sized; SceneColor otherwise): a `FullscreenPass` input or output named
@@ -628,12 +633,24 @@ dense scenes.
    depthFragment`; `w` = 2 where light passes through). Alpha tests and LOD
    dithering happen here.
 2. `LightVisibilityPass` finds per pixel: the shadows of directional lights
-   0-1 and point lights 0-3 at full size, and the sky's and the ground
+   0-1 and of four lamps at full size, and the sky's and the ground
    bounce's visibility at half size (`light_visibility_soft.frag`; each texel
    keeps, by turns, the nearest or the farthest pixel of its 2x2, and the
    full-size step weighs the four around by how well plane and normal match).
    A lamp whose light is under 0.8 % of what the surface has anyway traces no
    shadow. Nothing here is carried over from earlier frames.
+   Those four are the nearest that cast shadows, ray traced or from cube maps:
+   with the default `maxShadowedPointLights` (4) all there are without ray
+   tracing. In frames with more ray-traced ones a last step
+   (`light_visibility_lamps.frag`) stores theirs as well: one RGBA32F texture
+   (16 bytes a pixel, made when first needed) with the pixel's light cluster
+   and, in the order of that cluster's list, the shadows of 28 lamps, three
+   bits each (four rays give five values). Lamps past that are traced where
+   they are lit, and cube maps past the first four are looked up there: that
+   costs less than storing them. In this step the 0.8 % is for all the faint
+   lamps of a pixel together. A light loop gets a lamp's place with
+   `veLampSlot`, for every lamp of the list before it skips any
+   (ve_lighting.glsl).
 3. `OpaquePass` and the grass draw with depth writes off and the materials'
    `.lv` variants, which read those textures. Shaders without a
    `depthFragment` (a game's own, unless they set one) are drawn as before.
@@ -1928,7 +1945,7 @@ Optional add-ons built only on public engine APIs:
     back along the ray *and* the receiving point lies in front of it: a ray
     that rises just behind a sunlit board never met its lit face. The ray
     rotation is a 4×4 Bayer pattern offset every frame, and a
-    `TemporalAccumulator` blends about 10 frames. `ssgi_apply.frag` then takes
+    `TemporalAccumulator` blends about 25 frames. `ssgi_apply.frag` then takes
     an exact, normal/depth-aware 4×4 average (4 bilinear taps on texel corners),
     which always holds all 16 rotations. The bounce lights the receiving
     surface by its albedo. The thin G-buffer has none, so the trace reads it
@@ -1943,9 +1960,13 @@ Optional add-ons built only on public engine APIs:
     in the open, and only its shade darkens. `rt_gi.frag` does the same with
     its rays.
   - `TemporalAccumulator` (shared by SSGI and SSR): ping-ponged half-res
-    history plus linear depth. It reprojects with `frame.prevViewProj`, rejects
+    history plus linear depth and each pixel's number of frames (a fresh pixel
+    averages evenly until it has `1 / blend` of them). It reprojects with `frame.prevViewProj`, rejects
     history on a depth mismatch or off-screen, clips it to the current 3×3
-    mean ± 1.5σ, then blends. Without the accumulation, small bright emitters
+    mean ± `clipGamma` σ (2 for both), then blends. The rays' offsets come from
+    `veFrameNoise2()`, two independent numbers per frame: with the second made
+    from the first the directions lay on a line and a fixed grain stayed
+    however long the history (test: `render.trace_noise_converges`). Without the accumulation, small bright emitters
     (sunstones, fire) showed as dot patterns.
   - `ScreenSpaceReflectionsPass`: a view-space ray march (quadratic step
     distribution with per-frame jitter, binary refinement, temporally

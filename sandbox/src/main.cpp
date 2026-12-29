@@ -602,10 +602,10 @@ void buildEffects(ve::Engine& engine)
     ssr.enabled = ssfx && ve::env::flag("SAVANNA_SSR", true);
     ssr.rayTracing = rtFx;
     r.graph().addPass<vfx::DepthOfFieldPass>().enabled = ve::env::flag("SAVANNA_DOF");
-    // Colour grading + tonemapping (off by default: the composite's plain ACES).
-    // Turn it on in F1 > Render passes > Color grading and pick a preset, or SAVANNA_GRADE=1.
+    // Colour grading + tonemapping: the Gran Turismo 7 curve, for scenes without a SceneLook of their own too.
+    // Tune it in F1 > Render passes > Color grading; SAVANNA_GRADE=0 shows the composite's plain ACES instead.
     auto& grading = r.graph().addPass<vfx::ColorGradingPass>();
-    grading.enabled = ve::env::flag("SAVANNA_GRADE");
+    grading.enabled = ve::env::flag("SAVANNA_GRADE", true);
 }
 
 // A lantern hanging on a short rope from a post by the fire (joints: thrown

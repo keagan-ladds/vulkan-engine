@@ -61,7 +61,7 @@ float veMicroShadow(float shut, float ndl)
 // ---- Light visibility worked out beforehand -------------------------------------
 //
 // LightVisibilityPass (light_visibility.frag) finds the shadows of directional
-// lights 0 and 1 and point lights 0 to 3, the sky visibility and the ground bounce's visibility of
+// lights 0 and 1 and of the first four lamps that cast shadows, the sky visibility and the ground bounce's visibility of
 // every pixel once, right after the depth pre-pass. A shader's `.lv` variant
 // (marker comment `// @ve-light-visibility`, cmake/Shaders.cmake; defines
 // VE_LIGHT_VISIBILITY) reads them where the plain one computes them, and does
@@ -202,7 +202,7 @@ float veDirectionalShadow(uint i, vec3 P, vec3 N, float viewDepth)
 float vePointShadow(uint i, vec3 P, vec3 N)
 {
 #ifdef VE_LIGHT_VISIBILITY
-    if (i < 4u) return veVisibilityStored(frame.lightVisibility.w)[i];
+    if (lights.point[i].color.w > 0.0) return veVisibilityStored(frame.lightVisibility.w)[int(lights.point[i].color.w) - 1];
 #endif
     VePointLight L = lights.point[i];
 #ifdef VE_RAY_TRACING
@@ -705,19 +705,63 @@ vec3 veAmbient(VeSurface s, vec3 V)
 struct VeLightList {
     uint first, count;
     bool clustered;
+#ifdef VE_LIGHT_VISIBILITY
+    bool stored;  // `lamps` holds shadows (veLampSlot)
+    uint next;    // the slot of the next lamp that has one
+    uvec4 lamps;
+#endif
 };
+
+// The shadows of the ray-traced lamps after the first four, once per pixel
+// (light_visibility_lamps.frag, frame.lampVisibility): VE_LAMP_SLOTS of them, in
+// the order of the pixel's light list, three bits each. A ray-traced shadow is
+// one of 0, 1/4 ... 1 (four rays), so that is all of it. The last channel also
+// says which cluster the list is of, so that every reader walks the same one.
+// Four whole numbers under 2^24, which floats hold exactly.
+// (A lamp's shadow map is not worth a slot: looking it up costs less than this.)
+#define VE_LAMP_SLOTS 28u
+#define VE_NO_LAMP_SLOT 0xFFFFFFFFu
+#define VE_NO_CLUSTER 0xFFFu // every lamp is on the list
+
+VeLightList veLightListOf(uint cluster)
+{
+    VeLightList list;
+    list.clustered = cluster != VE_NO_CLUSTER;
+    uint v = list.clustered ? lights.clusters[cluster] : 0u;
+    list.first = v >> 9;
+    list.count = list.clustered ? v & 0x1FFu : frame.lightCounts.y;
+#ifdef VE_LIGHT_VISIBILITY
+    list.stored = false;
+    list.next = 0u;
+    list.lamps = uvec4(0u);
+#endif
+    return list;
+}
+
+// The light cluster of a point on screen (uv, view depth).
+uint veLightCluster(vec2 uv, float viewDepth)
+{
+    if (lights.clusterParams.z == 0.0 || frame.lightCounts.y == 0u || any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0))))
+        return VE_NO_CLUSTER;
+    ivec3 c = ivec3(int(uv.x * VE_CLUSTER_X), int(uv.y * VE_CLUSTER_Y),
+                    clamp(int(floor(log(max(viewDepth, 1e-3)) * lights.clusterParams.x + lights.clusterParams.y)), 0, VE_CLUSTER_Z - 1));
+    return uint((c.z * VE_CLUSTER_Y + c.y) * VE_CLUSTER_X + c.x);
+}
 
 VeLightList veLightList(vec3 P, float viewDepth)
 {
-    VeLightList list = VeLightList(0u, frame.lightCounts.y, false);
-    if (lights.clusterParams.z == 0.0 || frame.lightCounts.y == 0u) return list;
+#ifdef VE_LIGHT_VISIBILITY
+    if (frame.lampVisibility.x != VE_INVALID) {
+        uvec4 lamps = uvec4(veVisibilityStored(frame.lampVisibility.x));
+        VeLightList list = veLightListOf(lamps.w & 0xFFFu);
+        list.stored = true;
+        list.lamps = uvec4(lamps.xyz, lamps.w >> 12);
+        return list;
+    }
+#endif
     vec4 clip = frame.viewProj * vec4(P, 1.0);
     vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
-    if (clip.w <= 0.0 || any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0)))) return list;
-    ivec3 c = ivec3(int(uv.x * VE_CLUSTER_X), int(uv.y * VE_CLUSTER_Y),
-                    clamp(int(floor(log(max(viewDepth, 1e-3)) * lights.clusterParams.x + lights.clusterParams.y)), 0, VE_CLUSTER_Z - 1));
-    uint v = lights.clusters[(c.z * VE_CLUSTER_Y + c.y) * VE_CLUSTER_X + c.x];
-    return VeLightList(v >> 9, v & 0x1FFu, true);
+    return veLightListOf(clip.w <= 0.0 ? VE_NO_CLUSTER : veLightCluster(uv, viewDepth));
 }
 
 VeLightList veLightList(vec3 P) { return veLightList(P, dot(P - frame.cameraPosition.xyz, frame.cameraForward.xyz)); }
@@ -727,6 +771,28 @@ uint veLightAt(VeLightList list, uint k)
     if (!list.clustered) return k;
     uint i = list.first + k;
     return (lights.clusterLights[i >> 2] >> (8u * (i & 3u))) & 0xFFu;
+}
+
+// Whether a lamp's shadow takes a slot in what light_visibility_lamps.frag stores.
+bool veTakesLampSlot(VePointLight L) { return L.shadow.z != 0 && L.color.w == 0.0; }
+
+// A lamp's slot, for vePointShadow below. Ask for every lamp of the list, in
+// order and before skipping any (the slots are counted along the way).
+uint veLampSlot(inout VeLightList list, VePointLight L)
+{
+#ifdef VE_LIGHT_VISIBILITY
+    if (list.stored && veTakesLampSlot(L)) return list.next++;
+#endif
+    return VE_NO_LAMP_SLOT;
+}
+
+// vePointShadow of a lamp on a light list, read where it was worked out before.
+float vePointShadow(VeLightList list, uint slot, uint i, vec3 P, vec3 N)
+{
+#ifdef VE_LIGHT_VISIBILITY
+    if (slot < VE_LAMP_SLOTS) return float((list.lamps[slot >> 3] >> (3u * (slot & 7u))) & 7u) * 0.25;
+#endif
+    return vePointShadow(i, P, N);
 }
 
 // `sun0Shadow` returns the shadow of directional light 0 at the surface if it
@@ -805,6 +871,7 @@ vec3 veEvaluateLighting(VeSurface s, out float sun0Shadow, out vec3 ambient)
     for (uint k = 0; k < list.count; ++k) {
         uint i = veLightAt(list, k);
         VePointLight L = lights.point[i];
+        uint slot = veLampSlot(list, L);
         vec3 toLight = L.positionRange.xyz - s.position;
         float dist = length(toLight);
         if (dist >= L.positionRange.w) continue;
@@ -813,7 +880,7 @@ vec3 veEvaluateLighting(VeSurface s, out float sun0Shadow, out vec3 ambient)
         if (ndl <= 0.0) continue;
         vec3 cone = veSpotColor(L, l);
         if (all(lessThanEqual(cone, vec3(0.0)))) continue;
-        float shadow = vePointShadow(i, s.position, s.normal) * veMicroShadow(s.microShadow, ndl);
+        float shadow = vePointShadow(list, slot, i, s.position, s.normal) * veMicroShadow(s.microShadow, ndl);
         vec3 radiance = L.color.rgb * cone * (vePointAttenuation(dist, L.positionRange.w) * shadow);
         color += veBRDF(s, V, l, radiance);
         if (veRetroGain > 0.0) color += veRetroReflection(s, V, l, ndl, radiance);
@@ -875,6 +942,7 @@ void veEvaluateMatte(vec3 P, vec3 N, out vec3 black, out vec3 white)
     for (uint k = 0; k < list.count; ++k) {
         uint i = veLightAt(list, k);
         VePointLight L = lights.point[i];
+        uint slot = veLampSlot(list, L);
         vec3 toLight = L.positionRange.xyz - P;
         float dist = length(toLight);
         if (dist >= L.positionRange.w) continue;
@@ -882,7 +950,7 @@ void veEvaluateMatte(vec3 P, vec3 N, out vec3 black, out vec3 white)
         if (dot(N, l) <= 0.0) continue;
         vec3 cone = veSpotColor(L, l);
         if (all(lessThanEqual(cone, vec3(0.0)))) continue;
-        vec3 radiance = L.color.rgb * cone * (vePointAttenuation(dist, L.positionRange.w) * vePointShadow(i, P, N));
+        vec3 radiance = L.color.rgb * cone * (vePointAttenuation(dist, L.positionRange.w) * vePointShadow(list, slot, i, P, N));
         black += veBRDF(s, V, l, radiance);
         white += veBRDF(w, V, l, radiance);
     }
@@ -957,6 +1025,7 @@ vec3 veTranslucentLighting(VeSurface s, vec3 transmittance)
     for (uint k = 0; k < list.count; ++k) {
         uint i = veLightAt(list, k);
         VePointLight L = lights.point[i];
+        uint slot = veLampSlot(list, L);
         vec3 toLight = L.positionRange.xyz - s.position;
         float dist = length(toLight);
         if (dist >= L.positionRange.w) continue;
@@ -965,7 +1034,7 @@ vec3 veTranslucentLighting(VeSurface s, vec3 transmittance)
         if (ndl <= 0.0) continue;
         vec3 cone = veSpotColor(L, l);
         if (all(lessThanEqual(cone, vec3(0.0)))) continue;
-        light += L.color.rgb * cone * (ndl * vePointAttenuation(dist, L.positionRange.w) * vePointShadow(i, s.position, back));
+        light += L.color.rgb * cone * (ndl * vePointAttenuation(dist, L.positionRange.w) * vePointShadow(list, slot, i, s.position, back));
     }
     vec3 ambient = veIndoorAmbient(s.position, back, mix(veAmbientGround(s), frame.ambientSky.rgb, back.y * 0.5 + 0.5)) * s.ao;
     return transmittance * (light / VE_PI + ambient);

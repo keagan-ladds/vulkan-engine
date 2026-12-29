@@ -78,6 +78,9 @@ void TerrainLod::request(const Key& k, float priority)
 void TerrainLod::select(const Key& k, const glm::vec3& camera, std::vector<Key>& want)
 {
     Node& n = m_nodes[k];
+    // In use whether it is drawn or walked through: freeing a node on the way
+    // to those on screen would draw a coarse one over all of them.
+    n.lastUse = m_frame;
     const float size = nodeSize(k.level);
     const glm::vec2 lo = m_data->origin + glm::vec2(float(k.x), float(k.z)) * size;
     const glm::vec2 hi = glm::min(lo + size, m_data->boundsMax());
@@ -111,7 +114,6 @@ void TerrainLod::select(const Key& k, const glm::vec3& camera, std::vector<Key>&
         }
     }
     // Draw this node (it has a mesh: only ready nodes are walked into).
-    n.lastUse = m_frame;
     want.push_back(k);
     if (n.version != m_version) request(k, dist / size); // edited terrain: rebuild, keep showing the old one
 }

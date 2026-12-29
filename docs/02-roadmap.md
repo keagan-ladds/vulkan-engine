@@ -485,7 +485,7 @@ Ordered roughly by how much they'll bite while building a game.
 - [x] Heat haze above fires (`Fire::haze`: copy of the screen around the fires, noise offsets, depth-aware)
 - [x] Hardware ray tracing (ray queries, GPUs that have it): per-mesh BLASes (compacted, evicted when unused; skinned meshes refitted), TLAS per frame with instance groups expanded on the GPU, ray-traced sun shadows (fog shafts, water glints included), soft point / spot light shadows (`sourceRadius`, no cube-map limit), ray-traced GI + AO and reflections in the SSGI / SSR passes, water reflecting the scene; GPU time within ~0.4 ms of the rasterised path on an RTX 5070 Ti Laptop
 - [x] Light through leaves in shadow maps: translucent cutout casters drop a random share of their shadow texels (luminance(albedo x colour) x amount), PCF averages it; stacked leaves multiply (`render.leaf_shadow_transmission`)
-- [x] DLSS Ray Reconstruction as the denoiser for the ray-traced effects (`dlssRayReconstruction`): albedo G-buffer target (`SceneAlbedo`, `veGBufferAlbedo`), diffuse / specular albedo guides (`rr_guides.frag`, tested), SSR / SSGI hand over raw samples while it runs. Compiled and linked against the DLSS SDK; not yet run on an RTX GPU
+- [x] DLSS Ray Reconstruction as the denoiser for the ray-traced effects (`dlssRayReconstruction`): albedo G-buffer target (`SceneAlbedo`, `veGBufferAlbedo`), diffuse / specular albedo guides (`rr_guides.frag`, tested), SSR / SSGI hand over raw samples while it runs. Full-resolution raw rays, clean roughness and the reflections' hit distance; run on an RTX 5070 Ti Laptop GPU (about 3.2 ms at 1080p Quality)
 - Later (ray tracing): translucent ray-traced shadows (leaves; shadow maps done), coloured light through leaves, grass in the ray tracing scene / contact shadows, per-instance ray tracing opt-out
 
 ### F4 — Building & gameplay systems
@@ -616,6 +616,7 @@ for later (bigger changes, or behaviour worth deciding deliberately):
   - [x] Phase 6: far looks (far foliage lists drawn as impostors beyond the near cells, far proxies for streamed objects)
   - [x] Phase 7: hand edits on procedural foliage (`FoliageEdits` removals / additions, `FoliageArea` density overrides, editor Place / Erase tools)
   - [x] Phase 8: big worlds in the editor (scene files per sector, Edit mode streams around the camera, background cooks around it plus what edits made stale)
+- [ ] World builder (proposal: layout, erosion, rivers, roads and sites baked outside the editor): [28-world-builder.md](28-world-builder.md)
 - [ ] Motion vectors for skinned meshes
 - [x] Audio low-pass cutoffs go to the audio thread (atomic target, applied in a custom node's process callback)
 - [x] One shared engine job pool (`ve/core/Jobs.hpp`): foliage, terrain LOD, grass bakes, navmesh tiles and shader compiles; no destructor waits for a cancelled bake

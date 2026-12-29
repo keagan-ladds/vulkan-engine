@@ -48,7 +48,7 @@ public:
     void invalidate() { m_valid = false; }
 
     bool enabled = true;  ///< Off: no accumulation (the raw result is used).
-    float blend = 0.1f;     ///< weight of the new frame (~1/blend frames of history)
+    float blend = 0.1f;     ///< weight of the new frame (~1/blend frames of history; a fresh pixel averages evenly until it has that many)
     float clipGamma = 1.5f; ///< neighbourhood clip width in sigmas (smaller = less ghosting, more noise)
     Reprojection reprojection = Reprojection::Surfaces; ///< How history is found (see Reprojection).
     float cutDistance = 20.0f; ///< A camera jump longer than this (metres, in one frame) drops the history.

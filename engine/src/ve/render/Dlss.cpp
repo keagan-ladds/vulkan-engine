@@ -279,7 +279,7 @@ bool Dlss::evaluate(VkCommandBuffer cmd, const UpscaleInputs& in)
         NVSDK_NGX_Result r = NVSDK_NGX_Result_Fail;
         if (rr) {
             // Ray Reconstruction: its presets (D, E) are NGX's choice; roughness
-            // rides in normals.w (SceneNormal), depth is the hardware buffer.
+            // rides in normals.w (rr_guides.frag), depth is the hardware buffer.
             NVSDK_NGX_DLSSD_Create_Params create{};
             create.InDenoiseMode = NVSDK_NGX_DLSS_Denoise_Mode_DLUnified;
             create.InRoughnessMode = NVSDK_NGX_DLSS_Roughness_Mode_Packed;
@@ -322,7 +322,8 @@ bool Dlss::evaluate(VkCommandBuffer cmd, const UpscaleInputs& in)
                           motion = resource(in.motion, false), out = resource(in.output, true);
     if (rr) {
         NVSDK_NGX_Resource_VK diffuse = resource(in.diffuseAlbedo, false), specular = resource(in.specularAlbedo, false),
-                              normals = resource(in.normals, false);
+                              normals = resource(in.normals, false), hitDistance{};
+        if (in.specularHitDistance.view) hitDistance = resource(in.specularHitDistance, false);
         // GLM's column-major memory is the row-vector, translation-in-the-4th-row
         // layout NGX documents for these.
         glm::mat4 worldToView = in.worldToView, viewToClip = in.viewToClip;
@@ -330,6 +331,7 @@ bool Dlss::evaluate(VkCommandBuffer cmd, const UpscaleInputs& in)
         eval.pInDiffuseAlbedo = &diffuse;
         eval.pInSpecularAlbedo = &specular;
         eval.pInNormals = &normals;
+        if (in.specularHitDistance.view) eval.pInSpecularHitDistance = &hitDistance; // (with the two matrices)
         eval.pInColor = &color;
         eval.pInOutput = &out;
         eval.pInDepth = &depth;

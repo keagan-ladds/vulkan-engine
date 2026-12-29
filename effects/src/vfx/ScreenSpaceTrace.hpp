@@ -36,6 +36,7 @@ public:
     ~ScreenSpaceTracePass() override;
 
     void setup(ve::RenderGraph& graph) override;
+    void prepare(ve::FrameData& frame) override;
     void declare(ve::PassBuilder& builder) override;
     void execute(ve::RenderContext& ctx) override;
     void onResize(ve::RenderGraph&) override { temporal.invalidate(); }
@@ -46,6 +47,9 @@ public:
     bool rayTracing = true;
     /// Whether this frame traces with hardware rays (set during execute()).
     bool rayTraced() const { return m_rayTraced; }
+    /// Whether this frame hands its rays to DLSS Ray Reconstruction as they are: traced at the
+    /// scene's full resolution, neither accumulated nor blurred (Renderer::rayReconstructionActive()).
+    bool raw() const { return m_raw; }
 
 protected:
     /// The shaders and blending of a derived pass.
@@ -56,6 +60,7 @@ protected:
         ve::BlendMode applyBlend;  ///< How the apply pass blends.
         std::string rayTrace;    ///< Ray-traced trace shader (same push constants, inputs and output); empty = none.
         bool lit = false;        ///< The trace shaders light the surfaces they trace from: Inputs::reflectance is drawn for them (it reads the shadow maps).
+        bool hitDistance = false; ///< The ray-traced shader also writes how far its ray went, in metres (location 1): Ray Reconstruction's specular hit distance.
     };
     /// @param resolutionScale trace resolution relative to the screen (0.5 = half).
     ScreenSpaceTracePass(std::string name, int order, float resolutionScale, Shaders shaders);
@@ -77,13 +82,22 @@ protected:
 private:
     float m_scale;
     Shaders m_shaders;
-    ve::TextureId m_buffer = ve::kNoTexture;
     ve::PipelineHandle m_trace;
-    ve::TextureId m_reflectance = ve::kNoTexture;                     ///< Inputs::reflectance (Shaders::lit)
     ve::PipelineHandle m_drawReflectance, m_drawReflectanceVisibility; ///< the second for frames with a LightVisibilityPass
     ve::PipelineHandle m_apply;
     ve::PipelineHandle m_rayTrace; ///< only on GPUs with ray tracing
+    /// The textures of one trace resolution.
+    struct Targets {
+        ve::TextureId buffer = ve::kNoTexture;      ///< The trace's result.
+        ve::TextureId reflectance = ve::kNoTexture; ///< Inputs::reflectance (Shaders::lit).
+        ve::TextureId hitDistance = ve::kNoTexture; ///< Shaders::hitDistance (ray tracing GPUs only).
+    };
+    Targets createTargets(const std::string& prefix, float scale);
+    const Targets& targets() const { return m_raw ? m_rawTargets : m_targets; }
+    Targets m_targets;    ///< at m_scale
+    Targets m_rawTargets; ///< at the scene's resolution, created when raw() is first needed
     bool m_rayTraced = false;
+    bool m_raw = false;
 };
 
 } // namespace vfx

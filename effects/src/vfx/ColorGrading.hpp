@@ -64,7 +64,7 @@ struct ColorGradingSettings {
     float contrast = 1.0f;     ///< log contrast around mid grey
     float saturation = 1.0f;   ///< 1 = unchanged, 0 = grey.
     float vibrance = 0.0f;     ///< -1..1, affects muted colours most
-    Tonemapper tonemapper = Tonemapper::AcesFitted; ///< The tonemapping curve.
+    Tonemapper tonemapper = Tonemapper::GranTurismo7; ///< The tonemapping curve.
     float whitePoint = 6.0f;   ///< Filmic / Reinhard: input level that maps to white
     /// For Tonemapper::ViewLut: a display transform as a table (a strip image of N slices of N x N, loaded as
     /// data like `lut`). Red runs along a slice, green down it and blue picks the slice, each axis the log2 of the
@@ -85,7 +85,7 @@ struct ColorGradingSettings {
     std::shared_ptr<ve::Texture> lut;  ///< Optional 3D look-up texture applied last (a strip image, e.g. lut_neutral_32.png).
     float lutContribution = 1.0f;      ///< How much of the LUT is applied (0..1).
 
-    static ColorGradingSettings neutral() { return {}; } ///< No change (the defaults).
+    static ColorGradingSettings neutral() { return {}; } ///< No grade: the Gran Turismo 7 curve alone (the defaults).
     /// Sun-bleached heat (a starting point for hot, dusty settings): warm white balance, golden highlights,
     /// olive/teal shadows with hazy lifted blacks, punchy contrast, slightly
     /// tamed saturation and a 2008-era filmic shoulder.

@@ -434,12 +434,13 @@
         ],
         "bloom": 0.05,
         "grading": true,
-        "tonemapper": 2,
+        "tonemapper": 8,
+        "viewLut": "",
         "exposureEV": 0.35,
-        "contrast": 1.08,
-        "saturation": 1.06,
+        "contrast": 1.0,
+        "saturation": 1.05,
         "vibrance": 0.0,
-        "temperature": 6.0
+        "temperature": -3.0
       }
     },
     {

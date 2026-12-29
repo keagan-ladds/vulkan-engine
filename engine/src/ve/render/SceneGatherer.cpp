@@ -425,6 +425,14 @@ uint32_t SceneGatherer::gatherLights(Scene& scene, const Inputs& in, FrameData& 
     const auto counted = static_cast<uint32_t>(std::count_if(points.begin(), points.end(), [](const PointCandidate& c) { return c.inView; }));
 
     uint32_t cubeSlots = 0;
+    // The first four that cast shadows: LightVisibilityPass stores a channel of each.
+    glm::uvec4& stored = frame.globals.lampVisibility;
+    stored = glm::uvec4(~0u, 0u, 0u, 0u);
+    auto firstShadowed = [&](uint32_t i) {
+        if (stored.z == 4) return;
+        stored.y |= i << (8 * stored.z);
+        lights.point[i].color.w = float(++stored.z);
+    };
     for (uint32_t i = 0; i < points.size(); ++i) {
         const PointLight& l = *points[i].light;
         GpuPointLight& g = lights.point[i];
@@ -451,6 +459,7 @@ uint32_t SceneGatherer::gatherLights(Scene& scene, const Inputs& in, FrameData& 
             if (l.castShadows && points[i].distance - l.range < settings.maxShadowDistance) {
                 g.shadow = glm::ivec4(-1, 0, 1, std::bit_cast<int32_t>(std::max(l.sourceRadius, 0.0f)));
                 if (i < counted) ++frame.stats.rayTracedPointLights;
+                if (i < counted) firstShadowed(i);
             }
             continue;
         }
@@ -458,6 +467,7 @@ uint32_t SceneGatherer::gatherLights(Scene& scene, const Inputs& in, FrameData& 
                                  points[i].distance - l.range < settings.maxShadowDistance;
         if (wantsShadow) {
             shadows.buildPointFaces(frame, i, cubeSlots++, g);
+            firstShadowed(i);
             // Instance groups don't draw into cube faces: the batched statics
             // in range join this frame's items for them (each once).
             if (m_staticsActive) in.statics->appendPointShadowCasters(pos, l.range, m_staticStamp, in.fallbackMaterial, frame.items);

@@ -112,9 +112,14 @@ struct FrameGlobals {
     glm::vec4 cameraProbe{0.0f};
     /// LightVisibilityPass's textures (bindless indices): x = directional
     /// lights 0 and 1, y = sky and ground bounce, z = the depth they belong to,
-    /// w = point lights 0 to 3. Drawn in frames with Renderer::depthPrepassActive(),
+    /// w = the first four point lights that cast shadows. Drawn in frames with Renderer::depthPrepassActive(),
     /// ~0 in others.
     glm::uvec4 lightVisibility{~0u};
+    /// x = LightVisibilityPass's texture (bindless index) of the shadows of
+    /// the ray-traced point lights after the first four, ~0 in frames without
+    /// one; y = the first four that cast shadows (point light indices, 8 bits
+    /// each, the first lowest), z = how many of those there are (0 to 4); w unused.
+    glm::uvec4 lampVisibility{~0u, 0u, 0u, 0u};
 };
 
 /// A directional light as shaders see it (LightBuffer).
@@ -129,7 +134,7 @@ struct GpuDirectionalLight {
 /// A point light as shaders see it (LightBuffer).
 struct GpuPointLight {
     glm::vec4 positionRange; ///< xyz = position, w = range
-    glm::vec4 color;         ///< rgb = colour * intensity
+    glm::vec4 color;         ///< rgb = colour * intensity, w = 1 to 4 for the first four lamps in view that cast shadows (their channel in LightVisibilityPass's texture, from 1), else 0
     glm::ivec4 shadow;       ///< x = cube index in PointShadowMap (-1 = none), y = first shadow view index (without a cube: 1 = the light casts shadows but has no map), z = 1: ray-traced shadows, w = their source radius (float bits, m)
     glm::vec4 params;        ///< x = shadow bias, y = spot: 1 / (cos inner - cos outer), z = cookie texture index (-1 = none), w = chromatic aberration (0 = off)
     glm::vec4 spot;          ///< spot lights: xyz = direction it shines, w = cos(outer angle); point lights: w = -2

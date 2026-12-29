@@ -166,13 +166,12 @@ GRASS = [
     ("Elephant grass", "elephant", {"biomes": "Riverbank:1, River:-0.6, Track:-2", "biomeThreshold": 0.35, "patchFrequency": 0.025,
                                     "patchContrast": 3.0, "patchOffset": -0.1, "radius": 250.0, "fadeStart": 100.0, "farDensity": 0.6, **LUSH}),
 ]
-#: the look: hot, dusty and washed out. Dust in the air (the Weather starts Hazy: it sets the haze, and SceneLook's
-#: own haze then does nothing), a milky sky, a sun yellowed by the dust, and a grade that bleaches the frame: AgX's
-#: soft shoulder, low contrast that lifts the shadows, colour pulled well down and warmed, a soft bloom round the
-#: bright sky and the sunlit ground.
+#: the look: hot and dusty. Dust in the air (the Weather starts Hazy: it sets the haze, and SceneLook's
+#: own haze then does nothing), a milky sky, a sun yellowed by the dust, a soft bloom round the bright sky and the
+#: sunlit ground, and the grade every scene shares (the Gran Turismo 7 tonemapper).
 LOOK = {"fogDensity": 0.0015, "fogHeightFalloff": 0.02, "fogBaseHeight": 0.0, "sunShafts": 0.7, "multipleScattering": 1.15,
-        "sunTint": [1.0, 0.9, 0.72], "bloom": 0.1, "grading": True, "tonemapper": 2, "exposureEV": 0.45, "contrast": 0.92, "saturation": 0.78,
-        "vibrance": 0.0, "temperature": 30.0}
+        "sunTint": [1.0, 0.9, 0.72], "bloom": 0.1, "grading": True, "tonemapper": 8, "viewLut": "", "exposureEV": 0.45, "contrast": 1.0,
+        "saturation": 1.05, "vibrance": 0.0, "temperature": -3.0}
 #: the dry river and the track, as (x, z) across the map
 RIVER = [(-480, -260), (-330, -170), (-210, -190), (-90, -120), (20, -140), (140, -60), (260, -80), (380, 20), (490, 60)]
 TRACK_PTS = [(-470, 210), (-300, 150), (-160, 90), (-60, 40), (30, 0), (120, 10), (230, -20), (320, -70), (470, -110)]

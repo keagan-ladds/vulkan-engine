@@ -15,7 +15,7 @@
 
 layout(push_constant) uniform Push {
     vec4 params;  // x max distance (m), y unused, z unused, w max roughness
-    vec4 params2; // x intensity, yzw unused
+    vec4 params2; // x intensity, y unused, z 1 = for DLSS Ray Reconstruction (unrelated noise per pixel), w unused
     uint depthTex;
     uint normalTex;
     uint colorTex;
@@ -23,6 +23,7 @@ layout(push_constant) uniform Push {
 
 layout(location = 0) in vec2 inUV;
 layout(location = 0) out vec4 outColor;
+layout(location = 1) out float outHitDistance; // metres from the surface to what it reflects; 65504 = the sky, 0 = no ray traced
 
 // GGX distribution of visible normals (Heitz 2018), in the frame (T, B, N).
 vec3 sampleGgxVndf(vec3 Ve, float alpha, vec2 u)
@@ -44,6 +45,7 @@ vec3 sampleGgxVndf(vec3 Ve, float alpha, vec2 u)
 void main()
 {
     outColor = vec4(0.0);
+    outHitDistance = 0.0;
     float depth = veSampleLod(pc.depthTex, inUV, 0.0).r;
     vec4 g = veSampleLod(pc.normalTex, inUV, 0.0);
     float roughness = abs(g.w); // (negative: veGBuffer's ownFill)
@@ -57,9 +59,9 @@ void main()
     // Reflected direction: GGX-sampled half vector (mirror-like below ~0.05).
     vec3 T = normalize(abs(N.y) < 0.99 ? cross(N, vec3(0.0, 1.0, 0.0)) : cross(N, vec3(1.0, 0.0, 0.0)));
     vec3 B = cross(N, T);
-    float frameOffset = fract(frame.time.z * 0.6180340);
-    vec2 u = fract(vec2(veInterleavedGradientNoise(gl_FragCoord.xy), veBayer4(ivec2(gl_FragCoord.xy))) +
-                   vec2(frameOffset, frameOffset * 1.618034));
+    vec2 pixelNoise = pc.params2.z > 0.0 ? vec2(veHash12(gl_FragCoord.xy), veHash12(gl_FragCoord.yx + 71.7))
+                                         : vec2(veInterleavedGradientNoise(gl_FragCoord.xy), veBayer4(ivec2(gl_FragCoord.xy)));
+    vec2 u = fract(pixelNoise + veFrameNoise2());
     float alpha = roughness * roughness;
     vec3 H = N;
     if (alpha > 0.0025) {
@@ -73,7 +75,9 @@ void main()
     float pixelDepth = veLinearDepth(depth);
     vec3 origin = P + N * (0.02 + pixelDepth * 0.002);
     VeRtHit h;
+    outHitDistance = 65504.0;
     if (!veRtTrace(origin, R, pc.params.x, VE_RT_MASK_VISIBLE, h)) return; // sky: the material's own
+    outHitDistance = min(h.t, 65504.0);
 
     vec3 c = rtHitRadiance(h, pc.depthTex, pc.colorTex, 64.0);
     // Fade out over the upper half of the roughness range (as ssr.frag) and

@@ -29,10 +29,10 @@ void TemporalAccumulator::setup(ve::Renderer& renderer, ve::RenderGraph& g, cons
         m_history[i] = g.createTexture(name + "History" + std::to_string(i),
                                        {.format = VK_FORMAT_R16G16B16A16_SFLOAT, .scale = scale});
         m_depth[i] = g.createTexture(name + "HistoryDepth" + std::to_string(i),
-                                     {.format = VK_FORMAT_R32_SFLOAT, .scale = scale, .sampler = ve::SamplerType::NearestClamp});
+                                     {.format = VK_FORMAT_R32G32_SFLOAT, .scale = scale, .sampler = ve::SamplerType::NearestClamp});
     }
     m_pipeline = m_renderer->createFullscreenPipeline(
-        {.fragment = "temporal_accumulate.frag", .colorFormats = {VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R32_SFLOAT}});
+        {.fragment = "temporal_accumulate.frag", .colorFormats = {VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R32G32_SFLOAT}});
     m_valid = false;
 }
 

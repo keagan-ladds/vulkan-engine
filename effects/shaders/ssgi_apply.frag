@@ -12,6 +12,7 @@ layout(push_constant) uniform Push {
     uint ssgi;
     uint depthTex;
     uint normalTex;
+    uint raw;   // 1 = the trace has the screen's size and goes on as it is (DLSS Ray Reconstruction denoises it)
 } pc;
 
 layout(location = 0) in vec2 inUV;
@@ -22,6 +23,10 @@ void main()
     float depth = veSampleLod(pc.depthTex, inUV, 0.0).r;
     if (depth <= 0.0) {
         outColor = vec4(0.0, 0.0, 0.0, 1.0); // sky: untouched
+        return;
+    }
+    if (pc.raw != 0u) {
+        outColor = texelFetch(veTextures[nonuniformEXT(pc.ssgi)], ivec2(gl_FragCoord.xy), 0);
         return;
     }
     float d0 = veLinearDepth(depth);

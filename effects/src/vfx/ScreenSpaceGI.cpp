@@ -13,12 +13,14 @@ struct TracePush {
     uint32_t rays;
     float thickness; // ssgi.frag only
     uint32_t reflectanceTex;
+    uint32_t raw; // rt_gi.frag only
 };
 struct ApplyPush {
     glm::vec2 size;
     uint32_t ssgi;
     uint32_t depthTex;
     uint32_t normalTex;
+    uint32_t raw;
 };
 } // namespace
 
@@ -27,6 +29,10 @@ ScreenSpaceGIPass::ScreenSpaceGIPass(float resolutionScale)
     : ScreenSpaceTracePass("Screen-space GI", 0, resolutionScale,
                            {"SSGI", "ssgi.frag", "ssgi_apply.frag", ve::BlendMode::InscatterTransmittance, "rt_gi.frag", true})
 {
+    // A few rays per pixel: 25 frames of them (0.4 s at 60 fps) leave next to no noise. A lamp switched on or off
+    // still shows at once: the history is clipped to what this frame's neighbourhood holds.
+    temporal.blend = 0.04f;
+    temporal.clipGamma = 2.0f;
 }
 
 void ScreenSpaceGIPass::pushTrace(ve::RenderContext& ctx, const Inputs& in)
@@ -37,14 +43,15 @@ void ScreenSpaceGIPass::pushTrace(ve::RenderContext& ctx, const Inputs& in)
                        in.depth,
                        in.normal,
                        in.color,
-                       static_cast<uint32_t>(rayTraced() ? rtRays : rays),
+                       static_cast<uint32_t>(raw() ? (rtRays + 1) / 2 : rayTraced() ? rtRays : rays),
                        thickness,
-                       in.reflectance});
+                       in.reflectance,
+                       raw() ? 1u : 0u});
 }
 
 void ScreenSpaceGIPass::pushApply(ve::RenderContext& ctx, const Inputs& in, uint32_t result, glm::vec2 size)
 {
-    ctx.push(ApplyPush{size, result, in.depth, in.normal});
+    ctx.push(ApplyPush{size, result, in.depth, in.normal, raw() ? 1u : 0u});
 }
 
 void ScreenSpaceGIPass::onGui()

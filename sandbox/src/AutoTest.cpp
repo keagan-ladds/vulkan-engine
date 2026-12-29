@@ -1362,6 +1362,7 @@ bool AutoTest::vertexOcclusionCheck(const std::function<void(const std::string&)
         bool grading = false, bloom = false;
         vfx::ColorGradingSettings grade;
         float sun = 0.0f;
+        float bounce = 0.0f; ///< ScreenSpaceGIPass::intensity
         std::vector<std::shared_ptr<ve::StandardMaterial>> materials; ///< the rig's: their vertex occlusion is what changes
     };
     ve::Renderer& r = renderer();
@@ -1429,6 +1430,9 @@ bool AutoTest::vertexOcclusionCheck(const std::function<void(const std::string&)
         saved->grade = grading->settings;
         saved->bloom = bloom && bloom->enabled;
         saved->sun = day->sunIntensity;
+        // No bounce either: the panels darken with their occlusion, and the niche beside them would lose their light.
+        saved->bounce = gi ? gi->intensity : 0.0f;
+        if (gi) gi->intensity = 0.0f;
         m_bounceSaved = saved;
         grading->enabled = true;
         grading->settings = vfx::ColorGradingSettings::neutral();
@@ -1449,6 +1453,7 @@ bool AutoTest::vertexOcclusionCheck(const std::function<void(const std::string&)
     grading->settings = saved->grade;
     if (bloom) bloom->enabled = saved->bloom;
     if (day) day->sunIntensity = saved->sun;
+    if (gi) gi->intensity = saved->bounce;
     m_bounceSaved.reset();
     for (auto& ref : m_bounceRig)
         if (ve::GameObject* go = ref.get(scene())) go->destroy();
@@ -4562,7 +4567,10 @@ void AutoTest::menuSteps(const std::function<void(const std::string&)>& log)
     log("menu: a new game has loaded the world: " +
         yes(menu && menu->screen() == MainMenu::Screen::Playing && !menu->overTitleScene() && !scene().find(kTitleView) && !scene().findAllWithTag("collectible").empty()));
     const auto* sky = renderer().graph().findPass<vfx::AtmospherePass>();
-    log("menu: the title's look is gone from the world: " + yes(sky && sky->sunDiskSize == 1.0f && sky->cloudOffset == glm::vec2(0.0f)));
+    // (The world's own look in its place, or the plain one if it has none.)
+    const auto* look = scene().findFirst<SceneLook>();
+    log("menu: the title's look is gone from the world: " + yes(sky && sky->sunDiskSize == (look ? look->sunDiskSize : 1.0f) &&
+                                                                sky->cloudOffset == (look ? look->cloudOffset : glm::vec2(0.0f))));
     s_reachedEnd = true;
     engine().quit();
     m_step = 102;
