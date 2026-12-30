@@ -65,6 +65,7 @@ struct FieldInfo {
     std::string assetFilter;
     bool assetList = false; ///< A string of several asset paths separated by "; " (.assetList()).
     std::string tooltip;  ///< Shown when hovering the field in the inspector.
+    std::string header;   ///< The inspector starts a group with this heading before the field ("" = none).
     bool readOnly = false;  ///< Shown in the inspector but not editable.
     bool hidden = false; ///< saved and loaded, not shown in the inspector (e.g. bulk data)
 };
@@ -83,6 +84,7 @@ struct TypeInfo {
     std::function<Component*(GameObject&)> addTo;    ///< components
     std::function<GameObject*(Scene&)> spawn;         ///< GameObject classes
     std::function<void(void*)> onChanged;             ///< after an edit / load (may be null)
+    int module = 0; ///< The loaded game code it came from (TypeRegistry::beginModule); 0 = part of the program.
 
     /// The field called `n`, or null.
     const FieldInfo* field(const std::string& n) const
@@ -114,6 +116,8 @@ public:
     }
     /// Hover text for the field in the inspector.
     FieldRef& tooltip(std::string t) { f().tooltip = std::move(t); return *this; }
+    /// Starts a group of fields in the inspector: a heading above this one.
+    FieldRef& header(std::string text) { f().header = std::move(text); return *this; }
     /// Marks a string field as an asset path; `extensions` filters the picker, e.g. ".png .jpg".
     FieldRef& assets(std::string extensions) { f().assetFilter = std::move(extensions); return *this; }
     /// Marks a string field as a list of asset paths separated by "; ", e.g.
@@ -311,6 +315,16 @@ public:
     const TypeInfo* of(const Component& c);
     /// The most derived registered type of an object, or null.
     const TypeInfo* of(const GameObject& o);
+    /// Types registered from here to endModule() belong to one loaded piece of
+    /// game code (GameCode) and can be removed together. They win over types
+    /// of the same name registered before.
+    /// @return its number, for removeModule()
+    int beginModule();
+    /// Ends beginModule().
+    void endModule() { m_module = 0; }
+    /// Forgets a module's types; ones they had replaced by name are found again.
+    /// TypeInfo pointers to them stay valid but no lookup returns them.
+    void removeModule(int module);
     /// Every registered Component type (components = true) or GameObject / data type (false).
     std::vector<const TypeInfo*> all(bool components);
 
@@ -324,6 +338,8 @@ private:
     std::vector<std::unique_ptr<Entry>> m_entries;
     std::unordered_map<std::string, Entry*> m_byName;
     std::unordered_map<std::type_index, Entry*> m_byType;
+    std::vector<std::unique_ptr<Entry>> m_removed; ///< removeModule: kept, others may hold a TypeInfo*
+    int m_module = 0, m_modules = 0; ///< the open module (0 = none), how many there were
 };
 
 /// The scene module's own types (GameObject, Camera, lights, ModelInstance,
@@ -344,6 +360,7 @@ void TypeRegistry::add(const std::string& name, void (*build)(TypeBuilder<T>&))
     auto e = std::make_unique<Entry>();
     e->info.name = name;
     e->info.type = typeid(T);
+    e->info.module = m_module;
     e->info.isComponent = std::is_base_of_v<Component, T>;
     e->info.isData = !std::is_base_of_v<Component, T> && !std::is_base_of_v<GameObject, T>;
     e->info.creatable = std::is_default_constructible_v<T> && !e->info.isData;

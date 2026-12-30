@@ -46,10 +46,11 @@ std::filesystem::path slotPath(const std::string& slot)
 
 } // namespace
 
-std::filesystem::path folder()
+std::filesystem::path folder() { return folder(Engine::get().config()); }
+
+std::filesystem::path folder(const EngineConfig& cfg)
 {
     if (const char* d = std::getenv("VE_SAVE_DIR"); d && *d) return d;
-    const EngineConfig& cfg = Engine::get().config();
     if (!cfg.saveFolder.empty()) return cfg.saveFolder;
     std::string app;
     for (char ch : cfg.title) app += std::isalnum(static_cast<unsigned char>(ch)) ? ch : '_';
@@ -300,11 +301,13 @@ std::optional<Json> read(const std::string& slot)
     return readJson(slotPath(slot), "Save '" + slot + "'");
 }
 
-std::optional<Json> readConfig(const std::string& name)
+std::optional<Json> readConfig(const std::string& name) { return readConfig(name, Engine::get().config()); }
+
+std::optional<Json> readConfig(const std::string& name, const EngineConfig& config)
 {
     const std::string file = safeName(name, "config") + ".json";
-    if (auto j = readJson(folder() / "config" / file, file)) return j;
-    return readJson(folder() / file, file); // written by older builds, next to the saves
+    if (auto j = readJson(folder(config) / "config" / file, file)) return j;
+    return readJson(folder(config) / file, file); // written by older builds, next to the saves
 }
 
 bool writeConfig(const std::string& name, const Json& json)

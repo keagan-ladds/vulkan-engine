@@ -49,10 +49,10 @@ public:
     /// `radius` / `steps` * 2) and rays slip through solid things. `radius` or more: anything nearer the camera
     /// stops a ray that passes behind it. Not used when the pass traces real rays.
     float thickness = 0.5f;
-    int rays = 3;            ///< per pixel per frame (x 16 rotations in the 4x4 upsample, x ~10 frames accumulated)
+    int rays = 3;            ///< per pixel per frame (x 16 rotations in the 4x4 upsample, x ~25 frames accumulated)
     int steps = 8;           ///< per ray
     float rayLength = 12.0f; ///< ray traced: how far bounce light is gathered from (m); AO still uses `radius`
-    int rtRays = 2;          ///< ray traced: rays per pixel per frame
+    int rtRays = 2;          ///< ray traced: rays per pixel per frame (half as many under Ray Reconstruction, which traces every pixel of the scene)
     /// Ray traced: `intensity` is multiplied by this. Rays gather bounce from
     /// much further than the screen-space march, and the ambient light already
     /// has a ground bounce of its own, so full strength washes out contact

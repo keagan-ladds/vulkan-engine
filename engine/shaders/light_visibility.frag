@@ -16,7 +16,7 @@ layout(location = 0) in vec2 inUV;
 layout(location = 0) out vec2 outSun;    // directional lights 0 and 1
 layout(location = 1) out vec4 outSky;    // x sky visibility, y the same along the mirrored view ray, z ground bounce visibility
 layout(location = 2) out float outDepth; // the depth these belong to
-layout(location = 3) out vec4 outLamps;  // point lights 0 to 3
+layout(location = 3) out vec4 outLamps;  // the first four lamps that cast shadows
 
 void main()
 {
@@ -43,22 +43,15 @@ void main()
         outSun[i] = veDirectionalShadow(i, P, translucent && ndl < 0.0 ? -N : N, viewDepth);
     }
 
-    // The lamps (the first four; the others are looked up where they are lit).
+    // The first four lamps that cast shadows (others that are ray traced: light_visibility_lamps.frag).
     // One whose light is lost in what the surface has anyway casts no shadow.
-    float around = veLuminance(mix(frame.ambientGround.rgb, frame.ambientSky.rgb, N.y * 0.5 + 0.5) * (1.0 - 0.9 * frame.skyVisibility.x));
-    if (frame.lightCounts.x > 0u)
-        around += veLuminance(lights.directional[0].color.rgb) * max(dot(N, -lights.directional[0].direction.xyz), 0.0) * outSun[0] / VE_PI;
-    for (uint i = 0u; i < min(frame.lightCounts.y, 4u); ++i) {
-        VePointLight L = lights.point[i];
-        vec3 toLight = L.positionRange.xyz - P;
-        float dist = length(toLight);
-        if (dist >= L.positionRange.w) continue;
-        vec3 l = toLight / dist;
-        float ndl = dot(N, l);
-        if (!translucent && ndl < -0.35) continue;
-        vec3 light = L.color.rgb * veSpotColor(L, l) * vePointAttenuation(dist, L.positionRange.w);
-        if (veLuminance(light) / VE_PI * (translucent ? 1.0 : min(ndl + 0.35, 1.0)) < around * 0.008) continue;
-        outLamps[i] = vePointShadow(i, P, translucent && ndl < 0.0 ? -N : N);
+    float around = veLightAround(N, outSun[0]);
+    for (uint k = 0u; k < frame.lampVisibility.z; ++k) {
+        uint i = (frame.lampVisibility.y >> (8u * k)) & 0xFFu;
+        float ndl;
+        float light = veLampLuminance(lights.point[i], P, N, translucent, ndl);
+        if (light <= 0.0 || light < around * 0.008) continue;
+        outLamps[k] = vePointShadow(i, P, translucent && ndl < 0.0 ? -N : N);
     }
 
     // The soft terms: from the four half-size texels around, those on the same

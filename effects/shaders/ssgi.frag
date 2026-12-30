@@ -41,11 +41,11 @@ void main()
     vec3 T = normalize(abs(N.y) < 0.99 ? cross(N, vec3(0.0, 1.0, 0.0)) : cross(N, vec3(1.0, 0.0, 0.0)));
     vec3 B = cross(N, T);
 
-    // Both change every frame (golden-ratio sequence) so the temporal
+    // Both change every frame (veFrameNoise2) so the temporal
     // accumulator (temporal_accumulate.frag) gathers new samples instead of the same ones.
-    float frameOffset = fract(frame.time.z * 0.6180340);
-    float rotation = fract(veBayer4(ivec2(gl_FragCoord.xy)) + frameOffset);
-    float stepJitter = fract(veInterleavedGradientNoise(gl_FragCoord.xy) + frameOffset * 1.618034);
+    vec2 frameOffset = veFrameNoise2();
+    float rotation = fract(veBayer4(ivec2(gl_FragCoord.xy)) + frameOffset.x);
+    float stepJitter = fract(veInterleavedGradientNoise(gl_FragCoord.xy) + frameOffset.y);
 
     vec3 bounce = vec3(0.0);
     float occlusion = 0.0;

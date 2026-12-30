@@ -49,7 +49,7 @@ public:
     /// call it in execute(). Without a fog pass in `graph`, or with it switched off, nothing is hazed.
     static FogFront front(ve::RenderGraph& graph);
 
-    float density = 0.004f;      ///< extinction per meter at baseHeight
+    float density = 0.004f;      ///< extinction per meter at baseHeight; 0 = no fog: the pass then draws nothing
     float heightFalloff = 0.06f; ///< how quickly fog thins with altitude
     float baseHeight = 0.0f;     ///< world Y where the fog is densest
     float noise = 0.6f;          ///< 0 = uniform, 1 = very patchy

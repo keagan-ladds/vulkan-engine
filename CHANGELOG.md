@@ -11,6 +11,14 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
 ## [Unreleased]
 
 ### Breaking
+- **Gran Turismo 7 is the standard tonemapper.** `vfx::ColorGradingSettings`
+  starts with `Tonemapper::GranTurismo7` (was `AcesFitted`), so
+  `ColorGradingPass` and `neutral()` look different (`sunBleached()` does not:
+  it sets its own). To keep the old picture set
+  `settings.tonemapper = Tonemapper::AcesFitted`. In the sandbox `SceneLook`
+  grades by default with it, scenes without a `SceneLook` do too
+  (`SAVANNA_GRADE=0`: plain ACES), and the scenes that used AgX or a view LUT
+  moved over. Test: `render.village_bar`.
 - **Grass is culled on the GPU.** `draw.custom` of a grass draw is now (tile
   size, clumps per full tile), and which clump an instance is comes from the
   visible list, two words each. Custom grass vertex programs that call
@@ -269,11 +277,71 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   Loading itself can take a little longer: the navmesh is now built with the
   vegetation already placed, rather than rebuilt after loading.
 
+- **A render pass can be removed and added again.** Its textures' names stayed taken, which ended the program with
+  "texture already exists": on entering photo mode a second time without a depth of field pass, and on reloading
+  game code that makes graph textures. Test: `render.pass_added_again`.
 - **Images named `*_nor_gl` load as normal maps** (also with a size after it, as
   Poly Haven names them); they used to load as colour, with a warning, and bent
   every normal. A project that worked around it with a `.texture` file keeps it.
 
 ### Added
+- **Game projects and a standalone editor** (`veditor`, docs/29-game-projects.md).
+  A game is a folder with `game.veproject`, `assets/`, `code/` and `shaders/`:
+  no `main()`, no CMake files. The editor builds the C++ in `code/` when you save
+  and loads it into the running scene (registered fields are kept), lists compile
+  errors, catches most crashes in game code, plays the game in its own process
+  (`veplayer`), and packages one optimised program. Live code needs an MSVC build.
+  New for games: `ve::GameModule` and `VE_GAME_MODULE`, `ve::GameProject`,
+  `ve::runGame`, `ve::Process`, `Scene::setHookGuard`, `Engine::betweenFrames`,
+  `RenderGraph::removePass`. Scenes keep the data of types no code registers
+  (`ve/scene/MissingType.hpp`) instead of dropping it. Games with their own `main()`
+  need no change. Tests: `project.*`, `core.process`, `tools/test_editor.py`.
+- **A scene's own sky, clouds and fog**: `vfx::SceneEnvironment` (type `SceneEnvironment`), edited in the
+  inspector and saved with the scene; in veditor, Scene > Environment. Fog density 0 now skips the fog pass.
+- **Project settings** (veditor, Game > Project settings): effect passes, renderer options and the window, in
+  `game.veproject`. `GameProject::renderer` replaces its `vsync` and `rayTracing`; new `passes`, `windowMode`;
+  `vfx::addProjectEffects`, `vfx::projectPasses`. Older project files open unchanged.
+- **Resolution and fullscreen while running**: `Window::setDisplay`, `display`, `resolutions`,
+  `desktopResolution`, `displayNames`; `EngineConfig::windowMode`, `display`, and width / height 0 = the
+  display's. `ve/app/VideoSettings.hpp` lists the renderer's options and saves a player's choices
+  (`saveVideoSettings`, `loadVideoSettings`; `ve::runGame` loads them). Tests: `project.video_settings`,
+  `tools/test_editor.py settings`. Fields can have a heading in the inspector (`FieldRef::header`).
+- **Interface scale.** The editor and all ImGui windows follow the display's scaling with sharp text
+  (`EngineConfig::uiScale`, `VE_UI_SCALE`, `UiLayer::setScale`; 0 = automatic). ImGui coordinates are
+  interface units: convert window positions with `UiLayer::fromWindow()`. Test: `editor.ui_scale`.
+- **Biome maps**: `Terrain::biomeMap` (with `biomeMapNames`, `biomeMapBlend`) places biomes from a painted
+  image, one pixel value per biome, instead of by their rules. Terrains without one are unchanged.
+  Test: `world.biome_map`.
+- **World builder, first part** (`worldgen/`, `VE_BUILD_WORLDGEN`): `veworld bake <world folder>` turns a
+  layout and a recipe (`world.json`) into an eroded heightmap for `Terrain::heightmap`, 8 km at 2 m, with
+  dunes, kopjes and deltas, and a biome map for `Terrain::biomeMap`, in 5 to 8 seconds; `veworld preview` writes a shaded map. Library `ve_worldgen` (`ve::worldgen`); games
+  don't link it. Example worlds and scenes: `river_basin`, `erosion_example`. Tests: `worldgen.*`.
+- **World builder: the land is described, not painted**: `layout/land.json` lists terrain features (`valley`,
+  `plain`, `hill`, `plateau`, `mountains`, `lake`, `area`) and biome regions with names and metres; masks can
+  name a feature. Painted images still work. `veworld check` finds ways out of the map and biomes that are too small.
+- **World Builder window in the editor** (View > World Builder): draw terrain features and biome regions on a map of
+  the world, with the scene's rivers, roads and buildings on it; see the eroded ground a few seconds later; Bake, and
+  the open scene takes it over. Library `ve_worldbuilder`, added with `ve::worldbuilder::install(engine)`.
+  `LandEditor` and `Land::save` edit `land.json` from code. Tests: `worldgen.land_file`, `worldgen.land_editor`,
+  `editor.world_builder`.
+- **`Editor::addWindow`**: a game or tool can add its own window to the editor's View menu, with its own keyboard
+  shortcuts and unsaved changes.
+- **World builder: a first draft of rivers, roads and sites** (optional, `"network": true`), sketched in
+  `layout/network.json`, fitted to the ground and written as one prefab to unpack into the scene. `veworld check`
+  finds its steep roads, uneven sites and missing bridges.
+- **Generated prefabs**: `prefab::reloadChanged(scene)` rebuilds the instances of prefab files that changed on
+  disk, keeping their overrides (the editor does it once a second); `"generated": true` in a file makes `save`
+  and Apply refuse it (`prefab::isGenerated`). Test: `scene.generated_prefab`.
+  Guide: docs/28-world-builder.md.
+- **Image stamps**: `TerrainStampShape::Mode::Image` adds the heights of a
+  grayscale image to the ground (`image`, `imageSize`, `height`), turned with
+  its object and reloaded when the file changes, so a sculpted landform can be
+  set into any terrain ([docs/06-world.md](docs/06-world.md)). Test:
+  `world.image_stamp`.
+- **The savanna vista** (sandbox; [docs/21-savanna-foliage.md](docs/21-savanna-foliage.md)
+  "The vista"): `scenes/savanna_vista.json`, a sunset composed to set the
+  standard for the biome, with its land, written by
+  `tools/blender/savanna/vista.py`.
 - **Rivers and lakes are lit once per pixel** (`RendererSettings::surfacePass`,
   on by default; `VE_SURFACE_PASS=0`: off), instead of once for every small
   triangle of their tessellated surface that touches the pixel, and with one set
@@ -1867,6 +1935,33 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   `TerrainBiome`, `TerrainMaterial`.
 
 ### Fixed
+- **Ledges in the terrain's collider.** Every 128 m (64 cells) the ground a car or a character stands on had a
+  flat step over the first cell where it falls towards +x or +z, high enough on a slope to throw a fast car off the
+  road. `Collider::heightfield` now pads odd sample counts without collision. Test: `world.terrain_collider_edges`.
+- Prefab files that leave fields out no longer make every instance store the defaults as overrides.
+- **Windows: the picture is no longer stretched on a scaled display.** The window is DPI aware, so
+  `VE_RESOLUTION` and `EngineConfig::width` / `height` are real pixels. At 150 % the same size now
+  opens a window two thirds as wide on screen, and sharp.
+- **Ray-traced and screen-space bounce light, occlusion and reflections are far less noisy.** The
+  two numbers that turn the rays each frame depended on each other, so every pixel kept a grain that no
+  amount of averaging removed. Shaders get an independent pair from `veFrameNoise2()` (`ve.glsl`).
+  `TemporalAccumulator` averages a fresh pixel evenly, and GI and reflections keep a longer history
+  (`temporal.blend` 0.04 and 0.1, `clipGamma` 2). Test: `render.trace_noise_converges`.
+- **DLSS Ray Reconstruction works** (`VE_UPSCALER=dlss VE_DLSS_RR=1`): run on an RTX GPU for the first
+  time. It gets full-resolution, unblurred rays (it left square blotches before), roughness without
+  the G-buffer's sign, and the reflections' hit distance (`UpscalePass::specularHitDistance`). Test:
+  `render.ray_reconstruction_guides`.
+- A world with rivers and many grass layers took minutes to load in an MSVC Debug
+  build, frozen, while the log said seconds. `SplinePath::closest` keeps its
+  segments in a flat grid instead of a hash map (whose checked iterators share one
+  lock), a grass layer's first bake uses every worker, and the loading times in the
+  log and in `Engine::loadEvents()` are real seconds. Test: `world.spline_closest`.
+- `Foliage` no longer serializes the scene's `FoliageEdits` four times a second to
+  see whether they changed (a 100 ms hitch each time in Debug with the menu
+  valley's 4,774 plants).
+- Terrain: with a high `lodFactor` on a big world the ground dropped to a coarse
+  block for some frames (a mountain vanished): the LOD meshes on the way to the
+  drawn ones were freed as unused. Test: `world.terrain_lod_holds`.
 - **The editor no longer freezes for a frame every 5 seconds.** The asset
   browser re-read the asset folders on the main thread (210-330 ms with 1900
   files); a worker does it now, and the last list stays up meanwhile. The asset

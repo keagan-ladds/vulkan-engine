@@ -21,12 +21,14 @@
 // wires every module, is the composition root in ve/app/Engine.cpp.
 // =============================================================================
 
+#include "ve/core/Display.hpp" // plain data held by EngineConfig
 #include "ve/core/Event.hpp"
 #include "ve/core/Jobs.hpp" // the worker pool the Engine shuts down (also sizes physics threads)
 #include "ve/core/Input.hpp"
 #include "ve/core/Time.hpp"
 #include "ve/render/RendererSettings.hpp" // plain data held by EngineConfig
 
+#include <chrono>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -68,8 +70,13 @@ struct LoadEvent {
 /// Fill one in and pass it to the Engine's constructor.
 struct EngineConfig {
     std::string title = "vulkan-engine";  ///< Window title.
-    int width = 1600;  ///< Initial window width in screen pixels.
-    int height = 900;  ///< Initial window height in screen pixels.
+    int width = 1600;  ///< Initial window width in screen pixels (0: see DisplaySettings::width; 1600 x 900 in headless runs).
+    int height = 900;  ///< Initial window height in screen pixels (0: as width).
+    WindowMode windowMode = WindowMode::Windowed; ///< How the window starts (Window::setDisplay changes it). Headless runs are always Windowed.
+    int display = -1;  ///< The display it starts on, 0 = the first; -1 = the main one.
+    /// Size of the editor's and ImGui's interface (env VE_UI_SCALE): 1 = 100 %,
+    /// 1.5 = half as large again, 0 = the display's scaling (see UiLayer::setScale).
+    float uiScale = 0.0f;
 #ifdef NDEBUG
     bool validation = false;
 #else
@@ -144,10 +151,17 @@ public:
     bool nullGpu() const { return m_nullGpu; }
     /// Asks the frame loop to stop; run() returns after the current frame.
     void quit();
+    /// Asked when the user closes the window (its X, Alt+F4): return false to
+    /// keep running, e.g. to ask about unsaved work first, then call quit().
+    /// Empty (the default): closing always ends run().
+    std::function<bool()> onCloseRequested;
     /// Runs at shutdown after the scene is gone, before the renderer: release
     /// GPU resources the game keeps outside the scene (e.g. baked icons in a
     /// static table).
     void atShutdown(std::function<void()> fn) { m_atShutdown.push_back(std::move(fn)); }
+    /// Runs `fn` once before the next frame, when no object's code is running:
+    /// the place to replace the whole scene or the game's code (GameCode::load).
+    void betweenFrames(std::function<void()> fn) { m_betweenFrames.push_back(std::move(fn)); }
     /// Registers every engine type with reflection (scene files, prefabs, the
     /// editor). The constructor does it; tools that read scene / prefab data
     /// before (or without) an Engine call it first. Safe to call again.
@@ -251,6 +265,7 @@ public:
 
 private:
     std::vector<std::function<void()>> m_atShutdown;
+    std::vector<std::function<void()>> m_betweenFrames; ///< betweenFrames()
     bool m_server = false;          ///< isServer()
     bool m_nullGpu = false;         ///< nullGpu()
     bool wantsRender();             ///< false on most server frames
@@ -302,7 +317,9 @@ private:
     bool m_windowShown = false;
     /// Per loading frame, for starting new objects (the rest wait a frame).
     static constexpr float kLoadingStartBudgetMs = 50.0f;
-    float m_loadMinSeconds = 0.0f, m_loadElapsed = 0.0f;
+    float m_loadMinSeconds = 0.0f, m_loadElapsed = 0.0f; ///< m_loadElapsed: in frame time, where a long frame counts as a short one
+    std::chrono::steady_clock::time_point m_loadStart{};
+    float loadSeconds() const; ///< Real time since loading began (s): what the log and the load events report.
     std::string m_loadStatus;
     Event<const LoadEvent&> m_loadEvents;
     bool compilesBlockLoading(); ///< pipelines still compiling (sets the status)

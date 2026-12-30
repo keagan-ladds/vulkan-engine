@@ -45,7 +45,8 @@ proposal joins the two and gives them one shared description.
 
 ### Image stamps (the user's side question)
 
-**No: the engine can't stamp a height image today.** Stamps are analytic
+**Built since** (`Mode::Image`, which adds; the other blends below are not
+built): see docs/06-world.md. As it was when this was written: stamps are analytic
 shapes: `TerrainStampShape::Mode` is `Flatten` or `Raise`
 (`engine/src/ve/world/Terrain.hpp:137-160`), evaluated as a radial falloff in
 `TerrainData::baseHeight` (`engine/src/ve/world/Terrain.cpp:375-410`). The
@@ -848,8 +849,8 @@ with docs, CHANGELOG and an autotest.
      - `refraction`: 0.5.
    - Without the refraction pass the old blended look is used.
 
-Separately, at any time (it doesn't depend on the above): **image stamps**
-(`TerrainStampShape::Mode::Image`, section 2).
+Separately: **image stamps** (`TerrainStampShape::Mode::Image`, section 2):
+done, adding only.
 
 Later, when needed: waterfalls as meshes, baked flow textures with a flow
 brush, islands as lake children, refraction (sampling the scene colour behind

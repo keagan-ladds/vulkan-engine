@@ -302,7 +302,12 @@ private:
     std::string m_state;
     std::vector<FoliageExclusionShape> m_exclusions; ///< as last applied
     std::vector<FoliageDensityArea> m_areas;          ///< as last applied
-    std::string m_edits;                              ///< the FoliageEdits as last applied (serialized)
+    /// What one FoliageEdits held.
+    struct Edits {
+        std::vector<std::string> removed;
+        std::vector<FoliageEdits::Added> added;
+    };
+    std::vector<Edits> m_edits; ///< the active FoliageEdits as last applied
     void applyAreasAndEdits(FoliageSystem& system, bool force); ///< FoliageArea / FoliageEdits in the scene -> the system
     uint64_t m_terrainVersion = 0;
     ObjectRef<const Terrain> m_terrain; ///< built against (compared by id: it may be deleted)

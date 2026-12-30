@@ -50,6 +50,8 @@ std::optional<Sector> Sector::read(const std::filesystem::path& file)
 
 GrassMaskCook::GrassMaskCook(Inputs inputs) : m_in(std::move(inputs))
 {
+    static std::atomic<uint64_t> counter{0};
+    m_uid = ++counter;
     if (m_in.texel > 0.0f) {
         const float n = kSector / m_in.texel;
         const int whole = int(std::lround(n));
@@ -89,15 +91,28 @@ uint64_t GrassMaskCook::sectorStamp(int sx, int sz) const
 std::shared_ptr<const grass_cook::Sector> GrassMaskCook::current(int sx, int sz) const
 {
     const int64_t key = terrainTileKey(sx, sz);
+    // The last sector this thread asked for: a bake asks per texel, on every worker, without the lock. (A sector
+    // cooked meanwhile holds what the live mask gives, so "not current" may stay as it was.)
+    struct Memo {
+        uint64_t uid = 0;
+        int64_t key = 0;
+        std::shared_ptr<const grass_cook::Sector> sector;
+    };
+    thread_local Memo memo;
+    if (memo.uid == m_uid && memo.key == key) return memo.sector;
+    auto remember = [&](std::shared_ptr<const grass_cook::Sector> s) {
+        memo = {m_uid, key, s};
+        return s;
+    };
     {
         std::lock_guard lock(m_mutex);
-        if (auto it = m_current.find(key); it != m_current.end()) return it->second;
+        if (auto it = m_current.find(key); it != m_current.end()) return remember(it->second);
     }
     std::shared_ptr<const grass_cook::Sector> s = m_in.cache->get(sx, sz);
     const uint64_t stamp = sectorStamp(sx, sz);
     if (!s || stamp == 0 || s->stamp != stamp || s->texels != m_texels) s = nullptr;
     std::lock_guard lock(m_mutex);
-    return m_current.try_emplace(key, s).first->second;
+    return remember(m_current.try_emplace(key, s).first->second);
 }
 
 bool GrassMaskCook::sectorCurrent(int sx, int sz) const

@@ -130,6 +130,30 @@ float fwd = in.axisValue("MoveY");                       // strongest source win
 - Tests: `attachVirtualGamepad()` + `setVirtualGamepadAxis/Button` drive an SDL
   virtual controller (works headless).
 
+### Offer video options (resolution, fullscreen, quality)
+
+`ve/app/VideoSettings.hpp` and `ve::Window` have what an options menu needs; the
+menu itself is the game's:
+
+```cpp
+ve::Window& window = engine.window();
+window.desktopResolution();                      // the default to offer
+window.resolutions();                            // the display's others, smallest first
+window.setDisplay({ve::WindowMode::Fullscreen, 2560, 1440}); // now; 0 x 0 = the desktop's
+ve::RendererSettings s = engine.renderer().settings();
+s.vsync = false;
+ve::applyRendererSettings(engine.renderer(), s); // now
+ve::saveVideoSettings(engine);                   // for the next start
+```
+
+- `ve::videoSettings()` lists the renderer's options with label, range and tooltip.
+- Borderless always has the desktop's resolution. For fewer pixels there, lower
+  `renderScale` or use an upscaler: the UI stays sharp.
+- `ve::runGame` (every game project) loads what was saved. With your own `main()`,
+  call `ve::loadVideoSettings(config)` before making the Engine.
+- Only options that differ from the game's own are saved, so a later version can
+  change its defaults.
+
 ### Profile CPU time
 
 Wrap a scope in `VE_PROFILE("Name")` (main thread; nested scopes become child
@@ -990,6 +1014,10 @@ in every scene follows, except where it overrides that thing. **Revert**
 drops an instance's overrides; **Unpack** makes it a plain copy. Instances
 show in blue in the hierarchy; the inspector counts their overrides.
 In code: `prefab::overridesOf(root)`, `applyToPrefab`, `revert`, `unpack`.
+A prefab file changed on disk (by a tool, or git) is picked up by the editor
+within a second, each instance keeping its overrides. A tool that writes
+prefabs puts `"generated": true` beside `"object"`: Apply and `save` then
+refuse the file, so nobody's edits end up where the tool overwrites them.
 Each object in a prefab has a part id (`"pid"` in the file): don't edit or
 reuse them by hand, they're how instances match their parts.
 
@@ -1567,8 +1595,8 @@ Set `bus` and `occlusion` before the sound first plays.
 ```cpp
 #include <vfx/ColorGrading.hpp>
 auto& grade = renderer.graph().addPass<vfx::ColorGradingPass>();
-grade.settings.tonemapper = vfx::ColorGradingSettings::Tonemapper::AgX;
-grade.settings.temperature = 10.0f; grade.settings.contrast = 1.15f;   // or a preset: ...::sunBleached()
+grade.settings.exposureEV = 0.3f; grade.settings.saturation = 1.05f;   // the Gran Turismo 7 tonemapper is the default
+grade.settings.temperature = -3.0f;                                    // or a preset: ...::sunBleached()
 grade.settings.lut = assets.loadTexture("textures/my_lut.png"); // optional strip LUT; give it a my_lut.png.texture
 // with {"type": "Data", "mipmaps": false, "compress": false, "wrap": "Clamp"} (exact values)
 ```
@@ -1576,13 +1604,16 @@ Tweak everything live in F1 > Render passes > Color grading. Night brightness
 in Savanna: `DayNightCycle::nightExposure`, `moonIntensity`, and the
 atmosphere's `nightAmbient` (all in F1 > Day / night).
 
-**Which tonemapper.** `GranTurismo7` for a photographic look with strong
-light in view (sunsets, fire, neon, brake lights): materials keep their
-colour, bright light keeps its hue. `AgX` is softer and pales bright colours
+**Which tonemapper.** `GranTurismo7`, the standard: it is the default of
+`ColorGradingSettings` and of a sandbox scene's `SceneLook`, and every scene
+uses it, with contrast 1, saturation 1.05, temperature -3 and an exposure of
+its own. Materials keep their colour, bright light (sunsets, fire, neon, brake
+lights) keeps its hue. The others are there to compare with: `AgX` is softer and pales bright colours
 early; `AcesFitted` has the most contrast and bends hues the most. A
 `ViewLut` matches another program. In a sandbox scene: `SceneLook.tonemapper`
 (8 = Gran Turismo 7, with `viewLut` empty). Compare them on one frame with
-`SAVANNA_TONEMAPPERS` (docs/16-homestead-in-engine.md, "The sunset").
+`SAVANNA_TONEMAPPERS`; `SAVANNA_GRADE=0` starts a scene without a `SceneLook`
+on the composite pass's plain ACES (docs/16-homestead-in-engine.md, "The sunset").
 
 **Where the sun sets.** `DayNightCycle::sunPathYaw` turns the path of the sun
 and the moon round the scene, so a view gets its light from the side it wants

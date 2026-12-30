@@ -86,7 +86,8 @@ layout(set = 0, binding = 0, std140) uniform VeFrameGlobals {
     vec4 probeCapture;         // xyz = the point a probe's face is captured from (veIsCapture draws)
     VeReflectionProbe reflectionProbes[VE_MAX_REFLECTION_PROBES]; // with a lit cube, nearest the camera first
     vec4 cameraProbe;          // the probe that follows the camera (veCameraProbe): x = older cube, y = newer cube, z = share of the newer, w = range in metres (0 = none)
-    uvec4 lightVisibility;     // LightVisibilityPass's textures: sun (x), sky and bounce (y), their depth (z), lamps (w)
+    uvec4 lightVisibility;     // LightVisibilityPass's textures: sun (x), sky and bounce (y), their depth (z), the first four lamps that cast shadows (w)
+    uvec4 lampVisibility;      // x = its texture of the other ray-traced lamps' shadows (VE_INVALID = none this frame: veLampSlot in ve_lighting.glsl), y = indices of the first four (8 bits each), z = how many
 } frame;
 
 struct VeDirectionalLight {
@@ -99,7 +100,7 @@ struct VeDirectionalLight {
 
 struct VePointLight {
     vec4 positionRange;
-    vec4 color;
+    vec4 color;         // rgb * intensity, w = 1 to 4: the first four that cast shadows (channel in LightVisibilityPass's texture, from 1), else 0
     ivec4 shadow;       // cube index (-1 none), first view (without a cube: 1 = casts shadows but has no map), z = 1: ray-traced shadows, w = source radius (float bits)
     vec4 params;        // x = shadow bias, y = spot: 1 / (cos inner - cos outer), z = cookie texture (-1 none), w = chromatic aberration
     vec4 spot;          // spot lights: xyz = direction it shines, w = cos(outer angle); point lights: w = -2
@@ -492,6 +493,17 @@ float veLuminance(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 float veInterleavedGradientNoise(vec2 pixel)
 {
     return fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))));
+}
+
+// Two numbers in 0..1 for this frame, for rays that need a new pair every frame
+// (add them to a per-pixel offset, fract). The R2 sequence: any run of frames
+// covers the unit square evenly, so an average over frames converges. Never
+// derive the second number from the first: the pairs then lie on one line, and
+// the average keeps a fixed error per pixel however long it runs.
+vec2 veFrameNoise2()
+{
+    uint n = uint(frame.time.z);
+    return vec2(n * uvec2(3242174889u, 2447445414u)) / 4294967296.0; // (integers: exact at any frame)
 }
 
 // Hash functions (Dave Hoskins).

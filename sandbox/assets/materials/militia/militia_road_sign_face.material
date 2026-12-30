@@ -1,12 +1,54 @@
 {
-  "version": 1,
-  "mode": "Opaque",
   "albedo": "models/militia/tex/road_sign_face_albedo.png",
-  "roughness": 0.45,
+  "alphaCutoff": 0.5,
+  "baseColor": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+  ],
+  "emissive": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "emissiveIntensity": 1.0,
+  "emissiveTexture": "",
+  "fragmentShader": "",
+  "glass": false,
+  "height": "",
+  "iridescence": 0.0,
+  "iridescenceThickness": 250.0,
   "metallic": 0.0,
-  "retroReflection": 300.0,
-  "retroSpread": 1.0,
-  "retroRainbow": 0.5,
+  "metallicRoughness": "",
+  "mode": 0,
+  "normal": "",
+  "normalStrength": 1.0,
+  "occlusion": "",
+  "parallaxDepth": 0.0,
+  "parallaxShadow": 1.0,
+  "params": [],
+  "receiveDecals": false,
   "retroMask": "models/militia/tex/road_sign_face_mask.png",
-  "retroMaskTiling": 1.0
+  "retroMaskTiling": 1.0,
+  "retroRainbow": 0.15000000596046448,
+  "retroReflection": 4.0,
+  "retroSpread": 10.800000190734863,
+  "roughness": 0.44999998807907104,
+  "textures": [],
+  "translucency": 0.0,
+  "translucencyColor": [
+    1.0,
+    1.0,
+    1.0
+  ],
+  "translucencyTexture": "",
+  "uvScale": [
+    1.0,
+    1.0
+  ],
+  "version": 1,
+  "vertexColorWeight": 1.0,
+  "vertexOcclusion": 0.0,
+  "vertexShader": ""
 }

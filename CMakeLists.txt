@@ -3,7 +3,10 @@
 #
 #   ve_engine   static library  - the core engine            (engine/)
 #   ve_effects  static library  - optional visual add-ons     (effects/)
+#   ve_worldgen static library  - the world builder           (worldgen/)
+#   veworld     executable      - its command line            (worldgen/)
 #   savanna     executable      - test scene / demo game      (sandbox/)
+#   veditor     executable      - the editor for game projects (veditor/)
 #
 # Everything is output to <build>/bin:  bin/<game>, bin/shaders/*.spv, bin/assets/...
 #
@@ -28,6 +31,7 @@ cmake_minimum_required(VERSION 3.26) # 3.25: FetchContent SYSTEM; 3.26: copy_dir
 project(VulkanEngine VERSION 0.1.0 LANGUAGES C CXX)
 
 option(VE_BUILD_SANDBOX "Build the savanna test scene" ${PROJECT_IS_TOP_LEVEL})
+option(VE_BUILD_EDITOR "Build veditor, the standalone editor for game projects (docs/29-game-projects.md)" ${PROJECT_IS_TOP_LEVEL})
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -60,12 +64,19 @@ include(Docs)           # 'docs' target: API reference (when Doxygen is installe
 
 add_subdirectory(engine)
 add_subdirectory(effects)
+option(VE_BUILD_WORLDGEN "Build the world builder: ve_worldgen, its editor window and veworld (docs/28-world-builder.md)" ${PROJECT_IS_TOP_LEVEL})
+if(VE_BUILD_WORLDGEN)
+    add_subdirectory(worldgen)
+endif()
 if(VE_BUILD_SANDBOX)
     add_subdirectory(sandbox)
 endif()
 option(VE_BUILD_TESTBED "Build the testbed (engine feature checks, testbed/README.md)" ${PROJECT_IS_TOP_LEVEL})
 if(VE_BUILD_TESTBED)
     add_subdirectory(testbed)
+endif()
+if(VE_BUILD_EDITOR)
+    add_subdirectory(veditor)
 endif()
 
 # Lets games find_package(VulkanEngine) against this build folder and link the

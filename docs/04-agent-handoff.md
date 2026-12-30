@@ -67,6 +67,11 @@ For each roadmap item:
 paths touch (uncommitted work, else the last commit; `--base origin/main` for the
 whole branch) and exits 1 if anything failed. Logs go to `build/test-logs/`.
 
+**The standalone editor** has its own checks on real project folders, headless:
+`python3 tools/test_editor.py [--build-dir build-vs] [--shots <dir>] [edit hub code faults play package]`
+(three side by side, about two minutes; the last four need an MSVC build).
+`tools/test.py` runs it when the change touches `veditor/` or `ve/app/Game*`.
+
 | Tier | What runs | Time |
 |---|---|---|
 | 0 `--tier 0` | build (savanna, testbed), `check_layering.py`, `check_docs.py --changed` | about a minute |
@@ -130,7 +135,7 @@ layers report an error while it runs (`VE_VALIDATION=1` turns them on in Release
 | Clean shutdown | send SIGTERM (`timeout 10 ./savanna`): SDL turns it into a normal quit, so the whole shutdown path runs |
 | Benchmark | `VE_HEADLESS=1 VE_BENCH=120,30 SAVANNA_TIME=17.6 SAVANNA_WEATHER=0 ./savanna` (Release) → `[bench]` lines: main-thread CPU ms, frame ms, physics step, total and per-pass GPU ms, then exit |
 | Screenshot | `VE_HEADLESS=1 VE_CAPTURE=shot.png VE_CAPTURE_FRAME=60 ./savanna` (any test hook works alongside). On a software rasteriser `veSampleGrad` filters anisotropically itself so the ground looks as it does on a GPU (`VE_SOFTWARE_ANISOTROPY=0`: lavapipe's own, blurred result) |
-| Driving clip | `SAVANNA_SCENE=scenes/militia_outpost.json VE_HEADLESS=1 VE_FIXED_DT=0.0833333 SAVANNA_DRIVE="0.6:0:0;2.2:0.45:1;1.0:-1:0" SAVANNA_RECORD=frames ./savanna` gets in the nearest vehicle, drives the script (`seconds:throttle:steering[:handBrake]` segments), writes every frame to `frames/frame_NNNN.png`, logs the path (`[drive]` lines) and quits; then `ffmpeg -framerate 12 -i frames/frame_%04d.png clip.mp4`. Try a route first with `VE_NULL_GPU=1` (no rendering, same physics with the same `VE_FIXED_DT`) |
+| Driving clip | `SAVANNA_SCENE=scenes/militia_outpost.json VE_HEADLESS=1 VE_FIXED_DT=0.0833333 SAVANNA_DRIVE="0.6:0:0;2.2:0.45:1;1.0:-1:0" SAVANNA_RECORD=frames ./savanna` gets in the nearest vehicle, drives the script (`seconds:throttle:steering[:handBrake]` segments), writes every frame to `frames/frame_NNNN.png`, logs the path (`[drive]` lines) and quits; then `ffmpeg -framerate 12 -i frames/frame_%04d.png clip.mp4`. `SAVANNA_DRIVE="road:<name>[:<m/s>]"` follows the `TerrainSpline` of that name from its nearer end instead and reports time, distance from its middle, lean and what it bumped into. Try a route first with `VE_NULL_GPU=1` (no rendering, same physics with the same `VE_FIXED_DT`) |
 | Upscaling | add `VE_UPSCALER=temporal VE_RENDER_SCALE=0.5` (or `VE_UPSCALER=dlss|fsr|xess VE_UPSCALE_QUALITY=performance`: TAA fallback without the SDK and runtime) to any run; the autotest's stump step checks the sizes (`[autotest] upscaling:`). DLSS / FSR / XeSS code compiles only with `-DVE_DLSS_SDK_DIR` / `-DVE_FSR_SDK_DIR` / `-DVE_XESS_SDK_DIR`; `render.vendor_upscaler_fallback` checks the fallback |
 | Big worlds in the editor | `SAVANNA_EDITORTEST=bigworld VE_HEADLESS=1 ./savanna` → `[editortest] big world:` lines (savanna switched to sector files in /tmp: Edit mode streams and cooks around the camera, save splits the outposts out, an edit rewrites one file, reopen far away reads none, the edit is back), then exit |
 | Ray tracing A/B | ray tracing GPUs: `VE_HEADLESS=1 SAVANNA_TIME=16.5 SAVANNA_WEATHER=0 VE_CAPTURE=a.png VE_CAPTURE_FRAME=90 VE_BENCH=30,100 ./savanna`, then the same with `VE_RAY_TRACING=0` (no ray tracing at all), `SAVANNA_RT_SHADOWS=0` (cascaded sun shadows) or `SAVANNA_RT_FX=0` (screen-space GI / reflections). `SAVANNA_RT_LOD_BIAS=<n>`, `SAVANNA_SUN_SIZE=<degrees>` tune. Views worth comparing: fog shafts `SAVANNA_TIME=17.6 SAVANNA_WEATHER=1`; fire shadows `SAVANNA_TIME=21.3 SAVANNA_POSE=27,3.4,17,45,-10`; water reflections `SAVANNA_TIME=16.5 SAVANNA_POSE=-66,5,98,135,-10`. The autotest's `ray tracing:` lines check structures, skinned refits, effects and switching off / on (`not supported` elsewhere) |

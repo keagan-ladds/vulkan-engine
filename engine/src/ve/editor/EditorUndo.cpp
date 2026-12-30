@@ -61,6 +61,7 @@ void Editor::applyStates(const std::vector<ObjectState>& states)
 void Editor::pushUndo(UndoEntry entry)
 {
     m_editBeforeValid = false; // something changed
+    m_dirty = true;
     m_undo.push_back(std::move(entry));
     if (m_undo.size() > 200) m_undo.erase(m_undo.begin());
     m_redo.clear();
@@ -72,6 +73,7 @@ void Editor::undo()
     UndoEntry e = std::move(m_undo.back());
     m_undo.pop_back();
     applyStates(e.before);
+    m_dirty = true;
     m_status = "Undo: " + e.label;
     m_statusTime = 2.0f;
     m_redo.push_back(std::move(e));
@@ -83,6 +85,7 @@ void Editor::redo()
     UndoEntry e = std::move(m_redo.back());
     m_redo.pop_back();
     applyStates(e.after);
+    m_dirty = true;
     m_status = "Redo: " + e.label;
     m_statusTime = 2.0f;
     m_undo.push_back(std::move(e));
@@ -166,6 +169,17 @@ GameObject* Editor::duplicate(GameObject& object)
         copy->persistent = true;
     }
     return copy;
+}
+
+Json Editor::editedScene() const
+{
+    return m_mode == Mode::Play && !m_playSnapshot.is_null() ? m_playSnapshot : SceneSerializer::serializeScene(m_engine->scene());
+}
+
+void Editor::sceneReplaced()
+{
+    m_editBeforeValid = false;
+    m_inspectScratch.clear();
 }
 
 void Editor::restoreSnapshot(const Json& snapshot)

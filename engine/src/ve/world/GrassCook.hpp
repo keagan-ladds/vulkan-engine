@@ -98,6 +98,7 @@ private:
 
     Inputs m_in;
     int m_texels = 0;
+    uint64_t m_uid; ///< tells current()'s thread-local memo apart
     mutable std::mutex m_mutex;
     mutable std::unordered_map<int64_t, std::shared_ptr<const grass_cook::Sector>> m_current;
     mutable std::unordered_map<int64_t, uint64_t> m_stamps;

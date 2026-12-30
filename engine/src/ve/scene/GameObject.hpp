@@ -200,6 +200,11 @@ public:
     uint64_t prefabPart = 0;
     bool runInEditor = false;     ///< Keeps updating while the editor has the game paused (and while loading).
     bool hideInHierarchy = false; ///< Not listed in the editor's hierarchy (editor internals, helpers).
+    /// Switched off after a mistake in its code: none of its or its
+    /// components' hooks run (Scene::setHookGuard).
+    bool faulted() const { return m_faulted; }
+    /// Switches it off or on again, without changing what is saved (unlike setActive).
+    void setFaulted(bool faulted) { m_faulted = faulted; }
 
     /// Parents this object under another.
     /// @param parent the new parent (null = make it a root).
@@ -278,6 +283,7 @@ private:
     bool m_started = false;
     bool m_destroyed = false;
     bool m_tornDown = false;      ///< onDestroy() has run (Scene::flushDestroyed)
+    bool m_faulted = false;       ///< faulted()
     bool m_queuedStart = false;   ///< in Scene::m_unstarted (it or a component still needs start())
     uint8_t m_componentsNoHook = 0; ///< HookBits no component of this object overrides
 };

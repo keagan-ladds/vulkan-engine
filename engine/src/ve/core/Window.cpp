@@ -13,6 +13,10 @@ Window::Window(const std::string& title, int width, int height, bool hidden, boo
     // The game has its own main() (SDL_MAIN_HANDLED, no SDL2main): tell SDL
     // the platform setup SDL_main would have done isn't needed.
     SDL_SetMainReady();
+    // Windows: every pixel is ours, on any monitor. Without it Windows draws the
+    // window smaller by the display's scaling and stretches it (soft at 150 %).
+    // (The environment's SDL_WINDOWS_DPI_AWARENESS goes first.)
+    SDL_SetHint(SDL_HINT_WINDOWS_DPI_AWARENESS, "permonitorv2");
     if (windowless) {
         // Events only (quit signals, timers): no display, no window.
         m_windowless = true;
@@ -85,12 +89,124 @@ void Window::setTitle(const std::string& title)
     if (m_window) SDL_SetWindowTitle(m_window, title.c_str());
 }
 
+int Window::displayIndex(int display) const
+{
+    if (display < 0 || display >= SDL_GetNumVideoDisplays()) display = SDL_GetWindowDisplayIndex(m_window);
+    return std::max(0, display);
+}
+
+bool Window::setDisplay(const DisplaySettings& settings)
+{
+    if (!m_window) return false;
+    const int screen = displayIndex(settings.display);
+    glm::ivec2 size(settings.width, settings.height);
+    if (size.x <= 0 || size.y <= 0) {
+        size = desktopResolution(screen);
+        if (settings.mode == WindowMode::Windowed) size = size * 3 / 4;
+    }
+    // Back to a plain window first: a window is moved to another display, and changes its size, only as one.
+    bool ok = SDL_SetWindowFullscreen(m_window, 0) == 0;
+    const bool move = screen != SDL_GetWindowDisplayIndex(m_window);
+    if (settings.mode == WindowMode::Windowed) {
+        SDL_RestoreWindow(m_window); // (a maximised one keeps its size otherwise)
+        SDL_SetWindowSize(m_window, size.x, size.y);
+        SDL_SetWindowPosition(m_window, SDL_WINDOWPOS_CENTERED_DISPLAY(screen), SDL_WINDOWPOS_CENTERED_DISPLAY(screen));
+    } else {
+        if (move) SDL_SetWindowPosition(m_window, SDL_WINDOWPOS_CENTERED_DISPLAY(screen), SDL_WINDOWPOS_CENTERED_DISPLAY(screen));
+        if (settings.mode == WindowMode::Fullscreen) {
+            SDL_DisplayMode wanted{}, closest{};
+            wanted.w = size.x;
+            wanted.h = size.y;
+            if (!SDL_GetClosestDisplayMode(screen, &wanted, &closest)) SDL_GetDesktopDisplayMode(screen, &closest); // (larger than any)
+            ok &= SDL_SetWindowDisplayMode(m_window, &closest) == 0;
+        }
+        ok &= SDL_SetWindowFullscreen(m_window, settings.mode == WindowMode::Fullscreen ? SDL_WINDOW_FULLSCREEN : SDL_WINDOW_FULLSCREEN_DESKTOP) == 0;
+    }
+    m_resized = true;
+    return ok;
+}
+
+DisplaySettings Window::display() const
+{
+    DisplaySettings now;
+    if (!m_window) {
+        now.width = int(m_size.width);
+        now.height = int(m_size.height);
+        return now;
+    }
+    const Uint32 full = SDL_GetWindowFlags(m_window) & SDL_WINDOW_FULLSCREEN_DESKTOP; // (contains the bit of SDL_WINDOW_FULLSCREEN)
+    now.mode = full == SDL_WINDOW_FULLSCREEN_DESKTOP ? WindowMode::Borderless : full != 0 ? WindowMode::Fullscreen : WindowMode::Windowed;
+    now.display = displayIndex(-1);
+    SDL_DisplayMode mode{};
+    if (now.mode == WindowMode::Fullscreen && SDL_GetWindowDisplayMode(m_window, &mode) == 0) {
+        now.width = mode.w;
+        now.height = mode.h;
+    } else {
+        SDL_GetWindowSize(m_window, &now.width, &now.height);
+    }
+    return now;
+}
+
+std::vector<glm::ivec2> Window::resolutions(int display) const
+{
+    std::vector<glm::ivec2> all;
+    if (!m_window) return all;
+    const int screen = displayIndex(display);
+    for (int i = 0; i < SDL_GetNumDisplayModes(screen); ++i) { // (one for each refresh rate and format)
+        SDL_DisplayMode mode{};
+        if (SDL_GetDisplayMode(screen, i, &mode) == 0) all.emplace_back(mode.w, mode.h);
+    }
+    std::sort(all.begin(), all.end(), [](glm::ivec2 a, glm::ivec2 b) { return a.x != b.x ? a.x < b.x : a.y < b.y; });
+    all.erase(std::unique(all.begin(), all.end()), all.end());
+    return all;
+}
+
+glm::ivec2 Window::desktopResolution(int display) const
+{
+    SDL_DisplayMode mode{};
+    if (!m_window || SDL_GetDesktopDisplayMode(displayIndex(display), &mode) != 0) return {0, 0};
+    return {mode.w, mode.h};
+}
+
+std::vector<std::string> Window::displayNames() const
+{
+    std::vector<std::string> names;
+    for (int i = 0; m_window && i < SDL_GetNumVideoDisplays(); ++i) {
+        const char* name = SDL_GetDisplayName(i);
+        names.emplace_back(name ? name : "Display " + std::to_string(i + 1));
+    }
+    return names;
+}
+
 VkExtent2D Window::drawableSize() const
 {
     if (m_windowless) return m_size;
     int w = 0, h = 0;
     SDL_Vulkan_GetDrawableSize(m_window, &w, &h);
     return {static_cast<uint32_t>(w), static_cast<uint32_t>(h)};
+}
+
+glm::vec2 Window::size() const
+{
+    if (m_windowless) return {float(m_size.width), float(m_size.height)};
+    int w = 0, h = 0;
+    SDL_GetWindowSize(m_window, &w, &h);
+    return {float(w), float(h)};
+}
+
+float Window::displayScale() const
+{
+    if (m_windowless) return 1.0f;
+#ifdef _WIN32
+    float dpi = 0.0f;
+    const int display = SDL_GetWindowDisplayIndex(m_window);
+    if (display < 0 || SDL_GetDisplayDPI(display, nullptr, &dpi, nullptr) != 0 || dpi <= 0.0f) return 1.0f;
+    return std::max(1.0f, dpi / 96.0f);
+#else
+    // Elsewhere the system scales the window's units itself (macOS, Wayland).
+    const float w = size().x;
+    return w > 0.0f ? std::max(1.0f, float(drawableSize().width) / w) : 1.0f;
+#endif
 }
 
 std::vector<const char*> Window::requiredVulkanExtensions() const

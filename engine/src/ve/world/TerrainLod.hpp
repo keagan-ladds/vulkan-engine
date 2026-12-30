@@ -47,7 +47,7 @@ public:
     struct Settings {
         int nodeCells = 32;          ///< cells per node side
         float lodFactor = 2.5f;      ///< split within lodFactor x node size
-        size_t maxNodes = 1500;      ///< meshes kept (least recently drawn are freed beyond this)
+        size_t maxNodes = 1500;      ///< meshes kept (beyond this the least recently used are freed, never those the view needs)
         uint32_t uploadsPerFrame = 12; ///< Finished meshes uploaded per frame at most.
     };
     /// A node chosen for drawing this frame.

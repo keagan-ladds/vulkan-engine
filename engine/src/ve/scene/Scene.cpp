@@ -194,7 +194,7 @@ void Scene::forActive(uint8_t hook, bool editorOnly, Fn&& fn)
     // vector does not change size while we iterate.
     for (size_t i = 0; i < m_objects.size(); ++i) {
         GameObject* o = m_objects[i].get();
-        if (o->m_destroyed || (editorOnly && !o->runInEditor)) continue;
+        if (o->m_destroyed || o->m_faulted || (editorOnly && !o->runInEditor)) continue;
         // Nothing here implements this hook (most objects: terrain chunks,
         // model nodes, static props): skip without walking the hierarchy.
         if (o->m_started && (o->m_noHook & hook) && (o->m_componentsNoHook & hook)) continue;
@@ -203,7 +203,7 @@ void Scene::forActive(uint8_t hook, bool editorOnly, Fn&& fn)
         if (!o->m_started && o->m_queuedStart) continue;
         if (!o->m_started) {
             o->m_started = true;
-            o->start();
+            guardHook(o, "start", [&] { o->start(); });
         }
         fn(*o);
     }
@@ -241,13 +241,14 @@ private:
 } // namespace
 
 template <class Hook>
-void Scene::callComponents(GameObject& o, uint8_t bit, Hook&& hook)
+void Scene::callComponents(GameObject& o, uint8_t bit, const char* name, Hook&& hook)
 {
     if (o.m_componentsNoHook & bit) return;
     uint8_t none = bit;
     for (Component* c : ComponentSnapshot(o.m_components)) {
         if (c->m_removed) continue;
-        if (c->enabled && c->m_started) hook(*c);
+        if (o.m_faulted) return;
+        if (c->enabled && c->m_started) guardHook(&o, name, [&] { hook(*c); });
         none &= c->m_noHook; // unknown (not run yet) counts as implemented
     }
     // (Components added during the loop reset the mask in attachComponent.)
@@ -287,14 +288,14 @@ void Scene::startPending(float budgetMs)
             break;
         }
         o->m_queuedStart = false;
-        if (o->m_destroyed) continue;
+        if (o->m_destroyed || o->m_faulted) continue;
         if (!o->activeInHierarchy()) {
             queueStart(o); // starts once it's active
             continue;
         }
         if (!o->m_started) {
             o->m_started = true;
-            o->start();
+            guardHook(o, "start", [&] { o->start(); });
         }
         // Components added at any point get start() before their first update.
         // (Ones added by these start() calls queue the object for next frame.)
@@ -302,7 +303,7 @@ void Scene::startPending(float budgetMs)
             if (c->m_started || c->m_removed) continue;
             if (c->enabled) {
                 c->m_started = true;
-                c->start();
+                guardHook(o, "start", [&] { c->start(); });
             } else {
                 queueStart(o); // starts when enabled
             }
@@ -313,33 +314,33 @@ void Scene::startPending(float budgetMs)
 
 void Scene::fixedUpdate(float dt)
 {
-    forActive(kHookFixedUpdate, false, [dt](GameObject& o) {
-        if (!(o.m_noHook & kHookFixedUpdate)) o.fixedUpdate(dt);
-        callComponents(o, kHookFixedUpdate, [dt](Component& c) { c.fixedUpdate(dt); });
+    forActive(kHookFixedUpdate, false, [this, dt](GameObject& o) {
+        if (!(o.m_noHook & kHookFixedUpdate)) guardHook(&o, "fixedUpdate", [&] { o.fixedUpdate(dt); });
+        callComponents(o, kHookFixedUpdate, "fixedUpdate", [dt](Component& c) { c.fixedUpdate(dt); });
     });
 }
 
 void Scene::update(float dt, bool editorOnly)
 {
-    forActive(kHookUpdate, editorOnly, [dt](GameObject& o) {
-        if (!(o.m_noHook & kHookUpdate)) o.update(dt);
-        callComponents(o, kHookUpdate, [dt](Component& c) { c.update(dt); });
+    forActive(kHookUpdate, editorOnly, [this, dt](GameObject& o) {
+        if (!(o.m_noHook & kHookUpdate)) guardHook(&o, "update", [&] { o.update(dt); });
+        callComponents(o, kHookUpdate, "update", [dt](Component& c) { c.update(dt); });
     });
 }
 
 void Scene::lateUpdate(float dt, bool editorOnly)
 {
-    forActive(kHookLateUpdate, editorOnly, [dt](GameObject& o) {
-        if (!(o.m_noHook & kHookLateUpdate)) o.lateUpdate(dt);
-        callComponents(o, kHookLateUpdate, [dt](Component& c) { c.lateUpdate(dt); });
+    forActive(kHookLateUpdate, editorOnly, [this, dt](GameObject& o) {
+        if (!(o.m_noHook & kHookLateUpdate)) guardHook(&o, "lateUpdate", [&] { o.lateUpdate(dt); });
+        callComponents(o, kHookLateUpdate, "lateUpdate", [dt](Component& c) { c.lateUpdate(dt); });
     });
 }
 
 void Scene::onGui()
 {
-    forActive(kHookGui, false, [](GameObject& o) {
-        if (!(o.m_noHook & kHookGui)) o.onGui();
-        callComponents(o, kHookGui, [](Component& c) { c.onGui(); });
+    forActive(kHookGui, false, [this](GameObject& o) {
+        if (!(o.m_noHook & kHookGui)) guardHook(&o, "onGui", [&] { o.onGui(); });
+        callComponents(o, kHookGui, "onGui", [](Component& c) { c.onGui(); });
     });
 }
 
@@ -355,10 +356,10 @@ void Scene::destroyNow(GameObject* o)
             c->m_removed = true;
             again = true;
             unregisterComponent(c);
-            if (c->m_started) c->onDestroy();
+            if (c->m_started) guardHook(o, "onDestroy", [&] { c->onDestroy(); });
         }
     }
-    if (o->m_started) o->onDestroy();
+    if (o->m_started) guardHook(o, "onDestroy", [&] { o->onDestroy(); });
     o->m_transform.setParent(nullptr, false);
 }
 

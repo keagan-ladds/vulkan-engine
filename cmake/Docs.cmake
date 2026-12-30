@@ -1,7 +1,7 @@
 # =============================================================================
 # API reference: `cmake --build build --target docs` -> build/docs/html/index.html
 #
-# Doxygen over the public headers (engine/src, effects/src) plus the docs/*.md
+# Doxygen over the public headers (engine/src, effects/src, worldgen) plus the docs/*.md
 # guides, styled with doxygen-awesome-css. Only added when Doxygen is installed
 # (it is optional: nothing else needs it). tools/check_docs.py uses the same
 # configuration to list undocumented declarations.

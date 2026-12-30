@@ -182,8 +182,8 @@ public:
     float sunDiskSize = 1.0f;   ///< vfx::AtmospherePass::sunDiskSize: the sun's disc in the sky, times its real size (0.27 degrees of radius). Only how it looks: light and shadows stay as they are
     float sunDiskBrightness = 40.0f; ///< vfx::AtmospherePass::sunDiskBrightness: multiplier on the disc's radiance (a lower one lets a big disc keep its colour)
     float bloom = 0.05f;        ///< vfx::BloomPass::intensity
-    bool grading = false;       ///< vfx::ColorGradingPass on, with the settings below
-    int tonemapper = 2;         ///< ColorGradingSettings::Tonemapper (0 ACES fitted, 1 ACES Hill, 2 AgX, 3 filmic, 4 Reinhard, 5 Khronos neutral, 6 none: the frame is the scene-linear value clipped at 1, to measure light, 8 Gran Turismo 7). A `viewLut` goes before it
+    bool grading = true;        ///< vfx::ColorGradingPass on, with the settings below
+    int tonemapper = 8;         ///< ColorGradingSettings::Tonemapper (0 ACES fitted, 1 ACES Hill, 2 AgX, 3 filmic, 4 Reinhard, 5 Khronos neutral, 6 none: the frame is the scene-linear value clipped at 1, to measure light, 8 Gran Turismo 7). A `viewLut` goes before it
     /// Asset path of a view LUT (ColorGradingSettings::viewLut, written by tools/blender/view_lut.py): the display
     /// transform of Blender in place of `tonemapper`, so a colour shows as it does there. Its look carries the
     /// contrast: leave `contrast` at 1. Empty = none; a file that isn't there falls back to `tonemapper`.

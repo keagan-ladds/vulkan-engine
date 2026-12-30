@@ -55,6 +55,24 @@ constexpr int kTileSamples = TerrainData::kTileCells + 1; // per tile side (neig
 
 int floorDiv(int a, int b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
 
+// "Desert:1, Savannah:2" -> names with their pixel values (entries without a number are left out).
+std::vector<std::pair<std::string, int>> parseBiomeMapNames(const std::string& text)
+{
+    std::vector<std::pair<std::string, int>> out;
+    std::stringstream ss(text);
+    for (std::string part; std::getline(ss, part, ',');) {
+        const size_t colon = part.rfind(':');
+        if (colon == std::string::npos) continue;
+        const size_t a = part.find_first_not_of(" \t"), b = part.find_last_not_of(" \t", colon == 0 ? 0 : colon - 1);
+        if (a == std::string::npos || b == std::string::npos || a >= colon) continue;
+        try {
+            out.push_back({part.substr(a, b - a + 1), std::stoi(part.substr(colon + 1))});
+        } catch (const std::exception&) {
+        }
+    }
+    return out;
+}
+
 } // namespace
 
 // -----------------------------------------------------------------------------
@@ -95,6 +113,11 @@ TerrainData::TerrainData(const TerrainShape& shape, glm::vec3 centre, std::vecto
     origin = glm::vec2(centre.x, centre.z) - glm::vec2(float(res - 1) * cellSize * 0.5f);
     for (const auto& b : m_biomes) biomeNames.push_back(b.name);
     if (biomeNames.empty()) biomeNames.push_back("Default");
+    if (shape.biomeMapData) {
+        m_biomeMapIndex.assign(256, -1);
+        for (const auto& [name, value] : parseBiomeMapNames(shape.biomeMapNames))
+            if (value >= 0 && value < 256) m_biomeMapIndex[size_t(value)] = biomeIndex(name);
+    }
     for (auto& [pos, st] : stamps) {
         const int biome = st.biome.empty() ? -1 : biomeIndex(st.biome);
         m_stamps.push_back({pos, std::move(st), biome});
@@ -176,6 +199,24 @@ TerrainData::TerrainData(const TerrainShape& shape, glm::vec3 centre, std::vecto
     }
     const size_t tileBytes = size_t(kTileSamples) * kTileSamples * sizeof(float) * (1 + biomeNames.size());
     m_maxTiles = std::max<size_t>(16, cacheBytes / tileBytes);
+}
+
+float TerrainStampShape::reach() const
+{
+    const float shape = mode == Mode::Image ? std::max(imageSize, 0.0f) * 0.70711f : radius + falloff; // (its corners, however it is turned)
+    return std::max(shape, biome.empty() ? 0.0f : biomeRadius + biomeFalloff);
+}
+
+float TerrainStampShape::imageHeight(glm::vec2 offset) const
+{
+    if (!imageData || imageSize <= 0.0f) return 0.0f;
+    // Into the object's own axes: R_y(yaw) takes its (x, z) to (c x + s z, -s x + c z).
+    const float c = std::cos(yaw), s = std::sin(yaw);
+    const glm::vec2 local(c * offset.x - s * offset.y, s * offset.x + c * offset.y);
+    const float edge = 0.5f * imageSize - std::max(std::abs(local.x), std::abs(local.y)); // m inside the image
+    if (edge <= 0.0f) return 0.0f;
+    const float w = falloff > 0.0f ? smooth(0.0f, falloff, edge) : 1.0f;
+    return w * height * imageData->sample(local.x / imageSize + 0.5f, local.y / imageSize + 0.5f);
 }
 
 float TerrainHeightmap::sample(float u, float v) const
@@ -424,6 +465,10 @@ float TerrainData::baseHeight(glm::vec2 p) const
     }
     for (const Stamp& st : m_stamps) {
         const TerrainStampShape& s = st.s;
+        if (s.mode == TerrainStampShape::Mode::Image) {
+            h += s.imageHeight(p - glm::vec2(st.pos.x, st.pos.z));
+            continue;
+        }
         const float dist = glm::length(p - glm::vec2(st.pos.x, st.pos.z));
         const float w = 1.0f - smooth(s.radius, s.radius + std::max(s.falloff, 0.01f), dist);
         if (w <= 0.0f) continue;
@@ -468,6 +513,24 @@ void TerrainData::generateBiomes(glm::vec2 p, float h, float slope, float* w) co
         }
         w[b] = r;
     }
+    // Later biomes paint over earlier ones; biome 0 gets what's left.
+    const auto settle = [nb](float* v) {
+        float remaining = 1.0f;
+        for (size_t b = nb - 1; b >= 1; --b) {
+            v[b] = std::clamp(v[b], 0.0f, 1.0f) * remaining;
+            remaining -= v[b];
+        }
+        v[0] = remaining;
+    };
+    // A biome map: its regions over the rules, and what's painted below over both.
+    thread_local std::vector<float> regions;
+    const bool mapped = !m_biomeMapIndex.empty();
+    if (mapped) {
+        settle(w);
+        mapBiomes(p, w);
+        regions.assign(w, w + nb);
+        std::fill(w, w + nb, 0.0f);
+    }
     for (const Stamp& st : m_stamps) {
         if (st.biome <= 0) continue;
         const float dist = glm::length(p - glm::vec2(st.pos.x, st.pos.z));
@@ -487,14 +550,12 @@ void TerrainData::generateBiomes(glm::vec2 p, float h, float slope, float* w) co
         road = std::max(road, k);
     }
     if ((!m_rivers.empty() || !m_lakes.empty()) && road < 1.0f) paintWaterBiomes(p, w, 1.0f - road);
-    // Later biomes paint over earlier ones; biome 0 gets what's left.
-    float remaining = 1.0f;
-    for (size_t b = nb - 1; b >= 1; --b) {
-        const float v = std::clamp(w[b], 0.0f, 1.0f) * remaining;
-        w[b] = v;
-        remaining -= v;
+    settle(w);
+    if (mapped) {
+        const float unpainted = w[0];
+        w[0] = 0.0f;
+        for (size_t b = 0; b < nb; ++b) w[b] += unpainted * regions[b];
     }
-    w[0] = remaining;
 
     // Painted biomes (editor brush) blend over the rules.
     if (m_edits.empty()) return;
@@ -516,6 +577,34 @@ void TerrainData::generateBiomes(glm::vec2 p, float h, float slope, float* w) co
     if (total <= 0.0f) return;
     const float keep = 1.0f - std::min(total, 1.0f);
     for (size_t b = 0; b < nb; ++b) w[b] = w[b] * keep + painted[b];
+}
+
+void TerrainData::mapBiomes(glm::vec2 p, float* w) const
+{
+    const TerrainHeightmap& map = *m_shape.biomeMapData;
+    if (map.width < 2 || map.height < 2) return;
+    const float extent = float(res - 1) * cellSize;
+    const glm::vec2 last(float(map.width - 1), float(map.height - 1));
+    const glm::vec2 c = glm::clamp((p - origin) / extent, glm::vec2(0.0f), glm::vec2(1.0f)) * last;
+    // A tent over the pixels within the blend width; one pixel wide it is plain interpolation between them.
+    const glm::vec2 r = glm::clamp(0.5f * m_shape.biomeMapBlend * last / extent, glm::vec2(1.0f), glm::vec2(16.0f));
+    const int x0 = std::max(0, int(std::ceil(c.x - r.x))), x1 = std::min(map.width - 1, int(std::floor(c.x + r.x)));
+    const int z0 = std::max(0, int(std::ceil(c.y - r.y))), z1 = std::min(map.height - 1, int(std::floor(c.y + r.y)));
+    const size_t nb = biomeNames.size();
+    thread_local std::vector<float> share;
+    share.assign(nb, 0.0f);
+    float total = 0.0f, listed = 0.0f;
+    for (int z = z0; z <= z1; ++z)
+        for (int x = x0; x <= x1; ++x) {
+            const float k = (1.0f - std::abs(float(x) - c.x) / r.x) * (1.0f - std::abs(float(z) - c.y) / r.y);
+            total += k;
+            const int biome = m_biomeMapIndex[map.samples[size_t(z) * size_t(map.width) + size_t(x)] / 257u]; // (8-bit pixels are widened to 16)
+            if (biome < 0) continue;
+            share[size_t(biome)] += k;
+            listed += k;
+        }
+    if (total <= 0.0f) return;
+    for (size_t b = 0; b < nb; ++b) w[b] = w[b] * (1.0f - listed / total) + share[b] / total;
 }
 
 glm::vec3 TerrainData::groundColor(const TerrainLook& look, glm::vec2 p, float h, glm::vec3 n, const float* weights,
@@ -954,6 +1043,16 @@ Json Terrain::editState() const
         const auto t = file.empty() ? std::filesystem::file_time_type{} : std::filesystem::last_write_time(file, ec);
         j.push_back(uint64_t(t.time_since_epoch().count()));
     }
+    if (!biomeMap.empty()) { // (so does the biome map)
+        std::error_code ec;
+        std::filesystem::path file;
+        try {
+            file = engine().assets().resolve(biomeMap);
+        } catch (const std::exception&) {
+        }
+        const auto t = file.empty() ? std::filesystem::file_time_type{} : std::filesystem::last_write_time(file, ec);
+        j.push_back(uint64_t(t.time_since_epoch().count()));
+    }
     // (Stamps, roads and masks are tracked one by one: roadsChanged().)
     return j;
 }
@@ -985,12 +1084,74 @@ std::shared_ptr<const TerrainHeightmap> Terrain::loadedHeightmap() const
     return m_heightmap;
 }
 
+std::shared_ptr<const TerrainHeightmap> Terrain::loadedBiomeMap() const
+{
+    if (biomeMap.empty()) {
+        m_biomeMap.reset();
+        m_biomeMapKey.clear();
+        return nullptr;
+    }
+    std::string key = biomeMap;
+    try {
+        std::error_code ec;
+        key += "|" + std::to_string(std::filesystem::last_write_time(engine().assets().resolve(biomeMap), ec).time_since_epoch().count());
+    } catch (const std::exception&) {
+    }
+    if (key != m_biomeMapKey) {
+        m_biomeMapKey = key;
+        try {
+            m_biomeMap = TerrainHeightmap::load(biomeMap);
+            log::info("Terrain: biome map {} ({}x{})", biomeMap, m_biomeMap->width, m_biomeMap->height);
+        } catch (const std::exception& e) {
+            m_biomeMap.reset();
+            log::warn("Terrain: biome map {}", e.what());
+        }
+    }
+    return m_biomeMap;
+}
+
+TerrainStampShape Terrain::stampShape(TerrainStamp& stamp) const
+{
+    TerrainStampShape shape = stamp;
+    if (shape.mode != TerrainStampShape::Mode::Image) return shape;
+    const glm::vec3 x = stamp.transform().rotation() * glm::vec3(1.0f, 0.0f, 0.0f);
+    shape.yaw = std::atan2(-x.z, x.x);
+    shape.imageData = nullptr;
+    if (shape.image.empty()) return shape;
+    std::string key = shape.image;
+    try {
+        std::error_code ec;
+        key += "|" + std::to_string(std::filesystem::last_write_time(engine().assets().resolve(shape.image), ec).time_since_epoch().count());
+    } catch (const std::exception&) {
+    }
+    auto& [loadedKey, image] = m_stampImages[shape.image];
+    if (key != loadedKey) {
+        loadedKey = key;
+        image = nullptr;
+        try {
+            image = TerrainHeightmap::load(shape.image);
+        } catch (const std::exception& e) {
+            log::warn("Terrain: stamp '{}': image {}", stamp.gameObject().name(), e.what());
+        }
+    }
+    shape.imageData = image;
+    return shape;
+}
+
+uint64_t Terrain::stampInputs(TerrainStamp& stamp) const
+{
+    if (stamp.mode != TerrainStampShape::Mode::Image) return 0;
+    const TerrainStampShape shape = stampShape(stamp);
+    const uint64_t contents = shape.imageData ? shape.imageData->hash : 0;
+    return terrain_cook::hashBytes(&shape.yaw, sizeof(shape.yaw), contents);
+}
+
 std::shared_ptr<TerrainData> Terrain::generate(bool quiet) const
 {
     // A snapshot of the inputs: samples are generated lazily, tile by tile.
     std::vector<std::pair<glm::vec3, TerrainStampShape>> stamps;
     scene().forEach<TerrainStamp>([&](TerrainStamp& s) {
-        if (s.isActive()) stamps.push_back({s.transform().position(), s});
+        if (s.isActive()) stamps.push_back({s.transform().position(), stampShape(s)});
     });
     const size_t stampCount = stamps.size();
     TerrainOverlays overlays;
@@ -1024,6 +1185,11 @@ std::shared_ptr<TerrainData> Terrain::generate(bool quiet) const
     });
     TerrainShape shape = *this;
     shape.heightmapData = loadedHeightmap();
+    shape.biomeMapData = loadedBiomeMap();
+    if (shape.biomeMapData)
+        for (const auto& [mapped, value] : parseBiomeMapNames(biomeMapNames))
+            if (std::none_of(biomes.begin(), biomes.end(), [&](const TerrainBiome& b) { return b.name == mapped; }))
+                log::warnOnce(self + ": biomeMapNames has '" + mapped + "', which isn't one of its biomes");
     std::vector<TerrainBiome> withFar = biomes;
     for (TerrainBiome& b : withFar) fillFarColor(b.material);
     auto d = std::make_shared<TerrainData>(shape, transform().position(), std::move(withFar), std::move(stamps),
@@ -1089,6 +1255,8 @@ TerrainData::Cooking Terrain::cookingInputs(const TerrainShape& shape) const
                               "wetnessSlot", "chunkCells", "tileCacheMB", "lodFactor", "colliderDistance", "backgroundCook",
                               "mapRiverArea", "mapWetDistance", "mapRainfall", "mapShadeRadius"})
             own.erase(k);
+    if (own.is_object() && biomeMap.empty()) // (without a map its settings change nothing)
+        for (const char* k : {"biomeMap", "biomeMapNames", "biomeMapBlend"}) own.erase(k);
     Json rules = Json::array();
     for (const TerrainBiome& b : biomes)
         rules.push_back({b.name, b.minHeight, b.maxHeight, b.maxSlope, b.coverage, b.coverageFrequency, b.coverageSeed});
@@ -1097,16 +1265,17 @@ TerrainData::Cooking Terrain::cookingInputs(const TerrainShape& shape) const
     h = hashJson(rules, h);
     const uint64_t heights = shape.heightmapData ? shape.heightmapData->hash : 0;
     c.shapeHash = terrain_cook::hashBytes(&heights, sizeof(heights), h);
+    if (shape.biomeMapData) c.shapeHash = terrain_cook::hashBytes(&shape.biomeMapData->hash, sizeof(uint64_t), c.shapeHash);
 
     // Stamps: position and fields.
     const TypeInfo* stampType = TypeRegistry::get().find("TerrainStamp");
     scene().forEach<TerrainStamp>([&](TerrainStamp& s) {
         if (!s.isActive()) return;
         const glm::vec3 p = s.transform().position();
-        const float r = std::max(s.radius + s.falloff, s.biome.empty() ? 0.0f : s.biomeRadius + s.biomeFalloff) + 4.0f;
+        const float r = s.reach() + 4.0f;
         TerrainSource src;
         src.bounds = {p.x - r, p.z - r, p.x + r, p.z + r};
-        src.hash = hashJson(stampType ? SceneSerializer::serializeFields(*stampType, &s) : Json(), terrain_cook::hashBytes(&p, sizeof(p)));
+        src.hash = hashJson(stampType ? SceneSerializer::serializeFields(*stampType, &s) : Json(), terrain_cook::hashBytes(&p, sizeof(p), stampInputs(s)));
         c.sources.push_back(src);
     });
     // Roads: their terrain fields, spline points and placement (not the
@@ -1434,9 +1603,9 @@ bool Terrain::roadsChanged(glm::vec4& area, glm::vec4& ground)
     scene().forEach<TerrainStamp>([&](TerrainStamp& s) {
         if (!s.isActive()) return;
         const glm::vec3 p = s.transform().position();
-        const std::string state = std::to_string(p.x) + "," + std::to_string(p.y) + "," + std::to_string(p.z) +
-                                  (stampType ? SceneSerializer::serializeFields(*stampType, &s).dump() : std::string());
-        const float r = std::max(s.radius + s.falloff, s.biome.empty() ? 0.0f : s.biomeRadius + s.biomeFalloff) + 4.0f;
+        const std::string state = std::to_string(p.x) + "," + std::to_string(p.y) + "," + std::to_string(p.z) + "," +
+                                  std::to_string(stampInputs(s)) + (stampType ? SceneSerializer::serializeFields(*stampType, &s).dump() : std::string());
+        const float r = s.reach() + 4.0f;
         const glm::vec4 b(p.x - r, p.z - r, p.x + r, p.z + r);
         const uint64_t key = (s.gameObject().id() * 31u) ^ (uint64_t(reinterpret_cast<uintptr_t>(&s)) << 1) ^ 0x4000000000000000ull;
         auto& entry = now[key];
@@ -2444,6 +2613,10 @@ void registerTerrainTypes(TypeRegistry& r)
         t.field("heightRange", &Terrain::heightRange).tooltip("heights (m) of the heightmap's black and white");
         t.field("proceduralOnHeightmap", &Terrain::proceduralOnHeightmap).range(0.0f, 1.0f).speed(0.01f)
             .tooltip("with a heightmap: how much of the procedural hills / waves to add on top");
+        t.field("biomeMap", &Terrain::biomeMap).assets(".png")
+            .tooltip("painted biome regions over the whole terrain (8-bit grayscale PNG, one value per biome); empty = the biomes' own rules");
+        t.field("biomeMapNames", &Terrain::biomeMapNames).tooltip("pixel value of each biome in the biome map: \"Desert:1, Savannah:2\"");
+        t.field("biomeMapBlend", &Terrain::biomeMapBlend).range(0.0f, 200.0f).tooltip("m over which regions of the biome map fade into each other");
         t.field("waterLevel", &Terrain::waterLevel);
         t.field("rockColor", &Terrain::rockColor).color();
         t.field("mudColor", &Terrain::mudColor).color();
@@ -2498,13 +2671,15 @@ void registerTerrainTypes(TypeRegistry& r)
     });
     r.add<TerrainStamp>("TerrainStamp", [](TypeBuilder<TerrainStamp>& t) {
         t.category("World");
-        t.enumField("mode", &TerrainStamp::mode, {"Flatten (to this height)", "Raise"});
+        t.enumField("mode", &TerrainStamp::mode, {"Flatten (to this height)", "Raise", "Image (adds its heights)"});
+        t.field("image", &TerrainStamp::image).assets(".png .r16 .raw").tooltip("Image: grayscale heights, black = none");
+        t.field("imageSize", &TerrainStamp::imageSize).range(1.0f, 100000.0f).tooltip("Image: side of the square it covers (m)");
         t.field("radius", &TerrainStamp::radius).range(0.0f, 10000.0f);
         t.field("falloff", &TerrainStamp::falloff).range(0.0f, 10000.0f);
         t.field("noiseAmplitude", &TerrainStamp::noiseAmplitude).tooltip("Flatten: noisy pools / bumps added to the target height");
         t.field("noiseFrequency", &TerrainStamp::noiseFrequency).range(0.0f, 1.0f).speed(0.001f);
         t.field("noiseSeed", &TerrainStamp::noiseSeed);
-        t.field("height", &TerrainStamp::height).tooltip("Raise: peak height (negative = pit)");
+        t.field("height", &TerrainStamp::height).tooltip("Raise: peak height (negative = pit). Image: what white adds (m)");
         t.field("exponent", &TerrainStamp::exponent).range(0.1f, 8.0f).speed(0.01f);
         t.field("ridgeAmount", &TerrainStamp::ridgeAmount);
         t.field("ridgeFrequency", &TerrainStamp::ridgeFrequency).range(0.0f, 1.0f).speed(0.001f);

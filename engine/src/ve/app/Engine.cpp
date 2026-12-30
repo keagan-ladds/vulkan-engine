@@ -236,7 +236,7 @@ Engine::Engine(const EngineConfig& config) : m_config(config)
     // VE_RESOLUTION=2560x1440: window / render size (benchmarks on a real GPU).
     if (const char* r = std::getenv("VE_RESOLUTION"); r && *r) {
         int w = 0, h = 0;
-        if (std::sscanf(r, "%dx%d", &w, &h) == 2 && w > 0 && h > 0) m_config.width = w, m_config.height = h;
+        if (std::sscanf(r, "%dx%d", &w, &h) == 2 && w > 0 && h > 0) m_config.width = w, m_config.height = h, m_config.windowMode = WindowMode::Windowed;
     }
     if (m_server) {
         // A dedicated server: nothing to look at or listen to.
@@ -308,7 +308,12 @@ Engine::Engine(const EngineConfig& config) : m_config(config)
     // took (headless tests on slow software rendering see real-time motion per frame).
     if (const char* f = std::getenv("VE_FIXED_DT"); f && *f) m_fixedFrameDt = std::strtof(f, nullptr);
     // Hidden until the first frame is drawn (run()).
+    const bool sized = m_config.width > 0 && m_config.height > 0;
+    if (!sized) m_config.width = 1600, m_config.height = 900;
     m_window = std::make_unique<Window>(config.title, m_config.width, m_config.height, true, m_nullGpu);
+    if (!rs.headless && (!sized || m_config.windowMode != WindowMode::Windowed || m_config.display >= 0) &&
+        !m_window->setDisplay({m_config.windowMode, sized ? m_config.width : 0, sized ? m_config.height : 0, m_config.display}))
+        log::warn("Engine: the display can't be set up as asked: starting in a window");
     m_renderer = std::make_unique<Renderer>();
     m_renderer->init(*m_window, rs, validation, shaderDirs);
     registerSkinnedMeshes(m_renderer->skinning()); // the renderer's skinning pass finds anim's SkinnedMeshRenderers
@@ -332,6 +337,9 @@ Engine::Engine(const EngineConfig& config) : m_config(config)
         if (auto* probes = m_renderer->graph().findPass<ReflectionProbePass>(); probes && !m_nullGpu) probes->setStore(probe_cook::store(cook));
     }
     m_ui = std::make_unique<UiLayer>();
+    // VE_UI_SCALE=1.25: the interface's size (0 = the display's scaling).
+    if (const char* u = std::getenv("VE_UI_SCALE"); u && *u) m_config.uiScale = std::strtof(u, nullptr);
+    m_ui->setScale(m_config.uiScale);
     m_ui->init(*this);
     m_ui->addOverlaySection("Network", [this] { drawNetworkOverlay(*m_net); });
     m_ui->addOverlaySection("World streaming", [this] {
@@ -465,7 +473,10 @@ void Engine::pollEvents()
         m_window->processEvent(e);
     }
     if (m_window->consumeResized()) m_renderer->onResize();
-    if (m_window->shouldClose()) m_running = false;
+    if (m_window->shouldClose()) {
+        if (!onCloseRequested || onCloseRequested()) m_running = false;
+        else m_window->cancelClose();
+    }
 }
 
 void Engine::run()
@@ -523,6 +534,7 @@ void Engine::beginLoading(std::unique_ptr<Scene> loadingScene, float minSeconds,
     m_loadingScene = loadingScene ? std::move(loadingScene) : std::make_unique<Scene>();
     m_loadMinSeconds = minSeconds;
     m_loadElapsed = 0.0f;
+    m_loadStart = std::chrono::steady_clock::now();
     m_loadSteps.clear();
     m_loadTasks.clear();
     m_loadStepsTotal = m_loadStepsDone = 0;
@@ -596,8 +608,14 @@ void Engine::endLoading()
     m_renderer->setLoadingFrames(false);
     m_accumulator = 0.0; // no burst of fixed steps for the time spent loading
     Profiler::get().reset(); // loading frames have different zones and timings
-    log::info("Loading done in {:.1f} s", m_loadElapsed);
-    m_loadEvents.emit({LoadEvent::Type::Ended, {}, m_loadElapsed, 1.0f});
+    const float took = loadSeconds();
+    log::info("Loading done in {:.1f} s", took);
+    m_loadEvents.emit({LoadEvent::Type::Ended, {}, took, 1.0f});
+}
+
+float Engine::loadSeconds() const
+{
+    return std::chrono::duration<float>(std::chrono::steady_clock::now() - m_loadStart).count();
 }
 
 void Engine::runLoadStep()
@@ -634,8 +652,8 @@ bool Engine::pollLoadTasks()
         const float before = t.last;
         t.last = std::clamp(t.progress ? t.progress() : 1.0f, 0.0f, 1.0f);
         if (t.last >= 1.0f && before < 1.0f) {
-            log::info("Loading: '{}' done at {:.1f} s", t.name, m_loadElapsed);
-            m_loadEvents.emit({LoadEvent::Type::TaskFinished, t.name, m_loadElapsed, loadProgress()});
+            log::info("Loading: '{}' done at {:.1f} s", t.name, loadSeconds());
+            m_loadEvents.emit({LoadEvent::Type::TaskFinished, t.name, loadSeconds(), loadProgress()});
         }
         if (t.last < 1.0f) {
             if (tasksDone && m_loadSteps.empty()) m_loadStatus = t.name;
@@ -719,6 +737,8 @@ bool Engine::wantsRender()
 
 void Engine::tickFrame()
 {
+    if (!m_betweenFrames.empty())
+        for (auto& fn : std::exchange(m_betweenFrames, {})) fn();
     m_net->poll(); // (also while loading: keeps the connection alive; messages wait for the load)
     // Loading while the editor is open: no game loading screen. The editor
     // stays usable and shows progress while the world fills in around it.

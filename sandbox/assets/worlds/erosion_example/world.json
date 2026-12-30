@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "comment": "Example for judging the world builder's erosion, not the game's map. Layout: tools/make_example_layout.py. Bake: veworld bake sandbox/assets/worlds/erosion_example",
+  "size": 8192,
+  "seed": 7,
+  "heightRange": [-50, 950],
+  "seaLevel": 0,
+  "biomes": {"1": "Plains", "2": "Mountains", "3": "Plateau"},
+  "layers": [
+    {"id": "base", "op": "layoutElevation", "v": 1, "warp": 300, "warpScale": 1800},
+    {"id": "mountains", "op": "noise", "v": 1, "type": "ridged", "mask": {"biome": "Mountains", "blend": 900},
+     "height": 330, "scale": 1900, "octaves": 5, "gain": 0.5, "warp": 250},
+    {"id": "hills", "op": "noise", "v": 1, "mask": {"height": [15, 2000], "heightBlend": 25},
+     "height": 14, "scale": 1100, "octaves": 6, "gain": 0.45},
+    {"id": "valleys", "op": "streamPower", "v": 1, "strength": 2.0, "minValleyArea": 0.008, "maxUplift": 260,
+     "maxSlopeDegrees": 37, "slopeVariation": 8, "rockVariation": 0.7, "valleyWidth": 80, "maxValleyWidth": 380,
+     "maxSlopeByBiome": {"Plains": 11}, "strengthByBiome": {"Plateau": 0.6}},
+    {"id": "ground", "op": "noise", "v": 1, "mask": {"height": [3, 2000], "heightBlend": 3}, "height": 1.2, "scale": 60, "octaves": 5, "gain": 0.5}
+  ]
+}

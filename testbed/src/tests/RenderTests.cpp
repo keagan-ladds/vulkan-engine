@@ -43,10 +43,12 @@
 #include <vfx/ColorGrading.hpp>
 #include <vfx/ContactShadows.hpp>
 #include <vfx/DayNight.hpp>
+#include <vfx/DepthOfField.hpp>
 #include <vfx/Fire.hpp>
 #include <vfx/Noise.hpp>
 #include <vfx/Particles.hpp>
 #include <vfx/ScreenSpaceGI.hpp>
+#include <vfx/ScreenSpaceReflections.hpp>
 #include <vfx/VolumetricFog.hpp>
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -61,6 +63,8 @@
 #include <iterator>
 #include <numeric>
 #include <optional>
+#include <stdexcept>
+#include <utility>
 
 namespace {
 
@@ -2795,20 +2799,23 @@ public:
         ctx.check("every file the bar and its scene name exists", sceneModels > 15 && missing.empty(),
                   missing.empty() ? std::to_string(files) + " files" : "missing:" + missing);
 
-        // One look for the homestead and the bar: the Gran Turismo 7 tonemapper (8), which a view LUT would override.
+        // One standard for every scene with a look of its own: the Gran Turismo 7 tonemapper (8), which a view LUT
+        // would override. (Scenes without a SceneLook get it from the pass's defaults.)
         std::string otherLook;
-        for (const char* name : {"dusty_heron", "homestead_hero", "homestead_interior", "homestead_sunset", "homestead_village"}) {
+        for (const char* name : {"desert_foliage", "dusty_heron", "homestead", "homestead_hero", "homestead_interior", "homestead_sunset", "homestead_village",
+                                 "menu_valley", "militia_outpost", "savanna_foliage", "savanna_vista", "showcase", "swamp_foliage", "tigerfish_river"}) {
             std::string text = read(std::string("scenes/") + name + ".json");
             std::erase_if(text, [](unsigned char c) { return std::isspace(c) != 0; });
             if (text.find("\"viewLut\":\"\"") == std::string::npos || text.find("\"tonemapper\":8") == std::string::npos) otherLook += std::string(" ") + name;
         }
-        ctx.check("the homestead scenes and the bar are shown by the Gran Turismo 7 tonemapper", otherLook.empty(), otherLook.empty() ? "5 scenes" : "not:" + otherLook);
+        ctx.check("every scene with a look is shown by the Gran Turismo 7 tonemapper", otherLook.empty(), otherLook.empty() ? "14 scenes" : "not:" + otherLook);
+        ctx.check("Gran Turismo 7 is the grading pass's default", vfx::ColorGradingSettings{}.tonemapper == vfx::ColorGradingSettings::Tonemapper::GranTurismo7);
         ctx.pass();
     }
 };
 TB_TEST(VillageBar, "render.village_bar",
         "The village kit: the bar's painted walls and budget, the building shader on walls and joinery, wall colours that share their textures, the "
-        "scene's files, and the tonemapper it has in common with the homestead scenes");
+        "scene's files, and the tonemapper every scene has in common");
 
 /// The homestead from the village's shared textures (sandbox/assets, written by tools/blender/village/homestead.py),
 /// beside the one with atlases of its own: each of the four models has a coarser level and is no heavier close up; every
@@ -3419,6 +3426,98 @@ class DepthPrepass : public Test {
     }
 };
 TB_TEST(DepthPrepass, "render.depth_prepass", "RendererSettings::depthPrepass: the picture is the same with the pre-pass and light visibility pass as without");
+
+/// LightVisibilityPass stores lamp shadows, from cube maps the four lamps' that have one, ray traced (--rt) also those
+/// of the lamps after them: forty lamps over a floor with posts look the same as when each surface looks its shadows
+/// up itself. Ray traced that is more lamps at a pixel than the pass has room for: the rest are traced as they are lit.
+class LampShadowsStored : public Test {
+    static constexpr uint32_t kBlock = 16;
+    TextureProbe* m_probe = nullptr;
+    std::vector<ve::PointLight*> m_lamps;
+    int m_shot = 0, m_wait = 0; ///< shots: with the pass, without the pre-pass, with it but no lamp casting shadows
+    bool m_armed = false, m_before = true;
+    bool m_drawn[3]{};
+    uint32_t m_traced[3]{}, m_views[3]{}; ///< lamps with ray-traced shadows, shadow map views
+    std::vector<glm::vec3> m_blocks[3]; ///< mean colour of every kBlock x kBlock pixels
+
+    float timeout() const override { return 180.0f; } // (drivers without a pipeline cache compile the lighting first)
+    void setup(Context& ctx) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        m_before = r.settings().depthPrepass;
+        const glm::vec4 plaster(0.7f, 0.6f, 0.5f, 1.0f);
+        box(ctx, "Floor", {0.0f, -0.1f, 0.0f}, {8.0f, 0.1f, 8.0f}, plaster, ve::BodyType::Static, false);
+        for (int i = 0; i < 12; ++i)
+            box(ctx, "Post", {-3.3f + 2.2f * float(i % 4), 0.6f, -2.5f + 2.2f * float(i / 4)}, {0.12f, 0.6f, 0.12f}, plaster, ve::BodyType::Static, false);
+        const glm::vec3 eye(0.0f, 4.5f, 7.0f);
+        for (int i = 0; i < 40; ++i) {
+            ve::GameObject& o = ctx.spawn("Lamp");
+            // The first four hang nearest the camera and cast none: the lamps stored are not simply the nearest.
+            const glm::vec3 p = i < 4 ? glm::vec3(-0.9f + 0.6f * float(i), 2.6f, 4.0f)
+                                      : glm::vec3(-3.6f + 0.9f * float((i - 4) % 9), 1.6f, -3.4f + 1.5f * float((i - 4) / 9));
+            o.transform().setPosition(p);
+            auto& light = o.addComponent<ve::PointLight>();
+            light.color = {i % 3 == 0 ? 1.0f : 0.5f, i % 3 == 1 ? 1.0f : 0.5f, i % 3 == 2 ? 1.0f : 0.5f};
+            light.intensity = i < 4 ? 0.05f : 1.0f;
+            light.range = 9.0f;
+            light.castShadows = i >= 4;
+            if (i >= 4) m_lamps.push_back(&light);
+        }
+        m_probe = &colorProbe();
+        ctx.lookAt(eye, {0.0f, 0.2f, -0.6f});
+    }
+    ~LampShadowsStored() override { ve::GameObject::renderer().settings().depthPrepass = m_before; }
+    /// Blocks of shots `a` and `b` more than `share` apart, of all.
+    float differing(int a, int b, float share) const
+    {
+        size_t off = 0;
+        const size_t n = std::min(m_blocks[a].size(), m_blocks[b].size());
+        for (size_t i = 0; i < n; ++i) {
+            const glm::vec3 d = glm::abs(m_blocks[a][i] - m_blocks[b][i]), c = m_blocks[b][i];
+            if (glm::max(d.r, glm::max(d.g, d.b)) > share * glm::max(c.r, glm::max(c.g, c.b)) + 0.005f) ++off;
+        }
+        return n > 0 ? float(off) / float(n) : 1.0f;
+    }
+    void update(Context& ctx, float) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        r.settings().depthPrepass = m_shot != 1;
+        for (ve::PointLight* l : m_lamps) l->castShadows = m_shot != 2;
+        if (!m_armed) {
+            if (r.compileStatus().busy()) m_wait = std::min(m_wait, 11);
+            if (++m_wait < 40) return;
+            m_probe->arm();
+            m_armed = true;
+            m_drawn[m_shot] = r.depthPrepassActive();
+            m_traced[m_shot] = r.stats().rayTracedPointLights;
+            m_views[m_shot] = r.stats().shadowViews;
+            ctx.screenshot(m_shot == 0 ? "stored" : m_shot == 1 ? "looked_up" : "no_shadows");
+            return;
+        }
+        if (!m_probe->ready()) return;
+        for (uint32_t y = 0; y + kBlock <= m_probe->height(); y += kBlock)
+            for (uint32_t x = 0; x + kBlock <= m_probe->width(); x += kBlock) {
+                glm::vec3 sum(0.0f);
+                for (uint32_t j = 0; j < kBlock; ++j)
+                    for (uint32_t i = 0; i < kBlock; ++i) sum += glm::vec3(rgba16f(*m_probe, x + i, y + j));
+                m_blocks[m_shot].push_back(sum / float(kBlock * kBlock));
+            }
+        m_armed = false;
+        m_wait = 0;
+        if (++m_shot < 3) return;
+        ctx.check("the pre-pass ran when it was on, and only then", m_drawn[0] && !m_drawn[1] && m_drawn[2]);
+        const uint32_t cubes = (m_views[0] - std::min(m_views[2], m_views[0])) / 6;
+        ctx.check("lamps cast shadows, ray traced or from cube maps, in the first two pictures",
+                  m_traced[0] == m_traced[1] && m_views[0] == m_views[1] && m_traced[2] == 0 &&
+                      (m_traced[0] == 36 || (m_traced[0] == 0 && cubes == r.settings().maxShadowedPointLights)),
+                  std::to_string(m_traced[0]) + " traced, " + std::to_string(cubes) + " with a cube map");
+        const float same = differing(0, 1, 0.05f), shadows = differing(2, 1, 0.05f);
+        ctx.check("the picture is the same as with every shadow looked up where it is lit", same < 0.01f, fmt(same * 100.0f, 2) + " % of the blocks differ");
+        ctx.check("which it would not be without those shadows", shadows > 0.05f, fmt(shadows * 100.0f, 1) + " % of the blocks differ");
+        ctx.pass();
+    }
+};
+TB_TEST(LampShadowsStored, "render.lamp_shadows_stored", "LightVisibilityPass: the shadows of forty lamps, stored once per pixel, give the picture they give looked up at every surface");
 
 /// GrassPass culls its clumps on the GPU, for the shadow maps by where their shadows fall: grass that stands out of
 /// view with a low sun behind it still darkens the ground in view.
@@ -4327,7 +4426,7 @@ TB_TEST(VendorUpscalerFallback, "render.vendor_upscaler_fallback",
 /// and the ray-traced effects keep their own accumulation.
 class RayReconstructionGuides : public Test {
     ve::RendererSettings m_before;
-    TextureProbe *m_albedo = nullptr, *m_diffuse = nullptr, *m_specular = nullptr;
+    TextureProbe *m_albedo = nullptr, *m_diffuse = nullptr, *m_specular = nullptr, *m_normal = nullptr;
     ve::UpscalePass* m_upscale = nullptr;
     int m_frame = 0, m_fallbackFrame = 0;
     bool m_armed = false;
@@ -4359,9 +4458,12 @@ public:
                            [this](ve::Renderer&, ve::RenderGraph&) { return m_upscale->diffuseAlbedoGuide(); }, 8);
         m_specular = &probe("Testbed RR specular probe", ve::RenderStage::PostProcess, 1002,
                             [this](ve::Renderer&, ve::RenderGraph&) { return m_upscale->specularAlbedoGuide(); }, 8);
+        m_normal = &probe("Testbed RR normal probe", ve::RenderStage::PostProcess, 1003,
+                          [this](ve::Renderer&, ve::RenderGraph&) { return m_upscale->normalRoughnessGuide(); }, 8);
         for (int i = 0; i < 3; ++i) {
             auto mat = r.createStandardMaterial();
             mat->setBaseColor(glm::vec4(kMats[i].base, 1.0f)).setMetallic(kMats[i].metallic).setRoughness(kMats[i].roughness);
+            if (i == 2) mat->setVertexOcclusion(1.0f); // the G-buffer stores its roughness negative; the guide must not
             ve::GameObject& box = ctx.spawn(std::string("Box ") + kMats[i].name);
             box.addComponent<ve::MeshRenderer>(ve::Mesh::create(r, ve::primitives::cube({1.6f, 1.6f, 1.6f})), mat);
             box.transform().setPosition({float(i - 1) * 2.2f, 1.5f, 0.0f});
@@ -4382,6 +4484,7 @@ public:
             m_albedo->arm();
             m_diffuse->arm();
             m_specular->arm();
+            m_normal->arm();
             m_armed = true;
             return;
         }
@@ -4397,7 +4500,7 @@ public:
             ctx.pass();
             return;
         }
-        if (!m_albedo->ready() || !m_diffuse->ready() || !m_specular->ready()) return;
+        if (!m_albedo->ready() || !m_diffuse->ready() || !m_specular->ready() || !m_normal->ready()) return;
         const uint32_t w = m_albedo->width(), h = m_albedo->height();
         ctx.check("the guides are render-sized like the G-buffer", m_diffuse->width() == w && m_specular->height() == h,
                   std::to_string(w) + "x" + std::to_string(h) + " vs " + std::to_string(m_diffuse->width()) + "x" +
@@ -4406,15 +4509,16 @@ public:
         int counts[3] = {}, sky = 0, skyBad = 0;
         glm::dvec4 sums[3]{};
         glm::dvec3 specSums[3]{};
+        float roughErr[3] = {}, normalErr = 0.0f;
         float diffuseErr = 0.0f;
         for (uint32_t y = 0; y < h; ++y)
             for (uint32_t x = 0; x < w; ++x) {
                 const uint8_t* a = alb + (size_t(y) * w + x) * 4;
                 const glm::vec4 base{srgbToLinear(a[0]), srgbToLinear(a[1]), srgbToLinear(a[2]), float(a[3]) / 255.0f};
-                const glm::vec4 diff = rgba16f(*m_diffuse, x, y), spec = rgba16f(*m_specular, x, y);
+                const glm::vec4 diff = rgba16f(*m_diffuse, x, y), spec = rgba16f(*m_specular, x, y), nrm = rgba16f(*m_normal, x, y);
                 if (a[0] == 0 && a[1] == 0 && a[2] == 0 && a[3] == 0) { // nothing drawn: sky
                     ++sky;
-                    skyBad += glm::any(glm::greaterThan(glm::abs(glm::vec3(diff) - 1.0f), glm::vec3(0.01f))) ||
+                    skyBad += glm::any(glm::greaterThan(glm::abs(glm::vec3(diff) - 0.5f), glm::vec3(0.01f))) || nrm != glm::vec4(0.0f) ||
                               glm::any(glm::greaterThan(glm::vec3(spec), glm::vec3(0.01f)));
                     continue;
                 }
@@ -4424,14 +4528,18 @@ public:
                     if (glm::length(glm::vec4(base) - glm::vec4(kMats[i].base, kMats[i].metallic)) < 0.03f) best = i;
                 if (best < 0) continue; // the ground
                 ++counts[best];
+                roughErr[best] = std::max(roughErr[best], std::abs(nrm.a - kMats[best].roughness));
+                normalErr = std::max(normalErr, std::abs(glm::length(glm::vec3(nrm)) - 1.0f));
                 sums[best] += glm::dvec4(base);
                 specSums[best] += glm::dvec3(spec);
             }
-        ctx.check("the sky passes through (diffuse 1, specular 0)", sky > 100 && skyBad == 0,
+        ctx.check("the sky as the integration guide asks (diffuse 0.5, specular and normal 0)", sky > 100 && skyBad == 0,
                   std::to_string(sky) + " sky pixels, " + std::to_string(skyBad) + " wrong");
         ctx.check("diffuse guide = base colour x (1 - metallic) everywhere", diffuseErr < 0.01f, "max error " + fmt(diffuseErr, 4));
+        ctx.check("the normal guide holds unit normals", normalErr < 0.02f, "off by up to " + fmt(normalErr, 4));
         for (int i = 0; i < 3; ++i) {
             const Mat& m = kMats[i];
+            ctx.check(std::string(m.name) + ": the normal guide holds its roughness", roughErr[i] < 0.01f, "off by up to " + fmt(roughErr[i], 4));
             if (counts[i] < 50) {
                 ctx.check(std::string(m.name) + ": found in SceneAlbedo", false, std::to_string(counts[i]) + " pixels");
                 continue;
@@ -4458,5 +4566,162 @@ public:
 };
 TB_TEST(RayReconstructionGuides, "render.ray_reconstruction_guides",
         "DLSS Ray Reconstruction's albedo G-buffer and diffuse / specular guides; it stays off where it can't run");
+
+/// A pass that is removed leaves its textures' names free for the next one: photo mode's depth of field, and the passes
+/// of game code that is loaded again. Each round draws a few frames with them.
+class PassAddedAgain : public Test {
+    /// Makes one texture in setup() and one in its first frame.
+    class Maker : public ve::RenderPass {
+    public:
+        Maker() : RenderPass("Testbed maker", ve::RenderStage::PostProcess, 900) {}
+        void setup(ve::RenderGraph& g) override { early = g.createTexture("TestbedEarly", {.scale = 0.25f}); }
+        void prepare(ve::FrameData&) override
+        {
+            if (late == ve::kNoTexture) late = graph().createTexture("TestbedLate", {.width = 64, .height = 64});
+        }
+        void declare(ve::PassBuilder& b) override
+        {
+            b.use(early, ve::Access::ColorAttachment);
+            b.use(late, ve::Access::ColorAttachment);
+        }
+        void execute(ve::RenderContext& ctx) override
+        {
+            for (ve::TextureId t : {early, late}) {
+                ctx.beginRendering({{t, true}});
+                ctx.endRendering();
+            }
+        }
+        ve::TextureId early = ve::kNoTexture, late = ve::kNoTexture;
+    };
+    static constexpr int kFrames = 4, kRounds = 3;
+    int m_frame = 0;
+    ve::TextureId m_early = ve::kNoTexture, m_late = ve::kNoTexture, m_module = ve::kNoTexture;
+    std::vector<const ve::RenderPass*> m_added;
+
+    template <class T>
+    void add(ve::RenderGraph& g)
+    {
+        if (!g.findPass<T>()) m_added.push_back(&g.addPass<T>());
+    }
+    static bool taken(ve::RenderGraph& g, const char* name)
+    {
+        try {
+            g.createTexture(name, {.width = 8, .height = 8});
+        } catch (const std::runtime_error&) {
+            return true;
+        }
+        return false;
+    }
+    void setup(Context&) override {}
+    void update(Context& ctx, float) override
+    {
+        ve::RenderGraph& g = ve::GameObject::renderer().graph();
+        const int round = m_frame / kFrames, step = m_frame % kFrames;
+        ++m_frame;
+        if (step == 0 && round < kRounds) {
+            g.setModuleStarting(true); // (what game code does outside its passes)
+            const ve::TextureId module = g.createTexture("TestbedModule", {.width = 16, .height = 16});
+            g.setModuleStarting(false);
+            ctx.check("a module's own texture, start " + std::to_string(round + 1), round == 0 || module == m_module);
+            m_module = module;
+            add<Maker>(g);
+            add<vfx::ScreenSpaceGIPass>(g);
+            add<vfx::ScreenSpaceReflectionsPass>(g);
+            add<vfx::DepthOfFieldPass>(g);
+        } else if (step == kFrames - 1) {
+            const auto* maker = g.findPass<Maker>();
+            ctx.check("the ids stay, round " + std::to_string(round + 1), round == 0 || (maker->early == m_early && maker->late == m_late));
+            m_early = maker->early, m_late = maker->late;
+            ctx.check("names in use are still refused", taken(g, "TestbedEarly") && taken(g, "TestbedLate") && taken(g, "TestbedModule") && taken(g, "SceneColor") &&
+                                                            taken(g, "Backbuffer"));
+            for (const ve::RenderPass* p : std::exchange(m_added, {})) g.removePass(*p);
+            if (round + 1 == kRounds) ctx.pass();
+        }
+    }
+};
+TB_TEST(PassAddedAgain, "render.pass_added_again", "A render pass can be removed and added again: its textures' names are free for the next one");
+
+/// The traces' ray pattern must bring every pixel new directions each frame: averaged for long enough, a pixel's
+/// occlusion settles to its neighbours'. A pattern whose two numbers depend on each other leaves grain for ever.
+/// Only traced rays (--rt) show that one well; tools/test.py runs it both ways.
+class TraceNoiseConverges : public Test {
+    TextureProbe* m_probe = nullptr;
+    vfx::ScreenSpaceGIPass* m_gi = nullptr;
+    std::string m_added;
+    float m_blend = 0.0f, m_clip = 0.0f, m_ao = 0.0f;
+    int m_frame = 0;
+    bool m_enabled = true;
+
+    float timeout() const override { return 240.0f; } // (a driver without a pipeline cache compiles the lighting first)
+    void setup(Context& ctx) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        m_gi = r.graph().findPass<vfx::ScreenSpaceGIPass>();
+        if (!m_gi) {
+            m_gi = &r.graph().addPass<vfx::ScreenSpaceGIPass>();
+            m_added = m_gi->name();
+        }
+        m_enabled = m_gi->enabled;
+        m_blend = m_gi->temporal.blend;
+        m_clip = m_gi->temporal.clipGamma;
+        m_ao = m_gi->aoStrength;
+        m_gi->enabled = true;
+        m_gi->temporal.blend = 0.01f;      // all of the test's frames, evenly
+        m_gi->temporal.clipGamma = 1000.0f; // and nothing cut away: only the rays' own convergence is measured
+        m_gi->aoStrength = 1.0f;
+        auto mat = r.createStandardMaterial();
+        ve::GameObject& floor = ctx.spawn("Floor");
+        floor.transform().setPosition({0.0f, 60.0f, 0.0f});
+        floor.addComponent<ve::MeshRenderer>(ve::Mesh::create(r, ve::primitives::cube({12.0f, 0.2f, 12.0f})), mat);
+        ve::GameObject& wall = ctx.spawn("Wall");
+        wall.transform().setPosition({0.0f, 62.0f, -2.0f});
+        wall.addComponent<ve::MeshRenderer>(ve::Mesh::create(r, ve::primitives::cube({12.0f, 4.0f, 0.2f})), mat);
+        m_probe = &probe("Testbed trace noise probe", ve::RenderStage::PostProcess, 1000,
+                         [](ve::Renderer&, ve::RenderGraph& g) { return g.texture("SSGIHistory0"); }, 8);
+        ctx.lookAt({0.0f, 62.0f, 2.5f}, {0.0f, 60.3f, -1.6f});
+    }
+    ~TraceNoiseConverges() override
+    {
+        if (!m_gi) return;
+        m_gi->enabled = m_enabled;
+        m_gi->temporal.blend = m_blend;
+        m_gi->temporal.clipGamma = m_clip;
+        m_gi->aoStrength = m_ao;
+        if (!m_added.empty()) ve::GameObject::renderer().graph().removePass(m_added);
+    }
+    void update(Context& ctx, float) override
+    {
+        if (ve::GameObject::renderer().compileStatus().busy()) return;
+        if (++m_frame < 130) return;
+        if (m_frame == 130) m_probe->arm();
+        if (!m_probe->ready()) return;
+        // Each pixel's occlusion against its 5x5 neighbourhood's mean, where the neighbourhood is one smooth surface.
+        const uint32_t w = m_probe->width(), h = m_probe->height();
+        double sum = 0.0;
+        size_t n = 0;
+        for (uint32_t y = 2; y + 2 < h; ++y)
+            for (uint32_t x = 2; x + 2 < w; ++x) {
+                float mean = 0.0f, lo = 1.0f, hi = 0.0f;
+                for (int j = -2; j <= 2; ++j)
+                    for (int i = -2; i <= 2; ++i) {
+                        const float a = rgba16f(*m_probe, x + i, y + j).a;
+                        mean += a / 25.0f;
+                        lo = std::min(lo, a);
+                        hi = std::max(hi, a);
+                    }
+                if (hi > 0.98f || hi - lo > 0.4f) continue; // open sky, an edge
+                const float d = rgba16f(*m_probe, x, y).a - mean;
+                sum += double(d) * d;
+                ++n;
+            }
+        // (Traced rays measured 0.003, and 0.0076 with the second number made from the first.)
+        const bool rays = m_gi->rayTraced();
+        const float rms = n ? float(std::sqrt(sum / double(n))) : 1.0f;
+        ctx.check("the occlusion settles: next to no grain after 130 frames", n > 2000 && rms < (rays ? 0.005f : 0.012f),
+                  std::string(rays ? "traced rays: " : "screen space: ") + fmt(rms, 4) + " RMS over " + std::to_string(n) + " pixels");
+        ctx.pass();
+    }
+};
+TB_TEST(TraceNoiseConverges, "render.trace_noise_converges", "SSGI's rays average out over frames instead of leaving a fixed grain");
 
 } // namespace

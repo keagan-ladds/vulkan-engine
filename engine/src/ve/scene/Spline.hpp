@@ -44,7 +44,6 @@
 #include <cstdint>
 #include <memory>
 #include <string>
-#include <unordered_map>
 #include <vector>
 
 namespace ve {
@@ -131,7 +130,10 @@ private:
     float m_maxWidth = 1.0f;
     glm::vec3 m_min{0.0f}, m_max{0.0f};
     float m_cell = 16.0f;                                   ///< grid cell size (m)
-    std::unordered_map<uint64_t, std::vector<uint32_t>> m_grid; ///< XZ cell -> segments (index of their first sample)
+    // XZ grid over the path: cell (x, z) from m_gridLo holds m_gridSegments[m_gridStart[k] .. m_gridStart[k + 1]),
+    // k = x * m_gridSize.y + z: segments by the index of their first sample, in path order.
+    glm::ivec2 m_gridLo{0}, m_gridSize{0};
+    std::vector<uint32_t> m_gridStart, m_gridSegments;
 };
 
 /// A curve through control points on a GameObject (see the top of this file).

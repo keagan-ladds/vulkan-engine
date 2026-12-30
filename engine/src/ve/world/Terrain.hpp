@@ -146,23 +146,39 @@ TerrainBiome biomeFromJson(const Json& json, const std::string& fallbackName = "
 /// A biome loaded from its .biome file (DataAssets: cached, reloaded on change).
 TerrainBiome loadBiomeAsset(const std::string& path);
 
+struct TerrainHeightmap;
+
 /// The shape of a TerrainStamp (plain data, so terrain snapshots can copy it).
 struct TerrainStampShape {
-    /// Flatten the ground towards the stamp's height, or raise a hill / dig a pit.
-    enum class Mode { Flatten, Raise };
+    /// Flatten the ground towards the stamp's height, raise a hill / dig a pit, or add the heights of an image.
+    enum class Mode { Flatten, Raise, Image };
     Mode mode = Mode::Flatten; ///< What it does to the height.
-    float radius = 10.0f;   ///< full effect inside
-    float falloff = 10.0f;  ///< blends out over this distance
+    float radius = 10.0f;   ///< full effect inside (Image: unused, the image covers `imageSize`)
+    float falloff = 10.0f;  ///< blends out over this distance (Image: inwards from the image's edges)
     /// Flatten: blend towards this object's height (+ noise pools).
     float noiseAmplitude = 0.0f;
     float noiseFrequency = 0.025f; ///< Flatten: frequency (1/m) of that noise.
     int noiseSeed = 7;             ///< Flatten: seed of that noise.
     /// Raise: height * profile^exponent (+ ridged noise). Negative = a pit.
+    /// Image: the height (m) white adds to the ground; black adds none.
     float height = 10.0f;
     float exponent = 1.5f;         ///< Raise: profile shape (1 = cone, > 1 = steeper top, < 1 = rounder).
     float ridgeAmount = 0.0f;      ///< Raise: ridged-noise height added (m), for rocky hills.
     float ridgeFrequency = 0.03f;  ///< Raise: ridged-noise frequency (1/m).
     int ridgeSeed = 11;            ///< Raise: ridged-noise seed.
+    /// Image: a grayscale image of heights (an asset path: a 16-bit PNG or a
+    /// raw .r16, as Terrain::heightmap takes), laid over a square centred on
+    /// the object and turned with it (its yaw). Unturned, the image's first row
+    /// is at the lowest z and its first column at the lowest x.
+    std::string image;
+    float imageSize = 256.0f;      ///< Image: side of that square (m).
+    std::shared_ptr<const TerrainHeightmap> imageData; ///< The loaded image (Terrain fills it in; null = none, the stamp adds nothing).
+    float yaw = 0.0f;              ///< The object's turn about y (radians; Terrain fills it in).
+
+    /// How far from its centre the stamp can change the terrain: heights and biome (m).
+    float reach() const;
+    /// Mode::Image: metres it adds to the ground at `offset` (world x, z from its centre); 0 outside the image.
+    float imageHeight(glm::vec2 offset) const;
     /// Paint a biome (by name) with its own radius / falloff.
     std::string biome;
     float biomeRadius = 10.0f;     ///< Painted at full strength within this radius (m).
@@ -375,6 +391,17 @@ struct TerrainShape {
     /// top (0 = none, 1 = all of noiseAmplitude / waves), e.g. small detail.
     float proceduralOnHeightmap = 0.0f;
     std::shared_ptr<const TerrainHeightmap> heightmapData; ///< The loaded heightmap (Terrain fills it in; null = none).
+    /// Painted biome regions (an asset path: an 8-bit grayscale PNG, one pixel
+    /// value per biome) covering the terrain's whole extent, first row at the
+    /// lowest z; "" = none. Where a pixel's value is in `biomeMapNames` it
+    /// replaces the biomes' own rules (height, slope, coverage); stamps,
+    /// roads, water banks and the paint brush still go over it.
+    std::string biomeMap;
+    /// Which pixel value of `biomeMap` is which biome: "Desert:1, Savannah:2".
+    /// Pixels with a value that isn't listed leave the place to the biomes' rules.
+    std::string biomeMapNames;
+    float biomeMapBlend = 12.0f; ///< Width (m) over which neighbouring regions of `biomeMap` fade into each other (at least one pixel).
+    std::shared_ptr<const TerrainHeightmap> biomeMapData; ///< The loaded biome map (Terrain fills it in; null = none).
 };
 
 /// How the ground is coloured (plain data: the mesh builder thread copies it).
@@ -714,6 +741,9 @@ private:
     TerrainShape m_shape;
     glm::vec3 m_centre;
     std::vector<TerrainBiome> m_biomes;
+    std::vector<int> m_biomeMapIndex; ///< biome map: pixel value (0..255) -> biome index, -1 = the biomes' rules; empty = no map
+    /// Blends the biome map's regions at p over the weights `w` (which sum to 1).
+    void mapBiomes(glm::vec2 p, float* w) const;
     std::vector<Stamp> m_stamps;
     std::vector<RoadSpline> m_roads;
     std::vector<TerrainSubBiome> m_subBiomes;
@@ -932,6 +962,15 @@ private:
     std::shared_ptr<const TerrainHeightmap> loadedHeightmap() const;
     mutable std::shared_ptr<const TerrainHeightmap> m_heightmap; ///< loadedHeightmap's cache
     mutable std::string m_heightmapKey;                          ///< path + file time it was loaded from
+    /// The biome map file, loaded like the heightmap.
+    std::shared_ptr<const TerrainHeightmap> loadedBiomeMap() const;
+    mutable std::shared_ptr<const TerrainHeightmap> m_biomeMap; ///< loadedBiomeMap's cache
+    mutable std::string m_biomeMapKey;                          ///< path + file time it was loaded from
+    /// A stamp's shape with its image loaded (kept until the file changes) and its yaw.
+    TerrainStampShape stampShape(TerrainStamp& stamp) const;
+    /// What a stamp's shape comes from besides its fields: its image's contents and its yaw.
+    uint64_t stampInputs(TerrainStamp& stamp) const;
+    mutable std::unordered_map<std::string, std::pair<std::string, std::shared_ptr<const TerrainHeightmap>>> m_stampImages; ///< by path: path + file time, image
     std::vector<std::shared_ptr<Material>> m_levelMaterials;
     std::shared_ptr<Texture> m_layerTable;                                     ///< splat layer parameters
     std::vector<float> m_layerTableData;

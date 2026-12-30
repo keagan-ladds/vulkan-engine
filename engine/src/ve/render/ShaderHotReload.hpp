@@ -20,6 +20,7 @@
 #include "ve/core/Jobs.hpp"
 
 #include <chrono>
+#include <deque>
 #include <filesystem>
 #include <memory>
 #include <functional>
@@ -34,6 +35,9 @@ class ShaderHotReload {
 public:
     /// Watches the shaders whose compile commands the build left in these folders.
     explicit ShaderHotReload(const std::vector<std::filesystem::path>& shaderDirectories);
+
+    /// Watches the shaders in one more folder, or ones added to it since (call it again).
+    void watch(const std::filesystem::path& shaderDirectory);
 
     /// Number of shaders watched.
     size_t watchedCount() const { return m_entries.size(); }
@@ -82,7 +86,7 @@ private:
     using StampCache = std::unordered_map<std::string, std::filesystem::file_time_type>;
     static std::filesystem::file_time_type newest(const Entry& e, StampCache& seen);
 
-    std::vector<Entry> m_entries; ///< fixed after construction (jobs point into it)
+    std::deque<Entry> m_entries; ///< (a deque: running jobs point into it while watch() adds)
     std::vector<Job> m_jobs;      ///< compiles in flight
     std::chrono::steady_clock::time_point m_lastPoll{};
     std::string m_lastError;

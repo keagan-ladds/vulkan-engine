@@ -34,6 +34,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 SUITES = {"gameplay": False, "pickups": False, "physics": False, "vehicle": False, "ai": False, "render": True, "ui": False, "menu": False}
 QUICK_SUITES = [s for s, gpu in SUITES.items() if not gpu]
 EVERYTHING = (["*"], QUICK_SUITES)  # testbed globs, suites
+RAY_TRACED = ["render.trace_noise_converges"]  # testbed tests that run once more with --rt when they are picked
 
 # What a changed path needs: (path glob, testbed globs, autotest suites). Every rule that matches adds its tests.
 # A path no rule matches gets EVERYTHING (tier 1's quick set); an empty rule means "the build and checks are enough".
@@ -60,6 +61,9 @@ RULES = [
     ("effects/src/vfx/Particles.*", ["world.scene_emitter"], []),
     ("effects/src/vfx/Vfx.cpp", ["world.scene_emitter"], []),
     ("engine/src/ve/world/*", ["render.impostor*", "render.wind*", "render.leaf*"], ["gameplay", "render"]),
+    ("engine/src/ve/world/Terrain.*", ["world.image_stamp", "world.terrain_lod_holds", "world.spline_closest", "world.terrain_collider_edges", "worldgen.on_terrain"], []),
+    ("engine/src/ve/physics/Collider.*", ["world.terrain_collider_edges"], []),
+    ("engine/src/ve/scene/Prefab.*", ["scene.generated_prefab"], []),
     ("engine/src/ve/world/Flock*", ["world.flock*", "render.creatures", "render.moving_instances"], []),
     ("engine/src/ve/world/Grass.*", ["render.grass*"], []),
     ("engine/shaders/*creature*", ["render.creatures"], []),
@@ -115,10 +119,22 @@ RULES = [
     ("sandbox/assets/terrain/swamp_delta.png", ["render.swamp_plants"], []),
     ("sandbox/assets/materials/jungle/*", ["render.jungle_plants"], []),
     ("sandbox/assets/textures/jungle/*", ["render.jungle_plants"], []),
+    ("sandbox/assets/worlds/*", ["worldgen.*"], []),
+    ("sandbox/assets/scenes/erosion_example.json", [], []),  # (not in the autotest: load it with SAVANNA_SCENE)
+    ("sandbox/assets/scenes/river_basin.json", [], []),
     ("sandbox/assets/*", [], ["gameplay"]),
     ("testbed/src/tests/*", [], []),  # the tests in a changed test file run (testbed_tests_in)
     ("testbed/*", ["*"], []),
+    ("worldgen/editor/*", ["editor.world_builder"], []),
+    ("worldgen/src/ve/worldgen/Land*", ["worldgen.*", "editor.world_builder"], []),
+    ("worldgen/*", ["worldgen.*"], []),
+    ("veditor/*", ["project.*", "editor.*"], []),
+    ("engine/src/ve/app/Game*", ["project.*"], []),
+    ("engine/src/ve/core/Fault.*", ["project.*"], []),
+    ("engine/src/ve/core/Process.*", ["core.process"], []),
 ]
+# A change here also runs tools/test_editor.py (the standalone editor on real projects).
+EDITOR_PATHS = ["veditor/*", "tools/test_editor.py", "engine/src/ve/app/Game*", "engine/src/ve/core/Fault.*", "engine/src/ve/core/Process.*"]
 
 
 def git(*args):
@@ -215,6 +231,7 @@ def main():
     build = pathlib.Path(args.build_dir).resolve()
     explicit = bool(args.suite or args.testbed)
     if explicit:
+        editor = False
         globs, suites, why = args.testbed, [s for s in SUITES if s in args.suite], {}
     elif args.tier == 2:
         globs, suites, why = ["*"], list(SUITES), {}
@@ -223,7 +240,9 @@ def main():
     else:
         paths = changed_paths(args.base)
         globs, suites, why = select(paths)
+        editor = any(fnmatch.fnmatch(p, e) for p in paths for e in EDITOR_PATHS)
         print(f"changed: {len(paths)} path(s)" + (f" since {args.base}" if args.base else ""))
+    editor = (editor or args.tier == 2) and args.tier != 0 and not explicit
     skipped_gpu = []
     if args.tier == 1 and not explicit and not args.gpu:
         skipped_gpu = [s for s in suites if SUITES[s]]
@@ -247,7 +266,7 @@ def main():
     env = dict(os.environ)
     if not args.no_build and not explicit:
         jobs = str(os.cpu_count() or 4)
-        results.append(("build", *run("build", ["cmake", "--build", str(build), "--target", "savanna", "testbed", "-j", jobs],
+        results.append(("build", *run("build", ["cmake", "--build", str(build), "--target", "savanna", "testbed", "veworld", *(["veditor"] if editor else []), "-j", jobs],
                                       ROOT, env, 3600, log_dir, args.dry_run)[:2]))
         if not results[-1][1]:
             print("build failed: stopping")
@@ -261,10 +280,18 @@ def main():
     if globs:
         results.append(("testbed", *run("testbed", headless(["./testbed", "--test", *globs]), build / "testbed", env, 3600, log_dir,
                                         args.dry_run)[:2]))
+    traced = [n for n in RAY_TRACED if any(fnmatch.fnmatch(n, g) for g in globs)]
+    if traced:
+        results.append(("testbed:rt", *run("testbed-rt", headless(["./testbed", "--rt", "--test", *traced]), build / "testbed", env,
+                                           600, log_dir, args.dry_run)[:2]))
     for s in suites:
         e = dict(env, SAVANNA_AUTOTEST=s, VE_HEADLESS="1")
         results.append((f"autotest:{s}", *run(f"autotest-{s}", headless(["./savanna"]), build / "bin", e,
                                                14400 if SUITES[s] else 900, log_dir, args.dry_run)[:2]))
+
+    if editor:
+        results.append(("editor", *run("editor", [sys.executable, "tools/test_editor.py", "--build-dir", str(build)], ROOT, env, 1200, log_dir,
+                                       args.dry_run)[:2]))
 
     print("\n=== summary")
     for name, ok, took in results:

@@ -630,3 +630,55 @@ less memory).
 queries can never disagree, and sector stamps cover water for free. Keeping
 the look in effects follows the layering rule, and the engine/game split
 for interaction follows D38: mechanisms in the engine, rules in the game.
+
+### D45. Game code in the editor is a C++ DLL; shipped games stay static (2026-12)
+**Decision:** a game can be a project folder (assets, `code/`, no build files).
+The standalone editor compiles `code/` into a DLL against `ve.dll` (the same
+engine objects as the static library, exports picked by a filter, no macros),
+and replaces it while running: objects are written out, made again by the new
+code, and the old DLL is never unloaded. Hooks run behind a guard that switches
+a crashing object off; Play runs in its own process. Packaging links the same
+code and the static engine into one program. This narrows D37: DLLs are for the
+editor only, on one computer, with one compiler.
+**Alternatives:** Lua, C# or WebAssembly (bindings for about 5,600 functions, a
+second debugger, existing code rewritten); only a separate process (no live
+types in the inspector); in-process guards alone (heap corruption, `abort()` and
+endless loops still end the editor).
+**Why:** measured: under a second from saving to running, all existing C++ kept,
+one debugger for engine and game, and a packaged game as fast as one linked
+directly. Design and numbers: docs/29-game-projects.md.
+
+### D46. The world builder is C++ beside the engine, and its bakes stay out of git for now (2026-12)
+**Decision:** worlds are made by `ve_worldgen` and the `veworld` command from a
+painted layout and a recipe, one 8 x 8 km map, in C++ from the start. Layout and
+recipe are committed; baked files are ignored and made again in seconds, except
+`network.prefab` and `manifest.json` (small text, and they hold the ids hand edits
+in scenes hang on). Erosion
+always runs on the 8 m grid, so previews show the valleys of the full bake.
+**Alternatives:** a Python prototype (erosion is where it is slowest); a
+heightmap from Gaea (still possible: it would replace landforms and erosion);
+Git LFS for bakes (open until there is a bake worth keeping).
+**Why:** a full bake in about 5 s makes repainting and trying again cheap, and
+the ground is believable enough to go on. Design: docs/28-world-builder.md.
+
+### D47. The world builder makes land and biomes; rivers and roads are drawn in the editor (2026-12)
+**Decision:** a world's terrain features and biome regions are described in
+`layout/land.json`. Rivers, roads, sites and everything after them are made in
+the editor. The generator for them stays as an option (`"network": true`), off by
+default, to get a first draft that is then unpacked into the scene.
+**Alternatives:** generating them on every bake (hand edits and bakes then work on
+the same objects); removing the generator (a whole road network is still
+quicker to correct than to draw).
+**Why:** the editor already draws rivers and roads well, and a road is a matter
+of taste. What nobody can do by hand is 8 km of believable ground.
+
+### D48. The world builder is drawn in a window of the editor (2026-12)
+**Decision:** terrain features and biome regions are drawn in an editor window,
+`ve_worldbuilder`, a library beside the engine that programs add with
+`Editor::addWindow`. It edits `land.json`, with its own undo.
+**Alternatives:** an app of its own (the first plan: a bake is heavy and its data
+isn't a scene's); features as objects in the scene (every scene of a world would
+hold a copy of the land, and an undo would mean a bake).
+**Why:** where a valley should go depends on the roads and places in the scene,
+and those are drawn in the editor. A full bake turned out to take seconds on a
+worker, not minutes of GPU, so it doesn't get in the editor's way.

@@ -118,8 +118,8 @@ MUD = srgb(66, 68, 42)       #: wet peat: the beds, and the floodplain's ground 
 #: the look: a clear, humid afternoon late in the flood. Soft haze over the water, the sun a little warm, colour left
 #: in (the greens and the blue water are the picture), no grade to speak of.
 LOOK = {"contactShadows": 0.35, "fogDensity": 0.0016, "fogHeightFalloff": 0.03, "fogBaseHeight": LEVEL, "sunShafts": 0.5, "multipleScattering": 1.1,
-        "haze": 1.4, "sunTint": [1.0, 0.94, 0.84], "bloom": 0.06, "grading": True, "tonemapper": 2, "exposureEV": 0.3, "contrast": 1.02,
-        "saturation": 0.95, "vibrance": 0.0, "temperature": 6.0}
+        "haze": 1.4, "sunTint": [1.0, 0.94, 0.84], "bloom": 0.06, "grading": True, "tonemapper": 8, "viewLut": "", "exposureEV": 0.3,
+        "contrast": 1.0, "saturation": 1.05, "vibrance": 0.0, "temperature": -3.0}
 TIME = 15.75
 #: the Delta's water: clear, with a tea tint from the peat; the sand of the channels shows through it. It clears
 #: neither grass nor foliage: a lake clears everything inside its shoreline, islands and all, and this one's shoreline is

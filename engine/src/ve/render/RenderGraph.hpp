@@ -105,6 +105,7 @@ struct GraphTexture {
     uint32_t sampledIndex = 0xFFFFFFFFu; ///< bindless texture index (sample in any shader)
     uint32_t storageIndex = 0xFFFFFFFFu; ///< bindless storage image index (if desc.storage)
     ResourceState state;  ///< Barrier tracking state.
+    uint64_t owner = 0; ///< Engine: the pass that made it, or the start of the game module that did (0 = the program itself).
     bool imported = false;  ///< An external image (swapchain) set each frame with setImported.
 };
 
@@ -252,7 +253,10 @@ public:
     RenderGraph& operator=(const RenderGraph&) = delete;
 
     // --- Textures ----------------------------------------------------------
-    /// Creates a texture owned by the graph (screen-relative ones follow the window size).
+    /// Creates a texture owned by the graph (screen-relative ones follow the window size). It outlives the pass
+    /// that made it; once that pass is removed, a texture made under the same name replaces it and keeps its id, so
+    /// a pass can be removed and added again.
+    /// @throws std::runtime_error if the name is taken
     TextureId createTexture(const std::string& name, const GraphTextureDesc& desc);
     /// Recreate a fixed-size texture with a new description (e.g. shadow settings changed).
     void recreateTexture(TextureId id, const GraphTextureDesc& desc);
@@ -282,6 +286,8 @@ public:
     }
     /// Removes (and destroys) the pass with this name.
     void removePass(const std::string& name);
+    /// Removes (and destroys) this pass.
+    void removePass(const RenderPass& pass);
     /// The pass with this name, or null.
     RenderPass* findPass(const std::string& name) const;
     template <class T>
@@ -325,6 +331,9 @@ public:
     void transition(VkCommandBuffer cmd, TextureId id, Access access);
     /// Removes every pass.
     void clearPasses();
+    /// Engine: game code starts (true) or has started (false). What it makes meanwhile outside its passes belongs to
+    /// it: the next start may make textures of the same names again (a reload).
+    void setModuleStarting(bool starting);
 
 private:
     void addPassImpl(std::unique_ptr<RenderPass> pass);
@@ -336,7 +345,11 @@ private:
     std::vector<GraphTexture> m_textures;
     std::unordered_map<std::string, TextureId> m_byName;
     std::vector<std::unique_ptr<RenderPass>> m_passes;
-    uint64_t m_sequence = 0;
+    bool ownerExists(uint64_t owner) const;
+
+    uint64_t m_sequence = 1; ///< next number for a pass or a module's start
+    uint64_t m_creator = 0;  ///< whose code runs: the owner of the textures made now
+    uint64_t m_module = 0;   ///< the latest start of a game module
     VkExtent2D m_screenExtent{1, 1};
     VkExtent2D m_renderExtent{1, 1};
     std::vector<VkImageMemoryBarrier2> m_barriers; ///< scratch

@@ -127,13 +127,14 @@ Collider Collider::heightfield(const std::vector<float>& heights, uint32_t n, fl
 {
     requireJolt("heightfield");
     if (heights.size() < size_t(n) * n || n < 4) throw std::runtime_error("Collider::heightfield: not enough samples");
-    // Jolt wants a sample count that's a multiple of its block size (2);
-    // pad by repeating the last row/column if needed.
+    // Jolt wants a sample count that's a multiple of its block size (2): an odd
+    // one gets another row and column without collision. (Heights repeated there
+    // would lie as a flat ledge over the first cells of the next terrain tile.)
     const uint32_t padded = (n % 2 == 0) ? n : n + 1;
     std::vector<float> samples(size_t(padded) * padded);
     for (uint32_t z = 0; z < padded; ++z) {
         for (uint32_t x = 0; x < padded; ++x) {
-            samples[size_t(z) * padded + x] = heights[size_t(std::min(z, n - 1)) * n + std::min(x, n - 1)];
+            samples[size_t(z) * padded + x] = z < n && x < n ? heights[size_t(z) * n + x] : JPH::HeightFieldShapeConstants::cNoCollisionValue;
         }
     }
     JPH::HeightFieldShapeSettings settings(samples.data(), toJ(origin), JPH::Vec3(cellSize, 1.0f, cellSize), padded);

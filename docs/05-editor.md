@@ -1,7 +1,18 @@
 # In-engine editor (Phase E)
 
 Goal: build and tweak scenes visually instead of in C++, while behaviour stays
-in C++ (the Unity split). Press **F2** in any game built on the engine.
+in C++ (the Unity split). Press **F2** in any game built on the engine, or use
+the standalone editor, `veditor`, for a game that is only a folder of assets and
+code ([29-game-projects.md](29-game-projects.md)): the same editor, plus projects,
+code that reloads, Play in its own process, and packaging.
+
+**Size and resolution.** The window opens at `EngineConfig::width` x `height`
+(`VE_RESOLUTION=2560x1600` overrides it) in real pixels: Windows does not
+stretch it on a scaled display. The interface follows the display's scaling
+(150 % in Windows: half as large again) as long as 1600 x 900 units fit, so a
+small window keeps its room; `VE_UI_SCALE=1.25`, `EngineConfig::uiScale` or
+`UiLayer::setScale()` set it by hand. ImGui code works in interface units:
+`io.DisplaySize` and `io.MousePos` are pixels divided by `UiLayer::scale()`.
 
 ## Stages
 
@@ -106,6 +117,10 @@ Load with `ve::SceneSerializer::load(scene, "scenes/x.json")`.
   - Play: the game runs inside the editor. Stop restores every persistent
     object from a snapshot taken at Play.
   - F2 toggles Off ↔ Edit (Play → Stop).
+- **Windows from outside the engine:** `Editor::addWindow({title, draw, unsaved,
+  save})` adds one to the View menu. While `draw` returns true (it has the
+  keyboard) the editor's own shortcuts are off. The World Builder is one
+  ([28-world-builder.md](28-world-builder.md), section 11).
 - **Picking:** on click, `PickingPass` renders object IDs of every visible
   MeshRenderer into an R32_UINT target, and the pixel is read back next frame.
   Lights, cameras, audio sources and zones get clickable screen icons. Selection

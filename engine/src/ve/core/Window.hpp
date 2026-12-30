@@ -8,6 +8,9 @@
 // helpers at the bottom.
 // =============================================================================
 
+#include "ve/core/Display.hpp"
+
+#include <glm/glm.hpp>
 #include <vulkan/vulkan.h>
 
 #include <filesystem>
@@ -42,6 +45,8 @@ public:
     bool shouldClose() const { return m_shouldClose; }
     /// Makes shouldClose() true: the Engine's loop ends after this frame.
     void requestClose() { m_shouldClose = true; }
+    /// Takes a close request back (the user chose to go on: Engine::onCloseRequested).
+    void cancelClose() { m_shouldClose = false; }
 
     /// Whether the window was resized since the last call (and clears the flag).
     bool consumeResized();
@@ -53,7 +58,30 @@ public:
     void setTitle(const std::string& title);
     void show(); ///< (created hidden: shown once there is something to see)
 
+    /// Changes the mode and the resolution, at once and while running (an options menu; ve/app/VideoSettings.hpp
+    /// saves the choice). The picture follows from the next frame. A Fullscreen resolution the display doesn't
+    /// have becomes the closest one it has.
+    /// @return false if the system refused (the window stays usable, maybe in another mode: see display()) or there
+    ///         is no window
+    bool setDisplay(const DisplaySettings& settings);
+    /// The mode, size and display the window has now, whoever changed it (also the user, dragging its edge).
+    DisplaySettings display() const;
+    /// The resolutions a display can switch to in Fullscreen, smallest first, each once. Empty without a window.
+    /// @param display 0 = the first; -1 = the one the window is on
+    std::vector<glm::ivec2> resolutions(int display = -1) const;
+    /// A display's resolution on the desktop: what to offer a player who hasn't chosen one. (0, 0) without a window.
+    /// @param display 0 = the first; -1 = the one the window is on
+    glm::ivec2 desktopResolution(int display = -1) const;
+    /// The names of the displays there are, in the order DisplaySettings::display counts them.
+    std::vector<std::string> displayNames() const;
+
     VkExtent2D drawableSize() const; ///< pixels (HiDPI aware)
+    /// The window's size in the units mouse positions come in: pixels on Windows
+    /// and X11, the system's scaled units on macOS and Wayland.
+    glm::vec2 size() const;
+    /// How much larger than at 100 % the system asks interfaces to be on this
+    /// window's display (1.5 = 150 %; at least 1).
+    float displayScale() const;
     /// Instance extensions Vulkan needs to present to this window.
     std::vector<const char*> requiredVulkanExtensions() const;
     /// Creates the Vulkan surface for this window (the caller owns it).
@@ -65,6 +93,8 @@ public:
     bool windowless() const { return m_windowless; }
 
 private:
+    int displayIndex(int display) const; ///< a display that exists: `display`, or the window's for -1
+
     SDL_Window* m_window = nullptr;
     bool m_windowless = false;
     VkExtent2D m_size{}; ///< (windowless)

@@ -6,3 +6,6 @@ imgui.ini
 __pycache__/
 sandbox/assets/terrain/bigworld.r16
 tools/blender/menu/cache/
+sandbox/assets/worlds/*/baked/*
+!sandbox/assets/worlds/*/baked/network.prefab
+!sandbox/assets/worlds/*/baked/manifest.json

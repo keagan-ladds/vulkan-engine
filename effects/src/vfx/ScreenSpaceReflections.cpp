@@ -15,21 +15,23 @@ struct TracePush {
 struct ApplyPush {
     glm::vec2 texel;
     uint32_t ssr;
+    uint32_t raw;
 };
 } // namespace
 
 ScreenSpaceReflectionsPass::ScreenSpaceReflectionsPass(float resolutionScale)
     // Premultiplied: rgb = reflection * weight, a = weight.
     : ScreenSpaceTracePass("Screen-space reflections", 10, resolutionScale,
-                           {"SSR", "ssr.frag", "ssr_apply.frag", ve::BlendMode::Premultiplied, "rt_reflections.frag", false})
+                           {"SSR", "ssr.frag", "ssr_apply.frag", ve::BlendMode::Premultiplied, "rt_reflections.frag", false, true})
 {
-    temporal.blend = 0.2f; // reflections move with parallax: keep less history than GI
+    temporal.blend = 0.1f; // reflections move with parallax: keep less history than GI
+    temporal.clipGamma = 2.0f;
 }
 
 void ScreenSpaceReflectionsPass::pushTrace(ve::RenderContext& ctx, const Inputs& in)
 {
     ctx.push(TracePush{{rayTraced() ? rtMaxDistance : maxDistance, thickness, static_cast<float>(steps), maxRoughness},
-                       {intensity, edgeFade, 0.0f, 0.0f},
+                       {intensity, edgeFade, raw() ? 1.0f : 0.0f, 0.0f},
                        in.depth,
                        in.normal,
                        in.color});
@@ -37,7 +39,7 @@ void ScreenSpaceReflectionsPass::pushTrace(ve::RenderContext& ctx, const Inputs&
 
 void ScreenSpaceReflectionsPass::pushApply(ve::RenderContext& ctx, const Inputs&, uint32_t result, glm::vec2 size)
 {
-    ctx.push(ApplyPush{1.0f / size, result});
+    ctx.push(ApplyPush{1.0f / size, result, raw() ? 1u : 0u});
 }
 
 void ScreenSpaceReflectionsPass::onGui()

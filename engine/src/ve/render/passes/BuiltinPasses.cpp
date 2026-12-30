@@ -9,6 +9,7 @@
 #include <imgui.h>
 
 #include <cstring>
+#include <utility>
 
 namespace ve {
 
@@ -396,12 +397,13 @@ void DepthPrepass::onGui()
 
 namespace {
 constexpr VkFormat kVisibilitySunFormat = VK_FORMAT_R8G8_UNORM, kVisibilitySkyFormat = VK_FORMAT_R8G8B8A8_UNORM,
-                   kVisibilityDepthFormat = VK_FORMAT_R32_SFLOAT;
+                   kVisibilityDepthFormat = VK_FORMAT_R32_SFLOAT, kVisibilityLampListFormat = VK_FORMAT_R32G32B32A32_SFLOAT;
 }
 
 LightVisibilityPass::~LightVisibilityPass()
 {
     renderer().destroyPipeline(m_softPipeline);
+    renderer().destroyPipeline(m_lampListPipeline);
     renderer().destroyPipeline(m_pipeline);
 }
 
@@ -415,13 +417,23 @@ void LightVisibilityPass::setup(RenderGraph& g)
     m_lamps = g.createTexture("LightVisibilityLamps", {.format = kVisibilitySkyFormat, .sampler = SamplerType::NearestClamp});
     m_pipeline = renderer().createFullscreenPipeline(
         {.fragment = "light_visibility.frag", .colorFormats = {kVisibilitySunFormat, kVisibilitySkyFormat, kVisibilityDepthFormat, kVisibilitySkyFormat}});
+    m_lampListPipeline = renderer().createFullscreenPipeline({.fragment = "light_visibility_lamps.frag", .colorFormats = {kVisibilityLampListFormat}});
 }
 
 void LightVisibilityPass::prepare(FrameData& frame)
 {
     RenderGraph& g = graph();
     frame.globals.lightVisibility = glm::uvec4(~0u); // (kept between frames)
+    frame.globals.lampVisibility.x = ~0u;
+    m_lampsStored = false;
     if (!renderer().depthPrepassActive()) return;
+    // The ray-traced lamps after the first four (16 bytes a pixel: made when first needed).
+    if (frame.stats.rayTracedPointLights > 4) {
+        if (m_lampList == kNoTexture)
+            m_lampList = g.createTexture("LightVisibilityLampList", {.format = kVisibilityLampListFormat, .sampler = SamplerType::NearestClamp});
+        m_lampsStored = true;
+        frame.globals.lampVisibility.x = g.sampled(m_lampList);
+    }
     frame.globals.lightVisibility = {g.sampled(m_sun), g.sampled(m_sky), g.sampled(m_depth), g.sampled(m_lamps)};
 }
 
@@ -434,6 +446,7 @@ void LightVisibilityPass::declare(PassBuilder& b)
     b.use(r.dirShadowMap(), Access::Sampled);
     b.use(r.pointShadowMap(), Access::Sampled);
     for (TextureId t : {m_soft, m_sun, m_sky, m_depth, m_lamps}) b.use(t, Access::ColorAttachment);
+    if (m_lampsStored) b.use(m_lampList, Access::ColorAttachment);
 }
 
 void LightVisibilityPass::execute(RenderContext& ctx)
@@ -451,6 +464,12 @@ void LightVisibilityPass::execute(RenderContext& ctx)
     ctx.drawFullscreen();
     ctx.endRendering();
     for (TextureId t : {m_sun, m_sky, m_depth, m_lamps}) graph().transition(ctx.cmd, t, Access::Sampled);
+    if (!m_lampsStored) return;
+    ctx.beginRendering({{m_lampList}});
+    ctx.bindPipeline(m_lampListPipeline);
+    ctx.drawFullscreen();
+    ctx.endRendering();
+    graph().transition(ctx.cmd, m_lampList, Access::Sampled);
 }
 
 // -----------------------------------------------------------------------------
@@ -922,7 +941,7 @@ void UpscalePass::setup(RenderGraph&)
     Renderer& r = renderer();
     m_motionPipeline = r.createFullscreenPipeline({.fragment = "dlss_motion.frag", .colorFormats = {VK_FORMAT_R16G16_SFLOAT}});
     m_guidePipeline = r.createFullscreenPipeline(
-        {.fragment = "rr_guides.frag", .colorFormats = {VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT}});
+        {.fragment = "rr_guides.frag", .colorFormats = {VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT}});
     VkShaderModule vert = r.loadShader("fullscreen.vert"), frag = r.loadShader("depth_resample.frag");
     PipelineBuilder b;
     b.shaders(vert, frag)
@@ -945,9 +964,11 @@ void UpscalePass::prepare(FrameData&)
     if (m_mode == Mode::Vendor && m_motion == kNoTexture)
         m_motion = graph().createTexture("UpscaleMotion", {.format = VK_FORMAT_R16G16_SFLOAT, .sampler = SamplerType::NearestClamp});
     m_guides = r.rayReconstructionActive() || buildRayReconstructionGuides;
+    m_hitDistance = std::exchange(specularHitDistance, kNoTexture); // (set by the reflections, earlier in this frame)
     if (m_guides && m_diffuseGuide == kNoTexture) {
         m_diffuseGuide = graph().createTexture("RRDiffuseAlbedo", {.format = VK_FORMAT_R16G16B16A16_SFLOAT, .sampler = SamplerType::NearestClamp});
         m_specularGuide = graph().createTexture("RRSpecularAlbedo", {.format = VK_FORMAT_R16G16B16A16_SFLOAT, .sampler = SamplerType::NearestClamp});
+        m_normalGuide = graph().createTexture("RRNormalRoughness", {.format = VK_FORMAT_R16G16B16A16_SFLOAT, .sampler = SamplerType::NearestClamp});
     }
 }
 
@@ -960,6 +981,8 @@ void UpscalePass::declare(PassBuilder& b)
         b.use(r.sceneAlbedo(), Access::Sampled);
         b.use(m_diffuseGuide, Access::ColorAttachment);
         b.use(m_specularGuide, Access::ColorAttachment);
+        b.use(m_normalGuide, Access::ColorAttachment);
+        if (m_hitDistance != kNoTexture) b.use(m_hitDistance, Access::Sampled);
     }
     if (m_mode == Mode::Off) return;
     b.use(r.sceneDepth(), Access::Sampled);
@@ -996,10 +1019,11 @@ void UpscalePass::execute(RenderContext& ctx)
     Renderer& r = renderer();
     RenderGraph& g = graph();
     if (m_guides) { // Ray Reconstruction's albedo guides from the G-buffer
-        ctx.fullscreen({{m_diffuseGuide}, {m_specularGuide}}, m_guidePipeline,
+        ctx.fullscreen({{m_diffuseGuide}, {m_specularGuide}, {m_normalGuide}}, m_guidePipeline,
                        GuidePush{g.sampled(r.sceneDepth()), g.sampled(r.sceneNormal()), g.sampled(r.sceneAlbedo())});
         g.transition(ctx.cmd, m_diffuseGuide, Access::Sampled);
         g.transition(ctx.cmd, m_specularGuide, Access::Sampled);
+        g.transition(ctx.cmd, m_normalGuide, Access::Sampled);
     }
     if (m_mode == Mode::Off) return;
 
@@ -1036,7 +1060,8 @@ void UpscalePass::execute(RenderContext& ctx)
     if (rr) {
         inputs.push_back(&g.get(m_diffuseGuide));
         inputs.push_back(&g.get(m_specularGuide));
-        inputs.push_back(&g.get(r.sceneNormal()));
+        inputs.push_back(&g.get(m_normalGuide));
+        if (m_hitDistance != kNoTexture) inputs.push_back(&g.get(m_hitDistance));
     }
     for (const GraphTexture* t : inputs) ngxInputBarrier(ctx.cmd, *t, true);
     const FrameData& f = *ctx.frame;
@@ -1049,7 +1074,8 @@ void UpscalePass::execute(RenderContext& ctx)
         in.rayReconstruction = true;
         in.diffuseAlbedo = imageRef(g.get(m_diffuseGuide));
         in.specularAlbedo = imageRef(g.get(m_specularGuide));
-        in.normals = imageRef(g.get(r.sceneNormal()));
+        in.normals = imageRef(g.get(m_normalGuide));
+        if (m_hitDistance != kNoTexture) in.specularHitDistance = imageRef(g.get(m_hitDistance));
         in.worldToView = f.camera.view;
         in.viewToClip = f.camera.proj;
     }

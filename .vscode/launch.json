@@ -11,6 +11,7 @@
     //                 terminal for [vulkan] messages; Release: optimised, validation OFF)
     //  - Editor:      the same scene, starting in the in-engine editor (SAVANNA_EDITOR=1;
     //                 F2 toggles editor <-> game in any configuration)
+    //  - Standalone editor: veditor, for game projects (docs/29-game-projects.md)
     //  - Autotest / Editor test: scripted smoke tests that exit by themselves
     //  - "(MSVC ...)" (Windows only): built with the newest Visual Studio's compiler
     //    (tasks.json "Build MSVC ...", into build-vs/) and run under Visual
@@ -126,9 +127,19 @@
             "request": "launch",
             "program": "${workspaceFolder}/build-vs/bin/savanna.exe",
             "cwd": "${workspaceFolder}/build-vs/bin",
-            "environment": [{ "name": "SAVANNA_EDITOR", "value": "1" }],
+            "environment": [{ "name": "SAVANNA_EDITOR", "value": "1" },  { "name": "VE_RESOLUTION", "value": "2560x1600" }],
             "console": "integratedTerminal",
             "preLaunchTask": "Build MSVC Release"
+        },
+        {
+            "name": "Standalone editor (MSVC Release)",
+            "type": "cppvsdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/build-vs/veditor/veditor.exe",
+            "cwd": "${workspaceFolder}/build-vs/veditor",
+            "environment": [],
+            "console": "integratedTerminal",
+            "preLaunchTask": "Build veditor (MSVC Release)"
         },
         {
             "name": "Autotest (MSVC Debug)",

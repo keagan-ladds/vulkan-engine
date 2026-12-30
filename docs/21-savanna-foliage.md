@@ -366,18 +366,18 @@ Both are frames of the sandbox on a software renderer (no ray tracing):
 from the player's eye where the scene starts, beside the track, and across the
 plain north of the river (`game_scene.py --start -40,-90,200` moves the start).
 
-**The look.** The savanna is graded washed out: a dry-season afternoon under
-a bleached, dusty sky, warm and pale rather than blue and saturated. It is all
-scene settings (`LOOK` in `game_scene.py`, on the `SceneLook` object), not the
-assets: AgX tone mapping, saturation 0.78, contrast 0.92, exposure +0.45 EV,
-white balance 30 warmer, a sun tinted toward straw (1.0, 0.9, 0.72), a little
+**The look.** A dry-season afternoon under a dusty sky. It is all scene
+settings (`LOOK` in `game_scene.py`, on the `SceneLook` object), not the
+assets: the standard grade (the Gran Turismo 7 tonemapper, saturation 1.05,
+temperature -3) at +0.45 EV, a sun tinted toward straw (1.0, 0.9, 0.72), a little
 more multiple scattering, sun shafts and bloom, and ground fog of 0.0015 that
 thins with height. The weather starts `Hazy` (more haze and cloud, a slightly
 weaker sun); the weather sets the atmosphere's haze every frame, so
-`SceneLook`'s own `haze` would do nothing here. Before, with grading off, the
-composite pass applied ACES with saturation 1.1 under a clear sky.
+`SceneLook`'s own `haze` would do nothing here. Until the Gran Turismo 7 grade
+became the standard the scene was bleached with AgX (saturation 0.78, contrast
+0.92, 30 warmer); the pictures here were taken with that.
 
-![The grade: before, a cool grey first try, and the one kept](screenshots/savanna/savanna_grade.jpg)
+![The older grades: ACES, a cool grey first try, and the bleached AgX](screenshots/savanna/savanna_grade.jpg)
 
 **Cost.** On the software renderer (4 cores, `SAVANNA_SHADOW_RES=1024
 SAVANNA_VELOCITY=0`) a frame of the track view at 1600 x 900 took 3.7 s in one
@@ -393,11 +393,73 @@ mounds only, painted wind weights, the grass tufts, and the rocks: their levels
 and budgets, colliders, no wind, and tangents that agree with the frame the
 engine would build from the same UVs.
 
+### The vista
+
+`scenes/savanna_vista.json` is one view composed to set the standard for the
+savanna: a track through tall grass, thorn trees, and an escarpment beside a
+low sun. `tools/blender/savanna/vista.py` writes it and its 2 km of land
+(`terrain/savanna_vista.png`) in seconds, with numpy and Pillow only; it takes
+the plants from the committed `savanna_foliage.json`.
+
+```sh
+python3 tools/blender/savanna/vista.py            # --preview land.png: the land from above
+SAVANNA_SCENE=scenes/savanna_vista.json ./savanna
+```
+
+![The savanna at sunset: the foliage scene at 17:54 with its old grade, and the vista at 17:15](screenshots/savanna/savanna_vista.jpg)
+![Where the track reaches the scarp](screenshots/savanna/savanna_vista_scarp.jpg)
+
+**Endless grass.** Blades are drawn to 620 m, not to the horizon. What hides
+the end:
+- `Far grass`, a layer of plain blades 1.5 m apart, reaches past the others
+  (0.5 ms), and the ground beyond is the colour of lit grass.
+- `selfShade` 0.35 rather than 1: deep shade starts where real shadows stop,
+  and against a low sun it drew a dark band across the plain.
+- The plain rolls by a few metres, so each swell hides the ground behind it.
+- Trees stand on the line where the grass meets the haze.
+
+**The land** is a scarp built of beds (`BEDS`): a talus apron, then walls with
+ledges between them, broken along joints, its foot wandering in bays and
+headlands, with two buttes and a hill in front. Three things make it read as
+rock from a kilometre away:
+- The terrain's `lodFactor` is 14. At the default 2.5 land 900 m off is drawn
+  in 16 m cells, which skip every ledge.
+- The sun's path is turned (`sunPathYaw` 14) to stand left of the scarp, and
+  the fog is thin (0.00026): haze towards the sun hid the wall.
+- No trees grow above the plain (`maxHeight`): up there a trunk is thinner than
+  a pixel and the crowns floated over the skyline.
+
+Up close: the heights are blurred over one sample (`softened`), or a wall that
+crosses the 2 m grid at a slant is a row of teeth; `fallen_rocks` lays 1540
+boulders in clumps on the talus as `FoliageEdits`; and the track, two wheel ruts
+with grass on the crown (`RUTS`, `materials/savanna_track.material`), turns along
+the foot. The walls are still a heightfield: at arm's length the rock texture is
+soft and nothing overhangs.
+
+**The composition** is data at the top of the file: where the player stands,
+the track, `TREES` by angle and distance from the eye, the birds.
+
+**Cost.** About 15 ms of GPU time at 1920 x 1080 on an RTX 5070 Ti Laptop
+(another game open), 3 of it the depth pre-pass, which draws the grass; the
+foliage scene at sunset took 11.8 ms. The two tall grasses stop at 180 and
+190 m, where `Far grass` takes over.
+
+### In the game's world: tried, not used
+
+`tools/blender/savanna/into_game.py` edits `scenes/savanna.json` in place: the
+vista's light, grasses, trees, escarpment and butte, the plants of the jungle and
+swamp scenes, and the hero homestead for the camp's huts. The game's world doesn't
+use it: every autotest suite loads that scene, and it made each run slower to load
+and larger in memory (several at once no longer fitted). To bring it back, run the
+script, set `config.renderer.maxInstances = 1u << 20` in `sandbox/src/main.cpp` and
+move the autotest's hut steps to the homestead; a scene of its own, next to the one
+the tests load, would leave the tests alone.
+
+![What it gives: the camp from the player's start](screenshots/savanna/savanna_in_game.jpg)
+
 ### Not done yet
 
-- A savanna biome in the main world: `scenes/savanna.json` still grows the
-  generated `treegen` acacias and procedural grass. The layers of
-  `scenes/savanna_foliage.json` can be copied there with `"biomes"` set.
+- The game's world (`scenes/savanna.json`) still grows its generated plants.
 - A green season: the atlases are dry-season colours. The scans' green maps
   could make a second set with the same layout.
 - Frame time on a real GPU, cooked impostors, and the two impostor engine

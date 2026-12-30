@@ -26,10 +26,6 @@ glm::vec3 catmullRom(const glm::vec3& p0, const glm::vec3& p1, const glm::vec3& 
     return (t2 - t) / (t2 - t1) * b1 + (t - t1) / (t2 - t1) * b2;
 }
 
-uint64_t cellKey(int x, int z)
-{
-    return (uint64_t(uint32_t(x)) << 32) | uint64_t(uint32_t(z));
-}
 
 glm::vec3 rightOf(const glm::vec3& tangent)
 {
@@ -122,14 +118,34 @@ SplinePath SplinePath::build(const std::vector<SplinePoint>& points, bool closed
 
 void SplinePath::buildGrid()
 {
-    m_grid.clear();
-    for (uint32_t i = 0; i + 1 < m_samples.size(); ++i) {
+    m_gridStart.clear();
+    m_gridSegments.clear();
+    m_gridSize = glm::ivec2(0);
+    if (m_samples.size() < 2) return;
+    glm::vec2 lo(std::numeric_limits<float>::max()), hi(std::numeric_limits<float>::lowest());
+    for (const Sample& s : m_samples) {
+        lo = glm::min(lo, glm::vec2(s.position.x, s.position.z));
+        hi = glm::max(hi, glm::vec2(s.position.x, s.position.z));
+    }
+    // (A path across tens of kilometres: larger cells rather than a huge grid.)
+    while ((double(hi.x - lo.x) / m_cell + 1.0) * (double(hi.y - lo.y) / m_cell + 1.0) > double(1 << 20)) m_cell *= 2.0f;
+    m_gridLo = glm::ivec2(glm::floor(lo / m_cell));
+    m_gridSize = glm::ivec2(glm::floor(hi / m_cell)) - m_gridLo + 1;
+    auto eachCell = [&](uint32_t i, const auto& fn) {
         const glm::vec3 a = m_samples[i].position, b = m_samples[i + 1].position;
         const int x0 = int(std::floor(std::min(a.x, b.x) / m_cell)), x1 = int(std::floor(std::max(a.x, b.x) / m_cell));
         const int z0 = int(std::floor(std::min(a.z, b.z) / m_cell)), z1 = int(std::floor(std::max(a.z, b.z) / m_cell));
         for (int x = x0; x <= x1; ++x)
-            for (int z = z0; z <= z1; ++z) m_grid[cellKey(x, z)].push_back(i);
-    }
+            for (int z = z0; z <= z1; ++z) fn(size_t(x - m_gridLo.x) * size_t(m_gridSize.y) + size_t(z - m_gridLo.y));
+    };
+    // Count each cell's segments, then fill them in, in path order.
+    m_gridStart.assign(size_t(m_gridSize.x) * size_t(m_gridSize.y) + 1, 0);
+    const uint32_t segments = uint32_t(m_samples.size() - 1);
+    for (uint32_t i = 0; i < segments; ++i) eachCell(i, [&](size_t cell) { ++m_gridStart[cell + 1]; });
+    for (size_t k = 1; k < m_gridStart.size(); ++k) m_gridStart[k] += m_gridStart[k - 1];
+    m_gridSegments.resize(m_gridStart.back());
+    std::vector<uint32_t> next(m_gridStart.begin(), m_gridStart.end() - 1);
+    for (uint32_t i = 0; i < segments; ++i) eachCell(i, [&](size_t cell) { m_gridSegments[next[cell]++] = i; });
 }
 
 size_t SplinePath::segmentAt(float distance) const
@@ -206,8 +222,9 @@ SplinePath::Closest SplinePath::closest(const glm::vec3& p, float maxSeparation,
     Closest best;
     best.separation = std::numeric_limits<float>::infinity();
     if (m_samples.empty()) return best;
+    const Sample* samples = m_samples.data();
     auto consider = [&](uint32_t i) {
-        const Sample &a = m_samples[i], &b = m_samples[i + 1];
+        const Sample &a = samples[i], &b = samples[i + 1];
         glm::vec3 ab = b.position - a.position, ap = p - a.position;
         if (horizontal) {
             ab.y = 0.0f;
@@ -232,12 +249,17 @@ SplinePath::Closest SplinePath::closest(const glm::vec3& p, float maxSeparation,
     } else if (!std::isfinite(maxSeparation) || maxSeparation > m_cell * 64.0f) {
         for (uint32_t i = 0; i + 1 < m_samples.size(); ++i) consider(i);
     } else {
-        const int x0 = int(std::floor((p.x - maxSeparation) / m_cell)), x1 = int(std::floor((p.x + maxSeparation) / m_cell));
-        const int z0 = int(std::floor((p.z - maxSeparation) / m_cell)), z1 = int(std::floor((p.z + maxSeparation) / m_cell));
+        // Asked per texel and per plant by every worker: plain pointers (a checked iterator takes a process-wide lock in
+        // MSVC's debug builds).
+        const uint32_t *start = m_gridStart.data(), *segments = m_gridSegments.data();
+        auto cell = [&](float v) { return int(std::floor(v / m_cell)); };
+        const int x0 = std::max(cell(p.x - maxSeparation) - m_gridLo.x, 0), x1 = std::min(cell(p.x + maxSeparation) - m_gridLo.x, m_gridSize.x - 1);
+        const int z0 = std::max(cell(p.z - maxSeparation) - m_gridLo.y, 0), z1 = std::min(cell(p.z + maxSeparation) - m_gridLo.y, m_gridSize.y - 1);
         for (int x = x0; x <= x1; ++x)
-            for (int z = z0; z <= z1; ++z)
-                if (auto it = m_grid.find(cellKey(x, z)); it != m_grid.end())
-                    for (uint32_t i : it->second) consider(i);
+            for (int z = z0; z <= z1; ++z) {
+                const size_t k = size_t(x) * size_t(m_gridSize.y) + size_t(z);
+                for (uint32_t n = start[k]; n < start[k + 1]; ++n) consider(segments[n]);
+            }
     }
     if (best.separation > maxSeparation) best.separation = std::numeric_limits<float>::infinity();
     return best;

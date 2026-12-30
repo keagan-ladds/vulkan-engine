@@ -1,0 +1,18 @@
+{
+  "bake": "1dabf16b77baec51",
+  "toolVersion": 1,
+  "recipeHash": "93ea855c0e9405cd",
+  "size": 8192.0,
+  "samples": 4097,
+  "heightRange": [
+    -50.0,
+    950.0
+  ],
+  "biomes": {
+    "1": "Plains",
+    "2": "Mountains",
+    "3": "Plateau"
+  },
+  "lowest": -28.002975463867188,
+  "highest": 707.7377319335938
+}

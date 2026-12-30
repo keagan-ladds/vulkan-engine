@@ -84,6 +84,10 @@ void VolumetricFogPass::declare(ve::PassBuilder& b)
 
 void VolumetricFogPass::execute(ve::RenderContext& ctx)
 {
+    if (density <= 0.0f) {
+        m_result = ve::kNoTexture;
+        return;
+    }
     ve::Renderer& r = renderer();
     ve::RenderGraph& g = graph();
     const ve::FrameData& frame = *ctx.frame;
