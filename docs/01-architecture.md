@@ -1234,6 +1234,11 @@ stores nothing per blade.
   to reload the level before applying (Savanna: behind the loading screen).
   Settings files (`save::readConfig` / `writeConfig`) live in
   `<save folder>/config/`, so they never appear in `save::slots()`.
+- **A scene's look** (`vfx::SceneEnvironment`). Passes live as long as the
+  program, scenes don't: the object writes its fields to the sky, fog, bloom and
+  composite passes every frame, and the first one started keeps the values they
+  had, which return when the last one is destroyed. Exposure is written in
+  `lateUpdate`, after `DayNightCycle`.
 
 - **Proxy sets** (`ve/gameplay/ProxySet.hpp`, D27). The generic form of
   foliage promotion, for stored (not procedural) things: a `ProxySet` holds

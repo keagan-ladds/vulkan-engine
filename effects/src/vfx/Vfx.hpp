@@ -16,8 +16,12 @@
 
 #include <cstdint>
 
+#include <string>
+#include <vector>
+
 namespace ve {
 class Renderer;
+struct GameProject;
 }
 
 namespace vfx {
@@ -58,7 +62,20 @@ struct Effects {
 /// Also registers the effects' scene types (registerTypes()).
 Effects addDefaultEffects(ve::Renderer& renderer);
 
-/// Registers Fire, ParticleEmitter, Weather, DayNightCycle and Water for scene files and the
+/// A pass a game project can switch (ve::GameProject::passes, projectPasses()).
+struct ProjectPass {
+    std::string name;    ///< RenderPass::name(), the key in the project file.
+    std::string tooltip; ///< What it does, for people.
+    bool standard = false; ///< On in a project that doesn't mention it (one of addDefaultEffects).
+};
+/// The passes a project can switch, in the order to show them.
+const std::vector<ProjectPass>& projectPasses();
+/// Sets up the effects a project asks for: addDefaultEffects() if GameProject::effects, the optional passes it switches
+/// on, and every pass it lists on or off. Call it again after changing `passes`: a running game follows. (Changing
+/// GameProject::effects itself needs a restart.)
+void addProjectEffects(ve::Renderer& renderer, const ve::GameProject& project);
+
+/// Registers Fire, ParticleEmitter, SceneEnvironment, Weather, DayNightCycle and Water for scene files and the
 /// editor, and the rivers' and lakes' material (ve::WaterSurface; RiverWater.hpp)
 /// (called by addDefaultEffects; safe to call more than once).
 void registerTypes();

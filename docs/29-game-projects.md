@@ -22,6 +22,8 @@ Release)** > F5 builds and starts it (needs the C/C++ extension).
 | See a change | Save the file. About a second later the running editor has it |
 | Find a mistake | The Code window lists compile errors and caught crashes; click one to open its line |
 | Play | F2: the game in its own window, with unsaved changes. Game menu: here, in the editor |
+| Set a scene's fog, clouds, sky | Scene > Environment, then the inspector. Saved with the scene |
+| Set the game's window, effects, quality | Game > Project settings. Saved in `game.veproject` |
 | Debug | VS Code, Run > Play, or Attach to the editor (the project's `.vscode/launch.json`) |
 | Share the game | Game > Package the game, or `veditor --package <folder> [out]` |
 
@@ -170,8 +172,10 @@ MyGame/
   "name": "My Game",
   "engine": "0.1",
   "startScene": "scenes/main.json",
-  "window": {"width": 1600, "height": 900},
-  "effects": true
+  "window": {"width": 1600, "height": 900, "mode": "windowed"},
+  "effects": true,
+  "passes": {"Bloom": false, "Contact shadows": true},
+  "renderer": {"vsync": true, "temporalAA": true, "maxShadowDistance": 160}
 }
 ```
 
@@ -182,6 +186,27 @@ MyGame/
   they do now. `EngineConfig::assetPaths`, `shaderPaths` and `cookCache`
   already accept folders elsewhere.
 - Delete `.ve/` at any time: it is made again.
+
+### Settings: whose they are
+
+| | Where | In the editor | In code |
+|---|---|---|---|
+| **A scene's** sky, clouds, fog, exposure, bloom | a `SceneEnvironment` object in the scene file | Scene > Environment | `vfx::SceneEnvironment` |
+| **The game's** effects, renderer options, first window | `game.veproject` | Game > Project settings | `ve::GameProject`, `vfx::addProjectEffects` |
+| **The player's** resolution, fullscreen, quality | `<save folder>/config/video.json` | - | `Window::setDisplay`, `ve::saveVideoSettings` |
+
+- New projects start with an Environment; Scene > Environment adds one to an
+  older scene. A scene without one has the effects as the engine sets them up.
+- A pass the project switches off costs nothing, and a scene's fields for it do
+  nothing. A scene's `fog` off costs next to nothing.
+- With a `Weather` object, that sets cloud cover and density, haze and storms,
+  and multiplies the fog; a `DayNightCycle` sets the exposure, and the scene's
+  comes on top.
+- `window` width and height 0 = the player's display. `mode` is `windowed`,
+  `borderless` or `fullscreen`.
+- Ray tracing and "Sky and effects" change at the next start; the rest at once.
+- What the player saved comes before the project's values, except in headless runs.
+- An options menu: docs/03-conventions.md, "Offer video options".
 
 ### Code
 
@@ -386,9 +411,9 @@ reloading is in it. Judge speed there, not in Play.
 | Game code built against another engine version | the stamp refuses it and rebuilds |
 
 **Tests:** `testbed --test "project.*"` (project file, placeholders, a module's
-types replacing the old ones, guarded hooks) and `core.process`;
+types replacing the old ones, guarded hooks, video settings) and `core.process`;
 `tools/test_editor.py` runs the real editor on projects in a temporary folder:
-`edit`, `hub`, and with an MSVC build `code` (build, error, reloads), `faults`,
+`edit`, `settings`, `hub`, and with an MSVC build `code` (build, error, reloads), `faults`,
 `play` (containment, recovery, safe start) and `package`.
 
 ## 12. What was settled

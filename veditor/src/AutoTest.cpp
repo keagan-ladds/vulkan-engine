@@ -6,6 +6,7 @@
 //   code     a component written in code/ is built, loaded, changed while the scene is open; errors are listed
 //   faults   mistakes in the editor and in "Play here" are caught; reloading while playing
 //   play     the game in its own process: ends, crashes, aborts, corrupts the heap, hangs
+//   settings a scene's Environment and the project's settings: shown at once, saved, reset for the next scene
 //   reopen   what "edit" saved is there again, unsaved-changes bookkeeping, a damaged scene is refused
 
 #include "AutoTest.hpp"
@@ -21,6 +22,8 @@
 #include <ve/scene/Reflection.hpp>
 #include <ve/scene/Scene.hpp>
 #include <ve/scene/SceneSerializer.hpp>
+#include <vfx/SceneEnvironment.hpp>
+#include <vfx/VolumetricFog.hpp>
 
 #include <chrono>
 #include <cstdio>
@@ -58,6 +61,7 @@ public:
         ++m_wait;
         if (m_name == "edit") edit();
         else if (m_name == "reopen") reopen();
+        else if (m_name == "settings") settings();
         else if (m_name == "code") code();
         else if (m_name == "faults") faults();
         else if (m_name == "play") play();
@@ -135,6 +139,85 @@ private:
             if (m_wait < 3) return;
             check("Stop puts it back", std::abs(crateY() - 2.0f) < 0.01f, std::to_string(crateY()));
             check("saved", ed().saveScene(ed().scenePath()) && !ed().unsavedChanges());
+            finish();
+            break;
+        default: break;
+        }
+    }
+
+    void settings()
+    {
+        auto* fog = renderer().graph().findPass<vfx::VolumetricFogPass>();
+        auto* air = scene().findFirst<vfx::SceneEnvironment>();
+        switch (m_step) {
+        case 0:
+            if (m_wait < 20) return;
+            if (!check("a new scene has an environment", air != nullptr)) return finish();
+            m_session.editEnvironment();
+            check("the menu selects it", ed().selected() == air);
+            shot("environment_clear");
+            next();
+            break;
+        case 1:
+            if (m_wait < 3) return;
+            air->fogDensity = 0.08f;
+            air->cloudCover = 0.9f;
+            next();
+            break;
+        case 2:
+            if (m_wait < 60) return;
+            check("thick fog shows in the editor", fog && fog->density == 0.08f);
+            shot("environment_fog");
+            check("saved with the scene", ed().saveScene("scenes/foggy.json"));
+            next();
+            break;
+        case 3:
+            if (m_wait < 3) return;
+            ed().newScene();
+            next();
+            break;
+        case 4: {
+            if (m_wait < 5) return;
+            check("another scene has its own", fog->density == 0.004f, std::to_string(fog->density));
+            if (air) air->destroy();
+            next();
+            break;
+        }
+        case 5: {
+            if (m_wait < 5) return;
+            check("without one the effects are as they were", fog->density == 0.004f, std::to_string(fog->density));
+            ed().openScene("scenes/foggy.json");
+            next();
+            break;
+        }
+        case 6: {
+            if (m_wait < 5) return;
+            check("the foggy scene is foggy again", air && fog->density == 0.08f, std::to_string(fog->density));
+            ve::GameProject& p = m_session.project();
+            p.passes["Bloom"] = false;
+            p.passes["Contact shadows"] = true;
+            p.passes["Screen-space GI"] = true;
+            p.renderer.temporalAA = true;
+            p.renderer.directionalShadowResolution = 1024;
+            p.windowMode = ve::WindowMode::Borderless;
+            p.width = p.height = 0;
+            check("the project's settings are saved", m_session.settings().apply(), m_session.settings().error());
+            m_session.settings().open = true;
+            next();
+            break;
+        }
+        case 7: {
+            if (m_wait < 30) return;
+            const auto* bloom = renderer().graph().findPass("Bloom");
+            const auto* contact = renderer().graph().findPass("Contact shadows");
+            check("passes follow", bloom && !bloom->enabled && contact && contact->enabled);
+            check("the renderer follows", renderer().settings().temporalAA && renderer().settings().directionalShadowResolution == 1024);
+            shot("project_settings");
+            next();
+            break;
+        }
+        case 8:
+            if (m_wait < 3) return;
             finish();
             break;
         default: break;

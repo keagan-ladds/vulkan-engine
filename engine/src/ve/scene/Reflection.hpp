@@ -65,6 +65,7 @@ struct FieldInfo {
     std::string assetFilter;
     bool assetList = false; ///< A string of several asset paths separated by "; " (.assetList()).
     std::string tooltip;  ///< Shown when hovering the field in the inspector.
+    std::string header;   ///< The inspector starts a group with this heading before the field ("" = none).
     bool readOnly = false;  ///< Shown in the inspector but not editable.
     bool hidden = false; ///< saved and loaded, not shown in the inspector (e.g. bulk data)
 };
@@ -115,6 +116,8 @@ public:
     }
     /// Hover text for the field in the inspector.
     FieldRef& tooltip(std::string t) { f().tooltip = std::move(t); return *this; }
+    /// Starts a group of fields in the inspector: a heading above this one.
+    FieldRef& header(std::string text) { f().header = std::move(text); return *this; }
     /// Marks a string field as an asset path; `extensions` filters the picker, e.g. ".png .jpg".
     FieldRef& assets(std::string extensions) { f().assetFilter = std::move(extensions); return *this; }
     /// Marks a string field as a list of asset paths separated by "; ", e.g.

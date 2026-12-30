@@ -236,7 +236,7 @@ Engine::Engine(const EngineConfig& config) : m_config(config)
     // VE_RESOLUTION=2560x1440: window / render size (benchmarks on a real GPU).
     if (const char* r = std::getenv("VE_RESOLUTION"); r && *r) {
         int w = 0, h = 0;
-        if (std::sscanf(r, "%dx%d", &w, &h) == 2 && w > 0 && h > 0) m_config.width = w, m_config.height = h;
+        if (std::sscanf(r, "%dx%d", &w, &h) == 2 && w > 0 && h > 0) m_config.width = w, m_config.height = h, m_config.windowMode = WindowMode::Windowed;
     }
     if (m_server) {
         // A dedicated server: nothing to look at or listen to.
@@ -308,7 +308,12 @@ Engine::Engine(const EngineConfig& config) : m_config(config)
     // took (headless tests on slow software rendering see real-time motion per frame).
     if (const char* f = std::getenv("VE_FIXED_DT"); f && *f) m_fixedFrameDt = std::strtof(f, nullptr);
     // Hidden until the first frame is drawn (run()).
+    const bool sized = m_config.width > 0 && m_config.height > 0;
+    if (!sized) m_config.width = 1600, m_config.height = 900;
     m_window = std::make_unique<Window>(config.title, m_config.width, m_config.height, true, m_nullGpu);
+    if (!rs.headless && (!sized || m_config.windowMode != WindowMode::Windowed || m_config.display >= 0) &&
+        !m_window->setDisplay({m_config.windowMode, sized ? m_config.width : 0, sized ? m_config.height : 0, m_config.display}))
+        log::warn("Engine: the display can't be set up as asked: starting in a window");
     m_renderer = std::make_unique<Renderer>();
     m_renderer->init(*m_window, rs, validation, shaderDirs);
     registerSkinnedMeshes(m_renderer->skinning()); // the renderer's skinning pass finds anim's SkinnedMeshRenderers

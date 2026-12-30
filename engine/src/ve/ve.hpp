@@ -2,6 +2,7 @@
 
 // Convenience header: everything a game typically needs.
 #include "ve/app/GameModule.hpp"
+#include "ve/app/VideoSettings.hpp"
 #include "ve/assets/AssetManager.hpp"
 #include "ve/assets/Model.hpp"
 #include "ve/audio/Ambience.hpp"

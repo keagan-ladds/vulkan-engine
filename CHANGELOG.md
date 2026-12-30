@@ -293,6 +293,16 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   `RenderGraph::removePass`. Scenes keep the data of types no code registers
   (`ve/scene/MissingType.hpp`) instead of dropping it. Games with their own `main()`
   need no change. Tests: `project.*`, `core.process`, `tools/test_editor.py`.
+- **A scene's own sky, clouds and fog**: `vfx::SceneEnvironment` (type `SceneEnvironment`), edited in the
+  inspector and saved with the scene; in veditor, Scene > Environment. Fog density 0 now skips the fog pass.
+- **Project settings** (veditor, Game > Project settings): effect passes, renderer options and the window, in
+  `game.veproject`. `GameProject::renderer` replaces its `vsync` and `rayTracing`; new `passes`, `windowMode`;
+  `vfx::addProjectEffects`, `vfx::projectPasses`. Older project files open unchanged.
+- **Resolution and fullscreen while running**: `Window::setDisplay`, `display`, `resolutions`,
+  `desktopResolution`, `displayNames`; `EngineConfig::windowMode`, `display`, and width / height 0 = the
+  display's. `ve/app/VideoSettings.hpp` lists the renderer's options and saves a player's choices
+  (`saveVideoSettings`, `loadVideoSettings`; `ve::runGame` loads them). Tests: `project.video_settings`,
+  `tools/test_editor.py settings`. Fields can have a heading in the inspector (`FieldRef::header`).
 - **Image stamps**: `TerrainStampShape::Mode::Image` adds the heights of a
   grayscale image to the ground (`image`, `imageSize`, `height`), turned with
   its object and reloaded when the file changes, so a sculpted landform can be

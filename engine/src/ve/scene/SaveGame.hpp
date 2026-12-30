@@ -40,6 +40,7 @@ namespace ve {
 
 class Scene;
 class GameObject;
+struct EngineConfig;
 
 /// Implement on a GameObject or Component subclass to be part of save games.
 class Saveable {
@@ -65,6 +66,8 @@ struct SlotInfo {
 };
 
 std::filesystem::path folder();
+/// The folder a game started with `config` has: before there is an Engine.
+std::filesystem::path folder(const EngineConfig& config);
 Json capture(Scene& scene);
 void apply(Scene& scene, const Json& save);
 bool write(const std::string& slot, const Json& save);
@@ -100,6 +103,8 @@ std::optional<Json> loadGame(Scene& scene, const std::string& slot);
 ///   if (auto j = ve::save::readConfig("controls")) input.loadBindings(*j);
 ///   ve::save::writeConfig("controls", input.saveBindings());
 std::optional<Json> readConfig(const std::string& name);
+/// The same before there is an Engine, for a game that starts with `config`.
+std::optional<Json> readConfig(const std::string& name, const EngineConfig& config);
 bool writeConfig(const std::string& name, const Json& json);
 
 } // namespace save

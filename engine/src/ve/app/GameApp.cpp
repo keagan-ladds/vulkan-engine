@@ -1,7 +1,9 @@
 #include "ve/app/GameApp.hpp"
 
 #include "ve/app/GameModule.hpp"
+#include "ve/app/VideoSettings.hpp"
 #include "ve/core/Engine.hpp"
+#include "ve/core/Env.hpp"
 #include "ve/core/Log.hpp"
 #include "ve/render/Renderer.hpp"
 #include "ve/scene/SceneSerializer.hpp"
@@ -42,6 +44,7 @@ int runGame(const GameProject& project, const GameRunOptions& options)
         config.mountArchives = true;
     }
     config.enableEditor = false;
+    if (!env::flag("VE_HEADLESS")) loadVideoSettings(config); // what the player chose (tests run as the project says)
     Engine engine(config);
     if (options.setup) options.setup(engine);
 

@@ -71,6 +71,19 @@ def check_edit(env):
     expect("reopen", code == 0, text[-600:])
 
 
+def check_settings(env):
+    """A scene's Environment and the project's settings, in the editor and in the player."""
+    folder = env.new_project("settings")
+    code, text = env.run("settings", folder, VEDITOR_AUTOTEST="settings")
+    expect("they show at once and are saved", code == 0, text[-1500:])
+    scene = json.loads((folder / "assets/scenes/foggy.json").read_text(encoding="utf-8"))
+    air = next(o for o in scene["objects"] if o["type"] == "SceneEnvironment")
+    expect("the scene file has the fog", abs(air["fields"]["fogDensity"] - 0.08) < 1e-6, str(air))
+    project = json.loads((folder / "game.veproject").read_text(encoding="utf-8"))
+    expect("the project file has the settings", project["passes"].get("Bloom") is False and project["renderer"]["temporalAA"] is True
+           and project["renderer"]["sunShadowResolution"] == "1024" and project["window"] == {"width": 0, "height": 0, "mode": "borderless"}, str(project))
+
+
 def with_code(env, name, *files):
     folder = env.new_project(name)
     for f in files:
@@ -139,7 +152,7 @@ def check_hub(env):
     expect("the start window opens and closes", code == 0 and shot.exists(), text[-600:])
 
 
-CHECKS = {"edit": check_edit, "hub": check_hub}
+CHECKS = {"edit": check_edit, "settings": check_settings, "hub": check_hub}
 NEEDS_CODE = {"code": check_code, "faults": check_faults, "play": check_play, "package": check_package}  # (an MSVC build: ve.dll)
 CHECKS |= NEEDS_CODE
 

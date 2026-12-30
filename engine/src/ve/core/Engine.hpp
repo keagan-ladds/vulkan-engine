@@ -21,6 +21,7 @@
 // wires every module, is the composition root in ve/app/Engine.cpp.
 // =============================================================================
 
+#include "ve/core/Display.hpp" // plain data held by EngineConfig
 #include "ve/core/Event.hpp"
 #include "ve/core/Jobs.hpp" // the worker pool the Engine shuts down (also sizes physics threads)
 #include "ve/core/Input.hpp"
@@ -69,8 +70,10 @@ struct LoadEvent {
 /// Fill one in and pass it to the Engine's constructor.
 struct EngineConfig {
     std::string title = "vulkan-engine";  ///< Window title.
-    int width = 1600;  ///< Initial window width in screen pixels.
-    int height = 900;  ///< Initial window height in screen pixels.
+    int width = 1600;  ///< Initial window width in screen pixels (0: see DisplaySettings::width; 1600 x 900 in headless runs).
+    int height = 900;  ///< Initial window height in screen pixels (0: as width).
+    WindowMode windowMode = WindowMode::Windowed; ///< How the window starts (Window::setDisplay changes it). Headless runs are always Windowed.
+    int display = -1;  ///< The display it starts on, 0 = the first; -1 = the main one.
 #ifdef NDEBUG
     bool validation = false;
 #else

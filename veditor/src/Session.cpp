@@ -8,6 +8,8 @@
 #include <ve/core/Window.hpp>
 #include <ve/render/Renderer.hpp>
 #include <ve/render/ShaderHotReload.hpp>
+#include <ve/scene/Scene.hpp>
+#include <vfx/SceneEnvironment.hpp>
 
 #include <SDL.h>
 #include <imgui.h>
@@ -49,7 +51,7 @@ const ImVec4 kRed(1.0f, 0.45f, 0.4f, 1.0f), kYellow(1.0f, 0.82f, 0.4f, 1.0f), kG
 } // namespace
 
 Session::Session(ve::GameProject project, ve::Engine& engine)
-    : m_project(std::move(project)), m_engine(engine), m_editor(*engine.editor()), m_code(engine, true), m_build(m_project)
+    : m_project(std::move(project)), m_engine(engine), m_editor(*engine.editor()), m_settings(m_project, engine), m_code(engine, true), m_build(m_project)
 {
     ve::EditorHost host;
     host.title = m_project.name;
@@ -281,6 +283,12 @@ void Session::writeEditorFiles()
     }
 }
 
+void Session::editEnvironment()
+{
+    if (auto* there = m_engine.scene().findFirst<vfx::SceneEnvironment>()) m_editor.select(there);
+    else m_editor.createObject({{"type", "SceneEnvironment"}, {"name", "Environment"}}, nullptr, "Create Environment");
+}
+
 void Session::switchTo(const fs::path& folder)
 {
     std::string error;
@@ -325,6 +333,11 @@ void Session::drawFileMenu()
 
 void Session::drawMenus()
 {
+    if (ImGui::BeginMenu("Scene")) {
+        if (ImGui::MenuItem("Environment: sky, clouds, fog")) editEnvironment();
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("This scene's own, saved with it (added if it has none yet).\nChange it in the inspector.");
+        ImGui::EndMenu();
+    }
     if (ImGui::BeginMenu("Code")) {
         const bool can = m_build.state() != CodeBuild::State::Unsupported;
         if (ImGui::MenuItem("New component...")) m_askName = true;
@@ -342,6 +355,8 @@ void Session::drawMenus()
             if (ImGui::MenuItem("Play here, in the editor")) m_editor.setMode(Mode::Play);
         }
         ImGui::Separator();
+        ImGui::MenuItem("Project settings...", nullptr, &m_settings.open);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("The whole game's window, renderer options and effects.");
         if (ImGui::MenuItem("Package the game", nullptr, false, !m_package.running() && m_build.state() != CodeBuild::State::Unsupported)) {
             // (What is saved is what is packaged.)
             m_editor.confirmUnsaved([this] { m_package.start(m_project); });
@@ -392,6 +407,7 @@ void Session::drawPanels()
     }
     // (F2 while the game's window has the keyboard goes to the game.)
     drawPopups();
+    m_settings.draw();
     if (m_panel) drawProblems();
 }
 

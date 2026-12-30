@@ -54,6 +54,7 @@ std::string componentLabel(const Component& c)
 bool Editor::drawField(const FieldInfo& f, void* obj, GameObject* owner)
 {
     if (f.hidden) return false;
+    if (!f.header.empty()) ImGui::SeparatorText(f.header.c_str());
     bool changed = false;
     const bool ranged = f.max > f.min;
     const char* label = f.name.c_str();

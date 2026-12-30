@@ -70,8 +70,7 @@ int main(int argc, char** argv)
                 options.module = module;
                 options.scene = scene;
                 options.setup = [&](ve::Engine& engine) {
-                    if (project->effects) vfx::addDefaultEffects(engine.renderer());
-                    else vfx::registerTypes();
+                    vfx::addProjectEffects(engine.renderer(), *project);
                 };
                 result = ve::runGame(*project, options);
             },

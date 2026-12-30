@@ -18,10 +18,10 @@ std::optional<std::filesystem::path> runProject(ve::GameProject project)
     ve::EngineConfig config = project.config();
     config.width = 1600; // (the editor's window, not the game's)
     config.height = 900;
+    config.windowMode = ve::WindowMode::Windowed;
     config.enableEditor = true;
     ve::Engine engine(config);
-    if (project.effects) vfx::addDefaultEffects(engine.renderer());
-    else vfx::registerTypes(); // (scenes may hold its components either way)
+    vfx::addProjectEffects(engine.renderer(), project);
 
     Session session(std::move(project), engine);
     startAutoTest(engine, session);

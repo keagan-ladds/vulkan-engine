@@ -130,6 +130,30 @@ float fwd = in.axisValue("MoveY");                       // strongest source win
 - Tests: `attachVirtualGamepad()` + `setVirtualGamepadAxis/Button` drive an SDL
   virtual controller (works headless).
 
+### Offer video options (resolution, fullscreen, quality)
+
+`ve/app/VideoSettings.hpp` and `ve::Window` have what an options menu needs; the
+menu itself is the game's:
+
+```cpp
+ve::Window& window = engine.window();
+window.desktopResolution();                      // the default to offer
+window.resolutions();                            // the display's others, smallest first
+window.setDisplay({ve::WindowMode::Fullscreen, 2560, 1440}); // now; 0 x 0 = the desktop's
+ve::RendererSettings s = engine.renderer().settings();
+s.vsync = false;
+ve::applyRendererSettings(engine.renderer(), s); // now
+ve::saveVideoSettings(engine);                   // for the next start
+```
+
+- `ve::videoSettings()` lists the renderer's options with label, range and tooltip.
+- Borderless always has the desktop's resolution. For fewer pixels there, lower
+  `renderScale` or use an upscaler: the UI stays sharp.
+- `ve::runGame` (every game project) loads what was saved. With your own `main()`,
+  call `ve::loadVideoSettings(config)` before making the Engine.
+- Only options that differ from the game's own are saved, so a later version can
+  change its defaults.
+
 ### Profile CPU time
 
 Wrap a scope in `VE_PROFILE("Name")` (main thread; nested scopes become child

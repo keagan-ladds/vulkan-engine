@@ -17,6 +17,7 @@
 #include "ve/scene/Reflection.hpp"
 
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <string>
 
@@ -30,11 +31,14 @@ struct GameProject {
     std::filesystem::path folder;                 ///< The project's folder (absolute).
     std::string name = "My Game";                 ///< The game's name: window title, save folder, the packaged .exe.
     std::string startScene = "scenes/main.json";  ///< The scene opened first (an asset path).
-    int width = 1600;                             ///< The game window's width in pixels.
-    int height = 900;                             ///< The game window's height in pixels.
+    int width = 1600;                             ///< The game window's width in pixels (0: see DisplaySettings::width).
+    int height = 900;                             ///< The game window's height in pixels (0: as width).
+    WindowMode windowMode = WindowMode::Windowed; ///< How the game's window starts.
     bool effects = true;                          ///< Add the effects module's default passes (sky, fog, bloom...).
-    bool vsync = true;                            ///< RendererSettings::vsync.
-    bool rayTracing = true;                       ///< RendererSettings::rayTracing (used when the GPU can).
+    /// Render passes switched on (true) or off (false), by RenderPass::name(): "Bloom", "Contact shadows"... Ones
+    /// not listed are as the engine has them. vfx::addProjectEffects applies it.
+    std::map<std::string, bool> passes;
+    RendererSettings renderer;                    ///< The renderer's options (the project file holds those of videoSettings()).
 
     /// The project file.
     std::filesystem::path file() const { return folder / kFileName; }

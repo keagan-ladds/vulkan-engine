@@ -1,5 +1,6 @@
 #include "ve/app/GameProject.hpp"
 
+#include "ve/app/VideoSettings.hpp"
 #include "ve/scene/Ids.hpp"
 
 #include <glm/gtc/quaternion.hpp>
@@ -14,6 +15,7 @@ namespace fs = std::filesystem;
 namespace {
 
 constexpr int kFormat = 1;
+constexpr const char* kModes[] = {"windowed", "borderless", "fullscreen"};
 
 bool fail(std::string* error, std::string why)
 {
@@ -97,20 +99,29 @@ GameProject GameProject::fromJson(const Json& j)
     if (auto w = j.find("window"); w != j.end() && w->is_object()) {
         take(*w, "width", p.width);
         take(*w, "height", p.height);
+        std::string mode;
+        take(*w, "mode", mode);
+        for (int i = 0; i < 3; ++i)
+            if (mode == kModes[i]) p.windowMode = WindowMode(i);
     }
-    if (auto r = j.find("renderer"); r != j.end() && r->is_object()) {
-        take(*r, "vsync", p.vsync);
-        take(*r, "rayTracing", p.rayTracing);
+    if (auto e = j.find("passes"); e != j.end() && e->is_object())
+        for (const auto& [name, on] : e->items())
+            if (on.is_boolean()) p.passes[name] = on.get<bool>();
+    if (auto r = j.find("renderer"); r != j.end()) rendererFromJson(*r, p.renderer);
+    if (p.width <= 0 || p.height <= 0) {
+        p.width = p.height = 0;
+    } else {
+        p.width = std::clamp(p.width, 320, 16384);
+        p.height = std::clamp(p.height, 180, 16384);
     }
-    p.width = std::clamp(p.width, 320, 16384);
-    p.height = std::clamp(p.height, 180, 16384);
     return p;
 }
 
 Json GameProject::toJson() const
 {
     return {{"version", kFormat}, {"name", name}, {"startScene", startScene}, {"effects", effects},
-            {"window", {{"width", width}, {"height", height}}}, {"renderer", {{"vsync", vsync}, {"rayTracing", rayTracing}}}};
+            {"window", {{"width", width}, {"height", height}, {"mode", kModes[int(windowMode)]}}},
+            {"passes", Json(passes)}, {"renderer", rendererToJson(renderer)}};
 }
 
 bool GameProject::save(std::string* error) const
@@ -164,8 +175,8 @@ EngineConfig GameProject::config() const
     c.title = name;
     c.width = width;
     c.height = height;
-    c.renderer.vsync = vsync;
-    c.renderer.rayTracing = rayTracing;
+    c.windowMode = windowMode;
+    c.renderer = renderer;
     c.assetPaths = {assets()};
     c.shaderPaths = {generated() / "shaders"};
     c.cookCache = generated() / "cooked";
@@ -185,6 +196,8 @@ Json GameProject::starterScene()
     };
     Json objects = Json::array();
     objects.push_back(object("Sun", {0.0f, 10.0f, 0.0f}, euler(-38.0f, 35.0f), Json::array({{{"type", "DirectionalLight"}}})));
+    objects.push_back(object("Environment", {0.0f, 0.0f, 0.0f}, none, Json::array())); // the scene's sky, clouds, fog and picture (effects module)
+    objects.back()["type"] = "SceneEnvironment";
     objects.push_back(object("Camera", {0.0f, 2.2f, 7.0f}, euler(-10.0f, 0.0f), Json::array({{{"type", "Camera"}}})));
     // A 100 m plane whose collider is a box with its top at the ground.
     objects.push_back(object("Ground", {0.0f, 0.0f, 0.0f}, none,

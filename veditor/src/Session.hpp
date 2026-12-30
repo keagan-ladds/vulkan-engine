@@ -6,6 +6,7 @@
 #include "CodeBuild.hpp"
 #include "GameRun.hpp"
 #include "Package.hpp"
+#include "ProjectSettings.hpp"
 
 #include <ve/app/GameModule.hpp>
 #include <ve/app/GameProject.hpp>
@@ -56,6 +57,11 @@ public:
     /// Writes code/<name>.cpp with an empty component and opens it.
     /// @return false if the name can't be used
     bool newComponent(const std::string& name);
+    /// Selects the scene's own sky, clouds and fog (vfx::SceneEnvironment), adding it to a scene without one (undoable).
+    void editEnvironment();
+
+    ve::GameProject& project() { return m_project; }         ///< The project and its settings.
+    ProjectSettings& settings() { return m_settings; }       ///< Game > Project settings.
 
 private:
     void update();
@@ -75,6 +81,7 @@ private:
     ve::GameProject m_project;
     ve::Engine& m_engine;
     ve::Editor& m_editor;
+    ProjectSettings m_settings;
     ve::GameCode m_code;
     CodeBuild m_build;
     GameRun m_game;

@@ -8,6 +8,9 @@
 // helpers at the bottom.
 // =============================================================================
 
+#include "ve/core/Display.hpp"
+
+#include <glm/glm.hpp>
 #include <vulkan/vulkan.h>
 
 #include <filesystem>
@@ -55,6 +58,23 @@ public:
     void setTitle(const std::string& title);
     void show(); ///< (created hidden: shown once there is something to see)
 
+    /// Changes the mode and the resolution, at once and while running (an options menu; ve/app/VideoSettings.hpp
+    /// saves the choice). The picture follows from the next frame. A Fullscreen resolution the display doesn't
+    /// have becomes the closest one it has.
+    /// @return false if the system refused (the window stays usable, maybe in another mode: see display()) or there
+    ///         is no window
+    bool setDisplay(const DisplaySettings& settings);
+    /// The mode, size and display the window has now, whoever changed it (also the user, dragging its edge).
+    DisplaySettings display() const;
+    /// The resolutions a display can switch to in Fullscreen, smallest first, each once. Empty without a window.
+    /// @param display 0 = the first; -1 = the one the window is on
+    std::vector<glm::ivec2> resolutions(int display = -1) const;
+    /// A display's resolution on the desktop: what to offer a player who hasn't chosen one. (0, 0) without a window.
+    /// @param display 0 = the first; -1 = the one the window is on
+    glm::ivec2 desktopResolution(int display = -1) const;
+    /// The names of the displays there are, in the order DisplaySettings::display counts them.
+    std::vector<std::string> displayNames() const;
+
     VkExtent2D drawableSize() const; ///< pixels (HiDPI aware)
     /// Instance extensions Vulkan needs to present to this window.
     std::vector<const char*> requiredVulkanExtensions() const;
@@ -67,6 +87,8 @@ public:
     bool windowless() const { return m_windowless; }
 
 private:
+    int displayIndex(int display) const; ///< a display that exists: `display`, or the window's for -1
+
     SDL_Window* m_window = nullptr;
     bool m_windowless = false;
     VkExtent2D m_size{}; ///< (windowless)

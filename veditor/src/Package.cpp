@@ -44,7 +44,7 @@ int main(int argc, char** argv)
         ve::GameRunOptions options;
         options.packaged = true;
         options.setup = [&](ve::Engine& engine) {
-            if (project.effects) vfx::addDefaultEffects(engine.renderer());
+            vfx::addProjectEffects(engine.renderer(), project);
         };
         return ve::runGame(project, options);
     } catch (const std::exception& e) {
