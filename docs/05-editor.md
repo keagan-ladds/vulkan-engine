@@ -6,6 +6,14 @@ the standalone editor, `veditor`, for a game that is only a folder of assets and
 code ([29-game-projects.md](29-game-projects.md)): the same editor, plus projects,
 code that reloads, Play in its own process, and packaging.
 
+**Size and resolution.** The window opens at `EngineConfig::width` x `height`
+(`VE_RESOLUTION=2560x1600` overrides it) in real pixels: Windows does not
+stretch it on a scaled display. The interface follows the display's scaling
+(150 % in Windows: half as large again) as long as 1600 x 900 units fit, so a
+small window keeps its room; `VE_UI_SCALE=1.25`, `EngineConfig::uiScale` or
+`UiLayer::setScale()` set it by hand. ImGui code works in interface units:
+`io.DisplaySize` and `io.MousePos` are pixels divided by `UiLayer::scale()`.
+
 ## Stages
 
 | Stage | Contents | Status |

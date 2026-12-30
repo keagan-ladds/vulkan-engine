@@ -12,6 +12,8 @@
 
 #include "TestUtil.hpp"
 
+#include <ve/ui/UiLayer.hpp>
+#include <ve/core/Window.hpp>
 #include <ve/assets/AssetManager.hpp>
 #include <ve/audio/Audio.hpp>
 #include <ve/core/Engine.hpp>
@@ -22,6 +24,7 @@
 #include <ve/scene/Scene.hpp>
 
 #include <glm/gtc/quaternion.hpp>
+#include <SDL.h>
 #include <imgui.h>
 
 #include <algorithm>
@@ -393,6 +396,49 @@ class EditorMultiSelect : public Test {
     float timeout() const override { return 30.0f; }
 };
 
+/// UiLayer::setScale: the interface is laid out in units of `scale` pixels, the mouse arrives in them, and the font is
+/// drawn at its size on screen.
+class UiScale : public Test {
+    int m_frame = 0, m_stage = 0;
+    static constexpr float kScales[] = {1.5f, 2.0f, 1.0f};
+
+    static ve::UiLayer& ui() { return ve::Engine::get().ui(); }
+    void setup(Context&) override {}
+    ~UiScale() override { ui().setScale(0.0f); }
+    void update(Context& ctx, float) override
+    {
+        const float scale = kScales[m_stage];
+        const VkExtent2D pixels = ve::Engine::get().window().drawableSize();
+        if (m_frame == 0) ui().setScale(scale);
+        if (m_frame == 1) {
+            SDL_Event e{};
+            e.type = SDL_MOUSEMOTION;
+            e.motion.windowID = SDL_GetWindowID(ve::Engine::get().window().handle());
+            e.motion.x = 300;
+            e.motion.y = 150;
+            SDL_PushEvent(&e);
+        }
+        if (++m_frame < 5) return;
+        const ImGuiIO& io = ImGui::GetIO();
+        const std::string at = "at " + fmt(scale * 100.0f, 0) + " %: ";
+        ctx.check(at + "the interface covers the window's pixels",
+                  std::abs(io.DisplaySize.x * scale - float(pixels.width)) < 0.01f && std::abs(io.DisplaySize.y * scale - float(pixels.height)) < 0.01f &&
+                      io.DisplayFramebufferScale.x == scale,
+                  fmt(io.DisplaySize.x, 1) + " x " + fmt(io.DisplaySize.y, 1) + " units");
+        ctx.check(at + "the mouse arrives in its units", std::abs(io.MousePos.x - 300.0f / scale) < 0.01f && std::abs(io.MousePos.y - 150.0f / scale) < 0.01f,
+                  fmt(io.MousePos.x, 1) + ", " + fmt(io.MousePos.y, 1));
+        ctx.check(at + "the font is drawn at its size on screen", io.Fonts->Sources[0].RasterizerDensity == scale && ui().scale() == scale);
+        ctx.screenshot("ui_scale_" + fmt(scale, 1));
+        m_frame = 0;
+        if (++m_stage == 3) {
+            m_stage = 2;
+            ctx.pass();
+        }
+    }
+};
+
 } // namespace
 
 TB_TEST(EditorMultiSelect, "editor.multiselect", "Selecting several objects: transform around a pivot, duplicate, group, delete, box select, filter");
+
+TB_TEST(UiScale, "editor.ui_scale", "UiLayer::setScale: units, mouse positions and the font follow the interface's scale");

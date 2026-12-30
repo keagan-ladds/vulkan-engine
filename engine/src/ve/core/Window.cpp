@@ -13,6 +13,10 @@ Window::Window(const std::string& title, int width, int height, bool hidden, boo
     // The game has its own main() (SDL_MAIN_HANDLED, no SDL2main): tell SDL
     // the platform setup SDL_main would have done isn't needed.
     SDL_SetMainReady();
+    // Windows: every pixel is ours, on any monitor. Without it Windows draws the
+    // window smaller by the display's scaling and stretches it (soft at 150 %).
+    // (The environment's SDL_WINDOWS_DPI_AWARENESS goes first.)
+    SDL_SetHint(SDL_HINT_WINDOWS_DPI_AWARENESS, "permonitorv2");
     if (windowless) {
         // Events only (quit signals, timers): no display, no window.
         m_windowless = true;
@@ -180,6 +184,29 @@ VkExtent2D Window::drawableSize() const
     int w = 0, h = 0;
     SDL_Vulkan_GetDrawableSize(m_window, &w, &h);
     return {static_cast<uint32_t>(w), static_cast<uint32_t>(h)};
+}
+
+glm::vec2 Window::size() const
+{
+    if (m_windowless) return {float(m_size.width), float(m_size.height)};
+    int w = 0, h = 0;
+    SDL_GetWindowSize(m_window, &w, &h);
+    return {float(w), float(h)};
+}
+
+float Window::displayScale() const
+{
+    if (m_windowless) return 1.0f;
+#ifdef _WIN32
+    float dpi = 0.0f;
+    const int display = SDL_GetWindowDisplayIndex(m_window);
+    if (display < 0 || SDL_GetDisplayDPI(display, nullptr, &dpi, nullptr) != 0 || dpi <= 0.0f) return 1.0f;
+    return std::max(1.0f, dpi / 96.0f);
+#else
+    // Elsewhere the system scales the window's units itself (macOS, Wayland).
+    const float w = size().x;
+    return w > 0.0f ? std::max(1.0f, float(drawableSize().width) / w) : 1.0f;
+#endif
 }
 
 std::vector<const char*> Window::requiredVulkanExtensions() const

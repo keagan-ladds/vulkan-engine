@@ -76,6 +76,12 @@ public:
     std::vector<std::string> displayNames() const;
 
     VkExtent2D drawableSize() const; ///< pixels (HiDPI aware)
+    /// The window's size in the units mouse positions come in: pixels on Windows
+    /// and X11, the system's scaled units on macOS and Wayland.
+    glm::vec2 size() const;
+    /// How much larger than at 100 % the system asks interfaces to be on this
+    /// window's display (1.5 = 150 %; at least 1).
+    float displayScale() const;
     /// Instance extensions Vulkan needs to present to this window.
     std::vector<const char*> requiredVulkanExtensions() const;
     /// Creates the Vulkan surface for this window (the caller owns it).

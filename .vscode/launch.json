@@ -127,7 +127,7 @@
             "request": "launch",
             "program": "${workspaceFolder}/build-vs/bin/savanna.exe",
             "cwd": "${workspaceFolder}/build-vs/bin",
-            "environment": [{ "name": "SAVANNA_EDITOR", "value": "1" }],
+            "environment": [{ "name": "SAVANNA_EDITOR", "value": "1" },  { "name": "VE_RESOLUTION", "value": "2560x1600" }],
             "console": "integratedTerminal",
             "preLaunchTask": "Build MSVC Release"
         },

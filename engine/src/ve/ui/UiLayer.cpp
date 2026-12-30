@@ -20,6 +20,8 @@
 #include <imgui_impl_sdl2.h>
 #include <imgui_impl_vulkan.h>
 
+#include <algorithm>
+#include <cmath>
 #include <functional>
 
 namespace ve {
@@ -92,7 +94,16 @@ void UiLayer::shutdown()
 
 void UiLayer::processEvent(const SDL_Event& event)
 {
-    if (m_initialized && !m_windowless) ImGui_ImplSDL2_ProcessEvent(&event);
+    if (!m_initialized || m_windowless) return;
+    if (event.type == SDL_MOUSEMOTION) { // (what the backend does with it, in interface units)
+        if (SDL_GetWindowFromID(event.motion.windowID) != m_engine->window().handle()) return;
+        const glm::vec2 p = fromWindow({float(event.motion.x), float(event.motion.y)});
+        ImGuiIO& io = ImGui::GetIO();
+        io.AddMouseSourceEvent(event.motion.which == SDL_TOUCH_MOUSEID ? ImGuiMouseSource_TouchScreen : ImGuiMouseSource_Mouse);
+        io.AddMousePosEvent(p.x, p.y);
+        return;
+    }
+    ImGui_ImplSDL2_ProcessEvent(&event);
 }
 
 bool UiLayer::wantsKeyboard() const
@@ -105,17 +116,59 @@ bool UiLayer::wantsMouse() const
     return m_initialized && ImGui::GetIO().WantCaptureMouse;
 }
 
+void UiLayer::applyScale()
+{
+    const VkExtent2D pixels = m_engine->window().drawableSize();
+    float scale = std::clamp(m_wantedScale, 0.5f, 4.0f);
+    if (m_wantedScale <= 0.0f) {
+        const float room = std::min(float(pixels.width) / 1600.0f, float(pixels.height) / 900.0f);
+        scale = m_engine->renderer().settings().headless ? 1.0f : std::min(m_engine->window().displayScale(), room);
+        scale = std::max(1.0f, std::floor(scale * 4.0f + 0.001f) / 4.0f); // (steps: a new font only now and then while resizing)
+    }
+    if (pixels.width > 0 && pixels.height > 0) { // (minimised: keep the last)
+        m_scale = scale;
+        const glm::vec2 window = glm::max(m_engine->window().size(), glm::vec2(1.0f));
+        m_unitsPerWindow = glm::vec2(float(pixels.width), float(pixels.height)) / (window * m_scale);
+    }
+    // The interface's own font, drawn at the size it has on screen.
+    ImFontAtlas& fonts = *ImGui::GetIO().Fonts;
+    if (fonts.Sources.empty()) fonts.AddFontDefault();
+    if (fonts.Sources[0].RasterizerDensity == m_scale) return;
+    log::info("UI: interface at {:.0f} % ({} x {} pixels)", m_scale * 100.0f, pixels.width, pixels.height);
+    m_engine->renderer().device().waitIdle(); // (frames in flight use the old texture)
+    ImGui_ImplVulkan_DestroyFontsTexture();
+    fonts.Sources[0].RasterizerDensity = m_scale;
+    fonts.Build();
+}
+
 void UiLayer::beginFrame()
 {
     ui::System::get().applyPendingFonts(); // game UI fonts: the atlas is rebuilt before the frame
+    applyScale();
     ImGui_ImplVulkan_NewFrame();
     if (m_windowless) { // no platform backend: the size and clock by hand
         ImGuiIO& io = ImGui::GetIO();
         const VkExtent2D size = m_engine->window().drawableSize();
-        io.DisplaySize = ImVec2(float(size.width), float(size.height));
+        io.DisplaySize = ImVec2(float(size.width) / m_scale, float(size.height) / m_scale);
+        io.DisplayFramebufferScale = ImVec2(m_scale, m_scale);
         io.DeltaTime = std::max(1e-4f, m_engine->time().unscaledDeltaTime);
     } else {
         ImGui_ImplSDL2_NewFrame();
+        // The backend works in the window's units: size and mouse position again, in the interface's.
+        ImGuiIO& io = ImGui::GetIO();
+        const VkExtent2D size = m_engine->window().drawableSize();
+        if (size.width > 0 && size.height > 0) {
+            io.DisplaySize = ImVec2(float(size.width) / m_scale, float(size.height) / m_scale);
+            io.DisplayFramebufferScale = ImVec2(m_scale, m_scale);
+        }
+        int x = 0, y = 0;
+        SDL_Window* window = m_engine->window().handle();
+        if (SDL_GetKeyboardFocus() == window && SDL_GetGlobalMouseState(&x, &y) == 0 && !SDL_GetRelativeMouseMode()) {
+            int left = 0, top = 0;
+            SDL_GetWindowPosition(window, &left, &top);
+            const glm::vec2 p = fromWindow({float(x - left), float(y - top)});
+            io.AddMousePosEvent(p.x, p.y);
+        }
     }
     ImGui::NewFrame();
     m_rendered = false;

@@ -306,6 +306,9 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   display's. `ve/app/VideoSettings.hpp` lists the renderer's options and saves a player's choices
   (`saveVideoSettings`, `loadVideoSettings`; `ve::runGame` loads them). Tests: `project.video_settings`,
   `tools/test_editor.py settings`. Fields can have a heading in the inspector (`FieldRef::header`).
+- **Interface scale.** The editor and all ImGui windows follow the display's scaling with sharp text
+  (`EngineConfig::uiScale`, `VE_UI_SCALE`, `UiLayer::setScale`; 0 = automatic). ImGui coordinates are
+  interface units: convert window positions with `UiLayer::fromWindow()`. Test: `editor.ui_scale`.
 - **Image stamps**: `TerrainStampShape::Mode::Image` adds the heights of a
   grayscale image to the ground (`image`, `imageSize`, `height`), turned with
   its object and reloaded when the file changes, so a sculpted landform can be
@@ -1908,6 +1911,9 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   `TerrainBiome`, `TerrainMaterial`.
 
 ### Fixed
+- **Windows: the picture is no longer stretched on a scaled display.** The window is DPI aware, so
+  `VE_RESOLUTION` and `EngineConfig::width` / `height` are real pixels. At 150 % the same size now
+  opens a window two thirds as wide on screen, and sharp.
 - **Ray-traced and screen-space bounce light, occlusion and reflections are far less noisy.** The
   two numbers that turn the rays each frame depended on each other, so every pixel kept a grain that no
   amount of averaging removed. Shaders get an independent pair from `veFrameNoise2()` (`ve.glsl`).

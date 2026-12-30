@@ -11,6 +11,8 @@
 
 #include "ve/render/RenderGraph.hpp"
 
+#include <glm/glm.hpp>
+
 #include <functional>
 #include <string>
 #include <utility>
@@ -44,6 +46,19 @@ public:
     /// `draw` makes ImGui calls. Modules the ui module can't see (network...)
     /// add theirs this way.
     void addOverlaySection(const std::string& title, std::function<void()> draw);
+    /// Sets how large the interface is drawn, from the next frame on.
+    /// @param scale 1 = 100 %, 1.5 = half as large again (clamped to 0.5..4); 0 (the default) follows the
+    ///        display's scaling in steps of 25 %, less in a small window so that at least 1600 x 900 units
+    ///        fit, and is 1 in headless runs.
+    ///
+    /// Everything ImGui draws grows together: its coordinates (io.DisplaySize, mouse positions, window
+    /// sizes) are units of `scale()` pixels, and fonts are drawn at the size they have on screen. Game UI
+    /// (ve::ui) is laid out against its reference size and looks the same at any scale.
+    void setScale(float scale) { m_wantedScale = scale; }
+    /// Screen pixels per interface unit this frame.
+    float scale() const { return m_scale; }
+    /// A position in the window as input reports it (Input::mousePosition()), in interface units.
+    glm::vec2 fromWindow(glm::vec2 position) const { return position * m_unitsPerWindow; }
     /// ImGui wants the keyboard (a text field is active): gameplay shouldn't read keys.
     bool wantsKeyboard() const;
     /// ImGui wants the mouse (pointer over a window): gameplay shouldn't read the mouse.
@@ -55,6 +70,10 @@ private:
     bool m_initialized = false;
     bool m_windowless = false; ///< no OS window (null-GPU server): no SDL platform backend
     bool m_rendered = false;
+    void applyScale(); ///< picks m_scale for this frame and rebuilds the font for a new one
+    float m_wantedScale = 0.0f; ///< setScale
+    float m_scale = 1.0f;
+    glm::vec2 m_unitsPerWindow{1.0f}; ///< interface units per unit of a mouse position
     std::vector<std::pair<std::string, std::function<void()>>> m_sections; ///< addOverlaySection
     float m_frameTimes[120]{};
     int m_frameTimeIndex = 0;

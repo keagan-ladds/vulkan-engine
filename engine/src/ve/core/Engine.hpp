@@ -74,6 +74,9 @@ struct EngineConfig {
     int height = 900;  ///< Initial window height in screen pixels (0: as width).
     WindowMode windowMode = WindowMode::Windowed; ///< How the window starts (Window::setDisplay changes it). Headless runs are always Windowed.
     int display = -1;  ///< The display it starts on, 0 = the first; -1 = the main one.
+    /// Size of the editor's and ImGui's interface (env VE_UI_SCALE): 1 = 100 %,
+    /// 1.5 = half as large again, 0 = the display's scaling (see UiLayer::setScale).
+    float uiScale = 0.0f;
 #ifdef NDEBUG
     bool validation = false;
 #else

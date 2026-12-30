@@ -768,6 +768,7 @@ void System::applyPendingFonts()
 
 ImFont* System::font(const std::string& name, float pixelSize) const
 {
+    pixelSize *= ImGui::GetIO().DisplayFramebufferScale.y; // interface units -> pixels on screen
     // The smallest baked size at least as big (crisp when scaled down), else the biggest.
     const FontEntry* best = nullptr;
     for (const FontEntry& f : m_fonts) {
@@ -838,7 +839,7 @@ void System::route(Engine& engine)
 
     // --- Pointer ---
     const bool pointer = !imguiMouse && !in.mouseCaptured();
-    m_pointer = in.mousePosition();
+    m_pointer = Engine::get().ui().fromWindow(in.mousePosition());
     Element* hover = nullptr;
     Canvas* hoverCanvas = nullptr;
     bool overUi = false;

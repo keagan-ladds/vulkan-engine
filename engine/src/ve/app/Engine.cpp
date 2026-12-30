@@ -337,6 +337,9 @@ Engine::Engine(const EngineConfig& config) : m_config(config)
         if (auto* probes = m_renderer->graph().findPass<ReflectionProbePass>(); probes && !m_nullGpu) probes->setStore(probe_cook::store(cook));
     }
     m_ui = std::make_unique<UiLayer>();
+    // VE_UI_SCALE=1.25: the interface's size (0 = the display's scaling).
+    if (const char* u = std::getenv("VE_UI_SCALE"); u && *u) m_config.uiScale = std::strtof(u, nullptr);
+    m_ui->setScale(m_config.uiScale);
     m_ui->init(*this);
     m_ui->addOverlaySection("Network", [this] { drawNetworkOverlay(*m_net); });
     m_ui->addOverlaySection("World streaming", [this] {
