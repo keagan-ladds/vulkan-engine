@@ -6,15 +6,17 @@ PROJECT_NAME           = "vulkan-engine"
 PROJECT_NUMBER         = @PROJECT_VERSION@
 PROJECT_BRIEF          = "A small Vulkan game engine"
 OUTPUT_DIRECTORY       = @VE_DOCS_OUTPUT@
-STRIP_FROM_PATH        = @PROJECT_SOURCE_DIR@/engine/src @PROJECT_SOURCE_DIR@/effects/src @PROJECT_SOURCE_DIR@
-STRIP_FROM_INC_PATH    = @PROJECT_SOURCE_DIR@/engine/src @PROJECT_SOURCE_DIR@/effects/src
+STRIP_FROM_PATH        = @PROJECT_SOURCE_DIR@/engine/src @PROJECT_SOURCE_DIR@/effects/src @PROJECT_SOURCE_DIR@/worldgen/src @PROJECT_SOURCE_DIR@/worldgen/editor @PROJECT_SOURCE_DIR@
+STRIP_FROM_INC_PATH    = @PROJECT_SOURCE_DIR@/engine/src @PROJECT_SOURCE_DIR@/effects/src @PROJECT_SOURCE_DIR@/worldgen/src @PROJECT_SOURCE_DIR@/worldgen/editor
 
 INPUT                  = @PROJECT_SOURCE_DIR@/README.md \
                          @PROJECT_SOURCE_DIR@/CHANGELOG.md \
                          @PROJECT_SOURCE_DIR@/templates/game/README.md \
                          @PROJECT_SOURCE_DIR@/docs \
                          @PROJECT_SOURCE_DIR@/engine/src \
-                         @PROJECT_SOURCE_DIR@/effects/src
+                         @PROJECT_SOURCE_DIR@/effects/src \
+                         @PROJECT_SOURCE_DIR@/worldgen/src \
+                         @PROJECT_SOURCE_DIR@/worldgen/editor
 FILE_PATTERNS          = *.hpp *.md
 RECURSIVE              = YES
 EXCLUDE                = @PROJECT_SOURCE_DIR@/docs/api

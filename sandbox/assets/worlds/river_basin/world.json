@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "comment": "First draft of a game map: a river basin ringed by desert and mountains. Its land: layout/land.json. Rivers and roads are in the scene; \"network\": true makes a first draft of them from layout/network.json. Bake: veworld bake sandbox/assets/worlds/river_basin",
+  "size": 8192,
+  "seed": 11,
+  "heightRange": [-20, 780],
+  "seaLevel": 0,
+  "lakes": true,
+  "biomes": {"1": "Desert", "2": "Savannah", "3": "Jungle", "4": "Swamp", "5": "Hills", "6": "Mountains"},
+  "layers": [
+    {"id": "base", "op": "layoutElevation", "v": 1, "warp": 110, "warpScale": 600},
+    {"id": "peaks", "op": "noise", "v": 1, "type": "ridged", "mask": {"biome": "Mountains", "blend": 250},
+     "height": 150, "scale": 800, "octaves": 5, "gain": 0.5, "warp": 150},
+    {"id": "hilltops", "op": "noise", "v": 1, "mask": {"biome": "Hills", "blend": 120}, "height": 14, "scale": 420, "octaves": 5, "gain": 0.5},
+    {"id": "wet hills", "op": "noise", "v": 1, "mask": {"biome": "Jungle", "blend": 200, "height": [4, 2000], "heightBlend": 4}, "height": 12, "scale": 300, "octaves": 5, "gain": 0.45, "warp": 40},
+    {"id": "land", "op": "noise", "v": 1, "mask": {"height": [2, 2000], "heightBlend": 6}, "height": 5, "scale": 500, "octaves": 5, "gain": 0.45},
+    {"id": "valleys", "op": "streamPower", "v": 1, "strength": 0.9, "minValleyArea": 0.008, "maxUplift": 400,
+     "maxSlopeDegrees": 40, "slopeVariation": 5, "rockVariation": 0.6, "valleyWidth": 50, "maxValleyWidth": 220,
+     "maxSlopeByBiome": {"Desert": 14, "Savannah": 12, "Jungle": 14, "Swamp": 6, "Mountains": 68},
+     "strengthByBiome": {"Mountains": 0.3}, "biomeBlend": 80},
+    {"id": "ground", "op": "noise", "v": 1, "mask": {"height": [2, 2000], "heightBlend": 3}, "height": 1.0, "scale": 60, "octaves": 5, "gain": 0.5},
+    {"id": "dunes", "op": "dunes", "v": 1, "mask": {"biome": "Desert", "blend": 160, "height": [-50, 62], "heightBlend": 30}, "height": 11, "spacing": 130, "windDegrees": 70},
+    {"id": "kopjes", "op": "kopjes", "v": 1, "mask": {"biome": "Savannah", "blend": 60, "slope": [0, 9], "height": [5, 2000]}, "perKm2": 3, "height": [8, 28]},
+    {"id": "delta", "op": "delta", "v": 1, "mask": {"biome": "Swamp", "blend": 160}, "height": 1.1, "depth": 1.3, "scale": 200, "reach": 6}
+  ],
+  "biomeMap": {
+    "wander": 90,
+    "rules": [
+      {"set": "Jungle", "where": {"biome": "Swamp", "height": [4, 2000], "heightBlend": 0}},
+      {"set": "Swamp", "where": {"biome": "Jungle", "height": [-50, 2], "heightBlend": 0, "waterWithin": 60}},
+      {"set": "Jungle", "where": {"biome": "Savannah", "height": [-50, 5], "heightBlend": 0, "waterWithin": 45}}
+    ]
+  },
+  "network": false,
+  "rivers": {
+    "streamArea": 0.8, "minLength": 500, "notFrom": ["Desert", "Mountains"], "widthAt1Km2": 5, "width": [3, 16], "depthPerWidth": 0.11, "depth": [0.4, 1.8],
+    "valley": 0, "stray": 130,
+    "fields": {"bankFalloff": 9, "edgeNoise": 1.2, "biome": "Swamp", "biomeStrength": 0.7, "biomeFalloff": 6, "bedBiome": "Rocky", "bedBiomeStrength": 0.7}
+  },
+  "roads": {
+    "width": 5, "maxGradeDegrees": 9, "fordDepth": 0.35, "bridgeDepth": 1.7,
+    "fields": {"falloff": 6, "biome": "Camp", "biomeStrength": 1, "biomeFalloff": 2.5, "material": "materials/dirt_road.material", "uvLength": 4}
+  },
+  "sites": {"radius": 28, "falloff": 40, "aboveWater": 1.5, "fields": {"biome": "Camp", "biomeStrength": 0.8}},
+  "checks": {"maxEarthwork": 5, "maxRiverCut": 6, "driveSpeed": 11, "driveMinutes": [0.7, 4], "closedToDegrees": 48,
+             "minPercent": {"Desert": 8, "Savannah": 12, "Jungle": 6, "Swamp": 4}}
+}

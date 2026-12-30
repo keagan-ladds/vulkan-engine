@@ -601,7 +601,11 @@ void Editor::drawPrefabSection(GameObject& root, const GameObject& selection)
         ImGui::SetTooltip("Overrides are what this instance changes from the prefab.\n"
                           "Edits to the prefab reach every instance, except where they override it.");
     const uint64_t id = root.id();
-    if (ImGui::Button("Apply")) {
+    const bool generated = prefab::isGenerated(pi->prefab);
+    ImGui::BeginDisabled(generated);
+    const bool apply = ImGui::Button("Apply");
+    ImGui::EndDisabled();
+    if (apply) {
         // Not undoable: it writes the prefab file (and rebuilds every instance of it).
         const size_t others = prefab::instancesOf(m_engine->scene(), pi->prefab).size() - 1;
         const std::string path = pi->prefab;
@@ -612,8 +616,10 @@ void Editor::drawPrefabSection(GameObject& root, const GameObject& selection)
         m_editBeforeValid = false;
         return;
     }
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("Write this instance to the prefab file: every instance of it\nchanges (keeping its own overrides). Can't be undone.");
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        ImGui::SetTooltip(generated ? "A tool writes this prefab (the world builder), and would undo it.\n"
+                                      "Your changes stay in the scene as overrides, and survive the next bake."
+                                    : "Write this instance to the prefab file: every instance of it\nchanges (keeping its own overrides). Can't be undone.");
     ImGui::SameLine();
     ImGui::BeginDisabled(m_overrideCount == 0);
     if (ImGui::Button("Revert")) {

@@ -20,10 +20,29 @@ namespace {
 
 constexpr uint64_t kGolden = 0x9e3779b97f4a7c15ull;
 
-std::unordered_map<std::string, Json>& cache()
+// A prefab file as it was last read or written.
+struct Loaded {
+    Json json;
+    std::filesystem::file_time_type written{}; ///< the file's time then (reloadChanged)
+    bool completed = false;                    ///< completeFields has run
+};
+
+std::unordered_map<std::string, Loaded>& cache()
 {
-    static std::unordered_map<std::string, Json> c;
+    static std::unordered_map<std::string, Loaded> c;
     return c;
+}
+
+// When the prefab's file was last written (the zero time: it isn't a loose file).
+std::filesystem::file_time_type fileTime(const std::string& path)
+{
+    std::error_code ec;
+    try {
+        const auto t = std::filesystem::last_write_time(Engine::get().assets().resolve(path), ec);
+        return ec ? std::filesystem::file_time_type{} : t;
+    } catch (const std::exception&) {
+        return {};
+    }
 }
 
 uint64_t mix(uint64_t x)
@@ -164,6 +183,31 @@ bool isNestedInstance(const Json& node)
     return node.is_object() && node.contains("prefab");
 }
 
+// Fields a prefab file leaves out have their type's defaults. Adds them, read
+// from an instance fresh from the file, so that they don't look like something
+// every instance changes. What the instance's overrides set stays left out.
+void completeNode(Json& pre, const Json& inst, const Json& changed)
+{
+    static const Json kNull;
+    const auto fill = [](Json& node, const Json& from, const Json& overridden) {
+        const Json& values = member(from, "fields", kNull);
+        if (!values.is_object()) return;
+        Json& fields = node["fields"];
+        if (!fields.is_object()) fields = Json::object();
+        for (auto it = values.begin(); it != values.end(); ++it)
+            if (!fields.contains(it.key()) && !(overridden.is_object() && overridden.contains(it.key()))) fields[it.key()] = *it;
+    };
+    fill(pre, inst, member(changed, "fields", kNull));
+    const auto comps = pre.find("components");
+    if (comps == pre.end() || !comps->is_array()) return;
+    const auto live = componentsByKey(inst);
+    std::map<std::string, int> seen;
+    for (Json& c : *comps) {
+        const std::string type = c.value("type", std::string()), key = type + "#" + std::to_string(seen[type]++);
+        if (const auto it = live.find(key); it != live.end()) fill(c, *it->second, member(member(member(changed, "components", kNull), key.c_str(), kNull), "fields", kNull));
+    }
+}
+
 Json withoutIds(Json j)
 {
     j.erase("id");
@@ -245,6 +289,45 @@ bool removeByPid(Json& j, uint64_t pid)
     return false;
 }
 
+// completeNode for the whole prefab. `instance` hasn't started yet: its fields are as loaded.
+void completeFields(Json& prefabObject, const GameObject& instance, const Json* overrides)
+{
+    static const Json kNull;
+    const Json tree = SceneSerializer::serializeObject(instance, false, true);
+    std::unordered_map<uint64_t, std::pair<const Json*, uint64_t>> live;
+    indexByPid(tree, 0, 0, live);
+    const Json& changed = overrides ? member(*overrides, "objects", kNull) : kNull;
+    const auto complete = [&](Json& node, uint64_t pid) {
+        const auto it = live.find(pid);
+        const Json& e = member(changed, std::to_string(pid).c_str(), kNull);
+        // (Removed components would shift the others' keys: leave such a part as it is.)
+        if (it != live.end() && !isNestedInstance(node) && !isNestedInstance(*it->second.first) && !e.contains("removedComponents"))
+            completeNode(node, *it->second.first, e);
+    };
+    complete(prefabObject, 0);
+    forEachBelow(prefabObject, [&](Json& c) {
+        complete(c, pidOf(c));
+        // (Not the root's: they say where this instance stands.)
+        const auto it = live.find(pidOf(c));
+        const Json& e = member(changed, std::to_string(pidOf(c)).c_str(), kNull);
+        if (it == live.end()) return;
+        for (const char* key : {"active", "position", "rotation", "scale"})
+            if (!c.contains(key) && it->second.first->contains(key) && !(e.is_object() && e.contains(key))) c[key] = (*it->second.first)[key];
+    });
+}
+
+// Reads the file; throws if it can't be used.
+Json readFile(const std::string& path)
+{
+    const std::unique_ptr<std::istream> in = vfs::open(Engine::get().assets().resolve(path));
+    if (!in) throw std::runtime_error("can't read");
+    Json j;
+    *in >> j;
+    if (!j.contains("object") || !j["object"].is_object()) throw std::runtime_error("no \"object\"");
+    ensurePids(j["object"]);
+    return j;
+}
+
 void forgetParts(GameObject& o)
 {
     o.prefabPart = 0;
@@ -280,6 +363,10 @@ Json toJson(const GameObject& object)
 
 bool save(const GameObject& object, const std::string& path)
 {
+    if (isGenerated(path)) {
+        log::error("Prefab: {} is written by a tool, which would undo this: save under another name", path);
+        return false;
+    }
     const std::filesystem::path file = SceneSerializer::writablePath(path);
     std::error_code ec;
     std::filesystem::create_directories(file.parent_path(), ec);
@@ -290,22 +377,19 @@ bool save(const GameObject& object, const std::string& path)
     }
     Json j = toJson(object);
     out << j.dump(2) << '\n';
-    cache()[path] = std::move(j);
+    out.close();
+    cache()[path] = {std::move(j), fileTime(path)};
     log::info("Prefab saved: {}", file.string());
     return true;
 }
 
 const Json* load(const std::string& path)
 {
-    if (auto it = cache().find(path); it != cache().end()) return &it->second;
+    if (auto it = cache().find(path); it != cache().end()) return &it->second.json;
     try {
-        const std::unique_ptr<std::istream> in = vfs::open(Engine::get().assets().resolve(path));
-        if (!in) throw std::runtime_error("can't read");
-        Json j;
-        *in >> j;
-        if (!j.contains("object") || !j["object"].is_object()) throw std::runtime_error("no \"object\"");
-        ensurePids(j["object"]);
-        return &(cache()[path] = std::move(j));
+        const auto written = fileTime(path); // (before reading: a write in between is noticed later)
+        Json j = readFile(path);
+        return &(cache()[path] = {std::move(j), written}).json;
     } catch (const std::exception& e) {
         log::warnOnce("Prefab '" + path + "': " + e.what());
         return nullptr;
@@ -315,6 +399,42 @@ const Json* load(const std::string& path)
 void clearCache()
 {
     cache().clear();
+}
+
+bool isGenerated(const std::string& path)
+{
+    std::error_code ec;
+    if (!cache().contains(path) && fileTime(path) == std::filesystem::file_time_type{}) return false; // (no such file yet)
+    const Json* j = load(path);
+    return j && j->value("generated", false);
+}
+
+size_t reloadChanged(Scene& scene)
+{
+    std::vector<std::string> changed;
+    for (auto& [path, loaded] : cache())
+        if (const auto t = fileTime(path); t != std::filesystem::file_time_type{} && t != loaded.written) changed.push_back(path);
+    size_t rebuilt = 0;
+    for (const std::string& path : changed) {
+        Json now;
+        const auto written = fileTime(path);
+        try {
+            now = readFile(path);
+        } catch (const std::exception& e) {
+            log::warn("Prefab {} changed but can't be used ({}): keeping it as it was", path, e.what());
+            cache()[path].written = written;
+            continue;
+        }
+        // What each instance changes, against the file it was made from: against
+        // the new one, everything new in it would look like a change of theirs.
+        std::vector<std::pair<GameObject*, Json>> instances;
+        for (GameObject* o : instancesOf(scene, path)) instances.emplace_back(o, overridesOf(*o));
+        cache()[path] = {std::move(now), written};
+        for (auto& [o, ov] : instances) rebuild(*o, cache()[path].json, ov);
+        rebuilt += instances.size();
+        log::info("Prefab {}: reloaded, {} instance(s) updated", path, instances.size());
+    }
+    return rebuilt;
 }
 
 GameObject* instantiateJson(Scene& scene, const Json& prefabJson, const std::string& path, const glm::vec3& position,
@@ -330,7 +450,12 @@ GameObject* instantiateJson(Scene& scene, const Json& prefabJson, const std::str
     Json& comps = o["components"];
     if (!comps.is_array()) comps = Json::array();
     comps.push_back({{"type", "PrefabInstance"}, {"fields", {{"prefab", path}}}});
-    return SceneSerializer::createObject(scene, o, parent, false);
+    GameObject* made = SceneSerializer::createObject(scene, o, parent, false);
+    if (const auto it = cache().find(path); made && it != cache().end() && &it->second.json == &prefabJson && !it->second.completed) {
+        it->second.completed = true;
+        completeFields(it->second.json["object"], *made, overrides);
+    }
+    return made;
 }
 
 GameObject* instantiate(Scene& scene, const std::string& path, const glm::vec3& position, const glm::quat& rotation,
@@ -532,6 +657,10 @@ GameObject* applyToPrefab(GameObject& instanceRoot)
     const auto* pi = instanceRoot.getComponent<PrefabInstance>();
     if (!pi) return nullptr;
     const std::string path = pi->prefab;
+    if (isGenerated(path)) {
+        log::warn("Prefab: {} is written by a tool: its instances keep their changes themselves", path);
+        return nullptr;
+    }
     Scene& scene = instanceRoot.scene();
     // The others' overrides against the prefab as it was.
     std::vector<std::pair<GameObject*, Json>> others;

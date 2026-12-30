@@ -1,0 +1,21 @@
+{
+ "bake": "a37cf8923da50851",
+ "toolVersion": 1,
+ "recipeHash": "324acf35cbad8853",
+ "size": 8192.0,
+ "samples": 4097,
+ "heightRange": [
+  -20.0,
+  780.0
+ ],
+ "biomes": {
+  "1": "Desert",
+  "2": "Savannah",
+  "3": "Jungle",
+  "4": "Swamp",
+  "5": "Hills",
+  "6": "Mountains"
+ },
+ "lowest": -8.005393981933594,
+ "highest": 770.873046875
+}

@@ -434,12 +434,20 @@ ray-traced shadows use the still mesh.
   rebuilds the terrain in the editor. Use a resolution that matches
   `cellSize` (an 8 km terrain at 2 m: 4097 x 4097); it's interpolated
   otherwise.
+- **Biome maps.** `Terrain::biomeMap` takes an 8-bit grayscale PNG over the whole
+  terrain, first row at the lowest z, one pixel value per biome;
+  `biomeMapNames` names them (`"Desert:1, Savannah:2"`). Its regions replace the
+  biomes' own rules (height, slope, coverage) and fade into each other over
+  `biomeMapBlend` metres; pixels with a value that isn't named keep the rules.
+  Stamps, roads, water banks and the paint brush go over it. Re-exporting the
+  file rebuilds the terrain in the editor. `veworld` writes one
+  (docs/28-world-builder.md). Test: `world.biome_map`.
 - **Cooked sectors.** The terrain is split into 256 m sectors (D39); a
   sector's file (`cooked/world/<terrain id>/<x>_<z>.vesector`) holds its
   sample tiles' heights (16-bit, quantized over each tile's own range: under
   1 cm error for a 1000 m range) and biome weights (8-bit), with a stamp: a
   hash of everything those samples come from (the terrain's shape fields, its
-  biome rules, the heightmap's contents, the stamps and roads reaching the
+  biome rules, the heightmap's and biome map's contents, the stamps and roads reaching the
   sector, the brush edits in and around it). Look-only fields (colours,
   materials, water level) and streaming settings aren't in it. A snapshot
   reads a tile from its sector file when the stamp matches and generates it

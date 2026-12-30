@@ -23,7 +23,7 @@ import sys
 import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-HEADER_DIRS = ["engine/src", "effects/src"]
+HEADER_DIRS = ["engine/src", "effects/src", "worldgen/src", "worldgen/editor"]
 
 
 def run_doxygen(out_dir):

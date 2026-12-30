@@ -61,7 +61,9 @@ RULES = [
     ("effects/src/vfx/Particles.*", ["world.scene_emitter"], []),
     ("effects/src/vfx/Vfx.cpp", ["world.scene_emitter"], []),
     ("engine/src/ve/world/*", ["render.impostor*", "render.wind*", "render.leaf*"], ["gameplay", "render"]),
-    ("engine/src/ve/world/Terrain.*", ["world.image_stamp", "world.terrain_lod_holds", "world.spline_closest"], []),
+    ("engine/src/ve/world/Terrain.*", ["world.image_stamp", "world.terrain_lod_holds", "world.spline_closest", "world.terrain_collider_edges", "worldgen.on_terrain"], []),
+    ("engine/src/ve/physics/Collider.*", ["world.terrain_collider_edges"], []),
+    ("engine/src/ve/scene/Prefab.*", ["scene.generated_prefab"], []),
     ("engine/src/ve/world/Flock*", ["world.flock*", "render.creatures", "render.moving_instances"], []),
     ("engine/src/ve/world/Grass.*", ["render.grass*"], []),
     ("engine/shaders/*creature*", ["render.creatures"], []),
@@ -117,9 +119,15 @@ RULES = [
     ("sandbox/assets/terrain/swamp_delta.png", ["render.swamp_plants"], []),
     ("sandbox/assets/materials/jungle/*", ["render.jungle_plants"], []),
     ("sandbox/assets/textures/jungle/*", ["render.jungle_plants"], []),
+    ("sandbox/assets/worlds/*", ["worldgen.*"], []),
+    ("sandbox/assets/scenes/erosion_example.json", [], []),  # (not in the autotest: load it with SAVANNA_SCENE)
+    ("sandbox/assets/scenes/river_basin.json", [], []),
     ("sandbox/assets/*", [], ["gameplay"]),
     ("testbed/src/tests/*", [], []),  # the tests in a changed test file run (testbed_tests_in)
     ("testbed/*", ["*"], []),
+    ("worldgen/editor/*", ["editor.world_builder"], []),
+    ("worldgen/src/ve/worldgen/Land*", ["worldgen.*", "editor.world_builder"], []),
+    ("worldgen/*", ["worldgen.*"], []),
     ("veditor/*", ["project.*", "editor.*"], []),
     ("engine/src/ve/app/Game*", ["project.*"], []),
     ("engine/src/ve/core/Fault.*", ["project.*"], []),
@@ -258,7 +266,7 @@ def main():
     env = dict(os.environ)
     if not args.no_build and not explicit:
         jobs = str(os.cpu_count() or 4)
-        results.append(("build", *run("build", ["cmake", "--build", str(build), "--target", "savanna", "testbed", *(["veditor"] if editor else []), "-j", jobs],
+        results.append(("build", *run("build", ["cmake", "--build", str(build), "--target", "savanna", "testbed", "veworld", *(["veditor"] if editor else []), "-j", jobs],
                                       ROOT, env, 3600, log_dir, args.dry_run)[:2]))
         if not results[-1][1]:
             print("build failed: stopping")

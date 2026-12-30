@@ -5,7 +5,7 @@
 // `cmake -E __create_def` lists every symbol in the engine's object files:
 // about 83,000, most of them template instances, and a DLL can hold 65,535.
 // Game code needs the functions and data of ve::, vfx:: and ImGui, plus SDL's
-// C functions: the rest is dropped. So nothing in the engine's headers has to be marked
+// C functions, and the stb image functions (the World Builder window reads and writes images): the rest is dropped. So nothing in the engine's headers has to be marked
 // for export; a new function is there after the next build.
 
 #include <cstdio>
@@ -27,6 +27,7 @@ bool wanted(std::string_view name, const std::set<std::string>& sdlPublic)
 {
     // SDL's public functions are the ones with a "_REAL" behind them (its dynamic API).
     if (startsWith(name, "SDL_")) return sdlPublic.count(std::string(name)) > 0;
+    if (startsWith(name, "stbi_")) return true;
     if (!startsWith(name, "?")) return false;
     // Templates (made again where they're used), deleting destructors (part of the
     // vtable), anonymous namespaces and lambdas.

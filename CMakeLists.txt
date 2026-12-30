@@ -3,6 +3,8 @@
 #
 #   ve_engine   static library  - the core engine            (engine/)
 #   ve_effects  static library  - optional visual add-ons     (effects/)
+#   ve_worldgen static library  - the world builder           (worldgen/)
+#   veworld     executable      - its command line            (worldgen/)
 #   savanna     executable      - test scene / demo game      (sandbox/)
 #   veditor     executable      - the editor for game projects (veditor/)
 #
@@ -62,6 +64,10 @@ include(Docs)           # 'docs' target: API reference (when Doxygen is installe
 
 add_subdirectory(engine)
 add_subdirectory(effects)
+option(VE_BUILD_WORLDGEN "Build the world builder: ve_worldgen, its editor window and veworld (docs/28-world-builder.md)" ${PROJECT_IS_TOP_LEVEL})
+if(VE_BUILD_WORLDGEN)
+    add_subdirectory(worldgen)
+endif()
 if(VE_BUILD_SANDBOX)
     add_subdirectory(sandbox)
 endif()

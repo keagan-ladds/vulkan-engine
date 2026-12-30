@@ -29,6 +29,12 @@
 // an instance's overrides; Unpack cuts the link (a plain copy, saved whole).
 // Nested prefabs (an instance inside a prefab) are stored the same way, so
 // they follow their own prefab too.
+//
+// Generated prefabs: a file a tool writes says so ("generated": true beside
+// "object"; the world builder's rivers and roads, docs/28-world-builder.md).
+// It can't be saved over or applied to; hand edits stay overrides in the
+// scene, and survive the tool writing the file again (reloadChanged, which
+// the editor calls while editing).
 // =============================================================================
 
 #include "ve/scene/Components.hpp"
@@ -58,10 +64,18 @@ namespace prefab {
 /// JSON: part ids (pid) kept where the objects have them, new ones numbered
 /// after the largest.
 Json toJson(const GameObject& object);
-/// Writes `object` as the prefab file `path` (an asset path) and updates the cache. False if it can't be written.
+/// Writes `object` as the prefab file `path` (an asset path) and updates the cache. False if it can't be written, or is generated.
 bool save(const GameObject& object, const std::string& path);
 /// The prefab's JSON (cached after the first load; pids filled in); null if it can't be read.
 const Json* load(const std::string& path);
+/// Whether a tool writes this file ("generated": true in it): nothing here may save over it.
+bool isGenerated(const std::string& path);
+/// Reads again every loaded prefab whose file changed on disk, and rebuilds
+/// the scene's instances of it, each keeping its own overrides. A file that
+/// can't be read is left as it was. Cheap when nothing changed (one look at
+/// each loaded file's time): the editor calls it once a second.
+/// @return how many instances were rebuilt
+size_t reloadChanged(Scene& scene);
 /// Forgets every loaded prefab (they're read again on the next load()).
 void clearCache();
 
@@ -110,7 +124,7 @@ GameObject* instanceRootOf(GameObject& object);
 GameObject* rebuild(GameObject& instanceRoot, const Json& prefabJson, const Json& overrides);
 /// Apply: writes the instance as its prefab file, then rebuilds every instance
 /// of it in the scene (this one without overrides, the others keeping theirs).
-/// Returns this instance's new root (null if the file couldn't be written).
+/// Returns this instance's new root (null if the file couldn't be written, or is generated).
 GameObject* applyToPrefab(GameObject& instanceRoot);
 /// Revert: back to exactly the prefab (its overrides dropped). Returns the new root.
 GameObject* revert(GameObject& instanceRoot);

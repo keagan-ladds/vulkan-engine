@@ -10,3 +10,6 @@ target_include_directories(savanna PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 ve_setup_game(savanna
     ASSETS  ${CMAKE_CURRENT_SOURCE_DIR}/assets
     SHADERS ${SANDBOX_SHADERS})
+if(TARGET ve_worldbuilder) # the World Builder window of the editor (F2)
+    target_link_libraries(savanna PRIVATE ve_worldbuilder)
+endif()

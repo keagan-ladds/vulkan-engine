@@ -1014,6 +1014,10 @@ in every scene follows, except where it overrides that thing. **Revert**
 drops an instance's overrides; **Unpack** makes it a plain copy. Instances
 show in blue in the hierarchy; the inspector counts their overrides.
 In code: `prefab::overridesOf(root)`, `applyToPrefab`, `revert`, `unpack`.
+A prefab file changed on disk (by a tool, or git) is picked up by the editor
+within a second, each instance keeping its overrides. A tool that writes
+prefabs puts `"generated": true` beside `"object"`: Apply and `save` then
+refuse the file, so nobody's edits end up where the tool overwrites them.
 Each object in a prefab has a part id (`"pid"` in the file): don't edit or
 reuse them by hand, they're how instances match their parts.
 

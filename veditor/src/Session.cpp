@@ -299,7 +299,7 @@ void Session::switchTo(const fs::path& folder)
     m_editor.confirmUnsaved([this, folder] {
         next = folder;
         m_engine.quit();
-    });
+    }, true);
 }
 
 // -----------------------------------------------------------------------------

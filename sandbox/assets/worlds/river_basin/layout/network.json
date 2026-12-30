@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "comment": "For a first draft of rivers, roads and sites (\"network\": true in world.json); the scene has its own copy by now. Drawn on the preview (veworld preview --biomes): metres from the middle, x to the east, z to the south. The names are placeholders.",
+  "rivers": [
+    {"name": "Heron river", "points": [[2900, -1330], [2650, -1000], [2350, -760], [1900, -730], [1500, -440], [1130, -310], [800, -450], [560, -430]]},
+    {"name": "North river", "points": [[1000, -2620], [820, -2350], [560, -1800], [420, -1450], [0, -1340], [-330, -1090]]},
+    {"name": "West river", "points": [[-1860, -2600], [-1500, -1920], [-1900, -1320], [-1680, -850], [-1950, -380], [-2400, 20], [-2520, 260]]}
+  ],
+  "sites": [
+    {"name": "Sawmill", "at": [900, -950], "radius": 32},
+    {"name": "Lakeside post", "at": [620, 330], "radius": 30},
+    {"name": "Border post", "at": [2660, 110], "radius": 28},
+    {"name": "Lagoon camp", "at": [2560, 1650], "radius": 28},
+    {"name": "South station", "at": [599, 2591], "radius": 34},
+    {"name": "Cattle post", "at": [-420, 2350], "radius": 30},
+    {"name": "Fishing village", "at": [-1600, 1500], "radius": 34},
+    {"name": "Trading post", "at": [-1350, 20], "radius": 32},
+    {"name": "Old mine", "at": [-1300, -1450], "radius": 28},
+    {"name": "Airstrip", "at": [-600, -2750], "radius": 45, "falloff": 60}
+  ],
+  "roads": [
+    {"name": "East road", "through": ["Lakeside post", "Sawmill", "Airstrip"]},
+    {"name": "Border road", "through": ["Lakeside post", "Border post", "Lagoon camp", "South station"]},
+    {"name": "South road", "through": ["South station", "Cattle post", "Fishing village", "Trading post"]},
+    {"name": "West road", "through": ["Trading post", "Old mine", "Airstrip"]}
+  ]
+}

@@ -49,6 +49,9 @@
 #include <ve/render/RenderGraph.hpp>
 #include <ve/core/MathUtil.hpp>
 #include <ve/ve.hpp>
+#ifdef VE_WORLD_BUILDER
+#include <ve/worldbuilder/WorldBuilder.hpp>
+#endif
 #include <vfx/Atmosphere.hpp>
 #include <vfx/Bloom.hpp>
 #include <vfx/ColorGrading.hpp>
@@ -972,12 +975,17 @@ int main(int argc, char** argv)
         config.validation = ve::env::flag("VE_VALIDATION", config.validation);
 
         ve::Engine engine(config);
+#ifdef VE_WORLD_BUILDER
+        ve::worldbuilder::install(engine); // (the editor's View > World Builder)
+#endif
         // A loading screen (its own small scene, LoadingScreen.hpp) until the
         // world is ready; building it runs as load steps between its frames.
         // SAVANNA_EDITOR=1: start in the editor (same as pressing F2). Asked for
         // before loading, so the editor shows the progress instead of the
         // game's loading screen (the switch happens once the level is built).
         if (ve::env::flag("SAVANNA_EDITOR") && engine.editor()) engine.editor()->setMode(ve::Editor::Mode::Edit);
+        // SAVANNA_EDITOR_WINDOW=<title>: with one of the windows added to it open ("World Builder").
+        if (const auto title = ve::env::get("SAVANNA_EDITOR_WINDOW"); title && engine.editor()) engine.editor()->showWindow(std::string(*title), true);
         // SAVANNA_NET=host / join:<address>: a multiplayer session (Multiplayer.hpp).
         // Started before loading: a joining client's world waits for the load.
         savanna::Multiplayer::startFromEnvironment(engine);

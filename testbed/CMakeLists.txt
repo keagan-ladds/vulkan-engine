@@ -2,7 +2,14 @@
 # (testbed/README.md). Built like a game (cmake/Game.cmake).
 file(GLOB_RECURSE TESTBED_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp)
 
+if(NOT TARGET ve_worldgen) # (VE_BUILD_WORLDGEN=OFF)
+    list(FILTER TESTBED_SOURCES EXCLUDE REGEX "(Worldgen|WorldBuilder)Tests\\.cpp$")
+endif()
+
 add_executable(testbed ${TESTBED_SOURCES})
+if(TARGET ve_worldgen)
+    target_link_libraries(testbed PRIVATE ve_worldbuilder)
+endif()
 target_include_directories(testbed PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 # Tests of the sandbox's shipped content (physics.jeep_prefab) read its assets in place.
 target_compile_definitions(testbed PRIVATE TB_SANDBOX_ASSETS="${CMAKE_CURRENT_SOURCE_DIR}/../sandbox/assets")

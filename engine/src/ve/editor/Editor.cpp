@@ -63,6 +63,7 @@ void Editor::init(Engine& engine)
 
 void Editor::shutdown()
 {
+    m_windows.clear(); // (they may hold textures)
     m_camera.reset();
     m_picking = nullptr;
     m_thumbnails.reset();
@@ -136,6 +137,15 @@ void Editor::beginFrame(float dt)
     m_browserScanAge += dt;
     updateTitle();
     if (m_mode != Mode::Edit) return;
+    // Prefab files written by something else (the world builder): once a second, but not in the middle of a drag.
+    if ((m_prefabCheckAge += dt) > 1.0f && !in.mouseDown(MouseButton::Left)) {
+        m_prefabCheckAge = 0.0f;
+        if (const size_t n = prefab::reloadChanged(m_engine->scene())) {
+            m_editBeforeValid = false;
+            m_overridesAge = 1e9f;
+            showStatus("A prefab changed on disk: " + std::to_string(n) + " instance(s) rebuilt");
+        }
+    }
 
     updateCamera(dt);
     if (m_picking) {
@@ -153,7 +163,7 @@ void Editor::beginFrame(float dt)
 void Editor::handleShortcuts()
 {
     const ImGuiIO& io = ImGui::GetIO();
-    if (io.WantTextInput || m_looking) return;
+    if (io.WantTextInput || m_looking || m_windowHasKeys) return;
     const bool ctrl = io.KeyCtrl;
     GameObject* sel = selected();
     if (ctrl && ImGui::IsKeyPressed(ImGuiKey_Z)) io.KeyShift ? redo() : undo();
@@ -256,6 +266,9 @@ void Editor::onGui()
     drawAssetPicker();
     drawSavePicker();
     drawUnsavedPrompt();
+    m_windowHasKeys = false;
+    for (AddedWindow& w : m_windows)
+        if (w.open) m_windowHasKeys |= w.window.draw(w.open);
     if (m_host.panels) m_host.panels();
 }
 
@@ -364,8 +377,8 @@ void Editor::setHost(EditorHost host)
     m_standalone = true;
     m_engine->onCloseRequested = [this] {
         // (While playing too: the question is asked in Edit mode, over the restored scene.)
-        if (m_dirty && m_mode == Mode::Play) setMode(Mode::Edit);
-        confirmUnsaved([this] { m_host.exit ? m_host.exit() : m_engine->quit(); });
+        if ((m_dirty || windowsUnsaved()) && m_mode == Mode::Play) setMode(Mode::Edit);
+        confirmUnsaved([this] { m_host.exit ? m_host.exit() : m_engine->quit(); }, true);
         return false;
     };
     setMode(Mode::Edit);
@@ -377,9 +390,26 @@ void Editor::play()
     setMode(Mode::Play);
 }
 
-void Editor::confirmUnsaved(std::function<void()> then)
+void Editor::addWindow(EditorWindow window)
 {
-    if (!m_dirty) {
+    m_windows.push_back({std::move(window), false});
+}
+
+void Editor::showWindow(const std::string& title, bool open)
+{
+    for (AddedWindow& w : m_windows)
+        if (w.window.title == title) w.open = open;
+}
+
+bool Editor::windowsUnsaved() const
+{
+    return std::any_of(m_windows.begin(), m_windows.end(), [](const AddedWindow& w) { return w.window.unsaved && w.window.unsaved(); });
+}
+
+void Editor::confirmUnsaved(std::function<void()> then, bool windows)
+{
+    m_unsavedWindows = windows && windowsUnsaved();
+    if (!m_dirty && !m_unsavedWindows) {
         then();
         return;
     }
@@ -396,14 +426,24 @@ void Editor::drawUnsavedPrompt()
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos({vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + vp->WorkSize.y * 0.4f}, ImGuiCond_Always, {0.5f, 0.5f});
     if (!ImGui::BeginPopupModal("Unsaved changes", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove)) return;
-    ImGui::Text("Save the changes to %s?", m_scenePath.empty() ? "the new scene" : m_scenePath.c_str());
+    ImGui::TextUnformatted("Save the changes to these?");
+    if (m_dirty) ImGui::BulletText("%s", m_scenePath.empty() ? "the new scene" : m_scenePath.c_str());
+    for (const AddedWindow& w : m_windows)
+        if (m_unsavedWindows && w.window.unsaved && w.window.unsaved()) ImGui::BulletText("%s", w.window.title.c_str());
     ImGui::Spacing();
     auto go = [this] {
         ImGui::CloseCurrentPopup();
         if (auto then = std::exchange(m_afterUnsaved, {})) then();
     };
     if (ImGui::Button("Save", {110.0f, 0.0f})) {
-        if (!m_scenePath.empty()) {
+        bool saved = true;
+        for (const AddedWindow& w : m_windows)
+            if (m_unsavedWindows && w.window.unsaved && w.window.unsaved()) saved &= w.window.save && w.window.save();
+        if (!saved) {
+            ImGui::CloseCurrentPopup(), m_afterUnsaved = {}; // (the window says why)
+        } else if (!m_dirty) {
+            go();
+        } else if (!m_scenePath.empty()) {
             if (saveScene(m_scenePath)) go();
             else ImGui::CloseCurrentPopup(), m_afterUnsaved = {};
         } else {
@@ -538,6 +578,7 @@ void Editor::drawMenuBar()
         ImGui::MenuItem("Show reflection probes", nullptr, &m_showProbes);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("A mirror ball at each capture point near the camera");
         ImGui::MenuItem("Asset browser", nullptr, &m_browserOpen);
+        for (AddedWindow& w : m_windows) ImGui::MenuItem(w.window.title.c_str(), nullptr, &w.open);
         ImGui::MenuItem("Engine overlay (F1)", nullptr, &m_engine->ui().debugOverlay);
         ImGui::MenuItem("Wireframe", nullptr, &m_engine->renderer().settings().wireframe);
         if (ImGui::IsItemHovered())

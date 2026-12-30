@@ -8,6 +8,9 @@
 #include <ve/core/Fault.hpp>
 #include <ve/render/Renderer.hpp>
 #include <vfx/Vfx.hpp>
+#ifdef VE_WORLD_BUILDER
+#include <ve/worldbuilder/WorldBuilder.hpp>
+#endif
 
 namespace veditor {
 
@@ -24,6 +27,9 @@ std::optional<std::filesystem::path> runProject(ve::GameProject project)
     vfx::addProjectEffects(engine.renderer(), project);
 
     Session session(std::move(project), engine);
+#ifdef VE_WORLD_BUILDER
+    ve::worldbuilder::install(engine); // (View > World Builder)
+#endif
     startAutoTest(engine, session);
     engine.run();
     session.close();

@@ -391,6 +391,17 @@ struct TerrainShape {
     /// top (0 = none, 1 = all of noiseAmplitude / waves), e.g. small detail.
     float proceduralOnHeightmap = 0.0f;
     std::shared_ptr<const TerrainHeightmap> heightmapData; ///< The loaded heightmap (Terrain fills it in; null = none).
+    /// Painted biome regions (an asset path: an 8-bit grayscale PNG, one pixel
+    /// value per biome) covering the terrain's whole extent, first row at the
+    /// lowest z; "" = none. Where a pixel's value is in `biomeMapNames` it
+    /// replaces the biomes' own rules (height, slope, coverage); stamps,
+    /// roads, water banks and the paint brush still go over it.
+    std::string biomeMap;
+    /// Which pixel value of `biomeMap` is which biome: "Desert:1, Savannah:2".
+    /// Pixels with a value that isn't listed leave the place to the biomes' rules.
+    std::string biomeMapNames;
+    float biomeMapBlend = 12.0f; ///< Width (m) over which neighbouring regions of `biomeMap` fade into each other (at least one pixel).
+    std::shared_ptr<const TerrainHeightmap> biomeMapData; ///< The loaded biome map (Terrain fills it in; null = none).
 };
 
 /// How the ground is coloured (plain data: the mesh builder thread copies it).
@@ -730,6 +741,9 @@ private:
     TerrainShape m_shape;
     glm::vec3 m_centre;
     std::vector<TerrainBiome> m_biomes;
+    std::vector<int> m_biomeMapIndex; ///< biome map: pixel value (0..255) -> biome index, -1 = the biomes' rules; empty = no map
+    /// Blends the biome map's regions at p over the weights `w` (which sum to 1).
+    void mapBiomes(glm::vec2 p, float* w) const;
     std::vector<Stamp> m_stamps;
     std::vector<RoadSpline> m_roads;
     std::vector<TerrainSubBiome> m_subBiomes;
@@ -948,6 +962,10 @@ private:
     std::shared_ptr<const TerrainHeightmap> loadedHeightmap() const;
     mutable std::shared_ptr<const TerrainHeightmap> m_heightmap; ///< loadedHeightmap's cache
     mutable std::string m_heightmapKey;                          ///< path + file time it was loaded from
+    /// The biome map file, loaded like the heightmap.
+    std::shared_ptr<const TerrainHeightmap> loadedBiomeMap() const;
+    mutable std::shared_ptr<const TerrainHeightmap> m_biomeMap; ///< loadedBiomeMap's cache
+    mutable std::string m_biomeMapKey;                          ///< path + file time it was loaded from
     /// A stamp's shape with its image loaded (kept until the file changes) and its yaw.
     TerrainStampShape stampShape(TerrainStamp& stamp) const;
     /// What a stamp's shape comes from besides its fields: its image's contents and its yaw.

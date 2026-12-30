@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 """Checks the engine's module layering (docs/01-architecture.md section 2).
 
+The world builder's library (worldgen/, docs/28-world-builder.md) may use only
+core, gfx and render, and nothing in the engine, the effects or the sandbox may use it.
+Its editor window (worldgen/editor/) sits on top of everything, like a game: the
+engine and the effects may not use it; the sandbox and veditor add it to the editor.
+
 Scans every file under engine/src/ve/<module>/ for `#include "ve/<other>/..."`
 (or <ve/<other>/...>) and reports includes of a module that <module> may not
 depend on. Exit code 1 if there are any.
@@ -78,6 +83,11 @@ EXCEPTIONS = {
     ("world/Terrain.cpp", "ui"),
 }
 
+# The world builder's library sits beside the engine: what it may include, and who may not include it.
+WORLDGEN_ALLOWED = {"worldgen", "core", "gfx", "render"}
+NOT_WORLDGEN = ["engine", "effects", "sandbox", "veditor"]
+NOT_WORLDBUILDER = {"worldgen/src", "engine", "effects"} # its editor window (ve/worldbuilder)
+
 INCLUDE = re.compile(r'^\s*#\s*include\s*[<"]ve/([A-Za-z_]+)/')
 # Jolt (and the physics module's internal header) only in ve/physics/*.cpp.
 JOLT = re.compile(r'^\s*#\s*include\s*[<"](Jolt/|ve/physics/JoltInternal\.hpp|JoltInternal\.hpp)')
@@ -111,6 +121,20 @@ def main() -> int:
                 used.add((rel, other))
                 continue
             violations.append(f"{rel}:{n}: {module} -> {other}: {line.strip()}")
+    repo = root.parent.parent.parent
+    for folder in ["worldgen/src", *NOT_WORLDGEN]:
+        for path in sorted((repo / folder).rglob("*")):
+            if path.suffix not in (".hpp", ".cpp", ".h", ".inl") or not path.is_file():
+                continue
+            for n, line in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+                m = INCLUDE.match(line)
+                if not m:
+                    continue
+                bad = m.group(1) not in WORLDGEN_ALLOWED if folder == "worldgen/src" else m.group(1) == "worldgen"
+                if folder in NOT_WORLDBUILDER and m.group(1) == "worldbuilder":
+                    bad = True
+                if bad:
+                    violations.append(f"{path.relative_to(repo).as_posix()}:{n}: may not include this: {line.strip()}")
     for rel, other in sorted(EXCEPTIONS - used):
         print(f"note: exception no longer needed: ({rel!r}, {other!r})")
     for v in violations:

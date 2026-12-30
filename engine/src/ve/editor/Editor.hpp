@@ -63,6 +63,17 @@ struct EditorHost {
     Json newScene;                   ///< What File > New scene starts with (scene file JSON; null: nothing).
 };
 
+/// A window that code outside the engine adds to the editor: see Editor::addWindow.
+struct EditorWindow {
+    std::string title;                      ///< Its name in the View menu; unique.
+    /// Draws it (ImGui::Begin...), every frame in Edit mode while it is open; sets
+    /// `open` to false to close it. Returns whether it has the keyboard: the editor's
+    /// own shortcuts (undo, Delete, Ctrl+S...) then leave the keys to it.
+    std::function<bool(bool& open)> draw;
+    std::function<bool()> unsaved;          ///< Whether it has unsaved changes of its own (may be empty: never).
+    std::function<bool()> save;             ///< Saves them; false = it couldn't. Needed with `unsaved`.
+};
+
 /// The in-engine scene editor (F2): hierarchy, inspector, gizmos, asset
 /// browser, undo / redo, scene files (docs/05-editor.md). Engine::editor().
 class Editor {
@@ -97,6 +108,10 @@ public:
     void setHost(EditorHost host);
     /// Whether setHost() was called.
     bool standalone() const { return m_standalone; }
+    /// Adds a window to the View menu (closed at first). Its unsaved changes are asked about on closing the program (veditor).
+    void addWindow(EditorWindow window);
+    /// Opens or closes a window added with addWindow(); an unknown title does nothing.
+    void showWindow(const std::string& title, bool open);
     /// Starts playing: the host's own way if it has one, else in this process (Mode::Play).
     void play();
     /// Whether the scene was edited since it was last saved, opened or made.
@@ -104,7 +119,8 @@ public:
     /// Runs `then` now, or if there are unsaved changes first asks whether to
     /// save them (Save / Don't save / Cancel: `then` doesn't run on Cancel or
     /// when saving fails). What File > New, Open and Exit go through.
-    void confirmUnsaved(std::function<void()> then);
+    /// @param windows also about the unsaved changes of added windows (the program ends)
+    void confirmUnsaved(std::function<void()> then, bool windows = false);
     /// The scene file being edited, as an asset path ("" = never saved).
     const std::string& scenePath() const { return m_scenePath; }
     /// The scene as it is being edited, as scene file JSON (while playing: as it was before Play).
@@ -308,6 +324,8 @@ private:
     void drawLoading();
     void drawPlayToolbar();
     void drawUnsavedPrompt();
+    /// Whether an added window has unsaved changes.
+    bool windowsUnsaved() const;
     void updateTitle();
     /// Says `text` (dimmed) where a list came out empty, or that the folders are still being read.
     void noAssetsText(const std::string& text) const;
@@ -569,11 +587,19 @@ private:
     bool m_dirty = false;                 ///< unsavedChanges()
     std::function<void()> m_afterUnsaved; ///< confirmUnsaved(): what waits for the answer
     bool m_openUnsaved = false;           ///< open its popup this frame
+    bool m_unsavedWindows = false;        ///< it is about added windows' changes too
+    struct AddedWindow {
+        EditorWindow window;
+        bool open = false;
+    };
+    std::vector<AddedWindow> m_windows;   ///< addWindow()
+    bool m_windowHasKeys = false;         ///< one of them had the keyboard last frame
     std::string m_title;                  ///< the window title set last
     char m_saveAsBuffer[256] = "scenes/untitled.json";
     bool m_openSaveAs = false;
     char m_prefabBuffer[256] = "prefabs/object.prefab";
     uint64_t m_overridesOf = 0;     ///< instance root whose override count is cached
+    float m_prefabCheckAge = 0.0f;  ///< seconds since prefab::reloadChanged
     size_t m_overrideCount = 0;     ///< its overrides (prefab::countOverrides)
     float m_overridesAge = 1e9f;    ///< seconds since counted (diffing serializes the instance: not every frame)
     bool m_openSavePrefab = false;

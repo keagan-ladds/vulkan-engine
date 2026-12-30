@@ -77,6 +77,9 @@ private:
 /// player in the DriveSeat nearest it and drives a script of segments
 /// "seconds:throttle:steering[:handBrake]" separated by ';' (e.g.
 /// "1:0.5:0;3:0.4:0.8;1.5:-1:0"), logging the vehicle's path; with
+/// "road:<name>[:<m/s>]" instead of a script follows the TerrainSpline of that
+/// name from its nearer end, where it puts the vehicle, to the other (at 12 m/s if not said, slower in
+/// bends) and reports how that went: time, how far off the road, how far it leant. With
 /// SAVANNA_RECORD every frame from getting in is written there as
 /// frame_NNNN.png (use VE_FIXED_DT for a steady frame rate). Quits when the
 /// script ends.
@@ -89,7 +92,17 @@ private:
     struct Segment {
         float seconds = 0.0f, throttle = 0.0f, steering = 0.0f, handBrake = 0.0f;
     };
+    /// Steers along the road. False when it is done (or can't be).
+    bool followRoad(DriveSeat& seat, float dt, glm::vec3& ask);
+
     std::vector<Segment> m_script;
+    std::string m_road;          ///< the road to follow; empty = the script
+    float m_roadSpeed = 12.0f;   ///< m/s
+    float m_along = -1.0f;       ///< metres along the road so far (-1 = not begun)
+    bool m_backwards = false;    ///< from the road's end to its start
+    float m_stuck = 0.0f;        ///< seconds without moving
+    float m_furthestOff = 0.0f, m_mostLean = 0.0f, m_deepest = 0.0f; ///< for the report (m, degrees, m of water)
+    glm::vec3 m_offAt{0.0f}, m_leanAt{0.0f};                         ///< where
     std::string m_record;
     float m_t = 0.0f, m_driveT = 0.0f, m_logT = 0.0f;
     int m_frame = 0;

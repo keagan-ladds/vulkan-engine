@@ -309,6 +309,30 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
 - **Interface scale.** The editor and all ImGui windows follow the display's scaling with sharp text
   (`EngineConfig::uiScale`, `VE_UI_SCALE`, `UiLayer::setScale`; 0 = automatic). ImGui coordinates are
   interface units: convert window positions with `UiLayer::fromWindow()`. Test: `editor.ui_scale`.
+- **Biome maps**: `Terrain::biomeMap` (with `biomeMapNames`, `biomeMapBlend`) places biomes from a painted
+  image, one pixel value per biome, instead of by their rules. Terrains without one are unchanged.
+  Test: `world.biome_map`.
+- **World builder, first part** (`worldgen/`, `VE_BUILD_WORLDGEN`): `veworld bake <world folder>` turns a
+  layout and a recipe (`world.json`) into an eroded heightmap for `Terrain::heightmap`, 8 km at 2 m, with
+  dunes, kopjes and deltas, and a biome map for `Terrain::biomeMap`, in 5 to 8 seconds; `veworld preview` writes a shaded map. Library `ve_worldgen` (`ve::worldgen`); games
+  don't link it. Example worlds and scenes: `river_basin`, `erosion_example`. Tests: `worldgen.*`.
+- **World builder: the land is described, not painted**: `layout/land.json` lists terrain features (`valley`,
+  `plain`, `hill`, `plateau`, `mountains`, `lake`, `area`) and biome regions with names and metres; masks can
+  name a feature. Painted images still work. `veworld check` finds ways out of the map and biomes that are too small.
+- **World Builder window in the editor** (View > World Builder): draw terrain features and biome regions on a map of
+  the world, with the scene's rivers, roads and buildings on it; see the eroded ground a few seconds later; Bake, and
+  the open scene takes it over. Library `ve_worldbuilder`, added with `ve::worldbuilder::install(engine)`.
+  `LandEditor` and `Land::save` edit `land.json` from code. Tests: `worldgen.land_file`, `worldgen.land_editor`,
+  `editor.world_builder`.
+- **`Editor::addWindow`**: a game or tool can add its own window to the editor's View menu, with its own keyboard
+  shortcuts and unsaved changes.
+- **World builder: a first draft of rivers, roads and sites** (optional, `"network": true`), sketched in
+  `layout/network.json`, fitted to the ground and written as one prefab to unpack into the scene. `veworld check`
+  finds its steep roads, uneven sites and missing bridges.
+- **Generated prefabs**: `prefab::reloadChanged(scene)` rebuilds the instances of prefab files that changed on
+  disk, keeping their overrides (the editor does it once a second); `"generated": true` in a file makes `save`
+  and Apply refuse it (`prefab::isGenerated`). Test: `scene.generated_prefab`.
+  Guide: docs/28-world-builder.md.
 - **Image stamps**: `TerrainStampShape::Mode::Image` adds the heights of a
   grayscale image to the ground (`image`, `imageSize`, `height`), turned with
   its object and reloaded when the file changes, so a sculpted landform can be
@@ -1911,6 +1935,10 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   `TerrainBiome`, `TerrainMaterial`.
 
 ### Fixed
+- **Ledges in the terrain's collider.** Every 128 m (64 cells) the ground a car or a character stands on had a
+  flat step over the first cell where it falls towards +x or +z, high enough on a slope to throw a fast car off the
+  road. `Collider::heightfield` now pads odd sample counts without collision. Test: `world.terrain_collider_edges`.
+- Prefab files that leave fields out no longer make every instance store the defaults as overrides.
 - **Windows: the picture is no longer stretched on a scaled display.** The window is DPI aware, so
   `VE_RESOLUTION` and `EngineConfig::width` / `height` are real pixels. At 150 % the same size now
   opens a window two thirds as wide on screen, and sharp.

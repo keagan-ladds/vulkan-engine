@@ -1280,6 +1280,14 @@ stores nothing per blade.
     in the scene with its overrides recomputed against the old prefab),
     Revert (rebuild without overrides), Unpack (drop the link and pids);
     Save as prefab links the object to the new file.
+  - **Generated files** (`"generated": true` beside `"object"`, written by a
+    tool: the world builder's rivers and roads) refuse `save` and Apply.
+    `prefab::reloadChanged(scene)` reads every loaded prefab whose file changed
+    on disk and rebuilds its instances; their overrides are taken against the
+    old version, or every change in the file would look like a hand edit. The
+    editor calls it once a second in Edit mode. Test: `scene.generated_prefab`.
+  - Fields a prefab file leaves out are filled in with the type's defaults when
+    it is first instantiated, so they don't count as overrides.
   Save games record runtime-spawned instances (a `PrefabInstance` root that
   isn't a level object) under "spawned" and recreate them before restoring
   Saveable state.
