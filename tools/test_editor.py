@@ -1,0 +1,190 @@
+#!/usr/bin/env python3
+"""Checks the standalone editor (veditor) on real project folders, headless.
+
+    python3 tools/test_editor.py                      # every check, with <build>/veditor/veditor
+    python3 tools/test_editor.py --build-dir build-vs
+    python3 tools/test_editor.py edit --shots out     # some of them, and write pictures
+
+Projects are made in a temporary folder and removed afterwards. Checks that
+don't depend on each other run side by side, three at most (each is a whole
+engine on the GPU). docs/29-game-projects.md.
+"""
+import argparse
+import concurrent.futures
+import json
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+
+class Failed(Exception):
+    pass
+
+
+def expect(what, ok, detail=""):
+    print(f"[test_editor]   {'ok  ' if ok else 'FAIL'} {what}" + (f": {detail}" if detail and not ok else ""), flush=True)
+    if not ok:
+        raise Failed(what)
+
+
+class Env:
+    def __init__(self, build, work, shots):
+        self.exe = build / "veditor" / ("veditor.exe" if os.name == "nt" else "veditor")
+        self.work, self.shots = work, shots
+
+    def run(self, name, *args, timeout=240, **env):
+        e = dict(os.environ, VE_HEADLESS="1", VE_FIXED_DT="0.0166667", VEDITOR_SETTINGS_DIR=str(self.work / f"settings-{name}"), **env)
+        if self.shots:
+            e["VEDITOR_SHOTS"] = str(self.shots)
+        log = self.work / f"{name}.log"
+        with open(log, "w") as f:
+            code = subprocess.run([str(self.exe), *map(str, args)], env=e, stdout=f, stderr=subprocess.STDOUT, timeout=timeout, cwd=self.exe.parent).returncode
+        text = log.read_text(errors="replace")
+        for line in text.splitlines():
+            if line.startswith("[veditor]") or "Fatal" in line or "Validation Error" in line:
+                print(f"  {name}: {line}", flush=True)
+        return code, text
+
+    def new_project(self, name):
+        folder = self.work / name
+        code, text = self.run(f"new-{name}", "--new", folder, "Test Game")
+        expect(f"{name}: project made", code == 0, text[-300:])
+        return folder
+
+
+def check_edit(env):
+    """New project -> edit, play, stop, save -> reopen in a second run."""
+    folder = env.new_project("edit project é")  # (a space and an accent in the path)
+    expect("project files", all((folder / p).exists() for p in ("game.veproject", "assets/scenes/main.json", ".gitignore", "code", "shaders")))
+    code, text = env.run("edit", folder, VEDITOR_AUTOTEST="edit")
+    expect("edit, play, stop, save", code == 0, text[-600:])
+    saved = json.loads((folder / "assets/scenes/main.json").read_text(encoding="utf-8"))
+    expect("the scene file has the new object", any(o["name"] == "Lamp" for o in saved["objects"]))
+    (folder / "assets/scenes/damaged.json").write_text('{"objects": [')
+    code, text = env.run("reopen", folder, VEDITOR_AUTOTEST="reopen")
+    expect("reopen", code == 0, text[-600:])
+
+
+def with_code(env, name, *files):
+    folder = env.new_project(name)
+    for f in files:
+        shutil.copy(ROOT / "veditor/testdata" / f, folder / "code" / f)
+    return folder
+
+
+def check_code(env):
+    """A component in code/ is built and loaded, changed, broken and repaired while the editor runs."""
+    folder = with_code(env, "code", "Spin.cpp")
+    code, text = env.run("code", folder, VEDITOR_AUTOTEST="code", VEDITOR_AUTOTEST_PROJECT=str(folder))
+    expect("code is built, reloaded, and its errors listed", code == 0, text[-1500:])
+
+
+def check_faults(env):
+    """Mistakes in game code switch the object off instead of ending the editor."""
+    folder = with_code(env, "faults", "Mistakes.cpp")
+    code, text = env.run("faults", folder, VEDITOR_AUTOTEST="faults", VEDITOR_AUTOTEST_PROJECT=str(folder))
+    expect("mistakes are caught", code == 0, text[-1500:])
+
+
+def check_play(env):
+    """The game in its own process: crashes, abort, heap corruption, a hang."""
+    folder = with_code(env, "play", "Mistakes.cpp")
+    code, text = env.run("play", folder, VEDITOR_AUTOTEST="play", VEDITOR_AUTOTEST_PROJECT=str(folder))
+    expect("whatever the game does, the editor goes on", code == 0, text[-1500:])
+    # The editor dying: unsaved work and code that was just loading (written the way Session does).
+    recovery = folder / ".ve/recovery"
+    recovery.mkdir(exist_ok=True)
+    expect("a normal end leaves nothing to recover", not list(recovery.iterdir()), str(list(recovery.iterdir())))
+    scene = json.loads((folder / "assets/scenes/main.json").read_text(encoding="utf-8"))
+    scene["objects"].append({"id": "00000000000000aa", "type": "GameObject", "name": "Unsaved"})
+    (recovery / "scene.json").write_text(json.dumps({"path": "scenes/main.json", "scene": scene}))
+    modules = sorted((folder / ".ve/modules").iterdir(), key=lambda p: int(p.name))
+    (recovery / "loading-code.json").write_text(json.dumps({"module": str(modules[-1] / "game.dll")}))
+    code, text = env.run("recover", folder, VEDITOR_AUTOTEST="recover", VEDITOR_AUTOTEST_PROJECT=str(folder))
+    expect("the next start recovers", code == 0, text[-1500:])
+
+
+def check_package(env):
+    """The shipped game: one optimised program without the editor's DLL, that runs from another folder."""
+    folder = with_code(env, "package", "Mistakes.cpp", "Spin.cpp")
+    out = env.work / "shipped"
+    code, text = env.run("package", "--package", folder, out)
+    expect("packaged", code == 0, text[-1500:])
+    names = sorted(p.name for p in out.iterdir())
+    print("  package:", ", ".join(f"{p.name} ({p.stat().st_size / 1e6:.1f} MB)" for p in sorted(out.iterdir())), flush=True)
+    programs = [n for n in names if n.endswith(".exe")]
+    expect("one program and one archive", len(programs) == 1 and "data.vepak" in names, str(names))
+    expect("no engine DLL, no reloading", "ve.dll" not in names and "game.dll" not in names, str(names))
+    # Away from the project, with nothing of Visual Studio or the SDK on the PATH.
+    folder.rename(env.work / "moved-away")
+    windows = os.environ["SystemRoot"]
+    e = {k: v for k, v in os.environ.items() if k.upper() not in ("VULKAN_SDK", "VK_LAYER_PATH")}
+    e |= {"PATH": f"{windows}\\system32;{windows}", "VE_HEADLESS": "1", "VE_TEST_GAME": "quit"}
+    run = subprocess.run([str(out / programs[0])], env=e, cwd=out, capture_output=True, text=True, errors="replace", timeout=120)
+    log = run.stdout + run.stderr
+    expect("it runs", run.returncode == 0 and "TestGame: the scene is in place" in log, f"exit {run.returncode}\n{log[-1500:]}")
+    expect("its code has every type", "unknown" not in log, log[-1500:])
+
+
+def check_hub(env):
+    """The start window comes up; a folder that isn't a project is explained there."""
+    shot = (env.shots or env.work) / "hub.png"
+    code, text = env.run("hub", env.work, VEDITOR_HUB_SHOT=str(shot))
+    expect("the start window opens and closes", code == 0 and shot.exists(), text[-600:])
+
+
+CHECKS = {"edit": check_edit, "hub": check_hub}
+NEEDS_CODE = {"code": check_code, "faults": check_faults, "play": check_play, "package": check_package}  # (an MSVC build: ve.dll)
+CHECKS |= NEEDS_CODE
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("checks", nargs="*", choices=[*CHECKS, []], help="default: all")
+    ap.add_argument("--build-dir", default=str(ROOT / "build"))
+    ap.add_argument("--shots", help="folder for pictures")
+    ap.add_argument("--keep", action="store_true", help="keep the temporary folder")
+    args = ap.parse_args()
+    shots = pathlib.Path(args.shots).resolve() if args.shots else None
+    if shots:
+        shots.mkdir(parents=True, exist_ok=True)
+    work = pathlib.Path(tempfile.mkdtemp(prefix="veditor-test-"))
+    env = Env(pathlib.Path(args.build_dir).resolve(), work, shots)
+    if not env.exe.exists():
+        sys.exit(f"test_editor.py: no {env.exe} (build the veditor target)")
+
+    checks = args.checks or list(CHECKS)
+    if not (env.exe.parent / "ve.dll").exists():
+        left = [c for c in checks if c in NEEDS_CODE]
+        checks = [c for c in checks if c not in NEEDS_CODE]
+        if left:
+            print(f"[test_editor] not run: {', '.join(left)} (game code needs an editor built with MSVC)", flush=True)
+
+    def one(name):
+        start = time.time()
+        try:
+            CHECKS[name](env)
+            return name, True, time.time() - start
+        except (Failed, subprocess.TimeoutExpired, OSError, ValueError) as e:
+            print(f"[test_editor] {name}: {e}", flush=True)
+            return name, False, time.time() - start
+
+    with concurrent.futures.ThreadPoolExecutor(3) as pool:
+        results = list(pool.map(one, checks))
+    for name, ok, took in results:
+        print(f"[test_editor] {'PASS' if ok else 'FAIL'} {name} ({took:.0f} s)")
+    if args.keep or not all(ok for _, ok, _ in results):
+        print(f"[test_editor] logs and projects: {work}")
+    else:
+        shutil.rmtree(work, ignore_errors=True)
+    return 0 if all(ok for _, ok, _ in results) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

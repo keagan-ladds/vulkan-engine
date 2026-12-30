@@ -39,7 +39,8 @@ bloom, particles and weather.
 
 ## Non-goals (for now)
 
-- A visual editor, scene serialization format, scripting language.
+- A scripting language: game code is C++, reloaded while the editor runs
+  ([29-game-projects.md](29-game-projects.md)).
 - Multi-threaded rendering / job system (single-threaded is fine at this scale).
 - Platform abstraction beyond what SDL2 gives us (Linux first; Windows should
   work, macOS/MoltenVK untested).

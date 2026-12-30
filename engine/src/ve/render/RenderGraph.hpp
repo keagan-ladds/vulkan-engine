@@ -282,6 +282,8 @@ public:
     }
     /// Removes (and destroys) the pass with this name.
     void removePass(const std::string& name);
+    /// Removes (and destroys) this pass.
+    void removePass(const RenderPass& pass);
     /// The pass with this name, or null.
     RenderPass* findPass(const std::string& name) const;
     template <class T>

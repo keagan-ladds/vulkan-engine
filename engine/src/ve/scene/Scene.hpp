@@ -39,6 +39,17 @@ class Camera;
 class MeshRenderer;
 class Model;
 
+/// What the scene calls object code through while a game is being written
+/// (Scene::setHookGuard): GameCode's catches mistakes in it.
+class HookGuard {
+public:
+    virtual ~HookGuard() = default;
+    /// Runs fn(argument). False if it failed: the object is then switched off.
+    /// @param object whose code it is (null: none yet, a constructor)
+    /// @param hook which code ("update")
+    virtual bool run(GameObject* object, const char* hook, void (*fn)(void*), void* argument) = 0;
+};
+
 /// Owns the GameObjects of a world (or of a loading screen) and runs their hooks
 /// each frame. The game scene is Engine::scene(); objects are added with spawn<T>()
 /// and removed with GameObject::destroy(). Main thread only.
@@ -276,12 +287,32 @@ public:
     void registerComponent(Component* c);
     /// Removes a component from the per-type registry.
     void unregisterComponent(Component* c);
+    /// Calls game code through `guard` from now on (null: directly, the default).
+    void setHookGuard(HookGuard* guard) { m_hookGuard = guard; }
+    /// Runs fn(), which calls code of `o` or of one of its components. With a
+    /// hook guard a mistake in it switches `o` off instead of ending the program.
+    /// @param o the object (null: none yet, a constructor)
+    /// @param hook which code, for the report ("update")
+    /// @return false if it failed
+    template <class Fn>
+    bool guardHook(GameObject* o, const char* hook, Fn&& fn)
+    {
+        if (!m_hookGuard) {
+            fn();
+            return true;
+        }
+        using F = std::remove_reference_t<Fn>;
+        if (m_hookGuard->run(o, hook, [](void* f) { (*static_cast<F*>(f))(); }, const_cast<void*>(static_cast<const void*>(&fn)))) return true;
+        if (o) o->setFaulted(true);
+        return false;
+    }
     void queueStart(GameObject* o); ///< o or one of its components needs start()
     template <class Hook>
     /// Calls `hook` on o's started, enabled components (remembering when none implements `bit`).
-    static void callComponents(GameObject& o, uint8_t bit, Hook&& hook);
+    void callComponents(GameObject& o, uint8_t bit, const char* name, Hook&& hook);
 
 private:
+    HookGuard* m_hookGuard = nullptr;
     std::vector<uint64_t> m_levelObjects;
     std::unordered_set<uint64_t> m_unloaded; ///< setUnloaded
     std::unordered_set<uint64_t> m_storedElsewhere; ///< setStoredElsewhere

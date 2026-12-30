@@ -40,10 +40,26 @@ const TypeInfo* TypeRegistry::find(std::type_index type)
 const TypeInfo* TypeRegistry::of(const Component& c) { return find(std::type_index(typeid(c))); }
 const TypeInfo* TypeRegistry::of(const GameObject& o) { return find(std::type_index(typeid(o))); }
 
+int TypeRegistry::beginModule() { return m_module = ++m_modules; }
+
+void TypeRegistry::removeModule(int module)
+{
+    for (auto& e : m_entries)
+        if (e->info.module == module) m_removed.push_back(std::move(e));
+    std::erase(m_entries, nullptr);
+    m_byName.clear();
+    m_byType.clear();
+    for (const auto& e : m_entries) { // (in order: the latest of a name wins, as when they were added)
+        m_byName[e->info.name] = e.get();
+        m_byType.insert_or_assign(e->info.type, e.get());
+    }
+}
+
 std::vector<const TypeInfo*> TypeRegistry::all(bool components)
 {
     std::vector<const TypeInfo*> out;
     for (auto& e : m_entries) {
+        if (m_byName[e->info.name] != e.get()) continue; // replaced by a later one of the same name
         if (e->info.isComponent == components && !e->info.isData) out.push_back(resolve(*e));
     }
     std::sort(out.begin(), out.end(), [](const TypeInfo* a, const TypeInfo* b) {

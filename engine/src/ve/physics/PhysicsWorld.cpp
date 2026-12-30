@@ -206,22 +206,24 @@ namespace {
 void sendCollision(GameObject* to, void (Behaviour::*hook)(const Collision&), const Collision& c)
 {
     if (!to || to->isDestroyed()) return;
-    (to->*hook)(c);
+    if (to->faulted()) return;
+    to->scene().guardHook(to, "onCollision", [&] { (to->*hook)(c); });
     // Index loop: a handler may add components.
     for (size_t i = 0; i < to->components().size(); ++i) {
         Component* comp = to->components()[i].get();
-        if (comp->enabled) (comp->*hook)(c);
+        if (comp->enabled && !to->faulted()) to->scene().guardHook(to, "onCollision", [&] { (comp->*hook)(c); });
     }
 }
 
 void sendTrigger(GameObject* to, GameObject* other, bool enter)
 {
     if (!to || !other || to->isDestroyed() || other->isDestroyed()) return;
-    enter ? to->onTriggerEnter(*other) : to->onTriggerExit(*other);
+    if (to->faulted()) return;
+    to->scene().guardHook(to, "onTrigger", [&] { enter ? to->onTriggerEnter(*other) : to->onTriggerExit(*other); });
     for (size_t i = 0; i < to->components().size(); ++i) {
         Component* comp = to->components()[i].get();
-        if (!comp->enabled) continue;
-        enter ? comp->onTriggerEnter(*other) : comp->onTriggerExit(*other);
+        if (!comp->enabled || to->faulted()) continue;
+        to->scene().guardHook(to, "onTrigger", [&] { enter ? comp->onTriggerEnter(*other) : comp->onTriggerExit(*other); });
     }
 }
 

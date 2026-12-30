@@ -1,6 +1,7 @@
 #pragma once
 
 // Convenience header: everything a game typically needs.
+#include "ve/app/GameModule.hpp"
 #include "ve/assets/AssetManager.hpp"
 #include "ve/assets/Model.hpp"
 #include "ve/audio/Ambience.hpp"
@@ -43,6 +44,7 @@
 #include "ve/scene/MeshComponents.hpp"
 #include "ve/scene/Reflection.hpp"
 #include "ve/scene/SaveGame.hpp"
+#include "ve/scene/MissingType.hpp"
 #include "ve/scene/SceneSerializer.hpp"
 #include "ve/ui/Gui.hpp"
 #include "ve/ui/IconBaker.hpp"

@@ -282,6 +282,17 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   every normal. A project that worked around it with a `.texture` file keeps it.
 
 ### Added
+- **Game projects and a standalone editor** (`veditor`, docs/29-game-projects.md).
+  A game is a folder with `game.veproject`, `assets/`, `code/` and `shaders/`:
+  no `main()`, no CMake files. The editor builds the C++ in `code/` when you save
+  and loads it into the running scene (registered fields are kept), lists compile
+  errors, catches most crashes in game code, plays the game in its own process
+  (`veplayer`), and packages one optimised program. Live code needs an MSVC build.
+  New for games: `ve::GameModule` and `VE_GAME_MODULE`, `ve::GameProject`,
+  `ve::runGame`, `ve::Process`, `Scene::setHookGuard`, `Engine::betweenFrames`,
+  `RenderGraph::removePass`. Scenes keep the data of types no code registers
+  (`ve/scene/MissingType.hpp`) instead of dropping it. Games with their own `main()`
+  need no change. Tests: `project.*`, `core.process`, `tools/test_editor.py`.
 - **Image stamps**: `TerrainStampShape::Mode::Image` adds the heights of a
   grayscale image to the ground (`image`, `imageSize`, `height`), turned with
   its object and reloaded when the file changes, so a sculpted landform can be

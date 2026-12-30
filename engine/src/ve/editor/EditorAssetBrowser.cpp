@@ -172,7 +172,7 @@ void Editor::openOrPlaceAsset(const std::string& path)
         placeAsset(path, p);
         break;
     }
-    case AssetType::Scene: openScene(path); break;
+    case AssetType::Scene: confirmUnsaved([this, path] { openScene(path); }); break;
     case AssetType::Material:
     case AssetType::Biome:
     case AssetType::Foliage:
@@ -518,7 +518,7 @@ void Editor::assetContextMenu(const std::string& path)
     if (t == AssetType::Model || t == AssetType::Prefab || t == AssetType::Audio || t == AssetType::Texture) {
         if (ImGui::MenuItem(t == AssetType::Texture ? "Add to scene as a decal" : "Add to scene")) openOrPlaceAsset(path);
     }
-    if (t == AssetType::Scene && ImGui::MenuItem("Open scene")) openScene(path);
+    if (t == AssetType::Scene && ImGui::MenuItem("Open scene")) confirmUnsaved([this, path] { openScene(path); });
     if ((t == AssetType::Material || t == AssetType::Biome || t == AssetType::Foliage || t == AssetType::Grass) && ImGui::MenuItem("Edit"))
         openAsset(path);
     if (ImGui::MenuItem("Show in browser")) browseTo(path);
@@ -621,7 +621,7 @@ void Editor::drawBrowserDetails()
         }
         break;
     case AssetType::Scene:
-        if (ImGui::Button("Open scene")) openScene(path);
+        if (ImGui::Button("Open scene")) confirmUnsaved([this, path] { openScene(path); });
         break;
     case AssetType::Material:
     case AssetType::Biome:

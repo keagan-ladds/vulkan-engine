@@ -89,6 +89,17 @@
             "problemMatcher": "$msCompile"
         },
         {
+            "label": "Build veditor (MSVC Release)",
+            "type": "process",
+            "command": "powershell",
+            "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "tools/vscode/msvc-cmake.ps1",
+                     "--build", "--preset", "msvc-release", "--target", "veditor", "--", "/m", "/v:minimal", "/nologo"],
+            "dependsOn": "Configure MSVC",
+            "options": { "cwd": "${workspaceFolder}" },
+            "group": "build",
+            "problemMatcher": "$msCompile"
+        },
+        {
             "label": "Check header docs (changed headers)",
             "type": "process",
             "command": "python3",

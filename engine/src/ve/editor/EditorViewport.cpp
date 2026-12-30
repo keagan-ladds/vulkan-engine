@@ -53,6 +53,25 @@ GameObject& Editor::ensureCamera()
     return cam;
 }
 
+Camera* Editor::gameCamera() const
+{
+    Camera* best = nullptr;
+    m_engine->scene().forEach<Camera>([&](Camera& c) {
+        if (c.isActive() && !c.gameObject().isDestroyed() && c.gameObject().id() != m_camera.id() && (!best || c.priority > best->priority)) best = &c;
+    });
+    return best;
+}
+
+void Editor::viewFromGameCamera()
+{
+    const Camera* game = gameCamera();
+    if (!game) return;
+    const glm::vec3 f = game->transform().forward();
+    ensureCamera().transform().setPosition(game->transform().position());
+    m_camYaw = std::atan2(-f.x, -f.z);
+    m_camPitch = std::asin(glm::clamp(f.y, -1.0f, 1.0f));
+}
+
 void Editor::updateCamera(float dt)
 {
     GameObject* cam = camera();

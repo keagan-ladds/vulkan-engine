@@ -8,6 +8,8 @@
 #     [OUTPUT_DIR <dir>]       the game's own folder for the executable, assets/
 #                              and a copy of shaders/ (default <build>/bin, shared
 #                              by every game in the build)
+#     [SHARED_ENGINE]          use the engine as a DLL (ve_shared, veditor/CMakeLists.txt)
+#                              instead of linking it in: the editor's programs only
 # )
 #
 # Links the engine, puts the executable in <build>/bin next to the engine's
@@ -36,7 +38,7 @@ function(ve_set_warnings target)
 endfunction()
 
 function(ve_setup_game TARGET)
-    cmake_parse_arguments(ARG "NO_EFFECTS" "ASSETS;OUTPUT_DIR" "SHADERS" ${ARGN})
+    cmake_parse_arguments(ARG "NO_EFFECTS;SHARED_ENGINE" "ASSETS;OUTPUT_DIR" "SHADERS" ${ARGN})
     # Where the executable, its assets/ and shaders/ go: VE_OUTPUT_DIR (shared
     # by every game in the build) unless OUTPUT_DIR gives the game its own folder.
     set(_ve_out "${VE_OUTPUT_DIR}")
@@ -69,6 +71,8 @@ function(ve_setup_game TARGET)
             COMMENT "Copying prebuilt engine shaders"
             VERBATIM)
         add_dependencies(${TARGET} ${TARGET}_engine_shaders)
+    elseif(ARG_SHARED_ENGINE)
+        target_link_libraries(${TARGET} PRIVATE ve_shared Vulkan::Vulkan)
     else()
         target_link_libraries(${TARGET} PRIVATE ve_engine)
         if(NOT ARG_NO_EFFECTS)

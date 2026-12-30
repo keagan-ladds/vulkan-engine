@@ -630,3 +630,20 @@ less memory).
 queries can never disagree, and sector stamps cover water for free. Keeping
 the look in effects follows the layering rule, and the engine/game split
 for interaction follows D38: mechanisms in the engine, rules in the game.
+
+### D45. Game code in the editor is a C++ DLL; shipped games stay static (2026-12)
+**Decision:** a game can be a project folder (assets, `code/`, no build files).
+The standalone editor compiles `code/` into a DLL against `ve.dll` (the same
+engine objects as the static library, exports picked by a filter, no macros),
+and replaces it while running: objects are written out, made again by the new
+code, and the old DLL is never unloaded. Hooks run behind a guard that switches
+a crashing object off; Play runs in its own process. Packaging links the same
+code and the static engine into one program. This narrows D37: DLLs are for the
+editor only, on one computer, with one compiler.
+**Alternatives:** Lua, C# or WebAssembly (bindings for about 5,600 functions, a
+second debugger, existing code rewritten); only a separate process (no live
+types in the inspector); in-process guards alone (heap corruption, `abort()` and
+endless loops still end the editor).
+**Why:** measured: under a second from saving to running, all existing C++ kept,
+one debugger for engine and game, and a packaged game as fast as one linked
+directly. Design and numbers: docs/29-game-projects.md.

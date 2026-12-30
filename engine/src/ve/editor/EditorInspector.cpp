@@ -10,6 +10,7 @@
 #include "ve/scene/Prefab.hpp"
 #include "ve/scene/Scene.hpp"
 #include "ve/scene/SceneSerializer.hpp"
+#include "ve/scene/MissingType.hpp"
 #include "ve/world/ProbePlacement.hpp"
 
 #include <glm/gtc/quaternion.hpp>
@@ -30,6 +31,7 @@ namespace {
 
 std::string componentLabel(const Component& c)
 {
+    if (const auto* missing = dynamic_cast<const MissingType*>(&c)) return "Missing: " + missing->typeName();
     if (const TypeInfo* t = TypeRegistry::get().of(c)) return t->name;
     std::string n = typeid(c).name();
     // Strip Itanium mangling noise roughly ("N2ve10AudioZoneE" -> "AudioZone").
@@ -208,6 +210,11 @@ void Editor::drawInspector()
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("Created by game code. Edits are live but not saved.\nRight-click it in the hierarchy to make it persistent.");
     }
+    if (const MissingType* missing = MissingType::ofObject(*sel)) {
+        ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.4f, 1.0f), "Missing class: %s", missing->typeName().c_str());
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("No code registers this type (it didn't build, or was renamed or removed).\nIts data is kept and saved back unchanged.");
+    }
     ImGui::TextDisabled("Type: %s   id %s", type ? type->name.c_str() : "(unregistered)", SceneSerializer::idToString(sel->id()).c_str());
     if (sel->persistent)
         if (GameObject* root = prefab::instanceRootOf(*sel)) {
@@ -258,7 +265,7 @@ void Editor::drawInspector()
         ImGui::PushID("class");
         bool changed = false;
         for (const FieldInfo& f : type->fields) changed |= drawField(f, sel, sel);
-        if (changed && type->onChanged) type->onChanged(sel);
+        if (changed && type->onChanged) sel->scene().guardHook(sel, "onChanged", [&] { type->onChanged(sel); });
         ImGui::PopID();
     }
     if (auto* terrain = dynamic_cast<Terrain*>(sel)) {
@@ -276,6 +283,7 @@ void Editor::drawInspector()
     for (const auto& cp : sel->components()) m_inspectScratch.push_back(cp.get());
     for (Component* cp : m_inspectScratch) {
         if (cp->isRemoved()) continue; // (removed this frame; still alive)
+        if (auto* missing = dynamic_cast<MissingType*>(cp); missing && missing->object) continue; // (shown with the object)
         Component& c = *cp;
         const TypeInfo* ct = TypeRegistry::get().of(c);
         ImGui::PushID(index++);
@@ -301,10 +309,12 @@ void Editor::drawInspector()
             if (ct) {
                 bool changed = false;
                 for (const FieldInfo& f : ct->fields) changed |= drawField(f, &c, sel);
-                if (changed && ct->onChanged) ct->onChanged(&c);
+                if (changed && ct->onChanged) sel->scene().guardHook(sel, "onChanged", [&] { ct->onChanged(&c); });
                 if (auto* spline = dynamic_cast<Spline*>(&c)) drawSplineTools(*spline);
                 if (auto* probe = dynamic_cast<ReflectionProbe*>(&c)) drawProbeTools(*probe);
                 if (auto* grid = dynamic_cast<ReflectionProbeGrid*>(&c)) drawProbeGridTools(*grid);
+            } else if (dynamic_cast<MissingType*>(&c)) {
+                ImGui::TextWrapped("No code registers this type (it didn't build, or was renamed or removed). Its data is kept and saved back unchanged.");
             } else {
                 ImGui::TextDisabled("Not registered: no editable fields.");
             }
@@ -335,8 +345,7 @@ void Editor::drawInspector()
             }
             if (ImGui::MenuItem(t->name.c_str())) {
                 beginEdit(*sel);
-                Component* c = t->addTo(*sel);
-                c->persistent = true;
+                sel->scene().guardHook(nullptr, "constructor", [&] { t->addTo(*sel)->persistent = true; });
                 endEdit("Add " + t->name);
             }
         }
@@ -468,7 +477,7 @@ void Editor::drawMultiInspector()
         std::vector<void*> rest(others.begin(), others.end());
         for (const FieldInfo& f : type->fields) {
             if (drawMultiField(f, active, rest, objects) && type->onChanged)
-                for (GameObject* o : objects) type->onChanged(o);
+                for (GameObject* o : objects) o->scene().guardHook(o, "onChanged", [&] { type->onChanged(o); });
         }
         ImGui::PopID();
     } else if (!sameType) {
@@ -533,7 +542,7 @@ void Editor::drawMultiInspector()
             for (const FieldInfo& f : ct->fields) {
                 if (!drawMultiField(f, cp, rest, objects)) continue;
                 if (ct->onChanged)
-                    for (Component* c : group) ct->onChanged(c);
+                    for (Component* c : group) c->gameObject().scene().guardHook(&c->gameObject(), "onChanged", [&] { ct->onChanged(c); });
                 rebuilt = true; // (onChanged may rebuild objects: other components can go)
                 break;
             }
@@ -562,7 +571,7 @@ void Editor::drawMultiInspector()
             if (ImGui::MenuItem(t->name.c_str())) {
                 beginMultiEdit(objects);
                 for (GameObject* o : objects)
-                    if (o->persistent) t->addTo(*o)->persistent = true;
+                    if (o->persistent) o->scene().guardHook(nullptr, "constructor", [&] { t->addTo(*o)->persistent = true; });
                 endMultiEdit("Add " + t->name + " (" + count + ")");
             }
         }

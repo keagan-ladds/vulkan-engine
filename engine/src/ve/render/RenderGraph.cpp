@@ -342,6 +342,11 @@ void RenderGraph::removePass(const std::string& name)
     std::erase_if(m_passes, [&](const auto& p) { return p->name() == name; });
 }
 
+void RenderGraph::removePass(const RenderPass& pass)
+{
+    std::erase_if(m_passes, [&](const auto& p) { return p.get() == &pass; });
+}
+
 RenderPass* RenderGraph::findPass(const std::string& name) const
 {
     for (const auto& p : m_passes) {

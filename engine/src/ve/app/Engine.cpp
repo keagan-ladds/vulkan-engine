@@ -465,7 +465,10 @@ void Engine::pollEvents()
         m_window->processEvent(e);
     }
     if (m_window->consumeResized()) m_renderer->onResize();
-    if (m_window->shouldClose()) m_running = false;
+    if (m_window->shouldClose()) {
+        if (!onCloseRequested || onCloseRequested()) m_running = false;
+        else m_window->cancelClose();
+    }
 }
 
 void Engine::run()
@@ -726,6 +729,8 @@ bool Engine::wantsRender()
 
 void Engine::tickFrame()
 {
+    if (!m_betweenFrames.empty())
+        for (auto& fn : std::exchange(m_betweenFrames, {})) fn();
     m_net->poll(); // (also while loading: keeps the connection alive; messages wait for the load)
     // Loading while the editor is open: no game loading screen. The editor
     // stays usable and shows progress while the world fills in around it.

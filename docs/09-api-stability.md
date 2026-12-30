@@ -49,6 +49,7 @@ use these, and they're what game code should use.
 | **Decals** (`DecalProjector`, `Renderer::decals()`, `veApplyDecals`) | New: settings may be added or renamed (emissive, atlases), and more shaders may receive them | Set fields by name rather than relying on defaults; custom shaders call `veApplyDecals` exactly as `standard.frag` does. |
 | **Asset cooking** (`vecook`, the cook cache, `.texture` files) | Cooked file (`.vemodel` included) and `.vepak` layouts may change (old files are re-cooked, archives re-packaged); `ve::vfs`, `Cooker`, `ModelData` / `ModelSettings` and the `.model` file are new and may still change | Keep source assets as the truth; don't hand-edit or commit `cooked/` |
 | **Material files** (`*.material`, `MaterialAsset`) | New: fields may be added (more shader options, per-instance overrides); the file format is versioned | Keep `"version": 1` in files; old files will keep loading. |
+| **Game projects** (`ve::GameModule`, `ve::GameProject`, `ve::runGame`, `veditor`, `game.veproject`) | New: hooks and settings may be added; how the editor builds and loads code is internal | Register what must survive a reload as fields, hold objects with `ObjectRef`, undo in `stop()` what `start()` did. Project files are versioned: old ones keep opening. |
 | **Editor** | New tools (painting proxies, streaming previews) | Editor-only; doesn't affect game code. |
 
 ## Internal: not for game code

@@ -120,7 +120,13 @@ RULES = [
     ("sandbox/assets/*", [], ["gameplay"]),
     ("testbed/src/tests/*", [], []),  # the tests in a changed test file run (testbed_tests_in)
     ("testbed/*", ["*"], []),
+    ("veditor/*", ["project.*", "editor.*"], []),
+    ("engine/src/ve/app/Game*", ["project.*"], []),
+    ("engine/src/ve/core/Fault.*", ["project.*"], []),
+    ("engine/src/ve/core/Process.*", ["core.process"], []),
 ]
+# A change here also runs tools/test_editor.py (the standalone editor on real projects).
+EDITOR_PATHS = ["veditor/*", "tools/test_editor.py", "engine/src/ve/app/Game*", "engine/src/ve/core/Fault.*", "engine/src/ve/core/Process.*"]
 
 
 def git(*args):
@@ -217,6 +223,7 @@ def main():
     build = pathlib.Path(args.build_dir).resolve()
     explicit = bool(args.suite or args.testbed)
     if explicit:
+        editor = False
         globs, suites, why = args.testbed, [s for s in SUITES if s in args.suite], {}
     elif args.tier == 2:
         globs, suites, why = ["*"], list(SUITES), {}
@@ -225,7 +232,9 @@ def main():
     else:
         paths = changed_paths(args.base)
         globs, suites, why = select(paths)
+        editor = any(fnmatch.fnmatch(p, e) for p in paths for e in EDITOR_PATHS)
         print(f"changed: {len(paths)} path(s)" + (f" since {args.base}" if args.base else ""))
+    editor = (editor or args.tier == 2) and args.tier != 0 and not explicit
     skipped_gpu = []
     if args.tier == 1 and not explicit and not args.gpu:
         skipped_gpu = [s for s in suites if SUITES[s]]
@@ -249,7 +258,7 @@ def main():
     env = dict(os.environ)
     if not args.no_build and not explicit:
         jobs = str(os.cpu_count() or 4)
-        results.append(("build", *run("build", ["cmake", "--build", str(build), "--target", "savanna", "testbed", "-j", jobs],
+        results.append(("build", *run("build", ["cmake", "--build", str(build), "--target", "savanna", "testbed", *(["veditor"] if editor else []), "-j", jobs],
                                       ROOT, env, 3600, log_dir, args.dry_run)[:2]))
         if not results[-1][1]:
             print("build failed: stopping")
@@ -271,6 +280,10 @@ def main():
         e = dict(env, SAVANNA_AUTOTEST=s, VE_HEADLESS="1")
         results.append((f"autotest:{s}", *run(f"autotest-{s}", headless(["./savanna"]), build / "bin", e,
                                                14400 if SUITES[s] else 900, log_dir, args.dry_run)[:2]))
+
+    if editor:
+        results.append(("editor", *run("editor", [sys.executable, "tools/test_editor.py", "--build-dir", str(build)], ROOT, env, 1200, log_dir,
+                                       args.dry_run)[:2]))
 
     print("\n=== summary")
     for name, ok, took in results:

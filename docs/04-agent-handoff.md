@@ -67,6 +67,11 @@ For each roadmap item:
 paths touch (uncommitted work, else the last commit; `--base origin/main` for the
 whole branch) and exits 1 if anything failed. Logs go to `build/test-logs/`.
 
+**The standalone editor** has its own checks on real project folders, headless:
+`python3 tools/test_editor.py [--build-dir build-vs] [--shots <dir>] [edit hub code faults play package]`
+(three side by side, about two minutes; the last four need an MSVC build).
+`tools/test.py` runs it when the change touches `veditor/` or `ve/app/Game*`.
+
 | Tier | What runs | Time |
 |---|---|---|
 | 0 `--tier 0` | build (savanna, testbed), `check_layering.py`, `check_docs.py --changed` | about a minute |

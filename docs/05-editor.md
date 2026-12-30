@@ -1,7 +1,10 @@
 # In-engine editor (Phase E)
 
 Goal: build and tweak scenes visually instead of in C++, while behaviour stays
-in C++ (the Unity split). Press **F2** in any game built on the engine.
+in C++ (the Unity split). Press **F2** in any game built on the engine, or use
+the standalone editor, `veditor`, for a game that is only a folder of assets and
+code ([29-game-projects.md](29-game-projects.md)): the same editor, plus projects,
+code that reloads, Play in its own process, and packaging.
 
 ## Stages
 

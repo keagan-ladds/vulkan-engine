@@ -5,6 +5,7 @@
 #include "ve/core/FileSystem.hpp"
 #include "ve/core/Log.hpp"
 #include "ve/scene/Ids.hpp"
+#include "ve/scene/MissingType.hpp"
 #include "ve/scene/Prefab.hpp"
 
 #include <glm/gtc/quaternion.hpp>
@@ -31,7 +32,25 @@ bool isPersistentRoot(const GameObject& o)
     const Transform* p = o.transform().parent();
     return !p || !p->gameObject().persistent;
 }
+
+// A component's type as files name it ("" if it can't be stored).
+std::string storedType(const Component& c)
+{
+    if (const auto* missing = dynamic_cast<const MissingType*>(&c)) return missing->object ? std::string() : missing->typeName();
+    const TypeInfo* t = TypeRegistry::get().of(c);
+    return t ? t->name : std::string();
+}
+
+// The part of an object's JSON that describes its class.
+Json classJson(const Json& j)
+{
+    Json out{{"type", j.value("type", std::string())}};
+    if (auto it = j.find("fields"); it != j.end()) out["fields"] = *it;
+    return out;
+}
 } // namespace
+
+std::filesystem::path SceneSerializer::s_lastPath;
 
 std::string SceneSerializer::idToString(uint64_t id)
 {
@@ -61,6 +80,11 @@ void SceneSerializer::applyFields(const TypeInfo& type, void* object, const Json
 
 Json SceneSerializer::serializeComponent(const Component& c)
 {
+    if (const auto* missing = dynamic_cast<const MissingType*>(&c)) {
+        Json j = missing->data; // (as it was read)
+        j["enabled"] = c.enabled;
+        return j;
+    }
     const TypeInfo* type = TypeRegistry::get().of(c);
     Json j;
     j["type"] = type ? type->name : std::string("?");
@@ -109,10 +133,14 @@ Json SceneSerializer::serializeObject(const GameObject& o, bool worldTransform, 
     j["rotation"] = {q.x, q.y, q.z, q.w};
     j["scale"] = {s.x, s.y, s.z};
     if (type && !type->fields.empty()) j["fields"] = serializeFields(*type, &o);
+    if (const MissingType* missing = MissingType::ofObject(o)) { // (its class isn't registered: stored as it was read)
+        j["type"] = missing->typeName();
+        if (auto it = missing->data.find("fields"); it != missing->data.end()) j["fields"] = *it;
+    }
 
     Json comps = Json::array();
     for (const auto& c : o.components()) {
-        if (c->persistent && !c->isRemoved() && TypeRegistry::get().of(*c)) comps.push_back(serializeComponent(*c));
+        if (c->persistent && !c->isRemoved() && !storedType(*c).empty()) comps.push_back(serializeComponent(*c));
     }
     if (!comps.empty()) j["components"] = std::move(comps);
 
@@ -177,31 +205,39 @@ GameObject* SceneSerializer::createObject(Scene& scene, const Json& j, GameObjec
     const std::string typeName = j.value("type", std::string("GameObject"));
     const TypeInfo* type = TypeRegistry::get().find(typeName);
     if (!type || !type->spawn) {
-        log::warn("Scene: unknown or non-creatable type '{}' ({}); using a plain GameObject", typeName,
+        log::warn("Scene: unknown or non-creatable type '{}' ({}); using a plain GameObject that keeps its data", typeName,
                   j.value("name", std::string()));
-        type = TypeRegistry::get().find("GameObject");
+        type = nullptr;
     }
-    GameObject* o = type->spawn(scene);
+    GameObject* o = nullptr;
+    // (A constructor that fails: like an unknown type, so its data is kept.)
+    if (type && !scene.guardHook(nullptr, "constructor", [&] { o = type->spawn(scene); })) type = nullptr;
+    if (!type) o = &scene.spawn("GameObject");
+    if (!type) o->addComponent<MissingType>(classJson(j), true); // (not persistent: written as the object's own type and fields)
     o->persistent = true;
     o->prefabPart = j.value("pid", uint64_t(0));
     const uint64_t id = newIds ? 0 : idFromString(j.value("id", std::string()));
     o->setId(id != 0 && !scene.findById(id) ? id : newObjectId());
     if (parent) o->setParent(parent, false);
     applyTransformAndBasics(*o, j);
-    if (auto it = j.find("fields"); it != j.end()) applyFields(*type, o, *it);
+    if (auto it = j.find("fields"); type && it != j.end()) scene.guardHook(o, "loading fields", [&] { applyFields(*type, o, *it); });
 
     if (auto it = j.find("components"); it != j.end() && it->is_array()) {
         for (const Json& cj : *it) {
             const std::string cname = cj.value("type", std::string());
             const TypeInfo* ct = TypeRegistry::get().find(cname);
-            if (!ct || !ct->addTo) {
-                log::warn("Scene: unknown component '{}' on '{}'", cname, o->name());
+            Component* c = nullptr;
+            const bool known = ct && ct->addTo;
+            if (!known || !scene.guardHook(nullptr, "constructor", [&] { c = ct->addTo(*o); })) {
+                if (!known) log::warn("Scene: unknown component '{}' on '{}' (its data is kept)", cname, o->name());
+                auto& missing = o->addComponent<MissingType>(cj, false);
+                missing.persistent = true;
+                missing.enabled = cj.value("enabled", true);
                 continue;
             }
-            Component* c = ct->addTo(*o);
             c->persistent = true;
             c->enabled = cj.value("enabled", true);
-            if (auto f = cj.find("fields"); f != cj.end()) applyFields(*ct, c, *f);
+            if (auto f = cj.find("fields"); f != cj.end()) scene.guardHook(o, "loading fields", [&] { applyFields(*ct, c, *f); });
         }
     }
     if (auto it = j.find("children"); it != j.end() && it->is_array()) {
@@ -229,22 +265,36 @@ bool SceneSerializer::applyObject(GameObject& o, const Json& j)
     const Json& cjs = listed.is_array() ? listed : kNoComponents;
     if (cjs.size() != comps.size()) return false;
     for (size_t i = 0; i < comps.size(); ++i) {
-        const TypeInfo* ct = TypeRegistry::get().of(*comps[i]);
-        if (!ct || ct->name != cjs[i].value("type", std::string())) return false;
+        const std::string name = storedType(*comps[i]);
+        if (name.empty() || name != cjs[i].value("type", std::string())) return false;
+        // The type exists by now: re-create, so the placeholder becomes the real thing.
+        if (dynamic_cast<MissingType*>(comps[i]) && TypeRegistry::get().find(name)) return false;
+    }
+    if (MissingType* missing = MissingType::ofObject(o)) {
+        if (TypeRegistry::get().find(missing->typeName())) return false;
+        missing->data = classJson(j);
     }
     applyTransformAndBasics(o, j);
     const TypeInfo* type = TypeRegistry::get().of(o);
     if (type) {
         if (auto it = j.find("fields"); it != j.end()) {
-            applyFields(*type, &o, *it);
-            if (type->onChanged) type->onChanged(&o);
+            o.scene().guardHook(&o, "onChanged", [&] {
+                applyFields(*type, &o, *it);
+                if (type->onChanged) type->onChanged(&o);
+            });
         }
     }
     for (size_t i = 0; i < comps.size(); ++i) {
         const TypeInfo* ct = TypeRegistry::get().of(*comps[i]);
         comps[i]->enabled = cjs[i].value("enabled", true);
-        applyFields(*ct, comps[i], member(cjs[i], "fields")); // (null: nothing to apply)
-        if (ct->onChanged) ct->onChanged(comps[i]);
+        if (auto* missing = dynamic_cast<MissingType*>(comps[i])) {
+            missing->data = cjs[i];
+            continue;
+        }
+        o.scene().guardHook(&o, "onChanged", [&] {
+            applyFields(*ct, comps[i], member(cjs[i], "fields")); // (null: nothing to apply)
+            if (ct->onChanged) ct->onChanged(comps[i]);
+        });
     }
     return true;
 }
@@ -292,8 +342,30 @@ void SceneSerializer::markLevelObjects(Scene& scene, const std::vector<GameObjec
         if (r && !r->isDestroyed()) mark(*r);
 }
 
-std::vector<GameObject*> SceneSerializer::loadJson(Scene& scene, const Json& json)
+std::optional<Json> SceneSerializer::read(const std::filesystem::path& path)
 {
+    std::filesystem::path file;
+    try {
+        file = Engine::get().assets().resolve(path);
+    } catch (const std::exception& e) {
+        log::warn("Scene: {}", e.what());
+        return std::nullopt;
+    }
+    const std::unique_ptr<std::istream> in = vfs::open(file); // (disk, or a packaged game's archive)
+    Json json;
+    try {
+        if (!in) throw std::runtime_error("can't read");
+        *in >> json;
+    } catch (const std::exception& e) {
+        log::error("Scene: {} is not valid JSON: {}", file.string(), e.what());
+        return std::nullopt;
+    }
+    return json;
+}
+
+std::vector<GameObject*> SceneSerializer::loadJson(Scene& scene, const Json& json, const std::filesystem::path& from)
+{
+    if (!from.empty()) s_lastPath = from;
     std::vector<GameObject*> roots;
     if (const Json& objects = member(json, "objects"); objects.is_array())
         for (const Json& oj : objects) roots.push_back(createObject(scene, oj));
@@ -390,24 +462,9 @@ void SceneLoad::finish()
 
 std::vector<GameObject*> SceneSerializer::load(Scene& scene, const std::filesystem::path& path)
 {
-    std::filesystem::path file;
-    try {
-        file = Engine::get().assets().resolve(path);
-    } catch (const std::exception& e) {
-        log::warn("Scene: {}", e.what());
-        return {};
-    }
-    const std::unique_ptr<std::istream> in = vfs::open(file); // (disk, or a packaged game's archive)
-    Json json;
-    try {
-        if (!in) throw std::runtime_error("can't read");
-        *in >> json;
-    } catch (const std::exception& e) {
-        log::error("Scene: {} is not valid JSON: {}", file.string(), e.what());
-        return {};
-    }
-    s_lastPath = path;
-    auto roots = loadJson(scene, json);
+    const std::optional<Json> json = read(path);
+    if (!json) return {};
+    auto roots = loadJson(scene, *json, path);
     log::info("Scene loaded: {} ({} root objects)", path.string(), roots.size());
     return roots;
 }

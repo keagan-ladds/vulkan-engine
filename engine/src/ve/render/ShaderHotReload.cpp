@@ -44,28 +44,33 @@ ShaderHotReload::CompileResult ShaderHotReload::runCommand(const std::vector<std
 ShaderHotReload::ShaderHotReload(const std::vector<std::filesystem::path>& shaderDirectories)
 {
     if (const char* v = std::getenv("VE_SHADER_HOT_RELOAD"); v && std::string(v) == "0") return;
-    std::error_code ec;
-    for (const auto& dir : shaderDirectories) {
-        for (const auto& f : std::filesystem::directory_iterator(dir, ec)) {
-            const std::filesystem::path p = f.path();
-            if (p.extension() != ".cmd") continue; // <name>.spv.cmd
-            Entry e;
-            e.name = p.stem().stem().string();
-            e.depfile = p.parent_path() / (p.stem().string() + ".d");
-            std::ifstream in(p);
-            for (std::string line; std::getline(in, line);) {
-                if (!line.empty() && line.back() == '\r') line.pop_back();
-                if (!line.empty()) e.command.push_back(line);
-            }
-            if (e.command.empty()) continue;
-            readDepfile(e);
-            if (e.sources.empty()) continue;
-            StampCache seen;
-            e.stamp = newest(e, seen);
-            m_entries.push_back(std::move(e));
-        }
-    }
+    for (const auto& dir : shaderDirectories) watch(dir);
     if (!m_entries.empty()) log::info("Shader hot-reload: watching {} shaders", m_entries.size());
+}
+
+void ShaderHotReload::watch(const std::filesystem::path& shaderDirectory)
+{
+    if (const char* v = std::getenv("VE_SHADER_HOT_RELOAD"); v && std::string(v) == "0") return;
+    std::error_code ec;
+    for (const auto& f : std::filesystem::directory_iterator(shaderDirectory, ec)) {
+        const std::filesystem::path p = f.path();
+        if (p.extension() != ".cmd") continue; // <name>.spv.cmd
+        Entry e;
+        e.name = p.stem().stem().string();
+        e.depfile = p.parent_path() / (p.stem().string() + ".d");
+        if (std::any_of(m_entries.begin(), m_entries.end(), [&](const Entry& x) { return x.depfile == e.depfile; })) continue;
+        std::ifstream in(p);
+        for (std::string line; std::getline(in, line);) {
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            if (!line.empty()) e.command.push_back(line);
+        }
+        if (e.command.empty()) continue;
+        readDepfile(e);
+        if (e.sources.empty()) continue;
+        StampCache seen;
+        e.stamp = newest(e, seen);
+        m_entries.push_back(std::move(e));
+    }
 }
 
 void ShaderHotReload::readDepfile(Entry& e)

@@ -15,6 +15,7 @@
 // children nested). Code-spawned objects stay out of the file. Each object
 // stores its registered type, name, active flag, tag, local transform, its
 // type's reflected fields and its persistent components (type + fields).
+// Types that aren't registered keep their data (MissingType.hpp).
 // Format: docs/05-editor.md. Paths are resolved like other assets (search
 // paths; the source assets folder first when VE_SOURCE_ASSETS_DIR is set).
 // =============================================================================
@@ -24,6 +25,7 @@
 
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -114,8 +116,12 @@ public:
     static bool save(const Scene& scene, const std::filesystem::path& path);
     /// Loads a scene file into the scene (adds to what's there). Returns the roots.
     static std::vector<GameObject*> load(Scene& scene, const std::filesystem::path& path);
+    /// Reads and parses a scene file without touching a scene (what load() does
+    /// first): nothing, with the reason logged, if it's missing or damaged.
+    static std::optional<Json> read(const std::filesystem::path& path);
     /// Creates the objects a parsed scene file lists (what load() does after reading). Returns the roots.
-    static std::vector<GameObject*> loadJson(Scene& scene, const Json& json);
+    /// @param from the file it came from: becomes lastPath() (empty: lastPath() stays)
+    static std::vector<GameObject*> loadJson(Scene& scene, const Json& json, const std::filesystem::path& from = {});
     /// Starts loading a scene file in the background (see SceneLoad); call
     /// step() every frame until done(). The file is read and parsed right away
     /// on the job pool.
@@ -134,7 +140,7 @@ public:
 private:
     friend class SceneLoad;
     static void markLevelObjects(Scene& scene, const std::vector<GameObject*>& roots);
-    static inline std::filesystem::path s_lastPath;
+    static std::filesystem::path s_lastPath; // (defined in the .cpp: one per program, also when the engine is a DLL)
 };
 
 } // namespace ve

@@ -145,10 +145,17 @@ public:
     bool nullGpu() const { return m_nullGpu; }
     /// Asks the frame loop to stop; run() returns after the current frame.
     void quit();
+    /// Asked when the user closes the window (its X, Alt+F4): return false to
+    /// keep running, e.g. to ask about unsaved work first, then call quit().
+    /// Empty (the default): closing always ends run().
+    std::function<bool()> onCloseRequested;
     /// Runs at shutdown after the scene is gone, before the renderer: release
     /// GPU resources the game keeps outside the scene (e.g. baked icons in a
     /// static table).
     void atShutdown(std::function<void()> fn) { m_atShutdown.push_back(std::move(fn)); }
+    /// Runs `fn` once before the next frame, when no object's code is running:
+    /// the place to replace the whole scene or the game's code (GameCode::load).
+    void betweenFrames(std::function<void()> fn) { m_betweenFrames.push_back(std::move(fn)); }
     /// Registers every engine type with reflection (scene files, prefabs, the
     /// editor). The constructor does it; tools that read scene / prefab data
     /// before (or without) an Engine call it first. Safe to call again.
@@ -252,6 +259,7 @@ public:
 
 private:
     std::vector<std::function<void()>> m_atShutdown;
+    std::vector<std::function<void()>> m_betweenFrames; ///< betweenFrames()
     bool m_server = false;          ///< isServer()
     bool m_nullGpu = false;         ///< nullGpu()
     bool wantsRender();             ///< false on most server frames

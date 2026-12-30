@@ -18,6 +18,7 @@ target_compile_definitions(ve_engine PUBLIC
     GLM_ENABLE_EXPERIMENTAL       # glm/gtx/* (quaternion helpers, matrix_decompose)
     SDL_MAIN_HANDLED)
 if(WIN32)
+    target_link_libraries(ve_engine PRIVATE dbghelp) # function names and lines of a crash (core/Fault.cpp)
     # windows.h (pulled in by SDL, miniaudio...) must not define min/max
     # macros or the rarely used APIs; the CRT's "use the _s functions" warnings
     # (getenv, fopen, localtime) aren't portable advice.
@@ -29,6 +30,11 @@ if(MSVC)
     target_compile_options(ve_engine PUBLIC /utf-8 /permissive- /Zc:__cplusplus)
 endif()
 ve_set_warnings(ve_engine)
+if(MSVC AND VE_BUILD_EDITOR)
+    # Debug information for ve.dll (veditor/): crash reports and stepping into the engine. Doesn't
+    # change the code; programs that link the engine statically leave it out.
+    target_compile_options(ve_engine PRIVATE $<$<CONFIG:Release>:/Z7>)
+endif()
 
 # NVIDIA DLSS Super Resolution and Ray Reconstruction (optional; ve/render/Dlss.hpp). Point
 # VE_DLSS_SDK_DIR at a checkout of github.com/NVIDIA/DLSS (include/, lib/):

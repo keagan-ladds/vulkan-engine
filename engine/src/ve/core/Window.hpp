@@ -42,6 +42,8 @@ public:
     bool shouldClose() const { return m_shouldClose; }
     /// Makes shouldClose() true: the Engine's loop ends after this frame.
     void requestClose() { m_shouldClose = true; }
+    /// Takes a close request back (the user chose to go on: Engine::onCloseRequested).
+    void cancelClose() { m_shouldClose = false; }
 
     /// Whether the window was resized since the last call (and clears the flag).
     bool consumeResized();
