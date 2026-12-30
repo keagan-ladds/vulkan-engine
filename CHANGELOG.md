@@ -277,6 +277,9 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   Loading itself can take a little longer: the navmesh is now built with the
   vegetation already placed, rather than rebuilt after loading.
 
+- **A render pass can be removed and added again.** Its textures' names stayed taken, which ended the program with
+  "texture already exists": on entering photo mode a second time without a depth of field pass, and on reloading
+  game code that makes graph textures. Test: `render.pass_added_again`.
 - **Images named `*_nor_gl` load as normal maps** (also with a size after it, as
   Poly Haven names them); they used to load as colour, with a warning, and bent
   every normal. A project that worked around it with a `.texture` file keeps it.

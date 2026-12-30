@@ -43,10 +43,12 @@
 #include <vfx/ColorGrading.hpp>
 #include <vfx/ContactShadows.hpp>
 #include <vfx/DayNight.hpp>
+#include <vfx/DepthOfField.hpp>
 #include <vfx/Fire.hpp>
 #include <vfx/Noise.hpp>
 #include <vfx/Particles.hpp>
 #include <vfx/ScreenSpaceGI.hpp>
+#include <vfx/ScreenSpaceReflections.hpp>
 #include <vfx/VolumetricFog.hpp>
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -61,6 +63,8 @@
 #include <iterator>
 #include <numeric>
 #include <optional>
+#include <stdexcept>
+#include <utility>
 
 namespace {
 
@@ -4562,6 +4566,80 @@ public:
 };
 TB_TEST(RayReconstructionGuides, "render.ray_reconstruction_guides",
         "DLSS Ray Reconstruction's albedo G-buffer and diffuse / specular guides; it stays off where it can't run");
+
+/// A pass that is removed leaves its textures' names free for the next one: photo mode's depth of field, and the passes
+/// of game code that is loaded again. Each round draws a few frames with them.
+class PassAddedAgain : public Test {
+    /// Makes one texture in setup() and one in its first frame.
+    class Maker : public ve::RenderPass {
+    public:
+        Maker() : RenderPass("Testbed maker", ve::RenderStage::PostProcess, 900) {}
+        void setup(ve::RenderGraph& g) override { early = g.createTexture("TestbedEarly", {.scale = 0.25f}); }
+        void prepare(ve::FrameData&) override
+        {
+            if (late == ve::kNoTexture) late = graph().createTexture("TestbedLate", {.width = 64, .height = 64});
+        }
+        void declare(ve::PassBuilder& b) override
+        {
+            b.use(early, ve::Access::ColorAttachment);
+            b.use(late, ve::Access::ColorAttachment);
+        }
+        void execute(ve::RenderContext& ctx) override
+        {
+            for (ve::TextureId t : {early, late}) {
+                ctx.beginRendering({{t, true}});
+                ctx.endRendering();
+            }
+        }
+        ve::TextureId early = ve::kNoTexture, late = ve::kNoTexture;
+    };
+    static constexpr int kFrames = 4, kRounds = 3;
+    int m_frame = 0;
+    ve::TextureId m_early = ve::kNoTexture, m_late = ve::kNoTexture, m_module = ve::kNoTexture;
+    std::vector<const ve::RenderPass*> m_added;
+
+    template <class T>
+    void add(ve::RenderGraph& g)
+    {
+        if (!g.findPass<T>()) m_added.push_back(&g.addPass<T>());
+    }
+    static bool taken(ve::RenderGraph& g, const char* name)
+    {
+        try {
+            g.createTexture(name, {.width = 8, .height = 8});
+        } catch (const std::runtime_error&) {
+            return true;
+        }
+        return false;
+    }
+    void setup(Context&) override {}
+    void update(Context& ctx, float) override
+    {
+        ve::RenderGraph& g = ve::GameObject::renderer().graph();
+        const int round = m_frame / kFrames, step = m_frame % kFrames;
+        ++m_frame;
+        if (step == 0 && round < kRounds) {
+            g.setModuleStarting(true); // (what game code does outside its passes)
+            const ve::TextureId module = g.createTexture("TestbedModule", {.width = 16, .height = 16});
+            g.setModuleStarting(false);
+            ctx.check("a module's own texture, start " + std::to_string(round + 1), round == 0 || module == m_module);
+            m_module = module;
+            add<Maker>(g);
+            add<vfx::ScreenSpaceGIPass>(g);
+            add<vfx::ScreenSpaceReflectionsPass>(g);
+            add<vfx::DepthOfFieldPass>(g);
+        } else if (step == kFrames - 1) {
+            const auto* maker = g.findPass<Maker>();
+            ctx.check("the ids stay, round " + std::to_string(round + 1), round == 0 || (maker->early == m_early && maker->late == m_late));
+            m_early = maker->early, m_late = maker->late;
+            ctx.check("names in use are still refused", taken(g, "TestbedEarly") && taken(g, "TestbedLate") && taken(g, "TestbedModule") && taken(g, "SceneColor") &&
+                                                            taken(g, "Backbuffer"));
+            for (const ve::RenderPass* p : std::exchange(m_added, {})) g.removePass(*p);
+            if (round + 1 == kRounds) ctx.pass();
+        }
+    }
+};
+TB_TEST(PassAddedAgain, "render.pass_added_again", "A render pass can be removed and added again: its textures' names are free for the next one");
 
 /// The traces' ray pattern must bring every pixel new directions each frame: averaged for long enough, a pixel's
 /// occlusion settles to its neighbours'. A pattern whose two numbers depend on each other leaves grain for ever.

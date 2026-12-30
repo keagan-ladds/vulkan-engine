@@ -8,6 +8,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
+#include <utility>
 
 namespace ve {
 
@@ -255,17 +257,35 @@ void RenderGraph::destroyImage(GraphTexture& tex, bool deferred)
 
 TextureId RenderGraph::createTexture(const std::string& name, const GraphTextureDesc& desc)
 {
-    if (m_byName.contains(name)) {
-        throw std::runtime_error("RenderGraph: texture '" + name + "' already exists");
+    if (const auto it = m_byName.find(name); it != m_byName.end()) {
+        GraphTexture& old = m_textures[it->second];
+        if (old.imported || ownerExists(old.owner)) throw std::runtime_error("RenderGraph: texture '" + name + "' already exists");
+        // Left by a pass that is gone. The same slot: other passes may have looked its id up.
+        old.owner = m_creator;
+        recreateTexture(it->second, desc);
+        return it->second;
     }
     GraphTexture tex;
     tex.name = name;
     tex.desc = desc;
+    tex.owner = m_creator;
     createImage(tex);
     const auto id = static_cast<TextureId>(m_textures.size());
     m_textures.push_back(std::move(tex));
     m_byName[name] = id;
     return id;
+}
+
+bool RenderGraph::ownerExists(uint64_t owner) const
+{
+    if (owner == 0 || owner == m_creator || owner == m_module) return true;
+    return std::any_of(m_passes.begin(), m_passes.end(), [&](const auto& p) { return p->m_sequence == owner; });
+}
+
+void RenderGraph::setModuleStarting(bool starting)
+{
+    if (starting) m_module = m_sequence++;
+    m_creator = starting ? m_module : 0;
 }
 
 void RenderGraph::recreateTexture(TextureId id, const GraphTextureDesc& desc)
@@ -328,7 +348,14 @@ void RenderGraph::addPassImpl(std::unique_ptr<RenderPass> pass)
     pass->m_renderer = &m_renderer;
     pass->m_graph = this;
     pass->m_sequence = m_sequence++;
-    pass->setup(*this);
+    const uint64_t outer = std::exchange(m_creator, pass->m_sequence);
+    try {
+        pass->setup(*this);
+    } catch (...) {
+        m_creator = outer;
+        throw;
+    }
+    m_creator = outer;
     m_passes.push_back(std::move(pass));
     std::stable_sort(m_passes.begin(), m_passes.end(), [](const auto& a, const auto& b) {
         if (a->m_stage != b->m_stage) return a->m_stage < b->m_stage;
@@ -366,14 +393,20 @@ void RenderGraph::resize(VkExtent2D outputExtent, VkExtent2D renderExtent)
         destroyImage(t, false);
         createImage(t);
     }
-    for (auto& p : m_passes) p->onResize(*this);
+    for (auto& p : m_passes) {
+        m_creator = p->m_sequence;
+        p->onResize(*this);
+    }
+    m_creator = 0;
 }
 
 void RenderGraph::prepare(FrameData& frame)
 {
     for (auto& p : m_passes) {
+        m_creator = p->m_sequence; // (some make their textures when they first need them)
         if (p->enabled && int(p->stage()) < maxStage && (!loadingFrame || p->runsWhileLoading)) p->prepare(frame);
     }
+    m_creator = 0;
 }
 
 void RenderGraph::execute(RenderContext& ctx)
@@ -382,6 +415,7 @@ void RenderGraph::execute(RenderContext& ctx)
     PassBuilder builder(*this);
     for (auto& pass : m_passes) {
         if (!pass->enabled || int(pass->stage()) >= maxStage || (loadingFrame && !pass->runsWhileLoading)) continue;
+        m_creator = pass->m_sequence;
         builder.usages.clear(); // one builder for all passes: its vector keeps its capacity
         pass->declare(builder);
         for (const auto& u : builder.usages) {
@@ -404,6 +438,7 @@ void RenderGraph::execute(RenderContext& ctx)
             m_timed.push_back(pass.get());
         }
     }
+    m_creator = 0;
 }
 
 void RenderGraph::applyTimings(const std::vector<uint64_t>& ts, const std::vector<RenderPass*>& order, float periodNs)

@@ -98,8 +98,10 @@ void GameCode::startModule()
     for (const auto& p : m_engine.renderer().graph().passes()) m_passes.push_back(p.get());
     if (Factory make = factory()) {
         // (One that fails in start() stays: what it did set up is undone by stop().)
+        m_engine.renderer().graph().setModuleStarting(true);
         call([&] { m_module = make(); });
         if (m_module) call([&] { m_module->start(m_engine); });
+        m_engine.renderer().graph().setModuleStarting(false);
     }
 }
 
