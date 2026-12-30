@@ -10,7 +10,7 @@ in the west, so looking west the grass and the trees are lit from behind.
 ![the trading store](screenshots/outpost_store.jpg)
 
 ```bash
-SAVANNA_SCENE=scenes/showcase.json ./savanna        # walk around it (F2: the editor)
+./veplayer ../../sandbox --scene scenes/showcase.json        # walk around it (or open it in the editor)
 ```
 
 The scene has no HUD, pickups or lantern: its `SceneLook` object turns the
@@ -63,13 +63,13 @@ options). What it does to a scan:
 
 | | |
 |---|---|
-| Into the sun, across the yard | `SAVANNA_SCENE=scenes/showcase.json SAVANNA_POSE=24,8.1,16,105,3 ./savanna` |
-| The trading store | `SAVANNA_SCENE=scenes/showcase.json SAVANNA_POSE=-16,8.1,2.5,-30,5 ./savanna` |
-| The garage | `SAVANNA_SCENE=scenes/showcase.json SAVANNA_POSE=-1,8.1,1.5,-34,6 ./savanna` |
-| The yard from the track | `SAVANNA_SCENE=scenes/showcase.json SAVANNA_POSE=-14,8.1,15,-52,3 ./savanna` |
-| Out in the grass | `SAVANNA_SCENE=scenes/showcase.json SAVANNA_POSE=-45,8.4,40,-70,3 ./savanna` |
-| From above | `SAVANNA_SCENE=scenes/showcase.json SAVANNA_POSE=-60,26,70,-40,-10 ./savanna` |
-| Ground close up (parallax) | `SAVANNA_SCENE=scenes/showcase.json SAVANNA_POSE=-14,8.1,16,-60,-28 ./savanna` |
+| Into the sun, across the yard | `SAVANNA_POSE=24,8.1,16,105,3 ./veplayer ../../sandbox --scene scenes/showcase.json` |
+| The trading store | `SAVANNA_POSE=-16,8.1,2.5,-30,5 ./veplayer ../../sandbox --scene scenes/showcase.json` |
+| The garage | `SAVANNA_POSE=-1,8.1,1.5,-34,6 ./veplayer ../../sandbox --scene scenes/showcase.json` |
+| The yard from the track | `SAVANNA_POSE=-14,8.1,15,-52,3 ./veplayer ../../sandbox --scene scenes/showcase.json` |
+| Out in the grass | `SAVANNA_POSE=-45,8.4,40,-70,3 ./veplayer ../../sandbox --scene scenes/showcase.json` |
+| From above | `SAVANNA_POSE=-60,26,70,-40,-10 ./veplayer ../../sandbox --scene scenes/showcase.json` |
+| Ground close up (parallax) | `SAVANNA_POSE=-14,8.1,16,-60,-28 ./veplayer ../../sandbox --scene scenes/showcase.json` |
 
 Headless: add `VE_HEADLESS=1 VE_CAPTURE=shot.png VE_CAPTURE_FRAME=60 VE_BENCH=4,64`.
 

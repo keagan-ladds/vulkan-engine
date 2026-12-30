@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "name": "Savanna",
+  "startScene": "scenes/savanna.json",
+  "code": "src",
+  "effects": true,
+  "window": { "width": 1600, "height": 900, "mode": "windowed" },
+  "passes": {},
+  "renderer": {
+    "sunShadowLights": 2,
+    "shadowCascades": 4,
+    "lampShadowLights": 4,
+    "maxShadowDistance": 180.0,
+    "maxInstances": 524288,
+    "maxVisibleInstances": 4194304
+  }
+}

@@ -10,7 +10,7 @@ marking is made up. The art direction is
 
 ```bash
 cd build/bin
-SAVANNA_SCENE=scenes/militia_outpost.json ./savanna          # starts at the look-dev's hero camera
+./veplayer ../../sandbox --scene scenes/militia_outpost.json          # starts at the look-dev's hero camera
 ```
 
 ## The look-dev
@@ -92,8 +92,8 @@ place:
 
 ```bash
 cd build/bin
-SAVANNA_SCENE=scenes/militia_outpost.json SAVANNA_POSE=-9.44,8.00,-13.03,-136.6,2.1 SAVANNA_FOV=39.8 \
-VE_RAY_TRACING=0 VE_HEADLESS=1 VE_CAPTURE=hero.png VE_CAPTURE_FRAME=10 VE_BENCH=4,14 SAVANNA_HUD=0 xvfb-run -a ./savanna
+SAVANNA_POSE=-9.44,8.00,-13.03,-136.6,2.1 SAVANNA_FOV=39.8 \
+VE_RAY_TRACING=0 VE_HEADLESS=1 VE_CAPTURE=hero.png VE_CAPTURE_FRAME=10 VE_BENCH=4,14 SAVANNA_HUD=0 xvfb-run -a ./veplayer ../../sandbox --scene scenes/militia_outpost.json
 ```
 
 (`xvfb-run` only on a server without a display.) Each pair below is the
@@ -150,13 +150,8 @@ The jeep is a `ve::Vehicle` (Jolt's wheeled vehicle) in
   collide with the seat it sits in. Left alone, the seat holds the hand
   brake on.
 
-Two tests cover it. The testbed's `physics.jeep_prefab` loads the prefab on
-flat ground: it settles on four wheels at the model's ride height,
-accelerates, takes a half-g turn without leaning and brakes. The autotest's
-`vehicle` suite (`SAVANNA_AUTOTEST=vehicle`, steps 90 and 91, about 3 s without a
-GPU) drops it near the camp facing the most open ground (box casts: trees
-and rocks stream in around it), gets in as the player, drives, steers right,
-brakes it to a stop and gets out.
+`ve::Vehicle` itself is tested in the testbed (`physics.vehicle_*`). To try the
+jeep: `SAVANNA_DRIVE` (docs/04-agent-handoff.md, "Driving clip").
 
 ### Potholes
 
@@ -171,14 +166,13 @@ a still, glossy surface sunk into the hole without knowing it is water.
 The pothole's colours come from the road's dust texture and tint, darker
 and browner inside, with the hollow's occlusion painted into the albedo
 (fake depth can't keep sky light out of the hole). To change the textures,
-rerun `game_decals.py` and look at them in the testbed, in seconds:
-`VE_HEADLESS=1 ./testbed --test render.road_decals --shots shots` (in
-`build/testbed`) first renders a rocky road, Poly Haven's
+rerun `game_decals.py`. They were judged in a testbed test (removed since: it
+checked this game's textures, not the engine) that first rendered a rocky road, Poly Haven's
 `red_laterite_soil_stones` (`textures/outpost/laterite_road_*`, listed in
 `ground.json`), flat and then with 10 cm of parallax occlusion, where its
-stones stand up from the soil and shade it. Then it puts each decal on a
+stones stand up from the soil and shade it. Then it put each decal on a
 patch of the same dust as the outpost's road (with 10 cm of parallax from
-the dust's own height map) and saves three views of each. The dust itself
+the dust's own height map) and saved three views of each. The dust itself
 reads as crisper, shaded grit rather than visible relief even at 10 cm: its
 height map varies little and at a finer scale than the albedo's patches,
 where the laterite's high points are the stones you see.
@@ -204,10 +198,9 @@ around three bullet holes (bare steel, rust running down) and along the
 cell walls. By day the antisolar point is below the horizon and it reads as
 a painted sign; at night it lights up in the player's torch (T).
 
-To change it, rerun `game_sign.py` and look in the testbed:
-`VE_HEADLESS=1 ./testbed --test render.road_sign --shots shots` loads the
-model with a torch 1.5 m beside the eye and then at the eye (the face must
-be at least 5 times brighter).
+To change it, rerun `game_sign.py` and look at it at night with the torch. Seen from the
+eye that holds the torch the face must be at least 5 times brighter than with the torch
+1.5 m aside. The effect's own test is the testbed's `render.retro_reflection`.
 
 ![the road sign in the testbed: a torch aside, a torch at the eye](screenshots/militia_engine/road_sign_testbed.jpg)
 

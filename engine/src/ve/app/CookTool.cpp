@@ -244,11 +244,22 @@ int cookProbes(ve::Engine& engine, ve::Scene& scene, ve::GameObject& camera, boo
     return finished ? int(pass->saves() - before) : -1;
 }
 
+/// The images a scene's or prefab's Terrain and TerrainStamps read (Terrain::heightmap and biomeMap,
+/// TerrainStamp::image), wherever they are in `json`.
+void findLandImages(const ve::Json& json, std::set<std::string>& out)
+{
+    if (json.is_object())
+        for (const char* field : {"heightmap", "biomeMap", "image"})
+            if (const auto it = json.find(field); it != json.end() && it->is_string()) out.insert(it->get<std::string>());
+    if (json.is_structured())
+        for (const ve::Json& part : json) findLandImages(part, out);
+}
+
 } // namespace
 
 namespace ve {
 
-int cookToolMain(int argc, char** argv)
+int cookToolMain(int argc, char** argv, const RendererSettings* renderer)
 {
     // Prefab data names engine types (icons check them before any Engine exists).
     ve::Engine::registerTypes();
@@ -440,12 +451,12 @@ int cookToolMain(int argc, char** argv)
         // cook cache (textures and materials the models use resolve as in the game).
         if (engine) return true;
         ve::EngineConfig config;
+        if (renderer) config.renderer = *renderer;
         config.title = "vecook";
         config.width = 64;
         config.height = 64;
         config.renderer.headless = true;
         config.enableAudio = false;
-        config.enableEditor = false;
         config.mountArchives = false;
         config.cookOnDemand = false; // textures were cooked above; nothing else to cook in the background
         config.cookCache = out;
@@ -471,10 +482,10 @@ int cookToolMain(int argc, char** argv)
     }
     // Terrain sectors of the --world scenes (ve/world/TerrainCook.hpp): the
     // scene is loaded on the headless engine and each terrain cooks its stale sectors.
-    for (const std::string& world : worlds) {
+    const auto cookWorld = [&](const std::string& world) {
         if (!startEngine(("the world " + world).c_str())) {
             ++failed;
-            break;
+            return false;
         }
         // Impostors the world's foliage bakes go to the impostor cache now
         // (compressed; bakeImpostorCached), so the game loads them.
@@ -484,13 +495,7 @@ int cookToolMain(int argc, char** argv)
         engine->assets().setCooking(cooking);
         ve::Scene& scene = engine->scene();
         scene.clear();
-        try {
-            ve::SceneSerializer::load(scene, world);
-        } catch (const std::exception& e) {
-            std::fprintf(stderr, "  FAILED %s: %s\n", world.c_str(), e.what());
-            ++failed;
-            continue;
-        }
+        ve::SceneSerializer::load(scene, world);
         int terrains = 0;
         scene.forEachActive<ve::Terrain>([&](ve::Terrain& t) {
             ++terrains;
@@ -579,6 +584,15 @@ int cookToolMain(int argc, char** argv)
                 std::printf("  %s reflection probes: captured %d of %zu %6.0f ms\n", world.c_str(), cooked, probes, ms);
             }
         }
+        return true;
+    };
+    for (const std::string& world : worlds) {
+        try {
+            if (!cookWorld(world)) break; // (no engine)
+        } catch (const std::exception& e) { // (a file that can't be read, an object that can't start)
+            std::fprintf(stderr, "  FAILED %s: %s\n", world.c_str(), e.what());
+            ++failed;
+        }
     }
     if (clean) {
         for (const fs::path& o : orphans) {
@@ -613,13 +627,20 @@ int cookToolMain(int argc, char** argv)
     for (const Asset& a : assets)
         if (a.cooker && a.cooker->dependencies)
             for (const fs::path& d : a.cooker->dependencies(a.source)) madeInto.insert(d.lexically_normal());
+    // Images that shape land are read as numbers, not as textures: their own file ships too.
+    std::set<std::string> landImages;
+    for (const Asset& a : assets) {
+        if (a.source.extension() != ".json" && a.source.extension() != ".prefab") continue;
+        std::ifstream in(a.source, std::ios::binary);
+        findLandImages(ve::Json::parse(in, nullptr, false), landImages);
+    }
     for (const Asset& a : assets) {
         if (a.cooker) {
             // (A copy left to the game may not exist yet: then only the source ships.)
             std::error_code fe;
             if (!a.cooker->shipSource || fs::exists(a.cooked, fe))
                 ship.push_back({"cooked/" + fs::relative(a.cooked, out).generic_string(), a.cooked});
-            if (a.cooker->shipSource) ship.push_back({"assets/" + a.name, a.source}); // (a prefab: loaded as one too)
+            if (a.cooker->shipSource || landImages.count(a.name)) ship.push_back({"assets/" + a.name, a.source}); // (a prefab: loaded as one too)
         } else if (!madeInto.count(a.source.lexically_normal())) ship.push_back({"assets/" + a.name, a.source});
     }
     std::error_code ec;
@@ -630,7 +651,8 @@ int cookToolMain(int argc, char** argv)
         ec.clear(); // (no such folder is fine)
     }
     for (const auto& e : fs::directory_iterator(exeDir / "shaders", ec))
-        if (e.is_regular_file() && e.path().extension() == ".spv") ship.push_back({"shaders/" + e.path().filename().string(), e.path()});
+        if (e.is_regular_file() && e.path().extension() == ".spv" && !e.path().filename().string().starts_with("editor_")) // (the editor's own, editor/shaders)
+            ship.push_back({"shaders/" + e.path().filename().string(), e.path()});
     std::sort(ship.begin(), ship.end(), [](const Ship& a, const Ship& b) { return a.name < b.name; });
 
     // The game's executable and its runtime libraries.

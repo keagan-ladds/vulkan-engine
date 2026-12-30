@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Checks the standalone editor (veditor) on real project folders, headless.
+"""Checks the editor (veditor) on real project folders, headless.
 
-    python3 tools/test_editor.py                      # every check, with <build>/veditor/veditor
-    python3 tools/test_editor.py --build-dir build-vs
+    python3 tools/test_editor.py                      # every check
     python3 tools/test_editor.py edit --shots out     # some of them, and write pictures
+    python3 tools/test_editor.py --build-dir build    # the editor of another build (default: build-vs on Windows)
 
 Projects are made in a temporary folder and removed afterwards. Checks that
 don't depend on each other run side by side, three at most (each is a whole
@@ -15,6 +15,7 @@ import json
 import os
 import pathlib
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -35,7 +36,8 @@ def expect(what, ok, detail=""):
 
 class Env:
     def __init__(self, build, work, shots):
-        self.exe = build / "veditor" / ("veditor.exe" if os.name == "nt" else "veditor")
+        end = ".exe" if os.name == "nt" else ""
+        self.exe = build / "veditor" / f"veditor{end}"
         self.work, self.shots = work, shots
 
     def run(self, name, *args, timeout=240, **env):
@@ -123,6 +125,29 @@ def check_play(env):
     expect("the next start recovers", code == 0, text[-1500:])
 
 
+def has_editor(file):
+    """Whether a program or DLL contains the editor (a text of its menu, or the name of its class)."""
+    data = file.read_bytes()
+    return b"Save as prefab" in data or b"Editor@ve@@" in data
+
+
+def pack_index(file):
+    """The index of a .vepak, with the names of its files (ve/core/Pack.hpp); None before Python 3.14, which has no zstd."""
+    try:
+        from compression import zstd
+    except ImportError:
+        return None
+    data = file.read_bytes()
+    offset, stored = struct.unpack_from("<QQ", data, 8)
+    return zstd.decompress(data[offset:offset + stored])
+
+
+def check_savanna(env):
+    """The demo game, sandbox/: a big project with much code opens, builds and plays."""
+    code, text = env.run("savanna", ROOT / "sandbox", VEDITOR_AUTOTEST="project")
+    expect("it opens, builds and plays", code == 0, text[-1500:])
+
+
 def check_package(env):
     """The shipped game: one optimised program without the editor's DLL, that runs from another folder."""
     folder = with_code(env, "package", "Mistakes.cpp", "Spin.cpp")
@@ -134,6 +159,12 @@ def check_package(env):
     programs = [n for n in names if n.endswith(".exe")]
     expect("one program and one archive", len(programs) == 1 and "data.vepak" in names, str(names))
     expect("no engine DLL, no reloading", "ve.dll" not in names and "game.dll" not in names, str(names))
+    expect("the search for the editor finds it where it is", has_editor(env.exe))
+    for f in (out / programs[0], env.exe.parent / "ve.dll", env.exe.parent / "veplayer.exe"):
+        expect(f"no editor in {f.name}", not has_editor(f))
+    files = pack_index(out / "data.vepak")
+    if files is not None:
+        expect("the engine's shaders without the editor's", b"shaders/standard.vert.spv" in files and b"shaders/editor_" not in files)
     # Away from the project, with nothing of Visual Studio or the SDK on the PATH.
     folder.rename(env.work / "moved-away")
     windows = os.environ["SystemRoot"]
@@ -152,15 +183,36 @@ def check_hub(env):
     expect("the start window opens and closes", code == 0 and shot.exists(), text[-600:])
 
 
-CHECKS = {"edit": check_edit, "settings": check_settings, "hub": check_hub}
-NEEDS_CODE = {"code": check_code, "faults": check_faults, "play": check_play, "package": check_package}  # (an MSVC build: ve.dll)
+def check_panels(env):
+    """The editor's window: every panel, menus, docking, tools, keys and drops in the view."""
+    folder = env.new_project("panels")
+    for f in ("models/fence_post.gltf", "models/fence_post.bin", "textures/mud_wall.png", "audio/footstep_dirt_0.wav"):
+        (folder / "assets" / f).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(ROOT / "sandbox/assets" / f, folder / "assets" / f)
+    world = folder / "assets/worlds/isle"
+    (world / "layout").mkdir(parents=True)
+    (world / "world.json").write_text(json.dumps({
+        "version": 1, "size": 1024, "seed": 4, "heightRange": [-20, 300], "seaLevel": 0, "lakes": True, "biomes": {"1": "Rock", "2": "Sand"},
+        "layers": [{"id": "base", "op": "layoutElevation", "v": 1}, {"id": "valleys", "op": "streamPower", "v": 1, "strength": 0.5}]}))
+    (world / "layout/land.json").write_text(json.dumps({
+        "version": 1, "ground": {"height": 20, "biome": "Rock"}, "regions": [{"biome": "Sand", "along": "Valley", "width": 150}],
+        "features": [{"name": "Valley", "type": "valley", "line": [[-515, -300, 40], [0, -250, 25.5], [515, -300, 10]], "width": 40},
+                     {"name": "Table", "type": "plateau", "outline": [[-350, 150], [-100, 150], [-100, 350], [-350, 350]], "height": 60, "biome": "Sand", "biomeReach": 20},
+                     {"name": "Rim", "type": "mountains", "border": [0, 75], "height": 120, "peaks": 40, "edge": 60},
+                     {"name": "Pond", "type": "lake", "at": [350, -240], "radius": 75, "depth": 4}]}))
+    code, text = env.run("panels", folder, VEDITOR_AUTOTEST="panels")
+    expect("the panels show and change the project", code == 0, text[-1500:])
+
+
+CHECKS = {"edit": check_edit, "settings": check_settings, "hub": check_hub, "panels": check_panels}
+NEEDS_CODE = {"code": check_code, "faults": check_faults, "play": check_play, "savanna": check_savanna, "package": check_package}  # (an MSVC build: ve.dll)
 CHECKS |= NEEDS_CODE
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("checks", nargs="*", choices=[*CHECKS, []], help="default: all")
-    ap.add_argument("--build-dir", default=str(ROOT / "build"))
+    ap.add_argument("--build-dir", default=str(ROOT / ("build-vs" if os.name == "nt" else "build")))
     ap.add_argument("--shots", help="folder for pictures")
     ap.add_argument("--keep", action="store_true", help="keep the temporary folder")
     args = ap.parse_args()
@@ -170,7 +222,7 @@ def main():
     work = pathlib.Path(tempfile.mkdtemp(prefix="veditor-test-"))
     env = Env(pathlib.Path(args.build_dir).resolve(), work, shots)
     if not env.exe.exists():
-        sys.exit(f"test_editor.py: no {env.exe} (build the veditor target)")
+        sys.exit(f"test_editor.py: no {env.exe} (build the veditor target; it needs Qt 6)")
 
     checks = args.checks or list(CHECKS)
     if not (env.exe.parent / "ve.dll").exists():

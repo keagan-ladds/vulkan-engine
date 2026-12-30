@@ -177,7 +177,8 @@ float Input::wheel() const
 void Input::setMouseCaptured(bool captured)
 {
     m_mouseCaptured = captured;
-    SDL_SetRelativeMouseMode(captured ? SDL_TRUE : SDL_FALSE);
+    if (m_captureHandler) m_captureHandler(captured);
+    else SDL_SetRelativeMouseMode(captured ? SDL_TRUE : SDL_FALSE);
 }
 
 namespace {

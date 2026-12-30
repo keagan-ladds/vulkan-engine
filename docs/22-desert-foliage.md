@@ -214,7 +214,7 @@ plain and a granite hill.
 ## What is built
 
 Stage 1: the ground, the dunes and the light, in the sandbox scene
-`scenes/desert_foliage.json` (`SAVANNA_SCENE=scenes/desert_foliage.json ./savanna`).
+`scenes/desert_foliage.json` (`./veplayer ../../sandbox --scene scenes/desert_foliage.json`).
 The tools are in [tools/blender/desert](../tools/blender/desert/README.md);
 neither needs Blender.
 
@@ -279,18 +279,6 @@ than an average one.
 
 ![Camel thorns along the dry river](screenshots/desert/desert_river.jpg)
 ![Dune grass on a lower flank](screenshots/desert/desert_dune_grass.jpg)
-
-`render.desert_ground` in the testbed checks:
-
-- the heightmap's grid;
-- the flat plain;
-- the dune heights;
-- the slip faces: a fifth of the sand is steeper than 30°, none steeper than 34°;
-- the river falling to the pan;
-- the granite;
-- the 35 ground maps;
-- that every model the scene's plant, rock and grass layers name exists, and
-  that the river, the plain and the dunes have their layers.
 
 Not yet built: the desert's own plant models (welwitschia, !nara, quiver
 tree, a true camel thorn and *Stipagrostis* tufts), which stages 2 to 5

@@ -76,5 +76,4 @@ You can view and edit them in the debug panel.
 - **Placeholder sounds:** these are synthesized by
   `tools/generate_ambience.py` into `assets/audio/ambience/`. Replace the files,
   or point the layers at other files in the editor.
-- **Autotest:** logs the mood and every layer's level at the camp, at the far
-  corner, and in a hut at 22:00 with combat pushed.
+- **Tests:** `audio.music` (moods pushed and popped) and `audio.zones` in the testbed.

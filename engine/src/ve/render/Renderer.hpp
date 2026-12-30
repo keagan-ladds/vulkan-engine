@@ -517,6 +517,7 @@ private:
     void writeInstanceDescriptors();
     void createDefaults();
     void createDefaultPasses();
+    void createHeadlessTarget(); ///< headless: the image frames are drawn into, the window's size
     bool recreateSwapchain();
 
     /// The steps of render(), in order.

@@ -3,8 +3,11 @@
 
 The world builder's library (worldgen/, docs/28-world-builder.md) may use only
 core, gfx and render, and nothing in the engine, the effects or the sandbox may use it.
-Its editor window (worldgen/editor/) sits on top of everything, like a game: the
-engine and the effects may not use it; the sandbox and veditor add it to the editor.
+The editor (editor/) is a library of its own on top of everything: it may use any
+module, and neither the engine, the effects nor the player may use it.
+
+The world builder's editor window (worldgen/editor/) sits on top of everything, like a game: the
+engine and the effects may not use it; veditor adds it to the editor.
 
 Scans every file under engine/src/ve/<module>/ for `#include "ve/<other>/..."`
 (or <ve/<other>/...>) and reports includes of a module that <module> may not
@@ -14,8 +17,8 @@ depend on. Exit code 1 if there are any.
 
 The rule: core <- gfx <- render <- scene; the feature modules (physics, anim,
 gameplay, nav, net, world) build on the scene; assets, audio, ui and debug sit
-on top; the editor may use everything, and app (the composition root that
-creates and wires every module) sits above it all. A module never reaches
+on top, and app (the composition root that creates and wires every module) sits
+above it all. A module never reaches
 sideways or upwards, except for the known exceptions listed below (each with
 its reason). Also: Jolt stays private to the physics module (D13).
 """
@@ -41,7 +44,6 @@ ALLOWED = {
     "audio": {"core", "scene", "assets", "physics"},
     "debug": {"core", "gfx", "render", "scene", "physics", "nav"},
     "ui": {"core", "gfx", "render", "scene", "assets", "audio", "physics", "debug"},
-    "editor": "*",  # the editor may depend on everything
     "app": "*",  # the composition root (Engine.cpp): creates and wires every module
 }
 
@@ -85,8 +87,10 @@ EXCEPTIONS = {
 
 # The world builder's library sits beside the engine: what it may include, and who may not include it.
 WORLDGEN_ALLOWED = {"worldgen", "core", "gfx", "render"}
-NOT_WORLDGEN = ["engine", "effects", "sandbox", "veditor"]
-NOT_WORLDBUILDER = {"worldgen/src", "engine", "effects"} # its editor window (ve/worldbuilder)
+NOT_WORLDGEN = ["engine", "effects", "editor", "sandbox", "veditor"]
+NOT_WORLDBUILDER = {"worldgen/src", "engine", "effects", "editor"} # its part in the editor (ve/worldbuilder)
+# The editor: only programs for making games have it.
+NOT_EDITOR = {"worldgen/src", "engine", "effects", "templates", "veditor/player"}
 
 INCLUDE = re.compile(r'^\s*#\s*include\s*[<"]ve/([A-Za-z_]+)/')
 # Jolt (and the physics module's internal header) only in ve/physics/*.cpp.
@@ -122,7 +126,7 @@ def main() -> int:
                 continue
             violations.append(f"{rel}:{n}: {module} -> {other}: {line.strip()}")
     repo = root.parent.parent.parent
-    for folder in ["worldgen/src", *NOT_WORLDGEN]:
+    for folder in ["worldgen/src", *NOT_WORLDGEN, "templates", "veditor/player"]:
         for path in sorted((repo / folder).rglob("*")):
             if path.suffix not in (".hpp", ".cpp", ".h", ".inl") or not path.is_file():
                 continue
@@ -132,6 +136,8 @@ def main() -> int:
                     continue
                 bad = m.group(1) not in WORLDGEN_ALLOWED if folder == "worldgen/src" else m.group(1) == "worldgen"
                 if folder in NOT_WORLDBUILDER and m.group(1) == "worldbuilder":
+                    bad = True
+                if folder in NOT_EDITOR and m.group(1) == "editor":
                     bad = True
                 if bad:
                     violations.append(f"{path.relative_to(repo).as_posix()}:{n}: may not include this: {line.strip()}")

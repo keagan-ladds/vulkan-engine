@@ -11,6 +11,26 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
 ## [Unreleased]
 
 ### Breaking
+- **`veditor` is a native desktop program now** (Qt 6.5 or later; see Added). It has everything the ImGui
+  one had and takes the same arguments. Without Qt it isn't built.
+- **The F2 editor panels are gone.** `ve_editor` has no hierarchy, inspector, asset browser, pickers, menus or
+  World Builder window of its own any more: a program that installs it gets the gizmo, tools in the view and the
+  operations, and F2 does nothing without a host. Make scenes in `veditor`, also for a game with its own `main()`.
+  Removed: `Editor::showAssetBrowser`, `assetBrowserVisible`, `pickAsset`, `pickSavePath`, `pickerOpen`,
+  `showRiverProfile`, `closeAsset`, `addWindow`, `showWindow`, `windowTitles`, `windowOpen` (`addDocument` has
+  unsaved changes asked about), `EditorHost::fileMenu` and `menus`, `ve::worldbuilder::install`.
+- **`savanna` is no longer a program.** The demo game is a project (`sandbox/`): open it with
+  `veditor sandbox`, play it with `veplayer sandbox [--scene <file>]`. `VE_BUILD_SANDBOX`,
+  `SAVANNA_AUTOTEST`, `SAVANNA_EDITORTEST`, `SAVANNA_STREAMTEST`, `SAVANNA_SCENE`,
+  `SAVANNA_SHADOW_*` and `tools/nettest.sh` are gone. `tools/test.py` has no suites any more:
+  the engine is tested in the testbed, which got the checks only savanna had (`world.*`,
+  `audio.*`, `gameplay.*`, `scene.*`, `net.session`, `nav.agent`, `physics.layers`, lighting...).
+- **The editor is no longer part of the engine.** It is a library of its own,
+  `ve_editor` (`editor/`), so games don't carry it. `EngineConfig::enableEditor`
+  is gone, and F2 does nothing in a game. Remove the setting;
+  use `ve::Editor::of(engine)` where you used `engine.editor()` (which now
+  returns the small `ve::EditorHook`). The installed and prebuilt engine packages
+  don't have it: use the standalone editor with those.
 - **Gran Turismo 7 is the standard tonemapper.** `vfx::ColorGradingSettings`
   starts with `Tonemapper::GranTurismo7` (was `AcesFitted`), so
   `ColorGradingPass` and `neutral()` look different (`sunBleached()` does not:
@@ -285,7 +305,30 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   every normal. A project that worked around it with a `.texture` file keeps it.
 
 ### Added
-- **Game projects and a standalone editor** (`veditor`, docs/29-game-projects.md).
+- **Game projects: larger games.** `"code"` in `game.veproject` names the folder with the
+  project's sources (default `code`); `GameModule::registerContent()` registers what a game
+  makes in code before a scene loads or is cooked, `startScene()` picks the scene to start in;
+  `maxInstances` and `maxVisibleInstances` ("Room for instances") are project settings, used
+  when packaging too. Heightmaps, biome maps and stamp images that scenes and prefabs name are
+  packaged with them.
+- The editor draws at most 30 frames a second while the game runs beside it, so the game gets
+  the graphics card, and a scene without a camera opens above its ground, not at the origin.
+- **The editor as a native desktop program** (`veditor`, Qt 6;
+  docs/29-game-projects.md, 6a). Dockable and floating panels, menus, a toolbar and
+  a remembered layout around the live view, with native panels: hierarchy, inspector,
+  assets (pictures, search, import settings, drag into the view or onto a field), code
+  (problems, build and game output), project settings, the asset editor (materials,
+  biomes, plants), the World Builder, and the terrain, foliage, spline, river and
+  probe tools.
+  Built when Qt 6.5+ is found. Neither the engine nor a game uses Qt.
+  New for programs that embed the engine: `ve::WindowHost` and
+  `EngineConfig::windowHost` (draw into a window of theirs), `Engine::step()` and
+  `finish()` (run it from their own loop), `Input::setCaptureHandler`, and
+  `EditorHost::askUnsaved`, `askScenePath` with public editing operations
+  (`Editor::beginChange`, `endChange`, `moveUnder`, `addComponent`, `createPreset`,
+  `savePrefab`, `assetFiles`, `pointUnder`, `tools`...), and `AssetThumbnails::onPixels`. Headless captures
+  follow the window's size. Test: `tools/test_editor.py panels`.
+- **Game projects and a standalone editor** (docs/29-game-projects.md).
   A game is a folder with `game.veproject`, `assets/`, `code/` and `shaders/`:
   no `main()`, no CMake files. The editor builds the C++ in `code/` when you save
   and loads it into the running scene (registered fields are kept), lists compile
@@ -297,8 +340,8 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   (`ve/scene/MissingType.hpp`) instead of dropping it. Games with their own `main()`
   need no change. Tests: `project.*`, `core.process`, `tools/test_editor.py`.
 - **A scene's own sky, clouds and fog**: `vfx::SceneEnvironment` (type `SceneEnvironment`), edited in the
-  inspector and saved with the scene; in veditor, Scene > Environment. Fog density 0 now skips the fog pass.
-- **Project settings** (veditor, Game > Project settings): effect passes, renderer options and the window, in
+  inspector and saved with the scene; in the editor, Scene > Environment. Fog density 0 now skips the fog pass.
+- **Project settings** (the editor, Game > Project settings): effect passes, renderer options and the window, in
   `game.veproject`. `GameProject::renderer` replaces its `vsync` and `rayTracing`; new `passes`, `windowMode`;
   `vfx::addProjectEffects`, `vfx::projectPasses`. Older project files open unchanged.
 - **Resolution and fullscreen while running**: `Window::setDisplay`, `display`, `resolutions`,
@@ -319,13 +362,11 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
 - **World builder: the land is described, not painted**: `layout/land.json` lists terrain features (`valley`,
   `plain`, `hill`, `plateau`, `mountains`, `lake`, `area`) and biome regions with names and metres; masks can
   name a feature. Painted images still work. `veworld check` finds ways out of the map and biomes that are too small.
-- **World Builder window in the editor** (View > World Builder): draw terrain features and biome regions on a map of
+- **World Builder in the editor** (Window > World Builder): draw terrain features and biome regions on a map of
   the world, with the scene's rivers, roads and buildings on it; see the eroded ground a few seconds later; Bake, and
-  the open scene takes it over. Library `ve_worldbuilder`, added with `ve::worldbuilder::install(engine)`.
+  the open scene takes it over. Library `ve_worldbuilder` (`ve::worldbuilder::WorldMap`).
   `LandEditor` and `Land::save` edit `land.json` from code. Tests: `worldgen.land_file`, `worldgen.land_editor`,
   `editor.world_builder`.
-- **`Editor::addWindow`**: a game or tool can add its own window to the editor's View menu, with its own keyboard
-  shortcuts and unsaved changes.
 - **World builder: a first draft of rivers, roads and sites** (optional, `"network": true`), sketched in
   `layout/network.json`, fitted to the ground and written as one prefab to unpack into the scene. `veworld check`
   finds its steep roads, uneven sites and missing bridges.
@@ -1935,6 +1976,11 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   `TerrainBiome`, `TerrainMaterial`.
 
 ### Fixed
+- Rivers of a world baked by a Visual Studio build (the World Builder) loaded without their course, so they
+  had no bed and no water. Bake such a world again.
+- Rare crash at startup in MinGW builds: threads that took the file system's lock for the first time
+  together could abort (`ve::vfs`).
+- Headless runs no longer take the real mouse's position when their window has the keyboard focus.
 - **Ledges in the terrain's collider.** Every 128 m (64 cells) the ground a car or a character stands on had a
   flat step over the first cell where it falls towards +x or +z, high enough on a slope to throw a fast car off the
   road. `Collider::heightfield` now pads odd sample counts without collision. Test: `world.terrain_collider_edges`.

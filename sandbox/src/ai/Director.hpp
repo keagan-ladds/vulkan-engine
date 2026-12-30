@@ -18,7 +18,7 @@
 //
 // One is in every game: a scene may place its own, to set the ranges for a
 // small map ({"type": "AI director", "fields": {"sleepRange": 75, ...}}), else
-// main.cpp spawns one. With no player, nothing sleeps.
+// Game.cpp spawns one. With no player, nothing sleeps.
 // =============================================================================
 
 #include <ve/scene/GameObject.hpp>

@@ -8,8 +8,8 @@ to their roost, and the camera hardly moves.
 See it: start the game, or, without a window,
 
 ```bash
-VE_HEADLESS=1 SAVANNA_MENU=1 VE_CAPTURE=title.png VE_CAPTURE_FRAME=60 VE_BENCH=4,62 ./savanna
-SAVANNA_SCENE=scenes/menu_valley.json ./savanna     # without the menu: walk about in it
+VE_HEADLESS=1 SAVANNA_MENU=1 VE_CAPTURE=title.png VE_CAPTURE_FRAME=60 VE_BENCH=4,62 ./veplayer ../../sandbox
+./veplayer ../../sandbox --scene scenes/menu_valley.json     # without the menu: walk about in it
 ```
 
 ## 1. How it is composed
@@ -102,8 +102,6 @@ leaves the clock, the weather and the grade to the scene. "New game",
 loads it first and then connects, and "Main menu" in the pause menu comes back
 (`loadTitle`). In a scene without a "Menu view" the title looks at the
 savanna's camp at dusk, as before.
-
-Test: `SAVANNA_AUTOTEST=menu` (docs/04-agent-handoff.md, "Testing").
 
 ## 4. Sources
 

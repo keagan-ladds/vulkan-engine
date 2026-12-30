@@ -52,7 +52,7 @@ class Mesh;
 class Material;
 struct FrameData;
 
-/// Ray tracing counters (F1 overlay, autotest, benchmarks).
+/// Ray tracing counters (F1 overlay, tests, benchmarks).
 struct RayTracingStats {
     uint32_t blasCount = 0;        ///< Bottom-level structures alive (static meshes).
     uint32_t blasPending = 0;      ///< Meshes waiting for their BLAS (over the per-frame budget).

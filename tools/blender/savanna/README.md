@@ -69,6 +69,6 @@ Triangles at the three levels of detail (`export.py` prints them):
 | Blade tufts | 2,500 to 3,000 | 350 to 500 | 70 to 90, then 10 to 20 |
 | Rocks | 120 to 2,500 | 40 to 850 | 16 to 260 |
 
-The testbed's `render.savanna_plants` holds them to 8,000 / 2,500 / 1,600 /
-600 / 48 at level 0, and each rock kind to its own (`rocks.KINDS`). Twigs thinner than a few centimetres are left to the
+Budgets at level 0: 8,000 / 2,500 / 1,600 /
+600 / 48, and each rock kind its own (`rocks.KINDS`). Twigs thinner than a few centimetres are left to the
 spray cards (`_tree`'s `min_radius` grows with the trunk and the level).

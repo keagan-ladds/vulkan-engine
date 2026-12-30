@@ -2,7 +2,7 @@
 
 // =============================================================================
 // LandEditor - edits a world's land.json (Land.hpp): what the editor's World
-// Builder window does to it, without the window (ve/worldbuilder/WorldBuilder.hpp).
+// Builder does to it, without the map (ve/worldbuilder/WorldMap.hpp).
 //
 //   LandEditor land("sandbox/assets/worlds/river_basin");
 //   land.addFeature(LandFeature::Type::Plateau, shape);   // selected, one undo step

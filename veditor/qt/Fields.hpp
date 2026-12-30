@@ -1,0 +1,65 @@
+#pragma once
+
+// Widgets that show and edit one value of a reflected field (ve/scene/Reflection.hpp).
+
+#include <ve/scene/Reflection.hpp>
+
+#include <QDoubleSpinBox>
+#include <QWidget>
+
+#include <functional>
+
+namespace veditor {
+
+class Shell;
+
+/// A number: type it, turn the wheel over it when it has the keyboard, or drag it sideways.
+class NumberBox : public QDoubleSpinBox {
+    Q_OBJECT
+public:
+    /// @param speed how much a pixel of dragging changes it
+    /// @param whole only whole numbers
+    explicit NumberBox(double speed, bool whole = false);
+
+    std::function<void()> onChange; ///< The user changed it (again and again during a drag).
+    std::function<void()> onDone;   ///< The change is finished: the mouse is up, Enter, the keyboard left.
+    /// Whether it's being typed in or dragged: leave its value alone.
+    bool busy() const;
+    /// Shows a value without calling onChange.
+    void show(double value);
+
+protected:
+    bool eventFilter(QObject* object, QEvent* event) override;
+    bool event(QEvent* event) override;
+    void wheelEvent(QWheelEvent* event) override;
+    QString textFromValue(double value) const override;
+    void stepBy(int steps) override;
+
+private:
+    double m_speed;
+    bool m_pressed = false, m_dragging = false, m_changed = false;
+    double m_from = 0.0;
+    int m_startX = 0;
+};
+
+/// Shows and edits one field.
+class FieldWidget : public QWidget {
+    Q_OBJECT
+public:
+    using QWidget::QWidget;
+    std::function<void(const ve::Json&)> onChange; ///< The user made it this (again and again during a drag).
+    std::function<void()> onDone;                  ///< The change is finished: one undo step.
+    /// Shows a value. Does nothing to a widget that is busy.
+    /// @param mixed the selected objects have different ones (this is the active one's)
+    virtual void show(const ve::Json& value, bool mixed) = 0;
+    /// Whether the user is in the middle of changing it.
+    virtual bool busy() const { return false; }
+};
+
+/// The widget for a field's kind.
+FieldWidget* makeFieldWidget(Shell& shell, const ve::FieldInfo& field);
+/// The one for a vec3 with X, Y and Z (a transform's position...).
+/// @param speed how much a pixel of dragging changes a value
+FieldWidget* makeVectorWidget(int size, float speed, float min = 0.0f, float max = 0.0f);
+
+} // namespace veditor

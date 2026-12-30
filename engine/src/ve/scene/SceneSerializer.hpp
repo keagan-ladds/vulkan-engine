@@ -130,7 +130,7 @@ public:
     /// Where the editor saves: the source assets folder if known, else the first search path.
     static std::filesystem::path writablePath(const std::filesystem::path& relative);
     /// The scene file last loaded or saved (the editor's "current scene").
-    static const std::filesystem::path& lastPath() { return s_lastPath; }
+    static const std::filesystem::path& lastPath();
 
     /// An object id as the hex string scene files store.
     static std::string idToString(uint64_t id);
@@ -140,7 +140,7 @@ public:
 private:
     friend class SceneLoad;
     static void markLevelObjects(Scene& scene, const std::vector<GameObject*>& roots);
-    static std::filesystem::path s_lastPath; // (defined in the .cpp: one per program, also when the engine is a DLL)
+    static std::filesystem::path s_lastPath; // (used only in the .cpp: a DLL does not export variables)
 };
 
 } // namespace ve

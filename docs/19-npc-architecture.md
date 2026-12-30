@@ -477,7 +477,7 @@ one too) and the replay draws them (below).
 
 ## Build order
 
-Each step is playable and tested (`SAVANNA_AUTOTEST=ai`):
+Each step is playable:
 
 1. **Factions, perception, memory, debug overlay.** Built (below).
 2. **Health, a rifle, FootMover, and a brain with Patrol, Watch,
@@ -510,7 +510,6 @@ Each step is playable and tested (`SAVANNA_AUTOTEST=ai`):
 | `sandbox/src/ai/Trace.hpp/.cpp` | `AiTrace`: records the NPCs for `tools/ai_replay.py` (`SAVANNA_AI_TRACE`) |
 | `sandbox/src/ai/Route.hpp` | `Route`: next to a Spline, makes it a patrol route (foot or vehicle, loop or back and forth, the pause at each waypoint, waypoint actions) |
 | `sandbox/src/ai/Roads.hpp/.cpp` | `RoadNetwork`: the TerrainSpline roads, joined where they meet; the shortest trip over them |
-| `sandbox/src/AutoTestAi.cpp` | the `ai` autotest steps |
 | `sandbox/assets/ai/archetypes.json` | `militia_rifleman`, `gang_raider` |
 | `sandbox/assets/ai/factions.json` | the factions: `player`, `ridge_volunteers` (the outpost's militia), `salt_road_gang` (raiders, hostile to everyone), `villagers` (non-combatants) |
 
@@ -541,8 +540,8 @@ a top-down video:
 
 ```
 cd build/bin
-SAVANNA_SCENE=scenes/militia_outpost.json SAVANNA_AI_TRACE=/tmp/npcs.jsonl \
-  SAVANNA_AI_TRACE_SECONDS=90 VE_NULL_GPU=1 VE_FIXED_DT=0.0333333 xvfb-run -a ./savanna
+SAVANNA_AI_TRACE=/tmp/npcs.jsonl \
+  SAVANNA_AI_TRACE_SECONDS=90 VE_NULL_GPU=1 VE_FIXED_DT=0.0333333 xvfb-run -a ./veplayer ../../sandbox --scene scenes/militia_outpost.json
 python3 ../../tools/ai_replay.py /tmp/npcs.jsonl npcs.mp4 --title "Ridge outpost" --speed 2
 ```
 
@@ -562,130 +561,3 @@ what a behaviour change does.
 **Saved games.** The reputation changes (`FactionTable::adjust`) are saved
 with the game (F5) in the save's `game` section and restored on loading (F9)
 (`FactionTable::saveAdjustments` / `loadAdjustments`, Hud.cpp).
-
-**Tests.** `SAVANNA_AUTOTEST=ai` (steps 92-96, no GPU, 10 s).
-
-Step 92 puts a
-militia observer 300 m above the camp, so nothing of the world is in the
-way, with:
-- a raider in front;
-- a militiaman and a villager in front;
-- a raider behind it;
-- a raider behind a wall.
-
-It checks:
-- **Factions:** stances and non-combatants.
-- **Sight:** spotting is gradual and lands on time; the right stances; that
-  it sees nothing behind it or through the wall.
-- **Hearing:** a gunshot from the raider behind makes it known; a noise with
-  no source becomes a disturbance.
-- **Grudge:** being attacked by the villager makes it hostile.
-- **Memory:** a raider gone from view is remembered at its last position,
-  then forgotten after `memorySeconds`.
-
-Step 93 puts a militiaman on the camp's navmesh, with a three-point route,
-the player out of the way. It checks that he:
-- patrols the route (3 waypoints);
-- investigates a noise behind him: goes there and looks around;
-- sees a raider and engages it, and kills it (factions fighting without the
-  player);
-- hears a second raider fire, comes and engages; when it vanishes, searches
-  its last position and around, then gives up;
-- hears the player sprint up, watches them and holds fire;
-- with a low wall put up beside him and a raider in the open ahead, gets
-  behind the wall (it between him and the raider) and fires over it;
-- pinned down there by rounds flying past, holds fire until it wears off,
-  then fires again;
-- when the player shoots him, is hurt, holds a grudge and fights back (the
-  militia's reputation with the player drops to -35).
-
-Step 94 puts a squad of three militiamen on the navmesh with a route. It
-checks that:
-- the first leads the route and the others follow in a wedge;
-- when the leader spots a raider, the other two, who can't see, learn of it
-  by radio after `radioDelay`;
-- in the fight at most `attackTokens` fire at once, and all three get a turn;
-- nobody is hit by a squad mate (they hold fire when a friend is in the line);
-- when the raider vanishes, each searches its own sector (they end up over
-  6 m apart), then they fall back in.
-
-Step 95 puts the jeep in the yard, facing open ground, and checks that:
-- a militiaman with a near waypoint and a far one walks the 4 m trip;
-- for the 55 m trip he walks to the jeep, drives it most of the way, gets out
-  and walks to the waypoint;
-- on a vehicle route a squad of two takes the squad's jeep: the leader
-  drives, the other gets in before it moves, and they go round the route;
-- when they meet a raider the jeep stops and both get out and fight;
-- a driver at the wheel of a stopped jeep walks a short trip (gets out);
-- a militiaman of no squad leaves another squad's free jeep alone and walks;
-- a driver 10 m off the savanna's dirt road plans along the road for a trip
-  down it, and across country for a trip away from it;
-- a save keeps the factions' reputations, and loading it brings them back.
-
-Step 96 puts a militia post (a squad of two and a reserve of one) and a far
-militia post (a reserve of one) on the navmesh, and checks that:
-- both start calm; a raider near the post puts it in Combat, every guard
-  knows of it, and both reserves (its own and the far post's) are sent;
-- the far reserve comes over 15 m towards the fight;
-- when the raider dies the post goes back to Alert, then Calm;
-- a lone militia scout on a route that sees a gang camp of three goes around
-  it and reports it, and the post goes Alert;
-- a gang patrol of one meeting the post (three) goes around it, and a gang
-  patrol of four assaults it and closes in;
-- the trace (`AiTrace`) recorded the fight: the map, the raider until it died,
-  the shots and the alarm.
-
-Step 97 sets the Director's ranges small (sleep 30 m, wake 20 m, meet 12 m) so
-it fits the camp's navmesh, and checks that:
-- a militia patrol of two 70 m from the player sleeps: hidden, with no navmesh
-  agent or physics body, and still counted (strength 2);
-- its token walks along its route, meets a sleeping gang of one, and wins with
-  sqrt(3) left: the raider lies dead near the token and a militiaman is
-  wounded;
-- when the player comes near, the patrol wakes round its token, on the
-  navmesh, with its brain running, its leader heading for the token's next
-  waypoint;
-- a driver at the wheel of a jeep, ordered 50 m away, sleeps riding (the jeep
-  hidden too), drives there as a token at 8 m/s with the hidden jeep along,
-  keeping within 4 m of the dirt road, and wakes at the wheel of the jeep
-  there, upright;
-- a squad of two on foot beside the now free jeep, ordered back up the road,
-  sleeps, walks to the jeep and takes it: the leader at the wheel, the other
-  aboard;
-- with the unload range small, it is unloaded (members gone, the squad counts
-  two with strength 2, the jeep's seats free); with it large again, loaded
-  with the same ids, asleep, in their seats; near the player it wakes at the
-  wheel;
-- a reserve of one sent 20 m away holds there, then (3 s quiet) goes home;
-- a scout sent along the road out of the camp's navmesh doesn't wake there
-  with the player beside it, and wakes once ordered back onto the navmesh.
-
-Step 98 (squad tactics, on the camp's navmesh, the player out of sight)
-checks that:
-- three riflemen firing at a raider in the open (it can't see, fire or die)
-  pin it down;
-- when it can no longer be seen, a member with a token keeps firing at where
-  it was (suppressing fire) while another closes in;
-- a patrol of four that loses two to three raiders calls its post for help
-  (the post's reserve is sent to where the patrol is) and falls back: the
-  two run without firing and regroup at least 15 m further from the raiders;
-- a villager who sees an armed raider runs from it, and another who hears a
-  shot 25 m off runs from that;
-- a militiaman on his own at 20 % health runs from a raider rather than
-  fight.
-
-Step 99 (roads, turning round, sites, waypoint actions) checks that:
-- roads that meet at a T and cross at an X are joined (and one on its own
-  isn't), and a trip takes the shortest way over them, on the centre lines,
-  through two or three roads; the savanna's dirt road and two-track are
-  roads, its footpath isn't;
-- a jeep patrol on the 5 m dirt road turns round at the end of its leg in
-  three points, its middle never more than 4.6 m off the centre line, and
-  in the open turns in one arc;
-- two raiders ordered to take a post kill its one guard and, holding the
-  ground, take it: it becomes the gang's, they are its garrison, and they
-  stay there;
-- a walker's route faces it east at one waypoint (`look 90`) and keeps it 5
-  s at the next (`wait 5`); a malformed entry is skipped;
-- a jeep patrol with a rifleman gets out at its checkpoint (`dismount 6`),
-  looks round, gets back in and drives on.

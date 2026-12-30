@@ -6,7 +6,7 @@
 ``bar.py``'s Dusty Heron in the world of the homestead (``scenes/homestead_hero.json``: its plain, soil, sky and
 photographic grade): a dirt road passes the front, boulders lie behind the kitchen, and tufts, weeds and stones are
 scattered by ``cover`` where feet and wheels leave them alone: along the walls, round the pylon, out towards the grass.
-Late afternoon, the lamps and the neon lit. Load it with ``SAVANNA_SCENE=scenes/dusty_heron.json``. Needs no Blender.
+Late afternoon, the lamps and the neon lit. Load it with ``veplayer sandbox --scene scenes/dusty_heron.json``. Needs no Blender.
 """
 import argparse
 import json

@@ -1,15 +1,31 @@
 // Networking checks that fit in one process: NAT punch-through and the relay
 // (a Rendezvous server, a host and clients behind simulated NATs, all on
-// localhost). The two-process session test is tools/nettest.sh.
+// localhost). net.session starts the testbed a second time: a host and a client.
 
 #include "TestUtil.hpp"
 
+#include <ve/core/Engine.hpp>
+#include <ve/core/Env.hpp>
+#include <ve/core/Process.hpp>
+#include <ve/net/Network.hpp>
 #include <ve/net/Rendezvous.hpp>
 #include <ve/net/Transport.hpp>
 
+#include <ve/scene/Prefab.hpp>
+#include <ve/scene/Reflection.hpp>
+#include <ve/scene/SaveGame.hpp>
+
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 #include <chrono>
+#include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -198,8 +214,256 @@ class NatTraversal : public Test {
         case Step::Done: break;
         }
     }
-    float timeout() const override { return 120.0f; }
+    float timeout() const override { return 1e6f; } // (frames of a fixed length: a fast GPU draws thousands while the sockets wait; every step has its own limit in real seconds)
 };
 TB_TEST(NatTraversal, "net.nat_traversal", "Rendezvous: punch-through behind restricted NATs, the relay behind a blocking one, unknown codes");
+
+/// State a host sends along with an object (NetworkObject::replicateSaveState).
+class NetMemory : public ve::Component, public ve::Saveable {
+public:
+    int value = 0;
+    void saveState(ve::Json& out) const override { out["value"] = value; }
+    void loadState(const ve::Json& in) override { value = in.value("value", 0); }
+};
+VE_REGISTER_TYPE(NetMemory, "TestbedNetMemory")
+{
+    t.category("Tests");
+}
+
+/// A host and a client: this program, and itself once more (TESTBED_NET_JOIN says which port to join). Both run this
+/// class; the client's checks count through its exit code.
+class NetSession : public Test {
+    static constexpr const char* kJoin = "TESTBED_NET_JOIN";
+    static constexpr const char* kPrefab = "TESTBED_NET_PREFAB";
+    static constexpr uint16_t kPort = 17843;
+    static constexpr int kRequests = 300;
+
+    bool m_client = false;
+    std::filesystem::path m_prefab;
+    ve::Process m_other;
+    std::string m_printed;
+    ve::GameObject* m_mover = nullptr;
+    int m_step = 0;
+    double m_stepAt = 0.0;
+    // The host's side.
+    int m_flood = 0;
+    bool m_hostOnlyRan = false, m_watched = false, m_done = false;
+    glm::vec3 m_from{0.0f};
+    // The client's.
+    int m_day = 0;
+    std::string m_refused, m_kicked;
+    bool m_accepted = false, m_far = false, m_near = false, m_go = false;
+    glm::vec3 m_seen{0.0f};
+
+    static ve::net::Network& net() { return ve::GameObject::net(); }
+    static std::filesystem::path self()
+    {
+#ifdef _WIN32
+        wchar_t path[1024] = {};
+        GetModuleFileNameW(nullptr, path, 1023);
+        return path;
+#else
+        return std::filesystem::read_symlink("/proc/self/exe");
+#endif
+    }
+    double since() const { return wallSeconds() - m_stepAt; }
+    void next()
+    {
+        ++m_step;
+        m_stepAt = wallSeconds();
+    }
+    float timeout() const override { return 1e6f; } // (the other program runs in real time: update() watches the clock)
+
+    void setup(Context& ctx) override
+    {
+        ve::net::Network& n = net();
+        n.config = {};
+        n.config.game = "testbed";
+        n.config.relevanceRadius = 60.0f;
+        n.config.maxRequestsPerSecond = 40.0f;
+        n.config.historySeconds = 5.0f;
+        ctx.lookAt({0.0f, 5.0f, 10.0f}, {0.0f, 0.0f, 0.0f});
+        m_stepAt = wallSeconds();
+        const auto join = ve::env::get(kJoin);
+        m_client = join.has_value();
+        m_client ? setupClient(ctx, uint16_t(std::stoi(std::string(*join)))) : setupHost(ctx);
+    }
+    ~NetSession() override
+    {
+        ve::net::Network& n = net();
+        for (const char* name : {"tb.ask", "tb.hostonly", "tb.flood", "tb.watched", "tb.done", "tb.far", "tb.near", "tb.go"}) n.off(name);
+        n.worldSnapshot = nullptr;
+        n.onJoined = nullptr;
+        n.onDisconnected = nullptr;
+        n.leave();
+        if (m_client) return;
+        m_other.kill();
+        std::error_code ec;
+        std::filesystem::remove(m_prefab, ec);
+    }
+
+    void setupHost(Context& ctx)
+    {
+        using ve::net::From;
+        ve::net::Network& n = net();
+        m_prefab = std::filesystem::temp_directory_path() / "ve_testbed_net.prefab";
+        std::ofstream(m_prefab) << R"({"version": 1, "object": {"type": "GameObject", "name": "Mover", "components": [
+            {"type": "NetworkObject", "fields": {"replicateSaveState": true}}, {"type": "NetworkTransform"}, {"type": "TestbedNetMemory"}]}})";
+        n.playerName = "Host";
+        n.on("tb.ask", [&n](ve::net::PeerId, ve::net::Reader& r) {
+            if (r.read<int32_t>() < 0) n.reject("negative");
+        }, From::Clients);
+        n.on("tb.hostonly", [this](ve::net::PeerId, ve::net::Reader&) { m_hostOnlyRan = true; }, From::Host);
+        n.on("tb.flood", [this](ve::net::PeerId, ve::net::Reader&) { ++m_flood; }, From::Clients);
+        n.on("tb.watched", [this](ve::net::PeerId, ve::net::Reader&) { m_watched = true; }, From::Clients);
+        n.on("tb.done", [this](ve::net::PeerId, ve::net::Reader&) { m_done = true; }, From::Clients);
+        n.worldSnapshot = [](ve::net::PeerId) { return ve::Json{{"day", 7}}; };
+        if (!ctx.check("hosting", n.host(kPort), n.lastError())) return ctx.fail("can't host");
+        m_mover = n.spawn(m_prefab.generic_string(), {0.0f, 1.0f, 0.0f}); // (before anyone joins)
+        if (!m_mover) return ctx.fail("can't spawn the prefab");
+        if (auto* pi = m_mover->getComponent<ve::PrefabInstance>()) pi->saveInGame = false; // (our worldSnapshot doesn't have it)
+        m_mover->getComponent<NetMemory>()->value = 5;
+        const bool started = m_other.start(self(), {"--test", "net.session"},
+                                           {.workingDirectory = {}, .environment = {{kJoin, std::to_string(kPort)}, {kPrefab, m_prefab.generic_string()}}, .captureOutput = true, .showWindow = false});
+        if (!ctx.check("the client starts", started, m_other.error())) ctx.fail("no client");
+    }
+    void updateHost(Context& ctx)
+    {
+        ve::net::Network& n = net();
+        const ve::net::PeerId client = n.peers().size() > 1 ? n.peers()[1].id : ve::net::kEveryone;
+        m_printed += m_other.takeOutput();
+        const auto send = [&](const char* name, glm::vec3 at) {
+            m_mover->transform().setPosition(at);
+            ve::net::Writer w;
+            w.write(at);
+            n.toClients(name, w);
+        };
+        switch (m_step) {
+        case 0:
+            if (client == ve::net::kEveryone) return;
+            ctx.check("someone joined: their name and own id", n.peers()[1].name == "Visitor" && n.peers()[1].playerId.size() >= 8 && n.findPlayer(n.peers()[1].playerId) == client,
+                      n.peers()[1].name + " " + n.peers()[1].playerId);
+            m_from = m_mover->transform().position();
+            next();
+            break;
+        case 1: { // it slides along while they watch
+            m_mover->transform().setPosition(m_from + glm::vec3(2.0f * float(since()), 0.0f, 0.0f));
+            if (!m_watched || since() < 1.0) return;
+            const glm::vec3 now = m_mover->transform().position();
+            glm::vec3 then = now;
+            n.rewind(client, [&] { then = m_mover->transform().position(); });
+            ctx.check("rewound to what they saw, then put back", then.x < now.x - 0.05f && then.x >= m_from.x && m_mover->transform().position() == now, fmt(now.x - then.x, 2) + " m back");
+            m_mover->getComponent<NetMemory>()->value = 6;
+            send("tb.far", {500.0f, 1.0f, 0.0f});
+            next();
+            break;
+        }
+        case 2:
+            if (since() < 1.0) return;
+            send("tb.near", {3.0f, 1.0f, 0.0f});
+            next();
+            break;
+        case 3:
+            if (!m_done) return;
+            ctx.check("too many requests are dropped", m_flood > 0 && m_flood < kRequests && n.bandwidth().droppedRequests > 0, std::to_string(m_flood) + " of " + std::to_string(kRequests) + " handled");
+            ctx.check("a client can't make the host run what only the host may send", !m_hostOnlyRan);
+            n.kick(client, "test over");
+            next();
+            break;
+        case 4:
+            if (n.peers().size() > 1 || m_other.running()) return;
+            ctx.check("sent away, they are gone", n.peers().size() == 1);
+            m_printed += m_other.takeOutput();
+            if (!ctx.check("the client's own checks", m_other.exitCode() == 0, "exit code " + std::to_string(m_other.exitCode()))) std::fprintf(stderr, "%s\n", m_printed.c_str());
+            ctx.pass();
+            break;
+        }
+    }
+
+    void setupClient(Context& ctx, uint16_t port)
+    {
+        using ve::net::From;
+        ve::net::Network& n = net();
+        n.playerName = "Visitor";
+        n.playerId = "testbed-visitor";
+        n.onJoined = [this](const ve::Json& world) { m_day = world.value("day", 0); };
+        n.onDisconnected = [this](const std::string& why) { m_kicked = why; };
+        n.on("tb.far", [this](ve::net::PeerId, ve::net::Reader&) { m_far = true; }, From::Host);
+        n.on("tb.near", [this](ve::net::PeerId, ve::net::Reader& r) {
+            m_seen = r.read<glm::vec3>();
+            m_near = true;
+        }, From::Host);
+        if (!n.join("127.0.0.1", port)) ctx.fail("can't join: " + n.lastError());
+    }
+    void updateClient(Context& ctx)
+    {
+        ve::net::Network& n = net();
+        ve::GameObject* mover = ctx.root().scene().find("Mover");
+        const auto ask = [&](int32_t v, ve::net::Network::Reply reply) {
+            ve::net::Writer w;
+            w.write(v);
+            n.toServer("tb.ask", w, std::move(reply));
+        };
+        switch (m_step) {
+        case 0:
+            if (n.status() == ve::net::Status::Failed) return ctx.fail("not let in: " + n.lastError());
+            if (n.status() != ve::net::Status::Connected || !mover) return;
+            ctx.check("joined, with the host's world", m_day == 7 && n.isClient() && n.localPeer() != ve::net::kServer);
+            m_seen = mover->transform().position();
+            ask(-1, [this](bool ok, const std::string& why) { m_refused = ok ? "accepted" : why; });
+            ask(1, [this](bool ok, const std::string&) { m_accepted = ok; });
+            next();
+            break;
+        case 1:
+            if (mover && mover->transform().position().x < m_seen.x + 1.0f) return;
+            if (m_refused.empty() || !m_accepted) return;
+            ctx.check("what the host moves moves here", mover != nullptr);
+            ctx.check("a request refused says why, another goes through", m_refused == "negative" && m_accepted, m_refused);
+            ctx.check("an object's saved state came along", mover && mover->getComponent<NetMemory>() && mover->getComponent<NetMemory>()->value == 5);
+            n.toServer("tb.watched");
+            next();
+            break;
+        case 2:
+            if (!m_far || m_near) return;
+            if (since() > 0.7 && mover && !m_go) {
+                m_go = true;
+                ctx.check("far away it isn't sent", mover->transform().position().x < 400.0f, "x " + fmt(mover->transform().position().x, 1));
+                next();
+            }
+            break;
+        case 3:
+            if (!m_near || !mover || glm::distance(mover->transform().position(), m_seen) > 0.05f || mover->getComponent<NetMemory>()->value != 6) return;
+            ctx.check("near again it catches up: place and state", true);
+            for (int i = 0; i < kRequests; ++i) n.toServer("tb.flood");
+            n.toServer("tb.hostonly");
+            next();
+            break;
+        case 4:
+            if (since() < 1.5) return; // (its budget of requests fills up again)
+            n.toServer("tb.done");
+            next();
+            break;
+        case 5:
+            if (m_kicked.empty()) return;
+            ctx.check("sent away with the host's words", m_kicked.find("test over") != std::string::npos && !n.isClient(), m_kicked);
+            ctx.pass();
+            break;
+        }
+    }
+
+    void update(Context& ctx, float) override
+    {
+        if (since() > 60.0) {
+            if (!m_client) {
+                m_printed += m_other.takeOutput();
+                std::fprintf(stderr, "the client printed:\n%s\n", m_printed.c_str());
+            }
+            return ctx.fail("stuck at step " + std::to_string(m_step));
+        }
+        m_client ? updateClient(ctx) : updateHost(ctx);
+        std::this_thread::sleep_for(std::chrono::milliseconds(2)); // (two programs share the GPU)
+    }
+};
+TB_TEST(NetSession, "net.session", "A host and a client: joining, moving objects, state, requests, range, lag compensation, kicking");
 
 } // namespace

@@ -62,4 +62,68 @@ class NavVehicleSurface : public Test {
 };
 TB_TEST(NavVehicleSurface, "nav.vehicle_surface", "A walkers' and a vehicles' navmesh: people go through a 2 m gap, a car round the wall");
 
+/// Someone walks round a wall; then a crate shuts the way it took and it walks round the other side.
+class NavWalker : public Test {
+    static constexpr glm::vec3 kFrom{-1.0f, 0.0f, 6.0f}, kTo{-1.0f, 0.0f, -6.0f};
+    ve::NavMeshSurface* m_nav = nullptr;
+    ve::NavAgent* m_agent = nullptr;
+    int m_step = 0, m_since = 0;
+    float m_west = 0.0f, m_east = 0.0f, m_fastest = 0.0f;
+    uint32_t m_built = 0;
+    void setup(Context& ctx) override
+    {
+        box(ctx, "Nav ground", {0.0f, -0.5f, 0.0f}, {8.0f, 0.5f, 10.0f}, {0.5f, 0.55f, 0.5f, 1.0f}, ve::BodyType::Static);
+        box(ctx, "Wall", {0.0f, 1.0f, 0.0f}, {5.0f, 1.0f, 0.5f}, {0.7f, 0.6f, 0.5f, 1.0f}, ve::BodyType::Static); // (3 m free at each end)
+        m_nav = &ctx.spawn("Navmesh").addComponent<ve::NavMeshSurface>();
+        m_nav->size = {16.0f, 10.0f, 20.0f};
+        m_nav->includeTerrain = false;
+        ve::GameObject& walker = ctx.spawn("Walker");
+        walker.transform().setPosition(kFrom);
+        m_agent = &walker.addComponent<ve::NavAgent>();
+        ctx.lookAt({0.0f, 20.0f, 14.0f}, {0.0f, 0.0f, 0.0f});
+    }
+    float timeout() const override { return 60.0f; }
+    void update(Context& ctx, float) override
+    {
+        ++m_since;
+        const glm::vec3 p = m_agent->transform().position();
+        m_west = std::min(m_west, p.x);
+        m_east = std::max(m_east, p.x);
+        m_fastest = std::max(m_fastest, glm::length(m_agent->velocity()));
+        const auto next = [&] {
+            ++m_step;
+            m_since = 0;
+        };
+        if (m_step == 0) {
+            if (!m_nav->ready() || m_nav->progress() < 1.0f || !m_agent->onNavMesh()) return;
+            const auto near = m_nav->randomPointNear(kFrom, 3.0f);
+            ctx.check("a random place near is on the ground", near && std::abs(near->y) < 0.5f && glm::distance(*near, kFrom) < 6.0f);
+            ctx.check("the wall is in the way of a straight line", m_nav->raycast(kFrom, kTo).has_value() && !m_nav->raycast(kFrom, kFrom + glm::vec3(3.0f, 0.0f, 0.0f)));
+            ctx.check("it sets off", m_agent->setDestination(kTo));
+            next();
+        } else if (m_step == 1 || m_step == 3) {
+            if (m_since < 5 || !m_agent->arrived()) return;
+            const glm::vec3 goal = m_step == 1 ? kTo : kFrom;
+            ctx.check(m_step == 1 ? "it arrives" : "and back", glm::distance(p, goal) < 0.6f, fmt(p));
+            if (m_step == 1) {
+                ctx.check("round the nearer end, not faster than it can", m_west < -5.0f && m_east < 1.0f && m_fastest < m_agent->speed + 0.2f, "x " + fmt(m_west, 1) + ", " + fmt(m_fastest, 1) + " m/s");
+                m_built = m_nav->stats().tilesBuiltNow;
+                box(ctx, "Crate", {-6.5f, 1.0f, 0.0f}, {1.5f, 1.0f, 0.5f}, {0.6f, 0.5f, 0.3f, 1.0f}, ve::BodyType::Static);
+                next();
+            } else {
+                ctx.check("round the other end now", m_east > 5.0f && m_west > -5.0f, "x " + fmt(m_east, 1));
+                ctx.pass();
+            }
+        } else if (m_step == 2) {
+            if (m_since == 3) m_nav->rebuild({-8.0f, -1.0f, -5.0f, 1.0f}); // (the crate's body is there now)
+            if (m_since < 6 || m_nav->stats().pending > 0) return;
+            ctx.check("the ground around the crate is built again", m_nav->stats().tilesBuiltNow > m_built);
+            m_west = m_east = 0.0f;
+            m_agent->setDestination(kFrom);
+            next();
+        }
+    }
+};
+TB_TEST(NavWalker, "nav.agent", "NavAgent walks round a wall, and the other way once a crate shuts its path");
+
 } // namespace

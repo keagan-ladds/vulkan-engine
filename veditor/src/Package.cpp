@@ -19,9 +19,11 @@ std::string mainSource(const ve::GameProject& project)
     return R"(// Written by the editor: changes are lost.
 #include <ve/app/CookTool.hpp>
 #include <ve/app/GameApp.hpp>
+#include <ve/app/GameModule.hpp>
 #include <ve/core/Engine.hpp>
 #include <ve/core/Env.hpp>
 #include <ve/core/Log.hpp>
+#include <vfx/Atmosphere.hpp>
 #include <vfx/Vfx.hpp>
 
 #include <SDL.h>
@@ -36,8 +38,11 @@ int main(int argc, char** argv)
 {
     vfx::registerTypes();
     if (argc > 1 && std::string(argv[1]) == "--cook") { // (how the editor packages it)
+        vfx::registerGeneratedData();
+        ve::detail::registerLinkedContent();
         argv[1] = argv[0];
-        return ve::cookToolMain(argc - 1, argv + 1);
+        const ve::RendererSettings renderer = ve::GameProject::fromJson(ve::Json::parse(reinterpret_cast<const char*>(kProject))).config().renderer;
+        return ve::cookToolMain(argc - 1, argv + 1, &renderer);
     }
     try {
         const ve::GameProject project = ve::GameProject::fromJson(ve::Json::parse(reinterpret_cast<const char*>(kProject)));

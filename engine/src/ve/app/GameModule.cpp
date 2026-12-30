@@ -2,7 +2,7 @@
 
 #include "ve/core/Engine.hpp"
 #include "ve/core/Log.hpp"
-#include "ve/editor/Editor.hpp"
+#include "ve/core/EditorHook.hpp"
 #include "ve/render/RenderGraph.hpp"
 #include "ve/render/Renderer.hpp"
 #include "ve/scene/Reflection.hpp"
@@ -50,6 +50,12 @@ std::string openLibrary(const std::filesystem::path& path)
 } // namespace
 
 detail::GameModuleFactory::GameModuleFactory(std::unique_ptr<GameModule> (*make)()) { factory() = make; }
+
+void detail::registerLinkedContent()
+{
+    if (const Factory make = factory())
+        if (const auto module = make()) module->registerContent();
+}
 
 GameCode::GameCode(Engine& engine, bool guard) : m_engine(engine), m_guard(guard)
 {
@@ -100,6 +106,7 @@ void GameCode::startModule()
         // (One that fails in start() stays: what it did set up is undone by stop().)
         m_engine.renderer().graph().setModuleStarting(true);
         call([&] { m_module = make(); });
+        if (m_module) call([&] { m_module->registerContent(); });
         if (m_module) call([&] { m_module->start(m_engine); });
         m_engine.renderer().graph().setModuleStarting(false);
     }
@@ -124,6 +131,13 @@ void GameCode::useLinkedCode()
 {
     ++m_version;
     startModule();
+}
+
+std::string GameCode::startScene(const std::string& scene)
+{
+    std::string first = scene;
+    if (m_module) call([&] { first = m_module->startScene(m_engine, scene); });
+    return first;
 }
 
 void GameCode::sceneLoaded()
@@ -187,7 +201,7 @@ bool GameCode::load(const std::filesystem::path& dll, bool playing)
     startModule();
     if (auto list = objects.find("objects"); list != objects.end())
         for (const Json& o : *list) SceneSerializer::createObject(scene, o);
-    if (Editor* editor = m_engine.editor()) editor->sceneReplaced();
+    if (EditorHook* editor = m_engine.editor()) editor->sceneReplaced();
     if (playing) {
         sceneLoaded();
         call([&] { save::apply(scene, state); });

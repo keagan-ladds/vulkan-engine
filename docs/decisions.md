@@ -674,11 +674,56 @@ of taste. What nobody can do by hand is 8 km of believable ground.
 
 ### D48. The world builder is drawn in a window of the editor (2026-12)
 **Decision:** terrain features and biome regions are drawn in an editor window,
-`ve_worldbuilder`, a library beside the engine that programs add with
-`Editor::addWindow`. It edits `land.json`, with its own undo.
+`ve_worldbuilder`, a library beside the engine. It edits `land.json`, with its own undo.
+(Its panel is `veditor/qt/WorldPanel.cpp` since D49.)
 **Alternatives:** an app of its own (the first plan: a bake is heavy and its data
 isn't a scene's); features as objects in the scene (every scene of a world would
 hold a copy of the land, and an undo would mean a bake).
 **Why:** where a valley should go depends on the roads and places in the scene,
 and those are drawn in the editor. A full bake turned out to take seconds on a
 worker, not minutes of GPU, so it doesn't get in the editor's way.
+
+### D49. The editor's window is a Qt 6 program that hosts the engine (2026-12)
+**Decision:** the standalone editor becomes a native desktop program, `veditor`:
+Qt 6 widgets, with the Qt Advanced Docking System for panels. It owns the window and
+the main loop. The engine draws into one native child window through
+`ve::WindowHost` and runs a frame at a time (`Engine::step()`). Panels, menus, the
+toolbar and inspector parts are registered in one place (`Shell`), the built-in ones
+too. ImGui stays for in-game UI, the F1 overlay and what is drawn over the view.
+The panels moved over in stages; `veditor`, the ImGui editor before it, was removed when
+they all had, and the desktop program took over its name (2026-12).
+**Alternatives:** ImGui with docking (looks and feels like a tool overlay); wrapping
+SDL's window in Qt (two message pumps, keyboard focus gets lost between them); a
+web view (a second language and process between the UI and the scene).
+**Why:** docking, several windows, native dialogs and text editing come with the
+toolkit, and games carry none of it: neither the engine nor a project links Qt.
+Qt and the docking library are LGPL, used as DLLs.
+
+### D50. The editor is a library outside the engine (2026-12)
+**Decision:** `ve::Editor` moved from `engine/src/ve/editor` to `editor/` (`ve_editor`).
+Programs for making games link it and call `ve::Editor::install(engine)`. The engine's
+frame loop calls a small interface, `ve::EditorHook`; `EngineConfig::enableEditor` is gone.
+`tools/check_layering.py` fails if the engine, the effects or the player include it.
+**Alternatives:** leaving it in the engine, switched off (every game ships it, and
+engine code can come to depend on it); a build option that leaves it out (two kinds of
+engine to build and test).
+**Why:** a finished game has no use for an editor, and the desktop editor grows without
+touching the engine. Include paths (`ve/editor/...`) stayed the same.
+**Later (2026-12):** its ImGui panels (F2 in a program that installs it) are removed: with the
+desktop editor they were a second copy of every panel to keep up. `ve_editor` draws only what
+lies over the view. A game with its own `main()` makes its scenes in `veditor` too.
+
+### D51. The demo game is a project, and tests are about the engine (2026-12)
+**Decision:** Savanna has no executable any more. `sandbox/` is a game project
+(`game.veproject`, assets, shaders, `src/` as a game module) that the editor opens, builds,
+plays and packages like anyone's game. Its scripted run (`SAVANNA_AUTOTEST` and its suites,
+`SAVANNA_EDITORTEST`, `SAVANNA_STREAMTEST`, `tools/nettest.sh`) is gone. The checks in it that
+were about the engine became testbed tests; the ones about how Savanna plays, and testbed tests
+of its models, are dropped.
+**Alternatives:** keeping the executable for tests (two ways to build one game, and the tests
+mostly checked the game); keeping the suites beside the project (the same upkeep).
+**Why:** a check on a game's behaviour says little about the engine and fails when the game
+changes. A testbed test runs in seconds and points at the feature. The demo game is now the
+editor's largest real project, so opening, building and playing it tests the editor.
+**Cost:** projects with code build only with Visual Studio, so the demo game doesn't run on
+Linux until the editor can build code there.

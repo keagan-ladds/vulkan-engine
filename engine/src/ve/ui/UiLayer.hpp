@@ -68,7 +68,9 @@ private:
     friend class UiPass;
     Engine* m_engine = nullptr;
     bool m_initialized = false;
-    bool m_windowless = false; ///< no OS window (null-GPU server): no SDL platform backend
+    /// ImGui's keyboard and mouse from a WindowHost's events (the SDL backend needs an SDL window).
+    void processHostedEvent(const SDL_Event& event);
+    bool m_windowless = false; ///< no SDL window (null-GPU server, or a WindowHost's): no SDL platform backend
     bool m_rendered = false;
     void applyScale(); ///< picks m_scale for this frame and rebuilds the font for a new one
     float m_wantedScale = 0.0f; ///< setScale

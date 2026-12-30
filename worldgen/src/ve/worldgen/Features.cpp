@@ -782,7 +782,8 @@ Json featuresPrefab(const Features& features, const Recipe& recipe)
         Json o = object(r.key, "River");
         o["fields"] = with({{"width", rounded(width)}, {"depth", rounded(depth)}}, recipe.rivers.fields);
         // (All the channels a River gives its spline: with fewer, every river would look edited by hand.)
-        o["components"] = {component("Spline", {{"closed", false}, {"points", {{"channels", {"depth", "bank", "noise", "speed", "lock"}}, {"points", std::move(points)}}}})};
+        // (Json::array: one element in plain braces is the element itself with MSVC, a list with GCC.)
+        o["components"] = Json::array({component("Spline", {{"closed", false}, {"points", {{"channels", {"depth", "bank", "noise", "speed", "lock"}}, {"points", std::move(points)}}}})});
         children.push_back(std::move(o));
     }
     for (const Site& s : features.sites) {

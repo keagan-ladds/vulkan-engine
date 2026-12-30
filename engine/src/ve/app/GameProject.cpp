@@ -96,6 +96,11 @@ GameProject GameProject::fromJson(const Json& j)
     take(j, "name", p.name);
     take(j, "startScene", p.startScene);
     take(j, "effects", p.effects);
+    if (std::string code; take(j, "code", code), !code.empty()) {
+        // (Inside the project: it is searched for sources, and new components are written there.)
+        const fs::path inside = fs::path(code).lexically_normal();
+        if (!inside.has_root_path() && *inside.begin() != ".." && inside != ".") p.codeFolder = inside.generic_string();
+    }
     if (auto w = j.find("window"); w != j.end() && w->is_object()) {
         take(*w, "width", p.width);
         take(*w, "height", p.height);
@@ -119,9 +124,11 @@ GameProject GameProject::fromJson(const Json& j)
 
 Json GameProject::toJson() const
 {
-    return {{"version", kFormat}, {"name", name}, {"startScene", startScene}, {"effects", effects},
-            {"window", {{"width", width}, {"height", height}, {"mode", kModes[int(windowMode)]}}},
-            {"passes", Json(passes)}, {"renderer", rendererToJson(renderer)}};
+    Json j = {{"version", kFormat}, {"name", name}, {"startScene", startScene}, {"effects", effects},
+              {"window", {{"width", width}, {"height", height}, {"mode", kModes[int(windowMode)]}}},
+              {"passes", Json(passes)}, {"renderer", rendererToJson(renderer)}};
+    if (codeFolder != GameProject().codeFolder) j["code"] = codeFolder;
+    return j;
 }
 
 bool GameProject::save(std::string* error) const

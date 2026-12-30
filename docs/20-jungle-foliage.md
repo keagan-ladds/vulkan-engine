@@ -179,10 +179,10 @@ chopped (`ChoppableTree`, with their stumps); the herbs have no collision.
 
 ```bash
 cd build/bin
-SAVANNA_SCENE=scenes/jungle.json ./savanna
+./veplayer ../../sandbox --scene scenes/jungle.json
 # one frame from a camera, without a window:
-SAVANNA_SCENE=scenes/jungle.json SAVANNA_POSE=-55,0,22,-60,8 VE_HEADLESS=1 VE_CAPTURE=jungle.png VE_CAPTURE_FRAME=20 \
-VE_BENCH=4,24 SAVANNA_HUD=0 xvfb-run -a ./savanna
+SAVANNA_POSE=-55,0,22,-60,8 VE_HEADLESS=1 VE_CAPTURE=jungle.png VE_CAPTURE_FRAME=20 \
+VE_BENCH=4,24 SAVANNA_HUD=0 xvfb-run -a ./veplayer ../../sandbox --scene scenes/jungle.json
 ```
 
 ![The trail in the sandbox](screenshots/jungle/jungle_game_trail.jpg)
@@ -201,16 +201,11 @@ sun shadows 53 s, motion vectors 17 s, opaque 9 s. The shadows are not a matter
 of how many plants cast them: with the shadow distances cut from 160 m and 50 m
 to 60 m and 15 m a third as many are drawn and the pass still takes 35 s, which
 points at the crowns overhead filling the near cascades many leaf cards deep.
-`SAVANNA_SHADOW_RES=1024` halves the cascades' side (default 2048) for runs
-where that matters more than shadow detail, and `SAVANNA_VELOCITY=0` drops the
-motion vector pass. A view from above the canopy sees every tree to the view
+`SAVANNA_VELOCITY=0` drops the motion vector pass for quicker runs. A view from above the canopy sees every tree to the view
 distance and is heavier still. None of that has been measured on a GPU yet.
 
 Memory, same run: 6.8 GB, of which 3.8 GB is video memory, nearly all of it
 the 34 impostor atlases of the tree and palm layers and their stumps.
-
-The testbed's `render.jungle_plants` checks every model: variants, three
-lighter levels, translucent leaves, colliders on trunks only.
 
 ### Grass
 
@@ -234,9 +229,6 @@ with the savanna's: `models/savanna/grass_<name>.gltf` and
 with no texture and nothing cut out, so far grass does not break into
 speckle. The trail keeps grass off itself (`FoliageExclusion`). Grass does not
 keep off trunks: a tuft can stand against a tree's foot.
-
-`render.jungle_plants` also checks that the scene has the four layers and that
-each model is cards, then untextured far blades.
 
 ## Not done yet
 

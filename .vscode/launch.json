@@ -1,168 +1,109 @@
 {
-    // F5 configurations (need the C/C++ extension). Each builds first (tasks.json),
-    // then runs the savanna test scene under gdb - on Linux the system gdb, on
-    // Windows MinGW-w64's gdb.exe from PATH (w64devkit ships it). The "windows"
-    // blocks add the .exe suffix, the debugger name and "set auto-solib-add off":
-    // without it gdb reads the NVIDIA driver's symbols and catches every JIT
-    // registration its shader compiler makes (all threads stopped each time),
-    // so compiling a new pipeline takes minutes instead of a second - the game
-    // looks hung. The game's own symbols are in the .exe and still load.
-    //  - Sandbox:     the game (Debug: no optimisation, Vulkan validation ON - watch the
-    //                 terminal for [vulkan] messages; Release: optimised, validation OFF)
-    //  - Editor:      the same scene, starting in the in-engine editor (SAVANNA_EDITOR=1;
-    //                 F2 toggles editor <-> game in any configuration)
-    //  - Standalone editor: veditor, for game projects (docs/29-game-projects.md)
-    //  - Autotest / Editor test: scripted smoke tests that exit by themselves
-    //  - "(MSVC ...)" (Windows only): built with the newest Visual Studio's compiler
-    //    (tasks.json "Build MSVC ...", into build-vs/) and run under Visual
-    //    Studio's debugger ("cppvsdbg"): symbols in a separate .pdb, so the
-    //    .exe stays small and the debugger starts in seconds; no gdb, no
-    //    auto-solib workaround needed. Output (including [vulkan] messages) in
-    //    the integrated terminal.
+    // F5 configurations (need the C/C++ extension). Each builds first (tasks.json).
+    //  - Editor:       veditor, the editor (docs/05-editor.md; needs Qt 6). "on Savanna" opens
+    //                  the demo game, the project in sandbox/. Built with the newest Visual Studio's
+    //                  compiler (tasks.json "Build MSVC ...", into build-vs/) and run under Visual
+    //                  Studio's debugger ("cppvsdbg"; Windows only)
+    //  - Play Savanna: the demo game by itself, in veplayer (builds the game's code first)
+    //  - Testbed:      one engine feature at a time (testbed/README.md). Debug: Vulkan validation ON,
+    //                  watch the terminal for [vulkan] messages. "tests" asks which to run and exits
+    // The gdb ones run under the system's gdb on Linux and MinGW-w64's gdb.exe from PATH on Windows
+    // (w64devkit ships it). Their "windows" blocks add the .exe suffix, the debugger name and
+    // "set auto-solib-add off": without it gdb reads the NVIDIA driver's symbols and catches every
+    // JIT registration its shader compiler makes (all threads stopped each time), so compiling a
+    // new pipeline takes minutes instead of a second. The program's own symbols still load.
     "version": "0.2.0",
+    "inputs": [
+        { "id": "tests", "type": "promptString", "description": "Testbed tests to run (e.g. physics.*)", "default": "physics.*" }
+    ],
     "configurations": [
         {
-            "name": "Sandbox (Debug)",
-            "type": "cppdbg",
-            "request": "launch",
-            "program": "${workspaceFolder}/build/bin/savanna",
-            "cwd": "${workspaceFolder}/build/bin",
-            "environment": [],
-            "externalConsole": false,
-            "MIMode": "gdb",
-            "setupCommands": [{ "text": "-enable-pretty-printing", "ignoreFailures": true }],
-            "preLaunchTask": "Build Debug",
-            "windows": { "program": "${workspaceFolder}/build/bin/savanna.exe", "miDebuggerPath": "gdb.exe",
-                         "setupCommands": [{ "text": "-enable-pretty-printing", "ignoreFailures": true }, { "text": "set auto-solib-add off" }] }
-        },
-        {
-            "name": "Sandbox (Release)",
-            "type": "cppdbg",
-            "request": "launch",
-            "program": "${workspaceFolder}/build-release/bin/savanna",
-            "cwd": "${workspaceFolder}/build-release/bin",
-            "environment": [],
-            "externalConsole": false,
-            "MIMode": "gdb",
-            "setupCommands": [{ "text": "-enable-pretty-printing", "ignoreFailures": true }],
-            "preLaunchTask": "Build Release",
-            "windows": { "program": "${workspaceFolder}/build-release/bin/savanna.exe", "miDebuggerPath": "gdb.exe",
-                         "setupCommands": [{ "text": "-enable-pretty-printing", "ignoreFailures": true }, { "text": "set auto-solib-add off" }] }
-        },
-        {
-            "name": "Editor (Debug)",
-            "type": "cppdbg",
-            "request": "launch",
-            "program": "${workspaceFolder}/build/bin/savanna",
-            "cwd": "${workspaceFolder}/build/bin",
-            "environment": [{ "name": "SAVANNA_EDITOR", "value": "1" }],
-            "externalConsole": false,
-            "MIMode": "gdb",
-            "setupCommands": [{ "text": "-enable-pretty-printing", "ignoreFailures": true }],
-            "preLaunchTask": "Build Debug",
-            "windows": { "program": "${workspaceFolder}/build/bin/savanna.exe", "miDebuggerPath": "gdb.exe",
-                         "setupCommands": [{ "text": "-enable-pretty-printing", "ignoreFailures": true }, { "text": "set auto-solib-add off" }] }
-        },
-        {
-            "name": "Editor (Release)",
-            "type": "cppdbg",
-            "request": "launch",
-            "program": "${workspaceFolder}/build-release/bin/savanna",
-            "cwd": "${workspaceFolder}/build-release/bin",
-            "environment": [{ "name": "SAVANNA_EDITOR", "value": "1" }],
-            "externalConsole": false,
-            "MIMode": "gdb",
-            "setupCommands": [{ "text": "-enable-pretty-printing", "ignoreFailures": true }],
-            "preLaunchTask": "Build Release",
-            "windows": { "program": "${workspaceFolder}/build-release/bin/savanna.exe", "miDebuggerPath": "gdb.exe",
-                         "setupCommands": [{ "text": "-enable-pretty-printing", "ignoreFailures": true }, { "text": "set auto-solib-add off" }] }
-        },
-        {
-            "name": "Autotest (Debug)",
-            "type": "cppdbg",
-            "request": "launch",
-            "program": "${workspaceFolder}/build/bin/savanna",
-            "cwd": "${workspaceFolder}/build/bin",
-            "environment": [{ "name": "SAVANNA_AUTOTEST", "value": "1" }],
-            "externalConsole": false,
-            "MIMode": "gdb",
-            "setupCommands": [{ "text": "-enable-pretty-printing", "ignoreFailures": true }],
-            "preLaunchTask": "Build Debug",
-            "windows": { "program": "${workspaceFolder}/build/bin/savanna.exe", "miDebuggerPath": "gdb.exe",
-                         "setupCommands": [{ "text": "-enable-pretty-printing", "ignoreFailures": true }, { "text": "set auto-solib-add off" }] }
-        },
-        {
-            "name": "Sandbox (MSVC Debug)",
-            "type": "cppvsdbg",
-            "request": "launch",
-            "program": "${workspaceFolder}/build-vs/bin/savanna.exe",
-            "cwd": "${workspaceFolder}/build-vs/bin",
-            "environment": [],
-            "console": "integratedTerminal",
-            "preLaunchTask": "Build MSVC Debug"
-        },
-        {
-            "name": "Editor (MSVC Debug)",
-            "type": "cppvsdbg",
-            "request": "launch",
-            "program": "${workspaceFolder}/build-vs/bin/savanna.exe",
-            "cwd": "${workspaceFolder}/build-vs/bin",
-            "environment": [{ "name": "SAVANNA_EDITOR", "value": "1" }],
-            "console": "integratedTerminal",
-            "preLaunchTask": "Build MSVC Debug"
-        },
-        {
-            "name": "Sandbox (MSVC Release)",
-            "type": "cppvsdbg",
-            "request": "launch",
-            "program": "${workspaceFolder}/build-vs/bin/savanna.exe",
-            "cwd": "${workspaceFolder}/build-vs/bin",
-            "environment": [],
-            "console": "integratedTerminal",
-            "preLaunchTask": "Build MSVC Release"
-        },
-        {
-            "name": "Editor (MSVC Release)",
-            "type": "cppvsdbg",
-            "request": "launch",
-            "program": "${workspaceFolder}/build-vs/bin/savanna.exe",
-            "cwd": "${workspaceFolder}/build-vs/bin",
-            "environment": [{ "name": "SAVANNA_EDITOR", "value": "1" },  { "name": "VE_RESOLUTION", "value": "2560x1600" }],
-            "console": "integratedTerminal",
-            "preLaunchTask": "Build MSVC Release"
-        },
-        {
-            "name": "Standalone editor (MSVC Release)",
+            "name": "Editor",
             "type": "cppvsdbg",
             "request": "launch",
             "program": "${workspaceFolder}/build-vs/veditor/veditor.exe",
+            "args": [],
+            "cwd": "${workspaceFolder}/build-vs/veditor",
+            "environment": [],
+            "console": "internalConsole",
+            "preLaunchTask": "Build veditor (MSVC Release)"
+        },
+        {
+            "name": "Editor, on Savanna",
+            "type": "cppvsdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/build-vs/veditor/veditor.exe",
+            "args": ["${workspaceFolder}/sandbox"],
+            "cwd": "${workspaceFolder}/build-vs/veditor",
+            "environment": [],
+            "console": "internalConsole",
+            "preLaunchTask": "Build veditor (MSVC Release)"
+        },
+        {
+            "name": "Play Savanna",
+            "type": "cppvsdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/build-vs/veditor/veplayer.exe",
+            "args": ["${workspaceFolder}/sandbox"],
             "cwd": "${workspaceFolder}/build-vs/veditor",
             "environment": [],
             "console": "integratedTerminal",
             "preLaunchTask": "Build veditor (MSVC Release)"
         },
         {
-            "name": "Autotest (MSVC Debug)",
+            "name": "Testbed (MSVC Debug)",
             "type": "cppvsdbg",
             "request": "launch",
-            "program": "${workspaceFolder}/build-vs/bin/savanna.exe",
-            "cwd": "${workspaceFolder}/build-vs/bin",
-            "environment": [{ "name": "SAVANNA_AUTOTEST", "value": "1" }],
+            "program": "${workspaceFolder}/build-vs/testbed/testbed.exe",
+            "args": [],
+            "cwd": "${workspaceFolder}/build-vs/testbed",
+            "environment": [],
             "console": "integratedTerminal",
             "preLaunchTask": "Build MSVC Debug"
         },
         {
-            "name": "Editor test (Debug)",
+            "name": "Testbed (Debug)",
             "type": "cppdbg",
             "request": "launch",
-            "program": "${workspaceFolder}/build/bin/savanna",
-            "cwd": "${workspaceFolder}/build/bin",
-            "environment": [{ "name": "SAVANNA_EDITORTEST", "value": "1" }],
+            "program": "${workspaceFolder}/build/testbed/testbed",
+            "args": [],
+            "cwd": "${workspaceFolder}/build/testbed",
+            "environment": [],
             "externalConsole": false,
             "MIMode": "gdb",
             "setupCommands": [{ "text": "-enable-pretty-printing", "ignoreFailures": true }],
             "preLaunchTask": "Build Debug",
-            "windows": { "program": "${workspaceFolder}/build/bin/savanna.exe", "miDebuggerPath": "gdb.exe",
+            "windows": { "program": "${workspaceFolder}/build/testbed/testbed.exe", "miDebuggerPath": "gdb.exe",
+                         "setupCommands": [{ "text": "-enable-pretty-printing", "ignoreFailures": true }, { "text": "set auto-solib-add off" }] }
+        },
+        {
+            "name": "Testbed (Release)",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/build-release/testbed/testbed",
+            "args": [],
+            "cwd": "${workspaceFolder}/build-release/testbed",
+            "environment": [],
+            "externalConsole": false,
+            "MIMode": "gdb",
+            "setupCommands": [{ "text": "-enable-pretty-printing", "ignoreFailures": true }],
+            "preLaunchTask": "Build Release",
+            "windows": { "program": "${workspaceFolder}/build-release/testbed/testbed.exe", "miDebuggerPath": "gdb.exe",
+                         "setupCommands": [{ "text": "-enable-pretty-printing", "ignoreFailures": true }, { "text": "set auto-solib-add off" }] }
+        },
+        {
+            "name": "Testbed tests (Debug)",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/build/testbed/testbed",
+            "args": ["--test", "${input:tests}"],
+            "cwd": "${workspaceFolder}/build/testbed",
+            "environment": [],
+            "externalConsole": false,
+            "MIMode": "gdb",
+            "setupCommands": [{ "text": "-enable-pretty-printing", "ignoreFailures": true }],
+            "preLaunchTask": "Build Debug",
+            "windows": { "program": "${workspaceFolder}/build/testbed/testbed.exe", "miDebuggerPath": "gdb.exe",
                          "setupCommands": [{ "text": "-enable-pretty-printing", "ignoreFailures": true }, { "text": "set auto-solib-add off" }] }
         }
     ]

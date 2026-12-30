@@ -5,15 +5,17 @@ stage 6 as needed. Section 0 is how to use it, the rest is the design.
 
 ## 0. Using it
 
-Build the editor once, with Visual Studio's compiler:
+Build the editor, `veditor`, once, with Visual Studio's compiler. It needs Qt 6.5 or
+later (`C:/Qt/<version>/msvc2022_64` is found by itself, else set `CMAKE_PREFIX_PATH`);
+without Qt it is left out and the rest builds:
 
 ```
 cmake --build build-vs --config Release --target veditor
 build-vs/veditor/veditor.exe
 ```
 
-In VS Code, with this repository open: Run and Debug > **Standalone editor (MSVC
-Release)** > F5 builds and starts it (needs the C/C++ extension).
+In VS Code, with this repository open: Run and Debug > **Editor** > F5 builds
+and starts it (needs the C/C++ extension).
 
 | To | Do |
 |---|---|
@@ -50,7 +52,7 @@ How code is built and loaded decides what that folder looks like, so this is
 one design.
 
 **Not goals:** running code from people you don't trust (mods); a visual
-scripting language; moving the savanna into a project now (section 10).
+scripting language.
 
 ## 2. Recommendation
 
@@ -180,6 +182,8 @@ MyGame/
 ```
 
 - `code/` may be empty: a new project runs before any code exists.
+- `"code": "src"` names another folder for the sources (inside the project;
+  `sandbox/` does this).
 - Every `.cpp` under `code/` is compiled. The editor writes the CMake project
   into `.ve/build`; nobody edits it. Extra libraries go in the project file.
 - Asset paths are unchanged (`models/hut.glb`), so scenes and prefabs work as
@@ -228,8 +232,10 @@ optional class:
 
 ```cpp
 class MyGame : public ve::GameModule {
+    void registerContent() override;                          // meshes made in code: needed by cooking too
     void start(ve::Engine&) override;                         // passes, meshes, input
     void sceneLoaded(ve::Engine&, const Roots& roots) override; // spawn the player, HUD
+    std::string startScene(ve::Engine&, const std::string& scene) override; // e.g. a title screen's scene
     void stop(ve::Engine&) override;                          // undo start()
 };
 VE_GAME_MODULE(MyGame)
@@ -239,10 +245,13 @@ VE_GAME_MODULE(MyGame)
 
 | Program | What it is |
 |---|---|
-| `veditor` | The editor. Opens a project folder, or shows New / Open / Recent. Links `ve.dll`. |
+| `veditor` | The editor (section 6a). Opens a project folder, or shows New / Open / Recent. Links `ve.dll` and Qt 6. |
 | `veplayer` | Runs a project's game: used by Play, and to test without the editor. Links `ve.dll`. |
 | `MyGame.exe` | The shipped game: a small generated `main`, the game's code and the engine's static libraries. |
-| `savanna`, `testbed` | Unchanged, static. F2 keeps working in both. |
+| `testbed` | The engine's tests, static. The `editor.*` ones use `ve_editor` without a window around it. |
+
+The editor (`ve_editor`) is only in `veditor` (and the testbed): neither `ve.dll`,
+`veplayer` nor a packaged game has it.
 
 `ve.dll` is linked from the same object files as the static library, so the
 engine isn't compiled twice. It carries the engine **and** effects.
@@ -259,6 +268,47 @@ Play -> File > Package makes a folder to share.
 
 Changing project restarts the editor process: asset folders, cook cache and
 window settings are fixed when the `Engine` starts.
+
+## 6a. The desktop editor (`veditor/qt/`)
+
+Qt owns the window and the main loop; the engine draws into a window of its own
+inside it (`Viewport`, a `ve::WindowHost`) and gets its keyboard and mouse from it.
+Opening projects, building code, Play and packaging are in `veditor/src`, which knows
+nothing of Qt. Decision: D49.
+
+| What | State |
+|---|---|
+| Docking, floating windows, remembered layout, menus, toolbar, shortcuts, dialogs | native |
+| Hierarchy, inspector (every reflected field, several objects at once, prefabs) | native |
+| Start window: recent, new, open | native |
+| Assets (pictures, search, import settings, dragging into the view and onto fields), Code, project settings | native |
+| Creating splines, roads, rivers, lakes; save as prefab; unsaved work after a crash | native |
+| Asset editor (materials, biomes, plants) | native: a double-click in Assets |
+| World Builder | native: a window of its own (Window > World Builder) |
+| Terrain, foliage, spline, river and probe tools | native: the Tools panel shows those of the selected object; the river profile has a window |
+| Gizmo, icons, debug shapes, F1 overlay | drawn over the view by the engine's ImGui |
+
+**Adding to it.** Everything is registered with the `Shell` (`Shell.hpp`):
+
+- `addPanel({id, title, area, make})`: a dockable panel, listed in the Window menu.
+  `Area::Window`: a window of its own, closed until it is asked for.
+- `addCommand({id, menu, text, shortcut, icon, run, enabled, checked})`: a menu item,
+  and a toolbar button if it has an icon.
+- `addInspectorPart(type, part)`: a widget under the fields of a class or component.
+- `addTools(part)`: settings shown in the Tools panel while an object they are for is selected.
+- `Panel::commands`: what Ctrl+S / Z / Y do while the panel has the keyboard.
+- `Form` (`Form.hpp`): a page of labelled values from descriptions of them, with ranges,
+  tooltips and "back to the usual value": settings that aren't an object's fields.
+- `draggedAsset(data)` (`AssetDrag.hpp`): the asset file dragged onto a widget of yours.
+- `every(seconds, owner, update)`: follow the scene. Panels look at it a few times a
+  second instead of being told about changes.
+
+A component's fields need nothing: the inspector is made from reflection, a
+project's own components included. Change the scene through `ve::Editor`
+(`beginChange()` ... `endChange(label)` is one undo step), so undo and "unsaved" work.
+
+`tools/test_editor.py panels` clicks and types in the window; its other checks
+run whole projects.
 
 ## 7. Building and reloading
 
@@ -350,9 +400,10 @@ both, since `veplayer` loads modules the same way.
 
 ## 10. What happens to existing code
 
-- `savanna` stays as it is: an executable with its tests. Moving it into a
-  project is a later choice. What it would need: `main.cpp` split into the
-  `GameModule` hooks.
+- **Savanna is a project** (`sandbox/`, since 2026-12; D51): `veditor sandbox` edits
+  it, `veplayer sandbox` plays it, Game > Package the game ships it. Its `main.cpp`
+  became `src/Game.cpp`, a `GameModule`. It needs an editor built with Visual Studio:
+  projects with code don't build on Linux or with MinGW yet.
 - `templates/game` and `ve_setup_game` stay for games that want their own
   `main()`.
 - **D37** ("no DLLs") is narrowed by a new decision: shipped games remain
@@ -372,7 +423,7 @@ Each lands alone, with tests and docs.
 | **3** | Reload in place, guards, recovery file, safe start | a changed value shows within 2 s in a small project with fields kept; the null, throw and stack cases leave the editor running; breakpoints checked in both debuggers |
 | **4** | `veplayer`, Play in its own process, crash report, Stop on a stuck game | heap corruption, `abort()` and an endless loop leave the editor running |
 | **5** | Package: static `.exe`, cooked assets, shaders | the package runs on a machine without Visual Studio; one optimised program, as fast as one built directly |
-| **6** | As needed: game view inside the editor, live values from `veplayer`, the savanna as a project, Lua | - |
+| **6** | As needed: game view inside the editor, live values from `veplayer`, Lua. (The savanna as a project: done) | - |
 
 Stage 1 doesn't depend on the code option. Stages 2-4 do. If stage 3's reload
 proves unreliable, stages 2, 4 and 5 still give fast builds with a quick

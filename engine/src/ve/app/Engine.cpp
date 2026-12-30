@@ -1,3 +1,4 @@
+#include "ve/core/EditorHook.hpp"
 #include "ve/core/Engine.hpp"
 #include "ve/core/FileSystem.hpp"
 #include "ve/assets/DataAsset.hpp"
@@ -15,7 +16,7 @@
 #include "ve/core/Profiler.hpp"
 #include "ve/ui/Gui.hpp"
 #include "ve/core/Window.hpp"
-#include "ve/editor/Editor.hpp"
+#include "ve/core/WindowHost.hpp"
 #include "ve/gameplay/Interaction.hpp"
 #include "ve/gameplay/Placement.hpp"
 #include "ve/gameplay/ProxySet.hpp"
@@ -242,7 +243,6 @@ Engine::Engine(const EngineConfig& config) : m_config(config)
         // A dedicated server: nothing to look at or listen to.
         rs.headless = true;
         m_config.enableAudio = false;
-        m_config.enableEditor = false;
         m_config.width = std::min(m_config.width, 320);
         m_config.height = std::min(m_config.height, 180);
         log::info("Engine: dedicated server mode ({:.0f} ticks per second)", m_config.serverTickRate);
@@ -264,7 +264,6 @@ Engine::Engine(const EngineConfig& config) : m_config(config)
             validation = false;
             rs.rayTracing = false;
             rs.headless = true;
-            m_config.enableEditor = false;
             log::info("Engine: null GPU (nothing is drawn; {})", manifest.filename().string());
         } else {
             log::warn("Engine: {} not found: using the system's Vulkan driver", manifest.string());
@@ -310,8 +309,13 @@ Engine::Engine(const EngineConfig& config) : m_config(config)
     // Hidden until the first frame is drawn (run()).
     const bool sized = m_config.width > 0 && m_config.height > 0;
     if (!sized) m_config.width = 1600, m_config.height = 900;
-    m_window = std::make_unique<Window>(config.title, m_config.width, m_config.height, true, m_nullGpu);
-    if (!rs.headless && (!sized || m_config.windowMode != WindowMode::Windowed || m_config.display >= 0) &&
+    if (config.windowHost && !m_nullGpu) {
+        m_window = std::make_unique<Window>(*config.windowHost);
+        m_input.setCaptureHandler([host = config.windowHost](bool captured) { host->captureMouse(captured); });
+    } else {
+        m_window = std::make_unique<Window>(config.title, m_config.width, m_config.height, true, m_nullGpu);
+    }
+    if (!rs.headless && !m_window->host() && (!sized || m_config.windowMode != WindowMode::Windowed || m_config.display >= 0) &&
         !m_window->setDisplay({m_config.windowMode, sized ? m_config.width : 0, sized ? m_config.height : 0, m_config.display}))
         log::warn("Engine: the display can't be set up as asked: starting in a window");
     m_renderer = std::make_unique<Renderer>();
@@ -361,10 +365,6 @@ Engine::Engine(const EngineConfig& config) : m_config(config)
     });
     m_scene = std::make_unique<Scene>();
     registerAllTypes(); // reflection: scene files + editor
-    if (m_config.enableEditor) {
-        m_editor = std::make_unique<Editor>();
-        m_editor->init(*this);
-    }
     if (const char* b = std::getenv("VE_BENCH"); b && *b) {
         m_bench = std::make_unique<Benchmark>();
         unsigned frames = 120, warmup = 30;
@@ -481,50 +481,59 @@ void Engine::pollEvents()
 
 void Engine::run()
 {
-    using Clock = std::chrono::steady_clock;
-    m_running = true;
-    auto last = Clock::now();
-    const auto startTime = last;
-
-    while (m_running) {
-        pollEvents();
-        if (!m_running) break;
-        if (m_window->isMinimized()) {
-            m_window->waitForEvent();
-            last = Clock::now(); // don't count time spent minimized
-            continue;
-        }
-
-        const auto now = Clock::now();
-        float realDt = std::chrono::duration<float>(now - last).count();
-        last = now;
-        realDt = std::min(realDt, 0.25f); // clamp hitches (debugger breaks, loading)
-        if (m_fixedFrameDt > 0.0f) realDt = m_fixedFrameDt; // VE_FIXED_DT: simulate a steady frame rate (tests)
-
-        m_time.unscaledDeltaTime = realDt;
-        m_time.deltaTime = realDt * m_time.timeScale;
-        m_time.time += m_time.deltaTime;
-        m_time.realTime = std::chrono::duration<float>(now - startTime).count();
-        m_time.fixedDeltaTime = m_config.fixedTimestep;
-        const bool loadingFrame = loading();
-        if (m_bench) m_bench->frameStart = threadCpuMs();
-        Profiler::get().beginFrame();
-        tickFrame();
-        Profiler::get().endFrame();
-        // The window appears with its first frame (a black, unresponsive
-        // window while the engine starts up looks hung).
-        if (!m_windowShown) {
-            m_windowShown = true;
-            if (!m_renderer->settings().headless) m_window->show();
-        }
-        if (m_bench && !loadingFrame) benchFrame(std::chrono::duration<float, std::milli>(Clock::now() - now).count());
-        ++m_time.frameCount;
-        if (m_server) { // (a server ticks at a steady rate instead of as fast as it can draw)
-            const auto next = now + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1.0 / std::max(1.0f, m_config.serverTickRate)));
-            std::this_thread::sleep_until(next);
-        }
+    while (step()) {
     }
+    finish();
+}
 
+bool Engine::step()
+{
+    using Clock = std::chrono::steady_clock;
+    if (!m_looping) {
+        m_looping = m_running = true;
+        m_loopStart = m_lastFrame = Clock::now();
+    }
+    pollEvents();
+    if (!m_running) return false;
+    if (m_window->isMinimized()) {
+        if (!m_window->host()) m_window->waitForEvent(); // (a host has its own loop to wait in)
+        m_lastFrame = Clock::now(); // don't count time spent minimized
+        return true;
+    }
+    const auto now = Clock::now();
+    float realDt = std::chrono::duration<float>(now - m_lastFrame).count();
+    m_lastFrame = now;
+    realDt = std::min(realDt, 0.25f); // clamp hitches (debugger breaks, loading)
+    if (m_fixedFrameDt > 0.0f) realDt = m_fixedFrameDt; // VE_FIXED_DT: simulate a steady frame rate (tests)
+
+    m_time.unscaledDeltaTime = realDt;
+    m_time.deltaTime = realDt * m_time.timeScale;
+    m_time.time += m_time.deltaTime;
+    m_time.realTime = std::chrono::duration<float>(now - m_loopStart).count();
+    m_time.fixedDeltaTime = m_config.fixedTimestep;
+    const bool loadingFrame = loading();
+    if (m_bench) m_bench->frameStart = threadCpuMs();
+    Profiler::get().beginFrame();
+    tickFrame();
+    Profiler::get().endFrame();
+    // The window appears with its first frame (a black, unresponsive
+    // window while the engine starts up looks hung).
+    if (!m_windowShown) {
+        m_windowShown = true;
+        if (!m_renderer->settings().headless) m_window->show();
+    }
+    if (m_bench && !loadingFrame) benchFrame(std::chrono::duration<float, std::milli>(Clock::now() - now).count());
+    ++m_time.frameCount;
+    if (m_server) { // (a server ticks at a steady rate instead of as fast as it can draw)
+        const auto next = now + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1.0 / std::max(1.0f, m_config.serverTickRate)));
+        std::this_thread::sleep_until(next);
+    }
+    return m_running;
+}
+
+void Engine::finish()
+{
+    m_looping = m_running = false;
     m_renderer->device().waitIdle();
     m_ui->shutdown();
 }
@@ -672,6 +681,12 @@ bool Engine::compilesBlockLoading()
     if (c.pipelinesPending == 0) return false;
     m_loadStatus = "Compiling shaders";
     return true;
+}
+
+void Engine::setEditor(std::unique_ptr<EditorHook> editor)
+{
+    if (m_editor) m_editor->shutdown();
+    m_editor = std::move(editor);
 }
 
 bool Engine::editorPaused() const

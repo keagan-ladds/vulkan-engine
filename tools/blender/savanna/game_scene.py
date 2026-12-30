@@ -11,7 +11,7 @@ figs, sausage trees, guarri and tall thatching grass; kopjes of granite blocks w
 stones in the grass (``rocks.py``); and a dirt track. The numbers of the layers are in ``TREES``, ``LOWS``,
 ``ROCKS`` and ``GRASS``; edit them here (or in the editor, then copy them back) and run this again.
 
-Load it with ``SAVANNA_SCENE=scenes/savanna_foliage.json`` (docs/21-savanna-foliage.md).
+Load it with ``veplayer sandbox --scene scenes/savanna_foliage.json`` (docs/21-savanna-foliage.md).
 """
 import argparse
 import json

@@ -1,5 +1,7 @@
 #include "ve/core/Window.hpp"
 
+#include "ve/core/WindowHost.hpp"
+
 #include <SDL.h>
 #include <SDL_vulkan.h>
 
@@ -39,6 +41,16 @@ Window::Window(const std::string& title, int width, int height, bool hidden, boo
     }
 }
 
+Window::Window(WindowHost& host) : m_host(&host)
+{
+    SDL_SetMainReady();
+    // No video: the host has the window, and sends its keyboard and mouse as events.
+    if (SDL_Init(SDL_INIT_EVENTS | SDL_INIT_GAMECONTROLLER) != 0) {
+        throw std::runtime_error(std::string("SDL_Init failed: ") + SDL_GetError());
+    }
+    m_size = drawableSize();
+}
+
 Window::~Window()
 {
     if (m_window) {
@@ -58,7 +70,7 @@ void Window::processEvent(const SDL_Event& event)
 {
     if (event.type == SDL_QUIT) {
         m_shouldClose = true;
-    } else if (event.type == SDL_WINDOWEVENT) {
+    } else if (event.type == SDL_WINDOWEVENT && m_window) {
         switch (event.window.event) {
         case SDL_WINDOWEVENT_SIZE_CHANGED: m_resized = true; break;
         case SDL_WINDOWEVENT_MINIMIZED: m_minimized = true; break;
@@ -74,9 +86,21 @@ void Window::processEvent(const SDL_Event& event)
 
 bool Window::consumeResized()
 {
+    if (m_host) {
+        const VkExtent2D now = drawableSize();
+        m_resized |= now.width != m_size.width || now.height != m_size.height;
+        m_size = now;
+    }
     const bool r = m_resized;
     m_resized = false;
     return r;
+}
+
+bool Window::isMinimized() const
+{
+    if (!m_host) return m_minimized;
+    const glm::ivec2 size = m_host->pixels();
+    return m_host->minimized() || size.x <= 0 || size.y <= 0;
 }
 
 void Window::waitForEvent() const
@@ -86,6 +110,7 @@ void Window::waitForEvent() const
 
 void Window::setTitle(const std::string& title)
 {
+    if (m_host) m_host->setTitle(title);
     if (m_window) SDL_SetWindowTitle(m_window, title.c_str());
 }
 
@@ -130,8 +155,8 @@ DisplaySettings Window::display() const
 {
     DisplaySettings now;
     if (!m_window) {
-        now.width = int(m_size.width);
-        now.height = int(m_size.height);
+        now.width = int(drawableSize().width);
+        now.height = int(drawableSize().height);
         return now;
     }
     const Uint32 full = SDL_GetWindowFlags(m_window) & SDL_WINDOW_FULLSCREEN_DESKTOP; // (contains the bit of SDL_WINDOW_FULLSCREEN)
@@ -180,6 +205,10 @@ std::vector<std::string> Window::displayNames() const
 
 VkExtent2D Window::drawableSize() const
 {
+    if (m_host) {
+        const glm::ivec2 size = glm::max(m_host->pixels(), glm::ivec2(0));
+        return {uint32_t(size.x), uint32_t(size.y)};
+    }
     if (m_windowless) return m_size;
     int w = 0, h = 0;
     SDL_Vulkan_GetDrawableSize(m_window, &w, &h);
@@ -188,7 +217,7 @@ VkExtent2D Window::drawableSize() const
 
 glm::vec2 Window::size() const
 {
-    if (m_windowless) return {float(m_size.width), float(m_size.height)};
+    if (!m_window) return {float(drawableSize().width), float(drawableSize().height)};
     int w = 0, h = 0;
     SDL_GetWindowSize(m_window, &w, &h);
     return {float(w), float(h)};
@@ -196,6 +225,7 @@ glm::vec2 Window::size() const
 
 float Window::displayScale() const
 {
+    if (m_host) return std::max(1.0f, m_host->displayScale());
     if (m_windowless) return 1.0f;
 #ifdef _WIN32
     float dpi = 0.0f;
@@ -211,6 +241,7 @@ float Window::displayScale() const
 
 std::vector<const char*> Window::requiredVulkanExtensions() const
 {
+    if (m_host) return m_host->vulkanExtensions();
     if (m_windowless) return {VK_KHR_SURFACE_EXTENSION_NAME, VK_EXT_HEADLESS_SURFACE_EXTENSION_NAME};
     unsigned int count = 0;
     if (!SDL_Vulkan_GetInstanceExtensions(m_window, &count, nullptr)) {
@@ -223,6 +254,7 @@ std::vector<const char*> Window::requiredVulkanExtensions() const
 
 VkSurfaceKHR Window::createSurface(VkInstance instance) const
 {
+    if (m_host) return m_host->createSurface(instance);
     VkSurfaceKHR surface = VK_NULL_HANDLE;
     if (m_windowless) {
         auto create = reinterpret_cast<PFN_vkCreateHeadlessSurfaceEXT>(vkGetInstanceProcAddr(instance, "vkCreateHeadlessSurfaceEXT"));

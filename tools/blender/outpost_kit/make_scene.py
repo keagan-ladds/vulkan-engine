@@ -4,7 +4,7 @@ settlement at a crossroads built from the outpost kit's prefabs
 (make_kit.py).
 
     python3 tools/blender/outpost_kit/make_scene.py
-    SAVANNA_SCENE=scenes/outpost.json ./savanna        (from build/bin)
+    ./veplayer ../../sandbox --scene scenes/outpost.json        (from build-vs/veditor)
 
 The world around it (terrain and its biomes, weather, day and night, the
 savannah's trees, rocks and grass) is copied from scenes/savanna.json, so the

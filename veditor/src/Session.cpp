@@ -1,18 +1,13 @@
 #include "Session.hpp"
 
-#include "FolderDialog.hpp"
 #include "Settings.hpp"
 
 #include <ve/core/Engine.hpp>
 #include <ve/core/Log.hpp>
-#include <ve/core/Window.hpp>
 #include <ve/render/Renderer.hpp>
 #include <ve/render/ShaderHotReload.hpp>
 #include <ve/scene/Scene.hpp>
 #include <vfx/SceneEnvironment.hpp>
-
-#include <SDL.h>
-#include <imgui.h>
 
 #include <cctype>
 #include <format>
@@ -44,24 +39,14 @@ void writeFile(const fs::path& path, const std::string& text)
     fs::rename(temporary, path, ec);
 }
 
-void openFolderInCode(const fs::path& folder) { openSource(folder.generic_string() + "/", 0); }
-
-const ImVec4 kRed(1.0f, 0.45f, 0.4f, 1.0f), kYellow(1.0f, 0.82f, 0.4f, 1.0f), kGreen(0.55f, 0.85f, 0.55f, 1.0f);
-
 } // namespace
 
-Session::Session(ve::GameProject project, ve::Engine& engine)
-    : m_project(std::move(project)), m_engine(engine), m_editor(*engine.editor()), m_settings(m_project, engine), m_code(engine, true), m_build(m_project)
+Session::Session(ve::GameProject project, ve::Engine& engine, ve::EditorHost host)
+    : m_project(std::move(project)), m_engine(engine), m_editor(*ve::Editor::of(engine)), m_settings(m_project, engine), m_code(engine, true), m_build(m_project)
 {
-    ve::EditorHost host;
     host.title = m_project.name;
     host.newScene = ve::GameProject::starterScene();
-    host.fileMenu = [this] { drawFileMenu(); };
-    host.menus = [this] { drawMenus(); };
-    host.panels = [this] {
-        update();
-        drawPanels();
-    };
+    host.update = [this] { update(); };
     host.play = [this] {
         if (m_game.running()) {
             m_game.stop();
@@ -81,7 +66,7 @@ Session::Session(ve::GameProject project, ve::Engine& engine)
             return;
         }
         if (m_faults.size() < 200) m_faults.push_back({fault, object});
-        m_panel = true;
+        m_codeNotice = true;
         m_editor.showStatus("Game code: " + fault.summary(), 8.0f);
     };
     // Shaders are recompiled by the engine; their errors belong in the same list.
@@ -90,7 +75,7 @@ Session::Session(ve::GameProject project, ve::Engine& engine)
         if (e.type == ve::CompileEvent::Type::Failed) {
             m_shaderErrors = parseBuildOutput(e.error, m_project.folder);
             m_shaderFile = e.name;
-            m_panel = true;
+            m_codeNotice = true;
         } else if (e.name == m_shaderFile) {
             m_shaderErrors.clear();
         }
@@ -99,7 +84,7 @@ Session::Session(ve::GameProject project, ve::Engine& engine)
     // What the last session left behind when it didn't end normally.
     if (const auto mark = readJson(loadingMark()); mark && mark->is_object()) {
         m_blocked = mark->value("module", std::string());
-        m_panel = true;
+        m_codeNotice = true;
         ve::log::warn("Code: the editor stopped while loading {}: it waits until the code changes", m_blocked.string());
     }
     if (auto left = readJson(recoveryFile()); left && left->is_object() && left->contains("scene")) m_recovery = std::move(*left);
@@ -152,7 +137,7 @@ void Session::update()
     if (m_seenBuilds != m_build.builds()) {
         m_seenBuilds = m_build.builds();
         if (m_build.state() == CodeBuild::State::Failed) {
-            m_panel = true;
+            m_codeNotice = true;
         } else if (auto* reload = m_engine.renderer().shaderHotReload()) {
             reload->watch(m_project.generated() / "shaders"); // (new ones)
         }
@@ -178,12 +163,17 @@ void Session::update()
         });
     }
     if (m_game.update() && !m_game.result().empty()) {
-        m_panel = true;
+        m_codeNotice = true;
         m_editor.showStatus("The game stopped: " + m_game.result(), 10.0f);
+    }
+    if (m_game.running()) {
+        // The game needs the graphics card more: drawing the same big scene flat out here can hold up its frames for good.
+        std::this_thread::sleep_until(m_lastFrame + std::chrono::milliseconds(33));
+        m_lastFrame = std::chrono::steady_clock::now();
     }
     if (m_package.update()) {
         m_editor.showStatus(m_package.status(), 10.0f);
-        if (!m_package.ok()) m_panel = true;
+        if (!m_package.ok()) m_codeNotice = true;
     }
     if (m_editor.unsavedChanges() && std::chrono::steady_clock::now() >= m_nextRecovery) writeRecovery();
     if (!m_editor.unsavedChanges() && !canRecover() && m_nextRecovery.time_since_epoch().count() != 0) {
@@ -207,7 +197,7 @@ void Session::loadCode()
         m_markFrames = 60; // (its objects run a while before it counts as harmless)
         if (ok) m_editor.showStatus(std::format("Code loaded (built in {:.1f} s)", m_build.seconds()));
         else {
-            m_panel = true;
+            m_codeNotice = true;
             m_editor.showStatus("The code can't be loaded: " + m_code.error(), 8.0f);
         }
     });
@@ -237,6 +227,7 @@ bool Session::newComponent(const std::string& name)
     std::error_code ec;
     if (!good || fs::exists(file, ec)) return false;
     writeFile(file, std::format(R"(#include <ve/ve.hpp>
+#include <thread>
 
 class {0} : public ve::Component {{
 public:
@@ -303,218 +294,76 @@ void Session::switchTo(const fs::path& folder)
 }
 
 // -----------------------------------------------------------------------------
-// Menus and windows
+// What the menus do, what the panels show
 // -----------------------------------------------------------------------------
 
-void Session::drawFileMenu()
+void Session::startWithOpenScene()
 {
     const std::string& scene = m_editor.scenePath();
-    const bool isStart = scene == m_project.startScene;
-    if (ImGui::MenuItem("Start the game with this scene", nullptr, isStart, !scene.empty() && !isStart)) {
-        const std::string before = std::exchange(m_project.startScene, scene);
-        std::string error;
-        if (m_project.save(&error)) {
-            m_editor.showStatus("The game starts with " + scene);
-        } else {
-            m_project.startScene = before;
-            m_editor.showStatus("Can't save the project: " + error, 8.0f);
-        }
-    }
-    ImGui::Separator();
-    if (ImGui::BeginMenu("Open project")) {
-        for (const fs::path& p : recentProjects())
-            if (p != m_project.folder && ImGui::MenuItem(p.string().c_str())) switchTo(p);
-        if (hasFolderDialog() && ImGui::MenuItem("Browse..."))
-            if (const auto folder = pickFolder(m_engine.window().handle(), m_project.folder.parent_path())) switchTo(*folder);
-        ImGui::EndMenu();
-    }
-    if (ImGui::MenuItem("Show the project's folder")) SDL_OpenURL(("file:///" + m_project.folder.generic_string()).c_str());
-}
-
-void Session::drawMenus()
-{
-    if (ImGui::BeginMenu("Scene")) {
-        if (ImGui::MenuItem("Environment: sky, clouds, fog")) editEnvironment();
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("This scene's own, saved with it (added if it has none yet).\nChange it in the inspector.");
-        ImGui::EndMenu();
-    }
-    if (ImGui::BeginMenu("Code")) {
-        const bool can = m_build.state() != CodeBuild::State::Unsupported;
-        if (ImGui::MenuItem("New component...")) m_askName = true;
-        if (ImGui::MenuItem("Open the project in VS Code")) openFolderInCode(m_project.folder);
-        if (ImGui::MenuItem("Build again", nullptr, false, can)) m_build.rebuild();
-        ImGui::Separator();
-        ImGui::MenuItem("Code window", nullptr, &m_panel);
-        ImGui::EndMenu();
-    }
-    if (ImGui::BeginMenu("Game")) {
-        if (m_game.running()) {
-            if (ImGui::MenuItem("Stop", "F2")) m_game.stop();
-        } else {
-            if (ImGui::MenuItem("Play in its own window", nullptr, false, GameRun::available())) play();
-            if (ImGui::MenuItem("Play here, in the editor")) m_editor.setMode(Mode::Play);
-        }
-        ImGui::Separator();
-        ImGui::MenuItem("Project settings...", nullptr, &m_settings.open);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("The whole game's window, renderer options and effects.");
-        if (ImGui::MenuItem("Package the game", nullptr, false, !m_package.running() && m_build.state() != CodeBuild::State::Unsupported)) {
-            // (What is saved is what is packaged.)
-            m_editor.confirmUnsaved([this] { m_package.start(m_project); });
-        }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("One optimised program with its assets, in the project's builds folder.");
-        if (m_package.ok() && ImGui::MenuItem("Show the package")) SDL_OpenURL(("file:///" + m_package.folder().generic_string()).c_str());
-        ImGui::Separator();
-        if (ImGui::MenuItem("F2 plays in its own window", nullptr, playInWindow, GameRun::available())) playInWindow = !playInWindow;
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Its own window: nothing the game does can hurt the editor.\nHere: starts at once, and you can look at its objects.");
-        ImGui::EndMenu();
+    if (scene.empty() || scene == m_project.startScene) return;
+    const std::string before = std::exchange(m_project.startScene, scene);
+    std::string error;
+    if (m_project.save(&error)) {
+        m_editor.showStatus("The game starts with " + scene);
+    } else {
+        m_project.startScene = before;
+        m_editor.showStatus("Can't save the project: " + error, 8.0f);
     }
 }
 
-void Session::drawPanels()
+void Session::packageGame()
 {
-    // The build at a glance, top right of the view.
-    const char* text = nullptr;
-    ImVec4 color = kYellow;
-    std::string made;
-    if (m_build.state() == CodeBuild::State::Building) {
-        text = "Building the code...";
-    } else if (m_build.state() == CodeBuild::State::Failed) {
-        text = m_loaded.empty() ? "The code doesn't build" : "The code doesn't build: older code is running";
-        color = kRed;
-    }
-    if (m_package.running()) {
-        made = "Packaging: " + m_package.status() + "...";
-        text = made.c_str();
-        color = kYellow;
-    }
-    if (m_game.running()) {
-        made = std::format("The game is running ({:.0f} s): F2 stops it", m_game.seconds());
-        text = made.c_str();
-        color = kGreen;
-    }
-    if (text) {
-        ImGui::SetNextWindowPos({ImGui::GetIO().DisplaySize.x * 0.5f, 34.0f}, ImGuiCond_Always, {0.5f, 0.0f});
-        ImGui::SetNextWindowBgAlpha(0.85f);
-        if (ImGui::Begin("##codestate", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings |
-                                                     ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoMove)) {
-            ImGui::TextColored(color, "%s", text);
-            if (m_game.running()) {
-                ImGui::SameLine();
-                if (ImGui::SmallButton("Stop")) m_game.stop();
-            }
-        }
-        ImGui::End();
-    }
-    // (F2 while the game's window has the keyboard goes to the game.)
-    drawPopups();
-    m_settings.draw();
-    if (m_panel) drawProblems();
+    if (m_package.running() || m_build.state() == CodeBuild::State::Unsupported) return;
+    // (What is saved is what is packaged.)
+    m_editor.confirmUnsaved([this] { m_package.start(m_project); });
 }
 
-void Session::drawProblems()
+bool Session::askRecovery() const { return canRecover() && m_opened && !m_engine.loading(); }
+
+std::string Session::codeState() const
 {
-    const ImVec2 display = ImGui::GetIO().DisplaySize;
-    ImGui::SetNextWindowPos({290.0f, display.y - 280.0f}, ImGuiCond_FirstUseEver); // over the asset browser
-    ImGui::SetNextWindowSize({std::max(400.0f, display.x - 660.0f), 280.0f}, ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowBgAlpha(1.0f); // (it lies over the asset browser)
-    if (!ImGui::Begin("Code", &m_panel)) {
-        ImGui::End();
-        return;
-    }
     switch (m_build.state()) {
-    case CodeBuild::State::NoCode: ImGui::TextDisabled("No code yet: Code > New component."); break;
-    case CodeBuild::State::Unsupported: ImGui::TextWrapped("%s", m_build.problem().c_str()); break;
-    case CodeBuild::State::Building: ImGui::TextColored(kYellow, "Building..."); break;
-    case CodeBuild::State::Failed: ImGui::TextColored(kRed, "The build failed after %.1f s.%s", m_build.seconds(), m_loaded.empty() ? "" : " The older code is still running."); break;
-    case CodeBuild::State::Ready:
-        if (m_build.builds() == 0) ImGui::TextColored(kGreen, "Up to date");
-        else ImGui::TextColored(kGreen, "Built in %.1f s", m_build.seconds());
-        break;
+    case CodeBuild::State::NoCode: return "No code yet: Code > New component.";
+    case CodeBuild::State::Unsupported: return m_build.problem();
+    case CodeBuild::State::Building: return "Building...";
+    case CodeBuild::State::Failed: return std::format("The build failed after {:.1f} s.{}", m_build.seconds(), m_loaded.empty() ? "" : " The older code is still running.");
+    case CodeBuild::State::Ready: return m_build.builds() == 0 ? "Up to date" : std::format("Built in {:.1f} s", m_build.seconds());
     }
-    if (safeStart()) {
-        ImGui::TextColored(kYellow, "The editor stopped while this code was loading, so it isn't loaded now. Change it, or");
-        ImGui::SameLine();
-        if (ImGui::SmallButton("load it anyway")) loadAnyway();
-    }
-    if (ImGui::BeginTabBar("##tabs")) {
-        if (ImGui::BeginTabItem("Problems")) {
-            ImGui::BeginChild("##list");
-            int row = 0;
-            auto place = [](const fs::path& file, int line) {
-                return file.empty() ? std::string() : file.filename().string() + (line > 0 ? ":" + std::to_string(line) : "");
-            };
-            auto entry = [&](const ImVec4& tint, const std::string& where, const std::string& what, const fs::path& file, int line) {
-                ImGui::PushID(row++);
-                ImGui::PushStyleColor(ImGuiCol_Text, tint);
-                const bool clicked = ImGui::Selectable((where + (where.empty() ? "" : "  ") + what).c_str());
-                ImGui::PopStyleColor();
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s%s%s", what.c_str(), file.empty() ? "" : "\n", file.empty() ? "" : (file.string() + "\nClick to open it.").c_str());
-                if (clicked && !file.empty()) openSource(file, line);
-                ImGui::PopID();
-            };
-            for (const std::vector<BuildMessage>* list : {&std::as_const(m_shaderErrors), &m_build.messages()})
-                for (const BuildMessage& m : *list)
-                    entry(m.error ? kRed : kYellow, place(m.file, m.line), (m.code.empty() ? "" : m.code + ": ") + m.text, m.file, m.line);
-            if (!m_code.error().empty()) entry(kRed, "", m_code.error(), {}, 0);
-            if (!m_game.result().empty()) {
-                const auto& crash = m_game.crash();
-                entry(kRed, "", "The game stopped: " + m_game.result(), crash ? fs::path(crash->file) : fs::path(), crash ? crash->line : 0);
-                if (crash)
-                    for (const std::string& call : crash->stack) ImGui::TextDisabled("        %s", call.c_str());
-            }
-            for (const CaughtFault& f : m_faults) {
-                entry(kRed, f.object.empty() ? "" : "'" + f.object + "'", f.fault.summary() + (f.count > 1 ? std::format("  (x{})", f.count) : ""), f.fault.file, f.fault.line);
-                if (f.fault.crash) ImGui::TextDisabled("        Its object is switched off. Save and restart the editor if it behaves oddly after this.");
-            }
-            if (row == 0) ImGui::TextDisabled("None");
-            ImGui::EndChild();
-            ImGui::EndTabItem();
-        }
-        auto log = [](const char* name, const std::string& all) {
-            if (!ImGui::BeginTabItem(name)) return;
-            ImGui::BeginChild("##text", {0, 0}, 0, ImGuiWindowFlags_HorizontalScrollbar);
-            ImGui::TextUnformatted(all.data(), all.data() + all.size());
-            if (ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 30.0f) ImGui::SetScrollHereY(1.0f);
-            ImGui::EndChild();
-            ImGui::EndTabItem();
-        };
-        log("Build output", m_build.output());
-        log("Game output", m_game.log());
-        if (!m_package.output().empty()) log("Package output", m_package.output());
-        ImGui::EndTabBar();
-    }
-    ImGui::End();
+    return {};
 }
 
-void Session::drawPopups()
+Activity Session::activity() const
 {
-    const ImVec2 centre = {ImGui::GetIO().DisplaySize.x * 0.5f, ImGui::GetIO().DisplaySize.y * 0.4f};
-    if (std::exchange(m_askName, false)) ImGui::OpenPopup("New component");
-    ImGui::SetNextWindowPos(centre, ImGuiCond_Appearing, {0.5f, 0.5f});
-    if (ImGui::BeginPopupModal("New component", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-        ImGui::TextUnformatted("The name of its class (letters, digits, _):");
-        if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
-        const bool enter = ImGui::InputText("##name", m_name, sizeof(m_name), ImGuiInputTextFlags_EnterReturnsTrue);
-        if (ImGui::Button("Create") || enter) {
-            if (newComponent(m_name)) ImGui::CloseCurrentPopup();
-            else m_editor.showStatus("That name can't be used, or code/ has such a file already", 5.0f);
+    using Kind = Activity::Kind;
+    if (m_game.running()) return {Kind::Playing, std::format("The game is running ({:.0f} s): F2 stops it", m_game.seconds())};
+    if (m_package.running()) return {Kind::Working, "Packaging: " + m_package.status() + "..."};
+    if (m_build.state() == CodeBuild::State::Building) return {Kind::Working, "Building the code..."};
+    if (m_build.state() == CodeBuild::State::Failed) return {Kind::Failed, m_loaded.empty() ? "The code doesn't build" : "The code doesn't build: older code is running"};
+    return {};
+}
+
+std::vector<Problem> Session::problems() const
+{
+    std::vector<Problem> out;
+    for (const std::vector<BuildMessage>* list : {&m_shaderErrors, &m_build.messages()})
+        for (const BuildMessage& m : *list)
+            out.push_back({m.error, m.file.empty() ? std::string() : m.file.filename().string() + (m.line > 0 ? ":" + std::to_string(m.line) : ""), (m.code.empty() ? "" : m.code + ": ") + m.text, m.file, m.line, {}});
+    if (!m_code.error().empty()) out.push_back({.text = m_code.error()});
+    if (!m_game.result().empty()) {
+        Problem p{.text = "The game stopped: " + m_game.result()};
+        if (const auto& crash = m_game.crash()) {
+            p.file = crash->file;
+            p.line = crash->line;
+            p.details = crash->stack;
         }
-        ImGui::SameLine();
-        if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
-        ImGui::EndPopup();
+        out.push_back(std::move(p));
     }
-    // (Once the start scene is open: recovering replaces it.)
-    if (canRecover() && m_opened && !m_engine.loading() && !ImGui::IsPopupOpen("Unsaved work")) ImGui::OpenPopup("Unsaved work");
-    ImGui::SetNextWindowPos(centre, ImGuiCond_Appearing, {0.5f, 0.5f});
-    if (ImGui::BeginPopupModal("Unsaved work", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-        const std::string path = m_recovery.is_object() ? m_recovery.value("path", std::string()) : std::string();
-        ImGui::Text("The editor didn't end normally last time. Changes to %s weren't saved.", path.empty() ? "a new scene" : path.c_str());
-        if (ImGui::Button("Open them")) recover(true);
-        ImGui::SameLine();
-        if (ImGui::Button("Throw them away")) recover(false);
-        if (!canRecover()) ImGui::CloseCurrentPopup();
-        ImGui::EndPopup();
+    for (const CaughtFault& f : m_faults) {
+        Problem p{true, f.object.empty() ? "" : "'" + f.object + "'", f.fault.summary() + (f.count > 1 ? std::format("  (x{})", f.count) : ""), f.fault.file, f.fault.line, {}};
+        if (f.fault.crash) p.details = {"Its object is switched off. Save and restart the editor if it behaves oddly after this."};
+        out.push_back(std::move(p));
     }
+    return out;
 }
 
 } // namespace veditor

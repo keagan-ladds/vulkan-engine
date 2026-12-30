@@ -35,9 +35,17 @@ class RenderPass;
 class GameModule {
 public:
     virtual ~GameModule() = default;
+    /// What cooking has to know besides the component types: ve::MeshLibrary meshes, generated data. Called
+    /// before start(), and by a packaged game's cook without an Engine: use no Engine::get() here.
+    virtual void registerContent() {}
     /// The code was loaded, before any scene: add render passes, input
     /// actions, registered meshes. Runs in the editor too (also in Edit mode).
     virtual void start([[maybe_unused]] Engine& engine) {}
+    /// Where the game begins: a title screen's scene, say. Not asked when a scene is asked for by name, as the
+    /// editor's Play does, which starts in the open one.
+    /// @param scene the project's start scene (an asset path)
+    /// @return the scene to open first (an asset path)
+    virtual std::string startScene([[maybe_unused]] Engine& engine, const std::string& scene) { return scene; }
     /// The game starts in a scene that is in place (its objects may not have
     /// had their start() yet): spawn the player and the HUD. In the editor when Play is pressed, not in Edit mode.
     /// @param roots the scene's objects without a parent
@@ -53,6 +61,8 @@ struct GameModuleFactory {
     /// @param make creates the module
     explicit GameModuleFactory(std::unique_ptr<GameModule> (*make)());
 };
+/// GameModule::registerContent of the code linked into this program, if it has a module (a packaged game's --cook).
+void registerLinkedContent();
 } // namespace detail
 
 /// Loads a project's code and calls it. One per program, made after the Engine
@@ -83,6 +93,9 @@ public:
     /// Why the last load() failed.
     const std::string& error() const { return m_error; }
 
+    /// The scene the game wants to begin in (GameModule::startScene).
+    /// @param scene the project's start scene, the answer without a module
+    std::string startScene(const std::string& scene);
     /// Tells the game its scene is in place (GameModule::sceneLoaded).
     void sceneLoaded();
     /// Switched off objects (guard) run again: when Play starts or stops.

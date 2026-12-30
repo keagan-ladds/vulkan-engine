@@ -12,8 +12,8 @@ mesh, and the engine switches between them on the GPU.
 
 ```bash
 cd build/bin
-SAVANNA_SCENE=scenes/outpost.json ./savanna          # the kit's own test scene (F2: the editor)
-SAVANNA_SCENE=scenes/showcase.json ./savanna         # the hero buildings, dressed (13-showcase.md)
+./veplayer ../../sandbox --scene scenes/outpost.json          # the kit's own test scene (or open it in the editor)
+./veplayer ../../sandbox --scene scenes/showcase.json         # the hero buildings, dressed (13-showcase.md)
 ```
 
 ## What's in it
@@ -142,11 +142,10 @@ fence lines) or in the editor (Create > Prefab).
 
 | View | Command (in `build/bin`, add `VE_HEADLESS=1 VE_CAPTURE=shot.png VE_CAPTURE_FRAME=40 VE_BENCH=4,44`) |
 |---|---|
-| Street, from the west checkpoint | `SAVANNA_SCENE=scenes/outpost.json SAVANNA_POSE=-52,5.8,2.5,-95,0 ./savanna` |
-| From above the east end | `SAVANNA_SCENE=scenes/outpost.json SAVANNA_POSE=44,11,9,80,-12 ./savanna` |
-| From 200 m (far levels) | `SAVANNA_SCENE=scenes/outpost.json SAVANNA_POSE=-150,22,60,-112,-6 ./savanna` |
+| Street, from the west checkpoint | `SAVANNA_POSE=-52,5.8,2.5,-95,0 ./veplayer ../../sandbox --scene scenes/outpost.json` |
+| From above the east end | `SAVANNA_POSE=44,11,9,80,-12 ./veplayer ../../sandbox --scene scenes/outpost.json` |
+| From 200 m (far levels) | `SAVANNA_POSE=-150,22,60,-112,-6 ./veplayer ../../sandbox --scene scenes/outpost.json` |
 
-`SAVANNA_AUTOTEST=1` loads one kit model and prints `[autotest] model LODs:`
-lines (node pairing, switch sizes, batching, collider). The F1 overlay's
+The F1 overlay's
 instancing section (`Camera per LOD: a / b / c / d`) shows the levels change
 as you walk away from the settlement.

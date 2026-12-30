@@ -6,6 +6,7 @@
 //   code     a component written in code/ is built, loaded, changed while the scene is open; errors are listed
 //   faults   mistakes in the editor and in "Play here" are caught; reloading while playing
 //   play     the game in its own process: ends, crashes, aborts, corrupts the heap, hangs
+//   project  any project with code, the way a user opens it: it builds, its scene has no unknown types, it plays
 //   settings a scene's Environment and the project's settings: shown at once, saved, reset for the next scene
 //   reopen   what "edit" saved is there again, unsaved-changes bookkeeping, a damaged scene is refused
 
@@ -19,6 +20,7 @@
 #include <ve/editor/Editor.hpp>
 #include <ve/render/Renderer.hpp>
 #include <ve/scene/Components.hpp>
+#include <ve/scene/MissingType.hpp>
 #include <ve/scene/Reflection.hpp>
 #include <ve/scene/Scene.hpp>
 #include <ve/scene/SceneSerializer.hpp>
@@ -52,8 +54,9 @@ public:
     void update(float) override
     {
         // Real seconds: the first run on a machine compiles every shader for its driver.
-        if (time().realTime > 180.0f) {
+        if (time().realTime > ve::env::number("VEDITOR_AUTOTEST_LIMIT", 180.0f)) {
             check("finished in time", false, "stuck at step " + std::to_string(m_step) + (engine().loading() ? ", loading: " + engine().loadStatus() + ", " + std::to_string(renderer().compileStatus().pipelinesPending) + " pipelines pending" : ""));
+            if (const std::string& log = m_session.game().log(); !log.empty()) std::fprintf(stderr, "the game printed last:\n%s\n", log.substr(log.size() - std::min<size_t>(log.size(), 2000)).c_str());
             finish();
             return;
         }
@@ -66,6 +69,7 @@ public:
         else if (m_name == "faults") faults();
         else if (m_name == "play") play();
         else if (m_name == "recover") recover();
+        else if (m_name == "project") project();
         else {
             check("a known check", false, m_name);
             finish();
@@ -73,7 +77,7 @@ public:
     }
 
 private:
-    ve::Editor& ed() { return *engine().editor(); }
+    ve::Editor& ed() { return *ve::Editor::of(engine()); }
     void next()
     {
         ++m_step;
@@ -469,6 +473,51 @@ private:
         check("  the editor goes on", ed().mode() == ve::Editor::Mode::Edit);
         m_waiting = false;
         next();
+    }
+
+    void project()
+    {
+        switch (m_step) {
+        case 0:
+            if (m_session.codeVersion() == 0 && m_session.build().state() != Build::Failed) return;
+            if (!check("its code builds and loads", m_session.codeVersion() == 1, m_session.codeError())) return finish();
+            next();
+            break;
+        case 1: {
+            if (m_wait < 90) return; // (its foliage and effects settle)
+            std::string missing;
+            size_t objects = 0;
+            for (const auto& o : scene().objects()) {
+                if (o->isDestroyed()) continue;
+                ++objects;
+                if (const auto* m = o->getComponent<ve::MissingType>()) missing += o->name() + " (" + m->typeName() + ") ";
+            }
+            check("every type in the scene is known", missing.empty(), missing);
+            check("opening it changes nothing", !ed().unsavedChanges());
+            std::fprintf(stderr, "[veditor]        (%zu objects)\n", objects);
+            shot("project_edit");
+#ifdef _WIN32
+            _putenv_s("VE_BENCH", "4,62"); // (the game inherits it: some frames, then it quits)
+            if (const auto dir = ve::env::get("VEDITOR_SHOTS")) {
+                _putenv_s("VE_CAPTURE", (std::string(*dir) + "/project_play.png").c_str());
+                _putenv_s("VE_CAPTURE_FRAME", "60");
+            }
+#endif
+            next();
+            break;
+        }
+        case 2:
+            if (m_wait < 5) return;
+            m_session.play();
+            next();
+            break;
+        default: {
+            const GameRun& game = m_session.game();
+            if (game.running()) return;
+            check("it plays and ends normally", game.result().empty() && game.log().find("[bench]") != std::string::npos, game.result() + game.log());
+            finish();
+        }
+        }
     }
 
     // With what an editor leaves that died with unsaved changes while loading code (test_editor.py).

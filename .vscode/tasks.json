@@ -8,7 +8,7 @@
     //             doesn't pick Visual Studio's cl.exe.
     //  - "MSVC" tasks (Windows): the newest Visual Studio installed (2026,
     //             2022...) via the "msvc" CMake preset, in build-vs/ (Debug and
-    //             Release share build-vs/bin: whichever was built last is there).
+    //             Release share build-vs/: whichever was built last is there).
     //             tools/vscode/msvc-cmake.ps1 runs the CMake bundled with that
     //             Visual Studio, so no developer prompt or CMake update is needed.
     // Tasks run cmake directly (no shell), so any default terminal works.
@@ -93,7 +93,7 @@
             "type": "process",
             "command": "powershell",
             "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "tools/vscode/msvc-cmake.ps1",
-                     "--build", "--preset", "msvc-release", "--target", "veditor", "--", "/m", "/v:minimal", "/nologo"],
+                     "--build", "--preset", "msvc-release", "--target", "veditor", "veplayer", "--", "/m", "/v:minimal", "/nologo"],
             "dependsOn": "Configure MSVC",
             "options": { "cwd": "${workspaceFolder}" },
             "group": "build",

@@ -56,8 +56,7 @@ the pictures.
 3. `python3 lookdev.py <name> --seeds 1,2,3 --quality draft` until it reads
    right, then add it to the table in the doc.
 4. For the game: set `m.trunk` in the builder if it has one (collider and
-   stump), run `export.py <name>`, add a layer to `LAYERS` in `game_scene.py`
-   and the name to the testbed's `render.jungle_plants`.
+   stump), run `export.py <name>` and add a layer to `LAYERS` in `game_scene.py`.
 
 ## Levels of detail
 

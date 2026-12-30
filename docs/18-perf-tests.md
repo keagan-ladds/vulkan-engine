@@ -24,7 +24,7 @@ the feature. In Q3 that holds because the scene has no cutout materials.
 
 ### What the script does
 
-`tools/perf/shader_variants.sh <Release bin dir> <output dir>`:
+`tools/perf/shader_variants.sh <veditor dir> <output dir>`:
 
 1. Copies the bin dir twice and recompiles `standard.frag` in each copy with
    one define. It uses the build's own glslc command (`shaders/standard.frag.spv.cmd`),
@@ -61,13 +61,12 @@ don't depend on vsync or the window, but they do depend on GPU clocks.
 
 ### Running it
 
-Linux or Windows (Git Bash). Needs CMake + Ninja, the Vulkan SDK (glslc), and
-Python 3 for the summary.
+Windows (Git Bash): it plays the demo game, whose code builds only with Visual Studio so
+far. Needs the Vulkan SDK (glslc), and Python 3 for the summary.
 
 ```bash
-cmake -S . -B build-release -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build-release
-tools/perf/shader_variants.sh build-release/bin perf-results
+cmake --preset msvc && cmake --build --preset msvc-release
+tools/perf/shader_variants.sh build-vs/veditor perf-results
 ```
 
 About 10-15 minutes on a desktop GPU: 4 views × 3-4 variants × 3 repeats, a
@@ -93,7 +92,7 @@ To run a case by hand, e.g. to look at it in RenderDoc or Nsight:
 
 ```bash
 cd build-release/bin
-VE_RESOLUTION=2560x1440 SAVANNA_TIME=17 SAVANNA_POSE=20,3,-5,90,10 SAVANNA_WEATHER=0 SAVANNA_BACKLIT=1 ./savanna
+VE_RESOLUTION=2560x1440 SAVANNA_TIME=17 SAVANNA_POSE=20,3,-5,90,10 SAVANNA_WEATHER=0 SAVANNA_BACKLIT=1 ./veplayer ../../sandbox
 ```
 
 ### Optional: register counts
