@@ -32,6 +32,8 @@ void onCombatEnded()   { ve::Engine::get().audio().music().popMood("Combat", 4.0
 In scenes:
 - **`MusicMood` component:** the object's name is the mood name.
   `tracks = "audio/a.ogg; audio/b.ogg"`.
+  When its scene is closed the track fades out and nothing is the base mood any more;
+  if the next scene has a mood of the same name with that track, it plays on.
 - **`MusicZone` component:** pushes `mood` while the listener is within
   `radius`. With `height > 0` the zone is a vertical cylinder. `exitMargin`
   stops it flapping at the edge.

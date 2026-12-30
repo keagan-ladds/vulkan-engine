@@ -5,11 +5,13 @@
 #include <ve/audio/Audio.hpp>
 #include <ve/audio/Music.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -96,6 +98,79 @@ class ZonesAndWalls : public Sound {
     }
 };
 TB_TEST(ZonesAndWalls, "audio.zones", "AudioZone changes a bus while the listener is inside; walls muffle a source behind them");
+
+class SceneMusic : public Sound {
+    std::filesystem::path m_other = std::filesystem::temp_directory_path() / "ve_testbed_silence2.wav";
+    ve::GameObject* m_scene = nullptr;
+
+
+    ve::MusicPlayer& music() const { return audio().music(); }
+    bool heard(const std::filesystem::path& track) const
+    {
+        const auto tracks = music().audibleTracks();
+        return std::find(tracks.begin(), tracks.end(), track.string()) != tracks.end();
+    }
+    /// Closes the scene that is open and opens one with a mood of the same name.
+    void open(Context& ctx, const std::filesystem::path& track, bool playOnStart)
+    {
+        if (m_scene) m_scene->destroy();
+        m_scene = &ctx.spawn("TestbedExplore");
+        auto& mood = m_scene->addComponent<ve::MusicMood>();
+        mood.tracks = track.string();
+        mood.fadeIn = 0.1f;
+        mood.gap = glm::vec2(0.0f);
+        mood.playOnStart = playOnStart;
+    }
+    void setup(Context& ctx) override
+    {
+        if (!Sound::open(ctx)) return;
+        std::error_code ec;
+        std::filesystem::copy_file(m_file, m_other, std::filesystem::copy_options::overwrite_existing, ec);
+        open(ctx, m_file, true);
+    }
+    void update(Context& ctx, float) override
+    {
+        switch (ctx.frame()) {
+        case 20:
+            ctx.check("the scene's music plays", heard(m_file) && music().baseMood() == "TestbedExplore", music().currentTrack());
+            open(ctx, m_file, true);
+            break;
+        case 25:
+            ctx.check("the next scene has the same track: it carries on", heard(m_file) && music().audibleTracks().size() == 1 && music().currentTrack() == m_file.string());
+            open(ctx, m_other, true);
+            break;
+        case 60:
+            ctx.check("another track takes its place", heard(m_other) && !heard(m_file) && music().currentTrack() == m_other.string(), music().currentTrack());
+            open(ctx, m_file, false);
+            break;
+        case 200:
+            ctx.check("a scene that starts none is silent", music().audibleTracks().empty() && music().baseMood().empty() && music().currentMood().empty(), music().currentTrack());
+            music().setMood("TestbedExplore");
+            break;
+        case 220:
+            ctx.check("its mood can still be chosen", heard(m_file));
+            m_scene->setName("TestbedRenamed");
+            break;
+        case 240:
+            ctx.check("a mood that is renamed stays the base mood", music().baseMood() == "TestbedRenamed" && music().currentTrack() == m_file.string(), music().baseMood());
+            m_scene->destroy();
+            break;
+        case 380:
+            ctx.check("without a scene there is no music", music().audibleTracks().empty() && music().baseMood().empty());
+            ctx.pass();
+            break;
+        default: break;
+        }
+    }
+
+public:
+    ~SceneMusic() override
+    {
+        std::error_code ec;
+        std::filesystem::remove(m_other, ec);
+    }
+};
+TB_TEST(SceneMusic, "audio.scene_music", "The music of a scene that is closed stops, unless the next one has the same track");
 
 class Moods : public Sound {
     void setup(Context& ctx) override

@@ -1976,6 +1976,9 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   `TerrainBiome`, `TerrainMaterial`.
 
 ### Fixed
+- **The music of the previous scene played on** after another one was opened. A mood that is removed now fades out
+  and is no longer the base mood (`MusicPlayer::removeMood`); a track both scenes have carries on. New:
+  `MusicPlayer::audibleTracks`. Test: `audio.scene_music`.
 - Rivers of a world baked by a Visual Studio build (the World Builder) loaded without their course, so they
   had no bed and no water. Bake such a world again.
 - Rare crash at startup in MinGW builds: threads that took the file system's lock for the first time
