@@ -51,7 +51,9 @@
 //     range), so neither the game nor the editor holds the whole world. The
 //     editor's Edit mode streams too (around its camera), and saving the scene
 //     writes the sectors whose objects changed (writeSectorFiles); sectors never
-//     read stay as they are on disk. Background cooks (terrain, foliage,
+//     read stay as they are on disk, and so do files that can't be read (a
+//     merge conflict): their objects are missing until they're repaired. Every
+//     scene needs a folder of its own. Background cooks (terrain, foliage,
 //     grass) then cover only the sectors within cookDistance of the camera
 //     plus the ones edits made stale (cookScope).
 // =============================================================================
@@ -161,9 +163,28 @@ public:
 
     /// Whether this world keeps its streamed objects in sector files.
     bool usesSectorFiles() const { return !sectorFolder.empty(); }
+    /// Keeps the streamed objects in another folder from now on ("" = in the
+    /// scene file). All of them come along, also those of sectors not read yet;
+    /// objects in files that are there already join them. The files are written
+    /// by the next writeSectorFiles(), and the old ones stay on disk. Changing
+    /// `sectorFolder` does the same at the next update.
+    /// @return the damaged files of the old folder, whose objects stay behind
+    std::vector<std::string> setSectorFolder(const std::string& folder);
+    /// The folder for a scene's sector files: "scenes/big.sectors" for
+    /// "scenes/big.json", or with a number ("scenes/big-2.sectors") when that
+    /// one has files in it.
+    /// @param scenePath the scene's asset path
+    static std::string freeSectorFolder(const std::string& scenePath);
+    /// Sector files that couldn't be read (asset paths): their objects are
+    /// missing, and the files are left as they are.
+    std::vector<std::string> damagedSectorFiles() const;
+    /// Loads every streamed object, reading all sector files, and leaves them
+    /// to the scene file: before this object goes, so that none goes with it.
+    void releaseAll();
     /// Writes the sector files whose objects changed (loaded ones and records,
     /// by where each is now) and removes ones left empty; sectors never read
-    /// aren't touched. The editor calls it when the scene is saved.
+    /// aren't touched, nor are damaged files. If a damaged one has objects to
+    /// save, nothing is written. The editor calls it when the scene is saved.
     /// @return files written or removed, -1 on an error (`error` says which).
     int writeSectorFiles(std::string* error = nullptr);
     /// Loads unloaded root `id` now (the editor's undo needs the object back). False if it isn't a record.
@@ -203,7 +224,10 @@ private:
     void hideProxy(Record& r);
     void takePendingLooks(); ///< see m_pendingLooks
     void listSectorFiles();               ///< which sector files exist (m_sectorFiles)
-    void readSector(int64_t key);         ///< its file -> records (once)
+    std::vector<std::string> changeFolder(); ///< from m_listedFolder to sectorFolder, objects and all: the damaged files left behind
+    bool isUnread(int64_t key) const;     ///< has a file that nobody tried to read
+    void readAllSectors();                ///< every file not read yet -> records
+    void readSector(int64_t key);         ///< its file -> records, or m_damaged
     std::string sectorFile(int64_t key) const; ///< "<sectorFolder>/<sx>_<sz>.json"
     bool streamsInEdit() const;           ///< Edit mode streams (sector files)
 
@@ -223,6 +247,7 @@ private:
     std::string m_listedFolder;                   ///< sectorFolder when listSectorFiles ran
     std::unordered_set<int64_t> m_sectorFiles;    ///< sectors with a file
     std::unordered_set<int64_t> m_sectorsRead;    ///< sectors whose file was read (or that were written)
+    std::unordered_set<int64_t> m_damaged;        ///< sectors whose file couldn't be read
 };
 
 class TypeRegistry;

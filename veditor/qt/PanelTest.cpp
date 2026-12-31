@@ -18,6 +18,7 @@
 #include <ve/scene/SceneSerializer.hpp>
 #include <ve/scene/Spline.hpp>
 #include <ve/world/Terrain.hpp>
+#include <ve/world/WorldStreamer.hpp>
 
 #include <QAction>
 #include <QApplication>
@@ -157,6 +158,77 @@ private:
         for (const auto type : {QEvent::KeyPress, QEvent::KeyRelease}) {
             QKeyEvent e(type, key, Qt::NoModifier, QString(QChar(key)).toLower());
             QApplication::sendEvent(&m_shell.viewport(), &e);
+        }
+    }
+
+    /// The World Builder's streaming set-up, saved, undone and saved as another scene. True once it's over.
+    bool streaming()
+    {
+        const auto again = [this] { waitFor(false); return false; };
+        const auto assets = m_shell.session().project().assets();
+        const auto files = [&](const std::string& folder) {
+            size_t n = 0;
+            std::error_code ec;
+            for (auto it = std::filesystem::directory_iterator(assets / folder, ec); !ec && it != std::filesystem::directory_iterator(); ++it) ++n;
+            return n;
+        };
+        auto* list = in<QListWidget>("world", "streaming.objects");
+        const auto listed = [&](const char* name) -> QListWidgetItem* {
+            const auto found = list ? list->findItems(name, Qt::MatchExactly) : QList<QListWidgetItem*>();
+            return found.isEmpty() ? nullptr : found.first();
+        };
+        auto* streamer = ve::WorldStreamer::find(m_shell.engine().scene());
+        switch (m_phase) {
+        case 5: {
+            const ve::Json look = {{"type", "PrimitiveRenderer"}, {"fields", ve::Json::object()}};
+            const auto make = [&](const char* name, ve::Json parts) {
+                m_editor.createObject({{"type", "GameObject"}, {"name", name}, {"position", {600.0, 0.0, 0.0}}, {"components", std::move(parts)}}, nullptr, "Create");
+            };
+            make("Camp", ve::Json::array({look}));
+            make("Clearing", ve::Json::array({look, {{"type", "FoliageExclusion"}, {"fields", ve::Json::object()}}}));
+            m_phase = 6;
+            return again();
+        }
+        case 6:
+            if (waitFor(listed("Camp") != nullptr)) return false;
+            check("the World Builder lists what can stream, not what shapes the land", listed("Camp") && listed("Camp")->checkState() == Qt::Checked && !listed("Clearing") && !listed("Terrain"));
+            in<QPushButton>("world", "button.Set up streaming")->click();
+            m_phase = 7;
+            return again();
+        case 7: {
+            if (waitFor(streamer != nullptr)) return false;
+            const std::string folder = m_editor.scenePath().substr(0, m_editor.scenePath().size() - 5) + ".sectors";
+            check("set up in one step", streamer && streamer->sectorFolder == folder && (!object("Camp") || object("Camp")->getComponent<ve::Streaming>()) && m_editor.undoLabel() == "Set up streaming", streamer ? streamer->sectorFolder : "");
+            if (!streamer) return true;
+            m_editor.undo();
+            check("undone, with the object that had streamed out", !ve::WorldStreamer::find(m_shell.engine().scene()) && object("Camp") && !object("Camp")->getComponent<ve::Streaming>());
+            m_editor.redo();
+            m_phase = 8;
+            return again();
+        }
+        case 8: {
+            if (waitFor(streamer && !object("Camp"))) return false; // (600 m away: it streams out)
+            const std::string scene = m_editor.scenePath(), folder = streamer->sectorFolder;
+            const bool saved = m_editor.saveScene(scene);
+            const std::string file = folder + "/2_0.json", camp = read(file.c_str());
+            check("saved: the object is in its chunk's file only", saved && camp.find("\"Camp\"") != std::string::npos && read(scene.c_str()).find("\"Camp\"") == std::string::npos, std::to_string(files(folder)));
+            check("saved as another scene, which has its own chunks", m_editor.saveScene("scenes/copy.json") && streamer->sectorFolder == "scenes/copy.sectors" && files("scenes/copy.sectors") == files(folder) &&
+                  read("scenes/copy.sectors/2_0.json") == camp, streamer->sectorFolder);
+            check("and the first keeps its own", read(file.c_str()) == camp && read(scene.c_str()).find(folder) != std::string::npos);
+            m_editor.undo();
+            m_editor.redo();
+            check("undo doesn't lead the copy back to them", ve::WorldStreamer::find(m_shell.engine().scene())->sectorFolder == "scenes/copy.sectors");
+            m_phase = 9;
+            return again();
+        }
+        case 9:
+            if (waitFor(streamer && !object("Camp"))) return false;
+            m_editor.deleteObject(*streamer);
+            m_phase = 10;
+            return again();
+        default:
+            check("deleting the streamer brings its objects back into the scene", object("Camp") && m_editor.saveScene("scenes/copy.json") && read("scenes/copy.json").find("\"Camp\"") != std::string::npos);
+            return true;
         }
     }
 
@@ -573,6 +645,10 @@ private:
                 const auto file = m_shell.session().project().assets() / "worlds/isle/baked/maps/index.vemapi";
                 if (waitFor(std::filesystem::exists(file) && !m_editor.bakingTerrainMaps())) return;
                 check("baking the land bakes its maps", std::filesystem::exists(file) && terrain->mapsFolder == "worlds/isle/baked/maps", terrain->mapsFolder);
+                m_phase = 5;
+            }
+            if (m_phase >= 5) {
+                if (!streaming()) return;
                 break;
             }
             const QString status = in<QLabel>("world", "worldStatus")->text();

@@ -199,7 +199,10 @@ size_t Editor::deleteSelection()
     }
     if (doomed.size() == 1) e.label = "Delete " + doomed[0]->name();
     else if (!doomed.empty()) e.label = "Delete " + std::to_string(doomed.size()) + " objects";
-    for (GameObject* o : doomed) o->destroy();
+    for (GameObject* o : doomed) {
+        keepStreamed(*o);
+        o->destroy();
+    }
     if (!doomed.empty()) pushUndo(std::move(e));
     if (skipped) {
         m_status = "Skipped " + std::to_string(skipped) + " object(s) created by game code";

@@ -8,6 +8,7 @@
 
 #include "Form.hpp"
 #include "QtCanvas.hpp"
+#include "StreamingForm.hpp"
 #include "TerrainMapsForm.hpp"
 #include "Theme.hpp"
 
@@ -359,7 +360,7 @@ private:
             for (const std::string& n : s.field.enumNames) now += "\f" + n;
         }
         if (!item) {
-            now += map.sceneUsesIt() ? "\nmaps" : "";
+            now += map.sceneUsesIt() ? "\nmaps" + streamingRows(m_shell) : "";
             for (const std::string& f : map.findings()) now += "\n" + f;
         }
         if (now == m_formed || (m_form->busy() && map.land() && map.land()->changing())) return m_form->refresh();
@@ -401,7 +402,10 @@ private:
             for (const std::string& f : map.findings()) m_form->addText([f = text(f)] { return f; }, true);
         }
         m_form->addHint("Select a feature or region to change it.");
-        if (map.sceneUsesIt()) addTerrainMaps(m_shell, *m_form);
+        if (map.sceneUsesIt()) {
+            addTerrainMaps(m_shell, *m_form);
+            addStreaming(m_shell, *m_form, m_streaming);
+        }
         m_form->refresh();
     }
 
@@ -415,6 +419,7 @@ private:
     QTreeWidget* m_list;
     Form* m_form;
     QElapsedTimer m_since;
+    StreamingChoice m_streaming;
     QStringList m_worldNames;
     std::string m_listed, m_formed; ///< what the list and the form were filled for
     bool m_filling = false;

@@ -177,6 +177,8 @@ public:
 
     /// Every object that has joined the update loop (objects spawned this frame are added at the start of the next).
     const std::vector<std::unique_ptr<GameObject>>& objects() const { return m_objects; }
+    /// Objects spawned this frame, which objects() doesn't have yet.
+    const std::vector<std::unique_ptr<GameObject>>& pendingObjects() const { return m_pending; }
     /// Number of objects, including ones spawned this frame.
     size_t objectCount() const { return m_objects.size() + m_pending.size(); }
 

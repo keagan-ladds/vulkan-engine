@@ -450,7 +450,7 @@ What the engine streams in 256 m chunks, and what that means for a baked world:
 | Terrain maps | Yes: a file per chunk, only changed ones are written |
 | `height.r16`, `biomes.png` | No: one file each for the whole world, loaded whole (32 MB for 8 km) |
 | Cooking again after a bake | No: any change to those files makes every chunk stale (E4, not built) |
-| Placed objects | Yes, with a `WorldStreamer` in the scene and `Streaming` on what should stream; the World Builder sets up neither |
+| Placed objects | Yes, with a `WorldStreamer` in the scene and `Streaming` on what should stream: **Set up streaming** in the World Builder's form does both, and splits the scene file (docs/05-editor.md, "Big worlds") |
 
 ## 11. The World Builder window
 

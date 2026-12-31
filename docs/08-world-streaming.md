@@ -359,8 +359,12 @@ Each phase ships something usable and is measured before the next.
    cooks (terrain sectors and maps, foliage, grass masks) in a sector-file
    world being edited cover only `cookDistance` (1 km) around the camera
    plus the sectors edits made stale (`WorldStreamer::cookScope`); the rest
-   waits for `--cook --world`. Converting a level: set `sectorFolder` on its
-   WorldStreamer and save. A scripted run (removed with savanna's own executable) switched savanna to
+   waits for `--cook --world`. Converting a level: **Set up streaming** in the
+   World Builder (docs/05-editor.md, "Big worlds"), or set `sectorFolder` on its
+   WorldStreamer and save. Nothing is lost on the way: a file that can't be read
+   is left alone (`damagedSectorFiles`), another folder gets every object
+   (`setSectorFolder`), and an editor calls `releaseAll` before the streamer goes
+   (`scene.sector_files`, and `panels` in `tools/test_editor.py`). A scripted run (removed with savanna's own executable) switched savanna to
    sector files and checked that Edit mode streams and cooks only around the camera,
    that the outposts leave the scene file for three sector files, that
    moving one rewrites one file, and that reopening far away reads none and
