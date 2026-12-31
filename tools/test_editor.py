@@ -20,6 +20,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import wave
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -64,6 +65,11 @@ def check_edit(env):
     """New project -> edit, play, stop, save -> reopen in a second run."""
     folder = env.new_project("edit project é")  # (a space and an accent in the path)
     expect("project files", all((folder / p).exists() for p in ("game.veproject", "assets/scenes/main.json", ".gitignore", "code", "shaders")))
+    (folder / "assets/audio").mkdir(parents=True, exist_ok=True)
+    for name, seconds in (("short", 0.3), ("long", 60)):  # (silence)
+        with wave.open(str(folder / f"assets/audio/{name}.wav"), "wb") as w:
+            w.setparams((1, 2, 8000, 0, "NONE", ""))
+            w.writeframes(bytes(int(16000 * seconds)))
     code, text = env.run("edit", folder, VEDITOR_AUTOTEST="edit")
     expect("edit, play, stop, save", code == 0, text[-600:])
     saved = json.loads((folder / "assets/scenes/main.json").read_text(encoding="utf-8"))
@@ -186,7 +192,7 @@ def check_hub(env):
 def check_panels(env):
     """The editor's window: every panel, menus, docking, tools, keys and drops in the view."""
     folder = env.new_project("panels")
-    for f in ("models/fence_post.gltf", "models/fence_post.bin", "textures/mud_wall.png", "audio/footstep_dirt_0.wav"):
+    for f in ("models/fence_post.gltf", "models/fence_post.bin", "textures/mud_wall.png", "audio/footstep_dirt_0.wav", "audio/footstep_dirt_1.wav"):
         (folder / "assets" / f).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(ROOT / "sandbox/assets" / f, folder / "assets" / f)
     world = folder / "assets/worlds/isle"

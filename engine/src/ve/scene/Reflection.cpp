@@ -1,4 +1,5 @@
 #include "ve/scene/Reflection.hpp"
+#include "ve/core/Engine.hpp"
 
 #include "ve/scene/Components.hpp"
 #include "ve/scene/Decal.hpp"
@@ -7,8 +8,35 @@
 #include "ve/scene/Spline.hpp"
 
 #include <algorithm>
+#include <set>
+#include <functional>
 
 namespace ve {
+
+std::vector<FieldChoice> detail::namesOf(const std::vector<const GameObject*>& objects)
+{
+    std::set<std::string> names;
+    for (const GameObject* o : objects)
+        if (!o->isDestroyed() && !o->hideInHierarchy && !o->name().empty()) names.insert(o->name());
+    std::vector<FieldChoice> out;
+    for (const std::string& n : names) out.push_back({n, {}});
+    return out;
+}
+
+Scene& detail::openScene() { return Engine::get().scene(); }
+
+std::vector<FieldChoice> childChoices(const GameObject& root)
+{
+    std::vector<const GameObject*> found;
+    std::function<void(const Transform&)> walk = [&](const Transform& t) {
+        for (const Transform* c : t.children()) {
+            found.push_back(&c->gameObject());
+            walk(*c);
+        }
+    };
+    walk(root.transform());
+    return detail::namesOf(found);
+}
 
 TypeRegistry& TypeRegistry::get()
 {
@@ -213,8 +241,8 @@ void registerBuiltinTypes()
         t.category("Rendering");
         t.field("path", &ModelInstance::path).assets(".gltf .glb");
         t.field("staticColliders", &ModelInstance::staticColliders).tooltip("Exact mesh colliders on every node");
-        t.field("hiddenNodes", &ModelInstance::hiddenNodes).tooltip("Comma-separated node names to leave out, e.g. Door");
-        t.field("animation", &ModelInstance::animation).tooltip("Animated models: the clip to loop (empty = the first)");
+        t.field("hiddenNodes", &ModelInstance::hiddenNodes).list(",").choicesOf<ModelInstance>(ModelInstance::nodeChoices, true).tooltip("Parts of the model to leave out, e.g. Door");
+        t.field("animation", &ModelInstance::animation).choicesOf<ModelInstance>(ModelInstance::clipChoices, true).tooltip("Animated models: the clip to loop (empty = the first)");
         t.field("markers", &ModelInstance::markers).tooltip("Nodes named SNAP_*, BOX_*, EXCL_* become snap points, placement boxes, foliage exclusions");
         t.onChanged([](ModelInstance& m) { m.rebuild(); });
     });

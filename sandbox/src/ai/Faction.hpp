@@ -69,6 +69,8 @@ public:
     const FactionInfo* info(int index) const;
     /// How many factions there are.
     int count() const { return int(m_factions.size()); }
+    /// All of them, in the file's order.
+    const std::vector<FactionInfo>& factions() const { return m_factions; }
     /// Bumps whenever the table is reloaded or adjusted (to refresh caches).
     uint64_t version() const { return m_version; }
 
@@ -101,6 +103,9 @@ private:
     uint64_t m_version = 1;
     uint64_t m_assetGeneration = ~0ull;
 };
+
+/// The factions to choose from in the editor (ve::FieldRef::choices).
+std::vector<ve::FieldChoice> factionChoices();
 
 /// The side an object is on: put it on the player, NPCs, occupied vehicles and
 /// outposts. Faction::of() also finds it on a parent.

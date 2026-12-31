@@ -307,6 +307,19 @@ A component's fields need nothing: the inspector is made from reflection, a
 project's own components included. Change the scene through `ve::Editor`
 (`beginChange()` ... `endChange(label)` is one undo step), so undo and "unsaved" work.
 
+A string that holds a list, or the name of something, is described where it is
+registered, and gets rows and names to choose from instead of a line of text:
+
+```cpp
+t.field("tracks", &Radio::tracks).assetList(".wav .ogg");                                 // "a.ogg; b.ogg"
+t.field("guards", &Camp::guards).list(",").choices(ve::objectChoices<Guard>);             // "Ann, Ben"
+t.field("biomes", &Herb::biomes).weights("density", 0, 1).choices(ve::biomeWeightChoices); // "Savannah:1, Swamp:0.5"
+t.field("home", &Guard::home).choices(ve::objectChoices<Camp>);                           // one name
+```
+
+`choices` takes any function that returns `std::vector<ve::FieldChoice>`; `choicesOf<T>`
+one that looks at the component itself (its model's clips).
+
 `tools/test_editor.py panels` clicks and types in the window; its other checks
 run whole projects.
 

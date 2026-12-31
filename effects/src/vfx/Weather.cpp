@@ -27,7 +27,7 @@ Weather::State lerp(const Weather::State& a, const Weather::State& b, float t)
 
 Weather::Weather() : GameObject("Weather")
 {
-    runInEditor = true; // sky, fog and sounds follow edits while the game is paused
+    runInEditor = true; // sky and fog follow edits while the game is paused
     //                                  coverage density fog  haze  wind  rain  sun   thunder storms
     presets[size_t(Type::Clear)] =        {0.30f, 0.8f, 0.7f, 1.0f, 2.5f,  0.0f, 1.00f, 0.0f, 0.0f};
     presets[size_t(Type::Hazy)] =         {0.45f, 1.0f, 1.3f, 2.2f, 4.0f,  0.0f, 0.85f, 0.0f, 0.0f};

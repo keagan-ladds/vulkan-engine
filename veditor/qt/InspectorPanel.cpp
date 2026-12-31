@@ -351,6 +351,10 @@ private:
             FieldWidget* widget = makeFieldWidget(m_shell, f);
             widget->setObjectName(QString::fromStdString(name + "." + f.name));
             widget->setEnabled(!f.readOnly);
+            widget->object = [this, s]() -> const void* {
+                GameObject* o = m_editor.selected();
+                return o ? s.on(*o) : nullptr;
+            };
             section->addRow(readable(f.name), widget, QString::fromStdString(f.tooltip));
             bind(widget, "Edit " + f.name,
                  [s, &f](GameObject& o) {

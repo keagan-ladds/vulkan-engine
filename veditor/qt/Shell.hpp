@@ -29,6 +29,7 @@
 #include <QString>
 
 #include <functional>
+#include <memory>
 #include <map>
 #include <string>
 #include <vector>
@@ -186,7 +187,7 @@ private:
     struct Update {
         double seconds, last;
         QObject* owner;
-        std::function<void()> run;
+        std::shared_ptr<std::function<void()>> run;
     };
     std::vector<Update> m_updates;
     QByteArray m_defaultLayout;

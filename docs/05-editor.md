@@ -232,11 +232,31 @@ files as tiles in the middle, the selected one's details on the right.
   `saveModelSettings` / `saveAudioSettings` / `resetAssetSettings`.
 
 ### Asset fields
-Fields that hold asset paths (`FieldRef::assets(".png .jpg")`, or
-`assetList(...)` for a "a; b" list) can be typed in, picked from a searchable list of
-the matching files, or set by dropping a file from the Assets panel on them. A list
-field keeps its entries separated by "; ". New files (Save scene as, Save as prefab, a
+Fields that hold an asset path (`FieldRef::assets(".png .jpg")`) can be typed in, picked
+from a searchable list of the matching files, or set by dropping a file from the Assets
+panel on them. New files (Save scene as, Save as prefab, a
 new material) are chosen in the system's own dialog, inside the project's `assets/`.
+
+### Lists and names
+A string field that holds several things has a row for each: music tracks, one-shot
+sounds, biomes with their weights, squads. **+ Add** chooses one more, from the files of
+the right kind or from what the scene has; a click on a row chooses another instead;
+the arrows reorder, x removes. Files can also be dropped on the list. Each of these is
+one undo step.
+
+A field that names one thing (a biome, a music mood, a mixer bus, an object with a
+Spline) is a drop-down of what there is. Biomes are the terrain's, followed by the
+project's other `.biome` files, marked "not on this terrain". A saved name or file that
+doesn't exist any more is kept and shown in yellow. Where game code can add names
+later (buses, collision layers, input actions), **Other name...** takes any text.
+
+Scene files keep the same strings as before ("a.ogg; b.ogg", "Savannah:1, Swamp:0.5").
+Your own components get this by describing the field
+(`ve/scene/FieldList.hpp`; docs/29-game-projects.md, 6a).
+
+### Sound
+Edit mode is silent: the scene's sounds and music are held, and **Play** starts them
+from the beginning. **Listen** in the Assets panel plays a file in either mode.
 
 ### Splines
 **Create > Spline** makes a short spline in front of the camera and starts

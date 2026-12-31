@@ -49,6 +49,8 @@ public:
     using QWidget::QWidget;
     std::function<void(const ve::Json&)> onChange; ///< The user made it this (again and again during a drag).
     std::function<void()> onDone;                  ///< The change is finished: one undo step.
+    /// The component or object it belongs to, for lists of names that depend on it (may be empty, or give null).
+    std::function<const void*()> object;
     /// Shows a value. Does nothing to a widget that is busy.
     /// @param mixed the selected objects have different ones (this is the active one's)
     virtual void show(const ve::Json& value, bool mixed) = 0;

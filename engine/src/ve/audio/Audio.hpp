@@ -133,6 +133,8 @@ public:
     /// The parameter holding the time of day in hours (0..24). Set by the effects
     /// module's DayNightCycle; AmbientLayer::fromHour/toHour read it.
     static constexpr const char* kTimeOfDay = "timeOfDay";
+    /// The bus of a tool's own sounds (an editor's preview of a file): setPaused() leaves it alone.
+    static constexpr const char* kToolBus = "Tools";
 
     AudioSystem();
     ~AudioSystem();
@@ -174,6 +176,16 @@ public:
     /// Plays a clip once with the settings in OneShotSettings (3D when it has a position).
     void playOneShot(const AudioClip& clip, const OneShotSettings& settings);
 
+    /// Holds every sound where it is, silent, until it's called with false: all buses but kToolBus,
+    /// and the music's fades and gaps. The Engine does it while the editor is in Edit mode.
+    void setPaused(bool paused);
+    /// Whether sound is held (setPaused).
+    bool paused() const { return m_paused; }
+    /// Makes a scene sound as if it had just started: ends what is playing (one-shots, music, pushed
+    /// moods), then starts the sources and the mood with playOnStart. Ends setPaused(). The editor's
+    /// Play calls it.
+    void restart(Scene& scene);
+
     /// Music moods, playlists and crossfades (Music.hpp).
     MusicPlayer& music() { return *m_music; }
 
@@ -205,6 +217,7 @@ private:
     std::unique_ptr<MusicPlayer> m_music;
     glm::vec3 m_listener{0.0f};
     float m_masterVolume = 1.0f;
+    bool m_paused = false;
 };
 
 /// Changes buses (volume, low-pass) while the listener is inside its shape.

@@ -306,7 +306,7 @@ void registerSplineInstancerTypes(TypeRegistry& r)
 {
     r.add<SplineInstancer>("SplineInstancer", [](TypeBuilder<SplineInstancer>& t) {
         t.category("World");
-        t.field("mesh", &SplineInstancer::mesh).assets(".gltf .glb").tooltip("glTF model repeated along the spline (variants picked at random)");
+        t.field("mesh", &SplineInstancer::mesh).assets(".gltf .glb").list("|;").tooltip("glTF model repeated along the spline (variants picked at random)");
         t.field("impostor", &SplineInstancer::impostor).tooltip("an octahedral impostor as the last LOD");
         t.field("viewDistance", &SplineInstancer::viewDistance).range(1.0f, 10000.0f).speed(5.0f);
         t.field("shadowDistance", &SplineInstancer::shadowDistance).range(0.0f, 10000.0f).speed(5.0f);
@@ -325,7 +325,7 @@ void registerSplineInstancerTypes(TypeRegistry& r)
         t.field("scaleRange", &SplineInstancer::scaleRange);
         t.field("jitter", &SplineInstancer::jitter).range(0.0f, 100.0f).speed(0.01f).tooltip("random sideways offset (m)");
         t.field("seed", &SplineInstancer::seed);
-        t.field("cableAttach", &SplineInstancer::cableAttach).tooltip("cable points in the item's local space: \"x,y,z; x,y,z\"");
+        t.field("cableAttach", &SplineInstancer::cableAttach).list(";").tooltip("cable points in the item's local space, each x,y,z");
         t.field("cableSag", &SplineInstancer::cableSag).range(0.0f, 0.5f).speed(0.001f).tooltip("sag / span (0 = straight rails)");
         t.field("cableRadius", &SplineInstancer::cableRadius).range(0.001f, 1.0f).speed(0.001f);
         t.field("cableColor", &SplineInstancer::cableColor).color();

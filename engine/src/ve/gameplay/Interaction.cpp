@@ -95,6 +95,17 @@ bool Interactor::interact()
 
 namespace ve {
 
+namespace {
+
+std::vector<FieldChoice> actionChoices()
+{
+    std::vector<FieldChoice> out;
+    for (const std::string& a : Engine::get().input().actions()) out.push_back({a, {}});
+    return out;
+}
+
+} // namespace
+
 void registerInteractionTypes(TypeRegistry& r)
 {
     r.add<Interactable>("Interactable", [](TypeBuilder<Interactable>& t) {
@@ -105,7 +116,7 @@ void registerInteractionTypes(TypeRegistry& r)
     });
     r.add<Interactor>("Interactor", [](TypeBuilder<Interactor>& t) {
         t.category("Gameplay");
-        t.field("action", &Interactor::action).tooltip("Input action that uses the focus");
+        t.field("action", &Interactor::action).choices(actionChoices, true).tooltip("Input action that uses the focus");
         t.field("maxReach", &Interactor::maxReach).range(0.0f, 50.0f);
         t.field("coneDegrees", &Interactor::coneDegrees).range(0.0f, 90.0f);
         t.field("useMainCamera", &Interactor::useMainCamera);

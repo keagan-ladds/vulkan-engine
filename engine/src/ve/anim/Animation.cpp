@@ -820,31 +820,48 @@ void registerSkinnedMeshes(SkinningSystem& system)
 
 namespace ve {
 
+namespace {
+
+std::vector<FieldChoice> clipChoices(const Animator& a)
+{
+    std::vector<FieldChoice> out;
+    for (const std::string& n : a.clipNames()) out.push_back({n, {}});
+    return out;
+}
+
+template <class T>
+std::vector<FieldChoice> jointChoices(const T& ik)
+{
+    return childChoices(ik.gameObject());
+}
+
+} // namespace
+
 void registerAnimationTypes(TypeRegistry& r)
 {
     r.add<Animator>("Animator", [](TypeBuilder<Animator>& t) {
         t.category("Animation");
-        t.field("clip", &Animator::clip).tooltip("played on start (empty = the model's first clip)");
+        t.field("clip", &Animator::clip).choicesOf<Animator>(clipChoices, true).tooltip("played on start (empty = the model's first clip)");
         t.field("speed", &Animator::speed).range(0.0f, 10.0f).speed(0.01f);
         t.field("playOnStart", &Animator::playOnStart);
     });
     r.add<FootIK>("FootIK", [](TypeBuilder<FootIK>& t) {
         t.category("Animation");
-        t.field("hipsJoint", &FootIK::hipsJoint);
-        t.field("leftUpper", &FootIK::leftUpper);
-        t.field("leftMiddle", &FootIK::leftMiddle);
-        t.field("leftFoot", &FootIK::leftFoot);
-        t.field("rightUpper", &FootIK::rightUpper);
-        t.field("rightMiddle", &FootIK::rightMiddle);
-        t.field("rightFoot", &FootIK::rightFoot);
+        t.field("hipsJoint", &FootIK::hipsJoint).choicesOf<FootIK>(jointChoices<FootIK>, true);
+        t.field("leftUpper", &FootIK::leftUpper).choicesOf<FootIK>(jointChoices<FootIK>, true);
+        t.field("leftMiddle", &FootIK::leftMiddle).choicesOf<FootIK>(jointChoices<FootIK>, true);
+        t.field("leftFoot", &FootIK::leftFoot).choicesOf<FootIK>(jointChoices<FootIK>, true);
+        t.field("rightUpper", &FootIK::rightUpper).choicesOf<FootIK>(jointChoices<FootIK>, true);
+        t.field("rightMiddle", &FootIK::rightMiddle).choicesOf<FootIK>(jointChoices<FootIK>, true);
+        t.field("rightFoot", &FootIK::rightFoot).choicesOf<FootIK>(jointChoices<FootIK>, true);
         t.field("maxStep", &FootIK::maxStep).range(0.0f, 2.0f).speed(0.01f);
         t.field("weight", &FootIK::weight).range(0.0f, 1.0f).speed(0.01f);
     });
     r.add<TwoBoneIK>("TwoBoneIK", [](TypeBuilder<TwoBoneIK>& t) {
         t.category("Animation");
-        t.field("upperJoint", &TwoBoneIK::upperJoint);
-        t.field("middleJoint", &TwoBoneIK::middleJoint);
-        t.field("endJoint", &TwoBoneIK::endJoint);
+        t.field("upperJoint", &TwoBoneIK::upperJoint).choicesOf<TwoBoneIK>(jointChoices<TwoBoneIK>, true);
+        t.field("middleJoint", &TwoBoneIK::middleJoint).choicesOf<TwoBoneIK>(jointChoices<TwoBoneIK>, true);
+        t.field("endJoint", &TwoBoneIK::endJoint).choicesOf<TwoBoneIK>(jointChoices<TwoBoneIK>, true);
         t.field("target", &TwoBoneIK::target);
         t.field("pole", &TwoBoneIK::pole);
         t.field("weight", &TwoBoneIK::weight).range(0.0f, 1.0f).speed(0.01f);

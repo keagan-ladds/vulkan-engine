@@ -468,7 +468,7 @@ private:
             auto* b = new QPushButton("Listen");
             connect(b, &QPushButton::clicked, this, [this, path] {
                 try {
-                    if (auto clip = m_shell.engine().assets().loadAudio(path)) m_shell.engine().audio().playOneShot(*clip);
+                    if (auto clip = m_shell.engine().assets().loadAudio(path)) m_shell.engine().audio().playOneShot(*clip, {.bus = ve::AudioSystem::kToolBus});
                 } catch (const std::exception& e) {
                     m_editor.showStatus(e.what());
                 }

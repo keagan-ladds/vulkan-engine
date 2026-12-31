@@ -8,10 +8,17 @@
 
 namespace savanna {
 
+std::vector<ve::FieldChoice> factionChoices()
+{
+    std::vector<ve::FieldChoice> out;
+    for (const FactionInfo& f : FactionTable::get().factions()) out.push_back({f.id, f.name});
+    return out;
+}
+
 VE_REGISTER_TYPE(Faction, "Faction")
 {
     t.category("AI");
-    t.field("faction", &Faction::id).tooltip("the faction's id in ai/factions.json, e.g. ridge_volunteers");
+    t.field("faction", &Faction::id).choices(factionChoices).tooltip("the faction's id in ai/factions.json, e.g. ridge_volunteers");
 }
 
 const char* stanceName(Stance s)
