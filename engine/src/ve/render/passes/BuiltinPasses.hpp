@@ -262,6 +262,9 @@ public:
     TextureId specularAlbedoGuide() const { return m_specularGuide; }
     /// World normal (xyz) and roughness (w, 0..1; all 0 for the sky) for Ray Reconstruction (kNoTexture until first built).
     TextureId normalRoughnessGuide() const { return m_normalGuide; }
+    /// This frame's motion of every pixel (RG16F, render size: last frame's UV minus this frame's); kNoTexture
+    /// unless a vendor upscaler or frame generation runs.
+    TextureId motion() const { return m_drawMotion ? m_motion : kNoTexture; }
     /// Ray Reconstruction's specular hit distance: metres from each surface to what it reflects, at the scene's
     /// size (65504 = the sky, 0 = none traced). The pass that traces reflections sets it in every prepare(); it holds for that frame.
     TextureId specularHitDistance = kNoTexture;
@@ -280,6 +283,7 @@ private:
     enum class Mode { Off, DepthOnly, Vendor, Blit };
     void blit(RenderContext& ctx); ///< SceneColor -> PostColor (bilinear)
     Mode m_mode = Mode::Off;
+    bool m_drawMotion = false;          ///< draw motion() this frame
     bool m_guides = false;              ///< build the Ray Reconstruction guides this frame
     TextureId m_diffuseGuide = kNoTexture, m_specularGuide = kNoTexture, m_normalGuide = kNoTexture;
     TextureId m_hitDistance = kNoTexture; ///< specularHitDistance, taken for this frame
@@ -289,6 +293,48 @@ private:
     VkPipeline m_depthPipeline = VK_NULL_HANDLE; ///< depth_resample.frag (writes depth only)
     uint64_t m_lastVendorFrame = ~0ull;
     VendorUpscaler* m_lastVendor = nullptr; ///< (a switch resets the history)
+};
+
+/// Keeps a copy of the scene from just before transparent things are drawn, in
+/// frames with DLSS Ray Reconstruction (its guide against smearing particles
+/// and glass); does nothing otherwise.
+class OpaqueColorPass : public RenderPass {
+public:
+    OpaqueColorPass() : RenderPass("Colour before transparency", RenderStage::Transparent, -1000) {}
+    void prepare(FrameData& frame) override;
+    void declare(PassBuilder& builder) override;
+    void execute(RenderContext& ctx) override;
+    /// This frame's copy (SceneColor's size and format), or kNoTexture when there is none.
+    TextureId copy() const { return m_active ? m_copy : kNoTexture; }
+
+private:
+    bool m_active = false;
+    TextureId m_copy = kNoTexture;
+};
+
+/// Makes the frames between the last rendered one and this one
+/// (Renderer::generatedFrames(); DLSS Frame Generation), last of all passes.
+/// They land in the frame's images (Renderer::frameImages()). Does nothing otherwise.
+class FrameGenerationPass : public RenderPass {
+public:
+    FrameGenerationPass() : RenderPass("Frame generation", RenderStage::Overlay, 1 << 20) {}
+    void declare(PassBuilder& builder) override;
+    void execute(RenderContext& ctx) override;
+    /// How many of this frame's generated frames came out (0 if it failed, or after a cut or gap: there is nothing to go between).
+    uint32_t made() const { return m_made; }
+
+private:
+    uint32_t m_made = 0;
+    uint64_t m_lastFrame = ~0ull;
+};
+
+/// Copies the picture before the interface is drawn over it, in frames with
+/// frame generation: so the interface isn't dragged along with what moves behind it.
+class HudlessPass : public RenderPass {
+public:
+    HudlessPass() : RenderPass("Frame without interface", RenderStage::Overlay, -(1 << 20)) {}
+    void declare(PassBuilder& builder) override;
+    void execute(RenderContext& ctx) override;
 };
 
 /// HDR -> display. Settings are public so games can drive them (e.g. dim at night).

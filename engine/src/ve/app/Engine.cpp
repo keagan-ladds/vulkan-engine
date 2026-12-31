@@ -276,7 +276,7 @@ Engine::Engine(const EngineConfig& config) : m_config(config)
     if (const char* a = std::getenv("VE_SURFACE_PASS"); a && *a) rs.surfacePass = a[0] != '0';
     if (const char* a = std::getenv("VE_SOFTWARE_ANISOTROPY"); a && *a) rs.softwareAnisotropy = a[0] != '0';
     if (const char* t = std::getenv("VE_RAY_TRACING"); t && *t) rs.rayTracing = t[0] != '0';
-    // Upscaling: VE_UPSCALER=none|temporal|dlss|fsr|xess, VE_RENDER_SCALE=0.33..1 (Temporal),
+    // Upscaling: VE_UPSCALER=none|temporal|dlss|fsr|xess|auto, VE_RENDER_SCALE=0.33..1 (Temporal),
     // VE_UPSCALE_QUALITY (or VE_DLSS_QUALITY)=native|dlaa|quality|balanced|performance|ultra.
     if (const char* u = std::getenv("VE_UPSCALER"); u && *u) {
         const std::string v = u;
@@ -284,6 +284,7 @@ Engine::Engine(const EngineConfig& config) : m_config(config)
                       : v == "dlss"   ? Upscaler::Dlss
                       : v == "fsr"    ? Upscaler::Fsr
                       : v == "xess"   ? Upscaler::Xess
+                      : v == "auto"   ? Upscaler::Auto
                                       : Upscaler::None;
     }
     if (const char* sc = std::getenv("VE_RENDER_SCALE"); sc && *sc) rs.renderScale = std::strtof(sc, nullptr);
@@ -299,6 +300,10 @@ Engine::Engine(const EngineConfig& config) : m_config(config)
     }
     // VE_DLSS_RR=1: DLSS Ray Reconstruction (with VE_UPSCALER=dlss and ray tracing).
     if (const char* rr = std::getenv("VE_DLSS_RR"); rr && *rr) rs.dlssRayReconstruction = rr[0] == '1';
+    if (const char* b = std::getenv("VE_UPSCALE_TEXTURE_BIAS"); b && *b) rs.upscaleTextureBias = std::strtof(b, nullptr);
+    // VE_FRAME_GENERATION=0..5: frames DLSS makes up between rendered ones; VE_LOW_LATENCY=0|1|2 (LowLatency).
+    if (const char* g = std::getenv("VE_FRAME_GENERATION"); g && *g) rs.frameGeneration = uint32_t(std::clamp(std::atoi(g), 0, 5));
+    if (const char* l = std::getenv("VE_LOW_LATENCY"); l && *l) rs.lowLatency = LowLatency(std::clamp(std::atoi(l), 0, 2));
     // VE_CAMERA_PROBE=0 / 1: the reflection probe that follows the camera (A/B frames).
     if (const char* cp = std::getenv("VE_CAMERA_PROBE"); cp && *cp) rs.reflectionProbes.cameraProbe = cp[0] == '1';
     // VE_PROBE_DIFFUSE=0: reflection probes don't light their rooms.
@@ -462,6 +467,7 @@ Engine::~Engine()
 
 void Engine::quit()
 {
+    if (onQuitRequested && !onQuitRequested()) return;
     m_running = false;
 }
 
@@ -495,6 +501,7 @@ bool Engine::step()
         m_looping = m_running = true;
         m_loopStart = m_lastFrame = Clock::now();
     }
+    m_renderer->beginInput(); // (low latency: waits until the frame should start)
     pollEvents();
     if (!m_running) return false;
     if (m_window->isMinimized()) {

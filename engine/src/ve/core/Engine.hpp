@@ -159,7 +159,11 @@ public:
     /// default; env VE_NULL_GPU=1 uses it for any run (e.g. headless logic tests).
     bool nullGpu() const { return m_nullGpu; }
     /// Asks the frame loop to stop; run() returns after the current frame.
+    /// Played in the editor's view it only stops playing (onQuitRequested).
     void quit();
+    /// Asked by quit(): return false to keep running. The editor does while a
+    /// game is played in its view. Empty (the default): quit() always ends run().
+    std::function<bool()> onQuitRequested;
     /// Asked when the user closes the window (its X, Alt+F4): return false to
     /// keep running, e.g. to ask about unsaved work first, then call quit().
     /// Empty (the default): closing always ends run().

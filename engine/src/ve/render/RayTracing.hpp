@@ -33,7 +33,7 @@
 //     alpha testing. A TLAS instance's custom index is its first record.
 //
 // Materials say how they look to rays with ShaderDesc::rayTracing
-// (RayTracedSurface): the StandardMaterial layout, a constant albedo, or left out.
+// (RayTracedSurface): the StandardMaterial layout, a constant albedo, the terrain's layers, or left out.
 // =============================================================================
 
 #include "ve/gfx/Resources.hpp"

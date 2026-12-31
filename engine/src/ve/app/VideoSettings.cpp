@@ -79,13 +79,15 @@ std::vector<VideoSetting> describe()
 
     group = "Anti-aliasing and upscaling";
     toggle("temporalAA", "Temporal anti-aliasing", VE_FIELD(temporalAA), "Smooths edges, leaves and noise over several frames. Always on while upscaling.");
-    choice("upscaler", "Upscaler", VE_FIELD(upscaler), {"none", "temporal", "dlss", "fsr", "xess"},
-           "Renders the scene smaller and scales it up. A vendor's upscaler that can't run on a computer falls back to temporal.");
+    choice("upscaler", "Upscaler", VE_FIELD(upscaler), {"none", "temporal", "dlss", "fsr", "xess", "auto"},
+           "Renders the scene smaller and scales it up. A vendor's upscaler that can't run on a computer falls back to temporal; auto takes the best each computer has.");
     choice("upscaleQuality", "Upscaling quality", VE_FIELD(upscaleQuality), {"native", "quality", "balanced", "performance", "ultra"},
            "DLSS, FSR and XeSS: how much smaller the scene is rendered.");
     number("renderScale", "Render scale", VE_FIELD(renderScale), 0.33f, 1.0f, "Temporal upscaler: the scene's size as a part of the output's, per axis.");
     number("upscaleSharpness", "FSR sharpening", VE_FIELD(upscaleSharpness), 0.0f, 1.0f, "FSR only: 0 = off.");
     toggle("dlssRayReconstruction", "DLSS Ray Reconstruction", VE_FIELD(dlssRayReconstruction), "With DLSS and ray tracing: cleans up ray-traced light. Needs an RTX GPU.");
+    number("frameGeneration", "DLSS Frame Generation", VE_FIELD(frameGeneration), 0.0f, 5.0f, "Frames made up between every two rendered ones: 0 = off. Needs an RTX 40 (one) or RTX 50 (more).");
+    choice("lowLatency", "Low latency", VE_FIELD(lowLatency), {"off", "on", "boost"}, "A shorter delay from input to picture: NVIDIA Reflex where the driver has it, a simpler wait elsewhere.");
 
     group = "Ray tracing";
     toggle("rayTracing", "Ray tracing", VE_FIELD(rayTracing), "Lets shadows, reflections and bounce light trace the scene, on GPUs that can.").restart = true;

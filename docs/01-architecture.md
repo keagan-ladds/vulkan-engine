@@ -253,7 +253,10 @@ the hemisphere ambient behind it, through that colour. In shadow maps
 texels (luminance of albedo x colour x amount) at random, so PCF averages it
 into partial light; the pattern is seeded per triangle and object
 (`veShadowLayerSeed`, written flat to location 2 by `shadow.vert`), so stacked
-leaves let through about the product of their shares.
+leaves let through about the product of their shares. Shadow rays do it
+exactly: a ray goes on through a translucent leaf and keeps that share
+(`veRtVisible`, the product over the leaves it meets; it stops below 2 %).
+The light coming through isn't tinted by the leaf in either.
 
 **Glass** (`StandardMaterial::setGlass`, `"glass": true` in a material file;
 params[12].x) changes what a blended standard material's alpha means. Off, the
@@ -357,7 +360,7 @@ there's a leaf (`InstanceSystem::drawWith` reuses the camera's culling).
 Moving items that also sway keep their object motion without the sway.
 
 **Upscaling** (`RendererSettings::upscaler`: `None`, `Temporal`, `Dlss`,
-`Fsr`, `Xess`; env `VE_UPSCALER`, `VE_RENDER_SCALE`, `VE_UPSCALE_QUALITY`;
+`Fsr`, `Xess`, `Auto`; env `VE_UPSCALER`, `VE_RENDER_SCALE`, `VE_UPSCALE_QUALITY`;
 F1 > Upscaling;
 Savanna's Settings > Upscaling). The scene can render smaller than the output
 and be upscaled before post-processing, so bloom, DOF, grading, the composite
@@ -403,6 +406,9 @@ resizes the graph when it changes; photos never upscale.
   (`motionVectorScale` / velocity scale = render size); if an SDK reads
   jitter the other way round than DLSS, F1 > Upscaling > "Flip jitter X/Y"
   (`UpscalePass::jitterSign`) shows it.
+- *Auto*: the best of those that runs on this computer
+  (`Renderer::chosenUpscaler()`): DLSS on NVIDIA, then FSR, then XeSS; XeSS
+  first on Intel; Temporal, at the quality mode's size, when none does.
 - *DLSS Ray Reconstruction* (`dlssRayReconstruction`, `VE_DLSS_RR=1`; F1 >
   Upscaling > Ray Reconstruction): with DLSS and hardware ray tracing, one
   NGX feature (DLSS-D) denoises the ray-traced effects as it upscales.
@@ -419,7 +425,10 @@ resizes the graph when it changes; photos never upscale.
   roughness in w (SceneNormal's without its sign), sky diffuse 0.5 and the
   rest 0. With them go hardware depth, the motion, the view and projection
   matrices (GLM's memory is the row-vector layout NGX asks for) and how far
-  each reflection ray went (`UpscalePass::specularHitDistance`). Anywhere else
+  each reflection ray went (`UpscalePass::specularHitDistance`), and the scene
+  from before the transparent things were drawn (`OpaqueColorPass`), which
+  keeps particles and glass from smearing. `dlssRayReconstructionPreset`
+  picks its model (D, E, F). Anywhere else
   DLSS Super Resolution runs as before. Run on an RTX 5070 Ti Laptop GPU
   (SDK 310.9): about 3.2 ms at 1080p, Quality
   (`UpscalePass::buildRayReconstructionGuides` shows the guides).
@@ -430,10 +439,35 @@ output-sized; SceneColor otherwise): a `FullscreenPass` input or output named
 it rather than SceneColor. `Renderer::outputDepth()` is SceneDepth resampled
 to the output size (debug lines test against it). `frame.screenSize` is the
 render size and `frame.outputSize` the output size; `frame.jitter.z` is a
-negative texture LOD bias (log2 of the scale) that `veSample` adds in
-fragment shaders, so materials keep the output resolution's sharpness. If
+negative texture LOD bias that `veSample` adds in fragment shaders, so
+materials keep the output resolution's sharpness: log2 of the scale, and for
+DLSS and FSR `upscaleTextureBias` (-1 mip) on top, as their makers ask. If
 neither TAA nor DLSS fills PostColor (TAA pass disabled, DLSS failed), it's
 a bilinear blit.
+
+**Frame generation** (`RendererSettings::frameGeneration`, env
+`VE_FRAME_GENERATION=0..5`): DLSS makes up frames between every two rendered
+ones, on an RTX 40 (one) or RTX 50 (several; `Dlss::maxGeneratedFrames()`),
+with any upscaler or none. The scene is then not drawn into the swapchain but
+into one of `FramePresenter`'s four image sets. `HudlessPass` copies the
+picture before the interface is drawn, and `FrameGenerationPass`, last of all
+passes, has DLSS make the in-between frames from the finished frame, that copy,
+the depth and `UpscalePass::motion()`. A thread with a queue of its own
+(`Device::presentQueue()`) then copies and presents the images one by one,
+spread evenly over the time a rendered frame takes. While it has frames it
+alone uses the swapchain, so `Device::waitIdle()` first waits for it
+(`beforeWaitIdle`). Off in photos and while loading; headless makes the images
+but shows none (`render.frame_generation`). It makes motion smoother, not the
+game quicker to answer: it wants 50 rendered frames a second or more.
+
+**Low latency** (`RendererSettings::lowLatency`, env `VE_LOW_LATENCY=0|1|2`;
+`ve/render/Latency.hpp`): before a frame reads its input
+(`Renderer::beginInput()`, first thing in `Engine::step`) it waits until the
+GPU is about to need it. With `VK_NV_low_latency2` that is NVIDIA Reflex: the
+driver says when, from markers around the simulation, submission and
+presentation of each frame. Elsewhere the engine waits for the frame before to
+finish on the GPU, which costs some frame rate (`VE_REFLEX=0` tries that on an
+NVIDIA GPU). Frame generation switches low latency on.
 
 Set 0 has one copy per frame in flight. Set 1 is a single update-after-bind
 bindless set. Because every shader shares the layout, descriptor sets are bound
@@ -734,7 +768,9 @@ effect keeps its rasterised path for other GPUs and for
     bit 0 casts shadows, bit 1 seen by reflection / GI rays.
 - **Materials** say how rays see them with `ShaderDesc::rayTracing`
   (`RayTracedSurface`): `Standard` (the StandardMaterial layout: albedo,
-  alpha cutoff, emissive), `Constant` (`rayTracingAlbedo`; terrain) or `None`
+  metallic, alpha cutoff, translucency, emissive), `Terrain` (the ground's
+  splat layers: their textures, tints and biome colours, without relief or
+  rivers' banks), `Constant` (`rayTracingAlbedo`) or `None`
   (left out: grass, impostors; transparent queues are always left out).
 - **Shader variants:** a shader source containing the marker
   `@ve-ray-tracing` is also compiled with `-DVE_RAY_TRACING` to

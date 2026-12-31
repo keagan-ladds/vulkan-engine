@@ -5,7 +5,9 @@
 // (RendererSettings::upscaler = Upscaler::Dlss; docs/01-architecture.md,
 // "Upscaling"), and DLSS Ray Reconstruction (RendererSettings::
 // dlssRayReconstruction: one network that denoises the ray-traced effects and
-// upscales, in place of their own temporal accumulation).
+// upscales, in place of their own temporal accumulation), and DLSS Frame
+// Generation (RendererSettings::frameGeneration: frames made up between the
+// rendered ones; FramePresenter shows them).
 //
 // The SDK isn't redistributed with the engine: configure with
 // -DVE_DLSS_SDK_DIR=<path to NVIDIA's DLSS repository> to compile it in
@@ -19,6 +21,29 @@
 #include <memory>
 
 namespace ve {
+
+/// What DLSS needs to make up one frame between the last rendered frame and this one.
+struct FrameGenerationInputs {
+    UpscaleImage frame;    ///< The finished frame as it goes to the display (UNORM view), SHADER_READ_ONLY_OPTIMAL.
+    UpscaleImage hudless;  ///< The same before the interface was drawn over it, SHADER_READ_ONLY_OPTIMAL.
+    UpscaleImage depth;    ///< Reversed-Z depth (render size), SHADER_READ_ONLY_OPTIMAL.
+    UpscaleImage motion;   ///< RG16F motion (render size; last frame's UV minus this frame's), SHADER_READ_ONLY_OPTIMAL.
+    UpscaleImage output;   ///< The made-up frame (frame's size and format, storage usage), GENERAL.
+    uint32_t count = 1;    ///< Frames made up between the two, 1..maxGeneratedFrames().
+    uint32_t index = 1;    ///< Which of them this is, 1..count, in time order. Ask for all, in order.
+    glm::vec2 jitter{0.0f}; ///< As UpscaleInputs::jitter.
+    glm::mat4 viewToClip{1.0f};     ///< This frame's projection (reversed Z, unjittered).
+    glm::mat4 clipToPrevClip{1.0f}; ///< From this frame's clip space to the last one's (unjittered).
+    glm::vec3 position{0.0f};       ///< The camera's position (world).
+    glm::vec3 up{0.0f, 1.0f, 0.0f}; ///< Its up direction (world, unit).
+    glm::vec3 right{1.0f, 0.0f, 0.0f};    ///< Its right direction (world, unit).
+    glm::vec3 forward{0.0f, 0.0f, -1.0f}; ///< Its view direction (world, unit).
+    float nearPlane = 0.1f;    ///< Near plane (m).
+    float farPlane = 1000.0f;  ///< Far plane (m).
+    float fovY = 1.0f;         ///< Vertical field of view (radians).
+    float aspect = 1.0f;       ///< Width / height.
+    bool reset = false;        ///< The last frame has nothing to do with this one (a cut, a gap).
+};
 
 /// DLSS Super Resolution (see the top of this file). Owned by the Renderer.
 class Dlss : public VendorUpscaler {
@@ -61,6 +86,18 @@ public:
     bool supportsRayReconstruction() const override;
     /// Why Ray Reconstruction is or isn't available.
     const std::string& rayReconstructionStatus() const;
+    /// The most frames Frame Generation can make up between two rendered ones here: 1 on
+    /// an RTX 40, 3 or more on an RTX 50, 0 where it doesn't run (needs init(); its runtime
+    /// library is nvngx_dlssg, next to the executable).
+    uint32_t maxGeneratedFrames() const;
+    /// Why Frame Generation is or isn't available.
+    const std::string& frameGenerationStatus() const;
+    /// Records making up one frame into `cmd`, (re)creating the feature when
+    /// sizes or formats changed (the GPU must then be done with the frames before).
+    /// False if it failed (logged once): don't show that frame.
+    bool generateFrame(VkCommandBuffer cmd, const FrameGenerationInputs& in);
+    /// Frees Frame Generation's memory (GPU idle); the next generateFrame() starts it again.
+    void releaseFrameGeneration();
 
 private:
     struct State;

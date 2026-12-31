@@ -109,11 +109,13 @@ void Editor::setMode(Mode mode)
         if (auto* w = WorldStreamer::find(scene); w && m_playStreamer.is_object()) w->loadState(m_playStreamer);
         m_playSnapshot = Json();
         m_playStreamer = Json();
+        m_engine->time().timeScale = m_playTimeScale; // (stopped in a pause menu)
         m_status = "Stopped: scene restored";
         m_statusTime = 3.0f;
     }
     if (mode == Mode::Play) {
         m_playSnapshot = SceneSerializer::serializeScene(scene);
+        m_playTimeScale = m_engine->time().timeScale;
         m_playStreamer = Json();
         if (auto* w = WorldStreamer::find(scene)) {
             m_playStreamer = Json::object();
@@ -369,7 +371,14 @@ void Editor::setHost(EditorHost host)
     m_engine->onCloseRequested = [this] {
         // (While playing too: the question is asked in Edit mode, over the restored scene.)
         if ((m_dirty || !unsavedAssets().empty() || std::any_of(m_documents.begin(), m_documents.end(), [](const EditorDocument& d) { return d.unsaved(); })) && m_mode == Mode::Play) setMode(Mode::Edit);
-        confirmUnsaved([this] { m_host.exit ? m_host.exit() : m_engine->quit(); }, true);
+        confirmUnsaved([this] { m_host.exit ? m_host.exit() : exitProgram(); }, true);
+        return false;
+    };
+    // A game's own "Quit" ends the game, not the editor around it. Asked from the game's code: the switch waits for the next frame.
+    m_engine->onQuitRequested = [this] {
+        if (m_mode != Mode::Play || m_exiting) return true;
+        m_pendingMode = Mode::Edit;
+        m_hasPending = true;
         return false;
     };
     setMode(Mode::Edit);
@@ -379,6 +388,12 @@ void Editor::play()
 {
     if (m_host.play && m_host.play()) return;
     setMode(Mode::Play);
+}
+
+void Editor::exitProgram()
+{
+    m_exiting = true;
+    m_engine->quit();
 }
 
 void Editor::addDocument(EditorDocument document) { m_documents.push_back(std::move(document)); }

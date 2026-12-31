@@ -45,6 +45,8 @@ struct DeviceFeatures {
     /// + VK_KHR_ray_query + buffer device addresses): RTX / RDNA2 / Arc and
     /// newer. Off when the GPU lacks it or the env var VE_RAY_TRACING=0.
     bool rayTracing = false;
+    /// NVIDIA Reflex through Vulkan (VK_NV_low_latency2 and present ids): see render/Latency.hpp. Off with the env var VE_REFLEX=0.
+    bool reflex = false;
     /// Ray tracing: required alignment of acceleration-structure scratch
     /// memory, in bytes (0 without ray tracing).
     uint32_t asScratchAlignment = 0;
@@ -120,6 +122,9 @@ public:
     VkSurfaceKHR surface() const { return m_surface; }
     /// The graphics (and present) queue.
     VkQueue graphicsQueue() const { return m_graphicsQueue; }
+    /// A second queue of the same family, for a thread that presents while the
+    /// main one submits (render/FramePresenter.hpp); null if the GPU has only one.
+    VkQueue presentQueue() const { return m_presentQueue; }
     /// Its queue family index.
     uint32_t graphicsFamily() const { return m_graphicsFamily; }
     /// The VMA allocator.
@@ -157,6 +162,9 @@ public:
     void deferDestroy(std::function<void()> fn);
     /// Runs every pending deletion now (GPU must be idle).
     void flushDeletions();
+    /// Called first by every waitIdle(): whoever uses a queue from another
+    /// thread stops there (Vulkan wants all queues still). Empty = nothing.
+    std::function<void()> beforeWaitIdle;
     /// Waits until the GPU is idle (slow: shutdown, resizes).
     void waitIdle() const;
 
@@ -244,6 +252,8 @@ private:
     RayTracingFunctions m_rt{};
     VkDevice m_device = VK_NULL_HANDLE;
     VkQueue m_graphicsQueue = VK_NULL_HANDLE;
+    VkQueue m_presentQueue = VK_NULL_HANDLE;
+    uint32_t m_graphicsQueues = 1; ///< queues its family has
     uint32_t m_graphicsFamily = UINT32_MAX;
     VmaAllocator m_allocator = nullptr;
 

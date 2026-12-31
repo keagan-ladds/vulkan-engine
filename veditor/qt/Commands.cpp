@@ -159,15 +159,15 @@ void addProject(Shell& shell)
     shell.addCommand({.id = "code.window", .menu = "Code", .text = "Problems and output", .separator = true, .run = [&shell] { shell.showPanel("code"); }});
 
     auto running = [&ed, &session] { return session.game().running() || ed.mode() == Mode::Play; };
-    shell.addCommand({.id = "game.play", .menu = "Game", .text = "Play", .tip = "Play the game with the scene as it is now", .shortcut = QKeySequence("F2"), .icon = "play", .separator = true,
+    shell.addCommand({.id = "game.play", .menu = "Game", .text = "Play", .tip = "Play here, with the scene as it is now. Stop puts everything back", .shortcut = QKeySequence("F2"), .icon = "play", .separator = true,
                       .run = [&ed, &session, running] {
                           if (!running()) return ed.play();
                           session.stopGame();
                           ed.setMode(Mode::Edit);
                       },
                       .enabled = [&shell] { return !shell.engine().loading(); }, .checked = running, .label = [running] { return QString(running() ? "Stop" : "Play"); }});
-    shell.addCommand({.id = "game.here", .menu = "Game", .text = "Play in the editor's view", .tip = "Starts at once, and you can look at its objects. Off: the game has a window and a process of its own, so nothing it does can hurt the editor.",
-                      .run = [&session] { session.playInWindow = !session.playInWindow; }, .enabled = [] { return GameRun::available(); }, .checked = [&session] { return !session.playInWindow; }});
+    shell.addCommand({.id = "game.standalone", .menu = "Game", .text = "Play standalone", .tip = "Play in a window and a process of its own: nothing the game does can hurt the editor", .shortcut = QKeySequence("Shift+F2"), .icon = "playWindow",
+                      .run = [&session] { session.playStandalone(); }, .enabled = [&shell, running] { return GameRun::available() && !shell.engine().loading() && !running(); }});
     shell.addCommand({.id = "game.settings", .menu = "Game", .text = "Project settings...", .tip = "The whole game's window, effects and renderer options", .separator = true, .run = [&shell] { shell.showPanel("settings"); }});
     shell.addCommand({.id = "game.package", .menu = "Game", .text = "Package the game", .tip = "One optimised program with its assets, in the project's builds folder.", .run = [&session] { session.packageGame(); },
                       .enabled = [&session, builds] { return builds() && !session.package().running(); }});

@@ -143,6 +143,16 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   move it.
 
 ### Changed
+- **Play (F2) in `veditor` plays in the editor's view**; **Play standalone** (Shift+F2, Game menu, toolbar) runs the
+  game in a window and process of its own, as Play did before. A game's own Quit (`Engine::quit()`) now only stops
+  playing instead of closing the editor and losing unsaved work, and Stop puts `Time::timeScale` back. New:
+  `Engine::onQuitRequested`, `Editor::exitProgram()`. Tests: `edit`, `panels` and `savanna` in `tools/test_editor.py`.
+- **Ray-traced light sees materials as they are**: shadow rays pass through translucent leaves (their share of the light, as
+  shadow maps do), metals and the ground's textures have their colours in reflections and bounced light
+  (`RayTracedSurface::Terrain`). Test: `render.reflected_materials`.
+- **Screen-space and ray-traced reflections are as strong and as coloured as the surface mirrors**: gold mirrors golden and
+  nearly fully; before, every surface mirrored like plastic. Scenes with metal look different with `ScreenSpaceReflectionsPass`.
+- **DLSS and FSR sample textures one mip sharper** (`upscaleTextureBias`, -1), as their makers ask; 0 is what it was.
 - **A changed heightmap or biome map outdates only the cooked sectors it reaches**, not every sector of the world:
   a sector's stamp counts the samples under it plus a margin, and those along the rivers and roads that reach it.
   Every sector of a terrain with a heightmap or biome map cooks once more after this update. `TerrainHeightmap::areaHash`,
@@ -336,6 +346,14 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   every normal. A project that worked around it with a `.texture` file keeps it.
 
 ### Added
+- **DLSS Frame Generation**: `RendererSettings::frameGeneration` frames made up between every two rendered ones (RTX 40: one,
+  RTX 50: several), shown evenly spaced. Off by default and wherever it can't run. Needs `nvngx_dlssg` next to the
+  program (copied with `VE_DLSS_SDK_DIR`). Env `VE_FRAME_GENERATION`. Test: `render.frame_generation`.
+- **Low latency**: `RendererSettings::lowLatency` (Off, On, Boost): NVIDIA Reflex, or on other GPUs a wait for the frame
+  before. A program with a frame loop of its own calls `Renderer::beginInput()` before it reads the input. Env `VE_LOW_LATENCY`.
+- **`Upscaler::Auto`** takes the best upscaler a computer runs (DLSS, FSR, XeSS, else temporal). Test: `render.upscaler_auto`.
+- `RendererSettings::dlssRayReconstructionPreset`, `upscaleTextureBias`. In video settings: "auto", `frameGeneration`, `lowLatency`.
+  Savanna's settings have ray tracing, Ray Reconstruction, frame generation, low latency, DLAA and Ultra Performance.
 - **Layers in the World Builder**: a world's hills, erosion, dunes, rock hills and deltas are listed, added, reordered,
   switched off and changed there, with the biomes, features, heights and slopes each keeps to. Saving changes only those
   layers in `world.json`. In code: `LandEditor::setLayers()` and `addLayer()`, `ve/worldgen/RecipeLayers.hpp`.

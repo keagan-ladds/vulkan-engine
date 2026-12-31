@@ -33,7 +33,9 @@
 #include "ve/render/Xess.hpp"
 #include "ve/render/FrameCapture.hpp"
 #include "ve/render/FrameData.hpp"
+#include "ve/render/FramePresenter.hpp"
 #include "ve/render/Instancing.hpp"
+#include "ve/render/Latency.hpp"
 #include "ve/render/LightClusterer.hpp"
 #include "ve/render/RayTracing.hpp"
 #include "ve/render/ReflectionProbes.hpp"
@@ -444,6 +446,10 @@ public:
     /// What upscales this frame (RendererSettings::upscaler, after fallbacks:
     /// photos and an unavailable vendor upscaler change it).
     ActiveUpscaler activeUpscaler() const { return m_activeUpscaler; }
+    /// RendererSettings::upscaler, with Upscaler::Auto resolved to the one it
+    /// stands for here (Dlss, Fsr, Xess or, when none of them runs, Temporal). Looks for
+    /// them the first time it's asked with Auto on.
+    Upscaler chosenUpscaler();
     /// The vendor upscaler (DLSS, FSR, XeSS) running this frame, or nullptr
     /// (none selected, or it fell back to temporal AA).
     VendorUpscaler* activeVendorUpscaler();
@@ -464,13 +470,25 @@ public:
     /// Depth matching postColor() for passes drawn over the output (debug
     /// lines): SceneDepth resampled to the output size while upscaling().
     TextureId outputDepth() const { return m_upscaling ? m_postDepth : m_sceneDepth; }
+    /// Frames DLSS makes up between the last rendered frame and this one: RendererSettings::frameGeneration, cut to
+    /// what the GPU can; 0 where it can't, while loading and in photos.
+    uint32_t generatedFrames() const { return m_generatedFrames; }
+    /// The images this frame is drawn into while generatedFrames() > 0 (its generated frames too), else nullptr.
+    const FramePresenter::Frame* frameImages() const { return m_frameImages; }
+    /// Frames shown on the window since the start, generated ones included.
+    uint64_t presentedFrames() const { return m_presentedFrames + m_presenter.presented(); }
+    /// Call before a frame reads its input (the Engine does): with
+    /// RendererSettings::lowLatency it waits until the frame should start.
+    void beginInput();
+    /// Low latency's state (NVIDIA Reflex).
+    const LatencyControl& latency() const { return m_latency; }
     /// The DLSS wrapper (Dlss::status() says whether it's usable and why not).
     Dlss& dlss() { return *m_dlss; }
     /// The AMD FSR wrapper (Fsr::status() says whether it's usable and why not).
     Fsr& fsr() { return *m_fsr; }
     /// The Intel XeSS wrapper (Xess::status() says whether it's usable and why not).
     Xess& xess() { return *m_xess; }
-    /// The wrapper for `upscaler` (Dlss, Fsr or Xess), or nullptr for None / Temporal.
+    /// The wrapper for `upscaler` (Dlss, Fsr or Xess), or nullptr for None / Temporal / Auto (see chosenUpscaler()).
     VendorUpscaler* vendorUpscaler(Upscaler upscaler);
 
     /// Built-in graph textures.
@@ -610,6 +628,16 @@ private:
     uint32_t m_vendorTried = 0;           ///< bit per Upscaler value: its init was attempted (once, on first use)
     ActiveUpscaler m_activeUpscaler = ActiveUpscaler::None;
     bool m_upscaling = false;
+    Upscaler m_autoUpscaler = Upscaler::Auto; ///< what Upscaler::Auto stands for (Auto = not looked for yet)
+    /// Starts a vendor upscaler on first use; whether it runs here.
+    bool startUpscaler(Upscaler which);
+    FramePresenter m_presenter;
+    LatencyControl m_latency;
+    uint32_t m_generatedFrames = 0;
+    FramePresenter::Frame* m_frameImages = nullptr;
+    uint64_t m_presentedFrames = 0; ///< (without the presenter's)
+    /// Decides generatedFrames() and gets the images for them.
+    void beginFrameGeneration(bool photo);
     float m_textureLodBias = 0.0f;        ///< FrameGlobals::jitter.z
     TextureId m_postColor = kNoTexture;   ///< output-sized HDR (created on the first upscaled frame)
     TextureId m_postDepth = kNoTexture;   ///< output-sized depth (likewise)

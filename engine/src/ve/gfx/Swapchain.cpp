@@ -66,6 +66,9 @@ void Swapchain::create(const Device& device, VkExtent2D windowExtent, bool vsync
     info.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
     info.presentMode = presentMode;
     info.clipped = VK_TRUE;
+    VkSwapchainLatencyCreateInfoNV latency{VK_STRUCTURE_TYPE_SWAPCHAIN_LATENCY_CREATE_INFO_NV};
+    latency.latencyModeEnable = VK_TRUE; // (allows Reflex: render/Latency.hpp switches it)
+    if (device.features().reflex) info.pNext = &latency;
     VK_CHECK(vkCreateSwapchainKHR(device.handle(), &info, nullptr, &m_swapchain));
     m_format = chosen.format;
 

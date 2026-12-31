@@ -740,3 +740,25 @@ be edited, since there is no file to edit).
 scene keeps is about its places: clearings, plants set by hand, where a sub-biome lies.
 **Cost:** a change to a shared file changes scenes that aren't open. Old scenes have to be
 converted; until then they load without biomes and plants, and say so.
+
+### D53. Frame generation through NGX, presented by the engine (2026-12)
+**Decision:** DLSS Frame Generation runs through NGX like the rest of DLSS. The engine draws into its
+own images and a thread with a second queue presents rendered and generated frames, evenly spaced
+(`FramePresenter`). Reflex uses the Vulkan extension (`VK_NV_low_latency2`) directly.
+**Alternatives:** NVIDIA Streamline, which paces and presents by itself but wraps the whole Vulkan
+loader and swapchain and brings its own libraries; generating frames on the main thread (the game
+would wait for each one to be shown).
+**Why:** one SDK, already in the build, and the same code path headless, so a test can read the
+generated frame. On GPUs without it nothing changes: frames go straight to the swapchain as before.
+**Cost:** the pacing is ours: a sleep and a short spin per shown frame on the presenting thread. AMD's
+frame generation isn't covered.
+
+### D54. Play is in the editor's view, standalone is a choice (2026-12)
+**Decision:** Play (F2) runs the game in the editor's view. Play standalone (Shift+F2) runs it in
+`veplayer`, as Play did before. Changes the default of D45.
+**Alternatives:** the separate process by default (a second window, the scene loaded again, twice the
+GPU memory, no looking at the running game's objects); one Play command with a switch for where.
+**Why:** it is what one does most, so it should be the quickest, and two commands show what will
+happen without remembering a switch.
+**Cost:** a crash the guards can't catch (heap corruption, `abort()`, an endless loop) now takes the
+editor with it unless one plays standalone; the recovery file has the unsaved work, at most a minute old.

@@ -65,9 +65,15 @@ void Renderer::init(Window& window, const RendererSettings& settings, bool valid
     Device::OptionalExtensions xess = Xess::requiredExtensions(executableDirectory());
     optional.instance.insert(optional.instance.end(), xess.instance.begin(), xess.instance.end());
     optional.device.insert(optional.device.end(), xess.device.begin(), xess.device.end());
-    optional.beforeDeviceCreate = xess.beforeDeviceCreate;
+    optional.beforeDeviceCreate = [ngx = optional.beforeDeviceCreate, intel = xess.beforeDeviceCreate](
+                                      VkInstance instance, VkPhysicalDevice gpu, std::vector<std::string>& extensions, void** features) {
+        if (ngx) ngx(instance, gpu, extensions, features);
+        if (intel) intel(instance, gpu, extensions, features);
+    };
     optional.rayTracing = m_settings.rayTracing; // off at startup: not even enabled on the device
     m_device.init(window, validation, optional);
+    m_latency.init(m_device);
+    m_device.beforeWaitIdle = [this] { m_presenter.drain(); };
     m_dlss = std::make_unique<Dlss>();
     m_fsr = std::make_unique<Fsr>();
     m_xess = std::make_unique<Xess>();
@@ -133,6 +139,9 @@ void Renderer::shutdown()
     finishPipelineJobs(true); // (jobs use the device)
     m_cacheSave.wait();
     m_device.waitIdle();
+    m_presenter.stop();
+    m_device.beforeWaitIdle = nullptr;
+    m_latency.shutdown();
     if (m_dlss) m_dlss->shutdown();
     if (m_fsr) m_fsr->shutdown();
     if (m_xess) m_xess->shutdown();
@@ -432,12 +441,15 @@ void Renderer::createDefaultPasses()
     m_graph->addPass<DepthPrepass>();
     m_graph->addPass<LightVisibilityPass>();
     m_graph->addPass<OpaquePass>();
+    m_graph->addPass<OpaqueColorPass>();
     m_graph->addPass<TransparentPass>();
     m_graph->addPass<HiZPass>();
     m_graph->addPass<VelocityPass>();
     m_taaPass = &m_graph->addPass<TemporalAAPass>();
     m_graph->addPass<UpscalePass>();
     m_graph->addPass<CompositePass>();
+    m_graph->addPass<HudlessPass>();
+    m_graph->addPass<FrameGenerationPass>();
     m_graph->addPass<DebugLinePass>(); // ve::debug lines over the finished image
 }
 
@@ -454,7 +466,7 @@ void Renderer::createHeadlessTarget()
 {
     m_headlessTarget = m_device.createImage({.format = m_swapchain.format(),
                                              .extent = {m_swapchain.extent().width, m_swapchain.extent().height, 1},
-                                             .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+                                             .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
                                              .debugName = "headless backbuffer"});
 }
 
@@ -463,8 +475,10 @@ bool Renderer::recreateSwapchain()
     const VkExtent2D size = m_window->drawableSize();
     if (size.width == 0 || size.height == 0) return false;
     m_device.waitIdle();
+    m_latency.swapchainGone();
     m_swapchain.destroy(m_device);
     m_swapchain.create(m_device, size, m_settings.vsync);
+    m_presenter.takeOutOfDate(); // (it was about the old one)
     m_graph->resize(m_swapchain.extent());
     if (m_headlessTarget.handle) {
         m_device.destroyImage(m_headlessTarget);
@@ -1191,11 +1205,46 @@ VendorUpscaler* Renderer::activeVendorUpscaler()
     }
 }
 
+void Renderer::beginInput()
+{
+    if (!m_initialized) return;
+    LowLatency mode = m_settings.lowLatency;
+    if (m_generatedFrames > 0 && mode == LowLatency::Off) mode = LowLatency::On; // (frame generation adds a delay of its own)
+    const VkFence last = m_frameNumber > 0 ? m_slots[(m_frameNumber - 1) % Device::kFramesInFlight].inFlight : VK_NULL_HANDLE;
+    m_latency.frameStart(m_settings.headless ? VK_NULL_HANDLE : m_swapchain.handle(), mode, last, m_frameNumber + 1);
+}
+
+void Renderer::beginFrameGeneration(bool photo)
+{
+    uint32_t count = photo || m_loadingFrames ? 0 : m_settings.frameGeneration;
+    if (count > 0 && !(FramePresenter::supported(m_device) && startUpscaler(Upscaler::Dlss))) count = 0;
+    count = std::min({count, m_dlss->maxGeneratedFrames(), FramePresenter::kMaxGenerated});
+    if (count > 0) {
+        if (!m_presenter.ready(m_swapchain, count, !m_settings.headless)) {
+            m_device.waitIdle();
+            m_presenter.start(m_device, m_swapchain, m_latency, count, !m_settings.headless);
+            log::info("Renderer: frame generation on, {} frames between two", count);
+        }
+        m_frameImages = &m_presenter.acquire();
+    } else {
+        if (m_generatedFrames > 0) {
+            m_device.waitIdle(); // (the swapchain is this thread's again)
+            if (!photo && !m_loadingFrames && m_settings.frameGeneration == 0) { // switched off: free its memory
+                m_presenter.stop();
+                m_dlss->releaseFrameGeneration();
+            }
+        }
+        m_frameImages = nullptr;
+    }
+    m_generatedFrames = count;
+}
+
 bool Renderer::render(Scene& scene, const Time& time)
 {
     if (!m_initialized) return false;
     const VkExtent2D size = m_window->drawableSize();
     if (size.width == 0 || size.height == 0) return false;
+    if (m_presenter.takeOutOfDate()) m_swapchainDirty = true;
     if (m_swapchainDirty && !recreateSwapchain()) return false;
     if (m_hotReload) {
         if (auto changed = m_hotReload->poll(); !changed.empty()) reloadShaders(changed);
@@ -1208,8 +1257,11 @@ bool Renderer::render(Scene& scene, const Time& time)
     FrameSlot& slot = m_slots[slotIndex];
 
     uint32_t imageIndex = 0;
+    beginFrameGeneration(photo);
     if (!acquireFrame(slot, slotIndex, offscreen, imageIndex)) return false;
     prepareFrame(scene, time, slot, slotIndex, photo);
+    m_latency.mark(LatencyControl::Marker::SimulationEnd, m_frameNumber + 1);
+    m_latency.mark(LatencyControl::Marker::SubmitStart, m_frameNumber + 1);
     recordFrame(slot, slotIndex, imageIndex, photo, offscreen);
     submitFrame(slot, imageIndex, offscreen);
 
@@ -1230,7 +1282,7 @@ bool Renderer::acquireFrame(FrameSlot& slot, uint32_t slotIndex, bool offscreen,
     m_instances->collectStats(slotIndex);
     readGpuTimings(slot);
 
-    if (!offscreen) {
+    if (!offscreen && !m_frameImages) {
         const VkResult acquire = vkAcquireNextImageKHR(dev, m_swapchain.handle(), UINT64_MAX, slot.imageAvailable,
                                                        VK_NULL_HANDLE, &imageIndex);
         if (acquire == VK_ERROR_OUT_OF_DATE_KHR) {
@@ -1304,6 +1356,42 @@ void Renderer::prepareFrame(Scene& scene, const Time& time, FrameSlot& slot, uin
     uploadFrameData(slot, slotIndex);
 }
 
+bool Renderer::startUpscaler(Upscaler which)
+{
+    VendorUpscaler* vendor = vendorUpscaler(which);
+    if (!vendor) return false;
+    const uint32_t bit = 1u << uint32_t(which);
+    if (!(m_vendorTried & bit)) { // vendor runtimes start on first use
+        m_vendorTried |= bit;
+        if (!vendor->init(m_device, m_settings, executableDirectory())) {
+            if (m_settings.upscaler == Upscaler::Auto) log::info("Renderer: {}", vendor->status());
+            else log::warn("Renderer: {}; upscaling with temporal AA instead", vendor->status());
+        }
+    }
+    return vendor->available();
+}
+
+Upscaler Renderer::chosenUpscaler()
+{
+    if (m_settings.upscaler != Upscaler::Auto) return m_settings.upscaler;
+    if (m_autoUpscaler == Upscaler::Auto) {
+        const uint32_t maker = m_device.properties().vendorID;
+        // (Each runs best on its maker's GPUs, and DLSS on no other; FSR and XeSS run anywhere.)
+        std::vector<Upscaler> order;
+        if (maker == 0x10DE) order = {Upscaler::Dlss, Upscaler::Fsr, Upscaler::Xess};
+        else if (maker == 0x8086) order = {Upscaler::Xess, Upscaler::Fsr};
+        else order = {Upscaler::Fsr, Upscaler::Xess};
+        m_autoUpscaler = Upscaler::Temporal;
+        for (Upscaler u : order)
+            if (startUpscaler(u)) {
+                m_autoUpscaler = u;
+                break;
+            }
+        log::info("Renderer: automatic upscaler: {}", m_autoUpscaler == Upscaler::Temporal ? "temporal AA" : vendorUpscaler(m_autoUpscaler)->name());
+    }
+    return m_autoUpscaler;
+}
+
 // Picks this frame's upscaler (RendererSettings::upscaler; none in photos, the
 // Temporal fallback where DLSS is unavailable) and the render size, and resizes
 // the graph's scene textures when it changed.
@@ -1317,20 +1405,16 @@ void Renderer::updateUpscaling(bool photo)
     };
     ActiveUpscaler mode = ActiveUpscaler::None;
     VkExtent2D render = out;
-    if (!photo && m_settings.upscaler == Upscaler::Temporal) {
+    const Upscaler chosen = photo ? Upscaler::None : chosenUpscaler();
+    if (chosen == Upscaler::Temporal) {
         mode = ActiveUpscaler::Temporal;
-        render = scaled(m_settings.renderScale);
-    } else if (VendorUpscaler* vendor = photo ? nullptr : vendorUpscaler(m_settings.upscaler)) {
-        const uint32_t bit = 1u << uint32_t(m_settings.upscaler);
-        if (!(m_vendorTried & bit)) { // vendor runtimes start on first use
-            m_vendorTried |= bit;
-            if (!vendor->init(m_device, m_settings, executableDirectory()))
-                log::warn("Renderer: {}; upscaling with temporal AA instead", vendor->status());
-        }
-        if (vendor->available()) {
-            mode = m_settings.upscaler == Upscaler::Dlss  ? ActiveUpscaler::Dlss
-                   : m_settings.upscaler == Upscaler::Fsr ? ActiveUpscaler::Fsr
-                                                          : ActiveUpscaler::Xess;
+        // (Auto: the user chose a quality mode, not a scale.)
+        render = scaled(m_settings.upscaler == Upscaler::Auto ? VendorUpscaler::defaultScale(m_settings.upscaleQuality) : m_settings.renderScale);
+    } else if (VendorUpscaler* vendor = vendorUpscaler(chosen)) {
+        if (startUpscaler(chosen)) {
+            mode = chosen == Upscaler::Dlss  ? ActiveUpscaler::Dlss
+                   : chosen == Upscaler::Fsr ? ActiveUpscaler::Fsr
+                                             : ActiveUpscaler::Xess;
             render = vendor->renderExtent(out, m_settings.upscaleQuality);
         } else {
             mode = ActiveUpscaler::Temporal;
@@ -1356,6 +1440,8 @@ void Renderer::updateUpscaling(bool photo)
                           m_dlss->supportsRayReconstruction() && m_rayTracing && m_rayTracing->active();
     // Textures as sharp as at the output size (rendering smaller would pick blurrier mips).
     m_textureLodBias = render.width < out.width ? std::log2(float(render.width) / float(out.width)) : 0.0f;
+    // DLSS and FSR gather more detail than the pixels they output hold, given textures that have it.
+    if (mode == ActiveUpscaler::Dlss || mode == ActiveUpscaler::Fsr) m_textureLodBias += std::clamp(m_settings.upscaleTextureBias, -1.5f, 0.0f);
 }
 
 // Sub-pixel camera offset: photo samples, or TAA's / DLSS's Halton positions
@@ -1486,6 +1572,10 @@ void Renderer::recordFrame(FrameSlot& slot, uint32_t slotIndex, uint32_t imageIn
         m_graph->setImported(m_backbuffer, target.handle, target.view, target.format,
                              {target.extent.width, target.extent.height},
                              {VK_IMAGE_LAYOUT_UNDEFINED, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_NONE});
+    } else if (m_frameImages) {
+        const Image& target = m_frameImages->rendered;
+        m_graph->setImported(m_backbuffer, target.handle, target.view, target.format, {target.extent.width, target.extent.height},
+                             {VK_IMAGE_LAYOUT_UNDEFINED, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_NONE});
     } else if (headless) {
         m_graph->setImported(m_backbuffer, m_headlessTarget.handle, m_headlessTarget.view, m_headlessTarget.format,
                              {m_headlessTarget.extent.width, m_headlessTarget.extent.height},
@@ -1512,7 +1602,19 @@ void Renderer::recordFrame(FrameSlot& slot, uint32_t slotIndex, uint32_t imageIn
     slot.timedPasses = m_graph->lastTimed();
     m_instances->recordReadback(slot.cmd, slotIndex);
     slot.timestampsWritten = slot.timestamps != VK_NULL_HANDLE;
-    m_graph->transition(slot.cmd, m_backbuffer, offscreen ? Access::TransferSrc : Access::Present);
+    m_graph->transition(slot.cmd, m_backbuffer, offscreen || m_frameImages ? Access::TransferSrc : Access::Present);
+    if (m_frameImages && headless) { // the target captures read
+        const VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        vk::imageBarrier(slot.cmd, m_headlessTarget.handle, range, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                         VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_NONE, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+        VkImageCopy region{};
+        region.srcSubresource = region.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        region.extent = m_headlessTarget.extent;
+        vkCmdCopyImage(slot.cmd, m_frameImages->rendered.handle, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, m_headlessTarget.handle,
+                       VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+        vk::imageBarrier(slot.cmd, m_headlessTarget.handle, range, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                         VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+    }
     // Read the finished frame back: photo accumulation, or a headless capture.
     m_capture.recordReadback(slot.cmd, headless, m_headlessTarget, m_loadingFrames);
     VK_CHECK(vkEndCommandBuffer(slot.cmd));
@@ -1523,25 +1625,38 @@ void Renderer::submitFrame(FrameSlot& slot, uint32_t imageIndex, bool offscreen)
     VkSemaphoreSubmitInfo wait{VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO};
     wait.semaphore = slot.imageAvailable;
     wait.stageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
-    const VkSemaphore finished = offscreen ? VK_NULL_HANDLE : m_swapchain.renderFinished(imageIndex);
+    const bool direct = !offscreen && !m_frameImages; // into the swapchain, presented here
+    const VkSemaphore finished = !direct ? VK_NULL_HANDLE : m_swapchain.renderFinished(imageIndex);
     VkSemaphoreSubmitInfo signal{VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO};
     signal.semaphore = finished;
     signal.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+    if (m_frameImages) {
+        signal.semaphore = m_presenter.timeline();
+        signal.value = m_presenter.nextValue();
+    }
     VkCommandBufferSubmitInfo cmdInfo{VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO};
     cmdInfo.commandBuffer = slot.cmd;
     VkSubmitInfo2 submit{VK_STRUCTURE_TYPE_SUBMIT_INFO_2};
-    submit.waitSemaphoreInfoCount = offscreen ? 0 : 1;
+    submit.waitSemaphoreInfoCount = direct ? 1 : 0;
     submit.pWaitSemaphoreInfos = &wait;
     submit.commandBufferInfoCount = 1;
     submit.pCommandBufferInfos = &cmdInfo;
-    submit.signalSemaphoreInfoCount = offscreen ? 0 : 1;
+    submit.signalSemaphoreInfoCount = direct || m_frameImages ? 1 : 0;
     submit.pSignalSemaphoreInfos = &signal;
+    VkLatencySubmissionPresentIdNV latencyId{VK_STRUCTURE_TYPE_LATENCY_SUBMISSION_PRESENT_ID_NV};
+    latencyId.presentID = m_frameNumber + 1;
+    if (m_latency.active()) submit.pNext = &latencyId;
     const auto submitStart = std::chrono::steady_clock::now();
     VK_CHECK(vkQueueSubmit2(m_device.graphicsQueue(), 1, &submit, slot.inFlight));
     m_lastSubmitMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - submitStart).count();
+    m_latency.mark(LatencyControl::Marker::SubmitEnd, m_frameNumber + 1);
+    if (m_frameImages) {
+        const auto* pass = m_graph->findPass<FrameGenerationPass>();
+        m_presenter.submit(*m_frameImages, pass && pass->enabled ? pass->made() : 0, m_frameNumber + 1);
+    }
     // Photo sample / headless capture: wait for this frame and read it.
     m_capture.endFrame(slot.inFlight, m_frameNumber);
-    if (offscreen) return;
+    if (!direct) return;
 
     const VkSwapchainKHR sc = m_swapchain.handle();
     VkPresentInfoKHR present{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
@@ -1550,8 +1665,15 @@ void Renderer::submitFrame(FrameSlot& slot, uint32_t imageIndex, bool offscreen)
     present.swapchainCount = 1;
     present.pSwapchains = &sc;
     present.pImageIndices = &imageIndex;
+    VkPresentIdKHR id{VK_STRUCTURE_TYPE_PRESENT_ID_KHR};
+    id.swapchainCount = 1;
+    id.pPresentIds = &latencyId.presentID;
+    if (m_latency.active()) present.pNext = &id;
+    m_latency.mark(LatencyControl::Marker::PresentStart, m_frameNumber + 1);
+    ++m_presentedFrames;
     const auto presentStart = std::chrono::steady_clock::now();
     const VkResult pres = vkQueuePresentKHR(m_device.graphicsQueue(), &present);
+    m_latency.mark(LatencyControl::Marker::PresentEnd, m_frameNumber + 1);
     m_lastSubmitMs += std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - presentStart).count();
     if (pres == VK_ERROR_OUT_OF_DATE_KHR || pres == VK_SUBOPTIMAL_KHR) m_swapchainDirty = true;
     else VK_CHECK(pres);

@@ -5,10 +5,12 @@
 #include "ve/render/Dlss.hpp"
 
 #include "ve/core/Log.hpp"
+#include "ve/core/Window.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 
 #ifdef VE_HAS_DLSS
 #include <nvsdk_ngx_helpers.h>
@@ -16,6 +18,7 @@
 #include <nvsdk_ngx_vk.h>
 // (after helpers_vk.h, which defines what it uses)
 #include <nvsdk_ngx_helpers_dlssd_vk.h>
+#include <nvsdk_ngx_helpers_dlssg_vk.h>
 #endif
 
 namespace ve {
@@ -25,6 +28,8 @@ struct Dlss::State {
     std::string rrStatus = "Ray Reconstruction: DLSS not initialized";
     bool available = false;
     bool rrAvailable = false;
+    std::string fgStatus = "Frame Generation: DLSS not initialized";
+    uint32_t maxGenerated = 0;
 #ifdef VE_HAS_DLSS
     Device* device = nullptr;
     bool ngxInitialized = false;
@@ -36,6 +41,12 @@ struct Dlss::State {
     uint32_t preset = ~0u;
     bool rayReconstruction = false; // the feature is Ray Reconstruction (not Super Resolution)
     bool failedOnce = false;
+    // Frame Generation: parameters of its own (the features share some names).
+    NVSDK_NGX_Parameter* fgParams = nullptr;
+    NVSDK_NGX_Handle* fg = nullptr;
+    VkExtent2D fgOutput{}, fgRender{};
+    VkFormat fgFormat = VK_FORMAT_UNDEFINED;
+    bool fgFailedOnce = false;
 #endif
 };
 
@@ -80,6 +91,16 @@ const std::string& Dlss::rayReconstructionStatus() const
     return m->rrStatus;
 }
 
+uint32_t Dlss::maxGeneratedFrames() const
+{
+    return m->available ? m->maxGenerated : 0;
+}
+
+const std::string& Dlss::frameGenerationStatus() const
+{
+    return m->fgStatus;
+}
+
 #ifndef VE_HAS_DLSS
 
 Device::OptionalExtensions Dlss::requiredExtensions()
@@ -91,6 +112,7 @@ bool Dlss::init(Device&, const std::string&, const std::filesystem::path&)
 {
     m->status = "DLSS not compiled in (configure with -DVE_DLSS_SDK_DIR=<DLSS SDK>)";
     m->rrStatus = "Ray Reconstruction: DLSS not compiled in";
+    m->fgStatus = "Frame Generation: DLSS not compiled in";
     return false;
 }
 
@@ -105,6 +127,13 @@ bool Dlss::evaluate(VkCommandBuffer, const UpscaleInputs&)
 {
     return false;
 }
+
+bool Dlss::generateFrame(VkCommandBuffer, const FrameGenerationInputs&)
+{
+    return false;
+}
+
+void Dlss::releaseFrameGeneration() {}
 
 #else // VE_HAS_DLSS
 
@@ -153,6 +182,25 @@ Device::OptionalExtensions Dlss::requiredExtensions()
     for (unsigned int i = 0; i < instanceCount; ++i) out.instance.emplace_back(instanceExts[i]);
     for (unsigned int i = 0; i < deviceCount; ++i) out.device.emplace_back(deviceExts[i]);
     out.bufferDeviceAddress = true;
+    // Frame Generation says itself what it needs, once the GPU is known.
+    out.beforeDeviceCreate = [](VkInstance instance, VkPhysicalDevice gpu, std::vector<std::string>& extensions, void**) {
+        const std::wstring dir = executableDirectory().wstring();
+        const wchar_t* paths[] = {dir.c_str()};
+        NVSDK_NGX_FeatureCommonInfo common{};
+        common.PathListInfo.Path = paths;
+        common.PathListInfo.Length = 1;
+        NVSDK_NGX_FeatureDiscoveryInfo info{};
+        info.SDKVersion = NVSDK_NGX_Version_API;
+        info.FeatureID = NVSDK_NGX_Feature_FrameGeneration;
+        info.Identifier.IdentifierType = NVSDK_NGX_Application_Identifier_Type_Project_Id;
+        info.Identifier.v.ProjectDesc = {kEngineProjectId, NVSDK_NGX_ENGINE_TYPE_CUSTOM, "1.0"};
+        info.ApplicationDataPath = dir.c_str();
+        info.FeatureInfo = &common;
+        uint32_t n = 0;
+        VkExtensionProperties* props = nullptr;
+        if (NVSDK_NGX_FAILED(NVSDK_NGX_VULKAN_GetFeatureDeviceExtensionRequirements(instance, gpu, &info, &n, &props))) return;
+        for (uint32_t i = 0; i < n && props; ++i) extensions.emplace_back(props[i].extensionName);
+    };
     return out;
 }
 
@@ -221,6 +269,26 @@ bool Dlss::init(Device& device, const std::string& projectId, const std::filesys
         m->rrStatus = "Ray Reconstruction unavailable on this GPU (or nvngx_dlssd wasn't found next to the executable)";
     }
     log::info("Renderer: DLSS Super Resolution available");
+
+    int fgNeedsDriver = 0, fgAvailable = 0;
+    unsigned int fgMax = 0;
+    NVSDK_NGX_Parameter_GetI(m->params, NVSDK_NGX_Parameter_FrameGeneration_NeedsUpdatedDriver, &fgNeedsDriver);
+    NVSDK_NGX_Parameter_GetI(m->params, NVSDK_NGX_Parameter_FrameGeneration_Available, &fgAvailable);
+    NVSDK_NGX_Parameter_GetUI(m->params, NVSDK_NGX_DLSSG_Parameter_MultiFrameCountMax, &fgMax);
+    if (fgAvailable && !fgNeedsDriver && NVSDK_NGX_SUCCEED(NVSDK_NGX_VULKAN_GetCapabilityParameters(&m->fgParams)) && m->fgParams) {
+        m->maxGenerated = std::max(fgMax, 1u);
+        m->fgStatus = "Frame Generation ready (up to " + std::to_string(m->maxGenerated + 1) + "x)";
+        log::info("Renderer: DLSS Frame Generation available, up to {} frames between two", m->maxGenerated);
+    } else {
+        int why = 0;
+        NVSDK_NGX_Parameter_GetI(m->params, NVSDK_NGX_Parameter_FrameGeneration_FeatureInitResult, &why);
+        char code[16];
+        std::snprintf(code, sizeof(code), "0x%08x", unsigned(why));
+        m->fgStatus = fgNeedsDriver ? "Frame Generation unavailable: needs a newer NVIDIA driver"
+                                    : std::string("Frame Generation unavailable: needs an RTX 40 or newer, hardware GPU scheduling "
+                                                  "and nvngx_dlssg next to the executable (") + code + ")";
+        log::info("Renderer: {}", m->fgStatus);
+    }
     return true;
 }
 
@@ -231,6 +299,12 @@ void Dlss::shutdown()
         NVSDK_NGX_VULKAN_ReleaseFeature(m->feature);
         m->feature = nullptr;
     }
+    releaseFrameGeneration();
+    if (m->fgParams) {
+        NVSDK_NGX_VULKAN_DestroyParameters(m->fgParams);
+        m->fgParams = nullptr;
+    }
+    m->maxGenerated = 0;
     if (m->params) {
         NVSDK_NGX_VULKAN_DestroyParameters(m->params);
         m->params = nullptr;
@@ -278,7 +352,13 @@ bool Dlss::evaluate(VkCommandBuffer cmd, const UpscaleInputs& in)
                           NVSDK_NGX_DLSS_Feature_Flags_DepthInverted | NVSDK_NGX_DLSS_Feature_Flags_AutoExposure;
         NVSDK_NGX_Result r = NVSDK_NGX_Result_Fail;
         if (rr) {
-            // Ray Reconstruction: its presets (D, E) are NGX's choice; roughness
+            for (const char* p : {NVSDK_NGX_Parameter_RayReconstruction_Hint_Render_Preset_DLAA,
+                                  NVSDK_NGX_Parameter_RayReconstruction_Hint_Render_Preset_Quality,
+                                  NVSDK_NGX_Parameter_RayReconstruction_Hint_Render_Preset_Balanced,
+                                  NVSDK_NGX_Parameter_RayReconstruction_Hint_Render_Preset_Performance,
+                                  NVSDK_NGX_Parameter_RayReconstruction_Hint_Render_Preset_UltraPerformance})
+                NVSDK_NGX_Parameter_SetUI(m->params, p, in.preset);
+            // Ray Reconstruction: roughness
             // rides in normals.w (rr_guides.frag), depth is the hardware buffer.
             NVSDK_NGX_DLSSD_Create_Params create{};
             create.InDenoiseMode = NVSDK_NGX_DLSS_Denoise_Mode_DLUnified;
@@ -322,8 +402,9 @@ bool Dlss::evaluate(VkCommandBuffer cmd, const UpscaleInputs& in)
                           motion = resource(in.motion, false), out = resource(in.output, true);
     if (rr) {
         NVSDK_NGX_Resource_VK diffuse = resource(in.diffuseAlbedo, false), specular = resource(in.specularAlbedo, false),
-                              normals = resource(in.normals, false), hitDistance{};
+                              normals = resource(in.normals, false), hitDistance{}, opaque{};
         if (in.specularHitDistance.view) hitDistance = resource(in.specularHitDistance, false);
+        if (in.colorBeforeTransparency.view) opaque = resource(in.colorBeforeTransparency, false);
         // GLM's column-major memory is the row-vector, translation-in-the-4th-row
         // layout NGX documents for these.
         glm::mat4 worldToView = in.worldToView, viewToClip = in.viewToClip;
@@ -332,6 +413,7 @@ bool Dlss::evaluate(VkCommandBuffer cmd, const UpscaleInputs& in)
         eval.pInSpecularAlbedo = &specular;
         eval.pInNormals = &normals;
         if (in.specularHitDistance.view) eval.pInSpecularHitDistance = &hitDistance; // (with the two matrices)
+        if (in.colorBeforeTransparency.view) eval.pInColorBeforeTransparency = &opaque;
         eval.pInColor = &color;
         eval.pInOutput = &out;
         eval.pInDepth = &depth;
@@ -368,6 +450,85 @@ bool Dlss::evaluate(VkCommandBuffer cmd, const UpscaleInputs& in)
     if (NVSDK_NGX_FAILED(r)) {
         if (!m->failedOnce) log::error("DLSS: evaluation failed (0x{:x})", uint32_t(r));
         m->failedOnce = true;
+        return false;
+    }
+    return true;
+}
+
+void Dlss::releaseFrameGeneration()
+{
+    if (m->fg) NVSDK_NGX_VULKAN_ReleaseFeature(m->fg);
+    m->fg = nullptr;
+}
+
+bool Dlss::generateFrame(VkCommandBuffer cmd, const FrameGenerationInputs& in)
+{
+    if (maxGeneratedFrames() == 0 || !m->fgParams) return false;
+    const VkExtent2D output = in.frame.extent, render = in.depth.extent;
+    bool reset = in.reset;
+    if (!m->fg || output.width != m->fgOutput.width || output.height != m->fgOutput.height || render.width != m->fgRender.width ||
+        render.height != m->fgRender.height || in.frame.format != m->fgFormat) {
+        releaseFrameGeneration(); // (sizes change behind a wait for the GPU)
+        NVSDK_NGX_DLSSG_Create_Params create{};
+        create.Width = output.width;
+        create.Height = output.height;
+        create.NativeBackbufferFormat = in.frame.format;
+        create.RenderWidth = render.width;
+        create.RenderHeight = render.height;
+        const NVSDK_NGX_Result r = NGX_VK_CREATE_DLSSG(cmd, 1, 1, &m->fg, m->fgParams, &create);
+        if (NVSDK_NGX_FAILED(r) || !m->fg) {
+            if (!m->fgFailedOnce) log::error("DLSS: creating the Frame Generation feature failed (0x{:x})", uint32_t(r));
+            m->fgFailedOnce = true;
+            m->fg = nullptr;
+            return false;
+        }
+        m->fgOutput = output;
+        m->fgRender = render;
+        m->fgFormat = in.frame.format;
+        reset = true;
+    }
+    NVSDK_NGX_Resource_VK frame = resource(in.frame, false), hudless = resource(in.hudless, false), depth = resource(in.depth, false),
+                          motion = resource(in.motion, false), out = resource(in.output, true);
+    NVSDK_NGX_VK_DLSSG_Eval_Params eval{};
+    eval.pBackbuffer = &frame;
+    eval.pDepth = &depth;
+    eval.pMVecs = &motion;
+    if (in.hudless.view) eval.pHudless = &hudless;
+    eval.pOutputInterpFrame = &out;
+
+    NVSDK_NGX_DLSSG_Opt_Eval_Params opt{};
+    opt.multiFrameCount = in.count;
+    opt.multiFrameIndex = in.index;
+    // (GLM's memory is the row-vector layout NGX documents: see evaluate().)
+    auto store = [](float (&to)[4][4], const glm::mat4& from) { std::memcpy(to, &from[0][0], sizeof(to)); };
+    store(opt.cameraViewToClip, in.viewToClip);
+    store(opt.clipToCameraView, glm::inverse(in.viewToClip));
+    store(opt.clipToLensClip, glm::mat4(1.0f));
+    store(opt.clipToPrevClip, in.clipToPrevClip);
+    store(opt.prevClipToClip, glm::inverse(in.clipToPrevClip));
+    opt.jitterOffset[0] = in.jitter.x;
+    opt.jitterOffset[1] = in.jitter.y;
+    opt.mvecScale[0] = opt.mvecScale[1] = 1.0f; // (UVs: 1 = the whole screen)
+    for (int i = 0; i < 3; ++i) {
+        opt.cameraPos[i] = in.position[i];
+        opt.cameraUp[i] = in.up[i];
+        opt.cameraRight[i] = in.right[i];
+        opt.cameraFwd[i] = in.forward[i];
+    }
+    opt.cameraNear = in.nearPlane;
+    opt.cameraFar = in.farPlane;
+    opt.cameraFOV = in.fovY;
+    opt.cameraAspectRatio = in.aspect;
+    opt.depthInverted = true;
+    opt.cameraMotionIncluded = true;
+    opt.reset = reset;
+    opt.motionVectorsInvalidValue = -10.0f; // (never written)
+    opt.mvecsSubrectSize = opt.depthSubrectSize = {render.width, render.height};
+    opt.hudLessSubrectSize = opt.backbufferSubrectSize = opt.outputInterpSubrectSize = {output.width, output.height};
+    const NVSDK_NGX_Result r = NGX_VK_EVALUATE_DLSSG(cmd, m->fg, m->fgParams, &eval, &opt);
+    if (NVSDK_NGX_FAILED(r)) {
+        if (!m->fgFailedOnce) log::error("DLSS: Frame Generation failed (0x{:x})", uint32_t(r));
+        m->fgFailedOnce = true;
         return false;
     }
     return true;

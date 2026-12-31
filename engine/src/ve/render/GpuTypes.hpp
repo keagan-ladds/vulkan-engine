@@ -266,6 +266,8 @@ constexpr uint32_t kRtGeometryAlphaTest = 1u << 0;  ///< GpuRtGeometry::flags: S
 constexpr uint32_t kRtGeometryConstant = 1u << 1;   ///< GpuRtGeometry::flags: albedo is GpuRtGeometry::albedo, not the material's
 constexpr uint32_t kRtGeometryDoubleSided = 1u << 2; ///< GpuRtGeometry::flags: back faces shade like front faces
 constexpr uint32_t kRtGeometrySkip = 1u << 3;       ///< GpuRtGeometry::flags: rays pass through (transparent, RayTracedSurface::None, not drawn)
+constexpr uint32_t kRtGeometryTranslucent = 1u << 4; ///< GpuRtGeometry::flags: StandardMaterial translucency (params[11]): shadow rays get a share of the light through
+constexpr uint32_t kRtGeometryTerrain = 1u << 5;    ///< GpuRtGeometry::flags: ve::Terrain's vertex layout and splat layers (RayTracedSurface::Terrain)
 
 /// What hit shading knows about one submesh in the scene's acceleration
 /// structure (set 0, binding 16). A TLAS instance's custom index is the

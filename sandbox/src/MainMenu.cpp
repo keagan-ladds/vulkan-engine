@@ -412,27 +412,35 @@ void MainMenu::buildSettings(ui::Element& content)
     };
     toggle("Temporal anti-aliasing", &m_settings.taa);
     toggle("Backlit leaves", &m_settings.backlit);
-    {
-        // Upscaling: the scene rendered smaller, then upscaled (DLSS / FSR / XeSS
-        // fall back to temporal AA where their runtime or GPU support is missing).
-        static const char* kModes[] = {"Off", "Temporal 75%", "DLSS Quality", "DLSS Balanced", "DLSS Performance",
-                                       "FSR Quality", "XeSS Quality"};
-        constexpr int kCount = int(std::size(kModes));
-        m_settings.upscaling = std::clamp(m_settings.upscaling, 0, kCount - 1);
-        auto& row = list.add<ui::Element>("Upscaling");
+    // A button that goes through `names`, from the first again after the last.
+    auto cycle = [&](const char* name, int* value, std::vector<const char*> names) {
+        *value = std::clamp(*value, 0, int(names.size()) - 1);
+        auto& row = list.add<ui::Element>(name);
         row.size({10.0f, 48.0f});
-        auto& l = gui::label(row, "Upscaling", gui::font::body, 22.0f, gui::color::text);
+        auto& l = gui::label(row, name, gui::font::body, 22.0f, gui::color::text);
         l.anchor({0.0f, 0.5f}).pivot({0.0f, 0.5f}).size({280.0f, 40.0f});
-        auto& b = gui::boxButton(row, kModes[m_settings.upscaling], {}, 20.0f);
-        b.name = "cycle:Upscaling";
+        auto& b = gui::boxButton(row, names[size_t(*value)], {}, 20.0f);
+        b.name = std::string("cycle:") + name;
         b.anchor({0.0f, 0.5f}).pivot({0.0f, 0.5f}).at({290.0f, 0.0f}).size({240.0f, 42.0f});
-        b.onClick = [this, &b] {
-            m_settings.upscaling = (m_settings.upscaling + 1) % kCount;
-            b.label().text = kModes[m_settings.upscaling];
+        b.onClick = [this, value, names, &b] {
+            *value = (*value + 1) % int(names.size());
+            b.label().text = names[size_t(*value)];
             applySettings();
             saveSettings();
         };
+    };
+    // Upscaling: the scene rendered smaller, then upscaled (DLSS / FSR / XeSS
+    // fall back to temporal AA where their runtime or GPU support is missing).
+    cycle("Upscaling", &m_settings.upscaling,
+          {"Off", "Temporal 75%", "DLSS Quality", "DLSS Balanced", "DLSS Performance", "FSR Quality", "XeSS Quality", "Automatic", "DLAA",
+           "DLSS Ultra Performance"});
+    // (Only what this GPU can do; what it can't is off anyway.)
+    if (renderer().device().features().rayTracing) {
+        toggle("Ray tracing", &m_settings.rayTracing);
+        toggle("DLSS Ray Reconstruction", &m_settings.rayReconstruction);
     }
+    cycle("DLSS Frame Generation", &m_settings.frameGeneration, {"Off", "2x", "3x", "4x"});
+    cycle("Low latency", &m_settings.lowLatency, {"Off", "On", "On + boost"});
     toggle("Controls help", &m_settings.help);
 }
 
@@ -603,10 +611,21 @@ void MainMenu::applySettings()
                       : u == 1 ? ve::Upscaler::Temporal
                       : u == 5 ? ve::Upscaler::Fsr
                       : u == 6 ? ve::Upscaler::Xess
+                      : u == 7 ? ve::Upscaler::Auto
                                : ve::Upscaler::Dlss;
         rs.renderScale = 0.75f;
-        rs.upscaleQuality = u == 4 ? ve::UpscaleQuality::Performance : u == 3 ? ve::UpscaleQuality::Balanced : ve::UpscaleQuality::Quality;
+        rs.upscaleQuality = u == 9   ? ve::UpscaleQuality::UltraPerformance
+                            : u == 8 ? ve::UpscaleQuality::Native
+                            : u == 4 ? ve::UpscaleQuality::Performance
+                            : u == 3 ? ve::UpscaleQuality::Balanced
+                                     : ve::UpscaleQuality::Quality;
     }
+    // (An environment variable, for tests and comparisons, wins over the menu.)
+    ve::RendererSettings& video = renderer().settings();
+    if (!ve::env::get("SAVANNA_RT")) video.rayTracing = m_settings.rayTracing;
+    if (!ve::env::get("VE_DLSS_RR")) video.dlssRayReconstruction = m_settings.rayReconstruction;
+    if (!ve::env::get("VE_FRAME_GENERATION")) video.frameGeneration = uint32_t(m_settings.frameGeneration);
+    if (!ve::env::get("VE_LOW_LATENCY")) video.lowLatency = ve::LowLatency(m_settings.lowLatency);
     if (const auto backlit = ve::env::get("SAVANNA_BACKLIT")) // tests: 0 / 1
         renderer().settings().translucency = (*backlit)[0] != '0';
     else
@@ -624,6 +643,8 @@ void MainMenu::saveSettings() const
     const ve::Json j{{"master", m_settings.master}, {"music", m_settings.music}, {"effects", m_settings.effects}, {"ambience", m_settings.ambience},
                      {"mouse", m_settings.mouse},   {"fov", m_settings.fov},     {"taa", m_settings.taa},         {"help", m_settings.help},
                      {"upscaling", m_settings.upscaling},
+                     {"rayTracing", m_settings.rayTracing}, {"rayReconstruction", m_settings.rayReconstruction},
+                     {"frameGeneration", m_settings.frameGeneration}, {"lowLatency", m_settings.lowLatency},
                      {"backlit", m_settings.backlit},
                      {"playerName", m_settings.playerName}, {"address", m_settings.address}, {"port", m_settings.port}};
     ve::save::writeConfig("settings", j);
@@ -644,6 +665,10 @@ void MainMenu::loadSettings()
         m_settings.taa = j.value("taa", m_settings.taa);
         m_settings.help = j.value("help", m_settings.help);
         m_settings.upscaling = j.value("upscaling", m_settings.upscaling);
+        m_settings.rayTracing = j.value("rayTracing", m_settings.rayTracing);
+        m_settings.rayReconstruction = j.value("rayReconstruction", m_settings.rayReconstruction);
+        m_settings.frameGeneration = std::clamp(j.value("frameGeneration", m_settings.frameGeneration), 0, 3);
+        m_settings.lowLatency = std::clamp(j.value("lowLatency", m_settings.lowLatency), 0, 2);
         m_settings.backlit = j.value("backlit", m_settings.backlit);
         m_settings.playerName = j.value("playerName", m_settings.playerName);
         m_settings.address = j.value("address", m_settings.address);

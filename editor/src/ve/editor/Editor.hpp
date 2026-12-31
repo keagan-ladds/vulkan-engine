@@ -99,7 +99,7 @@ struct EditorHost {
     std::string title;               ///< Shown in the window's title before the scene ("My Game").
     std::function<void()> exit;      ///< File > Exit and closing the window, once unsaved changes are dealt with.
     std::function<void()> update;    ///< Runs every frame, in Edit and Play; may draw over the view (ImGui).
-    /// Runs instead of the editor's own Play when set: true = it handled it (the game runs elsewhere).
+    /// Asked first when Play is pressed: true = it handled it, false = play in the editor's view.
     std::function<bool()> play;
     /// What to do about unsaved changes.
     enum class Unsaved { Save, Discard, Cancel };
@@ -163,8 +163,11 @@ public:
     bool standalone() const { return m_standalone; }
     /// Has a document's unsaved changes asked about when the program closes.
     void addDocument(EditorDocument document);
-    /// Starts playing: the host's own way if it has one, else in this process (Mode::Play).
+    /// Plays the game in the editor's view (Mode::Play), unless EditorHost::play handles it.
+    /// The game's Engine::quit() then only stops playing.
     void play();
+    /// Ends the program, also while playing, without asking about unsaved changes (confirmUnsaved does).
+    void exitProgram();
     /// Whether the scene was edited since it was last saved, opened or made.
     bool unsavedChanges() const { return m_dirty; }
     /// Runs `then` now, or if there are unsaved changes first asks whether to
@@ -704,6 +707,8 @@ private:
     uint64_t m_mapsVersion = 0;   ///< Terrain::version() last seen
     float m_mapsSettled = 0.0f;   ///< seconds since that changed
     std::string m_mapsError;
+    float m_playTimeScale = 1.0f; ///< Time::timeScale when Play was pressed (restored on Stop)
+    bool m_exiting = false;       ///< exitProgram() was called: quit() is no longer the game's
     Json m_playStreamer; ///< the WorldStreamer's records when Play was pressed (restored on Stop)
     std::vector<UndoEntry> m_undo, m_redo;
     ObjectState m_editBefore; ///< an edit of one object: how it was before it

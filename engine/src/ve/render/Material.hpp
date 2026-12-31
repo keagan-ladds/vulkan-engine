@@ -95,8 +95,11 @@ enum class RayTracedSurface : uint32_t {
     /// cutoff, emissive). Right for standard.frag and shaders that keep its layout.
     Standard,
     /// In the acceleration structure, opaque, with ShaderDesc::rayTracingAlbedo
-    /// as its colour (custom parameter layouts, e.g. terrain).
+    /// as its colour (shaders with a parameter layout of their own).
     Constant,
+    /// In the acceleration structure, opaque, coloured from ve::Terrain's
+    /// splat layers (its material and vertex layout: terrain.frag). Only for that shader.
+    Terrain,
     /// Left out: never hit by rays (impostors, water, swaying grass cards).
     /// Its directional shadows still come from the cascades.
     None,

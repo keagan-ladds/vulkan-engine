@@ -4,7 +4,7 @@
 //
 //   edit     the new project's scene opens; add an object, play (the crate falls), stop (it's back), save
 //   code     a component written in code/ is built, loaded, changed while the scene is open; errors are listed
-//   faults   mistakes in the editor and in "Play here" are caught; reloading while playing
+//   faults   mistakes in the editor and in Play are caught; reloading while playing
 //   play     the game in its own process: ends, crashes, aborts, corrupts the heap, hangs
 //   project  any project with code, the way a user opens it: it builds, its scene has no unknown types, it plays
 //   settings a scene's Environment and the project's settings: shown at once, saved, reset for the next scene
@@ -97,7 +97,7 @@ private:
     {
         std::fprintf(stderr, "[veditor] %s %s\n", m_failed ? "FAIL" : "PASS", m_name.c_str());
         g_result = m_failed ? 1 : 0;
-        engine().quit();
+        ed().exitProgram();
         m_name.clear();
     }
     void shot(const char* name)
@@ -152,7 +152,6 @@ private:
             check("the crate waits in Edit mode", std::abs(crateY() - 2.0f) < 0.01f, std::to_string(crateY()));
             ed().setMode(ve::Editor::Mode::Off);
             check("there is no game to go back to", ed().mode() == ve::Editor::Mode::Edit);
-            m_session.playInWindow = false; // (the other way: "code")
             ed().play();
             check("playing", ed().mode() == ve::Editor::Mode::Play);
             m_heardSince = time().realTime;
@@ -166,11 +165,15 @@ private:
             }
             shot("play");
             check("the crate fell", crateY() < 1.2f && crateY() > 0.3f, std::to_string(crateY()));
-            ed().setMode(ve::Editor::Mode::Edit);
+            // (A game's pause menu: its time stands still, and its Quit is pressed.)
+            engine().time().timeScale = 0.0f;
+            engine().quit();
             next();
             break;
         case 3:
             if (m_wait < 3) return;
+            check("the game's Quit only stops playing", ed().mode() == ve::Editor::Mode::Edit);
+            check("time goes on", engine().time().timeScale == 1.0f);
             if (audio().available()) {
                 check("Stop ends the music", audio().music().currentTrack().empty() && audio().music().audibleTracks().empty());
                 check("not the ambience", ambience() && ambience()->playing());
@@ -295,7 +298,6 @@ private:
             check("the view starts at the scene's camera", renderer().frameData().camera.position.y > 1.0f);
             check("a new scene starts lit, unsaved", scene().find("Sun") && !scene().find("Lamp") && ed().scenePath().empty());
             if (ve::GameObject* camera = scene().find("Camera")) camera->destroy();
-            m_session.playInWindow = false;
             ed().play();
             next();
             break;
@@ -429,7 +431,6 @@ private:
                 if (c.object == "null") check("  its file and line", std::filesystem::path(c.fault.file).filename() == "Mistakes.cpp" && c.fault.line == lineOf("LINE null"), std::to_string(c.fault.line));
             }
             check("the other objects go on", scene().find("Crate") != nullptr);
-            m_session.playInWindow = false;
             ed().play();
             next();
             break;
@@ -484,7 +485,7 @@ private:
 #ifdef _WIN32
             _putenv_s("VE_TEST_GAME", kind.c_str()); // (the game inherits it)
 #endif
-            m_session.play();
+            m_session.playStandalone();
             m_waiting = true;
             return;
         }
@@ -536,6 +537,20 @@ private:
             check("opening it changes nothing", !ed().unsavedChanges());
             std::fprintf(stderr, "[veditor]        (%zu objects)\n", objects);
             shot("project_edit");
+            ed().play();
+            next();
+            break;
+        }
+        case 2:
+            if (engine().loading() || m_wait < 120) return;
+            check("it plays in the editor's view", ed().mode() == ve::Editor::Mode::Play && m_session.faults().empty() && !m_session.game().running());
+            shot("project_play_here");
+            engine().quit(); // (as its menu's Quit does)
+            next();
+            break;
+        case 3:
+            if (m_wait < 5) return;
+            check("its Quit stops it, and the scene is as it was", ed().mode() == ve::Editor::Mode::Edit && !ed().unsavedChanges());
 #ifdef _WIN32
             _putenv_s("VE_BENCH", "4,62"); // (the game inherits it: some frames, then it quits)
             if (const auto dir = ve::env::get("VEDITOR_SHOTS")) {
@@ -545,10 +560,9 @@ private:
 #endif
             next();
             break;
-        }
-        case 2:
+        case 4:
             if (m_wait < 5) return;
-            m_session.play();
+            m_session.playStandalone();
             next();
             break;
         default: {

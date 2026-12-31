@@ -38,6 +38,7 @@ struct ImageDesc {
     VkImageViewType viewType = VK_IMAGE_VIEW_TYPE_2D; ///< 2D, 2D_ARRAY, 3D, CUBE, CUBE_ARRAY
     bool perLayerViews = false;                  ///< also create one 2D view per layer (render targets)
     VkComponentMapping swizzle{};                ///< of the whole-image view (identity by default), e.g. R,R,R,1 for BC4
+    VkFormat secondFormat = VK_FORMAT_UNDEFINED; ///< also view it in this format (the sRGB or UNORM twin of `format`): Image::secondView
     const char* debugName = nullptr;  ///< Shown in validation messages and GPU debuggers.
 };
 
@@ -47,6 +48,7 @@ struct Image {
     VmaAllocation allocation = nullptr;  ///< Its VMA allocation.
     VkImageView view = VK_NULL_HANDLE;           ///< view of the whole image (all mips/layers)
     std::vector<VkImageView> layerViews;         ///< optional: one 2D view per layer
+    VkImageView secondView = VK_NULL_HANDLE;     ///< optional: the whole image in ImageDesc::secondFormat
     VkFormat format = VK_FORMAT_UNDEFINED;  ///< Pixel format.
     VkExtent3D extent{0, 0, 0};  ///< Size in pixels.
     uint32_t mipLevels = 1;  ///< Mip levels.

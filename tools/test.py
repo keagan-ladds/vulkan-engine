@@ -32,7 +32,7 @@ import time
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 EVERYTHING = ["*"]
-RAY_TRACED = ["render.trace_noise_converges"]  # testbed tests that run once more with --rt when they are picked
+RAY_TRACED = ["render.trace_noise_converges", "render.leaf_shadow_transmission", "render.reflected_materials", "render.water_shore"]  # testbed tests that run once more with --rt when they are picked
 
 # What a changed path needs: (path glob, testbed globs). The first rule that matches decides: most specific first.
 # A path no rule matches gets EVERYTHING; an empty rule means "the build and checks are enough".

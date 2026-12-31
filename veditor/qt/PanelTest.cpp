@@ -830,10 +830,18 @@ private:
             capture();
             break;
         }
-        case 40:
+        case 40: {
             check("how the build is", m_shell.panel("code")->findChild<QLabel*>("codeState")->text().startsWith("The build failed"));
             shot("panels_code");
+            // Play is here, in the view; standalone is a choice of its own.
+            QAction *play = m_shell.action("game.play"), *standalone = m_shell.action("game.standalone");
+            play->trigger();
+            check("Play plays in the editor's view", m_editor.mode() == ve::Editor::Mode::Play && !m_shell.session().game().running());
+            check("not standalone at the same time", !standalone->isEnabled() && play->text() == "Stop");
+            play->trigger();
+            check("and stops", m_editor.mode() == ve::Editor::Mode::Edit && play->text() == "Play" && standalone->isEnabled() == GameRun::available());
             return finish();
+        }
         default: break;
         }
     }
@@ -843,7 +851,7 @@ private:
         std::fprintf(stderr, "[veditor] %s panels\n", m_failed ? "FAIL" : "PASS");
         g_result = m_failed ? 1 : 0;
         m_step = 1000;
-        m_shell.engine().quit();
+        m_editor.exitProgram();
     }
 
     Shell& m_shell;

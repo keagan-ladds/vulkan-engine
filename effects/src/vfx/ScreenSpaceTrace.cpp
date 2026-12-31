@@ -79,6 +79,7 @@ void ScreenSpaceTracePass::declare(ve::PassBuilder& b)
     ve::Renderer& r = renderer();
     b.use(r.sceneDepth(), ve::Access::Sampled);
     b.use(r.sceneNormal(), ve::Access::Sampled);
+    if (m_shaders.materials) b.use(r.sceneAlbedo(), ve::Access::Sampled);
     b.use(r.sceneColor(), ve::Access::Sampled); // becomes a colour attachment for the apply
     if (m_shaders.lit) {
         b.use(r.dirShadowMap(), ve::Access::Sampled);
@@ -96,7 +97,8 @@ void ScreenSpaceTracePass::execute(ve::RenderContext& ctx)
     ve::RenderGraph& g = graph();
     const Targets& t = targets();
     const Inputs in{g.sampled(r.sceneDepth()), g.sampled(r.sceneNormal()),
-                    g.sampled(r.sceneColor()), m_shaders.lit ? g.sampled(t.reflectance) : 0u};
+                    g.sampled(r.sceneColor()), m_shaders.lit ? g.sampled(t.reflectance) : 0u,
+                    m_shaders.materials ? g.sampled(r.sceneAlbedo()) : 0u};
     if (m_shaders.lit) {
         ctx.beginRendering({{t.reflectance}});
         // (Each lights its own pixels: veVisibilityAt.)

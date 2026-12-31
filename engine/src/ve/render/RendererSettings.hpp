@@ -21,6 +21,7 @@ enum class Upscaler : uint8_t {
     Dlss,     ///< NVIDIA DLSS Super Resolution at upscaleQuality (falls back to Temporal where it's unavailable).
     Fsr,      ///< AMD FSR 3.1+ upscaling at upscaleQuality (any GPU; falls back to Temporal without its runtime).
     Xess,     ///< Intel XeSS 2 Super Resolution at upscaleQuality (any GPU; falls back to Temporal without its runtime).
+    Auto,     ///< The best of the above that runs on this computer, at upscaleQuality: DLSS on an NVIDIA RTX GPU, else FSR or XeSS (its maker's first), else Temporal.
 };
 
 /// Quality modes of the vendor upscalers (DLSS, FSR, XeSS): how much smaller
@@ -32,6 +33,13 @@ enum class UpscaleQuality : uint8_t {
     Performance,      ///< 0.5x per axis.
     UltraPerformance, ///< about 0.33x per axis.
 };
+/// How far the CPU may run ahead of the GPU (RendererSettings::lowLatency).
+enum class LowLatency : uint8_t {
+    Off,   ///< Frames queue up: the highest frame rate, the most input delay.
+    On,    ///< Each frame starts (reads the input) just in time for the GPU: NVIDIA Reflex where the driver has it, elsewhere the engine waits for the GPU to finish the frame before.
+    Boost, ///< On, and Reflex keeps the GPU's clocks up when the CPU is what limits the frame rate (more power).
+};
+
 /// The old name of UpscaleQuality (DLSS was the only vendor upscaler).
 using DlssQuality = UpscaleQuality;
 
@@ -222,7 +230,7 @@ struct RendererSettings {
     // --- Upscaling (docs/01-architecture.md, "Upscaling") ---
     /// Render the scene smaller than the output and upscale it before post-
     /// processing (bloom, DOF, grading and the UI run at the output size).
-    /// Env: VE_UPSCALER=none|temporal|dlss|fsr|xess.
+    /// Env: VE_UPSCALER=none|temporal|dlss|fsr|xess|auto.
     Upscaler upscaler = Upscaler::None;
     /// Upscaler::Temporal: the scene's size per axis as a fraction of the
     /// output, 0.33..1 (1 = TAA at native resolution). Env: VE_RENDER_SCALE.
@@ -237,12 +245,29 @@ struct RendererSettings {
     /// Upscaler::Dlss: the DLSS model preset (NGX render preset hint), 0 =
     /// NVIDIA's default for the quality mode; 10..13 = presets J, K, L, M.
     uint32_t dlssPreset = 0;
+    /// Upscaler::Dlss / Fsr: how much sharper textures are sampled than the
+    /// output size asks for, in mip levels (-1.5..0). These upscalers gather
+    /// detail over several frames and their makers ask for -1; nearer 0 calms
+    /// textures that flicker. Env VE_UPSCALE_TEXTURE_BIAS.
+    float upscaleTextureBias = -1.0f;
     /// Upscaler::Dlss with hardware ray tracing: DLSS Ray Reconstruction
     /// denoises the ray-traced effects (reflections, GI, soft shadows) as it
     /// upscales, instead of their own temporal accumulation. Needs an RTX GPU
     /// and driver with it (Dlss::supportsRayReconstruction()); otherwise
     /// DLSS Super Resolution runs as usual. Env VE_DLSS_RR=1.
     bool dlssRayReconstruction = false;
+    /// Ray Reconstruction's model preset (NGX hint), 0 = NVIDIA's default; 4..6 = presets D, E, F.
+    uint32_t dlssRayReconstructionPreset = 0;
+    /// Frames DLSS Frame Generation makes up between every two rendered ones:
+    /// 0 = off, 1 = twice the frames shown, up to Dlss::maxGeneratedFrames()
+    /// (more than one needs a GeForce RTX 50; higher values are cut to what the GPU can).
+    /// Needs an RTX 40 or newer; ignored elsewhere. Motion looks smoother but
+    /// input isn't answered sooner, so it runs with lowLatency On at least, and
+    /// wants 50 rendered frames a second or more. Works with any upscaler, or none.
+    /// Not while loading or in photos. Env VE_FRAME_GENERATION=0..5.
+    uint32_t frameGeneration = 0;
+    /// Keeps the delay from input to picture short. Env VE_LOW_LATENCY=0|1|2.
+    LowLatency lowLatency = LowLatency::Off;
     /// NGX project id the application registers DLSS under (a GUID-like
     /// string; NVIDIA hands out one per shipping title). Empty = the engine's.
     std::string dlssProjectId;

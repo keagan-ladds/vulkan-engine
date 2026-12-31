@@ -23,7 +23,8 @@ and starts it (needs the C/C++ extension).
 | Add code | Code > New component: writes `code/<Name>.cpp` and opens it in VS Code |
 | See a change | Save the file. About a second later the running editor has it |
 | Find a mistake | The Code window lists compile errors and caught crashes; click one to open its line |
-| Play | F2: the game in its own window, with unsaved changes. Game menu: here, in the editor |
+| Play | F2: here, in the editor's view, with unsaved changes. F2 again, or the game's own Quit, stops and puts the scene back |
+| Play standalone | Shift+F2: in a window and process of its own. F2 stops it |
 | Set a scene's fog, clouds, sky | Scene > Environment, then the inspector. Saved with the scene |
 | Set the game's window, effects, quality | Game > Project settings. Saved in `game.veproject` |
 | Debug | VS Code, Run > Play, or Attach to the editor (the project's `.vscode/launch.json`) |
@@ -38,7 +39,7 @@ and starts it (needs the C/C++ extension).
   that another program changed while it was debugging: turn off Tools > Options >
   Debugging > "Require source files to exactly match the original version".
 - After a caught crash the editor goes on, but save and restart it if something
-  behaves oddly: only Play in its own window contains everything (section 8).
+  behaves oddly: only Play standalone contains everything (section 8).
 
 ## 1. Goal
 
@@ -58,9 +59,10 @@ scripting language.
 
 - **Game code stays C++**, built as a **DLL (the game module)** that the
   editor compiles on save and loads in place.
-- **Play runs in its own process** by default. That is the real sandbox:
-  whatever the game does, the editor survives. "Play here" stays available for
-  the fastest loop, with guards that catch most crashes, not all.
+- **Play runs in the editor's view** by default (D54): the fastest loop, with
+  guards that catch most crashes, not all. **Play standalone** runs the game in
+  its own process. That is the real sandbox: whatever the game does, the editor
+  survives.
 - **Edit mode loads the module too**, guarded, because the inspector and the
   viewport need the game's types.
 - **Shipping links everything into one `.exe`**, as now: no DLL, no reload code.
@@ -371,8 +373,8 @@ the first load.
 
 | Layer | Covers |
 |---|---|
-| **Play in `veplayer`** (default) | Everything. A crash shows "Play stopped: access violation in `Torch::update`, Torch.cpp:42", with the log. Stop ends a stuck game. |
-| **Guards** in Edit mode and "Play here" | Exceptions, access violations, divide by zero, stack overflow. The object is switched off, the error is shown with its line, and the editor asks to save and restart if locks may be held. |
+| **Play standalone** (`veplayer`) | Everything. A crash shows "Play stopped: access violation in `Torch::update`, Torch.cpp:42", with the log. Stop ends a stuck game. |
+| **Guards** in Edit mode and Play | Exceptions, access violations, divide by zero, stack overflow. The object is switched off, the error is shown with its line, and the editor asks to save and restart if locks may be held. |
 | **Recovery file** | Heap corruption, `abort()`, loops in Edit mode: the scene is written before each load and every minute after changes; reopening offers it. |
 | **Safe start** | A module that was loading when the editor died isn't loaded next time until asked. |
 
@@ -383,15 +385,14 @@ around the `GameModule` ones.
 A debugger must see the fault first, so guards stand aside while one is
 attached.
 
-**Play as a process.** The editor writes the scene with its unsaved changes to
+**Play standalone.** The editor writes the scene with its unsaved changes to
 `.ve/play/scene.json` and starts `veplayer`. It opens its own window at first;
 putting it inside the editor's viewport can come later. Cost: the scene loads
 again (a small test world takes under 5 s, the savanna about 30 s) and both
-processes hold GPU memory. For a large world, "Play here" or playing from a
-small test scene is the answer.
+processes hold GPU memory. Play in the editor's view has neither cost.
 
 Live editing of the running game's objects is lost with a separate process
-until the two talk to each other; "Play here" keeps it. Code reload works in
+until the two talk to each other; Play in the view keeps it. Code reload works in
 both, since `veplayer` loads modules the same way.
 
 ## 9. Debugging
@@ -449,7 +450,7 @@ restart of Play.
 | Save to running in the editor | 0.65-0.9 s in a small project (six reloads in a row); 10-40 ms of it is the reload |
 | First build of a project's code | 2-7 s (the precompiled header) |
 | Caught in the editor, with function and line | null pointer, division by zero, stack overflow, exception |
-| Contained by Play in its own window | null pointer, `abort()`, heap corruption, endless loop (Stop) |
+| Contained by Play standalone | null pointer, `abort()`, heap corruption, endless loop (Stop) |
 | Packaging | about 50 s the first time; an 11 MB program, the engine's shaders and data in one archive, the C++ runtime, and DLSS's libraries (107 MB) |
 | A packaged game on its own | runs with only Windows on the `PATH`, its project moved away. **Not tried on a second computer** |
 
@@ -482,6 +483,6 @@ types replacing the old ones, guarded hooks, video settings) and `core.process`;
 
 ## 12. What was settled
 
-C++ modules for game code, Play in its own process by default, and the project
+C++ modules for game code, Play in its own process (by default until D54), and the project
 layout of section 5 without a CMake file (D45). Added when agreeing: a packaged
 game must be one optimised program that loses nothing to this design.
