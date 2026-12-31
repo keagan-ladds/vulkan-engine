@@ -43,7 +43,6 @@ int runGame(const GameProject& project, const GameRunOptions& options)
         config.cookCache = defaults.cookCache;
         config.mountArchives = true;
     }
-    config.enableEditor = false;
     if (!env::flag("VE_HEADLESS")) loadVideoSettings(config); // what the player chose (tests run as the project says)
     Engine engine(config);
     if (options.setup) options.setup(engine);
@@ -57,7 +56,7 @@ int runGame(const GameProject& project, const GameRunOptions& options)
     }
 
     bool failed = false;
-    const std::filesystem::path scene = options.scene.empty() ? std::filesystem::path(project.startScene) : options.scene;
+    const std::filesystem::path scene = options.scene.empty() ? std::filesystem::path(code.startScene(project.startScene)) : options.scene;
     std::unique_ptr<SceneLoad> load;
     auto screen = std::make_unique<Scene>();
     screen->spawn<LoadingBar>();

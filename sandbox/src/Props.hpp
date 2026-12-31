@@ -118,8 +118,7 @@ public:
     void start() override;
 };
 
-/// Where the player starts, facing the marker's forward (-Z): when the level loads, on Play in the editor,
-/// and on going back to the game (F2) after opening another scene or moving the marker (EditorStart).
+/// Where the player starts, facing the marker's forward (-Z): when the level loads and on Play in the editor.
 /// One per scene; with several the first counts.
 class PlayerStart : public ve::GameObject {
 public:
@@ -135,33 +134,18 @@ public:
     float yaw() const;
 };
 
-/// Puts the player at the level's PlayerStart when the editor hands over to the game: always on Play; on F2
-/// only if the marker is elsewhere than when the player last started from it (another scene was opened, the
-/// marker was moved), or the player is under the terrain. Otherwise F2 goes on where the player stood.
-/// Spawned by code with the level (main.cpp).
-class EditorStart : public ve::GameObject {
-public:
-    EditorStart();
-    void start() override;
-    void update(float dt) override;
-
-private:
-    void place(bool always); // (not always: only if the marker or the ground changed)
-    glm::vec3 m_feet{0.0f};  // where the marker last put the player
-    float m_yaw = 0.0f;
-    bool m_editing = false;  // in Edit mode last frame, or the player isn't placed yet since
-};
-
-// A scene's own look: put one in a scene file and Savanna applies it when the
-// level is set up (main.cpp, setUpLevel): fog, bloom, grading and depth of
+// A scene's own look: put one in a scene file and it applies itself, in the
+// editor too: fog, bloom, grading and depth of
 // field of the effect passes, which are otherwise set in code, and whether
 // the game's own furniture (the camp's lantern, loose stones and sticks, the
 // HUD) appears. For scenes that are something to look at rather than to play
-// (scenes/showcase.json). A level without one gets the passes back as they were
-// before (main.cpp, `remember`).
+// (scenes/showcase.json). When it goes, the passes are as they were before it.
 class SceneLook : public ve::GameObject {
 public:
-    SceneLook() : GameObject("SceneLook") {}
+    SceneLook() : GameObject("SceneLook") { runInEditor = true; }
+    void start() override;
+    void update(float dt) override;
+    void onDestroy() override;
 
     bool gameProps = true;      ///< the camp lantern and the stones / sticks to pick up
     bool hud = true;            ///< hotbar, clock, health, the name under the crosshair
@@ -203,9 +187,11 @@ public:
     glm::vec3 sunTint{1.0f};    ///< vfx::AtmospherePass::sunTint: multiplies the sun's colour on everything it lights, not the sky's (1, 1, 1 = as the clean air of the sky model leaves it)
 
     void apply(ve::Renderer& renderer) const; ///< Sets the passes (those that exist).
-    /// The passes' values as they are now, as a function that puts them back: call it before a level's look is
-    /// applied, and the result when a level without one follows (the title's scene, then the world).
+
+private:
+    /// The passes' values as they are now, as a function that puts them back.
     static std::function<void(ve::Renderer&)> remember(ve::Renderer& renderer);
+    std::function<void(ve::Renderer&)> m_before; // what the passes were before this look
 };
 
 

@@ -22,6 +22,8 @@ union SDL_Event;
 
 namespace ve {
 
+class WindowHost;
+
 /// The OS window (SDL): events, size, title, the Vulkan surface. Owned by the Engine.
 class Window {
 public:
@@ -33,6 +35,9 @@ public:
     ///        size stays `width` x `height`, and the Vulkan surface is a headless
     ///        one (VK_EXT_headless_surface). handle() is null.
     Window(const std::string& title, int width, int height, bool hidden = false, bool windowless = false);
+    /// Uses a window that belongs to the program around the engine (EngineConfig::windowHost):
+    /// handle() is null, and mode, size and visibility are the host's business.
+    explicit Window(WindowHost& host);
     ~Window();
 
     Window(const Window&) = delete;
@@ -51,7 +56,7 @@ public:
     /// Whether the window was resized since the last call (and clears the flag).
     bool consumeResized();
     /// Whether the window is minimised (the Engine stops rendering meanwhile).
-    bool isMinimized() const { return m_minimized; }
+    bool isMinimized() const;
     void waitForEvent() const; ///< sleep until something happens (used while minimized)
 
     /// Changes the window title.
@@ -87,7 +92,9 @@ public:
     /// Creates the Vulkan surface for this window (the caller owns it).
     VkSurfaceKHR createSurface(VkInstance instance) const;
 
-    /// The underlying SDL window (null when windowless()).
+    /// The program's window this one stands for, or null (an SDL window, or none).
+    WindowHost* host() const { return m_host; }
+    /// The underlying SDL window (null when windowless() or with a host()).
     SDL_Window* handle() const { return m_window; }
     /// Whether there is no OS window (see the constructor).
     bool windowless() const { return m_windowless; }
@@ -96,8 +103,9 @@ private:
     int displayIndex(int display) const; ///< a display that exists: `display`, or the window's for -1
 
     SDL_Window* m_window = nullptr;
+    WindowHost* m_host = nullptr;
     bool m_windowless = false;
-    VkExtent2D m_size{}; ///< (windowless)
+    VkExtent2D m_size{}; ///< windowless: the size; with a host: its size when last asked (consumeResized)
     bool m_shouldClose = false;
     bool m_resized = false;
     bool m_minimized = false;

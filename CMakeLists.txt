@@ -5,18 +5,20 @@
 #   ve_effects  static library  - optional visual add-ons     (effects/)
 #   ve_worldgen static library  - the world builder           (worldgen/)
 #   veworld     executable      - its command line            (worldgen/)
-#   savanna     executable      - test scene / demo game      (sandbox/)
+#   testbed     executable      - the engine's tests          (testbed/)
 #   veditor     executable      - the editor for game projects (veditor/)
+#
+# sandbox/ isn't built here: it is Savanna, the demo game, a project that the editor opens.
 #
 # Everything is output to <build>/bin:  bin/<game>, bin/shaders/*.spv, bin/assets/...
 #
 # Two ways to use this file:
-#  1. Build it directly (engine development): builds the engine + the savanna test scene.
+#  1. Build it directly (engine development): builds the engine, its tests and the editor.
 #  2. From a game's own CMakeLists (see templates/game):
 #        add_subdirectory(path/to/vulkan-engine vulkan-engine)
 #        add_executable(mygame ...)
 #        ve_setup_game(mygame ASSETS assets SHADERS ${MY_SHADERS})
-#     The sandbox is not built in that case (VE_BUILD_SANDBOX defaults to OFF).
+#     The tests and the editor are not built in that case.
 #  3. Prebuilt: build this tree once, then from a game's CMakeLists
 #        find_package(VulkanEngine REQUIRED)   # VulkanEngine_DIR = this build folder
 #        add_executable(mygame ...)
@@ -30,8 +32,7 @@
 cmake_minimum_required(VERSION 3.26) # 3.25: FetchContent SYSTEM; 3.26: copy_directory_if_different
 project(VulkanEngine VERSION 0.1.0 LANGUAGES C CXX)
 
-option(VE_BUILD_SANDBOX "Build the savanna test scene" ${PROJECT_IS_TOP_LEVEL})
-option(VE_BUILD_EDITOR "Build veditor, the standalone editor for game projects (docs/29-game-projects.md)" ${PROJECT_IS_TOP_LEVEL})
+option(VE_BUILD_EDITOR "Build veditor, the editor for game projects (needs Qt 6), and veplayer (docs/29-game-projects.md)" ${PROJECT_IS_TOP_LEVEL})
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -64,12 +65,10 @@ include(Docs)           # 'docs' target: API reference (when Doxygen is installe
 
 add_subdirectory(engine)
 add_subdirectory(effects)
+add_subdirectory(editor)
 option(VE_BUILD_WORLDGEN "Build the world builder: ve_worldgen, its editor window and veworld (docs/28-world-builder.md)" ${PROJECT_IS_TOP_LEVEL})
 if(VE_BUILD_WORLDGEN)
     add_subdirectory(worldgen)
-endif()
-if(VE_BUILD_SANDBOX)
-    add_subdirectory(sandbox)
 endif()
 option(VE_BUILD_TESTBED "Build the testbed (engine feature checks, testbed/README.md)" ${PROJECT_IS_TOP_LEVEL})
 if(VE_BUILD_TESTBED)

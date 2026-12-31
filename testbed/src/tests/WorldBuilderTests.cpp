@@ -1,23 +1,18 @@
-// The editor's World Builder window (docs/28-world-builder.md, section 11).
+// The editor's World Builder (docs/28-world-builder.md, section 11).
 //
 // worldgen.land_file: land.json written and read again is the same land, and the sandbox's own one is kept as it is.
-// worldgen.land_editor: drawing, moving, reshaping, renaming and undo, without the window.
-// editor.world_builder: the window with a mouse and keys: draw a hill, drag it, undo, bake,
-// and a scene's terrain takes the bake over (screenshots with --shots).
+// worldgen.land_editor: drawing, moving, reshaping, renaming and undo, without the map.
+// editor.world_builder: the map with a mouse and keys: draw a hill, drag it, undo, bake,
+// and a scene's terrain takes the bake over. (Its panel is in tools/test_editor.py.)
 
 #include "TestUtil.hpp"
 
 #include <ve/assets/AssetManager.hpp>
 #include <ve/core/Engine.hpp>
-#include <ve/core/Window.hpp>
-#include <ve/editor/Editor.hpp>
 #include <ve/scene/Scene.hpp>
 #include <ve/world/Terrain.hpp>
-#include <ve/worldbuilder/WorldBuilder.hpp>
+#include <ve/worldbuilder/WorldMap.hpp>
 #include <ve/worldgen/Bake.hpp>
-
-#include <SDL.h>
-#include <imgui.h>
 
 #include <algorithm>
 #include <chrono>
@@ -27,6 +22,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <thread>
 
 namespace {
 
@@ -197,78 +193,65 @@ class LandEditing : public Computed {
 };
 TB_TEST(LandEditing, "worldgen.land_editor", "Features and regions: select, add, drag, points, names, undo, save");
 
-/// The window, used with a mouse and a keyboard.
-class Window : public Test {
+/// Counts what is drawn on it.
+class CountingCanvas : public ve::Canvas {
+public:
+    int shapes = 0, texts = 0, images = 0;
+    void rect(glm::vec2, glm::vec2, uint32_t, float) override { ++shapes; }
+    void line(const std::vector<glm::vec2>&, uint32_t, float, bool) override { ++shapes; }
+    void fill(const std::vector<glm::vec2>&, uint32_t) override { ++shapes; }
+    void circle(glm::vec2, float, uint32_t, float) override { ++shapes; }
+    glm::vec2 textSize(const std::string& text, float) override { return {7.0f * float(text.size()), 13.0f}; }
+    void text(glm::vec2, uint32_t, const std::string&, float) override { ++texts; }
+    void image(const ve::CanvasImage& image, glm::vec2, glm::vec2) override { images += image.pixels.size() == size_t(image.width) * size_t(image.height) * 4; }
+};
+
+/// The map, used with a mouse and keys as its panel does.
+class Map : public Test {
+    using WorldMap = ve::worldbuilder::WorldMap;
     std::unique_ptr<Scratch> m_scratch;
-    std::shared_ptr<ve::worldbuilder::WorldBuilder> m_builder;
+    std::unique_ptr<WorldMap> m_map;
+    WorldMap::Mouse m_mouse;
     int m_stage = 0, m_wait = 0;
     size_t m_features = 0;
     ve::Terrain* m_terrain = nullptr;
     float m_before = 0.0f;
     int m_tries = 0;
 
-    static ve::Engine& engine() { return ve::Engine::get(); }
-    static ve::Editor& editor() { return *engine().editor(); }
-
     void setup(Context& ctx) override
     {
         box(ctx, "Ground", {0.0f, -0.5f, 0.0f}, {20.0f, 0.5f, 20.0f}, {0.5f, 0.55f, 0.5f, 1.0f}, ve::BodyType::Static);
         ctx.lookAt({0.0f, 4.0f, 9.0f}, {0.0f, 0.5f, 0.0f});
-        m_scratch = std::make_unique<Scratch>(engine().assets().searchPaths().front() / "worlds" / ownName("_builder_test"));
-        static std::weak_ptr<ve::worldbuilder::WorldBuilder> installed; // (once per run: the editor keeps its windows)
-        m_builder = installed.lock();
-        if (!m_builder) installed = m_builder = ve::worldbuilder::install(engine());
-        editor().setMode(ve::Editor::Mode::Edit);
-        editor().showWindow("World Builder", true);
-    }
-    ~Window() override
-    {
-        editor().showWindow("World Builder", false);
-        editor().setMode(ve::Editor::Mode::Off);
+        ve::Engine& engine = ve::Engine::get();
+        m_scratch = std::make_unique<Scratch>(engine.assets().searchPaths().front() / "worlds" / ownName("_builder_test"));
+        m_map = std::make_unique<WorldMap>(engine);
+        m_mouse.over = true;
     }
 
     /// The mouse to a place on the map.
-    void point(glm::vec2 place)
-    {
-        const glm::vec2 at = m_builder->onScreen(place) * ImGui::GetIO().DisplayFramebufferScale.x;
-        SDL_Event e{};
-        e.type = SDL_MOUSEMOTION;
-        e.motion.windowID = SDL_GetWindowID(engine().window().handle());
-        e.motion.x = int(at.x);
-        e.motion.y = int(at.y);
-        SDL_PushEvent(&e);
-    }
+    void point(glm::vec2 place) { m_mouse.at = m_map->onScreen(place); }
     void button(bool down)
     {
-        SDL_Event e{};
-        e.type = down ? SDL_MOUSEBUTTONDOWN : SDL_MOUSEBUTTONUP;
-        e.button.windowID = SDL_GetWindowID(engine().window().handle());
-        e.button.button = SDL_BUTTON_LEFT;
-        SDL_PushEvent(&e);
-    }
-    void key(SDL_Keycode code, SDL_Scancode scan, bool down, Uint16 mod = 0)
-    {
-        SDL_Event e{};
-        e.type = down ? SDL_KEYDOWN : SDL_KEYUP;
-        e.key.windowID = SDL_GetWindowID(engine().window().handle());
-        e.key.keysym.sym = code;
-        e.key.keysym.scancode = scan;
-        e.key.keysym.mod = mod;
-        SDL_PushEvent(&e);
+        m_mouse.pressed = down;
+        m_mouse.down = down;
     }
 
-    /// The same stage again: a worker isn't done. In real time, as a test's own clock runs far ahead of it without a window.
+    /// The same stage again: a worker isn't done. In real time, as a test's own clock runs far ahead of it.
     void again()
     {
         --m_stage;
         m_wait = 0;
-        SDL_Delay(10);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
 
-    void update(Context& ctx, float) override
+    void update(Context& ctx, float dt) override
     {
-        LandEditor* land = m_builder->land();
-        // Every step gives the window some frames to see the event before.
+        m_map->update(dt);
+        m_map->place({0.0f, 0.0f}, {800.0f, 800.0f});
+        if (m_map->land()) m_map->mouse(m_mouse);
+        m_mouse.pressed = false;
+        LandEditor* land = m_map->land();
+        // Every step gives the map some frames to see the event before.
         if (m_wait > 0) {
             --m_wait;
             return;
@@ -276,18 +259,16 @@ class Window : public Test {
         m_wait = 3;
         const auto feature = [&](size_t i) -> const LandFeature& { return land->land().features[i]; };
         switch (m_stage++) {
-        case 0:
-            if (editor().mode() != ve::Editor::Mode::Edit) --m_stage;
-            break;
-        case 1: ctx.check("the world opens", m_builder->openWorld(m_scratch->folder), m_builder->message()); break;
+        case 0: break; // (placed once: it knows where things are)
+        case 1: ctx.check("the world opens", m_map->openWorld(m_scratch->folder), m_map->message()); break;
         case 2:
-            if (!m_builder->pictureCurrent()) again();
+            if (!m_map->pictureCurrent()) again();
             else {
                 m_features = land->land().features.size();
-                ctx.check("water ends in the lake: no warning", m_builder->warning().empty(), m_builder->warning());
+                ctx.check("water ends in the lake: no warning", m_map->warning().empty(), m_map->warning());
             }
             break;
-        case 3: m_builder->setTool({ve::worldbuilder::WorldBuilder::Tool::Kind::Feature, Type::Hill, Kind::Round}); break;
+        case 3: m_map->setTool({WorldMap::Tool::Kind::Feature, Type::Hill, Kind::Round}); break;
         case 4: point({500.0f, 300.0f}); break;
         case 5: button(true); break;
         case 6: point({700.0f, 300.0f}); break;
@@ -299,7 +280,7 @@ class Window : public Test {
             const LandShape& s = feature(m_features).shape;
             ctx.check("where the mouse went", glm::distance(s.points[0], {500.0f, 300.0f}) < 8.0f && std::abs(s.radius.x - 200.0f) < 12.0f,
                       fmt(s.points[0].x, 0) + ", " + fmt(s.points[0].y, 0) + ", radius " + fmt(s.radius.x, 0));
-            ctx.check("then the tool is Select again", m_builder->tool().kind == ve::worldbuilder::WorldBuilder::Tool::Kind::Select);
+            ctx.check("then the tool is Select again", m_map->tool().kind == WorldMap::Tool::Kind::Select);
             break;
         }
         case 9: point({500.0f, 380.0f}); break; // inside, away from the handles
@@ -310,23 +291,19 @@ class Window : public Test {
         case 14:
             ctx.check("dragging it moves it", glm::distance(feature(m_features).shape.points[0], {400.0f, 100.0f}) < 12.0f,
                       fmt(feature(m_features).shape.points[0].x, 0) + ", " + fmt(feature(m_features).shape.points[0].y, 0));
-            key(SDLK_LCTRL, SDL_SCANCODE_LCTRL, true, KMOD_LCTRL);
-            key(SDLK_z, SDL_SCANCODE_Z, true, KMOD_LCTRL);
+            m_map->undo();
             break;
         case 15:
-            key(SDLK_z, SDL_SCANCODE_Z, false, KMOD_LCTRL);
-            key(SDLK_LCTRL, SDL_SCANCODE_LCTRL, false);
-            ctx.check("Ctrl+Z puts it back in one step", glm::distance(feature(m_features).shape.points[0], {500.0f, 300.0f}) < 8.0f);
+            ctx.check("undo puts it back in one step", glm::distance(feature(m_features).shape.points[0], {500.0f, 300.0f}) < 8.0f);
             break;
         case 16: point({-450.0f, 500.0f}); break;
         case 17: button(true); break;
         case 18: button(false); break;
         case 19:
             ctx.check("a click selects the plateau", land->selected() == LandItem{false, 1});
-            key(SDLK_DELETE, SDL_SCANCODE_DELETE, true);
+            m_map->key(WorldMap::Key::Delete);
             break;
         case 20:
-            key(SDLK_DELETE, SDL_SCANCODE_DELETE, false);
             ctx.check("Delete removes it", land->land().features.size() == m_features && feature(1).name == "Rim");
             land->undo();
             // Without the lake the ring of mountains is closed.
@@ -334,32 +311,34 @@ class Window : public Test {
             land->removeSelected();
             break;
         case 21:
-            if (!m_builder->pictureCurrent()) {
+            if (!m_map->pictureCurrent()) {
                 again();
                 break;
             }
-            ctx.check("land that water can't leave is pointed out", m_builder->warning().find("water can't leave") != std::string::npos, m_builder->warning());
-            ctx.screenshot("closed");
+            ctx.check("land that water can't leave is pointed out", m_map->warning().find("water can't leave") != std::string::npos, m_map->warning());
             land->undo();
             land->select({false, 1});
             break;
         case 22:
             // Left alone, the finished ground is worked out by itself.
-            if (!m_builder->pictureEroded()) again();
+            if (!m_map->pictureEroded()) again();
             else {
                 ctx.check("the eroded picture follows", true);
-                ctx.screenshot("map");
+                CountingCanvas canvas;
+                m_map->paint(canvas);
+                ctx.check("it is drawn, with the shapes and their names over it", canvas.images == 1 && canvas.shapes >= int(land->land().features.size()) && canvas.texts >= 4,
+                          std::to_string(canvas.images) + " images, " + std::to_string(canvas.shapes) + " shapes, " + std::to_string(canvas.texts) + " texts");
             }
             break;
         case 23:
             ctx.check("it knows the changes aren't saved", land->unsaved());
-            ctx.check("the bake starts", m_builder->bake() && !land->unsaved());
+            ctx.check("the bake starts", m_map->bake() && !land->unsaved());
             break;
         case 24:
-            if (m_builder->baking()) again();
+            if (m_map->baking()) again();
             else {
                 const fs::path baked = m_scratch->folder / "baked";
-                ctx.check("it wrote what a scene loads", fs::exists(baked / "height.r16") && fs::exists(baked / "biomes.png") && fs::exists(baked / "manifest.json"), m_builder->message());
+                ctx.check("it wrote what a scene loads", fs::exists(baked / "height.r16") && fs::exists(baked / "biomes.png") && fs::exists(baked / "manifest.json"), m_map->message());
                 ctx.check("with the new hill in the file", LandEditor(m_scratch->folder).land().features.size() == m_features + 1);
             }
             break;
@@ -383,11 +362,11 @@ class Window : public Test {
             m_wait = 5;
             break;
         }
-        case 27: SDL_Delay(1100); break; // (the window looks at the scene once a second; files' times differ)
-        case 28: ctx.check("another bake starts", m_builder->bake()); break;
+        case 27: std::this_thread::sleep_for(std::chrono::milliseconds(1100)); break; // (the map looks at the scene once a second; files' times differ)
+        case 28: ctx.check("another bake starts", m_map->bake()); break;
         case 29:
-            if (m_builder->baking()) again();
-            else ctx.check("the window knows the scene uses this world", m_builder->message().find("scene") != std::string::npos, m_builder->message());
+            if (m_map->baking()) again();
+            else ctx.check("the map knows the scene uses this world", m_map->message().find("scene") != std::string::npos, m_map->message());
             break;
         case 30: {
             const glm::vec2 top = feature(m_features).shape.points[0];
@@ -396,11 +375,12 @@ class Window : public Test {
             else ctx.check("the scene's terrain has the higher hill", now > m_before + 30.0f, fmt(m_before, 1) + " -> " + fmt(now, 1) + " m");
             break;
         }
-        default: ctx.pass(); break;
+        case 31: ctx.pass(); break;
+        default: break;
         }
     }
     float timeout() const override { return 200.0f; } // (its clock: 1/30 s a frame)
 };
-TB_TEST(Window, "editor.world_builder", "The World Builder window: draw a hill, drag it, undo, delete, bake");
+TB_TEST(Map, "editor.world_builder", "The World Builder's map: draw a hill, drag it, undo, delete, bake");
 
 } // namespace

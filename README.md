@@ -1,8 +1,8 @@
 # vulkan-engine
 
 A small, documented C++20 / Vulkan 1.3 game engine for atmospheric 3D
-survival/crafting games, plus **Savanna**, a test scene in an African
-savannah/swamp setting with a Valheim-like look.
+survival/crafting games, with a desktop editor, plus **Savanna**, a demo game in an
+African savannah/swamp setting with a Valheim-like look.
 
 ```
 engine/    ve_engine   core: loop, input, audio, assets, scene (GameObject/Component),
@@ -10,7 +10,10 @@ engine/    ve_engine   core: loop, input, audio, assets, scene (GameObject/Compo
                        physics (Jolt: rigid bodies, character controller, raycasts)
 effects/   ve_effects  optional add-ons: sky + volumetric clouds, volumetric fog,
                        bloom, particles, weather
-sandbox/   savanna     the test game
+editor/    ve_editor   scene editing (tools, undo, gizmos), used by the editor programs
+veditor/   veditor     the editor for game projects; veplayer plays one
+testbed/   testbed     the engine's tests, one feature at a time
+sandbox/               Savanna, the demo game: a project that the editor opens
 templates/game/        starter for a new game in its own folder (no engine edits needed)
 docs/      plans, architecture, roadmap/checklist, conventions, agent handoff
 ```
@@ -37,15 +40,18 @@ sudo apt install build-essential cmake ninja-build libvulkan-dev glslc \
                  vulkan-validationlayers libsdl2-dev libglm-dev
 cmake -S . -B build -G Ninja      # Debug (Vulkan validation on)
 cmake --build build
-./build/bin/savanna
+cd build/testbed && ./testbed     # one engine feature at a time (testbed/README.md)
 ```
 
-Textures are cooked into GPU-ready files (`build/bin/cooked/`) the first
-time they load; `./build/bin/vecook` cooks everything at once (see
+The demo game is the project in `sandbox/`. The editor builds its C++ code, which so far
+needs Windows and Visual Studio (below); without them the editor opens it without its code.
+
+Textures are cooked into GPU-ready files the first
+time they load; for a game with its own executable `./build/bin/vecook` cooks everything at once (see
 [docs/03-conventions.md](docs/03-conventions.md#import-assets)).
 
-Smoke tests without a window on screen (offscreen rendering):
-`VE_HEADLESS=1 SAVANNA_AUTOTEST=1 ./build/bin/savanna` (or `SAVANNA_EDITORTEST=1`).
+Tests: `python3 tools/test.py` builds and runs the ones a change touches, `--all` the
+whole testbed. `VE_HEADLESS=1` runs anything without a window on screen (offscreen rendering).
 Headless still needs a display server for SDL's Vulkan window: on a machine
 without one, prefix `xvfb-run -a`. No GPU? Mesa's `mesa-vulkan-drivers`
 (lavapipe) renders on the CPU. Performance: `VE_BENCH=120,30` averages CPU and
@@ -67,14 +73,15 @@ statically. The other libraries are fetched as on Linux.
 ```powershell
 cmake --preset vs2022                          # a Visual Studio solution in build-vs/ (vs2026: VS 2026, CMake 4.2+;
 cmake --build --preset vs2022-debug            #   msvc: the newest installed) - or vs2022-release
-.\build-vs\bin\savanna.exe
+.\build-vs\veditor\veditor.exe sandbox           # the editor, on the demo game (needs Qt 6.5+)
+.\build-vs\veditor\veplayer.exe sandbox          # the demo game by itself
 ```
 
 Or open the folder in Visual Studio 2022 and pick the `debug` / `release` preset
-(Ninja). Test hooks work the same way, for example
-`$env:SAVANNA_AUTOTEST=1; .\build-vs\bin\savanna.exe` in PowerShell.
+(Ninja). Test hooks are environment variables, for example
+`$env:SAVANNA_TIME=21; .\build-vs\veditor\veplayer.exe sandbox` in PowerShell.
 
-**VS Code with MSVC:** pick a "(MSVC Debug)" / "(MSVC Release)" configuration
+**VS Code with MSVC:** pick Editor, Play Savanna or Testbed (MSVC Debug)
 in Run and Debug (needs the C/C++ extension). It builds with the newest
 Visual Studio installed (2026, 2022: the `msvc` preset, run by the CMake that
 ships with that Visual Studio) into `build-vs\` and runs under its debugger: symbols go in
@@ -92,7 +99,7 @@ CMake doesn't pick up Visual Studio's if that is also installed:
 ```powershell
 cmake --preset debug -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++   # or --preset release
 cmake --build --preset debug                                            # or release
-.\build\bin\savanna.exe                                                 # build-release\ for release
+.\build\testbed\testbed.exe                                             # build-release\ for release
 ```
 
 - The executable links the GCC runtime statically, so it runs without MinGW DLLs
@@ -111,7 +118,9 @@ Games built with `ve_setup_game` get a manifest that makes UTF-8 the process
 code page (Windows 10 1903 or later), so paths with any characters work as on
 Linux. A shared SDL2 DLL, if one was found, is copied next to the executable.
 
-Or in VS Code press **F5** and pick a configuration: Sandbox (the game) or Editor (starts in the in-engine editor; F2 toggles it anywhere), each in Debug or Release, plus the Debug Autotest and Editor test smoke tests.
+Or in VS Code press **F5** and pick a configuration: Editor, Editor on Savanna, Play Savanna, or the Testbed.
+
+The demo game's keys:
 
 | Key | Action |
 |---|---|

@@ -9,3 +9,6 @@ tools/blender/menu/cache/
 sandbox/assets/worlds/*/baked/*
 !sandbox/assets/worlds/*/baked/network.prefab
 !sandbox/assets/worlds/*/baked/manifest.json
+sandbox/.ve/
+sandbox/.vscode/
+sandbox/builds/

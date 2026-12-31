@@ -8,7 +8,6 @@
 #include <ve/core/Env.hpp>
 #include <ve/core/Log.hpp>
 #include <ve/core/MathUtil.hpp>
-#include <ve/editor/Editor.hpp>
 #include <ve/gameplay/Interaction.hpp>
 #include <ve/physics/Physics.hpp>
 #include <ve/render/Material.hpp>
@@ -187,6 +186,22 @@ std::function<void(ve::Renderer&)> SceneLook::remember(ve::Renderer& renderer)
         if (auto* p = r.graph().findPass<Grade>()) p->enabled = grading;
         if (auto* p = r.graph().findPass<Dof>()) p->enabled = focus;
     };
+}
+
+void SceneLook::start()
+{
+    m_before = remember(renderer());
+    apply(renderer());
+}
+
+void SceneLook::update(float)
+{
+    if (engine().editorPaused()) apply(renderer()); // (its fields may be being changed)
+}
+
+void SceneLook::onDestroy()
+{
+    if (m_before) m_before(renderer());
 }
 
 void SceneLook::apply(ve::Renderer& renderer) const
@@ -526,53 +541,6 @@ glm::vec3 PlayerStart::feet(const ve::Terrain* terrain) const
 float PlayerStart::yaw() const
 {
     return ve::math::yawOf(transform().forward());
-}
-
-EditorStart::EditorStart() : GameObject("EditorStart")
-{
-    runInEditor = true;
-    hideInHierarchy = true;
-}
-
-void EditorStart::start()
-{
-    if (const auto* marker = scene().findFirst<PlayerStart>()) {
-        m_feet = marker->feet(ve::Terrain::find(scene()));
-        m_yaw = marker->yaw();
-    }
-}
-
-void EditorStart::update(float)
-{
-    const ve::Editor* editor = engine().editor();
-    if (!editor) return;
-    if (editor->mode() == ve::Editor::Mode::Edit) {
-        m_editing = true;
-    } else if (m_editing && !engine().loading()) { // (a scene still opening: once it is in)
-        m_editing = false;
-        place(editor->mode() == ve::Editor::Mode::Play);
-    }
-}
-
-void EditorStart::place(bool always)
-{
-    Player* player = localPlayer(scene());
-    if (!player) return;
-    const ve::Terrain* terrain = ve::Terrain::find(scene());
-    const glm::vec3 now = player->transform().position();
-    const bool buried = terrain && now.y < terrain->height(now.x, now.z) - 1.0f;
-    const auto* marker = scene().findFirst<PlayerStart>();
-    if (!marker) {
-        if (buried) player->startAt({now.x, terrain->height(now.x, now.z), now.z}, ve::math::yawOf(player->lookDirection()));
-        return;
-    }
-    const glm::vec3 feet = marker->feet(terrain);
-    const float yaw = marker->yaw();
-    const bool moved = glm::distance(feet, m_feet) > 0.05f || std::abs(std::remainder(yaw - m_yaw, glm::two_pi<float>())) > 0.01f;
-    if (!always && !moved && !buried) return;
-    m_feet = feet;
-    m_yaw = yaw;
-    player->startAt(feet, yaw);
 }
 
 } // namespace savanna

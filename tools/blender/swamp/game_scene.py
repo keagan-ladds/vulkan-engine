@@ -29,7 +29,7 @@ exactly that depth. A ``Lagoon`` biome stamped on the lagoons keeps the lilies t
 The water is one Lake at ``LEVEL`` that does not carve: it fills whatever the heightmap has below it.
 
 Directions as the engine's sun has them: +x is east, +z is south. Load it with
-``SAVANNA_SCENE=scenes/swamp_foliage.json``.
+``veplayer sandbox --scene scenes/swamp_foliage.json``.
 """
 import argparse
 import json

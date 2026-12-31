@@ -348,8 +348,8 @@ mirrors the sky, the sun and the lamps at full strength whatever its alpha,
 more so at a grazing angle. Without it a transparent material fades as a
 whole, reflection included: right for a ghost or a fading object, wrong for a
 window, which then reads as a hole. Model a pane as one face or a thin closed
-box (the reflection counts both of the sheet's faces). The autotest's glass
-picture check shows both behaviours side by side.
+box (the reflection counts both of the sheet's faces). The testbed's
+`render.sky_light` measures both.
 
 **Grass tufts, bushes and crowns with a dark inside:** bake how open each
 vertex is into the vertex colours' alpha (1 = in the open, 0 = shut in by the
@@ -534,8 +534,8 @@ p.roughnessOpacity = 1; p.normalOpacity = 1;
 - Iterate on decal textures in the testbed, not in a full scene: a test that
   puts the decal on a patch of the real surface and screenshots it renders in
   seconds where the outpost takes most of an hour on a software GPU.
-  `render.road_decals` is the pattern:
-  `VE_HEADLESS=1 ./testbed --test render.road_decals --shots shots` (in
+  `render.parallax` is the pattern:
+  `VE_HEADLESS=1 ./testbed --test render.parallax --shots shots` (in
   `build/testbed`).
 
 ### Road signs: retro-reflection
@@ -1237,11 +1237,10 @@ net().on("chest.open", [this](ve::net::PeerId from, ve::net::Reader& r) {
   messages can arrive (messages waiting for a loading screen are handled at
   the top of the next frame, before `start()`); `off()` them in
   `onDestroy()`. `onPeersChanged` (every machine) for player lists.
-- **Testing:** `tools/nettest.sh build-release/bin <out>` runs a host and a
-  client on one machine; `NETTEST_SIM="latency=80,jitter=20,loss=0.05"` over
-  a bad network (`VE_NET_SIM` in any run), `NETTEST_SERVER=1` with the host
-  as a dedicated server (`VE_SERVER=1` / `EngineConfig::server`, on the
-  null GPU). F1 > Network shows peers, round trips and bytes per second.
+- **Testing:** the testbed's `net.session` runs a host and a client on one
+  machine; `VE_NET_SIM="latency=80,jitter=20,loss=0.05"` (in any run) puts them on
+  a bad network. `VE_SERVER=1` / `EngineConfig::server` makes a host a dedicated
+  server, on the null GPU. F1 > Network shows peers, round trips and bytes per second.
 - **Behind NAT:** set `config.rendezvous` (or VE_RENDEZVOUS) to a running
   `ve_rendezvous`; host() then advertises `sessionCode()` (show it to the
   player) and friends `joinCode()` it. Sandbox: `SAVANNA_NET=code:<code>`.

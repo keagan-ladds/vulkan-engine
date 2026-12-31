@@ -226,8 +226,8 @@ Each phase ships something usable and is measured before the next.
 1. **Sectors and cooked terrain.** The grid; `.vesector` files with per-product
    stamps; heights + biome weights cooked (editor background + `vecook
    --world`); Terrain reads cooked tiles, live fallback in dev. Savanna's 4 km
-   map cooks; the autotest checks cooked == live, and stale detection after a
-   stamp moves. Measure: terrain CPU at runtime, load time.
+   map cooks; the testbed's `world.cooked_sectors` checks cooked == live, and stale
+   detection after a stamp moves. Measure: terrain CPU at runtime, load time.
    **Done (2026-11):** `TerrainCook.hpp` (sector files, `TerrainSectorCache`),
    `TerrainData::setCooking` / `sectorStamp` / `cookSector`, `Terrain`
    background cook + `cookSectors()`, `vecook --world`. Savanna: 256 sectors,
@@ -287,7 +287,7 @@ Each phase ships something usable and is measured before the next.
    games keep the records (`Scene::setUnloaded`: streamed out isn't
    "removed"), gameplay-destroyed objects stay gone, F1 > World streaming.
    Savanna: three remote outposts (door, fences, lamp, fuel barrel) streamed
-   at 220 m; players are focuses. `SAVANNA_STREAMTEST=1` checks start state,
+   at 220 m; players are focuses. The testbed's `scene.streaming` checks start state,
    load on approach (0.25 s), unload, save while out + load, the door's state
    across all of it, and that a destroyed outpost stays gone. Not yet: far
    proxies (phase 6: done), scene files per sector (phase 8), streaming
@@ -314,9 +314,9 @@ Each phase ships something usable and is measured before the next.
    MeshRenderers kept with its record and drawn by a non-persistent static
    object while a focus is in range; save games get them from the loaded
    copy). Savanna: eight tree / boulder layers near to 600-800 m, far to
-   2-3 km; the outposts' proxies within 1.5 km. The autotest checks no far
-   instance is drawn twice or missing after a teleport; the stream test
-   checks the outpost proxy before / after loading and after a save.
+   2-3 km; the outposts' proxies within 1.5 km. (Checked when built: no far
+   instance is drawn twice or missing after a teleport.) The testbed's
+   `scene.streaming` checks a proxy before / after loading and after a save.
    **Measured** (Release, lavapipe, camp at 80 m): 23k near instances in
    4k cells + 92k far in 1.9k lists, vs 96k instances in 31k cells before,
    with the same picture. Not yet: merged / simplified meshes for proxies
@@ -359,8 +359,8 @@ Each phase ships something usable and is measured before the next.
    world being edited cover only `cookDistance` (1 km) around the camera
    plus the sectors edits made stale (`WorldStreamer::cookScope`); the rest
    waits for `--cook --world`. Converting a level: set `sectorFolder` on its
-   WorldStreamer and save. `SAVANNA_EDITORTEST=bigworld` switches savanna to
-   sector files, checks Edit mode streams and cooks only around the camera,
+   WorldStreamer and save. A scripted run (removed with savanna's own executable) switched savanna to
+   sector files and checked that Edit mode streams and cooks only around the camera,
    that the outposts leave the scene file for three sector files, that
    moving one rewrites one file, and that reopening far away reads none and
    coming back finds the edit. Not yet: terrain stamps, roads and foliage

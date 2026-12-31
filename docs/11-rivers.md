@@ -529,8 +529,8 @@ shader has a slot for the simulation's normal and foam.
 
 ## 11. Testing
 
-Following CLAUDE.md, each phase is exercised by the sandbox and a
-`SAVANNA_AUTOTEST` check:
+What to check in each phase (the testbed's `world.rivers`, `world.in_water` and
+`render.water_*` hold the ones that stayed):
 
 - **Profile**: the surface never rises downstream; locks hold; a tributary
   ends at its parent's height (within 1 cm); a river into a lake ends at the
@@ -558,7 +558,7 @@ lake. The 8 km test world gets a river system in its existing valley
 ## 12. Phases
 
 Each phase ships something usable, keeps the build warning-free, and ends
-with docs, CHANGELOG and an autotest.
+with docs, CHANGELOG and a test.
 
 1. **Data and carving.** Spline channels; `River` and `Lake` with every
    carving field; profiles (monotonic, locks, joins, lakes); carving in
@@ -584,8 +584,7 @@ with docs, CHANGELOG and an autotest.
    Swamp), the water line, bank and flow arrows drawn for a selected river,
    the level for a lake. Savanna: "Swamp river" from the north-west hills
    through a ford on the dirt road into the swamp (sea level), the "Kopje
-   stream" joining it, and the "Hippo pool". The autotest's `water:` lines
-   check monotonic surfaces, depth at the centre (within 3 cm), banks above
+   stream" joining it, and the "Hippo pool". Checked: monotonic surfaces, depth at the centre (within 3 cm), banks above
    the water, the stream ending at the river's height, the river at the sea's,
    the ford (0.23 m, flowing 1 m/s), the pool's depth and a dry camp.
    **Different from the design:** joins are found by position only (a river's
@@ -611,7 +610,7 @@ with docs, CHANGELOG and an autotest.
    `waterDepth` map comes from `waterAt` (maps version 4). Savanna: the
    river, stream and pool lost their `FoliageExclusion`s and paint "Swamp" /
    "Rocky" and the "Riverbank" sub-biome; a "River reeds" layer grows in their
-   shallows. The autotest's `water: paint` / `water: maps` lines check no
+   shallows. Checked: no
    trees in the water, the bank / bed / sub-biome weights, no baobabs on the
    banks, grass cleared in the water but not for an `inWater` layer, and the
    maps' depth and distance at the river. **Different from the design:** no
@@ -720,8 +719,7 @@ with docs, CHANGELOG and an autotest.
    centre line) / undo / redo, the terrain using the link, two locks with
    the second clamped to the first, and the F1 stats; Savanna's water solves
    in 0.2 ms and its three levels build in ~11 ms on a worker.
-   `SAVANNA_EDITORTEST=river` opens the profile on the swamp river (with
-   `SAVANNA_EDITORTEST_SHOT`, a screenshot). **Different from the design:**
+   **Different from the design:**
    there is no separate "Water tool": the other bodies show while editing a
    river or lake's points. **Not yet:** dragging a whole river's surface (only
    locks). (The simulation and disturbers in F1 > Water came with phase 6.)
@@ -796,11 +794,9 @@ with docs, CHANGELOG and an autotest.
        barrels drift down the swamp river and go back to the top at the
        mouth or when stuck.
      - There is no truck in the sandbox yet, so its foam waits for a vehicle.
-   - **Autotest:** `water: interaction` lines check the events (one enter,
-     one leave, one each way past a 0.3 m mark), the impulses fed while
-     wading, a splash in the water (and none on land), a 150 kg crate
-     floating in the hippo pool, a barrel drifting downstream, and the
-     cascades stepping.
+   - **Test:** the testbed's `world.in_water` checks the events (one enter,
+     one leave, one each way past a depth mark), ripples while
+     wading, a splash in the water, and a crate floating and drifting.
    - **Not yet:** a GPU readback check that foam lands downstream, and
      splash particles and sounds (game side).
 

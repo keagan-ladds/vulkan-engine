@@ -92,10 +92,7 @@ void Renderer::init(Window& window, const RendererSettings& settings, bool valid
     m_sceneAlbedo = m_graph->createTexture("SceneAlbedo", {.format = kSceneAlbedoFormat, .sampler = SamplerType::NearestClamp});
     m_backbuffer = m_graph->importTexture("Backbuffer");
     if (m_settings.headless) {
-        m_headlessTarget = m_device.createImage({.format = m_swapchain.format(),
-                                                 .extent = {m_swapchain.extent().width, m_swapchain.extent().height, 1},
-                                                 .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
-                                                 .debugName = "headless backbuffer"});
+        createHeadlessTarget();
         log::info("Renderer: headless (offscreen, nothing presented)");
     }
     m_capture.init(m_device, m_swapchain, *m_graph, m_settings.headless); // reads VE_CAPTURE*
@@ -453,6 +450,14 @@ void Renderer::applySettings()
     m_swapchainDirty = true; // picks up vsync changes
 }
 
+void Renderer::createHeadlessTarget()
+{
+    m_headlessTarget = m_device.createImage({.format = m_swapchain.format(),
+                                             .extent = {m_swapchain.extent().width, m_swapchain.extent().height, 1},
+                                             .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+                                             .debugName = "headless backbuffer"});
+}
+
 bool Renderer::recreateSwapchain()
 {
     const VkExtent2D size = m_window->drawableSize();
@@ -461,6 +466,10 @@ bool Renderer::recreateSwapchain()
     m_swapchain.destroy(m_device);
     m_swapchain.create(m_device, size, m_settings.vsync);
     m_graph->resize(m_swapchain.extent());
+    if (m_headlessTarget.handle) {
+        m_device.destroyImage(m_headlessTarget);
+        createHeadlessTarget();
+    }
     m_swapchainDirty = false;
     return true;
 }

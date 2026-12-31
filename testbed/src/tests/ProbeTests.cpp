@@ -847,7 +847,7 @@ class ProbeFiles : public ProbeTest {
                            [this](Context& c) {
                                ve::GameObject::renderer().settings().reflectionProbes.resolution = 64;
                                restart(true);
-                               if (ve::Editor* editor = c.root().engine().editor()) {
+                               if (ve::Editor* editor = ve::Editor::of(c.root().engine())) {
                                    editor->setMode(ve::Editor::Mode::Edit);
                                    editor->showReflectionProbes(true);
                                    editor->select(&m_reflection->gameObject());
@@ -871,7 +871,7 @@ class ProbeFiles : public ProbeTest {
                            }});
         m_steps.push_back({"refreshed",
                            [this, blue](Context& c) {
-                               if (m_editing) c.root().engine().editor()->setMode(ve::Editor::Mode::Off);
+                               if (m_editing) ve::Editor::of(c.root().engine())->setMode(ve::Editor::Mode::Off);
                                m_editing = false;
                                paint(*m_wall, blue);
                                restart(false);
@@ -887,8 +887,8 @@ class ProbeFiles : public ProbeTest {
     ~ProbeFiles() override
     {
         ve::Engine& engine = ve::Engine::get();
-        if (engine.editor()) engine.editor()->showReflectionProbes(false);
-        if (m_editing) engine.editor()->setMode(ve::Editor::Mode::Off);
+        if (ve::Editor::of(engine)) ve::Editor::of(engine)->showReflectionProbes(false);
+        if (m_editing) ve::Editor::of(engine)->setMode(ve::Editor::Mode::Off);
         if (m_pass) m_pass->setStore({});
         std::error_code ec;
         std::filesystem::remove_all(m_dir, ec);

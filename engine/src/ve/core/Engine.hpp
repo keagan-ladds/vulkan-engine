@@ -38,13 +38,14 @@
 namespace ve {
 
 class Window;
+class WindowHost;
 class Renderer;
 class Scene;
 class GameObject;
 class AssetManager;
 class AudioSystem;
 class UiLayer;
-class Editor;
+class EditorHook;
 class PhysicsWorld;
 namespace net {
 class Network;
@@ -74,6 +75,9 @@ struct EngineConfig {
     int height = 900;  ///< Initial window height in screen pixels (0: as width).
     WindowMode windowMode = WindowMode::Windowed; ///< How the window starts (Window::setDisplay changes it). Headless runs are always Windowed.
     int display = -1;  ///< The display it starts on, 0 = the first; -1 = the main one.
+    /// Draw into this window, which belongs to the program around the engine, instead of opening one
+    /// (null: open one). The program then calls Engine::step() from its own loop. Not used on the null GPU.
+    WindowHost* windowHost = nullptr;
     /// Size of the editor's and ImGui's interface (env VE_UI_SCALE): 1 = 100 %,
     /// 1.5 = half as large again, 0 = the display's scaling (see UiLayer::setScale).
     float uiScale = 0.0f;
@@ -86,7 +90,6 @@ struct EngineConfig {
     float fixedTimestep = 1.0f / 50.0f;  ///< Seconds per fixedUpdate / physics step (1/50 = 50 Hz).
     int maxFixedStepsPerFrame = 5; ///< avoids the "spiral of death" after a hitch
     bool enableAudio = true;  ///< Start the audio device (off: sounds are silent no-ops, e.g. for servers or tests).
-    bool enableEditor = true; ///< F2 opens the in-engine scene editor (docs/05-editor.md)
     /// Dedicated server (env VE_SERVER=1): no window shown, no audio, no
     /// editor, frames capped at serverTickRate, and the renderer only draws a
     /// small offscreen frame about once a second (that keeps its uploads and
@@ -142,6 +145,12 @@ public:
 
     /// Runs the frame loop: returns when quit() is called or the window closes.
     void run();
+    /// One turn of the frame loop, for a program with an event loop of its own (EngineConfig::windowHost):
+    /// events, then a frame unless the window is minimised. Not from inside a frame.
+    /// @return false once the loop should end (quit(), the window closed): call finish() then
+    bool step();
+    /// Ends the frame loop: what run() does before it returns. Destroy the Engine after it.
+    void finish();
     /// Running as a dedicated server (EngineConfig::server or VE_SERVER=1).
     bool isServer() const { return m_server; }
     /// Running on the null GPU: the engine's own Vulkan driver with nothing
@@ -197,7 +206,10 @@ public:
     PhysicsWorld& physics() { return *m_physics; }
     /// The ImGui layer (fonts, input capture) used by onGui hooks and the editor.
     UiLayer& ui() { return *m_ui; }
-    Editor* editor() { return m_editor.get(); } ///< null if EngineConfig::enableEditor is false
+    /// Puts an editor on top: it is called every frame from now on, and ends with the engine. Programs for
+    /// making games do this (ve::Editor::install, editor/); a game has none.
+    void setEditor(std::unique_ptr<EditorHook> editor);
+    EditorHook* editor() { return m_editor.get(); } ///< The one setEditor() put there, or null. ve::Editor::of() gives all of it.
     /// The editor is in Edit mode (game paused); false without an editor. For
     /// modules that may not include the editor (ui, gameplay, ...).
     bool editorPaused() const;
@@ -272,6 +284,8 @@ private:
     double m_lastServerRender = -1e9; ///< server mode: when the last keep-alive frame was drawn
     bool m_interactiveEdit = false;
     double m_interactiveEditEnded = -1e9; ///< seconds (steady clock) when the last drag ended
+    std::chrono::steady_clock::time_point m_loopStart{}, m_lastFrame{}; ///< step(): when the loop began, the last frame
+    bool m_looping = false; ///< step() was called
     void pollEvents();
     void tickFrame();
     void tickLoading(); ///< a loading-screen frame
@@ -294,7 +308,7 @@ private:
     std::unique_ptr<net::Network> m_net;
     std::unique_ptr<AssetManager> m_assets;
     std::unique_ptr<UiLayer> m_ui;
-    std::unique_ptr<Editor> m_editor;
+    std::unique_ptr<EditorHook> m_editor;
     std::unique_ptr<Scene> m_scene;
     std::unique_ptr<Scene> m_loadingScene;
     struct LoadStep {

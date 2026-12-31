@@ -466,7 +466,7 @@ def main(argv=None) -> int:
         print("%s: %d homestead models, house turned %.1f degrees" % (os.path.normpath(path), count, math.degrees(YAW)))
     for name in sorted(L.CAMERAS):
         feet, yaw, pitch, fov = view(L.CAMERAS[name])
-        print("%-4s SAVANNA_SCENE=scenes/%s SAVANNA_POSE=%.2f,%.2f,%.2f,%.1f,%.1f SAVANNA_FOV=%.1f" % (name, SCENE, *feet, yaw, pitch, fov))
+        print("%-4s --scene scenes/%s SAVANNA_POSE=%.2f,%.2f,%.2f,%.1f,%.1f SAVANNA_FOV=%.1f" % (name, SCENE, *feet, yaw, pitch, fov))
     return 0
 
 

@@ -21,8 +21,12 @@
 #include <imgui_impl_vulkan.h>
 
 #include <algorithm>
+#include <cfloat>
 #include <cmath>
 #include <functional>
+
+// (From the SDL backend, which has no header entry for it.)
+ImGuiKey ImGui_ImplSDL2_KeyEventToImGuiKey(SDL_Keycode keycode, SDL_Scancode scancode);
 
 namespace ve {
 
@@ -54,7 +58,7 @@ void UiLayer::init(Engine& engine)
     style.WindowBorderSize = 0.0f;
     style.Colors[ImGuiCol_WindowBg].w = 0.85f;
 
-    m_windowless = engine.window().windowless();
+    m_windowless = !engine.window().handle();
     if (!m_windowless) ImGui_ImplSDL2_InitForVulkan(engine.window().handle());
 
     g_uiFormat = r.swapchain().format();
@@ -94,7 +98,11 @@ void UiLayer::shutdown()
 
 void UiLayer::processEvent(const SDL_Event& event)
 {
-    if (!m_initialized || m_windowless) return;
+    if (!m_initialized) return;
+    if (m_windowless) {
+        if (m_engine->window().host()) processHostedEvent(event);
+        return;
+    }
     if (event.type == SDL_MOUSEMOTION) { // (what the backend does with it, in interface units)
         if (SDL_GetWindowFromID(event.motion.windowID) != m_engine->window().handle()) return;
         const glm::vec2 p = fromWindow({float(event.motion.x), float(event.motion.y)});
@@ -104,6 +112,41 @@ void UiLayer::processEvent(const SDL_Event& event)
         return;
     }
     ImGui_ImplSDL2_ProcessEvent(&event);
+}
+
+void UiLayer::processHostedEvent(const SDL_Event& event)
+{
+    ImGuiIO& io = ImGui::GetIO();
+    switch (event.type) {
+    case SDL_MOUSEMOTION: {
+        const glm::vec2 p = fromWindow({float(event.motion.x), float(event.motion.y)});
+        io.AddMousePosEvent(p.x, p.y);
+        break;
+    }
+    case SDL_MOUSEBUTTONDOWN:
+    case SDL_MOUSEBUTTONUP: {
+        const int button = event.button.button == SDL_BUTTON_LEFT ? 0 : event.button.button == SDL_BUTTON_RIGHT ? 1 : event.button.button == SDL_BUTTON_MIDDLE ? 2 : -1;
+        if (button >= 0) io.AddMouseButtonEvent(button, event.type == SDL_MOUSEBUTTONDOWN);
+        break;
+    }
+    case SDL_MOUSEWHEEL: io.AddMouseWheelEvent(-event.wheel.preciseX, event.wheel.preciseY); break;
+    case SDL_TEXTINPUT: io.AddInputCharactersUTF8(event.text.text); break;
+    case SDL_KEYDOWN:
+    case SDL_KEYUP: {
+        const auto mod = SDL_Keymod(event.key.keysym.mod);
+        io.AddKeyEvent(ImGuiMod_Ctrl, (mod & KMOD_CTRL) != 0);
+        io.AddKeyEvent(ImGuiMod_Shift, (mod & KMOD_SHIFT) != 0);
+        io.AddKeyEvent(ImGuiMod_Alt, (mod & KMOD_ALT) != 0);
+        io.AddKeyEvent(ImGui_ImplSDL2_KeyEventToImGuiKey(event.key.keysym.sym, event.key.keysym.scancode), event.type == SDL_KEYDOWN);
+        break;
+    }
+    case SDL_WINDOWEVENT:
+        if (event.window.event == SDL_WINDOWEVENT_FOCUS_GAINED) io.AddFocusEvent(true);
+        else if (event.window.event == SDL_WINDOWEVENT_FOCUS_LOST) io.AddFocusEvent(false);
+        else if (event.window.event == SDL_WINDOWEVENT_LEAVE) io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+        break;
+    default: break;
+    }
 }
 
 bool UiLayer::wantsKeyboard() const
@@ -121,7 +164,8 @@ void UiLayer::applyScale()
     const VkExtent2D pixels = m_engine->window().drawableSize();
     float scale = std::clamp(m_wantedScale, 0.5f, 4.0f);
     if (m_wantedScale <= 0.0f) {
-        const float room = std::min(float(pixels.width) / 1600.0f, float(pixels.height) / 900.0f);
+        // (Part of a larger interface, it keeps that one's size however small it is.)
+        const float room = m_engine->window().host() ? 4.0f : std::min(float(pixels.width) / 1600.0f, float(pixels.height) / 900.0f);
         scale = m_engine->renderer().settings().headless ? 1.0f : std::min(m_engine->window().displayScale(), room);
         scale = std::max(1.0f, std::floor(scale * 4.0f + 0.001f) / 4.0f); // (steps: a new font only now and then while resizing)
     }
@@ -146,7 +190,8 @@ void UiLayer::beginFrame()
     ui::System::get().applyPendingFonts(); // game UI fonts: the atlas is rebuilt before the frame
     applyScale();
     ImGui_ImplVulkan_NewFrame();
-    if (m_windowless) { // no platform backend: the size and clock by hand
+    // A headless run's window can have the keyboard focus: the platform backend would then take the real mouse.
+    if (m_windowless || m_engine->renderer().settings().headless) { // the size and clock by hand
         ImGuiIO& io = ImGui::GetIO();
         const VkExtent2D size = m_engine->window().drawableSize();
         io.DisplaySize = ImVec2(float(size.width) / m_scale, float(size.height) / m_scale);

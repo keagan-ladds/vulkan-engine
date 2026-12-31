@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <fstream>
+#include <mutex>
 #include <set>
 #include <shared_mutex>
 #include <streambuf>
@@ -19,6 +20,9 @@ struct Mount {
 };
 
 struct State {
+    // (MinGW sets a lock up when it is first taken, and that can fail when threads do so together: the pipeline
+    // compiles at startup. Here one thread takes it before the others see it.)
+    State() { std::unique_lock first(lock); }
     std::shared_mutex lock;
     std::vector<Mount> mounts; // lookup order: back to front
 };

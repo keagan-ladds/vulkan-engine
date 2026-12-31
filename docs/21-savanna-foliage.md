@@ -352,10 +352,10 @@ track; kopjes of granite boulders, with rocks and stones about them. Trees can b
 
 ```bash
 cd build/bin
-SAVANNA_SCENE=scenes/savanna_foliage.json ./savanna
+./veplayer ../../sandbox --scene scenes/savanna_foliage.json
 # one frame without a window:
-SAVANNA_SCENE=scenes/savanna_foliage.json SAVANNA_POSE=-60,0,40,60,-3 VE_HEADLESS=1 VE_CAPTURE=savanna.png VE_CAPTURE_FRAME=20 \
-VE_BENCH=4,24 SAVANNA_HUD=0 xvfb-run -a ./savanna
+SAVANNA_POSE=-60,0,40,60,-3 VE_HEADLESS=1 VE_CAPTURE=savanna.png VE_CAPTURE_FRAME=20 \
+VE_BENCH=4,24 SAVANNA_HUD=0 xvfb-run -a ./veplayer ../../sandbox --scene scenes/savanna_foliage.json
 ```
 
 ![From the track, in the sandbox](screenshots/savanna/savanna_game_track.jpg)
@@ -379,19 +379,13 @@ became the standard the scene was bleached with AgX (saturation 0.78, contrast
 
 ![The older grades: ACES, a cool grey first try, and the bleached AgX](screenshots/savanna/savanna_grade.jpg)
 
-**Cost.** On the software renderer (4 cores, `SAVANNA_SHADOW_RES=1024
-SAVANNA_VELOCITY=0`) a frame of the track view at 1600 x 900 took 3.7 s in one
+**Cost.** On the software renderer (4 cores, 1024-texel shadow cascades, no
+motion vectors) a frame of the track view at 1600 x 900 took 3.7 s in one
 run and 6.6 s in another: opaque 1.7 s and sun shadows 0.6 s of the first. The
 jungle took 79 s at 960 x 540; with open sky overhead, the near shadow cascades
 no longer fill with leaf cards many layers deep. Peak memory was 4.4 GB, against
 the jungle's 6.8 GB; most of it is the impostor atlases of the 8 big-tree layers
 and their stumps (the small trees have none). Neither has been measured on a GPU.
-
-The testbed's `render.savanna_plants` checks every model: variants, three
-lighter levels, the budgets, translucent leaves, colliders on trees and
-mounds only, painted wind weights, the grass tufts, and the rocks: their levels
-and budgets, colliders, no wind, and tangents that agree with the frame the
-engine would build from the same UVs.
 
 ### The vista
 
@@ -403,7 +397,7 @@ the plants from the committed `savanna_foliage.json`.
 
 ```sh
 python3 tools/blender/savanna/vista.py            # --preview land.png: the land from above
-SAVANNA_SCENE=scenes/savanna_vista.json ./savanna
+./veplayer ../../sandbox --scene scenes/savanna_vista.json
 ```
 
 ![The savanna at sunset: the foliage scene at 17:54 with its old grade, and the vista at 17:15](screenshots/savanna/savanna_vista.jpg)
@@ -449,11 +443,8 @@ foliage scene at sunset took 11.8 ms. The two tall grasses stop at 180 and
 `tools/blender/savanna/into_game.py` edits `scenes/savanna.json` in place: the
 vista's light, grasses, trees, escarpment and butte, the plants of the jungle and
 swamp scenes, and the hero homestead for the camp's huts. The game's world doesn't
-use it: every autotest suite loads that scene, and it made each run slower to load
-and larger in memory (several at once no longer fitted). To bring it back, run the
-script, set `config.renderer.maxInstances = 1u << 20` in `sandbox/src/main.cpp` and
-move the autotest's hut steps to the homestead; a scene of its own, next to the one
-the tests load, would leave the tests alone.
+use it: it is slower to load and larger in memory. To bring it back, run the
+script and set `"maxInstances": 1048576` under `renderer` in `sandbox/game.veproject`.
 
 ![What it gives: the camp from the player's start](screenshots/savanna/savanna_in_game.jpg)
 

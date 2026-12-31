@@ -154,7 +154,7 @@ the set and reuses the savanna's and the jungle's tools, `scans.py`, which
 turns scanned trees into game trees, and `game_scene.py`); its output is
 `models/swamp`, `textures/swamp`, `materials/swamp`,
 `terrain/swamp_delta.png` and `scenes/swamp_foliage.json` in `sandbox/assets`.
-Load the scene with `SAVANNA_SCENE=scenes/swamp_foliage.json`. No engine code
+Load the scene with `./veplayer ../../sandbox --scene scenes/swamp_foliage.json`. No engine code
 changed.
 
 ![The plants, in Blender](screenshots/swamp/plants.jpg)
@@ -332,15 +332,6 @@ warm sun, colour left in.
 ![The delta from above](screenshots/swamp/overview.jpg)
 
 *In the game (software renderer, 1280 x 720).*
-
-### Checks
-
-The testbed's `render.swamp_plants` checks every plant (variants, three
-lighter levels, budget, translucent leaves and none on the drowned tree,
-colliders for trunks, painted wind and none on the lily pads), every grass (cards, then levels with no texture), that the lily's pads
-lie just over 0.5 m above its root, the heightmap's zones (the lilies' shelf to
-the millimetre, and a share of the map for each zone), and that the scene's
-layers name models that exist.
 
 ### Not built
 

@@ -1,7 +1,8 @@
 # testbed
 
 A small app for checking core engine features (physics, rendering, animation)
-without the savanna's world, foliage and effects. It starts in a few seconds
+without a game around them. It is where the engine is tested: no test looks at what a
+game's own content does. It starts in a few seconds
 on a software GPU (lavapipe), so it is the first thing to run in a cloud
 container. **Ray tracing is off by default** (not even enabled on the device):
 `--rt` or `VE_RAY_TRACING=1` turns it on.

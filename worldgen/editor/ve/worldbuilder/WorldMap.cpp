@@ -1,0 +1,987 @@
+#include "ve/worldbuilder/WorldMap.hpp"
+
+#include "ve/assets/AssetManager.hpp"
+#include "ve/core/Engine.hpp"
+#include "ve/core/Jobs.hpp"
+#include "ve/scene/Components.hpp"
+#include "ve/scene/Prefab.hpp"
+#include "ve/scene/Scene.hpp"
+#include "ve/scene/Spline.hpp"
+#include "ve/world/Terrain.hpp"
+#include "ve/world/TerrainSpline.hpp"
+#include "ve/world/WaterBody.hpp"
+#include "ve/worldgen/Bake.hpp"
+#include "ve/worldgen/Check.hpp"
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <format>
+#include <mutex>
+#include <stdexcept>
+#include <utility>
+
+namespace ve::worldbuilder {
+
+using namespace worldgen;
+
+namespace {
+
+using Type = LandFeature::Type;
+using Kind = LandShape::Kind;
+using ToolKind = WorldMap::Tool::Kind;
+namespace fs = std::filesystem;
+
+constexpr float kRoughCell = 32.0f; // sample distance (m) of the picture that follows a drag
+constexpr float kPause = 0.8f;      // seconds without a change before the eroded picture is made
+constexpr float kGrab = 9.0f;       // how near a handle the mouse must be (interface units)
+
+constexpr uint32_t rgba(int r, int g, int b, int a) { return uint32_t(a) << 24 | uint32_t(b) << 16 | uint32_t(g) << 8 | uint32_t(r); }
+constexpr uint32_t kWhite = rgba(255, 255, 255, 255);
+constexpr uint32_t kChosen = rgba(255, 230, 60, 255); // the selected shape, and the one being drawn
+
+uint32_t biomeColour(const Recipe& recipe, const std::string& biome)
+{
+    int index = 0;
+    for (const auto& [value, name] : recipe.biomes) {
+        if (name == biome) break;
+        ++index;
+    }
+    const glm::vec3 c = worldgen::biomeColour(index) * 255.0f;
+    return rgba(int(c.r), int(c.g), int(c.b), 255);
+}
+
+std::string lengthText(float metres)
+{
+    return metres < 1000.0f ? std::format("{:.0f} m", metres) : std::format("{:.1f} km", metres / 1000.0f);
+}
+
+} // namespace
+
+
+const char* WorldMap::typeLabel(Type type)
+{
+    switch (type) {
+    case Type::Valley: return "Valley";
+    case Type::Plain: return "Plain";
+    case Type::Hill: return "Hill";
+    case Type::Plateau: return "Plateau";
+    case Type::Mountains: return "Mountains";
+    case Type::Lake: return "Lake";
+    case Type::Area: return "Area";
+    }
+    return "";
+}
+
+const char* WorldMap::typeHelp(Type type)
+{
+    switch (type) {
+    case Type::Valley: return "Low ground along a line, drawn from its high end to its low end.\nThe land around rises from it. Draw a river along it in the scene.";
+    case Type::Plain: return "Level ground at one height, like a marsh just above the water";
+    case Type::Hill: return "Rises from the ground around it, round on top";
+    case Type::Plateau: return "Rises from the ground around it, flat on top";
+    case Type::Mountains: return "High ground with peaks and foothills.\nAlong the map's edge they close the world in.";
+    case Type::Lake: return "Ground below the sea level";
+    case Type::Area: return "Doesn't change the ground: a place with a name, for a biome\nor for one of the layers in world.json";
+    }
+    return "";
+}
+
+uint32_t WorldMap::typeColour(Type type)
+{
+    switch (type) {
+    case Type::Valley: return rgba(120, 215, 255, 255);
+    case Type::Plain: return rgba(170, 235, 150, 255);
+    case Type::Hill: return rgba(255, 205, 130, 255);
+    case Type::Plateau: return rgba(255, 170, 95, 255);
+    case Type::Mountains: return rgba(245, 245, 245, 255);
+    case Type::Lake: return rgba(80, 150, 255, 255);
+    case Type::Area: return rgba(225, 150, 245, 255);
+    }
+    return kWhite;
+}
+
+LandShape::Kind WorldMap::usualShape(Type type)
+{
+    if (type == Type::Valley) return Kind::Line;
+    return type == Type::Hill || type == Type::Lake || type == Type::Area ? Kind::Round : Kind::Outline;
+}
+
+// What a worker does, and what it hands back once `job` is done.
+struct WorldMap::Work {
+    jobs::Handle job;
+    std::atomic<bool> stop{false};
+    std::mutex mutex;
+    std::string step; // what it is at (mutex)
+    uint64_t version = 0;
+    bool ok = false;
+    std::string error;
+    std::shared_ptr<CanvasImage> pictures[2];
+    Grid<float> ground;
+    double seconds = 0.0;
+    std::vector<std::string> findings;
+    std::string warning;
+
+    // Both pictures of a map.
+    void paint(const Recipe& recipe, const BakeResult& result, int pixels)
+    {
+        for (int k = 0; k < 2; ++k) {
+            const std::vector<uint8_t> rgb = previewPixels(recipe, result, pixels, k == 1);
+            pictures[k] = std::make_shared<CanvasImage>();
+            pictures[k]->width = pictures[k]->height = pixels;
+            std::vector<uint8_t>& to = pictures[k]->pixels;
+            to.resize(rgb.size() / 3 * 4);
+            for (size_t i = 0; i < rgb.size() / 3; ++i) {
+                for (size_t c = 0; c < 3; ++c) to[4 * i + c] = rgb[3 * i + c];
+                to[4 * i + 3] = 255;
+            }
+        }
+    }
+};
+
+WorldMap::~WorldMap()
+{
+    for (const auto& work : {m_rough, m_eroded, m_bake})
+        if (work) work->stop = true, work->job.cancel(); // (they own what they use)
+}
+
+void WorldMap::say(std::string message, bool bad)
+{
+    m_message = std::move(message);
+    m_bad = bad;
+}
+
+// -----------------------------------------------------------------------------
+// Worlds
+// -----------------------------------------------------------------------------
+
+void WorldMap::findWorlds()
+{
+    m_worlds.clear();
+    std::error_code ec;
+    for (const fs::path& root : m_engine.assets().searchPaths())
+        for (const auto& entry : fs::directory_iterator(root / "worlds", ec))
+            if (fs::exists(entry.path() / "world.json", ec)) m_worlds.push_back(entry.path());
+    std::sort(m_worlds.begin(), m_worlds.end());
+    m_worlds.erase(std::unique(m_worlds.begin(), m_worlds.end(), [](const fs::path& a, const fs::path& b) { return a.filename() == b.filename(); }), m_worlds.end());
+}
+
+bool WorldMap::openWorld(const fs::path& folder)
+{
+    std::unique_ptr<LandEditor> land;
+    try {
+        land = std::make_unique<LandEditor>(folder);
+    } catch (const std::exception& e) {
+        say(folder.filename().string() + ": " + e.what(), true);
+        return false;
+    }
+    for (const auto& work : {m_rough, m_eroded})
+        if (work) work->stop = true, work->job.cancel();
+    m_rough = m_eroded = nullptr;
+    const bool same = m_land && m_land->folder() == folder;
+    m_land = std::move(land);
+    m_roughVersion = m_erodedVersion = m_failedVersion = m_seenVersion = 0;
+    m_point = m_handle = -1;
+    m_moving = false;
+    m_drawing.clear();
+    m_tool = {};
+    m_diskChanged = false;
+    m_marksAge = 1e9f;
+    m_findings.clear();
+    if (!same) {
+        m_scale = 0.0f;
+        for (auto& picture : m_pictures) picture.reset();
+        m_ground = {};
+        regionBiome = m_land->recipe().biomes.empty() ? "" : m_land->recipe().biomes.begin()->second;
+    }
+    say("Opened " + folder.filename().string());
+    return true;
+}
+
+bool WorldMap::save()
+{
+    if (!m_land) return false;
+    try {
+        m_land->endChange();
+        m_land->save();
+    } catch (const std::exception& e) {
+        say(e.what(), true);
+        return false;
+    }
+    m_diskChanged = false;
+    say("Saved land.json");
+    return true;
+}
+
+// The open scene's terrain, and what stands on it.
+void WorldMap::readScene()
+{
+    m_marksAge = 0.0f;
+    m_marks.clear();
+    m_sceneUsesIt = false;
+    Scene& scene = m_engine.scene();
+    Terrain* terrain = Terrain::find(scene);
+    if (!terrain || terrain->heightmap.empty()) return;
+    fs::path folder;
+    try {
+        folder = m_engine.assets().resolve(terrain->heightmap).parent_path().parent_path();
+    } catch (const std::exception&) { // (not baked yet: by its name)
+        folder = fs::path(terrain->heightmap).parent_path().parent_path();
+    }
+    if (!m_land) {
+        for (const fs::path& world : m_worlds)
+            if (world.filename() == folder.filename()) openWorld(world);
+        if (!m_land) return;
+    }
+    if (folder.filename() != m_land->folder().filename()) return;
+    m_sceneUsesIt = true;
+    m_sceneCentre = 0.5f * (terrain->boundsMin() + terrain->boundsMax());
+    const auto at = [&](const glm::vec3& p) { return glm::vec2(p.x, p.z) - m_sceneCentre; };
+    scene.forEachActive<Spline>([&](Spline& spline) {
+        const bool river = dynamic_cast<ve::River*>(&spline.gameObject()) != nullptr;
+        if (!river && !dynamic_cast<TerrainSpline*>(&spline.gameObject())) return;
+        const auto path = spline.path();
+        if (!path || path->empty()) return;
+        SceneMark mark{river ? SceneMark::Kind::River : SceneMark::Kind::Road, {}, 0.0f};
+        for (float d = 0.0f; d < path->length(); d += 12.0f) mark.points.push_back(at(path->at(d).position));
+        mark.points.push_back(at(path->samples().back().position));
+        m_marks.push_back(std::move(mark));
+    });
+    scene.forEachActive<TerrainStamp>([&](TerrainStamp& stamp) {
+        m_marks.push_back({SceneMark::Kind::Site, {at(stamp.gameObject().transform().position())}, stamp.radius});
+    });
+    scene.forEachActive<PrefabInstance>([&](PrefabInstance& instance) {
+        m_marks.push_back({SceneMark::Kind::Object, {at(instance.gameObject().transform().position())}, 0.0f});
+    });
+}
+
+// -----------------------------------------------------------------------------
+// Pictures and bakes, on workers
+// -----------------------------------------------------------------------------
+
+bool WorldMap::pictureEroded() const { return m_land && m_erodedVersion == m_land->version(); }
+bool WorldMap::pictureCurrent() const { return m_land && (m_roughVersion == m_land->version() || pictureEroded()); }
+
+void WorldMap::startPicture(bool eroded)
+{
+    auto work = std::make_shared<Work>();
+    work->version = m_land->version();
+    work->job = jobs::submit(
+        [work = std::weak_ptr(work), eroded, folder = m_land->folder(), recipe = m_land->recipe(), land = m_land->land()](const std::atomic<bool>& cancelled) mutable {
+            const auto w = work.lock();
+            if (!w) return;
+            try {
+                if (eroded) {
+                    recipe.network = false; // (the scene's own rivers and roads are drawn over the map)
+                    World world(recipe);
+                    world.folder = folder;
+                    world.layout = Layout::described(folder, land, recipe);
+                    BakeOptions options;
+                    options.quality = Quality::Preview;
+                    options.stop = [&] { return cancelled || w->stop; };
+                    const BakeResult result = worldgen::bake(world, options);
+                    w->paint(recipe, result, result.height.side());
+                    w->ground = result.height;
+                    w->seconds = result.seconds;
+                } else {
+                    DrawnLand drawn = drawLand(land, recipe, recipe.side(kRoughCell));
+                    BakeResult result;
+                    result.height = drawn.elevation;
+                    const auto [low, high] = std::minmax_element(result.height.values().begin(), result.height.values().end());
+                    result.lowest = *low;
+                    result.highest = *high;
+                    if (!drawn.biomes.empty()) {
+                        result.biomes = Grid<uint8_t>(drawn.biomes.side(), drawn.biomes.extent());
+                        for (size_t i = 0; i < drawn.biomes.count(); ++i) result.biomes[i] = uint8_t(std::lround(drawn.biomes[i]));
+                    }
+                    w->paint(recipe, result, result.height.side());
+                    w->warning = trappedWater(recipe, drawn.elevation);
+                    w->ground = std::move(drawn.elevation);
+                }
+                w->ok = true;
+            } catch (const std::exception& e) {
+                w->error = e.what();
+            }
+        },
+        eroded ? jobs::Lane::Background : jobs::Lane::Normal);
+    (eroded ? m_eroded : m_rough) = std::move(work);
+}
+
+bool WorldMap::bake()
+{
+    if (!m_land || m_bake || !save()) return false;
+    if (m_eroded) m_eroded->stop = true; // (one at a time: each uses every core)
+    auto work = std::make_shared<Work>();
+    work->version = m_land->version();
+    work->job = jobs::submit(
+        [work = std::weak_ptr(work), folder = m_land->folder()](const std::atomic<bool>& cancelled) {
+            const auto w = work.lock();
+            if (!w) return;
+            try {
+                const World world = World::load(folder);
+                BakeOptions options;
+                options.known = Known::load(folder / "baked" / "manifest.json");
+                options.stop = [&] { return cancelled || w->stop; };
+                options.onLayer = [&](const std::string& name, double) {
+                    const std::lock_guard lock(w->mutex);
+                    w->step = name;
+                };
+                const BakeResult result = worldgen::bake(world, options);
+                for (const Finding& f : checkWorld(world, result)) w->findings.push_back((f.error ? "Error: " : "Warning: ") + f.text);
+                if (options.stop()) throw std::runtime_error("stopped");
+                writeBake(world, result, folder / "baked");
+                const BakeResult& r = result;
+                w->paint(world.recipe, r, world.recipe.side(kErosionCell));
+                w->ground = resample(r.height, world.recipe.side(kErosionCell));
+                w->seconds = r.seconds;
+                w->ok = true;
+            } catch (const std::exception& e) {
+                w->error = e.what();
+            }
+        },
+        jobs::Lane::Background);
+    m_bake = std::move(work);
+    m_findings.clear();
+    say("Baking...");
+    return true;
+}
+
+void WorldMap::showPicture(Work& work)
+{
+    for (int k = 0; k < 2; ++k) m_pictures[k] = work.pictures[k];
+    m_ground = std::move(work.ground);
+}
+
+void WorldMap::update(float dt)
+{
+    if (!m_looked) {
+        m_looked = true;
+        findWorlds();
+        if (!m_land) readScene();
+        if (!m_land && m_worlds.size() == 1) openWorld(m_worlds.front());
+    }
+    m_marksAge += dt;
+    m_diskAge += dt;
+    if (m_marksAge > 1.0f) readScene();
+
+    if (m_bake && m_bake->job.done()) {
+        const auto work = std::exchange(m_bake, nullptr);
+        if (work->ok) {
+            m_findings = work->findings;
+            say(std::format("Baked in {:.1f} s{}", work->seconds, m_sceneUsesIt ? ": the scene takes it over" : ""));
+            if (m_land && work->version == m_land->version()) {
+                showPicture(*work);
+                m_erodedVersion = m_roughVersion = work->version;
+            }
+        } else {
+            say(work->error == "stopped" ? "Bake stopped: the baked files are as they were" : "The bake failed: " + work->error, work->error != "stopped");
+        }
+    }
+    if (!m_land) return;
+    const uint64_t version = m_land->version();
+    if (version != m_seenVersion) m_seenVersion = version, m_idle = 0.0f;
+    m_idle += dt;
+
+    if (m_rough && m_rough->job.done()) {
+        const auto work = std::exchange(m_rough, nullptr);
+        m_warning = work->warning;
+        if (work->ok && !(m_erodedVersion == version)) {
+            showPicture(*work);
+            m_roughVersion = work->version;
+        } else if (!work->ok) {
+            m_roughVersion = work->version;
+            say(work->error, true);
+        }
+    }
+    if (m_eroded && m_eroded->job.done()) {
+        const auto work = std::exchange(m_eroded, nullptr);
+        if (work->ok && work->version == version) {
+            showPicture(*work);
+            m_erodedVersion = version;
+        } else if (!work->ok && !work->stop) {
+            m_failedVersion = work->version; // (not again until something changes)
+            say(work->error, true);
+        }
+    }
+    if (m_eroded && m_eroded->version != version) m_eroded->stop = true;
+    if (!m_rough && !pictureCurrent()) startPicture(false);
+    if (autoErode && !m_eroded && !m_bake && !pictureEroded() && m_failedVersion != version && !m_land->changing() && m_drawing.empty() && m_idle > kPause) startPicture(true);
+
+    if (m_diskAge > 1.0f) {
+        m_diskAge = 0.0f;
+        m_diskChanged = m_land->changedOnDisk();
+        if (m_diskChanged && !m_land->unsaved() && !m_land->changing()) {
+            // Edited by hand while nothing was changed here: take it over (or say what is wrong with it).
+            if (openWorld(fs::path(m_land->folder()))) say("land.json changed on disk: read again");
+        }
+    }
+}
+
+std::string WorldMap::status() const
+{
+    if (m_diskChanged) return "land.json or world.json changed on disk: read it again (drops the changes here), or Save over it";
+    if (!m_bake) return m_message;
+    const std::lock_guard lock(m_bake->mutex);
+    return m_bake->stop ? "Stopping..." : "Baking... " + m_bake->step;
+}
+
+void WorldMap::stopBake()
+{
+    if (m_bake) m_bake->stop = true;
+}
+
+// -----------------------------------------------------------------------------
+// What there is, and its settings
+// -----------------------------------------------------------------------------
+
+std::vector<WorldMap::Entry> WorldMap::entries() const
+{
+    std::vector<Entry> all;
+    if (!m_land) return all;
+    const Land& land = m_land->land();
+    for (size_t i = 0; i < land.features.size(); ++i)
+        all.push_back({{false, int(i)}, land.features[i].name, landTypeName(land.features[i].type), typeColour(land.features[i].type)});
+    for (size_t i = 0; i < land.regions.size(); ++i) {
+        const LandRegion& r = land.regions[i];
+        all.push_back({{true, int(i)}, r.biome + (r.shape.along.empty() ? "" : " along " + r.shape.along), "region", biomeColour(m_land->recipe(), r.biome)});
+    }
+    return all;
+}
+
+void WorldMap::pick(LandItem item)
+{
+    m_land->select(item);
+    m_point = -1;
+    setTool({});
+    // Bring it into view when it isn't.
+    const LandShape* shape = m_land->shape(item);
+    if (!shape || shape->kind == Kind::Border || shape->points.empty()) return;
+    glm::vec2 middle(0.0f);
+    for (const glm::vec2& p : shape->points) middle += p / float(shape->points.size());
+    const glm::vec2 s = onScreen(middle) - m_corner;
+    if (s.x < 0.0f || s.y < 0.0f || s.x > m_canvas.x || s.y > m_canvas.y) m_centre = middle;
+}
+
+bool WorldMap::rename(const std::string& name)
+{
+    if (m_land->rename(name)) return true;
+    say(name.empty() ? "A feature needs a name" : "Another feature is called that", true);
+    return false;
+}
+
+std::vector<WorldMap::Setting> WorldMap::settings() const
+{
+    std::vector<Setting> all;
+    if (!m_land) return all;
+    const LandItem item = m_land->selected();
+    const Recipe& recipe = m_land->recipe();
+    std::string section;
+    const auto number = [&](const char* label, const char* name, const char* unit, float speed, float min, float max, int digits, const char* tip, auto member) {
+        Setting s{section, label, {.name = name, .kind = FieldKind::Float, .min = min, .max = max, .speed = speed, .tooltip = tip}, unit, digits, {}, {}};
+        s.get = [member](const Land& land) { return Json(member(const_cast<Land&>(land))); }; // (only read)
+        s.set = [member](Land& land, const Json& v) { member(land) = v.get<float>(); };
+        all.push_back(std::move(s));
+    };
+    // A biome of the world's: `none` is what leaving it open is called.
+    const auto biome = [&](const char* none, auto member) {
+        if (recipe.biomes.empty()) return;
+        std::vector<std::string> names;
+        if (none) names.push_back(none);
+        for (const auto& [value, name] : recipe.biomes) names.push_back(name);
+        Setting s{section, "Biome", {.name = "biome", .kind = FieldKind::Enum, .enumNames = names}, "", 0, {}, {}};
+        s.get = [member, names](const Land& land) {
+            const auto at = std::find(names.begin(), names.end(), member(const_cast<Land&>(land)));
+            return Json(at == names.end() ? 0 : int(at - names.begin()));
+        };
+        s.set = [member, names, open = none != nullptr](Land& land, const Json& v) {
+            const size_t i = v.get<size_t>();
+            member(land) = open && i == 0 ? std::string() : names[i];
+        };
+        all.push_back(std::move(s));
+    };
+    const auto shapeOf = [item](Land& land) -> LandShape& { return item.region ? land.regions[size_t(item.index)].shape : land.features[size_t(item.index)].shape; };
+    const auto shape = [&](bool valley) {
+        const LandShape& now = *m_land->shape(item);
+        if (now.kind == Kind::Line) {
+            number("Width", "width", "m", 1.0f, 1.0f, 20000.0f, 0, "", [shapeOf](Land& l) -> float& { return shapeOf(l).width; });
+            if (valley) return;
+            std::vector<std::string> lines{""}, labels{"its own"};
+            const Land& land = m_land->land();
+            for (size_t i = 0; i < land.features.size(); ++i) {
+                const LandFeature& f = land.features[i];
+                if ((!item.region && int(i) == item.index) || f.shape.kind != Kind::Line || !f.shape.along.empty()) continue;
+                lines.push_back(f.name);
+                labels.push_back("along " + f.name);
+            }
+            Setting s{section, "Course", {.name = "course", .kind = FieldKind::Enum, .enumNames = labels}, "", 0, {}, {}};
+            s.get = [shapeOf, lines](const Land& in) {
+                const auto at = std::find(lines.begin(), lines.end(), shapeOf(const_cast<Land&>(in)).along);
+                return Json(at == lines.end() ? 0 : int(at - lines.begin()));
+            };
+            s.set = [shapeOf, lines, item](Land& to, const Json& v) {
+                shapeOf(to).along = lines[v.get<size_t>()];
+                if (shapeOf(to).along.empty() || item.region) return;
+                // (Whatever followed this one's line can't follow a follower: it keeps its own.)
+                const std::string name = to.features[size_t(item.index)].name;
+                for (LandFeature& f : to.features)
+                    if (f.shape.along == name) f.shape.along.clear();
+                for (LandRegion& r : to.regions)
+                    if (r.shape.along == name) r.shape.along.clear();
+            };
+            all.push_back(std::move(s));
+        } else if (now.kind == Kind::Round || now.kind == Kind::Border) {
+            const bool round = now.kind == Kind::Round;
+            const float most = round ? 20000.0f : 0.5f * recipe.size;
+            Setting s{section, round ? "Radius" : "From the edge",
+                      {.name = round ? "radius" : "border", .kind = FieldKind::Vec2, .min = round ? 1.0f : 0.0f, .max = most, .speed = round ? 1.0f : 2.0f,
+                       .tooltip = round ? "To the east, and to the south" : "The band starts and ends this far from the map's edge"},
+                      "m", 0, {}, {}};
+            s.get = [shapeOf, round](const Land& land) {
+                const LandShape& sh = shapeOf(const_cast<Land&>(land));
+                const glm::vec2 v = round ? sh.radius : sh.border;
+                return Json{v.x, v.y};
+            };
+            s.set = [shapeOf, round, most](Land& land, const Json& v) {
+                LandShape& sh = shapeOf(land);
+                glm::vec2 to(v[0].get<float>(), v[1].get<float>());
+                if (round) {
+                    sh.radius = glm::max(to, glm::vec2(1.0f));
+                    return;
+                }
+                to.x = std::clamp(to.x, 0.0f, most - 1.0f);
+                to.y = std::clamp(to.y, to.x + 1.0f, most);
+                sh.border = to;
+            };
+            all.push_back(std::move(s));
+        }
+    };
+
+    if (!item) {
+        section = "The ground between";
+        number("Height", "height", "m", 0.2f, -500.0f, 5000.0f, 1, "Where there are no valleys. With valleys, their floors give the height.", [](Land& l) -> float& { return l.height; });
+        number("Rises", "rise", "m", 0.2f, 0.0f, 1000.0f, 1, "How much the ground rises from a valley's floor...", [](Land& l) -> float& { return l.rise; });
+        number("... over", "reach", "m", 5.0f, 10.0f, 10000.0f, 0, "", [](Land& l) -> float& { return l.reach; });
+        biome("(the first)", [](Land& l) -> std::string& { return l.biome; });
+        return all;
+    }
+    if (item.region) {
+        section = "Biome region";
+        const auto r = [i = size_t(item.index)](Land& l) -> LandRegion& { return l.regions[i]; };
+        biome(nullptr, [r](Land& l) -> std::string& { return r(l).biome; });
+        number("Ragged", "ragged", "m", 0.5f, 0.0f, 1000.0f, 0, "How far its border strays from the shape you drew", [r](Land& l) -> float& { return r(l).ragged; });
+        shape(false);
+        return all;
+    }
+    const LandFeature& now = m_land->land().features[size_t(item.index)];
+    const Type type = now.type;
+    const auto f = [i = size_t(item.index)](Land& l) -> LandFeature& { return l.features[i]; };
+    section = typeLabel(type);
+    const bool raised = type == Type::Hill || type == Type::Plateau || type == Type::Mountains;
+    if (type == Type::Plain) number("Height", "height", "m", 0.1f, -500.0f, 5000.0f, 1, "Above the zero of the heights, like the sea level", [f](Land& l) -> float& { return f(l).height; });
+    if (raised) number("Height", "height", "m", 0.5f, 0.0f, 5000.0f, 0, "Above the ground around it", [f](Land& l) -> float& { return f(l).height; });
+    if (type == Type::Mountains) {
+        number("Peaks", "peaks", "m", 1.0f, 0.0f, 5000.0f, 0, "How much higher the peaks are", [f](Land& l) -> float& { return f(l).peaks; });
+        number("Foothills", "foothills", "m", 0.5f, 0.0f, 1000.0f, 0, "", [f](Land& l) -> float& { return f(l).foothills; });
+    }
+    if (type == Type::Lake) number("Depth", "depth", "m", 0.05f, 0.1f, 500.0f, 1, "", [f](Land& l) -> float& { return f(l).depth; });
+    if (type != Type::Valley && type != Type::Area && type != Type::Hill)
+        number("Slope width", "edge", "m", 1.0f, 1.0f, 3000.0f, 0, "Less is steeper", [f](Land& l) -> float& { return f(l).edge; });
+    if (type != Type::Valley)
+        number("Ragged", "ragged", "m", 0.5f, 0.0f, 1000.0f, 0, "How far its border strays from the shape you drew", [f](Land& l) -> float& { return f(l).ragged; });
+    if (raised) {
+        number("Uneven", "uneven", "%", 0.5f, 0.0f, 100.0f, 0, "How much its height differs from place to place", [f](Land& l) -> float& { return f(l).uneven; });
+        all.back().get = [f](const Land& l) { return Json(f(const_cast<Land&>(l)).uneven * 100.0f); };
+        all.back().set = [f](Land& l, const Json& v) { f(l).uneven = v.get<float>() / 100.0f; };
+    }
+    shape(type == Type::Valley);
+    biome("(the region's)", [f](Land& l) -> std::string& { return f(l).biome; });
+    if (!recipe.biomes.empty() && !now.biome.empty())
+        number("... beyond it", "biomeReach", "m", 1.0f, 0.0f, 5000.0f, 0, "The biome goes on this far beyond the shape", [f](Land& l) -> float& { return f(l).biomeReach; });
+    if (type == Type::Valley) {
+        section = "Floor, from the high end";
+        for (size_t i = 0; i < now.floor.size(); ++i) {
+            const bool climbs = i > 0 && now.floor[i] > now.floor[i - 1];
+            const std::string label = std::format("Point {}", i + 1), name = std::format("floor.{}", i);
+            number(label.c_str(), name.c_str(), "m", 0.1f, -500.0f, 5000.0f, 1, climbs ? "Higher than the point before it: a river can't run up" : "", [f, i](Land& l) -> float& { return f(l).floor[i]; });
+            all.back().point = int(i);
+            all.back().wrong = climbs;
+        }
+    }
+    return all;
+}
+
+void WorldMap::change(const Setting& setting, const Json& value)
+{
+    Land land = m_land->land();
+    setting.set(land, value);
+    if (setting.point >= 0) m_point = setting.point;
+    m_land->set(std::move(land));
+}
+
+// -----------------------------------------------------------------------------
+// Drawing shapes, and the map
+// -----------------------------------------------------------------------------
+
+void WorldMap::undo() { m_land->undo(), m_point = -1; }
+void WorldMap::redo() { m_land->redo(), m_point = -1; }
+void WorldMap::removeSelected() { m_land->removeSelected(), m_point = -1; }
+
+void WorldMap::key(Key key)
+{
+    if (!m_land || dragging()) return;
+    if (m_tool.kind != ToolKind::Select) {
+        if (key == Key::Finish) finishDrawing();
+        if (key == Key::Back && !m_drawing.empty()) m_drawing.pop_back();
+        if (key == Key::Escape) m_drawing.empty() ? setTool({}) : m_drawing.clear();
+        return;
+    }
+    if (key == Key::Escape) m_point >= 0 ? void(m_point = -1) : m_land->select({});
+    if (key != Key::Delete) return;
+    if (m_point < 0) m_land->removeSelected();
+    else if (m_land->removePoint(m_point)) m_point = -1;
+    else say("The shape needs that point: press Esc, then Delete, to remove all of it");
+}
+
+const char* WorldMap::help() const
+{
+    if (m_tool.kind == ToolKind::Select) return "Click: select. Drag: move a point or the whole shape. Ctrl+click: add a point. Delete: remove. Wheel: zoom. Right drag: move the map.";
+    if (m_tool.kind == ToolKind::Feature && m_tool.type == Type::Valley && m_drawing.empty()) return "Click along it, from the high end to the low end; double-click or Enter ends it";
+    switch (m_tool.shape) {
+    case Kind::Round: return "Drag from the middle outwards. Esc: stop drawing";
+    case Kind::Border: return "Click the map to add it; its width is in the settings";
+    case Kind::Line: return "Click along it; double-click or Enter ends it. Backspace: one back. Esc: drop it";
+    case Kind::Outline: break;
+    }
+    return "Click its corners; double-click or Enter closes it. Backspace: one back. Esc: drop it";
+}
+
+void WorldMap::setTool(Tool tool)
+{
+    if (tool.kind == ToolKind::Feature && tool.type == Type::Valley) tool.shape = Kind::Line;
+    m_tool = tool;
+    m_drawing.clear();
+    m_point = -1;
+}
+
+glm::vec2 WorldMap::onScreen(glm::vec2 place) const { return m_corner + 0.5f * m_canvas + (place - m_centre) / std::max(m_scale, 1e-3f); }
+glm::vec2 WorldMap::onMap(glm::vec2 screen) const { return m_centre + (screen - m_corner - 0.5f * m_canvas) * std::max(m_scale, 1e-3f); }
+
+void WorldMap::frameAll()
+{
+    m_centre = glm::vec2(0.0f);
+    m_scale = m_land->recipe().size * 1.03f / std::min(m_canvas.x, m_canvas.y);
+}
+
+// The selected shape's handles: its points; for a circle its middle, east, south and corner.
+std::vector<glm::vec2> WorldMap::handles() const
+{
+    const LandShape* s = m_land->shape(m_land->selected());
+    if (!s || !s->along.empty() || s->kind == Kind::Border) return {};
+    if (s->kind != Kind::Round) return s->points;
+    const glm::vec2 c = s->points.front(), r = s->radius;
+    return {c, c + glm::vec2(r.x, 0.0f), c + glm::vec2(0.0f, r.y), c + 0.70711f * r};
+}
+
+int WorldMap::handleAt(glm::vec2 screen) const
+{
+    const std::vector<glm::vec2> all = handles();
+    int best = -1;
+    float nearest = kGrab;
+    for (size_t i = 0; i < all.size(); ++i)
+        if (const float d = glm::distance(onScreen(all[i]), screen); d < nearest) nearest = d, best = int(i);
+    return best;
+}
+
+void WorldMap::addShape(LandShape shape)
+{
+    if (m_tool.kind == ToolKind::Feature) m_land->addFeature(m_tool.type, std::move(shape), m_ground.empty() ? nullptr : &m_ground);
+    else if (m_tool.kind == ToolKind::Region) m_land->addRegion(regionBiome, std::move(shape));
+    setTool({});
+}
+
+void WorldMap::finishDrawing()
+{
+    if (m_tool.shape != Kind::Outline && m_tool.shape != Kind::Line) return;
+    // (A double-click puts two points in one place.)
+    m_drawing.erase(std::unique(m_drawing.begin(), m_drawing.end(), [&](glm::vec2 a, glm::vec2 b) { return glm::distance(a, b) < 3.0f * m_scale; }), m_drawing.end());
+    if (m_drawing.size() < (m_tool.shape == Kind::Outline ? 3u : 2u)) {
+        say(m_tool.shape == Kind::Outline ? "An outline needs three corners" : "A line needs two points");
+        return;
+    }
+    LandShape shape;
+    shape.kind = m_tool.shape;
+    shape.points = m_drawing;
+    if (m_tool.kind == ToolKind::Region) shape.width = 400.0f;
+    addShape(std::move(shape));
+}
+
+void WorldMap::mouse(const Mouse& in)
+{
+    if (!m_land) return;
+    m_mouse = in.at;
+    m_hovered = in.over;
+    const glm::vec2 mouse = in.at;
+    const bool pressed = in.over && in.pressed;
+    const glm::vec2 at = onMap(mouse);
+    const float half = 0.5f * m_land->recipe().size;
+    const glm::vec2 inside = glm::round(glm::clamp(at, glm::vec2(-half), glm::vec2(half)));
+    if (in.over && in.wheel != 0.0f) {
+        m_scale = std::clamp(m_scale * std::pow(0.85f, in.wheel), 0.3f, m_land->recipe().size * 1.5f / std::min(m_canvas.x, m_canvas.y));
+        m_centre += at - onMap(mouse); // (what is under the mouse stays there)
+    }
+    if (in.pan != glm::vec2(0.0f)) m_centre = glm::clamp(m_centre - in.pan * m_scale, glm::vec2(-half), glm::vec2(half));
+
+    if (m_tool.kind != ToolKind::Select) {
+        if (m_tool.shape == Kind::Border) {
+            if (!pressed) return;
+            LandShape shape;
+            shape.kind = Kind::Border;
+            shape.border = glm::round(glm::vec2(0.0f, 0.12f) * m_land->recipe().size);
+            addShape(std::move(shape));
+        } else if (m_tool.shape == Kind::Round) {
+            if (pressed) m_drawing = {inside};
+            if (!m_drawing.empty() && !in.down) {
+                LandShape shape;
+                shape.points = {m_drawing.front()};
+                shape.radius = glm::vec2(std::round(glm::distance(inside, m_drawing.front())));
+                m_drawing.clear();
+                if (shape.radius.x > 5.0f * m_scale && shape.radius.x >= 1.0f) addShape(std::move(shape));
+            }
+        } else if (in.over && in.doubleClicked) {
+            finishDrawing();
+        } else if (pressed) {
+            const bool closes = m_tool.shape == Kind::Outline && m_drawing.size() >= 3 && glm::distance(onScreen(m_drawing.front()), mouse) < kGrab;
+            if (closes) finishDrawing();
+            else m_drawing.push_back(inside);
+        }
+        return;
+    }
+
+    if (pressed && in.ctrl) {
+        if (const int added = m_land->insertPoint(inside); added >= 0) m_point = added;
+        return;
+    }
+    if (pressed) {
+        m_grab = at;
+        m_moved = glm::vec2(0.0f);
+        m_dragged = false;
+        m_handle = handleAt(mouse);
+        if (m_handle >= 0) {
+            m_point = m_handle;
+        } else {
+            const LandItem hit = m_land->itemAt(at, 5.0f * m_scale);
+            if (hit != m_land->selected() || !hit) m_land->select(hit);
+            m_point = -1;
+            m_moving = !handles().empty();
+        }
+    }
+    if (m_handle < 0 && !m_moving) return;
+    if (!in.down) {
+        m_land->endChange();
+        m_handle = -1;
+        m_moving = false;
+        return;
+    }
+    // A click may slip a little without moving anything.
+    if (!m_dragged && glm::distance(at, m_grab) < 4.0f * m_scale) return;
+    if (!m_dragged) m_dragged = true, m_land->beginChange();
+    const LandItem item = m_land->selected();
+    const LandShape* shape = m_land->shape(item);
+    if (!shape) return;
+    if (m_moving) {
+        const glm::vec2 offset = glm::round(at - m_grab);
+        if (offset != m_moved) m_land->moveSelected(offset - m_moved), m_moved = offset;
+    } else if (shape->kind != Kind::Round || m_handle == 0) {
+        if (handles()[size_t(m_handle)] != inside) m_land->movePoint(m_handle, inside);
+    } else {
+        Land land = m_land->land();
+        LandShape& s = item.region ? land.regions[size_t(item.index)].shape : land.features[size_t(item.index)].shape;
+        const glm::vec2 d = glm::max(glm::abs(at - s.points.front()), glm::vec2(1.0f));
+        if (m_handle == 1) s.radius.x = std::round(d.x);
+        else if (m_handle == 2) s.radius.y = std::round(d.y);
+        else s.radius = glm::max(glm::round(s.radius * (glm::length(d) / std::max(glm::length(0.70711f * s.radius), 1.0f))), glm::vec2(1.0f));
+        if (s != *shape) m_land->set(std::move(land));
+    }
+}
+
+void WorldMap::drawOutline(Canvas& canvas, const LandShape& s, uint32_t colour, float thickness) const
+{
+    std::vector<glm::vec2> line;
+    const auto add = [&](glm::vec2 p) { line.push_back(onScreen(p)); };
+    const float half = 0.5f * m_land->recipe().size;
+    switch (s.kind) {
+    case Kind::Outline:
+        for (const glm::vec2& p : s.points) add(p);
+        canvas.line(line, colour, thickness, true);
+        break;
+    case Kind::Line: {
+        for (const glm::vec2& p : s.points) add(p);
+        const uint32_t band = (colour & 0x00ffffffu) | rgba(0, 0, 0, 60);
+        canvas.line(line, band, std::max(s.width / m_scale, thickness));
+        canvas.line(line, colour, thickness);
+        break;
+    }
+    case Kind::Round:
+        for (int i = 0; i < 64; ++i) {
+            const float a = float(i) / 64.0f * 6.2831853f;
+            add(s.points.front() + s.radius * glm::vec2(std::cos(a), std::sin(a)));
+        }
+        canvas.line(line, colour, thickness, true);
+        break;
+    case Kind::Border:
+        for (const float from : {s.border.x, s.border.y}) {
+            line.clear();
+            for (int i = 0; i < 128; ++i) {
+                const float a = float(i) / 128.0f * 6.2831853f, c = std::cos(a), n = std::sin(a);
+                add(glm::vec2(c, n) * (half - from) / std::pow(std::pow(std::abs(c), 5.0f) + std::pow(std::abs(n), 5.0f), 0.2f));
+            }
+            canvas.line(line, colour, thickness, true);
+        }
+        break;
+    }
+}
+
+void WorldMap::drawMarks(Canvas& canvas) const
+{
+    for (const SceneMark& mark : m_marks) {
+        const glm::vec2 at = onScreen(mark.points.front());
+        switch (mark.kind) {
+        case SceneMark::Kind::River:
+        case SceneMark::Kind::Road: {
+            std::vector<glm::vec2> line;
+            for (const glm::vec2& p : mark.points) line.push_back(onScreen(p));
+            canvas.line(line, mark.kind == SceneMark::Kind::River ? rgba(40, 95, 165, 255) : rgba(250, 236, 200, 255), 1.8f);
+            break;
+        }
+        case SceneMark::Kind::Site: canvas.circle(at, std::max(mark.radius / m_scale, 4.0f), rgba(235, 70, 50, 255), 1.8f); break;
+        case SceneMark::Kind::Object: canvas.circle(at, 1.8f, rgba(235, 70, 50, 255)); break;
+        }
+    }
+    if (const Camera* camera = m_engine.scene().mainCamera()) {
+        const glm::vec3 p = camera->transform().position(), f = camera->transform().forward();
+        const glm::vec2 at = onScreen(glm::vec2(p.x, p.z) - m_sceneCentre), ahead(f.x, f.z);
+        if (glm::length(ahead) > 1e-3f) {
+            const glm::vec2 d = glm::normalize(ahead), side(-d.y, d.x);
+            const std::vector<glm::vec2> arrow{at + 9.0f * d, at - 5.0f * d + 5.0f * side, at - 5.0f * d - 5.0f * side};
+            canvas.fill(arrow, rgba(255, 235, 60, 255));
+            canvas.line(arrow, rgba(30, 30, 30, 255), 1.0f, true);
+        }
+    }
+}
+
+// The shape under way, up to the mouse.
+void WorldMap::drawDrawing(Canvas& canvas) const
+{
+    if (m_tool.kind == ToolKind::Select || m_drawing.empty()) return;
+    const glm::vec2 beside = m_mouse + glm::vec2(14.0f, 0.0f);
+    if (m_tool.shape == Kind::Round) {
+        const glm::vec2 c = onScreen(m_drawing.front());
+        const float r = glm::distance(c, m_mouse);
+        canvas.circle(c, r, kChosen, 2.0f);
+        canvas.text(beside, kChosen, lengthText(r * m_scale));
+        return;
+    }
+    std::vector<glm::vec2> line;
+    for (const glm::vec2& p : m_drawing) line.push_back(onScreen(p));
+    for (const glm::vec2& p : line) canvas.circle(p, 4.0f, kChosen);
+    line.push_back(m_mouse);
+    canvas.line(line, kChosen, 2.0f);
+    canvas.text(beside, kChosen, lengthText(glm::distance(onMap(m_mouse), m_drawing.back())));
+}
+
+void WorldMap::place(glm::vec2 corner, glm::vec2 size)
+{
+    m_corner = corner;
+    m_canvas = glm::max(size, glm::vec2(64.0f));
+    if (m_land && m_scale <= 0.0f) frameAll();
+}
+
+void WorldMap::paint(Canvas& canvas) const
+{
+    if (!m_land) return;
+    const glm::vec2 corner = m_corner, end = m_corner + m_canvas;
+    const float half = 0.5f * m_land->recipe().size;
+    canvas.rect(corner, end, rgba(5, 6, 8, 255));
+    if (const auto& picture = m_pictures[showBiomes ? 1 : 0]) canvas.image(*picture, onScreen(glm::vec2(-half)), onScreen(glm::vec2(half)));
+    if (showScene && m_sceneUsesIt) drawMarks(canvas);
+
+    const Land& land = m_land->land();
+    const LandItem selected = m_land->selected();
+    const LandItem under = m_hovered && m_tool.kind == ToolKind::Select && !dragging() ? m_land->itemAt(onMap(m_mouse), 5.0f * m_scale) : LandItem{};
+    std::vector<glm::vec4> taken; // where names stand
+    const auto name = [&](const LandShape& s, const std::string& text, uint32_t colour) {
+        glm::vec2 middle(0.0f);
+        if (s.kind == Kind::Border) middle.y = -half + 0.5f * (s.border.x + s.border.y);
+        else if (s.kind == Kind::Line) middle = s.points[s.points.size() / 2];
+        else
+            for (const glm::vec2& p : s.points) middle += p / float(s.points.size());
+        const glm::vec2 size = canvas.textSize(text), at = onScreen(middle) - 0.5f * size;
+        const glm::vec4 box(at, at + size);
+        if (std::any_of(taken.begin(), taken.end(), [&](const glm::vec4& t) { return box.x < t.z && t.x < box.z && box.y < t.w && t.y < box.w; })) return; // (zoom in to see it)
+        taken.push_back(box);
+        canvas.text(at + 1.0f, rgba(0, 0, 0, 200), text);
+        canvas.text(at, colour, text);
+    };
+    if (showShapes) {
+        for (size_t i = 0; i < land.regions.size(); ++i) {
+            if (selected == LandItem{true, int(i)}) continue;
+            drawOutline(canvas, land.regions[i].shape, biomeColour(m_land->recipe(), land.regions[i].biome), under == LandItem{true, int(i)} ? 2.5f : 1.2f);
+        }
+        for (size_t i = 0; i < land.features.size(); ++i) {
+            if (selected == LandItem{false, int(i)}) continue;
+            const bool hot = under == LandItem{false, int(i)};
+            drawOutline(canvas, land.features[i].shape, typeColour(land.features[i].type) & (hot ? ~0u : rgba(255, 255, 255, 170)), hot ? 2.5f : 1.2f);
+        }
+        // (The selected one's and the one under the mouse first: where names would overlap, the first one stays.)
+        for (const LandItem item : {selected, under})
+            if (item && !item.region) name(land.features[size_t(item.index)].shape, land.features[size_t(item.index)].name, kChosen);
+        if (showNames)
+            for (const LandFeature& f : land.features) name(f.shape, f.name, rgba(255, 255, 255, 235));
+    }
+    if (const LandShape* s = m_land->shape(selected)) {
+        drawOutline(canvas, *s, kChosen, 2.5f);
+        const std::vector<glm::vec2> all = handles();
+        for (size_t i = 0; i < all.size(); ++i) {
+            const glm::vec2 at = onScreen(all[i]);
+            canvas.circle(at, 5.0f, int(i) == m_point ? rgba(255, 90, 40, 255) : kWhite);
+            canvas.circle(at, 5.0f, rgba(30, 30, 30, 255), 1.0f);
+            if (selected.region || land.features[size_t(selected.index)].type != Type::Valley) continue;
+            const std::string height = std::format("{:.1f} m", land.features[size_t(selected.index)].floor[i]);
+            canvas.text(at + glm::vec2(9.0f, -7.0f), rgba(0, 0, 0, 220), height);
+            canvas.text(at + glm::vec2(8.0f, -8.0f), rgba(255, 245, 170, 255), height);
+        }
+    }
+    if (m_hovered) drawDrawing(canvas);
+
+    // Below: a scale, the place under the mouse, and what the picture is.
+    const float row = canvas.textSize("0").y;
+    float bar = 100.0f;
+    while (bar / m_scale < 60.0f) bar *= bar == 100.0f || bar == 1000.0f ? 5.0f : 2.0f;
+    const glm::vec2 foot(corner.x + 12.0f, end.y - 10.0f);
+    canvas.rect({corner.x, foot.y - row - 9.0f}, end, rgba(0, 0, 0, 130));
+    canvas.line({foot, {foot.x + bar / m_scale, foot.y}}, kWhite, 2.0f);
+    canvas.text({foot.x, foot.y - row - 4.0f}, kWhite, lengthText(bar));
+    std::string status = !m_pictures[0]     ? "Drawing the map..."
+                         : pictureEroded()  ? "The finished ground"
+                         : m_eroded         ? "Rough shapes; working out the finished ground..."
+                         : pictureCurrent() ? "Rough shapes"
+                                            : "Rough shapes, catching up";
+    if (m_hovered) {
+        const glm::vec2 p = onMap(m_mouse);
+        if (std::max(std::abs(p.x), std::abs(p.y)) <= half) status = std::format("[{:.0f}, {:.0f}]", p.x, p.y) + (m_ground.empty() ? "" : std::format("  {:.1f} m", m_ground.sample(p))) + "   " + status;
+    }
+    canvas.text({end.x - canvas.textSize(status).x - 10.0f, end.y - row - 8.0f}, kWhite, status);
+    // Above: what to know about it.
+    float y = corner.y + 8.0f;
+    const auto note = [&](const std::string& text, uint32_t colour) {
+        const float wrap = std::max(m_canvas.x - 24.0f, 60.0f);
+        const glm::vec2 box = canvas.textSize(text, wrap);
+        canvas.rect({corner.x + 6.0f, y - 3.0f}, {corner.x + 18.0f + box.x, y + box.y + 3.0f}, rgba(0, 0, 0, 170), 3.0f);
+        canvas.text({corner.x + 12.0f, y}, colour, text, wrap);
+        y += box.y + 10.0f;
+    };
+    if (!m_sceneUsesIt) note("The open scene uses another world: a bake won't show in it", rgba(255, 220, 140, 255));
+    if (!m_warning.empty()) note("Careful: " + m_warning, rgba(255, 150, 90, 255));
+}
+
+} // namespace ve::worldbuilder

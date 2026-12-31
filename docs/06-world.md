@@ -41,7 +41,7 @@ Create menu.
   position or stamps actually change (Play/Stop no longer rebuilds it).
 - **Headless runs for tests.** `VE_HEADLESS=1` renders offscreen with a hidden
   window; `VE_CAPTURE=out.png [VE_CAPTURE_FRAME=N]` saves a frame.
-  `SAVANNA_SCENE=path.json` loads another scene file.
+  `veplayer <project> --scene <file>` starts in another scene.
 
 ## Authoring LOD chains in Blender
 Export glTF (`.glb` / `.gltf`, +Y up) with one object per level:
@@ -288,7 +288,7 @@ shallows. The player wades (a `WaterDisturber` at the feet: ripples, foam,
 slower walking the deeper it gets), thrown rocks splash, and three barrels
 drift down the river (`DriftingBarrels`, `sandbox/src/RiverLife.cpp`:
 `Buoyancy` and a `WaterDisturber` each, put back at the top when they reach
-the swamp). The autotest's `water:` lines check them.
+the swamp).
 
 ### Shoals and flocks
 
@@ -338,11 +338,8 @@ trees cleared 14 m wide and grass 7 m) and a footpath north towards the swamp.
 ![Dirt road](screenshots/spline_road.png)
 
 The powerline lays the "Powerline corridor" sub-biome (16 m wide): no trees,
-a few bushes, rocks kept, grass at 45 % height. The autotest checks the posts,
-rails and cables, that the corridor holds no trees (while the land beside it
-does), keeps its rocks and halves the grass, that the road is flat across
-and painted with no trees, and that moving a footpath point re-shapes only
-the land around it.
+a few bushes, rocks kept, grass at 45 % height. Tests: `world.spline`,
+`world.spline_instancer` and `world.road` in the testbed.
 
 ## Realistic foliage models (F8)
 
@@ -567,9 +564,8 @@ ray-traced shadows use the still mesh.
   (static, so GPU-batched; no shadows, colliders, behaviour, lights or
   skinned meshes). A save game's streamed-out objects get theirs from the
   freshly loaded copy, kept a few frames (behind the loading screen) until
-  its meshes exist. Savanna's outposts: `farDistance` 1500 m (the
-  `SAVANNA_STREAMTEST` run checks the proxy from the camp, that it goes when
-  the outpost loads, and that it's back after loading a save).
+  its meshes exist. Savanna's outposts: `farDistance` 1500 m (test:
+  the testbed's `scene.streaming`).
   **Scene files per sector** (`WorldStreamer::sectorFolder`, phase 8): a big
   world's streamed objects are saved in `<folder>/<sx>_<sz>.json` instead of
   the scene file and read only when a focus comes near; the editor's Edit
@@ -580,7 +576,7 @@ ray-traced shadows use the still mesh.
   the middle, ridged mountains towards the edges, a river valley);
   `sandbox/assets/scenes/bigworld.json` is the savanna level on it (8192 m,
   `heightRange` -6..994 m, procedural detail on top). Tour it with
-  `SAVANNA_SCENE=scenes/bigworld.json SAVANNA_TOUR=<folder> ./savanna`: six
+  `SAVANNA_TOUR=<folder> ./veplayer ../../sandbox --scene scenes/bigworld.json`: six
   views (overview from 1.5 km, mountains, river valley, jungle edge, savanna
   plain, desert from above) saved as PNGs, each once streaming settled, with
   `[tour]` lines saying what streaming read cooked and generated.

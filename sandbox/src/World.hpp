@@ -1,6 +1,6 @@
 #pragma once
 
-// Rebuilding Savanna's world (main.cpp) for a new game, or to load a saved
+// Rebuilding Savanna's world (Game.cpp) for a new game, or to load a saved
 // game into a freshly built one, behind the loading screen.
 
 #include <cstdint>

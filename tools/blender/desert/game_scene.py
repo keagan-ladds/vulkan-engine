@@ -29,7 +29,7 @@ The terrain paints sand above ``DUNE_FROM``: wind ripples on the gentle slopes, 
 ``Dune`` and ``Slip face`` biomes), the plain's gravel below; stamps paint the granite's stony ground and the pan's
 clay, splines the river. ``--preview`` writes a shaded map of the heights, north up, lit by the evening sun.
 
-Load it with ``SAVANNA_SCENE=scenes/desert_foliage.json``.
+Load it with ``veplayer sandbox --scene scenes/desert_foliage.json``.
 """
 import argparse
 import json

@@ -102,6 +102,48 @@ bool renderPrefabIcon(const std::filesystem::path& prefab, const nlohmann::json&
     return true; // (the scene and its objects go here: onDestroy releases their bodies)
 }
 
+bool prefabIconPixels(const std::string& prefabPath, ImagePixels& pixels)
+{
+    if (!Engine::exists()) return false;
+    AssetManager& assets = Engine::get().assets();
+    std::filesystem::path source;
+    try {
+        if (assets.exists(prefabPath + ".png")) { // hand-made
+            pixels = loadImagePixels(assets.resolve(prefabPath + ".png"));
+            return pixels.width > 0;
+        }
+        source = assets.resolve(prefabPath);
+    } catch (const std::exception&) {
+    }
+    const nlohmann::json settings = source.empty() ? nlohmann::json::object() : prefabIconSettings(source);
+    const AssetManager::CookOptions& cook = assets.cooking();
+    const std::filesystem::path cooked = cook.cacheDir.empty() ? std::filesystem::path() : cookedIconPath(cook.cacheDir, prefabPath);
+    uint32_t size = 0;
+    if (cook.useCooked && !cooked.empty() && checkCookedIcon(cooked, source, settings) == CookedState::Current &&
+        readCookedIcon(cooked, nullptr, &size, &pixels.rgba)) {
+        ++stats().cooked;
+    } else {
+        const auto t0 = std::chrono::steady_clock::now();
+        std::vector<std::filesystem::path> deps;
+        std::string error;
+        if (!renderPrefabIcon(source.empty() ? std::filesystem::path(prefabPath) : source, settings, size, pixels.rgba, deps, error)) {
+            log::warnOnce("Icon of " + prefabPath + ": " + error);
+            return false;
+        }
+        ++stats().rendered;
+        std::string note;
+        if (cook.cookOnDemand && !cooked.empty() && !source.empty()) {
+            std::string writeError;
+            note = writeCookedIcon(cooked, makeIconStamp(source, settings, deps), size, pixels.rgba, &writeError) ? ", cached for next time"
+                                                                                                                : ", not cached: " + writeError;
+        }
+        log::info("Icon of {} rendered ({}x{}) in {:.1f} ms{}", prefabPath, size, size,
+                  std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(), note);
+    }
+    pixels.width = pixels.height = int(size);
+    return true;
+}
+
 std::shared_ptr<Texture> prefabIcon(const std::string& prefabPath)
 {
     if (auto it = cache().find(prefabPath); it != cache().end()) return it->second;
@@ -118,48 +160,12 @@ std::shared_ptr<Texture> prefabIcon(const std::string& prefabPath)
     AssetManager& assets = Engine::get().assets();
     Renderer& renderer = Engine::get().renderer();
     std::shared_ptr<Texture> tex;
-    auto fromPixels = [&](uint32_t size, const std::vector<uint8_t>& rgba) {
-        return Texture::create2D(renderer, size, size, VK_FORMAT_R8G8B8A8_SRGB, rgba.data(), rgba.size(), true, SamplerType::LinearClamp,
-                                 "icon " + prefabPath);
-    };
-
     if (assets.exists(prefabPath + ".png")) {
         tex = assets.loadTexture(prefabPath + ".png"); // hand-made
         ++stats().handMade;
-    } else {
-        std::filesystem::path source;
-        try {
-            source = assets.resolve(prefabPath);
-        } catch (const std::exception&) {
-        }
-        const nlohmann::json settings = source.empty() ? nlohmann::json::object() : prefabIconSettings(source);
-        const AssetManager::CookOptions& cook = assets.cooking();
-        const std::filesystem::path cooked = cook.cacheDir.empty() ? std::filesystem::path() : cookedIconPath(cook.cacheDir, prefabPath);
-        uint32_t size = 0;
-        std::vector<uint8_t> rgba;
-        if (cook.useCooked && !cooked.empty() && checkCookedIcon(cooked, source, settings) == CookedState::Current &&
-            readCookedIcon(cooked, nullptr, &size, &rgba)) {
-            tex = fromPixels(size, rgba);
-            ++stats().cooked;
-        } else {
-            const auto t0 = std::chrono::steady_clock::now();
-            std::vector<std::filesystem::path> deps;
-            std::string error;
-            if (renderPrefabIcon(source.empty() ? std::filesystem::path(prefabPath) : source, settings, size, rgba, deps, error)) {
-                tex = fromPixels(size, rgba);
-                ++stats().rendered;
-                std::string note;
-                if (cook.cookOnDemand && !cooked.empty() && !source.empty()) {
-                    std::string writeError;
-                    note = writeCookedIcon(cooked, makeIconStamp(source, settings, deps), size, rgba, &writeError) ? ", cached for next time"
-                                                                                                                 : ", not cached: " + writeError;
-                }
-                log::info("Icon of {} rendered ({}x{}) in {:.1f} ms{}", prefabPath, size, size,
-                          std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(), note);
-            } else {
-                log::warnOnce("Icon of " + prefabPath + ": " + error);
-            }
-        }
+    } else if (ImagePixels p; prefabIconPixels(prefabPath, p)) {
+        tex = Texture::create2D(renderer, uint32_t(p.width), uint32_t(p.height), VK_FORMAT_R8G8B8A8_SRGB, p.rgba.data(), p.rgba.size(), true,
+                                SamplerType::LinearClamp, "icon " + prefabPath);
     }
     cache()[prefabPath] = tex;
     return tex;

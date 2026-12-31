@@ -31,9 +31,11 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 union SDL_Event;
@@ -119,6 +121,9 @@ public:
 
     /// Captured = cursor hidden and locked, unlimited relative motion (FPS camera).
     void setMouseCaptured(bool captured);
+    /// Engine: who hides and holds the mouse when it is captured, instead of SDL (a WindowHost).
+    /// @param handler gets what setMouseCaptured was given
+    void setCaptureHandler(std::function<void(bool)> handler) { m_captureHandler = std::move(handler); }
     /// Whether the mouse is captured (setMouseCaptured).
     bool mouseCaptured() const { return m_mouseCaptured; }
 
@@ -186,6 +191,7 @@ public:
     void loadBindings(const Json& json); ///< replaces the actions / axes it lists
 
 private:
+    std::function<void(bool)> m_captureHandler;
     struct Binding {
         std::vector<Key> keys;
         std::vector<MouseButton> buttons;

@@ -1,5 +1,5 @@
-# veditor and veplayer - the standalone editor for game projects, and the
-# program that runs one (docs/29-game-projects.md).
+# veditor and veplayer - the editor for game projects, and the program that
+# runs one (docs/29-game-projects.md).
 #
 # With MSVC both use the engine as a DLL (ve.dll, made here from the object
 # files of the static libraries), so a project's code can be a DLL too, loaded
@@ -46,32 +46,46 @@ if(MSVC)
     set(_ve_engine_kind SHARED_ENGINE)
 endif()
 
-file(GLOB VEDITOR_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp)
-add_executable(veditor ${VEDITOR_SOURCES})
-target_include_directories(veditor PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-ve_setup_game(veditor OUTPUT_DIR ${VE_EDITOR_DIR} ${_ve_engine_kind})
-if(WIN32)
-    target_link_libraries(veditor PRIVATE ole32 uuid)
-endif()
-if(TARGET ve_worldbuilder) # the World Builder window
-    if(_ve_engine_kind) # (its object files: the libraries would bring a second, static engine)
-        target_sources(veditor PRIVATE $<TARGET_OBJECTS:ve_worldgen> $<TARGET_OBJECTS:ve_worldbuilder>)
-        target_include_directories(veditor PRIVATE $<TARGET_PROPERTY:ve_worldgen,INTERFACE_INCLUDE_DIRECTORIES> $<TARGET_PROPERTY:ve_worldbuilder,INTERFACE_INCLUDE_DIRECTORIES>)
-        target_compile_definitions(veditor PRIVATE VE_WORLD_BUILDER)
-    else()
-        target_link_libraries(veditor PRIVATE ve_worldbuilder)
+# What makes a program an editor: the engine, the scene editor (which ve.dll and the player don't have),
+# the World Builder, where it goes.
+function(ve_editor_program target)
+    ve_setup_game(${target} OUTPUT_DIR ${VE_EDITOR_DIR} ${_ve_engine_kind})
+    if(WIN32)
+        target_link_libraries(${target} PRIVATE ole32 uuid)
     endif()
-endif()
+    if(_ve_engine_kind) # (object files: the library would bring a second, static engine)
+        target_sources(${target} PRIVATE $<TARGET_OBJECTS:ve_editor>)
+        target_include_directories(${target} PRIVATE $<TARGET_PROPERTY:ve_editor,INTERFACE_INCLUDE_DIRECTORIES>)
+    else()
+        target_link_libraries(${target} PRIVATE ve_editor)
+    endif()
+    if(TARGET ve_worldbuilder) # the World Builder
+        if(_ve_engine_kind)
+            target_sources(${target} PRIVATE $<TARGET_OBJECTS:ve_worldgen> $<TARGET_OBJECTS:ve_worldbuilder>)
+            target_include_directories(${target} PRIVATE $<TARGET_PROPERTY:ve_worldgen,INTERFACE_INCLUDE_DIRECTORIES> $<TARGET_PROPERTY:ve_worldbuilder,INTERFACE_INCLUDE_DIRECTORIES>)
+            target_compile_definitions(${target} PRIVATE VE_WORLD_BUILDER)
+        else()
+            target_link_libraries(${target} PRIVATE ve_worldbuilder)
+        endif()
+    endif()
+endfunction()
 
 add_executable(veplayer ${CMAKE_CURRENT_SOURCE_DIR}/player/main.cpp ${CMAKE_CURRENT_SOURCE_DIR}/src/CodeBuild.cpp)
 target_include_directories(veplayer PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 ve_setup_game(veplayer OUTPUT_DIR ${VE_EDITOR_DIR} ${_ve_engine_kind})
-add_dependencies(veditor veplayer) # (Play starts it)
+
+add_subdirectory(qt) # veditor, if Qt is installed
+if(TARGET veditor)
+    add_dependencies(veditor veplayer) # (Play starts it)
+endif()
 
 if(MSVC)
     # How the editor builds a project's code: against this engine build.
     get_filename_component(_ve_vulkan "${Vulkan_INCLUDE_DIR}" DIRECTORY)
-    foreach(_t veditor veplayer)
+    foreach(_t veplayer veditor)
+        if(NOT TARGET ${_t})
+            continue()
+        endif()
         target_compile_definitions(${_t} PRIVATE
             VE_SDK_BUILD_DIR="${CMAKE_BINARY_DIR}" VE_SDK_CONFIG="$<CONFIG>"
             VE_SDK_PROGRAM_DIR="${VE_EDITOR_DIR}" VE_SDK_VULKAN="${_ve_vulkan}")

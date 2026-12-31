@@ -377,7 +377,7 @@ def main(argv=None) -> int:
     print("%s: %d outpost models, sun at %.2f h, turned %.1f degrees" % (os.path.normpath(path), count, HSC.TIME_OF_DAY, math.degrees(HSC.YAW)))
     for name in M.CAMERAS:
         feet, yaw, pitch, fov = view(M.CAMERAS[name])
-        print("%-10s SAVANNA_SCENE=scenes/%s SAVANNA_POSE=%.2f,%.2f,%.2f,%.1f,%.1f SAVANNA_FOV=%.1f"
+        print("%-10s --scene scenes/%s SAVANNA_POSE=%.2f,%.2f,%.2f,%.1f,%.1f SAVANNA_FOV=%.1f"
               % (name, os.path.basename(path), *feet, yaw, pitch, fov))
     return 0
 

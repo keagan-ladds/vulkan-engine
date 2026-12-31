@@ -40,10 +40,13 @@ project cold and keep going.
 
 ## Quick start
 
+The demo game, Savanna, is the project in `sandbox/`: open it with the editor
+(`build-vs/veditor/veditor.exe sandbox`, [29-game-projects.md](29-game-projects.md)).
+
 ```bash
 cmake -S . -B build -G Ninja        # Debug, validation layers on
 cmake --build build
-./build/bin/savanna                 # the test scene
+cd build/testbed && ./testbed       # one engine feature at a time (testbed/README.md)
 ```
 
 Controls are listed in the sandbox README section of [00-vision.md](00-vision.md#test-scene-savanna).

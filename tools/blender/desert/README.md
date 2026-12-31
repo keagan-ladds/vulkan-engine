@@ -38,5 +38,4 @@ terrain paints the slopes gentler than about 27 degrees with the rippled sand
 and the slip faces with plain sand, so the ripples stop where the slip faces
 start, as they do in the Namib. The inselberg is a few granite domes run
 together, split by clefts along its joints, bare rock to the top with grit and
-fallen blocks round its foot. The testbed's `render.desert_ground` checks the
-heightmap and the ground maps.
+fallen blocks round its foot.

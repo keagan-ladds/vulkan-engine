@@ -20,15 +20,14 @@ veworld preview sandbox/assets/worlds/river_basin --biomes   # the same, coloure
 
 (in `build/bin`; bake before loading the scenes: of `baked/` only
 `manifest.json` and, if used, `network.prefab` belong in the repository, because
-the ids that hand edits hang on are in them: `SAVANNA_SCENE=scenes/river_basin.json savanna`.)
+the ids that hand edits hang on are in them: `./veplayer ../../sandbox --scene scenes/river_basin.json`.)
 
 | World | What it is |
 |---|---|
 | `river_basin` | First draft of a game map: valleys between flat-topped hills, desert, savanna, jungle and swamp, inside a ring of mountains, described in `layout/land.json`. The scene has its rivers, roads and ten sites, two of them (Sawmill, Lakeside post) with buildings, as ordinary objects to edit |
 | `erosion_example` | Mountains, a massif, a plateau and plains, to judge the erosion on. Its layout is painted: `tools/make_example_layout.py` |
 
-**Drawing it:** in the editor (F2 in the sandbox, or veditor), View > World
-Builder. Section 11 says how. What follows is the file it writes.
+**Drawing it:** in the editor, Window > World Builder. Section 11 says how. What follows is the file it writes.
 
 **The land** is described in `layout/land.json`: terrain features and biome
 regions with names, in metres from the middle of the map (x east, z south).
@@ -196,17 +195,17 @@ objects to the later ones, so hand edits already sit on top of its output.
 |---|---|
 | `worldgen/` (`ve_worldgen`, namespace `ve::worldgen`) | Static library beside `effects/`: grids, operations, recipe, export. No editor or gameplay code. |
 | `veworld` | Command line: `bake`, `preview`, `check`, `diff`. For scripts, CI and agents. |
-| `worldgen/editor/` (`ve_worldbuilder`, `ve::worldbuilder`) | The World Builder window: draw features and biome regions, see the ground, bake. The sandbox and veditor add it to the editor with `worldbuilder::install(engine)`. |
+| `worldgen/editor/` (`ve_worldbuilder`, `ve::worldbuilder`) | The World Builder: draw features and biome regions, see the ground, bake. `WorldMap` is all of it but the panel, which is `veditor/qt/WorldPanel.cpp`. |
 
 Games link neither the library nor the tools. The library uses `ve/core`,
-`ve/gfx` and `ve/render` (compute pipelines); only the window may use the scene,
+`ve/gfx` and `ve/render` (compute pipelines); only `ve_worldbuilder` may use the scene,
 world and editor. `check_layering.py` checks both.
 
 **Why a window in the editor, not an app of its own (D48):** the land is drawn
 around rivers, roads and buildings that are in the scene. The engine doesn't know
-about it: `Editor::addWindow` takes any window, with its own undo, its own
-keyboard shortcuts while it has the focus, and a say when the program closes with
-unsaved changes.
+about it: it is a panel of the desktop editor with its own undo and
+shortcuts while it has the focus, and `Editor::addDocument` gives it a say when the
+program closes with unsaved changes.
 
 ## 5. The world's source files
 
@@ -443,7 +442,7 @@ hills and rim over the bake.
 
 ## 11. The World Builder window
 
-View > World Builder in the editor (`ve/worldbuilder/WorldBuilder.hpp`). It opens
+Window > World Builder in the editor. It opens
 the world of the open scene's `Terrain`, or one picked at the top left.
 
 | To | Do |

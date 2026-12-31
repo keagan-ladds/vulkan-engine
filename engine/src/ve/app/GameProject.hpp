@@ -6,7 +6,7 @@
 //   MyGame/
 //     game.veproject   name, start scene, window and renderer settings (JSON)
 //     assets/          scenes/, models/, textures/, ... (asset paths start here)
-//     code/            .cpp and .hpp: the game's components and objects
+//     code/            .cpp and .hpp: the game's components and objects (another folder: "code" in game.veproject)
 //     shaders/         the game's own GLSL
 //     .ve/             generated: build files, cooked assets, recovery (delete it any time)
 //
@@ -31,6 +31,7 @@ struct GameProject {
     std::filesystem::path folder;                 ///< The project's folder (absolute).
     std::string name = "My Game";                 ///< The game's name: window title, save folder, the packaged .exe.
     std::string startScene = "scenes/main.json";  ///< The scene opened first (an asset path).
+    std::string codeFolder = "code";              ///< The folder with the game's C++ files, inside the project's.
     int width = 1600;                             ///< The game window's width in pixels (0: see DisplaySettings::width).
     int height = 900;                             ///< The game window's height in pixels (0: as width).
     WindowMode windowMode = WindowMode::Windowed; ///< How the game's window starts.
@@ -45,7 +46,7 @@ struct GameProject {
     /// Where the game's assets are.
     std::filesystem::path assets() const { return folder / "assets"; }
     /// Where the game's C++ files are (may not exist: a game without code).
-    std::filesystem::path code() const { return folder / "code"; }
+    std::filesystem::path code() const { return folder / codeFolder; }
     /// Where the game's own GLSL files are (may not exist).
     std::filesystem::path shaders() const { return folder / "shaders"; }
     /// Everything the tools generate; safe to delete.

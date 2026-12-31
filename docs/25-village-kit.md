@@ -58,7 +58,7 @@ Without the font, `bar.py` keeps the painted sheet that is in the repository.
 Then, from `build/bin`:
 
 ```sh
-SAVANNA_SCENE=scenes/dusty_heron.json ./savanna
+./veplayer ../../sandbox --scene scenes/dusty_heron.json
 ```
 
 ## The Dusty Heron
@@ -114,4 +114,4 @@ in `wall_piece`.
   homestead's baked walls do: that is what decals are for.
 - `standard_building.frag` has not been timed on a real GPU.
 
-Tests: `render.village_bar`, `render.village_homestead`.
+The building shader's test: `render.building_shader`.

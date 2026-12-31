@@ -166,8 +166,8 @@ far LODs: small next to a shadow cascade). It is a quality setting.
 | `resolution` | 64 | texels across a cube face: 32, 64 or 128. What a mirror or a chrome fitting shows gets sharper; rougher surfaces look the same | yes |
 
 Editor (built): the selected probe's box and capture point (red when the
-point is inside something), **View > Show reflection probes** (a mirror ball at
-each capture point near the camera), and in the inspector "Capture again",
+point is inside something), **View > Reflection probes** (a mirror ball at
+each capture point near the camera), and in the Tools panel "Capture again",
 "Capture all" and the warning for a capture point inside or against a
 collider. A `ReflectionProbeGrid` has "Place probes" and "Remove placed"
 (undo-able). **Create > Light** makes either. F1 shows the probes, what was

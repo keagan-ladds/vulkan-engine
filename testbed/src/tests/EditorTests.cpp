@@ -1,9 +1,8 @@
-// The editor's asset browser and picker: assets go into the scene by type
-// (a model, a sound, an image as a decal), cook settings saved from the
-// browser reach a loaded texture at once (a .texture with a smaller max size
-// shrinks it; resetting brings it back), model settings land in a .model
-// file, thumbnails get made, and Edit mode shows the browser with the picker
-// open (screenshots "browser" and "picker" with --shots).
+// editor.assets: assets go into the scene by type (a model, a sound, an image
+// as a decal), cook settings that are saved reach a loaded texture at once (a
+// .texture with a smaller max size shrinks it; resetting brings it back), model
+// settings land in a .model file, thumbnails get made, and the list of assets
+// follows the disk.
 //
 // editor.multiselect: the selection set (add, toggle, many), moving / scaling /
 // turning several objects around the pivot, duplicate, group and delete as one
@@ -22,6 +21,7 @@
 #include <ve/scene/Decal.hpp>
 #include <ve/scene/MeshComponents.hpp>
 #include <ve/scene/Scene.hpp>
+#include <ve/scene/Spline.hpp>
 
 #include <glm/gtc/quaternion.hpp>
 #include <SDL.h>
@@ -51,7 +51,7 @@ class EditorAssets : public Test {
     void setup(Context& ctx) override
     {
         box(ctx, "Ground", {0.0f, -0.5f, 0.0f}, {20.0f, 0.5f, 20.0f}, {0.5f, 0.55f, 0.5f, 1.0f}, ve::BodyType::Static);
-        m_editor = ve::GameObject::engine().editor();
+        m_editor = ve::Editor::of(ve::GameObject::engine());
         // A 256 x 256 checkerboard image in a scratch folder of the writable asset path.
         m_folder = ve::GameObject::engine().assets().searchPaths().front() / "_editortest";
         fs::remove_all(m_folder);
@@ -83,7 +83,7 @@ class EditorAssets : public Test {
     void update(Context& ctx, float) override
     {
         if (!m_editor) {
-            ctx.fail("no editor (EngineConfig::enableEditor)");
+            ctx.fail("no editor (Editor::install)");
             return;
         }
         ve::AssetManager& assets = ve::GameObject::engine().assets();
@@ -98,6 +98,20 @@ class EditorAssets : public Test {
             ctx.check("an image goes in as a decal", dp && dp->albedo == kImage);
             ctx.check("other files aren't placed", m_editor->placeAsset("_editortest/notes.txt", {}) == nullptr);
             ctx.check("the placed object is selected", m_editor->selected() == decal);
+
+            // The Create menu's presets.
+            size_t made = 0;
+            const std::string before = m_editor->undoLabel();
+            for (const ve::CreatePreset& p : ve::Editor::createPresets()) {
+                ve::GameObject* o = m_editor->createPreset(p.name);
+                const bool ok = o && o->name() == p.name && o == m_editor->selected() && (p.group == "Spline" || p.group == "Water") == (o->getComponent<ve::Spline>() != nullptr);
+                if (p.name == "River") ctx.check("a river has its three points", ok && o->getComponent<ve::Spline>()->points().size() == 3);
+                if (!ok) ctx.check("preset " + p.name, false);
+                made += ok;
+                if (o) m_editor->undo();
+            }
+            ctx.check("every preset is made, and undone", made == ve::Editor::createPresets().size() && m_editor->undoLabel() == before, std::to_string(made));
+            ctx.check("no such preset", m_editor->createPreset("Volcano") == nullptr);
 
             // Texture settings reach the loaded texture.
             m_texture = assets.loadTexture(kImage);
@@ -124,10 +138,9 @@ class EditorAssets : public Test {
             ctx.check("model settings read back", ve::ModelSettings::forModel(assets.resolve(kModel)).autoLods == 2);
             if (!hadModelFile) ctx.check("model defaults restored", m_editor->resetAssetSettings(kModel) && !fs::exists(modelFile));
 
-            // The browser and the picker, in Edit mode.
+            // The list and the thumbnails, in Edit mode.
             m_editor->browseTo(kImage);
             ctx.check("browseTo selects the asset", m_editor->browsedAsset() == kImage);
-            m_editor->showAssetBrowser(true);
             m_editor->setMode(ve::Editor::Mode::Edit);
             m_stage = 1;
             break;
@@ -142,7 +155,7 @@ class EditorAssets : public Test {
                 ctx.check("image and model thumbnails made", m_editor->thumbnails()->made() >= 2,
                           std::to_string(m_editor->thumbnails()->made()));
                 ctx.check("the image's own size is known", w == 256 && h == 256, std::to_string(w) + " x " + std::to_string(h));
-                ctx.screenshot("browser");
+                m_editor->refreshAssetBrowser();
                 m_stage = 2;
             } else if (m_waited > 300) {
                 ctx.fail("thumbnails not made in 300 frames");
@@ -151,7 +164,7 @@ class EditorAssets : public Test {
         case 2:
             // The list is read by a worker: a refresh returns with the scan still to come in.
             if (m_editor->assetBrowserScanning()) return;
-            ctx.check("the browser lists the assets", m_editor->assetBrowserLists(kImage) && m_editor->assetBrowserLists(kModel));
+            ctx.check("the assets are listed", m_editor->assetBrowserLists(kImage) && m_editor->assetBrowserLists(kModel));
             std::ofstream(m_folder / "first.txt") << "1";
             m_editor->refreshAssetBrowser();
             ctx.check("a refresh doesn't scan on the main thread",
@@ -167,37 +180,28 @@ class EditorAssets : public Test {
             if (m_editor->assetBrowserLists("_editortest/first.txt") && m_editor->assetBrowserLists("_editortest/second.txt")) {
                 ctx.check("both new files are listed", true);
                 const std::vector<std::string> txt = m_editor->listAssets(".txt");
-                ctx.check("the pickers' lists come from the same scan", has(txt, "_editortest/first.txt") && has(txt, "_editortest/second.txt"));
+                ctx.check("by extension too", has(txt, "_editortest/first.txt") && has(txt, "_editortest/second.txt"));
                 ctx.check("and hold only the extensions asked for", !has(txt, kImage) && has(m_editor->listAssets(".jpg .png"), kImage));
-                // With the browser closed an open picker keeps the scan going.
+                // Asking for the list keeps it fresh, without a refresh.
                 std::ofstream(m_folder / "third.txt") << "3";
-                m_editor->showAssetBrowser(false);
-                m_editor->refreshAssetBrowser();
                 ctx.check("listing doesn't scan on the main thread", !has(m_editor->listAssets(".txt"), "_editortest/third.txt"));
                 m_waited = 0;
                 m_stage = 4;
-            } else if (++m_waited > 240) { // (4 s: less than the browser's own 5 s re-scan)
+            } else if (++m_waited > 240) { // (4 s: less than the 5 s after which it scans by itself)
                 ctx.fail("new files not listed in 240 frames");
             }
             break;
         case 4:
-            m_editor->pickAsset("Choose a texture", ".png .jpg", kImage, nullptr);
-            m_stage = 5;
+            if (has(m_editor->listAssets(".txt"), "_editortest/third.txt")) {
+                ctx.check("a new file is listed by itself", true);
+                m_stage = 5;
+            } else if (++m_waited > 600) {
+                ctx.fail("a new file not listed in 600 frames");
+            }
             break;
         case 5:
-            if (m_waited == 0) ctx.check("the picker is open", m_editor->pickerOpen());
-            if (!has(m_editor->listAssets(".txt"), "_editortest/third.txt")) {
-                if (++m_waited > 240) ctx.fail("a new file not listed in 240 frames with the browser closed");
-                return;
-            }
-            ctx.check("a new file is listed with the browser closed", true);
-            m_editor->showAssetBrowser(true);
-            ctx.screenshot("picker");
-            m_stage = 6;
-            break;
-        case 6:
             m_editor->setMode(ve::Editor::Mode::Off);
-            m_stage = 7;
+            m_stage = 6;
             break;
         default:
             if (m_editor->mode() != ve::Editor::Mode::Off) return;
@@ -213,7 +217,7 @@ class EditorAssets : public Test {
 
 } // namespace
 
-TB_TEST(EditorAssets, "editor.assets", "The asset browser places assets, saves cook settings and makes thumbnails");
+TB_TEST(EditorAssets, "editor.assets", "Placing assets, saving cook settings, thumbnails and the list of asset files");
 
 namespace {
 
@@ -229,7 +233,7 @@ class EditorMultiSelect : public Test {
     void setup(Context& ctx) override
     {
         box(ctx, "Ground", {0.0f, -0.5f, 0.0f}, {20.0f, 0.5f, 20.0f}, {0.5f, 0.55f, 0.5f, 1.0f}, ve::BodyType::Static);
-        m_editor = ve::GameObject::engine().editor();
+        m_editor = ve::Editor::of(ve::GameObject::engine());
         ctx.lookAt({2.0f, 6.0f, 14.0f}, {2.0f, 0.5f, 0.0f});
     }
 
@@ -343,7 +347,7 @@ class EditorMultiSelect : public Test {
     void update(Context& ctx, float) override
     {
         if (!m_editor) {
-            ctx.fail("no editor (EngineConfig::enableEditor)");
+            ctx.fail("no editor (Editor::install)");
             return;
         }
         switch (m_stage) {

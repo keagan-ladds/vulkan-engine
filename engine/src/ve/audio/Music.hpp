@@ -61,7 +61,9 @@ public:
     /// Adds a mood, or replaces the one with the same name (a track of it that
     /// is playing keeps playing).
     void addMood(MusicMoodDesc mood);
-    /// Removes a mood; if it was playing, the music fades to whatever should play instead.
+    /// Removes a mood. Its track fades out within 2 s and, if it was the base mood, there is
+    /// none any more. Added again meanwhile with that track in its list, the track carries on
+    /// (the next scene has the same music).
     void removeMood(const std::string& name);
     /// The mood called `name`, or null.
     const MusicMoodDesc* mood(const std::string& name) const;
@@ -87,6 +89,8 @@ public:
     const std::string& currentMood() const { return m_current; }
     /// Asset path of the track playing now; "" between tracks or in silence.
     std::string currentTrack() const;
+    /// Asset paths of every track that can be heard, those fading out included.
+    std::vector<std::string> audibleTracks() const;
 
     /// Plays a one-shot sound over the music (a victory jingle, a discovery),
     /// lowering the music while it plays and bringing it back afterwards.
@@ -116,6 +120,7 @@ private:
         float target = 1.0f;
         float rate = 1.0f;   ///< fade units per second
         float idle = 0.0f;   ///< s spent faded out (paused); freed after a while
+        float gain = 1.0f;   ///< its mood's volume (kept while it fades out after the mood is gone)
     };
     struct Push {
         std::string name;

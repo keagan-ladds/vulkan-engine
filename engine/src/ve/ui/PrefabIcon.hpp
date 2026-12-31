@@ -30,10 +30,18 @@
 #include <string>
 #include <vector>
 
+namespace ve {
+struct ImagePixels;
+}
+
 namespace ve::ui {
 
 /// A prefab's icon (see the top of this file); null if the prefab can't be loaded or draws nothing.
 std::shared_ptr<Texture> prefabIcon(const std::string& prefabPath);
+
+/// The same picture as pixels, not kept: for programs that don't draw with the engine.
+/// @return false if the prefab can't be loaded or draws nothing
+bool prefabIconPixels(const std::string& prefabPath, ImagePixels& pixels);
 
 /// The view and size an "icon" section asks for.
 /// @param size receives the icon's width = height in pixels (default 192).

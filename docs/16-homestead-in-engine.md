@@ -12,8 +12,8 @@ yet).
 
 ```bash
 cd build/bin
-SAVANNA_SCENE=scenes/homestead_hero.json ./savanna                                   # starts at the hero camera
-SAVANNA_SCENE=scenes/homestead_hero.json VE_HEADLESS=1 VE_BENCH=120,30 ./savanna     # [bench] lines: CPU and GPU ms, per pass
+./veplayer ../../sandbox --scene scenes/homestead_hero.json                                   # starts at the hero camera
+VE_HEADLESS=1 VE_BENCH=120,30 ./veplayer ../../sandbox --scene scenes/homestead_hero.json     # [bench] lines: CPU and GPU ms, per pass
 ```
 
 On a first start the game uses the textures as they are, uncompressed (about
@@ -657,8 +657,8 @@ between them (7 = the scene's view LUT, 2 = AgX, 0 = ACES, 8 = Gran
 Turismo 7; the view LUT needs a scene that names one, else 7 shows AgX):
 
 ```bash
-SAVANNA_SCENE=scenes/homestead_sunset.json SAVANNA_POSE=-10.80,8.40,-17.04,-147.6,4 SAVANNA_FOV=36 SAVANNA_HUD=0 \
-VE_HEADLESS=1 VE_CAPTURE=sunset.png VE_CAPTURE_FRAME=24 VE_BENCH=2,32 SAVANNA_TONEMAPPERS=2,0,8 ./savanna   # sunset_tm2.png, ...
+SAVANNA_POSE=-10.80,8.40,-17.04,-147.6,4 SAVANNA_FOV=36 SAVANNA_HUD=0 \
+VE_HEADLESS=1 VE_CAPTURE=sunset.png VE_CAPTURE_FRAME=24 VE_BENCH=2,32 SAVANNA_TONEMAPPERS=2,0,8 ./veplayer ../../sandbox --scene scenes/homestead_sunset.json   # sunset_tm2.png, ...
 ```
 
 What the frame shows, all four at the same exposure: ACES turns the orange
@@ -671,9 +671,9 @@ sooner, so the thin clouds across the disc, which the others show, are gone.
 `SAVANNA_TIME` to there over the captured frames.
 
 ```bash
-SAVANNA_SCENE=scenes/homestead_sunset.json SAVANNA_POSE=-10.80,8.40,-17.04,-147.6,4 SAVANNA_FOV=36 SAVANNA_HUD=0 \
+SAVANNA_POSE=-10.80,8.40,-17.04,-147.6,4 SAVANNA_FOV=36 SAVANNA_HUD=0 \
 SAVANNA_TIME=17.82 SAVANNA_TIME_TO=18.32 VE_FIXED_DT=0.0416667 \
-VE_HEADLESS=1 VE_CAPTURE=lapse.png VE_CAPTURE_FRAME=24 VE_CAPTURE_COUNT=240 VE_BENCH=2,264 ./savanna   # lapse_0.png ... lapse_239.png
+VE_HEADLESS=1 VE_CAPTURE=lapse.png VE_CAPTURE_FRAME=24 VE_CAPTURE_COUNT=240 VE_BENCH=2,264 ./veplayer ../../sandbox --scene scenes/homestead_sunset.json   # lapse_0.png ... lapse_239.png
 ```
 
 ## Glass and shaded sides
@@ -717,8 +717,9 @@ Two more things stood in the pane's way, in how any surface mirrors the sky:
   dirty, 0.17 on average: 0.19 before, 0.06 now.)
 
 The pane has 0.67, 0.66, 0.72 of the look-dev's light now, from 1.44 stops
-under to 0.59 under, and its hue is the look-dev's. `SAVANNA_AUTOTEST`
-measures a clear pane (alpha 0.1) against itself made opaque: 6 % of its
+under to 0.59 under, and its hue is the look-dev's. A clear
+pane (alpha 0.1) measured against itself made opaque (the testbed's
+`render.sky_light`): 6 % of its
 reflection while it fades like any transparent surface, 170 % as glass (two
 faces), and 93 % of that under a roof whose edge the mirrored sky passes
 below.
@@ -1007,7 +1008,8 @@ first change (-0.34 with it alone) and lighter again by the second. Twelve
 of the 27 regions are within 0.15 stops, one fewer than at stage 8, and
 their mean distance is the same 0.23 stops.
 
-`SAVANNA_AUTOTEST` has a picture check for each change to the pass. A board
+Each change to the pass was measured (the first is the testbed's
+`render.bounce_light`). A board
 with a glowing face hangs a forearm above a floor, as a fascia does above
 the ground: the floor behind it, seen under it, gets 0.2 % of the bounce the
 floor in front gets (60 % without the new test). And a wall stands 1.4 m
@@ -1023,8 +1025,8 @@ unmeasured on a GPU, where the pass took 1.3 ms.
 
 ```bash
 cd build/bin
-SAVANNA_SCENE=scenes/homestead_hero.json SAVANNA_POSE=-10.80,8.40,-17.04,-147.6,1.5 SAVANNA_FOV=22.9 \
-VE_RAY_TRACING=0 VE_HEADLESS=1 VE_CAPTURE=hero.png VE_CAPTURE_FRAME=24 SAVANNA_HUD=0 ./savanna
+SAVANNA_POSE=-10.80,8.40,-17.04,-147.6,1.5 SAVANNA_FOV=22.9 \
+VE_RAY_TRACING=0 VE_HEADLESS=1 VE_CAPTURE=hero.png VE_CAPTURE_FRAME=24 SAVANNA_HUD=0 ./veplayer ../../sandbox --scene scenes/homestead_hero.json
 ```
 
 `game_scene.py` prints the pose and field of view of each look-dev camera.
@@ -1166,4 +1168,4 @@ python3 tools/blender/homestead/game_compare.py build/bin/hero.png --map differe
   veld moves.
 - The texture sizes are not budgeted: 26 textures of 4096 px, 188 MB of
   files (the composed soil alone is 30 MB of JPEG), 0.58 GB in memory once
-  cooked. And the scene has no `SAVANNA_AUTOTEST` check of its own yet.
+  cooked. And the scene has no test of its own.

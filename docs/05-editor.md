@@ -1,10 +1,15 @@
-# In-engine editor (Phase E)
+# The scene editor (`ve_editor`)
 
 Goal: build and tweak scenes visually instead of in C++, while behaviour stays
-in C++ (the Unity split). Press **F2** in any game built on the engine, or use
-the standalone editor, `veditor`, for a game that is only a folder of assets and
-code ([29-game-projects.md](29-game-projects.md)): the same editor, plus projects,
-code that reloads, Play in its own process, and packaging.
+in C++ (the Unity split). Use the standalone editor for a game that is a folder of
+assets and code ([29-game-projects.md](29-game-projects.md)): projects, code that
+reloads, Play in its own process, packaging. This page is about what it is built on.
+
+**Where the code is.** `editor/` is a library of its own, `ve_editor`, on top of the
+engine (D50). A program that edits links it and calls `ve::Editor::install(engine)`
+right after making the engine: `veditor` does, and the testbed for its `editor.*`
+tests. The engine calls it through `ve::EditorHook` and knows nothing
+else about it, so a finished game has no editor in it.
 
 **Size and resolution.** The window opens at `EngineConfig::width` x `height`
 (`VE_RESOLUTION=2560x1600` overrides it) in real pixels: Windows does not
@@ -14,6 +19,15 @@ small window keeps its room; `VE_UI_SCALE=1.25`, `EngineConfig::uiScale` or
 `UiLayer::setScale()` set it by hand. ImGui code works in interface units:
 `io.DisplaySize` and `io.MousePos` are pixels divided by `UiLayer::scale()`.
 
+**What it draws** is only what lies over the view: the gizmo, icons, brushes, debug
+shapes (with ImGui). It has no panels. Those are the program's, `veditor/qt`
+([29-game-projects.md](29-game-projects.md), 6a), and call the editor's public
+operations (`beginChange()` / `endChange()`, `moveUnder()`, `addComponent()`,
+`createPreset()`, `assetFiles()`, `savePrefab()`, `tools()`...). `EditorHost`
+(`Editor::setHost`) holds what the editor asks of the program. What panels show is
+kept apart from how: `AssetDocument` (a material, biome or plant being edited),
+`RiverProfile` (the plot, drawn on a `Canvas`), `WorldMap`.
+
 ## Stages
 
 | Stage | Contents | Status |
@@ -21,18 +35,19 @@ small window keeps its room; `VE_UI_SCALE=1.25`, `EngineConfig::uiScale` or
 | E1 | Reflection (types describe their fields), scene files (JSON), persistent object IDs | ✅ |
 | E2 | Editor MVP: hierarchy, inspector, GPU picking, move/rotate/scale gizmo, debug shapes, Play/Stop with restore, undo/redo, save/load, editor camera | ✅ |
 | E2b | Savanna's hand-placed content moved to `sandbox/assets/scenes/savanna.json` (camp, huts + audio zones, torches, crates, reed screens, sunstones, ambience, PlayerStart) | ✅ |
-| E3 | Prefabs ✅ (Edit > Save as prefab, Create > Prefab, `PrefabInstance` link), prefab overrides + propagation ✅ (inspector: override count, Apply / Revert / Unpack; instances in blue), snap points ✅ (dragging an object with `SnapPoint`s snaps it onto others', drawn on the selection; toolbar "Snap points"), asset browser ✅ (thumbnails, drag & drop into the scene and onto fields, cook settings), asset picker ✅ (every asset path field; save picker for new files), multi-select ✅ (Ctrl / Shift click, box select, a shared gizmo around a pivot, shared fields in the inspector, duplicate / delete / group / Save as prefab on the selection; hierarchy filter by name and `t:Type`) | ✅ |
+| E3 | Prefabs ✅ (Edit > Save as prefab, Create > Prefab, `PrefabInstance` link), prefab overrides + propagation ✅ (inspector: override count, Apply / Revert / Unpack; instances in blue), snap points ✅ (dragging an object with `SnapPoint`s snaps it onto others', drawn on the selection; View > Snap parts together), asset browser ✅ (thumbnails, drag & drop into the scene and onto fields, cook settings), asset picker ✅ (every asset path field), multi-select ✅ (Ctrl / Shift click, box select, a shared gizmo around a pivot, shared fields in the inspector, duplicate / delete / group / Save as prefab on the selection; hierarchy filter by name and `t:Type`) | ✅ |
 | E4 | World tools: terrain sculpt/paint ✅, foliage Place / Erase and exclusions ✅ (`FoliageEdits`, `FoliageArea`, `FoliageExclusion`), splines, rivers and lakes ✅ | ✅ |
 
 ## Design
 
 The editor is one class (`ve::Editor`) whose member functions are spread over
-one file per part: `Editor.cpp` (modes, menus, scene files),
-`EditorHierarchy.cpp`, `EditorInspector.cpp`, `EditorUndo.cpp` (snapshots,
-undo / redo), `EditorSelection.cpp` (the selection set and what works on all
-of it) and `EditorViewport.cpp` (camera, picking, gizmo, terrain
-tools); shared private helpers live in `EditorInternal.hpp`. The panels share
-most of their state (selection, undo, the edit snapshot), so separate panel
+one file per part: `Editor.cpp` (modes, shortcuts in the view, scene files),
+`EditorObjects.cpp` (parenting, components, prefab instances), `EditorUndo.cpp`
+(snapshots, undo / redo), `EditorSelection.cpp` (the selection set and what works
+on all of it), `EditorAssetFiles.cpp` (the list of files, cook settings),
+`EditorViewport.cpp` (camera, picking, gizmo, terrain brush) and one for each kind
+of tool; shared private helpers live in `EditorInternal.hpp`. The parts share
+most of their state (selection, undo, the edit snapshot), so separate
 classes would add plumbing without hiding anything.
 
 ### Reflection (`ve/scene/Reflection.hpp`)
@@ -96,9 +111,9 @@ Load with `ve::SceneSerializer::load(scene, "scenes/x.json")`.
 - **Load at startup:** `auto level = SceneSerializer::load(scene, "scenes/savanna.json");`.
   Then use the returned roots for anything code needs from the level: spawn
   the player at the `PlayerStart` marker. Opening another scene in the editor
-  does not run that code again, so Savanna's `EditorStart` puts the player at
-  the marker when the editor hands over: always on Play; on F2 if another scene
-  was opened, the marker was moved, or the player is under the terrain.
+  does not run that code again. In a project the editor edits the scene without the
+  game's code running, and Play starts the game from the beginning
+  (`GameModule::startScene`), so the marker is always the one in the scene.
 - **To set where the player starts,** move or turn the scene's `PlayerStart`
   (hierarchy, filter `t:PlayerStart`; Create > Savanna makes one) and save. The
   player stands on the terrain under it; untick `onGround` to use its own
@@ -111,16 +126,16 @@ Load with `ve::SceneSerializer::load(scene, "scenes/x.json")`.
 ### Editor (`ve/editor/Editor.hpp`)
 - **Modes:**
   - Off: the normal game.
-  - Edit: the game is paused and the editor UI is shown. Objects with
+  - Edit: the game is paused and the editor's tools are in the view. Objects with
     `runInEditor` still update (foliage streaming, weather, day/night), and an
     editor fly camera takes over.
   - Play: the game runs inside the editor. Stop restores every persistent
     object from a snapshot taken at Play.
-  - F2 toggles Off ↔ Edit (Play → Stop).
-- **Windows from outside the engine:** `Editor::addWindow({title, draw, unsaved,
-  save})` adds one to the View menu. While `draw` returns true (it has the
-  keyboard) the editor's own shortcuts are off. The World Builder is one
-  ([28-world-builder.md](28-world-builder.md), section 11).
+  - Off is what a program without a host starts in (tests); `veditor` is always in
+    Edit or Play, and F2 switches between them.
+- **Documents beside the scene:** `Editor::addDocument({title, unsaved, save})` has
+  something else with changes of its own asked about when the program closes. The World
+  Builder's land is one ([28-world-builder.md](28-world-builder.md), section 11).
 - **Picking:** on click, `PickingPass` renders object IDs of every visible
   MeshRenderer into an R32_UINT target, and the pixel is read back next frame.
   Lights, cameras, audio sources and zones get clickable screen icons. Selection
@@ -144,33 +159,33 @@ Load with `ve::SceneSerializer::load(scene, "scenes/x.json")`.
 |---|---|
 | Viewport / hierarchy click | select only that object |
 | Ctrl + click | add it, or take it out if it was selected |
-| Shift + click | viewport: add it; hierarchy: everything between the last plain / Ctrl click and it, as listed (Ctrl + Shift adds the range) |
+| Shift + click | viewport: add it; hierarchy: everything between the last click and it, as listed |
 | Left drag on empty space | box select: whole objects (as a click picks them) whose bounds lie fully inside; Shift or Ctrl adds |
 | Ctrl + A / Esc | select everything the hierarchy lists (with a filter: its matches) / nothing |
-| Hierarchy filter | words in the name, and `t:Name` for the object's class or one of its components (`t:light`, `lamp t:pointlight`); **Select all** selects the matches |
+| Hierarchy filter | words in the name, and `t:Name` for the object's class or one of its components (`t:light`, `lamp t:pointlight`) |
 
 The last object selected is the **active** one: the inspector's tools
 (prefab, terrain, foliage, spline) and the single-object gizmo work on it
-alone, and the menu bar shows how many are selected.
+alone, and the inspector says how many are selected.
 
 - **Gizmo:** with several selected, one gizmo moves, turns and scales them
-  all around a pivot: the toolbar's **Pivot: centre** (the middle of their
-  positions) or **Pivot: active** (the active object; with Local, its axes).
+  all around a pivot: the middle of their positions, or with **View > Turn
+  around the active object** the last one selected (and, without World axes, its axes).
   Each object turns with the gizmo and keeps its offset from the pivot,
   scaled; its own scale is multiplied. A selected object's children follow
   it rather than being moved twice. One undo step per drag.
-- **Inspector:** "N objects selected". Transform edits change only the
+- **Inspector:** "N objects". Transform edits change only the
   element you touched on every object (dragging Position X lines their X up,
   Y and Z stay theirs). A class's fields are shown when all are the same
   class; components when every object has one of that kind (the n-th of a
-  kind goes with the n-th). Values that differ are drawn in amber (a mixed
-  checkbox shows a dash) with the active object's value; editing sets it on
-  all (for vectors and colours, only the changed elements). Add component /
-  Remove from all work on every object. Each edit is one undo step.
+  kind goes with the n-th). Values that differ are drawn in amber
+  with the active object's value; editing sets it on
+  all (for vectors and colours, only the changed elements). Adding and removing
+  components works on every object. Each edit is one undo step.
 - **Edit menu, hierarchy context menu, shortcuts:** Duplicate (Ctrl+D),
   Delete (Del), Group (Ctrl+G: a new empty object at their centre, under
   their common parent if they share one, keeping where they are) and **Save
-  selection as prefab** (groups them first, then saves the group) work on
+  as prefab** (groups them first, then saves the group) work on
   the whole selection, each as one undo step. Objects made by game code
   aren't deleted (a status message says so). F frames the whole selection.
   Dragging a selected object in the hierarchy moves every selected one.
@@ -180,23 +195,22 @@ alone, and the menu bar shows how many are selected.
   `selectAllVisible`, `setPivot`, `setHierarchyFilter` /
   `matchesHierarchyFilter`. The testbed's `editor.multiselect` checks them.
 
-### Asset browser (View > Asset browser)
-A window docked under the scene: folders on the left, the open folder's
-assets as tiles in the middle, the selected asset's details on the right.
+### Assets
+The Assets panel (`veditor/qt/AssetsPanel.cpp`): folders on the left, the open folder's
+files as tiles in the middle, the selected one's details on the right.
 - **Finding assets:** the search box searches every folder (by path); the
-  type combo shows one kind (Model, Texture, Prefab, Material, Sound, Scene…);
+  type list shows one kind (models, textures, prefabs, materials, sounds, scenes...);
   the slider sets the tile size. The list is re-scanned every 5 s, or on
-  Refresh (`Editor::refreshAssetBrowser`), by a worker: the last list stays up
-  until the new one is ready, and no frame waits for the disk. The asset
-  pickers and the menus that list files (File > Open, Create, Assets) show the
-  same list (`Editor::listAssets`).
+  Assets > Look for new files (`Editor::refreshAssetBrowser`), by a worker: the last
+  list stays up until the new one is ready, and no frame waits for the disk.
+  `Editor::assetFiles` is that list, `listAssets` the part of it with some extensions.
 - **Thumbnails** (`AssetThumbnails`): images are shrunk on a worker, models are
-  drawn on their own (one per frame; "Model previews" off = a badge), prefabs
+  drawn on their own (one per frame), prefabs
   use their menu icon. Image and model thumbnails are cached as PNGs in
   `<cook cache>/editor-thumbnails/` and made again when the asset or its
   settings file is newer.
-- **Adding to the scene:** double-click, "Add to scene" or the right-click
-  menu put the asset in front of the camera; dragging a tile onto the scene
+- **Adding to the scene:** double-click, "Add to the scene" or the right-click
+  menu put the asset in front of the camera; dragging a tile into the view
   drops it where the mouse points (on the ground). Models become a
   `ModelInstance`, prefabs an instance, sounds an `AudioSource`, images a
   decal (`DecalProjector`). Scenes open, and .material / .biome / .foliage /
@@ -205,11 +219,11 @@ assets as tiles in the middle, the selected asset's details on the right.
 - **Cook settings:** the details panel edits the settings file next to the
   asset:
   - images: `<image>.texture` (type, mipmaps, compression, max size, alpha
-    mips, filter, wrap). Apply writes it and reloads the texture in place
+    mips, filter, wrap). Saving writes it and reloads the texture in place
     (`AssetManager::reloadTexture`): everything using it updates at once,
     from the source image (max size applied) or, once cooked, the cooked copy.
   - models: `<model>.model` (auto LODs, impostor, a .material per glTF
-    material slot). Save writes it; "Save + cook now" also cooks it. Objects
+    material slot). Save writes it; "Save and cook" also cooks it. Objects
     placed or loaded from then on use it (`AssetManager::forgetModel`).
   - sounds: `<sound>.audio` (compression, quality, mono, sample rate), used by
     the next cook.
@@ -217,23 +231,12 @@ assets as tiles in the middle, the selected asset's details on the right.
   cooked copy is current. Code: `Editor::saveTextureSettings` /
   `saveModelSettings` / `saveAudioSettings` / `resetAssetSettings`.
 
-### Asset fields and the picker
-Inspector fields that hold asset paths (`FieldRef::assets(".png .jpg")`, or
-`assetList(...)` for a "a; b" list) show the path as a button with a small
-thumbnail instead of a text box:
-- click: the **asset picker**, a searchable list of the matching assets with
-  thumbnails and a preview (double-click or Enter picks; "(none)" clears);
-- drop an asset dragged from the browser (or the picker) on it to set it;
-- × clears it; right-click: show in the browser, copy / paste the path.
-List fields show one such row per path and "+ Add". The same picker adds
-biome files to a terrain, chooses plant files in biome lists and material
-files for model slots, and is behind File > Open > Browse… and Create >
-Model / Prefab > Browse…. Code: `Editor::pickAsset(title, filter, current, onPick)`.
-
-New files (Save scene as, Save as prefab, "New … file") use the **save
-picker**: the asset folders, the files of that kind in the chosen one (click
-one to replace it) and a file name; the extension is added when missing.
-`Editor::pickSavePath(title, extension, defaultPath, onPick)`.
+### Asset fields
+Fields that hold asset paths (`FieldRef::assets(".png .jpg")`, or
+`assetList(...)` for a "a; b" list) can be typed in, picked from a searchable list of
+the matching files, or set by dropping a file from the Assets panel on them. A list
+field keeps its entries separated by "; ". New files (Save scene as, Save as prefab, a
+new material) are chosen in the system's own dialog, inside the project's `assets/`.
 
 ### Splines
 **Create > Spline** makes a short spline in front of the camera and starts
@@ -245,23 +248,23 @@ Pond, Swamp: a closed shoreline at the object's height), each with its own
 widths, depths, colours and clearing, and the bank / bed biomes when the
 terrain has one of the usual names (Riverbank, Mud, Swamp, Rocky, Reeds...).
 See "Rivers and lakes" below. Select any object with a `Spline` component; its curve is drawn
-in the viewport. Press **Tab** (or the inspector's **Edit points**) to edit:
+in the viewport. Press **Tab** (or **Edit points** in the Tools panel) to edit:
 
 | Input | Does |
 |---|---|
 | Click a point | select it; drag to move it along the ground |
 | Shift + drag | move the point up / down |
 | Ctrl + click | add a point: on the curve it is inserted there, else after the selected point (or at the end) |
-| Alt + click | add / remove a point to the selection: width and channel edits in the inspector apply to every selected point (**Select all** selects them all) |
+| Alt + click | add / remove a point to the selection: width and channel edits in the Tools panel apply to every selected point (**Select all** selects them all) |
 | Delete | remove the selected point (not the object) |
 | Esc / Tab | stop editing (the move gizmo is back: it moves the whole spline) |
 
 "Snap to ground" puts dragged and added points on the terrain or on colliders
 (whichever the mouse ray meets first); off, they move in the horizontal plane
-at their height. The inspector shows the selected point's local position and
+at their height. The Tools panel shows the selected point's local position and
 width (systems on the spline use it: a road narrowing) and the spline's
 named channels (a river's depth, bank, noise, speed and lock factors), plus **Reverse** and
-**Drop all to ground**. Every change is one undo step. The yellow tick at the
+**To ground**. Every change is one undo step. The yellow tick at the
 start shows the direction of travel.
 
 ### Rivers and lakes
@@ -275,13 +278,13 @@ While editing points, every other river and lake shows thinly.
 - **Joining.** Drag a river's last point onto another river (within its
   water, plus ~14 pixels) or into a lake: it snaps onto the other river's
   centre line and the river's `joinsInto` is set (the first point:
-  `branchesFrom`, a fork or delta arm). The inspector's **Joins** shows them
+  `branchesFrom`, a fork or delta arm). The Tools panel shows them
   (**Unjoin** clears one); dragging the end away from the water clears it
   too. A river with no join set still joins whatever water its end is in.
-- **Channels.** The point inspector shows a river's channels with their
+- **Channels.** The Tools panel shows a river's channels with their
   ranges and tooltips and what they come to (`= 1.2 m`); `lock` is a
   checkbox (hold the water at the point's height).
-- **Profile...** (river inspector) opens the **River profile** window: the
+- **Profile** (Tools panel) opens the **River profile** window: the
   river unrolled from source to mouth with the ground under its centre line
   before carving (brown), the bed, the water (blue; rapids white), deep cuts
   (red) and locks (diamonds). Drag a lock up or down to move its point (one
@@ -304,7 +307,7 @@ and save. Keep what shapes the world (terrain stamps, roads, foliage
 exclusions and areas) on objects in the scene file.
 
 ### Foliage tools (hand edits)
-Select a Foliage object: the inspector's **Foliage tools** section has
+Select a Foliage object: **Plants by hand** in the Tools panel has
 **Place** (pick a layer; click to place one, drag for a row at the layer's
 spacing, random yaw / scale / variant) and **Erase** (a radius over one
 layer or all of them; what it would take out is marked). Each stroke is one
@@ -315,8 +318,8 @@ they survive rule changes and cooking (docs/06-world.md). For a whole
 region thinner or denser, add a `FoliageArea` to an object instead.
 
 ### Terrain tools (E4)
-Select the Terrain: the inspector's **Terrain tools** section has a brush
-(Raise, Lower, Smooth, Flatten, Paint biome), radius and strength. In the
+Select the Terrain: **Shape and paint** in the Tools panel has a brush
+(Raise, Lower, Smooth, Flatten, Paint), radius and strength. In the
 viewport the brush outline follows the ground; hold the left mouse button to
 apply (Shift swaps Raise/Lower; Ctrl+click with Flatten picks the target
 height). Each stroke is one undo step; "Clear all edits" removes them.
@@ -327,7 +330,7 @@ height). Each stroke is one undo step; "Clear all edits" removes them.
   move it). They are saved in the scene file (Terrain's hidden `edits` field:
   heights in cm, biome and strength bytes, base64 per tile).
 - Code can brush too: `terrain.applyBrush(brush, {x, z}, dt)`.
-- While you drag anything (gizmo, spline point, inspector field), the
+- While you drag anything (gizmo, spline point, a panel's field), the
   terrain, foliage and grass don't rebuild; they do once it's released for
   0.35 s (`Engine::worldEditsHeld()`, docs/06-world.md). Brushing is live.
 - Brushing rebuilds only the brushed area: sample tiles, LOD meshes and

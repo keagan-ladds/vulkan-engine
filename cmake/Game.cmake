@@ -89,7 +89,7 @@ function(ve_setup_game TARGET)
         add_custom_target(${TARGET}_copy_shaders
             COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different ${VE_SHADER_OUTPUT_DIR} ${_ve_out}/shaders
             COMMENT "Copying shaders for ${TARGET}")
-        foreach(_ve_shader_target ve_engine_shaders ve_effects_shaders ${TARGET}_engine_shaders)
+        foreach(_ve_shader_target ve_engine_shaders ve_effects_shaders ve_editor_shaders ${TARGET}_engine_shaders)
             if(TARGET ${_ve_shader_target})
                 add_dependencies(${TARGET}_copy_shaders ${_ve_shader_target})
             endif()

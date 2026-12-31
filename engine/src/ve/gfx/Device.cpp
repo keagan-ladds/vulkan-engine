@@ -693,6 +693,12 @@ void Device::destroyBuffer(Buffer& buffer)
     buffer = Buffer{};
 }
 
+const void* Device::readBack(const Buffer& buffer) const
+{
+    vmaInvalidateAllocation(m_allocator, buffer.allocation, 0, VK_WHOLE_SIZE);
+    return buffer.mapped;
+}
+
 void Device::uploadBuffer(const Buffer& dst, const void* data, VkDeviceSize size, VkDeviceSize dstOffset)
 {
     const BufferUpload upload{&dst, data, size, dstOffset};

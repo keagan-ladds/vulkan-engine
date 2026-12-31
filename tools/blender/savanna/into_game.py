@@ -7,7 +7,7 @@ and the hero homestead at the camp (``scenes/homestead_hero.json``).
     python3 vista.py && python3 into_game.py [--assets DIR]
 
 It changes the scene in place and can be run again. The world's own land, camp, rivers, roads and other biomes stay, and
-so do the names of its layers ("Acacias", "Bushes", "Grass"...): the game and its autotest look them up. Needs numpy and
+so do the names of its layers ("Acacias", "Bushes", "Grass"...): the game looks them up. Needs numpy and
 Pillow. docs/21-savanna-foliage.md, "In the game's world".
 """
 import argparse

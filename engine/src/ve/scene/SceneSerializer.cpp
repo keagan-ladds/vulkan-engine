@@ -51,6 +51,7 @@ Json classJson(const Json& j)
 } // namespace
 
 std::filesystem::path SceneSerializer::s_lastPath;
+const std::filesystem::path& SceneSerializer::lastPath() { return s_lastPath; }
 
 std::string SceneSerializer::idToString(uint64_t id)
 {

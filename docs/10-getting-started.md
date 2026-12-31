@@ -266,11 +266,15 @@ terrain, splines, building, multiplayer-ready gameplay.
 
 ## 6. Levels in the editor
 
-Press **F2** in your game to open the editor (F2 again returns to the game).
+Levels are made in the standalone editor, `veditor` ([29-game-projects.md](29-game-projects.md)).
+It opens a folder that has `assets/` and a `game.veproject` file. For a game with a `main` of its
+own, add the file next to its `assets/`: `{"name": "My Game", "startScene": "scenes/level1.json"}`
+is enough. The editor then has the engine's objects and components; your own classes show in it
+when the game's code is a game module.
+
 Build the level there: Create menu, the move gizmo (W/E/R), the inspector,
 terrain sculpting, splines; then **Ctrl+S** to save it as a scene file
-(e.g. `scenes/level1.json`). The editor saves into your **source** `assets/`
-folder, not the copy in `build/bin`, so the file belongs in your repository.
+(e.g. `scenes/level1.json`) in that `assets/` folder, so it belongs in your repository.
 The editor's controls are in [05-editor.md](05-editor.md).
 
 Load it at startup instead of (or as well as) spawning objects in code:

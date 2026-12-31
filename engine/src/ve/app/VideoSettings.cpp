@@ -112,6 +112,10 @@ std::vector<VideoSetting> describe()
     group = "Speed";
     toggle("occlusionCulling", "Skip hidden instances", VE_FIELD(occlusionCulling), "Trees and rocks behind something aren't drawn. The picture stays the same.");
     toggle("depthPrepass", "Depth first", VE_FIELD(depthPrepass), "Draws depth before shading: faster with leaves and furnished rooms, slower in plain scenes with a lot of geometry.");
+
+    group = "Room for instances";
+    number("maxInstances", "Instances at once", VE_FIELD(maxInstances), 1024.0f, 4194304.0f, "Trees, rocks and other repeated models in memory, 64 bytes each. A scene with more leaves some out.").restart = true;
+    number("maxVisibleInstances", "Instances drawn per view", VE_FIELD(maxVisibleInstancesPerView), 1024.0f, 16777216.0f, "Room for every variant, detail level and material of them, 4 bytes each.").restart = true;
 #undef VE_FIELD
     return all;
 }

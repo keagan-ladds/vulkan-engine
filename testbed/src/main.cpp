@@ -14,6 +14,7 @@
 
 #include "Testbed.hpp"
 
+#include <ve/editor/Editor.hpp>
 #include <ve/core/Engine.hpp>
 #include <ve/core/Env.hpp>
 #include <ve/core/Input.hpp>
@@ -133,6 +134,7 @@ int main(int argc, char** argv)
         config.validation = ve::env::flag("VE_VALIDATION", config.validation);
         config.renderer.vsync = !test;
         ve::Engine engine(config);
+        ve::Editor::install(engine);
 
         ve::Renderer& renderer = engine.renderer();
         ve::Scene& scene = engine.scene();

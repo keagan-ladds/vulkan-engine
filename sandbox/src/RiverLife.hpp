@@ -29,7 +29,7 @@ public:
     float startAlong = 120.0f;         // where they are put in (m along the river from its source)
     float spacing = 45.0f;             // apart at the start (m along the river)
 
-    // The barrels (autotest: one should move downstream).
+    // The barrels.
     const std::vector<ve::ObjectRef<>>& barrels() const { return m_barrels; }
 
 private:

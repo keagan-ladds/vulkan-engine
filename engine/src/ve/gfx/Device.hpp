@@ -170,6 +170,9 @@ public:
                         const char* debugName = nullptr);
     /// Destroys a buffer now (only when the GPU no longer uses it; else deferDestroy).
     void destroyBuffer(Buffer& buffer);
+    /// What the GPU wrote into a MemoryUsage::GpuToCpu buffer. Call it once the frame that wrote it has finished.
+    /// @return buffer.mapped, with the CPU's caches brought up to date
+    const void* readBack(const Buffer& buffer) const;
 
     /// Creates an image (and its default view) from `desc`.
     Image createImage(const ImageDesc& desc);

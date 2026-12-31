@@ -1,0 +1,43 @@
+# veditor - the editor as a native desktop program, with Qt 6. Built when Qt
+# is found: on CMAKE_PREFIX_PATH, or where its installer puts it on Windows
+# (C:/Qt/<version>/msvc*_64). Neither the engine nor a game uses Qt.
+if(MSVC)
+    file(GLOB _qt_installed LIST_DIRECTORIES true C:/Qt/6.*/msvc*_64)
+    list(SORT _qt_installed COMPARE NATURAL ORDER DESCENDING)
+endif()
+find_package(Qt6 6.5 QUIET COMPONENTS Core Gui Widgets Svg HINTS ${_qt_installed})
+if(NOT Qt6_FOUND)
+    message(STATUS "Qt 6 not found: the editor, veditor, isn't built (docs/29-game-projects.md)")
+    return()
+endif()
+
+list(APPEND CMAKE_PREFIX_PATH "${Qt6_DIR}/../../..") # (for the docking library's own search)
+
+# Dockable panels: Qt Advanced Docking System (LGPL 2.1, a DLL of its own).
+set(BUILD_EXAMPLES OFF)
+set(BUILD_STATIC OFF)
+set(CMAKE_POLICY_DEFAULT_CMP0077 NEW) # (its options take these variables)
+set(QT_VERSION_MAJOR 6)
+FetchContent_Declare(qtads
+    URL https://github.com/githubuser0xFFFF/Qt-Advanced-Docking-System/archive/refs/tags/v5.1.1.tar.gz
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    SYSTEM)
+FetchContent_MakeAvailable(qtads)
+set(_ads qtadvanceddocking-qt6)
+
+# The project part (sessions, code builds, packaging) is ../src, without Qt; the window is this folder's.
+file(GLOB _project CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/../src/*.cpp)
+file(GLOB _sources CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/*.cpp ${CMAKE_CURRENT_SOURCE_DIR}/*.hpp)
+add_executable(veditor ${_sources} ${_project})
+set_target_properties(veditor PROPERTIES WIN32_EXECUTABLE TRUE AUTOMOC ON)
+target_include_directories(veditor PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/../src)
+target_compile_definitions(veditor PRIVATE QT_NO_KEYWORDS) # ("emit", "slots" are names in the engine)
+target_link_libraries(veditor PRIVATE Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Svg ${_ads})
+ve_editor_program(veditor)
+
+if(WIN32) # (Qt's DLLs are copied by ve_setup_game; its window plugin is found in platforms/)
+    add_custom_command(TARGET veditor POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${VE_EDITOR_DIR}/platforms
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:Qt6::QWindowsIntegrationPlugin> ${VE_EDITOR_DIR}/platforms
+        VERBATIM)
+endif()

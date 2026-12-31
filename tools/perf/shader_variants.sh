@@ -1,7 +1,7 @@
 #!/bin/bash
 # Performance test for the standard shader's optional features (see docs/18-perf-tests.md).
 #
-#   tools/perf/shader_variants.sh <Release bin dir with savanna> <output dir>
+#   tools/perf/shader_variants.sh <veditor dir of a Release build> <output dir>
 #
 # Makes two copies of the bin dir whose standard.frag is recompiled with one
 # experiment define (VE_PERF_NO_TRANSLUCENCY / VE_PERF_NO_DISCARD), then runs
@@ -11,22 +11,23 @@
 # Environment: PERF_RESOLUTION (2560x1440), PERF_FRAMES (300), PERF_WARMUP (150),
 # PERF_REPEATS (3), PERF_SCENES (subset of: camp-sun jungle vista camp-noleaves).
 set -u
-BIN=${1:?Release bin dir (e.g. build-release/bin)}; OUT=${2:?output dir}
+BIN=${1:?Release bin dir (e.g. build-vs/veditor)}; OUT=${2:?output dir}
 mkdir -p "$OUT" && OUT=$(cd "$OUT" && pwd)
 BIN=$(cd "$BIN" && pwd)
 HERE=$(cd "$(dirname "$0")" && pwd)
 RES=${PERF_RESOLUTION:-2560x1440}; FRAMES=${PERF_FRAMES:-300}; WARMUP=${PERF_WARMUP:-150}; REPEATS=${PERF_REPEATS:-3}
 SCENES=${PERF_SCENES:-"camp-sun jungle vista camp-noleaves"}
-EXE=savanna; [ -f "$BIN/savanna.exe" ] && EXE=savanna.exe
+EXE=veplayer; [ -f "$BIN/veplayer.exe" ] && EXE=veplayer.exe
+PROJECT=$(cd "$HERE/../../sandbox" && { pwd -W 2>/dev/null || pwd; })
 [ -f "$BIN/$EXE" ] || { echo "no $EXE in $BIN"; exit 1; }
-PY=python3; command -v python3 >/dev/null || PY=python
+PY=python3; python3 -c "" 2>/dev/null || PY=python # (on Windows python3 can be the Store's placeholder)
 
 # --- Variants: the same build, standard.frag recompiled with one define --------------------
 make_variant() { # name define
     local dir="$OUT/bin-$1"
     rm -rf "${dir:?}"; mkdir -p "$dir"
-    cp "$BIN/$EXE" "$dir/"; [ -f "$BIN/ve-source-assets.txt" ] && cp "$BIN/ve-source-assets.txt" "$dir/"
-    cp -r "$BIN/assets" "$dir/" 2>/dev/null; cp -r "$BIN/shaders" "$dir/"
+    cp "$BIN/$EXE" "$dir/"; cp "$BIN"/ve.lib "$dir/" 2>/dev/null
+    cp -r "$BIN/shaders" "$dir/"
     cp "$BIN"/*.dll "$dir/" 2>/dev/null
     # The build's own glslc command (one argument per line), output redirected, plus the define.
     local args=() line
@@ -50,8 +51,7 @@ make_variant nodiscard VE_PERF_NO_DISCARD
 
 # --- A scene without the Foliage object (no cutout trees / bushes: only opaque StandardMaterials)
 NOLEAVES="$OUT/savanna-noleaves.json"
-SRC_SCENE=$(cat "$BIN/ve-source-assets.txt" 2>/dev/null | tr -d '\r')/scenes/savanna.json
-[ -f "$SRC_SCENE" ] || SRC_SCENE="$BIN/assets/scenes/savanna.json"
+SRC_SCENE=$PROJECT/assets/scenes/savanna.json
 $PY - "$SRC_SCENE" "$NOLEAVES" <<'PYEOF'
 import json, sys
 s = json.load(open(sys.argv[1]))
@@ -64,7 +64,7 @@ scene_env() { # scene -> env assignments
         camp-sun)      echo "SAVANNA_TIME=17 SAVANNA_POSE=20,3,-5,90,10" ;;           # into the low sun, acacias backlit
         jungle)        echo "SAVANNA_TIME=11 SAVANNA_POSE=-1050,40,420,70,-8" ;;       # dense broadleaf canopy
         vista)         echo "SAVANNA_TIME=10 SAVANNA_POSE=0,45,260,0,-12" ;;           # wide view, many trees at LOD / impostors
-        camp-noleaves) echo "SAVANNA_TIME=17.6 SAVANNA_SCENE=$NOLEAVES" ;;             # huts, villagers, rocks: opaque only
+        camp-noleaves) echo "SAVANNA_TIME=17.6" ;;                                      # huts, villagers, rocks: opaque only
     esac
 }
 
@@ -73,7 +73,7 @@ run() { # variant dir, label, scene, extra env...
     local dir=$1 label=$2 scene=$3; shift 3
     local log="$OUT/logs/$label.$scene.$rep.log"
     ( cd "$dir" && env VE_HEADLESS=1 VE_RESOLUTION=$RES VE_BENCH=$FRAMES,$WARMUP VE_FIXED_DT=0.016667 SAVANNA_WEATHER=0 \
-        VE_SAVE_DIR="$OUT/saves" $(scene_env "$scene") "$@" "${X[@]}" "./$EXE" > "$log" 2>&1 )
+        VE_SAVE_DIR="$OUT/saves" $(scene_env "$scene") "$@" "${X[@]}" "./$EXE" "$PROJECT" $([ "$scene" = camp-noleaves ] && echo "--scene $NOLEAVES") > "$log" 2>&1 )
     printf "  %-22s %-14s %s\n" "$label" "$scene" "$(grep -o 'gpu [0-9.]* ms$' "$log" | tail -1)"
 }
 

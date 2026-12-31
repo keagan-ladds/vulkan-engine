@@ -623,6 +623,11 @@ class OnTerrain : public Test {
     void update(Context& ctx, float) override
     {
         if (ctx.time() < 1.0f) return;
+        // (The rivers' water comes from a worker thread, when it's ready.)
+        const auto wetNodes = [&] {
+            return std::ranges::count_if(m_bake.features.rivers[0].nodes, [&](const RiverNode& n) { return m_terrain->water(n.at.x, n.at.y).depth > 0.1f; });
+        };
+        if (ctx.time() < 20.0f && wetNodes() == 0) return;
         float apart = 0.0f;
         int elsewhere = 0;
         for (int z = 8; z < 1025; z += 56)

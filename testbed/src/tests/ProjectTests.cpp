@@ -57,6 +57,16 @@ class ProjectFile : public Test {
         ctx.check("unknown settings kept", j["later"]["a"] == 1 && j["window"]["icon"] == "wide");
         p = ve::GameProject::open(folder, &error);
         ctx.check("changes read back", p && p->startScene == "scenes/other.json" && !p->renderer.rayTracing);
+        // Where its code is: a folder inside the project, never outside it.
+        const auto codeIn = [&](const char* at) {
+            j["code"] = at;
+            std::ofstream(folder / ve::GameProject::kFileName) << j.dump();
+            const auto q = ve::GameProject::open(folder, &error);
+            return q ? q->codeFolder : std::string("not opened");
+        };
+        ctx.check("its code is in \"code\"", p && p->codeFolder == "code" && !j.contains("code"));
+        ctx.check("or in the folder it names", codeIn("source/game") == "source/game");
+        ctx.check("one outside the project is ignored", codeIn("../elsewhere") == "code" && codeIn("C:/Windows") == "code" && codeIn("/etc") == "code");
 
         j["version"] = 1000;
         std::ofstream(folder / ve::GameProject::kFileName) << j.dump();

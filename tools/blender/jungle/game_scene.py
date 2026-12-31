@@ -8,7 +8,7 @@ plant of ``export.py`` (``models/jungle/<name>.gltf``): emergent kapoks far apar
 umbrella trees and palms between them, and the understory in thickets. The numbers of the layers are in
 ``LAYERS``; edit them here (or in the editor, then copy them back) and run this again.
 
-Load it with ``SAVANNA_SCENE=scenes/jungle.json`` (docs/20-jungle-foliage.md).
+Load it with ``veplayer sandbox --scene scenes/jungle.json`` (docs/20-jungle-foliage.md).
 """
 import argparse
 import json

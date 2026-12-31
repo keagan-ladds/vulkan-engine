@@ -5,7 +5,7 @@ in late afternoon light, dressed with photoscanned props, rocks and plants
 kit's buildings (tools/blender/outpost_kit).
 
     python3 tools/blender/showcase/make_scene.py
-    SAVANNA_SCENE=scenes/showcase.json ./savanna        (from build/bin)
+    ./veplayer ../../sandbox --scene scenes/showcase.json        (from build-vs/veditor)
 
 Everything the scene needs is in the file: its own terrain (one sandy plain
 with stonier patches, a hard-packed yard, a gravel road), scattered stones

@@ -42,7 +42,6 @@ public:
             "Chop acacias with the left mouse button; they grow back as stumps.",
             "Berry bushes regrow after a while.",
             "Sunstones glow at dusk. Collect all twelve.",
-            "F2 opens the editor: sculpt the terrain from the inspector.",
             "F12 is photo mode.",
         };
         const ImGuiIO& io = ImGui::GetIO();

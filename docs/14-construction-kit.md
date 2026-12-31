@@ -8,7 +8,7 @@ script, or by a game's build mode, and can be extended a cell at a time.
 ![the homestead](screenshots/kit_homestead.jpg)
 
 ```bash
-SAVANNA_SCENE=scenes/homestead.json ./savanna     # a homestead built from the kit, three more in other materials, every piece laid out
+./veplayer ../../sandbox --scene scenes/homestead.json     # a homestead built from the kit, three more in other materials, every piece laid out
 ```
 
 | Where (under `sandbox/assets/`) | What |
@@ -66,7 +66,7 @@ cell 400-800.
 `SNAP_cell_cell+edge_align` markers on their edges, pieces that stand on an
 edge (walls, openings, railings, steps) one `SNAP_edge_cell_align` at their
 foot, roofs and beams a `SNAP_top_top+edge_align`. They were written from
-the documented convention and checked by the autotest to load as snap
+the documented convention and load as snap
 points; how they feel when dragging pieces in the editor has not been tried.
 
 ## The masonry shader
@@ -128,12 +128,9 @@ each level (0, 1, 2, "col") and a row in `PIECES`.
 
 | View | Command (in `build/bin`; headless: add `VE_HEADLESS=1 VE_CAPTURE=shot.png VE_CAPTURE_FRAME=60 VE_BENCH=4,64`) |
 |---|---|
-| The homestead | `SAVANNA_SCENE=scenes/homestead.json SAVANNA_POSE=7,8.6,6,35,5 ./savanna` |
-| The materials | `SAVANNA_SCENE=scenes/homestead.json SAVANNA_POSE=-8,9.2,13,-8,6 ./savanna` |
-| The pieces | `SAVANNA_SCENE=scenes/homestead.json SAVANNA_POSE=22,8.6,8,-40,4 ./savanna` |
-
-`SAVANNA_AUTOTEST=1` prints a `construction kit:` line: a wall piece's snap
-point, its levels, that `masonry.frag` draws it, its collider.
+| The homestead | `SAVANNA_POSE=7,8.6,6,35,5 ./veplayer ../../sandbox --scene scenes/homestead.json` |
+| The materials | `SAVANNA_POSE=-8,9.2,13,-8,6 ./veplayer ../../sandbox --scene scenes/homestead.json` |
+| The pieces | `SAVANNA_POSE=22,8.6,8,-40,4 ./veplayer ../../sandbox --scene scenes/homestead.json` |
 
 ## Known limits
 

@@ -24,9 +24,12 @@
 
 namespace ve {
 
+struct RendererSettings;
+
 /// Runs the cooker / packager with command-line arguments (argv[0] is the
 /// program name). Creates a headless Engine only if a cook needs the renderer.
+/// @param renderer the game's renderer settings: a big world needs its room for instances (null: the defaults)
 /// @return the process exit code (0 = everything cooked / current).
-int cookToolMain(int argc, char** argv);
+int cookToolMain(int argc, char** argv, const RendererSettings* renderer = nullptr);
 
 } // namespace ve

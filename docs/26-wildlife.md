@@ -76,8 +76,8 @@ the `bpy` module; `--lookdev DIR` renders them):
 | `cattle_egret.py` | Cattle egret, 92 cm across: 1,728 triangles down to 56, every flight feather drawn |
 | `river_scene.py` | `scenes/tigerfish_river.json`: a small clear stream with the shoal |
 
-Look at them: `SAVANNA_SCENE=scenes/tigerfish_river.json`, and to be among the
-fish add `SAVANNA_POSE=2.1,5.15,-7.9,-30,-4` (docs/04-agent-handoff.md).
+Look at them: `./veplayer ../../sandbox --scene scenes/tigerfish_river.json`, and to be among the
+fish put before it `SAVANNA_POSE=2.1,5.15,-7.9,-30,-4` (docs/04-agent-handoff.md).
 
 ## 4. Tests
 

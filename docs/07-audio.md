@@ -32,6 +32,8 @@ void onCombatEnded()   { ve::Engine::get().audio().music().popMood("Combat", 4.0
 In scenes:
 - **`MusicMood` component:** the object's name is the mood name.
   `tracks = "audio/a.ogg; audio/b.ogg"`.
+  When its scene is closed the track fades out and nothing is the base mood any more;
+  if the next scene has a mood of the same name with that track, it plays on.
 - **`MusicZone` component:** pushes `mood` while the listener is within
   `radius`. With `height > 0` the zone is a vertical cylinder. `exitMargin`
   stops it flapping at the edge.
@@ -76,5 +78,4 @@ You can view and edit them in the debug panel.
 - **Placeholder sounds:** these are synthesized by
   `tools/generate_ambience.py` into `assets/audio/ambience/`. Replace the files,
   or point the layers at other files in the editor.
-- **Autotest:** logs the mood and every layer's level at the camp, at the far
-  corner, and in a hut at 22:00 with combat pushed.
+- **Tests:** `audio.music` (moods pushed and popped) and `audio.zones` in the testbed.
