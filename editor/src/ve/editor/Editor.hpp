@@ -25,6 +25,7 @@
 #include "ve/editor/AssetThumbnails.hpp"
 #include "ve/editor/Gizmo.hpp"
 #include "ve/world/Terrain.hpp"
+#include "ve/world/TerrainMaps.hpp"
 #include "ve/world/Vegetation.hpp"
 #include "ve/world/WaterBody.hpp"
 #include "ve/scene/ObjectRef.hpp"
@@ -279,6 +280,31 @@ public:
     /// of other water snaps onto it and sets the river's branchesFrom /
     /// joinsInto; one that lands away from water clears it.
     void moveSplinePoint(Spline& spline, size_t index, const glm::vec3& world, float slack = 3.0f);
+    // --- Terrain maps (TerrainMaps.hpp) -------------------------------------------------
+    /// How a terrain's baked maps (moisture, water, shade...) are.
+    enum class TerrainMapsState {
+        None,      ///< Nothing is baked.
+        Checking,  ///< Not compared with the ground yet.
+        Current,   ///< As a bake would make them now.
+        OutOfDate, ///< The ground, the water or the settings changed since.
+        Baking,    ///< Being baked, or waiting for the ground to settle.
+        Failed,    ///< The last bake didn't work: terrainMapsError().
+    };
+    /// How the scene's terrain's maps are; they are compared again after each change.
+    TerrainMapsState terrainMapsState(const Terrain& terrain) const;
+    /// Why the last bake failed, or "".
+    const std::string& terrainMapsError() const { return m_mapsError; }
+    /// Bakes the maps on a worker, into Terrain::mapsFolder (chosen when it is empty: the
+    /// world's baked/maps, or terrain/<scene>_maps). False while one is under way or a game plays.
+    /// @param whenSettled first wait until the ground hasn't changed for a moment (after new land was baked)
+    bool bakeTerrainMaps(Terrain& terrain, bool whenSettled = false);
+    /// Whether a bake of the maps is waiting or under way.
+    bool bakingTerrainMaps() const;
+    /// What the maps are baked with: from the world's world.json, or settings.json beside the maps.
+    TerrainMapSettings terrainMapSettings(const Terrain& terrain) const;
+    /// Writes them there; the maps are out of date until they are baked. False when it can't.
+    bool setTerrainMapSettings(const Terrain& terrain, const TerrainMapSettings& settings);
+
     // --- For panels -------------------------------------------------------------------
     /// Starts one undo step over the selected objects: call it before changing their fields, transforms or
     /// components, then endChange(). World rebuilds wait in between, so it can span a drag. Inside
@@ -542,6 +568,7 @@ private:
     void drawProbeShapes(const GameObject& object, DebugDraw& dd);
     /// A mirror ball at each capture point near the camera while View > Show reflection probes is on.
     void updateProbeBalls();
+    void updateTerrainMaps(float dt);
 
     /// EditorViewport.cpp: editor camera, icons, picking, gizmo, terrain tools.
     GameObject* camera() const; ///< the editor camera, null if gone (e.g. the scene was cleared)
@@ -641,6 +668,15 @@ private:
     char m_filter[64] = {};
 
     Json m_playSnapshot;
+    struct TerrainMapsWork;
+    std::shared_ptr<TerrainMapsWork> m_mapsWork; ///< a bake or a check of the terrain's maps
+    uint64_t m_mapsWanted = 0;    ///< id of the terrain whose maps to bake next (0: none)
+    uint64_t m_mapsChecked = 0;   ///< id of the terrain m_mapsCurrent is about (0: not known)
+    bool m_mapsCurrent = false;
+    bool m_mapsLooked = false;    ///< a check for m_mapsVersion was started
+    uint64_t m_mapsVersion = 0;   ///< Terrain::version() last seen
+    float m_mapsSettled = 0.0f;   ///< seconds since that changed
+    std::string m_mapsError;
     Json m_playStreamer; ///< the WorldStreamer's records when Play was pressed (restored on Stop)
     std::vector<UndoEntry> m_undo, m_redo;
     ObjectState m_editBefore; ///< an edit of one object: how it was before it

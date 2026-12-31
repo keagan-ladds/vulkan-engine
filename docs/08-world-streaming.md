@@ -263,6 +263,7 @@ Each phase ships something usable and is measured before the next.
    the same (2.75-7 s: GPU-bound on the software renderer).
 3. **Environmental maps.** The global and sector passes; the maps as rule
    inputs; F1 overlays. Savanna: trees that follow water courses and shade.
+   (Since 2026-12 the maps are baked by the editor, not cooked on demand: docs/06-world.md, "Terrain maps".)
    **Done (2026-11), D41:** `TerrainMaps` (slope, shade, flow, waterDistance,
    moisture; global pass 16 m: priority flood with a jittered pit queue so
    water crosses filled basins along meandering paths, accumulation, exact

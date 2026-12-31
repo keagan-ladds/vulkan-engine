@@ -6,6 +6,7 @@
 #include "Form.hpp"
 #include "Picker.hpp"
 #include "Shell.hpp"
+#include "TerrainMapsForm.hpp"
 
 #include <ve/core/Engine.hpp>
 #include <ve/editor/Editor.hpp>
@@ -218,6 +219,7 @@ void fillTerrain(Shell& shell, GameObject& object, Form& form)
     }
     for (size_t i = 0; i < count; ++i)
         if (terrain->biomes[i].asset.empty()) addSceneBiome(shell, form, i);
+    addTerrainMaps(shell, form);
 }
 
 std::string terrainState(Shell& shell, GameObject& object)

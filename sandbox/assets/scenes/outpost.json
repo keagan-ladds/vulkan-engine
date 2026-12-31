@@ -23,6 +23,7 @@
     1
    ],
    "fields": {
+    "mapsFolder": "terrain/outpost_maps",
     "seed": 1,
     "size": 4096.0,
     "cellSize": 2.0,

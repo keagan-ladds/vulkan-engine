@@ -925,17 +925,15 @@ public:
     bool backgroundCook = true;
 
     // ---- Environmental maps (TerrainMaps.hpp; docs/06-world.md) ----
-    float mapRiverArea = 0.5f;     ///< km^2 draining through a point from which it counts as a river (water for waterDistance, moisture).
-    float mapWetDistance = 120.0f; ///< Moisture falls to 37% this far (m) from water.
-    float mapRainfall = 0.25f;     ///< Moisture everywhere before water is counted (0..1).
-    float mapShadeRadius = 400.0f; ///< How far (m) shade looks for the horizon.
-    /// The environmental maps of the current snapshot (made on first use;
-    /// cooked with the sectors once something has asked for them).
+    /// The folder (under the assets) with the baked maps, what `environment`
+    /// rules of plants read: "worlds/basin/baked/maps". Empty = none. The editor
+    /// bakes them (World Builder, or Bake maps on the Terrain) and sets it.
+    std::string mapsFolder;
+    /// The baked maps, read again when they were baked anew; null when there are none.
     std::shared_ptr<const TerrainMaps> maps() const;
-    /// Whether anything has asked for maps() (then they're cooked with the sectors).
-    bool mapsInUse() const { return m_mapsUsed; }
 
 private:
+    std::pair<std::filesystem::path, uint64_t> mapsIndex() const;
     /// Stamps, roads and the terrain's own inputs, hashed for sector stamps.
     TerrainData::Cooking cookingInputs(const TerrainShape& shape) const;
     void updateCooking(float dt); ///< background cook of stale sectors, nearest the camera first
@@ -1027,12 +1025,8 @@ private:
     std::vector<glm::ivec2> m_staleSectors;        ///< of that snapshot, not yet cooked
     std::set<std::pair<int, int>> m_cookDirty;     ///< sectors edits made stale (cooked whatever the cook scope)
     bool m_cookScoped = false;                     ///< the stale list was cut to a WorldCookScope
-    std::vector<glm::ivec2> m_staleMaps;           ///< map sectors of that snapshot, not yet cooked
-    mutable std::shared_ptr<const TerrainMaps> m_maps;     ///< maps() of m_data (null until asked)
-    mutable std::shared_ptr<const TerrainData> m_mapsData; ///< the snapshot m_maps is for
-    mutable std::shared_ptr<const TerrainMaps> m_mapsPrevious; ///< the last snapshot's (global heights reused after edits)
-    mutable glm::vec4 m_mapsChanged{1e30f, 1e30f, -1e30f, -1e30f}; ///< area edited since m_mapsPrevious
-    mutable bool m_mapsUsed = false;               ///< something asked for maps: cook them too
+    mutable std::shared_ptr<const TerrainMaps> m_maps; ///< maps() (null: none)
+    mutable std::string m_mapsKey;                     ///< folder + index file time they were read from
     // F1 > World maps
     int m_guiMap = int(TerrainMap::Moisture);
     bool m_guiWhole = false;

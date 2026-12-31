@@ -154,6 +154,7 @@ void Editor::beginFrame(float dt)
     if (m_standalone && in.keyPressed(Key::F2)) m_mode == Mode::Play ? setMode(Mode::Edit) : play();
     m_statusTime = std::max(0.0f, m_statusTime - dt);
     m_browserScanAge += dt;
+    updateTerrainMaps(dt);
     updateTitle();
     if (m_mode != Mode::Edit) return;
     // Prefab files written by something else (the world builder): once a second, but not in the middle of a drag.

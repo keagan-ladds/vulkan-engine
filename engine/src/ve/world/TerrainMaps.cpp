@@ -1,6 +1,7 @@
 #include "ve/world/TerrainMaps.hpp"
 
 #include "ve/assets/AssetManager.hpp"
+#include "ve/assets/Cook.hpp"
 #include "ve/core/BinaryIO.hpp"
 #include "ve/core/Jobs.hpp"
 #include "ve/core/Log.hpp"
@@ -10,7 +11,9 @@
 #include <cctype>
 #include <cmath>
 #include <cstring>
+#include <fstream>
 #include <queue>
+#include <regex>
 #include <sstream>
 
 namespace ve {
@@ -24,10 +27,11 @@ namespace {
 
 constexpr char kSectorMagic[9] = "VEMAPSEC";
 constexpr char kGlobalMagic[9] = "VEMAPGLB";
+constexpr char kIndexMagic[9] = "VEMAPIDX";
 constexpr float kSector = 256.0f;
 constexpr float kMaxDistance = 1024.0f;
 constexpr float kMaxDepth = 32.0f; // waterDepth's range (m)
-constexpr int kMargin = 8; // sector pass: extra 4 m samples around the sector (32 m: near horizons, slopes)
+constexpr int kMargin = 8; // sector pass: extra 4 m samples around the chunk (32 m: near horizons, slopes)
 
 uint64_t hashOf(const void* data, size_t size, uint64_t h) { return terrain_cook::hashBytes(data, size, h); }
 template <class T>
@@ -69,12 +73,6 @@ void distance1d(const std::vector<double>& f, std::vector<double>& d, std::vecto
         const int p = v[size_t(k)];
         d[size_t(q)] = double(q - p) * double(q - p) + f[size_t(p)];
     }
-}
-
-uint64_t hashSettings(const TerrainMapSettings& s, float waterLevel, uint64_t h)
-{
-    const float v[5] = {s.riverArea, s.wetDistance, s.rainfall, s.shadeRadius, waterLevel};
-    return hashOf(v, sizeof(v), h);
 }
 
 } // namespace
@@ -182,18 +180,91 @@ std::optional<Sector> Sector::read(const std::filesystem::path& file)
 } // namespace terrain_maps
 
 // -----------------------------------------------------------------------------
-// The global pass
+// Settings
+// -----------------------------------------------------------------------------
+
+TerrainMapSettings TerrainMapSettings::fromJson(const nlohmann::json& json)
+{
+    TerrainMapSettings s;
+    const auto number = [&](const char* name, float& value, float low, float high) {
+        if (json.is_object() && json.contains(name) && json[name].is_number()) value = std::clamp(json[name].get<float>(), low, high);
+    };
+    number("riverArea", s.riverArea, 0.0f, 1000.0f);
+    number("wetDistance", s.wetDistance, 1.0f, 5000.0f);
+    number("rainfall", s.rainfall, 0.0f, 1.0f);
+    number("shadeRadius", s.shadeRadius, 0.0f, 1024.0f);
+    return s;
+}
+
+nlohmann::ordered_json TerrainMapSettings::toJson() const
+{
+    const auto round = [](float v) { return std::round(double(v) * 1e4) / 1e4; }; // (0.3, not 0.30000001192)
+    return {{"riverArea", round(riverArea)}, {"wetDistance", round(wetDistance)}, {"rainfall", round(rainfall)}, {"shadeRadius", round(shadeRadius)}};
+}
+
+std::filesystem::path TerrainMapSettings::file(const std::filesystem::path& folder)
+{
+    const std::filesystem::path baked = folder.parent_path(), world = baked.parent_path() / "world.json";
+    std::error_code ec;
+    return baked.filename() == "baked" && std::filesystem::exists(world, ec) ? world : folder / "settings.json";
+}
+
+TerrainMapSettings TerrainMapSettings::load(const std::filesystem::path& folder)
+{
+    const std::filesystem::path from = file(folder);
+    std::ifstream in(from, std::ios::binary);
+    const auto json = nlohmann::json::parse(in, nullptr, false);
+    if (!json.is_object()) return {};
+    return fromJson(from.filename() == "world.json" ? json.value("maps", nlohmann::json::object()) : json);
+}
+
+bool TerrainMapSettings::save(const std::filesystem::path& folder, std::string* error) const
+{
+    const std::filesystem::path to = file(folder);
+    std::string text = toJson().dump();
+    if (to.filename() == "world.json") {
+        // Only its "maps" changes: the file is written by hand, comments and line breaks included.
+        std::ifstream in(to, std::ios::binary);
+        std::string world((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        in.close();
+        static const std::regex kMember("\"maps\"\\s*:\\s*\\{[^{}]*\\}");
+        const std::string member = "\"maps\": " + text;
+        if (std::smatch m; std::regex_search(world, m, kMember)) {
+            world.replace(size_t(m.position()), size_t(m.length()), member);
+        } else {
+            const size_t end = world.rfind('}'), last = end == std::string::npos ? end : world.find_last_not_of(" \t\r\n", end - 1);
+            if (last == std::string::npos) {
+                if (error) *error = to.string() + " isn't a JSON object";
+                return false;
+            }
+            world.insert(last + 1, (world[last] == '{' ? "\n  " : ",\n  ") + member);
+        }
+        if (!nlohmann::json::accept(world)) {
+            if (error) *error = to.string() + ": can't put the settings in";
+            return false;
+        }
+        text = std::move(world);
+    } else {
+        text += "\n";
+        std::error_code ec;
+        std::filesystem::create_directories(folder, ec);
+    }
+    return writeFileReplacing(to, text.data(), text.size(), error);
+}
+
+// -----------------------------------------------------------------------------
+// The 16 m maps
 // -----------------------------------------------------------------------------
 
 struct TerrainMaps::Global {
     int n = 0;                 ///< samples per side
     glm::vec2 origin{0.0f};    ///< world x, z of sample (0, 0)
-    std::vector<float> height; ///< generateHeight
+    std::vector<float> height; ///< m
     std::vector<float> flow;   ///< 0..1
     std::vector<float> distance; ///< m to water
     std::vector<float> moisture; ///< 0..1
     std::vector<uint8_t> water;  ///< 1 = lake or river
-    bool cooked = false;
+    std::vector<uint8_t> drawn;  ///< 1 = in a river or lake of the scene
     float at(const std::vector<float>& v, glm::vec2 p) const
     {
         const glm::vec2 g = glm::clamp((p - origin) / kGlobalCell, glm::vec2(0.0f), glm::vec2(float(n - 1)));
@@ -204,314 +275,185 @@ struct TerrainMaps::Global {
     }
 };
 
-TerrainMaps::TerrainMaps(std::shared_ptr<const TerrainData> data, TerrainMapSettings settings, float waterLevel,
-                         const std::filesystem::path& cookFolder, std::shared_ptr<const TerrainMaps> previous, glm::vec4 changed)
-    : m_data(std::move(data)), m_settings(settings), m_waterLevel(waterLevel), m_previous(std::move(previous)), m_changed(changed)
-{
-    m_origin = m_data->origin;
-    const float extent = float(m_data->res - 1) * m_data->cellSize;
-    const int n = std::max(1, int(std::ceil(extent / kSector - 1e-4f)));
-    m_sectors = {n, n};
-    if (!cookFolder.empty()) {
-        m_cache = std::make_shared<SectorFiles<terrain_maps::Sector>>(cookFolder);
-        m_globalFile = cookFolder / "global.vemapg";
-    }
-}
+namespace {
 
-TerrainMaps::~TerrainMaps() = default;
+constexpr size_t kChunkSize = size_t(kSectorSamples) * kSectorSamples; // samples of one map in a chunk
 
-const TerrainMaps::Global& TerrainMaps::global() const
-{
-    std::call_once(m_globalOnce, [this] {
-        const TerrainData& d = *m_data;
-        auto g = std::make_unique<Global>();
-        const float extent = float(d.res - 1) * d.cellSize;
-        g->n = int(std::floor(extent / kGlobalCell)) + 1;
-        g->origin = d.origin;
-        const int n = g->n;
-        const size_t count = size_t(n) * size_t(n);
-
-        // The cooked copy, when everything it's made from is the same.
-        uint64_t stamp = 0;
-        if (!m_globalFile.empty() && d.cookable()) {
-            stamp = hashOf(terrain_maps::kVersion, 0x61u);
-            stamp = hashSettings(m_settings, m_waterLevel, hashOf(n, stamp));
-            const glm::ivec2 ts = d.sectorCount();
-            for (int z = 0; z < ts.y; ++z)
-                for (int x = 0; x < ts.x; ++x) stamp = hashOf(d.sectorStamp(x, z), stamp);
-            if (const auto bytes = terrain_cook::readPacked(m_globalFile, kGlobalMagic, terrain_maps::kVersion)) {
-                BinaryReader r(*bytes);
-                if (r.get<uint64_t>() == stamp && r.get<int32_t>() == n) {
-                    g->height = r.getVector<float>();
-                    g->flow = r.getVector<float>();
-                    g->distance = r.getVector<float>();
-                    g->moisture = r.getVector<float>();
-                    g->water = r.getVector<uint8_t>();
-                    if (r.ok() && g->height.size() == count && g->water.size() == count) {
-                        g->cooked = true;
-                        m_global = std::move(g);
-                        m_previous.reset();
-                        m_globalReady = true;
-                        return;
-                    }
-                }
-                g = std::make_unique<Global>();
-                g->n = n;
-                g->origin = d.origin;
-            }
-        }
-
-        // 1. Heights every 16 m (only around the change when the previous snapshot's are known).
-        g->height.resize(count);
-        auto heightAt = [&](int i, int j) {
-            const glm::vec2 p = glm::min(g->origin + glm::vec2(float(i), float(j)) * kGlobalCell, g->origin + glm::vec2(extent));
-            return d.generateHeight(p);
-        };
-        const Global* old = m_previous && m_previous->m_globalReady.load() ? m_previous->m_global.get() : nullptr;
-        const bool incremental = old && old->n == n && old->origin == g->origin && m_changed.x <= m_changed.z;
-        if (incremental) stamp = 0; // (only a full pass is written to the cooked file)
-        if (incremental) {
-            g->height = old->height;
-            const glm::vec4 a = m_changed + glm::vec4(-kGlobalCell, -kGlobalCell, kGlobalCell, kGlobalCell);
-            const int i0 = std::max(0, int(std::floor((a.x - g->origin.x) / kGlobalCell))), i1 = std::min(n - 1, int(std::ceil((a.z - g->origin.x) / kGlobalCell)));
-            const int j0 = std::max(0, int(std::floor((a.y - g->origin.y) / kGlobalCell))), j1 = std::min(n - 1, int(std::ceil((a.w - g->origin.y) / kGlobalCell)));
-            for (int j = j0; j <= j1; ++j)
-                for (int i = i0; i <= i1; ++i) g->height[size_t(j) * size_t(n) + size_t(i)] = heightAt(i, j);
-        } else {
-            jobs::parallelFor(size_t(n), [&](size_t j) {
-                for (int i = 0; i < n; ++i) g->height[j * size_t(n) + size_t(i)] = heightAt(i, int(j));
-            });
-        }
-        m_previous.reset();
-        const std::vector<float>& H = g->height;
-
-        // 2. Where water goes: flood from the edges and the lakes upwards
-        // (priority flood): each cell drains to the one it was reached from,
-        // so pits fill and every cell has a way out. Ties go by index (the
-        // same result every run).
-        std::vector<int> receiver(count, -1);
-        std::vector<int> order;
-        order.reserve(count);
-        std::vector<uint8_t> done(count, 0);
-        using Entry = std::pair<float, int>;
-        std::priority_queue<Entry, std::vector<Entry>, std::greater<>> open;
-        for (int j = 0; j < n; ++j)
-            for (int i = 0; i < n; ++i) {
-                const size_t k = size_t(j) * size_t(n) + size_t(i);
-                if (i == 0 || j == 0 || i == n - 1 || j == n - 1 || H[k] < m_waterLevel) {
-                    done[k] = 1;
-                    open.push({H[k], int(k)});
-                }
-            }
-        // Cells inside a pit (no lower than what reached them) go through
-        // their own queue first (Barnes' variant), ordered by how far they are
-        // from where the flood entered the pit (Euclidean steps) plus a little
-        // per-cell noise: water crosses a filled pit along meandering paths
-        // from its outlet instead of straight lines (the same every run).
-        std::vector<float> filled = H, depth(count, 0.0f);
-        std::priority_queue<Entry, std::vector<Entry>, std::greater<>> pit;
-        static const int dx[8] = {1, -1, 0, 0, 1, 1, -1, -1}, dz[8] = {0, 0, 1, -1, 1, -1, 1, -1};
-        auto jitter = [](size_t k) {
-            uint32_t x = uint32_t(k) * 0x9E3779B1u;
-            x ^= x >> 15;
-            x *= 0x2C1B3C6Du;
-            x ^= x >> 12;
-            return float(x & 0xFFFFu) / 65535.0f;
-        };
-        while (!pit.empty() || !open.empty()) {
-            int k;
-            if (!pit.empty()) {
-                k = pit.top().second;
-                pit.pop();
-            } else {
-                k = open.top().second;
-                open.pop();
-            }
-            order.push_back(k);
-            const float h = filled[size_t(k)];
-            const int i = k % n, j = k / n;
-            for (int e = 0; e < 8; ++e) {
-                const int ni = i + dx[e], nj = j + dz[e];
-                if (ni < 0 || nj < 0 || ni >= n || nj >= n) continue;
-                const size_t nk = size_t(nj) * size_t(n) + size_t(ni);
-                if (done[nk]) continue;
-                done[nk] = 1;
-                receiver[nk] = k;
-                if (H[nk] <= h) {
-                    filled[nk] = h;
-                    depth[nk] = depth[size_t(k)] + (e < 4 ? 1.0f : 1.41421f);
-                    pit.push({depth[nk] + 2.0f * jitter(nk), int(nk)});
-                } else {
-                    filled[nk] = H[nk];
-                    open.push({filled[nk], int(nk)});
-                }
-            }
-        }
-        std::vector<double> acc(count, 1.0); // cells draining through each (itself included)
-        for (auto it = order.rbegin(); it != order.rend(); ++it)
-            if (receiver[size_t(*it)] >= 0) acc[size_t(receiver[size_t(*it)])] += acc[size_t(*it)];
-        g->flow.resize(count);
-        g->water.resize(count);
-        const double riverCells = double(std::max(m_settings.riverArea, 0.0f)) * 1e6 / double(kGlobalCell * kGlobalCell);
-        for (size_t k = 0; k < count; ++k) {
-            g->flow[k] = std::clamp(float(std::log10(acc[k]) / 5.0), 0.0f, 1.0f); // 1e5 cells = 25.6 km^2
-            g->water[k] = (H[k] < m_waterLevel || acc[k] >= riverCells) ? 1 : 0;
-        }
-        // Authored rivers and lakes (WaterBody.hpp): every cell whose centre is
-        // in their water, and the cells along every river's course (narrower
-        // than a cell, a stream would otherwise slip between the samples).
-        if (d.riverCount() > 0 || d.lakeCount() > 0) {
-            for (int j = 0; j < n; ++j)
-                for (int i = 0; i < n; ++i) {
-                    const size_t k = size_t(j) * size_t(n) + size_t(i);
-                    if (!g->water[k] && d.waterAt(g->origin + glm::vec2(float(i), float(j)) * kGlobalCell, H[k]).wet) g->water[k] = 1;
-                }
-            for (size_t r = 0; r < d.riverCount(); ++r) {
-                const SplinePath* path = d.riverPath(r);
-                for (float dist = 0.0f; path && dist <= path->length(); dist += kGlobalCell * 0.5f) {
-                    const glm::vec3 q = path->at(dist).position;
-                    const int i = int(std::lround((q.x - g->origin.x) / kGlobalCell)), j = int(std::lround((q.z - g->origin.y) / kGlobalCell));
-                    if (i >= 0 && j >= 0 && i < n && j < n) g->water[size_t(j) * size_t(n) + size_t(i)] = 1;
-                }
-            }
-        }
-
-        // 3. Distance to water (exact Euclidean transform, rows then columns).
-        std::vector<double> f(count);
-        for (size_t k = 0; k < count; ++k) f[k] = g->water[k] ? 0.0 : 1e20;
-        {
-            const size_t len = static_cast<size_t>(n);
-            std::vector<double> line(len), out(len), z(len + 1);
-            std::vector<int> v(len);
-            for (int j = 0; j < n; ++j) {
-                for (int i = 0; i < n; ++i) line[size_t(i)] = f[size_t(j) * size_t(n) + size_t(i)];
-                distance1d(line, out, v, z);
-                for (int i = 0; i < n; ++i) f[size_t(j) * size_t(n) + size_t(i)] = out[size_t(i)];
-            }
-            for (int i = 0; i < n; ++i) {
-                for (int j = 0; j < n; ++j) line[size_t(j)] = f[size_t(j) * size_t(n) + size_t(i)];
-                distance1d(line, out, v, z);
-                for (int j = 0; j < n; ++j) f[size_t(j) * size_t(n) + size_t(i)] = out[size_t(j)];
-            }
-        }
-        g->distance.resize(count);
-        g->moisture.resize(count);
-        const float rain = std::clamp(m_settings.rainfall, 0.0f, 1.0f), wet = std::max(m_settings.wetDistance, 1.0f);
-        for (size_t k = 0; k < count; ++k) {
-            const float dist = float(std::min(std::sqrt(f[k]) * double(kGlobalCell), double(kMaxDistance)));
-            g->distance[k] = dist;
-            // 4. Moisture: rain, then the nearness of water and the water flowing through.
-            const float near = std::exp(-dist / wet), through = smooth01(0.35f, 0.85f, g->flow[k]) * 0.7f;
-            g->moisture[k] = g->water[k] ? 1.0f : std::clamp(rain + (1.0f - rain) * std::max(near, through), 0.0f, 1.0f);
-        }
-
-        if (stamp) {
-            BinaryWriter w;
-            w.put<uint64_t>(stamp);
-            w.put<int32_t>(n);
-            w.putVector(g->height);
-            w.putVector(g->flow);
-            w.putVector(g->distance);
-            w.putVector(g->moisture);
-            w.putVector(g->water);
-            std::string error;
-            if (terrain_cook::writePacked(m_globalFile, kGlobalMagic, terrain_maps::kVersion, w.data(), &error)) g->cooked = true;
-            else log::warnOnce("TerrainMaps: can't write the global maps: " + error);
-        }
-        m_global = std::move(g);
-        m_globalReady = true;
-    });
-    return *m_global;
-}
-
-bool TerrainMaps::globalCooked() const
-{
-    return global().cooked;
-}
-
-// -----------------------------------------------------------------------------
-// Sectors
-// -----------------------------------------------------------------------------
-
-uint64_t TerrainMaps::sectorStamp(int sx, int sz) const
-{
-    const int64_t key = terrainTileKey(sx, sz);
-    {
-        std::lock_guard lock(m_mutex);
-        if (auto it = m_stamps.find(key); it != m_stamps.end()) return it->second;
-    }
-    const Global& g = global();
-    const TerrainData& d = *m_data;
-    uint64_t h = hashOf(terrain_maps::kVersion, 0x5EC70u);
-    h = hashSettings(m_settings, m_waterLevel, hashOf(sx, hashOf(sz, h)));
-    // The terrain under and next to the sector (its own fine heights: slope, near shade).
-    if (d.cookable()) {
-        const glm::ivec2 ts = d.sectorCount();
-        for (int z = std::max(sz - 1, 0); z <= std::min(sz + 1, ts.y - 1); ++z)
-            for (int x = std::max(sx - 1, 0); x <= std::min(sx + 1, ts.x - 1); ++x) h = hashOf(d.sectorStamp(x, z), h);
-    }
-    // The global maps around it: heights as far as shade looks, the water maps nearby.
-    const glm::vec2 lo = m_origin + glm::vec2(float(sx), float(sz)) * kSector, hi = lo + kSector;
-    auto crop = [&](const std::vector<float>& v, float margin) {
-        const int i0 = std::clamp(int(std::floor((lo.x - margin - g.origin.x) / kGlobalCell)), 0, g.n - 1);
-        const int i1 = std::clamp(int(std::ceil((hi.x + margin - g.origin.x) / kGlobalCell)), 0, g.n - 1);
-        const int j0 = std::clamp(int(std::floor((lo.y - margin - g.origin.y) / kGlobalCell)), 0, g.n - 1);
-        const int j1 = std::clamp(int(std::ceil((hi.y + margin - g.origin.y) / kGlobalCell)), 0, g.n - 1);
-        for (int j = j0; j <= j1; ++j) h = hashOf(&v[size_t(j) * size_t(g.n) + size_t(i0)], size_t(i1 - i0 + 1) * sizeof(float), h);
-    };
-    crop(g.height, std::max(m_settings.shadeRadius, 0.0f) + 2.0f * kGlobalCell);
-    crop(g.flow, 2.0f * kGlobalCell);
-    crop(g.distance, 2.0f * kGlobalCell);
-    crop(g.moisture, 2.0f * kGlobalCell);
-    std::lock_guard lock(m_mutex);
-    m_stamps[key] = h;
-    return h;
-}
-
-bool TerrainMaps::sectorCurrent(int sx, int sz) const
-{
-    if (!m_cache) return false;
-    const auto s = m_cache->get(sx, sz);
-    return s && s->stamp == sectorStamp(sx, sz);
-}
-
-uint64_t TerrainMaps::areaStamp(glm::vec4 area) const
-{
-    if (!m_cache) return 0;
-    const int x0 = std::clamp(int(std::floor((area.x - m_origin.x) / kSector)), 0, m_sectors.x - 1);
-    const int x1 = std::clamp(int(std::floor((area.z - m_origin.x) / kSector)), 0, m_sectors.x - 1);
-    const int z0 = std::clamp(int(std::floor((area.y - m_origin.y) / kSector)), 0, m_sectors.y - 1);
-    const int z1 = std::clamp(int(std::floor((area.w - m_origin.y) / kSector)), 0, m_sectors.y - 1);
-    uint64_t h = 0x3A95u;
-    for (int z = z0; z <= z1; ++z)
-        for (int x = x0; x <= x1; ++x) h = hashOf(sectorStamp(x, z), h);
-    return h == 0 ? 1 : h;
-}
-
-float TerrainMaps::decode(TerrainMap map, uint8_t v) const
+float decode(TerrainMap map, uint8_t v)
 {
     const float t = float(v) / 255.0f;
     return map == TerrainMap::WaterDistance ? t * kMaxDistance : map == TerrainMap::WaterDepth ? t * kMaxDepth : t;
 }
 
-uint8_t TerrainMaps::encode(TerrainMap map, float v) const
+uint8_t encode(TerrainMap map, float v)
 {
     const float t = map == TerrainMap::WaterDistance ? v / kMaxDistance : map == TerrainMap::WaterDepth ? v / kMaxDepth : v;
     return uint8_t(std::lround(std::clamp(t, 0.0f, 1.0f) * 255.0f));
 }
 
-std::shared_ptr<const TerrainMaps::SectorData> TerrainMaps::computeSector(int sx, int sz) const
+float extentOf(const TerrainData& d) { return float(d.res - 1) * d.cellSize; }
+
+// Heights every 16 m, and where the scene's rivers and lakes are.
+template <class Global>
+void sampleGround(const TerrainData& d, Global& g)
 {
-    const Global& g = global();
-    const TerrainData& d = *m_data;
-    const float extent = float(d.res - 1) * d.cellSize;
-    const glm::vec2 base = m_origin + glm::vec2(float(sx), float(sz)) * kSector;
+    const float extent = extentOf(d);
+    const int n = g.n = int(std::floor(extent / kGlobalCell)) + 1;
+    g.origin = d.origin;
+    const size_t count = size_t(n) * size_t(n);
+    g.height.resize(count);
+    jobs::parallelFor(size_t(n), [&](size_t j) {
+        for (int i = 0; i < n; ++i)
+            g.height[j * size_t(n) + size_t(i)] = d.generateHeight(glm::min(g.origin + glm::vec2(float(i), float(j)) * kGlobalCell, g.origin + glm::vec2(extent)));
+    });
+    std::vector<uint8_t>& drawn = g.drawn;
+    drawn.assign(count, 0);
+    // Authored rivers and lakes (WaterBody.hpp): every cell whose centre is
+    // in their water, and the cells along every river's course (narrower
+    // than a cell, a stream would otherwise slip between the samples).
+    if (d.riverCount() > 0 || d.lakeCount() > 0) {
+        for (int j = 0; j < n; ++j)
+            for (int i = 0; i < n; ++i) {
+                const size_t k = size_t(j) * size_t(n) + size_t(i);
+                if (d.waterAt(g.origin + glm::vec2(float(i), float(j)) * kGlobalCell, g.height[k]).wet) drawn[k] = 1;
+            }
+        for (size_t r = 0; r < d.riverCount(); ++r) {
+            const SplinePath* path = d.riverPath(r);
+            for (float dist = 0.0f; path && dist <= path->length(); dist += kGlobalCell * 0.5f) {
+                const glm::vec3 q = path->at(dist).position;
+                const int i = int(std::lround((q.x - g.origin.x) / kGlobalCell)), j = int(std::lround((q.z - g.origin.y) / kGlobalCell));
+                if (i >= 0 && j >= 0 && i < n && j < n) drawn[size_t(j) * size_t(n) + size_t(i)] = 1;
+            }
+        }
+    }
+}
+
+// Where water goes and stands, and how wet that makes the ground.
+template <class Global>
+void traceWater(Global& g, const TerrainMapSettings& settings, float waterLevel)
+{
+    const int n = g.n;
+    const size_t count = size_t(n) * size_t(n);
+    const std::vector<float>& H = g.height;
+
+    // 2. Where water goes: flood from the edges and the lakes upwards
+    // (priority flood): each cell drains to the one it was reached from,
+    // so pits fill and every cell has a way out. Ties go by index (the
+    // same result every run).
+    std::vector<int> receiver(count, -1);
+    std::vector<int> order;
+    order.reserve(count);
+    std::vector<uint8_t> done(count, 0);
+    using Entry = std::pair<float, int>;
+    std::priority_queue<Entry, std::vector<Entry>, std::greater<>> open;
+    for (int j = 0; j < n; ++j)
+        for (int i = 0; i < n; ++i) {
+            const size_t k = size_t(j) * size_t(n) + size_t(i);
+            if (i == 0 || j == 0 || i == n - 1 || j == n - 1 || H[k] < waterLevel) {
+                done[k] = 1;
+                open.push({H[k], int(k)});
+            }
+        }
+    // Cells inside a pit (no lower than what reached them) go through
+    // their own queue first (Barnes' variant), ordered by how far they are
+    // from where the flood entered the pit (Euclidean steps) plus a little
+    // per-cell noise: water crosses a filled pit along meandering paths
+    // from its outlet instead of straight lines (the same every run).
+    std::vector<float> filled = H, depth(count, 0.0f);
+    std::priority_queue<Entry, std::vector<Entry>, std::greater<>> pit;
+    static const int dx[8] = {1, -1, 0, 0, 1, 1, -1, -1}, dz[8] = {0, 0, 1, -1, 1, -1, 1, -1};
+    auto jitter = [](size_t k) {
+        uint32_t x = uint32_t(k) * 0x9E3779B1u;
+        x ^= x >> 15;
+        x *= 0x2C1B3C6Du;
+        x ^= x >> 12;
+        return float(x & 0xFFFFu) / 65535.0f;
+    };
+    while (!pit.empty() || !open.empty()) {
+        int k;
+        if (!pit.empty()) {
+            k = pit.top().second;
+            pit.pop();
+        } else {
+            k = open.top().second;
+            open.pop();
+        }
+        order.push_back(k);
+        const float h = filled[size_t(k)];
+        const int i = k % n, j = k / n;
+        for (int e = 0; e < 8; ++e) {
+            const int ni = i + dx[e], nj = j + dz[e];
+            if (ni < 0 || nj < 0 || ni >= n || nj >= n) continue;
+            const size_t nk = size_t(nj) * size_t(n) + size_t(ni);
+            if (done[nk]) continue;
+            done[nk] = 1;
+            receiver[nk] = k;
+            if (H[nk] <= h) {
+                filled[nk] = h;
+                depth[nk] = depth[size_t(k)] + (e < 4 ? 1.0f : 1.41421f);
+                pit.push({depth[nk] + 2.0f * jitter(nk), int(nk)});
+            } else {
+                filled[nk] = H[nk];
+                open.push({filled[nk], int(nk)});
+            }
+        }
+    }
+    std::vector<double> acc(count, 1.0); // cells draining through each (itself included)
+    for (auto it = order.rbegin(); it != order.rend(); ++it)
+        if (receiver[size_t(*it)] >= 0) acc[size_t(receiver[size_t(*it)])] += acc[size_t(*it)];
+    g.flow.resize(count);
+    g.water.resize(count);
+    const double riverCells = double(std::max(settings.riverArea, 0.0f)) * 1e6 / double(kGlobalCell * kGlobalCell);
+    for (size_t k = 0; k < count; ++k) {
+        g.flow[k] = std::clamp(float(std::log10(acc[k]) / 5.0), 0.0f, 1.0f); // 1e5 cells = 25.6 km^2
+        g.water[k] = (H[k] < waterLevel || acc[k] >= riverCells) ? 1 : 0;
+    }
+    for (size_t k = 0; k < count; ++k)
+        if (g.drawn[k]) g.water[k] = 1;
+
+    // 3. Distance to water (exact Euclidean transform, rows then columns).
+    std::vector<double> f(count);
+    for (size_t k = 0; k < count; ++k) f[k] = g.water[k] ? 0.0 : 1e20;
+    {
+        const size_t len = static_cast<size_t>(n);
+        std::vector<double> line(len), out(len), z(len + 1);
+        std::vector<int> v(len);
+        for (int j = 0; j < n; ++j) {
+            for (int i = 0; i < n; ++i) line[size_t(i)] = f[size_t(j) * size_t(n) + size_t(i)];
+            distance1d(line, out, v, z);
+            for (int i = 0; i < n; ++i) f[size_t(j) * size_t(n) + size_t(i)] = out[size_t(i)];
+        }
+        for (int i = 0; i < n; ++i) {
+            for (int j = 0; j < n; ++j) line[size_t(j)] = f[size_t(j) * size_t(n) + size_t(i)];
+            distance1d(line, out, v, z);
+            for (int j = 0; j < n; ++j) f[size_t(j) * size_t(n) + size_t(i)] = out[size_t(j)];
+        }
+    }
+    g.distance.resize(count);
+    g.moisture.resize(count);
+    const float rain = std::clamp(settings.rainfall, 0.0f, 1.0f), wet = std::max(settings.wetDistance, 1.0f);
+    for (size_t k = 0; k < count; ++k) {
+        const float dist = float(std::min(std::sqrt(f[k]) * double(kGlobalCell), double(kMaxDistance)));
+        g.distance[k] = dist;
+        // 4. Moisture: rain, then the nearness of water and the water flowing through.
+        const float near = std::exp(-dist / wet), through = smooth01(0.35f, 0.85f, g.flow[k]) * 0.7f;
+        g.moisture[k] = g.water[k] ? 1.0f : std::clamp(rain + (1.0f - rain) * std::max(near, through), 0.0f, 1.0f);
+    }
+}
+
+// One chunk's maps.
+template <class Global>
+terrain_maps::Sector bakeChunk(const TerrainData& d, const Global& g, const TerrainMapSettings& settings, int sx, int sz)
+{
+    const float extent = extentOf(d);
+    const glm::vec2 origin = d.origin;
+    const glm::vec2 base = origin + glm::vec2(float(sx), float(sz)) * kSector;
     // Heights every 4 m over the sector and a 32 m margin.
     constexpr int S = kSectorSamples + 2 * kMargin;
     std::vector<float> L(size_t(S) * S);
     for (int j = 0; j < S; ++j)
         for (int i = 0; i < S; ++i) {
-            const glm::vec2 p = glm::clamp(base + glm::vec2(float(i - kMargin), float(j - kMargin)) * kSectorCell, m_origin, m_origin + extent);
+            const glm::vec2 p = glm::clamp(base + glm::vec2(float(i - kMargin), float(j - kMargin)) * kSectorCell, origin, origin + extent);
             L[size_t(j) * S + size_t(i)] = d.generateHeight(p);
         }
     auto local = [&](float fi, float fj) { // bilinear in local sample units
@@ -524,10 +466,11 @@ std::shared_ptr<const TerrainMaps::SectorData> TerrainMaps::computeSector(int sx
     };
     static const float kNear[] = {4.0f, 8.0f, 12.0f, 16.0f, 24.0f, 32.0f};
     static const float kFar[] = {48.0f, 64.0f, 96.0f, 128.0f, 192.0f, 256.0f, 384.0f, 512.0f, 768.0f, 1024.0f};
-    const float shadeRadius = std::max(m_settings.shadeRadius, 0.0f);
+    const float shadeRadius = std::max(settings.shadeRadius, 0.0f);
 
-    auto out = std::make_shared<SectorData>();
-    for (auto& m : out->maps) m.resize(size_t(kSectorSamples) * kSectorSamples);
+    terrain_maps::Sector out;
+    out.values.resize(size_t(kMaps) * kChunkSize);
+    const auto put = [&](TerrainMap map, size_t k, float v) { out.values[size_t(map) * kChunkSize + k] = encode(map, v); };
     for (int j = 0; j < kSectorSamples; ++j) {
         for (int i = 0; i < kSectorSamples; ++i) {
             const size_t k = size_t(j) * kSectorSamples + size_t(i);
@@ -549,54 +492,166 @@ std::shared_ptr<const TerrainMaps::SectorData> TerrainMaps::computeSector(int sx
                     if (r <= shadeRadius) maxTan = std::max(maxTan, (g.at(g.height, p + dir * r) - h0) / r);
                 sky += 1.0f / (1.0f + maxTan * maxTan);
             }
-            out->maps[size_t(TerrainMap::Slope)][k] = encode(TerrainMap::Slope, 1.0f - n.y);
-            out->maps[size_t(TerrainMap::Shade)][k] = encode(TerrainMap::Shade, 1.0f - sky / 8.0f);
-            out->maps[size_t(TerrainMap::Flow)][k] = encode(TerrainMap::Flow, g.at(g.flow, p));
-            out->maps[size_t(TerrainMap::WaterDistance)][k] = encode(TerrainMap::WaterDistance, g.at(g.distance, p));
-            out->maps[size_t(TerrainMap::Moisture)][k] = encode(TerrainMap::Moisture, g.at(g.moisture, p));
-            out->maps[size_t(TerrainMap::WaterDepth)][k] = encode(TerrainMap::WaterDepth, d.waterAt(p, h0).depth);
+            put(TerrainMap::Slope, k, 1.0f - n.y);
+            put(TerrainMap::Shade, k, 1.0f - sky / 8.0f);
+            put(TerrainMap::Flow, k, g.at(g.flow, p));
+            put(TerrainMap::WaterDistance, k, g.at(g.distance, p));
+            put(TerrainMap::Moisture, k, g.at(g.moisture, p));
+            put(TerrainMap::WaterDepth, k, d.waterAt(p, h0).depth);
         }
     }
+    out.stamp = hashOf(out.values.data(), out.values.size(), 0x3A95u);
     return out;
 }
 
-std::shared_ptr<const TerrainMaps::SectorData> TerrainMaps::sector(int sx, int sz) const
+} // namespace
+
+// -----------------------------------------------------------------------------
+// Baking
+// -----------------------------------------------------------------------------
+
+std::filesystem::path TerrainMaps::indexFile(const std::filesystem::path& folder) { return folder / "index.vemapi"; }
+
+TerrainMapBake bakeTerrainMaps(const TerrainData& data, const TerrainMapSettings& settings, float waterLevel, const std::filesystem::path& folder,
+                               const std::function<bool()>& stop)
 {
-    const int64_t key = terrainTileKey(sx, sz);
-    {
-        std::lock_guard lock(m_mutex);
-        if (auto it = m_sectorData.find(key); it != m_sectorData.end()) return it->second;
+    TerrainMapBake done;
+    std::atomic<bool> stopped{false};
+    const auto stopping = [&] {
+        if (stop && stop()) stopped = true;
+        return stopped.load();
+    };
+    TerrainMaps::Global g;
+    sampleGround(data, g);
+    if (!stopping()) traceWater(g, settings, waterLevel);
+    const int side = std::max(1, int(std::ceil(extentOf(data) / kSector - 1e-4f)));
+    std::vector<uint64_t> stamps(size_t(side) * size_t(side));
+    done.chunks = side * side;
+    const auto old = TerrainMaps::open(folder);
+    const bool sameGrid = old && old->m_sectors.x == side;
+    SectorFiles<terrain_maps::Sector> files(folder);
+    std::atomic<int> written{0};
+    std::mutex mutex;
+    // Chunks are worked out first and written after: a bake that is stopped leaves the old files whole.
+    std::vector<terrain_maps::Sector> chunks(stamps.size());
+    jobs::parallelFor(chunks.size(), [&](size_t i) {
+        if (stopping()) return;
+        chunks[i] = bakeChunk(data, g, settings, int(i) % side, int(i) / side);
+        stamps[i] = chunks[i].stamp;
+    });
+    if (stopped) {
+        done.error = "stopped";
+        return done;
     }
-    std::shared_ptr<const SectorData> s;
-    if (m_cache)
-        if (const auto cooked = m_cache->get(sx, sz); cooked && cooked->stamp == sectorStamp(sx, sz)) {
-            auto data = std::make_shared<SectorData>();
-            const size_t n = size_t(kSectorSamples) * kSectorSamples;
-            for (int m = 0; m < kMaps; ++m) data->maps[size_t(m)].assign(cooked->values.begin() + ptrdiff_t(size_t(m) * n),
-                                                                         cooked->values.begin() + ptrdiff_t(size_t(m + 1) * n));
-            s = std::move(data);
-            ++m_read;
+    jobs::parallelFor(chunks.size(), [&](size_t i) {
+        const int sx = int(i) % side, sz = int(i) / side;
+        std::error_code ec;
+        if (sameGrid && old->m_stamps[i] == stamps[i] && std::filesystem::exists(files.file(sx, sz), ec)) return;
+        std::string error;
+        if (terrain_maps::Sector::write(files.file(sx, sz), chunks[i], &error)) {
+            ++written;
+        } else {
+            const std::lock_guard lock(mutex);
+            done.error = error;
         }
-    if (!s) {
-        s = computeSector(sx, sz);
-        ++m_computed;
-    }
-    std::lock_guard lock(m_mutex);
-    return m_sectorData.try_emplace(key, s).first->second;
+    });
+    done.written = written;
+    if (!done.error.empty()) return done;
+    BinaryWriter w;
+    w.put<int32_t>(g.n);
+    w.put(g.origin);
+    w.putVector(g.height);
+    w.putVector(g.flow);
+    w.putVector(g.distance);
+    w.putVector(g.moisture);
+    w.putVector(g.water);
+    w.putVector(g.drawn);
+    if (!terrain_cook::writePacked(folder / "global.vemapg", kGlobalMagic, terrain_maps::kVersion, w.data(), &done.error)) return done;
+    BinaryWriter index;
+    index.put(settings);
+    index.put(waterLevel);
+    index.put(data.origin);
+    index.put(extentOf(data));
+    index.put<int32_t>(side);
+    index.putVector(stamps);
+    terrain_cook::writePacked(TerrainMaps::indexFile(folder), kIndexMagic, terrain_maps::kVersion, index.data(), &done.error);
+    return done;
 }
 
-bool TerrainMaps::cookSector(int sx, int sz, std::string* error) const
+// -----------------------------------------------------------------------------
+// Reading
+// -----------------------------------------------------------------------------
+
+TerrainMaps::~TerrainMaps() = default;
+
+std::shared_ptr<const TerrainMaps> TerrainMaps::open(const std::filesystem::path& folder)
 {
-    if (!m_cache) {
-        if (error) *error = "no cook folder";
-        return false;
-    }
-    global(); // (writes the global maps' file if it was stale)
-    const auto data = computeSector(sx, sz);
-    terrain_maps::Sector s;
-    s.stamp = sectorStamp(sx, sz);
-    for (const auto& m : data->maps) s.values.insert(s.values.end(), m.begin(), m.end());
-    return m_cache->put(sx, sz, std::move(s), error);
+    const auto bytes = terrain_cook::readPacked(indexFile(folder), kIndexMagic, terrain_maps::kVersion);
+    if (!bytes) return nullptr;
+    BinaryReader r(*bytes);
+    std::shared_ptr<TerrainMaps> m(new TerrainMaps);
+    m->m_settings = r.get<TerrainMapSettings>();
+    m->m_waterLevel = r.get<float>();
+    m->m_origin = r.get<glm::vec2>();
+    m->m_extent = r.get<float>();
+    const int side = r.get<int32_t>();
+    m->m_stamps = r.getVector<uint64_t>();
+    if (!r.ok() || side < 1 || m->m_stamps.size() != size_t(side) * size_t(side)) return nullptr;
+    m->m_sectors = {side, side};
+    m->m_folder = folder;
+    m->m_files = std::make_unique<SectorFiles<terrain_maps::Sector>>(folder);
+    return m;
+}
+
+const TerrainMaps::Global& TerrainMaps::global() const
+{
+    std::call_once(m_globalOnce, [this] {
+        auto g = std::make_unique<Global>();
+        if (const auto bytes = terrain_cook::readPacked(m_folder / "global.vemapg", kGlobalMagic, terrain_maps::kVersion)) {
+            BinaryReader r(*bytes);
+            g->n = r.get<int32_t>();
+            g->origin = r.get<glm::vec2>();
+            for (auto* v : {&g->height, &g->flow, &g->distance, &g->moisture}) *v = r.getVector<float>();
+            g->water = r.getVector<uint8_t>();
+            g->drawn = r.getVector<uint8_t>();
+            const size_t count = size_t(std::max(g->n, 0)) * size_t(std::max(g->n, 0));
+            bool whole = r.ok() && g->n >= 2 && g->water.size() == count && g->drawn.size() == count;
+            for (const auto* v : {&g->height, &g->flow, &g->distance, &g->moisture}) whole = whole && v->size() == count;
+            if (!whole) g->n = 0;
+        }
+        if (g->n == 0) { // (missing: dry, flat ground)
+            log::warn("Terrain maps: {} can't be read; bake them again", (m_folder / "global.vemapg").string());
+            *g = {};
+            g->n = 2;
+            g->origin = m_origin;
+            g->height = g->flow = g->moisture = std::vector<float>(4, 0.0f);
+            g->distance.assign(4, kMaxDistance);
+            g->water = g->drawn = std::vector<uint8_t>(4, 0);
+        }
+        m_global = std::move(g);
+    });
+    return *m_global;
+}
+
+bool TerrainMaps::current(const TerrainData& data, const TerrainMapSettings& settings, float waterLevel) const
+{
+    if (!(settings == m_settings) || waterLevel != m_waterLevel || data.origin != m_origin || extentOf(data) != m_extent) return false;
+    const Global& baked = global();
+    Global now;
+    sampleGround(data, now);
+    if (now.n != baked.n || now.drawn != baked.drawn) return false;
+    for (size_t i = 0; i < now.height.size(); ++i)
+        if (std::abs(now.height[i] - baked.height[i]) > 0.25f) return false;
+    return true;
+}
+
+uint64_t TerrainMaps::areaStamp(glm::vec4 area) const
+{
+    const auto chunk = [&](float v, float origin) { return std::clamp(int(std::floor((v - origin) / kSector)), 0, m_sectors.x - 1); };
+    uint64_t h = 0x3A95u;
+    for (int z = chunk(area.y, m_origin.y); z <= chunk(area.w, m_origin.y); ++z)
+        for (int x = chunk(area.x, m_origin.x); x <= chunk(area.z, m_origin.x); ++x) h = hashOf(m_stamps[size_t(z) * size_t(m_sectors.x) + size_t(x)], h);
+    return h == 0 ? 1 : h;
 }
 
 float TerrainMaps::value(TerrainMap map, glm::vec2 p) const
@@ -605,11 +660,15 @@ float TerrainMaps::value(TerrainMap map, glm::vec2 p) const
     const int per = kSectorSamples - 1;
     const int sx = std::clamp(int(std::floor(u.x / float(per))), 0, m_sectors.x - 1);
     const int sz = std::clamp(int(std::floor(u.y / float(per))), 0, m_sectors.y - 1);
-    const auto s = sector(sx, sz);
+    const auto s = m_files->get(sx, sz);
+    if (!s) {
+        log::warnOnce("Terrain maps: a chunk is missing in " + m_folder.string() + "; bake them again");
+        return 0.0f;
+    }
     const glm::vec2 l = glm::clamp(u - glm::vec2(float(sx * per), float(sz * per)), glm::vec2(0.0f), glm::vec2(float(per)));
     const int i = std::min(int(l.x), per - 1), j = std::min(int(l.y), per - 1);
     const float fx = l.x - float(i), fz = l.y - float(j);
-    const std::vector<uint8_t>& v = s->maps[size_t(map)];
+    const uint8_t* v = &s->values[size_t(map) * kChunkSize];
     auto at = [&](int a, int b) { return decode(map, v[size_t(b) * kSectorSamples + size_t(a)]); };
     return glm::mix(glm::mix(at(i, j), at(i + 1, j), fx), glm::mix(at(i, j + 1), at(i + 1, j + 1), fx), fz);
 }

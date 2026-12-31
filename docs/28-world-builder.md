@@ -440,6 +440,18 @@ Scene setup: `heightRange` must match the recipe, and `proceduralOnHeightmap`
 and `borderHeight` / `borderNoise` should be 0, or the engine adds its own
 hills and rim over the bake.
 
+### World chunks
+
+What the engine streams in 256 m chunks, and what that means for a baked world:
+
+| | Per chunk? |
+|---|---|
+| Cooked terrain, foliage, grass, navigation | Yes, for any terrain, baked worlds included |
+| Terrain maps | Yes: a file per chunk, only changed ones are written |
+| `height.r16`, `biomes.png` | No: one file each for the whole world, loaded whole (32 MB for 8 km) |
+| Cooking again after a bake | No: any change to those files makes every chunk stale (E4, not built) |
+| Placed objects | Yes, with a `WorldStreamer` in the scene and `Streaming` on what should stream; the World Builder sets up neither |
+
 ## 11. The World Builder window
 
 Window > World Builder in the editor. It opens
@@ -464,13 +476,18 @@ the world of the open scene's `Terrain`, or one picked at the top left.
   The scene's terrain loads the new files by itself; rivers and roads follow the
   ground, buildings and levelled ground keep their height. Click an empty place
   to read what the checks found.
+- **Terrain maps** (moisture, water, shade...: [06-world.md](06-world.md)) are baked
+  after the land, once the scene's rivers have followed it, into `baked/maps/`.
+  Their settings show with nothing selected, when the open scene uses this
+  world. `veworld bake` doesn't make them (it has no scene, so no rivers):
+  `vecook --world-only --world <scene>` does.
 - `land.json` stays a file to edit by hand as well: `comment`s are kept, a feature
   is one line, and a change on disk is read again (or asked about when there are
   unsaved changes). Usual settings and line breaks inside a feature are not kept.
 
 **Not in it yet:** painted worlds; making a new world, and setting up a scene for
 one; the recipe's layers (erosion, dunes: `world.json`, read again when it
-changes); overlays for slope and flow; locks (phase 4).
+changes); overlays for the terrain maps; locks (phase 4).
 
 ## 12. Checks
 

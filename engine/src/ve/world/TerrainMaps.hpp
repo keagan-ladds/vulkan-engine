@@ -11,24 +11,21 @@
 //   moisture       0 dry .. 1 wet: rainfall, nearness to water, flow
 //   waterDepth     metres of water over the ground (rivers, lakes, the sea; 0 on land)
 //
-// Two passes, as in the proposal:
+// They are baked, never worked out in a game: the editor (World Builder, or
+// Bake maps on the Terrain) and `vecook --world` call bakeTerrainMaps(), which
+// writes a folder of files, one per 256 m chunk, so that a big world reads only
+// what is near and a new bake replaces only the chunks that changed. A game
+// reads them through TerrainMaps (Terrain::mapsFolder, Terrain::maps()).
+//
+// The bake has two passes:
 //   - global, every 16 m over the whole terrain: heights, then pits filled
 //     (priority flood) so water always finds a way out, flow accumulation,
 //     water (lakes, upstream area >= riverArea, and the authored rivers and
 //     lakes: TerrainData::waterAt), the distance to it
 //     (exact Euclidean transform), moisture;
-//   - per 256 m sector, every 4 m: slope and shade from the heights there
-//     (shade: horizon angles in 8 directions, near ones from the sector's own
+//   - per 256 m chunk, every 4 m: slope and shade from the heights there
+//     (shade: horizon angles in 8 directions, near ones from the chunk's own
 //     samples, far ones from the global heights), the global maps refined.
-// Both come from TerrainData::generateHeight, so they don't depend on whether
-// the snapshot reads cooked tiles.
-//
-// Everything is computed when first asked for (thread-safe: foliage and grass
-// workers ask). With a cook folder, the global maps and the sector maps are
-// cooked (`<terrain cook folder>/maps/`): a sector's stamp hashes what it's
-// made from (the terrain sectors under it, the global maps around it), so an
-// edit far away that doesn't change the water around a sector leaves it
-// current. Terrain cooks them with its sectors (background, vecook --world).
 //
 // Rules use them through FoliageType::environment / GrassLayer::environment
 // ("moisture:0.5..1, slope:0..0.3": see TerrainMapRule).
@@ -37,10 +34,13 @@
 #include "ve/world/TerrainCook.hpp"
 
 #include <glm/glm.hpp>
+#include <nlohmann/json.hpp>
 
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <filesystem>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -69,13 +69,24 @@ const char* terrainMapName(TerrainMap map);
 /// The map with that name (case-insensitive), or nullopt.
 std::optional<TerrainMap> terrainMapByName(std::string_view name);
 
-/// How the maps are made (Terrain fields, map* in the inspector).
+/// How the maps are made: "maps" in a world's world.json, or settings.json in the maps' folder.
 struct TerrainMapSettings {
     float riverArea = 0.5f;     ///< Upstream area (km^2) from which a water course counts as water (for waterDistance / moisture).
     float wetDistance = 120.0f; ///< Moisture falls to 37% this far (m) from water.
     float rainfall = 0.25f;     ///< Moisture everywhere, before water (0..1).
     float shadeRadius = 400.0f; ///< How far (m) shade looks for the horizon.
     bool operator==(const TerrainMapSettings&) const = default; ///< Same settings.
+
+    /// From JSON with these members' names; missing ones keep their defaults, others are ignored.
+    static TerrainMapSettings fromJson(const nlohmann::json& json);
+    nlohmann::ordered_json toJson() const; ///< See fromJson().
+    /// The file with the settings of the maps in `folder`: the world.json of the
+    /// world whose baked/maps it is, else settings.json in the folder.
+    static std::filesystem::path file(const std::filesystem::path& folder);
+    /// The settings for the maps in `folder` (defaults when there is no file, or none in it).
+    static TerrainMapSettings load(const std::filesystem::path& folder);
+    /// Writes them; the rest of a world.json stays as it is. False (and `error`) on failure.
+    bool save(const std::filesystem::path& folder, std::string* error = nullptr) const;
 };
 
 /// A rule on maps: keep a candidate where `map` is within [low, high], fading
@@ -93,16 +104,16 @@ struct TerrainMapRule {
 };
 
 namespace terrain_maps {
-/// Bump when what the maps compute changes: every map recooks.
-constexpr uint32_t kVersion = 4;
+/// Bump when what the maps compute changes: old files don't load: bake again.
+constexpr uint32_t kVersion = 5;
 constexpr float kGlobalCell = 16.0f; ///< Global pass spacing (m).
 constexpr float kSectorCell = 4.0f;  ///< Sector pass spacing (m).
 constexpr int kSectorSamples = 65;   ///< Samples per sector side (256 m / 4 m + 1).
 constexpr int kMaps = int(TerrainMap::Count); ///< Maps per sample.
 
-/// One cooked sector: every map, 8 bits per sample.
+/// One baked chunk: every map, 8 bits per sample.
 struct Sector {
-    uint64_t stamp = 0;          ///< What it was computed from (TerrainMaps::sectorStamp).
+    uint64_t stamp = 0;          ///< Hash of `values`.
     std::vector<uint8_t> values; ///< [map][kSectorSamples^2].
     /// Reads a sector file (nullopt if missing, unreadable or another version).
     static std::optional<Sector> read(const std::filesystem::path& file);
@@ -112,77 +123,66 @@ struct Sector {
 };
 } // namespace terrain_maps
 
-/// The environmental maps of one terrain snapshot. Thread-safe; keep the
-/// shared_ptr while using it (Terrain::maps() makes them).
+/// What bakeTerrainMaps() did.
+struct TerrainMapBake {
+    int chunks = 0;    ///< Chunks there are.
+    int written = 0;   ///< Chunks written: the others were the same already.
+    std::string error; ///< Why it failed; empty = it didn't.
+};
+
+/// Works out the maps of a terrain and writes them into `folder` (made if needed).
+/// Uses every core: call it from a worker. A game never does.
+/// @param waterLevel the Terrain's: ground below it is a lake (m)
+/// @param stop asked now and then; true ends the bake, and the old maps stay in use
+TerrainMapBake bakeTerrainMaps(const TerrainData& data, const TerrainMapSettings& settings, float waterLevel,
+                               const std::filesystem::path& folder, const std::function<bool()>& stop = {});
+
+/// Baked maps, read from their files as places are asked for. Thread-safe; keep
+/// the shared_ptr while using it (Terrain::maps()).
 class TerrainMaps {
 public:
-    /// Maps over `data`. `cookFolder` empty = nothing cooked (computed when
-    /// needed). `previous` (same terrain before an edit inside `changed`, x0
-    /// z0 x1 z1) lets the global pass resample only that area.
-    TerrainMaps(std::shared_ptr<const TerrainData> data, TerrainMapSettings settings, float waterLevel,
-                const std::filesystem::path& cookFolder = {}, std::shared_ptr<const TerrainMaps> previous = nullptr,
-                glm::vec4 changed = glm::vec4(1e30f, 1e30f, -1e30f, -1e30f));
+    /// The maps in `folder`; null when none are baked there (or by another version).
+    static std::shared_ptr<const TerrainMaps> open(const std::filesystem::path& folder);
     ~TerrainMaps();
     TerrainMaps(const TerrainMaps&) = delete;
     TerrainMaps& operator=(const TerrainMaps&) = delete;
 
-    /// A map's value at world x, z (bilinear between the 4 m samples; map units).
+    /// A map's value at world x, z (bilinear between the 4 m samples; map units). 0 where a chunk's file is missing.
     float value(TerrainMap map, glm::vec2 p) const;
-    /// The global pass's value (16 m, no sector work): coarse but cheap.
+    /// The global pass's value (16 m, reads no chunk): coarse but cheap.
     float globalValue(TerrainMap map, glm::vec2 p) const;
-    /// Hash of what the maps in the world rectangle `area` come from
-    /// (foliage / grass cooking stamps); 0 when nothing is cooked.
+    /// Hash of the maps in the world rectangle `area` (x0 z0 x1 z1), for what is cooked from them.
     uint64_t areaStamp(glm::vec4 area) const;
+    /// Whether a bake now would find the same: the settings, the ground (within
+    /// 0.25 m every 16 m) and the water drawn in the scene. Samples the whole terrain: for a worker, in tools.
+    bool current(const TerrainData& data, const TerrainMapSettings& settings, float waterLevel) const;
 
-    /// Sectors per side (x, z): 256 m, from the terrain's origin.
+    /// Chunks per side (x, z): 256 m, from the terrain's origin.
     glm::ivec2 sectorCount() const { return m_sectors; }
-    /// Hash of what sector (sx, sz)'s maps come from.
-    uint64_t sectorStamp(int sx, int sz) const;
-    /// Whether sector (sx, sz) has a current cooked file.
-    bool sectorCurrent(int sx, int sz) const;
-    /// Computes sector (sx, sz) and writes its file (and the global maps' file
-    /// if missing). False (and `error`) without a cook folder or on failure.
-    bool cookSector(int sx, int sz, std::string* error = nullptr) const;
-    /// Whether the global maps came from (or were written to) their cooked file.
-    bool globalCooked() const;
-
     /// A picture of a map over `area` (world x0 z0 x1 z1), `width` pixels wide
     /// (height by aspect), colour-ramped, water drawn blue: F1 > World maps, tests.
     ImagePixels image(TerrainMap map, glm::vec4 area, int width) const;
-
-    /// Sectors computed live / read from cooked files so far (stats).
-    uint32_t sectorsComputed() const { return m_computed.load(); }
-    uint32_t sectorsRead() const { return m_read.load(); } ///< See sectorsComputed.
-    const TerrainMapSettings& settings() const { return m_settings; } ///< As made.
+    /// Chunks read from their files so far (stats).
+    size_t sectorsRead() const { return m_files->loaded(); }
+    /// The file a bake writes last: its time changes with the maps.
+    static std::filesystem::path indexFile(const std::filesystem::path& folder);
 
 private:
+    friend TerrainMapBake bakeTerrainMaps(const TerrainData&, const TerrainMapSettings&, float, const std::filesystem::path&, const std::function<bool()>&);
     struct Global;
-    struct SectorData {
-        std::array<std::vector<uint8_t>, terrain_maps::kMaps> maps; ///< kSectorSamples^2 each
-    };
-    const Global& global() const; ///< the global pass (computed / read on first use)
-    std::shared_ptr<const SectorData> sector(int sx, int sz) const;
-    std::shared_ptr<const SectorData> computeSector(int sx, int sz) const;
-    float decode(TerrainMap map, uint8_t v) const;
-    uint8_t encode(TerrainMap map, float v) const;
+    TerrainMaps() = default;
+    const Global& global() const; ///< the 16 m maps (read on first use)
 
-    std::shared_ptr<const TerrainData> m_data;
     TerrainMapSettings m_settings;
     float m_waterLevel = 0.0f;
     glm::vec2 m_origin{0.0f};
+    float m_extent = 0.0f; ///< the terrain's side (m)
     glm::ivec2 m_sectors{0};
-    std::shared_ptr<SectorFiles<terrain_maps::Sector>> m_cache;
-    std::filesystem::path m_globalFile;
-    mutable std::shared_ptr<const TerrainMaps> m_previous; ///< (released once the global pass ran)
-    glm::vec4 m_changed;
-
+    std::vector<uint64_t> m_stamps; ///< each chunk's Sector::stamp, row by row
+    std::filesystem::path m_folder;
+    mutable std::unique_ptr<SectorFiles<terrain_maps::Sector>> m_files;
     mutable std::once_flag m_globalOnce;
     mutable std::unique_ptr<Global> m_global;
-    mutable std::atomic<bool> m_globalReady{false}; ///< m_global is set (other snapshots may read it)
-    mutable std::mutex m_mutex;
-    mutable std::unordered_map<int64_t, std::shared_ptr<const SectorData>> m_sectorData;
-    mutable std::unordered_map<int64_t, uint64_t> m_stamps;
-    mutable std::atomic<uint32_t> m_computed{0}, m_read{0};
 };
 
 } // namespace ve

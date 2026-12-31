@@ -5,6 +5,9 @@ compile_commands.json
 imgui.ini
 __pycache__/
 sandbox/assets/terrain/bigworld.r16
+# baked terrain maps: vecook --world-only --world <scene>, or Bake maps in the editor
+sandbox/assets/terrain/*_maps/*
+!sandbox/assets/terrain/*_maps/settings.json
 tools/blender/menu/cache/
 sandbox/assets/worlds/*/baked/*
 !sandbox/assets/worlds/*/baked/network.prefab
