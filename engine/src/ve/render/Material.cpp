@@ -95,9 +95,41 @@ const GpuMaterial& Material::data() const
     return m_renderer->materialData(m_index);
 }
 
+void Material::setShader(std::shared_ptr<Shader> shader)
+{
+    m_shader = std::move(shader);
+    for (const Follower& f : m_followers)
+        if (const auto m = f.material.lock()) m->setShader(m_shader);
+}
+
+void Material::addFollower(const std::shared_ptr<Material>& copy, uint32_t ownParams)
+{
+    copy->setShader(m_shader);
+    for (uint32_t s = 0; s < kMaterialParamCount; ++s)
+        if (!(ownParams & (1u << s))) copy->setVector(s, vector(s));
+    for (uint32_t s = 0; s < kMaterialTextureCount; ++s) {
+        if (m_textures[s]) copy->setTexture(s, m_textures[s]);
+        else copy->setTextureIndex(s, textureIndex(s));
+    }
+    std::erase_if(m_followers, [](const Follower& f) { return f.material.expired(); });
+    m_followers.push_back({copy, ownParams});
+}
+
+std::vector<std::shared_ptr<Material>> Material::followers() const
+{
+    std::vector<std::shared_ptr<Material>> out;
+    for (const Follower& f : m_followers)
+        if (auto m = f.material.lock()) out.push_back(std::move(m));
+    return out;
+}
+
 void Material::setVector(uint32_t slot, const glm::vec4& value)
 {
-    if (slot < kMaterialParamCount) data().params[slot] = value;
+    if (slot >= kMaterialParamCount) return;
+    data().params[slot] = value;
+    for (const Follower& f : m_followers)
+        if (!(f.ownParams & (1u << slot)))
+            if (const auto m = f.material.lock()) m->setVector(slot, value);
 }
 
 glm::vec4 Material::vector(uint32_t slot) const
@@ -110,6 +142,8 @@ void Material::setTexture(uint32_t slot, std::shared_ptr<Texture> texture)
     if (slot >= kMaterialTextureCount) return;
     data().textures[slot] = texture ? texture->index() : kInvalidIndex;
     m_textures[slot] = std::move(texture);
+    for (const Follower& f : m_followers)
+        if (const auto m = f.material.lock()) m->setTexture(slot, m_textures[slot]);
 }
 
 void Material::setTextureIndex(uint32_t slot, uint32_t bindlessIndex)
@@ -117,6 +151,8 @@ void Material::setTextureIndex(uint32_t slot, uint32_t bindlessIndex)
     if (slot >= kMaterialTextureCount) return;
     data().textures[slot] = bindlessIndex;
     m_textures[slot].reset();
+    for (const Follower& f : m_followers)
+        if (const auto m = f.material.lock()) m->setTextureIndex(slot, bindlessIndex);
 }
 
 uint32_t Material::textureIndex(uint32_t slot) const
@@ -302,6 +338,19 @@ StandardMaterial& StandardMaterial::setWindBranch(float sway)
     v.x = std::max(0.0f, sway);
     setVector(kWindBranchParam, v);
     return *this;
+}
+
+std::shared_ptr<StandardMaterial> StandardMaterial::windCopy(float sway, float flutter, float height, float branch)
+{
+    const glm::vec4 bend(std::max(0.0f, sway), std::max(0.0f, flutter), height, 0.0f); // (as setWind stores it)
+    for (const std::shared_ptr<Material>& m : followers())
+        if (m->vector(kWindParam) == bend && m->vector(kWindBranchParam).x == std::max(0.0f, branch))
+            if (auto same = std::dynamic_pointer_cast<StandardMaterial>(m)) return same;
+    auto copy = std::make_shared<StandardMaterial>(*m_renderer);
+    copy->setWind(sway, flutter, height).setWindBranch(branch);
+    copy->name = name;
+    addFollower(copy, (1u << kWindParam) | (1u << kWindBranchParam));
+    return copy;
 }
 
 StandardMaterial& StandardMaterial::setTranslucency(float amount, const glm::vec3& color)

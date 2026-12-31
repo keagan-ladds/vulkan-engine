@@ -195,8 +195,10 @@ public:
     int meshLevels = 3;
     /// Wind sway (StandardMaterial::setWind on the model's materials; the
     /// impostor stays still): metres the top of the model moves per m/s of
-    /// wind. 0 = still; ~0.02-0.04 for trees, more for palms. Models shared
-    /// by several types share the last type's setting.
+    /// wind. 0 = still; ~0.02-0.04 for trees, more for palms. The type's own:
+    /// others may use the same model or material file with another wind
+    /// (each sways by a copy, StandardMaterial::windCopy). `states` sway
+    /// with the plant where they use its materials, by its height.
     float windSway = 0.0f;
     /// Quick small shaking of the leaves (m per m/s; ~0.002-0.006): where the
     /// model's painted wind weights put it (Vertex::wind.y), or growing with
@@ -241,10 +243,12 @@ private:
     std::shared_ptr<const FoliageMeshes> buildMeshes(Renderer& renderer, const std::string& meshPath, const std::string& libraryName,
                                                      const std::string& owner, bool bakeImpostor);
     std::string meshKey() const;
-    void applyWind(); ///< windSway / windFlutter onto the meshes' materials (when changed)
+    void applyWind(); ///< m_meshes and m_stateMeshes from the built ones, with this type's wind (when changed)
     std::string m_meshKey;
-    glm::vec3 m_windApplied{-1.0f}; ///< (sway, flutter, branch) last applied to m_meshes
-    std::shared_ptr<const FoliageMeshes> m_meshes;
+    glm::vec3 m_windApplied{-1.0f}; ///< (sway, flutter, branch) m_meshes was made with
+    std::shared_ptr<const FoliageMeshes> m_built;  ///< as loaded: with the materials others may share
+    std::vector<std::pair<std::string, std::shared_ptr<const FoliageMeshes>>> m_builtStates; ///< (the same, of the states)
+    std::shared_ptr<const FoliageMeshes> m_meshes; ///< m_built with materials that have this type's wind
     std::vector<std::pair<std::string, std::shared_ptr<const FoliageMeshes>>> m_stateMeshes;
 };
 

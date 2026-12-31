@@ -363,6 +363,15 @@ stay planted; each instance gets its own phase, and gusts follow the wind
 slot's gustiness (`frame.globalParams[0]`). Shadows bend the same way, and
 the sway is in the motion vectors, so TAA and DLSS keep swaying leaves sharp.
 
+The wind is each layer's own, also where layers use the same `.material` file
+or model: it goes on a copy of the material (`StandardMaterial::windCopy`),
+one per wind and height, so a palm and a knee-high herb can share a leaf
+atlas. A copy follows the material it was made from: editing the file shows
+on every plant. It adds no draw calls (a layer's variants are drawn on their
+own anyway). The shared material itself stays still, for props that use it.
+A state's meshes sway with the plant where they use its materials, by the
+plant's height, so a stump hardly moves.
+
 That bend moves a plant as one piece. A model says which of its parts move
 on their own with **painted wind weights**, four values a vertex
 (`Vertex::wind`, bytes for 0..1; in a glTF the `_WIND` attribute, a VEC3 or

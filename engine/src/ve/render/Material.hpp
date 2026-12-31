@@ -240,7 +240,7 @@ public:
     /// The shader, shared.
     const std::shared_ptr<Shader>& shaderPtr() const { return m_shader; }
     /// Switches the shader (the parameters stay; they must mean the same to the new one).
-    void setShader(std::shared_ptr<Shader> shader) { m_shader = std::move(shader); }
+    void setShader(std::shared_ptr<Shader> shader);
 
     /// Raw parameter access (slots 0..11 = vec4 params, 0..15 = texture indices).
     void setVector(uint32_t slot, const glm::vec4& value);
@@ -271,6 +271,19 @@ protected:
     std::shared_ptr<Shader> m_shader;  ///< The shader it draws with.
     uint32_t m_index = kInvalidIndex;  ///< Its slot in the material buffer.
     std::array<std::shared_ptr<Texture>, kMaterialTextureCount> m_textures;  ///< Textures kept alive per slot.
+    /// Makes `copy` the same as this material now, and keeps it so: every later
+    /// change of this one's shader, parameters and textures reaches it too.
+    /// @param ownParams bit s = parameter slot s stays the copy's own
+    void addFollower(const std::shared_ptr<Material>& copy, uint32_t ownParams);
+    /// The live materials that follow this one (addFollower).
+    std::vector<std::shared_ptr<Material>> followers() const;
+
+private:
+    struct Follower {
+        std::weak_ptr<Material> material;
+        uint32_t ownParams = 0; ///< bit s = parameter slot s isn't passed on
+    };
+    std::vector<Follower> m_followers;
 };
 
 /// Engine internal: which GpuMaterial slots changed and which per-frame material
@@ -462,6 +475,15 @@ public:
     /// @param height metres above the origin where the sway is `sway` (<= 0: 10)
     /// @param windSlot frame.globalParams index holding the wind (0..7)
     StandardMaterial& setWind(float sway, float flutter = 0.0f, float height = 10.0f, uint32_t windSlot = 0);
+    /// This material with a wind of its own, for one use of a material that
+    /// others share (a plant whose neighbours are taller, or sway less). The
+    /// copy follows this one: whatever is changed here later (a material file
+    /// edited while it is in use, setBaseColor...) shows on it too, except the
+    /// wind (setWind, setWindBranch), which is each one's own. Asking again
+    /// for the same wind gives the same copy while someone still holds it.
+    /// @param sway,flutter,height as setWind's (wind slot 0)
+    /// @param branch as setWindBranch's
+    std::shared_ptr<StandardMaterial> windCopy(float sway, float flutter, float height, float branch);
     /// The wind sway amount (params[10].x; 0 = still).
     float windSway() const { return vector(kWindParam).x; }
     static constexpr uint32_t kWindBranchParam = 14; ///< params slot of the branch sway (x: setWindBranch)

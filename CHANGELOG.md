@@ -2071,6 +2071,12 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   `TerrainBiome`, `TerrainMaterial`.
 
 ### Fixed
+- **Foliage layers that share a material sway by their own wind**: `FoliageType` wrote its sway, flutter, branch sway and height
+  into the materials of its meshes, so of the layers using one `.material` file (or one model) the last one's counted for all:
+  a palm's fronds beside knee-high herbs moved off its trunk. Each layer's wind now goes on a copy that follows the shared
+  material (new: `StandardMaterial::windCopy`); variants of different height in one layer get their own too. No more draw calls.
+  Editing a material file no longer stops the wind of the plants using it. A mesh placed by hand with a plant's material no
+  longer sways because the plant does: use `windCopy` or `setWind`. Test: `render.wind_shared_material`.
 - **Play in the editor's view showed the game from the editor's camera** in scenes without a Camera of their own, whose game makes
   one with its player: it looked as if the player couldn't be moved. The view goes to the game's camera as soon as there
   is one. The game also gets the keys and the mouse at once: before, they stayed with the toolbar Play was pressed in.

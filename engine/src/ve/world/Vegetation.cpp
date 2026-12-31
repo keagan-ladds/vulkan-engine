@@ -35,6 +35,7 @@
 #include <filesystem>
 #include <map>
 #include <sstream>
+#include <unordered_set>
 
 namespace ve {
 
@@ -278,11 +279,11 @@ std::shared_ptr<const FoliageMeshes> FoliageType::meshes(Renderer& r)
         return m_meshes;
     }
     m_meshKey = std::move(key);
-    m_windApplied = glm::vec3(-1.0f); // new materials
+    m_windApplied = glm::vec3(-1.0f); // new meshes
     const std::string owner = "FoliageType '" + gameObject().name() + "'";
-    m_meshes = buildMeshes(r, mesh, library, owner, impostor);
+    m_built = buildMeshes(r, mesh, library, owner, impostor);
     // Extra states: "Name = library name or glTF path(s)"; a spec with a '.' is a file.
-    m_stateMeshes.clear();
+    m_builtStates.clear();
     for (const std::string& entry : str::split(states, ';')) {
         const size_t eq = entry.find('=');
         const std::string name = str::trim(std::string_view(entry).substr(0, eq));
@@ -293,7 +294,7 @@ std::shared_ptr<const FoliageMeshes> FoliageType::meshes(Renderer& r)
             sm = buildMeshes(r, file ? spec : std::string(), file ? std::string() : spec, owner + " state '" + name + "'", false);
             if (!sm) log::warnOnce(owner + ": state '" + name + "' has no meshes (" + spec + ")");
         }
-        m_stateMeshes.push_back({name, sm ? sm : std::make_shared<FoliageMeshes>()});
+        m_builtStates.push_back({name, sm ? sm : std::make_shared<FoliageMeshes>()});
     }
     applyWind();
     return m_meshes;
@@ -302,15 +303,41 @@ std::shared_ptr<const FoliageMeshes> FoliageType::meshes(Renderer& r)
 void FoliageType::applyWind()
 {
     const glm::vec3 wind(std::max(0.0f, windSway), std::max(0.0f, windFlutter), std::max(0.0f, windBranch));
-    if (!m_meshes || wind == m_windApplied) return;
+    if (wind == m_windApplied) return;
     m_windApplied = wind;
-    for (const std::vector<InstanceLod>& chain : m_meshes->variants) {
-        if (chain.empty() || !chain.front().mesh) continue;
-        // The sway is given at the model's top (setWind's height).
-        const float top = std::max(chain.front().mesh->bounds().max.y, 0.1f);
-        for (const InstanceLod& lod : chain)
-            for (const std::shared_ptr<Material>& m : lod.materials)
-                if (auto* sm = dynamic_cast<StandardMaterial*>(m.get())) sm->setWind(wind.x, wind.y, top).setWindBranch(wind.z);
+    m_meshes = m_built;
+    m_stateMeshes = m_builtStates;
+    if (!m_built) return;
+    // Other types may use the same materials (a .material file, a glTF or a
+    // library entry is loaded once) with another wind or height: this type's
+    // wind goes on copies, one per height.
+    std::unordered_set<const Material*> plant;
+    auto withWind = [&](std::vector<InstanceLod>& chain, float top, bool state) {
+        for (InstanceLod& lod : chain)
+            for (std::shared_ptr<Material>& m : lod.materials) {
+                auto* sm = dynamic_cast<StandardMaterial*>(m.get());
+                if (!sm) continue; // (none, or an impostor's: still)
+                if (!state) plant.insert(sm);
+                else if (!plant.contains(sm)) continue; // (a stump's or a log's own: as it is)
+                const glm::vec4 own = sm->vector(StandardMaterial::kWindParam);
+                if (wind == glm::vec3(0.0f) && own.x <= 0.0f && own.y <= 0.0f && sm->windBranch() <= 0.0f) continue; // still already
+                m = sm->windCopy(wind.x, wind.y, top, wind.z);
+            }
+    };
+    // The sway is given at the model's top (setWind's height).
+    std::vector<float> tops;
+    auto meshes = std::make_shared<FoliageMeshes>(*m_built);
+    for (std::vector<InstanceLod>& chain : meshes->variants) {
+        const bool empty = chain.empty() || !chain.front().mesh;
+        tops.push_back(empty ? 0.1f : std::max(chain.front().mesh->bounds().max.y, 0.1f));
+        if (!empty) withWind(chain, tops.back(), false);
+    }
+    m_meshes = std::move(meshes);
+    // A state bends like the plant it was: by the plant's height, not its own.
+    for (auto& [name, meshesOf] : m_stateMeshes) {
+        auto state = std::make_shared<FoliageMeshes>(*meshesOf);
+        for (size_t v = 0; v < state->variants.size() && !tops.empty(); ++v) withWind(state->variants[v], tops[v % tops.size()], true);
+        meshesOf = std::move(state);
     }
 }
 
