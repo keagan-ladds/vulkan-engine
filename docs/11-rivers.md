@@ -36,7 +36,7 @@ plane stays the sea). (Under water was a non-goal at first: it is section 15.)
 | Stamps | analytic only: Flatten (to a height, + noise pools) or Raise (a cone / dome, + ridged noise) | `TerrainStampShape` (Terrain.hpp:137), `TerrainData::baseHeight` (Terrain.cpp:375) |
 | Water | `vfx::Water`: **one flat plane** (default 640 m) at its object's height. `water.frag` does depth-tinted colour, procedural-noise ripples, sky reflection, sun glint, shore foam from scene depth, rain, and ray-traced reflections in the `.rt` variant | `effects/src/vfx/Water.*`, `effects/shaders/water.frag` |
 | Water level | `Terrain::waterLevel`: one height for the whole world. Ground below it turns to mud; the maps treat everything below it as lakes | Terrain.cpp:501, `TerrainMaps` |
-| Rivers in the maps | made up from flow: an upstream area of at least `mapRiverArea` km² counts as water for `waterDistance` and `moisture`. Not drawn | `TerrainMaps.hpp` |
+| Rivers in the maps | made up from flow: an upstream area of at least `riverArea` km² counts as water for `waterDistance` and `moisture`. Not drawn | `TerrainMaps.hpp` |
 | Vegetation | `FoliageExclusion` with `spline` (a corridor), sub-biome `TerrainMask`s, biome rules, `environment` rules on the maps | `world/Vegetation.hpp` |
 | Cooking | per 256 m sector, stamped with a hash of the sources reaching it; roads and stamps are sources | 08-world-streaming.md |
 
@@ -387,7 +387,7 @@ until the spline flow shows where it falls short.
   water"), mentioned as a future step in 06-world.md, become easy here.
 - **Environmental maps**: the global pass rasterises the authored water (wet
   samples from `water(x, z)`) as water sources for `waterDistance` and
-  `moisture`, on top of the flow-derived rivers (`mapRiverArea`), which stay
+  `moisture`, on top of the flow-derived rivers (`riverArea`), which stay
   for worlds without authored water. A new map, `waterDepth`, lets rules place
   things by depth. Savanna's fever trees then follow the rivers you draw.
 - **Navigation**: water deeper than an agent's wading depth becomes a

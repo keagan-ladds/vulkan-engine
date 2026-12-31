@@ -42,6 +42,10 @@ namespace ve {
 // -----------------------------------------------------------------------------
 
 namespace {
+
+// (after a layer's name)
+constexpr const char* kNoMaps = "' has environment rules, but the terrain's maps aren't baked: they count as met everywhere (Bake maps on the Terrain)";
+
 struct LibraryEntry {
     MeshLibrary::Builder builder;
     std::shared_ptr<const FoliageMeshes> built;
@@ -693,6 +697,7 @@ void Foliage::rebuild()
         LayerDensity density{parseBiomeWeights(t->biomes, *td, "FoliageType '" + layerName + "'"), t->biomeThreshold, layerName,
                              TerrainMapRule::parse(t->environment, &envError)};
         if (!envError.empty()) log::warnOnce(self + ": layer '" + layerName + "' environment: " + envError);
+        if (!maps && !density.environment.empty()) log::warnOnce(self + ": layer '" + layerName + kNoMaps);
         l.density = makeDensity(td, maps, density);
         for (const auto& [other, radius] : parseNameValues(t->avoid)) {
             const int index = layerIndex(other);
@@ -1068,7 +1073,10 @@ std::function<glm::vec4(glm::vec2)> GrassLayer::makeMask(const std::shared_ptr<c
     if (!envError.empty()) log::warnOnce(self + " environment: " + envError);
     std::shared_ptr<const TerrainMaps> maps;
     if (!rules.empty())
-        if (const Terrain* terrain = Terrain::find(scene())) maps = terrain->maps();
+        if (const Terrain* terrain = Terrain::find(scene())) {
+            maps = terrain->maps();
+            if (!maps) log::warnOnce("GrassLayer '" + name() + kNoMaps);
+        }
     const auto s = uint32_t(seed);
     // Copies of the settings (not `this`): windowed grass bakes on a worker
     // thread, which must not read a layer being edited or destroyed.

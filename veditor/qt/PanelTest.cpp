@@ -82,6 +82,7 @@ private:
         QApplication::sendEvent(to, &e);
     }
     /// Repeats the step until `done`, for a minute at most.
+    int m_phase = 0; // of a step that waits more than once
     bool waitFor(bool done)
     {
         if (done || ++m_tries > 120) {
@@ -425,7 +426,29 @@ private:
         }
         case 25: {
             auto* terrain = dynamic_cast<ve::Terrain*>(object("Terrain"));
-            check("cleared, as an undo step", terrain->editedTiles() == 0 && m_editor.undoLabel() == "Clear terrain edits", m_editor.undoLabel());
+            using Maps = ve::Editor::TerrainMapsState;
+            if (m_phase == 0) {
+                check("cleared, as an undo step", terrain->editedTiles() == 0 && m_editor.undoLabel() == "Clear terrain edits", m_editor.undoLabel());
+                m_editor.tools().terrain = -1;
+                auto* bake = in<QPushButton>("tools", "button.Bake maps");
+                check("no terrain maps yet", bake && m_editor.terrainMapsState(*terrain) == Maps::None && !terrain->maps());
+                if (!bake) return finish();
+                m_phase = 1;
+                bake->click();
+            }
+            if (m_phase == 1) {
+                if (waitFor(!m_editor.bakingTerrainMaps() && terrain->maps() && m_editor.terrainMapsState(*terrain) == Maps::Current)) return;
+                check("maps baked into the project", terrain->maps() && m_editor.terrainMapsState(*terrain) == Maps::Current &&
+                      std::filesystem::exists(m_shell.session().project().assets() / terrain->mapsFolder / "0_0.vemaps"), terrain->mapsFolder + " " + m_editor.terrainMapsError());
+                auto* rain = in<FieldWidget>("tools", "maps.rainfall");
+                if (!rain) return finish();
+                type(rain, "0.6");
+                check("their settings are kept beside them", read("terrain/main_maps/settings.json").find("\"rainfall\":0.6") != std::string::npos);
+                m_phase = 2;
+            }
+            if (waitFor(m_editor.terrainMapsState(*terrain) == Maps::OutOfDate)) return;
+            check("another setting: they are out of date", m_editor.terrainMapsState(*terrain) == Maps::OutOfDate);
+            shot("panels_maps");
             m_editor.tools().terrain = -1;
             m_shell.refreshCommands();
             m_shell.action("create.River")->trigger();
@@ -516,10 +539,33 @@ private:
             break;
         }
         case 33: {
+            auto* terrain = dynamic_cast<ve::Terrain*>(object("Terrain"));
+            if (m_phase == 3) { // the scene takes the world: its form has the maps' settings now
+                if (waitFor(in<FieldWidget>("world", "maps.rainfall") != nullptr)) return;
+                check("the World Builder has the maps' settings", in<FieldWidget>("world", "maps.rainfall") != nullptr);
+                in<QPushButton>("world", "world.Bake")->click();
+                m_phase = 4;
+            }
+            if (m_phase == 4) {
+                const auto file = m_shell.session().project().assets() / "worlds/isle/baked/maps/index.vemapi";
+                if (waitFor(std::filesystem::exists(file) && !m_editor.bakingTerrainMaps())) return;
+                check("baking the land bakes its maps", std::filesystem::exists(file) && terrain->mapsFolder == "worlds/isle/baked/maps", terrain->mapsFolder);
+                break;
+            }
             const QString status = in<QLabel>("world", "worldStatus")->text();
             if (waitFor(!status.startsWith("Baking"))) return;
             const bool baked = std::filesystem::exists(m_shell.session().project().assets() / "worlds/isle/baked");
             check("baked, and the land saved", baked && read("worlds/isle/layout/land.json").find("\"Hill\"") != std::string::npos, status.toStdString());
+            terrain->heightmap = "worlds/isle/baked/height.r16";
+            terrain->size = 1024.0f;
+            terrain->heightRange = {-20.0f, 300.0f};
+            terrain->mapsFolder.clear();
+            m_phase = 3;
+            { // (nothing selected: then the form is about the whole world)
+                QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+                QApplication::sendEvent(in<QWidget>("world", "worldMap"), &escape);
+            }
+            if (waitFor(false)) return;
             break;
         }
         case 34:

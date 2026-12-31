@@ -11,6 +11,14 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
 ## [Unreleased]
 
 ### Breaking
+- **Terrain maps (moisture, distance to water, flow, shade, slope, water depth) are baked in the editor**; a game
+  never works them out. Open each scene whose plants have `environment` rules and press **Bake maps** (Tools panel,
+  with the terrain selected), or run `vecook --world-only --world <scene>` after setting `Terrain::mapsFolder`. Until then
+  those rules count as met everywhere. `Terrain::mapRiverArea`, `mapWetDistance`, `mapRainfall` and `mapShadeRadius` are
+  now `"maps"` in world.json or settings.json beside the maps. `Terrain::maps()` can be null; `mapsInUse()`,
+  `TerrainMaps`' constructor, `cookSector`, `sectorStamp`, `sectorCurrent`, `sectorsComputed` and `globalCooked` are gone:
+  use `bakeTerrainMaps()` and `TerrainMaps::open()`. Baking land in the World Builder bakes them too, one file per 256 m
+  chunk. Tests: `world.environment_maps`, `panels` in `tools/test_editor.py`.
 - **`veditor` is a native desktop program now** (Qt 6.5 or later; see Added). It has everything the ImGui
   one had and takes the same arguments. Without Qt it isn't built.
 - **The F2 editor panels are gone.** `ve_editor` has no hierarchy, inspector, asset browser, pickers, menus or

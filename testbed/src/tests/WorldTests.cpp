@@ -524,7 +524,10 @@ class EnvironmentMaps : public Test {
         cooking.cache = std::make_shared<ve::TerrainSectorCache>(m_dir);
         cooking.shapeHash = 99;
         data->setCooking(std::move(cooking));
-        const ve::TerrainMaps maps(data, {}, 0.0f, m_dir / "maps");
+        const ve::TerrainMapBake first = ve::bakeTerrainMaps(*data, {}, 0.0f, m_dir / "maps");
+        const auto baked = ve::TerrainMaps::open(m_dir / "maps");
+        if (!ctx.check("baked into files, 256 m chunks", baked && first.error.empty() && first.chunks == 16 && first.written == 16 && baked->sectorCount() == glm::ivec2(4, 4), first.error)) return ctx.pass();
+        const ve::TerrainMaps& maps = *baked;
         const auto compare = [&](const char* what, M map, glm::vec2 high, glm::vec2 low, float by) {
             const float a = maps.value(map, high), b = maps.value(map, low);
             ctx.check(what, a > b + by, fmt(a, 2) + " and " + fmt(b, 2));
@@ -535,16 +538,29 @@ class EnvironmentMaps : public Test {
         compare("moisture: a lake's shore over far away", M::Moisture, {250.0f, 320.0f}, {-300.0f, 300.0f}, 0.4f);
         const float near = maps.value(M::WaterDistance, {250.0f, 330.0f}), far = maps.value(M::WaterDistance, {-300.0f, 300.0f});
         ctx.check("distance to water", near < 60.0f && far > 400.0f, fmt(near, 0) + " and " + fmt(far, 0) + " m");
-        const glm::ivec2 n = maps.sectorCount();
-        bool wrote = n == glm::ivec2(4, 4);
-        for (int z = 0; z < n.y; ++z)
-            for (int x = 0; x < n.x; ++x) wrote = maps.cookSector(x, z) && wrote;
-        const ve::TerrainMaps again(data, {}, 0.0f, m_dir / "maps");
-        float apart = 0.0f;
-        for (float z = -500.0f; z <= 500.0f; z += 37.0f)
-            for (float x = -500.0f; x <= 500.0f; x += 37.0f)
-                for (int m = 0; m < int(M::Count); ++m) apart = std::max(apart, std::abs(again.value(M(m), {x, z}) - maps.value(M(m), {x, z})));
-        ctx.check("the same from their files", wrote && again.sectorsRead() > 0 && again.sectorsComputed() == 0 && again.globalCooked() && apart == 0.0f);
+        const ve::TerrainMapBake again = ve::bakeTerrainMaps(*data, {}, 0.0f, m_dir / "maps");
+        ctx.check("the same ground: no chunk is written again", again.written == 0 && again.error.empty() && maps.current(*data, {}, 0.0f));
+        // A mound in one corner: the maps are out of date, and a bake replaces some chunks.
+        ve::TerrainStampShape mound = hill;
+        mound.radius = 10.0f;
+        mound.falloff = 40.0f;
+        mound.height = 12.0f;
+        const ve::TerrainData changed(flat, glm::vec3(0.0f), std::vector<ve::TerrainBiome>{ve::TerrainBiome{}},
+                                      std::vector<std::pair<glm::vec3, ve::TerrainStampShape>>{{{-250.0f, 0.0f, -250.0f}, hill}, {{250.0f, 0.0f, 250.0f}, pit}, {{430.0f, 0.0f, -430.0f}, mound}}, 8u << 20);
+        ve::TerrainMapSettings wet;
+        wet.rainfall = 0.6f;
+        ctx.check("out of date: other ground, other settings, another water level", !maps.current(changed, {}, 0.0f) && !maps.current(*data, wet, 0.0f) && !maps.current(*data, {}, 3.0f));
+        const ve::TerrainMapBake third = ve::bakeTerrainMaps(changed, {}, 0.0f, m_dir / "maps");
+        ctx.check("a small change replaces only some chunks", third.written > 0 && third.written < 16, std::to_string(third.written) + " of 16");
+        // Settings: beside the maps, or in the world.json they belong to, which keeps its text.
+        const fs::path world = m_dir / "world", folder = world / "baked/maps";
+        fs::create_directories(world);
+        std::ofstream(world / "world.json") << "{\n  \"size\": 1024,\n  \"layers\": [{\"id\": \"base\"}]\n}\n";
+        bool kept = wet.save(m_dir / "maps") && ve::TerrainMapSettings::load(m_dir / "maps") == wet && wet.save(folder) && ve::TerrainMapSettings{}.save(folder) && wet.save(folder);
+        std::ifstream in(world / "world.json");
+        const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        kept = kept && ve::TerrainMapSettings::load(folder) == wet && text.starts_with("{\n  \"size\": 1024,\n  \"layers\": [{\"id\": \"base\"}],\n  \"maps\": {") && text.ends_with("}\n}\n");
+        ctx.check("settings are kept, in world.json too", kept, text);
         std::string error;
         const auto rules = ve::TerrainMapRule::parse("moisture:0.5..1~0.1, waterDistance:0..80, wetness:1..2", &error);
         ctx.check("rules: a range, its fade, an unknown name reported",
@@ -552,6 +568,6 @@ class EnvironmentMaps : public Test {
         ctx.pass();
     }
 };
-TB_TEST(EnvironmentMaps, "world.environment_maps", "TerrainMaps: slope, shade, flow, moisture and water distance, their files, and rules on them");
+TB_TEST(EnvironmentMaps, "world.environment_maps", "TerrainMaps: slope, shade, flow, moisture and water distance, baked into chunks, out of date when the ground changes, and rules on them");
 
 } // namespace

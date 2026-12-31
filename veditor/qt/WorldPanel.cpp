@@ -8,6 +8,7 @@
 
 #include "Form.hpp"
 #include "QtCanvas.hpp"
+#include "TerrainMapsForm.hpp"
 #include "Theme.hpp"
 
 #include <ve/editor/Editor.hpp>
@@ -116,6 +117,7 @@ public:
     explicit WorldPanel(Shell& shell) : m_shell(shell), map(shell.engine())
     {
         setObjectName("worldBuilder");
+        map.onLandBaked = [this](ve::Terrain& terrain) { m_shell.editor().bakeTerrainMaps(terrain, true); };
         auto* layout = new QVBoxLayout(this);
         layout->setContentsMargins(8, 8, 8, 8);
         layout->setSpacing(6);
@@ -356,8 +358,10 @@ private:
             now += "\n" + s.section + "\f" + s.label + "\f" + s.field.name + "\f" + s.field.tooltip;
             for (const std::string& n : s.field.enumNames) now += "\f" + n;
         }
-        if (!item)
+        if (!item) {
+            now += map.sceneUsesIt() ? "\nmaps" : "";
             for (const std::string& f : map.findings()) now += "\n" + f;
+        }
         if (now == m_formed || (m_form->busy() && map.land() && map.land()->changing())) return m_form->refresh();
         m_formed = now;
         m_form->clear();
@@ -397,6 +401,7 @@ private:
             for (const std::string& f : map.findings()) m_form->addText([f = text(f)] { return f; }, true);
         }
         m_form->addHint("Select a feature or region to change it.");
+        if (map.sceneUsesIt()) addTerrainMaps(m_shell, *m_form);
         m_form->refresh();
     }
 

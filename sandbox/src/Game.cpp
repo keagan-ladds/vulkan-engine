@@ -392,9 +392,8 @@ public:
                 }
             logStats("after loading");
             // SAVANNA_TOUR_MAPS=1: pictures of the environmental maps over the whole terrain.
-            if (ve::env::flag("SAVANNA_TOUR_MAPS")) {
+            if (const auto maps = terrain->maps(); maps && ve::env::flag("SAVANNA_TOUR_MAPS")) {
                 const auto t0 = std::chrono::steady_clock::now();
-                const auto maps = terrain->maps();
                 const auto d = terrain->data();
                 for (int m = 0; m < int(ve::TerrainMap::Count); ++m) {
                     const auto map = ve::TerrainMap(m);
@@ -432,9 +431,8 @@ public:
                     ve::savePng(m_folder + "/map_moisture_trees.png", img);
                     ve::log::info("[tour] moisture with trees: {} acacias, {} fever trees within 600 m", acacias, fever);
                 }
-                ve::log::info("[tour] environment maps written ({:.0f} ms, global pass {})",
-                              std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(),
-                              maps->globalCooked() ? "cooked" : "computed");
+                ve::log::info("[tour] environment maps in {:.0f} ms ({} chunks read)",
+                              std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(), maps->sectorsRead());
             }
             m_pm.enter();
             next();
@@ -540,11 +538,7 @@ private:
             const ve::WorldStreamerStats& st = w->stats();
             line += "; streamed objects " + std::to_string(st.loaded) + " loaded / " + std::to_string(st.unloaded) + " out";
         }
-        if (t->mapsInUse()) {
-            const auto maps = t->maps();
-            line += "; maps: sectors " + std::to_string(maps->sectorsRead()) + " read / " + std::to_string(maps->sectorsComputed()) +
-                    " computed, global " + (maps->globalCooked() ? "cooked" : "computed");
-        }
+        if (const auto maps = t->maps()) line += "; maps: " + std::to_string(maps->sectorsRead()) + " chunks read";
         line += "; frame " + std::to_string(time().unscaledDeltaTime * 1000.0f).substr(0, 5) + " ms";
         // What the instanced props cost: camera draws per LOD level, and the
         // GPU time of the opaque and shadow passes (smoothed timestamps).

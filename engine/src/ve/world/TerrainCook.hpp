@@ -20,6 +20,7 @@
 
 #include <glm/glm.hpp>
 
+#include <algorithm>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -138,10 +139,16 @@ public:
     }
     /// The folder the files are in.
     const std::filesystem::path& folder() const { return m_folder; }
+    /// Sectors held in memory now.
+    size_t loaded() const
+    {
+        std::lock_guard lock(m_mutex);
+        return size_t(std::count_if(m_sectors.begin(), m_sectors.end(), [](const auto& s) { return s.second != nullptr; }));
+    }
 
 private:
     std::filesystem::path m_folder;
-    std::mutex m_mutex;
+    mutable std::mutex m_mutex;
     std::unordered_map<int64_t, std::shared_ptr<const S>> m_sectors; ///< null entry = no file
 };
 

@@ -29,6 +29,7 @@
 
 namespace ve {
 class Engine;
+class Terrain;
 } // namespace ve
 
 namespace ve::worldbuilder {
@@ -60,6 +61,11 @@ public:
     bool save();
     /// Saves, then bakes the world on a worker: the files its scene loads. False when it can't start.
     bool bake();
+    /// Called once the scene took over newly baked land: the terrain's maps (TerrainMaps.hpp) are due. Its rivers
+    /// may still be following the ground.
+    std::function<void(Terrain&)> onLandBaked;
+    /// Whether the open scene's terrain is this world's.
+    bool sceneUsesIt() const { return m_sceneUsesIt; }
     /// Whether a bake is under way.
     bool baking() const { return m_bake != nullptr; }
     /// Whether the picture shows the land as it is now, with erosion (otherwise a rough one, or an older one).

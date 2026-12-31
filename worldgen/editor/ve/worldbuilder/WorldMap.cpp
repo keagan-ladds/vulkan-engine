@@ -368,6 +368,7 @@ void WorldMap::update(float dt)
         const auto work = std::exchange(m_bake, nullptr);
         if (work->ok) {
             m_findings = work->findings;
+            if (Terrain* terrain = m_sceneUsesIt ? Terrain::find(m_engine.scene()) : nullptr; terrain && onLandBaked) onLandBaked(*terrain);
             say(std::format("Baked in {:.1f} s{}", work->seconds, m_sceneUsesIt ? ": the scene takes it over" : ""));
             if (m_land && work->version == m_land->version()) {
                 showPicture(*work);

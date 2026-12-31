@@ -516,22 +516,30 @@ ray-traced shadows use the still mesh.
   instead of running Recast. Written as tiles are built (when the engine
   cooks on demand), read whenever cooked files are used; nothing to go stale.
   `NavMeshSurface::stats()` counts `tilesCooked` / `tilesBuiltNow`.
-- **Environmental maps** (`TerrainMaps.hpp`, `Terrain::maps()`, D41): slope,
+- **Terrain maps** (`TerrainMaps.hpp`, `Terrain::maps()`, D41): slope,
   shade (how much sky the terrain around hides, from horizon angles in 8
-  directions out to `mapShadeRadius`), flow (where water collects: upstream
+  directions out to `shadeRadius`), flow (where water collects: upstream
   area, log scale), waterDistance (m to lakes below `waterLevel`, authored
-  rivers and lakes, and rivers from the flow: over `mapRiverArea` km²),
-  waterDepth (m of water over the ground: rivers, lakes, the sea) and moisture (`mapRainfall`, nearness to
-  water over `mapWetDistance`, flow). A global pass every 16 m over the whole
-  terrain (heights, pits filled so water always drains, accumulation, exact
-  distance transform), a sector pass every 4 m (slope, shade, the global maps
-  refined), both from the generator. Made on first use (thread-safe), and
-  cooked with the terrain once something uses them
-  (`cooked/world/<terrain id>/maps/`: the global maps, and per sector 5
-  8-bit maps; the 8 km world: 15 MB, 1.2 s in Release). A sector's stamp is
-  the terrain under it and the global maps around it, so an edit far away
-  that doesn't change the water around a sector leaves it current. After a
-  brush edit only the edited area's global heights are resampled.
+  rivers and lakes, and rivers from the flow: over `riverArea` km²),
+  waterDepth (m of water over the ground: rivers, lakes, the sea) and moisture
+  (`rainfall`, nearness to water over `wetDistance`, flow).
+  **They are baked in the editor and only read by a game.** Baking land in the
+  World Builder bakes them as well; a terrain without a world has **Bake maps**
+  in the Tools panel; `vecook --world <scene>` bakes missing or old ones. They
+  are made from the terrain as the scene has it, its rivers, lakes, stamps and
+  brush edits included: a global pass every 16 m (heights, pits filled so
+  water always drains, accumulation, exact distance transform), then slope and
+  shade every 4 m.
+  `Terrain::mapsFolder` names their folder: `worlds/<world>/baked/maps`, or
+  `terrain/<scene>_maps`. In it is a file per 256 m chunk (six 8-bit maps),
+  read when a place in it is first asked for; a new bake writes only the chunks
+  that changed. The 8 km world: 10 MB, 2.4 s in Release.
+  The settings are `"maps"` in the world's `world.json`, else `settings.json`
+  in the folder; both panels show them.
+  **Out of date:** a while after each change the editor compares the ground
+  (every 16 m, within 0.25 m), the drawn water and the settings with what was
+  baked, and says so in the panel and the log. Painting biomes doesn't count.
+  Without baked maps the rules below count as met everywhere, with a warning.
   **Rules**: `FoliageType::environment` / `GrassLayer::environment`, e.g.
   `"moisture:0.75..1"` or `"slope:0..0.3, waterDistance:0..80~20"`: each map
   within [low, high] keeps the candidate, fading out over `~soft` (default a
@@ -540,7 +548,7 @@ ray-traced shadows use the still mesh.
   river banks, lake shores, the swamp), acacias on dry (`moisture:0..0.75`).
   Foliage cooking stamps include the maps of the cells' area. **See them**:
   F1 > World maps (each map as a picture around the camera or over the whole
-  terrain; made on a worker), or `SAVANNA_TOUR_MAPS=1` with the tour (PNG of
+  terrain), or `SAVANNA_TOUR_MAPS=1` with the tour (PNG of
   every map, plus where fever trees and acacias grow over moisture). Not
   modelled: trees shading the ground (shade is the terrain's), rivers aren't
   drawn (only their effect on maps), closed basins drain across (no lakes

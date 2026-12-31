@@ -258,6 +258,7 @@ Recipe Recipe::parse(const Json& json)
         }
         b.finish();
     }
+    s.find("maps"); // (how the terrain's maps are baked, from the scene: TerrainMapSettings)
     s.flag("network", r.network);
     readFeatures(s, r);
     const Json* layers = s.find("layers");

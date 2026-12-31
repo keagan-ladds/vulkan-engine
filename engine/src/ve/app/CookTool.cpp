@@ -56,6 +56,8 @@
 // impostors the game baked) and cooked terrain sectors (cooked/world/).
 // =============================================================================
 
+#include "ve/world/TerrainMaps.hpp"
+#include "ve/assets/DataAsset.hpp"
 #include "ve/app/CookTool.hpp"
 
 #include <ve/assets/AssetManager.hpp>
@@ -513,6 +515,27 @@ int cookToolMain(int argc, char** argv, const RendererSettings* renderer)
                         st.sectors, st.current, ms, st.folder.string().c_str());
         });
         if (terrains == 0) std::printf("  %s: no terrain\n", world.c_str());
+        // The terrain's baked maps (moisture...), when it has a folder for them and they are missing or old: plants read them.
+        scene.forEachActive<ve::Terrain>([&](ve::Terrain& t) {
+            if (t.mapsFolder.empty()) return;
+            const auto c0 = std::chrono::steady_clock::now();
+            const fs::path folder = ve::DataAssets::writablePath(ve::TerrainMaps::indexFile(t.mapsFolder).generic_string()).parent_path();
+            const auto settings = ve::TerrainMapSettings::load(folder);
+            const auto data = t.data();
+            const auto old = t.maps();
+            const char* what = "current";
+            if (force || !old || !old->current(*data, settings, t.waterLevel)) {
+                const ve::TerrainMapBake done = ve::bakeTerrainMaps(*data, settings, t.waterLevel, folder);
+                if (!done.error.empty()) {
+                    std::fprintf(stderr, "  FAILED %s terrain '%s' maps: %s\n", world.c_str(), t.name().c_str(), done.error.c_str());
+                    ++failed;
+                    return;
+                }
+                what = "baked";
+            }
+            const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - c0).count();
+            std::printf("  %s terrain '%s': maps %s %6.0f ms\n", world.c_str(), t.name().c_str(), what, ms);
+        });
         // Foliage over the (now cooked) terrain: its systems are built when the
         // scene starts (BiomeVegetation spawns its own a frame later), so run a few updates.
         for (int i = 0; i < 8; ++i) {
@@ -538,26 +561,7 @@ int cookToolMain(int argc, char** argv, const RendererSettings* renderer)
             std::printf("  %s foliage '%s': cooked %d of %d sectors, %u layers %6.0f ms\n", world.c_str(), f.name().c_str(), cooked,
                         (r.z - r.x + 1) * (r.w - r.y + 1), sys->layerCount(), ms);
         });
-        // Environmental maps: cooked once something (foliage / grass rules) asked for them.
-        scene.forEachActive<ve::Terrain>([&](ve::Terrain& t) {
-            if (!t.mapsInUse()) return;
-            const auto c0 = std::chrono::steady_clock::now();
-            std::string error;
-            if (t.cookSectors(force, &error) < 0) {
-                std::fprintf(stderr, "  FAILED %s terrain '%s' maps: %s\n", world.c_str(), t.name().c_str(), error.c_str());
-                ++failed;
-                return;
-            }
-            const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - c0).count();
-            const auto maps = t.maps();
-            const glm::ivec2 n = maps->sectorCount();
-            int current = 0;
-            for (int z = 0; z < n.y; ++z)
-                for (int x = 0; x < n.x; ++x) current += maps->sectorCurrent(x, z) ? 1 : 0;
-            std::printf("  %s terrain '%s': environment maps %d of %d sectors current %6.0f ms\n", world.c_str(), t.name().c_str(), current,
-                        n.x * n.y, ms);
-        });
-        // Grass masks: they read the maps (if their rules do), cooked just above.
+        // Grass masks: they read the maps (if their rules do), baked above.
         scene.forEachActive<ve::GrassLayer>([&](ve::GrassLayer& g) {
             const auto c0 = std::chrono::steady_clock::now();
             std::string error;
