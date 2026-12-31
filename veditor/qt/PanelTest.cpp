@@ -6,6 +6,8 @@
 #include "Shell.hpp"
 #include "Viewport.hpp"
 
+#include <ve/audio/Music.hpp>
+#include <ve/audio/Ambience.hpp>
 #include <ve/core/Engine.hpp>
 #include <ve/core/Env.hpp>
 #include <ve/core/Window.hpp>
@@ -27,7 +29,11 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPushButton>
+#include <QMenu>
+#include <QComboBox>
+#include <QScrollArea>
 #include <QTabWidget>
+#include <QTimer>
 #include <QToolButton>
 #include <QToolTip>
 #include <QTreeWidget>
@@ -521,10 +527,73 @@ private:
             m_shell.resetLayout();
             break;
         case 35:
+            m_editor.createObject({{"type", "GameObject"}, {"name", "Meadow"},
+                                   {"components", ve::Json::array({{{"type", "MusicMood"}, {"fields", ve::Json::object()}}, {{"type", "AmbientLayer"}, {"fields", ve::Json::object()}}, {{"type", "TerrainStamp"}, {"fields", ve::Json::object()}}})}},
+                                  nullptr, "Create Meadow");
+            m_editor.select(object("Meadow"));
+            m_shell.showPanel("inspector");
+            check("the inspector comes to the front", m_shell.panelVisible("inspector"));
+            break;
+        case 36: {
+            check("and stays there", m_shell.panelVisible("inspector") && m_shell.panel("inspector")->isVisible());
+            auto* tracks = field<FieldWidget>("MusicMood.tracks");
+            auto* biomes = field<FieldWidget>("AmbientLayer.biomes");
+            auto* painted = field<FieldWidget>("TerrainStamp.biome");
+            auto* terrain = dynamic_cast<ve::Terrain*>(object("Terrain"));
+            check("lists and names have fields", tracks && biomes && painted && terrain);
+            if (!tracks || !biomes || !painted || !terrain) return finish();
+            const auto* mood = object("Meadow")->getComponent<ve::MusicMood>();
+            check("a track list takes sounds", drop(tracks, "audio/footstep_dirt_0.wav", {4, 4}) && drop(tracks, "audio/footstep_dirt_1.wav", {4, 4}) &&
+                  mood->tracks == "audio/footstep_dirt_0.wav; audio/footstep_dirt_1.wav" && m_editor.undoLabel() == "Edit tracks", mood->tracks);
+            check("and nothing else", !drop(tracks, "textures/mud_wall.png", {4, 4}));
+            const auto rows = [](FieldWidget* w) { return w->findChildren<QWidget*>("listRow"); };
+            check("a row for each", rows(tracks).size() == 2);
+            if (rows(tracks).size() != 2) return finish();
+            rows(tracks)[1]->findChild<QToolButton*>("listUp")->click();
+            check("in another order", mood->tracks == "audio/footstep_dirt_1.wav; audio/footstep_dirt_0.wav", mood->tracks);
+            m_editor.undo();
+            check("one undo step", object("Meadow")->getComponent<ve::MusicMood>()->tracks == "audio/footstep_dirt_0.wav; audio/footstep_dirt_1.wav");
+            m_editor.redo();
+            break;
+        }
+        case 37: {
+            auto* tracks = field<FieldWidget>("MusicMood.tracks");
+            auto* biomes = field<FieldWidget>("AmbientLayer.biomes");
+            auto* painted = field<FieldWidget>("TerrainStamp.biome");
+            const std::string biome = dynamic_cast<ve::Terrain*>(object("Terrain"))->biomes.back().name;
+            // (The menu waits for an answer: chosen once it's open.)
+            QTimer::singleShot(0, this, [biome] {
+                auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+                if (!menu) return;
+                for (QAction* a : menu->actions())
+                    if (a->data().toString().toStdString() == biome) menu->setActiveAction(a);
+                QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+                QApplication::sendEvent(menu, &enter);
+                menu->close();
+            });
+            biomes->findChild<QToolButton*>("listAdd")->click();
+            const auto* layer = object("Meadow")->getComponent<ve::AmbientLayer>();
+            check("a biome is chosen from the terrain's", layer->biomes == biome + ":1", layer->biomes);
+            if (biomes->findChild<NumberBox*>()) type(biomes, "0.5");
+            check("with its weight", layer->biomes == biome + ":0.5" && m_editor.undoLabel() == "Edit biomes", layer->biomes);
+            auto* box = painted->findChild<QComboBox*>();
+            box->showPopup();
+            const int index = box->findData(QString::fromStdString(biome));
+            box->hidePopup();
+            check("a single biome too", index > 0);
+            if (index > 0) box->activated(index);
+            check("it is set", object("Meadow")->getComponent<ve::TerrainStamp>()->biome == biome, object("Meadow")->getComponent<ve::TerrainStamp>()->biome);
+            if (const auto dir = ve::env::get("VEDITOR_SHOTS"))
+                m_shell.panel("inspector")->findChild<QScrollArea*>()->widget()->grab().save(QString::fromStdString(std::string(*dir) + "/panels_lists.png"));
+            tracks->findChildren<QWidget*>("listRow")[0]->findChild<QToolButton*>("listRemove")->click();
+            check("an item is removed", object("Meadow")->getComponent<ve::MusicMood>()->tracks == "audio/footstep_dirt_0.wav");
+            break;
+        }
+        case 38:
             if (m_shell.session().build().state() == CodeBuild::State::Unsupported) return finish(); // (no compiler)
             std::ofstream(m_shell.session().project().code() / "Broken.cpp") << "int fine;\nint broken = nonsense;\n";
             break;
-        case 36: {
+        case 39: {
             auto* list = m_shell.panel("code")->findChild<QTreeWidget*>("problems");
             if (waitFor(list->topLevelItemCount() > 0)) return;
             check("a mistake brings the Code panel forward", list->topLevelItemCount() > 0 && m_shell.panelVisible("code"));
@@ -532,7 +601,7 @@ private:
             capture();
             break;
         }
-        case 37:
+        case 40:
             check("how the build is", m_shell.panel("code")->findChild<QLabel*>("codeState")->text().startsWith("The build failed"));
             shot("panels_code");
             return finish();

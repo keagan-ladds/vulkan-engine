@@ -14,6 +14,9 @@
 
 #include "Session.hpp"
 
+#include <ve/audio/Ambience.hpp>
+#include <ve/audio/Audio.hpp>
+#include <ve/audio/Music.hpp>
 #include <ve/core/Engine.hpp>
 #include <ve/core/Env.hpp>
 #include <ve/core/Time.hpp>
@@ -107,6 +110,18 @@ private:
         return crate ? crate->transform().position().y : -1000.0f;
     }
 
+    ve::AudioSource* sound()
+    {
+        ve::GameObject* calm = scene().find("Calm");
+        return calm ? calm->getComponent<ve::AudioSource>() : nullptr;
+    }
+
+    ve::AmbientLayer* ambience()
+    {
+        ve::GameObject* calm = scene().find("Calm");
+        return calm ? calm->getComponent<ve::AmbientLayer>() : nullptr;
+    }
+
     void edit()
     {
         switch (m_step) {
@@ -119,21 +134,36 @@ private:
                                                                {{"type", "NoSuchType"}, {"fields", {{"answer", 42}}}}})}},
                               nullptr, "Create Lamp");
             check("an edit is an unsaved change", ed().unsavedChanges());
+            ed().createObject({{"type", "GameObject"}, {"name", "Calm"},
+                               {"components", ve::Json::array({{{"type", "MusicMood"}, {"fields", {{"tracks", "audio/long.wav"}, {"playOnStart", true}}}},
+                                                               {{"type", "AmbientLayer"}, {"fields", {{"loop", "audio/short.wav"}, {"fadeTime", 0.05f}}}},
+                                                               {{"type", "AudioSource"}, {"fields", {{"clip", "audio/short.wav"}, {"spatial", false}, {"playOnStart", true}}}}})}},
+                              nullptr, "Create Calm");
+            m_heardSince = time().realTime;
             next();
             break;
         case 1:
-            if (m_wait < 20) return;
+            if (m_wait < 20 || time().realTime < m_heardSince + 1.0f) return; // (the sound is 0.3 s)
             shot("edit");
+            if (audio().available()) {
+                check("sounds and ambience play in Edit mode", sound() && !sound()->isPlaying() && ambience() && ambience()->playing()); // (the sound came to its end)
+                check("but no music", audio().music().currentTrack().empty() && audio().music().audibleTracks().empty());
+            }
             check("the crate waits in Edit mode", std::abs(crateY() - 2.0f) < 0.01f, std::to_string(crateY()));
             ed().setMode(ve::Editor::Mode::Off);
             check("there is no game to go back to", ed().mode() == ve::Editor::Mode::Edit);
             m_session.playInWindow = false; // (the other way: "code")
             ed().play();
             check("playing", ed().mode() == ve::Editor::Mode::Play);
+            m_heardSince = time().realTime;
             next();
             break;
         case 2:
-            if (m_wait < 90) return;
+            if (m_wait < 90 || time().realTime < m_heardSince + 1.0f) return;
+            if (audio().available()) {
+                check("Play has the ambience", ambience() && ambience()->playing());
+                check("and the scene's music", audio().music().currentMood() == "Calm" && !audio().music().currentTrack().empty(), audio().music().currentTrack());
+            }
             shot("play");
             check("the crate fell", crateY() < 1.2f && crateY() > 0.3f, std::to_string(crateY()));
             ed().setMode(ve::Editor::Mode::Edit);
@@ -141,8 +171,18 @@ private:
             break;
         case 3:
             if (m_wait < 3) return;
+            if (audio().available()) {
+                check("Stop ends the music", audio().music().currentTrack().empty() && audio().music().audibleTracks().empty());
+                check("not the ambience", ambience() && ambience()->playing());
+            }
             check("Stop puts it back", std::abs(crateY() - 2.0f) < 0.01f, std::to_string(crateY()));
             check("saved", ed().saveScene(ed().scenePath()) && !ed().unsavedChanges());
+            if (ambience()) ambience()->volume = 0.0f;
+            next();
+            break;
+        case 4:
+            if (m_wait < 60) return;
+            check("ambience follows its settings after Stop", ambience() && !ambience()->playing());
             finish();
             break;
         default: break;
@@ -553,6 +593,7 @@ private:
     std::string m_name;
     Session& m_session;
     int m_step = 0, m_wait = 0, m_engineFrames = 0;
+    float m_heardSince = 0.0f; ///< when a wait for sound began (real seconds)
     bool m_failed = false;
 };
 

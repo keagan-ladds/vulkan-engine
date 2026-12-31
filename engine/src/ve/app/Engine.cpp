@@ -11,6 +11,8 @@
 #include "ve/anim/Animation.hpp"
 #include "ve/assets/AssetManager.hpp"
 #include "ve/audio/Audio.hpp"
+#include "ve/audio/Music.hpp"
+#include "ve/audio/Ambience.hpp"
 #include "ve/core/Env.hpp"
 #include "ve/core/Log.hpp"
 #include "ve/core/Profiler.hpp"
@@ -778,6 +780,7 @@ void Engine::tickFrame()
     // Editor "Edit" mode: the game is paused; only runInEditor objects update.
     const bool paused = editorPaused() || gamePaused || editorLoading;
 
+    m_audio->music().setHeld(editorPaused()); // (music is the game's; also for a mood that starts now)
     if (!editorLoading) {
         m_scene->startPending();
     } else if (editorLoadWork) {
@@ -837,6 +840,9 @@ void Engine::tickFrame()
     }
     {
         VE_PROFILE("Audio");
+        // Ambience is heard in Edit mode too. Only the layers: the other components of their objects wait.
+        if (editorPaused() && !editorLoading && !m_audio->paused())
+            m_scene->forEachActive<AmbientLayer>([&](AmbientLayer& a) { a.update(m_time.unscaledDeltaTime); });
         m_audio->update(m_time.unscaledDeltaTime);
     }
     if (wantsRender()) {

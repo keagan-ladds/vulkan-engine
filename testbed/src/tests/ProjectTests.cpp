@@ -6,6 +6,7 @@
 
 #include <ve/app/GameProject.hpp>
 #include <ve/app/VideoSettings.hpp>
+#include <ve/audio/Music.hpp>
 #include <ve/core/Engine.hpp>
 #include <ve/core/Process.hpp>
 #include <ve/core/Window.hpp>
@@ -213,6 +214,42 @@ class ModuleTypes : public Test {
         ctx.pass();
     }
 };
+
+/// Strings that hold lists, and what the editor offers for them.
+class FieldLists : public Test {
+    void setup(Context&) override {}
+    void update(Context& ctx, float) override
+    {
+        using Items = std::vector<ve::FieldItem>;
+        const auto field = [](const char* type, const char* name) -> const ve::FieldInfo* {
+            for (const ve::FieldInfo& f : ve::TypeRegistry::get().find(type)->fields)
+                if (f.name == name) return &f;
+            return nullptr;
+        };
+        const ve::FieldInfo* tracks = field("MusicMood", "tracks");
+        const ve::FieldInfo* biomes = field("AmbientLayer", "biomes");
+        const ve::FieldInfo* mesh = field("FoliageType", "mesh");
+        const ve::FieldInfo* states = field("FoliageType", "states");
+        if (!ctx.check("the fields are there", tracks && biomes && mesh && states)) return ctx.fail("no field");
+        ctx.check("files", ve::splitFieldItems(tracks->list, "a.ogg; b.ogg ;") == Items{{"a.ogg", ""}, {"b.ogg", ""}});
+        ctx.check("written the way scenes have them", ve::joinFieldItems(tracks->list, {{"a.ogg", ""}, {"", ""}, {"b.ogg", ""}}) == "a.ogg; b.ogg");
+        ctx.check("weights", ve::splitFieldItems(biomes->list, "Savannah:1, Swamp : -0.5") == Items{{"Savannah", "1"}, {"Swamp", "-0.5"}});
+        ctx.check("written", ve::joinFieldItems(biomes->list, {{"Savannah", "1"}, {"Swamp", "-0.5"}}) == "Savannah:1, Swamp:-0.5");
+        ctx.check("variants keep their separator", ve::joinFieldItems(mesh->list, ve::splitFieldItems(mesh->list, "a.glb | b.glb"), "a.glb | b.glb") == "a.glb | b.glb");
+        ctx.check("levels theirs", ve::joinFieldItems(mesh->list, ve::splitFieldItems(mesh->list, "a.glb; b.glb"), "a.glb; b.glb") == "a.glb; b.glb");
+        ctx.check("texts", ve::joinFieldItems(states->list, ve::splitFieldItems(states->list, "Stump = a.glb;Picked=b")) == "Stump = a.glb; Picked = b");
+        ve::GameObject::engine().scene().spawn<ve::GameObject>("Tense").addComponent<ve::MusicMood>();
+        const auto moods = field("MusicZone", "mood")->choices(nullptr);
+        ctx.check("a mood is chosen from the scene's", moods.size() == 1 && moods[0].value == "Tense");
+        size_t asked = 0;
+        for (const ve::TypeInfo* t : ve::TypeRegistry::get().all(true))
+            for (const ve::FieldInfo& f : t->fields)
+                if (f.choices) f.choices(nullptr), ++asked;
+        ctx.check("every list of names can be made without an object", asked > 20, std::to_string(asked));
+        ctx.pass();
+    }
+};
+TB_TEST(FieldLists, "scene.field_lists", "Fields that hold lists: split into items and written back unchanged, names to choose from");
 
 TB_TEST(ModuleTypes, "project.module_types", "Types of loaded game code replace each other; a hook that fails switches its object off");
 TB_TEST(ProjectFile, "project.file", "game.veproject: made, opened, saved; newer, damaged and occupied folders are refused");

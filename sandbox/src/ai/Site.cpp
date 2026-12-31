@@ -21,8 +21,8 @@ namespace savanna {
 VE_REGISTER_TYPE(Site, "Site")
 {
     t.category("AI");
-    t.field("faction", &Site::faction).tooltip("the faction holding it (ai/factions.json id)");
-    t.field("squads", &Site::squads).tooltip("its garrison: squad names, comma-separated");
+    t.field("faction", &Site::faction).choices(factionChoices).tooltip("the faction holding it (ai/factions.json id)");
+    t.field("squads", &Site::squads).list(",").choices(ve::objectChoices<Squad>).tooltip("its garrison");
     t.field("radius", &Site::radius).range(1.0f, 500.0f).tooltip("m: the ground it holds");
     t.field("noticeRange", &Site::noticeRange).range(0.0f, 1000.0f).tooltip("m: patrols this close size it up");
     t.field("calmTime", &Site::calmTime).range(0.0f, 600.0f).tooltip("s without trouble before Alert drops to Calm");

@@ -4,6 +4,7 @@
 
 #include "ve/assets/AssetManager.hpp"
 #include "ve/assets/Model.hpp"
+#include "ve/core/Engine.hpp"
 #include "ve/core/Log.hpp"
 #include "ve/core/Strings.hpp"
 #include "ve/render/Material.hpp"
@@ -19,6 +20,7 @@
 #include <unordered_map>
 #include <functional>
 #include <map>
+#include <set>
 #include <tuple>
 
 namespace ve {
@@ -221,6 +223,38 @@ void PrimitiveRenderer::onDestroy()
 {
     if (MeshRenderer* mr = m_renderer.get(gameObject().scene()); mr && !gameObject().isDestroyed()) gameObject().removeComponent(mr);
     m_renderer.reset();
+}
+
+namespace {
+
+std::shared_ptr<Model> modelOf(const std::string& path)
+{
+    try {
+        return path.empty() ? nullptr : Engine::get().assets().loadModel(path);
+    } catch (const std::exception&) {
+        return nullptr; // (no such file: rebuild() says so)
+    }
+}
+
+} // namespace
+
+std::vector<FieldChoice> ModelInstance::nodeChoices(const ModelInstance& m)
+{
+    std::set<std::string> names; // (from the file: the hidden ones aren't in the scene)
+    if (const auto model = modelOf(m.path))
+        for (const ModelNode& n : model->nodes)
+            if (!n.name.empty()) names.insert(n.name);
+    std::vector<FieldChoice> out;
+    for (const std::string& n : names) out.push_back({n, {}});
+    return out;
+}
+
+std::vector<FieldChoice> ModelInstance::clipChoices(const ModelInstance& m)
+{
+    std::vector<FieldChoice> out;
+    if (const auto model = modelOf(m.path))
+        for (const auto& clip : model->animations) out.push_back({clip->name, {}});
+    return out;
 }
 
 } // namespace ve

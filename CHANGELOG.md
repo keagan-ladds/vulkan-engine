@@ -124,6 +124,11 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   move it.
 
 ### Changed
+- **Music only plays in the game**, not in the editor's Edit mode; ambience and placed sounds play in both. The editor
+  is silent while the game runs in its own window. New: `MusicPlayer::setHeld`, `reset`, `AudioSystem::setPaused`,
+  `restart`, `kToolBus`, `AmbientLayer::playing`. Test: `edit` in `tools/test_editor.py`.
+- `FieldInfo::assetList` is replaced by `FieldInfo::list` (`FieldRef::assetList` works as before).
+- CI runs for pull requests only, not for pushes to a branch as well.
 - **No shore foam unless a water body asks for it.** `WaterLook::shoreFoam`
   defaults to 0 (was 0.5): still and slow fresh water has no foam at its
   edge. Bodies saved in a scene keep their value; one that relied on the
@@ -305,6 +310,11 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   every normal. A project that worked around it with a `.texture` file keeps it.
 
 ### Added
+- **Lists and names in the editor.** Fields that hold several things ("a; b", "Savannah:1, Swamp:0.5") have a row
+  for each, with files and names chosen from what there is, reordering and drops from the Assets panel. Fields that
+  name a biome, a music mood, a bus, an object, a clip, a joint... are drop-downs. Scene files are unchanged. For
+  your own components: `FieldRef::list`, `weights`, `texts`, `choices`, `choicesOf`, `objectChoices<T>()`,
+  `biomeChoices()` (docs/29-game-projects.md, 6a). Tests: `scene.field_lists`, `panels` in `tools/test_editor.py`.
 - **Game projects: larger games.** `"code"` in `game.veproject` names the folder with the
   project's sources (default `code`); `GameModule::registerContent()` registers what a game
   makes in code before a scene loads or is cooked, `startScene()` picks the scene to start in;
@@ -1976,6 +1986,9 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   `TerrainBiome`, `TerrainMaterial`.
 
 ### Fixed
+- **Ambience and other looping sounds played on after Stop** in the editor.
+- **The Asset panel kept coming back in front of the Inspector** once a material, biome or plant had been opened, and
+  the question about unsaved work could open again and again.
 - **The music of the previous scene played on** after another one was opened. A mood that is removed now fades out
   and is no longer the base mood (`MusicPlayer::removeMood`); a track both scenes have carries on. New:
   `MusicPlayer::audibleTracks`. Test: `audio.scene_music`.

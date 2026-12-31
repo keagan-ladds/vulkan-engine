@@ -35,12 +35,23 @@
 
 namespace savanna {
 
+namespace {
+std::vector<ve::FieldChoice> archetypeChoices()
+{
+    std::vector<ve::FieldChoice> out;
+    if (const auto all = ve::DataAssets::get(Npc::kArchetypes); all && all->is_object())
+        for (const auto& [name, a] : all->items())
+            if (a.is_object()) out.push_back({name, a.value("faction", std::string())});
+    return out;
+}
+} // namespace
+
 VE_REGISTER_TYPE(Npc, "Npc")
 {
     t.category("AI");
-    t.field("archetype", &Npc::archetype).tooltip("an entry of ai/archetypes.json, e.g. militia_rifleman");
-    t.field("route", &Npc::route).tooltip("the name of an object with a Spline to patrol (\"\": stay near home)");
-    t.field("squad", &Npc::squad).tooltip("the name of its Squad object (\"\": on its own)");
+    t.field("archetype", &Npc::archetype).choices(archetypeChoices).tooltip("an entry of ai/archetypes.json, e.g. militia_rifleman");
+    t.field("route", &Npc::route).choices(ve::objectChoices<ve::Spline>).tooltip("the name of an object with a Spline to patrol (\"\": stay near home)");
+    t.field("squad", &Npc::squad).choices(ve::objectChoices<Squad>).tooltip("the name of its Squad object (\"\": on its own)");
     t.field("seed", &Npc::seed);
 }
 
@@ -50,7 +61,7 @@ VE_REGISTER_TYPE(Route, "Route")
     t.enumField("mode", &Route::mode, {"Foot", "Vehicle"}).tooltip("how the patrol travels it");
     t.field("loop", &Route::loop).tooltip("after the last waypoint, back to the first (else back and forth)");
     t.field("pause", &Route::pause).range(0.0f, 120.0f).tooltip("seconds at each waypoint");
-    t.field("actions", &Route::actions).tooltip("waypoint actions: '1: look 90 10; 3: dismount 20; 4: wait 30' (ai/Route.hpp)");
+    t.field("actions", &Route::actions).list(";").tooltip("waypoint actions, each like '1: look 90 10', '3: dismount 20' or '4: wait 30' (ai/Route.hpp)");
 }
 
 namespace {

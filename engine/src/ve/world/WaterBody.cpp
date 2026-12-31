@@ -265,12 +265,12 @@ template <class T> void lookFields(TypeBuilder<T>& t)
 /// The TerrainWaterPaint fields, shared by River and Lake.
 template <class T> void paintFields(TypeBuilder<T>& t)
 {
-    t.field("biome", &T::biome).tooltip("a Terrain biome painted on the banks, out to biomeFalloff (empty = none)");
+    t.field("biome", &T::biome).choices(biomeChoices).tooltip("a Terrain biome painted on the banks, out to biomeFalloff (empty = none)");
     t.field("biomeStrength", &T::biomeStrength).range(0.0f, 1.0f).speed(0.01f);
     t.field("biomeFalloff", &T::biomeFalloff).range(0.0f, 500.0f).speed(0.05f).tooltip("beyond the water line (m)");
-    t.field("bedBiome", &T::bedBiome).tooltip("a Terrain biome painted under the water (empty = none)");
+    t.field("bedBiome", &T::bedBiome).choices(biomeChoices).tooltip("a Terrain biome painted under the water (empty = none)");
     t.field("bedBiomeStrength", &T::bedBiomeStrength).range(0.0f, 1.0f).speed(0.01f);
-    t.field("bankSubBiome", &T::bankSubBiome).tooltip("a Terrain sub-biome laid along the shore (empty = none)");
+    t.field("bankSubBiome", &T::bankSubBiome).choices(subBiomeChoices).tooltip("a Terrain sub-biome laid along the shore (empty = none)");
     t.field("bankSubBiomeWidth", &T::bankSubBiomeWidth).range(0.0f, 500.0f).speed(0.05f).tooltip("either side of the water line (m)");
     t.field("clearFoliage", &T::clearFoliage).tooltip("no foliage in the water or within shoreMargin");
     t.field("clearGrass", &T::clearGrass).tooltip("no grass in the water (except inWater grass layers) or within shoreMargin");

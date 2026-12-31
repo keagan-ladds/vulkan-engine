@@ -250,7 +250,7 @@ void registerTerrainSplineTypes(TypeRegistry& r)
         t.field("followGround", &TerrainSpline::followGround).tooltip("height = the ground under it, smoothed (else the spline's height)");
         t.field("smoothing", &TerrainSpline::smoothing).range(0.0f, 1000.0f).speed(0.5f).tooltip("followGround: smoothing length (m)");
         t.field("heightOffset", &TerrainSpline::heightOffset).range(-100.0f, 100.0f).speed(0.01f).tooltip("< 0 sinks the road (m)");
-        t.field("biome", &TerrainSpline::biome).tooltip("a Terrain biome painted under the road (empty = none)");
+        t.field("biome", &TerrainSpline::biome).choices(biomeChoices).tooltip("a Terrain biome painted under the road (empty = none)");
         t.field("biomeStrength", &TerrainSpline::biomeStrength).range(0.0f, 1.0f).speed(0.01f);
         t.field("biomeFalloff", &TerrainSpline::biomeFalloff).range(0.0f, 100.0f).speed(0.05f).tooltip("beyond the width (m)");
         t.field("material", &TerrainSpline::material).assets(".material").tooltip("surface mesh material (empty = no mesh)");

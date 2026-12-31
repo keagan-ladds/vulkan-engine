@@ -73,7 +73,9 @@ void Section::addRow(const QString& name, QWidget* widget, const QString& tip)
     label->setToolTip(tip.isEmpty() ? name : tip);
     widget->setToolTip(tip);
     const int row = m_grid->rowCount();
-    m_grid->addWidget(label, row, 0);
+    const bool tall = widget->property("tall").toBool();
+    if (tall) label->setContentsMargins(0, 5, 0, 0);
+    m_grid->addWidget(label, row, 0, tall ? Qt::AlignTop : Qt::Alignment());
     m_grid->addWidget(widget, row, 1);
     widget->setProperty("label", QVariant::fromValue<QObject*>(label));
 }
@@ -229,6 +231,7 @@ void Form::addValue(FormValue value)
         refresh();
     };
     row->addWidget(widget, 1);
+    holder->setProperty("tall", widget->property("tall"));
     QLabel* note = nullptr;
     if (value.note) {
         note = new QLabel;

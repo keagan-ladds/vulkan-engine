@@ -11,15 +11,22 @@
 #include <QAbstractItemView>
 #include <QComboBox>
 #include <QDropEvent>
+#include <QElapsedTimer>
 #include <QFileInfo>
 #include <QHBoxLayout>
+#include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QMouseEvent>
 #include <QPlainTextEdit>
+#include <QPointer>
+#include <QPushButton>
 #include <QSignalBlocker>
 #include <QStyle>
+#include <QStyleOptionComboBox>
 #include <QToolButton>
+#include <QVBoxLayout>
 #include <QWheelEvent>
 
 #include <algorithm>
@@ -262,9 +269,15 @@ private:
     ListBox* m_box;
 };
 
+bool takes(const std::string& filter, const std::string& path)
+{
+    const QString extension = "." + QFileInfo(QString::fromStdString(path)).suffix().toLower();
+    return QString::fromStdString(filter).split(' ', Qt::SkipEmptyParts).contains(extension);
+}
+
 class TextField : public FieldWidget {
 public:
-    TextField(Shell& shell, const FieldInfo& f)
+    TextField(Shell& shell, const FieldInfo& f) : m_filter(f.assetFilter)
     {
         m_edit = new QLineEdit;
         auto* layout = rowLayout(this);
@@ -274,18 +287,14 @@ public:
         connect(m_edit, &QLineEdit::editingFinished, this, [this] {
             if (std::exchange(m_changed, false)) set(m_edit->text());
         });
-        if (f.assetFilter.empty()) return;
-        m_filter = f.assetFilter;
-        m_list = f.assetList;
+        if (m_filter.empty()) return;
         m_edit->installEventFilter(this); // (assets are dropped on it)
         auto* browse = new QToolButton;
         browse->setText("...");
-        browse->setToolTip(f.assetList ? "Add a file" : "Choose a file");
+        browse->setToolTip("Choose a file");
         layout->addWidget(browse);
-        connect(browse, &QToolButton::clicked, this, [this, &shell, filter = f.assetFilter, list = f.assetList] {
-            const auto path = pickAsset(this, shell.editor(), "Choose a file", filter, list ? std::string() : m_edit->text().toStdString());
-            if (!path) return;
-            add(*path);
+        connect(browse, &QToolButton::clicked, this, [this, &shell] {
+            if (const auto path = pickAsset(this, shell.editor(), "Choose a file", m_filter, m_edit->text().toStdString())) set(QString::fromStdString(*path));
         });
     }
     void show(const Json& value, bool) override
@@ -296,30 +305,23 @@ public:
     bool busy() const override { return m_edit->hasFocus(); }
 
 protected:
-    bool eventFilter(QObject* object, QEvent* event) override
+    bool eventFilter(QObject* watched, QEvent* event) override
     {
         const auto type = event->type();
-        if (type != QEvent::DragEnter && type != QEvent::DragMove && type != QEvent::Drop) return FieldWidget::eventFilter(object, event);
+        if (type != QEvent::DragEnter && type != QEvent::DragMove && type != QEvent::Drop) return FieldWidget::eventFilter(watched, event);
         auto* drop = static_cast<QDropEvent*>(event);
         const auto path = draggedAsset(drop->mimeData());
         if (!path) return false; // (text: as in any other)
-        const QString extension = "." + QFileInfo(QString::fromStdString(*path)).suffix().toLower();
-        if (!QString::fromStdString(m_filter).split(' ', Qt::SkipEmptyParts).contains(extension)) {
+        if (!takes(m_filter, *path)) {
             drop->ignore();
             return true;
         }
         drop->acceptProposedAction();
-        if (type == QEvent::Drop) add(*path);
+        if (type == QEvent::Drop) set(QString::fromStdString(*path));
         return true;
     }
 
 private:
-    /// Takes a chosen file; a list gets it as one more.
-    void add(const std::string& path)
-    {
-        const QString chosen = QString::fromStdString(path);
-        set(m_list && !m_edit->text().isEmpty() ? m_edit->text() + "; " + chosen : chosen);
-    }
     void set(const QString& text)
     {
         m_edit->setText(text);
@@ -328,7 +330,416 @@ private:
     }
     QLineEdit* m_edit;
     std::string m_filter;
-    bool m_list = false, m_changed = false;
+    bool m_changed = false;
+};
+
+// Shows a name; opened, it lists what there is to choose from now.
+class ChoiceBox : public ListBox {
+public:
+    using Names = std::function<std::vector<ve::FieldChoice>()>;
+    /// @param none lists "(none)" too
+    /// @param others a name that isn't listed can be typed
+    ChoiceBox(Names names, bool none, bool others) : m_names(std::move(names)), m_none(none), m_others(others)
+    {
+        setFocusPolicy(Qt::StrongFocus);
+        setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        setMinimumWidth(40);
+        connect(this, &QComboBox::activated, this, [this](int index) {
+            const QVariant value = itemData(index);
+            if (value.isValid()) return choose(value.toString());
+            if (const auto name = typeName(this)) choose(*name);
+        });
+    }
+    std::function<void(const std::string&)> onPick; ///< The user chose this name.
+
+    void setValue(const std::string& value)
+    {
+        const QString now = QString::fromStdString(value);
+        // (Listing the names can take a while: not every time.)
+        if (now == m_value && m_checked.isValid() && m_checked.elapsed() < 2000) return;
+        m_value = now;
+        m_checked.start();
+        const auto names = m_names();
+        const bool known = value.empty() || m_others || std::any_of(names.begin(), names.end(), [&](const ve::FieldChoice& c) { return c.value == value; });
+        if (known == m_unknown) {
+            m_unknown = !known;
+            setStyleSheet(known ? QString() : QString("QComboBox { color: %1; }").arg(colors::kWarning.name()));
+            setToolTip(known ? QString() : "There is nothing with this name here");
+        }
+        update();
+    }
+    bool open() const { return m_choosing || view()->isVisible(); }
+
+    /// Asks for a name that isn't listed.
+    static std::optional<QString> typeName(QWidget* parent)
+    {
+        bool ok = false;
+        const QString name = QInputDialog::getText(parent, "Other name", "Name:", QLineEdit::Normal, {}, &ok).trimmed();
+        return ok && !name.isEmpty() ? std::optional(name) : std::nullopt;
+    }
+
+    void showPopup() override
+    {
+        const auto names = m_names();
+        const QSignalBlocker quiet(this);
+        clear();
+        if (m_none) addItem("(none)", QString());
+        for (const ve::FieldChoice& c : names) {
+            const QString name = QString::fromStdString(c.value);
+            addItem(c.note.empty() ? name : name + "    " + QString::fromStdString(c.note), name);
+        }
+        if (m_others) addItem("Other name...");
+        setCurrentIndex(findData(m_value));
+        if (count() > 30) return search(); // (a long list is searched)
+        view()->setMinimumWidth(view()->sizeHintForColumn(0) + 24);
+        QComboBox::showPopup();
+    }
+
+protected:
+    void initStyleOption(QStyleOptionComboBox* option) const override
+    {
+        QComboBox::initStyleOption(option);
+        option->currentText = m_value.isEmpty() ? "(none)" : m_value; // (without the note)
+    }
+
+private:
+    void search()
+    {
+        std::vector<Choice> choices;
+        for (int i = 0; i < count(); ++i) choices.push_back({itemText(i), {}});
+        const QPointer<ChoiceBox> self(this);
+        m_choosing = true;
+        const auto chosen = pick(this, "Choose", choices, currentText());
+        if (!self) return;
+        m_choosing = false;
+        if (chosen) activated(*chosen);
+    }
+    void choose(const QString& name)
+    {
+        if (name == m_value) return;
+        m_checked.invalidate();
+        setValue(name.toStdString());
+        if (onPick) onPick(name.toStdString());
+    }
+
+    Names m_names;
+    bool m_none, m_others, m_unknown = false, m_choosing = false;
+    QString m_value;
+    QElapsedTimer m_checked;
+};
+
+/// What `field` can be set to now.
+std::vector<ve::FieldChoice> namesFor(const FieldWidget& widget, const FieldInfo& field)
+{
+    auto names = field.choices(widget.object ? widget.object() : nullptr);
+    // (A name with a separator in it would become two items.)
+    std::erase_if(names, [&](const ve::FieldChoice& c) { return !field.list.separators.empty() && c.value.find_first_of(field.list.separators) != std::string::npos; });
+    return names;
+}
+
+class ChoiceField : public FieldWidget {
+public:
+    explicit ChoiceField(const FieldInfo& f) : m_field(f)
+    {
+        m_box = new ChoiceBox([this] { return namesFor(*this, m_field); }, true, f.otherNames);
+        m_box->onPick = [this](const std::string& name) {
+            onChange(name);
+            onDone();
+        };
+        rowLayout(this)->addWidget(m_box);
+    }
+    void show(const Json& value, bool) override
+    {
+        if (!busy()) m_box->setValue(value.is_string() ? value.get<std::string>() : std::string());
+    }
+    bool busy() const override { return m_box->open(); }
+
+private:
+    FieldInfo m_field;
+    ChoiceBox* m_box;
+};
+
+// A string of several items (ve/scene/FieldList.hpp): a row for each, and a button for one more.
+class ListField : public FieldWidget {
+public:
+    ListField(Shell& shell, const FieldInfo& f) : m_shell(shell), m_field(f)
+    {
+        setProperty("tall", true); // (its label stands at the first row)
+        setAcceptDrops(!f.assetFilter.empty());
+        m_layout = new QVBoxLayout(this);
+        m_layout->setContentsMargins(0, 0, 0, 0);
+        m_layout->setSpacing(3);
+        auto* foot = new QWidget;
+        auto* row = rowLayout(foot);
+        m_add = new QToolButton;
+        m_add->setObjectName("listAdd");
+        m_add->setText("+ Add");
+        m_add->setToolTip(files() ? "Add a file (or drop one here from the Assets panel)" : "Add one");
+        row->addWidget(m_add);
+        row->addStretch(1);
+        if (!f.list.valueName.empty()) {
+            auto* note = new QLabel(QString::fromStdString(f.list.valueName));
+            note->setObjectName("dim");
+            row->addWidget(note);
+        }
+        m_layout->addWidget(foot);
+        connect(m_add, &QToolButton::clicked, this, [this] { addOne(); });
+    }
+
+    void show(const Json& value, bool) override
+    {
+        const std::string text = value.is_string() ? value.get<std::string>() : std::string();
+        if (busy()) return;
+        if (m_shown && text == m_text) {
+            for (Row& r : m_rows) mark(r);
+            return;
+        }
+        m_shown = true;
+        m_text = text;
+        m_items = ve::splitFieldItems(m_field.list, text);
+        fill();
+    }
+    bool busy() const override
+    {
+        return m_choosing || std::any_of(m_rows.begin(), m_rows.end(), [](const Row& r) {
+            return (r.choice && r.choice->open()) || (r.name && r.name->hasFocus()) || (r.number && r.number->busy()) || (r.text && r.text->hasFocus());
+        });
+    }
+
+protected:
+    void dragEnterEvent(QDragEnterEvent* event) override { over(event); }
+    void dragMoveEvent(QDragMoveEvent* event) override { over(event); }
+    void dropEvent(QDropEvent* event) override
+    {
+        if (!over(event)) return;
+        addFile(*draggedAsset(event->mimeData()));
+    }
+
+private:
+    using Value = ve::FieldList::Value;
+    struct Row {
+        QWidget* holder = nullptr;
+        QPushButton* file = nullptr;  ///< a file: click for another
+        ChoiceBox* choice = nullptr;  ///< a name of something
+        QLineEdit* name = nullptr;    ///< any text
+        NumberBox* number = nullptr;
+        QLineEdit* text = nullptr;    ///< its value, a text
+    };
+
+    /// Whether the items are files (else, with a filter, their values can be).
+    bool files() const { return !m_field.assetFilter.empty() && m_field.list.value == Value::None; }
+
+    bool over(QDropEvent* event)
+    {
+        const auto path = draggedAsset(event->mimeData());
+        const bool ok = path && isEnabled() && takes(m_field.assetFilter, *path);
+        ok ? event->acceptProposedAction() : event->ignore();
+        return ok;
+    }
+
+    std::optional<std::string> chooseFile(const std::string& current)
+    {
+        const QPointer<ListField> self(this);
+        m_choosing = true;
+        const auto path = pickAsset(this, m_shell.editor(), "Choose a file", m_field.assetFilter, current);
+        if (!self) return std::nullopt;
+        m_choosing = false;
+        return path;
+    }
+
+    void addOne()
+    {
+        if (files()) {
+            if (const auto path = chooseFile({})) addFile(*path);
+            return;
+        }
+        if (!m_field.choices) {
+            // Typed: an empty row, which counts once it has a text.
+            if (m_items.empty() || !m_items.back().name.empty()) m_items.push_back({});
+            fill();
+            m_rows.back().name->setFocus();
+            return;
+        }
+        QMenu menu(this);
+        const auto names = namesFor(*this, m_field);
+        for (const ve::FieldChoice& c : names) {
+            if (std::any_of(m_items.begin(), m_items.end(), [&](const ve::FieldItem& i) { return i.name == c.value; })) continue;
+            const QString name = QString::fromStdString(c.value);
+            menu.addAction(QString(name).replace('&', "&&") + (c.note.empty() ? "" : "    " + QString::fromStdString(c.note)))->setData(name);
+        }
+        if (menu.isEmpty()) menu.addAction(names.empty() ? "There is nothing to choose here" : "All of them are listed")->setEnabled(false);
+        if (m_field.otherNames) {
+            menu.addSeparator();
+            menu.addAction("Other name...");
+        }
+        const QPointer<ListField> self(this);
+        m_choosing = true;
+        std::optional<QString> name;
+        if (const QAction* chosen = menu.exec(m_add->mapToGlobal(QPoint(0, m_add->height()))))
+            name = chosen->data().isValid() ? std::optional(chosen->data().toString()) : ChoiceBox::typeName(this);
+        if (!self) return;
+        m_choosing = false;
+        if (name) add({name->toStdString(), m_field.list.value == Value::Number ? number(m_field.list.standard) : std::string()});
+    }
+    void addFile(const std::string& path)
+    {
+        if (files()) add({path, {}});
+        else add({QFileInfo(QString::fromStdString(path)).completeBaseName().toStdString(), path});
+    }
+    void add(ve::FieldItem item)
+    {
+        m_items.push_back(std::move(item));
+        changed();
+    }
+
+    static std::string number(double value) { return QString::number(value, 'g', 6).toStdString(); }
+
+    /// Tells about the items as they are now.
+    void changed(bool rows = true, bool done = true)
+    {
+        const std::string before = m_text;
+        m_text = ve::joinFieldItems(m_field.list, m_items, m_text);
+        if (rows) {
+            m_items = ve::splitFieldItems(m_field.list, m_text); // (typed text may have a separator in it)
+            fill();
+        }
+        if (m_text != before) onChange(m_text);
+        if (done) onDone();
+    }
+
+    QToolButton* button(const char* name, const QString& text, const QString& tip, std::function<void()> run)
+    {
+        auto* b = new QToolButton;
+        b->setObjectName(name);
+        b->setText(text);
+        b->setToolTip(tip);
+        b->setFixedWidth(20);
+        connect(b, &QToolButton::clicked, this, std::move(run));
+        return b;
+    }
+
+    QLineEdit* edit(size_t i, std::string ve::FieldItem::* part)
+    {
+        auto* e = new QLineEdit(QString::fromStdString(m_items[i].*part));
+        e->setMinimumWidth(40);
+        connect(e, &QLineEdit::returnPressed, e, [e] { e->clearFocus(); }, Qt::QueuedConnection);
+        connect(e, &QLineEdit::editingFinished, this, [this, i, part, e] {
+            const std::string now = e->text().trimmed().toStdString();
+            if (i >= m_items.size() || m_items[i].*part == now) return;
+            m_items[i].*part = now;
+            changed();
+        });
+        return e;
+    }
+
+    void fill()
+    {
+        for (const Row& r : m_rows) { // (one of their buttons may be what called this)
+            r.holder->hide();
+            r.holder->setParent(nullptr);
+            r.holder->deleteLater();
+        }
+        m_rows.clear();
+        const ve::FieldList& list = m_field.list;
+        for (size_t i = 0; i < m_items.size(); ++i) {
+            Row r;
+            r.holder = new QWidget;
+            r.holder->setObjectName("listRow");
+            auto* row = rowLayout(r.holder);
+            row->setSpacing(2);
+            const ve::FieldItem& item = m_items[i];
+            if (files()) {
+                r.file = new QPushButton;
+                r.file->setObjectName("listFile");
+                r.file->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+                r.file->setText(QFileInfo(QString::fromStdString(item.name)).fileName());
+                connect(r.file, &QPushButton::clicked, this, [this, i] {
+                    const auto path = chooseFile(m_items[i].name);
+                    if (!path || i >= m_items.size() || *path == m_items[i].name) return;
+                    m_items[i].name = *path;
+                    changed();
+                });
+                row->addWidget(r.file, 1);
+            } else if (m_field.choices) {
+                r.choice = new ChoiceBox([this] { return namesFor(*this, m_field); }, false, m_field.otherNames);
+                r.choice->onPick = [this, i](const std::string& name) {
+                    m_items[i].name = name;
+                    changed(false);
+                };
+                row->addWidget(r.choice, 3);
+            } else {
+                r.name = edit(i, &ve::FieldItem::name);
+                row->addWidget(r.name, 2);
+            }
+            if (list.value == Value::Number) {
+                r.number = new NumberBox(list.max > list.min && list.max - list.min <= 20.0f ? 0.01 : 0.1);
+                bool read = false;
+                const double value = QString::fromStdString(item.value).toDouble(&read);
+                // (A value outside the range is shown as it is.)
+                if (list.max > list.min) r.number->setRange(std::min(double(list.min), value), std::max(double(list.max), value));
+                r.number->show(read ? value : list.standard);
+                r.number->setToolTip(QString::fromStdString(list.valueName));
+                r.number->onChange = [this, i, box = r.number] {
+                    m_items[i].value = number(box->value());
+                    changed(false, false);
+                };
+                r.number->onDone = [this] { onDone(); };
+                row->addWidget(r.number, 1);
+            } else if (list.value == Value::Text) {
+                r.text = edit(i, &ve::FieldItem::value);
+                r.text->setPlaceholderText(QString::fromStdString(list.valueName));
+                row->addWidget(r.text, 3);
+                if (!m_field.assetFilter.empty())
+                    row->addWidget(button("listBrowse", "...", "Choose a file", [this, i] {
+                        const auto path = chooseFile(m_items[i].value);
+                        if (!path || i >= m_items.size()) return;
+                        m_items[i].value = *path;
+                        changed();
+                    }));
+            } else if (m_items.size() > 1) {
+                for (const int step : {-1, 1}) {
+                    auto* move = button(step < 0 ? "listUp" : "listDown", QString(QChar(step < 0 ? 0x2191 : 0x2193)), step < 0 ? "Earlier" : "Later", [this, i, step] {
+                        std::swap(m_items[i], m_items[i + size_t(step)]);
+                        changed();
+                    });
+                    move->setEnabled(step < 0 ? i > 0 : i + 1 < m_items.size());
+                    row->addWidget(move);
+                }
+            }
+            row->addWidget(button("listRemove", QString(QChar(0x00d7)), "Remove it", [this, i] {
+                m_items.erase(m_items.begin() + std::ptrdiff_t(i));
+                changed();
+            }));
+            m_layout->insertWidget(int(i), r.holder);
+            m_rows.push_back(r);
+            mark(m_rows.back());
+        }
+    }
+
+    /// Shows whether what a row names is there.
+    void mark(Row& r)
+    {
+        const size_t i = size_t(&r - m_rows.data());
+        if (i >= m_items.size()) return;
+        const std::string& name = m_items[i].name;
+        if (r.choice) r.choice->setValue(name);
+        if (!r.file) return;
+        const std::vector<std::string> all = m_shell.editor().listAssets(m_field.assetFilter);
+        const bool missing = !all.empty() && std::find(all.begin(), all.end(), name) == all.end(); // (none: the folders are still being read)
+        const QString tip = QString::fromStdString(name) + (missing ? "\nThere is no such file" : "");
+        if (r.file->toolTip() == tip) return;
+        r.file->setToolTip(tip);
+        r.file->setStyleSheet(missing ? QString("QPushButton { color: %1; }").arg(colors::kWarning.name()) : QString());
+    }
+
+    Shell& m_shell;
+    FieldInfo m_field;
+    QVBoxLayout* m_layout;
+    QToolButton* m_add;
+    std::string m_text; ///< the field's, as it was shown or changed last
+    std::vector<ve::FieldItem> m_items;
+    std::vector<Row> m_rows;
+    bool m_shown = false, m_choosing = false;
 };
 
 float toScreen(float linear) { return linear <= 0.0031308f ? linear * 12.92f : 1.055f * std::pow(linear, 1.0f / 2.4f) - 0.055f; }
@@ -419,7 +830,7 @@ public:
     bool busy() const override { return m_edit->hasFocus(); }
 
 protected:
-    bool eventFilter(QObject* object, QEvent* event) override
+    bool eventFilter(QObject* watched, QEvent* event) override
     {
         if (event->type() == QEvent::FocusOut) {
             const Json now = Json::parse(m_edit->toPlainText().toStdString(), nullptr, false);
@@ -430,7 +841,7 @@ protected:
                 onDone();
             }
         }
-        return FieldWidget::eventFilter(object, event);
+        return FieldWidget::eventFilter(watched, event);
     }
 
 private:
@@ -454,7 +865,10 @@ FieldWidget* makeFieldWidget(Shell& shell, const FieldInfo& f)
     case FieldKind::Color3: return new ColorField(false);
     case FieldKind::Color4: return new ColorField(true);
     case FieldKind::String:
-    case FieldKind::Asset: return new TextField(shell, f);
+    case FieldKind::Asset:
+        if (!f.list.separators.empty()) return new ListField(shell, f);
+        if (f.choices) return new ChoiceField(f);
+        return new TextField(shell, f);
     case FieldKind::Enum: return new EnumField(f);
     case FieldKind::Json: return new JsonField;
     }

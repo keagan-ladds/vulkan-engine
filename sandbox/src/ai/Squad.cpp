@@ -17,6 +17,7 @@
 #include <ve/physics/Physics.hpp>
 #include <ve/scene/Reflection.hpp>
 #include <ve/scene/Scene.hpp>
+#include <ve/scene/Spline.hpp>
 #include <ve/world/Terrain.hpp>
 
 #include <algorithm>
@@ -27,10 +28,10 @@ namespace savanna {
 VE_REGISTER_TYPE(Squad, "Squad")
 {
     t.category("AI");
-    t.field("route", &Squad::route).tooltip("the name of an object with a Spline (and a Route) the leader walks");
+    t.field("route", &Squad::route).choices(ve::objectChoices<ve::Spline>).tooltip("the name of an object with a Spline (and a Route) the leader walks");
     t.field("radioDelay", &Squad::radioDelay).range(0.0f, 30.0f).tooltip("s before a member's report reaches the others");
     t.field("attackTokens", &Squad::attackTokens).tooltip("members allowed to fire at once");
-    t.field("vehicle", &Squad::vehicle).tooltip("the squad's vehicle (an object with a DriveSeat); empty = any free one near");
+    t.field("vehicle", &Squad::vehicle).choices(ve::objectChoices<DriveSeat>).tooltip("the squad's vehicle (an object with a DriveSeat); empty = any free one near");
     t.field("tokenTime", &Squad::tokenTime).range(0.5f, 30.0f).tooltip("s a member keeps its token");
     t.field("spacing", &Squad::spacing).range(0.5f, 20.0f).tooltip("m between members in the wedge");
     t.field("reserve", &Squad::reserve).tooltip("stays home until its Site sends it");

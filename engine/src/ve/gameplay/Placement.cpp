@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <set>
 #include <string_view>
 
 namespace ve {
@@ -401,14 +402,36 @@ void registerPlacementMarkers()
 
 } // namespace
 
+namespace {
+
+/// Types that snap points of the open scene have.
+std::vector<FieldChoice> snapTypes()
+{
+    std::set<std::string> names;
+    Engine::get().scene().forEach<SnapPoint>([&](SnapPoint& p) { names.insert(p.type); });
+    std::vector<FieldChoice> out;
+    for (const std::string& n : names)
+        if (!n.empty()) out.push_back({n, {}});
+    return out;
+}
+
+std::vector<FieldChoice> snapTypesOrAny()
+{
+    std::vector<FieldChoice> out = snapTypes();
+    out.push_back({"*", "any"});
+    return out;
+}
+
+} // namespace
+
 void registerPlacementTypes(TypeRegistry& r)
 {
     registerPlacementMarkers();
     r.add<SnapPoint>("SnapPoint", [](TypeBuilder<SnapPoint>& t) {
         t.category("Gameplay");
         t.field("offset", &SnapPoint::offset).tooltip("local position of the connection point");
-        t.field("type", &SnapPoint::type);
-        t.field("accepts", &SnapPoint::accepts).tooltip("types it connects to, comma-separated (* = any)");
+        t.field("type", &SnapPoint::type).choices(snapTypes, true).tooltip("what this point is");
+        t.field("accepts", &SnapPoint::accepts).list(",").choices(snapTypesOrAny, true).tooltip("types it connects to (* = any)");
         t.field("alignRotation", &SnapPoint::alignRotation).tooltip("also turn the piece so its facing lines up with the target's (doors, windows)");
         t.field("facing", &SnapPoint::facing).tooltip("local direction lined up with the target point's facing");
     });

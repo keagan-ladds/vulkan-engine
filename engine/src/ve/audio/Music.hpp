@@ -107,6 +107,13 @@ public:
 
     /// Advances fades, gaps and track changes. Called by the AudioSystem each frame.
     void update(float dt);
+    /// Keeps the music silent: what plays ends at once, moods are still set and pushed but open no
+    /// track until it's called with false. The Engine does it while the editor is in Edit mode.
+    void setHeld(bool held);
+    /// Whether the music is kept silent (setHeld).
+    bool held() const { return m_held; }
+    /// Silence at once: no track, no pushed moods, no base mood. The moods stay known.
+    void reset();
     /// Stops and frees every voice and stinger (shutdown).
     void release();
     /// Debug panel contents (moods, pushes, voices) for the audio debug window.
@@ -148,6 +155,7 @@ private:
     std::vector<Voice> m_voices;
     std::vector<SoundPtr> m_stingers;
     std::string m_base, m_current;
+    bool m_held = false;
     float m_gapTimer = -1.0f; ///< >= 0: counting down to the next track
     float m_duck = 1.0f, m_duckTarget = 1.0f;
     float m_volume = 1.0f;
