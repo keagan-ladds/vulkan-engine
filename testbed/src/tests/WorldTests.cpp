@@ -492,6 +492,29 @@ class CookedSectors : public Test {
 };
 TB_TEST(CookedSectors, "world.cooked_sectors", "The terrain's sector files: the same land as generated, outdated only where something moved");
 
+/// The sectors without a current file, by place: "00 31 " is (0, 0) and (3, 1).
+std::string staleSectors(const ve::Terrain& terrain)
+{
+    const auto data = terrain.data();
+    const glm::ivec2 n = data->sectorCount();
+    std::string out;
+    for (int z = 0; z < n.y; ++z)
+        for (int x = 0; x < n.x; ++x)
+            if (!data->sectorCurrent(x, z)) out += std::to_string(x) + std::to_string(z) + " ";
+    return out;
+}
+
+/// The most two terrains of 1024 m differ anywhere: height (m), and weight of biome 1.
+glm::vec2 landApart(const ve::Terrain& first, const ve::Terrain& second)
+{
+    const auto a = first.data(), b = second.data();
+    glm::vec2 d(0.0f);
+    for (float z = -510.0f; z <= 510.0f; z += 5.3f)
+        for (float x = -510.0f; x <= 510.0f; x += 5.3f)
+            d = glm::max(d, glm::abs(glm::vec2(a->height(x, z) - b->height(x, z), a->biomeWeight(1, x, z) - b->biomeWeight(1, x, z))));
+    return d;
+}
+
 /// A heightmap or biome map written again outdates only the sectors that read what changed in it, and those that a river
 /// or a road brings the change to; read together with what is generated again, the land is what it is without files.
 class ImageSectors : public Test {
@@ -587,26 +610,6 @@ class ImageSectors : public Test {
         std::error_code ec;
         fs::remove_all(m_dir, ec);
     }
-    std::string stale() const
-    {
-        const auto data = m_terrain->data();
-        const glm::ivec2 n = data->sectorCount();
-        std::string out;
-        for (int z = 0; z < n.y; ++z)
-            for (int x = 0; x < n.x; ++x)
-                if (!data->sectorCurrent(x, z)) out += std::to_string(x) + std::to_string(z) + " ";
-        return out;
-    }
-    /// Farthest the land read from files is from the generated one: m, and biome weight.
-    glm::vec2 apart() const
-    {
-        const auto a = m_terrain->data(), b = m_live->data();
-        glm::vec2 d(0.0f);
-        for (float z = -510.0f; z <= 510.0f; z += 5.3f)
-            for (float x = -510.0f; x <= 510.0f; x += 5.3f)
-                d = glm::max(d, glm::abs(glm::vec2(a->height(x, z) - b->height(x, z), a->biomeWeight(1, x, z) - b->biomeWeight(1, x, z))));
-        return d;
-    }
     void next()
     {
         m_version = m_terrain->version();
@@ -620,26 +623,140 @@ class ImageSectors : public Test {
         std::string error;
         if (m_step == 0) {
             const int cooked = m_terrain->cookSectors(false, &error);
-            ctx.check("every sector is cooked", cooked == 16 && stale().empty(), std::to_string(cooked) + " " + error);
+            ctx.check("every sector is cooked", cooked == 16 && staleSectors(*m_terrain).empty(), std::to_string(cooked) + " " + error);
             m_far = m_terrain->data()->areaStamp(farAway);
             return next();
         }
         if (m_terrain->version() == m_version || m_live->version() == m_liveVersion) return; // (until both have the new file)
         const Change& c = kChanges[m_step - 1];
-        const std::string old = stale();
+        const std::string old = staleSectors(*m_terrain);
         ctx.check(c.what, old == c.stale, old);
-        const glm::vec2 d = apart();
+        const glm::vec2 d = landApart(*m_terrain, *m_live);
         ctx.check("  with the rest from files, the same land", d.x < 0.01f && d.y < 0.01f && m_terrain->data()->tilesFromCooked() > 0 && m_live->data()->tilesFromCooked() == 0,
                   fmt(d.x, 4) + " m, biomes " + fmt(d.y, 4));
         ctx.check("  and what grows far from it stays", m_terrain->data()->areaStamp(farAway) == m_far);
         const int cooked = m_terrain->cookSectors(false, &error);
-        ctx.check("  cooked again: only those", cooked == int(old.size() / 3) && stale().empty(), std::to_string(cooked) + " " + error);
+        ctx.check("  cooked again: only those", cooked == int(old.size() / 3) && staleSectors(*m_terrain).empty(), std::to_string(cooked) + " " + error);
         if (m_step == std::size(kChanges)) return ctx.pass();
         next();
     }
     float timeout() const override { return 60.0f; }
 };
 TB_TEST(ImageSectors, "world.image_sectors", "A changed heightmap or biome map outdates the cooked sectors it reaches, rivers and roads included, and no others");
+
+/// Rivers that join by position: the first snapshot stamps the sectors as every later one does, and a change to a river
+/// or to the ground under it outdates the sectors of the rivers flowing into it (and into those).
+class RiverSectors : public Test {
+    fs::path m_dir = fs::temp_directory_path() / "ve_testbed_river_sectors";
+    ve::AssetManager::CookOptions m_before;
+    ve::Terrain* m_terrain = nullptr;
+    ve::Terrain* m_live = nullptr; ///< the same land, never cooked
+    ve::River* m_river = nullptr;
+    uint64_t m_version = 0, m_liveVersion = 0;
+    size_t m_step = 0;
+
+    struct Change {
+        const char* what;
+        glm::vec2 pit;     ///< where the brush digs one, inside one 128 m tile of edits; (0, 0) = the river is lowered instead
+        const char* stale; ///< the sectors (x, z) it outdates
+    };
+    static constexpr Change kChanges[] = {
+        {"a pit dug at a river's source outdates it, the stream into it and the brook into that", {-470.0f, -405.0f}, "00 10 20 30 11 21 31 "},
+        {"so does lowering the river", {0.0f, 0.0f}, "00 10 20 30 11 21 31 "},
+        {"a pit dug under a road outdates the whole road", {-405.0f, 405.0f}, "03 13 23 33 "},
+        {"one beside the river outdates the sector it is in", {470.0f, -470.0f}, "30 "},
+    };
+
+    ve::Terrain& make(Context& ctx, const char* name) const
+    {
+        ve::Terrain& t = land(ctx, 4.0f);
+        t.setName(name);
+        t.size = 1024.0f;
+        t.cellSize = 2.0f;
+        t.backgroundCook = false;
+        t.tileCacheMB = 1.0f; // (so that looking at all of it reads the files again)
+        return t;
+    }
+    void setup(Context& ctx) override
+    {
+        auto& assets = ve::GameObject::engine().assets();
+        m_before = assets.cooking();
+        std::error_code ec;
+        fs::remove_all(m_dir, ec);
+        assets.setCooking({.cacheDir = m_dir / "cooked", .useCooked = true, .cookOnDemand = false, .synchronous = false});
+        m_terrain = &make(ctx, "Terrain");
+        m_live = &make(ctx, "Live terrain");
+        auto& road = ctx.spawn<ve::TerrainSpline>();
+        road.addComponent<ve::Spline>().setPoints({{{-400.0f, 0.0f, 400.0f}}, {{0.0f, 0.0f, 390.0f}}, {{400.0f, 0.0f, 400.0f}}});
+    }
+    /// The rivers arrive after the land, so the snapshot that is cooked is the first one that has them.
+    void addRivers(Context& ctx)
+    {
+        m_version = m_terrain->version();
+        m_liveVersion = m_live->version();
+        // (No joinsInto: each ends in the next one's water.)
+        auto& brook = ctx.spawn<ve::River>();
+        brook.width = 3.0f;
+        brook.addComponent<ve::Spline>().setPoints({{{450.0f, 0.0f, -100.0f}}, {{200.0f, 0.0f, -150.0f}}, {{10.0f, 0.0f, -200.0f}}});
+        auto& stream = ctx.spawn<ve::River>();
+        stream.width = 4.0f;
+        stream.addComponent<ve::Spline>().setPoints({{{0.0f, 0.0f, -60.0f}}, {{10.0f, 0.0f, -200.0f}}, {{0.0f, 0.0f, -400.0f}}});
+        m_river = &ctx.spawn<ve::River>();
+        m_river->addComponent<ve::Spline>().setPoints({{{-480.0f, 0.0f, -400.0f}}, {{0.0f, 0.0f, -400.0f}}, {{400.0f, 0.0f, -400.0f}}});
+    }
+    ~RiverSectors() override
+    {
+        ve::GameObject::engine().assets().setCooking(m_before);
+        std::error_code ec;
+        fs::remove_all(m_dir, ec);
+    }
+    void next()
+    {
+        m_version = m_terrain->version();
+        m_liveVersion = m_live->version();
+        const Change& c = kChanges[m_step++];
+        if (c.pit == glm::vec2(0.0f)) {
+            m_river->surfaceOffset -= 1.5f;
+            return;
+        }
+        ve::Terrain::Brush dig;
+        dig.mode = ve::Terrain::Brush::Mode::Lower;
+        dig.radius = 18.0f;
+        dig.strength = 1.0f;
+        for (ve::Terrain* t : {m_terrain, m_live})
+            for (int i = 0; i < 20; ++i) t->applyBrush(dig, c.pit, 0.05f);
+    }
+    void update(Context& ctx, float) override
+    {
+        if (ctx.frame() < 5) return;
+        if (!m_river) return addRivers(ctx);
+        if (m_terrain->version() == m_version || m_live->version() == m_liveVersion) return; // (until both have the change)
+        std::string error;
+        if (m_step == 0) {
+            const auto data = m_terrain->data();
+            int joined = 0;
+            for (size_t i = 0; i < data->riverCount(); ++i) joined += data->riverLinks(i).mouthRiver >= 0 ? 1 : 0;
+            ctx.check("the brook and the stream join by position", joined == 2, std::to_string(joined));
+            const int cooked = m_terrain->cookSectors(true, &error);
+            const std::string stale = staleSectors(*m_terrain);
+            ctx.check("every sector is cooked, and current in the next snapshot", cooked == 16 && stale.empty(), std::to_string(cooked) + " " + error + stale);
+            return next();
+        }
+        const Change& c = kChanges[m_step - 1];
+        const std::string old = staleSectors(*m_terrain);
+        ctx.check(c.what, old == c.stale, old);
+        const glm::vec2 d = landApart(*m_terrain, *m_live);
+        ctx.check("  with the rest from files, the same land", d.x < 0.01f && d.y < 0.01f && m_terrain->data()->tilesFromCooked() > 0 && m_live->data()->tilesFromCooked() == 0,
+                  fmt(d.x, 4) + " m, biomes " + fmt(d.y, 4));
+        const int cooked = m_terrain->cookSectors(false, &error);
+        const std::string stale = staleSectors(*m_terrain);
+        ctx.check("  cooked again: only those", cooked == int(old.size() / 3) && stale.empty(), std::to_string(cooked) + " " + error + stale);
+        if (m_step == std::size(kChanges)) return ctx.pass();
+        next();
+    }
+    float timeout() const override { return 60.0f; }
+};
+TB_TEST(RiverSectors, "world.river_sectors", "Cooked sectors with rivers joined by position: current after cooking, outdated by changes to the rivers they flow into");
 
 /// Slope, shade, flow, water distance and moisture around a hill and a flooded pit; their files; rules on them.
 class EnvironmentMaps : public Test {

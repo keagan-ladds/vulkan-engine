@@ -38,9 +38,6 @@ namespace ve {
 struct TerrainSource {
     glm::vec4 bounds{0.0f}; ///< World-space box it can affect (x0, z0, x1, z1).
     uint64_t hash = 0;      ///< Its position and settings, hashed (stable across runs).
-    /// It reads the ground around it (a road following the ground): brush
-    /// edits anywhere in `bounds` change it, so they count for every sector it reaches.
-    bool readsEdits = false;
 };
 
 namespace terrain_cook {

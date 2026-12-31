@@ -148,14 +148,14 @@ TerrainData::TerrainData(const TerrainShape& shape, glm::vec3 centre, std::vecto
             for (size_t i = 0; i < n; ++i) {
                 const glm::vec3 q = r.path->at(float(i) * kProfileStep).position;
                 g[i] = groundBeforeRoads({q.x, q.z});
-                r.groundHash = heightmapHash({q.x, q.z}, r.groundHash);
+                r.groundHash = groundHash({q.x, q.z}, r.groundHash);
                 for (size_t k = 0; k < m_rivers.size(); ++k) {
                     const glm::vec4& b = m_rivers[k].box;
                     if (q.x >= b.x && q.x <= b.z && q.z >= b.y && q.z <= b.w) met[k] = true;
                 }
             }
             for (size_t k = 0; k < m_rivers.size(); ++k)
-                if (met[k]) r.groundHash = terrain_cook::hashBytes(&m_rivers[k].groundHash, sizeof(uint64_t), r.groundHash);
+                if (met[k] && m_rivers[k].groundHash != 0) r.groundHash = terrain_cook::hashBytes(&m_rivers[k].groundHash, sizeof(uint64_t), r.groundHash);
             const int radius = std::max(0, int(r.s.smoothing * 0.25f / kProfileStep));
             for (int pass = 0; pass < 2 && radius > 0; ++pass) {
                 std::vector<float> out(n);
@@ -535,11 +535,19 @@ glm::vec2 TerrainData::heightmapUv(glm::vec2 p) const
     return (p - (glm::vec2(m_centre.x, m_centre.z) - 0.5f * m_shape.size)) / std::max(m_shape.size, 1e-3f);
 }
 
-uint64_t TerrainData::heightmapHash(glm::vec2 p, uint64_t h) const
+uint64_t TerrainData::groundHash(glm::vec2 p, uint64_t h) const
 {
-    if (!m_shape.heightmapData) return h;
-    const glm::vec2 uv = heightmapUv(p);
-    return m_shape.heightmapData->sampleHash(uv.x, uv.y, h);
+    if (m_shape.heightmapData) {
+        const glm::vec2 uv = heightmapUv(p);
+        h = m_shape.heightmapData->sampleHash(uv.x, uv.y, h);
+    }
+    if (m_edits.empty()) return h;
+    // The four samples editHeight() reads, where any is edited.
+    const glm::ivec2 g = glm::ivec2(glm::floor((p - origin) / cellSize)) - m_half;
+    const float edits[4] = {m_edits.height(g.x, g.y), m_edits.height(g.x + 1, g.y), m_edits.height(g.x, g.y + 1), m_edits.height(g.x + 1, g.y + 1)};
+    if (edits[0] == 0.0f && edits[1] == 0.0f && edits[2] == 0.0f && edits[3] == 0.0f) return h;
+    h = terrain_cook::hashBytes(&g, sizeof(g), h);
+    return terrain_cook::hashBytes(edits, sizeof(edits), h);
 }
 
 glm::vec2 TerrainData::biomeMapReach() const
@@ -884,11 +892,12 @@ uint64_t TerrainData::sectorStamp(int sx, int sz) const
     glm::vec4 b = sectorBounds(sx, sz);
     b += glm::vec4(-margin, -margin, margin, margin);
     auto overlaps = [](const glm::vec4& a, const glm::vec4& c) { return a.x <= c.z && a.z >= c.x && a.y <= c.w && a.w >= c.y; };
-    // Brush edit tiles reaching a rectangle, in key order (the hash mustn't depend on map order).
-    auto hashEdits = [&](const glm::vec4& r) {
-        if (m_edits.empty()) return;
-        const int g0 = int(std::floor((r.x - origin.x) / cellSize)) - m_half, g1 = int(std::ceil((r.z - origin.x) / cellSize)) - m_half;
-        const int k0 = int(std::floor((r.y - origin.y) / cellSize)) - m_half, k1 = int(std::ceil((r.w - origin.y) / cellSize)) - m_half;
+    for (const TerrainSource& src : m_cooking.sources)
+        if (overlaps(src.bounds, b)) h = hashBytes(&src.hash, sizeof(src.hash), h);
+    // Brush edit tiles reaching it, in key order (the hash mustn't depend on map order).
+    if (!m_edits.empty()) {
+        const int g0 = int(std::floor((b.x - origin.x) / cellSize)) - m_half, g1 = int(std::ceil((b.z - origin.x) / cellSize)) - m_half;
+        const int k0 = int(std::floor((b.y - origin.y) / cellSize)) - m_half, k1 = int(std::ceil((b.w - origin.y) / cellSize)) - m_half;
         std::vector<int64_t> keys;
         for (const auto& [k, tile] : m_edits.tiles) {
             const glm::ivec2 t = terrainTileCoords(k);
@@ -903,25 +912,19 @@ uint64_t TerrainData::sectorStamp(int sx, int sz) const
             h = hashBytes(t.biome.data(), t.biome.size(), h);
             h = hashBytes(t.paint.data(), t.paint.size(), h);
         }
-    };
-    for (const TerrainSource& src : m_cooking.sources) {
-        if (!overlaps(src.bounds, b)) continue;
-        h = hashBytes(&src.hash, sizeof(src.hash), h);
-        if (src.readsEdits) hashEdits(src.bounds);
     }
-    hashEdits(b);
-    // The imported images under it; and where a river or a road that follows the ground reaches it, the heights along
-    // all of that: its level here comes from the ground along its whole length.
+    // The imported images under it; and where a river or a road that follows the ground reaches it, the heightmap and
+    // edits along all of that: its level here comes from the ground along its whole length.
     h = imagesHash(b, h);
-    if (m_shape.heightmapData) {
+    if (m_shape.heightmapData || !m_edits.empty()) {
         // (Whether the line itself comes near, not just its box: a long diagonal river has half the map in its box.)
         const glm::vec3 middle(0.5f * (b.x + b.z), 0.0f, 0.5f * (b.y + b.w));
         const float corner = 0.5f * glm::length(glm::vec2(b.z - b.x, b.w - b.y));
         auto reaches = [&](const SplinePath& path, float reach) { return std::isfinite(path.closest(middle, corner + reach, true).separation); };
         for (const RiverData& r : m_rivers)
-            if (overlaps(r.box, b) && reaches(*r.r.path, r.reach)) h = hashBytes(&r.groundHash, sizeof(r.groundHash), h);
+            if (r.groundHash != 0 && overlaps(r.box, b) && reaches(*r.r.path, r.reach)) h = hashBytes(&r.groundHash, sizeof(r.groundHash), h);
         for (const RoadSpline& r : m_roads)
-            if (!r.profile.empty() && reaches(*r.path, r.reach)) h = hashBytes(&r.groundHash, sizeof(r.groundHash), h);
+            if (r.groundHash != 0 && reaches(*r.path, r.reach)) h = hashBytes(&r.groundHash, sizeof(r.groundHash), h);
     }
     std::lock_guard lock(m_mutex);
     m_sectorStamps[key] = h;
@@ -1330,7 +1333,7 @@ std::shared_ptr<TerrainData> Terrain::generate(bool quiet) const
     for (TerrainBiome& b : withFar) fillFarColor(b.material);
     auto d = std::make_shared<TerrainData>(shape, transform().position(), std::move(withFar), std::move(stamps),
                                            size_t(std::max(tileCacheMB, 1.0f) * 1024.0f * 1024.0f), m_edits, std::move(overlays));
-    d->setCooking(cookingInputs());
+    d->setCooking(cookingInputs(*d));
     if (!quiet)
         log::info("Terrain: {:.0f} m, {}x{} samples in tiles of {} cells (generated on demand), {} biomes, {} stamps",
               float(d->res - 1) * d->cellSize, d->res, d->res, TerrainData::kTileCells, d->biomeNames.size(), stampCount);
@@ -1365,7 +1368,7 @@ void Terrain::fillFarColor(TerrainMaterial& m) const
     m.farColor = it->second;
 }
 
-TerrainData::Cooking Terrain::cookingInputs() const
+TerrainData::Cooking Terrain::cookingInputs(const TerrainData& snapshot) const
 {
     TerrainData::Cooking c;
     const auto& opt = engine().assets().cooking();
@@ -1428,7 +1431,6 @@ TerrainData::Cooking Terrain::cookingInputs() const
         TerrainSource src;
         src.bounds = road->bounds();
         src.hash = rh;
-        src.readsEdits = road->flatten && road->followGround;
         c.sources.push_back(src);
     });
     // Rivers and lakes: their shape fields (not the look), spline points and
@@ -1440,22 +1442,22 @@ TerrainData::Cooking Terrain::cookingInputs() const
         const TypeInfo* lakeType = TypeRegistry::get().find("Lake");
         const uint64_t sea = terrain_cook::hashBytes(&waterLevel, sizeof(waterLevel), 0x3A7E5u);
         std::unordered_map<uint64_t, uint64_t> bodyHash; // body id -> its own hash
-        std::vector<std::tuple<uint64_t, glm::vec4, bool>> bodies; // id, bounds, reads the ground
-        auto body = [&](GameObject& o, const TypeInfo* type, Spline* sp, glm::vec4 bounds, bool readsGround) {
+        std::vector<std::pair<uint64_t, glm::vec4>> bodies; // id, bounds
+        auto body = [&](GameObject& o, const TypeInfo* type, Spline* sp, glm::vec4 bounds) {
             Json fields = type ? SceneSerializer::serializeFields(*type, &o) : Json();
             eraseWaterLookFields(fields);
             const glm::mat4 world = o.transform().worldMatrix();
             uint64_t fh = hashJson(fields, terrain_cook::hashBytes(&world, sizeof(world), sea));
             bodyHash[o.id()] = hashJson(splineType ? SceneSerializer::serializeFields(*splineType, sp) : Json(), fh);
-            bodies.push_back({o.id(), bounds, readsGround});
+            bodies.push_back({o.id(), bounds});
         };
         scene().forEachActive<River>([&](River& river) {
-            if (Spline* sp = river.spline()) body(river, riverType, sp, river.bounds(), true);
+            if (Spline* sp = river.spline()) body(river, riverType, sp, river.bounds());
         });
         scene().forEachActive<Lake>([&](Lake& lake) {
-            if (Spline* sp = lake.spline()) body(lake, lakeType, sp, lake.bounds(), false);
+            if (Spline* sp = lake.spline()) body(lake, lakeType, sp, lake.bounds());
         });
-        const auto parents = waterParents();
+        const auto parents = waterParents(&snapshot); // (its own joins: the same scene gives the same stamps in every snapshot)
         std::unordered_map<uint64_t, uint64_t> full;
         std::function<uint64_t(uint64_t, int)> hashOf = [&](uint64_t id, int depth) -> uint64_t {
             if (auto f = full.find(id); f != full.end()) return f->second;
@@ -1469,12 +1471,11 @@ TerrainData::Cooking Terrain::cookingInputs() const
             if (depth == 0) full[id] = wh;
             return wh;
         };
-        for (const auto& [id, b, readsGround] : bodies) {
+        for (const auto& [id, b] : bodies) {
             if (b.x > b.z) continue;
             TerrainSource src;
             src.bounds = b;
             src.hash = hashOf(id, 0);
-            src.readsEdits = readsGround;
             c.sources.push_back(src);
         }
     }
@@ -1645,19 +1646,17 @@ void Terrain::updateCooking(float dt)
         jobs::Lane::Background);
 }
 
-std::unordered_map<uint64_t, std::vector<uint64_t>> Terrain::waterParents() const
+std::unordered_map<uint64_t, std::vector<uint64_t>> Terrain::waterParents(const TerrainData* snapshot) const
 {
     std::unordered_map<uint64_t, std::vector<uint64_t>> out;
-    // As the current snapshot found them (no lock: the main thread is the
-    // only writer, and data() calls generate() with the lock held).
-    if (const std::shared_ptr<const TerrainData> d = m_data)
-        for (size_t i = 0; i < d->riverCount(); ++i) {
-            const TerrainData::RiverLinks l = d->riverLinks(i);
-            auto& ps = out[d->riverId(i)];
+    if (snapshot)
+        for (size_t i = 0; i < snapshot->riverCount(); ++i) {
+            const TerrainData::RiverLinks l = snapshot->riverLinks(i);
+            auto& ps = out[snapshot->riverId(i)];
             for (int r : {l.mouthRiver, l.sourceRiver})
-                if (r >= 0) ps.push_back(d->riverId(size_t(r)));
+                if (r >= 0) ps.push_back(snapshot->riverId(size_t(r)));
             for (int k : {l.mouthLake, l.sourceLake})
-                if (k >= 0) ps.push_back(d->lakeId(size_t(k)));
+                if (k >= 0) ps.push_back(snapshot->lakeId(size_t(k)));
         }
     // Named joins (they may be newer than the snapshot).
     scene().forEachActive<River>([&](River& r) {
@@ -1784,7 +1783,8 @@ bool Terrain::roadsChanged(glm::vec4& area, glm::vec4& ground)
     if (!changedWater.empty()) {
         // The rivers depending on a changed body, transitively.
         std::unordered_map<uint64_t, std::vector<uint64_t>> dependents;
-        for (const auto& [child, ps] : waterParents())
+        // (Joins as the last snapshot found them; m_data without the lock: only the main thread writes it.)
+        for (const auto& [child, ps] : waterParents(m_data.get()))
             for (uint64_t p : ps) dependents[p].push_back(child);
         std::unordered_set<uint64_t> seen(changedWater.begin(), changedWater.end());
         for (size_t k = 0; k < changedWater.size(); ++k)

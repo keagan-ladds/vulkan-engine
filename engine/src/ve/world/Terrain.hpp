@@ -651,7 +651,7 @@ public:
         /// The terrain's own inputs (fields, biome rules, centre). Not what is in its heightmap and biome map:
         /// a sector's stamp counts the part of them it reads.
         uint64_t shapeHash = 0;
-        std::vector<TerrainSource> sources;        ///< Stamps and roads, with where they reach.
+        std::vector<TerrainSource> sources;        ///< Stamps, roads, rivers and lakes, with where they reach.
         bool read = true;                          ///< Read current sectors instead of generating their tiles.
         bool write = true;                         ///< Cooking may write files (development; false in a packaged game).
         /// Sub-biome masks (vegetation only: not in sector stamps, in areaStamp).
@@ -668,8 +668,9 @@ public:
     glm::vec4 sectorBounds(int sx, int sz) const;
     /// Hash of everything sector (sx, sz)'s samples depend on: the terrain's
     /// inputs, the heightmap and biome map under it, the sources reaching it
-    /// (and the heightmap along rivers and roads that follow the ground) and
-    /// the brush edits near it.
+    /// (and the heightmap and brush edits along rivers and roads that follow
+    /// the ground, and along the rivers those meet) and the brush edits near it.
+    /// The same in every snapshot of the same scene.
     uint64_t sectorStamp(int sx, int sz) const;
     /// Whether sector (sx, sz) has a file with the current stamp.
     bool sectorCurrent(int sx, int sz) const;
@@ -705,7 +706,7 @@ private:
         int biome;                  ///< -1 = none
         std::vector<float> profile; ///< followGround: smoothed ground height every kProfileStep m along the path
         float reach = 0.0f;         ///< widest influence from the path (m)
-        uint64_t groundHash = 0;    ///< followGround: the heightmap samples `profile` comes from (0 = no heightmap)
+        uint64_t groundHash = 0;    ///< followGround: the heightmap samples and edits `profile` comes from (0 = none)
     };
     static constexpr float kProfileStep = 2.0f;
     float roadHeight(const RoadSpline& r, const SplinePath::Closest& c) const;
@@ -719,7 +720,7 @@ private:
         float reach = 0.0f;         ///< widest influence from the path (m)
         float maxHalf = 0.0f;       ///< widest wet half width incl. noise (m)
         glm::vec4 box{0.0f};        ///< x0, z0, x1, z1 of everything it touches
-        uint64_t groundHash = 0;    ///< the heightmap samples `surface` comes from, the rivers it meets included (0 = no heightmap)
+        uint64_t groundHash = 0;    ///< the heightmap samples and edits `surface` comes from, the rivers it meets included (0 = none)
         int joinsLake = -1, joinsRiver = -1, leavesLake = -1, leavesRiver = -1; ///< what its mouth / source meets
         int biome = -1, bedBiome = -1, subBiome = -1; ///< painted biome / bed biome / bank sub-biome indices (-1 none)
     };
@@ -783,8 +784,8 @@ private:
     std::vector<int> m_biomeMapIndex; ///< biome map: pixel value (0..255) -> biome index, -1 = the biomes' rules; empty = no map
     /// Where the heightmap is read for the ground at p: 0..1 across the image inside the terrain.
     glm::vec2 heightmapUv(glm::vec2 p) const;
-    /// Continues hash `h` with the heightmap samples the ground at p reads (`h` itself without a heightmap).
-    uint64_t heightmapHash(glm::vec2 p, uint64_t h) const;
+    /// Continues hash `h` with the heightmap samples and brush edits the ground at p reads (`h` itself when there are none).
+    uint64_t groundHash(glm::vec2 p, uint64_t h) const;
     /// Hash of the heightmap and biome map samples that sector samples inside `area` depend on, continuing `h`.
     uint64_t imagesHash(glm::vec4 area, uint64_t h) const;
     /// How far from its place on the biome map (pixels) a point reads it.
@@ -987,8 +988,9 @@ public:
 
 private:
     std::pair<std::filesystem::path, uint64_t> mapsIndex() const;
-    /// Stamps, roads and the terrain's own inputs, hashed for sector stamps.
-    TerrainData::Cooking cookingInputs() const;
+    /// Stamps, roads, water and the terrain's own inputs, hashed for the sector stamps of `snapshot`,
+    /// which is made from them (it says which rivers meet).
+    TerrainData::Cooking cookingInputs(const TerrainData& snapshot) const;
     void updateCooking(float dt); ///< background cook of stale sectors, nearest the camera first
     std::shared_ptr<TerrainData> generate(bool quiet = false) const;
     /// Compares the scene's stamps, road splines and sub-biome masks with the
@@ -1000,9 +1002,10 @@ private:
     /// follows the ground there). True if anything changed.
     bool roadsChanged(glm::vec4& area, glm::vec4& ground);
     /// Each River's id -> the water bodies (River / Lake ids) its surface
-    /// depends on: what its mouth flows into and its source leaves (named,
-    /// else as the current snapshot found them).
-    std::unordered_map<uint64_t, std::vector<uint64_t>> waterParents() const;
+    /// depends on: what its mouth flows into and its source leaves (as
+    /// `snapshot` found them, null = none yet, and the ones named in the scene,
+    /// which may be newer).
+    std::unordered_map<uint64_t, std::vector<uint64_t>> waterParents(const TerrainData* snapshot) const;
     Json editState() const; ///< own fields + position + stamps: rebuild when it changes
     void rebuild();         ///< new data snapshot; meshes and colliders follow
     void updateMaterials(); ///< one material per LOD level (morph range), sharing the look
