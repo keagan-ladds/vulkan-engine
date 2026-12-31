@@ -102,6 +102,17 @@ struct Fnv {
     }
 };
 
+/// What a `.model` file says about baking impostors.
+ImpostorSettings impostorSettingsOf(const ModelSettings& settings)
+{
+    ImpostorSettings is;
+    is.frames = settings.impostorFrames;
+    is.frameResolution = settings.impostorResolution;
+    is.alphaCutoff = settings.impostorAlphaCutoff;
+    is.backgroundAlbedo = settings.impostorBackground;
+    return is;
+}
+
 /// The atlases of a bake read back as ModelImpostorData (uncompressed RGBA8).
 ModelImpostorData impostorData(Renderer& renderer, const Impostor& imp)
 {
@@ -445,6 +456,8 @@ LodModel loadLodModel(AssetManager& assets, const std::string& paths)
         if (part.variants.empty()) throw std::runtime_error(files[k] + ": no meshes");
         if (k == 0) {
             result = std::move(part);
+            const ImpostorSettings settings = impostorSettingsOf(ModelSettings::forModel(assets.resolve(files[k])));
+            for (LodVariant& v : result.variants) v.impostorSettings = settings;
             continue;
         }
         // File k = one more level for every variant.
@@ -495,7 +508,13 @@ std::vector<InstanceLod> buildLodChain(Renderer& renderer, LodChainDesc desc)
                        ? bakeImpostorCached(renderer, *chain.front().mesh, g.data, g.submeshes, chain.front().materials, desc.impostorSettings)
                        : Impostor::bake(renderer, *chain.front().mesh, chain.front().materials, desc.impostorSettings);
     }
-    if (impostor) chain.push_back(withSwitch(impostor->lod()));
+    if (impostor) {
+        InstanceLod l = impostor->lod();
+        // The level keeps its impostor alive: one baked just now gets its
+        // compressed atlases later (bakeImpostorCached), if it still exists.
+        l.mesh = std::shared_ptr<Mesh>(impostor, impostor->mesh().get());
+        chain.push_back(withSwitch(std::move(l)));
+    }
     return chain;
 }
 
@@ -541,12 +560,7 @@ bool generateModelLods(ModelData& data, const Model& model, const ModelSettings&
                 if (!m) m = renderer.createStandardMaterial();
             auto mesh = Mesh::create(renderer, base.data, base.submeshes.size() > 1 ? base.submeshes : std::vector<Submesh>{},
                                      model.name + " " + v.name + " (impostor bake)");
-            ImpostorSettings is;
-            is.frames = settings.impostorFrames;
-            is.frameResolution = settings.impostorResolution;
-            is.alphaCutoff = settings.impostorAlphaCutoff;
-            is.backgroundAlbedo = settings.impostorBackground;
-            const auto imp = Impostor::bake(renderer, *mesh, materials, is);
+            const auto imp = Impostor::bake(renderer, *mesh, materials, impostorSettingsOf(settings));
             out.impostor = impostorData(renderer, *imp);
         }
         if (!out.generated.empty() || out.impostor.valid()) data.lods.push_back(std::move(out));

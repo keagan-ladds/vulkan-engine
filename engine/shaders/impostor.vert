@@ -21,6 +21,8 @@ layout(location = 3) flat out mat3 outRotation;   // object -> world rotation (n
 layout(location = 6) flat out vec4 outTint;
 layout(location = 7) flat out float outLodFade;
 
+invariant gl_Position; // (the depth pre-pass and the forward pass agree to the bit)
+
 void main()
 {
     VeMaterial m = veMaterial();

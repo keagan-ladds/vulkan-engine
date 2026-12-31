@@ -166,6 +166,18 @@ struct RendererSettings {
     float shadowDepthBiasConstant = 1.0f; ///< Constant depth bias when rendering shadow maps.
     float shadowDepthBiasSlope = 2.0f;    ///< Slope-scaled depth bias when rendering shadow maps.
     float shadowPcfRadius = 1.0f;    ///< in texels
+    /// The far shadow cascades (the third and on) are drawn every this many
+    /// frames, in turn, and kept in between; the sky visibility map every
+    /// twice as many. Drawn at once when what is kept no longer covers the
+    /// view (fast turns, teleports). 1 = everything every frame.
+    uint32_t shadowFarInterval = 2;
+    /// The near shadow cascades (those drawn every frame, but never the last
+    /// one) hold only the shadows that can fall into the view (and a few metres
+    /// around it), not all around the camera: most of such a map lies outside,
+    /// and a forest's crowns fill it many times over. Without ray tracing only
+    /// (rays hit surfaces anywhere). Off for shaders that look the sun's shadow
+    /// up far outside the view. Env: VE_SHADOW_VIEW_ONLY=0: off.
+    bool shadowViewOnly = true;
     bool debugCascades = false;      ///< Tints the scene by shadow cascade (debugging).
     /// Debug: draw every opaque mesh's triangle edges over the textured scene
     /// (needs the fillModeNonSolid GPU feature). Lines are coloured by what
@@ -303,6 +315,12 @@ struct RendererSettings {
     /// Triangles of new meshes built into BLASes per frame at most (spreads the
     /// cost of streaming; loading screens build everything at once).
     uint32_t rayTracingBuildBudget = 2000000;
+    /// Rays pass the holes in cutout materials (leaves, fences) without asking
+    /// a shader (DeviceFeatures::opacityMicromaps; ignored without). Shadows
+    /// and reflections stay the same; bounce light takes the nearest answer at
+    /// the edges of leaves. Much faster in vegetation. Meshes that rays first see while
+    /// it is off stay without.
+    bool rayTracingMicromaps = true;
     // --- Water ---
     WaterSimSettings waterSim; ///< The ripple and foam simulation (see WaterSimSettings).
     WaterTessellationSettings waterTessellation; ///< Tessellation of rivers and lakes near the camera (see WaterTessellationSettings).

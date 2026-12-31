@@ -305,16 +305,20 @@ public:
     VkShaderModule loadShader(const std::string& name);
     /// The `.spv` file for a shader name in the shader directories; throws if missing.
     std::filesystem::path findShader(const std::string& name) const;
+    /// Whether the shader directories have `<name>.spv` (e.g. "grass.frag.lv": is there a light-visibility variant).
+    bool hasShader(const std::string& name) const;
 
     /// Builds a pipeline that draws a full-screen triangle with `fragment`
     /// (uses the built-in fullscreen.vert). Optional depth test against a
     /// read-only depth attachment (e.g. sky drawn only where depth == far).
     struct FullscreenPipelineDesc {
-        std::string fragment;  ///< Fragment shader name ("bloom_down.frag").
+        std::string fragment;  ///< Fragment shader name ("bloom_down.frag"); empty = depth only.
         std::vector<VkFormat> colorFormats;  ///< Formats of the colour attachments it writes.
         BlendMode blend = BlendMode::Opaque;  ///< Blending of the colour attachments.
         VkFormat depthFormat = VK_FORMAT_UNDEFINED;  ///< Depth attachment format (UNDEFINED = none).
-        VkCompareOp depthCompare = VK_COMPARE_OP_ALWAYS;  ///< Depth test against that attachment (read only).
+        VkCompareOp depthCompare = VK_COMPARE_OP_ALWAYS;  ///< Depth test against that attachment.
+        bool depthWrite = false;  ///< Also write depth to it (else read only).
+        std::string vertex = "fullscreen.vert";  ///< Vertex shader (no vertex buffer): for a pass that covers only part of its target.
     };
     /// A full-screen pipeline (see FullscreenPipelineDesc); rebuilt on shader hot-reload.
     PipelineHandle createFullscreenPipeline(const FullscreenPipelineDesc& desc);

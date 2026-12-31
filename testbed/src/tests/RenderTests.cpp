@@ -2230,6 +2230,24 @@ class DepthPrepass : public Test {
     bool m_drawn[2]{};
     std::string m_contact, m_bounce; ///< the passes this test added
     std::vector<glm::vec3> m_blocks[2]; ///< mean colour of every kBlock x kBlock pixels: with the pre-pass, then without
+    std::shared_ptr<ve::Impostor> m_crown;
+
+    /// A material file's own fragment program goes through the pre-pass if it is marked `// @ve-light-visibility`.
+    static void checkOwnPrograms(Context& ctx)
+    {
+        const std::filesystem::path dir = std::filesystem::temp_directory_path() / "ve-testbed-own-programs";
+        std::error_code ec;
+        std::filesystem::create_directories(dir, ec);
+        auto prepass = [&](const char* fragment) {
+            const std::filesystem::path file = dir / (std::string(fragment) + ".material");
+            std::ofstream(file) << "{\"fragmentShader\": \"" << fragment << "\"}";
+            const auto m = ve::GameObject::engine().assets().loadMaterial(file);
+            return m && !m->shader().desc().depthFragment.empty();
+        };
+        ctx.check("a material's own program with the marker goes through the pre-pass, one without it doesn't",
+                  prepass("standard_painted.frag") && !prepass("unlit.frag"));
+        std::filesystem::remove_all(dir, ec);
+    }
 
     float timeout() const override { return 180.0f; } // (drivers without a pipeline cache compile the lighting first)
     void setup(Context& ctx) override
@@ -2284,6 +2302,21 @@ class DepthPrepass : public Test {
             o.transform().setPosition({-3.6f + 0.45f * float(i % 17), up + 1.3f, -2.4f + 0.45f * float(i / 17)});
             o.addComponent<ve::MeshRenderer>(peg, floorMaterial);
         }
+        // Impostors, half in the roof's shade: the pre-pass cuts their outline out of the atlas and writes its depth.
+        ve::ImpostorSettings is;
+        is.frames = 8;
+        is.frameResolution = 64;
+        auto crown = ve::Mesh::create(r, ve::primitives::sphere(0.5f, 16, 10));
+        auto green = r.createStandardMaterial();
+        green->setBaseColor({0.3f, 0.5f, 0.2f, 1.0f}).setRoughness(0.8f);
+        m_crown = ve::Impostor::bake(r, *crown, {std::shared_ptr<ve::Material>(green)}, is);
+        ctx.check("impostors have a pre-pass program", !m_crown->material()->shader().desc().depthFragment.empty());
+        for (int i = 0; i < 4; ++i) {
+            ve::GameObject& o = ctx.spawn("Crown");
+            o.transform().setPosition({-1.6f + 1.1f * float(i), up + 1.5f, 0.9f - 0.5f * float(i)});
+            o.addComponent<ve::MeshRenderer>(m_crown->mesh(), m_crown->material());
+        }
+        checkOwnPrograms(ctx);
         if (!r.graph().findPass<vfx::ContactShadowsPass>()) {
             m_contact = r.graph().addPass<vfx::ContactShadowsPass>().name();
             m_bounce = r.graph().addPass<vfx::ScreenSpaceGIPass>().name();
@@ -2344,6 +2377,265 @@ class DepthPrepass : public Test {
     }
 };
 TB_TEST(DepthPrepass, "render.depth_prepass", "RendererSettings::depthPrepass: the picture is the same with the pre-pass and light visibility pass as without");
+
+/// Two pictures of one place, compared by the mean colour of their blocks of 16 x 16 pixels.
+struct BlockPicture {
+    std::vector<glm::vec3> blocks;
+    void take(const TextureProbe& p)
+    {
+        blocks.clear();
+        for (uint32_t y = 0; y + 16 <= p.height(); y += 16)
+            for (uint32_t x = 0; x + 16 <= p.width(); x += 16) {
+                glm::vec3 sum(0.0f);
+                for (uint32_t j = 0; j < 16; ++j)
+                    for (uint32_t i = 0; i < 16; ++i) sum += glm::vec3(rgba16f(p, x + i, y + j));
+                blocks.push_back(sum / 256.0f);
+            }
+    }
+    /// Share of the blocks more than `share` (of `o`'s) apart in some channel.
+    float differing(const BlockPicture& o, float share) const
+    {
+        size_t off = 0;
+        const size_t n = std::min(blocks.size(), o.blocks.size());
+        for (size_t i = 0; i < n; ++i) {
+            const glm::vec3 d = glm::abs(blocks[i] - o.blocks[i]), c = o.blocks[i];
+            if (glm::max(d.r, glm::max(d.g, d.b)) > share * glm::max(c.r, glm::max(c.g, c.b)) + 0.005f) ++off;
+        }
+        return n > 0 ? float(off) / float(n) : 1.0f;
+    }
+};
+
+/// RendererSettings::shadowFarInterval: rows of posts out to 150 m, their shadows in the far cascades. A camera that
+/// walks and turns keeps some shadow maps from frame to frame; right after a cut to another place the picture is the
+/// one that drawing every map every frame gives there.
+class FarShadowInterval : public Test {
+    TextureProbe* m_probe = nullptr;
+    uint32_t m_before = 2;
+    int m_shot = 0, m_frame = 0;
+    uint32_t m_kept = 0, m_keptAlways = 0;
+    BlockPicture m_pictures[3]; ///< every map every frame, kept maps after a cut, no shadows
+    ve::DirectionalLight* m_sun = nullptr;
+    static constexpr glm::vec3 kEye{0.0f, 9.0f, 90.0f}, kAt{0.0f, 0.0f, 10.0f};
+
+    float timeout() const override { return 180.0f; } // (drivers without a pipeline cache compile the lighting first)
+    void setup(Context& ctx) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        m_before = r.settings().shadowFarInterval;
+        auto post = ve::Mesh::create(r, ve::primitives::cube({1.5f, 5.0f, 1.5f}));
+        auto grey = r.createStandardMaterial();
+        grey->setBaseColor({0.6f, 0.5f, 0.4f, 1.0f}).setRoughness(0.9f);
+        for (int z = -9; z <= 9; ++z)
+            for (int x = -5; x <= 5; ++x) {
+                ve::GameObject& o = ctx.spawn("Post");
+                o.transform().setPosition({float(x) * 9.0f, 2.5f, float(z) * 9.0f});
+                o.addComponent<ve::MeshRenderer>(post, grey).isStatic = x % 2 == 0; // instanced and drawn one by one
+            }
+        ctx.root().scene().forEach<ve::DirectionalLight>([&](ve::DirectionalLight& l) { m_sun = &l; });
+        m_probe = &colorProbe();
+    }
+    ~FarShadowInterval() override
+    {
+        ve::GameObject::renderer().settings().shadowFarInterval = m_before;
+        if (m_sun) m_sun->castShadows = true;
+    }
+    void update(Context& ctx, float) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        ve::RendererSettings& s = r.settings();
+        s.shadowFarInterval = m_shot == 1 ? 4 : 1;
+        if (m_sun) m_sun->castShadows = m_shot != 2;
+        const int still = 30;
+        if (m_frame == 0 && r.compileStatus().busy()) return;
+        if (m_frame < still) {
+            // Shot 1 walks somewhere else first, turning, and cuts to the place on the last frame.
+            const float t = float(m_frame);
+            if (m_shot == 1) ctx.lookAt({-40.0f, 6.0f, -20.0f + 0.2f * t}, {-40.0f + 30.0f * std::sin(0.05f * t), 0.0f, -20.0f - 30.0f * std::cos(0.05f * t)});
+            else ctx.lookAt(kEye, kAt);
+            if (m_frame > 5) (m_shot == 1 ? m_kept : m_keptAlways) += r.stats().shadowViewsKept;
+            ++m_frame;
+            return;
+        }
+        if (m_frame == still) {
+            ctx.lookAt(kEye, kAt);
+            m_probe->arm();
+            ctx.screenshot(m_shot == 0 ? "every_frame" : m_shot == 1 ? "kept_after_cut" : "no_shadows");
+            ++m_frame;
+            return;
+        }
+        if (!m_probe->ready()) return;
+        m_pictures[m_shot].take(*m_probe);
+        m_frame = 0;
+        if (++m_shot < 3) return;
+        ctx.check("shadow maps are kept between frames, and none at an interval of 1", m_kept >= 24 && m_keptAlways == 0,
+                  std::to_string(m_kept) + " over 24 frames, " + std::to_string(m_keptAlways) + " at an interval of 1");
+        const float same = m_pictures[1].differing(m_pictures[0], 0.02f), shadows = m_pictures[2].differing(m_pictures[0], 0.02f);
+        ctx.check("right after a cut the picture is as with every map drawn", same < 0.01f, fmt(same * 100.0f, 2) + " % of the blocks differ");
+        ctx.check("which it is not without the shadows", shadows > 0.05f, fmt(shadows * 100.0f, 1) + " % of the blocks differ");
+        ctx.pass();
+    }
+};
+TB_TEST(FarShadowInterval, "render.far_shadow_interval", "RendererSettings::shadowFarInterval: far cascades kept between frames give the picture they give drawn every frame, also after a cut");
+
+/// RendererSettings::shadowViewOnly: posts all around the camera and high roofs above and beside the view, whose shadows
+/// fall into it from outside. The near cascades hold less, and the pictures are the same, from any side.
+class ShadowViewOnly : public Test {
+    TextureProbe* m_probe = nullptr;
+    bool m_before = true, m_rayTracing = true;
+    int m_shot = 0, m_frame = 0;
+    uint64_t m_triangles[2]{}; ///< drawn into shadow maps: with it, without
+    BlockPicture m_with, m_without;
+    ve::DirectionalLight* m_sun = nullptr;
+    float m_shadows = 1.0f, m_worst = 0.0f;
+    static constexpr int kViews = 5; ///< four sides, and down from above
+
+    float timeout() const override { return 180.0f; } // (drivers without a pipeline cache compile the lighting first)
+    void setup(Context& ctx) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        m_before = r.settings().shadowViewOnly;
+        m_rayTracing = r.settings().rayTracing;
+        r.settings().rayTracing = false; // (rays hit surfaces outside the view: it does nothing with them)
+        auto grey = r.createStandardMaterial();
+        grey->setBaseColor({0.6f, 0.5f, 0.4f, 1.0f}).setRoughness(0.9f);
+        auto place = [&](const std::shared_ptr<ve::Mesh>& mesh, const glm::vec3& at, bool isStatic) {
+            ve::GameObject& o = ctx.spawn("Caster");
+            o.transform().setPosition(at);
+            o.addComponent<ve::MeshRenderer>(mesh, grey).isStatic = isStatic;
+        };
+        auto post = ve::Mesh::create(r, ve::primitives::cube({0.4f, 3.0f, 0.4f})), roof = ve::Mesh::create(r, ve::primitives::cube({3.0f, 0.2f, 3.0f}));
+        for (int z = -8; z <= 8; ++z)
+            for (int x = -8; x <= 8; ++x) {
+                if (x == 0 && z == 0) continue; // (the camera)
+                place(post, {float(x) * 3.0f, 1.5f, float(z) * 3.0f}, x % 2 == 0); // instanced and drawn one by one
+                if (x % 3 == 0 && z % 3 == 0) place(roof, {float(x) * 3.0f + 1.5f, 14.0f, float(z) * 3.0f}, z % 2 == 0);
+            }
+        ctx.root().scene().forEach<ve::DirectionalLight>([&](ve::DirectionalLight& l) { m_sun = &l; });
+        m_probe = &colorProbe();
+    }
+    ~ShadowViewOnly() override
+    {
+        ve::RendererSettings& s = ve::GameObject::renderer().settings();
+        s.shadowViewOnly = m_before;
+        s.rayTracing = m_rayTracing;
+        if (m_sun) m_sun->castShadows = true;
+    }
+    void update(Context& ctx, float) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        const int view = m_shot / 3, kind = m_shot % 3; // per view: with it, without it, without shadows
+        r.settings().shadowViewOnly = kind == 0;
+        if (m_sun) m_sun->castShadows = kind != 2;
+        const float turn = glm::radians(20.0f + 90.0f * float(view));
+        const glm::vec3 eye{0.0f, view == 4 ? 10.0f : 2.0f, 0.0f};
+        ctx.lookAt(eye, view == 4 ? glm::vec3(0.5f, 0.0f, -2.0f) : glm::vec3(20.0f * std::cos(turn), 0.0f, 20.0f * std::sin(turn)));
+        if (m_frame == 0 && r.compileStatus().busy()) return;
+        if (++m_frame < 24) return;
+        if (m_frame == 24) {
+            if (kind < 2) m_triangles[kind] += r.instances().stats().trianglesShadow;
+            m_probe->arm();
+            if (kind < 2) ctx.screenshot("view" + std::to_string(view) + (kind == 0 ? "_view_only" : "_all"));
+            return;
+        }
+        if (!m_probe->ready()) return;
+        if (kind == 0) m_with.take(*m_probe);
+        else if (kind == 1) {
+            m_without.take(*m_probe);
+            m_worst = std::max(m_worst, m_with.differing(m_without, 0.01f));
+        } else {
+            BlockPicture none;
+            none.take(*m_probe);
+            m_shadows = std::min(m_shadows, none.differing(m_without, 0.02f));
+        }
+        m_frame = 0;
+        if (++m_shot < 3 * kViews) return;
+        ctx.check("fewer casters are drawn into the shadow maps", m_triangles[0] > 0 && m_triangles[0] < m_triangles[1],
+                  std::to_string(m_triangles[0]) + " triangles, " + std::to_string(m_triangles[1]) + " without it");
+        ctx.check("the pictures are the same", m_worst < 0.002f, "at most " + fmt(m_worst * 100.0f, 2) + " % of the blocks differ");
+        ctx.check("and have shadows", m_shadows > 0.05f, "at least " + fmt(m_shadows * 100.0f, 1) + " % of the blocks differ without");
+        ctx.pass();
+    }
+};
+TB_TEST(ShadowViewOnly, "render.shadow_view_only", "RendererSettings::shadowViewOnly: near cascades that hold only what falls into the view give the same picture");
+
+/// Opacity micromaps: cards with holes over the ground, two of them sharing a mesh with different textures. Ray traced
+/// on a GPU that has them, their shadows look the same with and without; elsewhere no mesh has any.
+class RayTracedMicromaps : public Test {
+    TextureProbe* m_probe = nullptr;
+    bool m_before = true, m_armed = false;
+    int m_shot = 0, m_wait = 0;
+    uint32_t m_meshes = 0;
+    BlockPicture m_pictures[3]; ///< with micromaps, without, without shadows
+    ve::DirectionalLight* m_sun = nullptr;
+
+    float timeout() const override { return 180.0f; } // (drivers without a pipeline cache compile the lighting first)
+    void setup(Context& ctx) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        m_before = r.settings().rayTracingMicromaps;
+        // Leaves as discs: `count` to a side, the rest of the card is a hole.
+        auto leaves = [&](int count, const char* name) {
+            constexpr int kSize = 128;
+            std::vector<uint8_t> px(size_t(kSize) * kSize * 4);
+            for (int y = 0; y < kSize; ++y)
+                for (int x = 0; x < kSize; ++x) {
+                    const glm::vec2 cell = glm::fract((glm::vec2(x, y) + 0.5f) * float(count) / float(kSize)) - 0.5f;
+                    const size_t at = (size_t(y) * kSize + size_t(x)) * 4;
+                    px[at] = 90; px[at + 1] = 150; px[at + 2] = 60;
+                    px[at + 3] = glm::length(cell) < 0.38f ? 255 : 0;
+                }
+            auto m = r.createStandardMaterial(ve::StandardMaterial::Mode::Cutout);
+            m->setAlbedoTexture(ve::Texture::create2D(r, kSize, kSize, VK_FORMAT_R8G8B8A8_SRGB, px.data(), px.size(), true, ve::SamplerType::LinearRepeat, name));
+            m->setAlphaCutoff(0.5f);
+            return m;
+        };
+        auto card = ve::Mesh::create(r, ve::primitives::plane(4.0f, 4.0f)), other = ve::Mesh::create(r, ve::primitives::plane(3.0f, 3.0f));
+        auto few = leaves(2, "few leaves"), many = leaves(5, "many leaves");
+        auto place = [&](const std::shared_ptr<ve::Mesh>& mesh, const std::shared_ptr<ve::Material>& m, const glm::vec3& at) {
+            ve::GameObject& o = ctx.spawn("Leaves");
+            o.transform().setPosition(at);
+            o.addComponent<ve::MeshRenderer>(mesh, m);
+        };
+        place(card, few, {-3.5f, 3.0f, 2.0f});
+        place(card, many, {1.5f, 3.0f, 2.0f}); // the micromaps of `card` are for one of the two: the other must not use them
+        place(other, many, {5.5f, 2.0f, 1.0f});
+        ctx.root().scene().forEach<ve::DirectionalLight>([&](ve::DirectionalLight& l) { m_sun = &l; });
+        m_probe = &colorProbe();
+        ctx.lookAt({0.0f, 9.0f, 9.0f}, {0.0f, 0.0f, 0.0f});
+    }
+    ~RayTracedMicromaps() override
+    {
+        ve::GameObject::renderer().settings().rayTracingMicromaps = m_before;
+        if (m_sun) m_sun->castShadows = true;
+    }
+    void update(Context& ctx, float) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        r.settings().rayTracingMicromaps = m_shot == 0; // (on while the meshes' acceleration structures are built)
+        if (m_sun) m_sun->castShadows = m_shot != 2;
+        if (!m_armed) {
+            if (r.compileStatus().busy()) m_wait = std::min(m_wait, 11);
+            if (++m_wait < 40) return;
+            if (m_shot == 0) m_meshes = r.rayTracing().stats().micromapMeshes;
+            m_probe->arm();
+            m_armed = true;
+            ctx.screenshot(m_shot == 0 ? "micromaps" : m_shot == 1 ? "without" : "no_shadows");
+            return;
+        }
+        if (!m_probe->ready()) return;
+        m_pictures[m_shot].take(*m_probe);
+        m_armed = false;
+        m_wait = 0;
+        if (++m_shot < 3) return;
+        const bool expected = r.rayTracing().active() && r.device().features().opacityMicromaps;
+        ctx.check(expected ? "both leaf meshes have micromaps" : "no ray tracing with micromaps here: no mesh has any", m_meshes == (expected ? 2u : 0u), std::to_string(m_meshes));
+        const float same = m_pictures[0].differing(m_pictures[1], 0.03f), shadows = m_pictures[2].differing(m_pictures[1], 0.03f);
+        ctx.check("the leaves' shadows look the same with them as without", same < 0.005f, fmt(same * 100.0f, 2) + " % of the blocks differ");
+        ctx.check("and are there", shadows > 0.05f, fmt(shadows * 100.0f, 1) + " % of the blocks differ without shadows");
+        ctx.pass();
+    }
+};
+TB_TEST(RayTracedMicromaps, "render.ray_traced_micromaps", "RendererSettings::rayTracingMicromaps: shadows through cutout leaves are the same with opacity micromaps as without");
 
 /// LightVisibilityPass stores lamp shadows, from cube maps the four lamps' that have one, ray traced (--rt) also those
 /// of the lamps after them: forty lamps over a floor with posts look the same as when each surface looks its shadows
@@ -3163,12 +3455,33 @@ class ImpostorCache : public Test {
     std::shared_ptr<ve::Material> m_material;
     ve::ImpostorSettings m_settings;
     std::shared_ptr<ve::Impostor> m_first, m_second;
+    std::vector<ve::InstanceLod> m_chain;
     uint32_t m_bakes = 0;
     int m_phase = 0;
     int m_waitFrom = 0;
     static bool bc7(const ve::Impostor& imp)
     {
         return imp.albedoAtlas()->image().format == VK_FORMAT_BC7_SRGB_BLOCK && imp.normalAtlas()->image().format == VK_FORMAT_BC7_UNORM_BLOCK;
+    }
+    bool chainCompressed() const
+    {
+        const auto& atlas = m_chain.back().materials.front()->texture(0);
+        return atlas && atlas->image().format == VK_FORMAT_BC7_SRGB_BLOCK;
+    }
+    // A `.model` file's atlas size counts without `"impostor": true` too (foliage that bakes at load).
+    void checkModelSettings(Context& ctx)
+    {
+        ve::AssetManager& assets = ve::GameObject::engine().assets();
+        const std::filesystem::path source = assets.resolve("models/villager.gltf"), dir = m_dir / "model";
+        std::error_code ec;
+        std::filesystem::create_directories(dir, ec);
+        for (const auto& f : std::filesystem::directory_iterator(source.parent_path(), ec))
+            if (f.path().stem() == source.stem()) std::filesystem::copy_file(f.path(), dir / f.path().filename(), std::filesystem::copy_options::overwrite_existing, ec);
+        std::ofstream(dir / "villager.gltf.model") << R"({"impostorFrames": 6, "impostorResolution": 32})";
+        const ve::LodModel model = ve::loadLodModel(assets, (dir / "villager.gltf").string());
+        ctx.check("a .model file sets the atlas size of impostors baked at load",
+                  !model.variants.empty() && model.variants.front().impostorSettings.frames == 6 &&
+                      model.variants.front().impostorSettings.frameResolution == 32);
     }
     std::shared_ptr<ve::Material> material(const glm::vec3& colour) const
     {
@@ -3222,6 +3535,14 @@ public:
         m_first = ve::bakeImpostorCached(r, *m_mesh, m_data, {}, {m_material}, m_settings);
         ctx.check("not in the cache yet: baked, uncompressed for now", m_first && ve::Impostor::bakeCount() == m_bakes + 1 && !bc7(*m_first));
         show("Impostor (baked)", *m_first, -1.6f);
+        checkModelSettings(ctx);
+        // A LOD chain, which is all that foliage keeps of its impostors.
+        ve::LodChainDesc chain;
+        chain.levels.push_back({m_data, {}, {material({0.2f, 0.4f, 0.5f})}});
+        chain.impostor = true;
+        chain.impostorSettings = m_settings;
+        m_chain = ve::buildLodChain(r, std::move(chain));
+        ctx.check("a LOD chain ends with the impostor", m_chain.size() == 2 && !chainCompressed());
         ctx.lookAt({0.0f, 1.5f, -6.0f}, glm::vec3(0.0f, 1.5f, 0.0f));
     }
     ~ImpostorCache() override
@@ -3237,8 +3558,8 @@ public:
         case 0: {
             // Compressed in the background (BC7 at 512 x 512 takes a moment on the CPU).
             std::error_code ec;
-            if (!std::filesystem::exists(m_file, ec) || !bc7(*m_first)) return;
-            ctx.check("written to the cache and swapped into the live impostor", true);
+            if (!std::filesystem::exists(m_file, ec) || !bc7(*m_first) || !chainCompressed()) return;
+            ctx.check("written to the cache and swapped into the live impostor, and into the LOD chain's", true);
             const uint32_t hits = ve::impostorCacheHits();
             m_bakes = ve::Impostor::bakeCount();
             m_second = ve::bakeImpostorCached(r, *m_mesh, m_data, {}, {m_material}, m_settings);

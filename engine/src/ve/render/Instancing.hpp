@@ -178,6 +178,8 @@ struct InstanceStats {
     uint32_t visibleCamera = 0; ///< instances drawn for the camera (all batches), from the GPU, 1-2 frames old
     uint32_t visibleShadow = 0; ///< instance draws in shadow cascades
     uint32_t visibleLod[4] = {}; ///< camera instance draws per LOD level (crossfading instances count twice)
+    uint64_t trianglesLod[4] = {}; ///< triangles of the camera's instance draws per LOD level (each pass over them draws them again)
+    uint64_t trianglesShadow = 0;  ///< triangles of the instance draws in shadow cascades
     uint32_t drawCalls = 0;     ///< indirect draws issued last frame
 };
 

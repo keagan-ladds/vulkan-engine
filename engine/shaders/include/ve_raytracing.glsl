@@ -14,7 +14,9 @@
 //
 // Alpha-tested materials (StandardMaterial cutout) are tested per candidate
 // hit, so leaves and fences cast the right shadows, and translucent ones let
-// their share of the light through. Instances of meshes with
+// their share of the light through. Where the mesh has opacity micromaps only
+// the edges of leaves get that far; veRtRoughCutouts() are ray flags that take
+// the micromap's nearest answer there too. Instances of meshes with
 // neither are forced opaque (no candidate loop at all).
 //
 // !!! Keep in sync with GpuRtGeometry in engine/src/ve/render/GpuTypes.hpp !!!
@@ -184,11 +186,18 @@ vec3 veRtTerrainAlbedo(VeMaterial m, vec3 P, vec3 base, vec3 splat, uint layers,
     return albedo * mix(1.0, 0.55, clamp(max(shore, rain), 0.0, 1.0));
 }
 
-// Traces `dir` (unit) from `origin` up to tMax; false on a miss.
-bool veRtTrace(vec3 origin, vec3 dir, float tMax, uint mask, out VeRtHit hit)
+// Ray flags for rays that needn't see the exact outline of leaves (veRtTrace):
+// with opacity micromaps they never ask the shader, the micro-triangles along
+// the outline count as solid or not as a whole. (The number is
+// gl_RayFlagsForceOpacityMicromap2StateEXT, whose use would make GPUs without
+// the extension reject the shader; there this returns 0.)
+uint veRtRoughCutouts() { return frame.rayTracing.w > 1.5 ? 1024u : 0u; }
+
+// Traces `dir` (unit) from `origin` up to tMax; false on a miss. `flags`: 0 or veRtRoughCutouts().
+bool veRtTrace(vec3 origin, vec3 dir, float tMax, uint mask, uint flags, out VeRtHit hit)
 {
     rayQueryEXT rq;
-    rayQueryInitializeEXT(rq, veScene, gl_RayFlagsNoneEXT, mask, origin, 0.0, dir, tMax);
+    rayQueryInitializeEXT(rq, veScene, flags, mask, origin, 0.0, dir, tMax);
     while (rayQueryProceedEXT(rq)) {
         if (rayQueryGetIntersectionTypeEXT(rq, false) == gl_RayQueryCandidateIntersectionTriangleEXT && veRtCandidateSolid(rq))
             rayQueryConfirmIntersectionEXT(rq);
@@ -253,6 +262,11 @@ bool veRtTrace(vec3 origin, vec3 dir, float tMax, uint mask, out VeRtHit hit)
     if (any(greaterThan(e, vec3(0.0))) && m.textures[3] != VE_INVALID) e *= veSampleLod(m.textures[3], uv, lod).rgb;
     hit.emissive = e;
     return true;
+}
+
+bool veRtTrace(vec3 origin, vec3 dir, float tMax, uint mask, out VeRtHit hit)
+{
+    return veRtTrace(origin, dir, tMax, mask, 0u, hit);
 }
 
 // Whether a hit is the inside of something the ray started in (a back face
@@ -425,6 +439,61 @@ float veRtDirectionalShadow(uint i, vec3 P, vec3 N, float viewDepth)
     vec3 origin = P + N * bias + l * bias;
     return veRtSoftShadow(origin, origin + l, true, T, B, frame.rayTracing.x, n0, veRtPixelFootprint(viewDepth));
 }
+
+#ifdef VE_FRAGMENT_STAGE
+// `v` of the pixel beside this one in its 2x2 block (x), below or above it (y).
+#define VE_QUAD_X(v) ((v) + ((int(gl_FragCoord.x) & 1) == 0 ? 1.0 : -1.0) * dFdxFine(v))
+#define VE_QUAD_Y(v) ((v) + ((int(gl_FragCoord.y) & 1) == 0 ? 1.0 : -1.0) * dFdyFine(v))
+
+// veRtDirectionalShadow for a full-screen pass, where the pixels of each 2x2
+// block can share their rays. Each asks for another part of the sun's disc; in
+// a penumbra wider than the block its answer is the average with those
+// neighbours that lie in the same penumbra, and only a pixel without any (a
+// blade of grass) traces a second ray. Closer to the whole disc's answer than
+// veRtSoftShadow's up to four rays a pixel, for little more than one.
+// Call it for every pixel, also those with nothing to ask (`wanted` false:
+// returns 1), outside of any branch.
+float veRtDirectionalShadowShared(uint i, vec3 P, vec3 N, float viewDepth, bool wanted)
+{
+    vec3 l = -lights.directional[i].direction.xyz;
+    vec3 T = normalize(abs(l.y) < 0.99 ? cross(l, vec3(0.0, 1.0, 0.0)) : cross(l, vec3(1.0, 0.0, 0.0)));
+    vec3 B = cross(l, T);
+    float radius = frame.rayTracing.x;
+    // This pixel's quarter of the disc: a ring of its own, turned 90 degrees from the next; another one every frame.
+    ivec2 pixel = ivec2(gl_FragCoord.xy);
+    int k = ((pixel.x & 1) + (pixel.y & 1) * 2 + int(frame.time.z)) & 3;
+    float theta = 6.2831853 * fract(veInterleavedGradientNoise(vec2(pixel / 2)) + fract(frame.time.z * 0.6180340)) + float(k) * 1.5707963;
+    vec3 towards = T * cos(theta) + B * sin(theta);
+    float bias = frame.rayTracing.y * (1.0 + viewDepth * 0.02); // (as veRtDirectionalShadow)
+    vec3 origin = P + N * bias + l * bias;
+    // x what gets through, y the penumbra's width in m (1e6 = nothing in the way), z = 1 for a pixel that asked
+    vec3 mine = vec3(1.0, 1e6, 0.0);
+    bool cutout = false;
+    if (wanted) {
+        float t = veRtOccluder(origin, normalize(l + towards * (sqrt((float(k) + 0.5) * 0.25) * radius)), 1e4, cutout, mine.x);
+        mine.yz = vec2(t < 0.0 ? 1e6 : min(2.0 * radius * t, 1e5), 1.0);
+    }
+    vec3 beside = VE_QUAD_X(mine), above = VE_QUAD_Y(mine), across = VE_QUAD_Y(beside);
+    vec3 besideAt = VE_QUAD_X(P), aboveAt = VE_QUAD_Y(P), acrossAt = VE_QUAD_Y(besideAt);
+    if (!wanted) return 1.0;
+    if (mine.y <= veRtPixelFootprint(viewDepth)) return mine.x; // hard here
+    vec3 other[3] = vec3[](beside, above, across), at[3] = vec3[](besideAt, aboveAt, acrossAt);
+    float sum = mine.x, count = 1.0;
+    for (int j = 0; j < 3; ++j) {
+        // Seen from the sun, well inside the penumbra it or this one is in.
+        vec3 away = at[j] - P;
+        float along = dot(away, l), width = min(mine.y, other[j].y);
+        if (other[j].z < 0.5 || dot(away, away) - along * along > width * width * 0.25 || abs(along) * radius > 0.1 * width) continue;
+        sum += other[j].x;
+        count += 1.0;
+    }
+    if (count > 1.5) return sum / count;
+    if (mine.y > 5e5) return 1.0;
+    // Alone: one more, through the other side of the disc.
+    vec3 dir = normalize(l - towards * (sqrt((float(3 - k) + 0.5) * 0.25) * radius));
+    return 0.5 * (mine.x + (cutout ? veRtVisible(origin, dir, 1e4) : veRtVisibleCoarse(origin, dir, 1e4)));
+}
+#endif
 
 // Point light L's ray-traced visibility at surface point P (normal N), soft
 // across its source disc (radius L.shadow.w, facing P): sharp where shadows

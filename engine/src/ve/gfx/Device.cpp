@@ -79,6 +79,7 @@ struct FeatureChain {
     // Ray tracing (only chained when the extensions exist: see withRayTracing).
     VkPhysicalDeviceAccelerationStructureFeaturesKHR as{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR};
     VkPhysicalDeviceRayQueryFeaturesKHR rq{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR};
+    VkPhysicalDeviceOpacityMicromapFeaturesEXT omm{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_OPACITY_MICROMAP_FEATURES_EXT};
 
     FeatureChain()
     {
@@ -90,6 +91,7 @@ struct FeatureChain {
         v13.pNext = &as;
         as.pNext = &rq;
     }
+    void withOpacityMicromaps() { rq.pNext = &omm; } // (after withRayTracing)
     FeatureChain(const FeatureChain&) = delete;
 };
 
@@ -484,8 +486,12 @@ void Device::createLogicalDevice(const OptionalExtensions& optional)
     if (rtExtensions) {
         FeatureChain rt;
         rt.withRayTracing();
+        const char* omm = std::getenv("VE_OPACITY_MICROMAPS");
+        const bool micromaps = !(omm && omm[0] == '0') && hasDeviceExtension(m_physicalDevice, VK_EXT_OPACITY_MICROMAP_EXTENSION_NAME);
+        if (micromaps) rt.withOpacityMicromaps();
         vkGetPhysicalDeviceFeatures2(m_physicalDevice, &rt.core);
         m_features.rayTracing = rt.as.accelerationStructure && rt.rq.rayQuery && rt.v12.bufferDeviceAddress;
+        m_features.opacityMicromaps = m_features.rayTracing && micromaps && rt.omm.micromap;
     }
 
     FeatureChain enable;
@@ -495,6 +501,11 @@ void Device::createLogicalDevice(const OptionalExtensions& optional)
         enable.rq.rayQuery = VK_TRUE;
         enable.v12.bufferDeviceAddress = VK_TRUE;
         for (const char* e : kRayTracingExtensions) extensions.push_back(e);
+        if (m_features.opacityMicromaps) {
+            enable.withOpacityMicromaps();
+            enable.omm.micromap = VK_TRUE;
+            extensions.push_back(VK_EXT_OPACITY_MICROMAP_EXTENSION_NAME);
+        }
         VkPhysicalDeviceAccelerationStructurePropertiesKHR asProps{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR};
         VkPhysicalDeviceProperties2 props2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
         props2.pNext = &asProps;
@@ -597,9 +608,20 @@ void Device::createLogicalDevice(const OptionalExtensions& optional)
         load(m_rt.cmdBuild, "vkCmdBuildAccelerationStructuresKHR");
         load(m_rt.cmdWriteProperties, "vkCmdWriteAccelerationStructuresPropertiesKHR");
         load(m_rt.cmdCopy, "vkCmdCopyAccelerationStructureKHR");
-        if (!m_features.rayTracing) m_rt = {};
+        if (m_features.opacityMicromaps) {
+            load(m_rt.createMicromap, "vkCreateMicromapEXT");
+            load(m_rt.destroyMicromap, "vkDestroyMicromapEXT");
+            load(m_rt.getMicromapSizes, "vkGetMicromapBuildSizesEXT");
+            load(m_rt.cmdBuildMicromaps, "vkCmdBuildMicromapsEXT");
+        }
+        if (!m_features.rayTracing) {
+            m_rt = {};
+            m_features.opacityMicromaps = false;
+        }
     }
-    log::info("Ray tracing: {}", m_features.rayTracing ? "available (ray queries)"
+    setRayQueryMicromaps(m_features.opacityMicromaps);
+    log::info("Ray tracing: {}", m_features.opacityMicromaps ? "available (ray queries, opacity micromaps)"
+                                 : m_features.rayTracing ? "available (ray queries)"
                                  : optional.rayTracing && rayTracingWanted() ? "not supported by this GPU / driver"
                                                                                      : "off (RendererSettings::rayTracing / VE_RAY_TRACING=0)");
 }

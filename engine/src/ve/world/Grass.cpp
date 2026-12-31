@@ -235,9 +235,12 @@ void GrassPass::setup(RenderGraph&)
         sd.rayTracing = RayTracedSurface::None; // generated in the vertex shader: cascades only
         sd.shadowVertex = "grass_shadow.vert";
         sd.shadowFragment = lod.cards ? "grass_card_shadow.frag" : ""; // blades: depth only
-        // The built-in programs go through the depth pre-pass.
-        if (sd.vertex == "grass_field.vert" && (sd.fragment == "grass_card.frag" || sd.fragment == "grass_field.frag"))
-            sd.depthFragment = "grass_prepass.frag";
+        // Programs with a light-visibility variant (the built-in ones, a game's own with the marker) go through the
+        // depth pre-pass: the others are lit in full for every blade that touches a pixel.
+        if (sd.vertex == "grass_field.vert") {
+            if (r.hasShader(sd.fragment + ".lv")) sd.depthFragment = "grass_prepass.frag";
+            else log::warn("{}: {} has no \"// @ve-light-visibility\" marker, so the field is lit without the depth pre-pass (slow)", d.name, sd.fragment);
+        }
         // Share shaders between LODs that use the same programs.
         for (const Lod& other : m_lods)
             if (other.cards == lod.cards && other.shader->desc().fragment == sd.fragment) lod.shader = other.shader;

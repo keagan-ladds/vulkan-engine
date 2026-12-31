@@ -188,7 +188,7 @@ public:
     /// screen height covered by the bounding radius) or distance in m.
     glm::vec3 lodThresholds{0.10f, 0.035f, 0.012f};
     int autoLods = 0;       ///< glTF with one level: add this many simplified levels (0..2)
-    bool impostor = false;  ///< glTF: an octahedral impostor as the last level
+    bool impostor = false;  ///< glTF: an octahedral impostor as the last level (of the plant's own look, not of `states`)
     /// With an impostor: mesh levels drawn before it (1..3). 1 = LOD0, then
     /// the impostor from lodThresholds.x (for heavy trees: the impostor's
     /// 256 px views hold up from about 0.25 screen size); 3 = up to LOD2.
@@ -221,8 +221,11 @@ public:
     std::string environment;
 
     // ---- Interaction (FoliageSystem::setState, FoliageLink) ----
-    /// Extra looks: "Stump = acacia stump; Picked = models/bush_picked.glb"
+    /// Extra looks: "Picked = bush, picked; Burnt = models/bush_burnt.glb"
     /// (a MeshLibrary name, or glTF path(s) loaded like `mesh`; empty = invisible).
+    /// `impostor` is not for them: few instances have another look, so they are
+    /// drawn as meshes to the end (a model whose own `.model` file has
+    /// `"impostor": true` keeps it).
     std::string states;
     float promoteDistance = 0.0f; ///< > 0: instances this close to the player become GameObjects...
     std::string promoteType;      ///< ...of this registered type (empty = a plain GameObject)
@@ -236,7 +239,7 @@ public:
 
 private:
     std::shared_ptr<const FoliageMeshes> buildMeshes(Renderer& renderer, const std::string& meshPath, const std::string& libraryName,
-                                                     const std::string& owner);
+                                                     const std::string& owner, bool bakeImpostor);
     std::string meshKey() const;
     void applyWind(); ///< windSway / windFlutter onto the meshes' materials (when changed)
     std::string m_meshKey;

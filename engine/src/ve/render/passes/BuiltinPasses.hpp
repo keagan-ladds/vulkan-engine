@@ -64,6 +64,8 @@ public:
 class ShadowPass : public RenderPass {
 public:
     ShadowPass() : RenderPass("Shadows", RenderStage::Shadow) {}
+    ~ShadowPass() override;
+    void setup(RenderGraph& graph) override;
     void declare(PassBuilder& builder) override;
     void execute(RenderContext& ctx) override;
     void onGui() override;
@@ -82,6 +84,7 @@ private:
     /// instance batches, (other casters), end.
     void recordView(RenderContext& ctx, ViewJob& job, bool worker);
 
+    PipelineHandle m_outsidePipeline;     ///< fills the part of a cascade nobody looks up (ShadowView::outside)
     std::vector<uint32_t> m_casters;      ///< this frame's shadow-casting items
     std::vector<uint32_t> m_lightCasters; ///< the current point light's casters (in range)
     std::vector<ViewJob> m_jobs;          ///< this frame's views to render ([0, m_jobCount))

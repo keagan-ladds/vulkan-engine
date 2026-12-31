@@ -273,6 +273,7 @@ Engine::Engine(const EngineConfig& config) : m_config(config)
     }
     if (const char* a = std::getenv("VE_ASYNC_PIPELINES"); a && *a) rs.asyncPipelines = a[0] != '0';
     if (const char* a = std::getenv("VE_DEPTH_PREPASS"); a && *a) rs.depthPrepass = a[0] != '0';
+    if (const char* a = std::getenv("VE_SHADOW_VIEW_ONLY"); a && *a) rs.shadowViewOnly = a[0] != '0';
     if (const char* a = std::getenv("VE_SURFACE_PASS"); a && *a) rs.surfacePass = a[0] != '0';
     if (const char* a = std::getenv("VE_SOFTWARE_ANISOTROPY"); a && *a) rs.softwareAnisotropy = a[0] != '0';
     if (const char* t = std::getenv("VE_RAY_TRACING"); t && *t) rs.rayTracing = t[0] != '0';
@@ -409,6 +410,9 @@ void Engine::benchFrame(float cpuMs)
               n, b.threadMs / n, b.cpuMs / n, b.cpuMax, b.waitMs / n, b.submitMs / n, b.physicsMs / n, b.gpuMs / n);
     const InstanceStats& is = m_renderer->instances().stats();
     log::info("[bench] instances {} (camera draws {}, shadow draws {})", is.instances, is.visibleCamera, is.visibleShadow);
+    log::info("[bench] instance triangles: camera {}k (per LOD {}k / {}k / {}k / {}k), shadows {}k",
+              (is.trianglesLod[0] + is.trianglesLod[1] + is.trianglesLod[2] + is.trianglesLod[3]) / 1000, is.trianglesLod[0] / 1000,
+              is.trianglesLod[1] / 1000, is.trianglesLod[2] / 1000, is.trianglesLod[3] / 1000, is.trianglesShadow / 1000);
     const RenderStats& rs = m_renderer->stats();
     log::info("[bench] draw calls {} (shadow {}, indirect {}), objects {} ({} batched static)", rs.drawCalls, rs.shadowDrawCalls,
               is.drawCalls, rs.totalObjects, rs.staticObjects);

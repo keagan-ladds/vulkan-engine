@@ -7,6 +7,7 @@
 #include "ve/render/Material.hpp"
 #include "ve/render/Mesh.hpp"
 #include "ve/render/Renderer.hpp"
+#include "ve/render/Texture.hpp"
 
 #include <algorithm>
 #include <cfloat>
@@ -34,6 +35,26 @@ struct InstancePush {
 };
 static_assert(sizeof(InstancePush) == 64);
 
+// rt_micromap.comp
+struct MicromapPush {
+    glm::uvec2 vertices;
+    glm::uvec2 indices;
+    glm::uvec2 out;
+    glm::vec2 uvScale;
+    uint32_t firstIndex;
+    uint32_t words;
+    uint32_t level;
+    uint32_t texture;
+    float cutoff;
+    float baseAlpha;
+    uint32_t solid;
+    uint32_t pad = 0;
+};
+static_assert(sizeof(MicromapPush) == 64);
+
+constexpr uint32_t kMaxMicroTriangles = 1u << 20; ///< per submesh: finer splitting is given up beyond this
+constexpr uint32_t kMinMicromapLevel = 2, kMaxMicromapLevel = 5;
+
 glm::uvec2 split(VkDeviceAddress a) { return {uint32_t(a & 0xFFFFFFFFu), uint32_t(a >> 32)}; }
 
 VkTransformMatrixKHR toTransform(const glm::mat4& m)
@@ -45,15 +66,15 @@ VkTransformMatrixKHR toTransform(const glm::mat4& m)
 }
 
 // The triangles geometry of one submesh.
-VkAccelerationStructureGeometryKHR triangleGeometry(VkDeviceAddress vertices, VkDeviceAddress indices, uint32_t vertexCount)
+VkAccelerationStructureGeometryKHR triangleGeometry(VkDeviceAddress vertices, VkDeviceAddress indices, uint32_t vertexCount, bool opaque)
 {
     VkAccelerationStructureGeometryKHR g{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR};
     g.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
-    // Not OPAQUE: instances whose materials need no alpha test are forced
-    // opaque per instance instead (a mesh may be cutout in one renderer only).
+    // OPAQUE where the submesh's material is solid: a tree's trunk stops a ray in hardware, only its leaves are
+    // asked about. (Instances with other materials override it: RayTracingSystem::instanceFlags.)
     // One candidate per triangle and ray: what a leaf lets through is multiplied
     // up along a shadow ray, and must not count twice.
-    g.flags = VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR;
+    g.flags = opaque ? VK_GEOMETRY_OPAQUE_BIT_KHR : VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR;
     auto& t = g.geometry.triangles;
     t.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
     t.vertexFormat = VK_FORMAT_R32G32B32_SFLOAT;
@@ -78,6 +99,7 @@ void RayTracingSystem::init(Renderer& renderer)
     if (!m_supported) return;
     m_scratchAlign = std::max(renderer.device().features().asScratchAlignment, 1u);
     m_instancePipeline = renderer.createComputePipeline("rt_instances.comp");
+    if (renderer.device().features().opacityMicromaps) m_micromapPipeline = renderer.createComputePipeline("rt_micromap.comp");
     VkQueryPoolCreateInfo q{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
     q.queryType = VK_QUERY_TYPE_ACCELERATION_STRUCTURE_COMPACTED_SIZE_KHR;
     q.queryCount = kMaxQueriesPerFrame;
@@ -93,12 +115,19 @@ void RayTracingSystem::shutdown()
     if (!m_renderer || !m_supported) return;
     Device& d = m_renderer->device();
     m_renderer->destroyPipeline(m_instancePipeline);
+    m_renderer->destroyPipeline(m_micromapPipeline);
     auto destroyNow = [&](AccelStruct& as) {
         if (as.handle) d.rt().destroyAccelerationStructure(d.handle(), as.handle, nullptr);
         if (as.buffer.handle) d.destroyBuffer(as.buffer);
         as = {};
     };
-    for (auto& [mesh, b] : m_blas) destroyNow(b.as);
+    for (auto& [mesh, b] : m_blas) {
+        destroyNow(b.as);
+        for (Micromap& m : b.micromaps) {
+            d.rt().destroyMicromap(d.handle(), m.handle, nullptr);
+            d.destroyBuffer(m.buffer);
+        }
+    }
     for (auto& [mesh, b] : m_dynamic)
         for (AccelStruct& as : b.as) destroyNow(as);
     for (auto& [mesh, as] : m_compactions) destroyNow(as);
@@ -290,6 +319,7 @@ void RayTracingSystem::forgetMesh(const Mesh* mesh)
     if (!m_supported) return;
     if (auto it = m_blas.find(mesh); it != m_blas.end()) {
         destroyAccel(it->second.as);
+        destroyMicromaps(it->second);
         m_blas.erase(it);
     }
     if (auto it = m_dynamic.find(mesh); it != m_dynamic.end()) {
@@ -318,17 +348,51 @@ bool RayTracingSystem::traces(const Mesh* mesh, bool deforming) const
     return it != m_blas.end() && it->second.built && it->second.builtFrame < m_frame;
 }
 
-const RayTracingSystem::Blas* RayTracingSystem::useBlas(const Mesh* mesh)
+void RayTracingSystem::addToLook(Look& look, uint32_t submesh, const Material* material) const
+{
+    if (submesh >= 64) return; // (never opaque: asked about)
+    if (!material) material = m_renderer->fallbackMaterial();
+    const ShaderDesc& sd = material->shader().desc();
+    if (sd.rayTracing == RayTracedSurface::None || sd.queue >= RenderQueue::Transparent) return;
+    bool alphaTest = false, translucent = false;
+    if (sd.rayTracing == RayTracedSurface::Standard) {
+        const auto& params = m_renderer->materialData(material->gpuIndex()).params;
+        alphaTest = params[1].w > 0.0f;
+        translucent = params[11].w > 0.0f && m_renderer->settings().translucency;
+        if (alphaTest) {
+            const auto& texture = material->texture(0);
+            look.cutouts.push_back({submesh, material->textureIndex(0), texture ? texture->image().view : VK_NULL_HANDLE,
+                                    params[1].w, params[0].a, glm::vec2(params[3]), translucent});
+        }
+    }
+    if (!alphaTest && !translucent) look.opaque |= 1ull << submesh;
+}
+
+VkGeometryInstanceFlagsKHR RayTracingSystem::instanceFlags(const Blas& blas, const Look& look, size_t submeshes) const
+{
+    VkGeometryInstanceFlagsKHR flags = 0;
+    if (!blas.micromaps.empty() && (blas.look.cutouts != look.cutouts || !m_renderer->settings().rayTracingMicromaps))
+        flags |= VK_GEOMETRY_INSTANCE_DISABLE_OPACITY_MICROMAPS_BIT_EXT;
+    const uint64_t all = submeshes >= 64 ? ~0ull : (1ull << submeshes) - 1;
+    if (submeshes <= 64 && (look.opaque & all) == all) return flags | VK_GEOMETRY_INSTANCE_FORCE_OPAQUE_BIT_KHR;
+    if ((blas.look.opaque & ~look.opaque) != 0) flags |= VK_GEOMETRY_INSTANCE_FORCE_NO_OPAQUE_BIT_KHR;
+    return flags;
+}
+
+const RayTracingSystem::Blas* RayTracingSystem::useBlas(const Mesh* mesh, const Look& look)
 {
     auto [it, inserted] = m_blas.try_emplace(mesh);
     Blas& b = it->second;
     b.lastUsed = m_frame;
-    if (inserted) m_buildQueue.push_back(mesh);
+    if (inserted) {
+        b.look = look;
+        m_buildQueue.push_back(mesh);
+    }
     return b.built ? &b : nullptr;
 }
 
 GpuRtGeometry RayTracingSystem::makeRecord(const Blas& blas, uint32_t submesh, const Mesh& mesh,
-                                           const Material* material, bool& opaque) const
+                                           const Material* material) const
 {
     GpuRtGeometry r{};
     const glm::uvec2 v = split(blas.vertices), i = split(blas.indices);
@@ -342,7 +406,6 @@ GpuRtGeometry RayTracingSystem::makeRecord(const Blas& blas, uint32_t submesh, c
     if (sd.cull == CullMode::None) r.flags |= kRtGeometryDoubleSided;
     if (sd.rayTracing == RayTracedSurface::None || sd.queue >= RenderQueue::Transparent) {
         r.flags |= kRtGeometrySkip;
-        opaque = false;
     } else if (sd.rayTracing == RayTracedSurface::Constant) {
         r.flags |= kRtGeometryConstant;
         r.albedo = glm::vec4(sd.rayTracingAlbedo, 1.0f);
@@ -352,7 +415,6 @@ GpuRtGeometry RayTracingSystem::makeRecord(const Blas& blas, uint32_t submesh, c
         const auto& params = m_renderer->materialData(material->gpuIndex()).params;
         if (params[1].w > 0.0f) r.flags |= kRtGeometryAlphaTest; // StandardMaterial alpha cutoff
         if (params[11].w > 0.0f && m_renderer->settings().translucency) r.flags |= kRtGeometryTranslucent;
-        if (r.flags & (kRtGeometryAlphaTest | kRtGeometryTranslucent)) opaque = false;
     }
     return r;
 }
@@ -396,6 +458,7 @@ void RayTracingSystem::evictUnused()
         const bool inCompaction = std::any_of(m_compactions.begin(), m_compactions.end(), [&](const auto& c) { return c.first == it->first; });
         if (b.lastUsed + kEvictAfterFrames < m_frame && b.querySlot < 0 && !inCompaction) {
             destroyAccel(b.as);
+            destroyMicromaps(b);
             std::erase(m_buildQueue, it->first);
             it = m_blas.erase(it);
             ++m_stats.blasEvicted;
@@ -465,20 +528,22 @@ void RayTracingSystem::prepare(FrameData& frame, uint32_t slot, bool willRecord)
                 if (m && m->shader().desc().rayTracing != RayTracedSurface::None &&
                     m->shader().desc().queue < RenderQueue::Transparent) traceable = true;
             if (!traceable || !lod.mesh) continue;
-            const Blas* blas = useBlas(lod.mesh.get());
+            const auto& subs = lod.mesh->submeshes();
+            auto materialOf = [&](uint32_t sm) -> const Material* {
+                const uint32_t slotIndex = subs[sm].materialSlot;
+                return slotIndex < lod.materials.size() ? lod.materials[slotIndex].get() : nullptr;
+            };
+            m_look.opaque = 0;
+            m_look.cutouts.clear();
+            for (uint32_t sm = 0; sm < subs.size(); ++sm) addToLook(m_look, sm, materialOf(sm));
+            const Blas* blas = useBlas(lod.mesh.get(), m_look);
             if (!blas) continue;
             gpu.geometry[l] = static_cast<uint32_t>(m_records.size());
-            bool opaque = true;
-            const auto& subs = lod.mesh->submeshes();
-            for (uint32_t sm = 0; sm < subs.size(); ++sm) {
-                const uint32_t slotIndex = subs[sm].materialSlot;
-                const Material* mat = slotIndex < lod.materials.size() ? lod.materials[slotIndex].get() : nullptr;
-                m_records.push_back(makeRecord(*blas, sm, *lod.mesh, mat, opaque));
-            }
+            for (uint32_t sm = 0; sm < subs.size(); ++sm) m_records.push_back(makeRecord(*blas, sm, *lod.mesh, materialOf(sm)));
             const glm::uvec2 a = split(blas->as.address);
             gpu.blasLo[l] = a.x;
             gpu.blasHi[l] = a.y;
-            if (opaque) gpu.flags |= 1u << (16 + l);
+            gpu.instanceFlags |= (instanceFlags(*blas, m_look, subs.size()) & 0xFFu) << (8 * l);
             any = true;
         }
         if (!any) continue; // impostor-only far groups, BLASes pending: the cascades keep them
@@ -505,6 +570,16 @@ void RayTracingSystem::prepare(FrameData& frame, uint32_t slot, bool willRecord)
         const Mesh* mesh = first.mesh;
         VkDeviceAddress blasAddress = 0;
         VkDeviceAddress vtx = 0, idx = 0;
+        const auto& subs = mesh->submeshes();
+        // Submeshes not drawn this frame (no item) are left out of rays: not solid.
+        m_look.opaque = 0;
+        m_look.cutouts.clear();
+        for (size_t k = begin; k < end; ++k) {
+            const auto sm = static_cast<size_t>(items[k].submesh - subs.data());
+            if (sm < subs.size()) addToLook(m_look, static_cast<uint32_t>(sm), items[k].material);
+        }
+        std::sort(m_look.cutouts.begin(), m_look.cutouts.end(), [](const Cutout& a, const Cutout& b) { return a.submesh < b.submesh; });
+        VkGeometryInstanceFlagsKHR flags = 0;
         if (first.deforming) {
             DynamicBlas& d = m_dynamic[mesh];
             d.lastUsed = m_frame;
@@ -516,9 +591,11 @@ void RayTracingSystem::prepare(FrameData& frame, uint32_t slot, bool willRecord)
             vtx = d.vertices;
             idx = d.indices;
             blasAddress = 1; // patched in record() once the slot's BLAS exists
+            flags = instanceFlags({}, m_look, subs.size()); // (built without opaque submeshes)
         } else {
-            const Blas* b = useBlas(mesh);
+            const Blas* b = useBlas(mesh, m_look);
             if (!b) continue;
+            flags = instanceFlags(*b, m_look, subs.size());
             blasAddress = b->as.address;
             vtx = b->vertices;
             idx = b->indices;
@@ -526,18 +603,15 @@ void RayTracingSystem::prepare(FrameData& frame, uint32_t slot, bool willRecord)
         // Records for every submesh (geometry i = submesh i); submeshes not
         // drawn this frame take the first item's material.
         const uint32_t base = static_cast<uint32_t>(m_records.size());
-        const auto& subs = mesh->submeshes();
         Blas tmp;
         tmp.vertices = vtx;
         tmp.indices = idx;
-        bool opaque = true;
         bool any = false;
-        for (uint32_t sm = 0; sm < subs.size(); ++sm) m_records.push_back(makeRecord(tmp, sm, *mesh, first.material, opaque));
-        opaque = true;
+        for (uint32_t sm = 0; sm < subs.size(); ++sm) m_records.push_back(makeRecord(tmp, sm, *mesh, first.material));
         for (size_t k = begin; k < end; ++k) {
             const auto sm = static_cast<uint32_t>(items[k].submesh - subs.data());
             if (sm >= subs.size()) continue;
-            m_records[base + sm] = makeRecord(tmp, sm, *mesh, items[k].material, opaque);
+            m_records[base + sm] = makeRecord(tmp, sm, *mesh, items[k].material);
             any = any || (m_records[base + sm].flags & kRtGeometrySkip) == 0;
         }
         if (!any) {
@@ -548,10 +622,7 @@ void RayTracingSystem::prepare(FrameData& frame, uint32_t slot, bool willRecord)
         for (uint32_t sm = 0; sm < subs.size(); ++sm) {
             bool drawn = false;
             for (size_t k = begin; k < end && !drawn; ++k) drawn = items[k].submesh == &subs[sm];
-            if (!drawn) {
-                m_records[base + sm].flags |= kRtGeometrySkip;
-                opaque = false;
-            }
+            if (!drawn) m_records[base + sm].flags |= kRtGeometrySkip;
         }
         VkAccelerationStructureInstanceKHR inst{};
         inst.transform = toTransform(first.world);
@@ -560,7 +631,7 @@ void RayTracingSystem::prepare(FrameData& frame, uint32_t slot, bool willRecord)
         inst.instanceShaderBindingTableRecordOffset = 0;
         // (No TRIANGLE_FLIP_FACING: with the engine's projection, ray tracing's
         // front faces are the rasteriser's; the flip made every hit a back face.)
-        inst.flags = opaque ? VkGeometryInstanceFlagsKHR(VK_GEOMETRY_INSTANCE_FORCE_OPAQUE_BIT_KHR) : 0u;
+        inst.flags = flags;
         inst.accelerationStructureReference = blasAddress;
         m_cpuInstances.push_back(inst);
         // Dynamic: remember which mesh it is (record() fills in the address).
@@ -603,7 +674,11 @@ void RayTracingSystem::prepare(FrameData& frame, uint32_t slot, bool willRecord)
         std::memcpy(static_cast<char*>(s.groups.mapped) + counterOffset(s), &zero, sizeof(zero));
     }
     m_stats.blasCount = static_cast<uint32_t>(m_blas.size());
-    for (const auto& [mesh, b] : m_blas) m_stats.blasBytes += b.as.size;
+    for (const auto& [mesh, b] : m_blas) {
+        m_stats.blasBytes += b.as.size;
+        m_stats.micromapMeshes += b.micromaps.empty() ? 0u : 1u;
+        for (const Micromap& m : b.micromaps) m_stats.micromapBytes += m.buffer.size;
+    }
     for (const auto& [mesh, b] : m_dynamic) m_stats.blasBytes += b.as[0].size + b.as[1].size;
     m_stats.meshInstances = s.cpuCount;
     m_stats.groupInstanceSlots = groupSlots;
@@ -615,12 +690,138 @@ void RayTracingSystem::prepare(FrameData& frame, uint32_t slot, bool willRecord)
     s.run = true;
 
     const float sunRadius = glm::radians(std::max(rs.sunAngularDiameter, 0.0f)) * 0.5f;
-    frame.globals.rayTracing = glm::vec4(std::tan(sunRadius), 0.03f, rs.rayTracedShadows ? 1.0f : 0.0f, 1.0f);
+    frame.globals.rayTracing = glm::vec4(std::tan(sunRadius), 0.03f, rs.rayTracedShadows ? 1.0f : 0.0f,
+                                         m_renderer->device().features().opacityMicromaps && rs.rayTracingMicromaps ? 2.0f : 1.0f);
 }
 
 // -----------------------------------------------------------------------------
 // Per frame: GPU side
 // -----------------------------------------------------------------------------
+
+void RayTracingSystem::destroyMicromaps(Blas& blas)
+{
+    Device* d = &m_renderer->device();
+    for (Micromap& m : blas.micromaps)
+        d->deferDestroy([d, m]() mutable {
+            d->rt().destroyMicromap(d->handle(), m.handle, nullptr);
+            d->destroyBuffer(m.buffer);
+        });
+    blas.micromaps.clear();
+}
+
+void RayTracingSystem::buildMicromaps(VkCommandBuffer cmd)
+{
+    Device& d = m_renderer->device();
+    const VkPipeline pipeline = m_renderer->pipeline(m_micromapPipeline);
+    if (!pipeline || !d.features().opacityMicromaps || !m_renderer->settings().rayTracingMicromaps) return;
+    const RayTracingFunctions& rt = d.rt();
+    struct Bake {
+        Blas* blas;
+        const Cutout* cutout;
+        uint32_t firstIndex, triangles, level;
+        VkDeviceSize data, entries, scratch; ///< offsets into the shared buffers
+        Micromap micromap;
+    };
+    auto align = [](VkDeviceSize v, VkDeviceSize a) { return (v + a - 1) / a * a; };
+    std::vector<Bake> bakes;
+    std::vector<VkMicromapUsageEXT> usages;
+    VkDeviceSize dataBytes = 0, entryBytes = 0, scratchBytes = 0;
+    for (const BuildJob& j : m_jobs) {
+        if (j.dynamic) continue;
+        Blas& b = m_blas[j.mesh];
+        b.vertices = d.bufferAddress(j.mesh->vertexBuffer()) + j.mesh->vertexOffset();
+        b.indices = d.bufferAddress(j.mesh->indexBuffer());
+        for (const Cutout& cutout : b.look.cutouts) {
+            const Submesh& sm = j.mesh->submeshes()[cutout.submesh];
+            const uint32_t triangles = sm.indexCount / 3;
+            if (triangles == 0 || (triangles << (2 * kMinMicromapLevel)) > 4 * kMaxMicroTriangles) continue; // dense: holes aren't inside triangles
+            uint32_t level = kMinMicromapLevel;
+            while (level < kMaxMicromapLevel && (uint64_t(triangles) << (2 * (level + 1))) <= kMaxMicroTriangles) ++level;
+            bakes.push_back({&b, &cutout, sm.firstIndex, triangles, level, dataBytes, entryBytes, 0, {}});
+            usages.push_back({triangles, level, VK_OPACITY_MICROMAP_FORMAT_4_STATE_EXT});
+            dataBytes = align(dataBytes + (VkDeviceSize(triangles) << (2 * (level - 1))), 256); // (4^level parts of 2 bits)
+            entryBytes = align(entryBytes + triangles * sizeof(VkMicromapTriangleEXT), 256);
+        }
+    }
+    if (bakes.empty()) return;
+
+    // (+256: the builds want their inputs at multiples of 256.)
+    Buffer data = d.createBuffer(dataBytes + 256, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT |
+                                                      VK_BUFFER_USAGE_MICROMAP_BUILD_INPUT_READ_ONLY_BIT_EXT, MemoryUsage::GpuOnly, "micromap data");
+    Buffer entries = d.createBuffer(entryBytes + 256, VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_MICROMAP_BUILD_INPUT_READ_ONLY_BIT_EXT,
+                                    MemoryUsage::CpuToGpu, "micromap triangles");
+    const VkDeviceAddress dataBase = align(d.bufferAddress(data.handle), 256);
+    const VkDeviceAddress entryRaw = d.bufferAddress(entries.handle), entryBase = align(entryRaw, 256);
+    auto* entryMemory = static_cast<char*>(entries.mapped) + (entryBase - entryRaw);
+
+    m_renderer->bindGlobalSets(cmd);
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+    std::vector<VkMicromapBuildInfoEXT> infos;
+    for (size_t k = 0; k < bakes.size(); ++k) {
+        Bake& b = bakes[k];
+        MicromapPush push{};
+        push.vertices = split(b.blas->vertices);
+        push.indices = split(b.blas->indices);
+        push.out = split(dataBase + b.data);
+        push.uvScale = b.cutout->uvScale;
+        push.firstIndex = b.firstIndex;
+        push.words = b.triangles << (2 * (b.level - 2));
+        push.level = b.level;
+        push.texture = b.cutout->texture;
+        push.cutoff = b.cutout->cutoff;
+        push.baseAlpha = b.cutout->baseAlpha;
+        push.solid = b.cutout->translucent ? 3u : 1u;
+        vkCmdPushConstants(cmd, m_renderer->pipelineLayout(), VK_SHADER_STAGE_ALL, 0, sizeof(push), &push);
+        vkCmdDispatch(cmd, (push.words + 63) / 64, 1, 1);
+        for (uint32_t t = 0; t < b.triangles; ++t) {
+            const VkMicromapTriangleEXT entry{t << (2 * (b.level - 1)), static_cast<uint16_t>(b.level),
+                                              static_cast<uint16_t>(VK_OPACITY_MICROMAP_FORMAT_4_STATE_EXT)};
+            std::memcpy(entryMemory + b.entries + t * sizeof(entry), &entry, sizeof(entry));
+        }
+
+        VkMicromapBuildInfoEXT info{VK_STRUCTURE_TYPE_MICROMAP_BUILD_INFO_EXT};
+        info.type = VK_MICROMAP_TYPE_OPACITY_MICROMAP_EXT;
+        info.flags = VK_BUILD_MICROMAP_PREFER_FAST_TRACE_BIT_EXT;
+        info.mode = VK_BUILD_MICROMAP_MODE_BUILD_EXT;
+        info.usageCountsCount = 1;
+        info.pUsageCounts = &usages[k];
+        info.data.deviceAddress = dataBase + b.data;
+        info.triangleArray.deviceAddress = entryBase + b.entries;
+        info.triangleArrayStride = sizeof(VkMicromapTriangleEXT);
+        VkMicromapBuildSizesInfoEXT sizes{VK_STRUCTURE_TYPE_MICROMAP_BUILD_SIZES_INFO_EXT};
+        rt.getMicromapSizes(d.handle(), VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &info, &sizes);
+        Micromap& m = b.micromap;
+        m.submesh = b.cutout->submesh;
+        m.level = b.level;
+        m.triangles = b.triangles;
+        m.buffer = d.createBuffer(std::max<VkDeviceSize>(sizes.micromapSize, 1), VK_BUFFER_USAGE_MICROMAP_STORAGE_BIT_EXT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+                                  MemoryUsage::GpuOnly, "micromap");
+        VkMicromapCreateInfoEXT create{VK_STRUCTURE_TYPE_MICROMAP_CREATE_INFO_EXT};
+        create.buffer = m.buffer.handle;
+        create.size = sizes.micromapSize;
+        create.type = VK_MICROMAP_TYPE_OPACITY_MICROMAP_EXT;
+        VK_CHECK(rt.createMicromap(d.handle(), &create, nullptr, &m.handle));
+        info.dstMicromap = m.handle;
+        b.scratch = scratchBytes;
+        scratchBytes = align(scratchBytes + sizes.buildScratchSize, m_scratchAlign);
+        infos.push_back(info);
+    }
+    Buffer scratch = createScratch(std::max<VkDeviceSize>(scratchBytes, 1), "micromap scratch");
+    for (size_t k = 0; k < bakes.size(); ++k) {
+        infos[k].scratchData.deviceAddress = alignedAddress(scratch) + bakes[k].scratch;
+        bakes[k].blas->micromaps.push_back(bakes[k].micromap);
+    }
+    vk::memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_2_MICROMAP_BUILD_BIT_EXT,
+                      VK_ACCESS_2_SHADER_READ_BIT);
+    rt.cmdBuildMicromaps(cmd, static_cast<uint32_t>(infos.size()), infos.data());
+    vk::memoryBarrier(cmd, VK_PIPELINE_STAGE_2_MICROMAP_BUILD_BIT_EXT, VK_ACCESS_2_MICROMAP_WRITE_BIT_EXT,
+                      VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_ACCESS_2_MICROMAP_READ_BIT_EXT);
+    d.deferDestroy([&d, data, entries, scratch]() mutable {
+        d.destroyBuffer(data);
+        d.destroyBuffer(entries);
+        d.destroyBuffer(scratch);
+    });
+}
 
 void RayTracingSystem::record(VkCommandBuffer cmd, uint32_t slot)
 {
@@ -637,10 +838,14 @@ void RayTracingSystem::record(VkCommandBuffer cmd, uint32_t slot)
                       VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                       VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR);
 
+    buildMicromaps(cmd);
+
     // --- 1. BLAS builds (new static meshes) and refits (skinned) -------------------
     std::vector<VkAccelerationStructureGeometryKHR> geometries;
     std::vector<VkAccelerationStructureBuildRangeInfoKHR> ranges;
     std::vector<VkAccelerationStructureBuildGeometryInfoKHR> infos;
+    std::vector<VkAccelerationStructureTrianglesOpacityMicromapEXT> micromaps; // (stable: chained to the geometries)
+    std::vector<VkMicromapUsageEXT> usages;
     std::vector<size_t> firstGeometry;
     std::vector<VkDeviceSize> scratchOffsets;
     std::vector<const Mesh*> builtStatic;
@@ -649,10 +854,14 @@ void RayTracingSystem::record(VkCommandBuffer cmd, uint32_t slot)
     for (const BuildJob& j : m_jobs) geoCount += j.mesh->submeshes().size();
     geometries.reserve(geoCount);
     ranges.reserve(geoCount);
+    micromaps.reserve(geoCount);
+    usages.reserve(geoCount);
     uint32_t dynamicCount = 0;
     for (const BuildJob& j : m_jobs) {
         const Mesh& mesh = *j.mesh;
         VkDeviceAddress vtx, idx;
+        uint64_t opaque = 0;
+        const Blas* blas = nullptr; // (static)
         if (j.dynamic) {
             DynamicBlas& db = m_dynamic[j.mesh];
             vtx = db.vertices;
@@ -661,13 +870,26 @@ void RayTracingSystem::record(VkCommandBuffer cmd, uint32_t slot)
             Blas& b = m_blas[j.mesh];
             b.vertices = d.bufferAddress(mesh.vertexBuffer()) + mesh.vertexOffset();
             b.indices = d.bufferAddress(mesh.indexBuffer());
+            opaque = b.look.opaque;
+            blas = &b;
             vtx = b.vertices;
             idx = b.indices;
         }
         firstGeometry.push_back(geometries.size());
         std::vector<uint32_t> prims;
         for (const Submesh& sm : mesh.submeshes()) {
-            geometries.push_back(triangleGeometry(vtx, idx, mesh.vertexCount()));
+            geometries.push_back(triangleGeometry(vtx, idx, mesh.vertexCount(), prims.size() < 64 && ((opaque >> prims.size()) & 1) != 0));
+            for (const Micromap& m : blas ? blas->micromaps : std::vector<Micromap>{}) {
+                if (m.submesh != prims.size()) continue;
+                usages.push_back({m.triangles, m.level, VK_OPACITY_MICROMAP_FORMAT_4_STATE_EXT});
+                VkAccelerationStructureTrianglesOpacityMicromapEXT o{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_TRIANGLES_OPACITY_MICROMAP_EXT};
+                o.indexType = VK_INDEX_TYPE_NONE_KHR; // triangle i has the micromap's i-th entry
+                o.usageCountsCount = 1;
+                o.pUsageCounts = &usages.back();
+                o.micromap = m.handle;
+                micromaps.push_back(o);
+                geometries.back().geometry.triangles.pNext = &micromaps.back();
+            }
             ranges.push_back({sm.indexCount / 3, sm.firstIndex * uint32_t(sizeof(uint32_t)), 0, 0});
             prims.push_back(sm.indexCount / 3);
         }
@@ -675,6 +897,7 @@ void RayTracingSystem::record(VkCommandBuffer cmd, uint32_t slot)
         info.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
         info.flags = j.dynamic ? VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT_KHR | VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT_KHR
                                : VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR | VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_COMPACTION_BIT_KHR;
+        if (blas && !blas->micromaps.empty()) info.flags |= VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_DISABLE_OPACITY_MICROMAPS_BIT_EXT;
         info.mode = j.update ? VK_BUILD_ACCELERATION_STRUCTURE_MODE_UPDATE_KHR : VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
         info.geometryCount = static_cast<uint32_t>(prims.size());
         info.pGeometries = geometries.data() + firstGeometry.back();

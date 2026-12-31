@@ -68,6 +68,7 @@ struct ShadowView {
     uint32_t cullView = 0xFFFFFFFFu; ///< GPU instance cull view (directional only), set by InstanceSystem
     float texelSize = 0.0f;          ///< directional: world size of one shadow texel in this cascade
     glm::vec3 lightDirection{0.0f, -1.0f, 0.0f}; ///< directional: the way the light travels in this map
+    std::array<glm::vec4, 4> outside{}; ///< cascades: nobody looks the map up where dot(xy, clip position) + z < 0 for one of these (all 0 = no such line)
     glm::vec2 slice{0.0f};           ///< cascades: the view depths (m) surfaces look this cascade up at (with the blend from the one before)
 };
 
@@ -109,7 +110,8 @@ struct RenderStats {
     uint32_t rayTracedPointLights = 0; ///< Point lights with ray-traced shadows (instead of cube maps).
     uint32_t ambientProbes = 0; ///< AmbientProbe boxes sent to the shaders this frame (at most kMaxAmbientProbes).
     uint32_t reflectionProbes = 0; ///< ReflectionProbe boxes with a lit cube sent to the shaders this frame (at most kMaxReflectionProbes).
-    uint32_t shadowViews = 0;  ///< Shadow views rendered (cascades + cube faces).
+    uint32_t shadowViews = 0;  ///< Shadow views in use (cascades, sky visibility map, cube faces), kept ones included.
+    uint32_t shadowViewsKept = 0; ///< Of those, not drawn this frame but kept from an earlier one (RendererSettings::shadowFarInterval).
     uint32_t decals = 0;              ///< decals in view (DecalBuffer)
 };
 
@@ -128,6 +130,7 @@ struct FrameData {
     std::vector<uint32_t> transparent;  ///< Indices into items, back to front.
     std::vector<uint32_t> moving;      ///< opaque items whose world matrix changed since last frame (motion vectors)
     std::vector<ShadowView> shadowViews;  ///< Shadow views to render this frame.
+    uint32_t keptShadowViews = 0; ///< Directional layers that stay as an earlier frame drew them (not in shadowViews).
     std::vector<ReflectionProbeBox> reflectionProbeBoxes; ///< Every active ReflectionProbe in the scene (ReflectionProbePass keeps the nearest).
     /// Lights in lights->point: the stats.pointLights that reach something in
     /// view, then those that only reach what a reflection probe shows

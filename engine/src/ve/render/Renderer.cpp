@@ -102,7 +102,7 @@ void Renderer::init(Window& window, const RendererSettings& settings, bool valid
         log::info("Renderer: headless (offscreen, nothing presented)");
     }
     m_capture.init(m_device, m_swapchain, *m_graph, m_settings.headless); // reads VE_CAPTURE*
-    m_shadowSetup.init(m_settings, m_device.features().depthClamp);
+    m_shadowSetup.init(m_settings, m_device.features().depthClamp, m_device.features().rayTracing);
     createShadowMaps();
     writeShadowDescriptors();
 
@@ -322,6 +322,7 @@ void Renderer::createShadowMaps()
         m_graph->recreateTexture(m_dirShadowMap, dir);
         m_graph->recreateTexture(m_pointShadowMap, point);
     }
+    m_shadowSetup.forget();
     // Clear to "far" and make them sampleable even before the first shadow pass.
     m_graph->initializeDepth(m_dirShadowMap, 1.0f);
     m_graph->initializeDepth(m_pointShadowMap, 1.0f);
@@ -417,7 +418,7 @@ void Renderer::createDefaults()
     impostor.name = "Impostor";
     impostor.vertex = "impostor.vert";
     impostor.fragment = "impostor.frag";
-    impostor.depthFragment.clear();
+    impostor.depthFragment = "impostor_prepass.frag";
     impostor.probeCapture = true; // (impostor.vert turns the card to the probe's point in a capture)
     impostor.shadowVertex = "impostor_shadow.vert";
     impostor.shadowFragment = "impostor_shadow.frag";
@@ -691,6 +692,11 @@ std::filesystem::path Renderer::findShader(const std::string& name) const
     throw std::runtime_error("Shader not found: " + name + ".spv");
 }
 
+bool Renderer::hasShader(const std::string& name) const
+{
+    return std::any_of(m_shaderDirs.begin(), m_shaderDirs.end(), [&](const auto& dir) { return vfs::exists(dir / (name + ".spv")); });
+}
+
 VkShaderModule Renderer::loadShader(const std::string& name)
 {
     return loadShaderModule(m_device.handle(), findShader(name));
@@ -878,7 +884,7 @@ void Renderer::reloadShaders(const std::vector<std::string>& changed)
     uint32_t rebuilt = 0;
     for (RawPipeline& raw : m_rawPipelines) {
         if (!raw.pipeline) continue;
-        const bool hit = raw.compute ? has(raw.computeShader) : has(raw.fullscreen.fragment) || has("fullscreen.vert");
+        const bool hit = raw.compute ? has(raw.computeShader) : has(raw.fullscreen.fragment) || has(raw.fullscreen.vertex);
         if (!hit) continue;
         try {
             VkPipeline fresh = raw.compute ? buildComputePipeline(raw.computeShader) : buildFullscreenPipeline(raw.fullscreen);
@@ -906,17 +912,17 @@ void Renderer::reloadShaders(const std::vector<std::string>& changed)
 VkPipeline Renderer::buildFullscreenPipeline(const FullscreenPipelineDesc& desc)
 {
     VkDevice dev = m_device.handle();
-    VkShaderModule vert = loadShader("fullscreen.vert");
-    VkShaderModule frag = loadShader(desc.fragment);
+    VkShaderModule vert = loadShader(desc.vertex);
+    VkShaderModule frag = desc.fragment.empty() ? VK_NULL_HANDLE : loadShader(desc.fragment);
     PipelineBuilder b;
     b.shaders(vert, frag).layout(m_pipelineLayout).cull(CullMode::None);
     for (VkFormat f : desc.colorFormats) b.colorAttachment(f, desc.blend);
     if (desc.depthFormat != VK_FORMAT_UNDEFINED) {
-        b.depthAttachment(desc.depthFormat).depthTest(true, false, desc.depthCompare);
+        b.depthAttachment(desc.depthFormat).depthTest(true, desc.depthWrite, desc.depthCompare);
     }
     VkPipeline p = b.build(dev);
     vkDestroyShaderModule(dev, vert, nullptr);
-    vkDestroyShaderModule(dev, frag, nullptr);
+    if (frag) vkDestroyShaderModule(dev, frag, nullptr);
     return p;
 }
 

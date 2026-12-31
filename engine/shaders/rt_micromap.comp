@@ -1,0 +1,128 @@
+#version 460
+// =============================================================================
+// rt_micromap.comp - opacity micromaps of a cutout submesh (RayTracingSystem).
+//
+// Every triangle is split into 4^level micro-triangles, and each gets two bits
+// (VK_OPACITY_MICROMAP_FORMAT_4_STATE_EXT) saying what a ray finds there:
+//   0 a hole in the albedo texture's alpha: the hardware walks on,
+//   1 solid: the hardware stops there (materials that let no light through),
+//   2, 3 ask the shader (veRtCandidateThrough): the outline of a leaf, and all
+//     of a leaf that lets light through. Rays with veRtRoughCutouts() don't
+//     ask: 2 (mostly hole) is nothing to them, 3 (mostly leaf) solid.
+// One invocation writes one 32-bit word: 16 micro-triangles, in the order the
+// hardware numbers them (a space-filling curve over the triangle).
+// =============================================================================
+#define VE_CUSTOM_PUSH_CONSTANTS
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+#include "ve.glsl"
+
+layout(local_size_x = 64) in;
+
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer Vertices { float v[]; }; // ve::Vertex: 17 words, uv at 6
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer Indices { uint i[]; };
+layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer Out { uint w[]; };
+
+// RayTracing.cpp MicromapPush
+layout(push_constant) uniform Push {
+    uvec2 vertices;
+    uvec2 indices;
+    uvec2 out_;
+    vec2 uvScale;
+    uint firstIndex;
+    uint words;      // to write: triangles * 4^(level - 2)
+    uint level;      // subdivision level, 2 or more
+    uint texture_;   // albedo (bindless), VE_INVALID = none
+    float cutoff;    // alpha below this is a hole
+    float baseAlpha; // multiplies the texture's
+    uint solid;      // state of the parts without holes: 1 or 3
+    uint pad;
+} pc;
+
+uint evenBits(uint x)
+{
+    x &= 0x55555555u;
+    x = (x | (x >> 1)) & 0x33333333u;
+    x = (x | (x >> 2)) & 0x0f0f0f0fu;
+    x = (x | (x >> 4)) & 0x00ff00ffu;
+    return (x | (x >> 8)) & 0x0000ffffu;
+}
+
+uint prefixXor(uint x)
+{
+    x ^= x >> 1;
+    x ^= x >> 2;
+    x ^= x >> 4;
+    return x ^ (x >> 8);
+}
+
+// Corners of micro-triangle `index`, as barycentrics (u, v) of vertices 1 and 2.
+void microTriangle(uint index, uint level, out vec2 a, out vec2 b, out vec2 c)
+{
+    uint mask = (1u << level) - 1u;
+    uint b0 = evenBits(index), b1 = evenBits(index >> 1);
+    uint fx = prefixXor(b0), fy = prefixXor(b0 & ~b1);
+    uint t = fy ^ b1;
+    uint u = ((fx & ~t) | (b0 & ~t) | (~b0 & ~fx & t)) & mask;
+    uint v = (fy ^ b0) & mask;
+    uint w = ((~fx & ~t) | (b0 & ~t) | (~b0 & fx & t)) & mask;
+    bool upright = u + v + w == mask;
+    vec2 o = vec2(u, v);
+    a = upright ? o : o + 1.0;
+    b = o + vec2(1.0, 0.0);
+    c = o + vec2(0.0, 1.0);
+    float s = 1.0 / float(1u << level);
+    a *= s;
+    b *= s;
+    c *= s;
+}
+
+void main()
+{
+    uint word = gl_GlobalInvocationID.x;
+    if (word >= pc.words) return;
+    uint perTriangle = 2u * (pc.level - 2u); // log2 of the words of a triangle
+    uint tri = word >> perTriangle;
+    uint first = (word & ((1u << perTriangle) - 1u)) * 16u;
+
+    vec2 uv[3];
+    for (int k = 0; k < 3; ++k) {
+        uint vertex = Indices(pc.indices).i[pc.firstIndex + tri * 3u + uint(k)];
+        uv[k] = vec2(Vertices(pc.vertices).v[vertex * 17u + 6u], Vertices(pc.vertices).v[vertex * 17u + 7u]) * pc.uvScale;
+    }
+    vec2 e1 = uv[1] - uv[0], e2 = uv[2] - uv[0];
+
+    // The mip at which a micro-triangle's longest side is about four texels:
+    // the 15 samples below then miss nothing of it.
+    float lod = 0.0;
+    if (pc.texture_ != VE_INVALID) {
+        vec2 size = vec2(textureSize(veTextures[nonuniformEXT(pc.texture_)], 0));
+        float side = max(max(length(e1 * size), length(e2 * size)), length((e2 - e1) * size)) / float(1u << pc.level);
+        lod = max(log2(max(side, 1e-3) * 0.25), 0.0);
+    }
+
+    // What a texel of that mip averages may hide a single one on the other side
+    // of the cutoff (a thin leaflet, a pinhole): only sure where it can't.
+    float hidden = exp2(-2.0 * lod);
+    float hole = pc.cutoff * 0.8 * hidden;
+    float solid = max(pc.cutoff * 1.1, 1.0 - (1.0 - pc.cutoff) * hidden);
+
+    uint bits = 0u;
+    for (uint m = 0u; m < 16u; ++m) {
+        vec2 a, b, c;
+        microTriangle(first + m, pc.level, a, b, c);
+        float lo = 1e9, hi = 0.0, sum = 0.0;
+        for (int i = 0; i <= 4; ++i)
+            for (int j = 0; i + j <= 4; ++j) {
+                vec2 p = a + (b - a) * (float(i) * 0.25) + (c - a) * (float(j) * 0.25);
+                float alpha = pc.baseAlpha;
+                if (pc.texture_ != VE_INVALID) alpha *= veSampleLod(pc.texture_, uv[0] + e1 * p.x + e2 * p.y, lod).a;
+                lo = min(lo, alpha);
+                hi = max(hi, alpha);
+                sum += alpha;
+            }
+        uint state = hi < hole ? 0u : lo >= solid ? pc.solid : sum < pc.cutoff * 15.0 ? 2u : 3u;
+        bits |= state << (2u * m);
+    }
+    Out(pc.out_).w[word] = bits;
+}

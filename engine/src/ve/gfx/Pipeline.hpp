@@ -31,6 +31,9 @@ enum class BlendMode {
 enum class CullMode { None, Back, Front };
 
 VkShaderModule loadShaderModule(VkDevice device, const std::filesystem::path& spirvPath);
+/// Whether shaders with ray queries that loadShaderModule loads from now on
+/// use opacity micromaps (Device: DeviceFeatures::opacityMicromaps).
+void setRayQueryMicromaps(bool on);
 
 /// The VkPipelineCache every pipeline below is created with (owned by Device,
 /// which sets it at init and clears it at shutdown). VK_NULL_HANDLE = none.

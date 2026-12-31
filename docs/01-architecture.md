@@ -346,7 +346,8 @@ effect.
 matrix; opaque items whose matrix changed go to `FrameData::moving`.
 `VelocityPass` (AfterOpaque, with TAA) draws just those into `Velocity`
 (RG16F: last frame's unjittered UV minus this frame's) where they are the
-visible surface (compared with SceneDepth), over a "not moving" clear value.
+visible surface (depth-tested against SceneDepth, so hidden pixels cost
+nothing), over a "not moving" clear value.
 TAA uses that motion where present and camera motion from depth elsewhere,
 so moving objects keep their history instead of ghosting. Skinned meshes
 count as moving every frame they are skinned: the skinning pass first copies
@@ -664,6 +665,34 @@ uploads), and only dirty material slots are copied (D25).
 - Directional shadows sample a 3×3 PCF kernel as 4 bilinear taps with the
   same weights (exact for the default 1-texel radius; other radii fall back
   to 9 taps).
+- Far directional layers are kept between frames
+  (`RendererSettings::shadowFarInterval`, 2; 1 = off): the third cascade and
+  on are drawn every second frame, in turn, the sky visibility map every
+  fourth. `ShadowSetup` makes no `ShadowView` for a layer that rests, so
+  neither `ShadowPass` nor the instance and grass culling does anything for
+  it, and hands the shaders the matrix it was drawn with. It is drawn at once
+  when that matrix no longer covers its slice of the view (these cascades are
+  4 % larger for that), the sun has turned or the camera has moved 1 m from
+  the sky map's centre. Far shadows of moving things are a frame old
+  (`render.far_shadow_interval`).
+- The near cascades hold only what the view can look up
+  (`RendererSettings::shadowViewOnly`, on; `VE_SHADOW_VIEW_ONLY=0`). A
+  cascade is a square around a sphere around its slice of the view, so that it
+  doesn't change as the camera turns, and more than half of it lies outside
+  the view: a wood's crowns cover that part many layers deep for nothing.
+  `ShadowSetup` draws up to four lines around the slice as the light sees it,
+  4.5 m out (the bounce light's lookups reach 4.3 m from a surface). Casters
+  whose shadow stays outside them are culled, and `ShadowPass` first fills the
+  map beyond them with the nearest depth (`shadow_outside.vert`), so the GPU
+  rejects the pixels of a caster that is only partly inside before it shades
+  them. What is out there reads as in shadow, so code that looks the sun up
+  outside the view must use a cascade from `VeDirectionalLight::shadow.w` on
+  (`probe_relight.frag`); the last cascade and those kept between frames
+  always hold everything. Not used while ray tracing is on: rays hit surfaces
+  outside the view, and the cascades hold little then (`render.shadow_view_only`).
+- A translucent, alpha-tested caster reads its colour map once and its
+  translucency map only for the few texels it can still decide about
+  (`veStandardShadowCaster`).
 - Everything is configurable via `RendererSettings` (counts, cascade count,
   resolutions, split lambda, biases, max shadow distance).
 
@@ -677,7 +706,12 @@ dense scenes.
 
 1. The pre-pass draws depth and the geometric normal (`ShaderDesc::
    depthFragment`; `w` = 2 where light passes through). Alpha tests and LOD
-   dithering happen here.
+   dithering happen here. Impostors have a program of their own
+   (`impostor_prepass.frag`). Material files and grass with a fragment program
+   of the game's own go through it when that program has the marker
+   `@ve-light-visibility`; without, everything they draw is lit in full, also
+   what ends up hidden: for a field of grass that can cost more than the rest
+   of the frame, so the log warns about it.
 2. `LightVisibilityPass` finds per pixel: the shadows of directional lights
    0-1 and of four lamps at full size, and the sky's and the ground
    bounce's visibility at half size (`light_visibility_soft.frag`; each texel
@@ -766,6 +800,21 @@ effect keeps its rasterised path for other GPUs and for
     (`ve_raytracing.glsl` clamps record ids and primitives before fetching
     vertices: lavapipe runs those loads for lanes without a hit too). Instance masks:
     bit 0 casts shadows, bit 1 seen by reflection / GI rays.
+- **Opacity micromaps** (`RendererSettings::rayTracingMicromaps`, where the GPU
+  has `VK_EXT_opacity_micromap`; `VE_OPACITY_MICROMAPS=0` leaves the extension
+  off). A ray through a tree stops at every leaf card for a shader to look at
+  the texture: most of what a traced jungle costs. When a static mesh's BLAS is
+  built, `rt_micromap.comp` splits each cutout triangle into up to 1024 small
+  ones and stores which are holes, which are solid and which have an edge in
+  them; the hardware then passes or stops by itself and only edges reach the
+  shader. The test is conservative, so rays that look exactly see the same
+  picture (`render.ray_traced_micromaps`). Rough GI rays take the nearer answer
+  at edges too (`veRtRoughCutouts`). A BLAS has the micromaps of the
+  textures it was built with: an instance with others gets the flag that turns
+  them off. NVIDIA's driver ignores micromaps for a ray query unless its shader
+  declares the SPIR-V capability `RayTracingOpacityMicromapEXT`, which GPUs
+  without the extension refuse: `Pipeline.cpp` adds it as shaders are loaded.
+  Submeshes without a cutout are built opaque.
 - **Materials** say how rays see them with `ShaderDesc::rayTracing`
   (`RayTracedSurface`): `Standard` (the StandardMaterial layout: albedo,
   metallic, alpha cutoff, translucency, emissive), `Terrain` (the ground's
@@ -784,6 +833,12 @@ effect keeps its rasterised path for other GPUs and for
   through the opposite side of the disc, and four rays averaged where the
   two disagree, i.e. in penumbrae. The pattern turns per pixel and frame for
   temporal AA, so penumbrae flicker no more than the cascades' PCF.
+  The light visibility pass shares rays instead
+  (`veRtDirectionalShadowShared`): the four pixels of a 2x2 block ask for a
+  quarter of the disc each, and a pixel averages with those that lie well
+  inside the same penumbra; one without any traces a second ray. Against 32
+  rays a pixel, the jungle's mean error over eight frames is 0.34 of 255
+  (four rays: 0.42).
 - **Ray-traced sun shadows** (`rayTracedShadows`): the cascades then hold only
   what rays can't see (`RayTracedSurface::None` materials, grass, groups or
   meshes whose BLAS is still being built), so they're cheaper, and everything
@@ -920,7 +975,9 @@ For things there are thousands of (trees, rocks, bushes, later foliage) use
     compressed atlases into the live impostor when it's done
     (`Impostor::replaceAtlases`, via `CookJobResult::then`). With synchronous
     cooking (`VE_COOK=sync`, `vecook --world`) it compresses and writes before
-    returning. Stale files stay until the cache is cleared.
+    returning. Stale files stay until the cache is cleared. The last level of
+    a LOD chain keeps its `Impostor` alive, or there would be nothing left to
+    swap the compressed atlases into.
   The
   impostor shaders (`impostor.vert/frag`, `impostor_shadow.vert/frag`) share their math
   with the baker through `ve_impostor.glsl`. The bake projection has no Y flip, so

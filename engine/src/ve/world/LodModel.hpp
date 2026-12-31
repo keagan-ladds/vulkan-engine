@@ -71,6 +71,9 @@ struct LodVariant {
     /// What cooking generated for this variant (simplified levels, an
     /// impostor; ModelSettings), or null. Valid while the LodModel is.
     const ModelVariantLods* cooked = nullptr;
+    /// How its impostor is baked if that happens at load (LodChainDesc::impostorSettings):
+    /// the sizes and colours of the model's `.model` file.
+    ImpostorSettings impostorSettings;
 };
 
 /// A glTF LOD model: variants x levels (see the top of this file; loadLodModel).

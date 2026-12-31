@@ -11,6 +11,5 @@ layout(location = 2) flat in uint inLayerSeed;
 void main()
 {
     VeMaterial m = veMaterial();
-    veStandardCutout(m, inUV);
-    veStandardShadowTransmission(m, inUV, inLayerSeed); // translucent leaves let light through
+    veStandardShadowCaster(m, inUV, inLayerSeed); // holes, and translucent leaves let light through
 }

@@ -674,7 +674,12 @@ stats); `Renderer::rayTracing().supported()` says whether the GPU can.
   A material shader needs `ShaderDesc::depthFragment` as well: a program that
   drops exactly the pixels the material drops and writes the geometric normal
   (`depth_prepass.frag` for the standard layout), and
-  `invariant gl_Position` in its vertex program. A pass that lights pixels
+  `invariant gl_Position` in its vertex program. A `.material` file's
+  `fragmentShader` and a grass's own `fragment` get theirs by themselves when
+  they have the marker: with it you say the program drops what the standard (or
+  built-in grass) program drops, nothing else. Give every opaque shader that
+  covers much of the screen the marker: without it each hidden layer is lit in
+  full. Re-run CMake after adding it. A pass that lights pixels
   again (FullscreenPass: `lightVisibility`) is drawn with both programs and
   discards where `veVisibilityAt(uv, depth)` is false: surfaces without a
   pre-pass (a game's own shaders) have nothing stored.
@@ -813,7 +818,11 @@ as they are.
 }
 ```
 
-(No comments in the real file.) A material slot's file is, in order: the
+(No comments in the real file.) `impostorFrames` (2-32, default 12) and
+`impostorResolution` (16-512, default 256) set the atlas size, `frames` x
+`resolution` texels a side: 12 x 256 is 25 MB of video memory a model, 12 x 128
+6 MB. They count for impostors baked when a scene loads too (foliage, splines),
+without `"impostor": true`. A material slot's file is, in order: the
 `.model` remap, the material's `material` custom property,
 `materials/<name>.material`, else the glTF's own values. Material files stay
 live (the cooked model references them); impostors are rendered with them,
@@ -1493,7 +1502,10 @@ pickups.focus = &player;                         // default: the main camera
 
 ### Interactive foliage: chop trees, pick fruit
 
-The engine keeps per-instance state; what it means is up to the game.
+The engine keeps per-instance state; what it means is up to the game (the
+stumps below are the demo game's). A state's model gets no impostor from the
+type's `impostor`: it is drawn as a mesh at every distance, so give it LODs if
+it is heavy.
 ```cpp
 // Scene file (FoliageType): an extra look, and promotion near the player.
 //   "states": "Stump = acacia stump",        // MeshLibrary name or glTF path(s)
