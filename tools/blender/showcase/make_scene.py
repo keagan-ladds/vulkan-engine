@@ -21,6 +21,10 @@ import json
 import math
 import os
 import random
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+from convert_biomes import save_scene  # noqa: E402  (biomes and plants are files of their own)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ASSETS = os.path.normpath(os.path.join(HERE, "..", "..", "..", "sandbox", "assets"))
@@ -350,7 +354,5 @@ with open(os.path.join(ASSETS, "materials", "showcase_road.material"), "w") as f
                "normalStrength": 1.0, "vertexColorWeight": 1.0, "receiveDecals": True, "uvScale": [0.5, 1.0]}, f, indent=2)
     f.write("\n")
 path = os.path.join(ASSETS, "scenes", "showcase.json")
-with open(path, "w") as f:
-    json.dump(scene, f, indent=1)
-    f.write("\n")
+save_scene(path, scene, indent=1)
 print(f"{os.path.normpath(path)}: {len(kit)} kit pieces, {len(scans)} scanned models, {len(foliage['children'])} scatter layers, {len(lights)} lamps")

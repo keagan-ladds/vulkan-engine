@@ -273,9 +273,9 @@ void Editor::drawViewport()
             terrainBrush(*terrain, view, dd, mouse);
             return;
         }
-        if (auto* foliage = dynamic_cast<Foliage*>(sel); foliage && m_tools.foliage >= 0) {
+        if (terrain && m_tools.foliage >= 0) {
             // Placing / erasing foliage: the brush owns the mouse.
-            foliageBrush(*foliage, view, dd, mouse);
+            foliageBrush(*terrain, view, dd, mouse);
             return;
         }
         ImDrawList* fg = ImGui::GetBackgroundDrawList();

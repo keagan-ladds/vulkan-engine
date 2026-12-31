@@ -1,0 +1,67 @@
+{
+  "version": 1,
+  "name": "Jungle",
+  "color": [
+    0.1,
+    0.17,
+    0.05
+  ],
+  "color2": [
+    0.15,
+    0.21,
+    0.07
+  ],
+  "colorNoiseFrequency": 0.01,
+  "colorNoiseSeed": 33,
+  "patchColor": [
+    0.29,
+    0.21,
+    0.12
+  ],
+  "patchFrequency": 0.02,
+  "patchSeed": 43,
+  "patchCoverage": 0.3,
+  "patchStrength": 0.35,
+  "material": {
+    "albedo": "textures/ground/leaves_albedo.png",
+    "normal": "textures/ground/leaves_normal.png",
+    "roughness": "textures/ground/leaves_roughness.png",
+    "ao": "textures/ground/leaves_ao.png",
+    "size": 2.5,
+    "tint": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "normalStrength": 1.0,
+    "biomeColor": 0.75
+  },
+  "foliage": [
+    {
+      "type": "foliage/river_basin/Rocks.foliage",
+      "density": 0.3
+    },
+    {
+      "type": "foliage/river_basin/Jungle trees.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Palms.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Undergrowth.foliage",
+      "density": 1.0
+    }
+  ],
+  "grass": [
+    {
+      "type": "grass/Grass.grass",
+      "density": 0.4
+    },
+    {
+      "type": "grass/Jungle grass.grass",
+      "density": 1.0
+    }
+  ]
+}

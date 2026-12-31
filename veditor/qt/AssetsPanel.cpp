@@ -58,7 +58,7 @@ QColor colorOf(AssetType type)
 }
 
 bool placeable(AssetType t) { return t == AssetType::Model || t == AssetType::Prefab || t == AssetType::Audio || t == AssetType::Texture; }
-bool hasEditor(AssetType t) { return t == AssetType::Material || t == AssetType::Biome || t == AssetType::Foliage || t == AssetType::Grass; }
+bool hasEditor(AssetType t) { return t == AssetType::Material || t == AssetType::Biome || t == AssetType::SubBiome || t == AssetType::Foliage || t == AssetType::Grass; }
 
 // "Textures" -> "Texture"
 QString kindName(AssetType type)
@@ -404,7 +404,7 @@ private:
                 }
             });
         } else {
-            for (const char* id : {"asset.material", "asset.biome", "asset.foliage", "asset.grass"}) menu.addAction(m_shell.action(id));
+            for (const char* id : {"asset.material", "asset.biome", "asset.subbiome", "asset.foliage", "asset.grass"}) menu.addAction(m_shell.action(id));
             menu.addSeparator();
             menu.addAction("Show in the file manager", [show, folder = assets / m_folder] { show(folder); });
             menu.addAction(m_shell.action("asset.refresh"));
@@ -664,7 +664,7 @@ private:
 void addCommands(Shell& shell)
 {
     ve::Editor& ed = shell.editor();
-    for (const auto& [kind, text] : {std::pair{"material", "New material..."}, std::pair{"biome", "New biome..."}, std::pair{"foliage", "New plant..."}, std::pair{"grass", "New grass..."}})
+    for (const auto& [kind, text] : {std::pair{"material", "New material..."}, std::pair{"biome", "New biome..."}, std::pair{"subbiome", "New sub-biome..."}, std::pair{"foliage", "New plant..."}, std::pair{"grass", "New grass..."}})
         shell.addCommand({.id = QString("asset.") + kind, .menu = "Assets", .text = text,
                           .run = [&shell, &ed, extension = std::string(".") + kind] {
                               const std::string path = askNewAsset(shell, extension);

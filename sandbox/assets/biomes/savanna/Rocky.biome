@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "name": "Rocky",
+  "color": [
+    0.5,
+    0.46,
+    0.41
+  ],
+  "color2": [
+    0.5,
+    0.46,
+    0.41
+  ],
+  "material": {
+    "albedo": "textures/ground/rock_albedo.png",
+    "normal": "textures/ground/rock_normal.png",
+    "roughness": "textures/ground/rock_roughness.png",
+    "ao": "textures/ground/rock_ao.png",
+    "size": 6.0,
+    "tint": [
+      1.1,
+      1.1,
+      1.1
+    ],
+    "normalStrength": 1.0
+  },
+  "foliage": [
+    {
+      "type": "foliage/savanna/Boulders.foliage",
+      "density": 1.11
+    },
+    {
+      "type": "foliage/bigworld/Rocks.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/river_basin/Bushes.foliage",
+      "density": 1.0
+    }
+  ],
+  "grass": [
+    {
+      "type": "grass/Grass.grass",
+      "density": -0.2
+    },
+    {
+      "type": "grass/River reeds.grass",
+      "density": 1.0
+    }
+  ]
+}

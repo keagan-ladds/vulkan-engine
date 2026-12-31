@@ -1,0 +1,126 @@
+{
+  "version": 1,
+  "name": "Plain",
+  "color": [
+    0.42,
+    0.36,
+    0.2
+  ],
+  "color2": [
+    0.42,
+    0.36,
+    0.2
+  ],
+  "material": {
+    "albedo": "textures/showcase/dry_grass_albedo.jpg",
+    "normal": "textures/showcase/dry_grass_normal.jpg",
+    "roughness": "textures/showcase/dry_grass_roughness.jpg",
+    "ao": "textures/showcase/dry_grass_ao.jpg",
+    "height": "textures/showcase/dry_grass_height.jpg",
+    "heightScale": 0.03,
+    "size": 2.51,
+    "tint": [
+      1.43,
+      0.975,
+      0.92
+    ],
+    "normalStrength": 1.0,
+    "biomeColor": 0.0
+  },
+  "foliage": [
+    {
+      "type": "foliage/Stones.foliage",
+      "density": 0.3
+    },
+    {
+      "type": "foliage/Rocks.foliage",
+      "density": 0.3
+    },
+    {
+      "type": "foliage/Small boulders.foliage",
+      "density": 0.3
+    },
+    {
+      "type": "foliage/Bushes.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Shrubs.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/menu_valley/Acacias.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Green grass.foliage",
+      "density": 0.0
+    },
+    {
+      "type": "foliage/Green weeds.foliage",
+      "density": 0.0
+    },
+    {
+      "type": "foliage/Tufts.foliage",
+      "density": 0.0
+    },
+    {
+      "type": "foliage/Twigs.foliage",
+      "density": 0.0
+    },
+    {
+      "type": "foliage/Weeds.foliage",
+      "density": 0.0
+    },
+    {
+      "type": "foliage/Yard rocks.foliage",
+      "density": 0.0
+    },
+    {
+      "type": "foliage/Yard stones.foliage",
+      "density": 0.0
+    },
+    {
+      "type": "foliage/Flat crowns.foliage",
+      "density": 0.0
+    },
+    {
+      "type": "foliage/Camp tree.foliage",
+      "density": 0.0
+    },
+    {
+      "type": "foliage/Plain trees.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Thickets.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Lone thickets.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/menu_valley/Plain bushes.foliage",
+      "density": 1.0
+    }
+  ],
+  "grass": [
+    {
+      "type": "grass/Thatching grass.grass",
+      "density": 1.0
+    },
+    {
+      "type": "grass/Red oat grass.grass",
+      "density": 1.0
+    },
+    {
+      "type": "grass/Tussock.grass",
+      "density": 1.0
+    },
+    {
+      "type": "grass/Dropseed.grass",
+      "density": 0.8
+    }
+  ]
+}

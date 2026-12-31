@@ -84,6 +84,9 @@ struct TypeInfo {
     /// TerrainBiome: described for asset files and the editor, never spawned.
     bool isData = false;
     bool creatable = false; ///< default constructible
+    /// Not empty: only code makes these, not scene files or menus; what to use
+    /// instead (TypeBuilder::codeOnly). A scene that has one keeps its data.
+    std::string codeOnly;
     std::vector<FieldInfo> fields;  ///< The reflected fields, in registration order.
     std::function<Component*(GameObject&)> addTo;    ///< components
     std::function<GameObject*(Scene&)> spawn;         ///< GameObject classes
@@ -325,6 +328,14 @@ public:
         return push(std::move(fi));
     }
 
+    /// Keeps the type out of scene files and menus: the engine makes its objects itself.
+    /// @param instead what a scene uses for it, for the message when an old one still has it
+    TypeBuilder& codeOnly(std::string instead)
+    {
+        m_info.codeOnly = std::move(instead);
+        m_info.creatable = false;
+        return *this;
+    }
     /// Called after the inspector edits a field or a scene file applies fields (rebuild what depends on them).
     TypeBuilder& onChanged(std::function<void(T&)> fn)
     {

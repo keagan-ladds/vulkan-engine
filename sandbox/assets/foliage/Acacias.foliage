@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "mesh": "models/homestead/thorn_small_a.gltf | models/homestead/thorn_small_b.gltf | models/homestead/thorn_small_c.gltf",
+  "spacing": 44.0,
+  "probability": 0.55,
+  "minScale": 0.75,
+  "maxScale": 1.3,
+  "jitter": 1.0,
+  "tint": 0.1,
+  "sink": 0.05,
+  "alignToNormal": 0.0,
+  "seed": 27,
+  "maxSlope": 0.25,
+  "viewDistance": 1100,
+  "shadowDistance": 140,
+  "maxInstances": 5000,
+  "colliderDistance": 60,
+  "clusterFrequency": 0.006,
+  "clusterCoverage": 0.7
+}

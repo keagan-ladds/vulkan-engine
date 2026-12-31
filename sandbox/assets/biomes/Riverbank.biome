@@ -1,0 +1,67 @@
+{
+  "version": 1,
+  "name": "Riverbank",
+  "color": [
+    0.4564,
+    0.3515,
+    0.2307
+  ],
+  "color2": [
+    0.3813,
+    0.2961,
+    0.1946
+  ],
+  "material": {
+    "albedo": "textures/desert/stony_ground_albedo.jpg",
+    "normal": "textures/desert/stony_ground_normal.jpg",
+    "roughness": "textures/desert/stony_ground_roughness.jpg",
+    "ao": "textures/desert/stony_ground_ao.jpg",
+    "height": "textures/desert/stony_ground_height.jpg",
+    "size": 4.0,
+    "tint": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "normalStrength": 1.0,
+    "biomeColor": 0.6,
+    "heightScale": 0.04,
+    "microShadow": 0.4
+  },
+  "foliage": [
+    {
+      "type": "foliage/Dead trees by the river.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Camel thorns.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Young thorns.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/River bushes.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Plain bushes.foliage",
+      "density": 0.6
+    }
+  ],
+  "grass": [
+    {
+      "type": "grass/Plain tufts.grass",
+      "density": 0.5
+    },
+    {
+      "type": "grass/Plain grass.grass",
+      "density": 0.8
+    },
+    {
+      "type": "grass/River grass.grass",
+      "density": 1.0
+    }
+  ]
+}

@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "name": "Swamp",
+  "color": [
+    0.16,
+    0.19,
+    0.08
+  ],
+  "color2": [
+    0.24,
+    0.27,
+    0.11
+  ],
+  "colorNoiseFrequency": 0.02,
+  "colorNoiseSeed": 34,
+  "foliage": [
+    {
+      "type": "foliage/Fever trees.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/river_basin/Rocks.foliage",
+      "density": 0.2
+    },
+    {
+      "type": "foliage/river_basin/Bushes.foliage",
+      "density": 0.3
+    },
+    {
+      "type": "foliage/Palms.foliage",
+      "density": 0.3
+    },
+    {
+      "type": "foliage/Water berries.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Wild date palms.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Drowned trees.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Papyrus clumps.foliage",
+      "density": 1.0
+    }
+  ],
+  "grass": [
+    {
+      "type": "grass/Grass.grass",
+      "density": 0.2
+    },
+    {
+      "type": "grass/Reeds.grass",
+      "density": 1.0
+    }
+  ]
+}

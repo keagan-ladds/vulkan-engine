@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "maxSlope": 0.5,
+  "colorFrequency": 0.05,
+  "heightFrequency": 0.09,
+  "heightVariation": 0.35,
+  "colorA": [
+    1.3,
+    1.06,
+    0.62
+  ],
+  "colorB": [
+    1.1,
+    0.86,
+    0.47
+  ],
+  "maxTilt": 0.16,
+  "lodDistances": [
+    9.0,
+    24.0,
+    60.0
+  ],
+  "lodBlend": 3.0,
+  "sway": 0.7,
+  "selfShade": 0.9,
+  "backlight": 3.0,
+  "bladeLight": 1.0,
+  "fadeStart": 90.0,
+  "mesh": "models/savanna/grass_dropseed.gltf",
+  "seed": 205,
+  "maxGroundHeight": 17.0,
+  "spacing": 0.8,
+  "minHeight": 0.6,
+  "maxHeight": 0.95,
+  "castShadows": false,
+  "patchFrequency": 0.03,
+  "patchContrast": 3.0,
+  "patchOffset": 0.4,
+  "radius": 260.0,
+  "farDensity": 0.4
+}

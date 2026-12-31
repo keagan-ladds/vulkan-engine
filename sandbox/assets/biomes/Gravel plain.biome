@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "name": "Gravel plain",
+  "color": [
+    0.6038,
+    0.4678,
+    0.2961
+  ],
+  "color2": [
+    0.5029,
+    0.3813,
+    0.2462
+  ],
+  "colorNoiseFrequency": 0.008,
+  "colorNoiseSeed": 31,
+  "patchColor": [
+    0.402,
+    0.2623,
+    0.15
+  ],
+  "patchFrequency": 0.012,
+  "patchSeed": 41,
+  "patchCoverage": 0.3,
+  "patchStrength": 0.5,
+  "material": {
+    "albedo": "textures/desert/gravel_plain_albedo.jpg",
+    "normal": "textures/desert/gravel_plain_normal.jpg",
+    "roughness": "textures/desert/gravel_plain_roughness.jpg",
+    "ao": "textures/desert/gravel_plain_ao.jpg",
+    "height": "textures/desert/gravel_plain_height.jpg",
+    "size": 2.48,
+    "tint": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "normalStrength": 1.0,
+    "biomeColor": 0.75,
+    "heightScale": 0.03,
+    "microShadow": 0.5
+  },
+  "foliage": [
+    {
+      "type": "foliage/desert_foliage/Rocks.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Small rocks.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/desert_foliage/Stones.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Plain bushes.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Bare thorn bushes.foliage",
+      "density": 1.0
+    }
+  ],
+  "grass": [
+    {
+      "type": "grass/Plain tufts.grass",
+      "density": 1.0
+    },
+    {
+      "type": "grass/Plain grass.grass",
+      "density": 1.0
+    }
+  ]
+}

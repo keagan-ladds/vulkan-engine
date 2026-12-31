@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "name": "Plain",
+  "color": [
+    0.42,
+    0.36,
+    0.2
+  ],
+  "color2": [
+    0.42,
+    0.36,
+    0.2
+  ],
+  "material": {
+    "albedo": "textures/showcase/dry_grass_albedo.jpg",
+    "normal": "textures/showcase/dry_grass_normal.jpg",
+    "roughness": "textures/showcase/dry_grass_roughness.jpg",
+    "ao": "textures/showcase/dry_grass_ao.jpg",
+    "height": "textures/showcase/dry_grass_height.jpg",
+    "heightScale": 0.03,
+    "size": 2.51,
+    "tint": [
+      1.43,
+      0.975,
+      0.92
+    ],
+    "normalStrength": 1.0,
+    "biomeColor": 0.0
+  },
+  "foliage": [
+    {
+      "type": "foliage/tigerfish_river/Pebbles.foliage",
+      "density": -3.0
+    },
+    {
+      "type": "foliage/tigerfish_river/Rocks.foliage",
+      "density": -0.8
+    }
+  ],
+  "grass": [
+    {
+      "type": "grass/tigerfish_river/Short grass.grass",
+      "density": 1.0
+    },
+    {
+      "type": "grass/tigerfish_river/Tall grass.grass",
+      "density": 1.0
+    }
+  ]
+}

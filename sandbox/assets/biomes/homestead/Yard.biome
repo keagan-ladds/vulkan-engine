@@ -1,0 +1,91 @@
+{
+  "version": 1,
+  "name": "Yard",
+  "color": [
+    0.42,
+    0.25,
+    0.15
+  ],
+  "color2": [
+    0.42,
+    0.25,
+    0.15
+  ],
+  "coverage": 0.0,
+  "material": {
+    "albedo": "textures/showcase/red_earth_albedo.jpg",
+    "normal": "textures/showcase/red_earth_normal.jpg",
+    "roughness": "textures/showcase/red_earth_roughness.jpg",
+    "ao": "textures/showcase/red_earth_ao.jpg",
+    "height": "textures/showcase/red_earth_height.jpg",
+    "heightScale": 0.05,
+    "size": 1.8,
+    "tint": [
+      0.8,
+      0.9,
+      0.95
+    ],
+    "normalStrength": 1.0,
+    "biomeColor": 0.0
+  },
+  "foliage": [
+    {
+      "type": "foliage/Stones.foliage",
+      "density": 0.9
+    },
+    {
+      "type": "foliage/Rocks.foliage",
+      "density": 0.3
+    },
+    {
+      "type": "foliage/Small boulders.foliage",
+      "density": 0.3
+    },
+    {
+      "type": "foliage/Boulders a.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Boulders b.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Big boulders.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Kopjes.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Kopje boulders.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Bushes.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Shrubs.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/homestead/Acacias.foliage",
+      "density": 1.0
+    }
+  ],
+  "grass": [
+    {
+      "type": "grass/homestead/Savanna grass.grass",
+      "density": -3.0
+    },
+    {
+      "type": "grass/homestead/Short grass.grass",
+      "density": -3.0
+    },
+    {
+      "type": "grass/homestead/Tall grass.grass",
+      "density": -3.0
+    }
+  ]
+}

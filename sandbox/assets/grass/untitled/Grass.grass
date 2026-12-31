@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "alphaCutoff": 0.5,
+  "biomeThreshold": 0.5,
+  "bladeWidth": 0.05999999865889549,
+  "bladesPerClump": 6,
+  "cards": 0,
+  "castShadows": true,
+  "clumpRadius": 0.30000001192092896,
+  "colorA": [
+    0.7799999713897705,
+    0.6299999952316284,
+    0.3199999928474426
+  ],
+  "colorB": [
+    0.550000011920929,
+    0.550000011920929,
+    0.25999999046325684
+  ],
+  "colorFrequency": 0.012000000104308128,
+  "fadeStart": 30.0,
+  "farDensity": 0.30000001192092896,
+  "fragmentShader": "grass.frag",
+  "heightFrequency": 0.05000000074505806,
+  "heightVariation": 0.30000001192092896,
+  "lodBlend": 4.0,
+  "lodDistances": [
+    8.0,
+    25.0,
+    60.0
+  ],
+  "maskResolution": 1.0,
+  "maxGroundHeight": 1000000.0,
+  "maxHeight": 1.0499999523162842,
+  "maxSlope": 0.3400000035762787,
+  "maxTilt": 0.20000000298023224,
+  "mesh": "",
+  "minGroundHeight": 0.25,
+  "minHeight": 0.44999998807907104,
+  "patchContrast": 2.0,
+  "patchFrequency": 0.029999999329447746,
+  "patchOffset": 0.20000000298023224,
+  "radius": 110.0,
+  "seed": 0,
+  "shadowDistance": 30.0,
+  "spacing": 0.75,
+  "sway": 1.0,
+  "texture": ""
+}

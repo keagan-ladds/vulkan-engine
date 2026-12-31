@@ -11,6 +11,17 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
 ## [Unreleased]
 
 ### Breaking
+- **Biomes, sub-biomes, foliage and grass are files that scenes share**, no longer part of a scene. A Terrain lists
+  `.biome` and (new) `.subbiome` files, and grows the `.foliage` and `.grass` files they list by itself. Convert the
+  scenes of a project once with `python tools/convert_biomes.py <project>/assets` (`--check` only says what it would
+  do): they look the same afterwards. An older scene loads without its biomes and plants, says so, and keeps the
+  data. `BiomeVegetation` is gone; `Foliage`, `FoliageType` and `GrassLayer` can't be put in a scene or created in the
+  editor, only by code. Use `Terrain::foliage()` for the terrain's; `FoliageEdits` belongs on the Terrain, and the
+  Foliage settings are `Terrain::foliageMargin`, `foliageCellSize`, `foliageFocus` and `foliagePreload`.
+  In code: `foliageToJson()`, `applyFoliageJson()`, `grassToJson()` and `applyGrassJson()` (`TerrainPlants.hpp`)
+  instead of `BiomeVegetation`'s, `TypeBuilder::codeOnly()` for types a scene can't have. A sub-biome can add plants
+  (`extraFoliage`, `extraGrass`). Editor: Biomes, Sub-biomes and Plants by hand in the Terrain's tools, New sub-biome
+  in Assets. Tests: `world.biome_files`, `panels` in `tools/test_editor.py`.
 - **Terrain maps (moisture, distance to water, flow, shade, slope, water depth) are baked in the editor**; a game
   never works them out. Open each scene whose plants have `environment` rules and press **Bake maps** (Tools panel,
   with the terrain selected), or run `vecook --world-only --world <scene>` after setting `Terrain::mapsFolder`. Until then

@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "tint": 0.1,
+  "sink": 0.25,
+  "minHeight": 0.4,
+  "maxSlope": 0.5,
+  "biomeThreshold": 0.0,
+  "viewDistance": 1000,
+  "shadowDistance": 160,
+  "colliderSurface": "Wood",
+  "farDistance": 2500,
+  "windSway": 0.02,
+  "windBranch": 0.05,
+  "windFlutter": 0.006,
+  "impostor": true,
+  "meshLevels": 3,
+  "lodThresholds": [
+    0.45,
+    0.18,
+    0.05
+  ],
+  "promoteDistance": 8,
+  "promoteType": "ChoppableTree",
+  "spacing": 48,
+  "probability": 0.55,
+  "minScale": 0.85,
+  "maxScale": 1.15,
+  "maxInstances": 3000,
+  "farMaxInstances": 6000,
+  "mesh": "models/jungle/kapok.gltf",
+  "seed": 2100,
+  "states": "Stump = models/jungle/kapok_stump.gltf"
+}

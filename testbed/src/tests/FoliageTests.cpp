@@ -2,10 +2,15 @@
 
 #include "TestUtil.hpp"
 
+#include <ve/assets/DataAsset.hpp>
 #include <ve/render/Instancing.hpp>
 #include <ve/scene/ObjectRef.hpp>
 #include <ve/world/Foliage.hpp>
+#include <ve/scene/Scene.hpp>
+#include <ve/scene/SceneSerializer.hpp>
 #include <ve/world/FoliageCook.hpp>
+#include <ve/world/Terrain.hpp>
+#include <ve/world/Vegetation.hpp>
 
 #include <cmath>
 #include <filesystem>
@@ -221,5 +226,104 @@ class CookedAndEdited : public Plants {
     }
 };
 TB_TEST(CookedAndEdited, "world.foliage_edits", "FoliageSystem: cells from files are the ones placed live; plants taken out, put in and thinned by hand");
+
+/// A terrain that lists biome files grows the plants they list.
+class BiomeFiles : public Test {
+    ve::ObjectRef<ve::Terrain> m_terrain;
+    ve::ObjectRef<> m_old, m_oldTerrain;
+    int m_step = 0, m_frames = 0;
+    uint64_t m_version = 0;
+
+    static constexpr glm::vec2 kMeadow{0.0f, 70.0f}, kSand{60.0f, 0.0f}, kClearing{-60.0f, 0.0f};
+    static constexpr const char* kFiles[] = {"testbed/Posts.foliage", "testbed/Stones.foliage", "testbed/Lawn.grass", "testbed/meadow.biome", "testbed/sand.biome", "testbed/clearing.subbiome"};
+
+    static size_t count(const ve::Foliage& f, const char* layer, glm::vec2 at, float radius) { return f.system()->query(uint32_t(f.layerIndex(layer)), at, radius).size(); }
+    static ve::Json plant(const char* file, float density) { return {{"type", std::string("testbed/") + file}, {"density", density}}; }
+    static ve::Json object(const char* type, ve::Json fields) { return {{"type", type}, {"name", type}, {"fields", std::move(fields)}}; }
+
+    void setup(Context& ctx) override
+    {
+        ve::MeshLibrary::add("testbed post", [](ve::Renderer& r) {
+            ve::InstanceLod lod;
+            lod.mesh = ve::Mesh::create(r, ve::primitives::cube({0.3f, 2.0f, 0.3f}));
+            lod.materials = {r.createStandardMaterial()};
+            ve::FoliageMeshes m;
+            m.variants = {{lod}};
+            return m;
+        });
+        // (Posts keep away from the stones, which are listed after them.)
+        ve::DataAssets::set(kFiles[0], {{"library", "testbed post"}, {"spacing", 4.0f}, {"avoid", "Stones:1, Not here:5"}});
+        ve::DataAssets::set(kFiles[1], {{"library", "testbed post"}, {"spacing", 6.0f}});
+        ve::DataAssets::set(kFiles[2], {{"spacing", 1.0f}});
+        ve::DataAssets::set(kFiles[3], {{"name", "Meadow"}, {"foliage", {plant("Posts.foliage", 1.0f), plant("Stones.foliage", 0.2f)}}, {"grass", {plant("Lawn.grass", 1.0f)}}});
+        ve::DataAssets::set(kFiles[4], {{"foliage", {plant("Stones.foliage", 1.0f)}}}); // (named by its file)
+        ve::DataAssets::set(kFiles[5], {{"name", "Clearing"}, {"extraFoliage", {plant("Posts.foliage", -1.0f)}}, {"extraGrass", {plant("Lawn.grass", -0.5f)}}});
+        auto& stamp = ctx.spawn("Sand patch").addComponent<ve::TerrainStamp>();
+        stamp.transform().setPosition({kSand.x, 20.0f, kSand.y});
+        stamp.biome = "sand";
+        stamp.biomeRadius = 30.0f;
+        stamp.biomeFalloff = 1.0f;
+        auto& mask = ctx.spawn("Clearing").addComponent<ve::TerrainMask>();
+        mask.transform().setPosition({kClearing.x, 20.0f, kClearing.y});
+        mask.subBiome = "Clearing";
+        mask.radius = 25.0f;
+        mask.falloff = 1.0f;
+        ve::Scene& scene = ctx.root().scene();
+        m_terrain = static_cast<ve::Terrain*>(ve::SceneSerializer::createObject(scene, object("Terrain", {
+            {"size", 256.0f}, {"baseHeight", 20.0f}, {"noiseAmplitude", 0.0f}, {"waves", {0.0f, 0.0f, 0.0f}}, {"borderHeight", 0.0f}, {"borderNoise", 0.0f},
+            {"foliageMargin", 5.0f}, {"foliageFocus", ""}, {"subBiomes", {{{"asset", kFiles[5]}}}}, {"biomes", {{{"asset", kFiles[3]}}, {{"asset", kFiles[4]}}}}}), nullptr, true));
+        // How older scenes had them: written out in the terrain, and as objects.
+        m_oldTerrain = ve::SceneSerializer::createObject(scene, object("Terrain", {{"size", 64.0f}, {"biomes", {{{"name", "Old"}, {"coverage", 0.5f}}}}}), nullptr, true);
+        m_old = ve::SceneSerializer::createObject(scene, object("GrassLayer", {{"biomes", "Old:1"}, {"spacing", 0.7f}}), nullptr, true);
+    }
+    void update(Context& ctx, float) override
+    {
+        ve::Scene& scene = ctx.root().scene();
+        ve::Terrain* terrain = m_terrain.get(scene);
+        if (!terrain) return ctx.fail("no terrain");
+        const ve::Foliage* foliage = terrain->foliage();
+        const bool built = foliage && foliage->system();
+        if (m_step == 0) {
+            if (!built && ++m_frames < 120) return;
+            if (!ctx.check("it grows them", built)) return finish(ctx);
+            const auto& names = foliage->layerNames();
+            ctx.check("a layer per file, named by it, after those it avoids", names == std::vector<std::string>{"Stones", "Posts"});
+            const size_t posts = count(*foliage, "Posts", kMeadow, 25.0f), stones = count(*foliage, "Stones", kMeadow, 25.0f), dense = count(*foliage, "Stones", kSand, 25.0f);
+            ctx.check("each where its biome is", posts > 40 && count(*foliage, "Posts", kSand, 25.0f) == 0, std::to_string(posts) + " in the meadow, " + std::to_string(count(*foliage, "Posts", kSand, 25.0f)) + " on sand");
+            ctx.check("as dense as each says", stones > 0 && dense > 2 * stones, std::to_string(stones) + " and " + std::to_string(dense));
+            ctx.check("a sub-biome takes some away", count(*foliage, "Posts", kClearing, 20.0f) == 0 && count(*foliage, "Stones", kClearing, 20.0f) > 0);
+            const ve::GrassLayer* lawn = nullptr;
+            for (ve::Transform* c : terrain->transform().children())
+                if (auto* g = dynamic_cast<const ve::GrassLayer*>(&c->gameObject())) lawn = g;
+            const auto mask = lawn ? lawn->maskFunction() : nullptr;
+            ctx.check("grass too", mask && mask(kMeadow).x > 0.99f && mask(kSand).x < 0.01f && std::abs(mask(kClearing).x - 0.5f) < 0.02f);
+            const ve::Json saved = ve::SceneSerializer::serializeObject(*terrain);
+            ctx.check("the scene has the files' names, and no plant", saved["fields"]["biomes"].size() == 2 && saved["fields"]["biomes"][0] == ve::Json{{"asset", kFiles[3]}} && saved["fields"]["subBiomes"].size() == 1 &&
+                      saved.dump().find("Posts") == std::string::npos && saved.value("children", ve::Json::array()).empty());
+            const ve::Json oldTerrain = ve::SceneSerializer::serializeObject(*m_oldTerrain.get(scene)), old = ve::SceneSerializer::serializeObject(*m_old.get(scene));
+            ctx.check("what older scenes have written out is kept", oldTerrain["fields"]["biomes"] == ve::Json::array({{{"name", "Old"}, {"coverage", 0.5f}}}) && old["type"] == "GrassLayer" && old["fields"]["biomes"] == "Old:1", old.dump());
+            m_version = terrain->version();
+            ve::DataAssets::set(kFiles[4], {{"foliage", {plant("Posts.foliage", 1.0f)}}});
+            m_frames = 0;
+            ++m_step;
+            return;
+        }
+        // Posts on the sand now, and no stones.
+        const bool grown = built && foliage->layerIndex("Posts") >= 0 && count(*foliage, "Posts", kSand, 25.0f) > 40;
+        if (!grown && ++m_frames < 240) return;
+        ctx.check("a changed file shows", grown && count(*foliage, "Stones", kSand, 25.0f) == 0);
+        ctx.check("without making the ground again", terrain->version() == m_version);
+        finish(ctx);
+    }
+    void finish(Context& ctx)
+    {
+        ve::Scene& scene = ctx.root().scene();
+        for (ve::GameObject* o : {static_cast<ve::GameObject*>(m_terrain.get(scene)), m_old.get(scene), m_oldTerrain.get(scene)})
+            if (o) o->destroy();
+        for (const char* f : kFiles) ve::DataAssets::revert(f);
+        ctx.pass();
+    }
+};
+TB_TEST(BiomeFiles, "world.biome_files", "Terrain: biomes, sub-biomes and plants from files: what grows where, changes while it runs, what a scene stores, older scenes' own ones kept");
 
 } // namespace

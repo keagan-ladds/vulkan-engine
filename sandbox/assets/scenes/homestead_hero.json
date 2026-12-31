@@ -2,214 +2,6 @@
  "version": 1,
  "objects": [
   {
-   "id": "5c0ca5e00000008c",
-   "type": "GrassLayer",
-   "name": "Savanna grass",
-   "active": true,
-   "position": [
-    0,
-    0,
-    0
-   ],
-   "rotation": [
-    0,
-    0,
-    0,
-    1
-   ],
-   "scale": [
-    1,
-    1,
-    1
-   ],
-   "fields": {
-    "biomes": "Plain:1, Yard:-1.5, Dust:-3",
-    "biomeThreshold": 0.0,
-    "maxSlope": 0.4,
-    "patchFrequency": 0.3,
-    "patchContrast": 3.0,
-    "patchOffset": 1.0,
-    "colorFrequency": 0.08,
-    "heightFrequency": 0.11,
-    "heightVariation": 0.2,
-    "colorA": [
-     0.88,
-     0.73,
-     0.73
-    ],
-    "colorB": [
-     0.72,
-     0.6,
-     0.61
-    ],
-    "bladeWidth": 0.014,
-    "bladeCurve": 0.4,
-    "maxTilt": 0.1,
-    "seed": 3,
-    "fragmentShader": "",
-    "castShadows": true,
-    "shadowDistance": 50.0,
-    "spacing": 0.5,
-    "bladesPerClump": 10,
-    "clumpRadius": 0.3,
-    "minHeight": 0.766,
-    "maxHeight": 1.33,
-    "radius": 160.0,
-    "fadeStart": 45.0,
-    "farDensity": 0.5,
-    "lodDistances": [
-     8.0,
-     25.0,
-     10000.0
-    ],
-    "lodBlend": 4.0,
-    "texture": "",
-    "alphaCutoff": 0.5,
-    "sway": 0.6,
-    "selfShade": 1.25,
-    "mesh": "models/homestead/veld_tuft_tall.gltf"
-   }
-  },
-  {
-   "id": "5c0ca5e00000008d",
-   "type": "GrassLayer",
-   "name": "Short grass",
-   "active": true,
-   "position": [
-    0,
-    0,
-    0
-   ],
-   "rotation": [
-    0,
-    0,
-    0,
-    1
-   ],
-   "scale": [
-    1,
-    1,
-    1
-   ],
-   "fields": {
-    "biomes": "Plain:1, Yard:-1.5, Dust:-3",
-    "biomeThreshold": 0.0,
-    "maxSlope": 0.4,
-    "patchFrequency": 0.3,
-    "patchContrast": 3.0,
-    "patchOffset": 1.0,
-    "colorFrequency": 0.08,
-    "heightFrequency": 0.11,
-    "heightVariation": 0.2,
-    "colorA": [
-     0.88,
-     0.73,
-     0.73
-    ],
-    "colorB": [
-     0.72,
-     0.6,
-     0.61
-    ],
-    "bladeWidth": 0.014,
-    "bladeCurve": 0.4,
-    "maxTilt": 0.1,
-    "seed": 6,
-    "fragmentShader": "",
-    "castShadows": true,
-    "shadowDistance": 50.0,
-    "spacing": 0.5,
-    "bladesPerClump": 8,
-    "clumpRadius": 0.26,
-    "minHeight": 0.321,
-    "maxHeight": 0.558,
-    "radius": 160.0,
-    "fadeStart": 45.0,
-    "farDensity": 0.5,
-    "bladeSegments": 2,
-    "lodDistances": [
-     8.0,
-     25.0,
-     10000.0
-    ],
-    "lodBlend": 4.0,
-    "texture": "",
-    "alphaCutoff": 0.5,
-    "sway": 0.6,
-    "selfShade": 1.25,
-    "mesh": "models/homestead/veld_tuft_low.gltf"
-   }
-  },
-  {
-   "id": "5c0ca5e00000008e",
-   "type": "GrassLayer",
-   "name": "Tall grass",
-   "active": true,
-   "position": [
-    0,
-    0,
-    0
-   ],
-   "rotation": [
-    0,
-    0,
-    0,
-    1
-   ],
-   "scale": [
-    1,
-    1,
-    1
-   ],
-   "fields": {
-    "biomes": "Plain:1, Yard:-1.5, Dust:-3",
-    "biomeThreshold": 0.0,
-    "maxSlope": 0.4,
-    "patchFrequency": 0.3,
-    "patchContrast": 3.0,
-    "patchOffset": 1.0,
-    "colorFrequency": 0.08,
-    "heightFrequency": 0.11,
-    "heightVariation": 0.2,
-    "colorA": [
-     0.88,
-     0.73,
-     0.73
-    ],
-    "colorB": [
-     0.72,
-     0.6,
-     0.61
-    ],
-    "bladeWidth": 0.014,
-    "bladeCurve": 0.4,
-    "maxTilt": 0.1,
-    "seed": 4,
-    "fragmentShader": "",
-    "castShadows": true,
-    "shadowDistance": 50.0,
-    "spacing": 0.5,
-    "bladesPerClump": 14,
-    "clumpRadius": 0.25,
-    "minHeight": 0.441,
-    "maxHeight": 0.766,
-    "radius": 160.0,
-    "fadeStart": 45.0,
-    "farDensity": 0.5,
-    "lodDistances": [
-     8.0,
-     25.0,
-     10000.0
-    ],
-    "lodBlend": 4.0,
-    "texture": "",
-    "alphaCutoff": 0.5,
-    "sway": 0.6,
-    "selfShade": 1.25,
-    "mesh": "models/homestead/veld_tuft_mid.gltf"
-   }
-  },
-  {
    "id": "5c0ca5e00000007b",
    "type": "Terrain",
    "name": "Terrain",
@@ -256,95 +48,13 @@
     "detailTexture": "textures/ground_detail.png",
     "biomes": [
      {
-      "name": "Plain",
-      "color": [
-       0.42,
-       0.36,
-       0.2
-      ],
-      "color2": [
-       0.42,
-       0.36,
-       0.2
-      ],
-      "material": {
-       "albedo": "textures/showcase/dry_grass_albedo.jpg",
-       "normal": "textures/showcase/dry_grass_normal.jpg",
-       "roughness": "textures/showcase/dry_grass_roughness.jpg",
-       "ao": "textures/showcase/dry_grass_ao.jpg",
-       "height": "textures/showcase/dry_grass_height.jpg",
-       "heightScale": 0.03,
-       "size": 2.51,
-       "tint": [
-        1.43,
-        0.975,
-        0.92
-       ],
-       "normalStrength": 1.0,
-       "biomeColor": 0.0
-      }
+      "asset": "biomes/Plain.biome"
      },
      {
-      "name": "Yard",
-      "color": [
-       0.81,
-       0.43,
-       0.16
-      ],
-      "color2": [
-       0.81,
-       0.43,
-       0.16
-      ],
-      "coverage": 0.0,
-      "material": {
-       "albedo": "textures/homestead/yard_soil_albedo.jpg",
-       "normal": "textures/homestead/yard_soil_normal.jpg",
-       "roughness": "textures/homestead/yard_soil_roughness.jpg",
-       "ao": "textures/homestead/yard_soil_ao.jpg",
-       "height": "textures/homestead/yard_soil_height.jpg",
-       "heightScale": 0.028,
-       "size": 6.0,
-       "tint": [
-        1.9,
-        1.75,
-        1.0
-       ],
-       "normalStrength": 1.0,
-       "biomeColor": 0.0,
-       "microShadow": 0.6
-      }
+      "asset": "biomes/Yard.biome"
      },
      {
-      "name": "Dust",
-      "color": [
-       0.95,
-       0.54,
-       0.23
-      ],
-      "color2": [
-       0.95,
-       0.54,
-       0.23
-      ],
-      "coverage": 0.0,
-      "material": {
-       "albedo": "textures/homestead/yard_dust_albedo.jpg",
-       "normal": "textures/homestead/yard_dust_normal.jpg",
-       "roughness": "textures/homestead/yard_dust_roughness.jpg",
-       "ao": "textures/homestead/yard_dust_ao.jpg",
-       "height": "textures/homestead/yard_dust_height.jpg",
-       "heightScale": 0.03,
-       "size": 2.53,
-       "tint": [
-        1.46,
-        1.02,
-        0.49
-       ],
-       "normalStrength": 1.0,
-       "biomeColor": 0.0,
-       "microShadow": 0.6
-      }
+      "asset": "biomes/Dust.biome"
      }
     ],
     "rockMaterial": {
@@ -362,7 +72,8 @@
      ],
      "normalStrength": 1.0,
      "biomeColor": 0.0
-    }
+    },
+    "foliageMargin": 20
    },
    "children": [
     {
@@ -665,850 +376,6 @@
         "biomeRadius": 2.2,
         "biomeFalloff": 1.2,
         "biomeStrength": 0.4
-       }
-      }
-     ]
-    }
-   ]
-  },
-  {
-   "id": "5c0ca5e00000008f",
-   "type": "Weather",
-   "name": "Weather",
-   "active": true,
-   "position": [
-    0,
-    0,
-    0
-   ],
-   "rotation": [
-    0,
-    0,
-    0,
-    1
-   ],
-   "scale": [
-    1,
-    1,
-    1
-   ],
-   "fields": {
-    "startWeather": 0,
-    "windSound": "audio/wind_loop.wav",
-    "coverageScale": 0.7
-   }
-  },
-  {
-   "id": "5c0ca5e000000090",
-   "type": "DayNightCycle",
-   "name": "DayNight",
-   "active": true,
-   "position": [
-    0,
-    0,
-    0
-   ],
-   "rotation": [
-    0,
-    0,
-    0,
-    1
-   ],
-   "scale": [
-    1,
-    1,
-    1
-   ],
-   "fields": {
-    "timeOfDay": 15.92,
-    "dayLengthMinutes": 600.0,
-    "timeKeys": true,
-    "sunIntensity": 9.0
-   }
-  },
-  {
-   "id": "5c0ca5e000000091",
-   "type": "SceneLook",
-   "name": "SceneLook",
-   "active": true,
-   "position": [
-    0,
-    0,
-    0
-   ],
-   "rotation": [
-    0,
-    0,
-    0,
-    1
-   ],
-   "scale": [
-    1,
-    1,
-    1
-   ],
-   "fields": {
-    "gameProps": false,
-    "hud": false,
-    "fogDensity": 0.0011,
-    "fogHeightFalloff": 0.03,
-    "fogBaseHeight": 8.0,
-    "sunShafts": 1.2,
-    "haze": 1.6,
-    "bloom": 0.06,
-    "grading": true,
-    "tonemapper": 8,
-    "exposureEV": 0.7,
-    "contrast": 1.0,
-    "saturation": 1.05,
-    "vibrance": 0.0,
-    "temperature": -3.0,
-    "clouds": true,
-    "cloudScale": 5200.0,
-    "cloudDetail": 0.62,
-    "depthOfField": false,
-    "aperture": 1.2,
-    "giIntensity": 2.0,
-    "viewLut": "",
-    "sunTint": [
-     1.0,
-     1.0,
-     0.8
-    ],
-    "multipleScattering": 0.0,
-    "ambient": 0.75,
-    "groundBounce": 1.7,
-    "groundAlbedo": [
-     0.18,
-     0.09,
-     0.045
-    ]
-   }
-  },
-  {
-   "id": "5c0ca5e000000080",
-   "type": "Foliage",
-   "name": "Foliage",
-   "active": true,
-   "position": [
-    0,
-    0,
-    0
-   ],
-   "rotation": [
-    0,
-    0,
-    0,
-    1
-   ],
-   "scale": [
-    1,
-    1,
-    1
-   ],
-   "fields": {
-    "edgeMargin": 20,
-    "colliderFocus": "Player",
-    "preload": true
-   },
-   "children": [
-    {
-     "id": "5c0ca5e000000081",
-     "type": "GameObject",
-     "name": "Stones",
-     "active": true,
-     "position": [
-      0,
-      0,
-      0
-     ],
-     "rotation": [
-      0,
-      0,
-      0,
-      1
-     ],
-     "scale": [
-      1.0,
-      1.0,
-      1.0
-     ],
-     "components": [
-      {
-       "type": "FoliageType",
-       "enabled": true,
-       "fields": {
-        "mesh": "models/showcase/namaqualand_stones_01_a.gltf | models/showcase/namaqualand_stones_01_b.gltf | models/showcase/namaqualand_stones_01_c.gltf | models/showcase/namaqualand_stones_01_d.gltf | models/showcase/namaqualand_stones_01_e.gltf",
-        "spacing": 3.2,
-        "probability": 0.5,
-        "minScale": 0.7,
-        "maxScale": 1.8,
-        "jitter": 1.0,
-        "tint": 0.06,
-        "sink": 0.02,
-        "alignToNormal": 1.0,
-        "seed": 11,
-        "biomes": "*:0.3, Yard:-3, Dust:-3",
-        "maxSlope": 0.3,
-        "viewDistance": 60,
-        "shadowDistance": 20,
-        "maxInstances": 5000,
-        "colliderDistance": 0
-       }
-      }
-     ]
-    },
-    {
-     "id": "5c0ca5e000000082",
-     "type": "GameObject",
-     "name": "Rocks",
-     "active": true,
-     "position": [
-      0,
-      0,
-      0
-     ],
-     "rotation": [
-      0,
-      0,
-      0,
-      1
-     ],
-     "scale": [
-      1.0,
-      1.0,
-      1.0
-     ],
-     "components": [
-      {
-       "type": "FoliageType",
-       "enabled": true,
-       "fields": {
-        "mesh": "models/showcase/namaqualand_rocks_01_a.gltf | models/showcase/namaqualand_rocks_01_b.gltf | models/showcase/namaqualand_rocks_01_c.gltf | models/showcase/namaqualand_rocks_01_d.gltf",
-        "spacing": 4.5,
-        "probability": 0.5,
-        "minScale": 0.7,
-        "maxScale": 2.0,
-        "jitter": 1.0,
-        "tint": 0.06,
-        "sink": 0.02,
-        "alignToNormal": 1.0,
-        "seed": 12,
-        "biomes": "*:0.3, Yard:-3, Dust:-3",
-        "maxSlope": 0.3,
-        "viewDistance": 90,
-        "shadowDistance": 30,
-        "maxInstances": 5000,
-        "colliderDistance": 0
-       }
-      }
-     ]
-    },
-    {
-     "id": "5c0ca5e000000083",
-     "type": "GameObject",
-     "name": "Small boulders",
-     "active": true,
-     "position": [
-      0,
-      0,
-      0
-     ],
-     "rotation": [
-      0,
-      0,
-      0,
-      1
-     ],
-     "scale": [
-      1.0,
-      1.0,
-      1.0
-     ],
-     "components": [
-      {
-       "type": "FoliageType",
-       "enabled": true,
-       "fields": {
-        "mesh": "models/showcase/namaqualand_boulders_01_a.gltf | models/showcase/namaqualand_boulders_01_b.gltf",
-        "spacing": 9.0,
-        "probability": 0.5,
-        "minScale": 0.8,
-        "maxScale": 2.4,
-        "jitter": 1.0,
-        "tint": 0.06,
-        "sink": 0.02,
-        "alignToNormal": 0.6,
-        "seed": 13,
-        "biomes": "*:0.3, Yard:-3, Dust:-3",
-        "maxSlope": 0.3,
-        "viewDistance": 140,
-        "shadowDistance": 60,
-        "maxInstances": 5000,
-        "colliderDistance": 0
-       }
-      }
-     ]
-    },
-    {
-     "id": "5c0ca5e000000089",
-     "type": "GameObject",
-     "name": "Bushes",
-     "active": true,
-     "position": [
-      0,
-      0,
-      0
-     ],
-     "rotation": [
-      0,
-      0,
-      0,
-      1
-     ],
-     "scale": [
-      1.0,
-      1.0,
-      1.0
-     ],
-     "components": [
-      {
-       "type": "FoliageType",
-       "enabled": true,
-       "fields": {
-        "mesh": "models/showcase/searsia_lucida_a.gltf | models/showcase/searsia_lucida_d.gltf | models/showcase/searsia_lucida_f.gltf",
-        "spacing": 13.0,
-        "probability": 0.5,
-        "minScale": 0.9,
-        "maxScale": 1.9,
-        "jitter": 1.0,
-        "tint": 0.06,
-        "sink": 0.02,
-        "alignToNormal": 0.0,
-        "seed": 25,
-        "biomes": "*:1, Yard:-3, Dust:-3",
-        "maxSlope": 0.3,
-        "viewDistance": 420,
-        "shadowDistance": 120,
-        "maxInstances": 5000,
-        "colliderDistance": 0,
-        "clusterFrequency": 0.012,
-        "clusterCoverage": 0.45
-       }
-      }
-     ]
-    },
-    {
-     "id": "5c0ca5e00000008a",
-     "type": "GameObject",
-     "name": "Shrubs",
-     "active": true,
-     "position": [
-      0,
-      0,
-      0
-     ],
-     "rotation": [
-      0,
-      0,
-      0,
-      1
-     ],
-     "scale": [
-      1.0,
-      1.0,
-      1.0
-     ],
-     "components": [
-      {
-       "type": "FoliageType",
-       "enabled": true,
-       "fields": {
-        "mesh": "models/showcase/didelta_spinosa_large.gltf | models/showcase/didelta_spinosa_medium.gltf | models/showcase/didelta_spinosa_small.gltf",
-        "spacing": 21.0,
-        "probability": 0.5,
-        "minScale": 0.7,
-        "maxScale": 1.3,
-        "jitter": 1.0,
-        "tint": 0.06,
-        "sink": 0.02,
-        "alignToNormal": 0.6,
-        "seed": 24,
-        "biomes": "*:1, Yard:-3, Dust:-3",
-        "maxSlope": 0.3,
-        "viewDistance": 260,
-        "shadowDistance": 80,
-        "maxInstances": 5000,
-        "colliderDistance": 0,
-        "clusterFrequency": 0.02,
-        "clusterCoverage": 0.5
-       }
-      }
-     ]
-    },
-    {
-     "id": "5c0ca5e00000008b",
-     "type": "GameObject",
-     "name": "Acacias",
-     "active": true,
-     "position": [
-      0,
-      0,
-      0
-     ],
-     "rotation": [
-      0,
-      0,
-      0,
-      1
-     ],
-     "scale": [
-      1.0,
-      1.0,
-      1.0
-     ],
-     "components": [
-      {
-       "type": "FoliageType",
-       "enabled": true,
-       "fields": {
-        "mesh": "models/homestead/thorn_small_a.gltf | models/homestead/thorn_small_b.gltf | models/homestead/thorn_small_c.gltf",
-        "spacing": 44.0,
-        "probability": 0.55,
-        "minScale": 0.75,
-        "maxScale": 1.3,
-        "jitter": 1.0,
-        "tint": 0.1,
-        "sink": 0.05,
-        "alignToNormal": 0.0,
-        "seed": 27,
-        "biomes": "*:1, Yard:-3, Dust:-3",
-        "maxSlope": 0.25,
-        "viewDistance": 1100,
-        "shadowDistance": 140,
-        "maxInstances": 5000,
-        "colliderDistance": 60,
-        "clusterFrequency": 0.006,
-        "clusterCoverage": 0.7
-       }
-      }
-     ]
-    },
-    {
-     "id": "405e57ead0000009",
-     "type": "GameObject",
-     "name": "Green grass",
-     "active": true,
-     "position": [
-      0,
-      0,
-      0
-     ],
-     "rotation": [
-      0.0,
-      0.0,
-      0.0,
-      1.0
-     ],
-     "scale": [
-      1.0,
-      1.0,
-      1.0
-     ],
-     "components": [
-      {
-       "type": "FoliageType",
-       "enabled": true,
-       "fields": {
-        "spacing": 0.5,
-        "probability": 0.0,
-        "minScale": 1.0,
-        "maxScale": 1.0,
-        "jitter": 1.0,
-        "tint": 0.0,
-        "alignToNormal": 0.0,
-        "biomes": "*:0",
-        "maxSlope": 1.0,
-        "colliderDistance": 0,
-        "mesh": "models/homestead/grass_green.gltf",
-        "sink": 0.01,
-        "seed": 60,
-        "viewDistance": 70,
-        "shadowDistance": 50,
-        "maxInstances": 64
-       }
-      }
-     ]
-    },
-    {
-     "id": "405e57ead000000a",
-     "type": "GameObject",
-     "name": "Green weeds",
-     "active": true,
-     "position": [
-      0,
-      0,
-      0
-     ],
-     "rotation": [
-      0.0,
-      0.0,
-      0.0,
-      1.0
-     ],
-     "scale": [
-      1.0,
-      1.0,
-      1.0
-     ],
-     "components": [
-      {
-       "type": "FoliageType",
-       "enabled": true,
-       "fields": {
-        "spacing": 0.5,
-        "probability": 0.0,
-        "minScale": 1.0,
-        "maxScale": 1.0,
-        "jitter": 1.0,
-        "tint": 0.0,
-        "alignToNormal": 0.0,
-        "biomes": "*:0",
-        "maxSlope": 1.0,
-        "colliderDistance": 0,
-        "mesh": "models/homestead/weeds_green.gltf",
-        "sink": 0.01,
-        "seed": 61,
-        "viewDistance": 60,
-        "shadowDistance": 40,
-        "maxInstances": 64
-       }
-      }
-     ]
-    },
-    {
-     "id": "405e57ead000000b",
-     "type": "GameObject",
-     "name": "Trench pebbles",
-     "active": true,
-     "position": [
-      0,
-      0,
-      0
-     ],
-     "rotation": [
-      0.0,
-      0.0,
-      0.0,
-      1.0
-     ],
-     "scale": [
-      1.0,
-      1.0,
-      1.0
-     ],
-     "components": [
-      {
-       "type": "FoliageType",
-       "enabled": true,
-       "fields": {
-        "spacing": 0.5,
-        "probability": 0.0,
-        "minScale": 1.0,
-        "maxScale": 1.0,
-        "jitter": 1.0,
-        "tint": 0.0,
-        "alignToNormal": 0.0,
-        "biomes": "*:0",
-        "maxSlope": 1.0,
-        "colliderDistance": 0,
-        "mesh": "models/homestead/yard_pebbles.gltf",
-        "sink": 0.0255,
-        "seed": 62,
-        "viewDistance": 60,
-        "shadowDistance": 45,
-        "maxInstances": 148
-       }
-      }
-     ]
-    },
-    {
-     "id": "405e57ead000000c",
-     "type": "GameObject",
-     "name": "Tufts",
-     "active": true,
-     "position": [
-      0,
-      0,
-      0
-     ],
-     "rotation": [
-      0.0,
-      0.0,
-      0.0,
-      1.0
-     ],
-     "scale": [
-      1.0,
-      1.0,
-      1.0
-     ],
-     "components": [
-      {
-       "type": "FoliageType",
-       "enabled": true,
-       "fields": {
-        "spacing": 0.5,
-        "probability": 0.0,
-        "minScale": 1.0,
-        "maxScale": 1.0,
-        "jitter": 1.0,
-        "tint": 0.0,
-        "alignToNormal": 0.0,
-        "biomes": "*:0",
-        "maxSlope": 1.0,
-        "colliderDistance": 0,
-        "mesh": "models/homestead/tufts.gltf",
-        "sink": 0.015,
-        "seed": 63,
-        "viewDistance": 110,
-        "shadowDistance": 70,
-        "maxInstances": 3865,
-        "lodThresholds": [
-         0.1,
-         0.045,
-         0.0
-        ]
-       }
-      }
-     ]
-    },
-    {
-     "id": "405e57ead000000d",
-     "type": "GameObject",
-     "name": "Twigs",
-     "active": true,
-     "position": [
-      0,
-      0,
-      0
-     ],
-     "rotation": [
-      0.0,
-      0.0,
-      0.0,
-      1.0
-     ],
-     "scale": [
-      1.0,
-      1.0,
-      1.0
-     ],
-     "components": [
-      {
-       "type": "FoliageType",
-       "enabled": true,
-       "fields": {
-        "spacing": 0.5,
-        "probability": 0.0,
-        "minScale": 1.0,
-        "maxScale": 1.0,
-        "jitter": 1.0,
-        "tint": 0.0,
-        "alignToNormal": 0.0,
-        "biomes": "*:0",
-        "maxSlope": 1.0,
-        "colliderDistance": 0,
-        "mesh": "models/homestead/twigs.gltf",
-        "sink": 0.004,
-        "seed": 64,
-        "viewDistance": 45,
-        "shadowDistance": 25,
-        "maxInstances": 180
-       }
-      }
-     ]
-    },
-    {
-     "id": "405e57ead000000e",
-     "type": "GameObject",
-     "name": "Weeds",
-     "active": true,
-     "position": [
-      0,
-      0,
-      0
-     ],
-     "rotation": [
-      0.0,
-      0.0,
-      0.0,
-      1.0
-     ],
-     "scale": [
-      1.0,
-      1.0,
-      1.0
-     ],
-     "components": [
-      {
-       "type": "FoliageType",
-       "enabled": true,
-       "fields": {
-        "spacing": 0.5,
-        "probability": 0.0,
-        "minScale": 1.0,
-        "maxScale": 1.0,
-        "jitter": 1.0,
-        "tint": 0.0,
-        "alignToNormal": 0.0,
-        "biomes": "*:0",
-        "maxSlope": 1.0,
-        "colliderDistance": 0,
-        "mesh": "models/homestead/weeds.gltf",
-        "sink": 0.01,
-        "seed": 65,
-        "viewDistance": 70,
-        "shadowDistance": 50,
-        "maxInstances": 240
-       }
-      }
-     ]
-    },
-    {
-     "id": "405e57ead000000f",
-     "type": "GameObject",
-     "name": "Yard rocks",
-     "active": true,
-     "position": [
-      0,
-      0,
-      0
-     ],
-     "rotation": [
-      0.0,
-      0.0,
-      0.0,
-      1.0
-     ],
-     "scale": [
-      1.0,
-      1.0,
-      1.0
-     ],
-     "components": [
-      {
-       "type": "FoliageType",
-       "enabled": true,
-       "fields": {
-        "spacing": 0.5,
-        "probability": 0.0,
-        "minScale": 1.0,
-        "maxScale": 1.0,
-        "jitter": 1.0,
-        "tint": 0.0,
-        "alignToNormal": 0.0,
-        "biomes": "*:0",
-        "maxSlope": 1.0,
-        "colliderDistance": 0,
-        "mesh": "models/homestead/yard_rocks.gltf",
-        "sink": 0.035,
-        "seed": 66,
-        "viewDistance": 110,
-        "shadowDistance": 70,
-        "maxInstances": 333
-       }
-      }
-     ]
-    },
-    {
-     "id": "405e57ead0000010",
-     "type": "GameObject",
-     "name": "Yard stones",
-     "active": true,
-     "position": [
-      0,
-      0,
-      0
-     ],
-     "rotation": [
-      0.0,
-      0.0,
-      0.0,
-      1.0
-     ],
-     "scale": [
-      1.0,
-      1.0,
-      1.0
-     ],
-     "components": [
-      {
-       "type": "FoliageType",
-       "enabled": true,
-       "fields": {
-        "spacing": 0.5,
-        "probability": 0.0,
-        "minScale": 1.0,
-        "maxScale": 1.0,
-        "jitter": 1.0,
-        "tint": 0.0,
-        "alignToNormal": 0.0,
-        "biomes": "*:0",
-        "maxSlope": 1.0,
-        "colliderDistance": 0,
-        "mesh": "models/homestead/yard_rocks.gltf | models/homestead/yard_pebbles.gltf",
-        "sink": 0.03,
-        "seed": 67,
-        "viewDistance": 110,
-        "shadowDistance": 70,
-        "maxInstances": 73
-       }
-      }
-     ]
-    },
-    {
-     "id": "405e57ead0000011",
-     "type": "GameObject",
-     "name": "Pebbles",
-     "active": true,
-     "position": [
-      0,
-      0,
-      0
-     ],
-     "rotation": [
-      0.0,
-      0.0,
-      0.0,
-      1.0
-     ],
-     "scale": [
-      1.0,
-      1.0,
-      1.0
-     ],
-     "components": [
-      {
-       "type": "FoliageType",
-       "enabled": true,
-       "fields": {
-        "mesh": "models/homestead/yard_pebbles.gltf",
-        "spacing": 0.32,
-        "probability": 0.6,
-        "minScale": 0.15,
-        "maxScale": 0.55,
-        "jitter": 1.0,
-        "tint": 0.05,
-        "sink": 0.008,
-        "alignToNormal": 1.0,
-        "seed": 41,
-        "biomes": "Yard:1, Dust:0.5",
-        "maxSlope": 0.3,
-        "viewDistance": 60,
-        "shadowDistance": 45,
-        "maxInstances": 16000,
-        "colliderDistance": 0
        }
       }
      ]
@@ -40869,6 +39736,120 @@
      }
     }
    ]
+  },
+  {
+   "id": "5c0ca5e00000008f",
+   "type": "Weather",
+   "name": "Weather",
+   "active": true,
+   "position": [
+    0,
+    0,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "scale": [
+    1,
+    1,
+    1
+   ],
+   "fields": {
+    "startWeather": 0,
+    "windSound": "audio/wind_loop.wav",
+    "coverageScale": 0.7
+   }
+  },
+  {
+   "id": "5c0ca5e000000090",
+   "type": "DayNightCycle",
+   "name": "DayNight",
+   "active": true,
+   "position": [
+    0,
+    0,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "scale": [
+    1,
+    1,
+    1
+   ],
+   "fields": {
+    "timeOfDay": 15.92,
+    "dayLengthMinutes": 600.0,
+    "timeKeys": true,
+    "sunIntensity": 9.0
+   }
+  },
+  {
+   "id": "5c0ca5e000000091",
+   "type": "SceneLook",
+   "name": "SceneLook",
+   "active": true,
+   "position": [
+    0,
+    0,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "scale": [
+    1,
+    1,
+    1
+   ],
+   "fields": {
+    "gameProps": false,
+    "hud": false,
+    "fogDensity": 0.0011,
+    "fogHeightFalloff": 0.03,
+    "fogBaseHeight": 8.0,
+    "sunShafts": 1.2,
+    "haze": 1.6,
+    "bloom": 0.06,
+    "grading": true,
+    "tonemapper": 8,
+    "exposureEV": 0.7,
+    "contrast": 1.0,
+    "saturation": 1.05,
+    "vibrance": 0.0,
+    "temperature": -3.0,
+    "clouds": true,
+    "cloudScale": 5200.0,
+    "cloudDetail": 0.62,
+    "depthOfField": false,
+    "aperture": 1.2,
+    "giIntensity": 2.0,
+    "viewLut": "",
+    "sunTint": [
+     1.0,
+     1.0,
+     0.8
+    ],
+    "multipleScattering": 0.0,
+    "ambient": 0.75,
+    "groundBounce": 1.7,
+    "groundAlbedo": [
+     0.18,
+     0.09,
+     0.045
+    ]
+   }
   },
   {
    "id": "405e57ead0000012",

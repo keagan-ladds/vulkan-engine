@@ -324,7 +324,7 @@ Each phase ships something usable and is measured before the next.
    (they draw the object's own meshes), far looks cooked per sector.
 7. **Hand edits on procedural content.** Authored removals, additions and
    rule-override areas, with editor tools (paint removal, place instances).
-   **Done (2026-12):** `FoliageEdits` (on the Foliage object, saved with the
+   **Done (2026-12):** `FoliageEdits` (on the Terrain, saved with the
    level: removed placed instances as "Layer@gx,gz", added ones as layer +
    x, z, yaw, scale, variant) and `FoliageArea` (circle / box / spline
    corridor with a falloff: per-layer density factors, 0 = none, 2 = up to
@@ -334,8 +334,8 @@ Each phase ships something usable and is measured before the next.
    go into the cell stamps and recook their sectors (`setAreas`). Added
    instances get ids in a band of their own (`additionId`, `isAddition`):
    they stream, draw, collide, chop and save like placed ones. Layers are
-   named, so reordering them keeps the edits. Editor: select the Foliage,
-   **Foliage tools** > Place (click / drag at the layer's spacing) or Erase
+   named, so reordering them keeps the edits. Editor: select the Terrain,
+   **Plants by hand** > Place (click / drag at the layer's spacing) or Erase
    (a radius; one layer or all); one undo step per stroke.
    `FoliageSystem::instancesNear` / `isLoaded` for tools and tests. The
    editor test removes a placed acacia, adds one, clears an area: shown at

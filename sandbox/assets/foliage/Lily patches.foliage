@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "tint": 0.06,
+  "sink": 0.0,
+  "maxSlope": 0.2,
+  "biomeThreshold": 0.5,
+  "shadowDistance": 0,
+  "collision": "None",
+  "windSway": 0.0,
+  "windBranch": 0.0,
+  "windFlutter": 0.0,
+  "impostor": false,
+  "meshLevels": 3,
+  "viewDistance": 140,
+  "lodThresholds": [
+    0.35,
+    0.14,
+    0.05
+  ],
+  "spacing": 2.6,
+  "probability": 0.65,
+  "minScale": 1.0,
+  "maxScale": 1.0,
+  "minHeight": 9.47,
+  "maxHeight": 9.53,
+  "maxInstances": 9000,
+  "mesh": "models/swamp/lily_patch.gltf",
+  "seed": 5113
+}

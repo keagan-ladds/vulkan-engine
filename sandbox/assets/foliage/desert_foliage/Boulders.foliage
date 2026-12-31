@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "tint": 0.08,
+  "alignToNormal": 0.5,
+  "maxSlope": 0.9,
+  "biomeThreshold": 0.0,
+  "colliderSurface": "Stone",
+  "windSway": 0.0,
+  "windBranch": 0.0,
+  "windFlutter": 0.0,
+  "impostor": false,
+  "meshLevels": 3,
+  "seed": 5205,
+  "clusterFrequency": 0.02,
+  "spacing": 7,
+  "probability": 0.5,
+  "minScale": 0.7,
+  "maxScale": 1.5,
+  "sink": 0.15,
+  "clusterCoverage": 0.55,
+  "avoid": "Granite blocks:6, Large boulders:2.5",
+  "lodThresholds": [
+    0.12,
+    0.04,
+    0.003
+  ],
+  "viewDistance": 600,
+  "shadowDistance": 70,
+  "maxInstances": 6000,
+  "mesh": "models/savanna/rock_boulder.gltf"
+}

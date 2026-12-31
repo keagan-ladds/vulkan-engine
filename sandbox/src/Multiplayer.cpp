@@ -163,13 +163,6 @@ Multiplayer::Multiplayer() : GameObject("Multiplayer")
 void Multiplayer::start()
 {
     if (net().role() == net::Role::Host) spawnAvatar(net::kServer); // ours, for the others
-    // Chopped trees and picked bushes are world state: the host's changes go
-    // to everyone (as save state: the engine sends what changed).
-    if (auto* f = scene().findFirst<ve::Foliage>()) {
-        auto* no = f->getComponent<net::NetworkObject>();
-        if (!no) no = &f->addComponent<net::NetworkObject>();
-        no->replicateSaveState = true;
-    }
 }
 
 void Multiplayer::onDestroy()
@@ -193,6 +186,15 @@ void Multiplayer::spawnAvatar(net::PeerId owner)
 
 void Multiplayer::update(float dt)
 {
+    // Chopped trees and picked bushes are world state: the host's changes go
+    // to everyone (as save state: the engine sends what changed). The terrain
+    // makes its foliage when it starts, maybe after us.
+    if (auto* f = m_foliageShared ? nullptr : scene().findFirst<ve::Foliage>()) {
+        auto* no = f->getComponent<net::NetworkObject>();
+        if (!no) no = &f->addComponent<net::NetworkObject>();
+        no->replicateSaveState = true;
+        m_foliageShared = true;
+    }
     // The host's clock and weather, every couple of seconds.
     net::Network& n = net();
     if (n.role() != net::Role::Host || n.peers().size() < 2) return;

@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "color": [
+    0.5220000147819519,
+    0.27900001406669617,
+    0.15299999713897705
+  ],
+  "color2": [
+    0.5220000147819519,
+    0.27900001406669617,
+    0.15299999713897705
+  ],
+  "colorNoiseFrequency": 0.012000000104308128,
+  "colorNoiseSeed": 31,
+  "coverage": 0.0,
+  "coverageFrequency": 0.004000000189989805,
+  "coverageSeed": 61,
+  "maxHeight": 1000000000.0,
+  "maxSlope": 1.0,
+  "minHeight": -1000000000.0,
+  "name": "Camp",
+  "patchColor": [
+    0.5,
+    0.5,
+    0.5
+  ],
+  "patchCoverage": 0.3499999940395355,
+  "patchFrequency": 0.0,
+  "patchSeed": 41,
+  "patchStrength": 0.8500000238418579,
+  "foliage": [
+    {
+      "type": "foliage/untitled/Baobabs.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/untitled/Acacias.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/untitled/Rocks.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/untitled/Bushes.foliage",
+      "density": 1.0
+    }
+  ],
+  "grass": [
+    {
+      "type": "grass/untitled/Grass.grass",
+      "density": 1.0
+    }
+  ]
+}

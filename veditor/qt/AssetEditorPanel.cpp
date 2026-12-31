@@ -72,7 +72,11 @@ private:
     std::string state()
     {
         std::string s = document().path();
-        if (const ve::TerrainBiome* biome = document().biome()) s += plantsState(*biome);
+        for (const bool grass : {false, true})
+            if (const auto* list = document().plants(grass)) {
+                s += "\n";
+                for (const ve::BiomePlant& p : *list) s += p.type + ";";
+            }
         return s;
     }
 
@@ -115,15 +119,14 @@ private:
                                   .enabled = [f] { return !f->readOnly; }});
             }
         }
-        if (!document().biome()) return;
-        m_form->addSection("What grows here");
-        m_form->addHint("Density 0..1 of each file. A plant listed by several biomes blends across their borders.");
+        if (!document().plants(false)) return;
+        const bool sub = document().kind() == Kind::SubBiome;
+        m_form->addSection(sub ? "What grows here besides" : "What grows here");
+        m_form->addHint(sub ? "Added to what the biome gives the same plant; below 0 takes away from it."
+                            : "How dense: 1 = wherever its spacing lets it stand, 0 = nowhere. A plant that several biomes list blends across their borders; below 0 it keeps further away from this one.");
         for (const bool grass : {false, true})
             addPlants(m_shell, *m_form, grass,
-                      {.list = [this, grass]() -> std::vector<ve::BiomePlant>* {
-                           ve::TerrainBiome* biome = document().biome();
-                           return !biome ? nullptr : grass ? &biome->grass : &biome->foliage;
-                       },
+                      {.list = [this, grass] { return document().plants(grass); },
                        .changed = [this] { document().commit(); }});
     }
 
@@ -139,33 +142,21 @@ private:
 
 } // namespace
 
-std::string plantsState(const ve::TerrainBiome& biome)
-{
-    std::string s = "\n";
-    for (const auto* list : {&biome.foliage, &biome.grass}) {
-        for (const ve::BiomePlant& p : *list) s += p.type + ";";
-        s += "|";
-    }
-    return s;
-}
-
 void addPlants(Shell& shell, Form& form, bool grass, PlantList plants)
 {
     const std::string extension = grass ? ".grass" : ".foliage";
     const auto change = [plants](const std::function<void(std::vector<ve::BiomePlant>&)>& fn) {
         std::vector<ve::BiomePlant>* list = plants.list();
         if (!list) return;
-        if (plants.before) plants.before();
         fn(*list);
         plants.changed();
-        if (plants.done) plants.done();
     };
     form.addHeading(grass ? "Grass" : "Foliage");
     const std::vector<ve::BiomePlant>* now = plants.list();
     for (size_t i = 0; now && i < now->size(); ++i) {
         const std::string path = (*now)[i].type;
         form.addValue({.label = stem(path),
-                       .field = {.name = "plant." + path, .kind = ve::FieldKind::Float, .min = 0.0f, .max = 1.0f, .speed = 0.005f, .tooltip = path + "\nHow dense it is here"},
+                       .field = {.name = "plant." + path, .kind = ve::FieldKind::Float, .min = -10.0f, .max = 10.0f, .speed = 0.005f, .tooltip = path + "\nHow dense it is here"},
                        .get = [plants, i] {
                            const auto* list = plants.list();
                            return list && i < list->size() ? Json((*list)[i].density) : Json();
@@ -173,7 +164,6 @@ void addPlants(Shell& shell, Form& form, bool grass, PlantList plants)
                        .set = [plants, i](const Json& value) {
                            auto* list = plants.list();
                            if (!list || i >= list->size()) return;
-                           if (plants.before) plants.before();
                            (*list)[i].density = value.get<float>();
                            plants.changed();
                        },
@@ -200,7 +190,7 @@ void addPlants(Shell& shell, Form& form, bool grass, PlantList plants)
 
 std::string askNewAsset(Shell& shell, const std::string& extension)
 {
-    const std::string folder = extension == ".foliage" || extension == ".grass" ? extension.substr(1) : extension == ".biome" ? "biomes" : "materials";
+    const std::string folder = extension == ".foliage" || extension == ".grass" ? extension.substr(1) : extension == ".biome" || extension == ".subbiome" ? "biomes" : "materials";
     const std::string path = askAssetPath(shell, "New " + QString::fromStdString(extension.substr(1)), folder + "/new" + extension, folder, extension);
     if (path.empty() || shell.editor().createAsset(path)) return path;
     QMessageBox::warning(&shell, "New file", "There is such a file already, or it can't be written.");

@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "mesh": "models/savanna/umbrella_thorn.gltf | models/savanna/desert_date.gltf | models/savanna/small_thorn.gltf",
+  "seed": 72,
+  "spacing": 30.0,
+  "probability": 0.45,
+  "minScale": 0.5,
+  "maxScale": 0.95,
+  "tint": 0.12,
+  "sink": 0.05,
+  "viewDistance": 1500,
+  "shadowDistance": 170,
+  "maxInstances": 4000,
+  "jitter": 1.0,
+  "alignToNormal": 0.0,
+  "maxSlope": 0.45,
+  "colliderDistance": 0
+}

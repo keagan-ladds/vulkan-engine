@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "biomeThreshold": 0.5,
+  "maxSlope": 0.9,
+  "colorFrequency": 0.05,
+  "heightFrequency": 0.09,
+  "heightVariation": 0.0,
+  "maxTilt": 0.0,
+  "seed": 206,
+  "fragmentShader": "",
+  "castShadows": false,
+  "shadowDistance": 40.0,
+  "spacing": 1.1,
+  "minHeight": 0.5345,
+  "maxHeight": 0.5345,
+  "lodDistances": [
+    18.0,
+    60.0,
+    130.0
+  ],
+  "lodBlend": 5.0,
+  "texture": "",
+  "alphaCutoff": 0.5,
+  "sway": 0.0,
+  "selfShade": 0.0,
+  "mesh": "models/swamp/grass_lily.gltf",
+  "minWaterDepth": 0.47,
+  "maxWaterDepth": 0.53,
+  "inWater": true,
+  "colorA": [
+    0.95,
+    0.95,
+    0.9
+  ],
+  "colorB": [
+    0.9,
+    0.94,
+    0.8
+  ],
+  "patchFrequency": 0.05,
+  "patchContrast": 5.0,
+  "patchOffset": 1.26,
+  "radius": 260.0,
+  "fadeStart": 110.0,
+  "farDensity": 0.7
+}

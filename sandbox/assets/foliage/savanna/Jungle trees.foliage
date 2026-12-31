@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "tint": 0.13,
+  "sink": 0.15,
+  "spacing": 11,
+  "probability": 0.8,
+  "minScale": 0.85,
+  "maxScale": 1.3,
+  "clusterFrequency": 0.008,
+  "clusterCoverage": 0.75,
+  "minHeight": 0.5,
+  "maxSlope": 0.45,
+  "biomeThreshold": 0.5,
+  "viewDistance": 600,
+  "maxInstances": 20000,
+  "seed": 1101,
+  "shadowDistance": 80,
+  "colliderSurface": "Wood",
+  "farDistance": 2500,
+  "farMaxInstances": 30000,
+  "mesh": "models/foliage/jungle_tree.gltf",
+  "windSway": 0.025,
+  "windFlutter": 0.004,
+  "impostor": true,
+  "lodThresholds": [
+    0.28,
+    0.1,
+    0.035
+  ]
+}

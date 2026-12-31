@@ -727,3 +727,16 @@ changes. A testbed test runs in seconds and points at the feature. The demo game
 editor's largest real project, so opening, building and playing it tests the editor.
 **Cost:** projects with code build only with Visual Studio, so the demo game doesn't run on
 Linux until the editor can build code there.
+
+### D52. Biomes and plants are files, and the terrain grows them (2026-12)
+**Decision:** a Terrain lists `.biome` and `.subbiome` files; those list `.foliage` and `.grass`
+files with densities. The terrain grows them itself (`TerrainPlants`). Biomes written out in a
+scene, and `Foliage`, `FoliageType`, `GrassLayer` and `BiomeVegetation` as scene objects, are
+gone. `tools/convert_biomes.py` makes files of the old ones.
+**Alternatives:** files beside the old forms, as before (two ways to say where a plant grows, and
+the one in the scene can't be shared); reading old scenes silently (their biomes could then never
+be edited, since there is no file to edit).
+**Why:** a biome made once can be used in every scene, and a change to it reaches them all. What a
+scene keeps is about its places: clearings, plants set by hand, where a sub-biome lies.
+**Cost:** a change to a shared file changes scenes that aren't open. Old scenes have to be
+converted; until then they load without biomes and plants, and say so.

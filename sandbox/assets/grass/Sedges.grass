@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "biomeThreshold": 0.0,
+  "maxSlope": 0.45,
+  "colorFrequency": 0.05,
+  "heightFrequency": 0.09,
+  "heightVariation": 0.25,
+  "maxTilt": 0.1,
+  "seed": 41,
+  "fragmentShader": "",
+  "castShadows": true,
+  "shadowDistance": 40.0,
+  "spacing": 0.45,
+  "minHeight": 0.5,
+  "maxHeight": 0.9,
+  "lodDistances": [
+    12.0,
+    30.0,
+    70.0
+  ],
+  "lodBlend": 5.0,
+  "texture": "",
+  "alphaCutoff": 0.5,
+  "sway": 0.7,
+  "selfShade": 1.0,
+  "mesh": "models/swamp/grass_sedge.gltf",
+  "minGroundHeight": 9.98,
+  "maxGroundHeight": 10.3,
+  "colorA": [
+    0.62,
+    0.78,
+    0.6
+  ],
+  "colorB": [
+    0.74,
+    0.84,
+    0.62
+  ],
+  "patchFrequency": 0.03,
+  "patchContrast": 5.0,
+  "patchOffset": 1.58,
+  "radius": 150.0,
+  "fadeStart": 60.0,
+  "farDensity": 0.5
+}
