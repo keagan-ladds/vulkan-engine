@@ -6,7 +6,7 @@
 
 namespace ve {
 
-void Swapchain::create(const Device& device, VkExtent2D windowExtent, bool vsync)
+void Swapchain::create(const Device& device, VkExtent2D windowExtent, bool vsync, bool hdr)
 {
     VkPhysicalDevice gpu = device.physicalDevice();
     VkSurfaceKHR surface = device.surface();
@@ -28,6 +28,18 @@ void Swapchain::create(const Device& device, VkExtent2D windowExtent, bool vsync
             chosen = f;
             break;
         }
+    }
+    m_sdrFormat = chosen.format;
+    // HDR10 first: DLSS Frame Generation takes no scRGB.
+    const VkSurfaceFormatKHR hdrFormats[] = {{VK_FORMAT_A2B10G10R10_UNORM_PACK32, VK_COLOR_SPACE_HDR10_ST2084_EXT},
+                                             {VK_FORMAT_R16G16B16A16_SFLOAT, VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT}};
+    for (const VkSurfaceFormatKHR& want : hdrFormats) {
+        const bool offered = std::any_of(formats.begin(), formats.end(), [&](const VkSurfaceFormatKHR& f) {
+            return f.format == want.format && f.colorSpace == want.colorSpace;
+        });
+        if (!hdr || !offered) continue;
+        chosen = want;
+        break;
     }
 
     // FIFO = vsync (always available). Without vsync prefer MAILBOX (no
@@ -71,6 +83,7 @@ void Swapchain::create(const Device& device, VkExtent2D windowExtent, bool vsync
     if (device.features().reflex) info.pNext = &latency;
     VK_CHECK(vkCreateSwapchainKHR(device.handle(), &info, nullptr, &m_swapchain));
     m_format = chosen.format;
+    m_colorSpace = chosen.colorSpace;
 
     vkGetSwapchainImagesKHR(device.handle(), m_swapchain, &count, nullptr);
     m_images.resize(count);
@@ -84,6 +97,23 @@ void Swapchain::create(const Device& device, VkExtent2D windowExtent, bool vsync
         VkSemaphoreCreateInfo semInfo{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
         VK_CHECK(vkCreateSemaphore(device.handle(), &semInfo, nullptr, &m_renderFinished[i]));
     }
+}
+
+void Swapchain::setPeak(const Device& device, float peak) const
+{
+    if (!hdr() || !device.hasExtension(VK_EXT_HDR_METADATA_EXTENSION_NAME)) return;
+    const auto set = reinterpret_cast<PFN_vkSetHdrMetadataEXT>(vkGetDeviceProcAddr(device.handle(), "vkSetHdrMetadataEXT"));
+    if (!set) return;
+    VkHdrMetadataEXT data{VK_STRUCTURE_TYPE_HDR_METADATA_EXT};
+    // Rec.2020 and D65, the space the signal is in.
+    data.displayPrimaryRed = {0.708f, 0.292f};
+    data.displayPrimaryGreen = {0.170f, 0.797f};
+    data.displayPrimaryBlue = {0.131f, 0.046f};
+    data.whitePoint = {0.3127f, 0.3290f};
+    data.maxLuminance = peak;
+    data.maxContentLightLevel = peak;
+    data.maxFrameAverageLightLevel = 0.0f; // (0 = not known)
+    set(device.handle(), 1, &m_swapchain, &data);
 }
 
 void Swapchain::destroy(const Device& device)

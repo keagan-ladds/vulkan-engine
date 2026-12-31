@@ -110,6 +110,7 @@ uint32_t SceneGatherer::gather(Scene& scene, const Inputs& in, FrameData& frame)
     frame.transparent.clear();
     frame.moving.clear();
     frame.shadowViews.clear();
+    frame.keptShadowViews = 0;
     frame.stats = {};
 
     setupCamera(scene, in, frame.camera);
@@ -370,7 +371,7 @@ void SceneGatherer::updateStatic(Scene& scene, MeshRenderer& mr, const Inputs& i
 uint32_t SceneGatherer::gatherLights(Scene& scene, const Inputs& in, FrameData& frame)
 {
     const RendererSettings& settings = *in.settings;
-    const ShadowSetup& shadows = *in.shadows;
+    ShadowSetup& shadows = *in.shadows;
     LightBuffer& lights = *frame.lights;
     const CameraData& cam = frame.camera;
 
@@ -477,7 +478,8 @@ uint32_t SceneGatherer::gatherLights(Scene& scene, const Inputs& in, FrameData& 
     frame.stats.directionalLights = static_cast<uint32_t>(dirs.size());
     frame.stats.pointLights = counted;
     frame.probeLights = static_cast<uint32_t>(points.size());
-    frame.stats.shadowViews = static_cast<uint32_t>(frame.shadowViews.size());
+    frame.stats.shadowViews = static_cast<uint32_t>(frame.shadowViews.size()) + frame.keptShadowViews;
+    frame.stats.shadowViewsKept = frame.keptShadowViews;
     frame.globals.lightCounts = glm::uvec4(dirs.size(), counted, settings.cascadeCount, 0);
 
     // --- Ambient probes: the boxes nearest the camera ---------------------------

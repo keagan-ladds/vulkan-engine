@@ -45,6 +45,7 @@
 #include "ve/render/Skinning.hpp"
 #include "ve/render/Material.hpp"
 #include "ve/core/Event.hpp"
+#include "ve/core/HdrDisplay.hpp"
 #include "ve/core/Jobs.hpp"
 #include "ve/render/PipelineHandle.hpp"
 #include "ve/render/ShaderHotReload.hpp"
@@ -176,6 +177,9 @@ public:
     bool render(Scene& scene, const Time& time);
     /// The window was resized: the swapchain is recreated next frame.
     void onResize() { m_swapchainDirty = true; }
+    /// The window got the keyboard again: the player may have switched the
+    /// system's HDR on or off meanwhile, which the picture then follows.
+    void onFocus();
 
     // --- Access ---------------------------------------------------------------
     /// The Vulkan device (queues, memory, deferred destruction).
@@ -305,16 +309,20 @@ public:
     VkShaderModule loadShader(const std::string& name);
     /// The `.spv` file for a shader name in the shader directories; throws if missing.
     std::filesystem::path findShader(const std::string& name) const;
+    /// Whether the shader directories have `<name>.spv` (e.g. "grass.frag.lv": is there a light-visibility variant).
+    bool hasShader(const std::string& name) const;
 
     /// Builds a pipeline that draws a full-screen triangle with `fragment`
     /// (uses the built-in fullscreen.vert). Optional depth test against a
     /// read-only depth attachment (e.g. sky drawn only where depth == far).
     struct FullscreenPipelineDesc {
-        std::string fragment;  ///< Fragment shader name ("bloom_down.frag").
+        std::string fragment;  ///< Fragment shader name ("bloom_down.frag"); empty = depth only.
         std::vector<VkFormat> colorFormats;  ///< Formats of the colour attachments it writes.
         BlendMode blend = BlendMode::Opaque;  ///< Blending of the colour attachments.
         VkFormat depthFormat = VK_FORMAT_UNDEFINED;  ///< Depth attachment format (UNDEFINED = none).
-        VkCompareOp depthCompare = VK_COMPARE_OP_ALWAYS;  ///< Depth test against that attachment (read only).
+        VkCompareOp depthCompare = VK_COMPARE_OP_ALWAYS;  ///< Depth test against that attachment.
+        bool depthWrite = false;  ///< Also write depth to it (else read only).
+        std::string vertex = "fullscreen.vert";  ///< Vertex shader (no vertex buffer): for a pass that covers only part of its target.
     };
     /// A full-screen pipeline (see FullscreenPipelineDesc); rebuilt on shader hot-reload.
     PipelineHandle createFullscreenPipeline(const FullscreenPipelineDesc& desc);
@@ -503,8 +511,30 @@ public:
     TextureId dirShadowMap() const { return m_dirShadowMap; }
     /// The point-light shadow cube array.
     TextureId pointShadowMap() const { return m_pointShadowMap; }
-    /// The swapchain image being drawn this frame.
-    TextureId backbuffer() const { return m_backbuffer; }
+    /// What the finished picture and the interface are drawn into this frame
+    /// (format: backbufferFormat()): the image that goes to the display, or
+    /// on an HDR display a float image that DisplayEncodePass turns into it.
+    /// Either way colours are linear Rec.709, and 1 is the interface's white.
+    TextureId backbuffer() const { return m_hdrFrame ? m_hdrBackbuffer : m_display; }
+    /// backbuffer()'s format this frame. It changes when HDR is switched on or
+    /// off and in photos: a pass that draws there needs a pipeline for each.
+    VkFormat backbufferFormat() const { return m_hdrFrame ? kSceneColorFormat : m_swapchain.sdrFormat(); }
+    /// The image that goes to the display this frame, in its encoding (after DisplayEncodePass on an HDR display).
+    TextureId displayTarget() const { return m_display; }
+
+    // --- High dynamic range (RendererSettings::hdrOutput) ---------------------------
+    /// Whether frames go out in HDR now: asked for, and the display shows it.
+    /// (Headless: as if there were such a display.) Up to date after a frame.
+    bool hdrActive() const { return m_hdr; }
+    /// hdrActive(), and this frame isn't one of a photo.
+    bool hdrFrame() const { return m_hdrFrame; }
+    /// The brightest the display gets as the picture is made for it, in cd/m²
+    /// (RendererSettings::hdrPeak, or the system's word).
+    float hdrPeak() const;
+    /// One line for people: what HDR does now, or why it doesn't run.
+    std::string hdrStatus() const;
+    /// Whether an HDR frame leaves as scRGB (linear, 1 = 80 cd/m²) instead of HDR10.
+    bool hdrLinear() const { return m_hdr && !m_settings.headless && m_swapchain.colorSpace() == VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT; }
 
 private:
     struct FrameSlot {
@@ -537,6 +567,9 @@ private:
     void createDefaultPasses();
     void createHeadlessTarget(); ///< headless: the image frames are drawn into, the window's size
     bool recreateSwapchain();
+    void createSwapchain(VkExtent2D size); ///< with HDR if it's asked for and there (m_hdr)
+    void updateHdrBackbuffer();            ///< makes or frees it after m_hdr changed (GPU idle)
+    VkFormat displayFormat() const;        ///< of what goes to the display (not in photos)
 
     /// The steps of render(), in order.
     bool acquireFrame(FrameSlot& slot, uint32_t slotIndex, bool offscreen, uint32_t& imageIndex);
@@ -602,7 +635,13 @@ private:
     glm::vec4 m_loadingClear{0.0f, 0.0f, 0.0f, 1.0f};
     TextureId m_dirShadowMap = kNoTexture;
     TextureId m_pointShadowMap = kNoTexture;
-    TextureId m_backbuffer = kNoTexture;
+    TextureId m_display = kNoTexture;       ///< the graph's "Backbuffer": what goes to the display
+    TextureId m_hdrBackbuffer = kNoTexture; ///< backbuffer() in HDR frames (made when HDR is first on)
+    bool m_hdr = false;                     ///< hdrActive()
+    bool m_hdrFrame = false;                ///< hdrFrame()
+    bool m_hdrAsked = false;                ///< RendererSettings::hdrOutput the swapchain was made for
+    float m_hdrToldPeak = 0.0f;             ///< the peak the display was told (Swapchain::setPeak)
+    HdrDisplay m_hdrDisplay;                ///< the window's, when the swapchain was made (HDR asked for)
 
     std::vector<GpuMaterial> m_materials; ///< CPU copy; changed slots are uploaded per frame
     std::vector<uint32_t> m_freeMaterials;

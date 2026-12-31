@@ -88,7 +88,7 @@ void main()
         float sinTheta = sqrt(u);
         vec3 dir = normalize(T * (cos(phi) * sinTheta) + B * (sin(phi) * sinTheta) + N * sqrt(1.0 - u));
         VeRtHit h;
-        bool hit = veRtTrace(origin, dir, rayLength, VE_RT_MASK_VISIBLE, h);
+        bool hit = veRtTrace(origin, dir, rayLength, VE_RT_MASK_VISIBLE, veRtRoughCutouts(), h);
         // Closer things the rays don't see (grass), from the depth buffer.
         vec2 sUV;
         float st = screenHit(origin, dir, min(aoRadius, hit ? h.t : aoRadius), uJitter, sUV);

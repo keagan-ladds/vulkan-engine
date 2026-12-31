@@ -720,18 +720,26 @@ void InstanceSystem::collectStats(uint32_t slotIndex)
     const auto* cmds = static_cast<const DrawIndexedIndirect*>(s.readback.mapped);
     uint32_t camera = 0, shadow = 0;
     uint32_t perLod[4] = {};
+    uint64_t triangles[4] = {}, shadowTriangles = 0;
     for (uint32_t v = 0; v < s.viewCount; ++v) {
         for (uint32_t b = 0; b < s.batchCount; ++b) {
             const uint32_t n = cmds[v * s.batchCount + b].instanceCount;
+            const uint64_t t = uint64_t(n) * (cmds[v * s.batchCount + b].indexCount / 3);
             if (v == 0) {
                 camera += n;
-                if (b < s.batchLods.size()) perLod[s.batchLods[b]] += n;
+                if (b < s.batchLods.size()) {
+                    perLod[s.batchLods[b]] += n;
+                    triangles[s.batchLods[b]] += t;
+                }
             } else {
                 shadow += n;
+                shadowTriangles += t;
             }
         }
     }
     std::copy(perLod, perLod + 4, m_stats.visibleLod);
+    std::copy(triangles, triangles + 4, m_stats.trianglesLod);
+    m_stats.trianglesShadow = shadowTriangles;
     m_stats.visibleCamera = camera;
     m_stats.visibleShadow = shadow;
 }

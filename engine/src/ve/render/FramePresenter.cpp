@@ -38,16 +38,17 @@ bool FramePresenter::supported(const Device& device)
     return device.presentQueue() != VK_NULL_HANDLE;
 }
 
-bool FramePresenter::ready(const Swapchain& swapchain, uint32_t generated, bool present) const
+bool FramePresenter::ready(const Swapchain& swapchain, VkFormat format, uint32_t generated, bool present) const
 {
-    return m_device && m_generated == generated && m_present == present && m_format == swapchain.format() &&
+    return m_device && m_generated == generated && m_present == present && m_format == format &&
            m_extent.width == swapchain.extent().width && m_extent.height == swapchain.extent().height;
 }
 
-void FramePresenter::start(Device& device, Swapchain& swapchain, const LatencyControl& latency, uint32_t generated, bool present)
+void FramePresenter::start(Device& device, Swapchain& swapchain, const LatencyControl& latency, VkFormat format, uint32_t generated,
+                           bool present)
 {
     generated = std::clamp(generated, 1u, kMaxGenerated);
-    if (ready(swapchain, generated, present)) return;
+    if (ready(swapchain, format, generated, present)) return;
     stop();
     m_device = &device;
     m_swapchain = &swapchain;
@@ -55,7 +56,7 @@ void FramePresenter::start(Device& device, Swapchain& swapchain, const LatencyCo
     m_generated = generated;
     m_present = present;
     m_extent = swapchain.extent();
-    m_format = swapchain.format();
+    m_format = format;
     const VkFormat plain = unormOf(m_format);
     const VkExtent3D size{m_extent.width, m_extent.height, 1};
     for (Frame& f : m_frames) {
@@ -67,7 +68,7 @@ void FramePresenter::start(Device& device, Swapchain& swapchain, const LatencyCo
                                          .debugName = "rendered frame"});
         f.hudless = device.createImage({.format = plain,
                                         .extent = size,
-                                        .usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+                                        .usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,
                                         .debugName = "frame without interface"});
         for (uint32_t i = 0; i < generated; ++i)
             f.generated.push_back(device.createImage({.format = plain,

@@ -12,6 +12,7 @@ FullscreenPass::FullscreenPass(std::string name, RenderStage stage, int order, D
 FullscreenPass::~FullscreenPass()
 {
     if (m_pipeline) renderer().destroyPipeline(m_pipeline);
+    if (m_hdrPipeline) renderer().destroyPipeline(m_hdrPipeline);
     if (m_visibilityPipeline) renderer().destroyPipeline(m_visibilityPipeline);
 }
 
@@ -33,8 +34,8 @@ void FullscreenPass::setup(RenderGraph& g)
 
     Renderer::FullscreenPipelineDesc p;
     p.fragment = m_desc.fragment;
-    // The swapchain image is imported each frame, so take its format from the swapchain.
-    p.colorFormats = {m_output == renderer().backbuffer() ? renderer().swapchain().format() : g.get(m_output).desc.format};
+    // The backbuffer is another image on HDR displays, with another format (execute()).
+    p.colorFormats = {m_output == renderer().displayTarget() ? renderer().swapchain().sdrFormat() : g.get(m_output).desc.format};
     p.blend = m_desc.blend;
     if (m_depth != kNoTexture) {
         p.depthFormat = g.get(m_depth).desc.format;
@@ -71,7 +72,14 @@ void FullscreenPass::execute(RenderContext& ctx)
         if (m_pushSize > 0) ctx.pushConstants(m_push.data(), m_pushSize);
         ctx.drawFullscreen();
     };
-    draw(m_pipeline);
+    const bool hdr = m_output == renderer().displayTarget() && renderer().hdrFrame();
+    if (hdr && !m_hdrPipeline)
+        m_hdrPipeline = renderer().createFullscreenPipeline({.fragment = m_desc.fragment,
+                                                             .colorFormats = {renderer().backbufferFormat()},
+                                                             .blend = m_desc.blend,
+                                                             .depthFormat = m_depth != kNoTexture ? graph().get(m_depth).desc.format : VK_FORMAT_UNDEFINED,
+                                                             .depthCompare = m_desc.depthCompare});
+    draw(hdr ? m_hdrPipeline : m_pipeline);
     if (m_visibilityPipeline && renderer().depthPrepassDrawn()) draw(m_visibilityPipeline); // (each its own pixels: veVisibilityAt)
     ctx.endRendering();
 }
@@ -83,7 +91,8 @@ uint32_t FullscreenPass::inputIndex(size_t i) const
 
 TextureId FullscreenPass::outputTexture() const
 {
-    return m_postOutput ? renderer().postColor() : m_output;
+    if (m_postOutput) return renderer().postColor();
+    return m_output == renderer().displayTarget() ? renderer().backbuffer() : m_output;
 }
 
 TextureId FullscreenPass::inputTexture(size_t i) const

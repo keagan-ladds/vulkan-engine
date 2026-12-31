@@ -497,6 +497,7 @@ bool Dlss::generateFrame(VkCommandBuffer cmd, const FrameGenerationInputs& in)
     eval.pOutputInterpFrame = &out;
 
     NVSDK_NGX_DLSSG_Opt_Eval_Params opt{};
+    opt.colorBuffersHDR = in.hdr;
     opt.multiFrameCount = in.count;
     opt.multiFrameIndex = in.index;
     // (GLM's memory is the row-vector layout NGX documents: see evaluate().)

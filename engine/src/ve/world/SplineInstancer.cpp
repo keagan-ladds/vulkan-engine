@@ -164,6 +164,7 @@ void SplineInstancer::buildMeshes()
             c.cookedImpostor = v.cooked && v.cooked->impostor.valid() ? &v.cooked->impostor : nullptr;
             c.levels = std::move(v.levels);
             c.impostor = impostor;
+            c.impostorSettings = v.impostorSettings;
             c.maxLevels = impostor || c.cookedImpostor ? 3 : 4;
             for (int i = 0; i < 4; ++i) {
                 InstanceLod l;

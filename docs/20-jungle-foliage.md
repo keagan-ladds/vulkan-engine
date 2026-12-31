@@ -120,8 +120,8 @@ first). A lower level keeps a share of the leaves, each a little larger, and
 simpler wood. Beyond the last level a tree or palm is drawn as an impostor the
 engine bakes itself; the understory plants are not, since they are never drawn
 far enough away to need one. An impostor atlas is 3072 x 3072 with an albedo
-and a normal image, about 100 MB of video memory uncompressed, and each variant
-of each layer (and of its stump) has its own.
+and a normal image, about 100 MB of video memory uncompressed (25 MB compressed), and each
+variant of each layer has its own; stumps are drawn as meshes.
 
 | Plant | Triangles (level 0 / 1 / 2) | Height | Variants | Atlas |
 |---|---|---|---|---|
@@ -202,10 +202,12 @@ of how many plants cast them: with the shadow distances cut from 160 m and 50 m
 to 60 m and 15 m a third as many are drawn and the pass still takes 35 s, which
 points at the crowns overhead filling the near cascades many leaf cards deep.
 `SAVANNA_VELOCITY=0` drops the motion vector pass for quicker runs. A view from above the canopy sees every tree to the view
-distance and is heavier still. None of that has been measured on a GPU yet.
+distance and is heavier still.
 
 Memory, same run: 6.8 GB, of which 3.8 GB is video memory, nearly all of it
-the 34 impostor atlases of the tree and palm layers and their stumps.
+the 34 impostor atlases the tree and palm layers and their stumps had, not
+compressed. Now stumps have none and the others come compressed from the impostor
+cache after the first load: 1.8 GB of video memory on an RTX 5070 Ti Laptop at 1080p.
 
 ### Grass
 
@@ -235,13 +237,13 @@ keep off trunks: a tuft can stand against a tree's foot.
 - A jungle biome inside the main world (`scenes/savanna.json` still grows the
   old procedural jungle trees where its "Jungle" biome is): the layers of
   `scenes/jungle.json` can be copied there with `"biomes": "Jungle:1"`.
-- Frame time on a real GPU, and tuning from it: view distances, the level
+- Tuning from the frame time on a GPU (RTX 5070 Ti Laptop, 1080p, no upscaling: about 13 ms, 17 ms ray traced; 8 million
+  foliage triangles in the picture): view distances, the level
   thresholds, fewer and larger leaf cards in the shadow maps.
 - Cooked impostors: they are baked when the scene loads (minutes on a
   software renderer, the first time). A `<model>.gltf.model` with
   `{"impostor": true}` cooks them; tried, but not compared for cost yet.
-- Impostor memory: stumps inherit their tree's impostor, and every atlas is
-  the same size whatever the plant. Neither can be set per layer yet.
+- Impostor memory: a smaller atlas for a plant is set in its `.model` file (`impostorResolution`), not used here yet.
 - The plants marked "next" and "later" above (lianas, strangler fig and two
   more canopy trees).
 - Leaf scans are 2k; hero close-ups would want the 4k files.

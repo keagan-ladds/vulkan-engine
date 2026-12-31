@@ -41,7 +41,7 @@ public:
     /// What the pass reads and writes, and its pipeline state.
     struct Desc {
         std::string fragment;                 ///< SPIR-V name, e.g. "composite.frag"
-        /// Graph texture to render into ("Backbuffer" for the swapchain;
+        /// Graph texture to render into ("Backbuffer" for Renderer::backbuffer();
         /// "PostColor" for post-processing after upscaling, see inputs).
         std::string output = "SceneColor";
         /// Graph textures sampled by the shader. "PostColor" means the HDR
@@ -91,6 +91,7 @@ protected:
     bool m_postOutput = false;                         ///< Desc::output is "PostColor".
     TextureId m_depth = kNoTexture;                    ///< Resolved depth (kNoTexture = none).
     PipelineHandle m_pipeline;                         ///< The pass's pipeline.
+    PipelineHandle m_hdrPipeline;                      ///< For the "Backbuffer" on an HDR display (made when first drawn).
     PipelineHandle m_visibilityPipeline;               ///< The `.lv` variant's (Desc::lightVisibility).
     std::array<uint8_t, kPushConstantBytes> m_push{};  ///< Push constants set by setPush.
     uint32_t m_pushSize = 0;                           ///< Bytes used in m_push.

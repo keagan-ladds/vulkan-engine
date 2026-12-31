@@ -102,13 +102,20 @@ float open(vec3 P, vec3 d) { return open(P, d, 1e6); }
 
 // The sun's (directional light `i`) visibility at `P` from the shadow
 // cascades: the finest that holds the point, wherever the camera looks (a
-// cascade's map covers more than the slice of the view it is for). -1 where
+// cascade's map covers more than the slice of the view it is for, but for the
+// first L.shadow.w ones: those only where the view looks them up). -1 where
 // none does.
 float cascades(uint i, vec3 P, vec3 N)
 {
     VeDirectionalLight L = lights.directional[i];
     if (L.shadow.x < 0) return -1.0;
-    for (int c = 0; c < L.shadow.y; ++c) {
+    int first = L.shadow.w;
+    if (first > 0) {
+        vec4 seen = frame.viewProj * vec4(P, 1.0);
+        float viewDepth = dot(P - frame.cameraPosition.xyz, frame.cameraForward.xyz);
+        if (viewDepth > 0.0 && max(abs(seen.x), abs(seen.y)) < seen.w) first = max(veCascadeIndex(L, viewDepth), 0);
+    }
+    for (int c = first; c < L.shadow.y; ++c) {
         vec4 sp = lights.shadowViews[L.shadow.x + c] * vec4(P + N * L.cascadeTexel[c] * frame.shadowParams.x, 1.0);
         vec3 ndc = sp.xyz / sp.w;
         if (max(abs(ndc.x), abs(ndc.y)) < 0.98 && ndc.z > 0.0 && ndc.z < 1.0) return veSampleCascade(L, c, P, N);

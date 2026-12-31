@@ -90,7 +90,8 @@ struct FrameGlobals {
     /// Hardware ray tracing (RayTracingSystem): x = tan of the sun's angular
     /// radius (soft shadows; 0 = hard), y = ray origin offset (m), z = 1 if
     /// directional shadows are ray traced this frame, w = 1 if the scene's
-    /// acceleration structure (set 0, binding 15) is valid for effects to trace.
+    /// acceleration structure (set 0, binding 15) is valid for effects to trace
+    /// (0 = no), 2 if its opacity micromaps are in use as well.
     glm::vec4 rayTracing;
     glm::uvec4 ambientProbeInfo; ///< x = number of ambientProbes in use; yzw unused
     /// The top-down sky visibility map (RendererSettings::skyVisibility): x =
@@ -120,13 +121,18 @@ struct FrameGlobals {
     /// one; y = the first four that cast shadows (point light indices, 8 bits
     /// each, the first lowest), z = how many of those there are (0 to 4); w unused.
     glm::uvec4 lampVisibility{~0u, 0u, 0u, 0u};
+    /// The display: x = how many times brighter than the scene's white it goes
+    /// (1 = SDR, and in photos), y = the scene's white over the interface's
+    /// (the backbuffer holds multiples of the latter), z = 1 on an HDR display
+    /// (DisplayEncodePass follows), 0 on others; w unused.
+    glm::vec4 display{1.0f, 1.0f, 0.0f, 0.0f};
 };
 
 /// A directional light as shaders see it (LightBuffer).
 struct GpuDirectionalLight {
     glm::vec4 direction;     ///< xyz = direction the light travels (normalized), w unused
     glm::vec4 color;         ///< rgb = colour * intensity, w unused
-    glm::ivec4 shadow;       ///< x = first shadow view index (-1 = no shadow), y = cascade count, z = first layer in DirShadowMap
+    glm::ivec4 shadow;       ///< x = first shadow view index (-1 = no shadow), y = cascade count, z = first layer in DirShadowMap, w = how many of the first cascades hold only what the view can look up (RendererSettings::shadowViewOnly)
     glm::vec4 cascadeSplits; ///< far distance (view depth) of each cascade
     glm::vec4 cascadeTexel;  ///< world-space size of one shadow texel, per cascade (for normal-offset bias)
 };
@@ -292,11 +298,11 @@ struct GpuRtGroup {
     uint32_t firstInstance;   ///< into the instance buffer
     uint32_t count;           ///< instances in the group
     uint32_t lodCount;        ///< LODs (1..4)
-    uint32_t flags;           ///< bit 1: screen-size LOD metric; bits 8-15: TLAS instance mask; bit 16 + i: LOD i needs no alpha test (forced opaque)
+    uint32_t flags;           ///< bit 1: screen-size LOD metric; bits 8-15: TLAS instance mask
     float maxDistance;        ///< instances further from the camera are left out
     uint32_t lodBias;         ///< LODs coarser than the camera would use
+    uint32_t instanceFlags;   ///< 8 bits per LOD: the VkGeometryInstanceFlagsKHR of its TLAS instances
     uint32_t pad0;            ///< (Padding.)
-    uint32_t pad1;            ///< (Padding.)
 };
 static_assert(sizeof(GpuRtGroup) == 112);
 

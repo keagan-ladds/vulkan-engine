@@ -62,7 +62,7 @@ public:
         SkinningSystem* skinning = nullptr;  ///< GPU skinning (skinned renderers).
         Material* fallbackMaterial = nullptr; ///< for MeshRenderers without a material
         const RendererSettings* settings = nullptr;  ///< The renderer's settings (shadow limits...).
-        const ShadowSetup* shadows = nullptr;  ///< Builds shadow views.
+        ShadowSetup* shadows = nullptr;  ///< Builds shadow views.
         StaticBatcher* statics = nullptr;  ///< Static batching (null: off).
         DecalSystem* decals = nullptr;  ///< Fire-and-forget decals.
         bool parallel = false;          ///< May build items on the job pool (Renderer::parallelRecording).

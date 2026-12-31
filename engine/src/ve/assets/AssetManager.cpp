@@ -554,10 +554,9 @@ std::shared_ptr<Shader> AssetManager::materialShader(StandardMaterial::Mode mode
         d.shadowVertex = "creature_shadow.vert";
         d.rayTracing = RayTracedSurface::None;
     }
-    // The depth pre-pass knows what the engine's own standard programs discard, nobody else's.
-    if ((!vertex.empty() && vertex != "standard.vert") ||
-        (!fragment.empty() && fragment != "standard.frag" && fragment != "standard_painted.frag" && fragment != "standard_building.frag"))
-        d.depthFragment.clear();
+    // The depth pre-pass draws the standard vertex program and drops what the standard fragment programs drop. A program
+    // marked `// @ve-light-visibility` says it does the same: without the marker it is lit in full, hidden pixels too.
+    if ((!vertex.empty() && vertex != "standard.vert") || !m_renderer->hasShader(d.fragment + ".lv")) d.depthFragment.clear();
     // Reflection probes capture a shader that follows ShaderDesc::probeCapture's
     // contract: of the programs a material file can name, the engine's own do.
     d.probeCapture = d.probeCapture && (vertex.empty() || vertex == "standard.vert") &&

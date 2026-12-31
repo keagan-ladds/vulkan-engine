@@ -153,7 +153,7 @@ public:
         f().list = {.separators = ",", .value = FieldList::Value::Number, .valueName = std::move(valueName), .min = min, .max = max, .standard = standard};
         return *this;
     }
-    /// Marks a string field as names with a text each: "Stump = a.gltf; Picked = b.gltf".
+    /// Marks a string field as names with a text each: "Picked = a.gltf; Burnt = b.gltf".
     /// With .assets(), a file can be chosen for the text.
     /// @param between what stands between a name and its text
     FieldRef& texts(std::string separators, char between, std::string valueName)

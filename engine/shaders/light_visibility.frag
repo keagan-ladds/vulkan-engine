@@ -26,22 +26,31 @@ void main()
     outLamps = vec4(1.0);
     float depth = texelFetch(veTextures[nonuniformEXT(frame.builtinTextures.x)], pixel, 0).r;
     outDepth = depth;
-    if (depth <= 0.0) return;
     // The pre-pass's normal: w = 1, or 2 for a surface that light passes through.
     vec4 g = texelFetch(veTextures[nonuniformEXT(frame.builtinTextures.z)], pixel, 0);
-    if (g.w <= 0.0) return;
-    vec3 N = normalize(g.xyz);
+    bool surface = depth > 0.0 && g.w > 0.0;
+    vec3 N = surface ? normalize(g.xyz) : vec3(0.0, 1.0, 0.0);
     bool translucent = g.w > 1.5;
-    vec3 P = vePixelWorld(pixel, depth);
+    vec3 P = vePixelWorld(pixel, max(depth, 1e-6));
     float viewDepth = dot(P - frame.cameraPosition.xyz, frame.cameraForward.xyz);
 
     for (uint i = 0u; i < min(frame.lightCounts.x, 2u); ++i) {
         float ndl = dot(N, -lights.directional[i].direction.xyz);
         // Turned well away (a normal map tilts a surface less than this): the light doesn't reach it.
-        if (!translucent && ndl < -0.35) continue;
+        bool reached = surface && (translucent || ndl >= -0.35);
         // A leaf's back is offset towards the light, as veTranslucentLighting does.
-        outSun[i] = veDirectionalShadow(i, P, translucent && ndl < 0.0 ? -N : N, viewDepth);
+        vec3 facing = translucent && ndl < 0.0 ? -N : N;
+#ifdef VE_RAY_TRACING
+        // As veDirectionalShadow, with rays shared in each 2x2 block: so every pixel gets here.
+        if (frame.rayTracing.z > 0.5 && lights.directional[i].shadow.x >= 0) {
+            float raster = reached ? veCascadedShadow(i, P, facing, viewDepth) : 1.0;
+            outSun[i] = raster * veRtDirectionalShadowShared(i, P, facing, viewDepth, reached && raster > 0.0);
+            continue;
+        }
+#endif
+        if (reached) outSun[i] = veDirectionalShadow(i, P, facing, viewDepth);
     }
+    if (!surface) return;
 
     // The first four lamps that cast shadows (others that are ray traced: light_visibility_lamps.frag).
     // One whose light is lost in what the surface has anyway casts no shadow.

@@ -28,6 +28,28 @@ void copyToBuffer(VkCommandBuffer cmd, const Image& image, const Buffer& buffer)
     vkCmdCopyImageToBuffer(cmd, image.handle, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, buffer.handle, 1, &region);
 }
 
+// An HDR10 image (A2B10G10R10, Rec.2020, PQ) -> RGBA8 sRGB, `white` cd/m² as white.
+void hdr10ToSrgb(std::vector<uint8_t>& pixels, float white)
+{
+    std::array<float, 1024> light; // of a signal, in multiples of white
+    for (size_t i = 0; i < light.size(); ++i) {
+        const float p = std::pow(float(i) / 1023.0f, 1.0f / 78.84375f);
+        light[i] = std::pow(std::max(p - 0.8359375f, 0.0f) / (18.8515625f - 18.6875f * p), 1.0f / 0.1593017578125f) * 10000.0f / white;
+    }
+    const auto encode = [](float c) {
+        c = std::clamp(c, 0.0f, 1.0f);
+        return uint8_t(std::lround((c <= 0.0031308f ? c * 12.92f : 1.055f * std::pow(c, 1.0f / 2.4f) - 0.055f) * 255.0f));
+    };
+    for (size_t i = 0; i + 3 < pixels.size(); i += 4) {
+        uint32_t v;
+        std::memcpy(&v, &pixels[i], 4);
+        const float r = light[v & 1023u], g = light[(v >> 10) & 1023u], b = light[(v >> 20) & 1023u];
+        pixels[i + 0] = encode(1.660491f * r - 0.587641f * g - 0.072850f * b);
+        pixels[i + 1] = encode(-0.124550f * r + 1.132900f * g - 0.008349f * b);
+        pixels[i + 2] = encode(-0.018151f * r - 0.100579f * g + 1.118730f * b);
+    }
+}
+
 } // namespace
 
 void FrameCapture::init(Device& device, const Swapchain& swapchain, RenderGraph& graph, bool headless)
@@ -71,7 +93,7 @@ uint32_t FrameCapture::photoSample() const
     return m_photo.frame - m_photo.settings.warmupFrames + 1;
 }
 
-void FrameCapture::recordReadback(VkCommandBuffer cmd, bool headless, const Image& headlessTarget, bool loadingFrame)
+void FrameCapture::recordReadback(VkCommandBuffer cmd, bool headless, const Image& headlessTarget, bool loadingFrame, float hdrWhite)
 {
     if (m_photoFrame) copyToBuffer(cmd, m_photo.target, m_photo.readback);
     // VE_CAPTURE_FRAME counts world frames (loading-screen frames don't count).
@@ -96,6 +118,7 @@ void FrameCapture::recordReadback(VkCommandBuffer cmd, bool headless, const Imag
                                                      "capture readback");
         }
         m_captureSource = &headlessTarget;
+        m_captureHdrWhite = hdrWhite;
         copyToBuffer(cmd, headlessTarget, m_captureBuffer);
     }
 }
@@ -142,7 +165,7 @@ void FrameCapture::photoBegin()
     const uint32_t w = std::clamp(s.width ? s.width : win.width, 16u, limit);
     const uint32_t h = std::clamp(s.height ? s.height : win.height, 16u, limit);
     m_device->waitIdle();
-    m_photo.target = m_device->createImage({.format = m_swapchain->format(),
+    m_photo.target = m_device->createImage({.format = m_swapchain->sdrFormat(),
                                             .extent = {w, h, 1},
                                             .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
                                             .debugName = "photo target"});
@@ -221,6 +244,7 @@ void FrameCapture::saveCapture(uint64_t frameNumber)
     std::vector<uint8_t> px(size_t(e.width) * e.height * 4);
     std::memcpy(px.data(), m_captureBuffer.mapped, px.size());
     const VkFormat f = m_captureSource->format;
+    if (f == VK_FORMAT_A2B10G10R10_UNORM_PACK32) hdr10ToSrgb(px, m_captureHdrWhite);
     if (f == VK_FORMAT_B8G8R8A8_SRGB || f == VK_FORMAT_B8G8R8A8_UNORM)
         for (size_t i = 0; i < px.size(); i += 4) std::swap(px[i], px[i + 2]);
     for (size_t i = 3; i < px.size(); i += 4) px[i] = 255;

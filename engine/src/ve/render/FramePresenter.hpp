@@ -43,7 +43,7 @@ public:
 
     /// The images of one rendered frame.
     struct Frame {
-        Image rendered;  ///< The finished frame (the swapchain's format; secondView = without the sRGB conversion).
+        Image rendered;  ///< The finished frame (the display's format; secondView = without the sRGB conversion).
         Image hudless;   ///< The same before the interface was drawn over it (UNORM).
         std::vector<Image> generated; ///< The frames before it, in the order they are shown (UNORM, storage).
         uint64_t freeAt = 0;  ///< Reusable once the copies' timeline (or, headless, the frames') is here.
@@ -57,9 +57,10 @@ public:
     /// only what changed). The GPU must be idle if anything did.
     /// @param generated frames between two rendered ones, 1..kMaxGenerated
     /// @param present false = headless
-    void start(Device& device, Swapchain& swapchain, const LatencyControl& latency, uint32_t generated, bool present);
+    /// @param format the images' format: the swapchain's, or the one it would have when not presenting
+    void start(Device& device, Swapchain& swapchain, const LatencyControl& latency, VkFormat format, uint32_t generated, bool present);
     /// Whether start() with these would change nothing.
-    bool ready(const Swapchain& swapchain, uint32_t generated, bool present) const;
+    bool ready(const Swapchain& swapchain, VkFormat format, uint32_t generated, bool present) const;
     /// Stops the thread and destroys everything (GPU idle, or idle but for this class).
     void stop();
 

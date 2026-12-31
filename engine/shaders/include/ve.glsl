@@ -88,12 +88,13 @@ layout(set = 0, binding = 0, std140) uniform VeFrameGlobals {
     vec4 cameraProbe;          // the probe that follows the camera (veCameraProbe): x = older cube, y = newer cube, z = share of the newer, w = range in metres (0 = none)
     uvec4 lightVisibility;     // LightVisibilityPass's textures: sun (x), sky and bounce (y), their depth (z), the first four lamps that cast shadows (w)
     uvec4 lampVisibility;      // x = its texture of the other ray-traced lamps' shadows (VE_INVALID = none this frame: veLampSlot in ve_lighting.glsl), y = indices of the first four (8 bits each), z = how many
+    vec4 display;              // x = how many times brighter than white the display goes (1 = SDR; ve_display.glsl), y = scene white / interface white, z = 1: HDR display
 } frame;
 
 struct VeDirectionalLight {
     vec4 direction;     // direction the light travels
     vec4 color;         // rgb * intensity
-    ivec4 shadow;       // first view, cascade count, first layer
+    ivec4 shadow;       // first view, cascade count, first layer, how many of the first cascades are empty (all in shadow) outside the view
     vec4 cascadeSplits; // view depth at the end of each cascade
     vec4 cascadeTexel;  // world size of a shadow texel per cascade
 };
@@ -435,31 +436,51 @@ void veStandardCutout(VeMaterial m, vec2 uv)
 // shadow filter (PCF) averages into partial light. `seed` (veShadowLayerSeed,
 // per triangle and object) makes each layer's pattern independent, so two
 // stacked leaves pass about t x t. The light isn't tinted. Off with
-// RendererSettings::translucency.
-void veStandardShadowTransmission(VeMaterial m, vec2 uv, uint seed)
+// RendererSettings::translucency. `albedo` = the albedo texture's colour at
+// `uv` (white without one), `dx` and `dy` = uv's derivatives: a canopy fills a
+// near cascade many times over, so the map is only read for the few texels
+// that it can still decide about.
+void veStandardShadowTransmission(VeMaterial m, vec3 albedo, vec2 uv, vec2 dx, vec2 dy, uint seed)
 {
     vec4 tr = m.params[11];
     if (tr.w <= 0.0 || (frame.lightCounts.w & 4u) != 0u) return; // flag 4: RendererSettings::translucency off
-    vec3 albedo = m.params[0].rgb * veSampleOr(m.textures[0], uv * m.params[3].xy, vec4(1.0)).rgb;
-    float t = tr.w * (1.0 - m.params[1].y) * dot(albedo * tr.rgb, vec3(0.2126, 0.7152, 0.0722));
-    if (m.textures[15] != VE_INVALID) t *= veSample(m.textures[15], uv).r;
-    if (t <= 0.0) return;
+    float t = tr.w * (1.0 - m.params[1].y) * dot(m.params[0].rgb * albedo * tr.rgb, vec3(0.2126, 0.7152, 0.0722));
     uvec3 v = uvec3(uvec2(gl_FragCoord.xy), seed) * uvec3(1664525u, 1013904223u, 2654435769u);
     uint h = (v.x ^ v.y ^ v.z) * 0x2c1b3c6du;
     h ^= h >> 15u; h *= 0x297a2d39u; h ^= h >> 12u;
-    if (float(h >> 8u) * (1.0 / 16777216.0) < clamp(t, 0.0, 1.0)) discard;
+    float r = float(h >> 8u) * (1.0 / 16777216.0);
+    if (r >= t) return; // (the map only takes away)
+    if (m.textures[15] != VE_INVALID && r >= t * veSampleGrad(m.textures[15], uv, dx, dy).r) return;
+    discard;
+}
+
+// The same, looking the albedo up itself.
+void veStandardShadowTransmission(VeMaterial m, vec2 uv, uint seed)
+{
+    vec2 dx = dFdx(uv), dy = dFdy(uv);
+    veStandardShadowTransmission(m, veSampleOr(m.textures[0], uv * m.params[3].xy, vec4(1.0)).rgb, uv, dx, dy, seed);
+}
+
+// veStandardCutout and veStandardShadowTransmission for a shadow caster, with one lookup of the albedo texture.
+void veStandardShadowCaster(VeMaterial m, vec2 uv, uint seed)
+{
+    vec2 dx = dFdx(uv), dy = dFdy(uv);
+    vec4 albedo = veSampleOr(m.textures[0], uv * m.params[3].xy, vec4(1.0));
+    if (m.params[1].w > 0.0 && m.params[0].a * albedo.a < m.params[1].w) discard;
+    veStandardShadowTransmission(m, albedo.rgb, uv, dx, dy, seed);
 }
 #endif
 
 #ifdef VE_VERTEX_STAGE
 // Per-triangle seed for veStandardShadowTransmission (shadow vertex shaders
 // write it flat to location 2; the triangle's provoking vertex decides).
-// Mixes the vertex, the instance and the object's position (`model`), so
-// separate objects sharing a mesh get their own patterns.
+// Mixes the vertex and the object's position (`model`), so separate objects
+// sharing a mesh get their own patterns, and keep them: an instance's index
+// changes with what else is in view, and shadows would flicker with it.
 uint veShadowLayerSeed(mat4 model)
 {
     uvec3 p = floatBitsToUint(model[3].xyz);
-    uint h = uint(gl_VertexIndex) * 747796405u + uint(gl_InstanceIndex) * 2891336453u;
+    uint h = uint(gl_VertexIndex) * 747796405u + 2891336453u;
     h ^= p.x * 1664525u ^ p.y * 22695477u ^ p.z * 134775813u;
     h ^= h >> 15u; h *= 0x2c1b3c6du; h ^= h >> 12u; h *= 0x297a2d39u; h ^= h >> 15u;
     return h;

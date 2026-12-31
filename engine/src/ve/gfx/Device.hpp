@@ -45,6 +45,11 @@ struct DeviceFeatures {
     /// + VK_KHR_ray_query + buffer device addresses): RTX / RDNA2 / Arc and
     /// newer. Off when the GPU lacks it or the env var VE_RAY_TRACING=0.
     bool rayTracing = false;
+    /// Opacity micromaps (VK_EXT_opacity_micromap): the holes in leaves and
+    /// fences built into ray tracing geometry, so rays pass them without a
+    /// shader looking. RTX 40 series and newer in hardware. Off without
+    /// rayTracing or with the env var VE_OPACITY_MICROMAPS=0.
+    bool opacityMicromaps = false;
     /// NVIDIA Reflex through Vulkan (VK_NV_low_latency2 and present ids): see render/Latency.hpp. Off with the env var VE_REFLEX=0.
     bool reflex = false;
     /// Ray tracing: required alignment of acceleration-structure scratch
@@ -62,6 +67,11 @@ struct RayTracingFunctions {
     PFN_vkCmdBuildAccelerationStructuresKHR cmdBuild = nullptr;  ///< vkCmdBuildAccelerationStructuresKHR
     PFN_vkCmdWriteAccelerationStructuresPropertiesKHR cmdWriteProperties = nullptr;  ///< vkCmdWriteAccelerationStructuresPropertiesKHR (compacted sizes)
     PFN_vkCmdCopyAccelerationStructureKHR cmdCopy = nullptr;  ///< vkCmdCopyAccelerationStructureKHR (compaction)
+    // Null unless DeviceFeatures::opacityMicromaps:
+    PFN_vkCreateMicromapEXT createMicromap = nullptr;  ///< vkCreateMicromapEXT
+    PFN_vkDestroyMicromapEXT destroyMicromap = nullptr;  ///< vkDestroyMicromapEXT
+    PFN_vkGetMicromapBuildSizesEXT getMicromapSizes = nullptr;  ///< vkGetMicromapBuildSizesEXT
+    PFN_vkCmdBuildMicromapsEXT cmdBuildMicromaps = nullptr;  ///< vkCmdBuildMicromapsEXT
 };
 
 /// Fills mips 1..n of `image` by successive half-size blits of mip 0 (which is

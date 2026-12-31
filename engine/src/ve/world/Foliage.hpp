@@ -117,7 +117,7 @@ struct FoliageInstanceInfo {
     uint32_t state = 0; ///< 0 = the layer's own look, n = FoliageLayer::states[n - 1], or kFoliageRemoved
 };
 
-/// An alternative look an instance can be switched to (a stump, a picked bush).
+/// An alternative look an instance can be switched to (picked, burnt, cut down).
 struct FoliageState {
     std::string name;                               ///< The state's name (setState by name, save games).
     std::vector<std::vector<InstanceLod>> variants; ///< one per layer variant, or a single shared one; empty = invisible

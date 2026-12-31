@@ -20,6 +20,9 @@
 //     compacted. Freed when the mesh is, or after it went unused for a while
 //     (terrain nodes come and go). Skinned meshes (DrawItem::deforming) get
 //     one per frame in flight, refitted every frame after skinning.
+//     Cutout submeshes of static meshes get opacity micromaps where the GPU has
+//     them (RendererSettings::rayTracingMicromaps; rt_micromap.comp): the
+//     hardware passes holes and stops at solid leaf without a shader.
 //   - Top level (TLAS), one per frame in flight:
 //       * instance groups (trees, rocks, static batches): a compute shader
 //         (rt_instances.comp) turns every instance in the GPU instance buffer
@@ -66,6 +69,8 @@ struct RayTracingStats {
     uint32_t groupInstanceSlots = 0; ///< TLAS slots reserved for instance groups last frame (inactive ones included).
     uint32_t geometryRecords = 0;  ///< GpuRtGeometry records last frame.
     uint64_t trianglesBuilt = 0;   ///< Triangles of the BLASes built last frame.
+    uint32_t micromapMeshes = 0;   ///< Static meshes whose cutout parts have opacity micromaps.
+    uint64_t micromapBytes = 0;    ///< Memory of those micromaps (bytes).
 };
 
 /// The scene's acceleration structures (see the top of this file). Engine
@@ -114,6 +119,28 @@ private:
         VkDeviceAddress address = 0;
         VkDeviceSize size = 0;
     };
+    /// What a cutout submesh's opacity micromap depends on: only a material that gives the same can use it.
+    struct Cutout {
+        uint32_t submesh = 0;
+        uint32_t texture = 0;               ///< albedo, bindless (kInvalidIndex = none)
+        VkImageView image = VK_NULL_HANDLE; ///< its image (another one after a reload)
+        float cutoff = 0.0f, baseAlpha = 1.0f;
+        glm::vec2 uvScale{1.0f};
+        bool translucent = false;           ///< lets light through: its solid parts stay the shader's to decide
+        bool operator==(const Cutout&) const = default;
+    };
+    /// How a mesh's materials look to rays, for its BLAS and TLAS instances.
+    struct Look {
+        uint64_t opaque = 0;          ///< bit i: submesh i stops rays without asking a shader
+        std::vector<Cutout> cutouts;  ///< alpha-tested submeshes, by index
+    };
+    struct Micromap {
+        VkMicromapEXT handle = VK_NULL_HANDLE;
+        Buffer buffer;
+        uint32_t submesh = 0;
+        uint32_t level = 0;           ///< subdivision level (4^level parts per triangle)
+        uint32_t triangles = 0;
+    };
     /// One static mesh's BLAS.
     struct Blas {
         AccelStruct as;
@@ -125,6 +152,8 @@ private:
         uint64_t builtFrame = 0;     ///< frame whose record() built it
         uint32_t triangles = 0;
         VkDeviceAddress vertices = 0, indices = 0; ///< geometry addresses (records)
+        Look look;                   ///< the materials it was first seen with, and is built for
+        std::vector<Micromap> micromaps; ///< of look.cutouts (they live as long as the BLAS)
     };
     /// A skinned mesh's BLAS, one per frame slot (refitted every frame).
     struct DynamicBlas {
@@ -165,10 +194,19 @@ private:
     Buffer createScratch(VkDeviceSize size, const char* name); ///< over-allocated for alignment
     VkDeviceAddress alignedAddress(const Buffer& b) const;
     void ensureSlotCapacity(Slot& s, uint32_t instances, uint32_t cpuInstances, uint32_t records, VkDeviceSize groupBytes);
-    /// How one submesh's record looks for `material`; adds to `opaque` false if it isn't.
-    GpuRtGeometry makeRecord(const Blas& blas, uint32_t submesh, const Mesh& mesh, const Material* material, bool& opaque) const;
+    /// How one submesh's record looks for `material`.
+    GpuRtGeometry makeRecord(const Blas& blas, uint32_t submesh, const Mesh& mesh, const Material* material) const;
+    /// Adds submesh `submesh`, drawn with `material` (null: the fallback), to `look`.
+    void addToLook(Look& look, uint32_t submesh, const Material* material) const;
     /// The BLAS of `mesh` if built (queues it otherwise); null while pending.
-    const Blas* useBlas(const Mesh* mesh);
+    /// @param look what the BLAS is built for if this is its first use.
+    const Blas* useBlas(const Mesh* mesh, const Look& look);
+    /// Flags of a TLAS instance of `blas` whose materials look like `look`: where they differ from those the
+    /// BLAS was built for, the shader is asked instead.
+    VkGeometryInstanceFlagsKHR instanceFlags(const Blas& blas, const Look& look, size_t submeshes) const;
+    /// Records the opacity micromaps of the static BLASes this frame builds.
+    void buildMicromaps(VkCommandBuffer cmd);
+    void destroyMicromaps(Blas& blas); ///< deferred
     void readCompactedSizes(uint32_t slot);
     void evictUnused();
     void buildEmptyTlas(Slot& s);
@@ -187,11 +225,13 @@ private:
     std::vector<std::pair<const Mesh*, AccelStruct>> m_compactions; ///< this frame: copy into the new (smaller) structure
     std::array<Slot, 2> m_slots{};
     PipelineHandle m_instancePipeline;
+    PipelineHandle m_micromapPipeline;
     // Per-frame scratch (reused).
     std::vector<GpuRtGeometry> m_records;
     std::vector<VkAccelerationStructureInstanceKHR> m_cpuInstances;
     std::vector<GpuRtGroup> m_groups;
     std::vector<glm::uvec2> m_chunks;
+    Look m_look;
     uint64_t m_frame = 0;
     RayTracingStats m_stats;
 };

@@ -1,8 +1,10 @@
 #version 460
 // HDR scene colour -> display: exposure, tonemapping, grading, vignette.
-// Output is linear; the sRGB swapchain applies the gamma encoding.
+// Output is linear, 1 = the interface's white: the sRGB swapchain applies the
+// gamma encoding, or display_encode.frag an HDR display's.
 #define VE_CUSTOM_PUSH_CONSTANTS
 #include "ve.glsl"
+#include "ve_display.glsl"
 
 layout(push_constant) uniform Push {
     uint sceneColor;
@@ -11,7 +13,7 @@ layout(push_constant) uniform Push {
     float saturation;
     vec4 tint; // rgb, w = vignette strength
     int tonemapper;
-    uint graded; // 1 = input already graded + tonemapped (linear 0..1): only vignette + dither
+    uint graded; // 1 = input already graded + tonemapped (linear, up to veDisplayHeadroom()): only vignette + dither
 } pc;
 
 layout(location = 0) in vec2 inUV;
@@ -26,13 +28,23 @@ vec3 acesFitted(vec3 x)
 
 void main()
 {
-    vec3 c = veSample(pc.sceneColor, inUV).rgb * pc.exposure * pc.tint.rgb;
+    // (a cap: the sun's disc may be infinite in a half float)
+    vec3 c = min(veSample(pc.sceneColor, inUV).rgb * pc.exposure * pc.tint.rgb, 65504.0);
+    float headroom = veDisplayHeadroom();
 
     if (pc.graded == 0u) {
-        if (pc.tonemapper == 0) c = acesFitted(c);
-        else if (pc.tonemapper == 1) c = c / (1.0 + c);
+        vec3 scene = c;
+        float midGain = 1.0;
+        if (pc.tonemapper == 0) {
+            c = acesFitted(c);
+            midGain = acesFitted(vec3(0.18)).r / 0.18;
+        } else if (pc.tonemapper == 1) {
+            c = c / (1.0 + c);
+            midGain = 1.0 / 1.18;
+        }
+        if (headroom > 1.0) c = veHdrHighlights(scene, clamp(c, 0.0, 1.0), midGain, headroom);
     }
-    c = clamp(c, 0.0, 1.0);
+    c = clamp(c, 0.0, headroom);
 
     // Grade in a roughly perceptual space (gamma 2.2), then back to linear.
     vec3 g = pow(c, vec3(1.0 / 2.2));
@@ -43,9 +55,9 @@ void main()
     }
     vec2 d = inUV - 0.5;
     g *= 1.0 - pc.tint.w * smoothstep(0.2, 0.8, dot(d, d) * 2.0);
-    // Tiny dither to hide banding in skies/fog.
-    g += (veInterleavedGradientNoise(gl_FragCoord.xy) - 0.5) / 255.0;
-    c = pow(clamp(g, 0.0, 1.0), vec3(2.2));
+    // Tiny dither to hide banding in skies/fog (an HDR display's comes with its encoding).
+    if (frame.display.z == 0.0) g += (veInterleavedGradientNoise(gl_FragCoord.xy) - 0.5) / 255.0;
+    c = min(pow(max(g, 0.0), vec3(2.2)), headroom);
 
-    outColor = vec4(c, 1.0);
+    outColor = vec4(c * frame.display.y, 1.0);
 }

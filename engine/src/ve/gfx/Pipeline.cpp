@@ -2,6 +2,8 @@
 
 #include "ve/core/FileSystem.hpp"
 
+#include <array>
+#include <atomic>
 #include <cstring>
 #include <fstream>
 
@@ -9,11 +11,38 @@ namespace ve {
 
 namespace {
 VkPipelineCache g_pipelineCache = VK_NULL_HANDLE; // Device's (pipeline caches are internally synchronized)
+std::atomic<bool> g_rayQueryMicromaps{false};
+
+// Declares the opacity micromap capability in SPIR-V that uses ray queries.
+// NVIDIA's driver ignores micromaps in shaders without it, and GPUs without
+// the extension reject shaders with it, so the compiled files leave it out.
+void declareMicromaps(std::vector<uint32_t>& code)
+{
+    constexpr uint32_t kOpExtension = 10, kOpCapability = 17, kRayQuery = 4472, kMicromaps = 5381;
+    size_t at = 5; // after the header; capabilities come first
+    bool rayQuery = false;
+    while (at + 1 < code.size() && (code[at] & 0xFFFFu) == kOpCapability) {
+        if (code[at + 1] == kMicromaps) return;
+        rayQuery = rayQuery || code[at + 1] == kRayQuery;
+        at += 2;
+    }
+    if (!rayQuery) return;
+    constexpr char kName[28] = "SPV_EXT_opacity_micromap"; // (zero-padded to whole words)
+    std::array<uint32_t, 2 + 1 + sizeof(kName) / 4> words{(2u << 16) | kOpCapability, kMicromaps,
+                                                         uint32_t((1 + sizeof(kName) / 4) << 16) | kOpExtension};
+    std::memcpy(words.data() + 3, kName, sizeof(kName));
+    code.insert(code.begin() + std::ptrdiff_t(at), words.begin(), words.end());
+}
 } // namespace
 
 void setPipelineCache(VkPipelineCache cache)
 {
     g_pipelineCache = cache;
+}
+
+void setRayQueryMicromaps(bool on)
+{
+    g_rayQueryMicromaps = on;
 }
 
 VkShaderModule loadShaderModule(VkDevice device, const std::filesystem::path& path)
@@ -25,9 +54,10 @@ VkShaderModule loadShaderModule(VkDevice device, const std::filesystem::path& pa
     if (bytes == 0 || bytes % 4 != 0) throw std::runtime_error("Invalid SPIR-V: " + path.string());
     std::vector<uint32_t> code(bytes / 4);
     std::memcpy(code.data(), data->data(), bytes);
+    if (g_rayQueryMicromaps) declareMicromaps(code);
 
     VkShaderModuleCreateInfo info{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
-    info.codeSize = bytes;
+    info.codeSize = code.size() * sizeof(uint32_t);
     info.pCode = code.data();
     VkShaderModule module = VK_NULL_HANDLE;
     VK_CHECK(vkCreateShaderModule(device, &info, nullptr, &module));

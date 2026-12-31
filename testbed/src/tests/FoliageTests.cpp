@@ -159,6 +159,33 @@ class Placement : public Plants {
 };
 TB_TEST(Placement, "world.foliage", "FoliageSystem: rules for where plants stand, states, removal, objects and colliders near someone, clearings");
 
+/// FoliageType::impostor is for the plant's own look: its states are drawn as meshes to the end.
+class StateMeshes : public Test {
+    void update(Context&, float) override {}
+    void setup(Context& ctx) override
+    {
+        auto& type = ctx.spawn("Plant").addComponent<ve::FoliageType>();
+        type.mesh = "models/villager.gltf";
+        type.states = "Other = models/villager.gltf; Gone =";
+        type.impostor = true;
+        const auto own = type.meshes(ve::GameObject::renderer());
+        const auto& states = type.stateMeshes();
+        auto impostors = [](const ve::FoliageMeshes& m) {
+            size_t n = 0;
+            for (const auto& chain : m.variants)
+                for (const ve::InstanceLod& lod : chain) n += lod.materials.front()->shader().desc().fragment == "impostor.frag";
+            return n;
+        };
+        if (!ctx.check("the model and its two states load", own && !own->variants.empty() && states.size() == 2)) return ctx.fail("no meshes");
+        ctx.check("the plant ends in an impostor", impostors(*own) == own->variants.size());
+        ctx.check("its states have none, but are there", impostors(*states[0].second) == 0 && states[0].second->variants.size() == own->variants.size() &&
+                                                             !states[0].second->variants.front().empty());
+        ctx.check("a state without a model is invisible", states[1].second->variants.empty());
+        ctx.pass();
+    }
+};
+TB_TEST(StateMeshes, "world.foliage_state_meshes", "FoliageType::states: other looks of a plant with an impostor get none");
+
 /// Hand edits on what the rules placed, and cells written to files and read back.
 class CookedAndEdited : public Plants {
     std::filesystem::path m_dir = std::filesystem::temp_directory_path() / "ve_testbed_foliage";

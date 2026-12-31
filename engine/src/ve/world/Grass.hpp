@@ -169,7 +169,10 @@ struct GrassDesc {
     float sway = 1.0f;            ///< Wind sway strength (0 = still).
 
     std::string vertexShader = "grass_field.vert"; ///< Vertex program (SPIR-V name).
-    std::string fragmentShader;        ///< empty = grass_field.frag (blades) or grass_card.frag (cards)
+    /// Fragment program: empty = grass_field.frag (blades) or grass_card.frag (cards). Mark your own with
+    /// `// @ve-light-visibility` (and drop only the pixels grass_card.frag drops): the field then goes through the
+    /// depth pre-pass and each pixel is lit once, not once per blade.
+    std::string fragmentShader;
 
     /// LOD chain, nearest first. Empty = one LOD from cardMesh / cardTexture /
     /// fragmentShader above (procedural blades if cardMesh is empty).

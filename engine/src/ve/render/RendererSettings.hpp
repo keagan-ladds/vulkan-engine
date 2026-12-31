@@ -166,6 +166,18 @@ struct RendererSettings {
     float shadowDepthBiasConstant = 1.0f; ///< Constant depth bias when rendering shadow maps.
     float shadowDepthBiasSlope = 2.0f;    ///< Slope-scaled depth bias when rendering shadow maps.
     float shadowPcfRadius = 1.0f;    ///< in texels
+    /// The far shadow cascades (the third and on) are drawn every this many
+    /// frames, in turn, and kept in between; the sky visibility map every
+    /// twice as many. Drawn at once when what is kept no longer covers the
+    /// view (fast turns, teleports). 1 = everything every frame.
+    uint32_t shadowFarInterval = 2;
+    /// The near shadow cascades (those drawn every frame, but never the last
+    /// one) hold only the shadows that can fall into the view (and a few metres
+    /// around it), not all around the camera: most of such a map lies outside,
+    /// and a forest's crowns fill it many times over. Without ray tracing only
+    /// (rays hit surfaces anywhere). Off for shaders that look the sun's shadow
+    /// up far outside the view. Env: VE_SHADOW_VIEW_ONLY=0: off.
+    bool shadowViewOnly = true;
     bool debugCascades = false;      ///< Tints the scene by shadow cascade (debugging).
     /// Debug: draw every opaque mesh's triangle edges over the textured scene
     /// (needs the fillModeNonSolid GPU feature). Lines are coloured by what
@@ -268,6 +280,23 @@ struct RendererSettings {
     uint32_t frameGeneration = 0;
     /// Keeps the delay from input to picture short. Env VE_LOW_LATENCY=0|1|2.
     LowLatency lowLatency = LowLatency::Off;
+    // --- High dynamic range (HDR displays) ---
+    /// Shows the picture in HDR when the display does: lamps, fire, the sun and
+    /// their reflections go past white, up to the display's peak, instead of
+    /// being pressed together below it. The rest stays as bright as in SDR.
+    /// Takes effect at the next frame. Where it can't (the display isn't in HDR
+    /// mode, the editor's view) the picture is the SDR one: see
+    /// Renderer::hdrActive() and hdrStatus(). Photos and captures are always
+    /// SDR pictures. Env VE_HDR=0|1.
+    bool hdrOutput = false;
+    /// The brightest the display gets, in cd/m² (200..10000); 0 = what the
+    /// system says of it, or 1000 where it doesn't. Env VE_HDR_PEAK.
+    float hdrPeak = 0.0f;
+    /// HDR: how bright the scene's white is, in cd/m² (80..500): what an SDR
+    /// display shows at its brightest. Raises or lowers the whole scene.
+    float hdrSceneWhite = 200.0f;
+    /// HDR: how bright the interface's white is, in cd/m² (80..500).
+    float hdrInterfaceWhite = 200.0f;
     /// NGX project id the application registers DLSS under (a GUID-like
     /// string; NVIDIA hands out one per shipping title). Empty = the engine's.
     std::string dlssProjectId;
@@ -303,6 +332,12 @@ struct RendererSettings {
     /// Triangles of new meshes built into BLASes per frame at most (spreads the
     /// cost of streaming; loading screens build everything at once).
     uint32_t rayTracingBuildBudget = 2000000;
+    /// Rays pass the holes in cutout materials (leaves, fences) without asking
+    /// a shader (DeviceFeatures::opacityMicromaps; ignored without). Shadows
+    /// and reflections stay the same; bounce light takes the nearest answer at
+    /// the edges of leaves. Much faster in vegetation. Meshes that rays first see while
+    /// it is off stay without.
+    bool rayTracingMicromaps = true;
     // --- Water ---
     WaterSimSettings waterSim; ///< The ripple and foam simulation (see WaterSimSettings).
     WaterTessellationSettings waterTessellation; ///< Tessellation of rivers and lakes near the camera (see WaterTessellationSettings).

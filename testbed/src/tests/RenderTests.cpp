@@ -53,6 +53,7 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/packing.hpp>
+#include <imgui.h>
 
 #include <array>
 #include <cctype>
@@ -102,6 +103,24 @@ glm::vec4 rgba16f(const TextureProbe& p, uint32_t x, uint32_t y)
 {
     const auto* px = static_cast<const uint16_t*>(p.data()) + (size_t(y) * p.width() + x) * 4;
     return {glm::unpackHalf1x16(px[0]), glm::unpackHalf1x16(px[1]), glm::unpackHalf1x16(px[2]), glm::unpackHalf1x16(px[3])};
+}
+
+/// An HDR10 pixel (A2B10G10R10, Rec.2020, PQ) -> linear Rec.709 light in cd/m².
+glm::vec3 hdr10Light(const void* pixel)
+{
+    static const std::array<float, 1024> light = [] {
+        std::array<float, 1024> t{};
+        for (size_t i = 0; i < t.size(); ++i) {
+            const float p = std::pow(float(i) / 1023.0f, 1.0f / 78.84375f);
+            t[i] = std::pow(std::max(p - 0.8359375f, 0.0f) / (18.8515625f - 18.6875f * p), 1.0f / 0.1593017578125f) * 10000.0f;
+        }
+        return t;
+    }();
+    uint32_t v = 0;
+    std::memcpy(&v, pixel, 4);
+    const glm::vec3 c(light[v & 1023u], light[(v >> 10) & 1023u], light[(v >> 20) & 1023u]);
+    return {1.660491f * c.r - 0.587641f * c.g - 0.072850f * c.b, -0.124550f * c.r + 1.132900f * c.g - 0.008349f * c.b,
+            -0.018151f * c.r - 0.100579f * c.g + 1.118730f * c.b};
 }
 
 class SkinnedMotionVectors : public Test {
@@ -1217,6 +1236,195 @@ class Gt7Tonemap : public Test {
 };
 TB_TEST(Gt7Tonemap, "render.gt7_tonemap", "ColorGradingPass: the Gran Turismo 7 tonemapper shows known colours as the published operator does");
 
+/// RendererSettings::hdrOutput, headless (as if the display were HDR): the signal, decoded back to light. Mid
+/// tones stay as bright as in SDR with every tonemapper, highlights go past white but not past the display's
+/// peak, a table (LUT) keeps working, the interface's white has its own brightness, photos stay SDR pictures, and
+/// switched off the picture is the SDR one again.
+class HdrOutput : public Test {
+    static constexpr float kPeak = 1000.0f, kSceneWhite = 200.0f, kInterfaceWhite = 250.0f; // cd/m²
+    static constexpr float kScene[] = {0.18f, 1.0f, 4.0f, 60.0f}; ///< the swatches, linear grey
+    static constexpr float kSpacing = 1.0f;
+    using Curve = vfx::ColorGradingSettings::Tonemapper;
+    struct Look {
+        const char* name;
+        int curve; ///< a Tonemapper, or -1 for CompositePass's own
+        bool lut;
+    };
+    static constexpr Look kLooks[] = {{"Gran Turismo 7", int(Curve::GranTurismo7), false}, {"ACES (fitted)", int(Curve::AcesFitted), false},
+                                      {"ACES (Hill)", int(Curve::AcesHill), false},        {"AgX", int(Curve::AgX), false},
+                                      {"Filmic", int(Curve::Filmic), false},              {"Reinhard", int(Curve::Reinhard), false},
+                                      {"Khronos Neutral", int(Curve::KhronosNeutral), false}, {"none", int(Curve::None), false},
+                                      {"Gran Turismo 7 and a LUT", int(Curve::GranTurismo7), true}, {"the built-in one", -1, false}};
+    static constexpr size_t kLookCount = std::size(kLooks);
+
+    ve::RendererSettings m_before;
+    vfx::ColorGradingPass* m_grade = nullptr;
+    ve::CompositePass* m_composite = nullptr;
+    bool m_added = false, m_wasEnabled = false;
+    vfx::ColorGradingSettings m_gradeBefore;
+    float m_vignetteBefore = 0.0f;
+    std::shared_ptr<ve::Texture> m_lut;
+    TextureProbe *m_probe = nullptr, *m_photo = nullptr;
+    std::array<std::array<float, 4>, kLookCount> m_sdr{}, m_hdr{}; ///< light of each swatch, in multiples of the scene's white
+    size_t m_look = 0;
+    int m_phase = 0; ///< 0 SDR, 1 HDR, 2 the interface, 3 a photo, 4 off again
+    int m_since = 0;
+    bool m_armed = false;
+    std::filesystem::path m_file;
+
+    static float srgbLight(uint8_t v)
+    {
+        const float c = float(v) / 255.0f;
+        return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
+    }
+    static glm::vec3 place(size_t i) { return {(float(i) - 1.5f) * kSpacing, 0.0f, 0.0f}; }
+    glm::uvec2 pixel(size_t i, const TextureProbe& p) const
+    {
+        const glm::vec4 clip = ve::GameObject::renderer().frameData().camera.viewProjNoJitter * glm::vec4(place(i), 1.0f);
+        return {uint32_t((clip.x / clip.w * 0.5f + 0.5f) * float(p.width())), uint32_t((clip.y / clip.w * 0.5f + 0.5f) * float(p.height()))};
+    }
+    static const uint8_t* at(const TextureProbe& p, glm::uvec2 px) { return static_cast<const uint8_t*>(p.data()) + (size_t(px.y) * p.width() + px.x) * 4; }
+    void apply(const Look& look)
+    {
+        m_grade->enabled = look.curve >= 0;
+        m_grade->settings = vfx::ColorGradingSettings::neutral();
+        if (look.curve >= 0) m_grade->settings.tonemapper = Curve(look.curve);
+        if (look.lut) m_grade->settings.lut = m_lut;
+    }
+    void setup(Context& ctx) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        m_before = r.settings();
+        m_grade = r.graph().findPass<vfx::ColorGradingPass>();
+        m_added = !m_grade;
+        if (!m_grade) m_grade = &r.graph().addPass<vfx::ColorGradingPass>();
+        m_wasEnabled = !m_added && m_grade->enabled;
+        m_gradeBefore = m_grade->settings;
+        m_composite = r.graph().findPass<ve::CompositePass>();
+        m_vignetteBefore = std::exchange(m_composite->vignette, 0.0f);
+        // A LUT that changes nothing: two slices of 2 x 2.
+        std::array<uint8_t, 4 * 2 * 4> texels{};
+        for (int y = 0; y < 2; ++y)
+            for (int x = 0; x < 4; ++x) {
+                uint8_t* t = &texels[size_t(y * 4 + x) * 4];
+                t[0] = x % 2 ? 255 : 0, t[1] = y ? 255 : 0, t[2] = x / 2 ? 255 : 0, t[3] = 255;
+            }
+        m_lut = ve::Texture::create2D(r, 4, 2, VK_FORMAT_R8G8B8A8_UNORM, texels.data(), texels.size(), false, ve::SamplerType::LinearClamp);
+        m_probe = &probe("Testbed display probe", ve::RenderStage::Overlay, (1 << 21) + 1, [](ve::Renderer& rr, ve::RenderGraph&) { return rr.displayTarget(); }, 4);
+        m_photo = &probe("Testbed photo probe", ve::RenderStage::Composite, 1 << 20, // (photos draw nothing after)
+                         [](ve::Renderer& rr, ve::RenderGraph&) { return rr.photoCaptureActive() ? rr.displayTarget() : ve::kNoTexture; }, 4);
+        for (size_t i = 0; i < std::size(kScene); ++i) {
+            auto mat = r.createMaterial(r.builtinShader(ve::BuiltinShader::Unlit));
+            mat->setVector(0, glm::vec4(glm::vec3(kScene[i] / m_composite->effectiveExposure()), 1.0f));
+            mat->setVector(3, {1.0f, 1.0f, 0.0f, 0.0f}); // (uv scale; no vertex colour)
+            ve::GameObject& o = ctx.spawn("Swatch");
+            o.transform().setPosition(place(i));
+            o.addComponent<ve::MeshRenderer>(ve::Mesh::create(r, ve::primitives::cube(glm::vec3(kSpacing, 2.0f, 0.1f))), mat);
+        }
+        ctx.lookAt({0.0f, 0.0f, 6.0f}, {0.0f, 0.0f, 0.0f});
+        r.settings().hdrOutput = false;
+        r.settings().hdrPeak = kPeak;
+        r.settings().hdrSceneWhite = kSceneWhite;
+        r.settings().hdrInterfaceWhite = kInterfaceWhite;
+        apply(kLooks[0]);
+    }
+    ~HdrOutput() override
+    {
+        if (!m_grade) return;
+        ve::GameObject::renderer().settings() = m_before;
+        m_grade->enabled = m_wasEnabled;
+        m_grade->settings = m_gradeBefore;
+        m_composite->vignette = m_vignetteBefore;
+        std::error_code ec;
+        if (!m_file.empty()) std::filesystem::remove(m_file, ec);
+    }
+    void next(int phase)
+    {
+        m_phase = phase;
+        m_since = 0;
+        m_armed = false;
+    }
+    void judge(Context& ctx)
+    {
+        for (size_t l = 0; l < kLookCount; ++l) {
+            const std::string name = kLooks[l].name;
+            const auto &sdr = m_sdr[l], &hdr = m_hdr[l];
+            const std::string values = "SDR " + fmt(sdr[0], 3) + " " + fmt(sdr[1], 3) + " " + fmt(sdr[2], 3) + " " + fmt(sdr[3], 3) + ", HDR " + fmt(hdr[0], 3) + " " +
+                                       fmt(hdr[1], 3) + " " + fmt(hdr[2], 3) + " " + fmt(hdr[3], 3) + " x white";
+            ctx.check(name + ": mid grey stays as it is", std::abs(hdr[0] - sdr[0]) < 0.03f * sdr[0] + 0.004f, values);
+            ctx.check(name + ": highlights go past white, in order, up to the peak",
+                      hdr[1] >= sdr[1] - 0.02f && hdr[2] > hdr[1] + 0.3f && hdr[3] > hdr[2] + 0.3f && hdr[3] > 4.0f && hdr[3] < kPeak / kSceneWhite * 1.02f, values);
+        }
+    }
+    void update(Context& ctx, float) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        if (!r.settings().headless) { // (on screen it depends on the display)
+            r.settings().hdrOutput = true;
+            if (++m_since < 10) return;
+            ctx.check("HDR is on, or says why not", r.hdrActive() || !r.hdrStatus().empty(), r.hdrStatus());
+            ctx.pass();
+            return;
+        }
+        if (m_phase == 2) ImGui::GetForegroundDrawList()->AddRectFilled({0.0f, 0.0f}, {80.0f, 80.0f}, IM_COL32_WHITE);
+        if (ctx.frame() < 5 || r.compileStatus().busy()) return;
+        TextureProbe& p = m_phase == 3 ? *m_photo : *m_probe;
+        if (!m_armed) {
+            if (++m_since < 5) return;
+            if (m_phase == 3) {
+                m_file = std::filesystem::temp_directory_path() / "testbed_hdr_photo.png";
+                r.beginPhotoCapture({.samples = 6, .warmupFrames = 2, .path = m_file.string()});
+            }
+            p.arm();
+            m_armed = true;
+            return;
+        }
+        if (!p.ready()) return;
+        switch (m_phase) {
+        case 0:
+        case 1:
+            for (size_t i = 0; i < std::size(kScene); ++i) {
+                const uint8_t* px = at(p, pixel(i, p));
+                (m_phase ? m_hdr : m_sdr)[m_look][i] = m_phase ? hdr10Light(px).g / kSceneWhite : srgbLight(px[1]);
+            }
+            m_look = (m_look + 1) % kLookCount;
+            apply(kLooks[m_look]);
+            next(m_phase);
+            if (m_look != 0) return;
+            if (m_phase == 1) {
+                ctx.check("HDR is on", r.hdrActive() && r.hdrFrame() && r.backbuffer() != r.displayTarget(), r.hdrStatus());
+                judge(ctx);
+                ctx.screenshot("hdr"); // (saved as an SDR display shows it)
+            }
+            r.settings().hdrOutput = true;
+            next(m_phase + 1);
+            return;
+        case 2: {
+            const glm::vec3 light = hdr10Light(at(p, {30, 30}));
+            ctx.check("the interface's white has its own brightness", std::abs(light.g - kInterfaceWhite) < 0.02f * kInterfaceWhite && std::abs(light.r - light.b) < 5.0f,
+                      fmt(light.r, 0) + " " + fmt(light.g, 0) + " " + fmt(light.b, 0) + " cd/m2, asked for " + fmt(kInterfaceWhite, 0));
+            next(3);
+            return;
+        }
+        case 3: {
+            if (r.photoCaptureActive()) return;
+            const float grey = srgbLight(at(p, pixel(0, p))[1]), white = srgbLight(at(p, pixel(3, p))[1]);
+            ctx.check("a photo is an SDR picture", std::abs(grey - m_sdr[0][0]) < 0.01f && white > 0.98f && std::filesystem::exists(m_file),
+                      "mid grey " + fmt(grey, 3) + ", expected " + fmt(m_sdr[0][0], 3) + "; the brightest " + fmt(white, 3));
+            r.settings().hdrOutput = false;
+            next(4);
+            return;
+        }
+        default: {
+            const float grey = srgbLight(at(p, pixel(0, p))[1]);
+            ctx.check("switched off, it is the SDR picture again", !r.hdrActive() && r.backbuffer() == r.displayTarget() && std::abs(grey - m_sdr[0][0]) < 0.01f, fmt(grey, 3));
+            ctx.pass();
+        }
+        }
+    }
+};
+TB_TEST(HdrOutput, "render.hdr_output", "HDR output: mid tones as in SDR, highlights up to the display's peak, the interface at its own brightness, SDR photos");
+
 /// DayNightCycle::sunPathYaw: the sun's path turned round the scene, and nothing else about it.
 class SunPath : public Test {
     vfx::DayNightCycle* m_cycle = nullptr;
@@ -2230,6 +2438,24 @@ class DepthPrepass : public Test {
     bool m_drawn[2]{};
     std::string m_contact, m_bounce; ///< the passes this test added
     std::vector<glm::vec3> m_blocks[2]; ///< mean colour of every kBlock x kBlock pixels: with the pre-pass, then without
+    std::shared_ptr<ve::Impostor> m_crown;
+
+    /// A material file's own fragment program goes through the pre-pass if it is marked `// @ve-light-visibility`.
+    static void checkOwnPrograms(Context& ctx)
+    {
+        const std::filesystem::path dir = std::filesystem::temp_directory_path() / "ve-testbed-own-programs";
+        std::error_code ec;
+        std::filesystem::create_directories(dir, ec);
+        auto prepass = [&](const char* fragment) {
+            const std::filesystem::path file = dir / (std::string(fragment) + ".material");
+            std::ofstream(file) << "{\"fragmentShader\": \"" << fragment << "\"}";
+            const auto m = ve::GameObject::engine().assets().loadMaterial(file);
+            return m && !m->shader().desc().depthFragment.empty();
+        };
+        ctx.check("a material's own program with the marker goes through the pre-pass, one without it doesn't",
+                  prepass("standard_painted.frag") && !prepass("unlit.frag"));
+        std::filesystem::remove_all(dir, ec);
+    }
 
     float timeout() const override { return 180.0f; } // (drivers without a pipeline cache compile the lighting first)
     void setup(Context& ctx) override
@@ -2284,6 +2510,21 @@ class DepthPrepass : public Test {
             o.transform().setPosition({-3.6f + 0.45f * float(i % 17), up + 1.3f, -2.4f + 0.45f * float(i / 17)});
             o.addComponent<ve::MeshRenderer>(peg, floorMaterial);
         }
+        // Impostors, half in the roof's shade: the pre-pass cuts their outline out of the atlas and writes its depth.
+        ve::ImpostorSettings is;
+        is.frames = 8;
+        is.frameResolution = 64;
+        auto crown = ve::Mesh::create(r, ve::primitives::sphere(0.5f, 16, 10));
+        auto green = r.createStandardMaterial();
+        green->setBaseColor({0.3f, 0.5f, 0.2f, 1.0f}).setRoughness(0.8f);
+        m_crown = ve::Impostor::bake(r, *crown, {std::shared_ptr<ve::Material>(green)}, is);
+        ctx.check("impostors have a pre-pass program", !m_crown->material()->shader().desc().depthFragment.empty());
+        for (int i = 0; i < 4; ++i) {
+            ve::GameObject& o = ctx.spawn("Crown");
+            o.transform().setPosition({-1.6f + 1.1f * float(i), up + 1.5f, 0.9f - 0.5f * float(i)});
+            o.addComponent<ve::MeshRenderer>(m_crown->mesh(), m_crown->material());
+        }
+        checkOwnPrograms(ctx);
         if (!r.graph().findPass<vfx::ContactShadowsPass>()) {
             m_contact = r.graph().addPass<vfx::ContactShadowsPass>().name();
             m_bounce = r.graph().addPass<vfx::ScreenSpaceGIPass>().name();
@@ -2344,6 +2585,265 @@ class DepthPrepass : public Test {
     }
 };
 TB_TEST(DepthPrepass, "render.depth_prepass", "RendererSettings::depthPrepass: the picture is the same with the pre-pass and light visibility pass as without");
+
+/// Two pictures of one place, compared by the mean colour of their blocks of 16 x 16 pixels.
+struct BlockPicture {
+    std::vector<glm::vec3> blocks;
+    void take(const TextureProbe& p)
+    {
+        blocks.clear();
+        for (uint32_t y = 0; y + 16 <= p.height(); y += 16)
+            for (uint32_t x = 0; x + 16 <= p.width(); x += 16) {
+                glm::vec3 sum(0.0f);
+                for (uint32_t j = 0; j < 16; ++j)
+                    for (uint32_t i = 0; i < 16; ++i) sum += glm::vec3(rgba16f(p, x + i, y + j));
+                blocks.push_back(sum / 256.0f);
+            }
+    }
+    /// Share of the blocks more than `share` (of `o`'s) apart in some channel.
+    float differing(const BlockPicture& o, float share) const
+    {
+        size_t off = 0;
+        const size_t n = std::min(blocks.size(), o.blocks.size());
+        for (size_t i = 0; i < n; ++i) {
+            const glm::vec3 d = glm::abs(blocks[i] - o.blocks[i]), c = o.blocks[i];
+            if (glm::max(d.r, glm::max(d.g, d.b)) > share * glm::max(c.r, glm::max(c.g, c.b)) + 0.005f) ++off;
+        }
+        return n > 0 ? float(off) / float(n) : 1.0f;
+    }
+};
+
+/// RendererSettings::shadowFarInterval: rows of posts out to 150 m, their shadows in the far cascades. A camera that
+/// walks and turns keeps some shadow maps from frame to frame; right after a cut to another place the picture is the
+/// one that drawing every map every frame gives there.
+class FarShadowInterval : public Test {
+    TextureProbe* m_probe = nullptr;
+    uint32_t m_before = 2;
+    int m_shot = 0, m_frame = 0;
+    uint32_t m_kept = 0, m_keptAlways = 0;
+    BlockPicture m_pictures[3]; ///< every map every frame, kept maps after a cut, no shadows
+    ve::DirectionalLight* m_sun = nullptr;
+    static constexpr glm::vec3 kEye{0.0f, 9.0f, 90.0f}, kAt{0.0f, 0.0f, 10.0f};
+
+    float timeout() const override { return 180.0f; } // (drivers without a pipeline cache compile the lighting first)
+    void setup(Context& ctx) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        m_before = r.settings().shadowFarInterval;
+        auto post = ve::Mesh::create(r, ve::primitives::cube({1.5f, 5.0f, 1.5f}));
+        auto grey = r.createStandardMaterial();
+        grey->setBaseColor({0.6f, 0.5f, 0.4f, 1.0f}).setRoughness(0.9f);
+        for (int z = -9; z <= 9; ++z)
+            for (int x = -5; x <= 5; ++x) {
+                ve::GameObject& o = ctx.spawn("Post");
+                o.transform().setPosition({float(x) * 9.0f, 2.5f, float(z) * 9.0f});
+                o.addComponent<ve::MeshRenderer>(post, grey).isStatic = x % 2 == 0; // instanced and drawn one by one
+            }
+        ctx.root().scene().forEach<ve::DirectionalLight>([&](ve::DirectionalLight& l) { m_sun = &l; });
+        m_probe = &colorProbe();
+    }
+    ~FarShadowInterval() override
+    {
+        ve::GameObject::renderer().settings().shadowFarInterval = m_before;
+        if (m_sun) m_sun->castShadows = true;
+    }
+    void update(Context& ctx, float) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        ve::RendererSettings& s = r.settings();
+        s.shadowFarInterval = m_shot == 1 ? 4 : 1;
+        if (m_sun) m_sun->castShadows = m_shot != 2;
+        const int still = 30;
+        if (m_frame == 0 && r.compileStatus().busy()) return;
+        if (m_frame < still) {
+            // Shot 1 walks somewhere else first, turning, and cuts to the place on the last frame.
+            const float t = float(m_frame);
+            if (m_shot == 1) ctx.lookAt({-40.0f, 6.0f, -20.0f + 0.2f * t}, {-40.0f + 30.0f * std::sin(0.05f * t), 0.0f, -20.0f - 30.0f * std::cos(0.05f * t)});
+            else ctx.lookAt(kEye, kAt);
+            if (m_frame > 5) (m_shot == 1 ? m_kept : m_keptAlways) += r.stats().shadowViewsKept;
+            ++m_frame;
+            return;
+        }
+        if (m_frame == still) {
+            ctx.lookAt(kEye, kAt);
+            m_probe->arm();
+            ctx.screenshot(m_shot == 0 ? "every_frame" : m_shot == 1 ? "kept_after_cut" : "no_shadows");
+            ++m_frame;
+            return;
+        }
+        if (!m_probe->ready()) return;
+        m_pictures[m_shot].take(*m_probe);
+        m_frame = 0;
+        if (++m_shot < 3) return;
+        ctx.check("shadow maps are kept between frames, and none at an interval of 1", m_kept >= 24 && m_keptAlways == 0,
+                  std::to_string(m_kept) + " over 24 frames, " + std::to_string(m_keptAlways) + " at an interval of 1");
+        const float same = m_pictures[1].differing(m_pictures[0], 0.02f), shadows = m_pictures[2].differing(m_pictures[0], 0.02f);
+        ctx.check("right after a cut the picture is as with every map drawn", same < 0.01f, fmt(same * 100.0f, 2) + " % of the blocks differ");
+        ctx.check("which it is not without the shadows", shadows > 0.05f, fmt(shadows * 100.0f, 1) + " % of the blocks differ");
+        ctx.pass();
+    }
+};
+TB_TEST(FarShadowInterval, "render.far_shadow_interval", "RendererSettings::shadowFarInterval: far cascades kept between frames give the picture they give drawn every frame, also after a cut");
+
+/// RendererSettings::shadowViewOnly: posts all around the camera and high roofs above and beside the view, whose shadows
+/// fall into it from outside. The near cascades hold less, and the pictures are the same, from any side.
+class ShadowViewOnly : public Test {
+    TextureProbe* m_probe = nullptr;
+    bool m_before = true, m_rayTracing = true;
+    int m_shot = 0, m_frame = 0;
+    uint64_t m_triangles[2]{}; ///< drawn into shadow maps: with it, without
+    BlockPicture m_with, m_without;
+    ve::DirectionalLight* m_sun = nullptr;
+    float m_shadows = 1.0f, m_worst = 0.0f;
+    static constexpr int kViews = 5; ///< four sides, and down from above
+
+    float timeout() const override { return 180.0f; } // (drivers without a pipeline cache compile the lighting first)
+    void setup(Context& ctx) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        m_before = r.settings().shadowViewOnly;
+        m_rayTracing = r.settings().rayTracing;
+        r.settings().rayTracing = false; // (rays hit surfaces outside the view: it does nothing with them)
+        auto grey = r.createStandardMaterial();
+        grey->setBaseColor({0.6f, 0.5f, 0.4f, 1.0f}).setRoughness(0.9f);
+        auto place = [&](const std::shared_ptr<ve::Mesh>& mesh, const glm::vec3& at, bool isStatic) {
+            ve::GameObject& o = ctx.spawn("Caster");
+            o.transform().setPosition(at);
+            o.addComponent<ve::MeshRenderer>(mesh, grey).isStatic = isStatic;
+        };
+        auto post = ve::Mesh::create(r, ve::primitives::cube({0.4f, 3.0f, 0.4f})), roof = ve::Mesh::create(r, ve::primitives::cube({3.0f, 0.2f, 3.0f}));
+        for (int z = -8; z <= 8; ++z)
+            for (int x = -8; x <= 8; ++x) {
+                if (x == 0 && z == 0) continue; // (the camera)
+                place(post, {float(x) * 3.0f, 1.5f, float(z) * 3.0f}, x % 2 == 0); // instanced and drawn one by one
+                if (x % 3 == 0 && z % 3 == 0) place(roof, {float(x) * 3.0f + 1.5f, 14.0f, float(z) * 3.0f}, z % 2 == 0);
+            }
+        ctx.root().scene().forEach<ve::DirectionalLight>([&](ve::DirectionalLight& l) { m_sun = &l; });
+        m_probe = &colorProbe();
+    }
+    ~ShadowViewOnly() override
+    {
+        ve::RendererSettings& s = ve::GameObject::renderer().settings();
+        s.shadowViewOnly = m_before;
+        s.rayTracing = m_rayTracing;
+        if (m_sun) m_sun->castShadows = true;
+    }
+    void update(Context& ctx, float) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        const int view = m_shot / 3, kind = m_shot % 3; // per view: with it, without it, without shadows
+        r.settings().shadowViewOnly = kind == 0;
+        if (m_sun) m_sun->castShadows = kind != 2;
+        const float turn = glm::radians(20.0f + 90.0f * float(view));
+        const glm::vec3 eye{0.0f, view == 4 ? 10.0f : 2.0f, 0.0f};
+        ctx.lookAt(eye, view == 4 ? glm::vec3(0.5f, 0.0f, -2.0f) : glm::vec3(20.0f * std::cos(turn), 0.0f, 20.0f * std::sin(turn)));
+        if (m_frame == 0 && r.compileStatus().busy()) return;
+        if (++m_frame < 24) return;
+        if (m_frame == 24) {
+            if (kind < 2) m_triangles[kind] += r.instances().stats().trianglesShadow;
+            m_probe->arm();
+            if (kind < 2) ctx.screenshot("view" + std::to_string(view) + (kind == 0 ? "_view_only" : "_all"));
+            return;
+        }
+        if (!m_probe->ready()) return;
+        if (kind == 0) m_with.take(*m_probe);
+        else if (kind == 1) {
+            m_without.take(*m_probe);
+            m_worst = std::max(m_worst, m_with.differing(m_without, 0.01f));
+        } else {
+            BlockPicture none;
+            none.take(*m_probe);
+            m_shadows = std::min(m_shadows, none.differing(m_without, 0.02f));
+        }
+        m_frame = 0;
+        if (++m_shot < 3 * kViews) return;
+        ctx.check("fewer casters are drawn into the shadow maps", m_triangles[0] > 0 && m_triangles[0] < m_triangles[1],
+                  std::to_string(m_triangles[0]) + " triangles, " + std::to_string(m_triangles[1]) + " without it");
+        ctx.check("the pictures are the same", m_worst < 0.002f, "at most " + fmt(m_worst * 100.0f, 2) + " % of the blocks differ");
+        ctx.check("and have shadows", m_shadows > 0.05f, "at least " + fmt(m_shadows * 100.0f, 1) + " % of the blocks differ without");
+        ctx.pass();
+    }
+};
+TB_TEST(ShadowViewOnly, "render.shadow_view_only", "RendererSettings::shadowViewOnly: near cascades that hold only what falls into the view give the same picture");
+
+/// Opacity micromaps: cards with holes over the ground, two of them sharing a mesh with different textures. Ray traced
+/// on a GPU that has them, their shadows look the same with and without; elsewhere no mesh has any.
+class RayTracedMicromaps : public Test {
+    TextureProbe* m_probe = nullptr;
+    bool m_before = true, m_armed = false;
+    int m_shot = 0, m_wait = 0;
+    uint32_t m_meshes = 0;
+    BlockPicture m_pictures[3]; ///< with micromaps, without, without shadows
+    ve::DirectionalLight* m_sun = nullptr;
+
+    float timeout() const override { return 180.0f; } // (drivers without a pipeline cache compile the lighting first)
+    void setup(Context& ctx) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        m_before = r.settings().rayTracingMicromaps;
+        // Leaves as discs: `count` to a side, the rest of the card is a hole.
+        auto leaves = [&](int count, const char* name) {
+            constexpr int kSize = 128;
+            std::vector<uint8_t> px(size_t(kSize) * kSize * 4);
+            for (int y = 0; y < kSize; ++y)
+                for (int x = 0; x < kSize; ++x) {
+                    const glm::vec2 cell = glm::fract((glm::vec2(x, y) + 0.5f) * float(count) / float(kSize)) - 0.5f;
+                    const size_t at = (size_t(y) * kSize + size_t(x)) * 4;
+                    px[at] = 90; px[at + 1] = 150; px[at + 2] = 60;
+                    px[at + 3] = glm::length(cell) < 0.38f ? 255 : 0;
+                }
+            auto m = r.createStandardMaterial(ve::StandardMaterial::Mode::Cutout);
+            m->setAlbedoTexture(ve::Texture::create2D(r, kSize, kSize, VK_FORMAT_R8G8B8A8_SRGB, px.data(), px.size(), true, ve::SamplerType::LinearRepeat, name));
+            m->setAlphaCutoff(0.5f);
+            return m;
+        };
+        auto card = ve::Mesh::create(r, ve::primitives::plane(4.0f, 4.0f)), other = ve::Mesh::create(r, ve::primitives::plane(3.0f, 3.0f));
+        auto few = leaves(2, "few leaves"), many = leaves(5, "many leaves");
+        auto place = [&](const std::shared_ptr<ve::Mesh>& mesh, const std::shared_ptr<ve::Material>& m, const glm::vec3& at) {
+            ve::GameObject& o = ctx.spawn("Leaves");
+            o.transform().setPosition(at);
+            o.addComponent<ve::MeshRenderer>(mesh, m);
+        };
+        place(card, few, {-3.5f, 3.0f, 2.0f});
+        place(card, many, {1.5f, 3.0f, 2.0f}); // the micromaps of `card` are for one of the two: the other must not use them
+        place(other, many, {5.5f, 2.0f, 1.0f});
+        ctx.root().scene().forEach<ve::DirectionalLight>([&](ve::DirectionalLight& l) { m_sun = &l; });
+        m_probe = &colorProbe();
+        ctx.lookAt({0.0f, 9.0f, 9.0f}, {0.0f, 0.0f, 0.0f});
+    }
+    ~RayTracedMicromaps() override
+    {
+        ve::GameObject::renderer().settings().rayTracingMicromaps = m_before;
+        if (m_sun) m_sun->castShadows = true;
+    }
+    void update(Context& ctx, float) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        r.settings().rayTracingMicromaps = m_shot == 0; // (on while the meshes' acceleration structures are built)
+        if (m_sun) m_sun->castShadows = m_shot != 2;
+        if (!m_armed) {
+            if (r.compileStatus().busy()) m_wait = std::min(m_wait, 11);
+            if (++m_wait < 40) return;
+            if (m_shot == 0) m_meshes = r.rayTracing().stats().micromapMeshes;
+            m_probe->arm();
+            m_armed = true;
+            ctx.screenshot(m_shot == 0 ? "micromaps" : m_shot == 1 ? "without" : "no_shadows");
+            return;
+        }
+        if (!m_probe->ready()) return;
+        m_pictures[m_shot].take(*m_probe);
+        m_armed = false;
+        m_wait = 0;
+        if (++m_shot < 3) return;
+        const bool expected = r.rayTracing().active() && r.device().features().opacityMicromaps;
+        ctx.check(expected ? "both leaf meshes have micromaps" : "no ray tracing with micromaps here: no mesh has any", m_meshes == (expected ? 2u : 0u), std::to_string(m_meshes));
+        const float same = m_pictures[0].differing(m_pictures[1], 0.03f), shadows = m_pictures[2].differing(m_pictures[1], 0.03f);
+        ctx.check("the leaves' shadows look the same with them as without", same < 0.005f, fmt(same * 100.0f, 2) + " % of the blocks differ");
+        ctx.check("and are there", shadows > 0.05f, fmt(shadows * 100.0f, 1) + " % of the blocks differ without shadows");
+        ctx.pass();
+    }
+};
+TB_TEST(RayTracedMicromaps, "render.ray_traced_micromaps", "RendererSettings::rayTracingMicromaps: shadows through cutout leaves are the same with opacity micromaps as without");
 
 /// LightVisibilityPass stores lamp shadows, from cube maps the four lamps' that have one, ray traced (--rt) also those
 /// of the lamps after them: forty lamps over a floor with posts look the same as when each surface looks its shadows
@@ -3163,12 +3663,33 @@ class ImpostorCache : public Test {
     std::shared_ptr<ve::Material> m_material;
     ve::ImpostorSettings m_settings;
     std::shared_ptr<ve::Impostor> m_first, m_second;
+    std::vector<ve::InstanceLod> m_chain;
     uint32_t m_bakes = 0;
     int m_phase = 0;
     int m_waitFrom = 0;
     static bool bc7(const ve::Impostor& imp)
     {
         return imp.albedoAtlas()->image().format == VK_FORMAT_BC7_SRGB_BLOCK && imp.normalAtlas()->image().format == VK_FORMAT_BC7_UNORM_BLOCK;
+    }
+    bool chainCompressed() const
+    {
+        const auto& atlas = m_chain.back().materials.front()->texture(0);
+        return atlas && atlas->image().format == VK_FORMAT_BC7_SRGB_BLOCK;
+    }
+    // A `.model` file's atlas size counts without `"impostor": true` too (foliage that bakes at load).
+    void checkModelSettings(Context& ctx)
+    {
+        ve::AssetManager& assets = ve::GameObject::engine().assets();
+        const std::filesystem::path source = assets.resolve("models/villager.gltf"), dir = m_dir / "model";
+        std::error_code ec;
+        std::filesystem::create_directories(dir, ec);
+        for (const auto& f : std::filesystem::directory_iterator(source.parent_path(), ec))
+            if (f.path().stem() == source.stem()) std::filesystem::copy_file(f.path(), dir / f.path().filename(), std::filesystem::copy_options::overwrite_existing, ec);
+        std::ofstream(dir / "villager.gltf.model") << R"({"impostorFrames": 6, "impostorResolution": 32})";
+        const ve::LodModel model = ve::loadLodModel(assets, (dir / "villager.gltf").string());
+        ctx.check("a .model file sets the atlas size of impostors baked at load",
+                  !model.variants.empty() && model.variants.front().impostorSettings.frames == 6 &&
+                      model.variants.front().impostorSettings.frameResolution == 32);
     }
     std::shared_ptr<ve::Material> material(const glm::vec3& colour) const
     {
@@ -3222,6 +3743,14 @@ public:
         m_first = ve::bakeImpostorCached(r, *m_mesh, m_data, {}, {m_material}, m_settings);
         ctx.check("not in the cache yet: baked, uncompressed for now", m_first && ve::Impostor::bakeCount() == m_bakes + 1 && !bc7(*m_first));
         show("Impostor (baked)", *m_first, -1.6f);
+        checkModelSettings(ctx);
+        // A LOD chain, which is all that foliage keeps of its impostors.
+        ve::LodChainDesc chain;
+        chain.levels.push_back({m_data, {}, {material({0.2f, 0.4f, 0.5f})}});
+        chain.impostor = true;
+        chain.impostorSettings = m_settings;
+        m_chain = ve::buildLodChain(r, std::move(chain));
+        ctx.check("a LOD chain ends with the impostor", m_chain.size() == 2 && !chainCompressed());
         ctx.lookAt({0.0f, 1.5f, -6.0f}, glm::vec3(0.0f, 1.5f, 0.0f));
     }
     ~ImpostorCache() override
@@ -3237,8 +3766,8 @@ public:
         case 0: {
             // Compressed in the background (BC7 at 512 x 512 takes a moment on the CPU).
             std::error_code ec;
-            if (!std::filesystem::exists(m_file, ec) || !bc7(*m_first)) return;
-            ctx.check("written to the cache and swapped into the live impostor", true);
+            if (!std::filesystem::exists(m_file, ec) || !bc7(*m_first) || !chainCompressed()) return;
+            ctx.check("written to the cache and swapped into the live impostor, and into the LOD chain's", true);
             const uint32_t hits = ve::impostorCacheHits();
             m_bakes = ve::Impostor::bakeCount();
             m_second = ve::bakeImpostorCached(r, *m_mesh, m_data, {}, {m_material}, m_settings);
@@ -3400,7 +3929,7 @@ class FrameGeneration : public Test {
         }
         void declare(ve::PassBuilder& b) override
         {
-            if (renderer().frameImages()) b.use(renderer().backbuffer(), ve::Access::TransferSrc);
+            if (renderer().frameImages()) b.use(renderer().displayTarget(), ve::Access::TransferSrc);
         }
         void execute(ve::RenderContext& ctx) override
         {
@@ -3415,6 +3944,7 @@ class FrameGeneration : public Test {
                 region.imageExtent = image.extent;
                 vkCmdCopyImageToBuffer(ctx.cmd, image.handle, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, to.handle, 1, &region);
             };
+            hdr = images->rendered.format == VK_FORMAT_A2B10G10R10_UNORM_PACK32;
             bgr = images->rendered.format == VK_FORMAT_B8G8R8A8_SRGB || images->rendered.format == VK_FORMAT_B8G8R8A8_UNORM;
             if (left == 2) copy(images->rendered, buffers[0]);
             if (left == 1) {
@@ -3433,7 +3963,10 @@ class FrameGeneration : public Test {
             for (uint32_t y = 0; y < height; ++y)
                 for (uint32_t x = 0; x < width; ++x) {
                     const uint8_t* p = px + (size_t(y) * width + x) * 4;
-                    if (p[1] > 150 && p[0] < 110 && p[2] < 110) sum += x, ++n;
+                    if (hdr) {
+                        const glm::vec3 light = hdr10Light(p);
+                        if (light.g > 80.0f && light.r < 0.3f * light.g && light.b < 0.3f * light.g) sum += x, ++n;
+                    } else if (p[1] > 150 && p[0] < 110 && p[2] < 110) sum += x, ++n;
                 }
             return {n ? float(sum / n) : -1.0f, n};
         }
@@ -3441,7 +3974,7 @@ class FrameGeneration : public Test {
         uint32_t width = 0, height = 0;
         uint64_t last = 0;
         int left = 0;
-        bool bgr = false;
+        bool bgr = false, hdr = false;
     };
     ve::RendererSettings m_before;
     Reader* m_reader = nullptr;
@@ -3449,11 +3982,16 @@ class FrameGeneration : public Test {
     int m_frame = 0, m_off = 0;
     uint64_t m_shown = 0, m_rendered = 0; ///< presented and rendered frames when it had settled
 
+protected:
+    bool m_hdr = false; ///< (render.frame_generation_hdr)
+
+private:
     void setup(Context& ctx) override
     {
         ve::Renderer& r = ve::GameObject::renderer();
         m_before = r.settings();
         r.settings().frameGeneration = 1;
+        r.settings().hdrOutput = m_hdr;
         m_reader = &r.graph().addPass<Reader>();
         auto mat = r.createStandardMaterial();
         mat->setBaseColor({0.0f, 0.3f, 0.0f, 1.0f}).setEmissive({0.0f, 1.0f, 0.0f}, 1.5f);
@@ -3461,12 +3999,15 @@ class FrameGeneration : public Test {
         m_box->addComponent<ve::MeshRenderer>(ve::Mesh::create(r, ve::primitives::cube({1.2f, 1.2f, 1.2f})), mat);
         ctx.lookAt({0.0f, 2.0f, 9.0f}, {0.0f, 1.5f, 0.0f});
     }
+public:
     ~FrameGeneration() override
     {
         ve::Renderer& r = ve::GameObject::renderer();
         r.settings() = m_before;
         if (m_reader) r.graph().removePass(*m_reader);
     }
+
+private:
     void update(Context& ctx, float) override
     {
         ve::Renderer& r = ve::GameObject::renderer();
@@ -3490,6 +4031,7 @@ class FrameGeneration : public Test {
         if (m_frame == 30) m_reader->left = 2;
         if (m_frame < 30 || m_reader->left > 0 || r.frameNumber() <= m_reader->last + ve::Device::kFramesInFlight) return;
         const auto before = m_reader->box(0), between = m_reader->box(1), after = m_reader->box(2);
+        if (r.settings().headless) ctx.check(m_hdr ? "the frames are HDR10" : "the frames are SDR", m_reader->hdr == m_hdr);
         ctx.check("the box moved between the rendered frames", before.second > 100 && after.first > before.first + 3.0f,
                   fmt(before.first, 1) + " -> " + fmt(after.first, 1) + " px");
         const float at = (between.first - before.first) / std::max(after.first - before.first, 0.01f);
@@ -3504,6 +4046,11 @@ class FrameGeneration : public Test {
         m_off = m_frame;
     }
 };
+class FrameGenerationHdr : public FrameGeneration {
+public:
+    FrameGenerationHdr() { m_hdr = true; }
+};
+TB_TEST(FrameGenerationHdr, "render.frame_generation_hdr", "DLSS Frame Generation between two frames of an HDR display (HDR10), as render.frame_generation");
 TB_TEST(FrameGeneration, "render.frame_generation", "DLSS Frame Generation puts a moving box halfway between two rendered frames, and stays off where it can't run");
 
 /// Ray Reconstruction's guides from the G-buffer, for three materials (red

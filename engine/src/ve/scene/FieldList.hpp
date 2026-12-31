@@ -36,7 +36,7 @@ struct FieldList {
     enum class Value { None, Number, Text };
     /// What stands between items: the one a value uses already, else the first. "" = the field isn't a list.
     std::string separators;
-    Value value = Value::None;  ///< "Savannah:0.5" is a Number, "Stump = a.gltf" a Text.
+    Value value = Value::None;  ///< "Savannah:0.5" is a Number, "Picked = a.gltf" a Text.
     char between = ':';         ///< What stands between a name and its value.
     std::string valueName;      ///< What the value means, for people ("density", "m to keep away").
     float min = 0.0f;           ///< Number: the smallest (min == max: unbounded).

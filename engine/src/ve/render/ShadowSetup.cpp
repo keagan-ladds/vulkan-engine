@@ -4,8 +4,10 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cfloat>
 #include <cmath>
+#include <vector>
 
 namespace ve {
 
@@ -27,8 +29,69 @@ glm::vec3 ShadowSetup::shadowDirection(const glm::vec3& dir) const
     return {std::cos(elevation) * std::cos(azimuth), std::sin(elevation), std::cos(elevation) * std::sin(azimuth)};
 }
 
+bool ShadowSetup::resting(const Kept& kept, const FrameData& frame, uint32_t interval, uint32_t turn)
+{
+    return kept.valid && interval > 1 && frame.frameNumber > kept.frame && frame.frameNumber - kept.frame < interval &&
+           (frame.frameNumber + turn) % interval != 0;
+}
+
+namespace {
+
+float cross2(const glm::vec2& a, const glm::vec2& b) { return a.x * b.y - a.y * b.x; }
+
+// Four lines (xy = unit normal pointing inside, z = offset) around `points`,
+// close to their convex hull: hull sides are dropped, the one that adds the
+// least area first, until four are left. (xy = 0: no line, the points are flat.)
+std::array<glm::vec3, 4> linesAround(std::vector<glm::vec2>& points)
+{
+    std::sort(points.begin(), points.end(), [](const glm::vec2& a, const glm::vec2& b) { return a.x != b.x ? a.x < b.x : a.y < b.y; });
+    std::vector<glm::vec2> hull(points.size() * 2); // (monotone chain, counter-clockwise)
+    size_t n = 0;
+    auto add = [&](const glm::vec2& p, size_t first) {
+        while (n >= first + 2 && cross2(hull[n - 1] - hull[n - 2], p - hull[n - 1]) <= 1e-4f) --n;
+        hull[n++] = p;
+    };
+    for (const glm::vec2& p : points) add(p, 0);
+    const size_t upper = n - 1;
+    for (size_t i = points.size() - 1; i-- > 0;) add(points[i], upper);
+    hull.resize(n - 1);
+    while (hull.size() > 4) {
+        const size_t count = hull.size();
+        float least = FLT_MAX;
+        size_t drop = 0;
+        glm::vec2 corner(0.0f);
+        for (size_t i = 0; i < count; ++i) {
+            // Side a-b goes: the sides before and after it meet beyond it.
+            const glm::vec2 a = hull[i], b = hull[(i + 1) % count];
+            const glm::vec2 before = a - hull[(i + count - 1) % count], after = b - hull[(i + 2) % count];
+            const float turn = cross2(before, after);
+            if (turn >= -1e-6f) continue; // (they don't)
+            const glm::vec2 x = a + before * (cross2(b - a, after) / turn);
+            const float area = std::abs(cross2(b - a, x - a));
+            if (area < least) {
+                least = area;
+                drop = i;
+                corner = x;
+            }
+        }
+        if (least == FLT_MAX) break;
+        hull[drop] = corner;
+        hull.erase(hull.begin() + std::ptrdiff_t((drop + 1) % count));
+    }
+    std::array<glm::vec3, 4> lines{};
+    if (hull.size() < 3 || hull.size() > 4) return lines;
+    for (size_t i = 0; i < hull.size(); ++i) {
+        const glm::vec2 a = hull[i], side = glm::normalize(hull[(i + 1) % hull.size()] - a);
+        const glm::vec2 inside(-side.y, side.x);
+        lines[i] = glm::vec3(inside, -glm::dot(inside, a));
+    }
+    return lines;
+}
+
+} // namespace
+
 void ShadowSetup::buildCascades(FrameData& frame, float sceneTop, const glm::vec3& lightDir, uint32_t lightIndex,
-                                uint32_t slot, GpuDirectionalLight& gpu) const
+                                uint32_t slot, GpuDirectionalLight& gpu)
 {
     const RendererSettings& settings = *m_settings;
     const CameraData& cam = frame.camera;
@@ -43,6 +106,10 @@ void ShadowSetup::buildCascades(FrameData& frame, float sceneTop, const glm::vec
     const uint32_t baseLayer = slot * n;
     const glm::vec3 up = std::abs(lightDir.y) > 0.99f ? glm::vec3(0, 0, 1) : glm::vec3(0, 1, 0);
     const float tanHalf = std::tan(cam.fovY * 0.5f);
+
+    // (Rays hit surfaces outside the view, which look the cascades up too.)
+    const bool viewOnly = settings.shadowViewOnly && !(m_canTrace && settings.rayTracing);
+    int viewOnlyCascades = 0;
 
     float prevSplit = nearP;
     float prevBegin = 0.0f; // where the previous cascade's range starts (0 for the first, like the shader)
@@ -73,7 +140,29 @@ void ShadowSetup::buildCascades(FrameData& frame, float sceneTop, const glm::vec
         // rotates, which (with texel snapping below) stops shadow edges shimmering.
         float radius = 0.0f;
         for (const auto& v : corners) radius = std::max(radius, glm::length(v - centroid));
+        // Cascades that are kept for a few frames: room for the camera to move.
+        const uint32_t viewIndex = baseView + c;
+        const bool far = c >= 2 && settings.shadowFarInterval > 1;
+        if (far) radius *= 1.04f;
         radius = std::ceil(radius * 16.0f) / 16.0f;
+
+        gpu.cascadeSplits[c] = split;
+        prevBegin = c == 0 ? 0.0f : prevSplit;
+        prevSplit = split;
+        Kept& kept = m_kept[viewIndex];
+        if (far && resting(kept, frame, settings.shadowFarInterval, c)) {
+            bool covers = glm::dot(kept.lightDirection, lightDir) > 0.9999f; // (0.8 degrees: not another light)
+            for (const glm::vec3& corner : corners) {
+                const glm::vec4 at = kept.viewProj * glm::vec4(corner, 1.0f); // (orthographic: w = 1)
+                covers = covers && std::abs(at.x) <= 1.0f && std::abs(at.y) <= 1.0f && at.z >= 0.0f && at.z <= 1.0f;
+            }
+            if (covers) {
+                frame.lights->shadowViews[viewIndex] = kept.viewProj;
+                gpu.cascadeTexel[c] = kept.texelSize;
+                ++frame.keptShadowViews;
+                continue;
+            }
+        }
 
         const glm::vec3 eye = centroid - lightDir * (radius + casterMargin);
         const glm::mat4 view = glm::lookAt(eye, centroid, up);
@@ -88,10 +177,10 @@ void ShadowSetup::buildCascades(FrameData& frame, float sceneTop, const glm::vec
         proj[3][1] += offset.y;
 
         const glm::mat4 vp = proj * view;
-        const uint32_t viewIndex = baseView + c;
         frame.lights->shadowViews[viewIndex] = vp;
         ShadowView sv;
         sv.viewProj = vp;
+        sv.texelSize = 2.0f * radius / res;
         sv.frustum = Frustum::fromMatrix(vp);
         // Directional shadow pipelines use depth clamp, so casters between the
         // sun and the cascade (beyond casterMargin, e.g. a distant mountain at
@@ -114,23 +203,40 @@ void ShadowSetup::buildCascades(FrameData& frame, float sceneTop, const glm::vec
             const glm::vec3 p0 = centroid - lightDir * (radius + reach);
             sv.frustum.planes[4] = glm::vec4(lightDir, -glm::dot(lightDir, p0));
         }
+        if (viewOnly && !far && c + 1 < n) {
+            // What is looked up lies in the slice, or is close to a surface
+            // there: the ground that lights it (veGroundBounceVisibility: up to
+            // 4.3 m away), a normal offset, the filter's texels.
+            const float margin = 4.5f + 4.0f * sv.texelSize;
+            std::vector<glm::vec2> seen;
+            for (const glm::vec3& corner : corners) seen.emplace_back(view * glm::vec4(corner, 1.0f));
+            const std::array<glm::vec3, 4> lines = linesAround(seen);
+            // The view matrix's first two rows: a view space x or y as a plane in the world.
+            const glm::vec4 x(view[0][0], view[1][0], view[2][0], view[3][0]), y(view[0][1], view[1][1], view[2][1], view[3][1]);
+            for (size_t i = 0; i < lines.size(); ++i) {
+                const glm::vec3 l = lines[i];
+                if (l.x == 0.0f && l.y == 0.0f) continue;
+                sv.frustum.planes[i] = l.x * x + l.y * y + glm::vec4(0.0f, 0.0f, 0.0f, l.z + margin);
+                // The same line in clip space (orthographic, and as wide as it is high).
+                const float scale = proj[0][0], flip = scale / proj[1][1];
+                sv.outside[i] = glm::vec4(l.x, l.y * flip, (l.z + margin) * scale - l.x * proj[3][0] - l.y * flip * proj[3][1], 0.0f);
+            }
+            viewOnlyCascades = static_cast<int>(c) + 1;
+        }
         sv.viewIndex = viewIndex;
         sv.layer = baseLayer + c;
         sv.lightIndex = lightIndex;
-        sv.texelSize = 2.0f * radius / res;
         sv.lightDirection = lightDir;
         sv.slice = {sliceStart, split};
         frame.shadowViews.push_back(sv);
 
-        gpu.cascadeSplits[c] = split;
-        gpu.cascadeTexel[c] = 2.0f * radius / res;
-        prevBegin = c == 0 ? 0.0f : prevSplit;
-        prevSplit = split;
+        gpu.cascadeTexel[c] = sv.texelSize;
+        kept = {true, frame.frameNumber, vp, cam.position, lightDir, sv.texelSize, 0.0f};
     }
-    gpu.shadow = glm::ivec4(static_cast<int>(baseView), static_cast<int>(n), static_cast<int>(baseLayer), 0);
+    gpu.shadow = glm::ivec4(static_cast<int>(baseView), static_cast<int>(n), static_cast<int>(baseLayer), viewOnlyCascades);
 }
 
-void ShadowSetup::buildSkyView(FrameData& frame, float sceneTop) const
+void ShadowSetup::buildSkyView(FrameData& frame, float sceneTop)
 {
     const RendererSettings& settings = *m_settings;
     frame.globals.skyVisibility = glm::vec4(0.0f);
@@ -138,6 +244,20 @@ void ShadowSetup::buildSkyView(FrameData& frame, float sceneTop) const
     const CameraData& cam = frame.camera;
     const float res = static_cast<float>(settings.directionalShadowResolution);
     const float range = settings.skyVisibilityRange;
+    const uint32_t layer = settings.maxShadowedDirectionalLights * settings.cascadeCount; // the layer after the cascades' (Renderer::createShadowMaps)
+    auto describe = [&](float covered) {
+        frame.globals.skyVisibility = glm::vec4(std::min(settings.skyVisibilityStrength, 1.0f), covered, static_cast<float>(layer),
+                                                std::max(settings.skyVisibilityRadius, 0.1f));
+    };
+    const glm::vec3 moved = glm::abs(cam.position - m_keptSky.camera);
+    const float aside = std::max(moved.x, moved.z);
+    if (m_keptSky.range == range && aside < 1.0f && moved.y < 1.0f &&
+        resting(m_keptSky, frame, settings.shadowFarInterval > 1 ? settings.shadowFarInterval * 2 : 1, 1)) {
+        frame.lights->shadowViews[kSkyVisibilityView] = m_keptSky.viewProj;
+        ++frame.keptShadowViews;
+        describe(range - aside); // (what it still covers all around the camera)
+        return;
+    }
     // From above everything drawn (what is higher still lands in the map:
     // depth clamp) down to well below the camera.
     const float top = std::max(sceneTop > -FLT_MAX ? sceneTop + settings.shadowInstanceHeight : cam.position.y + 100.0f, cam.position.y + 20.0f);
@@ -162,12 +282,12 @@ void ShadowSetup::buildSkyView(FrameData& frame, float sceneTop) const
         sv.frustum.planes[4] = glm::vec4(0.0f, 0.0f, 0.0f, 1e30f);
     }
     sv.viewIndex = kSkyVisibilityView;
-    sv.layer = settings.maxShadowedDirectionalLights * settings.cascadeCount; // the layer after the cascades' (Renderer::createShadowMaps)
+    sv.layer = layer;
     sv.sky = true;
     sv.texelSize = 2.0f * range / res;
     frame.shadowViews.push_back(sv);
-    frame.globals.skyVisibility = glm::vec4(std::min(settings.skyVisibilityStrength, 1.0f), range, static_cast<float>(sv.layer),
-                                            std::max(settings.skyVisibilityRadius, 0.1f));
+    m_keptSky = {true, frame.frameNumber, vp, cam.position, glm::vec3(0.0f, -1.0f, 0.0f), sv.texelSize, range};
+    describe(range);
 }
 
 void ShadowSetup::buildPointFaces(FrameData& frame, uint32_t lightIndex, uint32_t cube, GpuPointLight& gpu) const

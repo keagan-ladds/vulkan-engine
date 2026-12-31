@@ -273,6 +273,7 @@ Engine::Engine(const EngineConfig& config) : m_config(config)
     }
     if (const char* a = std::getenv("VE_ASYNC_PIPELINES"); a && *a) rs.asyncPipelines = a[0] != '0';
     if (const char* a = std::getenv("VE_DEPTH_PREPASS"); a && *a) rs.depthPrepass = a[0] != '0';
+    if (const char* a = std::getenv("VE_SHADOW_VIEW_ONLY"); a && *a) rs.shadowViewOnly = a[0] != '0';
     if (const char* a = std::getenv("VE_SURFACE_PASS"); a && *a) rs.surfacePass = a[0] != '0';
     if (const char* a = std::getenv("VE_SOFTWARE_ANISOTROPY"); a && *a) rs.softwareAnisotropy = a[0] != '0';
     if (const char* t = std::getenv("VE_RAY_TRACING"); t && *t) rs.rayTracing = t[0] != '0';
@@ -304,6 +305,9 @@ Engine::Engine(const EngineConfig& config) : m_config(config)
     // VE_FRAME_GENERATION=0..5: frames DLSS makes up between rendered ones; VE_LOW_LATENCY=0|1|2 (LowLatency).
     if (const char* g = std::getenv("VE_FRAME_GENERATION"); g && *g) rs.frameGeneration = uint32_t(std::clamp(std::atoi(g), 0, 5));
     if (const char* l = std::getenv("VE_LOW_LATENCY"); l && *l) rs.lowLatency = LowLatency(std::clamp(std::atoi(l), 0, 2));
+    // VE_HDR=0 / 1: HDR output; VE_HDR_PEAK=<cd/m2>: the display's brightest.
+    if (const char* h = std::getenv("VE_HDR"); h && *h) rs.hdrOutput = h[0] == '1';
+    if (const char* p = std::getenv("VE_HDR_PEAK"); p && *p) rs.hdrPeak = std::strtof(p, nullptr);
     // VE_CAMERA_PROBE=0 / 1: the reflection probe that follows the camera (A/B frames).
     if (const char* cp = std::getenv("VE_CAMERA_PROBE"); cp && *cp) rs.reflectionProbes.cameraProbe = cp[0] == '1';
     // VE_PROBE_DIFFUSE=0: reflection probes don't light their rooms.
@@ -409,6 +413,9 @@ void Engine::benchFrame(float cpuMs)
               n, b.threadMs / n, b.cpuMs / n, b.cpuMax, b.waitMs / n, b.submitMs / n, b.physicsMs / n, b.gpuMs / n);
     const InstanceStats& is = m_renderer->instances().stats();
     log::info("[bench] instances {} (camera draws {}, shadow draws {})", is.instances, is.visibleCamera, is.visibleShadow);
+    log::info("[bench] instance triangles: camera {}k (per LOD {}k / {}k / {}k / {}k), shadows {}k",
+              (is.trianglesLod[0] + is.trianglesLod[1] + is.trianglesLod[2] + is.trianglesLod[3]) / 1000, is.trianglesLod[0] / 1000,
+              is.trianglesLod[1] / 1000, is.trianglesLod[2] / 1000, is.trianglesLod[3] / 1000, is.trianglesShadow / 1000);
     const RenderStats& rs = m_renderer->stats();
     log::info("[bench] draw calls {} (shadow {}, indirect {}), objects {} ({} batched static)", rs.drawCalls, rs.shadowDrawCalls,
               is.drawCalls, rs.totalObjects, rs.staticObjects);
@@ -481,6 +488,7 @@ void Engine::pollEvents()
         m_window->processEvent(e);
     }
     if (m_window->consumeResized()) m_renderer->onResize();
+    if (m_window->consumeRefocused()) m_renderer->onFocus();
     if (m_window->shouldClose()) {
         if (!onCloseRequested || onCloseRequested()) m_running = false;
         else m_window->cancelClose();

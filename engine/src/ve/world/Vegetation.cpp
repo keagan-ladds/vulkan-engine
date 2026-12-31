@@ -280,7 +280,7 @@ std::shared_ptr<const FoliageMeshes> FoliageType::meshes(Renderer& r)
     m_meshKey = std::move(key);
     m_windApplied = glm::vec3(-1.0f); // new materials
     const std::string owner = "FoliageType '" + gameObject().name() + "'";
-    m_meshes = buildMeshes(r, mesh, library, owner);
+    m_meshes = buildMeshes(r, mesh, library, owner, impostor);
     // Extra states: "Name = library name or glTF path(s)"; a spec with a '.' is a file.
     m_stateMeshes.clear();
     for (const std::string& entry : str::split(states, ';')) {
@@ -290,7 +290,7 @@ std::shared_ptr<const FoliageMeshes> FoliageType::meshes(Renderer& r)
         std::shared_ptr<const FoliageMeshes> sm;
         if (!spec.empty()) {
             const bool file = spec.find('.') != std::string::npos;
-            sm = buildMeshes(r, file ? spec : std::string(), file ? std::string() : spec, owner + " state '" + name + "'");
+            sm = buildMeshes(r, file ? spec : std::string(), file ? std::string() : spec, owner + " state '" + name + "'", false);
             if (!sm) log::warnOnce(owner + ": state '" + name + "' has no meshes (" + spec + ")");
         }
         m_stateMeshes.push_back({name, sm ? sm : std::make_shared<FoliageMeshes>()});
@@ -315,7 +315,7 @@ void FoliageType::applyWind()
 }
 
 std::shared_ptr<const FoliageMeshes> FoliageType::buildMeshes(Renderer& r, const std::string& meshPath, const std::string& libraryName,
-                                                              const std::string& owner)
+                                                              const std::string& owner, bool bakeImpostor)
 {
     auto out = std::make_shared<FoliageMeshes>();
     std::vector<MeshData> hulls; // per variant, for ConvexHull
@@ -363,14 +363,15 @@ std::shared_ptr<const FoliageMeshes> FoliageType::buildMeshes(Renderer& r, const
                     c.simplify.push_back({.ratio = std::pow(0.35f, float(k)), .maxError = 0.08f * float(k)});
             }
             c.cookedImpostor = v.cooked && v.cooked->impostor.valid() ? &v.cooked->impostor : nullptr;
-            if (impostor && !c.cookedImpostor)
+            if (bakeImpostor && !c.cookedImpostor)
                 log::infoOnce(owner + ": the impostor of " + meshPath + " is baked at load: add {\"impostor\": true} to " + meshPath +
                               ".model to cook it");
             if (levelCount == 0) levelCount = v.levels.size() + c.simplify.size();
             c.levels = std::move(v.levels);
-            const bool withImpostor = impostor || c.cookedImpostor;
+            const bool withImpostor = bakeImpostor || c.cookedImpostor;
             c.maxLevels = withImpostor ? size_t(std::clamp(meshLevels, 1, 3)) : 4;
-            c.impostor = impostor;
+            c.impostor = bakeImpostor;
+            c.impostorSettings = v.impostorSettings;
             const size_t meshCount = std::min(c.levels.size() + c.simplify.size(), c.maxLevels);
             for (size_t i = 0; i < 4; ++i) c.switches.push_back(threshold(i));
             // Mesh levels cut short (meshLevels): the impostor takes over the
@@ -388,7 +389,7 @@ std::shared_ptr<const FoliageMeshes> FoliageType::buildMeshes(Renderer& r, const
                 log::warnOnce(owner + ": some variants have *_COL shapes and some don't: colliders ignored");
         }
         log::info("{}: {} variant(s) from {}, {} level(s){}, {} authored collider(s)", owner, model.variants.size(), meshPath,
-                  levelCount, !model.cooked.empty() ? " (cooked LODs)" : impostor ? " + impostor" : "", authoredColliders.size());
+                  levelCount, !model.cooked.empty() ? " (cooked LODs)" : bakeImpostor ? " + impostor" : "", authoredColliders.size());
     } else {
         return nullptr;
     }
@@ -1430,7 +1431,7 @@ void registerVegetationTypes(TypeRegistry& r)
             .tooltip("> viewDistance: drawn on to here (m) as impostors from per-sector far lists (no colliders); 0 = off");
         t.field("farMaxInstances", &FoliageType::farMaxInstances).range(0.0f, 1e7f).tooltip("0 = estimate");
         t.field("seed", &FoliageType::seed).tooltip("0 = from the object name");
-        t.field("states", &FoliageType::states).assets(".gltf .glb").texts(";", '=', "model or MeshLibrary name").tooltip("extra looks by name (Stump, Picked): a model file, or a MeshLibrary name");
+        t.field("states", &FoliageType::states).assets(".gltf .glb").texts(";", '=', "model or MeshLibrary name").tooltip("extra looks by name (Picked, Burnt): a model file, or a MeshLibrary name. They get no impostor of their own");
         t.field("promoteDistance", &FoliageType::promoteDistance).range(0.0f, 200.0f)
             .tooltip("> 0: instances this close to the player become GameObjects (with a FoliageLink)");
         t.field("promoteType", &FoliageType::promoteType).choices(classChoices).tooltip("registered GameObject type to promote to (empty = plain)");

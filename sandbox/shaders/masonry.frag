@@ -1,5 +1,6 @@
 #version 460
 // @ve-ray-tracing (also built with ray-traced directional shadows: cmake/Shaders.cmake)
+// @ve-light-visibility (drops only what depth_prepass.frag drops: lit once per pixel, with stored shadows)
 // =============================================================================
 // masonry.frag - a wall of hand-made blocks (mud brick, rough stone) with a
 // coat of render (mud or lime plaster) that has partly fallen off it.
@@ -57,6 +58,7 @@ layout(location = 5) flat in float inLodFade;
 
 layout(location = 0) out vec4 outColor;
 layout(location = 1) out vec4 outGBuffer; // thin G-buffer (see ve.glsl)
+layout(location = 2) out vec4 outAlbedo;  // SceneAlbedo (see ve.glsl)
 
 float hash12(vec2 p)
 {
@@ -219,4 +221,5 @@ void main()
     veApplyDecals(s, Ng, dPdx, dPdy, ~floatBitsToUint(m.params[3].w));
     outColor = vec4(veEvaluateLighting(s), 1.0);
     outGBuffer = veGBuffer(s.normal, s.roughness);
+    outAlbedo = veGBufferAlbedo(s.albedo, s.metallic);
 }

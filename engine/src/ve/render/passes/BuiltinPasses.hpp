@@ -64,6 +64,8 @@ public:
 class ShadowPass : public RenderPass {
 public:
     ShadowPass() : RenderPass("Shadows", RenderStage::Shadow) {}
+    ~ShadowPass() override;
+    void setup(RenderGraph& graph) override;
     void declare(PassBuilder& builder) override;
     void execute(RenderContext& ctx) override;
     void onGui() override;
@@ -82,6 +84,7 @@ private:
     /// instance batches, (other casters), end.
     void recordView(RenderContext& ctx, ViewJob& job, bool worker);
 
+    PipelineHandle m_outsidePipeline;     ///< fills the part of a cascade nobody looks up (ShadowView::outside)
     std::vector<uint32_t> m_casters;      ///< this frame's shadow-casting items
     std::vector<uint32_t> m_lightCasters; ///< the current point light's casters (in range)
     std::vector<ViewJob> m_jobs;          ///< this frame's views to render ([0, m_jobCount))
@@ -326,6 +329,22 @@ public:
 private:
     uint32_t m_made = 0;
     uint64_t m_lastFrame = ~0ull;
+};
+
+/// On an HDR display (Renderer::hdrFrame()): turns the finished frame from linear
+/// colour into the display's signal, after the interface. Does nothing otherwise.
+class DisplayEncodePass : public RenderPass {
+public:
+    DisplayEncodePass() : RenderPass("Display signal", RenderStage::Overlay, (1 << 20) - 1) { runsWhileLoading = true; }
+    ~DisplayEncodePass() override;
+    void declare(PassBuilder& builder) override;
+    void execute(RenderContext& ctx) override;
+    /// Draws the backbuffer's signal into the target being rendered to (in the display's format).
+    void draw(RenderContext& ctx);
+
+private:
+    PipelineHandle m_pipeline;
+    VkFormat m_format = VK_FORMAT_UNDEFINED; ///< m_pipeline's
 };
 
 /// Copies the picture before the interface is drawn over it, in frames with

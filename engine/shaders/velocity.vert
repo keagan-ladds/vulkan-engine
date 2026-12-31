@@ -21,4 +21,5 @@ void main()
     outCurrent = frame.viewProj * world;
     outPrevious = frame.prevViewProj * (pc.prevModel * vec4(inPosition, 1.0));
     gl_Position = outCurrent;
+    gl_Position.z *= 1.0005; // (reversed Z: a hair nearer, so the surface itself passes the depth test and what it hides does not)
 }

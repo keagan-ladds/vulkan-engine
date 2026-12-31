@@ -143,6 +143,27 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   move it.
 
 ### Changed
+- **Dense vegetation draws much faster**, with and without ray tracing (docs/01-architecture.md 5.6, 5.6a, 5.6b):
+  - Impostors, and the game's own fragment programs in `.material` files and grass, go through the depth pre-pass. The game's own need
+    the marker `// @ve-light-visibility`, which says they drop the pixels the built-in program drops; the log names a
+    grass without it. If yours has the marker and discards more than that, take it out. Test: `render.depth_prepass`.
+  - `RendererSettings::rayTracingMicromaps`: opacity micromaps let rays pass the holes of leaves without a shader, on GPUs that have them.
+    Env `VE_OPACITY_MICROMAPS`. Test: `render.ray_traced_micromaps`.
+  - `RendererSettings::shadowFarInterval`: far shadow cascades are drawn every second frame, in turn, the sky
+    visibility map every fourth; 1 draws all of them every frame. `RenderStats::shadowViewsKept`. Test: `render.far_shadow_interval`.
+  - Motion vectors skip hidden pixels before their shader runs.
+  - `RendererSettings::shadowViewOnly`: without ray tracing, the near shadow cascades hold only what can fall into the
+    view. Shaders of your own that look the sun's shadow up far outside the view (`veDirectionalShadow` on points that
+    aren't on screen) find it dark there: switch it off, or use the cascades from `shadow.w` on. Env `VE_SHADOW_VIEW_ONLY`.
+    Test: `render.shadow_view_only`.
+  - Ray-traced sun shadows share their rays between neighbouring pixels (`veRtDirectionalShadowShared`).
+  - Shadow casters with translucent leaves read fewer textures: `veStandardShadowCaster` does what `veStandardCutout` and
+    `veStandardShadowTransmission` do together. A shadow shader of your own that calls both still works; calling it instead is faster.
+  - `Renderer::FullscreenPipelineDesc::vertex` and `depthWrite`: passes that cover part of their target, or write depth.
+- **Other looks of a plant (`FoliageType::states`) get no impostor** from the type's `impostor`: they are drawn as meshes at every
+  distance. Each took as much video memory as the plant's own. A model whose `.model` file has `"impostor": true` keeps it.
+  Test: `world.foliage_state_meshes`.
+- `VE_BENCH` prints the triangles instances draw, per LOD and in shadow maps (`InstanceStats::trianglesLod`, `trianglesShadow`).
 - **Play (F2) in `veditor` plays in the editor's view**; **Play standalone** (Shift+F2, Game menu, toolbar) runs the
   game in a window and process of its own, as Play did before. A game's own Quit (`Engine::quit()`) now only stops
   playing instead of closing the editor and losing unsaved work, and Stop puts `Time::timeScale` back. New:
@@ -346,6 +367,15 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   every normal. A project that worked around it with a `.texture` file keeps it.
 
 ### Added
+- **HDR output**: `RendererSettings::hdrOutput` shows the picture in HDR on displays in HDR mode (HDR10, or scRGB where that
+  is all there is): lamps, fire and the sun go past white up to the display's peak, the rest stays as bright as in SDR.
+  Off by default, and the SDR picture wherever it can't run (`Renderer::hdrActive()`, `hdrStatus()`): it follows the
+  system's switch when the window gets the keyboard back. `hdrPeak` (0 = what Windows says of the display),
+  `hdrSceneWhite`, `hdrInterfaceWhite`. Every tonemapper, LUT and view LUT works with it; Gran Turismo 7 natively. DLSS
+  Frame Generation runs on HDR10. Photos stay SDR pictures. Shaders: `ve_display.glsl`, `frame.display`. Env `VE_HDR`,
+  `VE_HDR_PEAK`. In video settings and Savanna's settings. Custom passes that draw into `Renderer::backbuffer()` with a
+  pipeline of their own: its format is `backbufferFormat()`, no longer the swapchain's, and changes when HDR goes on or off
+  (`FullscreenPass` sees to it). Tests: `render.hdr_output`, `render.frame_generation_hdr`.
 - **DLSS Frame Generation**: `RendererSettings::frameGeneration` frames made up between every two rendered ones (RTX 40: one,
   RTX 50: several), shown evenly spaced. Off by default and wherever it can't run. Needs `nvngx_dlssg` next to the
   program (copied with `VE_DLSS_SDK_DIR`). Env `VE_FRAME_GENERATION`. Test: `render.frame_generation`.
@@ -2040,6 +2070,14 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   `TerrainBiome`, `TerrainMaterial`.
 
 ### Fixed
+- **Shadows of translucent leaves flickered as the camera moved**: the pattern that lets their light through changed with what
+  else was in view (`veShadowLayerSeed`). Now it stays with the plant.
+- **Impostors baked when a scene loads are compressed and cached at last**: the job found the impostor gone and gave up, so every atlas
+  took 100 MB instead of 25 and was baked again at each load. The jungle takes 2.2 GB of video memory instead of 4.6
+  from its second load. Such bakes also follow the model's `impostorFrames`, `impostorResolution`, `impostorAlphaCutoff` and
+  `impostorBackground` now. Test: `render.impostor_cache`.
+- A marker (`// @ve-ray-tracing`, `// @ve-light-visibility`) added to a game's shader while the editor is open builds that variant with
+  the next code build, not only after CMake is run again.
 - `world.json` refused the smallest value of some settings (a delta's `"depth": 0.1`).
 - **A scene split into sector files loses no objects any more** (`WorldStreamer::sectorFolder`). Saving deleted a
   sector file that couldn't be read, such as one with a merge conflict: now it is left alone and named in the status,

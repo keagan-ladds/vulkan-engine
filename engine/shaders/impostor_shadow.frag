@@ -27,11 +27,11 @@ void main()
     // Translucent leaves let light through, as veStandardShadowTransmission:
     // that share of the shadow's texels is discarded at random (PCF averages it).
     if ((frame.lightCounts.w & 4u) != 0u) return; // RendererSettings::translucency off
-    float t = veSampleLod(m.textures[1], uv, 0.0).a / max(a.a, 1e-4);
-    t *= dot(a.rgb * m.params[2].rgb, vec3(0.2126, 0.7152, 0.0722));
-    if (t <= 0.0) return;
+    float t = dot(a.rgb * m.params[2].rgb, vec3(0.2126, 0.7152, 0.0722));
     uvec2 p = uvec2(gl_FragCoord.xy) * uvec2(1664525u, 1013904223u);
     uint h = (p.x ^ p.y ^ 0x5bd1e995u) * 0x2c1b3c6du;
     h ^= h >> 15u; h *= 0x297a2d39u; h ^= h >> 12u;
-    if (float(h >> 8u) * (1.0 / 16777216.0) < clamp(t, 0.0, 1.0)) discard;
+    float r = float(h >> 8u) * (1.0 / 16777216.0);
+    // (The leaves' own share, at most 1, only takes away: it is read where it can still decide.)
+    if (r < t / max(a.a, 1e-4) && r < t * veSampleLod(m.textures[1], uv, 0.0).a / max(a.a, 1e-4)) discard;
 }

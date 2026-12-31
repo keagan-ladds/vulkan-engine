@@ -198,11 +198,9 @@ Taken from what the jungle set cost, not measured for these plants.
 Two limits from the jungle work apply:
 
 - **Impostor memory.** Every variant of every tree layer gets a 3072 x 3072
-  atlas of about 100 MB, and its stump gets another. Nine tree kinds at three
-  variants would be 27 atlases and as many again for stumps: over 5 GB. Either
-  hold trees to two variants, or make the two engine changes noted in
-  [20-jungle-foliage.md](20-jungle-foliage.md) first (no impostor for stumps;
-  an atlas size per layer).
+  atlas: 25 MB compressed, about 100 MB the first time, until it is. Nine tree
+  kinds at three variants are 27 atlases, 0.7 GB; a model's `.model` file can
+  make its own smaller (`impostorResolution`). Stumps have none.
 - **Shadow cost.** The jungle's frame time went to crowns overhead filling the
   near shadow cascades. A savanna has open sky over the camera almost
   everywhere, so it should cost far less; that is an expectation, not a
@@ -384,8 +382,8 @@ motion vectors) a frame of the track view at 1600 x 900 took 3.7 s in one
 run and 6.6 s in another: opaque 1.7 s and sun shadows 0.6 s of the first. The
 jungle took 79 s at 960 x 540; with open sky overhead, the near shadow cascades
 no longer fill with leaf cards many layers deep. Peak memory was 4.4 GB, against
-the jungle's 6.8 GB; most of it is the impostor atlases of the 8 big-tree layers
-and their stumps (the small trees have none). Neither has been measured on a GPU.
+the jungle's 6.8 GB; most of it was the impostor atlases of the 8 big-tree layers
+and their stumps, which have none any more (nor do the small trees). Neither has been measured on a GPU.
 
 ### The vista
 
@@ -453,9 +451,7 @@ script and set `"maxInstances": 1048576` under `renderer` in `sandbox/game.vepro
 - The game's world (`scenes/savanna.json`) still grows its generated plants.
 - A green season: the atlases are dry-season colours. The scans' green maps
   could make a second set with the same layout.
-- Frame time on a real GPU, cooked impostors, and the two impostor engine
-  changes (none for stumps, a size per layer), which would allow three tree
-  variants.
+- Frame time on a real GPU, cooked impostors, and three tree variants.
 - The rock fig, and the kopjes' own plants: the euphorbia, aloe and sisal
   layers do not know where the rock patches are. A bare granite dome or
   outcrop (no scan of one is closed behind; it would have to be modelled).

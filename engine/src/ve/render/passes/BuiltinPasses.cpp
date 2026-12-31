@@ -82,7 +82,9 @@ void RayTracingPass::onGui()
     ImGui::SliderFloat("Instance distance (m)", &s.rayTracingDistance, 50.0f, 3000.0f, "%.0f", ImGuiSliderFlags_Logarithmic);
     int bias = static_cast<int>(s.rayTracingLodBias);
     if (ImGui::SliderInt("LOD bias", &bias, 0, 3)) s.rayTracingLodBias = static_cast<uint32_t>(bias);
+    if (renderer().device().features().opacityMicromaps) ImGui::Checkbox("Opacity micromaps", &s.rayTracingMicromaps);
     const RayTracingStats& st = rt.stats();
+    ImGui::Text("Micromaps: %u meshes (%.1f MB)", st.micromapMeshes, double(st.micromapBytes) / (1024.0 * 1024.0));
     ImGui::Text("BLAS: %u (%u pending, %u built, %u skinned refits)", st.blasCount, st.blasPending, st.blasBuilt, st.dynamicBlas);
     ImGui::Text("BLAS memory: %.1f MB (%u compacted, %u evicted)", double(st.blasBytes) / (1024.0 * 1024.0), st.blasCompacted, st.blasEvicted);
     ImGui::Text("TLAS: %u mesh instances, %u group slots, %u records (%.1f MB)", st.meshInstances, st.groupInstanceSlots,
@@ -111,6 +113,8 @@ void InstanceCullPass::onGui()
     const InstanceStats& s = renderer().instances().stats();
     ImGui::Text("Groups: %u   Batches: %u   Instances: %u", s.groups, s.batches, s.instances);
     ImGui::Text("Visible: %u camera, %u shadow (instance draws)", s.visibleCamera, s.visibleShadow);
+    ImGui::Text("Triangles: %.2f M camera, %.2f M shadow", double(s.trianglesLod[0] + s.trianglesLod[1] + s.trianglesLod[2] + s.trianglesLod[3]) * 1e-6,
+                double(s.trianglesShadow) * 1e-6);
     ImGui::Text("Indirect draws: %u", s.drawCalls);
     ImGui::Text("Camera per LOD: %u / %u / %u / %u", s.visibleLod[0], s.visibleLod[1], s.visibleLod[2], s.visibleLod[3]);
     RendererSettings& rs = renderer().settings();
@@ -129,6 +133,14 @@ void InstanceCullPass::onGui()
 // -----------------------------------------------------------------------------
 // ShadowPass
 // -----------------------------------------------------------------------------
+
+ShadowPass::~ShadowPass() { renderer().destroyPipeline(m_outsidePipeline); }
+
+void ShadowPass::setup(RenderGraph&)
+{
+    m_outsidePipeline = renderer().createFullscreenPipeline(
+        {.fragment = "", .depthFormat = Renderer::kShadowFormat, .depthWrite = true, .vertex = "shadow_outside.vert"});
+}
 
 void ShadowPass::declare(PassBuilder& b)
 {
@@ -303,6 +315,13 @@ void ShadowPass::recordView(RenderContext& ctx, ViewJob& job, bool worker)
     depth.clearValue = 1.0f;
     depth.layer = static_cast<int>(sv.layer);
     ctx.beginRendering({}, depth);
+    if (sv.outside != std::array<glm::vec4, 4>{}) {
+        // Nobody looks the map up there: with the nearest depth in it, the
+        // casters' pixels are rejected before they are shaded.
+        ctx.bindPipeline(m_outsidePipeline);
+        vkCmdPushConstants(ctx.cmd, r.pipelineLayout(), VK_SHADER_STAGE_ALL, 0, sizeof(sv.outside), sv.outside.data());
+        vkCmdDraw(ctx.cmd, 24, 1, 0, 0);
+    }
     // Slope-scaled depth bias pushes depth away from the light to avoid
     // "shadow acne". Point shadows write their own depth (distance) in the
     // fragment shader, where raster bias doesn't apply; they bias in the shader.
@@ -349,6 +368,9 @@ void ShadowPass::onGui()
     ImGui::SliderFloat("Depth bias constant", &s.shadowDepthBiasConstant, 0.0f, 10.0f);
     ImGui::SliderFloat("Depth bias slope", &s.shadowDepthBiasSlope, 0.0f, 10.0f);
     ImGui::SliderFloat("PCF radius (texels)", &s.shadowPcfRadius, 0.0f, 3.0f);
+    int interval = static_cast<int>(s.shadowFarInterval);
+    if (ImGui::SliderInt("Draw far cascades every", &interval, 1, 4, interval == 1 ? "frame" : "%d frames")) s.shadowFarInterval = static_cast<uint32_t>(interval);
+    ImGui::Checkbox("Near cascades hold only the view", &s.shadowViewOnly);
     ImGui::SliderFloat("Split lambda", &s.cascadeSplitLambda, 0.0f, 1.0f);
     ImGui::SliderFloat("Max distance", &s.maxShadowDistance, 20.0f, 1000.0f);
     ImGui::SliderFloat("Sun direction step (deg)", &s.shadowDirectionStep, 0.0f, 1.0f, "%.2f");
@@ -693,7 +715,9 @@ void VelocityPass::setup(RenderGraph& g)
         .vertexInput({&binding, 1}, attributes)
         .layout(r.pipelineLayout())
         .cull(CullMode::None)
-        .colorAttachment(VK_FORMAT_R16G16_SFLOAT);
+        .colorAttachment(VK_FORMAT_R16G16_SFLOAT)
+        .depthAttachment(Renderer::kDepthFormat)
+        .depthTest(true, false, VK_COMPARE_OP_GREATER_OR_EQUAL);
     m_pipeline = b.build(r.device().handle());
     vkDestroyShaderModule(r.device().handle(), vert, nullptr);
 
@@ -707,7 +731,9 @@ void VelocityPass::setup(RenderGraph& g)
         .vertexInput(bindings, positions)
         .layout(r.pipelineLayout())
         .cull(CullMode::None)
-        .colorAttachment(VK_FORMAT_R16G16_SFLOAT);
+        .colorAttachment(VK_FORMAT_R16G16_SFLOAT)
+        .depthAttachment(Renderer::kDepthFormat)
+        .depthTest(true, false, VK_COMPARE_OP_GREATER_OR_EQUAL);
     m_skinnedPipeline = sb.build(r.device().handle());
     vkDestroyShaderModule(r.device().handle(), skinnedVert, nullptr);
     vkDestroyShaderModule(r.device().handle(), frag, nullptr);
@@ -719,7 +745,9 @@ void VelocityPass::setup(RenderGraph& g)
         .vertexInput({&binding, 1}, attributes)
         .layout(r.pipelineLayout())
         .cull(CullMode::None)
-        .colorAttachment(VK_FORMAT_R16G16_SFLOAT);
+        .colorAttachment(VK_FORMAT_R16G16_SFLOAT)
+        .depthAttachment(Renderer::kDepthFormat)
+        .depthTest(true, false, VK_COMPARE_OP_GREATER_OR_EQUAL);
     m_windPipeline = wb.build(r.device().handle());
     vkDestroyShaderModule(r.device().handle(), windVert, nullptr);
 
@@ -730,7 +758,9 @@ void VelocityPass::setup(RenderGraph& g)
         .vertexInput({&binding, 1}, attributes)
         .layout(r.pipelineLayout())
         .cull(CullMode::None)
-        .colorAttachment(VK_FORMAT_R16G16_SFLOAT);
+        .colorAttachment(VK_FORMAT_R16G16_SFLOAT)
+        .depthAttachment(Renderer::kDepthFormat)
+        .depthTest(true, false, VK_COMPARE_OP_GREATER_OR_EQUAL);
     m_creaturePipeline = cb.build(r.device().handle());
     vkDestroyShaderModule(r.device().handle(), creatureVert, nullptr);
     vkDestroyShaderModule(r.device().handle(), windFrag, nullptr);
@@ -741,14 +771,17 @@ void VelocityPass::declare(PassBuilder& b)
     m_active = renderer().temporalAAActive() || renderer().activeVendorUpscaler() != nullptr;
     if (!m_active) return;
     b.use(m_velocity, Access::ColorAttachment);
-    b.use(renderer().sceneDepth(), Access::Sampled); // velocity.frag keeps only the visible surface
+    b.use(renderer().sceneDepth(), Access::DepthRead); // only the visible surface: hidden leaves are not even shaded
 }
 
 void VelocityPass::execute(RenderContext& ctx)
 {
     if (!m_active) return;
     // Cleared to "not moving" (TAA then reprojects with the camera).
-    ctx.beginRendering({{m_velocity, true, glm::vec4(100.0f)}});
+    DepthTarget depth;
+    depth.texture = renderer().sceneDepth();
+    depth.readOnly = true;
+    ctx.beginRendering({{m_velocity, true, glm::vec4(100.0f)}}, depth);
     const FrameData& f = *ctx.frame;
     if (!f.moving.empty()) {
         VkPipeline current = VK_NULL_HANDLE;
@@ -1003,9 +1036,49 @@ void UpscalePass::declare(PassBuilder& b)
     }
 }
 
+DisplayEncodePass::~DisplayEncodePass()
+{
+    renderer().destroyPipeline(m_pipeline);
+}
+
+void DisplayEncodePass::declare(PassBuilder& b)
+{
+    if (!renderer().hdrFrame()) return;
+    b.use(renderer().backbuffer(), Access::Sampled);
+    b.use(renderer().displayTarget(), Access::ColorAttachment);
+}
+
+void DisplayEncodePass::execute(RenderContext& ctx)
+{
+    if (!renderer().hdrFrame()) return;
+    ctx.beginRendering({{renderer().displayTarget()}});
+    draw(ctx);
+    ctx.endRendering();
+}
+
+void DisplayEncodePass::draw(RenderContext& ctx)
+{
+    Renderer& r = renderer();
+    const VkFormat format = graph().get(r.displayTarget()).desc.format;
+    if (!m_pipeline || m_format != format) {
+        r.destroyPipeline(m_pipeline);
+        m_pipeline = r.createFullscreenPipeline({.fragment = "display_encode.frag", .colorFormats = {format}});
+        m_format = format;
+    }
+    const struct { // display_encode.frag
+        uint32_t source;
+        float white, peak;
+        uint32_t scrgb;
+    } push{graph().sampled(r.backbuffer()), std::clamp(r.settings().hdrInterfaceWhite, 80.0f, 500.0f), r.hdrPeak(), r.hdrLinear() ? 1u : 0u};
+    ctx.bindPipeline(m_pipeline);
+    ctx.push(push);
+    ctx.drawFullscreen();
+}
+
 void HudlessPass::declare(PassBuilder& b)
 {
-    if (renderer().generatedFrames() > 0) b.use(renderer().backbuffer(), Access::TransferSrc);
+    if (renderer().generatedFrames() == 0) return;
+    b.use(renderer().backbuffer(), renderer().hdrFrame() ? Access::Sampled : Access::TransferSrc);
 }
 
 void HudlessPass::execute(RenderContext& ctx)
@@ -1014,6 +1087,31 @@ void HudlessPass::execute(RenderContext& ctx)
     if (r.generatedFrames() == 0) return;
     const FramePresenter::Frame& f = *r.frameImages();
     const VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    if (r.hdrFrame()) { // (as the display gets it: the backbuffer is linear)
+        auto* encode = graph().findPass<DisplayEncodePass>();
+        vk::imageBarrier(ctx.cmd, f.hudless.handle, range, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                         VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_NONE, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                         VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+        VkRenderingAttachmentInfo color{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+        color.imageView = f.hudless.view;
+        color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        color.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        const VkExtent2D extent{f.hudless.extent.width, f.hudless.extent.height};
+        VkRenderingInfo rendering{VK_STRUCTURE_TYPE_RENDERING_INFO};
+        rendering.renderArea = {{0, 0}, extent};
+        rendering.layerCount = 1;
+        rendering.colorAttachmentCount = 1;
+        rendering.pColorAttachments = &color;
+        vkCmdBeginRendering(ctx.cmd, &rendering);
+        ctx.setViewport(extent);
+        if (encode) encode->draw(ctx);
+        vkCmdEndRendering(ctx.cmd);
+        vk::imageBarrier(ctx.cmd, f.hudless.handle, range, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                         VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                         VK_ACCESS_2_SHADER_READ_BIT);
+        return;
+    }
     vk::imageBarrier(ctx.cmd, f.hudless.handle, range, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                      VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_NONE, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
     VkImageCopy region{};
@@ -1030,7 +1128,7 @@ void FrameGenerationPass::declare(PassBuilder& b)
 {
     Renderer& r = renderer();
     if (r.generatedFrames() == 0) return;
-    b.use(r.backbuffer(), Access::Sampled);
+    b.use(r.displayTarget(), Access::Sampled);
     b.use(r.sceneDepth(), Access::Sampled);
     if (const auto* up = graph().findPass<UpscalePass>(); up && up->motion() != kNoTexture) b.use(up->motion(), Access::Sampled);
 }
@@ -1046,7 +1144,7 @@ void FrameGenerationPass::execute(RenderContext& ctx)
     const FramePresenter::Frame& images = *r.frameImages();
     const GraphTexture& depth = graph().get(r.sceneDepth());
     const GraphTexture& motion = graph().get(up->motion());
-    const GraphTexture& frame = graph().get(r.backbuffer());
+    const GraphTexture& frame = graph().get(r.displayTarget());
     const FrameData& f = *ctx.frame;
 
     const VkExtent2D size{images.rendered.extent.width, images.rendered.extent.height};
@@ -1058,6 +1156,7 @@ void FrameGenerationPass::execute(RenderContext& ctx)
     in.hudless = plain(images.hudless, images.hudless.view);
     in.depth = imageRef(depth);
     in.motion = imageRef(motion);
+    in.hdr = r.hdrFrame();
     in.count = count;
     in.jitter = glm::vec2(f.globals.jitter) * glm::vec2(f.globals.screenSize);
     in.viewToClip = f.camera.proj;
@@ -1317,6 +1416,16 @@ void CompositePass::execute(RenderContext& ctx)
 
 void CompositePass::onGui()
 {
+    Renderer& r = renderer();
+    RendererSettings& s = r.settings();
+    ImGui::Checkbox("HDR output", &s.hdrOutput);
+    if (s.hdrOutput) {
+        ImGui::SameLine();
+        ImGui::TextDisabled("%s", r.hdrStatus().c_str());
+        ImGui::SliderFloat("Display peak", &s.hdrPeak, 0.0f, 4000.0f, s.hdrPeak > 0.0f ? "%.0f cd/m2" : "as the system says");
+        ImGui::SliderFloat("Scene white", &s.hdrSceneWhite, 80.0f, 500.0f, "%.0f cd/m2");
+        ImGui::SliderFloat("Interface white", &s.hdrInterfaceWhite, 80.0f, 500.0f, "%.0f cd/m2");
+    }
     if (m_graded != kNoTexture) ImGui::TextDisabled("Graded input: tonemapping is done by the grading pass");
     ImGui::SliderFloat("Exposure", &exposure, 0.05f, 8.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
     ImGui::SliderFloat("Contrast", &contrast, 0.5f, 1.5f);

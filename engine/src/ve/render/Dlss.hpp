@@ -29,6 +29,7 @@ struct FrameGenerationInputs {
     UpscaleImage depth;    ///< Reversed-Z depth (render size), SHADER_READ_ONLY_OPTIMAL.
     UpscaleImage motion;   ///< RG16F motion (render size; last frame's UV minus this frame's), SHADER_READ_ONLY_OPTIMAL.
     UpscaleImage output;   ///< The made-up frame (frame's size and format, storage usage), GENERAL.
+    bool hdr = false;      ///< The images hold an HDR10 signal (Rec.2020, PQ) instead of sRGB.
     uint32_t count = 1;    ///< Frames made up between the two, 1..maxGeneratedFrames().
     uint32_t index = 1;    ///< Which of them this is, 1..count, in time order. Ask for all, in order.
     glm::vec2 jitter{0.0f}; ///< As UpscaleInputs::jitter.

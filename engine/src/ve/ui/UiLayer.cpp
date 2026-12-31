@@ -11,6 +11,7 @@
 #include "ve/core/Log.hpp"
 #include "ve/core/Window.hpp"
 #include "ve/physics/Physics.hpp"
+#include "ve/gfx/Pipeline.hpp"
 #include "ve/render/Renderer.hpp"
 #include "ve/scene/Components.hpp"
 #include "ve/scene/Scene.hpp"
@@ -61,7 +62,7 @@ void UiLayer::init(Engine& engine)
     m_windowless = !engine.window().handle();
     if (!m_windowless) ImGui_ImplSDL2_InitForVulkan(engine.window().handle());
 
-    g_uiFormat = r.swapchain().format();
+    g_uiFormat = r.swapchain().sdrFormat(); // (HDR displays: UiPass has a pipeline of its own)
     ImGui_ImplVulkan_InitInfo info{};
     info.ApiVersion = VK_API_VERSION_1_3;
     info.Instance = r.device().instance();
@@ -364,6 +365,54 @@ void UiPass::declare(PassBuilder& b)
     b.use(renderer().backbuffer(), Access::ColorAttachment);
 }
 
+UiPass::~UiPass()
+{
+    const VkDevice device = renderer().device().handle();
+    renderer().destroyPipeline(m_hdrPipeline);
+    if (m_hdrLayout) vkDestroyPipelineLayout(device, m_hdrLayout, nullptr);
+    if (m_hdrSetLayout) vkDestroyDescriptorSetLayout(device, m_hdrSetLayout, nullptr);
+}
+
+// The backend's pipeline, for the float image an HDR frame is drawn into. The layouts must match the
+// backend's (it binds its descriptor sets and pushes its constants with its own).
+void UiPass::createHdrPipeline()
+{
+    Renderer& r = renderer();
+    const VkDevice device = r.device().handle();
+    VkDescriptorSetLayoutBinding image{};
+    image.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    image.descriptorCount = 1;
+    image.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    VkDescriptorSetLayoutCreateInfo set{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+    set.bindingCount = 1;
+    set.pBindings = &image;
+    VK_CHECK(vkCreateDescriptorSetLayout(device, &set, nullptr, &m_hdrSetLayout));
+    const VkPushConstantRange push{VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(float) * 4};
+    VkPipelineLayoutCreateInfo layout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+    layout.setLayoutCount = 1;
+    layout.pSetLayouts = &m_hdrSetLayout;
+    layout.pushConstantRangeCount = 1;
+    layout.pPushConstantRanges = &push;
+    VK_CHECK(vkCreatePipelineLayout(device, &layout, nullptr, &m_hdrLayout));
+
+    const VkVertexInputBindingDescription binding{0, sizeof(ImDrawVert), VK_VERTEX_INPUT_RATE_VERTEX};
+    const VkVertexInputAttributeDescription attributes[3] = {
+        {0, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(ImDrawVert, pos)},
+        {1, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(ImDrawVert, uv)},
+        {2, 0, VK_FORMAT_R8G8B8A8_UNORM, offsetof(ImDrawVert, col)},
+    };
+    const VkShaderModule vs = r.loadShader("interface.vert"), fs = r.loadShader("interface.frag");
+    m_hdrPipeline = PipelineBuilder()
+                        .shaders(vs, fs)
+                        .vertexInput({&binding, 1}, attributes)
+                        .cull(CullMode::None)
+                        .colorAttachment(r.backbufferFormat(), BlendMode::AlphaBlend)
+                        .layout(m_hdrLayout)
+                        .build(device);
+    vkDestroyShaderModule(device, vs, nullptr);
+    vkDestroyShaderModule(device, fs, nullptr);
+}
+
 void UiPass::execute(RenderContext& ctx)
 {
     ImGui::Render();
@@ -377,7 +426,8 @@ void UiPass::execute(RenderContext& ctx)
         ctx.endRendering();
         return;
     }
-    ImGui_ImplVulkan_RenderDrawData(drawData, ctx.cmd);
+    if (renderer().hdrFrame() && !m_hdrPipeline) createHdrPipeline();
+    ImGui_ImplVulkan_RenderDrawData(drawData, ctx.cmd, renderer().hdrFrame() ? m_hdrPipeline : VK_NULL_HANDLE);
     ctx.endRendering();
 }
 
