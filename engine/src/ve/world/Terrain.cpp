@@ -144,10 +144,18 @@ TerrainData::TerrainData(const TerrainShape& shape, glm::vec3 centre, std::vecto
             // (about a triangle filter `smoothing` metres wide).
             const size_t n = size_t(std::ceil(r.path->length() / kProfileStep)) + 1;
             std::vector<float> g(n);
+            std::vector<bool> met(m_rivers.size(), false); // rivers that may have shaped the ground along it
             for (size_t i = 0; i < n; ++i) {
                 const glm::vec3 q = r.path->at(float(i) * kProfileStep).position;
                 g[i] = groundBeforeRoads({q.x, q.z});
+                r.groundHash = heightmapHash({q.x, q.z}, r.groundHash);
+                for (size_t k = 0; k < m_rivers.size(); ++k) {
+                    const glm::vec4& b = m_rivers[k].box;
+                    if (q.x >= b.x && q.x <= b.z && q.z >= b.y && q.z <= b.w) met[k] = true;
+                }
             }
+            for (size_t k = 0; k < m_rivers.size(); ++k)
+                if (met[k]) r.groundHash = terrain_cook::hashBytes(&m_rivers[k].groundHash, sizeof(uint64_t), r.groundHash);
             const int radius = std::max(0, int(r.s.smoothing * 0.25f / kProfileStep));
             for (int pass = 0; pass < 2 && radius > 0; ++pass) {
                 std::vector<float> out(n);
@@ -231,6 +239,38 @@ float TerrainHeightmap::sample(float u, float v) const
     const float fx = x - float(x0), fz = z - float(z0);
     auto at = [&](int i, int j) { return float(samples[size_t(j) * size_t(width) + size_t(i)]) / 65535.0f; };
     return glm::mix(glm::mix(at(x0, z0), at(x1, z0), fx), glm::mix(at(x0, z1), at(x1, z1), fx), fz);
+}
+
+uint64_t TerrainHeightmap::areaHash(glm::ivec2 lo, glm::ivec2 hi) const
+{
+    if (width <= 0 || height <= 0) return 0;
+    const glm::ivec2 last(width - 1, height - 1);
+    lo = glm::clamp(lo, glm::ivec2(0), last);
+    hi = glm::clamp(hi, lo, last);
+    const std::array<int, 4> area{lo.x, lo.y, hi.x, hi.y};
+    {
+        std::lock_guard lock(m_mutex);
+        if (auto it = m_areaHashes.find(area); it != m_areaHashes.end()) return it->second;
+    }
+    const int size[2] = {width, height};
+    uint64_t h = terrain_cook::hashBytes(area.data(), sizeof(area), terrain_cook::hashBytes(size, sizeof(size)));
+    for (int z = lo.y; z <= hi.y; ++z)
+        h = terrain_cook::hashBytes(&samples[size_t(z) * size_t(width) + size_t(lo.x)], size_t(hi.x - lo.x + 1) * sizeof(uint16_t), h);
+    std::lock_guard lock(m_mutex);
+    m_areaHashes[area] = h;
+    return h;
+}
+
+uint64_t TerrainHeightmap::sampleHash(float u, float v, uint64_t h) const
+{
+    if (width <= 0 || height <= 0) return h;
+    // (the four samples of sample())
+    const int x0 = std::min(int(std::clamp(u, 0.0f, 1.0f) * float(width - 1)), width - 1);
+    const int z0 = std::min(int(std::clamp(v, 0.0f, 1.0f) * float(height - 1)), height - 1);
+    const int x1 = std::min(x0 + 1, width - 1), z1 = std::min(z0 + 1, height - 1);
+    auto at = [&](int i, int j) { return samples[size_t(j) * size_t(width) + size_t(i)]; };
+    const uint16_t read[4] = {at(x0, z0), at(x1, z0), at(x0, z1), at(x1, z1)};
+    return terrain_cook::hashBytes(read, sizeof(read), h);
 }
 
 std::shared_ptr<const TerrainHeightmap> TerrainHeightmap::load(const std::string& path)
@@ -490,6 +530,43 @@ void TerrainData::adoptTiles(const TerrainData& old, glm::vec4 changed)
         }
 }
 
+glm::vec2 TerrainData::heightmapUv(glm::vec2 p) const
+{
+    return (p - (glm::vec2(m_centre.x, m_centre.z) - 0.5f * m_shape.size)) / std::max(m_shape.size, 1e-3f);
+}
+
+uint64_t TerrainData::heightmapHash(glm::vec2 p, uint64_t h) const
+{
+    if (!m_shape.heightmapData) return h;
+    const glm::vec2 uv = heightmapUv(p);
+    return m_shape.heightmapData->sampleHash(uv.x, uv.y, h);
+}
+
+glm::vec2 TerrainData::biomeMapReach() const
+{
+    const TerrainHeightmap& map = *m_shape.biomeMapData;
+    const glm::vec2 last(float(map.width - 1), float(map.height - 1));
+    return glm::clamp(0.5f * m_shape.biomeMapBlend * last / (float(res - 1) * cellSize), glm::vec2(1.0f), glm::vec2(16.0f));
+}
+
+uint64_t TerrainData::imagesHash(glm::vec4 area, uint64_t h) const
+{
+    // `lo` and `hi`: the area across the image, 0..1. The sample after `hi` counts too: reading interpolates.
+    auto add = [&](const TerrainHeightmap& image, glm::vec2 lo, glm::vec2 hi, glm::vec2 reach) {
+        const glm::vec2 last(float(image.width - 1), float(image.height - 1));
+        const glm::ivec2 from(glm::floor(glm::clamp(lo, 0.0f, 1.0f) * last - reach)), to(glm::floor(glm::clamp(hi, 0.0f, 1.0f) * last + reach));
+        const uint64_t part = image.areaHash(from, to + 1);
+        h = terrain_cook::hashBytes(&part, sizeof(part), h);
+    };
+    const glm::vec2 lo(area.x, area.y), hi(area.z, area.w);
+    if (m_shape.heightmapData) add(*m_shape.heightmapData, heightmapUv(lo), heightmapUv(hi), glm::vec2(0.0f));
+    if (m_shape.biomeMapData) {
+        const float extent = float(res - 1) * cellSize;
+        add(*m_shape.biomeMapData, (lo - origin) / extent, (hi - origin) / extent, biomeMapReach());
+    }
+    return h;
+}
+
 float TerrainData::baseHeight(glm::vec2 p) const
 {
     const TerrainShape& t = m_shape;
@@ -499,10 +576,8 @@ float TerrainData::baseHeight(glm::vec2 p) const
     float h = t.baseHeight + hills;
     if (t.heightmapData) {
         // Imported heights over the terrain's extent (+ optional procedural detail).
-        const float half = 0.5f * t.size;
-        const float u = (p.x - (m_centre.x - half)) / std::max(t.size, 1e-3f);
-        const float v = (p.y - (m_centre.z - half)) / std::max(t.size, 1e-3f);
-        h = glm::mix(t.heightRange.x, t.heightRange.y, t.heightmapData->sample(u, v)) + hills * t.proceduralOnHeightmap;
+        const glm::vec2 uv = heightmapUv(p);
+        h = glm::mix(t.heightRange.x, t.heightRange.y, t.heightmapData->sample(uv.x, uv.y)) + hills * t.proceduralOnHeightmap;
     }
     for (const Stamp& st : m_stamps) {
         const TerrainStampShape& s = st.s;
@@ -628,7 +703,7 @@ void TerrainData::mapBiomes(glm::vec2 p, float* w) const
     const glm::vec2 last(float(map.width - 1), float(map.height - 1));
     const glm::vec2 c = glm::clamp((p - origin) / extent, glm::vec2(0.0f), glm::vec2(1.0f)) * last;
     // A tent over the pixels within the blend width; one pixel wide it is plain interpolation between them.
-    const glm::vec2 r = glm::clamp(0.5f * m_shape.biomeMapBlend * last / extent, glm::vec2(1.0f), glm::vec2(16.0f));
+    const glm::vec2 r = biomeMapReach();
     const int x0 = std::max(0, int(std::ceil(c.x - r.x))), x1 = std::min(map.width - 1, int(std::floor(c.x + r.x)));
     const int z0 = std::max(0, int(std::ceil(c.y - r.y))), z1 = std::min(map.height - 1, int(std::floor(c.y + r.y)));
     const size_t nb = biomeNames.size();
@@ -835,6 +910,19 @@ uint64_t TerrainData::sectorStamp(int sx, int sz) const
         if (src.readsEdits) hashEdits(src.bounds);
     }
     hashEdits(b);
+    // The imported images under it; and where a river or a road that follows the ground reaches it, the heights along
+    // all of that: its level here comes from the ground along its whole length.
+    h = imagesHash(b, h);
+    if (m_shape.heightmapData) {
+        // (Whether the line itself comes near, not just its box: a long diagonal river has half the map in its box.)
+        const glm::vec3 middle(0.5f * (b.x + b.z), 0.0f, 0.5f * (b.y + b.w));
+        const float corner = 0.5f * glm::length(glm::vec2(b.z - b.x, b.w - b.y));
+        auto reaches = [&](const SplinePath& path, float reach) { return std::isfinite(path.closest(middle, corner + reach, true).separation); };
+        for (const RiverData& r : m_rivers)
+            if (overlaps(r.box, b) && reaches(*r.r.path, r.reach)) h = hashBytes(&r.groundHash, sizeof(r.groundHash), h);
+        for (const RoadSpline& r : m_roads)
+            if (!r.profile.empty() && reaches(*r.path, r.reach)) h = hashBytes(&r.groundHash, sizeof(r.groundHash), h);
+    }
     std::lock_guard lock(m_mutex);
     m_sectorStamps[key] = h;
     return h;
@@ -1242,7 +1330,7 @@ std::shared_ptr<TerrainData> Terrain::generate(bool quiet) const
     for (TerrainBiome& b : withFar) fillFarColor(b.material);
     auto d = std::make_shared<TerrainData>(shape, transform().position(), std::move(withFar), std::move(stamps),
                                            size_t(std::max(tileCacheMB, 1.0f) * 1024.0f * 1024.0f), m_edits, std::move(overlays));
-    d->setCooking(cookingInputs(shape));
+    d->setCooking(cookingInputs());
     if (!quiet)
         log::info("Terrain: {:.0f} m, {}x{} samples in tiles of {} cells (generated on demand), {} biomes, {} stamps",
               float(d->res - 1) * d->cellSize, d->res, d->res, TerrainData::kTileCells, d->biomeNames.size(), stampCount);
@@ -1277,7 +1365,7 @@ void Terrain::fillFarColor(TerrainMaterial& m) const
     m.farColor = it->second;
 }
 
-TerrainData::Cooking Terrain::cookingInputs(const TerrainShape& shape) const
+TerrainData::Cooking Terrain::cookingInputs() const
 {
     TerrainData::Cooking c;
     const auto& opt = engine().assets().cooking();
@@ -1310,10 +1398,7 @@ TerrainData::Cooking Terrain::cookingInputs(const TerrainShape& shape) const
         rules.push_back({b.name, b.minHeight, b.maxHeight, b.maxSlope, b.coverage, b.coverageFrequency, b.coverageSeed});
     const glm::vec3 centre = transform().position();
     uint64_t h = hashJson(own, terrain_cook::hashBytes(&centre, sizeof(centre)));
-    h = hashJson(rules, h);
-    const uint64_t heights = shape.heightmapData ? shape.heightmapData->hash : 0;
-    c.shapeHash = terrain_cook::hashBytes(&heights, sizeof(heights), h);
-    if (shape.biomeMapData) c.shapeHash = terrain_cook::hashBytes(&shape.biomeMapData->hash, sizeof(uint64_t), c.shapeHash);
+    c.shapeHash = hashJson(rules, h); // (the heightmap and biome map: per sector, TerrainData::sectorStamp)
 
     // Stamps: position and fields.
     const TypeInfo* stampType = TypeRegistry::get().find("TerrainStamp");
