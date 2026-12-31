@@ -446,8 +446,10 @@ ray-traced shadows use the still mesh.
   1 cm error for a 1000 m range) and biome weights (8-bit), with a stamp: a
   hash of everything those samples come from (the terrain's shape fields, its
   biome rules, the heightmap and biome map under the sector and a little around it, the
-  stamps, rivers and roads reaching it with the heightmap along those that follow the
-  ground, the brush edits in and around it). Look-only fields (colours,
+  stamps, rivers and roads reaching it with the heightmap and brush edits along those
+  that follow the ground and along the rivers they meet, the brush edits in and around it).
+  The same scene gives the same stamps in every snapshot. Tests: `world.cooked_sectors`,
+  `world.image_sectors`, `world.river_sectors`. Look-only fields (colours,
   materials, water level) and streaming settings aren't in it. A snapshot
   reads a tile from its sector file when the stamp matches and generates it
   otherwise, so an edit just makes the sectors it touches live again until

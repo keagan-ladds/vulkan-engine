@@ -2020,6 +2020,10 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   `MusicPlayer::audibleTracks`. Test: `audio.scene_music`.
 - Rivers of a world baked by a Visual Studio build (the World Builder) loaded without their course, so they
   had no bed and no water. Bake such a world again.
+- **Cooked sectors along rivers that join by position were stale right after cooking**, and a brush edit under a river
+  didn't outdate the sectors of those flowing into it. An edit beside a river or road no longer outdates all of it.
+  Sectors along rivers and roads with brush edits cook once more. `TerrainSource::readsEdits` is gone.
+  Test: `world.river_sectors`.
 - Rare crash at startup in MinGW builds: threads that took the file system's lock for the first time
   together could abort (`ve::vfs`).
 - Headless runs no longer take the real mouse's position when their window has the keyboard focus.

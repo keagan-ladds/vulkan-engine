@@ -394,7 +394,9 @@ until the spline flow shows where it falls short.
   non-walkable (or costly) Recast area. This is a gathered-input change, so
   cached nav tiles pick it up.
 - All of it is part of the sector stamps: moving a river makes stale the
-  sectors it left and reached, as for a road today.
+  sectors it left and reached, as for a road today. A river counts the rivers
+  and lakes it meets, named or found by position, and the brush edits along
+  itself and those rivers (test: `world.river_sectors`).
 
 ## 8. Streaming, cooking and far looks
 
