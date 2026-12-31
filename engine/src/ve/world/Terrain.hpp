@@ -146,6 +146,14 @@ TerrainBiome biomeFromJson(const Json& json, const std::string& fallbackName = "
 /// A biome loaded from its .biome file (DataAssets: cached, reloaded on change).
 TerrainBiome loadBiomeAsset(const std::string& path);
 
+/// Biomes to choose from, for FieldRef::choices: the open scene's terrain's, then the project's
+/// other .biome files ("not on this terrain").
+std::vector<FieldChoice> biomeChoices();
+/// Those, the terrain's sub-biomes, and "*" for everywhere: what parseBiomeWeights() reads.
+std::vector<FieldChoice> biomeWeightChoices();
+/// The sub-biomes of the open scene's terrain.
+std::vector<FieldChoice> subBiomeChoices();
+
 struct TerrainHeightmap;
 
 /// The shape of a TerrainStamp (plain data, so terrain snapshots can copy it).

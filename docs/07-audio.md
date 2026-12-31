@@ -63,6 +63,13 @@ Layers play on the `Ambient` bus by default, so zones muffle them indoors.
 
 You can view and edit them in the debug panel.
 
+## In the editor
+The engine calls `audio().setPaused(true)` while the editor is in Edit mode: every bus
+but `AudioSystem::kToolBus` ("Tools", for previews) is held, and music and ambience don't
+advance. Play calls `audio().restart(scene)`: one-shots, tracks and pushed moods end, then
+the sources and the mood with `playOnStart` start as in a scene just opened. So nothing
+a game pushed or started outlives Stop.
+
 ## Savanna
 - **Music:**
   - Moods `Explore` (base), `Camp` (a `MusicZone` 20 m around the campfire)

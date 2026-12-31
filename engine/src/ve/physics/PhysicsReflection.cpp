@@ -4,17 +4,25 @@
 // =============================================================================
 
 #include "ve/physics/Physics.hpp"
+#include "ve/core/Engine.hpp"
 
 #include "ve/scene/Reflection.hpp"
 
 namespace ve {
 
 namespace {
+std::vector<FieldChoice> layerChoices()
+{
+    std::vector<FieldChoice> out;
+    const PhysicsWorld& world = Engine::get().physics();
+    for (int i = 0; i < world.layerCount(); ++i) out.push_back({world.layerName(i), {}});
+    return out;
+}
 template <class T>
 void jointFields(TypeBuilder<T>& t, bool axis, bool limits, bool motor, bool distance)
 {
     t.category("Physics");
-    t.field("connectedTo", &Joint::connectedTo).tooltip("the other body's object name (empty = the world)");
+    t.field("connectedTo", &Joint::connectedTo).choices(objectChoices<Rigidbody>).tooltip("the other body's object name (empty = the world)");
     t.field("anchor", &Joint::anchor).tooltip("the pivot, in this object's space");
     if (axis) t.field("axis", &Joint::axis).tooltip("in this object's space");
     if (limits) {
@@ -74,7 +82,7 @@ void registerPhysicsTypes(TypeRegistry& r)
         t.field("friction", &Ragdoll::friction).range(0.0f, 2.0f);
         t.field("linearDamping", &Ragdoll::linearDamping).range(0.0f, 10.0f);
         t.field("angularDamping", &Ragdoll::angularDamping).range(0.0f, 10.0f).tooltip("higher: limbs settle sooner");
-        t.field("layer", &Ragdoll::layer).tooltip("collision layer of the limbs");
+        t.field("layer", &Ragdoll::layer).choices(layerChoices, true).tooltip("collision layer of the limbs");
         t.field("surface", &Ragdoll::surface);
         t.field("motorTorque", &Ragdoll::motorTorque).range(0.0f, 2000.0f).tooltip("N m per joint towards the animated pose (0 = limp)");
         t.field("motorFrequency", &Ragdoll::motorFrequency).range(0.1f, 30.0f).tooltip("Hz: stiffness");
@@ -94,7 +102,7 @@ void registerPhysicsTypes(TypeRegistry& r)
         t.field("centerOfMassOffset", &Rigidbody::centerOfMassOffset).tooltip("m, local; lower it for vehicles (dynamic bodies)");
         t.field("continuousCollision", &Rigidbody::continuousCollision);
         t.field("isTrigger", &Rigidbody::isTrigger).tooltip("Trigger volume: no collision, sends onTriggerEnter/Exit");
-        t.field("layer", &Rigidbody::layer).tooltip("collision layer name (PhysicsWorld::addLayer); Default if empty");
+        t.field("layer", &Rigidbody::layer).choices(layerChoices, true).tooltip("collision layer name (PhysicsWorld::addLayer); Default if empty");
         t.field("surface", &Rigidbody::surface).tooltip("physics material surface: Wood, Stone... (hits, contacts, footsteps)");
         t.onChanged([](Rigidbody& rb) { rb.rebuild(); });
     });

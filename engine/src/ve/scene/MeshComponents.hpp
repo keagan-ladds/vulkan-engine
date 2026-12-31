@@ -28,6 +28,7 @@
 
 #include "ve/core/Log.hpp"
 #include "ve/render/Geometry.hpp"
+#include "ve/scene/FieldList.hpp"
 #include "ve/scene/GameObject.hpp"
 #include "ve/scene/ObjectRef.hpp"
 
@@ -95,6 +96,9 @@ public:
     /// Respawns the model's nodes from the fields (the editor calls it after edits; code after changing fields).
     void rebuild();
     GameObject* instanceRoot() const; ///< null until started / if it was destroyed
+    /// The names of the nodes / animation clips in its model's file (none if there is no such file).
+    static std::vector<FieldChoice> nodeChoices(const ModelInstance& model);
+    static std::vector<FieldChoice> clipChoices(const ModelInstance& model);
 
 private:
     ObjectRef<> m_root; ///< the editor or game may destroy the spawned nodes

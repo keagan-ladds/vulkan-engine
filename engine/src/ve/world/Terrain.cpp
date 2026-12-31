@@ -18,6 +18,7 @@
 #include "ve/scene/Components.hpp"
 #include "ve/scene/Scene.hpp"
 #include "ve/scene/SceneSerializer.hpp"
+#include "ve/scene/Reflection.hpp"
 #include "ve/ui/Gui.hpp"
 #include "ve/ui/UiLayer.hpp"
 #include "ve/world/Noise.hpp"
@@ -2543,6 +2544,46 @@ TerrainMaterial Terrain::materialFromJson(const Json& j)
 // Reflection
 // -----------------------------------------------------------------------------
 
+std::vector<FieldChoice> biomeChoices()
+{
+    std::vector<FieldChoice> out;
+    const auto add = [&](const std::string& name, const char* note) {
+        if (std::none_of(out.begin(), out.end(), [&](const FieldChoice& c) { return c.value == name; })) out.push_back({name, note});
+    };
+    const Terrain* terrain = Terrain::find(Engine::get().scene());
+    if (terrain)
+        for (const TerrainBiome& b : terrain->biomes) add(b.name, "");
+    // The files: which there are is read again every few seconds at most (a panel may ask often).
+    static std::vector<std::string> files;
+    static std::chrono::steady_clock::time_point read;
+    const auto now = std::chrono::steady_clock::now();
+    if (read == std::chrono::steady_clock::time_point{} || now - read > std::chrono::seconds(5)) {
+        files.clear();
+        for (const std::filesystem::path& root : Engine::get().assets().searchPaths())
+            for (const std::filesystem::path& f : vfs::list(root, true))
+                if (f.extension() == ".biome") files.push_back(f.lexically_relative(root).generic_string());
+        read = now;
+    }
+    for (const std::string& f : files) add(loadBiomeAsset(f).name, terrain ? "not on this terrain" : "");
+    return out;
+}
+
+std::vector<FieldChoice> subBiomeChoices()
+{
+    std::vector<FieldChoice> out;
+    if (const Terrain* terrain = Terrain::find(Engine::get().scene()))
+        for (const TerrainSubBiome& s : terrain->subBiomes) out.push_back({s.name, "sub-biome"});
+    return out;
+}
+
+std::vector<FieldChoice> biomeWeightChoices()
+{
+    std::vector<FieldChoice> out = biomeChoices();
+    for (FieldChoice& c : subBiomeChoices()) out.push_back(std::move(c));
+    out.push_back({"*", "everywhere, added to the others"});
+    return out;
+}
+
 void registerTerrainTypes(TypeRegistry& r)
 {
     // Plain data (biome files and the editor's biome panel). The JSON keys are
@@ -2615,7 +2656,7 @@ void registerTerrainTypes(TypeRegistry& r)
             .tooltip("with a heightmap: how much of the procedural hills / waves to add on top");
         t.field("biomeMap", &Terrain::biomeMap).assets(".png")
             .tooltip("painted biome regions over the whole terrain (8-bit grayscale PNG, one value per biome); empty = the biomes' own rules");
-        t.field("biomeMapNames", &Terrain::biomeMapNames).tooltip("pixel value of each biome in the biome map: \"Desert:1, Savannah:2\"");
+        t.field("biomeMapNames", &Terrain::biomeMapNames).weights("pixel value", 0.0f, 255.0f, 0.0f).choices(biomeChoices).tooltip("pixel value of each biome in the biome map");
         t.field("biomeMapBlend", &Terrain::biomeMapBlend).range(0.0f, 200.0f).tooltip("m over which regions of the biome map fade into each other");
         t.field("waterLevel", &Terrain::waterLevel);
         t.field("rockColor", &Terrain::rockColor).color();
@@ -2663,7 +2704,7 @@ void registerTerrainTypes(TypeRegistry& r)
     });
     r.add<TerrainMask>("TerrainMask", [](TypeBuilder<TerrainMask>& t) {
         t.category("World");
-        t.field("subBiome", &TerrainMask::subBiome).tooltip("the Terrain sub-biome laid here (its subBiomes)");
+        t.field("subBiome", &TerrainMask::subBiome).choices(subBiomeChoices).tooltip("the Terrain sub-biome laid here (its subBiomes)");
         t.field("strength", &TerrainMask::strength).range(0.0f, 1.0f).speed(0.01f);
         t.field("width", &TerrainMask::width).range(0.0f, 10000.0f).speed(0.05f).tooltip("on a spline: corridor width (m)");
         t.field("radius", &TerrainMask::radius).range(0.0f, 10000.0f).speed(0.05f).tooltip("without a spline: circle radius (m)");
@@ -2684,7 +2725,7 @@ void registerTerrainTypes(TypeRegistry& r)
         t.field("ridgeAmount", &TerrainStamp::ridgeAmount);
         t.field("ridgeFrequency", &TerrainStamp::ridgeFrequency).range(0.0f, 1.0f).speed(0.001f);
         t.field("ridgeSeed", &TerrainStamp::ridgeSeed);
-        t.field("biome", &TerrainStamp::biome).tooltip("Paint this biome (by name) around the stamp");
+        t.field("biome", &TerrainStamp::biome).choices(biomeChoices).tooltip("painted around the stamp");
         t.field("biomeRadius", &TerrainStamp::biomeRadius).range(0.0f, 10000.0f);
         t.field("biomeFalloff", &TerrainStamp::biomeFalloff).range(0.0f, 10000.0f);
         t.field("biomeStrength", &TerrainStamp::biomeStrength).range(0.0f, 1.0f).speed(0.01f);

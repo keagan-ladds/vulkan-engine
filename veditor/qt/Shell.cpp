@@ -208,7 +208,7 @@ void Shell::refreshCommands()
 
 void Shell::every(double seconds, QObject* owner, std::function<void()> update)
 {
-    m_updates.push_back({seconds, 0.0, owner, std::move(update)});
+    m_updates.push_back({seconds, 0.0, owner, std::make_shared<std::function<void()>>(std::move(update))});
     if (owner == this) return;
     connect(owner, &QObject::destroyed, this, [this, owner] {
         std::erase_if(m_updates, [&](const Update& u) { return u.owner == owner; });
@@ -235,8 +235,8 @@ bool Shell::frame()
     for (size_t i = 0; !open && i < m_updates.size(); ++i) {
         if (time - m_updates[i].last < m_updates[i].seconds) continue;
         m_updates[i].last = time;
-        const auto run = m_updates[i].run; // (it may add or remove some)
-        run();
+        const auto run = m_updates[i].run; // (it may add or remove some; not a copy of the function: it can remember things)
+        (*run)();
     }
     ++m_frames;
     if (time - m_countedFrom > 0.5) {

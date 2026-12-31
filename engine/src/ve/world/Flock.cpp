@@ -277,14 +277,14 @@ void registerFlockTypes(TypeRegistry& r)
     });
     r.add<Flock>("Flock", [](TypeBuilder<Flock>& t) {
         t.category("World");
-        t.field("model", &Flock::model).assets(".gltf .glb").tooltip("one animal at rest, looking down -Z (LODs, variants)");
+        t.field("model", &Flock::model).assets(".gltf .glb").list("|;").tooltip("one animal at rest, looking down -Z (LODs, variants)");
         t.enumField("habitat", &Flock::habitat, {"Water", "Air"}).tooltip("fish or birds");
         t.field("count", &Flock::count).range(0, 5000);
         t.field("scaleRange", &Flock::scaleRange).tooltip("their sizes, random between the two");
         t.field("seed", &Flock::seed);
         t.field("viewDistance", &Flock::viewDistance).range(1.0f, 5000.0f).speed(1.0f);
         t.field("shadowDistance", &Flock::shadowDistance).range(0.0f, 5000.0f).speed(1.0f);
-        t.field("route", &Flock::route).tooltip("name of the object whose Spline they follow (a River); empty: this object's, or a circle");
+        t.field("route", &Flock::route).choices(objectChoices<Spline>).tooltip("name of the object whose Spline they follow (a River); empty: this object's, or a circle");
         t.field("routeFrom", &Flock::routeFrom).range(0.0f, 100000.0f).speed(0.5f).tooltip("m along the route");
         t.field("routeTo", &Flock::routeTo).range(0.0f, 100000.0f).speed(0.5f).tooltip("m along the route; 0 = its end");
         t.field("radius", &Flock::radius).range(0.0f, 5000.0f).speed(0.1f).tooltip("of the circle without a route (m)");

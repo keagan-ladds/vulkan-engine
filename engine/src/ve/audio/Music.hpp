@@ -107,6 +107,8 @@ public:
 
     /// Advances fades, gaps and track changes. Called by the AudioSystem each frame.
     void update(float dt);
+    /// Silence at once: no track, no pushed moods, no base mood. The moods stay known.
+    void reset();
     /// Stops and frees every voice and stinger (shutdown).
     void release();
     /// Debug panel contents (moods, pushes, voices) for the audio debug window.

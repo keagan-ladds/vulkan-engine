@@ -25,6 +25,7 @@
 // =============================================================================
 
 #include "ve/audio/Audio.hpp" // SoundPtr
+#include "ve/scene/FieldList.hpp"
 #include "ve/scene/GameObject.hpp"
 
 #include <glm/glm.hpp>
@@ -75,6 +76,8 @@ public:
 
     /// The time-of-day factor alone (exposed for tests and tools).
     static float hourWeight(float hour, float from, float to, float fade);
+    /// What `biomes` can name in the open scene (biomeWeightChoices()).
+    static std::vector<FieldChoice> biomeChoices();
 
 private:
     float computeTarget();

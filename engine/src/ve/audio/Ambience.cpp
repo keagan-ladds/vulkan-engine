@@ -178,4 +178,6 @@ AmbientLayer::~AmbientLayer()
     releaseLoop();
 }
 
+std::vector<FieldChoice> AmbientLayer::biomeChoices() { return biomeWeightChoices(); }
+
 } // namespace ve

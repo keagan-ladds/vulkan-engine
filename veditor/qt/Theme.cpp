@@ -49,6 +49,11 @@ QToolBar::separator { width: 1px; background: #3a3a3a; margin: 4px 6px; }
 QToolButton { border: none; border-radius: 4px; padding: 5px; background: transparent; }
 QToolButton:hover { background: #383838; }
 QToolButton:checked { background: #2f7dd1; }
+QPushButton#listFile { background: #151515; border: 1px solid #383838; padding: 3px 6px; text-align: left; }
+QPushButton#listFile:hover { border-color: #505050; }
+QToolButton#listUp, QToolButton#listDown, QToolButton#listRemove, QToolButton#listBrowse { padding: 3px 1px; color: #a8a8a8; }
+QToolButton#listUp:disabled, QToolButton#listDown:disabled { color: #4a4a4a; }
+QToolButton#listAdd { color: #a8a8a8; padding: 3px 6px; }
 QStatusBar { background: #181818; color: #8a8a8a; }
 QStatusBar::item { border: none; }
 QStatusBar QLabel { padding: 2px 8px; color: #a0a0a0; }

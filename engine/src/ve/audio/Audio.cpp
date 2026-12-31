@@ -1,4 +1,5 @@
 #include "ve/audio/Audio.hpp"
+#include "ve/audio/Ambience.hpp"
 #include "ve/audio/Music.hpp"
 
 #include "ve/core/Engine.hpp"
@@ -245,6 +246,7 @@ AudioBus& AudioSystem::bus(const std::string& name)
             ma_node_attach_output_bus(b->group.get(), 0, &b->filter->node, 0);
             ma_node_attach_output_bus(&b->filter->node, 0, ma_engine_get_endpoint(engine()), 0);
         }
+        if (m_paused && b->group && name != kToolBus) ma_sound_group_stop(b->group.get());
     }
     m_buses.push_back(std::move(b));
     return *m_buses.back();
@@ -257,6 +259,35 @@ void AudioSystem::setListener(const glm::vec3& p, const glm::vec3& f, const glm:
     ma_engine_listener_set_position(engine(), 0, p.x, p.y, p.z);
     ma_engine_listener_set_direction(engine(), 0, f.x, f.y, f.z);
     ma_engine_listener_set_world_up(engine(), 0, u.x, u.y, u.z);
+}
+
+void AudioSystem::setPaused(bool paused)
+{
+    if (paused == m_paused) return;
+    m_paused = paused;
+    for (auto& b : m_buses) {
+        // (A stopped group doesn't read its sounds: they stay where they are.)
+        if (b->group && b->name != kToolBus) paused ? ma_sound_group_stop(b->group.get()) : ma_sound_group_start(b->group.get());
+    }
+}
+
+void AudioSystem::restart(Scene& scene)
+{
+    setPaused(false);
+    m_oneShots.clear();
+    scene.forEach<MusicZone>([](MusicZone& z) { z.onDestroy(); }); // (takes its push back)
+    m_music->reset();
+    scene.forEach<AmbientLayer>([](AmbientLayer& a) {
+        a.onDestroy();
+        if (a.isActive()) a.start();
+    });
+    scene.forEach<AudioSource>([](AudioSource& s) {
+        s.stop();
+        if (s.playOnStart && s.isActive()) s.play();
+    });
+    scene.forEach<MusicMood>([](MusicMood& m) {
+        if (m.playOnStart && m.isActive()) m.start();
+    });
 }
 
 void AudioSystem::setMasterVolume(float volume)
@@ -304,7 +335,7 @@ void AudioSystem::playOneShot(const AudioClip& clip, const OneShotSettings& sett
 void AudioSystem::update(float dt)
 {
     if (!m_engine) return;
-    m_music->update(dt);
+    if (!m_paused) m_music->update(dt);
     std::erase_if(m_oneShots, [](const SoundPtr& s) { return ma_sound_at_end(s.get()); });
 
     // Zones: which ones hold the listener, and the strongest effect per bus.
@@ -509,7 +540,6 @@ void AudioSource::onDestroy()
 
 #include "ve/scene/Reflection.hpp"
 #include "ve/assets/AssetManager.hpp"
-#include "ve/audio/Ambience.hpp"
 #include "ve/audio/Music.hpp"
 
 namespace ve {
@@ -530,12 +560,33 @@ std::string audioClipPath(const std::shared_ptr<AudioClip>& clip)
 }
 } // namespace detail
 
+namespace {
+
+std::vector<FieldChoice> busChoices()
+{
+    std::vector<FieldChoice> out;
+    for (const char* name : {"SFX", "Ambient", "Weather", "Music", "UI"}) out.push_back({name, {}});
+    for (const auto& b : Engine::get().audio().buses())
+        if (b->name != AudioSystem::kToolBus && std::none_of(out.begin(), out.end(), [&](const FieldChoice& c) { return c.value == b->name; })) out.push_back({b->name, {}});
+    return out;
+}
+
+std::vector<FieldChoice> parameterChoices()
+{
+    std::vector<FieldChoice> out{{"*", "what it starts from, instead of 1"}, {"rain", "0..1"}, {"wind", "0..1"}, {"storm", "0..1"}, {"night", "0..1"}};
+    for (const auto& [name, value] : Engine::get().audio().parameters())
+        if (name != AudioSystem::kTimeOfDay && std::none_of(out.begin(), out.end(), [&](const FieldChoice& c) { return c.value == name; })) out.push_back({name, {}});
+    return out;
+}
+
+} // namespace
+
 void registerAudioTypes(TypeRegistry& r)
 {
     r.add<AudioSource>("AudioSource", [](TypeBuilder<AudioSource>& t) {
         t.category("Audio");
         t.field("clip", &AudioSource::clip);
-        t.field("bus", &AudioSource::bus);
+        t.field("bus", &AudioSource::bus).choices(busChoices, true).tooltip("the mixer bus it plays on");
         t.field("volume", &AudioSource::volume).range(0.0f, 2.0f).speed(0.01f);
         t.field("pitch", &AudioSource::pitch).range(0.1f, 4.0f).speed(0.01f);
         t.field("loop", &AudioSource::loop);
@@ -578,26 +629,29 @@ void registerAudioTypes(TypeRegistry& r)
     r.add<AmbientLayer>("AmbientLayer", [](TypeBuilder<AmbientLayer>& t) {
         t.category("Audio");
         t.field("loop", &AmbientLayer::loop).tooltip("looping bed (2D, streamed)");
-        t.field("oneShots", &AmbientLayer::oneShots).assetList(".wav .ogg .mp3 .flac").tooltip("'audio/bird1.wav; audio/bird2.wav': played at random around the listener");
+        t.field("oneShots", &AmbientLayer::oneShots).assetList(".wav .ogg .mp3 .flac").tooltip("played at random around the listener");
         t.field("interval", &AmbientLayer::interval).range(0.05f, 3600.0f).speed(0.05f).tooltip("s between one-shots (min, max) at full level");
         t.field("distance", &AmbientLayer::distance).range(0.0f, 1000.0f).tooltip("m from the listener (min, max); max 0 = 2D");
         t.field("heightRange", &AmbientLayer::heightRange).range(0.0f, 100.0f).speed(0.05f);
         t.field("pitchVariation", &AmbientLayer::pitchVariation).range(0.0f, 1.0f).speed(0.005f);
         t.field("volumeVariation", &AmbientLayer::volumeVariation).range(0.0f, 1.0f).speed(0.01f);
         t.field("volume", &AmbientLayer::volume).range(0.0f, 2.0f).speed(0.01f);
-        t.field("bus", &AmbientLayer::bus);
+        t.field("bus", &AmbientLayer::bus).choices(busChoices, true).tooltip("the mixer bus it plays on");
         t.field("fromHour", &AmbientLayer::fromHour).range(0.0f, 24.0f).speed(0.05f).tooltip("plays from this hour...");
         t.field("toHour", &AmbientLayer::toHour).range(0.0f, 24.0f).speed(0.05f).tooltip("...to this one (wraps past midnight; 0..24 = always)");
         t.field("hourFade", &AmbientLayer::hourFade).range(0.0f, 12.0f).speed(0.05f).tooltip("hours to fade in / out at each end");
-        t.field("biomes", &AmbientLayer::biomes).tooltip("level per terrain biome around the listener: 'Desert:1, Forest:-1' (empty = everywhere)");
+        t.field("biomes", &AmbientLayer::biomes).weights("level", -1.0f, 1.0f).choices(AmbientLayer::biomeChoices).tooltip("how loud it is in each terrain biome around the listener (none = everywhere)");
         t.field("biomeRadius", &AmbientLayer::biomeRadius).range(0.0f, 500.0f).tooltip("m around the listener the biome is averaged over");
         t.field("parameters", &AmbientLayer::parameters)
-            .tooltip("audio parameters: 'rain:-1, wind:-0.5' = 1 + sum (clamped); '*:0, danger:1' = only with danger");
+            .weights("times its value", -10.0f, 10.0f)
+            .choices(parameterChoices, true)
+            .tooltip("audio parameters that make it louder or quieter: 1 + their sum, 0..1. rain -1 = silent in rain. * is what it starts from "
+                     "instead of 1: * 0 and danger 1 = only with danger");
         t.field("fadeTime", &AmbientLayer::fadeTime).range(0.0f, 60.0f).speed(0.05f);
     });
     r.add<MusicMood>("MusicMood", [](TypeBuilder<MusicMood>& t) {
         t.category("Audio");
-        t.field("tracks", &MusicMood::tracks).assetList(".wav .ogg .mp3 .flac").tooltip("'audio/a.ogg; audio/b.ogg' (the object name is the mood name)");
+        t.field("tracks", &MusicMood::tracks).assetList(".wav .ogg .mp3 .flac").tooltip("what it plays (the object's name is the mood's name)");
         t.field("shuffle", &MusicMood::shuffle);
         t.field("volume", &MusicMood::volume).range(0.0f, 2.0f).speed(0.01f);
         t.field("fadeIn", &MusicMood::fadeIn).range(0.0f, 60.0f).speed(0.05f).tooltip("s to crossfade into this mood");
@@ -607,7 +661,7 @@ void registerAudioTypes(TypeRegistry& r)
     });
     r.add<MusicZone>("MusicZone", [](TypeBuilder<MusicZone>& t) {
         t.category("Audio");
-        t.field("mood", &MusicZone::mood).tooltip("pushed while the listener is inside");
+        t.field("mood", &MusicZone::mood).choices(objectChoices<MusicMood>).tooltip("pushed while the listener is inside");
         t.field("radius", &MusicZone::radius).range(0.0f, 10000.0f);
         t.field("height", &MusicZone::height).range(0.0f, 10000.0f).tooltip("0 = sphere; >0 = vertical cylinder from the object up");
         t.field("exitMargin", &MusicZone::exitMargin).range(0.0f, 100.0f);

@@ -24,6 +24,8 @@
 // calls them all at startup).
 // =============================================================================
 
+#include "ve/scene/FieldList.hpp"
+
 #include <glm/glm.hpp>
 #include <nlohmann/json.hpp>
 
@@ -63,7 +65,9 @@ struct FieldInfo {
     /// Asset fields and string fields marked .assets(): the extensions the
     /// editor's asset picker offers, e.g. ".wav .ogg" (empty on other strings).
     std::string assetFilter;
-    bool assetList = false; ///< A string of several asset paths separated by "; " (.assetList()).
+    FieldList list;       ///< A string of several items (no separators: it isn't one).
+    FieldChoices choices; ///< What the string, or each item of the list, can be (empty: anything).
+    bool otherNames = false; ///< A name that isn't among the choices may be typed too.
     std::string tooltip;  ///< Shown when hovering the field in the inspector.
     std::string header;   ///< The inspector starts a group with this heading before the field ("" = none).
     bool readOnly = false;  ///< Shown in the inspector but not editable.
@@ -98,6 +102,12 @@ struct TypeInfo {
 
 class TypeRegistry;
 
+/// The names of the open scene's objects that are a T or have the component T, for FieldRef::choices.
+template <class T>
+std::vector<FieldChoice> objectChoices();
+/// The names of the objects under `root` (a model's nodes, its joints), itself left out.
+std::vector<FieldChoice> childChoices(const GameObject& root);
+
 /// Fluent field options returned by TypeBuilder::field().
 class FieldRef {
 public:
@@ -125,7 +135,44 @@ public:
     FieldRef& assetList(std::string extensions)
     {
         f().assetFilter = std::move(extensions);
-        f().assetList = true;
+        f().list.separators = ";";
+        return *this;
+    }
+    /// Marks a string field as a list.
+    /// @param separators what may stand between its items (",", "|;"); a new list gets the first
+    FieldRef& list(std::string separators) { f().list.separators = std::move(separators); return *this; }
+    /// Marks a string field as names with a number each: "Savannah:1, Swamp:0.5".
+    /// @param valueName what the number means, for people ("density")
+    /// @param min,max its range (equal: any number)
+    /// @param standard what a new item gets
+    FieldRef& weights(std::string valueName, float min = 0.0f, float max = 0.0f, float standard = 1.0f)
+    {
+        f().list = {.separators = ",", .value = FieldList::Value::Number, .valueName = std::move(valueName), .min = min, .max = max, .standard = standard};
+        return *this;
+    }
+    /// Marks a string field as names with a text each: "Stump = a.gltf; Picked = b.gltf".
+    /// With .assets(), a file can be chosen for the text.
+    /// @param between what stands between a name and its text
+    FieldRef& texts(std::string separators, char between, std::string valueName)
+    {
+        f().list = {.separators = std::move(separators), .value = FieldList::Value::Text, .between = between, .valueName = std::move(valueName)};
+        return *this;
+    }
+    /// Has the string, or each item of a list, chosen from these names. Without a parameter `fn`
+    /// lists what the open scene has (objectChoices<Spline>, biomeChoices).
+    /// @param others a name that isn't listed may be typed too (one that game code adds later)
+    FieldRef& choices(std::function<std::vector<FieldChoice>()> fn, bool others = false)
+    {
+        f().choices = [fn = std::move(fn)](const void*) { return fn(); };
+        f().otherNames = others;
+        return *this;
+    }
+    /// The same for names that depend on the object: `fn` gets the T whose field it is.
+    template <class T>
+    FieldRef& choicesOf(std::vector<FieldChoice> (*fn)(const T&), bool others = false)
+    {
+        f().choices = [fn](const void* object) { return object ? fn(*static_cast<const T*>(object)) : std::vector<FieldChoice>{}; };
+        f().otherNames = others;
         return *this;
     }
     /// The names of an Enum property()'s values, in value order (enumField() sets them itself).
@@ -353,6 +400,26 @@ void registerBuiltinTypes();
 #include "ve/scene/Scene.hpp"
 
 namespace ve {
+
+namespace detail {
+/// Sorted, without doubles, those without a name, and the editor's own objects.
+std::vector<FieldChoice> namesOf(const std::vector<const GameObject*>& objects);
+/// The scene that is open.
+Scene& openScene();
+} // namespace detail
+
+template <class T>
+std::vector<FieldChoice> objectChoices()
+{
+    std::vector<const GameObject*> found;
+    if constexpr (std::is_base_of_v<Component, T>) {
+        detail::openScene().forEach<T>([&](T& c) { found.push_back(&c.gameObject()); });
+    } else {
+        for (const auto& o : detail::openScene().objects())
+            if (dynamic_cast<const T*>(o.get())) found.push_back(o.get());
+    }
+    return detail::namesOf(found);
+}
 
 template <class T>
 void TypeRegistry::add(const std::string& name, void (*build)(TypeBuilder<T>&))

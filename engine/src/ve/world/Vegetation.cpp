@@ -1517,6 +1517,30 @@ void BiomeVegetation::sync()
 // Reflection
 // -----------------------------------------------------------------------------
 
+namespace {
+
+std::vector<FieldChoice> libraryChoices()
+{
+    std::vector<FieldChoice> out;
+    for (const std::string& n : MeshLibrary::names()) out.push_back({n, {}});
+    return out;
+}
+
+std::vector<FieldChoice> environmentChoices()
+{
+    return {{"moisture", "0..1"}, {"shade", "0..1"}, {"slope", "0..1"}, {"flow", "0..1"}, {"waterDistance", "m"}};
+}
+
+std::vector<FieldChoice> classChoices()
+{
+    std::vector<FieldChoice> out;
+    for (const TypeInfo* t : TypeRegistry::get().all(false))
+        if (t->creatable) out.push_back({t->name, t->category});
+    return out;
+}
+
+} // namespace
+
 void registerVegetationTypes(TypeRegistry& r)
 {
     // Model marker nodes (MeshComponents.hpp): EXCL (a box) or EXCL_circle.
@@ -1549,8 +1573,8 @@ void registerVegetationTypes(TypeRegistry& r)
     });
     r.add<FoliageType>("FoliageType", [](TypeBuilder<FoliageType>& t) {
         t.category("World");
-        t.field("mesh", &FoliageType::mesh).assets(".gltf .glb").tooltip("glTF with *_LOD0, *_LOD1... (and *_COL) nodes, or 'lod0.glb; lod1.glb'; 'a.glb | b.glb' = variants from several models");
-        t.field("library", &FoliageType::library).tooltip("MeshLibrary name (meshes built in code); used when mesh is empty");
+        t.field("mesh", &FoliageType::mesh).assets(".gltf .glb").list("|;").tooltip("glTF with *_LOD0, *_LOD1... (and *_COL) nodes; several = more variants. (A value written 'lod0.glb; lod1.glb' is one variant's levels.)");
+        t.field("library", &FoliageType::library).choices(libraryChoices).tooltip("MeshLibrary name (meshes built in code); used when mesh is empty");
         t.enumField("lodMode", &FoliageType::lodMode, {"Screen size", "Distance"});
         t.field("lodThresholds", &FoliageType::lodThresholds).tooltip("LOD0->1, 1->2, 2->3: screen fraction or metres");
         t.field("autoLods", &FoliageType::autoLods).range(0.0f, 2.0f).tooltip("one-level meshes: add simplified levels");
@@ -1564,7 +1588,7 @@ void registerVegetationTypes(TypeRegistry& r)
         t.field("colliderSize", &FoliageType::colliderSize).tooltip("capsule/cylinder: radius, height; sphere: radius; box: size");
         t.field("colliderUserValue", &FoliageType::colliderUserValue);
         t.field("colliderSurface", &FoliageType::colliderSurface).tooltip("physics surface: Wood, Stone... (footsteps, impacts)");
-        t.field("biomes", &FoliageType::biomes).tooltip("density per terrain biome: 'Savannah:1, Swamp:-1' (empty = everywhere)");
+        t.field("biomes", &FoliageType::biomes).weights("density", -1.0f, 1.0f).choices(biomeWeightChoices).tooltip("how dense it grows in each terrain biome (none = everywhere)");
         t.field("biomeThreshold", &FoliageType::biomeThreshold).range(0.0f, 1.0f).speed(0.01f)
             .tooltip("0 = biome density is a probability; >0 = all or nothing at this density");
         t.field("spacing", &FoliageType::spacing).range(0.1f, 1000.0f).speed(0.05f);
@@ -1575,9 +1599,9 @@ void registerVegetationTypes(TypeRegistry& r)
         t.field("maxSlope", &FoliageType::maxSlope).range(0.0f, 1.0f).speed(0.01f);
         t.field("clusterFrequency", &FoliageType::clusterFrequency).range(0.0f, 1.0f).speed(0.0005f);
         t.field("clusterCoverage", &FoliageType::clusterCoverage).range(0.0f, 1.0f).speed(0.01f);
-        t.field("environment", &FoliageType::environment)
-            .tooltip("environment-map rules: 'moisture:0.5..1, shade:0..0.4, waterDistance:0..80~20' (slope, shade, flow, waterDistance m, moisture)");
-        t.field("avoid", &FoliageType::avoid).tooltip("'Acacias:2.5, Rocks:1': keep this far from earlier layers");
+        t.field("environment", &FoliageType::environment).texts(",", ':', "from..to, ~ fades over").choices(environmentChoices)
+            .tooltip("where it grows by the environment maps: 0.5..1, or 0..80~20 to fade out over 20 more");
+        t.field("avoid", &FoliageType::avoid).weights("m to keep away", 0.0f, 1000.0f).choices(objectChoices<FoliageType>, true).tooltip("keep this far from earlier layers");
         t.field("minScale", &FoliageType::minScale).range(0.01f, 100.0f).speed(0.01f);
         t.field("maxScale", &FoliageType::maxScale).range(0.01f, 100.0f).speed(0.01f);
         t.field("tint", &FoliageType::tint).range(0.0f, 1.0f).speed(0.01f);
@@ -1592,10 +1616,10 @@ void registerVegetationTypes(TypeRegistry& r)
             .tooltip("> viewDistance: drawn on to here (m) as impostors from per-sector far lists (no colliders); 0 = off");
         t.field("farMaxInstances", &FoliageType::farMaxInstances).range(0.0f, 1e7f).tooltip("0 = estimate");
         t.field("seed", &FoliageType::seed).tooltip("0 = from the object name");
-        t.field("states", &FoliageType::states).tooltip("extra looks: 'Stump = library name; Picked = model.glb'");
+        t.field("states", &FoliageType::states).assets(".gltf .glb").texts(";", '=', "model or MeshLibrary name").tooltip("extra looks by name (Stump, Picked): a model file, or a MeshLibrary name");
         t.field("promoteDistance", &FoliageType::promoteDistance).range(0.0f, 200.0f)
             .tooltip("> 0: instances this close to the player become GameObjects (with a FoliageLink)");
-        t.field("promoteType", &FoliageType::promoteType).tooltip("registered GameObject type to promote to (empty = plain)");
+        t.field("promoteType", &FoliageType::promoteType).choices(classChoices).tooltip("registered GameObject type to promote to (empty = plain)");
     });
     r.add<Foliage>("Foliage", [](TypeBuilder<Foliage>& t) {
         t.category("World");
@@ -1603,7 +1627,7 @@ void registerVegetationTypes(TypeRegistry& r)
         t.field("cellSize", &Foliage::cellSize).range(4.0f, 1024.0f);
         t.field("instancesPerFrame", &Foliage::instancesPerFrame).range(1.0f, 1e6f);
         t.field("bodiesPerFrame", &Foliage::bodiesPerFrame).range(1.0f, 1e5f);
-        t.field("colliderFocus", &Foliage::colliderFocus).tooltip("object name; colliders stream around it (else the camera)");
+        t.field("colliderFocus", &Foliage::colliderFocus).choices(objectChoices<GameObject>, true).tooltip("object name; colliders stream around it (else the camera)");
         t.field("preload", &Foliage::preload);
     });
     r.add<FoliageEdits>("FoliageEdits", [](TypeBuilder<FoliageEdits>& t) {
@@ -1649,13 +1673,13 @@ void registerVegetationTypes(TypeRegistry& r)
         t.field("size", &FoliageArea::size).tooltip("box: full extents along the object's local x and z");
         t.field("offset", &FoliageArea::offset).tooltip("centre in the object's local x, z");
         t.field("falloff", &FoliageArea::falloff).range(0.0f, 1000.0f).speed(0.1f).tooltip("m outside the shape over which factors fade to 1");
-        t.field("layers", &FoliageArea::layers).tooltip("'Acacias:0.3, Baobabs:0, Bushes:2': density factor per layer (1 = unchanged)");
+        t.field("layers", &FoliageArea::layers).weights("times as dense", 0.0f, 10.0f).choices(objectChoices<FoliageType>, true).tooltip("how much denser each layer is here (1 = unchanged, 0 = none)");
     });
     r.add<BiomeVegetation>("BiomeVegetation", [](TypeBuilder<BiomeVegetation>& t) {
         t.category("World");
         t.field("edgeMargin", &BiomeVegetation::edgeMargin).range(0.0f, 10000.0f).tooltip("foliage: keep this far inside the terrain's edges");
         t.field("cellSize", &BiomeVegetation::cellSize).range(4.0f, 1024.0f).tooltip("foliage streaming cell size (m)");
-        t.field("colliderFocus", &BiomeVegetation::colliderFocus).tooltip("object name; foliage colliders stream around it (else the camera)");
+        t.field("colliderFocus", &BiomeVegetation::colliderFocus).choices(objectChoices<GameObject>, true).tooltip("object name; foliage colliders stream around it (else the camera)");
         t.field("preload", &BiomeVegetation::preload);
     });
     r.add<GrassBender>("GrassBender", [](TypeBuilder<GrassBender>& t) {
@@ -1665,7 +1689,7 @@ void registerVegetationTypes(TypeRegistry& r)
     });
     r.add<GrassLayer>("GrassLayer", [](TypeBuilder<GrassLayer>& t) {
         t.category("World");
-        t.field("mesh", &GrassLayer::mesh).assets(".gltf .glb").tooltip("empty = procedural blades; glTF with *_LOD0, *_LOD1... nodes");
+        t.field("mesh", &GrassLayer::mesh).assets(".gltf .glb").list("|;").tooltip("empty = procedural blades; glTF with *_LOD0, *_LOD1... nodes");
         t.field("lodDistances", &GrassLayer::lodDistances).tooltip("switch distances LOD0->1, 1->2, 2->3 (m)");
         t.field("lodBlend", &GrassLayer::lodBlend).range(0.0f, 50.0f).speed(0.1f);
         t.field("texture", &GrassLayer::texture).assets(".png .jpg .jpeg .tga").tooltip("overrides the mesh texture; card texture");
@@ -1673,6 +1697,8 @@ void registerVegetationTypes(TypeRegistry& r)
         t.field("colorA", &GrassLayer::colorA).color();
         t.field("colorB", &GrassLayer::colorB).color();
         t.field("tintBiomes", &GrassLayer::tintBiomes)
+            .weights("tint", -1.0f, 1.0f)
+            .choices(biomeWeightChoices)
             .tooltip("biome rules like `biomes`: the grass is tinted towards tintColor by their summed weight (greener by a river). Empty = no tint");
         t.field("tintColor", &GrassLayer::tintColor).color();
         t.field("alphaCutoff", &GrassLayer::alphaCutoff).range(0.0f, 1.0f).speed(0.01f);
@@ -1686,8 +1712,9 @@ void registerVegetationTypes(TypeRegistry& r)
         t.field("maxTilt", &GrassLayer::maxTilt).range(0.0f, 1.5f).speed(0.01f);
         t.field("sway", &GrassLayer::sway).range(0.0f, 5.0f).speed(0.01f);
         t.field("fragmentShader", &GrassLayer::fragmentShader).tooltip("blades: custom fragment shader (empty = engine)");
-        t.field("environment", &GrassLayer::environment).tooltip("environment-map rules, as on FoliageType: 'moisture:0.4..1'");
-        t.field("biomes", &GrassLayer::biomes).tooltip("density per terrain biome: 'Savannah:1, Camp:1' (empty = everywhere)");
+        t.field("environment", &GrassLayer::environment).texts(",", ':', "from..to, ~ fades over").choices(environmentChoices)
+            .tooltip("where it grows by the environment maps: 0.5..1, or 0..80~20 to fade out over 20 more");
+        t.field("biomes", &GrassLayer::biomes).weights("density", -1.0f, 1.0f).choices(biomeWeightChoices).tooltip("how dense it grows in each terrain biome (none = everywhere)");
         t.field("biomeThreshold", &GrassLayer::biomeThreshold).range(0.0f, 1.0f).speed(0.01f);
         t.field("minGroundHeight", &GrassLayer::minGroundHeight);
         t.field("maxGroundHeight", &GrassLayer::maxGroundHeight);

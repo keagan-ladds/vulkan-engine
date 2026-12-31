@@ -778,6 +778,7 @@ void Engine::tickFrame()
     // Editor "Edit" mode: the game is paused; only runInEditor objects update.
     const bool paused = editorPaused() || gamePaused || editorLoading;
 
+    m_audio->setPaused(editorPaused()); // (Edit mode is silent, also for what starts now)
     if (!editorLoading) {
         m_scene->startPending();
     } else if (editorLoadWork) {

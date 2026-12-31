@@ -45,6 +45,7 @@ void MusicPlayer::removeMood(const std::string& name)
 {
     if (std::erase_if(m_moods, [&](const MusicMoodDesc& m) { return m.name == name; }) == 0) return;
     m_state.erase(name);
+    if (m_audio.paused()) std::erase_if(m_voices, [&](const Voice& v) { return v.mood == name; }); // (nothing would fade it out)
     for (Voice& v : m_voices) {
         if (v.mood != name || v.target <= 0.0f) continue;
         v.target = 0.0f;
@@ -175,6 +176,10 @@ void MusicPlayer::startTrack(float fade)
 {
     const MusicMoodDesc* m = mood(m_current);
     if (!m || m->tracks.empty()) return;
+    if (m_audio.paused()) {
+        m_gapTimer = 0.0f; // (once sound goes on)
+        return;
+    }
     MoodState& st = m_state[m->name];
     const int n = static_cast<int>(m->tracks.size());
     int index = 0;
@@ -288,6 +293,16 @@ void MusicPlayer::update(float dt)
         m_gapTimer -= dt;
         if (m_gapTimer < 0.0f) startTrack(0.5f);
     }
+}
+
+void MusicPlayer::reset()
+{
+    release();
+    m_pushes.clear();
+    m_base.clear();
+    m_current.clear();
+    m_state.clear();
+    m_gapTimer = -1.0f;
 }
 
 void MusicPlayer::release()
