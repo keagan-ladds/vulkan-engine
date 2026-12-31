@@ -13,12 +13,13 @@ For every species of ``plants.SPECIES`` this writes ``models/jungle/<name>.gltf`
 * ``<Name><seed>_COL``, a prism round the trunk, for the plants that have one,
 * ``<name>_stump.gltf``, the trunk cut at 0.6 m, for the same.
 
-Textures go to ``textures/jungle``: the three leaf atlases of ``leaves.py`` (albedo with alpha as PNG,
+Textures go to ``textures/jungle``: the shared leaf atlas of ``pack.py`` (albedo with alpha as PNG,
 normal and occlusion/roughness as JPEG) and the bark photos at 1K (Poly Haven, CC0). Materials are
 ``materials/jungle/jungle_<group>.material``: leaves alpha-tested, two-sided through the model, coloured by
 vertex colour and translucent, as in the look-dev.
 
-Run ``leaves.py`` (and ``bake.py``) first: the atlases are read from ``.cache/textures``.
+Run ``leaves.py``, ``bake.py`` and ``pack.py`` first: the atlas is read from ``.cache/textures``. Models alone
+(``--no-textures``) need nothing but the committed ``sprites.json``.
 """
 import argparse
 import json
@@ -51,6 +52,10 @@ COLLIDER_HEIGHT = 3.0
 #: species that get no stump file (the trunk is not wood: a termite mound); they keep their collider
 NO_STUMP = set()
 LEAF_THROUGH = {"understory": (0.5, (0.95, 1.0, 0.55)), "canopy": (0.6, (0.95, 1.0, 0.55)), "palm": (0.5, (0.95, 1.0, 0.55))}
+#: plant set -> pixels per view of its trees' impostors (the engine's 256 unless named). The jungle's trees are 43 to
+#: 54 pixels tall at 1080p where their impostor takes over (``lodThresholds``), so 128 is sharp at 4K too, for a quarter
+#: of the video memory.
+IMPOSTOR_PIXELS = {"jungle": 128}
 LEAF_PAINT = {}      # leaf atlas -> how much of the vertex colours (the shade inside the crown) it takes; 1 unless named
 
 
@@ -76,9 +81,13 @@ def write_textures(assets, groups):
     S = plants.lv.SET
     out = os.path.join(assets, "textures", S)
     os.makedirs(out, exist_ok=True)
+    done = set()
     for group in sorted(groups):
         if group.startswith("leaf_"):
-            atlas = plants.LEAF_ATLAS.get(group[5:], group[5:])
+            atlas = plants.atlas_of(group[5:])
+            if atlas in done:
+                continue
+            done.add(atlas)
             src = os.path.join(plants.lv.DEFAULT_OUT, f"{S}_{atlas}_")
             Image.open(src + "albedo.png").save(os.path.join(out, f"{S}_{atlas}_albedo.png"), optimize=True)
             with open(os.path.join(out, f"{S}_{atlas}_albedo.png.texture"), "w") as f:     # keeps the cut-out's coverage in the mips
@@ -113,7 +122,7 @@ def write_materials(assets, groups):
     os.makedirs(folder, exist_ok=True)
     for group in sorted(groups):
         if group.startswith("leaf_"):
-            atlas = plants.LEAF_ATLAS.get(group[5:], group[5:])
+            atlas = plants.atlas_of(group[5:])
             t = f"textures/{S}/{S}_{atlas}"
             share, tint = LEAF_THROUGH[group[5:]]
             data = {"version": 1, "mode": "Cutout", "albedo": t + "_albedo.png", "normal": t + "_normal.jpg", "metallicRoughness": t + "_orm.jpg",
@@ -221,6 +230,11 @@ class Writer(treegen.Gltf):
             json.dump(doc, f, indent=1)
 
 
+def crown_like(sp):
+    """Whether the game draws this species as an impostor far away: the trees and the palms."""
+    return sp.layer in plants.TREE_LAYERS or sp.layer == "palm"
+
+
 def export_species(name, assets):
     """Writes models/jungle/<name>.gltf (and its stump). Returns (rows for the report, material groups used)."""
     sp = plants.SPECIES[name]
@@ -251,6 +265,10 @@ def export_species(name, assets):
             has_stump = True
         rows.append((seed, counts, height, trunk[0] if trunk else 0.0))
     g.write(os.path.join(folder, name + ".gltf"))
+    if crown_like(sp) and plants.lv.SET in IMPOSTOR_PIXELS:
+        with open(os.path.join(folder, name + ".gltf.model"), "w", newline="\n") as f:
+            json.dump({"impostorResolution": IMPOSTOR_PIXELS[plants.lv.SET]}, f)
+            f.write("\n")
     if has_stump:
         stump.write(os.path.join(folder, name + "_stump.gltf"))
     return rows, groups

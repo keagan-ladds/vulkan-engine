@@ -143,6 +143,12 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   move it.
 
 ### Changed
+- **The sandbox's jungle plants are lighter** ([docs/20-jungle-foliage.md](docs/20-jungle-foliage.md)): level 1 has 31
+  to 81 % fewer triangles and level 2 up to 78 % fewer (the two palms' a little more), with the same silhouettes (`Level` in
+  `tools/blender/jungle/plants.py`), leaf cards follow their leaf's outline, the three leaf atlases are one
+  (`jungle_leaves`, 42 % fewer texels at the same detail, `pack.py`), and tree impostors take a quarter of the memory. At 1080p on
+  an RTX 5070 Ti Laptop the jungle takes 9 to 17 % less GPU time and 0.25 to 0.5 GB less video memory. The jungle
+  tree, palm and fern of `tools/foliage` got the same, for River Basin's jungle (7 to 8 % less GPU time).
 - **Dense vegetation draws much faster**, with and without ray tracing (docs/01-architecture.md 5.6, 5.6a, 5.6b):
   - Impostors, and the game's own fragment programs in `.material` files and grass, go through the depth pre-pass. The game's own need
     the marker `// @ve-light-visibility`, which says they drop the pixels the built-in program drops; the log names a

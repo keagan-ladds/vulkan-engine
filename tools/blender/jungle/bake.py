@@ -198,7 +198,7 @@ def main(argv=None):
     ap.add_argument("--scale", type=float, default=1.0, help="resolution multiplier")
     ap.add_argument("--no-atlas", action="store_true", help="do not rebuild the atlases afterwards")
     args = ap.parse_args(argv)
-    lv.load_index()  # the single leaves must be packed before sprays can be built from them
+    pl.use_raw_atlases()  # the single leaves must be packed before sprays can be built from them (by leaves.py: pack.py comes last)
     names = args.names or list(SUBJECTS)
     for name in names:
         tris = bake(name, args.scale)
