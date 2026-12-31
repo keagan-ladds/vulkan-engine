@@ -467,6 +467,7 @@ Engine::~Engine()
 
 void Engine::quit()
 {
+    if (onQuitRequested && !onQuitRequested()) return;
     m_running = false;
 }
 

@@ -20,7 +20,7 @@ inline const QColor kText(0xd4, 0xd4, 0xd4), kDim(0x8a, 0x8a, 0x8a), kAccent(0x2
 void applyTheme(QApplication& app);
 /// The style sheet of the docking library's parts.
 QString dockStyle();
-/// An icon by name ("play", "stop", "save", "move", "rotate", "scale", "undo", "redo", "world", "snap",
+/// An icon by name ("play", "playWindow", "stop", "save", "move", "rotate", "scale", "undo", "redo", "world", "snap",
 /// "cube", "light", "camera", "close", "pin", "folder", "reset", "empty"); an empty one if there is none.
 /// @param color of its lines
 QIcon icon(const QString& name, const QColor& color = colors::kText);

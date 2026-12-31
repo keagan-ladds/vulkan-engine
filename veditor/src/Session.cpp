@@ -53,13 +53,11 @@ Session::Session(ve::GameProject project, ve::Engine& engine, ve::EditorHost hos
             m_game.stop();
             return true;
         }
-        if (!playInWindow) return false;
-        play();
-        return true;
+        showCodeState();
+        return false;
     };
-    host.exit = [this] { m_engine.quit(); };
+    host.exit = [this] { m_editor.exitProgram(); };
     m_editor.setHost(std::move(host));
-    playInWindow = GameRun::available();
 
     m_code.onFault = [this](const ve::Fault& fault, const std::string& object) {
         if (!m_faults.empty() && m_faults.back().object == object && m_faults.back().fault.summary() == fault.summary()) {
@@ -108,16 +106,17 @@ void Session::openStartScene()
     else m_editor.showStatus("The start scene " + m_project.startScene + " doesn't exist (File > Open)", 8.0f);
 }
 
-void Session::play()
+void Session::showCodeState()
 {
-    if (!GameRun::available()) {
-        m_editor.setMode(Mode::Play);
-        return;
-    }
+    if (m_build.state() == CodeBuild::State::Building) m_editor.showStatus("Playing the code as last built: a build is still running", 5.0f);
+    else if (m_build.state() == CodeBuild::State::Failed) m_editor.showStatus("Playing older code: the last build failed", 5.0f);
+}
+
+void Session::playStandalone()
+{
     // (The code in use, or the newest when loading it here was held back.)
     if (!m_game.start(m_project, m_editor.editedScene(), m_build.module())) m_editor.showStatus("Can't play: " + m_game.result(), 8.0f);
-    else if (m_build.state() == CodeBuild::State::Building) m_editor.showStatus("Playing the code as last built: a build is still running", 5.0f);
-    else if (m_build.state() == CodeBuild::State::Failed) m_editor.showStatus("Playing older code: the last build failed", 5.0f);
+    else showCodeState();
 }
 
 void Session::update()
@@ -153,7 +152,7 @@ void Session::update()
     }
 
     if (m_mode != m_editor.mode()) {
-        // Play here: pressed or stopped. Objects switched off get another chance.
+        // Play in the editor's view: pressed or stopped. Objects switched off get another chance.
         m_mode = m_editor.mode();
         m_code.clearFaults();
         if (m_mode == Mode::Play) m_code.sceneLoaded();
@@ -291,7 +290,7 @@ void Session::switchTo(const fs::path& folder)
     }
     m_editor.confirmUnsaved([this, folder] {
         next = folder;
-        m_engine.quit();
+        m_editor.exitProgram();
     }, true);
 }
 

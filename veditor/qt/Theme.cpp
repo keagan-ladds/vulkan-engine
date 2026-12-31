@@ -123,6 +123,7 @@ QIcon icon(const QString& name, const QColor& color)
 {
     static const QHash<QString, QString> shapes{
         {"play", R"(<path d="M7 4l13 8-13 8z" fill="COLOR"/>)"},
+        {"playWindow", R"(<path d="M3 4h18v16H3zM3 8h18"/><path d="M10 10.5l5 3.5-5 3.5z" fill="COLOR"/>)"},
         {"stop", R"(<rect x="5" y="5" width="14" height="14" rx="2" fill="COLOR"/>)"},
         {"save", R"(<path d="M4 4h13l3 3v13H4zM8 4v5h8V4M8 20v-7h8v7"/>)"},
         {"undo", R"(<path d="M9 14L4 9l5-5M4 9h10a6 6 0 010 12h-3"/>)"},

@@ -752,3 +752,13 @@ would wait for each one to be shown).
 generated frame. On GPUs without it nothing changes: frames go straight to the swapchain as before.
 **Cost:** the pacing is ours: a sleep and a short spin per shown frame on the presenting thread. AMD's
 frame generation isn't covered.
+
+### D54. Play is in the editor's view, standalone is a choice (2026-12)
+**Decision:** Play (F2) runs the game in the editor's view. Play standalone (Shift+F2) runs it in
+`veplayer`, as Play did before. Changes the default of D45.
+**Alternatives:** the separate process by default (a second window, the scene loaded again, twice the
+GPU memory, no looking at the running game's objects); one Play command with a switch for where.
+**Why:** it is what one does most, so it should be the quickest, and two commands show what will
+happen without remembering a switch.
+**Cost:** a crash the guards can't catch (heap corruption, `abort()`, an endless loop) now takes the
+editor with it unless one plays standalone; the recovery file has the unsaved work, at most a minute old.

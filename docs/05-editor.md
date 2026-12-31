@@ -3,7 +3,7 @@
 Goal: build and tweak scenes visually instead of in C++, while behaviour stays
 in C++ (the Unity split). Use the standalone editor for a game that is a folder of
 assets and code ([29-game-projects.md](29-game-projects.md)): projects, code that
-reloads, Play in its own process, packaging. This page is about what it is built on.
+reloads, Play (in the view or standalone), packaging. This page is about what it is built on.
 
 **Where the code is.** `editor/` is a library of its own, `ve_editor`, on top of the
 engine (D50). A program that edits links it and calls `ve::Editor::install(engine)`
@@ -130,7 +130,9 @@ Load with `ve::SceneSerializer::load(scene, "scenes/x.json")`.
     `runInEditor` still update (foliage streaming, weather, day/night), and an
     editor fly camera takes over.
   - Play: the game runs inside the editor. Stop restores every persistent
-    object from a snapshot taken at Play.
+    object from a snapshot taken at Play, and the time scale. The game's
+    `Engine::quit()` only stops playing (`Engine::onQuitRequested`); the editor
+    itself ends with `Editor::exitProgram()`.
   - Off is what a program without a host starts in (tests); `veditor` is always in
     Edit or Play, and F2 switches between them.
 - **Documents beside the scene:** `Editor::addDocument({title, unsaved, save})` has
@@ -257,7 +259,7 @@ Your own components get this by describing the field
 ### Sound
 Ambience and placed sounds (a campfire) play in Edit mode, heard from the editor's
 camera; **music only plays in the game**. Play and Stop start every sound over, so nothing
-a game started goes on after Stop. While the game runs in its own window the editor is
+a game started goes on after Stop. While the game runs standalone the editor is
 silent. **Listen** in the Assets panel plays a file at any time.
 
 ### Splines

@@ -143,6 +143,10 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   move it.
 
 ### Changed
+- **Play (F2) in `veditor` plays in the editor's view**; **Play standalone** (Shift+F2, Game menu, toolbar) runs the
+  game in a window and process of its own, as Play did before. A game's own Quit (`Engine::quit()`) now only stops
+  playing instead of closing the editor and losing unsaved work, and Stop puts `Time::timeScale` back. New:
+  `Engine::onQuitRequested`, `Editor::exitProgram()`. Tests: `edit`, `panels` and `savanna` in `tools/test_editor.py`.
 - **Ray-traced light sees materials as they are**: shadow rays pass through translucent leaves (their share of the light, as
   shadow maps do), metals and the ground's textures have their colours in reflections and bounced light
   (`RayTracedSurface::Terrain`). Test: `render.reflected_materials`.

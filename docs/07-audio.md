@@ -68,7 +68,7 @@ Edit mode plays ambient layers and sources, heard from the editor's camera. Musi
 for the game: the engine calls `audio().music().setHeld(true)`, and moods can be set and
 pushed but open no track. Play and Stop call `audio().restart(scene)`: one-shots, tracks and
 pushed moods end, then the sources, layers and the mood with `playOnStart` start as in a
-scene just opened. While the game runs in its own window, `audio().setPaused(true)` holds
+scene just opened. While the game runs standalone (its own window), `audio().setPaused(true)` holds
 every bus but `AudioSystem::kToolBus` ("Tools", for previews).
 
 ## Savanna

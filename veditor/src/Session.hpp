@@ -55,12 +55,12 @@ public:
     Session(ve::GameProject project, ve::Engine& engine, ve::EditorHost host);
 
     std::optional<std::filesystem::path> next; ///< The project to open after this one.
-    bool playInWindow = true;                  ///< Play runs the game in its own process (else in the editor).
 
     /// The editor ends normally: nothing to recover next time.
     void close();
-    /// Starts the game the way playInWindow says.
-    void play();
+    /// Starts the game in a window and a process of its own, where nothing it does can hurt the
+    /// editor (Editor::play() plays in the editor's view). Needs GameRun::available().
+    void playStandalone();
 
     const CodeBuild& build() const { return m_build; }             ///< The code's builds.
     const GameRun& game() const { return m_game; }                 ///< The game in its own process.
@@ -103,6 +103,7 @@ public:
 
 private:
     void update();
+    void showCodeState(); ///< Says so when what is played isn't the newest code.
     void loadCode();
     void openStartScene();
     void writeRecovery();
