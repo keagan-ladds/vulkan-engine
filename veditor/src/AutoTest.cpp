@@ -104,6 +104,12 @@ private:
     {
         if (const auto dir = ve::env::get("VEDITOR_SHOTS")) renderer().requestCapture(std::string(*dir) + "/" + name + ".png");
     }
+    int lights()
+    {
+        int n = 0;
+        scene().forEach<ve::DirectionalLight>([&](const ve::DirectionalLight& l) { n += l.isActive() && !l.gameObject().isDestroyed(); });
+        return n;
+    }
     float crateY()
     {
         ve::GameObject* crate = scene().find("Crate");
@@ -152,9 +158,18 @@ private:
             check("the crate waits in Edit mode", std::abs(crateY() - 2.0f) < 0.01f, std::to_string(crateY()));
             ed().setMode(ve::Editor::Mode::Off);
             check("there is no game to go back to", ed().mode() == ve::Editor::Mode::Edit);
+            scene().spawn("Made while editing"); // (as a DayNightCycle makes its sun)
+            m_taa = renderer().settings().temporalAA;
             ed().play();
             check("playing", ed().mode() == ve::Editor::Mode::Play);
             m_heardSince = time().realTime;
+            {
+                // What a game does: makes a player with a camera, and sets options of its own.
+                ve::GameObject& player = scene().spawn("Made by the game");
+                player.transform().setPosition({3.0f, 41.0f, 7.0f});
+                player.addComponent<ve::Camera>().priority = 5;
+                renderer().settings().temporalAA = !m_taa;
+            }
             next();
             break;
         case 2:
@@ -164,6 +179,7 @@ private:
                 check("and the scene's music", audio().music().currentMood() == "Calm" && !audio().music().currentTrack().empty(), audio().music().currentTrack());
             }
             shot("play");
+            check("the view is the game's camera", glm::distance(glm::vec3(renderer().frameData().camera.position), glm::vec3(3.0f, 41.0f, 7.0f)) < 0.1f);
             check("the crate fell", crateY() < 1.2f && crateY() > 0.3f, std::to_string(crateY()));
             // (A game's pause menu: its time stands still, and its Quit is pressed.)
             engine().time().timeScale = 0.0f;
@@ -173,6 +189,9 @@ private:
         case 3:
             if (m_wait < 3) return;
             check("the game's Quit only stops playing", ed().mode() == ve::Editor::Mode::Edit);
+            check("what the game made is gone", !scene().find("Made by the game"));
+            check("what was made while editing is not", scene().find("Made while editing") != nullptr);
+            check("the renderer's options are back", renderer().settings().temporalAA == m_taa);
             check("time goes on", engine().time().timeScale == 1.0f);
             if (audio().available()) {
                 check("Stop ends the music", audio().music().currentTrack().empty() && audio().music().audibleTracks().empty());
@@ -505,6 +524,7 @@ private:
             const auto& crash = game.crash();
             const std::string& r = game.result();
             if (kind == "quit") check("a game that ends normally says nothing", r.empty(), r + game.log());
+            if (kind == "quit") check("it was given the scene's objects", game.log().find("in place, 0 roots") == std::string::npos && game.log().find(" roots") != std::string::npos, game.log());
             if (kind == "null") check("null pointer: file and line", crash && std::filesystem::path(crash->file).filename() == "Mistakes.cpp" && crash->line == lineOf("LINE player"), r);
             if (kind == "abort") check("abort(): reported, with its caller", crash && r.find("abort") != std::string::npos && crash->line > 0, r);
             if (kind == "heap") check("heap corruption: named", r.find("heap corruption") != std::string::npos, r);
@@ -522,6 +542,7 @@ private:
         case 0:
             if (m_session.codeVersion() == 0 && m_session.build().state() != Build::Failed) return;
             if (!check("its code builds and loads", m_session.codeVersion() == 1, m_session.codeError())) return finish();
+            if (const auto other = ve::env::get("VEDITOR_AUTOTEST_SCENE")) ed().openScene(std::string(*other));
             next();
             break;
         case 1: {
@@ -537,6 +558,7 @@ private:
             check("opening it changes nothing", !ed().unsavedChanges());
             std::fprintf(stderr, "[veditor]        (%zu objects)\n", objects);
             shot("project_edit");
+            m_lights = lights();
             ed().play();
             next();
             break;
@@ -544,12 +566,22 @@ private:
         case 2:
             if (engine().loading() || m_wait < 120) return;
             check("it plays in the editor's view", ed().mode() == ve::Editor::Mode::Play && m_session.faults().empty() && !m_session.game().running());
+            if (const ve::GameObject* player = scene().find("Player")) {
+                const glm::vec3 eye(renderer().frameData().camera.position), feet = player->transform().position();
+                check("the view is the player's", glm::distance(eye, feet) < 3.0f, std::to_string(glm::distance(eye, feet)) + " m away");
+                if (const ve::GameObject* start = scene().find("PlayerStart")) {
+                    const glm::vec3 at = start->transform().position();
+                    check("the player is at the scene's start", glm::distance(glm::vec2(at.x, at.z), glm::vec2(feet.x, feet.z)) < 2.0f);
+                }
+            }
             shot("project_play_here");
             engine().quit(); // (as its menu's Quit does)
             next();
             break;
         case 3:
-            if (m_wait < 5) return;
+            if (m_wait < 90) return;
+            shot("project_stopped");
+            check("the scene is lit as before", lights() == m_lights, std::to_string(lights()) + " lights, not " + std::to_string(m_lights));
             check("its Quit stops it, and the scene is as it was", ed().mode() == ve::Editor::Mode::Edit && !ed().unsavedChanges());
 #ifdef _WIN32
             _putenv_s("VE_BENCH", "4,62"); // (the game inherits it: some frames, then it quits)
@@ -607,6 +639,8 @@ private:
     std::string m_name;
     Session& m_session;
     int m_step = 0, m_wait = 0, m_engineFrames = 0;
+    int m_lights = 0;          ///< suns and moons before Play
+    bool m_taa = false;        ///< RendererSettings::temporalAA before Play
     float m_heardSince = 0.0f; ///< when a wait for sound began (real seconds)
     bool m_failed = false;
 };

@@ -5,6 +5,7 @@
 #include "vfx/Vfx.hpp"
 
 #include <ve/audio/Audio.hpp>
+#include <ve/core/Engine.hpp>
 #include <ve/render/Renderer.hpp>
 #include <ve/render/passes/BuiltinPasses.hpp>
 #include <ve/scene/Components.hpp>
@@ -145,6 +146,8 @@ void Weather::updateLightning(float dt)
 
 void Weather::update(float dt)
 {
+    // In the editor it is the scene's own weather: after an edit of startWeather, or a game played there that changed it.
+    if (engine().editorPaused() && m_target != startWeather) setWeather(startWeather, 0.01f);
     m_t = std::min(1.0f, m_t + dt / m_duration);
     const float s = m_t * m_t * (3.0f - 2.0f * m_t);
     m_current = lerp(m_from, presets[size_t(m_target)], s);

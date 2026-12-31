@@ -156,11 +156,7 @@ void Session::update()
         m_mode = m_editor.mode();
         m_code.clearFaults();
         if (m_mode == Mode::Play) m_code.sceneLoaded();
-        else m_engine.betweenFrames([this] {
-            // What the game made while playing goes with it.
-            for (const auto& o : m_engine.scene().objects())
-                if (!o->persistent && !o->hideInHierarchy && !o->transform().parent() && !o->isDestroyed()) o->destroy();
-        });
+        else m_settings.played();
     }
     if (m_game.update() && !m_game.result().empty()) {
         m_codeNotice = true;

@@ -24,12 +24,17 @@ public:
     /// Gives the running editor the project's settings and writes the project file.
     /// @return false if the file can't be written (error() says why)
     bool apply();
+    /// Playing in the editor's view ended, which put the renderer back as it was before: changes made
+    /// with apply() in the meantime are given to it again.
+    void played();
     const std::string& error() const { return m_error; } ///< Why the last apply() couldn't write ("" = it did).
 
 private:
+    void use();
     ve::GameProject& m_project;
     ve::Engine& m_engine;
     std::string m_error;
+    bool m_changed = false; ///< apply() was called since played()
 };
 
 } // namespace veditor

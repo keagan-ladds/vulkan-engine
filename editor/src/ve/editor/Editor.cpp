@@ -102,7 +102,14 @@ void Editor::setMode(Mode mode)
     Input& in = m_engine->input();
 
     if (m_mode == Mode::Play && mode != Mode::Play && !m_playSnapshot.is_null()) {
-        // Stop: every persistent object back to how it was when Play was pressed.
+        // Stop. What the game made goes first, so that what the scene's objects make for themselves as they come back stays.
+        if (m_standalone) {
+            for (const auto* list : {&scene.objects(), &scene.pendingObjects()})
+                for (const auto& o : *list)
+                    if (!o->persistent && !o->hideInHierarchy && !o->transform().parent() && !o->isDestroyed() && !m_playRuntime.contains(o->id())) o->destroy();
+            restoreRenderer();
+        }
+        // Every persistent object back to how it was when Play was pressed.
         restoreSnapshot(m_playSnapshot);
         // The streamer's records too (what was streamed out when Play was
         // pressed is taken out again; in a sector-file world, Edit mode's own).
@@ -115,6 +122,7 @@ void Editor::setMode(Mode mode)
     }
     if (mode == Mode::Play) {
         m_playSnapshot = SceneSerializer::serializeScene(scene);
+        rememberForStop();
         m_playTimeScale = m_engine->time().timeScale;
         m_playStreamer = Json();
         if (auto* w = WorldStreamer::find(scene)) {
@@ -129,15 +137,51 @@ void Editor::setMode(Mode mode)
     if (mode == Mode::Edit) {
         in.setMouseCaptured(false);
         if (m_mode == Mode::Off) viewFromGameCamera();
+        const bool gone = m_mode == Mode::Play && !camera(); // (the game cleared the scene)
         ensureCamera().setActive(true);
-    } else if (GameObject* cam = camera()) {
-        // Without a camera of the scene's own there would be nothing to see: play from the editor's.
-        const bool keep = mode == Mode::Play && !gameCamera();
-        cam->setActive(keep);
-        if (keep) showStatus("The scene has no active Camera: showing it from the editor's");
+        if (gone) ensureCamera().transform().setPosition(m_playCamera);
+    } else {
+        // Without a camera of the scene's own there would be nothing to see: play from the editor's (updatePlayCamera).
+        if (GameObject* cam = camera()) cam->setActive(mode == Mode::Play && !gameCamera());
         m_looking = false;
     }
+    m_playFrames = 0;
     m_mode = mode;
+}
+
+void Editor::rememberForStop()
+{
+    Scene& scene = m_engine->scene();
+    m_playRuntime.clear();
+    for (const auto* list : {&scene.objects(), &scene.pendingObjects()})
+        for (const auto& o : *list)
+            if (!o->persistent) m_playRuntime.insert(o->id());
+    if (const GameObject* cam = camera()) m_playCamera = cam->transform().position();
+    Renderer& r = m_engine->renderer();
+    m_playRenderer = std::make_unique<RendererSettings>(r.settings());
+    m_playPasses.clear();
+    for (const auto& pass : r.graph().passes()) m_playPasses[pass->name()] = pass->enabled;
+}
+
+void Editor::restoreRenderer()
+{
+    if (!m_playRenderer) return;
+    Renderer& r = m_engine->renderer();
+    r.settings() = *m_playRenderer;
+    m_playRenderer.reset();
+    for (const auto& pass : r.graph().passes())
+        if (const auto it = m_playPasses.find(pass->name()); it != m_playPasses.end()) pass->enabled = it->second;
+}
+
+void Editor::updatePlayCamera()
+{
+    ++m_playFrames;
+    GameObject* cam = camera();
+    if (!cam) return;
+    // A game makes its camera once it plays (its player's), and may be without one for a while.
+    const bool keep = !gameCamera();
+    if (cam->activeSelf() != keep) cam->setActive(keep);
+    if (keep && m_playFrames == 60) showStatus("The scene has no active Camera: showing it from the editor's");
 }
 
 // -----------------------------------------------------------------------------
@@ -158,6 +202,7 @@ void Editor::beginFrame(float dt)
     m_browserScanAge += dt;
     updateTerrainMaps(dt);
     updateTitle();
+    if (m_mode == Mode::Play) updatePlayCamera();
     if (m_mode != Mode::Edit) return;
     // Prefab files written by something else (the world builder): once a second, but not in the middle of a drag.
     if ((m_prefabCheckAge += dt) > 1.0f && !in.mouseDown(MouseButton::Left)) {

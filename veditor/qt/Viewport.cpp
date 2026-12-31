@@ -160,10 +160,13 @@ void Viewport::captureMouse(bool captured)
     if (captured == m_captured) return;
     m_captured = captured;
     if (captured) {
-        m_held = QCursor::pos();
+        requestActivate(); // (Play was pressed in the toolbar: the keys are the game's now)
+        m_held = m_back = QCursor::pos();
+        // Movements only come while the mouse is over this window.
+        if (isExposed() && !QRect({}, size()).contains(mapFromGlobal(m_held))) QCursor::setPos(m_held = mapToGlobal(QRect({}, size()).center()));
         setCursor(Qt::BlankCursor);
     } else {
-        QCursor::setPos(m_held);
+        QCursor::setPos(m_back);
         unsetCursor();
     }
 }

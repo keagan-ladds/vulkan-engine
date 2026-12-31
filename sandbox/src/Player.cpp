@@ -191,12 +191,13 @@ void Player::damage(float amount, const std::string& cause)
     health = std::max(0.0f, health - amount);
     m_sinceHurt = 0.0f;
     if (health > 0.0f) return;
-    // Collapsed: wake up at the camp, a little worse for wear.
+    // Collapsed: wake up where the scene starts, a little worse for wear.
     notify("You collapsed (" + cause + ") and woke up at the camp", 4.0f);
     health = maxHealth * 0.5f;
     stamina = maxStamina;
-    const glm::vec2 c = layout::kCamp + glm::vec2(6.0f, 6.0f);
     const ve::Terrain* t = ve::Terrain::find(scene());
+    if (const auto* marker = scene().findFirst<PlayerStart>()) return teleport(marker->feet(t), marker->yaw());
+    const glm::vec2 c = layout::kCamp + glm::vec2(6.0f, 6.0f);
     teleport({c.x, t ? t->height(c.x, c.y) : 3.2f, c.y}, m_yaw);
 }
 

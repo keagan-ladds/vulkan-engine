@@ -133,6 +133,9 @@ Load with `ve::SceneSerializer::load(scene, "scenes/x.json")`.
     object from a snapshot taken at Play, and the time scale. The game's
     `Engine::quit()` only stops playing (`Engine::onQuitRequested`); the editor
     itself ends with `Editor::exitProgram()`.
+    What the game made is removed, and the renderer's options, the passes that
+    run and the weather go back too. While playing the view is the game's
+    camera, or the editor's as long as the game has none.
   - Off is what a program without a host starts in (tests); `veditor` is always in
     Edit or Play, and F2 switches between them.
 - **Documents beside the scene:** `Editor::addDocument({title, unsaved, save})` has

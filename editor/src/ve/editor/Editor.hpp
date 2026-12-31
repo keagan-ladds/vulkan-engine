@@ -37,6 +37,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -697,7 +698,19 @@ private:
     std::vector<Icon> m_icons;
     char m_filter[64] = {};
 
+    /// Editor.cpp: what Play notes besides the scene's objects, for Stop.
+    void rememberForStop();
+    /// The renderer's options and which passes run, as they were when Play was pressed.
+    void restoreRenderer();
+    /// While playing: the game's camera, or the editor's as long as it has none.
+    void updatePlayCamera();
+
     Json m_playSnapshot;
+    std::set<uint64_t> m_playRuntime; ///< ids of the objects made at run time that were there when Play was pressed (a DayNightCycle's sun)
+    std::unique_ptr<RendererSettings> m_playRenderer; ///< the renderer's options then
+    std::map<std::string, bool> m_playPasses;         ///< which render passes ran then
+    glm::vec3 m_playCamera{0.0f}; ///< where the editor's camera was then
+    int m_playFrames = 0;         ///< frames since Play was pressed
     struct TerrainMapsWork;
     std::shared_ptr<TerrainMapsWork> m_mapsWork; ///< a bake or a check of the terrain's maps
     uint64_t m_mapsWanted = 0;    ///< id of the terrain whose maps to bake next (0: none)

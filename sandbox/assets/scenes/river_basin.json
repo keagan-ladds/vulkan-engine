@@ -8660,6 +8660,1003 @@
         1,
         1
       ]
+    },
+    {
+      "id": "5ba7000000000001",
+      "type": "GameObject",
+      "name": "Navigation",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "components": [
+        {
+          "type": "NavMeshSurface",
+          "enabled": true,
+          "fields": {
+            "agentRadius": 0.35,
+            "agentHeight": 1.8,
+            "agentMaxClimb": 0.45,
+            "maxSlopeDegrees": 40.0,
+            "cellSize": 0.25,
+            "tileSize": 32.0,
+            "maxWaterDepth": 0.3,
+            "includeTerrain": true,
+            "includeStaticBodies": true,
+            "includeFoliage": true,
+            "streamRadius": 220.0,
+            "showDebug": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "5ba7000000000002",
+      "type": "AI director",
+      "name": "AI director",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "sleepRange": 210.0,
+        "wakeRange": 170.0
+      }
+    },
+    {
+      "id": "5ba7000000000003",
+      "type": "GameObject",
+      "name": "Lakeside patrol",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "components": [
+        {
+          "type": "Spline",
+          "enabled": true,
+          "fields": {
+            "closed": false,
+            "points": [
+              [
+                631,
+                8.42,
+                308,
+                1
+              ],
+              [
+                694.26,
+                5.17,
+                177.74,
+                1
+              ],
+              [
+                704.95,
+                4.12,
+                151.05,
+                1
+              ],
+              [
+                710.26,
+                3.8,
+                129.74,
+                1
+              ],
+              [
+                711.99,
+                3.72,
+                96.01,
+                1
+              ],
+              [
+                710.49,
+                5.72,
+                6.49,
+                1
+              ],
+              [
+                683.07,
+                13.86,
+                -108.93,
+                1
+              ]
+            ]
+          }
+        },
+        {
+          "type": "Route",
+          "enabled": true,
+          "fields": {
+            "mode": 0,
+            "loop": false,
+            "pause": 0.0,
+            "actions": "0: wait 12; 6: wait 12"
+          }
+        }
+      ]
+    },
+    {
+      "id": "5ba7000000000004",
+      "type": "Squad",
+      "name": "Lakeside section",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "route": "Lakeside patrol",
+        "spacing": 2.5,
+        "vehicle": ""
+      }
+    },
+    {
+      "id": "5ba7000000000005",
+      "type": "Npc",
+      "name": "Corporal Dlamini",
+      "active": true,
+      "position": [
+        634.0,
+        8.57,
+        302.0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "archetype": "militia_rifleman",
+        "route": "",
+        "squad": "Lakeside section",
+        "seed": 24
+      }
+    },
+    {
+      "id": "5ba7000000000006",
+      "type": "Npc",
+      "name": "Rifleman Moyo",
+      "active": true,
+      "position": [
+        635.0,
+        8.65,
+        300.0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "archetype": "militia_rifleman",
+        "route": "",
+        "squad": "Lakeside section",
+        "seed": 25
+      }
+    },
+    {
+      "id": "5ba7000000000007",
+      "type": "GameObject",
+      "name": "Road to the lake",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "components": [
+        {
+          "type": "Spline",
+          "enabled": true,
+          "fields": {
+            "closed": false,
+            "points": [
+              [
+                702,
+                7.48,
+                -30,
+                1
+              ],
+              [
+                710.49,
+                5.72,
+                6.49,
+                1
+              ],
+              [
+                711.99,
+                3.72,
+                96.01,
+                1
+              ],
+              [
+                710.26,
+                3.8,
+                129.74,
+                1
+              ],
+              [
+                704.95,
+                4.12,
+                151.05,
+                1
+              ],
+              [
+                694.26,
+                5.17,
+                177.74,
+                1
+              ],
+              [
+                628,
+                8.11,
+                314,
+                1
+              ]
+            ]
+          }
+        },
+        {
+          "type": "Route",
+          "enabled": true,
+          "fields": {
+            "mode": 0,
+            "loop": false,
+            "pause": 0.0,
+            "actions": "0: wait 10; 6: wait 25"
+          }
+        }
+      ]
+    },
+    {
+      "id": "5ba7000000000008",
+      "type": "Squad",
+      "name": "Travellers",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "route": "Road to the lake",
+        "spacing": 2.5,
+        "vehicle": ""
+      }
+    },
+    {
+      "id": "5ba7000000000009",
+      "type": "Npc",
+      "name": "Thandi",
+      "active": true,
+      "position": [
+        700.0,
+        4.89,
+        166.0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "archetype": "villager",
+        "route": "",
+        "squad": "Travellers",
+        "seed": 28
+      }
+    },
+    {
+      "id": "5ba700000000000a",
+      "type": "Npc",
+      "name": "Sipho",
+      "active": true,
+      "position": [
+        700.8,
+        4.779999999999999,
+        164.2
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "archetype": "villager",
+        "route": "",
+        "squad": "Travellers",
+        "seed": 29
+      }
+    },
+    {
+      "id": "5ba700000000000b",
+      "type": "GameObject",
+      "name": "Border road patrol",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "components": [
+        {
+          "type": "Spline",
+          "enabled": true,
+          "fields": {
+            "closed": false,
+            "points": [
+              [
+                701.91,
+                7.48,
+                -29.6,
+                1
+              ],
+              [
+                806.19,
+                6.01,
+                -78.24,
+                1
+              ],
+              [
+                844.25,
+                9.15,
+                -92.25,
+                1
+              ],
+              [
+                871.78,
+                10.41,
+                -95.78,
+                1
+              ],
+              [
+                1008.46,
+                8.94,
+                -96.46,
+                1
+              ],
+              [
+                1035.52,
+                6.51,
+                -99.52,
+                1
+              ],
+              [
+                1066.65,
+                3.65,
+                -106.7,
+                1
+              ],
+              [
+                1104.58,
+                4.57,
+                -121.63,
+                1
+              ],
+              [
+                1158.5,
+                6.16,
+                -148.48,
+                1
+              ],
+              [
+                1219.53,
+                4.9,
+                -171.52,
+                1
+              ],
+              [
+                1292.32,
+                11.75,
+                -204.2,
+                1
+              ],
+              [
+                1316.93,
+                13.55,
+                -211.56,
+                1
+              ]
+            ]
+          }
+        },
+        {
+          "type": "Route",
+          "enabled": true,
+          "fields": {
+            "mode": 0,
+            "loop": false,
+            "pause": 0.0,
+            "actions": "0: wait 15; 11: wait 15"
+          }
+        }
+      ]
+    },
+    {
+      "id": "5ba700000000000c",
+      "type": "Squad",
+      "name": "Border road section",
+      "active": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "route": "Border road patrol",
+        "spacing": 2.5,
+        "vehicle": ""
+      }
+    },
+    {
+      "id": "5ba700000000000d",
+      "type": "Npc",
+      "name": "Corporal Nkosi",
+      "active": true,
+      "position": [
+        712.0,
+        8.29,
+        -35.0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "archetype": "militia_rifleman",
+        "route": "",
+        "squad": "Border road section",
+        "seed": 32
+      }
+    },
+    {
+      "id": "5ba700000000000e",
+      "type": "Npc",
+      "name": "Rifleman Banda",
+      "active": true,
+      "position": [
+        714.0,
+        8.27,
+        -36.0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "archetype": "militia_rifleman",
+        "route": "",
+        "squad": "Border road section",
+        "seed": 33
+      }
+    },
+    {
+      "id": "5ba700000000000f",
+      "type": "Flock",
+      "name": "Egrets over the lake",
+      "active": true,
+      "position": [
+        600,
+        7.31,
+        290
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "model": "models/wildlife/cattle_egret.gltf",
+        "habitat": 1,
+        "scaleRange": [
+          1.0,
+          1.3
+        ],
+        "spread": 6.0,
+        "routeSpeed": 8.5,
+        "cruiseSpeed": 8.5,
+        "burstSpeed": 14.0,
+        "turnRate": 70.0,
+        "spacing": 1.8,
+        "sight": 8.0,
+        "fleeDistance": 0.0,
+        "beatRate": 3.2,
+        "beatSize": 0.6,
+        "viewDistance": 900.0,
+        "shadowDistance": 0.0,
+        "count": 22,
+        "seed": 3,
+        "height": [
+          24.0,
+          34.0
+        ]
+      },
+      "components": [
+        {
+          "type": "Spline",
+          "enabled": true,
+          "fields": {
+            "closed": true,
+            "points": [
+              [
+                110.0,
+                0.0,
+                0.0,
+                0.0
+              ],
+              [
+                95.26,
+                0.0,
+                35.0,
+                0.0
+              ],
+              [
+                55.0,
+                0.0,
+                60.62,
+                0.0
+              ],
+              [
+                0.0,
+                0.0,
+                70.0,
+                0.0
+              ],
+              [
+                -55.0,
+                0.0,
+                60.62,
+                0.0
+              ],
+              [
+                -95.26,
+                0.0,
+                35.0,
+                0.0
+              ],
+              [
+                -110.0,
+                0.0,
+                0.0,
+                0.0
+              ],
+              [
+                -95.26,
+                0.0,
+                -35.0,
+                0.0
+              ],
+              [
+                -55.0,
+                0.0,
+                -60.62,
+                0.0
+              ],
+              [
+                -0.0,
+                0.0,
+                -70.0,
+                0.0
+              ],
+              [
+                55.0,
+                0.0,
+                -60.62,
+                0.0
+              ],
+              [
+                95.26,
+                0.0,
+                -35.0,
+                0.0
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "5ba7000000000010",
+      "type": "Flock",
+      "name": "Birds circling high",
+      "active": true,
+      "position": [
+        660,
+        4.66,
+        180
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "model": "models/wildlife/cattle_egret.gltf",
+        "habitat": 1,
+        "scaleRange": [
+          1.6,
+          2.0
+        ],
+        "spread": 22.0,
+        "routeSpeed": 8.5,
+        "cruiseSpeed": 8.5,
+        "burstSpeed": 14.0,
+        "turnRate": 35.0,
+        "spacing": 9.0,
+        "sight": 30.0,
+        "fleeDistance": 0.0,
+        "beatRate": 2.4,
+        "beatSize": 0.6,
+        "viewDistance": 900.0,
+        "shadowDistance": 0.0,
+        "count": 9,
+        "seed": 8,
+        "height": [
+          85.0,
+          110.0
+        ],
+        "cohesion": 0.3,
+        "glide": 0.85
+      },
+      "components": [
+        {
+          "type": "Spline",
+          "enabled": true,
+          "fields": {
+            "closed": true,
+            "points": [
+              [
+                150.0,
+                0.0,
+                0.0,
+                0.0
+              ],
+              [
+                129.9,
+                0.0,
+                75.0,
+                0.0
+              ],
+              [
+                75.0,
+                0.0,
+                129.9,
+                0.0
+              ],
+              [
+                0.0,
+                0.0,
+                150.0,
+                0.0
+              ],
+              [
+                -75.0,
+                0.0,
+                129.9,
+                0.0
+              ],
+              [
+                -129.9,
+                0.0,
+                75.0,
+                0.0
+              ],
+              [
+                -150.0,
+                0.0,
+                0.0,
+                0.0
+              ],
+              [
+                -129.9,
+                0.0,
+                -75.0,
+                0.0
+              ],
+              [
+                -75.0,
+                0.0,
+                -129.9,
+                0.0
+              ],
+              [
+                -0.0,
+                0.0,
+                -150.0,
+                0.0
+              ],
+              [
+                75.0,
+                0.0,
+                -129.9,
+                0.0
+              ],
+              [
+                129.9,
+                0.0,
+                -75.0,
+                0.0
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "5ba7000000000011",
+      "type": "Flock",
+      "name": "Egrets over the road",
+      "active": true,
+      "position": [
+        720,
+        5.72,
+        20
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "fields": {
+        "model": "models/wildlife/cattle_egret.gltf",
+        "habitat": 1,
+        "scaleRange": [
+          1.0,
+          1.3
+        ],
+        "spread": 6.0,
+        "routeSpeed": 8.5,
+        "cruiseSpeed": 8.5,
+        "burstSpeed": 14.0,
+        "turnRate": 70.0,
+        "spacing": 1.8,
+        "sight": 8.0,
+        "fleeDistance": 0.0,
+        "beatRate": 3.2,
+        "beatSize": 0.6,
+        "viewDistance": 900.0,
+        "shadowDistance": 0.0,
+        "count": 14,
+        "seed": 11,
+        "height": [
+          14.0,
+          22.0
+        ]
+      },
+      "components": [
+        {
+          "type": "Spline",
+          "enabled": true,
+          "fields": {
+            "closed": true,
+            "points": [
+              [
+                60.0,
+                0.0,
+                0.0,
+                0.0
+              ],
+              [
+                51.96,
+                0.0,
+                80.0,
+                0.0
+              ],
+              [
+                30.0,
+                0.0,
+                138.56,
+                0.0
+              ],
+              [
+                0.0,
+                0.0,
+                160.0,
+                0.0
+              ],
+              [
+                -30.0,
+                0.0,
+                138.56,
+                0.0
+              ],
+              [
+                -51.96,
+                0.0,
+                80.0,
+                0.0
+              ],
+              [
+                -60.0,
+                0.0,
+                0.0,
+                0.0
+              ],
+              [
+                -51.96,
+                0.0,
+                -80.0,
+                0.0
+              ],
+              [
+                -30.0,
+                0.0,
+                -138.56,
+                0.0
+              ],
+              [
+                -0.0,
+                0.0,
+                -160.0,
+                0.0
+              ],
+              [
+                30.0,
+                0.0,
+                -138.56,
+                0.0
+              ],
+              [
+                51.96,
+                0.0,
+                -80.0,
+                0.0
+              ]
+            ]
+          }
+        }
+      ]
     }
   ],
   "version": 1
