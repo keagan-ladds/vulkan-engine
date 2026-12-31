@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "mesh": "models/showcase/namaqualand_stones_01_a.gltf | models/showcase/namaqualand_stones_01_b.gltf | models/showcase/namaqualand_stones_01_c.gltf | models/showcase/namaqualand_stones_01_d.gltf | models/showcase/namaqualand_stones_01_e.gltf",
+  "spacing": 1.1,
+  "probability": 0.55,
+  "minScale": 0.6,
+  "maxScale": 1.7,
+  "jitter": 1.0,
+  "tint": 0.06,
+  "sink": 0.02,
+  "alignToNormal": 0.8,
+  "seed": 11,
+  "maxSlope": 0.6,
+  "viewDistance": 60,
+  "shadowDistance": 25,
+  "maxInstances": 3000,
+  "colliderDistance": 0
+}

@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "tint": 0.13,
+  "sink": 0.15,
+  "spacing": 3.5,
+  "probability": 0.65,
+  "minScale": 0.7,
+  "maxScale": 1.5,
+  "avoid": "Jungle trees:1.5, Palms:1",
+  "minHeight": 0.3,
+  "biomeThreshold": 0.35,
+  "viewDistance": 300,
+  "shadowDistance": 60,
+  "colliderDistance": 40,
+  "seed": 1103,
+  "mesh": "models/foliage/fern.gltf",
+  "windSway": 0.02,
+  "windFlutter": 0.006,
+  "impostor": true
+}

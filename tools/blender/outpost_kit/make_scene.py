@@ -17,6 +17,10 @@ import json
 import math
 import os
 import random
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+from convert_biomes import load_scene, save_scene  # noqa: E402  (biomes and plants are files of their own)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ASSETS = os.path.normpath(os.path.join(HERE, "..", "..", "..", "sandbox", "assets"))
@@ -157,8 +161,7 @@ run("fence_reed", 28.5, 13.5, 36.5, 13.5)
 
 
 def scene():
-    with open(os.path.join(ASSETS, "scenes", "savanna.json")) as f:
-        base = json.load(f)
+    base = load_scene(os.path.join(ASSETS, "scenes", "savanna.json"))
     by_name = {o.get("name"): o for o in base["objects"]}
     objects = []
 
@@ -223,9 +226,7 @@ def scene():
 
 def main():
     path = os.path.join(ASSETS, "scenes", "outpost.json")
-    with open(path, "w") as f:
-        json.dump(scene(), f, indent=1)
-        f.write("\n")
+    save_scene(path, scene(), indent=1)
     print(f"{len(pieces)} pieces -> {os.path.normpath(path)}")
 
 

@@ -12,7 +12,7 @@ Create menu.
 | W1 | Weather, DayNightCycle, Water as registered scene objects (effects module) | ✅ |
 | W2 | `ve::Terrain`: procedural heightfield (seed, noise layers, border mountains), chunk meshes, heightfield collider, `TerrainStamp` children (flatten / raise / lower, movable with the gizmo), rebuild when edited | ✅ |
 | W3 | Biomes as data on the Terrain: ground colours, where they occur (height / slope / noise patches), biome stamps; per-point biome weights blended at borders | ✅ (rules + stamp painting; vegetation still reads them from code) |
-| W4 | Data-driven vegetation: `Foliage` + `FoliageType` layers, `GrassLayer`, `FoliageExclusion` (meshes from glTF with manual LOD chains, or a code-registered `MeshLibrary` entry; per-biome density; spacing, scale, colliders...). GrassPass LOD chain (near mesh -> mid mesh -> cards). Regenerates when the terrain changes | ✅ |
+| W4 | Data-driven vegetation: `.foliage` and `.grass` files that biomes list, `FoliageExclusion` (meshes from glTF with manual LOD chains, or a code-registered `MeshLibrary` entry; per-biome density; spacing, scale, colliders...). GrassPass LOD chain (near mesh -> mid mesh -> cards). Regenerates when the terrain changes | ✅ |
 | W5 | Savanna moved onto all of it: terrain + biomes + vegetation in `scenes/savanna.json`, procedural tree meshes registered in the MeshLibrary | ✅ |
 
 ## Notes from W1-W3
@@ -28,13 +28,11 @@ Create menu.
   re-applied, deleted ones are re-created and new ones removed.
 
 ## Notes from W4-W5
-- **Vegetation is scene data.** Savanna's `scenes/savanna.json` now holds a
-  `Foliage` object with six `FoliageType` children (Baobabs, Acacias, Fever
-  trees, Boulders, Rocks, Bushes), `GrassLayer`s for grass and reeds, and
-  `FoliageExclusion`s on the camp clearing and the huts. Only the procedural
-  meshes stay in code (`registerPropMeshes()` -> `ve::MeshLibrary`).
-  Placement matches the old code rules closely (9466 vs 9459 instances, same
-  colliders).
+- **Vegetation is data.** Savanna's plants are files its biomes list (they
+  were objects in the scene until 2026-12; "Biomes and plants are files"
+  below), and the scene has `FoliageExclusion`s on the camp clearing and the
+  huts. Only the procedural meshes stay in code (`registerPropMeshes()` ->
+  `ve::MeshLibrary`).
 - **Everything follows the terrain.** Foliage and grass rebuild (throttled)
   when the terrain's `version()` changes, when their settings change, or when
   an exclusion moves. The Terrain itself now rebuilds only when its fields,
@@ -300,25 +298,28 @@ the hills, and flee from `FlockThreat`s and shots. See
 ### Sub-biomes: variations inside a biome
 
 A biome decides the ground and what grows there. A **sub-biome**
-(`TerrainSubBiome`, the Terrain's `subBiomes`) varies that inside an area
-without replacing the biome: under powerlines it is still savanna, but no
-trees grow and the grass is kept short. Define it once on the Terrain:
+(`TerrainSubBiome`) varies that inside an area without replacing the biome:
+under powerlines it is still savanna, but no trees grow and the grass is kept
+short. It is a `.subbiome` file, which scenes share; the Terrain lists the
+ones it uses (`"subBiomes": [{"asset": "biomes/Powerline corridor.subbiome"}]`):
 
 ```json
-"subBiomes": [{"name": "Powerline corridor", "foliage": 0, "layers": "Rocks:1, Boulders:1, Bushes:0.3",
-               "grass": 1, "grassHeight": 0.45}]
+{"version": 1, "name": "Powerline corridor", "foliage": 0, "layers": "Rocks:1, Boulders:1, Bushes:0.3",
+ "grass": 1, "grassHeight": 0.45,
+ "extraFoliage": [{"type": "foliage/Aloes.foliage", "density": 0.5}]}
 ```
 
 - `foliage` multiplies every foliage layer's density inside; `layers` gives
-  per-layer factors that win over it (FoliageType object names).
+  per-plant factors that win over it (the names of the `.foliage` files).
 - `grass` / `grassHeight` multiply grass density and height.
 - **Laying it:** a `TerrainMask` component names the sub-biome. On an object
   with a Spline it is a corridor `width` wide (the powerline's); without, a
   circle of `radius` (a clearing). Both fade out over `falloff`, scaled by
   `strength`. Several masks can lay the same sub-biome; overlapping
   sub-biomes multiply.
-- Foliage and grass `biomes` rules can also name a sub-biome:
-  `"Savannah:1, Powerline corridor:-1"` (its weight, 0..1).
+- `extraFoliage` / `extraGrass` list plants with a density that is added to
+  what the biome gives them there: new ones in a riverbank, or with a density
+  below 0 less of one.
 - Moving or editing a mask refreshes only the vegetation around it.
 - The editor draws a mask's corridor or circle in purple. The Terrain logs a
   mask naming a sub-biome it doesn't define.
@@ -664,14 +665,13 @@ ray-traced shadows use the still mesh.
 - `Terrain::biomeWeights(x, z)` gives the per-biome weights to anyone
   (foliage, grass, gameplay).
 
-**Biome files, and biomes that own their vegetation.**
-- A biome can live in its own asset file, so several scenes (and terrains)
-  share it. The terrain's `biomes` list then holds a reference instead of the
-  whole biome: `"biomes": [{"asset": "biomes/meadow.biome"}, {"asset": "biomes/rocky.biome"}]`.
-  Inline biomes still work (older scenes, quick tests), and a list can mix both.
-- A `.biome` file is JSON with the same keys as an inline biome (`name`,
-  `color`, `coverage`, `material`...; a missing `name` becomes the file name),
-  plus what grows there:
+**Biomes and plants are files.** Scenes share them; a scene has none of its own.
+- The Terrain lists its biomes and sub-biomes by file:
+  `"biomes": [{"asset": "biomes/meadow.biome"}, {"asset": "biomes/rocky.biome"}]`.
+  The first fills whatever the others leave; later ones lie over earlier ones.
+- A `.biome` file is JSON with the fields of `TerrainBiome` (`name`, `color`,
+  `coverage`, `material`...; a missing `name` becomes the file name), plus
+  what grows there:
 
   ```json
   {"version": 1, "name": "Rocky", "color": [0.42, 0.38, 0.32], "coverage": 0.35,
@@ -679,50 +679,70 @@ ray-traced shadows use the still mesh.
    "grass":   [{"type": "grass/meadow.grass",   "density": 0.25}]}
   ```
 
-- A `.foliage` file holds `FoliageType` fields, a `.grass` file `GrassLayer`
-  fields (missing keys keep the defaults). Their `biomes` field is ignored:
-  the biomes that list a file decide where it grows.
-- A `BiomeVegetation` object in the scene grows the lists: one foliage layer
-  per `.foliage` file and one `GrassLayer` per `.grass` file. A file's density
-  at a point = Σ over biomes (that biome's weight there × the density it gives
-  the file), so a file listed by several biomes is one layer whose density
-  blends across their borders (no double planting). Layer names are the file
-  names (`rocks`): that is what `avoid` refers to, and layers are ordered by
-  first mention. What it creates are code objects (not saved in the scene).
-  Its own fields are the `Foliage` settings (`edgeMargin`, `cellSize`,
-  `colliderFocus`, `preload`). Hand-made `Foliage` / `GrassLayer` objects keep
-  working alongside it.
+- A `.foliage` file holds the fields of `FoliageType`, a `.grass` file those
+  of `GrassLayer` (missing keys keep the defaults). Where a plant grows is
+  not in its file: the biomes that list it decide.
+- **The terrain grows them** (`TerrainPlants`): one foliage layer per
+  `.foliage` file, one grass field per `.grass` file. A file's density at a
+  point is the sum over the biomes of the biome's weight there times the
+  density it gives the file. So a file that several biomes list is one layer,
+  which blends across their borders. A density below 0 pushes the plant
+  further out of that biome, one above 1 reaches further into its neighbours.
+- A layer's name is its file's name (`rocks`): that is what `avoid`,
+  `FoliageArea`, sub-biomes and hand edits refer to. Two files of one name in
+  the same terrain are reported in the log, and the first is used.
+- `Terrain::foliage()` is the foliage in the running scene (chopping,
+  queries); it can be null until the terrain has started. The Terrain's own
+  settings for it are `foliageMargin`, `foliageCellSize`, `foliageFocus` and
+  `foliagePreload`.
+- **What stays in the scene** is about places: hand-placed and removed plants
+  (`FoliageEdits`, on the Terrain), clearings (`FoliageExclusion`), thinner
+  and denser regions (`FoliageArea`), and where a sub-biome lies
+  (`TerrainMask`, rivers, lakes).
 - **Live editing.** `ve::DataAssets` (`ve/assets/DataAsset.hpp`) caches these
-  files. A file changed on disk is reloaded within half a second; the terrain
-  re-reads its biome files and rebuilds, and `BiomeVegetation` re-applies the
-  plant files (foliage and grass then rebuild as after any settings change).
-- **In the editor:** selecting the terrain shows a **Biomes** list (order,
-  add a biome file, create one, move an inline biome to a file, remove; inline
-  biomes are edited in place, with undo). **Edit** (or the **Assets** menu)
-  opens a file in the asset window: changes apply live and are marked unsaved
-  (`*`) until **Save** writes the file (to the source assets folder in a
-  development build); **Revert** drops them. Asset edits have no undo of their
-  own; Revert is the way back. Unsaved edits win over changes on disk.
+  files. A file changed on disk is reloaded within half a second, and the
+  ground or only the plants follow.
+- **In the editor:** the Tools panel of a selected terrain has **Biomes** and
+  **Sub-biomes** (add or make a file, order, take off). **Edit**, or a double
+  click in the Assets panel, opens a file: changes apply live, in every
+  scene that uses it, and are marked unsaved (`*`) until **Save** writes the
+  file; **Revert** drops them, and is the way back since asset edits have no
+  undo of their own. Unsaved edits win over changes on disk.
+- Test: `world.biome_files`.
+
+**Scenes from before 2026-12** have biomes written out in the Terrain, and
+`Foliage` / `GrassLayer` / `BiomeVegetation` objects. Those load without their
+biomes and plants, with a warning; nothing is lost, and saving keeps them.
+Convert the scenes of a project once:
+
+```
+python tools/convert_biomes.py <project>/assets --check    # says what it would do
+python tools/convert_biomes.py <project>/assets
+```
+
+What is the same in several scenes becomes one file. What only shares a name
+stays apart (`foliage/Acacias.foliage`, `foliage/jungle/Acacias.foliage`), so
+every scene looks as it did; to share one, let the biomes list the same file.
+Scripts that make scenes can go on writing the old form with the script's
+`load_scene()` and `save_scene()`, as those in `tools/blender` do.
 
 **Vegetation** (`ve/world/Vegetation.hpp`, `LodModel.hpp`).
-- Foliage layers are `FoliageType` components on child objects of a `Foliage`
-  object (the object name is the layer name, used by `avoid = "Acacias:2.5"`).
-  Each `GrassLayer` object is one GPU grass field. They reference meshes by:
+- Plants reference meshes by:
   - a glTF path. Nodes named `*_LOD0`, `*_LOD1`... (or `LOD0`...) form the LOD
     chain; otherwise the first mesh node is used.
   - or a `MeshLibrary` name, for meshes a game generates in code (Savanna's
     procedural trees).
-- Density per biome: `biomes = "Savannah:1, Swamp:0.2"`. Negative values
-  push a layer out of a biome, and `*` is a constant (weights add up to 1), so
-  `"*:1, Rocky:-1.2, Swamp:-0.8"` means everywhere except rocks and swamp.
-  `biomeThreshold > 0` turns the density into all-or-nothing.
+- `avoid = "Acacias:2.5"` keeps a plant that far from another.
+  `biomeThreshold > 0` turns its density into all-or-nothing.
+- Game code can still spawn a `Foliage` or `GrassLayer` with rules of its own
+  (`biomes = "*:1, Rocky:-1.2"`: `*` is a constant, the weights add up to 1).
 - Optional impostor as the last LOD.
 - Alpha-masked glTF materials become cutout materials automatically, so grass
   cards just work.
 - **Hand edits** (docs/08-world-streaming.md, phase 7): `FoliageEdits` on
-  the Foliage object holds instances taken out ("Layer@gx,gz") and placed by
-  hand (layer, x, z, yaw, scale, variant); the editor's Foliage tools write
-  it. They apply on top of the cells (cooked or placed), so the rules can
+  the Terrain holds instances taken out ("Layer@gx,gz") and placed by
+  hand (layer, x, z, yaw, scale, variant); the editor's "Plants by hand"
+  writes it. They apply on top of the cells (cooked or placed), so the rules can
   change under them. A `FoliageArea` (circle, box or spline corridor, with
   `falloff`) scales layers' density: `layers = "Acacias:0.3, Baobabs:0"`
   (factors above 1 raise the keep chance up to the rules' density). Areas

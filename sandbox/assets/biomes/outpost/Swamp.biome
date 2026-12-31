@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "name": "Swamp",
+  "color": [
+    0.2,
+    0.25,
+    0.1
+  ],
+  "color2": [
+    0.2,
+    0.25,
+    0.1
+  ],
+  "foliage": [
+    {
+      "type": "foliage/outpost/Rocks.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/outpost/Bushes.foliage",
+      "density": 1.0
+    }
+  ],
+  "grass": [
+    {
+      "type": "grass/Grass.grass",
+      "density": 0.2
+    }
+  ]
+}

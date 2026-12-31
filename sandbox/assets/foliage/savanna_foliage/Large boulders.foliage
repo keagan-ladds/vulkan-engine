@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "tint": 0.08,
+  "alignToNormal": 0.5,
+  "maxSlope": 0.9,
+  "biomeThreshold": 0.0,
+  "colliderSurface": "Stone",
+  "windSway": 0.0,
+  "windBranch": 0.0,
+  "windFlutter": 0.0,
+  "impostor": false,
+  "meshLevels": 3,
+  "seed": 4202,
+  "clusterFrequency": 0.006,
+  "spacing": 18,
+  "probability": 0.55,
+  "clusterCoverage": 0.22,
+  "minScale": 0.7,
+  "maxScale": 1.4,
+  "sink": 0.3,
+  "avoid": "Umbrella thorns:5, Desert dates:5, Stink-bark acacias:4, Sycamore figs:6, Sausage trees:4, Termite mounds:4, Kopjes:7",
+  "lodThresholds": [
+    0.15,
+    0.05,
+    0.003
+  ],
+  "viewDistance": 900,
+  "shadowDistance": 120,
+  "maxInstances": 1500,
+  "mesh": "models/savanna/rock_boulder_large.gltf"
+}

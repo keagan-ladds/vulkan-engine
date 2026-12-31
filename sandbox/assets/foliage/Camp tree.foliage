@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "mesh": "models/savanna/camp_thorn.gltf",
+  "seed": 70,
+  "spacing": 0.5,
+  "probability": 0.0,
+  "minScale": 1.0,
+  "maxScale": 1.0,
+  "jitter": 1.0,
+  "tint": 0.0,
+  "alignToNormal": 0.0,
+  "maxSlope": 1.0,
+  "colliderDistance": 0,
+  "sink": 0.05,
+  "viewDistance": 300,
+  "shadowDistance": 60,
+  "maxInstances": 8
+}

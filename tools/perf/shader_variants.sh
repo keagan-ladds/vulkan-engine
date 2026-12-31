@@ -49,14 +49,28 @@ make_variant() { # name define
 make_variant notrans VE_PERF_NO_TRANSLUCENCY
 make_variant nodiscard VE_PERF_NO_DISCARD
 
-# --- A scene without the Foliage object (no cutout trees / bushes: only opaque StandardMaterials)
+# --- A scene without foliage: its biomes' plants written out and left out (no cutout trees / bushes: only opaque StandardMaterials)
 NOLEAVES="$OUT/savanna-noleaves.json"
+trap 'rm -rf "$PROJECT/assets/biomes/noleaves"' EXIT # (the copies made below)
 SRC_SCENE=$PROJECT/assets/scenes/savanna.json
 $PY - "$SRC_SCENE" "$NOLEAVES" <<'PYEOF'
-import json, sys
-s = json.load(open(sys.argv[1]))
-s["objects"] = [o for o in s["objects"] if o.get("type") != "Foliage"]
-json.dump(s, open(sys.argv[2], "w"), indent=1)
+import json, os, sys
+path, out = sys.argv[1:]
+assets = os.path.dirname(os.path.dirname(os.path.abspath(path)))
+s = json.load(open(path, encoding="utf-8"))
+made = os.path.join(assets, "biomes", "noleaves")  # (a terrain reads its biomes from the project)
+os.makedirs(made, exist_ok=True)
+for o in s["objects"]:
+    if o.get("type") != "Terrain":
+        continue
+    for key, plants in (("biomes", "foliage"), ("subBiomes", "extraFoliage")):
+        for b in o["fields"].get(key) or []:
+            content = json.load(open(os.path.join(assets, b["asset"]), encoding="utf-8"))
+            content.pop(plants, None)
+            content.setdefault("name", os.path.splitext(os.path.basename(b["asset"]))[0])
+            b["asset"] = "biomes/noleaves/" + b["asset"].replace("/", "_")
+            json.dump(content, open(os.path.join(assets, b["asset"]), "w", encoding="utf-8"), indent=1)
+json.dump(s, open(out, "w", encoding="utf-8"), indent=1)
 PYEOF
 
 scene_env() { # scene -> env assignments

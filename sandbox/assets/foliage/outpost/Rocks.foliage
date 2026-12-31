@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "tint": 0.13,
+  "sink": 0.15,
+  "library": "rock",
+  "spacing": 6,
+  "probability": 0.18,
+  "minScale": 0.4,
+  "maxScale": 1.4,
+  "minHeight": 0.3,
+  "alignToNormal": 0.7,
+  "avoid": "",
+  "viewDistance": 450,
+  "shadowDistance": 50,
+  "colliderDistance": 40,
+  "seed": 1005,
+  "colliderSurface": "Stone"
+}

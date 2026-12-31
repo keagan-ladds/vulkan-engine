@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "name": "Yard",
+  "color": [
+    0.81,
+    0.43,
+    0.16
+  ],
+  "color2": [
+    0.81,
+    0.43,
+    0.16
+  ],
+  "coverage": 0.0,
+  "material": {
+    "albedo": "textures/homestead/yard_soil_albedo.jpg",
+    "normal": "textures/homestead/yard_soil_normal.jpg",
+    "roughness": "textures/homestead/yard_soil_roughness.jpg",
+    "ao": "textures/homestead/yard_soil_ao.jpg",
+    "height": "textures/homestead/yard_soil_height.jpg",
+    "heightScale": 0.028,
+    "size": 6.0,
+    "tint": [
+      1.9,
+      1.75,
+      1.0
+    ],
+    "normalStrength": 1.0,
+    "biomeColor": 0.0,
+    "microShadow": 0.15
+  },
+  "foliage": [
+    {
+      "type": "foliage/Stones.foliage",
+      "density": -2.7
+    },
+    {
+      "type": "foliage/Rocks.foliage",
+      "density": -2.7
+    },
+    {
+      "type": "foliage/Small boulders.foliage",
+      "density": -2.7
+    },
+    {
+      "type": "foliage/Bushes.foliage",
+      "density": -2.0
+    },
+    {
+      "type": "foliage/Shrubs.foliage",
+      "density": -2.0
+    },
+    {
+      "type": "foliage/menu_valley/Acacias.foliage",
+      "density": -2.0
+    },
+    {
+      "type": "foliage/Pebbles.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Plain trees.foliage",
+      "density": -3.0
+    },
+    {
+      "type": "foliage/Thickets.foliage",
+      "density": -3.0
+    },
+    {
+      "type": "foliage/Lone thickets.foliage",
+      "density": -2.0
+    },
+    {
+      "type": "foliage/menu_valley/Plain bushes.foliage",
+      "density": -2.0
+    }
+  ],
+  "grass": [
+    {
+      "type": "grass/Thatching grass.grass",
+      "density": -1.2
+    },
+    {
+      "type": "grass/Red oat grass.grass",
+      "density": -1.2
+    },
+    {
+      "type": "grass/Tussock.grass",
+      "density": -0.6
+    },
+    {
+      "type": "grass/Dropseed.grass",
+      "density": -1.2
+    }
+  ]
+}

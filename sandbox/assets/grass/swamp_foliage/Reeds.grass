@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "biomeThreshold": 0.0,
+  "maxSlope": 0.9,
+  "colorFrequency": 0.05,
+  "heightFrequency": 0.09,
+  "heightVariation": 0.25,
+  "maxTilt": 0.1,
+  "seed": 202,
+  "fragmentShader": "",
+  "castShadows": true,
+  "shadowDistance": 70.0,
+  "spacing": 0.75,
+  "minHeight": 2.4,
+  "maxHeight": 3.6,
+  "lodDistances": [
+    14.0,
+    36.0,
+    90.0
+  ],
+  "lodBlend": 5.0,
+  "texture": "",
+  "alphaCutoff": 0.5,
+  "sway": 1.0,
+  "selfShade": 1.0,
+  "mesh": "models/swamp/grass_reed.gltf",
+  "minWaterDepth": 0.1,
+  "maxWaterDepth": 0.45,
+  "inWater": true,
+  "colorA": [
+    0.7,
+    0.82,
+    0.62
+  ],
+  "colorB": [
+    0.84,
+    0.88,
+    0.64
+  ],
+  "patchFrequency": 0.012,
+  "patchContrast": 5.0,
+  "patchOffset": 1.85,
+  "radius": 340.0,
+  "fadeStart": 120.0,
+  "farDensity": 0.7
+}

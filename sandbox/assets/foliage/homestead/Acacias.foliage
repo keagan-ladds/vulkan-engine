@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "mesh": "models/showcase/acacia_a.gltf | models/showcase/acacia_b.gltf | models/showcase/acacia_c.gltf",
+  "spacing": 44.0,
+  "probability": 0.55,
+  "minScale": 0.85,
+  "maxScale": 1.35,
+  "jitter": 1.0,
+  "tint": 0.1,
+  "sink": 0.05,
+  "alignToNormal": 0.0,
+  "seed": 27,
+  "maxSlope": 0.25,
+  "viewDistance": 1100,
+  "shadowDistance": 260,
+  "maxInstances": 5000,
+  "colliderDistance": 60,
+  "clusterFrequency": 0.006,
+  "clusterCoverage": 0.7
+}

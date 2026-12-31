@@ -9,7 +9,6 @@ scattered by ``cover`` where feet and wheels leave them alone: along the walls, 
 Late afternoon, the lamps and the neon lit. Load it with ``veplayer sandbox --scene scenes/dusty_heron.json``. Needs no Blender.
 """
 import argparse
-import json
 import math
 import os
 import random
@@ -20,6 +19,9 @@ ASSETS = os.path.abspath(os.path.join(HERE, "..", "..", "..", "sandbox", "assets
 sys.path.insert(0, HERE)
 
 import bar      # noqa: E402
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+from convert_biomes import load_scene, save_scene  # noqa: E402  (biomes and plants are files of their own)
 
 GROUND = 8.0                                    # the yard's height (m), the homestead's
 TIME = 16.35
@@ -124,8 +126,7 @@ def cover():
 
 
 def scene(assets):
-    with open(os.path.join(assets, "scenes", "homestead_hero.json")) as f:
-        base = json.load(f)["objects"]
+    base = load_scene(os.path.join(assets, "scenes", "homestead_hero.json"))["objects"]
     make = Objects()
     named = {o["name"]: o for o in base if o["name"] in KEPT}
     hills = next(c for o in base if o["name"] == "Homestead" for c in o["children"] if c["name"] == "Hills")
@@ -176,9 +177,7 @@ def main(argv=None):
     ap.add_argument("--assets", default=ASSETS, help="the game's assets folder")
     args = ap.parse_args(argv)
     path = os.path.join(args.assets, "scenes", "dusty_heron.json")
-    with open(path, "w") as f:
-        json.dump(scene(args.assets), f, separators=(",", ":"))
-        f.write("\n")
+    save_scene(path, scene(args.assets), separators=(",", ":"))
     print(path)
 
 

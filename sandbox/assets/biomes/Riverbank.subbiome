@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "name": "Riverbank",
+  "foliage": 1.0,
+  "layers": "Baobabs:0, Acacias:0.15, Quiver trees:0, Desert shrubs:0",
+  "grass": 1.0,
+  "grassHeight": 1.35
+}

@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "biomeThreshold": 0.4,
+  "minGroundHeight": 0.25,
+  "maxSlope": 0.45,
+  "patchFrequency": 0.02,
+  "patchContrast": 2.0,
+  "patchOffset": 0.0,
+  "colorFrequency": 0.012,
+  "heightFrequency": 0.05,
+  "heightVariation": 0.3,
+  "colorA": [
+    0.2,
+    0.36,
+    0.1
+  ],
+  "colorB": [
+    0.3,
+    0.42,
+    0.13
+  ],
+  "spacing": 0.7,
+  "bladesPerClump": 6,
+  "clumpRadius": 0.3,
+  "minHeight": 0.6,
+  "maxHeight": 1.4,
+  "bladeWidth": 0.06,
+  "fragmentShader": "grass.frag",
+  "castShadows": true,
+  "shadowDistance": 30
+}

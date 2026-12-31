@@ -90,6 +90,7 @@ AssetType assetTypeOf(const std::string& path)
     if (ext == ".prefab") return AssetType::Prefab;
     if (ext == ".material") return AssetType::Material;
     if (ext == ".biome") return AssetType::Biome;
+    if (ext == ".subbiome") return AssetType::SubBiome;
     if (ext == ".foliage") return AssetType::Foliage;
     if (ext == ".grass") return AssetType::Grass;
     if (ext == ".wav" || ext == ".ogg" || ext == ".mp3" || ext == ".flac") return AssetType::Audio;
@@ -100,21 +101,21 @@ AssetType assetTypeOf(const std::string& path)
 // A short tag drawn on an asset's tile ("MDL").
 const char* assetTypeBadge(AssetType t)
 {
-    static const char* kBadges[] = {"MDL", "IMG", "PFB", "MAT", "BIO", "FOL", "GRS", "SND", "SCN", "DAT", "?"};
+    static const char* kBadges[] = {"MDL", "IMG", "PFB", "MAT", "BIO", "SUB", "FOL", "GRS", "SND", "SCN", "DAT", "?"};
     return kBadges[int(t)];
 }
 
 // The type's name for menus and the filter ("Models").
 const char* assetTypeName(AssetType t)
 {
-    static const char* kNames[] = {"Models", "Textures", "Prefabs", "Materials", "Biomes", "Foliage", "Grass", "Sounds", "Scenes", "Data", "Other"};
+    static const char* kNames[] = {"Models", "Textures", "Prefabs", "Materials", "Biomes", "Sub-biomes", "Foliage", "Grass", "Sounds", "Scenes", "Data", "Other"};
     return kNames[int(t)];
 }
 
 // The type's colour (tiles, badges), as ImGui's packed ABGR.
 uint32_t assetTypeColor(AssetType t)
 {
-    static const uint32_t kColors[] = {0xff4fb0e8u, 0xff6ad16au, 0xffe8a34fu, 0xffd46ad4u, 0xff50c8a0u, 0xff3fa05au,
+    static const uint32_t kColors[] = {0xff4fb0e8u, 0xff6ad16au, 0xffe8a34fu, 0xffd46ad4u, 0xff50c8a0u, 0xff70b8c0u, 0xff3fa05au,
                                        0xff7fd8b0u, 0xffe07a9au, 0xff58d8f0u, 0xffb0b0b0u, 0xff909090u};
     return kColors[int(t)];
 }
@@ -183,6 +184,7 @@ void Editor::openOrPlaceAsset(const std::string& path)
     case AssetType::Scene: confirmUnsaved([this, path] { openScene(path); }); break;
     case AssetType::Material:
     case AssetType::Biome:
+    case AssetType::SubBiome:
     case AssetType::Foliage:
     case AssetType::Grass: openAsset(path); break;
     default: browseTo(path); break;

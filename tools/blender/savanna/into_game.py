@@ -24,6 +24,9 @@ from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import vista as V  # noqa: E402
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+from convert_biomes import load_scene, save_scene  # noqa: E402  (biomes and plants are files of their own)
+
 CELL = 2.0  #: metres between an image's samples, as the terrain's
 
 #: (name, file, object id, where its middle stands (x, z), the image's side (m), half its length and width at the foot of
@@ -142,8 +145,7 @@ def replaced(objects, names, layers, before):
 def other_biomes(world, scenes):
     """The jungle's and the swamp's plants, and the savanna's own fever trees along the water."""
     def load(name):
-        with open(os.path.join(scenes, name), encoding="utf-8") as f:
-            return json.load(f)
+        return load_scene(os.path.join(scenes, name))
     jungle, swamp, savanna = load("jungle.json"), load("swamp_foliage.json"), load("savanna_foliage.json")
     by_name = {o["name"]: o for o in world["objects"]}
     foliage = by_name["Foliage"]
@@ -245,10 +247,8 @@ def main(argv=None):
     ap.add_argument("--assets", default=V.ASSETS, help="the game's assets folder")
     args = ap.parse_args(argv)
     scenes = os.path.join(args.assets, "scenes")
-    with open(os.path.join(scenes, "savanna_vista.json"), encoding="utf-8") as f:
-        from_vista = {o["name"]: o for o in json.load(f)["objects"]}
-    with open(os.path.join(scenes, "savanna.json"), encoding="utf-8") as f:
-        world = json.load(f)
+    from_vista = {o["name"]: o for o in load_scene(os.path.join(scenes, "savanna_vista.json"))["objects"]}
+    world = load_scene(os.path.join(scenes, "savanna.json"))
     by_name = {o["name"]: o for o in world["objects"]}
     known_twice = ids_used_twice(world["objects"])
 
@@ -324,10 +324,8 @@ def main(argv=None):
     twice = ids_used_twice(world["objects"]) - known_twice
     if twice:
         sys.exit(f"object ids used twice: {sorted(twice)}")
-    with open(os.path.join(scenes, "savanna.json"), "w", encoding="utf-8", newline="\n") as f:
-        json.dump(world, f, indent=2, ensure_ascii=False)
-        f.write("\n")
     grasses = sum(o["type"] == "GrassLayer" for o in world["objects"])
+    save_scene(os.path.join(scenes, "savanna.json"), world, indent=2, ensure_ascii=False)
     print(f"{grasses} grasses, {len(foliage['children'])} foliage layers, {len(MESAS)} mountains -> scenes/savanna.json")
     return 0
 

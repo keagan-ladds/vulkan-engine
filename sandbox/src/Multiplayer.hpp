@@ -67,6 +67,7 @@ public:
 private:
     void spawnAvatar(ve::net::PeerId owner);
     float m_clockTimer = 0.0f;
+    bool m_foliageShared = false; ///< the terrain's foliage sends its changes
 };
 
 } // namespace savanna

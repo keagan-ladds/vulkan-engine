@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "tint": 0.1,
+  "sink": 0.15,
+  "library": "berry bush",
+  "states": "Picked = berry bush (picked)",
+  "promoteDistance": 6,
+  "promoteType": "BerryBush",
+  "spacing": 18,
+  "probability": 0.35,
+  "minScale": 0.8,
+  "maxScale": 1.1,
+  "minHeight": 0.4,
+  "maxSlope": 0.3,
+  "avoid": "Baobabs:5, Acacias:3",
+  "biomeThreshold": 0.6,
+  "viewDistance": 300,
+  "shadowDistance": 60,
+  "colliderDistance": 40,
+  "seed": 1106
+}

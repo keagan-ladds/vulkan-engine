@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "tint": 0.13,
+  "sink": 0.15,
+  "spacing": 40,
+  "probability": 0.12,
+  "minScale": 0.85,
+  "maxScale": 1.2,
+  "viewDistance": 800,
+  "maxInstances": 4000,
+  "seed": 1001,
+  "biomeThreshold": 0.65,
+  "minHeight": 0.6,
+  "maxSlope": 0.34,
+  "shadowDistance": 300,
+  "colliderSurface": "Wood",
+  "farDistance": 3000,
+  "farMaxInstances": 4000,
+  "mesh": "models/foliage/baobab.gltf",
+  "windSway": 0.01,
+  "windFlutter": 0.002,
+  "impostor": true,
+  "lodThresholds": [
+    0.28,
+    0.1,
+    0.035
+  ]
+}

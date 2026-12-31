@@ -537,7 +537,7 @@ int cookToolMain(int argc, char** argv, const RendererSettings* renderer)
             std::printf("  %s terrain '%s': maps %s %6.0f ms\n", world.c_str(), t.name().c_str(), what, ms);
         });
         // Foliage over the (now cooked) terrain: its systems are built when the
-        // scene starts (BiomeVegetation spawns its own a frame later), so run a few updates.
+        // scene starts (the terrain spawns them), so run a few updates.
         for (int i = 0; i < 8; ++i) {
             scene.startPending();
             scene.update(1.0f / 30.0f);

@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "color": [
+    0.6038,
+    0.15,
+    0.0423
+  ],
+  "color2": [
+    0.6724,
+    0.2159,
+    0.0612
+  ],
+  "colorNoiseFrequency": 0.004,
+  "colorNoiseSeed": 17,
+  "patchColor": [
+    0.4452,
+    0.0931,
+    0.0319
+  ],
+  "patchFrequency": 0.008,
+  "patchSeed": 19,
+  "patchCoverage": 0.3,
+  "patchStrength": 0.5,
+  "minHeight": 9.0,
+  "coverage": 1.0,
+  "coverageFrequency": 0.0,
+  "name": "Dune",
+  "maxSlope": 0.11,
+  "material": {
+    "albedo": "textures/desert/dune_ripples_albedo.jpg",
+    "normal": "textures/desert/dune_ripples_normal.jpg",
+    "roughness": "textures/desert/dune_ripples_roughness.jpg",
+    "ao": "textures/desert/dune_ripples_ao.jpg",
+    "height": "textures/desert/dune_ripples_height.jpg",
+    "size": 3.0,
+    "tint": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "normalStrength": 1.0,
+    "biomeColor": 0.85
+  },
+  "grass": [
+    {
+      "type": "grass/desert_foliage/Dune grass.grass",
+      "density": 1.0
+    },
+    {
+      "type": "grass/Dune tufts.grass",
+      "density": 1.0
+    }
+  ]
+}

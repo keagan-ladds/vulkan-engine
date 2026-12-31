@@ -212,7 +212,7 @@ std::string askAssetPath(Shell& shell, const QString& title, const std::string& 
 ve::EditorHost::Unsaved askUnsaved(Shell& shell, const std::vector<std::string>& what);
 
 /// Asks for a new data file's name and makes it with its usual values (waits for the answer).
-/// @param extension its kind: ".material", ".biome", ".foliage" or ".grass"
+/// @param extension its kind: ".material", ".biome", ".subbiome", ".foliage" or ".grass"
 /// @return its asset path, "" = cancelled, or it can't be made (which it says)
 std::string askNewAsset(Shell& shell, const std::string& extension);
 

@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "tint": 0.1,
+  "sink": 0.4,
+  "maxSlope": 0.5,
+  "biomeThreshold": 0.0,
+  "viewDistance": 900,
+  "shadowDistance": 180,
+  "colliderSurface": "Wood",
+  "farDistance": 2500,
+  "windSway": 0.004,
+  "windBranch": 0.01,
+  "windFlutter": 0.0,
+  "impostor": true,
+  "meshLevels": 3,
+  "lodThresholds": [
+    0.3,
+    0.12,
+    0.04
+  ],
+  "spacing": 38,
+  "probability": 0.5,
+  "minScale": 0.8,
+  "maxScale": 1.2,
+  "minHeight": 9.25,
+  "maxHeight": 9.95,
+  "clusterFrequency": 0.008,
+  "clusterCoverage": 0.4,
+  "maxInstances": 600,
+  "farMaxInstances": 900,
+  "mesh": "models/swamp/drowned_tree.gltf",
+  "seed": 5107
+}

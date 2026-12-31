@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "name": "Yard",
+  "color": [
+    0.81,
+    0.43,
+    0.16
+  ],
+  "color2": [
+    0.81,
+    0.43,
+    0.16
+  ],
+  "coverage": 0.0,
+  "material": {
+    "albedo": "textures/homestead/yard_soil_albedo.jpg",
+    "normal": "textures/homestead/yard_soil_normal.jpg",
+    "roughness": "textures/homestead/yard_soil_roughness.jpg",
+    "ao": "textures/homestead/yard_soil_ao.jpg",
+    "height": "textures/homestead/yard_soil_height.jpg",
+    "heightScale": 0.028,
+    "size": 6.0,
+    "tint": [
+      1.9,
+      1.75,
+      1.0
+    ],
+    "normalStrength": 1.0,
+    "biomeColor": 0.0,
+    "microShadow": 0.6
+  }
+}

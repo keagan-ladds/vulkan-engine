@@ -1,0 +1,169 @@
+{
+  "version": 1,
+  "name": "Salt pan",
+  "color": [
+    0.7605,
+    0.7157,
+    0.5776
+  ],
+  "color2": [
+    0.6308,
+    0.5776,
+    0.4452
+  ],
+  "colorNoiseFrequency": 0.03,
+  "material": {
+    "albedo": "textures/ground/sand_albedo.png",
+    "normal": "textures/ground/sand_normal.png",
+    "roughness": "textures/ground/sand_roughness.png",
+    "ao": "textures/ground/sand_ao.png",
+    "size": 4.0,
+    "tint": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "normalStrength": 1.0,
+    "biomeColor": 0.85
+  },
+  "foliage": [
+    {
+      "type": "foliage/Jackalberries.foliage",
+      "density": -1.0
+    },
+    {
+      "type": "foliage/swamp_foliage/Water berries.foliage",
+      "density": -1.0
+    },
+    {
+      "type": "foliage/swamp_foliage/Sycamore figs.foliage",
+      "density": -1.0
+    },
+    {
+      "type": "foliage/swamp_foliage/Sausage trees.foliage",
+      "density": -1.0
+    },
+    {
+      "type": "foliage/swamp_foliage/Wild date palms.foliage",
+      "density": -1.0
+    },
+    {
+      "type": "foliage/Fan palms.foliage",
+      "density": 0.3
+    },
+    {
+      "type": "foliage/Knobthorns.foliage",
+      "density": -1.0
+    },
+    {
+      "type": "foliage/swamp_foliage/Drowned trees.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/swamp_foliage/Termite mounds.foliage",
+      "density": -1.0
+    },
+    {
+      "type": "foliage/Water figs.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/swamp_foliage/Papyrus clumps.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Reed stands.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Bulrush clumps.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Young fan palms.foliage",
+      "density": 0.5
+    },
+    {
+      "type": "foliage/Fringe date palms.foliage",
+      "density": -1.0
+    },
+    {
+      "type": "foliage/Fever-berry.foliage",
+      "density": -1.0
+    },
+    {
+      "type": "foliage/swamp_foliage/Guarri.foliage",
+      "density": -1.0
+    },
+    {
+      "type": "foliage/Edge woodland.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Edge palms.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/swamp_foliage/Ferns.foliage",
+      "density": -1.0
+    }
+  ],
+  "grass": [
+    {
+      "type": "grass/Papyrus.grass",
+      "density": 1.0
+    },
+    {
+      "type": "grass/Hippo grass.grass",
+      "density": 1.0
+    },
+    {
+      "type": "grass/swamp_foliage/Reeds.grass",
+      "density": 1.0
+    },
+    {
+      "type": "grass/Bulrushes.grass",
+      "density": 1.0
+    },
+    {
+      "type": "grass/Swamp grass, flooded.grass",
+      "density": 1.0
+    },
+    {
+      "type": "grass/Sedges, flooded.grass",
+      "density": 1.0
+    },
+    {
+      "type": "grass/Sedges.grass",
+      "density": 1.0
+    },
+    {
+      "type": "grass/Swamp grass.grass",
+      "density": 1.0
+    },
+    {
+      "type": "grass/Floodplain lawn.grass",
+      "density": -1.0
+    },
+    {
+      "type": "grass/swamp_foliage/Guinea grass.grass",
+      "density": -1.0
+    },
+    {
+      "type": "grass/swamp_foliage/Red oat grass.grass",
+      "density": -1.0
+    },
+    {
+      "type": "grass/swamp_foliage/Thatching grass.grass",
+      "density": -1.0
+    },
+    {
+      "type": "grass/swamp_foliage/Dry tussock.grass",
+      "density": 0.4
+    },
+    {
+      "type": "grass/Spike grass.grass",
+      "density": 1.0
+    }
+  ]
+}

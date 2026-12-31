@@ -23,6 +23,8 @@
 #include "ve/ui/UiLayer.hpp"
 #include "ve/world/Noise.hpp"
 #include "ve/world/TerrainLod.hpp"
+#include "ve/world/TerrainPlants.hpp"
+#include "ve/world/Vegetation.hpp"
 
 #include <imgui.h>
 #include <stb_image.h>
@@ -357,20 +359,58 @@ glm::vec2 TerrainData::grassFactors(glm::vec2 p, bool inWater) const
     return f;
 }
 
-Json subBiomeToJson(const TerrainSubBiome& s)
+namespace {
+
+Json plantsToJson(const std::vector<BiomePlant>& list)
 {
-    return {{"name", s.name}, {"foliage", s.foliage}, {"layers", s.layers}, {"grass", s.grass}, {"grassHeight", s.grassHeight}};
+    Json a = Json::array();
+    for (const BiomePlant& p : list) a.push_back({{"type", p.type}, {"density", p.density}});
+    return a;
 }
 
-TerrainSubBiome subBiomeFromJson(const Json& j)
+std::vector<BiomePlant> plantsFromJson(const Json& a)
+{
+    std::vector<BiomePlant> out;
+    if (!a.is_array()) return out;
+    for (const Json& e : a) {
+        BiomePlant p;
+        if (e.is_string()) {
+            p.type = e.get<std::string>();
+        } else if (e.is_object()) {
+            p.type = e.value("type", std::string());
+            p.density = e.value("density", 1.0f);
+        }
+        if (!p.type.empty()) out.push_back(std::move(p));
+    }
+    return out;
+}
+
+} // namespace
+
+Json subBiomeToJson(const TerrainSubBiome& s)
+{
+    Json j = Json::object();
+    if (const TypeInfo* t = TypeRegistry::get().find("TerrainSubBiome")) j = SceneSerializer::serializeFields(*t, &s);
+    if (!s.extraFoliage.empty()) j["extraFoliage"] = plantsToJson(s.extraFoliage);
+    if (!s.extraGrass.empty()) j["extraGrass"] = plantsToJson(s.extraGrass);
+    return j;
+}
+
+TerrainSubBiome subBiomeFromJson(const Json& j, const std::string& fallbackName)
 {
     TerrainSubBiome s;
+    s.name = fallbackName;
     if (!j.is_object()) return s;
-    s.name = j.value("name", s.name);
-    s.foliage = j.value("foliage", s.foliage);
-    s.layers = j.value("layers", s.layers);
-    s.grass = j.value("grass", s.grass);
-    s.grassHeight = j.value("grassHeight", s.grassHeight);
+    if (const TypeInfo* t = TypeRegistry::get().find("TerrainSubBiome")) SceneSerializer::applyFields(*t, &s, j);
+    s.extraFoliage = plantsFromJson(j.value("extraFoliage", Json()));
+    s.extraGrass = plantsFromJson(j.value("extraGrass", Json()));
+    return s;
+}
+
+TerrainSubBiome loadSubBiomeAsset(const std::string& path)
+{
+    TerrainSubBiome s = subBiomeFromJson(*DataAssets::get(path), std::filesystem::path(path).stem().string());
+    s.asset = path;
     return s;
 }
 
@@ -1028,9 +1068,15 @@ Json Terrain::editState() const
     Json j = Json::array();
     if (const TypeInfo* self = TypeRegistry::get().find("Terrain")) {
         Json fields = SceneSerializer::serializeFields(*self, this);
-        if (fields.is_object()) fields.erase("edits"); // brush edits are tracked separately (m_editsVersion)
+        if (fields.is_object()) // brush edits are tracked separately (m_editsVersion); what grows changes no ground
+            for (const char* k : {"edits", "foliageMargin", "foliageCellSize", "foliageFocus", "foliagePreload"}) fields.erase(k);
         j.push_back(std::move(fields));
     }
+    // (Biomes made by code aren't among the fields: a scene stores files only.)
+    for (const TerrainBiome& b : biomes)
+        if (b.asset.empty()) j.push_back(biomeToJson(b));
+    for (const TerrainSubBiome& s : subBiomes)
+        if (s.asset.empty()) j.push_back(subBiomeToJson(s));
     const glm::vec3 c = transform().position();
     j.push_back({c.x, c.y, c.z});
     // The heightmap file itself: a re-export (same path) rebuilds too.
@@ -1255,7 +1301,7 @@ TerrainData::Cooking Terrain::cookingInputs(const TerrainShape& shape) const
         for (const char* k : {"edits", "biomes", "subBiomes", "waterLevel", "rockColor", "mudColor", "steepStart", "steepEnd", "borderRockStart",
                               "borderRockEnd", "borderRock", "brightnessVariation", "rockMaterial", "detailTexture", "detailScales",
                               "wetnessSlot", "chunkCells", "tileCacheMB", "lodFactor", "colliderDistance", "backgroundCook",
-                              "mapsFolder"})
+                              "mapsFolder", "foliageMargin", "foliageCellSize", "foliageFocus", "foliagePreload"})
             own.erase(k);
     if (own.is_object() && biomeMap.empty()) // (without a map its settings change nothing)
         for (const char* k : {"biomeMap", "biomeMapNames", "biomeMapBlend"}) own.erase(k);
@@ -1350,7 +1396,11 @@ TerrainData::Cooking Terrain::cookingInputs(const TerrainShape& shape) const
     // Sub-biome masks and definitions: only vegetation reads them (areaStamp).
     {
         Json defs = Json::array();
-        for (const TerrainSubBiome& sb : subBiomes) defs.push_back(subBiomeToJson(sb));
+        for (TerrainSubBiome sb : subBiomes) {
+            sb.extraFoliage.clear(); // (part of each layer's own rules)
+            sb.extraGrass.clear();
+            defs.push_back(subBiomeToJson(sb));
+        }
         c.subBiomeHash = hashJson(defs, 77);
     }
     const TypeInfo* maskType = TypeRegistry::get().find("TerrainMask");
@@ -1681,6 +1731,8 @@ void Terrain::start()
     data();
     m_lod = std::make_unique<TerrainLod>(renderer());
     rebuild(); // materials, LOD data, colliders; preloads the view
+    m_plants = std::make_unique<TerrainPlants>(*this);
+    m_plants->update();
 }
 
 void Terrain::update(float dt)
@@ -1711,6 +1763,11 @@ void Terrain::update(float dt)
         }
     }
     if (m_dirty && m_sinceRebuild > 0.25f && !held) rebuild();
+    m_sincePlants += dt;
+    if (m_sincePlants >= 0.25f && !held) {
+        m_sincePlants = 0.0f;
+        m_plants->update();
+    }
     updateCooking(dt);
     updateNodes(false);
     if (m_sinceColliders >= 0.1f) updateColliders(false);
@@ -1932,6 +1989,8 @@ void Terrain::setEditsJson(const Json& j)
         }
     }
     if (edits.empty() && m_edits.empty()) return;
+    // (Undoing something else on this object brings the same ones back: no reason to make the ground anew.)
+    if (edits.tiles.size() == m_edits.tiles.size() && editsJson() == j) return;
     m_edits = std::move(edits);
     m_editsReplaced = true;
     ++m_editsVersion;
@@ -1945,6 +2004,7 @@ void Terrain::onDestroy()
     m_nodeRenderers.clear();
     m_colliderTiles.clear(); // components die with this object
     m_lod.reset();
+    m_plants.reset(); // (what it grew are children: they go with this object)
 }
 
 uint32_t Terrain::drawnNodes() const
@@ -2318,11 +2378,40 @@ void Terrain::addColliderTile(int64_t key, const TerrainData& d, const std::vect
     m_colliderTiles[key] = &rb;
 }
 
+namespace {
+
+// Biomes or sub-biomes as a scene stores them: what it had written out in full (kept, not used), then the files.
+template <class T>
+Json filesJson(const Json& old, const std::vector<T>& list)
+{
+    Json a = old;
+    for (const T& b : list)
+        if (!b.asset.empty()) a.push_back({{"asset", b.asset}});
+    return a;
+}
+
+// The other way: the files, and what is written out in full into `old`.
+template <class T>
+std::vector<T> fromFilesJson(const Json& j, Json& old, T (*load)(const std::string&), const std::string& terrain)
+{
+    std::vector<T> out;
+    old = Json::array();
+    if (!j.is_array()) return out;
+    for (const Json& e : j) {
+        if (e.is_object() && e.contains("asset") && e["asset"].is_string()) out.push_back(load(e["asset"].get<std::string>()));
+        else old.push_back(e);
+    }
+    if (!old.empty())
+        log::warnOnce("Terrain '" + terrain + "': this scene has its biomes written out. They are files now, and these are not used: "
+                      "run tools/convert_biomes.py on the project's assets");
+    return out;
+}
+
+} // namespace
+
 Json Terrain::biomesJson() const
 {
-    Json a = Json::array();
-    for (const auto& b : biomes) a.push_back(b.asset.empty() ? biomeToJson(b) : Json{{"asset", b.asset}});
-    return a;
+    return filesJson(m_oldBiomes, biomes);
 }
 
 Json biomeToJson(const TerrainBiome& b)
@@ -2330,13 +2419,8 @@ Json biomeToJson(const TerrainBiome& b)
     Json j = Json::object();
     if (const TypeInfo* t = TypeRegistry::get().find("TerrainBiome")) j = SceneSerializer::serializeFields(*t, &b);
     if (b.material.textured()) j["material"] = Terrain::materialJson(b.material);
-    auto plants = [](const std::vector<BiomePlant>& list) {
-        Json a = Json::array();
-        for (const BiomePlant& p : list) a.push_back({{"type", p.type}, {"density", p.density}});
-        return a;
-    };
-    if (!b.foliage.empty()) j["foliage"] = plants(b.foliage);
-    if (!b.grass.empty()) j["grass"] = plants(b.grass);
+    if (!b.foliage.empty()) j["foliage"] = plantsToJson(b.foliage);
+    if (!b.grass.empty()) j["grass"] = plantsToJson(b.grass);
     return j;
 }
 
@@ -2348,23 +2432,8 @@ TerrainBiome biomeFromJson(const Json& j, const std::string& fallbackName)
     if (const TypeInfo* t = TypeRegistry::get().find("TerrainBiome")) SceneSerializer::applyFields(*t, &b, j);
     if (!j.contains("color2")) b.color2 = b.color; // one colour: no colour noise
     b.material = Terrain::materialFromJson(j.value("material", Json()));
-    auto plants = [](const Json& a) {
-        std::vector<BiomePlant> out;
-        if (!a.is_array()) return out;
-        for (const Json& e : a) {
-            BiomePlant p;
-            if (e.is_string()) {
-                p.type = e.get<std::string>();
-            } else if (e.is_object()) {
-                p.type = e.value("type", std::string());
-                p.density = e.value("density", 1.0f);
-            }
-            if (!p.type.empty()) out.push_back(std::move(p));
-        }
-        return out;
-    };
-    b.foliage = plants(j.value("foliage", Json()));
-    b.grass = plants(j.value("grass", Json()));
+    b.foliage = plantsFromJson(j.value("foliage", Json()));
+    b.grass = plantsFromJson(j.value("grass", Json()));
     return b;
 }
 
@@ -2377,14 +2446,24 @@ TerrainBiome loadBiomeAsset(const std::string& path)
 
 void Terrain::setBiomesJson(const Json& j)
 {
-    if (!j.is_array()) return;
-    biomes.clear();
-    for (const Json& e : j) {
-        if (e.is_object() && e.contains("asset") && e["asset"].is_string()) biomes.push_back(loadBiomeAsset(e["asset"].get<std::string>()));
-        else biomes.push_back(biomeFromJson(e));
-    }
+    biomes = fromFilesJson(j, m_oldBiomes, loadBiomeAsset, name());
     if (biomes.empty()) biomes.push_back(TerrainBiome{});
     m_biomeAssetsGeneration = DataAssets::generation();
+}
+
+Json Terrain::subBiomesJson() const
+{
+    return filesJson(m_oldSubBiomes, subBiomes);
+}
+
+void Terrain::setSubBiomesJson(const Json& j)
+{
+    subBiomes = fromFilesJson(j, m_oldSubBiomes, loadSubBiomeAsset, name());
+}
+
+Foliage* Terrain::foliage() const
+{
+    return m_plants ? m_plants->foliage() : nullptr;
 }
 
 void Terrain::onGui()
@@ -2448,9 +2527,22 @@ void Terrain::refreshBiomeAssets()
     for (TerrainBiome& b : biomes) {
         if (b.asset.empty()) continue;
         TerrainBiome fresh = loadBiomeAsset(b.asset);
+        // What grows there changes no ground: TerrainPlants looks at it itself.
+        b.foliage = fresh.foliage;
+        b.grass = fresh.grass;
         if (biomeToJson(fresh) != biomeToJson(b)) {
             b = std::move(fresh);
             m_dirty = true; // (the scene-file state only holds the path: rebuild explicitly)
+        }
+    }
+    for (TerrainSubBiome& s : subBiomes) {
+        if (s.asset.empty()) continue;
+        TerrainSubBiome fresh = loadSubBiomeAsset(s.asset);
+        s.extraFoliage = fresh.extraFoliage;
+        s.extraGrass = fresh.extraGrass;
+        if (subBiomeToJson(fresh) != subBiomeToJson(s)) {
+            s = std::move(fresh);
+            m_dirty = true;
         }
     }
 }
@@ -2494,6 +2586,26 @@ TerrainMaterial Terrain::materialFromJson(const Json& j)
 // Reflection
 // -----------------------------------------------------------------------------
 
+namespace {
+
+// The project's .biome and .subbiome files: which there are is read again every few seconds at most (a panel may ask often).
+const std::vector<std::string>& biomeFiles()
+{
+    static std::vector<std::string> files;
+    static std::chrono::steady_clock::time_point read;
+    const auto now = std::chrono::steady_clock::now();
+    if (read == std::chrono::steady_clock::time_point{} || now - read > std::chrono::seconds(5)) {
+        files.clear();
+        for (const std::filesystem::path& root : Engine::get().assets().searchPaths())
+            for (const std::filesystem::path& f : vfs::list(root, true))
+                if (f.extension() == ".biome" || f.extension() == ".subbiome") files.push_back(f.lexically_relative(root).generic_string());
+        read = now;
+    }
+    return files;
+}
+
+} // namespace
+
 std::vector<FieldChoice> biomeChoices()
 {
     std::vector<FieldChoice> out;
@@ -2503,26 +2615,23 @@ std::vector<FieldChoice> biomeChoices()
     const Terrain* terrain = Terrain::find(Engine::get().scene());
     if (terrain)
         for (const TerrainBiome& b : terrain->biomes) add(b.name, "");
-    // The files: which there are is read again every few seconds at most (a panel may ask often).
-    static std::vector<std::string> files;
-    static std::chrono::steady_clock::time_point read;
-    const auto now = std::chrono::steady_clock::now();
-    if (read == std::chrono::steady_clock::time_point{} || now - read > std::chrono::seconds(5)) {
-        files.clear();
-        for (const std::filesystem::path& root : Engine::get().assets().searchPaths())
-            for (const std::filesystem::path& f : vfs::list(root, true))
-                if (f.extension() == ".biome") files.push_back(f.lexically_relative(root).generic_string());
-        read = now;
-    }
-    for (const std::string& f : files) add(loadBiomeAsset(f).name, terrain ? "not on this terrain" : "");
+    for (const std::string& f : biomeFiles())
+        if (std::filesystem::path(f).extension() == ".biome") add(loadBiomeAsset(f).name, terrain ? "not on this terrain" : "");
     return out;
 }
 
 std::vector<FieldChoice> subBiomeChoices()
 {
     std::vector<FieldChoice> out;
-    if (const Terrain* terrain = Terrain::find(Engine::get().scene()))
+    const Terrain* terrain = Terrain::find(Engine::get().scene());
+    if (terrain)
         for (const TerrainSubBiome& s : terrain->subBiomes) out.push_back({s.name, "sub-biome"});
+    for (const std::string& f : biomeFiles()) {
+        if (std::filesystem::path(f).extension() != ".subbiome") continue;
+        const std::string name = loadSubBiomeAsset(f).name;
+        if (std::none_of(out.begin(), out.end(), [&](const FieldChoice& c) { return c.value == name; }))
+            out.push_back({name, terrain ? "sub-biome, not on this terrain" : "sub-biome"});
+    }
     return out;
 }
 
@@ -2559,6 +2668,14 @@ void registerTerrainTypes(TypeRegistry& r)
         t.field("coverageFrequency", &TerrainBiome::coverageFrequency).range(0.0f, 1.0f).speed(0.0001f)
             .tooltip("size of the patches (1/m): smaller = bigger regions");
         t.field("coverageSeed", &TerrainBiome::coverageSeed);
+    });
+    r.add<TerrainSubBiome>("TerrainSubBiome", [](TypeBuilder<TerrainSubBiome>& t) {
+        t.category("World");
+        t.field("name", &TerrainSubBiome::name).tooltip("what a TerrainMask, a river or a lake calls it; unique per terrain");
+        t.field("foliage", &TerrainSubBiome::foliage).range(0.0f, 10.0f).speed(0.01f).tooltip("how much denser every plant is here (1 = unchanged, 0 = none)");
+        t.field("layers", &TerrainSubBiome::layers).weights("times as dense", 0.0f, 10.0f).choices(foliageLayerChoices, true).tooltip("plants with a factor of their own instead");
+        t.field("grass", &TerrainSubBiome::grass).range(0.0f, 10.0f).speed(0.01f).tooltip("how much denser the grass is here");
+        t.field("grassHeight", &TerrainSubBiome::grassHeight).range(0.0f, 10.0f).speed(0.01f).tooltip("how much taller it is (0.4 = mown)");
     });
     r.add<TerrainMaterial>("TerrainMaterial", [](TypeBuilder<TerrainMaterial>& t) {
         t.category("World");
@@ -2630,27 +2747,20 @@ void registerTerrainTypes(TypeRegistry& r)
         t.field("mapsFolder", &Terrain::mapsFolder).tooltip("folder with the baked terrain maps (moisture, water, shade...): Bake maps sets it");
         t.property("biomes", FieldKind::Json, [](const Terrain& x) { return x.biomesJson(); },
                    [](Terrain& x, const Json& j) { x.setBiomesJson(j); })
-            .tooltip("[{asset: 'biomes/x.biome'} or an inline biome {name, color, ...}]; edit them in the Biomes "
-                     "section below. Biome 0 fills the rest, later biomes paint over earlier ones")
-            .hidden(); // the editor draws its own biome list (drawTerrainTools)
-        t.property(
-             "subBiomes", FieldKind::Json,
-             [](const Terrain& x) {
-                 Json a = Json::array();
-                 for (const TerrainSubBiome& s : x.subBiomes) a.push_back(subBiomeToJson(s));
-                 return a;
-             },
-             [](Terrain& x, const Json& j) {
-                 x.subBiomes.clear();
-                 if (j.is_array())
-                     for (const Json& e : j) x.subBiomes.push_back(subBiomeFromJson(e));
-             })
-            .tooltip("[{name, foliage, layers: \"Acacias:0, Bushes:0.4\", grass, grassHeight}]: variations laid by TerrainMask "
-                     "areas (powerline corridors, clearings)");
+            .tooltip("[{asset: 'biomes/x.biome'}]. Biome 0 fills the rest, later biomes paint over earlier ones")
+            .hidden(); // the editor has its own lists of both (the Tools panel)
+        t.property("subBiomes", FieldKind::Json, [](const Terrain& x) { return x.subBiomesJson(); },
+                   [](Terrain& x, const Json& j) { x.setSubBiomesJson(j); })
+            .tooltip("[{asset: 'biomes/x.subbiome'}]: variations laid by TerrainMask areas (powerline corridors, clearings)")
+            .hidden();
+        t.field("foliageMargin", &Terrain::foliageMargin).range(0.0f, 10000.0f).header("What grows").tooltip("foliage keeps this far inside the terrain's edges (m)");
+        t.field("foliageCellSize", &Terrain::foliageCellSize).range(4.0f, 1024.0f).tooltip("foliage streaming cell size (m)");
+        t.field("foliageFocus", &Terrain::foliageFocus).choices(objectChoices<GameObject>, true).tooltip("object name; foliage colliders stream around it (else the camera)");
+        t.field("foliagePreload", &Terrain::foliagePreload).tooltip("places what's in view before the first picture");
     });
     r.add<TerrainMask>("TerrainMask", [](TypeBuilder<TerrainMask>& t) {
         t.category("World");
-        t.field("subBiome", &TerrainMask::subBiome).choices(subBiomeChoices).tooltip("the Terrain sub-biome laid here (its subBiomes)");
+        t.field("subBiome", &TerrainMask::subBiome).choices(subBiomeChoices).tooltip("the sub-biome laid here, one the Terrain lists");
         t.field("strength", &TerrainMask::strength).range(0.0f, 1.0f).speed(0.01f);
         t.field("width", &TerrainMask::width).range(0.0f, 10000.0f).speed(0.05f).tooltip("on a spline: corridor width (m)");
         t.field("radius", &TerrainMask::radius).range(0.0f, 10000.0f).speed(0.05f).tooltip("without a spline: circle radius (m)");

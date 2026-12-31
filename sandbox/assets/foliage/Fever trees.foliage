@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "tint": 0.13,
+  "sink": 0.15,
+  "spacing": 7,
+  "probability": 0.6,
+  "minScale": 0.8,
+  "maxScale": 1.2,
+  "minHeight": 0.2,
+  "biomeThreshold": 0.35,
+  "viewDistance": 600,
+  "maxInstances": 8000,
+  "seed": 1003,
+  "shadowDistance": 300,
+  "colliderSurface": "Wood",
+  "environment": "moisture:0.75..1",
+  "farDistance": 3000,
+  "farMaxInstances": 30000,
+  "mesh": "models/foliage/fever_tree.gltf",
+  "windSway": 0.03,
+  "windFlutter": 0.004,
+  "impostor": true,
+  "lodThresholds": [
+    0.28,
+    0.1,
+    0.035
+  ]
+}

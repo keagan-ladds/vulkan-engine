@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "mesh": "models/test_tree.gltf",
+  "tint": 0.12,
+  "sink": 0.1,
+  "spacing": 55,
+  "probability": 0.25,
+  "minScale": 0.8,
+  "maxScale": 1.25,
+  "minHeight": 0.6,
+  "maxSlope": 0.3,
+  "biomeThreshold": 0.6,
+  "viewDistance": 700,
+  "maxInstances": 500,
+  "shadowDistance": 250,
+  "collision": 3,
+  "colliderSize": [
+    0.25,
+    2.2,
+    0.25
+  ],
+  "colliderSurface": "Wood",
+  "seed": 1106,
+  "farDistance": 2500,
+  "farMaxInstances": 2000
+}

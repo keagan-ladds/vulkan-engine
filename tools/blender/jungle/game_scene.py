@@ -16,6 +16,9 @@ import math
 import os
 import sys
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+from convert_biomes import save_scene  # noqa: E402  (biomes and plants are files of their own)
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ASSETS = os.path.abspath(os.path.join(HERE, "..", "..", "..", "sandbox", "assets"))
 
@@ -159,9 +162,7 @@ def main(argv=None):
     ap.add_argument("--start", default="-20,4,90", help="where the player stands: x,z,heading in degrees (for a look from somewhere else)")
     args = ap.parse_args(argv)
     path = os.path.join(args.assets, "scenes", "jungle.json")
-    with open(path, "w") as f:
-        json.dump(scene(args.assets, tuple(float(v) for v in args.start.split(","))), f, indent=2)
-        f.write("\n")
+    save_scene(path, scene(args.assets, tuple(float(v) for v in args.start.split(","))), indent=2)
     print(f"{len(LAYERS)} foliage layers, {len(GRASS)} grass layers -> {path}")
     return 0
 

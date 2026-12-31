@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "tint": 0.2,
+  "sink": 0.15,
+  "library": "dry bush",
+  "spacing": 14,
+  "probability": 0.35,
+  "minScale": 0.5,
+  "maxScale": 0.9,
+  "minHeight": 0.3,
+  "biomeThreshold": 0.5,
+  "viewDistance": 400,
+  "shadowDistance": 60,
+  "colliderDistance": 40,
+  "seed": 1105
+}

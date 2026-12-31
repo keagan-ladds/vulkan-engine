@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "name": "Trail",
+  "color": [
+    0.3,
+    0.22,
+    0.14
+  ],
+  "color2": [
+    0.3,
+    0.22,
+    0.14
+  ],
+  "material": {
+    "albedo": "textures/ground/soil_albedo.png",
+    "normal": "textures/ground/soil_normal.png",
+    "roughness": "textures/ground/soil_roughness.png",
+    "ao": "textures/ground/soil_ao.png",
+    "size": 3.0,
+    "tint": [
+      0.75,
+      0.7,
+      0.62
+    ],
+    "normalStrength": 1.0,
+    "biomeColor": 0.6
+  },
+  "foliage": [
+    {
+      "type": "foliage/Kapoks.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Limbali.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Umbrella trees.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Oil palms.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Raffia palms.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Dragon trees.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Wild bananas.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/jungle/Shrubs.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Wild ginger.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Arrowroot.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Swamp arums.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Ferns.foliage",
+      "density": 1.0
+    }
+  ],
+  "grass": [
+    {
+      "type": "grass/Basket grass.grass",
+      "density": -1.0
+    },
+    {
+      "type": "grass/Forest sedge.grass",
+      "density": -1.0
+    },
+    {
+      "type": "grass/Forest grass.grass",
+      "density": -1.0
+    },
+    {
+      "type": "grass/Palm grass.grass",
+      "density": -1.0
+    }
+  ]
+}

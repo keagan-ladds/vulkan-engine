@@ -25,6 +25,9 @@ sys.path.insert(0, HERE)
 
 import grasses  # noqa: E402
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+from convert_biomes import save_scene  # noqa: E402  (biomes and plants are files of their own)
+
 GROUND = {"albedo": "textures/ground/soil_albedo.png", "normal": "textures/ground/soil_normal.png", "roughness": "textures/ground/soil_roughness.png",
           "ao": "textures/ground/soil_ao.png", "size": 3.0, "tint": [1.0, 1.0, 1.0], "normalStrength": 1.0, "biomeColor": 0.9}
 SAND = {"albedo": "textures/ground/sand_albedo.png", "normal": "textures/ground/sand_normal.png", "roughness": "textures/ground/sand_roughness.png",
@@ -272,9 +275,7 @@ def main(argv=None):
     ap.add_argument("--start", default="-60,40,60", help="where the player stands: x,z,heading in degrees (for a look from somewhere else)")
     args = ap.parse_args(argv)
     path = os.path.join(args.assets, "scenes", "savanna_foliage.json")
-    with open(path, "w") as f:
-        json.dump(scene(args.assets, tuple(float(v) for v in args.start.split(","))), f, indent=2)
-        f.write("\n")
+    save_scene(path, scene(args.assets, tuple(float(v) for v in args.start.split(","))), indent=2)
     print(f"{len(TREES) + len(LOWS) + len(ROCKS)} foliage layers, {len(GRASS)} grass layers -> {path}")
     return 0
 

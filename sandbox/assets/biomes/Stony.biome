@@ -1,0 +1,93 @@
+{
+  "version": 1,
+  "name": "Stony",
+  "color": [
+    0.4,
+    0.24,
+    0.16
+  ],
+  "color2": [
+    0.4,
+    0.24,
+    0.16
+  ],
+  "coverage": 0.3,
+  "coverageFrequency": 0.017,
+  "coverageSeed": 5,
+  "material": {
+    "albedo": "textures/showcase/laterite_albedo.jpg",
+    "normal": "textures/showcase/laterite_normal.jpg",
+    "roughness": "textures/showcase/laterite_roughness.jpg",
+    "ao": "textures/showcase/laterite_ao.jpg",
+    "height": "textures/showcase/laterite_height.jpg",
+    "heightScale": 0.05,
+    "size": 2.0,
+    "tint": [
+      0.9,
+      0.93,
+      0.95
+    ],
+    "normalStrength": 1.0,
+    "biomeColor": 0.0
+  },
+  "foliage": [
+    {
+      "type": "foliage/Stones.foliage",
+      "density": 1.3
+    },
+    {
+      "type": "foliage/Rocks.foliage",
+      "density": 1.3
+    },
+    {
+      "type": "foliage/Small boulders.foliage",
+      "density": 1.3
+    },
+    {
+      "type": "foliage/Boulders a.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Boulders b.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Big boulders.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Kopjes.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Kopje boulders.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Bushes.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Shrubs.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/homestead/Acacias.foliage",
+      "density": 1.0
+    }
+  ],
+  "grass": [
+    {
+      "type": "grass/homestead/Savanna grass.grass",
+      "density": 0.35
+    },
+    {
+      "type": "grass/homestead/Short grass.grass",
+      "density": 0.35
+    },
+    {
+      "type": "grass/homestead/Tall grass.grass",
+      "density": 0.35
+    }
+  ]
+}

@@ -1,0 +1,164 @@
+{
+  "version": 1,
+  "name": "Track",
+  "color": [
+    0.6,
+    0.36,
+    0.2
+  ],
+  "color2": [
+    0.6,
+    0.36,
+    0.2
+  ],
+  "material": {
+    "albedo": "textures/ground/soil_albedo.png",
+    "normal": "textures/ground/soil_normal.png",
+    "roughness": "textures/ground/soil_roughness.png",
+    "ao": "textures/ground/soil_ao.png",
+    "size": 3.0,
+    "tint": [
+      0.85,
+      0.75,
+      0.65
+    ],
+    "normalStrength": 1.0,
+    "biomeColor": 0.6
+  },
+  "foliage": [
+    {
+      "type": "foliage/Umbrella thorns.foliage",
+      "density": -1.0
+    },
+    {
+      "type": "foliage/Desert dates.foliage",
+      "density": -1.0
+    },
+    {
+      "type": "foliage/Stink-bark acacias.foliage",
+      "density": -1.0
+    },
+    {
+      "type": "foliage/Candelabras.foliage",
+      "density": -1.0
+    },
+    {
+      "type": "foliage/Dead trees.foliage",
+      "density": -1.0
+    },
+    {
+      "type": "foliage/Small thorns.foliage",
+      "density": -1.0
+    },
+    {
+      "type": "foliage/Small thorns, bare.foliage",
+      "density": -1.0
+    },
+    {
+      "type": "foliage/Whistling thorns.foliage",
+      "density": -1.0
+    },
+    {
+      "type": "foliage/savanna_foliage/Corkwoods.foliage",
+      "density": -1.0
+    },
+    {
+      "type": "foliage/Corkwoods, bare.foliage",
+      "density": -1.0
+    },
+    {
+      "type": "foliage/Termite mounds.foliage",
+      "density": -1.0
+    },
+    {
+      "type": "foliage/Sicklebush.foliage",
+      "density": -1.0
+    },
+    {
+      "type": "foliage/Croton.foliage",
+      "density": -1.0
+    },
+    {
+      "type": "foliage/Raisin bushes.foliage",
+      "density": -1.0
+    },
+    {
+      "type": "foliage/Thorn saplings.foliage",
+      "density": -1.0
+    },
+    {
+      "type": "foliage/Dwarf shrubs.foliage",
+      "density": -1.0
+    },
+    {
+      "type": "foliage/savanna_foliage/Aloes.foliage",
+      "density": -1.0
+    },
+    {
+      "type": "foliage/Wild sisal.foliage",
+      "density": -1.0
+    },
+    {
+      "type": "foliage/savanna_foliage/Kopjes.foliage",
+      "density": -1.0
+    },
+    {
+      "type": "foliage/savanna_foliage/Large boulders.foliage",
+      "density": -1.0
+    },
+    {
+      "type": "foliage/savanna_foliage/Boulders.foliage",
+      "density": -1.0
+    },
+    {
+      "type": "foliage/savanna_foliage/Rocks.foliage",
+      "density": -1.0
+    },
+    {
+      "type": "foliage/savanna_foliage/Small rocks.foliage",
+      "density": -1.0
+    },
+    {
+      "type": "foliage/savanna_foliage/Stones.foliage",
+      "density": 0.5
+    }
+  ],
+  "grass": [
+    {
+      "type": "grass/savanna_foliage/Red oat grass.grass",
+      "density": -1.0
+    },
+    {
+      "type": "grass/Spear grass.grass",
+      "density": -1.0
+    },
+    {
+      "type": "grass/Wire grass.grass",
+      "density": -1.0
+    },
+    {
+      "type": "grass/savanna_foliage/Dropseed.grass",
+      "density": -1.7
+    },
+    {
+      "type": "grass/savanna_foliage/Thatching grass.grass",
+      "density": -0.5
+    },
+    {
+      "type": "grass/Golden bristle grass.grass",
+      "density": -1.0
+    },
+    {
+      "type": "grass/Yellow thatching grass.grass",
+      "density": -1.0
+    },
+    {
+      "type": "grass/Guinea grass.grass",
+      "density": -2.0
+    },
+    {
+      "type": "grass/Elephant grass.grass",
+      "density": -2.0
+    }
+  ]
+}

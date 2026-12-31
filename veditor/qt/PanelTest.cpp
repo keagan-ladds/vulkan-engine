@@ -15,6 +15,7 @@
 #include <ve/scene/Components.hpp>
 #include <ve/scene/MeshComponents.hpp>
 #include <ve/scene/Scene.hpp>
+#include <ve/scene/SceneSerializer.hpp>
 #include <ve/scene/Spline.hpp>
 #include <ve/world/Terrain.hpp>
 
@@ -345,7 +346,7 @@ private:
             grab("settings", "panels_settings");
             m_shell.resetLayout();
             check("closed again by the usual layout", !m_shell.panelVisible("settings") && m_shell.panelVisible("inspector") && m_shell.panelVisible("tools"));
-            check("new data files", m_editor.createAsset("materials/test.material") && m_editor.createAsset("biomes/test.biome") && m_editor.createAsset("foliage/bush.foliage"));
+            check("new data files", m_editor.createAsset("materials/test.material") && m_editor.createAsset("biomes/test.biome") && m_editor.createAsset("biomes/clearing.subbiome") && m_editor.createAsset("foliage/bush.foliage"));
             m_editor.openAsset("materials/test.material");
             break;
         case 16: {
@@ -367,7 +368,7 @@ private:
             in<QPushButton>("asset", "assetSave")->click();
             check("saved", read("materials/test.material").find("0.25") != std::string::npos && ve::Editor::unsavedAssets().empty());
             m_editor.openAsset("biomes/test.biome");
-            m_editor.asset().biome()->foliage.push_back({"foliage/bush.foliage", 1.0f});
+            m_editor.asset().plants(false)->push_back({"foliage/bush.foliage", 1.0f});
             m_editor.asset().commit();
             break;
         case 18: {
@@ -377,7 +378,7 @@ private:
                 return finish();
             }
             type(plant, "0.5");
-            check("a biome lists its plants", m_editor.asset().biome()->foliage[0].density == 0.5f);
+            check("a biome lists its plants", m_editor.asset().plants(false)->front().density == 0.5f);
             grab("asset", "panels_biome");
             plant->parentWidget()->findChild<QToolButton*>("button.Edit")->click();
             break;
@@ -398,13 +399,16 @@ private:
             raise->click();
             m_editor.beginChange();
             terrain->biomes.push_back(ve::loadBiomeAsset("biomes/test.biome"));
+            terrain->subBiomes.push_back(ve::loadSubBiomeAsset("biomes/clearing.subbiome"));
             m_editor.endChange("Add biome");
+            m_editor.openAsset("biomes/clearing.subbiome");
             break;
         }
         case 21: {
             auto* radius = in<FieldWidget>("tools", "brush.radius");
             check("one is chosen", m_editor.tools().terrain == 0 && radius && in<QPushButton>("tools", "button.Raise")->isChecked());
             if (!radius) return finish();
+            check("a sub-biome opens as a file too", in<FieldWidget>("asset", "grassHeight") && in<QPushButton>("asset", "button.Add grass..."));
             type(radius, "12");
             check("its size", m_editor.tools().brush.radius == 12.0f && m_editor.undoLabel() == "Add biome", m_editor.undoLabel());
             viewMouse(QEvent::MouseMove, Qt::NoButton);
@@ -496,14 +500,33 @@ private:
                 }
             check("a lock is dragged in the profile", found && spline->toWorld(spline->points()[1].position).y > before && m_editor.undoLabel() == "Move river lock", m_editor.undoLabel());
             m_shell.resetLayout();
-            m_editor.createObject({{"type", "Foliage"}, {"name", "Foliage"}}, nullptr, "Create Foliage");
+            m_editor.select(object("Terrain"));
             break;
         }
-        case 29:
-            check("foliage has its tools", in<QPushButton>("tools", "button.Erase") && !in<QPushButton>("tools", "button.Edit points"));
-            m_editor.select(object("Crate"));
-            m_editor.addComponent(*ve::TypeRegistry::get().find("ReflectionProbe"));
-            break;
+        case 29: {
+            auto* terrain = dynamic_cast<ve::Terrain*>(object("Terrain"));
+            if (m_phase == 0 && waitFor(terrain && terrain->foliage() && in<QPushButton>("tools", "button.Erase"))) return;
+            if (m_phase == 1) { // (a button does its work a moment later)
+                check("one tool has the mouse", m_editor.tools().foliage == 1 && m_editor.tools().terrain == -1);
+                m_phase = 0;
+                m_editor.tools().foliage = -1;
+                m_editor.select(object("Crate"));
+                m_editor.addComponent(*ve::TypeRegistry::get().find("ReflectionProbe"));
+                break;
+            }
+            const std::string saved = ve::SceneSerializer::serializeObject(*terrain).dump();
+            check("a terrain grows what its biomes list", terrain->foliage() && terrain->foliage()->hideInHierarchy);
+            check("the scene stores only which files", saved.find("biomes/test.biome") != std::string::npos && saved.find("biomes/clearing.subbiome") != std::string::npos && saved.find("bush") == std::string::npos, saved);
+            auto* erase = in<QPushButton>("tools", "button.Erase");
+            check("plants by hand are its tools too", erase && !in<QPushButton>("tools", "button.Edit points"));
+            if (!erase) return finish();
+            for (const char* gone : {"Foliage", "GrassLayer", "FoliageType"}) check("plants are no objects to create", !ve::TypeRegistry::get().find(gone)->creatable, gone);
+            m_editor.tools().terrain = 0;
+            erase->click();
+            m_phase = 1;
+            --m_step;
+            return;
+        }
         case 30:
             check("a probe too", in<QPushButton>("tools", "button.Capture again") && in<FieldWidget>("tools", "probes.show"));
             if (!m_shell.action("scene.world")) {

@@ -1,14 +1,20 @@
 #pragma once
 
 // =============================================================================
-// Vegetation as scene data: trees, bushes, rocks and grass that you set up in
-// the editor and that follow the terrain.
+// Vegetation: trees, bushes, rocks and grass that follow the terrain.
 //
+// What a plant is, is a file: ".foliage" (FoliageType's fields) or ".grass"
+// (GrassLayer's). Biome files list them, and the terrain grows them
+// (TerrainPlants), as these objects, which code makes and no scene file has:
 //   Foliage (GameObject)             streamed instanced props (ve::FoliageSystem)
 //     Acacias  [FoliageType]         one layer: mesh, LODs, biome densities, spacing...
 //     Bushes   [FoliageType]         avoid = "Acacias:2.5"
 //   GrassLayer (GameObject)          GPU grass (ve::GrassPass): blades, or a glTF LOD chain
+//
+// A scene adds what belongs to the place:
 //   Hut        [FoliageExclusion]    keeps foliage / grass out of a circle
+//   Grove      [FoliageArea]         more or fewer of some plants
+//   Terrain    [FoliageEdits]        plants placed and taken out by hand
 //
 // Meshes come from:
 //   - a glTF file with an LOD chain (see LodModel.hpp: *_LOD0, *_LOD1...,
@@ -79,7 +85,8 @@ public:
 std::vector<std::pair<std::string, float>> parseNameValues(const std::string& spec);
 
 /// "Savannah:1, Swamp:-0.5" -> weights by biome index of `terrain` ("*" = -1, a
-/// constant term); unknown names are skipped (warned once).
+/// constant term); unknown names are skipped.
+/// @param owner whose spec it is, for the warning about an unknown name; empty = no warning
 std::vector<std::pair<int, float>> parseBiomeWeights(const std::string& spec, const TerrainData& terrain,
                                                      const std::string& owner);
 /// Sum of weight x biome weight at a point, clamped to 0..1; 1 if `weights` is empty.
@@ -112,10 +119,10 @@ public:
     FoliageExclusionShape shape() const; ///< in the world, now
 };
 
-/// Hand edits on a Foliage's rules (docs/08-world-streaming.md, phase 7):
-/// placed instances taken out, and instances placed by hand. A Foliage reads
-/// every FoliageEdits in the scene (the editor's Foliage tools write the one
-/// on the Foliage object). Layers are named (FoliageType object names), so
+/// Hand edits on what grows by the rules (docs/08-world-streaming.md, phase 7):
+/// placed instances taken out, and instances placed by hand. Every
+/// FoliageEdits in the scene counts (the editor's Tools panel writes the one
+/// on the Terrain). Layers are named (by the plants' files), so
 /// reordering layers keeps the edits; an edit naming no layer is ignored.
 /// Unlike chopping (a save game's state), these are part of the level.
 class FoliageEdits : public Component {
@@ -124,7 +131,7 @@ public:
     std::vector<std::string> removed;
     /// One instance placed by hand (FoliageAddition with a layer name).
     struct Added {
-        std::string layer;         ///< FoliageType object name.
+        std::string layer;         ///< The plant's name: its .foliage file's.
         glm::vec2 position{0.0f};  ///< World x, z (it stands on the ground).
         float yaw = 0.0f;          ///< Radians about Y.
         float scale = 1.0f;        ///< Uniform scale.
@@ -151,7 +158,7 @@ public:
     glm::vec2 offset{0.0f};        ///< box / circle centre in the object's local x, z
     float falloff = 10.0f;         ///< Metres outside the shape over which the factors fade back to 1.
     /// "Layer:factor, ...": 1 = unchanged, 0 = none, 0.3 = thinned to 30 %,
-    /// 2 = up to twice the rules' keep chance (layer = FoliageType object name).
+    /// 2 = up to twice the rules' keep chance (layer = a .foliage file's name).
     std::string layers = "Acacias:0.3";
 
     FoliageExclusionShape shape() const; ///< in the world, now
@@ -444,50 +451,6 @@ private:
     bool m_dirty = true;
     float m_sinceBuild = 1e6f;
     float m_sinceCheck = 1e6f; ///< since state() / exclusions were last compared
-};
-
-/// Grows what the terrain's biomes list (TerrainBiome::foliage / grass): one
-/// foliage layer per ".foliage" file and one GrassLayer per ".grass" file,
-/// whose density at a point is the sum over biomes of (biome weight there x
-/// the density that biome gives it). A file used by several biomes is one
-/// layer (no double planting).
-///
-///   Terrain          biomes: savannah.biome {foliage: [acacia.foliage: 1], grass: [dry.grass: 1]},
-///                            swamp.biome    {foliage: [acacia.foliage: 0.2, reeds.foliage: 1]}
-///   BiomeVegetation  -> Foliage { acacia (Savannah:1, Swamp:0.2), reeds (Swamp:1) } + GrassLayer dry
-///
-/// A .foliage file holds FoliageType fields, a .grass file GrassLayer fields
-/// (JSON, as the inspector shows them; their `biomes` field comes from the
-/// biomes instead). Layer names are the file names ("acacia"): that's what a
-/// layer's `avoid` refers to, and layers are ordered by first mention.
-/// What it creates are code objects (not saved; the files and the biomes are
-/// the data); edits to any of the files show up live.
-class BiomeVegetation : public GameObject {
-public:
-    BiomeVegetation();
-    void update(float dt) override;
-    void onDestroy() override;
-
-    /// The Foliage settings (see Foliage).
-    float edgeMargin = 45.0f;
-    float cellSize = 64.0f;               ///< See Foliage::cellSize.
-    std::string colliderFocus = "Player"; ///< See Foliage::colliderFocus.
-    bool preload = true;                  ///< See Foliage::preload.
-
-    Foliage* foliage() const { return m_foliage.get(scene()); } ///< null until the biomes list foliage
-
-    /// ".foliage" / ".grass" file content <-> the component / object fields.
-    static Json foliageJson(const FoliageType& type);
-    static void applyFoliageJson(FoliageType& type, const Json& json); ///< missing keys: defaults
-    static Json grassJson(const GrassLayer& grass);                     ///< A GrassLayer's fields as a .grass file.
-    static void applyGrassJson(GrassLayer& grass, const Json& json);    ///< ...and back (missing keys: defaults).
-
-private:
-    void sync();
-    std::string m_state;
-    ObjectRef<Foliage> m_foliage;
-    std::vector<ObjectRef<GrassLayer>> m_grass;
-    float m_sinceCheck = 1e6f;
 };
 
 class TypeRegistry;

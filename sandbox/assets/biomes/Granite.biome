@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "name": "Granite",
+  "color": [
+    0.5647,
+    0.2874,
+    0.1746
+  ],
+  "color2": [
+    0.4564,
+    0.2159,
+    0.1274
+  ],
+  "colorNoiseFrequency": 0.02,
+  "material": {
+    "albedo": "textures/desert/granite_albedo.jpg",
+    "normal": "textures/desert/granite_normal.jpg",
+    "ao": "textures/desert/granite_ao.jpg",
+    "height": "textures/desert/granite_height.jpg",
+    "size": 6.0,
+    "tint": [
+      1.1,
+      0.6,
+      0.38
+    ],
+    "normalStrength": 1.0,
+    "roughnessValue": 0.9,
+    "biomeColor": 0.35,
+    "heightScale": 0.08,
+    "microShadow": 0.6
+  },
+  "foliage": [
+    {
+      "type": "foliage/Corkwoods.foliage",
+      "density": 0.25
+    },
+    {
+      "type": "foliage/Euphorbias.foliage",
+      "density": 0.3
+    },
+    {
+      "type": "foliage/Aloes.foliage",
+      "density": 0.4
+    }
+  ]
+}

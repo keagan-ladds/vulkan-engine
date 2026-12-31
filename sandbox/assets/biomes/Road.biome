@@ -1,0 +1,91 @@
+{
+  "version": 1,
+  "name": "Road",
+  "color": [
+    0.48,
+    0.3,
+    0.18
+  ],
+  "color2": [
+    0.48,
+    0.3,
+    0.18
+  ],
+  "coverage": 0.0,
+  "material": {
+    "albedo": "textures/showcase/dirt_road_albedo.jpg",
+    "normal": "textures/showcase/dirt_road_normal.jpg",
+    "roughness": "textures/showcase/dirt_road_roughness.jpg",
+    "ao": "textures/showcase/dirt_road_ao.jpg",
+    "height": "textures/showcase/dirt_road_height.jpg",
+    "heightScale": 0.04,
+    "size": 1.8,
+    "tint": [
+      0.88,
+      0.92,
+      0.94
+    ],
+    "normalStrength": 1.0,
+    "biomeColor": 0.0
+  },
+  "foliage": [
+    {
+      "type": "foliage/Stones.foliage",
+      "density": 0.3
+    },
+    {
+      "type": "foliage/Rocks.foliage",
+      "density": 0.3
+    },
+    {
+      "type": "foliage/Small boulders.foliage",
+      "density": 0.3
+    },
+    {
+      "type": "foliage/Boulders a.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Boulders b.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Big boulders.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Kopjes.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Kopje boulders.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Bushes.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Shrubs.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/homestead/Acacias.foliage",
+      "density": 1.0
+    }
+  ],
+  "grass": [
+    {
+      "type": "grass/homestead/Savanna grass.grass",
+      "density": -1.5
+    },
+    {
+      "type": "grass/homestead/Short grass.grass",
+      "density": -1.5
+    },
+    {
+      "type": "grass/homestead/Tall grass.grass",
+      "density": -1.5
+    }
+  ]
+}

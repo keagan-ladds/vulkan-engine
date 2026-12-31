@@ -1,0 +1,132 @@
+{
+  "version": 1,
+  "name": "Riverbank",
+  "color": [
+    0.5,
+    0.42,
+    0.24
+  ],
+  "color2": [
+    0.42,
+    0.4,
+    0.2
+  ],
+  "material": {
+    "albedo": "textures/ground/soil_albedo.png",
+    "normal": "textures/ground/soil_normal.png",
+    "roughness": "textures/ground/soil_roughness.png",
+    "ao": "textures/ground/soil_ao.png",
+    "size": 3.0,
+    "tint": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "normalStrength": 1.0,
+    "biomeColor": 0.9
+  },
+  "foliage": [
+    {
+      "type": "foliage/savanna_foliage/Fever trees.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Sycamore figs.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Sausage trees.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Guarri.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Sicklebush.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Croton.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Raisin bushes.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Thorn saplings.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Dwarf shrubs.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/savanna_foliage/Aloes.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Wild sisal.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/savanna_foliage/Kopjes.foliage",
+      "density": 0.5
+    },
+    {
+      "type": "foliage/savanna_foliage/Large boulders.foliage",
+      "density": 0.5
+    },
+    {
+      "type": "foliage/savanna_foliage/Boulders.foliage",
+      "density": 0.5
+    },
+    {
+      "type": "foliage/savanna_foliage/Rocks.foliage",
+      "density": 0.5
+    },
+    {
+      "type": "foliage/savanna_foliage/Small rocks.foliage",
+      "density": 0.5
+    },
+    {
+      "type": "foliage/savanna_foliage/Stones.foliage",
+      "density": 1.0
+    }
+  ],
+  "grass": [
+    {
+      "type": "grass/savanna_foliage/Red oat grass.grass",
+      "density": 0.4
+    },
+    {
+      "type": "grass/Dry tussock.grass",
+      "density": 1.0
+    },
+    {
+      "type": "grass/savanna_foliage/Dropseed.grass",
+      "density": 0.9
+    },
+    {
+      "type": "grass/savanna_foliage/Thatching grass.grass",
+      "density": 0.5
+    },
+    {
+      "type": "grass/Golden bristle grass.grass",
+      "density": 1.0
+    },
+    {
+      "type": "grass/Yellow thatching grass.grass",
+      "density": 0.5
+    },
+    {
+      "type": "grass/Guinea grass.grass",
+      "density": 0.4
+    },
+    {
+      "type": "grass/Elephant grass.grass",
+      "density": 1.0
+    }
+  ]
+}

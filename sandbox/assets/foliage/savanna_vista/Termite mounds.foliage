@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "tint": 0.1,
+  "sink": 0.2,
+  "minHeight": 0.4,
+  "maxSlope": 0.5,
+  "biomeThreshold": 0.0,
+  "viewDistance": 500,
+  "shadowDistance": 90,
+  "colliderSurface": "Default",
+  "farDistance": 2500,
+  "windSway": 0.0,
+  "windBranch": 0.0,
+  "windFlutter": 0.0,
+  "impostor": false,
+  "meshLevels": 3,
+  "lodThresholds": [
+    0.25,
+    0.1,
+    0.03
+  ],
+  "spacing": 55,
+  "probability": 0.45,
+  "minScale": 0.8,
+  "maxScale": 1.3,
+  "avoid": "Umbrella thorns:7, Small thorns:3",
+  "maxInstances": 1500,
+  "mesh": "models/savanna/termite_mound.gltf",
+  "seed": 3113,
+  "maxHeight": 42.0
+}

@@ -56,7 +56,7 @@ struct FieldInfo;
 struct TypeInfo;
 
 /// What an asset file is, by its extension (what the lists of assets sort by).
-enum class AssetType { Model, Texture, Prefab, Material, Biome, Foliage, Grass, Audio, Scene, Data, Other };
+enum class AssetType { Model, Texture, Prefab, Material, Biome, SubBiome, Foliage, Grass, Audio, Scene, Data, Other };
 /// The type of an asset file (scenes: .json files under scenes/).
 AssetType assetTypeOf(const std::string& path);
 /// The type's name for menus and the filter ("Models").
@@ -86,8 +86,8 @@ struct CreatePreset {
 struct EditorTools {
     int terrain = -1;                ///< A selected Terrain: the brush in use (Terrain::Brush::Mode), -1 = none.
     Terrain::Brush brush;            ///< Its size, strength, height and biome (its mode is `terrain`).
-    int foliage = -1;                ///< A selected Foliage: 0 = place plants, 1 = take them out, -1 = neither.
-    std::string foliageLayer;        ///< The layer (a FoliageType object's name) placed or taken out.
+    int foliage = -1;                ///< A selected Terrain: 0 = place plants by hand, 1 = take them out, -1 = neither.
+    std::string foliageLayer;        ///< The plant (its file's name) placed or taken out.
     bool foliageAllLayers = false;   ///< Taking out: whatever layer it is.
     float foliageRadius = 8.0f;      ///< Taking out: how far around the mouse (m).
     bool splinePoints = false;       ///< A selected Spline: its points are edited, not the object moved.
@@ -439,7 +439,7 @@ public:
     /// Takes back every brush stroke on a terrain (undoable).
     void clearTerrainEdits(Terrain& terrain);
     /// Takes back every plant placed or taken out by hand (undoable).
-    void clearFoliageEdits(Foliage& foliage);
+    void clearFoliageEdits(Terrain& terrain);
     /// The selected points of a spline: the active one first (valid indices only).
     std::vector<int> selectedSplinePoints(const Spline& spline) const;
     /// Starts editing points with this one selected (-1: none).
@@ -497,7 +497,7 @@ public:
     std::vector<std::string> materialSlots(const std::string& modelPath) const;
     /// The default action of an asset (double-click): place it, open it or edit it.
     void openOrPlaceAsset(const std::string& path);
-    /// Opens a .material, .biome, .foliage or .grass file in the asset editor.
+    /// Opens a .material, .biome, .subbiome, .foliage or .grass file in the asset editor.
     /// @param keepHistory previousAsset() returns to the one open now
     void openAsset(const std::string& path, bool keepHistory = false);
     /// The file open there (its path is "" if none is).
@@ -510,7 +510,7 @@ public:
     void previousAsset();
     /// Writes a data file's changes, and says so; false if it can't.
     bool saveAsset(const std::string& path);
-    /// Makes a new .material, .biome, .foliage or .grass file with the type's defaults.
+    /// Makes a new .material, .biome, .subbiome, .foliage or .grass file with the type's defaults.
     /// @return false if there is one, or it can't be written
     bool createAsset(const std::string& path);
     bool createAsset(const std::string& path, const Json& content); ///< The same with this content.
@@ -585,9 +585,9 @@ private:
     void updateAssetList(); ///< every frame in Edit mode: thumbnails, scans that are due or finished
     void drawDropPoint();   ///< showDropPoint()'s
 
-    /// EditorFoliage.cpp: hand edits on a Foliage (FoliageEdits).
+    /// EditorFoliage.cpp: plants placed and taken out by hand (the Terrain's FoliageEdits).
     /// Place / erase brush in the viewport (true = the tool owns the mouse this frame).
-    bool foliageBrush(Foliage& foliage, const ViewProjector& view, DebugDraw& dd, glm::vec2 mouse);
+    bool foliageBrush(Terrain& terrain, const ViewProjector& view, DebugDraw& dd, glm::vec2 mouse);
 
     /// EditorSpline.cpp: spline point editing.
     /// Where the mouse ray meets the ground: terrain or a (non-terrain) collider, whichever is nearer.

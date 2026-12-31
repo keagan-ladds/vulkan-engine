@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "mesh": "models/homestead/yard_pebbles.gltf",
+  "spacing": 0.32,
+  "probability": 0.6,
+  "minScale": 0.15,
+  "maxScale": 0.55,
+  "jitter": 1.0,
+  "tint": 0.05,
+  "sink": 0.008,
+  "alignToNormal": 1.0,
+  "seed": 41,
+  "maxSlope": 0.3,
+  "viewDistance": 60,
+  "shadowDistance": 45,
+  "maxInstances": 16000,
+  "colliderDistance": 0
+}

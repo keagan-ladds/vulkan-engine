@@ -17,9 +17,12 @@ buildings and dressing are not.
 house() is the recipe: which piece goes on which cell or edge, turned which
 way. Plan coordinates there are the kit's (x right, y back, front towards -y).
 """
-import json
 import math
 import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+from convert_biomes import load_scene, save_scene  # noqa: E402  (biomes and plants are files of their own)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ASSETS = os.path.normpath(os.path.join(HERE, "..", "..", "..", "sandbox", "assets"))
@@ -218,8 +221,7 @@ def relook(node, values):
 
 
 def main():
-    with open(os.path.join(ASSETS, "scenes", "showcase.json")) as f:
-        world = json.load(f)
+    world = load_scene(os.path.join(ASSETS, "scenes", "showcase.json"))
     objects = [o for o in world["objects"] if o["name"] not in ("Waystation", "Dressing", "Lamps", "PlayerStart")]
     relook(objects, {"timeOfDay": 15.4, "haze": 1.1, "exposureEV": 0.1})   # mid afternoon: the kit in plain daylight
 
@@ -241,9 +243,7 @@ def main():
     objects.append({"id": new_id(), "type": "PlayerStart", "name": "PlayerStart", "active": True, "position": [-9.0, GROUND, 8.5],
                     "rotation": [0.0, round(math.sin(a), 6), 0.0, round(math.cos(a), 6)], "scale": [1, 1, 1]})
     path = os.path.join(ASSETS, "scenes", "homestead.json")
-    with open(path, "w") as f:
-        json.dump({"version": world["version"], "objects": objects}, f, indent=1)
-        f.write("\n")
+    save_scene(path, {"version": world["version"], "objects": objects}, indent=1)
     placed = sum(len(o.get("children", [])) for o in objects if o["name"] in ("Homestead", "Plaster house", "Timber house", "Iron house", "The pieces", "Yard"))
     print(f"{os.path.normpath(path)}: {placed} kit pieces placed")
 

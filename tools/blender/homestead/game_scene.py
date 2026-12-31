@@ -27,6 +27,9 @@ if HERE not in sys.path:
 import interior
 import layout as L      # noqa: E402
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+from convert_biomes import load_scene, save_scene  # noqa: E402  (biomes and plants are files of their own)
+
 SOURCE_ASSETS = os.path.normpath(os.path.join(HERE, "..", "..", "..", "sandbox", "assets"))
 SCENE = "homestead_hero.json"
 # The same house for looking at its room (interior.py): it starts indoors late in the afternoon, exposed for the room.
@@ -427,10 +430,7 @@ def write_scene(path, assets, showcase, report, cover, changes, ground, variant)
     objects.append(house)
     objects.append({"id": new_id(), "type": "PlayerStart", "name": "PlayerStart", "active": True, "position": [round(v, 3) for v in feet],
                     "rotation": quat_y(math.radians(yaw)), "scale": [1, 1, 1]})
-    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-    with open(path, "w") as f:
-        json.dump({"version": showcase["version"], "objects": objects}, f, indent=1)
-        f.write("\n")
+    save_scene(path, {"version": showcase["version"], "objects": objects}, indent=1)
     return count
 
 
@@ -445,8 +445,7 @@ def main(argv=None) -> int:
     ap.add_argument("--out", metavar="FILE", help="write the scene to this file and leave the one in the assets folder alone: with --set, "
                     "to try a value without touching the committed scene. Put it in a scenes/ folder the game reads (build/bin/assets/scenes)")
     args = ap.parse_args(argv)
-    with open(os.path.join(SOURCE_ASSETS, "scenes", "showcase.json")) as f:
-        showcase = json.load(f)
+    showcase = load_scene(os.path.join(SOURCE_ASSETS, "scenes", "showcase.json"))
     with open(os.path.join(args.assets, "models", "homestead", "trees.json")) as f:
         report = json.load(f)
     cover = None
