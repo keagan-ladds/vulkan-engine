@@ -143,6 +143,13 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   move it.
 
 ### Changed
+- **A changed heightmap or biome map outdates only the cooked sectors it reaches**, not every sector of the world:
+  a sector's stamp counts the samples under it plus a margin, and those along the rivers and roads that reach it.
+  Every sector of a terrain with a heightmap or biome map cooks once more after this update. `TerrainHeightmap::areaHash`,
+  `sampleHash` are new, and a `TerrainHeightmap` can't be copied any more; code that fills `TerrainData::Cooking` itself
+  no longer puts those images in `shapeHash`. Baking a world over an older bake keeps heights that are one 16-bit step
+  from the old ones, so ground that only rounds differently isn't cooked again. Tests: `world.image_sectors`,
+  `worldgen.rebake`.
 - **Music only plays in the game**, not in the editor's Edit mode; ambience and placed sounds play in both. The editor
   is silent while the game runs in its own window. New: `MusicPlayer::setHeld`, `reset`, `AudioSystem::setPaused`,
   `restart`, `kToolBus`, `AmbientLayer::playing`. Test: `edit` in `tools/test_editor.py`.

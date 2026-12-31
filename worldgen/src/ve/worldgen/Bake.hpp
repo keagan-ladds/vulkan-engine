@@ -77,7 +77,9 @@ struct BakeResult {
 BakeResult bake(const World& world, const BakeOptions& options = {});
 
 /// Writes the files a scene uses into `folder` (made if needed): height.r16
-/// (Terrain::heightmap; its Terrain::heightRange must be the recipe's),
+/// (Terrain::heightmap; its Terrain::heightRange must be the recipe's; a
+/// height one 16-bit step from the one already in the file keeps that one, so
+/// ground that only rounds differently doesn't have to be cooked again),
 /// biomes.png (Terrain::biomeMap; only when the recipe has biomes),
 /// network.prefab (a scene holds one instance of it, at the origin; only when
 /// there are features) and manifest.json (bake id, recipe hash, tool version,

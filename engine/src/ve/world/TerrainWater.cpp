@@ -195,6 +195,8 @@ void TerrainData::buildWater(TerrainOverlays& overlays)
             solve(size_t(*dep));
         }
         solveRiver(r);
+        for (int dep : {r.joinsRiver, r.leavesRiver}) // (their level sets this one's, and comes from the ground along them)
+            if (dep >= 0) r.groundHash = terrain_cook::hashBytes(&m_rivers[size_t(dep)].groundHash, sizeof(uint64_t), r.groundHash);
         // The other water's surface at p, and how far p is inside it (m; < 0 outside).
         auto parentAt = [&](glm::vec3 p, int lake, int river, float& surface) -> float {
             if (lake >= 0) {
@@ -307,6 +309,7 @@ void TerrainData::solveRiver(RiverData& r)
     for (size_t i = 0; i < n; ++i) {
         const glm::vec3 q = path.at(std::min(float(i) * r.step, path.length())).position;
         g[i] = baseHeight({q.x, q.z}) + editHeight({q.x, q.z});
+        r.groundHash = heightmapHash({q.x, q.z}, r.groundHash);
     }
     // Smoothed: two passes of a box filter (about a triangle filter `smoothing` m wide).
     const int radius = std::max(0, int(s.smoothing * 0.25f / r.step));

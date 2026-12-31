@@ -6,8 +6,8 @@
 // The terrain is split into 256 m sectors. A sector's file holds the heights
 // (16-bit, quantized per tile) and biome weights (8-bit) of the terrain's
 // sample tiles inside it, with a stamp: a hash of everything those samples
-// were made from (the terrain's fields, its heightmap's contents, the
-// stamps and roads reaching the sector, the brush edits in it). A
+// were made from (the terrain's fields, the heightmap and biome map under
+// the sector, the stamps and roads reaching it, the brush edits in it). A
 // TerrainData snapshot reads a tile from its sector's file when the stamp
 // still matches, instead of generating it; otherwise it generates as before.
 //
