@@ -336,6 +336,10 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   every normal. A project that worked around it with a `.texture` file keeps it.
 
 ### Added
+- **Layers in the World Builder**: a world's hills, erosion, dunes, rock hills and deltas are listed, added, reordered,
+  switched off and changed there, with the biomes, features, heights and slopes each keeps to. Saving changes only those
+  layers in `world.json`. In code: `LandEditor::setLayers()` and `addLayer()`, `ve/worldgen/RecipeLayers.hpp`.
+  Tests: `worldgen.layers`, `panels` in `tools/test_editor.py`.
 - **New worlds in the World Builder**: **New...** asks for a name, size and biomes, makes the world and, if wanted, bakes it
   and gives it to the open scene's terrain; **Use in the open scene** does that for a world there is. In code:
   `worldgen::createWorld()` (`NewWorld.hpp`). Tests: `worldgen.new_world`, `panels` in `tools/test_editor.py`.
@@ -2018,6 +2022,7 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   `TerrainBiome`, `TerrainMaterial`.
 
 ### Fixed
+- `world.json` refused the smallest value of some settings (a delta's `"depth": 0.1`).
 - **A scene split into sector files loses no objects any more** (`WorldStreamer::sectorFolder`). Saving deleted a
   sector file that couldn't be read, such as one with a merge conflict: now it is left alone and named in the status,
   and a save that would have to put something into it writes nothing. Changing the folder left the objects of sectors

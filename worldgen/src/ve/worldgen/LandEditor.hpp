@@ -1,8 +1,9 @@
 #pragma once
 
 // =============================================================================
-// LandEditor - edits a world's land.json (Land.hpp): what the editor's World
-// Builder does to it, without the map (ve/worldbuilder/WorldMap.hpp).
+// LandEditor - edits a world's land.json (Land.hpp) and the layers of its
+// world.json (RecipeLayers.hpp): what the editor's World Builder does to them,
+// without the map (ve/worldbuilder/WorldMap.hpp).
 //
 //   LandEditor land("sandbox/assets/worlds/river_basin");
 //   land.addFeature(LandFeature::Type::Plateau, shape);   // selected, one undo step
@@ -14,6 +15,7 @@
 // =============================================================================
 
 #include "ve/worldgen/Land.hpp"
+#include "ve/worldgen/RecipeLayers.hpp"
 
 #include <cstdint>
 #include <filesystem>
@@ -43,20 +45,25 @@ public:
 
     const std::filesystem::path& folder() const { return m_folder; } ///< The world's folder.
     std::filesystem::path file() const { return m_folder / "layout" / "land.json"; } ///< Its land.json.
-    const Recipe& recipe() const { return m_recipe; }                ///< Its world.json.
+    const Recipe& recipe() const { return m_recipe; }                ///< Its world.json, with the layers as they are now.
+    const LayerJson& layers() const { return m_layers; }             ///< The recipe's layers as they are now, applied from the first to the last.
     const Land& land() const { return m_land; }                      ///< The land as it is now.
     uint64_t version() const { return m_version; }                   ///< Another number after every change.
 
-    /// Writes land.json; throws std::runtime_error if it can't.
+    /// Writes land.json, and world.json if its layers changed (the rest of that file stays as it is on
+    /// the disk); throws std::runtime_error if it can't.
     void save();
     /// Whether there are changes since it was read or saved.
-    bool unsaved() const { return m_land != m_saved; }
+    bool unsaved() const { return m_land != m_saved || m_layers != m_savedLayers; }
     /// Whether something else wrote land.json or world.json since it was read or saved.
     bool changedOnDisk() const;
 
     LandItem selected() const { return m_selected; } ///< The selected feature or region.
-    /// Selects one ({} = nothing).
+    /// Selects one ({} = nothing), instead of a layer.
     void select(LandItem item);
+    int selectedLayer() const { return m_layer; } ///< The selected layer's place in layers(); -1 = none.
+    /// Selects a layer instead of a feature or region (-1 = nothing).
+    void selectLayer(int index);
     /// The item's shape; null for none.
     const LandShape* shape(LandItem item) const;
     /// The item under a place, the smallest one if there are several; an outline
@@ -69,10 +76,22 @@ public:
     LandItem addFeature(LandFeature::Type type, LandShape shape, const Grid<float>* ground = nullptr);
     /// Adds a biome region over the others and selects it.
     LandItem addRegion(const std::string& biome, LandShape shape);
-    /// Removes the selected one. Shapes that follow its line keep the line as their own.
+    /// Removes the selected feature, region or layer. Shapes that follow a feature's line keep the line as
+    /// their own; a layer that was only for that feature is turned off. Throws std::runtime_error for the only layer.
     void removeSelected();
-    /// Renames the selected feature, and what follows its line. False for an empty name or another feature's.
+    /// Renames the selected feature, with what follows its line and the layers that name it, or the selected
+    /// layer. False for an empty name or another one's.
     bool rename(const std::string& name);
+
+    /// Adds a layer with settings that look like something and a new name, and selects it. Erosion goes under
+    /// the erosion there is, or before landforms it would wear away; everything else goes last.
+    /// @param op an operation of layerTypes(); throws std::runtime_error when the world can't have it (a delta without a sea)
+    void addLayer(const std::string& op);
+    /// Moves the selected layer by `places` in the list, later is positive; it stops at the ends.
+    void moveLayer(int places);
+    /// Puts the layers as `layers` (settings changed in a form), one undo step unless a change is under way.
+    /// Throws std::runtime_error, and changes nothing, when the recipe can't have them.
+    void setLayers(LayerJson layers);
 
     /// Starts a change made of many small ones, like a drag: one undo step.
     void beginChange();
@@ -99,17 +118,27 @@ public:
 private:
     struct State {
         Land land;
+        LayerJson layers;
         LandItem selected;
+        int layer = -1;
     };
+    State now() const { return {m_land, m_layers, m_selected, m_layer}; }
+    void go(std::vector<State>& from, std::vector<State>& to);
+    Recipe recipeWith(const LayerJson& layers) const;
     template <class F>
     void change(F&& f);
     LandShape* editable();
     std::string freeName(const std::string& base) const;
+    std::string freeLayerName(const std::string& base) const;
 
     std::filesystem::path m_folder;
+    std::string m_text; // world.json as it was read or saved
+    LayerJson m_json;   // ... and what it says
+    LayerJson m_layers, m_savedLayers;
     Recipe m_recipe;
     Land m_land, m_saved;
     LandItem m_selected;
+    int m_layer = -1;
     std::optional<State> m_before;
     std::vector<State> m_undo, m_redo;
     uint64_t m_version = 1;

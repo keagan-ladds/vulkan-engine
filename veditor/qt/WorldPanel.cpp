@@ -25,6 +25,7 @@
 #include <QHeaderView>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QMenu>
 #include <QPainter>
 #include <QPointer>
 #include <QPushButton>
@@ -152,7 +153,7 @@ public:
             m_useBiomes.reset();
             if (asked->useInScene && map.bake()) m_useBiomes = asked->biomes;
         });
-        m_save = button(bar, "Save", "Writes land.json  (Ctrl+S here)", [this] { map.save(); });
+        m_save = button(bar, "Save", "Writes the land (land.json) and its layers (world.json)  (Ctrl+S here)", [this] { map.save(); });
         m_undo = button(bar, "Undo", "Ctrl+Z here", [this] { map.undo(); });
         m_redo = button(bar, "Redo", "Ctrl+Y here", [this] { map.redo(); });
         m_bake = button(bar, "Bake", "Saves, then makes the ground and the biome map the scene loads.\nRivers and roads in the scene follow the new ground;\nbuildings and levelled ground stay at their height.",
@@ -259,13 +260,14 @@ public:
             if (i < entries.size()) map.pick(entries[i].item);
         });
         right->addWidget(m_list);
+        right->addWidget(makeLayers());
         m_form = new Form(shell);
         // (A drag of a value is one undo step.)
         m_form->onDone = [this] {
             if (map.land() && map.land()->changing() && !map.dragging()) map.land()->endChange();
         };
         right->addWidget(m_form);
-        right->setSizes({260, 420});
+        right->setSizes({200, 210, 330});
         split->addWidget(right);
         split->setStretchFactor(0, 1);
         split->setSizes({820, 330});
@@ -313,11 +315,106 @@ public:
         m_biome->setVisible(drawing && map.tool().kind == ToolKind::Region);
         m_biome->setCurrentText(text(map.regionBiome));
         fillList();
+        fillLayers();
         fillForm();
         m_view->update();
     }
 
 private:
+    /// The recipe's layers: what is done to the drawn land, from the top down.
+    QWidget* makeLayers()
+    {
+        m_layerBox = new QWidget;
+        auto* layout = new QVBoxLayout(m_layerBox);
+        layout->setContentsMargins(0, 0, 0, 0);
+        layout->setSpacing(3);
+        auto* bar = new QHBoxLayout;
+        auto* title = new QLabel("Layers");
+        title->setToolTip("What a bake does to the drawn land, from the top down: hills, erosion, dunes...\nErosion wears what the layers above it made.");
+        bar->addWidget(title);
+        bar->addStretch(1);
+        const auto button = [&](const char* name, const char* label, const char* tip, std::function<void()> run) {
+            auto* b = new QToolButton;
+            b->setObjectName(name);
+            b->setText(QString::fromUtf8(label));
+            b->setToolTip(tip);
+            bar->addWidget(b);
+            connect(b, &QToolButton::clicked, this, [this, run] {
+                run();
+                refresh();
+            });
+            return b;
+        };
+        m_layerUp = button("layerUp", "\u2191", "Applies the selected layer earlier", [this] { map.moveLayer(-1); });
+        m_layerDown = button("layerDown", "\u2193", "Applies the selected layer later", [this] { map.moveLayer(1); });
+        auto* add = button("layerAdd", "Add", "Adds a layer", [] {});
+        auto* menu = new QMenu(add);
+        menu->setToolTipsVisible(true);
+        for (const ve::worldgen::LayerType& type : ve::worldgen::layerTypes()) {
+            QAction* a = menu->addAction(text(type.label), this, [this, op = type.op] {
+                map.addLayer(op);
+                refresh();
+            });
+            a->setData(text(type.op));
+        }
+        connect(menu, &QMenu::aboutToShow, this, [this, menu] {
+            for (QAction* a : menu->actions()) {
+                const std::string op = a->data().toString().toStdString(), wrong = map.cantAdd(op);
+                a->setEnabled(wrong.empty());
+                a->setToolTip(text(wrong.empty() ? ve::worldgen::layerType(op)->help : wrong));
+            }
+        });
+        add->setMenu(menu);
+        add->setPopupMode(QToolButton::InstantPopup);
+        layout->addLayout(bar);
+        m_layers = new QTreeWidget;
+        m_layers->setObjectName("worldLayers");
+        m_layers->setHeaderHidden(true);
+        m_layers->setRootIsDecorated(false);
+        m_layers->setColumnCount(2);
+        m_layers->header()->setStretchLastSection(false);
+        m_layers->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+        m_layers->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+        connect(m_layers, &QTreeWidget::itemSelectionChanged, this, [this] {
+            const auto rows = m_layers->selectedItems();
+            if (!m_filling && map.land() && !rows.isEmpty()) map.pickLayer(m_layers->indexOfTopLevelItem(rows.first()));
+        });
+        connect(m_layers, &QTreeWidget::itemChanged, this, [this](QTreeWidgetItem* row) {
+            if (!m_filling) map.enableLayer(m_layers->indexOfTopLevelItem(row), row->checkState(0) == Qt::Checked);
+        });
+        layout->addWidget(m_layers, 1);
+        return m_layerBox;
+    }
+
+    void fillLayers()
+    {
+        const auto layers = map.layers();
+        const int selected = map.land() ? map.land()->selectedLayer() : -1;
+        m_layerBox->setEnabled(map.land() != nullptr);
+        m_layerUp->setEnabled(selected > 0);
+        m_layerDown->setEnabled(selected >= 0 && size_t(selected) + 1 < layers.size());
+        m_filling = true;
+        while (m_layers->topLevelItemCount() > int(layers.size())) delete m_layers->takeTopLevelItem(m_layers->topLevelItemCount() - 1);
+        for (int i = 0; i < int(layers.size()); ++i) {
+            const auto& layer = layers[size_t(i)];
+            QTreeWidgetItem* row = m_layers->topLevelItem(i);
+            if (!row) {
+                row = new QTreeWidgetItem(m_layers);
+                row->setToolTip(0, "Ticked: a bake applies it");
+                row->setForeground(1, colors::kDim);
+            }
+            if (row->text(0) != text(layer.name)) row->setText(0, text(layer.name));
+            if (row->text(1) != text(layer.kind)) row->setText(1, text(layer.kind));
+            const Qt::CheckState on = layer.on ? Qt::Checked : Qt::Unchecked;
+            if (row->data(0, Qt::CheckStateRole).isNull() || row->checkState(0) != on) row->setCheckState(0, on);
+            if (row->isSelected() != (i == selected)) {
+                row->setSelected(i == selected);
+                if (i == selected) m_layers->scrollToItem(row);
+            }
+        }
+        m_filling = false;
+    }
+
     void useScene(const std::vector<std::string>& biomes = {})
     {
         useWorldInScene(m_shell, map, biomes);
@@ -376,13 +473,15 @@ private:
     void fillForm()
     {
         const LandItem item = map.land() ? map.land()->selected() : LandItem{};
+        const int layer = map.land() ? map.land()->selectedLayer() : -1;
         const std::vector<WorldMap::Setting> settings = map.settings();
-        std::string now = map.land() ? map.land()->folder().string() + (item.region ? "r" : "f") + std::to_string(item.index) : "none";
+        std::string now = map.land() ? map.land()->folder().string() + (item.region ? "r" : "f") + std::to_string(item.index) + "l" + std::to_string(layer) : "none";
         for (const auto& s : settings) {
             now += "\n" + s.section + "\f" + s.label + "\f" + s.field.name + "\f" + s.field.tooltip;
             for (const std::string& n : s.field.enumNames) now += "\f" + n;
+            now += "\f" + s.standard.dump();
         }
-        if (!item) {
+        if (!item && layer < 0) {
             now += map.sceneUsesIt() ? "\nmaps" + streamingRows(m_shell) : "\nuse";
             for (const std::string& f : map.findings()) now += "\n" + f;
         }
@@ -391,29 +490,39 @@ private:
         m_form->clear();
         if (!map.land()) return;
         // (Rows outlive what they are about until the next refresh.)
-        const auto valid = [this, item] { return map.land() && map.land()->selected() == item; };
+        const auto valid = [this, item, layer] { return map.land() && map.land()->selected() == item && map.land()->selectedLayer() == layer; };
         std::string section;
         const auto rename = [&] {
-            m_form->addValue({.label = "Name", .field = {.name = "land.name", .kind = ve::FieldKind::String},
-                              .get = [this, valid, item] { return valid() ? Json(map.land()->land().features[size_t(item.index)].name) : Json(); },
+            m_form->addValue({.label = "Name", .field = {.name = "land.name", .kind = ve::FieldKind::String,
+                                                           .tooltip = layer >= 0 ? "Its random pattern comes from the name: with another name the hills or dunes stand elsewhere" : ""},
+                              .get = [this, valid, item, layer] {
+                                  if (!valid()) return Json();
+                                  return Json(layer >= 0 ? map.layers()[size_t(layer)].name : map.land()->land().features[size_t(item.index)].name);
+                              },
                               .set = [this, valid](const Json& v) {
                                   if (valid()) map.rename(v.get<std::string>());
                               }});
         };
-        bool named = !item || item.region;
+        bool named = layer < 0 && (!item || item.region);
         for (const auto& s : settings) {
             if (s.section != section) m_form->addSection(text(section = s.section));
             if (!std::exchange(named, true)) rename();
             ve::FieldInfo field = s.field;
             field.name = "land." + field.name;
             m_form->addValue({.label = text(s.label + (s.unit.empty() ? "" : " (" + s.unit + ")")), .field = std::move(field),
-                              .get = [this, valid, get = s.get] { return valid() ? get(map.land()->land()) : Json(); },
+                              .get = [this, valid, s] { return valid() ? map.value(s) : Json(); },
                               .set = [this, valid, s](const Json& v) {
                                   if (!valid()) return;
                                   if (!map.land()->changing()) map.land()->beginChange();
                                   map.change(s, v);
-                              }});
+                              },
+                              .standard = s.standard.is_null() ? std::nullopt : std::optional(s.standard)});
             if (s.wrong) m_form->addText([tip = text(s.field.tooltip)] { return tip; }, true);
+        }
+        if (layer >= 0) {
+            m_form->addHint("Without a condition the layer is everywhere on the map.");
+            m_form->addButtons({{"Remove", "Takes the layer out", [this] { map.removeSelected(); }}});
+            return m_form->refresh();
         }
         if (item) {
             if (item.region) m_form->addHint("Lies over the regions listed before it.");
@@ -424,7 +533,7 @@ private:
             m_form->addSection("What the last bake found");
             for (const std::string& f : map.findings()) m_form->addText([f = text(f)] { return f; }, true);
         }
-        m_form->addHint("Select a feature or region to change it.");
+        m_form->addHint("Select a feature, region or layer to change it.");
         if (map.sceneUsesIt()) {
             addTerrainMaps(m_shell, *m_form);
             addStreaming(m_shell, *m_form, m_streaming);
@@ -444,7 +553,9 @@ private:
     QWidget* m_tools;
     std::vector<std::pair<QToolButton*, WorldMap::Tool>> m_toolButtons;
     MapView* m_view;
-    QTreeWidget* m_list;
+    QTreeWidget *m_list, *m_layers;
+    QWidget* m_layerBox;
+    QToolButton *m_layerUp, *m_layerDown;
     Form* m_form;
     QElapsedTimer m_since;
     StreamingChoice m_streaming;

@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <fstream>
+#include <iterator>
 #include <limits>
 #include <stdexcept>
 #include <utility>
@@ -22,6 +24,22 @@ std::filesystem::file_time_type timeOf(const std::filesystem::path& file)
     std::error_code ec;
     const auto time = std::filesystem::last_write_time(file, ec);
     return ec ? std::filesystem::file_time_type{} : time;
+}
+
+std::string textOf(const std::filesystem::path& file)
+{
+    std::ifstream in(file, std::ios::binary);
+    if (!in) throw std::runtime_error("can't read " + file.string());
+    return {std::istreambuf_iterator<char>(in), {}};
+}
+
+// The terrain features a layer's mask names; empty = none.
+std::vector<std::string> maskFeatures(const LayerJson& layer)
+{
+    const auto mask = layer.find("mask");
+    if (mask == layer.end() || !mask->contains("feature")) return {};
+    const LayerJson& names = (*mask)["feature"];
+    return names.is_array() ? names.get<std::vector<std::string>>() : std::vector{names.get<std::string>()};
 }
 
 // The side of a shape nearest to `p`: the point it starts at, and how far along `p` is (0..1).
@@ -75,14 +93,35 @@ LandEditor::LandEditor(std::filesystem::path folder) : m_folder(std::move(folder
 {
     if (!vfs::exists(file()))
         throw std::runtime_error("the layout of this world is painted (layout/elevation.png), not described: there is no layout/land.json to edit");
+    m_text = textOf(m_folder / "world.json");
+    m_json = LayerJson::parse(m_text);
+    m_layers = m_savedLayers = m_json.at("layers");
     m_land = Land::load(file(), m_recipe);
     m_saved = m_land;
     m_landTime = timeOf(file());
     m_recipeTime = timeOf(m_folder / "world.json");
 }
 
+Recipe LandEditor::recipeWith(const LayerJson& layers) const
+{
+    LayerJson all = m_json;
+    all["layers"] = layers;
+    return Recipe::parse(nlohmann::json::parse(all.dump()));
+}
+
 void LandEditor::save()
 {
+    if (m_layers != m_savedLayers) {
+        const std::filesystem::path recipe = m_folder / "world.json";
+        const std::string there = textOf(recipe);
+        std::string text = withLayers(there, m_layers);
+        Recipe::parse(nlohmann::json::parse(text)); // (throws before anything is written)
+        replaceFile(recipe, text);
+        // (Something else changed it meanwhile: it counts as changed on the disk, so it is read again.)
+        m_recipeTime = there == m_text ? timeOf(recipe) : std::filesystem::file_time_type::min();
+        m_text = std::move(text);
+        m_savedLayers = m_layers;
+    }
     m_land.save(file());
     m_saved = m_land;
     m_landTime = timeOf(file());
@@ -96,6 +135,13 @@ bool LandEditor::changedOnDisk() const
 void LandEditor::select(LandItem item)
 {
     m_selected = shape(item) ? item : LandItem{};
+    m_layer = -1;
+}
+
+void LandEditor::selectLayer(int index)
+{
+    m_selected = {};
+    m_layer = index >= 0 && size_t(index) < m_layers.size() ? index : -1;
 }
 
 const LandShape* LandEditor::shape(LandItem item) const
@@ -132,13 +178,13 @@ void LandEditor::change(F&& f)
 
 void LandEditor::beginChange()
 {
-    if (!m_before) m_before = State{m_land, m_selected};
+    if (!m_before) m_before = now();
 }
 
 void LandEditor::endChange()
 {
     if (!m_before) return;
-    if (m_before->land != m_land) {
+    if (m_before->land != m_land || m_before->layers != m_layers) {
         m_undo.push_back(std::move(*m_before));
         if (m_undo.size() > kUndoSteps) m_undo.erase(m_undo.begin());
         m_redo.clear();
@@ -146,28 +192,90 @@ void LandEditor::endChange()
     m_before.reset();
 }
 
-void LandEditor::undo()
+// Takes the newest state of `from`; the one there was goes to `to`.
+void LandEditor::go(std::vector<State>& from, std::vector<State>& to)
 {
     endChange();
-    if (m_undo.empty()) return;
-    m_redo.push_back({std::exchange(m_land, std::move(m_undo.back().land)), std::exchange(m_selected, m_undo.back().selected)});
-    m_undo.pop_back();
+    if (from.empty()) return;
+    State state = std::move(from.back());
+    from.pop_back();
+    to.push_back(now());
+    if (state.layers != m_layers) m_recipe = recipeWith(state.layers);
+    m_land = std::move(state.land);
+    m_layers = std::move(state.layers);
+    m_selected = state.selected;
+    m_layer = state.layer;
     ++m_version;
 }
 
-void LandEditor::redo()
-{
-    endChange();
-    if (m_redo.empty()) return;
-    m_undo.push_back({std::exchange(m_land, std::move(m_redo.back().land)), std::exchange(m_selected, m_redo.back().selected)});
-    m_redo.pop_back();
-    ++m_version;
-}
+void LandEditor::undo() { go(m_undo, m_redo); }
+void LandEditor::redo() { go(m_redo, m_undo); }
 
 void LandEditor::set(Land land)
 {
     change([&] { m_land = std::move(land); });
-    select(m_selected);
+    if (m_selected) select(m_selected);
+}
+
+void LandEditor::setLayers(LayerJson layers)
+{
+    if (layers == m_layers) return;
+    Recipe recipe = recipeWith(layers); // (throws before anything changes)
+    change([&] {
+        m_layers = std::move(layers);
+        m_recipe = std::move(recipe);
+        if (m_layer >= int(m_layers.size())) m_layer = -1;
+    });
+}
+
+void LandEditor::addLayer(const std::string& op)
+{
+    LayerJson layers = m_layers;
+    const auto is = [&](size_t i, std::initializer_list<const char*> ops) { return std::find(ops.begin(), ops.end(), layers[i].at("op")) != ops.end(); };
+    size_t at = layers.size();
+    if (op == "layoutElevation") at = 0;
+    if (op == "streamPower") {
+        for (size_t i = 0; i < layers.size(); ++i)
+            if (is(i, {"dunes", "kopjes", "delta", "thermal"})) at = std::min(at, i);
+        for (size_t i = 0; i < layers.size(); ++i)
+            if (is(i, {"streamPower"})) at = i + 1;
+    }
+    layers.insert(layers.begin() + std::ptrdiff_t(at), newLayer(op, freeLayerName(op == "streamPower" ? "erosion" : op == "noise" ? "hills" : op == "thermal" ? "slides" : op == "layoutElevation" ? "base" : op)));
+    const bool whole = !changing();
+    if (whole) beginChange();
+    try {
+        setLayers(std::move(layers));
+        selectLayer(int(at));
+    } catch (...) {
+        if (whole) endChange();
+        throw;
+    }
+    if (whole) endChange();
+}
+
+void LandEditor::moveLayer(int places)
+{
+    if (m_layer < 0) return;
+    const int to = std::clamp(m_layer + places, 0, int(m_layers.size()) - 1);
+    if (to == m_layer) return;
+    LayerJson layers = m_layers;
+    LayerJson moved = layers[size_t(m_layer)];
+    layers.erase(layers.begin() + m_layer);
+    layers.insert(layers.begin() + to, std::move(moved));
+    Recipe recipe = recipeWith(layers);
+    change([&] {
+        m_layers = std::move(layers);
+        m_recipe = std::move(recipe);
+        m_layer = to;
+    });
+}
+
+std::string LandEditor::freeLayerName(const std::string& base) const
+{
+    const auto taken = [&](const std::string& name) { return std::any_of(m_layers.begin(), m_layers.end(), [&](const LayerJson& l) { return l.at("id") == name; }); };
+    std::string name = base;
+    for (int i = 2; taken(name); ++i) name = base + " " + std::to_string(i);
+    return name;
 }
 
 std::string LandEditor::freeName(const std::string& base) const
@@ -195,7 +303,7 @@ LandItem LandEditor::addFeature(LandFeature::Type type, LandShape shape, const G
         }
     }
     const LandItem item{false, int(m_land.features.size())};
-    change([&] { m_land.features.push_back(std::move(f)), m_selected = item; });
+    change([&] { m_land.features.push_back(std::move(f)), m_selected = item, m_layer = -1; });
     return item;
 }
 
@@ -208,12 +316,25 @@ LandItem LandEditor::addRegion(const std::string& biome, LandShape shape)
         region.shape = std::move(shape);
         m_land.regions.push_back(std::move(region));
         m_selected = item;
+        m_layer = -1;
     });
     return item;
 }
 
 void LandEditor::removeSelected()
 {
+    if (m_layer >= 0) {
+        if (m_layers.size() == 1) throw std::runtime_error("A world needs a layer: turn this one off instead");
+        LayerJson layers = m_layers;
+        layers.erase(layers.begin() + m_layer);
+        Recipe recipe = recipeWith(layers);
+        change([&] {
+            m_layers = std::move(layers);
+            m_recipe = std::move(recipe);
+            m_layer = -1;
+        });
+        return;
+    }
     if (!shape(m_selected)) return;
     change([&] {
         const auto at = std::ptrdiff_t(m_selected.index);
@@ -227,6 +348,15 @@ void LandEditor::removeSelected()
             for (LandFeature& f : m_land.features) letGo(f.shape);
             for (LandRegion& r : m_land.regions) letGo(r.shape);
             m_land.features.erase(m_land.features.begin() + at);
+            bool named = false;
+            for (LayerJson& layer : m_layers) {
+                std::vector<std::string> names = maskFeatures(layer);
+                if (std::erase(names, name) == 0) continue;
+                named = true;
+                if (names.empty()) layer["mask"].erase("feature"), layer["enabled"] = false; // (it would be everywhere)
+                else layer["mask"]["feature"] = names;
+            }
+            if (named) m_recipe = recipeWith(m_layers);
         }
         m_selected = {};
     });
@@ -234,6 +364,14 @@ void LandEditor::removeSelected()
 
 bool LandEditor::rename(const std::string& name)
 {
+    if (m_layer >= 0) {
+        if (m_layers[size_t(m_layer)].at("id") == name) return true;
+        if (name.empty() || freeLayerName(name) != name) return false;
+        LayerJson layers = m_layers;
+        layers[size_t(m_layer)]["id"] = name;
+        setLayers(std::move(layers));
+        return true;
+    }
     if (!shape(m_selected) || m_selected.region) return false;
     const std::string old = m_land.features[size_t(m_selected.index)].name;
     if (name == old) return true;
@@ -245,6 +383,17 @@ bool LandEditor::rename(const std::string& name)
         };
         for (LandFeature& f : m_land.features) follow(f.shape);
         for (LandRegion& r : m_land.regions) follow(r.shape);
+        bool named = false;
+        for (LayerJson& layer : m_layers) {
+            std::vector<std::string> names = maskFeatures(layer);
+            const auto at = std::find(names.begin(), names.end(), old);
+            if (at == names.end()) continue;
+            named = true;
+            *at = name;
+            if (names.size() == 1) layer["mask"]["feature"] = name;
+            else layer["mask"]["feature"] = names;
+        }
+        if (named) m_recipe = recipeWith(m_layers);
     });
     return true;
 }

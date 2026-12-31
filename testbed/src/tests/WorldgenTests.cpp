@@ -697,6 +697,133 @@ class OnTerrain : public Test {
     }
     float timeout() const override { return 60.0f; }
 };
+/// Layers of a world.json changed by the World Builder.
+class EditsLayers : public Test {
+    std::filesystem::path m_dir = std::filesystem::temp_directory_path() / "ve_testbed_layers";
+
+    static std::string read(const std::filesystem::path& file)
+    {
+        std::ifstream in(file, std::ios::binary);
+        return {std::istreambuf_iterator<char>(in), {}};
+    }
+    // What the recipe reader says about one layer; "" = fine.
+    static std::string wrong(const LayerJson& layer)
+    {
+        try {
+            Recipe::parse({{"version", 1}, {"seaLevel", 0}, {"biomes", {{"1", "Rock"}}}, {"layers", {nlohmann::json::parse(layer.dump())}}});
+        } catch (const std::exception& e) {
+            return e.what();
+        }
+        return {};
+    }
+    void setup(Context& ctx) override
+    {
+        // The forms' settings are the reader's: the same names, the same ranges.
+        std::string complaints;
+        int tried = 0;
+        const auto tryAll = [&](const LayerJson& layer, const std::vector<LayerSetting>& settings, bool mask) {
+            for (const LayerSetting& s : settings) {
+                using Kind = LayerSetting::Kind;
+                const auto with = [&](LayerJson v) {
+                    LayerJson l = layer;
+                    (mask ? l["mask"] : l)[s.key] = s.kind == Kind::ByBiome ? LayerJson{{"Rock", v}} : v;
+                    ++tried;
+                    return wrong(l);
+                };
+                const auto expect = [&](LayerJson v, bool fine) {
+                    if (const std::string said = with(v); said.empty() != fine) complaints += layer["op"].get<std::string>() + "." + s.key + "=" + v.dump() + ": " + (fine ? said : "accepted") + "; ";
+                };
+                expect(s.standard, true);
+                if (s.kind == Kind::Choice)
+                    for (const std::string& c : s.choices) expect(c, true);
+                if (s.kind == Kind::Range) expect({s.min, s.max}, true), expect({s.min - 1.0f, s.max}, false), expect({s.min, s.max + 1.0f}, false);
+                if (s.kind != Kind::Number && s.kind != Kind::Whole && s.kind != Kind::ByBiome) continue;
+                const bool whole = s.kind == Kind::Whole;
+                const auto value = [&](float v) { return whole ? LayerJson(int(v)) : LayerJson(writtenNumber(v)); };
+                expect(value(s.min), true), expect(value(s.max), true), expect(value(s.min - 1.0f), false), expect(value(s.max + 1.0f), false);
+            }
+        };
+        for (const LayerType& type : layerTypes()) {
+            const LayerJson layer = newLayer(type.op, "one");
+            if (const std::string said = wrong(layer); !said.empty()) complaints += said + "; ";
+            tryAll(layer, type.settings, false);
+        }
+        tryAll(newLayer("dunes", "one"), maskSettings(), true);
+        ctx.check("every setting a form offers is one the recipe takes, with its range", complaints.empty() && tried > 150, complaints + std::to_string(tried) + " tried");
+        ctx.check("numbers are written as people do", LayerJson(writtenNumber(0.45f)).dump() == "0.45");
+
+        std::filesystem::remove_all(m_dir);
+        const std::filesystem::path folder = createWorld(m_dir, {.name = "isle", .size = 512.0f, .biomes = {"Rock", "Sand"}}), file = folder / "world.json";
+        const std::string text = "{\n  \"version\": 1, \"comment\": \"layers: \\\"[]\\\" of mine\",\n  \"size\": 512, \"seaLevel\": 0, \"biomes\": {\"1\": \"Rock\", \"2\": \"Sand\"},\n  \"layers\": [\n"
+                                 "    {\"id\": \"base\", \"op\": \"layoutElevation\",\n     \"warp\":   60},\n    {\"id\": \"valleys\", \"op\": \"streamPower\", \"strength\": 0.60}\n  ],\n  \"lakes\":   true\n}\n";
+        std::ofstream(file, std::ios::binary) << text;
+        LandEditor e(folder);
+        e.addLayer("dunes");
+        ctx.check("a new layer goes last and is selected", e.selectedLayer() == 2 && e.recipe().layers.size() == 3 && e.recipe().layers[2].id == "dunes" && e.unsaved());
+        e.addLayer("streamPower");
+        ctx.check("erosion goes under the erosion there is, not over the dunes", e.selectedLayer() == 2 && e.recipe().layers[3].id == "dunes");
+        e.undo();
+        LayerJson layers = e.layers();
+        layers[2]["mask"]["biome"] = "Sand";
+        e.setLayers(layers);
+        ctx.check("a setting is changed", e.recipe().layers[2].mask.biomes == std::vector<std::string>{"Sand"});
+        layers[2]["mask"]["biome"] = "Moon";
+        bool refused = false;
+        try {
+            e.setLayers(layers);
+        } catch (const std::exception&) {
+            refused = true;
+        }
+        ctx.check("one the recipe can't have is refused, and nothing changes", refused && e.layers()[2]["mask"]["biome"] == "Sand" && !e.changing());
+        e.save();
+        const std::string saved = read(file);
+        const size_t added = saved.find(",\n    {\"id\": \"dunes\""), end = saved.find('\n', added + 2);
+        std::string rest = saved;
+        if (added != std::string::npos) rest.erase(added, end - added);
+        ctx.check("saved as a line more: the rest of the file is as it was written", added != std::string::npos && rest == text && !e.unsaved() && !e.changedOnDisk(), "\n" + saved);
+        const std::string elsewhere = std::string(saved).replace(saved.find("\"lakes\":   true"), 15, "\"lakes\": false");
+        std::ofstream(file, std::ios::binary) << elsewhere;
+        std::filesystem::last_write_time(file, std::filesystem::last_write_time(file) + std::chrono::seconds(2));
+        e.selectLayer(2);
+        e.moveLayer(-1);
+        ctx.check("moved earlier", e.selectedLayer() == 1 && e.recipe().layers[1].id == "dunes");
+        e.save();
+        ctx.check("what another program wrote beside the layers stays, and is read again", !Recipe::load(file).lakes && Recipe::load(file).layers[1].id == "dunes" && e.changedOnDisk());
+        e.undo();
+        ctx.check("undone after saving", e.recipe().layers[2].id == "dunes" && e.selectedLayer() == 2 && e.unsaved());
+
+        // Features that layers name.
+        e.addFeature(LandFeature::Type::Hill, {.kind = LandShape::Kind::Round, .points = {{0.0f, 0.0f}}, .radius = glm::vec2(80.0f)});
+        ctx.check("a new feature is selected instead of the layer", e.selectedLayer() == -1 && e.selected());
+        layers = e.layers();
+        layers[2]["mask"] = {{"feature", "Hill"}};
+        e.setLayers(layers);
+        e.rename("Old hill");
+        ctx.check("a layer follows a feature's new name", e.recipe().layers[2].mask.features == std::vector<std::string>{"Old hill"});
+        e.removeSelected();
+        ctx.check("without the feature it is off, not everywhere", !e.recipe().layers[2].enabled && e.recipe().layers[2].mask.features.empty());
+        e.undo();
+        ctx.check("one undo step", e.recipe().layers[2].enabled && e.land().features.size() == 1);
+
+        e.selectLayer(2);
+        ctx.check("a layer's name is its own", !e.rename("base") && !e.rename("") && e.rename("sand") && e.recipe().layers[2].id == "sand");
+        for (int i = 0; i < 2; ++i) e.selectLayer(1), e.removeSelected();
+        e.selectLayer(0);
+        refused = false;
+        try {
+            e.removeSelected();
+        } catch (const std::exception&) {
+            refused = true;
+        }
+        ctx.check("the last layer stays", refused && e.layers().size() == 1);
+        const std::string basin = read(std::filesystem::path(TB_SANDBOX_ASSETS) / "worlds" / "river_basin" / "world.json");
+        ctx.check("the river basin's text survives it", withLayers(basin, LayerJson::parse(basin)["layers"]) == basin);
+        std::filesystem::remove_all(m_dir);
+    }
+    void update(Context& ctx, float) override { ctx.pass(); }
+};
+TB_TEST(EditsLayers, "worldgen.layers", "Layers are added, changed, moved and saved; the rest of world.json stays as it is written");
+
 /// The World Builder's "New world".
 class MakesWorld : public Test {
     std::filesystem::path m_dir = std::filesystem::temp_directory_path() / "ve_testbed_new_world";

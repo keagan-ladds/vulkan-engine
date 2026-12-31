@@ -67,7 +67,7 @@ public:
     /// The land being edited; null when no world is open.
     worldgen::LandEditor* land() { return m_land.get(); }
     const worldgen::LandEditor* land() const { return m_land.get(); } ///< See above.
-    /// Writes land.json; false when it can't (message() says why).
+    /// Writes land.json, and the layers into world.json; false when it can't (message() says why).
     bool save();
     /// Saves, then bakes the world on a worker: the files its scene loads. False when it can't start.
     bool bake();
@@ -118,7 +118,26 @@ public:
     std::vector<Entry> entries() const;
     /// Selects one, and moves the map there if it can't be seen.
     void pick(worldgen::LandItem item);
-    /// Renames the selected feature; false if it can't be called that (message() says why).
+    /// The recipe's layers, applied from the first to the last (docs/28-world-builder.md, section 5).
+    struct LayerEntry {
+        std::string name; ///< Its name.
+        std::string kind; ///< "Dunes", "Erosion".
+        bool on = true;   ///< Off: a bake skips it.
+    };
+    /// See LayerEntry.
+    std::vector<LayerEntry> layers() const;
+    /// Selects a layer, by its place in layers().
+    void pickLayer(int index);
+    /// Turns a layer on or off.
+    void enableLayer(int index, bool on);
+    /// Why the world can't have (another) layer with an operation of worldgen::layerTypes(); "" = it can.
+    std::string cantAdd(const std::string& op) const;
+    /// Adds a layer with that operation and selects it.
+    void addLayer(const std::string& op);
+    /// Moves the selected layer by `places` in the list, later is positive.
+    void moveLayer(int places);
+
+    /// Renames the selected feature or layer; false if it can't be called that (message() says why).
     bool rename(const std::string& name);
     /// Removes what is selected.
     void removeSelected();
@@ -127,16 +146,21 @@ public:
     struct Setting {
         std::string section; ///< The heading it is under.
         std::string label;   ///< Its name for people.
-        FieldInfo field;     ///< Its name, kind (Float, Vec2 or Enum), range and tooltip.
+        FieldInfo field;     ///< Its name, kind (Float, Int, Bool, Vec2, Enum or String), range and tooltip.
         std::string unit;    ///< "m", "%".
         int digits = 0;      ///< Shown after the point.
-        std::function<Json(const worldgen::Land&)> get;        ///< Its value in a land.
+        std::function<Json(const worldgen::Land&)> get;        ///< Its value in a land (empty: a layer's). Use value().
         std::function<void(worldgen::Land&, const Json&)> set; ///< Changes it there: use change().
         int point = -1;      ///< The point of the shape it is about (-1: none).
         bool wrong = false;  ///< The value can't be right; the tooltip says why.
+        std::function<Json(const worldgen::LayerJson&)> layerGet = {};        ///< Its value in a layer (empty: a land's).
+        std::function<void(worldgen::LayerJson&, const Json&)> layerSet = {}; ///< Changes it there.
+        Json standard = {};  ///< Its usual value; null = none.
     };
     /// The selected one's settings; with nothing selected, those of the ground between.
     std::vector<Setting> settings() const;
+    /// A setting's value now; null when what it is about has gone.
+    Json value(const Setting& setting) const;
     /// Gives a setting a value. Between land()->beginChange() and endChange() it is one undo step.
     void change(const Setting& setting, const Json& value);
 
@@ -218,6 +242,7 @@ private:
         float radius = 0.0f;
     };
 
+    std::vector<Setting> layerSettings() const;
     void startPicture(bool eroded);
     void showPicture(Work& work);
     void readScene();
