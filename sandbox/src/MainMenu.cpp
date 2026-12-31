@@ -371,8 +371,9 @@ void MainMenu::buildLoad(ui::Element& content)
 
 void MainMenu::buildSettings(ui::Element& content)
 {
-    auto& list = content.add<ui::Stack>("rows");
-    list.fill();
+    auto& view = gui::list(content, "rows");
+    view.fill();
+    ui::Stack& list = view.content();
     list.spacing = 14.0f;
     auto slider = [&](const char* name, float* value) {
         auto& row = list.add<ui::Element>(name);
@@ -441,6 +442,9 @@ void MainMenu::buildSettings(ui::Element& content)
     }
     cycle("DLSS Frame Generation", &m_settings.frameGeneration, {"Off", "2x", "3x", "4x"});
     cycle("Low latency", &m_settings.lowLatency, {"Off", "On", "On + boost"});
+    toggle("HDR", &m_settings.hdr); // (nothing changes on displays that aren't in HDR mode)
+    cycle("HDR peak brightness", &m_settings.hdrPeak, {"Automatic", "400", "600", "800", "1000", "1500", "2000", "4000"});
+    slider("HDR interface brightness", &m_settings.hdrInterface);
     toggle("Controls help", &m_settings.help);
 }
 
@@ -626,6 +630,10 @@ void MainMenu::applySettings()
     if (!ve::env::get("VE_DLSS_RR")) video.dlssRayReconstruction = m_settings.rayReconstruction;
     if (!ve::env::get("VE_FRAME_GENERATION")) video.frameGeneration = uint32_t(m_settings.frameGeneration);
     if (!ve::env::get("VE_LOW_LATENCY")) video.lowLatency = ve::LowLatency(m_settings.lowLatency);
+    static constexpr float kHdrPeaks[] = {0.0f, 400.0f, 600.0f, 800.0f, 1000.0f, 1500.0f, 2000.0f, 4000.0f}; // cd/m2
+    if (!ve::env::get("VE_HDR")) video.hdrOutput = m_settings.hdr;
+    if (!ve::env::get("VE_HDR_PEAK")) video.hdrPeak = kHdrPeaks[std::clamp(m_settings.hdrPeak, 0, int(std::size(kHdrPeaks)) - 1)];
+    video.hdrInterfaceWhite = glm::mix(80.0f, 500.0f, m_settings.hdrInterface);
     if (const auto backlit = ve::env::get("SAVANNA_BACKLIT")) // tests: 0 / 1
         renderer().settings().translucency = (*backlit)[0] != '0';
     else
@@ -645,6 +653,7 @@ void MainMenu::saveSettings() const
                      {"upscaling", m_settings.upscaling},
                      {"rayTracing", m_settings.rayTracing}, {"rayReconstruction", m_settings.rayReconstruction},
                      {"frameGeneration", m_settings.frameGeneration}, {"lowLatency", m_settings.lowLatency},
+                     {"hdr", m_settings.hdr}, {"hdrPeak", m_settings.hdrPeak}, {"hdrInterface", m_settings.hdrInterface},
                      {"backlit", m_settings.backlit},
                      {"playerName", m_settings.playerName}, {"address", m_settings.address}, {"port", m_settings.port}};
     ve::save::writeConfig("settings", j);
@@ -669,6 +678,9 @@ void MainMenu::loadSettings()
         m_settings.rayReconstruction = j.value("rayReconstruction", m_settings.rayReconstruction);
         m_settings.frameGeneration = std::clamp(j.value("frameGeneration", m_settings.frameGeneration), 0, 3);
         m_settings.lowLatency = std::clamp(j.value("lowLatency", m_settings.lowLatency), 0, 2);
+        m_settings.hdr = j.value("hdr", m_settings.hdr);
+        m_settings.hdrPeak = j.value("hdrPeak", m_settings.hdrPeak);
+        m_settings.hdrInterface = std::clamp(j.value("hdrInterface", m_settings.hdrInterface), 0.0f, 1.0f);
         m_settings.backlit = j.value("backlit", m_settings.backlit);
         m_settings.playerName = j.value("playerName", m_settings.playerName);
         m_settings.address = j.value("address", m_settings.address);

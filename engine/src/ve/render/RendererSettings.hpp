@@ -280,6 +280,23 @@ struct RendererSettings {
     uint32_t frameGeneration = 0;
     /// Keeps the delay from input to picture short. Env VE_LOW_LATENCY=0|1|2.
     LowLatency lowLatency = LowLatency::Off;
+    // --- High dynamic range (HDR displays) ---
+    /// Shows the picture in HDR when the display does: lamps, fire, the sun and
+    /// their reflections go past white, up to the display's peak, instead of
+    /// being pressed together below it. The rest stays as bright as in SDR.
+    /// Takes effect at the next frame. Where it can't (the display isn't in HDR
+    /// mode, the editor's view) the picture is the SDR one: see
+    /// Renderer::hdrActive() and hdrStatus(). Photos and captures are always
+    /// SDR pictures. Env VE_HDR=0|1.
+    bool hdrOutput = false;
+    /// The brightest the display gets, in cd/m² (200..10000); 0 = what the
+    /// system says of it, or 1000 where it doesn't. Env VE_HDR_PEAK.
+    float hdrPeak = 0.0f;
+    /// HDR: how bright the scene's white is, in cd/m² (80..500): what an SDR
+    /// display shows at its brightest. Raises or lowers the whole scene.
+    float hdrSceneWhite = 200.0f;
+    /// HDR: how bright the interface's white is, in cd/m² (80..500).
+    float hdrInterfaceWhite = 200.0f;
     /// NGX project id the application registers DLSS under (a GUID-like
     /// string; NVIDIA hands out one per shipping title). Empty = the engine's.
     std::string dlssProjectId;

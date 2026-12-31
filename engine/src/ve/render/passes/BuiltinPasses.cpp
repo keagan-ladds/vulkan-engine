@@ -1036,9 +1036,49 @@ void UpscalePass::declare(PassBuilder& b)
     }
 }
 
+DisplayEncodePass::~DisplayEncodePass()
+{
+    renderer().destroyPipeline(m_pipeline);
+}
+
+void DisplayEncodePass::declare(PassBuilder& b)
+{
+    if (!renderer().hdrFrame()) return;
+    b.use(renderer().backbuffer(), Access::Sampled);
+    b.use(renderer().displayTarget(), Access::ColorAttachment);
+}
+
+void DisplayEncodePass::execute(RenderContext& ctx)
+{
+    if (!renderer().hdrFrame()) return;
+    ctx.beginRendering({{renderer().displayTarget()}});
+    draw(ctx);
+    ctx.endRendering();
+}
+
+void DisplayEncodePass::draw(RenderContext& ctx)
+{
+    Renderer& r = renderer();
+    const VkFormat format = graph().get(r.displayTarget()).desc.format;
+    if (!m_pipeline || m_format != format) {
+        r.destroyPipeline(m_pipeline);
+        m_pipeline = r.createFullscreenPipeline({.fragment = "display_encode.frag", .colorFormats = {format}});
+        m_format = format;
+    }
+    const struct { // display_encode.frag
+        uint32_t source;
+        float white, peak;
+        uint32_t scrgb;
+    } push{graph().sampled(r.backbuffer()), std::clamp(r.settings().hdrInterfaceWhite, 80.0f, 500.0f), r.hdrPeak(), r.hdrLinear() ? 1u : 0u};
+    ctx.bindPipeline(m_pipeline);
+    ctx.push(push);
+    ctx.drawFullscreen();
+}
+
 void HudlessPass::declare(PassBuilder& b)
 {
-    if (renderer().generatedFrames() > 0) b.use(renderer().backbuffer(), Access::TransferSrc);
+    if (renderer().generatedFrames() == 0) return;
+    b.use(renderer().backbuffer(), renderer().hdrFrame() ? Access::Sampled : Access::TransferSrc);
 }
 
 void HudlessPass::execute(RenderContext& ctx)
@@ -1047,6 +1087,31 @@ void HudlessPass::execute(RenderContext& ctx)
     if (r.generatedFrames() == 0) return;
     const FramePresenter::Frame& f = *r.frameImages();
     const VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    if (r.hdrFrame()) { // (as the display gets it: the backbuffer is linear)
+        auto* encode = graph().findPass<DisplayEncodePass>();
+        vk::imageBarrier(ctx.cmd, f.hudless.handle, range, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                         VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_NONE, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                         VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+        VkRenderingAttachmentInfo color{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+        color.imageView = f.hudless.view;
+        color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        color.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        const VkExtent2D extent{f.hudless.extent.width, f.hudless.extent.height};
+        VkRenderingInfo rendering{VK_STRUCTURE_TYPE_RENDERING_INFO};
+        rendering.renderArea = {{0, 0}, extent};
+        rendering.layerCount = 1;
+        rendering.colorAttachmentCount = 1;
+        rendering.pColorAttachments = &color;
+        vkCmdBeginRendering(ctx.cmd, &rendering);
+        ctx.setViewport(extent);
+        if (encode) encode->draw(ctx);
+        vkCmdEndRendering(ctx.cmd);
+        vk::imageBarrier(ctx.cmd, f.hudless.handle, range, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                         VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                         VK_ACCESS_2_SHADER_READ_BIT);
+        return;
+    }
     vk::imageBarrier(ctx.cmd, f.hudless.handle, range, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                      VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_NONE, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
     VkImageCopy region{};
@@ -1063,7 +1128,7 @@ void FrameGenerationPass::declare(PassBuilder& b)
 {
     Renderer& r = renderer();
     if (r.generatedFrames() == 0) return;
-    b.use(r.backbuffer(), Access::Sampled);
+    b.use(r.displayTarget(), Access::Sampled);
     b.use(r.sceneDepth(), Access::Sampled);
     if (const auto* up = graph().findPass<UpscalePass>(); up && up->motion() != kNoTexture) b.use(up->motion(), Access::Sampled);
 }
@@ -1079,7 +1144,7 @@ void FrameGenerationPass::execute(RenderContext& ctx)
     const FramePresenter::Frame& images = *r.frameImages();
     const GraphTexture& depth = graph().get(r.sceneDepth());
     const GraphTexture& motion = graph().get(up->motion());
-    const GraphTexture& frame = graph().get(r.backbuffer());
+    const GraphTexture& frame = graph().get(r.displayTarget());
     const FrameData& f = *ctx.frame;
 
     const VkExtent2D size{images.rendered.extent.width, images.rendered.extent.height};
@@ -1091,6 +1156,7 @@ void FrameGenerationPass::execute(RenderContext& ctx)
     in.hudless = plain(images.hudless, images.hudless.view);
     in.depth = imageRef(depth);
     in.motion = imageRef(motion);
+    in.hdr = r.hdrFrame();
     in.count = count;
     in.jitter = glm::vec2(f.globals.jitter) * glm::vec2(f.globals.screenSize);
     in.viewToClip = f.camera.proj;
@@ -1350,6 +1416,16 @@ void CompositePass::execute(RenderContext& ctx)
 
 void CompositePass::onGui()
 {
+    Renderer& r = renderer();
+    RendererSettings& s = r.settings();
+    ImGui::Checkbox("HDR output", &s.hdrOutput);
+    if (s.hdrOutput) {
+        ImGui::SameLine();
+        ImGui::TextDisabled("%s", r.hdrStatus().c_str());
+        ImGui::SliderFloat("Display peak", &s.hdrPeak, 0.0f, 4000.0f, s.hdrPeak > 0.0f ? "%.0f cd/m2" : "as the system says");
+        ImGui::SliderFloat("Scene white", &s.hdrSceneWhite, 80.0f, 500.0f, "%.0f cd/m2");
+        ImGui::SliderFloat("Interface white", &s.hdrInterfaceWhite, 80.0f, 500.0f, "%.0f cd/m2");
+    }
     if (m_graded != kNoTexture) ImGui::TextDisabled("Graded input: tonemapping is done by the grading pass");
     ImGui::SliderFloat("Exposure", &exposure, 0.05f, 8.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
     ImGui::SliderFloat("Contrast", &contrast, 0.5f, 1.5f);

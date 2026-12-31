@@ -18,7 +18,7 @@ target_compile_definitions(ve_engine PUBLIC
     GLM_ENABLE_EXPERIMENTAL       # glm/gtx/* (quaternion helpers, matrix_decompose)
     SDL_MAIN_HANDLED)
 if(WIN32)
-    target_link_libraries(ve_engine PRIVATE dbghelp) # function names and lines of a crash (core/Fault.cpp)
+    target_link_libraries(ve_engine PRIVATE dbghelp dxgi) # function names and lines of a crash (core/Fault.cpp); the display's HDR (core/HdrDisplay.cpp)
     # windows.h (pulled in by SDL, miniaudio...) must not define min/max
     # macros or the rarely used APIs; the CRT's "use the _s functions" warnings
     # (getenv, fopen, localtime) aren't portable advice.

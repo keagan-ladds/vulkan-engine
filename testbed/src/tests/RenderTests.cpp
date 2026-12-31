@@ -53,6 +53,7 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/packing.hpp>
+#include <imgui.h>
 
 #include <array>
 #include <cctype>
@@ -102,6 +103,24 @@ glm::vec4 rgba16f(const TextureProbe& p, uint32_t x, uint32_t y)
 {
     const auto* px = static_cast<const uint16_t*>(p.data()) + (size_t(y) * p.width() + x) * 4;
     return {glm::unpackHalf1x16(px[0]), glm::unpackHalf1x16(px[1]), glm::unpackHalf1x16(px[2]), glm::unpackHalf1x16(px[3])};
+}
+
+/// An HDR10 pixel (A2B10G10R10, Rec.2020, PQ) -> linear Rec.709 light in cd/m².
+glm::vec3 hdr10Light(const void* pixel)
+{
+    static const std::array<float, 1024> light = [] {
+        std::array<float, 1024> t{};
+        for (size_t i = 0; i < t.size(); ++i) {
+            const float p = std::pow(float(i) / 1023.0f, 1.0f / 78.84375f);
+            t[i] = std::pow(std::max(p - 0.8359375f, 0.0f) / (18.8515625f - 18.6875f * p), 1.0f / 0.1593017578125f) * 10000.0f;
+        }
+        return t;
+    }();
+    uint32_t v = 0;
+    std::memcpy(&v, pixel, 4);
+    const glm::vec3 c(light[v & 1023u], light[(v >> 10) & 1023u], light[(v >> 20) & 1023u]);
+    return {1.660491f * c.r - 0.587641f * c.g - 0.072850f * c.b, -0.124550f * c.r + 1.132900f * c.g - 0.008349f * c.b,
+            -0.018151f * c.r - 0.100579f * c.g + 1.118730f * c.b};
 }
 
 class SkinnedMotionVectors : public Test {
@@ -1216,6 +1235,195 @@ class Gt7Tonemap : public Test {
     }
 };
 TB_TEST(Gt7Tonemap, "render.gt7_tonemap", "ColorGradingPass: the Gran Turismo 7 tonemapper shows known colours as the published operator does");
+
+/// RendererSettings::hdrOutput, headless (as if the display were HDR): the signal, decoded back to light. Mid
+/// tones stay as bright as in SDR with every tonemapper, highlights go past white but not past the display's
+/// peak, a table (LUT) keeps working, the interface's white has its own brightness, photos stay SDR pictures, and
+/// switched off the picture is the SDR one again.
+class HdrOutput : public Test {
+    static constexpr float kPeak = 1000.0f, kSceneWhite = 200.0f, kInterfaceWhite = 250.0f; // cd/m²
+    static constexpr float kScene[] = {0.18f, 1.0f, 4.0f, 60.0f}; ///< the swatches, linear grey
+    static constexpr float kSpacing = 1.0f;
+    using Curve = vfx::ColorGradingSettings::Tonemapper;
+    struct Look {
+        const char* name;
+        int curve; ///< a Tonemapper, or -1 for CompositePass's own
+        bool lut;
+    };
+    static constexpr Look kLooks[] = {{"Gran Turismo 7", int(Curve::GranTurismo7), false}, {"ACES (fitted)", int(Curve::AcesFitted), false},
+                                      {"ACES (Hill)", int(Curve::AcesHill), false},        {"AgX", int(Curve::AgX), false},
+                                      {"Filmic", int(Curve::Filmic), false},              {"Reinhard", int(Curve::Reinhard), false},
+                                      {"Khronos Neutral", int(Curve::KhronosNeutral), false}, {"none", int(Curve::None), false},
+                                      {"Gran Turismo 7 and a LUT", int(Curve::GranTurismo7), true}, {"the built-in one", -1, false}};
+    static constexpr size_t kLookCount = std::size(kLooks);
+
+    ve::RendererSettings m_before;
+    vfx::ColorGradingPass* m_grade = nullptr;
+    ve::CompositePass* m_composite = nullptr;
+    bool m_added = false, m_wasEnabled = false;
+    vfx::ColorGradingSettings m_gradeBefore;
+    float m_vignetteBefore = 0.0f;
+    std::shared_ptr<ve::Texture> m_lut;
+    TextureProbe *m_probe = nullptr, *m_photo = nullptr;
+    std::array<std::array<float, 4>, kLookCount> m_sdr{}, m_hdr{}; ///< light of each swatch, in multiples of the scene's white
+    size_t m_look = 0;
+    int m_phase = 0; ///< 0 SDR, 1 HDR, 2 the interface, 3 a photo, 4 off again
+    int m_since = 0;
+    bool m_armed = false;
+    std::filesystem::path m_file;
+
+    static float srgbLight(uint8_t v)
+    {
+        const float c = float(v) / 255.0f;
+        return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
+    }
+    static glm::vec3 place(size_t i) { return {(float(i) - 1.5f) * kSpacing, 0.0f, 0.0f}; }
+    glm::uvec2 pixel(size_t i, const TextureProbe& p) const
+    {
+        const glm::vec4 clip = ve::GameObject::renderer().frameData().camera.viewProjNoJitter * glm::vec4(place(i), 1.0f);
+        return {uint32_t((clip.x / clip.w * 0.5f + 0.5f) * float(p.width())), uint32_t((clip.y / clip.w * 0.5f + 0.5f) * float(p.height()))};
+    }
+    static const uint8_t* at(const TextureProbe& p, glm::uvec2 px) { return static_cast<const uint8_t*>(p.data()) + (size_t(px.y) * p.width() + px.x) * 4; }
+    void apply(const Look& look)
+    {
+        m_grade->enabled = look.curve >= 0;
+        m_grade->settings = vfx::ColorGradingSettings::neutral();
+        if (look.curve >= 0) m_grade->settings.tonemapper = Curve(look.curve);
+        if (look.lut) m_grade->settings.lut = m_lut;
+    }
+    void setup(Context& ctx) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        m_before = r.settings();
+        m_grade = r.graph().findPass<vfx::ColorGradingPass>();
+        m_added = !m_grade;
+        if (!m_grade) m_grade = &r.graph().addPass<vfx::ColorGradingPass>();
+        m_wasEnabled = !m_added && m_grade->enabled;
+        m_gradeBefore = m_grade->settings;
+        m_composite = r.graph().findPass<ve::CompositePass>();
+        m_vignetteBefore = std::exchange(m_composite->vignette, 0.0f);
+        // A LUT that changes nothing: two slices of 2 x 2.
+        std::array<uint8_t, 4 * 2 * 4> texels{};
+        for (int y = 0; y < 2; ++y)
+            for (int x = 0; x < 4; ++x) {
+                uint8_t* t = &texels[size_t(y * 4 + x) * 4];
+                t[0] = x % 2 ? 255 : 0, t[1] = y ? 255 : 0, t[2] = x / 2 ? 255 : 0, t[3] = 255;
+            }
+        m_lut = ve::Texture::create2D(r, 4, 2, VK_FORMAT_R8G8B8A8_UNORM, texels.data(), texels.size(), false, ve::SamplerType::LinearClamp);
+        m_probe = &probe("Testbed display probe", ve::RenderStage::Overlay, (1 << 21) + 1, [](ve::Renderer& rr, ve::RenderGraph&) { return rr.displayTarget(); }, 4);
+        m_photo = &probe("Testbed photo probe", ve::RenderStage::Composite, 1 << 20, // (photos draw nothing after)
+                         [](ve::Renderer& rr, ve::RenderGraph&) { return rr.photoCaptureActive() ? rr.displayTarget() : ve::kNoTexture; }, 4);
+        for (size_t i = 0; i < std::size(kScene); ++i) {
+            auto mat = r.createMaterial(r.builtinShader(ve::BuiltinShader::Unlit));
+            mat->setVector(0, glm::vec4(glm::vec3(kScene[i] / m_composite->effectiveExposure()), 1.0f));
+            mat->setVector(3, {1.0f, 1.0f, 0.0f, 0.0f}); // (uv scale; no vertex colour)
+            ve::GameObject& o = ctx.spawn("Swatch");
+            o.transform().setPosition(place(i));
+            o.addComponent<ve::MeshRenderer>(ve::Mesh::create(r, ve::primitives::cube(glm::vec3(kSpacing, 2.0f, 0.1f))), mat);
+        }
+        ctx.lookAt({0.0f, 0.0f, 6.0f}, {0.0f, 0.0f, 0.0f});
+        r.settings().hdrOutput = false;
+        r.settings().hdrPeak = kPeak;
+        r.settings().hdrSceneWhite = kSceneWhite;
+        r.settings().hdrInterfaceWhite = kInterfaceWhite;
+        apply(kLooks[0]);
+    }
+    ~HdrOutput() override
+    {
+        if (!m_grade) return;
+        ve::GameObject::renderer().settings() = m_before;
+        m_grade->enabled = m_wasEnabled;
+        m_grade->settings = m_gradeBefore;
+        m_composite->vignette = m_vignetteBefore;
+        std::error_code ec;
+        if (!m_file.empty()) std::filesystem::remove(m_file, ec);
+    }
+    void next(int phase)
+    {
+        m_phase = phase;
+        m_since = 0;
+        m_armed = false;
+    }
+    void judge(Context& ctx)
+    {
+        for (size_t l = 0; l < kLookCount; ++l) {
+            const std::string name = kLooks[l].name;
+            const auto &sdr = m_sdr[l], &hdr = m_hdr[l];
+            const std::string values = "SDR " + fmt(sdr[0], 3) + " " + fmt(sdr[1], 3) + " " + fmt(sdr[2], 3) + " " + fmt(sdr[3], 3) + ", HDR " + fmt(hdr[0], 3) + " " +
+                                       fmt(hdr[1], 3) + " " + fmt(hdr[2], 3) + " " + fmt(hdr[3], 3) + " x white";
+            ctx.check(name + ": mid grey stays as it is", std::abs(hdr[0] - sdr[0]) < 0.03f * sdr[0] + 0.004f, values);
+            ctx.check(name + ": highlights go past white, in order, up to the peak",
+                      hdr[1] >= sdr[1] - 0.02f && hdr[2] > hdr[1] + 0.3f && hdr[3] > hdr[2] + 0.3f && hdr[3] > 4.0f && hdr[3] < kPeak / kSceneWhite * 1.02f, values);
+        }
+    }
+    void update(Context& ctx, float) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        if (!r.settings().headless) { // (on screen it depends on the display)
+            r.settings().hdrOutput = true;
+            if (++m_since < 10) return;
+            ctx.check("HDR is on, or says why not", r.hdrActive() || !r.hdrStatus().empty(), r.hdrStatus());
+            ctx.pass();
+            return;
+        }
+        if (m_phase == 2) ImGui::GetForegroundDrawList()->AddRectFilled({0.0f, 0.0f}, {80.0f, 80.0f}, IM_COL32_WHITE);
+        if (ctx.frame() < 5 || r.compileStatus().busy()) return;
+        TextureProbe& p = m_phase == 3 ? *m_photo : *m_probe;
+        if (!m_armed) {
+            if (++m_since < 5) return;
+            if (m_phase == 3) {
+                m_file = std::filesystem::temp_directory_path() / "testbed_hdr_photo.png";
+                r.beginPhotoCapture({.samples = 6, .warmupFrames = 2, .path = m_file.string()});
+            }
+            p.arm();
+            m_armed = true;
+            return;
+        }
+        if (!p.ready()) return;
+        switch (m_phase) {
+        case 0:
+        case 1:
+            for (size_t i = 0; i < std::size(kScene); ++i) {
+                const uint8_t* px = at(p, pixel(i, p));
+                (m_phase ? m_hdr : m_sdr)[m_look][i] = m_phase ? hdr10Light(px).g / kSceneWhite : srgbLight(px[1]);
+            }
+            m_look = (m_look + 1) % kLookCount;
+            apply(kLooks[m_look]);
+            next(m_phase);
+            if (m_look != 0) return;
+            if (m_phase == 1) {
+                ctx.check("HDR is on", r.hdrActive() && r.hdrFrame() && r.backbuffer() != r.displayTarget(), r.hdrStatus());
+                judge(ctx);
+                ctx.screenshot("hdr"); // (saved as an SDR display shows it)
+            }
+            r.settings().hdrOutput = true;
+            next(m_phase + 1);
+            return;
+        case 2: {
+            const glm::vec3 light = hdr10Light(at(p, {30, 30}));
+            ctx.check("the interface's white has its own brightness", std::abs(light.g - kInterfaceWhite) < 0.02f * kInterfaceWhite && std::abs(light.r - light.b) < 5.0f,
+                      fmt(light.r, 0) + " " + fmt(light.g, 0) + " " + fmt(light.b, 0) + " cd/m2, asked for " + fmt(kInterfaceWhite, 0));
+            next(3);
+            return;
+        }
+        case 3: {
+            if (r.photoCaptureActive()) return;
+            const float grey = srgbLight(at(p, pixel(0, p))[1]), white = srgbLight(at(p, pixel(3, p))[1]);
+            ctx.check("a photo is an SDR picture", std::abs(grey - m_sdr[0][0]) < 0.01f && white > 0.98f && std::filesystem::exists(m_file),
+                      "mid grey " + fmt(grey, 3) + ", expected " + fmt(m_sdr[0][0], 3) + "; the brightest " + fmt(white, 3));
+            r.settings().hdrOutput = false;
+            next(4);
+            return;
+        }
+        default: {
+            const float grey = srgbLight(at(p, pixel(0, p))[1]);
+            ctx.check("switched off, it is the SDR picture again", !r.hdrActive() && r.backbuffer() == r.displayTarget() && std::abs(grey - m_sdr[0][0]) < 0.01f, fmt(grey, 3));
+            ctx.pass();
+        }
+        }
+    }
+};
+TB_TEST(HdrOutput, "render.hdr_output", "HDR output: mid tones as in SDR, highlights up to the display's peak, the interface at its own brightness, SDR photos");
 
 /// DayNightCycle::sunPathYaw: the sun's path turned round the scene, and nothing else about it.
 class SunPath : public Test {
@@ -3721,7 +3929,7 @@ class FrameGeneration : public Test {
         }
         void declare(ve::PassBuilder& b) override
         {
-            if (renderer().frameImages()) b.use(renderer().backbuffer(), ve::Access::TransferSrc);
+            if (renderer().frameImages()) b.use(renderer().displayTarget(), ve::Access::TransferSrc);
         }
         void execute(ve::RenderContext& ctx) override
         {
@@ -3736,6 +3944,7 @@ class FrameGeneration : public Test {
                 region.imageExtent = image.extent;
                 vkCmdCopyImageToBuffer(ctx.cmd, image.handle, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, to.handle, 1, &region);
             };
+            hdr = images->rendered.format == VK_FORMAT_A2B10G10R10_UNORM_PACK32;
             bgr = images->rendered.format == VK_FORMAT_B8G8R8A8_SRGB || images->rendered.format == VK_FORMAT_B8G8R8A8_UNORM;
             if (left == 2) copy(images->rendered, buffers[0]);
             if (left == 1) {
@@ -3754,7 +3963,10 @@ class FrameGeneration : public Test {
             for (uint32_t y = 0; y < height; ++y)
                 for (uint32_t x = 0; x < width; ++x) {
                     const uint8_t* p = px + (size_t(y) * width + x) * 4;
-                    if (p[1] > 150 && p[0] < 110 && p[2] < 110) sum += x, ++n;
+                    if (hdr) {
+                        const glm::vec3 light = hdr10Light(p);
+                        if (light.g > 80.0f && light.r < 0.3f * light.g && light.b < 0.3f * light.g) sum += x, ++n;
+                    } else if (p[1] > 150 && p[0] < 110 && p[2] < 110) sum += x, ++n;
                 }
             return {n ? float(sum / n) : -1.0f, n};
         }
@@ -3762,7 +3974,7 @@ class FrameGeneration : public Test {
         uint32_t width = 0, height = 0;
         uint64_t last = 0;
         int left = 0;
-        bool bgr = false;
+        bool bgr = false, hdr = false;
     };
     ve::RendererSettings m_before;
     Reader* m_reader = nullptr;
@@ -3770,11 +3982,16 @@ class FrameGeneration : public Test {
     int m_frame = 0, m_off = 0;
     uint64_t m_shown = 0, m_rendered = 0; ///< presented and rendered frames when it had settled
 
+protected:
+    bool m_hdr = false; ///< (render.frame_generation_hdr)
+
+private:
     void setup(Context& ctx) override
     {
         ve::Renderer& r = ve::GameObject::renderer();
         m_before = r.settings();
         r.settings().frameGeneration = 1;
+        r.settings().hdrOutput = m_hdr;
         m_reader = &r.graph().addPass<Reader>();
         auto mat = r.createStandardMaterial();
         mat->setBaseColor({0.0f, 0.3f, 0.0f, 1.0f}).setEmissive({0.0f, 1.0f, 0.0f}, 1.5f);
@@ -3782,12 +3999,15 @@ class FrameGeneration : public Test {
         m_box->addComponent<ve::MeshRenderer>(ve::Mesh::create(r, ve::primitives::cube({1.2f, 1.2f, 1.2f})), mat);
         ctx.lookAt({0.0f, 2.0f, 9.0f}, {0.0f, 1.5f, 0.0f});
     }
+public:
     ~FrameGeneration() override
     {
         ve::Renderer& r = ve::GameObject::renderer();
         r.settings() = m_before;
         if (m_reader) r.graph().removePass(*m_reader);
     }
+
+private:
     void update(Context& ctx, float) override
     {
         ve::Renderer& r = ve::GameObject::renderer();
@@ -3811,6 +4031,7 @@ class FrameGeneration : public Test {
         if (m_frame == 30) m_reader->left = 2;
         if (m_frame < 30 || m_reader->left > 0 || r.frameNumber() <= m_reader->last + ve::Device::kFramesInFlight) return;
         const auto before = m_reader->box(0), between = m_reader->box(1), after = m_reader->box(2);
+        if (r.settings().headless) ctx.check(m_hdr ? "the frames are HDR10" : "the frames are SDR", m_reader->hdr == m_hdr);
         ctx.check("the box moved between the rendered frames", before.second > 100 && after.first > before.first + 3.0f,
                   fmt(before.first, 1) + " -> " + fmt(after.first, 1) + " px");
         const float at = (between.first - before.first) / std::max(after.first - before.first, 0.01f);
@@ -3825,6 +4046,11 @@ class FrameGeneration : public Test {
         m_off = m_frame;
     }
 };
+class FrameGenerationHdr : public FrameGeneration {
+public:
+    FrameGenerationHdr() { m_hdr = true; }
+};
+TB_TEST(FrameGenerationHdr, "render.frame_generation_hdr", "DLSS Frame Generation between two frames of an HDR display (HDR10), as render.frame_generation");
 TB_TEST(FrameGeneration, "render.frame_generation", "DLSS Frame Generation puts a moving box halfway between two rendered frames, and stays off where it can't run");
 
 /// Ray Reconstruction's guides from the G-buffer, for three materials (red

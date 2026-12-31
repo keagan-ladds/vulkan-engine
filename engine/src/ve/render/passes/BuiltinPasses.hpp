@@ -331,6 +331,22 @@ private:
     uint64_t m_lastFrame = ~0ull;
 };
 
+/// On an HDR display (Renderer::hdrFrame()): turns the finished frame from linear
+/// colour into the display's signal, after the interface. Does nothing otherwise.
+class DisplayEncodePass : public RenderPass {
+public:
+    DisplayEncodePass() : RenderPass("Display signal", RenderStage::Overlay, (1 << 20) - 1) { runsWhileLoading = true; }
+    ~DisplayEncodePass() override;
+    void declare(PassBuilder& builder) override;
+    void execute(RenderContext& ctx) override;
+    /// Draws the backbuffer's signal into the target being rendered to (in the display's format).
+    void draw(RenderContext& ctx);
+
+private:
+    PipelineHandle m_pipeline;
+    VkFormat m_format = VK_FORMAT_UNDEFINED; ///< m_pipeline's
+};
+
 /// Copies the picture before the interface is drawn over it, in frames with
 /// frame generation: so the interface isn't dragged along with what moves behind it.
 class HudlessPass : public RenderPass {

@@ -1,7 +1,7 @@
 #version 460
 // Colour grading + tonemapping (vfx::ColorGradingPass). HDR SceneColor in,
-// graded and tonemapped LINEAR colour (0..1) out; CompositePass then only adds
-// vignette and dither.
+// graded and tonemapped LINEAR colour (0..1, on an HDR display up to
+// veDisplayHeadroom()) out; CompositePass then only adds vignette and dither.
 //
 // Order: exposure -> white balance -> colour filter -> contrast (log, around
 // mid grey) -> saturation / vibrance -> tonemap (a curve, or the display
@@ -9,6 +9,7 @@
 // toning -> lift / gamma / gain -> optional LUT -> linear.
 #define VE_CUSTOM_PUSH_CONSTANTS
 #include "ve.glsl"
+#include "ve_display.glsl"
 #include "gt7_tonemap.glsl"
 
 layout(push_constant) uniform Push {
@@ -125,7 +126,8 @@ vec3 viewLut(vec3 c)
     return mix(d / 12.92, pow((d + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), d));
 }
 
-vec3 tonemap(vec3 c)
+// The curves made for SDR (all but Gran Turismo 7): 0..1.
+vec3 sdrCurve(vec3 c)
 {
     switch (pc.tonemapper & 0xFFu) {
     case 0u: return acesFitted(c);
@@ -135,9 +137,19 @@ vec3 tonemap(vec3 c)
     case 4u: return reinhardExtended(c, pc.gamma.w);
     case 5u: return clamp(khronosNeutral(c), 0.0, 1.0);
     case 7u: return viewLut(c);
-    case 8u: return gt7Tonemap(c);
     default: return clamp(c, 0.0, 1.0);
     }
+}
+
+// 0..veDisplayHeadroom()
+vec3 tonemap(vec3 c)
+{
+    float headroom = veDisplayHeadroom();
+    if ((pc.tonemapper & 0xFFu) == 8u) return gt7Tonemap(c, headroom);
+    c = min(c, 65504.0); // (the sun's disc may be infinite in a half float)
+    vec3 shown = sdrCurve(c);
+    if (headroom <= 1.0) return shown;
+    return veHdrHighlights(c, shown, veLuminance(sdrCurve(vec3(0.18))) / 0.18, headroom);
 }
 
 void main()
@@ -160,8 +172,11 @@ void main()
 
     c = tonemap(c);
 
-    // Display-space grading (gamma 2.2), intuitive for artists.
-    vec3 g = pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2));
+    // Display-space grading (gamma 2.2), intuitive for artists. It and the LUT are
+    // made for 0..1: a highlight past white is graded as the same colour at
+    // white, and gets its brightness back at the end.
+    float past = max(1.0, max(c.r, max(c.g, c.b)));
+    vec3 g = pow(clamp(c / past, 0.0, 1.0), vec3(1.0 / 2.2));
     // Split toning: tint shadows and highlights separately.
     float t = smoothstep(0.0, 1.0, clamp(veLuminance(g) + pc.highlights.w * 0.5, 0.0, 1.0));
     g *= mix(pc.shadows.rgb, pc.highlights.rgb, t);
@@ -171,5 +186,5 @@ void main()
     g = clamp(g, 0.0, 1.0);
     if (pc.lut != VE_INVALID) g = mix(g, sampleStrip(pc.lut, float((pc.tonemapper >> 8) & 0xFFFu), g), pc.gain.w);
 
-    outColor = vec4(pow(g, vec3(2.2)), 1.0);
+    outColor = vec4(pow(g, vec3(2.2)) * past, 1.0);
 }

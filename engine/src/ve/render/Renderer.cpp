@@ -70,6 +70,8 @@ void Renderer::init(Window& window, const RendererSettings& settings, bool valid
         if (ngx) ngx(instance, gpu, extensions, features);
         if (intel) intel(instance, gpu, extensions, features);
     };
+    optional.instance.push_back(VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME); // HDR surfaces (createSwapchain)
+    optional.device.push_back(VK_EXT_HDR_METADATA_EXTENSION_NAME);
     optional.rayTracing = m_settings.rayTracing; // off at startup: not even enabled on the device
     m_device.init(window, validation, optional);
     m_latency.init(m_device);
@@ -79,7 +81,7 @@ void Renderer::init(Window& window, const RendererSettings& settings, bool valid
     m_xess = std::make_unique<Xess>();
     m_samplers.init(m_device);
     m_bindless.init(m_device);
-    m_swapchain.create(m_device, window.drawableSize(), m_settings.vsync);
+    createSwapchain(window.drawableSize());
 
     m_materials.resize(kMaxMaterials);
     m_lights = std::make_unique<LightBuffer>();
@@ -96,7 +98,8 @@ void Renderer::init(Window& window, const RendererSettings& settings, bool valid
     m_sceneDepth = m_graph->createTexture("SceneDepth", {.format = kDepthFormat, .sampler = SamplerType::NearestClamp});
     m_sceneNormal = m_graph->createTexture("SceneNormal", {.format = kSceneNormalFormat, .sampler = SamplerType::NearestClamp});
     m_sceneAlbedo = m_graph->createTexture("SceneAlbedo", {.format = kSceneAlbedoFormat, .sampler = SamplerType::NearestClamp});
-    m_backbuffer = m_graph->importTexture("Backbuffer");
+    m_display = m_graph->importTexture("Backbuffer");
+    updateHdrBackbuffer();
     if (m_settings.headless) {
         createHeadlessTarget();
         log::info("Renderer: headless (offscreen, nothing presented)");
@@ -450,6 +453,7 @@ void Renderer::createDefaultPasses()
     m_graph->addPass<UpscalePass>();
     m_graph->addPass<CompositePass>();
     m_graph->addPass<HudlessPass>();
+    m_graph->addPass<DisplayEncodePass>();
     m_graph->addPass<FrameGenerationPass>();
     m_graph->addPass<DebugLinePass>(); // ve::debug lines over the finished image
 }
@@ -465,10 +469,66 @@ void Renderer::applySettings()
 
 void Renderer::createHeadlessTarget()
 {
-    m_headlessTarget = m_device.createImage({.format = m_swapchain.format(),
+    m_headlessTarget = m_device.createImage({.format = displayFormat(),
                                              .extent = {m_swapchain.extent().width, m_swapchain.extent().height, 1},
                                              .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
                                              .debugName = "headless backbuffer"});
+}
+
+VkFormat Renderer::displayFormat() const
+{
+    if (!m_hdr) return m_swapchain.sdrFormat();
+    return m_settings.headless ? VK_FORMAT_A2B10G10R10_UNORM_PACK32 : m_swapchain.format();
+}
+
+void Renderer::createSwapchain(VkExtent2D size)
+{
+    m_hdrAsked = m_settings.hdrOutput;
+    m_hdrDisplay = {};
+    // (A view inside another program's window is mixed with that program's own SDR picture.)
+    bool want = m_hdrAsked && !m_settings.headless && !m_window->host();
+    if (want) {
+        m_hdrDisplay = queryHdrDisplay(*m_window);
+        if (m_hdrDisplay.known && !m_hdrDisplay.on) want = false;
+    }
+    m_swapchain.create(m_device, size, m_settings.vsync, want);
+    m_hdr = m_hdrAsked && (m_settings.headless || m_swapchain.hdr());
+    m_hdrToldPeak = 0.0f;
+    if (m_hdrAsked) log::info("Renderer: HDR: {}", hdrStatus());
+}
+
+void Renderer::updateHdrBackbuffer()
+{
+    GraphTextureDesc desc{.format = kSceneColorFormat, .outputSized = true, .sampler = SamplerType::NearestClamp};
+    if (!m_hdr) {
+        if (m_hdrBackbuffer == kNoTexture) return;
+        desc.width = desc.height = 1; // (the graph keeps its textures: one that takes no room)
+    }
+    if (m_hdrBackbuffer == kNoTexture) m_hdrBackbuffer = m_graph->createTexture("HdrBackbuffer", desc);
+    else if (m_hdr != (m_graph->get(m_hdrBackbuffer).desc.width == 0)) m_graph->recreateTexture(m_hdrBackbuffer, desc);
+}
+
+float Renderer::hdrPeak() const
+{
+    float peak = m_settings.hdrPeak;
+    if (peak <= 0.0f) peak = m_hdrDisplay.peak >= 200.0f ? m_hdrDisplay.peak : 1000.0f;
+    return std::clamp(peak, 200.0f, 10000.0f);
+}
+
+std::string Renderer::hdrStatus() const
+{
+    if (!m_hdrAsked) return "off";
+    if (m_hdr) return std::format("{}, up to {:.0f} cd/m2", hdrLinear() ? "scRGB" : "HDR10", hdrPeak());
+    if (m_window->host()) return "not in this view, the picture is SDR";
+    if (m_hdrDisplay.known && !m_hdrDisplay.on) return "the display isn't in HDR mode, the picture is SDR";
+    return "the display offers none, the picture is SDR";
+}
+
+void Renderer::onFocus()
+{
+    if (!m_hdrAsked || m_settings.headless || m_window->host()) return;
+    const HdrDisplay now = queryHdrDisplay(*m_window);
+    if (now.known && now.on != m_hdr) m_swapchainDirty = true;
 }
 
 bool Renderer::recreateSwapchain()
@@ -478,7 +538,8 @@ bool Renderer::recreateSwapchain()
     m_device.waitIdle();
     m_latency.swapchainGone();
     m_swapchain.destroy(m_device);
-    m_swapchain.create(m_device, size, m_settings.vsync);
+    createSwapchain(size);
+    updateHdrBackbuffer();
     m_presenter.takeOutOfDate(); // (it was about the old one)
     m_graph->resize(m_swapchain.extent());
     if (m_headlessTarget.handle) {
@@ -1225,10 +1286,11 @@ void Renderer::beginFrameGeneration(bool photo)
     uint32_t count = photo || m_loadingFrames ? 0 : m_settings.frameGeneration;
     if (count > 0 && !(FramePresenter::supported(m_device) && startUpscaler(Upscaler::Dlss))) count = 0;
     count = std::min({count, m_dlss->maxGeneratedFrames(), FramePresenter::kMaxGenerated});
+    if (hdrLinear()) count = 0; // (it takes HDR10 only)
     if (count > 0) {
-        if (!m_presenter.ready(m_swapchain, count, !m_settings.headless)) {
+        if (!m_presenter.ready(m_swapchain, displayFormat(), count, !m_settings.headless)) {
             m_device.waitIdle();
-            m_presenter.start(m_device, m_swapchain, m_latency, count, !m_settings.headless);
+            m_presenter.start(m_device, m_swapchain, m_latency, displayFormat(), count, !m_settings.headless);
             log::info("Renderer: frame generation on, {} frames between two", count);
         }
         m_frameImages = &m_presenter.acquire();
@@ -1251,13 +1313,20 @@ bool Renderer::render(Scene& scene, const Time& time)
     const VkExtent2D size = m_window->drawableSize();
     if (size.width == 0 || size.height == 0) return false;
     if (m_presenter.takeOutOfDate()) m_swapchainDirty = true;
+    if (m_settings.hdrOutput != m_hdrAsked) m_swapchainDirty = true;
     if (m_swapchainDirty && !recreateSwapchain()) return false;
+    if (m_hdr && m_hdrToldPeak != hdrPeak()) {
+        m_hdrToldPeak = hdrPeak();
+        std::lock_guard lock(m_latency.swapchainMutex()); // (the presenting thread uses it too)
+        m_swapchain.setPeak(m_device, m_hdrToldPeak);
+    }
     if (m_hotReload) {
         if (auto changed = m_hotReload->poll(); !changed.empty()) reloadShaders(changed);
     }
     finishPipelineJobs(false);
 
     const bool photo = m_capture.beginFrame(); // starts a requested photo capture
+    m_hdrFrame = m_hdr && !photo;
     const bool offscreen = m_settings.headless || photo; // nothing to acquire or present
     const uint32_t slotIndex = static_cast<uint32_t>(m_frameNumber % Device::kFramesInFlight);
     FrameSlot& slot = m_slots[slotIndex];
@@ -1537,6 +1606,10 @@ void Renderer::fillGlobals(const Time& time)
     g.builtinTextures = glm::uvec4(m_graph->sampled(m_sceneDepth), m_graph->sampled(m_sceneColor),
                                    m_graph->sampled(m_sceneNormal), m_environment.skyEnvironmentTexture);
     for (uint32_t i = 0; i < kGlobalParamCount; ++i) g.globalParams[i] = m_globalParams[i];
+    const float sceneWhite = std::clamp(m_settings.hdrSceneWhite, 80.0f, 500.0f);
+    const float interfaceWhite = std::clamp(m_settings.hdrInterfaceWhite, 80.0f, 500.0f);
+    g.display = m_hdrFrame ? glm::vec4(std::max(hdrPeak() / sceneWhite, 1.0f), sceneWhite / interfaceWhite, 1.0f, 0.0f)
+                           : glm::vec4(1.0f, 1.0f, 0.0f, 0.0f);
 }
 
 void Renderer::uploadFrameData(FrameSlot& slot, uint32_t slotIndex)
@@ -1575,19 +1648,19 @@ void Renderer::recordFrame(FrameSlot& slot, uint32_t slotIndex, uint32_t imageIn
     const bool headless = m_settings.headless;
     if (photo) {
         const Image& target = m_capture.photoTarget();
-        m_graph->setImported(m_backbuffer, target.handle, target.view, target.format,
+        m_graph->setImported(m_display, target.handle, target.view, target.format,
                              {target.extent.width, target.extent.height},
                              {VK_IMAGE_LAYOUT_UNDEFINED, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_NONE});
     } else if (m_frameImages) {
         const Image& target = m_frameImages->rendered;
-        m_graph->setImported(m_backbuffer, target.handle, target.view, target.format, {target.extent.width, target.extent.height},
+        m_graph->setImported(m_display, target.handle, target.view, target.format, {target.extent.width, target.extent.height},
                              {VK_IMAGE_LAYOUT_UNDEFINED, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_NONE});
     } else if (headless) {
-        m_graph->setImported(m_backbuffer, m_headlessTarget.handle, m_headlessTarget.view, m_headlessTarget.format,
+        m_graph->setImported(m_display, m_headlessTarget.handle, m_headlessTarget.view, m_headlessTarget.format,
                              {m_headlessTarget.extent.width, m_headlessTarget.extent.height},
                              {VK_IMAGE_LAYOUT_UNDEFINED, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_NONE});
     } else {
-        m_graph->setImported(m_backbuffer, m_swapchain.image(imageIndex), m_swapchain.view(imageIndex),
+        m_graph->setImported(m_display, m_swapchain.image(imageIndex), m_swapchain.view(imageIndex),
                              m_swapchain.format(), m_swapchain.extent(),
                              {VK_IMAGE_LAYOUT_UNDEFINED, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_NONE});
     }
@@ -1608,7 +1681,7 @@ void Renderer::recordFrame(FrameSlot& slot, uint32_t slotIndex, uint32_t imageIn
     slot.timedPasses = m_graph->lastTimed();
     m_instances->recordReadback(slot.cmd, slotIndex);
     slot.timestampsWritten = slot.timestamps != VK_NULL_HANDLE;
-    m_graph->transition(slot.cmd, m_backbuffer, offscreen || m_frameImages ? Access::TransferSrc : Access::Present);
+    m_graph->transition(slot.cmd, m_display, offscreen || m_frameImages ? Access::TransferSrc : Access::Present);
     if (m_frameImages && headless) { // the target captures read
         const VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
         vk::imageBarrier(slot.cmd, m_headlessTarget.handle, range, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
@@ -1622,7 +1695,7 @@ void Renderer::recordFrame(FrameSlot& slot, uint32_t slotIndex, uint32_t imageIn
                          VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
     }
     // Read the finished frame back: photo accumulation, or a headless capture.
-    m_capture.recordReadback(slot.cmd, headless, m_headlessTarget, m_loadingFrames);
+    m_capture.recordReadback(slot.cmd, headless, m_headlessTarget, m_loadingFrames, std::clamp(m_settings.hdrSceneWhite, 80.0f, 500.0f));
     VK_CHECK(vkEndCommandBuffer(slot.cmd));
 }
 

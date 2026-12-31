@@ -55,6 +55,8 @@ public:
 
     /// Whether the window was resized since the last call (and clears the flag).
     bool consumeResized();
+    /// Whether the window got the keyboard or moved to another display since the last call (and clears the flag).
+    bool consumeRefocused();
     /// Whether the window is minimised (the Engine stops rendering meanwhile).
     bool isMinimized() const;
     void waitForEvent() const; ///< sleep until something happens (used while minimized)
@@ -108,6 +110,7 @@ private:
     VkExtent2D m_size{}; ///< windowless: the size; with a host: its size when last asked (consumeResized)
     bool m_shouldClose = false;
     bool m_resized = false;
+    bool m_refocused = false;
     bool m_minimized = false;
 };
 

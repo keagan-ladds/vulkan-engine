@@ -305,6 +305,9 @@ Engine::Engine(const EngineConfig& config) : m_config(config)
     // VE_FRAME_GENERATION=0..5: frames DLSS makes up between rendered ones; VE_LOW_LATENCY=0|1|2 (LowLatency).
     if (const char* g = std::getenv("VE_FRAME_GENERATION"); g && *g) rs.frameGeneration = uint32_t(std::clamp(std::atoi(g), 0, 5));
     if (const char* l = std::getenv("VE_LOW_LATENCY"); l && *l) rs.lowLatency = LowLatency(std::clamp(std::atoi(l), 0, 2));
+    // VE_HDR=0 / 1: HDR output; VE_HDR_PEAK=<cd/m2>: the display's brightest.
+    if (const char* h = std::getenv("VE_HDR"); h && *h) rs.hdrOutput = h[0] == '1';
+    if (const char* p = std::getenv("VE_HDR_PEAK"); p && *p) rs.hdrPeak = std::strtof(p, nullptr);
     // VE_CAMERA_PROBE=0 / 1: the reflection probe that follows the camera (A/B frames).
     if (const char* cp = std::getenv("VE_CAMERA_PROBE"); cp && *cp) rs.reflectionProbes.cameraProbe = cp[0] == '1';
     // VE_PROBE_DIFFUSE=0: reflection probes don't light their rooms.
@@ -485,6 +488,7 @@ void Engine::pollEvents()
         m_window->processEvent(e);
     }
     if (m_window->consumeResized()) m_renderer->onResize();
+    if (m_window->consumeRefocused()) m_renderer->onFocus();
     if (m_window->shouldClose()) {
         if (!onCloseRequested || onCloseRequested()) m_running = false;
         else m_window->cancelClose();

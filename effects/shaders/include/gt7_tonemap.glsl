@@ -1,8 +1,10 @@
 // =============================================================================
-// The tone mapping operator of Gran Turismo 7, for an SDR display:
+// The tone mapping operator of Gran Turismo 7, for SDR and HDR displays:
 //
 //   #include "gt7_tonemap.glsl"
-//   vec3 shown = gt7Tonemap(sceneLinear);   // linear 0..1
+//   vec3 shown = gt7Tonemap(sceneLinear);            // linear 0..1
+//   vec3 shown = gt7Tonemap(sceneLinear, headroom);  // linear 0..headroom, the display's
+//                                                    // peak over the picture's white
 //
 // Published by K. Yasutomi, K. Suzuki and H. Uchimura (Polyphony Digital):
 // "Driving Toward Reality: Physically Based Tone Mapping and Perceptual
@@ -19,7 +21,7 @@
 //  - Lets that second version lose its colour as its light nears the display's
 //    peak, so a flame or the sun still burns out to white.
 //
-// Scene-linear 1.0 is the display's white here (GT7_PEAK), so mid grey stays
+// Scene-linear 1.0 is the picture's white here (GT7_WHITE), so mid grey stays
 // where the engine's other tonemappers leave it and a scene keeps its exposure.
 // In the paper 1.0 is 100 cd/m2: the same curve, 1.3 stops of exposure apart.
 //
@@ -51,7 +53,7 @@
 #define GT7_TONEMAP_GLSL
 
 const float GT7_REFERENCE = 100.0;            // cd/m2 of the value 1 inside the operator
-const float GT7_PEAK = 250.0 / GT7_REFERENCE; // the display's white: 250 cd/m2, the paper's figure for SDR
+const float GT7_WHITE = 250.0 / GT7_REFERENCE; // the picture's white, an SDR display's peak: 250 cd/m2, the paper's figure
 const float GT7_MID = 0.538;                  // the toe blends into the straight part up to here
 const float GT7_TOE = 1.28;                   // the toe's power (1 = no toe)
 const float GT7_LINEAR = 0.444;               // the straight part ends at this share of the peak
@@ -94,29 +96,31 @@ const float GT7_TO_PQ = GT7_REFERENCE / 10000.0;
 vec3 gt7ToIctcp(vec3 c) { return GT7_LMS_TO_ICTCP * gt7PqEncode(GT7_2020_TO_LMS * c * GT7_TO_PQ); }
 vec3 gt7FromIctcp(vec3 c) { return GT7_LMS_TO_2020 * gt7PqDecode(GT7_ICTCP_TO_LMS * c) / GT7_TO_PQ; }
 
-// The curve, a channel at a time: toe, straight part, exponential shoulder.
-vec3 gt7Curve(vec3 x)
+// The curve, a channel at a time: toe, straight part, exponential shoulder up to `peak`.
+vec3 gt7Curve(vec3 x, float peak)
 {
     const float k = (GT7_LINEAR - 1.0) / (GT7_SHOULDER - 1.0);
     vec3 low = mix(GT7_MID * pow(x / GT7_MID, vec3(GT7_TOE)), x, smoothstep(0.0, GT7_MID, x));
-    vec3 high = GT7_PEAK * (GT7_LINEAR + k * (1.0 - exp((GT7_LINEAR - x / GT7_PEAK) / k)));
-    return mix(low, high, step(GT7_LINEAR * GT7_PEAK, x));
+    vec3 high = peak * (GT7_LINEAR + k * (1.0 - exp((GT7_LINEAR - x / peak) / k)));
+    return mix(low, high, step(GT7_LINEAR * peak, x));
 }
 
-// Scene-linear Rec.709 (1 = the display's white) -> linear display colour, 0..1.
-vec3 gt7Tonemap(vec3 color)
+// Scene-linear Rec.709 (1 = the picture's white) -> linear display colour, 0..headroom.
+vec3 gt7Tonemap(vec3 color, float headroom)
 {
+    float peak = GT7_WHITE * headroom;
     // (a cap well past white: the sun's disc may be infinite in a half float)
-    vec3 c = GT7_709_TO_2020 * clamp(color, 0.0, 10000.0) * GT7_PEAK;
-    vec3 perChannel = gt7Curve(c);
+    vec3 c = GT7_709_TO_2020 * clamp(color, 0.0, 10000.0) * GT7_WHITE;
+    vec3 perChannel = gt7Curve(c, peak);
 
     vec3 scene = gt7ToIctcp(c);
-    float white = gt7PqEncode(vec3(GT7_PEAK * GT7_TO_PQ)).x; // the ICtCp intensity of the display's white
+    float white = gt7PqEncode(vec3(peak * GT7_TO_PQ)).x; // the ICtCp intensity of the display's peak
     float chroma = 1.0 - smoothstep(GT7_FADE_START, GT7_FADE_END, scene.x / white);
     vec3 keepsHue = gt7FromIctcp(vec3(gt7ToIctcp(perChannel).x, scene.yz * chroma));
 
-    vec3 shown = min(mix(perChannel, keepsHue, GT7_HUE_BLEND), vec3(GT7_PEAK)) / GT7_PEAK;
-    return clamp(GT7_2020_TO_709 * shown, 0.0, 1.0);
+    vec3 shown = min(mix(perChannel, keepsHue, GT7_HUE_BLEND), vec3(peak)) / GT7_WHITE;
+    return clamp(GT7_2020_TO_709 * shown, 0.0, headroom);
 }
+vec3 gt7Tonemap(vec3 color) { return gt7Tonemap(color, 1.0); }
 
 #endif

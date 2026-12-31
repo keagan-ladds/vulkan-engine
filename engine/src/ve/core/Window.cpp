@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <stdexcept>
+#include <utility>
 
 namespace ve {
 
@@ -73,6 +74,10 @@ void Window::processEvent(const SDL_Event& event)
     } else if (event.type == SDL_WINDOWEVENT && m_window) {
         switch (event.window.event) {
         case SDL_WINDOWEVENT_SIZE_CHANGED: m_resized = true; break;
+#if SDL_VERSION_ATLEAST(2, 0, 18)
+        case SDL_WINDOWEVENT_DISPLAY_CHANGED: m_refocused = true; break;
+#endif
+        case SDL_WINDOWEVENT_FOCUS_GAINED: m_refocused = true; break;
         case SDL_WINDOWEVENT_MINIMIZED: m_minimized = true; break;
         case SDL_WINDOWEVENT_RESTORED:
         case SDL_WINDOWEVENT_MAXIMIZED:
@@ -82,6 +87,11 @@ void Window::processEvent(const SDL_Event& event)
         default: break;
         }
     }
+}
+
+bool Window::consumeRefocused()
+{
+    return std::exchange(m_refocused, false);
 }
 
 bool Window::consumeResized()

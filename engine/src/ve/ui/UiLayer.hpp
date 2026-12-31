@@ -86,11 +86,18 @@ class UiPass : public RenderPass {
 public:
     /// Draws `layer`'s ImGui frame; also runs during loading screens.
     explicit UiPass(UiLayer& layer) : RenderPass("UI", RenderStage::Overlay), m_layer(layer) { runsWhileLoading = true; }
+    ~UiPass() override;
     void declare(PassBuilder& builder) override;
     void execute(RenderContext& ctx) override;
 
 private:
+    void createHdrPipeline();
+
     UiLayer& m_layer;
+    // For the backbuffer of HDR displays (made when first drawn; the backend has one for SDR).
+    VkPipeline m_hdrPipeline = VK_NULL_HANDLE;
+    VkPipelineLayout m_hdrLayout = VK_NULL_HANDLE;
+    VkDescriptorSetLayout m_hdrSetLayout = VK_NULL_HANDLE;
 };
 
 } // namespace ve

@@ -31,9 +31,11 @@ DebugLineBuffer& DebugLineBuffer::get()
 DebugLinePass::~DebugLinePass()
 {
     Renderer& r = renderer();
-    r.destroyPipeline(m_visible);
-    r.destroyPipeline(m_hidden);
-    r.destroyPipeline(m_onTop);
+    for (const Pipelines& p : {m_sdr, m_hdr}) {
+        r.destroyPipeline(p.visible);
+        r.destroyPipeline(p.hidden);
+        r.destroyPipeline(p.onTop);
+    }
     Device* device = &r.device();
     for (Buffer b : m_buffers)
         if (b.handle) device->deferDestroy([device, b]() mutable { device->destroyBuffer(b); });
@@ -45,19 +47,25 @@ void DebugLinePass::setup(RenderGraph&)
     for (auto& b : m_buffers)
         b = r.device().createBuffer(sizeof(DebugLine) * kMaxLines, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, MemoryUsage::CpuToGpu,
                                     "debug lines");
+    m_sdr = build(r.swapchain().sdrFormat());
+}
+
+DebugLinePass::Pipelines DebugLinePass::build(VkFormat format)
+{
+    Renderer& r = renderer();
     const VkVertexInputBindingDescription binding{0, sizeof(DebugLine), VK_VERTEX_INPUT_RATE_INSTANCE};
     const VkVertexInputAttributeDescription attrs[3] = {
         {0, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(DebugLine, a)},
         {1, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(DebugLine, b)},
         {2, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(DebugLine, color)},
     };
-    auto build = [&](bool test, VkCompareOp op) {
+    auto make = [&](bool test, VkCompareOp op) {
         VkShaderModule vs = r.loadShader("debug_line.vert");
         VkShaderModule fs = r.loadShader("debug_line.frag");
         VkPipeline p = PipelineBuilder()
                            .shaders(vs, fs)
                            .vertexInput({&binding, 1}, attrs)
-                           .colorAttachment(r.swapchain().format(), BlendMode::AlphaBlend)
+                           .colorAttachment(format, BlendMode::AlphaBlend)
                            .depthAttachment(Renderer::kDepthFormat)
                            .depthTest(test, false, op)
                            .layout(r.pipelineLayout())
@@ -67,9 +75,7 @@ void DebugLinePass::setup(RenderGraph&)
         return p;
     };
     // Reversed Z: nearer = greater.
-    m_visible = build(true, VK_COMPARE_OP_GREATER_OR_EQUAL);
-    m_hidden = build(true, VK_COMPARE_OP_LESS);
-    m_onTop = build(false, VK_COMPARE_OP_ALWAYS);
+    return {make(true, VK_COMPARE_OP_GREATER_OR_EQUAL), make(true, VK_COMPARE_OP_LESS), make(false, VK_COMPARE_OP_ALWAYS)};
 }
 
 void DebugLinePass::prepare(FrameData&)
@@ -97,6 +103,8 @@ void DebugLinePass::execute(RenderContext& ctx)
 {
     if (m_tested + m_untested == 0) return;
     Renderer& r = renderer();
+    if (r.hdrFrame() && !m_hdr.visible) m_hdr = build(r.backbufferFormat());
+    const Pipelines& pipelines = r.hdrFrame() ? m_hdr : m_sdr;
     DepthTarget depth;
     depth.texture = r.outputDepth();
     depth.readOnly = true;
@@ -105,15 +113,15 @@ void DebugLinePass::execute(RenderContext& ctx)
     VkDeviceSize offset = 0;
     vkCmdBindVertexBuffers(ctx.cmd, 0, 1, &vb, &offset);
     if (m_tested > 0) {
-        ctx.bindPipeline(m_hidden);
+        ctx.bindPipeline(pipelines.hidden);
         ctx.push(alpha(0.25f));
         vkCmdDraw(ctx.cmd, 6, m_tested, 0, 0);
-        ctx.bindPipeline(m_visible);
+        ctx.bindPipeline(pipelines.visible);
         ctx.push(alpha(1.0f));
         vkCmdDraw(ctx.cmd, 6, m_tested, 0, 0);
     }
     if (m_untested > 0) {
-        ctx.bindPipeline(m_onTop);
+        ctx.bindPipeline(pipelines.onTop);
         ctx.push(alpha(1.0f));
         vkCmdDraw(ctx.cmd, 6, m_untested, 0, m_tested);
     }

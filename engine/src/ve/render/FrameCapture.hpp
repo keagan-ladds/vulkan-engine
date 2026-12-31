@@ -65,7 +65,8 @@ public:
     /// After the backbuffer was transitioned to TRANSFER_SRC: copies it to the
     /// photo's readback buffer, or to the capture buffer if a headless capture
     /// is due this frame (`headlessTarget` = the offscreen backbuffer).
-    void recordReadback(VkCommandBuffer cmd, bool headless, const Image& headlessTarget, bool loadingFrame);
+    /// @param hdrWhite for an HDR10 target: the light saved as white, in cd/m²; what is brighter is cut off
+    void recordReadback(VkCommandBuffer cmd, bool headless, const Image& headlessTarget, bool loadingFrame, float hdrWhite);
     /// After submitting with `fence`: waits for it if something was read back,
     /// then accumulates the photo sample (may write the photo) or saves the capture.
     void endFrame(VkFence fence, uint64_t frameNumber);
@@ -96,6 +97,7 @@ private:
     /// Headless captures.
     const Image* m_captureSource = nullptr; ///< this frame's image being read back
     Buffer m_captureBuffer;
+    float m_captureHdrWhite = 200.0f; ///< recordReadback()'s hdrWhite
     std::string m_capturePath; ///< non-empty: capture the next headless frame
     bool m_capturePending = false; ///< this frame is read back into m_captureBuffer
     std::string m_envCapturePath;

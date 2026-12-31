@@ -367,6 +367,15 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   every normal. A project that worked around it with a `.texture` file keeps it.
 
 ### Added
+- **HDR output**: `RendererSettings::hdrOutput` shows the picture in HDR on displays in HDR mode (HDR10, or scRGB where that
+  is all there is): lamps, fire and the sun go past white up to the display's peak, the rest stays as bright as in SDR.
+  Off by default, and the SDR picture wherever it can't run (`Renderer::hdrActive()`, `hdrStatus()`): it follows the
+  system's switch when the window gets the keyboard back. `hdrPeak` (0 = what Windows says of the display),
+  `hdrSceneWhite`, `hdrInterfaceWhite`. Every tonemapper, LUT and view LUT works with it; Gran Turismo 7 natively. DLSS
+  Frame Generation runs on HDR10. Photos stay SDR pictures. Shaders: `ve_display.glsl`, `frame.display`. Env `VE_HDR`,
+  `VE_HDR_PEAK`. In video settings and Savanna's settings. Custom passes that draw into `Renderer::backbuffer()` with a
+  pipeline of their own: its format is `backbufferFormat()`, no longer the swapchain's, and changes when HDR goes on or off
+  (`FullscreenPass` sees to it). Tests: `render.hdr_output`, `render.frame_generation_hdr`.
 - **DLSS Frame Generation**: `RendererSettings::frameGeneration` frames made up between every two rendered ones (RTX 40: one,
   RTX 50: several), shown evenly spaced. Off by default and wherever it can't run. Needs `nvngx_dlssg` next to the
   program (copied with `VE_DLSS_SDK_DIR`). Env `VE_FRAME_GENERATION`. Test: `render.frame_generation`.

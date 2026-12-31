@@ -88,6 +88,7 @@ layout(set = 0, binding = 0, std140) uniform VeFrameGlobals {
     vec4 cameraProbe;          // the probe that follows the camera (veCameraProbe): x = older cube, y = newer cube, z = share of the newer, w = range in metres (0 = none)
     uvec4 lightVisibility;     // LightVisibilityPass's textures: sun (x), sky and bounce (y), their depth (z), the first four lamps that cast shadows (w)
     uvec4 lampVisibility;      // x = its texture of the other ray-traced lamps' shadows (VE_INVALID = none this frame: veLampSlot in ve_lighting.glsl), y = indices of the first four (8 bits each), z = how many
+    vec4 display;              // x = how many times brighter than white the display goes (1 = SDR; ve_display.glsl), y = scene white / interface white, z = 1: HDR display
 } frame;
 
 struct VeDirectionalLight {

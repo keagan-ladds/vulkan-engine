@@ -76,6 +76,10 @@ std::vector<VideoSetting> describe()
 #define VE_FIELD(member) [](S& s) -> auto& { return s.member; }
     group = "Display";
     toggle("vsync", "Vertical sync", VE_FIELD(vsync), "Waits for the display's refresh: no tearing, and no more frames than it can show.").rebuild = true;
+    toggle("hdrOutput", "HDR", VE_FIELD(hdrOutput), "Lamps, fire and the sun go past white on displays in HDR mode. The picture is the usual one elsewhere, and in the editor.");
+    number("hdrPeak", "HDR peak brightness", VE_FIELD(hdrPeak), 0.0f, 10000.0f, "The brightest the display gets, in cd/m². 0 = as the system says.");
+    number("hdrSceneWhite", "HDR scene brightness", VE_FIELD(hdrSceneWhite), 80.0f, 500.0f, "HDR only: how bright the scene's white is, in cd/m².");
+    number("hdrInterfaceWhite", "HDR interface brightness", VE_FIELD(hdrInterfaceWhite), 80.0f, 500.0f, "HDR only: how bright white text and menus are, in cd/m².");
 
     group = "Anti-aliasing and upscaling";
     toggle("temporalAA", "Temporal anti-aliasing", VE_FIELD(temporalAA), "Smooths edges, leaves and noise over several frames. Always on while upscaling.");

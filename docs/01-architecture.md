@@ -461,6 +461,35 @@ alone uses the swapchain, so `Device::waitIdle()` first waits for it
 but shows none (`render.frame_generation`). It makes motion smoother, not the
 game quicker to answer: it wants 50 rendered frames a second or more.
 
+**HDR output** (`RendererSettings::hdrOutput`, env `VE_HDR=1`): the swapchain
+is HDR10 (10 bits, Rec.2020, PQ) if the surface offers it, else scRGB, else SDR
+as usual; `Renderer::hdrStatus()` says which and why. Passes then don't draw
+into the swapchain image. `Renderer::backbuffer()` is a float image
+(`HdrBackbuffer`) where colours are linear Rec.709 and 1 is the interface's
+white (`hdrInterfaceWhite`), so the interface, debug lines and custom passes
+blend and look as in SDR. `DisplayEncodePass`, after the interface, turns it
+into the display's signal in `displayTarget()`. In SDR both are the same image
+and that pass does nothing.
+- *Brightness.* `hdrSceneWhite` cd/m2 is what an SDR display shows at its
+  brightest; `hdrPeak` is the display's own (0 = DXGI's word on Windows, 1000
+  elsewhere). Their ratio is `veDisplayHeadroom()` (`frame.display.x`; 1 in
+  SDR). The tonemapping passes write 0 to that. The Gran Turismo 7 curve just
+  ends there. The other curves and view LUTs are made for SDR:
+  `veHdrHighlights()` (`ve_display.glsl`) keeps their dark and mid tones and
+  their hues, and gives back the brightness they press together near white. The
+  grade after the curve (split toning, lift / gamma / gain, LUT) treats a
+  highlight as the same colour at white. Colours stay within Rec.709.
+- *The display.* On Windows `queryHdrDisplay()` asks DXGI whether HDR is on. It
+  is asked again when the window gets the keyboard or changes display.
+- *Frame generation* takes HDR10 only, so it is off with scRGB. `HudlessPass`
+  encodes its copy too.
+- *SDR pictures.* Photos are rendered in SDR. A headless run makes HDR10 frames
+  as if for an HDR display (`render.hdr_output` reads them), and its captures
+  are saved as an SDR display shows them, brighter light cut off at white.
+- A pass with its own pipeline for `backbuffer()` needs one for each
+  `backbufferFormat()`; `FullscreenPass` has both. The editor's view is SDR.
+It costs 0.03 ms at 1080p on an RTX 5070 Ti Laptop.
+
 **Low latency** (`RendererSettings::lowLatency`, env `VE_LOW_LATENCY=0|1|2`;
 `ve/render/Latency.hpp`): before a frame reads its input
 (`Renderer::beginInput()`, first thing in `Engine::step`) it waits until the
@@ -556,7 +585,8 @@ no aliasing and no async compute.
   drawn, negative = a surface the fill-light passes leave alone, so readers of
   the roughness take `abs(w)`; `frame.builtinTextures.z`), `SceneAlbedo` (RGBA8 sRGB: rgb base colour,
   a metallic; DLSS Ray Reconstruction's guides), `DirShadowMap` (D32F 2D array), `PointShadowMap` (D32F cube array),
-  `Backbuffer` (the swapchain image, imported each frame).
+  `Backbuffer` (what goes to the display, imported each frame: the swapchain image, a
+  photo...), `HdrBackbuffer` (what is drawn into instead on an HDR display, see HDR output).
 - A pass has a **stage** (`Shadow 100, Opaque 200, Sky 300, AfterOpaque 400,
   Transparent 500, PostProcess 600, Composite 700, Overlay 800`) plus an
   `order` within the stage. Passes run sorted by (stage, order).
@@ -598,6 +628,7 @@ Default pass list:
 | PostProcess | `BloomPass` | effects |
 | Composite | `CompositePass` (exposure + ACES tonemap + grading → Backbuffer) | engine |
 | Overlay | `UiPass` (ImGui) | engine |
+| Overlay (last) | `DisplayEncodePass` (HDR displays: the finished frame → HDR10 or scRGB), `FrameGenerationPass` | engine |
 
 Passes may transition textures mid-pass with `graph.transition(cmd, id, access)`
 (e.g. AtmospherePass renders the LUT then samples it), and the graph keeps
@@ -2165,10 +2196,10 @@ Optional add-ons built only on public engine APIs:
     above that a shoulder; 60 % of the result keeps the scene's hue (in ICtCp)
     where a curve per channel would bend orange to yellow and blue to cyan,
     until the light nears the display's peak and burns out to white. The paper
-    counts in 100 cd/m2; here scene-linear 1.0 is the display's white (250
+    counts in 100 cd/m2; here scene-linear 1.0 is the picture's white (250
     cd/m2), so mid grey stays 0.18 and a scene keeps its exposure. The curve
-    ends at the SDR display's peak: an HDR one would be another `GT7_PEAK`,
-    once the swapchain can show it. It costs about 25 `pow` / `exp` a pixel and
+    ends at the display's peak: that white in SDR, further up on an HDR
+    display (see HDR output). It costs about 25 `pow` / `exp` a pixel and
     no texture. Test: `render.gt7_tonemap`, against the reference's numbers.
   - It writes `GradedColor` and calls `CompositePass::useGradedInput()` each
     frame, so the composite only adds vignette and dither. Disabling the pass

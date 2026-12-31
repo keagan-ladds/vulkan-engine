@@ -121,6 +121,11 @@ struct FrameGlobals {
     /// one; y = the first four that cast shadows (point light indices, 8 bits
     /// each, the first lowest), z = how many of those there are (0 to 4); w unused.
     glm::uvec4 lampVisibility{~0u, 0u, 0u, 0u};
+    /// The display: x = how many times brighter than the scene's white it goes
+    /// (1 = SDR, and in photos), y = the scene's white over the interface's
+    /// (the backbuffer holds multiples of the latter), z = 1 on an HDR display
+    /// (DisplayEncodePass follows), 0 on others; w unused.
+    glm::vec4 display{1.0f, 1.0f, 0.0f, 0.0f};
 };
 
 /// A directional light as shaders see it (LightBuffer).
