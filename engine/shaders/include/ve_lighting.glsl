@@ -715,7 +715,8 @@ struct VeLightList {
 // The shadows of the ray-traced lamps after the first four, once per pixel
 // (light_visibility_lamps.frag, frame.lampVisibility): VE_LAMP_SLOTS of them, in
 // the order of the pixel's light list, three bits each. A ray-traced shadow is
-// one of 0, 1/4 ... 1 (four rays), so that is all of it. The last channel also
+// one of 0, 1/4 ... 1 (four rays), so that is all of it (light through leaves
+// is rounded to one of them at random). The last channel also
 // says which cluster the list is of, so that every reader walks the same one.
 // Four whole numbers under 2^24, which floats hold exactly.
 // (A lamp's shadow map is not worth a slot: looking it up costs less than this.)

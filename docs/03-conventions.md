@@ -654,6 +654,7 @@ stats); `Renderer::rayTracing().supported()` says whether the GPU can.
 - **Custom shaders:** say how rays see the material, in its `ShaderDesc`:
   ```cpp
   desc.rayTracing = ve::RayTracedSurface::Standard; // StandardMaterial params/texture layout (default)
+  desc.rayTracing = ve::RayTracedSurface::Terrain;  // the terrain's splat layers (its own layout; the engine's use)
   desc.rayTracing = ve::RayTracedSurface::Constant; // a flat colour:
   desc.rayTracingAlbedo = {0.3f, 0.25f, 0.17f};
   desc.rayTracing = ve::RayTracedSurface::None;     // invisible to rays (it keeps shadow-map shadows)

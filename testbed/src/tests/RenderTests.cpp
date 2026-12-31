@@ -2496,6 +2496,7 @@ class GrassShadowOffScreen : public Test {
         if (!m_sun) return ctx.fail("no sun");
         m_pass->enabled = m_shot == 0;
         if (!m_armed) {
+            if (ve::GameObject::renderer().compileStatus().busy()) return; // (the grass appears once its shaders are there)
             if (++m_wait < 20) return;
             m_probe->arm();
             m_armed = true;
@@ -3345,6 +3346,165 @@ class VendorUpscalerFallback : public Test {
 };
 TB_TEST(VendorUpscalerFallback, "render.vendor_upscaler_fallback",
         "DLSS, FSR and XeSS run, or say why not and temporal AA upscales at their render size instead");
+
+/// Upscaler::Auto takes an upscaler that runs here (never "Auto" itself), at
+/// the size its quality mode says, and DLSS and FSR sample textures sharper by
+/// RendererSettings::upscaleTextureBias on top of what the smaller size asks for.
+class UpscalerAuto : public Test {
+    ve::RendererSettings m_before;
+    int m_frame = 0;
+
+    void setup(Context& ctx) override
+    {
+        ve::RendererSettings& s = ve::GameObject::renderer().settings();
+        m_before = s;
+        s.upscaler = ve::Upscaler::Auto;
+        s.upscaleQuality = ve::UpscaleQuality::Performance;
+        s.renderScale = 1.0f; // (Temporal's own: Auto must not use it)
+        s.upscaleTextureBias = -0.75f;
+        ctx.lookAt({0.0f, 3.0f, 7.0f}, {0.0f, 1.0f, 0.0f});
+    }
+    ~UpscalerAuto() override { ve::GameObject::renderer().settings() = m_before; }
+    void update(Context& ctx, float) override
+    {
+        if (++m_frame < 6) return;
+        ve::Renderer& r = ve::GameObject::renderer();
+        const ve::Upscaler chosen = r.chosenUpscaler();
+        const ve::VendorUpscaler* vendor = r.vendorUpscaler(chosen);
+        ctx.check("it stands for an upscaler that runs here", chosen == ve::Upscaler::Temporal || (vendor && vendor->available() && r.activeVendorUpscaler() == vendor),
+                  vendor ? vendor->name() : "temporal AA");
+        if (chosen == ve::Upscaler::Temporal)
+            ctx.check("temporal only where none of the others runs", !r.vendorUpscaler(ve::Upscaler::Fsr)->available() && !r.vendorUpscaler(ve::Upscaler::Xess)->available() &&
+                                                                         !r.dlss().available());
+        const float ratio = float(r.renderExtent().width) / float(r.outputExtent().width);
+        ctx.check("it renders at the quality mode's size (Performance: half)", std::abs(ratio - 0.5f) < 0.02f, fmt(ratio, 3));
+        const float bias = r.frameData().globals.jitter.z;
+        const float expected = std::log2(ratio) - (chosen == ve::Upscaler::Dlss || chosen == ve::Upscaler::Fsr ? 0.75f : 0.0f);
+        ctx.check("textures are sampled as sharp as it asks for", std::abs(bias - expected) < 0.01f, fmt(bias, 2) + " mips, expected " + fmt(expected, 2));
+        ctx.pass();
+    }
+};
+TB_TEST(UpscalerAuto, "render.upscaler_auto", "Upscaler::Auto takes the best upscaler this computer runs, at the quality mode's size and with its texture bias");
+
+/// DLSS Frame Generation: a glowing box moves across a still view; the frame
+/// made up between two rendered ones must show it halfway between where they
+/// do. Where the GPU can't, the setting does nothing. (Headless: the images are made but not shown.)
+class FrameGeneration : public Test {
+    /// Copies the frame and what was generated before it, for two frames in a row.
+    class Reader : public ve::RenderPass {
+    public:
+        Reader() : RenderPass("Testbed frame generation reader", ve::RenderStage::Overlay, 1 << 21) {}
+        ~Reader() override
+        {
+            for (ve::Buffer& b : buffers) renderer().device().destroyBuffer(b);
+        }
+        void declare(ve::PassBuilder& b) override
+        {
+            if (renderer().frameImages()) b.use(renderer().backbuffer(), ve::Access::TransferSrc);
+        }
+        void execute(ve::RenderContext& ctx) override
+        {
+            const auto* images = renderer().frameImages();
+            if (!images || left == 0) return;
+            const auto copy = [&](const ve::Image& image, ve::Buffer& to) {
+                width = image.extent.width, height = image.extent.height;
+                if (!to.handle)
+                    to = renderer().device().createBuffer(VkDeviceSize(width) * height * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT, ve::MemoryUsage::GpuToCpu, "testbed frame");
+                VkBufferImageCopy region{};
+                region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+                region.imageExtent = image.extent;
+                vkCmdCopyImageToBuffer(ctx.cmd, image.handle, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, to.handle, 1, &region);
+            };
+            bgr = images->rendered.format == VK_FORMAT_B8G8R8A8_SRGB || images->rendered.format == VK_FORMAT_B8G8R8A8_UNORM;
+            if (left == 2) copy(images->rendered, buffers[0]);
+            if (left == 1) {
+                copy(images->generated[0], buffers[1]);
+                copy(images->rendered, buffers[2]);
+                last = ctx.frame->frameNumber;
+            }
+            --left;
+        }
+        /// Mean x (pixels) of the green box in the image of buffer `i`, and how many pixels it has.
+        std::pair<float, int> box(int i) const
+        {
+            const auto* px = static_cast<const uint8_t*>(buffers[i].mapped);
+            double sum = 0.0;
+            int n = 0;
+            for (uint32_t y = 0; y < height; ++y)
+                for (uint32_t x = 0; x < width; ++x) {
+                    const uint8_t* p = px + (size_t(y) * width + x) * 4;
+                    if (p[1] > 150 && p[0] < 110 && p[2] < 110) sum += x, ++n;
+                }
+            return {n ? float(sum / n) : -1.0f, n};
+        }
+        ve::Buffer buffers[3];
+        uint32_t width = 0, height = 0;
+        uint64_t last = 0;
+        int left = 0;
+        bool bgr = false;
+    };
+    ve::RendererSettings m_before;
+    Reader* m_reader = nullptr;
+    ve::GameObject* m_box = nullptr;
+    int m_frame = 0, m_off = 0;
+    uint64_t m_shown = 0, m_rendered = 0; ///< presented and rendered frames when it had settled
+
+    void setup(Context& ctx) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        m_before = r.settings();
+        r.settings().frameGeneration = 1;
+        m_reader = &r.graph().addPass<Reader>();
+        auto mat = r.createStandardMaterial();
+        mat->setBaseColor({0.0f, 0.3f, 0.0f, 1.0f}).setEmissive({0.0f, 1.0f, 0.0f}, 1.5f);
+        m_box = &ctx.spawn("Box");
+        m_box->addComponent<ve::MeshRenderer>(ve::Mesh::create(r, ve::primitives::cube({1.2f, 1.2f, 1.2f})), mat);
+        ctx.lookAt({0.0f, 2.0f, 9.0f}, {0.0f, 1.5f, 0.0f});
+    }
+    ~FrameGeneration() override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        r.settings() = m_before;
+        if (m_reader) r.graph().removePass(*m_reader);
+    }
+    void update(Context& ctx, float) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        // (Back and forth is no use: DLSS needs steady motion. It crosses the view in 60 frames, again and again until the shaders are there.)
+        m_box->transform().setPosition({-3.5f + 0.12f * float(m_frame % 60), 1.5f, 0.0f});
+        if (m_frame % 60 == 0 && r.compileStatus().busy()) return;
+        ++m_frame;
+        if (m_frame == 4 && r.generatedFrames() == 0) {
+            ctx.check("without a GPU for it the setting does nothing", r.dlss().maxGeneratedFrames() == 0 && !r.frameImages(), r.dlss().frameGenerationStatus());
+            ctx.pass();
+            return;
+        }
+        if (m_off > 0) { // switched off again: frames go straight to the window
+            if (m_frame < m_off + 4) return;
+            ctx.check("switched off, it stops", r.generatedFrames() == 0 && !r.frameImages());
+            ctx.pass();
+            return;
+        }
+        if (m_frame == 5) r.onResize(); // (a new swapchain while it runs)
+        if (m_frame == 10) m_shown = r.presentedFrames(), m_rendered = r.frameNumber();
+        if (m_frame == 30) m_reader->left = 2;
+        if (m_frame < 30 || m_reader->left > 0 || r.frameNumber() <= m_reader->last + ve::Device::kFramesInFlight) return;
+        const auto before = m_reader->box(0), between = m_reader->box(1), after = m_reader->box(2);
+        ctx.check("the box moved between the rendered frames", before.second > 100 && after.first > before.first + 3.0f,
+                  fmt(before.first, 1) + " -> " + fmt(after.first, 1) + " px");
+        const float at = (between.first - before.first) / std::max(after.first - before.first, 0.01f);
+        ctx.check("the frame made up between them shows it halfway", std::abs(at - 0.5f) < 0.15f && std::abs(between.second - after.second) < after.second / 4,
+                  fmt(at * 100.0f, 0) + " % of the way, " + std::to_string(between.second) + " px of " + std::to_string(after.second));
+        if (!r.settings().headless) { // (VE_HEADLESS=0: on screen)
+            const uint64_t shown = r.presentedFrames() - m_shown, rendered = r.frameNumber() - m_rendered;
+            ctx.check("twice as many frames are shown as rendered", shown + 6 >= 2 * rendered && shown <= 2 * rendered + 6,
+                      std::to_string(shown) + " shown, " + std::to_string(rendered) + " rendered");
+        }
+        r.settings().frameGeneration = 0;
+        m_off = m_frame;
+    }
+};
+TB_TEST(FrameGeneration, "render.frame_generation", "DLSS Frame Generation puts a moving box halfway between two rendered frames, and stays off where it can't run");
 
 /// Ray Reconstruction's guides from the G-buffer, for three materials (red
 /// plastic, gold, half-metal grey) and the sky: SceneAlbedo holds each base

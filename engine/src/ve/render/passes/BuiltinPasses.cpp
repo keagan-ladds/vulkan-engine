@@ -961,7 +961,8 @@ void UpscalePass::prepare(FrameData&)
     else if (r.activeVendorUpscaler()) m_mode = Mode::Vendor;
     else if (r.temporalAAActive()) m_mode = Mode::DepthOnly; // TAA wrote PostColor
     else m_mode = Mode::Blit;
-    if (m_mode == Mode::Vendor && m_motion == kNoTexture)
+    m_drawMotion = m_mode == Mode::Vendor || r.generatedFrames() > 0;
+    if (m_drawMotion && m_motion == kNoTexture)
         m_motion = graph().createTexture("UpscaleMotion", {.format = VK_FORMAT_R16G16_SFLOAT, .sampler = SamplerType::NearestClamp});
     m_guides = r.rayReconstructionActive() || buildRayReconstructionGuides;
     m_hitDistance = std::exchange(specularHitDistance, kNoTexture); // (set by the reflections, earlier in this frame)
@@ -983,6 +984,12 @@ void UpscalePass::declare(PassBuilder& b)
         b.use(m_specularGuide, Access::ColorAttachment);
         b.use(m_normalGuide, Access::ColorAttachment);
         if (m_hitDistance != kNoTexture) b.use(m_hitDistance, Access::Sampled);
+        if (const auto* opaque = graph().findPass<OpaqueColorPass>(); opaque && opaque->copy() != kNoTexture) b.use(opaque->copy(), Access::Sampled);
+    }
+    if (m_drawMotion) {
+        b.use(r.sceneDepth(), Access::Sampled);
+        if (auto* v = graph().findPass<VelocityPass>(); v && v->enabled) b.use(v->velocity(), Access::Sampled);
+        b.use(m_motion, Access::ColorAttachment);
     }
     if (m_mode == Mode::Off) return;
     b.use(r.sceneDepth(), Access::Sampled);
@@ -992,10 +999,123 @@ void UpscalePass::declare(PassBuilder& b)
         b.use(r.postColor(), Access::TransferDst);
     } else if (m_mode == Mode::Vendor) {
         b.use(r.sceneColor(), Access::Sampled);
-        if (auto* v = graph().findPass<VelocityPass>(); v && v->enabled) b.use(v->velocity(), Access::Sampled);
-        b.use(m_motion, Access::ColorAttachment);
         b.use(r.postColor(), Access::StorageWrite);
     }
+}
+
+void HudlessPass::declare(PassBuilder& b)
+{
+    if (renderer().generatedFrames() > 0) b.use(renderer().backbuffer(), Access::TransferSrc);
+}
+
+void HudlessPass::execute(RenderContext& ctx)
+{
+    Renderer& r = renderer();
+    if (r.generatedFrames() == 0) return;
+    const FramePresenter::Frame& f = *r.frameImages();
+    const VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    vk::imageBarrier(ctx.cmd, f.hudless.handle, range, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                     VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_NONE, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+    VkImageCopy region{};
+    region.srcSubresource = region.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    region.extent = f.rendered.extent;
+    vkCmdCopyImage(ctx.cmd, f.rendered.handle, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, f.hudless.handle,
+                   VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+    vk::imageBarrier(ctx.cmd, f.hudless.handle, range, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                     VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                     VK_ACCESS_2_SHADER_READ_BIT);
+}
+
+void FrameGenerationPass::declare(PassBuilder& b)
+{
+    Renderer& r = renderer();
+    if (r.generatedFrames() == 0) return;
+    b.use(r.backbuffer(), Access::Sampled);
+    b.use(r.sceneDepth(), Access::Sampled);
+    if (const auto* up = graph().findPass<UpscalePass>(); up && up->motion() != kNoTexture) b.use(up->motion(), Access::Sampled);
+}
+
+void FrameGenerationPass::execute(RenderContext& ctx)
+{
+    Renderer& r = renderer();
+    m_made = 0;
+    const uint32_t count = r.generatedFrames();
+    if (count == 0) return;
+    const auto* up = graph().findPass<UpscalePass>();
+    if (!up || up->motion() == kNoTexture) return;
+    const FramePresenter::Frame& images = *r.frameImages();
+    const GraphTexture& depth = graph().get(r.sceneDepth());
+    const GraphTexture& motion = graph().get(up->motion());
+    const GraphTexture& frame = graph().get(r.backbuffer());
+    const FrameData& f = *ctx.frame;
+
+    const VkExtent2D size{images.rendered.extent.width, images.rendered.extent.height};
+    auto plain = [&](const Image& i, VkImageView view) {
+        return UpscaleImage{i.handle, view, images.hudless.format, size, VK_IMAGE_ASPECT_COLOR_BIT};
+    };
+    FrameGenerationInputs in;
+    in.frame = plain(images.rendered, images.rendered.secondView);
+    in.hudless = plain(images.hudless, images.hudless.view);
+    in.depth = imageRef(depth);
+    in.motion = imageRef(motion);
+    in.count = count;
+    in.jitter = glm::vec2(f.globals.jitter) * glm::vec2(f.globals.screenSize);
+    in.viewToClip = f.camera.proj;
+    in.clipToPrevClip = f.globals.prevViewProj * glm::inverse(f.camera.viewProjNoJitter);
+    in.position = f.camera.position;
+    in.up = f.camera.up;
+    in.right = f.camera.right;
+    in.forward = f.camera.forward;
+    in.nearPlane = f.camera.nearPlane;
+    in.farPlane = f.camera.farPlane;
+    in.fovY = f.camera.fovY;
+    in.aspect = f.camera.aspect;
+    in.reset = f.frameNumber != m_lastFrame + 1;
+    m_lastFrame = f.frameNumber;
+
+    const GraphTexture* inputs[] = {&depth, &motion, &frame};
+    for (const GraphTexture* t : inputs) ngxInputBarrier(ctx.cmd, *t, true);
+    const VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    bool ok = true;
+    for (uint32_t i = 0; i < count; ++i) {
+        const Image& out = images.generated[i];
+        vk::imageBarrier(ctx.cmd, out.handle, range, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                         VK_ACCESS_2_NONE, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_SHADER_WRITE_BIT | VK_ACCESS_2_SHADER_READ_BIT);
+        in.output = plain(out, out.view);
+        in.index = i + 1;
+        ok = ok && r.dlss().generateFrame(ctx.cmd, in);
+        vk::imageBarrier(ctx.cmd, out.handle, range, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                         VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_WRITE_BIT, VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+                         VK_ACCESS_2_TRANSFER_READ_BIT);
+    }
+    for (const GraphTexture* t : inputs) ngxInputBarrier(ctx.cmd, *t, false);
+    m_made = ok && !in.reset ? count : 0;
+}
+
+void OpaqueColorPass::prepare(FrameData&)
+{
+    m_active = renderer().rayReconstructionActive();
+    if (m_active && m_copy == kNoTexture)
+        m_copy = graph().createTexture("RROpaqueColor", {.format = Renderer::kSceneColorFormat, .sampler = SamplerType::NearestClamp});
+}
+
+void OpaqueColorPass::declare(PassBuilder& b)
+{
+    if (!m_active) return;
+    b.use(renderer().sceneColor(), Access::TransferSrc);
+    b.use(m_copy, Access::TransferDst);
+}
+
+void OpaqueColorPass::execute(RenderContext& ctx)
+{
+    if (!m_active) return;
+    const GraphTexture& src = graph().get(renderer().sceneColor());
+    const GraphTexture& dst = graph().get(m_copy);
+    VkImageCopy region{};
+    region.srcSubresource = region.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    region.extent = {src.extent.width, src.extent.height, 1};
+    vkCmdCopyImage(ctx.cmd, src.image.handle, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst.image.handle,
+                   VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
 }
 
 void UpscalePass::blit(RenderContext& ctx)
@@ -1025,6 +1145,12 @@ void UpscalePass::execute(RenderContext& ctx)
         g.transition(ctx.cmd, m_specularGuide, Access::Sampled);
         g.transition(ctx.cmd, m_normalGuide, Access::Sampled);
     }
+    const uint32_t depthIndex = m_drawMotion || m_mode != Mode::Off ? g.sampled(r.sceneDepth()) : ~0u;
+    if (m_drawMotion) { // motion for every pixel: VelocityPass's where something moved, else the camera's
+        const auto* vel = g.findPass<VelocityPass>();
+        ctx.fullscreen({{m_motion}}, m_motionPipeline, MotionPush{depthIndex, vel && vel->enabled ? g.sampled(vel->velocity()) : ~0u});
+        g.transition(ctx.cmd, m_motion, Access::Sampled);
+    }
     if (m_mode == Mode::Off) return;
 
     // Output-sized depth for what's drawn over the output (debug lines).
@@ -1032,7 +1158,6 @@ void UpscalePass::execute(RenderContext& ctx)
     depth.texture = r.outputDepth();
     ctx.beginRendering({}, depth);
     ctx.bindPipeline(m_depthPipeline);
-    const uint32_t depthIndex = g.sampled(r.sceneDepth());
     ctx.push(depthIndex);
     ctx.drawFullscreen();
     ctx.endRendering();
@@ -1044,24 +1169,21 @@ void UpscalePass::execute(RenderContext& ctx)
     if (m_mode != Mode::Vendor) return;
     VendorUpscaler* vendor = r.activeVendorUpscaler();
 
-    // 1. Motion for every pixel: VelocityPass's where something moved, else the camera's.
-    const auto* vel = g.findPass<VelocityPass>();
-    ctx.fullscreen({{m_motion}}, m_motionPipeline,
-                   MotionPush{depthIndex, vel && vel->enabled ? g.sampled(vel->velocity()) : ~0u});
-    g.transition(ctx.cmd, m_motion, Access::Sampled);
-
-    // 2. The vendor upscaler: inputs in SHADER_READ_ONLY_OPTIMAL, output in GENERAL.
+    // The vendor upscaler: inputs in SHADER_READ_ONLY_OPTIMAL, output in GENERAL.
     const GraphTexture& color = g.get(r.sceneColor());
     const GraphTexture& sceneDepth = g.get(r.sceneDepth());
     const GraphTexture& motion = g.get(m_motion);
     const GraphTexture& out = g.get(r.postColor());
     std::vector<const GraphTexture*> inputs{&color, &sceneDepth, &motion};
     const bool rr = r.rayReconstructionActive() && vendor->supportsRayReconstruction();
+    const auto* opaquePass = g.findPass<OpaqueColorPass>();
+    const TextureId opaque = rr && opaquePass ? opaquePass->copy() : kNoTexture;
     if (rr) {
         inputs.push_back(&g.get(m_diffuseGuide));
         inputs.push_back(&g.get(m_specularGuide));
         inputs.push_back(&g.get(m_normalGuide));
         if (m_hitDistance != kNoTexture) inputs.push_back(&g.get(m_hitDistance));
+        if (opaque != kNoTexture) inputs.push_back(&g.get(opaque));
     }
     for (const GraphTexture* t : inputs) ngxInputBarrier(ctx.cmd, *t, true);
     const FrameData& f = *ctx.frame;
@@ -1076,6 +1198,7 @@ void UpscalePass::execute(RenderContext& ctx)
         in.specularAlbedo = imageRef(g.get(m_specularGuide));
         in.normals = imageRef(g.get(m_normalGuide));
         if (m_hitDistance != kNoTexture) in.specularHitDistance = imageRef(g.get(m_hitDistance));
+        if (opaque != kNoTexture) in.colorBeforeTransparency = imageRef(g.get(opaque));
         in.worldToView = f.camera.view;
         in.viewToClip = f.camera.proj;
     }
@@ -1088,7 +1211,7 @@ void UpscalePass::execute(RenderContext& ctx)
     in.jitter = glm::vec2(f.globals.jitter) * glm::vec2(f.globals.screenSize) * jitterSign;
     in.reset = f.frameNumber != m_lastVendorFrame + 1 || vendor != m_lastVendor;
     in.quality = r.settings().upscaleQuality;
-    in.preset = r.settings().dlssPreset;
+    in.preset = rr ? r.settings().dlssRayReconstructionPreset : r.settings().dlssPreset;
     in.sharpness = r.settings().upscaleSharpness;
     in.frameTimeMs = std::max(0.1f, f.deltaTime * 1000.0f);
     in.cameraNear = f.camera.nearPlane;
@@ -1106,25 +1229,29 @@ void UpscalePass::onGui()
     Renderer& r = renderer();
     RendererSettings& s = r.settings();
     int upscaler = int(s.upscaler);
-    if (ImGui::Combo("Upscaler", &upscaler, "None (native)\0Temporal (TAA)\0DLSS\0FSR\0XeSS\0")) s.upscaler = Upscaler(upscaler);
+    if (ImGui::Combo("Upscaler", &upscaler, "None (native)\0Temporal (TAA)\0DLSS\0FSR\0XeSS\0Automatic\0")) s.upscaler = Upscaler(upscaler);
     if (s.upscaler == Upscaler::Temporal) ImGui::SliderFloat("Render scale", &s.renderScale, 0.33f, 1.0f, "%.2f");
-    if (VendorUpscaler* vendor = r.vendorUpscaler(s.upscaler)) {
+    if (VendorUpscaler* vendor = r.vendorUpscaler(r.chosenUpscaler())) {
         int q = int(s.upscaleQuality);
         if (ImGui::Combo("Mode", &q, "Native AA\0Quality\0Balanced\0Performance\0Ultra Performance\0"))
             s.upscaleQuality = UpscaleQuality(q);
-        if (s.upscaler == Upscaler::Dlss) {
+        if (r.chosenUpscaler() == Upscaler::Dlss) {
             static const char* kPresets[] = {"Default", "J", "K", "L", "M"};
             int preset = s.dlssPreset >= 10 && s.dlssPreset <= 13 ? int(s.dlssPreset) - 9 : 0;
             if (ImGui::Combo("DLSS preset", &preset, kPresets, IM_ARRAYSIZE(kPresets))) s.dlssPreset = preset == 0 ? 0u : uint32_t(preset + 9);
         }
-        if (s.upscaler == Upscaler::Fsr) ImGui::SliderFloat("Sharpness", &s.upscaleSharpness, 0.0f, 1.0f, "%.2f");
+        if (r.chosenUpscaler() == Upscaler::Fsr) ImGui::SliderFloat("Sharpness", &s.upscaleSharpness, 0.0f, 1.0f, "%.2f");
+        if (r.chosenUpscaler() != Upscaler::Xess) ImGui::SliderFloat("Texture detail", &s.upscaleTextureBias, -1.5f, 0.0f, "%.2f mips");
         ImGui::TextDisabled("%s", vendor->status().c_str());
-        if (s.upscaler == Upscaler::Dlss) {
+        if (r.chosenUpscaler() == Upscaler::Dlss) {
             ImGui::Checkbox("Ray Reconstruction", &s.dlssRayReconstruction);
             ImGui::SameLine();
             ImGui::TextDisabled("%s", r.rayReconstructionActive()      ? "(running)"
                                       : !r.rayTracing().active()       ? "(needs ray tracing)"
                                                                        : r.dlss().rayReconstructionStatus().c_str());
+            static const char* kRRPresets[] = {"Default", "D", "E", "F"};
+            int rrPreset = s.dlssRayReconstructionPreset >= 4 && s.dlssRayReconstructionPreset <= 6 ? int(s.dlssRayReconstructionPreset) - 3 : 0;
+            if (ImGui::Combo("RR preset", &rrPreset, kRRPresets, IM_ARRAYSIZE(kRRPresets))) s.dlssRayReconstructionPreset = rrPreset == 0 ? 0u : uint32_t(rrPreset + 3);
             ImGui::Checkbox("Build RR guides", &buildRayReconstructionGuides);
         }
         bool flipX = jitterSign.x < 0.0f, flipY = jitterSign.y < 0.0f;
@@ -1132,6 +1259,13 @@ void UpscalePass::onGui()
         ImGui::SameLine();
         if (ImGui::Checkbox("Flip jitter Y", &flipY)) jitterSign.y = flipY ? -1.0f : 1.0f;
     }
+    int generate = int(s.frameGeneration);
+    if (ImGui::SliderInt("Generated frames", &generate, 0, int(std::max(1u, r.dlss().maxGeneratedFrames())))) s.frameGeneration = uint32_t(std::max(generate, 0));
+    if (s.frameGeneration > 0) ImGui::TextDisabled(r.generatedFrames() > 0 ? "%s, running" : "%s", r.dlss().frameGenerationStatus().c_str());
+    int latency = int(s.lowLatency);
+    if (ImGui::Combo("Low latency", &latency, "Off\0On\0On + boost\0")) s.lowLatency = LowLatency(latency);
+    ImGui::SameLine();
+    ImGui::TextDisabled(r.latency().reflex() ? "(NVIDIA Reflex)" : "(waits for the GPU)");
     const VkExtent2D in = r.renderExtent(), out = r.outputExtent();
     static const char* kActive[] = {"none", "temporal AA", "DLSS", "FSR", "XeSS"};
     ImGui::Text("Scene %ux%u -> output %ux%u (%s)", in.width, in.height, out.width, out.height,

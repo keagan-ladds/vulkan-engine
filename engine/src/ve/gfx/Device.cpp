@@ -451,6 +451,7 @@ void Device::pickPhysicalDevice()
             bestScore = score;
             m_physicalDevice = gpu;
             m_graphicsFamily = family;
+            m_graphicsQueues = families[family].queueCount;
             m_properties = props;
         }
     }
@@ -520,6 +521,7 @@ void Device::createLogicalDevice(const OptionalExtensions& optional)
     enable.v12.shaderSampledImageArrayNonUniformIndexing = VK_TRUE;
     enable.v12.shaderStorageImageArrayNonUniformIndexing = supported.v12.shaderStorageImageArrayNonUniformIndexing;
     enable.v12.scalarBlockLayout = supported.v12.scalarBlockLayout;
+    enable.v12.timelineSemaphore = VK_TRUE; // (every Vulkan 1.2 device has them)
     enable.v12.hostQueryReset = supported.v12.hostQueryReset;
     enable.v13.dynamicRendering = VK_TRUE;
     enable.v13.synchronization2 = VK_TRUE;
@@ -528,15 +530,30 @@ void Device::createLogicalDevice(const OptionalExtensions& optional)
     enable.v13.shaderDemoteToHelperInvocation = VK_TRUE;
     if (optional.bufferDeviceAddress) enable.v12.bufferDeviceAddress = supported.v12.bufferDeviceAddress;
 
-    const float priority = 1.0f;
+    const float priorities[2] = {1.0f, 1.0f};
     VkDeviceQueueCreateInfo queueInfo{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
     queueInfo.queueFamilyIndex = m_graphicsFamily;
-    queueInfo.queueCount = 1;
-    queueInfo.pQueuePriorities = &priority;
+    queueInfo.queueCount = std::min(m_graphicsQueues, 2u); // the second: presentQueue()
+    queueInfo.pQueuePriorities = priorities;
 
     // Optional extensions / features asked for by plugins (DLSS, XeSS) when the GPU has them.
     std::vector<std::string> optionalDevice = optional.device;
     void* featureChain = &enable.core;
+    VkPhysicalDevicePresentIdFeaturesKHR presentId{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_FEATURES_KHR};
+    const char* reflexWanted = std::getenv("VE_REFLEX");
+    if (!(reflexWanted && reflexWanted[0] == '0') && hasDeviceExtension(m_physicalDevice, VK_NV_LOW_LATENCY_2_EXTENSION_NAME) &&
+        hasDeviceExtension(m_physicalDevice, VK_KHR_PRESENT_ID_EXTENSION_NAME)) {
+        VkPhysicalDeviceFeatures2 query{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+        query.pNext = &presentId;
+        vkGetPhysicalDeviceFeatures2(m_physicalDevice, &query);
+        if (presentId.presentId) {
+            m_features.reflex = true;
+            extensions.push_back(VK_NV_LOW_LATENCY_2_EXTENSION_NAME);
+            extensions.push_back(VK_KHR_PRESENT_ID_EXTENSION_NAME);
+            presentId.pNext = featureChain;
+            featureChain = &presentId;
+        }
+    }
     if (optional.beforeDeviceCreate) optional.beforeDeviceCreate(m_instance, m_physicalDevice, optionalDevice, &featureChain);
     if (!optionalDevice.empty()) {
         uint32_t n = 0;
@@ -566,6 +583,7 @@ void Device::createLogicalDevice(const OptionalExtensions& optional)
     info.ppEnabledExtensionNames = extensions.data();
     VK_CHECK(vkCreateDevice(m_physicalDevice, &info, nullptr, &m_device));
     vkGetDeviceQueue(m_device, m_graphicsFamily, 0, &m_graphicsQueue);
+    if (queueInfo.queueCount > 1) vkGetDeviceQueue(m_device, m_graphicsFamily, 1, &m_presentQueue);
 
     if (m_features.rayTracing) {
         auto load = [&](auto& fn, const char* name) {
@@ -636,6 +654,7 @@ void Device::flushDeletions()
 
 void Device::waitIdle() const
 {
+    if (beforeWaitIdle) beforeWaitIdle();
     vkDeviceWaitIdle(m_device);
 }
 
@@ -900,11 +919,15 @@ Image Device::createImage(const ImageDesc& desc)
         info.flags |= VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT;
     }
 
+    if (desc.secondFormat != VK_FORMAT_UNDEFINED) info.flags |= VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT;
+
     VmaAllocationCreateInfo alloc{};
     alloc.usage = VMA_MEMORY_USAGE_AUTO; // VMA picks device-local memory for optimal-tiling images
     VK_CHECK(vmaCreateImage(m_allocator, &info, &alloc, &img.handle, &img.allocation, nullptr));
 
     img.view = createImageView(img.handle, desc.format, desc.viewType, img.aspect, 0, desc.mipLevels, 0, desc.layers, desc.swizzle);
+    if (desc.secondFormat != VK_FORMAT_UNDEFINED)
+        img.secondView = createImageView(img.handle, desc.secondFormat, desc.viewType, img.aspect, 0, desc.mipLevels, 0, desc.layers);
     if (desc.perLayerViews) {
         img.layerViews.resize(desc.layers);
         for (uint32_t i = 0; i < desc.layers; ++i) {
@@ -921,6 +944,7 @@ void Device::destroyImage(Image& image)
 {
     for (VkImageView v : image.layerViews) vkDestroyImageView(m_device, v, nullptr);
     if (image.view) vkDestroyImageView(m_device, image.view, nullptr);
+    if (image.secondView) vkDestroyImageView(m_device, image.secondView, nullptr);
     if (image.handle) vmaDestroyImage(m_allocator, image.handle, image.allocation);
     image = Image{};
 }

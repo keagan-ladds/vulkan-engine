@@ -97,7 +97,11 @@ private:
         float mouse = 0.4f; // 0..1 -> sensitivity
         float fov = 0.25f;  // 0..1 -> 55..95 degrees (65)
         bool taa = true, help = true;
-        int upscaling = 0; // kModes (MainMenu.cpp): off, temporal 75 %, DLSS quality / balanced / performance, FSR / XeSS quality
+        int upscaling = 0; // kModes (MainMenu.cpp): off, temporal 75 %, DLSS quality / balanced / performance, FSR / XeSS quality, automatic, DLAA, DLSS ultra performance
+        bool rayTracing = true;         // rays for shadows, light and reflections (GPUs that have them)
+        bool rayReconstruction = false; // DLSS Ray Reconstruction (with a DLSS mode and ray tracing)
+        int frameGeneration = 0;        // frames DLSS makes up between two rendered ones
+        int lowLatency = 0;             // ve::LowLatency
         bool backlit = true; // leaves lit through from behind (standard material translucency)
         std::string playerName = "Player", address = "127.0.0.1";
         int port = 7777;

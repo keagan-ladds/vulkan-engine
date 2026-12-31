@@ -42,7 +42,7 @@ struct UpscaleInputs {
     glm::vec2 jitter{0.0f};
     bool reset = false;      ///< Drop the history (first frame, after a gap or a cut).
     UpscaleQuality quality = UpscaleQuality::Quality; ///< The mode (vendor state is recreated when it changes).
-    uint32_t preset = 0;     ///< DLSS: NGX render preset hint (0 = default, 10..13 = J..M).
+    uint32_t preset = 0;     ///< DLSS: NGX render preset hint (0 = default, 10..13 = J..M; with rayReconstruction 4..6 = D..F).
     float sharpness = 0.0f;  ///< FSR: RCAS sharpening 0..1 (0 = off).
     float frameTimeMs = 16.7f; ///< Time since the last frame in milliseconds (FSR).
     float cameraNear = 0.1f; ///< Camera near plane in metres (FSR).
@@ -59,6 +59,9 @@ struct UpscaleInputs {
     /// Metres from each surface to what it reflects (render size; 65504 = the sky, 0 = no reflection traced),
     /// SHADER_READ_ONLY_OPTIMAL. A null view: not available, reflections then move with their surface.
     UpscaleImage specularHitDistance;
+    /// The scene before transparent things (particles, glass, water) were drawn over it (render size and format of
+    /// `color`), SHADER_READ_ONLY_OPTIMAL. A null view: not available, thin transparent things then smear more.
+    UpscaleImage colorBeforeTransparency;
     glm::mat4 worldToView{1.0f}; ///< This frame's view matrix.
     glm::mat4 viewToClip{1.0f};  ///< This frame's projection (reversed Z, unjittered).
 };

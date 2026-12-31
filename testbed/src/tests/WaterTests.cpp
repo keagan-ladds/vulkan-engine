@@ -605,7 +605,8 @@ class WaterShore : public WaterScene {
     ve::ReflectionProbePass* m_pass = nullptr;
     ve::ReflectionProbeSettings m_savedProbes;
     bool m_tookProbes = false;
-    float m_off = 0.0f;
+    float m_off = 0.0f, m_on = 0.0f;
+    bool m_rays = false;
 
     /// How red the water below the far shore is: red less blue, averaged (the sky's reflection is blue).
     static float redness(const Image& img)
@@ -632,14 +633,18 @@ class WaterShore : public WaterScene {
         m_steps.push_back({"shore_on", [](Context&) { ve::GameObject::renderer().settings().reflectionProbes.cameraProbe = true; },
                            [this](Context& c, const Image& img) {
                                const float on = redness(img);
-                               c.check("the lake reflects its far shore, though most of it is out of the picture", m_pass && m_pass->cameraProbeReady() && on > m_off + 0.1f,
+                               // (With ray tracing the water's own rays find the wall, with and without the probe: "sky alone" is what the way back shows.)
+                               m_rays = ve::GameObject::renderer().rayTracing().active();
+                               m_on = on;
+                               c.check("the lake reflects its far shore, though most of it is out of the picture",
+                                       m_rays ? on > 0.05f : m_pass && m_pass->cameraProbeReady() && on > m_off + 0.1f,
                                        "red less blue " + fmt(on) + " (sky alone: " + fmt(m_off) + ")");
                            },
                            40});
         m_steps.push_back({"shore_behind", [=](Context& c) { c.lookAt(eye, eye + glm::vec3(0.0f, -0.55f, 1.0f)); },
                            [this](Context& c, const Image& img) {
                                const float behind = redness(img);
-                               c.check("towards the shore without a wall it still reflects the sky", behind < m_off + 0.05f, "red less blue " + fmt(behind));
+                               c.check("towards the shore without a wall it still reflects the sky", m_rays ? behind < m_on - 0.1f : behind < m_off + 0.05f, "red less blue " + fmt(behind));
                            },
                            20});
     }

@@ -61,6 +61,7 @@ protected:
         std::string rayTrace;    ///< Ray-traced trace shader (same push constants, inputs and output); empty = none.
         bool lit = false;        ///< The trace shaders light the surfaces they trace from: Inputs::reflectance is drawn for them (it reads the shadow maps).
         bool hitDistance = false; ///< The ray-traced shader also writes how far its ray went, in metres (location 1): Ray Reconstruction's specular hit distance.
+        bool materials = false;   ///< The apply shader reads the surfaces' materials (Inputs::albedo) and lights: it is bound the albedo G-buffer.
     };
     /// @param resolutionScale trace resolution relative to the screen (0.5 = half).
     ScreenSpaceTracePass(std::string name, int order, float resolutionScale, Shaders shaders);
@@ -72,6 +73,7 @@ protected:
         uint32_t color;   ///< Scene colour.
         /// The surfaces' reflectance (rgb) and their share of fill light (a), at the trace's size (Shaders::lit; otherwise unset).
         uint32_t reflectance;
+        uint32_t albedo; ///< Albedo G-buffer: base colour + metallic (Shaders::materials; otherwise unset).
     };
     /// Push constants for the trace, and for the apply (`result` = the
     /// accumulated buffer, `size` = its size in texels).

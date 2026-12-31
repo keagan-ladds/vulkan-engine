@@ -2,13 +2,14 @@
 // Screen-space reflections, traced at reduced resolution. For each pixel with
 // a smooth enough surface (SceneNormal.w = roughness) the reflected view ray
 // is marched through the depth buffer; the hit pixel's SceneColor is the
-// reflection. Output is premultiplied: rgb = colour * weight, a = weight.
+// reflection. Output is premultiplied: rgb = colour * weight, a = weight (how
+// far to trust it; how much of it the surface mirrors is ssr_apply.frag's to say).
 #define VE_CUSTOM_PUSH_CONSTANTS
 #include "ve.glsl"
 
 layout(push_constant) uniform Push {
     vec4 params; // x max distance (m), y thickness (m), z steps, w max roughness
-    vec4 params2; // x intensity, y edge fade, zw unused
+    vec4 params2; // x unused, y edge fade, zw unused
     uint depthTex;
     uint normalTex;
     uint colorTex;
@@ -47,7 +48,6 @@ void main()
     vec3 N = normalize(mat3(frame.view) * g.xyz);
     vec3 V = normalize(P);
     vec3 R = reflect(V, N);
-    float NdotV = max(dot(-V, N), 0.0);
 
     float maxDist = pc.params.x;
     float thickness = pc.params.y;
@@ -100,8 +100,7 @@ void main()
     vec3 hitN = veSampleLod(pc.normalTex, hitUV, 0.0).xyz;
     if (dot(hitN, hitN) > 0.0) conf *= smoothstep(-0.05, 0.2, dot(normalize(mat3(frame.view) * hitN), -R));
 
-    float fresnel = 0.04 + 0.96 * pow(1.0 - NdotV, 5.0);
-    float weight = clamp(conf * fresnel * pc.params2.x, 0.0, 1.0);
+    float weight = clamp(conf, 0.0, 1.0);
     vec3 c = veSampleLod(pc.colorTex, hitUV, 0.0).rgb;
     c = min(c, vec3(64.0)); // tame fireflies (sun glints)
     outColor = vec4(c * weight, weight);

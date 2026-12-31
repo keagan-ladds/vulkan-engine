@@ -11,6 +11,8 @@
 #include <ve/render/Material.hpp>
 #include <ve/render/Primitives.hpp>
 #include <ve/render/ReflectionProbes.hpp>
+#include <ve/world/Terrain.hpp>
+#include <vfx/ScreenSpaceReflections.hpp>
 #include <ve/scene/Components.hpp>
 #include <ve/scene/Scene.hpp>
 #include <ve/core/Engine.hpp>
@@ -24,6 +26,7 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <string>
 #include <utility>
@@ -363,6 +366,95 @@ class CameraProbeWall : public ProbeTest {
 };
 TB_TEST(CameraProbeWall, "render.camera_probe",
         "The camera probe: outside any probe box, a chrome ball near the camera reflects the wall beside it; it has a range and follows the camera");
+
+/// ScreenSpaceReflectionsPass by the material that mirrors: a floor of gold, in front of a glowing white wall, mirrors it
+/// as gold does (nearly all of it, coloured). And with ray tracing, by the material that is hit: a chrome wall mirrors a
+/// sheet of gold and textured ground, both behind the camera, in their own colours.
+class ReflectedMaterials : public ProbeTest {
+    static constexpr float kGround = 60.0f; ///< (above the testbed's own ground)
+    static constexpr glm::vec3 kGold{1.0f, 0.78f, 0.34f};
+    static constexpr float kPlate = kGround + 0.1f; ///< the gold floor's top
+    static constexpr float kMirror = -1.95f;        ///< the chrome wall's face (z)
+    std::filesystem::path m_file = std::filesystem::temp_directory_path() / "ve_testbed_orange.tga";
+    vfx::ScreenSpaceReflectionsPass* m_ssr = nullptr;
+    std::string m_added;
+    bool m_enabled = true;
+
+    /// Where the camera sees `target` in the chrome wall.
+    glm::vec3 inMirror(const glm::vec3& target) const
+    {
+        const glm::vec3 image(target.x, target.y, 2.0f * kMirror - target.z);
+        return m_eye + (image - m_eye) * ((m_eye.z - kMirror) / (m_eye.z - image.z));
+    }
+    void setup(Context& ctx) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        begin("Testbed reflected materials");
+        m_ssr = r.graph().findPass<vfx::ScreenSpaceReflectionsPass>();
+        if (!m_ssr) {
+            m_ssr = &r.graph().addPass<vfx::ScreenSpaceReflectionsPass>();
+            m_added = m_ssr->name();
+        }
+        m_enabled = std::exchange(m_ssr->enabled, true);
+
+        // The ground: green by its biome, orange by its texture (a 2 x 2 TGA: 18 bytes of header, then BGR).
+        std::vector<uint8_t> tga{0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 2, 0, 24, 0};
+        for (int i = 0; i < 4; ++i) tga.insert(tga.end(), {20, 110, 230});
+        std::ofstream(m_file, std::ios::binary).write(reinterpret_cast<const char*>(tga.data()), std::streamsize(tga.size()));
+        ve::Terrain& terrain = ctx.spawn<ve::Terrain>();
+        terrain.setName("Terrain");
+        terrain.size = 128.0f;
+        terrain.baseHeight = kGround;
+        terrain.noiseAmplitude = 0.0f;
+        terrain.waves = glm::vec3(0.0f);
+        terrain.borderHeight = 0.0f;
+        terrain.borderNoise = 0.0f;
+        terrain.biomes[0].color = terrain.biomes[0].color2 = {0.05f, 0.6f, 0.05f};
+        terrain.biomes[0].material.albedo = m_file.string();
+
+        const auto block = [&](const char* name, const glm::vec3& at, const glm::vec3& size, std::shared_ptr<ve::Material> mat) {
+            ve::GameObject& o = ctx.spawn(name);
+            o.transform().setPosition(at);
+            o.addComponent<ve::MeshRenderer>(ve::Mesh::create(r, ve::primitives::cube(size)), std::move(mat));
+        };
+        auto gold = r.createStandardMaterial(), chrome = r.createStandardMaterial(), glow = r.createStandardMaterial();
+        gold->setBaseColor(glm::vec4(kGold, 1.0f)).setMetallic(1.0f).setRoughness(0.05f);
+        chrome->setBaseColor({0.95f, 0.95f, 0.95f, 1.0f}).setMetallic(1.0f).setRoughness(0.04f);
+        glow->setBaseColor({0.0f, 0.0f, 0.0f, 1.0f}).setRoughness(1.0f).setEmissive({1.0f, 1.0f, 1.0f}, 1.0f);
+        block("Gold floor", {0.0f, kPlate - 0.05f, 0.0f}, {4.0f, 0.1f, 4.0f}, gold);
+        block("Glowing wall", {0.0f, kGround + 1.5f, -2.1f}, {4.0f, 3.0f, 0.2f}, glow);
+        block("Chrome wall", {20.0f, kGround + 1.5f, kMirror - 0.1f}, {8.0f, 3.0f, 0.2f}, chrome);
+        block("Gold sheet", {18.0f, kGround + 1.5f, 10.0f}, {2.5f, 2.5f, 0.1f}, gold);
+
+        m_steps.push_back({"gold_floor", [this](Context& c) { look(c, {0.0f, kGround + 2.2f, 5.0f}, {0.0f, kGround + 0.7f, -1.0f}); }, [] { return true; },
+                           [this](Context& c, const Picture& p, const glm::mat4& vp) {
+                               const glm::vec3 target(0.0f, kGround + 1.2f, -2.0f), image(0.0f, 2.0f * kPlate - target.y, target.z);
+                               const glm::vec3 at = m_eye + (image - m_eye) * ((m_eye.y - kPlate) / (m_eye.y - image.y));
+                               const glm::vec3 seen = p.around(vp, at), share = seen / glm::max(p.around(vp, target), glm::vec3(1e-3f));
+                               c.check("gold mirrors nearly all of the light, in its colour", std::abs(share.r - kGold.r) < 0.2f && std::abs(share.g - kGold.g) < 0.2f &&
+                                       std::abs(share.b - kGold.b) < 0.2f, fmt(share) + " of the wall's, gold is " + fmt(kGold));
+                           }, 60});
+        m_steps.push_back({"behind_the_camera", [this](Context& c) { look(c, {20.0f, kGround + 1.8f, 4.0f}, {20.0f, kGround + 1.0f, -2.0f}); }, [] { return true; },
+                           [this](Context& c, const Picture& p, const glm::mat4& vp) {
+                               if (!m_ssr->rayTraced()) return; // (the depth buffer has nothing from behind the camera)
+                               const glm::vec3 ground = p.around(vp, {21.0f, kGround, 0.5f}), mirrored = p.around(vp, inMirror({22.0f, kGround, 9.0f}));
+                               const auto redness = [](const glm::vec3& v) { return v.r / std::max(v.g, 1e-4f); };
+                               c.check("the ground in the mirror has its texture's colour, not its biome's",
+                                       redness(ground) > 1.5f && redness(mirrored) > 0.7f * redness(ground) && luminance(mirrored) > 0.5f * luminance(ground) &&
+                                       luminance(mirrored) < 1.6f * luminance(ground), "mirrored " + fmt(mirrored) + ", seen " + fmt(ground));
+                               const glm::vec3 sheet = p.around(vp, inMirror({18.0f, kGround + 1.5f, 9.95f}));
+                               c.check("the gold sheet in the mirror shines golden", sheet.r > 1.1f * sheet.g && sheet.g > 1.3f * sheet.b && luminance(sheet) > 0.05f, fmt(sheet));
+                           }, 60});
+    }
+    ~ReflectedMaterials() override
+    {
+        if (m_ssr) m_ssr->enabled = m_enabled;
+        if (!m_added.empty()) ve::GameObject::renderer().graph().removePass(m_added);
+        std::error_code ec;
+        std::filesystem::remove(m_file, ec);
+    }
+};
+TB_TEST(ReflectedMaterials, "render.reflected_materials", "Reflections by material: a gold floor mirrors in its colour; with ray tracing gold and textured ground are mirrored in theirs");
 
 /// What lights a probe's cube: a sealed grey room with lamps only (in view, behind the camera, behind a screen),
 /// a sheet of copper on its wall, then one shaft of sun through its roof.

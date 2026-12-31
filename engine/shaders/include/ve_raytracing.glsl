@@ -8,13 +8,14 @@
 //
 //   veScene            the scene's top-level acceleration structure (set 0, binding 15)
 //   veRtGeometries[]   per submesh: vertex / index addresses, material, flags (binding 16)
-//   veRtVisible(o, d, tMax)        1 if nothing blocks the ray (shadow rays)
+//   veRtVisible(o, d, tMax)        share of light that gets through (shadow rays): 1 = all, 0 = blocked, leaves in between
 //   veRtTrace(o, d, tMax, h)       closest hit: position, normal, albedo, emissive
 //   veRtShadeHit(h)                its light: sun (+ shadow ray), ambient, emissive
 //
 // Alpha-tested materials (StandardMaterial cutout) are tested per candidate
-// hit, so leaves and fences cast the right shadows. Instances of meshes with
-// no alpha-tested submesh are forced opaque (no candidate loop at all).
+// hit, so leaves and fences cast the right shadows, and translucent ones let
+// their share of the light through. Instances of meshes with
+// neither are forced opaque (no candidate loop at all).
 //
 // !!! Keep in sync with GpuRtGeometry in engine/src/ve/render/GpuTypes.hpp !!!
 // =============================================================================
@@ -32,6 +33,8 @@
 #define VE_RT_CONSTANT 2u
 #define VE_RT_DOUBLE_SIDED 4u
 #define VE_RT_SKIP 8u
+#define VE_RT_TRANSLUCENT 16u
+#define VE_RT_TERRAIN 32u
 // TLAS instance masks (RayTracingSystem): bit 0 = casts shadows, bit 1 = seen by
 // reflection / GI rays.
 #define VE_RT_MASK_SHADOW 1u
@@ -83,36 +86,53 @@ vec2 veRtUV(VeRtVertices vb, uvec3 tri, vec3 w)
 // mip from the hit distance (secondary rays don't need texture detail).
 float veRtLod(float t) { return clamp(log2(max(t, 1.0)) + 1.0, 0.0, 8.0); }
 
-// Whether a candidate (not yet committed) triangle hit is solid: alpha-tested
-// geometry samples its material's alpha (StandardMaterial layout).
-bool veRtCandidateSolid(rayQueryEXT rq)
+// What a candidate (not yet committed) triangle hit lets through: 1 = nothing
+// is there (a cutout's hole, a skipped submesh), 0 = solid. With `light`, a
+// translucent surface (a leaf) is in between: the share of light that comes
+// out of its other side, as veStandardShadowTransmission gives shadow maps.
+// Rays that look for a surface (light = false) find a leaf solid.
+float veRtCandidateThrough(rayQueryEXT rq, bool light)
 {
     uint id = rayQueryGetIntersectionInstanceCustomIndexEXT(rq, false) + rayQueryGetIntersectionGeometryIndexEXT(rq, false);
     VeRtGeometry g = veRtRecord(id);
-    if ((g.flags & VE_RT_SKIP) != 0u) return false;
-    if ((g.flags & VE_RT_ALPHA_TEST) == 0u) return true;
+    if ((g.flags & VE_RT_SKIP) != 0u) return 1.0;
+    bool translucent = light && (g.flags & VE_RT_TRANSLUCENT) != 0u;
+    if ((g.flags & VE_RT_ALPHA_TEST) == 0u && !translucent) return 0.0;
     VeMaterial m = materials[g.material];
-    float cutoff = m.params[1].w;
-    if (cutoff <= 0.0) return true;
     uvec3 tri = veRtTriangle(g, rayQueryGetIntersectionPrimitiveIndexEXT(rq, false));
     vec2 b = rayQueryGetIntersectionBarycentricsEXT(rq, false);
-    vec2 uv = veRtUV(VeRtVertices(g.addresses.xy), tri, vec3(1.0 - b.x - b.y, b.x, b.y)) * m.params[3].xy;
-    float alpha = m.params[0].a;
-    if (m.textures[0] != VE_INVALID)
-        alpha *= veSampleLod(m.textures[0], uv, min(veRtLod(rayQueryGetIntersectionTEXT(rq, false)), 3.0)).a;
-    return alpha >= cutoff;
+    vec2 uv = veRtUV(VeRtVertices(g.addresses.xy), tri, vec3(1.0 - b.x - b.y, b.x, b.y));
+    float lod = min(veRtLod(rayQueryGetIntersectionTEXT(rq, false)), 3.0);
+    vec4 base = m.params[0];
+    if (m.textures[0] != VE_INVALID) base *= veSampleLod(m.textures[0], uv * m.params[3].xy, lod);
+    if (m.params[1].w > 0.0 && base.a < m.params[1].w) return 1.0;
+    if (!translucent) return 0.0;
+    vec4 tr = m.params[11];
+    float t = tr.w * (1.0 - m.params[1].y) * veLuminance(base.rgb * tr.rgb);
+    if (t > 0.0 && m.textures[15] != VE_INVALID) t *= veSampleLod(m.textures[15], uv, lod).r;
+    return clamp(t, 0.0, 0.98);
 }
 
-// 1 if nothing (with `mask`) lies between `origin` and origin + dir * tMax, else 0.
+// Whether a candidate hit is a surface a ray that looks for one stops at.
+bool veRtCandidateSolid(rayQueryEXT rq) { return veRtCandidateThrough(rq, false) == 0.0; }
+
+// Less than this share of the light left: as good as blocked.
+#define VE_RT_DARK 0.02
+
+// The share of light that gets from origin + dir * tMax to `origin`: 1 = nothing
+// (with `mask`) in between, 0 = something solid, in between where only leaves are
+// (each lets its share of what reaches it through).
 float veRtVisible(vec3 origin, vec3 dir, float tMax, uint mask)
 {
     rayQueryEXT rq;
     rayQueryInitializeEXT(rq, veScene, gl_RayFlagsTerminateOnFirstHitEXT, mask, origin, 0.0, dir, tMax);
+    float through = 1.0;
     while (rayQueryProceedEXT(rq)) {
-        if (rayQueryGetIntersectionTypeEXT(rq, false) == gl_RayQueryCandidateIntersectionTriangleEXT && veRtCandidateSolid(rq))
-            rayQueryConfirmIntersectionEXT(rq);
+        if (rayQueryGetIntersectionTypeEXT(rq, false) != gl_RayQueryCandidateIntersectionTriangleEXT) continue;
+        through *= veRtCandidateThrough(rq, true);
+        if (through < VE_RT_DARK) rayQueryConfirmIntersectionEXT(rq);
     }
-    return rayQueryGetIntersectionTypeEXT(rq, true) == gl_RayQueryCommittedIntersectionNoneEXT ? 1.0 : 0.0;
+    return rayQueryGetIntersectionTypeEXT(rq, true) == gl_RayQueryCommittedIntersectionNoneEXT ? through : 0.0;
 }
 float veRtVisible(vec3 origin, vec3 dir, float tMax) { return veRtVisible(origin, dir, tMax, VE_RT_MASK_SHADOW); }
 
@@ -121,12 +141,48 @@ struct VeRtHit {
     float t;          // distance along the ray
     vec3 position;    // world
     vec3 normal;      // world, unit, facing the ray for double-sided geometry
+    vec3 toRay;       // unit, back along the ray
     vec3 albedo;      // linear
+    vec3 through;     // linear: the light a translucent surface (leaf) passes on from behind, 0 = none
     vec3 emissive;    // linear, intensity applied
     float roughness;
     float metallic;
     bool frontFace;   // the ray hit the triangle's front (or the geometry is double sided); veRtSeesInside says what a back face means
 };
+
+// ve::Terrain's colour at a hit (what terrain.frag blends, coarser: no height
+// blend, detail noise or parallax): the vertex's splat layers, then the vertex
+// colour. `splat` = the layers' weights, `layers` their indices (8 bits each).
+vec3 veRtTerrainAlbedo(VeMaterial m, vec3 P, vec3 base, vec3 splat, uint layers, float t)
+{
+    uint table = m.textures[1];
+    vec3 albedo = base * clamp(1.0 - (splat.x + splat.y + splat.z), 0.0, 1.0);
+    for (int c = 0; c < 3; ++c) {
+        uint row = (layers >> (8 * c)) & 0xFFu;
+        if (splat[c] < 0.01) continue;
+        if (table == VE_INVALID || row >= uint(textureSize(veTextures[nonuniformEXT(table)], 0).y)) {
+            albedo += base * splat[c];
+            continue;
+        }
+        vec4 t0 = texelFetch(veTextures[nonuniformEXT(table)], ivec2(0, row), 0);
+        vec3 tint = texelFetch(veTextures[nonuniformEXT(table)], ivec2(1, row), 0).rgb;
+        float biomeColor = texelFetch(veTextures[nonuniformEXT(table)], ivec2(2, row), 0).x;
+        vec3 a = base;
+        if (t0.x >= 0.0) {
+            // (Rock is projected from three sides: its average will do.)
+            bool rock = row == uint(m.params[2].y);
+            a = veSampleLod(uint(t0.x), P.xz * t0.z, rock ? 16.0 : veRtLod(t) + 3.0).rgb;
+            if (biomeColor > 0.0) {
+                float average = max(veLuminance(veSampleLod(uint(t0.x), vec2(0.5), 16.0).rgb), 0.02);
+                a = mix(a, base * pow(veLuminance(a) / average, 0.6), biomeColor);
+            }
+        }
+        albedo += a * tint * splat[c];
+    }
+    float shore = smoothstep(0.8, 0.0, P.y - m.params[2].x);
+    float rain = int(m.params[1].w) >= 0 ? frame.globalParams[int(m.params[1].w)].x * 0.8 : 0.0;
+    return albedo * mix(1.0, 0.55, clamp(max(shore, rain), 0.0, 1.0));
+}
 
 // Traces `dir` (unit) from `origin` up to tMax; false on a miss.
 bool veRtTrace(vec3 origin, vec3 dir, float tMax, uint mask, out VeRtHit hit)
@@ -159,6 +215,8 @@ bool veRtTrace(vec3 origin, vec3 dir, float tMax, uint mask, out VeRtHit hit)
     hit.position = origin + dir * hit.t;
     hit.frontFace = rayQueryGetIntersectionFrontFaceEXT(rq, true) || (g.flags & VE_RT_DOUBLE_SIDED) != 0u;
     hit.normal = dot(n, dir) > 0.0 && (g.flags & VE_RT_DOUBLE_SIDED) != 0u ? -n : n;
+    hit.toRay = -dir;
+    hit.through = vec3(0.0);
     hit.emissive = vec3(0.0);
     hit.roughness = 0.8;
     hit.metallic = 0.0;
@@ -167,7 +225,15 @@ bool veRtTrace(vec3 origin, vec3 dir, float tMax, uint mask, out VeRtHit hit)
         return true;
     }
     VeMaterial m = materials[g.material];
-    vec2 uv = veRtUV(vb, tri, w) * m.params[3].xy;
+    vec2 uv0 = veRtUV(vb, tri, w);
+    if ((g.flags & VE_RT_TERRAIN) != 0u) {
+        // (terrain.vert's vertex layout: uv.xy and tangent.w = the weights, colour.a = the layers.)
+        float w2 = vb.v[tri.x * 17u + 11u] * w.x + vb.v[tri.y * 17u + 11u] * w.y + vb.v[tri.z * 17u + 11u] * w.z;
+        hit.albedo = veRtTerrainAlbedo(m, hit.position, color.rgb, vec3(uv0, w2), uint(round(vb.v[tri.x * 17u + 15u])), hit.t);
+        hit.roughness = 0.95;
+        return true;
+    }
+    vec2 uv = uv0 * m.params[3].xy;
     float lod = veRtLod(hit.t);
     vec4 base = m.params[0];
     if (m.textures[0] != VE_INVALID) base *= veSampleLod(m.textures[0], uv, lod);
@@ -175,34 +241,47 @@ bool veRtTrace(vec3 origin, vec3 dir, float tMax, uint mask, out VeRtHit hit)
     hit.albedo = base.rgb;
     hit.roughness = m.params[1].x;
     hit.metallic = m.params[1].y;
+    if ((g.flags & VE_RT_TRANSLUCENT) != 0u) { // (as veStandardTranslucency)
+        vec4 tr = m.params[11];
+        float t = tr.w * (1.0 - hit.metallic);
+        if (m.textures[15] != VE_INVALID) t *= veSampleLod(m.textures[15], uv0, lod).r;
+        t = clamp(t, 0.0, 1.0);
+        hit.through = hit.albedo * tr.rgb * t;
+        hit.albedo *= 1.0 - t;
+    }
     vec3 e = m.params[2].rgb * m.params[2].w;
     if (any(greaterThan(e, vec3(0.0))) && m.textures[3] != VE_INVALID) e *= veSampleLod(m.textures[3], uv, lod).rgb;
     hit.emissive = e;
     return true;
 }
 
-// Light leaving a hit towards the ray's origin (diffuse only): directional
-// lights with a shadow ray each, point lights in range (a hard shadow ray for
-// shadowed ones), the ambient (the hemisphere's, or the room's: veIndoorAmbient), emissive.
 // Whether a hit is the inside of something the ray started in (a back face
 // right next to the origin: the origin was pushed into a wall or the
 // ground): it sees nothing lit. A back face further away is shaded as if
 // two-sided: a mesh with inside-out parts (low-poly trunks) shouldn't turn black.
 bool veRtSeesInside(VeRtHit h) { return !h.frontFace && h.t < 0.3; }
 
+// Light leaving a hit towards the ray's origin: directional lights with a
+// shadow ray each, point lights in range (a hard shadow ray for shadowed
+// ones), the ambient (the hemisphere's, or the room's: veIndoorAmbient),
+// emissive. Highlights are left out, except that a metal, which has nothing
+// else, spreads the lights' over the hemisphere and mirrors the ambient. A
+// translucent surface also passes on the light from behind it.
 vec3 veRtShadeHit(VeRtHit h)
 {
     if (veRtSeesInside(h)) return vec3(0.0);
     if (!h.frontFace) h.normal = -h.normal;
     vec3 diffuse = h.albedo * (1.0 - h.metallic);
+    vec3 front = diffuse + h.albedo * (h.metallic * 0.45); // (0.45: about what a rough lobe returns, averaged over the views)
+    bool translucent = h.through != vec3(0.0);
     vec3 c = h.emissive;
     for (uint i = 0u; i < frame.lightCounts.x; ++i) {
         VeDirectionalLight L = lights.directional[i];
         vec3 l = -L.direction.xyz;
         float ndl = dot(h.normal, l);
-        if (ndl <= 0.0) continue;
-        float vis = L.shadow.x < 0 ? 1.0 : veRtVisible(h.position + h.normal * 0.05, l, 1e4);
-        c += diffuse / VE_PI * L.color.rgb * (ndl * vis);
+        if (ndl <= 0.0 && !translucent) continue;
+        float vis = L.shadow.x < 0 ? 1.0 : veRtVisible(h.position + h.normal * (ndl < 0.0 ? -0.05 : 0.05), l, 1e4);
+        c += (ndl < 0.0 ? h.through : front) / VE_PI * L.color.rgb * (abs(ndl) * vis);
     }
     for (uint i = 0u; i < frame.lightCounts.y; ++i) {
         VePointLight L = lights.point[i];
@@ -211,31 +290,46 @@ vec3 veRtShadeHit(VeRtHit h)
         if (dist >= L.positionRange.w || dist < 1e-3) continue;
         vec3 l = toLight / dist;
         float ndl = dot(h.normal, l);
-        if (ndl <= 0.0) continue;
+        if (ndl <= 0.0 && !translucent) continue;
         float r = dist / L.positionRange.w;
         float window = clamp(1.0 - r * r * r * r, 0.0, 1.0);
         float atten = window * window / (dist * dist + 1.0);
-        float vis = L.shadow.z != 0 ? veRtVisible(h.position + h.normal * 0.05, l, max(dist - 0.1, 0.0)) : 1.0;
-        c += diffuse / VE_PI * L.color.rgb * veSpotColor(L, l) * (ndl * atten * vis);
+        float vis = L.shadow.z != 0 ? veRtVisible(h.position + h.normal * (ndl < 0.0 ? -0.05 : 0.05), l, max(dist - 0.1, 0.0)) : 1.0;
+        c += (ndl < 0.0 ? h.through : front) / VE_PI * L.color.rgb * veSpotColor(L, l) * (abs(ndl) * atten * vis);
     }
     vec3 hemi = mix(frame.ambientGround.rgb, frame.ambientSky.rgb, h.normal.y * 0.5 + 0.5);
-    return c + veIndoorAmbient(h.position, h.normal, hemi) * diffuse;
+    c += veIndoorAmbient(h.position, h.normal, hemi) * diffuse;
+    if (h.metallic > 0.0) {
+        vec3 R = reflect(-h.toRay, h.normal);
+        c += veIndoorAmbient(h.position, R, mix(frame.ambientGround.rgb, frame.ambientSky.rgb, R.y * 0.5 + 0.5)) * h.albedo * h.metallic;
+    }
+    if (translucent)
+        c += veIndoorAmbient(h.position, -h.normal, mix(frame.ambientSky.rgb, frame.ambientGround.rgb, h.normal.y * 0.5 + 0.5)) * h.through;
+    return c;
 }
 
 // Distance to the first solid thing (with the shadow mask) between `origin`
 // and origin + dir * tMax, or -1 when there is none. `cutout` says whether it
 // was alpha-tested geometry (leaves, reeds), where rays a few cm apart can
-// differ.
-float veRtOccluder(vec3 origin, vec3 dir, float tMax, out bool cutout)
+// differ. `through` is the share of light that gets by (veRtVisible: 0 with a
+// solid thing); below 1 with nothing solid, the first leaf's distance is returned.
+float veRtOccluder(vec3 origin, vec3 dir, float tMax, out bool cutout, out float through)
 {
+    through = 1.0;
+    float leaf = tMax;
     rayQueryEXT rq;
     rayQueryInitializeEXT(rq, veScene, gl_RayFlagsTerminateOnFirstHitEXT, VE_RT_MASK_SHADOW, origin, 0.0, dir, tMax);
     while (rayQueryProceedEXT(rq)) {
-        if (rayQueryGetIntersectionTypeEXT(rq, false) == gl_RayQueryCandidateIntersectionTriangleEXT && veRtCandidateSolid(rq))
-            rayQueryConfirmIntersectionEXT(rq);
+        if (rayQueryGetIntersectionTypeEXT(rq, false) != gl_RayQueryCandidateIntersectionTriangleEXT) continue;
+        float t = veRtCandidateThrough(rq, true);
+        if (t == 1.0) continue;
+        through *= t;
+        leaf = min(leaf, rayQueryGetIntersectionTEXT(rq, false));
+        if (through < VE_RT_DARK) rayQueryConfirmIntersectionEXT(rq);
     }
-    cutout = false;
-    if (rayQueryGetIntersectionTypeEXT(rq, true) == gl_RayQueryCommittedIntersectionNoneEXT) return -1.0;
+    cutout = through < 1.0;
+    if (rayQueryGetIntersectionTypeEXT(rq, true) == gl_RayQueryCommittedIntersectionNoneEXT) return cutout ? leaf : -1.0;
+    through = 0.0;
     uint id = rayQueryGetIntersectionInstanceCustomIndexEXT(rq, true) + rayQueryGetIntersectionGeometryIndexEXT(rq, true);
     cutout = (veRtRecord(id).flags & VE_RT_ALPHA_TEST) != 0u;
     return rayQueryGetIntersectionTEXT(rq, true);
@@ -267,7 +361,8 @@ float veRtVisibleCoarse(vec3 origin, vec3 dir, float tMax)
 //   narrower than a pixel, the shadow is hard here: done.
 // - Otherwise a second ray through the opposite side of the disc (a cheap
 //   one that ignores alpha when solid geometry stopped the first). Both
-//   blocked: shadowed.
+//   blocked: shadowed. Both through the same leaf: in its shadow, lit by
+//   what it lets through.
 // - Otherwise the point is in a penumbra: two more rays inside the disc, and
 //   the average of all four.
 // The pattern turns per pixel and frame (`n0`) for temporal AA to average the
@@ -286,16 +381,17 @@ float veRtSoftShadow(vec3 origin, vec3 centre, bool directional, vec3 T, vec3 B,
         // (Local lights: stop just short of the light, so whatever holds it, e.g. a torch head, doesn't count.)
         float tMax = directional ? 1e4 : max(len - 0.05, 0.0);
         if (k > 0) {
-            lit += veRtVisible(origin, dir, tMax);
-            if (k == 1 && lit == 0.0) return 0.0;
+            float v = veRtVisible(origin, dir, tMax);
+            if (k == 1 && abs(v - lit) < 0.1) return 0.5 * (v + lit);
+            lit += v;
             continue;
         }
         bool cutout;
-        float t = veRtOccluder(origin, dir, tMax, cutout);
+        float t = veRtOccluder(origin, dir, tMax, cutout, lit);
         if (t < 0.0) return 1.0;
         // Penumbra width at the receiver from a caster at distance t.
         float w = 2.0 * radius * (directional ? t : t / max(len - t, 1e-3));
-        if (w <= footprint) return 0.0;
+        if (w <= footprint) return lit;
         if (!cutout) {
             vec3 d1 = centre - (T * cos(phi) + B * sin(phi)) * (r * radius) - origin;
             if (veRtVisibleCoarse(origin, normalize(d1), directional ? 1e4 : max(length(d1) - 0.05, 0.0)) == 0.0) return 0.0;

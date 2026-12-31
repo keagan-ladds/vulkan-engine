@@ -37,7 +37,9 @@ void main()
                 continue;
             }
             if (light <= 0.0) continue;
-            uint quarters = uint(vePointShadow(i, P, translucent && ndl < 0.0 ? -N : N) * 4.0 + 0.5);
+            // (Light through leaves can be any share: rounded up or down at random, which temporal AA averages.)
+            float round_ = min(fract(veInterleavedGradientNoise(gl_FragCoord.xy) + frame.time.z * 0.6180340), 0.99);
+            uint quarters = uint(vePointShadow(i, P, translucent && ndl < 0.0 ? -N : N) * 4.0 + round_);
             lamps[at >> 3] = bitfieldInsert(lamps[at >> 3], quarters, int(3u * (at & 7u)), 3);
         }
     }

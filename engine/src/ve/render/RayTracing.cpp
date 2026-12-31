@@ -51,7 +51,9 @@ VkAccelerationStructureGeometryKHR triangleGeometry(VkDeviceAddress vertices, Vk
     g.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
     // Not OPAQUE: instances whose materials need no alpha test are forced
     // opaque per instance instead (a mesh may be cutout in one renderer only).
-    g.flags = 0;
+    // One candidate per triangle and ray: what a leaf lets through is multiplied
+    // up along a shadow ray, and must not count twice.
+    g.flags = VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR;
     auto& t = g.geometry.triangles;
     t.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
     t.vertexFormat = VK_FORMAT_R32G32B32_SFLOAT;
@@ -344,9 +346,13 @@ GpuRtGeometry RayTracingSystem::makeRecord(const Blas& blas, uint32_t submesh, c
     } else if (sd.rayTracing == RayTracedSurface::Constant) {
         r.flags |= kRtGeometryConstant;
         r.albedo = glm::vec4(sd.rayTracingAlbedo, 1.0f);
-    } else if (m_renderer->materialData(material->gpuIndex()).params[1].w > 0.0f) {
-        r.flags |= kRtGeometryAlphaTest; // StandardMaterial alpha cutoff
-        opaque = false;
+    } else if (sd.rayTracing == RayTracedSurface::Terrain) {
+        r.flags |= kRtGeometryTerrain;
+    } else {
+        const auto& params = m_renderer->materialData(material->gpuIndex()).params;
+        if (params[1].w > 0.0f) r.flags |= kRtGeometryAlphaTest; // StandardMaterial alpha cutoff
+        if (params[11].w > 0.0f && m_renderer->settings().translucency) r.flags |= kRtGeometryTranslucent;
+        if (r.flags & (kRtGeometryAlphaTest | kRtGeometryTranslucent)) opaque = false;
     }
     return r;
 }

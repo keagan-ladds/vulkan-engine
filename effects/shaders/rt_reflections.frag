@@ -3,7 +3,8 @@
 // whole scene instead of marching the depth buffer, so reflections of things
 // off screen or hidden behind others are there too (no edge fade, no missing
 // undersides). Same output for ssr_apply.frag and the temporal accumulation:
-// rgb = reflection * weight, a = weight.
+// rgb = what is reflected * weight, a = weight (how far to trust it; how much
+// of it the surface mirrors is ssr_apply.frag's to say).
 //
 // One ray per pixel and frame, its direction importance-sampled from the GGX
 // lobe of the surface's roughness (a new sample every frame: the temporal
@@ -15,7 +16,7 @@
 
 layout(push_constant) uniform Push {
     vec4 params;  // x max distance (m), y unused, z unused, w max roughness
-    vec4 params2; // x intensity, y unused, z 1 = for DLSS Ray Reconstruction (unrelated noise per pixel), w unused
+    vec4 params2; // x, y unused, z 1 = for DLSS Ray Reconstruction (unrelated noise per pixel), w unused
     uint depthTex;
     uint normalTex;
     uint colorTex;
@@ -84,7 +85,6 @@ void main()
     // towards the end of the ray.
     float conf = 1.0 - smoothstep(0.5, 1.0, roughness / pc.params.w);
     conf *= 1.0 - smoothstep(0.8, 1.0, h.t / pc.params.x);
-    float fresnel = 0.04 + 0.96 * pow(1.0 - NdotV, 5.0);
-    float weight = clamp(conf * fresnel * pc.params2.x, 0.0, 1.0);
+    float weight = clamp(conf, 0.0, 1.0);
     outColor = vec4(c * weight, weight);
 }
