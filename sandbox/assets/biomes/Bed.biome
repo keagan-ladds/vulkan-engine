@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "name": "Bed",
+  "color": [
+    0.4,
+    0.33,
+    0.2
+  ],
+  "color2": [
+    0.4,
+    0.33,
+    0.2
+  ],
+  "coverage": 0.0,
+  "material": {
+    "albedo": "textures/desert/river_sand_albedo.jpg",
+    "normal": "textures/desert/river_sand_normal.jpg",
+    "roughness": "textures/desert/river_sand_roughness.jpg",
+    "ao": "textures/desert/river_sand_ao.jpg",
+    "height": "textures/desert/river_sand_height.jpg",
+    "heightScale": 0.02,
+    "size": 2.2,
+    "tint": [
+      0.95,
+      0.86,
+      0.7
+    ],
+    "normalStrength": 1.0,
+    "biomeColor": 0.0
+  },
+  "grass": [
+    {
+      "type": "grass/tigerfish_river/Short grass.grass",
+      "density": -3.0
+    },
+    {
+      "type": "grass/tigerfish_river/Tall grass.grass",
+      "density": -3.0
+    }
+  ]
+}

@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "biomeThreshold": 0.0,
+  "maxSlope": 0.45,
+  "colorFrequency": 0.05,
+  "heightFrequency": 0.09,
+  "heightVariation": 0.25,
+  "colorA": [
+    0.95,
+    0.88,
+    0.8
+  ],
+  "colorB": [
+    0.86,
+    0.76,
+    0.68
+  ],
+  "maxTilt": 0.12,
+  "seed": 202,
+  "fragmentShader": "",
+  "castShadows": false,
+  "shadowDistance": 40.0,
+  "spacing": 0.3,
+  "minHeight": 0.07,
+  "maxHeight": 0.14,
+  "lodDistances": [
+    10.0,
+    26.0,
+    60.0
+  ],
+  "lodBlend": 5.0,
+  "texture": "",
+  "alphaCutoff": 0.5,
+  "sway": 0.7,
+  "selfShade": 0.35,
+  "mesh": "models/savanna/grass_lawn.gltf",
+  "tintBiomes": "Floodplain:1",
+  "tintColor": [
+    0.5,
+    0.95,
+    0.34
+  ],
+  "patchFrequency": 0.012,
+  "patchContrast": 3.0,
+  "patchOffset": -0.35,
+  "radius": 45.0,
+  "fadeStart": 25.0,
+  "farDensity": 0.3,
+  "bladeLight": 0.8,
+  "backlight": 1.8
+}

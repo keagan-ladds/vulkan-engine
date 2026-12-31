@@ -26,6 +26,7 @@
 #include "ve/world/LodModel.hpp"
 #include "ve/world/Noise.hpp"
 #include "ve/world/Terrain.hpp"
+#include "ve/world/TerrainPlants.hpp"
 #include "ve/world/TerrainSpline.hpp"
 
 #include <algorithm>
@@ -227,7 +228,7 @@ std::vector<std::pair<int, float>> parseBiomeWeights(const std::string& spec, co
             // A sub-biome's name: its weight (index -2 - sub-biome).
             const int sub = terrain.subBiomeIndex(name);
             if (sub < 0) {
-                log::warnOnce(owner + ": the terrain has no biome or sub-biome '" + name + "'");
+                if (!owner.empty()) log::warnOnce(owner + ": the terrain has no biome or sub-biome '" + name + "'");
                 continue;
             }
             index = -2 - sub;
@@ -701,8 +702,8 @@ void Foliage::rebuild()
         l.density = makeDensity(td, maps, density);
         for (const auto& [other, radius] : parseNameValues(t->avoid)) {
             const int index = layerIndex(other);
-            if (index < 0) log::warnOnce(self + ": layer '" + layerName + "' avoids '" + other + "', which isn't an earlier layer");
-            else l.avoid.push_back({uint32_t(index), radius});
+            // (None here: the file is shared, and this terrain doesn't grow the other plant.)
+            if (index >= 0) l.avoid.push_back({uint32_t(index), radius});
         }
         // What placement depends on (cooked cells): the placement fields, the
         // name (the default seed) and how many variants there are.
@@ -836,7 +837,7 @@ FoliageCooking Foliage::makeCooking(const std::shared_ptr<const TerrainData>& td
     const std::filesystem::path terrainFolder = td->cookFolder();
     if (terrainFolder.empty()) return c; // (the terrain isn't cooked: neither is what grows on it)
     // A folder per Foliage object, named by its place in the scene (ids of
-    // objects BiomeVegetation spawns change every run; names don't).
+    // objects made by code may change every run; names don't).
     std::string path;
     for (const Transform* t = &transform(); t; t = t->parent()) path = t->gameObject().name() + "/" + path;
     char name[32];
@@ -1067,7 +1068,7 @@ std::function<glm::vec4(glm::vec2)> GrassLayer::makeMask(const std::shared_ptr<c
     auto weights = parseBiomeWeights(biomes, *td, self);
     // The tint's own rules (GrassDesc::tinted is set from the same test in rebuild()).
     const bool tinted = !tintBiomes.empty();
-    const auto tintWeights = tinted ? parseBiomeWeights(tintBiomes, *td, self + " tintBiomes") : std::vector<std::pair<int, float>>{};
+    const auto tintWeights = tinted ? parseBiomeWeights(tintBiomes, *td, "") : std::vector<std::pair<int, float>>{};
     std::string envError;
     const std::vector<TerrainMapRule> rules = TerrainMapRule::parse(environment, &envError);
     if (!envError.empty()) log::warnOnce(self + " environment: " + envError);
@@ -1322,206 +1323,6 @@ void GrassLayer::rebuild()
 }
 
 // -----------------------------------------------------------------------------
-// BiomeVegetation
-// -----------------------------------------------------------------------------
-
-namespace {
-
-// A type's fields as JSON, minus `biomes` (biome files decide where it grows).
-Json plantFields(const char* typeName, const void* object)
-{
-    const TypeInfo* t = TypeRegistry::get().find(typeName);
-    if (!t) return Json::object();
-    Json j = SceneSerializer::serializeFields(*t, object);
-    j.erase("biomes");
-    return j;
-}
-
-// Applies a file's fields over the defaults (keys missing from the file reset).
-void applyPlantFields(const char* typeName, void* object, const Json& defaults, const Json& file)
-{
-    const TypeInfo* t = TypeRegistry::get().find(typeName);
-    if (!t) return;
-    Json merged = defaults;
-    if (file.is_object()) merged.update(file);
-    merged.erase("biomes");
-    merged.erase("version");
-    SceneSerializer::applyFields(*t, object, merged);
-}
-
-const Json& foliageDefaults()
-{
-    static const Json j = [] {
-        FoliageType d;
-        return plantFields("FoliageType", &d);
-    }();
-    return j;
-}
-
-const Json& grassDefaults()
-{
-    static const Json j = [] {
-        GrassLayer d;
-        return plantFields("GrassLayer", &d);
-    }();
-    return j;
-}
-
-// "Savannah:1, Swamp:0.2" for one plant file, from every biome that lists it.
-struct PlantUse {
-    std::string path;
-    std::string spec;
-};
-
-std::vector<PlantUse> plantUses(const std::vector<TerrainBiome>& biomes, bool grass)
-{
-    std::vector<PlantUse> out;
-    for (const TerrainBiome& b : biomes) {
-        for (const BiomePlant& p : grass ? b.grass : b.foliage) {
-            auto it = std::find_if(out.begin(), out.end(), [&](const PlantUse& u) { return u.path == p.type; });
-            if (it == out.end()) {
-                out.push_back({p.type, {}});
-                it = out.end() - 1;
-            }
-            if (!it->spec.empty()) it->spec += ", ";
-            it->spec += b.name + ":" + std::to_string(p.density);
-        }
-    }
-    return out;
-}
-
-std::string plantName(const std::string& path)
-{
-    return std::filesystem::path(path).stem().string();
-}
-
-} // namespace
-
-BiomeVegetation::BiomeVegetation() : GameObject("Biome vegetation")
-{
-    runInEditor = true;
-}
-
-Json BiomeVegetation::foliageJson(const FoliageType& type)
-{
-    return plantFields("FoliageType", &type);
-}
-
-void BiomeVegetation::applyFoliageJson(FoliageType& type, const Json& json)
-{
-    applyPlantFields("FoliageType", &type, foliageDefaults(), json);
-}
-
-Json BiomeVegetation::grassJson(const GrassLayer& grass)
-{
-    return plantFields("GrassLayer", &grass);
-}
-
-void BiomeVegetation::applyGrassJson(GrassLayer& grass, const Json& json)
-{
-    applyPlantFields("GrassLayer", &grass, grassDefaults(), json);
-}
-
-void BiomeVegetation::update(float dt)
-{
-    m_sinceCheck += dt;
-    if (m_sinceCheck < 0.25f) return;
-    m_sinceCheck = 0.0f;
-    sync();
-}
-
-void BiomeVegetation::onDestroy()
-{
-    // (Children go with us; nothing else to release.)
-    m_foliage.reset();
-    m_grass.clear();
-}
-
-void BiomeVegetation::sync()
-{
-    Terrain* terrain = Terrain::find(scene());
-    const std::vector<TerrainBiome> none;
-    const std::vector<TerrainBiome>& biomes = terrain ? terrain->biomes : none;
-    const auto foliageUses = plantUses(biomes, false);
-    const auto grassUses = plantUses(biomes, true);
-
-    // What we build from: the plant lists, our fields, every file's content.
-    std::string state = fieldsOf("BiomeVegetation", this) + '|' + std::to_string(terrain ? terrain->id() : 0);
-    for (const auto* uses : {&foliageUses, &grassUses}) {
-        state += '#';
-        for (const PlantUse& u : *uses) state += u.path + '=' + u.spec + '=' + DataAssets::get(u.path)->dump() + ';';
-    }
-    Foliage* foliage = m_foliage.get(scene());
-    bool missing = (!foliageUses.empty() && !foliage);
-    for (const auto& g : m_grass) missing |= !g.get(scene()); // (deleted in the editor)
-    if (state == m_state && !missing) return;
-    m_state = std::move(state);
-
-    // --- Foliage: one hidden-from-files Foliage child, one FoliageType child per file ---
-    if (foliageUses.empty()) {
-        if (foliage) foliage->destroy();
-        m_foliage.reset();
-    } else {
-        if (!foliage) {
-            foliage = &scene().spawn<Foliage>();
-            foliage->setName("Foliage (from biomes)");
-            foliage->setParent(this, false);
-            m_foliage = foliage;
-        }
-        foliage->edgeMargin = edgeMargin;
-        foliage->cellSize = cellSize;
-        foliage->colliderFocus = colliderFocus;
-        foliage->preload = preload;
-        // Layers in order of first mention (avoid refers to earlier layers): if
-        // the list of files changed, rebuild the children in order; else update in place.
-        std::vector<GameObject*> children;
-        for (Transform* c : foliage->transform().children())
-            if (c->gameObject().getComponent<FoliageType>() && !c->gameObject().isDestroyed()) children.push_back(&c->gameObject());
-        bool sameList = children.size() == foliageUses.size();
-        for (size_t i = 0; sameList && i < children.size(); ++i) sameList = children[i]->name() == plantName(foliageUses[i].path);
-        if (!sameList) {
-            for (GameObject* c : children) c->destroy();
-            children.clear();
-            for (const PlantUse& u : foliageUses) {
-                auto& layer = scene().spawn(plantName(u.path));
-                layer.setParent(foliage, false);
-                layer.addComponent<FoliageType>();
-                children.push_back(&layer);
-            }
-        }
-        for (size_t i = 0; i < children.size(); ++i) {
-            FoliageType& t = *children[i]->getComponent<FoliageType>();
-            applyFoliageJson(t, *DataAssets::get(foliageUses[i].path));
-            t.biomes = foliageUses[i].spec;
-        }
-        foliage->markDirty();
-    }
-
-    // --- Grass: one GrassLayer child per file ---
-    std::vector<GrassLayer*> layers;
-    for (const auto& g : m_grass)
-        if (GrassLayer* l = g.get(scene())) layers.push_back(l);
-    bool sameGrass = layers.size() == grassUses.size();
-    for (size_t i = 0; sameGrass && i < layers.size(); ++i) sameGrass = layers[i]->name() == plantName(grassUses[i].path);
-    if (!sameGrass) {
-        for (GrassLayer* l : layers) l->destroy();
-        layers.clear();
-        m_grass.clear();
-        for (const PlantUse& u : grassUses) {
-            auto& l = scene().spawn<GrassLayer>();
-            l.setName(plantName(u.path));
-            l.setParent(this, false);
-            layers.push_back(&l);
-            m_grass.push_back(&l);
-        }
-    }
-    for (size_t i = 0; i < layers.size(); ++i) {
-        applyGrassJson(*layers[i], *DataAssets::get(grassUses[i].path));
-        layers[i]->biomes = grassUses[i].spec;
-    }
-}
-
-// -----------------------------------------------------------------------------
 // Reflection
 // -----------------------------------------------------------------------------
 
@@ -1538,6 +1339,9 @@ std::vector<FieldChoice> environmentChoices()
 {
     return {{"moisture", "0..1"}, {"shade", "0..1"}, {"slope", "0..1"}, {"flow", "0..1"}, {"waterDistance", "m"}};
 }
+
+// Why a scene has no Foliage, FoliageType and GrassLayer of its own.
+constexpr const char* kPlants = "plants are .foliage and .grass files that biomes list, and the terrain grows them: run tools/convert_biomes.py on the project's assets";
 
 std::vector<FieldChoice> classChoices()
 {
@@ -1579,7 +1383,9 @@ void registerVegetationTypes(TypeRegistry& r)
         t.field("tracks", &FoliageExclusion::tracks)
             .tooltip("spline on a TerrainSpline with tracks: clear only its wheel tracks (grass stays on the crown and verges)");
     });
+    // (Described for .foliage and .grass files; TerrainPlants makes the objects.)
     r.add<FoliageType>("FoliageType", [](TypeBuilder<FoliageType>& t) {
+        t.codeOnly(kPlants);
         t.category("World");
         t.field("mesh", &FoliageType::mesh).assets(".gltf .glb").list("|;").tooltip("glTF with *_LOD0, *_LOD1... (and *_COL) nodes; several = more variants. (A value written 'lod0.glb; lod1.glb' is one variant's levels.)");
         t.field("library", &FoliageType::library).choices(libraryChoices).tooltip("MeshLibrary name (meshes built in code); used when mesh is empty");
@@ -1609,7 +1415,7 @@ void registerVegetationTypes(TypeRegistry& r)
         t.field("clusterCoverage", &FoliageType::clusterCoverage).range(0.0f, 1.0f).speed(0.01f);
         t.field("environment", &FoliageType::environment).texts(",", ':', "from..to, ~ fades over").choices(environmentChoices)
             .tooltip("where it grows by the environment maps: 0.5..1, or 0..80~20 to fade out over 20 more");
-        t.field("avoid", &FoliageType::avoid).weights("m to keep away", 0.0f, 1000.0f).choices(objectChoices<FoliageType>, true).tooltip("keep this far from earlier layers");
+        t.field("avoid", &FoliageType::avoid).weights("m to keep away", 0.0f, 1000.0f).choices(foliageLayerChoices, true).tooltip("keep this far from earlier layers");
         t.field("minScale", &FoliageType::minScale).range(0.01f, 100.0f).speed(0.01f);
         t.field("maxScale", &FoliageType::maxScale).range(0.01f, 100.0f).speed(0.01f);
         t.field("tint", &FoliageType::tint).range(0.0f, 1.0f).speed(0.01f);
@@ -1630,6 +1436,7 @@ void registerVegetationTypes(TypeRegistry& r)
         t.field("promoteType", &FoliageType::promoteType).choices(classChoices).tooltip("registered GameObject type to promote to (empty = plain)");
     });
     r.add<Foliage>("Foliage", [](TypeBuilder<Foliage>& t) {
+        t.codeOnly(kPlants);
         t.category("World");
         t.field("edgeMargin", &Foliage::edgeMargin).range(0.0f, 10000.0f);
         t.field("cellSize", &Foliage::cellSize).range(4.0f, 1024.0f);
@@ -1681,14 +1488,7 @@ void registerVegetationTypes(TypeRegistry& r)
         t.field("size", &FoliageArea::size).tooltip("box: full extents along the object's local x and z");
         t.field("offset", &FoliageArea::offset).tooltip("centre in the object's local x, z");
         t.field("falloff", &FoliageArea::falloff).range(0.0f, 1000.0f).speed(0.1f).tooltip("m outside the shape over which factors fade to 1");
-        t.field("layers", &FoliageArea::layers).weights("times as dense", 0.0f, 10.0f).choices(objectChoices<FoliageType>, true).tooltip("how much denser each layer is here (1 = unchanged, 0 = none)");
-    });
-    r.add<BiomeVegetation>("BiomeVegetation", [](TypeBuilder<BiomeVegetation>& t) {
-        t.category("World");
-        t.field("edgeMargin", &BiomeVegetation::edgeMargin).range(0.0f, 10000.0f).tooltip("foliage: keep this far inside the terrain's edges");
-        t.field("cellSize", &BiomeVegetation::cellSize).range(4.0f, 1024.0f).tooltip("foliage streaming cell size (m)");
-        t.field("colliderFocus", &BiomeVegetation::colliderFocus).choices(objectChoices<GameObject>, true).tooltip("object name; foliage colliders stream around it (else the camera)");
-        t.field("preload", &BiomeVegetation::preload);
+        t.field("layers", &FoliageArea::layers).weights("times as dense", 0.0f, 10.0f).choices(foliageLayerChoices, true).tooltip("how much denser each layer is here (1 = unchanged, 0 = none)");
     });
     r.add<GrassBender>("GrassBender", [](TypeBuilder<GrassBender>& t) {
         t.category("World");
@@ -1696,6 +1496,7 @@ void registerVegetationTypes(TypeRegistry& r)
         t.field("strength", &GrassBender::strength).range(0.0f, 1.0f).speed(0.01f);
     });
     r.add<GrassLayer>("GrassLayer", [](TypeBuilder<GrassLayer>& t) {
+        t.codeOnly(kPlants);
         t.category("World");
         t.field("mesh", &GrassLayer::mesh).assets(".gltf .glb").list("|;").tooltip("empty = procedural blades; glTF with *_LOD0, *_LOD1... nodes");
         t.field("lodDistances", &GrassLayer::lodDistances).tooltip("switch distances LOD0->1, 1->2, 2->3 (m)");

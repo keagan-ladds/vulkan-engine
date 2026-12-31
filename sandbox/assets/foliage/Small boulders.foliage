@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "mesh": "models/showcase/namaqualand_boulders_01_a.gltf | models/showcase/namaqualand_boulders_01_b.gltf",
+  "spacing": 9.0,
+  "probability": 0.5,
+  "minScale": 0.8,
+  "maxScale": 2.4,
+  "jitter": 1.0,
+  "tint": 0.06,
+  "sink": 0.02,
+  "alignToNormal": 0.6,
+  "seed": 13,
+  "maxSlope": 0.3,
+  "viewDistance": 140,
+  "shadowDistance": 60,
+  "maxInstances": 5000,
+  "colliderDistance": 0
+}

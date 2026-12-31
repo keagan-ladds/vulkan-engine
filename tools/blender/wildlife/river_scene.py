@@ -7,9 +7,12 @@
 sunset homestead's, the hour is mid-morning so that the sun reaches the bed. No Blender needed.
 """
 import copy
-import json
 import math
 import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+from convert_biomes import load_scene, save_scene  # noqa: E402  (biomes and plants are files of their own)
 
 SCENES = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "sandbox", "assets", "scenes"))
 GROUND = 8.0
@@ -22,8 +25,7 @@ def ground(name, folder, texture, size, tint, height=0.03, **more):
 
 
 def main():
-    with open(os.path.join(SCENES, "homestead_sunset.json")) as f:
-        source = {o["name"]: o for o in json.load(f)["objects"]}
+    source = {o["name"]: o for o in load_scene(os.path.join(SCENES, "homestead_sunset.json"))["objects"]}
     count = [0]
 
     def thing(kind, name, position=(0, 0, 0), fields=None, components=None, yaw=0.0):
@@ -71,9 +73,7 @@ def main():
     objects = grass + [terrain, like("Weather"), like("DayNight", timeOfDay=10.2), like("SceneLook", sunDiskSize=3.0, sunDiskBrightness=1.0, haze=1.0, temperature=0.0, exposureEV=-0.3),
                        foliage, river, shoal, thing("PlayerStart", "PlayerStart", (13.0, GROUND + 0.5, 6.0), yaw=80.0)]
     path = os.path.join(SCENES, "tigerfish_river.json")
-    with open(path, "w") as f:
-        json.dump({"version": 1, "objects": objects}, f, indent=1)
-        f.write("\n")
+    save_scene(path, {"version": 1, "objects": objects}, indent=1)
     print("wrote", path)
 
 

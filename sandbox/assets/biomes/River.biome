@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "name": "River",
+  "color": [
+    0.6584,
+    0.5776,
+    0.4452
+  ],
+  "color2": [
+    0.5647,
+    0.491,
+    0.3813
+  ],
+  "colorNoiseFrequency": 0.03,
+  "material": {
+    "albedo": "textures/desert/river_sand_albedo.jpg",
+    "normal": "textures/desert/river_sand_normal.jpg",
+    "roughness": "textures/desert/river_sand_roughness.jpg",
+    "ao": "textures/desert/river_sand_ao.jpg",
+    "height": "textures/desert/river_sand_height.jpg",
+    "size": 2.1,
+    "tint": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "normalStrength": 1.0,
+    "biomeColor": 0.55,
+    "heightScale": 0.02
+  },
+  "foliage": [
+    {
+      "type": "foliage/desert_foliage/Stones.foliage",
+      "density": 0.4
+    },
+    {
+      "type": "foliage/Young thorns.foliage",
+      "density": 0.25
+    },
+    {
+      "type": "foliage/River bushes.foliage",
+      "density": 0.2
+    }
+  ],
+  "grass": [
+    {
+      "type": "grass/River grass.grass",
+      "density": 0.15
+    }
+  ]
+}

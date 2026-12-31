@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "biomeThreshold": 0.0,
+  "maxSlope": 0.5,
+  "colorFrequency": 0.06,
+  "heightFrequency": 0.09,
+  "heightVariation": 0.3,
+  "colorA": [
+    0.6,
+    0.74,
+    0.46
+  ],
+  "colorB": [
+    0.48,
+    0.64,
+    0.38
+  ],
+  "maxTilt": 0.14,
+  "seed": 203,
+  "fragmentShader": "",
+  "castShadows": true,
+  "shadowDistance": 30.0,
+  "spacing": 1.0,
+  "minHeight": 1.3,
+  "maxHeight": 1.9,
+  "lodDistances": [
+    10.0,
+    26.0,
+    60.0
+  ],
+  "lodBlend": 5.0,
+  "texture": "",
+  "alphaCutoff": 0.5,
+  "sway": 0.5,
+  "selfShade": 1.0,
+  "mesh": "models/savanna/grass_palm_grass.gltf",
+  "patchFrequency": 0.018,
+  "patchContrast": 3.5,
+  "patchOffset": -0.35,
+  "radius": 120.0,
+  "fadeStart": 60.0,
+  "farDensity": 0.5
+}

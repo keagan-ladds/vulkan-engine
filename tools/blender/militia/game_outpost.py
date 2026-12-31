@@ -31,6 +31,9 @@ for p in (HERE, HOMESTEAD):
 import game_scene as HSC  # noqa: E402  (the homestead's)
 import blueprint as M  # noqa: E402
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+from convert_biomes import load_scene, save_scene  # noqa: E402  (biomes and plants are files of their own)
+
 SCENE = "militia_outpost.json"
 PREFAB = "prefabs/militia/jeep.prefab"   # the drivable jeep (jeep_prefab), placed by the scene
 # game_models.py's models: (name, whether the player collides with it)
@@ -349,6 +352,8 @@ def main(argv=None) -> int:
         path = os.path.join(args.assets, *parts)
         if not os.path.isfile(path):
             path = os.path.join(HSC.SOURCE_ASSETS, *parts)
+        if parts[0] == "scenes":
+            return load_scene(path)
         with open(path) as f:
             return json.load(f)
     showcase = load("scenes", "showcase.json")
@@ -370,10 +375,7 @@ def main(argv=None) -> int:
     objects += road_sign(args.assets)
     objects += garrison()
     path = args.out or os.path.join(args.assets, "scenes", SCENE)
-    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-    with open(path, "w") as f:
-        json.dump({"version": showcase["version"], "objects": objects}, f, indent=1)
-        f.write("\n")
+    save_scene(path, {"version": showcase["version"], "objects": objects}, indent=1)
     print("%s: %d outpost models, sun at %.2f h, turned %.1f degrees" % (os.path.normpath(path), count, HSC.TIME_OF_DAY, math.degrees(HSC.YAW)))
     for name in M.CAMERAS:
         feet, yaw, pitch, fov = view(M.CAMERAS[name])

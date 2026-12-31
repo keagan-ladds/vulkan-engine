@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "maxSlope": 0.5,
+  "colorFrequency": 0.05,
+  "heightFrequency": 0.09,
+  "heightVariation": 0.35,
+  "colorA": [
+    1.0,
+    1.0,
+    1.0
+  ],
+  "colorB": [
+    0.85,
+    0.8,
+    0.8
+  ],
+  "maxTilt": 0.16,
+  "lodDistances": [
+    7.0,
+    18.0,
+    45.0
+  ],
+  "lodBlend": 3.0,
+  "sway": 0.7,
+  "selfShade": 0.9,
+  "backlight": 3.0,
+  "bladeLight": 1.0,
+  "fadeStart": 30.0,
+  "mesh": "models/savanna/blades_tussock.gltf",
+  "seed": 202,
+  "spacing": 0.3,
+  "minHeight": 0.16,
+  "maxHeight": 0.36,
+  "radius": 90.0,
+  "farDensity": 0.4,
+  "castShadows": false
+}

@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "mesh": "models/showcase/namaqualand_rocks_01_a.gltf | models/showcase/namaqualand_rocks_01_b.gltf | models/showcase/namaqualand_rocks_01_c.gltf | models/showcase/namaqualand_rocks_01_d.gltf",
+  "spacing": 4.5,
+  "probability": 0.5,
+  "minScale": 0.7,
+  "maxScale": 2.0,
+  "jitter": 1.0,
+  "tint": 0.06,
+  "sink": 0.02,
+  "alignToNormal": 1.0,
+  "seed": 12,
+  "maxSlope": 0.3,
+  "viewDistance": 90,
+  "shadowDistance": 30,
+  "maxInstances": 5000,
+  "colliderDistance": 0
+}

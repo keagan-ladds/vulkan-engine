@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "tint": 0.13,
+  "sink": 0.15,
+  "library": "boulder",
+  "spacing": 6,
+  "probability": 0.03,
+  "minScale": 2,
+  "maxScale": 5,
+  "minHeight": 0.5,
+  "alignToNormal": 0.5,
+  "biomeThreshold": 0.5,
+  "viewDistance": 800,
+  "maxInstances": 1000,
+  "seed": 1004,
+  "shadowDistance": 300,
+  "colliderSurface": "Stone",
+  "farDistance": 3000,
+  "farMaxInstances": 800,
+  "maxSlope": 0.2
+}

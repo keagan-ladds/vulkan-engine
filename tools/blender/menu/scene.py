@@ -7,12 +7,15 @@ The homestead with its yard, the light and the grade are ``scenes/homestead_suns
 ``scenes/homestead_village.json``'s, moved into the valley of ``land.py``; ``layout.py`` says where things stand.
 """
 import copy
-import json
 import math
 import os
 import random
+import sys
 
 import layout as L
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+from convert_biomes import load_scene, save_scene  # noqa: E402  (biomes and plants are files of their own)
 
 ASSETS = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "sandbox", "assets"))
 OLD_GROUND = 8.0                    # the homestead scene's yard: its height,
@@ -44,8 +47,7 @@ class Writer:
 
 
 def load(name):
-    with open(os.path.join(ASSETS, "scenes", name + ".json")) as f:
-        return json.load(f)["objects"]
+    return load_scene(os.path.join(ASSETS, "scenes", name + ".json"))["objects"]
 
 
 # The homestead scene's things, moved to where the house stands here.
@@ -247,9 +249,7 @@ def main():
     out.append(w.thing("PlayerStart", "PlayerStart", (L.EYE[0], L.CAMP_LEVEL + 0.3, L.EYE[2] + 1.0)))
 
     path = os.path.join(ASSETS, "scenes", "menu_valley.json")
-    with open(path, "w") as f:
-        json.dump({"version": 1, "objects": out}, f, indent=1)
-        f.write("\n")
+    save_scene(path, {"version": 1, "objects": out}, indent=1)
     print("wrote", path, len(added), "placed plants")
 
 

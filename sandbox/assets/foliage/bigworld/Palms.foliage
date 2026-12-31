@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "tint": 0.13,
+  "sink": 0.15,
+  "library": "palm",
+  "spacing": 11,
+  "probability": 0.45,
+  "minScale": 0.8,
+  "maxScale": 1.2,
+  "avoid": "Jungle trees:4",
+  "minHeight": 0.3,
+  "maxSlope": 0.4,
+  "biomeThreshold": 0.4,
+  "viewDistance": 2500,
+  "maxInstances": 12000,
+  "seed": 1102,
+  "shadowDistance": 300,
+  "colliderSurface": "Wood"
+}

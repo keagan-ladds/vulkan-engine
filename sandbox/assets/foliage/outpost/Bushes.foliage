@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "tint": 0.13,
+  "sink": 0.15,
+  "library": "bush",
+  "spacing": 4.5,
+  "probability": 0.5,
+  "minScale": 0.7,
+  "maxScale": 1.4,
+  "minHeight": 0.3,
+  "avoid": "Baobabs:5, Acacias:2.5",
+  "viewDistance": 350,
+  "shadowDistance": 60,
+  "colliderDistance": 40,
+  "seed": 1006
+}

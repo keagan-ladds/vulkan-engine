@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "tint": 0.1,
+  "sink": 0.2,
+  "minHeight": 0.4,
+  "maxSlope": 0.5,
+  "biomeThreshold": 0.0,
+  "viewDistance": 900,
+  "shadowDistance": 180,
+  "colliderSurface": "Default",
+  "farDistance": 2500,
+  "windSway": 0.004,
+  "windBranch": 0.0,
+  "windFlutter": 0.0,
+  "impostor": true,
+  "meshLevels": 3,
+  "lodThresholds": [
+    0.3,
+    0.12,
+    0.04
+  ],
+  "spacing": 90,
+  "probability": 0.35,
+  "minScale": 0.85,
+  "maxScale": 1.2,
+  "avoid": "Umbrella thorns:6",
+  "maxInstances": 300,
+  "farMaxInstances": 500,
+  "mesh": "models/savanna/candelabra.gltf",
+  "seed": 3106
+}

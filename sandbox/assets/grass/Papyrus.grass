@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "biomeThreshold": 0.0,
+  "maxSlope": 0.9,
+  "colorFrequency": 0.05,
+  "heightFrequency": 0.09,
+  "heightVariation": 0.2,
+  "maxTilt": 0.06,
+  "seed": 200,
+  "fragmentShader": "",
+  "castShadows": true,
+  "shadowDistance": 90.0,
+  "spacing": 1.0,
+  "minHeight": 3.2,
+  "maxHeight": 4.6,
+  "lodDistances": [
+    16.0,
+    42.0,
+    110.0
+  ],
+  "lodBlend": 5.0,
+  "texture": "",
+  "alphaCutoff": 0.5,
+  "sway": 1.0,
+  "selfShade": 1.0,
+  "mesh": "models/swamp/grass_papyrus.gltf",
+  "minWaterDepth": 0.55,
+  "maxWaterDepth": 0.97,
+  "inWater": true,
+  "colorA": [
+    0.78,
+    0.86,
+    0.7
+  ],
+  "colorB": [
+    0.9,
+    0.94,
+    0.76
+  ],
+  "radius": 420.0,
+  "fadeStart": 150.0,
+  "farDensity": 0.8
+}

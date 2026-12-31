@@ -41,6 +41,9 @@ import sys
 import numpy as np
 from PIL import Image
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+from convert_biomes import save_scene  # noqa: E402  (biomes and plants are files of their own)
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ASSETS = os.path.abspath(os.path.join(HERE, "..", "..", "..", "sandbox", "assets"))
 
@@ -556,9 +559,7 @@ def main(argv=None):
     if args.preview:
         preview(h, args.preview)
     path = os.path.join(args.assets, "scenes", "swamp_foliage.json")
-    with open(path, "w") as f:
-        json.dump(scene(args.assets, tuple(float(v) for v in args.start.split(","))), f, indent=2)
-        f.write("\n")
+    save_scene(path, scene(args.assets, tuple(float(v) for v in args.start.split(","))), indent=2)
     d = LEVEL - h
     share = lambda m: f"{100.0 * float(np.mean(m)):.0f} %"   # noqa: E731
     print(f"heights {h.min():.2f}-{h.max():.2f} m, {n}x{n} -> {HEIGHTMAP}; open water {share(d > 1.32)}, papyrus {share((d > 0.55) & (d < 0.97))}, "

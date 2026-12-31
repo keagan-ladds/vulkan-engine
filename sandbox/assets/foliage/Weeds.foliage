@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "spacing": 0.5,
+  "probability": 0.0,
+  "minScale": 1.0,
+  "maxScale": 1.0,
+  "jitter": 1.0,
+  "tint": 0.0,
+  "alignToNormal": 0.0,
+  "maxSlope": 1.0,
+  "colliderDistance": 0,
+  "mesh": "models/homestead/weeds.gltf",
+  "sink": 0.01,
+  "seed": 65,
+  "viewDistance": 70,
+  "shadowDistance": 50,
+  "maxInstances": 240
+}

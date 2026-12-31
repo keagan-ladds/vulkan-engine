@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "mesh": "models/savanna/thicket.gltf",
+  "seed": 74,
+  "spacing": 5.0,
+  "probability": 0.85,
+  "clusterFrequency": 0.014,
+  "clusterCoverage": 0.42,
+  "minScale": 0.45,
+  "maxScale": 1.5,
+  "tint": 0.16,
+  "sink": 0.12,
+  "viewDistance": 1500,
+  "shadowDistance": 40,
+  "maxInstances": 40000,
+  "jitter": 1.0,
+  "alignToNormal": 0.0,
+  "maxSlope": 0.45,
+  "colliderDistance": 0
+}

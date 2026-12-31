@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "tint": 0.14,
+  "sink": 0.05,
+  "maxSlope": 0.6,
+  "biomeThreshold": 0.0,
+  "shadowDistance": 70,
+  "collision": "None",
+  "windSway": 0.012,
+  "windBranch": 0.04,
+  "windFlutter": 0.008,
+  "impostor": false,
+  "meshLevels": 3,
+  "viewDistance": 220,
+  "spacing": 6,
+  "probability": 0.4,
+  "minScale": 0.8,
+  "maxScale": 1.7,
+  "clusterFrequency": 0.01,
+  "clusterCoverage": 0.4,
+  "seed": 5116,
+  "mesh": "models/savanna/dwarf_shrub.gltf"
+}

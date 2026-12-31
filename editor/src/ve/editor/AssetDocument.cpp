@@ -1,5 +1,7 @@
 #include "ve/editor/AssetDocument.hpp"
 
+#include "ve/world/TerrainPlants.hpp"
+
 #include <filesystem>
 
 namespace ve {
@@ -14,6 +16,7 @@ AssetDocument::Kind AssetDocument::kindOf(const std::string& path)
 {
     const std::string ext = std::filesystem::path(path).extension().string();
     if (ext == ".biome") return Kind::Biome;
+    if (ext == ".subbiome") return Kind::SubBiome;
     if (ext == ".foliage") return Kind::Foliage;
     if (ext == ".grass") return Kind::Grass;
     if (ext == ".material") return Kind::Material;
@@ -31,14 +34,20 @@ Json AssetDocument::defaults(Kind kind, const std::string& name)
         j = biomeToJson(b);
         break;
     }
+    case Kind::SubBiome: {
+        TerrainSubBiome s;
+        s.name = name;
+        j = subBiomeToJson(s);
+        break;
+    }
     case Kind::Foliage: {
         FoliageType t;
-        j = BiomeVegetation::foliageJson(t);
+        j = foliageToJson(t);
         break;
     }
     case Kind::Grass: {
         GrassLayer g;
-        j = BiomeVegetation::grassJson(g);
+        j = grassToJson(g);
         break;
     }
     case Kind::Material: j = MaterialAsset{}.toJson(); break;
@@ -69,13 +78,17 @@ void AssetDocument::load()
         m_biome = biomeFromJson(j, stem(m_path));
         m_biome.asset = m_path;
         break;
+    case Kind::SubBiome:
+        m_subBiome = subBiomeFromJson(j, stem(m_path));
+        m_subBiome.asset = m_path;
+        break;
     case Kind::Foliage:
         if (!m_foliage) m_foliage = std::make_unique<FoliageType>();
-        BiomeVegetation::applyFoliageJson(*m_foliage, j);
+        applyFoliageJson(*m_foliage, j);
         break;
     case Kind::Grass:
         if (!m_grass) m_grass = std::make_unique<GrassLayer>();
-        BiomeVegetation::applyGrassJson(*m_grass, j);
+        applyGrassJson(*m_grass, j);
         break;
     case Kind::Material: m_material = MaterialAsset::fromJson(j); break;
     case Kind::None: break;
@@ -88,8 +101,9 @@ void AssetDocument::commit()
     Json j;
     switch (kind()) {
     case Kind::Biome: j = biomeToJson(m_biome); break;
-    case Kind::Foliage: j = BiomeVegetation::foliageJson(*m_foliage); break;
-    case Kind::Grass: j = BiomeVegetation::grassJson(*m_grass); break;
+    case Kind::SubBiome: j = subBiomeToJson(m_subBiome); break;
+    case Kind::Foliage: j = foliageToJson(*m_foliage); break;
+    case Kind::Grass: j = grassToJson(*m_grass); break;
     case Kind::Material: j = m_material.toJson(); break;
     case Kind::None: return;
     }
@@ -113,6 +127,7 @@ std::vector<AssetDocument::Part> AssetDocument::parts()
         add("Look and placement", "TerrainBiome", &m_biome);
         add("Ground material (optional)", "TerrainMaterial", &m_biome.material, true);
         break;
+    case Kind::SubBiome: add("", "TerrainSubBiome", &m_subBiome); break;
     case Kind::Foliage: add("", "FoliageType", m_foliage.get()); break;
     case Kind::Grass: add("", "GrassLayer", m_grass.get()); break;
     case Kind::Material: add("", "MaterialAsset", &m_material); break;
@@ -121,11 +136,21 @@ std::vector<AssetDocument::Part> AssetDocument::parts()
     return all;
 }
 
+std::vector<BiomePlant>* AssetDocument::plants(bool grass)
+{
+    if (kind() == Kind::Biome) return grass ? &m_biome.grass : &m_biome.foliage;
+    if (kind() == Kind::SubBiome) return grass ? &m_subBiome.extraGrass : &m_subBiome.extraFoliage;
+    return nullptr;
+}
+
 std::string AssetDocument::about() const
 {
     switch (kind()) {
-    case Kind::Biome: return "Shared by every terrain that lists it. A BiomeVegetation object in the scene grows its plants.";
-    case Kind::Foliage: return "Layer name (for 'avoid'): " + stem(m_path);
+    case Kind::Biome: return "Shared by every terrain that lists it. The terrain grows its plants.";
+    case Kind::SubBiome:
+        return "Laid over whatever biome is there, by a TerrainMask, a river or a lake. Shared by every terrain that lists it.";
+    case Kind::Foliage: return "Grows where a terrain's biomes list it. Other plants avoid it by its name: " + stem(m_path);
+    case Kind::Grass: return "Grows where a terrain's biomes list it.";
     case Kind::Material:
         return "Shared by every model whose glTF material is named '" + stem(m_path) +
                "' (or names this file in its \"material\" custom property). Same file in metallicRoughness and occlusion = one ORM texture.";

@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "biomeThreshold": 0.0,
+  "maxSlope": 0.4,
+  "patchFrequency": 0.3,
+  "patchContrast": 3.0,
+  "patchOffset": 1.0,
+  "colorFrequency": 0.08,
+  "heightFrequency": 0.11,
+  "heightVariation": 0.2,
+  "colorA": [
+    0.8,
+    0.86,
+    0.6
+  ],
+  "colorB": [
+    0.66,
+    0.7,
+    0.52
+  ],
+  "bladeWidth": 0.014,
+  "bladeCurve": 0.4,
+  "maxTilt": 0.1,
+  "seed": 6,
+  "fragmentShader": "",
+  "castShadows": false,
+  "shadowDistance": 50.0,
+  "spacing": 0.7,
+  "bladesPerClump": 8,
+  "clumpRadius": 0.26,
+  "minHeight": 0.321,
+  "maxHeight": 0.558,
+  "radius": 45.0,
+  "fadeStart": 45.0,
+  "farDensity": 0.5,
+  "bladeSegments": 2,
+  "lodDistances": [
+    8.0,
+    25.0,
+    10000.0
+  ],
+  "lodBlend": 4.0,
+  "texture": "",
+  "alphaCutoff": 0.5,
+  "sway": 0.6,
+  "selfShade": 1.25,
+  "mesh": "models/homestead/veld_tuft_low.gltf"
+}

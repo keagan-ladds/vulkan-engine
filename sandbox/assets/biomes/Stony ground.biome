@@ -1,0 +1,83 @@
+{
+  "version": 1,
+  "name": "Stony ground",
+  "color": [
+    0.4342,
+    0.305,
+    0.1878
+  ],
+  "color2": [
+    0.3515,
+    0.2384,
+    0.1441
+  ],
+  "material": {
+    "albedo": "textures/desert/stony_ground_albedo.jpg",
+    "normal": "textures/desert/stony_ground_normal.jpg",
+    "roughness": "textures/desert/stony_ground_roughness.jpg",
+    "ao": "textures/desert/stony_ground_ao.jpg",
+    "height": "textures/desert/stony_ground_height.jpg",
+    "size": 4.0,
+    "tint": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "normalStrength": 1.0,
+    "biomeColor": 0.45,
+    "heightScale": 0.05,
+    "microShadow": 0.5
+  },
+  "foliage": [
+    {
+      "type": "foliage/Granite blocks.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Large boulders.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/desert_foliage/Boulders.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/desert_foliage/Rocks.foliage",
+      "density": 0.6
+    },
+    {
+      "type": "foliage/Small rocks.foliage",
+      "density": 0.6
+    },
+    {
+      "type": "foliage/desert_foliage/Stones.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Corkwoods.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Euphorbias.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Aloes.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Plain bushes.foliage",
+      "density": 0.8
+    }
+  ],
+  "grass": [
+    {
+      "type": "grass/Plain tufts.grass",
+      "density": 0.7
+    },
+    {
+      "type": "grass/Plain grass.grass",
+      "density": 0.6
+    }
+  ]
+}

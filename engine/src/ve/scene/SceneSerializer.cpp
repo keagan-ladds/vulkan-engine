@@ -26,6 +26,15 @@ const Json& member(const Json& j, const char* key)
     return it != j.end() ? *it : kNull;
 }
 
+// A type a scene file may name, or null: not registered, or made by code only (TypeInfo::codeOnly).
+const TypeInfo* sceneType(const std::string& name)
+{
+    const TypeInfo* t = TypeRegistry::get().find(name);
+    if (!t || t->codeOnly.empty()) return t;
+    log::warnOnce("Scene: '" + name + "' objects are not used any more (their data is kept): " + t->codeOnly);
+    return nullptr;
+}
+
 bool isPersistentRoot(const GameObject& o)
 {
     if (!o.persistent || o.isDestroyed()) return false;
@@ -204,8 +213,10 @@ GameObject* SceneSerializer::createObject(Scene& scene, const Json& j, GameObjec
         return o;
     }
     const std::string typeName = j.value("type", std::string("GameObject"));
-    const TypeInfo* type = TypeRegistry::get().find(typeName);
-    if (!type || !type->spawn) {
+    const TypeInfo* type = sceneType(typeName);
+    if (!type && TypeRegistry::get().find(typeName)) {
+        // (sceneType said why)
+    } else if (!type || !type->spawn) {
         log::warn("Scene: unknown or non-creatable type '{}' ({}); using a plain GameObject that keeps its data", typeName,
                   j.value("name", std::string()));
         type = nullptr;
@@ -226,11 +237,11 @@ GameObject* SceneSerializer::createObject(Scene& scene, const Json& j, GameObjec
     if (auto it = j.find("components"); it != j.end() && it->is_array()) {
         for (const Json& cj : *it) {
             const std::string cname = cj.value("type", std::string());
-            const TypeInfo* ct = TypeRegistry::get().find(cname);
+            const TypeInfo* ct = sceneType(cname);
             Component* c = nullptr;
             const bool known = ct && ct->addTo;
             if (!known || !scene.guardHook(nullptr, "constructor", [&] { c = ct->addTo(*o); })) {
-                if (!known) log::warn("Scene: unknown component '{}' on '{}' (its data is kept)", cname, o->name());
+                if (!known && !TypeRegistry::get().find(cname)) log::warn("Scene: unknown component '{}' on '{}' (its data is kept)", cname, o->name());
                 auto& missing = o->addComponent<MissingType>(cj, false);
                 missing.persistent = true;
                 missing.enabled = cj.value("enabled", true);
@@ -269,10 +280,10 @@ bool SceneSerializer::applyObject(GameObject& o, const Json& j)
         const std::string name = storedType(*comps[i]);
         if (name.empty() || name != cjs[i].value("type", std::string())) return false;
         // The type exists by now: re-create, so the placeholder becomes the real thing.
-        if (dynamic_cast<MissingType*>(comps[i]) && TypeRegistry::get().find(name)) return false;
+        if (dynamic_cast<MissingType*>(comps[i]) && sceneType(name)) return false;
     }
     if (MissingType* missing = MissingType::ofObject(o)) {
-        if (TypeRegistry::get().find(missing->typeName())) return false;
+        if (sceneType(missing->typeName())) return false;
         missing->data = classJson(j);
     }
     applyTransformAndBasics(o, j);

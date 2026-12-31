@@ -213,7 +213,7 @@ files as tiles in the middle, the selected one's details on the right.
   menu put the asset in front of the camera; dragging a tile into the view
   drops it where the mouse points (on the ground). Models become a
   `ModelInstance`, prefabs an instance, sounds an `AudioSource`, images a
-  decal (`DecalProjector`). Scenes open, and .material / .biome / .foliage /
+  decal (`DecalProjector`). Scenes open, and .material / .biome / .subbiome / .foliage /
   .grass files open in their editor. `Editor::placeAsset(path, position)` does
   the same from code.
 - **Cook settings:** the details panel edits the settings file next to the
@@ -245,8 +245,8 @@ the arrows reorder, x removes. Files can also be dropped on the list. Each of th
 one undo step.
 
 A field that names one thing (a biome, a music mood, a mixer bus, an object with a
-Spline) is a drop-down of what there is. Biomes are the terrain's, followed by the
-project's other `.biome` files, marked "not on this terrain". A saved name or file that
+Spline) is a drop-down of what there is. Biomes and sub-biomes are the terrain's, followed
+by the project's other `.biome` / `.subbiome` files, marked "not on this terrain". A saved name or file that
 doesn't exist any more is kept and shown in yellow. Where game code can add names
 later (buses, collision layers, input actions), **Other name...** takes any text.
 
@@ -328,13 +328,22 @@ whole world with `--cook --world`. To convert a level, set `sectorFolder`
 and save. Keep what shapes the world (terrain stamps, roads, foliage
 exclusions and areas) on objects in the scene file.
 
-### Foliage tools (hand edits)
-Select a Foliage object: **Plants by hand** in the Tools panel has
-**Place** (pick a layer; click to place one, drag for a row at the layer's
+### Biomes and plants
+Biomes, sub-biomes, foliage and grass are files that scenes share, not objects:
+Assets > New biome, New sub-biome, New plant, New grass. Select the Terrain:
+**Biomes** and **Sub-biomes** in the Tools panel list the files it uses, with
+buttons to add one, make one, order them, take one off and open it. A biome's
+file says what grows there and how densely; the terrain grows it. Files are
+edited in the Asset panel, and every scene that lists them follows. A sub-biome
+lies where a TerrainMask, a river or a lake lays it (docs/06-world.md).
+
+### Plants by hand
+Select the Terrain: **Plants by hand** in the Tools panel has
+**Place** (pick a plant; click to place one, drag for a row at its
 spacing, random yaw / scale / variant) and **Erase** (a radius over one
 layer or all of them; what it would take out is marked). Each stroke is one
-undo step; "Clear all hand edits" removes them. They're kept in the Foliage
-object's `FoliageEdits` component (saved with the scene): placed instances
+undo step; "Clear all hand edits" removes them. They're kept in the
+Terrain's `FoliageEdits` component (saved with the scene): placed instances
 taken out by id ("Layer@gx,gz"), added ones by layer name and position, so
 they survive rule changes and cooking (docs/06-world.md). For a whole
 region thinner or denser, add a `FoliageArea` to an object instead.

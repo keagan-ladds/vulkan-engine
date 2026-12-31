@@ -1,0 +1,106 @@
+{
+  "version": 1,
+  "name": "Jungle",
+  "color": [
+    0.2,
+    0.22,
+    0.1
+  ],
+  "color2": [
+    0.27,
+    0.24,
+    0.12
+  ],
+  "colorNoiseFrequency": 0.01,
+  "colorNoiseSeed": 33,
+  "patchColor": [
+    0.25,
+    0.18,
+    0.1
+  ],
+  "patchFrequency": 0.02,
+  "patchSeed": 43,
+  "patchCoverage": 0.3,
+  "patchStrength": 0.6,
+  "material": {
+    "albedo": "textures/ground/leaves_albedo.png",
+    "normal": "textures/ground/leaves_normal.png",
+    "roughness": "textures/ground/leaves_roughness.png",
+    "ao": "textures/ground/leaves_ao.png",
+    "size": 2.5,
+    "tint": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "normalStrength": 1.0
+  },
+  "foliage": [
+    {
+      "type": "foliage/Kapoks.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Limbali.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Umbrella trees.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Oil palms.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Raffia palms.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Dragon trees.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Wild bananas.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/jungle/Shrubs.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Wild ginger.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Arrowroot.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Swamp arums.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/Ferns.foliage",
+      "density": 1.0
+    }
+  ],
+  "grass": [
+    {
+      "type": "grass/Basket grass.grass",
+      "density": 1.0
+    },
+    {
+      "type": "grass/Forest sedge.grass",
+      "density": 1.0
+    },
+    {
+      "type": "grass/Forest grass.grass",
+      "density": 1.0
+    },
+    {
+      "type": "grass/Palm grass.grass",
+      "density": 1.0
+    }
+  ]
+}

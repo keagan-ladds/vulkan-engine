@@ -16,7 +16,7 @@ whether the fix is worth making.
 |---|---|---|---|
 | Q1 | What does translucency (backlit leaves) cost when it is on? | Same build, `SAVANNA_BACKLIT=1` vs `0`, in leafy views | Keep the setting. Consider a cheaper variant (no second shadow lookup) for low quality. |
 | Q2 | Do materials that don't use translucency still pay for its code? The compiler sizes registers for the worst path, which lowers occupancy for every draw. | Translucency off at runtime vs **compiled out** (`VE_PERF_NO_TRANSLUCENCY`) | Make translucency a specialization constant / separate pipeline. |
-| Q3 | Does the alpha-cutout `discard` in the shared shader slow opaque materials? A shader that can `discard` may lose the early depth test, and the engine has no depth pre-pass. | Opaque-only scene (no Foliage object), `discard` present vs **compiled out** (`VE_PERF_NO_DISCARD`) | Give opaque materials a shader without `discard`; cutout keeps its own. |
+| Q3 | Does the alpha-cutout `discard` in the shared shader slow opaque materials? A shader that can `discard` may lose the early depth test, and the engine has no depth pre-pass. | Opaque-only scene (no foliage), `discard` present vs **compiled out** (`VE_PERF_NO_DISCARD`) | Give opaque materials a shader without `discard`; cutout keeps its own. |
 
 The defines live in `standard.frag` (`#ifndef VE_PERF_...`) and exist only for
 this test. With one set, the output is identical for materials that don't use
@@ -29,7 +29,8 @@ the feature. In Q3 that holds because the scene has no cutout materials.
 1. Copies the bin dir twice and recompiles `standard.frag` in each copy with
    one define. It uses the build's own glslc command (`shaders/standard.frag.spv.cmd`),
    so there are no extra builds and the C++ is identical.
-2. Writes `savanna-noleaves.json`: the Savanna scene minus its Foliage object
+2. Writes `savanna-noleaves.json`: the Savanna scene with copies of its biomes
+   (`sandbox/assets/biomes/noleaves/`, removed at the end) that list no foliage
    (huts, villagers, rocks, terrain, grass).
 3. Runs Savanna's benchmark mode in each case. It runs headless, at a fixed
    resolution, with a fixed time step, clear weather and a fixed camera:
@@ -39,7 +40,7 @@ the feature. In Q3 that holds because the scene has no cutout materials.
    | `camp-sun` | camp at 17:00, facing the low sun | acacia leaves, backlit |
    | `jungle` | jungle at 11:00 | dense broadleaf canopy |
    | `vista` | high wide view at 10:00 | many trees at LOD / impostors |
-   | `camp-noleaves` | the camp, no Foliage object | opaque StandardMaterials only |
+   | `camp-noleaves` | the camp, no foliage | opaque StandardMaterials only |
 
    For each view it runs the following (`nodiscard` only in `camp-noleaves`):
    - `base-on` (translucency on);

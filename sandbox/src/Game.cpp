@@ -376,9 +376,15 @@ public:
             // SAVANNA_TOUR_HIDE=foliage,grass,water: remove those (what draws what?).
             const std::string hide(ve::env::get("SAVANNA_TOUR_HIDE").value_or(""));
             if (hide.find("foliage") != std::string::npos)
-                scene().forEachActive<ve::Foliage>([](ve::Foliage& f) { f.destroy(); }); // (its system and instances go with it)
+                scene().forEachActive<ve::Terrain>([](ve::Terrain& t) { // (it grows what its biomes list)
+                    for (ve::TerrainBiome& b : t.biomes) b.foliage.clear();
+                    for (ve::TerrainSubBiome& s : t.subBiomes) s.extraFoliage.clear();
+                });
             if (hide.find("grass") != std::string::npos)
-                scene().forEachActive<ve::GrassLayer>([](ve::GrassLayer& g) { g.destroy(); });
+                scene().forEachActive<ve::Terrain>([](ve::Terrain& t) {
+                    for (ve::TerrainBiome& b : t.biomes) b.grass.clear();
+                    for (ve::TerrainSubBiome& s : t.subBiomes) s.extraGrass.clear();
+                });
             if (hide.find("water") != std::string::npos) {
                 if (ve::GameObject* w = scene().find("Water")) w->setActive(false);
                 if (auto* ws = scene().findFirst<ve::WaterSurface>()) ws->setActive(false); // (rivers and lakes)

@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "tint": 0.1,
+  "sink": 0.3,
+  "maxSlope": 0.5,
+  "biomeThreshold": 0.0,
+  "viewDistance": 1200,
+  "shadowDistance": 250,
+  "colliderSurface": "Wood",
+  "farDistance": 2500,
+  "impostor": true,
+  "meshLevels": 3,
+  "lodThresholds": [
+    0.3,
+    0.12,
+    0.04
+  ],
+  "windSway": 0.0,
+  "windBranch": 0.0,
+  "windFlutter": 0.0,
+  "spacing": 17,
+  "probability": 0.5,
+  "minScale": 1.0,
+  "maxScale": 1.5,
+  "maxInstances": 300,
+  "seed": 5101,
+  "mesh": "models/savanna/dead_tree.gltf"
+}

@@ -1,8 +1,8 @@
 #pragma once
 
 // =============================================================================
-// AssetDocument - one data file being edited: a material, a biome, a plant or a
-// grass. A panel shows its parts' fields and calls commit() after a change; the
+// AssetDocument - one data file being edited: a material, a biome, a
+// sub-biome, a plant or a grass. A panel shows its parts' fields and calls commit() after a change; the
 // scene follows at once (it reads the same shared copy, DataAssets), and the
 // file is written by DataAssets::save.
 // =============================================================================
@@ -19,15 +19,15 @@
 
 namespace ve {
 
-/// A .material, .biome, .foliage or .grass file open for editing.
+/// A .material, .biome, .subbiome, .foliage or .grass file open for editing.
 class AssetDocument {
 public:
     /// What a file holds, by its extension.
-    enum class Kind { None, Biome, Foliage, Grass, Material };
+    enum class Kind { None, Biome, SubBiome, Foliage, Grass, Material };
     /// The kind of a file (None: nothing that can be edited here).
     static Kind kindOf(const std::string& path);
     /// A new file's content: the kind's defaults.
-    /// @param name what a biome is called
+    /// @param name what a biome or sub-biome is called
     static Json defaults(Kind kind, const std::string& name);
 
     /// Opens a file; "" closes the one that is open.
@@ -51,8 +51,9 @@ public:
     };
     /// Its values in groups.
     std::vector<Part> parts();
-    /// The biome, for its lists of plants; null for another kind of file.
-    TerrainBiome* biome() { return kind() == Kind::Biome ? &m_biome : nullptr; }
+    /// The plants a biome or sub-biome lists; null for another kind of file.
+    /// @param grass its grass (.grass files), else its foliage (.foliage files)
+    std::vector<BiomePlant>* plants(bool grass);
     /// A line about what the file does ("" = nothing to say).
     std::string about() const;
 
@@ -62,6 +63,7 @@ private:
     std::string m_path;
     uint64_t m_seen = 0; // DataAssets::generation() the values match
     TerrainBiome m_biome;
+    TerrainSubBiome m_subBiome;
     std::unique_ptr<FoliageType> m_foliage;
     std::unique_ptr<GrassLayer> m_grass;
     MaterialAsset m_material;

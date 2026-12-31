@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "biomeThreshold": 0.0,
+  "maxSlope": 0.45,
+  "colorFrequency": 0.05,
+  "heightFrequency": 0.09,
+  "heightVariation": 0.25,
+  "maxTilt": 0.1,
+  "seed": 210,
+  "fragmentShader": "",
+  "castShadows": true,
+  "shadowDistance": 40.0,
+  "spacing": 0.8,
+  "minHeight": 1.4,
+  "maxHeight": 2.0,
+  "lodDistances": [
+    12.0,
+    30.0,
+    70.0
+  ],
+  "lodBlend": 5.0,
+  "texture": "",
+  "alphaCutoff": 0.5,
+  "sway": 0.7,
+  "selfShade": 1.0,
+  "mesh": "models/savanna/grass_guinea.gltf",
+  "minGroundHeight": 10.25,
+  "maxGroundHeight": 11.1,
+  "colorA": [
+    0.84,
+    0.92,
+    0.6
+  ],
+  "colorB": [
+    0.96,
+    0.94,
+    0.68
+  ],
+  "patchFrequency": 0.025,
+  "patchContrast": 5.0,
+  "patchOffset": 2.62,
+  "radius": 180.0,
+  "fadeStart": 70.0,
+  "farDensity": 0.5
+}

@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "tint": 0.08,
+  "alignToNormal": 0.5,
+  "maxSlope": 0.9,
+  "biomeThreshold": 0.0,
+  "colliderSurface": "Stone",
+  "windSway": 0.0,
+  "windBranch": 0.0,
+  "windFlutter": 0.0,
+  "impostor": false,
+  "meshLevels": 3,
+  "seed": 4202,
+  "clusterFrequency": 0.006,
+  "spacing": 2.5,
+  "probability": 0.5,
+  "clusterCoverage": 0.33,
+  "minScale": 0.8,
+  "maxScale": 2.2,
+  "sink": 0.03,
+  "collision": "None",
+  "avoid": "Kopjes:4",
+  "lodThresholds": [
+    0.06,
+    0.02,
+    0.002
+  ],
+  "viewDistance": 120,
+  "castShadows": false,
+  "mesh": "models/savanna/rock_rock_small.gltf"
+}

@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "mesh": "models/showcase/namaqualand_boulder_04.gltf",
+  "spacing": 9.0,
+  "probability": 0.5,
+  "minScale": 1.5,
+  "maxScale": 3.5,
+  "jitter": 1.0,
+  "tint": 0.06,
+  "sink": 0.3,
+  "alignToNormal": 0.3,
+  "seed": 19,
+  "maxSlope": 0.6,
+  "viewDistance": 700,
+  "shadowDistance": 200,
+  "maxInstances": 5000,
+  "colliderDistance": 80,
+  "clusterFrequency": 0.007,
+  "clusterCoverage": 0.2
+}

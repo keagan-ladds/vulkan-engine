@@ -533,7 +533,7 @@ Engine mechanisms (generic: no gameplay rules in the engine, decision D38):
 - [x] Save state replication: any `Saveable` on a `NetworkObject` with `replicateSaveState` (Foliage's chopped trees, Terrain edits, game objects) as JSON patches when it changes (`saveRevision()`)
 
 Savanna (game rules on top):
-- [x] Foliage changes made on the host reach everyone (the Foliage object replicates its save state)
+- [x] Foliage changes made on the host reach everyone (the terrain's Foliage replicates its save state)
 - [ ] Chopping / picking requested by clients (`tree.chop` through the host, with prediction), sunstones, doors (`DoorHinge` as NetReplicated), throwing rocks (host-simulated physics)
 - [ ] Villagers / animals simulated on the host (NetworkTransform + NetworkAnimator)
 - [ ] Inventories per player (the host keeps each player's by player id; `save::writePlayer`)

@@ -1,0 +1,71 @@
+{
+  "version": 1,
+  "name": "Savannah",
+  "color": [
+    0.62,
+    0.5,
+    0.27
+  ],
+  "color2": [
+    0.5,
+    0.46,
+    0.23
+  ],
+  "colorNoiseFrequency": 0.004,
+  "colorNoiseSeed": 31,
+  "patchColor": [
+    0.58,
+    0.31,
+    0.17
+  ],
+  "patchFrequency": 0.02,
+  "patchSeed": 41,
+  "patchCoverage": 0.25,
+  "patchStrength": 0.35,
+  "material": {
+    "albedo": "textures/ground/soil_albedo.png",
+    "normal": "textures/ground/soil_normal.png",
+    "roughness": "textures/ground/soil_roughness.png",
+    "ao": "textures/ground/soil_ao.png",
+    "size": 3.0,
+    "tint": [
+      1,
+      1,
+      1
+    ],
+    "normalStrength": 1.0,
+    "biomeColor": 0.9
+  },
+  "foliage": [
+    {
+      "type": "foliage/erosion_example/Baobabs.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/erosion_example/Acacias.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/erosion_example/Fever trees.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/erosion_example/Boulders.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/bigworld/Rocks.foliage",
+      "density": 1.0
+    },
+    {
+      "type": "foliage/erosion_example/Bushes.foliage",
+      "density": 1.0
+    }
+  ],
+  "grass": [
+    {
+      "type": "grass/Grass.grass",
+      "density": 1.0
+    }
+  ]
+}

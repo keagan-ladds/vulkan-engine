@@ -1,5 +1,5 @@
 // Editor: hand edits on procedural foliage (docs/08-world-streaming.md, phase 7).
-// The Foliage object's FoliageEdits holds them; Place adds instances where you
+// The Terrain's FoliageEdits holds them; Place adds instances where you
 // click / drag, Erase takes out what the rules placed (and what was added).
 
 #include "ve/editor/Editor.hpp"
@@ -20,7 +20,7 @@ namespace ve {
 
 namespace {
 
-// The FoliageType child called `name`, or null.
+// The foliage layer called `name`, or null.
 FoliageType* typeNamed(Foliage& foliage, const std::string& name)
 {
     for (Transform* child : foliage.transform().children())
@@ -36,20 +36,21 @@ float random01(uint32_t& seed)
 
 } // namespace
 
-void Editor::clearFoliageEdits(Foliage& foliage)
+void Editor::clearFoliageEdits(Terrain& terrain)
 {
-    FoliageEdits* edits = foliage.getComponent<FoliageEdits>();
+    FoliageEdits* edits = terrain.getComponent<FoliageEdits>();
     if (!edits) return;
-    beginEdit(foliage);
+    beginEdit(terrain);
     edits->removed.clear();
     edits->added.clear();
     endEdit("Clear foliage edits");
 }
 
-bool Editor::foliageBrush(Foliage& foliage, const ViewProjector& view, DebugDraw& dd, glm::vec2 mouse)
+bool Editor::foliageBrush(Terrain& terrain, const ViewProjector& view, DebugDraw& dd, glm::vec2 mouse)
 {
     const ImGuiIO& io = ImGui::GetIO();
-    FoliageSystem* sys = foliage.system();
+    Foliage* foliage = terrain.foliage();
+    FoliageSystem* sys = foliage ? foliage->system() : nullptr;
     const std::optional<glm::vec3> ground = groundUnder(view, mouse);
     if (m_foliageStroke && (!ImGui::IsMouseDown(0) || !sys)) {
         m_foliageStroke = false;
@@ -58,8 +59,8 @@ bool Editor::foliageBrush(Foliage& foliage, const ViewProjector& view, DebugDraw
     if (!ground || !sys) return true;
     const glm::vec3 hit = *ground;
     const glm::vec2 p(hit.x, hit.z);
-    const int layer = foliage.layerIndex(m_tools.foliageLayer);
-    FoliageType* type = typeNamed(foliage, m_tools.foliageLayer);
+    const int layer = foliage->layerIndex(m_tools.foliageLayer);
+    FoliageType* type = typeNamed(*foliage, m_tools.foliageLayer);
 
     // The brush: erase radius, or the layer's spacing around the cursor.
     const float r = m_tools.foliage == 1 ? m_tools.foliageRadius : std::max(type ? type->spacing * 0.5f : 1.0f, 0.5f);
@@ -85,13 +86,13 @@ bool Editor::foliageBrush(Foliage& foliage, const ViewProjector& view, DebugDraw
     if (io.WantCaptureMouse && !m_foliageStroke) return true;
     if (ImGui::IsMouseClicked(0)) {
         // The component first, so the stroke's undo snapshot already has it.
-        if (!foliage.getComponent<FoliageEdits>()) foliage.addComponent<FoliageEdits>();
-        beginEdit(foliage);
+        if (!terrain.getComponent<FoliageEdits>()) terrain.addComponent<FoliageEdits>();
+        beginEdit(terrain);
         m_foliageStroke = true;
         m_foliageLast = glm::vec2(1e30f);
     }
     if (!m_foliageStroke) return true;
-    FoliageEdits* edits = foliage.getComponent<FoliageEdits>();
+    FoliageEdits* edits = terrain.getComponent<FoliageEdits>();
     if (!edits) return true;
 
     if (m_tools.foliage == 0) {
@@ -105,13 +106,13 @@ bool Editor::foliageBrush(Foliage& foliage, const ViewProjector& view, DebugDraw
         a.scale = type->minScale + (type->maxScale - type->minScale) * random01(m_foliageSeed);
         a.variant = int(random01(m_foliageSeed) * 64.0f); // wraps to the layer's variants
         edits->added.push_back(a);
-        foliage.applyEditsNow();
+        foliage->applyEditsNow();
         return true;
     }
 
     // Erase: placed instances become "Layer@gx,gz"; additions are dropped.
     if (under.empty()) return true;
-    const auto& names = foliage.layerNames();
+    const auto& names = foliage->layerNames();
     std::unordered_set<uint64_t> addedHits;
     for (const auto& i : under) {
         if (FoliageSystem::isAddition(i.id)) {
@@ -123,14 +124,14 @@ bool Editor::foliageBrush(Foliage& foliage, const ViewProjector& view, DebugDraw
     }
     if (!addedHits.empty()) {
         std::erase_if(edits->added, [&](const FoliageEdits::Added& a) {
-            const int l = foliage.layerIndex(a.layer);
+            const int l = foliage->layerIndex(a.layer);
             if (l < 0) return false;
             const FoliageAddition fa{uint32_t(l), a.position, a.yaw, a.scale, uint32_t(std::max(a.variant, 0))};
             return addedHits.count(sys->additionId(fa).packed()) != 0;
         });
     }
     // Applied right away (Foliage picks edits up within a quarter second otherwise).
-    foliage.applyEditsNow();
+    foliage->applyEditsNow();
     return true;
 }
 

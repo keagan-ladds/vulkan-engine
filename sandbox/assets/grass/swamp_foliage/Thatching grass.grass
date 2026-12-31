@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "biomeThreshold": 0.0,
+  "maxSlope": 0.45,
+  "colorFrequency": 0.05,
+  "heightFrequency": 0.09,
+  "heightVariation": 0.25,
+  "maxTilt": 0.1,
+  "seed": 212,
+  "fragmentShader": "",
+  "castShadows": true,
+  "shadowDistance": 40.0,
+  "spacing": 0.8,
+  "minHeight": 1.5,
+  "maxHeight": 2.4,
+  "lodDistances": [
+    12.0,
+    30.0,
+    70.0
+  ],
+  "lodBlend": 5.0,
+  "texture": "",
+  "alphaCutoff": 0.5,
+  "sway": 0.7,
+  "selfShade": 1.0,
+  "mesh": "models/savanna/grass_thatch.gltf",
+  "minGroundHeight": 10.9,
+  "maxGroundHeight": 19.0,
+  "colorA": [
+    1.0,
+    0.92,
+    0.74
+  ],
+  "colorB": [
+    0.92,
+    0.84,
+    0.66
+  ],
+  "patchFrequency": 0.03,
+  "patchContrast": 5.0,
+  "patchOffset": 2.62,
+  "radius": 150.0,
+  "fadeStart": 70.0,
+  "farDensity": 0.5
+}

@@ -52,6 +52,8 @@ class MeshRenderer;
 class Scene;
 class Shader;
 class TerrainLod;
+class TerrainPlants;
+class Foliage;
 class Texture;
 
 /// A tiling ground material (splat layer). Every texture is optional: without
@@ -99,20 +101,23 @@ struct TerrainMaterial {
 /// weighted by how much of each biome is there).
 struct BiomePlant {
     std::string type;     ///< asset path, e.g. "foliage/acacia.foliage"
-    float density = 1.0f; ///< 0..1 in this biome.
+    /// How dense it grows where the biome is: 0..1 of the places its spacing
+    /// allows. Where biomes meet, their densities mix by weight; one below 0
+    /// or above 1 moves the edge of what grows further out or in.
+    float density = 1.0f;
     bool operator==(const BiomePlant&) const = default; ///< Same type and density.
 };
 
 /// A biome: how the ground looks, where it occurs, and what grows on it.
-/// Usually its own asset file ("biomes/savannah.biome", JSON: the fields below
-/// plus "foliage" / "grass" lists) that terrains reference, so several scenes
-/// can share it and the editor can edit it live (see docs/06-world.md).
+/// An asset file ("biomes/savannah.biome", JSON: the fields below plus
+/// "foliage" / "grass" lists) that terrains list, so scenes share it and the
+/// editor edits it live (see docs/06-world.md). Code may make one without a
+/// file; a scene doesn't save it.
 struct TerrainBiome {
     std::string name = "Biome";  ///< Identifies it (stamps, ambience and vegetation refer to biomes by name).
-    /// The .biome file it comes from (empty = defined in the scene file). Not
-    /// part of the file itself.
+    /// The .biome file it comes from (empty = made by code). Not part of the file itself.
     std::string asset;
-    /// What grows here (BiomeVegetation turns these into foliage layers / grass).
+    /// What grows here (.foliage assets); the terrain grows it.
     std::vector<BiomePlant> foliage;
     std::vector<BiomePlant> grass;   ///< Grass that grows here (.grass assets).
     /// Optional textured ground (otherwise the colours below, with detail noise).
@@ -151,7 +156,7 @@ TerrainBiome loadBiomeAsset(const std::string& path);
 std::vector<FieldChoice> biomeChoices();
 /// Those, the terrain's sub-biomes, and "*" for everywhere: what parseBiomeWeights() reads.
 std::vector<FieldChoice> biomeWeightChoices();
-/// The sub-biomes of the open scene's terrain.
+/// The sub-biomes of the open scene's terrain, then the project's other .subbiome files.
 std::vector<FieldChoice> subBiomeChoices();
 
 struct TerrainHeightmap;
@@ -219,20 +224,29 @@ struct TerrainSplineShape {
 /// A sub-biome: a variation laid over whatever biome is there (the ground and
 /// its plants stay that biome's) where TerrainMask areas put it: under
 /// powerlines (no trees, short grass), along roads, in a clearing, a burnt
-/// patch. Defined on the Terrain (`subBiomes`), referenced by name.
+/// patch. An asset file ("biomes/clearing.subbiome") that terrains list, so
+/// scenes share it; a TerrainMask lays it by name.
 struct TerrainSubBiome {
-    std::string name;            ///< Referenced by TerrainMask::subBiome and in foliage / grass biome rules.
+    std::string name;            ///< What TerrainMask::subBiome, rivers and lakes call it.
+    std::string asset;           ///< The .subbiome file it comes from (empty = made by code). Not part of the file itself.
     float foliage = 1.0f;        ///< Every foliage layer's density x this inside (0 = none).
     /// Per-layer factors that win over `foliage`: "Acacias:0, Bushes:0.4, Rocks:1"
-    /// (FoliageType object names).
+    /// (the names of the plants' files).
     std::string layers;
     float grass = 1.0f;          ///< Grass density x this inside.
     float grassHeight = 1.0f;    ///< Grass height x this inside (0.4 = mown).
+    /// Plants that grow here besides the biome's (reeds along a bank). The
+    /// density adds to what the biome gives the same plant; below 0 it takes away.
+    std::vector<BiomePlant> extraFoliage;
+    std::vector<BiomePlant> extraGrass; ///< The same for grass (.grass assets).
 };
-/// A sub-biome as JSON (the Terrain's `subBiomes` entries).
+/// A sub-biome's content as JSON (the .subbiome file format: every field except `asset`).
 Json subBiomeToJson(const TerrainSubBiome& s);
-/// A sub-biome from JSON (missing keys keep their defaults).
-TerrainSubBiome subBiomeFromJson(const Json& j);
+/// A sub-biome from JSON; missing keys keep their defaults.
+/// @param fallbackName its name when the JSON has none
+TerrainSubBiome subBiomeFromJson(const Json& j, const std::string& fallbackName = {});
+/// A sub-biome loaded from its .subbiome file (DataAssets: cached, reloaded on change).
+TerrainSubBiome loadSubBiomeAsset(const std::string& path);
 
 /// Where a sub-biome is laid (plain data, copied into every TerrainData).
 struct TerrainMaskShape {
@@ -824,10 +838,21 @@ public:
     glm::vec2 detailScales{0.31f, 0.043f}; ///< Repeats per metre of the detail texture, at two scales.
     int wetnessSlot = 1; ///< frame.globalParams slot whose .x is wetness (effects' weather); -1 none
 
-    std::vector<TerrainBiome> biomes{TerrainBiome{}}; ///< Biome 0 covers whatever no other claims.
+    /// Biome 0 covers whatever no other claims. A scene lists .biome files;
+    /// without any there is one plain grey biome.
+    std::vector<TerrainBiome> biomes{TerrainBiome{}};
     /// Variations laid over the biomes by TerrainMask areas (powerline
-    /// corridors, clearings): see TerrainSubBiome.
+    /// corridors, clearings): see TerrainSubBiome. A scene lists .subbiome files.
     std::vector<TerrainSubBiome> subBiomes;
+
+    // ---- What grows (TerrainPlants grows what the biomes list) ----
+    float foliageMargin = 45.0f;        ///< Foliage keeps this far inside the terrain's edges (m).
+    float foliageCellSize = 64.0f;      ///< Foliage streaming cell size (m); see Foliage::cellSize.
+    /// Foliage colliders stream around the object with this name (empty: the camera). See Foliage::colliderFocus.
+    std::string foliageFocus = "Player";
+    bool foliagePreload = true;         ///< Places what's in view before the first picture.
+    /// The foliage the terrain grows (states, queries), null when its biomes list none.
+    Foliage* foliage() const;
 
     // ---- Queries (thread-safe) ----
     std::shared_ptr<const TerrainData> data() const; ///< builds on first use
@@ -889,11 +914,14 @@ public:
     /// The scene's terrain (the first one), or null.
     static Terrain* find(const Scene& scene);
 
-    /// Biomes as JSON (reflection / scene files): a biome from a file is just
-    /// {"asset": "biomes/x.biome"}, others are stored in full.
+    /// The biomes' files as scenes store them: [{"asset": "biomes/x.biome"}, ...].
+    /// One that is written out in full (scenes from before biomes were files)
+    /// is not used, but kept as it is; tools/convert_biomes.py makes files of them.
     Json biomesJson() const;
     void setBiomesJson(const Json& j); ///< Replaces the biomes from biomesJson()'s format.
-    /// Re-reads the biomes that come from files if any data asset changed
+    Json subBiomesJson() const;        ///< The sub-biomes' files, like biomesJson().
+    void setSubBiomesJson(const Json& j); ///< Replaces the sub-biomes from subBiomesJson()'s format.
+    /// Re-reads the biomes and sub-biomes that come from files if any data asset changed
     /// (called from update(); the editor calls it after editing a biome file).
     void refreshBiomeAssets();
     static Json materialJson(const TerrainMaterial& m);       ///< A ground material as JSON.
@@ -1017,6 +1045,10 @@ private:
     bool m_loadTask = false; ///< registered a loading-screen task (first build)
     float m_sinceRebuild = 0.0f;
     float m_sinceCheck = 0.0f; ///< edit-state checks are throttled (they serialize the fields)
+    std::unique_ptr<TerrainPlants> m_plants; ///< grows what the biomes list
+    float m_sincePlants = 0.0f;              ///< since the last look at what grows
+    Json m_oldBiomes = Json::array();        ///< written out in the scene file: kept, not used
+    Json m_oldSubBiomes = Json::array();     ///< the same for sub-biomes
     uint64_t m_biomeAssetsGeneration = 0; ///< DataAssets::generation() the biome files were read at
     std::shared_ptr<TerrainSectorCache> m_sectors; ///< cooked sector files (null: no cook cache)
     jobs::Handle m_cookJob;                        ///< background sector cook

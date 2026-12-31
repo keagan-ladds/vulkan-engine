@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "mesh": "models/showcase/searsia_lucida_a.gltf | models/showcase/searsia_lucida_d.gltf | models/showcase/searsia_lucida_f.gltf",
+  "spacing": 13.0,
+  "probability": 0.5,
+  "minScale": 0.9,
+  "maxScale": 1.9,
+  "jitter": 1.0,
+  "tint": 0.06,
+  "sink": 0.02,
+  "alignToNormal": 0.0,
+  "seed": 25,
+  "maxSlope": 0.3,
+  "viewDistance": 420,
+  "shadowDistance": 120,
+  "maxInstances": 5000,
+  "colliderDistance": 0,
+  "clusterFrequency": 0.012,
+  "clusterCoverage": 0.45
+}

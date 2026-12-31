@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "name": "Clay pan",
+  "color": [
+    0.8388,
+    0.7758,
+    0.6584
+  ],
+  "color2": [
+    0.7454,
+    0.6724,
+    0.552
+  ],
+  "colorNoiseFrequency": 0.02,
+  "material": {
+    "albedo": "textures/desert/clay_pan_albedo.jpg",
+    "normal": "textures/desert/clay_pan_normal.jpg",
+    "roughness": "textures/desert/clay_pan_roughness.jpg",
+    "ao": "textures/desert/clay_pan_ao.jpg",
+    "height": "textures/desert/clay_pan_height.jpg",
+    "size": 1.5,
+    "tint": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "normalStrength": 1.0,
+    "biomeColor": 0.85,
+    "heightScale": 0.015,
+    "microShadow": 0.3
+  },
+  "foliage": [
+    {
+      "type": "foliage/Dead trees on the pan.foliage",
+      "density": 1.0
+    }
+  ]
+}

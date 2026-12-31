@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "alignToNormal": 0.0,
+  "autoLods": 0,
+  "avoid": "",
+  "biomeThreshold": 0.6499999761581421,
+  "castShadows": true,
+  "clusterCoverage": 0.5,
+  "clusterFrequency": 0.0,
+  "colliderDistance": 60.0,
+  "colliderSize": [
+    0.30000001192092896,
+    3.0,
+    0.30000001192092896
+  ],
+  "colliderUserValue": 0,
+  "collision": 0,
+  "impostor": false,
+  "jitter": 0.800000011920929,
+  "library": "baobab",
+  "lodMode": 0,
+  "lodThresholds": [
+    0.10000000149011612,
+    0.03500000014901161,
+    0.012000000104308128
+  ],
+  "maxHeight": 1000000.0,
+  "maxInstances": 300,
+  "maxScale": 1.2999999523162842,
+  "maxSlope": 0.3400000035762787,
+  "mesh": "",
+  "minHeight": 0.6000000238418579,
+  "minScale": 0.8999999761581421,
+  "probability": 0.30000001192092896,
+  "seed": 1001,
+  "shadowDistance": 1000000.0,
+  "sink": 0.15000000596046448,
+  "spacing": 30.0,
+  "tint": 0.12999999523162842,
+  "viewDistance": 3000.0
+}

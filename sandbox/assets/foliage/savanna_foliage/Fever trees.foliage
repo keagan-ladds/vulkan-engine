@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "tint": 0.1,
+  "sink": 0.2,
+  "minHeight": 0.4,
+  "maxSlope": 0.5,
+  "biomeThreshold": 0.0,
+  "viewDistance": 900,
+  "shadowDistance": 180,
+  "colliderSurface": "Wood",
+  "farDistance": 2500,
+  "windSway": 0.025,
+  "windBranch": 0.05,
+  "windFlutter": 0.006,
+  "impostor": true,
+  "meshLevels": 3,
+  "lodThresholds": [
+    0.3,
+    0.12,
+    0.04
+  ],
+  "promoteDistance": 8,
+  "promoteType": "ChoppableTree",
+  "spacing": 14,
+  "probability": 0.6,
+  "minScale": 0.85,
+  "maxScale": 1.15,
+  "maxInstances": 2000,
+  "farMaxInstances": 3000,
+  "mesh": "models/savanna/fever_tree.gltf",
+  "seed": 3103,
+  "states": "Stump = models/savanna/fever_tree_stump.gltf"
+}

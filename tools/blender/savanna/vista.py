@@ -11,13 +11,15 @@ below. Needs numpy and Pillow.
 """
 import argparse
 import copy
-import json
 import math
 import os
 import sys
 
 import numpy as np
 from PIL import Image
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+from convert_biomes import load_scene, save_scene  # noqa: E402  (biomes and plants are files of their own)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ASSETS = os.path.abspath(os.path.join(HERE, "..", "..", "..", "sandbox", "assets"))
@@ -201,8 +203,7 @@ def spline(o, points):
 
 def scene(assets, rocks):
     """The scene as a dict, made from the savanna foliage scene's layers. ``rocks``: FoliageEdits additions."""
-    with open(os.path.join(assets, "scenes", "savanna_foliage.json")) as f:
-        base = {o["name"]: o for o in json.load(f)["objects"]}
+    base = {o["name"]: o for o in load_scene(os.path.join(assets, "scenes", "savanna_foliage.json"))["objects"]}
     terrain = copy.deepcopy(base["Terrain"])
     fields = terrain["fields"]
     fields.update({"size": SIZE, "heightmap": "terrain/savanna_vista.png", "heightRange": list(RANGE), "proceduralOnHeightmap": 0.0, "waterLevel": -50.0, "lodFactor": LOD,
@@ -259,9 +260,7 @@ def main(argv=None):
     grey = np.round((h - RANGE[0]) / (RANGE[1] - RANGE[0]) * 65535).astype(np.uint16)
     Image.fromarray(grey).save(os.path.join(args.assets, "terrain", "savanna_vista.png"))
     path = os.path.join(args.assets, "scenes", "savanna_vista.json")
-    with open(path, "w", newline="\n") as f:
-        json.dump(scene(args.assets, fallen_rocks(x, z, land)), f, indent=2)
-        f.write("\n")
+    save_scene(path, scene(args.assets, fallen_rocks(x, z, land)), indent=2)
     if args.preview:
         gz, gx = np.gradient(h, SIZE / CELLS)
         light = np.clip((-gx * 0.7 - gz * 0.4 + 0.6) / np.sqrt(gx**2 + gz**2 + 1), 0, 1)
