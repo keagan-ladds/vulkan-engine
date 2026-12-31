@@ -177,13 +177,13 @@ public:
     void playOneShot(const AudioClip& clip, const OneShotSettings& settings);
 
     /// Holds every sound where it is, silent, until it's called with false: all buses but kToolBus,
-    /// and the music's fades and gaps. The Engine does it while the editor is in Edit mode.
+    /// and the music's fades and gaps. The editor does it while the game runs in a window of its own.
     void setPaused(bool paused);
     /// Whether sound is held (setPaused).
     bool paused() const { return m_paused; }
     /// Makes a scene sound as if it had just started: ends what is playing (one-shots, music, pushed
-    /// moods), then starts the sources and the mood with playOnStart. Ends setPaused(). The editor's
-    /// Play calls it.
+    /// moods), then starts the sources and the mood with playOnStart. The editor calls it for Play
+    /// and for Stop.
     void restart(Scene& scene);
 
     /// Music moods, playlists and crossfades (Music.hpp).

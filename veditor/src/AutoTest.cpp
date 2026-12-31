@@ -14,6 +14,7 @@
 
 #include "Session.hpp"
 
+#include <ve/audio/Ambience.hpp>
 #include <ve/audio/Audio.hpp>
 #include <ve/audio/Music.hpp>
 #include <ve/core/Engine.hpp>
@@ -115,6 +116,12 @@ private:
         return calm ? calm->getComponent<ve::AudioSource>() : nullptr;
     }
 
+    ve::AmbientLayer* ambience()
+    {
+        ve::GameObject* calm = scene().find("Calm");
+        return calm ? calm->getComponent<ve::AmbientLayer>() : nullptr;
+    }
+
     void edit()
     {
         switch (m_step) {
@@ -129,7 +136,7 @@ private:
             check("an edit is an unsaved change", ed().unsavedChanges());
             ed().createObject({{"type", "GameObject"}, {"name", "Calm"},
                                {"components", ve::Json::array({{{"type", "MusicMood"}, {"fields", {{"tracks", "audio/long.wav"}, {"playOnStart", true}}}},
-                                                               {{"type", "AmbientLayer"}, {"fields", {{"loop", "audio/short.wav"}}}},
+                                                               {{"type", "AmbientLayer"}, {"fields", {{"loop", "audio/short.wav"}, {"fadeTime", 0.05f}}}},
                                                                {{"type", "AudioSource"}, {"fields", {{"clip", "audio/short.wav"}, {"spatial", false}, {"playOnStart", true}}}}})}},
                               nullptr, "Create Calm");
             m_heardSince = time().realTime;
@@ -139,8 +146,8 @@ private:
             if (m_wait < 20 || time().realTime < m_heardSince + 1.0f) return; // (the sound is 0.3 s)
             shot("edit");
             if (audio().available()) {
-                check("Edit mode holds the scene's sounds", audio().paused() && sound() && sound()->isPlaying());
-                check("and plays no music", audio().music().currentTrack().empty() && audio().music().audibleTracks().empty());
+                check("sounds and ambience play in Edit mode", sound() && !sound()->isPlaying() && ambience() && ambience()->playing()); // (the sound came to its end)
+                check("but no music", audio().music().currentTrack().empty() && audio().music().audibleTracks().empty());
             }
             check("the crate waits in Edit mode", std::abs(crateY() - 2.0f) < 0.01f, std::to_string(crateY()));
             ed().setMode(ve::Editor::Mode::Off);
@@ -154,8 +161,8 @@ private:
         case 2:
             if (m_wait < 90 || time().realTime < m_heardSince + 1.0f) return;
             if (audio().available()) {
-                check("Play is heard: a sound comes to its end", !audio().paused() && sound() && !sound()->isPlaying());
-                check("with the scene's music", audio().music().currentMood() == "Calm" && !audio().music().currentTrack().empty(), audio().music().currentTrack());
+                check("Play has the ambience", ambience() && ambience()->playing());
+                check("and the scene's music", audio().music().currentMood() == "Calm" && !audio().music().currentTrack().empty(), audio().music().currentTrack());
             }
             shot("play");
             check("the crate fell", crateY() < 1.2f && crateY() > 0.3f, std::to_string(crateY()));
@@ -164,9 +171,18 @@ private:
             break;
         case 3:
             if (m_wait < 3) return;
-            check("Stop is silent again", audio().paused() || !audio().available());
+            if (audio().available()) {
+                check("Stop ends the music", audio().music().currentTrack().empty() && audio().music().audibleTracks().empty());
+                check("not the ambience", ambience() && ambience()->playing());
+            }
             check("Stop puts it back", std::abs(crateY() - 2.0f) < 0.01f, std::to_string(crateY()));
             check("saved", ed().saveScene(ed().scenePath()) && !ed().unsavedChanges());
+            if (ambience()) ambience()->volume = 0.0f;
+            next();
+            break;
+        case 4:
+            if (m_wait < 60) return;
+            check("ambience follows its settings after Stop", ambience() && !ambience()->playing());
             finish();
             break;
         default: break;

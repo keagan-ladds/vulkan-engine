@@ -76,6 +76,8 @@ public:
 
     /// The time-of-day factor alone (exposed for tests and tools).
     static float hourWeight(float hour, float from, float to, float fade);
+    /// Whether its loop is playing now (false while its level is 0).
+    bool playing() const { return m_loop != nullptr; }
     /// What `biomes` can name in the open scene (biomeWeightChoices()).
     static std::vector<FieldChoice> biomeChoices();
 

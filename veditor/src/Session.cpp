@@ -2,6 +2,7 @@
 
 #include "Settings.hpp"
 
+#include <ve/audio/Audio.hpp>
 #include <ve/core/Engine.hpp>
 #include <ve/core/Log.hpp>
 #include <ve/render/Renderer.hpp>
@@ -166,6 +167,7 @@ void Session::update()
         m_codeNotice = true;
         m_editor.showStatus("The game stopped: " + m_game.result(), 10.0f);
     }
+    m_engine.audio().setPaused(m_game.running()); // (its sounds are heard from its own window)
     if (m_game.running()) {
         // The game needs the graphics card more: drawing the same big scene flat out here can hold up its frames for good.
         std::this_thread::sleep_until(m_lastFrame + std::chrono::milliseconds(33));

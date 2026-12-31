@@ -255,8 +255,10 @@ Your own components get this by describing the field
 (`ve/scene/FieldList.hpp`; docs/29-game-projects.md, 6a).
 
 ### Sound
-Edit mode is silent: the scene's sounds and music are held, and **Play** starts them
-from the beginning. **Listen** in the Assets panel plays a file in either mode.
+Ambience and placed sounds (a campfire) play in Edit mode, heard from the editor's
+camera; **music only plays in the game**. Play and Stop start every sound over, so nothing
+a game started goes on after Stop. While the game runs in its own window the editor is
+silent. **Listen** in the Assets panel plays a file at any time.
 
 ### Splines
 **Create > Spline** makes a short spline in front of the camera and starts

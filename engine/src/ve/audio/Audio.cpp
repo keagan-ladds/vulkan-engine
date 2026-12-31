@@ -273,7 +273,6 @@ void AudioSystem::setPaused(bool paused)
 
 void AudioSystem::restart(Scene& scene)
 {
-    setPaused(false);
     m_oneShots.clear();
     scene.forEach<MusicZone>([](MusicZone& z) { z.onDestroy(); }); // (takes its push back)
     m_music->reset();
@@ -335,7 +334,7 @@ void AudioSystem::playOneShot(const AudioClip& clip, const OneShotSettings& sett
 void AudioSystem::update(float dt)
 {
     if (!m_engine) return;
-    if (!m_paused) m_music->update(dt);
+    if (!m_paused && !m_music->held()) m_music->update(dt);
     std::erase_if(m_oneShots, [](const SoundPtr& s) { return ma_sound_at_end(s.get()); });
 
     // Zones: which ones hold the listener, and the strongest effect per bus.

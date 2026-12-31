@@ -124,9 +124,9 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   move it.
 
 ### Changed
-- **Edit mode is silent.** The scene's sounds, ambience and music play only while the game runs; Play starts them
-  from the beginning. "Listen" in the Assets panel still plays. New: `AudioSystem::setPaused`, `paused`, `restart`,
-  `kToolBus`, `MusicPlayer::reset`. Test: `edit` in `tools/test_editor.py`.
+- **Music only plays in the game**, not in the editor's Edit mode; ambience and placed sounds play in both. The editor
+  is silent while the game runs in its own window. New: `MusicPlayer::setHeld`, `reset`, `AudioSystem::setPaused`,
+  `restart`, `kToolBus`, `AmbientLayer::playing`. Test: `edit` in `tools/test_editor.py`.
 - `FieldInfo::assetList` is replaced by `FieldInfo::list` (`FieldRef::assetList` works as before).
 - CI runs for pull requests only, not for pushes to a branch as well.
 - **No shore foam unless a water body asks for it.** `WaterLook::shoreFoam`

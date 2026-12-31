@@ -22,6 +22,7 @@
 #include "ve/render/Renderer.hpp"
 #include "ve/core/Log.hpp"
 #include "ve/audio/Audio.hpp"
+#include "ve/audio/Music.hpp"
 #include "ve/scene/Spline.hpp"
 #include "ve/scene/Components.hpp"
 #include "ve/scene/Prefab.hpp"
@@ -118,8 +119,10 @@ void Editor::setMode(Mode mode)
             m_playStreamer = Json::object();
             w->saveState(m_playStreamer);
         }
-        if (m_mode == Mode::Edit) m_engine->audio().restart(scene); // (held since the scene was opened)
     }
+    // Play and Stop: sounds start over, so nothing the game started or left at some volume goes on.
+    m_engine->audio().music().setHeld(mode == Mode::Edit);
+    if ((m_mode == Mode::Edit && mode == Mode::Play) || (m_mode == Mode::Play && mode == Mode::Edit)) m_engine->audio().restart(scene);
 
     if (mode == Mode::Edit) {
         in.setMouseCaptured(false);

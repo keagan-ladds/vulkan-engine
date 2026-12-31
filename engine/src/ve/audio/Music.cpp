@@ -176,7 +176,7 @@ void MusicPlayer::startTrack(float fade)
 {
     const MusicMoodDesc* m = mood(m_current);
     if (!m || m->tracks.empty()) return;
-    if (m_audio.paused()) {
+    if (m_held || m_audio.paused()) {
         m_gapTimer = 0.0f; // (once sound goes on)
         return;
     }
@@ -235,7 +235,7 @@ void MusicPlayer::nextTrack()
 
 void MusicPlayer::stinger(const std::string& path, float volume, float duck)
 {
-    if (!m_audio.available()) return;
+    if (m_held || !m_audio.available()) return;
     std::string file;
     try {
         file = Engine::get().assets().loadAudio(path)->path();
@@ -293,6 +293,15 @@ void MusicPlayer::update(float dt)
         m_gapTimer -= dt;
         if (m_gapTimer < 0.0f) startTrack(0.5f);
     }
+}
+
+void MusicPlayer::setHeld(bool held)
+{
+    if (held == m_held) return;
+    m_held = held;
+    if (!held) return;
+    release();
+    m_gapTimer = 0.0f; // (a track of the mood there is then, once it goes on)
 }
 
 void MusicPlayer::reset()
