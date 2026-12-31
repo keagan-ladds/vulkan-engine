@@ -18,6 +18,7 @@
 #include "ve/editor/Canvas.hpp"
 #include "ve/scene/Reflection.hpp"
 #include "ve/worldgen/LandEditor.hpp"
+#include "ve/worldgen/NewWorld.hpp"
 
 #include <glm/glm.hpp>
 
@@ -55,8 +56,17 @@ public:
     const std::vector<std::filesystem::path>& worlds() const { return m_worlds; }
     /// Opens a world's folder; false when it can't be edited (message() says why).
     bool openWorld(const std::filesystem::path& folder);
+    /// The folder new worlds are made in: worlds/ in the project's assets.
+    std::filesystem::path worldsFolder() const;
+    /// Makes a world and opens it; false when it can't (message() says why).
+    bool createWorld(const worldgen::NewWorld& world);
+    /// Whether the open world has been baked, so that a scene can use it.
+    bool baked() const;
+    /// Gives a terrain the open world's ground, size and biome map; its own borders go. Call it when baked().
+    void applyTo(Terrain& terrain) const;
     /// The land being edited; null when no world is open.
     worldgen::LandEditor* land() { return m_land.get(); }
+    const worldgen::LandEditor* land() const { return m_land.get(); } ///< See above.
     /// Writes land.json; false when it can't (message() says why).
     bool save();
     /// Saves, then bakes the world on a worker: the files its scene loads. False when it can't start.

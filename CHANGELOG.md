@@ -329,6 +329,9 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   every normal. A project that worked around it with a `.texture` file keeps it.
 
 ### Added
+- **New worlds in the World Builder**: **New...** asks for a name, size and biomes, makes the world and, if wanted, bakes it
+  and gives it to the open scene's terrain; **Use in the open scene** does that for a world there is. In code:
+  `worldgen::createWorld()` (`NewWorld.hpp`). Tests: `worldgen.new_world`, `panels` in `tools/test_editor.py`.
 - **Set up streaming in the World Builder**: lists the scene's objects that can stream, and splits the scene into one file
   per 256 m around them in one undo step (docs/05-editor.md, "Big worlds"). In code: `Editor::streamingCandidates()`,
   `setUpStreaming()`.
