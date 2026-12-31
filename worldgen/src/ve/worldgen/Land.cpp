@@ -1,6 +1,7 @@
 #include "ve/worldgen/Land.hpp"
 
 #include "ve/core/Jobs.hpp"
+#include "ve/worldgen/RecipeLayers.hpp"
 #include "ve/worldgen/Settings.hpp"
 
 #include <algorithm>
@@ -334,17 +335,7 @@ std::string Land::text() const
 
 void Land::save(const std::filesystem::path& file) const
 {
-    const std::string content = text();
-    std::filesystem::path part = file;
-    part += ".part";
-    {
-        std::ofstream stream(part, std::ios::binary);
-        stream << content;
-        if (!stream.flush()) throw std::runtime_error("can't write " + part.string());
-    }
-    std::error_code ec;
-    std::filesystem::rename(part, file, ec);
-    if (ec) throw std::runtime_error("can't write " + file.string() + ": " + ec.message());
+    replaceFile(file, text());
 }
 
 Land Land::load(const std::filesystem::path& file, const Recipe& recipe)

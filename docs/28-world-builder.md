@@ -487,15 +487,26 @@ the world of the open scene's `Terrain`, or one picked at the top left.
 | Close the map with mountains | Mountains, "Along the map's edge", click the map |
 | Change a shape | Click it, drag its points or all of it. Ctrl+click adds a point, Delete removes the selected point, or the feature when no point is selected |
 | Change height, slope, biome, a valley's floor | The settings on the right; with nothing selected, the ground between the features |
+| Add dunes, hills, erosion... | **Add** beside "Layers"; then say where: in which biomes or features, between which heights or slopes. Without a condition a layer is everywhere |
+| Change, reorder or switch off a layer | Select it in the list: its settings are below. The arrows move it, its tick turns it off |
 | Look around | Wheel: zoom. Right or middle drag: move the map |
 | Undo | Ctrl+Z and Ctrl+Y, for the land only while the window has the focus |
 
 - **The picture:** the rough shapes follow every change. Once the land has been
   left alone for 0.8 s the finished ground is worked out on a worker (a preview
   bake: some 6 s for `river_basin`); the line at the bottom says which one it is.
+- **Layers** are the `layers` of `world.json` (section 5), applied from the top down
+  to the drawn land. Erosion wears what the layers above it made, so dunes, rock hills
+  and deltas belong below it; Add puts them there. A layer's name seeds its random
+  pattern: renamed, its hills stand elsewhere. Renaming a feature keeps the layers that
+  name it; removing it turns off a layer that was only for that feature.
+- **Rivers, roads and the water of lakes aren't made by a bake.** A lake drawn here is
+  only the hollow: put a `Water` object in the scene at the height of `seaLevel` (0 in a
+  new world), as large as the world. Draw rivers in the scene (docs/11-rivers.md). `river_basin`'s
+  were drafted once with `"network": true` (section 5) and are ordinary objects since.
 - **From the scene:** its rivers, roads, levelled places (rings), prefabs (dots)
   and the camera are drawn over the map, when its `Terrain` uses this world.
-- **Bake** saves `land.json`, bakes and checks on a worker, and writes `baked/`.
+- **Bake** saves `land.json` and changed layers, bakes and checks on a worker, and writes `baked/`.
   The scene's terrain loads the new files by itself; rivers and roads follow the
   ground, buildings and levelled ground keep their height. Click an empty place
   to read what the checks found.
@@ -511,12 +522,14 @@ the world of the open scene's `Terrain`, or one picked at the top left.
   **Use it in the open scene** it is baked and the scene's Terrain takes its ground, size,
   biome map and biomes, as one undo step; a scene without a Terrain gets one. For a world
   the scene doesn't use, **Use in the open scene** in the form does the same.
+- `world.json` keeps everything but the layers that changed as it is written; those become
+  a line each (`ve/worldgen/RecipeLayers.hpp`). Tests: `worldgen.layers`, `panels`.
 - `land.json` stays a file to edit by hand as well: `comment`s are kept, a feature
   is one line, and a change on disk is read again (or asked about when there are
   unsaved changes). Usual settings and line breaks inside a feature are not kept.
 
-**Not in it yet:** painted worlds; the recipe's layers (erosion, dunes: `world.json`, read again when it
-changes); overlays for the terrain maps; locks (phase 4).
+**Not in it yet:** painted worlds; the recipe's other settings (its biomes, `biomeMap` rules, checks: `world.json`,
+read again when it changes); overlays for the terrain maps; locks (phase 4).
 
 ## 12. Checks
 

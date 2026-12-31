@@ -254,7 +254,7 @@ bool WorldMap::save()
         return false;
     }
     m_diskChanged = false;
-    say("Saved land.json");
+    say("Saved");
     return true;
 }
 
@@ -458,7 +458,7 @@ void WorldMap::update(float dt)
         m_diskChanged = m_land->changedOnDisk();
         if (m_diskChanged && !m_land->unsaved() && !m_land->changing()) {
             // Edited by hand while nothing was changed here: take it over (or say what is wrong with it).
-            if (openWorld(fs::path(m_land->folder()))) say("land.json changed on disk: read again");
+            if (openWorld(fs::path(m_land->folder()))) say("Its files changed on disk: read again");
         }
     }
 }
@@ -511,7 +511,7 @@ void WorldMap::pick(LandItem item)
 bool WorldMap::rename(const std::string& name)
 {
     if (m_land->rename(name)) return true;
-    say(name.empty() ? "A feature needs a name" : "Another feature is called that", true);
+    say(name.empty() ? "It needs a name" : "Another one is called that", true);
     return false;
 }
 
@@ -519,6 +519,7 @@ std::vector<WorldMap::Setting> WorldMap::settings() const
 {
     std::vector<Setting> all;
     if (!m_land) return all;
+    if (m_land->selectedLayer() >= 0) return layerSettings();
     const LandItem item = m_land->selected();
     const Recipe& recipe = m_land->recipe();
     std::string section;
@@ -656,8 +657,250 @@ std::vector<WorldMap::Setting> WorldMap::settings() const
     return all;
 }
 
+std::vector<WorldMap::LayerEntry> WorldMap::layers() const
+{
+    std::vector<LayerEntry> all;
+    if (!m_land) return all;
+    for (const LayerJson& l : m_land->layers()) {
+        const worldgen::LayerType* type = worldgen::layerType(l.at("op").get<std::string>());
+        all.push_back({l.at("id").get<std::string>(), type ? type->label : l.at("op").get<std::string>(), l.value("enabled", true)});
+    }
+    return all;
+}
+
+void WorldMap::pickLayer(int index)
+{
+    m_land->selectLayer(index);
+    m_point = -1;
+    setTool({});
+}
+
+void WorldMap::enableLayer(int index, bool on)
+{
+    if (!m_land || index < 0 || size_t(index) >= m_land->layers().size()) return;
+    LayerJson layers = m_land->layers();
+    if (on) layers[size_t(index)].erase("enabled");
+    else layers[size_t(index)]["enabled"] = false;
+    m_land->setLayers(std::move(layers));
+}
+
+std::string WorldMap::cantAdd(const std::string& op) const
+{
+    if (!m_land) return "No world is open";
+    if (op == "delta" && m_land->recipe().seaLevel == worldgen::kNoSea) return "It needs a \"seaLevel\" in world.json";
+    if (op == "layoutElevation")
+        for (const LayerJson& l : m_land->layers())
+            if (l.at("op") == op) return "The world has one: a second would flatten what the layers before it made";
+    return {};
+}
+
+void WorldMap::addLayer(const std::string& op)
+{
+    if (!m_land) return;
+    try {
+        m_land->addLayer(op);
+        m_point = -1;
+        setTool({});
+    } catch (const std::exception& e) {
+        say(e.what(), true);
+    }
+}
+
+void WorldMap::moveLayer(int places)
+{
+    if (m_land) m_land->moveLayer(places);
+}
+
+std::vector<WorldMap::Setting> WorldMap::layerSettings() const
+{
+    using worldgen::LayerSetting;
+    using SettingKind = LayerSetting::Kind;
+    std::vector<Setting> all;
+    const LayerJson& layer = m_land->layers()[size_t(m_land->selectedLayer())];
+    const worldgen::LayerType* type = worldgen::layerType(layer.at("op").get<std::string>());
+    if (!type) return all;
+    const Recipe& recipe = m_land->recipe();
+    std::vector<std::string> biomes; // (two values of the map may have the same one)
+    for (const auto& [value, name] : recipe.biomes)
+        if (std::find(biomes.begin(), biomes.end(), name) == biomes.end()) biomes.push_back(name);
+    std::vector<std::string> features;
+    for (const LandFeature& f : m_land->land().features) features.push_back(f.name);
+
+    const auto add = [&](const std::string& section, const LayerSetting& s, bool mask) {
+        const auto find = [mask, key = s.key](const LayerJson& l) -> const LayerJson* {
+            const LayerJson* in = &l;
+            if (mask) {
+                const auto m = l.find("mask");
+                if (m == l.end()) return nullptr;
+                in = &*m;
+            }
+            const auto at = in->find(key);
+            return at == in->end() ? nullptr : &*at;
+        };
+        // Null removes it.
+        const auto put = [mask, key = s.key](LayerJson& l, LayerJson v) {
+            if (!mask) return v.is_null() ? void(l.erase(key)) : void(l[key] = std::move(v));
+            if (!v.is_null()) return void(l["mask"][key] = std::move(v));
+            if (const auto m = l.find("mask"); m != l.end()) {
+                m->erase(key);
+                if (m->empty()) l.erase("mask");
+            }
+        };
+        const LayerJson* now = find(layer);
+        if (!s.needs.empty() && std::none_of(s.needs.begin(), s.needs.end(), [&](const std::string& key) {
+                const LayerJson& in = mask ? layer.value("mask", LayerJson::object()) : layer;
+                const auto at = in.find(key);
+                return at != in.end() && !(at->is_number() && *at == 0) && !(at->is_structured() && at->empty());
+            })) return;
+        if (mask && s.key == "waterWithin" && !now && recipe.seaLevel == worldgen::kNoSea) return;
+
+        const LayerJson usual = s.standard;
+        Setting made{section, s.label, {.name = (mask ? "where." : "") + s.key, .kind = FieldKind::Float, .min = s.min, .max = s.max, .tooltip = s.tip}, s.unit, s.digits, {}, {}};
+        made.layerGet = [find, usual](const LayerJson& l) {
+            const LayerJson* v = find(l);
+            return Json(v ? *v : usual);
+        };
+        const float finest = std::pow(10.0f, -float(s.digits));
+        const auto speed = [&](float value) { return std::max(0.01f * std::abs(value), 0.2f * finest); };
+        switch (s.kind) {
+        case SettingKind::Number:
+            made.field.speed = speed(usual.get<float>());
+            made.layerSet = [put](LayerJson& l, const Json& v) { put(l, worldgen::writtenNumber(v.get<float>())); };
+            made.standard = Json(usual);
+            break;
+        case SettingKind::Whole:
+            made.field.kind = FieldKind::Int;
+            made.field.speed = 0.1f;
+            made.layerSet = [put](LayerJson& l, const Json& v) { put(l, v.get<int>()); };
+            made.standard = Json(usual);
+            break;
+        case SettingKind::Flag:
+            made.field.kind = FieldKind::Bool;
+            made.layerSet = [put, usual](LayerJson& l, const Json& v) { put(l, v.get<bool>() == usual.get<bool>() ? LayerJson() : LayerJson(v.get<bool>())); };
+            break;
+        case SettingKind::Choice:
+            made.field.kind = FieldKind::Enum;
+            made.field.enumNames = s.choices;
+            made.layerGet = [find, usual, choices = s.choices](const LayerJson& l) {
+                const LayerJson* v = find(l);
+                return Json(int(std::find(choices.begin(), choices.end(), (v ? *v : usual).get<std::string>()) - choices.begin()));
+            };
+            made.layerSet = [put, choices = s.choices](LayerJson& l, const Json& v) { put(l, choices.at(v.get<size_t>())); };
+            break;
+        case SettingKind::Range:
+            if (s.optional) {
+                Setting on = made;
+                on.field.name += ".on";
+                on.field.kind = FieldKind::Bool;
+                on.unit.clear();
+                on.layerGet = [find](const LayerJson& l) { return Json(find(l) != nullptr); };
+                on.layerSet = [put, usual](LayerJson& l, const Json& v) { put(l, v.get<bool>() ? usual : LayerJson()); };
+                all.push_back(std::move(on));
+                if (!now) return;
+                made.label = "... from, to";
+            } else {
+                made.standard = Json(usual);
+            }
+            made.field.kind = FieldKind::Vec2;
+            made.field.speed = s.unit == "m" ? 0.5f : 0.1f;
+            made.layerSet = [put, find, least = finest, min = s.min, max = s.max](LayerJson& l, const Json& v) {
+                // The end that wasn't moved stays; the moved one can't pass it.
+                float from = std::clamp(v[0].get<float>(), min, max), to = std::clamp(v[1].get<float>(), min, max);
+                const LayerJson* before = find(l);
+                if (to < from + least) {
+                    if (before && (*before)[0].get<float>() == from) to = from + least;
+                    else from = to - least;
+                }
+                if (to > max) to = max, from = max - least;
+                if (from < min) from = min, to = std::max(to, min + least);
+                put(l, LayerJson::array({worldgen::writtenNumber(from), worldgen::writtenNumber(to)}));
+            };
+            break;
+        case SettingKind::Biomes:
+        case SettingKind::Features: {
+            if ((s.kind == SettingKind::Biomes ? biomes : features).empty() && !now) return;
+            made.field.kind = FieldKind::String;
+            made.field.list.separators = ";";
+            made.field.choices = [names = s.kind == SettingKind::Biomes ? biomes : features](const void*) {
+                std::vector<FieldChoice> choices;
+                for (const std::string& name : names) choices.push_back({name, ""});
+                return choices;
+            };
+            const FieldList list = made.field.list;
+            made.layerGet = [find, list](const LayerJson& l) {
+                const LayerJson* v = find(l);
+                std::vector<FieldItem> items;
+                if (v && v->is_string()) items.push_back({v->get<std::string>(), ""});
+                else if (v)
+                    for (const LayerJson& name : *v) items.push_back({name.get<std::string>(), ""});
+                return Json(joinFieldItems(list, items));
+            };
+            made.layerSet = [put, list](LayerJson& l, const Json& v) {
+                LayerJson names = LayerJson::array();
+                for (const FieldItem& item : splitFieldItems(list, v.get<std::string>())) names.push_back(item.name);
+                put(l, names.empty() ? LayerJson() : names.size() == 1 ? LayerJson(names[0]) : names);
+            };
+            break;
+        }
+        case SettingKind::ByBiome: {
+            // (A biome that isn't listed has the layer's usual value.)
+            const float value = s.key == "maxSlopeByBiome" ? layer.value("maxSlopeDegrees", usual.get<float>()) : usual.get<float>();
+            for (const std::string& biome : biomes) {
+                Setting one = made;
+                one.section = s.label;
+                one.label = biome;
+                one.field.name += "." + biome;
+                one.field.speed = speed(usual.get<float>());
+                one.standard = Json(worldgen::writtenNumber(value));
+                one.layerGet = [find, biome, value](const LayerJson& l) {
+                    const LayerJson* v = find(l);
+                    return v && v->contains(biome) ? Json((*v)[biome]) : Json(worldgen::writtenNumber(value));
+                };
+                one.layerSet = [find, put, biome, value](LayerJson& l, const Json& to) {
+                    const LayerJson* v = find(l);
+                    LayerJson by = v ? *v : LayerJson::object();
+                    if (to.get<float>() == value) by.erase(biome);
+                    else by[biome] = worldgen::writtenNumber(to.get<float>());
+                    put(l, by.empty() ? LayerJson() : by);
+                };
+                all.push_back(std::move(one));
+            }
+            return;
+        }
+        case SettingKind::Text:
+            made.field.kind = FieldKind::String;
+            made.layerSet = [put](LayerJson& l, const Json& v) { put(l, v.get<std::string>().empty() ? LayerJson() : LayerJson(v.get<std::string>())); };
+            break;
+        }
+        all.push_back(std::move(made));
+    };
+    for (const LayerSetting& s : type->settings) add(type->label, s, false);
+    for (const LayerSetting& s : worldgen::maskSettings()) add("Where", s, true);
+    return all;
+}
+
+Json WorldMap::value(const Setting& setting) const
+{
+    if (!m_land) return {};
+    if (!setting.layerGet) return setting.get(m_land->land());
+    const int i = m_land->selectedLayer();
+    return i < 0 ? Json() : setting.layerGet(m_land->layers()[size_t(i)]);
+}
+
 void WorldMap::change(const Setting& setting, const Json& value)
 {
+    if (setting.layerSet) {
+        const int i = m_land->selectedLayer();
+        if (i < 0) return;
+        LayerJson layers = m_land->layers();
+        setting.layerSet(layers[size_t(i)], value);
+        try {
+            m_land->setLayers(std::move(layers));
+        } catch (const std::exception& e) {
+            say(e.what(), true);
+        }
+        return;
+    }
     Land land = m_land->land();
     setting.set(land, value);
     if (setting.point >= 0) m_point = setting.point;
@@ -670,7 +913,15 @@ void WorldMap::change(const Setting& setting, const Json& value)
 
 void WorldMap::undo() { m_land->undo(), m_point = -1; }
 void WorldMap::redo() { m_land->redo(), m_point = -1; }
-void WorldMap::removeSelected() { m_land->removeSelected(), m_point = -1; }
+void WorldMap::removeSelected()
+{
+    m_point = -1;
+    try {
+        m_land->removeSelected();
+    } catch (const std::exception& e) {
+        say(e.what(), true);
+    }
+}
 
 void WorldMap::key(Key key)
 {
@@ -683,7 +934,7 @@ void WorldMap::key(Key key)
     }
     if (key == Key::Escape) m_point >= 0 ? void(m_point = -1) : m_land->select({});
     if (key != Key::Delete) return;
-    if (m_point < 0) m_land->removeSelected();
+    if (m_point < 0) removeSelected();
     else if (m_land->removePoint(m_point)) m_point = -1;
     else say("The shape needs that point: press Esc, then Delete, to remove all of it");
 }

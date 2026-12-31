@@ -76,10 +76,10 @@ public:
     float toNumber(const Json& j, const std::string& key, float lowest, float highest) const
     {
         if (!j.is_number()) fail("\"" + key + "\" should be a number");
-        const double v = j.get<double>();
-        if (!(v >= double(lowest) && v <= double(highest)))
+        const float v = j.get<float>(); // (compared as one: 0.1 isn't less than 0.1f)
+        if (!(v >= lowest && v <= highest))
             fail("\"" + key + "\" is " + j.dump() + ", should be " + Json(lowest).dump() + " to " + Json(highest).dump());
-        return float(v);
+        return v;
     }
     /// A place [x, z] in metres from the middle of the map; `key` is its name in messages.
     glm::vec2 toPlace(const Json& j, const std::string& key) const

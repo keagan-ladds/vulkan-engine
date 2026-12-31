@@ -163,6 +163,37 @@ private:
         }
     }
 
+    /// The World Builder's layers: dunes added, kept to a biome and changed. Leaves them in the world, unsaved.
+    void layerSteps()
+    {
+        auto* layers = in<QTreeWidget>("world", "worldLayers");
+        const int before = layers->topLevelItemCount();
+        for (QAction* a : in<QToolButton>("world", "layerAdd")->menu()->actions())
+            if (a->data().toString() == "dunes") a->trigger();
+        auto* added = layers->topLevelItem(before);
+        check("a layer is added and selected", before > 0 && added && added->text(0) == "dunes" && added->isSelected() && in<FieldWidget>("world", "land.windDegrees") && !in<FieldWidget>("world", "land.where.blend"));
+        if (!added || !in<FieldWidget>("world", "land.where.biome")) return;
+        // (The menu waits for an answer: chosen once it's open.)
+        QTimer::singleShot(0, this, [] {
+            auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+            if (!menu) return;
+            if (!menu->actions().isEmpty()) menu->setActiveAction(menu->actions().last());
+            QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+            QApplication::sendEvent(menu, &enter);
+            menu->close();
+        });
+        in<FieldWidget>("world", "land.where.biome")->findChild<QToolButton*>("listAdd")->click();
+        QApplication::sendPostedEvents();
+        m_shell.panel("world")->repaint();
+        type(in<FieldWidget>("world", "land.height"), "22");
+        added->setCheckState(0, Qt::Unchecked);
+        in<QPushButton>("world", "world.Undo")->click();
+        check("ticked off and on again by undo", layers->topLevelItem(before)->checkState(0) == Qt::Checked);
+        in<QToolButton>("world", "layerUp")->click();
+        check("moved up", layers->topLevelItem(before - 1)->text(0) == "dunes" && layers->topLevelItem(before - 1)->isSelected());
+        in<QToolButton>("world", "layerDown")->click();
+    }
+
     /// The World Builder's streaming set-up, saved, undone and saved as another scene; then a new world. True once it's over.
     bool worldBuilderSteps()
     {
@@ -679,6 +710,7 @@ private:
                   std::to_string(list->topLevelItemCount()) + " " + std::to_string(in<FieldWidget>("world", "land.height")->findChild<NumberBox*>()->value()));
             in<QPushButton>("world", "world.Redo")->click();
             check("made again", in<FieldWidget>("world", "land.height")->findChild<NumberBox*>()->value() == 75.0);
+            layerSteps();
             in<QPushButton>("world", "world.Bake")->click();
             break;
         }
@@ -700,10 +732,13 @@ private:
                 if (!worldBuilderSteps()) return;
                 break;
             }
+            if (m_tries == 0) grab("world", "panels_layers"); // (the form has its layout now)
             const QString status = in<QLabel>("world", "worldStatus")->text();
             if (waitFor(!status.startsWith("Baking"))) return;
             const bool baked = std::filesystem::exists(m_shell.session().project().assets() / "worlds/isle/baked");
             check("baked, and the land saved", baked && read("worlds/isle/layout/land.json").find("\"Hill\"") != std::string::npos, status.toStdString());
+            const std::string recipe = read("worlds/isle/world.json"), dunes = recipe.substr(std::min(recipe.find("\"dunes\""), recipe.size()));
+            check("and its layers", dunes.find("\"biome\": \"") != std::string::npos && dunes.find("\"height\": 22") != std::string::npos, dunes.substr(0, 200));
             terrain->heightmap = "worlds/isle/baked/height.r16";
             terrain->size = 1024.0f;
             terrain->heightRange = {-20.0f, 300.0f};
