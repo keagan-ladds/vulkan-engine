@@ -336,6 +336,12 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   every normal. A project that worked around it with a `.texture` file keeps it.
 
 ### Added
+- **New worlds in the World Builder**: **New...** asks for a name, size and biomes, makes the world and, if wanted, bakes it
+  and gives it to the open scene's terrain; **Use in the open scene** does that for a world there is. In code:
+  `worldgen::createWorld()` (`NewWorld.hpp`). Tests: `worldgen.new_world`, `panels` in `tools/test_editor.py`.
+- **Set up streaming in the World Builder**: lists the scene's objects that can stream, and splits the scene into one file
+  per 256 m around them in one undo step (docs/05-editor.md, "Big worlds"). In code: `Editor::streamingCandidates()`,
+  `setUpStreaming()`.
 - **Lists and names in the editor.** Fields that hold several things ("a; b", "Savannah:1, Swamp:0.5") have a row
   for each, with files and names chosen from what there is, reordering and drops from the Assets panel. Fields that
   name a biome, a music mood, a bus, an object, a clip, a joint... are drop-downs. Scene files are unchanged. For
@@ -2012,6 +2018,13 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   `TerrainBiome`, `TerrainMaterial`.
 
 ### Fixed
+- **A scene split into sector files loses no objects any more** (`WorldStreamer::sectorFolder`). Saving deleted a
+  sector file that couldn't be read, such as one with a merge conflict: now it is left alone and named in the status,
+  and a save that would have to put something into it writes nothing. Changing the folder left the objects of sectors
+  not read yet behind, and clearing it or deleting the WorldStreamer the unloaded ones: now all come along. **Save
+  scene as** kept the folder, so that two scenes wrote to the same files: the copy gets its own. Saving in the frame an
+  object was created left it out. New: `WorldStreamer::setSectorFolder()`, `freeSectorFolder()`, `releaseAll()`,
+  `damagedSectorFiles()`, `Scene::pendingObjects()`. Tests: `scene.sector_files`, `panels` in `tools/test_editor.py`.
 - **Ambience and other looping sounds played on after Stop** in the editor.
 - **The Asset panel kept coming back in front of the Inspector** once a material, biome or plant had been opened, and
   the question about unsaved work could open again and again.

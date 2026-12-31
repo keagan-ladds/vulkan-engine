@@ -20,8 +20,10 @@
 #include <functional>
 #include <map>
 #include <sstream>
+#include <stdexcept>
 #include <typeinfo>
 #include <unordered_set>
+#include <utility>
 
 namespace ve {
 
@@ -94,6 +96,9 @@ int64_t WorldStreamer::sectorKey(glm::vec2 p)
 void WorldStreamer::start()
 {
     listSectorFiles();
+    // Put into a scene that is being edited (undo brings a deleted streamer back): its objects may be loaded
+    // and elsewhere by now, so all files are read and written anew. A scene that opens reads them as needed.
+    if (engine().editorPaused() && !engine().loading()) readAllSectors();
     scan();
     m_sinceScan = 0.0f;
     if (engine().loading()) {
@@ -110,6 +115,7 @@ void WorldStreamer::start()
 
 void WorldStreamer::onDestroy()
 {
+    for (const auto& [id, own] : m_loaded) scene().setStoredElsewhere(id, false);
     for (auto& [id, r] : m_records) {
         hideProxy(r);
         for (uint64_t sub : r.ids) scene().setUnloaded(sub, false);
@@ -191,8 +197,15 @@ void WorldStreamer::scan()
         m_loaded[o.id()] = s.loadDistance;
         m_maxDistance = std::max(m_maxDistance, distanceOf(s.loadDistance));
     });
-    for (auto it = m_loaded.begin(); it != m_loaded.end();)
-        it = seen.count(it->first) ? std::next(it) : m_loaded.erase(it); // destroyed (gone for good) or switched off
+    for (auto it = m_loaded.begin(); it != m_loaded.end();) {
+        if (seen.count(it->first)) {
+            ++it;
+            continue;
+        }
+        // Destroyed (gone for good), switched off or put under another object: the scene file has it again.
+        scene().setStoredElsewhere(it->first, false);
+        it = m_loaded.erase(it);
+    }
     m_maxDistance = std::max(m_maxDistance, loadDistance);
 }
 
@@ -290,7 +303,7 @@ void WorldStreamer::step(const std::vector<glm::vec3>& focus, bool unbounded)
         for (int z = fz - reach; z <= fz + reach; ++z)
             for (int x = fx - reach; x <= fx + reach; ++x) {
                 const int64_t key = (int64_t(z) << 32) | int64_t(uint32_t(x));
-                if (m_sectorFiles.count(key) && !m_sectorsRead.count(key)) readSector(key); // (its objects become records)
+                if (isUnread(key)) readSector(key); // (its objects become records)
                 const auto s = m_bySector.find((int64_t(z) << 32) | int64_t(uint32_t(x)));
                 if (s == m_bySector.end()) continue;
                 for (uint64_t id : s->second) {
@@ -358,7 +371,7 @@ void WorldStreamer::update(float dt)
 {
     VE_PROFILE("World streaming");
     if (!m_pendingLooks.empty()) takePendingLooks();
-    if (m_listedFolder != sectorFolder) listSectorFiles(); // (changed in the inspector)
+    if (m_listedFolder != sectorFolder) changeFolder(); // (changed in the inspector)
     if (engine().editorPaused() && !streamsInEdit()) {
         // Edit mode: everything stays loaded, so there's nothing to wait for
         // (a level loaded straight into the editor would otherwise hold its
@@ -525,11 +538,79 @@ std::string WorldStreamer::sectorFile(int64_t key) const
     return sectorFolder + "/" + std::to_string(c.x) + "_" + std::to_string(c.y) + ".json";
 }
 
+bool WorldStreamer::isUnread(int64_t key) const
+{
+    return m_sectorFiles.count(key) && !m_sectorsRead.count(key) && !m_damaged.count(key);
+}
+
+void WorldStreamer::readAllSectors()
+{
+    const std::vector<int64_t> keys(m_sectorFiles.begin(), m_sectorFiles.end());
+    for (int64_t key : keys)
+        if (isUnread(key)) readSector(key);
+}
+
+void WorldStreamer::releaseAll()
+{
+    readAllSectors();
+    std::vector<uint64_t> ids;
+    for (const auto& [id, r] : m_records) ids.push_back(id);
+    std::sort(ids.begin(), ids.end());
+    for (uint64_t id : ids) load(id);
+    for (const auto& [id, own] : m_loaded) scene().setStoredElsewhere(id, false);
+}
+
+std::vector<std::string> WorldStreamer::changeFolder()
+{
+    // Every object comes along, also those of sectors no one has been near.
+    const std::string to = sectorFolder;
+    sectorFolder = m_listedFolder;
+    readAllSectors();
+    std::vector<std::string> behind = damagedSectorFiles();
+    if (!behind.empty()) log::warn("WorldStreamer: {} damaged sector file(s) stay behind in {}", behind.size(), sectorFolder);
+    sectorFolder = to;
+    listSectorFiles();
+    if (usesSectorFiles()) {
+        readAllSectors(); // (what is there already joins, so that saving can't leave an object in two files)
+        for (const auto& [id, own] : m_loaded) scene().setStoredElsewhere(id, true);
+    } else {
+        releaseAll(); // (the scene file has them again; a running game streams them out as usual)
+    }
+    return behind;
+}
+
+std::vector<std::string> WorldStreamer::setSectorFolder(const std::string& folder)
+{
+    sectorFolder = folder;
+    return m_listedFolder != sectorFolder ? changeFolder() : std::vector<std::string>();
+}
+
+std::vector<std::string> WorldStreamer::damagedSectorFiles() const
+{
+    std::vector<std::string> out;
+    for (int64_t key : m_damaged) out.push_back(sectorFile(key));
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+std::string WorldStreamer::freeSectorFolder(const std::string& scenePath)
+{
+    std::filesystem::path base(scenePath);
+    base.replace_extension();
+    for (int n = 1;; ++n) {
+        const std::string folder = base.generic_string() + (n > 1 ? "-" + std::to_string(n) : "") + ".sectors";
+        std::error_code ec;
+        const std::filesystem::path dir = SceneSerializer::writablePath(folder);
+        if (!std::filesystem::exists(dir, ec) || std::filesystem::is_empty(dir, ec)) return folder;
+    }
+}
+
 void WorldStreamer::listSectorFiles()
 {
     m_listedFolder = sectorFolder;
     m_sectorFiles.clear();
     m_sectorsRead.clear();
+    m_damaged.clear();
     if (sectorFolder.empty()) return;
     // (the folder under every asset root, or as it is if absolute; none yet = saving the scene writes them)
     std::vector<std::filesystem::path> files;
@@ -549,39 +630,38 @@ void WorldStreamer::listSectorFiles()
 
 void WorldStreamer::readSector(int64_t key)
 {
-    if (!m_sectorsRead.insert(key).second) return;
-    std::optional<std::string> text;
+    // All of it or nothing: a file with anything wrong in it is left alone,
+    // and never written over (writeSectorFiles).
+    std::vector<std::pair<uint64_t, Record>> read;
     try {
-        text = vfs::readText(engine().assets().resolve(sectorFile(key)));
-    } catch (const std::exception&) {
-    }
-    if (!text) {
-        log::warn("WorldStreamer: can't read {}", sectorFile(key));
-        return;
-    }
-    Json file;
-    try {
-        file = Json::parse(*text);
-    } catch (const std::exception& e) {
-        log::error("WorldStreamer: {} is not valid JSON: {}", sectorFile(key), e.what());
-        return;
-    }
-    for (const Json& j : file.value("objects", Json::array())) {
-        const uint64_t id = SceneSerializer::idFromString(j.value("id", std::string()));
-        if (!id || m_records.count(id) || m_loaded.count(id)) continue;
-        if (GameObject* live = scene().findById(id); live && !live->isDestroyed()) continue; // (already here)
-        Record r;
-        r.object = j;
-        r.state = Json::object();
-        const Json& p = j.value("position", Json::array());
-        if (p.is_array() && p.size() == 3) r.position = {p[0].get<float>(), p[1].get<float>(), p[2].get<float>()};
-        r.name = j.value("name", std::string("Streamed object"));
-        jsonIds(j, r.ids);
-        const Json fields = streamingFields(j);
-        if (fields.is_object()) {
-            r.loadDistance = fields.value("loadDistance", 0.0f);
-            r.farDistance = fields.value("farDistance", 0.0f);
+        const auto text = vfs::readText(engine().assets().resolve(sectorFile(key)));
+        if (!text) throw std::runtime_error("the file can't be opened");
+        const Json file = Json::parse(*text);
+        for (const Json& j : file.at("objects")) {
+            const uint64_t id = SceneSerializer::idFromString(j.value("id", std::string()));
+            if (!id) throw std::runtime_error("an object without an id");
+            Record r;
+            r.object = j;
+            r.state = Json::object();
+            if (const auto p = j.find("position"); p != j.end()) r.position = {p->at(0).get<float>(), p->at(1).get<float>(), p->at(2).get<float>()};
+            r.name = j.value("name", std::string("Streamed object"));
+            jsonIds(j, r.ids);
+            const Json fields = streamingFields(j);
+            if (fields.is_object()) {
+                r.loadDistance = fields.value("loadDistance", 0.0f);
+                r.farDistance = fields.value("farDistance", 0.0f);
+            }
+            read.push_back({id, std::move(r)});
         }
+    } catch (const std::exception& e) {
+        m_damaged.insert(key);
+        log::error("WorldStreamer: can't read {} (its objects are missing, and saving leaves the file as it is): {}", sectorFile(key), e.what());
+        return;
+    }
+    m_sectorsRead.insert(key);
+    for (auto& [id, r] : read) {
+        if (m_records.count(id) || m_loaded.count(id)) continue;
+        if (GameObject* live = scene().findById(id); live && !live->isDestroyed()) continue; // (already here)
         m_maxDistance = std::max(m_maxDistance, distanceOf(r.loadDistance));
         m_maxFar = std::max(m_maxFar, r.farDistance);
         for (uint64_t sub : r.ids) scene().setUnloaded(sub, true);
@@ -591,11 +671,19 @@ void WorldStreamer::readSector(int64_t key)
 
 int WorldStreamer::writeSectorFiles(std::string* error)
 {
+    if (m_listedFolder != sectorFolder) changeFolder(); // (changed just now)
+    scan();                                             // (what streams may have changed just now too)
     if (!usesSectorFiles()) return 0;
+    // Damaged files: repaired since, or deleted to have them made anew?
+    for (int64_t key : std::exchange(m_damaged, {})) {
+        std::error_code ec;
+        if (std::filesystem::exists(SceneSerializer::writablePath(sectorFile(key)), ec)) readSector(key);
+        else m_sectorFiles.erase(key);
+    }
     // Every streamed object by the sector it's in now: loaded ones as they
     // are, unloaded ones from their records.
     std::map<int64_t, std::vector<std::pair<uint64_t, Json>>> content;
-    for (int pass = 0; pass < 2; ++pass) {
+    for (bool more = true; more;) {
         content.clear();
         for (const auto& [id, own] : m_loaded)
             if (const GameObject* o = scene().findById(id); o && !o->isDestroyed()) {
@@ -604,14 +692,19 @@ int WorldStreamer::writeSectorFiles(std::string* error)
             }
         for (const auto& [id, r] : m_records) content[sectorKey({r.position.x, r.position.z})].push_back({id, r.object});
         // An object moved into a sector whose file wasn't read: read it first (its objects join).
-        bool more = false;
+        more = false;
         for (const auto& [key, list] : content)
-            if (m_sectorFiles.count(key) && !m_sectorsRead.count(key)) {
+            if (isUnread(key)) {
                 readSector(key);
                 more = true;
             }
-        if (!more) break;
     }
+    for (const auto& [key, list] : content)
+        if (m_damaged.count(key)) {
+            if (error) *error = sectorFile(key) + " is damaged and has objects to save: repair it, or delete it to have it made anew";
+            log::error("WorldStreamer: {} is damaged and has objects to save: nothing is written", sectorFile(key));
+            return -1;
+        }
     std::vector<int64_t> keys(m_sectorsRead.begin(), m_sectorsRead.end());
     for (const auto& [key, list] : content) keys.push_back(key);
     std::sort(keys.begin(), keys.end());
@@ -642,7 +735,7 @@ int WorldStreamer::writeSectorFiles(std::string* error)
         if (old == text) continue;
         std::filesystem::create_directories(file.parent_path(), ec);
         std::ofstream out(file, std::ios::binary);
-        if (!out || !(out << text)) {
+        if (!out || !(out << text) || !out.flush()) {
             if (error) *error = "can't write " + file.string();
             log::error("WorldStreamer: can't write {}", file.string());
             return -1;

@@ -166,10 +166,12 @@ Json SceneSerializer::serializeObject(const GameObject& o, bool worldTransform, 
 Json SceneSerializer::serializeScene(const Scene& scene, bool forFile)
 {
     Json objects = Json::array();
-    for (const auto& o : scene.objects()) {
-        if (forFile && scene.isStoredElsewhere(o->id())) continue; // (in a sector file)
-        if (isPersistentRoot(*o)) objects.push_back(serializeObject(*o, o->transform().parent() != nullptr));
-    }
+    // (Pending ones too: saving right after something was created must not leave it out.)
+    for (const auto* list : {&scene.objects(), &scene.pendingObjects()})
+        for (const auto& o : *list) {
+            if (forFile && scene.isStoredElsewhere(o->id())) continue; // (in a sector file)
+            if (isPersistentRoot(*o)) objects.push_back(serializeObject(*o, o->transform().parent() != nullptr));
+        }
     return Json{{"version", 1}, {"objects", std::move(objects)}};
 }
 

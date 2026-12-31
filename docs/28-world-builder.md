@@ -473,7 +473,7 @@ What the engine streams in 256 m chunks, and what that means for a baked world:
 | Terrain maps | Yes: a file per chunk, only changed ones are written |
 | `height.r16`, `biomes.png` | No: one file each for the whole world, loaded and written whole (32 MB for 8 km) |
 | Cooking again after a bake | Yes: only chunks whose part of those files changed, and those a changed river or road reaches (E4) |
-| Placed objects | Yes, with a `WorldStreamer` in the scene and `Streaming` on what should stream; the World Builder sets up neither |
+| Placed objects | Yes, with a `WorldStreamer` in the scene and `Streaming` on what should stream: **Set up streaming** in the World Builder's form does both, and splits the scene file (docs/05-editor.md, "Big worlds") |
 
 ## 11. The World Builder window
 
@@ -504,12 +504,18 @@ the world of the open scene's `Terrain`, or one picked at the top left.
   Their settings show with nothing selected, when the open scene uses this
   world. `veworld bake` doesn't make them (it has no scene, so no rivers):
   `vecook --world-only --world <scene>` does.
+- **New...** makes a world: a name, 1 to 8 km, the highest its ground can get and its
+  biomes (the project's `.biome` files; the first covers the ground). It writes
+  `assets/worlds/<name>/world.json` with the usual layers (rough shapes, erosion, small
+  hills) and a `layout/land.json` with level ground (`ve/worldgen/NewWorld.hpp`). With
+  **Use it in the open scene** it is baked and the scene's Terrain takes its ground, size,
+  biome map and biomes, as one undo step; a scene without a Terrain gets one. For a world
+  the scene doesn't use, **Use in the open scene** in the form does the same.
 - `land.json` stays a file to edit by hand as well: `comment`s are kept, a feature
   is one line, and a change on disk is read again (or asked about when there are
   unsaved changes). Usual settings and line breaks inside a feature are not kept.
 
-**Not in it yet:** painted worlds; making a new world, and setting up a scene for
-one; the recipe's layers (erosion, dunes: `world.json`, read again when it
+**Not in it yet:** painted worlds; the recipe's layers (erosion, dunes: `world.json`, read again when it
 changes); overlays for the terrain maps; locks (phase 4).
 
 ## 12. Checks

@@ -324,9 +324,25 @@ fly there and its objects load; edits to an object are kept when it
 streams out. **Save** writes the scene file without them and rewrites only
 the sector files whose objects changed. Background cooks then stay within
 `cookDistance` of the camera (plus what your edits made stale); cook the
-whole world with `--cook --world`. To convert a level, set `sectorFolder`
-and save. Keep what shapes the world (terrain stamps, roads, foliage
-exclusions and areas) on objects in the scene file.
+whole world with `--cook --world`. Keep what shapes the world (terrain stamps,
+roads, foliage exclusions and areas) on objects in the scene file.
+
+**Set it up** in the World Builder: with nothing selected on the map its form has
+**World streaming**, with the scene's visible top-level objects that can stream.
+Plain objects and prefabs are ticked; the game's own classes aren't, as they may
+count on staying loaded; what shapes the land, navigation and networked objects
+aren't listed. **Set up streaming** gives the ticked ones a `Streaming` component and
+the scene a WorldStreamer with a folder named after it (`scenes/big.sectors`), as one
+undo step. Save, and the scene is split. New objects that should stream are listed
+there again. An object streams with its children: group things by place. If the scene
+has a NavMeshSurface, set its `streamRadius` so that it follows the camera.
+
+**Save scene as** gives the copy a folder of its own. Changing `sectorFolder` takes every
+object along, clearing it puts them all back into the scene file, and so does deleting
+the WorldStreamer; the old files stay on disk. A sector file that can't be read (a merge
+conflict) is never written over: its objects are missing, the status and the World
+Builder name the file, and a save that would have to put something into it writes
+nothing. Repair the file and save or open the scene again, or delete it to have it made anew.
 
 ### Biomes and plants
 Biomes, sub-biomes, foliage and grass are files that scenes share, not objects:

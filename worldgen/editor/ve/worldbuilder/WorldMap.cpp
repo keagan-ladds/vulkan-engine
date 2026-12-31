@@ -198,6 +198,51 @@ bool WorldMap::openWorld(const fs::path& folder)
     return true;
 }
 
+fs::path WorldMap::worldsFolder() const
+{
+    const auto& roots = m_engine.assets().searchPaths();
+    return (roots.empty() ? fs::path() : roots.front()) / "worlds";
+}
+
+bool WorldMap::createWorld(const worldgen::NewWorld& world)
+{
+    fs::path folder;
+    try {
+        folder = worldgen::createWorld(worldsFolder(), world);
+    } catch (const std::exception& e) {
+        say(e.what(), true);
+        return false;
+    }
+    findWorlds();
+    if (!openWorld(folder)) return false;
+    say("Made " + world.name + ": draw on it");
+    return true;
+}
+
+bool WorldMap::baked() const
+{
+    std::error_code ec;
+    return m_land && fs::exists(m_land->folder() / "baked" / "height.r16", ec);
+}
+
+void WorldMap::applyTo(Terrain& terrain) const
+{
+    if (!m_land) return;
+    const worldgen::Recipe& recipe = m_land->recipe();
+    const std::string folder = "worlds/" + m_land->folder().filename().generic_string() + "/baked/";
+    terrain.heightmap = folder + "height.r16";
+    terrain.size = recipe.size;
+    terrain.heightRange = recipe.heightRange;
+    terrain.proceduralOnHeightmap = 0.0f;
+    terrain.borderHeight = terrain.borderNoise = 0.0f;
+    terrain.borderStart = terrain.borderRockStart = recipe.size; // (rocky ground at the rim: none)
+    terrain.borderEnd = terrain.borderRockEnd = recipe.size + 1.0f;
+    terrain.mapsFolder.clear(); // (the world's own, once they are baked)
+    terrain.biomeMap = recipe.biomes.empty() ? "" : folder + "biomes.png";
+    terrain.biomeMapNames.clear();
+    for (const auto& [value, name] : recipe.biomes) terrain.biomeMapNames += (terrain.biomeMapNames.empty() ? "" : ", ") + name + ":" + std::to_string(value);
+}
+
 bool WorldMap::save()
 {
     if (!m_land) return false;

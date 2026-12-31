@@ -256,21 +256,34 @@ void Editor::onGui()
 
 bool Editor::saveScene(const std::filesystem::path& path)
 {
-    bool ok = SceneSerializer::save(m_engine->scene(), path);
-    // A big world: its streamed objects go to their sectors' files (the ones that changed).
+    // A big world: its streamed objects go to their sectors' files (the ones that changed). Those come
+    // first: the scene file leaves the objects out, so it may only be written once they are safe.
+    const std::string to = path.generic_string();
     std::string sectors;
-    if (auto* w = WorldStreamer::find(m_engine->scene()); ok && w && w->usesSectorFiles()) {
+    bool ok = true, damaged = false;
+    if (auto* w = WorldStreamer::find(m_engine->scene())) {
+        const std::string folder = w->sectorFolder;
+        std::vector<std::string> behind;
+        // Another file ("Save scene as"): with a folder of its own, or both scenes would write to one.
+        const bool moved = w->usesSectorFiles() && !m_scenePath.empty() && to != m_scenePath;
+        if (moved) behind = w->setSectorFolder(WorldStreamer::freeSectorFolder(to));
         std::string error;
         const int n = w->writeSectorFiles(&error);
         ok = n >= 0;
-        sectors = n >= 0 ? " (" + std::to_string(n) + " sector file(s) written)" : " (" + error + ")";
+        if (moved && ok) renameSectorFolder(w->id(), folder, w->sectorFolder);
+        if (moved && !ok) w->setSectorFolder(folder);
+        if (!behind.empty()) sectors = ", without the objects of " + std::to_string(behind.size()) + " damaged sector file(s): " + behind[0];
+        else if (const auto bad = w->damagedSectorFiles(); ok && !bad.empty()) sectors = ". " + std::to_string(bad.size()) + " damaged sector file(s) left as they are: " + bad[0];
+        else if (!ok) sectors = " (" + error + ")";
+        else if (w->usesSectorFiles()) sectors = " (" + std::to_string(n) + " sector file(s) written)";
+        damaged = !ok || !behind.empty() || !w->damagedSectorFiles().empty();
     }
+    ok = ok && SceneSerializer::save(m_engine->scene(), path);
     if (ok) {
-        m_scenePath = path.generic_string();
+        m_scenePath = to;
         m_dirty = false;
     }
-    m_status = (ok ? "Saved " + path.generic_string() : "Save failed: " + path.generic_string()) + sectors;
-    m_statusTime = 3.0f;
+    showStatus((ok ? "Saved " : "Save failed: ") + to + sectors, damaged ? 10.0f : 3.0f);
     return ok;
 }
 

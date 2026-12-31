@@ -18,6 +18,7 @@
 #include <ve/scene/SceneSerializer.hpp>
 #include <ve/scene/Spline.hpp>
 #include <ve/world/Terrain.hpp>
+#include <ve/world/WorldStreamer.hpp>
 
 #include <QAction>
 #include <QApplication>
@@ -32,6 +33,7 @@
 #include <QPushButton>
 #include <QMenu>
 #include <QComboBox>
+#include <QDialogButtonBox>
 #include <QScrollArea>
 #include <QTabWidget>
 #include <QTimer>
@@ -41,6 +43,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <iterator>
 #include <memory>
@@ -158,6 +161,124 @@ private:
             QKeyEvent e(type, key, Qt::NoModifier, QString(QChar(key)).toLower());
             QApplication::sendEvent(&m_shell.viewport(), &e);
         }
+    }
+
+    /// The World Builder's streaming set-up, saved, undone and saved as another scene; then a new world. True once it's over.
+    bool worldBuilderSteps()
+    {
+        const auto again = [this] { waitFor(false); return false; };
+        const auto assets = m_shell.session().project().assets();
+        const auto files = [&](const std::string& folder) {
+            size_t n = 0;
+            std::error_code ec;
+            for (auto it = std::filesystem::directory_iterator(assets / folder, ec); !ec && it != std::filesystem::directory_iterator(); ++it) ++n;
+            return n;
+        };
+        auto* list = in<QListWidget>("world", "streaming.objects");
+        const auto listed = [&](const char* name) -> QListWidgetItem* {
+            const auto found = list ? list->findItems(name, Qt::MatchExactly) : QList<QListWidgetItem*>();
+            return found.isEmpty() ? nullptr : found.first();
+        };
+        auto* streamer = ve::WorldStreamer::find(m_shell.engine().scene());
+        switch (m_phase) {
+        case 5: {
+            const ve::Json look = {{"type", "PrimitiveRenderer"}, {"fields", ve::Json::object()}};
+            const auto make = [&](const char* name, ve::Json parts) {
+                m_editor.createObject({{"type", "GameObject"}, {"name", name}, {"position", {600.0, 0.0, 0.0}}, {"components", std::move(parts)}}, nullptr, "Create");
+            };
+            make("Camp", ve::Json::array({look}));
+            make("Clearing", ve::Json::array({look, {{"type", "FoliageExclusion"}, {"fields", ve::Json::object()}}}));
+            m_phase = 6;
+            return again();
+        }
+        case 6:
+            if (waitFor(listed("Camp") != nullptr)) return false;
+            check("the World Builder lists what can stream, not what shapes the land", listed("Camp") && listed("Camp")->checkState() == Qt::Checked && !listed("Clearing") && !listed("Terrain"));
+            in<QPushButton>("world", "button.Set up streaming")->click();
+            m_phase = 7;
+            return again();
+        case 7: {
+            if (waitFor(streamer != nullptr)) return false;
+            const std::string folder = m_editor.scenePath().substr(0, m_editor.scenePath().size() - 5) + ".sectors";
+            check("set up in one step", streamer && streamer->sectorFolder == folder && (!object("Camp") || object("Camp")->getComponent<ve::Streaming>()) && m_editor.undoLabel() == "Set up streaming", streamer ? streamer->sectorFolder : "");
+            if (!streamer) return true;
+            m_editor.undo();
+            check("undone, with the object that had streamed out", !ve::WorldStreamer::find(m_shell.engine().scene()) && object("Camp") && !object("Camp")->getComponent<ve::Streaming>());
+            m_editor.redo();
+            m_phase = 8;
+            return again();
+        }
+        case 8: {
+            if (waitFor(streamer && !object("Camp"))) return false; // (600 m away: it streams out)
+            const std::string scene = m_editor.scenePath(), folder = streamer->sectorFolder;
+            const bool saved = m_editor.saveScene(scene);
+            const std::string file = folder + "/2_0.json", camp = read(file.c_str());
+            check("saved: the object is in its chunk's file only", saved && camp.find("\"Camp\"") != std::string::npos && read(scene.c_str()).find("\"Camp\"") == std::string::npos, std::to_string(files(folder)));
+            check("saved as another scene, which has its own chunks", m_editor.saveScene("scenes/copy.json") && streamer->sectorFolder == "scenes/copy.sectors" && files("scenes/copy.sectors") == files(folder) &&
+                  read("scenes/copy.sectors/2_0.json") == camp, streamer->sectorFolder);
+            check("and the first keeps its own", read(file.c_str()) == camp && read(scene.c_str()).find(folder) != std::string::npos);
+            m_editor.undo();
+            m_editor.redo();
+            check("undo doesn't lead the copy back to them", ve::WorldStreamer::find(m_shell.engine().scene())->sectorFolder == "scenes/copy.sectors");
+            m_phase = 9;
+            return again();
+        }
+        case 9:
+            if (waitFor(streamer && !object("Camp"))) return false;
+            m_editor.deleteObject(*streamer);
+            m_phase = 10;
+            return again();
+        case 10:
+            check("deleting the streamer brings its objects back into the scene", object("Camp") && m_editor.saveScene("scenes/copy.json") && read("scenes/copy.json").find("\"Camp\"") != std::string::npos);
+            m_phase = 11;
+            return again();
+        case 11:
+            // (The dialog waits for an answer: given once it's open.)
+            QTimer::singleShot(200, this, [this] {
+                auto* dialog = QApplication::activeModalWidget();
+                if (!dialog) return;
+                auto* create = dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+                auto* name = dialog->findChild<QLineEdit*>("newWorld.name");
+                name->setText("isle");
+                check("a world there is can't be made again", !create->isEnabled() && !dialog->findChild<QLabel*>("newWorld.wrong")->text().isEmpty());
+                name->setText("atoll");
+                dialog->findChild<QComboBox*>("newWorld.size")->setCurrentIndex(0);
+                auto* biomes = dialog->findChild<QListWidget*>("newWorld.biomes");
+                for (int i = 0; i < biomes->count(); ++i) biomes->item(i)->setCheckState(biomes->item(i)->text().contains("biomes/test.biome") ? Qt::Checked : Qt::Unchecked);
+                dialog->findChild<QCheckBox*>("newWorld.use")->setChecked(true);
+                if (ve::env::get("VEDITOR_SHOTS")) dialog->grab().save(QString::fromStdString(std::string(*ve::env::get("VEDITOR_SHOTS")) + "/panels_new_world.png"));
+                create->click();
+            });
+            in<QPushButton>("world", "world.New...")->click();
+            m_phase = 12;
+            return again();
+        case 12: {
+            auto* terrain = dynamic_cast<ve::Terrain*>(object("Terrain"));
+            if (waitFor(terrain->heightmap == "worlds/atoll/baked/height.r16")) return false;
+            check("a new world is made, baked and used by the scene", terrain->heightmap == "worlds/atoll/baked/height.r16" && terrain->size == 1024.0f && !terrain->biomeMapNames.empty() &&
+                  !read("worlds/atoll/baked/biomes.png").empty() && in<QComboBox>("world", "world")->currentText() == "atoll" && m_editor.undoLabel() == "Use world atoll",
+                  terrain->heightmap + " " + terrain->biomeMapNames + " " + m_editor.undoLabel());
+            m_phase = 13;
+            return again();
+        }
+        case 13: {
+            auto* terrain = dynamic_cast<ve::Terrain*>(object("Terrain"));
+            if (waitFor(!m_editor.bakingTerrainMaps() && std::filesystem::exists(assets / "worlds/atoll/baked/maps/index.vemapi"))) return false;
+            check("its maps are baked with it", std::filesystem::exists(assets / "worlds/atoll/baked/maps/index.vemapi"));
+            // (At -400, 400: the river made before runs through the middle.)
+            const std::string file = read("worlds/atoll/baked/height.r16");
+            const auto side = size_t(std::lround(std::sqrt(double(file.size() / 2))));
+            const size_t x = size_t(std::lround((512.0 - 400.0) / 1024.0 * double(side - 1))), z = size_t(std::lround((512.0 + 400.0) / 1024.0 * double(side - 1)));
+            uint16_t sample = 0;
+            if (const size_t at = 2 * (z * side + x); at + 2 <= file.size()) std::memcpy(&sample, file.data() + at, 2);
+            const float want = -20.0f + 620.0f * float(sample) / 65535.0f, ground = terrain->height(-400.0f, 400.0f);
+            check("the ground is the world's", want > 10.0f && std::abs(ground - want) < 0.1f, std::to_string(ground) + ", baked " + std::to_string(want));
+            m_editor.undo();
+            check("undone: the scene has its own world again", terrain->heightmap == "worlds/isle/baked/height.r16", terrain->heightmap);
+            return true;
+        }
+        }
+        return true;
     }
 
     // VEDITOR_SHOTS=<folder>: the whole window. The engine's part can't be grabbed: it's put in from a capture.
@@ -573,6 +694,10 @@ private:
                 const auto file = m_shell.session().project().assets() / "worlds/isle/baked/maps/index.vemapi";
                 if (waitFor(std::filesystem::exists(file) && !m_editor.bakingTerrainMaps())) return;
                 check("baking the land bakes its maps", std::filesystem::exists(file) && terrain->mapsFolder == "worlds/isle/baked/maps", terrain->mapsFolder);
+                m_phase = 5;
+            }
+            if (m_phase >= 5) {
+                if (!worldBuilderSteps()) return;
                 break;
             }
             const QString status = in<QLabel>("world", "worldStatus")->text();

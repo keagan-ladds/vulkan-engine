@@ -40,6 +40,7 @@ void Editor::applyStates(const std::vector<ObjectState>& states)
         GameObject* o = scene.findById(st.id);
         if (o && o->isDestroyed()) o = nullptr;
         if (st.json.is_null()) {
+            if (o) keepStreamed(*o);
             if (o) o->destroy();
             continue;
         }
@@ -140,6 +141,7 @@ void Editor::deleteObject(GameObject& object)
     ObjectState after;
     after.id = before.id;
     after.parent = before.parent;
+    keepStreamed(object);
     object.destroy();
     pushUndo({"Delete " + object.name(), {before}, {after}});
     if (m_selected.id() == object.id()) select(nullptr);

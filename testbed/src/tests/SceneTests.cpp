@@ -8,8 +8,13 @@
 #include <ve/scene/Prefab.hpp>
 #include <ve/scene/Reflection.hpp>
 #include <ve/scene/SaveGame.hpp>
+#include <ve/scene/SceneSerializer.hpp>
 #include <ve/world/WorldStreamer.hpp>
 
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 
 namespace {
@@ -186,6 +191,129 @@ class Streams : public Test {
     }
 };
 TB_TEST(Streams, "scene.streaming", "WorldStreamer: an object leaves and returns with the camera, its state kept, also through a save");
+
+/// A scene split into sector files: written, reopened, a damaged file, other folders.
+class SectorFiles : public Test {
+    static constexpr int kHuts = 6;
+    std::filesystem::path m_dir = std::filesystem::temp_directory_path() / "ve_testbed_sectors";
+    ve::WorldStreamer* m_streamer = nullptr;
+    int m_step = 0;
+    float m_since = 0.0f;
+
+    std::string folder(const char* name) const { return (m_dir / name).generic_string(); }
+    std::filesystem::path file(const char* name, int hut) const { return m_dir / name / (std::to_string(int(std::floor(float(hut) * 300.0f / 256.0f))) + "_0.json"); }
+    static std::string text(const std::filesystem::path& path)
+    {
+        std::ifstream in(path, std::ios::binary);
+        return {std::istreambuf_iterator<char>(in), {}};
+    }
+    size_t files(const char* name) const
+    {
+        size_t n = 0;
+        std::error_code ec;
+        for (auto it = std::filesystem::directory_iterator(m_dir / name, ec); !ec && it != std::filesystem::directory_iterator(); ++it) ++n;
+        return n;
+    }
+    /// How many huts the scene file would have, and how many are in the scene.
+    static int huts(ve::Scene& scene, bool inFile)
+    {
+        if (!inFile) {
+            int n = 0;
+            for (int i = 0; i < kHuts; ++i) n += scene.find("Hut " + std::to_string(i)) != nullptr;
+            return n;
+        }
+        int n = 0;
+        const ve::Json file = ve::SceneSerializer::serializeScene(scene, true);
+        for (const ve::Json& o : file.at("objects")) n += o.value("name", std::string()).rfind("Hut ", 0) == 0;
+        return n;
+    }
+    void clear(ve::Scene& scene)
+    {
+        for (int i = 0; i < kHuts; ++i)
+            if (ve::GameObject* o = scene.find("Hut " + std::to_string(i))) o->destroy();
+        if (m_streamer) m_streamer->destroy();
+        m_streamer = nullptr;
+    }
+    void open(ve::Scene& scene, const char* name)
+    {
+        m_streamer = &scene.spawn<ve::WorldStreamer>();
+        m_streamer->loadDistance = 100.0f;
+        m_streamer->sectorFolder = name ? folder(name) : std::string();
+    }
+    void setup(Context& ctx) override
+    {
+        std::filesystem::remove_all(m_dir);
+        ve::Scene& scene = ctx.root().scene();
+        for (int i = 0; i < kHuts; ++i) {
+            ve::GameObject& hut = scene.spawn("Hut " + std::to_string(i));
+            hut.persistent = true;
+            hut.transform().setPosition({float(i) * 300.0f, 0.0f, 10.0f});
+            hut.addComponent<ve::Streaming>().persistent = true;
+        }
+        open(scene, "a");
+        ctx.lookAt({0.0f, 2.0f, 0.0f}, {0.0f, 0.0f, 10.0f});
+    }
+    void update(Context& ctx, float dt) override
+    {
+        ve::Scene& scene = ctx.root().scene();
+        m_since += dt;
+        if (m_since < 0.8f) return;
+        m_since = 0.0f;
+        switch (m_step++) {
+        case 0:
+            ctx.check("written: a file for each sector", m_streamer->writeSectorFiles() == kHuts && files("a") == size_t(kHuts), std::to_string(files("a")));
+            ctx.check("the scene file leaves them out", huts(scene, true) == 0);
+            clear(scene);
+            return;
+        case 1:
+            std::ofstream(file("a", 0), std::ios::binary) << "<<<<<<< HEAD\n{}\n";
+            open(scene, "a");
+            return;
+        case 2: {
+            ctx.check("a damaged file is known", m_streamer->damagedSectorFiles().size() == 1 && huts(scene, false) == 0);
+            ctx.check("saving leaves it alone", m_streamer->writeSectorFiles() == 0 && files("a") == size_t(kHuts) && text(file("a", 0)).starts_with("<<<<<<<"));
+            ve::GameObject& hut = scene.spawn("Hut 0");
+            hut.persistent = true;
+            hut.transform().setPosition({5.0f, 0.0f, 10.0f});
+            hut.addComponent<ve::Streaming>().persistent = true;
+            std::string error;
+            ctx.check("with something to put there it says so and writes nothing", m_streamer->writeSectorFiles(&error) == -1 && error.find("0_0.json") != std::string::npos &&
+                      text(file("a", 0)).starts_with("<<<<<<<"), error);
+            std::filesystem::remove(file("a", 0));
+            ctx.check("deleted, it is made anew", m_streamer->writeSectorFiles() == 1 && files("a") == size_t(kHuts) && m_streamer->damagedSectorFiles().empty());
+            clear(scene);
+            return;
+        }
+        case 3:
+            open(scene, "a");
+            return;
+        case 4: {
+            ctx.check("opened: only the near ones", huts(scene, false) == 1 && m_streamer->stats().sectorsRead < uint32_t(kHuts), std::to_string(m_streamer->stats().sectorsRead) + " sectors read");
+            const std::string before = text(file("a", 5));
+            m_streamer->setSectorFolder(folder("b"));
+            ctx.check("another folder gets all of them", m_streamer->writeSectorFiles() == kHuts && files("b") == size_t(kHuts) && text(file("b", 5)) == before, std::to_string(files("b")));
+            ctx.check("and the old one stays as it was", files("a") == size_t(kHuts) && text(file("a", 5)) == before);
+            m_streamer->sectorFolder.clear(); // (as in the inspector)
+            m_streamer->writeSectorFiles();
+            ctx.check("without a folder the scene file has them all, at once", huts(scene, true) == kHuts, std::to_string(huts(scene, true)));
+            m_streamer->setSectorFolder(folder("b"));
+            return;
+        }
+        case 5:
+            m_streamer->releaseAll();
+            m_streamer->destroy();
+            m_streamer = nullptr;
+            ctx.check("released before the streamer goes: none is lost", huts(scene, true) == kHuts, std::to_string(huts(scene, true)));
+            return;
+        default:
+            ctx.check("nor after it", huts(scene, true) == kHuts && huts(scene, false) == kHuts);
+            clear(scene);
+            std::filesystem::remove_all(m_dir);
+            return ctx.pass();
+        }
+    }
+};
+TB_TEST(SectorFiles, "scene.sector_files", "WorldStreamer: a scene split into sector files; damaged files and folder changes lose nothing");
 
 /// 400 stones as data: those near the focus are objects.
 class Proxies : public Test {

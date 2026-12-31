@@ -305,6 +305,24 @@ public:
     /// Writes them there; the maps are out of date until they are baked. False when it can't.
     bool setTerrainMapSettings(const Terrain& terrain, const TerrainMapSettings& settings);
 
+    // --- World streaming (WorldStreamer.hpp) ----------------------------------------------
+    /// A top-level object that could stream.
+    struct StreamingCandidate {
+        uint64_t id = 0;        ///< Its id.
+        std::string name;       ///< Its name.
+        bool suggested = false; ///< A plain object or prefab; false for the game's own classes, which may count on staying loaded.
+    };
+    /// The visible top-level objects that don't stream yet but could, in the scene's order. Left out is
+    /// what the whole scene needs or what shapes the land: terrain, water, roads, stamps, clearings,
+    /// navigation, networked objects.
+    std::vector<StreamingCandidate> streamingCandidates() const;
+    /// Makes the scene stream (one undo step): gives it a WorldStreamer with a sector folder named
+    /// after the scene, where it has none, and `objects` a Streaming component. The next save splits the scene.
+    /// @param objects ids of top-level objects
+    /// @param loadDistance metres from the camera within which they are loaded
+    /// @return false when not in Edit mode, or the scene has never been saved
+    bool setUpStreaming(const std::vector<uint64_t>& objects, float loadDistance);
+
     // --- For panels -------------------------------------------------------------------
     /// Starts one undo step over the selected objects: call it before changing their fields, transforms or
     /// components, then endChange(). World rebuilds wait in between, so it can span a drag. Inside
@@ -368,7 +386,11 @@ public:
     /// The last message of showStatus(), "" once its time is up.
     std::string status() const { return m_statusTime > 0.0f ? m_status : std::string(); }
 
-    /// Saves the scene's persistent objects to `path` (SceneSerializer::save).
+    /// Saves the scene's persistent objects to `path` (SceneSerializer::save), and the streamed ones
+    /// of a big world to its sector files (WorldStreamer::sectorFolder). Under another path than
+    /// scenePath() the new scene gets a sector folder of its own. When a sector file can't be
+    /// written nothing else is, and the status says why.
+    /// @return whether it is saved
     bool saveScene(const std::filesystem::path& path);
     /// Clears the scene and loads `path` (with loading progress). A file that
     /// can't be read leaves the scene as it is, with a message.
@@ -541,6 +563,11 @@ private:
     void restoreSnapshot(const Json& sceneJson);
     void applyStates(const std::vector<ObjectState>& states);
     void pushUndo(UndoEntry entry);
+    /// EditorStreaming.cpp: called before `object` is destroyed. If it is the world's streamer, what it
+    /// has streamed out is loaded first.
+    void keepStreamed(GameObject& object);
+    /// Undo steps from before a scene moved to another sector folder don't lead back to the old one.
+    void renameSectorFolder(uint64_t streamer, const std::string& from, const std::string& to);
     void beginEdit(GameObject& object);
     void endEdit(const std::string& label);
     void afterTransformEdit(GameObject& object);

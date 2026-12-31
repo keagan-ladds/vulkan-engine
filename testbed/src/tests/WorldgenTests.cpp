@@ -6,6 +6,8 @@
 #include <ve/world/Terrain.hpp>
 #include <ve/worldgen/Bake.hpp>
 #include <ve/worldgen/Check.hpp>
+#include <ve/worldgen/LandEditor.hpp>
+#include <ve/worldgen/NewWorld.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -695,6 +697,43 @@ class OnTerrain : public Test {
     }
     float timeout() const override { return 60.0f; }
 };
+/// The World Builder's "New world".
+class MakesWorld : public Test {
+    std::filesystem::path m_dir = std::filesystem::temp_directory_path() / "ve_testbed_new_world";
+
+    void setup(Context& ctx) override
+    {
+        std::filesystem::remove_all(m_dir);
+        const auto refused = [&](NewWorld world) {
+            try {
+                createWorld(m_dir, world);
+            } catch (const std::runtime_error&) {
+                return true;
+            }
+            return false;
+        };
+        ctx.check("names and settings that can't be are refused",
+                  refused({.name = ""}) && refused({.name = "../up"}) && refused({.name = "a", .size = 1000.0f}) && refused({.name = "a", .highest = 0.0f}) && refused({.name = "a", .biomes = {"Sand", "Sand"}}));
+        ctx.check("and leave nothing behind", !std::filesystem::exists(m_dir));
+        const std::filesystem::path folder = createWorld(m_dir, {.name = "high lands", .size = 1024.0f, .highest = 300.0f, .seed = 7, .biomes = {"Rock", "Sand"}});
+        ctx.check("a world there is isn't written over", refused({.name = "high lands"}));
+        LandEditor land(folder);
+        ctx.check("it opens for editing", land.recipe().size == 1024.0f && land.recipe().heightRange == glm::vec2(-20.0f, 300.0f) && land.recipe().biomes.size() == 2 && land.land().biome == "Rock");
+        land.addFeature(LandFeature::Type::Hill, {.kind = LandShape::Kind::Round, .points = {{0.0f, 0.0f}}, .radius = glm::vec2(200.0f)});
+        land.save();
+        const World world = World::load(folder);
+        BakeOptions options;
+        options.quality = Quality::Preview;
+        const BakeResult result = bake(world, options);
+        ctx.check("and bakes: gentle ground with the hill drawn on it", result.lowest > 0.0f && result.highest > 30.0f && result.highest < 300.0f, fmt(result.lowest) + " to " + fmt(result.highest) + " m");
+        LandEditor plain(createWorld(m_dir, {.name = "plain", .size = 512.0f}));
+        ctx.check("a project without biomes can have one", plain.recipe().biomes.empty());
+        std::filesystem::remove_all(m_dir);
+    }
+    void update(Context& ctx, float) override { ctx.pass(); }
+};
+TB_TEST(MakesWorld, "worldgen.new_world", "A new world is made, opens, and bakes; bad settings are refused");
+
 TB_TEST(OnTerrain, "worldgen.on_terrain", "A small world is baked, written, and loaded by a Terrain at the right heights");
 
 } // namespace

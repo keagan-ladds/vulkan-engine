@@ -7,11 +7,15 @@
 #ifdef VE_WORLD_BUILDER
 
 #include "Form.hpp"
+#include "NewWorldDialog.hpp"
 #include "QtCanvas.hpp"
+#include "StreamingForm.hpp"
 #include "TerrainMapsForm.hpp"
 #include "Theme.hpp"
 
+#include <ve/core/Engine.hpp>
 #include <ve/editor/Editor.hpp>
+#include <ve/world/Terrain.hpp>
 #include <ve/worldbuilder/WorldMap.hpp>
 
 #include <QCheckBox>
@@ -28,6 +32,9 @@
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QVBoxLayout>
+
+#include <optional>
+#include <utility>
 
 #include <algorithm>
 #include <utility>
@@ -139,6 +146,12 @@ public:
             });
             return b;
         };
+        m_new = button(bar, "New...", "Makes a new world to draw on", [this] {
+            const auto asked = askNewWorld(m_shell, map);
+            if (!asked || !map.createWorld(asked->world)) return;
+            m_useBiomes.reset();
+            if (asked->useInScene && map.bake()) m_useBiomes = asked->biomes;
+        });
         m_save = button(bar, "Save", "Writes land.json  (Ctrl+S here)", [this] { map.save(); });
         m_undo = button(bar, "Undo", "Ctrl+Z here", [this] { map.undo(); });
         m_redo = button(bar, "Redo", "Ctrl+Y here", [this] { map.redo(); });
@@ -264,6 +277,10 @@ public:
             // (Nothing is looked for, read or computed before it is opened.)
             if (!m_shell.panelVisible("world") && !map.baking()) return void(m_since.restart());
             map.update(float(m_since.restart()) / 1000.0f);
+            if (m_useBiomes && !map.baking()) { // (a new world's first bake is over)
+                const auto biomes = *std::exchange(m_useBiomes, std::nullopt);
+                if (!map.bad()) useScene(biomes);
+            }
             refresh();
         });
     }
@@ -274,11 +291,12 @@ public:
         const bool drawing = land && map.tool().kind != ToolKind::Select;
         fillWorlds();
         for (QWidget* w : std::initializer_list<QWidget*>{m_save, m_undo, m_redo, m_bake, m_tools}) w->setEnabled(land != nullptr);
+        m_new->setEnabled(m_world->isEnabled()); // (another world opens: not with unsaved changes)
         m_again->setVisible(map.changedOnDisk());
         m_status->setText(text(map.status()));
         m_status->setToolTip(m_status->text());
         m_status->setStyleSheet("color: " + (map.bad() ? colors::kError : colors::kDim).name());
-        m_help->setText(land ? map.help() : "Choose a world above. A world is a folder in the project's assets/worlds with a world.json and a layout/land.json.");
+        m_help->setText(land ? map.help() : "Choose a world above, or make a new one. A world is a folder in the project's assets/worlds with a world.json and a layout/land.json.");
         if (land) {
             m_save->setEnabled(land->unsaved());
             m_undo->setEnabled(land->canUndo());
@@ -300,6 +318,12 @@ public:
     }
 
 private:
+    void useScene(const std::vector<std::string>& biomes = {})
+    {
+        useWorldInScene(m_shell, map, biomes);
+        if (auto* terrain = ve::Terrain::find(m_shell.engine().scene())) m_shell.editor().bakeTerrainMaps(*terrain, true);
+    }
+
     void fillWorlds()
     {
         const auto* land = map.land();
@@ -359,7 +383,7 @@ private:
             for (const std::string& n : s.field.enumNames) now += "\f" + n;
         }
         if (!item) {
-            now += map.sceneUsesIt() ? "\nmaps" : "";
+            now += map.sceneUsesIt() ? "\nmaps" + streamingRows(m_shell) : "\nuse";
             for (const std::string& f : map.findings()) now += "\n" + f;
         }
         if (now == m_formed || (m_form->busy() && map.land() && map.land()->changing())) return m_form->refresh();
@@ -401,13 +425,21 @@ private:
             for (const std::string& f : map.findings()) m_form->addText([f = text(f)] { return f; }, true);
         }
         m_form->addHint("Select a feature or region to change it.");
-        if (map.sceneUsesIt()) addTerrainMaps(m_shell, *m_form);
+        if (map.sceneUsesIt()) {
+            addTerrainMaps(m_shell, *m_form);
+            addStreaming(m_shell, *m_form, m_streaming);
+        } else {
+            m_form->addSection("The open scene");
+            m_form->addText([this] { return map.baked() ? QString("The open scene doesn't use this world.") : QString("The open scene doesn't use this world. Bake it first, then the scene can."); });
+            m_form->addButtons({{"Use in the open scene", "The scene's terrain takes this world's ground, size and biomes (one undo step); a scene without a terrain gets one",
+                                 [this] { useScene(); }, [this] { return map.baked() && !map.baking() && m_shell.editor().mode() == ve::Editor::Mode::Edit; }}});
+        }
         m_form->refresh();
     }
 
     Shell& m_shell;
     QComboBox *m_world, *m_shape, *m_biome;
-    QPushButton *m_save, *m_undo, *m_redo, *m_bake, *m_again;
+    QPushButton *m_new, *m_save, *m_undo, *m_redo, *m_bake, *m_again;
     QLabel *m_status, *m_help;
     QWidget* m_tools;
     std::vector<std::pair<QToolButton*, WorldMap::Tool>> m_toolButtons;
@@ -415,6 +447,8 @@ private:
     QTreeWidget* m_list;
     Form* m_form;
     QElapsedTimer m_since;
+    StreamingChoice m_streaming;
+    std::optional<std::vector<std::string>> m_useBiomes; ///< The new world goes into the scene once it is baked, with these biome files.
     QStringList m_worldNames;
     std::string m_listed, m_formed; ///< what the list and the form were filled for
     bool m_filling = false;
