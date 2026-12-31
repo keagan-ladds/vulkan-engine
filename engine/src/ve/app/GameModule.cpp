@@ -144,8 +144,10 @@ void GameCode::sceneLoaded()
 {
     if (!m_module) return;
     std::vector<GameObject*> roots;
-    for (const auto& o : m_engine.scene().objects())
-        if (!o->isDestroyed() && o->persistent && !o->transform().parent()) roots.push_back(o.get());
+    // (Right after a load they all still wait to be added.)
+    for (const auto* list : {&m_engine.scene().objects(), &m_engine.scene().pendingObjects()})
+        for (const auto& o : *list)
+            if (!o->isDestroyed() && o->persistent && !o->transform().parent()) roots.push_back(o.get());
     call([&] { m_module->sceneLoaded(m_engine, roots); });
 }
 

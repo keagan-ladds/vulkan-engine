@@ -53,6 +53,7 @@ private:
 
     bool m_captured = false;
     QPoint m_held;       ///< captured: where the mouse was on the screen, and is put back to
+    QPoint m_back;       ///< captured: where it was before, and goes when it is let go
     QPointF m_last;      ///< the mouse, in this window
 };
 

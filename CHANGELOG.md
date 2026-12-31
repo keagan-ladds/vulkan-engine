@@ -367,6 +367,7 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   every normal. A project that worked around it with a `.texture` file keeps it.
 
 ### Added
+- Savanna's river basin: two patrols and two travellers walk its roads (`Squad`, `Route`), and egrets and other birds fly over (`Flock`).
 - **HDR output**: `RendererSettings::hdrOutput` shows the picture in HDR on displays in HDR mode (HDR10, or scRGB where that
   is all there is): lamps, fire and the sun go past white up to the display's peak, the rest stays as bright as in SDR.
   Off by default, and the SDR picture wherever it can't run (`Renderer::hdrActive()`, `hdrStatus()`): it follows the
@@ -2070,6 +2071,15 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   `TerrainBiome`, `TerrainMaterial`.
 
 ### Fixed
+- **Play in the editor's view showed the game from the editor's camera** in scenes without a Camera of their own, whose game makes
+  one with its player: it looked as if the player couldn't be moved. The view goes to the game's camera as soon as there
+  is one. The game also gets the keys and the mouse at once: before, they stayed with the toolbar Play was pressed in.
+- **Stop left the scene without its sun**: it removed everything made at run time, also what was there before Play (the Sun
+  and Moon of a `vfx::DayNightCycle`). Now only what the game made goes. The renderer's options, the passes that run and
+  the scene's weather go back to how they were too. Tests: `edit`, `savanna` in `tools/test_editor.py`.
+- **`GameModule::sceneLoaded()` got no objects** in `roots` when a game started in a scene (Play standalone, veplayer, a packaged
+  game): they still waited to be added. Savanna found no `PlayerStart` and began at a fixed place, in the river basin
+  in the swamp. Test: `play` in `tools/test_editor.py`. Collapsing in Savanna also wakes you at the `PlayerStart` now.
 - **Shadows of translucent leaves flickered as the camera moved**: the pattern that lets their light through changed with what
   else was in view (`veShadowLayerSeed`). Now it stays with the plant.
 - **Impostors baked when a scene loads are compressed and cached at last**: the job found the impostor gone and gave up, so every atlas

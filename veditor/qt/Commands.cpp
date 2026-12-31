@@ -3,6 +3,7 @@
 #include "Picker.hpp"
 #include "Session.hpp"
 #include "Settings.hpp"
+#include "Viewport.hpp"
 #include "Shell.hpp"
 
 #include <ve/core/Engine.hpp>
@@ -160,8 +161,12 @@ void addProject(Shell& shell)
 
     auto running = [&ed, &session] { return session.game().running() || ed.mode() == Mode::Play; };
     shell.addCommand({.id = "game.play", .menu = "Game", .text = "Play", .tip = "Play here, with the scene as it is now. Stop puts everything back", .shortcut = QKeySequence("F2"), .icon = "play", .separator = true,
-                      .run = [&ed, &session, running] {
-                          if (!running()) return ed.play();
+                      .run = [&shell, &ed, &session, running] {
+                          if (!running()) {
+                              ed.play();
+                              shell.viewport().requestActivate(); // (the keys go to the game)
+                              return;
+                          }
                           session.stopGame();
                           ed.setMode(Mode::Edit);
                       },

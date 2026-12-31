@@ -372,7 +372,7 @@ VkGeometryInstanceFlagsKHR RayTracingSystem::instanceFlags(const Blas& blas, con
 {
     VkGeometryInstanceFlagsKHR flags = 0;
     if (!blas.micromaps.empty() && (blas.look.cutouts != look.cutouts || !m_renderer->settings().rayTracingMicromaps))
-        flags |= VK_GEOMETRY_INSTANCE_DISABLE_OPACITY_MICROMAPS_BIT_EXT;
+        flags |= VK_GEOMETRY_INSTANCE_DISABLE_OPACITY_MICROMAPS_EXT;
     const uint64_t all = submeshes >= 64 ? ~0ull : (1ull << submeshes) - 1;
     if (submeshes <= 64 && (look.opaque & all) == all) return flags | VK_GEOMETRY_INSTANCE_FORCE_OPAQUE_BIT_KHR;
     if ((blas.look.opaque & ~look.opaque) != 0) flags |= VK_GEOMETRY_INSTANCE_FORCE_NO_OPAQUE_BIT_KHR;
@@ -897,7 +897,7 @@ void RayTracingSystem::record(VkCommandBuffer cmd, uint32_t slot)
         info.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
         info.flags = j.dynamic ? VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT_KHR | VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT_KHR
                                : VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR | VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_COMPACTION_BIT_KHR;
-        if (blas && !blas->micromaps.empty()) info.flags |= VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_DISABLE_OPACITY_MICROMAPS_BIT_EXT;
+        if (blas && !blas->micromaps.empty()) info.flags |= VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_DISABLE_OPACITY_MICROMAPS_EXT;
         info.mode = j.update ? VK_BUILD_ACCELERATION_STRUCTURE_MODE_UPDATE_KHR : VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
         info.geometryCount = static_cast<uint32_t>(prims.size());
         info.pGeometries = geometries.data() + firstGeometry.back();
