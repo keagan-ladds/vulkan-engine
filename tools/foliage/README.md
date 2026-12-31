@@ -37,6 +37,9 @@ the engine, and a stump model for the chopped state.
 
 ## Workflows
 
+`treegen.py` also writes `<name>.gltf.model` for the jungle tree, palm and fern:
+smaller impostors (`IMPOSTOR_PIXELS`) than the engine's 256 pixels a view.
+
 Regenerate everything the game uses (no Blender needed):
 
     python3 tools/foliage/textures.py sandbox/assets/textures/foliage
