@@ -428,13 +428,36 @@ Small, and useful without the tool.
   `"generated": true` flag in the file disables *Apply*.
 - **E3. Heights from memory.** Let the app hand `Terrain` a height grid
   directly instead of writing 32 MB files for a live preview.
-- **E4. Heightmap changes per sector.** The heightmap counts in the sector
-  stamps as one hash, so any new bake makes every cooked sector stale, even
-  with one region changed. Hash the heightmap
-  per sector (its samples plus a margin) instead of as a whole file.
+- **E4. Heightmap changes per sector (built).** A sector's stamp counts the
+  heightmap samples and biome map pixels under it plus a margin (two terrain
+  cells, and the width regions blend over), not the whole files. A river's or
+  a ground-following road's level comes from the ground along all of it, so
+  every sector it reaches also counts the heights along it, and along the
+  rivers it meets. Tests: `world.image_sectors`, `worldgen.rebake`.
 
-E3 is for the app. E4 saves recooking; measure first:
-the 8 km world cooked in seconds in Release (08-world-streaming.md).
+  Erosion works on the whole map: a hill moved in one corner changed the
+  rounding of heights in 950 of the river basin's 1024 sectors. So
+  `writeBake` keeps a height that is one 16-bit step (12 mm there) from the
+  one already in `height.r16`; 99 sectors then differ. The bake id is still
+  that of the recipe's result.
+
+  Measured with `vecook --world-only` on `river_basin` (8 km, 1024 sectors, 11
+  rivers, 10 roads; Release, 24 threads). Sectors cooked again, and the time
+  for terrain, foliage and four grasses together:
+
+  | Change | Terrain | Foliage | Each grass | Time |
+  |---|---|---|---|---|
+  | Any, before E4 | 1024 | 1024 | 1024 | 7 to 37 s |
+  | A 300 m mound added to `height.r16` | 5 | 32 | 19 | 1.6 s |
+  | A 45 m hill added to `land.json`, baked again | 181 | 402 | 381 | 3.4 to 3.9 s |
+  | A 250 m biome region added to `land.json`, baked again | 203 | 435 | 415 | not timed on its own |
+
+  The times are of runs whose cooked files had been read before; right after
+  a cook of the whole world the same runs took 11 to 15 s, nearly all of it
+  reading files. Foliage and grass cook more than the terrain
+  because they also read the terrain maps, whose water and shade reach further.
+
+E3 is for the app.
 
 Scene setup: `heightRange` must match the recipe, and `proceduralOnHeightmap`
 and `borderHeight` / `borderNoise` should be 0, or the engine adds its own
@@ -448,8 +471,8 @@ What the engine streams in 256 m chunks, and what that means for a baked world:
 |---|---|
 | Cooked terrain, foliage, grass, navigation | Yes, for any terrain, baked worlds included |
 | Terrain maps | Yes: a file per chunk, only changed ones are written |
-| `height.r16`, `biomes.png` | No: one file each for the whole world, loaded whole (32 MB for 8 km) |
-| Cooking again after a bake | No: any change to those files makes every chunk stale (E4, not built) |
+| `height.r16`, `biomes.png` | No: one file each for the whole world, loaded and written whole (32 MB for 8 km) |
+| Cooking again after a bake | Yes: only chunks whose part of those files changed, and those a changed river or road reaches (E4) |
 | Placed objects | Yes, with a `WorldStreamer` in the scene and `Streaming` on what should stream: **Set up streaming** in the World Builder's form does both, and splits the scene file (docs/05-editor.md, "Big worlds") |
 
 ## 11. The World Builder window
@@ -528,7 +551,7 @@ Each ends with something to look at and a decision to go on.
 | **3** | E2, rivers, roads, sites, checks | a 2 x 2 km slice with two biomes, a river, a road and two outposts is fun to drive |
 | **4** | GPU `hydraulic`, detail; locks and `diff` | slopes hold up on foot; a bake keeps sculpted regions |
 | **5** | The World Builder window (first version built, section 11), E3 | the layout is drawn and baked without leaving it |
-| **6** | Erosion outputs for materials (sediment, wear), E4, more operations | as the world needs them |
+| **6** | Erosion outputs for materials (sediment, wear), E4 (built), more operations | as the world needs them |
 
 Phase 3 comes before detailed erosion on purpose: whether the layout plays
 well matters more than gullies, and is cheaper to change early.

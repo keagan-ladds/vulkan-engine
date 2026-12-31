@@ -3,6 +3,8 @@
 
 #include "TestUtil.hpp"
 
+#include <ve/assets/AssetManager.hpp>
+#include <ve/core/Engine.hpp>
 #include <ve/scene/ObjectRef.hpp>
 #include <ve/scene/Scene.hpp>
 #include <ve/scene/SceneSerializer.hpp>
@@ -16,6 +18,7 @@
 #include <ve/world/WaterInteraction.hpp>
 #include <ve/world/WaterSurface.hpp>
 
+#include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -488,6 +491,155 @@ class CookedSectors : public Test {
     }
 };
 TB_TEST(CookedSectors, "world.cooked_sectors", "The terrain's sector files: the same land as generated, outdated only where something moved");
+
+/// A heightmap or biome map written again outdates only the sectors that read what changed in it, and those that a river
+/// or a road brings the change to; read together with what is generated again, the land is what it is without files.
+class ImageSectors : public Test {
+    fs::path m_dir = fs::temp_directory_path() / "ve_testbed_image_sectors";
+    ve::AssetManager::CookOptions m_before;
+    ve::Terrain* m_terrain = nullptr;
+    ve::Terrain* m_live = nullptr; ///< the same land, never cooked
+    std::vector<uint16_t> m_heights = std::vector<uint16_t>(kSide * kSide), m_regions = std::vector<uint16_t>(kPixels * kPixels);
+    uint64_t m_version = 0, m_liveVersion = 0, m_far = 0;
+    size_t m_step = 0;
+    int m_writes = 0;
+    static constexpr size_t kSide = 513, kPixels = 257; ///< every 2 m and every 4 m of 1024 m: 4 x 4 sectors
+    static constexpr float kRange = 100.0f;
+
+    struct Change {
+        const char* what;
+        glm::vec2 at;
+        float radius;      ///< m; 0 = one sample
+        bool region;       ///< the biome map, not the heightmap
+        const char* stale; ///< the sectors (x, z) it outdates
+    };
+    static constexpr Change kChanges[] = {
+        {"a hill outdates the sector it is in", {128.0f, 128.0f}, 40.0f, false, "22 "},
+        {"one sample by a border outdates both sides", {254.0f, 128.0f}, 0.0f, false, "22 32 "},
+        {"so does a patch of another biome", {128.0f, 128.0f}, 40.0f, true, "22 "},
+        {"and a pixel of it by a border", {252.0f, 128.0f}, 0.0f, true, "22 32 "},
+        {"a hill at a river's source outdates all of it, and the stream into it", {-470.0f, -400.0f}, 20.0f, false, "00 10 20 30 11 21 "},
+        {"a hill under a road outdates the whole road", {-390.0f, 400.0f}, 20.0f, false, "03 13 23 33 "},
+    };
+
+    void write(const char* name, const std::vector<uint16_t>& values)
+    {
+        std::ofstream(m_dir / name, std::ios::binary).write(reinterpret_cast<const char*>(values.data()), std::streamsize(values.size() * 2));
+        std::error_code ec;
+        fs::last_write_time(m_dir / name, fs::file_time_type::clock::now() + std::chrono::seconds(5 * ++m_writes), ec);
+    }
+    void apply(const Change& c)
+    {
+        auto& values = c.region ? m_regions : m_heights;
+        const size_t side = c.region ? kPixels : kSide;
+        const float cell = 1024.0f / float(side - 1);
+        for (size_t j = 0; j < side; ++j)
+            for (size_t i = 0; i < side; ++i) {
+                const float away = glm::distance(glm::vec2(float(i), float(j)) * cell - 512.0f, c.at);
+                if (away > std::max(c.radius, 0.1f)) continue;
+                uint16_t& v = values[j * side + i];
+                v = c.region ? uint16_t(2 * 257) : uint16_t(v + uint16_t(8.0f / kRange * 65535.0f * (c.radius > 0.0f ? 1.0f - away / c.radius : 1.0f)));
+            }
+        write(c.region ? "biomes.r16" : "height.r16", values);
+    }
+    ve::Terrain& make(Context& ctx, const char* name) const
+    {
+        ve::Terrain& t = land(ctx, 0.0f);
+        t.setName(name);
+        t.size = 1024.0f;
+        t.cellSize = 2.0f;
+        t.backgroundCook = false;
+        t.heightmap = (m_dir / "height.r16").string();
+        t.heightRange = {0.0f, kRange};
+        t.biomeMap = (m_dir / "biomes.r16").string();
+        t.biomeMapNames = "Grass:1, Dirt:2";
+        t.biomeMapBlend = 0.0f;
+        return t;
+    }
+    void setup(Context& ctx) override
+    {
+        auto& assets = ve::GameObject::engine().assets();
+        m_before = assets.cooking();
+        std::error_code ec;
+        fs::remove_all(m_dir, ec);
+        fs::create_directories(m_dir, ec);
+        assets.setCooking({.cacheDir = m_dir / "cooked", .useCooked = true, .cookOnDemand = false, .synchronous = false});
+        for (size_t j = 0; j < kSide; ++j)
+            for (size_t i = 0; i < kSide; ++i)
+                m_heights[j * kSide + i] = uint16_t((0.5 + 0.08 * std::sin(double(i) * 0.05) * std::cos(double(j) * 0.04)) * 65535.0);
+        std::fill(m_regions.begin(), m_regions.end(), uint16_t(257));
+        write("height.r16", m_heights);
+        write("biomes.r16", m_regions);
+        m_terrain = &make(ctx, "Terrain");
+        m_live = &make(ctx, "Live terrain");
+        auto& river = ctx.spawn<ve::River>();
+        river.addComponent<ve::Spline>().setPoints({{{-480.0f, 0.0f, -400.0f}}, {{0.0f, 0.0f, -400.0f}}, {{400.0f, 0.0f, -400.0f}}});
+        auto& stream = ctx.spawn<ve::River>();
+        stream.width = 4.0f;
+        stream.addComponent<ve::Spline>().setPoints({{{0.0f, 0.0f, -60.0f}}, {{10.0f, 0.0f, -200.0f}}, {{0.0f, 0.0f, -400.0f}}});
+        stream.joinsInto = &river;
+        auto& road = ctx.spawn<ve::TerrainSpline>();
+        road.addComponent<ve::Spline>().setPoints({{{-400.0f, 0.0f, 400.0f}}, {{0.0f, 0.0f, 390.0f}}, {{400.0f, 0.0f, 400.0f}}});
+    }
+    ~ImageSectors() override
+    {
+        ve::GameObject::engine().assets().setCooking(m_before);
+        std::error_code ec;
+        fs::remove_all(m_dir, ec);
+    }
+    std::string stale() const
+    {
+        const auto data = m_terrain->data();
+        const glm::ivec2 n = data->sectorCount();
+        std::string out;
+        for (int z = 0; z < n.y; ++z)
+            for (int x = 0; x < n.x; ++x)
+                if (!data->sectorCurrent(x, z)) out += std::to_string(x) + std::to_string(z) + " ";
+        return out;
+    }
+    /// Farthest the land read from files is from the generated one: m, and biome weight.
+    glm::vec2 apart() const
+    {
+        const auto a = m_terrain->data(), b = m_live->data();
+        glm::vec2 d(0.0f);
+        for (float z = -510.0f; z <= 510.0f; z += 5.3f)
+            for (float x = -510.0f; x <= 510.0f; x += 5.3f)
+                d = glm::max(d, glm::abs(glm::vec2(a->height(x, z) - b->height(x, z), a->biomeWeight(1, x, z) - b->biomeWeight(1, x, z))));
+        return d;
+    }
+    void next()
+    {
+        m_version = m_terrain->version();
+        m_liveVersion = m_live->version();
+        apply(kChanges[m_step++]);
+    }
+    void update(Context& ctx, float) override
+    {
+        if (ctx.frame() < 5) return;
+        const glm::vec4 farAway(-500.0f, 10.0f, -270.0f, 240.0f); // (in sector 0, 2)
+        std::string error;
+        if (m_step == 0) {
+            const int cooked = m_terrain->cookSectors(false, &error);
+            ctx.check("every sector is cooked", cooked == 16 && stale().empty(), std::to_string(cooked) + " " + error);
+            m_far = m_terrain->data()->areaStamp(farAway);
+            return next();
+        }
+        if (m_terrain->version() == m_version || m_live->version() == m_liveVersion) return; // (until both have the new file)
+        const Change& c = kChanges[m_step - 1];
+        const std::string old = stale();
+        ctx.check(c.what, old == c.stale, old);
+        const glm::vec2 d = apart();
+        ctx.check("  with the rest from files, the same land", d.x < 0.01f && d.y < 0.01f && m_terrain->data()->tilesFromCooked() > 0 && m_live->data()->tilesFromCooked() == 0,
+                  fmt(d.x, 4) + " m, biomes " + fmt(d.y, 4));
+        ctx.check("  and what grows far from it stays", m_terrain->data()->areaStamp(farAway) == m_far);
+        const int cooked = m_terrain->cookSectors(false, &error);
+        ctx.check("  cooked again: only those", cooked == int(old.size() / 3) && stale().empty(), std::to_string(cooked) + " " + error);
+        if (m_step == std::size(kChanges)) return ctx.pass();
+        next();
+    }
+    float timeout() const override { return 60.0f; }
+};
+TB_TEST(ImageSectors, "world.image_sectors", "A changed heightmap or biome map outdates the cooked sectors it reaches, rivers and roads included, and no others");
 
 /// Slope, shade, flow, water distance and moisture around a hill and a flooded pit; their files; rules on them.
 class EnvironmentMaps : public Test {

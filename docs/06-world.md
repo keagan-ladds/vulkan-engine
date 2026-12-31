@@ -445,8 +445,9 @@ ray-traced shadows use the still mesh.
   sample tiles' heights (16-bit, quantized over each tile's own range: under
   1 cm error for a 1000 m range) and biome weights (8-bit), with a stamp: a
   hash of everything those samples come from (the terrain's shape fields, its
-  biome rules, the heightmap's and biome map's contents, the stamps and roads reaching the
-  sector, the brush edits in and around it). Look-only fields (colours,
+  biome rules, the heightmap and biome map under the sector and a little around it, the
+  stamps, rivers and roads reaching it with the heightmap along those that follow the
+  ground, the brush edits in and around it). Look-only fields (colours,
   materials, water level) and streaming settings aren't in it. A snapshot
   reads a tile from its sector file when the stamp matches and generates it
   otherwise, so an edit just makes the sectors it touches live again until

@@ -580,6 +580,45 @@ class Checks : public Computed {
 };
 TB_TEST(Checks, "worldgen.checks", "Mistakes in network.json are named; a check finds bad sites and ways out of the map");
 
+/// A bake over an older one leaves heights that only round differently as they are in the file.
+class Rebake : public Test {
+    std::filesystem::path m_folder = std::filesystem::temp_directory_path() / "ve_testbed_rebake";
+
+    void setup(Context&) override {}
+    ~Rebake() override
+    {
+        std::error_code ec;
+        for (const char* file : {"height.r16", "manifest.json"}) std::filesystem::remove(m_folder / file, ec);
+        std::filesystem::remove(m_folder, ec);
+    }
+    std::vector<uint8_t> file() const
+    {
+        std::ifstream in(m_folder / "height.r16", std::ios::binary);
+        return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    }
+    void update(Context& ctx, float) override
+    {
+        const World world = plannedWorld(smallPlan());
+        const glm::vec2 range = world.recipe.heightRange;
+        const float step = (range.y - range.x) / 65535.0f;
+        BakeResult first;
+        first.height = Grid<float>(65, world.recipe.size, range.x + 1000.0f * step);
+        BakeResult second = first;
+        for (size_t i = 0; i < second.height.count(); ++i) second.height[i] += float(int(i % 3) - 1) * step;
+        second.height.at(20, 30) += 5.0f * step;
+        const std::string id = writeBake(world, first, m_folder);
+        const auto before = file();
+        const std::string changed = writeBake(world, second, m_folder);
+        const auto after = file();
+        size_t moved = 0;
+        for (size_t i = 0; i < std::min(before.size(), after.size()); i += 2) moved += before[i] != after[i] || before[i + 1] != after[i + 1];
+        ctx.check("only the height that moved is written anew", before.size() == size_t(65 * 65 * 2) && after.size() == before.size() && moved == 1, std::to_string(moved));
+        ctx.check("the bake id is the recipe's result, whatever was there", changed != id && writeBake(world, first, m_folder) == id, id);
+        ctx.pass();
+    }
+};
+TB_TEST(Rebake, "worldgen.rebake", "Baking over an older bake keeps the heights that only round differently");
+
 /// A small world is baked, written and put on a Terrain, which must stand where the bake says.
 class OnTerrain : public Test {
     std::filesystem::path m_folder = std::filesystem::temp_directory_path() / "ve_testbed_worldgen";

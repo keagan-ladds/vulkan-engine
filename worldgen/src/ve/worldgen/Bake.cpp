@@ -195,6 +195,31 @@ Grid<uint8_t> biomeMap(const World& world, const Grid<float>& finished)
     return map;
 }
 
+// Where a value is one step from the one in `file` (the last bake), takes the file's. Erosion works on the whole map, so a
+// hill moved in one corner shifts the rounding of heights everywhere; without this every cooked chunk would be out of date.
+void keepRounding(const fs::path& file, std::vector<uint16_t>& values)
+{
+    std::error_code ec;
+    if (fs::file_size(file, ec) != values.size() * 2 || ec) return; // (none yet, or a map of another size)
+    std::vector<uint8_t> bytes(values.size() * 2);
+    std::ifstream in(file, std::ios::binary);
+    if (!in.read(reinterpret_cast<char*>(bytes.data()), std::streamsize(bytes.size()))) return;
+    for (size_t i = 0; i < values.size(); ++i) {
+        const auto old = uint16_t(bytes[2 * i] | (bytes[2 * i + 1] << 8));
+        if (std::abs(int(old) - int(values[i])) <= 1) values[i] = old;
+    }
+}
+
+std::vector<uint8_t> littleEndian(const std::vector<uint16_t>& values)
+{
+    std::vector<uint8_t> bytes(values.size() * 2);
+    for (size_t i = 0; i < values.size(); ++i) {
+        bytes[2 * i] = uint8_t(values[i] & 0xFF);
+        bytes[2 * i + 1] = uint8_t(values[i] >> 8);
+    }
+    return bytes;
+}
+
 void replaceFile(const fs::path& file, const char* data, size_t size)
 {
     fs::path part = file;
@@ -277,12 +302,10 @@ BakeResult bake(const World& world, const BakeOptions& options)
 std::string writeBake(const World& world, const BakeResult& result, const fs::path& folder)
 {
     const glm::vec2 range = world.recipe.heightRange;
-    std::vector<uint8_t> bytes(result.height.count() * 2);
-    for (size_t i = 0; i < result.height.count(); ++i) {
-        const auto v = uint16_t(std::lround(65535.0f * std::clamp((result.height[i] - range.x) / (range.y - range.x), 0.0f, 1.0f)));
-        bytes[2 * i] = uint8_t(v & 0xFF);
-        bytes[2 * i + 1] = uint8_t(v >> 8);
-    }
+    std::vector<uint16_t> heights(result.height.count());
+    for (size_t i = 0; i < heights.size(); ++i)
+        heights[i] = uint16_t(std::lround(65535.0f * std::clamp((result.height[i] - range.x) / (range.y - range.x), 0.0f, 1.0f)));
+    std::vector<uint8_t> bytes = littleEndian(heights); // (the id is the recipe's result, whatever was baked before)
     uint64_t hash = hashBytes(bytes.data(), bytes.size());
     if (!result.biomes.empty()) hash = hashBytes(result.biomes.values().data(), result.biomes.count(), hash);
     const bool features = !result.features.keys().empty();
@@ -305,6 +328,8 @@ std::string writeBake(const World& world, const BakeResult& result, const fs::pa
     std::error_code ec;
     fs::create_directories(folder, ec);
     if (ec) throw std::runtime_error("can't make " + folder.string() + ": " + ec.message());
+    keepRounding(folder / "height.r16", heights);
+    bytes = littleEndian(heights);
     replaceFile(folder / "height.r16", reinterpret_cast<const char*>(bytes.data()), bytes.size());
     if (!result.biomes.empty()) {
         std::vector<char> png;
