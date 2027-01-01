@@ -2,7 +2,8 @@
 //   - motion vectors of skinned meshes (a character animating in place still
 //     moves on screen, so TAA and DLSS don't smear its limbs);
 //   - wind sway (a material with setWind bends in the wind, its base still;
-//     painted wind weights say which part of a mesh sways),
+//     painted wind weights say which part of a mesh sways; plants sharing a
+//     material each sway by their own wind),
 //     and its motion vectors (so TAA / DLSS don't smear swaying trees);
 //   - translucent leaves letting light through their shadows;
 //   - alpha-tested textures keeping their coverage in the mips (far leaves
@@ -21,6 +22,7 @@
 #include <ve/anim/Animation.hpp>
 #include <ve/core/Time.hpp>
 #include <ve/assets/AssetManager.hpp>
+#include <ve/assets/DataAsset.hpp>
 #include <ve/assets/GeneratedData.hpp>
 #include <ve/core/Engine.hpp>
 #include <ve/assets/TextureCook.hpp>
@@ -373,6 +375,163 @@ class WindWeights : public Test {
     }
 };
 TB_TEST(WindWeights, "render.wind_weights", "Painted wind weights: the half of a pole painted as a branch sways, the half painted as wood doesn't");
+
+/// Two FoliageTypes whose models name the same material file, one tall and
+/// one short, with a sway of their own: each bends by its own, also after
+/// the file is edited while they use it.
+class SharedWindMaterial : public Test {
+    std::filesystem::path m_dir = std::filesystem::temp_directory_path() / "ve_testbed_wind_material";
+    std::string m_path;
+    TextureProbe* m_probe = nullptr;
+    glm::vec4 m_windBefore{0.0f};
+    int m_phase = 0, m_from = 0;
+    static constexpr float kDistance = 16.0f, kWind = 10.0f;
+    static constexpr float kTall = 10.0f, kShort = 4.0f;            ///< heights (m)
+    static constexpr float kTallSway = 0.05f, kShortSway = 0.1f;    ///< m per m/s at the top
+    float m_fov = 65.0f;
+    std::optional<float> m_stillTall, m_stillShort;
+
+    /// Mean column of the bright pixels in the 10 rows under the topmost one, in columns [x0, x1), and their mean colour.
+    std::optional<float> top(uint32_t x0, uint32_t x1, glm::vec3* color = nullptr) const
+    {
+        auto bright = [&](uint32_t x, uint32_t y) {
+            const glm::vec4 c = rgba16f(*m_probe, x, y);
+            return c.r + c.g + c.b > 0.5f;
+        };
+        for (uint32_t y = 0; y + 13 < m_probe->height() / 2 + m_probe->height() / 4; ++y) {
+            bool any = false;
+            for (uint32_t x = x0; x < x1 && !any; ++x) any = bright(x, y);
+            if (!any) continue;
+            double sum = 0.0;
+            glm::vec3 total(0.0f);
+            int n = 0;
+            for (uint32_t row = y + 3; row < y + 13; ++row)
+                for (uint32_t x = x0; x < x1; ++x)
+                    if (bright(x, row)) {
+                        sum += x;
+                        total += glm::vec3(rgba16f(*m_probe, x, row));
+                        ++n;
+                    }
+            if (n < 3) return std::nullopt;
+            if (color) *color = total / float(n);
+            return float(sum / n);
+        }
+        return std::nullopt;
+    }
+    /// Both poles' tops lean as far as their own sway says (0.5..1 of it: it swings), in metres.
+    void checkLean(Context& ctx, const std::string& when, glm::vec3* color = nullptr)
+    {
+        const uint32_t w = m_probe->width();
+        const auto tall = top(0, w / 2), low = top(w / 2, w, color);
+        if (!ctx.check(when + ": both poles in view", tall && low && m_stillTall && m_stillShort)) return;
+        const float metre = float(m_probe->height()) / (2.0f * kDistance * std::tan(glm::radians(m_fov) * 0.5f)); // pixels
+        const float a = (*tall - *m_stillTall) / metre, b = (*low - *m_stillShort) / metre;
+        const float wantA = kTallSway * kWind, wantB = kShortSway * kWind;
+        ctx.check(when + ": the tall one leans by its own sway", a > 0.4f * wantA && a < 1.1f * wantA, fmt(a) + " m of at most " + fmt(wantA));
+        ctx.check(when + ": the short one by its own", b > 0.4f * wantB && b < 1.1f * wantB, fmt(b) + " m of at most " + fmt(wantB));
+    }
+    void setup(Context& ctx) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        m_windBefore = r.globalParam(0);
+        r.setGlobalParam(0, glm::vec4(0.0f)); // calm first
+        m_probe = &colorProbe();
+        std::filesystem::create_directories(m_dir);
+        m_path = (m_dir / "pole.material").generic_string();
+        std::ofstream(m_path, std::ios::binary) << R"({"baseColor": [0, 0, 0, 1], "emissive": [1, 0, 0], "emissiveIntensity": 2})";
+        const auto pole = [path = m_path](float height) {
+            return [path, height](ve::Renderer& renderer) {
+                ve::MeshData data;
+                for (int i = 0; i < 10; ++i) {
+                    ve::MeshData seg = ve::primitives::cube({0.4f, height * 0.1f, 0.4f});
+                    for (ve::Vertex& v : seg.vertices) v.position.y += height * 0.1f * (0.5f + float(i));
+                    data.append(seg);
+                }
+                ve::InstanceLod lod;
+                lod.mesh = ve::Mesh::create(renderer, data);
+                lod.materials = {ve::GameObject::assets().loadMaterial(path)};
+                ve::FoliageMeshes m;
+                m.variants = {{lod}};
+                return m;
+            };
+        };
+        ve::MeshLibrary::add("testbed tall pole", pole(kTall));
+        ve::MeshLibrary::add("testbed short pole", pole(kShort));
+        const auto plant = [&](const char* library, float sway, float x) {
+            auto& type = ctx.spawn(library).addComponent<ve::FoliageType>();
+            type.library = library;
+            type.states = "Cut = testbed short pole";
+            type.windSway = sway;
+            const auto meshes = type.meshes(r);
+            const ve::InstanceLod& lod = meshes->variants.at(0).at(0);
+            ve::GameObject& o = ctx.spawn("Pole");
+            o.transform().setPosition({x, 0.0f, 0.0f});
+            o.addComponent<ve::MeshRenderer>(lod.mesh, lod.materials.at(0));
+            return &type;
+        };
+        ve::FoliageType* tall = plant("testbed tall pole", kTallSway, -5.0f);
+        ve::FoliageType* low = plant("testbed short pole", kShortSway, 3.0f);
+        const auto material = [&](ve::FoliageType& t) { return t.meshes(r)->variants.at(0).at(0).materials.at(0); };
+        const auto shared = ve::GameObject::assets().loadMaterial(m_path);
+        ctx.check("the file's own material stays still", shared->windSway() == 0.0f);
+        ctx.check("a state that uses the plant's material sways with it, by the plant's height",
+                  tall->stateMeshes().at(0).second->variants.at(0).at(0).materials.at(0) == material(*tall));
+        ctx.check("the meshes are still the library's", low->meshes(r)->variants.at(0).at(0).mesh == ve::MeshLibrary::get(r, "testbed short pole")->variants.at(0).at(0).mesh);
+        auto& same = ctx.spawn("Same").addComponent<ve::FoliageType>();
+        same.library = "testbed tall pole";
+        same.windSway = kTallSway;
+        ctx.check("the same wind and height is the same material", material(same) == material(*tall));
+        same.windSway = 0.0f;
+        ctx.check("no wind: the file's own", material(same) == shared);
+        ctx.root().scene().forEach<ve::Camera>([&](ve::Camera& c) { m_fov = c.fovDegrees; });
+        ctx.lookAt({0.0f, 2.0f, kDistance}, {0.0f, 2.0f, 0.0f}); // (both tops above the horizon: against the black sky)
+    }
+    ~SharedWindMaterial() override
+    {
+        ve::GameObject::renderer().setGlobalParam(0, m_windBefore);
+        if (!m_path.empty()) ve::DataAssets::revert(m_path);
+        std::error_code ec;
+        std::filesystem::remove_all(m_dir, ec);
+    }
+    void update(Context& ctx, float) override
+    {
+        switch (m_phase) {
+        case 0:
+        case 2:
+        case 4:
+            if (settling(ctx, m_from + 10)) return;
+            m_probe->arm();
+            if (m_phase == 2) ctx.screenshot("windy");
+            ++m_phase;
+            return;
+        case 1:
+            if (!m_probe->ready()) return;
+            m_stillTall = top(0, m_probe->width() / 2);
+            m_stillShort = top(m_probe->width() / 2, m_probe->width());
+            ve::GameObject::renderer().setGlobalParam(0, glm::vec4(1.0f, 0.0f, kWind, 0.0f)); // towards +X
+            break;
+        case 3: {
+            if (!m_probe->ready()) return;
+            checkLean(ctx, "in the wind");
+            ve::Json edited = *ve::DataAssets::get(m_path);
+            edited["emissive"] = {0.0f, 1.0f, 0.0f};
+            ve::DataAssets::set(m_path, edited);
+            break;
+        }
+        default: {
+            if (!m_probe->ready()) return;
+            glm::vec3 color(0.0f);
+            checkLean(ctx, "the file edited", &color);
+            ctx.check("and the edit shows", color.g > 3.0f * color.r, "red " + fmt(color.r) + ", green " + fmt(color.g));
+            ctx.pass();
+            return;
+        }
+        }
+        m_from = ctx.frame();
+        ++m_phase;
+    }
+};
+TB_TEST(SharedWindMaterial, "render.wind_shared_material", "FoliageTypes that share a material file each sway by their own wind and height, also after the file is edited");
 
 template <bool Static>
 class WindMotionVectors : public Test {
