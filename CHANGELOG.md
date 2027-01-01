@@ -404,6 +404,11 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   every normal. A project that worked around it with a `.texture` file keeps it.
 
 ### Added
+- **Simulated smoke and fire (a trial)**: `vfx::FluidVolume` and `vfx::FluidVolumePass`, a fireball that swells, rises and
+  turns to smoke, simulated and drawn on the GPU. One at a time, and not among the default effects. What it costs and the
+  plan for an effects editor: [docs/30-effects.md](docs/30-effects.md). Test: `render.fireball`.
+- **3D textures in the render graph** (`GraphTextureDesc::depth`), and `ve_storage.glsl` to write to storage images from
+  compute shaders by bindless index. Test: `render.fireball`.
 - **Preview window** in the editor: one model, plant, grass, prefab or material on its own (**Preview** in the Assets panel). Turn
   it, move it away and see which level or impostor the game draws there, where each level ends and what it costs, or look
   at any level closely, with its triangles' edges if you like (**Wireframe**). In code: `ve::ui::PartsRenderer`. Tests: `render.parts_preview`, `panels` in `tools/test_editor.py`.

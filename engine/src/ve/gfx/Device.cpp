@@ -522,6 +522,8 @@ void Device::createLogicalDevice(const OptionalExtensions& optional)
     enable.core.features.independentBlend = VK_TRUE;
     enable.core.features.shaderStorageImageWriteWithoutFormat =
         supported.core.features.shaderStorageImageWriteWithoutFormat;
+    enable.core.features.shaderStorageImageArrayDynamicIndexing =
+        supported.core.features.shaderStorageImageArrayDynamicIndexing; // (an index from push constants: ve_storage.glsl)
     // Descriptor indexing = "bindless" textures (see gfx/Bindless.hpp).
     enable.v12.descriptorIndexing = VK_TRUE;
     enable.v12.runtimeDescriptorArray = VK_TRUE;

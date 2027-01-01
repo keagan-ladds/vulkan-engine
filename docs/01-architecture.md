@@ -587,6 +587,8 @@ no aliasing and no async compute.
   a metallic; DLSS Ray Reconstruction's guides), `DirShadowMap` (D32F 2D array), `PointShadowMap` (D32F cube array),
   `Backbuffer` (what goes to the display, imported each frame: the swapchain image, a
   photo...), `HdrBackbuffer` (what is drawn into instead on an HDR display, see HDR output).
+- A graph texture can be 3D (`GraphTextureDesc::depth`): compute shaders write it with `veStorage3D[storageIndex]`
+  (`ve_storage.glsl`) and any shader samples it with `veTextures3D[sampledIndex]` (`vfx::FluidVolumePass`).
 - A pass has a **stage** (`Shadow 100, Opaque 200, Sky 300, AfterOpaque 400,
   Transparent 500, PostProcess 600, Composite 700, Overlay 800`) plus an
   `order` within the stage. Passes run sorted by (stage, order).
