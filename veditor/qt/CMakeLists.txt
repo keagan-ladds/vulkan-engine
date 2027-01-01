@@ -20,6 +20,7 @@ set(CMAKE_POLICY_DEFAULT_CMP0077 NEW) # (its options take these variables)
 set(QT_VERSION_MAJOR 6)
 FetchContent_Declare(qtads
     URL https://github.com/githubuser0xFFFF/Qt-Advanced-Docking-System/archive/refs/tags/v5.1.1.tar.gz
+    URL_HASH SHA256=9ce947acbb1984946f9145c976e42e6984f99b98fb414dd7354a290af6d4ff04
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
     SYSTEM)
 FetchContent_MakeAvailable(qtads)

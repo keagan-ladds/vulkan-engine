@@ -19,9 +19,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
+      - name: Everything the build downloads is pinned
+        run: python3 tools/check_pins.py | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
       - name: Install Doxygen
         run: sudo apt-get update && sudo apt-get install -y doxygen
       - name: Undocumented declarations in changed headers

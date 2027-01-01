@@ -63,7 +63,8 @@ counts grow.
 VMA, ImGui, cgltf, stb and miniaudio are fetched at configure time and compiled
 into `ve_thirdparty` with warnings off. Vulkan, SDL2 and glm come from the
 system. **Why:** no vendored code in the repo, reproducible versions, small
-dependency surface.
+dependency surface. Each is pinned by the SHA-256 of its archive or by its commit,
+not by a tag alone: a tag can be moved, and the build would take what it finds.
 
 ### D10. Half-resolution volumetrics with ordered dither
 **Context:** full-resolution fog cost 25 ms on Iris Xe.
