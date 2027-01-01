@@ -195,6 +195,9 @@ def check_panels(env):
     for f in ("models/fence_post.gltf", "models/fence_post.bin", "textures/mud_wall.png", "audio/footstep_dirt_0.wav", "audio/footstep_dirt_1.wav"):
         (folder / "assets" / f).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(ROOT / "sandbox/assets" / f, folder / "assets" / f)
+    with wave.open(str(folder / "assets/audio/long.wav"), "wb") as w:  # (a minute of silence)
+        w.setparams((1, 2, 8000, 0, "NONE", ""))
+        w.writeframes(bytes(16000 * 60))
     world = folder / "assets/worlds/isle"
     (world / "layout").mkdir(parents=True)
     (world / "world.json").write_text(json.dumps({

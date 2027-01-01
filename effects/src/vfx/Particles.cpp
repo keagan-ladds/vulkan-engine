@@ -15,6 +15,7 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 
 namespace vfx {
@@ -166,12 +167,22 @@ void ParticlePass::prepare(ve::FrameData& frame)
     for (const Item& it : emitters) {
         const ParticleSettings& s = it.emitter->settings;
         const auto& ps = it.emitter->particles();
-        m_order.resize(ps.size());
-        for (uint32_t i = 0; i < ps.size(); ++i) m_order[i] = i;
+        const auto sizeOf = [&](const ParticleEmitter::Particle& p) {
+            return glm::mix(s.sizeStart, s.sizeEnd, std::clamp(p.age / p.lifetime, 0.0f, 1.0f)) * p.sizeScale;
+        };
+        // Only what is in view: the rest would fill the buffer and be sorted for nothing.
+        m_order.clear();
+        for (uint32_t i = 0; i < ps.size(); ++i) {
+            // (As far as particle.vert's quad reaches: a turned square, or a streak's two half sides.)
+            const float size = std::abs(sizeOf(ps[i]));
+            const float reach = s.stretchWithVelocity ? size + 0.5f * std::abs(s.stretch) * glm::length(ps[i].velocity + it.emitter->drift())
+                                                      : size * 1.4143f;
+            if (frame.camera.frustum.intersectsSphere(ps[i].position, reach)) m_order.push_back(i);
+        }
         if (s.blend != ve::BlendMode::Additive) {
             // Back to front. Distances once per particle, not per comparison.
             m_distance.resize(ps.size());
-            for (uint32_t i = 0; i < ps.size(); ++i) m_distance[i] = glm::dot(ps[i].position - cam, ps[i].position - cam);
+            for (uint32_t i : m_order) m_distance[i] = glm::dot(ps[i].position - cam, ps[i].position - cam);
             std::sort(m_order.begin(), m_order.end(), [&](uint32_t a, uint32_t b) { return m_distance[a] > m_distance[b]; });
         }
         const uint32_t first = count;
@@ -181,9 +192,8 @@ void ParticlePass::prepare(ve::FrameData& frame)
             const float t = std::clamp(p.age / p.lifetime, 0.0f, 1.0f);
             const glm::vec4 color = t < s.midPoint ? glm::mix(s.colorStart, s.colorMid, t / std::max(s.midPoint, 1e-4f))
                                                    : glm::mix(s.colorMid, s.colorEnd, (t - s.midPoint) / std::max(1.0f - s.midPoint, 1e-4f));
-            const float size = glm::mix(s.sizeStart, s.sizeEnd, t) * p.sizeScale;
             // Streaks follow the actual motion: own velocity + wind drift (rain slants in the wind).
-            out[count++] = {glm::vec4(p.position, size), color, glm::vec4(p.velocity + it.emitter->drift(), p.rotation)};
+            out[count++] = {glm::vec4(p.position, sizeOf(p)), color, glm::vec4(p.velocity + it.emitter->drift(), p.rotation)};
         }
         if (count == first) continue;
         const auto& tex = s.texture ? s.texture : s.sprite == ParticleSettings::Sprite::Smoke ? smokeSprite : softSprite;
@@ -223,7 +233,7 @@ void ParticlePass::execute(ve::RenderContext& ctx)
 
 void ParticlePass::onGui()
 {
-    ImGui::Text("Particles drawn: %u (%zu emitters)", m_lastCount, m_draws.size());
+    ImGui::Text("Particles in view: %u (%zu emitters)", m_lastCount, m_draws.size());
 }
 
 } // namespace vfx

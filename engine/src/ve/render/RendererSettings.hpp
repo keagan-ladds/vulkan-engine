@@ -197,7 +197,8 @@ struct RendererSettings {
     /// Decals (DecalProjector, Renderer::decals()): off = none are drawn.
     bool decals = true;
     /// Translucency (StandardMaterial::setTranslucency, e.g. backlit leaves):
-    /// off = every material is lit as if it had none (a quality / speed option).
+    /// off = every material is lit as if it had none (a quality / speed option, in
+    /// VideoSettings as "Light through leaves"). Env: VE_TRANSLUCENCY=0: off.
     bool translucency = true;
     /// Instances (trees, rocks...) hidden behind what was drawn last frame are
     /// skipped (Hi-Z occlusion culling of the camera view; HiZPass). Something

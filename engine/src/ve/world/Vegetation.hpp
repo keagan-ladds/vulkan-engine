@@ -174,25 +174,15 @@ public:
 
     /// Collider per instance: from the meshes (Auto), none, or a simple shape sized by colliderSize.
     enum class Collision { Auto, None, Capsule, Cylinder, Sphere, Box, ConvexHull };
-    /// How lodThresholds are read: screen size or distance.
-    enum class LodMode { ScreenSize, Distance };
 
     // ---- Meshes ----
     /// glTF path: a model with `*_LOD0`, `*_LOD1`... (and `*_COL`) nodes, one
     /// file per level ("lod0.glb; lod1.glb"), or several models whose variants
-    /// are picked at random ("rock_a.gltf | rock_b.gltf"); or
+    /// are picked at random ("rock_a.gltf | rock_b.gltf"). How it changes levels
+    /// and whether it has an impostor are the model's settings (ModelSettings,
+    /// its `.model` file); or
     std::string mesh;
     std::string library; ///< a MeshLibrary name
-    LodMode lodMode = LodMode::ScreenSize; ///< See LodMode.
-    /// Switch points LOD0->1, 1->2, 2->3: screen size (fraction of half the
-    /// screen height covered by the bounding radius) or distance in m.
-    glm::vec3 lodThresholds{0.10f, 0.035f, 0.012f};
-    int autoLods = 0;       ///< glTF with one level: add this many simplified levels (0..2)
-    bool impostor = false;  ///< glTF: an octahedral impostor as the last level (of the plant's own look, not of `states`)
-    /// With an impostor: mesh levels drawn before it (1..3). 1 = LOD0, then
-    /// the impostor from lodThresholds.x (for heavy trees: the impostor's
-    /// 256 px views hold up from about 0.25 screen size); 3 = up to LOD2.
-    int meshLevels = 3;
     /// Wind sway (StandardMaterial::setWind on the model's materials; the
     /// impostor stays still): metres the top of the model moves per m/s of
     /// wind. 0 = still; ~0.02-0.04 for trees, more for palms. The type's own:
@@ -225,9 +215,7 @@ public:
     // ---- Interaction (FoliageSystem::setState, FoliageLink) ----
     /// Extra looks: "Picked = bush, picked; Burnt = models/bush_burnt.glb"
     /// (a MeshLibrary name, or glTF path(s) loaded like `mesh`; empty = invisible).
-    /// `impostor` is not for them: few instances have another look, so they are
-    /// drawn as meshes to the end (a model whose own `.model` file has
-    /// `"impostor": true` keeps it).
+    /// Each has the LODs and impostor of its own model.
     std::string states;
     float promoteDistance = 0.0f; ///< > 0: instances this close to the player become GameObjects...
     std::string promoteType;      ///< ...of this registered type (empty = a plain GameObject)
@@ -241,7 +229,7 @@ public:
 
 private:
     std::shared_ptr<const FoliageMeshes> buildMeshes(Renderer& renderer, const std::string& meshPath, const std::string& libraryName,
-                                                     const std::string& owner, bool bakeImpostor);
+                                                     const std::string& owner);
     std::string meshKey() const;
     void applyWind(); ///< m_meshes and m_stateMeshes from the built ones, with this type's wind (when changed)
     std::string m_meshKey;
@@ -344,7 +332,6 @@ public:
 
     // ---- Look (empty mesh = procedural blades) ----
     std::string mesh;             ///< glTF LOD chain (*_LOD0, *_LOD1..., or "a.glb; b.glb"), variant 0
-    glm::vec3 lodDistances{8.0f, 25.0f, 60.0f}; ///< switch distances LOD0->1, 1->2, 2->3
     float lodBlend = 4.0f;        ///< Metres over which neighbouring LODs are dithered.
     std::string texture;          ///< overrides the meshes' own base colour texture
     int cards = 0;                ///< >0 and no mesh: this many crossed quads textured with `texture`

@@ -412,7 +412,6 @@ void MainMenu::buildSettings(ui::Element& content)
         };
     };
     toggle("Temporal anti-aliasing", &m_settings.taa);
-    toggle("Backlit leaves", &m_settings.backlit);
     // A button that goes through `names`, from the first again after the last.
     auto cycle = [&](const char* name, int* value, std::vector<const char*> names) {
         *value = std::clamp(*value, 0, int(names.size()) - 1);
@@ -634,10 +633,6 @@ void MainMenu::applySettings()
     if (!ve::env::get("VE_HDR")) video.hdrOutput = m_settings.hdr;
     if (!ve::env::get("VE_HDR_PEAK")) video.hdrPeak = kHdrPeaks[std::clamp(m_settings.hdrPeak, 0, int(std::size(kHdrPeaks)) - 1)];
     video.hdrInterfaceWhite = glm::mix(80.0f, 500.0f, m_settings.hdrInterface);
-    if (const auto backlit = ve::env::get("SAVANNA_BACKLIT")) // tests: 0 / 1
-        renderer().settings().translucency = (*backlit)[0] != '0';
-    else
-        renderer().settings().translucency = m_settings.backlit;
     if (Player* player = localPlayer(scene())) {
         player->mouseSensitivity = glm::mix(0.0008f, 0.0043f, m_settings.mouse);
         // SAVANNA_FOV=<vertical degrees>: a lens for screenshots (23 = a 50 mm lens on a 16:9 frame) instead of the setting.
@@ -654,7 +649,6 @@ void MainMenu::saveSettings() const
                      {"rayTracing", m_settings.rayTracing}, {"rayReconstruction", m_settings.rayReconstruction},
                      {"frameGeneration", m_settings.frameGeneration}, {"lowLatency", m_settings.lowLatency},
                      {"hdr", m_settings.hdr}, {"hdrPeak", m_settings.hdrPeak}, {"hdrInterface", m_settings.hdrInterface},
-                     {"backlit", m_settings.backlit},
                      {"playerName", m_settings.playerName}, {"address", m_settings.address}, {"port", m_settings.port}};
     ve::save::writeConfig("settings", j);
 }
@@ -681,7 +675,6 @@ void MainMenu::loadSettings()
         m_settings.hdr = j.value("hdr", m_settings.hdr);
         m_settings.hdrPeak = j.value("hdrPeak", m_settings.hdrPeak);
         m_settings.hdrInterface = std::clamp(j.value("hdrInterface", m_settings.hdrInterface), 0.0f, 1.0f);
-        m_settings.backlit = j.value("backlit", m_settings.backlit);
         m_settings.playerName = j.value("playerName", m_settings.playerName);
         m_settings.address = j.value("address", m_settings.address);
         m_settings.port = j.value("port", m_settings.port);

@@ -8,8 +8,6 @@
   "windSway": 0.0,
   "windBranch": 0.0,
   "windFlutter": 0.0,
-  "impostor": false,
-  "meshLevels": 3,
   "seed": 4202,
   "clusterFrequency": 0.006,
   "spacing": 9,
@@ -19,11 +17,6 @@
   "maxScale": 1.5,
   "sink": 0.15,
   "avoid": "Umbrella thorns:5, Desert dates:5, Stink-bark acacias:4, Sycamore figs:6, Sausage trees:4, Termite mounds:4, Kopjes:6, Large boulders:2.5",
-  "lodThresholds": [
-    0.12,
-    0.04,
-    0.003
-  ],
   "viewDistance": 600,
   "shadowDistance": 70,
   "maxInstances": 5000,

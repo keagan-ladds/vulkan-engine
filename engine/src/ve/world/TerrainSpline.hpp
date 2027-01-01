@@ -33,6 +33,7 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace ve {
 
@@ -68,6 +69,14 @@ public:
     /// materials end sharply.
     float edgeFade = 1.0f;
 
+    /// How much the surface takes on the colour of the land it runs through,
+    /// 0..1: one road is redder in the savanna and darker in the jungle. Only
+    /// its colour: the material's texture stays, multiplied so that its
+    /// average comes this close to the land's (TerrainData::landColor, which
+    /// leaves out `biome`, the road's own paint). 0 = the material as it is.
+    /// Needs a material with `"vertexColorWeight": 1`.
+    float landTint = 0.0f;
+
     // ---- Wheel tracks (optional): a two-track dirt road ----
     /// > 0: instead of one surface across the width, `material` is laid as
     /// this many ruts (2 = a two-track), each a strip `trackWidth` wide with a
@@ -82,6 +91,11 @@ public:
     float trackEdgeNoise = 0.12f; ///< How far rut edges wander in and out (m; 0 = straight).
     int trackSeed = 1;           ///< Which ragged edges (another value: another pattern).
 
+    static constexpr float kTintStep = 4.0f; ///< Metres of road between two of landTints().
+    /// What `landTint` multiplies the surface's colour with along the road,
+    /// one every kTintStep metres from its start (linear RGB). Empty: nothing
+    /// (landTint is 0, or there's no material or terrain).
+    std::vector<glm::vec3> landTints();
     /// Rebuild the surface (the inspector calls it after an edit).
     void markDirty() { m_dirty = true; }
     /// Something the Terrain compares to notice edits: the spline's version and the shape fields.
@@ -99,6 +113,11 @@ private:
     uint64_t m_terrainVersion = 0;
     bool m_dirty = true;
 };
+
+/// Removes the fields of a TerrainSpline that are only its surface mesh's
+/// (material, tint, tracks) from its serialized fields, leaving what shapes
+/// and paints the terrain.
+void eraseRoadSurfaceFields(Json& fields);
 
 /// Registers TerrainSpline with reflection (the Engine does at startup).
 void registerTerrainSplineTypes(TypeRegistry& r);

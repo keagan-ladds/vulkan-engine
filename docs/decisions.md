@@ -762,3 +762,34 @@ GPU memory, no looking at the running game's objects); one Play command with a s
 happen without remembering a switch.
 **Cost:** a crash the guards can't catch (heap corruption, `abort()`, an endless loop) now takes the
 editor with it unless one plays standalone; the recovery file has the unsaved work, at most a minute old.
+
+### D55. Moods, ambience and a game's data are assets of registered types (2027-01)
+**Decision:** a plain struct registered with `TypeBuilder::asset` is a kind of file: reflection gives the editor its New
+menu entry, its tile and its form, and `assetData<T>` reads it. Music moods and ambient layers are the
+first two; a scene has one `MusicPlayer` and one `AmbiencePlayer` that list files.
+**Alternatives:** moods as objects (as before: every scene had its own copies, and "change the music" meant finding
+an object by name); an asset base class with virtual load and save; a JSON schema beside the code.
+**Why:** scenes share the sounds, a game changes the mood through one component, and a game's items or
+weapons need no editor code.
+**Cost:** the system behind `audio().music()` had to give its name to the component; old scenes need a script.
+
+### D56. A sub-biome is a list of overrides, not a second kind of biome (2027-01)
+Extends D36. **Decision:** a `.subbiome` says what is different (plants one by one or all of them, the ground,
+both optional) over whatever biome it lies in, or over its `parent` only. It is laid by areas and water, or by the
+placement rules biomes have. Ground look and placement are the same structs as a biome's.
+**Alternatives:** make every such place a biome (an oasis then repeats its desert, and a clearing needs one for each
+biome it is in); biomes that inherit from a parent (the overlay blends at run time anyway, and weights would
+no longer say "desert" in the oasis, which ambience and plants go by); more fixed factors like grass height.
+**Why:** most such places keep nearly everything of the biome, and a change to the biome should reach them.
+**Cost:** one more thing that decides what grows at a point, so the editor shows the result on the ground. Each sub-biome
+with its own ground is another splat layer: a vertex still blends three.
+
+### D57. Levels of detail and impostors belong to the model (2027-01)
+**Decision:** a model's `.model` file says which levels are generated, whether it has an impostor and at what size on the
+screen each takes over. Plants, grass and things along splines have no such fields.
+**Alternatives:** both places, the plant's winning (as before: nobody could tell which counted); only the plant's (then
+cooking can't know about the impostor, and a model used twice is described twice).
+**Why:** how soon a mesh can be swapped for a coarser one depends on the mesh, and sizes on the screen already account
+for plants of different scale.
+**Cost:** one model can't change levels differently in two layers; that takes a copy of it, or `RendererSettings::lodBias`
+for all.

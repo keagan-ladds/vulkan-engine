@@ -26,6 +26,7 @@ import vista as V  # noqa: E402
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 from convert_biomes import load_scene, save_scene  # noqa: E402  (biomes and plants are files of their own)
+import convert_lods  # noqa: E402  (which models have impostors)
 
 CELL = 2.0  #: metres between an image's samples, as the terrain's
 
@@ -113,7 +114,7 @@ def take_layers(scene, wanted, biomes, threshold, water, keep_ids, reach):
         each = f.get("probability", 1.0) * f.get("clusterCoverage", 1.0) / f["spacing"] ** 2
         room = lambda radius: int(1.15 * each * math.pi * min(radius, reach) ** 2) + 50  # noqa: E731
         f["maxInstances"] = room(1.15 * f["viewDistance"] + 96)
-        if f.get("impostor") and f.get("farDistance", 0) > f["viewDistance"]:
+        if convert_lods.has_impostor(V.ASSETS, f.get("mesh", "")) and f.get("farDistance", 0) > f["viewDistance"]:
             f["farMaxInstances"] = room(f["farDistance"])
         out.append(layer)
     return out

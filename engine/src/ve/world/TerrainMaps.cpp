@@ -5,6 +5,8 @@
 #include "ve/core/BinaryIO.hpp"
 #include "ve/core/Jobs.hpp"
 #include "ve/core/Log.hpp"
+#include "ve/core/Strings.hpp"
+#include "ve/scene/FieldList.hpp"
 #include "ve/world/Terrain.hpp"
 
 #include <algorithm>
@@ -108,44 +110,41 @@ std::optional<TerrainMap> terrainMapByName(std::string_view name)
 float TerrainMapRule::factor(float v) const
 {
     const float s = std::max(soft, 1e-4f);
-    return smooth01(low - s, low, v) * (1.0f - smooth01(high, high + s, v));
+    const float within = smooth01(low - s, low, v) * (1.0f - smooth01(high, high + s, v));
+    return outside ? 1.0f - within : within;
+}
+
+float TerrainMapRule::usualSoft(TerrainMap map, float low, float high)
+{
+    return std::max(0.1f * std::abs(high - low), map == TerrainMap::WaterDistance ? 5.0f : 0.02f);
 }
 
 std::vector<TerrainMapRule> TerrainMapRule::parse(const std::string& spec, std::string* error)
 {
     std::vector<TerrainMapRule> out;
-    std::stringstream ss(spec);
-    for (std::string part; std::getline(ss, part, ',');) {
-        part.erase(0, part.find_first_not_of(" \t"));
-        part.erase(part.find_last_not_of(" \t") + 1);
-        if (part.empty()) continue;
-        const size_t colon = part.find(':'), dots = part.find("..");
+    const FieldList list{.separators = ",", .value = FieldList::Value::Range};
+    for (const FieldItem& item : splitFieldItems(list, spec)) {
         auto fail = [&](const std::string& why) {
-            if (error) *error += (error->empty() ? "" : "; ") + ("'" + part + "': " + why);
+            if (error) *error += (error->empty() ? "" : "; ") + ("'" + item.name + (item.value.empty() ? "" : ":" + item.value) + "': " + why);
         };
-        if (colon == std::string::npos || dots == std::string::npos || dots < colon) {
+        TerrainMapRule r;
+        r.outside = item.name.starts_with('!');
+        const auto map = terrainMapByName(str::trim(std::string_view(item.name).substr(r.outside ? 1 : 0)));
+        if (!map) {
+            std::string known;
+            for (int m = 0; m < int(TerrainMap::Count); ++m) known += (m ? ", " : "") + std::string(terrainMapName(TerrainMap(m)));
+            fail("no such map (" + known + ")");
+            continue;
+        }
+        const auto range = FieldRange::parse(item.value);
+        if (!range) {
             fail("expected name:low..high");
             continue;
         }
-        const auto map = terrainMapByName(std::string_view(part).substr(0, colon));
-        if (!map) {
-            fail("no such map (slope, shade, flow, waterDistance, moisture)");
-            continue;
-        }
-        TerrainMapRule r;
         r.map = *map;
-        try {
-            r.low = std::stof(part.substr(colon + 1, dots - colon - 1));
-            const size_t tilde = part.find('~', dots);
-            r.high = std::stof(part.substr(dots + 2, tilde == std::string::npos ? std::string::npos : tilde - dots - 2));
-            const float range = std::abs(r.high - r.low);
-            r.soft = tilde != std::string::npos ? std::stof(part.substr(tilde + 1))
-                                                : std::max(0.1f * range, *map == TerrainMap::WaterDistance ? 5.0f : 0.02f);
-        } catch (const std::exception&) {
-            fail("bad number");
-            continue;
-        }
-        if (r.high < r.low) std::swap(r.low, r.high);
+        r.low = range->low;
+        r.high = range->high;
+        r.soft = range->soft >= 0.0f ? range->soft : usualSoft(r.map, r.low, r.high);
         out.push_back(r);
     }
     return out;

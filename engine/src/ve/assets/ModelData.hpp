@@ -50,6 +50,14 @@ struct ModelSettings {
     uint32_t impostorResolution = 256; ///< Pixels per view (atlas side = frames x this; 256: crisp enough to replace the first LOD).
     float impostorAlphaCutoff = 0.45f; ///< Alpha test threshold of the impostor.
     glm::vec3 impostorBackground{0.3f}; ///< Colour of the atlas's empty texels (near the model's average colour: no dark fringes).
+    /// When plants, grass and items along splines change to the next level
+    /// (LOD0 to 1, 1 to 2, 2 to 3): below this screen size, the share of half
+    /// the screen's height the model's bounding radius covers (0..; smaller =
+    /// the better level stays for longer; 0 = never). Cooking doesn't use it.
+    glm::vec3 lodSwitches{0.10f, 0.035f, 0.012f};
+    /// With an impostor: mesh levels drawn before it takes over (1..3; 1 =
+    /// LOD0, then the impostor from lodSwitches.x). Cooking doesn't use it.
+    int meshLevels = 3;
     /// Material slot (the glTF / Blender material name) -> material file. Wins
     /// over the material's "material" custom property and the by-name lookup.
     std::map<std::string, std::string> materials;
@@ -62,7 +70,7 @@ struct ModelSettings {
     static std::filesystem::path settingsFile(const std::filesystem::path& modelFile);
     nlohmann::json toJson() const;            ///< As a .model file's JSON.
     void applyJson(const nlohmann::json& j);  ///< Sets the fields `j` has (others keep their values).
-    uint64_t cookHash() const;                ///< Changes whenever the cooked result would.
+    uint64_t cookHash() const;                ///< Changes whenever the cooked result would (not with lodSwitches and meshLevels).
 };
 
 /// A texture a material uses: an image file next to the model, or an embedded image.

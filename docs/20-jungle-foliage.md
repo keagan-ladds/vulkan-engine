@@ -267,9 +267,6 @@ keep off trunks: a tuft can stand against a tree's foot.
   old procedural jungle trees where its "Jungle" biome is): the layers of
   `scenes/jungle.json` can be copied there with `"biomes": "Jungle:1"`.
 - More tuning from the frame time on a GPU: view distances and the level thresholds.
-- Cooked impostors: they are baked when the scene loads (minutes on a
-  software renderer, the first time). A `<model>.gltf.model` with
-  `{"impostor": true}` cooks them; tried, but not compared for cost yet.
 - The plants marked "next" and "later" above (lianas, strangler fig and two
   more canopy trees).
 - Leaf scans are 2k; hero close-ups would want the 4k files.

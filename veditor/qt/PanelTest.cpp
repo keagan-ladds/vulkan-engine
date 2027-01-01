@@ -6,6 +6,7 @@
 #include "Shell.hpp"
 #include "Viewport.hpp"
 
+#include <ve/assets/AssetData.hpp>
 #include <ve/audio/Music.hpp>
 #include <ve/audio/Ambience.hpp>
 #include <ve/core/Engine.hpp>
@@ -21,17 +22,21 @@
 #include <ve/world/WorldStreamer.hpp>
 
 #include <QAction>
+#include <ve/audio/Audio.hpp>
+
 #include <QApplication>
 #include <QCheckBox>
 #include <QDropEvent>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
+#include <QSlider>
 #include <QListWidget>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPushButton>
 #include <QMenu>
+#include <QMenuBar>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QScrollArea>
@@ -41,6 +46,7 @@
 #include <QToolTip>
 #include <QTreeWidget>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -86,6 +92,7 @@ private:
         QApplication::sendEvent(to, &e);
     }
     /// Repeats the step until `done`, for a minute at most.
+    QImage m_plain; // the preview without its edges
     int m_phase = 0; // of a step that waits more than once
     bool waitFor(bool done)
     {
@@ -138,7 +145,10 @@ private:
     /// Types a number into a field, and Enter.
     static void type(FieldWidget* field, const char* number)
     {
-        auto* box = field->findChild<NumberBox*>();
+        typeIn(field->findChild<NumberBox*>(), number);
+    }
+    static void typeIn(NumberBox* box, const char* number)
+    {
         box->setFocus();
         box->findChild<QLineEdit*>()->selectAll();
         for (const QChar c : QString(number) + "\r") {
@@ -161,6 +171,253 @@ private:
             QKeyEvent e(type, key, Qt::NoModifier, QString(QChar(key)).toLower());
             QApplication::sendEvent(&m_shell.viewport(), &e);
         }
+    }
+
+    /// A sound's player: one button, never two at once; stop, and any place in it. False until it is done.
+    bool listenSteps()
+    {
+        auto* listen = in<QPushButton>("assets", "assetListen");
+        auto* seek = in<QSlider>("assets", "assetSeek");
+        auto* stop = in<QPushButton>("assets", "assetStop");
+        auto* time = in<QLabel>("assets", "assetTime");
+        if (m_phase == 0) {
+            m_editor.browseTo("audio/long.wav");
+            m_phase = 1;
+            --m_step;
+            return false;
+        }
+        if (m_phase == 1) {
+            if (waitFor(listen && seek && stop && time)) return false;
+            check("a sound has a player", listen && seek && stop && time && !stop->isEnabled() && !seek->isEnabled());
+            if (!listen || !seek || !stop || !time || !m_shell.engine().audio().available()) { // (no device: nothing to hear)
+                m_phase = 0;
+                return true;
+            }
+            listen->click();
+            check("Listen becomes Pause", listen->text() == "Pause" && stop->isEnabled() && time->text().endsWith("/ 1:00"), time->text().toStdString());
+            m_phase = 2;
+        }
+        if (m_phase == 2) {
+            if (waitFor(seek->value() > 200)) return false;
+            check("it goes on", seek->value() > 200, std::to_string(seek->value()) + " ms");
+            listen->click();
+            m_x = float(seek->value());
+            check("a second click pauses it", listen->text() == "Listen");
+            m_phase = 3;
+            --m_step;
+            return false;
+        }
+        if (m_phase == 3) {
+            check("and it stays there", std::abs(float(seek->value()) - m_x) < 100.0f && m_x > 0.0f, std::to_string(seek->value()) + " ms");
+            const QPoint middle(seek->width() / 2, seek->height() / 2);
+            mouse(seek, QEvent::MouseButtonPress, middle, Qt::LeftButton);
+            mouse(seek, QEvent::MouseButtonRelease, middle, Qt::NoButton);
+            check("a click on the slider goes there", std::abs(seek->value() - 30000) < 2000 && time->text().startsWith("0:"), time->text().toStdString());
+            listen->click();
+            grab("assets", "panels_listen");
+            m_phase = 4;
+            --m_step;
+            return false;
+        }
+        if (m_phase == 4) {
+            if (waitFor(seek->value() > 28000)) return false;
+            check("and plays from there", listen->text() == "Pause" && seek->value() > 28000, time->text().toStdString());
+            stop->click();
+            check("Stop goes back to the start", listen->text() == "Listen" && seek->value() == 0 && !stop->isEnabled(), time->text().toStdString());
+            listen->click();
+            m_editor.browseTo("textures/mud_wall.png");
+            m_phase = 5;
+            --m_step;
+            return false;
+        }
+        if (m_phase == 5) {
+            if (waitFor(!in<QPushButton>("assets", "assetListen"))) return false;
+            m_editor.browseTo("audio/long.wav");
+            m_phase = 6;
+            --m_step;
+            return false;
+        }
+        if (waitFor(listen != nullptr)) return false;
+        check("another file ends it", listen && listen->text() == "Listen" && !stop->isEnabled());
+        m_phase = 0;
+        return true;
+    }
+
+    /// A model on its own, with its levels and its impostor. False until it is done.
+    bool previewSteps()
+    {
+        const auto info = [this] { return in<QLabel>("preview", "previewInfo")->text().toStdString(); };
+        // Whether the picture has something else than its background (which has one colour per row).
+        const auto drawn = [this] {
+            const QImage image = in<QWidget>("preview", "previewPicture")->grab().toImage();
+            int other = 0;
+            for (int y = 0; y < image.height(); ++y)
+                for (int x = 0; x < image.width(); ++x) other += image.pixel(x, y) != image.pixel(0, y);
+            return other;
+        };
+        if (m_phase == 0) {
+            ve::ModelSettings s;
+            s.impostor = true;
+            s.impostorFrames = 6;
+            s.impostorResolution = 64;
+            s.meshLevels = 1;
+            m_editor.saveModelSettings("models/fence_post.gltf", s);
+            previewAsset(m_shell, "models/fence_post.gltf");
+            m_phase = 1;
+        }
+        auto* distance = in<NumberBox>("preview", "previewDistance");
+        auto* level = in<QComboBox>("preview", "previewLevel");
+        auto* enlarge = in<QCheckBox>("preview", "previewEnlarge");
+        if (m_phase == 1) {
+            if (waitFor(level && level->count() == 3)) return false;
+            check("a preview, a window of its own", m_shell.panelVisible("preview") && m_shell.panelFloating("preview") && level->count() == 3 && level->itemText(2) == "Impostor",
+                  std::to_string(level->count()));
+            m_phase = 2;
+        }
+        if (m_phase == 2) {
+            if (waitFor(info().find("<b>LOD0") != std::string::npos && drawn() > 500)) return false;
+            check("near by, the model itself", info().find("<b>LOD0") != std::string::npos && drawn() > 500, info() + ", " + std::to_string(drawn()) + " pixels");
+            grab("preview", "panels_preview");
+            auto* wireframe = in<QCheckBox>("preview", "previewWireframe");
+            const QImage plain = in<QWidget>("preview", "previewPicture")->grab().toImage();
+            m_plain = plain;
+            wireframe->click();
+            m_phase = 8;
+            --m_step;
+            return false;
+        }
+        if (m_phase == 8) {
+            auto* wireframe = in<QCheckBox>("preview", "previewWireframe");
+            const auto edges = [this] { // pixels that became green
+                const QImage now = in<QWidget>("preview", "previewPicture")->grab().toImage();
+                int n = 0;
+                for (int y = 0; y < now.height(); ++y)
+                    for (int x = 0; x < now.width(); ++x) n += qGreen(now.pixel(x, y)) > qGreen(m_plain.pixel(x, y)) + 30;
+                return n;
+            };
+            if (wireframe->isEnabled()) {
+                if (waitFor(edges() > 200)) return false;
+                check("its triangles' edges", edges() > 200, std::to_string(edges()) + " pixels");
+                grab("preview", "panels_preview_wireframe");
+            }
+            typeIn(distance, "40");
+            m_phase = 3;
+            --m_step;
+            return false;
+        }
+        if (m_phase == 3) {
+            if (waitFor(info().find("<b>Impostor") != std::string::npos)) return false;
+            m_x = float(drawn());
+            check("far away, its impostor", info().find("<b>Impostor") != std::string::npos && m_x > 0.0f, info() + ", " + std::to_string(int(m_x)) + " pixels");
+            enlarge->click();
+            m_phase = 4;
+            --m_step;
+            return false;
+        }
+        if (m_phase == 4) {
+            if (waitFor(float(drawn()) > m_x * 5.0f)) return false;
+            check("enlarged", float(drawn()) > m_x * 5.0f, std::to_string(drawn()) + " pixels");
+            grab("preview", "panels_preview_impostor");
+            in<QCheckBox>("preview", "previewWireframe")->setChecked(false);
+            level->setCurrentIndex(1);
+            m_phase = 5;
+            --m_step;
+            return false;
+        }
+        if (m_phase == 5) {
+            if (waitFor(info().find("<b>LOD0") != std::string::npos)) return false;
+            check("a level at any distance", info().find("<b>LOD0") != std::string::npos);
+            ve::ModelSettings s;
+            s.lodSwitches.x = 0.5f;
+            m_editor.saveModelSettings("models/fence_post.gltf", s);
+            m_phase = 6;
+        }
+        if (m_phase == 6) {
+            if (waitFor(level->count() == 2)) return false;
+            check("it follows the model's settings", level->count() == 2);
+            previewAsset(m_shell, "prefabs/crate.prefab");
+            m_phase = 7;
+            --m_step;
+            return false;
+        }
+        if (waitFor(!level->isVisible() && drawn() > 500)) return false;
+        grab("preview", "panels_preview_prefab");
+        check("a prefab too", !level->isVisible() && drawn() > 500, std::to_string(drawn()) + " pixels");
+        m_shell.panel("preview")->window()->close();
+        m_phase = 0;
+        return true;
+    }
+
+    /// Where a plant grows by the environment maps: rows with a range each, that can be turned round.
+    bool rangeSteps()
+    {
+        auto* rules = in<FieldWidget>("asset", "environment");
+        check("where it grows is a list of rules", rules != nullptr);
+        if (!rules) return false;
+        // (The menu waits for an answer: chosen once it's open.)
+        QTimer::singleShot(0, this, [] {
+            auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+            if (!menu) return;
+            for (QAction* a : menu->actions())
+                if (a->data().toString() == "moisture") menu->setActiveAction(a);
+            QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+            QApplication::sendEvent(menu, &enter);
+            menu->close();
+        });
+        rules->findChild<QToolButton*>("listAdd")->click();
+        const auto now = [] { return ve::DataAssets::get("foliage/bush.foliage")->value("environment", std::string()); };
+        auto* low = rules->findChild<NumberBox*>("rangeLow");
+        auto* side = rules->findChild<QComboBox*>("rangeSide");
+        check("a map is chosen, all of it", now() == "moisture:0..1" && low && side, now());
+        if (!low || !side) return false;
+        typeIn(low, "0.5");
+        check("from half on", now() == "moisture:0.5..1", now());
+        side->setCurrentIndex(1);
+        Q_EMIT side->activated(1);
+        check("and turned round", now() == "!moisture:0.5..1", now());
+        typeIn(rules->findChild<NumberBox*>("rangeSoft"), "0.2");
+        check("with its fade", now() == "!moisture:0.5..1~0.2", now());
+        return true;
+    }
+
+    /// A sub-biome's file: replaces what grows, or changes some of it; its own ground.
+    void subBiomeSteps()
+    {
+        const auto file = [] { return *ve::DataAssets::get("biomes/clearing.subbiome"); };
+        const auto tick = [this](const char* name) {
+            auto* field = in<FieldWidget>("asset", name);
+            if (field) field->findChild<QCheckBox*>()->click();
+        };
+        check("a sub-biome opens as a file too", in<FieldWidget>("asset", "others.height") && in<FieldWidget>("asset", "replace.foliage") && in<QPushButton>("asset", "button.Add grass..."));
+        if (!in<FieldWidget>("asset", "others.height")) return;
+        type(in<FieldWidget>("asset", "others.height"), "0.4");
+        check("the biome's grass, mown", file().value("grass", ve::Json()) == ve::Json::array({{{"type", "*"}, {"times", 1.0f}, {"height", 0.4f}}}), file().dump());
+        tick("replace.foliage");
+        check("none of its foliage", file().value("foliage", ve::Json()) == ve::Json::array({{{"type", "*"}, {"times", 0.0f}}}), file().dump());
+        tick("ownGround");
+        check("its own ground", file().value("ownGround", false));
+        m_editor.asset().plantRules(false)->push_back({"foliage/bush.foliage"});
+        m_editor.asset().commit();
+    }
+
+    /// Assets > New: a submenu for each category, with the kinds of file that are registered.
+    void newAssetMenu()
+    {
+        check("moods and ambience are data files", m_editor.createAsset("music/Calm.mood") && m_editor.createAsset("music/Fight.mood") && m_editor.createAsset("ambience/Wind.ambience"));
+        QMenu* menu = nullptr;
+        for (QMenu* m : m_shell.menuBar()->findChildren<QMenu*>())
+            if (m->title() == "New" && m->parentWidget() && qobject_cast<QMenu*>(m->parentWidget()) && qobject_cast<QMenu*>(m->parentWidget())->title().remove('&') == "Assets") menu = m;
+        if (menu) Q_EMIT menu->aboutToShow();
+        std::string found;
+        if (menu)
+            for (QAction* category : menu->actions()) {
+                if (!category->menu()) continue;
+                found += category->text().toStdString() + ":";
+                for (QAction* a : category->menu()->actions()) found += " " + a->objectName().toStdString();
+                found += "; ";
+            }
+        check("new assets are offered by category", found.find("Audio: new.ambience new.mood; ") != std::string::npos && found.find("Rendering: new.material; ") != std::string::npos && found.find("new.foliage") != std::string::npos &&
+              found.find("new.subbiome") != std::string::npos, found);
     }
 
     /// The World Builder's layers: dunes added, kept to a biome and changed. Leaves them in the world, unsaved.
@@ -441,6 +698,7 @@ private:
             break;
         }
         case 11: {
+            if (!listenSteps()) return;
             const std::string settings = read("textures/mud_wall.png.texture");
             check("they are saved next to it", settings.find("\"mipmaps\": false") != std::string::npos, settings);
             m_editor.select(nullptr);
@@ -455,6 +713,10 @@ private:
                 return finish();
             }
             auto* edit = path->findChild<QLineEdit*>();
+            auto* goTo = path->findChild<QToolButton*>("goToAsset");
+            m_editor.browseTo("textures/mud_wall.png");
+            if (goTo) goTo->click();
+            check("a button goes to its file", goTo && goTo->isEnabled() && m_editor.browsedAsset() == "models/fence_post.gltf" && m_shell.panelVisible("assets"), m_editor.browsedAsset());
             drop(edit, "textures/mud_wall.png", {4, 4});
             check("a field takes no other kind of file", edit->text() == "models/fence_post.gltf", edit->text().toStdString());
             const std::string undo = m_editor.undoLabel();
@@ -473,8 +735,11 @@ private:
         case 13:
             if (m_tries == 0) m_shell.panel("assets")->findChild<QLineEdit*>("assetSearch")->setText("e");
             if (waitFor(pictured("prefabs/crate.prefab"))) return;
-            check("a new file is listed, with its picture", pictured("prefabs/crate.prefab"));
-            shot("panels_assets");
+            if (m_phase == 0) {
+                check("a new file is listed, with its picture", pictured("prefabs/crate.prefab"));
+                shot("panels_assets");
+            }
+            if (!previewSteps()) return;
             m_shell.action("game.settings")->trigger();
             break;
         case 14: {
@@ -499,6 +764,7 @@ private:
             m_shell.resetLayout();
             check("closed again by the usual layout", !m_shell.panelVisible("settings") && m_shell.panelVisible("inspector") && m_shell.panelVisible("tools"));
             check("new data files", m_editor.createAsset("materials/test.material") && m_editor.createAsset("biomes/test.biome") && m_editor.createAsset("biomes/clearing.subbiome") && m_editor.createAsset("foliage/bush.foliage"));
+            newAssetMenu();
             m_editor.openAsset("materials/test.material");
             break;
         case 16: {
@@ -536,11 +802,19 @@ private:
             break;
         }
         case 19: {
+            if (m_phase == 19) { // (the form has its layout now)
+                grab("asset", "panels_environment");
+                m_phase = 0;
+                m_editor.previousAsset();
+                check("and back", m_editor.asset().path() == "biomes/test.biome" && m_editor.saveAsset("biomes/test.biome"));
+                m_editor.createObject({{"type", "Terrain"}, {"name", "Terrain"}, {"position", {0.0f, 0.0f, 0.0f}}}, nullptr, "Create Terrain");
+                break;
+            }
             check("a plant opens from its biome", m_editor.asset().path() == "foliage/bush.foliage" && in<FieldWidget>("asset", "spacing"));
-            m_editor.previousAsset();
-            check("and back", m_editor.asset().path() == "biomes/test.biome" && m_editor.saveAsset("biomes/test.biome"));
-            m_editor.createObject({{"type", "Terrain"}, {"name", "Terrain"}, {"position", {0.0f, 0.0f, 0.0f}}}, nullptr, "Create Terrain");
-            break;
+            if (!rangeSteps()) return finish();
+            m_phase = 19;
+            --m_step;
+            return;
         }
         case 20: {
             auto* terrain = dynamic_cast<ve::Terrain*>(object("Terrain"));
@@ -560,7 +834,7 @@ private:
             auto* radius = in<FieldWidget>("tools", "brush.radius");
             check("one is chosen", m_editor.tools().terrain == 0 && radius && in<QPushButton>("tools", "button.Raise")->isChecked());
             if (!radius) return finish();
-            check("a sub-biome opens as a file too", in<FieldWidget>("asset", "grassHeight") && in<QPushButton>("asset", "button.Add grass..."));
+            subBiomeSteps();
             type(radius, "12");
             check("its size", m_editor.tools().brush.radius == 12.0f && m_editor.undoLabel() == "Add biome", m_editor.undoLabel());
             viewMouse(QEvent::MouseMove, Qt::NoButton);
@@ -568,6 +842,9 @@ private:
             break;
         }
         case 22:
+            check("the form follows: no factor for plants that are replaced, a row for the one that grows, the ground's material", !in<FieldWidget>("asset", "others.foliage") &&
+                  in<FieldWidget>("asset", "others.grass") && in<FieldWidget>("asset", "plant.foliage/bush.foliage") && in<FieldWidget>("asset", "amount.foliage/bush.foliage") && in<FieldWidget>("asset", "albedo"));
+            grab("asset", "panels_subbiome");
             viewMouse(QEvent::MouseButtonPress, Qt::LeftButton);
             break;
         case 23:
@@ -653,6 +930,7 @@ private:
             check("a lock is dragged in the profile", found && spline->toWorld(spline->points()[1].position).y > before && m_editor.undoLabel() == "Move river lock", m_editor.undoLabel());
             m_shell.resetLayout();
             m_editor.select(object("Terrain"));
+            m_phase = 0;
             break;
         }
         case 29: {
@@ -666,9 +944,63 @@ private:
                 m_editor.addComponent(*ve::TypeRegistry::get().find("ReflectionProbe"));
                 break;
             }
-            const std::string saved = ve::SceneSerializer::serializeObject(*terrain).dump();
-            check("a terrain grows what its biomes list", terrain->foliage() && terrain->foliage()->hideInHierarchy);
-            check("the scene stores only which files", saved.find("biomes/test.biome") != std::string::npos && saved.find("biomes/clearing.subbiome") != std::string::npos && saved.find("bush") == std::string::npos, saved);
+            if (m_phase == 0) { // where something grows, on the ground
+                const std::string saved = ve::SceneSerializer::serializeObject(*terrain).dump();
+                check("a terrain grows what its biomes list", terrain->foliage() && terrain->foliage()->hideInHierarchy);
+                check("the scene stores only which files", saved.find("biomes/test.biome") != std::string::npos && saved.find("biomes/clearing.subbiome") != std::string::npos && saved.find("bush") == std::string::npos, saved);
+                auto* show = in<FieldWidget>("tools", "spread");
+                auto* box = show ? show->findChild<QComboBox*>() : nullptr;
+                check("what grows can be shown", box && box->findText("Foliage: bush") > 0 && box->findText("Sub-biome: clearing") > 0);
+                if (!box) return finish();
+                box->setCurrentIndex(box->findText("Sub-biome: clearing"));
+                Q_EMIT box->activated(box->currentIndex());
+                check("one is chosen", m_editor.tools().spread && m_editor.tools().spread->name == "clearing");
+                m_phase = 2;
+            }
+            if (m_phase == 2) {
+                if (waitFor(m_editor.spreadStatus() == "Nowhere in the part shown")) return;
+                check("it lies nowhere yet", m_editor.spreadStatus() == "Nowhere in the part shown", m_editor.spreadStatus());
+                m_shell.panel("tools")->findChildren<QToolButton*>("button.Lay").first()->click();
+                m_phase = 7;
+                --m_step;
+                return;
+            }
+            if (m_phase == 7) {
+                if (waitFor(m_editor.undoLabel().starts_with("Lay "))) return;
+                const auto* whole = m_editor.selected() ? m_editor.selected()->getComponent<ve::TerrainMask>() : nullptr;
+                check("a biome can be laid somewhere", whole && std::any_of(terrain->biomes.begin(), terrain->biomes.end(), [&](const ve::TerrainBiome& b) { return b.name == whole->biome; }) && whole->subBiome.empty() && m_editor.undoLabel().starts_with("Lay "),
+                      m_editor.undoLabel() + ", " + (m_editor.selected() ? m_editor.selected()->name() : "nothing selected") + ", " + (whole ? whole->biome : "no mask"));
+                m_editor.undo();
+                m_editor.select(dynamic_cast<ve::Terrain*>(object("Terrain")));
+                m_phase = 6;
+                --m_step;
+                return;
+            }
+            if (m_phase == 6) {
+                if (waitFor(m_shell.panel("tools")->findChildren<QToolButton*>("button.Lay").size() >= 2)) return;
+                m_shell.panel("tools")->findChildren<QToolButton*>("button.Lay").last()->click(); // (the biomes have one too)
+                m_phase = 3;
+            }
+            if (m_phase == 3) {
+                if (waitFor(m_editor.spreadStatus().find('%') != std::string::npos)) return;
+                const auto* mask = object("clearing") ? object("clearing")->getComponent<ve::TerrainMask>() : nullptr;
+                check("an area of it was laid, and shows", mask && mask->subBiome == "clearing" && m_editor.undoLabel() == "Lay clearing" && m_editor.spreadStatus().find('%') != std::string::npos,
+                      m_editor.undoLabel() + ", " + m_editor.spreadStatus());
+                capture();
+                m_phase = 5;
+                --m_step;
+                return;
+            }
+            if (m_phase == 5) {
+                shot("panels_spread");
+                m_editor.undo();
+                m_editor.tools().spread.reset();
+                m_editor.select(terrain);
+                m_phase = 4;
+                --m_step;
+                return;
+            }
+            if (waitFor(in<QPushButton>("tools", "button.Erase") != nullptr)) return;
             auto* erase = in<QPushButton>("tools", "button.Erase");
             check("plants by hand are its tools too", erase && !in<QPushButton>("tools", "button.Edit points"));
             if (!erase) return finish();
@@ -757,7 +1089,7 @@ private:
             break;
         case 35:
             m_editor.createObject({{"type", "GameObject"}, {"name", "Meadow"},
-                                   {"components", ve::Json::array({{{"type", "MusicMood"}, {"fields", ve::Json::object()}}, {{"type", "AmbientLayer"}, {"fields", ve::Json::object()}}, {{"type", "TerrainStamp"}, {"fields", ve::Json::object()}}})}},
+                                   {"components", ve::Json::array({{{"type", "MusicPlayer"}, {"fields", ve::Json::object()}}, {{"type", "TerrainStamp"}, {"fields", ve::Json::object()}}})}},
                                   nullptr, "Create Meadow");
             m_editor.select(object("Meadow"));
             m_shell.showPanel("inspector");
@@ -765,29 +1097,36 @@ private:
             break;
         case 36: {
             check("and stays there", m_shell.panelVisible("inspector") && m_shell.panel("inspector")->isVisible());
-            auto* tracks = field<FieldWidget>("MusicMood.tracks");
-            auto* biomes = field<FieldWidget>("AmbientLayer.biomes");
+            auto* moods = field<FieldWidget>("MusicPlayer.moods");
             auto* painted = field<FieldWidget>("TerrainStamp.biome");
             auto* terrain = dynamic_cast<ve::Terrain*>(object("Terrain"));
-            check("lists and names have fields", tracks && biomes && painted && terrain);
-            if (!tracks || !biomes || !painted || !terrain) return finish();
-            const auto* mood = object("Meadow")->getComponent<ve::MusicMood>();
-            check("a track list takes sounds", drop(tracks, "audio/footstep_dirt_0.wav", {4, 4}) && drop(tracks, "audio/footstep_dirt_1.wav", {4, 4}) &&
-                  mood->tracks == "audio/footstep_dirt_0.wav; audio/footstep_dirt_1.wav" && m_editor.undoLabel() == "Edit tracks", mood->tracks);
-            check("and nothing else", !drop(tracks, "textures/mud_wall.png", {4, 4}));
+            check("lists and names have fields", moods && painted && terrain);
+            if (!moods || !painted || !terrain) return finish();
+            const auto* player = object("Meadow")->getComponent<ve::MusicPlayer>();
+            auto* goBiome = painted->findChild<QToolButton*>("goToAsset");
+            check("a name without a file has nowhere to go", goBiome && !goBiome->isEnabled());
+            check("a list of moods takes their files", drop(moods, "music/Calm.mood", {4, 4}) && drop(moods, "music/Fight.mood", {4, 4}) &&
+                  player->moods == "music/Calm.mood; music/Fight.mood" && m_editor.undoLabel() == "Edit moods", player->moods);
+            check("and nothing else", !drop(moods, "textures/mud_wall.png", {4, 4}));
             const auto rows = [](FieldWidget* w) { return w->findChildren<QWidget*>("listRow"); };
-            check("a row for each", rows(tracks).size() == 2);
-            if (rows(tracks).size() != 2) return finish();
-            rows(tracks)[1]->findChild<QToolButton*>("listUp")->click();
-            check("in another order", mood->tracks == "audio/footstep_dirt_1.wav; audio/footstep_dirt_0.wav", mood->tracks);
+            check("a row for each", rows(moods).size() == 2);
+            if (rows(moods).size() != 2) return finish();
+            rows(moods)[1]->findChild<QToolButton*>("listUp")->click();
+            auto* goMood = rows(moods)[0]->findChild<QToolButton*>("goToAsset");
+            if (goMood) goMood->click();
+            check("each row goes to its file", goMood && m_editor.browsedAsset().starts_with("music/") && m_editor.asset().path() == m_editor.browsedAsset(), m_editor.browsedAsset());
+            check("in another order", player->moods == "music/Fight.mood; music/Calm.mood", player->moods);
             m_editor.undo();
-            check("one undo step", object("Meadow")->getComponent<ve::MusicMood>()->tracks == "audio/footstep_dirt_0.wav; audio/footstep_dirt_1.wav");
+            check("one undo step", object("Meadow")->getComponent<ve::MusicPlayer>()->moods == "music/Calm.mood; music/Fight.mood");
             m_editor.redo();
+            m_editor.openAsset("ambience/Wind.ambience");
             break;
         }
         case 37: {
-            auto* tracks = field<FieldWidget>("MusicMood.tracks");
-            auto* biomes = field<FieldWidget>("AmbientLayer.biomes");
+            auto* moods = field<FieldWidget>("MusicPlayer.moods");
+            auto* biomes = in<FieldWidget>("asset", "biomes");
+            check("a layer opens as a file", biomes && m_shell.panelVisible("asset"));
+            if (!biomes) return finish();
             auto* painted = field<FieldWidget>("TerrainStamp.biome");
             const std::string biome = dynamic_cast<ve::Terrain*>(object("Terrain"))->biomes.back().name;
             // (The menu waits for an answer: chosen once it's open.)
@@ -801,10 +1140,10 @@ private:
                 menu->close();
             });
             biomes->findChild<QToolButton*>("listAdd")->click();
-            const auto* layer = object("Meadow")->getComponent<ve::AmbientLayer>();
-            check("a biome is chosen from the terrain's", layer->biomes == biome + ":1", layer->biomes);
+            const auto layer = [] { return ve::assetData<ve::AmbientLayer>("ambience/Wind.ambience"); };
+            check("a biome is chosen from the terrain's", layer()->biomes == biome + ":1", layer()->biomes);
             if (biomes->findChild<NumberBox*>()) type(biomes, "0.5");
-            check("with its weight", layer->biomes == biome + ":0.5" && m_editor.undoLabel() == "Edit biomes", layer->biomes);
+            check("with its weight", layer()->biomes == biome + ":0.5", layer()->biomes);
             auto* box = painted->findChild<QComboBox*>();
             box->showPopup();
             const int index = box->findData(QString::fromStdString(biome));
@@ -812,10 +1151,14 @@ private:
             check("a single biome too", index > 0);
             if (index > 0) box->activated(index);
             check("it is set", object("Meadow")->getComponent<ve::TerrainStamp>()->biome == biome, object("Meadow")->getComponent<ve::TerrainStamp>()->biome);
+            painted->show(biome, false);
+            auto* goBiome = painted->findChild<QToolButton*>("goToAsset");
+            check("a biome's name goes to its file", goBiome && goBiome->isEnabled() && goBiome->toolTip().endsWith(".biome"), goBiome ? goBiome->toolTip().toStdString() : "");
+            grab("asset", "panels_ambience");
             if (const auto dir = ve::env::get("VEDITOR_SHOTS"))
                 m_shell.panel("inspector")->findChild<QScrollArea*>()->widget()->grab().save(QString::fromStdString(std::string(*dir) + "/panels_lists.png"));
-            tracks->findChildren<QWidget*>("listRow")[0]->findChild<QToolButton*>("listRemove")->click();
-            check("an item is removed", object("Meadow")->getComponent<ve::MusicMood>()->tracks == "audio/footstep_dirt_0.wav");
+            moods->findChildren<QWidget*>("listRow")[0]->findChild<QToolButton*>("listRemove")->click();
+            check("an item is removed", object("Meadow")->getComponent<ve::MusicPlayer>()->moods == "music/Calm.mood");
             break;
         }
         case 38:

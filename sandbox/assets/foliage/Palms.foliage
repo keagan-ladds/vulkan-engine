@@ -19,6 +19,5 @@
   "farMaxInstances": 12000,
   "mesh": "models/foliage/palm.gltf",
   "windSway": 0.05,
-  "windFlutter": 0.006,
-  "impostor": true
+  "windFlutter": 0.006
 }

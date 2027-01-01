@@ -148,6 +148,11 @@ struct ShaderDesc {
     CullMode cull = CullMode::Back;  ///< Which faces are culled (None = double sided).
     bool depthTest = true;  ///< Test against the scene depth.
     bool depthWrite = true;  ///< Write the scene depth (off for most transparent shaders).
+    /// Draw the surface a little nearer than it is, so that one which lies
+    /// exactly on another covers it instead of flickering (roads, mesh decals:
+    /// StandardMaterial::Mode::Ground): 1 is a fraction of a millimetre ten
+    /// metres away, growing with the distance and at grazing angles. 0 = off.
+    float depthBias = 0.0f;
     bool castShadows = true;  ///< Draw into shadow maps.
     /// Reflection probes capture what this shader draws (PassKind::Capture).
     /// Set it only for an opaque shader whose programs follow the contract:
@@ -329,8 +334,10 @@ private:
 class StandardMaterial : public Material {
 public:
     /// Opaque; Cutout (alpha-tested, double sided); Transparent (blended,
-    /// sorted); Ground (blended onto the ground under it, drawn with the
-    /// opaque scene: roads and tracks; no shadows, not seen by rays).
+    /// sorted); Ground (blended onto the surface it lies on, drawn with the
+    /// opaque scene and a little nearer than it is: roads, tracks and mesh
+    /// decals, which may lie exactly in the surface; no shadows, not seen by
+    /// rays).
     enum class Mode { Opaque, Cutout, Transparent, Ground };
 
     /// A standard material in `mode` (normally via Renderer::createStandardMaterial).

@@ -74,7 +74,7 @@ private:
 };
 
 class AudioZone;
-class MusicPlayer;
+class MusicSystem;
 struct AudioFilter; ///< miniaudio low-pass node (internal)
 
 /// Engine internal: owning handles for miniaudio objects (uninit, then delete),
@@ -187,7 +187,7 @@ public:
     void restart(Scene& scene);
 
     /// Music moods, playlists and crossfades (Music.hpp).
-    MusicPlayer& music() { return *m_music; }
+    MusicSystem& music() { return *m_music; }
 
     /// Named parameters (see the top of this file). Unset parameters read as `fallback`.
     void setParameter(const std::string& name, float value) { m_parameters[name] = value; }
@@ -214,10 +214,51 @@ private:
     std::vector<std::unique_ptr<AudioBus>> m_buses;
     std::vector<AudioZone*> m_zones;
     std::map<std::string, float> m_parameters;
-    std::unique_ptr<MusicPlayer> m_music;
+    std::unique_ptr<MusicSystem> m_music;
     glm::vec3 m_listener{0.0f};
     float m_masterVolume = 1.0f;
     bool m_paused = false;
+};
+
+/// Plays one sound that can be paused and moved through: an editor's player
+/// for a file, a game's tape recorder. 2D. Without an audio device it can't be
+/// opened. Main thread; destroy it before the AudioSystem shuts down.
+class ClipPlayer {
+public:
+    /// @param bus mixer bus to play on; kToolBus goes on while the game's sound is paused
+    explicit ClipPlayer(AudioSystem& audio, std::string bus = AudioSystem::kToolBus);
+    ~ClipPlayer();
+    ClipPlayer(const ClipPlayer&) = delete;
+    ClipPlayer& operator=(const ClipPlayer&) = delete;
+
+    /// Takes another sound, at its start and not playing yet; the one before ends. Reads the whole file (as it is, not decoded).
+    /// @return false if it can't be played: then there is none
+    bool open(const AudioClip& clip);
+    /// Lets go of the sound.
+    void close();
+    /// Whether it has a sound.
+    bool isOpen() const { return m_data != nullptr; }
+    /// Plays from where it is; from the start if it is at the end.
+    void play();
+    /// Holds it where it is.
+    void pause();
+    /// Back to the start, not playing.
+    void stop();
+    /// Whether it is playing: no longer once it has reached the end.
+    bool playing() const;
+    /// Goes to a place in it, playing or not.
+    /// @param seconds from the start; held between 0 and length()
+    void seek(float seconds);
+    /// Where it is (seconds from the start).
+    float position() const;
+    /// How long it is (seconds); 0 without a sound, or if the file doesn't say.
+    float length() const;
+
+private:
+    struct Data;
+    AudioSystem& m_audio;
+    std::string m_bus;
+    std::unique_ptr<Data> m_data;
 };
 
 /// Changes buses (volume, low-pass) while the listener is inside its shape.

@@ -14,7 +14,7 @@ whether the fix is worth making.
 
 | # | Question | Measured by | If yes |
 |---|---|---|---|
-| Q1 | What does translucency (backlit leaves) cost when it is on? | Same build, `SAVANNA_BACKLIT=1` vs `0`, in leafy views | Keep the setting. Consider a cheaper variant (no second shadow lookup) for low quality. |
+| Q1 | What does translucency (backlit leaves) cost when it is on? | Same build, `VE_TRANSLUCENCY=1` vs `0`, in leafy views | Keep the setting. Consider a cheaper variant (no second shadow lookup) for low quality. |
 | Q2 | Do materials that don't use translucency still pay for its code? The compiler sizes registers for the worst path, which lowers occupancy for every draw. | Translucency off at runtime vs **compiled out** (`VE_PERF_NO_TRANSLUCENCY`) | Make translucency a specialization constant / separate pipeline. |
 | Q3 | Does the alpha-cutout `discard` in the shared shader slow opaque materials? A shader that can `discard` may lose the early depth test, and the engine has no depth pre-pass. | Opaque-only scene (no foliage), `discard` present vs **compiled out** (`VE_PERF_NO_DISCARD`) | Give opaque materials a shader without `discard`; cutout keeps its own. |
 
@@ -93,7 +93,7 @@ To run a case by hand, e.g. to look at it in RenderDoc or Nsight:
 
 ```bash
 cd build-release/bin
-VE_RESOLUTION=2560x1440 SAVANNA_TIME=17 SAVANNA_POSE=20,3,-5,90,10 SAVANNA_WEATHER=0 SAVANNA_BACKLIT=1 ./veplayer ../../sandbox
+VE_RESOLUTION=2560x1440 SAVANNA_TIME=17 SAVANNA_POSE=20,3,-5,90,10 SAVANNA_WEATHER=0 VE_TRANSLUCENCY=1 ./veplayer ../../sandbox
 ```
 
 ### Optional: register counts

@@ -57,8 +57,9 @@ struct FieldInfo;
 struct TypeInfo;
 
 /// What an asset file is, by its extension (what the lists of assets sort by).
-enum class AssetType { Model, Texture, Prefab, Material, Biome, SubBiome, Foliage, Grass, Audio, Scene, Data, Other };
-/// The type of an asset file (scenes: .json files under scenes/).
+/// Custom: another kind of data file, the engine's or the game's own (TypeBuilder::asset); which one, assetKindOf() tells.
+enum class AssetType { Model, Texture, Prefab, Material, Biome, SubBiome, Foliage, Grass, Audio, Custom, Scene, Data, Other };
+/// The type of an asset file (scenes: .json files under scenes/). Main thread only.
 AssetType assetTypeOf(const std::string& path);
 /// The type's name for menus and the filter ("Models").
 const char* assetTypeName(AssetType type);
@@ -66,6 +67,15 @@ const char* assetTypeName(AssetType type);
 const char* assetTypeBadge(AssetType type);
 /// The type's colour (tiles, badges), as ImGui's packed ABGR.
 uint32_t assetTypeColor(AssetType type);
+
+/// How an asset file is shown.
+struct AssetKind {
+    std::string title;  ///< What one is called ("Model", "Music mood").
+    std::string badge;  ///< The tag on its tile ("MDL").
+    uint32_t color = 0; ///< As ImGui's packed ABGR.
+};
+/// How to show an asset file, by its extension. Main thread only.
+AssetKind assetKindOf(const std::string& path);
 
 /// One asset file, as the editor's scan of the asset folders found it.
 struct AssetFile {
@@ -91,6 +101,13 @@ struct EditorTools {
     std::string foliageLayer;        ///< The plant (its file's name) placed or taken out.
     bool foliageAllLayers = false;   ///< Taking out: whatever layer it is.
     float foliageRadius = 8.0f;      ///< Taking out: how far around the mouse (m).
+    /// Something whose place is shown on the ground.
+    struct Spread {
+        Terrain::Spread what = Terrain::Spread::Biome; ///< What kind of thing.
+        std::string name;            ///< Its name, for a plant its file's.
+        bool operator==(const Spread&) const = default; ///< The same thing.
+    };
+    std::optional<Spread> spread;    ///< Coloured on the scene's terrain where it is or grows (Editor::spreadStatus), if any.
     bool splinePoints = false;       ///< A selected Spline: its points are edited, not the object moved.
     bool splineSnap = true;          ///< Points that are added or dragged land on the ground.
 };
@@ -284,6 +301,15 @@ public:
     /// of other water snaps onto it and sets the river's branchesFrom /
     /// joinsInto; one that lands away from water clears it.
     void moveSplinePoint(Spline& spline, size_t index, const glm::vec3& world, float slack = 3.0f);
+    /// Makes an object that lays a sub-biome in a circle in front of the camera (a TerrainMask), selected.
+    /// @param subBiome its name
+    GameObject* createSubBiomeArea(const std::string& subBiome);
+    /// The same with a biome, which then lies there over the land's own.
+    /// @param biome its name
+    GameObject* createBiomeArea(const std::string& biome);
+    /// What the picture of EditorTools::spread shows or waits for ("12.5% of the part shown"); "" without one.
+    const std::string& spreadStatus() const { return m_spreadStatus; }
+
     // --- Terrain maps (TerrainMaps.hpp) -------------------------------------------------
     /// How a terrain's baked maps (moisture, water, shade...) are.
     enum class TerrainMapsState {
@@ -427,6 +453,8 @@ public:
     void browseTo(const std::string& path);
     /// The asset selected with browseTo() ("" = none).
     const std::string& browsedAsset() const { return m_browserSelected; }
+    /// Another number after each browseTo(), also with the asset that is selected already.
+    uint32_t browseRequests() const { return m_browseRequests; }
     /// Writes an image's `<image>.texture` settings and reloads the texture
     /// in place if it's loaded (AssetManager::reloadTexture): materials show
     /// the change at once, and the cooked copy is made again in the background.
@@ -523,7 +551,7 @@ public:
     std::vector<std::string> materialSlots(const std::string& modelPath) const;
     /// The default action of an asset (double-click): place it, open it or edit it.
     void openOrPlaceAsset(const std::string& path);
-    /// Opens a .material, .biome, .subbiome, .foliage or .grass file in the asset editor.
+    /// Opens a data file (.material, .biome, .mood, a game's own kind...) in the asset editor.
     /// @param keepHistory previousAsset() returns to the one open now
     void openAsset(const std::string& path, bool keepHistory = false);
     /// The file open there (its path is "" if none is).
@@ -536,7 +564,7 @@ public:
     void previousAsset();
     /// Writes a data file's changes, and says so; false if it can't.
     bool saveAsset(const std::string& path);
-    /// Makes a new .material, .biome, .subbiome, .foliage or .grass file with the type's defaults.
+    /// Makes a new data file (any extension of TypeRegistry::assetTypes()) with the type's defaults.
     /// @return false if there is one, or it can't be written
     bool createAsset(const std::string& path);
     bool createAsset(const std::string& path, const Json& content); ///< The same with this content.
@@ -600,6 +628,7 @@ private:
     /// A mirror ball at each capture point near the camera while View > Show reflection probes is on.
     void updateProbeBalls();
     void updateTerrainMaps(float dt);
+    void updateSpread(float dt); ///< EditorGrowth.cpp
 
     /// EditorViewport.cpp: editor camera, icons, picking, gizmo, terrain tools.
     GameObject* camera() const; ///< the editor camera, null if gone (e.g. the scene was cleared)
@@ -720,6 +749,10 @@ private:
     uint64_t m_mapsVersion = 0;   ///< Terrain::version() last seen
     float m_mapsSettled = 0.0f;   ///< seconds since that changed
     std::string m_mapsError;
+    struct SpreadWork;
+    std::shared_ptr<SpreadWork> m_spread, m_spreadNext; ///< the picture that is shown, and the one being made
+    std::string m_spreadKey, m_spreadStatus; ///< what the picture should be for; spreadStatus()
+    float m_spreadSettled = 0.0f;            ///< seconds since that changed
     float m_playTimeScale = 1.0f; ///< Time::timeScale when Play was pressed (restored on Stop)
     bool m_exiting = false;       ///< exitProgram() was called: quit() is no longer the game's
     Json m_playStreamer; ///< the WorldStreamer's records when Play was pressed (restored on Stop)
@@ -762,6 +795,7 @@ private:
     uint32_t m_assetListVersion = 0;            ///< assetListVersion()
     float m_browserScanAge = 1e9f;              ///< seconds since the last scan started (1e9 = scan now)
     bool m_browserScanAgain = false;            ///< asked for while one was running
+    uint32_t m_browseRequests = 0;              ///< browseRequests()
     std::string m_browserSelected;              ///< browsedAsset()
 };
 

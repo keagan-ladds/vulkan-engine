@@ -28,7 +28,7 @@
 //     samples, far ones from the global heights), the global maps refined.
 //
 // Rules use them through FoliageType::environment / GrassLayer::environment
-// ("moisture:0.5..1, slope:0..0.3": see TerrainMapRule).
+// ("moisture:0.5..1, !slope:0.3..1": see TerrainMapRule).
 // =============================================================================
 
 #include "ve/world/TerrainCook.hpp"
@@ -90,15 +90,19 @@ struct TerrainMapSettings {
 };
 
 /// A rule on maps: keep a candidate where `map` is within [low, high], fading
-/// out over `soft` beyond either end. Parsed from "name:low..high[~soft]",
-/// comma-separated (e.g. "moisture:0.5..1, waterDistance:0..80~20").
+/// out over `soft` beyond either end; or, turned round, only where it isn't.
+/// Parsed from "[!]name:low..high[~soft]", comma-separated: "moisture:0.5..1,
+/// !waterDistance:0..80~20" grows in the wet, but not within 80 m of water.
 struct TerrainMapRule {
     TerrainMap map = TerrainMap::Slope; ///< Which map.
     float low = 0.0f;  ///< Lowest value at full strength (map units: metres for waterDistance).
     float high = 1.0f; ///< Highest value at full strength.
     float soft = 0.05f; ///< Fade-out width beyond low / high (same units).
+    bool outside = false; ///< Turned round ("!"): nothing within [low, high], everything beyond the fade.
     /// The factor (0..1) for value `v`.
     float factor(float v) const;
+    /// The fade a rule that doesn't say one gets: a tenth of its range, and at least 0.02 (5 m for WaterDistance).
+    static float usualSoft(TerrainMap map, float low, float high);
     /// Parses a rule list; unknown names / bad syntax are reported in `error` (and skipped).
     static std::vector<TerrainMapRule> parse(const std::string& spec, std::string* error = nullptr);
 };

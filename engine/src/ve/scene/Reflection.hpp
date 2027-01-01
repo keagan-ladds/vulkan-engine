@@ -18,6 +18,14 @@
 // enums (enumField), std::shared_ptr<AudioClip> (stored as its path). Anything
 // else: t.property(name, kind, getter, setter) with JSON get/set functions.
 //
+// A plain struct can be a kind of asset file (AssetData.hpp):
+//
+//   VE_REGISTER_TYPE(Weapon, "Weapon")
+//   {
+//       t.category("Gameplay").asset({.extension = ".weapon"});
+//       t.field("damage", &Weapon::damage).range(0.0f, 500.0f);
+//   }
+//
 // Types must be default constructible to be created by the editor or a scene
 // file (otherwise they're inspect-only). Engine types are registered by
 // ve::registerBuiltinTypes() and each module's registerXTypes() (the Engine
@@ -74,6 +82,16 @@ struct FieldInfo {
     bool hidden = false; ///< saved and loaded, not shown in the inspector (e.g. bulk data)
 };
 
+/// What makes a type a kind of asset file (TypeBuilder::asset): the editor lists, makes and edits files of it.
+struct AssetTypeInfo {
+    std::string extension; ///< What its files end in, ".weapon" ("" = the type is no kind of file).
+    std::string title;     ///< What one is called, "Weapon" ("" = the type's name).
+    std::string folder;    ///< Where the editor suggests to make new ones, "weapons" ("" = the extension and an "s").
+    std::string badge;     ///< Three letters for its tiles, "WPN" ("" = the extension's first three).
+    glm::vec3 color{0.69f, 0.60f, 0.85f}; ///< Of its tiles (as on the screen, 0..1).
+    std::string about;     ///< A line over its values about what such a file is for ("" = none).
+};
+
 /// A reflected type: its name, how to create it, and its fields (TypeRegistry).
 struct TypeInfo {
     std::string name;  ///< The registered name (the "type" in scene files).
@@ -84,6 +102,8 @@ struct TypeInfo {
     /// TerrainBiome: described for asset files and the editor, never spawned.
     bool isData = false;
     bool creatable = false; ///< default constructible
+    AssetTypeInfo asset;    ///< Set if files hold one each (`asset.extension` isn't empty).
+    std::function<std::shared_ptr<void>()> make; ///< A new one with its defaults (data structs; else empty).
     /// Not empty: only code makes these, not scene files or menus; what to use
     /// instead (TypeBuilder::codeOnly). A scene that has one keeps its data.
     std::string codeOnly;
@@ -161,6 +181,15 @@ public:
         f().list = {.separators = std::move(separators), .value = FieldList::Value::Text, .between = between, .valueName = std::move(valueName)};
         return *this;
     }
+    /// Marks a string field as names with a range each, which holds or must not:
+    /// "moisture:0.5..1, !slope:0.3..1~0.1" (FieldRange). With .choices(), whose
+    /// FieldChoice::min, max and unit say what the numbers can be.
+    /// @param valueName what the ranges together mean, for people ("all must hold")
+    FieldRef& ranges(std::string valueName)
+    {
+        f().list = {.separators = ",", .value = FieldList::Value::Range, .valueName = std::move(valueName)};
+        return *this;
+    }
     /// Has the string, or each item of a list, chosen from these names. Without a parameter `fn`
     /// lists what the open scene has (objectChoices<Spline>, biomeChoices).
     /// @param others a name that isn't listed may be typed too (one that game code adds later)
@@ -235,6 +264,20 @@ public:
     TypeBuilder& category(std::string c)
     {
         m_info.category = std::move(c);
+        return *this;
+    }
+
+    /// Makes T a kind of asset file: the editor lists such files, makes them (Assets > New, under
+    /// category()) and edits their fields; code reads them with assetData<T>() (AssetData.hpp).
+    /// For plain structs: `t.category("Gameplay").asset({.extension = ".weapon", .title = "Weapon"});`
+    TypeBuilder& asset(AssetTypeInfo info)
+    {
+        if (info.title.empty()) info.title = m_info.name;
+        const std::string stem = info.extension.empty() ? std::string() : info.extension.substr(1);
+        if (info.folder.empty()) info.folder = stem + "s";
+        if (info.badge.empty())
+            for (const char c : stem.substr(0, 3)) info.badge += char(std::toupper(static_cast<unsigned char>(c)));
+        m_info.asset = std::move(info);
         return *this;
     }
 
@@ -385,6 +428,10 @@ public:
     void removeModule(int module);
     /// Every registered Component type (components = true) or GameObject / data type (false).
     std::vector<const TypeInfo*> all(bool components);
+    /// Every type that is a kind of asset file (TypeBuilder::asset), sorted by category and title. Main thread only.
+    std::vector<const TypeInfo*> assetTypes();
+    /// The type of an asset file, by its extension ("weapons/bow.weapon"), or null. Main thread only.
+    const TypeInfo* ofAsset(const std::string& path);
 
 private:
     struct Entry {
@@ -447,6 +494,8 @@ void TypeRegistry::add(const std::string& name, void (*build)(TypeBuilder<T>&))
             e->info.addTo = [](GameObject& go) -> Component* { return &go.addComponent<T>(); };
         } else if constexpr (std::is_base_of_v<GameObject, T>) {
             e->info.spawn = [](Scene& s) -> GameObject* { return &s.spawn<T>(); };
+        } else {
+            e->info.make = [] { return std::shared_ptr<void>(std::make_shared<T>()); };
         }
     }
     e->build = [build](TypeInfo& info) {

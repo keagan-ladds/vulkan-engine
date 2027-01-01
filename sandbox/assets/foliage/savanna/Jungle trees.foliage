@@ -20,11 +20,5 @@
   "farMaxInstances": 30000,
   "mesh": "models/foliage/jungle_tree.gltf",
   "windSway": 0.025,
-  "windFlutter": 0.004,
-  "impostor": true,
-  "lodThresholds": [
-    0.28,
-    0.1,
-    0.035
-  ]
+  "windFlutter": 0.004
 }

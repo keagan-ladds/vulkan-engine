@@ -11,6 +11,31 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
 ## [Unreleased]
 
 ### Breaking
+- **Levels of detail and impostors are settings of the model**, no longer of each plant, grass or spline that uses it. A
+  `.model` file has `lodSwitches` (the screen sizes levels change at) and `meshLevels` besides `autoLods` and `impostor`.
+  Gone: `FoliageType::lodMode`, `lodThresholds`, `autoLods`, `impostor`, `meshLevels`; `GrassLayer::lodDistances`;
+  `SplineInstancer::impostor`; `LodVariant::impostorSettings` (now `settings`). Move a project's values into its models
+  once with `python tools/convert_lods.py <project>/assets` (`--check` only says what it would do; it reports models whose
+  users disagreed, and which value it took). Files with the old fields still load, without them, and the log says so.
+  Plants are made anew when their model's settings are saved, and packages contain the `.model` files. In code:
+  `lodChainOf()` (`LodModel.hpp`) gives a model variant's chain. Test: `world.foliage_model_lods`.
+- **Terrain sectors cook again** once (the ground under roads at rivers changed: see Fixed).
+- **Music moods and ambient layers are files that scenes share**, no longer components on objects. A scene has one
+  `MusicPlayer` (`moods`, the `mood` it starts with) and one `AmbiencePlayer` (`layers`), which list `.mood` and `.ambience` files.
+  Convert the scenes of a project once with `python tools/convert_audio.py <project>/assets` (`--check` only says what it
+  would do): they sound the same. In code: `MusicMood` and `AmbientLayer` are plain structs now (the files' content;
+  `MusicMoodDesc` is a deprecated name of the former), and the class behind `audio().music()` is `MusicSystem`, as `MusicPlayer` is the
+  component: `auto&` needs no change. To change the music: `ve::MusicPlayer::find(scene())->setMood("Night")`, `pushMood`,
+  `popMood`; `AmbiencePlayer::setLayerOn("Crickets", false)`. Tests: `audio.scene_music`, `audio.scene_ambience`.
+- **Sub-biomes override a biome in general**, instead of scaling grass and trees by fixed fields. `TerrainSubBiome::foliage` and
+  `grass` are lists of `SubBiomePlant` (a plant, or `"*"` for all others; its density here, or times the biome's; grass
+  height), which replace `foliage`, `layers`, `grass`, `grassHeight`, `extraFoliage` and `extraGrass`. Files with those keys
+  are still read, and saved in the new form; a density of `extraFoliage` is no longer added to the biome's but is the density
+  there. Where sub-biomes overlap, later ones in the Terrain's list go over earlier ones. `TerrainData::foliageDensity()` and
+  `grassDensity()` instead of `foliageFactor()` and `grassFactors()`; `ground(layer)` instead of `biomeTextured()` and
+  `biomeMaterial()`. What a sub-biome can do now is under Added.
+- **Savanna's `SAVANNA_BACKLIT` and "Backlit leaves" setting are gone**: they were a second switch for
+  `RendererSettings::translucency`, which every game has in `VideoSettings` ("Light through leaves") and as `VE_TRANSLUCENCY`.
 - **Biomes, sub-biomes, foliage and grass are files that scenes share**, no longer part of a scene. A Terrain lists
   `.biome` and (new) `.subbiome` files, and grows the `.foliage` and `.grass` files they list by itself. Convert the
   scenes of a project once with `python tools/convert_biomes.py <project>/assets` (`--check` only says what it would
@@ -143,6 +168,9 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   move it.
 
 ### Changed
+- **Particles and fires out of the camera's view aren't drawn**: they no longer cost sorting and vertex work, or take the place of
+  nearer ones once there are more than `ParticlePass::kMaxInstances`. New: `ParticlePass::drawn()`, `FirePass::drawn()`. Test:
+  `render.effects_in_view`.
 - **The sandbox's jungle plants are lighter** ([docs/20-jungle-foliage.md](docs/20-jungle-foliage.md)): level 1 has 31
   to 81 % fewer triangles and level 2 up to 78 % fewer (the two palms' a little more), with the same silhouettes (`Level` in
   `tools/blender/jungle/plants.py`), leaf cards follow their leaf's outline, the three leaf atlases are one
@@ -168,7 +196,7 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   - `Renderer::FullscreenPipelineDesc::vertex` and `depthWrite`: passes that cover part of their target, or write depth.
 - **Other looks of a plant (`FoliageType::states`) get no impostor** from the type's `impostor`: they are drawn as meshes at every
   distance. Each took as much video memory as the plant's own. A model whose `.model` file has `"impostor": true` keeps it.
-  Test: `world.foliage_state_meshes`.
+  Test: `world.foliage_model_lods`.
 - `VE_BENCH` prints the triangles instances draw, per LOD and in shadow maps (`InstanceStats::trianglesLod`, `trianglesShadow`).
 - **Play (F2) in `veditor` plays in the editor's view**; **Play standalone** (Shift+F2, Game menu, toolbar) runs the
   game in a window and process of its own, as Play did before. A game's own Quit (`Engine::quit()`) now only stops
@@ -373,6 +401,35 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   every normal. A project that worked around it with a `.texture` file keeps it.
 
 ### Added
+- **Preview window** in the editor: one model, plant, grass, prefab or material on its own (**Preview** in the Assets panel). Turn
+  it, move it away and see which level or impostor the game draws there, where each level ends and what it costs, or look
+  at any level closely, with its triangles' edges if you like (**Wireframe**). In code: `ve::ui::PartsRenderer`. Tests: `render.parts_preview`, `panels` in `tools/test_editor.py`.
+- **Listen in the Assets panel is a player**: pause, stop, and a slider to any place in the sound. It never plays twice at
+  once, and ends when another file is selected. In code: `ve::ClipPlayer`. Tests: `audio.clip_player`, `panels` in
+  `tools/test_editor.py`.
+- **A button in each field that names an asset goes to it**: shown in the Assets panel, and opened if it is a file edited in
+  the editor. Also in lists, and for biomes and sub-biomes by name (`FieldChoice::asset` for choices of your own).
+- **A `TerrainMask` can lay a biome** (`biome`), not only a sub-biome: a patch of jungle in the savanna. **Lay** next to each
+  biome in the terrain's Tools makes one. Test: `world.biome_mask`.
+- **Roads take on the land's colour**: `TerrainSpline::landTint` (0..1) tints the road's material towards the ground beside
+  it, so one dirt road looks different in the jungle and in the savanna. The material needs `vertexColorWeight` 1. In code:
+  `TerrainData::landColor()`, `AssetManager::averageColor()`. Test: `world.road_tint`.
+- **Kinds of assets of a game's own**: `TypeBuilder::asset({.extension = ".weapon", .title = "Weapon"})` makes a registered struct a
+  kind of data file. The editor lists, makes and edits its files, also for types in a project's `code/`, and
+  `ve::assetData<Weapon>(path)` reads one (docs/03-conventions.md). Tests: `assets.data_types`, `code` in `tools/test_editor.py`.
+- **Sub-biomes: a ground, a place and a parent of their own.** `ownGround` gives one its own colours and ground material;
+  `parent` keeps it inside one biome; with a `coverage` it lies by itself, by height, slope and patches. It can replace
+  all of the biome's foliage or grass (a clearing) or change single plants. Editor: a form for it, and **Lay** in the
+  terrain's Tools makes an area. Test: `world.sub_biomes`.
+- **Show where it grows**: the terrain's Tools colour the ground by where a biome, a sub-biome, a plant or a grass is
+  expected, by all its rules. In code: `Terrain::spread()`, `Terrain::setOverlay()` (any picture over the ground),
+  `FoliageSystem::expected()`. Tests: `world.sub_biomes`, `panels` in `tools/test_editor.py`.
+- **`environment` rules of plants can be turned round**: `"!moisture:0.7..1"` keeps a plant off wet ground. The editor has a row for
+  each rule (within / not within, from, to, softness) instead of a line of text; your own fields get that with
+  `FieldRef::ranges()`. Test: `world.environment_maps`.
+- **New assets by category**: right-click in the Assets panel, or Assets > New, has a submenu for each category.
+- **Meshes as decals**: materials in Ground mode have a depth bias, so a mesh may lie exactly in the surface it marks.
+  `ShaderDesc::depthBias` and `PipelineBuilder::depthBias()` for shaders of your own. Test: `render.mesh_decal`.
 - Savanna's river basin: two patrols and two travellers walk its roads (`Squad`, `Route`), and egrets and other birds fly over (`Flock`).
 - **HDR output**: `RendererSettings::hdrOutput` shows the picture in HDR on displays in HDR mode (HDR10, or scRGB where that
   is all there is): lamps, fire and the sun go past white up to the display's peak, the rest stays as bright as in SDR.
@@ -2077,6 +2134,9 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   `TerrainBiome`, `TerrainMaterial`.
 
 ### Fixed
+- **A road that crosses a river no longer dams it**: the road goes down into the river's bed (a ford) instead of lifting the
+  bed to its own height. Test: `world.road_ford`.
+- A grass whose `environment` rules changed while the scene was open kept growing by the old ones.
 - **Foliage layers that share a material sway by their own wind**: `FoliageType` wrote its sway, flutter, branch sway and height
   into the materials of its meshes, so of the layers using one `.material` file (or one model) the last one's counted for all:
   a palm's fronds beside knee-high herbs moved off its trunk. Each layer's wind now goes on a copy that follows the shared

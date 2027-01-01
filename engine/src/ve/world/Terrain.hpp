@@ -110,18 +110,8 @@ struct BiomePlant {
     bool operator==(const BiomePlant&) const = default; ///< Same type and density.
 };
 
-/// A biome: how the ground looks, where it occurs, and what grows on it.
-/// An asset file ("biomes/savannah.biome", JSON: the fields below plus
-/// "foliage" / "grass" lists) that terrains list, so scenes share it and the
-/// editor edits it live (see docs/06-world.md). Code may make one without a
-/// file; a scene doesn't save it.
-struct TerrainBiome {
-    std::string name = "Biome";  ///< Identifies it (stamps, ambience and vegetation refer to biomes by name).
-    /// The .biome file it comes from (empty = made by code). Not part of the file itself.
-    std::string asset;
-    /// What grows here (.foliage assets); the terrain grows it.
-    std::vector<BiomePlant> foliage;
-    std::vector<BiomePlant> grass;   ///< Grass that grows here (.grass assets).
+/// How the ground of a biome, or of a sub-biome that has its own, looks.
+struct TerrainGround {
     /// Optional textured ground (otherwise the colours below, with detail noise).
     TerrainMaterial material;
     /// Ground colour: color mixed towards color2 by noise, plus an optional patch colour.
@@ -134,15 +124,37 @@ struct TerrainBiome {
     int patchSeed = 41;            ///< Seed of the patch noise.
     float patchCoverage = 0.35f;   ///< Fraction of the ground the patches cover (0..1).
     float patchStrength = 0.85f;   ///< How much patchColor replaces the ground colour (0..1).
-    /// Where it occurs on its own (stamps can paint it anywhere): height range,
-    /// max slope (1 - normal.y), and noise patches covering `coverage` of the
-    /// area (frequency 0 = everywhere the other rules allow). Biome 0 fills the rest.
+};
+
+/// Where a biome or sub-biome occurs on its own: height range, max slope
+/// (1 - normal.y), and noise patches covering `coverage` of the area (frequency
+/// 0 = everywhere the other rules allow).
+struct TerrainPlacement {
     float minHeight = -1e9f;     ///< Lowest ground height (m) it occurs at.
     float maxHeight = 1e9f;      ///< Highest ground height (m) it occurs at.
     float maxSlope = 1.0f;       ///< Steepest slope (1 - normal.y) it occurs on.
-    float coverage = 0.0f;       ///< 0 = only where stamps paint it
+    float coverage = 0.0f;       ///< 0 = only where something paints or lays it
     float coverageFrequency = 0.004f; ///< Frequency (1/m) of the coverage noise (0 = everywhere allowed).
     int coverageSeed = 61;           ///< Seed of the coverage noise.
+    /// How much of it these rules put at world x, z (0..1).
+    /// @param height the ground there (m)
+    /// @param slope 1 - normal.y there
+    float weight(glm::vec2 p, float height, float slope) const;
+};
+
+/// A biome: how the ground looks, where it occurs, and what grows on it.
+/// An asset file ("biomes/savannah.biome", JSON: the fields below plus
+/// "foliage" / "grass" lists) that terrains list, so scenes share it and the
+/// editor edits it live (see docs/06-world.md). Code may make one without a
+/// file; a scene doesn't save it. Stamps can paint it anywhere; biome 0 fills
+/// what the others' placement leaves.
+struct TerrainBiome : TerrainGround, TerrainPlacement {
+    std::string name = "Biome";  ///< Identifies it (stamps, ambience and vegetation refer to biomes by name).
+    /// The .biome file it comes from (empty = made by code). Not part of the file itself.
+    std::string asset;
+    /// What grows here (.foliage assets); the terrain grows it.
+    std::vector<BiomePlant> foliage;
+    std::vector<BiomePlant> grass;   ///< Grass that grows here (.grass assets).
 };
 
 /// A biome's content as JSON (the .biome file format: every field except
@@ -223,44 +235,60 @@ struct TerrainSplineShape {
     float biomeFalloff = 2.0f;   ///< The painted biome blends out over this distance beyond the width (m).
 };
 
-/// A sub-biome: a variation laid over whatever biome is there (the ground and
-/// its plants stay that biome's) where TerrainMask areas put it: under
-/// powerlines (no trees, short grass), along roads, in a clearing, a burnt
-/// patch. An asset file ("biomes/clearing.subbiome") that terrains list, so
-/// scenes share it; a TerrainMask lays it by name.
-struct TerrainSubBiome {
+/// What a sub-biome does to one plant, or to all it doesn't list.
+struct SubBiomePlant {
+    std::string type;     ///< The plant's asset path, or "*": every plant that has no entry of its own.
+    /// Whether `density` is how dense it grows here whatever the biome says
+    /// (a plant the biome doesn't have then grows here only), or multiplies
+    /// what the biome gives it. "*" always multiplies.
+    enum class Amount { Set, Times };
+    Amount amount = Amount::Set; ///< How `density` is meant.
+    float density = 1.0f; ///< 0 = it doesn't grow here. Set: 0..1, as BiomePlant::density.
+    float height = 1.0f;  ///< Grass: how much taller it is here (0.4 = mown).
+    bool operator==(const SubBiomePlant&) const = default; ///< Same plant and values.
+};
+
+/// A sub-biome: what is different in some places of a biome, or of any: an
+/// oasis or a salt flat in a desert, a clearing, the land under a powerline, a
+/// river's bank. It overrides what it says and leaves the rest to the biome:
+/// some plants (`foliage`, `grass`), the ground (`ownGround`). The biome itself
+/// stays: what else goes by it (ambience, other plants) goes on. Somewhere
+/// with nothing in common with its surroundings is a biome of its own.
+///
+/// It lies where a TerrainMask, a river or a lake lays it, and, with
+/// `coverage` above 0, where its placement rules put it. An asset file
+/// ("biomes/oasis.subbiome") that terrains list, so scenes share it.
+struct TerrainSubBiome : TerrainGround, TerrainPlacement {
     std::string name;            ///< What TerrainMask::subBiome, rivers and lakes call it.
     std::string asset;           ///< The .subbiome file it comes from (empty = made by code). Not part of the file itself.
-    float foliage = 1.0f;        ///< Every foliage layer's density x this inside (0 = none).
-    /// Per-layer factors that win over `foliage`: "Acacias:0, Bushes:0.4, Rocks:1"
-    /// (the names of the plants' files).
-    std::string layers;
-    float grass = 1.0f;          ///< Grass density x this inside.
-    float grassHeight = 1.0f;    ///< Grass height x this inside (0.4 = mown).
-    /// Plants that grow here besides the biome's (reeds along a bank). The
-    /// density adds to what the biome gives the same plant; below 0 it takes away.
-    std::vector<BiomePlant> extraFoliage;
-    std::vector<BiomePlant> extraGrass; ///< The same for grass (.grass assets).
+    /// The biome it is part of, by name: it lies only there, and fades out with it. Empty = it can lie in every biome.
+    std::string parent;
+    bool ownGround = false;      ///< The ground looks as TerrainGround says; off: as the biome's.
+    std::vector<SubBiomePlant> foliage; ///< What is different about the plants here (.foliage assets); empty = nothing.
+    std::vector<SubBiomePlant> grass;   ///< The same for grass (.grass assets).
 };
 /// A sub-biome's content as JSON (the .subbiome file format: every field except `asset`).
 Json subBiomeToJson(const TerrainSubBiome& s);
-/// A sub-biome from JSON; missing keys keep their defaults.
+/// A sub-biome from JSON; missing keys keep their defaults. Reads the keys of older files too ("layers", "grassHeight", "extraFoliage"...).
 /// @param fallbackName its name when the JSON has none
 TerrainSubBiome subBiomeFromJson(const Json& j, const std::string& fallbackName = {});
 /// A sub-biome loaded from its .subbiome file (DataAssets: cached, reloaded on change).
 TerrainSubBiome loadSubBiomeAsset(const std::string& path);
 
-/// Where a sub-biome is laid (plain data, copied into every TerrainData).
+/// Where a biome, a sub-biome or both are laid (plain data, copied into every TerrainData).
 struct TerrainMaskShape {
-    std::string subBiome;        ///< The Terrain sub-biome's name.
-    float strength = 1.0f;       ///< 0..1: how much of it is laid at full effect.
+    /// The Terrain biome's name (empty = none). It takes the place of the biomes that are there
+    /// by their own rules or a biome map; stamps, roads, water and the paint brush go over it.
+    std::string biome;
+    std::string subBiome;        ///< The Terrain sub-biome's name (empty = none). With `biome` too, it lies over that.
+    float strength = 1.0f;       ///< 0..1: how much of them is laid at full effect.
     float width = 12.0f;         ///< On a spline: full width of the corridor (m), times each point's width factor.
     float radius = 10.0f;        ///< Without a spline: a circle around the object (m).
     float falloff = 4.0f;        ///< Blends out over this distance (m).
 };
 
-/// Lays a sub-biome along the Spline on this object (a corridor `width` wide)
-/// or, without one, in a circle around it. See TerrainSubBiome.
+/// Lays a biome, a sub-biome or both along the Spline on this object (a corridor
+/// `width` wide) or, without one, in a circle around it. See TerrainMaskShape.
 class TerrainMask : public Component, public TerrainMaskShape {};
 
 /// What a river or lake paints around itself (docs/11-rivers.md, phase 2):
@@ -342,13 +370,13 @@ struct TerrainOverlays {
     /// Road / path splines: world-space path and shape.
     std::vector<std::pair<std::shared_ptr<const SplinePath>, TerrainSplineShape>> roads;
     std::vector<TerrainSubBiome> subBiomes; ///< The terrain's sub-biome definitions.
-    /// One sub-biome area.
+    /// One area of a biome or sub-biome.
     struct Mask {
         std::shared_ptr<const SplinePath> path; ///< corridor along it (null: a circle at `centre`)
         glm::vec2 centre{0.0f};                 ///< circle centre (world x, z)
-        TerrainMaskShape shape;                 ///< Which sub-biome, how wide, how strong.
+        TerrainMaskShape shape;                 ///< What is laid, how wide, how strong.
     };
-    std::vector<Mask> masks; ///< Sub-biome areas.
+    std::vector<Mask> masks; ///< Areas of biomes and sub-biomes, later ones over earlier ones.
     /// A river: world-space path (source to mouth) and shape.
     struct River {
         std::shared_ptr<const SplinePath> path; ///< Its spline, with the per-point channels.
@@ -527,17 +555,18 @@ public:
     const std::vector<TerrainSubBiome>& subBiomes() const { return m_subBiomes; }
     /// A sub-biome's index by name, or -1.
     int subBiomeIndex(const std::string& name) const;
-    /// How much of sub-biome `index` is at x, z (0..1).
+    /// How much of sub-biome `index` is at x, z (0..1; 0 when there is no such index).
     float subBiomeWeight(int index, float x, float z) const;
-    /// Whether any sub-biome is laid by a TerrainMask anywhere (water bodies
-    /// lay theirs too: hasVegetationFactors() says whether the factors below can be other than 1).
+    /// Whether any sub-biome is laid by a TerrainMask anywhere (water bodies and placement rules
+    /// lay theirs too: hasVegetationFactors() says whether the two below can change anything).
     bool hasSubBiomeAreas() const { return !m_masks.empty(); }
-    /// Density factor of the foliage layer named `layer` at p (1 = unchanged;
-    /// sub-biomes and water clearing).
-    float foliageFactor(const std::string& layer, glm::vec2 p) const;
-    /// Grass factors at p: x density, y height (1 = unchanged). Includes water
-    /// clearing (waterKeep) unless `inWater` (a layer that grows in water).
-    glm::vec2 grassFactors(glm::vec2 p, bool inWater = false) const;
+    /// How dense a foliage layer is at p, with what sub-biomes and water clearing make of it.
+    /// @param layer its name (its file's)
+    /// @param density what the biomes give it there (0..1)
+    float foliageDensity(const std::string& layer, glm::vec2 p, float density) const;
+    /// The same for a grass layer: x its density, y how much taller it is (1 = unchanged).
+    /// @param inWater a layer that grows in water: water doesn't clear it (waterKeep)
+    glm::vec2 grassDensity(const std::string& layer, glm::vec2 p, float density, bool inWater = false) const;
     /// Whether x, z is on the terrain, at least `margin` metres inside its edges.
     bool inBounds(float x, float z, float margin = 0.0f) const;
     /// The far corner (x, z) of the sample grid.
@@ -557,15 +586,29 @@ public:
     const TerrainEdits& edits() const { return m_edits; } ///< The brush edits in this snapshot.
     /// Grid sample (i, j) -> edit coordinates (relative to the centre sample).
     glm::ivec2 editCoord(int i, int j) const { return {i - m_half, j - m_half}; }
-    void generateBiomes(glm::vec2 p, float height, float slope, float* weights) const; ///< biomeNames.size() weights
-    /// Vertex colour of the ground (biome colours, mud, rock) for these weights,
+    /// @param weights gets biomeNames.size() of them
+    /// @param roads   false: as if the roads (TerrainSplineShape::biome) painted nothing
+    void generateBiomes(glm::vec2 p, float height, float slope, float* weights, bool roads = true) const;
+    // The ground's layers: the biomes, then the sub-biomes that have their own ground.
+    /// How many there are (255 at most are drawn with textures).
+    size_t groundLayers() const { return biomeNames.size() + m_groundSubBiomes.size(); }
+    /// How layer `layer` (0 .. groundLayers() - 1) looks.
+    const TerrainGround& ground(size_t layer) const
+    {
+        if (layer < m_biomes.size()) return m_biomes[layer];
+        return m_subBiomes[size_t(m_groundSubBiomes[layer - biomeNames.size()])];
+    }
+    /// How much of each layer shows at p (they add up to what the biomes do).
+    /// @param biomes generateBiomes()'s weights for this height and slope
+    /// @param weights gets groundLayers() of them; may be `biomes`
+    void groundWeights(glm::vec2 p, float height, float slope, const float* biomes, float* weights) const;
+    /// The colour (linear RGB) the land has from far away at p: of its biomes and the
+    /// sub-biomes with their own ground, without what roads paint, mud and rock.
+    glm::vec3 landColor(glm::vec2 p) const;
+    /// Vertex colour of the ground (its layers' colours, mud, rock) for groundWeights()'s weights,
     /// and how much of it is rock and mud.
     glm::vec3 groundColor(const TerrainLook& look, glm::vec2 p, float height, glm::vec3 normal, const float* weights,
                           float* rock = nullptr, float* mud = nullptr) const;
-    /// Whether biome `biome` has a textured ground material.
-    bool biomeTextured(int biome) const { return m_biomes[size_t(biome)].material.textured(); }
-    /// Biome `biome`'s ground material.
-    const TerrainMaterial& biomeMaterial(int biome) const { return m_biomes[size_t(biome)].material; }
     /// The terrain's centre (its object's position).
     glm::vec3 centre() const { return m_centre; }
 
@@ -625,8 +668,8 @@ public:
     /// bodies' clearFoliage (`grass` false) or clearGrass (`grass` true) out to their shoreMargin.
     float waterKeep(glm::vec2 p, bool grass) const;
     /// Whether anything other than biome rules changes vegetation density:
-    /// sub-biome areas, or water bodies that clear vegetation or lay a sub-biome.
-    bool hasVegetationFactors() const { return !m_masks.empty() || m_waterClears || m_waterSubBiomes; }
+    /// sub-biomes that lie somewhere, or water bodies that clear vegetation.
+    bool hasVegetationFactors() const { return m_waterClears || subBiomesLie(); }
     /// Ground height before roads: the generator, brush edits and water carving (no roads).
     float groundBeforeRoads(glm::vec2 p) const;
     /// Ground height before water and roads: the generator and brush edits
@@ -710,6 +753,11 @@ private:
     };
     static constexpr float kProfileStep = 2.0f;
     float roadHeight(const RoadSpline& r, const SplinePath::Closest& c) const;
+    static glm::vec3 layerColor(const TerrainGround& ground, glm::vec2 p); ///< a layer's own colours at p, with their noise and patches
+    /// What a road of height `road` at p comes to where it meets a river or lake: in the water its bed (`ground`:
+    /// a road can't dam it, so it is a ford; a bridge is placed over the channel), and over the width of the bank
+    /// from there back to its own height, never so low that the water could leave.
+    float fordHeight(glm::vec2 p, float ground, float road) const;
     /// A river ready to carve and query (TerrainWater.cpp).
     struct RiverData {
         TerrainOverlays::River r;
@@ -795,13 +843,34 @@ private:
     std::vector<Stamp> m_stamps;
     std::vector<RoadSpline> m_roads;
     std::vector<TerrainSubBiome> m_subBiomes;
-    std::vector<std::vector<std::pair<std::string, float>>> m_subBiomeLayers; ///< parsed TerrainSubBiome::layers
+    /// A SubBiomePlant as the layers are asked for: by name ("*" = the others).
+    struct PlantRule {
+        std::string layer;
+        bool times;
+        float density, height;
+    };
+    /// What a sub-biome does to plants, for quick lookups.
+    struct SubBiomeRules {
+        int parent = -1; ///< biome index, -1 = any, -2 = one the terrain doesn't have
+        std::vector<PlantRule> foliage, grass;
+    };
+    std::vector<SubBiomeRules> m_subBiomeRules; ///< one per sub-biome
+    std::vector<int> m_groundSubBiomes;         ///< those with ownGround (indices)
+    bool m_subBiomesPlaced = false;             ///< some sub-biome has placement rules
+    bool subBiomesLie() const { return !m_masks.empty() || m_waterSubBiomes || m_subBiomesPlaced; }
+    /// Sub-biome `index` at p where the biomes' weights, the height and the slope are known already.
+    float subBiomeWeight(int index, glm::vec2 p, float height, float slope, const float* biomes) const;
+    /// The most a TerrainMask or the water lays of it at p (0..1).
+    float laidWeight(int index, glm::vec2 p) const;
+    /// The rule for a layer: its own, else "*"'s, else null.
+    static const PlantRule* ruleFor(const std::vector<PlantRule>& rules, const std::string& layer);
     struct MaskArea {
         TerrainOverlays::Mask m;
-        int subBiome; ///< index, -1 = unknown name
+        int index;    ///< the sub-biome's (m_masks) or the biome's (m_biomeMasks)
         float reach;  ///< widest influence from the path / centre (m)
     };
-    std::vector<MaskArea> m_masks;
+    std::vector<MaskArea> m_masks;      ///< those that lay a sub-biome
+    std::vector<MaskArea> m_biomeMasks; ///< those that lay a biome
     float maskWeight(const MaskArea& a, glm::vec2 p) const;
     TerrainEdits m_edits;
     int m_half = 0; ///< centre sample index (edit coordinates)
@@ -911,6 +980,18 @@ public:
     /// its old value by then. Does nothing before the terrain has started.
     void refreshMaterials();
 
+    // ---- Showing where things are (the editor's tools) ----
+    /// What spread() tells the place of.
+    enum class Spread { Biome, SubBiome, Foliage, Grass };
+    /// How much of something is at a world x, z: a biome's or sub-biome's weight, how dense a plant is
+    /// expected to grow by all its rules (0..1). The function keeps what it needs and may be called on
+    /// any thread. Empty if there is none of that name.
+    /// @param name the biome's, or the plant's (its file's)
+    std::function<float(glm::vec2)> spread(Spread what, const std::string& name) const;
+    /// Draws a picture over the ground's colour, by its alpha; null = none. Not saved.
+    /// @param area the world rectangle it covers (x0, z0, x1, z1): its first row at z0
+    void setOverlay(std::shared_ptr<Texture> picture, glm::vec4 area);
+
     // ---- Sculpting & painting (the editor's terrain tools; saved with the scene) ----
     /// A sculpt / paint brush.
     struct Brush {
@@ -1017,9 +1098,8 @@ private:
     std::unique_ptr<TerrainLod> m_lod;
     std::shared_ptr<Shader> m_shader;
     std::shared_ptr<Texture> m_flatDetail; ///< 1x1 mid-grey: no detailTexture
-    /// Fills in `m.farColor` from its albedo texture (averages cached per file).
+    /// Fills in `m.farColor` from its albedo texture (AssetManager::averageColor).
     void fillFarColor(TerrainMaterial& m) const;
-    mutable std::unordered_map<std::string, glm::vec3> m_albedoAverages; ///< fillFarColor's cache
     /// The heightmap file, loaded (and reloaded when it changes on disk).
     std::shared_ptr<const TerrainHeightmap> loadedHeightmap() const;
     mutable std::shared_ptr<const TerrainHeightmap> m_heightmap; ///< loadedHeightmap's cache
@@ -1033,6 +1113,8 @@ private:
     /// What a stamp's shape comes from besides its fields: its image's contents and its yaw.
     uint64_t stampInputs(TerrainStamp& stamp) const;
     mutable std::unordered_map<std::string, std::pair<std::string, std::shared_ptr<const TerrainHeightmap>>> m_stampImages; ///< by path: path + file time, image
+    std::shared_ptr<Texture> m_overlay;     ///< setOverlay()
+    glm::vec4 m_overlayArea{0.0f};
     std::vector<std::shared_ptr<Material>> m_levelMaterials;
     std::shared_ptr<Texture> m_layerTable;                                     ///< splat layer parameters
     std::vector<float> m_layerTableData;

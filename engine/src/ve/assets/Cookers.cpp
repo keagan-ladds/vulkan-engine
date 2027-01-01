@@ -76,6 +76,7 @@ Cooker modelCooker()
     Cooker c;
     c.name = "model";
     c.settingsExtensions = {".model"};
+    c.shipSettings = true;
     c.handles = [](const std::filesystem::path& source) { return isCookableModel(source); };
     c.cookedPath = cookedModelPath;
     c.check = [](const std::filesystem::path& cooked, const std::filesystem::path& source) {
@@ -139,7 +140,7 @@ bool isCookerSettingsFile(const std::filesystem::path& file)
     const std::string ext = file.extension().string();
     for (const Cooker& c : registry())
         for (const std::string& e : c.settingsExtensions)
-            if (ext == e) return true;
+            if (ext == e) return !c.shipSettings;
     return false;
 }
 

@@ -1078,7 +1078,8 @@ For things there are thousands of (trees, rocks, bushes, later foliage) use
   blend like transparent ones but draw in `OpaquePass` after everything
   opaque (queue 2500), with no depth or G-buffer writes, no shadows, and not
   seen by rays. They're for surfaces lying on the ground (road and track
-  meshes). Effects that copy the opaque scene, such as water refraction,
+  meshes) and mesh decals: a depth bias (`ShaderDesc::depthBias`) lets them lie
+  exactly in the surface. Effects that copy the opaque scene, such as water refraction,
   see them, so a river covers a road instead of the road drawing on top of
   it.
 - Cutout materials (`StandardMaterial::Mode::Cutout`) use `shadow_cutout.frag` /
@@ -1202,7 +1203,7 @@ section 14).
   under a per-frame budget, cached LRU, and drawn through pooled
   MeshRenderers on one hidden child, so culling, picking and every shadow pass
   just work (`terrain_shadow.vert` morphs too).
-- **Ground materials.** Biomes (and rock) may have a `TerrainMaterial`
+- **Ground materials.** Biomes, sub-biomes with `ownGround` (and rock) may have a `TerrainMaterial`
   (albedo / normal / roughness / AO, size, tint). Each node picks the three
   splat layers that weigh most in it: their indices go in `color.a`, their
   weights in `uv` and `tangent.w` (the parent normal is stored as x/z). A
@@ -1731,13 +1732,15 @@ never see Jolt types. The module is split by concern: `PhysicsWorld.cpp`
   optional `<model>.model` (`ModelSettings`) asks cooking for generated LOD
   levels (`autoLods`, meshoptimizer) and an octahedral impostor of LOD0 per
   variant, and remaps material slots to material files (resolved into the
-  cooked file: `.model` doesn't ship). LODs / impostors need the renderer, so
+  cooked file; `.model` files ship too, for when levels change). LODs / impostors need the renderer, so
   the world module registers the step (`setModelLodGenerator`,
   `world/LodModel`): it runs on the main thread in the game (first load of a
   stale model; atlases then compress to BC7 on a job and the file is written),
   or in `vecook` on a headless `Engine` after the CPU cooks. `Model::cookedLods`
-  carries the result; `FoliageType` appends the cooked levels and makes its
-  impostor from the cooked atlases (`impostorFromCooked`) instead of baking.
+  carries the result; `lodChainOf` (plants, grass, splines, flocks)
+  appends the cooked levels and makes the impostor from the cooked atlases
+  (`impostorFromCooked`) instead of baking. When levels change
+  (`lodSwitches`, `meshLevels`) is read from the `.model` file itself, so it isn't cooked.
 - Material files (`*.material`, `assets/MaterialAsset.hpp`): a
   `StandardMaterial` (optionally with a custom vertex / fragment shader in its
   layout, plus extra texture and parameter slots) described as JSON. A glTF
@@ -2162,6 +2165,10 @@ Optional add-ons built only on public engine APIs:
     the copy, so they shimmer too.
 - `ParticleEmitter` component (CPU simulation) and `ParticlePass`
   (instanced camera-facing or velocity-stretched quads, alpha/additive).
+  - Each particle is tested against the camera's view before sorting, so those
+    out of it cost no more than that and don't count towards `kMaxInstances`.
+    (They are still simulated.) `FirePass` tests a box around each fire, its
+    heat haze included.
   - Streaks stretch along the actual motion, wind drift included, so rain
     slants in the wind.
   - With `collide`, each particle casts one physics ray along its motion at

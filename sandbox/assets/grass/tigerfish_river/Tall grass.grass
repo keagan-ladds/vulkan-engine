@@ -33,11 +33,6 @@
   "radius": 45.0,
   "fadeStart": 45.0,
   "farDensity": 0.5,
-  "lodDistances": [
-    8.0,
-    25.0,
-    10000.0
-  ],
   "lodBlend": 4.0,
   "texture": "",
   "alphaCutoff": 0.5,

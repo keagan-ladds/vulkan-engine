@@ -10,8 +10,6 @@
   "windSway": 0.02,
   "windBranch": 0.06,
   "windFlutter": 0.01,
-  "impostor": false,
-  "meshLevels": 3,
   "spacing": 9,
   "probability": 0.45,
   "minScale": 0.8,

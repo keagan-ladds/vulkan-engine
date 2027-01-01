@@ -118,6 +118,9 @@ void FirePass::prepare(ve::FrameData& frame)
         // Wind bends the tips downwind (more for tall flames, saturating in a gale).
         const float strength = wind.z * f.windInfluence;
         const glm::vec2 lean = glm::vec2(wind.x, wind.y) * h * 0.6f * (strength / (strength + 4.0f));
+        // Out of view, heat haze included: nothing to draw. (The box holds every sheet of fire.vert, whichever way it turns.)
+        const float side = rad * 2.5f + glm::length(lean) * (f.haze > 0.0f ? 1.8f : 1.0f);
+        if (!frame.camera.frustum.intersects({base - glm::vec3(side, 0.0f, side), base + glm::vec3(side, h * (f.haze > 0.0f ? 3.0f : 1.35f) + 0.03f, side)})) return;
         const float seed = float(f.seed % 997u) * 1.618f;
         const float t = time * f.speed;
         for (int i = 0; i < sheets; ++i) {

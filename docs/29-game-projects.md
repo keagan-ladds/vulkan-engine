@@ -229,6 +229,10 @@ public:
 VE_REGISTER_TYPE(Spin, "Spin") { t.field("speed", &Spin::speed); }
 ```
 
+A kind of data file is registered the same way (`TypeBuilder::asset`): it is then in the Assets panel,
+in Assets > New and in the Asset panel like the engine's own (docs/03-conventions.md, "A kind of asset of
+your own").
+
 What `main.cpp` does now (render passes, spawning the player) goes in an
 optional class:
 
@@ -316,6 +320,7 @@ registered, and gets rows and names to choose from instead of a line of text:
 t.field("tracks", &Radio::tracks).assetList(".wav .ogg");                                 // "a.ogg; b.ogg"
 t.field("guards", &Camp::guards).list(",").choices(ve::objectChoices<Guard>);             // "Ann, Ben"
 t.field("biomes", &Herb::biomes).weights("density", 0, 1).choices(ve::biomeWeightChoices); // "Savannah:1, Swamp:0.5"
+t.field("grows", &Herb::grows).list(",").ranges("all must hold").choices(mapChoices);     // "moisture:0.5..1, !slope:0.3..1"
 t.field("home", &Guard::home).choices(ve::objectChoices<Camp>);                           // one name
 ```
 

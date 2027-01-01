@@ -37,6 +37,7 @@
 
 #include "ve/render/Impostor.hpp"
 #include "ve/render/Instancing.hpp"
+#include "ve/assets/ModelData.hpp"
 #include "ve/render/Mesh.hpp"
 
 #include <cstdint>
@@ -49,7 +50,6 @@ namespace ve {
 class AssetManager;
 class Impostor;
 struct ModelData;
-struct ModelSettings;
 struct ModelVariantLods;
 struct ModelImpostorData;
 class Material;
@@ -71,9 +71,9 @@ struct LodVariant {
     /// What cooking generated for this variant (simplified levels, an
     /// impostor; ModelSettings), or null. Valid while the LodModel is.
     const ModelVariantLods* cooked = nullptr;
-    /// How its impostor is baked if that happens at load (LodChainDesc::impostorSettings):
-    /// the sizes and colours of the model's `.model` file.
-    ImpostorSettings impostorSettings;
+    /// The settings of the model it is from (its `.model` file; the first
+    /// file's for "lod0.glb; lod1.glb"): generated levels, impostor, switches.
+    ModelSettings settings;
 };
 
 /// A glTF LOD model: variants x levels (see the top of this file; loadLodModel).
@@ -112,6 +112,13 @@ struct LodChainDesc {
     /// maxDistance are read; levels without an entry get InstanceLod's defaults.
     std::vector<InstanceLod> switches;
 };
+
+/// How a variant is drawn by its model's settings (LodVariant::settings): its
+/// levels, the generated ones and the impostor (the cooked ones, else made
+/// now), and the screen sizes they change at. For buildLodChain, while the
+/// LodModel it is from is there. Missing materials become plain white ones.
+/// @param name what the meshes are called in debug tools
+LodChainDesc lodChainOf(Renderer& renderer, LodVariant variant, const std::string& name);
 
 /// Optimizes and uploads every level (and bakes the impostor). Shared by the
 /// FoliageType scene component, games' hand-built props and the templates.

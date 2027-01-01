@@ -22,3 +22,15 @@ VE_REGISTER_TYPE(Spin, "Spin")
     t.property("answer", ve::FieldKind::Int, [](const Spin& s) { return ve::Json(s.answer()); }, [](Spin&, const ve::Json&) {}).readOnly();
     //EXTRA_FIELD
 }
+
+/// A kind of asset of the game's own: files of it are made and edited in the editor.
+struct Potion {
+    std::string name;
+    float heals = 25.0f;
+};
+
+VE_REGISTER_TYPE(Potion, "Potion")
+{
+    t.category("Game").asset({.extension = ".potion", .title = "Potion"});
+    t.field("heals", &Potion::heals).range(0.0f, 100.0f);
+}

@@ -3,12 +3,12 @@
 // =============================================================================
 // AmbientLayer - one layer of ambience (crickets at night, birds at dawn,
 // frogs in the swamp): a looping bed and/or random one-shots around the
-// listener, faded in and out by time of day, biome and parameters.
+// listener, faded in and out by time of day, biome and parameters. Each is a
+// file, which an AmbiencePlayer component in the scene lists:
 //
-//   Ambience (GameObject)
-//     Crickets     [AmbientLayer] loop = crickets.wav, hours 19..5.5, biomes "Savannah:1, Camp:0.6"
-//     Dawn birds   [AmbientLayer] oneShots = "bird1.wav; bird2.wav", hours 5..9, parameters "rain:-1"
-//     Swamp frogs  [AmbientLayer] loop = frogs.wav, hours 18..7, biomes "Swamp:1"
+//   ambience/Crickets.ambience     loop = crickets.wav, hours 19..5.5, biomes "Savannah:1, Camp:0.6"
+//   ambience/Dawn birds.ambience   oneShots = "bird1.wav; bird2.wav", hours 5..9, parameters "rain:-1"
+//   ambience/Swamp frogs.ambience  loop = frogs.wav, hours 18..7, biomes "Swamp:1"
 //
 // Level = time x biome x parameters, smoothed over fadeTime:
 //   - time: 1 between fromHour and toHour (wrapping past midnight), blended
@@ -24,30 +24,23 @@
 // Plays on the "Ambient" bus by default, so AudioZones (huts) muffle it.
 // =============================================================================
 
-#include "ve/audio/Audio.hpp" // SoundPtr
 #include "ve/scene/FieldList.hpp"
 #include "ve/scene/GameObject.hpp"
 
 #include <glm/glm.hpp>
 
 #include <memory>
-#include <random>
+#include <set>
 #include <string>
-#include <utility>
 #include <vector>
-
-struct ma_sound;
 
 namespace ve {
 
-class AudioClip;
-
-/// One ambience layer: a looping bed and / or random one-shots, faded by time
-/// of day, biome and audio parameters (see the top of this file).
-class AmbientLayer : public Component {
-public:
+/// One ambience layer: a looping bed and / or random one-shots, faded by time of day, biome and
+/// audio parameters (see the top of this file). An ".ambience" file holds one.
+struct AmbientLayer {
     // ---- Sounds ----
-    std::shared_ptr<AudioClip> loop; ///< looping bed (2D), streamed
+    std::string loop;                ///< Looping bed (2D, streamed): a sound file, "" = none.
     std::string oneShots;            ///< "audio/bird1.wav; audio/bird2.wav"
     glm::vec2 interval{3.0f, 10.0f}; ///< s between one-shots at full level
     glm::vec2 distance{10.0f, 35.0f};///< m from the listener (y = 0: 2D)
@@ -66,38 +59,53 @@ public:
     std::string parameters;          ///< Parameter weights, "rain:-1, wind:-0.5" (see the top of this file).
     float fadeTime = 3.0f; ///< s to follow changes
 
-    float level() const { return m_level; }       ///< current 0..1
-    float targetLevel() const { return m_target; } ///< The level it is fading towards (0..1).
+    /// The time-of-day factor alone (exposed for tests and tools).
+    static float hourWeight(float hour, float from, float to, float fade);
+    /// What `biomes` can name in the open scene (biomeWeightChoices()).
+    static std::vector<FieldChoice> biomeChoices();
+};
+
+/// The ambience of a scene: plays the layers it lists (".ambience" files), each when and where
+/// its file says. It follows the listener; where its object stands doesn't matter. Game code
+/// can switch single layers:
+///     if (auto* a = ve::AmbiencePlayer::find(scene())) a->setLayerOn("Crickets", false);
+class AmbiencePlayer : public Component {
+public:
+    AmbiencePlayer();
+    ~AmbiencePlayer() override;
+
+    std::string layers;  ///< The layers' files separated by ';': "ambience/Crickets.ambience; ...". A layer is called by its file's name ("Crickets").
+    float volume = 1.0f; ///< Multiplies every layer's own volume (0..1).
+
+    /// The scene's ambience player (the first active one), or null.
+    static AmbiencePlayer* find(const Scene& scene);
+
+    /// Fades a layer out, or lets it play again, over its fadeTime. All are on at first.
+    /// @param name its file's name ("Crickets")
+    void setLayerOn(const std::string& name, bool on);
+    /// Whether a layer may play: listed, and not switched off.
+    bool layerOn(const std::string& name) const;
+    /// How much of a layer is heard now (0..1); 0 for one that isn't listed.
+    float level(const std::string& name) const;
+    /// The level a layer is fading towards (0..1).
+    float targetLevel(const std::string& name) const;
+    /// Whether a layer's loop is playing now (false while its level is 0).
+    bool playing(const std::string& name) const;
+    /// The names of `layers`, in order.
+    std::vector<std::string> layerNames() const;
 
     void start() override;
     void update(float dt) override;
     void onDestroy() override;
-    ~AmbientLayer() override;
-
-    /// The time-of-day factor alone (exposed for tests and tools).
-    static float hourWeight(float hour, float from, float to, float fade);
-    /// Whether its loop is playing now (false while its level is 0).
-    bool playing() const { return m_loop != nullptr; }
-    /// What `biomes` can name in the open scene (biomeWeightChoices()).
-    static std::vector<FieldChoice> biomeChoices();
 
 private:
-    float computeTarget();
-    void releaseLoop();
+    struct Voice; ///< a layer being played
+    void refreshVoices();
+    const Voice* voice(const std::string& name) const;
 
-    SoundPtr m_loop;
-    std::string m_loopPath;
-    std::string m_failedLoop; ///< a loop file that wouldn't open: not retried every frame
-    std::vector<std::shared_ptr<AudioClip>> m_shots;
-    std::string m_shotsSpec;
-    std::vector<std::pair<int, float>> m_biomeWeights;
-    std::string m_biomeSpec;    ///< `biomes` that m_biomeWeights was parsed from...
-    uint64_t m_biomeVersion = 0; ///< ...for this terrain version
-    std::vector<std::pair<std::string, float>> m_params; ///< parsed `parameters`
-    std::string m_paramsSpec;
-    float m_level = 0.0f, m_target = 0.0f;
-    float m_shotTimer = -1.0f;
-    std::mt19937 m_rng;
+    std::vector<std::unique_ptr<Voice>> m_voices;
+    std::set<std::string> m_off; ///< setLayerOn(name, false)
+    std::string m_listed;        ///< `layers` that m_voices is for
 };
 
 } // namespace ve

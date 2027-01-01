@@ -272,6 +272,7 @@ Engine::Engine(const EngineConfig& config) : m_config(config)
         }
     }
     if (const char* a = std::getenv("VE_ASYNC_PIPELINES"); a && *a) rs.asyncPipelines = a[0] != '0';
+    if (const char* a = std::getenv("VE_TRANSLUCENCY"); a && *a) rs.translucency = a[0] != '0';
     if (const char* a = std::getenv("VE_DEPTH_PREPASS"); a && *a) rs.depthPrepass = a[0] != '0';
     if (const char* a = std::getenv("VE_SHADOW_VIEW_ONLY"); a && *a) rs.shadowViewOnly = a[0] != '0';
     if (const char* a = std::getenv("VE_SURFACE_PASS"); a && *a) rs.surfacePass = a[0] != '0';
@@ -855,9 +856,9 @@ void Engine::tickFrame()
     }
     {
         VE_PROFILE("Audio");
-        // Ambience is heard in Edit mode too. Only the layers: the other components of their objects wait.
+        // Ambience is heard in Edit mode too. Only its players: the other components of their objects wait.
         if (editorPaused() && !editorLoading && !m_audio->paused())
-            m_scene->forEachActive<AmbientLayer>([&](AmbientLayer& a) { a.update(m_time.unscaledDeltaTime); });
+            m_scene->forEachActive<AmbiencePlayer>([&](AmbiencePlayer& a) { a.update(m_time.unscaledDeltaTime); });
         m_audio->update(m_time.unscaledDeltaTime);
     }
     if (wantsRender()) {

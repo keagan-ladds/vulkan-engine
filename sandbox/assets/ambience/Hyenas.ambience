@@ -1,0 +1,25 @@
+{
+  "biomeRadius": 12.0,
+  "biomes": "Savannah:1, Rocky:1",
+  "bus": "Ambient",
+  "distance": [
+    60.0,
+    120.0
+  ],
+  "fadeTime": 3.0,
+  "fromHour": 20.0,
+  "heightRange": 0.0,
+  "hourFade": 0.5,
+  "interval": [
+    25.0,
+    70.0
+  ],
+  "loop": "",
+  "oneShots": "audio/ambience/hyena_1.wav",
+  "parameters": "rain:-0.7",
+  "pitchVariation": 0.08,
+  "toHour": 4.5,
+  "version": 1,
+  "volume": 0.5,
+  "volumeVariation": 0.3
+}

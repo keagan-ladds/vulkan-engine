@@ -101,9 +101,9 @@ void MaterialAsset::apply(StandardMaterial& mat, AssetManager& assets) const
 void registerAssetTypes(TypeRegistry& r)
 {
     r.add<MaterialAsset>("MaterialAsset", [](TypeBuilder<MaterialAsset>& t) {
-        t.category("Assets");
+        t.category("Rendering").asset({.extension = ".material", .title = "Material"});
         t.enumField("mode", &MaterialAsset::mode, {"Opaque", "Cutout", "Transparent", "Ground"})
-            .tooltip("Cutout: alpha test + double sided; Transparent: blended, no shadows; Ground: blended onto the ground (roads, tracks), drawn with the opaque scene so water covers it");
+            .tooltip("Cutout: alpha test + double sided; Transparent: blended, no shadows; Ground: blended onto the surface it lies on (roads, mesh decals), which it may touch; drawn with the opaque scene so water covers it");
         t.field("vertexShader", &MaterialAsset::vertexShader).tooltip("custom shader (empty = standard.vert)");
         t.field("fragmentShader", &MaterialAsset::fragmentShader).tooltip("custom shader with StandardMaterial's layout (empty = standard.frag)");
         t.field("baseColor", &MaterialAsset::baseColor).color();

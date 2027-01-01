@@ -24,11 +24,6 @@
   "heightFrequency": 0.05000000074505806,
   "heightVariation": 0.0,
   "lodBlend": 4.0,
-  "lodDistances": [
-    8.0,
-    25.0,
-    60.0
-  ],
   "maskResolution": 1.0,
   "maxGroundHeight": 0.6000000238418579,
   "maxHeight": 2.299999952316284,

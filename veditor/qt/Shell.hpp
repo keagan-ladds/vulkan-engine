@@ -203,7 +203,7 @@ std::string askScenePath(Shell& shell, const std::string& suggested);
 /// Asks where to save a file in the project's assets (waits for the answer).
 /// @param title the question
 /// @param suggested an asset path to start from
-/// @param folder the folder of the assets it has to be in, "prefabs"
+/// @param folder the folder of the assets it has to be in, "prefabs"; "" = any
 /// @param extension what it ends in, ".prefab"
 /// @return its asset path, "" = cancelled
 std::string askAssetPath(Shell& shell, const QString& title, const std::string& suggested, const std::string& folder, const std::string& extension);
@@ -212,9 +212,10 @@ std::string askAssetPath(Shell& shell, const QString& title, const std::string& 
 ve::EditorHost::Unsaved askUnsaved(Shell& shell, const std::vector<std::string>& what);
 
 /// Asks for a new data file's name and makes it with its usual values (waits for the answer).
-/// @param extension its kind: ".material", ".biome", ".subbiome", ".foliage" or ".grass"
+/// @param extension its kind: ".material", ".biome", or any other of ve::TypeRegistry::assetTypes()
+/// @param folder the folder of the assets to start in; "" = the kind's usual one
 /// @return its asset path, "" = cancelled, or it can't be made (which it says)
-std::string askNewAsset(Shell& shell, const std::string& extension);
+std::string askNewAsset(Shell& shell, const std::string& extension, const std::string& folder = {});
 
 /// Every built-in panel and command.
 void addBuiltins(Shell& shell);
@@ -224,6 +225,16 @@ void addHierarchy(Shell& shell);
 void addInspector(Shell& shell);
 /// The project's asset files (AssetsPanel.cpp).
 void addAssets(Shell& shell);
+/// Whether previewAsset can show this kind of file: a model, plant, grass, prefab or material.
+/// @param path an asset path
+bool canPreview(const std::string& path);
+/// Shows an asset on its own in the Preview window (PreviewPanel.cpp).
+/// @param path an asset path
+void previewAsset(Shell& shell, const std::string& path);
+/// Shows an asset: selected in the Assets panel, and open in the Asset panel if it is a file edited there.
+/// @param path an asset path; one that isn't there gets a message
+/// @param from the widget that asked: from the Asset panel, its Back button returns to the file open now
+void goToAsset(Shell& shell, const std::string& path, const QWidget* from = nullptr);
 /// Builds, problems and what the game printed (CodePanel.cpp).
 void addCode(Shell& shell);
 /// A material's, biome's or plant's values (AssetEditorPanel.cpp).
@@ -232,6 +243,8 @@ void addAssetEditor(Shell& shell);
 void addTools(Shell& shell);
 /// A river's heights from its source to its mouth (RiverPanel.cpp).
 void addRiverProfile(Shell& shell);
+/// One asset on its own, with its levels (PreviewPanel.cpp).
+void addPreview(Shell& shell);
 /// The land's map (WorldPanel.cpp). Nothing in a build without the world builder.
 void addWorldBuilder(Shell& shell);
 /// The project's settings (SettingsPanel.cpp).

@@ -910,9 +910,9 @@ triangles at their first level and 5.4 million at their second; 7.6 and 3.4
 million at stage 7), and the veld's tufts out to 50 m. The hero camera's
 23 degree lens is the worst case for the yard's tufts, whose levels go by
 size on screen. What to turn, without Blender: the three grass layers'
-`shadowDistance` (50 m), `selfShade` and `lodDistances` in
+`shadowDistance` (50 m), `selfShade` (their levels: the models' `lodSwitches`) in
 `scenes/homestead_hero.json` (`VELD_FIELDS` in `game_scene.py`), the
-foliage layer "Tufts" and its `lodThresholds` and `shadowDistance`
+foliage layer "Tufts" and its `shadowDistance`, its models' `lodSwitches`
 (`TUFT_LODS`, `COVER`), and `RendererSettings::shadowLodBias`. With
 Blender: the tufts' triangle budget (`SETS["tufts"]`; 2 600 gives stage 7's
 models with the new shading) and the field tufts' (`FIELD_TUFT_BUDGET`),

@@ -1,0 +1,25 @@
+{
+  "biomeRadius": 12.0,
+  "biomes": "Savannah:1, Camp:0.8, Rocky:0.5, Swamp:0.3",
+  "bus": "Ambient",
+  "distance": [
+    10.0,
+    35.0
+  ],
+  "fadeTime": 3.0,
+  "fromHour": 19.0,
+  "heightRange": 4.0,
+  "hourFade": 1.0,
+  "interval": [
+    3.0,
+    10.0
+  ],
+  "loop": "audio/ambience/crickets_loop.wav",
+  "oneShots": "",
+  "parameters": "rain:-0.8, wind:-0.4",
+  "pitchVariation": 0.08,
+  "toHour": 5.5,
+  "version": 1,
+  "volume": 0.45,
+  "volumeVariation": 0.3
+}

@@ -1,7 +1,6 @@
 {
   "version": 1,
   "alignToNormal": 0.5,
-  "autoLods": 0,
   "avoid": "",
   "biomeThreshold": 0.5,
   "castShadows": true,
@@ -15,15 +14,8 @@
   ],
   "colliderUserValue": 0,
   "collision": 0,
-  "impostor": false,
   "jitter": 0.800000011920929,
   "library": "boulder",
-  "lodMode": 0,
-  "lodThresholds": [
-    0.10000000149011612,
-    0.03500000014901161,
-    0.012000000104308128
-  ],
   "maxHeight": 1000000.0,
   "maxInstances": 500,
   "maxScale": 5.0,
