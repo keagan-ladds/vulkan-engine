@@ -90,7 +90,6 @@ SUN_AZIMUTH_DEG = math.degrees(math.atan2(L.SUN_VECTOR[1], L.SUN_VECTOR[0]))    
 HERO_SAMPLES = 128
 HERO_RESOLUTION = (1920, 1080)
 HERO_QUALITY = dict(hs.QUALITY_PRESETS["preview"], threshold=0.02, min_samples=24)
-HERO_CAMERA_NAME = "cam_" + L.HERO_CAMERA.name
 SUPPORT_CAMERAS = ("S2", "S3", "S4a", "S4b", "S4c", "S5")
 SUPPORT_RESOLUTION = (1280, 720)
 SUPPORT_SAMPLES = 64

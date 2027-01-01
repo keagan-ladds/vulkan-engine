@@ -76,9 +76,7 @@ RULES = [
     ("engine/src/ve/core/Input.*", ["core.gamepad"]),
     # Everything leans on the rest of core, app, scene and assets.
     ("engine/*", EVERYTHING),
-    ("sandbox/assets/worlds/*", ["worldgen.*"]),  # (the example worlds the world builder's tests read)
-    ("sandbox/assets/*/wildlife/*", ["render.creatures"]),
-    ("sandbox/*", []),  # a game's own code and content: opened, built and played by tools/test_editor.py
+    ("sandbox/*", []),  # a game's own code and content: no test reads it
     ("testbed/src/tests/*.cpp", []),  # the tests in a changed test file run (testbed_tests_in)
     ("testbed/*", EVERYTHING),
     ("editor/*", ["editor.*"]),
@@ -88,7 +86,7 @@ RULES = [
     ("veditor/*", ["project.*", "editor.*"]),
 ]
 # A change here also runs tools/test_editor.py (the standalone editor on real projects).
-EDITOR_PATHS = ["veditor/*", "editor/*", "sandbox/src/*", "sandbox/game.veproject", "tools/test_editor.py", "engine/src/ve/app/Game*", "engine/src/ve/core/Fault.*", "engine/src/ve/core/Process.*"]
+EDITOR_PATHS = ["veditor/*", "editor/*", "tools/test_editor.py", "engine/src/ve/app/Game*", "engine/src/ve/core/Fault.*", "engine/src/ve/core/Process.*"]
 
 
 def git(*args):

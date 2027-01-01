@@ -84,5 +84,4 @@ fish put before it `SAVANNA_POSE=2.1,5.15,-7.9,-30,-4` (docs/04-agent-handoff.md
 `world.flock_shoal` and `world.flock_birds` run the simulation (they stay in
 the water or over the ground, keep together, face the current, flee and calm
 down, and how long it takes), `render.moving_instances` checks the motion
-vectors, `render.creatures` the models and that tail and wings beat. The
-sandbox's `ai` suite fires a shot under a flock.
+vectors, `render.creatures` that tail and wings beat, on plain plates it makes itself.

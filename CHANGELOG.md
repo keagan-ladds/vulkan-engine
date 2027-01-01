@@ -143,6 +143,9 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   move it.
 
 ### Changed
+- **The tests no longer read the demo game.** The testbed and `tools/test_editor.py` make the worlds, models and sounds
+  they need; the editor's `savanna` check is now `project`, on a new project. Gone, unused: `AudioBus::appliedLowpass`
+  (internal). Tests: `render.creatures`, `worldgen.*`, `project` and `panels` in `tools/test_editor.py`.
 - **The sandbox's jungle plants are lighter** ([docs/20-jungle-foliage.md](docs/20-jungle-foliage.md)): level 1 has 31
   to 81 % fewer triangles and level 2 up to 78 % fewer (the two palms' a little more), with the same silhouettes (`Level` in
   `tools/blender/jungle/plants.py`), leaf cards follow their leaf's outline, the three leaf atlases are one

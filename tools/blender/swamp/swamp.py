@@ -413,7 +413,6 @@ SPIKELET = (0.46, 0.33, 0.17)       # the brown flowers among the threads
 HEAD_OLD = (0.56, 0.45, 0.24)       # a head past its best
 CULM_OLD = (0.4, 0.4, 0.19)         # a yellowing culm
 STRAW = (0.63, 0.53, 0.33)          # a dead one
-SHEATH = (0.42, 0.27, 0.16)         # the papery sheaths round a culm's foot
 
 
 def _tone(target, shade=1.0):

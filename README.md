@@ -1,144 +1,131 @@
 # vulkan-engine
 
-A small, documented C++20 / Vulkan 1.3 game engine for atmospheric 3D
-survival/crafting games, with a desktop editor, plus **Savanna**, a demo game in an
-African savannah/swamp setting with a Valheim-like look.
+A C++20 / Vulkan 1.3 game engine for 3D games with large outdoor worlds and
+atmospheric lighting. It comes with a desktop editor, a terrain and world
+builder, and a template for starting your own game.
 
-```
-engine/    ve_engine   core: loop, input, audio, assets, scene (GameObject/Component),
-                       renderer (render graph, materials, CSM + point shadows), ImGui UI,
-                       physics (Jolt: rigid bodies, character controller, raycasts)
-effects/   ve_effects  optional add-ons: sky + volumetric clouds, volumetric fog,
-                       bloom, particles, weather
-editor/    ve_editor   scene editing (tools, undo, gizmos), used by the editor programs
-veditor/   veditor     the editor for game projects; veplayer plays one
-testbed/   testbed     the engine's tests, one feature at a time
-sandbox/               Savanna, the demo game: a project that the editor opens
-templates/game/        starter for a new game in its own folder (no engine edits needed)
-docs/      plans, architecture, roadmap/checklist, conventions, agent handoff
-```
+The engine is pre-1.0. [docs/09-api-stability.md](docs/09-api-stability.md) says
+which APIs are settled and which still change, and [CHANGELOG.md](CHANGELOG.md)
+lists what changed.
 
-## Making your own game
+## What it does
 
-**Getting started:** [docs/10-getting-started.md](docs/10-getting-started.md)
-walks you through a game on a prebuilt (installed) engine: the package, a new
-project, first gameplay code, levels in the editor, shipping and upgrading.
+- **Rendering:** a render graph, PBR materials and custom GLSL shaders,
+  cascaded and point-light shadows, GPU instancing with LODs and impostors,
+  temporal anti-aliasing and HDR output. Hardware ray tracing and the DLSS,
+  FSR and XeSS upscalers are optional.
+- **Worlds:** streamed terrain, biomes, foliage, grass, rivers, lakes and roads.
+- **Atmosphere** (an optional module): sky and volumetric clouds, fog, weather,
+  water, particles, bloom and colour grading.
+- **Gameplay:** game objects and components, physics (Jolt), animation with IK
+  and ragdolls, navigation (Recast), audio, input, UI, save games and
+  multiplayer.
+- **Tools:** an editor with undo, prefabs and C++ code that reloads while it
+  runs; a world builder with erosion; an asset cooker and game packaging.
 
-Or copy `templates/game` anywhere and build it against this checkout. See
-[templates/game/README.md](templates/game/README.md):
+## Repository layout
 
-```bash
-cp -r templates/game ~/source/my-new-game && cd ~/source/my-new-game
-cmake -S . -B build -G Ninja -DVE_ENGINE_DIR=/path/to/vulkan-engine
-cmake --build build && ./build/bin/mygame
-```
+| Folder | What it is |
+|---|---|
+| `engine/` | `ve_engine`, the core library |
+| `effects/` | `ve_effects`, the optional visual effects |
+| `worldgen/` | the world builder: `ve_worldgen` and its command line, `veworld` |
+| `editor/` | `ve_editor`, the scene editing that the editor program is built on |
+| `veditor/` | `veditor`, the desktop editor, and `veplayer`, which runs a game project |
+| `testbed/` | the engine's tests, one feature at a time |
+| `templates/game/` | a starting point for a new game |
+| `tools/` | test runner, checks and asset scripts |
+| `docs/` | guides, architecture, conventions and design decisions |
 
-## Build & run
+## Build
+
+You need CMake 3.26 or later, a C++20 compiler, the Vulkan SDK (or your
+distribution's Vulkan packages with `glslc`) and, to run anything, a Vulkan 1.3
+GPU and driver. CMake downloads the other libraries when it configures. The
+editor also needs Qt 6.5 or later; without Qt it is left out and the rest builds.
+
+### Linux
 
 ```bash
 sudo apt install build-essential cmake ninja-build libvulkan-dev glslc \
                  vulkan-validationlayers libsdl2-dev libglm-dev
-cmake -S . -B build -G Ninja      # Debug (Vulkan validation on)
-cmake --build build
-cd build/testbed && ./testbed     # one engine feature at a time (testbed/README.md)
+cmake --preset debug              # or release, which builds into build-release/
+cmake --build --preset debug
+cd build/testbed && ./testbed     # pick an engine feature to look at
 ```
 
-The demo game is the project in `sandbox/`. The editor builds its C++ code, which so far
-needs Windows and Visual Studio (below); without them the editor opens it without its code.
+### Windows, Visual Studio
 
-Textures are cooked into GPU-ready files the first
-time they load; for a game with its own executable `./build/bin/vecook` cooks everything at once (see
-[docs/03-conventions.md](docs/03-conventions.md#import-assets)).
-
-Tests: `python3 tools/test.py` builds and runs the ones a change touches, `--all` the
-whole testbed. `VE_HEADLESS=1` runs anything without a window on screen (offscreen rendering).
-Headless still needs a display server for SDL's Vulkan window: on a machine
-without one, prefix `xvfb-run -a`. No GPU? Mesa's `mesa-vulkan-drivers`
-(lavapipe) renders on the CPU. Performance: `VE_BENCH=120,30` averages CPU and
-per-pass GPU times over 120 frames after 30 warm-up frames, logs them and quits
-(see [docs/04-agent-handoff.md](docs/04-agent-handoff.md#4-verification-toolkit)).
-
-### Windows
-
-Install:
-- the **[Vulkan SDK](https://vulkan.lunarg.com/sdk/home#windows)** (headers, loader, `glslc`, validation layers; the installer sets `VULKAN_SDK`);
-- **Visual Studio 2022** (the "Desktop development with C++" workload) or its Build Tools;
-- **CMake 3.26+** (Visual Studio ships one) and Git;
-- optionally Python 3 with Pillow, only to regenerate the sandbox assets.
-
-SDL2 needs nothing: if CMake doesn't find an SDL2 package (vcpkg, a development
-package on `CMAKE_PREFIX_PATH`), it builds SDL2 from source and links it
-statically. The other libraries are fetched as on Linux.
+Install the [Vulkan SDK](https://vulkan.lunarg.com/sdk/home#windows), Git and
+Visual Studio 2022 or later with the "Desktop development with C++" workload.
+Then, in a Developer PowerShell:
 
 ```powershell
-cmake --preset vs2022                          # a Visual Studio solution in build-vs/ (vs2026: VS 2026, CMake 4.2+;
-cmake --build --preset vs2022-debug            #   msvc: the newest installed) - or vs2022-release
-.\build-vs\veditor\veditor.exe sandbox           # the editor, on the demo game (needs Qt 6.5+)
-.\build-vs\veditor\veplayer.exe sandbox          # the demo game by itself
+cmake --preset msvc                      # the newest Visual Studio; or vs2022, vs2026
+cmake --build --preset msvc-release      # builds into build-vs\
+.\build-vs\veditor\veditor.exe           # the editor: make or open a project
 ```
 
-Or open the folder in Visual Studio 2022 and pick the `debug` / `release` preset
-(Ninja). Test hooks are environment variables, for example
-`$env:SAVANNA_TIME=21; .\build-vs\veditor\veplayer.exe sandbox` in PowerShell.
+Qt is found by itself in `C:\Qt\<version>\msvc2022_64`; anywhere else, set
+`CMAKE_PREFIX_PATH`.
 
-**VS Code with MSVC:** pick Editor, Play Savanna or Testbed (MSVC Debug)
-in Run and Debug (needs the C/C++ extension). It builds with the newest
-Visual Studio installed (2026, 2022: the `msvc` preset, run by the CMake that
-ships with that Visual Studio) into `build-vs\` and runs under its debugger: symbols go in
-a separate `.pdb`, so the Debug `.exe` stays small and the debugger starts
-quickly. The other F5 configurations use GCC and gdb (MinGW-w64 section below).
+### Windows, MinGW-w64
 
-#### MinGW-w64 / GCC (w64devkit) instead of Visual Studio
-
-A MinGW-w64 GCC toolchain works too, for example
-[w64devkit](https://github.com/skeeto/w64devkit), which ships GCC, CMake and
-Ninja in one folder. Put its `bin` on `PATH` and install the Vulkan SDK as above
-(nothing else is needed). Then use the Ninja presets and name the compilers, so
-CMake doesn't pick up Visual Studio's if that is also installed:
+GCC works too, for example from [w64devkit](https://github.com/skeeto/w64devkit).
+With its `bin` folder on `PATH` and the Vulkan SDK installed:
 
 ```powershell
-cmake --preset debug -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++   # or --preset release
-cmake --build --preset debug                                            # or release
-.\build\testbed\testbed.exe                                             # build-release\ for release
+cmake --preset debug -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
+cmake --build --preset debug
+.\build\testbed\testbed.exe
 ```
 
-- The executable links the GCC runtime statically, so it runs without MinGW DLLs
-  next to it; it only needs `vulkan-1.dll`, which the GPU driver installs.
-- CMake 4 (which w64devkit ships) is fine: the build raises old fetched
-  libraries' `cmake_minimum_required` for you (`CMAKE_POLICY_VERSION_MINIMUM`).
-- A build folder can't switch generators: if `build/` was configured with
-  Visual Studio before, delete it first.
-- Open a new terminal after installing the Vulkan SDK so `VULKAN_SDK` is set.
-- **VS Code:** the F5 configurations work as on Linux (same names, CMake +
-  Ninja + GCC, debugged with w64devkit's `gdb.exe`; needs the C/C++ extension).
-  Start VS Code from a terminal where `gcc`, `cmake`, `ninja`, `gdb` and
-  `VULKAN_SDK` are available, or put w64devkit's `bin` on the user `PATH`.
+A build folder can't switch generators: delete `build/` first if Visual Studio
+configured it.
 
-Games built with `ve_setup_game` get a manifest that makes UTF-8 the process
-code page (Windows 10 1903 or later), so paths with any characters work as on
-Linux. A shared SDL2 DLL, if one was found, is copied next to the executable.
+### VS Code
 
-Or in VS Code press **F5** and pick a configuration: Editor, Editor on Savanna, Play Savanna, or the Testbed.
+Press F5 to build and debug the editor or the testbed. The configurations are in
+`.vscode/launch.json` and need the C/C++ extension.
 
-The demo game's keys:
+## Make a game
 
-| Key | Action |
-|---|---|
-| WASD, mouse | move, look |
-| Shift / Space | sprint / jump |
-| F | toggle fly mode (Space/Ctrl = up/down) |
-| E or left click | pick up sunstone |
-| Q or right click | throw a rock (physics) |
-| V | shoot: leaves a bullet-hole decal where you aim |
-| T / G (hold) | fast-forward / rewind time of day |
-| R | next weather (clear → hazy → overcast → rain) |
-| Tab | release/capture mouse |
-| F1 | engine overlay: stats, per-pass GPU timings, live settings |
-| H | hide help · Esc quit |
+Games live in their own folder or repository and don't change the engine. There
+are two ways to start:
 
-## Docs
+- **A project in the editor.** Choose New in `veditor`. A project is a folder of
+  assets, shaders and C++ code that the editor builds and reloads for you.
+  Projects with their own code need Windows and Visual Studio for now. See
+  [docs/29-game-projects.md](docs/29-game-projects.md).
+- **A program of your own**, on Linux or Windows, from the template:
 
-Start with [docs/README.md](docs/README.md). The roadmap
-([docs/02-roadmap.md](docs/02-roadmap.md)) is the checklist of what's done and
-what's next. [docs/04-agent-handoff.md](docs/04-agent-handoff.md) explains how
-to continue the work.
+  ```bash
+  cp -r templates/game ~/my-game && cd ~/my-game
+  cmake -S . -B build -G Ninja -DVE_ENGINE_DIR=/path/to/vulkan-engine
+  cmake --build build && ./build/bin/mygame
+  ```
+
+[docs/10-getting-started.md](docs/10-getting-started.md) goes from nothing to a
+running game on a prebuilt engine.
+
+## Test
+
+```bash
+python3 tools/test.py             # what your change touches
+python3 tools/test.py --all       # the whole testbed
+python3 tools/test.py --tier 2    # the testbed and the editor, before a merge
+```
+
+`VE_HEADLESS=1` renders without showing a window. On a machine without a display,
+put `xvfb-run -a` in front; without a GPU, Mesa's lavapipe
+(`mesa-vulkan-drivers`) renders on the CPU.
+
+## Documentation
+
+[docs/README.md](docs/README.md) lists everything. Good places to start:
+
+- [Getting started](docs/10-getting-started.md): your first game
+- [Architecture](docs/01-architecture.md): how the engine is put together
+- [Conventions and recipes](docs/03-conventions.md): how to add a component, material or render pass
+- [Editor](docs/05-editor.md) and [worlds](docs/06-world.md)
+- [Working on the engine](docs/04-agent-handoff.md): the work loop, checks and debugging tools

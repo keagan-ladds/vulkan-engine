@@ -179,7 +179,6 @@ def pipe_radii(sk, tip, exponent=2.3, root_radius=None):
     return sk
 
 
-_depth_cache = {}
 
 
 def depth_of(sk, i):

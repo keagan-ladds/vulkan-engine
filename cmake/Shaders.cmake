@@ -29,9 +29,9 @@
 # LightVisibilityPass stored in place of computing them (ve_lighting.glsl).
 #
 # VE_SHADER_DEFINES (cache, a list such as "A;B=1") adds defines to every
-# shader: perf experiments, see docs/12-perf-tests.md.
+# shader: perf experiments, see docs/18-perf-tests.md.
 # =============================================================================
-set(VE_SHADER_DEFINES "" CACHE STRING "Extra preprocessor defines for every shader (list; perf experiments, see docs/12-perf-tests.md)")
+set(VE_SHADER_DEFINES "" CACHE STRING "Extra preprocessor defines for every shader (list; perf experiments, see docs/18-perf-tests.md)")
 
 function(ve_compile_shaders TARGET)
     cmake_parse_arguments(ARG "" "" "SOURCES;INCLUDE_DIRS" ${ARGN})
