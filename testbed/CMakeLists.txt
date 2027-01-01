@@ -12,8 +12,6 @@ if(TARGET ve_worldgen)
     target_link_libraries(testbed PRIVATE ve_worldbuilder)
 endif()
 target_include_directories(testbed PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-# A few tests borrow assets from sandbox/ (its example worlds, the fish and birds) and read them in place.
-target_compile_definitions(testbed PRIVATE TB_SANDBOX_ASSETS="${CMAKE_CURRENT_SOURCE_DIR}/../sandbox/assets")
 ve_setup_game(testbed
     ASSETS     ${CMAKE_CURRENT_SOURCE_DIR}/assets
     OUTPUT_DIR ${CMAKE_BINARY_DIR}/testbed) # its own folder, with its own assets

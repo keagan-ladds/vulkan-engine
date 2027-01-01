@@ -18,7 +18,6 @@ constexpr size_t kLevelEntrySize = 3 * 8;
 struct Writer {
     std::vector<uint8_t> bytes;
     void u32(uint32_t v) { for (int i = 0; i < 4; ++i) bytes.push_back(uint8_t(v >> (8 * i))); }
-    void u64(uint64_t v) { for (int i = 0; i < 8; ++i) bytes.push_back(uint8_t(v >> (8 * i))); }
     void pad(size_t alignment) { while (bytes.size() % alignment) bytes.push_back(0); }
     void put32(size_t at, uint32_t v) { for (int i = 0; i < 4; ++i) bytes[at + i] = uint8_t(v >> (8 * i)); }
     void put64(size_t at, uint64_t v) { for (int i = 0; i < 8; ++i) bytes[at + i] = uint8_t(v >> (8 * i)); }

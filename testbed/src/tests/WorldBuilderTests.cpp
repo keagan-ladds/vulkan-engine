@@ -1,6 +1,6 @@
 // The editor's World Builder (docs/28-world-builder.md, section 11).
 //
-// worldgen.land_file: land.json written and read again is the same land, and the sandbox's own one is kept as it is.
+// worldgen.land_file: land.json written and read again is the same land.
 // worldgen.land_editor: drawing, moving, reshaping, renaming and undo, without the map.
 // editor.world_builder: the map with a mouse and keys: draw a hill, drag it, undo, bake,
 // and a scene's terrain takes the bake over. (Its panel is in tools/test_editor.py.)
@@ -90,12 +90,6 @@ class LandFile : public Computed {
         ctx.check("and the same text", again.text() == text);
         ctx.check("a feature is one line, without the usual settings", text.find("ragged") == std::string::npos && std::count(text.begin(), text.end(), '\n') < 15, "\n" + text);
 
-        const fs::path world = fs::path(TB_SANDBOX_ASSETS) / "worlds" / "river_basin";
-        const Recipe basinRecipe = Recipe::load(world / "world.json");
-        const Land basin = Land::load(world / "layout" / "land.json", basinRecipe);
-        const Land basinAgain = Land::parse(nlohmann::json::parse(basin.text()), basinRecipe);
-        ctx.check("the river basin survives it too", basinAgain == basin && basin.features.size() > 20, std::to_string(basin.features.size()) + " features");
-
         nlohmann::json wrong = nlohmann::json::parse(kLand);
         wrong["regions"][0]["along"] = "Table";
         std::string message = "(no error)";
@@ -184,7 +178,8 @@ class LandEditing : public Computed {
 
         std::string message = "(no error)";
         try {
-            LandEditor painted(fs::path(TB_SANDBOX_ASSETS) / "worlds" / "erosion_example");
+            fs::remove(scratch.folder / "layout" / "land.json"); // (images instead: a painted world)
+            LandEditor painted(scratch.folder);
         } catch (const std::runtime_error& error) {
             message = error.what();
         }

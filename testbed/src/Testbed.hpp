@@ -106,7 +106,6 @@ public:
     // --- Runner side ------------------------------------------------------------------
     bool done() const { return m_done; }                 ///< pass() / fail() was called
     bool failed() const { return m_failed; }             ///< a check failed, or fail()
-    const std::string& testName() const { return m_name; } ///< the running test's name
 
 private:
     friend class Runner;

@@ -9,7 +9,6 @@ Writes ``terrain/menu_valley.png`` (the 1.5 km the scene's Terrain covers), ``mo
 """
 import argparse
 import json
-import math
 import os
 import sys
 
@@ -172,11 +171,6 @@ def mountain_heights(size, n):
     h += 0.9 * fbm(x, z, 9, 41, 3)
     edge = 1 - smoothstep(0.36, 0.5, np.hypot(x, z) / size)
     return x, z, (h - 1.5) * edge - 4 * (1 - edge), high
-
-
-def box_down(a, k):
-    n = a.shape[0] // k
-    return a[:n * k, :n * k].reshape(n, k, n, k).mean((1, 3))
 
 
 def mesh_object(name, x, y, z, uv, material, normals=None):

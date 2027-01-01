@@ -2,7 +2,6 @@
 
 ``dress()`` takes about two minutes; man.py keeps its result in the cache.
 """
-import math
 
 import bpy
 import numpy as np

@@ -109,7 +109,6 @@ struct AudioBus {
     /// Internal: current zone effect (smoothed) and the miniaudio nodes.
     float zoneVolume = 1.0f;
     float zoneLowpass = 20000.0f;  ///< Internal: zones' low-pass for this bus (Hz, smoothed).
-    float appliedLowpass = -1.0f;  ///< Internal: the cutoff last applied to the filter node.
     FilterPtr filter;  ///< Internal: the bus's low-pass node.
     SoundPtr group; ///< (declared last: freed first, before the filter it feeds)
 };
@@ -301,7 +300,6 @@ private:
     SoundPtr m_sound;   ///< null until play() loaded it
     FilterPtr m_filter; ///< occlusion low-pass
     float m_occluded = 0.0f, m_occlusionTarget = 0.0f, m_rayTimer = 0.0f;
-    float m_appliedLowpass = -1.0f;
 };
 
 class TypeRegistry;

@@ -271,17 +271,6 @@ def _set_visible(obj, visible):
         setattr(obj, attr, visible)
 
 
-def _mesh_object(name, verts, faces, collection=None, smooth=True):
-    mesh = bpy.data.meshes.new(name)
-    mesh.from_pydata([tuple(v) for v in verts], [], [tuple(f) for f in faces])
-    mesh.validate()
-    if smooth:
-        mesh.shade_smooth()
-    obj = bpy.data.objects.new(name, mesh)
-    hs.link_object(obj, collection or _coll())
-    return obj
-
-
 def _grid_object(name, co, nr, nc, collection=None, keep=None):
     """A structured quad grid (nr rows x nc columns of vertices, row-major ``co``) as a mesh object.
     ``keep`` (bool array of shape (nr - 1, nc - 1)) leaves out the quads where it is False."""

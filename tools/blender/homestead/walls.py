@@ -92,7 +92,6 @@ STONE = "#7f756c"
 STONE_IRON = "#9a7050"
 LICHEN = "#b4b79a"
 ALGAE = "#3c3d2b"
-TIMBER_SHELTERED = "#7d5a3c"
 
 # How each side weathers (ART_DIRECTION 3.1 rule 5 and 3.2). Shares are of the rendered face area.
 STORY = {

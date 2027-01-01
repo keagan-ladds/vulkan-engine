@@ -164,11 +164,6 @@ def normal_from_height(height, strength):
     return n * 0.5 + 0.5
 
 
-def ao_from_height(height, radius, amount):
-    """Darkens what lies below its surroundings."""
-    return np.clip(1.0 - np.clip(blur(height, radius) - height, 0, 1) * amount, 0, 1)
-
-
 def save(name, albedo, height, normal_strength, roughness, metallic=0.0, ao=None):
     os.makedirs(OUT, exist_ok=True)
     size = albedo.shape[0]

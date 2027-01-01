@@ -65,7 +65,7 @@ void main()
     if (vertexOcclusion > 0.0) tint.a = 1.0;
     base *= tint;
     float cutoff = m.params[1].w;
-#ifndef VE_PERF_NO_DISCARD // perf experiment (docs/12-perf-tests.md): no discard in the shader at all
+#ifndef VE_PERF_NO_DISCARD // perf experiment (docs/18-perf-tests.md): no discard in the shader at all
     if (cutoff > 0.0 && base.a < cutoff) discard;
 #endif
 
@@ -138,7 +138,7 @@ void main()
     }
 
     // Translucency (params[11], textures[15]): after the decals, which change the albedo.
-#ifndef VE_PERF_NO_TRANSLUCENCY // perf experiment (docs/12-perf-tests.md): code compiled out
+#ifndef VE_PERF_NO_TRANSLUCENCY // perf experiment (docs/18-perf-tests.md): code compiled out
     vec3 transmittance = veStandardTranslucency(m, uv, s);
 #else
     vec3 transmittance = vec3(0.0);

@@ -32,7 +32,6 @@ import leaves as lv  # noqa: E402
 import plants as pl  # noqa: E402
 from plants import UP, arc, blade, heading, norm, palmate, side_of, tube  # noqa: E402
 
-FLAT_UP = UP  # sprays lie in the XY plane: +Y is up the card, +Z faces the camera
 
 
 # ----------------------------------------------------------------------------------------------- subjects

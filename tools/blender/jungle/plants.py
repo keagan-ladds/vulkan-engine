@@ -843,11 +843,6 @@ def from_yup(p):
     return np.array([p[0], -p[2], p[1]])
 
 
-def to_yup(p):
-    """The inverse of :func:`from_yup`."""
-    return np.array([p[0], p[2], -p[1]])
-
-
 def wood(m, sk, group, tile, min_radius=0.0, side_scale=1.0, flare=None):
     """The bark of a tree-generator skeleton (``tools/foliage/treegen.py``) as tubes in group ``group``.
 

@@ -28,7 +28,6 @@ from common import ASSETS
 
 CACHE = human.CACHE
 ATLAS = 2048
-RNG = np.random.default_rng(12)
 
 
 # ---- sources ------------------------------------------------------------------------------------
