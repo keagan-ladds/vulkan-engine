@@ -237,6 +237,9 @@ def check_panels(env):
     """The editor's window: every panel, menus, docking, tools, keys and drops in the view."""
     folder = env.new_project("panels")
     write_assets(folder / "assets")
+    with wave.open(str(folder / "assets/audio/long.wav"), "wb") as w:  # (a minute of silence)
+        w.setparams((1, 2, 8000, 0, "NONE", ""))
+        w.writeframes(bytes(16000 * 60))
     world = folder / "assets/worlds/isle"
     (world / "layout").mkdir(parents=True)
     (world / "world.json").write_text(json.dumps({

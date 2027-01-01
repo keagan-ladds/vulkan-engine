@@ -46,8 +46,7 @@ public:
     void onDestroy() override;
 
     // ---- What ----
-    std::string mesh;              ///< glTF model (LOD chain *_LOD0.., variants, .model cooking); empty = nothing (cables only)
-    bool impostor = false;         ///< An octahedral impostor as the last LOD (far rows of poles).
+    std::string mesh;              ///< glTF model (LOD chain *_LOD0.., variants; its `.model` settings say how it changes levels, and if it has an impostor); empty = nothing (cables only)
     float viewDistance = 600.0f;   ///< Items aren't drawn beyond this (m).
     float shadowDistance = 200.0f; ///< ...and cast no shadows beyond this (m).
     bool castShadows = true;       ///< Items cast shadows.
@@ -99,6 +98,7 @@ private:
     uint64_t m_terrainVersion = 0;
     bool m_dirty = true;
     bool m_meshDirty = true;
+    uint32_t m_modelVersion = 0; ///< AssetManager::modelVersion the meshes were built at
 };
 
 class TypeRegistry;

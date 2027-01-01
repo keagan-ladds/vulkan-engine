@@ -96,6 +96,28 @@ std::vector<const TypeInfo*> TypeRegistry::all(bool components)
     return out;
 }
 
+std::vector<const TypeInfo*> TypeRegistry::assetTypes()
+{
+    std::vector<const TypeInfo*> out;
+    for (auto& e : m_entries)
+        if (m_byName[e->info.name] == e.get() && !resolve(*e)->asset.extension.empty()) out.push_back(&e->info);
+    std::sort(out.begin(), out.end(), [](const TypeInfo* a, const TypeInfo* b) {
+        return a->category != b->category ? a->category < b->category : a->asset.title < b->asset.title;
+    });
+    return out;
+}
+
+const TypeInfo* TypeRegistry::ofAsset(const std::string& path)
+{
+    const size_t dot = path.find_last_of("./\\");
+    if (dot == std::string::npos || path[dot] != '.') return nullptr;
+    const std::string extension = path.substr(dot);
+    // (From the newest: a game's type wins over one of the engine's with the same extension.)
+    for (auto it = m_entries.rbegin(); it != m_entries.rend(); ++it)
+        if (m_byName[(*it)->info.name] == it->get() && resolve(**it)->asset.extension == extension) return &(*it)->info;
+    return nullptr;
+}
+
 // -----------------------------------------------------------------------------
 // Scene types. Every other module registers its own (registerPhysicsTypes(),
 // registerAudioTypes(), ...: declared in the module's header, defined at the end

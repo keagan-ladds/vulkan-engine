@@ -94,6 +94,9 @@ public:
     /// source image, or - in a packaged game, where only the cooked copy ships -
     /// the cooked copy's full-size level decoded (TextureCook.hpp).
     ImagePixels loadPixels(const std::filesystem::path& path) const;
+    /// An image's average colour (linear RGB, as its smallest mip has it), kept
+    /// after the first time. Main thread. Negative when it can't be read.
+    glm::vec3 averageColor(const std::filesystem::path& path) const;
     /// PNG/JPG/TGA/BMP/PSD/GIF (8-bit) or HDR (float). How it's loaded (colour,
     /// data or normal map, mips, sampler...) is the file's TextureSettings:
     /// its .texture file, else its name. One texture per file.
@@ -116,6 +119,9 @@ public:
     /// cooks) it again, e.g. after its .model settings changed. Objects using
     /// the old Model keep it until they load again.
     void forgetModel(const std::filesystem::path& path);
+    /// How often forgetModel was called for this model (0 = never): what was
+    /// built from it is out of date when this changed.
+    uint32_t modelVersion(const std::filesystem::path& path) const;
     /// WAV/MP3/FLAC/OGG. stream = decode while playing (long music) instead of up front.
     std::shared_ptr<AudioClip> loadAudio(const std::filesystem::path& path, bool stream = false);
     /// A *.material file (MaterialAsset.hpp): one shared StandardMaterial per
@@ -199,6 +205,8 @@ private:
     std::vector<std::filesystem::path> m_searchPaths;
     std::unordered_map<std::string, std::shared_ptr<Texture>> m_textures;
     std::unordered_map<std::string, std::shared_ptr<Model>> m_models;
+    mutable std::unordered_map<std::string, glm::vec3> m_averages; ///< averageColor's, by path as given
+    std::unordered_map<std::string, uint32_t> m_modelVersions; ///< by path as given (modelVersion)
     std::unordered_map<std::string, std::shared_ptr<AudioClip>> m_audio;
     struct LoadedMaterial {
         std::string asset; ///< its DataAssets path

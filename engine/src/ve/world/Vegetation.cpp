@@ -248,6 +248,20 @@ float biomeDensity(const std::vector<std::pair<int, float>>& weights, const Terr
     return std::clamp(d, 0.0f, 1.0f);
 }
 
+namespace {
+/// How often the models a field names were changed ("a.gltf | b.gltf; c.gltf", "Stump = a.gltf"): what's built from them is old then.
+uint32_t modelVersions(const AssetManager& assets, const std::string& spec)
+{
+    uint32_t n = 0;
+    for (const std::string& part : str::split(spec, '|'))
+        for (const std::string& one : str::split(part, ';')) {
+            const size_t eq = one.find('=');
+            n += assets.modelVersion(str::trim(std::string_view(one).substr(eq == std::string::npos ? 0 : eq + 1)));
+        }
+    return n;
+}
+} // namespace
+
 // -----------------------------------------------------------------------------
 // FoliageType
 // -----------------------------------------------------------------------------
@@ -265,9 +279,8 @@ FoliageType::FoliageType()
 std::string FoliageType::meshKey() const
 {
     std::ostringstream key;
-    key << mesh << '|' << library << '|' << int(lodMode) << '|' << lodThresholds.x << ',' << lodThresholds.y << ','
-        << lodThresholds.z << '|' << autoLods << '|' << impostor << '|' << meshLevels << '|' << int(collision) << '|' << colliderSize.x << ','
-        << colliderSize.y << ',' << colliderSize.z << '|' << colliderUserValue << '|' << states;
+    key << mesh << '|' << library << '|' << int(collision) << '|' << colliderSize.x << ',' << colliderSize.y << ',' << colliderSize.z << '|'
+        << colliderUserValue << '|' << states << '|' << modelVersions(assets(), mesh) << '|' << modelVersions(assets(), states);
     return key.str();
 }
 
@@ -281,7 +294,7 @@ std::shared_ptr<const FoliageMeshes> FoliageType::meshes(Renderer& r)
     m_meshKey = std::move(key);
     m_windApplied = glm::vec3(-1.0f); // new meshes
     const std::string owner = "FoliageType '" + gameObject().name() + "'";
-    m_built = buildMeshes(r, mesh, library, owner, impostor);
+    m_built = buildMeshes(r, mesh, library, owner);
     // Extra states: "Name = library name or glTF path(s)"; a spec with a '.' is a file.
     m_builtStates.clear();
     for (const std::string& entry : str::split(states, ';')) {
@@ -291,7 +304,7 @@ std::shared_ptr<const FoliageMeshes> FoliageType::meshes(Renderer& r)
         std::shared_ptr<const FoliageMeshes> sm;
         if (!spec.empty()) {
             const bool file = spec.find('.') != std::string::npos;
-            sm = buildMeshes(r, file ? spec : std::string(), file ? std::string() : spec, owner + " state '" + name + "'", false);
+            sm = buildMeshes(r, file ? spec : std::string(), file ? std::string() : spec, owner + " state '" + name + "'");
             if (!sm) log::warnOnce(owner + ": state '" + name + "' has no meshes (" + spec + ")");
         }
         m_builtStates.push_back({name, sm ? sm : std::make_shared<FoliageMeshes>()});
@@ -342,7 +355,7 @@ void FoliageType::applyWind()
 }
 
 std::shared_ptr<const FoliageMeshes> FoliageType::buildMeshes(Renderer& r, const std::string& meshPath, const std::string& libraryName,
-                                                              const std::string& owner, bool bakeImpostor)
+                                                              const std::string& owner)
 {
     auto out = std::make_shared<FoliageMeshes>();
     std::vector<MeshData> hulls; // per variant, for ConvexHull
@@ -361,52 +374,19 @@ std::shared_ptr<const FoliageMeshes> FoliageType::buildMeshes(Renderer& r, const
             log::warnOnce(owner + ": " + e.what());
             return nullptr;
         }
-        auto threshold = [&](size_t level) {
-            InstanceLod l;
-            const float v = level < 3 ? lodThresholds[int(level)] : 0.0f;
-            if (lodMode == LodMode::ScreenSize) l.screenSize = std::max(v, 1e-4f);
-            else l.maxDistance = v > 0.0f ? v : FLT_MAX;
-            return l;
-        };
         std::vector<MeshData> authoredColliders;
         size_t levelCount = 0; // of the first variant (log)
+        bool impostor = false;
         for (LodVariant& v : model.variants) {
-            // Missing materials (untextured exports): plain white.
-            for (LodGeometry& g : v.levels)
-                for (auto& m : g.materials)
-                    if (!m) m = r.createStandardMaterial();
             hulls.push_back(v.levels.front().data);
-            LodChainDesc c;
-            c.name = v.name;
-            // Levels and impostors the model's cooking generated (its .model
-            // settings) come first; this component's autoLods / impostor only
-            // fill in for models cooked without them (generated at load).
-            const bool cookedLevels = v.cooked && !v.cooked->generated.empty();
-            if (cookedLevels) {
-                for (const ModelLodLevelData& g : v.cooked->generated)
-                    v.levels.push_back({g.data, g.submeshes, v.levels.front().materials});
-            } else if (v.levels.size() == 1 && autoLods > 0 && v.levels[0].submeshes.size() == 1) {
-                for (int k = 1; k <= std::min(autoLods, 2); ++k)
-                    c.simplify.push_back({.ratio = std::pow(0.35f, float(k)), .maxError = 0.08f * float(k)});
+            if (!v.collider.vertices.empty()) authoredColliders.push_back(std::move(v.collider));
+            const std::string variant = v.name;
+            LodChainDesc c = lodChainOf(r, std::move(v), variant); // (the model's settings)
+            if (out->variants.empty()) {
+                levelCount = std::min(c.levels.size() + c.simplify.size(), c.maxLevels);
+                impostor = c.impostor;
             }
-            c.cookedImpostor = v.cooked && v.cooked->impostor.valid() ? &v.cooked->impostor : nullptr;
-            if (bakeImpostor && !c.cookedImpostor)
-                log::infoOnce(owner + ": the impostor of " + meshPath + " is baked at load: add {\"impostor\": true} to " + meshPath +
-                              ".model to cook it");
-            if (levelCount == 0) levelCount = v.levels.size() + c.simplify.size();
-            c.levels = std::move(v.levels);
-            const bool withImpostor = bakeImpostor || c.cookedImpostor;
-            c.maxLevels = withImpostor ? size_t(std::clamp(meshLevels, 1, 3)) : 4;
-            c.impostor = bakeImpostor;
-            c.impostorSettings = v.impostorSettings;
-            const size_t meshCount = std::min(c.levels.size() + c.simplify.size(), c.maxLevels);
-            for (size_t i = 0; i < 4; ++i) c.switches.push_back(threshold(i));
-            // Mesh levels cut short (meshLevels): the impostor takes over the
-            // last level's range, to the end (as after LOD2).
-            if (withImpostor && meshCount == c.maxLevels) c.switches[meshCount] = threshold(3);
-            std::vector<InstanceLod> chain = buildLodChain(r, std::move(c));
-            out->variants.push_back(std::move(chain));
-            if (!v.collider.vertices.empty()) authoredColliders.push_back(v.collider);
+            out->variants.push_back(buildLodChain(r, std::move(c)));
         }
         // Authored *_COL shapes: one per variant, or one shared.
         if (collision == Collision::Auto) {
@@ -416,7 +396,7 @@ std::shared_ptr<const FoliageMeshes> FoliageType::buildMeshes(Renderer& r, const
                 log::warnOnce(owner + ": some variants have *_COL shapes and some don't: colliders ignored");
         }
         log::info("{}: {} variant(s) from {}, {} level(s){}, {} authored collider(s)", owner, model.variants.size(), meshPath,
-                  levelCount, !model.cooked.empty() ? " (cooked LODs)" : bakeImpostor ? " + impostor" : "", authoredColliders.size());
+                  levelCount, impostor ? " + impostor" : "", authoredColliders.size());
     } else {
         return nullptr;
     }
@@ -485,7 +465,8 @@ std::string Foliage::state() const
     std::string s = fieldsOf("Foliage", this);
     std::vector<FoliageType*> types;
     collect(const_cast<Foliage&>(*this), types);
-    for (FoliageType* t : types) s += t->gameObject().name() + fieldsOf("FoliageType", t);
+    for (FoliageType* t : types)
+        s += t->gameObject().name() + fieldsOf("FoliageType", t) + std::to_string(modelVersions(assets(), t->mesh) + modelVersions(assets(), t->states));
     return s;
 }
 
@@ -737,7 +718,7 @@ void Foliage::rebuild()
         // name (the default seed) and how many variants there are.
         Json fields = Json::parse(fieldsOf("FoliageType", t), nullptr, false);
         if (fields.is_object())
-            for (const char* k : {"mesh", "library", "lodThresholds", "autoLods", "impostor", "meshLevels", "lodMode", "lodDistances", "collision",
+            for (const char* k : {"mesh", "library", "collision",
                                   "colliderSize", "colliderUserValue", "colliderSurface", "viewDistance", "shadowDistance", "castShadows",
                                   "colliderDistance", "maxInstances", "farDistance", "farMaxInstances", "states", "promoteDistance", "promoteType"})
                 fields.erase(k);
@@ -830,8 +811,9 @@ std::function<float(const FoliageSample&)> Foliage::makeDensity(const std::share
     return [td, maps = env ? maps : nullptr, weights = d.weights, threshold = d.threshold, layer = d.layer,
             rules = d.environment](const FoliageSample& s) {
         const float v = biomeDensity(weights, *td, s.position);
-        // Sub-biomes (powerline corridors...) scale what the biome rules allow.
-        float density = (threshold > 0.0f ? (v >= threshold ? 1.0f : 0.0f) : v) * td->foliageFactor(layer, s.position);
+        // What the biomes allow, then what sub-biomes (oases, powerline corridors...) and water make of it.
+        float density = (threshold > 0.0f ? (v >= threshold ? 1.0f : 0.0f) : v);
+        density = td->foliageDensity(layer, s.position, density);
         // Environmental maps (moisture, shade...), only where there's anything left to thin.
         if (maps)
             for (const TerrainMapRule& r : rules) {
@@ -925,9 +907,10 @@ std::string GrassLayer::state() const
 {
     // What needs new textures / meshes / shaders (the rest is applied live).
     std::ostringstream s;
-    s << mesh << '|' << lodDistances.x << ',' << lodDistances.y << ',' << lodDistances.z << '|' << texture << '|' << cards
+    if (!mesh.empty()) s << mesh << '|' << modelVersions(assets(), mesh) << '|' << maxHeight << '|'; // (its LODs change by size)
+    s << texture << '|' << cards
       << '|' << bladesPerClump << '|' << bladeSegments << '|' << bladeCurve << '|' << clumpRadius << '|' << fragmentShader << '|' << biomes << '|' << tintBiomes << '|' << biomeThreshold
-      << '|' << minGroundHeight << '|' << maxGroundHeight << '|' << maxSlope << '|' << inWater << ',' << minWaterDepth << ','
+      << '|' << environment << '|' << minGroundHeight << '|' << maxGroundHeight << '|' << maxSlope << '|' << inWater << ',' << minWaterDepth << ','
       << maxWaterDepth << '|' << patchFrequency << '|'
       << patchContrast << '|' << patchOffset << '|' << colorFrequency << '|' << heightFrequency << '|' << heightVariation
       << '|' << seed << '|' << maskResolution << '|' << castShadows << '|' << activeInHierarchy();
@@ -1141,11 +1124,14 @@ std::function<glm::vec4(glm::vec2)> GrassLayer::makeMask(const std::shared_ptr<c
             }
         return sum / 16.0f;
     };
-    auto live = [=](glm::vec2 p) {
+    auto live = [=, layer = name()](glm::vec2 p) {
         const float h = td->height(p.x, p.y);
         if (h < c.minGroundHeight || h > c.maxGroundHeight) return glm::vec4(0.0f);
         float density = biomeDensity(weights, *td, p);
         if (c.biomeThreshold > 0.0f) density = density >= c.biomeThreshold ? 1.0f : 0.0f;
+        const glm::vec2 sub = td->grassDensity(layer, p, density, c.inWater); // (sub-biomes: other, shorter grass; water clearing)
+        density = sub.x;
+        if (density <= 0.0f) return glm::vec4(0.0f);
         if (c.maxSlope < 1.0f) density *= 1.0f - glm::smoothstep(c.maxSlope - 0.05f, c.maxSlope + 0.05f, 1.0f - td->normal(p.x, p.y).y);
         if (c.patchFrequency > 0.0f)
             density *= std::clamp(noise::fbm(p * c.patchFrequency, 2, 61 + s) * c.patchContrast - c.patchOffset, 0.0f, 1.0f);
@@ -1156,8 +1142,6 @@ std::function<glm::vec4(glm::vec2)> GrassLayer::makeMask(const std::shared_ptr<c
             const float lo = c.minWaterDepth, hi = std::max(c.maxWaterDepth, lo);
             density *= w.wet ? glm::smoothstep(lo - 0.05f, lo + 0.05f, w.depth) * (1.0f - glm::smoothstep(hi - 0.05f, hi + 0.05f, w.depth)) : 0.0f;
         }
-        const glm::vec2 sub = td->grassFactors(p, c.inWater); // sub-biomes: thinner / shorter grass; water clearing
-        density *= sub.x;
         if (maps)
             for (const TerrainMapRule& r : rules) {
                 if (density <= 0.0f) break;
@@ -1335,7 +1319,9 @@ void GrassLayer::rebuild()
                 lod.texture = overrideTexture;
                 for (const auto& m : g.materials)
                     if (!lod.texture && m && m->texture(0)) lod.texture = m->texture(0);
-                lod.maxDistance = i < 3 ? lodDistances[int(i)] : FLT_MAX;
+                // The model's switches are screen sizes: where the tallest clump has that size in a 60 degree view.
+                const float fraction = i < 3 ? v.settings.lodSwitches[int(i)] : 0.0f;
+                lod.maxDistance = fraction > 1e-4f ? 0.5f * std::max(maxHeight, 0.01f) * std::sqrt(3.0f) / fraction : FLT_MAX;
                 d.lods.push_back(std::move(lod));
             }
         } catch (const std::exception& e) {
@@ -1365,7 +1351,12 @@ std::vector<FieldChoice> libraryChoices()
 
 std::vector<FieldChoice> environmentChoices()
 {
-    return {{"moisture", "0..1"}, {"shade", "0..1"}, {"slope", "0..1"}, {"flow", "0..1"}, {"waterDistance", "m"}};
+    return {{"moisture", "0 dry .. 1 wet", 0.0f, 1.0f, {}},
+            {"shade", "0 open .. 1 a gorge", 0.0f, 1.0f, {}},
+            {"slope", "0 flat .. 1 vertical", 0.0f, 1.0f, {}},
+            {"flow", "0 a ridge .. 1 a big river", 0.0f, 1.0f, {}},
+            {"waterDistance", "metres to the nearest water", 0.0f, 1024.0f, "m"},
+            {"waterDepth", "metres of water over the ground", 0.0f, 32.0f, "m"}};
 }
 
 // Why a scene has no Foliage, FoliageType and GrassLayer of its own.
@@ -1414,14 +1405,9 @@ void registerVegetationTypes(TypeRegistry& r)
     // (Described for .foliage and .grass files; TerrainPlants makes the objects.)
     r.add<FoliageType>("FoliageType", [](TypeBuilder<FoliageType>& t) {
         t.codeOnly(kPlants);
-        t.category("World");
-        t.field("mesh", &FoliageType::mesh).assets(".gltf .glb").list("|;").tooltip("glTF with *_LOD0, *_LOD1... (and *_COL) nodes; several = more variants. (A value written 'lod0.glb; lod1.glb' is one variant's levels.)");
+        t.category("World").asset({.extension = ".foliage", .title = "Plant", .folder = "foliage"});
+        t.field("mesh", &FoliageType::mesh).assets(".gltf .glb").list("|;").tooltip("glTF with *_LOD0, *_LOD1... (and *_COL) nodes; several = more variants. (A value written 'lod0.glb; lod1.glb' is one variant's levels.) Its LODs and impostor are the model's own settings");
         t.field("library", &FoliageType::library).choices(libraryChoices).tooltip("MeshLibrary name (meshes built in code); used when mesh is empty");
-        t.enumField("lodMode", &FoliageType::lodMode, {"Screen size", "Distance"});
-        t.field("lodThresholds", &FoliageType::lodThresholds).tooltip("LOD0->1, 1->2, 2->3: screen fraction or metres");
-        t.field("autoLods", &FoliageType::autoLods).range(0.0f, 2.0f).tooltip("one-level meshes: add simplified levels");
-        t.field("impostor", &FoliageType::impostor);
-        t.field("meshLevels", &FoliageType::meshLevels).range(1.0f, 3.0f).tooltip("with an impostor: mesh levels before it (1 = LOD0, then the impostor)");
         t.field("windSway", &FoliageType::windSway).range(0.0f, 0.5f).speed(0.002f).tooltip("m the top moves per m/s of wind (0 = still)");
         t.field("windFlutter", &FoliageType::windFlutter).range(0.0f, 0.05f).speed(0.0005f).tooltip("quick shaking of the leaves, m per m/s");
         t.field("windBranch", &FoliageType::windBranch).range(0.0f, 0.5f).speed(0.002f).tooltip("m a branch tip swings per m/s of wind (models with painted wind weights)");
@@ -1441,8 +1427,8 @@ void registerVegetationTypes(TypeRegistry& r)
         t.field("maxSlope", &FoliageType::maxSlope).range(0.0f, 1.0f).speed(0.01f);
         t.field("clusterFrequency", &FoliageType::clusterFrequency).range(0.0f, 1.0f).speed(0.0005f);
         t.field("clusterCoverage", &FoliageType::clusterCoverage).range(0.0f, 1.0f).speed(0.01f);
-        t.field("environment", &FoliageType::environment).texts(",", ':', "from..to, ~ fades over").choices(environmentChoices)
-            .tooltip("where it grows by the environment maps: 0.5..1, or 0..80~20 to fade out over 20 more");
+        t.field("environment", &FoliageType::environment).ranges("all must hold").choices(environmentChoices)
+            .tooltip("where it grows, and where not, by the terrain's environment maps (Bake maps on the Terrain); none = everywhere");
         t.field("avoid", &FoliageType::avoid).weights("m to keep away", 0.0f, 1000.0f).choices(foliageLayerChoices, true).tooltip("keep this far from earlier layers");
         t.field("minScale", &FoliageType::minScale).range(0.01f, 100.0f).speed(0.01f);
         t.field("maxScale", &FoliageType::maxScale).range(0.01f, 100.0f).speed(0.01f);
@@ -1458,7 +1444,7 @@ void registerVegetationTypes(TypeRegistry& r)
             .tooltip("> viewDistance: drawn on to here (m) as impostors from per-sector far lists (no colliders); 0 = off");
         t.field("farMaxInstances", &FoliageType::farMaxInstances).range(0.0f, 1e7f).tooltip("0 = estimate");
         t.field("seed", &FoliageType::seed).tooltip("0 = from the object name");
-        t.field("states", &FoliageType::states).assets(".gltf .glb").texts(";", '=', "model or MeshLibrary name").tooltip("extra looks by name (Picked, Burnt): a model file, or a MeshLibrary name. They get no impostor of their own");
+        t.field("states", &FoliageType::states).assets(".gltf .glb").texts(";", '=', "model or MeshLibrary name").tooltip("extra looks by name (Picked, Burnt): a model file, or a MeshLibrary name.");
         t.field("promoteDistance", &FoliageType::promoteDistance).range(0.0f, 200.0f)
             .tooltip("> 0: instances this close to the player become GameObjects (with a FoliageLink)");
         t.field("promoteType", &FoliageType::promoteType).choices(classChoices).tooltip("registered GameObject type to promote to (empty = plain)");
@@ -1525,9 +1511,8 @@ void registerVegetationTypes(TypeRegistry& r)
     });
     r.add<GrassLayer>("GrassLayer", [](TypeBuilder<GrassLayer>& t) {
         t.codeOnly(kPlants);
-        t.category("World");
+        t.category("World").asset({.extension = ".grass", .title = "Grass", .folder = "grass"});
         t.field("mesh", &GrassLayer::mesh).assets(".gltf .glb").list("|;").tooltip("empty = procedural blades; glTF with *_LOD0, *_LOD1... nodes");
-        t.field("lodDistances", &GrassLayer::lodDistances).tooltip("switch distances LOD0->1, 1->2, 2->3 (m)");
         t.field("lodBlend", &GrassLayer::lodBlend).range(0.0f, 50.0f).speed(0.1f);
         t.field("texture", &GrassLayer::texture).assets(".png .jpg .jpeg .tga").tooltip("overrides the mesh texture; card texture");
         t.field("cards", &GrassLayer::cards).range(0.0f, 8.0f).tooltip("no mesh: crossed quads textured with `texture`");
@@ -1549,8 +1534,8 @@ void registerVegetationTypes(TypeRegistry& r)
         t.field("maxTilt", &GrassLayer::maxTilt).range(0.0f, 1.5f).speed(0.01f);
         t.field("sway", &GrassLayer::sway).range(0.0f, 5.0f).speed(0.01f);
         t.field("fragmentShader", &GrassLayer::fragmentShader).tooltip("blades: custom fragment shader (empty = engine)");
-        t.field("environment", &GrassLayer::environment).texts(",", ':', "from..to, ~ fades over").choices(environmentChoices)
-            .tooltip("where it grows by the environment maps: 0.5..1, or 0..80~20 to fade out over 20 more");
+        t.field("environment", &GrassLayer::environment).ranges("all must hold").choices(environmentChoices)
+            .tooltip("where it grows, and where not, by the terrain's environment maps (Bake maps on the Terrain); none = everywhere");
         t.field("biomes", &GrassLayer::biomes).weights("density", -1.0f, 1.0f).choices(biomeWeightChoices).tooltip("how dense it grows in each terrain biome (none = everywhere)");
         t.field("biomeThreshold", &GrassLayer::biomeThreshold).range(0.0f, 1.0f).speed(0.01f);
         t.field("minGroundHeight", &GrassLayer::minGroundHeight);

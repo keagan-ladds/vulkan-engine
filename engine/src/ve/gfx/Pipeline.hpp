@@ -64,6 +64,10 @@ public:
     PipelineBuilder& depthAttachment(VkFormat format);                  ///< The depth attachment's format.
     PipelineBuilder& depthTest(bool test, bool write, VkCompareOp op);  ///< Depth test / write and comparison.
     PipelineBuilder& dynamicDepthBias(bool enable);                     ///< Depth bias set per draw (shadow maps).
+    /// A fixed depth bias. Positive is nearer with the engine's reversed depth.
+    /// @param constant in steps of the depth format
+    /// @param slope times the surface's depth slope per pixel
+    PipelineBuilder& depthBias(float constant, float slope);
     PipelineBuilder& depthClamp(bool enable);                           ///< Clamp depth instead of clipping (needs the feature).
     PipelineBuilder& layout(VkPipelineLayout layout);                   ///< The pipeline layout (required).
 

@@ -25,6 +25,7 @@
 #include <QSignalBlocker>
 #include <QStyle>
 #include <QStyleOptionComboBox>
+#include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
 #include <QWheelEvent>
@@ -275,6 +276,30 @@ bool takes(const std::string& filter, const std::string& path)
     return QString::fromStdString(filter).split(' ', Qt::SkipEmptyParts).contains(extension);
 }
 
+/// Goes to the asset a field names.
+class GoToButton : public QToolButton {
+public:
+    explicit GoToButton(Shell& shell)
+    {
+        setObjectName("goToAsset");
+        setText(QString(QChar(0x2197)));
+        setFixedWidth(20);
+        setAsset({});
+        connect(this, &QToolButton::clicked, this, [this, &shell] { goToAsset(shell, std::string(m_asset), this); });
+    }
+    /// @param path "" = the field names none
+    void setAsset(const std::string& path)
+    {
+        if (path == m_asset && !toolTip().isEmpty()) return;
+        m_asset = path;
+        setEnabled(!path.empty());
+        setToolTip(path.empty() ? "Goes to the file, once there is one" : "Go to " + QString::fromStdString(path));
+    }
+
+private:
+    std::string m_asset;
+};
+
 class TextField : public FieldWidget {
 public:
     TextField(Shell& shell, const FieldInfo& f) : m_filter(f.assetFilter)
@@ -293,6 +318,8 @@ public:
         browse->setText("...");
         browse->setToolTip("Choose a file");
         layout->addWidget(browse);
+        m_goTo = new GoToButton(shell);
+        layout->addWidget(m_goTo);
         connect(browse, &QToolButton::clicked, this, [this, &shell] {
             if (const auto path = pickAsset(this, shell.editor(), "Choose a file", m_filter, m_edit->text().toStdString())) set(QString::fromStdString(*path));
         });
@@ -301,6 +328,7 @@ public:
     {
         const QString text = value.is_string() ? QString::fromStdString(value.get<std::string>()) : QString();
         if (!busy() && text != m_edit->text()) m_edit->setText(text);
+        if (m_goTo && !busy()) m_goTo->setAsset(text.toStdString());
     }
     bool busy() const override { return m_edit->hasFocus(); }
 
@@ -329,6 +357,7 @@ private:
         onDone();
     }
     QLineEdit* m_edit;
+    GoToButton* m_goTo = nullptr; ///< (a field for files)
     std::string m_filter;
     bool m_changed = false;
 };
@@ -360,6 +389,9 @@ public:
         m_value = now;
         m_checked.start();
         const auto names = m_names();
+        const auto named = std::find_if(names.begin(), names.end(), [&](const ve::FieldChoice& c) { return c.value == value; });
+        m_asset = named == names.end() ? std::string() : named->asset;
+        m_files = std::any_of(names.begin(), names.end(), [](const ve::FieldChoice& c) { return !c.asset.empty(); });
         const bool known = value.empty() || m_others || std::any_of(names.begin(), names.end(), [&](const ve::FieldChoice& c) { return c.value == value; });
         if (known == m_unknown) {
             m_unknown = !known;
@@ -369,6 +401,9 @@ public:
         update();
     }
     bool open() const { return m_choosing || view()->isVisible(); }
+    /// The file the name stands for ("" = none), and whether any of the names stands for one.
+    const std::string& asset() const { return m_asset; }
+    bool files() const { return m_files; }
 
     /// Asks for a name that isn't listed.
     static std::optional<QString> typeName(QWidget* parent)
@@ -423,7 +458,8 @@ private:
     }
 
     Names m_names;
-    bool m_none, m_others, m_unknown = false, m_choosing = false;
+    bool m_none, m_others, m_unknown = false, m_choosing = false, m_files = false;
+    std::string m_asset;
     QString m_value;
     QElapsedTimer m_checked;
 };
@@ -439,24 +475,32 @@ std::vector<ve::FieldChoice> namesFor(const FieldWidget& widget, const FieldInfo
 
 class ChoiceField : public FieldWidget {
 public:
-    explicit ChoiceField(const FieldInfo& f) : m_field(f)
+    ChoiceField(Shell& shell, const FieldInfo& f) : m_field(f)
     {
         m_box = new ChoiceBox([this] { return namesFor(*this, m_field); }, true, f.otherNames);
         m_box->onPick = [this](const std::string& name) {
             onChange(name);
             onDone();
         };
-        rowLayout(this)->addWidget(m_box);
+        auto* layout = rowLayout(this);
+        layout->addWidget(m_box, 1);
+        m_goTo = new GoToButton(shell);
+        m_goTo->hide();
+        layout->addWidget(m_goTo);
     }
     void show(const Json& value, bool) override
     {
-        if (!busy()) m_box->setValue(value.is_string() ? value.get<std::string>() : std::string());
+        if (busy()) return;
+        m_box->setValue(value.is_string() ? value.get<std::string>() : std::string());
+        m_goTo->setVisible(m_box->files());
+        m_goTo->setAsset(m_box->asset());
     }
     bool busy() const override { return m_box->open(); }
 
 private:
     FieldInfo m_field;
     ChoiceBox* m_box;
+    GoToButton* m_goTo;
 };
 
 // A string of several items (ve/scene/FieldList.hpp): a row for each, and a button for one more.
@@ -502,7 +546,8 @@ public:
     bool busy() const override
     {
         return m_choosing || std::any_of(m_rows.begin(), m_rows.end(), [](const Row& r) {
-            return (r.choice && r.choice->open()) || (r.name && r.name->hasFocus()) || (r.number && r.number->busy()) || (r.text && r.text->hasFocus());
+            const auto editing = [](const NumberBox* n) { return n && n->busy(); };
+            return (r.choice && r.choice->open()) || (r.side && r.side->view()->isVisible()) || editing(r.low) || editing(r.high) || editing(r.soft) || (r.name && r.name->hasFocus()) || (r.number && r.number->busy()) || (r.text && r.text->hasFocus());
         });
     }
 
@@ -524,6 +569,9 @@ private:
         QLineEdit* name = nullptr;    ///< any text
         NumberBox* number = nullptr;
         QLineEdit* text = nullptr;    ///< its value, a text
+        QComboBox* side = nullptr;    ///< a range: within or not
+        NumberBox *low = nullptr, *high = nullptr, *soft = nullptr;
+        GoToButton* goTo = nullptr;   ///< to its file, where items can have one
     };
 
     /// Whether the items are files (else, with a filter, their values can be).
@@ -563,7 +611,8 @@ private:
         QMenu menu(this);
         const auto names = namesFor(*this, m_field);
         for (const ve::FieldChoice& c : names) {
-            if (std::any_of(m_items.begin(), m_items.end(), [&](const ve::FieldItem& i) { return i.name == c.value; })) continue;
+            // (A range can be there twice: within one, and not within another.)
+            if (m_field.list.value != Value::Range && std::any_of(m_items.begin(), m_items.end(), [&](const ve::FieldItem& i) { return i.name == c.value; })) continue;
             const QString name = QString::fromStdString(c.value);
             menu.addAction(QString(name).replace('&', "&&") + (c.note.empty() ? "" : "    " + QString::fromStdString(c.note)))->setData(name);
         }
@@ -579,7 +628,9 @@ private:
             name = chosen->data().isValid() ? std::optional(chosen->data().toString()) : ChoiceBox::typeName(this);
         if (!self) return;
         m_choosing = false;
-        if (name) add({name->toStdString(), m_field.list.value == Value::Number ? number(m_field.list.standard) : std::string()});
+        if (!name) return;
+        const std::string chosen = name->toStdString();
+        add({chosen, m_field.list.value == Value::Number ? number(m_field.list.standard) : m_field.list.value == Value::Range ? wholeRange(chosen) : std::string()});
     }
     void addFile(const std::string& path)
     {
@@ -590,6 +641,21 @@ private:
     {
         m_items.push_back(std::move(item));
         changed();
+    }
+
+    // A range's row: "!moisture" is the name of one that is turned round.
+    static bool turned(const std::string& name) { return name.starts_with('!'); }
+    static std::string plain(const std::string& name) { return turned(name) ? name.substr(1) : name; }
+    ve::FieldChoice choiceOf(const std::string& name) const
+    {
+        for (const ve::FieldChoice& c : namesFor(*this, m_field))
+            if (c.value == plain(name)) return c;
+        return {plain(name), {}, 0.0f, 0.0f, {}};
+    }
+    std::string wholeRange(const std::string& name) const
+    {
+        const ve::FieldChoice c = choiceOf(name);
+        return ve::FieldRange{c.min, c.max > c.min ? c.max : c.min + 1.0f}.text();
     }
 
     static std::string number(double value) { return QString::number(value, 'g', 6).toStdString(); }
@@ -663,6 +729,11 @@ private:
             } else if (m_field.choices) {
                 r.choice = new ChoiceBox([this] { return namesFor(*this, m_field); }, false, m_field.otherNames);
                 r.choice->onPick = [this, i](const std::string& name) {
+                    if (m_field.list.value == Value::Range) { // (another map: other numbers)
+                        m_items[i] = {(turned(m_items[i].name) ? "!" : "") + name, wholeRange(name)};
+                        QTimer::singleShot(0, this, [this] { changed(); }); // (the row that calls is replaced)
+                        return;
+                    }
                     m_items[i].name = name;
                     changed(false);
                 };
@@ -685,6 +756,17 @@ private:
                 };
                 r.number->onDone = [this] { onDone(); };
                 row->addWidget(r.number, 1);
+            } else if (list.value == Value::Range) {
+                r.side = new ListBox;
+                r.side->setObjectName("rangeSide");
+                r.side->addItems({"within", "not within"});
+                r.side->setCurrentIndex(turned(item.name) ? 1 : 0);
+                r.side->setToolTip("Only where it is from the first number to the second, or only where it isn't");
+                connect(r.side, &QComboBox::activated, this, [this, i](int index) {
+                    m_items[i].name = (index == 1 ? "!" : "") + plain(m_items[i].name);
+                    changed(false);
+                });
+                row->addWidget(r.side, 2);
             } else if (list.value == Value::Text) {
                 r.text = edit(i, &ve::FieldItem::value);
                 r.text->setPlaceholderText(QString::fromStdString(list.valueName));
@@ -706,14 +788,77 @@ private:
                     row->addWidget(move);
                 }
             }
+            if (!m_field.assetFilter.empty() || r.choice) {
+                r.goTo = new GoToButton(m_shell);
+                r.goTo->setVisible(!r.choice);
+                row->addWidget(r.goTo);
+            }
             row->addWidget(button("listRemove", QString(QChar(0x00d7)), "Remove it", [this, i] {
                 m_items.erase(m_items.begin() + std::ptrdiff_t(i));
                 changed();
             }));
+            if (list.value == Value::Range) r.holder = withNumbers(r, i);
             m_layout->insertWidget(int(i), r.holder);
             m_rows.push_back(r);
             mark(m_rows.back());
         }
+    }
+
+    /// A range's row with its numbers in a second line under it.
+    QWidget* withNumbers(Row& r, size_t i)
+    {
+        auto* both = new QWidget;
+        both->setObjectName("rangeRow");
+        auto* lines = new QVBoxLayout(both);
+        lines->setContentsMargins(0, 0, 0, 4);
+        lines->setSpacing(2);
+        lines->addWidget(r.holder);
+        auto* numbers = new QWidget;
+        auto* row = rowLayout(numbers);
+        row->setSpacing(4);
+        const ve::FieldChoice c = choiceOf(m_items[i].name);
+        const auto range = ve::FieldRange::parse(m_items[i].value);
+        const auto word = [&](const QString& text) {
+            auto* l = new QLabel(text);
+            l->setObjectName("dim");
+            row->addWidget(l);
+        };
+        const QString unit = c.unit.empty() ? QString() : " (" + QString::fromStdString(c.unit) + ")";
+        const auto box = [&](const char* name, float value, const QString& tip) {
+            auto* n = new NumberBox(c.max > c.min && c.max - c.min <= 20.0f ? 0.01 : 1.0);
+            n->setObjectName(name);
+            if (c.max > c.min) n->setRange(std::min(c.min, value), std::max(c.max, value));
+            n->setToolTip(tip + unit);
+            row->addWidget(n, 1);
+            return n;
+        };
+        const ve::FieldRange now = range.value_or(ve::FieldRange{c.min, c.max});
+        word("from");
+        r.low = box("rangeLow", now.low, "The smallest value");
+        r.low->show(now.low);
+        word("to");
+        r.high = box("rangeHigh", now.high, "The largest value");
+        r.high->show(now.high);
+        word("fades over");
+        r.soft = box("rangeSoft", std::max(now.soft, 0.0f), "How far beyond either end it takes to fade");
+        // (Not said: a tenth of the range, and shown so until it is changed.)
+        r.soft->show(now.soft >= 0.0f ? now.soft : 0.1f * (now.high - now.low));
+        if (!c.unit.empty()) word(QString::fromStdString(c.unit));
+        for (NumberBox* n : {r.low, r.high, r.soft}) {
+            n->onChange = [this, i, low = r.low, high = r.high, soft = r.soft, n] {
+                const auto before = ve::FieldRange::parse(m_items[i].value);
+                // (An end moved past the other takes it along.)
+                if (low->value() > high->value()) (n == low ? high : low)->show(n->value());
+                ve::FieldRange to{float(low->value()), float(high->value())};
+                if (n == soft || (before && before->soft >= 0.0f)) to.soft = float(soft->value());
+                else soft->show(0.1f * (to.high - to.low));
+                m_items[i].value = to.text();
+                changed(false, false);
+            };
+            n->onDone = [this] { onDone(); };
+        }
+        lines->addWidget(numbers);
+        return both;
     }
 
     /// Shows whether what a row names is there.
@@ -722,7 +867,11 @@ private:
         const size_t i = size_t(&r - m_rows.data());
         if (i >= m_items.size()) return;
         const std::string& name = m_items[i].name;
-        if (r.choice) r.choice->setValue(name);
+        if (r.choice) r.choice->setValue(m_field.list.value == Value::Range ? plain(name) : name);
+        if (r.goTo) {
+            if (r.choice) r.goTo->setVisible(r.choice->files());
+            r.goTo->setAsset(r.choice ? r.choice->asset() : r.file ? name : m_items[i].value.find('.') != std::string::npos ? m_items[i].value : std::string());
+        }
         if (!r.file) return;
         const std::vector<std::string> all = m_shell.editor().listAssets(m_field.assetFilter);
         const bool missing = !all.empty() && std::find(all.begin(), all.end(), name) == all.end(); // (none: the folders are still being read)
@@ -867,7 +1016,7 @@ FieldWidget* makeFieldWidget(Shell& shell, const FieldInfo& f)
     case FieldKind::String:
     case FieldKind::Asset:
         if (!f.list.separators.empty()) return new ListField(shell, f);
-        if (f.choices) return new ChoiceField(f);
+        if (f.choices) return new ChoiceField(shell, f);
         return new TextField(shell, f);
     case FieldKind::Enum: return new EnumField(f);
     case FieldKind::Json: return new JsonField;

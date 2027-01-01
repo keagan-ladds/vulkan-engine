@@ -122,10 +122,10 @@ private:
         return calm ? calm->getComponent<ve::AudioSource>() : nullptr;
     }
 
-    ve::AmbientLayer* ambience()
+    ve::AmbiencePlayer* ambience()
     {
         ve::GameObject* calm = scene().find("Calm");
-        return calm ? calm->getComponent<ve::AmbientLayer>() : nullptr;
+        return calm ? calm->getComponent<ve::AmbiencePlayer>() : nullptr;
     }
 
     void edit()
@@ -140,9 +140,10 @@ private:
                                                                {{"type", "NoSuchType"}, {"fields", {{"answer", 42}}}}})}},
                               nullptr, "Create Lamp");
             check("an edit is an unsaved change", ed().unsavedChanges());
+            check("a mood and a layer are files", ed().createAsset("music/Quiet.mood", {{"tracks", "audio/long.wav"}}) && ed().createAsset("ambience/Hum.ambience", {{"loop", "audio/short.wav"}, {"fadeTime", 0.05f}}));
             ed().createObject({{"type", "GameObject"}, {"name", "Calm"},
-                               {"components", ve::Json::array({{{"type", "MusicMood"}, {"fields", {{"tracks", "audio/long.wav"}, {"playOnStart", true}}}},
-                                                               {{"type", "AmbientLayer"}, {"fields", {{"loop", "audio/short.wav"}, {"fadeTime", 0.05f}}}},
+                               {"components", ve::Json::array({{{"type", "MusicPlayer"}, {"fields", {{"moods", "music/Quiet.mood"}, {"mood", "Quiet"}}}},
+                                                               {{"type", "AmbiencePlayer"}, {"fields", {{"layers", "ambience/Hum.ambience"}}}},
                                                                {{"type", "AudioSource"}, {"fields", {{"clip", "audio/short.wav"}, {"spatial", false}, {"playOnStart", true}}}}})}},
                               nullptr, "Create Calm");
             m_heardSince = time().realTime;
@@ -152,7 +153,7 @@ private:
             if (m_wait < 20 || time().realTime < m_heardSince + 1.0f) return; // (the sound is 0.3 s)
             shot("edit");
             if (audio().available()) {
-                check("sounds and ambience play in Edit mode", sound() && !sound()->isPlaying() && ambience() && ambience()->playing()); // (the sound came to its end)
+                check("sounds and ambience play in Edit mode", sound() && !sound()->isPlaying() && ambience() && ambience()->playing("Hum")); // (the sound came to its end)
                 check("but no music", audio().music().currentTrack().empty() && audio().music().audibleTracks().empty());
             }
             check("the crate waits in Edit mode", std::abs(crateY() - 2.0f) < 0.01f, std::to_string(crateY()));
@@ -175,8 +176,8 @@ private:
         case 2:
             if (m_wait < 90 || time().realTime < m_heardSince + 1.0f) return;
             if (audio().available()) {
-                check("Play has the ambience", ambience() && ambience()->playing());
-                check("and the scene's music", audio().music().currentMood() == "Calm" && !audio().music().currentTrack().empty(), audio().music().currentTrack());
+                check("Play has the ambience", ambience() && ambience()->playing("Hum"));
+                check("and the scene's music", audio().music().currentMood() == "Quiet" && !audio().music().currentTrack().empty(), audio().music().currentTrack());
             }
             shot("play");
             check("the view is the game's camera", glm::distance(glm::vec3(renderer().frameData().camera.position), glm::vec3(3.0f, 41.0f, 7.0f)) < 0.1f);
@@ -195,7 +196,7 @@ private:
             check("time goes on", engine().time().timeScale == 1.0f);
             if (audio().available()) {
                 check("Stop ends the music", audio().music().currentTrack().empty() && audio().music().audibleTracks().empty());
-                check("not the ambience", ambience() && ambience()->playing());
+                check("not the ambience", ambience() && ambience()->playing("Hum"));
             }
             check("Stop puts it back", std::abs(crateY() - 2.0f) < 0.01f, std::to_string(crateY()));
             check("saved", ed().saveScene(ed().scenePath()) && !ed().unsavedChanges());
@@ -204,7 +205,7 @@ private:
             break;
         case 4:
             if (m_wait < 60) return;
-            check("ambience follows its settings after Stop", ambience() && !ambience()->playing());
+            check("ambience follows its settings after Stop", ambience() && !ambience()->playing("Hum"));
             finish();
             break;
         default: break;
@@ -372,6 +373,11 @@ private:
             check("its component is known to the inspector", ve::TypeRegistry::get().find("Spin") && ve::TypeRegistry::get().find("Spin")->isComponent);
             ed().createObject({{"type", "GameObject"}, {"name", "Fan"}, {"components", ve::Json::array({{{"type", "Spin"}, {"fields", {{"speed", 3.0f}}}}})}}, nullptr, "Create Fan");
             m_id = scene().find("Fan")->id();
+            {
+                const ve::TypeInfo* potion = ve::TypeRegistry::get().ofAsset("x.potion");
+                check("so is its kind of asset", potion && potion->asset.title == "Potion" && ed().createAsset("potions/Healing.potion"));
+                ed().openAsset("potions/Healing.potion");
+            }
             next();
             break;
         case 1: {
@@ -392,6 +398,9 @@ private:
             check("within 2 s", sinceWrite() < 2.0f, std::to_string(sinceWrite()) + " s");
             check("fields keep their values, new ones their default", field("Fan", "Spin", "speed") == 3.0f && field("Fan", "Spin", "height") == 0.5f);
             check("the object kept its id", scene().find("Fan")->id() == m_id);
+            ed().asset().refresh();
+            check("its asset is still open, as the new code has it", ed().asset().path() == "potions/Healing.potion" && ed().asset().type() && ed().asset().type() == ve::TypeRegistry::get().ofAsset("x.potion") &&
+                  ed().asset().parts().size() == 1 && ed().asset().parts()[0].fields.size() == 1);
             write("Broken.cpp", "int fine;\nint broken = nonsense;\n");
             next();
             break;

@@ -59,7 +59,7 @@ private:
     float m_time = 0.0f;
 };
 
-/// Draws every Fire component (transparent stage, additive).
+/// Draws every Fire component in the camera's view (transparent stage, additive).
 class FirePass : public ve::RenderPass {
 public:
     FirePass();
@@ -73,6 +73,8 @@ public:
 
     /// Flame particles drawn per frame at most (all fires).
     static constexpr uint32_t kMaxInstances = 4096;
+    /// Fires in the last frame it prepared: those in the camera's view.
+    uint32_t drawn() const { return m_fires; }
 
 private:
     struct Instance {

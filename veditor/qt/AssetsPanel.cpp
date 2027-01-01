@@ -24,17 +24,22 @@
 #include <QListWidget>
 #include <QMenu>
 #include <QMessageBox>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPushButton>
 #include <QScrollBar>
+#include <QSignalBlocker>
 #include <QSlider>
 #include <QSplitter>
+#include <QStyle>
 #include <QTreeWidget>
 #include <QUrl>
 #include <QVBoxLayout>
 
 #include <algorithm>
 #include <filesystem>
+
+#include <utility>
 
 namespace veditor {
 
@@ -51,22 +56,26 @@ constexpr int kPicture = 128; ///< tiles' pictures are made at this size (pixels
 
 QString leaf(const std::string& path) { return QString::fromStdString(path.substr(path.rfind('/') + 1)); }
 
-QColor colorOf(AssetType type)
+QColor colorOf(uint32_t c) // (ABGR)
 {
-    const uint32_t c = ve::assetTypeColor(type); // (ABGR)
     return QColor(int(c & 0xff), int(c >> 8 & 0xff), int(c >> 16 & 0xff));
 }
 
-bool placeable(AssetType t) { return t == AssetType::Model || t == AssetType::Prefab || t == AssetType::Audio || t == AssetType::Texture; }
-bool hasEditor(AssetType t) { return t == AssetType::Material || t == AssetType::Biome || t == AssetType::SubBiome || t == AssetType::Foliage || t == AssetType::Grass; }
+/// A slider that goes to where it is clicked.
+class SeekSlider : public QSlider {
+public:
+    SeekSlider() : QSlider(Qt::Horizontal) {}
 
-// "Textures" -> "Texture"
-QString kindName(AssetType type)
-{
-    QString name = ve::assetTypeName(type);
-    if (type != AssetType::Grass && name.endsWith('s')) name.chop(1);
-    return name;
-}
+protected:
+    void mousePressEvent(QMouseEvent* e) override
+    {
+        if (e->button() == Qt::LeftButton) setValue(QStyle::sliderValueFromPosition(minimum(), maximum(), int(e->position().x()), width()));
+        QSlider::mousePressEvent(e); // (the handle is under the mouse now: a drag goes on from there)
+    }
+};
+
+bool placeable(AssetType t) { return t == AssetType::Model || t == AssetType::Prefab || t == AssetType::Audio || t == AssetType::Texture; }
+bool hasEditor(AssetType t) { return t == AssetType::Material || t == AssetType::Biome || t == AssetType::SubBiome || t == AssetType::Foliage || t == AssetType::Grass || t == AssetType::Custom; }
 
 QPixmap emptyTile()
 {
@@ -76,15 +85,16 @@ QPixmap emptyTile()
 }
 
 /// The tile of a file without a picture: its type's tag.
-QPixmap badge(AssetType type)
+QPixmap badge(const std::string& path)
 {
-    static std::map<AssetType, QPixmap> made;
-    auto [it, added] = made.try_emplace(type);
+    const ve::AssetKind kind = ve::assetKindOf(path);
+    static std::map<std::pair<std::string, uint32_t>, QPixmap> made;
+    auto [it, added] = made.try_emplace({kind.badge, kind.color});
     if (!added) return it->second;
     QPixmap tile = emptyTile();
     QPainter p(&tile);
     p.setRenderHint(QPainter::Antialiasing);
-    const QColor color = colorOf(type);
+    const QColor color = colorOf(kind.color);
     QColor fill = color;
     fill.setAlpha(45);
     p.setBrush(fill);
@@ -94,7 +104,7 @@ QPixmap badge(AssetType type)
     font.setPixelSize(28);
     font.setBold(true);
     p.setFont(font);
-    p.drawText(tile.rect(), Qt::AlignCenter, ve::assetTypeBadge(type));
+    p.drawText(tile.rect(), Qt::AlignCenter, QString::fromStdString(kind.badge));
     p.end();
     return it->second = tile;
 }
@@ -163,6 +173,27 @@ protected:
     }
 };
 
+/// The kinds of files that can be made, a menu for each category (World, Audio, a game's own).
+/// @param folder where they are made; "" = each kind's usual folder
+void fillNew(Shell& shell, QMenu& menu, const std::string& folder)
+{
+    std::map<std::string, QMenu*> categories;
+    for (const ve::TypeInfo* type : ve::TypeRegistry::get().assetTypes()) { // (sorted by category)
+        QMenu*& category = categories[type->category];
+        if (!category) category = menu.addMenu(QString::fromStdString(type->category));
+        const std::string extension = type->asset.extension;
+        QAction* action = category->addAction(QString::fromStdString(type->asset.title) + "...", [&shell, extension, folder] {
+            const std::string path = askNewAsset(shell, extension, folder);
+            if (path.empty()) return;
+            shell.editor().openAsset(path);
+            shell.editor().browseTo(path);
+        });
+        action->setObjectName("new" + QString::fromStdString(extension));
+        action->setToolTip("A " + QString::fromStdString(extension) + " file");
+        action->setEnabled(shell.editor().mode() == ve::Editor::Mode::Edit);
+    }
+}
+
 class AssetsPanel : public QWidget {
 public:
     explicit AssetsPanel(Shell& shell) : m_shell(shell), m_editor(shell.editor())
@@ -174,7 +205,7 @@ public:
         m_search->setMaximumWidth(260);
         m_type = new QComboBox;
         m_type->addItem("All types", -1);
-        for (int t = 0; t <= int(AssetType::Other); ++t) m_type->addItem(ve::assetTypeName(AssetType(t)), t);
+        fillTypes();
         auto* size = new QSlider(Qt::Horizontal);
         size->setRange(40, kPicture);
         size->setMaximumWidth(120);
@@ -223,6 +254,7 @@ public:
             if (m_filling || !item || item->data(kFolder).toBool()) return;
             m_selected = item->data(kPath).toString().toStdString();
             m_editor.browseTo(m_selected);
+            m_requests = m_editor.browseRequests(); // (our own)
             fillDetails();
         });
         connect(m_tiles, &QListWidget::itemActivated, this, [this](QListWidgetItem* item) {
@@ -235,6 +267,7 @@ public:
         shell.viewport().onDrag = [this](Viewport::Drag what, const QMimeData* dragged, glm::vec2 pixel) { return overView(what, dragged, pixel); };
         fillDetails();
         shell.every(0.2, this, [this] { refresh(); });
+        shell.every(0.05, this, [this] { showPlayer(); });
     }
     ~AssetsPanel() override
     {
@@ -247,17 +280,38 @@ private:
 
     void refresh()
     {
-        if (m_editor.browsedAsset() != m_selected) reveal(m_editor.browsedAsset()); // ("Show in browser" somewhere else)
+        if (std::exchange(m_requests, m_editor.browseRequests()) != m_editor.browseRequests()) reveal(m_editor.browsedAsset()); // (a button somewhere else)
         if (!isVisible()) return;
         const std::vector<AssetFile>& files = m_editor.assetFiles(); // (also keeps the list fresh)
         if (m_version != m_editor.assetListVersion()) {
             m_version = m_editor.assetListVersion();
+            fillTypes();
             fillFolders();
             fillTiles();
             m_count->setText(QString("%1 files").arg(files.size()));
         }
         showPictures();
         m_details->refresh();
+    }
+
+    /// The types to filter by: the built-in ones, and those that the engine and the game's code register.
+    void fillTypes()
+    {
+        std::vector<std::pair<QString, QVariant>> types{{"All types", -1}};
+        for (int t = 0; t <= int(AssetType::Other); ++t) {
+            if (AssetType(t) != AssetType::Custom) {
+                types.push_back({ve::assetTypeName(AssetType(t)), t});
+                continue;
+            }
+            for (const ve::TypeInfo* type : ve::TypeRegistry::get().assetTypes())
+                if (ve::assetTypeOf(type->asset.extension) == AssetType::Custom) types.push_back({QString::fromStdString(type->asset.title), QString::fromStdString(type->asset.extension)});
+        }
+        if (int(types.size()) == m_type->count() && std::all_of(types.begin(), types.end(), [this](const auto& t) { return m_type->findData(t.second) >= 0; })) return;
+        const QVariant now = m_type->currentData();
+        const QSignalBlocker quiet(m_type);
+        m_type->clear();
+        for (const auto& [name, kind] : types) m_type->addItem(name, kind);
+        m_type->setCurrentIndex(std::max(m_type->findData(now), 0));
     }
 
     // -- Folders and tiles --------------------------------------------------------
@@ -299,7 +353,9 @@ private:
         const std::string shown = std::exchange(m_tilesOf, m_folder + "\n" + m_search->text().toStdString() + "\n" + std::to_string(m_type->currentIndex()));
         m_tiles->clear();
         const QStringList words = m_search->text().split(' ', Qt::SkipEmptyParts);
-        const int type = m_type->currentData().toInt();
+        const QVariant chosen = m_type->currentData();
+        const std::string extension = chosen.typeId() == QMetaType::QString ? chosen.toString().toStdString() : std::string(); // (a registered type)
+        const int type = extension.empty() ? chosen.toInt() : int(AssetType::Custom);
         auto add = [this](const std::string& path, const QPixmap& tile, bool folder) {
             auto* item = new QListWidgetItem(tileIcon(tile), leaf(path), m_tiles);
             item->setData(kPath, QString::fromStdString(path));
@@ -313,12 +369,12 @@ private:
                 if (!f.empty() && (f.rfind('/') == std::string::npos ? "" : f.substr(0, f.rfind('/'))) == m_folder) add(f, folderTile(), true);
         QListWidgetItem* selected = nullptr;
         for (const AssetFile& f : m_editor.assetFiles()) {
-            if (type >= 0 && int(f.type) != type) continue;
+            if (type >= 0 && (int(f.type) != type || !f.path.ends_with(extension))) continue;
             const QString path = QString::fromStdString(f.path);
             const bool here = words.isEmpty() ? f.folder == m_folder : std::all_of(words.begin(), words.end(), [&](const QString& w) { return path.contains(w, Qt::CaseInsensitive); });
             if (!here) continue;
             const auto made = m_pictures.find(f.path);
-            QListWidgetItem* item = add(f.path, made != m_pictures.end() ? made->second : badge(f.type), false);
+            QListWidgetItem* item = add(f.path, made != m_pictures.end() ? made->second : badge(f.path), false);
             item->setData(kPictured, made != m_pictures.end());
             if (f.path == m_selected) selected = item;
         }
@@ -392,10 +448,12 @@ private:
         if (item && item->data(kFolder).toBool()) {
             const std::string path = item->data(kPath).toString().toStdString();
             menu.addAction("Open", [this, path] { openFolder(path); });
+            addNewMenu(menu, path);
             menu.addAction("Show in the file manager", [show, folder = assets / path] { show(folder); });
         } else if (item) {
             const std::string path = item->data(kPath).toString().toStdString();
             if (const QString what = actionName(path); !what.isEmpty()) menu.addAction(what, [this, path] { use(path); })->setEnabled(editing());
+            if (canPreview(path)) menu.addAction("Preview", [this, path] { previewAsset(m_shell, path); });
             menu.addAction("Copy path", [path] { QApplication::clipboard()->setText(QString::fromStdString(path)); });
             menu.addAction("Show in the file manager", [this, show, path] {
                 try {
@@ -404,13 +462,21 @@ private:
                 }
             });
         } else {
-            for (const char* id : {"asset.material", "asset.biome", "asset.subbiome", "asset.foliage", "asset.grass"}) menu.addAction(m_shell.action(id));
+            addNewMenu(menu, m_folder);
             menu.addSeparator();
             menu.addAction("Show in the file manager", [show, folder = assets / m_folder] { show(folder); });
             menu.addAction(m_shell.action("asset.refresh"));
         }
         m_shell.refreshCommands();
         menu.exec(m_tiles->viewport()->mapToGlobal(at));
+    }
+
+    void addNewMenu(QMenu& menu, const std::string& folder)
+    {
+        QMenu* made = menu.addMenu("New");
+        made->setObjectName("assetNew");
+        made->setEnabled(editing());
+        fillNew(m_shell, *made, folder);
     }
 
     static QString actionName(const std::string& path)
@@ -431,12 +497,72 @@ private:
 
     // -- Details ------------------------------------------------------------------
 
+    /// Plays the selected sound, or pauses it.
+    void listen(const std::string& path)
+    {
+        if (m_player.playing()) m_player.pause();
+        else {
+            try {
+                if (!m_player.isOpen()) {
+                    const auto clip = m_shell.engine().assets().loadAudio(path);
+                    if (!clip || !m_player.open(*clip)) return m_editor.showStatus(m_shell.engine().audio().available() ? "This sound can't be played: " + path : "There is no sound device");
+                    m_heard = path;
+                }
+                m_player.play();
+            } catch (const std::exception& e) {
+                m_editor.showStatus(e.what());
+            }
+        }
+        showPlayer();
+    }
+
+    /// Where the sound is, over the whole width: a slider to go elsewhere, and the time.
+    QWidget* seekRow()
+    {
+        auto* holder = new QWidget;
+        auto* row = new QHBoxLayout(holder);
+        row->setContentsMargins(10, 0, 10, 8);
+        m_seek = new SeekSlider;
+        m_seek->setObjectName("assetSeek");
+        m_seek->setToolTip("Where it is: click or drag to go elsewhere");
+        m_time = new QLabel;
+        m_time->setObjectName("assetTime");
+        connect(m_seek, &QSlider::valueChanged, this, [this](int ms) { // (by the user: showPlayer blocks it)
+            m_player.seek(float(ms) / 1000.0f);
+            showPlayer();
+        });
+        row->addWidget(m_seek, 1);
+        row->addWidget(m_time);
+        return holder;
+    }
+
+    void showPlayer()
+    {
+        if (!m_listen || !m_seek) return;
+        const bool open = m_player.isOpen(), playing = m_player.playing();
+        m_listen->setText(playing ? "Pause" : "Listen");
+        m_stop->setEnabled(open && (playing || m_player.position() > 0.0f));
+        m_seek->setEnabled(open && m_player.length() > 0.0f);
+        const QSignalBlocker quiet(m_seek);
+        m_seek->setRange(0, std::max(int(m_player.length() * 1000.0f), 1));
+        if (!m_seek->isSliderDown()) m_seek->setValue(int(m_player.position() * 1000.0f));
+        const auto time = [](float seconds) { return QString("%1:%2").arg(int(seconds) / 60).arg(int(seconds) % 60, 2, 10, QChar('0')); };
+        m_time->setText(open ? time(m_player.position()) + " / " + time(m_player.length()) : QString());
+    }
+
     void fillDetails()
     {
         m_details->clear();
         m_details->onDone = nullptr;
         m_picture = nullptr;
         m_pictured = false;
+        m_listen = m_stop = nullptr;
+        m_seek = nullptr;
+        m_time = nullptr;
+        if (m_heard != m_selected) { // (its buttons go: it would play on with nothing to stop it)
+            m_player.close();
+            m_heard.clear();
+        }
         if (m_selected.empty()) {
             auto* hint = new QLabel("Select a file to see it here.\nDouble-click: add it or open it.\nDrag: into the view, or onto a field.");
             hint->setObjectName("dim");
@@ -450,8 +576,8 @@ private:
         auto* row = new QHBoxLayout(head);
         row->setContentsMargins(10, 8, 10, 6);
         m_picture = new QLabel;
-        m_picture->setPixmap(badge(type).scaled(84, 84, Qt::KeepAspectRatio, Qt::SmoothTransformation));
-        auto* text = new QLabel(about(path, type));
+        m_picture->setPixmap(badge(path).scaled(84, 84, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+        auto* text = new QLabel(about(path));
         text->setWordWrap(true);
         text->setTextInteractionFlags(Qt::TextSelectableByMouse);
         auto* column = new QVBoxLayout;
@@ -464,16 +590,25 @@ private:
             connect(b, &QPushButton::clicked, this, [this, path] { use(path); }, Qt::QueuedConnection);
             buttons->addWidget(b);
         }
-        if (type == AssetType::Audio) {
-            auto* b = new QPushButton("Listen");
-            connect(b, &QPushButton::clicked, this, [this, path] {
-                try {
-                    if (auto clip = m_shell.engine().assets().loadAudio(path)) m_shell.engine().audio().playOneShot(*clip, {.bus = ve::AudioSystem::kToolBus});
-                } catch (const std::exception& e) {
-                    m_editor.showStatus(e.what());
-                }
-            });
+        if (canPreview(path)) {
+            auto* b = new QPushButton("Preview");
+            b->setObjectName("assetPreview");
+            b->setToolTip("Shows it on its own in a window: turn it, move it away and see which level is drawn");
+            connect(b, &QPushButton::clicked, this, [this, path] { previewAsset(m_shell, path); }, Qt::QueuedConnection);
             buttons->addWidget(b);
+        }
+        if (type == AssetType::Audio) {
+            m_listen = new QPushButton("Listen");
+            m_listen->setObjectName("assetListen");
+            connect(m_listen, &QPushButton::clicked, this, [this, path] { listen(path); });
+            buttons->addWidget(m_listen);
+            m_stop = new QPushButton("Stop");
+            m_stop->setObjectName("assetStop");
+            connect(m_stop, &QPushButton::clicked, this, [this] {
+                m_player.stop();
+                showPlayer();
+            });
+            buttons->addWidget(m_stop);
         }
         buttons->addStretch(1);
         column->addLayout(buttons);
@@ -481,13 +616,15 @@ private:
         row->addWidget(m_picture, 0, Qt::AlignTop);
         row->addLayout(column, 1);
         m_details->addWidget(head);
+        if (type == AssetType::Audio) m_details->addWidget(seekRow());
+        showPlayer();
         addImportSettings(path, type);
         m_details->refresh();
     }
 
-    QString about(const std::string& path, AssetType type) const
+    QString about(const std::string& path) const
     {
-        QString text = "<b>" + leaf(path).toHtmlEscaped() + "</b><br>" + kindName(type);
+        QString text = "<b>" + leaf(path).toHtmlEscaped() + "</b><br>" + QString::fromStdString(ve::assetKindOf(path).title);
         const std::vector<AssetFile>& files = m_editor.assetFiles();
         const auto file = std::find_if(files.begin(), files.end(), [&](const AssetFile& f) { return f.path == path; });
         if (file != files.end()) text += ", " + locale().formattedDataSize(qint64(file->bytes), 1, QLocale::DataSizeTraditionalFormat);
@@ -551,7 +688,20 @@ private:
                                      s->changed = true;
                                  },
                                  .enabled = flat});
-            buttons(path, s, M::settingsFile(source), "Objects placed or loaded from now on use it", [this, path](const auto& now) { return m_editor.saveModelSettings(path, now); }, [this, path](const auto& now) { return m_editor.saveModelSettings(path, now, true); });
+            m_details->addSection("Changing levels");
+            static constexpr std::array<const char*, 3> kSwitch{"LOD0 until", "LOD1 until", "LOD2 until"};
+            for (int i = 0; i < 3; ++i)
+                m_details->addValue({.label = kSwitch[size_t(i)],
+                                     .field = {.name = "lodSwitches." + std::to_string(i), .kind = FieldKind::Float, .min = 0.0f, .max = 2.0f, .speed = 0.002f,
+                                               .tooltip = "Plants, grass and items along splines: below this size on the screen the next level takes over (the model's radius as a share of half the screen's height). "
+                                                          "Smaller keeps the better level for longer. Preview shows the size"},
+                                     .get = [s, i] { return Json(s->settings.lodSwitches[i]); },
+                                     .set = [s, i](const Json& v) {
+                                         s->settings.lodSwitches[i] = v.get<float>();
+                                         s->changed = true;
+                                     }});
+            value(s, "Levels before it", {.name = "meshLevels", .kind = FieldKind::Int, .min = 1.0f, .max = 3.0f, .speed = 0.02f, .tooltip = "With an impostor: how many mesh levels are drawn before it takes over"}, &M::meshLevels, flat);
+            buttons(path, s, M::settingsFile(source), "Plants, grass and items along splines change at once; other objects when they load next", [this, path](const auto& now) { return m_editor.saveModelSettings(path, now); }, [this, path](const auto& now) { return m_editor.saveModelSettings(path, now, true); });
             const std::vector<std::string> slots = m_editor.materialSlots(path);
             if (!slots.empty()) m_details->addSection("Materials");
             for (const std::string& slot : slots)
@@ -651,9 +801,15 @@ private:
     Tiles* m_tiles;
     Form* m_details;
     QLabel* m_picture = nullptr;    ///< in the details
+    ve::ClipPlayer m_player{m_shell.engine().audio()};       ///< the sound listened to
+    std::string m_heard;            ///< its asset path ("" = none)
+    QPushButton *m_listen = nullptr, *m_stop = nullptr; ///< in a sound's details, as the next two
+    QSlider* m_seek = nullptr;
+    QLabel* m_time = nullptr;
     bool m_pictured = false;        ///< it shows the file, not its type
     std::string m_folder;           ///< the one shown ("" = the top)
     std::string m_selected;         ///< asset path
+    uint32_t m_requests = 0;        ///< Editor::browseRequests() shown
     std::string m_tilesOf;          ///< what the tiles were filled for
     std::map<std::string, QTreeWidgetItem*> m_folderItems;
     std::map<std::string, QPixmap> m_pictures;
@@ -664,19 +820,21 @@ private:
 void addCommands(Shell& shell)
 {
     ve::Editor& ed = shell.editor();
-    for (const auto& [kind, text] : {std::pair{"material", "New material..."}, std::pair{"biome", "New biome..."}, std::pair{"subbiome", "New sub-biome..."}, std::pair{"foliage", "New plant..."}, std::pair{"grass", "New grass..."}})
-        shell.addCommand({.id = QString("asset.") + kind, .menu = "Assets", .text = text,
-                          .run = [&shell, &ed, extension = std::string(".") + kind] {
-                              const std::string path = askNewAsset(shell, extension);
-                              if (path.empty()) return;
-                              ed.openAsset(path);
-                              ed.browseTo(path);
-                          },
-                          .enabled = [&ed] { return ed.mode() == ve::Editor::Mode::Edit; }});
+    shell.addCommand({.menu = "Assets", .text = "New", .fill = [&shell](QMenu& menu) { fillNew(shell, menu, {}); }});
     shell.addCommand({.id = "asset.refresh", .menu = "Assets", .text = "Look for new files", .tip = "It also does so by itself every few seconds", .separator = true, .run = [&ed] { ed.refreshAssetBrowser(); }});
 }
 
 } // namespace
+
+void goToAsset(Shell& shell, const std::string& path, const QWidget* from)
+{
+    ve::Editor& editor = shell.editor();
+    if (!shell.engine().assets().exists(path)) return editor.showStatus("There is no file " + path);
+    shell.showPanel("assets");
+    editor.browseTo(path);
+    const QWidget* asset = shell.panel("asset");
+    if (hasEditor(ve::assetTypeOf(path))) editor.openAsset(path, asset && from && asset->isAncestorOf(from));
+}
 
 void addAssets(Shell& shell)
 {

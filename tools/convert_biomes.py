@@ -25,6 +25,9 @@ import os
 import re
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import convert_lods  # noqa: E402  (LODs and impostors are the models' settings)
+
 FOLDERS = {"biome": "biomes", "subbiome": "biomes", "foliage": "foliage", "grass": "grass"}
 SETTINGS = {"edgeMargin": ("foliageMargin", 45), "cellSize": ("foliageCellSize", 64),
             "colliderFocus": ("foliageFocus", "Player"), "preload": ("foliagePreload", True)}
@@ -206,11 +209,13 @@ class Scene:
         if layers and not self.names:
             self.biomes, self.names = [{"name": "Ground"}], ["Ground"]  # (there was one plain biome)
         seen = {"foliage": [], "grass": []}
+        self.votes = convert_lods.new_votes()
         for kind, name, on, old in layers:
             if not on:
                 note(f"{stem}: {kind} '{name}' was switched off and is left out")
                 continue
             content = {"version": 1, **{k: v for k, v in old.items() if k != "biomes"}}
+            convert_lods.take(kind, content, self.votes)
             if kind == "foliage" and content.get("avoid"):
                 # Only layers before this one counted.
                 kept = [(n, r) for n, r in pairs(content["avoid"]) if n in seen[kind]]
@@ -306,8 +311,9 @@ def files_of(assets, scene):
                     content = json.load(f)
             except (OSError, ValueError):
                 continue
-            for key in ("foliage", "grass") if b["asset"].endswith(".biome") else ("extraFoliage", "extraGrass"):
-                found |= {p["type"] for p in content.get(key) or []}
+            for key in ("foliage", "grass") if b["asset"].endswith(".biome") else ("extraFoliage", "extraGrass", "foliage", "grass"):
+                plants = content.get(key) or []
+                found |= {p["type"] for p in plants if p["type"] != "*"} if isinstance(plants, list) else set()  # (a number in older sub-biomes)
     return found
 
 
@@ -364,8 +370,12 @@ def convert(assets, scenes=None, check=False, replace=()):
             work.append((path, style, s))
         elif s.old:
             note(f"{s.stem}: plants without a terrain grow nothing and are left as they are")
+    votes = convert_lods.new_votes()
     for _, _, s in work:
         s.want_plants(files)
+        for model, each in s.votes.items():
+            votes[model] += each
+    convert_lods.write_models(assets, votes, check)
     files.place(("foliage", "grass"))
     for _, _, s in work:
         s.want_biomes(files)

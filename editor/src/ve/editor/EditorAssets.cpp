@@ -6,20 +6,7 @@
 #include "ve/assets/DataAsset.hpp"
 #include "ve/editor/Editor.hpp"
 
-#include <filesystem>
-
 namespace ve {
-
-namespace {
-
-using AssetKind = AssetDocument::Kind;
-
-std::string stem(const std::string& path)
-{
-    return std::filesystem::path(path).stem().string();
-}
-
-} // namespace
 
 void Editor::openAsset(const std::string& path, bool keepHistory)
 {
@@ -44,12 +31,11 @@ bool Editor::saveAsset(const std::string& path)
     return ok;
 }
 
-bool Editor::createAsset(const std::string& path) { return createAsset(path, AssetDocument::defaults(AssetDocument::kindOf(path), stem(path))); }
+bool Editor::createAsset(const std::string& path) { return createAsset(path, AssetDocument::defaults(path)); }
 
 bool Editor::createAsset(const std::string& path, const Json& content)
 {
-    const AssetKind kind = AssetDocument::kindOf(path);
-    const bool ok = kind != AssetKind::None && !DataAssets::exists(path) && DataAssets::create(path, content);
+    const bool ok = AssetDocument::kindOf(path) != AssetDocument::Kind::None && !DataAssets::exists(path) && DataAssets::create(path, content);
     if (ok) m_browserScanAge = 1e9f; // list it
     showStatus(ok ? "Created " + path : "Can't make " + path);
     return ok;

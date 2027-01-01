@@ -96,16 +96,11 @@ void Flock::buildModel()
                     }
                     m = made;
                 }
-            LodChainDesc c;
-            c.name = name() + "/" + v.name;
-            if (v.cooked)
-                for (const ModelLodLevelData& g : v.cooked->generated) v.levels.push_back({g.data, g.submeshes, v.levels.front().materials});
-            c.levels = std::move(v.levels);
-            for (const float size : {0.10f, 0.03f, 0.012f, 0.0f}) {
-                InstanceLod l;
-                l.screenSize = size;
-                c.switches.push_back(l);
-            }
+            const std::string variant = name() + "/" + v.name;
+            LodChainDesc c = lodChainOf(r, std::move(v), variant);
+            c.impostor = false; // (it would be still: wings and tails move in the vertex shader)
+            c.cookedImpostor = nullptr;
+            c.maxLevels = 4;
             InstanceGroupDesc d;
             d.name = name();
             d.lods = buildLodChain(r, std::move(c));

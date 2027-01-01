@@ -8,8 +8,6 @@
   "windSway": 0.0,
   "windBranch": 0.0,
   "windFlutter": 0.0,
-  "impostor": false,
-  "meshLevels": 3,
   "seed": 4202,
   "clusterFrequency": 0.006,
   "spacing": 5,
@@ -19,11 +17,6 @@
   "maxScale": 1.9,
   "sink": 0.06,
   "avoid": "Kopjes:5, Large boulders:2, Boulders:1.2",
-  "lodThresholds": [
-    0.08,
-    0.03,
-    0.003
-  ],
   "viewDistance": 260,
   "shadowDistance": 25,
   "maxInstances": 5000,

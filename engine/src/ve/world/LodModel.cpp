@@ -456,8 +456,8 @@ LodModel loadLodModel(AssetManager& assets, const std::string& paths)
         if (part.variants.empty()) throw std::runtime_error(files[k] + ": no meshes");
         if (k == 0) {
             result = std::move(part);
-            const ImpostorSettings settings = impostorSettingsOf(ModelSettings::forModel(assets.resolve(files[k])));
-            for (LodVariant& v : result.variants) v.impostorSettings = settings;
+            if (model->settings)
+                for (LodVariant& v : result.variants) v.settings = *model->settings;
             continue;
         }
         // File k = one more level for every variant.
@@ -467,6 +467,30 @@ LodModel loadLodModel(AssetManager& assets, const std::string& paths)
         }
     }
     return result;
+}
+
+LodChainDesc lodChainOf(Renderer& renderer, LodVariant v, const std::string& name)
+{
+    const ModelSettings& s = v.settings;
+    for (LodGeometry& g : v.levels)
+        for (auto& m : g.materials)
+            if (!m) m = renderer.createStandardMaterial();
+    LodChainDesc c;
+    c.name = name;
+    // What cooking made of the settings; without a cooked copy (cooking is off) the same is made now.
+    if (v.cooked && !v.cooked->generated.empty()) {
+        for (const ModelLodLevelData& g : v.cooked->generated) v.levels.push_back({g.data, g.submeshes, v.levels.front().materials});
+    } else if (v.levels.size() == 1 && v.levels[0].submeshes.size() <= 1) {
+        for (int k = 1; k <= s.autoLods; ++k)
+            c.simplify.push_back({.ratio = std::pow(s.lodRatio, float(k)), .maxError = s.lodMaxError * float(k), .faceted = s.lodFaceted});
+    }
+    c.impostor = s.impostor;
+    c.cookedImpostor = v.cooked && v.cooked->impostor.valid() ? &v.cooked->impostor : nullptr;
+    c.impostorSettings = impostorSettingsOf(s);
+    c.levels = std::move(v.levels);
+    c.maxLevels = c.impostor ? size_t(std::clamp(s.meshLevels, 1, 3)) : 4;
+    for (int i = 0; i < 4; ++i) c.switches.push_back({.screenSize = i < 3 ? std::max(s.lodSwitches[i], 1e-4f) : 1e-4f});
+    return c;
 }
 
 std::vector<InstanceLod> buildLodChain(Renderer& renderer, LodChainDesc desc)

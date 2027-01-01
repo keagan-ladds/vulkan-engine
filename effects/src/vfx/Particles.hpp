@@ -11,7 +11,7 @@
 // ParticleEmitter (a Component) spawns and simulates particles in update().
 // ParticlePass (RenderStage::Transparent) draws every emitter as instanced,
 // camera-facing (or velocity-stretched) soft quads, after the fog, each hazed
-// by its own distance.
+// by its own distance. Particles outside the camera's view are left out.
 // =============================================================================
 
 #include "vfx/InstancedDraw.hpp"
@@ -133,7 +133,9 @@ public:
     std::shared_ptr<ve::Texture> softSprite;
     std::shared_ptr<ve::Texture> smokeSprite; ///< A soft, noisy puff.
 
-    static constexpr uint32_t kMaxInstances = 32768; ///< Particles drawn per frame at most (all emitters).
+    static constexpr uint32_t kMaxInstances = 32768; ///< Particles drawn per frame at most (all emitters; those out of view don't count).
+    /// Particles in the last frame it prepared: those in the camera's view.
+    uint32_t drawn() const { return m_lastCount; }
 
 private:
     struct Instance {

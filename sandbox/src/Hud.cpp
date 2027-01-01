@@ -150,8 +150,7 @@ void Hud::update(float dt)
     // whatever was playing (camp or explore).
     if (input().keyPressed(ve::Key::M)) {
         m_combat = !m_combat;
-        if (m_combat) audio().music().pushMood("Combat", 10, 1.0f);
-        else audio().music().popMood("Combat", 4.0f);
+        if (auto* music = ve::MusicPlayer::find(scene())) m_combat ? music->pushMood("Combat", 10, 1.0f) : music->popMood("Combat", 4.0f);
         notify(m_combat ? "Combat music (M to stop)" : "Combat over", 2.0f);
     }
 }

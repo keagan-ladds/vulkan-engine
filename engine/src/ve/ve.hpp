@@ -5,6 +5,7 @@
 #include "ve/app/VideoSettings.hpp"
 #include "ve/assets/AssetManager.hpp"
 #include "ve/assets/Model.hpp"
+#include "ve/assets/AssetData.hpp"
 #include "ve/audio/Ambience.hpp"
 #include "ve/audio/Audio.hpp"
 #include "ve/audio/Music.hpp"

@@ -1,8 +1,29 @@
 {
   "version": 1,
   "name": "Riverbank",
-  "foliage": 1.0,
-  "layers": "Baobabs:0, Acacias:0.15, Quiver trees:0, Desert shrubs:0",
-  "grass": 1.0,
-  "grassHeight": 1.35
+  "foliage": [
+    {
+      "type": "foliage/Baobabs.foliage",
+      "times": 0.0
+    },
+    {
+      "type": "foliage/Acacias.foliage",
+      "times": 0.15
+    },
+    {
+      "type": "foliage/Quiver trees.foliage",
+      "times": 0.0
+    },
+    {
+      "type": "foliage/Desert shrubs.foliage",
+      "times": 0.0
+    }
+  ],
+  "grass": [
+    {
+      "type": "*",
+      "times": 1.0,
+      "height": 1.35
+    }
+  ]
 }

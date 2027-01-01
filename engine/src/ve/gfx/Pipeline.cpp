@@ -214,6 +214,14 @@ PipelineBuilder& PipelineBuilder::dynamicDepthBias(bool enable)
     return *this;
 }
 
+PipelineBuilder& PipelineBuilder::depthBias(float constant, float slope)
+{
+    m_raster.depthBiasEnable = constant != 0.0f || slope != 0.0f ? VK_TRUE : VK_FALSE;
+    m_raster.depthBiasConstantFactor = constant;
+    m_raster.depthBiasSlopeFactor = slope;
+    return *this;
+}
+
 PipelineBuilder& PipelineBuilder::depthClamp(bool enable)
 {
     m_raster.depthClampEnable = enable ? VK_TRUE : VK_FALSE;

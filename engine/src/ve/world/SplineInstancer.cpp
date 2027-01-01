@@ -126,6 +126,10 @@ void SplineInstancer::update(float)
 {
     Spline* spline = getComponent<Spline>();
     if (!spline) return;
+    if (const uint32_t v = mesh.empty() ? 0 : assets().modelVersion(mesh); v != m_modelVersion) { // (its settings were saved)
+        m_modelVersion = v;
+        m_meshDirty = m_dirty = true;
+    }
     const uint64_t sv = spline->version();
     const Terrain* terrain = followGround ? Terrain::find(scene()) : nullptr;
     const uint64_t tv = terrain ? terrain->version() : 0;
@@ -150,28 +154,11 @@ void SplineInstancer::buildMeshes()
         LodModel model = loadLodModel(assets(), mesh);
         Renderer& r = renderer();
         for (LodVariant& v : model.variants) {
-            for (LodGeometry& g : v.levels)
-                for (auto& m : g.materials)
-                    if (!m) m = r.createStandardMaterial();
             AABB b = v.levels.front().data.bounds();
             m_halfExtents.push_back(b.valid() ? b.extents() : glm::vec3(0.1f));
             m_centres.push_back(b.valid() ? b.center() : glm::vec3(0.0f));
-            LodChainDesc c;
-            c.name = name() + "/" + v.name;
-            const bool cookedLevels = v.cooked && !v.cooked->generated.empty();
-            if (cookedLevels)
-                for (const ModelLodLevelData& g : v.cooked->generated) v.levels.push_back({g.data, g.submeshes, v.levels.front().materials});
-            c.cookedImpostor = v.cooked && v.cooked->impostor.valid() ? &v.cooked->impostor : nullptr;
-            c.levels = std::move(v.levels);
-            c.impostor = impostor;
-            c.impostorSettings = v.impostorSettings;
-            c.maxLevels = impostor || c.cookedImpostor ? 3 : 4;
-            for (int i = 0; i < 4; ++i) {
-                InstanceLod l;
-                l.screenSize = std::array<float, 4>{0.25f, 0.08f, 0.025f, 0.0f}[size_t(i)];
-                c.switches.push_back(l);
-            }
-            m_variants.push_back(buildLodChain(r, std::move(c)));
+            const std::string variant = name() + "/" + v.name;
+            m_variants.push_back(buildLodChain(r, lodChainOf(r, std::move(v), variant)));
         }
     } catch (const std::exception& e) {
         log::warn("{}: can't load '{}': {}", name(), mesh, e.what());
@@ -308,7 +295,6 @@ void registerSplineInstancerTypes(TypeRegistry& r)
     r.add<SplineInstancer>("SplineInstancer", [](TypeBuilder<SplineInstancer>& t) {
         t.category("World");
         t.field("mesh", &SplineInstancer::mesh).assets(".gltf .glb").list("|;").tooltip("glTF model repeated along the spline (variants picked at random)");
-        t.field("impostor", &SplineInstancer::impostor).tooltip("an octahedral impostor as the last LOD");
         t.field("viewDistance", &SplineInstancer::viewDistance).range(1.0f, 10000.0f).speed(5.0f);
         t.field("shadowDistance", &SplineInstancer::shadowDistance).range(0.0f, 10000.0f).speed(5.0f);
         t.field("castShadows", &SplineInstancer::castShadows);

@@ -355,6 +355,10 @@ public:
     /// again. Everything else, and instance states, stay as they are.
     void refresh(FoliageWorld world, const std::vector<std::function<float(const FoliageSample&)>>& densities, glm::vec4 area);
 
+    /// How likely a candidate of a layer is kept at a world x, z by where it is (0..1): heights, slope, clusters,
+    /// density, areas and exclusions, but not its `probability` or what it avoids. A copy, for any thread.
+    std::function<float(glm::vec2)> expected(uint32_t layer) const;
+
     /// Colliders are streamed around this object (e.g. the player); 0 / not
     /// found = the camera. An ObjectRef: the object may be deleted at any time.
     ObjectRef<> colliderFocus;

@@ -6,6 +6,8 @@
 
 #include <ve/app/GameProject.hpp>
 #include <ve/app/VideoSettings.hpp>
+#include <ve/assets/AssetData.hpp>
+#include <ve/assets/DataAsset.hpp>
 #include <ve/audio/Music.hpp>
 #include <ve/core/Engine.hpp>
 #include <ve/core/Process.hpp>
@@ -215,6 +217,68 @@ class ModuleTypes : public Test {
     }
 };
 
+/// A struct of game code as a kind of asset file (TypeBuilder::asset).
+class AssetTypes : public Test {
+    struct Weapon {
+        float damage = 10.0f;
+        std::string model;
+    };
+    struct WeaponNow { // (the same type after the code was changed and loaded anew)
+        std::string model;
+        float damage = 20.0f;
+        int ammo = 6;
+    };
+    void setup(Context&) override {}
+    void update(Context& ctx, float) override
+    {
+        ve::TypeRegistry& types = ve::TypeRegistry::get();
+        const auto kinds = [&] {
+            std::string all;
+            for (const ve::TypeInfo* t : types.assetTypes()) all += t->category + "/" + t->asset.title + " ";
+            return all;
+        };
+        const int first = types.beginModule();
+        types.add<Weapon>("TestWeapon", [](ve::TypeBuilder<Weapon>& t) {
+            t.category("Testing").asset({.extension = ".testweapon", .title = "Weapon"});
+            t.field("damage", &Weapon::damage);
+            t.field("model", &Weapon::model).assets(".gltf");
+        });
+        types.endModule();
+        const ve::TypeInfo* type = types.ofAsset("weapons/bow.testweapon");
+        ctx.check("a file's type by its extension", type && type == types.find("TestWeapon") && !types.ofAsset("weapons.testweapon/bow") && !types.ofAsset("bow") && !types.ofAsset("bow.json"));
+        if (!type) return ctx.fail("no type");
+        ctx.check("with usual names", type->asset.folder == "testweapons" && type->asset.badge == "TES", type->asset.folder + " " + type->asset.badge);
+        ctx.check("listed by category, with the engine's own", kinds().find("Testing/Weapon") != std::string::npos && kinds().find("Audio/Music mood") != std::string::npos && kinds().find("World/Biome") != std::string::npos, kinds());
+        ctx.check("no object or component", !type->creatable && !type->spawn && !type->addTo);
+
+        const std::string path = "testbed/bow.testweapon";
+        ve::DataAssets::set(path, {{"damage", 35.0f}});
+        const auto bow = ve::assetData<Weapon>(path);
+        ctx.check("read: the file's values, defaults for the others", bow->damage == 35.0f && bow->model.empty());
+        ctx.check("made once", ve::assetData<Weapon>(path) == bow);
+        ve::DataAssets::set("testbed/other.testweapon", {{"damage", 1.0f}});
+        ctx.check("another file's change leaves it", ve::assetData<Weapon>(path) == bow);
+        ve::DataAssets::set(path, {{"damage", 50.0f}, {"model", "bow.gltf"}});
+        ctx.check("its own makes it again", ve::assetData<Weapon>(path)->damage == 50.0f && ve::assetData<Weapon>(path)->model == "bow.gltf" && bow->damage == 35.0f);
+        ctx.check("no file named: the defaults", ve::assetData<Weapon>("")->damage == 10.0f);
+        ctx.check("written with a version", ve::assetToJson(*type, bow.get()) == ve::Json{{"damage", 35.0f}, {"model", ""}, {"version", 1}});
+
+        const int second = types.beginModule();
+        types.add<WeaponNow>("TestWeapon", [](ve::TypeBuilder<WeaponNow>& t) {
+            t.category("Testing").asset({.extension = ".testweapon", .title = "Weapon"});
+            t.field("damage", &WeaponNow::damage);
+            t.field("ammo", &WeaponNow::ammo);
+        });
+        types.endModule();
+        types.removeModule(first);
+        ctx.check("code loaded anew reads the same file", types.ofAsset(path) != type && ve::assetData<WeaponNow>(path)->damage == 50.0f && ve::assetData<WeaponNow>(path)->ammo == 6);
+        types.removeModule(second);
+        ctx.check("without the code it is no type any more", !types.ofAsset(path) && kinds().find("Testing/") == std::string::npos);
+        ctx.pass();
+    }
+};
+TB_TEST(AssetTypes, "assets.data_types", "A struct registered with an extension is a kind of asset file: found, read, changed, reloaded with its code");
+
 /// Strings that hold lists, and what the editor offers for them.
 class FieldLists : public Test {
     void setup(Context&) override {}
@@ -238,7 +302,7 @@ class FieldLists : public Test {
         ctx.check("variants keep their separator", ve::joinFieldItems(mesh->list, ve::splitFieldItems(mesh->list, "a.glb | b.glb"), "a.glb | b.glb") == "a.glb | b.glb");
         ctx.check("levels theirs", ve::joinFieldItems(mesh->list, ve::splitFieldItems(mesh->list, "a.glb; b.glb"), "a.glb; b.glb") == "a.glb; b.glb");
         ctx.check("texts", ve::joinFieldItems(states->list, ve::splitFieldItems(states->list, "Stump = a.glb;Picked=b")) == "Stump = a.glb; Picked = b");
-        ve::GameObject::engine().scene().spawn<ve::GameObject>("Tense").addComponent<ve::MusicMood>();
+        ve::GameObject::engine().scene().spawn<ve::GameObject>("Music").addComponent<ve::MusicPlayer>().moods = "music/Tense.mood";
         const auto moods = field("MusicZone", "mood")->choices(nullptr);
         ctx.check("a mood is chosen from the scene's", moods.size() == 1 && moods[0].value == "Tense");
         size_t asked = 0;

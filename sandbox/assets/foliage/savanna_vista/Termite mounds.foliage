@@ -12,13 +12,6 @@
   "windSway": 0.0,
   "windBranch": 0.0,
   "windFlutter": 0.0,
-  "impostor": false,
-  "meshLevels": 3,
-  "lodThresholds": [
-    0.25,
-    0.1,
-    0.03
-  ],
   "spacing": 55,
   "probability": 0.45,
   "minScale": 0.8,

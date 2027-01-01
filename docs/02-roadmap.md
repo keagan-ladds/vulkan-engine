@@ -279,6 +279,7 @@ million grass blades), scaling up on discrete GPUs.
 - [x] Material detail in the atlases: normal maps, roughness (metallic-roughness maps) and translucency are baked (normal atlas: rg normal in frame axes, b roughness, a translucency; coverage-scaled); backlit impostors glow and their shadows let light through like the meshes; testbed `render.impostor_material` (baked and cooked copies)
 - [x] Wireframe overlay (F1 > Opaque, editor View menu, `VE_WIREFRAME=1`): triangle edges over the textured scene, coloured by LOD, impostor cards magenta (shows each card's wasted area); testbed `render.wireframe`
 - [x] Tighter impostor cards: a strip of 8 rows fitted to the blended frames' baked outlines (per mip, projected from the camera; shadows too), the same pixels as the full card for 19–44 % of its fragments on the savanna trees; testbed `render.impostor_strip`
+- [x] Levels, impostor and switch sizes are the model's (`.model`), for plants, grass and splines alike; the editor's Preview window shows them at any distance; testbed `world.foliage_model_lods`, `render.parts_preview`
 - [ ] Frames fitted to the tree (not the bounding sphere) for sharper atlases
 - **Result:** impostors are visually equivalent to the meshes at distance (colour, faceting, shadows); aerial view with every prop visible at 60 FPS (GPU about 14 ms, Iris Xe)
 - Not done: depth/pixel-depth-offset for impostor intersections, full-sphere (looking from below) variant
@@ -347,8 +348,8 @@ million grass blades), scaling up on discrete GPUs.
 - Not done: reverb/echo zones, HRTF (front/back cues), Doppler
 
 ### Music & ambience ✅ (docs/07-audio.md)
-- [x] A1 `MusicPlayer` (`audio().music()`): moods (playlists, shuffle, gaps), crossfades, mood stack with priorities (`pushMood` / `popMood`), resume, stingers; `MusicMood` / `MusicZone` scene components
-- [x] A2 Audio parameters (`timeOfDay`, `night`, `rain`, `wind`, `storm` from the effects module; game ones like `danger`); `AmbientLayer` (loop + random 3D one-shots, gated by hours, terrain biome at the listener, parameters)
+- [x] A1 `MusicSystem` (`audio().music()`): moods (playlists, shuffle, gaps), crossfades, mood stack with priorities (`pushMood` / `popMood`), resume, stingers; `.mood` files, `MusicPlayer` / `MusicZone` scene components
+- [x] A2 Audio parameters (`timeOfDay`, `night`, `rain`, `wind`, `storm` from the effects module; game ones like `danger`); `.ambience` files played by an `AmbiencePlayer` (loop + random 3D one-shots, gated by hours, terrain biome at the listener, parameters)
 - [x] A3 Savanna: Explore / Camp / Combat moods (M = stand-in fight), camp music zone; crickets, frogs, day insects, birds, hyenas (synthesized placeholders, `tools/generate_ambience.py`); autotest logs moods and layer levels
 - Later: intensity stems driven by a parameter, moving Weather's own loops onto layers
 
@@ -583,7 +584,7 @@ Savanna (game rules on top):
 
 ### F8 — Realistic foliage
 - [x] Foliage generator (`tools/foliage`, see its README): procedural leaf-card atlases and tileable bark (albedo + normal + roughness); trees grown by space colonisation inside species crown envelopes, pipe-model radii, bark ring meshes (flare, buttresses), crown-normal leaf cards with vertex-colour AO, 3 LODs (+ engine impostor), convex trunk colliders, stump models; glTF writer (no Blender needed), Blender add-on and headless batch, Cycles preview script
-- [x] Backlit leaves: glTF `KHR_materials_diffuse_transmission` -> `StandardMaterial::setTranslucency`; `RendererSettings::translucency` global switch (F1 > Settings), Savanna's "Backlit leaves" setting
+- [x] Backlit leaves: glTF `KHR_materials_diffuse_transmission` -> `StandardMaterial::setTranslucency`; `RendererSettings::translucency` global switch (F1 > Settings); an option by the name "Light through leaves" in `VideoSettings`
 - [x] Species: umbrella thorn acacia, fever tree, baobab, savanna bush, jungle tree, palm, fern; Savanna's scene uses them (acacia stumps for chopping), spacing retuned for the bigger crowns
 - [x] Perf test for the standard shader's optional features (docs/18-perf-tests.md, `tools/perf`): needs a real GPU, not run yet
 - [x] Wind sway: `StandardMaterial::setWind` (sway, flutter, reference height) bends meshes with the frame's wind in `standard.vert` and `shadow.vert` (`ve_wind.glsl`); `FoliageType::windSway` / `windFlutter`; Savanna's species tuned; testbed `render.wind_sway`

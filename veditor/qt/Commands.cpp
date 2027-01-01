@@ -257,8 +257,8 @@ std::string askAssetPath(Shell& shell, const QString& title, const std::string& 
     if (file.isEmpty()) return {};
     if (!file.endsWith(ending, Qt::CaseInsensitive)) file += ending;
     const std::string path = fs::relative(file.toStdWString(), assets, ec).generic_string();
-    if (ec || path.rfind(folder + "/", 0) != 0) {
-        QMessageBox::warning(&shell, title, "It has to be in the project's assets/" + QString::fromStdString(folder) + " folder.");
+    if (ec || path.rfind("..", 0) == 0 || (!folder.empty() && path.rfind(folder + "/", 0) != 0)) {
+        QMessageBox::warning(&shell, title, "It has to be in the project's assets" + QString::fromStdString(folder.empty() ? folder : "/" + folder) + " folder.");
         return {};
     }
     return path;
@@ -295,6 +295,7 @@ void addBuiltins(Shell& shell)
     addSettings(shell);
     addWorldBuilder(shell);
     addRiverProfile(shell);
+    addPreview(shell);
 }
 
 } // namespace veditor

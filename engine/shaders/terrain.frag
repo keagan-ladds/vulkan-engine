@@ -6,6 +6,8 @@
 //   params[1].w  = global param slot holding wetness in .x (-1 = none; the effects' weather uses slot 1)
 //   params[2].x  = water level, params[2].y = index of the rock layer (projected from three sides)
 //   params[3].xy = LOD morph range (ve_terrain.glsl)
+//   params[4]    = the overlay's corner x/z, 1 / its size
+//   textures[2]  = overlay over the ground's colour (Terrain::setOverlay; none = VE_INVALID)
 //   textures[0]  = greyscale detail noise
 //   textures[1]  = splat layer table (RGBA32F, a row per layer: the biomes, then rock):
 //                  texel 0 = albedo texture, surface texture (-1 = none), 1 / size, normal strength
@@ -232,6 +234,13 @@ void main()
     s.roughness = mix(roughness, 0.35, wet);
     s.ao = ao;
     s.microShadow = clamp(1.0 - micro, 0.0, 1.0);
+    if (m.textures[2] != VE_INVALID) {
+        vec2 uv = (inWorldPos.xz - m.params[4].xy) * m.params[4].zw;
+        if (all(equal(uv, clamp(uv, 0.0, 1.0)))) {
+            vec4 over = veSampleGrad(m.textures[2], uv, gDx.xz * m.params[4].zw, gDy.xz * m.params[4].zw);
+            s.albedo = mix(s.albedo, over.rgb, over.a);
+        }
+    }
     veApplyDecals(s, normalize(inNormal), gDx, gDy, VE_DECAL_LAYERS_ALL); // puddles, tracks, scorch marks
     outColor = veIsCapture() ? veCaptureColor(vec3(0.0), inWorldPos) : vec4(veEvaluateLighting(s), 1.0);
     outGBuffer = veGBuffer(s.normal, s.roughness);

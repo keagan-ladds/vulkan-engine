@@ -1,1 +1,9 @@
-{"impostorResolution": 128}
+{
+  "impostorResolution": 128,
+  "lodSwitches": [
+    0.3,
+    0.12,
+    0.04
+  ],
+  "impostor": true
+}

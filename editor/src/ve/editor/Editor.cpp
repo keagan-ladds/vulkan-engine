@@ -201,6 +201,7 @@ void Editor::beginFrame(float dt)
     m_statusTime = std::max(0.0f, m_statusTime - dt);
     m_browserScanAge += dt;
     updateTerrainMaps(dt);
+    updateSpread(dt);
     updateTitle();
     if (m_mode == Mode::Play) updatePlayCamera();
     if (m_mode != Mode::Edit) return;

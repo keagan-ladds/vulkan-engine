@@ -378,12 +378,12 @@ public:
             if (hide.find("foliage") != std::string::npos)
                 scene().forEachActive<ve::Terrain>([](ve::Terrain& t) { // (it grows what its biomes list)
                     for (ve::TerrainBiome& b : t.biomes) b.foliage.clear();
-                    for (ve::TerrainSubBiome& s : t.subBiomes) s.extraFoliage.clear();
+                    for (ve::TerrainSubBiome& s : t.subBiomes) s.foliage.clear();
                 });
             if (hide.find("grass") != std::string::npos)
                 scene().forEachActive<ve::Terrain>([](ve::Terrain& t) {
                     for (ve::TerrainBiome& b : t.biomes) b.grass.clear();
-                    for (ve::TerrainSubBiome& s : t.subBiomes) s.extraGrass.clear();
+                    for (ve::TerrainSubBiome& s : t.subBiomes) s.grass.clear();
                 });
             if (hide.find("water") != std::string::npos) {
                 if (ve::GameObject* w = scene().find("Water")) w->setActive(false);

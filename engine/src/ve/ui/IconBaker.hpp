@@ -18,7 +18,9 @@
 
 #include <glm/glm.hpp>
 
+#include <cstdint>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace ve {
@@ -61,6 +63,39 @@ std::vector<IconPart> iconParts(GameObject& root);
 /// back: `size` x `size` RGBA8 (sRGB), rows top first. view.tint is ignored.
 /// Main thread; waits for the GPU (load / cook time).
 std::vector<uint8_t> renderIconPixels(Renderer& renderer, const std::vector<IconPart>& parts, uint32_t size, const IconView& view = {});
+
+/// Where a PartsRenderer's picture is taken from.
+struct PartsCamera {
+    glm::vec3 target{0.0f};    ///< What it looks at, in the parts' space (m).
+    float distance = 5.0f;     ///< How far it is from there (m).
+    float yawDegrees = 35.0f;  ///< Around the target (0 = looking along -z).
+    float pitchDegrees = 10.0f; ///< Down from the horizon (-89..89).
+    float fovDegrees = 60.0f;  ///< Vertical angle of view.
+};
+
+/// Draws parts in perspective again and again, for a preview the user turns:
+/// lit like renderIconPixels, and a part may be an impostor's card (an
+/// InstanceLod from buildLodChain: its mesh and materials). Main thread, and
+/// before the Engine ends; render() waits for the GPU.
+class PartsRenderer {
+public:
+    explicit PartsRenderer(Renderer& renderer);
+    ~PartsRenderer();
+    PartsRenderer(const PartsRenderer&) = delete;
+    PartsRenderer& operator=(const PartsRenderer&) = delete;
+    /// The picture: `width` x `height` RGBA8 (sRGB), rows top first,
+    /// transparent where nothing is. Empty without parts or pixels.
+    /// @param light only its sun, sky and ground colours are used
+    /// @param wireframe draws the triangles' edges over it in this colour (linear RGB); none = no edges.
+    ///        Ignored if the GPU can't (DeviceFeatures::fillModeNonSolid)
+    std::vector<uint8_t> render(const std::vector<IconPart>& parts, uint32_t width, uint32_t height, const PartsCamera& camera,
+                                const IconView& light = {}, const std::optional<glm::vec3>& wireframe = std::nullopt);
+
+private:
+    struct Pipelines;
+    Renderer& m_renderer;
+    std::unique_ptr<Pipelines> m_pipelines;
+};
 
 } // namespace ui
 } // namespace ve

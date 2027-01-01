@@ -18,11 +18,5 @@
   "farMaxInstances": 30000,
   "mesh": "models/foliage/fever_tree.gltf",
   "windSway": 0.03,
-  "windFlutter": 0.004,
-  "impostor": true,
-  "lodThresholds": [
-    0.28,
-    0.1,
-    0.035
-  ]
+  "windFlutter": 0.004
 }

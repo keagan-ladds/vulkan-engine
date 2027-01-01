@@ -407,6 +407,7 @@ void Renderer::createDefaults()
     ground.name = "StandardGround";
     ground.queue = RenderQueue::Ground;
     ground.rayTracing = RayTracedSurface::None;
+    ground.depthBias = 1.0f; // (a mesh decal may lie exactly in the surface)
     m_builtinShaders[size_t(BuiltinShader::StandardGround)] = createShader(ground);
 
     ShaderDesc unlit = standard;
@@ -768,6 +769,9 @@ VkPipeline Renderer::buildMeshPipeline(const ShaderDesc& desc, PassKind kind)
     VkDevice dev = m_device.handle();
     const auto binding = Vertex::binding();
     const auto attributes = Vertex::attributes();
+    // ShaderDesc::depthBias = 1: more than what two meshes in one plane differ
+    // by after their own transforms, hundreds of metres from the origin.
+    constexpr float kSurfaceDepthBias = 200.0f, kSurfaceSlopeBias = 2.0f;
 
     PipelineBuilder b;
     b.layout(m_pipelineLayout);
@@ -795,7 +799,8 @@ VkPipeline Renderer::buildMeshPipeline(const ShaderDesc& desc, PassKind kind)
             .colorAttachment(kSceneNormalFormat, BlendMode::Opaque, desc.queue < RenderQueue::Transparent && desc.blend == BlendMode::Opaque)
             .colorAttachment(kSceneAlbedoFormat, BlendMode::Opaque, desc.queue < RenderQueue::Transparent && desc.blend == BlendMode::Opaque)
             .depthAttachment(kDepthFormat)
-            .depthTest(desc.depthTest, desc.depthWrite && kind == PassKind::Forward, VK_COMPARE_OP_GREATER_OR_EQUAL);
+            .depthTest(desc.depthTest, desc.depthWrite && kind == PassKind::Forward, VK_COMPARE_OP_GREATER_OR_EQUAL)
+            .depthBias(kSurfaceDepthBias * desc.depthBias, kSurfaceSlopeBias * desc.depthBias);
     } else if (kind == PassKind::DepthPrepass) {
         vert = loadShader(desc.vertex);
         frag = loadShader(desc.depthFragment);

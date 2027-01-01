@@ -179,34 +179,31 @@ TerrainData::TerrainData(const TerrainShape& shape, glm::vec3 centre, std::vecto
     }
     // Sub-biomes and the areas laying them.
     m_subBiomes = std::move(overlays.subBiomes);
-    for (const TerrainSubBiome& sb : m_subBiomes) {
-        std::vector<std::pair<std::string, float>> layers;
-        std::stringstream ss(sb.layers);
-        for (std::string part; std::getline(ss, part, ',');) {
-            const size_t colon = part.find(':');
-            auto trim = [](std::string s) {
-                const size_t a = s.find_first_not_of(" \t"), b = s.find_last_not_of(" \t");
-                return a == std::string::npos ? std::string() : s.substr(a, b - a + 1);
-            };
-            const std::string name = trim(part.substr(0, colon));
-            if (name.empty()) continue;
-            float v = 1.0f;
-            try {
-                if (colon != std::string::npos) v = std::stof(part.substr(colon + 1));
-            } catch (const std::exception&) {
-            }
-            layers.push_back({name, v});
-        }
-        m_subBiomeLayers.push_back(std::move(layers));
+    for (size_t i = 0; i < m_subBiomes.size(); ++i) {
+        const TerrainSubBiome& sb = m_subBiomes[i];
+        SubBiomeRules rules;
+        if (!sb.parent.empty())
+            if (rules.parent = biomeIndex(sb.parent); rules.parent < 0) rules.parent = -2;
+        const auto take = [](const std::vector<SubBiomePlant>& from, std::vector<PlantRule>& to) {
+            for (const SubBiomePlant& p : from)
+                to.push_back({p.type == "*" ? p.type : std::filesystem::path(p.type).stem().string(), p.type == "*" || p.amount == SubBiomePlant::Amount::Times,
+                              std::max(p.density, 0.0f), std::max(p.height, 0.0f)});
+        };
+        take(sb.foliage, rules.foliage);
+        take(sb.grass, rules.grass);
+        m_subBiomeRules.push_back(std::move(rules));
+        if (sb.ownGround) m_groundSubBiomes.push_back(int(i));
+        m_subBiomesPlaced |= sb.coverage > 0.0f;
     }
     resolveWaterPaint();
     for (TerrainOverlays::Mask& m : overlays.masks) {
-        const int index = subBiomeIndex(m.shape.subBiome);
-        if (index < 0) continue; // (an unknown name: the Terrain logs it)
+        const int index = m.shape.subBiome.empty() ? -1 : subBiomeIndex(m.shape.subBiome);
+        const int biome = m.shape.biome.empty() ? -1 : biomeIndex(m.shape.biome);
         if (m.path && m.path->empty()) continue;
         const float reach = (m.path ? 0.5f * std::max(m.shape.width, 0.0f) * m.path->maxWidth() : std::max(m.shape.radius, 0.0f)) +
                             std::max(m.shape.falloff, 0.01f);
-        m_masks.push_back({std::move(m), index, reach});
+        if (biome >= 0) m_biomeMasks.push_back({m, biome, reach});
+        if (index >= 0) m_masks.push_back({std::move(m), index, reach}); // (-1, an unknown name: the Terrain logs it)
     }
     const size_t tileBytes = size_t(kTileSamples) * kTileSamples * sizeof(float) * (1 + biomeNames.size());
     m_maxTiles = std::max<size_t>(16, cacheBytes / tileBytes);
@@ -307,11 +304,6 @@ float TerrainData::generateHeight(glm::vec2 p) const
 {
     const float ground = groundBeforeRoads(p);
     float h = ground;
-    // Under a river or lake a road never raises the bed: it can't dam the
-    // water, so it dips to the bed (a ford; a bridge is placed over the
-    // channel). Fades in over the first 0.3 m of depth so the road comes
-    // down the bank smoothly. Looked up once, for the first road here.
-    float underWater = -1.0f;
     // Roads over everything (inside their width they win over brush edits too).
     for (const RoadSpline& r : m_roads) {
         if (!r.s.flatten) continue;
@@ -322,13 +314,7 @@ float TerrainData::generateHeight(glm::vec2 p) const
         const float half = 0.5f * std::max(r.s.width, 0.0f) * c.width;
         const float w = 1.0f - smooth(half, half + std::max(r.s.falloff, 0.01f), c.separation);
         if (w <= 0.0f) continue;
-        float road = roadHeight(r, c);
-        if (underWater < 0.0f) {
-            const WaterSample water = (m_rivers.empty() && m_lakes.empty()) ? WaterSample{} : waterAt(p, ground);
-            underWater = water.wet && water.body != 0 ? smooth(0.0f, 0.3f, water.depth) : 0.0f;
-        }
-        if (underWater > 0.0f) road = glm::mix(road, std::min(road, ground), underWater);
-        h = glm::mix(h, road, w);
+        h = glm::mix(h, fordHeight(p, ground, roadHeight(r, c)), w);
     }
     return h;
 }
@@ -359,44 +345,85 @@ float TerrainData::maskWeight(const MaskArea& a, glm::vec2 p) const
     return std::clamp(s.strength, 0.0f, 1.0f) * (1.0f - smooth(inner, inner + falloff, dist));
 }
 
-float TerrainData::subBiomeWeight(int index, float x, float z) const
+float TerrainPlacement::weight(glm::vec2 p, float h, float slope) const
+{
+    if (coverage <= 0.0f) return 0.0f;
+    float r = smooth(minHeight - 0.5f, minHeight + 0.5f, h) * (1.0f - smooth(maxHeight - 0.5f, maxHeight + 0.5f, h)) *
+              (1.0f - smooth(maxSlope - 0.05f, maxSlope + 0.05f, slope));
+    if (coverageFrequency > 0.0f && coverage < 1.0f) {
+        const float nz = noise::fbm(p * coverageFrequency, 3, static_cast<uint32_t>(coverageSeed));
+        r *= smooth(1.0f - coverage - 0.05f, 1.0f - coverage + 0.05f, nz);
+    }
+    return r;
+}
+
+float TerrainData::laidWeight(int index, glm::vec2 p) const
 {
     float w = 0.0f;
     for (const MaskArea& a : m_masks)
-        if (a.subBiome == index) w = std::max(w, maskWeight(a, {x, z}));
-    if (m_waterSubBiomes) w = std::max(w, waterSubBiomeWeight(index, {x, z}));
+        if (a.index == index) w = std::max(w, maskWeight(a, p));
+    if (m_waterSubBiomes) w = std::max(w, waterSubBiomeWeight(index, p));
     return w;
 }
 
-float TerrainData::foliageFactor(const std::string& layer, glm::vec2 p) const
+float TerrainData::subBiomeWeight(int index, glm::vec2 p, float h, float slope, const float* biomes) const
 {
-    if (!hasVegetationFactors()) return 1.0f;
-    float f = m_waterClears ? waterKeep(p, false) : 1.0f;
-    if (f <= 0.0f) return 0.0f;
-    if (m_masks.empty() && !m_waterSubBiomes) return f;
-    for (size_t i = 0; i < m_subBiomes.size(); ++i) {
-        const float w = subBiomeWeight(int(i), p.x, p.y);
-        if (w <= 0.0f) continue;
-        float k = m_subBiomes[i].foliage;
-        for (const auto& [name, v] : m_subBiomeLayers[i])
-            if (name == layer) k = v;
-        f *= glm::mix(1.0f, std::max(k, 0.0f), w);
-    }
-    return f;
+    const int parent = m_subBiomeRules[size_t(index)].parent;
+    const float in = parent == -1 ? 1.0f : parent < 0 ? 0.0f : biomes[parent];
+    if (in <= 0.0f) return 0.0f;
+    return in * std::max(laidWeight(index, p), m_subBiomes[size_t(index)].weight(p, h, slope));
 }
 
-glm::vec2 TerrainData::grassFactors(glm::vec2 p, bool inWater) const
+float TerrainData::subBiomeWeight(int index, float x, float z) const
 {
-    glm::vec2 f(1.0f);
-    if (m_waterClears && !inWater) f.x = waterKeep(p, true);
-    if (f.x <= 0.0f || (m_masks.empty() && !m_waterSubBiomes)) return f;
-    for (size_t i = 0; i < m_subBiomes.size(); ++i) {
-        const float w = subBiomeWeight(int(i), p.x, p.y);
-        if (w <= 0.0f) continue;
-        f.x *= glm::mix(1.0f, std::max(m_subBiomes[i].grass, 0.0f), w);
-        f.y *= glm::mix(1.0f, std::max(m_subBiomes[i].grassHeight, 0.0f), w);
+    if (index < 0 || size_t(index) >= m_subBiomes.size()) return 0.0f;
+    const int parent = m_subBiomeRules[size_t(index)].parent;
+    if (parent == -2) return 0.0f;
+    float w = laidWeight(index, {x, z});
+    const TerrainSubBiome& s = m_subBiomes[size_t(index)];
+    if (s.coverage > 0.0f && w < 1.0f) w = std::max(w, s.weight({x, z}, height(x, z), 1.0f - normal(x, z).y));
+    return w > 0.0f && parent >= 0 ? w * biomeWeight(parent, x, z) : w;
+}
+
+const TerrainData::PlantRule* TerrainData::ruleFor(const std::vector<PlantRule>& rules, const std::string& layer)
+{
+    const PlantRule* others = nullptr;
+    for (const PlantRule& r : rules) {
+        if (r.layer == layer) return &r;
+        if (r.layer == "*") others = &r;
     }
-    return f;
+    return others;
+}
+
+float TerrainData::foliageDensity(const std::string& layer, glm::vec2 p, float density) const
+{
+    const float keep = m_waterClears ? waterKeep(p, false) : 1.0f;
+    if (keep <= 0.0f) return 0.0f;
+    if (subBiomesLie())
+        for (size_t i = 0; i < m_subBiomes.size(); ++i) {
+            const PlantRule* r = ruleFor(m_subBiomeRules[i].foliage, layer);
+            if (!r || (r->times && density <= 0.0f)) continue;
+            const float w = subBiomeWeight(int(i), p.x, p.y);
+            if (w > 0.0f) density = glm::mix(density, r->times ? density * r->density : r->density, w);
+        }
+    return density * keep;
+}
+
+glm::vec2 TerrainData::grassDensity(const std::string& layer, glm::vec2 p, float density, bool inWater) const
+{
+    const float keep = m_waterClears && !inWater ? waterKeep(p, true) : 1.0f;
+    if (keep <= 0.0f) return {0.0f, 1.0f};
+    float taller = 1.0f;
+    if (subBiomesLie())
+        for (size_t i = 0; i < m_subBiomes.size(); ++i) {
+            const PlantRule* r = ruleFor(m_subBiomeRules[i].grass, layer);
+            if (!r || (r->times && density <= 0.0f)) continue;
+            const float w = subBiomeWeight(int(i), p.x, p.y);
+            if (w <= 0.0f) continue;
+            density = glm::mix(density, r->times ? density * r->density : r->density, w);
+            taller *= glm::mix(1.0f, r->height, w);
+        }
+    return {density * keep, taller};
 }
 
 namespace {
@@ -431,19 +458,60 @@ Json subBiomeToJson(const TerrainSubBiome& s)
 {
     Json j = Json::object();
     if (const TypeInfo* t = TypeRegistry::get().find("TerrainSubBiome")) j = SceneSerializer::serializeFields(*t, &s);
-    if (!s.extraFoliage.empty()) j["extraFoliage"] = plantsToJson(s.extraFoliage);
-    if (!s.extraGrass.empty()) j["extraGrass"] = plantsToJson(s.extraGrass);
+    if (s.material.textured()) j["material"] = Terrain::materialJson(s.material);
+    const auto plants = [](const std::vector<SubBiomePlant>& list, bool grass) {
+        Json a = Json::array();
+        for (const SubBiomePlant& p : list) {
+            Json e = {{"type", p.type}, {p.amount == SubBiomePlant::Amount::Times || p.type == "*" ? "times" : "density", p.density}};
+            if (grass && p.height != 1.0f) e["height"] = p.height;
+            a.push_back(std::move(e));
+        }
+        return a;
+    };
+    if (!s.foliage.empty()) j["foliage"] = plants(s.foliage, false);
+    if (!s.grass.empty()) j["grass"] = plants(s.grass, true);
     return j;
 }
 
 TerrainSubBiome subBiomeFromJson(const Json& j, const std::string& fallbackName)
 {
+    using Amount = SubBiomePlant::Amount;
     TerrainSubBiome s;
     s.name = fallbackName;
     if (!j.is_object()) return s;
     if (const TypeInfo* t = TypeRegistry::get().find("TerrainSubBiome")) SceneSerializer::applyFields(*t, &s, j);
-    s.extraFoliage = plantsFromJson(j.value("extraFoliage", Json()));
-    s.extraGrass = plantsFromJson(j.value("extraGrass", Json()));
+    if (!j.contains("color2")) s.color2 = s.color;
+    s.material = Terrain::materialFromJson(j.value("material", Json()));
+    const auto plants = [&](const char* key) {
+        std::vector<SubBiomePlant> out;
+        const auto list = j.find(key);
+        if (list == j.end() || !list->is_array()) return out;
+        for (const Json& e : *list) {
+            if (!e.is_object()) continue;
+            SubBiomePlant p;
+            p.type = e.value("type", std::string());
+            p.amount = e.contains("times") || p.type == "*" ? Amount::Times : Amount::Set;
+            p.density = e.value(e.contains("times") ? "times" : "density", 1.0f);
+            p.height = e.value("height", 1.0f);
+            if (!p.type.empty()) out.push_back(std::move(p));
+        }
+        return out;
+    };
+    s.foliage = plants("foliage");
+    s.grass = plants("grass");
+    // Files from before plants had entries: a factor for all ("foliage", "grass", "grassHeight"),
+    // factors by layer name ("layers"), and densities on top of the biome's ("extraFoliage", "extraGrass").
+    const auto number = [&](const char* key) { const auto v = j.find(key); return v != j.end() && v->is_number() ? v->get<float>() : 1.0f; };
+    const float height = number("grassHeight");
+    const auto extra = [&](const char* key, std::vector<SubBiomePlant>& to, float taller) {
+        for (const BiomePlant& p : plantsFromJson(j.value(key, Json()))) to.push_back({p.type, Amount::Set, std::max(p.density, 0.0f), taller});
+    };
+    extra("extraFoliage", s.foliage, 1.0f);
+    extra("extraGrass", s.grass, height);
+    if (const auto layers = j.find("layers"); layers != j.end() && layers->is_string())
+        for (const auto& [name, k] : parseNameValues(layers->get<std::string>())) s.foliage.push_back({"foliage/" + name + ".foliage", Amount::Times, k, 1.0f});
+    if (const float k = number("foliage"); k != 1.0f) s.foliage.push_back({"*", Amount::Times, k, 1.0f});
+    if (const float k = number("grass"); k != 1.0f || height != 1.0f) s.grass.push_back({"*", Amount::Times, k, height});
     return s;
 }
 
@@ -616,7 +684,7 @@ float TerrainData::baseHeight(glm::vec2 p) const
     return h + m_centre.y;
 }
 
-void TerrainData::generateBiomes(glm::vec2 p, float h, float slope, float* w) const
+void TerrainData::generateBiomes(glm::vec2 p, float h, float slope, float* w, bool roads) const
 {
     const size_t nb = biomeNames.size();
     if (m_biomes.size() <= 1) {
@@ -625,17 +693,7 @@ void TerrainData::generateBiomes(glm::vec2 p, float h, float slope, float* w) co
     }
     // Biome rules: height range, slope, noise coverage, then stamps paint over them.
     for (size_t b = 1; b < m_biomes.size(); ++b) {
-        const TerrainBiome& bio = m_biomes[b];
-        float r = 0.0f;
-        if (bio.coverage > 0.0f) {
-            r = smooth(bio.minHeight - 0.5f, bio.minHeight + 0.5f, h) * (1.0f - smooth(bio.maxHeight - 0.5f, bio.maxHeight + 0.5f, h)) *
-                (1.0f - smooth(bio.maxSlope - 0.05f, bio.maxSlope + 0.05f, slope));
-            if (bio.coverageFrequency > 0.0f && bio.coverage < 1.0f) {
-                const float nz = noise::fbm(p * bio.coverageFrequency, 3, static_cast<uint32_t>(bio.coverageSeed));
-                r *= smooth(1.0f - bio.coverage - 0.05f, 1.0f - bio.coverage + 0.05f, nz);
-            }
-        }
-        w[b] = r;
+        w[b] = m_biomes[b].weight(p, h, slope);
     }
     // Later biomes paint over earlier ones; biome 0 gets what's left.
     const auto settle = [nb](float* v) {
@@ -646,12 +704,18 @@ void TerrainData::generateBiomes(glm::vec2 p, float h, float slope, float* w) co
         }
         v[0] = remaining;
     };
-    // A biome map: its regions over the rules, and what's painted below over both.
+    // A biome map: its regions over the rules, then the areas laid by TerrainMasks, and what's painted below over all of it.
     thread_local std::vector<float> regions;
-    const bool mapped = !m_biomeMapIndex.empty();
+    const bool mapped = !m_biomeMapIndex.empty() || !m_biomeMasks.empty();
     if (mapped) {
         settle(w);
-        mapBiomes(p, w);
+        if (!m_biomeMapIndex.empty()) mapBiomes(p, w);
+        for (const MaskArea& a : m_biomeMasks) {
+            const float k = maskWeight(a, p);
+            if (k <= 0.0f) continue;
+            for (size_t b = 0; b < nb; ++b) w[b] *= 1.0f - k;
+            w[size_t(a.index)] += k;
+        }
         regions.assign(w, w + nb);
         std::fill(w, w + nb, 0.0f);
     }
@@ -663,7 +727,7 @@ void TerrainData::generateBiomes(glm::vec2 p, float h, float slope, float* w) co
     }
     float road = 0.0f; // the strongest road paint here: water paints under it
     for (const RoadSpline& r : m_roads) {
-        if (r.biome <= 0) continue;
+        if (r.biome <= 0 || !roads) continue;
         const glm::vec3 lo = r.path->boundsMin(), hi = r.path->boundsMax();
         if (p.x < lo.x - r.reach || p.x > hi.x + r.reach || p.y < lo.z - r.reach || p.y > hi.z + r.reach) continue;
         const SplinePath::Closest c = r.path->closest({p.x, 0.0f, p.y}, r.reach, true);
@@ -731,22 +795,57 @@ void TerrainData::mapBiomes(glm::vec2 p, float* w) const
     for (size_t b = 0; b < nb; ++b) w[b] = w[b] * (1.0f - listed / total) + share[b] / total;
 }
 
+void TerrainData::groundWeights(glm::vec2 p, float h, float slope, const float* biomes, float* weights) const
+{
+    const size_t nb = biomeNames.size(), own = m_groundSubBiomes.size();
+    thread_local std::vector<float> lie; // (`weights` may be `biomes`, which the sub-biomes still read)
+    lie.resize(own);
+    for (size_t k = 0; k < own; ++k) lie[k] = std::clamp(subBiomeWeight(m_groundSubBiomes[k], p, h, slope, biomes), 0.0f, 1.0f);
+    if (weights != biomes) std::copy(biomes, biomes + nb, weights);
+    for (size_t k = 0; k < own; ++k) { // each over what is there, later ones over earlier ones
+        for (size_t l = 0; l < nb + k; ++l) weights[l] *= 1.0f - lie[k];
+        weights[nb + k] = lie[k];
+    }
+}
+
+glm::vec3 TerrainData::layerColor(const TerrainGround& g, glm::vec2 p)
+{
+    glm::vec3 c = g.color;
+    if (g.color2 != g.color && g.colorNoiseFrequency > 0.0f)
+        c = glm::mix(g.color, g.color2, smooth(0.45f, 0.7f, noise::fbm(p * g.colorNoiseFrequency, 3, static_cast<uint32_t>(g.colorNoiseSeed))));
+    if (g.patchFrequency > 0.0f) {
+        const float n = noise::fbm(p * g.patchFrequency + 3.0f, 3, static_cast<uint32_t>(g.patchSeed));
+        c = glm::mix(c, g.patchColor, smooth(1.0f - g.patchCoverage - 0.05f, 1.0f - g.patchCoverage + 0.05f, n) * g.patchStrength);
+    }
+    return c;
+}
+
+glm::vec3 TerrainData::landColor(glm::vec2 p) const
+{
+    if (m_biomes.empty()) return glm::vec3(0.5f);
+    std::vector<float> w(groundLayers());
+    const float h = height(p.x, p.y), slope = 1.0f - normal(p.x, p.y).y;
+    generateBiomes(p, h, slope, w.data(), false);
+    groundWeights(p, h, slope, w.data(), w.data());
+    glm::vec3 c(0.0f);
+    for (size_t k = 0; k < w.size(); ++k) {
+        if (w[k] <= 0.0f) continue;
+        const TerrainGround& g = ground(k);
+        const glm::vec3 plain = layerColor(g, p);
+        // (A textured layer as it looks from far away: terrain.frag, TerrainLod.cpp.)
+        c += w[k] * (g.material.farColor.x < 0.0f ? plain : glm::mix(g.material.farColor, plain, std::clamp(g.material.biomeColor, 0.0f, 1.0f)) * g.material.tint);
+    }
+    return c;
+}
+
 glm::vec3 TerrainData::groundColor(const TerrainLook& look, glm::vec2 p, float h, glm::vec3 n, const float* weights,
                                    float* rockOut, float* mudOut) const
 {
     glm::vec3 c(0.0f);
-    for (size_t b = 0; b < m_biomes.size(); ++b) {
+    for (size_t b = 0, count = m_biomes.empty() ? 0 : groundLayers(); b < count; ++b) {
         const float w = weights[b];
         if (w <= 0.0f) continue;
-        const TerrainBiome& bio = m_biomes[b];
-        glm::vec3 bc = bio.color;
-        if (bio.color2 != bio.color && bio.colorNoiseFrequency > 0.0f)
-            bc = glm::mix(bio.color, bio.color2, smooth(0.45f, 0.7f, noise::fbm(p * bio.colorNoiseFrequency, 3, static_cast<uint32_t>(bio.colorNoiseSeed))));
-        if (bio.patchFrequency > 0.0f) {
-            const float n2 = noise::fbm(p * bio.patchFrequency + 3.0f, 3, static_cast<uint32_t>(bio.patchSeed));
-            bc = glm::mix(bc, bio.patchColor, smooth(1.0f - bio.patchCoverage - 0.05f, 1.0f - bio.patchCoverage + 0.05f, n2) * bio.patchStrength);
-        }
-        c += bc * w;
+        c += layerColor(ground(b), p) * w;
     }
     if (m_biomes.empty()) c = glm::vec3(0.5f);
     c *= 1.0f - look.brightnessVariation * 0.5f + look.brightnessVariation * noise::fbm(p * 0.15f, 2, 51);
@@ -1307,14 +1406,18 @@ std::shared_ptr<TerrainData> Terrain::generate(bool quiet) const
     });
     overlays.seaLevel = waterLevel;
     overlays.subBiomes = subBiomes;
+    for (TerrainSubBiome& s : overlays.subBiomes) fillFarColor(s.material);
     const std::string self = "Terrain '" + name() + "'";
+    for (const TerrainSubBiome& s : subBiomes)
+        if (!s.parent.empty() && std::none_of(biomes.begin(), biomes.end(), [&](const TerrainBiome& b) { return b.name == s.parent; }))
+            log::warnOnce(self + ": sub-biome '" + s.name + "' is part of biome '" + s.parent + "', which isn't one of its biomes: it lies nowhere");
     scene().forEach<TerrainMask>([&](TerrainMask& m) {
         if (!m.isActive()) return;
-        if (std::none_of(subBiomes.begin(), subBiomes.end(), [&](const TerrainSubBiome& s) { return s.name == m.subBiome; })) {
-            log::warnOnce(self + ": a TerrainMask on '" + m.gameObject().name() + "' lays sub-biome '" + m.subBiome +
-                          "', which isn't in its subBiomes");
-            return;
-        }
+        const std::string who = self + ": a TerrainMask on '" + m.gameObject().name() + "' lays ";
+        if (!m.subBiome.empty() && std::none_of(subBiomes.begin(), subBiomes.end(), [&](const TerrainSubBiome& s) { return s.name == m.subBiome; }))
+            log::warnOnce(who + "sub-biome '" + m.subBiome + "', which isn't one of its sub-biomes");
+        if (!m.biome.empty() && std::none_of(biomes.begin(), biomes.end(), [&](const TerrainBiome& b) { return b.name == m.biome; }))
+            log::warnOnce(who + "biome '" + m.biome + "', which isn't one of its biomes");
         TerrainOverlays::Mask mask;
         if (Spline* s = m.gameObject().getComponent<Spline>()) mask.path = s->path();
         const glm::vec3 c = m.transform().position();
@@ -1344,28 +1447,7 @@ void Terrain::fillFarColor(TerrainMaterial& m) const
 {
     m.farColor = glm::vec3(-1.0f);
     if (m.albedo.empty()) return;
-    auto it = m_albedoAverages.find(m.albedo);
-    if (it == m_albedoAverages.end()) {
-        glm::vec3 avg(-1.0f);
-        try {
-            const ImagePixels px = engine().assets().loadPixels(m.albedo);
-            if (px.width > 0 && px.height > 0) {
-                // In linear light, as the GPU filters the (sRGB) texture down to its last mip.
-                auto lin = [](uint8_t c) {
-                    const float s = float(c) / 255.0f;
-                    return s <= 0.04045f ? s / 12.92f : std::pow((s + 0.055f) / 1.055f, 2.4f);
-                };
-                glm::dvec3 sum(0.0);
-                const size_t n = size_t(px.width) * size_t(px.height);
-                for (size_t i = 0; i < n; ++i) sum += glm::dvec3(lin(px.rgba[i * 4]), lin(px.rgba[i * 4 + 1]), lin(px.rgba[i * 4 + 2]));
-                avg = glm::vec3(sum / double(n));
-            }
-        } catch (const std::exception& e) {
-            log::warnOnce(std::string("Terrain: ") + e.what());
-        }
-        it = m_albedoAverages.emplace(m.albedo, avg).first;
-    }
-    m.farColor = it->second;
+    m.farColor = engine().assets().averageColor(m.albedo);
 }
 
 TerrainData::Cooking Terrain::cookingInputs(const TerrainData& snapshot) const
@@ -1423,8 +1505,7 @@ TerrainData::Cooking Terrain::cookingInputs(const TerrainData& snapshot) const
         Spline* spline = road->getComponent<Spline>();
         if (!spline) return;
         Json fields = roadType ? SceneSerializer::serializeFields(*roadType, road) : Json();
-        if (fields.is_object())
-            for (const char* k : {"material", "surfaceWidth", "uvLength", "surfaceLift", "castShadows"}) fields.erase(k);
+        eraseRoadSurfaceFields(fields);
         const glm::mat4 world = road->transform().worldMatrix();
         uint64_t rh = hashJson(fields, terrain_cook::hashBytes(&world, sizeof(world)));
         rh = hashJson(splineType ? SceneSerializer::serializeFields(*splineType, spline) : Json(), rh);
@@ -1483,8 +1564,8 @@ TerrainData::Cooking Terrain::cookingInputs(const TerrainData& snapshot) const
     {
         Json defs = Json::array();
         for (TerrainSubBiome sb : subBiomes) {
-            sb.extraFoliage.clear(); // (part of each layer's own rules)
-            sb.extraGrass.clear();
+            static_cast<TerrainGround&>(sb) = {}; // (how the ground looks: no plant reads it)
+            sb.ownGround = false;
             defs.push_back(subBiomeToJson(sb));
         }
         c.subBiomeHash = hashJson(defs, 77);
@@ -1493,6 +1574,7 @@ TerrainData::Cooking Terrain::cookingInputs(const TerrainData& snapshot) const
     scene().forEach<TerrainMask>([&](TerrainMask& m) {
         if (!m.isActive()) return;
         Json fields = maskType ? SceneSerializer::serializeFields(*maskType, &m) : Json();
+        if (fields.is_object() && m.biome.empty()) fields.erase("biome"); // (the same stamp as before there was one)
         TerrainSource src;
         if (Spline* sp = m.gameObject().getComponent<Spline>()) {
             const auto path = sp->path();
@@ -1509,6 +1591,7 @@ TerrainData::Cooking Terrain::cookingInputs(const TerrainData& snapshot) const
             src.hash = hashJson(fields, terrain_cook::hashBytes(&p, sizeof(p)));
         }
         c.maskSources.push_back(src);
+        if (!m.biome.empty()) c.sources.push_back(src); // (the land's own biomes change: its sectors hold them)
     });
     return c;
 }
@@ -1714,7 +1797,7 @@ bool Terrain::roadsChanged(glm::vec4& area, glm::vec4& ground)
             growGround(b);
         }
     });
-    // Sub-biome masks: only vegetation changes, but the same local refresh does it.
+    // Sub-biome masks: what grows changes, and the ground's look; the same local refresh does both.
     const TypeInfo* maskType = TypeRegistry::get().find("TerrainMask");
     scene().forEach<TerrainMask>([&](TerrainMask& m) {
         if (!m.isActive()) return;
@@ -2152,6 +2235,44 @@ void Terrain::refreshMaterials()
     if (m_lod) updateMaterials();
 }
 
+void Terrain::setOverlay(std::shared_ptr<Texture> picture, glm::vec4 area)
+{
+    if (!picture && !m_overlay) return;
+    m_overlay = std::move(picture);
+    m_overlayArea = area;
+    refreshMaterials();
+}
+
+std::function<float(glm::vec2)> Terrain::spread(Spread what, const std::string& name) const
+{
+    const auto d = data();
+    switch (what) {
+    case Spread::Biome:
+        if (const int b = d->biomeIndex(name); b >= 0) return [d, b](glm::vec2 p) { return d->biomeWeight(b, p.x, p.y); };
+        return {};
+    case Spread::SubBiome:
+        if (const int s = d->subBiomeIndex(name); s >= 0) return [d, s](glm::vec2 p) { return d->subBiomeWeight(s, p.x, p.y); };
+        return {};
+    case Spread::Foliage: {
+        const Foliage* f = foliage();
+        const int layer = f && f->system() ? f->layerIndex(name) : -1;
+        return layer >= 0 ? f->system()->expected(uint32_t(layer)) : nullptr;
+    }
+    case Spread::Grass:
+        for (const Transform* c : transform().children())
+            if (const auto* g = dynamic_cast<const GrassLayer*>(&c->gameObject()); g && g->name() == name) {
+                const auto mask = g->maskFunction();
+                if (!mask) return {};
+                return [mask](glm::vec2 p) {
+                    const glm::vec4 m = mask(p);
+                    return m.x * (1.0f - m.w);
+                };
+            }
+        return {};
+    }
+    return {};
+}
+
 void Terrain::updateMaterials()
 {
     Renderer& r = renderer();
@@ -2183,10 +2304,12 @@ void Terrain::updateMaterials()
         }
         detail = m_flatDetail;
     }
-    // Splat layers (biomes, then rock): a row of parameters each in a small
+    // Splat layers (TerrainData::ground()'s, then rock): a row of parameters each in a small
     // float texture. Textures are loaded once and kept while in use.
     std::vector<const TerrainMaterial*> layers;
     for (const auto& b : biomes) layers.push_back(&b.material);
+    for (const auto& s : subBiomes)
+        if (s.ownGround) layers.push_back(&s.material);
     layers.push_back(&rockMaterial);
     std::unordered_map<std::string, std::shared_ptr<Texture>> keep;
     auto layerTexture = [&](const std::string& key, auto make) -> float {
@@ -2240,9 +2363,11 @@ void Terrain::updateMaterials()
         m->setTexture(1, m_layerTable);
         m->setVector(0, {detailScales, 0.0f, 0.0f});
         m->setVector(1, {rockColor, float(wetnessSlot)});
-        m->setVector(2, {waterLevel, float(biomes.size()), 0.0f, 0.0f});
+        m->setVector(2, {waterLevel, float(layers.size() - 1), 0.0f, 0.0f});
         const glm::vec2 morph = m_lod->morphRange(level);
         m->setVector(3, {morph, 0.0f, 0.0f});
+        m->setTexture(2, m_overlay);
+        m->setVector(4, {m_overlayArea.x, m_overlayArea.y, 1.0f / std::max(m_overlayArea.z - m_overlayArea.x, 0.01f), 1.0f / std::max(m_overlayArea.w - m_overlayArea.y, 0.01f)});
     }
 }
 
@@ -2620,8 +2745,6 @@ void Terrain::refreshBiomeAssets()
     for (TerrainSubBiome& s : subBiomes) {
         if (s.asset.empty()) continue;
         TerrainSubBiome fresh = loadSubBiomeAsset(s.asset);
-        s.extraFoliage = fresh.extraFoliage;
-        s.extraGrass = fresh.extraGrass;
         if (subBiomeToJson(fresh) != subBiomeToJson(s)) {
             s = std::move(fresh);
             m_dirty = true;
@@ -2691,14 +2814,14 @@ const std::vector<std::string>& biomeFiles()
 std::vector<FieldChoice> biomeChoices()
 {
     std::vector<FieldChoice> out;
-    const auto add = [&](const std::string& name, const char* note) {
-        if (std::none_of(out.begin(), out.end(), [&](const FieldChoice& c) { return c.value == name; })) out.push_back({name, note});
+    const auto add = [&](const std::string& name, const char* note, const std::string& file) {
+        if (std::none_of(out.begin(), out.end(), [&](const FieldChoice& c) { return c.value == name; })) out.push_back({.value = name, .note = note, .asset = file});
     };
     const Terrain* terrain = Terrain::find(Engine::get().scene());
     if (terrain)
-        for (const TerrainBiome& b : terrain->biomes) add(b.name, "");
+        for (const TerrainBiome& b : terrain->biomes) add(b.name, "", b.asset);
     for (const std::string& f : biomeFiles())
-        if (std::filesystem::path(f).extension() == ".biome") add(loadBiomeAsset(f).name, terrain ? "not on this terrain" : "");
+        if (std::filesystem::path(f).extension() == ".biome") add(loadBiomeAsset(f).name, terrain ? "not on this terrain" : "", f);
     return out;
 }
 
@@ -2707,12 +2830,12 @@ std::vector<FieldChoice> subBiomeChoices()
     std::vector<FieldChoice> out;
     const Terrain* terrain = Terrain::find(Engine::get().scene());
     if (terrain)
-        for (const TerrainSubBiome& s : terrain->subBiomes) out.push_back({s.name, "sub-biome"});
+        for (const TerrainSubBiome& s : terrain->subBiomes) out.push_back({.value = s.name, .note = "sub-biome", .asset = s.asset});
     for (const std::string& f : biomeFiles()) {
         if (std::filesystem::path(f).extension() != ".subbiome") continue;
         const std::string name = loadSubBiomeAsset(f).name;
         if (std::none_of(out.begin(), out.end(), [&](const FieldChoice& c) { return c.value == name; }))
-            out.push_back({name, terrain ? "sub-biome, not on this terrain" : "sub-biome"});
+            out.push_back({.value = name, .note = terrain ? "sub-biome, not on this terrain" : "sub-biome", .asset = f});
     }
     return out;
 }
@@ -2725,39 +2848,56 @@ std::vector<FieldChoice> biomeWeightChoices()
     return out;
 }
 
+namespace {
+
+// What biomes and sub-biomes have in common.
+template <class T>
+void groundFields(TypeBuilder<T>& t)
+{
+    t.field("color", &TerrainGround::color).color();
+    t.field("color2", &TerrainGround::color2).color().tooltip("mixed in by noise (colorNoiseFrequency)");
+    t.field("colorNoiseFrequency", &TerrainGround::colorNoiseFrequency).range(0.0f, 1.0f).speed(0.0005f);
+    t.field("colorNoiseSeed", &TerrainGround::colorNoiseSeed);
+    t.field("patchColor", &TerrainGround::patchColor).color();
+    t.field("patchFrequency", &TerrainGround::patchFrequency).range(0.0f, 1.0f).speed(0.0005f).tooltip("0 = no patches");
+    t.field("patchSeed", &TerrainGround::patchSeed);
+    t.field("patchCoverage", &TerrainGround::patchCoverage).range(0.0f, 1.0f).speed(0.01f);
+    t.field("patchStrength", &TerrainGround::patchStrength).range(0.0f, 1.0f).speed(0.01f);
+}
+
+/// @param coverage the tooltip of `coverage`
+template <class T>
+void placementFields(TypeBuilder<T>& t, const char* coverage)
+{
+    t.field("minHeight", &TerrainPlacement::minHeight).speed(0.1f).tooltip("lies by itself between these heights (m)...");
+    t.field("maxHeight", &TerrainPlacement::maxHeight).speed(0.1f);
+    t.field("maxSlope", &TerrainPlacement::maxSlope).range(0.0f, 1.0f).speed(0.005f).tooltip("...up to this slope (1 - normal.y)...");
+    t.field("coverage", &TerrainPlacement::coverage).range(0.0f, 1.0f).speed(0.005f).tooltip(coverage);
+    t.field("coverageFrequency", &TerrainPlacement::coverageFrequency).range(0.0f, 1.0f).speed(0.0001f)
+        .tooltip("size of the patches (1/m): smaller = bigger regions");
+    t.field("coverageSeed", &TerrainPlacement::coverageSeed);
+}
+
+} // namespace
+
 void registerTerrainTypes(TypeRegistry& r)
 {
     // Plain data (biome files and the editor's biome panel). The JSON keys are
     // the scene files' biome keys (see biomeToJson / biomeFromJson).
     r.add<TerrainBiome>("TerrainBiome", [](TypeBuilder<TerrainBiome>& t) {
-        t.category("World");
+        t.category("World").asset({.extension = ".biome", .title = "Biome"});
         t.field("name", &TerrainBiome::name).tooltip("what vegetation and stamps call it; unique per terrain");
-        t.field("color", &TerrainBiome::color).color();
-        t.field("color2", &TerrainBiome::color2).color().tooltip("mixed in by noise (colorNoiseFrequency)");
-        t.field("colorNoiseFrequency", &TerrainBiome::colorNoiseFrequency).range(0.0f, 1.0f).speed(0.0005f);
-        t.field("colorNoiseSeed", &TerrainBiome::colorNoiseSeed);
-        t.field("patchColor", &TerrainBiome::patchColor).color();
-        t.field("patchFrequency", &TerrainBiome::patchFrequency).range(0.0f, 1.0f).speed(0.0005f).tooltip("0 = no patches");
-        t.field("patchSeed", &TerrainBiome::patchSeed);
-        t.field("patchCoverage", &TerrainBiome::patchCoverage).range(0.0f, 1.0f).speed(0.01f);
-        t.field("patchStrength", &TerrainBiome::patchStrength).range(0.0f, 1.0f).speed(0.01f);
-        t.field("minHeight", &TerrainBiome::minHeight).speed(0.1f).tooltip("occurs on its own between these heights...");
-        t.field("maxHeight", &TerrainBiome::maxHeight).speed(0.1f);
-        t.field("maxSlope", &TerrainBiome::maxSlope).range(0.0f, 1.0f).speed(0.005f).tooltip("...up to this slope (1 - normal.y)...");
-        t.field("coverage", &TerrainBiome::coverage).range(0.0f, 1.0f).speed(0.005f)
-            .tooltip("...over about this fraction of that area (noise patches). 0 = only where stamps / the brush paint it. "
-                     "Ignored for the first biome, which fills whatever the others leave");
-        t.field("coverageFrequency", &TerrainBiome::coverageFrequency).range(0.0f, 1.0f).speed(0.0001f)
-            .tooltip("size of the patches (1/m): smaller = bigger regions");
-        t.field("coverageSeed", &TerrainBiome::coverageSeed);
+        groundFields(t);
+        placementFields(t, "...over about this fraction of that area (noise patches). 0 = only where stamps / the brush paint it. "
+                           "Ignored for the first biome, which fills whatever the others leave");
     });
     r.add<TerrainSubBiome>("TerrainSubBiome", [](TypeBuilder<TerrainSubBiome>& t) {
-        t.category("World");
+        t.category("World").asset({.extension = ".subbiome", .title = "Sub-biome", .folder = "biomes"});
         t.field("name", &TerrainSubBiome::name).tooltip("what a TerrainMask, a river or a lake calls it; unique per terrain");
-        t.field("foliage", &TerrainSubBiome::foliage).range(0.0f, 10.0f).speed(0.01f).tooltip("how much denser every plant is here (1 = unchanged, 0 = none)");
-        t.field("layers", &TerrainSubBiome::layers).weights("times as dense", 0.0f, 10.0f).choices(foliageLayerChoices, true).tooltip("plants with a factor of their own instead");
-        t.field("grass", &TerrainSubBiome::grass).range(0.0f, 10.0f).speed(0.01f).tooltip("how much denser the grass is here");
-        t.field("grassHeight", &TerrainSubBiome::grassHeight).range(0.0f, 10.0f).speed(0.01f).tooltip("how much taller it is (0.4 = mown)");
+        t.field("parent", &TerrainSubBiome::parent).choices(biomeChoices).header("Where it lies").tooltip("the biome it is part of: it lies only there. None = in every biome");
+        placementFields(t, "...over about this fraction of that area (noise patches). 0 = only where a TerrainMask, a river or a lake lays it");
+        t.field("ownGround", &TerrainSubBiome::ownGround).header("Ground").tooltip("the ground looks as set here; off: as the biome's");
+        groundFields(t);
     });
     r.add<TerrainMaterial>("TerrainMaterial", [](TypeBuilder<TerrainMaterial>& t) {
         t.category("World");
@@ -2842,7 +2982,8 @@ void registerTerrainTypes(TypeRegistry& r)
     });
     r.add<TerrainMask>("TerrainMask", [](TypeBuilder<TerrainMask>& t) {
         t.category("World");
-        t.field("subBiome", &TerrainMask::subBiome).choices(subBiomeChoices).tooltip("the sub-biome laid here, one the Terrain lists");
+        t.field("biome", &TerrainMask::biome).choices(biomeChoices).tooltip("the biome laid here, one the Terrain lists (none: the land keeps its own)");
+        t.field("subBiome", &TerrainMask::subBiome).choices(subBiomeChoices).tooltip("the sub-biome laid here, one the Terrain lists; over the biome, if both are set");
         t.field("strength", &TerrainMask::strength).range(0.0f, 1.0f).speed(0.01f);
         t.field("width", &TerrainMask::width).range(0.0f, 10000.0f).speed(0.05f).tooltip("on a spline: corridor width (m)");
         t.field("radius", &TerrainMask::radius).range(0.0f, 10000.0f).speed(0.05f).tooltip("without a spline: circle radius (m)");

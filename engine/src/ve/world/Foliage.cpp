@@ -282,6 +282,40 @@ uint64_t FoliageSystem::cellKey(uint32_t layer, int cx, int cz)
 // Placement (pure functions of the layer seed and grid position)
 // -----------------------------------------------------------------------------
 
+namespace {
+
+float clusterChance(const FoliageLayer& L, glm::vec2 p)
+{
+    const float n = clusterNoise(p * L.clusterFrequency, L.seed);
+    const float edge = 1.0f - L.clusterCoverage;
+    const float t = std::clamp((n - edge + 0.08f) / 0.16f, 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
+
+} // namespace
+
+std::function<float(glm::vec2)> FoliageSystem::expected(uint32_t layerIndex) const
+{
+    if (layerIndex >= m_layers.size()) return {};
+    FoliageLayer rules; // (without the meshes and callbacks: those stay on the main thread)
+    static_cast<FoliageRules&>(rules) = m_layers[layerIndex].desc;
+    rules.density = m_layers[layerIndex].desc.density;
+    return [L = std::move(rules), layerIndex, world = m_world, areas = m_areas, exclusions = m_exclusions](glm::vec2 p) {
+        if (p.x < world.boundsMin.x || p.y < world.boundsMin.y || p.x > world.boundsMax.x || p.y > world.boundsMax.y) return 0.0f;
+        float v = 1.0f;
+        for (const FoliageDensityArea& a : areas) v *= a.factor(layerIndex, p);
+        if (v <= 0.0f) return 0.0f;
+        for (const FoliageExclusionShape& e : exclusions)
+            if (e.distance(p) < 0.0f) return 0.0f;
+        const float h = world.height(p);
+        const glm::vec3 n = world.normal(p);
+        if (h < L.minHeight || h > L.maxHeight || 1.0f - n.y > L.maxSlope) return 0.0f;
+        if (L.clusterFrequency > 0.0f) v *= clusterChance(L, p);
+        if (L.density && v > 0.0f) v *= L.density(FoliageSample{p, h, n});
+        return std::clamp(v, 0.0f, 1.0f);
+    };
+}
+
 bool FoliageSystem::candidate(uint32_t layerIndex, int gx, int gz, Candidate* out) const
 {
     const FoliageLayer& L = m_layers[layerIndex].desc;
@@ -300,10 +334,7 @@ bool FoliageSystem::candidate(uint32_t layerIndex, int gx, int gz, Candidate* ou
     for (const FoliageExclusionShape& e : m_exclusions)
         if (e.distance(p) < 0.0f) return false;
     if (L.clusterFrequency > 0.0f) {
-        const float n = clusterNoise(p * L.clusterFrequency, L.seed);
-        const float edge = 1.0f - L.clusterCoverage;
-        const float t = std::clamp((n - edge + 0.08f) / 0.16f, 0.0f, 1.0f);
-        if (rnd(3) >= t * t * (3.0f - 2.0f * t)) return false;
+        if (rnd(3) >= clusterChance(L, p)) return false;
     }
     const float h = m_world.height(p);
     if (h < L.minHeight || h > L.maxHeight) return false;

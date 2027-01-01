@@ -270,15 +270,15 @@ MeshData TerrainLod::build(const Job& job, float& minY, float& maxY)
 
     MeshData md;
     md.vertices.reserve(size_t(V) * V + size_t(4 * V));
-    std::vector<float> w(d.biomeNames.size());
+    std::vector<float> w(d.groundLayers()); // (the biomes', then what the sub-biomes with their own ground make of them)
 
-    // Splat layers: the textured biomes, then rock. Each vertex keeps its
+    // Splat layers: the textured biomes and sub-biomes, then rock. Each vertex keeps its
     // weight for (at most) three of them, the same three across the node;
     // whatever weight is left over shows the vertex colour.
     const TerrainLook& look = *job.look;
-    const size_t nb = d.biomeNames.size(), layers = nb + 1;
+    const size_t biomes = d.biomeNames.size(), nb = d.groundLayers(), layers = nb + 1;
     std::vector<uint8_t> textured(layers);
-    for (size_t k = 0; k < nb; ++k) textured[k] = d.biomeTextured(int(k));
+    for (size_t k = 0; k < nb; ++k) textured[k] = d.ground(k).material.textured();
     textured[nb] = look.rockMaterial.textured();
     const bool splat = std::find(textured.begin(), textured.end(), 1) != textured.end();
     std::vector<float> layerWeights(splat ? size_t(V) * V * layers : 0);
@@ -305,13 +305,15 @@ MeshData TerrainLod::build(const Job& job, float& minY, float& maxY)
                     auto g = [&](int di, int dj) { return d.sampleHeight(clampI(i + di), clampI(j + dj)); };
                     fine = glm::normalize(glm::vec3(g(-1, 0) - g(1, 0), 2.0f * d.cellSize, g(0, -1) - g(0, 1)));
                 }
-                for (size_t k = 0; k < w.size(); ++k) w[k] = d.sampleBiome(int(k), i, j);
+                for (size_t k = 0; k < biomes; ++k) w[k] = d.sampleBiome(int(k), i, j);
             } else {
                 const float c = d.cellSize;
                 auto g = [&](int di, int dj) { return d.generateHeight(d.samplePosition(clampI(i + di), clampI(j + dj))); };
                 fine = glm::normalize(glm::vec3(g(-1, 0) - g(1, 0), 2.0f * c, g(0, -1) - g(0, 1)));
                 d.generateBiomes(p, y, 1.0f - fine.y, w.data());
             }
+
+            if (nb > biomes) d.groundWeights(p, y, 1.0f - fine.y, w.data(), w.data());
 
             // Where the vertex lies on the parent's grid (every other vertex,
             // cells split along the same diagonal): the geomorph target.
@@ -370,7 +372,7 @@ MeshData TerrainLod::build(const Job& job, float& minY, float& maxY)
         std::vector<glm::vec3> farColor(layers, glm::vec3(-1.0f)), farTint(layers, glm::vec3(1.0f));
         std::vector<float> farBiome(layers, 0.0f);
         for (size_t k = 0; k < layers; ++k) {
-            const TerrainMaterial& m = k < nb ? d.biomeMaterial(int(k)) : look.rockMaterial;
+            const TerrainMaterial& m = k < nb ? d.ground(k).material : look.rockMaterial;
             farColor[k] = m.farColor;
             farTint[k] = m.tint;
             farBiome[k] = std::clamp(m.biomeColor, 0.0f, 1.0f);

@@ -3,6 +3,11 @@
 // =============================================================================
 // Music - moods (playlists) with crossfades, a mood stack and stingers.
 //
+//   MusicMood    a ".mood" file: a playlist and how it is played
+//   MusicPlayer  a component: the moods a scene has, and the one it starts with
+//   MusicZone    a component: another mood while the listener is there
+//   MusicSystem  what plays them (audio().music()), one for the whole game
+//
 // A mood is a playlist: tracks, shuffle, a silent gap between tracks, a volume
 // and a fade time. Exactly one mood plays at a time: the base mood (setMood),
 // unless something pushed an override (pushMood), e.g. combat. The highest
@@ -11,24 +16,24 @@
 // resumes its track instead of starting a new one.
 //
 //   auto& music = audio().music();
-//   music.addMood({.name = "Combat", .tracks = {"audio/fight.ogg"}, .fadeIn = 1.0f});
+//   music.addMood({.name = "Combat", .tracks = {"audio/fight.ogg"}, .fadeIn = 1.0f}); // (or by a scene's MusicPlayer)
 //   music.setMood("Explore");             // the base mood
 //   music.pushMood("Combat", 10);         // a fight starts (priority 10)...
 //   music.popMood("Combat");              // ...and ends: back to Explore
 //   music.stinger("audio/victory.ogg");   // plays over the music, which ducks
 //
-// In scenes, moods are MusicMood components (the object's name is the mood's
-// name) and MusicZone components push a mood while the listener is inside.
 // Everything plays on the "Music" bus, which AudioZones leave alone unless
 // they list it.
 // =============================================================================
 
 #include "ve/audio/Audio.hpp" // SoundPtr
+#include "ve/scene/FieldList.hpp"
 #include "ve/scene/GameObject.hpp"
 
 #include <glm/glm.hpp>
 
 #include <map>
+#include <memory>
 #include <random>
 #include <string>
 #include <vector>
@@ -39,34 +44,39 @@ namespace ve {
 
 class AudioSystem;
 
-/// A music mood: a playlist with its own volume, crossfade time and gaps.
-struct MusicMoodDesc {
-    std::string name;                ///< Identifies the mood (setMood / pushMood use it).
+/// The names of the moods that the open scene's MusicPlayers list, with their files (FieldRef::choices).
+std::vector<FieldChoice> musicMoodChoices();
+
+/// A music mood: a playlist with its own volume, crossfade time and gaps. A ".mood" file holds one.
+struct MusicMood {
+    std::string name;                ///< Identifies the mood (setMood / pushMood use it). Not in the file: a MusicPlayer calls it by the file's name.
     std::vector<std::string> tracks; ///< Asset paths of the tracks; empty = the mood is silence.
     bool shuffle = true;             ///< Play the tracks in a shuffled order (no repeat until all played).
-    float volume = 1.0f;             ///< Linear volume of this mood's tracks (0..1, before the player's volume).
+    float volume = 1.0f;             ///< Linear volume of this mood's tracks (0..1, before MusicSystem::setVolume).
     float fadeIn = 3.0f;             ///< Seconds to crossfade into this mood when it becomes the playing one.
     glm::vec2 gap{8.0f, 25.0f};      ///< Seconds of silence between tracks: random in [x, y].
 };
 
+using MusicMoodDesc [[deprecated("use MusicMood")]] = MusicMood; ///< What MusicMood was called before.
+
 /// Plays music by mood: one mood at a time, crossfaded, with a stack of
 /// overrides and one-shot stingers. Owned by the AudioSystem (`audio().music()`).
 /// Main thread only.
-class MusicPlayer {
+class MusicSystem {
 public:
     /// Created by the AudioSystem; games use `audio().music()`.
-    explicit MusicPlayer(AudioSystem& audio) : m_audio(audio) {}
-    ~MusicPlayer() { release(); }
+    explicit MusicSystem(AudioSystem& audio) : m_audio(audio) {}
+    ~MusicSystem() { release(); }
 
     /// Adds a mood, or replaces the one with the same name (a track of it that
     /// is playing keeps playing).
-    void addMood(MusicMoodDesc mood);
+    void addMood(MusicMood mood);
     /// Removes a mood. Its track fades out within 2 s and, if it was the base mood, there is
     /// none any more. Added again meanwhile with that track in its list, the track carries on
     /// (the next scene has the same music).
     void removeMood(const std::string& name);
     /// The mood called `name`, or null.
-    const MusicMoodDesc* mood(const std::string& name) const;
+    const MusicMood* mood(const std::string& name) const;
 
     /// Sets the base mood: what plays when no pushed mood overrides it.
     /// @param name the mood's name; "" = silence.
@@ -146,10 +156,10 @@ private:
     Voice* currentVoice();
     SoundPtr openTrack(const std::string& path);
     void freeVoice(Voice& v);
-    float randomGap(const MusicMoodDesc& m);
+    float randomGap(const MusicMood& m);
 
     AudioSystem& m_audio;
-    std::vector<MusicMoodDesc> m_moods;
+    std::vector<MusicMood> m_moods;
     std::map<std::string, MoodState> m_state;
     std::vector<Push> m_pushes;
     std::vector<Voice> m_voices;
@@ -163,37 +173,62 @@ private:
     std::mt19937 m_rng{12345};
 };
 
-/// A music mood placed in a scene (registered with the MusicPlayer while the
-/// component exists). The object's name is the mood's name.
-class MusicMood : public Component {
+/// The music of a scene: the moods it has (".mood" files) and the one it starts with. Game
+/// code finds it and changes the mood:
+///     if (auto* music = ve::MusicPlayer::find(scene())) music->setMood("Combat");
+class MusicPlayer : public Component {
 public:
-    std::string tracks;           ///< Track asset paths separated by ';': "audio/a.ogg; audio/b.ogg".
-    bool shuffle = true;          ///< See MusicMoodDesc::shuffle.
-    float volume = 1.0f;          ///< See MusicMoodDesc::volume.
-    float fadeIn = 3.0f;          ///< See MusicMoodDesc::fadeIn (seconds).
-    glm::vec2 gap{8.0f, 25.0f};   ///< See MusicMoodDesc::gap (seconds, random in [x, y]).
-    bool playOnStart = false;     ///< Becomes the base mood when the scene starts.
+    std::string moods;    ///< The moods' files separated by ';': "music/Explore.mood; music/Combat.mood". A mood is called by its file's name ("Combat").
+    std::string mood;     ///< The mood that plays when the scene starts; "" = silence until setMood().
+    float volume = 1.0f;  ///< Multiplies every mood's own volume (0..1).
+
+    /// The scene's music player (the first active one), or null.
+    static MusicPlayer* find(const Scene& scene);
+
+    /// Changes what plays, crossfading. Pushed moods still go over it.
+    /// @param name one of `moods` ("Combat", or its file); "" = silence. One that isn't listed is refused with a warning.
+    /// @param fade crossfade time in seconds; < 0 = the new mood's own fadeIn
+    void setMood(const std::string& name, float fade = -1.0f);
+    /// Plays a mood over the one that is set until popMood() (a fight, a cutscene): see MusicSystem::pushMood.
+    /// @param priority the highest plays; the latest push among equals
+    /// @param fade crossfade time in seconds; < 0 = the mood's own fadeIn
+    void pushMood(const std::string& name, int priority = 0, float fade = -1.0f);
+    /// Takes one pushMood(name) back.
+    /// @param fade crossfade time in seconds; < 0 = the fadeIn of the mood that takes over
+    void popMood(const std::string& name, float fade = -1.0f);
+    /// The mood that plays now, pushed ones included; "" = silence.
+    const std::string& currentMood() const;
+    /// Whether `moods` lists it.
+    bool hasMood(const std::string& name) const;
+    /// The names of `moods`, in order.
+    std::vector<std::string> moodNames() const;
 
     void start() override;
     void update(float dt) override;
     void onDestroy() override;
-    /// (Re)registers the mood with the MusicPlayer from the fields; the editor
-    /// calls it after edits, code after changing fields at runtime.
+    /// Takes over changed fields now instead of at the next update (the editor calls it after edits).
     void apply();
 
 private:
-    std::string m_registered;
+    struct Entry {
+        std::string name;
+        std::shared_ptr<const MusicMood> data; ///< what the system was told
+    };
+    std::vector<Entry> m_entries;
+    std::string m_listed, m_mood; ///< `moods` and `mood` as they were applied
+    float m_volume = 1.0f;
+    bool m_started = false;
 };
 
 /// Pushes a mood while the listener is within `radius` (a sphere, or a
 /// vertical cylinder when height > 0, from the object up).
 class MusicZone : public Component {
 public:
-    std::string mood;        ///< Name of the mood to push (a MusicMood or MusicPlayer::addMood).
+    std::string mood;        ///< Name of the mood to push (one of a MusicPlayer, or MusicSystem::addMood).
     float radius = 15.0f;    ///< Metres from the object's position.
     float height = 0.0f;     ///< > 0: a vertical cylinder this tall (from the object up) instead of a sphere.
     float exitMargin = 2.0f; ///< Metres further out the listener must go to leave (no flapping at the edge).
-    int priority = 0;        ///< Push priority (MusicPlayer::pushMood).
+    int priority = 0;        ///< Push priority (MusicSystem::pushMood).
 
     /// Whether the listener (the camera's audio listener) is in the zone, i.e. the mood is pushed.
     bool listenerInside() const { return m_inside; }

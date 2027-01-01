@@ -1,6 +1,8 @@
 #include "ve/world/TerrainSpline.hpp"
 
 #include "ve/assets/AssetManager.hpp"
+#include "ve/assets/DataAsset.hpp"
+#include "ve/assets/MaterialAsset.hpp"
 #include "ve/core/Log.hpp"
 #include "ve/render/Material.hpp"
 #include "ve/render/Mesh.hpp"
@@ -37,16 +39,21 @@ void TerrainSpline::onDestroy()
     m_surface = nullptr; // (the component goes with the object)
 }
 
+void eraseRoadSurfaceFields(Json& fields)
+{
+    if (!fields.is_object()) return;
+    for (const char* k : {"material", "surfaceWidth", "uvLength", "surfaceLift", "castShadows", "edgeFade", "landTint", "tracks", "trackSpacing", "trackWidth",
+                          "trackDepth", "trackEdgeNoise", "trackSeed"})
+        fields.erase(k);
+}
+
 std::string TerrainSpline::terrainState()
 {
     Spline* s = getComponent<Spline>();
     std::string state = std::to_string(s ? s->version() : 0) + (activeInHierarchy() ? "+" : "-");
     if (const TypeInfo* t = TypeRegistry::get().find("TerrainSpline")) {
         Json fields = SceneSerializer::serializeFields(*t, this);
-        // (Only the terrain's part: the surface mesh fields don't re-shape the land.)
-        for (const char* k : {"material", "surfaceWidth", "uvLength", "surfaceLift", "castShadows", "edgeFade", "tracks", "trackSpacing", "trackWidth",
-                              "trackDepth", "trackEdgeNoise", "trackSeed"})
-            fields.erase(k);
+        eraseRoadSurfaceFields(fields); // (they don't re-shape the land)
         state += fields.dump();
     }
     return state;
@@ -77,6 +84,58 @@ void TerrainSpline::update(float)
     buildSurface();
 }
 
+std::vector<glm::vec3> TerrainSpline::landTints()
+{
+    std::vector<glm::vec3> out;
+    const float k = std::clamp(landTint, 0.0f, 1.0f);
+    const Terrain* terrain = Terrain::find(scene());
+    const auto land = terrain ? terrain->data() : nullptr;
+    Spline* spline = getComponent<Spline>();
+    if (k <= 0.0f || material.empty() || !land || !spline) return out;
+    const auto path = spline->path();
+    const auto json = DataAssets::get(material);
+    if (path->empty() || !json) return out;
+    const MaterialAsset m = MaterialAsset::fromJson(*json);
+    if (m.vertexColorWeight <= 0.0f) log::warnOnce(name() + ": landTint needs \"vertexColorWeight\": 1 in " + material);
+    glm::vec3 own = m.albedo.empty() ? glm::vec3(1.0f) : assets().averageColor(m.albedo);
+    if (own.x < 0.0f) own = glm::vec3(1.0f);
+    own = glm::max(own * glm::vec3(m.baseColor), glm::vec3(0.01f));
+    // The land on the road and on both sides of it, averaged along the road: its patches are not the road's.
+    const float beside = 0.5f * (surfaceWidth > 0.0f ? surfaceWidth : width) + 3.0f;
+    const int n = int(std::ceil(path->length() / kTintStep)) + 1;
+    std::vector<glm::vec3> colors;
+    for (int i = 0; i < n; ++i) {
+        const SplinePath::Sample s = path->at(std::min(float(i) * kTintStep, path->length()));
+        glm::vec2 right(-s.tangent.z, s.tangent.x);
+        right = glm::length(right) > 1e-4f ? glm::normalize(right) : glm::vec2(0, 1);
+        const glm::vec2 p(s.position.x, s.position.z);
+        colors.push_back((land->landColor(p) + land->landColor(p - right * beside) + land->landColor(p + right * beside)) / 3.0f);
+    }
+    constexpr int kSmooth = 3;
+    for (int i = 0; i < n; ++i) {
+        glm::vec3 sum(0.0f);
+        float total = 0.0f;
+        for (int o = -kSmooth; o <= kSmooth; ++o) {
+            const float w = float(kSmooth + 1 - std::abs(o));
+            sum += colors[size_t(std::clamp(i + o, 0, n - 1))] * w;
+            total += w;
+        }
+        out.push_back(glm::mix(glm::vec3(1.0f), glm::clamp(sum / total / own, glm::vec3(0.2f), glm::vec3(5.0f)), k));
+    }
+    return out;
+}
+
+namespace {
+/// landTints() at `d` metres along.
+glm::vec3 tintAt(const std::vector<glm::vec3>& tints, float d)
+{
+    if (tints.empty()) return glm::vec3(1.0f);
+    const float at = std::clamp(d / TerrainSpline::kTintStep, 0.0f, float(tints.size() - 1));
+    const size_t i = size_t(at);
+    return glm::mix(tints[i], tints[std::min(i + 1, tints.size() - 1)], at - float(i));
+}
+} // namespace
+
 void TerrainSpline::buildSurface()
 {
     if (m_surface) m_surface->visible = false; // (until it's rebuilt below)
@@ -105,6 +164,7 @@ void TerrainSpline::buildSurface()
     for (int c = 0; c <= 4; ++c) columns.push_back({float(c) / 2.0f - 1.0f, 1.0f});
     if (fade > 0.0f) columns.push_back({1.0f, 0.0f});
     const auto cols = uint32_t(columns.size());
+    const std::vector<glm::vec3> tints = landTints();
     constexpr float kStep = 1.0f; // rows every metre: follows the terrain's 2 m samples
     MeshData mesh;
     const float len = path->length();
@@ -116,6 +176,7 @@ void TerrainSpline::buildSurface()
         dir = glm::length(dir) > 1e-4f ? glm::normalize(dir) : glm::vec3(1, 0, 0);
         const glm::vec3 right(-dir.z, 0.0f, dir.x);
         const float half = 0.5f * w * s.width;
+        const glm::vec3 tint = tintAt(tints, d);
         for (uint32_t c = 0; c < cols; ++c) {
             const auto [t, alpha] = columns[c];
             const float a = t * half + (alpha == 0.0f ? (t < 0.0f ? -fade : fade) : 0.0f); // (fade columns: beyond the edge)
@@ -132,7 +193,7 @@ void TerrainSpline::buildSurface()
             v.normal = n;
             v.uv = {(a / std::max(half, 0.01f) + 1.0f) * 0.5f, d / std::max(uvLength, 0.01f)};
             v.tangent = glm::vec4(right, 1.0f);
-            v.color = glm::vec4(1.0f, 1.0f, 1.0f, alpha);
+            v.color = glm::vec4(tint, alpha);
             mesh.vertices.push_back(v);
         }
     }
@@ -189,6 +250,7 @@ void TerrainSpline::buildTracks(const SplinePath& path, const Terrain* terrain, 
     constexpr float kStep = 0.5f; // rows every half metre: the ragged edges need it
     const float len = path.length();
     const int rows = std::max(2, int(std::ceil(len / kStep)) + 1);
+    const std::vector<glm::vec3> tints = landTints();
     MeshData mesh;
     for (int lane = 0; lane < lanes; ++lane) {
         const auto first = uint32_t(mesh.vertices.size());
@@ -199,6 +261,7 @@ void TerrainSpline::buildTracks(const SplinePath& path, const Terrain* terrain, 
             glm::vec3 dir(s.tangent.x, 0.0f, s.tangent.z);
             dir = glm::length(dir) > 1e-4f ? glm::normalize(dir) : glm::vec3(1, 0, 0);
             const glm::vec3 right(-dir.z, 0.0f, dir.x);
+            const glm::vec3 tint = tintAt(tints, d);
             const float left = std::max(half + noise * FoliageExclusionShape::laneEdge(d, 2 * lane, uint32_t(trackSeed)), 0.02f);
             const float rightHalf = std::max(half + noise * FoliageExclusionShape::laneEdge(d, 2 * lane + 1, uint32_t(trackSeed)), 0.02f);
             for (int c = 0; c < kCols; ++c) {
@@ -218,7 +281,7 @@ void TerrainSpline::buildTracks(const SplinePath& path, const Terrain* terrain, 
                 v.normal = n;
                 v.uv = {float(c) / float(kCols - 1), d / std::max(uvLength, 0.01f)};
                 v.tangent = glm::vec4(right, 1.0f);
-                v.color = glm::vec4(glm::vec3(col.shade), col.outer ? 0.0f : 1.0f); // (fades into the ground: Transparent materials)
+                v.color = glm::vec4(tint * col.shade, col.outer ? 0.0f : 1.0f); // (fades into the ground: Transparent materials)
                 mesh.vertices.push_back(v);
             }
         }
@@ -254,6 +317,8 @@ void registerTerrainSplineTypes(TypeRegistry& r)
         t.field("biomeStrength", &TerrainSpline::biomeStrength).range(0.0f, 1.0f).speed(0.01f);
         t.field("biomeFalloff", &TerrainSpline::biomeFalloff).range(0.0f, 100.0f).speed(0.05f).tooltip("beyond the width (m)");
         t.field("material", &TerrainSpline::material).assets(".material").tooltip("surface mesh material (empty = no mesh)");
+        t.field("landTint", &TerrainSpline::landTint).range(0.0f, 1.0f).speed(0.01f)
+            .tooltip("how much the material takes on the colour of the land it runs through: one road, redder in the savanna and darker in the jungle (needs vertexColorWeight 1)");
         t.field("surfaceWidth", &TerrainSpline::surfaceWidth).range(0.0f, 1000.0f).speed(0.05f).tooltip("0 = width");
         t.field("uvLength", &TerrainSpline::uvLength).range(0.01f, 1000.0f).speed(0.05f).tooltip("metres per texture repeat along");
         t.field("surfaceLift", &TerrainSpline::surfaceLift).range(0.0f, 1.0f).speed(0.005f);

@@ -458,6 +458,24 @@ float TerrainData::groundBeforeRoads(glm::vec2 p) const
     return carveWater(p, baseHeight(p) + editHeight(p));
 }
 
+float TerrainData::fordHeight(glm::vec2 p, float ground, float road) const
+{
+    if (m_rivers.empty() && m_lakes.empty()) return road;
+    const auto cross = [&](const WaterHit& w) {
+        // 1 in the water, 0 where its bank ends; less on land well above the water (an island, a cutting's edge).
+        const float near = w.bankWeight * (1.0f - smoothW(0.5f, 2.0f, ground - w.surface));
+        if (near <= 0.0f) return;
+        const float low = std::min(road, ground), high = std::max(low, std::min(ground, w.surface));
+        road = glm::mix(road, high, near);
+    };
+    WaterHit w;
+    for (const LakeData& l : m_lakes)
+        if (lakeHit(l, p, w = WaterHit{})) cross(w);
+    for (const RiverData& r : m_rivers)
+        if (riverHit(r, p, w = WaterHit{})) cross(w);
+    return road;
+}
+
 WaterSample TerrainData::water(float x, float z) const
 {
     return waterAt({x, z}, height(x, z));

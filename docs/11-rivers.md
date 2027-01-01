@@ -605,8 +605,8 @@ with docs, CHANGELOG and a test.
    biomes (in `generateBiomes`, before the later-biomes-paint-over step, so
    roads still paint over rivers), `bankSubBiome` (added to `subBiomeWeight`,
    so layer factors and grass follow it), `clearFoliage` / `clearGrass` with
-   `shoreMargin` (`TerrainData::waterKeep`, folded into `foliageFactor` and
-   `grassFactors`), `GrassLayer::inWater` with a depth band. The maps' global
+   `shoreMargin` (`TerrainData::waterKeep`, folded into `foliageDensity` and
+   `grassDensity`), `GrassLayer::inWater` with a depth band. The maps' global
    pass marks authored water (every wet cell, and each river's path every 8 m
    so narrow streams count) as water for `waterDistance` / `moisture`; the new
    `waterDepth` map comes from `waterAt` (maps version 4). Savanna: the

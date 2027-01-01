@@ -1,8 +1,29 @@
 {
   "version": 1,
   "name": "Powerline corridor",
-  "foliage": 0.0,
-  "layers": "Rocks:1, Boulders:1, Bushes:0.3",
-  "grass": 1.0,
-  "grassHeight": 0.45
+  "foliage": [
+    {
+      "type": "foliage/Rocks.foliage",
+      "times": 1.0
+    },
+    {
+      "type": "foliage/Boulders.foliage",
+      "times": 1.0
+    },
+    {
+      "type": "foliage/Bushes.foliage",
+      "times": 0.3
+    },
+    {
+      "type": "*",
+      "times": 0.0
+    }
+  ],
+  "grass": [
+    {
+      "type": "*",
+      "times": 1.0,
+      "height": 0.45
+    }
+  ]
 }

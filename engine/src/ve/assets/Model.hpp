@@ -20,6 +20,7 @@ class Material;
 class Texture;
 class AnimationClip;
 struct SkinnedMeshSource;
+struct ModelSettings;
 struct ModelVariantLods;
 struct MeshLodChain;
 
@@ -90,6 +91,8 @@ public:
     /// LOD levels and impostors generated when the model was cooked (ModelSettings), per
     /// variant; null when nothing was generated. Read by loadLodModel (world/LodModel.hpp).
     std::shared_ptr<const std::vector<ModelVariantLods>> cookedLods;
+    /// The settings it was loaded with (its `.model` file, or defaults); null for a Model made in code.
+    std::shared_ptr<const ModelSettings> settings;
 };
 
 } // namespace ve
