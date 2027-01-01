@@ -1,9 +1,11 @@
 # aqtinstall (installs Qt in the Windows build) and everything it needs, for Python 3.12 on 64-bit Windows,
-# by hash: pip refuses a file that differs. To update: resolve again and replace every line, with
-#   python -m pip install --dry-run --ignore-installed --python-version 3.12 --platform win_amd64 \
-#       --only-binary=:all: --target none --report report.json aqtinstall==<version>
+# by hash: pip refuses a file that differs, and a package that is missing here. To update: resolve again,
+# with Python 3.12 itself (pip picks the packages for the Python that runs it: a newer one left out
+# backports.zstd), and replace every line:
+#   py -3.12 -m pip install --dry-run --ignore-installed --only-binary=:all: --report report.json aqtinstall==<version>
 aqtinstall==3.3.0 --hash=sha256:e88dbd87226f276fdd5d05347a44578d390d93a7f176e9476fbda0a7c9635f69
 py7zr==1.1.5 --hash=sha256:453830b51c87b40aa5297db6831f5af9da22b9402b5f2ed2150363224983a273
+backports.zstd==1.9.0 --hash=sha256:5deb0144ceaa8f37cfbe3a41dafe421473ab2c99a48f72ffe5ec94bb7bcdfd38
 pyppmd==1.3.3 --hash=sha256:dbbf98b2ffa2c72d5175ddd059b3a666c8238c6457e8d5c6fc845829478885a9
 brotli==1.2.1 --hash=sha256:f5342b8256476554b4045db8b7bf4dc4044d0405485f220f0cd80764bc0d7faf
 inflate64==1.1.1 --hash=sha256:75d506c9e722afb5c31e32e31600c351c194605481532fa324b28919d59c8441
