@@ -94,17 +94,18 @@ in `tools/test.py`: add one when you add a module.
 
 **Tests are about the engine, not about a game.** Nothing checks how Savanna plays or
 what its models look like (decision D51); a game that wants such tests keeps them in
-its own repository. An engine feature gets a testbed test (`testbed/src/tests/`): a flat
+its own repository. No test reads anything from `sandbox/`: what a test needs it makes
+itself, or it is in `testbed/assets/`. An engine feature gets a testbed test (`testbed/src/tests/`): a flat
 world with nothing else in it, so a failure points at the feature. A step that waits on
 streaming, sockets or worker threads must wait for the result, not for a number of
 frames: a fast GPU draws thousands while the others work.
 
 **The standalone editor** has its own checks on real project folders, headless:
-`python3 tools/test_editor.py [--shots <dir>] [edit settings hub panels code faults play savanna package]`
+`python3 tools/test_editor.py [--shots <dir>] [edit settings hub panels code faults play project package]`
 (three side by side, about two minutes; the last five need an MSVC build). It checks
 `veditor`, which needs Qt 6; `tools/test.py` builds it first (on Windows in `build-vs`) and
-says so when it can't. `savanna` opens the demo game, builds
-its code, plays it until it draws, and stops it.
+says so when it can't. `project` opens a project with code, builds it, plays it in
+the view and stops it. The checks make their projects and assets themselves.
 
 All of these run with Vulkan validation on in Debug builds. Any
 `[vulkan] Validation Error/Warning` line is a bug. A testbed test fails if the

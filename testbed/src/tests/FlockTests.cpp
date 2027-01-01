@@ -1,11 +1,10 @@
 // Flocks (ve::FlockSim, ve::Flock): a shoal in a made-up river and a flock of
 // birds over a plain, simulated without a scene; the motion vectors of moving
-// GPU instances; the animals' models drawn by a Flock.
+// GPU instances; a fish and a bird, plain plates, drawn by a Flock.
 
 #include "Probe.hpp"
 #include "TestUtil.hpp"
 
-#include <ve/assets/AssetManager.hpp>
 #include <ve/core/Time.hpp>
 #include <ve/render/Instancing.hpp>
 #include <ve/render/Primitives.hpp>
@@ -14,15 +13,18 @@
 #include <ve/scene/Scene.hpp>
 #include <ve/world/Flock.hpp>
 #include <ve/world/FlockSim.hpp>
-#include <ve/world/LodModel.hpp>
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/packing.hpp>
+#include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
+#include <string>
+#include <vector>
 
 namespace {
 
@@ -328,9 +330,53 @@ class MovingInstances : public Test {
 };
 TB_TEST(MovingInstances, "render.moving_instances", "GPU instances of a moving group have motion vectors: carried along, thrown elsewhere, at rest");
 
-/// The animals as the game shows them: the models with their levels, materials and textures, and the shader's motion.
-/// A Flock of one swims (and one flies) in front of the camera and its motion vectors show tail and wings beating.
+/// Writes a level plate (metres, x by z, `cells` squares each way) as `<dir>/<name>.gltf`: enough of a body for
+/// creature.vert to bend. @return the file.
+std::string writePlate(const std::filesystem::path& dir, const std::string& name, glm::vec2 size, int cells)
+{
+    std::vector<glm::vec3> positions, normals;
+    std::vector<uint32_t> indices;
+    for (int z = 0; z <= cells; ++z)
+        for (int x = 0; x <= cells; ++x) {
+            positions.emplace_back((float(x) / float(cells) - 0.5f) * size.x, 0.0f, (float(z) / float(cells) - 0.5f) * size.y);
+            normals.emplace_back(0.0f, 1.0f, 0.0f);
+        }
+    for (int z = 0; z < cells; ++z)
+        for (int x = 0; x < cells; ++x) {
+            const uint32_t a = uint32_t(z * (cells + 1) + x), b = a + uint32_t(cells) + 1;
+            indices.insert(indices.end(), {a, b, a + 1, a + 1, b, b + 1});
+        }
+    const size_t points = positions.size() * sizeof(glm::vec3), faces = indices.size() * sizeof(uint32_t);
+    std::filesystem::create_directories(dir);
+    std::ofstream bin(dir / (name + ".bin"), std::ios::binary);
+    bin.write(reinterpret_cast<const char*>(positions.data()), std::streamsize(points));
+    bin.write(reinterpret_cast<const char*>(normals.data()), std::streamsize(points));
+    bin.write(reinterpret_cast<const char*>(indices.data()), std::streamsize(faces));
+    using json = nlohmann::json;
+    const glm::vec2 h = size * 0.5f;
+    const json gltf = {
+        {"asset", {{"version", "2.0"}}},
+        {"scene", 0},
+        {"scenes", json::array({{{"nodes", {0}}}})},
+        {"nodes", json::array({{{"name", name}, {"mesh", 0}}})},
+        {"materials", json::array({{{"name", name}, {"doubleSided", true}}})},
+        {"meshes", json::array({{{"primitives", json::array({{{"attributes", {{"POSITION", 0}, {"NORMAL", 1}}}, {"indices", 2}, {"material", 0}}})}}})},
+        {"buffers", json::array({{{"uri", name + ".bin"}, {"byteLength", 2 * points + faces}}})},
+        {"bufferViews", json::array({{{"buffer", 0}, {"byteOffset", 0}, {"byteLength", points}},
+                                     {{"buffer", 0}, {"byteOffset", points}, {"byteLength", points}},
+                                     {{"buffer", 0}, {"byteOffset", 2 * points}, {"byteLength", faces}}})},
+        {"accessors", json::array({{{"bufferView", 0}, {"componentType", 5126}, {"count", positions.size()}, {"type", "VEC3"},
+                                    {"min", {-h.x, 0.0f, -h.y}}, {"max", {h.x, 0.0f, h.y}}},
+                                   {{"bufferView", 1}, {"componentType", 5126}, {"count", normals.size()}, {"type", "VEC3"}},
+                                   {{"bufferView", 2}, {"componentType", 5125}, {"count", indices.size()}, {"type", "SCALAR"}}})}};
+    std::ofstream(dir / (name + ".gltf")) << gltf.dump(1);
+    return (dir / (name + ".gltf")).string();
+}
+
+/// A fish and a bird, each a plain plate that the creature shader moves. A Flock of one swims (and one flies) in front of the camera and its motion vectors show tail and wings beating.
 class Creatures : public Test {
+    std::filesystem::path m_dir = std::filesystem::temp_directory_path() / "ve_testbed_creatures";
+    std::string m_models[2];
     ve::Flock* m_flock = nullptr;
     TextureProbe* m_probe = nullptr;
     bool m_taaBefore = false, m_armed = false;
@@ -339,20 +385,8 @@ class Creatures : public Test {
 
     void setup(Context& ctx) override
     {
-        ve::AssetManager& assets = ve::GameObject::assets();
-        const std::filesystem::path sandbox = TB_SANDBOX_ASSETS;
-        const auto& paths = assets.searchPaths();
-        if (std::find(paths.begin(), paths.end(), sandbox) == paths.end()) assets.addSearchPath(sandbox);
-        for (const char* name : {"tigerfish", "cattle_egret"}) {
-            const ve::LodModel model = ve::loadLodModel(assets, std::string("models/wildlife/") + name + ".gltf");
-            size_t near = 0, far = 0;
-            if (!model.variants.empty() && !model.variants[0].levels.empty()) {
-                near = model.variants[0].levels.front().data.indices.size() / 3;
-                far = model.variants[0].levels.back().data.indices.size() / 3;
-            }
-            ctx.check(std::string(name) + " has cheap far levels", model.levelCount() >= 4 && near < 3000 && far > 0 && far < 200,
-                      std::to_string(model.levelCount()) + " levels, " + std::to_string(near) + " to " + std::to_string(far) + " triangles");
-        }
+        m_models[0] = writePlate(m_dir, "fish", {0.12f, 0.45f}, 16);
+        m_models[1] = writePlate(m_dir, "bird", {0.9f, 0.3f}, 16);
         ve::Renderer& r = ve::GameObject::renderer();
         m_taaBefore = r.settings().temporalAA;
         r.settings().temporalAA = true;
@@ -364,14 +398,19 @@ class Creatures : public Test {
                          4);
         show(ctx);
     }
-    ~Creatures() override { ve::GameObject::renderer().settings().temporalAA = m_taaBefore; }
+    ~Creatures() override
+    {
+        ve::GameObject::renderer().settings().temporalAA = m_taaBefore;
+        std::error_code ec;
+        std::filesystem::remove_all(m_dir, ec);
+    }
 
     void show(Context& ctx)
     {
         if (m_flock) m_flock->destroy();
         m_flock = &ctx.spawn<ve::Flock>();
         m_flock->transform().setPosition({0.0f, 6.0f, 0.0f});
-        m_flock->model = m_kind == 0 ? "models/wildlife/tigerfish.gltf" : "models/wildlife/cattle_egret.gltf";
+        m_flock->model = m_models[m_kind];
         m_flock->habitat = m_kind == 0 ? ve::FlockHabitat::Water : ve::FlockHabitat::Air;
         m_flock->count = 1;
         m_flock->radius = 1.0f;
@@ -427,6 +466,6 @@ class Creatures : public Test {
         else show(ctx);
     }
 };
-TB_TEST(Creatures, "render.creatures", "A fish swims and a bird flaps: models with levels, drawn as moving instances, motion vectors of tail and wings");
+TB_TEST(Creatures, "render.creatures", "A fish swims and a bird flaps: drawn as moving instances, motion vectors of tail and wings");
 
 } // namespace

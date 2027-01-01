@@ -727,6 +727,8 @@ changes. A testbed test runs in seconds and points at the feature. The demo game
 editor's largest real project, so opening, building and playing it tests the editor.
 **Cost:** projects with code build only with Visual Studio, so the demo game doesn't run on
 Linux until the editor can build code there.
+**Later (2027-01):** no test reads `sandbox/` at all, so the demo game can move to a repository of
+its own. The editor's checks open a generated project instead.
 
 ### D52. Biomes and plants are files, and the terrain grows them (2026-12)
 **Decision:** a Terrain lists `.biome` and `.subbiome` files; those list `.foliage` and `.grass`

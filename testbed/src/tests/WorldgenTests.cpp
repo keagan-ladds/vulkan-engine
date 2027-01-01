@@ -230,16 +230,6 @@ class Mistakes : public Computed {
         names("a delta without a sea level", error([](auto& r) { r["layers"][3] = nlohmann::json::parse(R"({"id": "delta", "op": "delta"})"); }), "seaLevel");
         names("two layers with one name", error([](auto& r) { r["layers"][1]["id"] = "base"; }), "base");
         names("a size the grids can't have", error([](auto& r) { r["size"] = 5000; }), "size");
-
-        const World example = World::load(std::filesystem::path(TB_SANDBOX_ASSETS) / "worlds" / "erosion_example");
-        ctx.check("the sandbox's example world loads", example.recipe.size == 8192.0f && example.layout.elevation({2300.0f, -2700.0f}, 8.0f) > 300.0f &&
-                                                           example.layout.elevation({-3800.0f, 3800.0f}, 8.0f) < 0.0f,
-                  fmt(example.layout.elevation({2300.0f, -2700.0f}, 8.0f), 0) + " m in the mountains");
-        const World basin = World::load(std::filesystem::path(TB_SANDBOX_ASSETS) / "worlds" / "river_basin");
-        const auto swamp = [&](glm::vec2 p) { return basin.layout.biome("Swamp", 0.0f, basin.recipe.side(8.0f)).sample(p); };
-        ctx.check("so does the river basin, with a lake, swamp beside it and mountains around",
-                  basin.recipe.lakes && basin.layout.elevation({-2200.0f, 1500.0f}, 8.0f) < 0.0f && swamp({-2200.0f, 1500.0f}) > 0.5f &&
-                      basin.layout.elevation({-3500.0f, 0.0f}, 8.0f) > 150.0f && swamp({-3500.0f, 0.0f}) < 0.5f);
     }
 };
 TB_TEST(Mistakes, "worldgen.recipe_mistakes", "A mistake in world.json is reported with its layer and setting");
@@ -816,8 +806,6 @@ class EditsLayers : public Test {
             refused = true;
         }
         ctx.check("the last layer stays", refused && e.layers().size() == 1);
-        const std::string basin = read(std::filesystem::path(TB_SANDBOX_ASSETS) / "worlds" / "river_basin" / "world.json");
-        ctx.check("the river basin's text survives it", withLayers(basin, LayerJson::parse(basin)["layers"]) == basin);
         std::filesystem::remove_all(m_dir);
     }
     void update(Context& ctx, float) override { ctx.pass(); }

@@ -171,6 +171,9 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
 - **Particles and fires out of the camera's view aren't drawn**: they no longer cost sorting and vertex work, or take the place of
   nearer ones once there are more than `ParticlePass::kMaxInstances`. New: `ParticlePass::drawn()`, `FirePass::drawn()`. Test:
   `render.effects_in_view`.
+- **The tests no longer read the demo game.** The testbed and `tools/test_editor.py` make the worlds, models and sounds
+  they need; the editor's `savanna` check is now `project`, on a new project. Gone, unused: `AudioBus::appliedLowpass`
+  (internal). Tests: `render.creatures`, `worldgen.*`, `project` and `panels` in `tools/test_editor.py`.
 - **The sandbox's jungle plants are lighter** ([docs/20-jungle-foliage.md](docs/20-jungle-foliage.md)): level 1 has 31
   to 81 % fewer triangles and level 2 up to 78 % fewer (the two palms' a little more), with the same silhouettes (`Level` in
   `tools/blender/jungle/plants.py`), leaf cards follow their leaf's outline, the three leaf atlases are one

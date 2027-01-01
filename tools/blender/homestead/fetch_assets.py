@@ -217,14 +217,6 @@ def iter_entries(manifest, kinds=KINDS, alternates=False):
         yield from walk(kind, manifest.get(kind, {}), [])
 
 
-def find_entry(manifest, role_or_id, alternates=True):
-    """Return ``(kind, role, entry)`` for a dotted role (``"walls.earth_render"``) or an asset id."""
-    for kind, role, entry, _alt in iter_entries(manifest, alternates=alternates):
-        if role_or_id in (role, entry["id"], "%s.%s" % (kind, role)):
-            return kind, role, entry
-    raise KeyError(role_or_id)
-
-
 def entry_paths(kind, entry):
     """Cache-relative paths of the files a pinned entry consists of (empty if it is not pinned yet)."""
     if kind == "textures":
@@ -272,11 +264,6 @@ def hdri_sun_azimuth_deg(sun_u, rotation_z_deg=0.0):
     ``rotation_z_deg`` is the Z rotation of the Mapping node feeding the Environment Texture.
     """
     return ((0.5 - sun_u) * 360.0 - rotation_z_deg + 180.0) % 360.0 - 180.0
-
-
-def hdri_rotation_for_azimuth_deg(sun_u, azimuth_deg):
-    """Mapping-node Z rotation (degrees) that puts the HDRI sun at world azimuth ``atan2(y, x)``."""
-    return ((0.5 - sun_u) * 360.0 - azimuth_deg + 180.0) % 360.0 - 180.0
 
 
 def hdri_sun_direction(sun_u, elevation_deg, rotation_z_deg=0.0):

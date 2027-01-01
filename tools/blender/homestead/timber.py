@@ -69,7 +69,6 @@ LANE_HALF_WIDTH = 0.40       # traffic lane, 0.8 m wide (ART_DIRECTION 3.5)
 # traffic lane: stair head -> door D1 -> along the wall -> east veranda table
 LANE_PATH = ((-2.30, -4.30), (-2.10, -3.40), (-0.60, -2.55), (-2.80, -2.50), (-3.70, -1.70), (-4.05, -0.40))
 DOOR_XY = (-0.075, -2.17)    # middle of D1 on the front wall face
-STAIR_GAP_X = (-2.90, -1.70)
 
 SECTION_TOL = 0.04           # +- fraction of section size between pieces
 

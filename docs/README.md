@@ -40,24 +40,10 @@ project cold and keep going.
 
 ## Quick start
 
-The demo game, Savanna, is the project in `sandbox/`: open it with the editor
-(`build-vs/veditor/veditor.exe sandbox`, [29-game-projects.md](29-game-projects.md)).
-
 ```bash
 cmake -S . -B build -G Ninja        # Debug, validation layers on
 cmake --build build
 cd build/testbed && ./testbed       # one engine feature at a time (testbed/README.md)
 ```
 
-Controls are listed in the sandbox README section of [00-vision.md](00-vision.md#test-scene-savanna).
-
-## Reference screenshots
-
-`screenshots/` shows what the test scene should look like (Iris Xe, 1600×900).
-Use them to spot visual regressions:
-
-| | |
-|---|---|
-| ![camp](screenshots/camp-sunset-overlay.jpg) Camp at sunset, F1 overlay with per-pass GPU timings | ![kopje](screenshots/kopje-dusk.jpg) Kopje at dusk: CSM shadows, low-poly boulders |
-| ![night](screenshots/camp-night.jpg) Night: campfire/torch point-light shadows, smoke | ![rain](screenshots/camp-rain.jpg) Rain: wet ground, overcast sky, rain streaks |
-| ![swamp](screenshots/swamp-sunset.jpg) Swamp: water shader, fog glow towards the sun | ![savannah](screenshots/savannah-dusk.jpg) Acacias and baobabs |
+The editor and game projects: [29-game-projects.md](29-game-projects.md).
