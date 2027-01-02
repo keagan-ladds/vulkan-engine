@@ -83,23 +83,32 @@ function(ve_setup_game TARGET)
     # $<1:...> stops multi-config generators (Visual Studio) adding Debug/ Release/.
     set_target_properties(${TARGET} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<1:${_ve_out}>")
     if(ARG_OUTPUT_DIR)
-        # Its own folder: every compiled shader (engine, effects, games) next to it too. A target of its
-        # own that runs on every build, after the shaders compile (as a post-build step it ran only when
-        # the game relinked, so a change to shaders alone never reached the game's copy).
-        add_custom_target(${TARGET}_copy_shaders
-            COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different ${VE_SHADER_OUTPUT_DIR} ${_ve_out}/shaders
-            COMMENT "Copying shaders for ${TARGET}")
+        # Its own folder: every compiled shader (engine, effects, games) next to it too, and the null GPU
+        # (dedicated servers) when it's built here. A target of its own that runs on every build, after the
+        # shaders compile (as a post-build step it ran only when the game relinked, so a change to shaders
+        # alone never reached the game's copy). One for each folder: programs that share one (veditor,
+        # vfxeditor, veplayer) would copy the same files at the same time, which fails on Windows.
+        file(RELATIVE_PATH _ve_copy "${CMAKE_BINARY_DIR}" "${_ve_out}")
+        string(MAKE_C_IDENTIFIER "ve_copy_shaders_${_ve_copy}" _ve_copy)
+        if(NOT TARGET ${_ve_copy})
+            set(_ve_null "")
+            if(TARGET ve_null_vulkan)
+                set(_ve_null COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:ve_null_vulkan> ${VE_NULL_GPU_MANIFEST} ${_ve_out})
+            endif()
+            add_custom_target(${_ve_copy}
+                COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different ${VE_SHADER_OUTPUT_DIR} ${_ve_out}/shaders
+                ${_ve_null}
+                COMMENT "Copying shaders to ${_ve_out}")
+            if(TARGET ve_null_vulkan)
+                add_dependencies(${_ve_copy} ve_null_vulkan)
+            endif()
+        endif()
         foreach(_ve_shader_target ve_engine_shaders ve_effects_shaders ve_editor_shaders ${TARGET}_engine_shaders)
             if(TARGET ${_ve_shader_target})
-                add_dependencies(${TARGET}_copy_shaders ${_ve_shader_target})
+                add_dependencies(${_ve_copy} ${_ve_shader_target})
             endif()
         endforeach()
-        add_dependencies(${TARGET} ${TARGET}_copy_shaders)
-        # ... and the null GPU (dedicated servers), when it's built here.
-        if(TARGET ve_null_vulkan)
-            add_custom_command(TARGET ${TARGET} POST_BUILD
-                COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:ve_null_vulkan> ${VE_NULL_GPU_MANIFEST} ${_ve_out})
-        endif()
+        add_dependencies(${TARGET} ${_ve_copy})
     endif()
 
     if(WIN32)
@@ -125,8 +134,8 @@ function(ve_setup_game TARGET)
     if(ARG_SHADERS)
         ve_compile_shaders(${TARGET} SOURCES ${ARG_SHADERS}
             INCLUDE_DIRS ${VE_ENGINE_SHADER_INCLUDE} ${VE_EFFECTS_SHADER_INCLUDE})
-        if(TARGET ${TARGET}_copy_shaders)
-            add_dependencies(${TARGET}_copy_shaders ${TARGET}_shaders)
+        if(ARG_OUTPUT_DIR)
+            add_dependencies(${_ve_copy} ${TARGET}_shaders)
         endif()
     endif()
 
