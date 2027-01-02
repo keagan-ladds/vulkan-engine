@@ -33,6 +33,7 @@ project cold and keep going.
 | [27-menu-scene.md](27-menu-scene.md) | The title screen's scene: a man at his camp on a hill above the homestead at sunset; how it is composed and built, and how the menu uses it |
 | [28-world-builder.md](28-world-builder.md) | The world builder: `veworld` turns described terrain features and biomes into an eroded 8 km heightmap and a biome map (built), drawn in the editor's World Builder window; an optional first draft of rivers and roads; detailed erosion (planned) |
 | [29-game-projects.md](29-game-projects.md) | Game projects and the standalone editor (`veditor`): a game as a folder of assets and code, C++ code reloaded while the editor runs, what is and isn't contained when it crashes, debugging, and packaging one optimised program |
+| [30-ai-agents.md](30-ai-agents.md) | AI agents in the editor: setting up the MCP server (`vemcp`) for Claude Code and others, what it allows, its tools, how a new feature becomes reachable |
 | [13-showcase.md](13-showcase.md) | The showcase scene: a savanna waystation dressed with CC0 photoscans, how its assets are processed and regenerated |
 | [12-outpost-kit.md](12-outpost-kit.md) | The sandbox's outpost kit: Blender-made buildings and props with three levels of detail, how they're generated, the test scene |
 | [18-perf-tests.md](18-perf-tests.md) | Performance tests that need a real GPU (standard shader variants: translucency, discard / early-Z), with scripts in `tools/perf` |

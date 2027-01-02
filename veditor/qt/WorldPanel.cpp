@@ -570,6 +570,12 @@ public:
 
 } // namespace
 
+WorldMap* worldMap(Shell& shell)
+{
+    auto* panel = static_cast<WorldPanel*>(shell.panel("world"));
+    return panel ? &panel->map : nullptr;
+}
+
 void addWorldBuilder(Shell& shell)
 {
     QPointer<WorldPanel> made;

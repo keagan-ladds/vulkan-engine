@@ -621,6 +621,7 @@ for later (bigger changes, or behaviour worth deciding deliberately):
   - [x] Phase 8: big worlds in the editor (scene files per sector, Edit mode streams around the camera, background cooks around it plus what edits made stale)
 - [ ] World builder (built: described land and biomes, erosion, landforms, checks, and an optional draft of rivers and roads with `veworld`; and a World Builder window in the editor to draw it all; to do: detailed erosion, locks, the recipe in the window): [28-world-builder.md](28-world-builder.md)
 - [ ] Motion vectors for skinned meshes
+- [x] AI agents work the editor (MCP): `vemcp` and `AgentServer`, 28 general tools over the commands, panels and type registry, pictures, videos and game input, headless too; a check that everything is reachable: [30-ai-agents.md](30-ai-agents.md)
 - [x] Audio low-pass cutoffs go to the audio thread (atomic target, applied in a custom node's process callback)
 - [x] One shared engine job pool (`ve/core/Jobs.hpp`): foliage, terrain LOD, grass bakes, navmesh tiles and shader compiles; no destructor waits for a cancelled bake
 - [ ] Fog: the sky ambient is the same for every pixel; compute it once on the CPU

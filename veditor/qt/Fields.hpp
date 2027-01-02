@@ -51,11 +51,25 @@ public:
     std::function<void()> onDone;                  ///< The change is finished: one undo step.
     /// The component or object it belongs to, for lists of names that depend on it (may be empty, or give null).
     std::function<const void*()> object;
+    ve::FieldInfo field; ///< What it edits: its kind, range and names, for who works it without the mouse.
     /// Shows a value. Does nothing to a widget that is busy.
     /// @param mixed the selected objects have different ones (this is the active one's)
-    virtual void show(const ve::Json& value, bool mixed) = 0;
+    void show(const ve::Json& value, bool mixed)
+    {
+        m_value = value;
+        display(value, mixed);
+    }
+    /// The value show() got last.
+    const ve::Json& value() const { return m_value; }
     /// Whether the user is in the middle of changing it.
     virtual bool busy() const { return false; }
+
+protected:
+    /// Does what show() says.
+    virtual void display(const ve::Json& value, bool mixed) = 0;
+
+private:
+    ve::Json m_value;
 };
 
 /// The widget for a field's kind.

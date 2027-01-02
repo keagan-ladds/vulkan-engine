@@ -74,9 +74,24 @@ add_executable(veplayer ${CMAKE_CURRENT_SOURCE_DIR}/player/main.cpp ${CMAKE_CURR
 target_include_directories(veplayer PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 ve_setup_game(veplayer OUTPUT_DIR ${VE_EDITOR_DIR} ${_ve_engine_kind})
 
+# vemcp - what an AI agent's program starts to work the editor (docs/30-ai-agents.md): MCP on its standard
+# input and output, a pipe to the editor. Nothing of the engine but the start of a program.
+add_executable(vemcp
+    ${CMAKE_CURRENT_SOURCE_DIR}/mcp/main.cpp ${CMAKE_CURRENT_SOURCE_DIR}/mcp/McpServer.cpp ${CMAKE_CURRENT_SOURCE_DIR}/mcp/EditorPipe.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/AgentLink.cpp ${CMAKE_CURRENT_SOURCE_DIR}/src/AgentTools.cpp ${PROJECT_SOURCE_DIR}/engine/src/ve/core/Process.cpp)
+target_include_directories(vemcp PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/mcp ${PROJECT_SOURCE_DIR}/engine/src)
+target_link_libraries(vemcp PRIVATE nlohmann_json::nlohmann_json)
+set_target_properties(vemcp PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<1:${VE_EDITOR_DIR}>")
+ve_set_warnings(vemcp)
+if(MSVC)
+    target_compile_definitions(vemcp PRIVATE _CRT_SECURE_NO_WARNINGS) # (getenv)
+endif()
+find_package(Threads REQUIRED)
+target_link_libraries(vemcp PRIVATE Threads::Threads)
+
 add_subdirectory(qt) # veditor, if Qt is installed
 if(TARGET veditor)
-    add_dependencies(veditor veplayer) # (Play starts it)
+    add_dependencies(veditor veplayer vemcp) # (Play starts the one, agents the other)
 endif()
 
 if(MSVC)

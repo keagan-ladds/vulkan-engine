@@ -1,6 +1,7 @@
 #include "CommandLine.hpp"
 
 #include "Package.hpp"
+#include "Settings.hpp"
 
 #include <ve/app/GameProject.hpp>
 #include <ve/core/Process.hpp>
@@ -56,6 +57,19 @@ std::optional<int> runCommand(int argc, char** argv)
         while (!package.update()) std::this_thread::sleep_for(std::chrono::milliseconds(10));
         std::cout << package.output() << '\n' << package.status() << '\n';
         return package.ok() ? EXIT_SUCCESS : EXIT_FAILURE;
+    }
+    if (argc > 1 && std::string(argv[1]) == "--mcp") {
+        const std::string to = argc > 2 ? argv[2] : "";
+        if (!to.empty() && to != "on" && to != "off") {
+            std::cerr << "veditor --mcp on | off\n";
+            return EXIT_FAILURE;
+        }
+        if (!to.empty() && !allowAgents(to == "on")) {
+            std::cerr << "Can't write " << (settingsFolder() / "agents.json").string() << '\n';
+            return EXIT_FAILURE;
+        }
+        std::cout << (agentsAllowed() ? "AI agents of this user can work the editor (MCP): on" : "AI agents can't work the editor (MCP): off") << '\n';
+        return EXIT_SUCCESS;
     }
     return std::nullopt;
 }

@@ -61,9 +61,40 @@ void Editor::applyStates(const std::vector<ObjectState>& states)
 void Editor::pushUndo(UndoEntry entry)
 {
     m_dirty = true;
+    if (m_group) { // (undone from the last one back, redone from the first one on)
+        m_group->before.insert(m_group->before.begin(), entry.before.begin(), entry.before.end());
+        m_group->after.insert(m_group->after.end(), entry.after.begin(), entry.after.end());
+        return;
+    }
     m_undo.push_back(std::move(entry));
     if (m_undo.size() > 200) m_undo.erase(m_undo.begin());
     m_redo.clear();
+}
+
+void Editor::beginGroup()
+{
+    if (m_group) return;
+    m_group.emplace();
+    m_groupDirty = m_dirty;
+}
+
+void Editor::endGroup(const std::string& label)
+{
+    if (!m_group) return;
+    UndoEntry entry = std::move(*m_group);
+    m_group.reset();
+    if (entry.before.empty()) return;
+    entry.label = label;
+    pushUndo(std::move(entry));
+}
+
+void Editor::cancelGroup()
+{
+    if (!m_group) return;
+    const UndoEntry entry = std::move(*m_group);
+    m_group.reset();
+    applyStates(entry.before);
+    m_dirty = m_groupDirty;
 }
 
 void Editor::undo()

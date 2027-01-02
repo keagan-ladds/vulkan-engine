@@ -159,6 +159,15 @@ Load with `ve::SceneSerializer::load(scene, "scenes/x.json")`.
   component) re-create the object. An edit to several objects is one entry
   holding each object that changed.
 
+### Working it from code
+
+Programs that work the editor without a mouse (the agents' tools, [30-ai-agents.md](30-ai-agents.md)) use the
+same operations as the panels, and these: `beginGroup()` ... `endGroup(label)` makes everything between them one
+undo step, `cancelGroup()` takes it back as if it never was; `view()`, `setView()` and `frameSelection()` move the
+view; `pickObject(pixel, found)` says what is at a pixel without selecting it; `brushTerrain()`, `placePlants()` and
+`erasePlants()` do what the brushes do. A change that isn't one of the editor's operations goes between
+`beginEdit(object)` and `endEdit(label)`.
+
 ### Selecting several objects
 | Where | What |
 |---|---|

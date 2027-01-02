@@ -164,7 +164,7 @@ public:
         m_box->onDone = [this] { onDone(); };
         rowLayout(this)->addWidget(m_box);
     }
-    void show(const Json& value, bool) override
+    void display(const Json& value, bool) override
     {
         if (value.is_number()) m_box->show(value.get<double>());
     }
@@ -203,7 +203,7 @@ public:
             m_boxes.push_back(box);
         }
     }
-    void show(const Json& value, bool) override
+    void display(const Json& value, bool) override
     {
         if (!value.is_array()) return;
         for (size_t i = 0; i < m_boxes.size() && i < value.size(); ++i) m_boxes[i]->show(value[i].get<double>());
@@ -229,7 +229,7 @@ public:
             onDone();
         });
     }
-    void show(const Json& value, bool mixed) override
+    void display(const Json& value, bool mixed) override
     {
         m_box->setTristate(mixed);
         m_box->setCheckState(mixed ? Qt::PartiallyChecked : value.is_boolean() && value.get<bool>() ? Qt::Checked : Qt::Unchecked);
@@ -259,7 +259,7 @@ public:
             onDone();
         });
     }
-    void show(const Json& value, bool) override
+    void display(const Json& value, bool) override
     {
         if (!busy() && value.is_number()) m_box->setCurrentIndex(value.get<int>());
     }
@@ -297,7 +297,7 @@ public:
             if (const auto path = pickAsset(this, shell.editor(), "Choose a file", m_filter, m_edit->text().toStdString())) set(QString::fromStdString(*path));
         });
     }
-    void show(const Json& value, bool) override
+    void display(const Json& value, bool) override
     {
         const QString text = value.is_string() ? QString::fromStdString(value.get<std::string>()) : QString();
         if (!busy() && text != m_edit->text()) m_edit->setText(text);
@@ -448,7 +448,7 @@ public:
         };
         rowLayout(this)->addWidget(m_box);
     }
-    void show(const Json& value, bool) override
+    void display(const Json& value, bool) override
     {
         if (!busy()) m_box->setValue(value.is_string() ? value.get<std::string>() : std::string());
     }
@@ -486,7 +486,7 @@ public:
         connect(m_add, &QToolButton::clicked, this, [this] { addOne(); });
     }
 
-    void show(const Json& value, bool) override
+    void display(const Json& value, bool) override
     {
         const std::string text = value.is_string() ? value.get<std::string>() : std::string();
         if (busy()) return;
@@ -756,7 +756,7 @@ public:
         rowLayout(this)->addWidget(m_button);
         connect(m_button, &QToolButton::clicked, this, [this] { choose(); });
     }
-    void show(const Json& value, bool) override
+    void display(const Json& value, bool) override
     {
         if (busy() || value == m_value || !value.is_array() || value.size() < 3) return;
         m_value = value;
@@ -821,7 +821,7 @@ public:
         rowLayout(this)->addWidget(m_edit);
         m_edit->installEventFilter(this);
     }
-    void show(const Json& value, bool) override
+    void display(const Json& value, bool) override
     {
         if (busy() || (value == m_value && !m_edit->toPlainText().isEmpty())) return;
         m_value = value;
@@ -851,9 +851,18 @@ private:
 
 } // namespace
 
-FieldWidget* makeVectorWidget(int size, float speed, float min, float max) { return new VectorField(size, speed, min, max); }
+FieldWidget* makeVectorWidget(int size, float speed, float min, float max)
+{
+    auto* widget = new VectorField(size, speed, min, max);
+    widget->field.kind = size == 2 ? FieldKind::Vec2 : size == 3 ? FieldKind::Vec3 : FieldKind::Vec4;
+    widget->field.min = min;
+    widget->field.max = max;
+    return widget;
+}
 
-FieldWidget* makeFieldWidget(Shell& shell, const FieldInfo& f)
+namespace {
+
+FieldWidget* newFieldWidget(Shell& shell, const FieldInfo& f)
 {
     switch (f.kind) {
     case FieldKind::Bool: return new BoolField;
@@ -873,6 +882,15 @@ FieldWidget* makeFieldWidget(Shell& shell, const FieldInfo& f)
     case FieldKind::Json: return new JsonField;
     }
     return new JsonField;
+}
+
+} // namespace
+
+FieldWidget* makeFieldWidget(Shell& shell, const FieldInfo& f)
+{
+    FieldWidget* widget = newFieldWidget(shell, f);
+    widget->field = f;
+    return widget;
 }
 
 } // namespace veditor

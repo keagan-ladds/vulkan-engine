@@ -30,6 +30,9 @@ std::optional<NewWorldAnswer> askNewWorld(Shell& shell, const ve::worldbuilder::
 /// terrain's already, are looked for in the project by name
 void useWorldInScene(Shell& shell, const ve::worldbuilder::WorldMap& map, const std::vector<std::string>& biomes = {});
 
+/// The World Builder panel's map.
+ve::worldbuilder::WorldMap* worldMap(Shell& shell);
+
 } // namespace veditor
 
 #endif

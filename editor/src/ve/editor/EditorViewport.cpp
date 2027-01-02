@@ -76,6 +76,41 @@ void Editor::viewFromGameCamera()
     m_camPitch = std::asin(glm::clamp(f.y, -1.0f, 1.0f));
 }
 
+Editor::View Editor::view() const
+{
+    const GameObject* cam = camera();
+    return {cam ? cam->transform().position() : m_camPosition, m_camYaw, m_camPitch};
+}
+
+void Editor::setView(const View& view)
+{
+    m_aboveGround = false;
+    m_camPosition = view.position;
+    m_camYaw = view.yaw;
+    m_camPitch = glm::clamp(view.pitch, -1.55f, 1.55f);
+    if (GameObject* cam = camera()) {
+        cam->transform().setPosition(m_camPosition);
+        cam->transform().setRotation(glm::quat(glm::vec3(m_camPitch, m_camYaw, 0.0f)));
+    }
+}
+
+void Editor::frameSelection()
+{
+    GameObject* cam = camera();
+    if (!cam || !selected()) return;
+    // The whole selection: its meshes' bounds, or its positions.
+    AABB b, pts;
+    bool meshes = false;
+    for (GameObject* o : selection()) {
+        meshes |= subtreeBounds(*o, b);
+        pts.expand(o->transform().position());
+    }
+    if (!meshes) b = pts;
+    const glm::vec3 c = b.center();
+    const float r = std::max(glm::length(b.extents()), meshes ? 0.5f : 2.0f);
+    cam->transform().setPosition(c - cam->transform().forward() * (r * 2.5f + 1.0f));
+}
+
 void Editor::updateCamera(float dt)
 {
     GameObject* cam = camera();
@@ -126,8 +161,15 @@ void Editor::updateCamera(float dt)
 // Viewport: icons, selection shapes, gizmo, picking
 // -----------------------------------------------------------------------------
 
+void Editor::pickObject(glm::ivec2 pixel, std::function<void(GameObject*)> found)
+{
+    requestPick(pixel);
+    m_picked = std::move(found);
+}
+
 void Editor::requestPick(glm::ivec2 pixel)
 {
+    m_picked = nullptr;
     m_pickMode = 0;
     if (m_picking) m_picking->request(pixel);
 }
@@ -322,6 +364,7 @@ void Editor::drawViewport()
                 clickSelect(scene.findById(hit->id));
             } else if (m_picking) {
                 // The result arrives later (beginFrame); remember the modifiers for it.
+                m_picked = nullptr;
                 m_pickMode = io.KeyCtrl ? 1 : io.KeyShift ? 2 : 0;
                 const glm::vec2 px = mouse * glm::vec2(io.DisplayFramebufferScale.x, io.DisplayFramebufferScale.y);
                 m_picking->request(glm::ivec2(px));
@@ -351,6 +394,24 @@ void Editor::clearTerrainEdits(Terrain& terrain)
     beginEdit(terrain);
     terrain.clearEdits();
     endEdit("Clear terrain edits");
+}
+
+void Editor::brushTerrain(Terrain& terrain, const Terrain::Brush& brush, const std::vector<glm::vec2>& path, float seconds)
+{
+    if (path.empty()) return;
+    // Often enough along the way to leave no bumps. A place in the middle of the way is under about
+    // eight of these, with half the brush's strength on average.
+    const float spacing = std::max(brush.radius * 0.25f, 0.25f);
+    std::vector<glm::vec2> stamps{path.front()};
+    for (size_t i = 1; i < path.size(); ++i) {
+        const int n = std::max(1, int(std::ceil(glm::length(path[i] - path[i - 1]) / spacing)));
+        for (int k = 1; k <= n; ++k) stamps.push_back(glm::mix(path[i - 1], path[i], float(k) / float(n)));
+    }
+    const float each = std::max(seconds, 0.0f) / (stamps.size() > 1 ? 4.0f : 1.0f);
+    beginEdit(terrain);
+    for (const glm::vec2& p : stamps)
+        for (float left = each; left > 0.0f; left -= 0.1f) terrain.applyBrush(brush, p, std::min(left, 0.1f));
+    endEdit(brush.mode == Terrain::Brush::Mode::Paint ? "Paint terrain" : "Sculpt terrain");
 }
 
 bool Editor::terrainBrush(Terrain& terrain, const ViewProjector& view, DebugDraw& dd, glm::vec2 mouse)

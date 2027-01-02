@@ -93,9 +93,18 @@ Session::Session(ve::GameProject project, ve::Engine& engine, ve::EditorHost hos
 
 void Session::close()
 {
+    if (leftAlone) return;
     m_game.stop();
     std::error_code ec;
     fs::remove(recoveryFile(), ec);
+    fs::remove(loadingMark(), ec);
+}
+
+void Session::closeUnsaved()
+{
+    m_game.stop();
+    if (m_editor.unsavedChanges()) writeRecovery();
+    std::error_code ec;
     fs::remove(loadingMark(), ec);
 }
 
@@ -316,6 +325,14 @@ void Session::packageGame()
 }
 
 bool Session::askRecovery() const { return canRecover() && m_opened && !m_engine.loading(); }
+
+bool Session::codeSettled(uint32_t looks) const
+{
+    if (m_build.state() == CodeBuild::State::Unsupported) return true;
+    if (m_build.unchangedLooks() < looks + 2) return false; // (one may have begun before)
+    if (!m_build.scanned() || !m_opened || !m_wanted.empty() || m_build.state() == CodeBuild::State::Building) return false;
+    return m_build.state() != CodeBuild::State::Ready || m_build.module().empty() || m_build.module() == m_loaded || safeStart() || m_engine.loading();
+}
 
 std::string Session::codeState() const
 {

@@ -22,6 +22,9 @@ import tempfile
 import time
 import wave
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from mcp_client import Client, ToolError
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
@@ -131,6 +134,12 @@ def check_play(env):
     expect("the next start recovers", code == 0, text[-1500:])
 
 
+def has_agents(file):
+    """Whether a program or DLL contains the agents' tools (a text of theirs, or of the pipe's)."""
+    data = file.read_bytes()
+    return b"editor_start" in data or b"modelcontextprotocol" in data or b"VEDITOR_MCP" in data
+
+
 def has_editor(file):
     """Whether a program or DLL contains the editor (a text of its menu, or the name of its class)."""
     data = file.read_bytes()
@@ -165,9 +174,10 @@ def check_package(env):
     programs = [n for n in names if n.endswith(".exe")]
     expect("one program and one archive", len(programs) == 1 and "data.vepak" in names, str(names))
     expect("no engine DLL, no reloading", "ve.dll" not in names and "game.dll" not in names, str(names))
-    expect("the search for the editor finds it where it is", has_editor(env.exe))
+    expect("the search for the editor finds it where it is", has_editor(env.exe) and has_agents(env.exe))
     for f in (out / programs[0], env.exe.parent / "ve.dll", env.exe.parent / "veplayer.exe"):
         expect(f"no editor in {f.name}", not has_editor(f))
+        expect(f"nothing for AI agents in {f.name}", not has_agents(f))
     files = pack_index(out / "data.vepak")
     if files is not None:
         expect("the engine's shaders without the editor's", b"shaders/standard.vert.spv" in files and b"shaders/editor_" not in files)
@@ -189,9 +199,8 @@ def check_hub(env):
     expect("the start window opens and closes", code == 0 and shot.exists(), text[-600:])
 
 
-def check_panels(env):
-    """The editor's window: every panel, menus, docking, tools, keys and drops in the view."""
-    folder = env.new_project("panels")
+def panels_project(env, name):
+    folder = env.new_project(name)
     for f in ("models/fence_post.gltf", "models/fence_post.bin", "textures/mud_wall.png", "audio/footstep_dirt_0.wav", "audio/footstep_dirt_1.wav"):
         (folder / "assets" / f).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(ROOT / "sandbox/assets" / f, folder / "assets" / f)
@@ -206,11 +215,208 @@ def check_panels(env):
                      {"name": "Table", "type": "plateau", "outline": [[-350, 150], [-100, 150], [-100, 350], [-350, 350]], "height": 60, "biome": "Sand", "biomeReach": 20},
                      {"name": "Rim", "type": "mountains", "border": [0, 75], "height": 120, "peaks": 40, "edge": 60},
                      {"name": "Pond", "type": "lake", "at": [350, -240], "radius": 75, "depth": 4}]}))
-    code, text = env.run("panels", folder, VEDITOR_AUTOTEST="panels")
+    return folder
+
+
+def check_panels(env):
+    """The editor's window: every panel, menus, docking, tools, keys and drops in the view."""
+    code, text = env.run("panels", panels_project(env, "panels"), VEDITOR_AUTOTEST="panels")
     expect("the panels show and change the project", code == 0, text[-1500:])
 
 
-CHECKS = {"edit": check_edit, "settings": check_settings, "hub": check_hub, "panels": check_panels}
+def check_agents(env):
+    """AI agents reach everything: each command, panel, control, type and field of the editor (docs/30-ai-agents.md)."""
+    code, text = env.run("agents", panels_project(env, "agents"), VEDITOR_AUTOTEST="agents")
+    expect("agents reach everything there is", code == 0, "\n".join(l for l in text.splitlines() if "can't reach" in l) or text[-1500:])
+
+
+def fails(client, says, tool, **arguments):
+    """Whether a tool refuses, with these words in its reason."""
+    try:
+        client.call(tool, **arguments)
+    except ToolError as e:
+        return says in str(e)
+    return False
+
+
+def check_mcp(env):
+    """An MCP client works a headless editor: change, undo, code, dialogs, play, pictures, a video, a world."""
+    folder = panels_project(env, "mcp")
+    vemcp = env.exe.with_name(env.exe.name.replace("veditor", "vemcp"))
+    e = dict(os.environ, VEDITOR_SETTINGS_DIR=str(env.work / "settings-mcp"))
+    e.pop("VE_HEADLESS", None)
+    is_jpeg = lambda p: p[0] == "image/jpeg" and p[1][:3] == b"\xff\xd8\xff" and len(p[1]) > 3000
+    with open(env.work / "mcp.log", "w") as log, Client(vemcp, folder, e, log=log) as c:
+        expect("a client connects", c.server["protocolVersion"] == "2025-11-25" and "scene_edit" in c.tools)
+        expect("no editor is open yet", c.call("editor_status")["open"] is False and fails(c, "editor_start", "scene_read"))
+        began = c.call("editor_start", headless=True)
+        expect("it starts the editor", began["started"] and began["headless"] and began["scene"]["path"] == "scenes/main.json", str(began))
+        c.call("wait", until="idle", seconds=200)
+
+        # --- The scene, as one undo step
+        made = c.call("scene_edit", label="Light the crate", operations=[
+            {"op": "create", "name": "Lamp", "position": [2, 3, 0], "components": [{"type": "PointLight", "fields": {"intensity": 5}}], "as": "lamp"},
+            {"op": "place", "asset": "models/fence_post.gltf", "position": [3, 0, 0], "name": "Post"},
+            {"op": "set", "object": "$lamp", "fields": {"PointLight.color": [1, 0, 0]}}])
+        lamp = made["results"][0]["id"]
+        light = lambda: next(k["fields"] for k in c.call("object_read", objects=[lamp])["objects"][0]["components"] if k["type"] == "PointLight")
+        expect("objects are made and set", light()["intensity"] == 5 and light()["color"] == [1, 0, 0])
+        expect("a mistake changes nothing", fails(c, "has to be one of", "scene_edit", operations=[
+            {"op": "delete", "objects": [lamp]}, {"op": "set", "object": "Crate", "fields": {"PrimitiveRenderer.shape": "Bubble"}}]) and light()["intensity"] == 5)
+        expect("undo takes the whole call back", c.call("undo")["undone"] == ["Light the crate"] and fails(c, "no object", "object_read", objects=[lamp]) and fails(c, "no object", "object_read", objects=["Post"]))
+        c.call("undo", redo=True)
+        expect("redo brings it back", light()["intensity"] == 5)
+        c.call("select", objects=[lamp])
+        shown = [k for k in c.call("panel_read", panel="inspector")["controls"] if isinstance(k, dict) and k.get("label") == "Intensity"]
+        expect("the inspector shows it", len(shown) == 1 and shown[0]["value"] == 5, str(shown))
+        c.call("panel_act", panel="inspector", control=shown[0]["id"], value=7)
+        expect("a panel's field changes it, undoable", light()["intensity"] == 7 and c.call("undo") and light()["intensity"] == 5)
+
+        # --- A command with a file dialog; files stay in the project
+        c.call("select", objects=["Crate"])
+        asked = c.call("command_run", id="edit.savePrefab")
+        expect("a command's dialog comes back at once", "file" in asked.get("dialog", {}), str(asked))
+        expect("other tools say that it waits", fails(c, "dialog", "scene_read"))
+        expect("a file outside the project is refused", fails(c, "isn't inside", "dialog", set={"file": str(env.work / "outside.prefab")}, press="Save"))
+        c.call("dialog", set={"file": "prefabs/crate.prefab"}, press="Save")
+        expect("the dialog is answered", (folder / "assets/prefabs/crate.prefab").exists() and c.call("editor_status").get("dialog") is None)
+        for path in ("../game.veproject", str(env.work / "x.material"), "materials/../../x.material"):
+            expect(f"no asset outside the project ({path[:12]}...)", fails(c, "isn't inside", "asset_write", path=path, create=True))
+        rows = c.call("panel_act", panel="hierarchy", control="hierarchyTree", action="menu", item="Crate")
+        expect("a menu too", "Duplicate" in json.dumps(rows.get("dialog", {})), str(rows))
+        c.call("dialog", choose="Duplicate")
+        expect("what is chosen in it is done", len(c.call("scene_read", search="Crate")["objects"]) == 2 and c.call("undo")["undone"] and len(c.call("scene_read", search="Crate")["objects"]) == 1)
+        c.call("asset_write", path="materials/red.material", create=True)
+        content = c.call("asset_read", path="materials/red.material", describe=True)
+        c.call("asset_read", path="prefabs/crate.prefab", picture=True)
+        expect("a material is made and described; a prefab has a picture", content["fields"] and c.pictures and (folder / "assets/materials/red.material").exists(), str(content)[:300])
+
+        # --- Pictures and a video
+        shot = c.call("screenshot", position=[8, 5, 12], target="Crate", width=640, save=True)
+        expect("a picture from any place", shot["size"] == [640, 360] and is_jpeg(c.pictures[0]) and pathlib.Path(shot["file"]).is_relative_to(folder / ".ve/captures"), str(shot))
+        c.call("screenshot", interface=True)
+        expect("a picture of the view", is_jpeg(c.pictures[0]))
+
+        # --- Play: the crate falls, keys reach the game, stop puts it back
+        height = lambda: c.call("object_read", objects=["Crate"])["objects"][0]["position"][1]
+        before = height()
+        expect("it plays", c.call("play", action="start")["mode"] == "play")
+        video = c.call("video", seconds=1.5, fps=20, width=480, frames=3, input=[{"keys": ["W"], "seconds": 0.5}, {"move": [40, 0], "seconds": 0.2}])
+        data = pathlib.Path(video["file"]).read_bytes()
+        expect("a video of the game", video["frames"] == 30 and len(c.pictures) == 3 and all(map(is_jpeg, c.pictures)), str(video))
+        expect("... in a file that players read", data[:4] == b"RIFF" and data[8:12] == b"AVI " and struct.unpack("<I", data[4:8])[0] == len(data) - 8 and data.count(b"00dc") == 60)
+        expect("the game went on", height() < before - 0.5, f"{before} -> {height()}")
+        c.call("input", steps=[{"keys": ["Space"], "seconds": 0.1}])
+        expect("a key that isn't one", fails(c, "no key", "input", steps=[{"keys": ["Sapce"]}]))
+        c.call("play", action="pause")
+        held = c.call("play", action="step", frames=6)
+        time.sleep(0.2)
+        expect("pause and step", held["paused"] and abs(c.call("play", action="pause")["gameTime"] - held["gameTime"]) < 1e-6)
+        expect("stop puts the scene back", c.call("play", action="stop")["mode"] == "edit" and abs(height() - before) < 1e-4 and light()["intensity"] == 5)
+        c.call("scene_file", action="save")
+        expect("the scene is saved", "Lamp" in (folder / "assets/scenes/main.json").read_text(encoding="utf-8"))
+
+        # --- The described land
+        c.call("world_edit", action="open", world="isle")
+        land = c.call("world_read")
+        expect("a world is read", land["world"] == "isle" and len(land["land"]["features"]) == 4, str(land)[:300])
+        c.call("world_edit", land_patch=[{"op": "replace", "path": "/features/3/radius", "value": 90}])
+        expect("changed", c.call("world_read")["land"]["features"][3]["radius"] == 90)
+        c.call("world_edit", action="undo")
+        expect("and undone", c.call("world_read", picture=True)["land"]["features"][3]["radius"] == 75 and c.pictures)
+
+        # --- The project's code: what it adds is there without a word about it in the editor's agent code
+        if (env.exe.parent / "ve.dll").exists():
+            shutil.copy(ROOT / "veditor/testdata/Spin.cpp", folder / "code/Spin.cpp")
+            built = c.call("wait", until="code", seconds=200)
+            spin = c.call("types", names=["Spin"])
+            expect("a new component of the game is there", built["done"] and "speed" in json.dumps(spin), str(built)[:600] + str(spin)[:300])
+            (folder / "code/Spin.cpp").write_text("#error broken on purpose\n")
+            c.call("wait", until="code", seconds=200)
+            wrong = c.call("problems", build=True)["problems"]
+            expect("its errors have a file and a line", any(p.get("line") == 1 and "Spin.cpp" in p.get("file", "") for p in wrong), str(wrong)[:600])
+
+        # --- A second client, of the protocol's newer revision, at the same time
+        with Client(vemcp, folder, e, modern=True) as other:
+            expect("two clients, two revisions", other.call("editor_status")["open"] and other.server["resultType"] == "complete")
+        expect("a cancelled call doesn't come back", cancelled(c))
+        c.call("command_run", id="exit")
+    expect("the editor ended", ends(folder))
+
+
+def cancelled(c):
+    waits = c.begin("tools/call", {"name": "wait", "arguments": {"seconds": 60}})
+    time.sleep(0.3)
+    c.send({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": waits}})
+    start = time.time()
+    c.call("editor_status")
+    return time.time() - start < 20
+
+
+def ends(folder, seconds=40):
+    """Whether the project's editor is gone within this time: its file for the agents is."""
+    for _ in range(seconds * 5):
+        if not (folder / ".ve/mcp.json").exists():
+            return True
+        time.sleep(0.2)
+    return False
+
+
+def check_mcp_allowed(env):
+    """Agents get into an editor that a person opened only when that is switched on, and with its token."""
+    folder = env.new_project("allowed é")
+    vemcp = env.exe.with_name(env.exe.name.replace("veditor", "vemcp"))
+    e = dict(os.environ, VEDITOR_SETTINGS_DIR=str(env.work / "settings-allowed"), VE_HEADLESS="1")
+    link = folder / ".ve/mcp.json"
+    editor = subprocess.Popen([str(env.exe), str(folder)], env=e, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=env.exe.parent)
+
+    def until(what):
+        for _ in range(600):
+            try:
+                if what(json.loads(link.read_text())):
+                    return True
+            except (OSError, ValueError):
+                pass
+            time.sleep(0.1)
+        return False
+
+    try:
+        expect("the editor is open and lets nobody in", until(lambda j: not j.get("pipe") and not j.get("token")))
+        with Client(vemcp, folder, e) as c:
+            expect("the client is told how it is switched on", "--mcp on" in c.call("editor_status")["message"] and fails(c, "--mcp on", "scene_read") and fails(c, "--mcp on", "editor_start"))
+            subprocess.run([str(env.exe), "--mcp", "on"], env=e, check=True, capture_output=True)
+            expect("switched on while it runs", until(lambda j: j.get("pipe")) and c.call("wait", until="loaded")["open"])
+            pipe = json.loads(link.read_text())
+            if os.name == "nt":
+                with open("\\\\.\\pipe\\" + pipe["pipe"], "r+b", buffering=0) as stranger:
+                    stranger.write(b'{"token": "' + b"0" * len(pipe["token"]) + b'"}\n')
+                    try:
+                        got = stranger.read(100)
+                    except OSError:
+                        got = b""
+                expect("without the token the door shuts", got == b"")
+            subprocess.run([str(env.exe), "--mcp", "off"], env=e, check=True, capture_output=True)
+            expect("switched off", until(lambda j: not j.get("pipe")) and fails(c, "--mcp on", "scene_read"))
+    finally:
+        editor.kill()
+        editor.wait()
+    with Client(vemcp, folder, e) as c:
+        expect("what a killed editor leaves doesn't count", link.exists() and "editor_start" in c.call("editor_status")["message"])
+        expect("an agent starts one of its own", c.call("editor_start", headless=True)["started"])
+        c.call("scene_edit", operations=[{"op": "create", "name": "Unsaved"}])
+    expect("it ends when the agent has gone", ends(folder, 60))
+    with Client(vemcp, folder, e) as c:
+        asked = c.call("editor_start", headless=True).get("dialog", {})
+        expect("what it hadn't saved is offered the next time", "Open them" in asked.get("buttons", []), str(asked))
+        c.call("dialog", press="Open them")
+        c.call("wait", until="loaded")
+        expect("and is there", c.call("scene_read", search="Unsaved")["found"] == 1)
+        c.call("command_run", id="exit")
+        c.call("dialog", press="Discard")
+        expect("discarded, it ends", ends(folder))
+
+
+CHECKS = {"edit": check_edit, "settings": check_settings, "hub": check_hub, "panels": check_panels, "agents": check_agents, "mcp": check_mcp, "mcp_allowed": check_mcp_allowed}
 NEEDS_CODE = {"code": check_code, "faults": check_faults, "play": check_play, "savanna": check_savanna, "package": check_package}  # (an MSVC build: ve.dll)
 CHECKS |= NEEDS_CODE
 
@@ -242,7 +448,7 @@ def main():
         try:
             CHECKS[name](env)
             return name, True, time.time() - start
-        except (Failed, subprocess.TimeoutExpired, OSError, ValueError) as e:
+        except (Failed, subprocess.TimeoutExpired, OSError, ValueError, ToolError) as e:
             print(f"[test_editor] {name}: {e}", flush=True)
             return name, False, time.time() - start
 

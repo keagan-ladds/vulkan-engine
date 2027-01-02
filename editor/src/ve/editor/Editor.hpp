@@ -52,6 +52,8 @@ class PickingPass;
 class ReflectionProbe;
 class ReflectionProbeGrid;
 class Spline;
+class Foliage;
+struct FoliageInstanceInfo;
 struct SplinePoint;
 struct FieldInfo;
 struct TypeInfo;
@@ -241,6 +243,9 @@ public:
                             const glm::vec3& scale = glm::vec3(1.0f));
     /// Picks the object under a framebuffer pixel (result arrives a few frames later).
     void requestPick(glm::ivec2 pixel);
+    /// Finds the object under a framebuffer pixel without selecting it.
+    /// @param found gets it (null: nothing is there) a few frames later, in Edit mode
+    void pickObject(glm::ivec2 pixel, std::function<void(GameObject*)> found);
 
     /// Undo-able structural operations.
     GameObject* createObject(const Json& json, GameObject* parent, const std::string& label);
@@ -278,6 +283,15 @@ public:
     void undo();
     /// Redoes the last undone edit.
     void redo();
+
+    /// Everything until endGroup() becomes one undo step. For several changes that belong together;
+    /// nothing in between may open a scene, undo or redo.
+    void beginGroup();
+    /// Ends it.
+    /// @param label what Edit > Undo calls it
+    void endGroup(const std::string& label);
+    /// Ends it and takes everything since beginGroup() back, as if it had never been done.
+    void cancelGroup();
 
     /// Moves spline point `index` to `world` (one undo step), as dragging it
     /// does: a River's first or last point that lands within `slack` metres
@@ -371,6 +385,18 @@ public:
     glm::vec3 pointUnder(glm::vec2 pixel) const;
     /// Marks a point in the view while something is dragged over it (nothing: no longer).
     void showDropPoint(std::optional<glm::vec3> point) { m_dropPoint = point; }
+    /// Where the view is seen from.
+    struct View {
+        glm::vec3 position{0.0f}; ///< In the world (m).
+        float yaw = 0.0f;         ///< Turned to the left by this much (radians); 0 = along -z.
+        float pitch = 0.0f;       ///< Looking up by this much (radians), -1.55 to 1.55.
+    };
+    /// Where the editor's own camera is, also while a game's is used.
+    View view() const;
+    /// Puts it there, as flying there does.
+    void setView(const View& view);
+    /// Moves the view back or forward, without turning it, until the whole selection is seen (F).
+    void frameSelection();
     /// Where new objects go: what the middle of the view looks at, or 8 m ahead.
     glm::vec3 placePoint() const;
     /// The move / rotate / scale handles' mode, axes and snapping.
@@ -462,6 +488,21 @@ public:
     // --- Tools of what is selected ----------------------------------------------------
     /// What the mouse does in the view: for a panel to show and set.
     EditorTools& tools() { return m_tools; }
+    /// One stroke of a brush over a terrain without the mouse (one undo step).
+    /// @param path where the brush goes, world x and z (m); one point = it stays there
+    /// @param seconds how long each place on the way is brushed, as if the mouse were held there
+    void brushTerrain(Terrain& terrain, const Terrain::Brush& brush, const std::vector<glm::vec2>& path, float seconds);
+    /// Places plants by hand, one at each point, turned and sized at random (one undo step).
+    /// @param layer the plant's file name without its extension, as in EditorTools::foliageLayer
+    /// @param points world x and z (m)
+    /// @return how many; 0 when the terrain grows no such plant
+    size_t placePlants(Terrain& terrain, const std::string& layer, const std::vector<glm::vec2>& points);
+    /// Takes plants out by hand (one undo step). Only near the view, where they are loaded.
+    /// @param layer which plant, "" = all
+    /// @param points world x and z (m)
+    /// @param radius how far around each point (m)
+    /// @return how many
+    size_t erasePlants(Terrain& terrain, const std::string& layer, const std::vector<glm::vec2>& points, float radius);
     /// Takes back every brush stroke on a terrain (undoable).
     void clearTerrainEdits(Terrain& terrain);
     /// Takes back every plant placed or taken out by hand (undoable).
@@ -620,6 +661,11 @@ private:
     /// Place / erase brush in the viewport (true = the tool owns the mouse this frame).
     bool foliageBrush(Terrain& terrain, const ViewProjector& view, DebugDraw& dd, glm::vec2 mouse);
 
+    /// Adds a plant to the edits, turned and sized at random. Inside an edit.
+    void addPlant(Foliage& foliage, FoliageEdits& edits, const std::string& layer, glm::vec2 point);
+    /// Takes plants out of the edits or what the rules placed. Inside an edit.
+    void takeOutPlants(Foliage& foliage, FoliageEdits& edits, const std::vector<FoliageInstanceInfo>& plants);
+
     /// EditorSpline.cpp: spline point editing.
     /// Where the mouse ray meets the ground: terrain or a (non-terrain) collider, whichever is nearer.
     std::optional<glm::vec3> groundUnder(const ViewProjector& view, glm::vec2 mouse) const;
@@ -658,6 +704,7 @@ private:
     bool m_multiEditing = false;
     int m_pickMode = 0;                         ///< the pending GPU pick: 0 = select, 1 = toggle (Ctrl), 2 = add (Shift)
     bool m_boxSelecting = false;                ///< a box drag in the viewport is under way
+    std::function<void(GameObject*)> m_picked;  ///< pickObject(): gets the pending pick instead
     PickingPass* m_picking = nullptr;
     glm::vec2 m_pressPos{0.0f};
     bool m_pressInViewport = false;
@@ -724,6 +771,8 @@ private:
     bool m_exiting = false;       ///< exitProgram() was called: quit() is no longer the game's
     Json m_playStreamer; ///< the WorldStreamer's records when Play was pressed (restored on Stop)
     std::vector<UndoEntry> m_undo, m_redo;
+    std::optional<UndoEntry> m_group; ///< beginGroup(): what was done since
+    bool m_groupDirty = false;        ///< unsavedChanges() before it
     ObjectState m_editBefore; ///< an edit of one object: how it was before it
     bool m_editing = false;
 

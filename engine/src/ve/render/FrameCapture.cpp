@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <utility>
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include <stb_image_write.h>
@@ -20,12 +21,12 @@ namespace ve {
 namespace {
 
 // Copies the whole (TRANSFER_SRC) colour image into a buffer.
-void copyToBuffer(VkCommandBuffer cmd, const Image& image, const Buffer& buffer)
+void copyToBuffer(VkCommandBuffer cmd, VkImage image, VkExtent2D extent, const Buffer& buffer)
 {
     VkBufferImageCopy region{};
     region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-    region.imageExtent = image.extent;
-    vkCmdCopyImageToBuffer(cmd, image.handle, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, buffer.handle, 1, &region);
+    region.imageExtent = {extent.width, extent.height, 1};
+    vkCmdCopyImageToBuffer(cmd, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, buffer.handle, 1, &region);
 }
 
 // An HDR10 image (A2B10G10R10, Rec.2020, PQ) -> RGBA8 sRGB, `white` cd/m² as white.
@@ -93,9 +94,9 @@ uint32_t FrameCapture::photoSample() const
     return m_photo.frame - m_photo.settings.warmupFrames + 1;
 }
 
-void FrameCapture::recordReadback(VkCommandBuffer cmd, bool headless, const Image& headlessTarget, bool loadingFrame, float hdrWhite)
+void FrameCapture::recordReadback(VkCommandBuffer cmd, bool headless, const Source& source, bool loadingFrame, float hdrWhite)
 {
-    if (m_photoFrame) copyToBuffer(cmd, m_photo.target, m_photo.readback);
+    if (m_photoFrame) copyToBuffer(cmd, m_photo.target.handle, {m_photo.target.extent.width, m_photo.target.extent.height}, m_photo.readback);
     // VE_CAPTURE_FRAME counts world frames (loading-screen frames don't count).
     const uint64_t worldFrame = m_worldFrames;
     if (!loadingFrame) ++m_worldFrames;
@@ -108,18 +109,18 @@ void FrameCapture::recordReadback(VkCommandBuffer cmd, bool headless, const Imag
                                                 p.extension().string())).string();
         }
     }
-    m_capturePending = headless && !m_photoFrame && !m_capturePath.empty();
-    if (m_capturePending) {
-        const VkExtent3D e = headlessTarget.extent;
+    m_capturePending = !m_photoFrame && ((headless && !m_capturePath.empty()) || (m_frameDone && !loadingFrame));
+    m_captureSource = source;
+    if (m_capturePending && source.image) {
+        const VkExtent2D e = source.extent;
         const VkDeviceSize bytes = VkDeviceSize(e.width) * e.height * 4;
         if (m_captureBuffer.size < bytes) {
             if (m_captureBuffer.handle) m_device->destroyBuffer(m_captureBuffer);
             m_captureBuffer = m_device->createBuffer(bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, MemoryUsage::GpuToCpu,
                                                      "capture readback");
         }
-        m_captureSource = &headlessTarget;
         m_captureHdrWhite = hdrWhite;
-        copyToBuffer(cmd, headlessTarget, m_captureBuffer);
+        copyToBuffer(cmd, source.image, source.extent, m_captureBuffer);
     }
 }
 
@@ -174,8 +175,9 @@ void FrameCapture::photoBegin()
     m_photo.accum.assign(size_t(w) * h * 3, 0.0f);
     m_photo.frame = 0;
     m_photo.started = true;
-    m_graph->resize({w, h}); // screen-sized textures follow the photo's size
-    log::info("Renderer: photo {}x{}, {} samples (+{} warm-up frames)", w, h, s.samples, s.warmupFrames);
+    const VkExtent2D size = m_graph->screenExtent();
+    if (size.width != w || size.height != h) m_graph->resize({w, h}); // screen-sized textures follow the photo's size
+    if (!s.done) log::info("Renderer: photo {}x{}, {} samples (+{} warm-up frames)", w, h, s.samples, s.warmupFrames);
 }
 
 void FrameCapture::photoAccumulate()
@@ -216,6 +218,19 @@ void FrameCapture::photoFinish()
         const float srgb = c <= 0.0031308f ? c * 12.92f : 1.055f * std::pow(c, 1.0f / 2.4f) - 0.055f;
         out[i] = static_cast<uint8_t>(std::lround(srgb * 255.0f));
     }
+    m_device->waitIdle();
+    m_device->destroyImage(m_photo.target);
+    m_device->destroyBuffer(m_photo.readback);
+    m_photo.accum = {};
+    m_photo.active = m_photo.started = false;
+    const VkExtent2D window = m_swapchain->extent();
+    if (window.width != e.width || window.height != e.height) m_graph->resize(window);
+    if (const auto done = std::exchange(m_photo.settings.done, nullptr)) {
+        FramePixels pixels{e.width, e.height, std::vector<uint8_t>(size_t(e.width) * e.height * 4, 255)};
+        for (size_t i = 0, n = size_t(e.width) * e.height; i < n; ++i) std::memcpy(&pixels.rgba[i * 4], &out[i * 3], 3);
+        done(std::move(pixels));
+        return;
+    }
     const std::filesystem::path path(m_photo.settings.path);
     std::error_code ec;
     if (path.has_parent_path()) std::filesystem::create_directories(path.parent_path(), ec);
@@ -225,34 +240,36 @@ void FrameCapture::photoFinish()
     } else {
         log::error("Renderer: failed to write {}", path.string());
     }
-    m_device->waitIdle();
-    m_device->destroyImage(m_photo.target);
-    m_device->destroyBuffer(m_photo.readback);
-    m_photo.accum = {};
-    m_photo.active = m_photo.started = false;
-    m_graph->resize(m_swapchain->extent());
 }
 
 // -----------------------------------------------------------------------------
-// Headless capture
+// Headless captures, frames that are read
 // -----------------------------------------------------------------------------
 
 void FrameCapture::saveCapture(uint64_t frameNumber)
 {
+    const auto frameDone = std::exchange(m_frameDone, nullptr); // (it may ask for the next one)
+    if (!m_captureSource.image) {
+        frameDone({});
+        return;
+    }
     vmaInvalidateAllocation(m_device->allocator(), m_captureBuffer.allocation, 0, VK_WHOLE_SIZE);
-    const VkExtent3D e = m_captureSource->extent;
+    const VkExtent2D e = m_captureSource.extent;
     std::vector<uint8_t> px(size_t(e.width) * e.height * 4);
     std::memcpy(px.data(), m_captureBuffer.mapped, px.size());
-    const VkFormat f = m_captureSource->format;
+    const VkFormat f = m_captureSource.format;
     if (f == VK_FORMAT_A2B10G10R10_UNORM_PACK32) hdr10ToSrgb(px, m_captureHdrWhite);
     if (f == VK_FORMAT_B8G8R8A8_SRGB || f == VK_FORMAT_B8G8R8A8_UNORM)
         for (size_t i = 0; i < px.size(); i += 4) std::swap(px[i], px[i + 2]);
     for (size_t i = 3; i < px.size(); i += 4) px[i] = 255;
-    if (stbi_write_png(m_capturePath.c_str(), int(e.width), int(e.height), 4, px.data(), int(e.width) * 4))
-        log::info("Renderer: captured frame {} to {}", frameNumber, m_capturePath);
-    else
-        log::error("Renderer: failed to write {}", m_capturePath);
-    m_capturePath.clear();
+    if (!m_capturePath.empty()) {
+        if (stbi_write_png(m_capturePath.c_str(), int(e.width), int(e.height), 4, px.data(), int(e.width) * 4))
+            log::info("Renderer: captured frame {} to {}", frameNumber, m_capturePath);
+        else
+            log::error("Renderer: failed to write {}", m_capturePath);
+        m_capturePath.clear();
+    }
+    if (frameDone) frameDone({e.width, e.height, std::move(px)});
 }
 
 } // namespace ve

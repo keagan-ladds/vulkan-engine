@@ -420,6 +420,14 @@ public:
     /// Env: VE_CAPTURE=out.png [VE_CAPTURE_FRAME=N, default 150].
     void requestCapture(const std::string& pngPath) { m_capture.requestCapture(pngPath); }
 
+    using FramePixels = ve::FramePixels; ///< see FrameCapture.hpp
+    /// Gives the next frame that is drawn to `done`, as the window shows it and at its size, in the
+    /// middle of the frame loop (don't draw or destroy anything there). Waits for the GPU once.
+    /// Frames of a loading screen or a photo aren't meant; nothing comes while the window is minimized.
+    /// A second request before the first is served replaces it.
+    /// @param interface with what lies over the scene: the game's own interface, the editor's gizmo
+    void readFrame(std::function<void(FramePixels)> done, bool interface = true) { m_capture.requestFrame(std::move(done), interface); }
+
     // --- Photo capture -------------------------------------------------------------
     /// Renders the next frames offscreen at width x height (0 = the window's
     /// size), moving the camera by a sub-pixel amount each frame and averaging

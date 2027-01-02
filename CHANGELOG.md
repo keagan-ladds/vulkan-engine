@@ -367,6 +367,15 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   every normal. A project that worked around it with a `.texture` file keeps it.
 
 ### Added
+- **AI agents can work the editor**: `vemcp`, an MCP server next to `veditor`, gives an agent such as Claude Code everything
+  the editor does: scenes, components, assets, terrain, the World Builder, code builds, Play and packaging, with undo, and pictures
+  and videos of the scene and the running game; also without a window. Off until `veditor --mcp on`; only programs of your own
+  account can connect, and nothing of it is in packaged games. New commands, panels, types and fields are there by themselves.
+  [docs/30-ai-agents.md](docs/30-ai-agents.md). Tests: `agents`, `mcp`, `mcp_allowed` in `tools/test_editor.py`.
+- `Renderer::readFrame()` gives the next frame's pixels to a function, `PhotoCaptureSettings::done` a photo's; `log::history()` has the
+  newest log lines; `Engine::setFixedFrameTime()` makes every frame take the same game time. Tests: `render.read_frame`, `core.log_history`.
+- `Editor` for programs: `beginGroup()` / `endGroup()` / `cancelGroup()` make several changes one undo step, `view()` / `setView()` /
+  `frameSelection()`, `pickObject()`, `brushTerrain()`, `placePlants()`, `erasePlants()`. Tests: `editor.scripted*`.
 - Savanna's river basin: two patrols and two travellers walk its roads (`Squad`, `Route`), and egrets and other birds fly over (`Flock`).
 - **HDR output**: `RendererSettings::hdrOutput` shows the picture in HDR on displays in HDR mode (HDR10, or scRGB where that
   is all there is): lamps, fire and the sun go past white up to the display's peak, the rest stays as bright as in SDR.
@@ -2071,6 +2080,7 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   `TerrainBiome`, `TerrainMaterial`.
 
 ### Fixed
+- The first plants placed by hand on a terrain are saved with the scene and can be undone. Test: `editor.scripted_terrain`.
 - **Play in the editor's view showed the game from the editor's camera** in scenes without a Camera of their own, whose game makes
   one with its player: it looked as if the player couldn't be moved. The view goes to the game's camera as soon as there
   is one. The game also gets the keys and the mouse at once: before, they stayed with the toolbar Play was pressed in.

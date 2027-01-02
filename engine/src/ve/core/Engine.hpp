@@ -191,6 +191,12 @@ public:
     bool worldEditsHeld() const;
     float editSettleSeconds = 0.35f; ///< Quiet time after a drag ends before world rebuilds run (s).
 
+    /// Makes every frame count as this long, however long it really takes: video frames, tests.
+    /// @param seconds of game time per frame; 0 = the time that really passed (the default, unless VE_FIXED_DT is set)
+    void setFixedFrameTime(float seconds) { m_fixedFrameDt = seconds; }
+    /// What setFixedFrameTime() or VE_FIXED_DT set, 0 = none.
+    float fixedFrameTime() const { return m_fixedFrameDt; }
+
     /// The OS window (size, title, events).
     Window& window() { return *m_window; }
     /// Keyboard, mouse, gamepads and named actions.
@@ -344,7 +350,7 @@ private:
     glm::vec4 m_loadClearColor{0.0f, 0.0f, 0.0f, 1.0f};
     bool m_running = false;
     double m_accumulator = 0.0;
-    float m_fixedFrameDt = 0.0f; ///< VE_FIXED_DT (tests): fixed time per frame
+    float m_fixedFrameDt = 0.0f; ///< fixedFrameTime()
 };
 
 } // namespace ve

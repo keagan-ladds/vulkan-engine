@@ -159,6 +159,7 @@ void Viewport::captureMouse(bool captured)
 {
     if (captured == m_captured) return;
     m_captured = captured;
+    if (m_quiet) return;
     if (captured) {
         requestActivate(); // (Play was pressed in the toolbar: the keys are the game's now)
         m_held = m_back = QCursor::pos();
@@ -171,8 +172,19 @@ void Viewport::captureMouse(bool captured)
     }
 }
 
+void Viewport::playQuietly(bool quiet)
+{
+    if (quiet == m_quiet) return;
+    // (What captureMouse() does goes by m_quiet: let go of the mouse in the old way, take it in the new one.)
+    const bool captured = m_captured;
+    if (captured) captureMouse(false);
+    m_quiet = quiet;
+    if (captured) captureMouse(true);
+}
+
 void Viewport::mousePressEvent(QMouseEvent* event)
 {
+    playQuietly(false); // (the user takes over)
     requestActivate(); // (keys go where the mouse was used)
     sendButton(*event, true);
 }
@@ -203,6 +215,7 @@ void Viewport::sendButton(const QMouseEvent& event, bool down)
 
 void Viewport::mouseMoveEvent(QMouseEvent* event)
 {
+    if (m_captured && m_quiet) return;
     const qreal scale = devicePixelRatio();
     QPointF moved = event->position() - m_last;
     if (m_captured) {
@@ -265,6 +278,71 @@ void Viewport::sendKey(const QKeyEvent& event, bool down)
     SDL_PushEvent(&e);
 }
 
+void Viewport::sendKey(int scancode, bool down)
+{
+    const auto code = SDL_Scancode(scancode);
+    int key = 0; // (as Qt calls it, for what is a character)
+    if (code >= SDL_SCANCODE_A && code <= SDL_SCANCODE_Z) key = Qt::Key_A + (code - SDL_SCANCODE_A);
+    else if (code >= SDL_SCANCODE_1 && code <= SDL_SCANCODE_9) key = Qt::Key_1 + (code - SDL_SCANCODE_1);
+    else if (code == SDL_SCANCODE_0) key = Qt::Key_0;
+    else if (const char* name = SDL_GetScancodeName(code); name[0] && !name[1]) key = name[0];
+    else if (code == SDL_SCANCODE_SPACE) key = Qt::Key_Space;
+    SDL_Event e{};
+    e.type = down ? SDL_KEYDOWN : SDL_KEYUP;
+    e.key.state = down ? SDL_PRESSED : SDL_RELEASED;
+    e.key.keysym.scancode = code;
+    e.key.keysym.sym = keycodeOf(code, key);
+    SDL_PushEvent(&e);
+}
+
+void Viewport::sendMouseButton(int button, bool down)
+{
+    SDL_Event e{};
+    e.type = down ? SDL_MOUSEBUTTONDOWN : SDL_MOUSEBUTTONUP;
+    e.button.button = Uint8(button);
+    e.button.state = down ? SDL_PRESSED : SDL_RELEASED;
+    e.button.clicks = 1;
+    e.button.x = int(m_last.x() * devicePixelRatio());
+    e.button.y = int(m_last.y() * devicePixelRatio());
+    SDL_PushEvent(&e);
+}
+
+void Viewport::sendMouseMove(std::optional<glm::vec2> at, glm::vec2 by)
+{
+    const qreal scale = devicePixelRatio();
+    if (at) m_last = QPointF(double(at->x) / scale, double(at->y) / scale);
+    SDL_Event e{};
+    e.type = SDL_MOUSEMOTION;
+    e.motion.x = int(m_last.x() * scale);
+    e.motion.y = int(m_last.y() * scale);
+    e.motion.xrel = int(std::lround(by.x));
+    e.motion.yrel = int(std::lround(by.y));
+    SDL_PushEvent(&e);
+}
+
+void Viewport::sendWheel(float steps)
+{
+    SDL_Event e{};
+    e.type = SDL_MOUSEWHEEL;
+    e.wheel.preciseY = steps;
+    e.wheel.y = int(std::lround(steps));
+    SDL_PushEvent(&e);
+}
+
+void Viewport::sendText(const std::string& utf8)
+{
+    // (An event holds 31 bytes: a character at a time.)
+    for (size_t at = 0; at < utf8.size();) {
+        size_t end = at + 1;
+        while (end < utf8.size() && (utf8[end] & 0xc0) == 0x80) ++end;
+        SDL_Event e{};
+        e.type = SDL_TEXTINPUT;
+        SDL_strlcpy(e.text.text, utf8.substr(at, std::min<size_t>(end - at, 8)).c_str(), sizeof(e.text.text));
+        SDL_PushEvent(&e);
+        at = end;
+    }
+}
+
 void Viewport::sendWindow(int what)
 {
     SDL_Event e{};
@@ -274,7 +352,10 @@ void Viewport::sendWindow(int what)
 }
 
 void Viewport::focusInEvent(QFocusEvent*) { sendWindow(SDL_WINDOWEVENT_FOCUS_GAINED); }
-void Viewport::focusOutEvent(QFocusEvent*) { sendWindow(SDL_WINDOWEVENT_FOCUS_LOST); }
+void Viewport::focusOutEvent(QFocusEvent*)
+{
+    if (!m_quiet) sendWindow(SDL_WINDOWEVENT_FOCUS_LOST); // (it releases every key)
+}
 
 bool Viewport::event(QEvent* event)
 {

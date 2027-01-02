@@ -164,7 +164,7 @@ void addProject(Shell& shell)
                       .run = [&shell, &ed, &session, running] {
                           if (!running()) {
                               ed.play();
-                              shell.viewport().requestActivate(); // (the keys go to the game)
+                              if (!shell.viewport().quiet()) shell.viewport().requestActivate(); // (the keys go to the game)
                               return;
                           }
                           session.stopGame();

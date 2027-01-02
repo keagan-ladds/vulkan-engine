@@ -86,6 +86,8 @@ public:
     const std::filesystem::path& module() const { return m_module; }
     /// The first look at the files is done: state() and module() mean something.
     bool scanned() const { return m_scanned; }
+    /// How often the code's files were looked at and were the ones already built. A file written before now is noticed, or built, once this is 2 higher.
+    uint32_t unchangedLooks() const { return m_unchangedLooks; }
 
 private:
     struct Scan {
@@ -112,6 +114,7 @@ private:
     std::shared_ptr<Toolchain> m_tools;
     std::string m_seen, m_building, m_built; ///< fingerprints: last look, the build running, the last build
     ve::Process m_process;
+    uint32_t m_unchangedLooks = 0;
     bool m_configuring = false, m_scanned = false, m_running = false;
     std::chrono::steady_clock::time_point m_nextScan{}, m_started{};
     float m_seconds = 0.0f;

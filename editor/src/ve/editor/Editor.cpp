@@ -216,7 +216,8 @@ void Editor::beginFrame(float dt)
             GameObject* o = *id ? m_engine->scene().findById(*id) : nullptr;
             o = o ? persistentAncestorOrRoot(o) : nullptr;
             // Ctrl: toggle, Shift: add (an empty click then changes nothing).
-            if (m_pickMode == 1) toggleSelection(o);
+            if (const auto picked = std::exchange(m_picked, nullptr)) picked(o);
+            else if (m_pickMode == 1) toggleSelection(o);
             else if (m_pickMode == 2) addToSelection(o);
             else select(o);
         }
@@ -257,20 +258,7 @@ void Editor::handleShortcuts()
             if (ImGui::IsKeyPressed(ImGuiKey_Escape)) select(nullptr);
             if (ImGui::IsKeyPressed(ImGuiKey_Delete) && sel) deleteSelection();
         }
-        GameObject* cam = camera();
-        if (ImGui::IsKeyPressed(ImGuiKey_F) && sel && cam) {
-            // Frame the whole selection: its meshes' bounds, or its positions.
-            AABB b, pts;
-            bool meshes = false;
-            for (GameObject* o : selection()) {
-                meshes |= subtreeBounds(*o, b);
-                pts.expand(o->transform().position());
-            }
-            if (!meshes) b = pts;
-            const glm::vec3 c = b.center();
-            const float r = std::max(glm::length(b.extents()), meshes ? 0.5f : 2.0f);
-            cam->transform().setPosition(c - cam->transform().forward() * (r * 2.5f + 1.0f));
-        }
+        if (ImGui::IsKeyPressed(ImGuiKey_F)) frameSelection();
     }
 }
 

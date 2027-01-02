@@ -127,6 +127,22 @@ void Shell::addPanel(Panel panel)
     m_panels.push_back(std::move(panel));
 }
 
+QWidget* Shell::openPopup()
+{
+    if (QWidget* popup = QApplication::activePopupWidget()) return popup;
+    for (QWidget* w : QApplication::topLevelWidgets())
+        if (w->windowType() == Qt::Popup && w->isVisible() && w->testAttribute(Qt::WA_DontShowOnScreen)) return w;
+    return nullptr;
+}
+
+void Shell::togglePanel(const QString& id)
+{
+    ads::CDockWidget* widget = dock(id);
+    if (!widget) return;
+    if (panelVisible(id) && widget->features().testFlag(ads::CDockWidget::DockWidgetClosable)) widget->toggleView(false);
+    else showPanel(id);
+}
+
 const OwnCommand* Shell::ownCommand(const QString& id) const
 {
     for (const QWidget* w = QApplication::focusWidget(); w; w = w->parentWidget())
@@ -157,6 +173,7 @@ void Shell::addCommand(Command command)
             fill(*menu);
             if (menu->isEmpty()) menu->addAction("(none)")->setEnabled(false);
         });
+        m_commands.push_back(std::move(command));
         return;
     }
     auto* action = new QAction(command.text, this);
@@ -187,6 +204,7 @@ void Shell::addCommand(Command command)
 void Shell::refreshCommands()
 {
     for (const Command& c : m_commands) {
+        if (c.fill) continue;
         QAction* action = m_actions.value(c.id);
         if (const OwnCommand* own = ownCommand(c.id)) {
             action->setEnabled(!own->enabled || own->enabled());
@@ -231,7 +249,7 @@ bool Shell::frame()
     }
     const double time = now();
     // (While a dialog or a menu is open the panels wait: it may belong to a widget they would make again.)
-    const bool open = QApplication::activeModalWidget() || QApplication::activePopupWidget();
+    const bool open = QApplication::activeModalWidget() || openPopup();
     for (size_t i = 0; !open && i < m_updates.size(); ++i) {
         if (time - m_updates[i].last < m_updates[i].seconds) continue;
         m_updates[i].last = time;

@@ -403,11 +403,14 @@ void CodeBuild::update()
             m_state = State::NoCode;
             m_messages.clear();
             m_scanned = true;
+            ++m_unchangedLooks;
         } else if (s.fingerprint == m_moduleFingerprint && m_built.empty()) {
             m_state = State::Ready; // built by an earlier session
             m_built = s.fingerprint;
             m_scanned = true;
-        } else if (s.fingerprint != m_built && (settled || !m_scanned)) {
+        } else if (s.fingerprint == m_built) {
+            ++m_unchangedLooks;
+        } else if (settled || !m_scanned) {
             m_scanned = true;
             m_building = s.fingerprint;
             m_started = now;
