@@ -1,6 +1,6 @@
 #pragma once
 
-// What the editor remembers between runs: the projects opened last.
+// What the editor remembers between runs: the projects opened last, and whether agents may use it.
 
 #include <filesystem>
 #include <vector>
@@ -15,5 +15,12 @@ std::vector<std::filesystem::path> recentProjects();
 void rememberProject(const std::filesystem::path& folder);
 /// Takes a project off the list (its files stay).
 void forgetProject(const std::filesystem::path& folder);
+
+/// Whether programs of this user may work the editor over MCP (docs/33-ai-agents.md): what
+/// allowAgents() said, or VEDITOR_MCP=1 / 0. Off until somebody turns it on.
+bool agentsAllowed();
+/// Turns that on or off for this user. Editors that are open notice within a second or two.
+/// @return false if it can't be written
+bool allowAgents(bool allow);
 
 } // namespace veditor

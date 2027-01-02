@@ -3,12 +3,15 @@
 //   veditor                          choose a project: new, open, recent
 //   veditor <folder | game.veproject>  open it
 //   veditor --new <folder> [name]    make a project without opening it
+//   veditor --mcp [on | off]         whether AI agents may work the editor (docs/33-ai-agents.md)
 //   veditor --package <folder> [out]  make the game to give away (default <folder>/builds/<name>)
 //
 // One project per process: the asset folders are fixed when the Engine starts, so
 // opening another one starts the program again. Qt owns the window and the main
 // loop, and runs the engine a frame at a time (Shell::frame).
 
+#include "AgentServer.hpp"
+#include "AgentTest.hpp"
 #include "AutoTest.hpp"
 #include "CommandLine.hpp"
 #include "EffectTest.hpp"
@@ -68,9 +71,13 @@ std::optional<fs::path> runProject(ve::GameProject project)
     if (ve::env::flag("VE_HEADLESS")) shell->setAttribute(Qt::WA_DontShowOnScreen);
     shell->restoreLayout();
     shell->show();
-    if (panelTest()) startPanelTest(*shell);
+    auto agents = std::make_unique<AgentServer>(*shell);
+    addAgentTools(*agents, *shell);
+    if (agentTest()) startAgentTest(*agents, *shell);
+    else if (panelTest()) startPanelTest(*shell);
     else if (effectTest()) startEffectTest(*shell);
     else startAutoTest(*engine, *session);
+    if (!agentTest()) agents->start();
 
     std::exception_ptr failed; // (an exception must not pass through Qt's event loop)
     QTimer frames;
@@ -87,6 +94,7 @@ std::optional<fs::path> runProject(ve::GameProject project)
     QApplication::exec();
     if (failed) std::rethrow_exception(failed);
 
+    agents.reset(); // (its pictures and videos use the engine)
     engine->finish();
     shell->saveLayout();
     session->close();
@@ -115,6 +123,7 @@ int main(int argc, char** argv)
             } else {
                 std::string error;
                 if (auto project = ve::GameProject::open(argv[1], &error)) next = runProject(std::move(*project));
+                else if (ve::env::flag("VEDITOR_MCP_OWNED")) throw std::runtime_error("can't open the project: " + error); // (nobody would see the start window)
                 else next = veditor::chooseProject(QString::fromStdString("Can't open the project: " + error));
             }
             if (next && !veditor::startAgain(argv[0], *next)) throw std::runtime_error("can't start the editor again for " + next->string());
@@ -128,5 +137,5 @@ int main(int argc, char** argv)
         return EXIT_FAILURE;
     }
     if (effectTest()) return veditor::effectTestResult();
-    return panelTest() ? veditor::panelTestResult() : veditor::autoTestResult();
+    return veditor::agentTest() ? veditor::agentTestResult() : panelTest() ? veditor::panelTestResult() : veditor::autoTestResult();
 }

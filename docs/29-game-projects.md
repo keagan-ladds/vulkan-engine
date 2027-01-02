@@ -276,6 +276,9 @@ Play -> File > Package makes a folder to share.
 Changing project restarts the editor process: asset folders, cook cache and
 window settings are fixed when the `Engine` starts.
 
+`vemcp`, beside the editor, lets AI agents work it: [33-ai-agents.md](33-ai-agents.md). It is off until
+`veditor --mcp on`.
+
 ## 6a. The desktop editor (`veditor/qt/`)
 
 Qt owns the window and the main loop; the engine draws into a window of its own

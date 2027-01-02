@@ -514,91 +514,122 @@ void registerEffectPieces()
     ve::TypeRegistry& r = ve::TypeRegistry::get();
     r.add<DebrisLayer>("Debris", [](ve::TypeBuilder<DebrisLayer>& t) {
         using L = DebrisLayer;
-        t.category("Layers").kindOf<EffectLayer>();
-        t.field("burst", &L::burst).range(0.0f, 200.0f).speed(0.1f).tooltip("How many at the start.").header("How many");
-        t.field("rate", &L::rate).range(0.0f, 100.0f).speed(0.1f).tooltip("How many a second, for the layer's length.");
-        t.field("life", &L::life).range(0.1f, 120.0f).speed(0.02f).tooltip("Seconds they stay, each one somewhere between.").fromTo();
-        t.enumField("shape", &L::shape, {"Chunk", "Splinter", "Plate"}).tooltip("Chunk: stone, earth. Splinter: wood. Plate: sheet metal, glass.").header("How they look");
-        t.field("model", &L::model).assets(".gltf .glb").tooltip("A model instead: each piece is one of its parts.");
-        t.field("size", &L::size).range(0.005f, 20.0f).speed(0.005f).tooltip("Their longest side (m), each one somewhere between.").fromTo();
-        t.field("color", &L::color).color();
-        t.field("texture", &L::texture).assets(".png .jpg .tga .dds");
-        t.field("roughness", &L::roughness).range(0.0f, 1.0f).speed(0.005f);
-        t.field("metallic", &L::metallic).range(0.0f, 1.0f).speed(0.005f);
-        t.field("glow", &L::glow).tooltip("Light they give themselves, over their life: hot pieces that cool.");
-        t.field("castShadows", &L::castShadows);
-        t.field("area", &L::area).range(0.0f, 100.0f).speed(0.01f).tooltip("They start anywhere in a ball this big (m).").header("Where from");
-        t.field("offset", &L::offset).speed(0.01f).tooltip("Its middle from the effect's (m).");
-        t.field("direction", &L::direction).speed(0.01f).tooltip("Which way they fly. Up is the effect's own.").header("How they fly");
-        t.field("spread", &L::spread).range(0.0f, 180.0f).speed(0.5f).tooltip("How far from that way at most (degrees).");
-        t.field("outwards", &L::outwards).range(0.0f, 1.0f).speed(0.005f).tooltip("0 = that way, 1 = away from the middle.");
-        t.field("speed", &L::speed).range(0.0f, 200.0f).speed(0.05f).tooltip("At the start (m/s), each one somewhere between.").fromTo();
-        t.field("inherit", &L::inherit).range(0.0f, 1.0f).speed(0.005f).tooltip("Share of the motion of what the effect is on that they take along.");
-        t.field("spin", &L::spin).range(0.0f, 5000.0f).speed(5.0f).tooltip("How fast they turn at most (degrees a second).");
-        t.field("weight", &L::weight).range(-2.0f, 5.0f).speed(0.01f).tooltip("1 = falls like a stone.");
-        t.field("drag", &L::drag).range(0.0f, 20.0f).speed(0.01f).tooltip("How fast the air stops them.");
-        t.field("bounce", &L::bounce).range(0.0f, 0.95f).speed(0.005f);
-        t.field("friction", &L::friction).range(0.0f, 1.0f).speed(0.005f);
+        t.category("Layers").kindOf<EffectLayer>().about("Solid pieces that fly, bounce and come to rest: chunks, splinters, plates or parts of a model.");
+        t.field("burst", &L::burst).range(0.0f, 200.0f).speed(0.1f).tooltip("Pieces made at once when the layer starts.").header("Emission");
+        t.field("rate", &L::rate).range(0.0f, 100.0f).speed(0.1f).label("Spawn rate").unit("/s")
+            .tooltip("Pieces made each second, for the length of the layer.");
+        t.field("life", &L::life).range(0.1f, 120.0f).speed(0.02f).label("Lifetime").unit("s")
+            .tooltip("How long each piece stays, picked at random in this range. It then shrinks away.").fromTo();
+        t.field("area", &L::area).range(0.0f, 100.0f).speed(0.01f).label("Spawn area").unit("m")
+            .tooltip("Pieces start anywhere in a ball of this size from end to end.");
+        t.field("offset", &L::offset).speed(0.01f).unit("m").tooltip("Middle of the spawn area, measured from the effect.");
+        t.enumField("shape", &L::shape, {"Chunk", "Splinter", "Plate"}).label("Built-in shape")
+            .tooltip("Chunk is stone or earth, Splinter is wood, Plate is sheet metal or glass. Not used with a model.").header("Shape");
+        t.field("model", &L::model).assets(".gltf .glb").tooltip("A model instead of the built-in shape. Each piece is one of its parts.");
+        t.field("size", &L::size).range(0.005f, 20.0f).speed(0.005f).unit("m").tooltip("Longest side of each piece, picked at random in this range.").fromTo();
+        t.field("color", &L::color).color().tooltip("Color of the built-in shapes. A model keeps its own materials.").header("Appearance");
+        t.field("texture", &L::texture).assets(".png .jpg .tga .dds").tooltip("Picture on the built-in shapes, multiplied by the color.");
+        t.field("roughness", &L::roughness).range(0.0f, 1.0f).speed(0.005f).tooltip("Built-in shapes: 0 is a mirror, 1 is dull.");
+        t.field("metallic", &L::metallic).range(0.0f, 1.0f).speed(0.005f).tooltip("Built-in shapes: 0 is not metal, 1 is bare metal.");
+        t.field("glow", &L::glow).label("Glow over life")
+            .tooltip("Light the built-in shapes give off over their life, for hot pieces that cool. Black is none.");
+        t.field("castShadows", &L::castShadows).tooltip("The pieces cast shadows.");
+        t.field("direction", &L::direction).speed(0.01f).tooltip("Which way the pieces fly. Y is the effect's own up.").header("Movement");
+        t.field("spread", &L::spread).range(0.0f, 180.0f).speed(0.5f).unit("°")
+            .tooltip("How far from the direction pieces may stray. 180 sends them every way.");
+        t.field("outwards", &L::outwards).range(0.0f, 1.0f).speed(0.005f).label("Outward bias")
+            .tooltip("0 follows the direction, 1 flies away from the middle of the spawn area.");
+        t.field("speed", &L::speed).range(0.0f, 200.0f).speed(0.05f).label("Start speed").unit("m/s")
+            .tooltip("Speed at the start, picked at random in this range.").fromTo();
+        t.field("inherit", &L::inherit).range(0.0f, 1.0f).speed(0.005f).label("Inherit velocity")
+            .tooltip("Share of the effect's own motion that new pieces take along. 0 is none, 1 is all of it.");
+        t.field("spin", &L::spin).range(0.0f, 5000.0f).speed(5.0f).label("Spin speed").unit("°/s")
+            .tooltip("Fastest turn a piece can get. Each turns at a random speed up to this.");
+        t.field("weight", &L::weight).range(-2.0f, 5.0f).speed(0.01f).label("Gravity scale")
+            .tooltip("1 falls like a stone, 0 floats, below 0 rises.").header("Physics");
+        t.field("drag", &L::drag).range(0.0f, 20.0f).speed(0.01f).label("Air drag").unit("/s").tooltip("How quickly the air slows the pieces. 0 is no drag.");
+        t.field("bounce", &L::bounce).range(0.0f, 0.95f).speed(0.005f).label("Bounciness").tooltip("Share of the speed kept when bouncing off. 0 is none.");
+        t.field("friction", &L::friction).range(0.0f, 1.0f).speed(0.005f).tooltip("Share of the speed along the surface lost at each hit.");
     });
     r.add<TrailLayer>("Trail", [](ve::TypeBuilder<TrailLayer>& t) {
         using L = TrailLayer;
-        t.category("Layers").kindOf<EffectLayer>();
-        t.enumField("from", &L::from, {"Thrown", "Effect", "Layer"}).tooltip("What leaves it. Thrown: points thrown out for it. Effect: the effect itself, as it moves. Layer: the pieces of a Debris layer.").header("What leaves it");
-        t.field("layer", &L::layer).tooltip("From layer: that layer's name.");
-        t.field("count", &L::count).range(0.0f, 256.0f).speed(0.1f).tooltip("Thrown: how many.");
-        t.field("flight", &L::flight).range(0.01f, 30.0f).speed(0.01f).tooltip("Thrown: seconds they fly, each one somewhere between.").fromTo();
-        t.field("direction", &L::direction).speed(0.01f).tooltip("Thrown: which way.");
-        t.field("spread", &L::spread).range(0.0f, 180.0f).speed(0.5f).tooltip("Thrown: how far from that way at most (degrees).");
-        t.field("speed", &L::speed).range(0.0f, 400.0f).speed(0.05f).tooltip("Thrown: at the start (m/s).").fromTo();
-        t.field("weight", &L::weight).range(-2.0f, 5.0f).speed(0.01f).tooltip("Thrown: 1 = falls like a stone.");
-        t.field("flightDrag", &L::flightDrag).range(0.0f, 20.0f).speed(0.01f).tooltip("Thrown: how fast the air stops them.");
-        t.field("offset", &L::offset).speed(0.01f).tooltip("Where it starts, from the effect's middle (m).");
-        t.field("ribbon", &L::ribbon).tooltip("One band, else separate puffs.").header("What it is");
-        t.field("rate", &L::rate).range(1.0f, 240.0f).speed(0.2f).tooltip("Puffs, or joints of the band, a second for each point.");
-        t.field("life", &L::life).range(0.01f, 60.0f).speed(0.01f).tooltip("Seconds they stay. A band takes the longer.").fromTo();
-        t.field("size", &L::size).range(0.0f, 50.0f).speed(0.005f).tooltip("How wide (m). A band takes the middle.").fromTo();
-        t.field("sizeOverLife", &L::sizeOverLife).range(0.0f, 8.0f);
-        t.enumField("look", &L::look, {"Glow", "Lit", "Liquid", "Flat"}).tooltip("Glow: gives light. Lit: takes the scene's light. Liquid: wet and glossy. Flat: as bright as its colour, whatever the light.");
-        t.enumField("picture", &L::picture, stillPictures());
+        bool (*const thrown)(const L&) = [](const L& l) { return l.from == TrailSource::Thrown; };
+        t.category("Layers").kindOf<EffectLayer>().about("Bands or puffs left behind by what moves: thrown points, debris, the effect itself.");
+        t.enumField("from", &L::from, {"Thrown", "Effect", "Layer"}).label("Left by")
+            .tooltip("Thrown: points thrown out for it. Effect: the effect itself as it moves. Layer: the pieces of a Debris layer or points of another Trail.").header("Source");
+        t.field("layer", &L::layer).usableIf<L>([](const L& l) { return l.from == TrailSource::Layer; }).label("Layer to follow").tooltip("Name of the Debris or Trail layer that leaves it.");
+        t.field("offset", &L::offset).usableIf<L>([](const L& l) { return l.from != TrailSource::Layer; }).speed(0.01f).unit("m").tooltip("Where the trail starts, measured from the effect.");
+        t.field("count", &L::count).usableIf<L>(thrown).range(0.0f, 256.0f).speed(0.1f)
+            .tooltip("How many points are thrown.").header("Thrown points");
+        t.field("flight", &L::flight).usableIf<L>(thrown).range(0.01f, 30.0f).speed(0.01f).label("Flight time").unit("s")
+            .tooltip("How long each point flies, picked at random in this range. It ends sooner if it hits something.").fromTo();
+        t.field("direction", &L::direction).usableIf<L>(thrown).speed(0.01f).tooltip("Which way the points fly. Y is the effect's own up.");
+        t.field("spread", &L::spread).usableIf<L>(thrown).range(0.0f, 180.0f).speed(0.5f).unit("°")
+            .tooltip("How far from the direction points may stray. 180 sends them every way.");
+        t.field("speed", &L::speed).usableIf<L>(thrown).range(0.0f, 400.0f).speed(0.05f).label("Start speed").unit("m/s")
+            .tooltip("Speed of the points at the start, picked at random in this range.").fromTo();
+        t.field("weight", &L::weight).usableIf<L>(thrown).range(-2.0f, 5.0f).speed(0.01f).label("Gravity scale").tooltip("1 falls like a stone, 0 flies straight, below 0 rises.");
+        t.field("flightDrag", &L::flightDrag).usableIf<L>(thrown).range(0.0f, 20.0f).speed(0.01f).label("Air drag").unit("/s")
+            .tooltip("How quickly the air slows the points. 0 is no drag.");
+        t.field("ribbon", &L::ribbon).label("Continuous band").tooltip("Draws one band along the way instead of separate puffs.").header("Shape");
+        t.field("rate", &L::rate).range(1.0f, 240.0f).speed(0.2f).label("Spawn rate").unit("/s")
+            .tooltip("Puffs, or joints of the band, that each point leaves a second. More joints make a smoother band.");
+        t.field("life", &L::life).range(0.01f, 60.0f).speed(0.01f).label("Lifetime").unit("s")
+            .tooltip("How long the puffs stay, picked at random in this range. A band uses the longer.").fromTo();
+        t.field("size", &L::size).range(0.0f, 50.0f).speed(0.005f).unit("m")
+            .tooltip("Width of the puffs, picked at random in this range. A band uses the middle.").fromTo();
+        t.field("sizeOverLife", &L::sizeOverLife).range(0.0f, 8.0f).tooltip("Multiplies the size from birth to death.");
+        t.enumField("look", &L::look, {"Glow", "Lit", "Liquid", "Flat"}).label("Shading")
+            .tooltip("Glow gives light. Lit takes the scene's light. Liquid is wet and glossy. Flat keeps its color whatever the light.").header("Appearance");
+        t.field("color", &L::color).label("Color over life").tooltip("Color and opacity from birth to death. Values brighter than white glow.");
+        t.field("brightness", &L::brightness).range(0.0f, 1000.0f).speed(0.05f).tooltip("Multiplies the color. 1 leaves it as it is.");
+        t.enumField("picture", &L::picture, stillPictures()).label("Built-in picture")
+            .tooltip("What a puff shows without a texture. A band shows a cut through its middle.");
         t.field("texture", &L::texture).assets(".png .jpg .tga .dds").tooltip("A picture of your own instead. A band shows a cut through its middle.");
-        t.field("color", &L::color).tooltip("Over its life. Brighter than white glows.");
-        t.field("brightness", &L::brightness).range(0.0f, 1000.0f).speed(0.05f);
-        t.field("softness", &L::softness).range(0.0f, 20.0f).speed(0.005f).tooltip("Fades where it cuts into things, over this far (m).");
-        t.field("seeThrough", &L::seeThrough).range(0.0f, 1.0f).speed(0.005f).tooltip("How much light goes through.");
-        t.field("drift", &L::drift).range(0.0f, 20.0f).speed(0.01f).tooltip("How fast it spreads by itself (m/s).").header("How it moves");
-        t.field("rise", &L::rise).range(-20.0f, 20.0f).speed(0.01f).tooltip("How hard it rises; below 0 it sinks.");
-        t.field("drag", &L::drag).range(0.0f, 20.0f).speed(0.01f).tooltip("How fast the air stops that.");
-        t.field("inherit", &L::inherit).range(0.0f, 1.0f).speed(0.005f).tooltip("Share of the speed of what left it that it takes along.");
+        t.field("seeThrough", &L::seeThrough).range(0.0f, 1.0f).speed(0.005f).label("Translucency")
+            .tooltip("Lit shading only: how much light passes through. 0 is solid, 1 is thin smoke.");
+        t.field("softness", &L::softness).range(0.0f, 20.0f).speed(0.005f).unit("m")
+            .tooltip("Fades the trail over this distance where it cuts into surfaces. 0 leaves a hard edge.");
+        t.field("drift", &L::drift).range(0.0f, 20.0f).speed(0.01f).label("Spread speed").unit("m/s")
+            .tooltip("How fast the trail spreads by itself.").header("Movement");
+        t.field("rise", &L::rise).range(-20.0f, 20.0f).speed(0.01f).unit("m/s²").tooltip("How strongly the trail rises. Below 0 it sinks.");
+        t.field("drag", &L::drag).range(0.0f, 20.0f).speed(0.01f).label("Air drag").unit("/s")
+            .tooltip("How quickly the air slows the trail's own motion. 0 is no drag.");
+        t.field("inherit", &L::inherit).range(0.0f, 1.0f).speed(0.005f).label("Inherit velocity")
+            .tooltip("Share of the speed of what left it that the trail takes along. 0 is none, 1 is all of it.");
     });
     r.add<ShakeLayer>("Shake", [](ve::TypeBuilder<ShakeLayer>& t) {
         using L = ShakeLayer;
-        t.category("Layers").kindOf<EffectLayer>();
-        t.field("strength", &L::strength).range(0.0f, 10.0f).speed(0.01f).tooltip("1 = a heavy blow close by.");
-        t.field("overTime", &L::overTime).range(0.0f, 1.0f).tooltip("Over the layer's length.");
-        t.field("distance", &L::distance).range(0.0f, 2000.0f).speed(0.2f).tooltip("Full up to the first (m), nothing beyond the second.");
-        t.field("speed", &L::speed).range(0.5f, 60.0f).speed(0.05f).tooltip("How fast it trembles.");
+        t.category("Layers").kindOf<EffectLayer>().about("The camera trembles, less the further away it is.");
+        t.field("strength", &L::strength).range(0.0f, 10.0f).speed(0.01f).tooltip("How hard the camera shakes. 1 is a heavy blow close by.");
+        t.field("overTime", &L::overTime).range(0.0f, 1.0f).label("Strength over time").tooltip("Multiplies the strength over the length of the layer.");
+        t.field("distance", &L::distance).range(0.0f, 2000.0f).speed(0.2f).unit("m").tooltip("Full strength up to the first distance, none beyond the second.");
+        t.field("speed", &L::speed).range(0.5f, 60.0f).speed(0.05f).label("Shake speed").tooltip("How fast the camera trembles. Low sways, high rattles.");
     });
     r.add<EventLayer>("Event", [](ve::TypeBuilder<EventLayer>& t) {
-        t.category("Layers").kindOf<EffectLayer>();
-        t.field("event", &EventLayer::event).tooltip("What the game's code is told at this moment; empty = the layer's name.");
+        t.category("Layers").kindOf<EffectLayer>().about("Tells the game's code that the effect has come to this moment.");
+        t.field("event", &EventLayer::event).label("Event name").tooltip("What the game's code is told. Empty uses the layer's name.");
     });
     r.add<SplashLayer>("Splash", [](ve::TypeBuilder<SplashLayer>& t) {
         using L = SplashLayer;
-        t.category("Layers").kindOf<EffectLayer>();
-        t.field("radius", &L::radius).range(0.05f, 30.0f).speed(0.01f).tooltip("How wide (m).");
-        t.field("strength", &L::strength).range(0.0f, 2.0f).speed(0.005f).tooltip("How far the water is pushed down (m): 0.05 a pebble, 1 a boulder.");
-        t.field("every", &L::every).range(0.0f, 10.0f).speed(0.01f).tooltip("Again every so many seconds, for the layer's length; 0 = once.");
-        t.field("scatter", &L::scatter).range(0.0f, 50.0f).speed(0.01f).tooltip("Each one somewhere within this far (m).");
-        t.field("offset", &L::offset).speed(0.01f).tooltip("From the effect's middle (m).");
+        t.category("Layers").kindOf<EffectLayer>().about("Disturbs the water the effect is at: a hole, rings and froth.");
+        t.field("radius", &L::radius).range(0.05f, 30.0f).speed(0.01f).unit("m").tooltip("Radius of the water that is pushed down.");
+        t.field("strength", &L::strength).range(0.0f, 2.0f).speed(0.005f).label("Push depth").unit("m")
+            .tooltip("How far the water is pushed down. A pebble is about 0.05, a boulder 1.");
+        t.field("every", &L::every).range(0.0f, 10.0f).speed(0.01f).label("Repeat interval").unit("s")
+            .tooltip("Splashes again after this time, for the length of the layer. 0 splashes once.");
+        t.field("scatter", &L::scatter).range(0.0f, 50.0f).speed(0.01f).label("Scatter radius").unit("m")
+            .tooltip("Each splash lands at random within this distance. 0 is always the same place.");
+        t.field("offset", &L::offset).speed(0.01f).unit("m").tooltip("Where the water is hit, measured from the effect.");
     });
     r.add<SubEffectLayer>("Effect file", [](ve::TypeBuilder<SubEffectLayer>& t) {
         using L = SubEffectLayer;
-        t.category("Layers").kindOf<EffectLayer>();
-        t.field("effect", &L::effect).assets(".effect").tooltip("Another effect, played as part of this one.");
-        t.field("offset", &L::offset).speed(0.01f).tooltip("From this effect's middle (m).");
-        t.field("direction", &L::direction).speed(0.01f).tooltip("Where its up points.");
-        t.field("size", &L::size).range(0.01f, 100.0f).speed(0.01f).tooltip("Everything in it this much larger.");
-        t.field("strength", &L::strength).range(0.0f, 20.0f).speed(0.01f).tooltip("This many times its particles and light.");
+        t.category("Layers").kindOf<EffectLayer>().about("Another effect file, played as part of this one.");
+        t.field("effect", &L::effect).assets(".effect").tooltip("The effect file to play.");
+        t.field("offset", &L::offset).speed(0.01f).unit("m").tooltip("Where it plays, measured from this effect.");
+        t.field("direction", &L::direction).speed(0.01f).tooltip("Which way its up points, relative to this effect.");
+        t.field("size", &L::size).range(0.01f, 100.0f).speed(0.01f).label("Scale").tooltip("Makes everything in it larger or smaller. 1 is as made.");
+        t.field("strength", &L::strength).range(0.0f, 20.0f).speed(0.01f).tooltip("Multiplies its particles and light. 1 is as made.");
     });
 }
 

@@ -484,17 +484,17 @@ the world of the open scene's `Terrain`, or one picked at the top left.
 |---|---|
 | Draw a feature | Pick its type, then click along it or around it; double-click or Enter ends it. Circles: drag from the middle. A valley goes from its high end to its low end, and gets a floor that falls all the way |
 | Draw a biome region | "Biome region", pick the biome, draw |
-| Close the map with mountains | Mountains, "Along the map's edge", click the map |
+| Close the map with mountains | Mountains, with the shape "Map border", click the map |
 | Change a shape | Click it, drag its points or all of it. Ctrl+click adds a point, Delete removes the selected point, or the feature when no point is selected |
-| Change height, slope, biome, a valley's floor | The settings on the right; with nothing selected, the ground between the features |
-| Add dunes, hills, erosion... | **Add** beside "Layers"; then say where: in which biomes or features, between which heights or slopes. Without a condition a layer is everywhere |
+| Change height, slope, biome, a valley's floor | The settings on the right; with nothing selected, the **Base ground** between the features |
+| Add dunes, hills, erosion... | **Add** beside "Layers"; then say where: in which biomes or features, between which heights or slopes, under **Conditions**. Without a condition a layer is everywhere |
 | Change, reorder or switch off a layer | Select it in the list: its settings are below. The arrows move it, its tick turns it off |
 | Look around | Wheel: zoom. Right or middle drag: move the map |
 | Undo | Ctrl+Z and Ctrl+Y, for the land only while the window has the focus |
 
 - **The picture:** the rough shapes follow every change. Once the land has been
   left alone for 0.8 s the finished ground is worked out on a worker (a preview
-  bake: some 6 s for `river_basin`); the line at the bottom says which one it is.
+  bake: some 6 s for `river_basin`); the line at the bottom says which one it is ("Rough preview", "Eroded preview"). **Preview erosion** under the map turns the second one off.
 - **Layers** are the `layers` of `world.json` (section 5), applied from the top down
   to the drawn land. Erosion wears what the layers above it made, so dunes, rock hills
   and deltas belong below it; Add puts them there. A layer's name seeds its random
@@ -519,7 +519,7 @@ the world of the open scene's `Terrain`, or one picked at the top left.
   biomes (the project's `.biome` files; the first covers the ground). It writes
   `assets/worlds/<name>/world.json` with the usual layers (rough shapes, erosion, small
   hills) and a `layout/land.json` with level ground (`ve/worldgen/NewWorld.hpp`). With
-  **Use it in the open scene** it is baked and the scene's Terrain takes its ground, size,
+  **Bake and use in the open scene** it is baked and the scene's Terrain takes its ground, size,
   biome map and biomes, as one undo step; a scene without a Terrain gets one. For a world
   the scene doesn't use, **Use in the open scene** in the form does the same.
 - `world.json` keeps everything but the layers that changed as it is written; those become

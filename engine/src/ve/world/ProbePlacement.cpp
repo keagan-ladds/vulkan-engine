@@ -212,10 +212,14 @@ void registerProbePlacementTypes(TypeRegistry& r)
 {
     r.add<ReflectionProbeGrid>("ReflectionProbeGrid", [](TypeBuilder<ReflectionProbeGrid>& t) {
         t.category("Rendering");
-        t.field("size", &ReflectionProbeGrid::size).tooltip("the area that gets probes, centred on the object (m, local axes)");
-        t.field("spacing", &ReflectionProbeGrid::spacing).range(1.0f, 30.0f).speed(0.05f).tooltip("metres between the columns looked at; also the most a box reaches from its capture point");
-        t.field("height", &ReflectionProbeGrid::height).range(0.3f, 5.0f).speed(0.01f).tooltip("capture points stand this far above the floor (m)");
-        t.field("enclosure", &ReflectionProbeGrid::enclosure).range(0.0f, 1.0f).speed(0.01f).tooltip("how much must stand around a point for it to get a probe: 0 = everywhere, 1 = sealed rooms only");
+        t.about("Places reflection probes by itself over an area: in rooms, alleys and other enclosed places.");
+        t.field("size", &ReflectionProbeGrid::size).tooltip("Area that gets probes, centered on the object, in meters along its own axes.");
+        t.field("spacing", &ReflectionProbeGrid::spacing).range(1.0f, 30.0f).speed(0.05f).unit("m")
+            .tooltip("Distance between the places that are checked. It is also the furthest a probe's box reaches from its capture point.");
+        t.field("height", &ReflectionProbeGrid::height).range(0.3f, 5.0f).speed(0.01f).label("Capture height").unit("m")
+            .tooltip("How far above the floor the probes capture their reflections.");
+        t.field("enclosure", &ReflectionProbeGrid::enclosure).range(0.0f, 1.0f).speed(0.01f)
+            .tooltip("How much must surround a place for it to get a probe. 0 places them everywhere, 1 only in sealed rooms.");
     });
 }
 

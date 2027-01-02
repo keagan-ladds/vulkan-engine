@@ -162,6 +162,15 @@ Load with `ve::SceneSerializer::load(scene, "scenes/x.json")`.
   component) re-create the object. An edit to several objects is one entry
   holding each object that changed.
 
+### Working it from code
+
+Programs that work the editor without a mouse (the agents' tools, [33-ai-agents.md](33-ai-agents.md)) use the
+same operations as the panels, and these: `beginGroup()` ... `endGroup(label)` makes everything between them one
+undo step, `cancelGroup()` takes it back as if it never was; `view()`, `setView()` and `frameSelection()` move the
+view; `pickObject(pixel, found)` says what is at a pixel without selecting it; `brushTerrain()`, `placePlants()` and
+`erasePlants()` do what the brushes do. A change that isn't one of the editor's operations goes between
+`beginEdit(object)` and `endEdit(label)`.
+
 ### Selecting several objects
 | Where | What |
 |---|---|
@@ -209,7 +218,7 @@ files as tiles in the middle, the selected one's details on the right.
 - **Finding assets:** the search box searches every folder (by path); the
   type list shows one kind (models, textures, prefabs, materials, sounds, scenes...);
   the slider sets the tile size. The list is re-scanned every 5 s, or on
-  Assets > Look for new files (`Editor::refreshAssetBrowser`), by a worker: the last
+  Assets > Refresh (`Editor::refreshAssetBrowser`), by a worker: the last
   list stays up until the new one is ready, and no frame waits for the disk.
   `Editor::assetFiles` is that list, `listAssets` the part of it with some extensions.
 - **Thumbnails** (`AssetThumbnails`): images are shrunk on a worker, models are
@@ -228,8 +237,8 @@ files as tiles in the middle, the selected one's details on the right.
   model, plant, grass, prefab or material on its own in a window. Drag to turn it, use the wheel or
   the slider to move it away. Below the picture is what each level costs and how far it reaches, the
   one the game draws at that distance in bold; choose a level instead to see it at any distance, and
-  **Enlarge** to look closely at one where it takes over. **Wireframe** draws the triangles' edges over
-  it, in the colours of the view's wireframe (green for LOD0 ... magenta for an impostor's card). Saving the model's settings updates it.
+  **Fit to view** to look closely at one where it takes over. **Wireframe** draws the triangles' edges over
+  it, in the colours of the view's wireframe (green for LOD 0 ... magenta for an impostor's card). Saving the model's settings updates it.
   The light is a plain sun and sky, without shadows or wind. `ve::ui::PartsRenderer` draws it.
 - **From a field to its asset:** the arrow button after a field that names a file, or a biome or
   sub-biome, selects it in this panel and opens it if it is edited in the Asset panel, where the
@@ -245,12 +254,12 @@ files as tiles in the middle, the selected one's details on the right.
     (`AssetManager::reloadTexture`): everything using it updates at once,
     from the source image (max size applied) or, once cooked, the cooked copy.
   - models: `<model>.model` (levels and impostor, and when they change, for everything that
-    uses the model; a .material per glTF material slot). Save writes it; "Save and cook" also cooks it. Objects
+    uses the model; a .material per glTF material slot). Save writes it; "Save and process" also cooks it. Objects
     placed or loaded from then on use it (`AssetManager::forgetModel`).
   - sounds: `<sound>.audio` (compression, quality, mono, sample rate), used by
     the next cook.
   "Defaults" deletes the settings file. The panel also says whether the
-  cooked copy is current. Code: `Editor::saveTextureSettings` /
+  cooked copy is current ("Ready", "Out of date", "Not processed yet"). Code: `Editor::saveTextureSettings` /
   `saveModelSettings` / `saveAudioSettings` / `resetAssetSettings`.
 
 ### Asset fields
@@ -332,7 +341,7 @@ While editing points, every other river and lake shows thinly.
   water, plus ~14 pixels) or into a lake: it snaps onto the other river's
   centre line and the river's `joinsInto` is set (the first point:
   `branchesFrom`, a fork or delta arm). The Tools panel shows them
-  (**Unjoin** clears one); dragging the end away from the water clears it
+  (**Disconnect** clears one); dragging the end away from the water clears it
   too. A river with no join set still joins whatever water its end is in.
 - **Channels.** The Tools panel shows a river's channels with their
   ranges and tooltips and what they come to (`= 1.2 m`); `lock` is a
@@ -342,7 +351,8 @@ While editing points, every other river and lake shows thinly.
   before carving (brown), the bed, the water (blue; rapids white), deep cuts
   (red) and locks (diamonds). Drag a lock up or down to move its point (one
   undo step); double-click to select the nearest point. Warnings list deep
-  cuts through a rise and locks the solve couldn't hold.
+  cuts through a rise and locks the solve couldn't hold. The colors are
+  named in a row above the plot.
 - **F1 > Water**: chunks and triangles drawn at each level, bodies and
   sectors with water, the profile solve and mesh build times.
 

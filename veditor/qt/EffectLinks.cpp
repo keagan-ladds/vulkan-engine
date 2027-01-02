@@ -26,6 +26,10 @@ using ve::DataAssets;
 /// In the project's effect editor: it is started, or the one that is open shows it (OneWindow.hpp).
 void openEffect(Shell& shell, const std::string& path)
 {
+    if (shell.testAttribute(Qt::WA_DontShowOnScreen)) { // (nobody would see it, or close it)
+        shell.editor().showStatus("The effect editor is a window of its own, which an editor without a window doesn't open", 5.0f);
+        return;
+    }
     const bool ok = ve::Process::startDetached(programFolder() / effectEditorProgram(), {shell.session().project().folder.string(), path});
     shell.editor().showStatus(ok ? "Opening " + path + " in the effect editor" : std::string("Can't start ") + effectEditorProgram(), 5.0f);
 }
@@ -35,9 +39,9 @@ template <class T>
 QWidget* toEffectButton(Shell& shell, const std::vector<ve::GameObject*>& objects)
 {
     if (objects.size() != 1) return nullptr;
-    auto* button = new QPushButton("Turn into an effect file");
+    auto* button = new QPushButton("Convert to effect file");
     button->setObjectName("toEffect");
-    button->setToolTip("Makes an effect file that looks nearly the same, and plays it here instead");
+    button->setToolTip("Creates an effect file that looks nearly the same and uses it here.");
     QObject::connect(button, &QPushButton::clicked, &shell, [&shell] {
         ve::Editor& ed = shell.editor();
         ve::GameObject* o = ed.selected();
@@ -53,7 +57,7 @@ QWidget* toEffectButton(Shell& shell, const std::vector<ve::GameObject*>& object
         auto& player = o->addComponent<vfx::EffectPlayer>();
         player.persistent = true;
         player.effect = path;
-        ed.endChange("Turn into an effect file");
+        ed.endChange("Convert to effect file");
         ed.openAsset(path);
     }, Qt::QueuedConnection); // (the inspector makes its rows, and this button, again)
     return button;

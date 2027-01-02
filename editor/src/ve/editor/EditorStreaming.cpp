@@ -78,7 +78,8 @@ bool Editor::setUpStreaming(const std::vector<uint64_t>& objects, float loadDist
     changed.push_back(w->id());
     for (const uint64_t id : changed) e.after.push_back(snapshot(id));
     pushUndo(std::move(e));
-    showStatus(std::to_string(changed.size() - 1) + " more object(s) stream: save the scene to split it", 5.0f);
+    const size_t added = changed.size() - 1;
+    showStatus((added ? counted(added, "more object") + (added == 1 ? " streams" : " stream") + " now." : std::string("Streaming is set up.")) + " Save the scene to split it into sector files.", 5.0f);
     return true;
 }
 

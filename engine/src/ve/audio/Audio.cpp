@@ -665,28 +665,37 @@ std::vector<FieldChoice> parameterChoices()
 void registerAudioTypes(TypeRegistry& r)
 {
     r.add<AudioSource>("AudioSource", [](TypeBuilder<AudioSource>& t) {
-        t.category("Audio");
-        t.field("clip", &AudioSource::clip);
-        t.field("bus", &AudioSource::bus).choices(busChoices, true).tooltip("the mixer bus it plays on");
-        t.field("volume", &AudioSource::volume).range(0.0f, 2.0f).speed(0.01f);
-        t.field("pitch", &AudioSource::pitch).range(0.1f, 4.0f).speed(0.01f);
-        t.field("loop", &AudioSource::loop);
-        t.field("playOnStart", &AudioSource::playOnStart);
-        t.field("spatial", &AudioSource::spatial);
-        t.field("minDistance", &AudioSource::minDistance).range(0.0f, 1000.0f);
-        t.field("maxDistance", &AudioSource::maxDistance).range(0.1f, 1000.0f);
-        t.field("occlusion", &AudioSource::occlusion);
-        t.field("occlusionVolume", &AudioSource::occlusionVolume).range(0.0f, 1.0f).speed(0.01f);
-        t.field("occlusionLowpass", &AudioSource::occlusionLowpass).range(50.0f, 20000.0f).speed(10.0f);
+        t.category("Audio").about("Plays a sound from the object.");
+        t.field("clip", &AudioSource::clip).label("Sound").tooltip("The sound to play.");
+        t.field("volume", &AudioSource::volume).range(0.0f, 2.0f).speed(0.01f).tooltip("How loud it is. 0 is silent, 1 is as recorded.");
+        t.field("pitch", &AudioSource::pitch).range(0.1f, 4.0f).speed(0.01f)
+            .tooltip("Speed and pitch together. 1 is as recorded, 2 is twice as fast and an octave higher.");
+        t.field("loop", &AudioSource::loop).tooltip("Repeats the sound until it is stopped.");
+        t.field("playOnStart", &AudioSource::playOnStart).label("Start automatically").tooltip("Plays as soon as the object appears. Off waits for game code.");
+        t.field("bus", &AudioSource::bus).label("Sound group").choices(busChoices, true).tooltip("The group of sounds it belongs to, whose volume can be changed together.");
+        t.field("spatial", &AudioSource::spatial).header("Distance").label("3D sound")
+            .tooltip("The sound comes from the object and gets quieter farther away. Off plays it the same everywhere.");
+        t.field("minDistance", &AudioSource::minDistance).label("Full volume within").unit("m").range(0.0f, 1000.0f)
+            .tooltip("The sound doesn't get louder when the listener is closer than this.");
+        t.field("maxDistance", &AudioSource::maxDistance).label("Silent beyond").unit("m").range(0.1f, 1000.0f).tooltip("The sound fades to silence at this distance.");
+        t.field("occlusion", &AudioSource::occlusion).header("Obstacles").label("Muffled by obstacles")
+            .tooltip("Solid things between the sound and the listener, such as walls and hills, muffle it. 3D sounds only.");
+        t.field("occlusionVolume", &AudioSource::occlusionVolume).label("Muffled volume").range(0.0f, 1.0f).speed(0.01f)
+            .tooltip("How much of the volume is left when the sound is fully blocked.");
+        t.field("occlusionLowpass", &AudioSource::occlusionLowpass).label("Muffled cutoff").unit("Hz").range(50.0f, 20000.0f).speed(10.0f)
+            .tooltip("Removes tones above this when the sound is fully blocked. Lower sounds duller.");
         t.onChanged([](AudioSource& s) { s.applySettings(); });
     });
     r.add<AudioZone>("AudioZone", [](TypeBuilder<AudioZone>& t) {
-        t.category("Audio");
-        t.enumField("shape", &AudioZone::shape, {"Box", "Sphere", "Cylinder"});
-        t.field("halfExtents", &AudioZone::halfExtents).range(0.0f, 1000.0f);
-        t.field("radius", &AudioZone::radius).range(0.0f, 1000.0f);
-        t.field("height", &AudioZone::height).range(0.0f, 1000.0f);
-        t.field("fadeTime", &AudioZone::fadeTime).range(0.0f, 10.0f).speed(0.01f);
+        t.category("Audio").about("Changes how groups of sounds are heard while the listener is inside, such as quieter rain in a hut.");
+        t.enumField("shape", &AudioZone::shape, {"Box", "Sphere", "Cylinder"})
+            .tooltip("Shape of the zone. A cylinder stands on the object, the others are centered on it.");
+        t.field("halfExtents", &AudioZone::halfExtents).label("Half size").unit("m").range(0.0f, 1000.0f)
+            .tooltip("Box only: the distance from its center to each side, in meters.");
+        t.field("radius", &AudioZone::radius).unit("m").range(0.0f, 1000.0f).tooltip("Sphere and cylinder only: the distance from the center to the edge.");
+        t.field("height", &AudioZone::height).unit("m").range(0.0f, 1000.0f).tooltip("Cylinder only: how tall it is, from the object up.");
+        t.field("fadeTime", &AudioZone::fadeTime).header("Sound").unit("s").range(0.0f, 10.0f).speed(0.01f)
+            .tooltip("How long the change takes when the listener enters or leaves.");
         t.property(
              "effects", FieldKind::Json,
              [](const AudioZone& z) {
@@ -705,70 +714,89 @@ void registerAudioTypes(TypeRegistry& r)
                      z.effects.push_back(fx);
                  }
              })
-            .tooltip("[{\"bus\": \"Weather\", \"volume\": 0.3, \"lowpass\": 450}]");
+            .tooltip("What changes for each sound group: its volume, and the tone in Hz above which it is cut. "
+                     "[{\"bus\": \"Weather\", \"volume\": 0.3, \"lowpass\": 450}]");
     });
     r.add<AmbiencePlayer>("AmbiencePlayer", [](TypeBuilder<AmbiencePlayer>& t) {
-        t.category("Audio");
-        t.field("layers", &AmbiencePlayer::layers).assetList(".ambience").tooltip("the ambience of the scene: each layer's file says when and where it is heard");
-        t.field("volume", &AmbiencePlayer::volume).range(0.0f, 2.0f).speed(0.01f).tooltip("times each layer's own");
+        t.category("Audio").about("Plays the background sounds of the scene, such as wind, birds and insects.");
+        t.field("layers", &AmbiencePlayer::layers).assetList(".ambience").tooltip("The ambient layers to play. Each one's file says when and where it is heard.");
+        t.field("volume", &AmbiencePlayer::volume).range(0.0f, 2.0f).speed(0.01f).tooltip("How loud all layers are together. It multiplies each layer's own volume.");
     });
     r.add<AmbientLayer>("AmbientLayer", [](TypeBuilder<AmbientLayer>& t) {
+        t.about("One background sound of a scene, heard at the hours and in the places you choose.");
         t.category("Audio").asset({.extension = ".ambience", .title = "Ambient layer", .folder = "ambience", .color = {0.45f, 0.78f, 0.76f},
-                                   .about = "Heard in the scenes whose Ambience Player lists it, at the hours and in the biomes given here."});
-        t.field("loop", &AmbientLayer::loop).assets(".wav .ogg .mp3 .flac").header("Sounds").tooltip("looping bed (2D, streamed)");
-        t.field("oneShots", &AmbientLayer::oneShots).assetList(".wav .ogg .mp3 .flac").tooltip("played at random around the listener");
-        t.field("interval", &AmbientLayer::interval).range(0.05f, 3600.0f).speed(0.05f).tooltip("s between one-shots (min, max) at full level");
-        t.field("distance", &AmbientLayer::distance).range(0.0f, 1000.0f).tooltip("m from the listener (min, max); max 0 = 2D");
-        t.field("heightRange", &AmbientLayer::heightRange).range(0.0f, 100.0f).speed(0.05f);
-        t.field("pitchVariation", &AmbientLayer::pitchVariation).range(0.0f, 1.0f).speed(0.005f);
-        t.field("volumeVariation", &AmbientLayer::volumeVariation).range(0.0f, 1.0f).speed(0.01f);
-        t.field("volume", &AmbientLayer::volume).range(0.0f, 2.0f).speed(0.01f);
-        t.field("bus", &AmbientLayer::bus).choices(busChoices, true).tooltip("the mixer bus it plays on");
-        t.field("fromHour", &AmbientLayer::fromHour).header("When and where").range(0.0f, 24.0f).speed(0.05f).tooltip("plays from this hour...");
-        t.field("toHour", &AmbientLayer::toHour).range(0.0f, 24.0f).speed(0.05f).tooltip("...to this one (wraps past midnight; 0..24 = always)");
-        t.field("hourFade", &AmbientLayer::hourFade).range(0.0f, 12.0f).speed(0.05f).tooltip("hours to fade in / out at each end");
-        t.field("biomes", &AmbientLayer::biomes).weights("level", -1.0f, 1.0f).choices(AmbientLayer::biomeChoices).tooltip("how loud it is in each terrain biome around the listener (none = everywhere)");
-        t.field("biomeRadius", &AmbientLayer::biomeRadius).range(0.0f, 500.0f).tooltip("m around the listener the biome is averaged over");
+                                   .about = "Heard in the scenes whose ambience player lists it, at the hours and in the biomes given here."});
+        t.field("loop", &AmbientLayer::loop).label("Looping sound").assets(".wav .ogg .mp3 .flac")
+            .tooltip("Plays all the time, the same in every direction. Empty is none.");
+        t.field("volume", &AmbientLayer::volume).range(0.0f, 2.0f).speed(0.01f).tooltip("How loud the layer is. 0 is silent, 1 is as recorded.");
+        t.field("fadeTime", &AmbientLayer::fadeTime).unit("s").range(0.0f, 60.0f).speed(0.05f)
+            .tooltip("How long it takes to follow a change, such as walking into another biome.");
+        t.field("bus", &AmbientLayer::bus).label("Sound group").choices(busChoices, true)
+            .tooltip("The group of sounds it belongs to. Audio zones can make a whole group quieter indoors.");
+        t.field("oneShots", &AmbientLayer::oneShots).header("Random sounds").label("Sounds").assetList(".wav .ogg .mp3 .flac")
+            .tooltip("Played one at a time, at random moments and places around the listener.");
+        t.field("interval", &AmbientLayer::interval).label("Time between").unit("s").fromTo().range(0.05f, 3600.0f).speed(0.05f)
+            .tooltip("The wait between two sounds is a random time in this range. It gets longer where the layer is quieter.");
+        t.field("distance", &AmbientLayer::distance).unit("m").fromTo().range(0.0f, 1000.0f)
+            .tooltip("How far from the listener the sounds are. If the second number is 0, they have no direction.");
+        t.field("heightRange", &AmbientLayer::heightRange).label("Maximum height").unit("m").range(0.0f, 100.0f).speed(0.05f)
+            .tooltip("The sounds come from up to this far above the listener.");
+        t.field("pitchVariation", &AmbientLayer::pitchVariation).range(0.0f, 1.0f).speed(0.005f)
+            .tooltip("Plays each sound a little higher or lower. 0.08 is up to 8% either way, 0 is always the same.");
+        t.field("volumeVariation", &AmbientLayer::volumeVariation).range(0.0f, 1.0f).speed(0.01f)
+            .tooltip("Plays some sounds quieter. 0.3 is up to 30% quieter, 0 is always the same.");
+        t.field("fromHour", &AmbientLayer::fromHour).header("When and where").unit("h").range(0.0f, 24.0f).speed(0.05f)
+            .tooltip("The time of day it starts. It can be later than the end, to play through the night.");
+        t.field("toHour", &AmbientLayer::toHour).unit("h").range(0.0f, 24.0f).speed(0.05f).tooltip("The time of day it ends. From 0 to 24 is always.");
+        t.field("hourFade", &AmbientLayer::hourFade).label("Hour fade").unit("h").range(0.0f, 12.0f).speed(0.05f)
+            .tooltip("How many hours of the day it takes to fade in at the start and out at the end.");
+        t.field("biomes", &AmbientLayer::biomes).weights("Volume", -1.0f, 1.0f).choices(AmbientLayer::biomeChoices)
+            .tooltip("How loud it is in each of the terrain's biomes. Empty is everywhere.");
+        t.field("biomeRadius", &AmbientLayer::biomeRadius).label("Biome blending").unit("m").range(0.0f, 500.0f)
+            .tooltip("How far around the listener the biomes count. Higher changes more gradually at a border.");
         t.field("parameters", &AmbientLayer::parameters)
-            .weights("times its value", -10.0f, 10.0f)
+            .weights("Multiplier", -10.0f, 10.0f)
             .choices(parameterChoices, true)
-            .tooltip("audio parameters that make it louder or quieter: 1 + their sum, 0..1. rain -1 = silent in rain. * is what it starts from "
-                     "instead of 1: * 0 and danger 1 = only with danger");
-        t.field("fadeTime", &AmbientLayer::fadeTime).range(0.0f, 60.0f).speed(0.05f);
+            .tooltip("What makes it louder or quieter. Rain at -1 is silent in full rain. * is the level it starts from, 1 if not listed: "
+                     "* at 0 and danger at 1 plays only in danger.");
     });
     r.add<MusicPlayer>("MusicPlayer", [](TypeBuilder<MusicPlayer>& t) {
-        t.category("Audio");
-        t.field("moods", &MusicPlayer::moods).assetList(".mood").tooltip("the music the scene has; a mood is called by its file's name");
+        t.category("Audio").about("The music of the scene: the moods it has, and the one it starts with.");
+        t.field("moods", &MusicPlayer::moods).assetList(".mood").tooltip("The music moods this scene can play. A mood is called by its file's name.");
         t.field("mood", &MusicPlayer::mood).choicesOf<MusicPlayer>([](const MusicPlayer& m) {
             std::vector<FieldChoice> names;
             for (const std::string& n : m.moodNames()) names.push_back({n, {}});
             return names;
-        }).tooltip("the one that plays when the scene starts (none = silence until the game sets one)");
-        t.field("volume", &MusicPlayer::volume).range(0.0f, 2.0f).speed(0.01f).tooltip("times each mood's own");
+        }).label("Starting mood").tooltip("Plays when the scene starts. Empty is silence until the game chooses one.");
+        t.field("volume", &MusicPlayer::volume).range(0.0f, 2.0f).speed(0.01f).tooltip("How loud all the music is. It multiplies each mood's own volume.");
         t.onChanged([](MusicPlayer& m) { m.apply(); });
     });
     r.add<MusicMood>("MusicMood", [](TypeBuilder<MusicMood>& t) {
+        t.about("A playlist for one mood of the game, such as exploring or fighting.");
         t.category("Audio").asset({.extension = ".mood", .title = "Music mood", .folder = "music", .badge = "MUS", .color = {0.86f, 0.55f, 0.75f},
-                                   .about = "Plays in the scenes whose Music Player lists it, while it is their mood. Code and music zones call it by the file's name."});
+                                   .about = "Plays in the scenes whose music player lists it, while it is their mood. Code and music zones call it by the file's name."});
         t.property("tracks", FieldKind::String, [](const MusicMood& m) {
              std::string all;
              for (const std::string& track : m.tracks) all += (all.empty() ? "" : "; ") + track;
              return Json(all);
          }, [](MusicMood& m, const Json& j) {
              if (j.is_string()) m.tracks = str::split(j.get<std::string>(), ';');
-         }).assetList(".wav .ogg .mp3 .flac").tooltip("what it plays (none = silence)");
-        t.field("shuffle", &MusicMood::shuffle).tooltip("in random order, none again until all were played");
-        t.field("volume", &MusicMood::volume).range(0.0f, 2.0f).speed(0.01f);
-        t.field("fadeIn", &MusicMood::fadeIn).range(0.0f, 60.0f).speed(0.05f).tooltip("s to crossfade into this mood");
-        t.field("gap", &MusicMood::gap).range(0.0f, 3600.0f).tooltip("s of silence between tracks (min, max)");
+         }).assetList(".wav .ogg .mp3 .flac").tooltip("The music to play, one after another. Empty is silence.");
+        t.field("shuffle", &MusicMood::shuffle).tooltip("Plays the tracks in random order. None repeats until all have played.");
+        t.field("volume", &MusicMood::volume).range(0.0f, 2.0f).speed(0.01f).tooltip("How loud this mood is. 0 is silent, 1 is as recorded.");
+        t.field("fadeIn", &MusicMood::fadeIn).label("Fade-in time").unit("s").range(0.0f, 60.0f).speed(0.05f)
+            .tooltip("How long it takes to change from the previous mood to this one.");
+        t.field("gap", &MusicMood::gap).label("Pause between tracks").unit("s").fromTo().range(0.0f, 3600.0f)
+            .tooltip("The silence after a track is a random time in this range.");
     });
     r.add<MusicZone>("MusicZone", [](TypeBuilder<MusicZone>& t) {
-        t.category("Audio");
-        t.field("mood", &MusicZone::mood).choices(musicMoodChoices).tooltip("pushed while the listener is inside");
-        t.field("radius", &MusicZone::radius).range(0.0f, 10000.0f);
-        t.field("height", &MusicZone::height).range(0.0f, 10000.0f).tooltip("0 = sphere; >0 = vertical cylinder from the object up");
-        t.field("exitMargin", &MusicZone::exitMargin).range(0.0f, 100.0f);
-        t.field("priority", &MusicZone::priority).tooltip("higher wins over other pushed moods (combat: use more)");
+        t.category("Audio").about("Changes the music while the listener is inside.");
+        t.field("mood", &MusicZone::mood).choices(musicMoodChoices).tooltip("The music mood that plays in the zone. The scene's music player must list it.");
+        t.field("radius", &MusicZone::radius).unit("m").range(0.0f, 10000.0f).tooltip("How far the zone reaches from the object.");
+        t.field("height", &MusicZone::height).unit("m").range(0.0f, 10000.0f).tooltip("Makes the zone a cylinder this tall, from the object up. 0 is a sphere.");
+        t.field("exitMargin", &MusicZone::exitMargin).unit("m").range(0.0f, 100.0f)
+            .tooltip("How much farther out the listener must go before the music changes back. Keeps it from switching at the edge.");
+        t.field("priority", &MusicZone::priority).tooltip("Where several moods want to play, the highest number wins. Give combat music more.");
     });
 }
 

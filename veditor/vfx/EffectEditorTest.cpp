@@ -185,6 +185,7 @@ private:
             auto* colour = in<FieldWidget>("colour");
             if (!colour) colour = in<FieldWidget>("color");
             check("the layer's values have fields", burst && curve && colour);
+            check("those without effect are greyed out", in<FieldWidget>("shapeSize") && !in<FieldWidget>("shapeSize")->isEnabled() && in<FieldWidget>("offset")->isEnabled()); // (a point has no size)
             if (!burst || !curve || !colour) return finish();
             type(burst, "77");
             check("a number is typed", layer(0)["fields"]["burst"] == 77, layer(0)["fields"]["burst"].dump());
@@ -251,7 +252,7 @@ private:
         case 7:
             if (waitFor(in<FieldWidget>("burst"))) return;
             if (m_ownKinds) check("the project's own module too", choose("effectAddModule", "Project lift"));
-            click("button.+ Add control");
+            click("button.Add control");
             break;
         case 8: {
             if (waitFor(in<FieldWidget>("control.0.fields"))) return;

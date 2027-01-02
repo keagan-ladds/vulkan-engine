@@ -111,7 +111,7 @@ public:
     struct Entry {
         worldgen::LandItem item; ///< Which one.
         std::string name;        ///< Its name, or a region's biome.
-        std::string kind;        ///< "hill", "region".
+        std::string kind;        ///< "Hill", "Region".
         uint32_t colour = 0;     ///< Packed ABGR.
     };
     /// The features, then the regions.
@@ -146,8 +146,7 @@ public:
     struct Setting {
         std::string section; ///< The heading it is under.
         std::string label;   ///< Its name for people.
-        FieldInfo field;     ///< Its name, kind (Float, Int, Bool, Vec2, Enum or String), range and tooltip.
-        std::string unit;    ///< "m", "%".
+        FieldInfo field;     ///< Its name, kind (Float, Int, Bool, Vec2, Enum or String), range, unit and tooltip.
         int digits = 0;      ///< Shown after the point.
         std::function<Json(const worldgen::Land&)> get;        ///< Its value in a land (empty: a layer's). Use value().
         std::function<void(worldgen::Land&, const Json&)> set; ///< Changes it there: use change().
@@ -157,7 +156,7 @@ public:
         std::function<void(worldgen::LayerJson&, const Json&)> layerSet = {}; ///< Changes it there.
         Json standard = {};  ///< Its usual value; null = none.
     };
-    /// The selected one's settings; with nothing selected, those of the ground between.
+    /// The selected one's settings; with nothing selected, those of the base ground.
     std::vector<Setting> settings() const;
     /// A setting's value now; null when what it is about has gone.
     Json value(const Setting& setting) const;

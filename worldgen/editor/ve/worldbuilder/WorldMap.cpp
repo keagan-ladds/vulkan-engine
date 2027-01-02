@@ -56,6 +56,15 @@ std::string lengthText(float metres)
     return metres < 1000.0f ? std::format("{:.0f} m", metres) : std::format("{:.1f} km", metres / 1000.0f);
 }
 
+// An error's text as a sentence: "can't read world.json" -> "Can't read world.json."
+std::string sentence(std::string text)
+{
+    const std::string word = text.substr(0, text.find(' '));
+    if (!word.empty() && word[0] >= 'a' && word[0] <= 'z' && word.find_first_of("./\\:") == std::string::npos) text[0] = char(text[0] - 'a' + 'A'); // (a path stays as it is)
+    if (!text.empty() && text.back() != '.') text += '.';
+    return text;
+}
+
 } // namespace
 
 
@@ -76,13 +85,13 @@ const char* WorldMap::typeLabel(Type type)
 const char* WorldMap::typeHelp(Type type)
 {
     switch (type) {
-    case Type::Valley: return "Low ground along a line, drawn from its high end to its low end.\nThe land around rises from it. Draw a river along it in the scene.";
-    case Type::Plain: return "Level ground at one height, like a marsh just above the water";
-    case Type::Hill: return "Rises from the ground around it, round on top";
-    case Type::Plateau: return "Rises from the ground around it, flat on top";
-    case Type::Mountains: return "High ground with peaks and foothills.\nAlong the map's edge they close the world in.";
-    case Type::Lake: return "Ground below the sea level";
-    case Type::Area: return "Doesn't change the ground: a place with a name, for a biome\nor for one of the layers in world.json";
+    case Type::Valley: return "Draws low ground along a line, from its high end to its low end.\nThe land rises on both sides. Add the river itself in the scene.";
+    case Type::Plain: return "Draws level ground at one height, such as a marsh just above the water.";
+    case Type::Hill: return "Draws a hill with a round top that rises from the ground around it.";
+    case Type::Plateau: return "Draws a hill with a flat top that rises from the ground around it.";
+    case Type::Mountains: return "Draws high ground with peaks and foothills.\nWith the shape Map border, it closes the world in.";
+    case Type::Lake: return "Draws ground below the sea level. Add the water itself in the scene.\nThe world needs a \"seaLevel\" in world.json.";
+    case Type::Area: return "Marks a named place without changing the ground.\nUse it to set a biome, or to limit a layer to this place.";
     }
     return "";
 }
@@ -172,7 +181,7 @@ bool WorldMap::openWorld(const fs::path& folder)
     try {
         land = std::make_unique<LandEditor>(folder);
     } catch (const std::exception& e) {
-        say(folder.filename().string() + ": " + e.what(), true);
+        say("Couldn't open " + folder.filename().string() + ". " + sentence(e.what()), true);
         return false;
     }
     for (const auto& work : {m_rough, m_eroded})
@@ -194,7 +203,7 @@ bool WorldMap::openWorld(const fs::path& folder)
         m_ground = {};
         regionBiome = m_land->recipe().biomes.empty() ? "" : m_land->recipe().biomes.begin()->second;
     }
-    say("Opened " + folder.filename().string());
+    say("Opened " + folder.filename().string() + ".");
     return true;
 }
 
@@ -210,12 +219,12 @@ bool WorldMap::createWorld(const worldgen::NewWorld& world)
     try {
         folder = worldgen::createWorld(worldsFolder(), world);
     } catch (const std::exception& e) {
-        say(e.what(), true);
+        say(sentence(e.what()), true);
         return false;
     }
     findWorlds();
     if (!openWorld(folder)) return false;
-    say("Made " + world.name + ": draw on it");
+    say("Created " + world.name + ".");
     return true;
 }
 
@@ -250,11 +259,11 @@ bool WorldMap::save()
         m_land->endChange();
         m_land->save();
     } catch (const std::exception& e) {
-        say(e.what(), true);
+        say("Couldn't save the world. " + sentence(e.what()), true);
         return false;
     }
     m_diskChanged = false;
-    say("Saved");
+    say("Saved.");
     return true;
 }
 
@@ -414,13 +423,13 @@ void WorldMap::update(float dt)
         if (work->ok) {
             m_findings = work->findings;
             if (Terrain* terrain = m_sceneUsesIt ? Terrain::find(m_engine.scene()) : nullptr; terrain && onLandBaked) onLandBaked(*terrain);
-            say(std::format("Baked in {:.1f} s{}", work->seconds, m_sceneUsesIt ? ": the scene takes it over" : ""));
+            say(std::format("Baked in {:.1f} s.{}", work->seconds, m_sceneUsesIt ? " The open scene now uses the new ground." : ""));
             if (m_land && work->version == m_land->version()) {
                 showPicture(*work);
                 m_erodedVersion = m_roughVersion = work->version;
             }
         } else {
-            say(work->error == "stopped" ? "Bake stopped: the baked files are as they were" : "The bake failed: " + work->error, work->error != "stopped");
+            say(work->error == "stopped" ? "Bake stopped. The baked files haven't changed." : "Baking failed. " + sentence(work->error), work->error != "stopped");
         }
     }
     if (!m_land) return;
@@ -436,7 +445,7 @@ void WorldMap::update(float dt)
             m_roughVersion = work->version;
         } else if (!work->ok) {
             m_roughVersion = work->version;
-            say(work->error, true);
+            say("Couldn't draw the map. " + sentence(work->error), true);
         }
     }
     if (m_eroded && m_eroded->job.done()) {
@@ -446,7 +455,7 @@ void WorldMap::update(float dt)
             m_erodedVersion = version;
         } else if (!work->ok && !work->stop) {
             m_failedVersion = work->version; // (not again until something changes)
-            say(work->error, true);
+            say("Couldn't preview the erosion. " + sentence(work->error), true);
         }
     }
     if (m_eroded && m_eroded->version != version) m_eroded->stop = true;
@@ -458,14 +467,14 @@ void WorldMap::update(float dt)
         m_diskChanged = m_land->changedOnDisk();
         if (m_diskChanged && !m_land->unsaved() && !m_land->changing()) {
             // Edited by hand while nothing was changed here: take it over (or say what is wrong with it).
-            if (openWorld(fs::path(m_land->folder()))) say("Its files changed on disk: read again");
+            if (openWorld(fs::path(m_land->folder()))) say("This world changed on disk and was reloaded.");
         }
     }
 }
 
 std::string WorldMap::status() const
 {
-    if (m_diskChanged) return "land.json or world.json changed on disk: read it again (drops the changes here), or Save over it";
+    if (m_diskChanged) return "This world changed on disk. Reload to use that version, or Save to replace it.";
     if (!m_bake) return m_message;
     const std::lock_guard lock(m_bake->mutex);
     return m_bake->stop ? "Stopping..." : "Baking... " + m_bake->step;
@@ -486,10 +495,10 @@ std::vector<WorldMap::Entry> WorldMap::entries() const
     if (!m_land) return all;
     const Land& land = m_land->land();
     for (size_t i = 0; i < land.features.size(); ++i)
-        all.push_back({{false, int(i)}, land.features[i].name, landTypeName(land.features[i].type), typeColour(land.features[i].type)});
+        all.push_back({{false, int(i)}, land.features[i].name, typeLabel(land.features[i].type), typeColour(land.features[i].type)});
     for (size_t i = 0; i < land.regions.size(); ++i) {
         const LandRegion& r = land.regions[i];
-        all.push_back({{true, int(i)}, r.biome + (r.shape.along.empty() ? "" : " along " + r.shape.along), "region", biomeColour(m_land->recipe(), r.biome)});
+        all.push_back({{true, int(i)}, r.biome + (r.shape.along.empty() ? "" : " along " + r.shape.along), "Biome region", biomeColour(m_land->recipe(), r.biome)});
     }
     return all;
 }
@@ -511,7 +520,7 @@ void WorldMap::pick(LandItem item)
 bool WorldMap::rename(const std::string& name)
 {
     if (m_land->rename(name)) return true;
-    say(name.empty() ? "It needs a name" : "Another one is called that", true);
+    say(name.empty() ? "Enter a name." : "This name is already used.", true);
     return false;
 }
 
@@ -524,23 +533,23 @@ std::vector<WorldMap::Setting> WorldMap::settings() const
     const Recipe& recipe = m_land->recipe();
     std::string section;
     const auto number = [&](const char* label, const char* name, const char* unit, float speed, float min, float max, int digits, const char* tip, auto member) {
-        Setting s{section, label, {.name = name, .kind = FieldKind::Float, .min = min, .max = max, .speed = speed, .tooltip = tip}, unit, digits, {}, {}};
+        Setting s{section, label, {.name = name, .kind = FieldKind::Float, .min = min, .max = max, .speed = speed, .unit = unit, .tooltip = tip}, digits, {}, {}};
         s.get = [member](const Land& land) { return Json(member(const_cast<Land&>(land))); }; // (only read)
         s.set = [member](Land& land, const Json& v) { member(land) = v.get<float>(); };
         all.push_back(std::move(s));
     };
-    // A biome of the world's: `none` is what leaving it open is called.
-    const auto biome = [&](const char* none, auto member) {
+    // A biome of the world's: `none` is what leaving it open is called ("" = it can't be).
+    const auto biome = [&](const std::string& none, const char* tip, auto member) {
         if (recipe.biomes.empty()) return;
         std::vector<std::string> names;
-        if (none) names.push_back(none);
+        if (!none.empty()) names.push_back(none);
         for (const auto& [value, name] : recipe.biomes) names.push_back(name);
-        Setting s{section, "Biome", {.name = "biome", .kind = FieldKind::Enum, .enumNames = names}, "", 0, {}, {}};
+        Setting s{section, "Biome", {.name = "biome", .kind = FieldKind::Enum, .enumNames = names, .tooltip = tip}, 0, {}, {}};
         s.get = [member, names](const Land& land) {
             const auto at = std::find(names.begin(), names.end(), member(const_cast<Land&>(land)));
             return Json(at == names.end() ? 0 : int(at - names.begin()));
         };
-        s.set = [member, names, open = none != nullptr](Land& land, const Json& v) {
+        s.set = [member, names, open = !none.empty()](Land& land, const Json& v) {
             const size_t i = v.get<size_t>();
             member(land) = open && i == 0 ? std::string() : names[i];
         };
@@ -550,17 +559,18 @@ std::vector<WorldMap::Setting> WorldMap::settings() const
     const auto shape = [&](bool valley) {
         const LandShape& now = *m_land->shape(item);
         if (now.kind == Kind::Line) {
-            number("Width", "width", "m", 1.0f, 1.0f, 20000.0f, 0, "", [shapeOf](Land& l) -> float& { return shapeOf(l).width; });
+            number("Width", "width", "m", 1.0f, 1.0f, 20000.0f, 0, valley ? "Width of the valley's flat floor." : "Width of the band along the line.", [shapeOf](Land& l) -> float& { return shapeOf(l).width; });
             if (valley) return;
-            std::vector<std::string> lines{""}, labels{"its own"};
+            std::vector<std::string> lines{""}, labels{"Own line"};
             const Land& land = m_land->land();
             for (size_t i = 0; i < land.features.size(); ++i) {
                 const LandFeature& f = land.features[i];
                 if ((!item.region && int(i) == item.index) || f.shape.kind != Kind::Line || !f.shape.along.empty()) continue;
                 lines.push_back(f.name);
-                labels.push_back("along " + f.name);
+                labels.push_back("Along " + f.name);
             }
-            Setting s{section, "Course", {.name = "course", .kind = FieldKind::Enum, .enumNames = labels}, "", 0, {}, {}};
+            Setting s{section, "Path", {.name = "course", .kind = FieldKind::Enum, .enumNames = labels,
+                                        .tooltip = "Line this shape follows. Along a feature, it moves together with that feature."}, 0, {}, {}};
             s.get = [shapeOf, lines](const Land& in) {
                 const auto at = std::find(lines.begin(), lines.end(), shapeOf(const_cast<Land&>(in)).along);
                 return Json(at == lines.end() ? 0 : int(at - lines.begin()));
@@ -579,10 +589,10 @@ std::vector<WorldMap::Setting> WorldMap::settings() const
         } else if (now.kind == Kind::Round || now.kind == Kind::Border) {
             const bool round = now.kind == Kind::Round;
             const float most = round ? 20000.0f : 0.5f * recipe.size;
-            Setting s{section, round ? "Radius" : "From the edge",
+            Setting s{section, round ? "Radius" : "Distance from edge",
                       {.name = round ? "radius" : "border", .kind = FieldKind::Vec2, .min = round ? 1.0f : 0.0f, .max = most, .speed = round ? 1.0f : 2.0f,
-                       .tooltip = round ? "To the east, and to the south" : "The band starts and ends this far from the map's edge"},
-                      "m", 0, {}, {}};
+                       .unit = "m", .tooltip = round ? "Radius from west to east (X) and from north to south (Y)." : "Where the band starts and ends, measured from the edge of the map.", .fromTo = !round},
+                      0, {}, {}};
             s.get = [shapeOf, round](const Land& land) {
                 const LandShape& sh = shapeOf(const_cast<Land&>(land));
                 const glm::vec2 v = round ? sh.radius : sh.border;
@@ -604,18 +614,18 @@ std::vector<WorldMap::Setting> WorldMap::settings() const
     };
 
     if (!item) {
-        section = "The ground between";
-        number("Height", "height", "m", 0.2f, -500.0f, 5000.0f, 1, "Where there are no valleys. With valleys, their floors give the height.", [](Land& l) -> float& { return l.height; });
-        number("Rises", "rise", "m", 0.2f, 0.0f, 1000.0f, 1, "How much the ground rises from a valley's floor...", [](Land& l) -> float& { return l.rise; });
-        number("... over", "reach", "m", 5.0f, 10.0f, 10000.0f, 0, "", [](Land& l) -> float& { return l.reach; });
-        biome("(the first)", [](Land& l) -> std::string& { return l.biome; });
+        section = "Base ground";
+        number("Height", "height", "m", 0.2f, -500.0f, 5000.0f, 1, "Height of the ground in a world without valleys. With valleys, their floors set the height.", [](Land& l) -> float& { return l.height; });
+        number("Valley side height", "rise", "m", 0.2f, 0.0f, 1000.0f, 1, "How far the ground rises from a valley's floor to the land around it.", [](Land& l) -> float& { return l.rise; });
+        number("Valley side width", "reach", "m", 5.0f, 10.0f, 10000.0f, 0, "Distance over which the ground rises from a valley's floor. Lower values make steeper sides.", [](Land& l) -> float& { return l.reach; });
+        biome(recipe.biomes.empty() ? "" : "Default (" + recipe.biomes.begin()->second + ")", "Biome wherever no region or feature sets another one.", [](Land& l) -> std::string& { return l.biome; });
         return all;
     }
     if (item.region) {
         section = "Biome region";
         const auto r = [i = size_t(item.index)](Land& l) -> LandRegion& { return l.regions[i]; };
-        biome(nullptr, [r](Land& l) -> std::string& { return r(l).biome; });
-        number("Ragged", "ragged", "m", 0.5f, 0.0f, 1000.0f, 0, "How far its border strays from the shape you drew", [r](Land& l) -> float& { return r(l).ragged; });
+        biome("", "Biome of this region.", [r](Land& l) -> std::string& { return r(l).biome; });
+        number("Border roughness", "ragged", "m", 0.5f, 0.0f, 1000.0f, 0, "How far the border strays from the drawn shape. 0 keeps it smooth.", [r](Land& l) -> float& { return r(l).ragged; });
         shape(false);
         return all;
     }
@@ -624,32 +634,33 @@ std::vector<WorldMap::Setting> WorldMap::settings() const
     const auto f = [i = size_t(item.index)](Land& l) -> LandFeature& { return l.features[i]; };
     section = typeLabel(type);
     const bool raised = type == Type::Hill || type == Type::Plateau || type == Type::Mountains;
-    if (type == Type::Plain) number("Height", "height", "m", 0.1f, -500.0f, 5000.0f, 1, "Above the zero of the heights, like the sea level", [f](Land& l) -> float& { return f(l).height; });
-    if (raised) number("Height", "height", "m", 0.5f, 0.0f, 5000.0f, 0, "Above the ground around it", [f](Land& l) -> float& { return f(l).height; });
+    if (type == Type::Plain) number("Height", "height", "m", 0.1f, -500.0f, 5000.0f, 1, "Height of the plain, measured from the same zero as the sea level.", [f](Land& l) -> float& { return f(l).height; });
+    if (raised) number("Height", "height", "m", 0.5f, 0.0f, 5000.0f, 0, "Height above the ground around it.", [f](Land& l) -> float& { return f(l).height; });
     if (type == Type::Mountains) {
-        number("Peaks", "peaks", "m", 1.0f, 0.0f, 5000.0f, 0, "How much higher the peaks are", [f](Land& l) -> float& { return f(l).peaks; });
-        number("Foothills", "foothills", "m", 0.5f, 0.0f, 1000.0f, 0, "", [f](Land& l) -> float& { return f(l).foothills; });
+        number("Peak height", "peaks", "m", 1.0f, 0.0f, 5000.0f, 0, "How far the peaks rise above the rest of the mountains. 0 makes no peaks.", [f](Land& l) -> float& { return f(l).peaks; });
+        number("Foothill height", "foothills", "m", 0.5f, 0.0f, 1000.0f, 0, "Height of the hills at the foot of the mountains. 0 makes no foothills.", [f](Land& l) -> float& { return f(l).foothills; });
     }
-    if (type == Type::Lake) number("Depth", "depth", "m", 0.05f, 0.1f, 500.0f, 1, "", [f](Land& l) -> float& { return f(l).depth; });
+    if (type == Type::Lake) number("Depth", "depth", "m", 0.05f, 0.1f, 500.0f, 1, "Depth of the lake below the sea level.", [f](Land& l) -> float& { return f(l).depth; });
     if (type != Type::Valley && type != Type::Area && type != Type::Hill)
-        number("Slope width", "edge", "m", 1.0f, 1.0f, 3000.0f, 0, "Less is steeper", [f](Land& l) -> float& { return f(l).edge; });
+        number("Slope width", "edge", "m", 1.0f, 1.0f, 3000.0f, 0, "Width of the slope at the border. Lower values make it steeper.", [f](Land& l) -> float& { return f(l).edge; });
     if (type != Type::Valley)
-        number("Ragged", "ragged", "m", 0.5f, 0.0f, 1000.0f, 0, "How far its border strays from the shape you drew", [f](Land& l) -> float& { return f(l).ragged; });
+        number("Border roughness", "ragged", "m", 0.5f, 0.0f, 1000.0f, 0, "How far the border strays from the drawn shape. 0 keeps it smooth.", [f](Land& l) -> float& { return f(l).ragged; });
     if (raised) {
-        number("Uneven", "uneven", "%", 0.5f, 0.0f, 100.0f, 0, "How much its height differs from place to place", [f](Land& l) -> float& { return f(l).uneven; });
+        number("Height variation", "uneven", "%", 0.5f, 0.0f, 100.0f, 0, "How much the height varies from place to place. 0% keeps it even.", [f](Land& l) -> float& { return f(l).uneven; });
         all.back().get = [f](const Land& l) { return Json(f(const_cast<Land&>(l)).uneven * 100.0f); };
         all.back().set = [f](Land& l, const Json& v) { f(l).uneven = v.get<float>() / 100.0f; };
     }
     shape(type == Type::Valley);
-    biome("(the region's)", [f](Land& l) -> std::string& { return f(l).biome; });
+    biome("Same as region", "Biome of this feature. It replaces the biome of the regions under it.", [f](Land& l) -> std::string& { return f(l).biome; });
     if (!recipe.biomes.empty() && !now.biome.empty())
-        number("... beyond it", "biomeReach", "m", 1.0f, 0.0f, 5000.0f, 0, "The biome goes on this far beyond the shape", [f](Land& l) -> float& { return f(l).biomeReach; });
+        number("Biome margin", "biomeReach", "m", 1.0f, 0.0f, 5000.0f, 0, "How far the biome extends beyond the border of the feature.", [f](Land& l) -> float& { return f(l).biomeReach; });
     if (type == Type::Valley) {
-        section = "Floor, from the high end";
+        section = "Floor heights";
         for (size_t i = 0; i < now.floor.size(); ++i) {
             const bool climbs = i > 0 && now.floor[i] > now.floor[i - 1];
             const std::string label = std::format("Point {}", i + 1), name = std::format("floor.{}", i);
-            number(label.c_str(), name.c_str(), "m", 0.1f, -500.0f, 5000.0f, 1, climbs ? "Higher than the point before it: a river can't run up" : "", [f, i](Land& l) -> float& { return f(l).floor[i]; });
+            number(label.c_str(), name.c_str(), "m", 0.1f, -500.0f, 5000.0f, 1, climbs ? "This point is higher than the one before it. A river can't flow uphill." : "Height of the valley floor at this point. Point 1 is the high end.",
+                   [f, i](Land& l) -> float& { return f(l).floor[i]; });
             all.back().point = int(i);
             all.back().wrong = climbs;
         }
@@ -686,11 +697,11 @@ void WorldMap::enableLayer(int index, bool on)
 
 std::string WorldMap::cantAdd(const std::string& op) const
 {
-    if (!m_land) return "No world is open";
-    if (op == "delta" && m_land->recipe().seaLevel == worldgen::kNoSea) return "It needs a \"seaLevel\" in world.json";
+    if (!m_land) return "No world is open.";
+    if (op == "delta" && m_land->recipe().seaLevel == worldgen::kNoSea) return "Add a \"seaLevel\" to world.json to use this layer.";
     if (op == "layoutElevation")
         for (const LayerJson& l : m_land->layers())
-            if (l.at("op") == op) return "The world has one: a second would flatten what the layers before it made";
+            if (l.at("op") == op) return "This world already has this layer. A second one would flatten the layers above it.";
     return {};
 }
 
@@ -702,7 +713,7 @@ void WorldMap::addLayer(const std::string& op)
         m_point = -1;
         setTool({});
     } catch (const std::exception& e) {
-        say(e.what(), true);
+        say(sentence(e.what()), true);
     }
 }
 
@@ -755,7 +766,7 @@ std::vector<WorldMap::Setting> WorldMap::layerSettings() const
         if (mask && s.key == "waterWithin" && !now && recipe.seaLevel == worldgen::kNoSea) return;
 
         const LayerJson usual = s.standard;
-        Setting made{section, s.label, {.name = (mask ? "where." : "") + s.key, .kind = FieldKind::Float, .min = s.min, .max = s.max, .tooltip = s.tip}, s.unit, s.digits, {}, {}};
+        Setting made{section, s.label, {.name = (mask ? "where." : "") + s.key, .kind = FieldKind::Float, .min = s.min, .max = s.max, .unit = s.unit, .tooltip = s.tip}, s.digits, {}, {}};
         made.layerGet = [find, usual](const LayerJson& l) {
             const LayerJson* v = find(l);
             return Json(v ? *v : usual);
@@ -780,7 +791,7 @@ std::vector<WorldMap::Setting> WorldMap::layerSettings() const
             break;
         case SettingKind::Choice:
             made.field.kind = FieldKind::Enum;
-            made.field.enumNames = s.choices;
+            made.field.enumNames = s.choiceNames;
             made.layerGet = [find, usual, choices = s.choices](const LayerJson& l) {
                 const LayerJson* v = find(l);
                 return Json(int(std::find(choices.begin(), choices.end(), (v ? *v : usual).get<std::string>()) - choices.begin()));
@@ -792,16 +803,17 @@ std::vector<WorldMap::Setting> WorldMap::layerSettings() const
                 Setting on = made;
                 on.field.name += ".on";
                 on.field.kind = FieldKind::Bool;
-                on.unit.clear();
+                on.field.unit.clear();
+                on.label = s.condition;
                 on.layerGet = [find](const LayerJson& l) { return Json(find(l) != nullptr); };
                 on.layerSet = [put, usual](LayerJson& l, const Json& v) { put(l, v.get<bool>() ? usual : LayerJson()); };
                 all.push_back(std::move(on));
                 if (!now) return;
-                made.label = "... from, to";
             } else {
                 made.standard = Json(usual);
             }
             made.field.kind = FieldKind::Vec2;
+            made.field.fromTo = true;
             made.field.speed = s.unit == "m" ? 0.5f : 0.1f;
             made.layerSet = [put, find, least = finest, min = s.min, max = s.max](LayerJson& l, const Json& v) {
                 // The end that wasn't moved stays; the moved one can't pass it.
@@ -875,7 +887,7 @@ std::vector<WorldMap::Setting> WorldMap::layerSettings() const
         all.push_back(std::move(made));
     };
     for (const LayerSetting& s : type->settings) add(type->label, s, false);
-    for (const LayerSetting& s : worldgen::maskSettings()) add("Where", s, true);
+    for (const LayerSetting& s : worldgen::maskSettings()) add("Conditions", s, true);
     return all;
 }
 
@@ -897,7 +909,7 @@ void WorldMap::change(const Setting& setting, const Json& value)
         try {
             m_land->setLayers(std::move(layers));
         } catch (const std::exception& e) {
-            say(e.what(), true);
+            say(sentence(e.what()), true);
         }
         return;
     }
@@ -919,7 +931,7 @@ void WorldMap::removeSelected()
     try {
         m_land->removeSelected();
     } catch (const std::exception& e) {
-        say(e.what(), true);
+        say(sentence(e.what()), true);
     }
 }
 
@@ -936,20 +948,20 @@ void WorldMap::key(Key key)
     if (key != Key::Delete) return;
     if (m_point < 0) removeSelected();
     else if (m_land->removePoint(m_point)) m_point = -1;
-    else say("The shape needs that point: press Esc, then Delete, to remove all of it");
+    else say("The shape can't lose this point. To remove the whole shape, press Esc, then Delete.");
 }
 
 const char* WorldMap::help() const
 {
-    if (m_tool.kind == ToolKind::Select) return "Click: select. Drag: move a point or the whole shape. Ctrl+click: add a point. Delete: remove. Wheel: zoom. Right drag: move the map.";
-    if (m_tool.kind == ToolKind::Feature && m_tool.type == Type::Valley && m_drawing.empty()) return "Click along it, from the high end to the low end; double-click or Enter ends it";
+    if (m_tool.kind == ToolKind::Select) return "Click to select. Drag to move a point or shape. Ctrl+click to add a point. Press Delete to remove. Scroll to zoom. Right-drag to move the map.";
+    if (m_tool.kind == ToolKind::Feature && m_tool.type == Type::Valley && m_drawing.empty()) return "Click along the valley from its high end to its low end. Double-click or press Enter to finish.";
     switch (m_tool.shape) {
-    case Kind::Round: return "Drag from the middle outwards. Esc: stop drawing";
-    case Kind::Border: return "Click the map to add it; its width is in the settings";
-    case Kind::Line: return "Click along it; double-click or Enter ends it. Backspace: one back. Esc: drop it";
+    case Kind::Round: return "Drag outward from the center. Press Esc to cancel.";
+    case Kind::Border: return "Click the map to add a band along its edge. Set its width in the settings.";
+    case Kind::Line: return "Click along the line. Double-click or press Enter to finish, Backspace to remove the last point, Esc to cancel.";
     case Kind::Outline: break;
     }
-    return "Click its corners; double-click or Enter closes it. Backspace: one back. Esc: drop it";
+    return "Click each corner. Double-click or press Enter to finish, Backspace to remove the last corner, Esc to cancel.";
 }
 
 void WorldMap::setTool(Tool tool)
@@ -1002,7 +1014,7 @@ void WorldMap::finishDrawing()
     // (A double-click puts two points in one place.)
     m_drawing.erase(std::unique(m_drawing.begin(), m_drawing.end(), [&](glm::vec2 a, glm::vec2 b) { return glm::distance(a, b) < 3.0f * m_scale; }), m_drawing.end());
     if (m_drawing.size() < (m_tool.shape == Kind::Outline ? 3u : 2u)) {
-        say(m_tool.shape == Kind::Outline ? "An outline needs three corners" : "A line needs two points");
+        say(m_tool.shape == Kind::Outline ? "An outline needs at least three corners." : "A line needs at least two points.");
         return;
     }
     LandShape shape;
@@ -1258,16 +1270,20 @@ void WorldMap::paint(Canvas& canvas) const
     canvas.rect({corner.x, foot.y - row - 9.0f}, end, rgba(0, 0, 0, 130));
     canvas.line({foot, {foot.x + bar / m_scale, foot.y}}, kWhite, 2.0f);
     canvas.text({foot.x, foot.y - row - 4.0f}, kWhite, lengthText(bar));
-    std::string status = !m_pictures[0]     ? "Drawing the map..."
-                         : pictureEroded()  ? "The finished ground"
-                         : m_eroded         ? "Rough shapes; working out the finished ground..."
-                         : pictureCurrent() ? "Rough shapes"
-                                            : "Rough shapes, catching up";
+    const std::string status = !m_pictures[0]     ? "Drawing the map..."
+                               : pictureEroded()  ? "Eroded preview"
+                               : m_eroded         ? "Rough preview, eroding..."
+                               : pictureCurrent() ? "Rough preview"
+                                                  : "Rough preview, updating...";
+    const float statusX = end.x - canvas.textSize(status).x - 10.0f;
+    canvas.text({statusX, end.y - row - 8.0f}, kWhite, status);
     if (m_hovered) {
-        const glm::vec2 p = onMap(m_mouse);
-        if (std::max(std::abs(p.x), std::abs(p.y)) <= half) status = std::format("[{:.0f}, {:.0f}]", p.x, p.y) + (m_ground.empty() ? "" : std::format("  {:.1f} m", m_ground.sample(p))) + "   " + status;
+        const glm::vec2 p = glm::round(onMap(m_mouse)) + 0.0f; // (+ 0: no "-0")
+        if (std::max(std::abs(p.x), std::abs(p.y)) <= half) {
+            const std::string place = std::format("X {:.0f} m, Z {:.0f} m", p.x, p.y) + (m_ground.empty() ? "" : std::format(", height {:.1f} m", m_ground.sample(p)));
+            canvas.text({statusX - canvas.textSize(place).x - 28.0f, end.y - row - 8.0f}, kWhite, place);
+        }
     }
-    canvas.text({end.x - canvas.textSize(status).x - 10.0f, end.y - row - 8.0f}, kWhite, status);
     // Above: what to know about it.
     float y = corner.y + 8.0f;
     const auto note = [&](const std::string& text, uint32_t colour) {
@@ -1277,8 +1293,8 @@ void WorldMap::paint(Canvas& canvas) const
         canvas.text({corner.x + 12.0f, y}, colour, text, wrap);
         y += box.y + 10.0f;
     };
-    if (!m_sceneUsesIt) note("The open scene uses another world: a bake won't show in it", rgba(255, 220, 140, 255));
-    if (!m_warning.empty()) note("Careful: " + m_warning, rgba(255, 150, 90, 255));
+    if (!m_sceneUsesIt) note("The open scene uses a different world, so baking won't change it.", rgba(255, 220, 140, 255));
+    if (!m_warning.empty()) note("Warning: " + m_warning, rgba(255, 150, 90, 255));
 }
 
 } // namespace ve::worldbuilder

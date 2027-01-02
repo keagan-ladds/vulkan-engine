@@ -18,6 +18,7 @@ struct Entry {
     std::filesystem::path file; // resolved, empty = not found
     std::filesystem::file_time_type stamp{};
     bool dirty = false;
+    bool broken = false; // the file can't be parsed
 };
 
 struct State {
@@ -52,6 +53,7 @@ std::filesystem::file_time_type stampOf(const std::filesystem::path& file)
 bool readFile(const std::string& path, Entry& e)
 {
     e.file = resolveFile(path);
+    e.broken = false;
     if (e.file.empty()) {
         log::warnOnce("Data asset not found: " + path);
         return false;
@@ -64,6 +66,7 @@ bool readFile(const std::string& path, Entry& e)
         e.content = std::make_shared<const Json>(std::move(j));
         return true;
     } catch (const std::exception& ex) {
+        e.broken = true;
         log::error("Data asset {}: invalid JSON ({})", path, ex.what());
         return false;
     }
@@ -106,6 +109,11 @@ bool DataAssets::dirty(const std::string& path)
     return it != state().entries.end() && it->second.dirty;
 }
 
+bool DataAssets::broken(const std::string& path)
+{
+    return !path.empty() && entry(path).broken;
+}
+
 std::filesystem::path DataAssets::writablePath(const std::string& path)
 {
     const std::filesystem::path p(path);
@@ -141,7 +149,7 @@ bool DataAssets::save(const std::string& path)
     }
     e.file = resolveFile(path);
     e.stamp = stampOf(e.file); // our own write isn't a change to reload
-    e.dirty = false;
+    e.dirty = e.broken = false;
     log::info("Saved {}", file.string());
     return true;
 }

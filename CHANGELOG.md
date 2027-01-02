@@ -173,6 +173,17 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   move it.
 
 ### Changed
+- **The editor's words and layout.** Every component, asset, panel, menu and dialog was gone over: plain names, units shown in
+  the fields, a tooltip on every field, and groups that open and close, with rarely used settings under Advanced.
+  How to write them, also for a game's own components: [docs/32-editor-text.md](docs/32-editor-text.md). Names in scene files
+  didn't change. New: `FieldRef::label()`, `unit()`, `header(text, closed)`, `TypeBuilder::title()`, `about()`.
+- **Numbers in the editor are ones people can picture.** Angles are shown in degrees, slopes as angles and noise frequencies as
+  sizes in meters; a 0 that means something says so ("Off", "Automatic"); fields without effect are greyed out. What is
+  stored didn't change. New: `FieldRef::radians()`, `asSlope()`, `asSize()`, `zero()`, `usableIf()`,
+  `alongGround()`, `structure()`, `notSaved()`. Tests: `scene.fields_shown`,
+  `panels` in `tools/test_editor.py`.
+- **Changed fields have a reset button** in the inspector and the Asset panel, and a component's menu resets or removes it.
+  The transform tools and snapping have a menu of their own, and there is a Help menu with every shortcut.
 - **Buffer addresses are always on** (`Device::bufferAddress`; every Vulkan 1.3 device has them).
   `DeviceOptionalExtensions::bufferDeviceAddress` is gone: remove it where you set it.
 - **Everything the build downloads is pinned to exact content**: libraries by SHA-256 or commit, GitHub actions by commit,
@@ -415,6 +426,15 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   every normal. A project that worked around it with a `.texture` file keeps it.
 
 ### Added
+- **AI agents can work the editor**: `vemcp`, an MCP server next to `veditor`, gives an agent such as Claude Code everything
+  the editor does: scenes, components, assets, terrain, the World Builder, code builds, Play and packaging, with undo, and pictures
+  and videos of the scene and the running game; also without a window. Off until `veditor --mcp on`; only programs of your own
+  account can connect, and nothing of it is in packaged games. New commands, panels, types and fields are there by themselves.
+  [docs/33-ai-agents.md](docs/33-ai-agents.md). Tests: `agents`, `mcp`, `mcp_allowed` in `tools/test_editor.py`.
+- `Renderer::readFrame()` gives the next frame's pixels to a function, `PhotoCaptureSettings::done` a photo's; `log::history()` has the
+  newest log lines; `Engine::setFixedFrameTime()` makes every frame take the same game time. Tests: `render.read_frame`, `core.log_history`.
+- `Editor` for programs: `beginGroup()` / `endGroup()` / `cancelGroup()` make several changes one undo step, `view()` / `setView()` /
+  `frameSelection()`, `pickObject()`, `brushTerrain()`, `placePlants()`, `erasePlants()`. Tests: `editor.scripted*`.
 - **Grass mixes several meshes**: every model in `GrassLayer::mesh` ("a.gltf | b.gltf", or the variants in one file) stands
   in the field equally often, where only the first one did. The tallest is as tall as the heights say, the others in
   proportion. A grass whose file holds several variants shows them all now. In code: `GrassLod::variant`,
@@ -450,7 +470,7 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   *Upright*, and there is a *Flame* picture. Tests: `effects.area`, `effects.area_plays`, `effects.area_ground`.
 - **Effects quality**: `RendererSettings::effectsQuality`, a choice in `VideoSettings`, sets what effects may cost the graphics
   card. Over it, `vfx::EffectBudgetPass` makes the smallest give way first. Test: `effects.budget`.
-- **Turn into an effect file**, a button below a `ParticleEmitter` or `Fire` in the inspector (`vfx::effectOf()` in code).
+- **Convert to effect file**, a button below a `ParticleEmitter` or `Fire` in the inspector (`vfx::effectOf()` in code).
   Test: `effects` in `tools/test_editor.py`.
 - **Savanna's grass burns**: light it with G. The fire follows fuel, wind and slope, stops at bare ground and water, hurts, and
   leaves black ground that grows back; it is saved and the same for all players.
@@ -522,7 +542,7 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
 - **Game projects: larger games.** `"code"` in `game.veproject` names the folder with the
   project's sources (default `code`); `GameModule::registerContent()` registers what a game
   makes in code before a scene loads or is cooked, `startScene()` picks the scene to start in;
-  `maxInstances` and `maxVisibleInstances` ("Room for instances") are project settings, used
+  `maxInstances` and `maxVisibleInstances` ("Memory limits") are project settings, used
   when packaging too. Heightmaps, biome maps and stamp images that scenes and prefabs name are
   packaged with them.
 - The editor draws at most 30 frames a second while the game runs beside it, so the game gets
@@ -2190,6 +2210,11 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   `TerrainBiome`, `TerrainMaterial`.
 
 ### Fixed
+- **Frames read without the interface on an HDR display** (`Renderer::readFrame(done, false)`, and the videos agents make with a camera
+  of their own while playing) all showed the last picture that had the interface. Test: `render.read_frame`.
+- **A copied or moved project** built the code of the folder it came from, as its build files still pointed there. It is now
+  configured anew. Test: `code` in `tools/test_editor.py`.
+- The first plants placed by hand on a terrain are saved with the scene and can be undone. Test: `editor.scripted_terrain`.
 - **Opening a project with the editor of another checkout** built its code against the engine used before, and the editor crashed
   loading it ("bad function call"). Test: `code` in `tools/test_editor.py`.
 - **A road that crosses a river no longer dams it**: the road goes down into the river's bed (a ford) instead of lifting the

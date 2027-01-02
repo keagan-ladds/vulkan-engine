@@ -764,23 +764,31 @@ void registerStreamingTypes(TypeRegistry& r)
 {
     r.add<Streaming>("Streaming", [](TypeBuilder<Streaming>& t) {
         t.category("World");
-        t.enumField("mode", &Streaming::mode, {"Always loaded", "Streamed"});
-        t.field("loadDistance", &Streaming::loadDistance).range(0.0f, 100000.0f)
-            .tooltip("m (horizontal) from a focus within which it's loaded; 0 = the WorldStreamer's");
-        t.field("farDistance", &Streaming::farDistance).range(0.0f, 100000.0f)
-            .tooltip("> 0: while unloaded, its meshes are drawn (no shadows, colliders or behaviour) within this distance (m) of a focus");
+        t.about("Loads this object and its children only while the player is near. Needs a world streamer in the scene.");
+        t.enumField("mode", &Streaming::mode, {"Always loaded", "Streamed"})
+            .tooltip("Streamed objects load near a focus and unload further away. Always loaded turns streaming off for this object.");
+        t.field("loadDistance", &Streaming::loadDistance).range(0.0f, 100000.0f).unit("m")
+            .tooltip("Loads within this horizontal distance of the camera or a streaming focus. 0 uses the world streamer's distance.");
+        t.field("farDistance", &Streaming::farDistance).range(0.0f, 100000.0f).label("Far draw distance").unit("m")
+            .tooltip("While unloaded, its meshes are still drawn up to this distance, without shadows or collision. 0 draws nothing.");
     });
-    r.add<StreamingFocus>("StreamingFocus", [](TypeBuilder<StreamingFocus>& t) { t.category("World"); });
+    r.add<StreamingFocus>("StreamingFocus", [](TypeBuilder<StreamingFocus>& t) {
+        t.category("World");
+        t.about("Keeps the streamed world loaded around this object, such as a player. The main camera always does.");
+    });
     r.add<WorldStreamer>("WorldStreamer", [](TypeBuilder<WorldStreamer>& t) {
         t.category("World");
-        t.field("loadDistance", &WorldStreamer::loadDistance).range(1.0f, 100000.0f).tooltip("default load distance (m)");
-        t.field("unloadFactor", &WorldStreamer::unloadFactor).range(1.0f, 4.0f).speed(0.01f).tooltip("unload beyond loadDistance x this");
-        t.field("budgetMs", &WorldStreamer::budgetMs).range(0.1f, 50.0f).speed(0.05f).tooltip("main-thread time per frame for loads / unloads");
+        t.about("Loads and unloads the scene's streaming objects around the camera and every streaming focus. Use one in a scene.");
+        t.field("loadDistance", &WorldStreamer::loadDistance).range(1.0f, 100000.0f).unit("m")
+            .tooltip("Objects load within this horizontal distance, unless they set their own.");
+        t.field("unloadFactor", &WorldStreamer::unloadFactor).range(1.0f, 4.0f).speed(0.01f).label("Unload factor").unit("×")
+            .tooltip("Objects unload beyond the load distance times this. Above 1 stops them from flickering at the edge.");
+        t.field("budgetMs", &WorldStreamer::budgetMs).range(0.1f, 50.0f).speed(0.05f).label("Time per frame").unit("ms")
+            .tooltip("Time spent on loading and unloading in each frame. Higher loads faster but can cause stutter.");
         t.field("sectorFolder", &WorldStreamer::sectorFolder)
-            .tooltip("folder of per-sector scene files (e.g. scenes/bigworld.sectors): streamed objects are saved there, "
-                     "read when near, and the editor streams too; empty = in the scene file");
-        t.field("cookDistance", &WorldStreamer::cookDistance).range(0.0f, 100000.0f)
-            .tooltip("sector files, editing: background world cooks within this distance (m) of the camera + what edits made stale; 0 = all");
+            .tooltip("Folder for streamed objects, such as scenes/bigworld.sectors, so that the editor loads only what is near. Empty keeps them in the scene file.");
+        t.field("cookDistance", &WorldStreamer::cookDistance).range(0.0f, 100000.0f).label("Background build distance").unit("m")
+            .tooltip("While editing with a sector folder, world data is prepared within this distance of the camera. 0 prepares all of it.");
     });
 }
 

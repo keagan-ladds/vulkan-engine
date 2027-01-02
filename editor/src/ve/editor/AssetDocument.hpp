@@ -14,6 +14,7 @@
 #include "ve/world/Terrain.hpp"
 #include "ve/world/Vegetation.hpp"
 
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -50,6 +51,7 @@ public:
         std::vector<const FieldInfo*> fields;  ///< What is in it.
         void* object = nullptr;                ///< What the fields read and write, until another file is opened.
         bool optional = false;                 ///< Often left alone: closed at first.
+        const TypeInfo* type = nullptr;        ///< What `object` is.
     };
     /// Its values in groups.
     std::vector<Part> parts();
@@ -76,6 +78,7 @@ private:
     MaterialAsset m_material;
     const TypeInfo* m_type = nullptr; // Custom...
     std::shared_ptr<void> m_data;     // ...and one of it
+    std::map<std::string, FieldInfo> m_headed; // fields that parts() gives a heading, by their name
 };
 
 } // namespace ve

@@ -105,7 +105,7 @@ std::string askAssetFile(QWidget* parent, const std::filesystem::path& assets, c
     if (!file.endsWith(ending, Qt::CaseInsensitive)) file += ending;
     const std::string path = std::filesystem::relative(file.toStdWString(), assets, ec).generic_string();
     if (ec || path.rfind("..", 0) == 0 || (!folder.empty() && path.rfind(folder + "/", 0) != 0)) {
-        QMessageBox::warning(parent, title, "It has to be in the project's assets" + QString::fromStdString(folder.empty() ? folder : "/" + folder) + " folder.");
+        QMessageBox::warning(parent, title, "Choose a location inside the project's assets" + QString::fromStdString(folder.empty() ? folder : "/" + folder) + " folder.");
         return {};
     }
     return path;

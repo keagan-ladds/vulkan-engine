@@ -9,6 +9,7 @@
 #include <QWindow>
 
 #include <functional>
+#include <optional>
 #include <string>
 
 class QMimeData;
@@ -26,6 +27,23 @@ public:
     /// Called with what it is (null: Leave) and the pixel of the engine's window it is at.
     /// @return whether it can be dropped there
     std::function<bool(Drag what, const QMimeData* data, glm::vec2 pixel)> onDrag;
+
+    /// The game is played by a program and not by the user: when it takes the mouse, the real one and
+    /// the keyboard stay where they are. Until this is turned off, or the user clicks into the view.
+    void playQuietly(bool quiet);
+    bool quiet() const { return m_quiet; } ///< See playQuietly().
+    /// Presses or releases a key for the game, as if on the keyboard.
+    void sendKey(int scancode, bool down);
+    /// Presses or releases a mouse button (SDL_BUTTON_LEFT...) where the pointer was put last.
+    void sendMouseButton(int button, bool down);
+    /// Moves the pointer.
+    /// @param at the pixel of the engine's window; nothing: where it is
+    /// @param by how far the mouse was moved, in pixels, for a game that holds the pointer
+    void sendMouseMove(std::optional<glm::vec2> at, glm::vec2 by);
+    /// Turns the wheel; away from the user is positive.
+    void sendWheel(float steps);
+    /// Types text.
+    void sendText(const std::string& utf8);
 
     std::vector<const char*> vulkanExtensions() const override;
     VkSurfaceKHR createSurface(VkInstance instance) const override;
@@ -52,6 +70,7 @@ private:
     void sendWindow(int what);
 
     bool m_captured = false;
+    bool m_quiet = false; ///< playQuietly()
     QPoint m_held;       ///< captured: where the mouse was on the screen, and is put back to
     QPoint m_back;       ///< captured: where it was before, and goes when it is let go
     QPointF m_last;      ///< the mouse, in this window

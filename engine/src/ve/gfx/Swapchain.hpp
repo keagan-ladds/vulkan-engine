@@ -35,6 +35,7 @@ public:
     uint32_t imageCount() const { return static_cast<uint32_t>(m_images.size()); } ///< Number of images.
     uint32_t minImageCount() const { return m_minImageCount; } ///< The minimum it was created with.
     VkImage image(uint32_t i) const { return m_images[i]; }    ///< Image i.
+    bool readable() const { return m_readable; }               ///< Whether its images can be copied from (nearly always).
     VkImageView view(uint32_t i) const { return m_views[i]; }  ///< Image i's view.
     /// One per image: the presentation engine may still hold it after the
     /// frame's fence signalled, so it can only be reused when the image is.
@@ -44,6 +45,7 @@ private:
     VkSwapchainKHR m_swapchain = VK_NULL_HANDLE;
     VkFormat m_format = VK_FORMAT_UNDEFINED;
     VkFormat m_sdrFormat = VK_FORMAT_UNDEFINED;
+    bool m_readable = false; ///< readable()
     VkColorSpaceKHR m_colorSpace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
     VkExtent2D m_extent{};
     uint32_t m_minImageCount = 2;

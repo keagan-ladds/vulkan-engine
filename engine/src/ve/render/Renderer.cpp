@@ -1401,7 +1401,7 @@ void Renderer::prepareFrame(Scene& scene, const Time& time, FrameSlot& slot, uin
     m_frame.frameNumber = m_frameNumber;
     updateUpscaling(photo);
     updateJitter(photo);
-    m_graph->maxStage = photo ? int(RenderStage::Overlay) : (1 << 30);
+    m_graph->maxStage = photo || (m_capture.leavesOutInterface() && !m_loadingFrames) ? int(RenderStage::Overlay) : (1 << 30);
     m_graph->loadingFrame = m_loadingFrames;
     m_skinning->beginFrame(slotIndex);
     {
@@ -1699,7 +1699,8 @@ void Renderer::recordFrame(FrameSlot& slot, uint32_t slotIndex, uint32_t imageIn
     slot.timedPasses = m_graph->lastTimed();
     m_instances->recordReadback(slot.cmd, slotIndex);
     slot.timestampsWritten = slot.timestamps != VK_NULL_HANDLE;
-    m_graph->transition(slot.cmd, m_display, offscreen || m_frameImages ? Access::TransferSrc : Access::Present);
+    const bool readsWindow = !offscreen && !m_frameImages && m_capture.frameWanted() && m_swapchain.readable();
+    m_graph->transition(slot.cmd, m_display, offscreen || m_frameImages || readsWindow ? Access::TransferSrc : Access::Present);
     if (m_frameImages && headless) { // the target captures read
         const VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
         vk::imageBarrier(slot.cmd, m_headlessTarget.handle, range, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
@@ -1712,8 +1713,14 @@ void Renderer::recordFrame(FrameSlot& slot, uint32_t slotIndex, uint32_t imageIn
         vk::imageBarrier(slot.cmd, m_headlessTarget.handle, range, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                          VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
     }
-    // Read the finished frame back: photo accumulation, or a headless capture.
-    m_capture.recordReadback(slot.cmd, headless, m_headlessTarget, m_loadingFrames, std::clamp(m_settings.hdrSceneWhite, 80.0f, 500.0f));
+    // Read the finished frame back: photo accumulation, a headless capture, or a frame somebody wants.
+    FrameCapture::Source source;
+    const auto from = [](const Image& image) { return FrameCapture::Source{image.handle, {image.extent.width, image.extent.height}, image.format}; };
+    if (headless) source = from(m_headlessTarget);
+    else if (m_frameImages) source = from(m_frameImages->rendered);
+    else if (readsWindow) source = {m_swapchain.image(imageIndex), m_swapchain.extent(), m_swapchain.format()};
+    m_capture.recordReadback(slot.cmd, headless, source, m_loadingFrames, std::clamp(m_settings.hdrSceneWhite, 80.0f, 500.0f));
+    if (readsWindow) m_graph->transition(slot.cmd, m_display, Access::Present);
     VK_CHECK(vkEndCommandBuffer(slot.cmd));
 }
 

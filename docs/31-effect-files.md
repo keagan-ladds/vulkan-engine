@@ -205,7 +205,7 @@ live simulations, fewer particles far off, fewer volumes, and at last none. It c
 `EffectBudgetPass::budget` or `VE_EFFECTS_BUDGET=<ms>` set another budget; 0 is none.
 Out of view nothing is drawn. Repeating effects without sounds or events stand still after 10 s out of view.
 
-**`ParticleEmitter` and `Fire`** run on the same particles. **Turn into an effect file**, below their fields in the
+**`ParticleEmitter` and `Fire`** run on the same particles. **Convert to effect file**, below their fields in the
 inspector, makes a file from one and plays it there instead, to go on with in the effect editor (`effectOf()` in code).
 
 The file is JSON: `duration`, `loop`, `controls`, and `layers` of `type`, `name`, `enabled`, `start`, `length`, `fields`

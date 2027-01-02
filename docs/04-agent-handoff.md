@@ -88,6 +88,9 @@ whole branch) and exits 1 if anything failed. Logs go to `build/test-logs/`.
 | 1 (default) | tier 0 + the testbed tests the change touches (`--all`: all of them) + the editor's checks if it touches the editor | 1-3 minutes |
 | 2 `--tier 2` | tier 0 + the whole testbed + the editor's checks | a few minutes on a GPU |
 
+**A new editor feature must be reachable for AI agents.** Commands, panels, types and fields are by themselves; the check
+`agents` in `tools/test_editor.py` says what isn't and where to add it ([33-ai-agents.md](33-ai-agents.md#4-new-features)).
+
 `--testbed '<glob>'` runs just those; `--list` shows the tests and what the current
 change would run; `--dry-run` prints the commands. The path-to-test rules are `RULES`
 in `tools/test.py`: add one when you add a module.

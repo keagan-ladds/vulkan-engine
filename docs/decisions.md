@@ -807,3 +807,22 @@ scene that is drawn).
 change on disk are read again anyway.
 **Cost:** a second process with its own memory on the graphics card. It can't build a project's code, so that is done in
 the editor first.
+
+### D59. The editor for AI agents: a small MCP server beside it, general tools (2026-12)
+**Decision:** `vemcp`, an MCP server on standard input and output, is started by the agent's program and passes
+calls over a local pipe to the project's open editor, or starts one (also without a window). 28 general tools: they
+look up what there is in the lists the editor itself uses (commands, panels, the type registry) instead of naming each
+feature. Off until the user turns it on (`veditor --mcp on`). A check fails when something in the editor isn't
+reachable. [33-ai-agents.md](33-ai-agents.md).
+**Alternatives:** an HTTP server in the editor (a port that web pages and other users can try, so Origin checks
+and a token become the only wall; gone whenever the editor is, and the client has to be told the port); the editor
+itself as the server on standard input (each agent a new editor, never the one the user has open); a tool for each
+command and component (hundreds, too much for an agent to read at every start, and each new feature forgotten until
+somebody writes its tool); only simulated clicks (slow, breaks with every layout change); an MCP library (the part
+needed is some 300 lines, and JSON is there already).
+**Why:** a pipe only this user can open leaves the network and browsers out by construction, and the token keeps
+out programs that can't read the project. The server outlives the editor, so an agent can restart it. Generic tools are the only
+way "future functionality too" holds without somebody remembering.
+**Cost:** an agent has to look things up before it acts. Work without a tool of its own goes through panels, control by control.
+Handlers share the editor's thread, so a slow one holds a frame. Video is Motion JPEG: large files, but no encoder to
+ship. Whoever is let in can run code, by the nature of a game editor.

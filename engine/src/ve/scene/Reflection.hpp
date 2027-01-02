@@ -61,6 +61,18 @@ using Json = nlohmann::json;
 /// that of its values). Json: anything else, edited as JSON text.
 enum class FieldKind { Bool, Int, Float, Vec2, Vec3, Vec4, Color3, Color4, String, Enum, Asset, Curve, Gradient, Json };
 
+/// How a number is shown to people where what is stored is hard to read. Files and code keep the stored value.
+enum class FieldShown {
+    AsStored, ///< As it is.
+    Degrees,  ///< Stored in radians, shown in degrees.
+    Size,     ///< Stored as a frequency (per meter), shown as the size of one wave in meters; 0 stays 0.
+    Slope,    ///< Stored as 0 (flat) to 1 (vertical), 1 - the normal's y; shown in degrees.
+};
+/// The number people see for a stored one.
+double toShown(FieldShown how, double stored);
+/// The stored number for one that people see.
+double toStored(FieldShown how, double shown);
+
 /// One reflected field of a type: how to read, write and edit it (scene files, the inspector).
 struct FieldInfo {
     std::string name;  ///< The field's name in scene files and the inspector.
@@ -78,9 +90,18 @@ struct FieldInfo {
     FieldList list;       ///< A string of several items (no separators: it isn't one).
     FieldChoices choices; ///< What the string, or each item of the list, can be (empty: anything).
     bool otherNames = false; ///< A name that isn't among the choices may be typed too.
+    std::string label;    ///< What people call it ("" = its name in words: "castShadows" is shown as "Cast shadows").
+    std::string unit;     ///< What a number is in, shown after it: "m", "°", "m/s", "s" ("" = nothing).
+    std::string zero;     ///< What a 0 means, shown instead of it: "Off", "Automatic" ("" = just 0).
+    FieldShown shown = FieldShown::AsStored; ///< How the number is shown; min, max and speed are of the stored one.
+    std::function<bool(const void*)> usable; ///< Whether the field has an effect with the object's other values (empty: always).
     std::string tooltip;  ///< Shown when hovering the field in the inspector.
     std::string header;   ///< The inspector starts a group with this heading before the field ("" = none).
+    bool headerClosed = false; ///< That group is closed until the user opens it (settings few people need).
     bool fromTo = false;  ///< A vec2 that is a range: its numbers are called "from" and "to", not X and Y.
+    bool alongGround = false; ///< A vec2 on the ground: its numbers are called X and Z, not X and Y.
+    bool saved = true;    ///< false = another way to show what other fields save: not in scene files itself.
+    std::string structure; ///< A Json field that holds a registered plain struct: that type's name; the inspector shows its fields ("" = none).
     bool readOnly = false;  ///< Shown in the inspector but not editable.
     bool hidden = false; ///< saved and loaded, not shown in the inspector (e.g. bulk data)
 };
@@ -101,6 +122,8 @@ struct AssetTypeInfo {
 /// A reflected type: its name, how to create it, and its fields (TypeRegistry).
 struct TypeInfo {
     std::string name;  ///< The registered name (the "type" in scene files).
+    std::string title;    ///< What people call it ("" = its name in words: "SpotLight" is shown as "Spot light").
+    std::string about;    ///< A sentence on what it is for, shown in the editor's menus and over its heading ("" = none).
     std::string category = "General";  ///< Where the editor lists it in its Create / Add Component menus.
     std::type_index type = typeid(void);  ///< The C++ type.
     bool isComponent = false;  ///< A Component (else a GameObject class or a data struct).
@@ -159,8 +182,35 @@ public:
     FieldRef& tooltip(std::string t) { f().tooltip = std::move(t); return *this; }
     /// Marks a vec2 as a range: the smallest and the largest value.
     FieldRef& fromTo() { f().fromTo = true; return *this; }
-    /// Starts a group of fields in the inspector: a heading above this one.
-    FieldRef& header(std::string text) { f().header = std::move(text); return *this; }
+    /// What people call the field, where its name in words isn't clear ("fovDegrees": "Field of view").
+    /// Scene files and code keep the name.
+    FieldRef& label(std::string text) { f().label = std::move(text); return *this; }
+    /// What the number is in, shown after it: "m", "°", "m/s", "s", "%".
+    FieldRef& unit(std::string text) { f().unit = std::move(text); return *this; }
+    /// What a 0 means, shown instead of it: "Off", "Automatic", "No limit".
+    FieldRef& zero(std::string text) { f().zero = std::move(text); return *this; }
+    /// The value is in radians; people see and type degrees.
+    FieldRef& radians() { f().shown = FieldShown::Degrees; f().unit = "°"; return *this; }
+    /// The value is a frequency per meter; people see and type the size of one wave in meters ("Patch size 250 m").
+    FieldRef& asSize() { f().shown = FieldShown::Size; f().unit = "m"; return *this; }
+    /// The value is a slope from 0 (flat) to 1 (vertical); people see and type degrees.
+    FieldRef& asSlope() { f().shown = FieldShown::Slope; f().unit = "°"; return *this; }
+    /// Grays the field out while it has no effect.
+    /// @param fn gets the object whose field it is: whether its other values make this one count
+    template <class T>
+    FieldRef& usableIf(bool (*fn)(const T&))
+    {
+        f().usable = [fn](const void* object) { return !object || fn(*static_cast<const T*>(object)); };
+        return *this;
+    }
+    /// Starts a group of fields in the inspector: a heading above this one, which opens and closes the group.
+    /// @param closed it is closed until the user opens it: for settings few people need ("Advanced")
+    FieldRef& header(std::string text, bool closed = false)
+    {
+        f().header = std::move(text);
+        f().headerClosed = closed;
+        return *this;
+    }
     /// Marks a string field as an asset path; `extensions` filters the picker, e.g. ".png .jpg".
     FieldRef& assets(std::string extensions) { f().assetFilter = std::move(extensions); return *this; }
     /// Marks a string field as a list of asset paths separated by "; ", e.g.
@@ -219,6 +269,13 @@ public:
     }
     /// The names of an Enum property()'s values, in value order (enumField() sets them itself).
     FieldRef& enumNames(std::vector<std::string> names) { f().enumNames = std::move(names); return *this; }
+    /// A vec2 along the ground: its numbers are called X and Z.
+    FieldRef& alongGround() { f().alongGround = true; return *this; }
+    /// Not written to scene files: a handier view of something that another, hidden() field saves.
+    FieldRef& notSaved() { f().saved = false; return *this; }
+    /// For a property() of kind Json with the values of a plain struct: the inspector shows that struct's fields, as a group.
+    /// @param type the struct's registered name; the JSON has its fields by their names
+    FieldRef& structure(std::string type) { f().structure = std::move(type); return *this; }
     /// Shown but not editable in the inspector.
     FieldRef& readOnly() { f().readOnly = true; return *this; }
     /// Saved and loaded, not shown in the inspector.
@@ -275,6 +332,18 @@ public:
     /// Made by the TypeRegistry.
     explicit TypeBuilder(TypeInfo& info) : m_info(info) {}
 
+    /// What people call the type, where its name in words isn't clear. Scene files and code keep the name.
+    TypeBuilder& title(std::string text)
+    {
+        m_info.title = std::move(text);
+        return *this;
+    }
+    /// A sentence on what it is for: the editor shows it in its menus and over the type's heading.
+    TypeBuilder& about(std::string text)
+    {
+        m_info.about = std::move(text);
+        return *this;
+    }
     /// Menu category in the editor ("Lights", "Gameplay"...).
     TypeBuilder& category(std::string c)
     {
@@ -464,6 +533,8 @@ public:
     void removeModule(int module);
     /// Every registered Component type (components = true) or GameObject / data type (false).
     std::vector<const TypeInfo*> all(bool components);
+    /// Every kind of any base (TypeBuilder::kindOf), sorted by category and name. Main thread only.
+    std::vector<const TypeInfo*> allKinds();
     /// Every kind of `Base` (TypeBuilder::kindOf), sorted by category and name. Main thread only.
     template <class Base>
     std::vector<const TypeInfo*> kindsOf() { return kindsOf(std::type_index(typeid(Base))); }

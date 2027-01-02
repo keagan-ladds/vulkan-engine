@@ -1396,78 +1396,115 @@ void registerVegetationTypes(TypeRegistry& r)
     });
 
     r.add<FoliageExclusion>("FoliageExclusion", [](TypeBuilder<FoliageExclusion>& t) {
-        t.field("box", &FoliageExclusion::box).tooltip("a box (size, turning with the object) instead of a circle (radius)");
-        t.field("spline", &FoliageExclusion::spline).tooltip("a corridor along this object's Spline (width): roads, fences, powerlines");
-        t.field("width", &FoliageExclusion::width).range(0.0f, 1000.0f).speed(0.05f).tooltip("spline: full corridor width (m)");
-        t.field("size", &FoliageExclusion::size).tooltip("box: full extents along the object's local x and z");
-        t.field("offset", &FoliageExclusion::offset).tooltip("centre in the object's local x, z");
         t.category("World");
-        t.field("radius", &FoliageExclusion::radius).range(0.0f, 1000.0f).speed(0.05f);
-        t.field("falloff", &FoliageExclusion::falloff).range(0.0f, 100.0f).speed(0.05f).tooltip("grass thins out over this distance");
-        t.field("foliage", &FoliageExclusion::foliage);
-        t.field("grass", &FoliageExclusion::grass);
-        t.field("tracks", &FoliageExclusion::tracks)
-            .tooltip("spline on a TerrainSpline with tracks: clear only its wheel tracks (grass stays on the crown and verges)");
+        t.about("Keeps foliage and grass away from a building, a road or any other place.");
+        t.field("foliage", &FoliageExclusion::foliage).label("Clear foliage").tooltip("Keeps trees, bushes and other foliage out.");
+        t.field("grass", &FoliageExclusion::grass).label("Clear grass").tooltip("Keeps grass out.");
+        t.field("tracks", &FoliageExclusion::tracks).label("Wheel tracks only")
+            .tooltip("On a road with wheel tracks: clears only the ruts, so that plants still grow between and beside them.");
+        t.field("spline", &FoliageExclusion::spline).header("Shape").label("Follow spline")
+            .tooltip("Clears a strip along the object's spline instead of a circle or box.");
+        t.field("width", &FoliageExclusion::width).usableIf<FoliageExclusion>([](const FoliageExclusion& a) { return a.spline; }).range(0.0f, 1000.0f).speed(0.05f).label("Spline width").unit("m")
+            .tooltip("Full width of the strip, multiplied by the width of each point.");
+        t.field("box", &FoliageExclusion::box).usableIf<FoliageExclusion>([](const FoliageExclusion& a) { return !a.spline; }).label("Use box").tooltip("Clears a box that turns with the object instead of a circle.");
+        t.field("size", &FoliageExclusion::size).alongGround().usableIf<FoliageExclusion>([](const FoliageExclusion& a) { return !a.spline && a.box; }).label("Box size").unit("m").tooltip("Full size along the object's own X and Z.");
+        t.field("radius", &FoliageExclusion::radius).usableIf<FoliageExclusion>([](const FoliageExclusion& a) { return !a.spline && !a.box; }).range(0.0f, 1000.0f).speed(0.05f).label("Circle radius").unit("m")
+            .tooltip("Size of the circle.");
+        t.field("offset", &FoliageExclusion::offset).alongGround().unit("m").tooltip("Moves the circle or box from the object, along its own X and Z.");
+        t.field("falloff", &FoliageExclusion::falloff).range(0.0f, 100.0f).speed(0.05f).label("Grass falloff").unit("m")
+            .tooltip("Grass thins out over this distance outside the shape. Foliage stops at its edge.");
     });
     // (Described for .foliage and .grass files; TerrainPlants makes the objects.)
     r.add<FoliageType>("FoliageType", [](TypeBuilder<FoliageType>& t) {
         t.codeOnly(kPlants);
-        t.category("World").asset({.extension = ".foliage", .title = "Plant", .folder = "foliage"});
-        t.field("mesh", &FoliageType::mesh).assets(".gltf .glb").list("|;").tooltip("glTF with *_LOD0, *_LOD1... (and *_COL) nodes; several = more variants. (A value written 'lod0.glb; lod1.glb' is one variant's levels.) Its LODs and impostor are the model's own settings");
-        t.field("library", &FoliageType::library).choices(libraryChoices).tooltip("MeshLibrary name (meshes built in code); used when mesh is empty");
-        t.field("windSway", &FoliageType::windSway).range(0.0f, 0.5f).speed(0.002f).tooltip("m the top moves per m/s of wind (0 = still)");
-        t.field("windFlutter", &FoliageType::windFlutter).range(0.0f, 0.05f).speed(0.0005f).tooltip("quick shaking of the leaves, m per m/s");
-        t.field("windBranch", &FoliageType::windBranch).range(0.0f, 0.5f).speed(0.002f).tooltip("m a branch tip swings per m/s of wind (models with painted wind weights)");
-        t.enumField("collision", &FoliageType::collision,
-                    {"Auto", "None", "Capsule", "Cylinder", "Sphere", "Box", "Convex hull"});
-        t.field("colliderSize", &FoliageType::colliderSize).tooltip("capsule/cylinder: radius, height; sphere: radius; box: size");
-        t.field("colliderUserValue", &FoliageType::colliderUserValue);
-        t.field("colliderSurface", &FoliageType::colliderSurface).tooltip("physics surface: Wood, Stone... (footsteps, impacts)");
-        t.field("biomes", &FoliageType::biomes).weights("density", -1.0f, 1.0f).choices(biomeWeightChoices).tooltip("how dense it grows in each terrain biome (none = everywhere)");
+        t.category("World").asset({.extension = ".foliage", .title = "Plant", .folder = "foliage", .about = "A kind of plant or rock that biomes place by themselves. Changes affect every biome that uses it."});
+        t.title("Plant");
+        t.about("A tree, bush, rock or other model that the terrain places by rules.");
+        t.field("mesh", &FoliageType::mesh).assets(".gltf .glb").list("|;").label("Model")
+            .tooltip("Model to place. Several are picked at random, as variants. Levels of detail are set on the model itself.");
+        t.field("library", &FoliageType::library).choices(libraryChoices).label("Built-in mesh")
+            .tooltip("Meshes that the game builds in code, by name. Used when Model is empty.");
+        t.field("states", &FoliageType::states).assets(".gltf .glb").texts(";", '=', "Model").label("Variants")
+            .tooltip("Looks that the game can switch a plant to, such as Picked or Burnt: a model, or the name of meshes from code.");
+        t.field("spacing", &FoliageType::spacing).range(0.1f, 1000.0f).speed(0.05f).header("Placement").unit("m")
+            .tooltip("Size of the squares that get at most one plant each. Lower is denser.");
+        t.field("jitter", &FoliageType::jitter).range(0.0f, 1.0f).speed(0.01f)
+            .tooltip("How far plants stray from an even grid. 0 is a perfect grid, 1 is anywhere in the square.");
+        t.field("probability", &FoliageType::probability).range(0.0f, 1.0f).speed(0.01f)
+            .tooltip("Chance that a spot gets a plant, before the other rules. 1 uses every spot.");
+        t.field("clusterFrequency", &FoliageType::clusterFrequency).range(0.0f, 1.0f).speed(0.0005f).label("Grove size").asSize().zero("Off")
+            .tooltip("Gathers plants in groves of about this size. Off spreads them evenly.");
+        t.field("clusterCoverage", &FoliageType::clusterCoverage).label("Grove coverage").usableIf<FoliageType>([](const FoliageType& f) { return f.clusterFrequency > 0.0f; }).range(0.0f, 1.0f).speed(0.01f)
+            .tooltip("Share of the land that groves cover, from 0 to 1.");
+        t.field("avoid", &FoliageType::avoid).weights("Distance (m)", 0.0f, 1000.0f).choices(foliageLayerChoices, true).label("Keep away from")
+            .tooltip("Distance in meters to keep from other plants. They must come earlier in the list.");
+        t.field("biomes", &FoliageType::biomes).weights("Density", -1.0f, 1.0f).choices(biomeWeightChoices).header("Where it grows")
+            .tooltip("How dense it is in each biome. Below 0 keeps it out of one. Empty grows it everywhere.");
         t.field("biomeThreshold", &FoliageType::biomeThreshold).range(0.0f, 1.0f).speed(0.01f)
-            .tooltip("0 = biome density is a probability; >0 = all or nothing at this density");
-        t.field("spacing", &FoliageType::spacing).range(0.1f, 1000.0f).speed(0.05f);
-        t.field("jitter", &FoliageType::jitter).range(0.0f, 1.0f).speed(0.01f);
-        t.field("probability", &FoliageType::probability).range(0.0f, 1.0f).speed(0.01f);
-        t.field("minHeight", &FoliageType::minHeight);
-        t.field("maxHeight", &FoliageType::maxHeight);
-        t.field("maxSlope", &FoliageType::maxSlope).range(0.0f, 1.0f).speed(0.01f);
-        t.field("clusterFrequency", &FoliageType::clusterFrequency).range(0.0f, 1.0f).speed(0.0005f);
-        t.field("clusterCoverage", &FoliageType::clusterCoverage).range(0.0f, 1.0f).speed(0.01f);
-        t.field("environment", &FoliageType::environment).ranges("all must hold").choices(environmentChoices)
-            .tooltip("where it grows, and where not, by the terrain's environment maps (Bake maps on the Terrain); none = everywhere");
-        t.field("avoid", &FoliageType::avoid).weights("m to keep away", 0.0f, 1000.0f).choices(foliageLayerChoices, true).tooltip("keep this far from earlier layers");
-        t.field("minScale", &FoliageType::minScale).range(0.01f, 100.0f).speed(0.01f);
-        t.field("maxScale", &FoliageType::maxScale).range(0.01f, 100.0f).speed(0.01f);
-        t.field("tint", &FoliageType::tint).range(0.0f, 1.0f).speed(0.01f);
-        t.field("alignToNormal", &FoliageType::alignToNormal).range(0.0f, 1.0f).speed(0.01f);
-        t.field("sink", &FoliageType::sink).speed(0.01f);
-        t.field("viewDistance", &FoliageType::viewDistance).range(1.0f, 100000.0f);
-        t.field("shadowDistance", &FoliageType::shadowDistance).range(0.0f, 1e6f);
-        t.field("castShadows", &FoliageType::castShadows);
-        t.field("colliderDistance", &FoliageType::colliderDistance).range(0.0f, 10000.0f);
-        t.field("maxInstances", &FoliageType::maxInstances).range(0.0f, 1e7f);
-        t.field("farDistance", &FoliageType::farDistance).range(0.0f, 100000.0f)
-            .tooltip("> viewDistance: drawn on to here (m) as impostors from per-sector far lists (no colliders); 0 = off");
-        t.field("farMaxInstances", &FoliageType::farMaxInstances).range(0.0f, 1e7f).tooltip("0 = estimate");
-        t.field("seed", &FoliageType::seed).tooltip("0 = from the object name");
-        t.field("states", &FoliageType::states).assets(".gltf .glb").texts(";", '=', "model or MeshLibrary name").tooltip("extra looks by name (Picked, Burnt): a model file, or a MeshLibrary name.");
-        t.field("promoteDistance", &FoliageType::promoteDistance).range(0.0f, 200.0f)
-            .tooltip("> 0: instances this close to the player become GameObjects (with a FoliageLink)");
-        t.field("promoteType", &FoliageType::promoteType).choices(classChoices).tooltip("registered GameObject type to promote to (empty = plain)");
+            .tooltip("0 thins plants out with the biome's density. Above 0, they grow fully where it reaches this and not at all elsewhere.");
+        t.field("environment", &FoliageType::environment).ranges("").choices(environmentChoices)
+            .tooltip("Ranges of the terrain's baked maps, such as moisture, that must all hold. Bake the maps on the terrain first. Empty is everywhere.");
+        t.field("minHeight", &FoliageType::minHeight).label("Lowest ground").unit("m").tooltip("Lowest ground it grows on.");
+        t.field("maxHeight", &FoliageType::maxHeight).label("Highest ground").unit("m").tooltip("Highest ground it grows on.");
+        t.field("maxSlope", &FoliageType::maxSlope).range(0.0f, 1.0f).speed(0.01f).label("Steepest slope").asSlope()
+            .tooltip("Steepest ground it grows on. 0° is flat, 90° is any.");
+        t.field("minScale", &FoliageType::minScale).range(0.01f, 100.0f).speed(0.01f).header("Appearance").label("Smallest scale").unit("×")
+            .tooltip("Each plant gets a random scale between this and the largest.");
+        t.field("maxScale", &FoliageType::maxScale).range(0.01f, 100.0f).speed(0.01f).label("Largest scale").unit("×")
+            .tooltip("Each plant gets a random scale between the smallest and this.");
+        t.field("tint", &FoliageType::tint).range(0.0f, 1.0f).speed(0.01f).label("Brightness variation")
+            .tooltip("How much brightness differs between plants. 0 makes them all alike, 0.1 is up to 10% either way.");
+        t.field("alignToNormal", &FoliageType::alignToNormal).range(0.0f, 1.0f).speed(0.01f).label("Tilt with ground")
+            .tooltip("0 keeps plants upright, 1 tilts them fully with the slope.");
+        t.field("sink", &FoliageType::sink).speed(0.01f).label("Sink depth").unit("m")
+            .tooltip("Pushes plants into the ground, times their scale. Hides gaps on slopes.");
+        t.field("windSway", &FoliageType::windSway).range(0.0f, 0.5f).speed(0.002f).header("Movement")
+            .tooltip("How far the top moves, in meters for each m/s of wind. 0.02 to 0.04 suits most trees. 0 keeps it still.");
+        t.field("windBranch", &FoliageType::windBranch).range(0.0f, 0.5f).speed(0.002f).label("Branch sway")
+            .tooltip("How far branch tips swing, in meters for each m/s of wind. Needs a model with painted wind weights.");
+        t.field("windFlutter", &FoliageType::windFlutter).range(0.0f, 0.05f).speed(0.0005f).label("Leaf flutter")
+            .tooltip("How far leaves shake quickly, in meters for each m/s of wind. 0.002 to 0.006 looks natural.");
+        t.enumField("collision", &FoliageType::collision,
+                    {"Auto", "None", "Capsule", "Cylinder", "Sphere", "Box", "Convex hull"})
+            .header("Collision").tooltip("Solid shape of each plant. Auto uses the one that comes with the model, if any.");
+        t.field("colliderSize", &FoliageType::colliderSize).tooltip("In meters. Capsule and cylinder: radius, then height. Sphere: radius. Box: full size.");
+        t.field("colliderSurface", &FoliageType::colliderSurface).label("Surface")
+            .tooltip("What it is made of, such as Wood or Stone, for footsteps and impacts.");
+        t.field("colliderDistance", &FoliageType::colliderDistance).range(0.0f, 10000.0f).unit("m")
+            .tooltip("Plants are solid within this distance of the terrain's collider focus.");
+        t.field("castShadows", &FoliageType::castShadows).header("Shadows").tooltip("Plants cast shadows, up to the shadow distance.");
+        t.field("shadowDistance", &FoliageType::shadowDistance).range(0.0f, 1e6f).unit("m").tooltip("Plants cast no shadows beyond this distance.");
+        t.field("viewDistance", &FoliageType::viewDistance).range(1.0f, 100000.0f).header("Distance").label("Draw distance").unit("m")
+            .tooltip("Plants are placed and drawn in full within this distance.");
+        t.field("farDistance", &FoliageType::farDistance).range(0.0f, 100000.0f).label("Far draw distance").unit("m")
+            .tooltip("Beyond the draw distance, plants are drawn in their simplest form up to here. Suits big trees. 0 turns it off.");
+        t.field("promoteDistance", &FoliageType::promoteDistance).range(0.0f, 200.0f).header("Advanced", true)
+            .tooltip("Plants this close to the player become real objects that the game can use. 0 turns it off.");
+        t.field("promoteType", &FoliageType::promoteType).choices(classChoices).label("Becomes object")
+            .tooltip("Type of object that near plants become. Empty makes a plain one.");
+        t.field("colliderUserValue", &FoliageType::colliderUserValue).tooltip("Number that the game's code gets when it hits one of these plants.");
+        t.field("maxInstances", &FoliageType::maxInstances).range(0.0f, 1e7f).label("Plant limit")
+            .tooltip("Most plants loaded at once. 0 works it out from the distance and spacing.");
+        t.field("farMaxInstances", &FoliageType::farMaxInstances).range(0.0f, 1e7f).label("Far plant limit")
+            .tooltip("Most plants drawn beyond the draw distance. 0 works it out from the distance and spacing.");
+        t.field("seed", &FoliageType::seed).label("Random seed").tooltip("Change this for a different arrangement. 0 makes one from the plant's name.");
     });
     r.add<Foliage>("Foliage", [](TypeBuilder<Foliage>& t) {
         t.codeOnly(kPlants);
         t.category("World");
-        t.field("edgeMargin", &Foliage::edgeMargin).range(0.0f, 10000.0f);
-        t.field("cellSize", &Foliage::cellSize).range(4.0f, 1024.0f);
-        t.field("instancesPerFrame", &Foliage::instancesPerFrame).range(1.0f, 1e6f);
-        t.field("bodiesPerFrame", &Foliage::bodiesPerFrame).range(1.0f, 1e5f);
-        t.field("colliderFocus", &Foliage::colliderFocus).choices(objectChoices<GameObject>, true).tooltip("object name; colliders stream around it (else the camera)");
-        t.field("preload", &Foliage::preload);
+        t.about("Places a terrain's trees, bushes and rocks around the camera. The terrain makes it.");
+        t.field("edgeMargin", &Foliage::edgeMargin).range(0.0f, 10000.0f).unit("m").tooltip("Keeps plants this far inside the edges of the terrain.");
+        t.field("colliderFocus", &Foliage::colliderFocus).choices(objectChoices<GameObject>, true)
+            .tooltip("Object around which plants are solid, such as the player. Empty uses the camera.");
+        t.field("preload", &Foliage::preload).tooltip("Places the plants in view before the first picture, so that none pops in.");
+        t.field("cellSize", &Foliage::cellSize).range(4.0f, 1024.0f).header("Advanced", true).unit("m").tooltip("Size of the squares in which plants load.");
+        t.field("instancesPerFrame", &Foliage::instancesPerFrame).range(1.0f, 1e6f).label("Plants per frame")
+            .tooltip("Most plants added in each frame. Higher fills the view faster but can cause stutter.");
+        t.field("bodiesPerFrame", &Foliage::bodiesPerFrame).range(1.0f, 1e5f).label("Colliders per frame").tooltip("Most colliders added in each frame.");
     });
     r.add<FoliageEdits>("FoliageEdits", [](TypeBuilder<FoliageEdits>& t) {
         t.category("World");
+        t.about("Plants placed or removed by hand, on top of what grows by the rules.");
         t.property("removed", FieldKind::Json,
                    [](const FoliageEdits& e) { return Json(e.removed); },
                    [](FoliageEdits& e, const Json& j) {
@@ -1476,7 +1513,7 @@ void registerVegetationTypes(TypeRegistry& r)
                            for (const Json& k : j)
                                if (k.is_string()) e.removed.push_back(k.get<std::string>());
                    })
-            .tooltip("placed instances taken out: \"Layer@gx,gz\" (the editor's Foliage tools write these)");
+            .hidden(); // (the editor's tools write it)
         t.property("added", FieldKind::Json,
                    [](const FoliageEdits& e) {
                        Json list = Json::array();
@@ -1498,77 +1535,117 @@ void registerVegetationTypes(TypeRegistry& r)
                            e.added.push_back(std::move(x));
                        }
                    })
-            .tooltip(R"(instances placed by hand: [{"layer": "Baobabs", "x": 10, "z": 20, "yaw": 1.2, "scale": 1, "variant": 0}])");
+            .hidden();
     });
     r.add<FoliageArea>("FoliageArea", [](TypeBuilder<FoliageArea>& t) {
         t.category("World");
-        t.field("box", &FoliageArea::box).tooltip("a box (size, turning with the object) instead of a circle (radius)");
-        t.field("spline", &FoliageArea::spline).tooltip("a corridor along this object's Spline (width)");
-        t.field("width", &FoliageArea::width).range(0.0f, 10000.0f).speed(0.1f).tooltip("spline: full corridor width (m)");
-        t.field("radius", &FoliageArea::radius).range(0.0f, 100000.0f).speed(0.1f);
-        t.field("size", &FoliageArea::size).tooltip("box: full extents along the object's local x and z");
-        t.field("offset", &FoliageArea::offset).tooltip("centre in the object's local x, z");
-        t.field("falloff", &FoliageArea::falloff).range(0.0f, 1000.0f).speed(0.1f).tooltip("m outside the shape over which factors fade to 1");
-        t.field("layers", &FoliageArea::layers).weights("times as dense", 0.0f, 10.0f).choices(foliageLayerChoices, true).tooltip("how much denser each layer is here (1 = unchanged, 0 = none)");
+        t.about("Makes chosen plants grow denser or thinner in one place, such as a grove or a clearing.");
+        t.field("layers", &FoliageArea::layers).weights("Multiplier", 0.0f, 10.0f).choices(foliageLayerChoices, true).label("Plant density")
+            .tooltip("How dense each plant is here, compared with the rules: 1 leaves it, 0 removes it, 2 is up to twice as dense.");
+        t.field("spline", &FoliageArea::spline).header("Shape").label("Follow spline")
+            .tooltip("Covers a strip along the object's spline instead of a circle or box.");
+        t.field("width", &FoliageArea::width).usableIf<FoliageArea>([](const FoliageArea& a) { return a.spline; }).range(0.0f, 10000.0f).speed(0.1f).label("Spline width").unit("m")
+            .tooltip("Full width of the strip, multiplied by the width of each point.");
+        t.field("box", &FoliageArea::box).usableIf<FoliageArea>([](const FoliageArea& a) { return !a.spline; }).label("Use box").tooltip("Covers a box that turns with the object instead of a circle.");
+        t.field("size", &FoliageArea::size).alongGround().usableIf<FoliageArea>([](const FoliageArea& a) { return !a.spline && a.box; }).label("Box size").unit("m").tooltip("Full size along the object's own X and Z.");
+        t.field("radius", &FoliageArea::radius).usableIf<FoliageArea>([](const FoliageArea& a) { return !a.spline && !a.box; }).range(0.0f, 100000.0f).speed(0.1f).label("Circle radius").unit("m")
+            .tooltip("Size of the circle.");
+        t.field("offset", &FoliageArea::offset).alongGround().unit("m").tooltip("Moves the circle or box from the object, along its own X and Z.");
+        t.field("falloff", &FoliageArea::falloff).range(0.0f, 1000.0f).speed(0.1f).unit("m")
+            .tooltip("Distance outside the shape over which the density returns to normal.");
     });
     r.add<GrassBender>("GrassBender", [](TypeBuilder<GrassBender>& t) {
         t.category("World");
-        t.field("radius", &GrassBender::radius).range(0.0f, 20.0f).speed(0.01f).tooltip("grass within this distance of the object leans away");
-        t.field("strength", &GrassBender::strength).range(0.0f, 1.0f).speed(0.01f);
+        t.about("Pushes grass aside around the object, such as a walking character or a rolling rock.");
+        t.field("radius", &GrassBender::radius).range(0.0f, 20.0f).speed(0.01f).unit("m")
+            .tooltip("Grass within this distance leans away, more the closer it is.");
+        t.field("strength", &GrassBender::strength).range(0.0f, 1.0f).speed(0.01f).tooltip("How far the grass leans over, from 0 to 1.");
     });
     r.add<GrassLayer>("GrassLayer", [](TypeBuilder<GrassLayer>& t) {
         t.codeOnly(kPlants);
-        t.category("World").asset({.extension = ".grass", .title = "Grass", .folder = "grass"});
-        t.field("mesh", &GrassLayer::mesh).assets(".gltf .glb").list("|;").tooltip("empty = procedural blades; glTF with *_LOD0, *_LOD1... nodes; several = each clump has one of them, all equally often. The tallest is as tall as the heights say, the others in proportion");
-        t.field("lodBlend", &GrassLayer::lodBlend).range(0.0f, 50.0f).speed(0.1f);
-        t.field("texture", &GrassLayer::texture).assets(".png .jpg .jpeg .tga").tooltip("overrides the mesh texture; card texture");
-        t.field("cards", &GrassLayer::cards).range(0.0f, 8.0f).tooltip("no mesh: crossed quads textured with `texture`");
-        t.field("colorA", &GrassLayer::colorA).color();
-        t.field("colorB", &GrassLayer::colorB).color();
-        t.field("tintBiomes", &GrassLayer::tintBiomes)
-            .weights("tint", -1.0f, 1.0f)
-            .choices(biomeWeightChoices)
-            .tooltip("biome rules like `biomes`: the grass is tinted towards tintColor by their summed weight (greener by a river). Empty = no tint");
-        t.field("tintColor", &GrassLayer::tintColor).color();
-        t.field("alphaCutoff", &GrassLayer::alphaCutoff).range(0.0f, 1.0f).speed(0.01f);
-        t.field("minHeight", &GrassLayer::minHeight).range(0.01f, 20.0f).speed(0.01f);
-        t.field("maxHeight", &GrassLayer::maxHeight).range(0.01f, 20.0f).speed(0.01f);
-        t.field("bladeWidth", &GrassLayer::bladeWidth).range(0.001f, 1.0f).speed(0.001f);
-        t.field("bladesPerClump", &GrassLayer::bladesPerClump).range(1.0f, 32.0f);
-        t.field("bladeSegments", &GrassLayer::bladeSegments).range(1.0f, 6.0f).tooltip("pieces along each blade: 1 = a straight triangle, 3 arcs smoothly");
-        t.field("bladeCurve", &GrassLayer::bladeCurve).range(0.0f, 1.0f).speed(0.01f).tooltip("how far blades arc over, as a fraction of their height");
-        t.field("clumpRadius", &GrassLayer::clumpRadius).range(0.0f, 5.0f).speed(0.01f);
-        t.field("maxTilt", &GrassLayer::maxTilt).range(0.0f, 1.5f).speed(0.01f);
-        t.field("sway", &GrassLayer::sway).range(0.0f, 5.0f).speed(0.01f);
-        t.field("fragmentShader", &GrassLayer::fragmentShader).tooltip("blades: custom fragment shader (empty = engine)");
-        t.field("environment", &GrassLayer::environment).ranges("all must hold").choices(environmentChoices)
-            .tooltip("where it grows, and where not, by the terrain's environment maps (Bake maps on the Terrain); none = everywhere");
-        t.field("biomes", &GrassLayer::biomes).weights("density", -1.0f, 1.0f).choices(biomeWeightChoices).tooltip("how dense it grows in each terrain biome (none = everywhere)");
-        t.field("biomeThreshold", &GrassLayer::biomeThreshold).range(0.0f, 1.0f).speed(0.01f);
-        t.field("minGroundHeight", &GrassLayer::minGroundHeight);
-        t.field("maxGroundHeight", &GrassLayer::maxGroundHeight);
-        t.field("maxSlope", &GrassLayer::maxSlope).range(0.0f, 1.0f).speed(0.01f);
-        t.field("inWater", &GrassLayer::inWater).tooltip("grows in water (reeds, lilies), between minWaterDepth and maxWaterDepth");
-        t.field("minWaterDepth", &GrassLayer::minWaterDepth).range(0.0f, 20.0f).speed(0.01f).tooltip("inWater: shallowest (m)");
-        t.field("maxWaterDepth", &GrassLayer::maxWaterDepth).range(0.0f, 20.0f).speed(0.01f).tooltip("inWater: deepest (m)");
-        t.field("patchFrequency", &GrassLayer::patchFrequency).range(0.0f, 1.0f).speed(0.001f);
-        t.field("patchContrast", &GrassLayer::patchContrast).range(0.0f, 10.0f).speed(0.01f);
-        t.field("patchOffset", &GrassLayer::patchOffset).range(-2.0f, 2.0f).speed(0.01f);
-        t.field("colorFrequency", &GrassLayer::colorFrequency).range(0.0f, 1.0f).speed(0.001f);
-        t.field("heightFrequency", &GrassLayer::heightFrequency).range(0.0f, 1.0f).speed(0.001f);
-        t.field("heightVariation", &GrassLayer::heightVariation).range(0.0f, 1.0f).speed(0.01f);
-        t.field("seed", &GrassLayer::seed);
-        t.field("spacing", &GrassLayer::spacing).range(0.05f, 10.0f).speed(0.01f);
-        t.field("radius", &GrassLayer::radius).range(1.0f, 1000.0f);
-        t.field("fadeStart", &GrassLayer::fadeStart).range(0.0f, 1000.0f);
-        t.field("farDensity", &GrassLayer::farDensity).range(0.0f, 1.0f).speed(0.01f);
-        t.field("maskResolution", &GrassLayer::maskResolution).range(0.05f, 8.0f).speed(0.01f).tooltip("mask texels per metre");
-        t.field("castShadows", &GrassLayer::castShadows);
-        t.field("shadowDistance", &GrassLayer::shadowDistance).range(0.0f, 500.0f);
-        t.field("shadowLod", &GrassLayer::shadowLod).range(0, 3).tooltip("casts shadows from this many LODs further down than the one seen: for tufts with many triangles");
-        t.field("selfShade", &GrassLayer::selfShade).range(0.0f, 2.0f).speed(0.01f).tooltip("beyond its shadows: how deep the clumps stand in each other's shade (0 = full sun to the foot)");
-        t.field("backlight", &GrassLayer::backlight).range(0.0f, 20.0f).speed(0.05f).tooltip("how strongly the blades glow with the sun behind them: 1 = a faint sheen, 6 to 10 = dry grass at sunset");
-        t.field("bladeLight", &GrassLayer::bladeLight).range(0.0f, 1.0f).speed(0.01f).tooltip("0 = the sun lights the field as it does the ground; 1 = as upright blades: a low sun strikes them square and shines through");
+        t.category("World").asset({.extension = ".grass", .title = "Grass", .folder = "grass", .about = "A kind of grass that biomes grow around the camera. Changes affect every biome that uses it."});
+        t.title("Grass");
+        t.about("Dense grass, reeds or flowers that cover the ground around the camera.");
+        t.field("mesh", &GrassLayer::mesh).assets(".gltf .glb").list("|;").label("Model")
+            .tooltip("Model of one tuft. Several mix evenly and keep their relative heights. Empty draws simple blades.");
+        t.field("texture", &GrassLayer::texture).assets(".png .jpg .jpeg .tga").tooltip("Replaces the model's own texture, or is the picture on cards.");
+        t.field("cards", &GrassLayer::cards).range(0.0f, 8.0f).label("Cards per tuft")
+            .tooltip("Without a model: draws the texture on this many crossed cards. 0 draws blades.");
+        t.field("alphaCutoff", &GrassLayer::alphaCutoff).range(0.0f, 1.0f).speed(0.01f)
+            .tooltip("Parts of the texture less opaque than this are cut away. Higher makes leaves thinner.");
+        t.field("spacing", &GrassLayer::spacing).range(0.05f, 10.0f).speed(0.01f).unit("m")
+            .tooltip("Distance between tufts where grass is densest. Lower is denser and costs more.");
+        t.field("minHeight", &GrassLayer::minHeight).range(0.01f, 20.0f).speed(0.01f).header("Shape").label("Shortest tuft").unit("m")
+            .tooltip("Each tuft gets a random height between this and the tallest.");
+        t.field("maxHeight", &GrassLayer::maxHeight).range(0.01f, 20.0f).speed(0.01f).label("Tallest tuft").unit("m")
+            .tooltip("Each tuft gets a random height between the shortest and this.");
+        t.field("heightVariation", &GrassLayer::heightVariation).range(0.0f, 1.0f).speed(0.01f)
+            .tooltip("How much lower grass gets in some areas. 0 is the same everywhere.");
+        t.field("heightFrequency", &GrassLayer::heightFrequency).range(0.0f, 1.0f).speed(0.001f).label("Height area size").asSize().zero("Off")
+            .tooltip("Size of the areas of low and tall grass.");
+        t.field("maxTilt", &GrassLayer::maxTilt).range(0.0f, 1.5f).speed(0.01f).label("Random tilt").radians()
+            .tooltip("Tufts lean in random directions, up to this far.");
+        t.field("sway", &GrassLayer::sway).range(0.0f, 5.0f).speed(0.01f).label("Wind sway").tooltip("How much the grass moves in the wind. 0 keeps it still.");
+        t.field("bladesPerClump", &GrassLayer::bladesPerClump).range(1.0f, 32.0f).header("Blades").label("Blades per tuft")
+            .tooltip("Blades in each tuft, when there is no model or card.");
+        t.field("bladeWidth", &GrassLayer::bladeWidth).range(0.001f, 1.0f).speed(0.001f).unit("m").tooltip("Width of a blade at its foot.");
+        t.field("bladeCurve", &GrassLayer::bladeCurve).range(0.0f, 1.0f).speed(0.01f)
+            .tooltip("How far blades arc over, as a share of their height. 0 is straight.");
+        t.field("bladeSegments", &GrassLayer::bladeSegments).range(1.0f, 6.0f).tooltip("Pieces along each blade. 1 is a straight triangle, 3 bends smoothly.");
+        t.field("clumpRadius", &GrassLayer::clumpRadius).range(0.0f, 5.0f).speed(0.01f).label("Tuft radius").unit("m")
+            .tooltip("How far apart the blades of a tuft start.");
+        t.field("colorA", &GrassLayer::colorA).color().header("Appearance").label("First tint")
+            .tooltip("Multiplies the texture. Mixed with the second tint across the field.");
+        t.field("colorB", &GrassLayer::colorB).color().label("Second tint").tooltip("Multiplies the texture. Mixed with the first tint across the field.");
+        t.field("colorFrequency", &GrassLayer::colorFrequency).range(0.0f, 1.0f).speed(0.001f).label("Tint area size").asSize().zero("Even")
+            .tooltip("Size of the areas in which each tint shows. Even mixes them the same everywhere.");
+        t.field("tintBiomes", &GrassLayer::tintBiomes).weights("Tint", -1.0f, 1.0f).choices(biomeWeightChoices).label("Biome tint")
+            .tooltip("How strongly the grass takes the biome tint color in each biome, such as greener by a river. Empty tints none.");
+        t.field("tintColor", &GrassLayer::tintColor).color().label("Biome tint color")
+            .tooltip("Tint where the biome tint is at full strength. Multiplies the texture.");
+        t.field("backlight", &GrassLayer::backlight).range(0.0f, 20.0f).speed(0.05f).header("Light")
+            .tooltip("How strongly blades glow with the sun behind them. 1 is a faint sheen, 6 to 10 suits dry grass at sunset.");
+        t.field("bladeLight", &GrassLayer::bladeLight).range(0.0f, 1.0f).speed(0.01f).label("Upright lighting")
+            .tooltip("0 lights the grass like flat ground. 1 lights it as upright blades, which catch a low sun.");
+        t.field("selfShade", &GrassLayer::selfShade).range(0.0f, 2.0f).speed(0.01f)
+            .tooltip("How much tufts darken each other at the foot beyond the shadow distance. 0 leaves them in full sun.");
+        t.field("biomes", &GrassLayer::biomes).weights("Density", -1.0f, 1.0f).choices(biomeWeightChoices).header("Where it grows")
+            .tooltip("How dense it is in each biome. Below 0 keeps it out of one. Empty grows it everywhere.");
+        t.field("biomeThreshold", &GrassLayer::biomeThreshold).range(0.0f, 1.0f).speed(0.01f)
+            .tooltip("0 thins grass out with the biome's density. Above 0, it grows fully where it reaches this and not at all elsewhere.");
+        t.field("environment", &GrassLayer::environment).ranges("").choices(environmentChoices)
+            .tooltip("Ranges of the terrain's baked maps, such as moisture, that must all hold. Bake the maps on the terrain first. Empty is everywhere.");
+        t.field("minGroundHeight", &GrassLayer::minGroundHeight).label("Lowest ground").unit("m").tooltip("Lowest ground it grows on.");
+        t.field("maxGroundHeight", &GrassLayer::maxGroundHeight).label("Highest ground").unit("m").tooltip("Highest ground it grows on.");
+        t.field("maxSlope", &GrassLayer::maxSlope).range(0.0f, 1.0f).speed(0.01f).label("Steepest slope").asSlope()
+            .tooltip("Steepest ground it grows on. 0° is flat, 90° is any.");
+        t.field("inWater", &GrassLayer::inWater).header("Water").label("Grows in water")
+            .tooltip("Grows only in water, such as reeds and lilies, between the two depths below.");
+        t.field("minWaterDepth", &GrassLayer::minWaterDepth).range(0.0f, 20.0f).speed(0.01f).label("Shallowest water").unit("m").usableIf<GrassLayer>([](const GrassLayer& g) { return g.inWater; })
+            .tooltip("Shallowest water it grows in.");
+        t.field("maxWaterDepth", &GrassLayer::maxWaterDepth).range(0.0f, 20.0f).speed(0.01f).label("Deepest water").unit("m").usableIf<GrassLayer>([](const GrassLayer& g) { return g.inWater; })
+            .tooltip("Deepest water it grows in.");
+        t.field("patchFrequency", &GrassLayer::patchFrequency).range(0.0f, 1.0f).speed(0.001f).header("Patches").label("Size").asSize().zero("Off")
+            .tooltip("Breaks the grass up into patches of about this size.");
+        t.field("patchContrast", &GrassLayer::patchContrast).label("Contrast").range(0.0f, 10.0f).speed(0.01f).tooltip("Higher makes patches denser, with sharper edges.");
+        t.field("patchOffset", &GrassLayer::patchOffset).range(-2.0f, 2.0f).speed(0.01f).label("Gaps")
+            .tooltip("Higher leaves more bare ground between patches.");
+        t.field("castShadows", &GrassLayer::castShadows).header("Shadows").tooltip("Grass near the camera casts shadows, up to the shadow distance.");
+        t.field("shadowDistance", &GrassLayer::shadowDistance).range(0.0f, 500.0f).unit("m").tooltip("Grass casts no shadows beyond this distance.");
+        t.field("shadowLod", &GrassLayer::shadowLod).range(0, 3).label("Shadow simplification")
+            .tooltip("Casts shadows from a mesh this many levels of detail simpler. Raise it for models with many triangles.");
+        t.field("radius", &GrassLayer::radius).range(1.0f, 1000.0f).header("Distance").label("Draw distance").unit("m")
+            .tooltip("Grass is not drawn beyond this distance.");
+        t.field("fadeStart", &GrassLayer::fadeStart).range(0.0f, 1000.0f).label("Fade distance").unit("m")
+            .tooltip("Grass begins to thin out at this distance.");
+        t.field("farDensity", &GrassLayer::farDensity).range(0.0f, 1.0f).speed(0.01f).tooltip("Share of the grass that is left at the draw distance.");
+        t.field("lodBlend", &GrassLayer::lodBlend).range(0.0f, 50.0f).speed(0.1f).label("Detail blend distance").unit("m")
+            .tooltip("Distance over which one level of detail fades into the next.");
+        t.field("maskResolution", &GrassLayer::maskResolution).range(0.05f, 8.0f).speed(0.01f).header("Advanced", true).label("Placement detail").unit("/m")
+            .tooltip("Samples of the placement rules for each meter of ground. Higher gives sharper edges and uses more memory.");
+        t.field("fragmentShader", &GrassLayer::fragmentShader).label("Custom shader")
+            .tooltip("Fragment shader to use for blades. Empty uses the engine's own.");
+        t.field("seed", &GrassLayer::seed).label("Random seed").tooltip("Change this for a different pattern of patches, heights and tints.");
     });
 }
 

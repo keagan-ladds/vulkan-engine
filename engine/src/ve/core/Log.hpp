@@ -6,13 +6,17 @@
 //   ve::log::info("Loaded {} meshes in {:.2f} ms", count, ms);
 //   ve::log::warn(...);  ve::log::error(...);  ve::log::trace(...);
 //
-// Output goes to stderr with a coloured level tag. Swap the body of
-// ve::log::write() to route logs elsewhere (file, in-game console...).
+// Output goes to stderr with a coloured level tag, and the newest lines are kept
+// (history()) for programs that show them. Swap the body of ve::log::write() to
+// route logs elsewhere (file, in-game console...).
 // =============================================================================
 
+#include <cstdint>
 #include <format>
+#include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace ve::log {
 
@@ -24,6 +28,16 @@ void write(Level level, std::string_view message);
 void warnOnce(std::string_view message);
 /// Logs an info line the first time this exact message is seen (hints).
 void infoOnce(std::string_view message);
+
+/// A line that was logged.
+struct Line {
+    uint64_t number = 0;       ///< The first one is 1; every line has a higher one than those before it.
+    Level level = Level::Info; ///< How serious it is.
+    std::string text;          ///< The message.
+};
+/// The newest lines, the oldest first. The last 2000 are kept. Any thread may ask.
+/// @param after only lines with a higher number than this (0 = all that are kept)
+std::vector<Line> history(uint64_t after = 0);
 
 template <class... Args>
 void trace(std::format_string<Args...> fmt, Args&&... args)

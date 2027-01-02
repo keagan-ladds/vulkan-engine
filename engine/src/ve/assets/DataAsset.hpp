@@ -43,6 +43,8 @@ public:
     /// is only written by save().
     static void set(const std::string& path, Json content);
     static bool dirty(const std::string& path);   ///< set() since the last save / load
+    /// Whether the file is there but couldn't be read or isn't JSON the last time; get() then has what was there before, or null.
+    static bool broken(const std::string& path);
     static bool save(const std::string& path);    ///< writes the cached content
     static void revert(const std::string& path);  ///< back to the file's content
     /// Writes `content` as a new file (or over one) and caches it.

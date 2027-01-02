@@ -17,9 +17,12 @@
 #include <ve/scene/Reflection.hpp>
 #include <ve/scene/SaveGame.hpp>
 #include <ve/scene/SceneSerializer.hpp>
+#include <ve/world/Terrain.hpp>
+#include <ve/world/Vegetation.hpp>
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <stdexcept>
@@ -313,6 +316,54 @@ class FieldLists : public Test {
         ctx.pass();
     }
 };
+/// Numbers the editor shows in another way than they are stored, and fields that depend on others.
+class FieldsShown : public Test {
+    void setup(Context&) override {}
+    void update(Context& ctx, float) override
+    {
+        using ve::FieldShown;
+        const auto near = [](double a, double b) { return std::abs(a - b) < 1e-6; };
+        for (const FieldShown how : {FieldShown::AsStored, FieldShown::Degrees, FieldShown::Size, FieldShown::Slope})
+            ctx.check("there and back", near(ve::toStored(how, ve::toShown(how, 0.25)), 0.25) && near(ve::toShown(how, 0.0), 0.0) && near(ve::toStored(how, 0.0), 0.0), std::to_string(int(how)));
+        ctx.check("radians are shown in degrees", near(ve::toShown(FieldShown::Degrees, 3.14159265358979), 180.0));
+        ctx.check("a frequency as a size", near(ve::toShown(FieldShown::Size, 0.05), 20.0));
+        ctx.check("a slope as an angle", near(ve::toShown(FieldShown::Slope, 1.0), 90.0) && near(ve::toShown(FieldShown::Slope, 0.5), 60.0));
+        ve::FoliageArea area;
+        bool found = false;
+        for (const ve::FieldInfo& f : ve::TypeRegistry::get().find("FoliageArea")->fields) {
+            if (f.name != "width") continue;
+            found = bool(f.usable);
+            if (!found) break;
+            area.spline = false;
+            ctx.check("no effect without a spline", !f.usable(&area));
+            area.spline = true;
+            ctx.check("an effect with one", f.usable(&area));
+        }
+        ctx.check("a field can say when it has an effect", found);
+
+        // A handier view of a stored value is not written to files, and can still be read and set.
+        auto& ground = ve::GameObject::engine().scene().spawn<ve::Terrain>();
+        ground.size = 32.0f;
+        const ve::TypeInfo& type = *ve::TypeRegistry::get().find("Terrain");
+        const ve::FieldInfo* length = type.field("waveLengthX");
+        const ve::FieldInfo* rock = type.field("rockMaterial");
+        if (!ctx.check("the terrain's are there", length && rock)) return ctx.fail("no field");
+        length->set(&ground, 50.0f);
+        ctx.check("it changes what is stored", std::abs(ground.waves.y * 50.0f - 6.2831853f) < 1e-4f, std::to_string(ground.waves.y));
+        const ve::Json saved = ve::SceneSerializer::serializeFields(type, &ground);
+        ctx.check("only that is saved", saved.contains("waves") && !saved.contains("waveLengthX"));
+        // A struct kept as JSON names its type, whose fields are that JSON's.
+        const ve::TypeInfo* part = ve::TypeRegistry::get().find(rock->structure);
+        ground.rockMaterial.albedo = "textures/a.png";
+        const ve::Json material = rock->get(&ground);
+        ctx.check("a struct's type is known", part && part->make);
+        for (const auto& [key, value] : material.items()) ctx.check("its JSON has the type's fields", part && part->field(key), key);
+        ground.destroy();
+        ctx.pass();
+    }
+};
+TB_TEST(FieldsShown, "scene.fields_shown", "Numbers shown as degrees, sizes and slopes, and fields that have an effect only with others");
+
 TB_TEST(FieldLists, "scene.field_lists", "Fields that hold lists: split into items and written back unchanged, names to choose from");
 
 TB_TEST(ModuleTypes, "project.module_types", "Types of loaded game code replace each other; a hook that fails switches its object off");

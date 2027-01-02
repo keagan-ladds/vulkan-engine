@@ -176,7 +176,7 @@ GameObject* Editor::placeAsset(const std::string& path, const glm::vec3& p)
         break;
     case AssetType::Prefab:
         if (!prefab::load(path)) {
-            m_status = "Can't load prefab " + path;
+            m_status = failureText("load " + path, "the prefab is missing or damaged");
             m_statusTime = 3.0f;
             return nullptr;
         }
@@ -368,12 +368,12 @@ std::string Editor::cookedState(const std::string& path) const
     const Cooker* c = cookerFor(source);
     if (!c) return {};
     const fs::path& cacheDir = m_engine->assets().cooking().cacheDir;
-    if (cacheDir.empty()) return "Cooking off (no cook cache): the source is used";
+    if (cacheDir.empty()) return "Processing is off. The original file is used.";
     const bool onDemand = m_engine->assets().cooking().cookOnDemand;
     switch (c->check(c->cookedPath(cacheDir, path), source)) {
-    case CookedState::Current: return "Cooked copy: current";
-    case CookedState::Stale: return onDemand ? "Cooked copy: stale (made again on the next load)" : "Cooked copy: stale (vecook remakes it)";
-    case CookedState::Unusable: return onDemand ? "Not cooked yet (cooked on the next load)" : "Not cooked (vecook cooks it; the source is used)";
+    case CookedState::Current: return "Ready";
+    case CookedState::Stale: return onDemand ? "Out of date. Updates on next load." : "Out of date. Updates when the assets are processed.";
+    case CookedState::Unusable: return onDemand ? "Not processed yet. Happens on first load." : "Not processed yet. The original file is used.";
     }
     return {};
 }
@@ -396,7 +396,7 @@ bool Editor::saveTextureSettings(const std::string& imagePath, const TextureSett
         m_engine->assets().reloadTexture(imagePath);
         if (m_thumbnails) m_thumbnails->forget(imagePath);
     }
-    m_status = ok ? "Saved " + file.filename().string() : "Can't save texture settings: " + error;
+    m_status = ok ? "Saved the import settings of " + imagePath : failureText("save the import settings of " + imagePath, error);
     m_statusTime = 3.0f;
     return ok;
 }
@@ -415,21 +415,21 @@ bool Editor::saveModelSettings(const std::string& modelPath, const ModelSettings
     if (ok) {
         m_engine->assets().forgetModel(modelPath);
         if (m_thumbnails) m_thumbnails->forget(modelPath);
-        m_status = "Saved " + file.filename().string() + " (plants use it at once, other objects when they load next)";
+        m_status = "Saved the import settings. Plants update now, other objects when they load next.";
     }
+    if (!ok) m_status = failureText("save the import settings of " + modelPath, error);
     if (ok && cookNow) {
         const fs::path& cacheDir = m_engine->assets().cooking().cacheDir;
         const Cooker* c = cookerFor(source);
         if (cacheDir.empty() || !c) {
-            m_status = "Saved; nothing to cook (no cook cache)";
+            m_status = "Saved the import settings. Processing is off in this project, so the original file is used.";
         } else {
             const Cooker::Result r = c->cook(source, c->cookedPath(cacheDir, modelPath), nullptr);
             ok = r.ok;
-            m_status = r.ok ? "Cooked " + modelPath + ": " + r.summary : "Cooking " + modelPath + " failed: " + r.error;
-            log::info("Editor: {}", m_status);
+            m_status = r.ok ? "Processed " + modelPath : failureText("process " + modelPath, r.error);
+            log::info("Editor: {} {}", m_status, r.summary);
         }
     }
-    if (!ok && m_status.rfind("Cooking", 0) != 0) m_status = "Can't save model settings: " + error;
     m_statusTime = 4.0f;
     return ok;
 }
@@ -444,7 +444,7 @@ bool Editor::saveAudioSettings(const std::string& soundPath, const AudioSettings
         error = e.what();
     }
     const bool ok = !file.empty() && writeSettingsFile(file, settings.toJson(), error);
-    m_status = ok ? "Saved " + file.filename().string() + " (used by its next cook)" : "Can't save sound settings: " + error;
+    m_status = ok ? "Saved the import settings. They apply the next time the sound is processed." : failureText("save the import settings of " + soundPath, error);
     m_statusTime = 3.0f;
     return ok;
 }
@@ -469,7 +469,7 @@ bool Editor::resetAssetSettings(const std::string& path)
     if (assetTypeOf(path) == AssetType::Texture) m_engine->assets().reloadTexture(path);
     if (assetTypeOf(path) == AssetType::Model) m_engine->assets().forgetModel(path);
     if (m_thumbnails) m_thumbnails->forget(path);
-    m_status = "Removed " + file.filename().string() + " (default settings)";
+    m_status = "Back to the default import settings for " + path;
     m_statusTime = 3.0f;
     return true;
 }

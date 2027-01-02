@@ -27,6 +27,24 @@ inline std::string lowerExtension(const std::string& path)
     return ext;
 }
 
+/// "1 object", "3 objects".
+inline std::string counted(size_t n, const std::string& one) { return std::to_string(n) + " " + one + (n == 1 ? "" : "s"); }
+
+/// What people call a type, within a sentence: "SpotLight" -> "spot light". Its title if it has one.
+inline std::string nameInText(const TypeInfo& type)
+{
+    std::string out;
+    for (const char c : type.title.empty() ? type.name : type.title) {
+        const bool upper = std::isupper(static_cast<unsigned char>(c)) != 0;
+        if (upper && !out.empty() && std::islower(static_cast<unsigned char>(out.back()))) out += ' ';
+        out += c;
+    }
+    // (A word in capitals, as in "LOD group", stays.)
+    for (size_t i = 0; i < out.size(); ++i)
+        if ((i == 0 || out[i - 1] == ' ') && !(i + 1 < out.size() && std::isupper(static_cast<unsigned char>(out[i + 1])))) out[i] = char(std::tolower(static_cast<unsigned char>(out[i])));
+    return out;
+}
+
 /// Files the list of assets leaves out: settings files next to assets,
 /// glTF buffers, temporaries and hidden files (".x").
 inline bool hiddenAssetFile(const std::string& path)

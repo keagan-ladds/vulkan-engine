@@ -840,31 +840,36 @@ std::vector<FieldChoice> jointChoices(const T& ik)
 void registerAnimationTypes(TypeRegistry& r)
 {
     r.add<Animator>("Animator", [](TypeBuilder<Animator>& t) {
-        t.category("Animation");
-        t.field("clip", &Animator::clip).choicesOf<Animator>(clipChoices, true).tooltip("played on start (empty = the model's first clip)");
-        t.field("speed", &Animator::speed).range(0.0f, 10.0f).speed(0.01f);
-        t.field("playOnStart", &Animator::playOnStart);
+        t.category("Animation").about("Plays an animated model's animations.");
+        t.field("clip", &Animator::clip).label("Animation").choicesOf<Animator>(clipChoices, true).tooltip("The animation to start with. Empty uses the model's first.");
+        t.field("speed", &Animator::speed).range(0.0f, 10.0f).speed(0.01f).tooltip("How fast all animations play. 1 is as made, 2 is twice as fast, 0 stands still.");
+        t.field("playOnStart", &Animator::playOnStart).label("Start automatically").tooltip("Plays the animation as soon as the object appears. Off waits for game code.");
     });
     r.add<FootIK>("FootIK", [](TypeBuilder<FootIK>& t) {
-        t.category("Animation");
-        t.field("hipsJoint", &FootIK::hipsJoint).choicesOf<FootIK>(jointChoices<FootIK>, true);
-        t.field("leftUpper", &FootIK::leftUpper).choicesOf<FootIK>(jointChoices<FootIK>, true);
-        t.field("leftMiddle", &FootIK::leftMiddle).choicesOf<FootIK>(jointChoices<FootIK>, true);
-        t.field("leftFoot", &FootIK::leftFoot).choicesOf<FootIK>(jointChoices<FootIK>, true);
-        t.field("rightUpper", &FootIK::rightUpper).choicesOf<FootIK>(jointChoices<FootIK>, true);
-        t.field("rightMiddle", &FootIK::rightMiddle).choicesOf<FootIK>(jointChoices<FootIK>, true);
-        t.field("rightFoot", &FootIK::rightFoot).choicesOf<FootIK>(jointChoices<FootIK>, true);
-        t.field("maxStep", &FootIK::maxStep).range(0.0f, 2.0f).speed(0.01f);
-        t.field("weight", &FootIK::weight).range(0.0f, 1.0f).speed(0.01f);
+        t.category("Animation").title("Foot IK").about("Puts a walking character's feet on slopes and steps. Goes next to the Animator.");
+        t.field("weight", &FootIK::weight).label("Strength").range(0.0f, 1.0f).speed(0.01f).tooltip("How much the feet follow the ground. 0 is the animation as it is.");
+        t.field("maxStep", &FootIK::maxStep).label("Highest step").unit("m").range(0.0f, 2.0f).speed(0.01f)
+            .tooltip("The farthest a foot moves up or down to reach the ground.");
+        t.field("hipsJoint", &FootIK::hipsJoint).header("Joints").label("Hips").choicesOf<FootIK>(jointChoices<FootIK>, true)
+            .tooltip("The joint that is lowered when a foot has to reach down.");
+        t.field("leftUpper", &FootIK::leftUpper).label("Left thigh").choicesOf<FootIK>(jointChoices<FootIK>, true).tooltip("The joint at the top of the left leg.");
+        t.field("leftMiddle", &FootIK::leftMiddle).label("Left knee").choicesOf<FootIK>(jointChoices<FootIK>, true).tooltip("The joint where the left leg bends.");
+        t.field("leftFoot", &FootIK::leftFoot).choicesOf<FootIK>(jointChoices<FootIK>, true).tooltip("The joint at the left ankle.");
+        t.field("rightUpper", &FootIK::rightUpper).label("Right thigh").choicesOf<FootIK>(jointChoices<FootIK>, true).tooltip("The joint at the top of the right leg.");
+        t.field("rightMiddle", &FootIK::rightMiddle).label("Right knee").choicesOf<FootIK>(jointChoices<FootIK>, true).tooltip("The joint where the right leg bends.");
+        t.field("rightFoot", &FootIK::rightFoot).choicesOf<FootIK>(jointChoices<FootIK>, true).tooltip("The joint at the right ankle.");
     });
     r.add<TwoBoneIK>("TwoBoneIK", [](TypeBuilder<TwoBoneIK>& t) {
-        t.category("Animation");
-        t.field("upperJoint", &TwoBoneIK::upperJoint).choicesOf<TwoBoneIK>(jointChoices<TwoBoneIK>, true);
-        t.field("middleJoint", &TwoBoneIK::middleJoint).choicesOf<TwoBoneIK>(jointChoices<TwoBoneIK>, true);
-        t.field("endJoint", &TwoBoneIK::endJoint).choicesOf<TwoBoneIK>(jointChoices<TwoBoneIK>, true);
-        t.field("target", &TwoBoneIK::target);
-        t.field("pole", &TwoBoneIK::pole);
-        t.field("weight", &TwoBoneIK::weight).range(0.0f, 1.0f).speed(0.01f);
+        t.category("Animation").title("Two-bone IK").about("Bends an arm or leg so that its hand or foot reaches a point. Goes next to the Animator.");
+        t.field("target", &TwoBoneIK::target).unit("m").tooltip("The place in the world, in meters, that the hand or foot reaches for.");
+        t.field("pole", &TwoBoneIK::pole).label("Bend direction")
+            .tooltip("Which way the knee or elbow points, along the model's axes. 0, 0, 1 is forward for most models.");
+        t.field("weight", &TwoBoneIK::weight).label("Strength").range(0.0f, 1.0f).speed(0.01f)
+            .tooltip("How far it reaches toward the target. 0 is the animation as it is.");
+        t.field("upperJoint", &TwoBoneIK::upperJoint).header("Joints").choicesOf<TwoBoneIK>(jointChoices<TwoBoneIK>, true)
+            .tooltip("The first joint: the thigh or the upper arm.");
+        t.field("middleJoint", &TwoBoneIK::middleJoint).choicesOf<TwoBoneIK>(jointChoices<TwoBoneIK>, true).tooltip("The joint that bends: the knee or the elbow.");
+        t.field("endJoint", &TwoBoneIK::endJoint).choicesOf<TwoBoneIK>(jointChoices<TwoBoneIK>, true).tooltip("The joint that reaches the target: the foot or the hand.");
     });
 }
 

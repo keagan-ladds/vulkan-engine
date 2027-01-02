@@ -16,8 +16,8 @@ void addTerrainMaps(Shell& shell, Form& form)
     using State = ve::Editor::TerrainMapsState;
     form.addSection("Terrain maps");
     form.addHint("Moisture, water, shade and slope, for plants that ask for them. Baked here, only read by the game.");
-    const auto setting = [&](const char* label, const char* name, float ve::TerrainMapSettings::*member, float min, float max, float speed, const char* tip) {
-        form.addValue({.label = label, .field = {.name = std::string("maps.") + name, .kind = ve::FieldKind::Float, .min = min, .max = max, .speed = speed, .tooltip = tip},
+    const auto setting = [&](const char* label, const char* name, float ve::TerrainMapSettings::*member, float min, float max, float speed, const char* unit, const char* tip) {
+        form.addValue({.label = label, .field = {.name = std::string("maps.") + name, .kind = ve::FieldKind::Float, .min = min, .max = max, .speed = speed, .unit = unit, .tooltip = tip},
                        .get = [&ed, terrain, member] {
                            const ve::Terrain* t = terrain();
                            return t ? ve::Json(ed.terrainMapSettings(*t).*member) : ve::Json();
@@ -30,10 +30,10 @@ void addTerrainMaps(Shell& shell, Form& form)
                            ed.setTerrainMapSettings(*t, s);
                        }});
     };
-    setting("Rainfall", "rainfall", &ve::TerrainMapSettings::rainfall, 0.0f, 1.0f, 0.005f, "Moisture everywhere, before water is counted (0..1)");
-    setting("Wet distance (m)", "wetDistance", &ve::TerrainMapSettings::wetDistance, 1.0f, 5000.0f, 1.0f, "Moisture falls to 37% this far from water");
-    setting("River area (km\u00b2)", "riverArea", &ve::TerrainMapSettings::riverArea, 0.0f, 1000.0f, 0.01f, "Low ground that this much land drains through counts as water, also where no river is drawn");
-    setting("Shade radius (m)", "shadeRadius", &ve::TerrainMapSettings::shadeRadius, 0.0f, 1024.0f, 1.0f, "How far away hills still shade the ground");
+    setting("Rainfall", "rainfall", &ve::TerrainMapSettings::rainfall, 0.0f, 1.0f, 0.005f, "", "Base moisture of the whole terrain, before nearby water is added. 0 is dry, 1 is wet.");
+    setting("Moisture reach", "wetDistance", &ve::TerrainMapSettings::wetDistance, 1.0f, 5000.0f, 1.0f, "m", "Distance over which the ground dries out away from water.");
+    setting("Stream threshold", "riverArea", &ve::TerrainMapSettings::riverArea, 0.0f, 1000.0f, 0.01f, "km\u00b2", "Low ground that drains more land than this counts as water, even without a river. Lower values add more streams.");
+    setting("Shade distance", "shadeRadius", &ve::TerrainMapSettings::shadeRadius, 0.0f, 1024.0f, 1.0f, "m", "Distance within which hills shade the ground.");
     const auto state = [&ed, terrain] {
         const ve::Terrain* t = terrain();
         return t ? ed.terrainMapsState(*t) : State::None;
@@ -41,7 +41,7 @@ void addTerrainMaps(Shell& shell, Form& form)
     form.addText([state] {
         switch (state()) {
         case State::None: return QString("Not baked yet");
-        case State::Checking: return QString("Comparing with the ground...");
+        case State::Checking: return QString("Checking for changes...");
         case State::Current: return QString("Up to date");
         case State::Baking: return QString("Baking...");
         default: return QString();
@@ -49,9 +49,9 @@ void addTerrainMaps(Shell& shell, Form& form)
     });
     form.addText([state, &ed] {
         const State s = state();
-        return s == State::OutOfDate ? QString("Out of date: the ground, the water or a setting changed") : s == State::Failed ? QString::fromStdString(ed.terrainMapsError()) : QString();
+        return s == State::OutOfDate ? QString("Out of date: the terrain, water or a setting has changed.") : s == State::Failed ? QString::fromStdString(ed.terrainMapsError()) : QString();
     }, true)->setObjectName("maps.problem");
-    form.addButtons({{"Bake maps", "Works them out for the ground, rivers and lakes as they are now",
+    form.addButtons({{"Bake maps", "Calculates moisture, slope, shade and other maps from the current terrain, rivers and lakes.",
                       [&ed, terrain] {
                           if (ve::Terrain* t = terrain()) ed.bakeTerrainMaps(*t);
                       },

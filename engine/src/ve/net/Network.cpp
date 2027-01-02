@@ -1537,23 +1537,28 @@ namespace ve {
 void registerNetworkTypes(TypeRegistry& r)
 {
     r.add<net::NetworkObject>("NetworkObject", [](TypeBuilder<net::NetworkObject>& t) {
-        t.category("Network");
-        t.field("despawnWithOwner", &net::NetworkObject::despawnWithOwner).tooltip("the owner left: the host removes it (else the host takes it over)");
-        t.field("relevanceRadius", &net::NetworkObject::relevanceRadius)
+        t.category("Network").about("Shares the object with every player in a multiplayer game. Other network components need it.");
+        t.field("despawnWithOwner", &net::NetworkObject::despawnWithOwner).label("Remove with owner")
+            .tooltip("Removes the object when the player who owns it leaves. Off gives it to the host.");
+        t.field("relevanceRadius", &net::NetworkObject::relevanceRadius).label("Update distance").unit("m")
             .range(-1.0f, 5000.0f)
-            .tooltip("only players whose view is this close (m) get its movement and state; 0 = everyone; -1 = the session's default");
-        t.field("replicateSaveState", &net::NetworkObject::replicateSaveState)
-            .tooltip("also send its save-game state (Saveable) from the host when it changes");
+            .tooltip("Only players this close get its movement and state. 0 is everyone, -1 uses the session's own setting.");
+        t.field("replicateSaveState", &net::NetworkObject::replicateSaveState).label("Share saved state")
+            .tooltip("Also sends what saved games store about it, such as felled trees, when it changes. Only for objects the host owns.");
     });
     r.add<net::NetworkTransform>("NetworkTransform", [](TypeBuilder<net::NetworkTransform>& t) {
-        t.category("Network");
-        t.field("sendRate", &net::NetworkTransform::sendRate).range(1.0f, 60.0f);
-        t.field("interpolationDelay", &net::NetworkTransform::interpolationDelay).range(0.0f, 0.5f).speed(0.005f);
-        t.field("teleportDistance", &net::NetworkTransform::teleportDistance).range(0.5f, 100.0f);
+        t.category("Network").about("Shows the object's movement to the other players. Needs a network object.");
+        t.field("sendRate", &net::NetworkTransform::sendRate).unit("/s").range(1.0f, 60.0f)
+            .tooltip("How often its position is sent while it moves. Higher is more exact but uses more data.");
+        t.field("interpolationDelay", &net::NetworkTransform::interpolationDelay).label("Smoothing delay").unit("s").range(0.0f, 0.5f).speed(0.005f)
+            .tooltip("How far behind other players see it. Higher hides a bad connection better.");
+        t.field("teleportDistance", &net::NetworkTransform::teleportDistance).unit("m").range(0.5f, 100.0f)
+            .tooltip("It jumps straight to its new place if it moved farther than this at once, instead of sliding there.");
     });
     r.add<net::NetworkAnimator>("NetworkAnimator", [](TypeBuilder<net::NetworkAnimator>& t) {
-        t.category("Network");
-        t.field("fade", &net::NetworkAnimator::fade).range(0.0f, 1.0f).speed(0.01f).tooltip("crossfade (s) when the clip changes");
+        t.category("Network").about("Shows the object's animations to the other players. Needs a network object and an animator.");
+        t.field("fade", &net::NetworkAnimator::fade).label("Blend time").unit("s").range(0.0f, 1.0f).speed(0.01f)
+            .tooltip("How long the other players see one animation change into the next. 0 switches at once.");
     });
 }
 

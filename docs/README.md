@@ -35,6 +35,8 @@ project cold and keep going.
 | [29-game-projects.md](29-game-projects.md) | Game projects and the standalone editor (`veditor`): a game as a folder of assets and code, C++ code reloaded while the editor runs, what is and isn't contained when it crashes, debugging, and packaging one optimised program |
 | [30-effects.md](30-effects.md) | Simulated smoke and fire (a trial: what it looks like, what it costs) and the plan for effects in stages |
 | [31-effect-files.md](31-effect-files.md) | Effect files and the effect editor: layers, modules and controls, playing effects from scenes and code, adding kinds of your own, what it costs |
+| [32-editor-text.md](32-editor-text.md) | Words and layout in the editor: how names, tooltips, groups, commands and messages are written |
+| [33-ai-agents.md](33-ai-agents.md) | AI agents in the editor: setting up the MCP server (`vemcp`) for Claude Code and others, what it allows, its tools, how a new feature becomes reachable |
 | [13-showcase.md](13-showcase.md) | The showcase scene: a savanna waystation dressed with CC0 photoscans, how its assets are processed and regenerated |
 | [12-outpost-kit.md](12-outpost-kit.md) | The sandbox's outpost kit: Blender-made buildings and props with three levels of detail, how they're generated, the test scene |
 | [18-perf-tests.md](18-perf-tests.md) | Performance tests that need a real GPU (standard shader variants: translucency, discard / early-Z), with scripts in `tools/perf` |

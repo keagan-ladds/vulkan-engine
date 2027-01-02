@@ -4,10 +4,26 @@
 #include "Shell.hpp"
 #include "Theme.hpp"
 
+#include <ve/audio/Ambience.hpp>
+#include <ve/audio/Audio.hpp>
+#include <ve/audio/Music.hpp>
 #include <ve/core/Engine.hpp>
 #include <ve/scene/Components.hpp>
+#include <ve/scene/MeshComponents.hpp>
 #include <ve/scene/Prefab.hpp>
 #include <ve/scene/Scene.hpp>
+#include <ve/scene/Spline.hpp>
+#include <ve/world/ProbePlacement.hpp>
+#include <ve/world/Terrain.hpp>
+#include <ve/world/Vegetation.hpp>
+#include <ve/world/WaterBody.hpp>
+#include <ve/world/WaterSurface.hpp>
+#include <vfx/Area.hpp>
+#include <vfx/EffectPlayer.hpp>
+#include <vfx/Fire.hpp>
+#include <vfx/Particles.hpp>
+#include <vfx/SceneEnvironment.hpp>
+#include <vfx/Water.hpp>
 
 #include <QDropEvent>
 #include <QHash>
@@ -19,11 +35,53 @@
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
+#include <algorithm>
+#include <functional>
+#include <iterator>
+#include <map>
+#include <string>
+#include <typeinfo>
+
 namespace veditor {
 
 namespace {
 
 quint64 idOf(const QTreeWidgetItem* item) { return item ? item->data(0, Qt::UserRole).toULongLong() : 0; }
+
+template <class... T, class From>
+bool isAny(const From& o) { return (dynamic_cast<const T*>(&o) || ...); }
+
+/// Icons for what an object has. With several, the first of these is shown.
+constexpr const char* kPartIcons[] = {"camera", "spline", "cube", "effect", "light", "sound", "probe", "empty"};
+
+/// The place in kPartIcons of a component's icon.
+size_t partIcon(const ve::Component& c)
+{
+    // (By the name of its class, as a game's own classes go and come back when its code is loaded.)
+    static std::map<std::string, size_t, std::less<>> known;
+    const char* name = typeid(c).name();
+    if (const auto it = known.find(name); it != known.end()) return it->second;
+    const size_t at = isAny<ve::Camera>(c)                                                                           ? 0
+                      : isAny<ve::Spline>(c)                                                                         ? 1
+                      : isAny<ve::MeshRenderer, ve::PrimitiveRenderer, ve::ModelInstance>(c)                         ? 2
+                      : isAny<vfx::ParticleEmitter, vfx::EffectPlayer, vfx::Fire, vfx::AreaEffect>(c)                ? 3
+                      : isAny<ve::PointLight, ve::SpotLight, ve::DirectionalLight>(c)                                ? 4
+                      : isAny<ve::AudioSource, ve::AudioZone, ve::MusicPlayer, ve::MusicZone, ve::AmbiencePlayer>(c) ? 5
+                      : isAny<ve::ReflectionProbe, ve::ReflectionProbeGrid>(c)                                       ? 6
+                                                                                                                     : 7;
+    return known.emplace(name, at).first->second;
+}
+
+/// The icon of an object that is something by itself, else null.
+const char* ownIcon(const ve::GameObject& o)
+{
+    if (typeid(o) == typeid(ve::GameObject)) return nullptr;
+    if (isAny<ve::Terrain>(o)) return "terrain";
+    if (isAny<ve::River, ve::Lake, ve::WaterSurface, vfx::Water>(o)) return "water";
+    if (isAny<ve::Foliage, ve::GrassLayer>(o)) return "plant";
+    if (isAny<vfx::SceneEnvironment>(o)) return "environment";
+    return nullptr;
+}
 
 class Tree : public QTreeWidget {
 public:
@@ -77,7 +135,7 @@ public:
         m_filter = new QLineEdit;
         m_filter->setObjectName("hierarchyFilter");
         m_filter->setPlaceholderText("Search by name, or t:Light");
-        m_filter->setToolTip("Words in the name. t:Name matches an object's class or components: \"t:light\" finds every light.");
+        m_filter->setToolTip("Finds objects by name. Type t: to search by type instead, such as t:light for every light.");
         m_filter->setClearButtonEnabled(true);
         m_filter->setMaxLength(63);
         m_tree = new Tree(shell);
@@ -115,14 +173,12 @@ private:
 
     Row rowOf(ve::GameObject& o, quint64 parent)
     {
-        const char* icon = "empty";
-        for (const auto& c : o.components()) {
-            if (c->isRemoved()) continue;
-            if (dynamic_cast<ve::PointLight*>(c.get()) || dynamic_cast<ve::SpotLight*>(c.get()) || dynamic_cast<ve::DirectionalLight*>(c.get())) icon = "light";
-            else if (dynamic_cast<ve::Camera*>(c.get())) icon = "camera";
-            else if (dynamic_cast<ve::MeshRenderer*>(c.get())) icon = "cube";
-            else continue;
-            break;
+        const char* icon = ownIcon(o);
+        if (!icon) {
+            size_t part = std::size(kPartIcons) - 1;
+            for (const auto& c : o.components())
+                if (!c->isRemoved()) part = std::min(part, partIcon(*c));
+            icon = kPartIcons[part];
         }
         const int look = !o.persistent ? 3 : !o.activeSelf() ? 2 : o.getComponent<ve::PrefabInstance>() ? 1 : 0;
         return {o.id(), parent, QString::fromStdString(o.name()), look, icon};
@@ -251,9 +307,9 @@ private:
             ve::GameObject* o = scene().findById(idOf(item));
             if (o && !o->persistent && ve::TypeRegistry::get().of(*o)) {
                 menu.addSeparator();
-                menu.addAction("Save it in the scene", [this, id = o->id()] {
+                menu.addAction("Keep in scene", [this, id = o->id()] {
                     if (ve::GameObject* made = scene().findById(id)) m_editor.makePersistent(*made);
-                })->setToolTip("It was made by the game's code");
+                })->setToolTip("This object was created by the game's code. Keeping it saves it with the scene.");
             }
         } else {
             menu.addAction(m_shell.action("create.Empty"));

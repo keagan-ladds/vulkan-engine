@@ -76,4 +76,22 @@ void forgetProject(const fs::path& folder)
     writeRecent(list);
 }
 
+bool agentsAllowed()
+{
+    if (const auto set = ve::env::get("VEDITOR_MCP"); set && !set->empty()) return *set != "0";
+    std::ifstream in(settingsFolder() / "agents.json");
+    const ve::Json j = in ? ve::Json::parse(in, nullptr, false) : ve::Json();
+    return j.is_object() && j.value("allowed", ve::Json()) == true;
+}
+
+bool allowAgents(bool allow)
+{
+    std::error_code ec;
+    fs::create_directories(settingsFolder(), ec);
+    std::ofstream out(settingsFolder() / "agents.json");
+    out << ve::Json{{"allowed", allow}}.dump(2) << '\n';
+    out.close();
+    return out.good();
+}
+
 } // namespace veditor

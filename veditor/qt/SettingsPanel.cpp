@@ -30,10 +30,10 @@ class SettingsPanel : public QWidget {
 public:
     explicit SettingsPanel(Shell& shell) : m_shell(shell), m_session(shell.session()), m_project(shell.session().project())
     {
-        auto* about = new QLabel("For the whole game. A scene's own fog, clouds and sky: Scene > Environment.");
+        auto* about = new QLabel("Settings for the whole game. Sky, clouds and fog belong to each scene: see Scene > Environment.");
         about->setObjectName("dim");
         about->setWordWrap(true);
-        m_restart = new QLabel("Some changes show in the editor after a restart. Play has them now.");
+        m_restart = new QLabel("Some changes appear in the editor after a restart. The game uses them right away.");
         m_restart->setObjectName("notice");
         m_restart->setWordWrap(true);
         m_restart->hide();
@@ -51,7 +51,7 @@ public:
         }
         tabs->addTab(m_game, "Game");
         tabs->addTab(m_effects, "Effects");
-        tabs->addTab(m_renderer, "Renderer");
+        tabs->addTab(m_renderer, "Graphics");
         auto* layout = new QVBoxLayout(this);
         layout->setContentsMargins(0, 0, 0, 0);
         layout->setSpacing(0);
@@ -70,7 +70,7 @@ private:
     {
         const bool saved = m_session.settings().apply();
         m_error->setVisible(!saved);
-        if (!saved) m_error->setText("Not saved: " + QString::fromStdString(m_session.settings().error()));
+        if (!saved) m_error->setText("Settings could not be saved: " + QString::fromStdString(m_session.settings().error()));
         m_restart->setVisible(m_needsRestart);
     }
 
@@ -95,22 +95,22 @@ private:
         ve::GameProject& p = m_project;
         m_game->clear();
         m_game->addValue({.label = "Name",
-                          .field = {.name = "name", .kind = FieldKind::String, .tooltip = "The window's title, the name of the packaged program, and of the folder with the player's saves and settings."},
+                          .field = {.name = "name", .kind = FieldKind::String, .tooltip = "Used for the window title, the packaged program, and the folder with players' saves and settings."},
                           .get = [&p] { return Json(p.name); },
                           .set = [&p](const Json& v) {
                               if (const std::string name = QString::fromStdString(v.get<std::string>()).trimmed().toStdString(); !name.empty()) p.name = name;
                           }});
-        m_game->addValue({.label = "Start scene", .field = {.name = "startScene", .kind = FieldKind::Enum, .enumNames = m_scenes, .tooltip = "What the game opens first."},
+        m_game->addValue({.label = "Start scene", .field = {.name = "startScene", .kind = FieldKind::Enum, .enumNames = m_scenes, .tooltip = "Scene the game opens with."},
                           .get = [this, &p] { return Json(int(std::find(m_scenes.begin(), m_scenes.end(), p.startScene) - m_scenes.begin())); },
                           .set = [this, &p](const Json& v) { p.startScene = m_scenes[v.get<size_t>()]; }});
-        m_game->addSection("The game's window");
-        m_game->addValue({.label = "Starts as",
-                          .field = {.name = "windowMode", .kind = FieldKind::Enum, .enumNames = {"A window", "Borderless", "Fullscreen"},
-                                    .tooltip = "Borderless covers the display at the desktop's resolution; Fullscreen can switch it to another.\nWhat a player starts with. What they choose in the game's own options (ve::saveVideoSettings) comes first."},
+        m_game->addSection("Window");
+        m_game->addValue({.label = "Window mode",
+                          .field = {.name = "windowMode", .kind = FieldKind::Enum, .enumNames = {"Windowed", "Borderless", "Fullscreen"},
+                                    .tooltip = "How the game starts for a new player. Borderless fills the screen at desktop resolution, Fullscreen can change the resolution."},
                           .get = [&p] { return Json(int(p.windowMode)); },
                           .set = [&p](const Json& v) { p.windowMode = ve::WindowMode(v.get<int>()); }});
         auto sized = [&p] { return p.windowMode != ve::WindowMode::Borderless; };
-        m_game->addValue({.label = "The display's resolution", .field = {.name = "automatic", .kind = FieldKind::Bool, .tooltip = "Fullscreen takes the player's display as it is; a window takes three quarters of it."},
+        m_game->addValue({.label = "Match display resolution", .field = {.name = "automatic", .kind = FieldKind::Bool, .tooltip = "Uses the player's display resolution in fullscreen, or three quarters of it in a window."},
                           .get = [&p] { return Json(p.width == 0); },
                           .set = [&p](const Json& v) {
                               p.width = v.get<bool>() ? 0 : 1600;
@@ -118,7 +118,7 @@ private:
                           },
                           .enabled = sized});
         auto size = [&](const char* label, const char* name, int& value, float least) {
-            m_game->addValue({.label = label, .field = {.name = name, .kind = FieldKind::Int, .min = 0.0f, .max = 16384.0f, .speed = 1.0f, .tooltip = "Pixels"},
+            m_game->addValue({.label = label, .field = {.name = name, .kind = FieldKind::Int, .min = 0.0f, .max = 16384.0f, .speed = 1.0f, .unit = "px", .tooltip = "Size of the game's window in pixels."},
                               .get = [&value] { return Json(value); },
                               .set = [&value, least](const Json& v) { value = std::max(int(least), v.get<int>()); },
                               .enabled = [&p, sized] { return sized() && p.width != 0; }});
@@ -131,7 +131,7 @@ private:
     void fillEffects()
     {
         ve::GameProject& p = m_project;
-        m_effects->addValue({.label = "Sky and effects", .field = {.name = "effects", .kind = FieldKind::Bool, .tooltip = "The engine's sky, clouds, fog and the effects below. Off: a black background and none of their cost."},
+        m_effects->addValue({.label = "Sky and effects", .field = {.name = "effects", .kind = FieldKind::Bool, .tooltip = "Draws the sky, clouds, fog and the effects below. Off leaves a black background."},
                              .get = [&p] { return Json(p.effects); },
                              .set = [this, &p](const Json& v) {
                                  p.effects = v.get<bool>();
@@ -143,7 +143,7 @@ private:
                 const ve::RenderPass* running = m_shell.engine().renderer().graph().findPass(name);
                 return running && running->enabled ? QString("%1 ms").arg(double(running->gpuTimeMs), 0, 'f', 2) : QString();
             };
-            m_effects->addValue({.label = QString::fromStdString(pass.name), .field = {.name = "pass." + pass.name, .kind = FieldKind::Bool, .tooltip = pass.tooltip + "\nThe time is what it costs the GPU per frame, in the view as it is now."},
+            m_effects->addValue({.label = QString::fromStdString(pass.name), .field = {.name = "pass." + pass.name, .kind = FieldKind::Bool, .tooltip = pass.tooltip + "\nThe number is its GPU time per frame in the current view."},
                                  .get = [&p, pass] {
                                      const auto it = p.passes.find(pass.name);
                                      return Json(it != p.passes.end() ? it->second : pass.standard);
@@ -167,13 +167,14 @@ private:
                 return choice ? Json(int(std::find(s.choices.begin(), s.choices.end(), v.get<std::string>()) - s.choices.begin())) : v;
             };
             FieldInfo field{.name = s.key, .kind = s.kind == Kind::Bool ? FieldKind::Bool : s.kind == Kind::Int ? FieldKind::Int : choice ? FieldKind::Enum : FieldKind::Float,
-                            .min = s.min, .max = s.max, .speed = s.kind == Kind::Int ? 0.1f : (s.max - s.min) * 0.002f, .enumNames = s.choices,
-                            .tooltip = s.tooltip + (s.restart ? "\nThe editor shows a change after a restart." : "")};
+                            .min = s.min, .max = s.max, .speed = s.kind == Kind::Int ? 0.1f : (s.max - s.min) * 0.002f, .enumNames = s.names, .unit = s.unit, .zero = s.zero,
+                            .tooltip = s.tooltip + (s.restart ? "\nTakes effect after the editor is restarted." : "")};
             m_renderer->addValue({.label = QString::fromStdString(s.label), .field = std::move(field), .get = [this, shown] { return shown(m_project.renderer); },
                                   .set = [this, &s, choice](const Json& v) {
                                       s.set(m_project.renderer, choice ? Json(s.choices[v.get<size_t>()]) : v);
                                       m_needsRestart |= s.restart;
                                   },
+                                  .enabled = [this, &s] { return !s.usable || s.usable(m_project.renderer); },
                                   .standard = shown(defaults)});
         }
     }

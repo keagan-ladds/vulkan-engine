@@ -268,21 +268,25 @@ void registerEffectPlayer()
     ve::TypeRegistry::get().add<ImpactTable>("Impacts", [](ve::TypeBuilder<ImpactTable>& t) {
         t.category("Effects").asset({.extension = ".impacts", .title = "Impacts", .folder = "effects", .badge = "HIT", .color = {0.92f, 0.45f, 0.35f},
                                      .about = "Which effect something makes on which surface."});
-        t.field("surfaces", &ImpactTable::surfaces).texts(";", '=', "effect").assets(".effect").tooltip("By the names of the physics surfaces.");
-        t.field("water", &ImpactTable::water).assets(".effect").tooltip("Rivers, lakes and the sea; empty = nothing plays.");
-        t.field("otherwise", &ImpactTable::otherwise).assets(".effect").tooltip("Any other surface; empty = nothing plays.");
+        t.about("Which effect something makes on which surface.");
+        t.field("surfaces", &ImpactTable::surfaces).texts(";", '=', "effect").assets(".effect")
+            .tooltip("The effect for each physics surface, by the surface's name.");
+        t.field("water", &ImpactTable::water).assets(".effect").tooltip("The effect on rivers, lakes and the sea. Empty plays nothing.");
+        t.field("otherwise", &ImpactTable::otherwise).assets(".effect").label("Other surfaces")
+            .tooltip("The effect on any surface not listed. Empty plays nothing.");
     });
     ve::TypeRegistry::get().add<EffectPlayer>("EffectPlayer", [](ve::TypeBuilder<EffectPlayer>& t) {
         using P = EffectPlayer;
-        t.category("Effects");
-        t.field("effect", &P::effect).assets(".effect");
-        t.field("playOnStart", &P::playOnStart).tooltip("Plays from the beginning. One that repeats plays in the editor too.");
-        t.field("size", &P::size).range(0.01f, 100.0f).speed(0.01f).tooltip("Everything this much larger.");
-        t.field("strength", &P::strength).range(0.0f, 20.0f).speed(0.01f).tooltip("This many times the particles and the light.");
-        t.field("tint", &P::tint).color();
-        t.field("controls", &P::controls).weights("value", 0.0f, 10.0f, 1.0f).choicesOf<P>(controlChoices).tooltip("What the effect offers to change.");
-        t.field("destroyWhenDone", &P::destroyWhenDone).tooltip("The object goes when the effect is over.");
-        t.field("seed", &P::seed).tooltip("The same number plays the same way each time; 0 = always another.");
+        t.category("Effects").about("Plays an effect file where the object is. The object's Y axis is the effect's up.");
+        t.field("effect", &P::effect).assets(".effect").tooltip("The effect file to play.");
+        t.field("playOnStart", &P::playOnStart).label("Start automatically").tooltip("Plays when the game starts. A looping effect also plays in the editor.");
+        t.field("size", &P::size).range(0.01f, 100.0f).speed(0.01f).label("Scale").tooltip("Makes the whole effect larger or smaller. 1 is as made.");
+        t.field("strength", &P::strength).range(0.0f, 20.0f).speed(0.01f).tooltip("Multiplies the particles and the light. 1 is as made.");
+        t.field("tint", &P::tint).color().tooltip("Multiplies the colors of the effect. White leaves them as they are.");
+        t.field("controls", &P::controls).weights("value", 0.0f, 10.0f, 1.0f).choicesOf<P>(controlChoices)
+            .tooltip("The settings this effect file offers to change, each with its value.");
+        t.field("destroyWhenDone", &P::destroyWhenDone).tooltip("Removes the object from the game when the effect is over.").header("Advanced", true);
+        t.field("seed", &P::seed).label("Random seed").tooltip("The same number plays the effect the same way each time. 0 makes every time different.");
     });
 }
 

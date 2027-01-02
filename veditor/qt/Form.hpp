@@ -24,6 +24,12 @@ namespace veditor {
 
 /// "castShadows" -> "Cast shadows".
 QString readable(const std::string& name);
+/// What people call a field: its label, or its name in words.
+QString labelOf(const ve::FieldInfo& field);
+/// The unit that belongs after the label: the three numbers of a vec3 have no room for it ("" = none).
+QString unitOf(const ve::FieldInfo& field);
+/// What people call a type: its title, or its name in words.
+QString titleOf(const ve::TypeInfo& type);
 
 /// A heading with rows under it. A click on the heading hides them.
 class Section : public QWidget {
@@ -33,14 +39,27 @@ public:
     /// The heading's row, for more widgets at its end.
     QHBoxLayout* bar() { return m_bar; }
     /// Adds a labelled widget. Its property "label" is the QLabel.
-    void addRow(const QString& name, QWidget* widget, const QString& tip = {});
+    /// @param unit what its numbers are in, after the name, for widgets that don't show it themselves ("" = none)
+    void addRow(const QString& name, QWidget* widget, const QString& tip = {}, const QString& unit = {});
     /// Adds a widget over the whole width.
     void addWide(QWidget* widget);
+    /// Starts a group with a heading that opens and closes it: rows go into the newest one.
+    /// @param closed it is closed until the user opens it
+    void addGroup(const QString& title, bool closed = false);
 
 private:
+    /// A heading and the rows under it.
+    struct Group {
+        QString key; ///< Its name in m_closed.
+        QToolButton* title;
+        std::vector<QWidget*> rows;
+    };
     void setOpen(bool open);
+    void setGroupOpen(size_t group, bool open);
+    void addToGroup(QWidget* widget);
 
     std::set<QString>& m_closed;
+    std::vector<Group> m_groups;
     QString m_title;
     QHBoxLayout* m_bar;
     QToolButton* m_arrow;
@@ -56,6 +75,10 @@ struct FormButton {
     std::function<bool()> enabled;  ///< Whether it can be used now (empty: always).
     std::function<bool()> checked;  ///< Whether it is on, for one of several modes (empty: it isn't).
 };
+
+/// Turns a field and the name in front of it on or off.
+/// @param on false greys both out
+void enableRow(FieldWidget& widget, bool on);
 
 /// One value of a Form.
 struct FormValue {
@@ -83,8 +106,9 @@ public:
     Section* addSection(const QString& title, bool closed = false);
     /// Adds a value. Before the first section it starts one without a heading.
     void addValue(FormValue value);
-    /// Adds a small heading in the section.
-    void addHeading(const QString& text);
+    /// Starts a group in the section: a small heading that opens and closes what is added after it.
+    /// @param closed it is closed until the user opens it
+    void addHeading(const QString& text, bool closed = false);
     /// Adds a line of text that refresh() asks for again. An empty one takes no room.
     /// @param problem in the colour of a warning
     QLabel* addText(std::function<QString()> text, bool problem = false);

@@ -27,7 +27,7 @@ void Editor::previousAsset()
 bool Editor::saveAsset(const std::string& path)
 {
     const bool ok = DataAssets::save(path);
-    showStatus(ok ? "Saved " + path : "Can't write " + path);
+    showStatus(ok ? "Saved " + path : failureText("save " + path, "the file can't be written"));
     return ok;
 }
 
@@ -35,9 +35,10 @@ bool Editor::createAsset(const std::string& path) { return createAsset(path, Ass
 
 bool Editor::createAsset(const std::string& path, const Json& content)
 {
-    const bool ok = AssetDocument::kindOf(path) != AssetDocument::Kind::None && !DataAssets::exists(path) && DataAssets::create(path, content);
+    const bool known = AssetDocument::kindOf(path) != AssetDocument::Kind::None, taken = DataAssets::exists(path);
+    const bool ok = known && !taken && DataAssets::create(path, content);
     if (ok) m_browserScanAge = 1e9f; // list it
-    showStatus(ok ? "Created " + path : "Can't make " + path);
+    showStatus(ok ? "Created " + path : failureText("create " + path, !known ? "files of this type can't be created here" : taken ? "a file with this name exists already" : "the file can't be written"));
     return ok;
 }
 

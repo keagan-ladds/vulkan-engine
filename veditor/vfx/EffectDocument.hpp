@@ -61,6 +61,8 @@ public:
     Json value(Place place, const ve::FieldInfo& field) const;
     /// What a new one has.
     Json standard(Place place, const ve::FieldInfo& field) const;
+    /// Whether a field has an effect with the other values that are there.
+    bool usable(Place place, const ve::FieldInfo& field) const;
     /// Changes a field. Changes of the same one are one undo step until finish().
     void setValue(Place place, const ve::FieldInfo& field, const Json& value);
 

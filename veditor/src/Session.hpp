@@ -55,9 +55,12 @@ public:
     Session(ve::GameProject project, ve::Engine& engine, ve::EditorHost host);
 
     std::optional<std::filesystem::path> next; ///< The project to open after this one.
+    bool leftAlone = false; ///< closeUnsaved() was called: close() has nothing more to do.
 
     /// The editor ends normally: nothing to recover next time.
     void close();
+    /// The editor ends without anybody there to ask about unsaved changes: the next start offers them.
+    void closeUnsaved();
     /// Starts the game in a window and a process of its own, where nothing it does can hurt the
     /// editor (Editor::play() plays in the editor's view). Needs GameRun::available().
     void playStandalone();
@@ -79,6 +82,10 @@ public:
     std::string codeState() const;                                 ///< How the code's build is, for people.
     /// The scene of the last session waits for recover(), and the start scene is open: ask now.
     bool askRecovery() const;
+    bool opened() const { return m_opened; }                       ///< The project's first scene was opened, or is loading.
+    /// Whether the newest code is built (or failed to) and in use.
+    /// @param looks the build's unchangedLooks() at a time before which every change of the code counts
+    bool codeSettled(uint32_t looks) const;
     void stopGame() { m_game.stop(); }                             ///< Ends that game.
     int codeVersion() const { return m_code.version(); }           ///< How many times code was loaded.
     const std::string& codeError() const { return m_code.error(); } ///< Why the last load failed.
@@ -106,6 +113,7 @@ private:
     void showCodeState(); ///< Says so when what is played isn't the newest code.
     void loadCode();
     void openStartScene();
+    bool unsaved() const; ///< The scene or a data file has changes that aren't written.
     void writeRecovery();
     void writeEditorFiles();
     std::filesystem::path recoveryFile() const { return m_project.generated() / "recovery" / "scene.json"; }

@@ -15,18 +15,18 @@ namespace ve::worldgen {
 std::string whatIsWrong(const std::filesystem::path& worlds, const NewWorld& world)
 {
     const std::string& name = world.name;
-    if (name.empty()) return "The world needs a name.";
+    if (name.empty()) return "Enter a name.";
     for (const char c : name)
-        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == ' ' || c == '_' || c == '-')) return "The name can have letters, digits, spaces, _ and - only.";
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == ' ' || c == '_' || c == '-')) return "The name can only contain letters, digits, spaces, _ and -.";
     if (name.front() == ' ' || name.back() == ' ') return "The name can't start or end with a space.";
     std::error_code ec;
-    if (std::filesystem::exists(worlds / name, ec)) return "There is a world called \"" + name + "\" already.";
-    if (!(world.size >= 512.0f && world.size <= 16384.0f) || std::fmod(world.size, 256.0f) != 0.0f) return "The size has to be a multiple of 256 m, from 512 to 16384.";
-    if (!(world.highest >= 50.0f && world.highest <= 5000.0f)) return "The highest ground has to be from 50 to 5000 m.";
-    if (world.biomes.size() > 255) return "A world has 255 biomes at most.";
+    if (std::filesystem::exists(worlds / name, ec)) return "A world named \"" + name + "\" already exists.";
+    if (!(world.size >= 512.0f && world.size <= 16384.0f) || std::fmod(world.size, 256.0f) != 0.0f) return "The size must be a multiple of 256 m, from 512 to 16384 m.";
+    if (!(world.highest >= 50.0f && world.highest <= 5000.0f)) return "The maximum height must be from 50 to 5000 m.";
+    if (world.biomes.size() > 255) return "A world can have up to 255 biomes.";
     std::set<std::string> seen;
     for (const std::string& b : world.biomes)
-        if (b.empty() || !seen.insert(b).second) return b.empty() ? "A biome has no name." : "Two biomes are called \"" + b + "\".";
+        if (b.empty() || !seen.insert(b).second) return b.empty() ? "A biome has no name." : "Two biomes are named \"" + b + "\".";
     return {};
 }
 

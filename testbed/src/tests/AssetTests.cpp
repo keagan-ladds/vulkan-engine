@@ -61,6 +61,10 @@ class Files : public Test {
         if (ctx.frame() < 5) return;
         ctx.check("an edit of the file's data shows on the material in use", std::abs(m_material->vector(1).x - 0.25f) < 1e-4f, fmt(m_material->vector(1).x, 2));
         ve::DataAssets::revert(m_path);
+        ctx.check("a file that is read isn't broken", !ve::DataAssets::broken(m_path));
+        write("leaf.material", R"({"roughness": 0.5,,})");
+        ve::DataAssets::revert(m_path);
+        ctx.check("one that can't be parsed says so and keeps what was read before", ve::DataAssets::broken(m_path) && ve::DataAssets::get(m_path)->contains("roughness"));
         ctx.pass();
     }
 };

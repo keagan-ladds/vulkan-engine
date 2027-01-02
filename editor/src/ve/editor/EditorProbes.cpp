@@ -113,15 +113,15 @@ void Editor::updateProbeBalls()
 std::string Editor::probeProblem(const ReflectionProbe& probe) const
 {
     const std::string inside = blockedBy(*m_engine, probe);
-    return inside.empty() ? inside : "The capture point is inside or against " + inside + ":\nmove captureOffset into open air.";
+    return inside.empty() ? inside : "The capture point is inside or touches " + inside + ". Change Capture point to move it into open air.";
 }
 
 std::string Editor::probeState(const ReflectionProbe& probe) const
 {
     const auto* pass = m_engine->renderer().graph().findPass<ReflectionProbePass>();
-    if (!pass) return "The renderer has no reflection probes";
-    if (pass->ready(&probe)) return "Captured (" + std::to_string(pass->faceSize()) + " texels a face)";
-    return "Not captured yet (the " + std::to_string(m_engine->renderer().settings().reflectionProbes.maxActive) + " probes nearest the camera are)";
+    if (!pass) return "Reflection probes aren't available.";
+    if (pass->ready(&probe)) return "Captured at " + std::to_string(pass->faceSize()) + " x " + std::to_string(pass->faceSize()) + " pixels per side.";
+    return "Not captured yet. Only the " + std::to_string(m_engine->renderer().settings().reflectionProbes.maxActive) + " probes nearest the camera are.";
 }
 
 void Editor::captureProbes()

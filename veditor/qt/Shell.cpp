@@ -74,7 +74,7 @@ Shell::Shell(ve::Engine& engine, Session& session, Viewport* viewport) : m_engin
     statusBar()->addPermanentWidget(m_activity);
     statusBar()->addPermanentWidget(m_scene);
     statusBar()->addPermanentWidget(m_speed);
-    for (const char* name : {"File", "Edit", "Create", "Assets", "Scene", "Code", "Game", "View", "Window"}) menuFor(name);
+    for (const char* name : {"File", "Edit", "Create", "Transform", "Assets", "Scene", "Code", "Game", "View", "Window", "Help"}) menuFor(name);
 
     m_viewport->onTitle = [this](const std::string& title) { setWindowTitle(QString::fromStdString(title)); };
     addPanel({.id = "scene", .title = "Scene", .area = Area::Center,
@@ -97,17 +97,29 @@ ve::Editor& Shell::editor() { return *ve::Editor::of(m_engine); }
 
 ads::CDockWidget* Shell::dock(const QString& id) const { return m_docks->findDockWidget(id); }
 
+void Shell::addToWindowMenu(QAction* action)
+{
+    QMenu* menu = menuFor("Window");
+    const QList<QAction*> all = menu->actions();
+    const qsizetype reset = all.indexOf(m_actions.value("window.reset"));
+    menu->insertAction(reset > 0 ? all[reset - 1] : nullptr, action); // (over the line before "Reset layout")
+}
+
 void Shell::addPanel(Panel panel)
 {
     auto* widget = new ads::CDockWidget(m_docks, panel.title);
     widget->setObjectName(panel.id);
-    widget->setWidget(panel.make(*this), ads::CDockWidget::ForceNoScrollArea);
-    widget->setMinimumSizeHintMode(ads::CDockWidget::MinimumSizeHintFromContent);
+    QWidget* content = panel.make(*this);
+    widget->setWidget(content, ads::CDockWidget::ForceNoScrollArea);
+    // (At the sides, a column of names and fields has to fit: narrower, its right half would be cut off.)
+    const bool column = panel.area == Area::Left || panel.area == Area::LeftBottom || panel.area == Area::Right;
+    if (column) content->setMinimumSize(290, 100);
+    widget->setMinimumSizeHintMode(column ? ads::CDockWidget::MinimumSizeHintFromContentMinimumSize : ads::CDockWidget::MinimumSizeHintFromContent);
     if (!panel.closable) widget->setFeature(ads::CDockWidget::DockWidgetClosable, false);
     if (panel.area == Area::Window) {
         m_docks->addDockWidgetFloating(widget)->resize(panel.size);
         widget->toggleView(false);
-        menuFor("Window")->addAction(widget->toggleViewAction());
+        addToWindowMenu(widget->toggleViewAction());
         m_panels.push_back(std::move(panel));
         return;
     }
@@ -122,9 +134,25 @@ void Shell::addPanel(Panel panel)
         m_docks->addDockWidget(beside ? ads::BottomDockWidgetArea : ads::LeftDockWidgetArea, widget, beside);
     } else if (beside) m_docks->addDockWidget(ads::CenterDockWidgetArea, widget, beside);
     else m_docks->addDockWidget(side, widget);
-    menuFor("Window")->addAction(widget->toggleViewAction());
+    addToWindowMenu(widget->toggleViewAction());
     if (!panel.closable) widget->toggleViewAction()->setVisible(false);
     m_panels.push_back(std::move(panel));
+}
+
+QWidget* Shell::openPopup()
+{
+    if (QWidget* popup = QApplication::activePopupWidget()) return popup;
+    for (QWidget* w : QApplication::topLevelWidgets())
+        if (w->windowType() == Qt::Popup && w->isVisible() && w->testAttribute(Qt::WA_DontShowOnScreen)) return w;
+    return nullptr;
+}
+
+void Shell::togglePanel(const QString& id)
+{
+    ads::CDockWidget* widget = dock(id);
+    if (!widget) return;
+    if (panelVisible(id) && widget->features().testFlag(ads::CDockWidget::DockWidgetClosable)) widget->toggleView(false);
+    else showPanel(id);
 }
 
 void Shell::showEditorOf(const std::string& path)
@@ -170,6 +198,7 @@ void Shell::addCommand(Command command)
             fill(*menu);
             if (menu->isEmpty()) menu->addAction("(none)")->setEnabled(false);
         });
+        m_commands.push_back(std::move(command));
         return;
     }
     auto* action = new QAction(command.text, this);
@@ -200,6 +229,7 @@ void Shell::addCommand(Command command)
 void Shell::refreshCommands()
 {
     for (const Command& c : m_commands) {
+        if (c.fill) continue;
         QAction* action = m_actions.value(c.id);
         if (const OwnCommand* own = ownCommand(c.id)) {
             action->setEnabled(!own->enabled || own->enabled());
@@ -209,6 +239,10 @@ void Shell::refreshCommands()
         action->setEnabled(!c.enabled || c.enabled());
         if (c.checked) action->setChecked(c.checked());
         if (c.label) action->setText(c.label());
+    }
+    if (QAction* play = m_actions.value("game.play"); play && play->isChecked() != m_playing) {
+        m_playing = play->isChecked();
+        play->setIcon(m_playing ? icon("stop", colors::kError) : icon("play"));
     }
     const Activity activity = m_session.activity();
     m_activity->setText(QString::fromStdString(activity.text));
@@ -244,7 +278,7 @@ bool Shell::frame()
     }
     const double time = now();
     // (While a dialog or a menu is open the panels wait: it may belong to a widget they would make again.)
-    const bool open = QApplication::activeModalWidget() || QApplication::activePopupWidget();
+    const bool open = QApplication::activeModalWidget() || openPopup();
     for (size_t i = 0; !open && i < m_updates.size(); ++i) {
         if (time - m_updates[i].last < m_updates[i].seconds) continue;
         m_updates[i].last = time;
@@ -311,18 +345,23 @@ bool Shell::panelFloating(const QString& id) const
     return d && d->isFloating();
 }
 
-void Shell::restoreLayout()
+void Shell::defaultSizes()
 {
-    resize(1680, 980);
     // The view gets the room, the sides what they need.
     auto split = [this](const char* id, const QList<int>& sizes) {
         ads::CDockWidget* d = dock(id);
         if (d && m_docks->splitterSizes(d->dockAreaWidget()).size() == sizes.size()) m_docks->setSplitterSizes(d->dockAreaWidget(), sizes);
     };
     split("inspector", {330, 960, 390});
-    split("hierarchy", {560, 380});
+    split("hierarchy", {400, 540});
     showPanel("inspector"); // (in front of the asset editor)
     split("scene", {640, 290});
+}
+
+void Shell::restoreLayout()
+{
+    resize(1680, 980);
+    defaultSizes();
     m_defaultLayout = m_docks->saveState(kLayoutVersion);
     if (ve::env::flag("VE_HEADLESS")) return; // (tests start from the same one)
     const QSettings saved(layoutFile(), QSettings::IniFormat);
@@ -330,7 +369,11 @@ void Shell::restoreLayout()
     m_docks->restoreState(saved.value("panels").toByteArray(), kLayoutVersion);
 }
 
-void Shell::resetLayout() { m_docks->restoreState(m_defaultLayout, kLayoutVersion); }
+void Shell::resetLayout()
+{
+    m_docks->restoreState(m_defaultLayout, kLayoutVersion);
+    defaultSizes(); // (the saved ones are from before the window was first laid out)
+}
 
 void Shell::saveLayout()
 {

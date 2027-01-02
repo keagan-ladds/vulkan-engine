@@ -22,17 +22,17 @@ void addStreaming(Shell& shell, Form& form, StreamingChoice& choice)
     ve::Editor& ed = shell.editor();
     const auto streamer = [&shell] { return ve::WorldStreamer::find(shell.engine().scene()); };
     form.addSection("World streaming");
-    form.addHint("The ground streams by itself. Objects that stream are loaded only near the camera, and saved in one file per 256 m of the world.");
+    form.addHint("Loads objects only when the camera is near. They are saved in one file per 256 m of the world. Terrain always streams.");
     form.addText([streamer] {
         const auto* w = streamer();
-        return !w || !w->usesSectorFiles() ? QString("Off: the scene file has every object") : "On: saved in " + QString::fromStdString(w->sectorFolder);
+        return !w || !w->usesSectorFiles() ? QString("Off. The scene file contains every object.") : "On. Saved in " + QString::fromStdString(w->sectorFolder);
     })->setObjectName("streaming.state");
     form.addText([streamer] {
         const auto* w = streamer();
         const auto damaged = w ? w->damagedSectorFiles() : std::vector<std::string>();
-        return damaged.empty() ? QString() : QString("Can't be read, so its objects are missing. Saving leaves it as it is: %1").arg(QString::fromStdString(damaged[0]));
+        return damaged.empty() ? QString() : QString("This file can't be read, so its objects are missing. Saving won't change it: %1").arg(QString::fromStdString(damaged[0]));
     }, true);
-    form.addValue({.label = "Load distance (m)", .field = {.name = "streaming.loadDistance", .kind = ve::FieldKind::Float, .min = 50.0f, .max = 5000.0f, .speed = 1.0f, .tooltip = "How near the camera has to be for an object to be loaded"},
+    form.addValue({.label = "Load distance", .field = {.name = "streaming.loadDistance", .kind = ve::FieldKind::Float, .min = 50.0f, .max = 5000.0f, .speed = 1.0f, .unit = "m", .tooltip = "Objects load when the camera is closer than this."},
                    .get = [streamer, &choice] {
                        const auto* w = streamer();
                        return ve::Json(w && w->usesSectorFiles() ? w->loadDistance : choice.loadDistance);
@@ -51,16 +51,16 @@ void addStreaming(Shell& shell, Form& form, StreamingChoice& choice)
         row->setFlags(Qt::ItemIsEnabled | Qt::ItemIsUserCheckable);
         const auto chosen = choice.ticked.find(c.id);
         row->setCheckState((chosen != choice.ticked.end() ? chosen->second : c.suggested) ? Qt::Checked : Qt::Unchecked);
-        if (!c.suggested) row->setToolTip("One of the game's own classes: tick it if it may be unloaded");
+        if (!c.suggested) row->setToolTip("A class from the game's code. Select it if it can be unloaded safely.");
     }
     list->setFixedHeight(std::min(int(candidates.size()), 8) * 22 + 6);
     list->setVisible(!candidates.empty());
     QObject::connect(list, &QListWidget::itemChanged, list, [&choice](QListWidgetItem* row) { choice.ticked[row->data(Qt::UserRole).toString().toULongLong()] = row->checkState() == Qt::Checked; });
-    if (candidates.empty()) form.addHint("No other object can stream.");
-    else form.addHint("Objects to stream. What shapes the land (roads, rivers, levelled places, clearings) stays loaded and isn't listed.");
+    if (candidates.empty()) form.addHint("There are no other objects that can stream.");
+    else form.addHint("Select the objects to stream. Objects that shape the land, such as roads and rivers, always stay loaded.");
     form.addWidget(list);
-    form.addText([&ed] { return ed.scenePath().empty() ? QString("Save the scene first: the files are named after it.") : QString(); }, true);
-    form.addButtons({{"Set up streaming", "Makes the ticked objects stream. The next save splits the scene.",
+    form.addText([&ed] { return ed.scenePath().empty() ? QString("Save the scene before setting up streaming.") : QString(); }, true);
+    form.addButtons({{"Set up streaming", "Streams the selected objects. The scene is split into files the next time it is saved.",
                       [&ed, streamer, list, &choice] {
                           std::vector<uint64_t> ids;
                           for (int i = 0; i < list->count(); ++i)

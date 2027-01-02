@@ -16,7 +16,9 @@
 //                         .run = [&shell] { ... }});
 //   }
 //
-// called from addBuiltins() (Commands.cpp).
+// called from addBuiltins() (Commands.cpp). AI agents reach both without more
+// code (docs/33-ai-agents.md); a widget that paints itself is the exception:
+// give it an object name, and it gets the mouse from them.
 // =============================================================================
 
 #include "Fields.hpp"
@@ -91,7 +93,7 @@ struct Command {
     std::function<bool()> enabled;   ///< Whether it can be done now (empty: always).
     std::function<bool()> checked;   ///< Whether it's on, for something that is switched (empty: it isn't).
     std::function<QString()> label;  ///< Its text now, if that changes ("Undo Move").
-    std::function<void(QMenu&)> fill; ///< Instead of run: a menu filled each time it opens.
+    std::function<void(QMenu&)> fill; ///< Instead of run: a menu filled each time it opens. It needs no id.
 };
 
 /// More for the inspector to show under a class or component, made when an object with it is selected.
@@ -137,6 +139,10 @@ public:
     /// Runs `update` after a frame of the engine, at most every `seconds`, while `owner` exists.
     void every(double seconds, QObject* owner, std::function<void()> update);
 
+    /// Every command that was added, submenus filled as they open (Command::fill) included.
+    const std::vector<Command>& commands() const { return m_commands; }
+    /// Every panel that was added.
+    const std::vector<Panel>& panels() const { return m_panels; }
     /// The contents of a panel, or null.
     QWidget* panel(const QString& id) const;
     /// Has asset files of a kind opened somewhere else than in the Asset panel.
@@ -153,6 +159,10 @@ public:
     void showPanel(const QString& id);
     /// Whether a panel can be seen: open, and not behind another tab.
     bool panelVisible(const QString& id) const;
+    /// The menu or list that is open over the windows, or null. Also one that isn't on the screen, in a run without a window: Qt doesn't count those.
+    static QWidget* openPopup();
+    /// Shows a panel, or closes it if it is shown: its entry in the Window menu.
+    void togglePanel(const QString& id);
     /// A command's action (menus, buttons), or null.
     QAction* action(const QString& id) const { return m_actions.value(id); }
 
@@ -181,6 +191,10 @@ protected:
 
 private:
     QMenu* menuFor(const QString& path);
+    /// Gives the docked panels their default shares of the window.
+    void defaultSizes();
+    /// Adds a panel's switch to the Window menu.
+    void addToWindowMenu(QAction* action);
     const OwnCommand* ownCommand(const QString& id) const;
     ads::CDockWidget* dock(const QString& id) const;
 
@@ -192,6 +206,7 @@ private:
     QLabel *m_message, *m_activity, *m_scene, *m_speed;
     QHash<QString, QMenu*> m_menus;
     QHash<QString, QAction*> m_actions;
+    bool m_playing = false; ///< the play button shows Stop
     std::vector<Command> m_commands;
     std::vector<Panel> m_panels;
     std::map<std::string, std::vector<InspectorPart>> m_parts;

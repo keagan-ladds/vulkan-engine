@@ -41,16 +41,25 @@ public:
     bool busy() const;
     /// Shows a value without calling onChange.
     void show(double value);
+    /// Shows what the number is in after it ("m", "°"; "" = nothing).
+    void setUnit(const QString& unit);
+    /// What a 0 is shown as ("Off", "Automatic"; "" = 0).
+    void setZero(const QString& text);
 
 protected:
     bool eventFilter(QObject* object, QEvent* event) override;
     bool event(QEvent* event) override;
     void wheelEvent(QWheelEvent* event) override;
     QString textFromValue(double value) const override;
+    double valueFromText(const QString& text) const override;
+    QValidator::State validate(QString& text, int& at) const override;
     void stepBy(int steps) override;
 
 private:
+    QString numberIn(const QString& text) const; ///< Without the unit.
+
     double m_speed;
+    QString m_unit, m_zero;
     bool m_pressed = false, m_dragging = false, m_changed = false;
     double m_from = 0.0;
     int m_startX = 0;
@@ -65,11 +74,25 @@ public:
     std::function<void()> onDone;                  ///< The change is finished: one undo step.
     /// The component or object it belongs to, for lists of names that depend on it (may be empty, or give null).
     std::function<const void*()> object;
+    ve::FieldInfo field; ///< What it edits: its kind, range and names, for who works it without the mouse.
     /// Shows a value. Does nothing to a widget that is busy.
     /// @param mixed the selected objects have different ones (this is the active one's)
-    virtual void show(const ve::Json& value, bool mixed) = 0;
+    void show(const ve::Json& value, bool mixed)
+    {
+        m_value = value;
+        display(value, mixed);
+    }
+    /// The value show() got last.
+    const ve::Json& value() const { return m_value; }
     /// Whether the user is in the middle of changing it.
     virtual bool busy() const { return false; }
+
+protected:
+    /// Does what show() says.
+    virtual void display(const ve::Json& value, bool mixed) = 0;
+
+private:
+    ve::Json m_value;
 };
 
 /// The widget for a field's kind.
