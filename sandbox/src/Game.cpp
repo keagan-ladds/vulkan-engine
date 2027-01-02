@@ -15,6 +15,7 @@
 #include "Player.hpp"
 #include "Vehicles.hpp"
 #include "Harvest.hpp"
+#include "HeatHaze.hpp"
 #include "Hud.hpp"
 #include "Inventory.hpp"
 #include "MainMenu.hpp"
@@ -23,6 +24,7 @@
 #include "Props.hpp"
 #include "RiverLife.hpp"
 #include "SavannaLayout.hpp"
+#include "ShockWave.hpp"
 #include "Stress.hpp"
 #include "Vegetation.hpp"
 #include "Wildfire.hpp"
@@ -615,6 +617,8 @@ void buildEffects(ve::Engine& engine)
     // Tune it in F1 > Render passes > Color grading; SAVANNA_GRADE=0 shows the composite's plain ACES instead.
     auto& grading = pass(std::type_identity<vfx::ColorGradingPass>{});
     grading.enabled = ve::env::flag("SAVANNA_GRADE", true);
+    pass(std::type_identity<HeatHazePass>{});  // (what the "Heat haze" layer of effect files draws)
+    pass(std::type_identity<ShockWavePass>{}); // (what the "Shock wave" layer of effect files draws)
 }
 
 } // namespace savanna

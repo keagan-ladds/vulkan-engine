@@ -66,6 +66,20 @@
       "modules": []
     },
     {
+      "type": "Shock wave",
+      "name": "Shock wave",
+      "enabled": true,
+      "start": 0.0,
+      "length": 0.4,
+      "fields": {
+        "radius": 14.0,
+        "thickness": 1.6,
+        "bend": 0.9,
+        "brightness": 0.5
+      },
+      "modules": []
+    },
+    {
       "type": "Light",
       "name": "Flash",
       "enabled": true,
