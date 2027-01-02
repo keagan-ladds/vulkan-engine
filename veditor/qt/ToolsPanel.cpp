@@ -190,7 +190,7 @@ void addFileButtons(Shell& shell, Form& form, const char* what, const char* exte
 {
     form.addButtons({{QString("Add a %1...").arg(what), "A file, which other scenes may use too",
                       [&shell, what, extension, add] {
-                          if (const auto path = pickAsset(&shell, shell.editor(), QString("Add a %1").arg(what), extension)) add(shell, *path);
+                          if (const auto path = pickAsset(&shell, shell, QString("Add a %1").arg(what), extension)) add(shell, *path);
                       }},
                      {QString("New %1...").arg(what), "Makes a new file and adds it", [&shell, extension, add] {
                           const std::string path = askNewAsset(shell, extension);

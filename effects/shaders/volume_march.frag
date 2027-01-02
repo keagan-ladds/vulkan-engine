@@ -63,6 +63,7 @@ float sampleVolume(VfxVolume v, vec3 p, vec3 uvw, vec3 glow, vec3 phase, vec3 wo
     vec2 tau = textureLod(veTextures3D[nonuniformEXT(v.tex.y)], uvw, 0.0).xy;
     vec3 direct = sunLight * sunSeen * dot(phase, exp(-tau.x * vec3(1.0, 0.35, 0.1)));
     vec3 around = (skyLight * (0.25 + 0.75 * exp(-tau.y * 0.4)) + groundLight * 0.25) * 0.35;
+    if (v.more.x != VE_INVALID) glow += textureLod(veTextures3D[nonuniformEXT(v.more.x)], uvw, 0.0).rgb;
     light = density * (v.albedo.rgb * (direct + around + glow) + fluidGlow(m.y) * v.flame.rgb * v.look.y);
     return density;
 }

@@ -287,6 +287,8 @@ public:
         v.brightness = layer.brightness * std::min(e.options.strength, 2.0f);
         v.flame = layer.flameColor * e.options.tint;
         v.detail = layer.detail;
+        v.lampLight = layer.lampLight;
+        v.lamps = e.lamps();
 
         VolumeEmitter::Step s{};
         s.dt = step.dt;
@@ -338,7 +340,8 @@ public:
         const EffectOptions& o = step.effect.options;
         // (A layer without a length would be dark before anyone saw it.)
         const float bright = step.on ? layer.brightness * layer.brightnessOverTime.at(step.progress()) * o.strength : 0.0f;
-        if (bright <= 0.0f) {
+        m_shines = bright > 0.0f;
+        if (!m_shines) {
             m_light.drop();
             return;
         }
@@ -356,10 +359,14 @@ public:
         light.range = std::max(layer.range * o.size, 0.01f);
         light.castShadows = layer.castShadows;
         lamp->transform().setPosition(step.effect.toWorld(layer.offset));
+        m_lamp = {step.effect.toWorld(layer.offset), light.color * light.intensity, light.range};
     }
+    const EffectLamp* lamp() const override { return m_shines ? &m_lamp : nullptr; }
 
 private:
     EffectHelper m_light;
+    EffectLamp m_lamp;
+    bool m_shines = false;
 };
 
 // --- Mark ---------------------------------------------------------------------------
@@ -782,6 +789,7 @@ void registerEffectLayers()
         t.field("wind", &L::wind).range(0.0f, 4.0f).speed(0.01f).tooltip("How much of the wind it takes, if it reacts.");
         t.field("color", &L::color).color().tooltip("Of the smoke.").header("How it looks");
         t.field("thickness", &L::thickness).range(0.0f, 100.0f).speed(0.02f).tooltip("How dense it looks.");
+        t.field("lampLight", &L::lampLight).range(0.0f, 10.0f).speed(0.01f).tooltip("How much this effect's Light layers light the smoke: 0 = not at all, 1 = as they light other things. Shows best in light smoke.");
         t.field("flameColor", &L::flameColor).color().tooltip("Times the colour its heat gives.");
         t.field("brightness", &L::brightness).range(0.0f, 200.0f).speed(0.05f).tooltip("Of the flames.");
         t.field("detail", &L::detail).range(0.0f, 1.0f).speed(0.005f).tooltip("Fine billows drawn on top.");

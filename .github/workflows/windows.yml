@@ -141,6 +141,7 @@ jobs:
           cmake --build --preset vs2022-release -- /m /nologo /verbosity:minimal 2>&1 | Tee-Object -FilePath build.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (-not (Test-Path build-vs\veditor\veditor.exe)) { throw "veditor.exe wasn't built" }
+          if (-not (Test-Path build-vs\veditor\vfxeditor.exe)) { throw "vfxeditor.exe wasn't built" }
       - name: Install the engine package, build the game template against it (MSVC 2022)
         if: matrix.toolchain == 'msvc'
         shell: pwsh

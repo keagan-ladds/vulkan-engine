@@ -224,7 +224,7 @@ vfx::playForEveryone("effects/grenade.effect", position);   // the host tells ev
 +-----------------------------------------------------------------------+
 ```
 
-- **Double-click an effect** and it plays in the open scene where you are looking: real light, grass and water. A small stage scene (ground, wall, pool, grass) comes with the editor for work outside a level.
+- **Double-click an effect** and it plays in the open scene where you are looking: real light, grass and water. A small stage scene (ground, wall, pool, grass) comes with the editor for work outside a level. (Since D58 the stage is all there is: effects have an editor of their own.)
 - **Add layer** opens ready-made ones (Fireball, Smoke column, Sparks, Dust ring, Spray). New effects start from a template or empty.
 - Play, pause, slow motion, loop, solo and hide a layer, jump in time. Jumping back replays from the start, since a simulation can't run backwards.
 - Every change shows at once, with undo. The cost is always in view.

@@ -42,13 +42,13 @@ class Env:
         self.exe = build / "veditor" / f"veditor{end}"
         self.work, self.shots = work, shots
 
-    def run(self, name, *args, timeout=240, **env):
+    def run(self, name, *args, timeout=240, program="veditor", **env):
         e = dict(os.environ, VE_HEADLESS="1", VE_FIXED_DT="0.0166667", VEDITOR_SETTINGS_DIR=str(self.work / f"settings-{name}"), **env)
         if self.shots:
             e["VEDITOR_SHOTS"] = str(self.shots)
         log = self.work / f"{name}.log"
         with open(log, "w") as f:
-            code = subprocess.run([str(self.exe), *map(str, args)], env=e, stdout=f, stderr=subprocess.STDOUT, timeout=timeout, cwd=self.exe.parent).returncode
+            code = subprocess.run([str(self.exe.with_stem(program)), *map(str, args)], env=e, stdout=f, stderr=subprocess.STDOUT, timeout=timeout, cwd=self.exe.parent).returncode
         text = log.read_text(errors="replace")
         if code not in (0, 1):  # (it died: 0xc0000005 = access violation, 0xc0000409 = corruption noticed)
             print(f"  {name}: ended with exit code {code & 0xffffffff:#x}", flush=True)
@@ -258,12 +258,19 @@ def check_panels(env):
 
 
 def check_effects(env):
-    """The effect editor: make one, edit it, undo, save, open it again, place it; a project's own layers and modules."""
+    """Effects in the editor: open, place, play. Then the effect editor: make one, edit it, undo, save; a project's own layers and modules."""
     folder = with_code(env, "effects", "EffectKinds.cpp")
     shutil.copy(ROOT / "veditor/testdata/project_lift.comp", folder / "shaders/project_lift.comp")
     code, text = env.run("effects", folder, VEDITOR_AUTOTEST="effects")
+    expect("effects are opened, placed and played", code == 0, text[-1500:])
+    before = {p: p.read_bytes() for p in folder.rglob("*") if p.is_file() and ".ve" not in p.parts}
+    own = {"VEDITOR_TEST_CODE": "1"} if env.exe.with_name("ve.dll").exists() else {}  # (the run above built the project's code)
+    code, text = env.run("effect-editor", folder, program="vfxeditor", VEDITOR_AUTOTEST="effects", **own)
     expect("effects are made and edited", code == 0, text[-1500:])
     expect("with their shaders", "can't be used" not in text, text[-1500:])
+    after = {p for p in folder.rglob("*") if p.is_file() and ".ve" not in p.parts}
+    written = {p.relative_to(folder).as_posix() for p in after if before.get(p) != p.read_bytes()}
+    expect("the effect editor writes effects and nothing else", written == {"assets/effects/spark.effect", "assets/effects/other.effect"}, str(written))
 
 
 CHECKS = {"edit": check_edit, "settings": check_settings, "hub": check_hub, "panels": check_panels, "effects": check_effects}

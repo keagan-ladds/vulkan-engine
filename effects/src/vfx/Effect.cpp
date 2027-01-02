@@ -290,6 +290,9 @@ void EffectInstance::advance(float dt)
         for (auto& [m, run] : p.modules)
             if (layer.modules[m]->enabled) run->update(layer, step);
     }
+    m_lamps->clear();
+    for (const Playing& p : m_layers)
+        if (const EffectLamp* lamp = p.run->lamp()) m_lamps->push_back(*lamp);
     if (m_stopped || (!m_file->loop && m_time >= m_file->duration)) {
         m_over = std::none_of(m_layers.begin(), m_layers.end(), [&](const Playing& p) {
             const bool waits = !m_stopped && p.layer->enabled && (!p.begun ? m_time < p.layer->start : p.time < p.layer->length);

@@ -288,7 +288,8 @@ silent. **Listen** in the Assets panel plays the selected file at any
 time; it can be paused, stopped and moved through with the slider, and ends when another file is selected.
 
 ### Effects
-Effect files have panels of their own, a timeline and their values: [31-effect-files.md](31-effect-files.md).
+Effect files open in the effect editor, a program of its own with a timeline and a small stage:
+[31-effect-files.md](31-effect-files.md). What is saved there shows here at once.
 
 ### Splines
 **Create > Spline** makes a short spline in front of the camera and starts

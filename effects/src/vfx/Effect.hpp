@@ -58,6 +58,13 @@ struct EffectPoint {
     bool fresh;       ///< It has just begun.
 };
 
+/// A lamp of a playing effect, for what it lights within the effect (the smoke of a Volume).
+struct EffectLamp {
+    glm::vec3 position{0.0f}; ///< Where it is (world).
+    glm::vec3 color{0.0f};    ///< Times its intensity, as PointLight's.
+    float range = 1.0f;       ///< How far it reaches (m).
+};
+
 /// One step of a playing layer.
 struct EffectStep {
     EffectInstance& effect; ///< The playing effect: where it is, its size, strength and colour.
@@ -98,6 +105,8 @@ struct EffectRun {
     virtual SpriteEmitter* sprites() { return nullptr; }
     /// Its moving pieces or points, if it has any, each in the same place from step to step (null: none).
     virtual const std::vector<EffectPoint>* points() const { return nullptr; }
+    /// Its lamp, if it has one and it shines now (null: none).
+    virtual const EffectLamp* lamp() const { return nullptr; }
 };
 
 /// One layer of an effect file. Register kinds with TypeBuilder::kindOf<EffectLayer>().
@@ -211,6 +220,8 @@ public:
     SpriteEmitter* sprites(const std::string& layer) const;
     /// The moving pieces or points of a layer, by its name; null if it has none.
     const std::vector<EffectPoint>* points(const std::string& layer) const;
+    /// The lamps of its layers that shine, as of the last step. The list stays the same object, so it can be kept.
+    std::shared_ptr<const std::vector<EffectLamp>> lamps() const { return m_lamps; }
     /// A random number of its own (0..1): the same each time it is played with the same seed.
     float random();
 
@@ -243,6 +254,7 @@ private:
     uint64_t m_seen = 0; ///< DataAssets::generation() at load()
     uint32_t m_types = 0; ///< TypeRegistry::version() at load()
     std::vector<Playing> m_layers;
+    std::shared_ptr<std::vector<EffectLamp>> m_lamps = std::make_shared<std::vector<EffectLamp>>();
     glm::vec3 m_position{0.0f};
     glm::quat m_rotation{1.0f, 0.0f, 0.0f, 0.0f};
     float m_time = 0.0f, m_total = 0.0f;

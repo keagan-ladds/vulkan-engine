@@ -62,6 +62,8 @@ class View : public Test {
         m_file = std::getenv("TESTBED_EFFECT") ? std::getenv("TESTBED_EFFECT") : "effects/fountain.effect";
         sprites();
         m_alone = ve::env::flag("TESTBED_EFFECT_ALONE");
+        if (ve::env::flag("TESTBED_EFFECT_NIGHT")) // (one test to a run then: nothing turns the sun on again)
+            ctx.root().scene().forEach<ve::DirectionalLight>([](ve::DirectionalLight& l) { l.intensity = 0.02f; });
         if (!m_alone) box(ctx, "Wall", {2.2f, 1.5f, -1.5f}, {1.6f, 1.5f, 0.1f}, {0.16f, 0.14f, 0.12f, 1.0f}, ve::BodyType::Static);
         if (ve::env::flag("TESTBED_EFFECT_WATER")) {
             auto& water = ctx.root().scene().spawn<vfx::Water>();
@@ -108,7 +110,7 @@ class View : public Test {
         ctx.pass();
     }
 };
-TB_TEST(View, "effects.view", "An effect file on the ground and against a wall (TESTBED_EFFECT = which; TESTBED_EFFECT_WATER=1: on water)");
+TB_TEST(View, "effects.view", "An effect file on the ground and against a wall (TESTBED_EFFECT = which; TESTBED_EFFECT_WATER=1: on water, _NIGHT=1: in the dark)");
 
 /// What effects cost together in the dearest frame, with the budget of the quality setting.
 class Cost : public Test {

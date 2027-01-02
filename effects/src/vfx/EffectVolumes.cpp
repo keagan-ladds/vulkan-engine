@@ -1,5 +1,7 @@
 #include "vfx/EffectVolumes.hpp"
 
+#include "vfx/Effect.hpp"
+
 #include "vfx/EffectBudget.hpp"
 
 #include "vfx/Atmosphere.hpp"
@@ -46,8 +48,17 @@ struct GpuVolume {
     glm::vec4 box;
     glm::uvec4 tex;
     glm::vec4 look, albedo, flame;
+    glm::uvec4 more{ve::kInvalidIndex};
 };
-static_assert(sizeof(GpuVolume) == 128);
+static_assert(sizeof(GpuVolume) == 144);
+
+constexpr size_t kLamps = 3; // that light one volume
+struct LampPush {
+    glm::vec4 place[kLamps], color[kLamps];
+    VkDeviceAddress volumes;
+    uint32_t volume, count, cells, dst;
+};
+static_assert(sizeof(LampPush) <= 128);
 
 struct MarchPush {
     VkDeviceAddress volumes;
@@ -306,7 +317,7 @@ void VolumePool::gather(ve::FrameData& frame)
     const auto hide = [&](int& index) {
         if (index < 0) return;
         Shown& s = m_shown[size_t(index)];
-        for (ve::TextureId* t : {&s.matter, &s.shade, &s.glow[0], &s.glow[1]}) give(*t);
+        for (ve::TextureId* t : {&s.matter, &s.shade, &s.glow[0], &s.glow[1], &s.lamps}) give(*t);
         s.used = false;
         index = -1;
     };
@@ -434,7 +445,7 @@ EffectVolumeSimulationPass::EffectVolumeSimulationPass(std::shared_ptr<VolumePoo
 EffectVolumeSimulationPass::~EffectVolumeSimulationPass()
 {
     renderer().setSunFilter({});
-    for (ve::PipelineHandle* p : {&m_curl, &m_velocity, &m_matter, &m_divergence, &m_pressure, &m_project, &m_light, &m_play, &m_sun}) renderer().destroyPipeline(*p);
+    for (ve::PipelineHandle* p : {&m_curl, &m_velocity, &m_matter, &m_divergence, &m_pressure, &m_project, &m_light, &m_lamps, &m_play, &m_sun}) renderer().destroyPipeline(*p);
 }
 
 void EffectVolumeSimulationPass::setup(ve::RenderGraph&)
@@ -447,6 +458,7 @@ void EffectVolumeSimulationPass::setup(ve::RenderGraph&)
     m_pressure = r.createComputePipeline("fluid_pressure.comp");
     m_project = r.createComputePipeline("fluid_project.comp");
     m_light = r.createComputePipeline("fluid_light.comp");
+    m_lamps = r.createComputePipeline("volume_lamps.comp");
     m_play = r.createComputePipeline("fluid_play.comp");
     m_sun = r.createComputePipeline("volume_sun.comp");
 }
@@ -639,6 +651,40 @@ void EffectVolumeSimulationPass::execute(ve::RenderContext& ctx)
         const float rise = recipe.loop ? std::fmod(e.age * std::sqrt(std::max(recipe.fluid.motion.x, 0.0f) * recipe.width) * 0.18f, period)
                                        : recipe.fluid.motion.x * 0.35f * (1.0f - std::exp(-0.5f * e.age));
         v.flame = glm::vec4(e.flame, rise);
+        // Its effect's lamps, those that light it most.
+        LampPush lamps{};
+        if (e.lampLight > 0.0f && e.lamps) {
+            const glm::vec3 middle = centerOf(e);
+            const float radius = radiusOf(e);
+            const auto much = [&](const EffectLamp& l) {
+                const float away = std::max(glm::distance(l.position, middle) - radius, 0.0f);
+                return away < l.range ? std::max({l.color.r, l.color.g, l.color.b}) / (away * away + 1.0f) : 0.0f;
+            };
+            std::vector<EffectLamp> best = *e.lamps;
+            std::erase_if(best, [&](const EffectLamp& l) { return much(l) <= 0.0f; });
+            std::stable_sort(best.begin(), best.end(), [&](const EffectLamp& a, const EffectLamp& b) { return much(a) > much(b); });
+            lamps.count = uint32_t(std::min(best.size(), kLamps));
+            for (size_t i = 0; i < lamps.count; ++i) {
+                lamps.place[i] = glm::vec4(glm::transpose(turn) * (best[i].position - e.position) / std::max(e.size, 1e-3f), best[i].range);
+                lamps.color[i] = glm::vec4(best[i].color * e.lampLight, 0.0f);
+            }
+        }
+        if (lamps.count > 0) {
+            if (shown.lamps == ve::kNoTexture) shown.lamps = pool.take(kFour, shown.cells / 2, shown.tall / 2, shown.cells / 2);
+            g.transition(ctx.cmd, shown.lamps, ve::Access::StorageWrite);
+            const ve::GraphTexture& to = g.get(shown.lamps);
+            lamps.volumes = d.bufferAddress(pool.m_volumes[pool.m_slot].handle);
+            lamps.volume = count;
+            lamps.cells = to.desc.width | to.desc.height << 16;
+            lamps.dst = to.storageIndex;
+            ctx.bindPipeline(m_lamps, VK_PIPELINE_BIND_POINT_COMPUTE);
+            ctx.push(lamps);
+            vkCmdDispatch(ctx.cmd, (to.desc.width + kLocalXY - 1) / kLocalXY, (to.desc.height + kLocalXY - 1) / kLocalXY, (to.desc.depth + kLocalZ - 1) / kLocalZ);
+            g.transition(ctx.cmd, shown.lamps, ve::Access::Sampled);
+            v.more.x = g.sampled(shown.lamps);
+        } else {
+            pool.give(shown.lamps);
+        }
         volumes[count++] = v;
     }
     pool.m_count = count;

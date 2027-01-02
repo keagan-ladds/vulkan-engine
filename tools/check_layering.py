@@ -90,7 +90,7 @@ WORLDGEN_ALLOWED = {"worldgen", "core", "gfx", "render"}
 NOT_WORLDGEN = ["engine", "effects", "editor", "sandbox", "veditor"]
 NOT_WORLDBUILDER = {"worldgen/src", "engine", "effects", "editor"} # its part in the editor (ve/worldbuilder)
 # The editor: only programs for making games have it.
-NOT_EDITOR = {"worldgen/src", "engine", "effects", "templates", "veditor/player"}
+NOT_EDITOR = {"worldgen/src", "engine", "effects", "templates", "veditor/player", "veditor/vfx"}
 
 INCLUDE = re.compile(r'^\s*#\s*include\s*[<"]ve/([A-Za-z_]+)/')
 # Jolt (and the physics module's internal header) only in ve/physics/*.cpp.
@@ -126,7 +126,7 @@ def main() -> int:
                 continue
             violations.append(f"{rel}:{n}: {module} -> {other}: {line.strip()}")
     repo = root.parent.parent.parent
-    for folder in ["worldgen/src", *NOT_WORLDGEN, "templates", "veditor/player"]:
+    for folder in ["worldgen/src", *NOT_WORLDGEN, "templates", "veditor/player", "veditor/vfx"]:
         for path in sorted((repo / folder).rglob("*")):
             if path.suffix not in (".hpp", ".cpp", ".h", ".inl") or not path.is_file():
                 continue

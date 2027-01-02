@@ -40,6 +40,17 @@
             "preLaunchTask": "Build veditor (MSVC Release)"
         },
         {
+            "name": "Effect editor, on Savanna",
+            "type": "cppvsdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/build-vs/veditor/vfxeditor.exe",
+            "args": ["${workspaceFolder}/sandbox"],
+            "cwd": "${workspaceFolder}/build-vs/veditor",
+            "environment": [],
+            "console": "internalConsole",
+            "preLaunchTask": "Build veditor (MSVC Release)"
+        },
+        {
             "name": "Play Savanna",
             "type": "cppvsdbg",
             "request": "launch",

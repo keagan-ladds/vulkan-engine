@@ -103,7 +103,7 @@ frames: a fast GPU draws thousands while the others work.
 **The standalone editor** has its own checks on real project folders, headless:
 `python3 tools/test_editor.py [--shots <dir>] [edit settings hub panels effects code faults play project package]`
 (three side by side, about two minutes; the last five need an MSVC build). It checks
-`veditor`, which needs Qt 6; `tools/test.py` builds it first (on Windows in `build-vs`) and
+`veditor` and `vfxeditor`, which need Qt 6; `tools/test.py` builds them first (on Windows in `build-vs`) and
 says so when it can't. `project` opens a project with code, builds it, plays it in
 the view and stops it. The checks make their projects and assets themselves.
 

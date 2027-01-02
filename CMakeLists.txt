@@ -7,6 +7,7 @@
 #   veworld     executable      - its command line            (worldgen/)
 #   testbed     executable      - the engine's tests          (testbed/)
 #   veditor     executable      - the editor for game projects (veditor/)
+#   vfxeditor   executable      - the editor for effect files  (veditor/vfx/)
 #
 # sandbox/ isn't built here: it is Savanna, the demo game, a project that the editor opens.
 #
@@ -32,7 +33,7 @@
 cmake_minimum_required(VERSION 3.26) # 3.25: FetchContent SYSTEM; 3.26: copy_directory_if_different
 project(VulkanEngine VERSION 0.1.0 LANGUAGES C CXX)
 
-option(VE_BUILD_EDITOR "Build veditor, the editor for game projects (needs Qt 6), and veplayer (docs/29-game-projects.md)" ${PROJECT_IS_TOP_LEVEL})
+option(VE_BUILD_EDITOR "Build veditor, the editor for game projects, and vfxeditor, the one for effects (they need Qt 6), and veplayer (docs/29-game-projects.md)" ${PROJECT_IS_TOP_LEVEL})
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

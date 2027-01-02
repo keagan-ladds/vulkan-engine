@@ -299,6 +299,25 @@ std::vector<std::string> configureArguments(const Toolchain& tools, const fs::pa
 // CodeBuild
 // -----------------------------------------------------------------------------
 
+// Numbers of the modules there are, oldest first.
+static std::vector<int> moduleNumbers(const fs::path& folder)
+{
+    std::vector<int> numbers;
+    std::error_code ec;
+    for (const auto& e : fs::directory_iterator(folder, ec)) numbers.push_back(std::atoi(e.path().filename().string().c_str()));
+    std::sort(numbers.begin(), numbers.end());
+    return numbers;
+}
+
+// What a finished module made for this engine says about itself; null if it isn't one.
+static Json moduleInfo(const fs::path& folder)
+{
+    std::error_code ec;
+    const Json j = Json::parse(readText(folder / "module.json"), nullptr, false);
+    if (!j.is_object() || j.value("engine", Json()) != engineStamp() || !fs::exists(folder / "game.dll", ec)) return nullptr;
+    return j;
+}
+
 CodeBuild::CodeBuild(const ve::GameProject& project) : m_project(project)
 {
     m_source = project.generated() / "build";
@@ -311,10 +330,8 @@ CodeBuild::CodeBuild(const ve::GameProject& project) : m_project(project)
     }
     // Modules of earlier sessions: the newest is worth keeping (the one that is
     // up to date). (Ones another editor has loaded can't be deleted: fine.)
-    std::vector<int> numbers;
+    const std::vector<int> numbers = moduleNumbers(project.generated() / "modules");
     std::error_code ec;
-    for (const auto& e : fs::directory_iterator(project.generated() / "modules", ec)) numbers.push_back(std::atoi(e.path().filename().string().c_str()));
-    std::sort(numbers.begin(), numbers.end());
     for (size_t i = 0; i + 2 < numbers.size(); ++i) fs::remove_all(project.generated() / "modules" / std::to_string(numbers[i]), ec);
     findModule();
 }
@@ -326,21 +343,27 @@ CodeBuild::~CodeBuild()
     m_toolJob.cancel();
 }
 
-// The newest module made for this engine.
 void CodeBuild::findModule()
 {
-    int newest = 0;
-    std::error_code ec;
-    for (const auto& e : fs::directory_iterator(m_project.generated() / "modules", ec)) newest = std::max(newest, std::atoi(e.path().filename().string().c_str()));
-    if (newest == 0) return;
-    const fs::path folder = m_project.generated() / "modules" / std::to_string(newest);
-    try {
-        const Json j = Json::parse(readText(folder / "module.json"));
-        if (j.at("engine") != engineStamp() || !fs::exists(folder / "game.dll")) return;
-        m_module = folder / "game.dll";
-        m_moduleFingerprint = j.at("fingerprint").get<std::string>();
-    } catch (const std::exception&) { // (half-written: the next build makes another)
+    const fs::path all = m_project.generated() / "modules";
+    const std::vector<int> numbers = moduleNumbers(all);
+    if (numbers.empty()) return;
+    const fs::path folder = all / std::to_string(numbers.back());
+    const Json j = moduleInfo(folder);
+    if (!j.contains("fingerprint")) return; // (half-written: the next build makes another)
+    m_module = folder / "game.dll";
+    m_moduleFingerprint = j["fingerprint"].get<std::string>();
+}
+
+fs::path newestModule(const ve::GameProject& project)
+{
+    const fs::path all = project.generated() / "modules";
+    const std::vector<int> numbers = moduleNumbers(all);
+    for (size_t i = numbers.size(); i-- > 0;) {
+        const fs::path folder = all / std::to_string(numbers[i]);
+        if (!moduleInfo(folder).is_null()) return folder / "game.dll";
     }
+    return {};
 }
 
 CodeBuild::Scan CodeBuild::scan(const fs::path& code, const fs::path& shaders)

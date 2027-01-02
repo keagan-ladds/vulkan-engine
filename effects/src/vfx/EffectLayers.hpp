@@ -101,6 +101,7 @@ struct VolumeLayer : EffectLayer {
 
     glm::vec3 color{0.11f, 0.095f, 0.08f}; ///< Of the smoke: the share of light it scatters.
     float thickness = 5.0f;       ///< How dense it looks.
+    float lampLight = 0.0f;       ///< How much the effect's own Light layers light the smoke: 0 = not at all, 1 = as they light other things.
     glm::vec3 flameColor{1.0f};   ///< Times the colour its heat gives.
     float brightness = 8.0f;      ///< Of the flames.
     float detail = 0.7f;          ///< Fine billows drawn on top (0..1).

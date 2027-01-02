@@ -796,3 +796,14 @@ cooking can't know about the impostor, and a model used twice is described twice
 for plants of different scale.
 **Cost:** one model can't change levels differently in two layers; that takes a copy of it, or `RendererSettings::lodBias`
 for all.
+### D58. Effects are edited in a program of their own (2027-01)
+Extends D49. **Decision:** `vfxeditor` edits effect files on a stage that it makes in code. It has no scene editor
+(`ve_editor`) in it, so no scene is open that could be saved or changed by mistake. The editor starts it, once for each
+project, and only places effects.
+**Alternatives:** panels in the editor (as before: they crowd it, and an effect is judged in whatever light the open scene
+has); a second scene in the editor's process (plants, shadows, decals, physics and the shaders' globals belong to the one
+scene that is drawn).
+**Why:** an effect is work of its own, like a model. Separate processes need nothing new from the engine: files that
+change on disk are read again anyway.
+**Cost:** a second process with its own memory on the graphics card. It can't build a project's code, so that is done in
+the editor first.

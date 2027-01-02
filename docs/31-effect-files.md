@@ -1,24 +1,39 @@
 # Effect files and the effect editor
 
 An **effect** is fire, smoke, sparks, debris, light, marks and sound that play together: an explosion, a bullet hit, a
-splash of blood, a leaking pipe. It is a file, `assets/effects/<name>.effect`, made in the editor and used by any number of scenes and by code.
+splash of blood, a leaking pipe. It is a file, `assets/effects/<name>.effect`, made in the effect editor and used by any number of scenes and by code.
 The plan behind it is [30-effects.md](30-effects.md).
 
 ## 1. Making one
 
-**Assets > New > Effects > Effect**, then double-click the file. Two panels open:
+Effects are made in the **effect editor**, a window of its own. In the editor, **Assets > New > Effects > Effect** makes a
+file, and a double-click on one opens it there. It can also be started by itself:
 
-- **Effect timeline**, below the view: the layers, one under the other, and when each plays. Drag a bar to move it, its
+```
+vfxeditor <project folder> effects/fire.effect
+```
+
+Without a file it opens empty (**File > New effect**, **Open effect**), without a project it asks for one. Each project has
+one such window: another file opened from the editor shows up in it. Saved changes reach the editor by themselves.
+
+- **The view**: the effect on a small stage, in a loop. Drag to turn round it, drag with the middle button to push the view
+  aside, the wheel comes closer, **F** or **Reset view** goes back. Over it: **Day**, **Evening** or **Night**, a **Ground**
+  with a line each metre, a **Wall** behind the effect, **Water** at its feet. The stage is remembered for next time and is
+  no part of the effect; there is no scene to save, and nothing but effect files is ever written.
+- **The timeline**, below: the layers, one under the other, and when each plays. Drag a bar to move it, its
   right end to change its length; a faint tail shows how long its particles live on. The eye switches a layer off (in the
   game too), **S** shows it alone (only here), dragging a name reorders. A right click renames, duplicates and deletes.
-- **Effect**, on the right: the selected layer's values, its modules, then the effect's length, loop and controls.
+- **The values**, on the right: the selected layer's, its modules, then the effect's length, loop and controls.
 
 An empty effect offers the **examples** that come with the editor; choosing one makes a copy to change. Single layers of
 them are under **+ Add layer > From ...**. The files are in `effects/examples/effects`.
 
-The effect plays in the view while you edit, where the view looked when it was opened (**Here** moves it). Click or drag
-on the ruler to hold a moment; edits show at that moment. Next to the time stands what lives and what it costs the
-graphics card. **Ctrl+S**, **Ctrl+Z** and **Ctrl+Y** are the effect's own while one of its panels has the keyboard.
+**Space** holds the effect and plays it on. Click or drag on the ruler to hold a moment; edits show at that moment. Next to
+the time stands what lives and what it costs the graphics card.
+
+A project's own kinds of layers (section 3) come from its code, which the editor builds: open the project there once. The
+effect editor uses the newest build, also one made while it is open, and says so when there is none; a layer of an unknown
+kind is kept as it is and doesn't play.
 
 In the values:
 
@@ -47,6 +62,13 @@ the graphics card; every later one plays the recording, which costs next to noth
 same each time and knows nothing of wind. With **reacts** on it is simulated anew each time and takes the wind and the
 effect's own movement along; the qualities *Fine* and *VeryFine* always are. A repeating effect burns in, then goes round
 a few seconds that fade into each other.
+
+**Smoke lit by the effect's own lamps.** A Volume's **lampLight** says how much the Light layers of the same effect light
+its smoke: 0 (the usual) not at all, 1 as they light other things. Smoke between the lamp and a place dims it, so thick
+smoke glows round a flare and stays dark further off. It shows best in light smoke (`color` from about 0.5 on) and in the
+dark: `signal_smoke.effect` is a red flare, `smoky_fire.effect` a fire under pale smoke. In a fire start low (0.3): its
+smoke also takes the light of its own flames. The three lamps that light it most count; a layer of a game's own is one of
+them if its `EffectRun::lamp()` returns it.
 
 ### Modules
 
@@ -160,7 +182,8 @@ kinds the program doesn't know keeps them; they are skipped, and the log says so
 them share room for 131,072 particles and 1,024 playing layers; GPU memory is taken when the first effect plays.
 
 `EffectVolumeSimulationPass` simulates, records and lights the volumes (`effects/shaders/fluid_*.comp`), and draws how
-much sun they leave into a map that all lit surfaces read (`Renderer::setSunFilter`). `EffectVolumePass` marches one ray
+much sun they leave into a map that all lit surfaces read (`Renderer::setSunFilter`). The light of an effect's lamps in
+its smoke is a grid half as fine as the smoke (`volume_lamps.comp`), made only for volumes with `lampLight`. `EffectVolumePass` marches one ray
 per pixel through all of them at half resolution and settles it over frames. At most 16 are shown and 8 simulated at a
 time, the nearest first; recordings take up to 300 MB, then the one unused longest goes. Particles are drawn after the
 volumes and take off what the smoke in front of them hides.
@@ -208,6 +231,8 @@ Volumes, GPU ms of the dearest frame. "Moving" is the first time, while it is re
 | Grenade explosion, all layers, 1280x720 | 0.38 | 0.28 |
 | Barrel explosion, all layers, 1280x720 | 0.40 | 0.37 |
 
+`lampLight` adds less than differs from run to run (signal smoke 0.53 on average without, 0.53 with; 2560x1440, all passes).
+
 Whole effects at 2560x1440, quality High, all passes together (`effects.cost`; the 300 m front `effects.area_look`):
 
 | | GPU ms, average / dearest frame | CPU ms, average / dearest frame | Target (GPU, CPU) |
@@ -231,7 +256,8 @@ or many at once with `TESTBED_EFFECT_COUNT=10 TESTBED_EFFECT_NEAR=25 ... --test 
 
 - Particles collide with what is in the picture, not with the physics world. Stains and marks use physics.
 - Particles throw no shadows, and lit ones don't shade each other: thick smoke is for volumes.
-- Smoke volumes don't flow round objects, and lamps don't light them: the sun, the sky and their own fire do.
+- Smoke volumes don't flow round objects. The sun, the sky, their own fire and (`lampLight`) their effect's lamps light
+  them; lamps of the scene and of other effects don't, and walls don't keep an effect's lamp off its smoke.
 - Where a particle is inside smoke rather than before or behind it, how much of it shows is an estimate.
 - Debris lies where it fell even if what it fell on moves away.
 - Wakes change how the sea's surface is lit, not its height, and the far levels of rivers don't show them.

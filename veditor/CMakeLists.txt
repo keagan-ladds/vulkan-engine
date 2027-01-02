@@ -1,7 +1,7 @@
-# veditor and veplayer - the editor for game projects, and the program that
-# runs one (docs/29-game-projects.md).
+# veditor, vfxeditor and veplayer - the editor for game projects, the one for
+# their effect files, and the program that runs a game (docs/29-game-projects.md).
 #
-# With MSVC both use the engine as a DLL (ve.dll, made here from the object
+# With MSVC all use the engine as a DLL (ve.dll, made here from the object
 # files of the static libraries), so a project's code can be a DLL too, loaded
 # and replaced while the editor runs. Other compilers link the engine
 # statically: projects open and play, but their code isn't built.
@@ -74,15 +74,15 @@ add_executable(veplayer ${CMAKE_CURRENT_SOURCE_DIR}/player/main.cpp ${CMAKE_CURR
 target_include_directories(veplayer PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 ve_setup_game(veplayer OUTPUT_DIR ${VE_EDITOR_DIR} ${_ve_engine_kind})
 
-add_subdirectory(qt) # veditor, if Qt is installed
+add_subdirectory(qt) # veditor and vfxeditor, if Qt is installed
 if(TARGET veditor)
-    add_dependencies(veditor veplayer) # (Play starts it)
+    add_dependencies(veditor veplayer vfxeditor) # (it starts them: Play, and opening an effect)
 endif()
 
 if(MSVC)
     # How the editor builds a project's code: against this engine build.
     get_filename_component(_ve_vulkan "${Vulkan_INCLUDE_DIR}" DIRECTORY)
-    foreach(_t veplayer veditor)
+    foreach(_t veplayer veditor vfxeditor)
         if(NOT TARGET ${_t})
             continue()
         endif()

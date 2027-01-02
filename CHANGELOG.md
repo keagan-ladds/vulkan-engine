@@ -415,8 +415,9 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   every normal. A project that worked around it with a `.texture` file keeps it.
 
 ### Added
-- **Effect files and an effect editor**: sparks, dust, splashes, lights, marks and sounds that play together, made in the
-  editor on a timeline while they play in the view, without code. Place one by dragging it into the scene
+- **Effect files and an effect editor**: sparks, dust, splashes, lights, marks and sounds that play together, made
+  without code in `vfxeditor`, a window of its own: a timeline, the values, and the effect playing on a small stage by day,
+  evening or night, with a wall or water if wanted. The editor opens it for an effect file. Place one by dragging it into the scene
   (`vfx::EffectPlayer`) or play it with `vfx::play(file, position, {.direction = normal})`. Particles live, collide and are
   sorted on the GPU, glow, take the scene's light or look wet, and can leave stains. Six examples to start from. A game adds
   its own layers and modules by registering a class: [docs/31-effect-files.md](docs/31-effect-files.md). Tests: `effects.*`,
@@ -429,6 +430,9 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
 - **Smoke and fire volumes in effect files**: the Volume layer, simulated on the GPU, recorded the first time and played
   from then on, or simulated live with wind. They throw shadows (`Renderer::setSunFilter`, for any pass that dims the sun)
   and have motion vectors. Tests: `effects.volume*`.
+- **Smoke that an effect's own lamps light**: `lampLight` of a Volume layer (0, the usual, is off), for a flare in its smoke
+  or a fire under pale smoke (`signal_smoke.effect`, `smoky_fire.effect`). In code: `EffectRun::lamp()`,
+  `EffectInstance::lamps()`. Test: `effects.volume_lamps`.
 - **Explosions**: effect layers for debris, trails, camera shake, events and other effects, and examples of a grenade and a
   barrel. Tests: `effects.debris`, `effects.trail`, `effects.moments`.
 - **`vfx::impact()`** plays what an impacts file (`.impacts`) says for the surface that was hit, and

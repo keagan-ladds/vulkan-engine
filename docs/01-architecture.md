@@ -72,7 +72,7 @@ sandbox ──► ve_effects ──► ve_engine
   knows `ve::EditorHook`: a program calls `ve::Editor::install(engine)`.
 - `veditor` links the same objects as `ve_engine` + `ve_effects`, as `ve.dll` when built
   with MSVC (exports chosen by `veditor/tools/filter_exports.cpp`). Nothing depends on it.
-  Only `veditor/qt` uses Qt: the engine knows it as a `ve::WindowHost` (D49).
+  Only `veditor/qt` and `veditor/vfx` (the effect editor, which has no `ve_editor`) use Qt: the engine knows it as a `ve::WindowHost` (D49).
 - `ve_effects` only uses public engine APIs, the same ones a game would use.
   This keeps us honest: if an effect needs an engine change, that change must
   be a *generic* extension point.

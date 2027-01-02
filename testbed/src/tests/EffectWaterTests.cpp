@@ -41,6 +41,7 @@ vfx::Water& sea(Context& ctx, float height)
 {
     vfx::registerTypes();
     vfx::Water& w = ctx.root().scene().spawn<vfx::Water>();
+    w.setParent(&ctx.root(), false); // (it goes with its test: the next one has a sea of its own)
     w.transform().setPosition({0.0f, height, 0.0f});
     w.size = glm::vec2(1200.0f);
     w.deepColor = {0.012f, 0.05f, 0.06f, 1.0f};

@@ -42,7 +42,7 @@ void addFile(Shell& shell)
     shell.addCommand({.id = "scene.new", .menu = "File", .text = "New scene", .shortcut = QKeySequence::New, .run = [&ed] { ed.confirmUnsaved([&ed] { ed.newScene(); }); }, .enabled = editing});
     shell.addCommand({.id = "scene.open", .menu = "File", .text = "Open scene...", .shortcut = QKeySequence::Open,
                       .run = [&shell, &ed] {
-                          if (const auto path = pickAsset(&shell, ed, "Open scene", ".json", ed.scenePath(), "scenes/")) ed.confirmUnsaved([&ed, p = *path] { ed.openScene(p); });
+                          if (const auto path = pickAsset(&shell, shell, "Open scene", ".json", ed.scenePath(), "scenes/")) ed.confirmUnsaved([&ed, p = *path] { ed.openScene(p); });
                       },
                       .enabled = editing});
     auto saveAs = [&shell, &ed] {
@@ -122,7 +122,7 @@ void addCreate(Shell& shell)
     auto place = [&, editing](const char* id, const char* text, const char* title, const char* extensions, bool separator) {
         shell.addCommand({.id = id, .menu = "Create", .text = text, .separator = separator,
                           .run = [&shell, &ed, title, extensions] {
-                              if (const auto path = pickAsset(&shell, ed, title, extensions)) ed.placeAsset(*path, ed.placePoint());
+                              if (const auto path = pickAsset(&shell, shell, title, extensions)) ed.placeAsset(*path, ed.placePoint());
                           },
                           .enabled = editing});
     };
@@ -249,19 +249,7 @@ void addView(Shell& shell)
 
 std::string askAssetPath(Shell& shell, const QString& title, const std::string& suggested, const std::string& folder, const std::string& extension)
 {
-    const fs::path assets = shell.session().project().assets();
-    std::error_code ec;
-    fs::create_directories(assets / folder, ec);
-    const QString ending = QString::fromStdString(extension);
-    QString file = QFileDialog::getSaveFileName(&shell, title, text(assets / fs::path(suggested)), "Files (*" + ending + ")");
-    if (file.isEmpty()) return {};
-    if (!file.endsWith(ending, Qt::CaseInsensitive)) file += ending;
-    const std::string path = fs::relative(file.toStdWString(), assets, ec).generic_string();
-    if (ec || path.rfind("..", 0) == 0 || (!folder.empty() && path.rfind(folder + "/", 0) != 0)) {
-        QMessageBox::warning(&shell, title, "It has to be in the project's assets" + QString::fromStdString(folder.empty() ? folder : "/" + folder) + " folder.");
-        return {};
-    }
-    return path;
+    return askAssetFile(&shell, shell.session().project().assets(), title, suggested, folder, extension);
 }
 
 std::string askScenePath(Shell& shell, const std::string& suggested)

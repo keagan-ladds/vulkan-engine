@@ -94,7 +94,7 @@ void Section::setOpen(bool open)
 // Form
 // -----------------------------------------------------------------------------
 
-Form::Form(Shell& shell) : m_shell(shell)
+Form::Form(FieldHost& host) : m_host(host)
 {
     m_outer = new QVBoxLayout(this);
     m_outer->setContentsMargins(0, 0, 0, 0);
@@ -223,7 +223,7 @@ void Form::addValue(FormValue value)
     auto* row = new QHBoxLayout(holder);
     row->setContentsMargins(0, 0, 0, 0);
     row->setSpacing(4);
-    FieldWidget* widget = makeFieldWidget(m_shell, value.field);
+    FieldWidget* widget = makeFieldWidget(m_host, value.field);
     widget->setObjectName(QString::fromStdString(value.field.name));
     widget->onChange = [set = value.set](const Json& now) { set(now); };
     widget->onDone = [this] {

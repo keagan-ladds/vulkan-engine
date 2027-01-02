@@ -293,4 +293,80 @@ class Shade : public Test {
 };
 TB_TEST(Shade, "effects.volume_shadow", "Smoke throws a shadow on the ground");
 
+/// The same smoke with a red lamp in it: untouched by it, lit by it, and thick enough to keep the light in.
+class Lamps : public Test {
+    struct Red {
+        float near = 0.0f, far = 0.0f; ///< red over blue, in the smoke round the lamp and high above it
+    };
+    static constexpr const char* kNames[] = {"off", "on", "thick"};
+    TextureProbe* m_probe = nullptr;
+    vfx::EffectPlayer* m_player = nullptr;
+    std::array<Red, 3> m_red{};
+    size_t m_case = 0;
+    float m_start = 0.0f;
+    bool m_armed = false;
+
+    float timeout() const override { return 30.0f; }
+    void setup(Context& ctx) override
+    {
+        volumes();
+        m_probe = &picture(ctx);
+        ctx.lookAt({0.0f, 3.0f, 9.0f}, {0.0f, 3.0f, 0.0f});
+    }
+    void play(Context& ctx)
+    {
+        const float lit = m_case == 0 ? 0.0f : 1.0f, thick = m_case == 2 ? 6.0f : 0.5f;
+        const std::string path = volume(std::string("lamps_") + kNames[m_case], 6.0f, false, 6.0f,
+                                        {{"fuel", 0}, {"heat", 0}, {"smoke", 1.0}, {"shape", "Box"}, {"sourceSize", {3, 5, 3}}, {"offset", {0, 3, 0}}, {"width", 6}, {"height", 6}, {"rise", 0}, {"smokeWeight", 0},
+                                         {"outwards", 0}, {"swirl", 0}, {"reacts", true}, {"wind", 0}, {"detail", 0}, {"color", {0.7, 0.7, 0.7}}, {"thickness", thick}, {"lampLight", lit}});
+        ve::Json file = *ve::DataAssets::get(path);
+        file["layers"].push_back({{"type", "Light"}, {"name", "Lamp"}, {"start", 0.0f}, {"length", 6.0f},
+                                  {"fields", {{"color", {1, 0, 0, 1}}, {"brightness", 60}, {"brightnessOverTime", 1.0}, {"range", 12}, {"offset", {0, 1.2, 0}}}}});
+        ve::DataAssets::set(path, file);
+        m_player = vfx::play(path, glm::vec3(0.0f), {.seed = 3});
+        m_player->gameObject().setParent(&ctx.root());
+        m_start = ctx.time();
+        m_armed = false;
+    }
+    Red look() const
+    {
+        const auto* px = static_cast<const uint16_t*>(m_probe->data());
+        const auto mean = [&](float from, float to) { // a band of the picture's middle, from its top (0..1)
+            const uint32_t w = m_probe->width(), h = m_probe->height();
+            double sum = 0.0;
+            uint32_t n = 0;
+            for (uint32_t y = uint32_t(from * float(h)); y < uint32_t(to * float(h)); ++y)
+                for (uint32_t x = w * 47 / 100; x < w * 53 / 100; ++x, ++n) {
+                    const uint16_t* p = px + size_t(y * w + x) * 4;
+                    sum += glm::unpackHalf2x16(p[0]).x - glm::unpackHalf2x16(p[2]).x;
+                }
+            return float(sum / std::max(n, 1u));
+        };
+        return {mean(0.60f, 0.72f), mean(0.22f, 0.34f)};
+    }
+    void update(Context& ctx, float) override
+    {
+        if (!m_player) return play(ctx);
+        if (!m_armed) {
+            if (ctx.time() - m_start < 1.5f) return;
+            m_probe->arm();
+            ctx.screenshot(kNames[m_case]);
+            m_armed = true;
+            return;
+        }
+        if (!m_probe->ready()) return;
+        m_red[m_case] = look();
+        m_player->gameObject().destroy();
+        m_player = nullptr;
+        if (++m_case < m_red.size()) return;
+        const Red &off = m_red[0], &on = m_red[1], &thick = m_red[2];
+        const auto say = [](const Red& r) { return fmt(r.near, 3) + " near, " + fmt(r.far, 3) + " far"; };
+        ctx.check("a lamp leaves smoke alone that isn't told to take its light", std::abs(off.near) < 0.15f * on.near, say(off));
+        ctx.check("smoke that takes it is red, most round the lamp", on.near > 0.05f && on.near > on.far * 1.5f && on.far > 0.0f, say(on));
+        ctx.check("thick smoke keeps the light in: far from the lamp it is darker, though there is more to light", thick.far < on.far * 0.5f, say(thick));
+        ctx.pass();
+    }
+};
+TB_TEST(Lamps, "effects.volume_lamps", "An effect's own lamp lights its smoke, if the smoke is told to take its light");
+
 } // namespace

@@ -11,6 +11,7 @@ struct VfxVolume {
     vec4 look;     // extinction (1/m of the world), brightness, detail (0..1), seed
     vec4 albedo;   // smoke colour; a = forward scattering (0..1)
     vec4 flame;    // times the light of flames; a = how far the detail has drifted up (m)
+    uvec4 more;    // x = the light of the effect's lamps (volume_lamps.comp), VE_INVALID: none
 };
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer VfxVolumeList { VfxVolume v[]; };
 

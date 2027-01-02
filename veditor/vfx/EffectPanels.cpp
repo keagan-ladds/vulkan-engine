@@ -1,28 +1,17 @@
-// The effect editor: an effect file's layers on a timeline ("effectTimeline"),
-// and the values of the effect and its selected layer ("effect"). The effect
-// plays in the scene's view while it is edited, where the view looked when it
-// was opened.
+// The effect editor's two panels: an effect's layers on a timeline, and the
+// values of the effect and its selected layer.
 //
-// Neither panel knows any kind of layer: what can be added and what it has is
-// what the TypeRegistry lists (docs/31-effect-files.md, "Kinds of your own").
+// Neither knows any kind of layer: what can be added and what it has is what the
+// TypeRegistry lists (docs/31-effect-files.md, "Kinds of your own").
 
-#include "EffectDocument.hpp"
+#include "EffectPanels.hpp"
+
+#include "EffectWindow.hpp"
 #include "Form.hpp"
-#include "Session.hpp"
-#include "Shell.hpp"
 #include "Theme.hpp"
 
-#include <ve/core/Engine.hpp>
-#include <ve/core/Time.hpp>
-#include <ve/render/RenderGraph.hpp>
-#include <ve/render/Renderer.hpp>
-#include <ve/scene/Scene.hpp>
+#include <ve/assets/DataAsset.hpp>
 #include <vfx/Effect.hpp>
-#include <vfx/EffectPlayer.hpp>
-#include <vfx/EffectSprites.hpp>
-#include <vfx/EffectVolumes.hpp>
-#include <vfx/Fire.hpp>
-#include <vfx/Particles.hpp>
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -39,7 +28,6 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <filesystem>
 #include <map>
@@ -52,145 +40,6 @@ namespace {
 using ve::DataAssets;
 using ve::FieldInfo;
 using ve::Json;
-
-/// What both panels work on: the file, and the effect that plays in the view.
-class EffectSession : public QObject {
-public:
-    explicit EffectSession(Shell& shell) : QObject(&shell), m_shell(shell)
-    {
-        shell.every(0.0, this, [this] { frame(); });
-    }
-
-    EffectDocument document;
-    bool playing = true;  ///< time passes
-    bool repeat = true;   ///< one that ends begins again
-    float speed = 1.0f;   ///< 1 = as in the game
-    int solo = -1;        ///< only this layer is shown, -1 = all
-    QString cost;         ///< what it takes, for people
-
-    bool canPlay() const { return !document.path().empty() && m_shell.editor().mode() == ve::Editor::Mode::Edit && !m_shell.engine().loading(); }
-    bool shown() const { return m_shell.panelVisible("effectTimeline") || m_shell.panelVisible("effect"); }
-    /// Seconds into the effect.
-    float time() const { return m_effect ? m_effect->total() : 0.0f; }
-    /// Seconds until it repeats or nothing more begins.
-    float length() const
-    {
-        const FieldInfo* f = field({}, "duration");
-        float end = f ? document.value({}, *f).get<float>() : 1.0f;
-        return std::max(end, 0.05f);
-    }
-    const FieldInfo* field(EffectDocument::Place place, const char* name) const
-    {
-        const ve::TypeInfo* t = document.type(place);
-        return t ? t->field(name) : nullptr;
-    }
-
-    /// From the beginning.
-    void restart()
-    {
-        if (m_effect) m_effect->restart();
-        m_after = 0.0f;
-        playing = true;
-    }
-    /// Shows it as it is at a time: everything up to there is played again.
-    void seek(float to)
-    {
-        make();
-        if (!m_effect) return;
-        to = std::clamp(to, 0.0f, 60.0f);
-        m_effect->solo = solo < 0 ? -1 : document.playedIndex(solo);
-        guarded([&] {
-            if (to < m_effect->total()) m_effect->restart();
-            m_effect->step(to - m_effect->total());
-        });
-        m_after = 0.0f;
-    }
-    /// Plays it where the view looks now.
-    void moveHere()
-    {
-        m_place = m_shell.editor().placePoint();
-        if (m_effect) m_effect->moveTo(m_place, m_effect->rotation());
-        restart();
-    }
-    vfx::EffectInstance* effect() const { return m_effect.get(); }
-    /// Ends the one in the view (the window closes, while the engine is still there).
-    void release() { m_effect = nullptr; }
-
-private:
-    /// Runs layers, which may be the game's: a mistake in one ends the preview, not the editor.
-    template <class Fn>
-    void guarded(Fn&& fn)
-    {
-        if (m_shell.engine().scene().guardHook(nullptr, "effect", fn)) return;
-        m_effect = nullptr;
-        m_failed = document.version();
-        cost = "A layer made a mistake: see the Code panel";
-    }
-    void make()
-    {
-        if (m_effect && m_effect->path() == document.path()) return;
-        m_effect = nullptr;
-        if (!canPlay() || m_failed == document.version()) return;
-        m_place = m_shell.editor().placePoint();
-        m_effect = std::make_unique<vfx::EffectInstance>(m_shell.engine().scene(), document.path(), m_place, vfx::EffectOptions{.seed = 1});
-    }
-    void frame()
-    {
-        if (!canPlay() || !shown()) {
-            m_effect = nullptr;
-            return;
-        }
-        make();
-        if (!m_effect) return;
-        m_effect->solo = solo < 0 ? -1 : document.playedIndex(solo);
-        const float dt = std::min(m_shell.engine().time().unscaledDeltaTime, 0.1f) * speed;
-        if (playing) {
-            guarded([&] { m_effect->step(dt); });
-            if (m_effect && m_effect->finished()) {
-                m_after += dt;
-                if (repeat && m_after > 0.4f) restart();
-            }
-        } else if (m_edited != document.version()) { // (held: what it is now like at this moment)
-            const float at = m_effect->total();
-            guarded([&] { m_effect->restart(); });
-            if (m_effect) seek(at);
-        }
-        m_edited = document.version();
-        if (m_effect) measure();
-    }
-    void measure()
-    {
-        ve::RenderGraph& g = m_shell.engine().renderer().graph();
-        const auto* moving = g.findPass<vfx::EffectSimulationPass>();
-        const auto* drawing = g.findPass<vfx::EffectSpritePass>();
-        if (!moving || !drawing) {
-            cost = "Effects are off in the project's settings";
-            return;
-        }
-        float ms = moving->lastGpuTimeMs + drawing->lastGpuTimeMs;
-        const auto* gas = g.findPass<vfx::EffectVolumeSimulationPass>();
-        const auto* smoke = g.findPass<vfx::EffectVolumePass>();
-        if (gas && smoke && smoke->pool()->shown() > 0) ms += gas->lastGpuTimeMs + smoke->lastGpuTimeMs;
-        m_ms += (ms - m_ms) * 0.1f;
-        cost = QString("%1 particles, %2 ms").arg(drawing->pool()->alive()).arg(double(m_ms), 0, 'f', 2);
-    }
-
-    Shell& m_shell;
-    std::unique_ptr<vfx::EffectInstance> m_effect;
-    glm::vec3 m_place{0.0f};
-    float m_after = 0.0f, m_ms = 0.0f;
-    uint32_t m_edited = 0, m_failed = ~0u; ///< document versions
-};
-
-EffectSession& sessionOf(Shell& shell)
-{
-    auto* s = static_cast<EffectSession*>(shell.property("effectSession").value<QObject*>());
-    if (!s) {
-        s = new EffectSession(shell);
-        shell.setProperty("effectSession", QVariant::fromValue<QObject*>(s));
-    }
-    return *s;
-}
 
 QColor colorOfLayer(const std::string& type)
 {
@@ -229,7 +78,7 @@ void fillLayers(EffectSession& s, QMenu& menu)
 /// The layers, one under the other: names on the left, when they play on the right.
 class Tracks : public QWidget {
 public:
-    explicit Tracks(Shell& shell) : m_s(sessionOf(shell)), m_doc(m_s.document)
+    explicit Tracks(EffectSession& session) : m_s(session), m_doc(m_s.document)
     {
         setObjectName("effectTracks");
         setMouseTracking(true);
@@ -347,7 +196,7 @@ protected:
     void keyPressEvent(QKeyEvent* e) override
     {
         if (e->key() == Qt::Key_Delete && m_doc.selected() >= 0) m_doc.removeLayer(m_doc.selected());
-        else if (e->key() == Qt::Key_Space) m_s.playing = !m_s.playing;
+        else if (e->key() == Qt::Key_Space) m_s.toggle();
         else QWidget::keyPressEvent(e);
     }
     void contextMenuEvent(QContextMenuEvent* e) override
@@ -467,7 +316,7 @@ private:
 
 class EffectTimeline : public QWidget {
 public:
-    explicit EffectTimeline(Shell& shell) : m_s(sessionOf(shell))
+    explicit EffectTimeline(EffectWindow& window) : m_s(window.session())
     {
         auto* layout = new QVBoxLayout(this);
         layout->setContentsMargins(0, 0, 0, 0);
@@ -486,7 +335,7 @@ public:
             bar->addWidget(b);
             return b;
         };
-        m_play = button("effectPlay", "play", {}, "Plays or holds it  (Space over the timeline)");
+        m_play = button("effectPlay", "play", {}, "Plays or holds it  (Space)");
         connect(button("effectRestart", "reset", {}, "From the beginning"), &QToolButton::clicked, this, [this] { m_s.restart(); });
         m_repeat = button("effectRepeat", {}, "Repeat", "Here it begins again when it is over. Whether it does in the game is the effect's own Loop", true);
         m_speed = new QComboBox;
@@ -495,7 +344,6 @@ public:
         m_speed->setCurrentIndex(3);
         m_speed->setToolTip("How fast it plays here");
         bar->addWidget(m_speed);
-        connect(button("effectHere", {}, "Here", "Plays it where the view looks now"), &QToolButton::clicked, this, [this] { m_s.moveHere(); });
         m_time = new QLabel;
         m_time->setObjectName("effectTime");
         bar->addSpacing(8);
@@ -503,7 +351,7 @@ public:
         bar->addStretch(1);
         m_cost = new QLabel;
         m_cost->setObjectName("effectCost");
-        m_cost->setToolTip("What lives now, and what all effects in the view take of the graphics card's time");
+        m_cost->setToolTip("What lives now, and what it takes of the graphics card's time");
         bar->addWidget(m_cost);
         bar->addSpacing(8);
         m_add = new QPushButton("+ Add layer");
@@ -517,23 +365,17 @@ public:
         m_add->setMenu(menu);
         bar->addWidget(m_add);
         layout->addWidget(holder);
-        m_tracks = new Tracks(shell);
+        m_tracks = new Tracks(m_s);
         auto* scroll = new QScrollArea;
         scroll->setWidgetResizable(true);
         scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         scroll->setWidget(m_tracks);
         layout->addWidget(scroll, 1);
-        connect(m_play, &QToolButton::clicked, this, [this] {
-            if (!m_s.playing && m_s.effect() && m_s.effect()->finished()) m_s.restart();
-            else m_s.playing = !m_s.playing;
-        });
+        connect(m_play, &QToolButton::clicked, this, [this] { m_s.toggle(); });
         connect(m_repeat, &QToolButton::clicked, this, [this](bool on) { m_s.repeat = on; });
         connect(m_speed, &QComboBox::currentIndexChanged, this, [this] { m_s.speed = m_speed->currentData().toFloat(); });
-        shell.every(1.0 / 30.0, this, [this, &shell] {
-            if (shell.panelVisible("effectTimeline")) refresh();
-        });
+        window.every(1.0 / 30.0, [this] { refresh(); });
     }
-    ~EffectTimeline() override { m_s.release(); }
 
 private:
     void refresh()
@@ -542,8 +384,8 @@ private:
         if (const bool on = m_s.playing; on != m_shownPlaying) m_play->setIcon(icon((m_shownPlaying = on) ? "pause" : "play"));
         m_repeat->setChecked(m_s.repeat);
         m_add->setEnabled(open);
-        m_play->setEnabled(m_s.canPlay());
-        m_time->setText(!open ? QString("No effect open") : !m_s.effect() ? QString("It plays here in Edit mode") : QString("%1 / %2 s").arg(double(m_s.effect()->file().loop ? m_s.effect()->time() : m_s.time()), 0, 'f', 2).arg(double(m_s.length()), 0, 'f', 2));
+        m_play->setEnabled(open);
+        m_time->setText(!open ? QString("No effect open") : !m_s.effect() ? QString("It can't play") : QString("%1 / %2 s").arg(double(m_s.effect()->file().loop ? m_s.effect()->time() : m_s.time()), 0, 'f', 2).arg(double(m_s.length()), 0, 'f', 2));
         m_cost->setText(m_s.effect() ? m_s.cost : QString());
         m_tracks->refresh();
     }
@@ -561,9 +403,9 @@ private:
 // The values
 // -----------------------------------------------------------------------------
 
-class EffectPanel : public QWidget {
+class EffectValues : public QWidget {
 public:
-    explicit EffectPanel(Shell& shell) : m_shell(shell), m_editor(shell.editor()), m_s(sessionOf(shell)), m_doc(m_s.document)
+    explicit EffectValues(EffectWindow& window) : m_doc(window.session().document)
     {
         auto* layout = new QVBoxLayout(this);
         layout->setContentsMargins(0, 0, 0, 0);
@@ -577,7 +419,7 @@ public:
         m_path->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         m_save = new QPushButton("Save");
         m_save->setObjectName("effectSave");
-        m_save->setToolTip("Writes the file  (Ctrl+S here)");
+        m_save->setToolTip("Writes the file  (Ctrl+S)");
         m_revert = new QPushButton("Revert");
         m_revert->setObjectName("effectRevert");
         m_revert->setToolTip("Drops the changes since it was saved");
@@ -585,13 +427,13 @@ public:
         bar->addWidget(m_save);
         bar->addWidget(m_revert);
         layout->addWidget(m_bar);
-        m_form = new Form(shell);
+        m_form = new Form(window);
         m_form->onDone = [this] { m_doc.finish(); };
         layout->addWidget(m_form, 1);
-        connect(m_save, &QPushButton::clicked, this, [this] { m_editor.saveAsset(m_doc.path()); });
+        connect(m_save, &QPushButton::clicked, this, [&window] { window.save(); });
         connect(m_revert, &QPushButton::clicked, this, [this] { DataAssets::revert(m_doc.path()); });
         fill();
-        shell.every(0.05, this, [this] { refresh(); });
+        window.every(0.05, [this] { refresh(); });
     }
 
 private:
@@ -611,12 +453,6 @@ private:
 
     void refresh()
     {
-        const std::string& open = m_editor.asset().path();
-        if (open.ends_with(".effect") && open != m_doc.path()) {
-            m_doc.open(open);
-            m_s.solo = -1;
-            m_s.playing = true;
-        }
         if (!m_form->busy()) m_doc.refresh();
         if (state() != m_state && !m_form->busy()) fill();
         const std::string& path = m_doc.path();
@@ -657,7 +493,7 @@ private:
         m_shown = ~0u;
         m_form->clear(same);
         if (m_doc.path().empty()) {
-            m_form->addHint("No effect open.\n\nAn effect is sparks, smoke, light, marks and sound that play together. Double-click one in the Assets panel, or make one with Assets > New > Effect.");
+            m_form->addHint("No effect open.\n\nAn effect is sparks, smoke, light, marks and sound that play together. Open one with File > Open effect, or make one with File > New effect.");
             return;
         }
         const ve::TypeInfo* effect = m_doc.type({});
@@ -667,7 +503,7 @@ private:
             for (const EffectExample& e : effectExamples())
                 examples.push_back({QString::fromStdString(e.name), "Makes this effect a copy of it, to change", [this, &e] { m_doc.replace(e.content); }});
             m_form->addButtons(std::move(examples), 2);
-            m_form->addHint("Or add layers one by one with + Add layer under the view.");
+            m_form->addHint("Or add layers one by one with + Add layer over the timeline.");
         }
         if (const int l = m_doc.selected(); l >= 0) fillLayer(l);
         m_form->addSection("The effect");
@@ -770,9 +606,6 @@ private:
         m_form->addButtons({{"+ Add control", "A number that whoever places the effect can change", [this] { m_doc.addControl(); }}});
     }
 
-    Shell& m_shell;
-    ve::Editor& m_editor;
-    EffectSession& m_s;
     EffectDocument& m_doc;
     QWidget* m_bar;
     QLabel* m_path;
@@ -782,50 +615,9 @@ private:
     uint32_t m_shown = ~0u; ///< the document's version the form shows
 };
 
-/// Below a ParticleEmitter or Fire: goes on with it as an effect file, with all an effect can have.
-template <class T>
-QWidget* toEffectButton(Shell& shell, const std::vector<ve::GameObject*>& objects)
-{
-    if (objects.size() != 1) return nullptr;
-    auto* button = new QPushButton("Turn into an effect file");
-    button->setObjectName("toEffect");
-    button->setToolTip("Makes an effect file that looks nearly the same, and plays it here instead");
-    QObject::connect(button, &QPushButton::clicked, &shell, [&shell] {
-        ve::Editor& ed = shell.editor();
-        ve::GameObject* o = ed.selected();
-        T* from = o ? o->getComponent<T>() : nullptr;
-        if (!from) return;
-        std::string name;
-        for (const char c : o->name()) name += std::isalnum(uint8_t(c)) ? char(std::tolower(uint8_t(c))) : '_';
-        std::string path = "effects/" + name + ".effect";
-        for (int i = 2; DataAssets::exists(path); ++i) path = "effects/" + name + "_" + std::to_string(i) + ".effect";
-        if (!ed.createAsset(path, vfx::effectOf(*from))) return;
-        ed.beginChange();
-        from->enabled = false;
-        auto& player = o->addComponent<vfx::EffectPlayer>();
-        player.persistent = true;
-        player.effect = path;
-        ed.endChange("Turn into an effect file");
-        ed.openAsset(path);
-    }, Qt::QueuedConnection); // (the inspector makes its rows, and this button, again)
-    return button;
-}
-
 } // namespace
 
-void addEffects(Shell& shell)
-{
-    shell.addInspectorPart("ParticleEmitter", toEffectButton<vfx::ParticleEmitter>);
-    shell.addInspectorPart("Fire", toEffectButton<vfx::Fire>);
-    ve::Editor& ed = shell.editor();
-    EffectDocument& doc = sessionOf(shell).document;
-    const std::vector<OwnCommand> commands = {
-        {"scene.save", [&ed, &doc] { ed.saveAsset(doc.path()); }, [&doc] { return !doc.path().empty() && DataAssets::dirty(doc.path()); }},
-        {"edit.undo", [&doc] { doc.undo(); }, [&doc] { return doc.canUndo(); }},
-        {"edit.redo", [&doc] { doc.redo(); }, [&doc] { return doc.canRedo(); }},
-    };
-    shell.addPanel({.id = "effect", .title = "Effect", .area = Area::Right, .make = [](Shell& s) { return new EffectPanel(s); }, .commands = commands, .opens = ".effect"});
-    shell.addPanel({.id = "effectTimeline", .title = "Effect timeline", .area = Area::Bottom, .make = [](Shell& s) { return new EffectTimeline(s); }, .commands = commands, .opens = ".effect"});
-}
+QWidget* makeEffectTimeline(EffectWindow& window) { return new EffectTimeline(window); }
+QWidget* makeEffectValues(EffectWindow& window) { return new EffectValues(window); }
 
 } // namespace veditor

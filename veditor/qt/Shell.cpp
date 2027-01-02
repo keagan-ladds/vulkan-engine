@@ -129,14 +129,14 @@ void Shell::addPanel(Panel panel)
 
 void Shell::showEditorOf(const std::string& path)
 {
-    bool found = false;
-    for (const Panel& p : m_panels)
-        if (!p.opens.empty() && path.ends_with(p.opens)) {
-            showPanel(p.id);
-            found = true;
-        }
-    if (!found) showPanel("asset");
+    for (const auto& [extension, open] : m_openers)
+        if (path.ends_with(extension)) return open(path);
+    showPanel("asset");
 }
+
+std::vector<std::string> Shell::assetsOf(const std::string& extensions) { return editor().listAssets(extensions); }
+bool Shell::canGoTo(const std::string&) const { return true; }
+void Shell::goTo(const std::string& path, const QWidget* from) { goToAsset(*this, path, from); }
 
 const OwnCommand* Shell::ownCommand(const QString& id) const
 {

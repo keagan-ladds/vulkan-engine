@@ -40,6 +40,8 @@ class Texture;
 
 namespace vfx {
 
+struct EffectLamp;
+
 /// The shape of what a volume's smoke and fire come out of.
 enum class VolumeShape : uint32_t {
     Ball, ///< A lumpy ball: a bang, a puff.
@@ -98,6 +100,8 @@ struct VolumeEmitter {
     glm::vec3 color{0.1f};        ///< Of the smoke: the share of light it scatters.
     float brightness = 8.0f;      ///< Of the flames (HDR).
     glm::vec3 flame{1.0f};        ///< Times the colour of the flames.
+    float lampLight = 0.0f;       ///< How much `lamps` light the smoke (0 = not at all: it costs nothing).
+    std::shared_ptr<const std::vector<EffectLamp>> lamps; ///< Lamps of its effect; the three that light it most count.
     float age = 0.0f;             ///< Seconds since it began.
     bool idle = false;            ///< Not there: it costs nothing until this is false again.
 
@@ -155,6 +159,7 @@ private:
         int cells = 0, tall = 0;
         ve::TextureId matter = ve::kNoTexture; ///< of a recording that is played
         ve::TextureId shade = ve::kNoTexture, glow[2] = {ve::kNoTexture, ve::kNoTexture};
+        ve::TextureId lamps = ve::kNoTexture;  ///< the light of its effect's lamps, while any shine on it
     };
     /// What the simulation needs only within a step, for each size of volume.
     struct Scratch {
@@ -220,7 +225,7 @@ private:
     void sunFilter(ve::RenderContext& ctx, uint32_t volumes);
 
     std::shared_ptr<VolumePool> m_pool;
-    ve::PipelineHandle m_curl, m_velocity, m_matter, m_divergence, m_pressure, m_project, m_light, m_play, m_sun;
+    ve::PipelineHandle m_curl, m_velocity, m_matter, m_divergence, m_pressure, m_project, m_light, m_lamps, m_play, m_sun;
     ve::TextureId m_sunMap = ve::kNoTexture;
     uint32_t m_noise = 0xFFFFFFFFu;
     std::shared_ptr<ve::Texture> m_ownNoise; ///< without an AtmospherePass
