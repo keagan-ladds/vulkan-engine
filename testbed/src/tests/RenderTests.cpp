@@ -2595,6 +2595,102 @@ class GrassShadowLod : public Test {
 };
 TB_TEST(GrassShadowLod, "render.grass_shadow_lod", "GrassDesc::shadowLod: tufts cast their shadows from a simpler level than the one seen");
 
+/// GrassLod::variant: a field of three variants, each a flat square of its own colour seen from above. They stand there
+/// equally often, and the levels of one change with the distance on their own. A GrassLayer makes them of a list of models.
+class GrassVariants : public Test {
+    ve::GrassPass* m_pass = nullptr;
+    ve::GrassLayer* m_layer = nullptr;
+    TextureProbe* m_probe = nullptr;
+    int m_wait = 0;
+    bool m_armed = false;
+
+    static ve::MeshData square(const glm::vec3& color)
+    {
+        ve::MeshData md;
+        for (const glm::vec2 c : {glm::vec2(-1, -1), glm::vec2(-1, 1), glm::vec2(1, 1), glm::vec2(1, -1)}) {
+            ve::Vertex v;
+            v.position = {c.x * 0.2f, 1.0f, c.y * 0.2f};
+            v.normal = {0.0f, 1.0f, 0.0f};
+            v.color = glm::vec4(color, 1.0f);
+            md.vertices.push_back(v);
+        }
+        md.indices = {0, 1, 2, 0, 2, 3};
+        return md;
+    }
+    void setup(Context& ctx) override
+    {
+        auto& ground = ctx.spawn<ve::Terrain>();
+        ground.setName("Terrain");
+        ground.size = 64.0f;
+        ground.cellSize = 2.0f;
+        ground.borderHeight = 0.0f;
+        ve::GrassDesc d;
+        d.name = "Grass of three variants";
+        d.boundsMin = glm::vec2(-16.0f);
+        d.boundsMax = glm::vec2(16.0f);
+        d.height = [&ground](glm::vec2 at) { return ground.height(at.x, at.y); };
+        d.spacing = 0.7f;
+        d.minHeight = d.maxHeight = 0.5f;
+        d.maxTilt = d.sway = d.lodBlend = 0.0f;
+        d.colorA = d.colorB = glm::vec3(1.0f);
+        d.castShadows = false;
+        const auto level = [](const glm::vec3& color, float to, uint32_t variant) {
+            ve::GrassLod l;
+            l.mesh = square(color);
+            l.maxDistance = to;
+            l.variant = variant;
+            return l;
+        };
+        d.lods = {level({1, 0, 0}, 400.0f, 0), level({0, 0, 1}, 400.0f, 1), level({1, 0, 1}, 4.0f, 2), level({0, 1, 1}, 400.0f, 2)};
+        m_pass = &ve::GameObject::renderer().graph().addPass<ve::GrassPass>(std::move(d));
+        m_layer = &ctx.spawn<ve::GrassLayer>();
+        m_layer->mesh = "models/villager.gltf | models/villager.gltf";
+        m_layer->radius = 1.0f; // (only its variants matter)
+        m_probe = &colorProbe();
+        const float up = ground.height(0.0f, 0.0f);
+        ctx.lookAt({0.0f, up + 14.0f, 0.1f}, {0.0f, up, 0.0f});
+    }
+    ~GrassVariants() override
+    {
+        if (m_pass) m_pass->enabled = false; // (it stays in the graph, switched off)
+    }
+    void update(Context& ctx, float) override
+    {
+        if (!m_armed) {
+            if (settling(ctx, 10) || ++m_wait < 40 || !m_layer->pass()) return; // (the field's heights arrive over the first frames)
+            m_probe->arm();
+            m_armed = true;
+            ctx.screenshot("field");
+            return;
+        }
+        if (!m_probe->ready()) return;
+        int red = 0, blue = 0, near = 0, far = 0, wrong = 0;
+        const glm::vec2 middle(float(m_probe->width()) * 0.5f, float(m_probe->height()) * 0.5f);
+        // (Seen from 14 m up; the squares are half a metre nearer.)
+        const float metre = middle.y / (std::tan(glm::radians(ve::GameObject::engine().scene().mainCamera()->fovDegrees) * 0.5f) * 13.5f);
+        for (uint32_t y = 0; y < m_probe->height(); ++y)
+            for (uint32_t x = 0; x < m_probe->width(); ++x) {
+                const glm::vec4 c = rgba16f(*m_probe, x, y);
+                const bool r = c.r > 2.0f * c.g, b = c.b > 2.0f * std::min(c.r, c.g), g = c.g > 2.0f * c.r;
+                if (!r && !b) continue;
+                const float away = glm::distance(glm::vec2(float(x), float(y)), middle) / metre;
+                if (r && b) ++near, wrong += away > 4.6f;
+                else if (r) ++red;
+                else if (g) ++far, wrong += away < 3.4f;
+                else ++blue;
+            }
+        const int third = near + far, all = red + blue + third;
+        const auto fair = [&](int n) { return std::abs(float(n) / float(std::max(all, 1)) - 1.0f / 3.0f) < 0.07f; };
+        const std::string seen = std::to_string(red) + " red, " + std::to_string(blue) + " blue, " + std::to_string(near) + " + " + std::to_string(far) + " of the third";
+        ctx.check("the three variants cover about as much each", all > 1000 && fair(red) && fair(blue) && fair(third), seen);
+        ctx.check("the third one's levels change at their distance", near > 0 && far > 0 && wrong == 0, seen + ", " + std::to_string(wrong) + " at the wrong distance");
+        ctx.check("the pass has three variants of four levels", m_pass->variantCount() == 3 && m_pass->lodCount() == 4);
+        ctx.check("a layer with two models has two", m_layer->pass()->variantCount() == 2, std::to_string(m_layer->pass()->variantCount()));
+        ctx.pass();
+    }
+};
+TB_TEST(GrassVariants, "render.grass_variants", "GrassLod::variant, GrassLayer::mesh: the clumps of a field have one of several meshes each, equally often");
+
 /// RendererSettings::depthPrepass: the pre-pass, the light visibility pass and the shaders that read it draw the same
 /// picture as lighting every fragment on its own. A yard with everything that takes a path of its own: a wall under a
 /// roof (sky visibility), a lamp under it (its shadow is stored too), cut-out and tinted cards, grass and terrain.

@@ -415,6 +415,10 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   every normal. A project that worked around it with a `.texture` file keeps it.
 
 ### Added
+- **Grass mixes several meshes**: every model in `GrassLayer::mesh` ("a.gltf | b.gltf", or the variants in one file) stands
+  in the field equally often, where only the first one did. The tallest is as tall as the heights say, the others in
+  proportion. A grass whose file holds several variants shows them all now. In code: `GrassLod::variant`,
+  `GrassPass::variantCount()`. Test: `render.grass_variants`.
 - **Effect files and an effect editor**: sparks, dust, splashes, lights, marks and sounds that play together, made
   without code in `vfxeditor`, a window of its own: a timeline, the values, and the effect playing on a small stage by day,
   evening or night, with a wall or water if wanted. The editor opens it for an effect file. Place one by dragging it into the scene
