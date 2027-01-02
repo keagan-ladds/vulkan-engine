@@ -265,7 +265,7 @@ public:
         };
         m_strip->onDone = [this] { onDone(); };
     }
-    void show(const Json& value, bool) override
+    void display(const Json& value, bool) override
     {
         if (busy() || value == m_value) return;
         ve::Curve curve;
@@ -410,7 +410,7 @@ public:
         m_bright->onDone = m_opacity->onDone = [this] { onDone(); };
         showKey();
     }
-    void show(const Json& value, bool) override
+    void display(const Json& value, bool) override
     {
         if (busy() || value == m_value) return;
         ve::Gradient gradient;

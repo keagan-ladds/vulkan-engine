@@ -1,5 +1,5 @@
 // What programs use to work the editor and look at the picture without a mouse or a screen (the editor's
-// tools for AI agents do: docs/30-ai-agents.md).
+// tools for AI agents do: docs/33-ai-agents.md).
 
 #include "TestUtil.hpp"
 

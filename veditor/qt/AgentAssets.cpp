@@ -237,10 +237,10 @@ void addAgentAssets(AgentServer& server, Shell& shell)
         const std::string path = create ? agentPathIn(shell.session().project().assets(), call.get<std::string>("path")) : existing(shell, call);
         const auto kind = AssetDocument::kindOf(path);
         if (create) {
-            if (kind == AssetDocument::Kind::None) throw AgentError("Only .material, .biome, .subbiome, .foliage and .grass files can be made here");
+            if (kind == AssetDocument::Kind::None) throw AgentError("Files of this kind can't be made here: only materials, biomes, plants and the other kinds of asset the project knows");
             std::error_code ec;
             fs::create_directories(fileOf(shell, path).parent_path(), ec);
-            const Json content = changed(AssetDocument::defaults(kind, fs::path(path).stem().string()), call);
+            const Json content = changed(AssetDocument::defaults(path), call);
             if (!ed.createAsset(path, content)) throw AgentError(path + " is there already, or can't be written");
             ed.refreshAssetBrowser();
             return AgentResult{{{"created", path}, {"values", content}}};
@@ -274,7 +274,7 @@ void addAgentAssets(AgentServer& server, Shell& shell)
         const auto check = [&] { // Its editor has to be able to open it.
             AssetDocument document;
             document.open(path);
-            const Json usual = AssetDocument::defaults(kind, "x");
+            const Json usual = AssetDocument::defaults(path);
             for (const auto& [key, value] : next.items()) {
                 bool known = old.contains(key) || usual.contains(key);
                 for (const AssetDocument::Part& part : document.parts())
