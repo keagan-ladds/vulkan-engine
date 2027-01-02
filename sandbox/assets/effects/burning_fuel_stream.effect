@@ -1,0 +1,254 @@
+{
+  "duration": 10.0,
+  "loop": false,
+  "controls": [],
+  "layers": [
+    {
+      "type": "Sprites",
+      "name": "Fuel",
+      "enabled": true,
+      "start": 0,
+      "length": 10.0,
+      "fields": {
+        "rate": 320,
+        "life": [
+          0.9,
+          1.0
+        ],
+        "spread": 1.2,
+        "speed": [
+          2.522,
+          2.6780000000000004
+        ],
+        "weight": 1,
+        "drag": 0,
+        "look": "Liquid",
+        "picture": "Soft",
+        "size": [
+          0.05,
+          0.075
+        ],
+        "sizeOverLife": [
+          [
+            0,
+            0.8
+          ],
+          [
+            0.35,
+            1.1
+          ],
+          [
+            1,
+            1.5
+          ]
+        ],
+        "color": [
+          0.16,
+          0.075,
+          0.018,
+          0.95
+        ],
+        "facing": "Motion",
+        "stretch": 0.03,
+        "softness": 0.01,
+        "roughness": 0.06,
+        "seeThrough": 0.5
+      },
+      "modules": [
+        {
+          "type": "Collision",
+          "enabled": true,
+          "fields": {
+            "hit": "Die"
+          }
+        }
+      ]
+    },
+    {
+      "type": "Sprites",
+      "name": "Drops",
+      "enabled": true,
+      "start": 0,
+      "length": 10.0,
+      "fields": {
+        "rate": 45,
+        "life": [
+          0.9,
+          1.0
+        ],
+        "spread": 9,
+        "speed": [
+          1.8199999999999998,
+          2.9899999999999998
+        ],
+        "weight": 1,
+        "drag": 0,
+        "look": "Liquid",
+        "picture": "Soft",
+        "size": [
+          0.012,
+          0.026
+        ],
+        "color": [
+          0.16,
+          0.075,
+          0.018,
+          0.95
+        ],
+        "facing": "Motion",
+        "stretch": 0.02,
+        "softness": 0.01,
+        "roughness": 0.06,
+        "seeThrough": 0.5
+      },
+      "modules": [
+        {
+          "type": "Collision",
+          "enabled": true,
+          "fields": {
+            "hit": "Die"
+          }
+        },
+        {
+          "type": "Stains",
+          "enabled": true,
+          "fields": {
+            "share": 0.06,
+            "most": 30,
+            "size": [
+              0.06,
+              0.2
+            ],
+            "color": [
+              0.02,
+              0.012,
+              0.006,
+              0.9
+            ],
+            "roughness": 0.08,
+            "stays": 60
+          }
+        }
+      ]
+    },
+    {
+      "type": "Sprites",
+      "name": "Fire on it",
+      "enabled": true,
+      "start": 0.15,
+      "length": 9.85,
+      "fields": {
+        "rate": 170,
+        "life": [
+          0.28,
+          0.5
+        ],
+        "spread": 3,
+        "speed": [
+          2.3400000000000003,
+          2.6
+        ],
+        "weight": 0.55,
+        "drag": 0.6,
+        "look": "Glow",
+        "picture": "Flame",
+        "picturesPerSecond": 30,
+        "size": [
+          0.12,
+          0.24
+        ],
+        "sizeOverLife": [
+          [
+            0,
+            0.3
+          ],
+          [
+            0.4,
+            1
+          ],
+          [
+            1,
+            1.2
+          ]
+        ],
+        "color": [
+          [
+            0,
+            1.0,
+            0.7,
+            1.6,
+            0
+          ],
+          [
+            0.15,
+            2.4,
+            1.0,
+            0.5,
+            0.4
+          ],
+          [
+            0.4,
+            5,
+            1.8,
+            0.35,
+            0.65
+          ],
+          [
+            1,
+            2,
+            0.35,
+            0.04,
+            0
+          ]
+        ],
+        "facing": "Upright",
+        "stretch": 0.05,
+        "softness": 0.05
+      },
+      "modules": []
+    },
+    {
+      "type": "Light",
+      "name": "Glow",
+      "enabled": true,
+      "start": 0.1,
+      "length": 9.9,
+      "fields": {
+        "color": [
+          1,
+          0.48,
+          0.15,
+          1
+        ],
+        "brightness": 8,
+        "brightnessOverTime": [
+          [
+            0,
+            0.3
+          ],
+          [
+            0.05,
+            1
+          ],
+          [
+            0.9,
+            1
+          ],
+          [
+            1,
+            0
+          ]
+        ],
+        "range": 5,
+        "flicker": 0.35,
+        "flickerSpeed": 7,
+        "offset": [
+          0,
+          0.4,
+          0
+        ]
+      },
+      "modules": []
+    }
+  ]
+}

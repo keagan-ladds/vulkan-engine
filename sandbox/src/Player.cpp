@@ -6,6 +6,7 @@
 
 #include "Building.hpp"
 #include "Footsteps.hpp"
+#include "Grenade.hpp"
 #include "Props.hpp"
 #include "SavannaLayout.hpp"
 #include "SceneLookup.hpp"
@@ -22,6 +23,7 @@
 #include <ve/core/Engine.hpp>
 #include <ve/core/Env.hpp>
 #include <ve/core/Input.hpp>
+#include <ve/core/Log.hpp>
 #include <ve/core/MathUtil.hpp>
 #include <ve/core/Time.hpp>
 #include <ve/physics/Physics.hpp>
@@ -48,6 +50,7 @@ Player* localPlayer(const ve::Scene& scene)
 Player::Player() : GameObject("Player")
 {
     if (const auto n = ve::env::get("SAVANNA_SHOOT")) m_testShots = std::atoi(std::string(*n).c_str());
+    m_testGrenade = ve::env::flag("SAVANNA_GRENADE"); // =1: take the scene's grenades and throw one, 2 s in
     // Input actions: gameplay code asks for "Jump" rather than a specific key,
     // so bindings can change without touching the logic.
     ve::Input& in = input();
@@ -57,6 +60,7 @@ Player::Player() : GameObject("Player")
     in.bindAction("Use", ve::MouseButton::Left);
     in.bindAction("Throw", Key::Q);
     in.bindAction("Throw", ve::MouseButton::Right);
+    in.bindAction("ThrowHeld", ve::MouseButton::Left); // (with a grenade in hand: "Use" is then the key only)
     in.bindAction("ToggleFly", Key::F);
     in.bindAction("Shoot", Key::V);
     in.bindAction("Shoot", ve::GamepadButton::LeftShoulder);
@@ -259,6 +263,82 @@ void Player::throwRock()
     }
 }
 
+void Player::equip(int slot)
+{
+    if (slot < 0 || slot >= kHotbarSlots) return;
+    const std::string& item = gameState().inventory.slots[size_t(slot)].item;
+    if (item.empty()) return;
+    const ItemType* type = itemType(item);
+    if (slot == m_held) m_held = -1;
+    else if (type && type->held) {
+        m_held = slot;
+        notify(type->name + " in hand: click to throw, " + std::to_string(slot + 1) + " to put it away");
+    }
+}
+
+bool Player::throwHeld()
+{
+    if (m_held < 0 || m_driving || m_sinceThrow < 0.6f) return false;
+    Inventory::Stack& stack = gameState().inventory.slots[size_t(m_held)];
+    if (stack.item != "grenade") return false;
+    m_sinceThrow = 0.0f;
+    if (--stack.count <= 0) {
+        stack = {};
+        m_held = -1;
+    }
+    const glm::vec3 eye = eyePosition(), dir = lookDirection();
+    // Out in front of us even when looking down (it would bounce off our own capsule), but not into a wall.
+    const glm::vec3 ahead(-std::sin(m_yaw), 0.0f, -std::cos(m_yaw));
+    glm::vec3 out = dir * 0.6f;
+    out += ahead * std::max(0.5f - glm::dot(out, ahead), 0.0f);
+    const float reach = glm::length(out);
+    out /= reach;
+    const auto wall = physics().raycast(eye, out, reach + 0.15f);
+    auto& grenade = scene().spawn<Grenade>();
+    grenade.transform().setPosition(eye + out * (wall ? std::max(wall->distance - 0.15f, 0.0f) : reach));
+    grenade.velocity = dir * throwSpeed + glm::vec3(0.0f, 2.5f, 0.0f) + m_controller->velocity();
+    return true;
+}
+
+void Player::push(const glm::vec3& velocity)
+{
+    if (m_fly || m_driving) return;
+    m_walkVelocity += glm::vec3(velocity.x, 0.0f, velocity.z);
+    if (velocity.y > 1.0f) m_controller->jump(velocity.y);
+}
+
+// The hotbar's keys, and the thing in the hand.
+void Player::updateHeld()
+{
+    ve::Input& in = input();
+    m_sinceThrow += time().deltaTime;
+    if (!m_driving && !Builder::building(scene()))
+        for (int i = 0; i < kHotbarSlots; ++i)
+            if (in.keyPressed(Key(int(Key::Num1) + i))) equip(i);
+    if (m_held >= 0) { // (it may have been moved or dropped in the inventory)
+        const ItemType* type = itemType(gameState().inventory.slots[size_t(m_held)].item);
+        if (!type || !type->held) m_held = -1;
+    }
+    const bool holding = m_held >= 0 && !m_driving && !Builder::building(scene());
+    // A click throws, so it doesn't use what we look at as well: E still does.
+    if (auto* use = getComponent<ve::Interactor>()) {
+        use->action = holding ? "" : "Use";
+        if (holding && in.actionPressed("Use") && !in.actionPressed("ThrowHeld")) use->interact();
+    }
+    ve::GameObject* visual = m_heldVisual.get(scene());
+    if (!visual && holding) {
+        if (ve::GameObject* head = m_head.get(scene())) {
+            visual = &scene().spawn("Held item");
+            visual->setParent(head, false);
+            visual->transform().setLocalPosition({0.27f, -0.3f, -0.6f});
+            visual->transform().setLocalScale(kGrenadeScale);
+            addGrenadeMesh(*visual);
+            m_heldVisual = visual;
+        }
+    }
+    if (visual) visual->setActive(holding && m_sinceThrow > 0.4f); // (the next one after a moment)
+}
+
 bool Player::shoot(const glm::vec3& direction)
 {
     const auto hit = physics().raycast(eyePosition(), direction, 150.0f);
@@ -297,6 +377,7 @@ void Player::update(float)
     if (in.actionPressed("Torch")) {
         if (ve::SpotLight* t = torch()) t->enabled = !t->enabled;
     }
+    updateHeld();
     if (m_driving) {
         drive(time().deltaTime);
         return;
@@ -338,7 +419,20 @@ void Player::update(float)
         if (!m_fly) m_controller->teleport(transform().position()); // land where we are
     }
 
-    if (in.actionPressed("Throw") && !Builder::building(scene())) throwRock(); // RMB removes pieces while building
+    if (!Builder::building(scene())) { // (there the mouse places and removes pieces)
+        if (m_held >= 0) {
+            if (in.actionPressed("ThrowHeld") || in.actionPressed("Throw")) throwHeld();
+        } else if (in.actionPressed("Throw")) {
+            throwRock();
+        }
+    }
+    if (m_testGrenade && time().time > 2.0f) { // (test hook) the whole way: pick up, hold, throw
+        m_testGrenade = false;
+        if (auto* pickup = scene().findFirst<GrenadePickup>()) pickup->pickUp();
+        for (int i = 0; i < kHotbarSlots && m_held < 0; ++i) equip(i);
+        const bool thrown = throwHeld();
+        ve::log::info("SAVANNA_GRENADE: thrown {}, {} left", thrown, gameState().inventory.count("grenade"));
+    }
     if (in.actionPressed("Shoot")) shoot();
     if (in.actionPressed("LightFire")) { // the grass a few steps ahead
         const glm::vec3 d = lookDirection();

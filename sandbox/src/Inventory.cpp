@@ -35,6 +35,7 @@ std::map<std::string, ItemType>& items()
         {"sunstone", {"sunstone", "Sunstone", "Warm to the touch, it glows faintly at dusk. Twelve are hidden around the savanna.", 12}},
         {"stone", {"stone", "Stone", "A fist-sized stone from the plain. Good for a fire ring, or for throwing.", 40}},
         {"stick", {"stick", "Stick", "A dry branch, fallen from an acacia. Kindling, or the start of a tool.", 40}},
+        {"grenade", {"grenade", "Grenade", "Goes off a moment after it is thrown and sends everything loose flying. Press its number in the hotbar to hold it, then click to throw.", 10, true}},
     };
     return m;
 }
@@ -74,6 +75,8 @@ ve::MeshData itemMesh(const std::string& id)
         m.append(prim::cylinder(0.09f, 0.06f, 1.6f, 6), at({0.0f, 0.09f, 0.0f}, 0.0f, glm::radians(90.0f)), bark);
         m.append(prim::cylinder(0.05f, 0.025f, 0.5f, 5), at({0.25f, 0.09f, 0.12f}, glm::radians(-40.0f), glm::radians(90.0f)) *
                      glm::translate(glm::mat4(1.0f), {0.0f, 0.25f, 0.0f}), bark);
+    } else if (id == "grenade") { // a plain ball standing on the ground, until it has a model of its own
+        m.append(prim::icosphere(0.5f, 2), at({0.0f, 0.5f, 0.0f}), glm::vec4(0.20f, 0.24f, 0.11f, 1.0f));
     } else { // sunstone: a faceted golden gem
         m.append(prim::icosphere(0.55f, 0), glm::scale(glm::mat4(1.0f), {1.0f, 1.25f, 1.0f}), glm::vec4(1.0f, 0.72f, 0.25f, 1.0f));
     }
