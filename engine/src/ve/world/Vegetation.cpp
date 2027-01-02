@@ -1295,34 +1295,41 @@ void GrassLayer::rebuild()
     if (!mesh.empty()) {
         try {
             const LodModel model = loadLodModel(assets(), mesh);
-            const LodVariant& v = model.variants.front();
-            if (model.variants.size() > 1) log::warnOnce(self + ": " + mesh + " has several variants; grass uses the first");
-            log::info("{}: {} LOD(s) from {}", self, v.levels.size(), mesh);
-            // Unit height: every level scaled like LOD0 (root at the origin).
-            float top = 0.0f;
-            for (const Vertex& vx : v.levels.front().data.vertices) top = std::max(top, vx.position.y);
+            // Unit height (root at the origin): every level scaled like LOD0, and the variants keep their sizes next to
+            // each other, so that the tallest one is as tall as the layer says.
+            std::vector<float> tops;
+            for (const LodVariant& v : model.variants) {
+                tops.push_back(0.0f);
+                for (const Vertex& vx : v.levels.front().data.vertices) tops.back() = std::max(tops.back(), vx.position.y);
+            }
+            const float top = *std::max_element(tops.begin(), tops.end());
             const float scale = top > 1e-4f ? 1.0f / top : 1.0f;
-            for (size_t i = 0; i < v.levels.size(); ++i) {
-                const LodGeometry& g = v.levels[i];
-                GrassLod lod;
-                lod.mesh = g.data;
-                // Base colour factors go into the vertex colours (one texture per LOD).
-                for (const Submesh& sm : g.submeshes) {
-                    const auto& m = g.materials[sm.materialSlot];
-                    const glm::vec4 factor = m ? m->vector(0) : glm::vec4(1.0f);
-                    for (uint32_t k = 0; k < sm.indexCount; ++k) {
-                        Vertex& vx = lod.mesh.vertices[lod.mesh.indices[sm.firstIndex + k]];
-                        vx.color = g.data.vertices[g.data.indices[sm.firstIndex + k]].color * factor;
+            for (uint32_t variant = 0; variant < model.variants.size(); ++variant) {
+                const LodVariant& v = model.variants[variant];
+                log::info("{}: {} LOD(s) of variant {} from {}", self, v.levels.size(), variant, mesh);
+                for (size_t i = 0; i < v.levels.size(); ++i) {
+                    const LodGeometry& g = v.levels[i];
+                    GrassLod lod;
+                    lod.mesh = g.data;
+                    lod.variant = variant;
+                    // Base colour factors go into the vertex colours (one texture per LOD).
+                    for (const Submesh& sm : g.submeshes) {
+                        const auto& m = g.materials[sm.materialSlot];
+                        const glm::vec4 factor = m ? m->vector(0) : glm::vec4(1.0f);
+                        for (uint32_t k = 0; k < sm.indexCount; ++k) {
+                            Vertex& vx = lod.mesh.vertices[lod.mesh.indices[sm.firstIndex + k]];
+                            vx.color = g.data.vertices[g.data.indices[sm.firstIndex + k]].color * factor;
+                        }
                     }
+                    for (Vertex& vx : lod.mesh.vertices) vx.position *= scale;
+                    lod.texture = overrideTexture;
+                    for (const auto& m : g.materials)
+                        if (!lod.texture && m && m->texture(0)) lod.texture = m->texture(0);
+                    // The model's switches are screen sizes: where its tallest clump has that size in a 60 degree view.
+                    const float fraction = i < 3 ? v.settings.lodSwitches[int(i)] : 0.0f;
+                    lod.maxDistance = fraction > 1e-4f ? 0.5f * std::max(maxHeight, 0.01f) * (top > 1e-4f ? tops[variant] * scale : 1.0f) * std::sqrt(3.0f) / fraction : FLT_MAX;
+                    d.lods.push_back(std::move(lod));
                 }
-                for (Vertex& vx : lod.mesh.vertices) vx.position *= scale;
-                lod.texture = overrideTexture;
-                for (const auto& m : g.materials)
-                    if (!lod.texture && m && m->texture(0)) lod.texture = m->texture(0);
-                // The model's switches are screen sizes: where the tallest clump has that size in a 60 degree view.
-                const float fraction = i < 3 ? v.settings.lodSwitches[int(i)] : 0.0f;
-                lod.maxDistance = fraction > 1e-4f ? 0.5f * std::max(maxHeight, 0.01f) * std::sqrt(3.0f) / fraction : FLT_MAX;
-                d.lods.push_back(std::move(lod));
             }
         } catch (const std::exception& e) {
             log::warnOnce(self + ": " + e.what());
@@ -1512,7 +1519,7 @@ void registerVegetationTypes(TypeRegistry& r)
     r.add<GrassLayer>("GrassLayer", [](TypeBuilder<GrassLayer>& t) {
         t.codeOnly(kPlants);
         t.category("World").asset({.extension = ".grass", .title = "Grass", .folder = "grass"});
-        t.field("mesh", &GrassLayer::mesh).assets(".gltf .glb").list("|;").tooltip("empty = procedural blades; glTF with *_LOD0, *_LOD1... nodes");
+        t.field("mesh", &GrassLayer::mesh).assets(".gltf .glb").list("|;").tooltip("empty = procedural blades; glTF with *_LOD0, *_LOD1... nodes; several = each clump has one of them, all equally often. The tallest is as tall as the heights say, the others in proportion");
         t.field("lodBlend", &GrassLayer::lodBlend).range(0.0f, 50.0f).speed(0.1f);
         t.field("texture", &GrassLayer::texture).assets(".png .jpg .jpeg .tga").tooltip("overrides the mesh texture; card texture");
         t.field("cards", &GrassLayer::cards).range(0.0f, 8.0f).tooltip("no mesh: crossed quads textured with `texture`");

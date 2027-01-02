@@ -71,6 +71,10 @@ Export glTF (`.glb` / `.gltf`, +Y up) with one object per level:
   the vertex height (0..1) is the wind sway weight. Levels change by the model's
   `lodSwitches` (docs/03-conventions.md, "Models cook too"), where the tallest
   clump has that size on the screen, dithered over `lodBlend`.
+  Several variants mix: every clump has one of them, all equally often, and the
+  tallest is as tall as `maxHeight` says, the others in proportion. Each costs
+  its own draw calls, not more clumps. For other shares than equal ones, list a
+  model twice, or make a `.grass` file of each with its own density.
   With no `mesh` the layer generates blades: clumps of `bladesPerClump`
   strips, each `bladeSegments` pieces long (3 by default), tapering to the tip
   and arcing over by `bladeCurve` (0 = straight). `2 * bladeSegments - 1`

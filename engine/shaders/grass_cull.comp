@@ -1,6 +1,7 @@
 #version 460
-// GPU culling for GrassPass: one thread per clump of one 16 m tile, for one
-// view (the camera, or a directional shadow cascade). Each clump is placed once
+// GPU culling for GrassPass: one thread per clump of one 16 m tile that has one
+// of the field's variants (all clumps, if it has one look), for one view (the
+// camera, or a directional shadow cascade). Each clump is placed once
 // here (ve_grass.glsl) instead of once per vertex of its mesh, and only the
 // clumps that stand, belong to one of the pass's LODs and matter to the view
 // are written to that LOD's visible list, which the indirect draws read
@@ -47,6 +48,8 @@ layout(push_constant) uniform Push {
     vec4 lodMax;      // ...and where each ends
     vec4 sweep;       // shadow views: xyz = the way the light travels, w = height of the lowest ground around
     vec2 slice;       // shadow views: the view depths the cascade is looked up at
+    uint variant;     // which of the field's variants these LODs are
+    uint variants;    // 1..
 } pc;
 
 // How far outside the camera's view a lookup may still land (the shadow filter, the ground bounce's taps) (m).
@@ -54,10 +57,17 @@ const float kReceiverMargin = 1.5;
 
 void main()
 {
-    uint i = gl_GlobalInvocationID.x;
-    if (i >= pc.count) return;
     VeMaterial m = materials[pc.material];
     precise vec2 lo = m.params[0].xy + vec2(pc.tile) * pc.tileSize;
+    uint i = gl_GlobalInvocationID.x;
+    if (pc.variants > 1u) {
+        // Every `variants` clumps in a row have each variant once, from a random one on: equal shares however far the
+        // field is thinned, no pattern, and no thread for a clump of another variant. From the tile's place in the
+        // world, so a clump keeps its look when the baked window moves.
+        uint from = min(uint(veGrassHash(lo, 0.43, vec2(float(i) * 1.732, 4.9)) * float(pc.variants)), pc.variants - 1u);
+        i = i * pc.variants + (pc.variant + from) % pc.variants;
+    }
+    if (i >= pc.count) return;
     VeGrassClump c = veGrassClumpAt(m, vec4(lo, pc.tileSize, pc.perTile), float(i));
     if (!c.visible || c.lodDistance < pc.lodMin) return;
     uint lod = 0u;

@@ -57,12 +57,13 @@ class Mesh;
 class Shader;
 class Texture;
 
-/// One level of detail of a grass field.
+/// One level of detail of a grass field, or of one of its variants.
 struct GrassLod {
     MeshData mesh;                     ///< empty = procedural blades; else root at origin, height 1 (like cardMesh)
     std::shared_ptr<Texture> texture;  ///< RGBA (alpha = coverage); null = white
     float maxDistance = FLT_MAX;       ///< camera distance up to which this LOD is drawn
     std::string fragmentShader;        ///< empty = grass_field.frag (blades) / grass_card.frag (meshes)
+    uint32_t variant = 0;              ///< Which of the field's looks it is a level of (GrassDesc::lods).
 };
 
 /// Everything a GrassPass needs: where (bounds, height, mask), what (blades,
@@ -176,6 +177,8 @@ struct GrassDesc {
 
     /// LOD chain, nearest first. Empty = one LOD from cardMesh / cardTexture /
     /// fragmentShader above (procedural blades if cardMesh is empty).
+    /// Several variants mix in one field: each one's chain after the other, with their own GrassLod::variant. Every
+    /// clump has one of them, all equally often. Each costs its own draws, not more clumps.
     /// GrassPass uploads the meshes in setup() and then frees these CPU copies.
     std::vector<GrassLod> lods;
     float lodBlend = 4.0f; ///< m over which neighbouring LODs are dithered
@@ -239,10 +242,12 @@ public:
     /// `detail` replaces GrassDesc::detail (null: none).
     void refresh(std::function<float(glm::vec2)> height, std::function<glm::vec4(glm::vec2)> mask,
                  std::function<void(glm::vec2, float, uint32_t, uint8_t*)> detail = nullptr);
-    /// An LOD's material (set extra parameters for a custom shader).
+    /// An LOD's material (set extra parameters for a custom shader). @param lod in the order of GrassDesc::lods
     Material& material(size_t lod = 0) { return *m_lods.at(lod).material; }
-    /// Number of LODs.
+    /// Number of LODs, of all variants together.
     size_t lodCount() const { return m_lods.size(); }
+    /// Number of variants that mix in the field (1: all clumps have the same mesh).
+    size_t variantCount() const { return m_variants.size(); }
 
 private:
     bool m_refresh = false; ///< re-bake the current area (refresh())
@@ -281,6 +286,11 @@ private:
         float reach = 1.0f;      ///< a clump's radius around its root, in clump heights...
         float reachExtra = 0.0f; ///< ...plus this (m)
     };
+    /// One variant's levels: [first, first + count) of m_lods.
+    struct Chain {
+        size_t first = 0, count = 0;
+    };
+    const Chain& chainOf(size_t lod) const; ///< the variant level `lod` belongs to
     void updateMaterial();
     MeshData bladeClump() const;
     /// The draws of one view this frame: one indirect draw per LOD, whose clumps grass_cull.comp picks.
@@ -296,7 +306,8 @@ private:
 
     GrassDesc m_desc;
     std::shared_ptr<Texture> m_height, m_mask;
-    std::vector<Lod> m_lods;
+    std::vector<Lod> m_lods;           ///< variant after variant, each nearest first
+    std::vector<Chain> m_variants;     ///< at least one once set up
     Baked m_area;                      ///< what the textures hold now (samples freed after upload)
     float m_windowSize = 0.0f;         ///< 0 = whole bounds
     /// A window being re-baked. The job owns its inputs (a copy of the

@@ -331,7 +331,7 @@ public:
     void onDestroy() override;
 
     // ---- Look (empty mesh = procedural blades) ----
-    std::string mesh;             ///< glTF LOD chain (*_LOD0, *_LOD1..., or "a.glb; b.glb"), variant 0
+    std::string mesh;             ///< glTF LOD chain (*_LOD0, *_LOD1..., or "lod0.glb; lod1.glb"). Several variants (in one file, or "a.glb | b.glb") mix, each clump one of them, in their sizes next to each other.
     float lodBlend = 4.0f;        ///< Metres over which neighbouring LODs are dithered.
     std::string texture;          ///< overrides the meshes' own base colour texture
     int cards = 0;                ///< >0 and no mesh: this many crossed quads textured with `texture`
