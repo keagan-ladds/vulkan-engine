@@ -17,6 +17,7 @@
 #include <ve/scene/Reflection.hpp>
 #include <ve/scene/SaveGame.hpp>
 #include <ve/scene/SceneSerializer.hpp>
+#include <ve/world/Terrain.hpp>
 #include <ve/world/Vegetation.hpp>
 
 #include <algorithm>
@@ -339,6 +340,25 @@ class FieldsShown : public Test {
             ctx.check("an effect with one", f.usable(&area));
         }
         ctx.check("a field can say when it has an effect", found);
+
+        // A handier view of a stored value is not written to files, and can still be read and set.
+        auto& ground = ve::GameObject::engine().scene().spawn<ve::Terrain>("Ground");
+        ground.size = 32.0f;
+        const ve::TypeInfo& type = *ve::TypeRegistry::get().find("Terrain");
+        const ve::FieldInfo* length = type.field("waveLengthX");
+        const ve::FieldInfo* rock = type.field("rockMaterial");
+        if (!ctx.check("the terrain's are there", length && rock)) return ctx.fail("no field");
+        length->set(&ground, 50.0f);
+        ctx.check("it changes what is stored", std::abs(ground.waves.y * 50.0f - 6.2831853f) < 1e-4f, std::to_string(ground.waves.y));
+        const ve::Json saved = ve::SceneSerializer::serializeFields(type, &ground);
+        ctx.check("only that is saved", saved.contains("waves") && !saved.contains("waveLengthX"));
+        // A struct kept as JSON names its type, whose fields are that JSON's.
+        const ve::TypeInfo* part = ve::TypeRegistry::get().find(rock->structure);
+        ground.rockMaterial.albedo = "textures/a.png";
+        const ve::Json material = rock->get(&ground);
+        ctx.check("a struct's type is known", part && part->make);
+        for (const auto& [key, value] : material.items()) ctx.check("its JSON has the type's fields", part && part->field(key), key);
+        ground.destroy();
         ctx.pass();
     }
 };

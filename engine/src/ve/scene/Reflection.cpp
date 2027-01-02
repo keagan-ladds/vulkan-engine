@@ -182,6 +182,17 @@ std::vector<const TypeInfo*> TypeRegistry::assetTypes()
     return out;
 }
 
+std::vector<const TypeInfo*> TypeRegistry::allKinds()
+{
+    std::vector<const TypeInfo*> out;
+    for (auto& e : m_entries)
+        if (m_byName[e->info.name] == e.get() && resolve(*e)->base != std::type_index(typeid(void))) out.push_back(&e->info);
+    std::sort(out.begin(), out.end(), [](const TypeInfo* a, const TypeInfo* b) {
+        return a->category != b->category ? a->category < b->category : a->name < b->name;
+    });
+    return out;
+}
+
 std::vector<const TypeInfo*> TypeRegistry::kindsOf(std::type_index base)
 {
     std::vector<const TypeInfo*> out;

@@ -117,6 +117,7 @@ bool Package::update()
         text << old.rdbuf();
         old.close();
         if (text.str() != source) std::ofstream(m_source / "main.cpp", std::ios::binary) << source;
+        forgetMovedBuild(m_source, m_out);
         return run(Step::Configure, "Preparing the build", m_tools->cmake, configureArguments(*m_tools, m_source, m_out, true));
     }
     const bool alive = m_process.running();

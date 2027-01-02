@@ -46,6 +46,11 @@ Toolchain findToolchain(const std::filesystem::path& work);
 /// Two builds use it: the DLL for the editor, and with VE_PACKAGE=ON the shipped program.
 /// @return the folder it's in
 std::filesystem::path writeBuildFiles(const ve::GameProject& project);
+/// Removes a build folder that was configured for a project somewhere else: a copied or moved project would go on building
+/// the other one's code.
+/// @param source the folder writeBuildFiles() gave
+/// @param out where it is built
+void forgetMovedBuild(const std::filesystem::path& source, const std::filesystem::path& out);
 /// The arguments that configure it into `out`.
 /// @param package the shipped program instead of the DLL
 std::vector<std::string> configureArguments(const Toolchain& tools, const std::filesystem::path& source, const std::filesystem::path& out, bool package);

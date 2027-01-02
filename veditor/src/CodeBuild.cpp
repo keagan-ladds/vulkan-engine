@@ -288,6 +288,22 @@ fs::path writeBuildFiles(const ve::GameProject& project)
     return source;
 }
 
+void forgetMovedBuild(const fs::path& source, const fs::path& out)
+{
+    std::ifstream cache(out / "CMakeCache.txt", std::ios::binary);
+    for (std::string line; std::getline(cache, line);) {
+        constexpr std::string_view kHome = "CMAKE_HOME_DIRECTORY:INTERNAL=";
+        if (!line.starts_with(kHome)) continue;
+        while (!line.empty() && line.back() == '\r') line.pop_back();
+        std::error_code ec;
+        const std::string home = line.substr(kHome.size());
+        if (fs::equivalent(fs::path(std::u8string(home.begin(), home.end())), source, ec)) return;
+        cache.close();
+        fs::remove_all(out, ec);
+        return;
+    }
+}
+
 std::vector<std::string> configureArguments(const Toolchain& tools, const fs::path& source, const fs::path& out, bool package)
 {
     return {"-G", "Ninja", "-S", slashes(source), "-B", slashes(out), "-DCMAKE_MAKE_PROGRAM=" + slashes(tools.ninja),
@@ -462,6 +478,7 @@ void CodeBuild::update()
 void CodeBuild::start()
 {
     writeBuildFiles(m_project);
+    forgetMovedBuild(m_source, m_out);
     // (Ninja runs CMake again by itself when project.cmake changed.)
     if (!fs::exists(m_out / "build.ninja")) {
         m_configuring = true;

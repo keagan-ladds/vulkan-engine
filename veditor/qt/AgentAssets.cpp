@@ -138,6 +138,38 @@ bool worldBaking(Shell&) { return false; }
 
 #endif
 
+namespace {
+
+/// Calls f(part) for every entry of a file's lists that names its kind and has fields (an effect's layers and their modules).
+template <class F>
+void eachPart(const Json& in, F&& f)
+{
+    if (in.is_object() && in.contains("type") && in["type"].is_string() && in.contains("fields") && in["fields"].is_object()) f(in);
+    if (!in.is_structured()) return;
+    for (const Json& inner : in) eachPart(inner, f);
+}
+
+bool hasParts(const Json& file)
+{
+    bool any = false;
+    eachPart(file, [&](const Json&) { any = true; });
+    return any;
+}
+
+/// Says which parts and fields of theirs mean nothing: a file keeps them, but they do nothing.
+void checkParts(const Json& file, Json& warnings)
+{
+    eachPart(file, [&](const Json& part) {
+        const std::string name = part["type"].get<std::string>();
+        const ve::TypeInfo* type = ve::TypeRegistry::get().find(name);
+        if (!type) return warnings.push_back("There is no kind of part \"" + name + "\" (now): types lists them under parts");
+        for (const auto& [key, value] : part["fields"].items())
+            if (!type->field(key)) warnings.push_back(name + " has no field \"" + key + "\"");
+    });
+}
+
+} // namespace
+
 void addAgentAssets(AgentServer& server, Shell& shell)
 {
     server.handle("asset_list", [&shell](AgentCall& call) -> AgentAnswer {
@@ -190,6 +222,7 @@ void addAgentAssets(AgentServer& server, Shell& shell)
                     }
                     j["fields"].push_back({{"part", part.title}, {"fields", std::move(fields)}});
                 }
+            if (call.get<bool>("describe", false) && hasParts(*content)) j["partsAre"] = "Entries with a \"type\" and \"fields\" are parts: types lists the kinds (parts) and describes each by name";
         } else if (const AssetType type = ve::assetTypeOf(path); type == AssetType::Texture || type == AssetType::Model || type == AssetType::Audio) {
             j["settings"] = settingsJson(shell, path);
             if (const std::string cooked = shell.editor().cookedState(path); !cooked.empty()) j["cooked"] = cooked;
@@ -243,7 +276,10 @@ void addAgentAssets(AgentServer& server, Shell& shell)
             const Json content = changed(AssetDocument::defaults(path), call);
             if (!ed.createAsset(path, content)) throw AgentError(path + " is there already, or can't be written");
             ed.refreshAssetBrowser();
-            return AgentResult{{{"created", path}, {"values", content}}};
+            Json j{{"created", path}, {"values", content}}, wrong = Json::array();
+            checkParts(content, wrong);
+            if (!wrong.empty()) j["warnings"] = std::move(wrong);
+            return AgentResult{std::move(j)};
         }
         if (kind == AssetDocument::Kind::None) {
             const auto save = [&](auto write) {
@@ -281,6 +317,7 @@ void addAgentAssets(AgentServer& server, Shell& shell)
                     for (const ve::FieldInfo* f : part.fields) known |= f->name == key;
                 if (!known) warnings.push_back("\"" + key + "\" may mean nothing in this file: asset_read with describe lists its fields");
             }
+            checkParts(next, warnings);
         };
         ve::DataAssets::set(path, next);
         try {

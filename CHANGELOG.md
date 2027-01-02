@@ -2210,6 +2210,8 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   `TerrainBiome`, `TerrainMaterial`.
 
 ### Fixed
+- **A copied or moved project** built the code of the folder it came from, as its build files still pointed there. It is now
+  configured anew. Test: `code` in `tools/test_editor.py`.
 - The first plants placed by hand on a terrain are saved with the scene and can be undone. Test: `editor.scripted_terrain`.
 - **Opening a project with the editor of another checkout** built its code against the engine used before, and the editor crashed
   loading it ("bad function call"). Test: `code` in `tools/test_editor.py`.

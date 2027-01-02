@@ -71,7 +71,7 @@ Json makeTools()
 
     // --- The scene --------------------------------------------------------------------------
     add(tool("types", "Describe types", Does::Reads,
-             "Every object class and component there is, the project's own included, and their fields: kind, range, choices, help. Without names: a list by category. Look a type up before you set its fields.",
+             "Every object class and component there is, and every kind of part that files are made of (an effect's layers and modules), the project's own included, and their fields: kind, range, choices, help. Without names: a list by category. Look a type up before you set its fields.",
              R"j({"names": {"type": "array", "items": {"type": "string"}, "description": "Types to describe in full"},
                  "search": {"type": "string", "description": "In the names of types and their fields"},
                  "object": {"type": "string", "description": "An object, for choices that depend on it"}})j"));
@@ -135,12 +135,12 @@ Json makeTools()
                  "type": {"type": "string", "description": "Models, Textures, Prefabs, Materials, Biomes, Sub-biomes, Foliage, Grass, Sounds, Scenes, Data, Other"},
                  "offset": {"type": "integer", "minimum": 0}, "limit": {"type": "integer", "minimum": 1, "maximum": 5000, "description": "Default 200"}})j"));
     add(tool("asset_read", "Read an asset", Does::Reads,
-             "A data file (.material, .biome, .subbiome, .foliage, .grass) as it is now in the editor, with its fields described; for models, textures and sounds their import settings. picture adds a picture of a model, prefab or texture.",
+             "A data file (.material, .biome, .foliage, .effect...) as it is now in the editor, with its fields described; for models, textures and sounds their import settings. picture adds a picture of a model, prefab or texture.",
              R"j({"path": {"type": "string", "description": "\"materials/bark.material\""}, "picture": {"type": "boolean"}, "describe": {"type": "boolean", "description": "Also the fields' kinds, ranges and help"}})j", {"path"}));
     add(tool("asset_write", "Change an asset", Does::Destroys,
              "Changes or makes a data file, or the import settings of a model, texture or sound. values are merged into what is there (null takes one out), patch is a list of JSON Patch operations. The scene shows it at once; a data file is written unless save is false. This has no undo: read it first.",
              R"j({"path": {"type": "string"}, "values": {"type": "object"}, "patch": {"type": "array", "items": {"type": "object"}},
-                 "create": {"type": "boolean", "description": "Make the file, with the usual values for the rest"},
+                 "create": {"type": "boolean", "description": "Make the file (at once, whatever save says), with the usual values for the rest"},
                  "save": {"type": "boolean", "description": "Default true"}, "revert": {"type": "boolean", "description": "Back to the file, or for import settings to the defaults"}})j", {"path"}));
 
     // --- The World Builder ------------------------------------------------------------------
@@ -175,7 +175,7 @@ Json makeTools()
                  "yaw": {"type": "number", "description": "Degrees to the left of -z"}, "pitch": {"type": "number", "description": "Degrees up"},
                  "frame": {"type": "array", "items": {"type": "string"}}})j"));
     add(tool("screenshot", "Take a picture", Does::Reads,
-             "A picture of the scene or the running game. By default from the view as it is; position and target give another place, without moving the editor's view. Waits until nothing loads or compiles. With interface: as in the window, with the game's interface or the editor's handles (default while playing from the game's own camera). save also writes a PNG in full size into the project's .ve/captures.",
+             "A picture of the scene or the running game. By default from the view as it is; position and target give another place, without moving the editor's view. Waits until nothing loads or compiles. With interface: as in the window, with the game's interface or the editor's handles (default while playing from the game's own camera). save also writes a PNG in full size into the project's .ve/captures. Several frames are blended in it: to judge fast particles such as flames and sparks use video.",
              R"j({"position": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
                  "target": {"description": "A place [x, y, z], or an object to look at", "type": ["array", "string"]},
                  "object": {"type": "string", "description": "Look at this object from a distance that shows it whole"},

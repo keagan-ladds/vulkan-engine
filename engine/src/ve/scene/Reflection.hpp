@@ -533,6 +533,8 @@ public:
     void removeModule(int module);
     /// Every registered Component type (components = true) or GameObject / data type (false).
     std::vector<const TypeInfo*> all(bool components);
+    /// Every kind of any base (TypeBuilder::kindOf), sorted by category and name. Main thread only.
+    std::vector<const TypeInfo*> allKinds();
     /// Every kind of `Base` (TypeBuilder::kindOf), sorted by category and name. Main thread only.
     template <class Base>
     std::vector<const TypeInfo*> kindsOf() { return kindsOf(std::type_index(typeid(Base))); }

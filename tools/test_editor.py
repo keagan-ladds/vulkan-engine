@@ -108,6 +108,10 @@ def with_code(env, name, *files):
 def check_code(env):
     """A component in code/ is built and loaded, changed, broken and repaired while the editor runs."""
     folder = with_code(env, "code", "Spin.cpp")
+    out = folder / ".ve/build/out"  # (as if the project was copied from a place that is gone, with its build)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "CMakeCache.txt").write_text("CMAKE_HOME_DIRECTORY:INTERNAL=C:/somewhere/else/.ve/build\n")
+    (out / "build.ninja").write_text("rule nothing\n")
     code, text = env.run("code", folder, VEDITOR_AUTOTEST="code", VEDITOR_AUTOTEST_PROJECT=str(folder))
     expect("code is built, reloaded, and its errors listed", code == 0, text[-1500:])
 
@@ -338,6 +342,12 @@ def check_mcp(env):
         content = c.call("asset_read", path="materials/red.material", describe=True)
         c.call("asset_read", path="prefabs/crate.prefab", picture=True)
         expect("a material is made and described; a prefab has a picture", content["fields"] and c.pictures and (folder / "assets/materials/red.material").exists(), str(content)[:300])
+
+        layers = c.call("types", search="Sprites")["parts"]
+        expect("the parts of files are listed", "Sprites" in json.dumps(layers), str(layers))
+        expect("a wrong type's name says what is like it", fails(c, "Sprites", "types", names=["Sprite"]))
+        odd = c.call("asset_write", path="effects/odd.effect", create=True, values={"layers": [{"type": "Nonsense", "fields": {}}, {"type": "Sprites", "fields": {"bogus": 1}}]})
+        expect("what means nothing is said", "Nonsense" in str(odd.get("warnings")) and "bogus" in str(odd.get("warnings")), str(odd.get("warnings")))
 
         # --- Pictures and a video
         shot = c.call("screenshot", position=[8, 5, 12], target="Crate", width=640, save=True)

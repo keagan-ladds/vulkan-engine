@@ -26,6 +26,10 @@ using ve::DataAssets;
 /// In the project's effect editor: it is started, or the one that is open shows it (OneWindow.hpp).
 void openEffect(Shell& shell, const std::string& path)
 {
+    if (shell.testAttribute(Qt::WA_DontShowOnScreen)) { // (nobody would see it, or close it)
+        shell.editor().showStatus("The effect editor is a window of its own, which an editor without a window doesn't open", 5.0f);
+        return;
+    }
     const bool ok = ve::Process::startDetached(programFolder() / effectEditorProgram(), {shell.session().project().folder.string(), path});
     shell.editor().showStatus(ok ? "Opening " + path + " in the effect editor" : std::string("Can't start ") + effectEditorProgram(), 5.0f);
 }

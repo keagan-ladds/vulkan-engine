@@ -12,6 +12,7 @@
 #include <ve/physics/Physics.hpp>
 #include <ve/scene/Components.hpp>
 #include <ve/scene/GameObject.hpp>
+#include <ve/scene/MissingType.hpp>
 #include <ve/scene/Prefab.hpp>
 #include <ve/scene/Scene.hpp>
 #include <ve/scene/SceneSerializer.hpp>
@@ -21,6 +22,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <map>
 #include <set>
 
@@ -241,6 +243,7 @@ Json readObject(GameObject& o, const std::vector<std::string>& wanted)
     Json j{{"id", agentId(o)}, {"name", o.name()}, {"type", typeName(o)}, {"active", o.activeInHierarchy()}, {"position", agentJson(t.localPosition())}, {"rotation", agentJson(t.localEuler())}, {"scale", agentJson(t.localScale())}};
     if (!o.tag.empty()) j["tag"] = o.tag;
     if (!o.persistent) j["madeByCode"] = true;
+    if (const auto* missing = ve::MissingType::ofObject(o)) j["missingType"] = missing->typeName() + ": the project's code has it, but isn't built (see problems). Its data is kept";
     if (GameObject* parent = parentOf(o)) {
         j["parent"] = {{"id", agentId(*parent)}, {"name", parent->name()}};
         j["world"] = {{"position", agentJson(t.position())}, {"rotation", agentJson(glm::degrees(glm::eulerAngles(t.rotation())))}};
@@ -289,14 +292,22 @@ bool matches(const std::string& search, const GameObject& o)
     return true;
 }
 
+/// " Like it: A, B", or where to look.
+/// @param wanted which ones to offer (empty: all)
+std::string typesLike(const std::string& name, const std::function<bool(const TypeInfo&)>& wanted = {})
+{
+    std::string like;
+    for (const auto& types : {ve::TypeRegistry::get().all(false), ve::TypeRegistry::get().all(true), ve::TypeRegistry::get().allKinds()})
+        for (const TypeInfo* other : types)
+            if ((!wanted || wanted(*other)) && (agentMatches(name, other->name) || agentMatches(other->name, name))) like += (like.empty() ? " Like it: " : ", ") + other->name;
+    return like.empty() ? " Without names, types lists them all. One of the project's own is missing while its code isn't built: see problems." : like;
+}
+
 const TypeInfo& typeNamed(const std::string& name, bool component)
 {
     const TypeInfo* t = ve::TypeRegistry::get().find(name);
     if (t && t->isComponent == component && !t->isData) return *t;
-    std::string like;
-    for (const TypeInfo* other : ve::TypeRegistry::get().all(component))
-        if (!other->isData && (agentMatches(name, other->name) || agentMatches(other->name, name))) like += (like.empty() ? " Like it: " : ", ") + other->name;
-    throw AgentError("There is no " + std::string(component ? "component" : "object class") + " \"" + name + "\"." + like + (like.empty() ? " The types tool lists them." : ""));
+    throw AgentError("There is no " + std::string(component ? "component" : "object class") + " \"" + name + "\"." + typesLike(name, [component](const TypeInfo& other) { return !other.isData && other.isComponent == component; }));
 }
 
 const FieldInfo& fieldNamed(const TypeInfo& type, const std::string& name)
@@ -900,8 +911,8 @@ void addAgentScene(AgentServer& server, Shell& shell)
             Json out = Json::array();
             for (const std::string& name : names) {
                 const TypeInfo* t = registry.find(name);
-                if (!t) throw AgentError("There is no type \"" + name + "\"");
-                Json j{{"name", t->name}, {"is", t->isData ? "data" : t->isComponent ? "component" : "object class"}, {"category", t->category}};
+                if (!t) throw AgentError("There is no type \"" + name + "\"." + typesLike(name));
+                Json j{{"name", t->name}, {"is", t->base != std::type_index(typeid(void)) ? "part" : t->isData ? "data" : t->isComponent ? "component" : "object class"}, {"category", t->category}};
                 if (!t->creatable) j["creatable"] = false;
                 if (!t->codeOnly.empty()) j["instead"] = t->codeOnly;
                 if (t->module) j["project"] = true;
@@ -917,18 +928,18 @@ void addAgentScene(AgentServer& server, Shell& shell)
             }
             return AgentResult{{{"types", std::move(out)}}};
         }
-        Json classes = Json::object(), components = Json::object();
-        for (const bool component : {false, true})
-            for (const TypeInfo* t : registry.all(component)) {
-                if (t->isData || !t->creatable) continue;
+        Json classes = Json::object(), components = Json::object(), parts = Json::object();
+        for (Json* list : {&classes, &components, &parts})
+            for (const TypeInfo* t : list == &parts ? registry.allKinds() : registry.all(list == &components)) {
+                if (list != &parts && !t->creatable) continue;
                 std::string text = t->name;
                 for (const FieldInfo& f : t->fields) text += " " + f.name;
-                if (search.empty() || agentMatches(search, text)) (component ? components : classes)[t->category].push_back(t->module ? t->name + " (project)" : t->name);
+                if (search.empty() || agentMatches(search, text)) (*list)[t->category].push_back(t->module ? t->name + " (project)" : t->name);
             }
         Json presets = Json::array();
         for (const ve::CreatePreset& p : ve::Editor::createPresets())
             if (search.empty() || agentMatches(search, p.name + " " + p.tip)) presets.push_back({{"name", p.name}, {"about", p.tip}});
-        return AgentResult{{{"objectClasses", std::move(classes)}, {"components", std::move(components)}, {"presets", std::move(presets)}}};
+        return AgentResult{{{"objectClasses", std::move(classes)}, {"components", std::move(components)}, {"parts", std::move(parts)}, {"presets", std::move(presets)}}};
     });
 
     server.handle("scene_read", [&shell](AgentCall& call) -> AgentAnswer {
